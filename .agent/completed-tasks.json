@@ -89,6 +89,17 @@
     "media event may precede call_state active - document ordering"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "BUILD-030",
+   "by": "sonnet",
+   "validated": "orchestrator ran scripts/linux-container-build.sh: linux/aarch64 Ubuntu 24.04 GCC 13, dev 62/62 and asan+LSan 62/62, exit 0; host build dirs untouched",
+   "follow_ups": [
+    "cli_protocol failed once in the agent's first run under -j4 (not reproduced in 7 later runs incl. orchestrator's) - watch for flakiness",
+    "linux/amd64 not built",
+    "Linux audio (ALSA) not exercised - null device only"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

@@ -28,6 +28,16 @@ Prerequisites: CMake ≥ 3.25, Ninja, a C++20 compiler, OpenSSL 3, Opus, pkg-con
 ./scripts/build-pjsip.sh          # builds the pinned PJSIP into third_party/install/<triple>
 cmake --preset dev && cmake --build --preset dev && ctest --preset dev
 ```
+### Linux (container)
+
+Needs only Docker. Builds the pinned PJSIP for Linux and runs the `dev` and `asan`
+presets (the latter with LeakSanitizer) inside an Ubuntu 24.04 container:
+
+```sh
+./scripts/linux-container-build.sh            # or: ./scripts/linux-container-build.sh dev
+```
+
+The container's `build/` and `.deps/` are Docker volumes, so host build dirs stay untouched.
 
 ## License
 

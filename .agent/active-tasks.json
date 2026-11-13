@@ -7,12 +7,6 @@
    "attempt": 1
   },
   {
-   "id": "BUILD-030",
-   "model": "sonnet",
-   "tier": 1,
-   "attempt": 1
-  },
-  {
    "id": "IT-001..004",
    "model": "sonnet",
    "tier": 1,

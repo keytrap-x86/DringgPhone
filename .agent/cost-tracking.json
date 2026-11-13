@@ -58,6 +58,12 @@
    "subagent_tokens": 77663,
    "attempts": 1,
    "accepted": true
+  },
+  "BUILD-030": {
+   "model": "sonnet",
+   "subagent_tokens": 71306,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,

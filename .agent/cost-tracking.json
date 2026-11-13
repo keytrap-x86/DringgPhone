@@ -34,6 +34,12 @@
    "subagent_tokens": 194643,
    "attempts": 1,
    "accepted": true
+  },
+  "CI-001": {
+   "model": "haiku",
+   "subagent_tokens": 67289,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,

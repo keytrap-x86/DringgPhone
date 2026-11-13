@@ -48,6 +48,12 @@
     "1 s pjsua destroy delay"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "CI-001",
+   "by": "haiku",
+   "validated": "YAML parses; action SHAs confirmed by orchestrator via gh api; least-privilege permissions. NOT RUN: no remote repository exists, so CI is unverified, including the Linux build path.",
+   "date": "2026-11-13"
   }
  ]
 }

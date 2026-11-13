@@ -1,0 +1,79 @@
+name: core
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: core (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-latest is Apple silicon (arm64); ubuntu-24.04 is x86_64.
+        os: [macos-latest, ubuntu-24.04]
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install cmake ninja pkg-config openssl@3 opus
+
+      - name: Install dependencies (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config libssl-dev libopus-dev libasound2-dev uuid-dev cmake g++
+
+      - name: Restore PJSIP cache
+        id: pjsip-cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: third_party/install
+          key: pjsip-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('third_party/pjsip.version', 'third_party/pjsip.sha256', 'third_party/config_site.h', 'scripts/build-pjsip.sh') }}
+
+      - name: Build PJSIP (cache miss)
+        if: steps.pjsip-cache.outputs.cache-hit != 'true'
+        run: ./scripts/build-pjsip.sh
+
+      - name: Build and test (dev)
+        run: |
+          cmake --preset dev
+          cmake --build --preset dev
+          ctest --preset dev --output-on-failure -j4
+
+      - name: Build and test (asan)
+        # The asan test preset sets ASAN_OPTIONS itself, which overrides this value under ctest.
+        # LeakSanitizer is on by default on Linux x86_64 anyway; it is not supported on macOS.
+        env:
+          ASAN_OPTIONS: ${{ runner.os == 'Linux' && 'detect_leaks=1' || '' }}
+        run: |
+          cmake --preset asan
+          cmake --build --preset asan
+          ctest --preset asan --output-on-failure -j4
+
+  backlog:
+    name: backlog validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Validate task backlog
+        run: ruby -Eutf-8 scripts/validate-backlog.rb

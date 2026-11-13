@@ -116,10 +116,38 @@ TLS transports (reconnect, session reuse) needs validation.
 | DTMF fallback | SIP INFO: not decided (S-8) | not in header |
 | Blind transfer | `REFER` with `Refer-To` target | planned |
 | Attended transfer | `REFER` with `Refer-To` carrying `Replaces` (`xferReplaces`) | planned |
-| Call waiting | Multiple concurrent calls per engine; incoming second call raises `INCOMING` while another is `ACTIVE`; app decides answer/hold; limit enforced as `DG_ERR_LIMIT` (max value open, S-9) | existing ids support it |
+| Call waiting | Up to `DG_MAX_CALLS` (4) concurrent calls per engine; a further incoming call raises `INCOMING` (180 sent) while another is `ACTIVE`; single audio focus with automatic hold (section 9.1); beyond the limit `DG_ERR_LIMIT` / 486 | `DG_MAX_CALLS`, calls-section comment |
 | Conference | PJSIP conference bridge: each call media port connected to every other and to the sound device | planned |
 
 REFER progress (`NOTIFY` sipfrag) handling and transfer-target dg events are not in the header (S-10).
+
+### 9.1 Multiple calls and audio focus (CORE-032)
+
+The policy lives in the core so every platform behaves the same; apps observe it only through the
+normal call and media events (no extra event type or ABI field).
+
+| Rule | Behaviour |
+|---|---|
+| Limit | `DG_MAX_CALLS` live calls, any direction and account. `dg_call_make` beyond it: `DG_ERR_LIMIT`; incoming beyond it: 486 Busy Here, no event. |
+| Single focus | At most one call (the focused call) is connected to the sound device (conference bridge slot 0): call -> speaker and, unless muted, mic -> call. Every other call is disconnected from the device, whatever its media state. |
+| Focus moves (user action only) | `dg_call_answer`; `dg_call_set_hold(call, 0)`; an outgoing call when its media first flows (early media included) and again when it is answered. Dialling alone and a ringing incoming call never move it. |
+| Automatic hold | When the focus moves, the other calls leave the device first; every other `ACTIVE` call whose media flows (`ACTIVE`/`REMOTE_HOLD`) gets a hold re-INVITE (sendonly) and reports `LOCAL_HOLD` as for a manual hold. An answered incoming call still waiting for its ACK (`CONNECTING`) is held once it becomes `ACTIVE`. Ringing/early calls cannot be held; they only lose the device. |
+| Rejected automatic hold | 488/491/timeout or a request that cannot be sent: the call stays `ACTIVE` with its negotiated media state (truthfully `ACTIVE`, not `LOCAL_HOLD`) and without the device (its party hears silence, no audio mixes). `dg_call_set_hold(call, 1)` sends a new hold; `dg_call_set_hold(call, 0)` makes it the focused call without a re-INVITE for it. |
+| Ending the focused call | The focus is cleared; no held call is resumed automatically (the user decides). |
+| Mute / DTMF | Mute is per call and kept across focus changes. DTMF is sent to the call given by id regardless of focus (`DG_ERR_INVALID_STATE` unless its media is `ACTIVE`). |
+
+Early media decision: an outgoing call takes the focus at media start, not only at the 200 OK. The
+user who just dialled must hear the ringback/announcements a 183 with SDP carries (busy and "number
+unavailable" announcements often never reach a 200), and playing them needs the device, which under the
+single-focus rule means the active call must give it up -- holding it then keeps its state truthful
+instead of leaving it silently `ACTIVE`. If the user resumes the first call while the new one still
+rings, the new one loses the device and takes it back when it is answered (an answered outgoing call is a
+focus trigger). If the new call fails, the first one stays held (no auto-resume).
+
+Implementation: `CallManager::focus_on()` / `on_confirmed()` (core/src/call_manager.cpp) are the only
+places that move the focus; `SipCall::sync_device()` applies "focused and media flows" to the bridge on
+every media update, focus change and mute change. A local conference (CORE-033) can take the focus as a
+group by replacing the single focused id with its member set.
 
 ## Open questions
 

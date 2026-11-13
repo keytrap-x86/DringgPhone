@@ -322,11 +322,14 @@ public:
     // PJSUA could not (or did not) report DISCONNECTED: end it on our side.
     void force_end(const std::string& reason) { emit_state(DG_CALL_ENDED, last_code_, reason); }
 
+    // The answered call takes the audio focus once the 200 is out (a failed
+    // answer leaves the other calls alone).
     dg_status do_answer() {
         if (!unanswered_incoming()) return fail(DG_ERR_INVALID_STATE, "call is not an unanswered incoming call");
         pj::CallOpParam prm(true);
         prm.statusCode = PJSIP_SC_OK;
         answer(prm);
+        manager_.focus_on(*this);
         return DG_OK;
     }
 
@@ -334,25 +337,78 @@ public:
     // hold/resume re-INVITE that is answered with 491/488/... leaves the media
     // (and PJSUA's own local_hold flag) as it was, so the next request must go
     // out again (REVIEW-001 R13).
+    // Resume always takes the audio focus (CORE-032), also for a call whose
+    // media is not on local hold (e.g. its automatic hold was rejected): then
+    // no re-INVITE is sent for it, it is only linked to the sound device.
     dg_status do_set_hold(bool hold) {
         if (last_state_ != DG_CALL_ACTIVE) return fail(DG_ERR_INVALID_STATE, "call is not active");
-        if (hold == (media_state_ == DG_MEDIA_LOCAL_HOLD)) return DG_OK;
-        pj::CallOpParam prm(true);
         if (hold) {
+            if (media_state_ == DG_MEDIA_LOCAL_HOLD) return DG_OK;
+            pj::CallOpParam prm(true);
             setHold(prm);
-        } else {
-            prm.opt.flag = PJSUA_CALL_UNHOLD;
-            reinvite(prm);
+            return DG_OK;
         }
+        if (media_state_ == DG_MEDIA_LOCAL_HOLD) {
+            pj::CallOpParam prm(true);
+            prm.opt.flag = PJSUA_CALL_UNHOLD;
+            reinvite(prm);  // throws: nothing changed, the focus stays where it is
+        }
+        manager_.focus_on(*this);
         return DG_OK;
     }
 
     // Only the capture -> call direction is affected; the flag is re-applied
-    // on every media update (hold/resume, re-INVITE).
+    // on every media update (hold/resume, re-INVITE) and focus change.
     dg_status do_set_mute(bool mute) {
         muted_ = mute;
-        if (audio_idx_ >= 0 && media_flows(media_state_)) apply_mute(getAudioMedia(audio_idx_));
+        sync_device();
         return DG_OK;
+    }
+
+    // ---- Audio focus helpers (decisions are CallManager's) -------------------
+
+    // Applies "focused && media flows" to the conference bridge: call ->
+    // speaker and (unless muted) mic -> call, or neither.
+    void sync_device() noexcept {
+        const int port = conf_port();
+        if (port == PJSUA_INVALID_ID) {
+            speaker_port_ = mic_port_ = PJSUA_INVALID_ID;  // no port: nothing can be linked
+            return;
+        }
+        const bool want = !ended_ && manager_.has_focus(id_) && audio_idx_ >= 0 && media_flows(media_state_);
+        link(port, kSoundDevicePort, want, speaker_port_);
+        link(kSoundDevicePort, port, want && !muted_, mic_port_);
+    }
+
+    // An ACTIVE call with flowing media loses the focus: local hold
+    // (re-INVITE sendonly). On failure the call stays ACTIVE without the
+    // sound device; the next dg_call_set_hold sends a new request.
+    void auto_hold() noexcept {
+        hold_when_confirmed_ = false;
+        if (ended_ || last_state_ != DG_CALL_ACTIVE || !media_flows(media_state_)) return;
+        try {
+            pj::CallOpParam prm(true);
+            setHold(prm);
+            log::info("call " + std::to_string(id_) + ": put on hold automatically (audio focus moved)");
+        } catch (...) {
+            std::string message;
+            map_exception(std::current_exception(), message);
+            log::warn("call " + std::to_string(id_) +
+                      ": automatic hold failed, the call stays active without the sound device: " + message);
+        }
+    }
+
+    void set_hold_when_confirmed() { hold_when_confirmed_ = true; }
+    bool hold_when_confirmed() const { return hold_when_confirmed_; }
+    void mark_focus_claimed() { focus_claimed_ = true; }
+
+    // Bridge links as reported by the conference bridge now.
+    bool device_link(CallManager::DeviceLink& out) const {
+        const int port = conf_port();
+        if (port == PJSUA_INVALID_ID) return false;
+        out.to_speaker = bridge_connected(port, kSoundDevicePort);
+        out.from_mic = bridge_connected(kSoundDevicePort, port);
+        return true;
     }
 
     dg_status do_send_dtmf(const char* digits) {
@@ -402,7 +458,11 @@ public:
                 case PJSIP_INV_STATE_DISCONNECTED: state = DG_CALL_ENDED; break;
                 default: break;  // NULL: nothing to report
             }
-            if (state) emit_state(*state, last_code_, ci.lastReason);
+            if (state) {
+                const bool was_active = last_state_ == DG_CALL_ACTIVE;
+                emit_state(*state, last_code_, ci.lastReason);
+                if (*state == DG_CALL_ACTIVE && !was_active && !ended_) manager_.on_confirmed(*this);
+            }
         });
     }
 
@@ -502,13 +562,15 @@ private:
                                               : DG_MEDIA_NONE;
         audio_idx_ = idx;
         media_state_ = state;
-        if (media_flows(state)) {
-            // Conference bridge: call <-> sound device port (slot 0, also with
-            // the null audio device). The call's port is re-created on media
-            // updates, so connections (and mute) are re-applied each time.
-            pj::AudioMedia call_media = getAudioMedia(idx);
-            call_media.startTransmit(engine_.endpoint().audDevManager().getPlaybackDevMedia());
-            apply_mute(call_media);
+        // Conference bridge: call <-> sound device port. The call's port may be
+        // re-created on media updates, so the links (and mute) are re-applied
+        // each time -- only for the focused call. An outgoing call takes the
+        // focus when its media first flows (early media included, CORE-032).
+        if (direction_ == DG_DIR_OUTGOING && !focus_claimed_ && idx >= 0 && media_flows(state)) {
+            focus_claimed_ = true;
+            manager_.focus_on(*this);  // ends with sync_device() for this call
+        } else {
+            sync_device();
         }
         int32_t srtp = 0;
         std::string codec;
@@ -530,15 +592,44 @@ private:
         post(std::move(ev));
     }
 
-    void apply_mute(const pj::AudioMedia& call_media) {
-        pj::AudioMedia& capture = engine_.endpoint().audDevManager().getCaptureDevMedia();
-        const pj::ConfPortInfo info = capture.getPortInfo();
-        const bool connected = std::find(info.listeners.begin(), info.listeners.end(), call_media.getPortId()) !=
-                               info.listeners.end();
-        if (muted_ && connected) {
-            capture.stopTransmit(call_media);
-        } else if (!muted_ && !connected) {
-            capture.startTransmit(call_media);
+    // The call's conference port (first audio stream), PJSUA_INVALID_ID if none.
+    int conf_port() const {
+        const int slot = getId();
+        if (slot < 0 || static_cast<unsigned>(slot) >= pjsua_call_get_max_count()) return PJSUA_INVALID_ID;
+        return pjsua_call_get_conf_port(slot);
+    }
+
+    static bool bridge_connected(int src, int sink) {
+        pjsua_conf_port_info info;
+        if (pjsua_conf_get_port_info(src, &info) != PJ_SUCCESS) return false;
+        for (unsigned i = 0; i < info.listener_cnt; ++i) {
+            if (info.listeners[i] == sink) return true;
+        }
+        return false;
+    }
+
+    // One bridge link src -> sink towards `want`. The bridge applies connect
+    // and disconnect on its next clock tick, so its own report can lag behind
+    // requests queued moments ago; `booked` (the call port this link was
+    // last connected for) covers that window: connect unless both agree that
+    // the link exists, disconnect if either says it might.
+    void link(int src, int sink, bool want, int& booked) noexcept {
+        const int port = src == kSoundDevicePort ? sink : src;
+        const bool reported = bridge_connected(src, sink);
+        const bool ours = booked == port;
+        pj_status_t st = PJ_SUCCESS;
+        if (want && !(ours && reported)) {
+            st = pjsua_conf_connect(src, sink);
+            booked = port;
+        } else if (!want && (ours || reported)) {
+            st = pjsua_conf_disconnect(src, sink);
+            booked = PJSUA_INVALID_ID;
+        } else if (want) {
+            booked = port;
+        }
+        if (st != PJ_SUCCESS) {
+            log::warn("call " + std::to_string(id_) + ": conference bridge " + (want ? "connect " : "disconnect ") +
+                      std::to_string(src) + "->" + std::to_string(sink) + " failed (" + std::to_string(st) + ")");
         }
     }
 
@@ -594,6 +685,14 @@ private:
     bool media_reported_ = false;
     MediaReport last_media_;
     bool muted_ = false;
+
+    // Sound device port in the conference bridge (slot 0, also with the null
+    // audio device; what AudDevManager's playback/capture media address).
+    static constexpr int kSoundDevicePort = 0;
+    int speaker_port_ = PJSUA_INVALID_ID;  // call port linked call -> speaker
+    int mic_port_ = PJSUA_INVALID_ID;      // call port linked mic -> call
+    bool focus_claimed_ = false;           // outgoing: media-start / answer claim done
+    bool hold_when_confirmed_ = false;     // incoming: lost the focus before its ACK
 
     int own_slot_ = PJSUA_INVALID_ID;
     DtmfLimiter dtmf_limiter_;
@@ -808,9 +907,52 @@ void CallManager::on_dtmf(dg_call_id id, char digit) {
     engine_.post_event(std::move(ev));
 }
 
+// ---- Audio focus (CORE-032): the only place that moves it ----------------------
+
+void CallManager::focus_on(SipCall& call) noexcept {
+    focus_ = call.id();
+    // Pointers first: a hold request may end a call synchronously (retire()
+    // edits live_); retired objects stay valid until reap().
+    std::vector<SipCall*> others;
+    for (auto& [id, other] : live_) {
+        if (other.get() != &call) others.push_back(other.get());
+    }
+    for (SipCall* other : others) {
+        other->sync_device();  // off the device before the new call takes it
+        if (other->ended()) continue;
+        if (other->state() == DG_CALL_ACTIVE) {
+            other->auto_hold();
+        } else if (other->state() == DG_CALL_CONNECTING && other->direction() == DG_DIR_INCOMING) {
+            other->set_hold_when_confirmed();  // no re-INVITE before the ACK
+        }
+    }
+    call.sync_device();
+}
+
+void CallManager::on_confirmed(SipCall& call) noexcept {
+    if (call.direction() == DG_DIR_OUTGOING) {
+        call.mark_focus_claimed();  // later media updates never claim it again
+        if (!has_focus(call.id())) focus_on(call);
+    } else if (call.hold_when_confirmed() && !has_focus(call.id())) {
+        call.auto_hold();
+    }
+}
+
+dg_call_id CallManager::focused() const {
+    DG_ASSERT_ENGINE_THREAD();
+    return focus_;
+}
+
+bool CallManager::device_link(dg_call_id id, DeviceLink& out) const {
+    DG_ASSERT_ENGINE_THREAD();
+    const SipCall* call = find(id);
+    return call && call->device_link(out);
+}
+
 void CallManager::retire(dg_call_id id) {
     auto it = live_.find(id);
     if (it == live_.end()) return;
+    if (focus_ == id) focus_ = DG_INVALID_ID;  // no other call is resumed automatically
     it->second->unbind_dtmf();
     graveyard_.push_back(std::move(it->second));
     live_.erase(it);

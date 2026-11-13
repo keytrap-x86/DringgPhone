@@ -4,12 +4,16 @@
 // `sipp` is not on PATH. POSIX only (process spawning, UDP sockets).
 //
 // REVIEW-001: R1 (in-dialog REFER), R2 (INVITE with Replaces), R13 (rejected
-// hold re-INVITE). Each SIPp scenario encodes the expected SIP response, so
-// a SIPp exit status other than 0 is a failure of the core's behaviour.
+// hold re-INVITE). CORE-032 ("sipp focus:"): audio focus, automatic hold,
+// call waiting, call limit; the sound-device links are read from the
+// conference bridge through CallManager::device_link(). Each SIPp scenario
+// encodes the expected SIP messages, so a SIPp exit status other than 0 is a
+// failure of the core's behaviour.
 #include <doctest/doctest.h>
 
 #include "test_support.hpp"
 
+#include "call_manager.hpp"
 #include "engine.hpp"
 
 #include <pjsua2.hpp>
@@ -34,6 +38,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -123,7 +128,9 @@ private:
 class Sipp {
 public:
     // `remote`: host:port for UAC scenarios, empty for UAS scenarios.
-    Sipp(const std::string& scenario_file, uint16_t port, const Keys& keys, const std::string& remote = {}) {
+    // `extra`: further SIPp options (e.g. {"-d", "1500"} for <pause/>).
+    Sipp(const std::string& scenario_file, uint16_t port, const Keys& keys, const std::string& remote = {},
+         const std::vector<std::string>& extra = {}) {
         const std::string tmpl = (std::filesystem::temp_directory_path() / "dringg-sipp-XXXXXX").string();
         std::vector<char> dir_template(tmpl.begin(), tmpl.end());
         dir_template.push_back('\0');
@@ -149,6 +156,7 @@ public:
             args.push_back(k);
             args.push_back(v);
         }
+        args.insert(args.end(), extra.begin(), extra.end());
         if (!remote.empty()) args.push_back(remote);
 
         std::vector<char*> argv;
@@ -426,6 +434,375 @@ TEST_CASE("sipp: a rejected hold re-INVITE does not make the next hold request a
         e.destroy();
         CHECK(e.count_ended(id) == 1);
     }
+}
+
+// ---- CORE-032: audio focus, automatic hold, call waiting ---------------------------
+
+namespace {
+
+using Link = dringg::CallManager::DeviceLink;
+
+// Conference-bridge links of a live call right now (nullopt: unknown call or
+// no conference port).
+std::optional<Link> device_link(dg_engine* h, dg_call_id id) {
+    Link link;
+    bool found = false;
+    REQUIRE(h->impl.run_on_engine([&]() -> dg_status {
+        found = h->impl.calls()->device_link(id, link);
+        return DG_OK;
+    }) == DG_OK);
+    if (!found) return std::nullopt;
+    return link;
+}
+
+dg_call_id focused_call(dg_engine* h) {
+    dg_call_id id = DG_INVALID_ID;
+    REQUIRE(h->impl.run_on_engine([&]() -> dg_status {
+        id = h->impl.calls()->focused();
+        return DG_OK;
+    }) == DG_OK);
+    return id;
+}
+
+// Polls until the call's links to the sound device are as expected (the
+// bridge applies them on its next clock tick). A call without a conference
+// port counts as linked to nothing.
+bool wait_link(dg_engine* h, dg_call_id id, bool speaker, bool mic, std::chrono::milliseconds timeout = 3000ms) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    for (;;) {
+        const std::optional<Link> l = device_link(h, id);
+        const bool spk = l && l->to_speaker;
+        const bool mc = l && l->from_mic;
+        if (spk == speaker && mc == mic) return true;
+        if (std::chrono::steady_clock::now() >= deadline) {
+            MESSAGE("call " << id << ": speaker " << spk << " mic " << mc << ", expected " << speaker << "/" << mic);
+            return false;
+        }
+        std::this_thread::sleep_for(20ms);
+    }
+}
+
+bool linked(dg_engine* h, dg_call_id id) { return wait_link(h, id, true, true); }
+bool unlinked(dg_engine* h, dg_call_id id) { return wait_link(h, id, false, false); }
+
+// The media state the call reported last.
+dg_media_state last_media(dgtest::EventLog& log, dg_call_id id) {
+    dg_media_state st = DG_MEDIA_NONE;
+    for (const auto& ev : log.for_call(id)) {
+        if (ev.type == DG_EVENT_CALL_MEDIA) st = ev.media_state;
+    }
+    return st;
+}
+
+bool media_seen_since(dgtest::EventLog& log, dg_call_id id, dg_media_state st, size_t from) {
+    return log.wait_media(id, st, from, nullptr, 10ms);
+}
+
+// Next INCOMING call (any id) at event index >= `from`.
+dg_call_id wait_incoming(dgtest::EventLog& log, size_t from) {
+    dgtest::AnyEvent ev;
+    REQUIRE(log.wait_for(
+        [](const dgtest::AnyEvent& e) { return e.type == DG_EVENT_CALL_STATE && e.call_state == DG_CALL_INCOMING; },
+        &ev, from));
+    return ev.call_id;
+}
+
+// dg_call_set_hold, retried while PJSUA still finishes a previous re-INVITE.
+dg_status set_hold_retry(dg_engine* h, dg_call_id id, int32_t hold) {
+    dg_status st = DG_ERR_INVALID_STATE;
+    for (int i = 0; i < 25; ++i) {
+        st = dg_call_set_hold(h, id, hold);
+        if (st == DG_OK) break;
+        std::this_thread::sleep_for(200ms);
+    }
+    return st;
+}
+
+void hang_up(SippEngine& e, dg_call_id id) {
+    CHECK(dg_call_hangup(e.h, id, 0) == DG_OK);
+    CHECK(e.log.wait_call_state(id, DG_CALL_ENDED));
+}
+
+std::string engine_target(const SippEngine& e) { return "sip:tester@127.0.0.1:" + std::to_string(e.port); }
+std::string engine_addr(const SippEngine& e) { return "127.0.0.1:" + std::to_string(e.port); }
+
+} // namespace
+
+TEST_CASE("sipp focus: second call active -> first auto-held; resume swaps; ending the focused call resumes nothing") {
+    if (!sipp_available()) return;
+    const uint16_t pa = free_udp_port();
+    const uint16_t pb = free_udp_port();
+    Sipp uas_a(scenario("uas_focus.xml"), pa, {});
+    Sipp uas_b(scenario("uas_focus.xml"), pb, {});
+    SippEngine e;
+    const dg_account_id acc = e.account(pa);
+
+    const dg_call_id a = e.call_uas(acc, pa);
+    REQUIRE(e.log.wait_call_state(a, DG_CALL_ACTIVE));
+    REQUIRE(e.log.wait_media(a, DG_MEDIA_ACTIVE));
+    CHECK(focused_call(e.h) == a);
+    CHECK(linked(e.h, a));
+
+    // B answered: A gets a hold re-INVITE (sendonly) and reports LOCAL_HOLD.
+    size_t mark = e.log.size();
+    const dg_call_id b = e.call_uas(acc, pb);
+    REQUIRE(e.log.wait_call_state(b, DG_CALL_ACTIVE));
+    REQUIRE(e.log.wait_media(b, DG_MEDIA_ACTIVE));
+    CHECK(e.log.wait_media(a, DG_MEDIA_LOCAL_HOLD, mark));
+    CHECK(focused_call(e.h) == b);
+    CHECK(linked(e.h, b));
+    CHECK(unlinked(e.h, a));
+    CHECK(e.count_ended(a) == 0);
+
+    // Mute is per call and survives focus changes; DTMF follows the id.
+    CHECK(dg_call_set_mute(e.h, b, 1) == DG_OK);
+    CHECK(wait_link(e.h, b, true, false));
+    CHECK(dg_call_send_dtmf(e.h, a, "1") == DG_ERR_INVALID_STATE);  // held: media not active
+    CHECK(dg_call_send_dtmf(e.h, b, "1") == DG_OK);
+
+    // Resume A: B is held, A takes the device.
+    mark = e.log.size();
+    REQUIRE(set_hold_retry(e.h, a, 0) == DG_OK);
+    CHECK(e.log.wait_media(a, DG_MEDIA_ACTIVE, mark));
+    CHECK(e.log.wait_media(b, DG_MEDIA_LOCAL_HOLD, mark));
+    CHECK(focused_call(e.h) == a);
+    CHECK(linked(e.h, a));
+    CHECK(unlinked(e.h, b));
+
+    // Back to B: still muted (mic not linked), A held again.
+    mark = e.log.size();
+    REQUIRE(set_hold_retry(e.h, b, 0) == DG_OK);
+    CHECK(e.log.wait_media(b, DG_MEDIA_ACTIVE, mark));
+    CHECK(e.log.wait_media(a, DG_MEDIA_LOCAL_HOLD, mark));
+    CHECK(wait_link(e.h, b, true, false));
+    CHECK(dg_call_set_mute(e.h, b, 0) == DG_OK);
+    CHECK(linked(e.h, b));
+
+    // Ending the focused call resumes nothing ...
+    mark = e.log.size();
+    hang_up(e, b);
+    std::this_thread::sleep_for(1000ms);
+    CHECK_FALSE(media_seen_since(e.log, a, DG_MEDIA_ACTIVE, mark));
+    CHECK(last_media(e.log, a) == DG_MEDIA_LOCAL_HOLD);
+    CHECK(focused_call(e.h) == DG_INVALID_ID);
+    CHECK(unlinked(e.h, a));
+    // ... until the user resumes it.
+    mark = e.log.size();
+    REQUIRE(set_hold_retry(e.h, a, 0) == DG_OK);
+    CHECK(e.log.wait_media(a, DG_MEDIA_ACTIVE, mark));
+    CHECK(linked(e.h, a));
+
+    hang_up(e, a);
+    CHECK_SIPP_PASSED(uas_a);
+    CHECK_SIPP_PASSED(uas_b);
+    e.destroy();
+    CHECK(e.count_ended(a) == 1);
+    CHECK(e.count_ended(b) == 1);
+}
+
+TEST_CASE("sipp focus: rejected automatic hold (488/491) -> old call off the device, state truthful, set_hold works") {
+    if (!sipp_available()) return;
+    for (const std::string file : {"uas_hold_488.xml", "uas_hold_491.xml"}) {
+        CAPTURE(file);
+        const uint16_t pa = free_udp_port();
+        const uint16_t pb = free_udp_port();
+        Sipp uas_a(scenario(file.c_str()), pa, {});
+        Sipp uas_b(scenario("uas_focus.xml"), pb, {});
+        SippEngine e;
+        const dg_account_id acc = e.account(pa);
+
+        const dg_call_id a = e.call_uas(acc, pa);
+        REQUIRE(e.log.wait_call_state(a, DG_CALL_ACTIVE));
+        REQUIRE(e.log.wait_media(a, DG_MEDIA_ACTIVE));
+        CHECK(linked(e.h, a));
+
+        size_t mark = e.log.size();
+        const dg_call_id b = e.call_uas(acc, pb);
+        REQUIRE(e.log.wait_call_state(b, DG_CALL_ACTIVE));
+        REQUIRE(e.log.wait_media(b, DG_MEDIA_ACTIVE));
+        std::this_thread::sleep_for(1000ms);  // A's hold re-INVITE is rejected meanwhile
+        // No audio leak: A is off the device although its hold failed ...
+        CHECK(unlinked(e.h, a));
+        CHECK(linked(e.h, b));
+        CHECK(focused_call(e.h) == b);
+        // ... and reports what is negotiated: still ACTIVE, not LOCAL_HOLD.
+        CHECK_FALSE(media_seen_since(e.log, a, DG_MEDIA_LOCAL_HOLD, mark));
+        CHECK(last_media(e.log, a) == DG_MEDIA_ACTIVE);
+        CHECK(e.count_ended(a) == 0);
+
+        // Resume A: no re-INVITE for A (not on hold); B is held, A linked.
+        mark = e.log.size();
+        REQUIRE(set_hold_retry(e.h, a, 0) == DG_OK);
+        CHECK(e.log.wait_media(b, DG_MEDIA_LOCAL_HOLD, mark));
+        CHECK(focused_call(e.h) == a);
+        CHECK(linked(e.h, a));
+        CHECK(unlinked(e.h, b));
+
+        // Hold A explicitly: the second hold re-INVITE goes out and is accepted.
+        mark = e.log.size();
+        REQUIRE(set_hold_retry(e.h, a, 1) == DG_OK);
+        CHECK(e.log.wait_media(a, DG_MEDIA_LOCAL_HOLD, mark));
+        CHECK(unlinked(e.h, a));
+
+        hang_up(e, a);
+        hang_up(e, b);
+        CHECK_SIPP_PASSED(uas_a);  // rejected the first re-INVITE, accepted the second, BYE
+        CHECK_SIPP_PASSED(uas_b);
+        e.destroy();
+    }
+}
+
+TEST_CASE("sipp focus: call waiting -> incoming presented, active call undisturbed until the answer") {
+    if (!sipp_available()) return;
+    const uint16_t pa = free_udp_port();
+    Sipp uas_a(scenario("uas_focus.xml"), pa, {});
+    SippEngine e;
+    const dg_account_id acc = e.account(pa);
+    const dg_call_id a = e.call_uas(acc, pa);
+    REQUIRE(e.log.wait_call_state(a, DG_CALL_ACTIVE));
+    REQUIRE(e.log.wait_media(a, DG_MEDIA_ACTIVE));
+
+    size_t mark = e.log.size();
+    Sipp uac(scenario("uac_call.xml"), free_udp_port(), {{"target", engine_target(e)}}, engine_addr(e));
+    const dg_call_id c = wait_incoming(e.log, mark);
+    CHECK(c != a);
+    // Ringing only: no focus change, A still linked and not held.
+    std::this_thread::sleep_for(800ms);
+    CHECK(focused_call(e.h) == a);
+    CHECK(linked(e.h, a));
+    CHECK_FALSE(media_seen_since(e.log, a, DG_MEDIA_LOCAL_HOLD, mark));
+    CHECK(unlinked(e.h, c));
+
+    // Answering the waiting call holds the active one.
+    mark = e.log.size();
+    REQUIRE(dg_call_answer(e.h, c) == DG_OK);
+    REQUIRE(e.log.wait_call_state(c, DG_CALL_ACTIVE));
+    CHECK(e.log.wait_media(a, DG_MEDIA_LOCAL_HOLD, mark));
+    CHECK(focused_call(e.h) == c);
+    CHECK(linked(e.h, c));
+    CHECK(unlinked(e.h, a));
+
+    hang_up(e, c);
+    CHECK(last_media(e.log, a) == DG_MEDIA_LOCAL_HOLD);  // not resumed
+    hang_up(e, a);
+    CHECK_SIPP_PASSED(uac);
+    CHECK_SIPP_PASSED(uas_a);
+    e.destroy();
+}
+
+TEST_CASE("sipp focus: an answered call that loses the focus before its ACK is held once confirmed") {
+    if (!sipp_available()) return;
+    SippEngine e;
+    e.account(free_udp_port());
+
+    size_t mark = e.log.size();
+    Sipp uac_c(scenario("uac_call.xml"), free_udp_port(), {{"target", engine_target(e)}}, engine_addr(e),
+               {"-d", "1500"});  // ACK 1.5 s after the 200
+    const dg_call_id c = wait_incoming(e.log, mark);
+    mark = e.log.size();
+    Sipp uac_d(scenario("uac_call.xml"), free_udp_port(), {{"target", engine_target(e)}}, engine_addr(e));
+    const dg_call_id d = wait_incoming(e.log, mark);
+    REQUIRE(c != d);
+
+    mark = e.log.size();
+    REQUIRE(dg_call_answer(e.h, c) == DG_OK);
+    REQUIRE(dg_call_answer(e.h, d) == DG_OK);  // before C's ACK
+    REQUIRE(e.log.wait_call_state(d, DG_CALL_ACTIVE));
+    CHECK(focused_call(e.h) == d);
+    REQUIRE(e.log.wait_call_state(c, DG_CALL_ACTIVE));
+    CHECK(e.log.wait_media(c, DG_MEDIA_LOCAL_HOLD, mark));
+    CHECK_FALSE(media_seen_since(e.log, d, DG_MEDIA_LOCAL_HOLD, mark));
+    CHECK(linked(e.h, d));
+    CHECK(unlinked(e.h, c));
+
+    hang_up(e, c);
+    hang_up(e, d);
+    CHECK_SIPP_PASSED(uac_c);
+    CHECK_SIPP_PASSED(uac_d);
+    e.destroy();
+}
+
+TEST_CASE("sipp focus: early media of a new outgoing call takes the focus; its answer takes it back") {
+    if (!sipp_available()) return;
+    const uint16_t pa = free_udp_port();
+    const uint16_t pb = free_udp_port();
+    Sipp uas_a(scenario("uas_focus.xml"), pa, {});
+    Sipp uas_b(scenario("uas_early_media.xml"), pb, {});  // 183 + SDP, 200 after 3 s
+    SippEngine e;
+    const dg_account_id acc = e.account(pa);
+    const dg_call_id a = e.call_uas(acc, pa);
+    REQUIRE(e.log.wait_call_state(a, DG_CALL_ACTIVE));
+    REQUIRE(e.log.wait_media(a, DG_MEDIA_ACTIVE));
+
+    // Early media of B takes the focus (dialling alone would not).
+    size_t mark = e.log.size();
+    const dg_call_id b = e.call_uas(acc, pb);
+    REQUIRE(e.log.wait_call_state(b, DG_CALL_RINGING));
+    REQUIRE(e.log.wait_media(b, DG_MEDIA_ACTIVE, mark));
+    CHECK(e.log.wait_media(a, DG_MEDIA_LOCAL_HOLD, mark));
+    CHECK(focused_call(e.h) == b);
+    CHECK(linked(e.h, b));
+    CHECK(unlinked(e.h, a));
+    CHECK_FALSE(e.log.wait_call_state(b, DG_CALL_ACTIVE, nullptr, 10ms));
+
+    // Back to A while B still rings: B (early, cannot be held) leaves the device.
+    mark = e.log.size();
+    REQUIRE(set_hold_retry(e.h, a, 0) == DG_OK);
+    CHECK(e.log.wait_media(a, DG_MEDIA_ACTIVE, mark));
+    CHECK(focused_call(e.h) == a);
+    CHECK(linked(e.h, a));
+    CHECK(unlinked(e.h, b));
+
+    // B answered: an outgoing call being answered takes the focus again.
+    mark = e.log.size();
+    REQUIRE(e.log.wait_call_state(b, DG_CALL_ACTIVE));
+    CHECK(e.log.wait_media(a, DG_MEDIA_LOCAL_HOLD, mark));
+    CHECK(focused_call(e.h) == b);
+    CHECK(linked(e.h, b));
+    CHECK(unlinked(e.h, a));
+
+    hang_up(e, a);
+    hang_up(e, b);
+    CHECK_SIPP_PASSED(uas_a);
+    CHECK_SIPP_PASSED(uas_b);
+    e.destroy();
+}
+
+TEST_CASE("sipp focus: call limit -> 5th dg_call_make is DG_ERR_LIMIT, 5th incoming gets 486") {
+    if (!sipp_available()) return;
+    std::vector<std::unique_ptr<Sipp>> peers;
+    std::vector<uint16_t> ports;
+    for (int i = 0; i < 4; ++i) {
+        ports.push_back(free_udp_port());
+        peers.push_back(std::make_unique<Sipp>(scenario("uas_focus.xml"), ports.back(), Keys{}));
+    }
+    SippEngine e;
+    const dg_account_id acc = e.account(ports[0]);
+    std::vector<dg_call_id> ids;
+    for (uint16_t p : ports) {
+        ids.push_back(e.call_uas(acc, p));
+        REQUIRE(e.log.wait_call_state(ids.back(), DG_CALL_ACTIVE));
+    }
+    CHECK(focused_call(e.h) == ids.back());
+    for (size_t i = 0; i + 1 < ids.size(); ++i) CHECK(e.log.wait_media(ids[i], DG_MEDIA_LOCAL_HOLD));
+
+    dg_call_id extra = 9;
+    const std::string fifth = "sip:uas@127.0.0.1:" + std::to_string(free_udp_port());
+    CHECK(dg_call_make(e.h, acc, fifth.c_str(), &extra) == DG_ERR_LIMIT);
+    CHECK(extra == DG_INVALID_ID);
+
+    const size_t mark = e.log.size();
+    Sipp busy(scenario("uac_busy.xml"), free_udp_port(), {{"target", engine_target(e)}}, engine_addr(e));
+    CHECK_SIPP_PASSED(busy);  // 486 Busy Here
+    CHECK_FALSE(e.log.wait_for(
+        [](const dgtest::AnyEvent& ev) { return ev.type == DG_EVENT_CALL_STATE && ev.call_state == DG_CALL_INCOMING; },
+        nullptr, mark, 10ms));
+    CHECK(focused_call(e.h) == ids.back());  // the focused call was not disturbed
+    CHECK(linked(e.h, ids.back()));
+
+    for (dg_call_id id : ids) hang_up(e, id);
+    for (auto& p : peers) CHECK_SIPP_PASSED(*p);
+    e.destroy();
 }
 
 #endif // !_WIN32

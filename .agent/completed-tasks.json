@@ -193,6 +193,16 @@
     "backlog allowed_paths for MAC-* point at the old apps/macos/DringgPhone/** layout"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "MAC-008/012",
+   "by": "sonnet",
+   "validated": "orchestrator: swift build 0 compiler warnings; swift test 121/121 incl. live; production data locations unchanged (asserted by test). Report inaccuracy: the claimed bundle.sh guard against writing a dev bundle id into build/macos-app did not exist; orchestrator added it (syntax-checked, not executed).",
+   "not_verified": [
+    "all notification, status-item, dock-badge and close-to-menu-bar behaviour on screen",
+    "production .app not rebuilt with these changes (owner may be using the running copy)"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

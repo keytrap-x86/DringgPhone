@@ -44,7 +44,7 @@ public struct RealEngineClient: EngineClient {
 }
 
 public enum EngineSetup {
-    static let log = Logger(subsystem: "org.dringg.phone", category: "core")
+    static let log = Logger(subsystem: AppIdentity.current.logSubsystem, category: "core")
 
     /// Engine configuration for the app. TLS is enabled only when a CA bundle path is supplied; there is
     /// deliberately no way to disable verification here (`tlsInsecureSkipVerify` is never set).

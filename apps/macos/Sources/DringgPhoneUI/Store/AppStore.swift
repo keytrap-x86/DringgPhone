@@ -22,7 +22,7 @@ public final class AppStore {
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var started = false
     @ObservationIgnored private var shutDown = false
-    @ObservationIgnored private static let log = Logger(subsystem: "org.dringg.phone", category: "store")
+    @ObservationIgnored private static let log = Logger(subsystem: AppIdentity.current.logSubsystem, category: "store")
 
     /// `repository` nil = accounts are not persisted (tests, previews).
     public init(factory: @escaping EngineFactory, clock: @escaping @Sendable () -> Date = { Date() },
@@ -87,7 +87,21 @@ public final class AppStore {
     }
 
     func apply(_ event: Event) {
+        let old = state
         state = reduce(state, event, now: clock())
+        onStateChange?(old, state)
+    }
+
+    /// Called after every event is folded in, with the previous and the new state (notifications, menu bar, dock).
+    /// Set once at start-up by the app wiring; not part of the observable state.
+    @ObservationIgnored public var onStateChange: (@MainActor (AppState, AppState) -> Void)?
+
+    /// The Calls tab was viewed: missed calls are acknowledged (dock badge clears).
+    public func clearMissedCalls() {
+        guard !state.missedCalls.isEmpty else { return }
+        let old = state
+        state.clearMissedCalls()
+        onStateChange?(old, state)
     }
 
     public func dismissError() { state.lastError = nil }
@@ -144,8 +158,14 @@ public final class AppStore {
         await perform("Place call", { try $0.makeCall(account: account, to: destination) })
     }
 
-    public func answer(_ id: CallID) async { _ = await perform("Answer", { try $0.answer(id) }) }
-    public func hangUp(_ id: CallID) async { _ = await perform("Hang up", { try $0.hangUp(id) }) }
+    public func answer(_ id: CallID) async {
+        state.markUserHandled(id)
+        _ = await perform("Answer", { try $0.answer(id) })
+    }
+    public func hangUp(_ id: CallID) async {
+        state.markUserHandled(id)   // declining a ringing call is not "missed"
+        _ = await perform("Hang up", { try $0.hangUp(id) })
+    }
 
     public func toggleHold(_ id: CallID) async {
         guard let hold = state.calls[id].map({ !$0.isLocallyHeld }) else { return }

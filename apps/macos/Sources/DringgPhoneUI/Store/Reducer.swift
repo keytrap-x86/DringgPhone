@@ -23,6 +23,7 @@ public func reduce(_ state: AppState, _ event: Event, now: Date) -> AppState {
     case .callState(let id, let account, let cs, let direction, let uri, let status, let reason):
         var c = s.calls[id] ?? newCall(id, &s)
         if c.isEnded { return state }
+        let priorState = c.state
         c.accountID = account
         c.state = cs
         if case .unknown = direction {} else { c.direction = direction }
@@ -32,6 +33,12 @@ public func reduce(_ state: AppState, _ event: Event, now: Date) -> AppState {
         if cs == .active, c.startTime == nil { c.startTime = now }
         if cs == .ended { c.endTime = now }
         s.calls[id] = c
+        // Missed: a ringing incoming call that ended before the user answered or declined it.
+        if cs == .ended, priorState == .incoming, c.direction == .incoming, !c.userHandled, c.startTime == nil,
+           !s.missedCalls.contains(where: { $0.id == id }) {
+            s.missedCalls.append(MissedCall(id: id, accountID: c.accountID, remoteURI: c.remoteURI, time: now))
+            if s.missedCalls.count > AppState.missedCallLimit { s.missedCalls.removeFirst(s.missedCalls.count - AppState.missedCallLimit) }
+        }
 
     case .callMedia(let id, let media, let srtp, let codec):
         var c = s.calls[id] ?? newCall(id, &s)
@@ -79,5 +86,8 @@ extension AppState {
 
     public mutating func setHoldRequested(_ id: CallID, _ on: Bool) { calls[id]?.holdRequested = on }
     public mutating func setMuteRequested(_ id: CallID, _ on: Bool) { calls[id]?.muteRequested = on }
+    /// The user answered or declined this ringing call: its end is not a missed call.
+    public mutating func markUserHandled(_ id: CallID) { calls[id]?.userHandled = true }
+    public mutating func clearMissedCalls() { missedCalls.removeAll() }
     public mutating func dismissCall(_ id: CallID) { if calls[id]?.isEnded == true { calls[id] = nil } }
 }

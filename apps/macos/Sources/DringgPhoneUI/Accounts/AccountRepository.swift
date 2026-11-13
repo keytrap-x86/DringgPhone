@@ -64,11 +64,8 @@ public struct AccountRepository: Sendable {
 
     public init(directory: URL) { fileURL = directory.appendingPathComponent("accounts.json") }
 
-    public static var defaultDirectory: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("DringgPhone", isDirectory: true)
-    }
+    /// `~/Library/Application Support/DringgPhone` for the production bundle; other bundle identifiers get their own folder.
+    public static var defaultDirectory: URL { AppIdentity.current.applicationSupportDirectory() }
 
     /// Empty when the file does not exist. A corrupt file is moved aside (`accounts.corrupt.json`) and reported,
     /// so the next save cannot silently destroy it.

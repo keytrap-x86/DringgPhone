@@ -22,9 +22,10 @@ public struct SecretStoreError: Error, Sendable, Equatable, CustomStringConverti
     public var description: String { "Keychain \(operation) failed: \(message)" + (status.map { " (OSStatus \($0))" } ?? "") }
 }
 
-/// Generic-password items: service `org.dringg.phone.sip`, account key = the stable account UUID.
+/// Generic-password items: service from `AppIdentity` (`org.dringg.phone.sip` for the production bundle), account key = the stable account UUID.
 public struct KeychainSecretStore: SecretStore {
-    public static let defaultService = "org.dringg.phone.sip"
+    /// Derived from the bundle identifier (`org.dringg.phone` -> `org.dringg.phone.sip`, a dev copy gets its own service).
+    public static var defaultService: String { AppIdentity.current.keychainService }
     public let service: String
 
     public init(service: String = KeychainSecretStore.defaultService) { self.service = service }

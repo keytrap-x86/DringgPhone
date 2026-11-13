@@ -4,7 +4,8 @@ import SwiftUI
 public struct DringgPhoneApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store: AppStore
-    @State private var navigation = AppNavigation()
+    @State private var navigation: AppNavigation
+    @State private var preferences: AppPreferences
 
     public init() {
         let configuration = EngineSetup.configuration()
@@ -12,13 +13,19 @@ public struct DringgPhoneApp: App {
                              secrets: KeychainSecretStore(),
                              repository: AccountRepository(directory: AccountRepository.defaultDirectory),
                              tlsAvailable: configuration.enableTLS)
+        let navigation = AppNavigation()
+        let preferences = AppPreferences()
         _store = State(initialValue: store)
+        _navigation = State(initialValue: navigation)
+        _preferences = State(initialValue: preferences)
         AppDelegate.store = store
+        AppDelegate.services = AppServices(store: store, navigation: navigation, preferences: preferences)
     }
 
     public var body: some Scene {
-        Window("Dringg Phone", id: "main") {
-            RootView(store: store, navigation: navigation)
+        Window(WindowPresenter.mainWindowTitle, id: "main") {
+            RootView(store: store, navigation: navigation, preferences: preferences,
+                     notifier: AppDelegate.services?.notifier, windows: AppDelegate.services?.windows)
                 .frame(minWidth: DGSize.minWindow.width, minHeight: DGSize.minWindow.height)
         }
         .defaultSize(DGSize.defaultWindow)

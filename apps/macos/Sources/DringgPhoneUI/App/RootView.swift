@@ -7,10 +7,16 @@ import SwiftUI
 struct RootView: View {
     let store: AppStore
     let navigation: AppNavigation
+    let preferences: AppPreferences
+    let notifier: CallNotifier?
+    let windows: WindowPresenter?
+    @Environment(\.openWindow) private var openWindow
     @State private var dialModel: DialPadModel
 
-    init(store: AppStore, navigation: AppNavigation) {
+    init(store: AppStore, navigation: AppNavigation, preferences: AppPreferences,
+         notifier: CallNotifier?, windows: WindowPresenter?) {
         self.store = store; self.navigation = navigation
+        self.preferences = preferences; self.notifier = notifier; self.windows = windows
         _dialModel = State(initialValue: DialPadModel(store: store))
     }
 
@@ -28,7 +34,7 @@ struct RootView: View {
                 switch navigation.tab {
                 case .dial: DialView(store: store, model: dialModel, navigation: navigation)
                 case .calls: CallsView(store: store)
-                case .accounts: AccountsView(store: store)
+                case .accounts: AccountsView(store: store, preferences: preferences, notifier: notifier)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -54,6 +60,16 @@ struct RootView: View {
                                             .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }
         .task { await store.start() }
+        .onAppear { windows?.openMainWindow = { openWindow(id: "main") }; acknowledgeMissedCalls() }
+        .onChange(of: navigation.tab) { _, _ in acknowledgeMissedCalls() }
+        .onChange(of: store.state.missedCalls.count) { _, _ in acknowledgeMissedCalls() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in acknowledgeMissedCalls() }
+    }
+
+    /// Missed calls count as seen once the Calls tab is on screen in the active window (clears the dock badge).
+    private func acknowledgeMissedCalls() {
+        guard navigation.tab == .calls, NSApp.isActive, NSApp.keyWindow != nil else { return }
+        store.clearMissedCalls()
     }
 
     /// Calls that are dialing or connected (not incoming, not ended).

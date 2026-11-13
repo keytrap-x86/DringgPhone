@@ -8,6 +8,8 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # xcode-select
 cd apps/macos
 swift build && swift test
 Scripts/bundle.sh                       # -> build/macos-app/DringgPhone.app (release, ad-hoc signed)
+# development copy that cannot touch the production app's data (own bundle id, folder, Keychain service, log subsystem):
+DRINGG_BUNDLE_ID=org.dringg.phone.dev Scripts/bundle.sh ../../build/macos-app-dev
 open -n ../../build/macos-app/DringgPhone.app
 # live test through the real engine (account 1003 is reserved for this app):
 DRINGG_IT_SERVER=127.0.0.1 DRINGG_IT_PASSWORD_1003=<EXT1003_PASSWORD from test-accounts.env> swift test
@@ -29,8 +31,32 @@ DRINGG_IT_SERVER=127.0.0.1 DRINGG_IT_PASSWORD_1003=<EXT1003_PASSWORD from test-a
 - `Sources/DringgPhoneUI/CallCard` (MAC-006) `CallCardPresentation` (spec section 8 table as a pure mapping), call card,
   compact row, incoming-call banner.
 
-Planned folders, created by their tasks (not yet present): `CallList` (MAC-007), `Notifications` (MAC-008), `Audio`
-(MAC-009), `History` (MAC-010), `Settings` (MAC-011), `MenuBar` (MAC-012), `URLHandling` (MAC-013), `Network` (MAC-014).
+- `Sources/DringgPhoneUI/Notifications` (MAC-008) `NotificationCenterProtocol` (+ UserNotifications wrapper, no-op center
+  when not running as a `.app`), `CallNotifier` (posts on INCOMING, removes on every exit, missed-call notification, routes
+  Answer/Decline/click), `NotificationText` (sanitises untrusted caller strings), `NotificationPresentation` (willPresent rule).
+- `Sources/DringgPhoneUI/MenuBar` (MAC-012) `MenuBarState` (pure aggregate state, symbol per state), `MenuBarModel` (pure menu
+  contents), `MenuBarController` (NSStatusItem), `QuitPolicy`, `DockBadge`.
+- `App/AppIdentity` derives data locations from the bundle identifier; `App/AppPreferences` (two toggles in UserDefaults);
+  `App/AppServices` wires store, notifier, status item and dock badge.
+
+Planned folders, created by their tasks (not yet present): `CallList` (MAC-007), `Audio` (MAC-009), `History` (MAC-010),
+`Settings` (MAC-011), `URLHandling` (MAC-013), `Network` (MAC-014).
+
+## Bundle-derived data locations
+`AppIdentity` maps the bundle identifier to: Application Support folder (`org.dringg.phone` -> `DringgPhone`, otherwise
+`DringgPhone.<suffix>`), Keychain service (`<id>.sip`), log subsystem (`<id>`), UserDefaults keys (`<id>.pref.<name>`). The
+production identifier yields exactly the pre-existing names, so nothing migrates. A process that is not an `.app` bundle
+(`swift test`, `swift run`) uses `org.dringg.phone.unbundled`, never the production data.
+
+## Notifications, menu bar, dock
+- Authorization is requested once, when the first account registers (not at launch). If denied, the Accounts tab shows a
+  one-line hint; the in-window banner always works. Incoming notifications use the default sound and the default
+  (active) interruption level: time-sensitive needs a restricted entitlement an ad-hoc build cannot carry.
+- Not shown as a banner while the app is active with a key window (willPresent). Missed calls (ringing call that ended
+  without the user answering or declining) post a passive notification and count on the dock badge until the Calls tab is viewed.
+- Status item (AppKit): icon reflects no accounts / registering / registered / failed / in call / incoming. The "App"
+  section at the bottom of the Accounts tab holds "Show menu-bar item" and "Keep running in the menu bar when the window is
+  closed" (both default on). Quit asks for confirmation while calls are live.
 
 ## Accounts and secrets
 - Passwords live only in the Keychain (and transiently in memory on the way to the engine). They are not in
@@ -49,7 +75,7 @@ Planned folders, created by their tasks (not yet present): `CallList` (MAC-007),
 
 ## Not handled yet
 Multi-call management (MAC-007: choosing the focused call, swap, transfer, merge, add call), "Call back"/"Retry" on ended
-cards, call-quality hint from call statistics, system notifications (MAC-008), audio device UI, history, settings other than accounts.
+cards, call-quality hint from call statistics, audio device UI, history, settings other than accounts.
 
 ## Notes
 - Deployment target is macOS 14: the lowest that provides Observation (`@Observable`). The prebuilt core is compiled
@@ -61,5 +87,5 @@ cards, call-quality hint from call statistics, system notifications (MAC-008), a
 - The store keeps no passwords. Persistence of non-secret settings is app-side and interim (see Accounts and secrets).
 - The app is not sandboxed yet; the ad-hoc signed bundle asks for microphone access on first audio use
   (`NSMicrophoneUsageDescription`). Entitlements, sandbox, Developer ID signing and notarisation are REL work.
-- Engine log lines go to the unified log as private (`subsystem org.dringg.phone`).
+- Engine log lines go to the unified log as private (subsystem = bundle identifier, `org.dringg.phone` for the production app).
   View with `/usr/bin/log show --last 5m --info --predicate 'subsystem == "org.dringg.phone"'`.

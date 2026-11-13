@@ -4,6 +4,8 @@ import SwiftUI
 /// Accounts list (U-07): status pill, enable/disable, edit, delete with confirmation.
 struct AccountsView: View {
     let store: AppStore
+    let preferences: AppPreferences
+    let notifier: CallNotifier?
     @State private var editor: EditorTarget?
     @State private var pendingDelete: AccountProfile?
     @State private var rowError: PresentableError?
@@ -46,6 +48,8 @@ struct AccountsView: View {
                     .padding(.horizontal, DGSpace.s4).padding(.bottom, DGSpace.s4)
                 }
             }
+            Divider().overlay(Color.dg.borderSubtle)
+            AppSection(preferences: preferences, notifier: notifier)
         }
         .sheet(item: $editor) { target in
             AccountSheet(store: store, form: form(for: target)) { editor = nil }
@@ -256,5 +260,32 @@ struct AccountSheet: View {
                 Label(error, systemImage: "exclamationmark.circle.fill").dgText(.caption).foregroundStyle(Color.dg.stateError)
             }
         }
+    }
+}
+
+/// Compact "App" section under the account list: the two menu-bar/window preferences and, only when the system has
+/// notifications switched off for the app, a single hint line. It lives here (the only settings area until MAC-011)
+/// rather than in the menu-bar menu, because the menu-bar item itself can be hidden by the first toggle.
+struct AppSection: View {
+    @Bindable var preferences: AppPreferences
+    let notifier: CallNotifier?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DGSpace.s2) {
+            Text("App").dgText(.title)
+            Toggle("Show menu-bar item", isOn: $preferences.showMenuBarItem)
+            Toggle("Keep running in the menu bar when the window is closed", isOn: $preferences.keepRunningInMenuBar)
+            if notifier?.notificationsOff == true {
+                Label("Notifications are off for Dringg Phone. Incoming calls still show in this window. Turn them on in System Settings > Notifications.",
+                      systemImage: "bell.slash").dgText(.caption).foregroundStyle(Color.dg.textSecondary)
+            }
+        }
+        .toggleStyle(.checkbox)
+        .dgText(.body)
+        .padding(DGSpace.s4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.dg.surface)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("App settings")
     }
 }

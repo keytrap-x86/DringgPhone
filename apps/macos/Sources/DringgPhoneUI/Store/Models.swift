@@ -53,6 +53,8 @@ public struct CallInfo: Sendable, Hashable, Identifiable {
     public var reason: String
     /// Monotonic creation order, for stable listing.
     public var sequence: Int
+    /// The user answered or declined this call (so its end is not a missed call). Set by the store's intents.
+    public var userHandled: Bool = false
 
     public var presentationInput: CallPresentationInput {
         CallPresentationInput(state: state, media: mediaState, direction: direction, muted: muteRequested,
@@ -66,6 +68,14 @@ public struct CallInfo: Sendable, Hashable, Identifiable {
         guard let s = startTime else { return nil }
         return max(0, (endTime ?? now).timeIntervalSince(s))
     }
+}
+
+/// An incoming call that ended while it was ringing without the user answering or declining it.
+public struct MissedCall: Sendable, Hashable, Identifiable {
+    public let id: CallID
+    public let accountID: AccountID?
+    public let remoteURI: String
+    public let time: Date
 }
 
 /// A saved account (non-secret settings) and its link to the running engine.
@@ -133,9 +143,12 @@ public struct AppState: Sendable, Equatable {
     public var lastError: PresentableError?
     /// Saved accounts in creation order (MAC-004). Never holds passwords.
     public var profiles: [AccountProfile] = []
+    /// Missed incoming calls not yet seen by the user (dock badge). Capped; cleared when the Calls tab is viewed.
+    public var missedCalls: [MissedCall] = []
     /// Accounts removed by the user; late registration events for them are ignored.
     var removedAccounts: Set<AccountID> = []
     var nextSequence = 0
+    public static let missedCallLimit = 99
     public init() {}
 
     /// Accounts in id order (ids are assigned increasingly by the core).

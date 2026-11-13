@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Builds the release executable and assembles build/macos-app/DringgPhone.app (ad-hoc signed).
-# Usage: apps/macos/Scripts/bundle.sh
+# Usage: apps/macos/Scripts/bundle.sh [output-dir]
+#   output-dir   default: <repo>/build/macos-app   (env DRINGG_BUNDLE_OUT is the same thing)
+#   DRINGG_BUNDLE_ID   bundle identifier, default org.dringg.phone. The app derives its Application Support folder,
+#                      Keychain service, log subsystem and preference keys from it, so a development copy such as
+#                      DRINGG_BUNDLE_ID=org.dringg.phone.dev with output build/macos-app-dev cannot touch the
+#                      data of the production app.
 set -euo pipefail
 
 : "${DEVELOPER_DIR:=/Applications/Xcode.app/Contents/Developer}"
@@ -9,7 +14,14 @@ export DEVELOPER_DIR
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG="$(cd "$HERE/.." && pwd)"
 ROOT="$(cd "$PKG/../.." && pwd)"
-OUT="$ROOT/build/macos-app"
+OUT="${1:-${DRINGG_BUNDLE_OUT:-$ROOT/build/macos-app}}"
+BUNDLE_ID="${DRINGG_BUNDLE_ID:-org.dringg.phone}"
+case "$BUNDLE_ID" in *[!A-Za-z0-9.-]*|"") echo "invalid DRINGG_BUNDLE_ID: $BUNDLE_ID" >&2; exit 1;; esac
+# The default output holds the production copy; never overwrite it with another bundle id.
+if [ "$BUNDLE_ID" != "org.dringg.phone" ] && [ "$(cd "$(dirname "$OUT")" 2>/dev/null && pwd)/$(basename "$OUT")" = "$ROOT/build/macos-app" ]; then
+  echo "refusing to write bundle id $BUNDLE_ID into build/macos-app; pass another output directory" >&2
+  exit 1
+fi
 APP="$OUT/DringgPhone.app"
 VERSION="${DRINGG_APP_VERSION:-0.1.0}"
 MIN_OS="14.0"   # keep in sync with platforms in Package.swift
@@ -35,7 +47,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleExecutable</key><string>DringgPhone</string>
-  <key>CFBundleIdentifier</key><string>org.dringg.phone</string>
+  <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>Dringg Phone</string>
   <key>CFBundleDisplayName</key><string>Dringg Phone</string>
@@ -54,6 +66,6 @@ plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 # Ad-hoc signature: enough for the microphone permission prompt on this machine.
 # Developer ID signing, hardened runtime and notarisation belong to the REL tasks.
-codesign --force --sign - --identifier org.dringg.phone "$APP"
+codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
 codesign --verify --strict "$APP"
 echo "$APP"

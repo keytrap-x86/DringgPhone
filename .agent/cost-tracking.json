@@ -52,6 +52,12 @@
    "subagent_tokens": 230813,
    "attempts": 1,
    "accepted": true
+  },
+  "TOOL-001": {
+   "model": "sonnet",
+   "subagent_tokens": 77663,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,

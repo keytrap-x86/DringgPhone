@@ -1,12 +1,6 @@
 {
  "tasks": [
   {
-   "id": "TOOL-001",
-   "model": "sonnet",
-   "tier": 1,
-   "attempt": 1
-  },
-  {
    "id": "REVIEW-001",
    "model": "opus",
    "tier": 3,
@@ -14,6 +8,12 @@
   },
   {
    "id": "BUILD-030",
+   "model": "sonnet",
+   "tier": 1,
+   "attempt": 1
+  },
+  {
+   "id": "IT-001..004",
    "model": "sonnet",
    "tier": 1,
    "attempt": 1

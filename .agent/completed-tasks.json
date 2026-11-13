@@ -79,6 +79,16 @@
     "TCP/TLS call legs untested"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "TOOL-001",
+   "by": "sonnet",
+   "validated": "orchestrator: build 0 warnings, cli_protocol + cli_live pass, manual scripted session (register, call 600, stats 100/100 packets, hold, hangup, quit exit 0) through the public C ABI only",
+   "follow_ups": [
+    "ABI: add dg_status_name() or document dg_status_string as human text",
+    "media event may precede call_state active - document ordering"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

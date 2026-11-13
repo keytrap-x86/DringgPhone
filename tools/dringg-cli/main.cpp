@@ -1,0 +1,416 @@
+// dringg-cli: line-oriented JSON harness over the public C ABI (dringg.h only).
+#include <dringg/dringg.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <chrono>
+#include <vector>
+
+namespace {
+
+std::mutex g_out_mutex;
+std::mutex g_err_mutex;
+
+std::string jstr(const char* s) {
+    std::string out = "\"";
+    if (s) {
+        for (const unsigned char* p = reinterpret_cast<const unsigned char*>(s); *p; ++p) {
+            switch (*p) {
+                case '"': out += "\\\""; break;
+                case '\\': out += "\\\\"; break;
+                case '\n': out += "\\n"; break;
+                case '\r': out += "\\r"; break;
+                case '\t': out += "\\t"; break;
+                case '\b': out += "\\b"; break;
+                case '\f': out += "\\f"; break;
+                default:
+                    if (*p < 0x20 || *p == 0x7f) {
+                        char buf[8];
+                        std::snprintf(buf, sizeof buf, "\\u%04x", *p);
+                        out += buf;
+                    } else {
+                        out += static_cast<char>(*p);  // UTF-8 passes through
+                    }
+            }
+        }
+    }
+    out += '"';
+    return out;
+}
+std::string jstr(const std::string& s) { return jstr(s.c_str()); }
+
+void emit_line(const std::string& line) {
+    std::lock_guard<std::mutex> lk(g_out_mutex);
+    std::fwrite(line.data(), 1, line.size(), stdout);
+    std::fputc('\n', stdout);
+    std::fflush(stdout);
+}
+
+const char* reg_name(dg_reg_state s) {
+    switch (s) {
+        case DG_REG_NONE: return "none";
+        case DG_REG_IN_PROGRESS: return "in_progress";
+        case DG_REG_REGISTERED: return "registered";
+        case DG_REG_FAILED: return "failed";
+    }
+    return "unknown";
+}
+const char* call_name(dg_call_state s) {
+    switch (s) {
+        case DG_CALL_IDLE: return "idle";
+        case DG_CALL_DIALING: return "dialing";
+        case DG_CALL_INCOMING: return "incoming";
+        case DG_CALL_RINGING: return "ringing";
+        case DG_CALL_CONNECTING: return "connecting";
+        case DG_CALL_ACTIVE: return "active";
+        case DG_CALL_ENDED: return "ended";
+    }
+    return "unknown";
+}
+const char* media_name(dg_media_state s) {
+    switch (s) {
+        case DG_MEDIA_NONE: return "none";
+        case DG_MEDIA_ACTIVE: return "active";
+        case DG_MEDIA_LOCAL_HOLD: return "local_hold";
+        case DG_MEDIA_REMOTE_HOLD: return "remote_hold";
+        case DG_MEDIA_ERROR: return "error";
+    }
+    return "unknown";
+}
+
+// Copies everything into a local string before any I/O; never calls the engine.
+void DG_CALL on_event(const dg_event* e, void*) {
+    std::string j = "{\"type\":\"event\",\"event\":";
+    switch (e->type) {
+        case DG_EVENT_REG_STATE:
+            j += "\"reg_state\",\"account_id\":" + std::to_string(e->account_id) +
+                 ",\"reg_state\":\"" + reg_name(e->reg_state) + "\",\"sip_status\":" +
+                 std::to_string(e->sip_status) + ",\"reason\":" + jstr(e->reason);
+            break;
+        case DG_EVENT_CALL_STATE:
+            j += "\"call_state\",\"account_id\":" + std::to_string(e->account_id) +
+                 ",\"call_id\":" + std::to_string(e->call_id) + ",\"call_state\":\"" +
+                 call_name(e->call_state) + "\",\"direction\":\"" +
+                 (e->direction == DG_DIR_INCOMING ? "incoming" : "outgoing") +
+                 "\",\"remote_uri\":" + jstr(e->remote_uri) + ",\"sip_status\":" +
+                 std::to_string(e->sip_status) + ",\"reason\":" + jstr(e->reason);
+            break;
+        case DG_EVENT_CALL_MEDIA:
+            j += "\"call_media\",\"call_id\":" + std::to_string(e->call_id) + ",\"media_state\":\"" +
+                 media_name(e->media_state) + "\",\"srtp_active\":" + (e->srtp_active ? "true" : "false") +
+                 ",\"codec\":" + jstr(e->codec);
+            break;
+        case DG_EVENT_DTMF:
+            j += "\"dtmf\",\"call_id\":" + std::to_string(e->call_id) + ",\"digit\":" +
+                 jstr(std::string(1, e->dtmf_digit));
+            break;
+        default:
+            j += "\"unknown\",\"type_code\":" + std::to_string(static_cast<int>(e->type));
+    }
+    j += "}";
+    emit_line(j);
+}
+
+void DG_CALL on_log(dg_log_level level, const char* msg, void*) {
+    std::lock_guard<std::mutex> lk(g_err_mutex);
+    std::fprintf(stderr, "[dg:%d] %s\n", static_cast<int>(level), msg ? msg : "");
+    std::fflush(stderr);
+}
+
+std::optional<long long> parse_int(const std::string& s, long long lo, long long hi) {
+    if (s.empty()) return std::nullopt;
+    char* end = nullptr;
+    errno = 0;
+    long long v = std::strtoll(s.c_str(), &end, 10);
+    if (errno != 0 || *end != '\0' || v < lo || v > hi) return std::nullopt;
+    return v;
+}
+
+struct Result {
+    int code = 0;  // dg_status or -1 for CLI_ERROR
+    bool cli_error = false;
+    std::string error;
+    std::string extra;  // pre-formatted ,"k":v fragments
+};
+
+// dg_status_string() returns human text ("not found"), so map the symbolic names here.
+const char* status_name(int c) {
+    switch (c) {
+        case DG_OK: return "DG_OK";
+        case DG_ERR_INVALID_ARG: return "DG_ERR_INVALID_ARG";
+        case DG_ERR_INVALID_STATE: return "DG_ERR_INVALID_STATE";
+        case DG_ERR_NOT_FOUND: return "DG_ERR_NOT_FOUND";
+        case DG_ERR_ALREADY_EXISTS: return "DG_ERR_ALREADY_EXISTS";
+        case DG_ERR_ABI_MISMATCH: return "DG_ERR_ABI_MISMATCH";
+        case DG_ERR_SIP: return "DG_ERR_SIP";
+        case DG_ERR_MEDIA: return "DG_ERR_MEDIA";
+        case DG_ERR_STORAGE: return "DG_ERR_STORAGE";
+        case DG_ERR_LIMIT: return "DG_ERR_LIMIT";
+        case DG_ERR_INTERNAL: return "DG_ERR_INTERNAL";
+    }
+    return "DG_ERR_UNKNOWN";
+}
+
+Result cli_err(std::string msg) {
+    Result r;
+    r.code = -1;
+    r.cli_error = true;
+    r.error = std::move(msg);
+    return r;
+}
+Result from_status(dg_status s) {
+    Result r;
+    r.code = static_cast<int>(s);
+    if (s != DG_OK) r.error = dg_last_error_message();
+    return r;
+}
+
+dg_engine* g_engine = nullptr;
+
+std::optional<int32_t> id_arg(const std::vector<std::string>& t, size_t i) {
+    if (i >= t.size()) return std::nullopt;
+    auto v = parse_int(t[i], 0, INT32_MAX);
+    if (!v) return std::nullopt;
+    return static_cast<int32_t>(*v);
+}
+
+Result cmd_account_add(const std::vector<std::string>& t) {
+    std::map<std::string, std::string> kv;
+    for (size_t i = 1; i < t.size(); ++i) {
+        auto eq = t[i].find('=');
+        if (eq == std::string::npos || eq == 0) return cli_err("expected key=value, got '" + t[i] + "'");
+        kv[t[i].substr(0, eq)] = t[i].substr(eq + 1);
+    }
+    static const char* known[] = {"user", "domain", "auth", "display", "proxy", "transport",
+                                  "srtp", "expiry", "register", "password-env"};
+    for (auto& [k, v] : kv) {
+        bool ok = false;
+        for (auto* n : known) ok = ok || k == n;
+        if (!ok) return cli_err("unknown option '" + k + "'");
+    }
+    if (!kv.count("user") || !kv.count("domain")) return cli_err("account-add requires user= and domain=");
+
+    dg_account_config c{};
+    c.struct_size = sizeof c;
+    c.username = kv["user"].c_str();
+    c.domain = kv["domain"].c_str();
+    if (kv.count("auth")) c.auth_username = kv["auth"].c_str();
+    if (kv.count("display")) c.display_name = kv["display"].c_str();
+    if (kv.count("proxy")) c.outbound_proxy = kv["proxy"].c_str();
+    if (kv.count("transport")) {
+        auto& s = kv["transport"];
+        if (s == "udp") c.transport = DG_TRANSPORT_UDP;
+        else if (s == "tcp") c.transport = DG_TRANSPORT_TCP;
+        else if (s == "tls") c.transport = DG_TRANSPORT_TLS;
+        else return cli_err("transport must be udp|tcp|tls");
+    }
+    if (kv.count("srtp")) {
+        auto& s = kv["srtp"];
+        if (s == "disabled") c.srtp = DG_SRTP_DISABLED;
+        else if (s == "optional") c.srtp = DG_SRTP_OPTIONAL;
+        else if (s == "mandatory") c.srtp = DG_SRTP_MANDATORY;
+        else return cli_err("srtp must be disabled|optional|mandatory");
+    }
+    if (kv.count("expiry")) {
+        auto v = parse_int(kv["expiry"], 0, UINT32_MAX);
+        if (!v) return cli_err("expiry must be a non-negative integer");
+        c.reg_expiry_sec = static_cast<uint32_t>(*v);
+    }
+    c.register_on_add = 1;
+    if (kv.count("register")) {
+        auto& s = kv["register"];
+        if (s != "0" && s != "1") return cli_err("register must be 0 or 1");
+        c.register_on_add = s == "1";
+    }
+
+    std::string password;
+    if (kv.count("password-env")) {
+        const char* v = std::getenv(kv["password-env"].c_str());
+        if (!v) {
+            Result r;
+            r.code = DG_ERR_INVALID_ARG;
+            r.error = "environment variable '" + kv["password-env"] + "' is not set";
+            return r;
+        }
+        password = v;
+        c.password = password.c_str();
+    }
+
+    dg_account_id id = 0;
+    dg_status s = dg_account_add(g_engine, &c, &id);
+    if (!password.empty()) std::fill(password.begin(), password.end(), '\0');
+    Result r = from_status(s);
+    if (s == DG_OK) r.extra = ",\"account_id\":" + std::to_string(id);
+    return r;
+}
+
+Result run(const std::vector<std::string>& t, bool& quit) {
+    const std::string& c = t[0];
+    auto need = [&](size_t n) { return t.size() == n + 1; };
+    if (c == "account-add") return cmd_account_add(t);
+    if (c == "account-remove" || c == "register" || c == "unregister") {
+        auto id = id_arg(t, 1);
+        if (!need(1) || !id) return cli_err("usage: " + c + " <account_id>");
+        if (c == "account-remove") return from_status(dg_account_remove(g_engine, *id));
+        return from_status(dg_account_set_registered(g_engine, *id, c == "register"));
+    }
+    if (c == "call") {
+        auto id = id_arg(t, 1);
+        if (!need(2) || !id) return cli_err("usage: call <account_id> <destination>");
+        dg_call_id cid = 0;
+        dg_status s = dg_call_make(g_engine, *id, t[2].c_str(), &cid);
+        Result r = from_status(s);
+        if (s == DG_OK) r.extra = ",\"call_id\":" + std::to_string(cid);
+        return r;
+    }
+    if (c == "answer" || c == "hold" || c == "resume" || c == "mute" || c == "unmute") {
+        auto id = id_arg(t, 1);
+        if (!need(1) || !id) return cli_err("usage: " + c + " <call_id>");
+        if (c == "answer") return from_status(dg_call_answer(g_engine, *id));
+        if (c == "hold" || c == "resume") return from_status(dg_call_set_hold(g_engine, *id, c == "hold"));
+        return from_status(dg_call_set_mute(g_engine, *id, c == "mute"));
+    }
+    if (c == "hangup") {
+        auto id = id_arg(t, 1);
+        std::optional<long long> sip = 0;
+        if (t.size() == 3) sip = parse_int(t[2], 0, 699);
+        if ((t.size() != 2 && t.size() != 3) || !id || !sip) return cli_err("usage: hangup <call_id> [sip_status]");
+        return from_status(dg_call_hangup(g_engine, *id, static_cast<int32_t>(*sip)));
+    }
+    if (c == "dtmf") {
+        auto id = id_arg(t, 1);
+        if (!need(2) || !id) return cli_err("usage: dtmf <call_id> <digits>");
+        return from_status(dg_call_send_dtmf(g_engine, *id, t[2].c_str()));
+    }
+    if (c == "stats") {
+        auto id = id_arg(t, 1);
+        if (!need(1) || !id) return cli_err("usage: stats <call_id>");
+        dg_call_stats st{};
+        st.struct_size = sizeof st;
+        dg_status s = dg_call_get_stats(g_engine, *id, &st);
+        Result r = from_status(s);
+        if (s == DG_OK)
+            r.extra = ",\"duration_ms\":" + std::to_string(st.duration_ms) +
+                      ",\"rx_packets\":" + std::to_string(st.rx_packets) +
+                      ",\"tx_packets\":" + std::to_string(st.tx_packets) +
+                      ",\"rx_lost\":" + std::to_string(st.rx_lost) +
+                      ",\"rx_jitter_usec\":" + std::to_string(st.rx_jitter_usec) +
+                      ",\"rtt_usec\":" + std::to_string(st.rtt_usec);
+        return r;
+    }
+    if (c == "network-changed") {
+        if (!need(0)) return cli_err("usage: network-changed");
+        return from_status(dg_engine_handle_network_change(g_engine));
+    }
+    if (c == "sleep") {
+        auto ms = need(1) ? parse_int(t[1], 0, 3600000) : std::nullopt;
+        if (!ms) return cli_err("usage: sleep <ms> (0..3600000)");
+        std::this_thread::sleep_for(std::chrono::milliseconds(*ms));
+        return {};
+    }
+    if (c == "quit") {
+        if (!need(0)) return cli_err("usage: quit");
+        quit = true;
+        return {};
+    }
+    return cli_err("unknown command '" + c + "'");
+}
+
+void print_result(const std::string& cmd, long seq, const Result& r) {
+    std::string status = r.cli_error ? "CLI_ERROR" : status_name(r.code);
+    std::string j = "{\"type\":\"result\",\"cmd\":" + jstr(cmd) + ",\"seq\":" + std::to_string(seq) +
+                    ",\"status\":" + jstr(status) + ",\"status_code\":" + std::to_string(r.code) +
+                    ",\"error\":" + jstr(r.error) + r.extra + "}";
+    emit_line(j);
+}
+
+void usage_err(const std::string& m) {
+    std::fprintf(stderr, "dringg-cli: %s\n", m.c_str());
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    dg_engine_config cfg{};
+    cfg.struct_size = sizeof cfg;
+    cfg.abi_version = DG_ABI_VERSION;
+    cfg.on_event = on_event;
+    cfg.on_log = on_log;
+    cfg.log_level = DG_LOG_WARN;
+    std::string ca_file, stun;
+
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        auto val = [&](long long lo, long long hi) -> std::optional<long long> {
+            if (i + 1 >= argc) return std::nullopt;
+            return parse_int(argv[++i], lo, hi);
+        };
+        if (a == "--null-audio") cfg.null_audio = 1;
+        else if (a == "--tls") cfg.enable_tls = 1;
+        else if (a == "--insecure-skip-verify") cfg.tls_insecure_skip_verify = 1;
+        else if (a == "--log-level") {
+            auto v = val(0, 5);
+            if (!v) { usage_err("--log-level needs 0..5"); return 64; }
+            cfg.log_level = static_cast<dg_log_level>(*v);
+        } else if (a == "--udp-port" || a == "--tcp-port" || a == "--tls-port") {
+            auto v = val(0, 65535);
+            if (!v) { usage_err(a + " needs 0..65535"); return 64; }
+            (a == "--udp-port" ? cfg.udp_port : a == "--tcp-port" ? cfg.tcp_port : cfg.tls_port) =
+                static_cast<uint16_t>(*v);
+        } else if (a == "--ca-file" || a == "--stun") {
+            if (i + 1 >= argc) { usage_err(a + " needs a value"); return 64; }
+            (a == "--ca-file" ? ca_file : stun) = argv[++i];
+        } else {
+            usage_err("unknown option " + a);
+            return 64;
+        }
+    }
+    if (!ca_file.empty()) cfg.tls_ca_file = ca_file.c_str();
+    if (!stun.empty()) cfg.stun_server = stun.c_str();
+    // Log level default is 2 (warn) unless overridden above.
+    if (cfg.log_level == 0) cfg.log_level = DG_LOG_INFO;  // ABI: 0 means INFO
+
+    dg_status s = dg_engine_create(&cfg, &g_engine);
+    if (s != DG_OK) {
+        emit_line("{\"type\":\"fatal\",\"status\":" + jstr(status_name(static_cast<int>(s))) + ",\"status_code\":" +
+                  std::to_string(static_cast<int>(s)) + ",\"error\":" + jstr(dg_last_error_message()) + "}");
+        return 2;
+    }
+    emit_line("{\"type\":\"ready\",\"abi\":" + std::to_string(dg_abi_version()) +
+              ",\"version\":" + jstr(dg_version_string()) + "}");
+
+    std::string line;
+    long seq = 0;
+    bool quit = false;
+    std::string quit_name = "quit";
+    while (!quit && std::getline(std::cin, line)) {
+        ++seq;
+        std::istringstream is(line);
+        std::vector<std::string> t;
+        for (std::string w; is >> w;) t.push_back(w);
+        if (t.empty()) {
+            print_result("", seq, cli_err("empty command"));
+            continue;
+        }
+        Result r = run(t, quit);
+        if (quit) break;
+        print_result(t[0], seq, r);
+    }
+    // quit or EOF: destroy the engine, then report.
+    ++seq;
+    Result r = from_status(dg_engine_destroy(g_engine));
+    g_engine = nullptr;
+    print_result("quit", quit ? seq - 1 : seq, r);
+    return 0;
+}

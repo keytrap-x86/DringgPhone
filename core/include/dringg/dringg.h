@@ -45,6 +45,9 @@ extern "C" {
 typedef struct dg_engine dg_engine; /* opaque */
 typedef int32_t dg_account_id;      /* > 0 when valid */
 typedef int32_t dg_call_id;         /* > 0 when valid, never reused within an engine lifetime */
+/* At most 4 simultaneous calls per engine: dg_call_make returns DG_ERR_LIMIT and
+ * further incoming calls are rejected with 486 Busy Here. */
+#define DG_MAX_CALLS 4
 #define DG_INVALID_ID 0
 
 typedef enum dg_status {
@@ -127,7 +130,7 @@ typedef struct dg_event {
     char dtmf_digit;
     const char *remote_uri;   /* call events */
     const char *reason;       /* human-readable SIP reason / error text */
-    const char *codec;        /* negotiated audio codec name, e.g. "opus/48000/2" */
+    const char *codec;        /* "<name>/<clock rate>[/<channels if > 1>]", e.g. "opus/48000", "PCMA/8000" */
 } dg_event;
 
 /*

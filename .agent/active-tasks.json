@@ -1,11 +1,22 @@
 {
  "tasks": [
   {
-   "id": "CORE-003",
+   "id": "TOOL-001",
+   "model": "sonnet",
+   "tier": 1,
+   "attempt": 1
+  },
+  {
+   "id": "REVIEW-001",
    "model": "opus",
-   "tier": 2,
-   "attempt": 1,
-   "started": "2026-11-13"
+   "tier": 3,
+   "attempt": 1
+  },
+  {
+   "id": "BUILD-030",
+   "model": "sonnet",
+   "tier": 1,
+   "attempt": 1
   }
  ]
 }

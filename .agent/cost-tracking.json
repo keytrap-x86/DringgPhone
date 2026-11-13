@@ -46,6 +46,12 @@
    "subagent_tokens": 149445,
    "attempts": 1,
    "accepted": true
+  },
+  "CORE-003": {
+   "model": "opus",
+   "subagent_tokens": 230813,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,

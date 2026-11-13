@@ -67,6 +67,18 @@
     "incoming-call 486 fallback path untested"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "CORE-003",
+   "by": "opus",
+   "validated": "orchestrator rebuild: dev/asan/tsan 60/60 with live suite vs Asterisk (outgoing echo call with bidirectional RTP, server hangup, busy 486, cancel, incoming call-back answered with RTP, hold/resume, DTMF in/out, mute, reject); 0 warnings; no sanitizer reports",
+   "follow_ups": [
+    "srtp_active=1 never exercised live (IT-003)",
+    "live tests need ctest -j1 (shared account)",
+    "rtt_usec 0 on short calls",
+    "TCP/TLS call legs untested"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

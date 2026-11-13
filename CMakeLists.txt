@@ -96,3 +96,7 @@ if(DRINGG_BUILD_TESTS)
 endif()
 
 add_subdirectory(core)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/dringg-cli/CMakeLists.txt")
+  add_subdirectory(tools/dringg-cli)
+endif()

@@ -411,6 +411,7 @@ dg_status AccountManager::add(const dg_account_config& config, dg_account_id& ou
         }
     }
     accounts_.emplace(id, std::move(account));
+    routes_[id] = AccountRoute{config.domain, transport};
     out_id = id;
     log::info("account " + std::to_string(id) + " added (domain " + std::string(config.domain) + ", " +
               transport_name(transport) + ")");
@@ -421,8 +422,14 @@ dg_status AccountManager::remove(dg_account_id id) {
     DG_ASSERT_ENGINE_THREAD();
     auto it = accounts_.find(id);
     if (it == accounts_.end()) return fail(DG_ERR_NOT_FOUND, "unknown account id " + std::to_string(id));
+    // dg_account_remove promises that calls on the account are ended (their
+    // DG_CALL_ENDED events queued) before the account goes away.
+    if (removal_handler_) removal_handler_(id);
+    it = accounts_.find(id);  // the handler may not touch accounts_, but do not trust a stale iterator
+    if (it == accounts_.end()) return fail(DG_ERR_NOT_FOUND, "unknown account id " + std::to_string(id));
     std::unique_ptr<SipAccount> account = std::move(it->second);
     accounts_.erase(it);
+    routes_.erase(id);
     account->detach_and_shutdown();
     account->emit_final_none();
     account.reset();
@@ -450,9 +457,20 @@ pj::Account* AccountManager::find(dg_account_id id) {
     return it == accounts_.end() ? nullptr : it->second.get();
 }
 
+const AccountRoute* AccountManager::route(dg_account_id id) const {
+    DG_ASSERT_ENGINE_THREAD();
+    auto it = routes_.find(id);
+    return it == routes_.end() ? nullptr : &it->second;
+}
+
 void AccountManager::set_incoming_call_handler(IncomingCallHandler handler) {
     DG_ASSERT_ENGINE_THREAD();
     incoming_handler_ = std::move(handler);
+}
+
+void AccountManager::set_removal_handler(RemovalHandler handler) {
+    DG_ASSERT_ENGINE_THREAD();
+    removal_handler_ = std::move(handler);
 }
 
 void AccountManager::unregister_all(std::chrono::milliseconds max_wait) {

@@ -23,6 +23,7 @@ class Endpoint;
 namespace dringg {
 
 class AccountManager;
+class CallManager;
 
 // Validated, owned copy of dg_engine_config.
 struct EngineConfig {
@@ -64,6 +65,12 @@ public:
     // CALLING thread's last error. DG_ERR_INVALID_STATE once stop() has begun.
     dg_status run_on_engine(const Task& task);
 
+    // Fire-and-forget: queues `task` for the engine thread and returns at
+    // once. Callable from any thread, including PJSIP media threads
+    // (threading-model.md rule 8). Exceptions are logged. Returns false (and
+    // drops the task) once stop() has begun.
+    bool post_task(std::function<void()> task);
+
     // Queues an event for the event thread. Thread-safe; normally called from
     // engine-thread code (account/call managers).
     bool post_event(Event event);
@@ -73,13 +80,16 @@ public:
     const EngineConfig& config() const { return config_; }
     // Engine-thread only (asserted). Valid from start() until shutdown.
     AccountManager& accounts();
+    // Engine-thread only (asserted). nullptr before start / during shutdown.
+    CallManager* calls();
 
     // The engine whose engine thread is the calling thread, else nullptr.
     static Engine* current();
 
 private:
     struct Command {
-        const Task* task = nullptr;
+        const Task* task = nullptr;          // synchronous command (caller waits on `done`)
+        std::function<void()> async_task;    // post_task(): heap-owned, deleted after running
         dg_status status = DG_OK;
         std::string error;
         std::promise<void> done;
@@ -95,6 +105,8 @@ private:
     void shutdown_endpoint() noexcept;
     void fail_pending_commands();
     dg_status execute(const Task& task, std::string& error) noexcept;
+    void run_commands();
+    void after_poll_slice() noexcept;
 
     const EngineConfig config_;
     EventDispatcher events_;
@@ -105,6 +117,7 @@ private:
     // Engine-thread confined.
     std::unique_ptr<pj::Endpoint> endpoint_;
     std::unique_ptr<AccountManager> accounts_;
+    std::unique_ptr<CallManager> calls_;  // destroyed before accounts_
     bool stop_requested_ = false;
 };
 

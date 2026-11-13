@@ -6,11 +6,13 @@ Implements `core/include/dringg/dringg.h` over PJSUA2. Threading rules: `docs/ar
 |---|---|
 | `api.hpp` | Boundary helpers: `guard()` (no exception crosses the ABI), `engine_call()`, `read_sized()`, `abi_enum_value()` |
 | `api_account.cpp` | `dg_account_add/remove/set_registered` |
+| `api_call.cpp` | `dg_call_make/answer/hangup/set_hold/set_mute/send_dtmf/get_stats` |
+| `call_manager.hpp/.cpp` | `CallManager` (engine-thread call model, destination/DTMF validation, `SipCall` with state/media/DTMF events, conference wiring, deferred `pj::Call` deletion via `reap()`) |
 | `account_manager.hpp/.cpp` | `AccountManager` (engine-thread account model, validation, `SipAccount` with reg-state events, incoming-call hook) |
 | `secure_zero.hpp` | `secure_zero()` / `secure_clear()` for credential hygiene |
 | `api_library.cpp` | `dg_abi_version`, `dg_version_string`, `dg_status_string`, `dg_last_error_message` |
 | `api_engine.cpp` | `dg_engine_create/destroy/handle_network_change`, one-engine-per-process slot |
-| `engine.hpp/.cpp` | `dringg::Engine`: engine thread, `pj::Endpoint`, `run_on_engine`, shutdown order, `DG_ASSERT_ENGINE_THREAD` |
+| `engine.hpp/.cpp` | `dringg::Engine`: engine thread, `pj::Endpoint`, `run_on_engine`, `post_task` (fire-and-forget, any thread), shutdown order (calls -> accounts), `DG_ASSERT_ENGINE_THREAD` |
 | `poll_waker.hpp/.cpp` | Loopback socket in PJSIP's ioqueue so a posted command interrupts `libHandleEvents` |
 | `event_dispatcher.hpp/.cpp` | Event thread; `dringg::Event` (owned strings) -> `dg_event` |
 | `blocking_queue.hpp` | The MPSC queue used for commands and events |

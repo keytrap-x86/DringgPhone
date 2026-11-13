@@ -1,6 +1,7 @@
 #include "engine.hpp"
 
 #include "account_manager.hpp"
+#include "call_manager.hpp"
 #include "error.hpp"
 #include "log.hpp"
 
@@ -17,6 +18,10 @@ namespace {
 constexpr unsigned kPollSliceMs = 10;                         // threading-model.md
 constexpr auto kShutdownCallWait = std::chrono::seconds(2);   // bounded wait, rule 5
 constexpr unsigned kPjLogDecor = PJ_LOG_HAS_SENDER | PJ_LOG_HAS_SPACE;
+// Voice activity detection / silence suppression OFF: RTP flows continuously
+// (also during silence and with the null audio device), so RTCP statistics
+// and NAT bindings stay meaningful. The single switch for this behaviour.
+constexpr bool kDisableVad = true;
 
 thread_local Engine* t_current_engine = nullptr;
 
@@ -44,6 +49,11 @@ Engine* Engine::current() { return t_current_engine; }
 AccountManager& Engine::accounts() {
     DG_ASSERT_ENGINE_THREAD();
     return *accounts_;
+}
+
+CallManager* Engine::calls() {
+    DG_ASSERT_ENGINE_THREAD();
+    return calls_.get();
 }
 
 pj::Endpoint& Engine::endpoint() {
@@ -110,6 +120,15 @@ dg_status Engine::run_on_engine(const Task& task) {
     return status;
 }
 
+bool Engine::post_task(std::function<void()> task) {
+    auto cmd = std::make_unique<Command>();
+    cmd->async_task = std::move(task);
+    if (!commands_.push(cmd.get())) return false;
+    cmd.release();  // owned by the queue; deleted by run_commands / fail_pending_commands
+    waker_.wake();
+    return true;
+}
+
 dg_status Engine::execute(const Task& task, std::string& error) noexcept {
     clear_last_error();
     dg_status status;
@@ -168,6 +187,11 @@ void Engine::init_endpoint() {
     pj::EpConfig ep_cfg;
     ep_cfg.uaConfig.threadCnt = 0;
     ep_cfg.uaConfig.mainThreadOnly = false;
+    // PJSUA slots: more than the core's own limit (kMaxCalls) so an incoming
+    // INVITE beyond the limit still gets a slot to be answered 486, and slots
+    // still finishing a CANCEL/BYE do not block new calls.
+    ep_cfg.uaConfig.maxCalls = PJSUA_MAX_CALLS;
+    ep_cfg.medConfig.noVad = kDisableVad;
     ep_cfg.uaConfig.userAgent = config_.user_agent;
     if (config_.stun_server) ep_cfg.uaConfig.stunServer.push_back(*config_.stun_server);
     ep_cfg.logConfig.level = static_cast<unsigned>(pj_level);
@@ -207,6 +231,7 @@ void Engine::init_endpoint() {
 
     endpoint_->libStart();
     accounts_ = std::make_unique<AccountManager>(*this);
+    calls_ = std::make_unique<CallManager>(*this);
     log::info("engine started (" + listening + ")");
 }
 
@@ -214,10 +239,8 @@ void Engine::poll_loop() {
     DG_ASSERT_ENGINE_THREAD();
     while (!stop_requested_) {
         waker_.clear_pending();
-        for (Command* cmd : commands_.take_all()) {
-            cmd->status = execute(*cmd->task, cmd->error);
-            cmd->done.set_value();  // cmd may be destroyed from here on
-        }
+        run_commands();
+        after_poll_slice();
         if (stop_requested_) break;
         try {
             endpoint_->libHandleEvents(kPollSliceMs);
@@ -226,14 +249,40 @@ void Engine::poll_loop() {
             map_exception(std::current_exception(), message);
             log::error("exception escaped a PJSUA2 callback: " + message);
         }
+        after_poll_slice();
     }
+}
+
+void Engine::run_commands() {
+    for (Command* cmd : commands_.take_all()) {
+        if (!cmd->task) {
+            std::unique_ptr<Command> owned(cmd);
+            try {
+                owned->async_task();
+            } catch (...) {
+                std::string message;
+                map_exception(std::current_exception(), message);
+                log::error("posted engine task failed: " + message);
+            }
+            continue;
+        }
+        cmd->status = execute(*cmd->task, cmd->error);
+        cmd->done.set_value();  // cmd may be destroyed from here on
+    }
+}
+
+// Runs on the engine thread outside every PJSUA2 callback: the safe point
+// where ended pj::Call objects are deleted (see call_manager.hpp).
+void Engine::after_poll_slice() noexcept {
+    if (calls_) calls_->reap();
 }
 
 void Engine::shutdown_endpoint() noexcept {
     if (!endpoint_) return;
     try {
         if (pjsua_get_state() == PJSUA_STATE_RUNNING) {
-            endpoint_->hangupAllCalls();
+            if (calls_) calls_->hangup_all();  // queues DG_CALL_ENDED for every core call
+            endpoint_->hangupAllCalls();       // anything PJSUA still holds (e.g. unanswered rejects)
             const auto deadline = std::chrono::steady_clock::now() + kShutdownCallWait;
             while (pjsua_call_get_count() > 0 && std::chrono::steady_clock::now() < deadline) {
                 endpoint_->libHandleEvents(kPollSliceMs);
@@ -244,6 +293,10 @@ void Engine::shutdown_endpoint() noexcept {
         std::string message;
         map_exception(std::current_exception(), message);
         log::error("error while hanging up calls / unregistering during shutdown: " + message);
+    }
+    if (calls_) {
+        calls_->destroy_all();  // pj::Call objects go before their accounts and before libDestroy
+        calls_.reset();
     }
     if (accounts_) {
         accounts_->destroy_all();  // before libDestroy: PJSUA2 accounts must not outlive the library
@@ -266,6 +319,10 @@ void Engine::shutdown_endpoint() noexcept {
 
 void Engine::fail_pending_commands() {
     for (Command* cmd : commands_.close_and_take_all()) {
+        if (!cmd->task) {
+            delete cmd;  // post_task() after shutdown began: dropped
+            continue;
+        }
         cmd->status = DG_ERR_INVALID_STATE;
         cmd->error = "engine stopped";
         cmd->done.set_value();

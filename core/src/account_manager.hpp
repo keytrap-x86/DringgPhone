@@ -29,11 +29,21 @@ inline constexpr std::size_t kMaxFieldLength = 255;
 // last error detail and returns DG_ERR_INVALID_ARG. Pure: no engine needed.
 dg_status validate_account_config(const dg_account_config& c);
 
+// What the call module needs to complete a bare destination ("1001" ->
+// sip:1001@<domain>[;transport=tcp|tls]).
+struct AccountRoute {
+    std::string domain;                     // "host[:port]" as configured
+    int32_t transport = DG_TRANSPORT_UDP;   // dg_transport value
+};
+
 class AccountManager {
 public:
     // Called (on the engine thread) for every incoming INVITE on an account.
     // The handler owns the call from then on (answer / reject it).
     using IncomingCallHandler = std::function<void(dg_account_id, int pjsua_call_id)>;
+    // Called (on the engine thread) at the start of remove(), while the
+    // pj::Account still exists, so calls on it can be ended first.
+    using RemovalHandler = std::function<void(dg_account_id)>;
 
     explicit AccountManager(Engine& engine);
     ~AccountManager();
@@ -47,9 +57,12 @@ public:
     // For other modules (calls). nullptr if unknown. Never cache the pointer
     // across tasks: the account may be removed.
     pj::Account* find(dg_account_id id);
+    // nullptr if unknown. Same caching rule as find().
+    const AccountRoute* route(dg_account_id id) const;
 
     // Without a handler, incoming calls are rejected with 486.
     void set_incoming_call_handler(IncomingCallHandler handler);
+    void set_removal_handler(RemovalHandler handler);
 
     // Shutdown support. Unregisters every registered/registering account and
     // pumps libHandleEvents until all settled or `max_wait` elapsed.
@@ -63,8 +76,10 @@ private:
 
     Engine& engine_;
     std::map<dg_account_id, std::unique_ptr<SipAccount>> accounts_;
+    std::map<dg_account_id, AccountRoute> routes_;
     dg_account_id next_id_ = 1;
     IncomingCallHandler incoming_handler_;
+    RemovalHandler removal_handler_;
 };
 
 } // namespace dringg

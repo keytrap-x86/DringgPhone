@@ -4,8 +4,10 @@
 set(DRINGG_CORE_SOURCES
   src/account_manager.cpp
   src/api_account.cpp
+  src/api_call.cpp
   src/api_engine.cpp
   src/api_library.cpp
+  src/call_manager.cpp
   src/engine.cpp
   src/error.cpp
   src/event_dispatcher.cpp

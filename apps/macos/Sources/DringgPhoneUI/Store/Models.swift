@@ -1,0 +1,138 @@
+import DringgKit
+import Foundation
+
+/// Account configuration minus the password. The store never retains secrets.
+public struct AccountSummary: Sendable, Hashable {
+    public var displayName: String?
+    public var username: String
+    public var domain: String
+    public var authUsername: String?
+    public var outboundProxy: String?
+    public var transport: Transport
+    public var srtp: SRTPMode
+    public var registrationExpirySeconds: UInt32
+    public var srtpAllowInsecureSignaling: Bool
+
+    public init(_ c: AccountConfiguration) {
+        displayName = c.displayName; username = c.username; domain = c.domain
+        authUsername = c.authUsername; outboundProxy = c.outboundProxy
+        transport = c.transport; srtp = c.srtp
+        registrationExpirySeconds = c.registrationExpirySeconds
+        srtpAllowInsecureSignaling = c.srtpAllowInsecureSignaling
+    }
+    /// "user@domain", or the display name when set.
+    public var title: String { displayName.flatMap { $0.isEmpty ? nil : $0 } ?? "\(username)@\(domain)" }
+}
+
+public struct AccountState: Sendable, Hashable, Identifiable {
+    public let id: AccountID
+    /// nil until `addAccount` returned (events may arrive earlier) or when the id is unknown to the app.
+    public var config: AccountSummary?
+    public var registration: RegistrationState = .none
+    public var lastSIPStatus: Int32 = 0
+    public var lastReason: String = ""
+    public init(id: AccountID, config: AccountSummary? = nil) { self.id = id; self.config = config }
+}
+
+public struct CallInfo: Sendable, Hashable, Identifiable {
+    public let id: CallID
+    public var accountID: AccountID?
+    public var direction: CallDirection
+    public var remoteURI: String
+    public var state: CallState
+    public var mediaState: MediaState
+    public var codec: String
+    public var srtpActive: Bool
+    /// Hold/mute as requested by the user through the store's intents (the core reports hold via `mediaState`).
+    public var holdRequested: Bool
+    public var muteRequested: Bool
+    /// Set when the call first becomes ACTIVE.
+    public var startTime: Date?
+    public var endTime: Date?
+    public var sipStatus: Int32
+    public var reason: String
+    /// Monotonic creation order, for stable listing.
+    public var sequence: Int
+
+    public var presentationInput: CallPresentationInput {
+        CallPresentationInput(state: state, media: mediaState, direction: direction, muted: muteRequested,
+                              sipStatus: sipStatus, reason: reason, wasConnected: wasConnected)
+    }
+    public var isEnded: Bool { state == .ended }
+    public var wasConnected: Bool { startTime != nil }
+    public var isLocallyHeld: Bool { mediaState == .localHold || holdRequested }
+    /// Connected duration; frozen at `endTime` once ended.
+    public func duration(at now: Date) -> TimeInterval? {
+        guard let s = startTime else { return nil }
+        return max(0, (endTime ?? now).timeIntervalSince(s))
+    }
+}
+
+public enum EngineStatus: Sendable, Equatable {
+    case starting
+    case running
+    case failed(PresentableError)
+    case stopped
+}
+
+/// An error in a form the UI can show directly.
+public struct PresentableError: Sendable, Equatable, Identifiable {
+    public let id: UUID
+    public let title: String
+    public let detail: String
+    public let code: StatusCode?
+
+    public init(id: UUID = UUID(), title: String, detail: String, code: StatusCode? = nil) {
+        self.id = id; self.title = title; self.detail = detail; self.code = code
+    }
+
+    public static func == (l: PresentableError, r: PresentableError) -> Bool {
+        l.title == r.title && l.detail == r.detail && l.code == r.code
+    }
+
+    /// `action` is a short verb phrase ("Place call"). Never includes secrets: `DringgError.message` comes from the core.
+    public init(_ error: Error, action: String) {
+        if let e = error as? DringgError {
+            let hint: String
+            switch e.code {
+            case .invalidArgument: hint = "The value was rejected."
+            case .invalidState: hint = "The phone engine is not in a state that allows this."
+            case .notFound: hint = "The account or call no longer exists."
+            case .alreadyExists: hint = "Another phone engine is already running."
+            case .sip: hint = "The SIP request failed."
+            case .media: hint = "Audio setup failed."
+            default: hint = "The phone engine reported an error."
+            }
+            self.init(title: "\(action) failed", detail: e.message.isEmpty ? hint : "\(hint) \(e.message)", code: e.code)
+        } else {
+            self.init(title: "\(action) failed", detail: String(describing: error))
+        }
+    }
+}
+
+/// Everything the views read. Pure value type: `reduce` and the user-flag helpers are the only writers.
+public struct AppState: Sendable, Equatable {
+    public var accounts: [AccountID: AccountState] = [:]
+    public var calls: [CallID: CallInfo] = [:]
+    public var engine: EngineStatus = .starting
+    public var lastError: PresentableError?
+    /// Accounts removed by the user; late registration events for them are ignored.
+    var removedAccounts: Set<AccountID> = []
+    var nextSequence = 0
+    public init() {}
+
+    /// Accounts in id order (ids are assigned increasingly by the core).
+    public var accountList: [AccountState] { accounts.values.sorted { $0.id.rawValue < $1.id.rawValue } }
+    /// Calls in creation order.
+    public var callList: [CallInfo] { calls.values.sorted { $0.sequence < $1.sequence } }
+
+    /// The call the UI should concentrate on: an incoming call first, then a live call that is not held,
+    /// then any other live call (oldest first); if all calls ended, the most recently ended one.
+    public var focusedCall: CallInfo? {
+        let live = callList.filter { !$0.isEnded }
+        if let c = live.first(where: { $0.state == .incoming }) { return c }
+        if let c = live.first(where: { $0.state == .active && !$0.isLocallyHeld && $0.mediaState != .remoteHold }) { return c }
+        if let c = live.first { return c }
+        return callList.last
+    }
+}

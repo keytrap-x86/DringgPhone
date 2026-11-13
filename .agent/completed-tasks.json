@@ -161,6 +161,22 @@
     "no CMake switch to skip tools/"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "MAC-001..003",
+   "by": "sonnet",
+   "validated": "orchestrator: swift build 0 compiler warnings; swift test 33/33 incl. live SRTP call through AppStore; bundle.sh produces the .app; launched app shows one 360x600 on-screen window",
+   "not_verified": [
+    "visual appearance (screen capture is not permitted for the agent process; needs the owner or a granted Screen Recording permission)",
+    "microphone permission prompt and real audio"
+   ],
+   "follow_ups": [
+    "ld warnings: dependencies built for macOS 27 while package targets 14",
+    "public init for DringgError",
+    "increased-contrast variants not implemented",
+    "487 presented as normal end - confirm with design spec"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

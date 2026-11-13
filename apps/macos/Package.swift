@@ -1,0 +1,27 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+// macOS 14 is the floor: the store uses the Observation framework (`@Observable`, macOS 14+).
+// The prebuilt core (PJSIP/OpenSSL/Opus) is built for macOS 27, so the linker prints
+// "built for newer macOS" warnings regardless of this value (see README); they are not errors.
+// Build the core first if missing: scripts/build-core-apple.sh
+let package = Package(
+    name: "DringgPhone",
+    platforms: [.macOS(.v14)],
+    products: [
+        .executable(name: "DringgPhone", targets: ["DringgPhone"]),
+        .library(name: "DringgPhoneUI", targets: ["DringgPhoneUI"]),
+    ],
+    dependencies: [
+        .package(path: "../../bindings/swift"),
+    ],
+    targets: [
+        .target(
+            name: "DringgPhoneUI",
+            dependencies: [.product(name: "DringgKit", package: "swift")]
+        ),
+        .executableTarget(name: "DringgPhone", dependencies: ["DringgPhoneUI"]),
+        .testTarget(name: "DringgPhoneUITests", dependencies: ["DringgPhoneUI"]),
+    ],
+    swiftLanguageModes: [.v6]
+)

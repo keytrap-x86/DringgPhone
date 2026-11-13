@@ -1,0 +1,102 @@
+import DringgKit
+import SwiftUI
+
+/// How a state is shown: colour + icon + text, never colour alone (spec 1.3, 5.2).
+public enum DGIcon: Sendable, Hashable {
+    case symbol(String)
+    case spinner
+    /// SF Symbol with the ring pulse (static under Reduce Motion).
+    case ringing(String)
+}
+
+public struct StatePresentation: Sendable, Hashable {
+    public let color: ColorToken
+    public let icon: DGIcon
+    public let text: String
+    public let detail: String?   // tooltip text
+}
+
+public enum RegistrationPresentation {
+    public static func make(state: RegistrationState, sipStatus: Int32, reason: String) -> StatePresentation {
+        let detail = sipStatus > 0 ? "SIP \(sipStatus)" + (reason.isEmpty ? "" : " \(reason)") : (reason.isEmpty ? nil : reason)
+        switch state {
+        case .registered:
+            return .init(color: DGColor.stateOk, icon: .symbol("checkmark.circle.fill"), text: "Registered", detail: detail)
+        case .inProgress:
+            return .init(color: DGColor.stateWarn, icon: .spinner, text: "Registering…", detail: detail)
+        case .failed:
+            let t = sipStatus > 0 ? "Failed: \(sipStatus)" : "Failed"
+            return .init(color: DGColor.stateError, icon: .symbol("exclamationmark.triangle.fill"), text: t, detail: detail)
+        case .none:
+            return .init(color: DGColor.stateEnded, icon: .symbol("phone.down.fill"), text: "Not registered", detail: detail)
+        case .unknown:
+            return .init(color: DGColor.stateEnded, icon: .symbol("questionmark.circle"), text: "Unknown", detail: detail)
+        }
+    }
+}
+
+/// Inputs for the call-state table of spec section 8.
+public struct CallPresentationInput: Sendable, Hashable {
+    public var state: CallState
+    public var media: MediaState
+    public var direction: CallDirection
+    public var muted: Bool
+    public var sipStatus: Int32
+    public var reason: String
+    /// True once the call reached ACTIVE (distinguishes "Missed call" from a normal end).
+    public var wasConnected: Bool
+    public init(state: CallState, media: MediaState = .none, direction: CallDirection = .outgoing, muted: Bool = false,
+                sipStatus: Int32 = 0, reason: String = "", wasConnected: Bool = false) {
+        self.state = state; self.media = media; self.direction = direction; self.muted = muted
+        self.sipStatus = sipStatus; self.reason = reason; self.wasConnected = wasConnected
+    }
+}
+
+public enum CallPresentation {
+    public static func make(_ i: CallPresentationInput) -> StatePresentation {
+        switch i.state {
+        case .idle:
+            return .init(color: DGColor.stateEnded, icon: .symbol("phone"), text: "Idle", detail: nil)
+        case .dialing:
+            return .init(color: DGColor.stateWarn, icon: .spinner, text: "Calling…", detail: nil)
+        case .ringing:
+            return .init(color: DGColor.stateWarn, icon: .ringing("phone.fill"), text: "Ringing…", detail: nil)
+        case .incoming:
+            return .init(color: DGColor.stateIncoming, icon: .ringing("phone.arrow.down.left"), text: "Incoming call", detail: nil)
+        case .connecting:
+            return .init(color: DGColor.stateWarn, icon: .spinner, text: "Connecting…", detail: nil)
+        case .active:
+            switch i.media {
+            case .localHold:
+                return .init(color: DGColor.stateWarn, icon: .symbol("pause.fill"), text: "On hold", detail: nil)
+            case .remoteHold:
+                return .init(color: DGColor.stateWarn, icon: .symbol("pause.fill"), text: "Held by remote", detail: nil)
+            case .error:
+                return .init(color: DGColor.stateError, icon: .symbol("exclamationmark.triangle.fill"), text: "No audio",
+                             detail: i.reason.isEmpty ? nil : i.reason)
+            default:
+                if i.muted {
+                    return .init(color: DGColor.stateWarn, icon: .symbol("mic.slash.fill"), text: "Muted", detail: nil)
+                }
+                return .init(color: DGColor.stateOk, icon: .symbol("phone.fill"), text: "Connected", detail: nil)
+            }
+        case .ended:
+            if !i.wasConnected, i.direction == .incoming {
+                return .init(color: DGColor.stateError, icon: .symbol("phone.arrow.down.left"), text: "Missed call", detail: nil)
+            }
+            switch i.sipStatus {
+            case 486: return .init(color: DGColor.stateEnded, icon: .symbol("phone.down.fill"), text: "Busy", detail: nil)
+            case 600, 603: return .init(color: DGColor.stateEnded, icon: .symbol("phone.down.fill"), text: "Declined", detail: nil)
+            case 487: // request terminated: the caller cancelled, a normal end
+                return .init(color: DGColor.stateEnded, icon: .symbol("phone.down.fill"), text: "Call ended", detail: nil)
+            case 400...:
+                let t = "Failed: \(i.sipStatus)" + (i.reason.isEmpty ? "" : " \(i.reason)")
+                return .init(color: DGColor.stateError, icon: .symbol("exclamationmark.triangle.fill"), text: t, detail: nil)
+            default:
+                return .init(color: DGColor.stateEnded, icon: .symbol("phone.down.fill"), text: "Call ended", detail: nil)
+            }
+        case .unknown:
+            return .init(color: DGColor.stateEnded, icon: .symbol("questionmark.circle"), text: "Unknown", detail: nil)
+        }
+    }
+}

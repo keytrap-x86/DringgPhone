@@ -1,0 +1,77 @@
+import DringgKit
+import Foundation
+
+/// Pure event reducer. No clocks (`now` is injected), no engine, no I/O.
+///
+/// Tolerances (tested):
+/// - events for ids not yet known create the entry (events may precede `addAccount`/`makeCall` returning);
+/// - duplicate events are idempotent;
+/// - once a call is ENDED, further events for it are ignored;
+/// - unknown enum values are stored as-is; an unknown direction or empty URI never overwrites a known value;
+/// - DTMF and unknown event types do not change state.
+public func reduce(_ state: AppState, _ event: Event, now: Date) -> AppState {
+    var s = state
+    switch event {
+    case .registration(let id, let reg, let status, let reason):
+        guard !s.removedAccounts.contains(id) else { return state }
+        var a = s.accounts[id] ?? AccountState(id: id)
+        a.registration = reg
+        a.lastSIPStatus = status
+        a.lastReason = reason
+        s.accounts[id] = a
+
+    case .callState(let id, let account, let cs, let direction, let uri, let status, let reason):
+        var c = s.calls[id] ?? newCall(id, &s)
+        if c.isEnded { return state }
+        c.accountID = account
+        c.state = cs
+        if case .unknown = direction {} else { c.direction = direction }
+        if !uri.isEmpty { c.remoteURI = uri }
+        c.sipStatus = status
+        c.reason = reason
+        if cs == .active, c.startTime == nil { c.startTime = now }
+        if cs == .ended { c.endTime = now }
+        s.calls[id] = c
+
+    case .callMedia(let id, let media, let srtp, let codec):
+        var c = s.calls[id] ?? newCall(id, &s)
+        if c.isEnded { return state }
+        c.mediaState = media
+        c.srtpActive = srtp
+        if !codec.isEmpty { c.codec = codec }
+        if media == .localHold { c.holdRequested = true } else if media == .active { c.holdRequested = false }
+        s.calls[id] = c
+
+    case .dtmf, .unknown:
+        return state
+    }
+    return s
+}
+
+private func newCall(_ id: CallID, _ s: inout AppState) -> CallInfo {
+    defer { s.nextSequence += 1 }
+    return CallInfo(id: id, accountID: nil, direction: .unknown(-1), remoteURI: "", state: .idle, mediaState: .none,
+                    codec: "", srtpActive: false, holdRequested: false, muteRequested: false, startTime: nil,
+                    endTime: nil, sipStatus: 0, reason: "", sequence: s.nextSequence)
+}
+
+// MARK: user-requested flags and bookkeeping (not events)
+
+extension AppState {
+    /// Records the config of an account after `addAccount` returned its id.
+    public mutating func accountAdded(_ id: AccountID, config: AccountSummary) {
+        removedAccounts.remove(id)
+        var a = accounts[id] ?? AccountState(id: id)
+        a.config = config
+        accounts[id] = a
+    }
+
+    public mutating func accountRemoved(_ id: AccountID) {
+        accounts[id] = nil
+        removedAccounts.insert(id)
+    }
+
+    public mutating func setHoldRequested(_ id: CallID, _ on: Bool) { calls[id]?.holdRequested = on }
+    public mutating func setMuteRequested(_ id: CallID, _ on: Bool) { calls[id]?.muteRequested = on }
+    public mutating func dismissCall(_ id: CallID) { if calls[id]?.isEnded == true { calls[id] = nil } }
+}

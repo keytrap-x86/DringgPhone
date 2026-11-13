@@ -217,6 +217,20 @@
     "PJSIP has no device-change observer on any backend: each app must call dg_audio_refresh_devices from its own OS notification (macOS CoreAudio listener -> MAC-009)"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "CORE-032",
+   "by": "opus",
+   "validated": "merged b32a94a; orchestrator on merged main (with CORE-034): dev/asan 112/112 with live tests, integration suite OK",
+   "not_verified": [
+    "tsan on merged main (pending combined run)",
+    "behaviour with real audio"
+   ],
+   "follow_ups": [
+    "macOS app must follow the focus policy (no app-side hold before answer; 'switch to this call' = set_hold 0) -> MAC-007",
+    "Swift binding docs"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

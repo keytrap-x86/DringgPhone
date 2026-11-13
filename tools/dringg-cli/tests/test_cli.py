@@ -152,5 +152,107 @@ for bad in ("0.0.0.0", "dns.google", ""):
 c = Cli(exe, ["--tls-trust", "bogus"])
 check(c.finish() == 64, "--tls-trust bogus is a usage error")
 
+# Persistence (CORE-020..022): --db, saved accounts, call history. Temporary database only.
+import shutil, tempfile
+
+tmp = tempfile.mkdtemp(prefix="dringg-cli-test-")
+try:
+    db = os.path.join(tmp, "cli.db")
+    c = Cli(exe, ["--null-audio"])
+    c.q.get(timeout=15)
+    for cmd in ("saved-accounts", "history", "history-clear", "saved-account-put user=a domain=h",
+                "saved-account-delete 00000000-0000-4000-8000-000000000000"):
+        r = c.cmd(cmd)
+        check(r["status"] == "DG_ERR_INVALID_STATE", "%s without --db: %r" % (cmd, r))
+    c.send("quit")
+    c.wait(lambda o: o.get("cmd") == "quit")
+    check(c.finish() == 0, "exit 0 without --db")
+
+    secret = "Cli-Pw-NeverStored-42"
+    env3 = dict(os.environ, DG_CLI_DBSECRET=secret)
+    c = Cli(exe, ["--null-audio", "--db", db], env3)
+    ready = json.loads(c.q.get(timeout=15))
+    check(ready.get("type") == "ready", "ready with --db: %r" % ready)
+    r = c.cmd("saved-accounts")
+    check(r["status"] == "DG_OK" and r["count"] == 0 and r["accounts"] == [], "empty saved accounts: %r" % r)
+    r = c.cmd("saved-account-put user=alice domain=pbx.example.com transport=tls srtp=mandatory sort=2 expiry=600")
+    check(r["status"] == "DG_OK" and len(r["uuid"]) == 36, "saved-account-put: %r" % r)
+    uuid_a = r["uuid"]
+    r = c.cmd("saved-account-put user=u domain=127.0.0.1:1 transport=tcp sort=1 uuid=AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE")
+    check(r["status"] == "DG_OK" and r["uuid"] == "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "put with uuid: %r" % r)
+    uuid_b = r["uuid"]
+    r = c.cmd("saved-account-put user=bad domain=0.0.0.0")
+    check(r["status"] == "DG_ERR_INVALID_ARG", "invalid saved account refused: %r" % r)
+    r = c.cmd("saved-account-put user=bad")
+    check(r["status"] == "CLI_ERROR", "saved-account-put needs a domain: %r" % r)
+    r = c.cmd("saved-account-put user=x domain=h bogus=1")
+    check(r["status"] == "CLI_ERROR", "unknown key: %r" % r)
+    r = c.cmd("saved-accounts")
+    check([a["uuid"] for a in r["accounts"]] == [uuid_b, uuid_a], "ordered by sort_order: %r" % r)
+    check(r["accounts"][1]["transport"] == "tls" and r["accounts"][1]["srtp"] == "mandatory" and
+          r["accounts"][1]["expiry"] == 600, "saved account fields: %r" % r["accounts"][1])
+    check(all("password" not in k for a in r["accounts"] for k in a), "no password field in the output")
+
+    # A call that fails at once is recorded; the saved uuid links it to the account.
+    r = c.cmd("account-add user=u domain=127.0.0.1:1 transport=tcp register=0 uuid=%s password-env=DG_CLI_DBSECRET" % uuid_b)
+    check(r["status"] == "DG_OK", "account-add with uuid: %r" % r)
+    acc = r["account_id"]
+    r = c.cmd("call %d 100" % acc)
+    check(r["status"] == "DG_OK", "call: %r" % r)
+    c.seen(lambda o: o.get("event") == "history_changed", 15)
+    r = c.cmd("history")
+    check(r["status"] == "DG_OK" and r["count"] == 1 and len(r["entries"]) == 1, "one history row: %r" % r)
+    e = r["entries"][0]
+    check(e["direction"] == "outgoing" and e["answered"] is False and e["missed"] is False and
+          e["end_sip_status"] >= 300 and e["account_uuid"] == uuid_b and e["account_label"] == "u@127.0.0.1:1" and
+          e["remote_uri"].startswith("sip:100@"), "history entry: %r" % e)
+    r = c.cmd("history 1")
+    check(r["status"] == "DG_OK" and r["count"] == 1 and r["entries"] == [], "history past the end: %r" % r)
+    r = c.cmd("history abc")
+    check(r["status"] == "CLI_ERROR", "history needs a number: %r" % r)
+    r = c.cmd("saved-account-delete %s" % uuid_a)
+    check(r["status"] == "DG_OK", "saved-account-delete: %r" % r)
+    r = c.cmd("saved-account-delete %s" % uuid_a)
+    check(r["status"] == "DG_ERR_NOT_FOUND", "second delete: %r" % r)
+    r = c.cmd("saved-account-delete nonsense")
+    check(r["status"] == "DG_ERR_INVALID_ARG", "bad uuid: %r" % r)
+    c.send("quit")
+    c.wait(lambda o: o.get("cmd") == "quit")
+    check(c.finish() == 0, "exit 0 with --db")
+    blob = "\n".join(c.lines + c.err)
+    check(secret not in blob, "password leaked to output with --db")
+    for name in os.listdir(tmp):
+        with open(os.path.join(tmp, name), "rb") as f:
+            check(secret.encode() not in f.read(), "password found in %s" % name)
+
+    # Everything is still there after a restart; history-clear empties it and emits an event.
+    c = Cli(exe, ["--null-audio", "--db", db])
+    c.q.get(timeout=15)
+    r = c.cmd("saved-accounts")
+    check(r["count"] == 1 and r["accounts"][0]["uuid"] == uuid_b, "saved account persisted: %r" % r)
+    r = c.cmd("history")
+    check(r["count"] == 1, "history persisted: %r" % r)
+    r = c.cmd("history-clear")
+    check(r["status"] == "DG_OK", "history-clear: %r" % r)
+    c.seen(lambda o: o.get("event") == "history_changed", 5)
+    r = c.cmd("history")
+    check(r["count"] == 0 and r["entries"] == [], "history cleared: %r" % r)
+    c.send("quit")
+    c.wait(lambda o: o.get("cmd") == "quit")
+    check(c.finish() == 0, "exit 0 after restart")
+
+    # A file that is not a database: fatal DG_ERR_STORAGE, file untouched.
+    bad = os.path.join(tmp, "garbage.db")
+    junk = b"this is not a database " * 300
+    with open(bad, "wb") as f:
+        f.write(junk)
+    line, rc = fatal_of(["--db", bad])
+    check(line.get("type") == "fatal" and line.get("status") == "DG_ERR_STORAGE" and rc == 2,
+          "garbage --db refused: %r rc=%r" % (line, rc))
+    with open(bad, "rb") as f:
+        check(f.read() == junk, "garbage file left untouched")
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
 print("FAILED %d" % len(fails) if fails else "all cli checks passed")
 sys.exit(1 if fails else 0)

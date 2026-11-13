@@ -5,6 +5,7 @@
 #include "call_manager.hpp"
 #include "error.hpp"
 #include "log.hpp"
+#include "storage/persistence.hpp"
 
 #include <pjsua2.hpp>
 
@@ -118,8 +119,33 @@ pj::Endpoint& Engine::endpoint() {
     return *endpoint_;
 }
 
+Persistence* Engine::persistence() {
+    DG_ASSERT_ENGINE_THREAD();
+    return persistence_.get();
+}
+
+// Call history is derived from the event stream (call_history.hpp). Events are
+// posted on the engine thread; if one ever is not, the recorder runs there anyway.
+void Engine::observe_event(Event event) {
+    if (current() == this) {
+        if (persistence_) persistence_->recorder().on_event(event);
+    } else {
+        post_task([this, ev = std::move(event)] {
+            if (persistence_) persistence_->recorder().on_event(ev);
+        });
+    }
+}
+
 bool Engine::post_event(Event event) {
-    if (events_.post(std::move(event))) return true;
+    // The recorder sees call events right after they are queued, so the
+    // DG_EVENT_HISTORY_CHANGED it raises follows the ENDED event that caused it.
+    std::optional<Event> observed;
+    if (!config_.db_path.empty() && (event.type == DG_EVENT_CALL_STATE || event.type == DG_EVENT_CALL_MEDIA)) {
+        observed = event;
+    }
+    const bool posted = events_.post(std::move(event));
+    if (observed) observe_event(std::move(*observed));
+    if (posted) return true;
     log::debug("event dropped: event thread already stopped");
     return false;
 }
@@ -208,6 +234,9 @@ void Engine::thread_main(std::promise<InitResult>& init) {
     InitResult result;
     try {
         init_endpoint();
+    } catch (const storage::Error& e) {
+        result.status = DG_ERR_STORAGE;
+        result.error = e.what();
     } catch (...) {
         result.status = map_exception(std::current_exception(), result.error);
     }
@@ -231,6 +260,22 @@ void Engine::thread_main(std::promise<InitResult>& init) {
 void Engine::init_endpoint() {
     DG_ASSERT_ENGINE_THREAD();
     const int pj_level = log::to_pj_level(config_.log_level);
+
+    // Persistence (ADR 0004) first: a bad database file fails the start before
+    // PJSIP exists. SQLite is used on this thread only.
+    if (!config_.db_path.empty()) {
+        persistence_ = std::make_unique<Persistence>(
+            config_.db_path,
+            [this](dg_account_id id) -> std::optional<AccountIdentity> {
+                const AccountIdentity* identity = accounts_ ? accounts_->identity(id) : nullptr;
+                return identity ? std::optional<AccountIdentity>(*identity) : std::nullopt;
+            },
+            [this] {
+                Event changed;
+                changed.type = DG_EVENT_HISTORY_CHANGED;
+                post_event(std::move(changed));
+            });
+    }
 
     // Route PJLIB's own logging (before libInit installs PJSUA's writer) to
     // our sink; nothing ever goes to the console.
@@ -505,6 +550,7 @@ void Engine::shutdown_endpoint() noexcept {
         log::error("libDestroy failed: " + message);
     }
     endpoint_.reset();
+    persistence_.reset();  // after the last call ended (history rows) and PJSIP is gone
     g_next_tp_state_cb = nullptr;  // the transport manager is gone
     // PJSUA's writer is gone; keep PJLIB away from the console until the next start.
     pj_log_set_log_func(&log::pj_log_func);

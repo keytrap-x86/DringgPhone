@@ -36,6 +36,12 @@ struct AccountRoute {
     int32_t transport = DG_TRANSPORT_UDP;   // dg_transport value
 };
 
+// How a live account is named in call history rows (copied at dg_account_add).
+struct AccountIdentity {
+    std::string uuid;   // dg_account_config.uuid, lower case; empty if none
+    std::string label;  // "username@domain"
+};
+
 class AccountManager {
 public:
     // Called (on the engine thread) for every incoming INVITE on an account.
@@ -59,6 +65,8 @@ public:
     pj::Account* find(dg_account_id id);
     // nullptr if unknown. Same caching rule as find().
     const AccountRoute* route(dg_account_id id) const;
+    // uuid and label of the account, nullptr if unknown. Same caching rule.
+    const AccountIdentity* identity(dg_account_id id) const;
 
     // Without a handler, incoming calls are rejected with 486.
     void set_incoming_call_handler(IncomingCallHandler handler);
@@ -77,6 +85,7 @@ private:
     Engine& engine_;
     std::map<dg_account_id, std::unique_ptr<SipAccount>> accounts_;
     std::map<dg_account_id, AccountRoute> routes_;
+    std::map<dg_account_id, AccountIdentity> identities_;
     dg_account_id next_id_ = 1;
     IncomingCallHandler incoming_handler_;
     RemovalHandler removal_handler_;

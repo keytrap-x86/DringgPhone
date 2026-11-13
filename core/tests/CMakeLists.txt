@@ -19,6 +19,7 @@ add_executable(dringg_core_tests
   test_account_live.cpp
   test_audio_devices.cpp
   test_call.cpp
+  test_call_history.cpp
   test_call_live.cpp
   test_call_sipp.cpp
   test_dns.cpp
@@ -27,10 +28,12 @@ add_executable(dringg_core_tests
   test_library.cpp
   test_redaction.cpp
   test_run_on_engine.cpp
+  test_saved_accounts.cpp
+  test_storage.cpp
   test_trust_store.cpp
 )
 target_include_directories(dringg_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/core/src)
-target_link_libraries(dringg_core_tests PRIVATE dringg_core dringg_pjproject dringg_doctest Threads::Threads)
+target_link_libraries(dringg_core_tests PRIVATE dringg_core dringg_pjproject dringg_doctest Threads::Threads SQLite::SQLite3)
 # test_trust_store.cpp decodes certificates with the OpenSSL that PJSIP links.
 target_include_directories(dringg_core_tests SYSTEM PRIVATE ${DRINGG_OPENSSL_INCLUDE_DIR})
 # SIPp scenarios used by test_call_sipp.cpp (tests skip when sipp is not on PATH).

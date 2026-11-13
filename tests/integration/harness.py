@@ -196,6 +196,10 @@ class Cli:
             user, domain or "%s:%d" % (HOST, port), pw_env, transport)
         if srtp:
             cmd += " srtp=" + srtp
+            # SDES over UDP/TCP signalling needs the explicit opt-in (REVIEW-001 R6); tests that
+            # exercise the refusal send account-add themselves.
+            if transport != "tls" and "srtp-insecure" not in extra:
+                cmd += " srtp-insecure=1"
         r = self.run((cmd + " " + extra).strip())
         if r["status"] != "DG_OK":
             raise AssertionError("account-add failed: %s\n%s" % (r, self.dump()))

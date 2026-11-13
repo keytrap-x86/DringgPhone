@@ -62,7 +62,9 @@ class Srtp(h.ItCase):
     def _call(self, user, pw, srtp, transport="udp", cli_args=()):
         c = self.cli(*cli_args)
         domain = TLS_DOMAIN if transport == "tls" else None
-        acc = self.registered(c, user, pw, transport=transport, srtp=srtp, domain=domain)
+        # SDES keys over UDP/TCP signalling need the explicit opt-in (REVIEW-001 R6).
+        extra = "" if transport == "tls" else "srtp-insecure=1"
+        acc = self.registered(c, user, pw, transport=transport, srtp=srtp, domain=domain, extra=extra)
         r = c.run("call %d 600" % acc)
         self.assertEq(c, r["status"], "DG_OK")
         return c, r["call_id"]
@@ -98,6 +100,22 @@ class Srtp(h.ItCase):
         st = c.stats_after(cid)
         self.assertTrue2(c, st["rx_packets"] > 50 and st["tx_packets"] > 50, "no media: %s" % st)
         self.end_call(c, cid)
+
+    def test_srtp_without_tls_is_refused_unless_opted_in(self):
+        for transport in ("udp", "tcp"):
+            c = self.cli()
+            r = c.run("account-add user=1003 domain=%s:5060 password-env=IT_PW_1003 transport=%s srtp=mandatory"
+                      % (h.HOST, transport))
+            self.assertEq(c, r["status"], "DG_ERR_INVALID_ARG")
+            self.assertTrue2(c, "TLS" in r["error"], "error should explain the TLS requirement: %r" % r["error"])
+            self.assertTrue2(c, not c.find_events(lambda o: o.get("event") == "reg_state"),
+                             "no registration events for a refused account")
+        c = self.cli()
+        r = c.run("account-add user=1003 domain=%s:5060 password-env=IT_PW_1003 srtp=mandatory srtp-insecure=1" % h.HOST)
+        self.assertEq(c, r["status"], "DG_OK")
+        self.assertTrue2(c, h.wait_until(lambda: any("SRTP keys will be exchanged over unencrypted" in l
+                                                     for l in c.err)),
+                         "opt-in not announced as a warning on stderr")
 
     def test_srtp_mandatory_over_tls_1003(self):
         c, cid = self._call("1003", "IT_PW_1003", "mandatory", transport="tls",

@@ -19,14 +19,14 @@ against themselves. Voicemail/PBX server hardening belongs to the operator.
 
 | Rule | Detail |
 |---|---|
-| Verification default | On. Every app passes `tls_verify_server = 1` (ADR 0006); core treats 0 as an explicit opt-out |
-| Opt-out | Per account only, never global; requires explicit user action in the app settings |
-| UI flag | An account with verification off is visibly flagged wherever the account appears (account list, registration status, call screen) |
+| Verification default | On (chain and host name). `dg_engine_config.tls_insecure_skip_verify` is 0 unless an app sets it (ADR 0006) |
+| Opt-out | `tls_insecure_skip_verify = 1`, engine-wide: PJSIP verifies per TLS transport, so there is no per-account switch. Requires explicit user action in the app settings; the core logs a WARN when it is on |
+| UI flag | While the opt-out is on, the app flags it prominently wherever TLS accounts appear (account list, registration status, call screen) |
 | Trust store | Platform default or `tls_ca_file` PEM (ADR 0006); Apple trust-store handling unresolved (see Open questions) |
 | Name check | Certificate must match the registrar/proxy host (or SRV target per RFC 5922 rules; exact matching rule open) |
-| Protocol floor | TLS 1.2 minimum, TLS 1.3 where the OpenSSL build allows; cipher list left to OpenSSL secure defaults (exact pin open) |
+| Protocol floor | The TLS transport enables TLS 1.2 and TLS 1.3 only (`tlsConfig.proto`); TLS 1.0/1.1 are never offered. Cipher list left to OpenSSL secure defaults (exact pin open) |
 | Failure | Verification failure yields `DG_REG_FAILED` with `reason`; no silent fallback to UDP/TCP |
-| Downgrade | Account on TLS never falls back to non-TLS transport |
+| Downgrade | Account on TLS never falls back to non-TLS transport: TLS (and TCP) accounts are bound to their transport, so even a full `sip:` destination without `;transport=` is sent over that transport, and a destination demanding another transport is refused. UDP accounts stay unbound (RFC 3261 UDP-to-TCP switch for large requests) |
 
 ## 3. SRTP policy
 
@@ -35,7 +35,8 @@ against themselves. Voicemail/PBX server hardening belongs to the operator.
 | `DG_SRTP_MANDATORY` | Calls without SRTP are rejected/ended; recommended for TLS accounts |
 | `DG_SRTP_OPTIONAL` | Opportunistic; `srtp_active` in `DG_EVENT_CALL_MEDIA` must drive a visible indicator |
 | `DG_SRTP_DISABLED` | Allowed; UI must show calls as unencrypted |
-| SDES over non-TLS signalling | Keys travel in SDP in clear; core refuses SDES keys on non-TLS signalling unless the user explicitly accepts (policy details open) |
+| SDES over TLS signalling | `transport = TLS` accounts always require secure signalling (`srtpSecureSignaling = 1`) |
+| SDES over non-TLS signalling | Keys would travel in the SDP in clear. A UDP/TCP account with `srtp != DISABLED` is refused (`dg_account_add` returns `DG_ERR_INVALID_ARG`) unless the app sets `srtp_allow_insecure_signaling = 1` after explicit user acceptance; the core then logs a WARN. A caller using an older, smaller `dg_account_config` gets 0 (refused) |
 | DTLS-SRTP | Subject to validation (`media-engine.md`) |
 
 Default `srtp` mode for new accounts is not decided (SEC-1).
@@ -69,7 +70,7 @@ Default `srtp` mode for new accounts is not decided (SEC-1).
 |---|---|
 | C ABI | NULL checks; `struct_size` bounds; enum range; `abi_version`; max string lengths; UTF-8 validity; all failures `DG_ERR_INVALID_ARG` with `dg_last_error_message` |
 | `destination` | Accept SIP URI or bare user/number; reject control characters, whitespace tricks, embedded CR/LF, `;`/`?`/`&` header injection in user part; bare input completed with account domain only after validation |
-| `username`, `domain`, proxy | Host syntax (hostname, IPv4, bracketed IPv6) with optional port 1-65535 |
+| `username`, `domain`, proxy | Host syntax (hostname, IPv4, bracketed IPv6) with optional port 1-65535; unspecified addresses (`0.0.0.0`, `0.x.x.x`, `[::]`) and zero shorthands (`0`, `0x0`, `0.1`) are rejected (PJSIP aborts on a TLS connect to `0.0.0.0`). `username` additionally rejects `:`, `\`, `@`, `;`, `?`, `/`, `#`; `auth_username` rejects `\` |
 | DTMF digits | Exactly `[0-9*#A-D]+`; length cap |
 | SIP-derived strings shown in UI (display name, remote URI, `reason`) | Treated untrusted: length-limited by core before event delivery; control chars and bidi override characters stripped or escaped; apps render as plain text, never as markup/HTML/URL-auto-link |
 | Caller identity | UI shows the URI user@host beside any display name; display name is never authoritative |
@@ -101,8 +102,9 @@ Default `srtp` mode for new accounts is not decided (SEC-1).
 
 | Setting | Default | Source |
 |---|---|---|
-| `tls_verify_server` | 1 | ADR 0006 |
-| TLS opt-out | per account, flagged | this doc |
+| `tls_insecure_skip_verify` | 0 (verification on) | ADR 0006, `dringg.h` |
+| TLS opt-out | engine-wide, flagged | this doc |
+| `srtp_allow_insecure_signaling` | 0 (SDES only over TLS) | this doc |
 | Log level | INFO | `dringg.h` |
 | Passwords on disk | never | ADR 0004 |
 | Passwords in logs | never | `dringg.h` |

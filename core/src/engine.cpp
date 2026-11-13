@@ -214,6 +214,7 @@ void Engine::init_endpoint() {
     pj::TransportConfig tcp;
     tcp.port = config_.tcp_port;
     pj::TransportId tcp_id = endpoint_->transportCreate(PJSIP_TRANSPORT_TCP, tcp);
+    tcp_transport_id_ = tcp_id;
     std::string listening = describe(*endpoint_, udp_id, "udp") + ", " + describe(*endpoint_, tcp_id, "tcp");
     if (config_.enable_tls) {
         pj::TransportConfig tls;
@@ -222,10 +223,13 @@ void Engine::init_endpoint() {
         // Chain verification (OpenSSL) and host-name matching (PJSIP compares the
         // URI host against the certificate SAN/CN) both take effect through this flag.
         tls.tlsConfig.verifyServer = !config_.tls_insecure_skip_verify;
+        // TLS 1.2 and 1.3 only; PJSIP's default would also allow 1.0/1.1.
+        tls.tlsConfig.proto = PJ_SSL_SOCK_PROTO_TLS1_2 | PJ_SSL_SOCK_PROTO_TLS1_3;
         if (config_.tls_insecure_skip_verify) {
             log::warn("TLS server certificate verification is DISABLED (tls_insecure_skip_verify)");
         }
         pj::TransportId tls_id = endpoint_->transportCreate(PJSIP_TRANSPORT_TLS, tls);
+        tls_transport_id_ = tls_id;
         listening += ", " + describe(*endpoint_, tls_id, "tls");
     }
 

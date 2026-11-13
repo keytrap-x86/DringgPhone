@@ -193,7 +193,7 @@ Result cmd_account_add(const std::vector<std::string>& t) {
         kv[t[i].substr(0, eq)] = t[i].substr(eq + 1);
     }
     static const char* known[] = {"user", "domain", "auth", "display", "proxy", "transport",
-                                  "srtp", "expiry", "register", "password-env"};
+                                  "srtp", "srtp-insecure", "expiry", "register", "password-env"};
     for (auto& [k, v] : kv) {
         bool ok = false;
         for (auto* n : known) ok = ok || k == n;
@@ -221,6 +221,11 @@ Result cmd_account_add(const std::vector<std::string>& t) {
         else if (s == "optional") c.srtp = DG_SRTP_OPTIONAL;
         else if (s == "mandatory") c.srtp = DG_SRTP_MANDATORY;
         else return cli_err("srtp must be disabled|optional|mandatory");
+    }
+    if (kv.count("srtp-insecure")) {
+        auto& s = kv["srtp-insecure"];
+        if (s != "0" && s != "1") return cli_err("srtp-insecure must be 0 or 1");
+        c.srtp_allow_insecure_signaling = s == "1";
     }
     if (kv.count("expiry")) {
         auto v = parse_int(kv["expiry"], 0, UINT32_MAX);

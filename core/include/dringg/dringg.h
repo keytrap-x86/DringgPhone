@@ -111,12 +111,38 @@ typedef enum dg_event_type {
     DG_EVENT_CALL_STATE = 2,   /* account_id, call_id, call_state, direction, remote_uri, sip_status, reason */
     DG_EVENT_CALL_MEDIA = 3,   /* call_id, media_state, srtp_active, codec */
     DG_EVENT_DTMF = 4,         /* call_id, dtmf_digit */
-    DG_EVENT_AUDIO_DEVICES_CHANGED = 5 /* no payload: the device list or the effective devices changed */
+    DG_EVENT_AUDIO_DEVICES_CHANGED = 5, /* no payload: the device list or the effective devices changed */
+    DG_EVENT_CALL_TRANSFER = 6 /* account_id, call_id, transfer_state, sip_status, reason; see dg_call_transfer */
 } dg_event_type;
+
+/* Progress of a blind transfer we initiated (dg_call_transfer), reported by
+ * DG_EVENT_CALL_TRANSFER in dg_event.transfer_state. Per transfer the states only
+ * move forward; PROGRESS may repeat (100, then 180, ...). */
+typedef enum dg_transfer_state {
+    DG_TRANSFER_NONE = 0,       /* not a transfer event */
+    DG_TRANSFER_REQUESTED = 1,  /* REFER sent; sip_status 0 */
+    DG_TRANSFER_ACCEPTED = 2,   /* REFER answered 2xx (sip_status: usually 202). Skipped if a
+                                 * NOTIFY overtakes the REFER response. */
+    DG_TRANSFER_PROGRESS = 3,   /* NOTIFY with a 1xx sipfrag (sip_status: 100, 180, ...) */
+    DG_TRANSFER_SUCCEEDED = 4,  /* NOTIFY with a 2xx sipfrag: the transferee reached the target */
+    DG_TRANSFER_FAILED = 5      /* sip_status: the REFER's final response (>= 300, e.g. 603), the
+                                 * NOTIFY's sipfrag status (>= 300, e.g. 486), or 0 when the
+                                 * subscription ended without a final status, no final status
+                                 * arrived in time, or our call ended first (reason says which) */
+} dg_transfer_state;
 
 /*
  * Event payload. Pointers are valid only for the duration of the callback.
  * Fields not listed for an event type are zero/NULL.
+ *
+ * The core may append fields at the end of this struct (additive ABI change;
+ * transfer_state was the first). The core always passes its own, complete
+ * struct and sets struct_size to its sizeof(dg_event): code built against an
+ * older, smaller struct simply ignores the tail. Code built against this
+ * header that may run with an older core (e.g. dynamic linking, bindings that
+ * copy the whole struct) must check struct_size before reading or copying a
+ * field beyond it: offsetof(dg_event, transfer_state) + sizeof(int32_t) <=
+ * struct_size.
  */
 typedef struct dg_event {
     uint32_t struct_size;
@@ -133,6 +159,7 @@ typedef struct dg_event {
     const char *remote_uri;   /* call events */
     const char *reason;       /* human-readable SIP reason / error text */
     const char *codec;        /* "<name>/<clock rate>[/<channels if > 1>]", e.g. "opus/48000", "PCMA/8000" */
+    int32_t transfer_state;   /* dg_transfer_state, DG_EVENT_CALL_TRANSFER only (appended; see struct_size above) */
 } dg_event;
 
 /*
@@ -333,6 +360,35 @@ DG_API dg_status DG_CALL dg_call_set_mute(dg_engine *engine, dg_call_id call, in
 /* digits: [0-9*#A-D]+, sent as RFC 4733 telephone-events. */
 DG_API dg_status DG_CALL dg_call_send_dtmf(dg_engine *engine, dg_call_id call, const char *digits);
 DG_API dg_status DG_CALL dg_call_get_stats(dg_engine *engine, dg_call_id call, dg_call_stats *out_stats);
+
+/* ---- call transfer ------------------------------------------------------ */
+
+/* Blind (unattended) transfer: asks the peer of `call` (the transferee) to call
+ * `destination` (RFC 3515 REFER with Refer-To: <uri>). Only the transferor role is
+ * implemented: an incoming REFER or INVITE with Replaces is still declined (603).
+ *
+ * `destination`: exactly the rules of dg_call_make (sip:/sips: URI without URI
+ * headers, or a bare user completed with the call's account domain and transport);
+ * DG_ERR_INVALID_ARG otherwise, and no REFER is sent.
+ * State: the call must be ACTIVE, focused or held (DG_ERR_INVALID_STATE otherwise),
+ * with no transfer of it in progress (DG_ERR_INVALID_STATE; allowed again after
+ * DG_TRANSFER_FAILED). The call is transferred as it is: the core does not hold it
+ * first (hold it with dg_call_set_hold beforehand if the peer should not hear the
+ * hand-over; both work).
+ *
+ * DG_OK: the REFER was sent and DG_TRANSFER_REQUESTED is queued (it may be
+ * delivered before this function returns). Progress follows as
+ * DG_EVENT_CALL_TRANSFER events (see dg_transfer_state). Outcomes:
+ *  - SUCCEEDED: our leg ends. Some servers send BYE after the final NOTIFY; if
+ *    the peer has not done so within about 2 s (Asterisk does not) the core hangs
+ *    up itself. Either way DG_CALL_ENDED follows exactly once.
+ *  - FAILED: the call stays as it was (still ACTIVE, held or not, focus unchanged),
+ *    so the user can resume it or try again. Also reported when no final status
+ *    arrives within 90 s (the subscription is then dropped locally).
+ *  - Our call ends before a final status (either side hangs up): FAILED with
+ *    sip_status 0 is reported right before DG_CALL_ENDED; nothing about the
+ *    transfer follows ENDED. */
+DG_API dg_status DG_CALL dg_call_transfer(dg_engine *engine, dg_call_id call, const char *destination);
 
 /* ---- audio devices ----------------------------------------------------- */
 

@@ -48,12 +48,12 @@ Live live_env() {
 }
 
 struct LiveCalls {
-    dgtest::EventLog log;
+    dgtest::TransferLog log;  // records transfer_state too (CORE-030)
     dg_engine* h = nullptr;
     dg_account_id acc = 0;
 
     explicit LiveCalls(const Live& l) {
-        dg_engine_config c = dgtest::base_config(&dgtest::EventLog::callback, &log);
+        dg_engine_config c = dgtest::base_config(&dgtest::TransferLog::callback, &log);
         REQUIRE(dg_engine_create(&c, &h) == DG_OK);
         dg_account_config a = dgtest::account_config("1001", l.server.c_str());
         a.password = l.password.c_str();
@@ -375,4 +375,43 @@ TEST_CASE("live call: reject an incoming call (603 call-back)") {
     check_states(e.log.for_call(id), DG_CALL_INCOMING, false);
     e.destroy();
     check_states(e.log.for_call(id), DG_CALL_INCOMING, false);
+}
+
+TEST_CASE("live call: blind transfer of the echo call (600) to 602 -> Asterisk accepts, then reports 400") {
+    // Observed Asterisk behaviour (res_pjsip_refer): REFER -> 202 Accepted, NOTIFY "100 Trying", then
+    // NOTIFY "400 Bad Request" (terminated): our channel sits in the Echo() application, not in a
+    // bridge, so Asterisk has no transferee to move. The call must survive the failed transfer.
+    // The successful path (bridged call 1002 -> 1003, transfer to 600) is tests/integration/test_transfer.py.
+    Live l = live_env();
+    if (!l.enabled) return;
+    LiveCalls e(l);
+    const dg_call_id id = e.call("600");
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+    e.media_active(id);
+    REQUIRE(dg_call_transfer(e.h, id, "602") == DG_OK);
+    dgtest::TransferEvent accepted;
+    REQUIRE(e.log.wait_transfer(id, DG_TRANSFER_ACCEPTED, &accepted));
+    CHECK(accepted.sip_status == 202);
+    dgtest::TransferEvent failed;
+    REQUIRE(e.log.wait_transfer(id, DG_TRANSFER_FAILED, &failed, 0, 15s));
+    for (const auto& t : e.log.transfers_of(id)) {
+        MESSAGE("transfer state " << t.transfer_state << " sip " << t.sip_status << " reason '" << t.reason << "'");
+    }
+    CHECK(failed.sip_status == 400);
+    CHECK(e.log.transfer_states(id) ==
+          std::vector<int32_t>{DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_PROGRESS, DG_TRANSFER_FAILED});
+
+    // FAILED leaves the call as it was: still up, echoing, DTMF and hold work.
+    std::this_thread::sleep_for(500ms);
+    CHECK_FALSE(e.log.wait_call_state(id, DG_CALL_ENDED, nullptr, 10ms));
+    const uint64_t rx = e.stats(id).rx_packets;
+    CHECK(e.wait_stats(id, [rx](const dg_call_stats& s) { return s.rx_packets > rx + 25; }));
+    CHECK(dg_call_send_dtmf(e.h, id, "5") == DG_OK);
+    const size_t mark = e.log.size();
+    REQUIRE(dg_call_set_hold(e.h, id, 1) == DG_OK);
+    CHECK(e.log.wait_media(id, DG_MEDIA_LOCAL_HOLD, mark));
+    CHECK(dg_call_hangup(e.h, id, 0) == DG_OK);
+    e.ended(id);
+    e.destroy();
+    check_states(e.log.for_call(id), DG_CALL_DIALING, true);
 }

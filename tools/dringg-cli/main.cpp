@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -89,6 +90,18 @@ const char* media_name(dg_media_state s) {
     return "unknown";
 }
 
+const char* transfer_name(int32_t s) {
+    switch (s) {
+        case DG_TRANSFER_NONE: return "none";
+        case DG_TRANSFER_REQUESTED: return "requested";
+        case DG_TRANSFER_ACCEPTED: return "accepted";
+        case DG_TRANSFER_PROGRESS: return "progress";
+        case DG_TRANSFER_SUCCEEDED: return "succeeded";
+        case DG_TRANSFER_FAILED: return "failed";
+    }
+    return "unknown";
+}
+
 // Copies everything into a local string before any I/O; never calls the engine.
 void DG_CALL on_event(const dg_event* e, void*) {
     std::string j = "{\"type\":\"event\",\"event\":";
@@ -118,6 +131,15 @@ void DG_CALL on_event(const dg_event* e, void*) {
         case DG_EVENT_AUDIO_DEVICES_CHANGED:
             j += "\"audio_devices_changed\"";
             break;
+        case DG_EVENT_CALL_TRANSFER: {
+            // transfer_state is an appended field: read it only if the core's struct has it.
+            const bool has_state = e->struct_size >= offsetof(dg_event, transfer_state) + sizeof(e->transfer_state);
+            j += "\"call_transfer\",\"account_id\":" + std::to_string(e->account_id) +
+                 ",\"call_id\":" + std::to_string(e->call_id) + ",\"transfer_state\":\"" +
+                 transfer_name(has_state ? e->transfer_state : DG_TRANSFER_NONE) + "\",\"sip_status\":" +
+                 std::to_string(e->sip_status) + ",\"reason\":" + jstr(e->reason);
+            break;
+        }
         default:
             j += "\"unknown\",\"type_code\":" + std::to_string(static_cast<int>(e->type));
     }
@@ -295,6 +317,11 @@ Result run(const std::vector<std::string>& t, bool& quit) {
         if (t.size() == 3) sip = parse_int(t[2], 0, 699);
         if ((t.size() != 2 && t.size() != 3) || !id || !sip) return cli_err("usage: hangup <call_id> [sip_status]");
         return from_status(dg_call_hangup(g_engine, *id, static_cast<int32_t>(*sip)));
+    }
+    if (c == "transfer") {
+        auto id = id_arg(t, 1);
+        if (!need(2) || !id) return cli_err("usage: transfer <call_id> <destination>");
+        return from_status(dg_call_transfer(g_engine, *id, t[2].c_str()));
     }
     if (c == "dtmf") {
         auto id = id_arg(t, 1);

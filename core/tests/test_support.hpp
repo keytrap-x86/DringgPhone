@@ -347,4 +347,61 @@ struct TempDir {
 
 #endif // !_WIN32
 
+// ---- CORE-030: DG_EVENT_CALL_TRANSFER ----------------------------------------------
+
+struct TransferEvent {
+    size_t index = 0;  // position in EventLog::events
+    dg_call_id call_id = 0;
+    dg_account_id account_id = 0;
+    int32_t transfer_state = 0;
+    int32_t sip_status = 0;
+    std::string reason;
+};
+
+// EventLog that also keeps transfer_state (AnyEvent has no such field).
+struct TransferLog : EventLog {
+    std::vector<TransferEvent> transfers;  // guarded by EventLog::mutex
+
+    static void DG_CALL callback(const dg_event* ev, void* user_data) {
+        auto* self = static_cast<TransferLog*>(user_data);
+        if (ev->type == DG_EVENT_CALL_TRANSFER) {
+            std::lock_guard<std::mutex> lock(self->mutex);
+            // The event thread is the only writer: the AnyEvent below lands at this index.
+            self->transfers.push_back({self->events.size(), ev->call_id, ev->account_id, ev->transfer_state,
+                                       ev->sip_status, ev->reason ? ev->reason : ""});
+        }
+        EventLog::callback(ev, static_cast<EventLog*>(self));
+    }
+
+    std::vector<TransferEvent> transfers_of(dg_call_id id) {
+        std::lock_guard<std::mutex> lock(mutex);
+        std::vector<TransferEvent> out;
+        for (const auto& t : transfers) {
+            if (t.call_id == id) out.push_back(t);
+        }
+        return out;
+    }
+
+    std::vector<int32_t> transfer_states(dg_call_id id) {
+        std::vector<int32_t> out;
+        for (const auto& t : transfers_of(id)) out.push_back(t.transfer_state);
+        return out;
+    }
+
+    // Waits for a transfer event of `id` with `state` at event index >= `from`.
+    bool wait_transfer(dg_call_id id, int32_t state, TransferEvent* found = nullptr, size_t from = 0,
+                       std::chrono::milliseconds timeout = std::chrono::seconds(10)) {
+        std::unique_lock<std::mutex> lock(mutex);
+        return cv.wait_for(lock, timeout, [&] {
+            for (const auto& t : transfers) {
+                if (t.index >= from && t.call_id == id && t.transfer_state == state) {
+                    if (found) *found = t;
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
+};
+
 } // namespace dgtest

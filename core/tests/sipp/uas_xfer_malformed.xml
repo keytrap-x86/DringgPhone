@@ -1,0 +1,252 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+<!DOCTYPE scenario SYSTEM "sipp.dtd">
+
+<!-- CORE-030 (blind transfer, transferor role). UAS answers, accepts our REFER (202), sends NOTIFYs the core must ignore (answered 200, no event): a body that is not a status line, a four-digit code, no body, a valid status line under the wrong content type, a code outside 100..699, a status line without the version; then a valid NOTIFY 200 OK (terminated) and waits for the core's BYE. -->
+<scenario name="uas answers, REFER 202, malformed NOTIFYs, NOTIFY 200, BYE from the core">
+
+  <recv request="INVITE">
+    <action>
+      <ereg regexp=".*" search_in="hdr" header="From:" check_it="true" assign_to="remote_from"/>
+      <ereg regexp="sip:[^>;]*" search_in="hdr" header="Contact:" check_it="true" assign_to="remote_contact"/>
+    </action>
+  </recv>
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:];tag=[pid]SIPpTag01[call_number]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Contact: <sip:uas@[local_ip]:[local_port];transport=[transport]>
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=uas 1 1 IN IP4 [local_ip]
+      s=-
+      c=IN IP4 [local_ip]
+      t=0 0
+      m=audio 9 RTP/AVP 0 101
+      a=rtpmap:0 PCMU/8000
+      a=rtpmap:101 telephone-event/8000
+      a=sendrecv
+
+    ]]>
+  </send>
+
+  <recv request="ACK"/>
+
+  <recv request="REFER">
+    <action>
+      <ereg regexp="^ *.sip:target@127\.0\.0\.1:[0-9]+>$" search_in="hdr" header="Refer-To:" check_it="true" assign_to="refer_to"/>
+    </action>
+  </recv>
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 202 Accepted
+      [last_Via:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      X-Refer-To-Seen: [$refer_to]
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+  <pause milliseconds="100"/>
+
+  <send>
+    <![CDATA[
+
+      NOTIFY [$remote_contact] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]
+      From: <sip:uas@[local_ip]:[local_port]>;tag=[pid]SIPpTag01[call_number]
+      To:[$remote_from]
+      Call-ID: [call_id]
+      CSeq: 1 NOTIFY
+      Max-Forwards: 70
+      Contact: <sip:uas@[local_ip]:[local_port];transport=[transport]>
+      Event: refer
+      Subscription-State: active;expires=60
+      Content-Type: message/sipfrag;version=2.0
+      Content-Length: [len]
+
+      HELLO WORLD
+
+    ]]>
+  </send>
+
+  <recv response="200"/>
+
+  <pause milliseconds="100"/>
+
+  <send>
+    <![CDATA[
+
+      NOTIFY [$remote_contact] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]
+      From: <sip:uas@[local_ip]:[local_port]>;tag=[pid]SIPpTag01[call_number]
+      To:[$remote_from]
+      Call-ID: [call_id]
+      CSeq: 2 NOTIFY
+      Max-Forwards: 70
+      Contact: <sip:uas@[local_ip]:[local_port];transport=[transport]>
+      Event: refer
+      Subscription-State: active;expires=60
+      Content-Type: message/sipfrag;version=2.0
+      Content-Length: [len]
+
+      SIP/2.0 2000 OK
+
+    ]]>
+  </send>
+
+  <recv response="200"/>
+
+  <pause milliseconds="100"/>
+
+  <send>
+    <![CDATA[
+
+      NOTIFY [$remote_contact] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]
+      From: <sip:uas@[local_ip]:[local_port]>;tag=[pid]SIPpTag01[call_number]
+      To:[$remote_from]
+      Call-ID: [call_id]
+      CSeq: 3 NOTIFY
+      Max-Forwards: 70
+      Contact: <sip:uas@[local_ip]:[local_port];transport=[transport]>
+      Event: refer
+      Subscription-State: active;expires=60
+      Content-Length: 0
+
+
+    ]]>
+  </send>
+
+  <recv response="200"/>
+
+  <pause milliseconds="100"/>
+
+  <send>
+    <![CDATA[
+
+      NOTIFY [$remote_contact] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]
+      From: <sip:uas@[local_ip]:[local_port]>;tag=[pid]SIPpTag01[call_number]
+      To:[$remote_from]
+      Call-ID: [call_id]
+      CSeq: 4 NOTIFY
+      Max-Forwards: 70
+      Contact: <sip:uas@[local_ip]:[local_port];transport=[transport]>
+      Event: refer
+      Subscription-State: active;expires=60
+      Content-Type: text/plain
+      Content-Length: [len]
+
+      SIP/2.0 200 OK
+
+    ]]>
+  </send>
+
+  <recv response="200"/>
+
+  <pause milliseconds="100"/>
+
+  <send>
+    <![CDATA[
+
+      NOTIFY [$remote_contact] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]
+      From: <sip:uas@[local_ip]:[local_port]>;tag=[pid]SIPpTag01[call_number]
+      To:[$remote_from]
+      Call-ID: [call_id]
+      CSeq: 5 NOTIFY
+      Max-Forwards: 70
+      Contact: <sip:uas@[local_ip]:[local_port];transport=[transport]>
+      Event: refer
+      Subscription-State: active;expires=60
+      Content-Type: message/sipfrag;version=2.0
+      Content-Length: [len]
+
+      SIP/2.0 099 Too Low
+
+    ]]>
+  </send>
+
+  <recv response="200"/>
+
+  <pause milliseconds="100"/>
+
+  <send>
+    <![CDATA[
+
+      NOTIFY [$remote_contact] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]
+      From: <sip:uas@[local_ip]:[local_port]>;tag=[pid]SIPpTag01[call_number]
+      To:[$remote_from]
+      Call-ID: [call_id]
+      CSeq: 6 NOTIFY
+      Max-Forwards: 70
+      Contact: <sip:uas@[local_ip]:[local_port];transport=[transport]>
+      Event: refer
+      Subscription-State: active;expires=60
+      Content-Type: message/sipfrag;version=2.0
+      Content-Length: [len]
+
+      200 OK
+
+    ]]>
+  </send>
+
+  <recv response="200"/>
+
+  <pause milliseconds="100"/>
+
+  <send>
+    <![CDATA[
+
+      NOTIFY [$remote_contact] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]
+      From: <sip:uas@[local_ip]:[local_port]>;tag=[pid]SIPpTag01[call_number]
+      To:[$remote_from]
+      Call-ID: [call_id]
+      CSeq: 7 NOTIFY
+      Max-Forwards: 70
+      Contact: <sip:uas@[local_ip]:[local_port];transport=[transport]>
+      Event: refer
+      Subscription-State: terminated;reason=noresource
+      Content-Type: message/sipfrag;version=2.0
+      Content-Length: [len]
+
+      SIP/2.0 200 OK
+
+    ]]>
+  </send>
+
+  <recv response="200"/>
+
+  <recv request="BYE"/>
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+</scenario>

@@ -119,12 +119,13 @@ TLS transports (reconnect, session reuse) needs validation.
 | Mute | Disconnect local mic from the call's conference port (no SIP signalling) | `dg_call_set_mute` |
 | DTMF | RFC 4733 telephone-events default; digits `[0-9*#A-D]+` | `dg_call_send_dtmf` |
 | DTMF fallback | SIP INFO: not decided (S-8) | not in header |
-| Blind transfer | `REFER` with `Refer-To` target | planned |
-| Attended transfer | `REFER` with `Refer-To` carrying `Replaces` (`xferReplaces`) | planned |
+| Blind transfer (transferor) | In-dialog `REFER` with `Refer-To: <uri>`, progress from `NOTIFY` sipfrag (section 9.2) | `dg_call_transfer`, `DG_EVENT_CALL_TRANSFER` |
+| Attended transfer | `REFER` with `Refer-To` carrying `Replaces` (`xferReplaces`) | planned (not implemented) |
+| Transferee / transfer target roles | Accepting an incoming `REFER` / `INVITE` with `Replaces` | not implemented: both declined with 603 (REVIEW-001 R1/R2) |
 | Call waiting | Up to `DG_MAX_CALLS` (4) concurrent calls per engine; a further incoming call raises `INCOMING` (180 sent) while another is `ACTIVE`; single audio focus with automatic hold (section 9.1); beyond the limit `DG_ERR_LIMIT` / 486 | `DG_MAX_CALLS`, calls-section comment |
 | Conference | PJSIP conference bridge: each call media port connected to every other and to the sound device | planned |
 
-REFER progress (`NOTIFY` sipfrag) handling and transfer-target dg events are not in the header (S-10).
+Transfer progress is in the header since CORE-030 (section 9.2); conference membership events remain S-10.
 
 ### 9.1 Multiple calls and audio focus (CORE-032)
 
@@ -154,6 +155,46 @@ places that move the focus; `SipCall::sync_device()` applies "focused and media 
 every media update, focus change and mute change. A local conference (CORE-033) can take the focus as a
 group by replacing the single focused id with its member set.
 
+### 9.2 Blind transfer, transferor role (CORE-030)
+
+`dg_call_transfer(engine, call, destination)` asks the peer of an `ACTIVE` call (focused or held) to call
+`destination`. Only this role exists: an incoming `REFER` and an incoming `INVITE` with `Replaces` are still
+declined with 603 and nothing is dialled; attended transfer (`Replaces` in `Refer-To`) is not implemented.
+
+| Aspect | Behaviour |
+|---|---|
+| Destination | Same rules as `dg_call_make` (shared `validate_call_destination` + `complete_destination`): `sip:`/`sips:` URI without URI headers or `?`, or a bare user completed with the account's domain and transport. Sent as `Refer-To: <uri>` (angle brackets keep URI parameters out of the header's parameters) plus `Referred-By` with our dialog identity. |
+| Preconditions | `DG_ERR_INVALID_STATE` unless the call is `ACTIVE` and no transfer of it is in progress or has succeeded; a new attempt is allowed after `FAILED`. Argument errors (`DG_ERR_INVALID_ARG`) are checked first; nothing is sent on any error. |
+| Hold before REFER | No. The call is transferred as it is (focused or held; both tested). RFC 3515 allows REFER on an active dialog and Asterisk/FreeSWITCH accept it; RFC 5589 shows a hold before the REFER as optional. An automatic hold would add a re-INVITE that can fail (488/491, see section 9.1) or cross the REFER, and on `FAILED` the core would have to guess whether to resume. Apps that want the transferee to hear music-on-hold call `dg_call_set_hold(call, 1)` first. |
+| Events | `DG_EVENT_CALL_TRANSFER` with `transfer_state` (appended `dg_event` field) and `sip_status`: `REQUESTED` (0) when the REFER is out, `ACCEPTED` (REFER 2xx, usually 202), `PROGRESS` per `NOTIFY` 1xx sipfrag, then exactly one of `SUCCEEDED` (sipfrag 2xx) / `FAILED` (REFER >= 300, sipfrag >= 300, subscription ended without a final status, timeout, or our call ended first: then `FAILED` precedes `ENDED`). States only move forward; nothing about the transfer follows `ENDED`. |
+| After `SUCCEEDED` | Our leg ends: some servers send BYE after the final NOTIFY; if none arrived within `kTransferHangupGrace` (2 s) the core sends BYE (Asterisk never BYEs the transferor, see below). `ENDED` is reported exactly once either way. |
+| After `FAILED` | The call stays as it was (`ACTIVE`, held or not, focus unchanged). |
+| Timeout | `kTransferTimeout` (90 s from the REFER) without a final status: `FAILED` (sip_status 0), the subscription is dropped locally (no unsubscribe request is sent). |
+| NOTIFY parsing | Only `message/sipfrag` bodies up to 4096 bytes; the status line must be `SIP/2.0 <3 digits 100..699>[ <reason>]` with no control bytes; the reason is reduced to printable ASCII (128 bytes max). Anything else is answered 200 and ignored (a non-2xx answer would make PJSIP send a bodiless REFER 5 s later). A `NOTIFY` for a subscription we do not have is rejected by PJSIP: 481 once the dialog had a subscription, 500 otherwise. |
+
+Implementation (`core/src/call_transfer.hpp/.cpp`): the core does NOT use PJSUA's `pjsua_call_xfer` /
+PJSUA2 `Call::xfer` + `onCallTransferStatus`. PJSUA stores the call SLOT as the subscription's module
+data and reports progress to whatever `pj::Call` occupies that slot when a NOTIFY arrives; it never exposes
+the subscription, so it can be neither dropped on timeout nor detached when our call ends, and a NOTIFY of
+an old dialog could reach a newer call that reused the slot. `CallTransfers` creates the REFER subscription
+itself in the call's dialog (`pjsip_xfer_create_uac`) and keys it by `dg_call_id`; PJSIP runs the evsub
+callbacks on the engine thread (the only thread polling the SIP endpoint, `threadCnt = 0`). A callback for a
+subscription without a record is ignored; finished subscriptions are terminated (`pjsip_evsub_terminate`
+without callbacks) from `CallManager::reap()`, outside every PJSIP callback, and at engine shutdown before
+`libDestroy`. No `pj::Call` is created or shared for a transfer.
+
+Peer requests during our transfer: the peer's own `REFER` is still declined with 603 and nothing is
+dialled. If it carries `Event: refer`, PJSIP's subscription layer matches it against our refer subscription
+and ends that subscription when the 603 goes out, so our transfer reports `FAILED` (the call stays up) --
+a peer can fail our transfer anyway (`NOTIFY` 4xx).
+
+Interop with the Asterisk test server (res_pjsip_refer), asserted by the live tests:
+
+| Case | What Asterisk does | Test |
+|---|---|---|
+| Bridged call (1002 calls 1003 via `Dial()`), 1002 transfers to 600 | 202 Accepted, `NOTIFY` "100 Trying" (active), `NOTIFY` "200 OK" (terminated); Asterisk does NOT send BYE to the transferor, so the core hangs up after the 2 s grace; 1003 never sees a REFER (B2BUA) and ends up in `Echo()` | `tests/integration/test_transfer.py` |
+| Call to an application (1001 calls 600 `Echo()`), transfer to 602 | 202 Accepted, `NOTIFY` "100 Trying", `NOTIFY` "400 Bad Request" (the channel is in no bridge, so there is no transferee); the call stays up and usable | `core/tests/test_call_live.cpp` |
+
 ## Open questions
 
 | ID | Question |
@@ -167,4 +208,4 @@ group by replacing the single focused id with its member set.
 | S-7 | ICE restart and re-INVITE policy on network change with active calls. |
 | S-8 | Whether to implement SIP INFO DTMF fallback, and negotiation rules. |
 | S-9 | Max concurrent accounts and calls. |
-| S-10 | Events/ABI for transfer progress and conference membership. |
+| S-10 | Events/ABI for conference membership (transfer progress: decided, CORE-030, section 9.2). |

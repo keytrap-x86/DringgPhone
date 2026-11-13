@@ -72,4 +72,10 @@ DG_API dg_status DG_CALL dg_call_get_stats(dg_engine* engine, dg_call_id call, d
     });
 }
 
+DG_API dg_status DG_CALL dg_call_transfer(dg_engine* engine, dg_call_id call, const char* destination) {
+    return engine_call(engine, [&](Engine& eng) -> dg_status {
+        return calls_of(eng).transfer(call, destination);  // destination stays borrowed for this call
+    });
+}
+
 } // extern "C"

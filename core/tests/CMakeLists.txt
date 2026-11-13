@@ -21,6 +21,7 @@ add_executable(dringg_core_tests
   test_call.cpp
   test_call_live.cpp
   test_call_sipp.cpp
+  test_call_transfer.cpp
   test_dns.cpp
   test_engine.cpp
   test_events.cpp

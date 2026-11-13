@@ -58,7 +58,21 @@
 // decisions live in CallManager::focus_on() / on_confirmed() / has_focus();
 // SipCall::sync_device() applies "focused && media flows" to the bridge. A
 // later conference group (CORE-033) replaces the single id with its members.
+//
+// Blind transfer (CORE-030)
+// -------------------------
+// dg_call_transfer: transfer() validates the destination exactly as make()
+// does (complete_destination()), then SipCall::do_transfer() checks the call is
+// ACTIVE and hands the call's PJSUA slot to `transfers_` (call_transfer.hpp),
+// which owns the REFER subscription inside the call's dialog -- no new pj::Call.
+// SipCall reports ENDED through on_call_ending() first, so a pending transfer is
+// reported FAILED before ENDED; reap() runs CallTransfers::tick() (timeouts,
+// dropping finished subscriptions) and hangs up calls whose transfer succeeded
+// when the peer did not send BYE within the grace time. Incoming REFER and
+// INVITE/Replaces (transferee / target roles) are still declined with 603.
 #pragma once
+
+#include "call_transfer.hpp"
 
 #include <dringg/dringg.h>
 
@@ -127,6 +141,7 @@ public:
     dg_status set_mute(dg_call_id id, bool mute);
     dg_status send_dtmf(dg_call_id id, const char* digits);
     dg_status get_stats(dg_call_id id, dg_call_stats& out);
+    dg_status transfer(dg_call_id id, const char* destination);
 
     // Slot sweep (see above), then deletes graveyard calls whose own PJSUA
     // slot is idle. Never call it from inside a PJSUA2 callback of a call.
@@ -153,6 +168,9 @@ public:
     dg_call_id focused() const;
     bool device_link(dg_call_id id, DeviceLink& out) const;
 
+    // Tests (CORE-030): shorter transfer timeout / hangup grace.
+    void set_transfer_timing(const CallTransfers::Timing& timing);
+
 private:
     friend class SipCall;
     friend void deliver_media_dtmf(int, char) noexcept;
@@ -167,6 +185,10 @@ private:
     SipCall* find(dg_call_id id) const;
     SipCall* owner_of(const void* user_data) const;
     void sweep_slots() noexcept;
+    // A call is about to report ENDED (a pending transfer reports FAILED first).
+    void on_call_ending(dg_call_id id) noexcept;
+    // reap(): transfer timeouts / cleanup, hangup after a successful transfer.
+    void poll_transfers() noexcept;
 
     // ---- Audio focus (see above) ----
     // Makes `call` the focused call: disconnects and auto-holds the others,
@@ -182,6 +204,7 @@ private:
     std::vector<std::unique_ptr<SipCall>> graveyard_;
     dg_call_id next_id_ = 1;  // never reused within the engine lifetime
     dg_call_id focus_ = DG_INVALID_ID;
+    CallTransfers transfers_;
 };
 
 } // namespace dringg

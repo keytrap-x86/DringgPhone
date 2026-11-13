@@ -253,6 +253,27 @@ try:
         check(f.read() == junk, "garbage file left untouched")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
+# Blind transfer (CORE-030): argument errors are CLI errors, engine errors pass through.
+c = Cli(exe, ["--null-audio"])
+c.q.get(timeout=15)
+for bad in ("transfer", "transfer 1", "transfer abc 600", "transfer -1 600", "transfer 1 600 extra"):
+    r = c.cmd(bad)
+    check(r["status"] == "CLI_ERROR" and r["status_code"] == -1 and "usage: transfer" in r["error"],
+          "%r is a usage error: %r" % (bad, r))
+r = c.cmd("transfer 999 600")
+check(r["status"] == "DG_ERR_NOT_FOUND" and r["status_code"] == 3, "transfer unknown call: %r" % r)
+r = c.cmd("transfer 999 sip:600@127.0.0.1?Replaces=x")
+check(r["status"] == "DG_ERR_INVALID_ARG" and r["error"], "transfer hostile destination: %r" % r)
+r = c.cmd("account-add user=u domain=127.0.0.1:1 register=0")
+check(r["status"] == "DG_OK", "account-add for transfer checks: %r" % r)
+r = c.cmd("call %d 100" % r["account_id"])
+check(r["status"] == "DG_OK", "black-hole call: %r" % r)
+r = c.cmd("transfer %d 600" % r["call_id"])
+check(r["status"] == "DG_ERR_INVALID_STATE", "transfer of a dialling call: %r" % r)
+c.send("quit")
+c.wait(lambda o: o.get("cmd") == "quit")
+check(c.finish() == 0, "exit 0 after transfer checks")
+check(not any('"call_transfer"' in l for l in c.lines), "no transfer event without a transfer")
 
 print("FAILED %d" % len(fails) if fails else "all cli checks passed")
 sys.exit(1 if fails else 0)

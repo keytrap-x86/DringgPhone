@@ -6,8 +6,9 @@ Implements `core/include/dringg/dringg.h` over PJSUA2. Threading rules: `docs/ar
 |---|---|
 | `api.hpp` | Boundary helpers: `guard()` (no exception crosses the ABI), `engine_call()`, `read_sized()`, `abi_enum_value()` |
 | `api_account.cpp` | `dg_account_add/remove/set_registered` |
-| `api_call.cpp` | `dg_call_make/answer/hangup/set_hold/set_mute/send_dtmf/get_stats` |
+| `api_call.cpp` | `dg_call_make/answer/hangup/set_hold/set_mute/send_dtmf/get_stats/transfer` |
 | `call_manager.hpp/.cpp` | `CallManager` (engine-thread call model, destination/DTMF validation incl. no URI headers, `SipCall` with state/media/DTMF events, REFER and INVITE/Replaces declined with 603, hold skip derived from negotiated media, single audio focus with automatic hold of the other calls (`focus_on` / `on_confirmed`, `SipCall::sync_device`; test hooks `focused()` / `device_link()`), deferred `pj::Call` deletion via `reap()` with the PJSUA slot sweep, media-thread DTMF path replacing PJSUA's `on_dtmf_event` with a per-slot queue cap and per-call `DtmfLimiter`) |
+| `call_transfer.hpp/.cpp` | `CallTransfers` (CORE-030 blind transfer, transferor role): own REFER subscription per call in the call's dialog (`pjsip_xfer_create_uac`, not PJSUA's slot-bound xfer), `DG_EVENT_CALL_TRANSFER` progress from the REFER response and `NOTIFY` sipfrag, bounded `parse_sipfrag_status()`, timeout / hangup-after-success / cleanup in `tick()` (run by `CallManager::reap()`) |
 | `account_manager.hpp/.cpp` | `AccountManager` (engine-thread account model, validation, `SipAccount` with reg-state events, incoming-call hook) |
 | `audio_devices.hpp/.cpp` | `AudioDevices` (engine-thread device list cache, selection by (name, driver, ordinal), refresh + `DG_EVENT_AUDIO_DEVICES_CHANGED`) and the pure helpers in `audio::` (UTF-8 sanitising/truncation, key resolution, default fallback) |
 | `api_audio.cpp` | `dg_audio_device_count/get`, `dg_audio_set_devices/get_devices`, `dg_audio_refresh_devices` |

@@ -4,7 +4,8 @@
 // `sipp` is not on PATH. POSIX only (process spawning, UDP sockets).
 //
 // REVIEW-001: R1 (in-dialog REFER), R2 (INVITE with Replaces), R13 (rejected
-// hold re-INVITE). CORE-032 ("sipp focus:"): audio focus, automatic hold,
+// hold re-INVITE). CORE-030 ("sipp transfer:"): blind transfer we initiate
+// (REFER, NOTIFY sipfrag progress, automatic hangup, failure paths). CORE-032 ("sipp focus:"): audio focus, automatic hold,
 // call waiting, call limit; the sound-device links are read from the
 // conference bridge through CallManager::device_link(). Each SIPp scenario
 // encodes the expected SIP messages, so a SIPp exit status other than 0 is a
@@ -230,13 +231,13 @@ private:
     } while (false)
 
 struct SippEngine {
-    dgtest::EventLog log;
+    dgtest::TransferLog log;  // an EventLog that also records transfer_state (CORE-030)
     dg_engine* h = nullptr;
     uint16_t port = 0;
 
     SippEngine() {
         port = free_udp_port();
-        dg_engine_config c = dgtest::base_config(&dgtest::EventLog::callback, &log);
+        dg_engine_config c = dgtest::base_config(&dgtest::TransferLog::callback, &log);
         c.udp_port = port;
         REQUIRE(dg_engine_create(&c, &h) == DG_OK);
     }
@@ -803,6 +804,390 @@ TEST_CASE("sipp focus: call limit -> 5th dg_call_make is DG_ERR_LIMIT, 5th incom
     for (dg_call_id id : ids) hang_up(e, id);
     for (auto& p : peers) CHECK_SIPP_PASSED(*p);
     e.destroy();
+}
+
+// ---- CORE-030: blind transfer, transferor role -------------------------------------
+//
+// Every scenario answers our call and expects the REFER's Refer-To to be
+// <sip:target@127.0.0.1:port> (the bare destination "target" completed with
+// the account domain). A REFER or any other request a scenario does not list
+// fails SIPp, so "SIPp passed" also proves nothing else was sent.
+
+namespace {
+
+void set_transfer_timing(dg_engine* h, std::chrono::milliseconds timeout, std::chrono::milliseconds grace) {
+    REQUIRE(h->impl.run_on_engine([&]() -> dg_status {
+        h->impl.calls()->set_transfer_timing({timeout, grace});
+        return DG_OK;
+    }) == DG_OK);
+}
+
+// Index (in the event log) of the call's ENDED event, or SIZE_MAX.
+size_t ended_index(dgtest::TransferLog& log, dg_call_id id) {
+    const auto all = log.snapshot();
+    for (size_t i = 0; i < all.size(); ++i) {
+        if (all[i].type == DG_EVENT_CALL_STATE && all[i].call_id == id && all[i].call_state == DG_CALL_ENDED) return i;
+    }
+    return SIZE_MAX;
+}
+
+std::vector<int32_t> transfer_codes(dgtest::TransferLog& log, dg_call_id id) {
+    std::vector<int32_t> out;
+    for (const auto& t : log.transfers_of(id)) out.push_back(t.sip_status);
+    return out;
+}
+
+using States = std::vector<int32_t>;
+
+// The call survived a failed transfer: still not ENDED, DTMF and hold work.
+void check_call_usable(SippEngine& e, dg_call_id id) {
+    CHECK(e.count_ended(id) == 0);
+    CHECK(dg_call_send_dtmf(e.h, id, "1") == DG_OK);
+    const size_t mark = e.log.size();
+    CHECK(set_hold_retry(e.h, id, 1) == DG_OK);
+    CHECK(e.log.wait_media(id, DG_MEDIA_LOCAL_HOLD, mark));
+}
+
+} // namespace
+
+TEST_CASE("sipp transfer: success, then the peer hangs up -> REQUESTED, ACCEPTED, PROGRESS, SUCCEEDED, ENDED once") {
+    if (!sipp_available()) return;
+    const uint16_t peer = free_udp_port();
+    Sipp uas(scenario("uas_xfer_bye.xml"), peer, {});
+    SippEngine e;
+    // Long grace: the peer's BYE (200 ms after the final NOTIFY) must win.
+    set_transfer_timing(e.h, std::chrono::seconds(30), std::chrono::seconds(5));
+    const dg_account_id acc = e.account(peer);
+    const dg_call_id id = e.call_uas(acc, peer);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+    REQUIRE(e.log.wait_media(id, DG_MEDIA_ACTIVE));
+
+    REQUIRE(dg_call_transfer(e.h, id, "target") == DG_OK);
+    CHECK(dg_call_transfer(e.h, id, "target") == DG_ERR_INVALID_STATE);  // one at a time
+    dgtest::TransferEvent ok;
+    REQUIRE(e.log.wait_transfer(id, DG_TRANSFER_SUCCEEDED, &ok));
+    CHECK(ok.sip_status == 200);
+    CHECK(ok.reason == "OK");
+    CHECK(ok.account_id == acc);
+    CHECK(dg_call_transfer(e.h, id, "target") == DG_ERR_INVALID_STATE);  // transferred already
+    dgtest::AnyEvent ended;
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ENDED, &ended, 3000ms));  // well before our 5 s grace
+    CHECK_SIPP_PASSED(uas);  // our 200 to its BYE; no BYE of ours crossed it
+    e.destroy();
+
+    CHECK(e.log.transfer_states(id) ==
+          States{DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_PROGRESS, DG_TRANSFER_SUCCEEDED});
+    CHECK(transfer_codes(e.log, id) == std::vector<int32_t>{0, 202, 100, 200});
+    CHECK(ended_index(e.log, id) > e.log.transfers_of(id).back().index);
+    CHECK(e.count_ended(id) == 1);
+    e.check_single_call(id);
+}
+
+TEST_CASE("sipp transfer: success, the peer stays -> the core hangs up after the grace; stray NOTIFY gets 481") {
+    if (!sipp_available()) return;
+    const uint16_t peer = free_udp_port();
+    Sipp uas(scenario("uas_xfer_stay.xml"), peer, {});
+    SippEngine e;
+    set_transfer_timing(e.h, std::chrono::seconds(30), 600ms);
+    const dg_account_id acc = e.account(peer);
+    const dg_call_id id = e.call_uas(acc, peer);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+
+    REQUIRE(dg_call_transfer(e.h, id, "target") == DG_OK);
+    REQUIRE(e.log.wait_transfer(id, DG_TRANSFER_SUCCEEDED));
+    const auto succeeded_at = std::chrono::steady_clock::now();
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ENDED));
+    CHECK(std::chrono::steady_clock::now() - succeeded_at >= 400ms);  // waited for the peer first
+    CHECK_SIPP_PASSED(uas);  // NOTIFY after the end of the subscription: 481; then our BYE
+    e.destroy();
+
+    CHECK(e.log.transfer_states(id) ==
+          States{DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_PROGRESS, DG_TRANSFER_SUCCEEDED});
+    CHECK(e.count_ended(id) == 1);
+    e.check_single_call(id);
+}
+
+TEST_CASE("sipp transfer: a held call can be transferred (no automatic resume, no extra re-INVITE)") {
+    if (!sipp_available()) return;
+    const uint16_t peer = free_udp_port();
+    Sipp uas(scenario("uas_xfer_stay.xml"), peer, {});
+    SippEngine e;
+    set_transfer_timing(e.h, std::chrono::seconds(30), 300ms);
+    const dg_account_id acc = e.account(peer);
+    const dg_call_id id = e.call_uas(acc, peer);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+    REQUIRE(e.log.wait_media(id, DG_MEDIA_ACTIVE));
+    REQUIRE(set_hold_retry(e.h, id, 1) == DG_OK);
+    REQUIRE(e.log.wait_media(id, DG_MEDIA_LOCAL_HOLD));
+
+    const size_t mark = e.log.size();
+    REQUIRE(dg_call_transfer(e.h, id, "target") == DG_OK);
+    REQUIRE(e.log.wait_transfer(id, DG_TRANSFER_SUCCEEDED));
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ENDED));
+    CHECK_FALSE(media_seen_since(e.log, id, DG_MEDIA_ACTIVE, mark));
+    CHECK_SIPP_PASSED(uas);
+    e.destroy();
+    CHECK(e.log.transfer_states(id) ==
+          States{DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_PROGRESS, DG_TRANSFER_SUCCEEDED});
+    CHECK(e.count_ended(id) == 1);
+}
+
+TEST_CASE("sipp transfer: the peer hangs up before a final NOTIFY -> FAILED right before ENDED, nothing after") {
+    if (!sipp_available()) return;
+    const uint16_t peer = free_udp_port();
+    Sipp uas(scenario("uas_xfer_bye_early.xml"), peer, {});
+    SippEngine e;
+    const dg_account_id acc = e.account(peer);
+    const dg_call_id id = e.call_uas(acc, peer);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+
+    REQUIRE(dg_call_transfer(e.h, id, "target") == DG_OK);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ENDED));
+    CHECK(dg_call_transfer(e.h, id, "target") == DG_ERR_NOT_FOUND);
+    CHECK_SIPP_PASSED(uas);
+    std::this_thread::sleep_for(300ms);  // the subscription is dropped by the next reap()
+    e.destroy();
+    const auto t = e.log.transfers_of(id);
+    REQUIRE(!t.empty());
+    CHECK(e.log.transfer_states(id) ==
+          States{DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_PROGRESS, DG_TRANSFER_FAILED});
+    CHECK(t.back().sip_status == 0);
+    CHECK(t.back().reason == "call ended before the transfer completed");
+    // FAILED immediately precedes ENDED; ENDED is the call's last event.
+    CHECK(ended_index(e.log, id) == t.back().index + 1);
+    const auto evs = e.log.for_call(id);
+    CHECK(evs.back().type == DG_EVENT_CALL_STATE);
+    CHECK(evs.back().call_state == DG_CALL_ENDED);
+    CHECK(e.count_ended(id) == 1);
+}
+
+TEST_CASE("sipp transfer: REFER declined (603) -> FAILED, the call stays active and usable") {
+    if (!sipp_available()) return;
+    const uint16_t peer = free_udp_port();
+    Sipp uas(scenario("uas_xfer_603.xml"), peer, {});
+    SippEngine e;
+    const dg_account_id acc = e.account(peer);
+    const dg_call_id id = e.call_uas(acc, peer);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+    REQUIRE(e.log.wait_media(id, DG_MEDIA_ACTIVE));
+
+    REQUIRE(dg_call_transfer(e.h, id, "target") == DG_OK);
+    dgtest::TransferEvent failed;
+    REQUIRE(e.log.wait_transfer(id, DG_TRANSFER_FAILED, &failed));
+    CHECK(failed.sip_status == 603);
+    CHECK(focused_call(e.h) == id);  // nothing changed
+    CHECK(linked(e.h, id));
+    check_call_usable(e, id);
+    hang_up(e, id);
+    CHECK_SIPP_PASSED(uas);
+    e.destroy();
+    CHECK(e.log.transfer_states(id) == States{DG_TRANSFER_REQUESTED, DG_TRANSFER_FAILED});
+    CHECK(e.count_ended(id) == 1);
+    e.check_single_call(id);
+}
+
+TEST_CASE("sipp transfer: NOTIFY 486 -> FAILED with 486, the call stays active and usable") {
+    if (!sipp_available()) return;
+    const uint16_t peer = free_udp_port();
+    Sipp uas(scenario("uas_xfer_486.xml"), peer, {});
+    SippEngine e;
+    const dg_account_id acc = e.account(peer);
+    const dg_call_id id = e.call_uas(acc, peer);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+    REQUIRE(e.log.wait_media(id, DG_MEDIA_ACTIVE));
+
+    REQUIRE(dg_call_transfer(e.h, id, "target") == DG_OK);
+    dgtest::TransferEvent failed;
+    REQUIRE(e.log.wait_transfer(id, DG_TRANSFER_FAILED, &failed));
+    CHECK(failed.sip_status == 486);
+    CHECK(failed.reason == "Busy Here");
+    std::this_thread::sleep_for(300ms);  // nothing else follows (no auto hangup)
+    check_call_usable(e, id);
+    hang_up(e, id);
+    CHECK_SIPP_PASSED(uas);
+    e.destroy();
+    CHECK(e.log.transfer_states(id) ==
+          States{DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_PROGRESS, DG_TRANSFER_FAILED});
+    CHECK(transfer_codes(e.log, id) == std::vector<int32_t>{0, 202, 100, 486});
+    CHECK(e.count_ended(id) == 1);
+}
+
+TEST_CASE("sipp transfer: no NOTIFY at all -> FAILED after the (shortened) timeout; retry allowed; call usable") {
+    if (!sipp_available()) return;
+    const uint16_t peer = free_udp_port();
+    Sipp uas(scenario("uas_xfer_silent.xml"), peer, {});
+    SippEngine e;
+    set_transfer_timing(e.h, 1500ms, 300ms);
+    const dg_account_id acc = e.account(peer);
+    const dg_call_id id = e.call_uas(acc, peer);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+    REQUIRE(e.log.wait_media(id, DG_MEDIA_ACTIVE));
+
+    const auto start = std::chrono::steady_clock::now();
+    REQUIRE(dg_call_transfer(e.h, id, "target") == DG_OK);
+    REQUIRE(e.log.wait_transfer(id, DG_TRANSFER_ACCEPTED));
+    dgtest::TransferEvent failed;
+    REQUIRE(e.log.wait_transfer(id, DG_TRANSFER_FAILED, &failed, 0, 5000ms));
+    const auto waited = std::chrono::steady_clock::now() - start;
+    CHECK(waited >= 1400ms);
+    CHECK(waited < 4000ms);
+    CHECK(failed.sip_status == 0);
+    CHECK(failed.reason.find("no final transfer status") != std::string::npos);
+    // Allowed again after FAILED: a new REFER (the scenario declines it).
+    const size_t mark = e.log.size();
+    REQUIRE(dg_call_transfer(e.h, id, "target") == DG_OK);
+    dgtest::TransferEvent declined;
+    REQUIRE(e.log.wait_transfer(id, DG_TRANSFER_FAILED, &declined, mark));
+    CHECK(declined.sip_status == 603);
+    check_call_usable(e, id);
+    hang_up(e, id);
+    CHECK_SIPP_PASSED(uas);  // no refresh of the dropped subscription; 2nd REFER, re-INVITE, BYE
+    e.destroy();
+    CHECK(e.log.transfer_states(id) == States{DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_FAILED,
+                                              DG_TRANSFER_REQUESTED, DG_TRANSFER_FAILED});
+    CHECK(e.count_ended(id) == 1);
+}
+
+TEST_CASE("sipp transfer: malformed NOTIFY bodies are answered 200 and ignored; a valid final one completes it") {
+    if (!sipp_available()) return;
+    const uint16_t peer = free_udp_port();
+    Sipp uas(scenario("uas_xfer_malformed.xml"), peer, {});
+    SippEngine e;
+    // Short grace: a SUCCEEDED from an ignored NOTIFY (e.g. "SIP/2.0 200 OK"
+    // as text/plain) would make our BYE overtake the remaining NOTIFYs.
+    set_transfer_timing(e.h, std::chrono::seconds(30), 150ms);
+    const dg_account_id acc = e.account(peer);
+    const dg_call_id id = e.call_uas(acc, peer);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+
+    REQUIRE(dg_call_transfer(e.h, id, "target") == DG_OK);
+    REQUIRE(e.log.wait_transfer(id, DG_TRANSFER_SUCCEEDED));
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ENDED));
+    CHECK_SIPP_PASSED(uas);  // every malformed NOTIFY got 200
+    e.destroy();
+    // Ignored, not FAILED: no PROGRESS/FAILED from the bad bodies.
+    CHECK(e.log.transfer_states(id) == States{DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_SUCCEEDED});
+    CHECK(e.count_ended(id) == 1);
+}
+
+TEST_CASE("sipp transfer: a NOTIFY for a refer subscription we never created is rejected, no event") {
+    if (!sipp_available()) return;
+    const uint16_t peer = free_udp_port();
+    Sipp uas(scenario("uas_xfer_stray_notify.xml"), peer, {});
+    SippEngine e;
+    const dg_account_id acc = e.account(peer);
+    const dg_call_id id = e.call_uas(acc, peer);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+    std::this_thread::sleep_for(1000ms);  // the NOTIFY comes 300 ms after the ACK
+    CHECK(e.count_ended(id) == 0);
+    CHECK(e.log.transfers_of(id).empty());
+    hang_up(e, id);
+    // Rejected with 500 (no subscription usage in this dialog, PJSIP's dialog
+    // layer); after a subscription existed PJSIP answers 481 (uas_xfer_stay.xml).
+    CHECK_SIPP_PASSED(uas);
+    e.destroy();
+    CHECK(e.log.transfers.empty());
+    e.check_single_call(id);
+}
+
+TEST_CASE("sipp transfer: hostile destinations on an active call are refused, no REFER is sent") {
+    if (!sipp_available()) return;
+    const uint16_t peer = free_udp_port();
+    Sipp uas(scenario("uas_focus.xml"), peer, {});  // any REFER would be an unexpected message
+    SippEngine e;
+    const dg_account_id acc = e.account(peer);
+    const dg_call_id id = e.call_uas(acc, peer);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+
+    const std::vector<std::string> hostile = {
+        "",
+        " ",
+        "100 ",
+        "a b",
+        "100\r\nVia: SIP/2.0/UDP evil",
+        "100\nX: y",
+        "<sip:bob@127.0.0.1:1>",
+        "sip:bob@127.0.0.1:1>",
+        "\"bob\"",
+        "tel:+15551234567",
+        "bob@example.com",
+        "%41",
+        "sip:",
+        "sip:bob@",
+        std::string(256, '1'),
+        "sip:bob@127.0.0.1:1?Replaces=abc%3Bto-tag%3D1%3Bfrom-tag%3D2",
+        "sip:bob@127.0.0.1:1?Route=%3Csip:a%3E",
+        "sips:bob@127.0.0.1:1;transport=tls?Route=%3Csip:a%3E",
+        "sip:bob@127.0.0.1:1?",
+        "sip:bob?Route=x@127.0.0.1:1",
+        "100;maddr=127.0.0.1",
+        "100?Route=%3Csip:a%3E",
+        "x/y",
+    };
+    for (const auto& d : hostile) {
+        CAPTURE(d);
+        CHECK(dg_call_transfer(e.h, id, d.c_str()) == DG_ERR_INVALID_ARG);
+    }
+    CHECK(dg_call_transfer(e.h, id, nullptr) == DG_ERR_INVALID_ARG);
+    CHECK(dg_call_transfer(e.h, id + 100, "target") == DG_ERR_NOT_FOUND);
+    std::this_thread::sleep_for(300ms);
+    CHECK(e.log.transfers_of(id).empty());
+    hang_up(e, id);
+    CHECK_SIPP_PASSED(uas);
+    e.destroy();
+}
+
+TEST_CASE("sipp transfer: the incoming-REFER defence still holds while no transfer of ours runs (R1 regression)") {
+    // The R1/R2 tests above use the same SippEngine (now with a transfer-aware
+    // log) unchanged; this one additionally checks that the peer's REFER does
+    // not surface as a transfer event of ours.
+    if (!sipp_available()) return;
+    UdpTrap victim;
+    const uint16_t peer = free_udp_port();
+    Sipp uas(scenario("uas_refer.xml"), peer, {{"victim_port", std::to_string(victim.port())}});
+    SippEngine e;
+    const dg_account_id acc = e.account(peer);
+    const dg_call_id id = e.call_uas(acc, peer);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+    CHECK_FALSE(victim.receive(1500ms).has_value());
+    CHECK(e.log.transfers_of(id).empty());
+    hang_up(e, id);
+    CHECK_SIPP_PASSED(uas);
+    e.destroy();
+    e.check_single_call(id);
+}
+
+TEST_CASE("sipp transfer: the peer's own REFER during our transfer is still declined, nothing is dialled") {
+    // The peer's REFER carries "Event: refer", so PJSIP's subscription layer
+    // matches it against OUR refer subscription and ends that subscription when
+    // the 603 goes out: our transfer reports FAILED (a peer can always fail our
+    // transfer, e.g. with NOTIFY 4xx) and the call stays up. The invariant is
+    // the 603 and that nothing is dialled.
+    if (!sipp_available()) return;
+    UdpTrap victim;
+    const uint16_t peer = free_udp_port();
+    Sipp uas(scenario("uas_xfer_refer_back.xml"), peer, {{"victim_port", std::to_string(victim.port())}});
+    SippEngine e;
+    const dg_account_id acc = e.account(peer);
+    const dg_call_id id = e.call_uas(acc, peer);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+    REQUIRE(e.log.wait_media(id, DG_MEDIA_ACTIVE));
+
+    REQUIRE(dg_call_transfer(e.h, id, "target") == DG_OK);
+    dgtest::TransferEvent failed;
+    REQUIRE(e.log.wait_transfer(id, DG_TRANSFER_FAILED, &failed));
+    CHECK(failed.sip_status == 0);
+    const auto leaked = victim.receive(1500ms);
+    CHECK_FALSE(leaked.has_value());
+    if (leaked) MESSAGE("request sent to the Refer-To target:\n" << *leaked);
+    CHECK(e.count_ended(id) == 0);
+    CHECK(dg_call_send_dtmf(e.h, id, "1") == DG_OK);
+    hang_up(e, id);
+    CHECK_SIPP_PASSED(uas);  // 603 to its REFER, 481 to the NOTIFY of the ended subscription, our BYE
+    e.destroy();
+    CHECK(e.log.transfer_states(id) == States{DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_FAILED});
+    CHECK(e.count_ended(id) == 1);
+    e.check_single_call(id);
 }
 
 #endif // !_WIN32

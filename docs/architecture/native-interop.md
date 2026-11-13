@@ -52,7 +52,7 @@ Bindings copy event data into platform value types inside the callback and never
 ## Planned additive surface (not yet in the header)
 
 Added by backlog tasks as each is implemented and tested — never declared before it works:
-attended/blind transfer, conference bridge,
+attended transfer, conference bridge,
 level meters, codec priority, ICE/TURN per-account config,
 push-token registration hooks.
 
@@ -68,3 +68,5 @@ the core records one row per ended call by itself; `dg_history_entry`, `dg_histo
 (newest first, paged by offset) and `DG_EVENT_HISTORY_CHANGED` (= 7). Output structs are copied out like
 `dg_audio_device_get`; a database that is corrupt or newer than the core fails `dg_engine_create` with
 `DG_ERR_STORAGE`.
+
+Implemented (CORE-030): blind transfer (transferor) - `dg_call_transfer`, `DG_EVENT_CALL_TRANSFER` and the appended `dg_event.transfer_state` (read it only when `struct_size` covers it); see `sip-engine.md` section 9.2.

@@ -1,0 +1,149 @@
+// Blind call transfer, transferor role (CORE-030). Engine-thread confined.
+//
+// Mechanism
+// ---------
+// We do NOT use PJSUA's pjsua_call_xfer() / PJSUA2 Call::xfer(): PJSUA ties
+// the REFER subscription to the call SLOT (the evsub's module data is the
+// pjsua_call struct, callbacks go to whatever pj::Call occupies the slot at
+// NOTIFY time) and never exposes the subscription, so it can be neither
+// terminated on a timeout nor detached when our call ends -- a NOTIFY of an old
+// dialog could then be reported against a newer call that reuses the slot.
+// Instead CallTransfers creates the REFER subscription itself in the call's
+// dialog (pjsip_xfer_create_uac) and keeps the pjsip_evsub* in a record keyed by
+// our dg_call_id. PJSIP calls our evsub callbacks (on_evsub_state, on_tsx_state,
+// on_rx_notify, on_client_refresh) on the thread that polls the SIP endpoint,
+// which is the engine thread (threadCnt = 0, see engine.cpp); a callback for a
+// subscription that has no record is ignored. No pj::Call is created or shared:
+// the transfer lives inside the existing dialog only.
+//
+// Lifecycle of a record
+// ---------------------
+//  start()        REFER sent -> REQUESTED (events produced synchronously while
+//                 sending are held back until the REFER is out, see `announced`)
+//  REFER 2xx      -> ACCEPTED; >= 300 or transaction failure -> FAILED
+//  NOTIFY         sipfrag parsed by parse_sipfrag_status(); 1xx PROGRESS, 2xx
+//                 SUCCEEDED, >= 300 FAILED. A malformed / missing / wrongly typed
+//                 body is answered 200 and IGNORED (a non-2xx answer would make
+//                 PJSIP re-send a bodiless REFER five seconds later).
+//  subscription   terminated without a final status -> FAILED
+//  call ends      before a final status -> FAILED (sip_status 0) BEFORE ENDED
+//  tick()         (outside every PJSIP callback, from CallManager::reap()):
+//                 timeout -> FAILED; finished subscriptions still alive are
+//                 terminated locally (pjsip_evsub_terminate without callbacks);
+//                 SUCCEEDED + grace over + call still up -> returned for hangup.
+// Final states are terminal for a record; a new transfer of the same call is
+// allowed after FAILED (the old subscription is terminated first).
+#pragma once
+
+#include "event_dispatcher.hpp"
+
+#include <dringg/dringg.h>
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+struct pjsip_evsub;
+
+namespace dringg {
+
+class Engine;
+
+// No final transfer status (REFER rejection or final NOTIFY) within this time
+// after the REFER was sent -> DG_TRANSFER_FAILED, subscription dropped locally.
+// Long enough for a target that rings for a minute before the transferee's
+// server reports 480/408.
+inline constexpr std::chrono::milliseconds kTransferTimeout{std::chrono::seconds(90)};
+// After DG_TRANSFER_SUCCEEDED, time the peer gets to send its own BYE before
+// the core hangs up our leg (avoids BYE glare with PBXs that end the
+// transferor's leg themselves right after the final NOTIFY).
+inline constexpr std::chrono::milliseconds kTransferHangupGrace{2000};
+// NOTIFY bodies longer than this are not parsed (ignored).
+inline constexpr std::size_t kMaxSipfragBytes = 4096;
+// The sipfrag reason phrase is reduced to printable ASCII and cut to this length.
+inline constexpr std::size_t kMaxSipfragReason = 128;
+
+struct SipfragStatus {
+    int code = 0;        // 100..699
+    std::string reason;  // printable ASCII, <= kMaxSipfragReason bytes (may be empty)
+};
+
+// Status line of a message/sipfrag body ("SIP/2.0 200 OK", optionally followed
+// by CRLF and headers that are not looked at). nullopt for anything else:
+// empty or oversized body, other version string, code not three digits in
+// 100..699, missing separator, control bytes (NUL included) in the line.
+std::optional<SipfragStatus> parse_sipfrag_status(std::string_view body);
+
+// "message" / "sipfrag", case-insensitive.
+bool is_sipfrag_content_type(std::string_view type, std::string_view subtype);
+
+class CallTransfers {
+public:
+    using Clock = std::chrono::steady_clock;
+
+    struct Timing {
+        std::chrono::milliseconds timeout = kTransferTimeout;
+        std::chrono::milliseconds hangup_grace = kTransferHangupGrace;
+    };
+
+    explicit CallTransfers(Engine& engine);
+    ~CallTransfers();  // terminate_all()
+    CallTransfers(const CallTransfers&) = delete;
+    CallTransfers& operator=(const CallTransfers&) = delete;
+
+    // Sends REFER (Refer-To: <target_uri>) in the confirmed INVITE dialog of
+    // PJSUA slot `slot`, which must belong to `call`. DG_ERR_INVALID_STATE if a
+    // transfer of `call` is in progress or succeeded, or the dialog is not
+    // confirmed; DG_ERR_SIP if PJSIP refuses (nothing is reported then).
+    dg_status start(dg_call_id call, dg_account_id account, int slot, const std::string& target_uri);
+
+    // `call` is about to report ENDED: a transfer without a final state is
+    // reported FAILED now (so the event precedes ENDED); nothing is reported
+    // for this call afterwards. The subscription is dropped by the next tick().
+    void on_call_ended(dg_call_id call);
+
+    // Housekeeping, never from inside a PJSIP callback. Returns the calls whose
+    // transfer succeeded and whose peer did not hang up within the grace time.
+    std::vector<dg_call_id> tick(Clock::time_point now);
+
+    // Shutdown: drops every subscription (no callbacks, no events).
+    void terminate_all() noexcept;
+
+    // Tests: shorter timeout / grace (applies to transfers started afterwards).
+    void set_timing(const Timing& timing) { timing_ = timing; }
+
+    // PJSIP evsub callbacks (static trampolines in call_transfer.cpp).
+    void on_evsub_state(pjsip_evsub* sub, int evsub_state, const std::string& reason);
+    void on_refer_final(pjsip_evsub* sub, int code, const std::string& reason);
+    void on_notify(pjsip_evsub* sub, int code, const std::string& reason);
+
+private:
+    struct Record {
+        dg_call_id call = DG_INVALID_ID;
+        dg_account_id account = DG_INVALID_ID;
+        pjsip_evsub* sub = nullptr;  // nullptr once PJSIP destroyed it or we terminated it
+        dg_transfer_state state = DG_TRANSFER_NONE;
+        bool announced = false;      // false while start() is sending the REFER
+        bool call_ended = false;     // nothing is reported any more
+        std::vector<Event> pending;  // produced before `announced`
+        Clock::time_point deadline{};
+        std::optional<Clock::time_point> hangup_at;
+    };
+
+    static bool is_final(dg_transfer_state s) { return s == DG_TRANSFER_SUCCEEDED || s == DG_TRANSFER_FAILED; }
+    Record* find_sub(pjsip_evsub* sub);
+    // Moves the record to `state` (forward only) and reports it.
+    void report(Record& r, dg_transfer_state state, int32_t sip_status, const std::string& reason);
+    static void drop_subscription(Record& r) noexcept;
+
+    Engine& engine_;
+    Timing timing_;
+    std::map<dg_call_id, Record> records_;
+};
+
+} // namespace dringg

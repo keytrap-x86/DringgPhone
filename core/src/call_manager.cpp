@@ -127,6 +127,22 @@ bool parsed_uri_is_header_free(const std::string& uri) {
     return ok;
 }
 
+// dg_call_make's destination rules (also dg_call_transfer's), after
+// validate_call_destination(): a bare user is completed with the account's
+// domain and transport, and the result must parse as a sip:/sips: URI without
+// URI headers.
+dg_status complete_destination(const char* destination, const AccountRoute& route, std::string& uri) {
+    uri = destination;
+    if (!has_sip_scheme(uri)) uri = "sip:" + uri + "@" + route.domain + transport_param(route.transport);
+    if (pjsua_verify_sip_url(uri.c_str()) != PJ_SUCCESS) {
+        return fail(DG_ERR_INVALID_ARG, "destination is not a valid SIP URI");
+    }
+    if (!parsed_uri_is_header_free(uri)) {
+        return fail(DG_ERR_INVALID_ARG, "destination URI must not carry URI headers");
+    }
+    return DG_OK;
+}
+
 // ---- Received DTMF: media thread -> engine thread ------------------------------
 
 struct DtmfSlot {
@@ -422,6 +438,16 @@ public:
         return DG_OK;
     }
 
+    // Blind transfer (CORE-030): ACTIVE calls only, held or not; the call is
+    // not held automatically (see dg_call_transfer in dringg.h).
+    dg_status do_transfer(CallTransfers& transfers, const std::string& uri) {
+        if (ended_ || last_state_ != DG_CALL_ACTIVE) return fail(DG_ERR_INVALID_STATE, "call is not active");
+        if (own_slot_ == PJSUA_INVALID_ID || pjsua_call_get_user_data(own_slot_) != static_cast<pj::Call*>(this)) {
+            return fail(DG_ERR_INVALID_STATE, "call has no SIP dialog");
+        }
+        return transfers.start(id_, account_id_, own_slot_, uri);
+    }
+
     dg_status do_get_stats(dg_call_stats& out) {
         if (audio_idx_ < 0 || media_state_ == DG_MEDIA_NONE || media_state_ == DG_MEDIA_ERROR || !hasMedia()) {
             return fail(DG_ERR_INVALID_STATE, "call has no media yet");
@@ -474,10 +500,12 @@ public:
     // on_dtmf_event (see deliver_media_dtmf()), so PJSUA2 never reaches this
     // object from a media thread.
 
-    // In-dialog REFER (REVIEW-001 R1). PJSUA's default answers 202 and then
-    // dials the Refer-To URI itself with this object as the new call's user
-    // data. Until transfer exists (CORE-030 must give the new call its own
-    // object) every REFER is declined: pjsua_call.c on_call_transferred()
+    // In-dialog REFER from the peer (REVIEW-001 R1). PJSUA's default answers
+    // 202 and then dials the Refer-To URI itself with this object as the new
+    // call's user data. The transferee role is not implemented (CORE-030 is the
+    // transferor role only, without PJSUA's xfer code; an implementation must
+    // give the new call its own object), so every REFER is declined:
+    // pjsua_call.c on_call_transferred()
     // sends any code >= 300 as the final REFER response via pjsip_dlg_respond()
     // and returns before creating a subscription or calling
     // pjsua_call_make_call(), and Endpoint::on_call_transfer_request2() only
@@ -541,6 +569,7 @@ private:
         if (ended_ || state == last_state_) return;
         last_state_ = state;
         if (state == DG_CALL_ACTIVE && !active_since_) active_since_ = std::chrono::steady_clock::now();
+        if (state == DG_CALL_ENDED) manager_.on_call_ending(id_);  // transfer FAILED goes first
         post(state_event(state, code, reason));
         if (state == DG_CALL_ENDED) {
             ended_ = true;
@@ -702,7 +731,7 @@ private:
 
 // ---- CallManager ----------------------------------------------------------------
 
-CallManager::CallManager(Engine& engine) : engine_(engine) {
+CallManager::CallManager(Engine& engine) : engine_(engine), transfers_(engine) {
     DG_ASSERT_ENGINE_THREAD();
     engine_.accounts().set_incoming_call_handler(
         [this](dg_account_id account, int pjsua_call_id) { on_incoming(account, pjsua_call_id); });
@@ -767,14 +796,8 @@ dg_status CallManager::make(dg_account_id account, const char* destination, dg_c
     const AccountRoute* route = engine_.accounts().route(account);
     if (!acc || !route) return fail(DG_ERR_NOT_FOUND, "unknown account id " + std::to_string(account));
 
-    std::string uri = destination;
-    if (!has_sip_scheme(uri)) uri = "sip:" + uri + "@" + route->domain + transport_param(route->transport);
-    if (pjsua_verify_sip_url(uri.c_str()) != PJ_SUCCESS) {
-        return fail(DG_ERR_INVALID_ARG, "destination is not a valid SIP URI");
-    }
-    if (!parsed_uri_is_header_free(uri)) {
-        return fail(DG_ERR_INVALID_ARG, "destination URI must not carry URI headers");
-    }
+    std::string uri;
+    if (dg_status s = complete_destination(destination, *route, uri); s != DG_OK) return s;
     if (live_.size() >= kMaxCalls) return fail(DG_ERR_LIMIT, "maximum number of calls reached");
 
     const dg_call_id id = next_id_++;
@@ -849,6 +872,50 @@ dg_status CallManager::get_stats(dg_call_id id, dg_call_stats& out) {
     SipCall* call = find(id);
     if (!call) return fail(DG_ERR_NOT_FOUND, "unknown call id " + std::to_string(id));
     return call->do_get_stats(out);
+}
+
+dg_status CallManager::transfer(dg_call_id id, const char* destination) {
+    DG_ASSERT_ENGINE_THREAD();
+    if (dg_status s = validate_call_destination(destination); s != DG_OK) return s;
+    SipCall* call = find(id);
+    if (!call) return fail(DG_ERR_NOT_FOUND, "unknown call id " + std::to_string(id));
+    const AccountRoute* route = engine_.accounts().route(call->account_id());
+    if (!route) return fail(DG_ERR_INVALID_STATE, "the call's account is gone");
+    std::string uri;
+    if (dg_status s = complete_destination(destination, *route, uri); s != DG_OK) return s;
+    return call->do_transfer(transfers_, uri);
+}
+
+void CallManager::set_transfer_timing(const CallTransfers::Timing& timing) {
+    DG_ASSERT_ENGINE_THREAD();
+    transfers_.set_timing(timing);
+}
+
+void CallManager::on_call_ending(dg_call_id id) noexcept {
+    try {
+        transfers_.on_call_ended(id);
+    } catch (...) {
+        std::string message;
+        map_exception(std::current_exception(), message);
+        log::error("call " + std::to_string(id) + ": reporting the pending transfer failed: " + message);
+    }
+}
+
+void CallManager::poll_transfers() noexcept {
+    std::vector<dg_call_id> hangups;
+    try {
+        hangups = transfers_.tick(CallTransfers::Clock::now());
+    } catch (...) {
+        std::string message;
+        map_exception(std::current_exception(), message);
+        log::error("transfer housekeeping failed: " + message);
+    }
+    for (dg_call_id id : hangups) {
+        SipCall* call = find(id);
+        if (!call || call->ended()) continue;
+        log::info("call " + std::to_string(id) + ": transferred, the peer did not hang up: ending our leg");
+        terminate(*call, 0);
+    }
 }
 
 void CallManager::on_incoming(dg_account_id account, int pjsua_call_id) {
@@ -1038,6 +1105,7 @@ void CallManager::sweep_slots() noexcept {
 
 void CallManager::reap() noexcept {
     sweep_slots();
+    poll_transfers();
     for (auto it = graveyard_.begin(); it != graveyard_.end();) {
         SipCall& call = **it;
         const int slot = call.own_slot() != PJSUA_INVALID_ID ? call.own_slot() : call.getId();
@@ -1065,6 +1133,7 @@ void CallManager::hangup_all() noexcept {
 void CallManager::destroy_all() noexcept {
     hangup_all();
     while (!live_.empty()) retire(live_.begin()->first);  // only if ENDED could not be queued
+    transfers_.terminate_all();  // before libDestroy: no REFER subscription outlives the engine
     graveyard_.clear();  // shutdown: every call was hung up; slots are left to libDestroy
 }
 

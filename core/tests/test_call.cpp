@@ -61,6 +61,7 @@ void check_dead(dg_engine* h, dg_call_id id) {
     CHECK(dg_call_send_dtmf(h, id, "1") == DG_ERR_NOT_FOUND);
     dg_call_stats s = sized_stats();
     CHECK(dg_call_get_stats(h, id, &s) == DG_ERR_NOT_FOUND);
+    CHECK(dg_call_transfer(h, id, "100") == DG_ERR_NOT_FOUND);
 }
 
 size_t count_state(const std::vector<dgtest::AnyEvent>& evs, dg_call_state st) {
@@ -78,6 +79,7 @@ TEST_CASE("call: NULL engine / out pointers are rejected") {
     CHECK(dg_call_hangup(nullptr, 1, 0) == DG_ERR_INVALID_ARG);
     CHECK(dg_call_set_hold(nullptr, 1, 1) == DG_ERR_INVALID_ARG);
     CHECK(dg_call_set_mute(nullptr, 1, 1) == DG_ERR_INVALID_ARG);
+    CHECK(dg_call_transfer(nullptr, 1, "100") == DG_ERR_INVALID_ARG);
     CHECK(dg_call_send_dtmf(nullptr, 1, "1") == DG_ERR_INVALID_ARG);
     dg_call_stats s = sized_stats();
     CHECK(dg_call_get_stats(nullptr, 1, &s) == DG_ERR_INVALID_ARG);

@@ -12,6 +12,7 @@ set(DRINGG_CORE_SOURCES
   src/audio_devices.cpp
   src/call_history.cpp
   src/call_manager.cpp
+  src/call_transfer.cpp
   src/dns_config.cpp
   src/engine.cpp
   src/error.cpp

@@ -27,6 +27,7 @@ struct Event {
     std::optional<std::string> remote_uri;
     std::optional<std::string> reason;
     std::optional<std::string> codec;
+    int32_t transfer_state = DG_TRANSFER_NONE;  // DG_EVENT_CALL_TRANSFER
 };
 
 class EventDispatcher {

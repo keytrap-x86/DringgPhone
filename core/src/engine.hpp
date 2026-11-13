@@ -3,11 +3,13 @@
 #pragma once
 
 #include "blocking_queue.hpp"
+#include "dns_config.hpp"
 #include "event_dispatcher.hpp"
 #include "poll_waker.hpp"
 
 #include <dringg/dringg.h>
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <future>
@@ -15,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace pj {
 class Endpoint;
@@ -36,10 +39,18 @@ struct EngineConfig {
     uint16_t tcp_port = 0;
     uint16_t tls_port = 0;
     bool enable_tls = false;
-    std::optional<std::string> tls_ca_file;
+    // Trust anchors as one PEM bundle (system store and/or tls_ca_file), built
+    // at dg_engine_create (api_engine.cpp); empty when TLS is off or
+    // verification is disabled. Handed to PJSIP as TlsConfig::CaBuf.
+    std::string tls_ca_pem;
+    size_t tls_ca_count = 0;
+    std::string tls_ca_source;
     std::optional<std::string> stun_server;
     bool null_audio = false;
     bool tls_insecure_skip_verify = false;
+    // Explicit DNS servers (dg_engine_config.dns_servers); nullopt => discover
+    // the system resolvers at start and on every network change.
+    std::optional<std::vector<dns::Server>> dns_servers;
 };
 
 class Engine {
@@ -92,6 +103,15 @@ public:
     int tcp_transport_id() const { return tcp_transport_id_; }
     int tls_transport_id() const { return tls_transport_id_; }
 
+    // Engine-thread only. With discovered (not explicit) DNS servers: re-reads
+    // the system resolvers and installs them in PJSIP's resolver (creating it
+    // if none existed). Called on dg_engine_handle_network_change.
+    void refresh_dns();
+
+    // Name servers PJSIP's resolver currently uses (empty: blocking fallback).
+    // Engine-thread only.
+    const std::vector<dns::Server>& active_dns_servers() const { return dns_active_; }
+
     // The engine whose engine thread is the calling thread, else nullptr.
     static Engine* current();
 
@@ -116,6 +136,8 @@ private:
     dg_status execute(const Task& task, std::string& error) noexcept;
     void run_commands();
     void after_poll_slice() noexcept;
+    void install_dns(const std::vector<dns::Server>& servers);
+    void install_hosts();
 
     const EngineConfig config_;
     EventDispatcher events_;
@@ -131,6 +153,8 @@ private:
     bool stop_requested_ = false;
     int tcp_transport_id_ = -1;
     int tls_transport_id_ = -1;
+    std::vector<dns::Server> dns_active_;
+    std::chrono::steady_clock::time_point hosts_refresh_at_{};
 };
 
 namespace detail {

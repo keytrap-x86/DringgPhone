@@ -1,11 +1,15 @@
 // Engine lifecycle C ABI: create, destroy, network change.
 #include "api.hpp"
+#include "dns_config.hpp"
+#include "trust_store.hpp"
 #include "validate.hpp"
 
 #include <pjsua2.hpp>
 
+#include <exception>
 #include <memory>
 #include <mutex>
+#include <vector>
 
 namespace dringg {
 namespace {
@@ -42,9 +46,61 @@ dg_status validate(const dg_engine_config& c) {
     if (c.stun_server && !validation::valid_host_port(c.stun_server)) {
         return fail(DG_ERR_INVALID_ARG, "config.stun_server must be host[:port]");
     }
-    if (c.tls_ca_file && !validation::valid_path(c.tls_ca_file)) {
-        return fail(DG_ERR_INVALID_ARG, "config.tls_ca_file contains control characters");
+    if (c.tls_ca_file && (!validation::valid_path(c.tls_ca_file) || *c.tls_ca_file == '\0')) {
+        return fail(DG_ERR_INVALID_ARG, "config.tls_ca_file is empty or contains control characters");
     }
+    if (c.tls_trust_mode != DG_TLS_TRUST_SYSTEM && c.tls_trust_mode != DG_TLS_TRUST_FILE_ONLY) {
+        return fail(DG_ERR_INVALID_ARG, "config.tls_trust_mode out of range");
+    }
+    if (c.tls_trust_mode == DG_TLS_TRUST_FILE_ONLY && !c.tls_ca_file) {
+        return fail(DG_ERR_INVALID_ARG, "config.tls_trust_mode DG_TLS_TRUST_FILE_ONLY requires config.tls_ca_file");
+    }
+    if (c.dns_servers) {
+        std::vector<dns::Server> servers;
+        std::string why;
+        if (!dns::parse_servers(c.dns_servers, servers, why)) {
+            return fail(DG_ERR_INVALID_ARG, "config.dns_servers: " + why);
+        }
+    }
+    return DG_OK;
+}
+
+// Builds the TLS trust-anchor bundle (CORE-013) into `cfg`. Runs on the
+// creating thread before the engine starts, so failures map to clear statuses.
+dg_status load_trust_anchors(const dg_engine_config& c, EngineConfig& cfg) {
+    if (!cfg.enable_tls || cfg.tls_insecure_skip_verify) return DG_OK;  // nothing to verify against
+    trust::Bundle bundle;
+    std::string source;
+    if (c.tls_trust_mode == DG_TLS_TRUST_SYSTEM) {
+        trust::SystemResult sys = trust::load_system_anchors();
+        if (sys.status == trust::SystemStatus::unsupported) {
+            return fail(DG_ERR_INVALID_STATE, "tls_trust_mode DG_TLS_TRUST_SYSTEM: " + sys.detail);
+        }
+        if (sys.status == trust::SystemStatus::empty) {
+            if (!c.tls_ca_file) {
+                return fail(DG_ERR_INVALID_STATE, "TLS: no system trust anchors could be loaded (" + sys.detail +
+                                                      ") and no tls_ca_file is given; refusing to create a TLS "
+                                                      "transport that can never verify a server");
+            }
+            log::warn("TLS: no system trust anchors could be loaded (" + sys.detail + "); only tls_ca_file is used");
+        } else {
+            log::debug("TLS: " + sys.detail);
+        }
+        bundle = std::move(sys.bundle);
+        source = bundle.count ? bundle.source : "";
+    }
+    if (c.tls_ca_file) {
+        trust::Bundle file;
+        if (trust::append_pem_file(c.tls_ca_file, file) == 0) {
+            return fail(DG_ERR_INVALID_ARG,
+                        "config.tls_ca_file is unreadable or contains no PEM certificate: " + std::string(c.tls_ca_file));
+        }
+        trust::append_pem_certs(file.pem, bundle);  // duplicates of system anchors are skipped
+        source += (source.empty() ? "" : " + ") + std::string("tls_ca_file ") + c.tls_ca_file;
+    }
+    cfg.tls_ca_pem = std::move(bundle.pem);
+    cfg.tls_ca_count = bundle.count;
+    cfg.tls_ca_source = std::move(source);
     return DG_OK;
 }
 
@@ -60,10 +116,15 @@ EngineConfig to_engine_config(const dg_engine_config& c) {
     cfg.tcp_port = c.tcp_port;
     cfg.tls_port = c.tls_port;
     cfg.enable_tls = c.enable_tls != 0;
-    cfg.tls_ca_file = optional_string(c.tls_ca_file);
     cfg.stun_server = optional_string(c.stun_server);
     cfg.null_audio = c.null_audio != 0;
     cfg.tls_insecure_skip_verify = c.tls_insecure_skip_verify != 0;
+    if (c.dns_servers) {
+        std::vector<dns::Server> servers;
+        std::string ignored;
+        dns::parse_servers(c.dns_servers, servers, ignored);  // validated
+        cfg.dns_servers = std::move(servers);
+    }
     return cfg;
 }
 
@@ -94,6 +155,13 @@ DG_API dg_status DG_CALL dg_engine_create(const dg_engine_config* config, dg_eng
         std::unique_ptr<dg_engine> engine;
         dg_status status = DG_ERR_INTERNAL;
         try {
+            status = load_trust_anchors(c, cfg);
+            if (status != DG_OK) {
+                std::string detail = last_error();
+                log::uninstall();
+                release_slot();
+                return fail(status, detail);
+            }
             engine = std::make_unique<dg_engine>(std::move(cfg));
             status = engine->impl.start();
         } catch (...) {
@@ -140,6 +208,11 @@ DG_API dg_status DG_CALL dg_engine_handle_network_change(dg_engine* engine) {
     return engine_call(engine, [](Engine& e) -> dg_status {
         pj::IpChangeParam param;  // restart listeners, shut down + re-register over new transports
         log::info("network change: restarting transports and re-registering");
+        try {
+            e.refresh_dns();  // before re-registering, so the new registrations use the new resolvers
+        } catch (const std::exception& ex) {
+            log::error(std::string("network change: DNS refresh failed: ") + ex.what());
+        }
         e.endpoint().handleIpChange(param);
         return DG_OK;
     });

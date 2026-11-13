@@ -22,7 +22,7 @@ must be checked against the pinned 2.17 headers when implemented. Anything not d
 |---|---|---|---|
 | UDP | always | `udp_port` (0 = ephemeral) | IPv4; IPv6 UDP is a second transport |
 | TCP | always | `tcp_port` | IPv4; IPv6 second transport |
-| TLS | `enable_tls = 1` | `tls_port` | OpenSSL 3 (ADR 0006); `tls_ca_file` else platform trust store |
+| TLS | `enable_tls = 1` | `tls_port` | OpenSSL 3 (ADR 0006). Trust anchors (CORE-013, implemented): one in-memory PEM bundle as `TlsConfig::CaBuf`; `tls_trust_mode` SYSTEM (default) = OS trust store (macOS Keychain export, Linux bundle discovery) + `tls_ca_file`; FILE_ONLY = `tls_ca_file` only. Windows/Android/iOS: SYSTEM not implemented (`DG_ERR_INVALID_STATE`). Details and what is not honoured: ADR 0006 |
 
 IPv4+IPv6: design intent is one transport per family per type, with the address family chosen per
 destination from DNS results. Whether IPv6 is enabled by default is an open question (S-1). Per-account
@@ -69,10 +69,15 @@ interval default is an open question (S-3). Registration refresh occurs before e
 
 | Mechanism | Design |
 |---|---|
-| DNS SRV / NAPTR | Enabled via PJSIP resolver (`UaConfig.nameserver` or system resolvers; PJSIP `PJSIP_HAS_RESOLVER` behaviour). Registrar/proxy host without port resolved via NAPTR then SRV then A/AAAA (RFC 3263). |
-| Resolver source | System DNS servers; per-platform discovery of nameservers is app/core split and is open (S-4). |
-| Explicit port | If `domain` or proxy has `:port`, skip SRV. |
-| Failover | Try next SRV target on transport failure; failure after all targets yields `FAILED`. |
+| Resolver (CORE-014, implemented) | With at least one name server, PJSUA creates PJSIP's asynchronous resolver (`UaConfig.nameserver`; the ports are then applied with `pj_dns_resolver_set_ns`, as PJSUA only knows port 53). Queries run on the ioqueue the engine thread polls, so `dg_*` calls never wait for DNS. Without a name server PJSIP falls back to a BLOCKING `getaddrinfo()` on the engine thread (WARN logged at start). |
+| SRV / NAPTR | Host without port: SRV (`_sip._udp`, `_sip._tcp`, `_sips._tcp` by transport), falling back to A/AAAA; PJSIP 2.17 does NOT do NAPTR (RFC 3263 partially). |
+| Resolver source (S-4, decided) | `dg_engine_config.dns_servers` (1..4 IP literals with optional port). NULL: the core reads `/etc/resolv.conf` on macOS and Linux (`nameserver` lines; scoped link-local IPv6 skipped) at start and again on `dg_engine_handle_network_change`; a resolver is created then if none existed. macOS caveat: `/etc/resolv.conf` mirrors only the primary resolver; per-domain (split-DNS / VPN) resolvers are not seen. Windows, Android and iOS: no discovery — Android (`LinkProperties.getDnsServers()`) and iOS (`res_9_getservers`/`nw_resolver_config`) apps must pass the active network's servers; Windows apps should (`GetAdaptersAddresses`). An explicit list is never refreshed (re-create the engine to change it; changing it at runtime needs an ABI addition, follow-up). |
+| Hosts file | PJSIP's resolver does not read `/etc/hosts`; the core injects its entries (macOS/Linux; elsewhere only `localhost`) and RFC 6761 `localhost` -> 127.0.0.1 into the resolver cache, re-injected every 60 s (PJSIP caps cache lifetime at 5 min) and on network change. A name with IPv4 entries gets an empty AAAA answer (transports are IPv4 only, S-1), so it is never asked of the DNS server. Removed hosts entries expire within 5 minutes. |
+| Explicit port | If `domain` or proxy has `:port`, skip SRV (A/AAAA only). |
+| IP literals | Only `inet_pton` forms are IP literals for PJSIP's resolver. Legacy `inet_aton` shorthands that account validation accepts (e.g. `127.1`) are sent to DNS as names (typically NXDOMAIN) while the async resolver is active; they only worked through the blocking `getaddrinfo` fallback. |
+| Failover | PJSIP tries the next resolved address / SRV target on transport failure; failure after all targets yields `FAILED`. With a dual-stack answer the last error reported may be the IPv6 one ("unsuitable transport", no IPv6 transport). |
+| Unresolvable / blackholed | PJSIP retransmits each query (2 s, 5 times by default); the registration fails with an event after ~14 s (measured in `test_dns.cpp`). |
+| Unspecified addresses | A name resolving to 0.0.0.0 used to abort the process on TLS (PJSUA2 `TlsInfo::fromPj` printed an unset socket address). The engine wraps PJSIP's transport-state callback and hands PJSUA2 a sanitised copy; the registration fails instead. |
 
 ## 6. NAT traversal
 
@@ -156,7 +161,7 @@ group by replacing the single focused id with its member set.
 | S-1 | IPv6 transports enabled by default? |
 | S-2 | Exact registration retry/back-off intervals, cap, jitter. |
 | S-3 | Default keep-alive interval per transport. |
-| S-4 | Source of DNS servers on each platform (PJSIP auto-detect vs app-supplied). |
+| S-4 | Decided (CORE-014): app-supplied `dns_servers`, else core discovery on macOS/Linux; see section 5. Open: runtime update of an explicit list. |
 | S-5 | ICE default on or off; TURN default. |
 | S-6 | TURN credential API shape and storage. |
 | S-7 | ICE restart and re-INVITE policy on network change with active calls. |

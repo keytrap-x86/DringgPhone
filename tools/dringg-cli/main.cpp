@@ -401,7 +401,8 @@ int main(int argc, char** argv) {
     cfg.on_event = on_event;
     cfg.on_log = on_log;
     cfg.log_level = DG_LOG_WARN;
-    std::string ca_file, stun;
+    std::string ca_file, stun, dns_servers;
+    bool have_dns = false;  // "--dns-servers ''" is passed through (and refused by the core)
 
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -421,9 +422,15 @@ int main(int argc, char** argv) {
             if (!v) { usage_err(a + " needs 0..65535"); return 64; }
             (a == "--udp-port" ? cfg.udp_port : a == "--tcp-port" ? cfg.tcp_port : cfg.tls_port) =
                 static_cast<uint16_t>(*v);
-        } else if (a == "--ca-file" || a == "--stun") {
+        } else if (a == "--ca-file" || a == "--stun" || a == "--dns-servers") {
             if (i + 1 >= argc) { usage_err(a + " needs a value"); return 64; }
-            (a == "--ca-file" ? ca_file : stun) = argv[++i];
+            (a == "--ca-file" ? ca_file : a == "--stun" ? stun : dns_servers) = argv[++i];
+            if (a == "--dns-servers") have_dns = true;
+        } else if (a == "--tls-trust") {
+            std::string v = i + 1 < argc ? argv[++i] : "";
+            if (v == "system") cfg.tls_trust_mode = DG_TLS_TRUST_SYSTEM;
+            else if (v == "file") cfg.tls_trust_mode = DG_TLS_TRUST_FILE_ONLY;
+            else { usage_err("--tls-trust needs system or file"); return 64; }
         } else {
             usage_err("unknown option " + a);
             return 64;
@@ -431,6 +438,7 @@ int main(int argc, char** argv) {
     }
     if (!ca_file.empty()) cfg.tls_ca_file = ca_file.c_str();
     if (!stun.empty()) cfg.stun_server = stun.c_str();
+    if (have_dns) cfg.dns_servers = dns_servers.c_str();
     // Log level default is 2 (warn) unless overridden above.
     if (cfg.log_level == 0) cfg.log_level = DG_LOG_INFO;  // ABI: 0 means INFO
 

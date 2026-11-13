@@ -127,6 +127,8 @@ TEST_CASE("missing tls_ca_file is reported, not fatal") {
     c.tls_ca_file = "/nonexistent/dringg/ca.pem";
     dg_engine* engine = nullptr;
     dg_status s = dg_engine_create(&c, &engine);
+    // CORE-013: the file is read at creation; an unreadable one is INVALID_ARG.
+    CHECK(s == DG_ERR_INVALID_ARG);
     if (s == DG_OK) {
         CHECK(dg_engine_destroy(engine) == DG_OK);
     } else {

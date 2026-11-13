@@ -1,12 +1,6 @@
 {
  "tasks": [
   {
-   "id": "IT-001..004",
-   "model": "sonnet",
-   "tier": 1,
-   "attempt": 1
-  },
-  {
    "id": "FIX-001",
    "model": "opus",
    "tier": 2,

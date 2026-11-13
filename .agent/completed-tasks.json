@@ -106,6 +106,24 @@
    "by": "opus (independent)",
    "validated": "22 findings recorded in docs/reviews/REVIEW-001-core-slice.md; each mapped to FIX-001..003, CORE-014 or an accepted risk",
    "date": "2026-11-13"
+  },
+  {
+   "id": "IT-001..004",
+   "by": "sonnet",
+   "validated": "orchestrator ran tests/integration/run.sh with DRINGG_IT_REQUIRED=1: 28/28 pass in 50 s; no contacts left on the server",
+   "evidence": [
+    "TLS registration with CA verification; wrong CA, missing CA and host-name mismatch all rejected",
+    "SRTP (SDES) mandatory call on 1003 over UDP and TLS with srtp_active true and RTP flowing",
+    "echo call over TCP signalling",
+    "two simultaneous calls",
+    "DTMF observed server-side"
+   ],
+   "follow_ups": [
+    "domain 0.0.0.0:5061 on a TLS account aborts the process (PJSIP assertion) -> FIX-002",
+    "second active call does not hold the first (CORE-032)",
+    "mute emits no event"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

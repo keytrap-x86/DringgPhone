@@ -64,6 +64,18 @@
    "subagent_tokens": 71306,
    "attempts": 1,
    "accepted": true
+  },
+  "IT-001..004": {
+   "model": "sonnet",
+   "subagent_tokens": 109762,
+   "attempts": 1,
+   "accepted": true
+  },
+  "REVIEW-001": {
+   "model": "opus",
+   "subagent_tokens": 227561,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,

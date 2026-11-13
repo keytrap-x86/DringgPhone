@@ -1,0 +1,113 @@
+"""IT-003: TLS certificate verification and SRTP against the real Asterisk server."""
+import os
+import unittest
+
+import harness as h
+
+TLS_DOMAIN = "localhost:5061"   # server cert SAN: DNS:localhost, IP:127.0.0.1, IP:::1
+
+
+def reg_outcome(c, timeout=10):
+    """Wait for the first terminal registration state and return the event."""
+    return c.wait_for_event(lambda o: o.get("event") == "reg_state" and o.get("reg_state") in ("registered", "failed"),
+                            timeout)
+
+
+class TlsVerification(h.ItCase):
+    def _try(self, cli_args, domain=TLS_DOMAIN):
+        c = self.cli(*cli_args)
+        c.add_account("1002", "IT_PW_1002", transport="tls", domain=domain)
+        return c, reg_outcome(c)
+
+    def assert_rejected(self, c, ev):
+        self.assertEq(c, ev["reg_state"], "failed", "registration must fail")
+        self.assertTrue2(c, not c.find_events(lambda o: o.get("reg_state") == "registered"),
+                         "SECURITY: reached registered despite failed verification")
+        self.assertTrue2(c, "verif" in (ev.get("reason") or "").lower(),
+                         "expected a certificate verification error, got %r" % ev.get("reason"))
+
+    def test_tls_registers_with_test_ca(self):
+        c, ev = self._try(["--tls", "--ca-file", h.CA_FILE])
+        self.assertEq(c, ev["reg_state"], "registered")
+        self.assertEq(c, ev["sip_status"], 200)
+        self.assertTrue2(c, h.wait_until(lambda: h.has_contact("1002")), "no contact on server")
+
+    def test_tls_registers_by_ip_literal(self):
+        c, ev = self._try(["--tls", "--ca-file", h.CA_FILE], domain="127.0.0.1:5061")
+        self.assertEq(c, ev["reg_state"], "registered")
+
+    def test_tls_wrong_ca_is_rejected(self):
+        other = h.make_throwaway_ca(self.tmpdir())
+        self.assertTrue(os.path.exists(other))
+        c, ev = self._try(["--tls", "--ca-file", other])
+        self.assert_rejected(c, ev)
+
+    def test_tls_no_ca_file_is_rejected(self):
+        c, ev = self._try(["--tls"])
+        self.assert_rejected(c, ev)
+
+    def test_tls_hostname_mismatch_is_rejected(self):
+        # 127.1 resolves to 127.0.0.1 (server reachable, chain valid under the test CA) but is
+        # neither a DNS nor an IP SAN of the certificate -> only a hostname check can reject it.
+        c, ev = self._try(["--tls", "--ca-file", h.CA_FILE], domain="127.1:5061")
+        self.assert_rejected(c, ev)
+
+    def test_tls_insecure_skip_verify_opt_out(self):
+        c, ev = self._try(["--tls", "--insecure-skip-verify"])
+        self.assertEq(c, ev["reg_state"], "registered")
+        self.assertTrue2(c, any("DISABLED" in l for l in c.err), "opt-out not announced on stderr")
+
+
+class Srtp(h.ItCase):
+    def _call(self, user, pw, srtp, transport="udp", cli_args=()):
+        c = self.cli(*cli_args)
+        domain = TLS_DOMAIN if transport == "tls" else None
+        acc = self.registered(c, user, pw, transport=transport, srtp=srtp, domain=domain)
+        r = c.run("call %d 600" % acc)
+        self.assertEq(c, r["status"], "DG_OK")
+        return c, r["call_id"]
+
+    def _active_with_media(self, c, cid):
+        c.call_state("active")
+        m = [o for o in c.find_events(lambda o: o.get("event") == "call_media" and o.get("call_id") == cid
+                                      and o.get("media_state") == "active")]
+        self.assertTrue2(c, m, "no call_media active")
+        return m[-1]
+
+    def test_srtp_mandatory_1003(self):
+        c, cid = self._call("1003", "IT_PW_1003", "mandatory")
+        m = self._active_with_media(c, cid)
+        self.assertEq(c, m["srtp_active"], True)
+        st = c.stats_after(cid)
+        self.assertTrue2(c, st["rx_packets"] > 50 and st["tx_packets"] > 50, "no SRTP flow: %s" % st)
+        self.end_call(c, cid)
+
+    def test_srtp_disabled_1003_rejected(self):
+        c, cid = self._call("1003", "IT_PW_1003", "disabled")
+        e = c.call_state("ended")
+        self.assertEq(c, e["sip_status"], 488)   # Not Acceptable Here: server requires SRTP
+        self.assertTrue2(c, not c.find_events(lambda o: o.get("call_state") == "active"), "call became active")
+
+    def test_srtp_optional_1002(self):
+        c, cid = self._call("1002", "IT_PW_1002", "optional")
+        m = self._active_with_media(c, cid)
+        # Recorded behaviour: with srtp=optional against an endpoint that accepts SDES
+        # (media_encryption_optimistic=yes) the call is established; SRTP use is reported below.
+        self.assertIn2(c, m["srtp_active"], (True, False))
+        print("\n[IT-003] srtp=optional on 1002 -> srtp_active=%s" % m["srtp_active"])
+        st = c.stats_after(cid)
+        self.assertTrue2(c, st["rx_packets"] > 50 and st["tx_packets"] > 50, "no media: %s" % st)
+        self.end_call(c, cid)
+
+    def test_srtp_mandatory_over_tls_1003(self):
+        c, cid = self._call("1003", "IT_PW_1003", "mandatory", transport="tls",
+                            cli_args=("--tls", "--ca-file", h.CA_FILE))
+        m = self._active_with_media(c, cid)
+        self.assertEq(c, m["srtp_active"], True)
+        st = c.stats_after(cid)
+        self.assertTrue2(c, st["rx_packets"] > 50 and st["tx_packets"] > 50, "no media: %s" % st)
+        self.end_call(c, cid)
+
+
+if __name__ == "__main__":
+    unittest.main()

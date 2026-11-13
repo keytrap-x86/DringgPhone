@@ -159,7 +159,7 @@ and the same for `asan`.
   milestone: M2
   priority: medium
   dependencies: [CORE-002]
-  scope: [Pure functions, reject control chars/CRLF injection, complete bare numbers with account domain, tel: handling, length limits, libFuzzer target]
+  scope: [Pure functions, reject control chars/CRLF injection, complete bare numbers with account domain, tel-URI handling, length limits, libFuzzer target]
   allowed_paths: [core/src/uri.*, core/tests/uri_tests.cpp, core/fuzz/uri_fuzz.cpp, core/CMakeLists.txt]
   acceptance_criteria: [Table-driven tests incl. hostile inputs, fuzz target builds and runs 60 s clean]
   validation: [presets, fuzz run]
@@ -233,7 +233,7 @@ and the same for `asan`.
   dependencies: [CORE-003]
   scope: [dg_call_transfer, transfer progress events from NOTIFY]
   allowed_paths: [core/include/dringg/dringg.h, core/src/call_transfer.*, core/tests/**, tests/integration/**]
-  acceptance_criteria: [IT: A calls 1002 via Asterisk, transfers to 600, transferee reaches echo]
+  acceptance_criteria: [IT - A calls 1002 via Asterisk, transfers to 600, transferee reaches echo]
   validation: [presets, integration]
   agent_tier: 2
   estimated_complexity: medium
@@ -257,7 +257,7 @@ and the same for `asan`.
   dependencies: [CORE-003]
   scope: [Auto-hold active call when another becomes active, limit handling (DG_ERR_LIMIT, 486 when full), audio focus rules]
   allowed_paths: [core/src/call_manager.*, core/tests/**, tests/integration/**]
-  acceptance_criteria: [IT: second incoming call while active is presented, answering holds the first]
+  acceptance_criteria: [IT - second incoming call while active is presented, answering holds the first]
   validation: [presets, integration]
   agent_tier: 2
   estimated_complexity: medium
@@ -269,7 +269,7 @@ and the same for `asan`.
   dependencies: [CORE-032]
   scope: [Bridge N calls through the PJSIP conference bridge, ABI to add/remove calls]
   allowed_paths: [core/include/dringg/dringg.h, core/src/conference.*, core/tests/**, tests/integration/**]
-  acceptance_criteria: [IT: three-way audio verified by RTP counters on all legs]
+  acceptance_criteria: [IT - three-way audio verified by RTP counters on all legs]
   validation: [presets, integration]
   agent_tier: 2
   estimated_complexity: medium
@@ -305,7 +305,7 @@ and the same for `asan`.
   dependencies: [CORE-002]
   scope: [handleIpChange behaviour with active calls, re-registration, re-INVITE for media address update]
   allowed_paths: [core/src/engine*.cpp, core/src/account_manager.*, tests/integration/**]
-  acceptance_criteria: [IT: registration recovers after simulated network change, active call survives or ends with a clear reason]
+  acceptance_criteria: [IT - registration recovers after simulated network change, active call survives or ends with a clear reason]
   validation: [presets, integration]
   agent_tier: 2
   estimated_complexity: high
@@ -353,7 +353,7 @@ and the same for `asan`.
   dependencies: [CORE-003]
   scope: [Concurrency, lifetime, exception containment at the ABI, credential handling, conformance to threading-model.md]
   allowed_paths: []
-  acceptance_criteria: [Findings list with file:line and failure scenario, each confirmed finding becomes a corrective task]
+  acceptance_criteria: [Findings list with file and line and failure scenario, each confirmed finding becomes a corrective task]
   validation: [n/a (read-only)]
   agent_tier: 3
   estimated_complexity: medium

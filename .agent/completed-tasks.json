@@ -30,6 +30,12 @@
    "by": "sonnet",
    "validated": "orchestrator script: 219 FR/NFR ids defined, no duplicates, no dangling references across the five specs; interop matrix contains no 'validated' cell",
    "date": "2026-11-13"
+  },
+  {
+   "id": "DOC-003",
+   "by": "sonnet",
+   "validated": "scripts/validate-backlog.rb: 159 tasks parse, unique ids, required fields, dependencies resolve. Orchestrator fixed YAML quoting defects (backticks/colons in flow lists) in both backlog files.",
+   "date": "2026-11-13"
   }
  ]
 }

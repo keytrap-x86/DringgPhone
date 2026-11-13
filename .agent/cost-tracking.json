@@ -1,6 +1,6 @@
 {
  "note": "Subagent token totals are reported by the harness and recorded as actuals. Prices are unknown, so no currency figures. Orchestrator tokens are not measured.",
- "estimated_units_total": null,
+ "estimated_units_total": 1616,
  "actual_units_total": 0,
  "per_milestone": {},
  "per_task": {
@@ -21,6 +21,13 @@
    "subagent_tokens": 117077,
    "attempts": 1,
    "accepted": true
+  },
+  "DOC-003": {
+   "model": "sonnet",
+   "subagent_tokens": 120167,
+   "attempts": 1,
+   "accepted": true,
+   "orchestrator_fixups": "YAML quoting"
   }
  },
  "failed_task_units": 0,

@@ -17,6 +17,7 @@ add_executable(dringg_core_tests
   test_main.cpp
   test_account.cpp
   test_account_live.cpp
+  test_audio_devices.cpp
   test_call.cpp
   test_call_live.cpp
   test_call_sipp.cpp

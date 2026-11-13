@@ -52,6 +52,10 @@ Bindings copy event data into platform value types inside the callback and never
 ## Planned additive surface (not yet in the header)
 
 Added by backlog tasks as each is implemented and tested — never declared before it works:
-attended/blind transfer, conference bridge, audio device enumeration/selection/hot-plug events,
+attended/blind transfer, conference bridge,
 level meters, codec priority, account/call-history persistence queries, ICE/TURN per-account config,
 push-token registration hooks.
+
+Implemented (CORE-034): audio devices - `dg_audio_device_count/get`, `dg_audio_set_devices/get_devices`,
+`dg_audio_refresh_devices` and `DG_EVENT_AUDIO_DEVICES_CHANGED`. Ids are list indices, valid until the next
+change event; the core remembers a selection by (name, driver). See `media-engine.md` section 6.

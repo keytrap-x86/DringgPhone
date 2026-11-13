@@ -13,7 +13,7 @@ Startup prints `{"type":"ready","abi":1,"version":"..."}`; engine creation failu
 - Result (exactly one per command): `{"type":"result","cmd":"call","seq":3,"status":"DG_OK",
   "status_code":0,"error":"",...extra}`. `seq` is the 1-based input line number. Bad commands or
   arguments yield `"status":"CLI_ERROR","status_code":-1` and the CLI keeps running.
-- Events: `{"type":"event","event":"reg_state|call_state|call_media|dtmf",...}` with lower-case
+- Events: `{"type":"event","event":"reg_state|call_state|call_media|dtmf|audio_devices_changed",...}` with lower-case
   enum names (`registered`, `active`, `incoming`, `local_hold`, ...) plus `account_id`, `call_id`,
   `sip_status`, `reason`, `remote_uri`, `codec`, `srtp_active`, `digit` as applicable.
 
@@ -25,6 +25,10 @@ Startup prints `{"type":"ready","abi":1,"version":"..."}`; engine creation failu
     call ACCOUNT DEST                    -> call_id
     answer ID | hangup ID [SIP_STATUS] | hold ID | resume ID | mute ID | unmute ID | dtmf ID DIGITS
     stats ID   -> duration_ms rx_packets tx_packets rx_lost rx_jitter_usec rtt_usec
+    devices    -> devices (JSON array of {id,name,driver,input_channels,output_channels,default_input,default_output}),
+                  capture, playback (selected ids, -1 = default)
+    set-devices CAPTURE PLAYBACK         (each an id from `devices`, or `default`)
+    refresh-devices
     network-changed | sleep MS | quit
 
 `srtp` on a UDP/TCP account is refused (`DG_ERR_INVALID_ARG`) unless `srtp-insecure=1`: SDES keys

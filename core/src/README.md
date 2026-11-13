@@ -9,6 +9,8 @@ Implements `core/include/dringg/dringg.h` over PJSUA2. Threading rules: `docs/ar
 | `api_call.cpp` | `dg_call_make/answer/hangup/set_hold/set_mute/send_dtmf/get_stats` |
 | `call_manager.hpp/.cpp` | `CallManager` (engine-thread call model, destination/DTMF validation incl. no URI headers, `SipCall` with state/media/DTMF events, REFER and INVITE/Replaces declined with 603, hold skip derived from negotiated media, conference wiring, deferred `pj::Call` deletion via `reap()` with the PJSUA slot sweep, media-thread DTMF path replacing PJSUA's `on_dtmf_event` with a per-slot queue cap and per-call `DtmfLimiter`) |
 | `account_manager.hpp/.cpp` | `AccountManager` (engine-thread account model, validation, `SipAccount` with reg-state events, incoming-call hook) |
+| `audio_devices.hpp/.cpp` | `AudioDevices` (engine-thread device list cache, selection by (name, driver, ordinal), refresh + `DG_EVENT_AUDIO_DEVICES_CHANGED`) and the pure helpers in `audio::` (UTF-8 sanitising/truncation, key resolution, default fallback) |
+| `api_audio.cpp` | `dg_audio_device_count/get`, `dg_audio_set_devices/get_devices`, `dg_audio_refresh_devices` |
 | `secure_zero.hpp` | `secure_zero()` / `secure_clear()` for credential hygiene |
 | `api_library.cpp` | `dg_abi_version`, `dg_version_string`, `dg_status_string`, `dg_last_error_message` |
 | `api_engine.cpp` | `dg_engine_create/destroy/handle_network_change`, one-engine-per-process slot |

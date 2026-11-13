@@ -4,6 +4,7 @@
 
 #include "log.hpp"
 
+#include <regex>
 #include <string>
 
 using dringg::log::redact;
@@ -46,7 +47,7 @@ TEST_CASE("redact: credential key=value forms") {
     CHECK(redact("Password = \"hunter 2\";") == "Password = \"<redacted>\";");
     CHECK(redact("pwd=abc,secret=xyz") == "pwd=<redacted>,secret=<redacted>");
     CHECK(redact("passwd='p a s s'") == "passwd='<redacted>'");
-    CHECK(redact("response=6629fae4, cnonce=\"0a4f\"") == "response=<redacted>, cnonce=\"0a4f\"");
+    CHECK(redact("response=6629fae4, cnonce=\"0a4f\"") == "response=<redacted>, cnonce=\"<redacted>\"");
     CHECK(redact("{\"password\":\"hunter2\"}") == "{\"password\":\"<redacted>\"}");
     CHECK(redact("password=\"unterminated\nnext line") == "password=\"<redacted>\nnext line");
 }
@@ -57,7 +58,12 @@ TEST_CASE("redact: ordinary text is left intact") {
         "Call to sip:alice@example.com answered: 200 OK",
         "waiting for response from server",
         "Request failed: 401 Unauthorized",
-        "WWW-Authenticate: Digest realm=\"example.com\", nonce=\"5f2a\", algorithm=MD5",
+        "WWW-Authenticate: Digest realm=\"example.com\", algorithm=MD5, qop=\"auth\"",
+        "keep-alive timer fired; keyboard layout changed; key=value; monkey=1234567890123456789",
+        "a=rtpmap:0 PCMU/8000\r\na=fingerprint:sha-256 AB:CD:EF:01:23:45:67:89\r\na=crypto-suite none",
+        "sip:alice@example.com:5060 and sip:example.com:5060 and <sip:bob@host;transport=tcp>",
+        "TX: disable enc auth",
+        "dumping key=--key too long--",
         "noresponse=5 passwords_total=3",
         "sip:+15551234567@example.com;transport=tcp",
     };
@@ -86,4 +92,95 @@ TEST_CASE("log sink never receives credentials and honours the level") {
         if (contains(line, "engine started")) saw_started = true;
     }
     CHECK(saw_started);
+}
+
+TEST_CASE("redact: SDES SRTP master keys") {
+    const std::string key = "WVNfX19WQ1NUQUNLQUNLTUFTVEVSS0VZMTIzNDU2Nzg5MA";
+    const std::string out =
+        redact("a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:" + key + "|2^20|1:32 KDR=1\r\n");
+    CHECK(out == "a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:<redacted>|2^20|1:32 KDR=1\r\n");
+    CHECK(redact("a=crypto:2 AES_CM_128_HMAC_SHA1_32 inline:" + key + "+/==") ==
+          "a=crypto:2 AES_CM_128_HMAC_SHA1_32 inline:<redacted>");
+}
+
+TEST_CASE("redact: PJSIP SRTP trace lines") {
+    const std::string line = "TX: AES_CM_128_HMAC_SHA1_80 key=YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXo=";
+    CHECK(redact(line) == "TX: AES_CM_128_HMAC_SHA1_80 key=<redacted>");
+    CHECK(redact("  RX: AES_CM_128_HMAC_SHA1_80 key=YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXo=") ==
+          "  RX: AES_CM_128_HMAC_SHA1_80 key=<redacted>");
+}
+
+TEST_CASE("redact: digest challenge fields anywhere") {
+    CHECK(redact("WWW-Authenticate: Digest realm=\"x\", nonce=\"dcd98b7102dd2f0e\", opaque=\"5ccc069c\"") ==
+          "WWW-Authenticate: Digest realm=\"x\", nonce=\"<redacted>\", opaque=\"<redacted>\"");
+    CHECK(redact("Authentication-Info: nextnonce=\"abc123\", rspauth=\"0\"") ==
+          "Authentication-Info: nextnonce=\"<redacted>\", rspauth=\"0\"");
+    CHECK(redact("Proxy-Authenticate: Digest nonce=abc,opaque=def") ==
+          "Proxy-Authenticate: Digest nonce=<redacted>,opaque=<redacted>");
+}
+
+TEST_CASE("redact: password in SIP URIs") {
+    CHECK(redact("sip:alice:s3cret@example.com") == "sip:alice:<redacted>@example.com");
+    CHECK(redact("To: <sips:bob:p%40ss@host:5061;transport=tls>") ==
+          "To: <sips:bob:<redacted>@host:5061;transport=tls>");
+}
+
+TEST_CASE("redact: full INVITE with SDP and 401 challenge") {
+    const std::string key = "WVNfX19WQ1NUQUNLQUNLTUFTVEVSS0VZMTIzNDU2Nzg5MA";
+    const std::string invite =
+        "INVITE sip:bob:pw123@example.com SIP/2.0\r\n"
+        "Via: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bK776\r\n"
+        "Proxy-Authorization: Digest username=\"alice\", nonce=\"n0nce\", cnonce=\"cn0nce\", "
+        "response=\"abcdef0123456789\"\r\n"
+        "Content-Type: application/sdp\r\n\r\n"
+        "v=0\r\no=- 1 1 IN IP4 10.0.0.1\r\ns=-\r\nc=IN IP4 10.0.0.1\r\nt=0 0\r\n"
+        "m=audio 4000 RTP/SAVP 0 101\r\na=rtpmap:0 PCMU/8000\r\n"
+        "a=fingerprint:sha-256 AB:CD:EF\r\n"
+        "a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:" + key + "|2^31\r\n"
+        "a=crypto:2 AES_CM_128_HMAC_SHA1_32 inline:" + key + "|2^31\r\n";
+    const std::string out = redact(invite);
+    for (const char* secret : {"pw123", "n0nce", "cn0nce", "abcdef0123456789", key.c_str()}) {
+        CHECK(!contains(out, secret));
+    }
+    CHECK(contains(out, "Via: SIP/2.0/UDP 10.0.0.1:5060;branch=z9hG4bK776\r\n"));
+    CHECK(contains(out, "a=rtpmap:0 PCMU/8000\r\n"));
+    CHECK(contains(out, "a=fingerprint:sha-256 AB:CD:EF\r\n"));
+    CHECK(contains(out, "m=audio 4000 RTP/SAVP 0 101\r\n"));
+    CHECK(contains(out, "inline:<redacted>|2^31\r\n"));
+
+    const std::string r401 =
+        "SIP/2.0 401 Unauthorized\r\n"
+        "WWW-Authenticate: Digest realm=\"example.com\", nonce=\"1a2b3c4d5e6f\", opaque=\"op4que\", "
+        "algorithm=MD5, qop=\"auth\"\r\n"
+        "Content-Length: 0\r\n";
+    const std::string o2 = redact(r401);
+    CHECK(!contains(o2, "1a2b3c4d5e6f"));
+    CHECK(!contains(o2, "op4que"));
+    CHECK(contains(o2, "realm=\"example.com\""));
+    CHECK(contains(o2, "algorithm=MD5"));
+    CHECK(contains(o2, "SIP/2.0 401 Unauthorized\r\n"));
+}
+
+TEST_CASE("trace-level log output of a running engine carries no SRTP key material") {
+    dgtest::LogCapture capture;
+    dg_engine_config c = dgtest::base_config();
+    c.on_log = &dgtest::LogCapture::callback;
+    c.log_user_data = &capture;
+    c.log_level = DG_LOG_TRACE;
+    dg_engine* engine = nullptr;
+    REQUIRE(dg_engine_create(&c, &engine) == DG_OK);
+    CHECK(dg_engine_handle_network_change(engine) == DG_OK);
+    // PJSIP's own trace path, as transport_srtp.c emits it.
+    dringg::log::write(DG_LOG_TRACE, "TX: AES_CM_128_HMAC_SHA1_80 key=YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXo=");
+    dringg::log::write(DG_LOG_TRACE, "a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXo|2^20");
+    REQUIRE(dg_engine_destroy(engine) == DG_OK);
+    const std::regex key_re("inline:[A-Za-z0-9+/]{20,}");
+    const std::regex key_trace_re("key=[A-Za-z0-9+/=]{16,}");
+    size_t n = 0;
+    for (const std::string& line : capture.snapshot()) {
+        ++n;
+        CHECK(!std::regex_search(line, key_re));
+        CHECK(!std::regex_search(line, key_trace_re));
+    }
+    CHECK(n > 2);
 }

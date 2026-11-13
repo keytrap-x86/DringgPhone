@@ -78,37 +78,65 @@ private func check(_ status: dg_status) throws {
     throw DringgError(rawStatus: raw, code: StatusCode(raw: raw), message: msg)
 }
 
-private func str(_ p: UnsafePointer<CChar>?) -> String { p.map { String(cString: $0) } ?? "" }
+func str(_ p: UnsafePointer<CChar>?) -> String { p.map { String(cString: $0) } ?? "" }
+
+/// Reads one field of a `dg_event` that the core may not have written: only if the event's own
+/// `struct_size` covers the whole field, else `fallback`. Never reads past `struct_size`, and never
+/// copies the struct as a whole (an older core passes a smaller one). EVERY field read of an event
+/// goes through here, so a field appended to `dg_event` later is safe as long as it is read the same way.
+func eventField<T>(_ event: UnsafePointer<dg_event>, _ keyPath: KeyPath<dg_event, T>, fallback: T) -> T {
+    guard let offset = MemoryLayout<dg_event>.offset(of: keyPath) else { return fallback }
+    let raw = UnsafeRawPointer(event)
+    let size = Int(raw.load(fromByteOffset: MemoryLayout<dg_event>.offset(of: \.struct_size) ?? 0,
+                            as: UInt32.self))
+    guard size >= offset + MemoryLayout<T>.size else { return fallback }
+    return raw.load(fromByteOffset: offset, as: T.self)
+}
+
+/// Decodes a core event. Used by the C trampoline; internal so tests can feed raw structs.
+func decodeEvent(_ p: UnsafePointer<dg_event>) -> Event {
+    func i32<E: RawRepresentable>(_ kp: KeyPath<dg_event, E>, _ zero: E) -> Int32 where E.RawValue: BinaryInteger {
+        Int32(truncatingIfNeeded: eventField(p, kp, fallback: zero).rawValue)
+    }
+    let type = i32(\.type, dg_event_type(0))
+    let accountID = AccountID(rawValue: eventField(p, \.account_id, fallback: 0))
+    let callID = CallID(rawValue: eventField(p, \.call_id, fallback: 0))
+    let sipStatus = eventField(p, \.sip_status, fallback: 0)
+    let reason = str(eventField(p, \.reason, fallback: nil))
+    switch type {
+    case 1:
+        return .registration(accountID: accountID, state: RegistrationState(raw: i32(\.reg_state, dg_reg_state(0))),
+                             sipStatus: sipStatus, reason: reason)
+    case 2:
+        return .callState(callID: callID, accountID: accountID,
+                          state: CallState(raw: i32(\.call_state, dg_call_state(0))),
+                          direction: CallDirection(raw: i32(\.direction, dg_call_direction(0))),
+                          remoteURI: str(eventField(p, \.remote_uri, fallback: nil)),
+                          sipStatus: sipStatus, reason: reason)
+    case 3:
+        return .callMedia(callID: callID, state: MediaState(raw: i32(\.media_state, dg_media_state(0))),
+                          srtpActive: eventField(p, \.srtp_active, fallback: 0) != 0,
+                          codec: str(eventField(p, \.codec, fallback: nil)))
+    case 4:
+        return .dtmf(callID: callID, digit: Character(UnicodeScalar(UInt8(bitPattern: eventField(p, \.dtmf_digit, fallback: 0)))))
+    case 5:
+        return .audioDevicesChanged
+    case 6:
+        // Appended field: absent (-> .none) when an older core passes a smaller struct.
+        return .callTransfer(accountID: accountID, callID: callID,
+                             state: TransferState(raw: eventField(p, \.transfer_state, fallback: 0)),
+                             sipStatus: sipStatus, reason: reason)
+    case 7:
+        return .historyChanged
+    default:
+        return .unknown(type: type)
+    }
+}
 
 private let eventTrampoline: dg_event_cb = { eventPtr, userData in
     guard let eventPtr, let userData else { return }
     let core = Unmanaged<Core>.fromOpaque(userData).takeUnretainedValue()
-    let e = eventPtr.pointee
-    let type = Int32(truncatingIfNeeded: e.type.rawValue)
-    let event: Event
-    switch type {
-    case 1:
-        event = .registration(accountID: AccountID(rawValue: e.account_id),
-                              state: RegistrationState(raw: Int32(truncatingIfNeeded: e.reg_state.rawValue)),
-                              sipStatus: e.sip_status, reason: str(e.reason))
-    case 2:
-        event = .callState(callID: CallID(rawValue: e.call_id), accountID: AccountID(rawValue: e.account_id),
-                           state: CallState(raw: Int32(truncatingIfNeeded: e.call_state.rawValue)),
-                           direction: CallDirection(raw: Int32(truncatingIfNeeded: e.direction.rawValue)),
-                           remoteURI: str(e.remote_uri), sipStatus: e.sip_status, reason: str(e.reason))
-    case 3:
-        event = .callMedia(callID: CallID(rawValue: e.call_id),
-                           state: MediaState(raw: Int32(truncatingIfNeeded: e.media_state.rawValue)),
-                           srtpActive: e.srtp_active != 0, codec: str(e.codec))
-    case 4:
-        event = .dtmf(callID: CallID(rawValue: e.call_id),
-                      digit: Character(UnicodeScalar(UInt8(bitPattern: e.dtmf_digit))))
-    case 5:
-        event = .audioDevicesChanged
-    default:
-        event = .unknown(type: type)
-    }
-    core.continuation.yield(event)
+    core.continuation.yield(decodeEvent(eventPtr))
 }
 
 private let logTrampoline: dg_log_cb = { level, message, userData in
@@ -149,7 +177,8 @@ public final class Engine: Sendable {
         var out: OpaquePointer?
         do {
             let dns: String? = configuration.dnsServers.isEmpty ? nil : configuration.dnsServers.joined(separator: ",")
-            try withCStrings([configuration.userAgent, configuration.tlsCAFile, configuration.stunServer, dns]) { s in
+            try withCStrings([configuration.userAgent, configuration.tlsCAFile, configuration.stunServer, dns,
+                                   configuration.databasePath]) { s in
                 var c = dg_engine_config()
                 c.struct_size = UInt32(MemoryLayout<dg_engine_config>.size)
                 c.abi_version = UInt32(DG_ABI_VERSION)
@@ -169,6 +198,7 @@ public final class Engine: Sendable {
                 c.tls_insecure_skip_verify = configuration.tlsInsecureSkipVerify ? 1 : 0
                 c.tls_trust_mode = configuration.tlsTrustMode.rawValue
                 c.dns_servers = s[3]
+                c.db_path = s[4]
                 try check(dg_engine_create(&c, &out))
             }
         } catch {
@@ -203,7 +233,8 @@ public final class Engine: Sendable {
 
     public func addAccount(_ a: AccountConfiguration) throws -> AccountID {
         var id: dg_account_id = 0
-        try withCStrings([a.displayName, a.username, a.domain, a.authUsername, a.password, a.outboundProxy]) { s in
+        try withCStrings([a.displayName, a.username, a.domain, a.authUsername, a.password, a.outboundProxy,
+                             a.uuid?.uuidString.lowercased()]) { s in
             var c = dg_account_config()
             c.struct_size = UInt32(MemoryLayout<dg_account_config>.size)
             c.display_name = s[0]; c.username = s[1]; c.domain = s[2]
@@ -213,6 +244,7 @@ public final class Engine: Sendable {
             c.reg_expiry_sec = a.registrationExpirySeconds
             c.register_on_add = a.registerOnAdd ? 1 : 0
             c.srtp_allow_insecure_signaling = a.srtpAllowInsecureSignaling ? 1 : 0
+            c.uuid = s[6]
             try core.withHandle { dg_account_add($0, &c, &id) }
         }
         return AccountID(rawValue: id)
@@ -278,6 +310,119 @@ public final class Engine: Sendable {
         return CallStatistics(durationMs: st.duration_ms, rxPackets: st.rx_packets, txPackets: st.tx_packets,
                               rxLost: st.rx_lost, rxJitterMicroseconds: st.rx_jitter_usec,
                               rttMicroseconds: st.rtt_usec)
+    }
+
+    // MARK: transfer
+
+    /// Blind (unattended) transfer: asks the peer of `call` to call `destination` (a SIP URI or a bare
+    /// user completed with the call's account domain; same rules as `makeCall`). The call must be
+    /// active (focused or held) with no transfer in progress, else `.invalidState`; a bad destination
+    /// throws `.invalidArgument` and nothing is sent.
+    ///
+    /// The core does NOT put the call on hold first: call `setHold(true, ...)` beforehand if the peer
+    /// should not hear the hand-over. Progress arrives as `Event.callTransfer`. On `.succeeded` the
+    /// core ends our leg (`Event.callState` `.ended` follows exactly once; if the peer does not send
+    /// BYE within about 2 s the core hangs up itself). On `.failed` the call is unchanged (still
+    /// active, focus unchanged) and a new transfer may be tried; `.failed` is also reported if no
+    /// final status arrives within 90 s, or with sipStatus 0 just before `.ended` if the call ends
+    /// first. Incoming transfer requests (REFER, INVITE with Replaces) are always declined.
+    public func transfer(_ call: CallID, to destination: String) throws {
+        try withCStrings([destination]) { s in
+            try core.withHandle { dg_call_transfer($0, call.rawValue, s[0]) }
+        }
+    }
+
+    // MARK: saved accounts
+
+    /// Inserts the account, or updates the one with the same `uuid` (creation time is kept), and
+    /// returns its uuid (generated when `account.uuid` is nil). Stores settings only: never creates
+    /// or changes a live account, and there is no password. Strings that do not fit the core's
+    /// fixed-size fields (display name, username, auth username <= 127 bytes; domain, outbound proxy
+    /// <= 255 bytes) throw `.invalidArgument` from the binding; nothing is truncated. The core
+    /// validates the rest like `addAccount`. Strings are stored verbatim as data. `.limit` beyond
+    /// 64 accounts; `.invalidState` without `EngineConfiguration.databasePath`.
+    @discardableResult
+    public func saveAccount(_ account: SavedAccount) throws -> UUID {
+        var c = try account.toC()
+        var out = [CChar](repeating: 0, count: Int(DG_UUID_SIZE))
+        try core.withHandle { dg_saved_account_put($0, &c, &out) }
+        let text = out.withUnsafeBytes { decodeFixedUTF8($0) }
+        guard let uuid = UUID(uuidString: text) else {
+            throw DringgError(rawStatus: 100, code: .internal, message: "core returned a malformed uuid")
+        }
+        return uuid
+    }
+
+    /// All saved accounts ordered by (sortOrder, creation time). Tolerates the list shrinking while
+    /// it is read.
+    public func savedAccounts() throws -> [SavedAccount] {
+        var count: UInt32 = 0
+        try core.withHandle { dg_saved_account_count($0, &count) }
+        var result: [SavedAccount] = []
+        result.reserveCapacity(Int(min(count, UInt32(DG_MAX_SAVED_ACCOUNTS))))
+        for index in 0..<count {
+            var c = dg_saved_account()
+            c.struct_size = UInt32(MemoryLayout<dg_saved_account>.size)
+            do {
+                try core.withHandle { dg_saved_account_get($0, index, &c) }
+            } catch let e as DringgError where e.code == .notFound {
+                break
+            }
+            result.append(SavedAccount(c))
+        }
+        return result
+    }
+
+    /// `.notFound` for an unknown uuid. History rows of the account keep their uuid and label.
+    public func deleteSavedAccount(_ uuid: UUID) throws {
+        try withCStrings([uuid.uuidString.lowercased()]) { s in
+            try core.withHandle { dg_saved_account_delete($0, s[0]) }
+        }
+    }
+
+    // MARK: history
+
+    /// Number of call history rows. `.invalidState` without `EngineConfiguration.databasePath`.
+    public func historyCount() throws -> Int {
+        var count: UInt32 = 0
+        try core.withHandle { dg_history_count($0, &count) }
+        return Int(count)
+    }
+
+    /// Up to `limit` rows starting `offset` rows from the NEWEST (offset 0 = most recent call).
+    /// New calls shift offsets: re-read after `Event.historyChanged`. Tolerates the table shrinking
+    /// while it is read. Cost grows with `offset` (bounded by 5000 rows).
+    public func history(offset: Int = 0, limit: Int) throws -> [HistoryEntry] {
+        guard offset >= 0, limit >= 0, offset <= Int(UInt32.max) else {
+            throw DringgError(rawStatus: Int32(DG_ERR_INVALID_ARG.rawValue), code: .invalidArgument,
+                              message: "offset and limit must not be negative")
+        }
+        var result: [HistoryEntry] = []
+        result.reserveCapacity(min(limit, 256))
+        var index = UInt32(offset)
+        while result.count < limit {
+            var c = dg_history_entry()
+            c.struct_size = UInt32(MemoryLayout<dg_history_entry>.size)
+            do {
+                try core.withHandle { dg_history_get($0, index, &c) }
+            } catch let e as DringgError where e.code == .notFound {
+                break
+            }
+            result.append(HistoryEntry(c))
+            if index == UInt32.max { break }
+            index += 1
+        }
+        return result
+    }
+
+    /// Deletes one row (`.notFound` if there is none). Emits `Event.historyChanged`.
+    public func deleteHistoryEntry(id: Int64) throws {
+        try core.withHandle { dg_history_delete($0, id) }
+    }
+
+    /// Deletes every row; emits `Event.historyChanged` once if any row existed.
+    public func clearHistory() throws {
+        try core.withHandle { dg_history_clear($0) }
     }
 
     // MARK: audio devices

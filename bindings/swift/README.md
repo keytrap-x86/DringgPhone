@@ -10,6 +10,10 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # if xcode-sel
 swift build && swift test
 DRINGG_IT_SERVER=127.0.0.1 DRINGG_IT_PASSWORD_1002=... swift test   # live Asterisk tests (echo call, two-call focus)
 ```
+The core stores saved accounts and call history with SQLite, so the package links the system
+`libsqlite3` (`.linkedLibrary("sqlite3")`; the xcframework leaves `sqlite3_*` undefined). Apps that
+link `DringgKit` through SwiftPM get it automatically; Xcode projects that link `libDringgCore.a`
+directly must add `-lsqlite3`.
 The script builds the core's own objects with `CMAKE_OSX_DEPLOYMENT_TARGET=14.0`; the package links
 `Security` and `CoreFoundation` (system trust store) in addition to the audio frameworks.
 Note: prebuilt PJSIP/OpenSSL/Opus are built for macOS 27, so the linker prints
@@ -56,6 +60,54 @@ re-read the list and do not reuse old ids. A selected device that vanished falls
 With `nullAudio` the list and selection work but no sound device is opened.
 `Event.audioDevicesChanged` is an enum case. `Event` may gain cases as the core grows, so consumers
 with exhaustive `switch` statements must update when the binding does (or handle `default`).
+
+## Call transfer
+```swift
+try engine.transfer(call, to: "602")     // blind transfer (RFC 3515 REFER)
+// events: .callTransfer(accountID:callID:state:sipStatus:reason:)
+//   .requested -> .accepted -> .progress* -> .succeeded | .failed
+```
+There is no automatic hold: call `setHold(true, for:)` first if the peer should not hear the hand-over.
+On `.succeeded` the core ends our leg (`.callState(... .ended ...)` follows once). On `.failed` the call
+is unchanged (still active) and the transfer may be retried; `.failed` with `sipStatus` 0 means no final
+status arrived (90 s) or the call ended first. Incoming transfer requests (REFER, Replaces) are always
+declined. `transfer` throws `.notFound` (unknown call), `.invalidState` (not active / transfer already
+running), `.invalidArgument` (bad destination; nothing is sent).
+
+## Persistence: saved accounts and call history
+Set `EngineConfiguration.databasePath` to enable a SQLite database of NON-secret data; `nil` (default)
+disables persistence and every method below throws `.invalidState`. A corrupt file or a newer schema makes
+`Engine.init` throw `.storage` (the file is not modified). **iOS apps must pass a path inside their app
+container** (e.g. Application Support); the directory must exist. Use a path only one process opens.
+```swift
+var cfg = EngineConfiguration(); cfg.databasePath = dir.appendingPathComponent("dringg.sqlite").path
+let uuid = try engine.saveAccount(SavedAccount(displayName: "Work", username: "1002", domain: "pbx.example:5060"))
+for saved in try engine.savedAccounts() {            // ordered by sortOrder, then creation time
+    var live = AccountConfiguration(username: saved.username, domain: saved.domain)
+    live.password = keychainPassword(for: saved)    // passwords are never stored by the core
+    live.uuid = saved.uuid                           // labels the call history rows
+    _ = try engine.addAccount(live)
+}
+try engine.deleteSavedAccount(uuid)
+let page = try engine.history(offset: 0, limit: 50)  // newest first; re-read on .historyChanged
+try engine.deleteHistoryEntry(id: page[0].id); try engine.clearHistory()
+```
+- Saved accounts never create, change or remove a live account; there is no password field.
+- `saveAccount` validates like `addAccount`. The core's fixed-size fields are enforced by the binding:
+  display name / username / auth username up to 127 UTF-8 bytes, domain / outbound proxy up to 255; longer
+  values (or values with NUL) throw `.invalidArgument` instead of being truncated. At most 64 accounts (`.limit`).
+- The core records one history row when every call ends. `missed` is inferred: an unanswered incoming call
+  ending with 480/486/600/603 counts as declined, anything else as missed. At most 5000 rows are kept.
+- `Event.historyChanged` fires on recording, delete, clear and pruning.
+
+## ABI rule for maintainers: `struct_size` on events
+The core may append fields to `dg_event` (`transfer_state` was the first) and always passes its own,
+complete struct. This binding can run against a core whose struct is smaller, so it never copies
+`event.pointee` as a whole. All event reads go through `eventField(_:_:fallback:)` in `Engine.swift`, which
+returns the field only if `struct_size >= offset(of: field) + size(of: field)` and the fallback otherwise.
+When a field is appended to `dg_event`: read it ONLY through `eventField` with a sensible "absent" fallback
+(and add a test in `EventDecodingTests` that feeds `decodeEvent` a raw event with the old `struct_size`).
+The same applies to every other struct whose size the caller sets (`dg_*_get` honour the caller's `struct_size`).
 
 ## Multiple calls and audio focus
 - At most `Engine.maxCalls` (4) live calls; beyond that `makeCall` throws `.limit` and incoming calls get 486.

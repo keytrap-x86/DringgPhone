@@ -58,6 +58,8 @@ public func reduce(_ state: AppState, _ event: Event, now: Date) -> AppState {
     case .audioDevicesChanged:
         s.audioDevicesRevision += 1
 
+    case .callTransfer, .historyChanged:
+        return state // handled by MAC-010
     case .dtmf, .unknown:
         return state
     }

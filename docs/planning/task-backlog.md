@@ -346,6 +346,18 @@ and the same for `asan`.
   agent_tier: 1
   estimated_complexity: low
 
+- id: CORE-038
+  title: Sound device opening must not stall the engine thread
+  milestone: M4
+  priority: high
+  dependencies: [CORE-034]
+  scope: [With a real sound device dg_call_make blocks the engine thread while the OS shows a microphone permission prompt, Open the sound device without stalling SIP processing or fail fast with a clear media error, Document that apps request microphone permission before the first call]
+  allowed_paths: [core/src/call_manager.*, core/src/audio_devices.*, core/src/engine.*, core/tests/**, docs/architecture/media-engine.md]
+  acceptance_criteria: [A test with a slow or blocking device open shows other commands and SIP timers still progress, Behaviour documented per platform]
+  validation: [presets, manual on macOS with microphone permission reset]
+  agent_tier: 2
+  estimated_complexity: medium
+
 - id: INFRA-002
   title: FreeSWITCH test server container
   milestone: M4

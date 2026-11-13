@@ -13,6 +13,7 @@ let package = Package(
             dependencies: ["DringgCore"],
             linkerSettings: [
                 .linkedLibrary("c++"),
+                .linkedLibrary("sqlite3"),  // the core stores saved accounts / call history with the system SQLite
                 .linkedFramework("Foundation"),
                 .linkedFramework("CoreAudio", .when(platforms: [.macOS])),
                 .linkedFramework("AudioUnit", .when(platforms: [.macOS])),

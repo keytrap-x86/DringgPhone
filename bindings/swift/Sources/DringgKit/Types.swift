@@ -1,4 +1,5 @@
 import CDringg
+import Foundation
 
 /// Declares an ABI enum mirror that tolerates values from a newer core.
 /// Cases are written out per type; `rawValue` round-trips unknown values.
@@ -94,6 +95,32 @@ public enum LogLevel: Sendable, Hashable {
     }
 }
 
+/// Progress of a blind transfer started with `Engine.transfer(_:to:)` (`dg_transfer_state`).
+/// Per transfer the states only move forward; `.progress` may repeat.
+public enum TransferState: Sendable, Hashable {
+    /// Not a transfer event; also what an event from an older core without the field decodes to.
+    case none
+    /// REFER sent (sipStatus 0).
+    case requested
+    /// REFER answered 2xx (usually 202). Skipped if a NOTIFY overtakes the REFER response.
+    case accepted
+    /// NOTIFY with a 1xx sipfrag (sipStatus 100, 180, ...).
+    case progress
+    /// NOTIFY with a 2xx sipfrag: the transferee reached the target. Our leg is ended by the core.
+    case succeeded
+    /// sipStatus is the final status (>= 300), or 0 when no final status arrived or our call ended
+    /// first (`reason` says which). The call is unchanged; a new transfer may be tried.
+    case failed
+    case unknown(Int32)
+    init(raw: Int32) {
+        switch raw {
+        case 0: self = .none; case 1: self = .requested; case 2: self = .accepted; case 3: self = .progress
+        case 4: self = .succeeded; case 5: self = .failed
+        default: self = .unknown(raw)
+        }
+    }
+}
+
 public struct AccountID: Sendable, Hashable { public let rawValue: Int32; public init(rawValue: Int32) { self.rawValue = rawValue } }
 public struct CallID: Sendable, Hashable { public let rawValue: Int32; public init(rawValue: Int32) { self.rawValue = rawValue } }
 
@@ -147,6 +174,13 @@ public struct EngineConfiguration: Sendable {
     /// itself where it can (macOS, Linux). iOS, Android and Windows must pass them explicitly.
     /// Invalid entries make `Engine.init` throw `.invalidArgument` (message mentions `dns_servers`).
     public var dnsServers: [String] = []
+    /// Path of the SQLite database for saved accounts and call history (non-secret data only).
+    /// `nil` or empty disables persistence: nothing is recorded and every saved-account and history
+    /// method throws `.invalidState`. The directory must exist and be writable; the file is created
+    /// with mode 0600. A corrupt file, or one with a newer schema, makes `Engine.init` throw
+    /// `.storage` and is never modified. iOS apps must pass a path inside their app container
+    /// (e.g. Application Support); use a path only one engine/process opens at a time.
+    public var databasePath: String?
     public init() {}
 }
 
@@ -163,6 +197,9 @@ public struct AccountConfiguration: Sendable {
     public var registerOnAdd = true
     /// SDES keys travel in clear over non-TLS signalling when true. Leave false.
     public var srtpAllowInsecureSignaling = false
+    /// Links the live account to its saved settings (`SavedAccount.uuid`). Only used to label call
+    /// history rows; the core does not look it up. Any other syntax is impossible with `UUID`.
+    public var uuid: UUID?
     public init(username: String, domain: String) {
         self.username = username
         self.domain = domain
@@ -187,6 +224,11 @@ public enum Event: Sendable {
     /// The audio device list or the effective devices changed; re-read `Engine.audioDevices()`
     /// (device ids from before this event must not be reused).
     case audioDevicesChanged
+    /// Progress of a transfer we initiated with `Engine.transfer(_:to:)`; see `TransferState`.
+    case callTransfer(accountID: AccountID, callID: CallID, state: TransferState, sipStatus: Int32, reason: String)
+    /// Call history rows were added or deleted (a call ended, delete/clear, retention pruning);
+    /// re-read the pages you display.
+    case historyChanged
     /// Event type from a newer core.
     case unknown(type: Int32)
 }

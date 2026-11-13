@@ -325,6 +325,16 @@
     "Touch ID-gated secrets need the data-protection keychain, which needs entitlements and a provisioning profile (REL tasks, owner decision D-03)"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "BIND-003",
+   "by": "sonnet",
+   "validated": "orchestrator: binding 0 compiler warnings, 38/38 incl. live transfer + history tests; macOS app builds and passes 168 (5 live skipped) against it",
+   "follow_ups": [
+    "DEFECT (core): with a real sound device, dg_call_make blocks the engine thread while macOS shows the microphone permission prompt - violates the never-block rule; apps should request microphone permission before the first call, and the core should open the sound device without stalling SIP processing (new task CORE-038)",
+    "history row is written slightly after the ENDED event"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

@@ -1,0 +1,209 @@
+#include "log.hpp"
+
+#include <pjsua2.hpp>
+
+#include <array>
+#include <atomic>
+#include <cctype>
+#include <cstdio>
+#include <mutex>
+
+namespace dringg::log {
+
+namespace {
+
+struct Sink {
+    dg_log_cb cb = nullptr;
+    void* user_data = nullptr;
+    dg_log_level level = DG_LOG_INFO;
+};
+
+std::mutex g_sink_mutex;
+Sink g_sink;                               // guarded by g_sink_mutex
+std::atomic<int> g_level{0};               // fast-path filter; 0 => no sink
+thread_local int t_callback_depth = 0;
+
+struct CallbackDepthGuard {
+    CallbackDepthGuard() { ++t_callback_depth; }
+    ~CallbackDepthGuard() { --t_callback_depth; }
+    CallbackDepthGuard(const CallbackDepthGuard&) = delete;
+    CallbackDepthGuard& operator=(const CallbackDepthGuard&) = delete;
+};
+
+constexpr std::string_view kRedacted = "<redacted>";
+constexpr std::string_view kAuthHeader = "authorization";
+constexpr std::array<std::string_view, 6> kSecretKeys = {"password", "passwd", "pwd",
+                                                         "secret",   "response", "ha1"};
+
+bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+bool is_eol(char c) { return c == '\r' || c == '\n'; }
+bool is_blank(char c) { return c == ' ' || c == '\t'; }
+bool is_value_delim(char c) {
+    return std::isspace(static_cast<unsigned char>(c)) != 0 || c == ',' || c == ';' || c == '&' ||
+           c == ')' || c == '>' || c == '"' || c == '\'';
+}
+
+bool starts_with_ci(std::string_view s, size_t pos, std::string_view word) {
+    if (pos + word.size() > s.size()) return false;
+    for (size_t k = 0; k < word.size(); ++k) {
+        if (std::tolower(static_cast<unsigned char>(s[pos + k])) != word[k]) return false;
+    }
+    return true;
+}
+
+size_t line_end(std::string_view s, size_t pos) {
+    while (pos < s.size() && !is_eol(s[pos])) ++pos;
+    return pos;
+}
+
+size_t skip_blanks(std::string_view s, size_t pos) {
+    while (pos < s.size() && is_blank(s[pos])) ++pos;
+    return pos;
+}
+
+// "Authorization:" / "Proxy-Authorization:" at `i`: emits the header name and
+// a placeholder, returns the index after the (possibly folded) header value.
+bool redact_auth_header(std::string_view in, size_t i, std::string& out, size_t& next) {
+    if (!starts_with_ci(in, i, kAuthHeader)) return false;
+    size_t colon = skip_blanks(in, i + kAuthHeader.size());
+    if (colon >= in.size() || in[colon] != ':') return false;
+    out.append(in.substr(i, colon + 1 - i));
+    out += ' ';
+    out += kRedacted;
+    size_t end = line_end(in, colon + 1);
+    for (;;) {  // RFC 3261 header folding: continuation lines start with SP/HT
+        size_t m = end;
+        if (m < in.size() && in[m] == '\r') ++m;
+        if (m < in.size() && in[m] == '\n') ++m;
+        if (m == end || m >= in.size() || !is_blank(in[m])) break;
+        end = line_end(in, m);
+    }
+    next = end;
+    return true;
+}
+
+// key=value / key="value" / "key":"value" at `i` for a credential key.
+bool redact_key_value(std::string_view in, size_t i, std::string& out, size_t& next) {
+    for (std::string_view key : kSecretKeys) {
+        if (!starts_with_ci(in, i, key)) continue;
+        size_t j = i + key.size();
+        if (j < in.size() && is_word(in[j])) continue;
+        bool json_key = i > 0 && in[i - 1] == '"' && j < in.size() && in[j] == '"';
+        if (json_key) ++j;
+        size_t k = skip_blanks(in, j);
+        if (k >= in.size() || !(in[k] == '=' || (json_key && in[k] == ':'))) continue;
+        k = skip_blanks(in, k + 1);
+        out.append(in.substr(i, k - i));
+        if (k < in.size() && (in[k] == '"' || in[k] == '\'')) {
+            char quote = in[k];
+            size_t close = in.find(quote, k + 1);
+            out += quote;
+            out += kRedacted;
+            if (close == std::string_view::npos) {
+                next = line_end(in, k + 1);
+            } else {
+                out += quote;
+                next = close + 1;
+            }
+            return true;
+        }
+        size_t e = k;
+        while (e < in.size() && !is_value_delim(in[e])) ++e;
+        if (e > k) out += kRedacted;
+        next = e;
+        return true;
+    }
+    return false;
+}
+
+class PjWriter final : public pj::LogWriter {
+public:
+    void write(const pj::LogEntry& entry) override {
+        log::write(from_pj_level(entry.level), entry.msg);
+    }
+};
+
+} // namespace
+
+void install(dg_log_cb cb, void* user_data, dg_log_level level) {
+    std::lock_guard<std::mutex> lock(g_sink_mutex);
+    g_sink = Sink{cb, user_data, level};
+    g_level.store(cb ? static_cast<int>(level) : 0, std::memory_order_release);
+}
+
+void uninstall() {
+    std::lock_guard<std::mutex> lock(g_sink_mutex);
+    g_sink = Sink{};
+    g_level.store(0, std::memory_order_release);
+}
+
+bool enabled(dg_log_level level) {
+    return static_cast<int>(level) <= g_level.load(std::memory_order_acquire);
+}
+
+void write(dg_log_level level, std::string_view message) {
+    if (!enabled(level)) return;
+    Sink sink;
+    {
+        std::lock_guard<std::mutex> lock(g_sink_mutex);
+        sink = g_sink;
+    }
+    if (!sink.cb || level > sink.level) return;
+
+    std::string text = redact(message);
+    while (!text.empty() && is_eol(text.back())) text.pop_back();
+
+    CallbackDepthGuard guard;
+    try {
+        sink.cb(level, text.c_str(), sink.user_data);
+    } catch (...) {
+        // The sink itself failed; it cannot be used to report its own failure.
+        std::fputs("dringg: on_log callback threw an exception\n", stderr);
+    }
+}
+
+bool in_callback() { return t_callback_depth > 0; }
+
+std::string redact(std::string_view in) {
+    std::string out;
+    out.reserve(in.size());
+    size_t i = 0;
+    while (i < in.size()) {
+        size_t next = 0;
+        bool boundary = i == 0 || !is_word(in[i - 1]);
+        if (boundary && (redact_auth_header(in, i, out, next) || redact_key_value(in, i, out, next))) {
+            i = next;
+            continue;
+        }
+        out += in[i++];
+    }
+    return out;
+}
+
+int to_pj_level(dg_log_level level) {
+    switch (level) {
+    case DG_LOG_ERROR: return 1;
+    case DG_LOG_WARN: return 2;
+    case DG_LOG_INFO: return 3;
+    case DG_LOG_DEBUG: return 4;
+    case DG_LOG_TRACE: return 6;
+    }
+    return 3;
+}
+
+dg_log_level from_pj_level(int pj_level) {
+    if (pj_level <= 1) return DG_LOG_ERROR;
+    if (pj_level == 2) return DG_LOG_WARN;
+    if (pj_level == 3) return DG_LOG_INFO;
+    if (pj_level == 4) return DG_LOG_DEBUG;
+    return DG_LOG_TRACE;
+}
+
+void pj_log_func(int level, const char* data, int len) {
+    if (!data || len <= 0) return;
+    write(from_pj_level(level), std::string_view(data, static_cast<size_t>(len)));
+}
+
+pj::LogWriter* new_pj_writer() { return new PjWriter(); }
+
+} // namespace dringg::log

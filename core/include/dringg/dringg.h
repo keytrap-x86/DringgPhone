@@ -158,6 +158,11 @@ typedef struct dg_engine_config {
     const char *tls_ca_file;    /* PEM bundle; NULL => platform default trust store */
     const char *stun_server;    /* "host[:port]" or NULL */
     int32_t null_audio;         /* 1 => no sound device (tests, headless) */
+    /* TLS server certificates are verified (chain + host name) by default.
+     * 1 disables verification for ALL TLS connections of this engine; apps
+     * must surface this state prominently. PJSIP verifies per transport, so
+     * this cannot be a per-account option. */
+    int32_t tls_insecure_skip_verify;
 } dg_engine_config;
 
 typedef struct dg_account_config {
@@ -172,7 +177,6 @@ typedef struct dg_account_config {
     dg_srtp_mode srtp;
     uint32_t reg_expiry_sec;    /* 0 => 300 */
     int32_t register_on_add;    /* 1 => start REGISTER immediately */
-    int32_t tls_verify_server;  /* TLS only. Callers should pass 1; 0 is an explicit opt-out */
 } dg_account_config;
 
 typedef struct dg_call_stats {

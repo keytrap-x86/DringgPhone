@@ -1,0 +1,258 @@
+#include "engine.hpp"
+
+#include "error.hpp"
+#include "log.hpp"
+
+#include <pjsua2.hpp>
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+
+namespace dringg {
+
+namespace {
+
+constexpr unsigned kPollSliceMs = 10;                         // threading-model.md
+constexpr auto kShutdownCallWait = std::chrono::seconds(2);   // bounded wait, rule 5
+constexpr unsigned kPjLogDecor = PJ_LOG_HAS_SENDER | PJ_LOG_HAS_SPACE;
+
+thread_local Engine* t_current_engine = nullptr;
+
+std::string describe(pj::Endpoint& ep, pj::TransportId id, const char* kind) {
+    pj::TransportInfo info = ep.transportGetInfo(id);
+    return std::string(kind) + " " + info.localName;
+}
+
+} // namespace
+
+namespace detail {
+void engine_thread_violation(const char* file, int line) {
+    std::fprintf(stderr, "dringg: DG_ASSERT_ENGINE_THREAD failed at %s:%d\n", file, line);
+    std::abort();
+}
+} // namespace detail
+
+Engine::Engine(EngineConfig config)
+    : config_(std::move(config)), events_(config_.on_event, config_.event_user_data) {}
+
+Engine::~Engine() { stop(); }
+
+Engine* Engine::current() { return t_current_engine; }
+
+pj::Endpoint& Engine::endpoint() {
+    DG_ASSERT_ENGINE_THREAD();
+    return *endpoint_;
+}
+
+bool Engine::post_event(Event event) {
+    if (events_.post(std::move(event))) return true;
+    log::debug("event dropped: event thread already stopped");
+    return false;
+}
+
+dg_status Engine::start() {
+    events_.start();
+    std::promise<InitResult> init;
+    std::future<InitResult> ready = init.get_future();
+    try {
+        thread_ = std::thread([this, p = std::move(init)]() mutable { thread_main(p); });
+    } catch (...) {
+        events_.stop();
+        throw;
+    }
+    InitResult result = ready.get();
+    if (result.status != DG_OK) {
+        thread_.join();
+        events_.stop();
+        return fail(result.status, result.error);
+    }
+    return DG_OK;
+}
+
+void Engine::stop() {
+    if (thread_.joinable()) {
+        // Rule 5: reject new commands; everything queued before still runs.
+        Task stop_task = [this] {
+            stop_requested_ = true;
+            return DG_OK;
+        };
+        Command stop_cmd;
+        stop_cmd.task = &stop_task;
+        if (commands_.close_and_push(&stop_cmd)) waker_.wake();
+        thread_.join();  // engine thread hangs up, destroys PJSUA2, exits
+    }
+    events_.stop();      // drain remaining events, then join
+}
+
+dg_status Engine::run_on_engine(const Task& task) {
+    std::string error;
+    dg_status status;
+    if (current() == this) {
+        status = execute(task, error);
+    } else {
+        Command cmd;
+        cmd.task = &task;
+        std::future<void> done = cmd.done.get_future();
+        if (!commands_.push(&cmd)) return fail(DG_ERR_INVALID_STATE, "engine is shutting down");
+        waker_.wake();
+        done.wait();
+        status = cmd.status;
+        error = std::move(cmd.error);
+    }
+    set_last_error(error);
+    return status;
+}
+
+dg_status Engine::execute(const Task& task, std::string& error) noexcept {
+    clear_last_error();
+    dg_status status;
+    try {
+        status = task();
+        if (status == DG_OK) {
+            error.clear();
+        } else {
+            error = last_error().empty() ? std::string(dg_status_string(status)) : last_error();
+        }
+    } catch (...) {
+        status = map_exception(std::current_exception(), error);
+        log::error("engine command failed: " + error);
+    }
+    return status;
+}
+
+void Engine::thread_main(std::promise<InitResult>& init) {
+    t_current_engine = this;
+    InitResult result;
+    try {
+        init_endpoint();
+    } catch (...) {
+        result.status = map_exception(std::current_exception(), result.error);
+    }
+    if (result.status != DG_OK) {
+        log::error("engine start failed: " + result.error);
+        shutdown_endpoint();
+        fail_pending_commands();
+        t_current_engine = nullptr;
+        init.set_value(std::move(result));
+        return;
+    }
+    init.set_value(std::move(result));
+
+    poll_loop();
+
+    shutdown_endpoint();
+    fail_pending_commands();
+    t_current_engine = nullptr;
+}
+
+void Engine::init_endpoint() {
+    DG_ASSERT_ENGINE_THREAD();
+    const int pj_level = log::to_pj_level(config_.log_level);
+
+    // Route PJLIB's own logging (before libInit installs PJSUA's writer) to
+    // our sink; nothing ever goes to the console.
+    pj_log_set_decor(kPjLogDecor);
+    pj_log_set_level(pj_level);
+    pj_log_set_log_func(&log::pj_log_func);
+
+    endpoint_ = std::make_unique<pj::Endpoint>();
+    endpoint_->libCreate();  // pj_init registers this thread as PJLIB's main thread
+
+    pj::EpConfig ep_cfg;
+    ep_cfg.uaConfig.threadCnt = 0;
+    ep_cfg.uaConfig.mainThreadOnly = false;
+    ep_cfg.uaConfig.userAgent = config_.user_agent;
+    if (config_.stun_server) ep_cfg.uaConfig.stunServer.push_back(*config_.stun_server);
+    ep_cfg.logConfig.level = static_cast<unsigned>(pj_level);
+    // PJSUA forwards to the writer only up to consoleLevel; with a writer set
+    // nothing is printed to stdout.
+    ep_cfg.logConfig.consoleLevel = static_cast<unsigned>(pj_level);
+    ep_cfg.logConfig.decor = kPjLogDecor;
+    ep_cfg.logConfig.msgLogging = true;  // SIP messages are redacted by the sink
+    ep_cfg.logConfig.writer = log::new_pj_writer();  // owned by the Endpoint
+    endpoint_->libInit(ep_cfg);
+    // libIsThreadRegistered needs the descriptor mutex created by libInit.
+    if (!endpoint_->libIsThreadRegistered()) endpoint_->libRegisterThread("dg-engine");
+    waker_.open();
+
+    if (config_.null_audio) endpoint_->audDevManager().setNullDev();
+
+    pj::TransportConfig udp;
+    udp.port = config_.udp_port;
+    pj::TransportId udp_id = endpoint_->transportCreate(PJSIP_TRANSPORT_UDP, udp);
+    pj::TransportConfig tcp;
+    tcp.port = config_.tcp_port;
+    pj::TransportId tcp_id = endpoint_->transportCreate(PJSIP_TRANSPORT_TCP, tcp);
+    std::string listening = describe(*endpoint_, udp_id, "udp") + ", " + describe(*endpoint_, tcp_id, "tcp");
+    if (config_.enable_tls) {
+        pj::TransportConfig tls;
+        tls.port = config_.tls_port;
+        if (config_.tls_ca_file) tls.tlsConfig.CaListFile = *config_.tls_ca_file;
+        pj::TransportId tls_id = endpoint_->transportCreate(PJSIP_TRANSPORT_TLS, tls);
+        listening += ", " + describe(*endpoint_, tls_id, "tls");
+    }
+
+    endpoint_->libStart();
+    log::info("engine started (" + listening + ")");
+}
+
+void Engine::poll_loop() {
+    DG_ASSERT_ENGINE_THREAD();
+    while (!stop_requested_) {
+        waker_.clear_pending();
+        for (Command* cmd : commands_.take_all()) {
+            cmd->status = execute(*cmd->task, cmd->error);
+            cmd->done.set_value();  // cmd may be destroyed from here on
+        }
+        if (stop_requested_) break;
+        try {
+            endpoint_->libHandleEvents(kPollSliceMs);
+        } catch (...) {
+            std::string message;
+            map_exception(std::current_exception(), message);
+            log::error("exception escaped a PJSUA2 callback: " + message);
+        }
+    }
+}
+
+void Engine::shutdown_endpoint() noexcept {
+    if (!endpoint_) return;
+    try {
+        if (pjsua_get_state() == PJSUA_STATE_RUNNING) {
+            endpoint_->hangupAllCalls();
+            const auto deadline = std::chrono::steady_clock::now() + kShutdownCallWait;
+            while (pjsua_call_get_count() > 0 && std::chrono::steady_clock::now() < deadline) {
+                endpoint_->libHandleEvents(kPollSliceMs);
+            }
+        }
+        // Account unregistration (bounded) is added here by the account manager.
+    } catch (...) {
+        std::string message;
+        map_exception(std::current_exception(), message);
+        log::error("error while hanging up calls during shutdown: " + message);
+    }
+    waker_.close();
+    try {
+        endpoint_->libDestroy();
+    } catch (...) {
+        std::string message;
+        map_exception(std::current_exception(), message);
+        log::error("libDestroy failed: " + message);
+    }
+    endpoint_.reset();
+    // PJSUA's writer is gone; keep PJLIB away from the console until the next start.
+    pj_log_set_log_func(&log::pj_log_func);
+    pj_log_set_level(0);
+    log::debug("engine stopped");
+}
+
+void Engine::fail_pending_commands() {
+    for (Command* cmd : commands_.close_and_take_all()) {
+        cmd->status = DG_ERR_INVALID_STATE;
+        cmd->error = "engine stopped";
+        cmd->done.set_value();
+    }
+}
+
+} // namespace dringg

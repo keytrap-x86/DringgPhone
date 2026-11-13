@@ -1,9 +1,9 @@
 {
  "tasks": [
   {
-   "id": "CORE-001",
-   "model": "opus",
-   "tier": 2,
+   "id": "CORE-002",
+   "model": "sonnet",
+   "tier": 1,
    "attempt": 1,
    "started": "2026-11-13"
   }

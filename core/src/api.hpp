@@ -1,0 +1,64 @@
+// Boundary helpers shared by every dg_* implementation file.
+#pragma once
+
+#include "engine.hpp"
+#include "error.hpp"
+#include "log.hpp"
+
+#include <cstdint>
+#include <cstring>
+#include <exception>
+#include <string>
+
+namespace dringg {
+
+// Outermost wrapper of every fallible dg_* function: resets the calling
+// thread's last error and guarantees no exception crosses the C ABI.
+template <class Fn>
+dg_status guard(Fn&& fn) noexcept {
+    try {
+        clear_last_error();
+        return fn();
+    } catch (...) {
+        std::string message;
+        dg_status status = map_exception(std::current_exception(), message);
+        set_last_error(message);
+        log::error("API call failed: " + message);
+        return status;
+    }
+}
+
+// guard() + NULL check + run_on_engine. `fn(Engine&)` runs on the engine
+// thread and returns dg_status (use fail() to attach detail text).
+template <class Fn>
+dg_status engine_call(dg_engine* engine, Fn&& fn) noexcept {
+    return guard([&]() -> dg_status {
+        if (!engine) return fail(DG_ERR_INVALID_ARG, "engine is NULL");
+        Engine& impl = engine->impl;
+        return impl.run_on_engine([&]() -> dg_status { return fn(impl); });
+    });
+}
+
+// Raw int32 value of an ABI enum. Callers (other languages, newer/older
+// cores) may pass values outside the C++ enum's range; loading such a value
+// as the enum type is undefined behaviour, so it is copied out as bytes.
+template <class E>
+int32_t abi_enum_value(const E& value) {
+    static_assert(sizeof(E) == sizeof(int32_t), "ABI enums are int32_t-sized");
+    int32_t raw = 0;
+    std::memcpy(&raw, &value, sizeof(raw));
+    return raw;
+}
+
+// Reads a size-prefixed ABI struct: min(struct_size, sizeof(T)) bytes, the
+// rest zero-filled (native-interop.md). `src` must be non-NULL.
+template <class T>
+T read_sized(const T* src) {
+    T out{};
+    uint32_t size = 0;
+    std::memcpy(&size, src, sizeof(size));
+    std::memcpy(&out, src, size < sizeof(T) ? size : sizeof(T));
+    return out;
+}
+
+} // namespace dringg

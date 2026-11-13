@@ -29,6 +29,10 @@ locks around its account/call model.
 7. **Audio path**: no core or app code runs in the audio callback. Level meters (M4) are read by
    polling PJSIP's conference port levels from the engine thread on a timer.
 
+8. **Media-thread callbacks.** PJSUA's media worker thread stays enabled, so some PJSUA2 callbacks
+   (e.g. DTMF digits, media events) can fire on a media thread. Such callbacks must do nothing but
+   post a task to the engine thread.
+
 ## Platform notes
 
 - Android: the event thread is attached to the JVM by the JNI shim on first callback and detached at

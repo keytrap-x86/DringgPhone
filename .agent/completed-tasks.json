@@ -36,6 +36,18 @@
    "by": "sonnet",
    "validated": "scripts/validate-backlog.rb: 159 tasks parse, unique ids, required fields, dependencies resolve. Orchestrator fixed YAML quoting defects (backticks/colons in flow lists) in both backlog files.",
    "date": "2026-11-13"
+  },
+  {
+   "id": "CORE-001",
+   "by": "opus",
+   "validated": "orchestrator clean rebuild: dev/asan/tsan presets 26/26 tests, 0 warnings; header untouched",
+   "follow_ups": [
+    "TLS verifyServer not set on transport -> fixed in CORE-002 via tls_insecure_skip_verify",
+    "handleIpChange leaves keep_inv_after_tsx_timeout TRUE if engine destroyed within 32 s -> CORE-036",
+    "LeakSanitizer unavailable on macOS arm64 -> leak checks on Linux CI",
+    "1 s pjsua destroy delay"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

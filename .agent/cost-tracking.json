@@ -28,6 +28,12 @@
    "attempts": 1,
    "accepted": true,
    "orchestrator_fixups": "YAML quoting"
+  },
+  "CORE-001": {
+   "model": "opus",
+   "subagent_tokens": 194643,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,

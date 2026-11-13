@@ -1,0 +1,40 @@
+# core/src — internal layout
+
+Implements `core/include/dringg/dringg.h` over PJSUA2. Threading rules: `docs/architecture/threading-model.md`.
+
+| File | Role |
+|---|---|
+| `api.hpp` | Boundary helpers: `guard()` (no exception crosses the ABI), `engine_call()`, `read_sized()`, `abi_enum_value()` |
+| `api_library.cpp` | `dg_abi_version`, `dg_version_string`, `dg_status_string`, `dg_last_error_message` |
+| `api_engine.cpp` | `dg_engine_create/destroy/handle_network_change`, one-engine-per-process slot |
+| `engine.hpp/.cpp` | `dringg::Engine`: engine thread, `pj::Endpoint`, `run_on_engine`, shutdown order, `DG_ASSERT_ENGINE_THREAD` |
+| `poll_waker.hpp/.cpp` | Loopback socket in PJSIP's ioqueue so a posted command interrupts `libHandleEvents` |
+| `event_dispatcher.hpp/.cpp` | Event thread; `dringg::Event` (owned strings) -> `dg_event` |
+| `blocking_queue.hpp` | The MPSC queue used for commands and events |
+| `error.hpp/.cpp` | Thread-local last error, `fail()`, exception -> `dg_status` mapping |
+| `log.hpp/.cpp` | `on_log` sink for core and PJSIP logs, `redact()` |
+
+## Adding an API function (e.g. CORE-002 `dg_account_add`)
+
+1. Put the engine-thread model in its own file (`account_manager.hpp/.cpp`) and the C entry points in
+   `api_account.cpp`; add both `.cpp` files to `DRINGG_CORE_SOURCES` in `core/CMakeLists.txt`.
+2. Implement each entry point with `engine_call`:
+   ```cpp
+   DG_API dg_status DG_CALL dg_account_add(dg_engine* e, const dg_account_config* cfg, dg_account_id* out) {
+       return engine_call(e, [&](Engine& eng) -> dg_status {
+           if (!cfg || !out) return fail(DG_ERR_INVALID_ARG, "config/out_id is NULL");
+           const dg_account_config c = read_sized(cfg);   // copy borrowed strings here
+           ...                                             // runs on the engine thread
+           return DG_OK;
+       });
+   }
+   ```
+3. Engine-thread code may throw `pj::Error`; it is mapped to `DG_ERR_SIP`/`DG_ERR_MEDIA` and the
+   detail lands in the caller's `dg_last_error_message()`. Use `fail(status, "detail")` for
+   expected failures. Start engine-confined functions with `DG_ASSERT_ENGINE_THREAD()`.
+4. Report asynchronous outcomes with `eng.post_event(dringg::Event{...})` — never call app code
+   from the engine thread. Log with `dringg::log::info(...)`; messages are redacted, but never
+   format a password into a log line in the first place.
+5. Shutdown work (unregister accounts, bounded wait) goes into `Engine::shutdown_endpoint()`
+   before `libDestroy`. Manager objects holding PJSUA2 objects must be destroyed there too.
+6. Read ABI enums with `abi_enum_value()` before range-checking them.

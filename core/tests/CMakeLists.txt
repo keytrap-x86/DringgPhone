@@ -1,0 +1,31 @@
+include(FetchContent)
+
+# doctest, pinned (ADR 0008). Only the single header and the CTest discovery
+# script are used, so the project's own CMakeLists is not added.
+FetchContent_Declare(doctest
+  URL      https://github.com/doctest/doctest/archive/refs/tags/v2.4.12.tar.gz
+  URL_HASH SHA256=73381c7aa4dee704bd935609668cf41880ea7f19fa0504a200e13b74999c2d70
+  SOURCE_SUBDIR do-not-add-subdirectory
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(doctest)
+
+add_library(dringg_doctest INTERFACE)
+target_include_directories(dringg_doctest SYSTEM INTERFACE ${doctest_SOURCE_DIR})
+include(${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake)
+
+add_executable(dringg_core_tests
+  test_main.cpp
+  test_engine.cpp
+  test_events.cpp
+  test_library.cpp
+  test_redaction.cpp
+  test_run_on_engine.cpp
+)
+target_include_directories(dringg_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/core/src)
+target_link_libraries(dringg_core_tests PRIVATE dringg_core dringg_pjproject dringg_doctest Threads::Threads)
+if(NOT MSVC)
+  target_compile_options(dringg_core_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# One CTest test per doctest test case (each runs in its own process).
+doctest_discover_tests(dringg_core_tests)

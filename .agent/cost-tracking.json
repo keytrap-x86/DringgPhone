@@ -40,6 +40,12 @@
    "subagent_tokens": 67289,
    "attempts": 1,
    "accepted": true
+  },
+  "CORE-002": {
+   "model": "sonnet",
+   "subagent_tokens": 149445,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,

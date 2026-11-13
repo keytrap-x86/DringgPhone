@@ -190,6 +190,18 @@ and the same for `asan`.
   agent_tier: 2
   estimated_complexity: medium
 
+- id: CORE-013
+  title: Platform trust-store loading for TLS verification
+  milestone: M2
+  priority: high
+  dependencies: [CORE-002]
+  scope: [Decide per ADR 0006 how trust anchors are obtained per platform, Linux system bundle discovery, Apple and Windows and Android export-to-PEM or native verifier, update the tls_ca_file contract in dringg.h]
+  allowed_paths: [core/include/dringg/dringg.h, core/src/trust_store.*, core/tests/trust_store_tests.cpp, docs/architecture/decisions/0006-crypto-backend.md]
+  acceptance_criteria: [TLS registration to a publicly trusted server verifies without a manually supplied bundle on macOS and Linux, wrong-host certificate is rejected in an integration test]
+  validation: [presets, integration]
+  agent_tier: 2
+  estimated_complexity: medium
+
 - id: CORE-020
   title: SQLite storage layer and migrations
   milestone: M2

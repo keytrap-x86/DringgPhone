@@ -54,6 +54,19 @@
    "by": "haiku",
    "validated": "YAML parses; action SHAs confirmed by orchestrator via gh api; least-privilege permissions. NOT RUN: no remote repository exists, so CI is unverified, including the Linux build path.",
    "date": "2026-11-13"
+  },
+  {
+   "id": "CORE-002",
+   "by": "sonnet",
+   "validated": "orchestrator rebuild: dev/asan/tsan 39/39 incl. 4 live registration tests vs Asterisk (UDP, TCP, wrong password, unregister/re-register); 0 warnings; one-line out-of-scope edit in api_engine.cpp reviewed and accepted",
+   "follow_ups": [
+    "CORE-013 trust store: tls_ca_file NULL loads no anchors",
+    "TLS verification not yet tested end-to-end against a bad certificate (IT-003)",
+    "PJSIP keeps its own password copy, freed not zeroed",
+    "srtpSecureSignaling=0: SDES keys can travel over non-TLS signalling (OQ-I08)",
+    "incoming-call 486 fallback path untested"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

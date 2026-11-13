@@ -2,7 +2,7 @@
  "schema": 1,
  "project": "DringgPhone",
  "updated": "2026-11-13",
- "current_milestone": "M2",
+ "current_milestone": "M3",
  "phase": "foundation + vertical slice",
  "abi_version": 1,
  "pins": {
@@ -25,5 +25,8 @@
   "Code-signing identities and store accounts (cost)",
   "Create a GitHub remote (needed before any CI result can be claimed)"
  ],
- "platform_support_claims": {}
+ "platform_support_claims": {},
+ "evidence": {
+  "registration_asterisk_udp_tcp": "core/tests/test_account_live.cpp, run 2026-11-13 on macOS arm64"
+ }
 }

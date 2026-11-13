@@ -5,6 +5,9 @@ Implements `core/include/dringg/dringg.h` over PJSUA2. Threading rules: `docs/ar
 | File | Role |
 |---|---|
 | `api.hpp` | Boundary helpers: `guard()` (no exception crosses the ABI), `engine_call()`, `read_sized()`, `abi_enum_value()` |
+| `api_account.cpp` | `dg_account_add/remove/set_registered` |
+| `account_manager.hpp/.cpp` | `AccountManager` (engine-thread account model, validation, `SipAccount` with reg-state events, incoming-call hook) |
+| `secure_zero.hpp` | `secure_zero()` / `secure_clear()` for credential hygiene |
 | `api_library.cpp` | `dg_abi_version`, `dg_version_string`, `dg_status_string`, `dg_last_error_message` |
 | `api_engine.cpp` | `dg_engine_create/destroy/handle_network_change`, one-engine-per-process slot |
 | `engine.hpp/.cpp` | `dringg::Engine`: engine thread, `pj::Endpoint`, `run_on_engine`, shutdown order, `DG_ASSERT_ENGINE_THREAD` |

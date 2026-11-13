@@ -155,7 +155,9 @@ typedef struct dg_engine_config {
     uint16_t tcp_port;
     uint16_t tls_port;
     int32_t enable_tls;         /* create a TLS transport */
-    const char *tls_ca_file;    /* PEM bundle; NULL => platform default trust store */
+    const char *tls_ca_file;    /* PEM bundle of trust anchors. NULL => none are loaded, so every
+                                 * verified TLS connection fails; apps must supply a bundle
+                                 * (platform trust-store loading is tracked as CORE-013). */
     const char *stun_server;    /* "host[:port]" or NULL */
     int32_t null_audio;         /* 1 => no sound device (tests, headless) */
     /* TLS server certificates are verified (chain + host name) by default.

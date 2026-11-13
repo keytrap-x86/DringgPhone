@@ -1,5 +1,6 @@
 #include "engine.hpp"
 
+#include "account_manager.hpp"
 #include "error.hpp"
 #include "log.hpp"
 
@@ -39,6 +40,11 @@ Engine::Engine(EngineConfig config)
 Engine::~Engine() { stop(); }
 
 Engine* Engine::current() { return t_current_engine; }
+
+AccountManager& Engine::accounts() {
+    DG_ASSERT_ENGINE_THREAD();
+    return *accounts_;
+}
 
 pj::Endpoint& Engine::endpoint() {
     DG_ASSERT_ENGINE_THREAD();
@@ -189,11 +195,18 @@ void Engine::init_endpoint() {
         pj::TransportConfig tls;
         tls.port = config_.tls_port;
         if (config_.tls_ca_file) tls.tlsConfig.CaListFile = *config_.tls_ca_file;
+        // Chain verification (OpenSSL) and host-name matching (PJSIP compares the
+        // URI host against the certificate SAN/CN) both take effect through this flag.
+        tls.tlsConfig.verifyServer = !config_.tls_insecure_skip_verify;
+        if (config_.tls_insecure_skip_verify) {
+            log::warn("TLS server certificate verification is DISABLED (tls_insecure_skip_verify)");
+        }
         pj::TransportId tls_id = endpoint_->transportCreate(PJSIP_TRANSPORT_TLS, tls);
         listening += ", " + describe(*endpoint_, tls_id, "tls");
     }
 
     endpoint_->libStart();
+    accounts_ = std::make_unique<AccountManager>(*this);
     log::info("engine started (" + listening + ")");
 }
 
@@ -226,11 +239,15 @@ void Engine::shutdown_endpoint() noexcept {
                 endpoint_->libHandleEvents(kPollSliceMs);
             }
         }
-        // Account unregistration (bounded) is added here by the account manager.
+        if (accounts_) accounts_->unregister_all(kShutdownCallWait);
     } catch (...) {
         std::string message;
         map_exception(std::current_exception(), message);
-        log::error("error while hanging up calls during shutdown: " + message);
+        log::error("error while hanging up calls / unregistering during shutdown: " + message);
+    }
+    if (accounts_) {
+        accounts_->destroy_all();  // before libDestroy: PJSUA2 accounts must not outlive the library
+        accounts_.reset();
     }
     waker_.close();
     try {

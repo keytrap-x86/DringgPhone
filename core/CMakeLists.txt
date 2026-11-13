@@ -2,6 +2,8 @@
 
 # Add new translation units here (e.g. src/account_manager.cpp, src/api_account.cpp).
 set(DRINGG_CORE_SOURCES
+  src/account_manager.cpp
+  src/api_account.cpp
   src/api_engine.cpp
   src/api_library.cpp
   src/engine.cpp

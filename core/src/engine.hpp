@@ -22,6 +22,8 @@ class Endpoint;
 
 namespace dringg {
 
+class AccountManager;
+
 // Validated, owned copy of dg_engine_config.
 struct EngineConfig {
     std::string user_agent;
@@ -35,6 +37,7 @@ struct EngineConfig {
     std::optional<std::string> tls_ca_file;
     std::optional<std::string> stun_server;
     bool null_audio = false;
+    bool tls_insecure_skip_verify = false;
 };
 
 class Engine {
@@ -68,6 +71,8 @@ public:
     // Engine-thread only (asserted).
     pj::Endpoint& endpoint();
     const EngineConfig& config() const { return config_; }
+    // Engine-thread only (asserted). Valid from start() until shutdown.
+    AccountManager& accounts();
 
     // The engine whose engine thread is the calling thread, else nullptr.
     static Engine* current();
@@ -99,6 +104,7 @@ private:
 
     // Engine-thread confined.
     std::unique_ptr<pj::Endpoint> endpoint_;
+    std::unique_ptr<AccountManager> accounts_;
     bool stop_requested_ = false;
 };
 

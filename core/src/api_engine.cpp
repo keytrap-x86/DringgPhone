@@ -53,6 +53,7 @@ EngineConfig to_engine_config(const dg_engine_config& c) {
     cfg.tls_ca_file = optional_string(c.tls_ca_file);
     cfg.stun_server = optional_string(c.stun_server);
     cfg.null_audio = c.null_audio != 0;
+    cfg.tls_insecure_skip_verify = c.tls_insecure_skip_verify != 0;
     return cfg;
 }
 

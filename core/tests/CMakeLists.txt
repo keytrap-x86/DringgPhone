@@ -15,6 +15,8 @@ include(${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake)
 
 add_executable(dringg_core_tests
   test_main.cpp
+  test_account.cpp
+  test_account_live.cpp
   test_engine.cpp
   test_events.cpp
   test_library.cpp

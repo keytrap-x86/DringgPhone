@@ -7,8 +7,13 @@
 
 #include <pjmedia/transport_srtp.h>
 #include <pjsua2.hpp>
+// After pjsua2.hpp (needs pjsua.h): pjsua_get_var(), to replace PJSUA2's
+// media-thread DTMF callback.
+#include <pjsua-lib/pjsua_internal.h>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <optional>
@@ -31,10 +36,21 @@ bool starts_with_icase(std::string_view s, std::string_view prefix) {
 
 bool has_sip_scheme(std::string_view s) { return starts_with_icase(s, "sip:") || starts_with_icase(s, "sips:"); }
 
-// RFC 3261 user part characters accepted for a bare destination.
+// Characters accepted in a bare destination, which becomes the user part of
+// "sip:<bare>@<account domain>[;transport=..]". RFC 3261 25.1:
+//   user            = 1*( unreserved / escaped / user-unreserved )
+//   unreserved      = alphanum / "-" / "_" / "." / "!" / "~" / "*" / "'" / "(" / ")"
+//   user-unreserved = "&" / "=" / "+" / "$" / "," / ";" / "?" / "/"
+// Accepted: unreserved plus "&=+$,". Rejected although the grammar allows
+// them: ";", "?" and "/" -- the URI-parameter, header and path delimiters
+// that other parsers (proxies, B2BUAs, logs) may split on, so a bare number
+// could smuggle ";maddr=..", "?Route=.." etc. into the request URI -- and "%"
+// escapes, so nothing decodes into a delimiter further down. A destination
+// that needs any of them must be an explicit sip:/sips: URI (which may carry
+// URI parameters, never headers: see validate_call_destination()).
 bool is_bare_user_char(unsigned char c) {
     if (c < 0x80 && std::isalnum(c) != 0) return true;
-    return std::string_view("-_.!~*'()+&=$,;?/").find(static_cast<char>(c)) != std::string_view::npos;
+    return std::string_view("-_.!~*'()&=+$,").find(static_cast<char>(c)) != std::string_view::npos;
 }
 
 bool is_dtmf_char(char c) {
@@ -77,12 +93,112 @@ dg_status validate_call_destination(const char* destination) {
     if (has_sip_scheme(d)) {
         const std::size_t colon = d.find(':');
         if (colon + 1 >= d.size()) return fail(DG_ERR_INVALID_ARG, "destination URI is empty after the scheme");
+        // "?hname=hvalue" URI headers become real SIP headers in PJSIP (Route,
+        // Replaces, ...): never accepted from a dial string. make() also checks
+        // the parsed URI's header list (no other spelling may yield one).
+        if (d.find('?') != std::string_view::npos) {
+            return fail(DG_ERR_INVALID_ARG, "destination URI must not contain '?' (URI headers are not allowed)");
+        }
         return DG_OK;  // full syntax check by PJSIP's parser in make()
     }
     if (!std::all_of(d.begin(), d.end(), [](unsigned char c) { return is_bare_user_char(c); })) {
-        return fail(DG_ERR_INVALID_ARG, "destination must be a sip:/sips: URI or a bare user part / number");
+        return fail(DG_ERR_INVALID_ARG,
+                    "destination must be a sip:/sips: URI or a bare user part / number "
+                    "(letters, digits and -_.!~*'()&=+$,)");
     }
     return DG_OK;
+}
+
+namespace {
+
+// Parses the completed request URI with PJSIP's parser. False unless it is a
+// sip:/sips: URI without any URI header.
+bool parsed_uri_is_header_free(const std::string& uri) {
+    pj_pool_t* pool = pjsua_pool_create("dg-uri", 512, 512);
+    if (!pool) return false;
+    std::string buf = uri;  // the parser wants a mutable buffer
+    bool ok = false;
+    pjsip_uri* parsed = pjsip_parse_uri(pool, buf.data(), buf.size(), 0);
+    if (parsed && (PJSIP_URI_SCHEME_IS_SIP(parsed) || PJSIP_URI_SCHEME_IS_SIPS(parsed))) {
+        const auto* sip = static_cast<const pjsip_sip_uri*>(pjsip_uri_get_uri(parsed));
+        ok = pj_list_empty(&sip->header_param) != 0;
+    }
+    pj_pool_release(pool);
+    return ok;
+}
+
+// ---- Received DTMF: media thread -> engine thread ------------------------------
+
+struct DtmfSlot {
+    std::atomic<dg_call_id> call{DG_INVALID_ID};  // live call bound to this PJSUA slot
+    std::atomic<uint32_t> queued{0};              // digits posted, not yet run on the engine thread
+    std::atomic<uint32_t> dropped{0};             // digits dropped because `queued` hit the cap
+};
+
+std::array<DtmfSlot, PJSUA_MAX_CALLS> g_dtmf_slots;
+std::atomic<Engine*> g_dtmf_engine{nullptr};
+
+DtmfSlot* dtmf_slot(int pjsua_call_id) {
+    if (pjsua_call_id < 0 || static_cast<std::size_t>(pjsua_call_id) >= g_dtmf_slots.size()) return nullptr;
+    return &g_dtmf_slots[static_cast<std::size_t>(pjsua_call_id)];
+}
+
+void release_queued(DtmfSlot& slot) noexcept {
+    uint32_t n = slot.queued.load(std::memory_order_relaxed);
+    while (n > 0 && !slot.queued.compare_exchange_weak(n, n - 1, std::memory_order_acq_rel)) {
+    }
+}
+
+// Installed as pjsua_config.cb.on_dtmf_event in place of PJSUA2's
+// Endpoint::on_dtmf_event. pjsua_aud.c dtmf_event_callback() calls it on the
+// media thread without any lock. Only new digits (no duration updates): the
+// digits PJSUA2 used to report through onDtmfDigit.
+void on_media_dtmf_event(pjsua_call_id call_id, const pjsua_dtmf_event* event) {
+    if (!event || (event->flags & PJMEDIA_STREAM_DTMF_IS_UPDATE) != 0) return;
+    deliver_media_dtmf(call_id, static_cast<char>(event->digit));
+}
+
+} // namespace
+
+bool DtmfLimiter::admit(Clock::time_point now) noexcept {
+    if (last_ && now > *last_) {
+        const double elapsed = std::chrono::duration<double>(now - *last_).count();
+        tokens_ = std::min(kBurst, tokens_ + elapsed * kPerSecond);
+    }
+    if (!last_ || now > *last_) last_ = now;
+    if (tokens_ >= 1.0) {
+        tokens_ -= 1.0;
+        return true;
+    }
+    ++dropped_;
+    return false;
+}
+
+void deliver_media_dtmf(int pjsua_call_id, char digit) noexcept {
+    DtmfSlot* slot = dtmf_slot(pjsua_call_id);
+    if (!slot) return;
+    const dg_call_id id = slot->call.load(std::memory_order_acquire);
+    if (id == DG_INVALID_ID) return;
+    // The Engine outlives every media thread: they stop in libDestroy(), which
+    // runs on the engine thread before the Engine object goes away.
+    Engine* engine = g_dtmf_engine.load(std::memory_order_acquire);
+    if (!engine) return;
+    if (slot->queued.fetch_add(1, std::memory_order_acq_rel) >= kMaxQueuedDtmf) {
+        release_queued(*slot);
+        slot->dropped.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    try {
+        // Plain values only: the task looks the call up by id on the engine thread.
+        const bool posted = engine->post_task([engine, slot, id, digit] {
+            release_queued(*slot);
+            if (CallManager* calls = engine->calls()) calls->on_dtmf(id, digit);
+        });
+        if (!posted) release_queued(*slot);
+    } catch (...) {
+        release_queued(*slot);
+        slot->dropped.fetch_add(1, std::memory_order_relaxed);
+    }
 }
 
 dg_status validate_dtmf_digits(const char* digits) {
@@ -107,7 +223,71 @@ public:
           id_(id),
           account_id_(account_id),
           direction_(direction),
-          remote_uri_(std::move(remote_uri)) {}
+          remote_uri_(std::move(remote_uri)) {
+        if (pjsua_call_id != PJSUA_INVALID_ID) bind_slot(pjsua_call_id);
+    }
+
+    // The PJSUA slot this call was created for (incoming) or that makeCall()
+    // allocated (outgoing). Unlike getId() it is never rewritten by
+    // pj::Call::lookup(), so the slot sweep and reap() go by it.
+    int own_slot() const { return own_slot_; }
+
+    void bind_slot(int slot) {
+        own_slot_ = slot;
+        if (ended_) return;
+        if (DtmfSlot* s = dtmf_slot(slot)) {
+            s->dropped.store(0, std::memory_order_relaxed);
+            s->call.store(id_, std::memory_order_release);
+        }
+    }
+
+    // ENDED: digits still arriving for the slot are dropped on the media thread.
+    void unbind_dtmf() noexcept {
+        if (DtmfSlot* s = dtmf_slot(own_slot_)) {
+            dg_call_id expected = id_;
+            s->call.compare_exchange_strong(expected, DG_INVALID_ID, std::memory_order_acq_rel);
+        }
+        if (dtmf_dropped_ > 0) {
+            log::info("call " + std::to_string(id_) + ": " + std::to_string(dtmf_dropped_) +
+                      " received DTMF digits were dropped (flood limit)");
+        }
+    }
+
+    // A slot sweep found our pj::Call addressing a foreign slot (Call::lookup()
+    // rewrote it). Point it back at the own slot while that slot still carries
+    // us; otherwise reap() does it right before deletion.
+    void restore_slot() {
+        if (own_slot_ == PJSUA_INVALID_ID || getId() == own_slot_) return;
+        if (pjsua_call_get_user_data(own_slot_) == static_cast<pj::Call*>(this)) {
+            pj::Call::lookup(own_slot_);  // sets id back: user data matches, no child call
+        }
+    }
+
+    // reap(), own slot idle: make ~pj::Call touch the own slot only.
+    void restore_slot_for_delete() {
+        if (own_slot_ == PJSUA_INVALID_ID || getId() == PJSUA_INVALID_ID || getId() == own_slot_) return;
+        pjsua_call_set_user_data(own_slot_, static_cast<pj::Call*>(this));
+        pj::Call::lookup(own_slot_);
+        pjsua_call_set_user_data(own_slot_, nullptr);
+    }
+
+    // Received DTMF admission (engine thread).
+    bool admit_dtmf() {
+        if (dtmf_limiter_.admit(DtmfLimiter::Clock::now())) return true;
+        note_dtmf_dropped(1);
+        return false;
+    }
+
+    void note_dtmf_dropped(uint64_t n) {
+        if (n == 0) return;
+        dtmf_dropped_ += n;
+        if (!dtmf_flood_warned_) {
+            dtmf_flood_warned_ = true;
+            log::warn("call " + std::to_string(id_) + ": received DTMF flood, dropping digits (limit " +
+                      std::to_string(static_cast<int>(DtmfLimiter::kPerSecond)) + "/s, burst " +
+                      std::to_string(static_cast<int>(DtmfLimiter::kBurst)) + ")");
+        }
+    }
 
     dg_call_id id() const { return id_; }
     dg_account_id account_id() const { return account_id_; }
@@ -150,9 +330,13 @@ public:
         return DG_OK;
     }
 
+    // The skip test uses the negotiated media state, not the last request: a
+    // hold/resume re-INVITE that is answered with 491/488/... leaves the media
+    // (and PJSUA's own local_hold flag) as it was, so the next request must go
+    // out again (REVIEW-001 R13).
     dg_status do_set_hold(bool hold) {
         if (last_state_ != DG_CALL_ACTIVE) return fail(DG_ERR_INVALID_STATE, "call is not active");
-        if (hold == local_hold_) return DG_OK;
+        if (hold == (media_state_ == DG_MEDIA_LOCAL_HOLD)) return DG_OK;
         pj::CallOpParam prm(true);
         if (hold) {
             setHold(prm);
@@ -160,7 +344,6 @@ public:
             prm.opt.flag = PJSUA_CALL_UNHOLD;
             reinvite(prm);
         }
-        local_hold_ = hold;
         return DG_OK;
     }
 
@@ -227,21 +410,36 @@ public:
         guard_callback("onCallMediaState", [&] { update_media(); });
     }
 
-    // May run on a PJSIP media thread (RFC 4733 receive path, dispatched
-    // inline because mainThreadOnly = false): only post to the engine thread.
-    // id_ and engine_ are immutable after construction.
-    void onDtmfDigit(pj::OnDtmfDigitParam& prm) override {
-        if (prm.digit.empty()) return;
-        const char digit = prm.digit[0];
-        Engine* engine = &engine_;
-        const dg_call_id id = id_;
-        try {
-            engine->post_task([engine, id, digit] {
-                if (CallManager* calls = engine->calls()) calls->on_dtmf(id, digit);
-            });
-        } catch (...) {
-            log::error("call " + std::to_string(id) + ": could not queue DTMF digit");
-        }
+    // Received DTMF does not come through here: CallManager replaces PJSUA's
+    // on_dtmf_event (see deliver_media_dtmf()), so PJSUA2 never reaches this
+    // object from a media thread.
+
+    // In-dialog REFER (REVIEW-001 R1). PJSUA's default answers 202 and then
+    // dials the Refer-To URI itself with this object as the new call's user
+    // data. Until transfer exists (CORE-030 must give the new call its own
+    // object) every REFER is declined: pjsua_call.c on_call_transferred()
+    // sends any code >= 300 as the final REFER response via pjsip_dlg_respond()
+    // and returns before creating a subscription or calling
+    // pjsua_call_make_call(), and Endpoint::on_call_transfer_request2() only
+    // looks at newCall for codes < 300.
+    void onCallTransferRequest(pj::OnCallTransferRequestParam& prm) override {
+        prm.statusCode = PJSIP_SC_DECLINE;  // 603
+        prm.newCall = nullptr;
+        log::warn("call " + std::to_string(id_) + ": REFER declined (603), call transfer is not supported");
+    }
+
+    // INVITE with Replaces aimed at this call (REVIEW-001 R2). PJSUA's default
+    // (200) answers the new INVITE automatically, shares this object with it
+    // and hangs this call up. pjsua_call.c on_incoming_call(): a st_code >= 300
+    // is sent as the final response to the new INVITE and the function returns
+    // before user data is copied or the INVITE session is created. prm.reason is
+    // deliberately left at its 2-character default: PJSUA then uses the
+    // standard status text, whereas a longer reason would be passed to PJSUA as
+    // a pointer into PJSUA2's temporary parameter object.
+    void onCallReplaceRequest(pj::OnCallReplaceRequestParam& prm) override {
+        prm.statusCode = PJSIP_SC_DECLINE;  // 603
+        prm.newCall = nullptr;
+        log::warn("call " + std::to_string(id_) + ": INVITE with Replaces declined (603), not supported");
     }
 
 private:
@@ -396,7 +594,11 @@ private:
     bool media_reported_ = false;
     MediaReport last_media_;
     bool muted_ = false;
-    bool local_hold_ = false;
+
+    int own_slot_ = PJSUA_INVALID_ID;
+    DtmfLimiter dtmf_limiter_;
+    uint64_t dtmf_dropped_ = 0;
+    bool dtmf_flood_warned_ = false;
 };
 
 // ---- CallManager ----------------------------------------------------------------
@@ -406,17 +608,55 @@ CallManager::CallManager(Engine& engine) : engine_(engine) {
     engine_.accounts().set_incoming_call_handler(
         [this](dg_account_id account, int pjsua_call_id) { on_incoming(account, pjsua_call_id); });
     engine_.accounts().set_removal_handler([this](dg_account_id account) { on_account_removed(account); });
+
+    // Received DTMF (R15): no call exists yet, so no stream and no media
+    // thread reads the callback pointer while it changes. Streams created
+    // later install pjsua_aud.c's dtmf_event_callback because on_dtmf_event is
+    // non-NULL, and that function reads the pointer on every digit.
+    for (DtmfSlot& s : g_dtmf_slots) {
+        s.call.store(DG_INVALID_ID, std::memory_order_relaxed);
+        s.queued.store(0, std::memory_order_relaxed);
+        s.dropped.store(0, std::memory_order_relaxed);
+    }
+    g_dtmf_engine.store(&engine_, std::memory_order_release);
+    pjsua_get_var()->ua_cfg.cb.on_dtmf_event = &on_media_dtmf_event;
 }
 
 CallManager::~CallManager() {
     destroy_all();
     engine_.accounts().set_incoming_call_handler(nullptr);
     engine_.accounts().set_removal_handler(nullptr);
+    // The callback stays installed (PJSUA2's would reach freed objects); with
+    // no engine registered it drops everything until the next engine.
+    for (DtmfSlot& s : g_dtmf_slots) s.call.store(DG_INVALID_ID, std::memory_order_release);
 }
 
-SipCall* CallManager::find(dg_call_id id) {
+SipCall* CallManager::find(dg_call_id id) const {
     auto it = live_.find(id);
     return it == live_.end() ? nullptr : it->second.get();
+}
+
+SipCall* CallManager::owner_of(const void* user_data) const {
+    if (!user_data) return nullptr;
+    for (const auto& [id, call] : live_) {
+        if (static_cast<const pj::Call*>(call.get()) == user_data) return call.get();
+    }
+    for (const auto& call : graveyard_) {
+        if (static_cast<const pj::Call*>(call.get()) == user_data) return call.get();
+    }
+    return nullptr;
+}
+
+int CallManager::own_slot(dg_call_id id) const {
+    DG_ASSERT_ENGINE_THREAD();
+    const SipCall* call = find(id);
+    return call ? call->own_slot() : PJSUA_INVALID_ID;
+}
+
+int CallManager::pj_slot(dg_call_id id) const {
+    DG_ASSERT_ENGINE_THREAD();
+    const SipCall* call = find(id);
+    return call ? call->getId() : PJSUA_INVALID_ID;
 }
 
 dg_status CallManager::make(dg_account_id account, const char* destination, dg_call_id& out_id) {
@@ -432,6 +672,9 @@ dg_status CallManager::make(dg_account_id account, const char* destination, dg_c
     if (!has_sip_scheme(uri)) uri = "sip:" + uri + "@" + route->domain + transport_param(route->transport);
     if (pjsua_verify_sip_url(uri.c_str()) != PJ_SUCCESS) {
         return fail(DG_ERR_INVALID_ARG, "destination is not a valid SIP URI");
+    }
+    if (!parsed_uri_is_header_free(uri)) {
+        return fail(DG_ERR_INVALID_ARG, "destination URI must not carry URI headers");
     }
     if (live_.size() >= kMaxCalls) return fail(DG_ERR_LIMIT, "maximum number of calls reached");
 
@@ -452,6 +695,7 @@ dg_status CallManager::make(dg_account_id account, const char* destination, dg_c
             throw;
         }
     }
+    call.bind_slot(call.getId());  // slot allocated synchronously by pjsua_call_make_call()
     out_id = id;
     call.announce_outgoing();
     log::info("call " + std::to_string(id) + " placed on account " + std::to_string(account));
@@ -554,7 +798,9 @@ void CallManager::on_account_removed(dg_account_id account) noexcept {
 
 void CallManager::on_dtmf(dg_call_id id, char digit) {
     DG_ASSERT_ENGINE_THREAD();
-    if (!find(id)) return;  // ENDED already queued: nothing may follow it
+    SipCall* call = find(id);
+    if (!call) return;  // ENDED already queued: nothing may follow it
+    if (!call->admit_dtmf()) return;  // flood (R14): bounded event rate per call
     Event ev;
     ev.type = DG_EVENT_DTMF;
     ev.call_id = id;
@@ -565,6 +811,7 @@ void CallManager::on_dtmf(dg_call_id id, char digit) {
 void CallManager::retire(dg_call_id id) {
     auto it = live_.find(id);
     if (it == live_.end()) return;
+    it->second->unbind_dtmf();
     graveyard_.push_back(std::move(it->second));
     live_.erase(it);
 }
@@ -591,16 +838,79 @@ void CallManager::terminate(SipCall& call, int sip_status) noexcept {
     }
 }
 
+void CallManager::sweep_slots() noexcept {
+    // (a) Slots carrying one of our calls that are not its own slot: a call
+    // PJSUA created on our behalf (REFER / Replaces path PJSUA does not let us
+    // veto, e.g. while the target call is already hanging up). Detach first so
+    // no PJSUA2 callback reaches our object through that slot, then hang up.
+    const unsigned max_slots = pjsua_call_get_max_count();
+    for (unsigned i = 0; i < max_slots; ++i) {
+        const int slot = static_cast<int>(i);
+        SipCall* owner = owner_of(pjsua_call_get_user_data(slot));
+        if (!owner || owner->own_slot() == PJSUA_INVALID_ID || owner->own_slot() == slot) continue;
+        log::warn("PJSUA call slot " + std::to_string(slot) + " carries call " + std::to_string(owner->id()) +
+                  " (own slot " + std::to_string(owner->own_slot()) + "): detaching and hanging it up");
+        pjsua_call_set_user_data(slot, nullptr);
+        if (pjsua_call_hangup(slot, PJSIP_SC_DECLINE, nullptr, nullptr) != PJ_SUCCESS) {
+            log::warn("hanging up foreign call slot " + std::to_string(slot) + " failed");
+        }
+        try {
+            owner->restore_slot();
+        } catch (...) {
+            log::warn("call " + std::to_string(owner->id()) + ": could not restore its call slot");
+        }
+    }
+
+    // (b) Live calls whose own slot no longer carries them: PJSUA ended and
+    // reset the slot without onCallState (async media-init failure, R19).
+    std::vector<SipCall*> orphans;
+    for (auto& [id, call] : live_) {
+        const int slot = call->own_slot();
+        if (slot == PJSUA_INVALID_ID || call->ended()) continue;
+        if (pjsua_call_get_user_data(slot) != static_cast<pj::Call*>(call.get())) orphans.push_back(call.get());
+    }
+    for (SipCall* call : orphans) {
+        const dg_call_id id = call->id();
+        log::warn("call " + std::to_string(id) + ": the SIP stack released its slot without a final state, ending it");
+        try {
+            call->force_end("call ended by the SIP stack");
+        } catch (...) {
+            log::error("call " + std::to_string(id) + ": could not queue ENDED");
+            retire(id);
+        }
+    }
+
+    // Received DTMF digits dropped on the media thread (queue cap, R14).
+    for (auto& [id, call] : live_) {
+        if (DtmfSlot* s = dtmf_slot(call->own_slot())) {
+            const uint32_t n = s->dropped.exchange(0, std::memory_order_relaxed);
+            if (n > 0) {
+                try {
+                    call->note_dtmf_dropped(n);
+                } catch (...) {
+                }
+            }
+        }
+    }
+}
+
 void CallManager::reap() noexcept {
+    sweep_slots();
     for (auto it = graveyard_.begin(); it != graveyard_.end();) {
-        const int slot = (*it)->getId();
+        SipCall& call = **it;
+        const int slot = call.own_slot() != PJSUA_INVALID_ID ? call.own_slot() : call.getId();
         const bool idle = slot == PJSUA_INVALID_ID ||
                           (pjsua_call_get_user_data(slot) == nullptr && !pjsua_call_is_active(slot));
-        if (idle) {
-            it = graveyard_.erase(it);  // ~pj::Call: slot is idle, nothing else is touched
-        } else {
+        if (!idle) {
             ++it;
+            continue;
         }
+        try {
+            call.restore_slot_for_delete();
+        } catch (...) {
+            log::warn("call " + std::to_string(call.id()) + ": could not restore its call slot before deletion");
+        }
+        it = graveyard_.erase(it);  // ~pj::Call: own slot is idle, nothing else is touched
     }
 }
 

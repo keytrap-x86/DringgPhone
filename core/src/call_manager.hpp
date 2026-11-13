@@ -1,8 +1,7 @@
 // Call model: outgoing/incoming calls, state + media events, hold, mute, DTMF,
 // statistics. Engine-thread confined (threading-model.md rule 1): every member
-// function runs on the engine thread. The only exception is SipCall's DTMF
-// callback, which may fire on a PJSIP media thread and does nothing but
-// Engine::post_task (rule 8).
+// function runs on the engine thread. The only exception is the received-DTMF
+// path, which starts on a PJSIP media thread (see "Received DTMF" below).
 //
 // pj::Call lifetime scheme
 // ------------------------
@@ -15,17 +14,44 @@
 //  2. reap() deletes graveyard entries. It runs only at points outside every
 //     PJSUA2 callback: after each libHandleEvents slice / command batch
 //     (Engine::after_poll_slice) and at the start of make / incoming handling.
-//  3. An entry is deleted only when its PJSUA slot is idle (no user data and
+//  3. An entry is deleted only when its own PJSUA slot (the slot it was bound
+//     to, not whatever pj::Call::getId() says now) is idle (no user data and
 //     not active), so the destructor cannot clobber a newer call that reused
 //     the slot; otherwise it waits for a later reap(). destroy_all() (engine
 //     shutdown, after every call was hung up) deletes whatever remains.
+//
+// Slot sweep (REVIEW-001 R1/R2/R19)
+// ---------------------------------
+// PJSUA can (a) create a call slot that carries an existing call's pj::Call
+// as user data (REFER-initiated call, INVITE/Replaces -- both rejected by
+// SipCall, but PJSUA skips the application callbacks for a call that is
+// already hanging up), after which Call::lookup() rewrites that pj::Call's id;
+// and (b) end a call without any onCallState (async media-init failure:
+// reset_call() clears the slot). reap() first sweeps: (a) every PJSUA slot
+// whose user data is one of our calls but which is not that call's own slot is
+// detached (user data cleared) and hung up, and the call's id is restored;
+// (b) every live call whose own slot no longer carries it gets ENDED (once).
+//
+// Received DTMF (REVIEW-001 R14/R15)
+// ----------------------------------
+// PJSUA2's Endpoint::on_dtmf_event runs on the media thread and dereferences
+// the pj::Call (Call::lookup, onDtmfEvent, onDtmfDigit) with no lock against
+// the engine thread deleting it. CallManager replaces that PJSUA callback with
+// deliver_media_dtmf(), which reads only a static slot -> call-id table of
+// atomics and posts a task carrying plain values; no call object is reachable
+// from the media thread. Per slot at most kMaxQueuedDtmf digits may wait in
+// the command queue, and per call a token bucket (DtmfLimiter) bounds the
+// digits turned into events; the rest is dropped, counted, logged once (WARN).
 #pragma once
 
 #include <dringg/dringg.h>
 
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,14 +66,40 @@ class SipCall;
 inline constexpr std::size_t kMaxCalls = 4;
 inline constexpr std::size_t kMaxDestinationLength = 255;
 inline constexpr std::size_t kMaxDtmfDigits = 32;
+// Received DTMF digits per PJSUA slot that may be queued for the engine thread.
+inline constexpr uint32_t kMaxQueuedDtmf = 16;
 
 // Pure validation helpers (set the last error detail on failure).
 dg_status validate_call_destination(const char* destination);
 dg_status validate_dtmf_digits(const char* digits);
 
+// Token bucket for received DTMF digits of one call: a burst of kBurst digits,
+// refilled at kPerSecond digits per second (RFC 4733 senders, people and IVRs
+// stay far below; a flood does not). Engine-thread confined.
+class DtmfLimiter {
+public:
+    using Clock = std::chrono::steady_clock;
+    static constexpr double kBurst = 16.0;
+    static constexpr double kPerSecond = 20.0;
+
+    // True: deliver the digit. False: drop it (counted in dropped()).
+    bool admit(Clock::time_point now) noexcept;
+    uint64_t dropped() const noexcept { return dropped_; }
+
+private:
+    double tokens_ = kBurst;
+    std::optional<Clock::time_point> last_;
+    uint64_t dropped_ = 0;
+};
+
+// Media-thread entry of the received-DTMF path (installed as PJSUA's
+// on_dtmf_event, also called by tests from arbitrary threads). Touches only
+// atomics and Engine::post_task.
+void deliver_media_dtmf(int pjsua_call_id, char digit) noexcept;
+
 class CallManager {
 public:
-    explicit CallManager(Engine& engine);  // registers the account hooks
+    explicit CallManager(Engine& engine);  // registers the account hooks and the DTMF callback
     ~CallManager();                        // destroy_all(), unregisters the hooks
     CallManager(const CallManager&) = delete;
     CallManager& operator=(const CallManager&) = delete;
@@ -60,16 +112,22 @@ public:
     dg_status send_dtmf(dg_call_id id, const char* digits);
     dg_status get_stats(dg_call_id id, dg_call_stats& out);
 
-    // Deletes graveyard calls whose PJSUA slot is idle. Never call it from
-    // inside a PJSUA2 callback.
+    // Slot sweep (see above), then deletes graveyard calls whose own PJSUA
+    // slot is idle. Never call it from inside a PJSUA2 callback of a call.
     void reap() noexcept;
     // Shutdown step 1: hangs up every live call (ENDED events queued).
     void hangup_all() noexcept;
     // Shutdown step 2: ends anything left and deletes every pj::Call.
     void destroy_all() noexcept;
 
+    // Diagnostics / tests: the PJSUA slot a live call is bound to and the slot
+    // its pj::Call currently addresses (PJSUA_INVALID_ID if unknown).
+    int own_slot(dg_call_id id) const;
+    int pj_slot(dg_call_id id) const;
+
 private:
     friend class SipCall;
+    friend void deliver_media_dtmf(int, char) noexcept;
 
     void on_incoming(dg_account_id account, int pjsua_call_id);
     void on_account_removed(dg_account_id account) noexcept;
@@ -78,7 +136,9 @@ private:
     void retire(dg_call_id id);
     // Hangs up; if PJSUA refuses, ends the call locally so ENDED still fires.
     void terminate(SipCall& call, int sip_status) noexcept;
-    SipCall* find(dg_call_id id);
+    SipCall* find(dg_call_id id) const;
+    SipCall* owner_of(const void* user_data) const;
+    void sweep_slots() noexcept;
 
     Engine& engine_;
     std::map<dg_call_id, std::unique_ptr<SipCall>> live_;

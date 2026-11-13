@@ -19,6 +19,7 @@ add_executable(dringg_core_tests
   test_account_live.cpp
   test_call.cpp
   test_call_live.cpp
+  test_call_sipp.cpp
   test_engine.cpp
   test_events.cpp
   test_library.cpp
@@ -27,6 +28,9 @@ add_executable(dringg_core_tests
 )
 target_include_directories(dringg_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/core/src)
 target_link_libraries(dringg_core_tests PRIVATE dringg_core dringg_pjproject dringg_doctest Threads::Threads)
+# SIPp scenarios used by test_call_sipp.cpp (tests skip when sipp is not on PATH).
+target_compile_definitions(dringg_core_tests PRIVATE
+  DRINGG_SIPP_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/sipp")
 if(NOT MSVC)
   target_compile_options(dringg_core_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()

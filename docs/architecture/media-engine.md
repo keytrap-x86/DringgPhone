@@ -72,12 +72,34 @@ Platform split: the app owns session/route policy; the core opens the device thr
 
 ## 6. Device enumeration, selection, hot-plug
 
-| Capability | Design | ABI |
+Implemented by CORE-034 (`core/src/audio_devices.*`, `api_audio.cpp`).
+
+| Capability | Behaviour | ABI |
 |---|---|---|
-| Enumerate | `AudDevManager::enumDev2` copied out as id/name/direction/default flag | Planned, copy-out API |
-| Select capture/playback | By stable device identifier string, not PJSIP index (indices shift on hot-plug) | Planned |
-| Hot-plug | App/OS notifies (or core refreshes via `refreshDevs`) then core emits a devices-changed event; active call re-binds to the new device or the default | Planned event |
-| No device present | Call proceeds with null device or fails with `DG_ERR_MEDIA`; undecided (M-8) |
+| Enumerate | `AudDevManager::enumDev2` on the engine thread, cached; names/drivers sanitised to valid UTF-8 and truncated on a code-point boundary on copy-out. "Default" flags are what PJSIP itself opens for its default ids (`getDevInfo(-1/-2)`) | `dg_audio_device_count/get` |
+| Select capture/playback | By list index; the core remembers the selection as (name, driver, ordinal) and re-resolves it after every refresh. `DG_AUDIO_DEVICE_DEFAULT` (-1) follows the default. Both ids are validated, then applied with a single `pjsua_set_snd_dev2`; a failed apply changes nothing | `dg_audio_set_devices/get_devices` |
+| Refresh | `AudDevManager::refreshDevs` + re-enumeration; `DG_EVENT_AUDIO_DEVICES_CHANGED` only when the list (ids, names, channels, default flags) changed. A selected device that vanished falls back to the default (selection cleared) | `dg_audio_refresh_devices`, event |
+| No device present | Empty list; selecting the default is a no-op. PJSIP tries to open the sound device with the first call's media, so a failure surfaces on that call (M-8 stays open) | |
+| `null_audio = 1` | The real device list is still enumerated and selection is validated and remembered, but PJSUA is not touched: the null device stays in use | |
+
+Selection while a call is active: PJSUA closes the sound port and opens a new one on the new devices, then
+connects it to the conference bridge's master port (port 0) again (`open_snd_dev`, `pjsua_aud.c`). The call's
+conference slots and their connections (call <-> port 0, including the mute disconnect) belong to the bridge and are not
+touched, so the call survives with a short audio gap. If the open fails, the previous ids are restored best-effort
+and the call returns `DG_ERR_MEDIA`. When the sound device is closed (no call, or auto-closed) only the ids are
+updated; enumeration and selection never open the microphone.
+
+Hot-plug detection per backend (PJSIP 2.17, verified in the source under `pjmedia/src/pjmedia-audiodev`):
+
+| Backend | Can the core detect a change itself? |
+|---|---|
+| CoreAudio (macOS) | No. `coreaudio_dev.m` registers no `AudioObjectAddPropertyListener` and PJSIP 2.17 has no device observer API (PJSUA2 only has `AudDevErrorEvent` for stream failures). The list is re-read only by `refreshDevs`. macOS apps call `dg_audio_refresh_devices` from their own CoreAudio property listener (`kAudioHardwarePropertyDevices`, default input/output device) |
+| ALSA (Linux) | No. `alsa_factory_refresh` re-runs `snd_device_name_hint` on demand only; there is no udev/inotify watcher. Apps may poll `dg_audio_refresh_devices` (cheap) or watch `/dev/snd` |
+| iOS CoreAudio | `refresh` is a no-op (one fixed device); the route belongs to the app / AVAudioSession |
+| WASAPI / Android | Not verified here; assume no notification until validated |
+
+Quirk of PJSIP's CoreAudio list: it moves the default input/output devices to the front, so indices shift when the
+system default changes. This is why selections are remembered by (name, driver) and not by index.
 
 ## 7. Level meters
 

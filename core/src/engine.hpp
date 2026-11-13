@@ -23,6 +23,7 @@ class Endpoint;
 namespace dringg {
 
 class AccountManager;
+class AudioDevices;
 class CallManager;
 
 // Validated, owned copy of dg_engine_config.
@@ -83,6 +84,9 @@ public:
     // Engine-thread only (asserted). nullptr before start / during shutdown.
     CallManager* calls();
 
+    // Engine-thread only (asserted). nullptr before start / during shutdown.
+    AudioDevices* audio_devices();
+
     // PJSUA transport ids created by init_endpoint (-1 = none). Engine-thread
     // only; used to bind TCP/TLS accounts to their transport.
     int tcp_transport_id() const { return tcp_transport_id_; }
@@ -123,6 +127,7 @@ private:
     std::unique_ptr<pj::Endpoint> endpoint_;
     std::unique_ptr<AccountManager> accounts_;
     std::unique_ptr<CallManager> calls_;  // destroyed before accounts_
+    std::unique_ptr<AudioDevices> audio_devices_;  // after libStart, before libDestroy
     bool stop_requested_ = false;
     int tcp_transport_id_ = -1;
     int tls_transport_id_ = -1;

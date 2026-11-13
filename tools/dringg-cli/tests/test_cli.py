@@ -89,5 +89,46 @@ c.send("quit")
 c.wait(lambda o: o.get("cmd") == "quit")
 check(c.finish() == 0, "exit 0 after validation checks")
 
+# Audio devices (CORE-034) with the null audio device: no sound device is opened.
+c = Cli(exe, ["--null-audio"])
+c.q.get(timeout=15)
+r = c.cmd("devices")
+check(r["status"] == "DG_OK" and isinstance(r.get("devices"), list), "devices result: %r" % r)
+check(r.get("capture") == -1 and r.get("playback") == -1, "selection starts at default: %r" % r)
+devs = r["devices"]
+for i, d in enumerate(devs):
+    check(d["id"] == i and isinstance(d["name"], str) and isinstance(d["driver"], str), "device shape: %r" % d)
+    check(isinstance(d["default_input"], bool) and isinstance(d["default_output"], bool), "default flags: %r" % d)
+r = c.cmd("set-devices default default")
+check(r["status"] == "DG_OK", "set-devices default default: %r" % r)
+r = c.cmd("set-devices 99999 default")
+check(r["status"] == "DG_ERR_NOT_FOUND", "set-devices unknown id: %r" % r)
+r = c.cmd("set-devices -5 default")
+check(r["status"] == "CLI_ERROR", "set-devices negative id is a usage error: %r" % r)
+r = c.cmd("set-devices foo default")
+check(r["status"] == "CLI_ERROR", "set-devices junk: %r" % r)
+r = c.cmd("set-devices default")
+check(r["status"] == "CLI_ERROR", "set-devices arity: %r" % r)
+cap = next((d for d in devs if d["input_channels"] > 0), None)
+play = next((d for d in devs if d["output_channels"] > 0), None)
+if cap and play:
+    r = c.cmd("set-devices %d %d" % (cap["id"], play["id"]))
+    check(r["status"] == "DG_OK", "set-devices real ids: %r" % r)
+    r = c.cmd("devices")
+    check(r.get("capture") == cap["id"] and r.get("playback") == play["id"], "selection reported: %r" % r)
+r = c.cmd("refresh-devices")
+check(r["status"] == "DG_OK", "refresh-devices: %r" % r)
+r = c.cmd("devices extra")
+check(r["status"] == "CLI_ERROR", "devices takes no arguments: %r" % r)
+c.send("quit")
+c.wait(lambda o: o.get("cmd") == "quit")
+check(c.finish() == 0, "exit 0 after device commands")
+check(not any('"audio_devices_changed"' in l for l in c.lines), "no devices-changed event when nothing changed")
+for l in c.lines:
+    try:
+        json.loads(l)
+    except ValueError:
+        check(False, "stdout line not JSON: %r" % l)
+
 print("FAILED %d" % len(fails) if fails else "all cli checks passed")
 sys.exit(1 if fails else 0)

@@ -1,6 +1,7 @@
 #include "engine.hpp"
 
 #include "account_manager.hpp"
+#include "audio_devices.hpp"
 #include "call_manager.hpp"
 #include "error.hpp"
 #include "log.hpp"
@@ -54,6 +55,11 @@ AccountManager& Engine::accounts() {
 CallManager* Engine::calls() {
     DG_ASSERT_ENGINE_THREAD();
     return calls_.get();
+}
+
+AudioDevices* Engine::audio_devices() {
+    DG_ASSERT_ENGINE_THREAD();
+    return audio_devices_.get();
 }
 
 pj::Endpoint& Engine::endpoint() {
@@ -236,6 +242,7 @@ void Engine::init_endpoint() {
     endpoint_->libStart();
     accounts_ = std::make_unique<AccountManager>(*this);
     calls_ = std::make_unique<CallManager>(*this);
+    audio_devices_ = std::make_unique<AudioDevices>(*this);
     log::info("engine started (" + listening + ")");
 }
 
@@ -306,6 +313,7 @@ void Engine::shutdown_endpoint() noexcept {
         accounts_->destroy_all();  // before libDestroy: PJSUA2 accounts must not outlive the library
         accounts_.reset();
     }
+    audio_devices_.reset();
     waker_.close();
     try {
         endpoint_->libDestroy();

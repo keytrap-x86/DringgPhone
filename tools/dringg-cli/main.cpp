@@ -115,6 +115,9 @@ void DG_CALL on_event(const dg_event* e, void*) {
             j += "\"dtmf\",\"call_id\":" + std::to_string(e->call_id) + ",\"digit\":" +
                  jstr(std::string(1, e->dtmf_digit));
             break;
+        case DG_EVENT_AUDIO_DEVICES_CHANGED:
+            j += "\"audio_devices_changed\"";
+            break;
         default:
             j += "\"unknown\",\"type_code\":" + std::to_string(static_cast<int>(e->type));
     }
@@ -313,6 +316,51 @@ Result run(const std::vector<std::string>& t, bool& quit) {
                       ",\"rx_jitter_usec\":" + std::to_string(st.rx_jitter_usec) +
                       ",\"rtt_usec\":" + std::to_string(st.rtt_usec);
         return r;
+    }
+    if (c == "devices") {
+        if (!need(0)) return cli_err("usage: devices");
+        uint32_t count = 0;
+        dg_status s = dg_audio_device_count(g_engine, &count);
+        std::string arr = "[";
+        for (uint32_t i = 0; s == DG_OK && i < count; ++i) {
+            dg_audio_device d{};
+            d.struct_size = sizeof d;
+            s = dg_audio_device_get(g_engine, i, &d);
+            if (s != DG_OK) break;
+            if (i) arr += ',';
+            arr += "{\"id\":" + std::to_string(d.id) + ",\"name\":" + jstr(d.name) + ",\"driver\":" + jstr(d.driver) +
+                   ",\"input_channels\":" + std::to_string(d.input_channels) +
+                   ",\"output_channels\":" + std::to_string(d.output_channels) +
+                   ",\"default_input\":" + (d.is_default_input ? "true" : "false") +
+                   ",\"default_output\":" + (d.is_default_output ? "true" : "false") + "}";
+        }
+        arr += "]";
+        Result r = from_status(s);
+        if (s != DG_OK) return r;
+        int32_t cap = 0, play = 0;
+        s = dg_audio_get_devices(g_engine, &cap, &play);
+        r = from_status(s);
+        if (s == DG_OK) {
+            r.extra = ",\"devices\":" + arr + ",\"capture\":" + std::to_string(cap) +
+                      ",\"playback\":" + std::to_string(play);
+        }
+        return r;
+    }
+    if (c == "set-devices") {
+        if (!need(2)) return cli_err("usage: set-devices <capture_id|default> <playback_id|default>");
+        int32_t ids[2] = {DG_AUDIO_DEVICE_DEFAULT, DG_AUDIO_DEVICE_DEFAULT};
+        for (int i = 0; i < 2; ++i) {
+            const std::string& a = t[static_cast<size_t>(i) + 1];
+            if (a == "default") continue;
+            auto v = parse_int(a, 0, INT32_MAX);
+            if (!v) return cli_err("usage: set-devices <capture_id|default> <playback_id|default>");
+            ids[i] = static_cast<int32_t>(*v);
+        }
+        return from_status(dg_audio_set_devices(g_engine, ids[0], ids[1]));
+    }
+    if (c == "refresh-devices") {
+        if (!need(0)) return cli_err("usage: refresh-devices");
+        return from_status(dg_audio_refresh_devices(g_engine));
     }
     if (c == "network-changed") {
         if (!need(0)) return cli_err("usage: network-changed");

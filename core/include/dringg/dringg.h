@@ -109,7 +109,8 @@ typedef enum dg_event_type {
     DG_EVENT_REG_STATE = 1,    /* account_id, reg_state, sip_status, reason */
     DG_EVENT_CALL_STATE = 2,   /* account_id, call_id, call_state, direction, remote_uri, sip_status, reason */
     DG_EVENT_CALL_MEDIA = 3,   /* call_id, media_state, srtp_active, codec */
-    DG_EVENT_DTMF = 4          /* call_id, dtmf_digit */
+    DG_EVENT_DTMF = 4,         /* call_id, dtmf_digit */
+    DG_EVENT_AUDIO_DEVICES_CHANGED = 5 /* no payload: the device list or the effective devices changed */
 } dg_event_type;
 
 /*
@@ -257,6 +258,61 @@ DG_API dg_status DG_CALL dg_call_set_mute(dg_engine *engine, dg_call_id call, in
 /* digits: [0-9*#A-D]+, sent as RFC 4733 telephone-events. */
 DG_API dg_status DG_CALL dg_call_send_dtmf(dg_engine *engine, dg_call_id call, const char *digits);
 DG_API dg_status DG_CALL dg_call_get_stats(dg_engine *engine, dg_call_id call, dg_call_stats *out_stats);
+
+/* ---- audio devices ----------------------------------------------------- */
+
+/* Audio device ids are indices into the core's current device list. They are
+ * stable only until the next DG_EVENT_AUDIO_DEVICES_CHANGED event (or the next
+ * dg_audio_refresh_devices call that changed the list); after that, re-read the
+ * list. The core remembers a selection by (name, driver), not by id, and keeps
+ * the right device selected across list changes.
+ *
+ * Behaviour with null_audio = 1: every function below works (the list is the
+ * system's real device list, empty when there is none) and a selection is
+ * validated and remembered, but no sound device is opened: the null device
+ * stays in use. Enumeration and selection never open a microphone; PJSIP opens
+ * the sound device when the first call's media starts, so the OS
+ * microphone-permission prompt can only appear then. */
+#define DG_AUDIO_DEVICE_DEFAULT (-1) /* "follow the system default" in set/get_devices */
+
+typedef struct dg_audio_device {
+    uint32_t struct_size;
+    int32_t id;                 /* index, see above */
+    int32_t input_channels;     /* > 0 => usable as capture device */
+    int32_t output_channels;    /* > 0 => usable as playback device */
+    int32_t is_default_input;   /* 1 for the one device used when capture is DEFAULT */
+    int32_t is_default_output;  /* 1 for the one device used when playback is DEFAULT */
+    char name[128];             /* UTF-8, NUL-terminated; invalid bytes become U+FFFD; truncated on a code-point boundary */
+    char driver[32];            /* backend name, e.g. "CoreAudio", "ALSA"; same sanitising */
+} dg_audio_device;
+
+/* Number of devices in the core's cached list (taken at engine start and after
+ * each dg_audio_refresh_devices). */
+DG_API dg_status DG_CALL dg_audio_device_count(dg_engine *engine, uint32_t *out_count);
+/* Copies device `index` (0 <= index < count) into *out_device, honouring the
+ * caller's out_device->struct_size (at most that many bytes are written;
+ * struct_size itself is preserved). DG_ERR_NOT_FOUND when index is out of range. */
+DG_API dg_status DG_CALL dg_audio_device_get(dg_engine *engine, uint32_t index, dg_audio_device *out_device);
+/* Selects capture and playback device by id; DG_AUDIO_DEVICE_DEFAULT follows
+ * the system default (re-evaluated on refresh). Both ids are validated first
+ * and applied together; on failure nothing changes. A capture id must have
+ * input_channels > 0 and a playback id output_channels > 0 (DG_ERR_INVALID_ARG
+ * otherwise, as for ids below -1); ids >= count are DG_ERR_NOT_FOUND.
+ * Applies immediately: during an active call PJSIP closes and reopens the
+ * sound device (brief audio gap); the call's conference connections, mute and
+ * hold state are unaffected. A reopen failure returns DG_ERR_MEDIA. The
+ * selection lasts for the engine's lifetime. */
+DG_API dg_status DG_CALL dg_audio_set_devices(dg_engine *engine, int32_t capture_id, int32_t playback_id);
+/* The current selection: a device id, or DG_AUDIO_DEVICE_DEFAULT when following
+ * the default. Either out pointer may be NULL. */
+DG_API dg_status DG_CALL dg_audio_get_devices(dg_engine *engine, int32_t *out_capture_id, int32_t *out_playback_id);
+/* Re-enumerates the system's devices and re-resolves the selection. PJSIP 2.17
+ * has no device-change notification on any backend, so apps call this when the
+ * OS reports a change (it is cheap and may be called at any time). A selected
+ * device that disappeared falls back to DEFAULT. Emits
+ * DG_EVENT_AUDIO_DEVICES_CHANGED when the list or the effective devices
+ * changed, and not otherwise. */
+DG_API dg_status DG_CALL dg_audio_refresh_devices(dg_engine *engine);
 
 #ifdef __cplusplus
 }

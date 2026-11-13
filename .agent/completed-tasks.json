@@ -100,6 +100,12 @@
     "Linux audio (ALSA) not exercised - null device only"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "REVIEW-001",
+   "by": "opus (independent)",
+   "validated": "22 findings recorded in docs/reviews/REVIEW-001-core-slice.md; each mapped to FIX-001..003, CORE-014 or an accepted risk",
+   "date": "2026-11-13"
   }
  ]
 }

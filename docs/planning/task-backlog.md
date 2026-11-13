@@ -202,6 +202,18 @@ and the same for `asan`.
   agent_tier: 2
   estimated_complexity: medium
 
+- id: CORE-014
+  title: Asynchronous DNS resolution (REVIEW-001 R7)
+  milestone: M2
+  priority: high
+  dependencies: [CORE-002]
+  scope: [Append dns_servers to dg_engine_config, configure the PJSIP async resolver so SRV and A/AAAA lookups never block the engine thread, document how each platform obtains its DNS servers]
+  allowed_paths: [core/include/dringg/dringg.h, core/src/engine.*, core/src/api_engine.cpp, core/tests/test_engine.cpp, docs/architecture/sip-engine.md]
+  acceptance_criteria: [With a blackholed resolver dg_account_add returns within 50 ms and other commands still complete, SRV-based registration works against a test DNS server]
+  validation: [presets, integration]
+  agent_tier: 2
+  estimated_complexity: medium
+
 - id: CORE-020
   title: SQLite storage layer and migrations
   milestone: M2

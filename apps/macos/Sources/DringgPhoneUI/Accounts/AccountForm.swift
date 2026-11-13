@@ -1,0 +1,83 @@
+import Foundation
+
+/// Editable state and validation rules of the add/edit account sheet. Pure value type (tested).
+/// The core remains the authority on field syntax; only rules the UI must enforce truthfully live here.
+public struct AccountForm: Equatable, Sendable {
+    public enum Field: Hashable, Sendable { case username, domain, transport, srtp, expiry }
+    public struct Problem: Equatable, Sendable { public let field: Field; public let message: String }
+
+    public var displayName = ""
+    public var username = ""
+    public var domain = ""
+    public var authUsername = ""
+    public var outboundProxy = ""
+    public var transport: StoredTransport = .udp
+    public var srtp: StoredSRTP = .disabled
+    public var expiry = ""
+    public var allowInsecureSRTP = false
+    public var enabled = true
+    /// Typed password. Empty on edit means "keep the saved one". Never pre-filled.
+    public var password = ""
+
+    public let editingID: UUID?
+    public let hadPassword: Bool
+    public let tlsAvailable: Bool
+
+    public init(tlsAvailable: Bool) { editingID = nil; hadPassword = false; self.tlsAvailable = tlsAvailable }
+
+    public init(editing a: StoredAccount, tlsAvailable: Bool) {
+        editingID = a.id; hadPassword = a.hasPassword; self.tlsAvailable = tlsAvailable
+        displayName = a.displayName ?? ""; username = a.username; domain = a.domain
+        authUsername = a.authUsername ?? ""; outboundProxy = a.outboundProxy ?? ""
+        transport = a.transport; srtp = a.srtp
+        expiry = a.registrationExpirySeconds == 0 ? "" : String(a.registrationExpirySeconds)
+        allowInsecureSRTP = a.srtpAllowInsecureSignaling; enabled = a.enabled
+    }
+
+    public static let tlsUnavailableExplanation =
+        "TLS is unavailable: this build cannot load a trust store yet (CORE-013), and certificate verification is never switched off."
+    public static let insecureSRTPWarning =
+        "SRTP keys are sent in clear over unencrypted signalling, so anyone on the network path can read them."
+
+    public var isTransportSelectable: (StoredTransport) -> Bool { { $0 != .tls || tlsAvailable } }
+    /// SRTP optional/mandatory without TLS needs the explicit opt-in (the core refuses it otherwise).
+    public var srtpNeedsInsecureOptIn: Bool { srtp != .disabled && transport != .tls }
+
+    public var passwordPlaceholder: String { hadPassword ? "Leave blank to keep the saved password" : "Password (optional)" }
+
+    public var problems: [Problem] {
+        var p: [Problem] = []
+        if username.trimmed.isEmpty { p.append(.init(field: .username, message: "Enter the user name.")) }
+        if domain.trimmed.isEmpty { p.append(.init(field: .domain, message: "Enter the server (domain).")) }
+        if transport == .tls && !tlsAvailable { p.append(.init(field: .transport, message: Self.tlsUnavailableExplanation)) }
+        if srtpNeedsInsecureOptIn && !allowInsecureSRTP {
+            p.append(.init(field: .srtp, message: "SRTP without TLS needs \u{201C}Allow SRTP keys over unencrypted signalling\u{201D}, or set SRTP to Off."))
+        }
+        if parsedExpiry == nil { p.append(.init(field: .expiry, message: "Enter a whole number of seconds, or leave blank for the default.")) }
+        return p
+    }
+    public func problem(_ f: Field) -> String? { problems.first { $0.field == f }?.message }
+    public var canSave: Bool { problems.isEmpty }
+    /// The first reason Save is disabled, for a hint next to the button.
+    public var saveBlockedReason: String? { problems.first?.message }
+
+    /// nil = invalid. Blank = 0 (core default).
+    var parsedExpiry: UInt32? { expiry.trimmed.isEmpty ? 0 : UInt32(expiry.trimmed) }
+
+    /// Settings to persist/hand to the core. Strings are trimmed; the core validates the rest.
+    public func settings(id: UUID? = nil) -> StoredAccount {
+        StoredAccount(
+            id: id ?? editingID ?? UUID(),
+            displayName: displayName.trimmed.nilIfEmpty, username: username.trimmed, domain: domain.trimmed,
+            authUsername: authUsername.trimmed.nilIfEmpty, outboundProxy: outboundProxy.trimmed.nilIfEmpty,
+            transport: transport, srtp: srtp, registrationExpirySeconds: parsedExpiry ?? 0,
+            // Only meaningful (and only stored) when SRTP is on without TLS.
+            srtpAllowInsecureSignaling: srtpNeedsInsecureOptIn && allowInsecureSRTP,
+            enabled: enabled, hasPassword: hadPassword || !password.isEmpty)
+    }
+}
+
+extension String {
+    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+}

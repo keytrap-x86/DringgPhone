@@ -4,26 +4,68 @@ import SwiftUI
 public struct DringgPhoneApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store: AppStore
+    @State private var navigation = AppNavigation()
 
     public init() {
-        let store = AppStore(factory: EngineSetup.factory(EngineSetup.configuration()))
+        let configuration = EngineSetup.configuration()
+        let store = AppStore(factory: EngineSetup.factory(configuration),
+                             secrets: KeychainSecretStore(),
+                             repository: AccountRepository(directory: AccountRepository.defaultDirectory),
+                             tlsAvailable: configuration.enableTLS)
         _store = State(initialValue: store)
         AppDelegate.store = store
     }
 
     public var body: some Scene {
         Window("Dringg Phone", id: "main") {
-            RootView(store: store)
+            RootView(store: store, navigation: navigation)
                 .frame(minWidth: DGSize.minWindow.width, minHeight: DGSize.minWindow.height)
         }
         .defaultSize(DGSize.defaultWindow)
         .windowResizability(.contentMinSize)
+        .commands { PhoneCommands(store: store, navigation: navigation) }
         #if DEBUG
         .commands { DebugCommands() }
         #endif
         #if DEBUG
         Window("Design Gallery", id: "gallery") { DesignGallery() }
         #endif
+    }
+}
+
+/// Menu items carry the spec's keyboard shortcuts (section 11); macOS lists shortcuts in menus.
+struct PhoneCommands: Commands {
+    let store: AppStore
+    let navigation: AppNavigation
+
+    var body: some Commands {
+        let call = store.focusedCall
+        let actions = call.map { CallCardPresentation.make($0, accountTitle: nil).actions } ?? []
+        CommandMenu("Call") {
+            Button("Focus Dial Field") { navigation.focusDialField() }.keyboardShortcut("l", modifiers: .command)
+            Divider()
+            Button("Answer") { if let c = call { Task { await store.answer(c.id) } } }
+                .keyboardShortcut("a", modifiers: [.command, .shift]).disabled(!actions.contains(.answer))
+            Button("Hang Up / Decline") { if let c = call { Task { await store.hangUp(c.id) } } }
+                .keyboardShortcut("h", modifiers: [.command, .shift])
+                .disabled(!actions.contains(.hangUp) && !actions.contains(.decline))
+            Button("Mute / Unmute") { if let c = call { Task { await store.toggleMute(c.id) } } }
+                .keyboardShortcut("m", modifiers: [.command, .shift]).disabled(!actions.contains(.mute))
+            Button("Hold / Resume") { if let c = call { Task { await store.toggleHold(c.id) } } }
+                .keyboardShortcut("p", modifiers: [.command, .shift]).disabled(!actions.contains(.hold))
+            Button("Copy Remote URI") {
+                if let c = call, !c.remoteURI.isEmpty {
+                    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c.remoteURI, forType: .string)
+                }
+            }
+            .keyboardShortcut("c", modifiers: [.command, .shift]).disabled((call?.remoteURI ?? "").isEmpty)
+        }
+        CommandMenu("Go") {
+            // Cmd+4 is reserved by the spec for Settings, which does not exist yet; Accounts takes 3.
+            Button("Dial") { navigation.tab = .dial }.keyboardShortcut("1", modifiers: .command)
+            Button("Calls") { navigation.tab = .calls }.keyboardShortcut("2", modifiers: .command)
+            Button("Accounts") { navigation.tab = .accounts }.keyboardShortcut("3", modifiers: .command)
+        }
     }
 }
 

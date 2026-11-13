@@ -1,21 +1,92 @@
+import AppKit
 import DringgKit
 import SwiftUI
 
-/// Account status area (top), main content, status bar (bottom). Only shows what the store holds today.
+/// Account status area (top), incoming-call banners, main content for the selected tab, bottom navigation,
+/// status bar. Only sections that exist are shown.
 struct RootView: View {
     let store: AppStore
+    let navigation: AppNavigation
+    @State private var dialModel: DialPadModel
+
+    init(store: AppStore, navigation: AppNavigation) {
+        self.store = store; self.navigation = navigation
+        _dialModel = State(initialValue: DialPadModel(store: store))
+    }
 
     var body: some View {
+        let incoming = store.state.callList.filter { $0.state == .incoming }
         VStack(spacing: 0) {
             AccountStatusArea(accounts: store.state.accountList)
             Divider().overlay(Color.dg.borderSubtle)
-            MainContent(store: store)
+            if let error = store.lastError { ErrorBanner(error: error) { store.dismissError() } }
+            ForEach(incoming) { c in
+                IncomingCallBanner(call: c, accountTitle: store.accountTitle(for: c), store: store)
+                    .padding(.horizontal, DGSpace.s4).padding(.top, DGSpace.s3)
+            }
+            Group {
+                switch navigation.tab {
+                case .dial: DialView(store: store, model: dialModel, navigation: navigation)
+                case .calls: CallsView(store: store)
+                case .accounts: AccountsView(store: store)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider().overlay(Color.dg.borderSubtle)
+            BottomNavigation(navigation: navigation, liveCalls: store.state.calls.values.filter { !$0.isEnded }.count)
             Divider().overlay(Color.dg.borderSubtle)
             StatusBar(store: store)
         }
         .background(Color.dg.bg)
         .foregroundStyle(Color.dg.text)
+        // Digits, * and # send DTMF to the focused call when no text field has focus (spec section 11).
+        .focusable().focusEffectDisabled()
+        .onKeyPress(characters: CharacterSet(charactersIn: "0123456789*#")) { press in
+            guard let call = DialInput.dtmfTarget(store.focusedCall) else { return .ignored }
+            Task { await store.sendDTMF(press.characters, for: call) }
+            return .handled
+        }
+        .onChange(of: connectedCount) { old, new in if new > old { navigation.tab = .calls } }
+        .onChange(of: incoming.map(\.id)) { old, new in
+            guard new.count > old.count, let c = incoming.last else { return }
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                                 userInfo: [.announcement: "Incoming call from \(RemoteParty.name(from: c.remoteURI))",
+                                            .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
         .task { await store.start() }
+    }
+
+    /// Calls that are dialing or connected (not incoming, not ended).
+    private var connectedCount: Int {
+        store.state.calls.values.filter { $0.state != .incoming && $0.state != .ended && $0.state != .idle }.count
+    }
+}
+
+struct BottomNavigation: View {
+    let navigation: AppNavigation
+    let liveCalls: Int
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(AppTab.allCases.enumerated()), id: \.element) { _, tab in
+                let selected = navigation.tab == tab
+                Button { navigation.tab = tab } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: tab.symbol).font(.system(size: 15))
+                        Text(tab == .calls && liveCalls > 0 ? "Calls (\(liveCalls))" : tab.title).dgText(.caption)
+                    }
+                    .foregroundStyle(selected ? Color.dg.accent : Color.dg.textSecondary)
+                    .frame(maxWidth: .infinity, minHeight: DGSize.bottomNav)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.title)
+                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .background(Color.dg.surface)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Sections")
     }
 }
 
@@ -42,54 +113,6 @@ struct AccountStatusArea: View {
         .background(Color.dg.surface)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Accounts")
-    }
-}
-
-struct MainContent: View {
-    let store: AppStore
-
-    var body: some View {
-        let calls = store.state.callList
-        Group {
-            if let error = store.lastError {
-                VStack(spacing: DGSpace.s4) {
-                    ErrorBanner(error: error) { store.dismissError() }
-                    callsOrEmpty(calls)
-                }
-            } else {
-                callsOrEmpty(calls)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    @ViewBuilder private func callsOrEmpty(_ calls: [CallInfo]) -> some View {
-        if calls.isEmpty {
-            VStack(spacing: DGSpace.s2) {
-                Image(systemName: "phone").symbolRenderingMode(.hierarchical).font(.system(size: 28))
-                    .foregroundStyle(Color.dg.textSecondary).accessibilityHidden(true)
-                Text(store.state.accounts.isEmpty ? "No accounts" : "No calls").dgText(.title)
-                Text(store.state.accounts.isEmpty ? "Add an account to place and receive calls." : "Calls will appear here.")
-                    .dgText(.body).foregroundStyle(Color.dg.textSecondary).multilineTextAlignment(.center)
-            }
-            .padding(DGSpace.s4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            ScrollView {
-                VStack(spacing: DGSpace.s2) {
-                    ForEach(calls) { c in
-                        HStack {
-                            Text(c.remoteURI.isEmpty ? "Unknown" : c.remoteURI).dgText(.title).lineLimit(1)
-                            Spacer(minLength: DGSpace.s2)
-                            CallStateBadge(c.presentationInput)
-                        }
-                        .padding(DGSpace.s4)
-                        .dgElevation(.e1)
-                    }
-                }
-                .padding(DGSpace.s4)
-            }
-        }
     }
 }
 

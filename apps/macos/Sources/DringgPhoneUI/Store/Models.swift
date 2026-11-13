@@ -68,6 +68,21 @@ public struct CallInfo: Sendable, Hashable, Identifiable {
     }
 }
 
+/// A saved account (non-secret settings) and its link to the running engine.
+public struct AccountProfile: Sendable, Hashable, Identifiable {
+    public var settings: StoredAccount
+    /// nil while the account is not known to the engine (password required, engine error, engine not running).
+    public var engineID: AccountID?
+    /// The password was saved but the secret store has no usable item: the user must enter it again.
+    public var passwordRequired: Bool
+    /// Why the account could not be handed to the engine, if that failed.
+    public var engineError: String?
+    public var id: UUID { settings.id }
+    public init(settings: StoredAccount, engineID: AccountID? = nil, passwordRequired: Bool = false, engineError: String? = nil) {
+        self.settings = settings; self.engineID = engineID; self.passwordRequired = passwordRequired; self.engineError = engineError
+    }
+}
+
 public enum EngineStatus: Sendable, Equatable {
     case starting
     case running
@@ -76,7 +91,7 @@ public enum EngineStatus: Sendable, Equatable {
 }
 
 /// An error in a form the UI can show directly.
-public struct PresentableError: Sendable, Equatable, Identifiable {
+public struct PresentableError: Error, Sendable, Equatable, Identifiable {
     public let id: UUID
     public let title: String
     public let detail: String
@@ -116,6 +131,8 @@ public struct AppState: Sendable, Equatable {
     public var calls: [CallID: CallInfo] = [:]
     public var engine: EngineStatus = .starting
     public var lastError: PresentableError?
+    /// Saved accounts in creation order (MAC-004). Never holds passwords.
+    public var profiles: [AccountProfile] = []
     /// Accounts removed by the user; late registration events for them are ignored.
     var removedAccounts: Set<AccountID> = []
     var nextSequence = 0
@@ -123,6 +140,11 @@ public struct AppState: Sendable, Equatable {
 
     /// Accounts in id order (ids are assigned increasingly by the core).
     public var accountList: [AccountState] { accounts.values.sorted { $0.id.rawValue < $1.id.rawValue } }
+    /// Profiles that can place calls right now: known to the engine and registered.
+    public var dialableProfiles: [AccountProfile] {
+        profiles.filter { p in p.engineID.flatMap { accounts[$0]?.registration } == .registered }
+    }
+    public func registration(of profile: AccountProfile) -> AccountState? { profile.engineID.flatMap { accounts[$0] } }
     /// Calls in creation order.
     public var callList: [CallInfo] { calls.values.sorted { $0.sequence < $1.sequence } }
 

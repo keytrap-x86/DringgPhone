@@ -13,6 +13,14 @@ final class FakeEngine: EngineClient, @unchecked Sendable {
     var nextAccount = AccountID(rawValue: 1)
     var nextCall = CallID(rawValue: 10)
     var eventsBeforeReturn: [Event] = []
+    /// When true every addAccount returns a fresh id (1, 2, 3...).
+    var autoIncrement = false
+    /// Fails only addAccount (the core's validation errors).
+    var failAdd: DringgError?
+    /// How many addAccount calls fail (default: all while `failAdd` is set).
+    var failAddRemaining = Int.max
+    private var _configs: [AccountConfiguration] = []
+    var addedConfigs: [AccountConfiguration] { lock.lock(); defer { lock.unlock() }; return _configs }
 
     init() { (events, continuation) = AsyncStream<Event>.makeStream(of: Event.self, bufferingPolicy: .unbounded) }
 
@@ -22,10 +30,18 @@ final class FakeEngine: EngineClient, @unchecked Sendable {
     private func rec(_ s: String) throws { lock.lock(); _calls.append(s); lock.unlock(); if let f = failWith { throw f } }
 
     func addAccount(_ c: AccountConfiguration) throws -> AccountID {
-        lock.lock(); _lastConfig = c; lock.unlock()
+        lock.lock(); _lastConfig = c; _configs.append(c); lock.unlock()
         try rec("addAccount:\(c.username)@\(c.domain)")
+        lock.lock()
+        let shouldFail = failAdd != nil && failAddRemaining > 0
+        if shouldFail { failAddRemaining -= 1 }
+        lock.unlock()
+        if shouldFail, let f = failAdd { throw f }
         eventsBeforeReturn.forEach(send)
-        return nextAccount
+        lock.lock(); defer { lock.unlock() }
+        let id = nextAccount
+        if autoIncrement { nextAccount = AccountID(rawValue: id.rawValue + 1) }
+        return id
     }
     func removeAccount(_ id: AccountID) throws { try rec("removeAccount:\(id.rawValue)") }
     func setRegistered(_ r: Bool, for id: AccountID) throws { try rec("setRegistered:\(id.rawValue):\(r)") }

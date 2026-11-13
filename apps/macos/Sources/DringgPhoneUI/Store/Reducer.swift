@@ -71,6 +71,12 @@ extension AppState {
         removedAccounts.insert(id)
     }
 
+    /// Inserts or replaces a profile, keeping its position.
+    public mutating func profileUpserted(_ p: AccountProfile) {
+        if let i = profiles.firstIndex(where: { $0.id == p.id }) { profiles[i] = p } else { profiles.append(p) }
+    }
+    public mutating func profileRemoved(_ id: UUID) { profiles.removeAll { $0.id == id } }
+
     public mutating func setHoldRequested(_ id: CallID, _ on: Bool) { calls[id]?.holdRequested = on }
     public mutating func setMuteRequested(_ id: CallID, _ on: Bool) { calls[id]?.muteRequested = on }
     public mutating func dismissCall(_ id: CallID) { if calls[id]?.isEnded == true { calls[id] = nil } }

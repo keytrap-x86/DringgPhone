@@ -177,6 +177,22 @@
     "487 presented as normal end - confirm with design spec"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "MAC-004..006",
+   "by": "sonnet",
+   "validated": "orchestrator: swift build 0 compiler warnings; swift test 79/79 incl. 2 live tests (add account, register, dial, SRTP, DTMF, hold, hang up via the UI code paths); bundle.sh OK; no test data in the user's Keychain or Application Support",
+   "not_verified": [
+    "everything visual and interactive in the window",
+    "real microphone/speaker audio",
+    "Keychain prompts on re-signed builds"
+   ],
+   "follow_ups": [
+    "design-spec deviations listed in the agent report (stacked account form, missing shortcuts, no call-back/retry, no transfer/add-call)",
+    "core lacks update-account and a reject-with-status call",
+    "backlog allowed_paths for MAC-* point at the old apps/macos/DringgPhone/** layout"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

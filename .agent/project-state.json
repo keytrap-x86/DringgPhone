@@ -2,7 +2,7 @@
  "schema": 1,
  "project": "DringgPhone",
  "updated": "2026-11-13",
- "current_milestone": "M3 complete (core slice + review fixes); M6 started (Swift binding)",
+ "current_milestone": "M3 complete; M6 in progress (macOS app: accounts, dial pad, call card built; awaiting owner hands-on check)",
  "phase": "foundation + vertical slice",
  "abi_version": 1,
  "pins": {
@@ -25,7 +25,8 @@
   "Code-signing identities and store accounts (cost)",
   "Create a GitHub remote (needed before any CI result can be claimed)",
   "Minimum macOS/iOS version: dependencies currently target macOS 27 only; supporting older systems requires building OpenSSL/Opus/PJSIP from source with a deployment target",
-  "Token/cost budget for continued agent execution (none has been set)"
+  "Token/cost budget for continued agent execution (none has been set)",
+  "Screen Recording permission for the agent process, or owner-performed visual checks of GUI work"
  ],
  "platform_support_claims": {},
  "evidence": {
@@ -36,5 +37,17 @@
   "merged_main_after_review_fixes": "macOS arm64: dev/asan/tsan 85/85 with live tests, tests/integration 29/29. Linux aarch64 container: dev 85/85 and asan+LSan 85/85 (live tests skipped). 2026-11-13",
   "swift_binding_live_call": "bindings/swift swift test 9/9 incl. live echo call (2026-11-13)"
  },
- "vertical_slice": "core-level: register, outgoing call, incoming call, bidirectional RTP verified vs Asterisk 20 (UDP, null audio). Real sound device, TLS, SRTP not yet verified."
+ "vertical_slice": "core-level: register, outgoing call, incoming call, bidirectional RTP verified vs Asterisk 20 (UDP, null audio). Real sound device, TLS, SRTP not yet verified.",
+ "next_ready_tasks": [
+  "owner visual/audio check of the macOS app",
+  "CORE-013 trust store",
+  "CORE-014 async DNS",
+  "CORE-032 multi-call policy",
+  "CORE-034 audio devices",
+  "CORE-030 blind transfer",
+  "MAC-008 notifications",
+  "MAC-012 menu bar",
+  "sip-interoperability.md evidence update",
+  "fix MAC-* allowed_paths in backlog"
+ ]
 }

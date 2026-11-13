@@ -1,5 +1,6 @@
 // Engine lifecycle C ABI: create, destroy, network change.
 #include "api.hpp"
+#include "validate.hpp"
 
 #include <pjsua2.hpp>
 
@@ -34,6 +35,15 @@ dg_status validate(const dg_engine_config& c) {
     const int32_t level = abi_enum_value(c.log_level);
     if (level != 0 && (level < DG_LOG_ERROR || level > DG_LOG_TRACE)) {
         return fail(DG_ERR_INVALID_ARG, "config.log_level out of range");
+    }
+    if (c.user_agent && !validation::valid_user_agent(c.user_agent)) {
+        return fail(DG_ERR_INVALID_ARG, "config.user_agent too long (max 128) or contains control characters");
+    }
+    if (c.stun_server && !validation::valid_host_port(c.stun_server)) {
+        return fail(DG_ERR_INVALID_ARG, "config.stun_server must be host[:port]");
+    }
+    if (c.tls_ca_file && !validation::valid_path(c.tls_ca_file)) {
+        return fail(DG_ERR_INVALID_ARG, "config.tls_ca_file contains control characters");
     }
     return DG_OK;
 }

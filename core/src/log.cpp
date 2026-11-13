@@ -32,8 +32,8 @@ struct CallbackDepthGuard {
 
 constexpr std::string_view kRedacted = "<redacted>";
 constexpr std::string_view kAuthHeader = "authorization";
-constexpr std::array<std::string_view, 6> kSecretKeys = {"password", "passwd", "pwd",
-                                                         "secret",   "response", "ha1"};
+constexpr std::array<std::string_view, 10> kSecretKeys = {
+    "password", "passwd", "pwd", "secret", "response", "ha1", "nonce", "cnonce", "nextnonce", "opaque"};
 
 bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
 bool is_eol(char c) { return c == '\r' || c == '\n'; }
@@ -116,10 +116,62 @@ bool redact_key_value(std::string_view in, size_t i, std::string& out, size_t& n
     return false;
 }
 
+bool is_b64(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '+' || c == '/' || c == '='; }
+
+// SRTP master key material: SDES "inline:<b64>|lifetime|mki" and PJSIP's
+// "TX: <suite> key=<b64>" trace lines (transport_srtp.c).
+bool redact_srtp_key(std::string_view in, size_t i, std::string& out, size_t& next) {
+    size_t min_len = 0;
+    std::string_view tag;
+    if (starts_with_ci(in, i, "inline:")) {
+        tag = "inline:";
+        min_len = 1;
+    } else if (starts_with_ci(in, i, "key=")) {
+        tag = "key=";
+        min_len = 16;  // real keys are >= 28 chars; leaves "key=value" prose alone
+    } else {
+        return false;
+    }
+    size_t e = i + tag.size();
+    size_t b = e;
+    while (e < in.size() && is_b64(in[e])) ++e;
+    if (e - b < min_len) return false;
+    out.append(in.substr(i, tag.size()));
+    out += kRedacted;
+    next = e;
+    return true;
+}
+
+// "sip:user:password@host" / "sips:...": drops the password component.
+bool redact_uri_password(std::string_view in, size_t i, std::string& out, size_t& next) {
+    size_t scheme = starts_with_ci(in, i, "sips:") ? 5 : starts_with_ci(in, i, "sip:") ? 4 : 0;
+    if (scheme == 0) return false;
+    size_t colon = std::string_view::npos;
+    size_t j = i + scheme;
+    for (; j < in.size(); ++j) {
+        char c = in[j];
+        if (c == '@') break;
+        if (std::isspace(static_cast<unsigned char>(c)) != 0 || c == '<' || c == '>' || c == '"' ||
+            c == '\'' || c == '/' || c == '?') {
+            return false;
+        }
+        if (c == ':' && colon == std::string_view::npos) colon = j;
+    }
+    if (j >= in.size() || colon == std::string_view::npos) return false;
+    out.append(in.substr(i, colon + 1 - i));
+    out += kRedacted;
+    next = j;  // the '@' is copied by the main loop
+    return true;
+}
+
 class PjWriter final : public pj::LogWriter {
 public:
     void write(const pj::LogEntry& entry) override {
-        log::write(from_pj_level(entry.level), entry.msg);
+        // Called from PJSIP C code on any thread: nothing may escape.
+        try {
+            log::write(from_pj_level(entry.level), entry.msg);
+        } catch (...) {
+        }
     }
 };
 
@@ -141,24 +193,26 @@ bool enabled(dg_log_level level) {
     return static_cast<int>(level) <= g_level.load(std::memory_order_acquire);
 }
 
-void write(dg_log_level level, std::string_view message) {
+void write(dg_log_level level, std::string_view message) noexcept {
     if (!enabled(level)) return;
     Sink sink;
-    {
+    try {
         std::lock_guard<std::mutex> lock(g_sink_mutex);
         sink = g_sink;
+    } catch (...) {
+        return;
     }
     if (!sink.cb || level > sink.level) return;
 
-    std::string text = redact(message);
-    while (!text.empty() && is_eol(text.back())) text.pop_back();
+    try {  // allocation in redact()/string ops and the app's callback may throw
+        std::string text = redact(message);
+        while (!text.empty() && is_eol(text.back())) text.pop_back();
 
-    CallbackDepthGuard guard;
-    try {
+        CallbackDepthGuard guard;
         sink.cb(level, text.c_str(), sink.user_data);
     } catch (...) {
         // The sink itself failed; it cannot be used to report its own failure.
-        std::fputs("dringg: on_log callback threw an exception\n", stderr);
+        std::fputs("dringg: log sink failed with an exception\n", stderr);
     }
 }
 
@@ -171,7 +225,8 @@ std::string redact(std::string_view in) {
     while (i < in.size()) {
         size_t next = 0;
         bool boundary = i == 0 || !is_word(in[i - 1]);
-        if (boundary && (redact_auth_header(in, i, out, next) || redact_key_value(in, i, out, next))) {
+        if (boundary && (redact_auth_header(in, i, out, next) || redact_key_value(in, i, out, next) ||
+                          redact_srtp_key(in, i, out, next) || redact_uri_password(in, i, out, next))) {
             i = next;
             continue;
         }

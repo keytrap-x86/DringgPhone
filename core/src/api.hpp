@@ -18,13 +18,23 @@ template <class Fn>
 dg_status guard(Fn&& fn) noexcept {
     try {
         clear_last_error();
+        // The log callback runs synchronously on arbitrary core threads; any
+        // dg_* call from inside it could re-enter or deadlock (REVIEW-001 R10).
+        if (log::in_callback()) {
+            return fail(DG_ERR_INVALID_STATE, "dg_* functions must not be called from the log callback");
+        }
         return fn();
     } catch (...) {
-        std::string message;
-        dg_status status = map_exception(std::current_exception(), message);
-        set_last_error(message);
-        log::error("API call failed: " + message);
-        return status;
+        // Error reporting must itself never throw (allocation failure).
+        try {
+            std::string message;
+            dg_status status = map_exception(std::current_exception(), message);
+            set_last_error(message);
+            log::error("API call failed: " + message);
+            return status;
+        } catch (...) {
+            return DG_ERR_INTERNAL;
+        }
     }
 }
 
@@ -50,14 +60,25 @@ int32_t abi_enum_value(const E& value) {
     return raw;
 }
 
-// Reads a size-prefixed ABI struct: min(struct_size, sizeof(T)) bytes, the
-// rest zero-filled (native-interop.md). `src` must be non-NULL.
+// Reads a size-prefixed ABI struct: only whole fields below struct_size are
+// honoured, the rest is zero-filled (native-interop.md). `src` must be non-NULL.
+//
+// Mechanism: struct_size is clamped to sizeof(T) and rounded DOWN to a multiple
+// of alignof(T). Every ABI field is naturally aligned and at most alignof(T)
+// bytes wide, so no field can straddle such a boundary: a torn pointer is
+// impossible. This needs no per-struct field table, so appending fields
+// (append-only evolution rule) needs no change here. Cost: a caller whose
+// struct_size is not a multiple of alignof(T) loses its trailing sub-aligned
+// field(s); sizeof(any real version) is always a multiple, so honest callers
+// are unaffected. Sizes that cannot hold struct_size itself read nothing.
 template <class T>
 T read_sized(const T* src) {
     T out{};
     uint32_t size = 0;
     std::memcpy(&size, src, sizeof(size));
-    std::memcpy(&out, src, size < sizeof(T) ? size : sizeof(T));
+    size_t usable = size < sizeof(T) ? size : sizeof(T);
+    usable -= usable % alignof(T);
+    if (usable >= sizeof(uint32_t)) std::memcpy(&out, src, usable);
     return out;
 }
 

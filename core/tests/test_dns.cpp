@@ -1,0 +1,474 @@
+// CORE-014: asynchronous DNS (PJSIP resolver with SRV), REVIEW-001 R7.
+#include <doctest/doctest.h>
+
+#include "dns_config.hpp"
+#include "test_support.hpp"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cctype>
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+TEST_CASE("dns_servers parser") {
+    using dringg::dns::Server;
+    std::vector<Server> out;
+    std::string err;
+    SUBCASE("accepted forms") {
+        CHECK(dringg::dns::parse_servers("1.1.1.1", out, err));
+        CHECK(out == std::vector<Server>{{"1.1.1.1", 53}});
+        CHECK(dringg::dns::parse_servers("127.0.0.1:5353,[2606:4700:4700::1111]:53,[::1],::1", out, err));
+        CHECK(out == std::vector<Server>{{"127.0.0.1", 5353}, {"2606:4700:4700::1111", 53}, {"::1", 53}, {"::1", 53}});
+        CHECK(dringg::dns::describe(out) == "127.0.0.1:5353, [2606:4700:4700::1111]:53, [::1]:53, [::1]:53");
+    }
+}
+
+TEST_CASE("resolv.conf parsing") {
+    const char* text =
+        "# comment nameserver 9.9.9.9\n"
+        "domain example.org\n"
+        "search a.example b.example\n"
+        "nameserver 192.0.2.1\n"
+        "  nameserver\t2001:db8::53   # trailing comment\n"
+        "nameserver fe80::1%en0\n"          // scoped link-local: PJSIP cannot address it
+        "nameserver dns.example\n"          // not an IP literal
+        "nameserver 0.0.0.0\n"
+        "nameservers 192.0.2.99\n"
+        "nameserver 192.0.2.1\n"            // duplicate
+        "options ndots:2\r\n"
+        "nameserver 192.0.2.2\r\n"
+        "nameserver 192.0.2.3\n"
+        "nameserver 192.0.2.4\n";          // fifth usable entry: over the limit
+    const auto s = dringg::dns::parse_resolv_conf(text);
+    REQUIRE(s.size() == 4);
+    CHECK(s[0].ip == "192.0.2.1");
+    CHECK(s[1].ip == "2001:db8::53");
+    CHECK(s[2].ip == "192.0.2.2");
+    CHECK(s[3].ip == "192.0.2.3");
+    for (const auto& x : s) CHECK(x.port == 53);
+    CHECK(dringg::dns::parse_resolv_conf("").empty());
+}
+
+TEST_CASE("dg_engine_config.dns_servers validation table") {
+    const std::vector<const char*> bad = {
+        "", " 1.1.1.1", "1.1.1.1 ", "1.1.1.1, 8.8.8.8", "1.1.1.1,", ",1.1.1.1", "1.1.1.1,,8.8.8.8",
+        "dns.google", "localhost", "0.0.0.0", "0.0.0.0:53", "[::]", "::", "[::]:53",
+        "1.1.1.1:0", "1.1.1.1:65536", "1.1.1.1:", "1.1.1.1:abc", "1.1.1.1:+53", "1.1.1.1:53:53",
+        "[::1", "[::1]x", "[::1]:", "[1.2.3.4]", "1.2.3", "1.2.3.4.5", "256.1.1.1", "fe80::1%en0",
+        "[fe80::1%en0]", "1.1.1.1\n", "1.1.1.1\r\nVia: x", "1.1.1.1;8.8.8.8",
+        "1.1.1.1,1.1.1.2,1.1.1.3,1.1.1.4,1.1.1.5",
+    };
+    for (const char* v : bad) {
+        CAPTURE(v);
+        dg_engine_config c = dgtest::base_config();
+        c.dns_servers = v;
+        dg_engine* h = nullptr;
+        CHECK(dg_engine_create(&c, &h) == DG_ERR_INVALID_ARG);
+        CHECK(h == nullptr);
+        if (h) dg_engine_destroy(h);  // keep the one-engine slot free for the next entry
+        CHECK(std::string(dg_last_error_message()).find("dns_servers") != std::string::npos);
+    }
+    const std::vector<const char*> good = {
+        "1.1.1.1", "127.0.0.1:5353", "[::1]", "[::1]:53", "::1", "2001:db8::1",
+        "1.1.1.1,8.8.8.8,9.9.9.9,[2606:4700:4700::1111]:53",
+    };
+    for (const char* v : good) {
+        CAPTURE(v);
+        dgtest::LogCapture log;
+        dg_engine_config c = dgtest::base_config();
+        c.dns_servers = v;
+        c.on_log = &dgtest::LogCapture::callback;
+        c.log_user_data = &log;
+        dg_engine* h = nullptr;
+        REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+        bool logged = false;
+        for (const auto& l : log.snapshot()) logged |= l.find("DNS: asynchronous resolver with") != std::string::npos;
+        CHECK(logged);
+        CHECK(dg_engine_destroy(h) == DG_OK);
+    }
+}
+
+TEST_CASE("dns_servers = NULL discovers the system resolvers (macOS/Linux)") {
+    dgtest::LogCapture log;
+    dg_engine_config c = dgtest::base_config();
+    c.on_log = &dgtest::LogCapture::callback;
+    c.log_user_data = &log;
+    dg_engine* h = nullptr;
+    REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+    CHECK(dg_engine_handle_network_change(h) == DG_OK);  // re-reads the system resolvers
+    CHECK(dg_engine_destroy(h) == DG_OK);
+    std::string source;
+    const auto system = dringg::dns::discover_system(source);
+    MESSAGE("system resolvers: " << dringg::dns::describe(system) << " (" << source << ")");
+    bool async = false, warned = false;
+    for (const auto& l : log.snapshot()) {
+        async |= l.find("DNS: asynchronous resolver with") != std::string::npos;
+        warned |= l.find("BLOCKING getaddrinfo") != std::string::npos;
+    }
+    CHECK(async == !system.empty());
+    CHECK(warned == system.empty());
+}
+
+#if !defined(_WIN32)
+
+namespace {
+
+// A tiny authoritative DNS server on 127.0.0.1:<ephemeral> (UDP), enough for
+// PJSIP's resolver: SRV, A, AAAA; unknown names get NXDOMAIN, known names
+// without a record of the asked type an empty NOERROR. `silent` answers
+// nothing (a blackholed resolver).
+class DnsResponder {
+public:
+    struct Rr {
+        uint16_t type;
+        std::string rdata;
+    };
+
+    explicit DnsResponder(bool silent) : silent_(silent) {}
+    ~DnsResponder() { stop(); }
+    DnsResponder(const DnsResponder&) = delete;
+    DnsResponder& operator=(const DnsResponder&) = delete;
+
+    uint16_t port() const { return sock_.port; }
+
+    void add_a(const std::string& name, uint8_t a, uint8_t b, uint8_t c, uint8_t d) {
+        names_[name].push_back({1, std::string{static_cast<char>(a), static_cast<char>(b), static_cast<char>(c),
+                                               static_cast<char>(d)}});
+    }
+    void add_srv(const std::string& name, uint16_t port, const std::string& target) {
+        std::string rd;
+        put16(rd, 0);  // priority
+        put16(rd, 0);  // weight
+        put16(rd, port);
+        rd += encode_name(target);
+        names_[name].push_back({33, rd});
+    }
+    void add_name(const std::string& name) { names_[name]; }
+
+    void start() {
+        thread_ = std::thread([this] { loop(); });
+    }
+    void stop() {
+        stop_ = true;
+        if (thread_.joinable()) thread_.join();
+    }
+
+    std::vector<std::pair<std::string, uint16_t>> queries() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return queries_;
+    }
+    bool queried(const std::string& name, uint16_t type) {
+        for (const auto& q : queries()) {
+            if (q.first == name && q.second == type) return true;
+        }
+        return false;
+    }
+
+private:
+    static void put16(std::string& s, uint16_t v) {
+        s += static_cast<char>(v >> 8);
+        s += static_cast<char>(v & 0xff);
+    }
+    static std::string encode_name(const std::string& name) {
+        std::string out;
+        size_t start = 0;
+        while (start < name.size()) {
+            size_t dot = name.find('.', start);
+            if (dot == std::string::npos) dot = name.size();
+            out += static_cast<char>(dot - start);
+            out += name.substr(start, dot - start);
+            start = dot + 1;
+        }
+        out += '\0';
+        return out;
+    }
+
+    void loop() {
+        while (!stop_) {
+            pollfd p{sock_.fd, POLLIN, 0};
+            if (::poll(&p, 1, 20) <= 0) continue;
+            unsigned char buf[1500];
+            sockaddr_storage from{};
+            socklen_t from_len = sizeof(from);
+            const ssize_t n = ::recvfrom(sock_.fd, buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &from_len);
+            if (n < 12) continue;
+            std::string reply;
+            if (!answer(buf, static_cast<size_t>(n), reply) || silent_) continue;
+            (void)::sendto(sock_.fd, reply.data(), reply.size(), 0, reinterpret_cast<sockaddr*>(&from), from_len);
+        }
+    }
+
+    bool answer(const unsigned char* q, size_t n, std::string& out) {
+        // Question: labels from offset 12.
+        size_t pos = 12;
+        std::string name;
+        while (pos < n && q[pos] != 0) {
+            const size_t len = q[pos];
+            if (len > 63 || pos + 1 + len > n) return false;
+            if (!name.empty()) name += '.';
+            for (size_t i = 0; i < len; ++i) name += static_cast<char>(std::tolower(q[pos + 1 + i]));
+            pos += 1 + len;
+        }
+        if (pos + 5 > n) return false;
+        const size_t qend = pos + 5;
+        const uint16_t qtype = static_cast<uint16_t>((q[pos + 1] << 8) | q[pos + 2]);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            queries_.emplace_back(name, qtype);
+        }
+        auto it = names_.find(name);
+        std::vector<const Rr*> answers;
+        if (it != names_.end()) {
+            for (const auto& rr : it->second) {
+                if (rr.type == qtype) answers.push_back(&rr);
+            }
+        }
+        const uint16_t rcode = it == names_.end() ? 3 : 0;  // NXDOMAIN / NOERROR
+        out.assign(reinterpret_cast<const char*>(q), 2);    // id
+        put16(out, static_cast<uint16_t>(0x8400 | (q[2] & 0x01) << 8 | 0x0080 | rcode));  // QR, AA, RD echoed, RA
+        put16(out, 1);
+        put16(out, static_cast<uint16_t>(answers.size()));
+        put16(out, 0);
+        put16(out, 0);
+        out.append(reinterpret_cast<const char*>(q) + 12, qend - 12);
+        for (const Rr* rr : answers) {
+            put16(out, 0xC00C);  // name: pointer to the question
+            put16(out, rr->type);
+            put16(out, 1);       // IN
+            put16(out, 0);
+            put16(out, 60);      // TTL
+            put16(out, static_cast<uint16_t>(rr->rdata.size()));
+            out += rr->rdata;
+        }
+        return true;
+    }
+
+    dgtest::UdpSink sock_;
+    bool silent_;
+    std::atomic<bool> stop_{false};
+    std::thread thread_;
+    std::map<std::string, std::vector<Rr>> names_;  // written before start()
+    std::mutex mutex_;
+    std::vector<std::pair<std::string, uint16_t>> queries_;
+};
+
+constexpr uint16_t kTypeA = 1;
+constexpr uint16_t kTypeSrv = 33;
+
+std::string loopback(uint16_t port) { return "127.0.0.1:" + std::to_string(port); }
+
+} // namespace
+
+TEST_CASE("SRV lookup through the asynchronous resolver routes the REGISTER") {
+    dgtest::UdpSink registrar;  // the SRV target: a REGISTER datagram must land here
+    REQUIRE(registrar.fd >= 0);
+    DnsResponder dns(false);
+    REQUIRE(dns.port() != 0);
+    // No A record for example.test itself: the REGISTER can only reach the
+    // registrar's ephemeral port through the SRV record.
+    dns.add_name("example.test");
+    dns.add_srv("_sip._udp.example.test", registrar.port, "sip1.example.test");
+    dns.add_a("sip1.example.test", 127, 0, 0, 1);
+    dns.start();
+
+    dgtest::EventLog events;
+    dg_engine_config c = dgtest::base_config(&dgtest::EventLog::callback, &events);
+    const std::string servers = loopback(dns.port());
+    c.dns_servers = servers.c_str();
+    dg_engine* h = nullptr;
+    REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+    dg_account_config a = dgtest::account_config("alice", "example.test");
+    a.register_on_add = 1;
+    dg_account_id id = 0;
+    REQUIRE(dg_account_add(h, &a, &id) == DG_OK);
+
+    std::string datagram;
+    const bool arrived = registrar.wait_datagram(std::chrono::seconds(10), &datagram);
+    CHECK(dg_engine_destroy(h) == DG_OK);
+    dns.stop();
+    REQUIRE(arrived);
+    CHECK(datagram.rfind("REGISTER sip:example.test", 0) == 0);
+    CHECK(dns.queried("_sip._udp.example.test", kTypeSrv));
+    CHECK(dns.queried("sip1.example.test", kTypeA));
+}
+
+TEST_CASE("a blackholed resolver never blocks the engine thread (R7)") {
+    DnsResponder dns(true);  // bound, reads queries, never answers
+    REQUIRE(dns.port() != 0);
+    dns.start();
+
+    dgtest::EventLog events;
+    dg_engine_config c = dgtest::base_config(&dgtest::EventLog::callback, &events);
+    const std::string servers = loopback(dns.port());
+    c.dns_servers = servers.c_str();
+    dg_engine* h = nullptr;
+    REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+
+    using clock = std::chrono::steady_clock;
+    dg_account_config a = dgtest::account_config("alice", "blackhole.test");
+    a.register_on_add = 1;
+    dg_account_id id = 0;
+    const auto t0 = clock::now();
+    REQUIRE(dg_account_add(h, &a, &id) == DG_OK);
+    const auto add_ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - t0).count();
+    MESSAGE("dg_account_add with register_on_add returned after " << add_ms << " ms");
+    CHECK(add_ms < 100);
+
+    // While the lookup is outstanding, other commands keep completing promptly.
+    long long worst_ms = 0;
+    for (int i = 0; i < 20; ++i) {
+        dg_account_config other = dgtest::account_config("bob", "127.0.0.1:1");
+        dg_account_id other_id = 0;
+        const auto t1 = clock::now();
+        CHECK(dg_account_add(h, &other, &other_id) == DG_OK);
+        CHECK(dg_account_remove(h, other_id) == DG_OK);
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - t1).count();
+        worst_ms = std::max<long long>(worst_ms, ms);
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    MESSAGE("slowest concurrent add+remove: " << worst_ms << " ms");
+    CHECK(worst_ms < 100);
+    CHECK(dns.queried("_sip._udp.blackhole.test", kTypeSrv));  // the query did go to the blackhole
+
+    // PJSIP's resolver gives up (retransmissions exhausted) and the
+    // registration fails with an event - well after the add returned.
+    REQUIRE(events.wait_reg(id, DG_REG_FAILED, std::chrono::seconds(60)));
+    const auto fail_ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - t0).count();
+    MESSAGE("REG_FAILED after " << fail_ms << " ms");
+    CHECK(fail_ms > 1000);
+    for (const auto& e : events.snapshot()) {
+        if (e.type == DG_EVENT_REG_STATE && e.account_id == id) CHECK(e.reg_state != DG_REG_REGISTERED);
+    }
+    CHECK(dg_engine_destroy(h) == DG_OK);
+}
+
+// REVIEW-001 residual: account validation rejects a literal 0.0.0.0, but a
+// host name can still resolve to it. Before the transport-state guard in
+// engine.cpp the TLS case aborted the process (PJSUA2 TlsInfo::fromPj ->
+// pj_sockaddr_get_addr assertion on the failed connection's unset address).
+TEST_CASE("a host name resolving to 0.0.0.0 fails the registration instead of aborting") {
+    DnsResponder dns(false);
+    dns.add_a("zero.test", 0, 0, 0, 0);
+    dns.start();
+    // The abort needs a TLS server that completes the handshake with a
+    // certificate that fails verification (connecting to 0.0.0.0 reaches the
+    // local host): `openssl s_server` with a self-signed certificate.
+    uint16_t port = 0;
+    {
+        dgtest::TcpListener probe;
+        port = probe.port;
+    }
+    dgtest::TempDir dir;
+    const std::string openssl = dgtest::find_openssl();
+    std::string pid;
+    if (!openssl.empty() && !dir.path.empty()) {
+        const std::string o = "'" + openssl + "'", d = dir.path;
+        const std::string gen = o + " req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1"
+                                    " -subj /CN=localhost -keyout '" + d + "/k.pem' -out '" + d + "/c.pem' >/dev/null 2>&1";
+        const std::string run = "sleep 30 | " + o + " s_server -accept 127.0.0.1:" + std::to_string(port) + " -cert '" +
+                                d + "/c.pem' -key '" + d + "/k.pem' >/dev/null 2>&1 & echo $! >'" + d + "/pid'";
+        if (std::system(gen.c_str()) == 0 && std::system(run.c_str()) == 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(700));
+            std::ifstream f(d + "/pid");
+            std::getline(f, pid);
+        }
+    }
+    if (pid.empty()) MESSAGE("no OpenSSL 3 command line tool: only the connection-refused variant is exercised");
+    struct Kill {
+        std::string& pid;
+        ~Kill() {
+            if (!pid.empty() && std::system(("kill " + pid + " 2>/dev/null").c_str()) != 0) {
+                // already gone
+            }
+        }
+    } kill_server{pid};
+
+    dgtest::EventLog events;
+    dg_engine_config c = dgtest::base_config(&dgtest::EventLog::callback, &events);
+    const std::string servers = loopback(dns.port());
+    c.dns_servers = servers.c_str();
+    c.enable_tls = 1;
+    dg_engine* h = nullptr;
+    REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+    const std::string domain = "zero.test:" + std::to_string(port);
+    for (dg_transport t : {DG_TRANSPORT_UDP, DG_TRANSPORT_TCP, DG_TRANSPORT_TLS}) {
+        CAPTURE(t);
+        dg_account_config a = dgtest::account_config("alice", domain.c_str());
+        a.transport = t;
+        a.register_on_add = 1;
+        if (t == DG_TRANSPORT_UDP) a.reg_expiry_sec = 60;
+        dg_account_id id = 0;
+        REQUIRE(dg_account_add(h, &a, &id) == DG_OK);
+        if (t != DG_TRANSPORT_UDP) CHECK(events.wait_reg(id, DG_REG_FAILED, std::chrono::seconds(20)));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    CHECK(dns.queried("zero.test", kTypeA));
+    CHECK(dg_engine_destroy(h) == DG_OK);  // still alive
+}
+
+TEST_CASE("hosts entries and localhost bypass the DNS server") {
+    const auto hosts = dringg::dns::parse_hosts(
+        "# comment\n"
+        "127.0.0.1\tlocalhost\n"
+        "::1 localhost ip6-localhost\n"
+        "192.0.2.10  PBX.Example.Test pbx  # office PBX\n"
+        "192.0.2.11 pbx.example.test.\n"
+        "0.0.0.0 blocked.example\n"              // unspecified: ignored
+        "fe80::1%lo0 scoped.example\n"           // scoped: ignored
+        "2001:db8::5 v6only.example\n"
+        "not-an-ip name.example\n"
+        "192.0.2.12 bad/name.example\n");
+    auto find = [&](const std::string& n) -> const dringg::dns::HostEntry* {
+        for (const auto& h : hosts) {
+            if (h.name == n) return &h;
+        }
+        return nullptr;
+    };
+    REQUIRE(find("localhost"));
+    CHECK(find("localhost")->v4.size() == 1);
+    CHECK(find("localhost")->v6.size() == 1);
+    REQUIRE(find("pbx.example.test"));
+    CHECK(find("pbx.example.test")->v4.size() == 2);
+    CHECK(find("pbx"));
+    CHECK(find("ip6-localhost"));
+    CHECK(find("v6only.example"));
+    CHECK_FALSE(find("blocked.example"));
+    CHECK_FALSE(find("scoped.example"));
+    CHECK_FALSE(find("name.example"));
+    CHECK_FALSE(find("bad/name.example"));
+    const auto empty = dringg::dns::parse_hosts("");
+    REQUIRE(empty.size() == 1);  // localhost is always there
+    CHECK(empty[0].v4 == std::vector<std::array<unsigned char, 4>>{{127, 0, 0, 1}});
+
+    // End to end: "localhost" reaches a loopback registrar while the only DNS
+    // server is the test responder, which never sees a query for it.
+    dgtest::UdpSink registrar;
+    DnsResponder dns(false);
+    dns.start();
+    dg_engine_config c = dgtest::base_config();
+    const std::string servers = loopback(dns.port());
+    c.dns_servers = servers.c_str();
+    dg_engine* h = nullptr;
+    REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+    const std::string domain = "localhost:" + std::to_string(registrar.port);
+    dg_account_config a = dgtest::account_config("alice", domain.c_str());
+    a.register_on_add = 1;
+    dg_account_id id = 0;
+    REQUIRE(dg_account_add(h, &a, &id) == DG_OK);
+    std::string datagram;
+    CHECK(registrar.wait_datagram(std::chrono::seconds(5), &datagram));
+    CHECK(datagram.rfind("REGISTER sip:localhost", 0) == 0);
+    CHECK(dg_engine_destroy(h) == DG_OK);
+    for (const auto& q : dns.queries()) CHECK(q.first != "localhost");
+}
+
+#endif // !_WIN32

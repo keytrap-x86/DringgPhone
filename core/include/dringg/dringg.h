@@ -159,9 +159,11 @@ typedef struct dg_engine_config {
     uint16_t tcp_port;
     uint16_t tls_port;
     int32_t enable_tls;         /* create a TLS transport */
-    const char *tls_ca_file;    /* PEM bundle of trust anchors. NULL => none are loaded, so every
-                                 * verified TLS connection fails; apps must supply a bundle
-                                 * (platform trust-store loading is tracked as CORE-013). */
+    const char *tls_ca_file;    /* PEM file of trust anchors ("BEGIN CERTIFICATE" blocks; other PEM
+                                 * types are ignored), read once at engine creation. How it combines
+                                 * with the operating system's trust store: see tls_trust_mode.
+                                 * Given but unreadable / without a certificate => DG_ERR_INVALID_ARG
+                                 * (checked when enable_tls = 1 and verification is on). */
     const char *stun_server;    /* "host[:port]" or NULL */
     int32_t null_audio;         /* 1 => no sound device (tests, headless) */
     /* TLS server certificates are verified (chain + host name) by default.
@@ -169,7 +171,43 @@ typedef struct dg_engine_config {
      * must surface this state prominently. PJSIP verifies per transport, so
      * this cannot be a per-account option. */
     int32_t tls_insecure_skip_verify;
+    /* Trust anchors for TLS server verification (enum dg_tls_trust; 0 for callers built against an
+     * older, smaller struct). Read at engine creation only when enable_tls = 1 and verification is on. */
+    int32_t tls_trust_mode;
+    /* DNS servers for the asynchronous SIP resolver (RFC 3263 SRV, then A/AAAA; no NAPTR):
+     * 1..4 comma-separated IP literals with optional port, e.g. "192.0.2.53,[2001:db8::53]:5353".
+     * No host names, no whitespace, no 0.0.0.0 / [::]; anything else => DG_ERR_INVALID_ARG.
+     * NULL => the core reads the system resolvers itself where it can (macOS and Linux:
+     * /etc/resolv.conf; NOT Windows, Android, iOS) and re-reads them on
+     * dg_engine_handle_network_change. If no server is known, a WARN is logged and PJSIP falls back
+     * to a BLOCKING getaddrinfo() on the engine thread (every API call can then stall for the
+     * duration of a DNS lookup, and SRV records are not used). Android and iOS apps must pass the
+     * active network's DNS servers here; an explicit list is kept as-is across network changes
+     * (re-create the engine to change it). */
+    const char *dns_servers;
 } dg_engine_config;
+
+/* dg_engine_config.tls_trust_mode */
+typedef enum dg_tls_trust {
+    /* The operating system's trust store, plus the certificates of tls_ca_file if given
+     * (additional anchors, e.g. a private CA).
+     *  - macOS: system roots and the user/admin/system Keychain trust settings for SSL (an explicit
+     *    "Never Trust" removes a root; a user/admin "Always Trust" adds one, unless it is
+     *    restricted to a host name or key usage). NOT honoured: Apple-specific root policies outside
+     *    trust settings (date-constrained distrust, Certificate Transparency) and anchors that a
+     *    configuration profile installs without trust settings.
+     *  - Linux: $SSL_CERT_FILE / $SSL_CERT_DIR, else the distribution bundle
+     *    (/etc/ssl/certs/ca-certificates.crt, /etc/pki/tls/certs/ca-bundle.crt, ...), else the
+     *    /etc/ssl/certs directory. Read once, at engine creation.
+     *  - Windows, Android, iOS: not implemented; dg_engine_create with enable_tls = 1 returns
+     *    DG_ERR_INVALID_STATE (use DG_TLS_TRUST_FILE_ONLY).
+     * If no system anchor can be loaded and tls_ca_file is NULL, dg_engine_create with
+     * enable_tls = 1 fails (DG_ERR_INVALID_STATE) instead of creating a TLS transport that can
+     * never verify. Revocation (OCSP/CRL) is not checked in any mode. */
+    DG_TLS_TRUST_SYSTEM = 0,
+    /* Only the certificates of tls_ca_file (then required: NULL => DG_ERR_INVALID_ARG). */
+    DG_TLS_TRUST_FILE_ONLY = 1
+} dg_tls_trust;
 
 typedef struct dg_account_config {
     uint32_t struct_size;
@@ -223,7 +261,8 @@ DG_API dg_status DG_CALL dg_engine_create(const dg_engine_config *config, dg_eng
 DG_API dg_status DG_CALL dg_engine_destroy(dg_engine *engine);
 
 /* Tell the core the host's IP connectivity changed (interface up/down,
- * Wi-Fi <-> cellular). Triggers transport restart and re-registration. */
+ * Wi-Fi <-> cellular). Triggers transport restart and re-registration. With
+ * dns_servers = NULL the system resolvers are re-read first (see dns_servers). */
 DG_API dg_status DG_CALL dg_engine_handle_network_change(dg_engine *engine);
 
 /* ---- accounts --------------------------------------------------------- */

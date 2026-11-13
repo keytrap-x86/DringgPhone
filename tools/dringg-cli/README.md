@@ -4,7 +4,12 @@ Headless harness over the public C ABI (`dringg.h` only). One command per stdin 
 (whitespace-separated tokens), one JSON object per stdout line. Logs go to stderr only.
 
     dringg-cli [--null-audio] [--log-level N=2] [--udp-port N] [--tcp-port N]
-               [--tls] [--tls-port N] [--ca-file PATH] [--insecure-skip-verify] [--stun HOST]
+               [--tls] [--tls-port N] [--ca-file PATH] [--tls-trust system|file] [--insecure-skip-verify]
+               [--stun HOST] [--dns-servers IP[:PORT],...]
+
+`--tls-trust` (default `system`) selects `dg_engine_config.tls_trust_mode`: `system` verifies TLS servers
+against the operating system's trust store plus `--ca-file` if given; `file` trusts only `--ca-file`
+(required then). `--dns-servers` sets `dns_servers` (default: the core reads the system resolvers).
 
 Startup prints `{"type":"ready","abi":1,"version":"..."}`; engine creation failure prints
 `{"type":"fatal",...}` and exits 2. Quit/EOF exits 0.

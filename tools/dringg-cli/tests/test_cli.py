@@ -89,5 +89,27 @@ c.send("quit")
 c.wait(lambda o: o.get("cmd") == "quit")
 check(c.finish() == 0, "exit 0 after validation checks")
 
+# Trust mode (CORE-013) and DNS servers (CORE-014) options.
+def fatal_of(args):
+    c = Cli(exe, ["--null-audio", *args])
+    line = json.loads(c.q.get(timeout=15))
+    c.p.stdin.close()
+    return line, c.finish()
+
+
+line, rc = fatal_of(["--tls", "--tls-trust", "file"])
+check(line.get("type") == "fatal" and line.get("status") == "DG_ERR_INVALID_ARG" and rc == 2,
+      "--tls-trust file without --ca-file refused: %r rc=%r" % (line, rc))
+line, rc = fatal_of(["--tls", "--tls-trust", "system"])
+check(line.get("type") == "ready" and rc == 0, "--tls-trust system starts: %r rc=%r" % (line, rc))
+line, rc = fatal_of(["--dns-servers", "127.0.0.1:5353,[::1]"])
+check(line.get("type") == "ready" and rc == 0, "--dns-servers accepted: %r rc=%r" % (line, rc))
+for bad in ("0.0.0.0", "dns.google", ""):
+    line, rc = fatal_of(["--dns-servers", bad])
+    check(line.get("type") == "fatal" and line.get("status") == "DG_ERR_INVALID_ARG" and "dns_servers" in line.get("error", ""),
+          "--dns-servers %r refused: %r" % (bad, line))
+c = Cli(exe, ["--tls-trust", "bogus"])
+check(c.finish() == 64, "--tls-trust bogus is a usage error")
+
 print("FAILED %d" % len(fails) if fails else "all cli checks passed")
 sys.exit(1 if fails else 0)

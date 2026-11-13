@@ -1,10 +1,63 @@
 """IT-003: TLS certificate verification and SRTP against the real Asterisk server."""
 import os
+import socket
+import struct
+import threading
 import unittest
 
 import harness as h
 
 TLS_DOMAIN = "localhost:5061"   # server cert SAN: DNS:localhost, IP:127.0.0.1, IP:::1
+
+
+class StubDns:
+    """Minimal UDP DNS server on 127.0.0.1:<ephemeral>: A records from `names`, empty answers for
+    other types of known names, NXDOMAIN otherwise. Records (name, qtype) of every query."""
+
+    def __init__(self, names):
+        self.names = {k.lower(): v for k, v in names.items()}
+        self.queries = []
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.settimeout(0.2)
+        self.port = self.sock.getsockname()[1]
+        self._stop = False
+        self._t = threading.Thread(target=self._run, daemon=True)
+
+    def __enter__(self):
+        self._t.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop = True
+        self._t.join(2)
+        self.sock.close()
+
+    def _run(self):
+        while not self._stop:
+            try:
+                q, peer = self.sock.recvfrom(1500)
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            pos, labels = 12, []
+            while pos < len(q) and q[pos]:
+                n = q[pos]
+                labels.append(q[pos + 1:pos + 1 + n].decode("ascii", "replace"))
+                pos += 1 + n
+            if pos + 5 > len(q):
+                continue
+            qtype = struct.unpack("!H", q[pos + 1:pos + 3])[0]
+            name = ".".join(labels).lower()
+            self.queries.append((name, qtype))
+            known = name in self.names
+            ans = b""
+            if known and qtype == 1:
+                ans = struct.pack("!HHHIH", 0xC00C, 1, 1, 60, 4) + socket.inet_aton(self.names[name])
+            flags = 0x8180 | (0x0400 if known else 0x0003)
+            hdr = q[:2] + struct.pack("!HHHHH", flags, 1, 1 if ans else 0, 0, 0)
+            self.sock.sendto(hdr + q[12:pos + 5] + ans, peer)
 
 
 def reg_outcome(c, timeout=10):
@@ -47,10 +100,15 @@ class TlsVerification(h.ItCase):
         self.assert_rejected(c, ev)
 
     def test_tls_hostname_mismatch_is_rejected(self):
-        # 127.1 resolves to 127.0.0.1 (server reachable, chain valid under the test CA) but is
-        # neither a DNS nor an IP SAN of the certificate -> only a hostname check can reject it.
-        c, ev = self._try(["--tls", "--ca-file", h.CA_FILE], domain="127.1:5061")
-        self.assert_rejected(c, ev)
+        # mismatch.test resolves (via a stub DNS server, CORE-014 dns_servers) to 127.0.0.1: the
+        # server is reachable and the chain valid under the test CA, but the name is neither a DNS
+        # nor an IP SAN of the certificate -> only a hostname check can reject it. (The former
+        # "127.1" shorthand is not an IP literal for PJSIP's own resolver and now fails in DNS.)
+        with StubDns({"mismatch.test": "127.0.0.1"}) as dns:
+            c, ev = self._try(["--tls", "--ca-file", h.CA_FILE, "--dns-servers", "127.0.0.1:%d" % dns.port],
+                              domain="mismatch.test:5061")
+            self.assert_rejected(c, ev)
+            self.assertTrue2(c, ("mismatch.test", 1) in dns.queries, "stub DNS was not asked for mismatch.test")
 
     def test_tls_insecure_skip_verify_opt_out(self):
         c, ev = self._try(["--tls", "--insecure-skip-verify"])

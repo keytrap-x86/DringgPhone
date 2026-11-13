@@ -12,7 +12,9 @@ Implements `core/include/dringg/dringg.h` over PJSUA2. Threading rules: `docs/ar
 | `secure_zero.hpp` | `secure_zero()` / `secure_clear()` for credential hygiene |
 | `api_library.cpp` | `dg_abi_version`, `dg_version_string`, `dg_status_string`, `dg_last_error_message` |
 | `api_engine.cpp` | `dg_engine_create/destroy/handle_network_change`, one-engine-per-process slot |
-| `engine.hpp/.cpp` | `dringg::Engine`: engine thread, `pj::Endpoint`, `run_on_engine`, `post_task` (fire-and-forget, any thread), shutdown order (calls -> accounts), `DG_ASSERT_ENGINE_THREAD` |
+| `engine.hpp/.cpp` | `dringg::Engine`: engine thread, `pj::Endpoint`, `run_on_engine`, `post_task` (fire-and-forget, any thread), shutdown order (calls -> accounts), `DG_ASSERT_ENGINE_THREAD`, DNS resolver setup, TLS transport-state guard (0.0.0.0) |
+| `trust_store.hpp`, `trust_store_posix.cpp`, `trust_store_apple.cpp` | TLS trust anchors (CORE-013, ADR 0006): PEM normalisation through OpenSSL, Linux bundle discovery, macOS Keychain export with trust settings; built into one `CaBuf` bundle by `api_engine.cpp` |
+| `dns_config.hpp/.cpp` | DNS (CORE-014): `dns_servers` parser, `/etc/resolv.conf` and `/etc/hosts` readers; the engine installs them in PJSIP's async resolver (`Engine::install_dns/install_hosts/refresh_dns`) |
 | `poll_waker.hpp/.cpp` | Loopback socket in PJSIP's ioqueue so a posted command interrupts `libHandleEvents` |
 | `event_dispatcher.hpp/.cpp` | Event thread; `dringg::Event` (owned strings) -> `dg_event` |
 | `blocking_queue.hpp` | The MPSC queue used for commands and events |

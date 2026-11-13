@@ -20,14 +20,18 @@ add_executable(dringg_core_tests
   test_call.cpp
   test_call_live.cpp
   test_call_sipp.cpp
+  test_dns.cpp
   test_engine.cpp
   test_events.cpp
   test_library.cpp
   test_redaction.cpp
   test_run_on_engine.cpp
+  test_trust_store.cpp
 )
 target_include_directories(dringg_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/core/src)
 target_link_libraries(dringg_core_tests PRIVATE dringg_core dringg_pjproject dringg_doctest Threads::Threads)
+# test_trust_store.cpp decodes certificates with the OpenSSL that PJSIP links.
+target_include_directories(dringg_core_tests SYSTEM PRIVATE ${DRINGG_OPENSSL_INCLUDE_DIR})
 # SIPp scenarios used by test_call_sipp.cpp (tests skip when sipp is not on PATH).
 target_compile_definitions(dringg_core_tests PRIVATE
   DRINGG_SIPP_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/sipp")

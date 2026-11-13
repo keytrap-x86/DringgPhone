@@ -4,6 +4,7 @@
 
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 namespace dringg::validation {
@@ -24,6 +25,19 @@ inline bool valid_user_agent(std::string_view s, size_t max_len = 128) {
 
 // Paths: only embedded control characters are rejected (and an absurd length).
 inline bool valid_path(std::string_view s) { return s.size() <= 4096 && !has_control_chars(s); }
+
+// Decimal port 1..65535, digits only (no sign, no whitespace, at most 5 digits).
+inline bool parse_port(std::string_view s, uint16_t& out) {
+    if (s.empty() || s.size() > 5) return false;
+    unsigned value = 0;
+    for (char c : s) {
+        if (c < '0' || c > '9') return false;
+        value = value * 10 + static_cast<unsigned>(c - '0');
+    }
+    if (value == 0 || value > 65535) return false;
+    out = static_cast<uint16_t>(value);
+    return true;
+}
 
 // "host[:port]": host is a DNS name / IPv4 ([A-Za-z0-9.-], no empty labels at
 // the ends) or a bracketed IPv6 literal; port, when present, is 1..65535.
@@ -60,16 +74,8 @@ inline bool valid_host_port(std::string_view s) {
             if (std::isalnum(static_cast<unsigned char>(c)) == 0 && c != '-' && c != '.') return false;
         }
     }
-    if (have_port) {
-        if (port.empty() || port.size() > 5) return false;
-        unsigned value = 0;
-        for (char c : port) {
-            if (c < '0' || c > '9') return false;
-            value = value * 10 + static_cast<unsigned>(c - '0');
-        }
-        if (value == 0 || value > 65535) return false;
-    }
-    return true;
+    uint16_t ignored = 0;
+    return !have_port || parse_port(port, ignored);
 }
 
 } // namespace dringg::validation

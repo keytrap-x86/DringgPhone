@@ -8,12 +8,17 @@ set(DRINGG_CORE_SOURCES
   src/api_engine.cpp
   src/api_library.cpp
   src/call_manager.cpp
+  src/dns_config.cpp
   src/engine.cpp
   src/error.cpp
   src/event_dispatcher.cpp
   src/log.cpp
   src/poll_waker.cpp
+  src/trust_store_posix.cpp   # PEM handling (all platforms) + Linux system-store discovery
 )
+if(APPLE)
+  list(APPEND DRINGG_CORE_SOURCES src/trust_store_apple.cpp)  # Keychain trust-store export
+endif()
 
 add_library(dringg_core STATIC ${DRINGG_CORE_SOURCES})
 add_library(dringg::core ALIAS dringg_core)
@@ -24,6 +29,25 @@ target_include_directories(dringg_core
 target_compile_features(dringg_core PUBLIC cxx_std_20)
 target_compile_definitions(dringg_core PRIVATE DRINGG_VERSION_STRING="${PROJECT_VERSION}")
 target_link_libraries(dringg_core PRIVATE dringg_pjproject Threads::Threads)
+
+# The trust store uses the OpenSSL that PJSIP links (ADR 0006) to normalise PEM
+# bundles. Its headers sit next to the libcrypto found for PJSIP.
+set(_dg_openssl_hints "")
+if(DRINGG_LIB_crypto)
+  get_filename_component(_dg_crypto_dir "${DRINGG_LIB_crypto}" DIRECTORY)
+  list(APPEND _dg_openssl_hints "${_dg_crypto_dir}/../include")
+endif()
+if(DEFINED ENV{OPENSSL_ROOT_DIR})
+  list(APPEND _dg_openssl_hints "$ENV{OPENSSL_ROOT_DIR}/include")
+endif()
+find_path(DRINGG_OPENSSL_INCLUDE_DIR openssl/x509.h HINTS ${_dg_openssl_hints})
+if(NOT DRINGG_OPENSSL_INCLUDE_DIR)
+  message(FATAL_ERROR "OpenSSL headers (openssl/x509.h) not found; set OPENSSL_ROOT_DIR")
+endif()
+target_include_directories(dringg_core SYSTEM PRIVATE ${DRINGG_OPENSSL_INCLUDE_DIR})
+if(APPLE)
+  target_link_libraries(dringg_core PRIVATE "-framework Security" "-framework CoreFoundation")
+endif()
 
 if(MSVC)
   target_compile_options(dringg_core PRIVATE /W4)

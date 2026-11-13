@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "project": "DringgPhone",
+  "updated": "2026-11-13",
+  "current_milestone": "M0",
+  "phase": "foundation + vertical slice",
+  "abi_version": 1,
+  "pins": { "pjsip": "2.17" },
+  "environment": {
+    "host": "macOS 27 arm64",
+    "xcode": "27.2 via DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer (xcode-select points at CLT; changing it needs sudo)",
+    "docker": "Docker Desktop 29.x",
+    "dotnet": "10.0.404 (cannot build WinUI 3 on macOS)",
+    "android": "SDK present, NDK missing, JDK 21 only inside Android Studio",
+    "qt": "not installed",
+    "windows_host": "none"
+  },
+  "decisions": "docs/architecture/decisions/",
+  "open_owner_decisions": [
+    "ADR-0005: iOS App Store distribution of GPL PJSIP",
+    "ADR-0007: push gateway infrastructure for mobile background calls (paid infrastructure)",
+    "Windows build/test environment",
+    "Code-signing identities and store accounts (cost)",
+    "Create a GitHub remote (needed before any CI result can be claimed)"
+  ],
+  "platform_support_claims": {}
+}

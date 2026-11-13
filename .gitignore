@@ -1,0 +1,12 @@
+/build/
+/build-*/
+/.deps/
+/third_party/install/
+*.log
+.DS_Store
+.build/
+*.xcuserdata
+bin/
+obj/
+.gradle/
+local.properties

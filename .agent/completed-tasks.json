@@ -1,0 +1,3 @@
+{ "tasks": [
+  { "id": "BUILD-001", "by": "orchestrator", "validated": "scripts/build-pjsip.sh exit 0 on darwin-arm64; OpenSSL + Opus detected; sha256 recorded", "date": "2026-11-13" }
+] }

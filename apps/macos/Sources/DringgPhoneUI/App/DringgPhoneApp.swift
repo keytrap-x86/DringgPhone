@@ -6,25 +6,27 @@ public struct DringgPhoneApp: App {
     @State private var store: AppStore
     @State private var navigation: AppNavigation
     @State private var preferences: AppPreferences
+    @State private var audio: AudioDeviceModel
 
     public init() {
         let configuration = EngineSetup.configuration()
         let store = AppStore(factory: EngineSetup.factory(configuration),
                              secrets: KeychainSecretStore(),
-                             repository: AccountRepository(directory: AccountRepository.defaultDirectory),
-                             tlsAvailable: configuration.enableTLS)
+                             repository: AccountRepository(directory: AccountRepository.defaultDirectory))
         let navigation = AppNavigation()
         let preferences = AppPreferences()
+        let audio = AudioDeviceModel(store: store)
         _store = State(initialValue: store)
         _navigation = State(initialValue: navigation)
         _preferences = State(initialValue: preferences)
+        _audio = State(initialValue: audio)
         AppDelegate.store = store
-        AppDelegate.services = AppServices(store: store, navigation: navigation, preferences: preferences)
+        AppDelegate.services = AppServices(store: store, navigation: navigation, preferences: preferences, audio: audio)
     }
 
     public var body: some Scene {
         Window(WindowPresenter.mainWindowTitle, id: "main") {
-            RootView(store: store, navigation: navigation, preferences: preferences,
+            RootView(store: store, navigation: navigation, preferences: preferences, audio: audio,
                      notifier: AppDelegate.services?.notifier, windows: AppDelegate.services?.windows)
                 .frame(minWidth: DGSize.minWindow.width, minHeight: DGSize.minWindow.height)
         }

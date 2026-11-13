@@ -146,16 +146,23 @@
    "subagent_tokens": 99915,
    "attempts": 1,
    "accepted": true
+  },
+  "MAC-007/009/TLS": {
+   "model": "sonnet",
+   "subagent_tokens": 239468,
+   "attempts": 1,
+   "accepted": true,
+   "orchestrator_fixups": "README, bundle.sh path"
   }
  },
  "failed_task_units": 0,
  "retry_units": 0,
  "model_utilisation": {
-  "sonnet": 2040211,
+  "sonnet": 2279679,
   "opus": 1520665,
   "haiku": 67289
  },
- "actual_subagent_tokens_total": 3628165,
+ "actual_subagent_tokens_total": 3867633,
  "corrective_tokens": 571827,
  "failed_task_tokens": 0,
  "retry_tokens": 0

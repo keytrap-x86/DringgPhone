@@ -16,8 +16,17 @@ public final class AppStore {
     private let clock: @Sendable () -> Date
     private let secrets: any SecretStore
     private let repository: AccountRepository?
-    /// True only when the engine was created with TLS (a trust store was supplied). Never inferred from the UI.
-    public let tlsAvailable: Bool
+    /// What the created engine reported about TLS (system trust) or why it runs without it. Never inferred from the UI.
+    public private(set) var tlsStatus: TLSStatus = .unknown
+    public var tlsAvailable: Bool { tlsStatus.isAvailable }
+    /// Why TLS cannot be selected, nil when it can (or the engine has not started yet).
+    public var tlsUnavailableReason: String? {
+        switch tlsStatus {
+        case .unavailable(let r): r
+        case .unknown: "the phone engine has not started yet."
+        case .available: nil
+        }
+    }
     @ObservationIgnored private var client: (any EngineClient)?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var started = false
@@ -26,13 +35,11 @@ public final class AppStore {
 
     /// `repository` nil = accounts are not persisted (tests, previews).
     public init(factory: @escaping EngineFactory, clock: @escaping @Sendable () -> Date = { Date() },
-                secrets: any SecretStore = InMemorySecretStore(), repository: AccountRepository? = nil,
-                tlsAvailable: Bool = false) {
+                secrets: any SecretStore = InMemorySecretStore(), repository: AccountRepository? = nil) {
         self.factory = factory
         self.clock = clock
         self.secrets = secrets
         self.repository = repository
-        self.tlsAvailable = tlsAvailable
     }
 
     // MARK: derived state for views
@@ -41,6 +48,8 @@ public final class AppStore {
     public var calls: [CallID: CallInfo] { state.calls }
     public var engineStatus: EngineStatus { state.engine }
     public var focusedCall: CallInfo? { state.focusedCall }
+    /// The only call keypad tones may go to: the audio-focus call whose media is ACTIVE.
+    public var dtmfTarget: CallID? { DialInput.dtmfTarget(state.audioFocusCall) }
     public var lastError: PresentableError? { state.lastError }
 
     // MARK: lifecycle
@@ -58,8 +67,10 @@ public final class AppStore {
                 return
             }
             client = c
+            tlsStatus = c.tlsStatus
             state.engine = .running
-            Self.log.info("engine started")
+            Self.log.info("engine started, \(c.tlsStatus.logDescription, privacy: .public)")
+            onEngineStarted?()
             eventTask = Task { @MainActor [weak self] in
                 for await event in c.events {
                     guard let self else { return }
@@ -78,6 +89,7 @@ public final class AppStore {
     public func shutdown() async {
         guard !shutDown else { return }
         shutDown = true
+        onWillShutdown?()
         let c = client
         client = nil
         if let c { await Task.detached { c.shutdown() }.value }   // finishes `events`
@@ -95,6 +107,10 @@ public final class AppStore {
     /// Called after every event is folded in, with the previous and the new state (notifications, menu bar, dock).
     /// Set once at start-up by the app wiring; not part of the observable state.
     @ObservationIgnored public var onStateChange: (@MainActor (AppState, AppState) -> Void)?
+    /// Called on the main actor right after the engine was created (audio device setup) and right before it is shut down
+    /// (stop the CoreAudio listener). Set once by the app wiring.
+    @ObservationIgnored public var onEngineStarted: (@MainActor () -> Void)?
+    @ObservationIgnored public var onWillShutdown: (@MainActor () -> Void)?
 
     /// The Calls tab was viewed: missed calls are acknowledged (dock badge clears).
     public func clearMissedCalls() {
@@ -110,7 +126,7 @@ public final class AppStore {
     // MARK: intents
 
     /// Runs a blocking engine call off the main actor and returns its result (no global error).
-    private func performResult<T: Sendable>(_ action: String, _ work: @escaping @Sendable (any EngineClient) throws -> T) async -> Result<T, PresentableError> {
+    func performResult<T: Sendable>(_ action: String, _ work: @escaping @Sendable (any EngineClient) throws -> T) async -> Result<T, PresentableError> {
         guard let c = client else {
             return .failure(PresentableError(title: "\(action) failed", detail: "The phone engine is not running."))
         }
@@ -122,7 +138,7 @@ public final class AppStore {
     }
 
     /// Like `performResult`, but surfaces failures as `lastError`.
-    private func perform<T: Sendable>(_ action: String, _ work: @escaping @Sendable (any EngineClient) throws -> T) async -> T? {
+    func perform<T: Sendable>(_ action: String, _ work: @escaping @Sendable (any EngineClient) throws -> T) async -> T? {
         switch await performResult(action, work) {
         case .success(let v): return v
         case .failure(let e): state.lastError = e; return nil
@@ -169,8 +185,21 @@ public final class AppStore {
 
     public func toggleHold(_ id: CallID) async {
         guard let hold = state.calls[id].map({ !$0.isLocallyHeld }) else { return }
-        if await perform(hold ? "Hold" : "Resume", { try $0.setHold(hold, for: id) }) != nil {
-            state.setHoldRequested(id, hold)
+        if hold { await self.hold(id) } else { await switchTo(id) }
+    }
+
+    /// Puts an ACTIVE call on local hold. Nothing else is resumed (the core never does).
+    public func hold(_ id: CallID) async {
+        if await perform("Hold", { try $0.setHold(true, for: id) }) != nil { state.setHoldRequested(id, true) }
+    }
+
+    /// "Switch to this call": `setHold(false)` resumes it and makes it the focused call; the core then puts the other
+    /// ACTIVE calls on hold. The reducer follows the resulting media events; the focus is also moved here because
+    /// resuming a call whose media is already ACTIVE (automatic hold refused) may not produce an event.
+    public func switchTo(_ id: CallID) async {
+        if await perform("Switch call", { try $0.setHold(false, for: id) }) != nil {
+            state.setHoldRequested(id, false)
+            state.setAudioFocus(id)
         }
     }
 

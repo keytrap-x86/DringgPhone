@@ -38,12 +38,16 @@ final class PresentationTests: XCTestCase {
         XCTAssertNil(e.code)
     }
 
-    func testTLSOnlyEnabledWithCABundle() {
-        XCTAssertFalse(EngineSetup.configuration().enableTLS)
-        XCTAssertNil(EngineSetup.configuration().tlsCAFile)
-        let c = EngineSetup.configuration(caBundlePath: "/etc/ssl/cert.pem")
+    func testEngineConfigurationEnablesTLSWithSystemTrustAndNeverSkipsVerification() {
+        let c = EngineSetup.configuration()
         XCTAssertTrue(c.enableTLS)
+        XCTAssertEqual(c.tlsTrustMode, .system)
+        XCTAssertNil(c.tlsCAFile, "no user-facing custom CA")
         XCTAssertFalse(c.tlsInsecureSkipVerify)
-        XCTAssertFalse(EngineSetup.configuration(caBundlePath: "").enableTLS)
+        let t = EngineSetup.configuration(nullAudio: true, testTrustFile: "/tmp/ca.pem")
+        XCTAssertEqual(t.tlsCAFile, "/tmp/ca.pem"); XCTAssertTrue(t.nullAudio); XCTAssertFalse(t.tlsInsecureSkipVerify)
+        XCTAssertNil(EngineSetup.configuration(nullAudio: false, testTrustFile: "").tlsCAFile)
+        let f = EngineSetup.withoutTLS(t)
+        XCTAssertFalse(f.enableTLS); XCTAssertNil(f.tlsCAFile); XCTAssertFalse(f.tlsInsecureSkipVerify)
     }
 }

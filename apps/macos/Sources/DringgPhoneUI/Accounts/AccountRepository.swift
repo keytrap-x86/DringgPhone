@@ -5,6 +5,26 @@ public enum StoredTransport: String, Codable, Sendable, CaseIterable { case udp,
     public var transport: Transport { switch self { case .udp: .udp; case .tcp: .tcp; case .tls: .tls } }
     public var label: String { rawValue.uppercased() }
 }
+/// How the SIP signalling of an account is protected. Says nothing about the media (see the SRTP lock on a call).
+public struct SignallingSecurity: Equatable, Sendable {
+    public let isEncrypted: Bool
+    public let text: String
+    public let detail: String
+    public let symbol: String
+    public static func make(_ t: StoredTransport) -> SignallingSecurity {
+        switch t {
+        case .tls:
+            .init(isEncrypted: true, text: "Signalling: TLS",
+                  detail: "Call setup (SIP) is encrypted with TLS and the server certificate is verified. This says nothing about the audio: only SRTP protects that.",
+                  symbol: "network.badge.shield.half.filled")
+        case .udp, .tcp:
+            .init(isEncrypted: false, text: "Signalling: unencrypted",
+                  detail: "Call setup (SIP) is sent without encryption. This says nothing about the audio: only SRTP protects that.",
+                  symbol: "network")
+        }
+    }
+}
+
 public enum StoredSRTP: String, Codable, Sendable, CaseIterable { case disabled, optional, mandatory
     public var mode: SRTPMode { switch self { case .disabled: .disabled; case .optional: .optional; case .mandatory: .mandatory } }
     public var label: String { switch self { case .disabled: "Off"; case .optional: "Optional"; case .mandatory: "Mandatory" } }

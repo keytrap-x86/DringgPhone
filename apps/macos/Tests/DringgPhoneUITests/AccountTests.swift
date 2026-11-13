@@ -327,9 +327,37 @@ final class AccountFormTests: XCTestCase {
         XCTAssertFalse(f.isTransportSelectable(.tls)); XCTAssertTrue(f.isTransportSelectable(.udp)); XCTAssertTrue(f.isTransportSelectable(.tcp))
         f.transport = .tls
         XCTAssertFalse(f.canSave)
-        XCTAssertEqual(f.problem(.transport), AccountForm.tlsUnavailableExplanation)
-        XCTAssertTrue(AccountForm.tlsUnavailableExplanation.contains("CORE-013"))
+        XCTAssertEqual(f.problem(.transport), f.tlsUnavailableExplanation)
+        XCTAssertFalse(f.tlsUnavailableExplanation.contains("CORE-013"))
         XCTAssertTrue(valid(tls: true).isTransportSelectable(.tls))
+        var r = AccountForm(tlsAvailable: false, tlsUnavailableReason: "no system anchors could be loaded")
+        r.transport = .tls
+        XCTAssertTrue(r.tlsUnavailableExplanation.contains("no system anchors could be loaded"))
+        XCTAssertTrue(r.tlsUnavailableExplanation.contains("never switched off"))
+    }
+
+    func testTLSAccountSavesWithoutInsecureOptInEvenWithSRTP() {
+        var t = valid(tls: true); t.transport = .tls; t.srtp = .mandatory; t.allowInsecureSRTP = true
+        XCTAssertFalse(t.srtpNeedsInsecureOptIn, "the toggle is shown only for non-TLS + SRTP")
+        XCTAssertTrue(t.canSave)
+        let s = t.settings()
+        XCTAssertEqual(s.transport, .tls); XCTAssertEqual(s.srtp, .mandatory)
+        XCTAssertFalse(s.srtpAllowInsecureSignaling, "a stale opt-in is dropped when TLS is chosen")
+        XCTAssertFalse(s.configuration(password: nil).srtpAllowInsecureSignaling)
+    }
+
+    func testSignallingSecurityIsAboutSignallingOnly() {
+        let tls = SignallingSecurity.make(.tls)
+        XCTAssertTrue(tls.isEncrypted); XCTAssertEqual(tls.text, "Signalling: TLS")
+        for t in [StoredTransport.udp, .tcp] {
+            let s = SignallingSecurity.make(t)
+            XCTAssertFalse(s.isEncrypted); XCTAssertEqual(s.text, "Signalling: unencrypted")
+        }
+        for t in StoredTransport.allCases {
+            let d = SignallingSecurity.make(t).detail
+            XCTAssertTrue(d.contains("audio") && d.contains("SRTP"), "never implies media security")
+            XCTAssertFalse(SignallingSecurity.make(t).symbol.hasPrefix("lock"))
+        }
     }
 
     func testSRTPWithoutTLSNeedsExplicitOptIn() {

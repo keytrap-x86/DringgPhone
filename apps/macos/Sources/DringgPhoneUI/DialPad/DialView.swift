@@ -85,9 +85,16 @@ struct DialView: View {
                 .dgElevation(.e1)
 
                 if model.dtmfTarget != nil {
-                    Label("Keys are sent as tones to the current call" + (model.sentTones.isEmpty ? "" : ": \(model.sentTones)"),
-                          systemImage: "dot.radiowaves.right").dgText(.caption).foregroundStyle(Color.dg.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Picker("Pad keys", selection: $model.padMode) {
+                        Text("Send tones").tag(DialPadModel.PadMode.tones)
+                        Text("Dial a new call").tag(DialPadModel.PadMode.dial)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().accessibilityLabel("What the pad keys do")
+                    if model.padSendsTones {
+                        Label("Keys are sent as tones to the call on the speaker" + (model.sentTones.isEmpty ? "" : ": \(model.sentTones)"),
+                              systemImage: "dot.radiowaves.right").dgText(.caption).foregroundStyle(Color.dg.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
 
                 PadGrid(onKey: { k in Task { await model.press(k) } }, onLongPressZero: { model.longPressZero() })

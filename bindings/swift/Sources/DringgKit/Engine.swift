@@ -103,6 +103,8 @@ private let eventTrampoline: dg_event_cb = { eventPtr, userData in
     case 4:
         event = .dtmf(callID: CallID(rawValue: e.call_id),
                       digit: Character(UnicodeScalar(UInt8(bitPattern: e.dtmf_digit))))
+    case 5:
+        event = .audioDevicesChanged
     default:
         event = .unknown(type: type)
     }

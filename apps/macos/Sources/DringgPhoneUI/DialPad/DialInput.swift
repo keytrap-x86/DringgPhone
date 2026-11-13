@@ -37,15 +37,16 @@ public enum DialInput {
         new.count - old.count > 1 ? sanitisePaste(new) : new
     }
 
-    /// The call that pad keys should send DTMF to, if any: the focused call, connected, not on hold.
+    /// The call that pad keys should send DTMF to, if any: the audio-focus call, connected, media ACTIVE (the core
+    /// refuses tones otherwise), not on hold. Callers pass `AppState.audioFocusCall`, never another call.
     public static func dtmfTarget(_ focused: CallInfo?) -> CallID? {
-        guard let c = focused, c.state == .active, !c.isLocallyHeld, c.mediaState != .remoteHold else { return nil }
+        guard let c = focused, c.state == .active, c.mediaState == .active, !c.isLocallyHeld else { return nil }
         return c.id
     }
 
     /// Why the Call button is disabled, nil when a call can be placed.
     public static func callDisabledReason(engine: EngineStatus, hasAccounts: Bool, hasRegistered: Bool,
-                                          text: String, placing: Bool) -> String? {
+                                          text: String, placing: Bool, liveCalls: Int = 0) -> String? {
         switch engine {
         case .starting: return "The phone engine is starting."
         case .failed: return "The phone engine failed to start."
@@ -54,6 +55,7 @@ public enum DialInput {
         }
         if !hasAccounts { return "Add an account first." }
         if !hasRegistered { return "No account is registered." }
+        if liveCalls >= Engine.maxCalls { return "Maximum of \(Engine.maxCalls) calls reached. End a call first." }
         if destination(from: text).isEmpty { return "Enter a number or address." }
         if placing { return "Calling\u{2026}" }
         return nil

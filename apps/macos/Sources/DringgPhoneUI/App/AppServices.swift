@@ -10,15 +10,16 @@ public final class AppServices {
     let store: AppStore
     let navigation: AppNavigation
     let preferences: AppPreferences
+    let audio: AudioDeviceModel
     let windows = WindowPresenter()
     let notifier: CallNotifier
     private(set) var menuBar: MenuBarController?
     private var notificationDelegate: NotificationDelegate?
     private var started = false
 
-    init(store: AppStore, navigation: AppNavigation, preferences: AppPreferences,
+    init(store: AppStore, navigation: AppNavigation, preferences: AppPreferences, audio: AudioDeviceModel,
          center: any NotificationCenterProtocol = makeDefaultNotificationCenter()) {
-        self.store = store; self.navigation = navigation; self.preferences = preferences
+        self.store = store; self.navigation = navigation; self.preferences = preferences; self.audio = audio
         var route: (@MainActor (NotificationAction) -> Void)?
         notifier = CallNotifier(center: center) { route?($0) }
         route = { [unowned self] in self.route($0) }
@@ -51,6 +52,9 @@ public final class AppServices {
         self.menuBar = menuBar
         menuBar.start()
         store.onStateChange = { [weak self] old, new in self?.stateDidChange(old, new) }
+        store.onEngineStarted = { [audio] in audio.engineStarted() }
+        store.onWillShutdown = { [audio] in audio.willShutdown() }
+        if store.state.engine == .running { audio.engineStarted() }   // the engine won the race with this setup
         notifier.refreshAuthorization()
         applyDockBadge(store.state)
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -62,6 +66,7 @@ public final class AppServices {
     private func stateDidChange(_ old: AppState, _ new: AppState) {
         notifier.stateDidChange(from: old, to: new) { [store] in store.accountTitle(for: $0) }
         menuBar?.update(for: new)
+        audio.stateDidChange(old: old, new: new)
         if old.missedCalls.count != new.missedCalls.count { applyDockBadge(new) }
     }
 

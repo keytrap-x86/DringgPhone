@@ -54,8 +54,8 @@ The core cannot detect hot-plug: apps must call `refreshAudioDevices()` themselv
 CoreAudio listener). The core then emits `Event.audioDevicesChanged` only if something changed;
 re-read the list and do not reuse old ids. A selected device that vanished falls back to the system default.
 With `nullAudio` the list and selection work but no sound device is opened.
-`Event.audioDevicesChanged` is a pattern-matchable static value delivered as `.unknown(type: 5)`
-(not an enum case, to keep existing exhaustive `switch` statements compiling); `event.isAudioDevicesChanged` also works.
+`Event.audioDevicesChanged` is an enum case. `Event` may gain cases as the core grows, so consumers
+with exhaustive `switch` statements must update when the binding does (or handle `default`).
 
 ## Multiple calls and audio focus
 - At most `Engine.maxCalls` (4) live calls; beyond that `makeCall` throws `.limit` and incoming calls get 486.

@@ -22,11 +22,15 @@ public struct AccountForm: Equatable, Sendable {
     public let editingID: UUID?
     public let hadPassword: Bool
     public let tlsAvailable: Bool
+    /// Why TLS cannot be selected (the engine's reason), when `tlsAvailable` is false.
+    public let tlsUnavailableReason: String?
 
-    public init(tlsAvailable: Bool) { editingID = nil; hadPassword = false; self.tlsAvailable = tlsAvailable }
+    public init(tlsAvailable: Bool, tlsUnavailableReason: String? = nil) {
+        editingID = nil; hadPassword = false; self.tlsAvailable = tlsAvailable; self.tlsUnavailableReason = tlsUnavailableReason
+    }
 
-    public init(editing a: StoredAccount, tlsAvailable: Bool) {
-        editingID = a.id; hadPassword = a.hasPassword; self.tlsAvailable = tlsAvailable
+    public init(editing a: StoredAccount, tlsAvailable: Bool, tlsUnavailableReason: String? = nil) {
+        editingID = a.id; hadPassword = a.hasPassword; self.tlsAvailable = tlsAvailable; self.tlsUnavailableReason = tlsUnavailableReason
         displayName = a.displayName ?? ""; username = a.username; domain = a.domain
         authUsername = a.authUsername ?? ""; outboundProxy = a.outboundProxy ?? ""
         transport = a.transport; srtp = a.srtp
@@ -34,13 +38,17 @@ public struct AccountForm: Equatable, Sendable {
         allowInsecureSRTP = a.srtpAllowInsecureSignaling; enabled = a.enabled
     }
 
-    public static let tlsUnavailableExplanation =
-        "TLS is unavailable: this build cannot load a trust store yet (CORE-013), and certificate verification is never switched off."
+    /// Shown when TLS cannot be selected. Verification is never switched off as a workaround.
+    public var tlsUnavailableExplanation: String {
+        let why = tlsUnavailableReason.map { $0.trimmed }.flatMap { $0.isEmpty ? nil : $0 } ?? "the phone engine could not enable it."
+        return "TLS is unavailable: \(why) Certificate verification is never switched off."
+    }
     public static let insecureSRTPWarning =
         "SRTP keys are sent in clear over unencrypted signalling, so anyone on the network path can read them."
 
     public var isTransportSelectable: (StoredTransport) -> Bool { { $0 != .tls || tlsAvailable } }
-    /// SRTP optional/mandatory without TLS needs the explicit opt-in (the core refuses it otherwise).
+    /// SRTP optional/mandatory without TLS needs the explicit opt-in (the core refuses it otherwise). On a TLS account the
+    /// SDES keys travel inside the encrypted signalling, so no opt-in exists or is shown.
     public var srtpNeedsInsecureOptIn: Bool { srtp != .disabled && transport != .tls }
 
     public var passwordPlaceholder: String { hadPassword ? "Leave blank to keep the saved password" : "Password (optional)" }
@@ -49,7 +57,7 @@ public struct AccountForm: Equatable, Sendable {
         var p: [Problem] = []
         if username.trimmed.isEmpty { p.append(.init(field: .username, message: "Enter the user name.")) }
         if domain.trimmed.isEmpty { p.append(.init(field: .domain, message: "Enter the server (domain).")) }
-        if transport == .tls && !tlsAvailable { p.append(.init(field: .transport, message: Self.tlsUnavailableExplanation)) }
+        if transport == .tls && !tlsAvailable { p.append(.init(field: .transport, message: tlsUnavailableExplanation)) }
         if srtpNeedsInsecureOptIn && !allowInsecureSRTP {
             p.append(.init(field: .srtp, message: "SRTP without TLS needs \u{201C}Allow SRTP keys over unencrypted signalling\u{201D}, or set SRTP to Off."))
         }

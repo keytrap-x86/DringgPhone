@@ -51,6 +51,30 @@ final class FakeEngine: EngineClient, @unchecked Sendable {
     func setHold(_ h: Bool, for c: CallID) throws { try rec("hold:\(c.rawValue):\(h)") }
     func setMute(_ m: Bool, for c: CallID) throws { try rec("mute:\(c.rawValue):\(m)") }
     func sendDTMF(_ d: String, for c: CallID) throws { try rec("dtmf:\(c.rawValue):\(d)") }
+    // Audio devices
+    var tlsStatus: TLSStatus = .available
+    var devices: [AudioDevice] = []
+    var selected: (capture: AudioDeviceSelection, playback: AudioDeviceSelection) = (.systemDefault, .systemDefault)
+    /// Applied by `refreshAudioDevices`: simulates the core re-enumerating (and clearing a vanished selection).
+    var devicesAfterRefresh: [AudioDevice]?
+    func audioDevices() throws -> [AudioDevice] { lock.lock(); defer { lock.unlock() }; return devices }
+    func selectedAudioDevices() throws -> (capture: AudioDeviceSelection, playback: AudioDeviceSelection) {
+        lock.lock(); defer { lock.unlock() }; return selected
+    }
+    func setAudioDevices(capture: AudioDeviceSelection, playback: AudioDeviceSelection) throws {
+        try rec("setDevices:\(capture):\(playback)")
+        lock.lock(); selected = (capture, playback); lock.unlock()
+    }
+    func refreshAudioDevices() throws {
+        try rec("refreshDevices")
+        lock.lock(); defer { lock.unlock() }
+        if let n = devicesAfterRefresh {
+            devices = n
+            func valid(_ s: AudioDeviceSelection) -> Bool { if case .device(let i) = s { return n.contains { $0.id == i } }; return true }
+            if !valid(selected.capture) { selected.capture = .systemDefault }
+            if !valid(selected.playback) { selected.playback = .systemDefault }
+        }
+    }
     func shutdown() { try? rec("shutdown"); continuation.finish() }
 }
 
@@ -170,6 +194,65 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(fake.calls, ["shutdown"])
         await store.start()             // no restart after shutdown
         XCTAssertEqual(store.engineStatus, .stopped)
+    }
+
+    // MARK: engine setup: TLS with system trust, fallback without TLS
+
+    func testEngineSetupUsesTLSWhenEngineAcceptsIt() throws {
+        var seen: [(EngineConfiguration, TLSStatus)] = []
+        let fake = FakeEngine()
+        let client = try EngineSetup.create(EngineSetup.configuration(nullAudio: true)) { cfg, st in seen.append((cfg, st)); fake.tlsStatus = st; return fake }
+        XCTAssertEqual(seen.count, 1)
+        XCTAssertTrue(seen[0].0.enableTLS); XCTAssertEqual(seen[0].0.tlsTrustMode, .system); XCTAssertFalse(seen[0].0.tlsInsecureSkipVerify)
+        XCTAssertEqual(client.tlsStatus, .available)
+    }
+
+    func testEngineSetupFallsBackWithoutTLSAndKeepsTheReason() throws {
+        var seen: [EngineConfiguration] = []
+        let fake = FakeEngine()
+        let reason = "no usable system trust anchors"
+        let client = try EngineSetup.create(EngineSetup.configuration(nullAudio: true, testTrustFile: "/tmp/ca.pem")) { cfg, st in
+            seen.append(cfg)
+            if cfg.enableTLS { throw DringgError(rawStatus: 2, code: .invalidState, message: reason) }
+            fake.tlsStatus = st
+            return fake
+        }
+        XCTAssertEqual(seen.count, 2)
+        XCTAssertTrue(seen[0].enableTLS); XCTAssertFalse(seen[1].enableTLS)
+        XCTAssertNil(seen[1].tlsCAFile)
+        XCTAssertFalse(seen.contains { $0.tlsInsecureSkipVerify }, "never falls back to skip-verify")
+        XCTAssertEqual(client.tlsStatus, .unavailable(reason: reason))
+    }
+
+    func testEngineSetupDoesNotMaskOtherFailuresAndRethrowsAlreadyExists() {
+        XCTAssertThrowsError(try EngineSetup.create(EngineSetup.configuration()) { cfg, _ in
+            throw DringgError(rawStatus: 4, code: .alreadyExists, message: "engine already exists")
+        }) { XCTAssertEqual(($0 as? DringgError)?.code, .alreadyExists) }
+        var calls = 0
+        XCTAssertThrowsError(try EngineSetup.create(EngineSetup.configuration()) { _, _ in
+            calls += 1; throw DringgError(rawStatus: 7, code: .media, message: "audio broken")
+        }) { XCTAssertEqual(($0 as? DringgError)?.message, "audio broken") }
+        XCTAssertEqual(calls, 2, "TLS attempt, then the fallback attempt whose error is reported")
+        XCTAssertEqual(TLSStatus.available.logDescription, "tls=enabled trust=system")
+    }
+
+    func testStoreExposesTLSStatusFromEngineAndFormFollows() async {
+        let ok = FakeEngine(); ok.tlsStatus = .available
+        let s1 = AppStore(factory: { ok })
+        XCTAssertFalse(s1.tlsAvailable, "unknown until the engine exists")
+        await s1.start()
+        XCTAssertTrue(s1.tlsAvailable); XCTAssertNil(s1.tlsUnavailableReason)
+        XCTAssertTrue(AccountForm(tlsAvailable: s1.tlsAvailable, tlsUnavailableReason: s1.tlsUnavailableReason).isTransportSelectable(.tls))
+        await s1.shutdown()
+
+        let no = FakeEngine(); no.tlsStatus = .unavailable(reason: "trust store unreadable")
+        let s2 = AppStore(factory: { no })
+        await s2.start()
+        XCTAssertFalse(s2.tlsAvailable); XCTAssertEqual(s2.tlsUnavailableReason, "trust store unreadable")
+        var f = AccountForm(tlsAvailable: s2.tlsAvailable, tlsUnavailableReason: s2.tlsUnavailableReason)
+        f.username = "u"; f.domain = "d"; f.transport = .tls
+        XCTAssertFalse(f.canSave); XCTAssertTrue(f.tlsUnavailableExplanation.contains("trust store unreadable"))
+        await s2.shutdown()
     }
 
     func testDismissEndedCall() async {

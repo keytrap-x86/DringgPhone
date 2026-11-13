@@ -184,6 +184,9 @@ public enum Event: Sendable {
                    remoteURI: String, sipStatus: Int32, reason: String)
     case callMedia(callID: CallID, state: MediaState, srtpActive: Bool, codec: String)
     case dtmf(callID: CallID, digit: Character)
+    /// The audio device list or the effective devices changed; re-read `Engine.audioDevices()`
+    /// (device ids from before this event must not be reused).
+    case audioDevicesChanged
     /// Event type from a newer core.
     case unknown(type: Int32)
 }
@@ -235,28 +238,4 @@ public struct AudioDevice: Sendable, Hashable, Identifiable {
 func decodeFixedUTF8(_ bytes: UnsafeRawBufferPointer) -> String {
     let n = bytes.firstIndex(of: 0) ?? bytes.count
     return String(decoding: UnsafeRawBufferPointer(rebasing: bytes[..<n]), as: UTF8.self)
-}
-
-extension Event {
-    /// Event type number of `DG_EVENT_AUDIO_DEVICES_CHANGED`.
-    static let audioDevicesChangedType: Int32 = 5
-
-    /// The audio device list or the effective devices changed; re-read `Engine.audioDevices()`
-    /// (ids from before this event must not be reused).
-    ///
-    /// Source-compatibility note: this is deliberately NOT an enum case, because adding a case would
-    /// break the exhaustive `switch` of existing apps. It is delivered as `.unknown(type: 5)` and
-    /// this value (usable as `case .audioDevicesChanged:` in a switch or `if case`) matches it.
-    public static var audioDevicesChanged: Event { .unknown(type: audioDevicesChangedType) }
-
-    /// True for the audio-devices-changed event.
-    public var isAudioDevicesChanged: Bool {
-        if case .unknown(let t) = self { return t == Event.audioDevicesChangedType }
-        return false
-    }
-
-    /// Pattern-match support for `case .audioDevicesChanged:`.
-    public static func ~= (pattern: Event, value: Event) -> Bool {
-        pattern.isAudioDevicesChanged && value.isAudioDevicesChanged
-    }
 }

@@ -2,7 +2,7 @@ import AppKit
 import DringgKit
 import SwiftUI
 
-private struct CallDuration: View {
+struct CallDuration: View {
     let call: CallInfo
     var style: DGTypeStyle = .body
     var body: some View {
@@ -17,7 +17,7 @@ private struct CallDuration: View {
     }
 }
 
-private extension View {
+extension View {
     /// Collapses an ended card after the spec's delay, unless the presentation says it must stay.
     func autoDismiss(_ call: CallInfo, _ p: CallCardPresentation, store: AppStore) -> some View {
         task(id: call.isEnded) {
@@ -29,7 +29,7 @@ private extension View {
 }
 
 /// Answer (state-ok fill) and Decline (destructive fill), >= 32 pt.
-private struct FilledButtonStyle: ButtonStyle {
+struct FilledButtonStyle: ButtonStyle {
     let fill: ColorToken
     let foreground: ColorToken
     @Environment(\.isEnabled) private var isEnabled
@@ -178,70 +178,4 @@ struct CallCardView: View {
         .accessibilityElement(children: .contain)
         .autoDismiss(call, p, store: store)
     }
-}
-
-/// Non-focused call: one row with name, state, duration and Resume/Hang up (spec 7, multi-call list).
-struct CompactCallRow: View {
-    let call: CallInfo
-    let store: AppStore
-
-    var body: some View {
-        let p = CallCardPresentation.make(call, accountTitle: nil)
-        HStack(spacing: DGSpace.s2) {
-            Text(p.remoteName).dgText(.body).lineLimit(1).truncationMode(.middle)
-            CallStateBadge(presentation: p.state)
-            Spacer(minLength: DGSpace.s2)
-            if p.showsDuration { CallDuration(call: call).foregroundStyle(Color.dg.textSecondary) }
-            if p.actions.contains(.hold) {
-                Button(p.holdIsResume ? "Resume" : "Hold") { Task { await store.toggleHold(call.id) } }
-                    .buttonStyle(.dg(.secondary)).accessibilityLabel(p.holdIsResume ? "Resume call with \(p.remoteName)" : "Hold call with \(p.remoteName)")
-            }
-            if p.actions.contains(.hangUp) {
-                Button("Hang up") { Task { await store.hangUp(call.id) } }.buttonStyle(.dg(.destructive))
-                    .accessibilityLabel("Hang up call with \(p.remoteName)")
-            }
-            if p.actions.contains(.dismiss) {
-                Button("Dismiss") { store.dismissCall(call.id) }.buttonStyle(.dg(.secondary))
-            }
-        }
-        .padding(DGSpace.s3)
-        .dgElevation(.e1)
-        .accessibilityElement(children: .contain)
-        .autoDismiss(call, p, store: store)
-    }
-}
-
-/// Calls screen (U-02): the focused call expanded, others as compact rows. Incoming calls are shown by the
-/// banner. Not handled here (MAC-007): choosing the focused call, swap, transfer, merge, add call, 4-call cap.
-struct CallsView: View {
-    let store: AppStore
-
-    var body: some View {
-        let shown = store.state.callList.filter { $0.state != .incoming }
-        let focusedID = store.focusedCall.flatMap { f in shown.contains { $0.id == f.id } ? f.id : nil } ?? shown.first?.id
-        if shown.isEmpty {
-            VStack(spacing: DGSpace.s2) {
-                Image(systemName: "phone").symbolRenderingMode(.hierarchical).font(.system(size: 28))
-                    .foregroundStyle(Color.dg.textSecondary).accessibilityHidden(true)
-                Text("No calls").dgText(.title)
-                Text("Calls appear here.").dgText(.body).foregroundStyle(Color.dg.textSecondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            ScrollView {
-                VStack(spacing: DGSpace.s2) {
-                    ForEach(shown) { c in
-                        if c.id == focusedID {
-                            CallCardView(call: c, accountTitle: accountTitle(c), store: store)
-                        } else {
-                            CompactCallRow(call: c, store: store)
-                        }
-                    }
-                }
-                .padding(DGSpace.s4)
-            }
-        }
-    }
-
-    private func accountTitle(_ c: CallInfo) -> String? { store.accountTitle(for: c) }
 }

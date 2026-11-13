@@ -8,15 +8,16 @@ struct RootView: View {
     let store: AppStore
     let navigation: AppNavigation
     let preferences: AppPreferences
+    let audio: AudioDeviceModel
     let notifier: CallNotifier?
     let windows: WindowPresenter?
     @Environment(\.openWindow) private var openWindow
     @State private var dialModel: DialPadModel
 
-    init(store: AppStore, navigation: AppNavigation, preferences: AppPreferences,
+    init(store: AppStore, navigation: AppNavigation, preferences: AppPreferences, audio: AudioDeviceModel,
          notifier: CallNotifier?, windows: WindowPresenter?) {
         self.store = store; self.navigation = navigation
-        self.preferences = preferences; self.notifier = notifier; self.windows = windows
+        self.preferences = preferences; self.audio = audio; self.notifier = notifier; self.windows = windows
         _dialModel = State(initialValue: DialPadModel(store: store))
     }
 
@@ -26,15 +27,16 @@ struct RootView: View {
             AccountStatusArea(accounts: store.state.accountList)
             Divider().overlay(Color.dg.borderSubtle)
             if let error = store.lastError { ErrorBanner(error: error) { store.dismissError() } }
-            ForEach(incoming) { c in
+            // The Calls tab lists incoming (call-waiting) calls itself, with Answer and Decline.
+            ForEach(navigation.tab == .calls ? [] : incoming) { c in
                 IncomingCallBanner(call: c, accountTitle: store.accountTitle(for: c), store: store)
                     .padding(.horizontal, DGSpace.s4).padding(.top, DGSpace.s3)
             }
             Group {
                 switch navigation.tab {
                 case .dial: DialView(store: store, model: dialModel, navigation: navigation)
-                case .calls: CallsView(store: store)
-                case .accounts: AccountsView(store: store, preferences: preferences, notifier: notifier)
+                case .calls: CallsView(store: store, audio: audio)
+                case .accounts: AccountsView(store: store, preferences: preferences, audio: audio, notifier: notifier)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -48,7 +50,7 @@ struct RootView: View {
         // Digits, * and # send DTMF to the focused call when no text field has focus (spec section 11).
         .focusable().focusEffectDisabled()
         .onKeyPress(characters: CharacterSet(charactersIn: "0123456789*#")) { press in
-            guard let call = DialInput.dtmfTarget(store.focusedCall) else { return .ignored }
+            guard let call = store.dtmfTarget, !(navigation.tab == .dial && dialModel.padMode == .dial) else { return .ignored }
             Task { await store.sendDTMF(press.characters, for: call) }
             return .handled
         }
@@ -63,7 +65,10 @@ struct RootView: View {
         .onAppear { windows?.openMainWindow = { openWindow(id: "main") }; acknowledgeMissedCalls() }
         .onChange(of: navigation.tab) { _, _ in acknowledgeMissedCalls() }
         .onChange(of: store.state.missedCalls.count) { _, _ in acknowledgeMissedCalls() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in acknowledgeMissedCalls() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            acknowledgeMissedCalls()
+            audio.refreshMicrophone()   // the user may have changed it in System Settings
+        }
     }
 
     /// Missed calls count as seen once the Calls tab is on screen in the active window (clears the dock badge).

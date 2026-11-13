@@ -259,6 +259,19 @@
     "Event.audioDevicesChanged is a static alias of .unknown(type: 5) to keep the app compiling; make it a real case together with the app reducer in the next app task"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "MAC-007/009/TLS",
+   "by": "sonnet",
+   "validated": "orchestrator: binding 22/22 and app 156/156 incl. live tests (TLS rejected under system trust for the private-CA test server; TLS + test CA registers with mandatory SRTP; two-call focus switch); 0 compiler warnings; no skip-verify. Orchestrator fixed stale binding README text and bundle.sh relative output path.",
+   "not_verified": [
+    "every visual/interactive aspect (pickers, multi-call rows, TLS form option, mic-denied notice)",
+    "real device hot-plug",
+    "call-waiting rows against a real incoming call",
+    "fallback to a non-TLS engine against a real core failure",
+    "whether the core emits a media event when resuming an already-active unfocused call"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

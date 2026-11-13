@@ -1,0 +1,107 @@
+import DringgKit
+import SwiftUI
+
+/// One row of the Calls tab: name, state badge, duration and the per-row actions (MAC-007).
+struct CallRowView: View {
+    let call: CallInfo
+    let row: CallRowPresentation
+    let accountTitle: String?
+    let store: AppStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DGSpace.s2) {
+            HStack(spacing: DGSpace.s2) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(row.remoteName).dgText(.body).lineLimit(1).truncationMode(.middle)
+                    if let a = accountTitle { Text("to \(a)").dgText(.caption).foregroundStyle(Color.dg.textSecondary).lineLimit(1) }
+                }
+                CallStateBadge(presentation: row.state)
+                Spacer(minLength: DGSpace.s2)
+                if row.showsDuration { CallDuration(call: call).foregroundStyle(Color.dg.textSecondary) }
+            }
+            HStack(spacing: DGSpace.s2) {
+                Spacer(minLength: 0)
+                ForEach(row.actions, id: \.self) { a in button(a) }
+            }
+        }
+        .padding(DGSpace.s3)
+        .dgElevation(.e1)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Call with \(row.remoteName), \(row.state.text)")
+        .autoDismiss(call, CallCardPresentation.make(call, accountTitle: nil), store: store)
+    }
+
+    @ViewBuilder private func button(_ a: CallRowAction) -> some View {
+        let name = row.remoteName
+        switch a {
+        case .answer:
+            Button { Task { await store.answer(call.id) } } label: { Label("Answer", systemImage: "phone.fill") }
+                .buttonStyle(FilledButtonStyle(fill: DGColor.stateOk, foreground: DGColor.onAccent))
+                .accessibilityLabel("Answer call from \(name)")
+        case .decline:
+            Button { Task { await store.hangUp(call.id) } } label: { Label("Decline", systemImage: "phone.down.fill") }
+                .buttonStyle(FilledButtonStyle(fill: DGColor.destructive, foreground: DGColor.onDestructive))
+                .accessibilityLabel("Decline call from \(name)")
+        case .switchTo:
+            Button { Task { await store.switchTo(call.id) } } label: { Label("Switch to this call", systemImage: "arrow.left.arrow.right") }
+                .buttonStyle(.dg(row.prominent == .switchTo ? .primary : .secondary))
+                .accessibilityLabel("Switch to call with \(name)")
+                .help("Moves your speaker and microphone to this call. The call that is on the speaker is put on hold.")
+        case .hold:
+            Button("Hold") { Task { await store.hold(call.id) } }
+                .buttonStyle(.dg(.secondary)).accessibilityLabel("Hold call with \(name)")
+        case .hangUp:
+            Button("Hang up") { Task { await store.hangUp(call.id) } }
+                .buttonStyle(.dg(.destructive)).accessibilityLabel("Hang up call with \(name)")
+        case .dismiss:
+            Button("Dismiss") { store.dismissCall(call.id) }.buttonStyle(.dg(.secondary)).accessibilityLabel("Dismiss")
+        }
+    }
+}
+
+/// Calls screen (U-02, MAC-007): every call (the core allows 4) as a row; the call on the speaker is expanded as the card.
+/// The core holds other calls itself when one is answered or resumed and never resumes one by itself, so after the
+/// focused call ends the held calls stay held and "Switch to this call" is the way back.
+struct CallsView: View {
+    let store: AppStore
+    let audio: AudioDeviceModel
+
+    var body: some View {
+        let s = store.state
+        let rows = CallListPresentation.rows(s)
+        let expanded = CallListPresentation.expandedCallID(s)
+        if rows.isEmpty {
+            VStack(spacing: DGSpace.s2) {
+                Image(systemName: "phone").symbolRenderingMode(.hierarchical).font(.system(size: 28))
+                    .foregroundStyle(Color.dg.textSecondary).accessibilityHidden(true)
+                Text("No calls").dgText(.title)
+                Text("Calls appear here.").dgText(.body).foregroundStyle(Color.dg.textSecondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView {
+                VStack(spacing: DGSpace.s2) {
+                    if !s.liveCalls.isEmpty { MicrophoneAccessNotice(model: audio) }
+                    if let hint = CallListPresentation.nothingOnSpeakerHint(s) {
+                        Label(hint, systemImage: "speaker.slash").dgText(.caption).foregroundStyle(Color.dg.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    ForEach(rows) { row in
+                        if let c = s.calls[row.id] {
+                            if row.id == expanded {
+                                CallCardView(call: c, accountTitle: store.accountTitle(for: c), store: store)
+                            } else {
+                                CallRowView(call: c, row: row, accountTitle: store.accountTitle(for: c), store: store)
+                            }
+                        }
+                    }
+                    if s.liveCalls.count >= Engine.maxCalls {
+                        Text("Maximum of \(Engine.maxCalls) calls. End one to place or answer another.")
+                            .dgText(.caption).foregroundStyle(Color.dg.textSecondary).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(DGSpace.s4)
+            }
+        }
+    }
+}

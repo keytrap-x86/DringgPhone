@@ -15,6 +15,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG="$(cd "$HERE/.." && pwd)"
 ROOT="$(cd "$PKG/../.." && pwd)"
 OUT="${1:-${DRINGG_BUNDLE_OUT:-$ROOT/build/macos-app}}"
+case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac   # relative paths are relative to the caller
 BUNDLE_ID="${DRINGG_BUNDLE_ID:-org.dringg.phone}"
 case "$BUNDLE_ID" in *[!A-Za-z0-9.-]*|"") echo "invalid DRINGG_BUNDLE_ID: $BUNDLE_ID" >&2; exit 1;; esac
 # The default output holds the production copy; never overwrite it with another bundle id.

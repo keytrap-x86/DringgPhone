@@ -16,6 +16,12 @@ public protocol EngineClient: Sendable {
     func setHold(_ hold: Bool, for call: CallID) throws
     func setMute(_ mute: Bool, for call: CallID) throws
     func sendDTMF(_ digits: String, for call: CallID) throws
+    func audioDevices() throws -> [AudioDevice]
+    func selectedAudioDevices() throws -> (capture: AudioDeviceSelection, playback: AudioDeviceSelection)
+    func setAudioDevices(capture: AudioDeviceSelection, playback: AudioDeviceSelection) throws
+    func refreshAudioDevices() throws
+    /// Whether this engine was created with TLS (system trust) or without it, and why.
+    var tlsStatus: TLSStatus { get }
     /// Blocks about 1 s. Never call on the main thread.
     func shutdown()
 }
@@ -23,12 +29,35 @@ public protocol EngineClient: Sendable {
 /// Creates the engine client. Runs off the main actor (engine creation can block).
 public typealias EngineFactory = @Sendable () throws -> any EngineClient
 
+/// Signalling-security capability of the running engine. TLS is only ever available with certificate verification on.
+public enum TLSStatus: Sendable, Equatable {
+    /// The engine has not been created yet.
+    case unknown
+    /// TLS is enabled and verifies servers against the macOS system trust store (plus an extra file in tests).
+    case available
+    /// The engine runs without TLS. `reason` is why (the core's message), never a verification bypass.
+    case unavailable(reason: String)
+
+    public var isAvailable: Bool { self == .available }
+    /// For the unified log (no secrets).
+    public var logDescription: String {
+        switch self {
+        case .unknown: "tls=unknown"
+        case .available: "tls=enabled trust=system"
+        case .unavailable(let r): "tls=unavailable reason=\(r)"
+        }
+    }
+}
+
 public struct RealEngineClient: EngineClient {
     private let engine: Engine
+    public let tlsStatus: TLSStatus
     public var events: AsyncStream<Event> { engine.events }
 
-    public init(configuration: EngineConfiguration, logHandler: (@Sendable (LogLevel, String) -> Void)? = nil) throws {
+    public init(configuration: EngineConfiguration, tlsStatus: TLSStatus,
+                logHandler: (@Sendable (LogLevel, String) -> Void)? = nil) throws {
         engine = try Engine(configuration: configuration, logHandler: logHandler)
+        self.tlsStatus = tlsStatus
     }
 
     public func addAccount(_ config: AccountConfiguration) throws -> AccountID { try engine.addAccount(config) }
@@ -40,24 +69,63 @@ public struct RealEngineClient: EngineClient {
     public func setHold(_ hold: Bool, for call: CallID) throws { try engine.setHold(hold, for: call) }
     public func setMute(_ mute: Bool, for call: CallID) throws { try engine.setMute(mute, for: call) }
     public func sendDTMF(_ digits: String, for call: CallID) throws { try engine.sendDTMF(digits, for: call) }
+    public func audioDevices() throws -> [AudioDevice] { try engine.audioDevices() }
+    public func selectedAudioDevices() throws -> (capture: AudioDeviceSelection, playback: AudioDeviceSelection) { try engine.selectedAudioDevices() }
+    public func setAudioDevices(capture: AudioDeviceSelection, playback: AudioDeviceSelection) throws {
+        try engine.setAudioDevices(capture: capture, playback: playback)
+    }
+    public func refreshAudioDevices() throws { try engine.refreshAudioDevices() }
     public func shutdown() { engine.shutdown() }
 }
 
 public enum EngineSetup {
     static let log = Logger(subsystem: AppIdentity.current.logSubsystem, category: "core")
 
-    /// Engine configuration for the app. TLS is enabled only when a CA bundle path is supplied; there is
-    /// deliberately no way to disable verification here (`tlsInsecureSkipVerify` is never set).
-    /// TLS accounts need the core to load a trust store (CORE-013), so the app passes no bundle today.
-    public static func configuration(caBundlePath: String? = nil, nullAudio: Bool = false) -> EngineConfiguration {
+    /// Engine configuration for the app: TLS enabled, verified against the macOS system trust store
+    /// (`tlsTrustMode = .system`, no revocation checking). `tlsInsecureSkipVerify` is never set.
+    /// `testTrustFile` adds a PEM file of extra trust anchors; it exists only for the live tests (private test CA)
+    /// and has no user-facing setting.
+    public static func configuration(nullAudio: Bool = false) -> EngineConfiguration {
+        configuration(nullAudio: nullAudio, testTrustFile: nil)
+    }
+
+    static func configuration(nullAudio: Bool, testTrustFile: String?) -> EngineConfiguration {
         var c = EngineConfiguration()
         c.userAgent = "DringgPhone-macOS"
         c.nullAudio = nullAudio
-        if let caBundlePath, !caBundlePath.isEmpty {
-            c.enableTLS = true
-            c.tlsCAFile = caBundlePath
-        }
+        c.enableTLS = true
+        c.tlsTrustMode = .system
+        if let testTrustFile, !testTrustFile.isEmpty { c.tlsCAFile = testTrustFile }
         return c
+    }
+
+    /// The same configuration without TLS. Used only when creating the engine with TLS failed; it never relaxes verification.
+    static func withoutTLS(_ c: EngineConfiguration) -> EngineConfiguration {
+        var f = c
+        f.enableTLS = false
+        f.tlsCAFile = nil
+        f.tlsInsecureSkipVerify = false
+        return f
+    }
+
+    /// Creates the engine for `configuration`. If that fails and TLS was requested, falls back to an engine without
+    /// TLS and reports the reason as `.unavailable`; any other failure (and a failure of the fallback) is thrown.
+    /// `.alreadyExists` is not a TLS problem and is rethrown at once (the caller retries).
+    static func create(_ configuration: EngineConfiguration,
+                       make: (EngineConfiguration, TLSStatus) throws -> any EngineClient) throws -> any EngineClient {
+        guard configuration.enableTLS else {
+            return try make(configuration, .unavailable(reason: "TLS is disabled in this configuration."))
+        }
+        do {
+            return try make(configuration, .available)
+        } catch let e as DringgError where e.code == .alreadyExists {
+            throw e
+        } catch {
+            let reason = (error as? DringgError).map { $0.message.isEmpty ? String(describing: $0) : $0.message }
+                ?? String(describing: error)
+            log.error("engine creation with TLS failed, starting without TLS: \(reason, privacy: .public)")
+            return try make(withoutTLS(configuration), .unavailable(reason: reason))
+        }
     }
 
     /// Factory for the real engine. Retries briefly on `.alreadyExists`, which the binding documents can
@@ -67,14 +135,16 @@ public enum EngineSetup {
             let deadline = Date().addingTimeInterval(5)
             while true {
                 do {
-                    return try RealEngineClient(configuration: configuration, logHandler: { level, message in
-                        // Core messages are treated as private in the unified log.
-                        switch level {
-                        case .error: log.error("\(message, privacy: .private)")
-                        case .warn: log.warning("\(message, privacy: .private)")
-                        default: log.debug("\(message, privacy: .private)")
-                        }
-                    })
+                    return try create(configuration) { cfg, status in
+                        try RealEngineClient(configuration: cfg, tlsStatus: status, logHandler: { level, message in
+                            // Core messages are treated as private in the unified log.
+                            switch level {
+                            case .error: log.error("\(message, privacy: .private)")
+                            case .warn: log.warning("\(message, privacy: .private)")
+                            default: log.debug("\(message, privacy: .private)")
+                            }
+                        })
+                    }
                 } catch let e as DringgError where e.code == .alreadyExists && Date() < deadline {
                     Thread.sleep(forTimeInterval: 0.05)
                 }

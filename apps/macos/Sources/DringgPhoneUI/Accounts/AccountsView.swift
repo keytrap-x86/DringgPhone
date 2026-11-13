@@ -5,6 +5,7 @@ import SwiftUI
 struct AccountsView: View {
     let store: AppStore
     let preferences: AppPreferences
+    let audio: AudioDeviceModel
     let notifier: CallNotifier?
     @State private var editor: EditorTarget?
     @State private var pendingDelete: AccountProfile?
@@ -49,7 +50,7 @@ struct AccountsView: View {
                 }
             }
             Divider().overlay(Color.dg.borderSubtle)
-            AppSection(preferences: preferences, notifier: notifier)
+            AppSection(preferences: preferences, audio: audio, notifier: notifier)
         }
         .sheet(item: $editor) { target in
             AccountSheet(store: store, form: form(for: target)) { editor = nil }
@@ -65,8 +66,8 @@ struct AccountsView: View {
 
     private func form(for t: EditorTarget) -> AccountForm {
         switch t {
-        case .add: AccountForm(tlsAvailable: store.tlsAvailable)
-        case .edit(let a): AccountForm(editing: a, tlsAvailable: store.tlsAvailable)
+        case .add: AccountForm(tlsAvailable: store.tlsAvailable, tlsUnavailableReason: store.tlsUnavailableReason)
+        case .edit(let a): AccountForm(editing: a, tlsAvailable: store.tlsAvailable, tlsUnavailableReason: store.tlsUnavailableReason)
         }
     }
     private func toggle(_ p: AccountProfile, _ on: Bool) {
@@ -92,6 +93,10 @@ struct AccountRow: View {
                     Text(s.title).dgText(.title).lineLimit(1)
                     Text("\(s.username)@\(s.domain) \u{00B7} \(s.transport.label)").dgText(.caption)
                         .foregroundStyle(Color.dg.textSecondary).lineLimit(1)
+                    let sec = SignallingSecurity.make(s.transport)
+                    Label(sec.text, systemImage: sec.symbol).dgText(.caption)
+                        .foregroundStyle(sec.isEncrypted ? Color.dg.textSecondary : Color.dg.stateWarn)
+                        .help(sec.detail).accessibilityLabel(sec.detail)
                 }
                 Spacer(minLength: DGSpace.s2)
                 Toggle("Enabled", isOn: Binding(get: { s.enabled }, set: onToggle))
@@ -179,7 +184,7 @@ struct AccountSheet: View {
                         .labelsHidden().pickerStyle(.segmented)
                     }
                     if !store.tlsAvailable {
-                        Label(AccountForm.tlsUnavailableExplanation, systemImage: "info.circle").dgText(.caption)
+                        Label(form.tlsUnavailableExplanation, systemImage: "info.circle").dgText(.caption)
                             .foregroundStyle(Color.dg.textSecondary)
                     }
                     field("SRTP (encrypted audio)", error: form.problem(.srtp)) {
@@ -268,6 +273,7 @@ struct AccountSheet: View {
 /// rather than in the menu-bar menu, because the menu-bar item itself can be hidden by the first toggle.
 struct AppSection: View {
     @Bindable var preferences: AppPreferences
+    let audio: AudioDeviceModel
     let notifier: CallNotifier?
 
     var body: some View {
@@ -275,6 +281,7 @@ struct AppSection: View {
             Text("App").dgText(.title)
             Toggle("Show menu-bar item", isOn: $preferences.showMenuBarItem)
             Toggle("Keep running in the menu bar when the window is closed", isOn: $preferences.keepRunningInMenuBar)
+            AudioDevicePicker(model: audio).padding(.top, DGSpace.s1)
             if notifier?.notificationsOff == true {
                 Label("Notifications are off for Dringg Phone. Incoming calls still show in this window. Turn them on in System Settings > Notifications.",
                       systemImage: "bell.slash").dgText(.caption).foregroundStyle(Color.dg.textSecondary)

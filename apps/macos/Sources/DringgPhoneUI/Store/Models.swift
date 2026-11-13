@@ -148,6 +148,13 @@ public struct AppState: Sendable, Equatable {
     /// Accounts removed by the user; late registration events for them are ignored.
     var removedAccounts: Set<AccountID> = []
     var nextSequence = 0
+    /// The call connected to the sound device (the core's "focused" call, see "Multiple calls and audio focus" in
+    /// dringg.h), derived by `reduce` from the media events: a call takes the focus when its media becomes ACTIVE
+    /// from nothing or from local hold (answer, resume, a dialled call's early media or answer). It is cleared when that
+    /// call ends and never moves to another call by itself (the core resumes nothing).
+    public internal(set) var audioFocus: CallID?
+    /// Bumped by `Event.audioDevicesChanged`; the audio device model reloads its list when it changes.
+    public internal(set) var audioDevicesRevision = 0
     public static let missedCallLimit = 99
     public init() {}
 
@@ -161,11 +168,28 @@ public struct AppState: Sendable, Equatable {
     /// Calls in creation order.
     public var callList: [CallInfo] { calls.values.sorted { $0.sequence < $1.sequence } }
 
-    /// The call the UI should concentrate on: an incoming call first, then a live call that is not held,
-    /// then any other live call (oldest first); if all calls ended, the most recently ended one.
+    /// Calls that are not ended (they count against the core's limit of `Engine.maxCalls`).
+    public var liveCalls: [CallInfo] { callList.filter { !$0.isEnded } }
+    public var canPlaceCall: Bool { liveCalls.count < Engine.maxCalls }
+
+    /// The call currently chosen as audio focus, if it is still live. It may be on hold (the user held it).
+    public var audioFocusCall: CallInfo? {
+        guard let id = audioFocus, let c = calls[id], !c.isEnded else { return nil }
+        return c
+    }
+    /// True when this call is the focused call AND its media flows: it is what the speaker and microphone are connected to.
+    public func isOnSpeaker(_ c: CallInfo) -> Bool {
+        audioFocus == c.id && c.state == .active && c.mediaState == .active
+    }
+    /// True when some live call is connected to the sound device.
+    public var hasCallOnSpeaker: Bool { audioFocusCall.map(isOnSpeaker) ?? false }
+
+    /// The call the UI should concentrate on: an incoming call first, then the call on the speaker, then a live call that
+    /// is not held, then any other live call (oldest first); if all calls ended, the most recently ended one.
     public var focusedCall: CallInfo? {
-        let live = callList.filter { !$0.isEnded }
+        let live = liveCalls
         if let c = live.first(where: { $0.state == .incoming }) { return c }
+        if let c = audioFocusCall, isOnSpeaker(c) { return c }
         if let c = live.first(where: { $0.state == .active && !$0.isLocallyHeld && $0.mediaState != .remoteHold }) { return c }
         if let c = live.first { return c }
         return callList.last

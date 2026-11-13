@@ -185,14 +185,12 @@ final class DringgKitTests: XCTestCase {
         XCTAssertEqual(TLSTrustMode.unknown(7).rawValue, 7)
     }
 
-    func testAudioDevicesChangedEventPattern() {
-        let e: Event = .unknown(type: 5)
-        XCTAssertTrue(e.isAudioDevicesChanged)
+    func testAudioDevicesChangedIsARealCase() {
+        let e: Event = .audioDevicesChanged
         var matched = false
         switch e { case .audioDevicesChanged: matched = true; default: break }
         XCTAssertTrue(matched)
-        XCTAssertFalse(Event.unknown(type: 99).isAudioDevicesChanged)
-        if case .audioDevicesChanged = Event.unknown(type: 99) { XCTFail("must not match") }
+        if case .audioDevicesChanged = Event.unknown(type: 5) { XCTFail("unknown(5) is not the case") }
     }
 
     func testMaxCalls() { XCTAssertEqual(Engine.maxCalls, 4) }
@@ -221,15 +219,15 @@ final class DringgKitTests: XCTestCase {
             XCTAssertEqual(($0 as? DringgError)?.code, .notFound)
         }
         try e.refreshAudioDevices()
-        let ev = await col.wait(timeout: 1) { return $0.isAudioDevicesChanged }
+        let ev = await col.wait(timeout: 1) { if case .audioDevicesChanged = $0 { return true }; return false }
         XCTAssertNil(ev, "no spurious audioDevicesChanged")
     }
 
     func testAudioDeviceDecodingFullArrayWithoutNUL() {
         var c = dg_audio_device()
         c.id = 3; c.input_channels = 1; c.output_channels = 2; c.is_default_input = 1
-        withUnsafeMutableBytes(of: &c.name) { $0.initializeMemory(as: UInt8.self, repeating: UInt8(ascii: "a")) }
-        withUnsafeMutableBytes(of: &c.driver) { $0.initializeMemory(as: UInt8.self, repeating: UInt8(ascii: "d")) }
+        _ = withUnsafeMutableBytes(of: &c.name) { $0.initializeMemory(as: UInt8.self, repeating: UInt8(ascii: "a")) }
+        _ = withUnsafeMutableBytes(of: &c.driver) { $0.initializeMemory(as: UInt8.self, repeating: UInt8(ascii: "d")) }
         let d = AudioDevice(c)
         XCTAssertEqual(d.name.utf8.count, 128)
         XCTAssertEqual(d.driver.utf8.count, 32)

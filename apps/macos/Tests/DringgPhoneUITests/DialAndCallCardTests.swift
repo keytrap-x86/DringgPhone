@@ -43,7 +43,7 @@ final class DialInputTests: XCTestCase {
 
     func testDTMFTargetOnlyForConnectedUnheldCall() {
         XCTAssertNotNil(DialInput.dtmfTarget(call(.active, media: .active)))
-        XCTAssertNotNil(DialInput.dtmfTarget(call(.active)))
+        XCTAssertNil(DialInput.dtmfTarget(call(.active)), "the core refuses tones until media is ACTIVE")
         XCTAssertNil(DialInput.dtmfTarget(nil))
         XCTAssertNil(DialInput.dtmfTarget(call(.dialing)))
         XCTAssertNil(DialInput.dtmfTarget(call(.ringing)))
@@ -61,6 +61,9 @@ final class DialInputTests: XCTestCase {
         XCTAssertEqual(r(reg: false), "No account is registered.")
         XCTAssertEqual(r(text: "  "), "Enter a number or address.")
         XCTAssertNotNil(r(.starting)); XCTAssertNotNil(r(.stopped)); XCTAssertNotNil(r(placing: true))
+        XCTAssertNil(DialInput.callDisabledReason(engine: .running, hasAccounts: true, hasRegistered: true, text: "6", placing: false, liveCalls: 3))
+        XCTAssertEqual(DialInput.callDisabledReason(engine: .running, hasAccounts: true, hasRegistered: true, text: "6", placing: false, liveCalls: 4),
+                       "Maximum of 4 calls reached. End a call first.")
     }
 }
 
@@ -112,12 +115,47 @@ final class DialPadModelTests: XCTestCase {
         let (store, fake, m, _) = try await setup()
         fake.send(.callState(callID: CallID(rawValue: 10), accountID: AccountID(rawValue: 1), state: .active, direction: .outgoing,
                              remoteURI: "sip:600@pbx", sipStatus: 200, reason: "OK"))
-        try await wait { store.focusedCall?.state == .active }
+        fake.send(.callMedia(callID: CallID(rawValue: 10), state: .active, srtpActive: false, codec: "PCMU"))
+        try await wait { store.dtmfTarget != nil }
         await m.press("5"); await m.press("#")
         XCTAssertEqual(fake.calls.filter { $0.hasPrefix("dtmf") }, ["dtmf:10:5", "dtmf:10:#"])
         XCTAssertEqual(m.text, ""); XCTAssertEqual(m.sentTones, "5#")
         m.longPressZero()
         XCTAssertEqual(m.text, "", "+ is not a DTMF character and is not typed during a call")
+        await store.shutdown()
+    }
+
+    func testPadCanDialSecondCallWhenModeIsDialAndTonesGoToFocusedCallOnly() async throws {
+        let (store, fake, m, _) = try await setup()
+        let a = CallID(rawValue: 10), b = CallID(rawValue: 11)
+        func cs(_ id: CallID) -> Event { .callState(callID: id, accountID: AccountID(rawValue: 1), state: .active, direction: .outgoing, remoteURI: "sip:600@pbx", sipStatus: 200, reason: "") }
+        fake.send(cs(a)); fake.send(.callMedia(callID: a, state: .active, srtpActive: false, codec: "PCMU"))
+        fake.send(cs(b)); fake.send(.callMedia(callID: b, state: .active, srtpActive: false, codec: "PCMU"))   // b takes the focus
+        fake.send(.callMedia(callID: a, state: .localHold, srtpActive: false, codec: ""))
+        try await wait { store.calls[a]?.mediaState == .localHold && store.state.audioFocus == b }
+        XCTAssertEqual(store.dtmfTarget, b)
+        await m.press("7")
+        XCTAssertEqual(fake.calls.filter { $0.hasPrefix("dtmf") }, ["dtmf:11:7"], "tones go to the focused call only")
+        m.padMode = .dial
+        XCTAssertFalse(m.padSendsTones)
+        await m.press("6"); await m.press("0"); await m.press("0")
+        XCTAssertEqual(m.text, "600")
+        XCTAssertNil(m.disabledReason, "dial pad stays usable during a call")
+        await store.shutdown()
+    }
+
+    func testCallDisabledAtFourCallsWithReason() async throws {
+        let (store, fake, m, _) = try await setup()
+        for i in 0..<4 {
+            fake.send(.callState(callID: CallID(rawValue: Int32(20 + i)), accountID: AccountID(rawValue: 1), state: .ringing, direction: .outgoing, remoteURI: "sip:600@pbx", sipStatus: 0, reason: ""))
+        }
+        try await wait { store.state.liveCalls.count == 4 }
+        m.text = "600"
+        XCTAssertEqual(m.disabledReason, "Maximum of 4 calls reached. End a call first.")
+        XCTAssertFalse(store.state.canPlaceCall)
+        fake.send(.callState(callID: CallID(rawValue: 20), accountID: AccountID(rawValue: 1), state: .ended, direction: .outgoing, remoteURI: "sip:600@pbx", sipStatus: 487, reason: ""))
+        try await wait { store.state.liveCalls.count == 3 }
+        XCTAssertNil(m.disabledReason)
         await store.shutdown()
     }
 

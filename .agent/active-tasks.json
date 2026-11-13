@@ -1,10 +1,18 @@
 {
  "tasks": [
   {
-   "id": "MAC-007/009/TLS",
+   "id": "CORE-030",
+   "model": "opus",
+   "tier": 2,
+   "attempt": 1,
+   "isolation": "worktree"
+  },
+  {
+   "id": "CORE-020..022",
    "model": "sonnet",
    "tier": 1,
-   "attempt": 1
+   "attempt": 1,
+   "isolation": "worktree"
   }
  ]
 }

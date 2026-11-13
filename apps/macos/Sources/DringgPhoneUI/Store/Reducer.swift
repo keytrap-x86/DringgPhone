@@ -8,7 +8,8 @@ import Foundation
 /// - duplicate events are idempotent;
 /// - once a call is ENDED, further events for it are ignored;
 /// - unknown enum values are stored as-is; an unknown direction or empty URI never overwrites a known value;
-/// - DTMF and unknown event types do not change state.
+/// - DTMF and unknown event types do not change state;
+/// - the audio focus is derived here (see `AppState.audioFocus`); `.audioDevicesChanged` bumps `audioDevicesRevision`.
 public func reduce(_ state: AppState, _ event: Event, now: Date) -> AppState {
     var s = state
     switch event {
@@ -31,7 +32,7 @@ public func reduce(_ state: AppState, _ event: Event, now: Date) -> AppState {
         c.sipStatus = status
         c.reason = reason
         if cs == .active, c.startTime == nil { c.startTime = now }
-        if cs == .ended { c.endTime = now }
+        if cs == .ended { c.endTime = now; if s.audioFocus == id { s.audioFocus = nil } }
         s.calls[id] = c
         // Missed: a ringing incoming call that ended before the user answered or declined it.
         if cs == .ended, priorState == .incoming, c.direction == .incoming, !c.userHandled, c.startTime == nil,
@@ -43,11 +44,19 @@ public func reduce(_ state: AppState, _ event: Event, now: Date) -> AppState {
     case .callMedia(let id, let media, let srtp, let codec):
         var c = s.calls[id] ?? newCall(id, &s)
         if c.isEnded { return state }
+        let priorMedia = c.mediaState
         c.mediaState = media
         c.srtpActive = srtp
         if !codec.isEmpty { c.codec = codec }
         if media == .localHold { c.holdRequested = true } else if media == .active { c.holdRequested = false }
         s.calls[id] = c
+        // Audio focus (core policy): media becoming ACTIVE from nothing or from local hold = answered, resumed or a
+        // dialled call whose media started. A remote resume or a repeated ACTIVE does not move it. Another call that
+        // stays ACTIVE (its automatic hold was refused) simply stops being the focused one.
+        if media == .active, priorMedia == .none || priorMedia == .localHold { s.audioFocus = id }
+
+    case .audioDevicesChanged:
+        s.audioDevicesRevision += 1
 
     case .dtmf, .unknown:
         return state
@@ -89,5 +98,7 @@ extension AppState {
     /// The user answered or declined this ringing call: its end is not a missed call.
     public mutating func markUserHandled(_ id: CallID) { calls[id]?.userHandled = true }
     public mutating func clearMissedCalls() { missedCalls.removeAll() }
+    /// The user asked the core to move the focus to this live call (`setHold(false)` succeeded).
+    public mutating func setAudioFocus(_ id: CallID) { if let c = calls[id], !c.isEnded { audioFocus = id } }
     public mutating func dismissCall(_ id: CallID) { if calls[id]?.isEnded == true { calls[id] = nil } }
 }

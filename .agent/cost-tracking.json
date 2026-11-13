@@ -153,16 +153,22 @@
    "attempts": 1,
    "accepted": true,
    "orchestrator_fixups": "README, bundle.sh path"
+  },
+  "CORE-020..022": {
+   "model": "sonnet",
+   "subagent_tokens": 346223,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,
  "retry_units": 0,
  "model_utilisation": {
-  "sonnet": 2279679,
+  "sonnet": 2625902,
   "opus": 1520665,
   "haiku": 67289
  },
- "actual_subagent_tokens_total": 3867633,
+ "actual_subagent_tokens_total": 4213856,
  "corrective_tokens": 571827,
  "failed_task_tokens": 0,
  "retry_tokens": 0

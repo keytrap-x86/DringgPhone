@@ -272,6 +272,20 @@
     "whether the core emits a media event when resuming an already-active unfocused call"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "CORE-020..022",
+   "by": "sonnet",
+   "validated": "merged e303dd4; orchestrator on merged main: dev/asan 175/175 with live tests, 0 warnings",
+   "not_verified": [
+    "tsan and Linux on merged main (agent ran them on its branch; pending combined run after CORE-030)",
+    "missed-vs-declined heuristic has known misclassifications (documented)"
+   ],
+   "follow_ups": [
+    "Swift binding + macOS app: adopt core saved accounts and history (replace interim accounts.json), history UI (MAC-010)",
+    "stricter length limits for saved accounts than live accounts"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

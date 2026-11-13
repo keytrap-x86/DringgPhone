@@ -1,1 +1,26 @@
-{ "by_model": { "haiku": {"assigned":0,"accepted":0,"rejected":0,"retries":0}, "sonnet": {"assigned":4,"accepted":0,"rejected":0,"retries":0}, "opus": {"assigned":1,"accepted":0,"rejected":0,"retries":0} }, "tasks": [] }
+{
+ "by_model": {
+  "sonnet": {
+   "assigned": 10,
+   "accepted": 10,
+   "rejected": 0,
+   "retries": 0,
+   "tokens": 1141283
+  },
+  "opus": {
+   "assigned": 4,
+   "accepted": 4,
+   "rejected": 0,
+   "retries": 0,
+   "tokens": 906313
+  },
+  "haiku": {
+   "assigned": 1,
+   "accepted": 1,
+   "rejected": 0,
+   "retries": 0,
+   "tokens": 67289
+  }
+ },
+ "note": "accepted = passed orchestrator verification on first attempt"
+}

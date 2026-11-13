@@ -133,6 +133,34 @@
     "R16/R20 need discriminating tests"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "FIX-001",
+   "by": "opus",
+   "validated": "merged 62d7e49; orchestrator: dev/asan/tsan 80/80 with live tests; mutation check (rejections disabled) makes the R1/R2 SIPp tests fail",
+   "date": "2026-11-13"
+  },
+  {
+   "id": "FIX-002",
+   "by": "sonnet",
+   "validated": "merged 7edb6c7; orchestrator on merged main: dev/asan 85/85 with live tests, integration suite 29/29",
+   "follow_ups": [
+    "harness.py adds srtp-insecure=1 implicitly for non-TLS SRTP accounts - make explicit in tests",
+    "DNS name resolving to 0.0.0.0 can still hit the PJSIP assertion"
+   ],
+   "date": "2026-11-13"
+  },
+  {
+   "id": "BIND-001",
+   "by": "sonnet",
+   "validated": "orchestrator: swift build 0 warnings; swift test 9/9 incl. live call to Asterisk echo through the Swift API (Xcode 27.2 via DEVELOPER_DIR)",
+   "follow_ups": [
+    "PJSIP/OpenSSL/Opus are built for macOS 27 only: effective minimum OS is 27 until dependencies are rebuilt with a deployment target (owner decision D-13)",
+    "engine destroy takes ~1 s (PJSIP)",
+    "header lacks nullability annotations and fixed-width enum types; dtmf_digit is plain char",
+    "no CMake switch to skip tools/"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

@@ -2,7 +2,7 @@
  "schema": 1,
  "project": "DringgPhone",
  "updated": "2026-11-13",
- "current_milestone": "M3",
+ "current_milestone": "M3 complete (core slice + review fixes); M6 started (Swift binding)",
  "phase": "foundation + vertical slice",
  "abi_version": 1,
  "pins": {
@@ -23,14 +23,18 @@
   "ADR-0007: push gateway infrastructure for mobile background calls (paid infrastructure)",
   "Windows build/test environment",
   "Code-signing identities and store accounts (cost)",
-  "Create a GitHub remote (needed before any CI result can be claimed)"
+  "Create a GitHub remote (needed before any CI result can be claimed)",
+  "Minimum macOS/iOS version: dependencies currently target macOS 27 only; supporting older systems requires building OpenSSL/Opus/PJSIP from source with a deployment target",
+  "Token/cost budget for continued agent execution (none has been set)"
  ],
  "platform_support_claims": {},
  "evidence": {
   "registration_asterisk_udp_tcp": "core/tests/test_account_live.cpp, run 2026-11-13 on macOS arm64",
   "calls_rtp_asterisk_udp": "core/tests/test_call_live.cpp a-i, run 2026-11-13 on macOS arm64, null audio device",
   "core_linux_aarch64_build": "scripts/linux-container-build.sh, dev + asan/LSan 62/62, run 2026-11-13 (container, no live server tests, no audio hardware)",
-  "integration_suite_asterisk": "tests/integration (28 tests) via dringg-cli, run 2026-11-13 macOS arm64: UDP/TCP/TLS registration, TLS verification negatives, calls, SRTP-SDES, hold, DTMF"
+  "integration_suite_asterisk": "tests/integration (28 tests) via dringg-cli, run 2026-11-13 macOS arm64: UDP/TCP/TLS registration, TLS verification negatives, calls, SRTP-SDES, hold, DTMF",
+  "merged_main_after_review_fixes": "dev/asan/tsan 85/85 with live tests; tests/integration 29/29 (2026-11-13, macOS arm64)",
+  "swift_binding_live_call": "bindings/swift swift test 9/9 incl. live echo call (2026-11-13)"
  },
  "vertical_slice": "core-level: register, outgoing call, incoming call, bidirectional RTP verified vs Asterisk 20 (UDP, null audio). Real sound device, TLS, SRTP not yet verified."
 }

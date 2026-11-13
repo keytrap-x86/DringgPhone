@@ -81,10 +81,39 @@
    "model": "sonnet",
    "subagent_tokens": 107478,
    "attempts": 1,
+   "accepted": true,
+   "corrective": true
+  },
+  "FIX-001": {
+   "model": "opus",
+   "subagent_tokens": 253296,
+   "attempts": 1,
+   "accepted": true,
+   "corrective": true
+  },
+  "FIX-002": {
+   "model": "sonnet",
+   "subagent_tokens": 211053,
+   "attempts": 1,
+   "accepted": true,
+   "corrective": true
+  },
+  "BIND-001": {
+   "model": "sonnet",
+   "subagent_tokens": 100781,
+   "attempts": 1,
    "accepted": true
   }
  },
  "failed_task_units": 0,
  "retry_units": 0,
- "model_utilisation": {}
+ "model_utilisation": {
+  "sonnet": 1242064,
+  "opus": 906313,
+  "haiku": 67289
+ },
+ "actual_subagent_tokens_total": 2215666,
+ "corrective_tokens": 571827,
+ "failed_task_tokens": 0,
+ "retry_tokens": 0
 }

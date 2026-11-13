@@ -9,6 +9,7 @@ public enum MenuBarItemSpec: Equatable {
     case info(String)
     case separator
     case showWindow
+    case settings
     case quit
 }
 
@@ -42,6 +43,7 @@ public enum MenuBarModel {
         }
         items.append(.separator)
         items.append(.showWindow)
+        items.append(.settings)
         items.append(.quit)
         return items
     }

@@ -13,6 +13,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     private let stateProvider: @MainActor () -> AppState
     private let hangUp: @MainActor (CallID) -> Void
     private let showWindow: @MainActor () -> Void
+    private let showSettings: @MainActor () -> Void
     private let quit: @MainActor () -> Void
     private let preferences: AppPreferences
     private var shown: MenuBarState?
@@ -20,9 +21,9 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     public init(preferences: AppPreferences, stateProvider: @escaping @MainActor () -> AppState,
                 hangUp: @escaping @MainActor (CallID) -> Void, showWindow: @escaping @MainActor () -> Void,
-                quit: @escaping @MainActor () -> Void) {
+                showSettings: @escaping @MainActor () -> Void = {}, quit: @escaping @MainActor () -> Void) {
         self.preferences = preferences; self.stateProvider = stateProvider
-        self.hangUp = hangUp; self.showWindow = showWindow; self.quit = quit
+        self.hangUp = hangUp; self.showWindow = showWindow; self.showSettings = showSettings; self.quit = quit
         super.init()
     }
 
@@ -99,6 +100,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
                 menu.addItem(a)
             case .separator: menu.addItem(.separator())
             case .showWindow: menu.addItem(action("Show Window") { [showWindow] in showWindow() })
+            case .settings: menu.addItem(action("Settings\u{2026}") { [showSettings] in showSettings() })
             case .quit: menu.addItem(action("Quit Dringg Phone", "q") { [quit] in quit() })
             }
         }

@@ -11,15 +11,19 @@ public final class AppServices {
     let navigation: AppNavigation
     let preferences: AppPreferences
     let audio: AudioDeviceModel
+    let settings: SettingsModel
     let windows = WindowPresenter()
+    private(set) var appearance: AppearanceApplier?
     let notifier: CallNotifier
     private(set) var menuBar: MenuBarController?
     private var notificationDelegate: NotificationDelegate?
     private var started = false
 
     init(store: AppStore, navigation: AppNavigation, preferences: AppPreferences, audio: AudioDeviceModel,
+         settings: SettingsModel = SettingsModel(),
          center: any NotificationCenterProtocol = makeDefaultNotificationCenter()) {
-        self.store = store; self.navigation = navigation; self.preferences = preferences; self.audio = audio
+        self.store = store; self.navigation = navigation; self.preferences = preferences; self.audio = audio; self.settings = settings
+        navigation.settingsOpener = { [settings] in settings.show($0) }
         var route: (@MainActor (NotificationAction) -> Void)?
         notifier = CallNotifier(center: center) { route?($0) }
         route = { [unowned self] in self.route($0) }
@@ -36,6 +40,15 @@ public final class AppServices {
         }
     }
 
+    /// Applies the stored theme to the whole app and keeps following the preference. Called from the app's `init`,
+    /// before any window exists, so the first window is drawn in the right theme.
+    func applyAppearance(to target: any AppearanceTarget = NSApplication.shared) {
+        guard appearance == nil else { return }
+        let applier = AppearanceApplier(target: target, preferences: preferences)
+        appearance = applier
+        applier.start()
+    }
+
     /// Called once from `applicationDidFinishLaunching`.
     func start() {
         guard !started else { return }
@@ -48,6 +61,7 @@ public final class AppServices {
         let menuBar = MenuBarController(preferences: preferences, stateProvider: { [store] in store.state },
                                         hangUp: { [store] id in Task { await store.hangUp(id) } },
                                         showWindow: { [windows] in windows.showMainWindow() },
+                                        showSettings: { [settings] in settings.show() },
                                         quit: { NSApp.terminate(nil) })
         self.menuBar = menuBar
         menuBar.start()

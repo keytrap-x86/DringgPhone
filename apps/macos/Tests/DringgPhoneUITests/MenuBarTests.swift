@@ -73,7 +73,7 @@ final class MenuBarStateTests: XCTestCase {
 
     func testMenuModelListsAccountsCallsAndFixedItems() {
         var s = AppState()
-        XCTAssertEqual(MenuBarModel.items(for: s), [.header("Accounts"), .info("No accounts"), .separator, .showWindow, .quit])
+        XCTAssertEqual(MenuBarModel.items(for: s), [.header("Accounts"), .info("No accounts"), .separator, .showWindow, .settings, .quit])
         s.profileUpserted(AccountProfile(settings: stored(), engineID: acc))
         s = reduce(s, .registration(accountID: acc, state: .registered, sipStatus: 200, reason: ""), now: Date())
         s = reduce(s, .callState(callID: CallID(rawValue: 3), accountID: acc, state: .active, direction: .outgoing,
@@ -84,7 +84,7 @@ final class MenuBarStateTests: XCTestCase {
         XCTAssertTrue(items.contains(.account(title: "1003@pbx", status: "Registered")))
         XCTAssertTrue(items.contains(.call(id: CallID(rawValue: 3), title: "Bob", status: "Connected", actionTitle: "Hang Up")))
         XCTAssertTrue(items.contains(.call(id: CallID(rawValue: 4), title: "600@x", status: "Incoming call", actionTitle: "Decline")))
-        XCTAssertEqual(items.suffix(3), [.separator, .showWindow, .quit][...])
+        XCTAssertEqual(items.suffix(4), [.separator, .showWindow, .settings, .quit][...])
     }
 
     func testDockBadgeLabel() {

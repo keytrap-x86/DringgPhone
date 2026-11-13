@@ -45,7 +45,7 @@ DRINGG_IT_SERVER=127.0.0.1 DRINGG_IT_PASSWORD_1003=<EXT1003_PASSWORD from test-a
 - `Sources/DringgPhoneUI/Audio` (MAC-009) `AudioDeviceModel` (device list, saved choice, hot-plug reload), `AudioPreference` +
   `AudioSelectionResolver` (pure), `AudioHardwareMonitor` (protocol + CoreAudio listener), `MicrophoneAccess`, the picker view.
 
-Planned folders, created by their tasks (not yet present): `History` (MAC-010), `Settings` (MAC-011), `URLHandling` (MAC-013),
+Planned folders, created by their tasks (not yet present): `History` (MAC-010), `URLHandling` (MAC-013),
 `Network` (MAC-014).
 
 ## Multiple calls (MAC-007)
@@ -62,7 +62,7 @@ nothing is resumed automatically; 4 calls at most. The app therefore never holds
   tones go to the focused call only. Transfer and conference/merge do not exist in the core and are not offered.
 
 ## Audio devices (MAC-009)
-Microphone and Speaker pickers in the "App" section of the Accounts tab (the only settings area until MAC-011; the core has no
+Microphone and Speaker pickers in Settings > Audio (the core has no
 ringer device). Lists `engine.audioDevices()` with "System default" first and applies `setAudioDevices` immediately. The choice is
 saved by device name + driver in UserDefaults (`<bundle id>.pref.audioDevices`), applied at launch and after every refresh; a
 missing saved device means the system default plus a visible notice, and the choice is kept for when it is plugged back in.
@@ -70,7 +70,7 @@ The core cannot see hot-plug, so a CoreAudio listener (devices, default input, d
 `refreshAudioDevices()` off the main thread; `Event.audioDevicesChanged` reloads the list. No level meters (no core support yet).
 Microphone permission is never requested by the app: only `AVCaptureDevice.authorizationStatus` is read, and when it is
 denied or restricted a notice ("Microphone access is off - the other party cannot hear you") with an Open System Settings
-button appears in the Calls tab and the audio section.
+button appears in the Calls tab and in Settings > Audio.
 
 ## Bundle-derived data locations
 `AppIdentity` maps the bundle identifier to: Application Support folder (`org.dringg.phone` -> `DringgPhone`, otherwise
@@ -79,14 +79,21 @@ production identifier yields exactly the pre-existing names, so nothing migrates
 (`swift test`, `swift run`) uses `org.dringg.phone.unbundled`, never the production data.
 
 ## Notifications, menu bar, dock
-- Authorization is requested once, when the first account registers (not at launch). If denied, the Accounts tab shows a
-  one-line hint; the in-window banner always works. Incoming notifications use the default sound and the default
+- Authorization is requested once, when the first account registers (not at launch). If denied, Settings > General shows the status, a hint and a button to System Settings; the in-window banner always works. Incoming notifications use the default sound and the default
   (active) interruption level: time-sensitive needs a restricted entitlement an ad-hoc build cannot carry.
 - Not shown as a banner while the app is active with a key window (willPresent). Missed calls (ringing call that ended
   without the user answering or declining) post a passive notification and count on the dock badge until the Calls tab is viewed.
-- Status item (AppKit): icon reflects no accounts / registering / registered / failed / in call / incoming. The "App"
-  section at the bottom of the Accounts tab holds "Show menu-bar item" and "Keep running in the menu bar when the window is
+- Status item (AppKit): icon reflects no accounts / registering / registered / failed / in call / incoming. Settings > General holds "Show menu-bar item" and "Keep running in the menu bar when the window is
   closed" (both default on). Quit asks for confirmation while calls are live.
+
+## Settings window and theme (MAC-011)
+- `Sources/DringgPhoneUI/Settings`: a SwiftUI `Settings` scene (app menu "Settings...", Cmd+,; also the status-item menu and the
+  gear in the main window's bottom navigation). One folder per pane (`General`, `Accounts`, `Audio`); `SettingsPane` lists them and
+  `SettingsModel` persists the last selected pane (`<bundle id>.pref.settingsPane`; unknown -> General). Main window tabs: Dial, Calls.
+  With no accounts the Dial tab shows "Add account..." which opens Settings on Accounts. Menu "Accounts..." does the same.
+- Theme: `<bundle id>.pref.appearance` = `system` (default) | `light` | `dark`; unknown -> system. `AppearanceApplier` sets
+  `NSApp.appearance` (nil for System) at launch from `DringgPhoneApp.init` and on every change, so every window, sheet and menu
+  follows; the design-system colours are dynamic `NSColor`s and resolve from it. The applied mode is logged (category `appearance`).
 
 ## Accounts and secrets
 - Passwords live only in the Keychain (and transiently in memory on the way to the engine). They are not in

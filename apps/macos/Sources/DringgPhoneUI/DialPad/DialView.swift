@@ -53,6 +53,29 @@ struct DialView: View {
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
+        if store.state.profiles.isEmpty {
+            noAccounts
+        } else {
+            dialer
+        }
+    }
+
+    /// Nothing can be dialled without an account: the primary action is to add one (in Settings).
+    private var noAccounts: some View {
+        VStack(spacing: DGSpace.s3) {
+            Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 32))
+                .foregroundStyle(Color.dg.textSecondary).accessibilityHidden(true)
+            Text("No accounts").dgText(.title)
+            Text("Add a SIP account to place and receive calls.").dgText(.body)
+                .foregroundStyle(Color.dg.textSecondary).multilineTextAlignment(.center)
+            Button("Add account\u{2026}") { navigation.requestAddAccount() }
+                .buttonStyle(.dg(.primary)).accessibilityLabel("Add account")
+        }
+        .padding(DGSpace.s4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var dialer: some View {
         ScrollView {
             VStack(spacing: DGSpace.s3) {
                 if model.showsAccountSelector {

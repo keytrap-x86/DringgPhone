@@ -7,6 +7,7 @@ public struct DringgPhoneApp: App {
     @State private var navigation: AppNavigation
     @State private var preferences: AppPreferences
     @State private var audio: AudioDeviceModel
+    @State private var settings: SettingsModel
 
     public init() {
         let configuration = EngineSetup.configuration()
@@ -14,6 +15,7 @@ public struct DringgPhoneApp: App {
                              secrets: KeychainSecretStore(),
                              repository: AccountRepository(directory: AccountRepository.defaultDirectory))
         let navigation = AppNavigation()
+        let settings = SettingsModel()
         let preferences = AppPreferences()
         let audio = AudioDeviceModel(store: store)
         _store = State(initialValue: store)
@@ -21,13 +23,15 @@ public struct DringgPhoneApp: App {
         _preferences = State(initialValue: preferences)
         _audio = State(initialValue: audio)
         AppDelegate.store = store
-        AppDelegate.services = AppServices(store: store, navigation: navigation, preferences: preferences, audio: audio)
+        let services = AppServices(store: store, navigation: navigation, preferences: preferences, audio: audio, settings: settings)
+        AppDelegate.services = services
+        services.applyAppearance()
+        _settings = State(initialValue: settings)
     }
 
     public var body: some Scene {
         Window(WindowPresenter.mainWindowTitle, id: "main") {
-            RootView(store: store, navigation: navigation, preferences: preferences, audio: audio,
-                     notifier: AppDelegate.services?.notifier, windows: AppDelegate.services?.windows)
+            RootView(store: store, navigation: navigation, audio: audio, windows: AppDelegate.services?.windows)
                 .frame(minWidth: DGSize.minWindow.width, minHeight: DGSize.minWindow.height)
         }
         .defaultSize(DGSize.defaultWindow)
@@ -36,6 +40,10 @@ public struct DringgPhoneApp: App {
         #if DEBUG
         .commands { DebugCommands() }
         #endif
+        Settings {
+            SettingsView(model: settings, store: store, preferences: preferences, audio: audio,
+                         notifier: AppDelegate.services?.notifier)
+        }
         #if DEBUG
         Window("Design Gallery", id: "gallery") { DesignGallery() }
         #endif
@@ -70,10 +78,12 @@ struct PhoneCommands: Commands {
             .keyboardShortcut("c", modifiers: [.command, .shift]).disabled((call?.remoteURI ?? "").isEmpty)
         }
         CommandMenu("Go") {
-            // Cmd+4 is reserved by the spec for Settings, which does not exist yet; Accounts takes 3.
             Button("Dial") { navigation.tab = .dial }.keyboardShortcut("1", modifiers: .command)
             Button("Calls") { navigation.tab = .calls }.keyboardShortcut("2", modifiers: .command)
-            Button("Accounts") { navigation.tab = .accounts }.keyboardShortcut("3", modifiers: .command)
+        }
+        // "Settings…" (Cmd+,) is supplied by the Settings scene; this adds the direct route to the Accounts pane.
+        CommandGroup(after: .appSettings) {
+            Button("Accounts\u{2026}") { navigation.showSettings(.accounts) }
         }
     }
 }

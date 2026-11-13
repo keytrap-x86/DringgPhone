@@ -1,12 +1,11 @@
 import DringgKit
 import SwiftUI
 
-/// Accounts list (U-07): status pill, enable/disable, edit, delete with confirmation.
-struct AccountsView: View {
+/// Settings > Accounts (spec U-07): master list with status, enable switch, add / remove / edit. The add/edit sheet,
+/// its validation and the Keychain behaviour are unchanged from the former Accounts tab.
+struct AccountsPane: View {
     let store: AppStore
-    let preferences: AppPreferences
-    let audio: AudioDeviceModel
-    let notifier: CallNotifier?
+    @State private var selection: UUID?
     @State private var editor: EditorTarget?
     @State private var pendingDelete: AccountProfile?
     @State private var rowError: PresentableError?
@@ -16,17 +15,11 @@ struct AccountsView: View {
         var id: String { switch self { case .add: "add"; case .edit(let a): a.id.uuidString } }
     }
 
+    private var selectedProfile: AccountProfile? { store.state.profiles.first { $0.id == selection } }
+
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Accounts").dgText(.heading)
-                Spacer(minLength: 0)
-                Button { editor = .add } label: { Label("Add Account", systemImage: "plus") }
-                    .buttonStyle(.dg(.primary))
-                    .accessibilityLabel("Add account")
-            }
-            .padding(DGSpace.s4)
-            if let rowError { ErrorBanner(error: rowError) { self.rowError = nil }.padding(.bottom, DGSpace.s2) }
+        VStack(spacing: DGSpace.s2) {
+            if let rowError { ErrorBanner(error: rowError) { self.rowError = nil } }
             if store.state.profiles.isEmpty {
                 VStack(spacing: DGSpace.s2) {
                     Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 28))
@@ -36,22 +29,32 @@ struct AccountsView: View {
                         .foregroundStyle(Color.dg.textSecondary).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity).padding(DGSpace.s4)
+                .background(RoundedRectangle(cornerRadius: DGRadius.md).fill(Color.dg.surfaceSunken))
             } else {
-                ScrollView {
-                    VStack(spacing: DGSpace.s2) {
-                        ForEach(store.state.profiles) { p in
-                            AccountRow(profile: p, runtime: store.state.registration(of: p),
-                                       onToggle: { on in toggle(p, on) },
-                                       onEdit: { editor = .edit(p.settings) },
-                                       onDelete: { pendingDelete = p })
-                        }
+                List(selection: $selection) {
+                    ForEach(store.state.profiles) { p in
+                        AccountRow(profile: p, runtime: store.state.registration(of: p), onToggle: { on in toggle(p, on) })
+                            .tag(p.id)
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2) { editor = .edit(p.settings) }
+                            .accessibilityAction(named: "Edit") { editor = .edit(p.settings) }
                     }
-                    .padding(.horizontal, DGSpace.s4).padding(.bottom, DGSpace.s4)
                 }
+                .listStyle(.bordered(alternatesRowBackgrounds: true))
+                .accessibilityLabel("Accounts")
             }
-            Divider().overlay(Color.dg.borderSubtle)
-            AppSection(preferences: preferences, audio: audio, notifier: notifier)
+            HStack(spacing: DGSpace.s2) {
+                Button { editor = .add } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add account").help("Add account")
+                Button { pendingDelete = selectedProfile } label: { Image(systemName: "minus") }
+                    .disabled(selectedProfile == nil).accessibilityLabel("Remove account").help("Remove the selected account")
+                Spacer(minLength: 0)
+                Button("Edit\u{2026}") { if let p = selectedProfile { editor = .edit(p.settings) } }
+                    .disabled(selectedProfile == nil).accessibilityLabel("Edit account")
+            }
         }
+        .padding(DGSpace.s4)
+        .frame(height: 380)
         .sheet(item: $editor) { target in
             AccountSheet(store: store, form: form(for: target)) { editor = nil }
         }
@@ -74,6 +77,7 @@ struct AccountsView: View {
         Task { rowError = await store.setAccountEnabled(on, for: p.id) }
     }
     private func delete(_ p: AccountProfile) {
+        selection = nil
         Task { rowError = await store.deleteAccount(p.id) }
     }
 }
@@ -82,37 +86,27 @@ struct AccountRow: View {
     let profile: AccountProfile
     let runtime: AccountState?
     let onToggle: @MainActor @Sendable (Bool) -> Void
-    let onEdit: () -> Void
-    let onDelete: () -> Void
 
     var body: some View {
         let s = profile.settings
-        VStack(alignment: .leading, spacing: DGSpace.s2) {
-            HStack(spacing: DGSpace.s2) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(s.title).dgText(.title).lineLimit(1)
-                    Text("\(s.username)@\(s.domain) \u{00B7} \(s.transport.label)").dgText(.caption)
-                        .foregroundStyle(Color.dg.textSecondary).lineLimit(1)
-                    let sec = SignallingSecurity.make(s.transport)
-                    Label(sec.text, systemImage: sec.symbol).dgText(.caption)
-                        .foregroundStyle(sec.isEncrypted ? Color.dg.textSecondary : Color.dg.stateWarn)
-                        .help(sec.detail).accessibilityLabel(sec.detail)
-                }
-                Spacer(minLength: DGSpace.s2)
-                Toggle("Enabled", isOn: Binding(get: { s.enabled }, set: onToggle))
-                    .toggleStyle(.switch).labelsHidden().disabled(profile.engineID == nil)
-                    .accessibilityLabel("Enable \(s.title)")
-                    .help(s.enabled ? "Registered with the server. Turn off to unregister." : "Turn on to register.")
-            }
-            HStack(spacing: DGSpace.s2) {
+        HStack(spacing: DGSpace.s2) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(s.title).dgText(.title).lineLimit(1)
+                Text("\(s.username)@\(s.domain) \u{00B7} \(s.transport.label)").dgText(.caption)
+                    .foregroundStyle(Color.dg.textSecondary).lineLimit(1)
+                let sec = SignallingSecurity.make(s.transport)
+                Label(sec.text, systemImage: sec.symbol).dgText(.caption)
+                    .foregroundStyle(sec.isEncrypted ? Color.dg.textSecondary : Color.dg.stateWarn)
+                    .help(sec.detail).accessibilityLabel(sec.detail)
                 statusView
-                Spacer(minLength: 0)
-                Button("Edit", action: onEdit).buttonStyle(.dg(.tertiary)).accessibilityLabel("Edit \(s.title)")
-                Button("Delete", action: onDelete).buttonStyle(.dg(.tertiary)).accessibilityLabel("Delete \(s.title)")
             }
+            Spacer(minLength: DGSpace.s2)
+            Toggle("Enabled", isOn: Binding(get: { s.enabled }, set: onToggle))
+                .toggleStyle(.switch).labelsHidden().disabled(profile.engineID == nil)
+                .accessibilityLabel("Enable \(s.title)")
+                .help(s.enabled ? "Registered with the server. Turn off to unregister." : "Turn on to register.")
         }
-        .padding(DGSpace.s3)
-        .dgElevation(.e1)
+        .padding(.vertical, DGSpace.s1)
         .accessibilityElement(children: .contain)
     }
 
@@ -129,9 +123,7 @@ struct AccountRow: View {
                 Text(err).dgText(.caption).foregroundStyle(Color.dg.textSecondary)
             }
         } else if !profile.settings.enabled {
-            HStack(spacing: DGSpace.s2) {
-                Label("Disabled", systemImage: "phone.down.fill").dgText(.label).foregroundStyle(Color.dg.stateEnded)
-            }
+            Label("Disabled", systemImage: "phone.down.fill").dgText(.label).foregroundStyle(Color.dg.stateEnded)
         } else {
             AccountStatusPill(state: runtime?.registration ?? .none, sipStatus: runtime?.lastSIPStatus ?? 0, reason: runtime?.lastReason ?? "")
         }
@@ -268,31 +260,3 @@ struct AccountSheet: View {
     }
 }
 
-/// Compact "App" section under the account list: the two menu-bar/window preferences and, only when the system has
-/// notifications switched off for the app, a single hint line. It lives here (the only settings area until MAC-011)
-/// rather than in the menu-bar menu, because the menu-bar item itself can be hidden by the first toggle.
-struct AppSection: View {
-    @Bindable var preferences: AppPreferences
-    let audio: AudioDeviceModel
-    let notifier: CallNotifier?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DGSpace.s2) {
-            Text("App").dgText(.title)
-            Toggle("Show menu-bar item", isOn: $preferences.showMenuBarItem)
-            Toggle("Keep running in the menu bar when the window is closed", isOn: $preferences.keepRunningInMenuBar)
-            AudioDevicePicker(model: audio).padding(.top, DGSpace.s1)
-            if notifier?.notificationsOff == true {
-                Label("Notifications are off for Dringg Phone. Incoming calls still show in this window. Turn them on in System Settings > Notifications.",
-                      systemImage: "bell.slash").dgText(.caption).foregroundStyle(Color.dg.textSecondary)
-            }
-        }
-        .toggleStyle(.checkbox)
-        .dgText(.body)
-        .padding(DGSpace.s4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.dg.surface)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("App settings")
-    }
-}

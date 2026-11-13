@@ -7,17 +7,15 @@ import SwiftUI
 struct RootView: View {
     let store: AppStore
     let navigation: AppNavigation
-    let preferences: AppPreferences
     let audio: AudioDeviceModel
-    let notifier: CallNotifier?
     let windows: WindowPresenter?
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
     @State private var dialModel: DialPadModel
 
-    init(store: AppStore, navigation: AppNavigation, preferences: AppPreferences, audio: AudioDeviceModel,
-         notifier: CallNotifier?, windows: WindowPresenter?) {
+    init(store: AppStore, navigation: AppNavigation, audio: AudioDeviceModel, windows: WindowPresenter?) {
         self.store = store; self.navigation = navigation
-        self.preferences = preferences; self.audio = audio; self.notifier = notifier; self.windows = windows
+        self.audio = audio; self.windows = windows
         _dialModel = State(initialValue: DialPadModel(store: store))
     }
 
@@ -36,7 +34,6 @@ struct RootView: View {
                 switch navigation.tab {
                 case .dial: DialView(store: store, model: dialModel, navigation: navigation)
                 case .calls: CallsView(store: store, audio: audio)
-                case .accounts: AccountsView(store: store, preferences: preferences, audio: audio, notifier: notifier)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -62,7 +59,11 @@ struct RootView: View {
                                             .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }
         .task { await store.start() }
-        .onAppear { windows?.openMainWindow = { openWindow(id: "main") }; acknowledgeMissedCalls() }
+        .onAppear {
+            windows?.openMainWindow = { openWindow(id: "main") }
+            SettingsModel.registeredOpenAction = { openSettings() }
+            acknowledgeMissedCalls()
+        }
         .onChange(of: navigation.tab) { _, _ in acknowledgeMissedCalls() }
         .onChange(of: store.state.missedCalls.count) { _, _ in acknowledgeMissedCalls() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -104,6 +105,15 @@ struct BottomNavigation: View {
                 .accessibilityLabel(tab.title)
                 .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             }
+            Button { navigation.showSettings() } label: {
+                Image(systemName: "gearshape").font(.system(size: 15))
+                    .foregroundStyle(Color.dg.textSecondary)
+                    .frame(width: DGSize.bottomNav, height: DGSize.bottomNav)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Settings")
+            .help("Settings (\u{2318},)")
         }
         .background(Color.dg.surface)
         .accessibilityElement(children: .contain)

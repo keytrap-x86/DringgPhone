@@ -1,12 +1,11 @@
 import Observation
 
-/// Sections that exist today. Calls shows the call cards; Accounts is the spec's U-07 (a settings section
-/// there, a tab here because no other settings screen exists yet).
+/// Sections of the main window. Accounts, audio and app preferences live in the Settings window.
 public enum AppTab: String, CaseIterable, Sendable, Identifiable {
-    case dial, calls, accounts
+    case dial, calls
     public var id: String { rawValue }
-    var title: String { switch self { case .dial: "Dial"; case .calls: "Calls"; case .accounts: "Accounts" } }
-    var symbol: String { switch self { case .dial: "circle.grid.3x3.fill"; case .calls: "phone.fill"; case .accounts: "person.crop.circle" } }
+    var title: String { switch self { case .dial: "Dial"; case .calls: "Calls" } }
+    var symbol: String { switch self { case .dial: "circle.grid.3x3.fill"; case .calls: "phone.fill" } }
 }
 
 @MainActor
@@ -15,6 +14,12 @@ public final class AppNavigation {
     public var tab: AppTab = .dial
     /// Incremented to ask the dial field to take focus (Cmd+L).
     public var dialFocusRequest = 0
-    public init() {}
+    /// Opens the Settings window (on the given pane, or the last one). Wired by `AppServices`; injectable in tests.
+    @ObservationIgnored public var settingsOpener: @MainActor (SettingsPane?) -> Void
+
+    public init(settingsOpener: @escaping @MainActor (SettingsPane?) -> Void = { _ in }) { self.settingsOpener = settingsOpener }
     public func focusDialField() { tab = .dial; dialFocusRequest += 1 }
+    public func showSettings(_ pane: SettingsPane? = nil) { settingsOpener(pane) }
+    /// The "Add account…" intent: Settings on the Accounts pane.
+    public func requestAddAccount() { settingsOpener(.accounts) }
 }

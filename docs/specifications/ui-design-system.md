@@ -268,3 +268,18 @@ Global (system-wide) hotkeys are out of scope (OQ-U04). Shortcuts are listed in 
 | OQ-U05 | May Android offer Material You dynamic colour as an optional theme? |
 | OQ-U06 | Are the proposed shortcuts accepted, and are Windows `Ctrl+Shift+*` combinations free of conflicts with WinUI, Narrator and common headsets? |
 | OQ-U07 | Is the single blue accent acceptable to the owner, or is a different hue wanted (contrast ratios must be recomputed)? |
+
+## Amendment 2026-11-14 — desktop settings live in a dedicated window (owner decision)
+
+Supersedes the desktop parts of the structure, settings-form and shortcut sections above where they conflict.
+
+| Topic | Now |
+|---|---|
+| Settings location | A separate native settings window per platform (macOS: `Settings` scene, toolbar tabs; Windows: settings page/window; Linux: preferences dialog). Not a tab of the main window. |
+| Panes | General (appearance System/Light/Dark, menu-bar/tray behaviour, notification status), Accounts (list + add/edit), Audio (devices, microphone access). More panes are added as features land; no placeholder panes. |
+| Main window navigation | Dial, Calls (History when it exists) plus a trailing Settings icon button. No Accounts or Settings tab. |
+| Empty state | With no accounts, the Dial screen shows a primary "Add account…" button that opens Settings ▸ Accounts. |
+| Settings controls | Native platform form controls that apply immediately (no explicit Save) in the settings panes. The account add/edit form keeps labels-above-inputs and explicit Save. |
+| Theme | User-selectable System / Light / Dark, applied to every window and menu of the app at once and before the first window appears. |
+| Shortcuts (desktop) | Mod+1 Dial, Mod+2 Calls, Mod+, Settings. The former "go to Settings/Accounts tab" shortcuts are removed. |
+| Mobile | Unchanged: settings remain a screen reached from the main navigation. |

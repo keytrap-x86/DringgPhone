@@ -278,6 +278,38 @@ TEST_CASE("live call: hold and resume (600)") {
     CHECK(has_media_event(evs, DG_MEDIA_LOCAL_HOLD));
 }
 
+TEST_CASE("live call: two calls to 600 -> the first is held automatically, the focused call keeps RTP (CORE-032)") {
+    Live l = live_env();
+    if (!l.enabled) return;
+    LiveCalls e(l);
+    const dg_call_id a = e.call("600");
+    REQUIRE(e.log.wait_call_state(a, DG_CALL_ACTIVE));
+    e.media_active(a);
+
+    const size_t mark = e.log.size();
+    const dg_call_id b = e.call("600");
+    CHECK(b != a);
+    REQUIRE(e.log.wait_call_state(b, DG_CALL_ACTIVE));
+    e.media_active(b, mark);
+    CHECK(e.log.wait_media(a, DG_MEDIA_LOCAL_HOLD, mark));
+    CHECK(dgtest::call_states(e.log.for_call(a)).back() == DG_CALL_ACTIVE);  // held, not ended
+
+    // The focused call's RTP keeps flowing in both directions.
+    const dg_call_stats s0 = e.stats(b);
+    CHECK(e.wait_stats(b, [&](const dg_call_stats& s) {
+        return s.rx_packets > s0.rx_packets + 50 && s.tx_packets > s0.tx_packets + 50;
+    }));
+    MESSAGE("focused call: rx " << s0.rx_packets << " -> " << e.stats(b).rx_packets);
+
+    CHECK(dg_call_hangup(e.h, b, 0) == DG_OK);
+    e.ended(b);
+    CHECK(dg_call_hangup(e.h, a, 0) == DG_OK);
+    e.ended(a);
+    e.destroy();
+    check_states(e.log.for_call(a), DG_CALL_DIALING, true);
+    check_states(e.log.for_call(b), DG_CALL_DIALING, true);
+}
+
 TEST_CASE("live call: incoming RFC 4733 DTMF (606), then send DTMF") {
     Live l = live_env();
     if (!l.enabled) return;

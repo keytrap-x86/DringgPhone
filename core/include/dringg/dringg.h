@@ -46,7 +46,8 @@ typedef struct dg_engine dg_engine; /* opaque */
 typedef int32_t dg_account_id;      /* > 0 when valid */
 typedef int32_t dg_call_id;         /* > 0 when valid, never reused within an engine lifetime */
 /* At most 4 simultaneous calls per engine: dg_call_make returns DG_ERR_LIMIT and
- * further incoming calls are rejected with 486 Busy Here. */
+ * further incoming calls are rejected with 486 Busy Here. Call waiting and
+ * audio focus rules: see "Multiple calls and audio focus" in the calls section. */
 #define DG_MAX_CALLS 4
 #define DG_INVALID_ID 0
 
@@ -241,18 +242,53 @@ DG_API dg_status DG_CALL dg_account_set_registered(dg_engine *engine, dg_account
 
 /* ---- calls ------------------------------------------------------------ */
 
+/* Multiple calls and audio focus (identical on every platform):
+ * - An engine has at most DG_MAX_CALLS live calls (any direction, all accounts).
+ *   dg_call_make beyond that returns DG_ERR_LIMIT; an incoming call beyond it
+ *   is rejected with 486 Busy Here and never reported.
+ * - At most one call, the "focused" call, is connected to the sound device
+ *   (speaker and, unless muted, microphone). The focus moves only by user
+ *   action: dg_call_answer, dg_call_set_hold(call, 0), and a call placed with
+ *   dg_call_make when its media starts (early media, e.g. 183 with SDP,
+ *   included) or when it is answered. Dialling alone and a merely ringing
+ *   incoming call (call waiting: INCOMING is reported, 180 is sent) never
+ *   take the focus.
+ * - When the focus moves, every other call leaves the sound device first, and
+ *   every other ACTIVE call whose media flows is put on local hold
+ *   automatically (re-INVITE sendonly), reported as usual through
+ *   DG_EVENT_CALL_MEDIA LOCAL_HOLD. An answered incoming call that is still
+ *   waiting for its ACK is held as soon as it is ACTIVE.
+ * - If an automatic hold is rejected or cannot be sent (e.g. 488/491), that
+ *   call stays ACTIVE with its negotiated media state (ACTIVE, not
+ *   LOCAL_HOLD) but is not connected to the sound device: its party hears
+ *   silence. dg_call_set_hold(call, 1) sends a new hold request;
+ *   dg_call_set_hold(call, 0) makes it the focused call.
+ * - Ending the focused call resumes nothing; the user picks the next call.
+ * - Mute is per call and survives focus changes; DTMF goes to the call given
+ *   by id (DG_ERR_INVALID_STATE unless its media is ACTIVE), focus or not. */
+
 /* `destination` is a SIP URI ("sip:bob@example.com") or a bare number/user,
  * which is completed with the account's domain. Calls on a TCP/TLS account
  * always use that account's transport (a URI that explicitly asks for another
  * one is refused, never sent in clear). Events for the new call id may be
- * delivered before this function returns. */
+ * delivered before this function returns. Allowed while other calls exist;
+ * see the audio focus rules above for when the new call takes the focus. */
 DG_API dg_status DG_CALL dg_call_make(dg_engine *engine, dg_account_id account,
                                       const char *destination, dg_call_id *out_id);
+/* Answers an unanswered incoming call (DG_ERR_INVALID_STATE otherwise). The
+ * call takes the audio focus: other ACTIVE calls are put on hold. */
 DG_API dg_status DG_CALL dg_call_answer(dg_engine *engine, dg_call_id call);
 /* Ends or rejects a call. sip_status 0 => sensible default (486/603 for
- * unanswered incoming, normal clearing otherwise). */
+ * unanswered incoming, normal clearing otherwise). Ending the focused call
+ * does not resume any held call. */
 DG_API dg_status DG_CALL dg_call_hangup(dg_engine *engine, dg_call_id call, int32_t sip_status);
+/* ACTIVE calls only (DG_ERR_INVALID_STATE otherwise). hold = 1: local hold
+ * (re-INVITE sendonly); a no-op if the media is already LOCAL_HOLD. hold = 0:
+ * resume (re-INVITE sendrecv if the media is LOCAL_HOLD) and take the audio
+ * focus, which puts the other ACTIVE calls on hold. The outcome is reported
+ * by DG_EVENT_CALL_MEDIA; a rejected request leaves the media as it was. */
 DG_API dg_status DG_CALL dg_call_set_hold(dg_engine *engine, dg_call_id call, int32_t hold);
+/* Per call: stops sending the microphone to this call only. */
 DG_API dg_status DG_CALL dg_call_set_mute(dg_engine *engine, dg_call_id call, int32_t mute);
 /* digits: [0-9*#A-D]+, sent as RFC 4733 telephone-events. */
 DG_API dg_status DG_CALL dg_call_send_dtmf(dg_engine *engine, dg_call_id call, const char *digits);

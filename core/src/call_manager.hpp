@@ -42,6 +42,22 @@
 // from the media thread. Per slot at most kMaxQueuedDtmf digits may wait in
 // the command queue, and per call a token bucket (DtmfLimiter) bounds the
 // digits turned into events; the rest is dropped, counted, logged once (WARN).
+//
+// Audio focus (CORE-032)
+// ----------------------
+// At most one call -- the focused call, `focus_` -- is connected to the sound
+// device (conference bridge slot 0). The focus moves only through user
+// action: dg_call_answer, dg_call_set_hold(call, 0), and an outgoing call
+// whose media starts (early media included) or that is answered. Moving the
+// focus first disconnects every other call from the device and puts every
+// other ACTIVE call whose media flows on local hold (re-INVITE sendonly); an
+// incoming call answered but not yet confirmed (no ACK) is held once it is.
+// A rejected or impossible automatic hold leaves that call ACTIVE with its
+// negotiated media state (truthful) but without the device. Ending the
+// focused call clears the focus; nothing is resumed automatically. All focus
+// decisions live in CallManager::focus_on() / on_confirmed() / has_focus();
+// SipCall::sync_device() applies "focused && media flows" to the bridge. A
+// later conference group (CORE-033) replaces the single id with its members.
 #pragma once
 
 #include <dringg/dringg.h>
@@ -125,6 +141,18 @@ public:
     int own_slot(dg_call_id id) const;
     int pj_slot(dg_call_id id) const;
 
+    // Diagnostics / tests (CORE-032): the call holding the audio focus
+    // (DG_INVALID_ID if none), and the conference-bridge links between a live
+    // call and the sound device as the bridge reports them now (connect and
+    // disconnect are applied asynchronously, on the bridge's next clock tick).
+    // False if the call is unknown or has no conference port.
+    struct DeviceLink {
+        bool to_speaker = false;   // call -> playback
+        bool from_mic = false;     // capture -> call
+    };
+    dg_call_id focused() const;
+    bool device_link(dg_call_id id, DeviceLink& out) const;
+
 private:
     friend class SipCall;
     friend void deliver_media_dtmf(int, char) noexcept;
@@ -140,10 +168,20 @@ private:
     SipCall* owner_of(const void* user_data) const;
     void sweep_slots() noexcept;
 
+    // ---- Audio focus (see above) ----
+    // Makes `call` the focused call: disconnects and auto-holds the others,
+    // then links `call` to the sound device (if its media flows).
+    void focus_on(SipCall& call) noexcept;
+    // `call` reached ACTIVE (CONFIRMED): an outgoing call takes the focus; an
+    // incoming call that lost it before its ACK is held now.
+    void on_confirmed(SipCall& call) noexcept;
+    bool has_focus(dg_call_id id) const { return id != DG_INVALID_ID && focus_ == id; }
+
     Engine& engine_;
     std::map<dg_call_id, std::unique_ptr<SipCall>> live_;
     std::vector<std::unique_ptr<SipCall>> graveyard_;
     dg_call_id next_id_ = 1;  // never reused within the engine lifetime
+    dg_call_id focus_ = DG_INVALID_ID;
 };
 
 } // namespace dringg

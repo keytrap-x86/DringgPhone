@@ -10,3 +10,4 @@ bin/
 obj/
 .gradle/
 local.properties
+/.claude/

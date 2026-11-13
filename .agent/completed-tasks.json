@@ -124,6 +124,15 @@
     "mute emits no event"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "FIX-003",
+   "by": "sonnet",
+   "validated": "merged 2ef9725; orchestrator: dev/asan/tsan 72/72, 0 warnings; new tests run against pre-fix sources: R5, R10, R17 tests fail as required; R16 and R20 tests also pass pre-fix (non-discriminating)",
+   "follow_ups": [
+    "R16/R20 need discriminating tests"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

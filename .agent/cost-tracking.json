@@ -76,6 +76,12 @@
    "subagent_tokens": 227561,
    "attempts": 1,
    "accepted": true
+  },
+  "FIX-003": {
+   "model": "sonnet",
+   "subagent_tokens": 107478,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,

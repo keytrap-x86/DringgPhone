@@ -203,6 +203,20 @@
     "production .app not rebuilt with these changes (owner may be using the running copy)"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "CORE-034",
+   "by": "sonnet",
+   "validated": "merged babd23c; orchestrator: dev/asan 102/102 with live tests; real-device enumeration test on this Mac 15/15 assertions (no microphone prompt, no audio played)",
+   "not_verified": [
+    "device switch during a live call with real audio",
+    "real unplug/replug",
+    "tsan on merged main (pending combined run)"
+   ],
+   "follow_ups": [
+    "PJSIP has no device-change observer on any backend: each app must call dg_audio_refresh_devices from its own OS notification (macOS CoreAudio listener -> MAC-009)"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

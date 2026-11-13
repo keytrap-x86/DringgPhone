@@ -11,3 +11,5 @@ obj/
 .gradle/
 local.properties
 /.claude/
+__pycache__/
+*.pyc

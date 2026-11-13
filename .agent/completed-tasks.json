@@ -316,6 +316,15 @@
     "opening Settings from the menu-bar item when the main window was never shown"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "MAC-FIX-002",
+   "by": "orchestrator",
+   "validated": "owner reported a Keychain password prompt at every launch; cause: ad-hoc signature changes per build, so the login Keychain does not recognise the app. bundle.sh now signs with a stable code-signing identity when one exists (opt-out DRINGG_SIGN_IDENTITY=-). Signature checked with codesign; prompt behaviour NOT verified - awaiting owner",
+   "follow_ups": [
+    "Touch ID-gated secrets need the data-protection keychain, which needs entitlements and a provisioning profile (REL tasks, owner decision D-03)"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

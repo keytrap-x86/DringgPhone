@@ -65,8 +65,22 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
-# Ad-hoc signature: enough for the microphone permission prompt on this machine.
-# Developer ID signing, hardened runtime and notarisation belong to the REL tasks.
-codesign --force --sign - --identifier "$BUNDLE_ID" "$APP"
+# Signing identity. A STABLE identity matters for local use: the login Keychain ties each saved SIP
+# password to the code signature of the app that stored it. An ad-hoc signature changes with every
+# build, so macOS then asks for the login password on every rebuilt launch. With a real identity the
+# item stays readable across rebuilds (at most one "Always Allow" for items stored by an older build).
+#   DRINGG_SIGN_IDENTITY=<sha1 or name>  use this identity
+#   DRINGG_SIGN_IDENTITY=-               force ad-hoc
+#   unset                                first valid code-signing identity in the keychain, else ad-hoc
+# Developer ID distribution signing, hardened runtime and notarisation belong to the REL tasks.
+SIGN_ID="${DRINGG_SIGN_IDENTITY:-}"
+if [ -z "$SIGN_ID" ]; then
+  SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk '/^ *1\)/ {print $2; exit}')"
+  [ -n "$SIGN_ID" ] || SIGN_ID="-"
+fi
+if [ "$SIGN_ID" = "-" ]; then
+  echo "note: ad-hoc signature - the Keychain will ask for your login password after every rebuild" >&2
+fi
+codesign --force --sign "$SIGN_ID" --identifier "$BUNDLE_ID" "$APP"
 codesign --verify --strict "$APP"
 echo "$APP"

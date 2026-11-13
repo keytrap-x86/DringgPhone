@@ -6,7 +6,7 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ninja-build pkg-config libssl-dev libopus-dev libasound2-dev uuid-dev \
+      ninja-build pkg-config libssl-dev libopus-dev libasound2-dev uuid-dev libsqlite3-dev \
       cmake g++ gcc make \
       curl ca-certificates perl python3 git file \
  && rm -rf /var/lib/apt/lists/*

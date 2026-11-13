@@ -16,7 +16,7 @@ validation) its boundaries below are design intent, not a decided class layout.
 | **AccountManager** | Map `dg_account_config` to PJSUA2 `AccountConfig`; registration state machine and retry policy; id allocation; zero passwords on removal | `dg_account_add/remove/set_registered`; emits `DG_EVENT_REG_STATE` | Engine thread (no lock) | Engine, EventDispatcher, Validation, Storage (non-secret fields) | Write passwords to disk or logs; return PJSIP account ids; talk to OS keychains |
 | **CallManager** | Call model and state machine (PJSIP invite state to `dg_call_state`); core-assigned never-reused call ids; hold, mute, DTMF, stats; later transfer and conference (planned surface) | `dg_call_make/answer/hangup/set_hold/set_mute/send_dtmf/get_stats`; emits `DG_EVENT_CALL_STATE/CALL_MEDIA/DTMF` | Engine thread | AccountManager, MediaController, EventDispatcher, Validation, Storage (history) | Reuse a call id; accept commands for an id after `DG_CALL_ENDED` (`DG_ERR_NOT_FOUND`); expose PJSIP call slots |
 | **MediaController** | Audio device selection, conference-bridge wiring, codec priority, echo-cancel and SRTP media policy, level meters, null-audio mode; see `media-engine.md` | Today: `dg_engine_config.null_audio`, `dg_call_set_mute`. Planned: device enumeration/selection/hot-plug events, level meters, codec priority | Engine thread (polls levels on a timer) | Engine, CallManager | Run code in the audio callback; own OS audio-session activation (the app does, then tells the core) |
-| **Storage (SQLite)** | Persist non-secret account settings, call history, preferences at an app-supplied path (ADR 0004); schema + migrations | Planned: history/settings query APIs (copy-out) | Not decided (see Open questions) | SQLite | Store passwords or tokens; open a path the app did not supply; run schema changes without a migration |
+| **Storage (SQLite)** | Persist non-secret account settings, call history, preferences at an app-supplied path (ADR 0004); schema + migrations (`core/src/storage/`, `saved_accounts.*`, `call_history.*`) | `dg_saved_account_*`, `dg_history_*`, `DG_EVENT_HISTORY_CHANGED`; opt-in via `dg_engine_config.db_path` | Engine thread only (decided; queries are small, no storage thread; debug-asserted) | SQLite | Store passwords or tokens; open a path the app did not supply; run schema changes without a migration; touch SQLite from another thread |
 | **Log + redaction** | Level filtering, single redaction point, delivery to `dg_log_cb`; PJSIP log bridged into the same sink | `dg_engine_config.on_log/log_level` | Any core thread; sink must be thread-safe | none | Emit passwords, `Authorization`/`Proxy-Authorization` values, digest responses, SRTP keys, push tokens; block on the sink |
 | **URI / input validation** | Validate and normalise destinations, hosts, digits, display strings before they reach PJSIP or Storage; see `security.md` | internal | Caller thread (ABI layer) and engine thread | none | Rely on the UI for validation; silently truncate; log rejected raw input unredacted |
 
@@ -68,7 +68,7 @@ No upward references; the core reaches the app only through `on_event` and `on_l
 | Command | App thread -> binding -> `dg_*` -> Validation -> Command queue -> engine thread runs PJSUA2 call -> `dg_status` returned to the blocked caller |
 | Network outcome | PJSIP callback (engine thread) -> model update in AccountManager/CallManager -> EventDispatcher push -> event thread -> `on_event` -> binding -> UI thread |
 | Log | Any core thread or PJSIP log callback -> redaction -> `on_log` (thread-safe, fast) |
-| Persistence | Manager mutates model -> Storage write of non-secret fields (thread per C-1) |
+| Persistence | App call `dg_saved_account_put` / `dg_history_*` -> engine thread -> Storage; call history: `Engine::post_event` hands every call event to the recorder on the engine thread, which writes the row when the call ends and queues `DG_EVENT_HISTORY_CHANGED` |
 
 ## ABI surface to module map
 
@@ -93,8 +93,8 @@ No upward references; the core reaches the app only through `on_event` and `on_l
 
 | ID | Question |
 |---|---|
-| C-1 | Which thread executes SQLite access (engine thread, a dedicated storage thread, or caller thread)? `threading-model.md` lists only two core threads; a third would amend ADR 0003. |
+| C-1 | Resolved (CORE-020): all SQLite access runs on the engine thread; no storage thread, ADR 0003 unchanged. |
 | C-2 | Is the command queue bounded, and what status does a caller receive on overflow? |
 | C-3 | Where does redaction run relative to the PJSIP log callback (inside the core sink only, or also a pre-filter on PJSIP log level)? |
-| C-4 | Which module owns call-history writes (CallManager directly, or an event subscriber)? |
+| C-4 | Resolved (CORE-022): an event subscriber, `CallHistoryRecorder`, fed from `Engine::post_event`; CallManager knows nothing about history. |
 | C-5 | The ABI hook through which the app tells the core that the OS audio session is active (referenced as M9 in `threading-model.md`) is not yet defined. |

@@ -111,7 +111,10 @@ typedef enum dg_event_type {
     DG_EVENT_CALL_STATE = 2,   /* account_id, call_id, call_state, direction, remote_uri, sip_status, reason */
     DG_EVENT_CALL_MEDIA = 3,   /* call_id, media_state, srtp_active, codec */
     DG_EVENT_DTMF = 4,         /* call_id, dtmf_digit */
-    DG_EVENT_AUDIO_DEVICES_CHANGED = 5 /* no payload: the device list or the effective devices changed */
+    DG_EVENT_AUDIO_DEVICES_CHANGED = 5, /* no payload: the device list or the effective devices changed */
+    DG_EVENT_HISTORY_CHANGED = 7 /* no payload: call history rows were added or deleted
+                                  * (recording, dg_history_delete/clear, retention pruning);
+                                  * re-read the pages you display. Value 6 is call transfer. */
 } dg_event_type;
 
 /*
@@ -187,6 +190,17 @@ typedef struct dg_engine_config {
      * active network's DNS servers here; an explicit list is kept as-is across network changes
      * (re-create the engine to change it). */
     const char *dns_servers;
+    /* Persistence (ADR 0004): path of the SQLite database for saved account settings and call
+     * history; NON-secret data only, passwords never touch the disk. NULL or "" => persistence is
+     * disabled: nothing is recorded and every dg_saved_account_* / dg_history_* function returns
+     * DG_ERR_INVALID_STATE. ":memory:" selects a private in-memory database (tests). The file is
+     * created if missing (mode 0600 on POSIX, as are its -wal/-shm files) but its directory must
+     * exist and be writable. It is opened on the engine thread during dg_engine_create; a file that
+     * is not a SQLite database, is corrupt, or has a schema NEWER than this core knows is never
+     * modified and makes dg_engine_create return DG_ERR_STORAGE (detail in
+     * dg_last_error_message()). A path with control characters => DG_ERR_INVALID_ARG. Use a path
+     * that only one engine/process opens at a time. */
+    const char *db_path;
 } dg_engine_config;
 
 /* dg_engine_config.tls_trust_mode */
@@ -230,6 +244,11 @@ typedef struct dg_account_config {
      * clear text over the signalling path (a WARN is logged). Callers built
      * against an older, smaller struct get 0 (secure). */
     int32_t srtp_allow_insecure_signaling;
+    /* Optional link to the account's saved settings (dg_saved_account.uuid): 8-4-4-4-12 hex digits,
+     * either case (kept lower case), or NULL/"" for none. Only used to label call history rows
+     * (dg_history_entry.account_uuid); the core does not look the account up. Any other syntax =>
+     * DG_ERR_INVALID_ARG. Callers built against an older, smaller struct get none. */
+    const char *uuid;
 } dg_account_config;
 
 typedef struct dg_call_stats {
@@ -388,6 +407,113 @@ DG_API dg_status DG_CALL dg_audio_get_devices(dg_engine *engine, int32_t *out_ca
  * DG_EVENT_AUDIO_DEVICES_CHANGED when the list or the effective devices
  * changed, and not otherwise. */
 DG_API dg_status DG_CALL dg_audio_refresh_devices(dg_engine *engine);
+
+/* ---- saved accounts (persistence, ADR 0004) ------------------------------ */
+
+/* These functions manage the stored NON-SECRET settings of accounts, nothing else:
+ *  - They never create, change or remove a live engine account. At launch an app reads the saved
+ *    accounts, fetches each password from the operating system's secure store (Keychain, Credential
+ *    Locker, Keystore, libsecret) and calls dg_account_add itself, setting dg_account_config.uuid
+ *    to the saved uuid so that call history can refer to it.
+ *  - There is deliberately no password (or any other secret) field, and no column for one.
+ * All of them need an engine created with dg_engine_config.db_path; otherwise they return
+ * DG_ERR_INVALID_STATE. Storage failures (I/O error, full disk, ...) return DG_ERR_STORAGE. */
+#define DG_UUID_SIZE 40 /* uuid buffers: 36 characters + NUL, rounded up */
+#define DG_MAX_SAVED_ACCOUNTS 64
+
+typedef struct dg_saved_account {
+    uint32_t struct_size;
+    int32_t transport;                      /* dg_transport */
+    int32_t srtp;                           /* dg_srtp_mode */
+    int32_t srtp_allow_insecure_signaling;  /* as in dg_account_config */
+    uint32_t reg_expiry_sec;                /* 0 => 300 when the account is added; <= 86400 */
+    int32_t enabled;                        /* 0/1: the app's own "use this account" flag */
+    int32_t sort_order;                     /* list order: ascending, ties by creation time */
+    int32_t reserved0;                      /* always 0; keeps the 64-bit fields aligned */
+    int64_t created_at;                     /* unix ms; output only (ignored by put) */
+    int64_t updated_at;                     /* unix ms; output only (ignored by put) */
+    char uuid[DG_UUID_SIZE];                /* see dg_saved_account_put */
+    char display_name[128];
+    char username[128];
+    char domain[256];                       /* "host[:port]" */
+    char auth_username[128];                /* "" => username */
+    char outbound_proxy[256];               /* "" => none */
+} dg_saved_account;
+
+/* Inserts the account, or updates the one with the same uuid (created_at is kept). The input is
+ * validated with exactly the rules dg_account_add applies to live accounts (username, domain,
+ * auth_username, outbound_proxy and display_name syntax, transport/srtp ranges, the
+ * SRTP-needs-TLS rule, reg_expiry_sec) and, because the fields are fixed-size, also the array
+ * capacities (display_name, username, auth_username at most 127 bytes; domain, outbound_proxy at
+ * most 255): nothing is ever truncated, DG_ERR_INVALID_ARG otherwise. Strings are stored verbatim
+ * as data (bound parameters).
+ * uuid: "" => the core generates a random RFC 4122 version 4 uuid; otherwise 8-4-4-4-12 hex digits,
+ * any case, stored and returned in lower case. out_uuid (NULL allowed) receives the stored uuid and
+ * must have room for DG_UUID_SIZE bytes. DG_ERR_LIMIT beyond DG_MAX_SAVED_ACCOUNTS. */
+DG_API dg_status DG_CALL dg_saved_account_put(dg_engine *engine, const dg_saved_account *account,
+                                              char *out_uuid);
+DG_API dg_status DG_CALL dg_saved_account_count(dg_engine *engine, uint32_t *out_count);
+/* Copies the account at `index` (0 <= index < count) of the list ordered by (sort_order,
+ * created_at, insertion), honouring out_account->struct_size like dg_audio_device_get.
+ * DG_ERR_NOT_FOUND when out of range. The list can change between calls: re-read the count. */
+DG_API dg_status DG_CALL dg_saved_account_get(dg_engine *engine, uint32_t index, dg_saved_account *out_account);
+/* DG_ERR_NOT_FOUND for an unknown uuid; invalid syntax => DG_ERR_INVALID_ARG. History rows of the
+ * account keep their account_uuid and label. */
+DG_API dg_status DG_CALL dg_saved_account_delete(dg_engine *engine, const char *uuid);
+
+/* ---- call history (persistence, ADR 0004) --------------------------------- */
+
+/* With persistence enabled the core records ONE row for every call when it ENDS (any direction and
+ * outcome, including calls that never connected) by observing the call events; the app does
+ * nothing. Persistence disabled: nothing is recorded and the functions below return
+ * DG_ERR_INVALID_STATE. At most DG_HISTORY_MAX_ROWS rows are kept: an insert beyond that deletes
+ * the oldest rows in the same transaction. Text fields come from remote peers: they are stored as
+ * data, stripped of control characters, invalid UTF-8 replaced by U+FFFD, and truncated on a
+ * code-point boundary to the field size. No credentials, SIP messages or media are stored. */
+#define DG_HISTORY_MAX_ROWS 5000
+
+typedef struct dg_history_entry {
+    uint32_t struct_size;
+    int32_t direction;       /* dg_call_direction */
+    int32_t answered;        /* 1 when the call became ACTIVE (a conversation took place) */
+    /* 1 for an INCOMING call that was never answered and that the user did not decline. The core
+     * cannot see the user's decision directly: an unanswered incoming call that ends with 480,
+     * 486, 600 or 603 is taken as "declined" (missed = 0), any other end status (typically 487
+     * Request Terminated after the caller's CANCEL, or 408/503 failures) as "missed". Limits:
+     * destroying the engine or removing the account while a call rings is reported as declined
+     * (603), and a user who hangs up with a custom status outside that list is reported as
+     * missed. A call answered by the user that fails before ACTIVE is neither answered nor missed. */
+    int32_t missed;
+    int32_t srtp;            /* 1 when the media was SRTP-protected */
+    int32_t end_sip_status;  /* last SIP status of the call, 0 if none (e.g. 200, 487, 603) */
+    int64_t id;              /* row id: increasing, never reused; use with dg_history_delete */
+    int64_t started_at;      /* unix ms: the call was created (dialled / INVITE received) */
+    int64_t answered_at;     /* unix ms: the call became ACTIVE; 0 if it never did */
+    int64_t ended_at;        /* unix ms */
+    int64_t duration_ms;     /* talk time, ACTIVE to ended; 0 if never answered */
+    char remote_uri[256];    /* e.g. "sip:600@host": no display name, no header parameters */
+    char remote_display[128];/* display name of the remote party, "" if none */
+    char account_uuid[DG_UUID_SIZE]; /* dg_account_config.uuid of the live account, "" if none */
+    char account_label[256]; /* "user@domain" of the live account at call time */
+    char end_reason[128];    /* SIP reason text or local error text, "" if none */
+    char codec[32];          /* last negotiated codec, "" if none, e.g. "opus/48000" */
+} dg_history_entry;
+
+/* Number of rows (<= DG_HISTORY_MAX_ROWS). */
+DG_API dg_status DG_CALL dg_history_count(dg_engine *engine, uint32_t *out_count);
+/* Copies the row at `offset`, counted from the NEWEST row (0 = most recent), honouring
+ * out_entry->struct_size. DG_ERR_NOT_FOUND when offset >= count. Paged by offset: one query
+ * "ORDER BY id DESC LIMIT 1 OFFSET ?" on the primary key per call, so the cost grows with the
+ * offset but is bounded by DG_HISTORY_MAX_ROWS index steps, and never more than one row is
+ * loaded. New calls shift the offsets: re-read after DG_EVENT_HISTORY_CHANGED. */
+DG_API dg_status DG_CALL dg_history_get(dg_engine *engine, uint32_t offset, dg_history_entry *out_entry);
+/* Deletes one row by id (DG_ERR_NOT_FOUND if there is none). The data is overwritten in the
+ * database file (secure_delete) and the write-ahead log is checkpointed and truncated. Emits
+ * DG_EVENT_HISTORY_CHANGED. */
+DG_API dg_status DG_CALL dg_history_delete(dg_engine *engine, int64_t id);
+/* Deletes every row with the same file hygiene. Emits DG_EVENT_HISTORY_CHANGED once when at least
+ * one row was deleted. */
+DG_API dg_status DG_CALL dg_history_clear(dg_engine *engine);
 
 #ifdef __cplusplus
 }

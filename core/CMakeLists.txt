@@ -8,7 +8,9 @@ set(DRINGG_CORE_SOURCES
   src/api_call.cpp
   src/api_engine.cpp
   src/api_library.cpp
+  src/api_storage.cpp
   src/audio_devices.cpp
+  src/call_history.cpp
   src/call_manager.cpp
   src/dns_config.cpp
   src/engine.cpp
@@ -16,6 +18,10 @@ set(DRINGG_CORE_SOURCES
   src/event_dispatcher.cpp
   src/log.cpp
   src/poll_waker.cpp
+  src/saved_accounts.cpp
+  src/storage/database.cpp
+  src/storage/persistence.cpp
+  src/storage/schema.cpp
   src/trust_store_posix.cpp   # PEM handling (all platforms) + Linux system-store discovery
 )
 if(APPLE)
@@ -30,7 +36,9 @@ target_include_directories(dringg_core
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_features(dringg_core PUBLIC cxx_std_20)
 target_compile_definitions(dringg_core PRIVATE DRINGG_VERSION_STRING="${PROJECT_VERSION}")
-target_link_libraries(dringg_core PRIVATE dringg_pjproject Threads::Threads)
+# SQLite (system library; ADR 0004): macOS SDK, libsqlite3-dev on Linux.
+find_package(SQLite3 REQUIRED)
+target_link_libraries(dringg_core PRIVATE dringg_pjproject Threads::Threads SQLite::SQLite3)
 
 # The trust store uses the OpenSSL that PJSIP links (ADR 0006) to normalise PEM
 # bundles. Its headers sit next to the libcrypto found for PJSIP.

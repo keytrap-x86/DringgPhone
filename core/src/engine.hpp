@@ -28,6 +28,7 @@ namespace dringg {
 class AccountManager;
 class AudioDevices;
 class CallManager;
+class Persistence;
 
 // Validated, owned copy of dg_engine_config.
 struct EngineConfig {
@@ -51,6 +52,8 @@ struct EngineConfig {
     // Explicit DNS servers (dg_engine_config.dns_servers); nullopt => discover
     // the system resolvers at start and on every network change.
     std::optional<std::vector<dns::Server>> dns_servers;
+    // SQLite path (dg_engine_config.db_path); empty => persistence disabled.
+    std::string db_path;
 };
 
 class Engine {
@@ -98,6 +101,10 @@ public:
     // Engine-thread only (asserted). nullptr before start / during shutdown.
     AudioDevices* audio_devices();
 
+    // Engine-thread only (asserted). SQLite-backed saved accounts and call
+    // history (ADR 0004); nullptr when dg_engine_config.db_path was not set.
+    Persistence* persistence();
+
     // PJSUA transport ids created by init_endpoint (-1 = none). Engine-thread
     // only; used to bind TCP/TLS accounts to their transport.
     int tcp_transport_id() const { return tcp_transport_id_; }
@@ -138,6 +145,7 @@ private:
     void after_poll_slice() noexcept;
     void install_dns(const std::vector<dns::Server>& servers);
     void install_hosts();
+    void observe_event(Event event);  // call history recorder hook (post_event)
 
     const EngineConfig config_;
     EventDispatcher events_;
@@ -150,6 +158,7 @@ private:
     std::unique_ptr<AccountManager> accounts_;
     std::unique_ptr<CallManager> calls_;  // destroyed before accounts_
     std::unique_ptr<AudioDevices> audio_devices_;  // after libStart, before libDestroy
+    std::unique_ptr<Persistence> persistence_;     // opened first, closed last (after the calls ended)
     bool stop_requested_ = false;
     int tcp_transport_id_ = -1;
     int tls_transport_id_ = -1;

@@ -4,6 +4,7 @@
 #include "error.hpp"
 #include "log.hpp"
 #include "secure_zero.hpp"
+#include "validate.hpp"
 
 #include <pjsua2.hpp>
 
@@ -17,156 +18,8 @@ namespace dringg {
 namespace {
 
 constexpr unsigned kDefaultRegExpirySec = 300;
-constexpr unsigned kMaxRegExpirySec = 86400;
 constexpr unsigned kRegRetryIntervalSec = 30;
 constexpr unsigned kPollSliceMs = 10;
-
-bool is_control(unsigned char c) { return c < 0x20 || c == 0x7f; }
-
-// Characters that could break out of a SIP URI / header field or confuse the
-// parser. Applied to every identifier-like field.
-bool is_hostile(unsigned char c) {
-    return is_control(c) || c == ' ' || c == '<' || c == '>' || c == '"';
-}
-
-bool is_digits(std::string_view s) {
-    return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
-}
-
-bool valid_port(std::string_view s) {
-    if (!is_digits(s) || s.size() > 5) return false;
-    const int port = std::stoi(std::string(s));
-    return port >= 1 && port <= 65535;
-}
-
-// Strict dotted-quad parse. Returns false if `s` is not a.b.c.d with decimal
-// parts 0..255; the first octet is returned in `first`.
-bool parse_ipv4(std::string_view s, int& first) {
-    int parts = 0;
-    size_t pos = 0;
-    while (pos <= s.size()) {
-        const size_t dot = s.find('.', pos);
-        const std::string_view part = s.substr(pos, dot == std::string_view::npos ? std::string_view::npos : dot - pos);
-        if (!is_digits(part) || part.size() > 3 || std::stoi(std::string(part)) > 255) return false;
-        if (parts == 0) first = std::stoi(std::string(part));
-        ++parts;
-        if (dot == std::string_view::npos) break;
-        pos = dot + 1;
-    }
-    return parts == 4;
-}
-
-// Addresses that are never a reachable SIP server. The wildcard addresses are
-// rejected because PJSIP aborts (sock_common.c assertion) when a TLS client
-// connects to 0.0.0.0, and they cannot mean anything useful anyway.
-bool valid_host_literal(std::string_view host, bool bracketed) {
-    if (bracketed) {
-        // "::", "0:0:0:0:0:0:0:0", "::0.0.0.0": nothing but zeros, colons and dots.
-        const bool all_zero = std::all_of(host.begin(), host.end(), [](unsigned char c) {
-            return c == '0' || c == ':' || c == '.';
-        });
-        if (all_zero) return false;
-        const auto last_colon = host.rfind(':');
-        if (host.find('.') != std::string_view::npos && last_colon != std::string_view::npos) {
-            int first = 0;
-            if (parse_ipv4(host.substr(last_colon + 1), first) && first == 0) return false;  // v4-mapped/compatible
-        }
-        return true;
-    }
-    int first = 0;
-    if (parse_ipv4(host, first)) return first != 0;  // 0.x.x.x is "this network", never a server
-    // Not a dotted quad. Numeric/hex shorthand ("0", "0x0", "0.1") is parsed as an
-    // IPv4 address by getaddrinfo; refuse the forms whose first part is zero
-    // (0.0.0.0 in disguise). Other shorthand ("127.1") is a legitimate address.
-    const size_t dot = host.rfind('.');
-    const std::string_view last = dot == std::string_view::npos ? host : host.substr(dot + 1);
-    const bool last_hex = last.size() > 2 && last[0] == '0' && (last[1] == 'x' || last[1] == 'X') &&
-                          std::all_of(last.begin() + 2, last.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
-    if (is_digits(last) || last_hex) {
-        std::string_view first_part = host.substr(0, host.find('.'));
-        if (first_part.size() > 2 && first_part[0] == '0' && (first_part[1] == 'x' || first_part[1] == 'X')) {
-            first_part.remove_prefix(2);
-        }
-        if (!first_part.empty() && std::all_of(first_part.begin(), first_part.end(), [](char c) { return c == '0'; })) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// "host[:port]" with a DNS name, IPv4 literal or bracketed IPv6 literal.
-bool valid_host_port(std::string_view s) {
-    if (s.empty()) return false;
-    std::string_view host = s;
-    std::string_view port;
-    if (s.front() == '[') {
-        const auto close = s.find(']');
-        if (close == std::string_view::npos || close == 1) return false;
-        host = s.substr(1, close - 1);
-        const std::string_view rest = s.substr(close + 1);
-        if (!rest.empty()) {
-            if (rest.front() != ':') return false;
-            port = rest.substr(1);
-            if (!valid_port(port)) return false;
-        }
-        return std::all_of(host.begin(), host.end(),
-                           [](unsigned char c) { return std::isxdigit(c) != 0 || c == ':' || c == '.'; }) &&
-               valid_host_literal(host, true);
-    }
-    const auto colon = s.find(':');
-    if (colon != std::string_view::npos) {
-        host = s.substr(0, colon);
-        port = s.substr(colon + 1);
-        if (!valid_port(port)) return false;
-    }
-    if (host.empty()) return false;
-    return std::all_of(host.begin(), host.end(),
-                       [](unsigned char c) {
-                           return (c < 0x80 && std::isalnum(c) != 0) || c == '.' || c == '-' || c == '_';
-                       }) &&
-           valid_host_literal(host, false);
-}
-
-// Optional string field: NULL is fine, "" is treated as absent by callers.
-dg_status check_plain(const char* name, const char* value) {
-    if (!value) return DG_OK;
-    const std::string_view v(value);
-    if (v.size() > kMaxFieldLength) {
-        return fail(DG_ERR_INVALID_ARG, std::string(name) + " is longer than 255 bytes");
-    }
-    for (unsigned char c : v) {
-        if (is_hostile(c)) {
-            return fail(DG_ERR_INVALID_ARG,
-                        std::string(name) + " contains a control character, space, '<', '>' or '\"'");
-        }
-    }
-    return DG_OK;
-}
-
-dg_status validate_username(const char* value) {
-    if (!value || !*value) return fail(DG_ERR_INVALID_ARG, "username is required");
-    if (dg_status s = check_plain("username", value); s != DG_OK) return s;
-    for (unsigned char c : std::string_view(value)) {
-        if (c >= 0x80 || c == '@' || c == ';' || c == '?' || c == '/' || c == '\\' || c == '#' ||
-            c == ':') {
-            return fail(DG_ERR_INVALID_ARG, "username contains a character not allowed in a SIP user part");
-        }
-    }
-    return DG_OK;
-}
-
-dg_status validate_host(const char* name, const char* value, bool required) {
-    if (!value || !*value) {
-        return required ? fail(DG_ERR_INVALID_ARG, std::string(name) + " is required") : DG_OK;
-    }
-    if (dg_status s = check_plain(name, value); s != DG_OK) return s;
-    if (!valid_host_port(value)) {
-        return fail(DG_ERR_INVALID_ARG,
-                    std::string(name) + " is not a valid host[:port] (unspecified addresses such as 0.0.0.0 "
-                                        "and [::] are not accepted)");
-    }
-    return DG_OK;
-}
 
 // RFC 3261 quoted-string: escape backslash and double quote.
 std::string quote_display_name(std::string_view name) {
@@ -258,41 +111,23 @@ pj::AccountConfig build_pj_config(const dg_account_config& c, int transport_id) 
 
 } // namespace
 
+// The checks themselves live in validate.hpp (shared with dg_saved_account_put).
 dg_status validate_account_config(const dg_account_config& c) {
-    if (dg_status s = validate_username(c.username); s != DG_OK) return s;
-    if (dg_status s = validate_host("domain", c.domain, true); s != DG_OK) return s;
-    if (c.auth_username && *c.auth_username) {
-        if (dg_status s = check_plain("auth_username", c.auth_username); s != DG_OK) return s;
-        if (std::string_view(c.auth_username).find('\\') != std::string_view::npos) {
-            return fail(DG_ERR_INVALID_ARG, "auth_username must not contain a backslash");
-        }
-    }
-    if (dg_status s = validate_host("outbound_proxy", c.outbound_proxy, false); s != DG_OK) return s;
-    if (c.display_name) {
-        const std::string_view d(c.display_name);
-        if (d.size() > kMaxFieldLength) return fail(DG_ERR_INVALID_ARG, "display_name is longer than 255 bytes");
-        for (unsigned char ch : d) {
-            if (is_control(ch)) return fail(DG_ERR_INVALID_ARG, "display_name contains a control character");
-        }
-    }
-    if (c.password && std::string_view(c.password).size() > kMaxFieldLength) {
-        return fail(DG_ERR_INVALID_ARG, "password is longer than 255 bytes");
-    }
-    const int32_t transport = abi_enum_value(c.transport);
-    if (transport < DG_TRANSPORT_UDP || transport > DG_TRANSPORT_TLS) {
-        return fail(DG_ERR_INVALID_ARG, "transport is out of range");
-    }
-    const int32_t srtp = abi_enum_value(c.srtp);
-    if (srtp < DG_SRTP_DISABLED || srtp > DG_SRTP_MANDATORY) {
-        return fail(DG_ERR_INVALID_ARG, "srtp is out of range");
-    }
-    if (transport != DG_TRANSPORT_TLS && srtp != DG_SRTP_DISABLED && c.srtp_allow_insecure_signaling == 0) {
-        return fail(DG_ERR_INVALID_ARG,
-                    "SRTP key exchange needs TLS signalling: use transport TLS, or set "
-                    "srtp_allow_insecure_signaling to accept keys in clear text over TCP/UDP");
-    }
-    if (c.reg_expiry_sec > kMaxRegExpirySec) {
-        return fail(DG_ERR_INVALID_ARG, "reg_expiry_sec is larger than 86400");
+    validation::AccountFields f;
+    f.username = c.username;
+    f.domain = c.domain;
+    f.auth_username = c.auth_username;
+    f.outbound_proxy = c.outbound_proxy;
+    f.display_name = c.display_name;
+    f.password = c.password;
+    f.transport = abi_enum_value(c.transport);
+    f.srtp = abi_enum_value(c.srtp);
+    f.srtp_allow_insecure_signaling = c.srtp_allow_insecure_signaling;
+    f.reg_expiry_sec = c.reg_expiry_sec;
+    if (dg_status s = validation::validate_account_fields(f); s != DG_OK) return s;
+    std::string ignored;
+    if (c.uuid && *c.uuid && !validation::normalize_uuid(c.uuid, ignored)) {
+        return fail(DG_ERR_INVALID_ARG, "uuid must be 8-4-4-4-12 hexadecimal digits");
     }
     return DG_OK;
 }
@@ -537,6 +372,12 @@ dg_status AccountManager::add(const dg_account_config& config, dg_account_id& ou
     SipAccount& added = *account;
     accounts_.emplace(id, std::move(account));
     routes_[id] = AccountRoute{config.domain, transport};
+    {
+        AccountIdentity identity;  // labels call history rows (CORE-022)
+        if (config.uuid && *config.uuid) validation::normalize_uuid(config.uuid, identity.uuid);  // validated
+        identity.label = std::string(config.username) + "@" + config.domain;
+        identities_[id] = std::move(identity);
+    }
     out_id = id;
     added.commit_buffer();
     if (transport != DG_TRANSPORT_TLS && abi_enum_value(config.srtp) != DG_SRTP_DISABLED) {
@@ -560,6 +401,7 @@ dg_status AccountManager::remove(dg_account_id id) {
     std::unique_ptr<SipAccount> account = std::move(it->second);
     accounts_.erase(it);
     routes_.erase(id);
+    identities_.erase(id);
     account->detach_and_shutdown();
     account->emit_final_none();
     account.reset();
@@ -594,6 +436,12 @@ const AccountRoute* AccountManager::route(dg_account_id id) const {
     DG_ASSERT_ENGINE_THREAD();
     auto it = routes_.find(id);
     return it == routes_.end() ? nullptr : &it->second;
+}
+
+const AccountIdentity* AccountManager::identity(dg_account_id id) const {
+    DG_ASSERT_ENGINE_THREAD();
+    auto it = identities_.find(id);
+    return it == identities_.end() ? nullptr : &it->second;
 }
 
 void AccountManager::set_incoming_call_handler(IncomingCallHandler handler) {

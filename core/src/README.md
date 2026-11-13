@@ -11,6 +11,11 @@ Implements `core/include/dringg/dringg.h` over PJSUA2. Threading rules: `docs/ar
 | `account_manager.hpp/.cpp` | `AccountManager` (engine-thread account model, validation, `SipAccount` with reg-state events, incoming-call hook) |
 | `audio_devices.hpp/.cpp` | `AudioDevices` (engine-thread device list cache, selection by (name, driver, ordinal), refresh + `DG_EVENT_AUDIO_DEVICES_CHANGED`) and the pure helpers in `audio::` (UTF-8 sanitising/truncation, key resolution, default fallback) |
 | `api_audio.cpp` | `dg_audio_device_count/get`, `dg_audio_set_devices/get_devices`, `dg_audio_refresh_devices` |
+| `storage/database.hpp/.cpp`, `storage/schema.hpp/.cpp`, `storage/persistence.hpp/.cpp` | SQLite (CORE-020, ADR 0004): RAII `Database`/`Statement`/`Transaction` (prepared statements only, WAL, secure_delete, 0600 files, owner-thread assertion), `user_version` migration list, and `Persistence` (the engine-owned bundle of database + saved accounts + history + recorder) |
+| `saved_accounts.hpp/.cpp` | `SavedAccounts` (CORE-021): non-secret account settings table, validated with `validate.hpp` |
+| `call_history.hpp/.cpp` | `HistoryStore` (table, 5000-row retention, paging) and `CallHistoryRecorder` (CORE-022): one row per call derived from the event stream, fed by `Engine::post_event` |
+| `api_storage.cpp` | `dg_saved_account_*`, `dg_history_*` |
+| `validate.hpp` | Input validators, incl. the account-settings validators shared by `dg_account_add` and `dg_saved_account_put`, uuid normalisation and `sanitize_text` for peer text |
 | `secure_zero.hpp` | `secure_zero()` / `secure_clear()` for credential hygiene |
 | `api_library.cpp` | `dg_abi_version`, `dg_version_string`, `dg_status_string`, `dg_last_error_message` |
 | `api_engine.cpp` | `dg_engine_create/destroy/handle_network_change`, one-engine-per-process slot |

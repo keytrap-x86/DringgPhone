@@ -53,9 +53,18 @@ Bindings copy event data into platform value types inside the callback and never
 
 Added by backlog tasks as each is implemented and tested — never declared before it works:
 attended/blind transfer, conference bridge,
-level meters, codec priority, account/call-history persistence queries, ICE/TURN per-account config,
+level meters, codec priority, ICE/TURN per-account config,
 push-token registration hooks.
 
 Implemented (CORE-034): audio devices - `dg_audio_device_count/get`, `dg_audio_set_devices/get_devices`,
 `dg_audio_refresh_devices` and `DG_EVENT_AUDIO_DEVICES_CHANGED`. Ids are list indices, valid until the next
 change event; the core remembers a selection by (name, driver). See `media-engine.md` section 6.
+
+Implemented (CORE-020..022): persistence in SQLite (ADR 0004), opt-in through the appended
+`dg_engine_config.db_path`. Saved account settings without secrets: `dg_saved_account` plus
+`dg_saved_account_put/count/get/delete` (they never create live accounts; the app adds the account itself
+with the password from the OS keystore and the optional appended `dg_account_config.uuid`). Call history:
+the core records one row per ended call by itself; `dg_history_entry`, `dg_history_count/get/delete/clear`
+(newest first, paged by offset) and `DG_EVENT_HISTORY_CHANGED` (= 7). Output structs are copied out like
+`dg_audio_device_get`; a database that is corrupt or newer than the core fails `dg_engine_create` with
+`DG_ERR_STORAGE`.

@@ -118,6 +118,9 @@ void DG_CALL on_event(const dg_event* e, void*) {
         case DG_EVENT_AUDIO_DEVICES_CHANGED:
             j += "\"audio_devices_changed\"";
             break;
+        case DG_EVENT_HISTORY_CHANGED:
+            j += "\"history_changed\"";
+            break;
         default:
             j += "\"unknown\",\"type_code\":" + std::to_string(static_cast<int>(e->type));
     }
@@ -181,6 +184,155 @@ Result from_status(dg_status s) {
 
 dg_engine* g_engine = nullptr;
 
+// ---- persistence commands (saved accounts, call history) ---------------------------
+
+const char* transport_name(int32_t t) { return t == DG_TRANSPORT_TCP ? "tcp" : t == DG_TRANSPORT_TLS ? "tls" : "udp"; }
+const char* srtp_name(int32_t s) { return s == DG_SRTP_OPTIONAL ? "optional" : s == DG_SRTP_MANDATORY ? "mandatory" : "disabled"; }
+
+std::string saved_account_json(const dg_saved_account& a) {
+    return "{\"uuid\":" + jstr(a.uuid) + ",\"display_name\":" + jstr(a.display_name) + ",\"username\":" +
+           jstr(a.username) + ",\"domain\":" + jstr(a.domain) + ",\"auth_username\":" + jstr(a.auth_username) +
+           ",\"outbound_proxy\":" + jstr(a.outbound_proxy) + ",\"transport\":\"" + transport_name(a.transport) +
+           "\",\"srtp\":\"" + srtp_name(a.srtp) + "\",\"srtp_insecure\":" +
+           (a.srtp_allow_insecure_signaling ? "true" : "false") + ",\"expiry\":" + std::to_string(a.reg_expiry_sec) +
+           ",\"enabled\":" + (a.enabled ? "true" : "false") + ",\"sort_order\":" + std::to_string(a.sort_order) +
+           ",\"created_at\":" + std::to_string(a.created_at) + ",\"updated_at\":" + std::to_string(a.updated_at) + "}";
+}
+
+std::string history_json(const dg_history_entry& e) {
+    return "{\"id\":" + std::to_string(e.id) + ",\"direction\":\"" +
+           (e.direction == DG_DIR_INCOMING ? "incoming" : "outgoing") + "\",\"remote_uri\":" + jstr(e.remote_uri) +
+           ",\"remote_display\":" + jstr(e.remote_display) + ",\"account_uuid\":" + jstr(e.account_uuid) +
+           ",\"account_label\":" + jstr(e.account_label) + ",\"started_at\":" + std::to_string(e.started_at) +
+           ",\"answered_at\":" + std::to_string(e.answered_at) + ",\"ended_at\":" + std::to_string(e.ended_at) +
+           ",\"duration_ms\":" + std::to_string(e.duration_ms) + ",\"end_sip_status\":" +
+           std::to_string(e.end_sip_status) + ",\"end_reason\":" + jstr(e.end_reason) + ",\"answered\":" +
+           (e.answered ? "true" : "false") + ",\"missed\":" + (e.missed ? "true" : "false") + ",\"srtp\":" +
+           (e.srtp ? "true" : "false") + ",\"codec\":" + jstr(e.codec) + "}";
+}
+
+// Copies `value` into a fixed ABI array; false if it does not fit with its NUL.
+template <size_t N>
+bool put_text(char (&dst)[N], const std::string& value) {
+    if (value.size() >= N) return false;
+    std::memcpy(dst, value.c_str(), value.size() + 1);
+    return true;
+}
+
+Result cmd_saved_account_put(const std::vector<std::string>& t) {
+    std::map<std::string, std::string> kv;
+    for (size_t i = 1; i < t.size(); ++i) {
+        auto eq = t[i].find('=');
+        if (eq == std::string::npos || eq == 0) return cli_err("expected key=value, got '" + t[i] + "'");
+        kv[t[i].substr(0, eq)] = t[i].substr(eq + 1);
+    }
+    static const char* known[] = {"uuid", "user", "domain", "auth", "display", "proxy", "transport",
+                                  "srtp", "srtp-insecure", "expiry", "enabled", "sort"};
+    for (auto& [k, v] : kv) {
+        bool ok = false;
+        for (auto* n : known) ok = ok || k == n;
+        if (!ok) return cli_err("unknown option '" + k + "'");
+    }
+    if (!kv.count("user") || !kv.count("domain")) return cli_err("saved-account-put requires user= and domain=");
+
+    dg_saved_account a{};
+    a.struct_size = sizeof a;
+    a.enabled = 1;
+    const std::pair<const char*, bool> texts[] = {
+        {"uuid", put_text(a.uuid, kv.count("uuid") ? kv["uuid"] : "")},
+        {"user", put_text(a.username, kv["user"])},
+        {"domain", put_text(a.domain, kv["domain"])},
+        {"auth", put_text(a.auth_username, kv.count("auth") ? kv["auth"] : "")},
+        {"display", put_text(a.display_name, kv.count("display") ? kv["display"] : "")},
+        {"proxy", put_text(a.outbound_proxy, kv.count("proxy") ? kv["proxy"] : "")},
+    };
+    for (auto& [name, fits] : texts) {
+        if (!fits) return cli_err(std::string(name) + " is too long for a saved account field");
+    }
+    if (kv.count("transport")) {
+        auto& s = kv["transport"];
+        if (s == "udp") a.transport = DG_TRANSPORT_UDP;
+        else if (s == "tcp") a.transport = DG_TRANSPORT_TCP;
+        else if (s == "tls") a.transport = DG_TRANSPORT_TLS;
+        else return cli_err("transport must be udp|tcp|tls");
+    }
+    if (kv.count("srtp")) {
+        auto& s = kv["srtp"];
+        if (s == "disabled") a.srtp = DG_SRTP_DISABLED;
+        else if (s == "optional") a.srtp = DG_SRTP_OPTIONAL;
+        else if (s == "mandatory") a.srtp = DG_SRTP_MANDATORY;
+        else return cli_err("srtp must be disabled|optional|mandatory");
+    }
+    if (kv.count("srtp-insecure")) {
+        auto& s = kv["srtp-insecure"];
+        if (s != "0" && s != "1") return cli_err("srtp-insecure must be 0 or 1");
+        a.srtp_allow_insecure_signaling = s == "1";
+    }
+    if (kv.count("enabled")) {
+        auto& s = kv["enabled"];
+        if (s != "0" && s != "1") return cli_err("enabled must be 0 or 1");
+        a.enabled = s == "1";
+    }
+    if (kv.count("expiry")) {
+        auto v = parse_int(kv["expiry"], 0, UINT32_MAX);
+        if (!v) return cli_err("expiry must be a non-negative integer");
+        a.reg_expiry_sec = static_cast<uint32_t>(*v);
+    }
+    if (kv.count("sort")) {
+        auto v = parse_int(kv["sort"], INT32_MIN, INT32_MAX);
+        if (!v) return cli_err("sort must be an integer");
+        a.sort_order = static_cast<int32_t>(*v);
+    }
+    char uuid[DG_UUID_SIZE] = {};
+    dg_status s = dg_saved_account_put(g_engine, &a, uuid);
+    Result r = from_status(s);
+    if (s == DG_OK) r.extra = ",\"uuid\":" + jstr(uuid);
+    return r;
+}
+
+Result cmd_saved_accounts() {
+    uint32_t count = 0;
+    dg_status s = dg_saved_account_count(g_engine, &count);
+    std::string arr = "[";
+    for (uint32_t i = 0; s == DG_OK && i < count; ++i) {
+        dg_saved_account a{};
+        a.struct_size = sizeof a;
+        s = dg_saved_account_get(g_engine, i, &a);
+        if (s != DG_OK) break;
+        if (i) arr += ',';
+        arr += saved_account_json(a);
+    }
+    arr += "]";
+    Result r = from_status(s);
+    if (s == DG_OK) r.extra = ",\"count\":" + std::to_string(count) + ",\"accounts\":" + arr;
+    return r;
+}
+
+// One page of at most kHistoryPage entries, newest first, starting at `offset`.
+constexpr uint32_t kHistoryPage = 20;
+
+Result cmd_history(uint32_t offset) {
+    uint32_t count = 0;
+    dg_status s = dg_history_count(g_engine, &count);
+    std::string arr = "[";
+    uint32_t returned = 0;
+    for (uint32_t i = offset; s == DG_OK && i < count && returned < kHistoryPage; ++i, ++returned) {
+        dg_history_entry e{};
+        e.struct_size = sizeof e;
+        s = dg_history_get(g_engine, i, &e);
+        if (s != DG_OK) break;
+        if (returned) arr += ',';
+        arr += history_json(e);
+    }
+    arr += "]";
+    Result r = from_status(s);
+    if (s == DG_OK) {
+        r.extra = ",\"count\":" + std::to_string(count) + ",\"offset\":" + std::to_string(offset) +
+                  ",\"entries\":" + arr;
+    }
+    return r;
+}
+
 std::optional<int32_t> id_arg(const std::vector<std::string>& t, size_t i) {
     if (i >= t.size()) return std::nullopt;
     auto v = parse_int(t[i], 0, INT32_MAX);
@@ -196,7 +348,7 @@ Result cmd_account_add(const std::vector<std::string>& t) {
         kv[t[i].substr(0, eq)] = t[i].substr(eq + 1);
     }
     static const char* known[] = {"user", "domain", "auth", "display", "proxy", "transport",
-                                  "srtp", "srtp-insecure", "expiry", "register", "password-env"};
+                                  "srtp", "srtp-insecure", "expiry", "register", "password-env", "uuid"};
     for (auto& [k, v] : kv) {
         bool ok = false;
         for (auto* n : known) ok = ok || k == n;
@@ -211,6 +363,7 @@ Result cmd_account_add(const std::vector<std::string>& t) {
     if (kv.count("auth")) c.auth_username = kv["auth"].c_str();
     if (kv.count("display")) c.display_name = kv["display"].c_str();
     if (kv.count("proxy")) c.outbound_proxy = kv["proxy"].c_str();
+    if (kv.count("uuid")) c.uuid = kv["uuid"].c_str();  // links call history rows to saved settings
     if (kv.count("transport")) {
         auto& s = kv["transport"];
         if (s == "udp") c.transport = DG_TRANSPORT_UDP;
@@ -362,6 +515,29 @@ Result run(const std::vector<std::string>& t, bool& quit) {
         if (!need(0)) return cli_err("usage: refresh-devices");
         return from_status(dg_audio_refresh_devices(g_engine));
     }
+    if (c == "history") {
+        if (t.size() > 2) return cli_err("usage: history [offset]");
+        long long offset = 0;
+        if (t.size() == 2) {
+            auto v = parse_int(t[1], 0, UINT32_MAX);
+            if (!v) return cli_err("usage: history [offset]");
+            offset = *v;
+        }
+        return cmd_history(static_cast<uint32_t>(offset));
+    }
+    if (c == "history-clear") {
+        if (!need(0)) return cli_err("usage: history-clear");
+        return from_status(dg_history_clear(g_engine));
+    }
+    if (c == "saved-accounts") {
+        if (!need(0)) return cli_err("usage: saved-accounts");
+        return cmd_saved_accounts();
+    }
+    if (c == "saved-account-put") return cmd_saved_account_put(t);
+    if (c == "saved-account-delete") {
+        if (!need(1)) return cli_err("usage: saved-account-delete <uuid>");
+        return from_status(dg_saved_account_delete(g_engine, t[1].c_str()));
+    }
     if (c == "network-changed") {
         if (!need(0)) return cli_err("usage: network-changed");
         return from_status(dg_engine_handle_network_change(g_engine));
@@ -401,7 +577,7 @@ int main(int argc, char** argv) {
     cfg.on_event = on_event;
     cfg.on_log = on_log;
     cfg.log_level = DG_LOG_WARN;
-    std::string ca_file, stun, dns_servers;
+    std::string ca_file, stun, dns_servers, db_path;
     bool have_dns = false;  // "--dns-servers ''" is passed through (and refused by the core)
 
     for (int i = 1; i < argc; ++i) {
@@ -422,9 +598,9 @@ int main(int argc, char** argv) {
             if (!v) { usage_err(a + " needs 0..65535"); return 64; }
             (a == "--udp-port" ? cfg.udp_port : a == "--tcp-port" ? cfg.tcp_port : cfg.tls_port) =
                 static_cast<uint16_t>(*v);
-        } else if (a == "--ca-file" || a == "--stun" || a == "--dns-servers") {
+        } else if (a == "--ca-file" || a == "--stun" || a == "--dns-servers" || a == "--db") {
             if (i + 1 >= argc) { usage_err(a + " needs a value"); return 64; }
-            (a == "--ca-file" ? ca_file : a == "--stun" ? stun : dns_servers) = argv[++i];
+            (a == "--ca-file" ? ca_file : a == "--stun" ? stun : a == "--db" ? db_path : dns_servers) = argv[++i];
             if (a == "--dns-servers") have_dns = true;
         } else if (a == "--tls-trust") {
             std::string v = i + 1 < argc ? argv[++i] : "";
@@ -439,6 +615,7 @@ int main(int argc, char** argv) {
     if (!ca_file.empty()) cfg.tls_ca_file = ca_file.c_str();
     if (!stun.empty()) cfg.stun_server = stun.c_str();
     if (have_dns) cfg.dns_servers = dns_servers.c_str();
+    if (!db_path.empty()) cfg.db_path = db_path.c_str();
     // Log level default is 2 (warn) unless overridden above.
     if (cfg.log_level == 0) cfg.log_level = DG_LOG_INFO;  // ABI: 0 means INFO
 

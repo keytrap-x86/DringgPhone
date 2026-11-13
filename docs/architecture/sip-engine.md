@@ -1,0 +1,137 @@
+# SIP engine
+
+Design document for how the core configures and uses PJSUA2 (PJSIP 2.17, ADR 0001). Nothing here claims
+implemented or tested behaviour. PJSIP option names are given from PJSUA2 as understood at design time and
+must be checked against the pinned 2.17 headers when implemented. Anything not decided is in Open questions.
+
+## 1. Endpoint configuration
+
+| Setting | Value | Reason |
+|---|---|---|
+| `UaConfig.threadCnt` | 0 | Engine thread polls (ADR 0003) |
+| `UaConfig.mainThreadOnly` | false | `threading-model.md` |
+| Poll loop | `libHandleEvents(<=10 ms)`; commands wake the loop | ADR 0003 |
+| `UaConfig.userAgent` | `dg_engine_config.user_agent`, else `DringgPhone/<version>` | header |
+| `UaConfig.stunServer` | from `stun_server` ("host[:port]") | header |
+| Log | PJSIP log routed into core Log (redaction) | `components.md` |
+| Compile-time | One shared `third_party/config_site.h`; video and unused codecs compiled out | ADR 0001 |
+
+## 2. Transports
+
+| Transport | Created when | Port | Notes |
+|---|---|---|---|
+| UDP | always | `udp_port` (0 = ephemeral) | IPv4; IPv6 UDP is a second transport |
+| TCP | always | `tcp_port` | IPv4; IPv6 second transport |
+| TLS | `enable_tls = 1` | `tls_port` | OpenSSL 3 (ADR 0006); `tls_ca_file` else platform trust store |
+
+IPv4+IPv6: design intent is one transport per family per type, with the address family chosen per
+destination from DNS results. Whether IPv6 is enabled by default is an open question (S-1). Per-account
+transport choice comes from `dg_account_config.transport`.
+
+## 3. Account configuration mapping (`dg_account_config` to `AccountConfig`)
+
+| `dg_account_config` field | PJSUA2 target | Notes |
+|---|---|---|
+| `display_name`, `username`, `domain` | `idUri` = `"Display" <sip:user@domain>` | Validated first (`security.md`); display name escaped |
+| `domain` | `regConfig.registrarUri` = `sip:domain[;transport=x]` | Transport param from `transport` |
+| `auth_username`, `password` | `sipConfig.authCreds` (realm `*`, scheme digest) | Password held in core memory, zeroed on removal (ADR 0004) |
+| `outbound_proxy` | `sipConfig.proxies` with `;lr` | Proxy used for all requests |
+| `transport` | `sipConfig.transportId` / URI parameter | UDP/TCP/TLS |
+| `srtp` | `mediaConfig.srtpUse` (0/1/2); `srtpSecureSignaling` | See `media-engine.md` |
+| `reg_expiry_sec` (0 = 300) | `regConfig.timeoutSec` | |
+| `register_on_add` | `regConfig.registerOnAdd` | `dg_account_set_registered` toggles later |
+| `tls_verify_server` | `TransportConfig.tlsConfig.verifyServer` | 0 is an explicit opt-out; see `security.md` |
+
+Planned additions (not in header): ICE/TURN per-account config, push-token/`pn-*` Contact params (ADR 0007).
+
+## 4. Registration state machine
+
+| `dg_reg_state` | Entered when | Leaves to |
+|---|---|---|
+| `NONE` | account added without `register_on_add`; `set_registered(0)` completed | `IN_PROGRESS` |
+| `IN_PROGRESS` | REGISTER sent (initial, refresh after network change, retry) | `REGISTERED`, `FAILED` |
+| `REGISTERED` | 2xx to REGISTER | `IN_PROGRESS` (refresh), `FAILED` (refresh failure), `NONE` |
+| `FAILED` | final non-2xx, transport error, timeout; event carries `sip_status` + `reason` | `IN_PROGRESS` per retry policy |
+
+Retry/back-off policy (proposed; exact numbers are an open question S-2):
+
+| Failure class | Behaviour |
+|---|---|
+| 401/403 after credential retry | Do not hot-loop; report `FAILED`; wait for app action (`set_registered`) or long back-off |
+| 408, 5xx, transport error | Exponential back-off with jitter, capped, reset on success; honour `Retry-After` |
+| 503 with `Retry-After` | Use the header value as floor |
+| Network change | Cancel back-off and re-register immediately (section 8) |
+
+Keep-alive: for UDP/TCP/TLS PJSIP sends periodic keep-alive (CRLF) to hold NAT bindings (`UaConfig.keepAliveIntervalSec`);
+interval default is an open question (S-3). Registration refresh occurs before expiry using PJSIP's refresh.
+
+## 5. Address resolution
+
+| Mechanism | Design |
+|---|---|
+| DNS SRV / NAPTR | Enabled via PJSIP resolver (`UaConfig.nameserver` or system resolvers; PJSIP `PJSIP_HAS_RESOLVER` behaviour). Registrar/proxy host without port resolved via NAPTR then SRV then A/AAAA (RFC 3263). |
+| Resolver source | System DNS servers; per-platform discovery of nameservers is app/core split and is open (S-4). |
+| Explicit port | If `domain` or proxy has `:port`, skip SRV. |
+| Failover | Try next SRV target on transport failure; failure after all targets yields `FAILED`. |
+
+## 6. NAT traversal
+
+| Feature | Design |
+|---|---|
+| rport (RFC 3581) | Enabled; Via and Contact rewrite from received/rport (`natConfig`/`allowViaRewrite`, `allowContactRewrite`) |
+| STUN | `stun_server` used for SIP and media address discovery |
+| ICE | Per-account `natConfig.iceEnabled`; default on/off undecided (S-5) |
+| TURN | Per-account config planned; credentials follow secret rules of ADR 0004 (S-6) |
+| Keep-alive | See section 4 |
+
+## 7. Call state machine
+
+| PJSIP invite state / event | `dg_call_state` | Notes |
+|---|---|---|
+| `makeCall` accepted, INVITE sent (`PJSIP_INV_STATE_CALLING`) | `DIALING` | outgoing |
+| `PJSIP_INV_STATE_INCOMING` | `INCOMING` | emit before local ring |
+| `PJSIP_INV_STATE_EARLY` (180/183) | `RINGING` | outgoing only |
+| `PJSIP_INV_STATE_CONNECTING` | `CONNECTING` | 200 OK sent/received, awaiting ACK |
+| `PJSIP_INV_STATE_CONFIRMED` | `ACTIVE` | |
+| `PJSIP_INV_STATE_DISCONNECTED` | `ENDED` | terminal; id dead after event |
+| `IDLE` | pre-INVITE only | not driven by a PJSIP state |
+
+Media state (`dg_media_state`) is derived from the SDP direction and `onCallMediaState`: `ACTIVE`,
+`LOCAL_HOLD` (we sent sendonly/inactive), `REMOTE_HOLD` (peer did), `ERROR` (media transport failure).
+
+## 8. Network change (`dg_engine_handle_network_change`)
+
+Design: the app detects the change (`platform-integrations.md`); the core calls `Endpoint::handleIpChange`
+with `IpChangeParam` (restart listener, shutdown transports on change, re-register, re-INVITE active calls
+to update media addresses). Interaction of ICE restart with active calls is open (S-7). Behaviour with
+TLS transports (reconnect, session reuse) needs validation.
+
+## 9. In-call features
+
+| Feature | Design | Status in header |
+|---|---|---|
+| Hold / resume | `CallOpParam` hold: re-INVITE `a=sendonly` (or `inactive` when remote also on hold); resume re-INVITE `sendrecv` | `dg_call_set_hold` |
+| Mute | Disconnect local mic from the call's conference port (no SIP signalling) | `dg_call_set_mute` |
+| DTMF | RFC 4733 telephone-events default; digits `[0-9*#A-D]+` | `dg_call_send_dtmf` |
+| DTMF fallback | SIP INFO: not decided (S-8) | not in header |
+| Blind transfer | `REFER` with `Refer-To` target | planned |
+| Attended transfer | `REFER` with `Refer-To` carrying `Replaces` (`xferReplaces`) | planned |
+| Call waiting | Multiple concurrent calls per engine; incoming second call raises `INCOMING` while another is `ACTIVE`; app decides answer/hold; limit enforced as `DG_ERR_LIMIT` (max value open, S-9) | existing ids support it |
+| Conference | PJSIP conference bridge: each call media port connected to every other and to the sound device | planned |
+
+REFER progress (`NOTIFY` sipfrag) handling and transfer-target dg events are not in the header (S-10).
+
+## Open questions
+
+| ID | Question |
+|---|---|
+| S-1 | IPv6 transports enabled by default? |
+| S-2 | Exact registration retry/back-off intervals, cap, jitter. |
+| S-3 | Default keep-alive interval per transport. |
+| S-4 | Source of DNS servers on each platform (PJSIP auto-detect vs app-supplied). |
+| S-5 | ICE default on or off; TURN default. |
+| S-6 | TURN credential API shape and storage. |
+| S-7 | ICE restart and re-INVITE policy on network change with active calls. |
+| S-8 | Whether to implement SIP INFO DTMF fallback, and negotiation rules. |
+| S-9 | Max concurrent accounts and calls. |
+| S-10 | Events/ABI for transfer progress and conference membership. |

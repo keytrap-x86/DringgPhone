@@ -125,6 +125,9 @@ private func withCStrings<R>(_ strings: [String?], _ body: ([UnsafePointer<CChar
 }
 
 public final class Engine: Sendable {
+    /// Maximum number of simultaneous calls per engine (`DG_MAX_CALLS`).
+    public static let maxCalls = Int(DG_MAX_CALLS)
+
     private let core: Core
 
     /// Events in occurrence order. SINGLE consumer only. Buffering is
@@ -143,7 +146,8 @@ public final class Engine: Sendable {
 
         var out: OpaquePointer?
         do {
-            try withCStrings([configuration.userAgent, configuration.tlsCAFile, configuration.stunServer]) { s in
+            let dns: String? = configuration.dnsServers.isEmpty ? nil : configuration.dnsServers.joined(separator: ",")
+            try withCStrings([configuration.userAgent, configuration.tlsCAFile, configuration.stunServer, dns]) { s in
                 var c = dg_engine_config()
                 c.struct_size = UInt32(MemoryLayout<dg_engine_config>.size)
                 c.abi_version = UInt32(DG_ABI_VERSION)
@@ -161,6 +165,8 @@ public final class Engine: Sendable {
                 c.stun_server = s[2]
                 c.null_audio = configuration.nullAudio ? 1 : 0
                 c.tls_insecure_skip_verify = configuration.tlsInsecureSkipVerify ? 1 : 0
+                c.tls_trust_mode = configuration.tlsTrustMode.rawValue
+                c.dns_servers = s[3]
                 try check(dg_engine_create(&c, &out))
             }
         } catch {
@@ -220,6 +226,11 @@ public final class Engine: Sendable {
 
     // MARK: calls
 
+    /// Places a call; `destination` is a SIP URI or a bare number completed with the account's domain.
+    /// Fails with `.limit` beyond `maxCalls` live calls. Audio focus: a new call takes the sound
+    /// device only when its media starts (early media included) or it is answered; the other
+    /// ACTIVE calls are then put on hold automatically (`Event.callMedia` with `.localHold`).
+    /// Dialling alone never steals the focus. Events for the new id may arrive before this returns.
     public func makeCall(account: AccountID, to destination: String) throws -> CallID {
         var id: dg_call_id = 0
         try withCStrings([destination]) { s in
@@ -228,6 +239,9 @@ public final class Engine: Sendable {
         return CallID(rawValue: id)
     }
 
+    /// Answers an incoming call. The call takes the audio focus: every other ACTIVE call is put on
+    /// local hold automatically. A merely ringing call (call waiting) never takes the focus.
+    /// Throws `.invalidState` if the call is not an unanswered incoming call.
     public func answer(_ call: CallID) throws {
         try core.withHandle { dg_call_answer($0, call.rawValue) }
     }
@@ -237,6 +251,10 @@ public final class Engine: Sendable {
         try core.withHandle { dg_call_hangup($0, call.rawValue, status) }
     }
 
+    /// ACTIVE calls only. `true` puts the call on local hold. `false` resumes it AND makes it the
+    /// focused call (the one connected to the sound device), which puts the other ACTIVE calls on
+    /// hold. At most one call is focused; ending the focused call resumes nothing, so the app must
+    /// let the user pick the next call. The outcome arrives as `Event.callMedia`.
     public func setHold(_ hold: Bool, for call: CallID) throws {
         try core.withHandle { dg_call_set_hold($0, call.rawValue, hold ? 1 : 0) }
     }
@@ -258,5 +276,48 @@ public final class Engine: Sendable {
         return CallStatistics(durationMs: st.duration_ms, rxPackets: st.rx_packets, txPackets: st.tx_packets,
                               rxLost: st.rx_lost, rxJitterMicroseconds: st.rx_jitter_usec,
                               rttMicroseconds: st.rtt_usec)
+    }
+
+    // MARK: audio devices
+
+    /// The core's cached device list (taken at engine start and after each `refreshAudioDevices()`).
+    /// Ids are indices, valid until the next `Event.audioDevicesChanged`. Tolerates the list
+    /// shrinking while it is read (a not-found mid-way ends the list).
+    public func audioDevices() throws -> [AudioDevice] {
+        var count: UInt32 = 0
+        try core.withHandle { dg_audio_device_count($0, &count) }
+        var result: [AudioDevice] = []
+        result.reserveCapacity(Int(min(count, 1024)))
+        for index in 0..<count {
+            var d = dg_audio_device()
+            d.struct_size = UInt32(MemoryLayout<dg_audio_device>.size)
+            do {
+                try core.withHandle { dg_audio_device_get($0, index, &d) }
+            } catch let e as DringgError where e.code == .notFound {
+                break
+            }
+            result.append(AudioDevice(d))
+        }
+        return result
+    }
+
+    /// Selects capture and playback devices together; on failure nothing changes.
+    /// Applies immediately (a brief audio gap during a call). With `nullAudio` the selection is
+    /// validated and remembered but no sound device is opened.
+    public func setAudioDevices(capture: AudioDeviceSelection, playback: AudioDeviceSelection) throws {
+        try core.withHandle { dg_audio_set_devices($0, capture.raw, playback.raw) }
+    }
+
+    /// The current selection (`.systemDefault` when following the default).
+    public func selectedAudioDevices() throws -> (capture: AudioDeviceSelection, playback: AudioDeviceSelection) {
+        var cap: Int32 = 0, play: Int32 = 0
+        try core.withHandle { dg_audio_get_devices($0, &cap, &play) }
+        return (AudioDeviceSelection(raw: cap), AudioDeviceSelection(raw: play))
+    }
+
+    /// Re-enumerates devices. The core cannot detect hot-plug: call this from the OS's own
+    /// device-change notification. Emits `Event.audioDevicesChanged` only if something changed.
+    public func refreshAudioDevices() throws {
+        try core.withHandle { dg_audio_refresh_devices($0) }
     }
 }

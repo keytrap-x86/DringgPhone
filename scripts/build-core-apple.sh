@@ -20,10 +20,12 @@ build_slice_macos_arm64() {
   local ssl_prefix opus_prefix
   ssl_prefix="$(brew --prefix openssl@3)"; opus_prefix="$(brew --prefix opus)"
 
+  # CMAKE_OSX_DEPLOYMENT_TARGET applies to the core's own objects only; the prebuilt
+  # PJSIP/OpenSSL/Opus archives stay built for the host OS (ld prints "built for newer macOS").
   # DRINGG_BUILD_TESTS=OFF skips core tests; the top-level CMake has no switch
   # for tools/dringg-cli, so we build only the dringg_core target.
   cmake -S "$ROOT" -B "$bdir" -DCMAKE_BUILD_TYPE=Release -DDRINGG_BUILD_TESTS=OFF \
-        -DCMAKE_OSX_ARCHITECTURES=arm64 >&2
+        -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 >&2
   cmake --build "$bdir" --target dringg_core >&2
 
   local libs=("$bdir/core/libdringg_core.a")

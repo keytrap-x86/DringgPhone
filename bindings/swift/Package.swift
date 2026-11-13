@@ -19,9 +19,11 @@ let package = Package(
                 .linkedFramework("CoreServices", .when(platforms: [.macOS])),
                 .linkedFramework("AppKit", .when(platforms: [.macOS])),
                 .linkedFramework("AudioToolbox"),
+                .linkedFramework("Security", .when(platforms: [.macOS, .iOS])),
+                .linkedFramework("CoreFoundation"),
             ]
         ),
-        .testTarget(name: "DringgKitTests", dependencies: ["DringgKit"]),
+        .testTarget(name: "DringgKitTests", dependencies: ["DringgKit", "DringgCore"]),
     ],
     swiftLanguageModes: [.v6]
 )

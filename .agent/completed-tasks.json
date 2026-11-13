@@ -250,6 +250,15 @@
     "a later transport creation would bypass the 0.0.0.0 guard"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "BIND-002",
+   "by": "sonnet",
+   "validated": "orchestrator: binding swift build 0 warnings, swift test 22/22 incl. live two-call focus test; macOS app builds unchanged and passes 121/121 incl. live against the new binding",
+   "follow_ups": [
+    "Event.audioDevicesChanged is a static alias of .unknown(type: 5) to keep the app compiling; make it a real case together with the app reducer in the next app task"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

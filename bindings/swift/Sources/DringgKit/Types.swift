@@ -23,6 +23,23 @@ public enum SRTPMode: Sendable, Hashable {
     }
 }
 
+/// Trust anchors for TLS server verification (`dg_tls_trust`).
+public enum TLSTrustMode: Sendable, Hashable {
+    /// The operating system's trust store (macOS, Linux), plus `tlsCAFile` if given.
+    /// Not implemented on iOS, Windows, Android: engine creation fails there.
+    case system
+    /// Only the certificates of `tlsCAFile` (required).
+    case fileOnly
+    /// Value from a newer core; passed through unchanged.
+    case unknown(Int32)
+    init(raw: Int32) {
+        switch raw { case 0: self = .system; case 1: self = .fileOnly; default: self = .unknown(raw) }
+    }
+    public var rawValue: Int32 {
+        switch self { case .system: 0; case .fileOnly: 1; case .unknown(let v): v }
+    }
+}
+
 public enum RegistrationState: Sendable, Hashable {
     case none, inProgress, registered, failed, unknown(Int32)
     init(raw: Int32) {
@@ -100,6 +117,11 @@ public struct DringgError: Error, Sendable, CustomStringConvertible {
     public let rawStatus: Int32
     public let code: StatusCode
     public let message: String
+    public init(rawStatus: Int32, code: StatusCode, message: String) {
+        self.rawStatus = rawStatus
+        self.code = code
+        self.message = message
+    }
     public var description: String { "DringgError(\(rawStatus), \(message))" }
 }
 
@@ -114,7 +136,17 @@ public struct EngineConfiguration: Sendable {
     public var stunServer: String?
     public var nullAudio = false
     /// Disables TLS verification for ALL TLS connections of the engine.
+    /// WARNING: disables TLS certificate verification (chain and host name) for ALL TLS
+    /// connections of the engine, making them open to man-in-the-middle attacks.
+    /// Debugging only; apps must surface this state prominently. Default false.
     public var tlsInsecureSkipVerify = false
+    /// Trust anchors for TLS server verification (only used when `enableTLS` and verification is on).
+    public var tlsTrustMode: TLSTrustMode = .system
+    /// DNS servers for the SIP resolver: 1...4 IP literals with optional port
+    /// ("192.0.2.53", "[2001:db8::53]:5353"). Empty => the core reads the system resolvers
+    /// itself where it can (macOS, Linux). iOS, Android and Windows must pass them explicitly.
+    /// Invalid entries make `Engine.init` throw `.invalidArgument` (message mentions `dns_servers`).
+    public var dnsServers: [String] = []
     public init() {}
 }
 
@@ -154,4 +186,77 @@ public enum Event: Sendable {
     case dtmf(callID: CallID, digit: Character)
     /// Event type from a newer core.
     case unknown(type: Int32)
+}
+
+
+/// Choice of audio device for capture or playback.
+public enum AudioDeviceSelection: Sendable, Hashable {
+    /// Follow the system default (re-evaluated on refresh).
+    case systemDefault
+    /// A device id from `Engine.audioDevices()`; valid only until the next
+    /// `Event.audioDevicesChanged`.
+    case device(Int32)
+    init(raw: Int32) { self = raw == Int32(DG_AUDIO_DEVICE_DEFAULT) ? .systemDefault : .device(raw) }
+    var raw: Int32 {
+        switch self { case .systemDefault: Int32(DG_AUDIO_DEVICE_DEFAULT); case .device(let v): v }
+    }
+}
+
+/// An audio device of the core's cached list.
+public struct AudioDevice: Sendable, Hashable, Identifiable {
+    /// Index into the list; stable only until the next `Event.audioDevicesChanged`.
+    public let id: Int32
+    public let name: String
+    public let driver: String
+    public let inputChannels: Int32
+    public let outputChannels: Int32
+    public let isDefaultInput: Bool
+    public let isDefaultOutput: Bool
+
+    public init(id: Int32, name: String, driver: String, inputChannels: Int32, outputChannels: Int32,
+                isDefaultInput: Bool, isDefaultOutput: Bool) {
+        self.id = id; self.name = name; self.driver = driver
+        self.inputChannels = inputChannels; self.outputChannels = outputChannels
+        self.isDefaultInput = isDefaultInput; self.isDefaultOutput = isDefaultOutput
+    }
+
+    init(_ c: dg_audio_device) {
+        var c = c
+        self.init(id: c.id,
+                  name: withUnsafeBytes(of: &c.name) { decodeFixedUTF8($0) },
+                  driver: withUnsafeBytes(of: &c.driver) { decodeFixedUTF8($0) },
+                  inputChannels: c.input_channels, outputChannels: c.output_channels,
+                  isDefaultInput: c.is_default_input != 0, isDefaultOutput: c.is_default_output != 0)
+    }
+}
+
+/// Decodes a fixed-size C char array: stops at the first NUL or at the end of the
+/// buffer (never reads past it); invalid UTF-8 is repaired with U+FFFD.
+func decodeFixedUTF8(_ bytes: UnsafeRawBufferPointer) -> String {
+    let n = bytes.firstIndex(of: 0) ?? bytes.count
+    return String(decoding: UnsafeRawBufferPointer(rebasing: bytes[..<n]), as: UTF8.self)
+}
+
+extension Event {
+    /// Event type number of `DG_EVENT_AUDIO_DEVICES_CHANGED`.
+    static let audioDevicesChangedType: Int32 = 5
+
+    /// The audio device list or the effective devices changed; re-read `Engine.audioDevices()`
+    /// (ids from before this event must not be reused).
+    ///
+    /// Source-compatibility note: this is deliberately NOT an enum case, because adding a case would
+    /// break the exhaustive `switch` of existing apps. It is delivered as `.unknown(type: 5)` and
+    /// this value (usable as `case .audioDevicesChanged:` in a switch or `if case`) matches it.
+    public static var audioDevicesChanged: Event { .unknown(type: audioDevicesChangedType) }
+
+    /// True for the audio-devices-changed event.
+    public var isAudioDevicesChanged: Bool {
+        if case .unknown(let t) = self { return t == Event.audioDevicesChangedType }
+        return false
+    }
+
+    /// Pattern-match support for `case .audioDevicesChanged:`.
+    public static func ~= (pattern: Event, value: Event) -> Bool {
+        pattern.isAudioDevicesChanged && value.isAudioDevicesChanged
+    }
 }

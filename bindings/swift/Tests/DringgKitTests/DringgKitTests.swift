@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import CDringg
 @testable import DringgKit
 
 /// Collects events from the (single-consumer) stream.
@@ -42,6 +43,16 @@ func makeEngine(_ config: EngineConfiguration = nullAudioConfig(),
         catch let e as DringgError where e.code == .alreadyExists && Date() < end {
             Thread.sleep(forTimeInterval: 0.05)
         }
+    }
+}
+
+/// Single attempt (no retry on `.alreadyExists`), for configurations expected to fail.
+func makeEngineOnce(_ config: EngineConfiguration) throws -> Engine {
+    // A previous test's engine may still be tearing down; wait until creation is not "already exists".
+    let end = Date().addingTimeInterval(10)
+    while true {
+        do { return try Engine(configuration: config) }
+        catch let e as DringgError where e.code == .alreadyExists && Date() < end { Thread.sleep(forTimeInterval: 0.05) }
     }
 }
 
@@ -130,7 +141,172 @@ final class DringgKitTests: XCTestCase {
         e2.shutdown()
     }
 
+
+    // MARK: configuration marshalling
+
+    func testInvalidDNSServerThrowsMentioningDNSServers() throws {
+        var c = nullAudioConfig()
+        c.dnsServers = ["192.0.2.53", "not-an-ip.example"]
+        XCTAssertThrowsError(try makeEngineOnce(c)) {
+            let err = $0 as! DringgError
+            XCTAssertEqual(err.code, .invalidArgument)
+            XCTAssertTrue(err.message.contains("dns_servers"), err.message)
+        }
+    }
+
+    func testValidDNSServersAccepted() throws {
+        var c = nullAudioConfig()
+        c.dnsServers = ["192.0.2.53", "[2001:db8::53]:5353"]
+        let e = try makeEngine(c)
+        e.shutdown()
+    }
+
+    func testFileOnlyWithoutCAFileThrows() throws {
+        var c = nullAudioConfig()
+        c.enableTLS = true
+        c.tlsTrustMode = .fileOnly
+        XCTAssertThrowsError(try makeEngineOnce(c)) {
+            XCTAssertEqual(($0 as? DringgError)?.code, .invalidArgument)
+        }
+    }
+
+    func testSystemTrustModeStartsWithTLSOnThisMac() throws {
+        var c = nullAudioConfig()
+        c.enableTLS = true
+        c.tlsTrustMode = .system
+        let e = try makeEngine(c)
+        e.shutdown()
+    }
+
+    func testTrustModeRawValues() {
+        XCTAssertEqual(TLSTrustMode.system.rawValue, 0)
+        XCTAssertEqual(TLSTrustMode.fileOnly.rawValue, 1)
+        XCTAssertEqual(TLSTrustMode(raw: 7), .unknown(7))
+        XCTAssertEqual(TLSTrustMode.unknown(7).rawValue, 7)
+    }
+
+    func testAudioDevicesChangedEventPattern() {
+        let e: Event = .unknown(type: 5)
+        XCTAssertTrue(e.isAudioDevicesChanged)
+        var matched = false
+        switch e { case .audioDevicesChanged: matched = true; default: break }
+        XCTAssertTrue(matched)
+        XCTAssertFalse(Event.unknown(type: 99).isAudioDevicesChanged)
+        if case .audioDevicesChanged = Event.unknown(type: 99) { XCTFail("must not match") }
+    }
+
+    func testMaxCalls() { XCTAssertEqual(Engine.maxCalls, 4) }
+
+    func testPublicErrorInit() {
+        let e = DringgError(rawStatus: 3, code: .notFound, message: "x")
+        XCTAssertEqual(e.code, .notFound)
+    }
+
+    // MARK: audio devices
+
+    func testAudioDevicesWithNullAudio() async throws {
+        let e = try makeEngine()
+        defer { e.shutdown() }
+        let col = Collector(e.events)
+        let list = try e.audioDevices()
+        for (i, d) in list.enumerated() { XCTAssertEqual(d.id, Int32(i)) }
+        var sel = try e.selectedAudioDevices()
+        XCTAssertEqual(sel.capture, .systemDefault)
+        XCTAssertEqual(sel.playback, .systemDefault)
+        try e.setAudioDevices(capture: .systemDefault, playback: .systemDefault)
+        sel = try e.selectedAudioDevices()
+        XCTAssertEqual(sel.capture, .systemDefault)
+        XCTAssertEqual(sel.playback, .systemDefault)
+        XCTAssertThrowsError(try e.setAudioDevices(capture: .device(Int32(list.count) + 100), playback: .systemDefault)) {
+            XCTAssertEqual(($0 as? DringgError)?.code, .notFound)
+        }
+        try e.refreshAudioDevices()
+        let ev = await col.wait(timeout: 1) { return $0.isAudioDevicesChanged }
+        XCTAssertNil(ev, "no spurious audioDevicesChanged")
+    }
+
+    func testAudioDeviceDecodingFullArrayWithoutNUL() {
+        var c = dg_audio_device()
+        c.id = 3; c.input_channels = 1; c.output_channels = 2; c.is_default_input = 1
+        withUnsafeMutableBytes(of: &c.name) { $0.initializeMemory(as: UInt8.self, repeating: UInt8(ascii: "a")) }
+        withUnsafeMutableBytes(of: &c.driver) { $0.initializeMemory(as: UInt8.self, repeating: UInt8(ascii: "d")) }
+        let d = AudioDevice(c)
+        XCTAssertEqual(d.name.utf8.count, 128)
+        XCTAssertEqual(d.driver.utf8.count, 32)
+        XCTAssertEqual(d.id, 3)
+        XCTAssertTrue(d.isDefaultInput)
+        XCTAssertFalse(d.isDefaultOutput)
+        XCTAssertEqual(d.outputChannels, 2)
+    }
+
+    func testAudioDeviceDecodingInvalidUTF8AndNULStop() {
+        var c = dg_audio_device()
+        let bytes: [UInt8] = [0x4D, 0xFF, 0xC3, 0x28, 0x69, 0x63, 0x00, 0x7A, 0x7A]
+        withUnsafeMutableBytes(of: &c.name) { buf in
+            for (i, b) in bytes.enumerated() { buf[i] = b }
+        }
+        let d = AudioDevice(c)
+        XCTAssertTrue(d.name.hasPrefix("M\u{FFFD}"))
+        XCTAssertTrue(d.name.hasSuffix("(ic"))
+        XCTAssertFalse(d.name.contains("z"))
+        XCTAssertEqual(d.driver, "")
+    }
+
+    func testAudioDeviceSelectionMapping() {
+        XCTAssertEqual(AudioDeviceSelection(raw: -1), .systemDefault)
+        XCTAssertEqual(AudioDeviceSelection(raw: 2), .device(2))
+        XCTAssertEqual(AudioDeviceSelection.systemDefault.raw, -1)
+    }
+
     // MARK: live (Asterisk)
+
+    private func liveEnv() throws -> (server: String, password: String) {
+        let env = ProcessInfo.processInfo.environment
+        guard let server = env["DRINGG_IT_SERVER"], !server.isEmpty else {
+            throw XCTSkip("DRINGG_IT_SERVER not set")
+        }
+        guard let pw = env["DRINGG_IT_PASSWORD_1002"], !pw.isEmpty else {
+            throw XCTSkip("DRINGG_IT_PASSWORD_1002 not set")
+        }
+        return (server, pw)
+    }
+
+    func testLiveTwoCallFocusHoldsFirstCall() async throws {
+        let (server, pw) = try liveEnv()
+        let e = try makeEngine()
+        defer { e.shutdown() }
+        let col = Collector(e.events)
+        var acc = AccountConfiguration(username: "1002", domain: "\(server):5060")
+        acc.password = pw
+        let id = try e.addAccount(acc)
+        let reg = await col.wait(timeout: 10) {
+            if case .registration(let a, .registered, _, _) = $0 { return a == id }; return false
+        }
+        XCTAssertNotNil(reg)
+        let first = try e.makeCall(account: id, to: "600")
+        let firstMedia = await col.wait(timeout: 10) {
+            if case .callMedia(let c, .active, _, _) = $0 { return c == first }; return false
+        }
+        XCTAssertNotNil(firstMedia)
+        let second = try e.makeCall(account: id, to: "600")
+        XCTAssertNotEqual(first, second)
+        let secondActive = await col.wait(timeout: 10) {
+            if case .callState(let c, _, .active, _, _, _, _) = $0 { return c == second }; return false
+        }
+        XCTAssertNotNil(secondActive)
+        let held = await col.wait(timeout: 10) {
+            if case .callMedia(let c, .localHold, _, _) = $0 { return c == first }; return false
+        }
+        XCTAssertNotNil(held, "first call must be put on local hold when the second takes the focus")
+        try e.hangUp(second)
+        try e.hangUp(first)
+        for c in [first, second] {
+            let ended = await col.wait(timeout: 10) {
+                if case .callState(let x, _, .ended, _, _, _, _) = $0 { return x == c }; return false
+            }
+            XCTAssertNotNil(ended)
+        }
+    }
 
     func testLiveCallEcho600() async throws {
         let env = ProcessInfo.processInfo.environment

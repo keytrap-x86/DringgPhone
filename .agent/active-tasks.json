@@ -1,3 +1,10 @@
 {
- "tasks": []
+ "tasks": [
+  {
+   "id": "MAC-001..003",
+   "model": "sonnet",
+   "tier": 1,
+   "attempt": 1
+  }
+ ]
 }

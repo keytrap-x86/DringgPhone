@@ -15,6 +15,12 @@
    "subagent_tokens": 91068,
    "attempts": 1,
    "accepted": true
+  },
+  "DOC-002": {
+   "model": "sonnet",
+   "subagent_tokens": 117077,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,

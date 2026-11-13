@@ -24,6 +24,12 @@
     "TCP/TLS INVITE"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "DOC-002",
+   "by": "sonnet",
+   "validated": "orchestrator script: 219 FR/NFR ids defined, no duplicates, no dangling references across the five specs; interop matrix contains no 'validated' cell",
+   "date": "2026-11-13"
   }
  ]
 }

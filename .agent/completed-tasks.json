@@ -1,3 +1,29 @@
-{ "tasks": [
-  { "id": "BUILD-001", "by": "orchestrator", "validated": "scripts/build-pjsip.sh exit 0 on darwin-arm64; OpenSSL + Opus detected; sha256 recorded", "date": "2026-11-13" }
-] }
+{
+ "tasks": [
+  {
+   "id": "BUILD-001",
+   "by": "orchestrator",
+   "validated": "scripts/build-pjsip.sh exit 0 on darwin-arm64; OpenSSL + Opus detected; sha256 recorded",
+   "date": "2026-11-13"
+  },
+  {
+   "id": "DOC-001",
+   "by": "sonnet",
+   "validated": "scope gate: 6 files only; content reviewed for unsupported claims; open questions recorded in each doc",
+   "date": "2026-11-13"
+  },
+  {
+   "id": "INFRA-001",
+   "by": "sonnet",
+   "validated": "orchestrator re-ran smoke-test.sh: 4/4 pass (UDP+TCP register, bad password rejected, call to 600); certs git-ignored; ports bound to 127.0.0.1",
+   "not_yet_exercised": [
+    "extensions 602/605/606",
+    "SRTP happy path on 1003",
+    "603 callback through to Echo",
+    "linux/amd64 image",
+    "TCP/TLS INVITE"
+   ],
+   "date": "2026-11-13"
+  }
+ ]
+}

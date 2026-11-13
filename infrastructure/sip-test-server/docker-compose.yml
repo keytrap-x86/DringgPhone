@@ -1,0 +1,17 @@
+services:
+  asterisk:
+    build: .
+    image: dringg-sip-test-server:asterisk20
+    container_name: dringg-sip-test-server
+    env_file: test-accounts.env
+    environment:
+      # Address the (host-side) SIP client reaches us on; used in SIP/SDP.
+      EXTERNAL_ADDRESS: ${EXTERNAL_ADDRESS:-127.0.0.1}
+    volumes:
+      - ./certs:/etc/asterisk/certs-src:ro
+    ports:
+      - "127.0.0.1:5060:5060/udp"
+      - "127.0.0.1:5060:5060/tcp"
+      - "127.0.0.1:5061:5061/tcp"
+      - "127.0.0.1:10000-10099:10000-10099/udp"
+    restart: "no"

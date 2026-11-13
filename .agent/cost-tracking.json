@@ -1,10 +1,23 @@
 {
-  "note": "Token counts and prices are not available to the orchestrator. Units are an estimation convention (haiku=1, sonnet=4, opus=20 per typical agent task), not measurements.",
-  "estimated_units_total": null,
-  "actual_units_total": 0,
-  "per_milestone": {},
-  "per_task": {},
-  "failed_task_units": 0,
-  "retry_units": 0,
-  "model_utilisation": {}
+ "note": "Subagent token totals are reported by the harness and recorded as actuals. Prices are unknown, so no currency figures. Orchestrator tokens are not measured.",
+ "estimated_units_total": null,
+ "actual_units_total": 0,
+ "per_milestone": {},
+ "per_task": {
+  "DOC-001": {
+   "model": "sonnet",
+   "subagent_tokens": 86264,
+   "attempts": 1,
+   "accepted": true
+  },
+  "INFRA-001": {
+   "model": "sonnet",
+   "subagent_tokens": 91068,
+   "attempts": 1,
+   "accepted": true
+  }
+ },
+ "failed_task_units": 0,
+ "retry_units": 0,
+ "model_utilisation": {}
 }

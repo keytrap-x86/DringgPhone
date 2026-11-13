@@ -1,7 +1,25 @@
-{ "tasks": [
-  { "id": "CORE-001", "model": "opus", "tier": 2, "attempt": 1, "started": "2026-11-13" },
-  { "id": "INFRA-001", "model": "sonnet", "tier": 1, "attempt": 1, "started": "2026-11-13" },
-  { "id": "DOC-001", "model": "sonnet", "tier": 1, "attempt": 1, "started": "2026-11-13" },
-  { "id": "DOC-002", "model": "sonnet", "tier": 1, "attempt": 1, "started": "2026-11-13" },
-  { "id": "DOC-003", "model": "sonnet", "tier": 1, "attempt": 1, "started": "2026-11-13" }
-] }
+{
+ "tasks": [
+  {
+   "id": "CORE-001",
+   "model": "opus",
+   "tier": 2,
+   "attempt": 1,
+   "started": "2026-11-13"
+  },
+  {
+   "id": "DOC-002",
+   "model": "sonnet",
+   "tier": 1,
+   "attempt": 1,
+   "started": "2026-11-13"
+  },
+  {
+   "id": "DOC-003",
+   "model": "sonnet",
+   "tier": 1,
+   "attempt": 1,
+   "started": "2026-11-13"
+  }
+ ]
+}

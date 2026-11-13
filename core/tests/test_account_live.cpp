@@ -129,3 +129,27 @@ TEST_CASE("live: unregister and register again") {
     // Final state after removal is NONE.
     CHECK(e.rec.wait_for(id, DG_REG_NONE, e.rec.for_account(id).size() - 1) >= 0);
 }
+
+TEST_CASE("live: set_registered(1) right after set_registered(0) ends REGISTERED (R8)") {
+    Live l = live_env();
+    if (!l.enabled) return;
+    for (dg_transport t : {DG_TRANSPORT_UDP, DG_TRANSPORT_TCP}) {
+        CAPTURE(t);
+        LiveEngine e;
+        dg_account_config a = live_account(l, t);
+        dg_account_id id = 0;
+        REQUIRE(dg_account_add(e.h, &a, &id) == DG_OK);
+        expect_registered(e, id);
+        const size_t n = e.rec.for_account(id).size();
+        // Back to back: the unregistration is still in flight when the second call arrives.
+        CHECK(dg_account_set_registered(e.h, id, 0) == DG_OK);
+        CHECK(dg_account_set_registered(e.h, id, 1) == DG_OK);
+        // Settle: whatever the interleaving, the account must end up registered.
+        std::this_thread::sleep_for(std::chrono::seconds(2));
+        const auto evs = e.rec.for_account(id);
+        REQUIRE(evs.size() >= n);
+        CHECK(evs.back().state == DG_REG_REGISTERED);
+        CHECK(e.rec.wait_for(id, DG_REG_REGISTERED, n) >= 0);  // a fresh registration, not the old one
+        CHECK(dg_account_remove(e.h, id) == DG_OK);
+    }
+}

@@ -83,6 +83,11 @@ public:
     // Engine-thread only (asserted). nullptr before start / during shutdown.
     CallManager* calls();
 
+    // PJSUA transport ids created by init_endpoint (-1 = none). Engine-thread
+    // only; used to bind TCP/TLS accounts to their transport.
+    int tcp_transport_id() const { return tcp_transport_id_; }
+    int tls_transport_id() const { return tls_transport_id_; }
+
     // The engine whose engine thread is the calling thread, else nullptr.
     static Engine* current();
 
@@ -119,6 +124,8 @@ private:
     std::unique_ptr<AccountManager> accounts_;
     std::unique_ptr<CallManager> calls_;  // destroyed before accounts_
     bool stop_requested_ = false;
+    int tcp_transport_id_ = -1;
+    int tls_transport_id_ = -1;
 };
 
 namespace detail {

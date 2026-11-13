@@ -3,6 +3,9 @@
 #include "test_support.hpp"
 
 #include <chrono>
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <string>
@@ -59,6 +62,27 @@ TEST_CASE("account validation rejects hostile and malformed input") {
         {"username DEL", [](auto& a, auto&) { a.username = "b\x7f"; }},
         {"username @", [](auto& a, auto&) { a.username = "bob@evil.example"; }},
         {"username ;", [](auto& a, auto&) { a.username = "bob;transport=tcp"; }},
+        {"username :", [](auto& a, auto&) { a.username = "bob:secret"; }},
+        {"username backslash", [](auto& a, auto&) { a.username = "bob\\x"; }},
+        {"auth_username backslash", [](auto& a, auto&) { a.auth_username = "DOM\\bob"; }},
+        {"domain 0.0.0.0", [](auto& a, auto&) { a.domain = "0.0.0.0"; }},
+        {"domain 0.0.0.0:5061", [](auto& a, auto&) { a.domain = "0.0.0.0:5061"; }},
+        {"domain 0.1.2.3", [](auto& a, auto&) { a.domain = "0.1.2.3:5060"; }},
+        {"domain [::]", [](auto& a, auto&) { a.domain = "[::]:5061"; }},
+        {"domain [::] no port", [](auto& a, auto&) { a.domain = "[::]"; }},
+        {"domain [0:0:0:0:0:0:0:0]", [](auto& a, auto&) { a.domain = "[0:0:0:0:0:0:0:0]:5061"; }},
+        {"domain [::0.0.0.0]", [](auto& a, auto&) { a.domain = "[::0.0.0.0]"; }},
+        {"domain [::ffff:0.0.0.0]", [](auto& a, auto&) { a.domain = "[::ffff:0.0.0.0]"; }},
+        {"domain numeric shorthand 0", [](auto& a, auto&) { a.domain = "0:5061"; }},
+        {"domain hex shorthand", [](auto& a, auto&) { a.domain = "0x0:5061"; }},
+        {"domain zero shorthand 0.1", [](auto& a, auto&) { a.domain = "0.1"; }},
+        {"domain zero shorthand 00", [](auto& a, auto&) { a.domain = "00:5061"; }},
+        {"proxy 0.0.0.0", [](auto& a, auto&) { a.outbound_proxy = "0.0.0.0:5061"; }},
+        {"proxy [::]", [](auto& a, auto&) { a.outbound_proxy = "[::]"; }},
+        {"srtp optional over UDP without opt-in", [](auto& a, auto&) { a.srtp = DG_SRTP_OPTIONAL; }},
+        {"srtp mandatory over UDP without opt-in", [](auto& a, auto&) { a.srtp = DG_SRTP_MANDATORY; }},
+        {"srtp mandatory over TCP without opt-in",
+         [](auto& a, auto&) { a.srtp = DG_SRTP_MANDATORY; a.transport = DG_TRANSPORT_TCP; }},
         {"domain CRLF", [](auto& a, auto&) { a.domain = "example.com\r\nRoute: <sip:evil>"; }},
         {"domain space", [](auto& a, auto&) { a.domain = "exa mple.com"; }},
         {"domain <>", [](auto& a, auto&) { a.domain = "<example.com>"; }},
@@ -123,6 +147,9 @@ TEST_CASE("account validation rejects hostile and malformed input") {
     edge.auth_username = "bob@example.com";                 // digest names often look like AORs
     dg_account_id id2 = 0;
     CHECK(dg_account_add(e.h, &edge, &id2) == DG_OK);
+    dg_account_config shorthand = dgtest::account_config("bob", "127.1:5061");  // legitimate: 127.0.0.1
+    dg_account_id id4 = 0;
+    CHECK(dg_account_add(e.h, &shorthand, &id4) == DG_OK);
     dg_account_config longuser = dgtest::account_config(max255.c_str(), "example.com");
     dg_account_id id3 = 0;
     CHECK(dg_account_add(e.h, &longuser, &id3) == DG_OK);
@@ -306,3 +333,271 @@ TEST_CASE("the password never appears in logs at TRACE level") {
     CHECK(saw_quoted_display);  // display name was escaped, From header is well-formed
     CHECK(std::string(dg_last_error_message()).find(kPassword) == std::string::npos);
 }
+
+TEST_CASE("SRTP over non-TLS signalling needs the explicit opt-in (R6)") {
+    Engine e(true);
+    dg_account_config a = dgtest::account_config("bob", "example.com");
+    dg_account_id id = 0;
+
+    // Refused without opt-in: UDP and TCP, optional and mandatory; the detail says why.
+    for (dg_transport t : {DG_TRANSPORT_UDP, DG_TRANSPORT_TCP}) {
+        for (dg_srtp_mode m : {DG_SRTP_OPTIONAL, DG_SRTP_MANDATORY}) {
+            a.transport = t;
+            a.srtp = m;
+            CHECK(dg_account_add(e.h, &a, &id) == DG_ERR_INVALID_ARG);
+            CHECK(id == DG_INVALID_ID);
+            const std::string msg = dg_last_error_message();
+            CHECK(msg.find("TLS") != std::string::npos);
+            CHECK(msg.find("srtp_allow_insecure_signaling") != std::string::npos);
+        }
+    }
+    // A caller built against the older, smaller struct gets the secure default.
+    a.transport = DG_TRANSPORT_UDP;
+    a.srtp = DG_SRTP_OPTIONAL;
+    a.struct_size = static_cast<uint32_t>(offsetof(dg_account_config, srtp_allow_insecure_signaling));
+    a.srtp_allow_insecure_signaling = 1;  // beyond struct_size: must be ignored
+    CHECK(dg_account_add(e.h, &a, &id) == DG_ERR_INVALID_ARG);
+    a.struct_size = sizeof(a);
+
+    // Allowed without SRTP, with TLS, and with the opt-in (which logs a WARN).
+    a.srtp = DG_SRTP_DISABLED;
+    CHECK(dg_account_add(e.h, &a, &id) == DG_OK);
+    a.srtp = DG_SRTP_MANDATORY;
+    a.transport = DG_TRANSPORT_TLS;
+    CHECK(dg_account_add(e.h, &a, &id) == DG_OK);
+    a.transport = DG_TRANSPORT_TCP;
+    a.srtp_allow_insecure_signaling = 1;
+    CHECK(dg_account_add(e.h, &a, &id) == DG_OK);
+    a.transport = DG_TRANSPORT_UDP;
+    CHECK(dg_account_add(e.h, &a, &id) == DG_OK);
+    int warnings = 0;
+    for (const auto& line : e.log.snapshot()) {
+        if (line.find("SRTP keys will be exchanged over unencrypted") != std::string::npos) ++warnings;
+    }
+    CHECK(warnings == 2);
+}
+
+#if !defined(_WIN32)
+
+namespace {
+
+constexpr auto kQuiet = std::chrono::milliseconds(1500);
+
+// Starts a call to `uri` from a fresh account of `transport`. Registration is
+// off: only the INVITE leaves the engine.
+dg_status call_from(Engine& e, dg_transport transport, const std::string& uri) {
+    dg_account_config a = dgtest::account_config("bob", "127.0.0.1:1");
+    a.transport = transport;
+    dg_account_id acc = 0;
+    REQUIRE(dg_account_add(e.h, &a, &acc) == DG_OK);
+    dg_call_id call = 0;
+    return dg_call_make(e.h, acc, uri.c_str(), &call);
+}
+
+} // namespace
+
+TEST_CASE("TCP and TLS accounts never send a full sip: URI over UDP (R3)") {
+    dgtest::UdpSink udp;
+    REQUIRE(udp.fd >= 0);
+    const std::string no_transport = "sip:x@127.0.0.1:" + std::to_string(udp.port);
+
+    SUBCASE("control: an unbound UDP account does send the INVITE as a datagram") {
+        Engine e(true);
+        CHECK(call_from(e, DG_TRANSPORT_UDP, no_transport) == DG_OK);
+        std::string data;
+        REQUIRE(udp.wait_datagram(std::chrono::seconds(5), &data));
+        CHECK(data.rfind("INVITE sip:x@127.0.0.1", 0) == 0);
+    }
+    SUBCASE("TCP account: connects over TCP, no datagram on the UDP port") {
+        Engine e(true);
+        dgtest::TcpListener tcp;
+        REQUIRE(tcp.fd >= 0);
+        CHECK(call_from(e, DG_TRANSPORT_TCP, "sip:x@127.0.0.1:" + std::to_string(tcp.port)) == DG_OK);
+        std::string data;
+        REQUIRE(tcp.wait_first_bytes(std::chrono::seconds(5), data));
+        CHECK(data.rfind("INVITE sip:x@127.0.0.1", 0) == 0);
+        CHECK(data.find("SIP/2.0/TCP") != std::string::npos);
+        CHECK(call_from(e, DG_TRANSPORT_TCP, no_transport) == DG_OK);  // nobody listens on TCP there
+        CHECK_FALSE(udp.wait_datagram(kQuiet));
+    }
+    SUBCASE("TLS account: starts a TLS handshake, no datagram on the UDP port") {
+        Engine e(true);
+        dgtest::TcpListener tcp;
+        REQUIRE(tcp.fd >= 0);
+        CHECK(call_from(e, DG_TRANSPORT_TLS, "sip:x@127.0.0.1:" + std::to_string(tcp.port)) == DG_OK);
+        std::string data;
+        REQUIRE(tcp.wait_first_bytes(std::chrono::seconds(5), data));
+        CHECK(static_cast<unsigned char>(data[0]) == 0x16);  // TLS handshake record (ClientHello)
+        CHECK(call_from(e, DG_TRANSPORT_TLS, no_transport) == DG_OK);
+        CHECK_FALSE(udp.wait_datagram(kQuiet));
+    }
+    SUBCASE("an explicit conflicting ;transport= is refused, not sent in clear") {
+        Engine e(true);
+        const std::string udp_uri = no_transport + ";transport=udp";
+        (void)call_from(e, DG_TRANSPORT_TLS, udp_uri);
+        (void)call_from(e, DG_TRANSPORT_TCP, udp_uri);
+        CHECK_FALSE(udp.wait_datagram(kQuiet));
+    }
+}
+
+TEST_CASE("a failing REGISTER start emits no events for the unreturned account id (R9)") {
+    Engine e;
+    // No IPv6 UDP transport exists: starting the REGISTER fails synchronously.
+    dg_account_config a = dgtest::account_config("bob", "[::1]:5060");
+    a.register_on_add = 1;
+    dg_account_id id = 0;
+    CHECK(dg_account_add(e.h, &a, &id) != DG_OK);
+    CHECK(id == DG_INVALID_ID);
+    CHECK(std::strlen(dg_last_error_message()) > 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    {
+        std::lock_guard<std::mutex> lock(e.rec.mutex);
+        CHECK(e.rec.events.empty());
+    }
+    // Nothing is left behind: the next account gets a fresh id and works.
+    dg_account_config ok = dgtest::account_config("bob", kClosedDomain);
+    ok.transport = DG_TRANSPORT_TCP;
+    ok.register_on_add = 1;
+    dg_account_id id2 = 0;
+    REQUIRE(dg_account_add(e.h, &ok, &id2) == DG_OK);
+    REQUIRE(e.rec.wait_for(id2, DG_REG_FAILED) >= 0);
+    {
+        std::lock_guard<std::mutex> lock(e.rec.mutex);
+        for (const auto& ev : e.rec.events) CHECK(ev.id == id2);
+    }
+}
+
+namespace {
+
+// `openssl s_server` restricted to one protocol, on a throwaway certificate.
+struct TlsServer {
+    dgtest::TempDir dir;
+    std::string openssl;
+    uint16_t port = 0;
+    std::string pid;
+
+    std::string path(const char* name) const { return dir.path + "/" + name; }
+
+    std::string log() const {
+        std::string out;
+        if (std::FILE* f = std::fopen(path("server.log").c_str(), "r")) {
+            char buf[4096];
+            size_t n;
+            while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) out.append(buf, n);
+            std::fclose(f);
+        }
+        return out;
+    }
+
+    // -naccept 1: s_server exits when its first connection ends, which flushes
+    // its (otherwise block-buffered) log: read log() after the client is gone.
+    // False if the server could not be started (no openssl, protocol unsupported).
+    bool start(const std::string& protocol_flags, const std::string& extra) {
+        openssl = dgtest::find_openssl();
+        if (openssl.empty() || dir.path.empty()) return false;
+        {
+            dgtest::TcpListener probe;  // find a free port, then hand it to s_server
+            port = probe.port;
+        }
+        const std::string cert = path("cert.pem"), key = path("key.pem");
+        const std::string gen = "'" + openssl +
+                                "' req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1"
+                                " -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1 -keyout '" +
+                                key + "' -out '" + cert + "' >/dev/null 2>&1";
+        if (std::system(gen.c_str()) != 0) return false;
+        // stdin is a pipe that stays open for 60 s: s_server ends the connection on stdin EOF.
+        const std::string run = "sleep 60 | '" + openssl + "' s_server -accept 127.0.0.1:" + std::to_string(port) + " -cert '" +
+                                cert + "' -key '" + key + "' -naccept 1 " + protocol_flags + " " + extra + " >'" +
+                                path("server.log") + "' 2>&1 & echo $! >'" + path("pid") + "'";
+        if (std::system(run.c_str()) != 0) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(700));
+        if (std::FILE* f = std::fopen(path("pid").c_str(), "r")) {
+            char buf[32] = {};
+            if (std::fgets(buf, sizeof(buf), f)) pid = buf;
+            std::fclose(f);
+        }
+        while (!pid.empty() && (pid.back() == '\n' || pid.back() == '\r')) pid.pop_back();
+        return !pid.empty() && std::system(("kill -0 " + pid + " 2>/dev/null").c_str()) == 0;
+    }
+
+    ~TlsServer() {
+        if (!pid.empty() && std::system(("kill " + pid + " 2>/dev/null").c_str()) != 0) {
+            // already gone
+        }
+    }
+};
+
+// An engine with a TLS account that registers (default verification; the
+// server's certificate is the trust anchor) against `server`.
+struct TlsClient {
+    dgtest::RegRecorder rec;
+    dg_engine* h = nullptr;
+    dg_account_id id = 0;
+
+    explicit TlsClient(const TlsServer& server) {
+        dg_engine_config c = dgtest::base_config(&dgtest::RegRecorder::callback, &rec);
+        c.enable_tls = 1;
+        const std::string ca = server.path("cert.pem");
+        c.tls_ca_file = ca.c_str();
+        REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+        const std::string domain = "localhost:" + std::to_string(server.port);
+        dg_account_config a = dgtest::account_config("bob", domain.c_str());
+        a.transport = DG_TRANSPORT_TLS;
+        a.register_on_add = 1;
+        REQUIRE(dg_account_add(h, &a, &id) == DG_OK);
+    }
+    ~TlsClient() { CHECK(dg_engine_destroy(h) == DG_OK); }
+};
+
+bool wait_log(const TlsServer& s, const char* needle, std::chrono::milliseconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (s.log().find(needle) != std::string::npos) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    return false;
+}
+
+} // namespace
+
+TEST_CASE("TLS transport negotiates 1.3 and refuses 1.1 (R11)") {
+    if (dgtest::find_openssl().empty()) {
+        MESSAGE("no OpenSSL 3 command line tool found (set DRINGG_OPENSSL): TLS protocol test skipped");
+        return;
+    }
+    SUBCASE("a TLS 1.3-only server is reached: the SIP REGISTER arrives") {
+        TlsServer server;
+        REQUIRE(server.start("-tls1_3", ""));
+        {
+            TlsClient client(server);
+            std::this_thread::sleep_for(std::chrono::seconds(2));  // handshake + REGISTER written
+            CHECK(client.rec.for_account(client.id).back().state == DG_REG_IN_PROGRESS);  // not failed at TLS
+        }
+        CHECK(wait_log(server, "REGISTER sip:", std::chrono::seconds(10)));
+        CHECK(server.log().find("CIPHER is TLS_AES") != std::string::npos);  // a TLS 1.3 cipher suite
+    }
+    SUBCASE("a TLS 1.2-only server is reached too") {
+        TlsServer server;
+        REQUIRE(server.start("-tls1_2", ""));
+        {
+            TlsClient client(server);
+            std::this_thread::sleep_for(std::chrono::seconds(2));
+        }
+        CHECK(wait_log(server, "REGISTER sip:", std::chrono::seconds(10)));
+    }
+    SUBCASE("a TLS 1.1-only server is refused at the TLS layer") {
+        TlsServer server;
+        if (!server.start("-tls1_1", "-cipher ALL:@SECLEVEL=0")) {
+            MESSAGE("this OpenSSL build cannot serve TLS 1.1: negative TLS protocol test skipped");
+            return;
+        }
+        {
+            TlsClient client(server);
+            REQUIRE(client.rec.wait_for(client.id, DG_REG_FAILED) >= 0);
+        }
+        CHECK(wait_log(server, "ACCEPT", std::chrono::seconds(10)));  // server saw (and ended) the connection
+        CHECK(server.log().find("REGISTER sip:") == std::string::npos);
+    }
+}
+
+#endif // !_WIN32

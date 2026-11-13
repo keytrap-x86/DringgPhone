@@ -10,6 +10,16 @@
 #include <string>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <cstdlib>
+#endif
+
 namespace dgtest {
 
 inline void DG_CALL ignore_event(const dg_event*, void*) {}
@@ -216,5 +226,125 @@ inline dg_account_config account_config(const char* user, const char* domain) {
     a.domain = domain;
     return a;
 }
+
+// ---- loopback sockets and openssl (POSIX only; used by transport tests) ----
+
+#if !defined(_WIN32)
+
+// Loopback UDP socket on an ephemeral port; tells whether anything arrives.
+struct UdpSink {
+    int fd = -1;
+    uint16_t port = 0;
+
+    UdpSink() {
+        fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t len = sizeof(a);
+        if (fd < 0 || ::bind(fd, reinterpret_cast<sockaddr*>(&a), len) != 0 ||
+            ::getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len) != 0) {
+            fd = -1;
+            return;
+        }
+        port = ntohs(a.sin_port);
+    }
+    ~UdpSink() {
+        if (fd >= 0) ::close(fd);
+    }
+    UdpSink(const UdpSink&) = delete;
+    UdpSink& operator=(const UdpSink&) = delete;
+
+    // True (and the payload in `data`) if a datagram arrives within `timeout`.
+    bool wait_datagram(std::chrono::milliseconds timeout, std::string* data = nullptr) {
+        pollfd p{fd, POLLIN, 0};
+        if (::poll(&p, 1, static_cast<int>(timeout.count())) <= 0) return false;
+        char buf[4096];
+        const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+        if (n < 0) return false;
+        if (data) data->assign(buf, static_cast<size_t>(n));
+        return true;
+    }
+};
+
+// Loopback TCP listener on an ephemeral port.
+struct TcpListener {
+    int fd = -1;
+    uint16_t port = 0;
+
+    TcpListener() {
+        fd = ::socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t len = sizeof(a);
+        if (fd < 0 || ::bind(fd, reinterpret_cast<sockaddr*>(&a), len) != 0 || ::listen(fd, 4) != 0 ||
+            ::getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len) != 0) {
+            fd = -1;
+            return;
+        }
+        port = ntohs(a.sin_port);
+    }
+    ~TcpListener() {
+        if (fd >= 0) ::close(fd);
+    }
+    TcpListener(const TcpListener&) = delete;
+    TcpListener& operator=(const TcpListener&) = delete;
+
+    // Waits for a connection and for its first bytes; true if both arrive in time.
+    bool wait_first_bytes(std::chrono::milliseconds timeout, std::string& data) {
+        pollfd p{fd, POLLIN, 0};
+        if (::poll(&p, 1, static_cast<int>(timeout.count())) <= 0) return false;
+        const int c = ::accept(fd, nullptr, nullptr);
+        if (c < 0) return false;
+        pollfd q{c, POLLIN, 0};
+        bool ok = false;
+        if (::poll(&q, 1, static_cast<int>(timeout.count())) > 0) {
+            char buf[4096];
+            const ssize_t n = ::recv(c, buf, sizeof(buf), 0);
+            if (n > 0) {
+                data.assign(buf, static_cast<size_t>(n));
+                ok = true;
+            }
+        }
+        ::close(c);
+        return ok;
+    }
+};
+
+// Path of a usable OpenSSL command line tool, or "" (tests then skip).
+// DRINGG_OPENSSL overrides; Homebrew's openssl@3 is preferred over the
+// platform's LibreSSL, which cannot restrict s_server protocols reliably.
+inline std::string find_openssl() {
+    std::vector<std::string> candidates;
+    if (const char* env = std::getenv("DRINGG_OPENSSL")) candidates.emplace_back(env);
+    candidates.emplace_back("/opt/homebrew/opt/openssl@3/bin/openssl");
+    candidates.emplace_back("/usr/local/opt/openssl@3/bin/openssl");
+    candidates.emplace_back("openssl");
+    for (const auto& c : candidates) {
+        const std::string cmd = "'" + c + "' version 2>/dev/null | grep -q '^OpenSSL 3'";
+        if (std::system(cmd.c_str()) == 0) return c;
+    }
+    return "";
+}
+
+// A fresh temporary directory, removed (recursively) on destruction.
+struct TempDir {
+    std::string path;
+    TempDir() {
+        char tmpl[] = "/tmp/dringg-test-XXXXXX";
+        if (const char* p = ::mkdtemp(tmpl)) path = p;
+    }
+    ~TempDir() {
+        if (!path.empty() && path.rfind("/tmp/dringg-test-", 0) == 0) {
+            const std::string cmd = "rm -rf '" + path + "'";
+            if (std::system(cmd.c_str()) != 0) { /* best effort */ }
+        }
+    }
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+};
+
+#endif // !_WIN32
 
 } // namespace dgtest

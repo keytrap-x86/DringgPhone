@@ -19,13 +19,16 @@ Startup prints `{"type":"ready","abi":1,"version":"..."}`; engine creation failu
 
 ## Commands
     account-add user=U domain=H[:P] [auth=U] [display=N] [proxy=H[:P]] [transport=udp|tcp|tls]
-                [srtp=disabled|optional|mandatory] [expiry=SEC] [register=0|1] [password-env=VAR]
+                [srtp=disabled|optional|mandatory] [srtp-insecure=0|1] [expiry=SEC] [register=0|1] [password-env=VAR]
                                          -> account_id
     account-remove ID | register ID | unregister ID
     call ACCOUNT DEST                    -> call_id
     answer ID | hangup ID [SIP_STATUS] | hold ID | resume ID | mute ID | unmute ID | dtmf ID DIGITS
     stats ID   -> duration_ms rx_packets tx_packets rx_lost rx_jitter_usec rtt_usec
     network-changed | sleep MS | quit
+
+`srtp` on a UDP/TCP account is refused (`DG_ERR_INVALID_ARG`) unless `srtp-insecure=1`: SDES keys
+would travel in clear text. TLS accounts always require secure signalling and ignore the option.
 
 The SIP password is read only from the environment variable named by `password-env`; it cannot
 be passed on the command line or stdin and is never printed. A missing variable gives

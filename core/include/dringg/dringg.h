@@ -141,7 +141,8 @@ typedef struct dg_event {
 typedef void (DG_CALL *dg_event_cb)(const dg_event *event, void *user_data);
 
 /* Log sink. Invoked from arbitrary core threads; must be thread-safe and fast.
- * Messages never contain passwords or Authorization header values. */
+ * Messages never contain passwords or Authorization header values.
+ * The callback must not call any dg_* function: they return DG_ERR_INVALID_STATE. */
 typedef void (DG_CALL *dg_log_cb)(dg_log_level level, const char *message, void *user_data);
 
 typedef struct dg_engine_config {
@@ -182,6 +183,13 @@ typedef struct dg_account_config {
     dg_srtp_mode srtp;
     uint32_t reg_expiry_sec;    /* 0 => 300 */
     int32_t register_on_add;    /* 1 => start REGISTER immediately */
+    /* SRTP key exchange (SDES) puts the media keys into the SDP, so it needs
+     * TLS signalling. transport == TLS: always required (this field is
+     * ignored). TCP/UDP account with srtp != DISABLED: dg_account_add returns
+     * DG_ERR_INVALID_ARG unless this is 1, in which case the keys travel in
+     * clear text over the signalling path (a WARN is logged). Callers built
+     * against an older, smaller struct get 0 (secure). */
+    int32_t srtp_allow_insecure_signaling;
 } dg_account_config;
 
 typedef struct dg_call_stats {
@@ -220,6 +228,11 @@ DG_API dg_status DG_CALL dg_engine_handle_network_change(dg_engine *engine);
 
 /* ---- accounts --------------------------------------------------------- */
 
+/* Events for the new account id (REG_STATE with register_on_add) may be
+ * delivered to the event callback before this function returns, i.e. before
+ * the caller has seen the id. Events are only ever emitted for ids that were
+ * returned: if the account cannot be created (including a synchronous failure
+ * to start the registration), an error is returned and no event is emitted. */
 DG_API dg_status DG_CALL dg_account_add(dg_engine *engine, const dg_account_config *config,
                                         dg_account_id *out_id);
 /* Unregisters (best effort) and removes. Calls on the account are ended. */
@@ -229,7 +242,10 @@ DG_API dg_status DG_CALL dg_account_set_registered(dg_engine *engine, dg_account
 /* ---- calls ------------------------------------------------------------ */
 
 /* `destination` is a SIP URI ("sip:bob@example.com") or a bare number/user,
- * which is completed with the account's domain. */
+ * which is completed with the account's domain. Calls on a TCP/TLS account
+ * always use that account's transport (a URI that explicitly asks for another
+ * one is refused, never sent in clear). Events for the new call id may be
+ * delivered before this function returns. */
 DG_API dg_status DG_CALL dg_call_make(dg_engine *engine, dg_account_id account,
                                       const char *destination, dg_call_id *out_id);
 DG_API dg_status DG_CALL dg_call_answer(dg_engine *engine, dg_call_id call);

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cctype>
 #include <string_view>
+#include <vector>
 
 namespace dringg {
 
@@ -38,6 +39,61 @@ bool valid_port(std::string_view s) {
     return port >= 1 && port <= 65535;
 }
 
+// Strict dotted-quad parse. Returns false if `s` is not a.b.c.d with decimal
+// parts 0..255; the first octet is returned in `first`.
+bool parse_ipv4(std::string_view s, int& first) {
+    int parts = 0;
+    size_t pos = 0;
+    while (pos <= s.size()) {
+        const size_t dot = s.find('.', pos);
+        const std::string_view part = s.substr(pos, dot == std::string_view::npos ? std::string_view::npos : dot - pos);
+        if (!is_digits(part) || part.size() > 3 || std::stoi(std::string(part)) > 255) return false;
+        if (parts == 0) first = std::stoi(std::string(part));
+        ++parts;
+        if (dot == std::string_view::npos) break;
+        pos = dot + 1;
+    }
+    return parts == 4;
+}
+
+// Addresses that are never a reachable SIP server. The wildcard addresses are
+// rejected because PJSIP aborts (sock_common.c assertion) when a TLS client
+// connects to 0.0.0.0, and they cannot mean anything useful anyway.
+bool valid_host_literal(std::string_view host, bool bracketed) {
+    if (bracketed) {
+        // "::", "0:0:0:0:0:0:0:0", "::0.0.0.0": nothing but zeros, colons and dots.
+        const bool all_zero = std::all_of(host.begin(), host.end(), [](unsigned char c) {
+            return c == '0' || c == ':' || c == '.';
+        });
+        if (all_zero) return false;
+        const auto last_colon = host.rfind(':');
+        if (host.find('.') != std::string_view::npos && last_colon != std::string_view::npos) {
+            int first = 0;
+            if (parse_ipv4(host.substr(last_colon + 1), first) && first == 0) return false;  // v4-mapped/compatible
+        }
+        return true;
+    }
+    int first = 0;
+    if (parse_ipv4(host, first)) return first != 0;  // 0.x.x.x is "this network", never a server
+    // Not a dotted quad. Numeric/hex shorthand ("0", "0x0", "0.1") is parsed as an
+    // IPv4 address by getaddrinfo; refuse the forms whose first part is zero
+    // (0.0.0.0 in disguise). Other shorthand ("127.1") is a legitimate address.
+    const size_t dot = host.rfind('.');
+    const std::string_view last = dot == std::string_view::npos ? host : host.substr(dot + 1);
+    const bool last_hex = last.size() > 2 && last[0] == '0' && (last[1] == 'x' || last[1] == 'X') &&
+                          std::all_of(last.begin() + 2, last.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
+    if (is_digits(last) || last_hex) {
+        std::string_view first_part = host.substr(0, host.find('.'));
+        if (first_part.size() > 2 && first_part[0] == '0' && (first_part[1] == 'x' || first_part[1] == 'X')) {
+            first_part.remove_prefix(2);
+        }
+        if (!first_part.empty() && std::all_of(first_part.begin(), first_part.end(), [](char c) { return c == '0'; })) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // "host[:port]" with a DNS name, IPv4 literal or bracketed IPv6 literal.
 bool valid_host_port(std::string_view s) {
     if (s.empty()) return false;
@@ -53,9 +109,9 @@ bool valid_host_port(std::string_view s) {
             port = rest.substr(1);
             if (!valid_port(port)) return false;
         }
-        return std::all_of(host.begin(), host.end(), [](unsigned char c) {
-            return std::isxdigit(c) != 0 || c == ':' || c == '.';
-        });
+        return std::all_of(host.begin(), host.end(),
+                           [](unsigned char c) { return std::isxdigit(c) != 0 || c == ':' || c == '.'; }) &&
+               valid_host_literal(host, true);
     }
     const auto colon = s.find(':');
     if (colon != std::string_view::npos) {
@@ -64,9 +120,11 @@ bool valid_host_port(std::string_view s) {
         if (!valid_port(port)) return false;
     }
     if (host.empty()) return false;
-    return std::all_of(host.begin(), host.end(), [](unsigned char c) {
-        return (c < 0x80 && std::isalnum(c) != 0) || c == '.' || c == '-' || c == '_';
-    });
+    return std::all_of(host.begin(), host.end(),
+                       [](unsigned char c) {
+                           return (c < 0x80 && std::isalnum(c) != 0) || c == '.' || c == '-' || c == '_';
+                       }) &&
+           valid_host_literal(host, false);
 }
 
 // Optional string field: NULL is fine, "" is treated as absent by callers.
@@ -89,7 +147,8 @@ dg_status validate_username(const char* value) {
     if (!value || !*value) return fail(DG_ERR_INVALID_ARG, "username is required");
     if (dg_status s = check_plain("username", value); s != DG_OK) return s;
     for (unsigned char c : std::string_view(value)) {
-        if (c >= 0x80 || c == '@' || c == ';' || c == '?' || c == '/' || c == '\\' || c == '#') {
+        if (c >= 0x80 || c == '@' || c == ';' || c == '?' || c == '/' || c == '\\' || c == '#' ||
+            c == ':') {
             return fail(DG_ERR_INVALID_ARG, "username contains a character not allowed in a SIP user part");
         }
     }
@@ -102,7 +161,9 @@ dg_status validate_host(const char* name, const char* value, bool required) {
     }
     if (dg_status s = check_plain(name, value); s != DG_OK) return s;
     if (!valid_host_port(value)) {
-        return fail(DG_ERR_INVALID_ARG, std::string(name) + " is not a valid host[:port]");
+        return fail(DG_ERR_INVALID_ARG,
+                    std::string(name) + " is not a valid host[:port] (unspecified addresses such as 0.0.0.0 "
+                                        "and [::] are not accepted)");
     }
     return DG_OK;
 }
@@ -144,7 +205,7 @@ struct ConfigWipeGuard {
     ~ConfigWipeGuard() { wipe(cfg); }
 };
 
-pj::AccountConfig build_pj_config(const dg_account_config& c) {
+pj::AccountConfig build_pj_config(const dg_account_config& c, int transport_id) {
     const int32_t transport = abi_enum_value(c.transport);
     const std::string user = c.username;
     const std::string domain = c.domain;
@@ -176,9 +237,18 @@ pj::AccountConfig build_pj_config(const dg_account_config& c) {
         case DG_SRTP_MANDATORY: cfg.mediaConfig.srtpUse = PJMEDIA_SRTP_MANDATORY; break;
         default: cfg.mediaConfig.srtpUse = PJMEDIA_SRTP_DISABLED; break;
     }
-    // 0: SRTP keys are not required to travel over TLS (so SRTP works with
-    // UDP/TCP signalling). Tighten once the ABI gains a policy knob.
-    cfg.mediaConfig.srtpSecureSignaling = 0;
+    // SDES keys travel in the SDP: required over TLS for TLS accounts. Non-TLS
+    // accounts only get here with srtp disabled or the explicit opt-in
+    // (validate_account_config enforces that).
+    cfg.mediaConfig.srtpSecureSignaling = transport == DG_TRANSPORT_TLS ? 1 : 0;
+    // Bind TCP/TLS accounts to their transport: every request, including calls
+    // to a full "sip:" URI without ;transport=, then goes over that transport
+    // (PJSIP resolves the destination with the selector's transport type and
+    // refuses an explicit conflicting ;transport=). UDP accounts stay unbound:
+    // binding them would forbid PJSIP's RFC 3261 switch to TCP for requests
+    // above the UDP MTU limit and ;transport=tcp/tls URIs, and cleartext UDP is
+    // what a UDP account asked for anyway.
+    if (transport != DG_TRANSPORT_UDP) cfg.sipConfig.transportId = transport_id;
 
     // NAT: honour rport / received, rewrite Contact and Via from the registrar's view.
     cfg.natConfig.contactRewriteUse = 1;
@@ -193,6 +263,9 @@ dg_status validate_account_config(const dg_account_config& c) {
     if (dg_status s = validate_host("domain", c.domain, true); s != DG_OK) return s;
     if (c.auth_username && *c.auth_username) {
         if (dg_status s = check_plain("auth_username", c.auth_username); s != DG_OK) return s;
+        if (std::string_view(c.auth_username).find('\\') != std::string_view::npos) {
+            return fail(DG_ERR_INVALID_ARG, "auth_username must not contain a backslash");
+        }
     }
     if (dg_status s = validate_host("outbound_proxy", c.outbound_proxy, false); s != DG_OK) return s;
     if (c.display_name) {
@@ -213,6 +286,11 @@ dg_status validate_account_config(const dg_account_config& c) {
     if (srtp < DG_SRTP_DISABLED || srtp > DG_SRTP_MANDATORY) {
         return fail(DG_ERR_INVALID_ARG, "srtp is out of range");
     }
+    if (transport != DG_TRANSPORT_TLS && srtp != DG_SRTP_DISABLED && c.srtp_allow_insecure_signaling == 0) {
+        return fail(DG_ERR_INVALID_ARG,
+                    "SRTP key exchange needs TLS signalling: use transport TLS, or set "
+                    "srtp_allow_insecure_signaling to accept keys in clear text over TCP/UDP");
+    }
     if (c.reg_expiry_sec > kMaxRegExpirySec) {
         return fail(DG_ERR_INVALID_ARG, "reg_expiry_sec is larger than 86400");
     }
@@ -230,6 +308,24 @@ public:
     dg_account_id id() const { return id_; }
     dg_reg_state state() const { return last_state_; }
     bool settled() const { return last_state_ != DG_REG_REGISTERED && last_state_ != DG_REG_IN_PROGRESS; }
+
+    // Events are held back (not posted) between begin_buffering() and
+    // commit_buffer()/discard_buffer(): dg_account_add must not emit events
+    // for an id it ends up not returning.
+    void begin_buffering() { buffering_ = true; }
+    void commit_buffer() {
+        buffering_ = false;
+        for (Event& ev : buffered_) engine_.post_event(std::move(ev));
+        buffered_.clear();
+    }
+    void discard_buffer() {
+        buffering_ = false;
+        buffered_.clear();
+    }
+
+    // The user wants to be registered. If an unregistration is still in
+    // flight, the registration is re-issued once it completes.
+    void want_registration() { want_registered_ = true; }
 
     // Starts a registration attempt: IN_PROGRESS first, then the REGISTER.
     void start_registration() {
@@ -249,6 +345,7 @@ public:
         if (last_state_ == DG_REG_NONE) return;
         try {
             setRegistration(false);
+            unregister_pending_ = true;
         } catch (const pj::Error& e) {
             // IN_PROGRESS: the registration transaction is busy; onRegState
             // unregisters as soon as it completes. FAILED: nothing to undo.
@@ -265,6 +362,7 @@ public:
     void detach_and_shutdown() {
         muted_ = true;
         want_registered_ = false;
+        unregister_pending_ = false;
         shutdown();  // PJSUA sends a best-effort unregister REGISTER
     }
 
@@ -287,15 +385,27 @@ public:
         guard_callback("onRegState", [&] {
             const int code = static_cast<int>(prm.code);
             const bool ok = prm.status == PJ_SUCCESS && code / 100 == 2;
+            // The answer to an unregistration we sent. If the user asked to
+            // register again in the meantime, do so now (REVIEW-001 R8).
+            const bool unregister_done = unregister_pending_ && !(ok && prm.expiration > 0);
+            if (unregister_done) unregister_pending_ = false;
             if (ok && prm.expiration > 0) {
                 emit(DG_REG_REGISTERED, code, prm.reason);
                 if (!want_registered_) {
                     // The user asked to unregister while this registration was in flight.
                     try {
                         setRegistration(false);
+                        unregister_pending_ = true;
                     } catch (const pj::Error& e) {
                         log::warn("account " + std::to_string(id_) + ": deferred unregister failed: " + e.reason);
                     }
+                }
+            } else if (unregister_done && want_registered_) {
+                if (last_state_ != DG_REG_NONE) emit(DG_REG_NONE, code, prm.reason);
+                try {
+                    start_registration();
+                } catch (const pj::Error& e) {
+                    log::warn("account " + std::to_string(id_) + ": re-registration failed: " + e.reason);
                 }
             } else if (ok) {
                 if (last_state_ != DG_REG_NONE) emit(DG_REG_NONE, code, prm.reason);
@@ -356,7 +466,11 @@ private:
         ev.reg_state = state;
         ev.sip_status = code;
         ev.reason = reason;
-        engine_.post_event(std::move(ev));
+        if (buffering_) {
+            buffered_.push_back(std::move(ev));
+        } else {
+            engine_.post_event(std::move(ev));
+        }
     }
 
     Engine& engine_;
@@ -366,6 +480,9 @@ private:
     int last_code_ = 0;
     std::string last_reason_;
     bool want_registered_ = false;
+    bool unregister_pending_ = false;  // an unregister REGISTER was sent and is unanswered
+    bool buffering_ = false;
+    std::vector<Event> buffered_;
     bool muted_ = false;
 };
 
@@ -391,7 +508,10 @@ dg_status AccountManager::add(const dg_account_config& config, dg_account_id& ou
     const dg_account_id id = next_id_++;  // ids are never reused, even if create fails
     auto account = std::make_unique<SipAccount>(engine_, *this, id);
     {
-        pj::AccountConfig pj_cfg = build_pj_config(config);
+        const int transport_id = transport == DG_TRANSPORT_TLS   ? engine_.tls_transport_id()
+                                 : transport == DG_TRANSPORT_TCP ? engine_.tcp_transport_id()
+                                                                 : -1;
+        pj::AccountConfig pj_cfg = build_pj_config(config, transport_id);
         ConfigWipeGuard guard{pj_cfg};  // PJSIP keeps its own copy; ours is scrubbed here
         try {
             account->create(pj_cfg);
@@ -402,17 +522,27 @@ dg_status AccountManager::add(const dg_account_config& config, dg_account_id& ou
         }
     }
     if (config.register_on_add) {
+        // Events stay buffered until the id is committed below: if the REGISTER
+        // cannot even be started, add() fails and nothing is emitted for `id`.
+        account->begin_buffering();
         try {
             account->start_registration();
         } catch (...) {
+            account->discard_buffer();
             account->mute();
             account->detach_and_shutdown();
             throw;
         }
     }
+    SipAccount& added = *account;
     accounts_.emplace(id, std::move(account));
     routes_[id] = AccountRoute{config.domain, transport};
     out_id = id;
+    added.commit_buffer();
+    if (transport != DG_TRANSPORT_TLS && abi_enum_value(config.srtp) != DG_SRTP_DISABLED) {
+        log::warn("account " + std::to_string(id) + ": SRTP keys will be exchanged over unencrypted " +
+                  transport_name(transport) + " signalling (srtp_allow_insecure_signaling)");
+    }
     log::info("account " + std::to_string(id) + " added (domain " + std::string(config.domain) + ", " +
               transport_name(transport) + ")");
     return DG_OK;
@@ -443,7 +573,10 @@ dg_status AccountManager::set_registered(dg_account_id id, bool registered) {
     if (it == accounts_.end()) return fail(DG_ERR_NOT_FOUND, "unknown account id " + std::to_string(id));
     SipAccount& account = *it->second;
     if (registered) {
-        if (account.state() == DG_REG_REGISTERED || account.state() == DG_REG_IN_PROGRESS) return DG_OK;
+        if (account.state() == DG_REG_REGISTERED || account.state() == DG_REG_IN_PROGRESS) {
+            account.want_registration();  // undo a pending unregistration (REVIEW-001 R8)
+            return DG_OK;
+        }
         account.start_registration();
     } else {
         account.stop_registration();

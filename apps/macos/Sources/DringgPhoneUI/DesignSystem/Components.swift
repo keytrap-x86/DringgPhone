@@ -131,7 +131,6 @@ private struct DGButtonBody: View {
     let kind: DGButtonKind
     let configuration: ButtonStyle.Configuration
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.isFocused) private var isFocused
     @State private var hovering = false
 
     var body: some View {
@@ -144,12 +143,14 @@ private struct DGButtonBody: View {
             .frame(minHeight: DGSize.controlHeight)
             .background(shape.fill(fill))
             .overlay(shape.strokeBorder(stroke, lineWidth: 1))
-            .overlay {
-                if isFocused { shape.inset(by: -DGStroke.focusOffset).stroke(Color.dg.focus, lineWidth: DGStroke.focusWidth) }
-            }
             .opacity(pressed ? 0.85 : 1)
             .contentShape(shape)
+            // Keyboard focus ring: drawn by the system, only on the control that really has focus.
+            // (Reading `\.isFocused` here lit up every button, because it reports the focus of the
+            // nearest focusable ANCESTOR - the root view - not of the button itself.)
+            .contentShape(.focusEffect, shape)
             .onHover { hovering = $0 }
+            .dgArrowPointer()
             .dgAnimation(.fast, value: pressed, opacityOnly: true)
             .dgAnimation(.fast, value: hovering, opacityOnly: true)
     }
@@ -180,4 +181,16 @@ private struct DGButtonBody: View {
 
 public extension ButtonStyle where Self == DGButtonStyle {
     static func dg(_ kind: DGButtonKind = .secondary) -> DGButtonStyle { DGButtonStyle(kind) }
+}
+
+extension View {
+    /// Buttons always show the arrow pointer, also right after a text field was being edited
+    /// (AppKit otherwise keeps the I-beam until the pointer crosses another cursor rect).
+    @ViewBuilder func dgArrowPointer() -> some View {
+        if #available(macOS 15.0, *) {
+            pointerStyle(.default)
+        } else {
+            onHover { inside in if inside { NSCursor.arrow.set() } }
+        }
+    }
 }

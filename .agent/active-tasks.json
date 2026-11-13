@@ -1,11 +1,3 @@
 {
- "tasks": [
-  {
-   "id": "CORE-030",
-   "model": "opus",
-   "tier": 2,
-   "attempt": 1,
-   "isolation": "worktree"
-  }
- ]
+ "tasks": []
 }

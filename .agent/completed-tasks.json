@@ -286,6 +286,26 @@
     "stricter length limits for saved accounts than live accounts"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "CORE-030",
+   "by": "opus",
+   "validated": "merged a00a7b2 (5 both-added conflicts resolved by orchestrator); orchestrator on fully merged main: macOS dev/asan/tsan 200/200 with live tests, integration 32/32, Linux aarch64 dev and asan+LSan 200/200",
+   "not_verified": [
+    "mutation/fail-before checks were the agent's",
+    "possible timing flake in 'sipp focus: answered call loses focus before ACK' (seen once by the agent under load)"
+   ],
+   "follow_ups": [
+    "Swift binding: guard dg_event struct_size, add callTransfer event, transfer(), saved accounts, history",
+    "macOS: transfer button, history screen, adopt core saved accounts"
+   ],
+   "date": "2026-11-14"
+  },
+  {
+   "id": "MAC-FIX-001",
+   "by": "orchestrator",
+   "validated": "owner screenshot showed a focus ring on every button and an I-beam pointer over buttons; fixed in DesignSystem/Components.swift (system focus effect instead of ancestor isFocused; arrow pointer on buttons). swift test 156 pass; NOT visually verified - awaiting owner confirmation",
+   "date": "2026-11-14"
   }
  ]
 }

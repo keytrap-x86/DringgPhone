@@ -2,7 +2,7 @@
  "schema": 1,
  "project": "DringgPhone",
  "updated": "2026-11-13",
- "current_milestone": "M3 complete; M6 in progress (macOS app: accounts, dial pad, call card built; awaiting owner hands-on check)",
+ "current_milestone": "M2/M3 complete; M4 partly (multi-call policy, audio devices done; transfer, conference, history, persistence, levels, codec API, network-change recovery, FreeSWITCH open); M6 in progress",
  "phase": "foundation + vertical slice",
  "abi_version": 1,
  "pins": {
@@ -35,19 +35,18 @@
   "core_linux_aarch64_build": "scripts/linux-container-build.sh, dev + asan/LSan 62/62, run 2026-11-13 (container, no live server tests, no audio hardware)",
   "integration_suite_asterisk": "tests/integration (28 tests) via dringg-cli, run 2026-11-13 macOS arm64: UDP/TCP/TLS registration, TLS verification negatives, calls, SRTP-SDES, hold, DTMF",
   "merged_main_after_review_fixes": "macOS arm64: dev/asan/tsan 85/85 with live tests, tests/integration 29/29. Linux aarch64 container: dev 85/85 and asan+LSan 85/85 (live tests skipped). 2026-11-13",
-  "swift_binding_live_call": "bindings/swift swift test 9/9 incl. live echo call (2026-11-13)"
+  "swift_binding_live_call": "bindings/swift swift test 9/9 incl. live echo call (2026-11-13)",
+  "merged_main_2": "2026-11-13: macOS arm64 dev/asan/tsan 126/126 with live tests; integration 31/31; Linux aarch64 container dev + asan/LSan 126/126"
  },
  "vertical_slice": "core-level: register, outgoing call, incoming call, bidirectional RTP verified vs Asterisk 20 (UDP, null audio). Real sound device, TLS, SRTP not yet verified.",
  "next_ready_tasks": [
-  "owner visual/audio check of the macOS app",
-  "CORE-013 trust store",
-  "CORE-014 async DNS",
-  "CORE-032 multi-call policy",
-  "CORE-034 audio devices",
+  "BIND-002 Swift binding: trust mode, DNS servers, audio devices",
+  "macOS: enable TLS accounts, audio picker with CoreAudio listener (MAC-009), multi-call UI per focus policy (MAC-007)",
   "CORE-030 blind transfer",
-  "MAC-008 notifications",
-  "MAC-012 menu bar",
-  "sip-interoperability.md evidence update",
-  "fix MAC-* allowed_paths in backlog"
+  "CORE-020/021/022 SQLite persistence and history",
+  "CORE-036 network change recovery",
+  "INFRA-002 FreeSWITCH",
+  "interop evidence doc",
+  "R16/R20 discriminating tests"
  ]
 }

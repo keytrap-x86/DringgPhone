@@ -231,6 +231,25 @@
     "Swift binding docs"
    ],
    "date": "2026-11-13"
+  },
+  {
+   "id": "CORE-013/014",
+   "by": "opus",
+   "validated": "merged ba63b26 (one test-file conflict resolved by orchestrator); orchestrator on fully merged main: macOS dev/asan/tsan 126/126 with live tests, integration 31/31, Linux aarch64 dev and asan+LSan 126/126",
+   "not_verified": [
+    "public-internet trust test (DRINGG_NET_TESTS) was run by the agent only",
+    "macOS user/admin trust settings path (none on this machine)",
+    "whether Linux throwaway-CA TLS tests ran or skipped in the container",
+    "no fail-before for the DNS blackhole test"
+   ],
+   "follow_ups": [
+    "no revocation checking; restricted trust grants not honoured",
+    "macOS DNS discovery sees only the primary resolver (no split DNS/VPN)",
+    "explicit dns_servers never refreshed at runtime",
+    "Windows/Android/iOS need FILE_ONLY trust and explicit DNS servers",
+    "a later transport creation would bypass the 0.0.0.0 guard"
+   ],
+   "date": "2026-11-13"
   }
  ]
 }

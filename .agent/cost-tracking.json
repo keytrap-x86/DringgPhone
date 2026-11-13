@@ -134,16 +134,22 @@
    "subagent_tokens": 252540,
    "attempts": 1,
    "accepted": true
+  },
+  "CORE-013/014": {
+   "model": "opus",
+   "subagent_tokens": 361812,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,
  "retry_units": 0,
  "model_utilisation": {
   "sonnet": 1940296,
-  "opus": 1158853,
+  "opus": 1520665,
   "haiku": 67289
  },
- "actual_subagent_tokens_total": 3166438,
+ "actual_subagent_tokens_total": 3528250,
  "corrective_tokens": 571827,
  "failed_task_tokens": 0,
  "retry_tokens": 0

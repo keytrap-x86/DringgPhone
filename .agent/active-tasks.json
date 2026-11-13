@@ -1,3 +1,10 @@
 {
- "tasks": []
+ "tasks": [
+  {
+   "id": "BIND-002",
+   "model": "sonnet",
+   "tier": 1,
+   "attempt": 1
+  }
+ ]
 }

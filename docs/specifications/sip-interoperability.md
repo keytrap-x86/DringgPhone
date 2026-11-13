@@ -151,3 +151,15 @@ Each item must be turned into a named test or an explicit "not applicable" note 
 | OQ-I09 | Is mutual-TLS client certificate authentication in scope? |
 | OQ-I10 | NAPTR support in the pinned PJSIP build must be confirmed; if absent, is SRV + A/AAAA acceptable for RFC 3263 compliance claims? |
 
+
+## Evidence log
+
+Matrix cells above are updated only by interoperability tasks (IOP-*). This log records what has actually
+been run so far; it is evidence for the listed scope only and is not a support claim.
+
+| Date | Server | Client build | Transport / media | Scenarios run | Suite | Result |
+|---|---|---|---|---|---|---|
+| 2026-11-13 | Asterisk 20.6 (Ubuntu 24.04 package, container, loopback via Docker Desktop) | core at `bbfcc31`, macOS 27 arm64, null audio device | UDP, TCP, TLS (test CA); RTP and SRTP-SDES; Opus | Register / unregister / wrong password; outgoing, incoming, busy, cancel, server hangup, unknown extension; hold/resume; DTMF RFC 4733 both ways; two calls with automatic hold; call waiting; TLS verification negatives (wrong CA, no CA, host mismatch) | `tests/integration` (31) and core live tests | pass |
+
+Not yet run against any server: real sound devices, NAT (STUN/ICE/TURN), IPv6, transfer, conference,
+FreeSWITCH, FreePBX, 3CX, any hosted provider, any network path other than loopback.

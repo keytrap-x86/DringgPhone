@@ -244,14 +244,14 @@ inline std::vector<dg_call_state> call_states(const std::vector<AnyEvent>& evs) 
 }
 
 #if defined(DRINGG_TEST_ANCHOR_PEM)
-// TLS on for a test engine. The core has no OS trust store on Windows (SYSTEM
-// mode is refused there by design: the app passes tls_ca_file with FILE_ONLY),
-// so on Windows a test that only needs a TLS transport trusts a throwaway anchor
+// TLS on for a test engine. The core has no OS trust store on Windows and Android
+// (SYSTEM mode is refused there by design: the app passes tls_ca_file with FILE_ONLY),
+// so there a test that only needs a TLS transport trusts a throwaway anchor
 // (core/tests/tls/test-anchor.pem; no private key for it exists) with FILE_ONLY.
 // Elsewhere: the default SYSTEM mode, unchanged.
 inline void enable_tls(dg_engine_config& c) {
     c.enable_tls = 1;
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__ANDROID__)
     c.tls_trust_mode = DG_TLS_TRUST_FILE_ONLY;
     c.tls_ca_file = DRINGG_TEST_ANCHOR_PEM;
 #endif
@@ -477,6 +477,16 @@ struct TempDir {
         std::error_code ec;
         if (!path.empty() && path_from_utf8(path).filename().u8string().rfind(u8"dringg-test-", 0) == 0) {
             std::filesystem::remove_all(path_from_utf8(path), ec);  // best effort
+        }
+    }
+#elif defined(__ANDROID__)
+    // Android has no /tmp: the directory comes from TMPDIR (temp_directory_path), e.g. /data/local/tmp/...
+    TempDir() : path(make_temp_dir("dringg-test-")) {}
+    ~TempDir() {
+        const std::string base = (std::filesystem::temp_directory_path() / "dringg-test-").string();
+        if (!path.empty() && path.rfind(base, 0) == 0 && path.find('\'') == std::string::npos) {
+            const std::string cmd = "rm -rf '" + path + "'";
+            if (std::system(cmd.c_str()) != 0) { /* best effort */ }
         }
     }
 #else

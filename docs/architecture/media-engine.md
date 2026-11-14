@@ -61,6 +61,7 @@ preference order are open (M-3).
 | macOS | CoreAudio | Present (`pjmedia_aud_coreaudio` for macOS) | Validate device enumeration and hot-plug |
 | iOS | AudioUnit (VoiceProcessingIO / RemoteIO) | Present (CoreAudio module on iOS; one fixed "iPhone IO device") | Session owned by the app (CallKit); core gated by `DG_AUDIO_SESSION_APP_CONTROLLED` (section 6b, CORE-039); on-device validation open |
 | Android | Oboe | PJSIP ships OpenSL ES and an Oboe backend (Oboe added in a 2.1x release; **needs validation** for 2.17) | Choice Oboe vs OpenSL ES is open (M-6) |
+| Android | OpenSL ES | Present (`opensl_dev.c`, no extra dependency) | Compiled in by the Android build (`third_party/config_site.h` `__ANDROID__` block, docs/build/android.md); PJSIP's JNI backend is off. Interim choice until M-6 is decided; no audio validated on a device yet |
 | Android | AAudio | No separate PJSIP backend assumed; via Oboe | n/a |
 | Linux | ALSA | Present | Baseline |
 | Linux | PulseAudio | Not a stock PJSIP backend as understood; **needs validation** (PulseAudio/PipeWire commonly reached via ALSA plug-ins or an out-of-tree device) | Open (M-7) |

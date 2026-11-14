@@ -177,6 +177,20 @@ const tasks = {
     console.log("core library refreshed for the macOS app (xcframework) and the desktop app");
   },
 
+  // ---- core for Android (NDK; docs/build/android.md) ----
+  // The pinned NDK into the Android SDK (+ the headless test AVD); flags: --accept-android-sdk-license, --avd.
+  "deps:android"() { macOnly("the NDK pin is the macOS archive (see docs/build/android.md)"); sh("scripts/android-toolchain.sh", args); },
+  // OpenSSL, Opus, SQLite and PJSIP for Android into third_party/install/android-<abi>; flags: --clean, ABI names.
+  "build:deps:android"() {
+    unixOnly("the Android dependency scripts are bash");
+    sh("scripts/build-deps-android.sh", args);
+    sh("scripts/build-pjsip-android.sh", args);
+  },
+  // libdringg.so + merged static archive under build/android/; flags: --tests, ABI names.
+  "build:core:android"() { unixOnly("the Android core script is bash"); sh("scripts/build-core-android.sh", args); },
+  // The doctest suite on the emulator/device via adb (needs build:core:android --tests); flags: --live, --keep-emulator.
+  "test:core:android"() { unixOnly("the Android test script is bash"); sh("scripts/test-core-android.sh", args); },
+
   // ---- macOS app (Swift) ----
   "build:macos"() { macOnly("the SwiftUI app builds on macOS only"); sh("apps/macos/Scripts/bundle.sh", args); },
   "dev:macos"() {

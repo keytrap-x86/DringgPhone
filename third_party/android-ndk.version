@@ -1,0 +1,13 @@
+# Pinned Android NDK (r30, the "Latest LTS" on https://developer.android.com/ndk/downloads, Nov 2026).
+# Change only via an ADR-referenced commit.
+# NDK_SHA1 is the checksum Google publishes for this archive in the SDK repository metadata
+# (https://dl.google.com/android/repository/repository2-3.xml, package "ndk;30.0.16248370", host-os macosx;
+# Google publishes SHA-1 only). NDK_SHA256 is the SHA-256 of that same SHA-1-verified file, recorded on
+# first download; scripts/android-toolchain.sh checks both.
+NDK_VERSION=30.0.16248370
+NDK_RELEASE=r30
+NDK_URL=https://dl.google.com/android/repository/android-ndk-r30-darwin.zip
+NDK_SIZE=974984488
+NDK_SHA1=c060be96767eefbb8e0a27796d6f43115fc1a0c4
+# Minimum Android API level of every Android build (minSdk).
+ANDROID_API=26

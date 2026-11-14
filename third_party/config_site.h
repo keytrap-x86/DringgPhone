@@ -26,6 +26,21 @@
 #endif
 #endif
 
+/* Android (NDK build: scripts/build-pjsip-android.sh). __ANDROID__ is the compiler's own define, so this
+ * block is invisible to every other platform. */
+#if defined(__ANDROID__)
+/* Audio backend: OpenSL ES, the native backend PJSIP ships (no extra dependency; Oboe is not approved as a
+ * dependency, media-engine.md M-6 stays open). The default PJSIP Android backend, android_jni_dev.c, drives
+ * AudioRecord/AudioTrack through JNI from PJSIP's own threads, which threading-model.md rules out. */
+#define PJMEDIA_AUDIO_DEV_HAS_OPENSL 1
+#define PJMEDIA_AUDIO_DEV_HAS_ANDROID_JNI 0
+/* No JNI_OnLoad inside pjlib: the core's .so is loaded by the app's own JNI layer, which owns JNI_OnLoad.
+ * Nothing left in this build needs the JVM (video and MediaCodec are off; the GUID generator is
+ * guid_simple.c, see scripts/build-pjsip-android.sh). */
+#define PJ_JNI_HAS_JNI_ONLOAD 0
+#define PJMEDIA_HAS_ANDROID_MEDIACODEC 0
+#endif
+
 /* Windows desktop (MSVC build: scripts/build-deps-windows.ps1). PJSIP's Visual Studio projects have no
  * configure step, so what ./configure detects on Unix is requested here. */
 #if defined(_WIN32)

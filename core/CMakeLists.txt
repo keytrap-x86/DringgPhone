@@ -76,6 +76,31 @@ target_include_directories(dringg_core
   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_features(dringg_core PUBLIC cxx_std_20)
 target_compile_definitions(dringg_core PRIVATE DRINGG_VERSION_STRING="${PROJECT_VERSION}")
+if(ANDROID)
+  # Android (BUILD-ANDROID): OpenSSL, Opus, SQLite and PJSIP are built by scripts/build-deps-android.sh and
+  # scripts/build-pjsip-android.sh into third_party/install/android-<abi>/{include,lib} and .../pjsip;
+  # configure with the NDK toolchain file and -DDRINGG_PJSIP_PREFIX=<that>/pjsip (scripts/build-core-android.sh).
+  # The NDK has no SQLite the app may link: the pinned amalgamation of that prefix is used (as on Windows).
+  if(NOT DRINGG_PJSIP_PREFIX MATCHES "/android-${ANDROID_ABI}/pjsip/?$")
+    message(FATAL_ERROR
+      "Android build (ABI ${ANDROID_ABI}) needs the PJSIP built for it, but DRINGG_PJSIP_PREFIX is ${DRINGG_PJSIP_PREFIX}.\n"
+      "Run scripts/build-core-android.sh ${ANDROID_ABI}, or configure with "
+      "-DDRINGG_PJSIP_PREFIX=${PROJECT_SOURCE_DIR}/third_party/install/android-${ANDROID_ABI}/pjsip")
+  endif()
+  get_filename_component(DRINGG_ANDROID_DEPS_PREFIX "${DRINGG_PJSIP_PREFIX}" DIRECTORY)
+  set(SQLite3_INCLUDE_DIR "${DRINGG_ANDROID_DEPS_PREFIX}/include" CACHE PATH "SQLite headers")
+  set(SQLite3_LIBRARY "${DRINGG_ANDROID_DEPS_PREFIX}/lib/libsqlite3.a" CACHE FILEPATH "SQLite library")
+  # The root CMakeLists.txt reads PJSIP's relocatable libpjproject.pc (prefix=${pcfiledir}/../..); the
+  # -lssl -lcrypto -lopus it names stay bare there (the NDK toolchain confines find_library to the
+  # sysroot), so the directory of the pinned Android builds goes on the link line.
+  target_link_directories(dringg_pjproject INTERFACE "${DRINGG_ANDROID_DEPS_PREFIX}/lib")
+  # libpjproject.pc also names -lstdc++, which the NDK resolves to libc++_shared.so; the C++ runtime is
+  # chosen by ANDROID_STL instead (c++_static in scripts/build-core-android.sh: libdringg.so is the only
+  # C++ library of the app and needs no libc++_shared.so next to it).
+  get_target_property(_dg_pj_link dringg_pjproject INTERFACE_LINK_LIBRARIES)
+  list(REMOVE_ITEM _dg_pj_link "-lstdc++")
+  set_property(TARGET dringg_pjproject PROPERTY INTERFACE_LINK_LIBRARIES "${_dg_pj_link}")
+endif()
 # SQLite (system library; ADR 0004): macOS SDK, libsqlite3-dev on Linux.
 find_package(SQLite3 REQUIRED)
 target_link_libraries(dringg_core PRIVATE dringg_pjproject Threads::Threads SQLite::SQLite3)
@@ -90,6 +115,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
   get_filename_component(_dg_ios_slice_dir "${DRINGG_PJSIP_PREFIX}" DIRECTORY)
   list(APPEND _dg_openssl_hints "${DRINGG_PJSIP_PREFIX}/include" "${_dg_ios_slice_dir}/include")
   set(_dg_openssl_find_opts NO_CMAKE_FIND_ROOT_PATH)
+elseif(ANDROID)
+  # The Android OpenSSL sits next to the Android PJSIP, outside the NDK sysroot.
+  list(APPEND _dg_openssl_hints "${DRINGG_ANDROID_DEPS_PREFIX}/include")
+  set(_dg_openssl_find_opts NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 endif()
 if(DRINGG_LIB_crypto)
   get_filename_component(_dg_crypto_dir "${DRINGG_LIB_crypto}" DIRECTORY)
@@ -118,6 +147,22 @@ if(MSVC)
   target_compile_options(dringg_core PRIVATE /W4)
 else()
   target_compile_options(dringg_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(ANDROID)
+  # libdringg.so (BUILD-ANDROID): the whole dringg_core archive plus PJSIP, OpenSSL, Opus, SQLite and the
+  # static libc++ (ANDROID_STL=c++_static) in one shared library for System.loadLibrary("dringg"). Only the
+  # C ABI (dg_*) is exported, plus room for the JNI layer (JNI_On*, Java_*) that will be linked into it.
+  # 16 KB page alignment (Android 15+ devices, the 16 KB emulator images) is requested explicitly.
+  set(_dg_so_src "${CMAKE_CURRENT_BINARY_DIR}/dringg_android_so.c")
+  set(_dg_so_map "${CMAKE_CURRENT_BINARY_DIR}/libdringg.map")
+  file(WRITE "${_dg_so_src}" "/* libdringg.so: dringg_core is linked in whole (core/CMakeLists.txt). */\n")
+  file(WRITE "${_dg_so_map}" "{\n  global:\n    dg_*;\n    JNI_On*;\n    Java_*;\n  local:\n    *;\n};\n")
+  add_library(dringg_shared SHARED "${_dg_so_src}")
+  set_target_properties(dringg_shared PROPERTIES OUTPUT_NAME dringg LINK_DEPENDS "${_dg_so_map}")
+  target_link_libraries(dringg_shared PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,dringg_core>")
+  target_link_options(dringg_shared PRIVATE
+    "-Wl,--version-script=${_dg_so_map}" "-Wl,-z,max-page-size=16384" "-Wl,--no-undefined")
 endif()
 
 if(DRINGG_BUILD_TESTS)

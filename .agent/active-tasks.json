@@ -1,13 +1,14 @@
 {
  "tasks": [
   {
-   "id": "REVIEW-002",
+   "id": "CORE-038",
    "model": "opus",
-   "tier": 3,
-   "attempt": 1
+   "tier": 2,
+   "attempt": 1,
+   "isolation": "worktree"
   },
   {
-   "id": "CORE-038",
+   "id": "FIX-004",
    "model": "opus",
    "tier": 2,
    "attempt": 1,

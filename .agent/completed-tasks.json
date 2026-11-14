@@ -382,6 +382,12 @@
     "production .app not rebuilt"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "REVIEW-002",
+   "by": "opus (independent)",
+   "validated": "11 findings (0 critical, 0 high, 3 medium, 8 low) recorded in docs/reviews/REVIEW-002-core-additions.md, each mapped to FIX-004, FIX-005 or a backlog task",
+   "date": "2026-11-14"
   }
  ]
 }

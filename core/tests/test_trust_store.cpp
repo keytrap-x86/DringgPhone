@@ -30,8 +30,6 @@
 #include <thread>
 #include <vector>
 
-#if !defined(_WIN32)
-
 namespace {
 
 using dringg::trust::Bundle;
@@ -47,7 +45,9 @@ std::string read_file(const std::string& path) {
     return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
 
+#if !defined(_WIN32)
 bool run(const std::string& cmd) { return std::system((cmd + " >/dev/null 2>&1").c_str()) == 0; }
+#endif
 
 // Number of certificates OpenSSL decodes from a PEM text, block by block; -1
 // if any "BEGIN CERTIFICATE" block fails to decode.
@@ -65,7 +65,10 @@ int count_parseable(const std::string& pem) {
     return static_cast<size_t>(n) == blocks ? n : -1;
 }
 
+#if !defined(_WIN32)
 // A throwaway CA and a leaf certificate for localhost / 127.0.0.1 issued by it.
+// POSIX only: made with the openssl command line tool through /bin/sh; the
+// tests that need it skip on Windows (DG_SKIP_ON_WINDOWS).
 struct TestPki {
     dgtest::TempDir dir;
     std::string openssl;
@@ -146,6 +149,7 @@ struct LeafServer {
         }
     }
 };
+#endif
 
 struct TlsEngine {
     dgtest::RegRecorder rec;
@@ -187,6 +191,8 @@ struct TlsEngine {
 } // namespace
 
 TEST_CASE("PEM normalisation keeps decodable certificates only") {
+    DG_SKIP_ON_WINDOWS("the test PKI and TLS servers are made with the openssl command line tool through POSIX shell pipelines");
+#if !defined(_WIN32)
     TestPki pki;
     if (!pki.ok) {
         MESSAGE("no OpenSSL 3 command line tool found (set DRINGG_OPENSSL): skipped");
@@ -232,9 +238,12 @@ TEST_CASE("PEM normalisation keeps decodable certificates only") {
         CHECK(out.count == 1);
         CHECK(count_parseable(out.pem) == 1);
     }
+#endif
 }
 
 TEST_CASE("Linux-style trust store discovery order") {
+    DG_SKIP_ON_WINDOWS("the test PKI and TLS servers are made with the openssl command line tool through POSIX shell pipelines");
+#if !defined(_WIN32)
     TestPki pki;
     if (!pki.ok) {
         MESSAGE("no OpenSSL 3 command line tool found (set DRINGG_OPENSSL): skipped");
@@ -296,6 +305,7 @@ TEST_CASE("Linux-style trust store discovery order") {
         none.dirs = {d + "/emptydir"};
         CHECK(dringg::trust::discover_posix("", "", none).count == 0);
     }
+#endif
 }
 
 TEST_CASE("system trust anchors load on macOS and Linux") {
@@ -376,6 +386,8 @@ long anchors_for(uint32_t struct_size, int32_t trust_mode, const char* ca_file) 
 // source. A caller built against that header (struct_size ends before the
 // field) must not silently start trusting every OS root.
 TEST_CASE("S6: struct_size without tls_trust_mode + tls_ca_file trusts only that file") {
+    DG_SKIP_ON_WINDOWS("the test PKI and TLS servers are made with the openssl command line tool through POSIX shell pipelines");
+#if !defined(_WIN32)
     TestPki pki;
     if (!pki.ok) {
         MESSAGE("no OpenSSL 3 command line tool found (set DRINGG_OPENSSL): skipped");
@@ -396,9 +408,12 @@ TEST_CASE("S6: struct_size without tls_trust_mode + tls_ca_file trusts only that
     CHECK(anchors_for(old_size, DG_TLS_TRUST_SYSTEM, nullptr) == system_only);
 #endif
     CHECK(anchors_for(sizeof(dg_engine_config), DG_TLS_TRUST_FILE_ONLY, ca.c_str()) == 1);
+#endif
 }
 
 TEST_CASE("TLS verification against a throwaway CA per trust mode") {
+    DG_SKIP_ON_WINDOWS("the test PKI and TLS servers are made with the openssl command line tool through POSIX shell pipelines");
+#if !defined(_WIN32)
     TestPki pki;
     if (!pki.ok) {
         MESSAGE("no OpenSSL 3 command line tool found (set DRINGG_OPENSSL): TLS trust test skipped");
@@ -467,6 +482,7 @@ TEST_CASE("TLS verification against a throwaway CA per trust mode") {
         CHECK(server.wait_log("ACCEPT", std::chrono::seconds(10)));
         CHECK(server.log().find("REGISTER sip:") == std::string::npos);
     }
+#endif
 }
 
 // Needs the internet: DRINGG_NET_TESTS=1.
@@ -484,6 +500,7 @@ TEST_CASE("TLS verification against a throwaway CA per trust mode") {
 // certificate is self-signed shows the same check does detect verification
 // failures.
 TEST_CASE("SYSTEM trust verifies a publicly trusted server (DRINGG_NET_TESTS=1)") {
+    DG_SKIP_ON_WINDOWS("SYSTEM trust is unsupported on Windows by design (the app passes tls_ca_file with FILE_ONLY)");
     const char* net = std::getenv("DRINGG_NET_TESTS");
     if (!net || std::string(net) != "1") {
         MESSAGE("DRINGG_NET_TESTS != 1: public trust test skipped");
@@ -615,4 +632,3 @@ TEST_CASE("S7: macOS trust settings scoped to an application or with an allowed 
 }
 #endif
 
-#endif // !_WIN32

@@ -136,6 +136,32 @@ public final class AppStore {
     @ObservationIgnored public var onMicrophonePrompted: (@MainActor () -> Void)?
 
     public func dismissError() { state.lastError = nil }
+
+    /// Records the network status (from `NetworkMonitor`); views and the menu bar react to it.
+    public func setNetwork(_ status: NetworkStatus) {
+        guard state.network != status else { return }
+        let old = state
+        state.setNetwork(status)
+        onStateChange?(old, state)
+    }
+
+    /// Tells the core the network changed (or the Mac woke up). Off the main actor; a failure is logged, not shown:
+    /// it is a best-effort nudge and the core keeps its own retry policy.
+    public func handleNetworkChange() async {
+        guard let c = client else { return }
+        do {
+            try await Task.detached(priority: .utility) { try c.handleNetworkChange() }.value
+            Self.log.info("network change handled by the engine")
+        } catch {
+            Self.log.error("handleNetworkChange failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// RTP counters of a live call, nil when unavailable.
+    public func statistics(for call: CallID) async -> CallStatistics? {
+        guard let c = client else { return nil }
+        return try? await Task.detached { try c.statistics(for: call) }.value
+    }
     public func dismissCall(_ id: CallID) { state.dismissCall(id) }
 
     // MARK: intents

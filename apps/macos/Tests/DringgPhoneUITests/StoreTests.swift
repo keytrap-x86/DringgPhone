@@ -52,6 +52,10 @@ final class FakeEngine: EngineClient, @unchecked Sendable {
     func setMute(_ m: Bool, for c: CallID) throws { try rec("mute:\(c.rawValue):\(m)") }
     func sendDTMF(_ d: String, for c: CallID) throws { try rec("dtmf:\(c.rawValue):\(d)") }
     func transfer(_ c: CallID, to d: String) throws { try rec("transfer:\(c.rawValue):\(d)") }
+    func handleNetworkChange() throws { try rec("networkChange") }
+    func statistics(for c: CallID) throws -> CallStatistics {
+        CallStatistics(durationMs: 0, rxPackets: 0, txPackets: 0, rxLost: 0, rxJitterMicroseconds: 0, rttMicroseconds: 0)
+    }
 
     // MARK: persistence fake (own call log so `calls` keeps describing live-engine operations only)
     var persistenceStatus: PersistenceStatus = .enabled(path: "/fake/dringg.sqlite")

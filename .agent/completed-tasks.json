@@ -366,6 +366,22 @@
     "task brief error: forbade api_engine.cpp where the function actually lives"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "MAC-014",
+   "by": "sonnet",
+   "validated": "orchestrator: swift build 0 compiler warnings; swift test 264/264 incl. live network-change test (fake path source -> registered again, echo call still active with RTP increasing); no network identifiers in logs",
+   "not_verified": [
+    "real path change (Wi-Fi switch, VPN)",
+    "wake from sleep",
+    "new status texts and buttons on screen",
+    "the real 15 s connection-lost ending"
+   ],
+   "follow_ups": [
+    "408 'connection lost' is recognised by matching the core's reason text; a dedicated reason code in the C API would be more robust",
+    "production .app not rebuilt"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

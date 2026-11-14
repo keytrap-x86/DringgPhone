@@ -351,6 +351,53 @@ final class LiveTests: XCTestCase {
         await again.shutdown()
     }
 
+    /// MAC-014: the same code path as the app's monitor (a changed path through `NetworkMonitor`, here with a fake path source)
+    /// while an echo call to 600 is active: the account is registered again, the call stays active and RTP keeps flowing.
+    func testNetworkChangeKeepsEchoCallAndReRegisters() async throws {
+        let (_, password) = try liveEnv()
+        let ca = try testCAPath()
+        let store = AppStore(factory: EngineSetup.factory(EngineSetup.configuration(nullAudio: true, testTrustFile: ca)))
+        await store.start()
+        guard let acc = await store.addAccount(tlsAccount(password: password), password: password) else {
+            return XCTFail("addAccount failed: \(String(describing: store.lastError))")
+        }
+        let registered = await waitUntil(15) { store.accounts[acc]?.registration == .registered }
+        XCTAssertTrue(registered, "registration: \(String(describing: store.accounts[acc]))")
+        guard let call = await store.call(account: acc, to: "600") else { return XCTFail("call failed: \(String(describing: store.lastError))") }
+        let active = await waitUntil(15) { let c = store.calls[call]; return c?.state == .active && c?.mediaState == .active }
+        XCTAssertTrue(active, "call: \(String(describing: store.calls[call]))")
+
+        let paths = FakePathSource()
+        let monitor = NetworkMonitor(store: store, paths: paths, wake: FakeWakeSource(), coalesce: .milliseconds(100))
+        monitor.start()
+        paths.emit(NetworkPathSnapshot(satisfied: true, primary: .wifi, interfaceNames: ["en0"]))   // launch report: no trigger
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(monitor.triggerCount, 0)
+        let before = await store.statistics(for: call)
+
+        paths.emit(NetworkPathSnapshot(satisfied: true, primary: .wired, interfaceNames: ["en5"]))   // the path changed
+        let fired = await waitUntil(5) { monitor.triggerCount == 1 }
+        XCTAssertTrue(fired)
+        // The core re-registers (REG_STATE in progress, then registered); do not require seeing the intermediate state.
+        _ = await waitUntil(3) { store.accounts[acc]?.registration != .registered }
+        let again = await waitUntil(20) { store.accounts[acc]?.registration == .registered }
+        XCTAssertTrue(again, "re-registration: \(String(describing: store.accounts[acc]))")
+        XCTAssertEqual(store.calls[call]?.state, .active, "call after the network change: \(String(describing: store.calls[call]))")
+
+        try? await Task.sleep(nanoseconds: 5_000_000_000)
+        XCTAssertEqual(store.calls[call]?.state, .active)
+        let after = await store.statistics(for: call)
+        XCTAssertNotNil(before); XCTAssertNotNil(after)
+        XCTAssertGreaterThan(after?.rxPackets ?? 0, before?.rxPackets ?? .max, "RTP is still flowing: \(String(describing: before)) -> \(String(describing: after))")
+        XCTAssertNil(store.lastError, "\(String(describing: store.lastError))")
+
+        await store.hangUp(call)
+        let ended = await waitUntil(10) { store.calls[call]?.isEnded == true }
+        XCTAssertTrue(ended)
+        monitor.stop()
+        await store.shutdown()
+    }
+
     private func waitUntil(_ timeout: TimeInterval, _ cond: @escaping @MainActor () -> Bool) async -> Bool {
         let end = Date().addingTimeInterval(timeout)
         while Date() < end { if cond() { return true }; try? await Task.sleep(nanoseconds: 20_000_000) }

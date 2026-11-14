@@ -23,7 +23,7 @@ struct RootView: View {
     var body: some View {
         let incoming = store.state.callList.filter { $0.state == .incoming }
         VStack(spacing: 0) {
-            AccountStatusArea(accounts: store.state.accountList)
+            AccountStatusArea(store: store, navigation: navigation)
             Divider().overlay(Color.dg.borderSubtle)
             if let error = store.lastError { ErrorBanner(error: error) { store.dismissError() } }
             // The Calls tab lists incoming (call-waiting) calls itself, with Answer and Decline.
@@ -124,11 +124,32 @@ struct BottomNavigation: View {
     }
 }
 
-struct AccountStatusArea: View {
-    let accounts: [AccountState]
+/// Secondary text under an account's status pill with its actions (see `RegistrationNotice`).
+struct RegistrationNoticeView: View {
+    let notice: RegistrationNotice
+    let onEdit: () -> Void
+    let onTryAgain: () -> Void
 
     var body: some View {
         HStack(spacing: DGSpace.s2) {
+            Text(notice.text).dgText(.caption)
+                .foregroundStyle(notice.kind == .rejected ? Color.dg.stateError : Color.dg.textSecondary)
+                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            if notice.actions.contains(.edit) { Button("Edit\u{2026}", action: onEdit).buttonStyle(.dg(.tertiary)) }
+            if notice.actions.contains(.tryAgain) { Button("Try again", action: onTryAgain).buttonStyle(.dg(.tertiary)) }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+struct AccountStatusArea: View {
+    let store: AppStore
+    let navigation: AppNavigation
+
+    var body: some View {
+        let accounts = store.state.accountList
+        let network = store.state.network
+        HStack(alignment: .top, spacing: DGSpace.s2) {
             if accounts.isEmpty {
                 Text("No accounts").dgText(.body).foregroundStyle(Color.dg.textSecondary)
             } else {
@@ -136,7 +157,13 @@ struct AccountStatusArea: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(a.config?.title ?? "Account \(a.id.rawValue)").dgText(.caption)
                             .foregroundStyle(Color.dg.textSecondary).lineLimit(1)
-                        AccountStatusPill(state: a.registration, sipStatus: a.lastSIPStatus, reason: a.lastReason)
+                        AccountStatusPill(state: a.registration, sipStatus: a.lastSIPStatus, reason: a.lastReason, network: network)
+                        if let notice = RegistrationNotice.make(state: a.registration, sipStatus: a.lastSIPStatus,
+                                                                reason: a.lastReason, network: network) {
+                            RegistrationNoticeView(notice: notice,
+                                                   onEdit: { edit(a) },
+                                                   onTryAgain: { Task { await store.setRegistered(true, for: a.id) } })
+                        }
                     }
                 }
             }
@@ -147,6 +174,11 @@ struct AccountStatusArea: View {
         .background(Color.dg.surface)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Accounts")
+    }
+
+    private func edit(_ a: AccountState) {
+        if let p = store.state.profiles.first(where: { $0.engineID == a.id }) { navigation.editAccount(p.id) }
+        else { navigation.showSettings(.accounts) }
     }
 }
 
@@ -194,7 +226,10 @@ struct StatusBar: View {
     }
 
     private var presentation: StatePresentation {
-        switch store.engineStatus {
+        if store.engineStatus == .running, store.state.network == .offline {
+            return StatePresentation(color: DGColor.stateWarn, icon: .symbol("wifi.slash"), text: RegistrationNotice.offlineText, detail: nil)
+        }
+        return switch store.engineStatus {
         case .starting: .init(color: DGColor.stateWarn, icon: .spinner, text: "Engine starting…", detail: nil)
         case .running: .init(color: DGColor.stateOk, icon: .symbol("checkmark.circle.fill"), text: "Engine ready", detail: nil)
         case .failed(let e): .init(color: DGColor.stateError, icon: .symbol("exclamationmark.triangle.fill"),

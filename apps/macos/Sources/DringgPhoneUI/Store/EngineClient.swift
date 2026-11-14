@@ -18,6 +18,10 @@ public protocol EngineClient: Sendable {
     func sendDTMF(_ digits: String, for call: CallID) throws
     /// Blind transfer (REFER). Progress arrives as `Event.callTransfer`.
     func transfer(_ call: CallID, to destination: String) throws
+    /// The network changed (or the Mac woke up): the core re-registers and re-INVITEs live calls. Never call on the main thread.
+    func handleNetworkChange() throws
+    /// RTP counters of a live call.
+    func statistics(for call: CallID) throws -> CallStatistics
     // Persistence (ADR 0004). All of these throw `.invalidState` when `persistenceStatus` is not `.enabled`.
     func saveAccount(_ account: SavedAccount) throws -> UUID
     func savedAccounts() throws -> [SavedAccount]
@@ -109,6 +113,8 @@ public struct RealEngineClient: EngineClient {
     public func setMute(_ mute: Bool, for call: CallID) throws { try engine.setMute(mute, for: call) }
     public func sendDTMF(_ digits: String, for call: CallID) throws { try engine.sendDTMF(digits, for: call) }
     public func transfer(_ call: CallID, to destination: String) throws { try engine.transfer(call, to: destination) }
+    public func handleNetworkChange() throws { try engine.handleNetworkChange() }
+    public func statistics(for call: CallID) throws -> CallStatistics { try engine.statistics(for: call) }
     public func saveAccount(_ account: SavedAccount) throws -> UUID { try engine.saveAccount(account) }
     public func savedAccounts() throws -> [SavedAccount] { try engine.savedAccounts() }
     public func deleteSavedAccount(_ uuid: UUID) throws { try engine.deleteSavedAccount(uuid) }

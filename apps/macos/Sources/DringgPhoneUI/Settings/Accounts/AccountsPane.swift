@@ -5,6 +5,7 @@ import SwiftUI
 /// its validation and the Keychain behaviour are unchanged from the former Accounts tab.
 struct AccountsPane: View {
     let store: AppStore
+    @Binding var editRequest: UUID?
     @State private var selection: UUID?
     @State private var editor: EditorTarget?
     @State private var pendingDelete: AccountProfile?
@@ -33,7 +34,9 @@ struct AccountsPane: View {
             } else {
                 List(selection: $selection) {
                     ForEach(store.state.profiles) { p in
-                        AccountRow(profile: p, runtime: store.state.registration(of: p), onToggle: { on in toggle(p, on) })
+                        AccountRow(profile: p, runtime: store.state.registration(of: p), network: store.state.network,
+                                   onToggle: { on in toggle(p, on) }, onEdit: { editor = .edit(p.settings) },
+                                   onTryAgain: { if let id = p.engineID { Task { await store.setRegistered(true, for: id) } } })
                             .tag(p.id)
                             .contentShape(Rectangle())
                             .onTapGesture(count: 2) { editor = .edit(p.settings) }
@@ -55,6 +58,8 @@ struct AccountsPane: View {
         }
         .padding(DGSpace.s4)
         .frame(height: 380)
+        .onAppear(perform: consumeEditRequest)
+        .onChange(of: editRequest) { _, _ in consumeEditRequest() }
         .sheet(item: $editor) { target in
             AccountSheet(store: store, form: form(for: target)) { editor = nil }
         }
@@ -65,6 +70,15 @@ struct AccountsPane: View {
         } message: { _ in
             Text("The account and its saved password are removed from this Mac. This cannot be undone.")
         }
+    }
+
+    /// "Edit…" from the status area: select the account and open its editor.
+    private func consumeEditRequest() {
+        guard let id = editRequest else { return }
+        editRequest = nil
+        guard let p = store.state.profiles.first(where: { $0.id == id }) else { return }
+        selection = id
+        editor = .edit(p.settings)
     }
 
     private func form(for t: EditorTarget) -> AccountForm {
@@ -85,7 +99,10 @@ struct AccountsPane: View {
 struct AccountRow: View {
     let profile: AccountProfile
     let runtime: AccountState?
+    var network: NetworkStatus = .online
     let onToggle: @MainActor @Sendable (Bool) -> Void
+    var onEdit: () -> Void = {}
+    var onTryAgain: () -> Void = {}
 
     var body: some View {
         let s = profile.settings
@@ -125,7 +142,12 @@ struct AccountRow: View {
         } else if !profile.settings.enabled {
             Label("Disabled", systemImage: "phone.down.fill").dgText(.label).foregroundStyle(Color.dg.stateEnded)
         } else {
-            AccountStatusPill(state: runtime?.registration ?? .none, sipStatus: runtime?.lastSIPStatus ?? 0, reason: runtime?.lastReason ?? "")
+            AccountStatusPill(state: runtime?.registration ?? .none, sipStatus: runtime?.lastSIPStatus ?? 0,
+                              reason: runtime?.lastReason ?? "", network: network)
+            if let r = runtime,
+               let notice = RegistrationNotice.make(state: r.registration, sipStatus: r.lastSIPStatus, reason: r.lastReason, network: network) {
+                RegistrationNoticeView(notice: notice, onEdit: onEdit, onTryAgain: onTryAgain)
+            }
         }
     }
 }

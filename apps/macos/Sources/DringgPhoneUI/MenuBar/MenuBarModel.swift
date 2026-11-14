@@ -22,7 +22,7 @@ public enum MenuBarModel {
         } else if state.profiles.isEmpty {
             for a in state.accountList {
                 items.append(.account(title: NotificationText.sanitize(a.config?.title ?? "Account \(a.id.rawValue)"),
-                                      status: RegistrationPresentation.make(state: a.registration, sipStatus: a.lastSIPStatus, reason: a.lastReason).text))
+                                      status: RegistrationPresentation.make(state: a.registration, sipStatus: a.lastSIPStatus, reason: a.lastReason, network: state.network).text))
             }
         } else {
             for p in state.profiles {
@@ -53,7 +53,7 @@ public enum MenuBarModel {
         if p.passwordRequired { return "Password required" }
         if p.engineError != nil { return "Error" }
         guard let a = state.registration(of: p) else { return "Not started" }
-        return RegistrationPresentation.make(state: a.registration, sipStatus: a.lastSIPStatus, reason: a.lastReason).text
+        return RegistrationPresentation.make(state: a.registration, sipStatus: a.lastSIPStatus, reason: a.lastReason, network: state.network).text
     }
 }
 

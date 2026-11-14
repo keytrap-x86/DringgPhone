@@ -170,6 +170,8 @@ public struct AppState: Sendable, Equatable {
     public var calls: [CallID: CallInfo] = [:]
     public var engine: EngineStatus = .starting
     public var lastError: PresentableError?
+    /// Whether the Mac has a usable network path (set by `NetworkMonitor`; `.online` until a path report says otherwise).
+    public internal(set) var network: NetworkStatus = .online
     /// Saved accounts in creation order (MAC-004). Never holds passwords.
     public var profiles: [AccountProfile] = []
     /// Missed incoming calls not yet seen by the user (dock badge). Capped; cleared when the Calls tab is viewed.

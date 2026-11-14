@@ -40,8 +40,8 @@ public struct AccountStatusPill: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dim = false
 
-    public init(state: RegistrationState, sipStatus: Int32 = 0, reason: String = "") {
-        presentation = RegistrationPresentation.make(state: state, sipStatus: sipStatus, reason: reason)
+    public init(state: RegistrationState, sipStatus: Int32 = 0, reason: String = "", network: NetworkStatus = .online) {
+        presentation = RegistrationPresentation.make(state: state, sipStatus: sipStatus, reason: reason, network: network)
     }
 
     public var body: some View {

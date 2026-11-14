@@ -13,7 +13,7 @@ struct SettingsView: View {
             GeneralPane(preferences: preferences, notifier: notifier, store: store)
                 .tabItem { Label(SettingsPane.general.title, systemImage: SettingsPane.general.symbol) }
                 .tag(SettingsPane.general)
-            AccountsPane(store: store)
+            AccountsPane(store: store, editRequest: $model.accountToEdit)
                 .frame(width: 480)
                 .tabItem { Label(SettingsPane.accounts.title, systemImage: SettingsPane.accounts.symbol) }
                 .tag(SettingsPane.accounts)

@@ -20,6 +20,8 @@ public final class SettingsModel {
     static let paneKey = "settingsPane"
 
     public var selected: SettingsPane { didSet { defaults.set(selected.rawValue, forKey: identity.defaultsKey(Self.paneKey)) } }
+    /// Set by `show(_:editing:)`; the Accounts pane opens the editor for this account and clears it.
+    public var accountToEdit: UUID?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let identity: AppIdentity
     @ObservationIgnored private let opener: @MainActor () -> Void
@@ -33,6 +35,13 @@ public final class SettingsModel {
     /// Opens the Settings window, on `pane` when given, otherwise on the last selected pane.
     public func show(_ pane: SettingsPane? = nil) {
         if let pane { selected = pane }
+        opener()
+    }
+
+    /// Opens Settings > Accounts with the editor of the saved account `profileID`.
+    public func show(editing profileID: UUID) {
+        selected = .accounts
+        accountToEdit = profileID
         opener()
     }
 

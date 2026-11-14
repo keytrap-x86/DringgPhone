@@ -50,7 +50,7 @@ DRINGG_IT_SERVER=127.0.0.1 DRINGG_IT_PASSWORD_1003=<EXT1003_PASSWORD from test-a
   `engine.history`), `HistoryView`. `Transfer` (MAC-010) `TransferPresentation`, `TransferSheetModel`, sheet and status line.
   `Store/AccountStorage.swift` loads the saved accounts and runs the one-time migration.
 
-Planned folders, created by their tasks (not yet present): `URLHandling` (MAC-013), `Network` (MAC-014).
+Planned folders, created by their tasks (not yet present): `URLHandling` (MAC-013). `Network` (MAC-014) exists, see below.
 
 ## Multiple calls (MAC-007)
 The core owns the audio-focus policy (see "Multiple calls and audio focus" in `core/include/dringg/dringg.h`): answering,
@@ -166,6 +166,39 @@ transfer; nothing after ENDED) and shown on the card as Requested, Accepted, Tra
 dismissible "Transfer failed (status reason)"; Transfer is disabled while one is in flight. On success the core ends our leg and the
 card ends with "Transferred". The core does not hold the call first; use Hold beforehand if the peer should not hear the
 hand-over. No attended transfer or transfer to another call (not in the core).
+
+## Network changes and sleep (MAC-014)
+
+`Sources/DringgPhoneUI/Network/` watches the network so calls and registrations survive a Wi-Fi switch, a cable plug or
+a night's sleep. The core does the recovery (it debounces for 500 ms, resets the registration back-off, re-registers,
+re-INVITEs live calls and ends a call with SIP 408 "no media after network change" if no audio arrives within 15 s);
+the app only tells it when to start.
+
+- `SystemPathSource` runs an `NWPathMonitor` on a private queue. The first report only sets the baseline; it never triggers.
+- `PathChangePolicy` decides which later reports call `Engine.handleNetworkChange()`: unsatisfied to satisfied; while
+  satisfied, a different primary interface type, a different set of available interface names, or a change in IPv4/IPv6
+  support. Becoming unsatisfied does not call it (the return does), and identical updates do not.
+- `SystemWakeSource` observes `NSWorkspace.didWakeNotification`: after sleep the path often looks unchanged while the
+  sockets are dead, so every wake calls it too.
+- `NetworkMonitor` coalesces triggers in a window of about 1 s (a wake plus a path change is one call) and skips the call
+  when the path is unsatisfied at the end of the window. The call runs off the main actor (`AppStore.handleNetworkChange`).
+- While the path is unsatisfied `store.state.network == .offline`: the account pill reads "No network", the account area
+  and Settings > Accounts show "No network connection", the status bar shows the same, and it takes precedence over any
+  registration failure text. Logs contain only the path status word, never addresses, SSIDs or interface names.
+- Registration text follows the core's retry policy: 401, 403 and 407 are not retried by the core, so the account shows
+  "Sign-in rejected - check the username and password" with Edit... (opens Settings > Accounts on that account) and Try again
+  (`setRegistered(true)`); any other failure shows the SIP status and reason and that the app will retry automatically.
+- A call that ends with 408 and the reason "no media after network change" reads "Call ended - connection lost".
+
+Manual check for the owner (needs a real network change, not covered by the tests):
+
+1. Place a call to 600 (echo) and talk for a moment.
+2. Switch to another Wi-Fi network, or turn Wi-Fi off and on again.
+3. Expected: a brief gap in the audio, then the call continues; or, if no audio returns within about 15 s, the call ends with
+   "Call ended - connection lost". The account shows "No network connection" while offline and returns to Registered
+   without any action.
+4. Also try closing the lid for a minute and opening it: the account should be Registered again a few seconds after wake.
+5. Check Console.app (subsystem of the app, category `network`) for "network path changed, re-registering" / "woke from sleep".
 
 ## Not handled yet
 "Call back"/"Retry" on ended cards, call-quality hint from call statistics, level meters, conference and attended transfer (not in

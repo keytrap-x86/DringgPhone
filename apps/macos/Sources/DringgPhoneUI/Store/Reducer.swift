@@ -112,6 +112,7 @@ extension AppState {
     }
     public mutating func profileRemoved(_ id: UUID) { profiles.removeAll { $0.id == id } }
 
+    public mutating func setNetwork(_ status: NetworkStatus) { network = status }
     public mutating func setHoldRequested(_ id: CallID, _ on: Bool) { calls[id]?.holdRequested = on }
     public mutating func setMuteRequested(_ id: CallID, _ on: Bool) { calls[id]?.muteRequested = on }
     /// The user answered or declined this ringing call: its end is not a missed call.

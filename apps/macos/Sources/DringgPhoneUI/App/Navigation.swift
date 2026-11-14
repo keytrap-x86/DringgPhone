@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 
 /// Sections of the main window. Accounts, audio and app preferences live in the Settings window.
@@ -21,9 +22,13 @@ public final class AppNavigation {
     /// Opens the Settings window (on the given pane, or the last one). Wired by `AppServices`; injectable in tests.
     @ObservationIgnored public var settingsOpener: @MainActor (SettingsPane?) -> Void
 
+    /// Opens Settings > Accounts with the editor for this saved account (profile id) showing. Wired by `AppServices`.
+    @ObservationIgnored public var accountEditor: @MainActor (UUID) -> Void = { _ in }
+
     public init(settingsOpener: @escaping @MainActor (SettingsPane?) -> Void = { _ in }) { self.settingsOpener = settingsOpener }
     public func focusDialField() { tab = .dial; dialFocusRequest += 1 }
     public func showSettings(_ pane: SettingsPane? = nil) { settingsOpener(pane) }
     /// The "Add account…" intent: Settings on the Accounts pane.
+    public func editAccount(_ profileID: UUID) { accountEditor(profileID) }
     public func requestAddAccount() { settingsOpener(.accounts) }
 }

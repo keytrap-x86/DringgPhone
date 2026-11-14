@@ -17,7 +17,11 @@ public struct StatePresentation: Sendable, Hashable {
 }
 
 public enum RegistrationPresentation {
-    public static func make(state: RegistrationState, sipStatus: Int32, reason: String) -> StatePresentation {
+    public static func make(state: RegistrationState, sipStatus: Int32, reason: String, network: NetworkStatus = .online) -> StatePresentation {
+        // No usable network: a bare "Failed" or a stale "Registered" would mislead. `.none` (user turned it off) stays.
+        if network == .offline, state != .none {
+            return .init(color: DGColor.stateWarn, icon: .symbol("wifi.slash"), text: "No network", detail: "No network connection")
+        }
         let detail = sipStatus > 0 ? "SIP \(sipStatus)" + (reason.isEmpty ? "" : " \(reason)") : (reason.isEmpty ? nil : reason)
         switch state {
         case .registered:
@@ -88,6 +92,9 @@ public enum CallPresentation {
             }
             if !i.wasConnected, i.direction == .incoming {
                 return .init(color: DGColor.stateError, icon: .symbol("phone.arrow.down.left"), text: "Missed call", detail: nil)
+            }
+            if CallEndReason.isConnectionLost(sipStatus: i.sipStatus, reason: i.reason) {
+                return .init(color: DGColor.stateError, icon: .symbol("wifi.exclamationmark"), text: "Call ended \u{2014} connection lost", detail: nil)
             }
             switch i.sipStatus {
             case 486: return .init(color: DGColor.stateEnded, icon: .symbol("phone.down.fill"), text: "Busy", detail: nil)

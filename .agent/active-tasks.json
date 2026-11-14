@@ -1,3 +1,17 @@
 {
- "tasks": []
+ "tasks": [
+  {
+   "id": "REVIEW-002",
+   "model": "opus",
+   "tier": 3,
+   "attempt": 1
+  },
+  {
+   "id": "CORE-038",
+   "model": "opus",
+   "tier": 2,
+   "attempt": 1,
+   "isolation": "worktree"
+  }
+ ]
 }

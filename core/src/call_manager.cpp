@@ -1,6 +1,7 @@
 #include "call_manager.hpp"
 
 #include "account_manager.hpp"
+#include "audio_devices.hpp"
 #include "engine.hpp"
 #include "error.hpp"
 #include "log.hpp"
@@ -350,6 +351,7 @@ public:
         prm.statusCode = PJSIP_SC_OK;
         answer(prm);
         manager_.focus_on(*this);
+        manager_.want_sound();
         return DG_OK;
     }
 
@@ -843,6 +845,7 @@ dg_status CallManager::make(dg_account_id account, const char* destination, dg_c
     call.bind_slot(call.getId());  // slot allocated synchronously by pjsua_call_make_call()
     out_id = id;
     call.announce_outgoing();
+    want_sound();  // CORE-038: opened off the engine thread; the call does not wait for it
     log::info("call " + std::to_string(id) + " placed on account " + std::to_string(account));
     return DG_OK;
 }
@@ -1126,9 +1129,20 @@ void CallManager::sweep_slots() noexcept {
     }
 }
 
+void CallManager::want_sound() noexcept {
+    try {
+        if (AudioDevices* audio = engine_.audio_devices()) audio->want_sound();
+    } catch (...) {
+        std::string message;
+        map_exception(std::current_exception(), message);
+        log::warn("audio: could not request the sound device: " + message);
+    }
+}
+
 void CallManager::reap() noexcept {
     sweep_slots();
     poll_transfers();
+    if (AudioDevices* audio = engine_.audio_devices()) audio->tick(!live_.empty());
     for (auto it = graveyard_.begin(); it != graveyard_.end();) {
         SipCall& call = **it;
         const int slot = call.own_slot() != PJSUA_INVALID_ID ? call.own_slot() : call.getId();

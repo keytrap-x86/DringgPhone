@@ -10,6 +10,7 @@ set(DRINGG_CORE_SOURCES
   src/api_library.cpp
   src/api_storage.cpp
   src/audio_devices.cpp
+  src/audio_open.cpp
   src/call_history.cpp
   src/call_manager.cpp
   src/call_transfer.cpp

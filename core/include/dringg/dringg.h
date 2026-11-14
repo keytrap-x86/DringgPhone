@@ -12,8 +12,8 @@
  *  - Functions are thread-safe and may be called from any thread, including
  *    from inside the event callback, except dg_engine_destroy (see below).
  *  - Functions block until the engine thread has executed the request and
- *    return its dg_status. They never block on network round-trips; network
- *    outcomes arrive later as events.
+ *    return its dg_status. They never block on network round-trips or on
+ *    opening the sound device; those outcomes arrive later as events.
  *  - No C++ exception ever crosses this boundary.
  */
 #ifndef DRINGG_DRINGG_H
@@ -119,9 +119,11 @@ typedef enum dg_event_type {
     DG_EVENT_DTMF = 4,         /* call_id, dtmf_digit */
     DG_EVENT_AUDIO_DEVICES_CHANGED = 5, /* no payload: the device list or the effective devices changed */
     DG_EVENT_CALL_TRANSFER = 6, /* account_id, call_id, transfer_state, sip_status, reason; see dg_call_transfer */
-    DG_EVENT_HISTORY_CHANGED = 7 /* no payload: call history rows were added or deleted
-                                  * (recording, dg_history_delete/clear, retention pruning);
-                                  * re-read the pages you display. */
+    DG_EVENT_HISTORY_CHANGED = 7, /* no payload: call history rows were added or deleted
+                                   * (recording, dg_history_delete/clear, retention pruning);
+                                   * re-read the pages you display. */
+    DG_EVENT_AUDIO_STATE = 8   /* audio_state, reason (FAILED: why); see dg_audio_state. Never sent
+                                * with null_audio = 1. */
 } dg_event_type;
 
 /* Progress of a blind transfer we initiated (dg_call_transfer), reported by
@@ -143,6 +145,19 @@ typedef enum dg_transfer_state {
                                  * time, or our call ended before the REFER was accepted
                                  * (reason says which) */
 } dg_transfer_state;
+
+/* State of the sound device (speaker + microphone), reported by DG_EVENT_AUDIO_STATE in
+ * dg_event.audio_state. See "Sound device opening" in the audio devices section. Transitions:
+ * OPENING -> OPEN or FAILED; OPEN -> CLOSED (no call left) or OPENING (other devices selected);
+ * OPENING -> CLOSED (every call ended first); FAILED -> OPENING (retried by the next
+ * dg_call_make / dg_call_answer or a device change). */
+typedef enum dg_audio_state {
+    DG_AUDIO_STATE_NONE = 0,    /* not an audio state event */
+    DG_AUDIO_STATE_OPENING = 1, /* the core started opening the device (off the engine thread) */
+    DG_AUDIO_STATE_OPEN = 2,    /* the device is open and carries the focused call's audio */
+    DG_AUDIO_STATE_FAILED = 3,  /* the open failed (reason says why); calls go on without audio */
+    DG_AUDIO_STATE_CLOSED = 4   /* the device was closed: no call needs it any more */
+} dg_audio_state;
 
 /*
  * Event payload. Pointers are valid only for the duration of the callback.
@@ -173,6 +188,8 @@ typedef struct dg_event {
     const char *reason;       /* human-readable SIP reason / error text */
     const char *codec;        /* "<name>/<clock rate>[/<channels if > 1>]", e.g. "opus/48000", "PCMA/8000" */
     int32_t transfer_state;   /* dg_transfer_state, DG_EVENT_CALL_TRANSFER only (appended; see struct_size above) */
+    int32_t audio_state;      /* dg_audio_state, DG_EVENT_AUDIO_STATE only (appended; check struct_size:
+                               * offsetof(dg_event, audio_state) + sizeof(int32_t) <= struct_size) */
 } dg_event;
 
 /*
@@ -448,9 +465,24 @@ DG_API dg_status DG_CALL dg_call_transfer(dg_engine *engine, dg_call_id call, co
  * Behaviour with null_audio = 1: every function below works (the list is the
  * system's real device list, empty when there is none) and a selection is
  * validated and remembered, but no sound device is opened: the null device
- * stays in use. Enumeration and selection never open a microphone; PJSIP opens
- * the sound device when the first call's media starts, so the OS
- * microphone-permission prompt can only appear then. */
+ * stays in use and DG_EVENT_AUDIO_STATE is never sent.
+ *
+ * Sound device opening (null_audio = 0). Enumeration and selection never open
+ * a microphone. The core opens the sound device when a call needs it
+ * (dg_call_make, dg_call_answer) on its own helper thread, never on the engine
+ * thread, so no dg_* function waits for it: opening can take long or block
+ * until the user answers the OS microphone-permission prompt (macOS, iOS).
+ * Meanwhile, and whenever opening fails, calls proceed normally and their
+ * media (RTP) flows; only the local speaker/microphone are missing. Progress is
+ * reported as DG_EVENT_AUDIO_STATE (OPENING, then OPEN or FAILED with a reason);
+ * once OPEN the focused call is heard. The device is closed about 1 s after the
+ * last call ended (CLOSED). Apps should obtain the microphone permission
+ * (macOS/iOS AVCaptureDevice / AVAudioApplication, Android RECORD_AUDIO) BEFORE
+ * the first call so the prompt does not appear mid-call. If dg_engine_destroy
+ * runs while an open is still blocked in the OS, it waits at most 2 s; if the
+ * open still has not returned, the engine is destroyed without releasing the
+ * SIP/media library (it finishes the open in the background and frees the
+ * device), and dg_engine_create fails in this process from then on. */
 #define DG_AUDIO_DEVICE_DEFAULT (-1) /* "follow the system default" in set/get_devices */
 
 typedef struct dg_audio_device {
@@ -476,10 +508,12 @@ DG_API dg_status DG_CALL dg_audio_device_get(dg_engine *engine, uint32_t index, 
  * and applied together; on failure nothing changes. A capture id must have
  * input_channels > 0 and a playback id output_channels > 0 (DG_ERR_INVALID_ARG
  * otherwise, as for ids below -1); ids >= count are DG_ERR_NOT_FOUND.
- * Applies immediately: during an active call PJSIP closes and reopens the
- * sound device (brief audio gap); the call's conference connections, mute and
- * hold state are unaffected. A reopen failure returns DG_ERR_MEDIA. The
- * selection lasts for the engine's lifetime. */
+ * Applies immediately: while the sound device is open (or opening, or failed)
+ * the core closes it and opens the new devices off the engine thread (brief
+ * audio gap; DG_EVENT_AUDIO_STATE OPENING, then OPEN or FAILED); the call's
+ * conference connections, mute and hold state are unaffected. A failed reopen
+ * is reported by that event, not by the return value. The selection lasts for
+ * the engine's lifetime. */
 DG_API dg_status DG_CALL dg_audio_set_devices(dg_engine *engine, int32_t capture_id, int32_t playback_id);
 /* The current selection: a device id, or DG_AUDIO_DEVICE_DEFAULT when following
  * the default. Either out pointer may be NULL. */
@@ -489,7 +523,9 @@ DG_API dg_status DG_CALL dg_audio_get_devices(dg_engine *engine, int32_t *out_ca
  * OS reports a change (it is cheap and may be called at any time). A selected
  * device that disappeared falls back to DEFAULT. Emits
  * DG_EVENT_AUDIO_DEVICES_CHANGED when the list or the effective devices
- * changed, and not otherwise. */
+ * changed, and not otherwise. While the core is opening the sound device the
+ * re-enumeration is deferred until that open has returned (the event follows
+ * then); until then count/get return the previous list. */
 DG_API dg_status DG_CALL dg_audio_refresh_devices(dg_engine *engine);
 
 /* ---- saved accounts (persistence, ADR 0004) ------------------------------ */

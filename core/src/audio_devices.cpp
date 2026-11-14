@@ -1,5 +1,7 @@
 #include "audio_devices.hpp"
 
+#include "audio_open.hpp"
+
 #include "engine.hpp"
 #include "error.hpp"
 #include "log.hpp"
@@ -116,14 +118,35 @@ Reconciled reconcile(const AudioDeviceList& list, const AudioSelection& capture,
 
 AudioDevices::AudioDevices(Engine& engine) : engine_(engine), null_audio_(engine.config().null_audio) {
     list_ = enumerate();
+    if (!null_audio_) sound_ = std::make_unique<SoundDevice>(engine_);
     const audio::Reconciled r = audio::reconcile(list_, std::nullopt, std::nullopt);
-    try {
-        apply(r.capture_id, r.playback_id);
-    } catch (const pj::Error& e) {
-        log::warn("audio: could not pin the default devices: " + e.reason);
-    }
+    apply(r.capture_id, r.playback_id);
     log::info("audio: " + std::to_string(list_.size()) + " device(s)" + (null_audio_ ? ", null audio" : ""));
 }
+
+AudioDevices::~AudioDevices() { shutdown(); }
+
+void AudioDevices::want_sound() {
+    DG_ASSERT_ENGINE_THREAD();
+    if (sound_) sound_->request_open();
+}
+
+void AudioDevices::tick(bool calls_live) noexcept {
+    if (!sound_) return;
+    sound_->tick(calls_live);
+    if (refresh_pending_ && !sound_->busy()) {
+        try {
+            refresh();
+        } catch (...) {
+            std::string message;
+            map_exception(std::current_exception(), message);
+            log::warn("audio: deferred device refresh failed: " + message);
+            refresh_pending_ = false;
+        }
+    }
+}
+
+bool AudioDevices::shutdown() noexcept { return sound_ ? sound_->shutdown() : true; }
 
 AudioDeviceList AudioDevices::enumerate() const {
     pj::AudDevManager& mgr = engine_.endpoint().audDevManager();
@@ -157,26 +180,14 @@ AudioDeviceList AudioDevices::enumerate() const {
 }
 
 void AudioDevices::apply(int32_t capture_id, int32_t playback_id) {
-    if (null_audio_) return;
-    if (capture_id == applied_capture_ && playback_id == applied_playback_) return;
-    if (capture_id < 0 && playback_id < 0) return;  // nothing to pick for either direction
-    pjsua_snd_dev_param param;
-    pjsua_snd_dev_param_default(&param);
-    pj_status_t st = pjsua_get_snd_dev2(&param);
-    if (st != PJ_SUCCESS) throw pj::Error(st, "pjsua_get_snd_dev2", "", "audio_devices.cpp", __LINE__);
-    const pjsua_snd_dev_param before = param;
-    param.capture_dev = capture_id >= 0 ? capture_id : PJMEDIA_AUD_DEFAULT_CAPTURE_DEV;
-    param.playback_dev = playback_id >= 0 ? playback_id : PJMEDIA_AUD_DEFAULT_PLAYBACK_DEV;
-    // One call updates both ids. An open sound device is closed and reopened
-    // by PJSUA (conference bridge port 0 and all call connections stay); a
-    // closed one stays closed and opens with the first call's media.
-    param.mode |= PJSUA_SND_DEV_NO_IMMEDIATE_OPEN;
-    st = pjsua_set_snd_dev2(&param);
-    if (st != PJ_SUCCESS) {
-        pj::Error err(st, "pjsua_set_snd_dev2", "", "audio_devices.cpp", __LINE__);
-        pjsua_set_snd_dev2(&before);  // best effort: back to the previous devices
-        throw err;
-    }
+    if (!sound_) return;  // null audio: PJSUA keeps the null device
+    if (applied_ && capture_id == applied_capture_ && playback_id == applied_playback_) return;
+    // PJSUA itself never gets these ids (it would open the device on the
+    // engine thread, under its lock): the SoundDevice opens them on its
+    // worker. An open device is reopened there (brief gap); the calls'
+    // conference connections (bridge port 0) stay.
+    sound_->set_devices(capture_id, playback_id);
+    applied_ = true;
     applied_capture_ = capture_id;
     applied_playback_ = playback_id;
 }
@@ -201,7 +212,7 @@ dg_status AudioDevices::set_devices(int32_t capture_id, int32_t playback_id) {
     const AudioSelection cap = capture_id >= 0 ? audio::key_of(list_, capture_id) : std::nullopt;
     const AudioSelection play = playback_id >= 0 ? audio::key_of(list_, playback_id) : std::nullopt;
     const audio::Reconciled r = audio::reconcile(list_, cap, play);
-    apply(r.capture_id, r.playback_id);  // pj::Error -> DG_ERR_MEDIA; selection unchanged
+    apply(r.capture_id, r.playback_id);  // a reopen's outcome arrives as DG_EVENT_AUDIO_STATE
     capture_ = cap;
     playback_ = play;
     return DG_OK;
@@ -214,6 +225,14 @@ void AudioDevices::get_devices(int32_t& capture_id, int32_t& playback_id) const 
 
 bool AudioDevices::refresh() {
     DG_ASSERT_ENGINE_THREAD();
+    if (sound_ && sound_->busy()) {
+        // pjmedia_aud_dev_refresh() rebuilds the factories' device lists that
+        // the worker's open is reading right now.
+        if (!refresh_pending_) log::debug("audio: device refresh deferred until the sound device open returns");
+        refresh_pending_ = true;
+        return false;
+    }
+    refresh_pending_ = false;
     engine_.endpoint().audDevManager().refreshDevs();
     AudioDeviceList fresh = enumerate();
     const bool changed = fresh != list_;
@@ -224,11 +243,7 @@ bool AudioDevices::refresh() {
     }
     capture_ = r.capture;
     playback_ = r.playback;
-    try {
-        apply(r.capture_id, r.playback_id);
-    } catch (const pj::Error& e) {
-        log::warn("audio: could not switch to the new devices: " + e.reason);
-    }
+    apply(r.capture_id, r.playback_id);
     if (changed) {
         Event ev;
         ev.type = DG_EVENT_AUDIO_DEVICES_CHANGED;

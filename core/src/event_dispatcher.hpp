@@ -28,6 +28,7 @@ struct Event {
     std::optional<std::string> reason;
     std::optional<std::string> codec;
     int32_t transfer_state = DG_TRANSFER_NONE;  // DG_EVENT_CALL_TRANSFER
+    int32_t audio_state = DG_AUDIO_STATE_NONE;  // DG_EVENT_AUDIO_STATE
 };
 
 class EventDispatcher {

@@ -20,11 +20,13 @@ Startup prints `{"type":"ready","abi":1,"version":"..."}`; engine creation failu
 - Result (exactly one per command): `{"type":"result","cmd":"call","seq":3,"status":"DG_OK",
   "status_code":0,"error":"",...extra}`. `seq` is the 1-based input line number. Bad commands or
   arguments yield `"status":"CLI_ERROR","status_code":-1` and the CLI keeps running.
-- Events: `{"type":"event","event":"reg_state|call_state|call_media|dtmf|audio_devices_changed|call_transfer|history_changed",...}`
+- Events: `{"type":"event","event":"reg_state|call_state|call_media|dtmf|audio_devices_changed|call_transfer|history_changed|audio_state",...}`
   with lower-case enum names (`registered`, `active`, `incoming`, `local_hold`, ...) plus `account_id`, `call_id`,
   `sip_status`, `reason`, `remote_uri`, `codec`, `srtp_active`, `digit` as applicable.
   `call_transfer` carries `transfer_state`: `requested|accepted|progress|succeeded|failed` (`sip_status`: the
   REFER response or the NOTIFY sipfrag code, 0 for local outcomes such as a timeout).
+  `audio_state` (never with `--null-audio`) carries `audio_state`: `opening|open|failed|closed` and, for
+  `failed`, `reason`: the sound device is opened off the engine thread when a call needs it (CORE-038).
 
 ## Commands
     account-add user=U domain=H[:P] [auth=U] [display=N] [proxy=H[:P]] [transport=udp|tcp|tls]

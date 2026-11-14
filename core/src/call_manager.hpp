@@ -58,6 +58,9 @@
 // decisions live in CallManager::focus_on() / on_confirmed() / has_focus();
 // SipCall::sync_device() applies "focused && media flows" to the bridge. A
 // later conference group (CORE-033) replaces the single id with its members.
+// Bridge port 0 is PJSUA's null device until the real sound device has been
+// opened off the engine thread (CORE-038, audio_open.hpp) and swapped in; the
+// links are made against port 0 either way, so nothing here waits for it.
 //
 // Blind transfer (CORE-030)
 // -------------------------
@@ -144,7 +147,9 @@ public:
     dg_status transfer(dg_call_id id, const char* destination);
 
     // Slot sweep (see above), then deletes graveyard calls whose own PJSUA
-    // slot is idle. Never call it from inside a PJSUA2 callback of a call.
+    // slot is idle, then lets the sound device (CORE-038) take its worker's
+    // results and close when no call is left. Never call it from inside a
+    // PJSUA2 callback of a call.
     void reap() noexcept;
     // Shutdown step 1: hangs up every live call (ENDED events queued).
     void hangup_all() noexcept;
@@ -194,6 +199,9 @@ private:
     void on_call_ending(dg_call_id id) noexcept;
     // reap(): transfer timeouts / cleanup, hangup after a successful transfer.
     void poll_transfers() noexcept;
+    // A call needs the sound device (make, answer): AudioDevices opens it off
+    // the engine thread (audio_open.hpp); nothing here waits for it.
+    void want_sound() noexcept;
 
     // ---- Audio focus (see above) ----
     // Makes `call` the focused call: disconnects and auto-holds the others,

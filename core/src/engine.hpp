@@ -195,7 +195,7 @@ private:
     std::unique_ptr<pj::Endpoint> endpoint_;
     std::unique_ptr<AccountManager> accounts_;
     std::unique_ptr<CallManager> calls_;  // destroyed before accounts_
-    std::unique_ptr<AudioDevices> audio_devices_;  // after libStart, before libDestroy
+    std::unique_ptr<AudioDevices> audio_devices_;  // after libStart, before libDestroy (owns the sound worker)
     std::unique_ptr<Persistence> persistence_;     // opened first, closed last (after the calls ended)
     bool stop_requested_ = false;
     int tcp_transport_id_ = -1;

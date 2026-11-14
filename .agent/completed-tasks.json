@@ -439,6 +439,20 @@
    "by": "orchestrator",
    "validated": "7 test cases with ';' in their names were silently skipped by ctest; renamed, guard added to scripts/test-core.sh; all pass on first real execution",
    "date": "2026-11-14"
+  },
+  {
+   "id": "SPIKE-002",
+   "by": "opus",
+   "validated": "orchestrator: GPUI spike tests 8/8 pass offline (4 model, 4 headless UI incl. a synthesized click on the Call button); evaluation appended to ADR 0011. Agent's recommendation: STAY with WinUI 3 (+ Qt); fallback ADOPT WITH CONDITIONS (supply-chain approval, screen-reader/high-contrast check on Windows, Windows build + RDP/GPU-less VM test, accept upgrade cost).",
+   "not_verified": [
+    "everything on Windows",
+    "how the window looks",
+    "live autopilot runs and measurements were the agent's"
+   ],
+   "owner_decisions": [
+    "ADR 0011: Windows/Linux UI stack"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

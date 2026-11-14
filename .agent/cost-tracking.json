@@ -223,16 +223,22 @@
    "subagent_tokens": 432251,
    "attempts": 1,
    "accepted": true
+  },
+  "SPIKE-002": {
+   "model": "opus",
+   "subagent_tokens": 316864,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,
  "retry_units": 0,
  "model_utilisation": {
   "sonnet": 3427141,
-  "opus": 3675980,
+  "opus": 3992844,
   "haiku": 67289
  },
- "actual_subagent_tokens_total": 7170410,
+ "actual_subagent_tokens_total": 7487274,
  "corrective_tokens": 571827,
  "failed_task_tokens": 0,
  "retry_tokens": 0

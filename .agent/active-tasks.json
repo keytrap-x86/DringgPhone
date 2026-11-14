@@ -1,12 +1,6 @@
 {
  "tasks": [
   {
-   "id": "SPIKE-002",
-   "model": "opus",
-   "tier": 2,
-   "attempt": 1
-  },
-  {
    "id": "FIX-005",
    "model": "opus",
    "tier": 2,

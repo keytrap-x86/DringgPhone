@@ -27,7 +27,9 @@ add_executable(dringg_core_tests
   test_engine.cpp
   test_events.cpp
   test_library.cpp
+  test_recovery.cpp
   test_redaction.cpp
+  test_retry_policy.cpp
   test_run_on_engine.cpp
   test_saved_accounts.cpp
   test_storage.cpp

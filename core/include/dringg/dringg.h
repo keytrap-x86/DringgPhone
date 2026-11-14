@@ -85,6 +85,12 @@ typedef enum dg_reg_state {
     DG_REG_REGISTERED = 2,
     DG_REG_FAILED = 3       /* see sip_status / reason; core retries per policy */
 } dg_reg_state;
+/* Retry policy after DG_REG_FAILED: 401, 407 and 403 are NOT retried automatically (a new attempt
+ * starts on dg_account_set_registered(1) or dg_engine_handle_network_change); any other failure
+ * (timeouts, transport/DNS errors, 404, 5xx, ...) is retried after 5 s, 10 s, 20 s, ... up to
+ * 300 s (+/-20 % jitter, a Retry-After header raises the delay), each retry starting with
+ * DG_REG_IN_PROGRESS. A REGISTERED account whose TCP/TLS connection to the registrar is lost
+ * reports DG_REG_FAILED (sip_status 0, reason "connection to the registrar lost") at once. */
 
 typedef enum dg_call_state {
     DG_CALL_IDLE = 0,
@@ -309,8 +315,19 @@ DG_API dg_status DG_CALL dg_engine_create(const dg_engine_config *config, dg_eng
 DG_API dg_status DG_CALL dg_engine_destroy(dg_engine *engine);
 
 /* Tell the core the host's IP connectivity changed (interface up/down,
- * Wi-Fi <-> cellular). Triggers transport restart and re-registration. With
- * dns_servers = NULL the system resolvers are re-read first (see dns_servers). */
+ * Wi-Fi <-> cellular, new address or default route, wake from sleep). Returns
+ * at once; the recovery runs on the engine thread 500 ms later, and further
+ * calls within those 500 ms are merged into it (one recovery per burst). The
+ * recovery: with dns_servers = NULL the system resolvers are re-read; pending
+ * registration retries are cancelled and the back-off reset; the UDP socket is
+ * re-created and every TCP/TLS connection closed; every account that wants
+ * registration re-registers (DG_REG_IN_PROGRESS, then REGISTERED or FAILED;
+ * also accounts that had failed with 401/403); then each active call of an
+ * account gets a re-INVITE that moves its media to the new address. The call
+ * stays DG_CALL_ACTIVE; if no RTP arrives within 15 s of that re-INVITE while
+ * the call is not on hold, it is ended (DG_CALL_ENDED, sip_status 408,
+ * reason "no media after network change"). Details: docs/architecture/sip-engine.md
+ * section 8. */
 DG_API dg_status DG_CALL dg_engine_handle_network_change(dg_engine *engine);
 
 /* ---- accounts --------------------------------------------------------- */

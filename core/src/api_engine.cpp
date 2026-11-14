@@ -210,14 +210,7 @@ DG_API dg_status DG_CALL dg_engine_destroy(dg_engine* engine) {
 
 DG_API dg_status DG_CALL dg_engine_handle_network_change(dg_engine* engine) {
     return engine_call(engine, [](Engine& e) -> dg_status {
-        pj::IpChangeParam param;  // restart listeners, shut down + re-register over new transports
-        log::info("network change: restarting transports and re-registering");
-        try {
-            e.refresh_dns();  // before re-registering, so the new registrations use the new resolvers
-        } catch (const std::exception& ex) {
-            log::error(std::string("network change: DNS refresh failed: ") + ex.what());
-        }
-        e.endpoint().handleIpChange(param);
+        e.request_network_change();  // debounced recovery sequence: engine.cpp (CORE-036)
         return DG_OK;
     });
 }

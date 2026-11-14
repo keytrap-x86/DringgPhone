@@ -49,21 +49,42 @@ Planned additions (not in header): ICE/TURN per-account config, push-token/`pn-*
 | `dg_reg_state` | Entered when | Leaves to |
 |---|---|---|
 | `NONE` | account added without `register_on_add`; `set_registered(0)` completed | `IN_PROGRESS` |
-| `IN_PROGRESS` | REGISTER sent (initial, refresh after network change, retry) | `REGISTERED`, `FAILED` |
-| `REGISTERED` | 2xx to REGISTER | `IN_PROGRESS` (refresh), `FAILED` (refresh failure), `NONE` |
-| `FAILED` | final non-2xx, transport error, timeout; event carries `sip_status` + `reason` | `IN_PROGRESS` per retry policy |
+| `IN_PROGRESS` | REGISTER sent: initial (`reason` "registering"), automatic retry ("registering"), network change ("re-registering after network change") | `REGISTERED`, `FAILED` |
+| `REGISTERED` | 2xx to REGISTER (a refresh of a healthy registration emits nothing) | `IN_PROGRESS` (network change), `FAILED` (refresh failure, TCP/TLS connection lost), `NONE` |
+| `FAILED` | final non-2xx, transport error, timeout (`sip_status` + `reason` as PJSIP reports them); registration connection lost (`sip_status` 0, "connection to the registrar lost") | `IN_PROGRESS` when a retry actually starts |
 
-Retry/back-off policy (proposed; exact numbers are an open question S-2):
+Events never repeat a state back to back (FAILED is always followed by IN_PROGRESS before the next FAILED).
 
-| Failure class | Behaviour |
+### 4.1 Retry / back-off policy (CORE-011, implemented; S-2 resolved)
+
+Pure function in `core/src/retry_policy.hpp/.cpp` (unit tests: `test_retry_policy.cpp`); scheduled per account
+in `account_manager.cpp` with a PJSIP timer on the engine thread. PJSUA's own automatic re-registration is
+disabled (`regConfig.retryIntervalSec = 0`, which turns `schedule_reregistration()` into a no-op after a failed
+REGISTER and after a transport disconnect), so the two can never double-fire.
+
+| Failure (final status after PJSIP's own digest and 423 handling) | Behaviour |
 |---|---|
-| 401/403 after credential retry | Do not hot-loop; report `FAILED`; wait for app action (`set_registered`) or long back-off |
-| 408, 5xx, transport error | Exponential back-off with jitter, capped, reset on success; honour `Retry-After` |
-| 503 with `Retry-After` | Use the header value as floor |
-| Network change | Cancel back-off and re-register immediately (section 8) |
+| 401, 407 (credentials sent and rejected, or none configured), 403 | `FAILED`, **no automatic retry**. A wrong password or a forbidden account does not fix itself, and repeated attempts trip registrar security (fail2ban, Asterisk `security` events, account lock-out). A new attempt starts only on `dg_account_set_registered(1)` or a network change. Note: PJSIP itself re-sends credentials up to `PJSIP_MAX_STALE_COUNT` (3) times when the server changes the nonce; that is one attempt. |
+| Everything else: 404, 408, 423 that PJSIP could not fix (it retries once with `Min-Expires` itself), 480, 5xx, 6xx, transport errors, DNS failures, timeouts (`sip_status` 0 or PJSIP's synthesised code), registration connection lost | Exponential back-off: the n-th consecutive failure waits `min(5 s x 2^n, 300 s)`, +/-20 % jitter -> 5, 10, 20, 40, 80, 160, 300, 300 ... s (at the cap 240..360 s). |
+| `Retry-After` in the failure response (FR-REG-007) | Floor for that delay, itself capped at 300 s. |
+| Reset to the 5 s step | successful registration; `dg_account_set_registered(1)` (which also replaces a pending retry with an immediate attempt); `dg_engine_handle_network_change` (pending retries cancelled, immediate re-registration, section 8). |
+| `dg_account_set_registered(0)`, account removal, engine shutdown | pending retry cancelled; no retry is ever started during shutdown. |
 
-Keep-alive: for UDP/TCP/TLS PJSIP sends periodic keep-alive (CRLF) to hold NAT bindings (`UaConfig.keepAliveIntervalSec`);
-interval default is an open question (S-3). Registration refresh occurs before expiry using PJSIP's refresh.
+FR-REG-006 numbers (initial 5 s, cap 300 s, jitter) are used as written. Tests: `test_recovery.cpp` ("recovery:"
+cases against SIPp registrars, with shortened timings through `retry::set_params_for_testing`).
+
+### 4.2 Keep-alive (implemented; S-3 resolved)
+
+| Transport | Interval | Mechanism |
+|---|---|---|
+| UDP | 15 s (randomised down to -20 % by PJSUA) | Per account `natConfig.udpKaIntervalSec` (`kUdpKeepAliveSec`): CRLF to the registrar's address after each successful registration; holds the NAT binding (many NATs drop idle UDP mappings after 30 s). |
+| TCP, TLS | 30 s | Transport-wide `pjsip_cfg()->tcp/tls.keep_alive_interval` (`kTcpKeepAliveSec`/`kTlsKeepAliveSec` in `engine.cpp`, PJSIP default 90 s): CRLFCRLF on every idle connection, per FR-NET-012 (default 30 s). Set at engine start, restored at shutdown. Not configurable through the ABI (a field would be an ABI addition). |
+
+Connection loss: the engine's transport-state hook (`engine.cpp`, same hook as the TLS 0.0.0.0 guard, now installed
+for every engine) reports every TCP/TLS `DISCONNECTED` to the account manager; a `REGISTERED` account whose last
+REGISTER answer arrived on that connection reports `FAILED` (0, "connection to the registrar lost") at once and
+the retry policy takes over (PJSUA alone would only notice at the next refresh, up to `reg_expiry_sec` later).
+Registration refresh before expiry is PJSIP's (5 s before expiry).
 
 ## 5. Address resolution
 
@@ -87,7 +108,7 @@ interval default is an open question (S-3). Registration refresh occurs before e
 | STUN | `stun_server` used for SIP and media address discovery |
 | ICE | Per-account `natConfig.iceEnabled`; default on/off undecided (S-5) |
 | TURN | Per-account config planned; credentials follow secret rules of ADR 0004 (S-6) |
-| Keep-alive | See section 4 |
+| Keep-alive | See section 4.2 |
 
 ## 7. Call state machine
 
@@ -106,10 +127,34 @@ Media state (`dg_media_state`) is derived from the SDP direction and `onCallMedi
 
 ## 8. Network change (`dg_engine_handle_network_change`)
 
-Design: the app detects the change (`platform-integrations.md`); the core calls `Endpoint::handleIpChange`
-with `IpChangeParam` (restart listener, shutdown transports on change, re-register, re-INVITE active calls
-to update media addresses). Interaction of ICE restart with active calls is open (S-7). Behaviour with
-TLS transports (reconnect, session reuse) needs validation.
+Implemented (CORE-036): `api_engine.cpp` only calls `Engine::request_network_change()`; the sequence lives in
+`engine.cpp` (network-change section) and `account_manager.cpp`. Tests: `test_recovery.cpp` ("network change:"
+cases, SIPp registrars and UASs), `test_call_live.cpp` (echo call), `tests/integration/test_recovery.py`.
+
+| Step | What happens |
+|---|---|
+| 0. Debounce | The first call opens a 500 ms window (`kNetworkChangeDebounce`); further calls inside it are merged. One recovery runs at its end. `dg_engine_handle_network_change` returns at once (DG_OK). |
+| 1. DNS | With `dns_servers = NULL` the system resolvers are re-read (section 5), before anything re-registers. |
+| 2. Back-off | Every account cancels its pending retry and resets its back-off (section 4.1). |
+| 3. `handleIpChange` | `IpChangeParam{restartListener = true, restartLisDelay = 10 ms, shutdownTransport = true}`: the UDP listener socket is re-created on the same port and its published address re-resolved (new interface address); every TCP/TLS connection is closed (TCP/TLS listeners restarted). Per account (`AccountIpChangeConfig{shutdownTp = true, hangupCalls = false, reinviteFlags = 0}`, `contactRewriteUse = 1`): PJSUA re-registers every account that has a registration session or whose last failure was temporary (408/500/502/503/504/480); its REGISTER is reported as `IN_PROGRESS` "re-registering after network change". |
+| 4. Remaining accounts | 200 ms later (`kIpChangeSettle`, covers PJSUA's delayed listener restart) every account that wants registration but that PJSUA skipped (permanent failure such as 401/403/404, never registered) registers itself. An account the user unregistered and PJSUA re-registered anyway (PJSUA re-registers anything whose last REGISTER answer was 200, including an un-REGISTER) is unregistered again right after the 2xx, without any event (it stays `NONE`; the registrar briefly sees one REGISTER + un-REGISTER -- PJSUA offers no per-account opt-out). |
+| 5. Calls | When an account's network-change registration has an outcome (REGISTERED or FAILED; at once for accounts that do not register) every CONFIRMED call of that account gets a re-INVITE with `PJSUA_CALL_REINIT_MEDIA \| UPDATE_CONTACT \| UPDATE_VIA` (new RTP socket and local address, new Contact/Via; the call's settings otherwise unchanged). A held call keeps its hold SDP (PJSUA builds the hold offer). Waiting for the registration means the re-INVITE carries the Contact the registrar's answer rewrote (NAT). PJSUA's own call handling is off (`reinviteFlags = 0`) because it skips calls of unregistered accounts and of failed re-registrations. Calls still being set up are left to their own transactions. The call stays `ACTIVE`; the media is re-negotiated (`DG_EVENT_CALL_MEDIA`), RTP counters of `dg_call_get_stats` restart from 0 with the new stream (briefly `DG_ERR_INVALID_STATE` while it is re-created). |
+| 6. Media guard | A re-INVITEd call whose audio was flowing (`PJSUA_CALL_MEDIA_ACTIVE`) and that receives no RTP packet within 15 s (`kRecoveryMediaTimeout`) of its re-INVITE is hung up: `DG_CALL_ENDED` with `sip_status` 408, `reason` "no media after network change". It applies only after a network change, never in normal operation, and a call that is (or becomes) held is not watched (held calls legitimately receive no RTP). A failed or unanswered re-INVITE is caught by it too (PJSUA keeps a call whose re-INVITE times out for ~32 s after `handleIpChange`, see below); a 481 answer ends the call at once (PJSIP). |
+| Shutdown | `handleIpChange` sets the process-global `pjsip_cfg()->endpt.keep_inv_after_tsx_timeout` and resets it from a timer 32 s later; the engine saves the PJSIP globals it touches at start (that flag, TCP/TLS keep-alive) and restores them after `libDestroy`, so an engine destroyed within those 32 s no longer leaks the flag into the next engine (REVIEW-001). A pending recovery is dropped. |
+
+S-7 (resolved): no ICE restart -- ICE is not enabled (S-5); the media address is updated with a re-INVITE
+(`REINIT_MEDIA`), not UPDATE. TLS: connections are closed and re-established (new handshake, no session reuse
+relied on); covered for TCP by "network change: registered TCP account ..." in `test_recovery.cpp`.
+
+What each platform app must call (FR-NET-010; the core debounces, but apps should not call on every
+notification of the same change):
+
+| Platform | Detect with | Call `dg_engine_handle_network_change` when | Also |
+|---|---|---|---|
+| iOS / macOS | `NWPathMonitor` (`pathUpdateHandler`) | path status becomes `.satisfied` after `.unsatisfied`, the primary interface type changes (Wi-Fi <-> cellular / wired), or the path's interfaces/gateways change; macOS also on wake from sleep (`NSWorkspace.didWakeNotification`) | iOS: pass the new network's DNS servers in `dns_servers` only by re-creating the engine (explicit lists are not refreshed) |
+| Android | `ConnectivityManager.registerDefaultNetworkCallback` | `onAvailable` of a new default network, `onLinkPropertiesChanged` with changed addresses or DNS servers, `onLost` followed by a new default network | same DNS caveat as iOS (`LinkProperties.getDnsServers()`) |
+| Linux | NetworkManager D-Bus (`StateChanged`, `PrimaryConnection`) or netlink (`RTM_NEWADDR`/`RTM_DELADDR`, `RTM_NEWROUTE` for the default route); Qt `QNetworkInformation` | the default route or a global address of the default interface changes, connectivity returns | `/etc/resolv.conf` is re-read by the core |
+| Windows | Network List Manager (`INetworkListManagerEvents::ConnectivityChanged`) or `NotifyIpInterfaceChange` / `NetworkInformation.NetworkStatusChanged` | connectivity changes or the address/default route of the internet interface changes; resume from modern standby | pass `dns_servers` (no discovery on Windows) |
 
 ## 9. In-call features
 
@@ -200,12 +245,12 @@ Interop with the Asterisk test server (res_pjsip_refer), asserted by the live te
 | ID | Question |
 |---|---|
 | S-1 | IPv6 transports enabled by default? |
-| S-2 | Exact registration retry/back-off intervals, cap, jitter. |
-| S-3 | Default keep-alive interval per transport. |
+| S-2 | Resolved (CORE-011/036): 5 s, x2, cap 300 s, +/-20 % jitter, Retry-After floor; 401/407/403 never retried automatically; section 4.1. |
+| S-3 | Resolved (CORE-036): UDP 15 s per account, TCP/TLS 30 s transport-wide; section 4.2. |
 | S-4 | Decided (CORE-014): app-supplied `dns_servers`, else core discovery on macOS/Linux; see section 5. Open: runtime update of an explicit list. |
 | S-5 | ICE default on or off; TURN default. |
 | S-6 | TURN credential API shape and storage. |
-| S-7 | ICE restart and re-INVITE policy on network change with active calls. |
+| S-7 | Resolved (CORE-036): re-INVITE with REINIT_MEDIA/UPDATE_CONTACT/UPDATE_VIA after the account's re-registration, no ICE restart (ICE off), 15 s media guard; section 8. Revisit with ICE (S-5). |
 | S-8 | Whether to implement SIP INFO DTMF fallback, and negotiation rules. |
 | S-9 | Max concurrent accounts and calls. |
 | S-10 | Events/ABI for conference membership (transfer progress: decided, CORE-030, section 9.2). |

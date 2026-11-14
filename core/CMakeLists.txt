@@ -19,6 +19,7 @@ set(DRINGG_CORE_SOURCES
   src/event_dispatcher.cpp
   src/log.cpp
   src/poll_waker.cpp
+  src/retry_policy.cpp
   src/saved_accounts.cpp
   src/storage/database.cpp
   src/storage/persistence.cpp

@@ -1,0 +1,724 @@
+// CORE-036 / CORE-011: registration retry policy, transport loss and
+// network-change recovery against local SIPp registrars and UASs on
+// 127.0.0.1 (core/tests/sipp/registrar_*.xml, uas_*reinvite.xml).
+//
+// Timings are shortened through the internal test hooks
+// (retry::set_params_for_testing, Engine::set_recovery_timings_for_testing)
+// and, where a REGISTER must time out, PJSIP's transaction timers. Every
+// SIPp test skips (doctest MESSAGE) when `sipp` is not on PATH. POSIX only.
+#include <doctest/doctest.h>
+
+#include "test_support.hpp"
+
+#include "engine.hpp"
+#include "retry_policy.hpp"
+
+#include <pjsua2.hpp>
+
+#if !defined(_WIN32)
+
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+extern char** environ;
+
+namespace {
+
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+using Keys = std::vector<std::pair<std::string, std::string>>;
+
+bool sipp_available() {
+    static const bool available = std::system("command -v sipp >/dev/null 2>&1") == 0;
+    if (!available) MESSAGE("sipp is not on PATH: SIPp test skipped");
+    return available;
+}
+
+std::string scenario(const char* name) { return std::string(DRINGG_SIPP_SCENARIO_DIR) + "/" + name; }
+
+// A port that was free a moment ago.
+uint16_t free_port(int type) {
+    const int fd = ::socket(AF_INET, type, 0);
+    REQUIRE(fd >= 0);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    REQUIRE(::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+    socklen_t len = sizeof(addr);
+    REQUIRE(::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len) == 0);
+    ::close(fd);
+    return ntohs(addr.sin_port);
+}
+
+// One SIPp server process (UAS / registrar). Restartable on the same port.
+class Sipp {
+public:
+    struct Options {
+        std::string scenario_file;
+        uint16_t port = 0;
+        bool tcp = false;
+        Keys keys;
+        std::vector<std::string> extra;
+    };
+
+    Sipp(std::string scenario_file, uint16_t port, bool tcp = false, Keys keys = {},
+         std::vector<std::string> extra = {})
+        : o_{std::move(scenario_file), port, tcp, std::move(keys), std::move(extra)} {
+        const std::string tmpl = (std::filesystem::temp_directory_path() / "dringg-rec-XXXXXX").string();
+        std::vector<char> dir(tmpl.begin(), tmpl.end());
+        dir.push_back('\0');
+        REQUIRE(::mkdtemp(dir.data()) != nullptr);
+        dir_ = dir.data();
+        start();
+    }
+    ~Sipp() {
+        stop();
+        std::filesystem::remove_all(dir_);
+    }
+    Sipp(const Sipp&) = delete;
+    Sipp& operator=(const Sipp&) = delete;
+
+    void start() {
+        REQUIRE(pid_ <= 0);
+        ++run_;
+        const std::string err = dir_ + "/errors" + std::to_string(run_) + ".log";
+        const std::string msg = dir_ + "/messages" + std::to_string(run_) + ".log";
+        message_files_.push_back(msg);
+        error_files_.push_back(err);
+        // A UAS scenario runs one call (SIPp exits with its verdict); a registrar serves many.
+        const std::string calls = o_.scenario_file.find("/uas_") != std::string::npos ? "1" : "1000";
+        std::vector<std::string> args = {"sipp", "-sf", o_.scenario_file, "-i", "127.0.0.1",
+                                         "-p", std::to_string(o_.port), "-t", o_.tcp ? "t1" : "u1",
+                                         "-m", calls, "-deadcall_wait", "0", "-nostdin", "-timeout", "60", "-trace_err",
+                                         "-error_file", err, "-trace_msg", "-message_file", msg};
+        for (const auto& [k, v] : o_.keys) {
+            args.push_back("-key");
+            args.push_back(k);
+            args.push_back(v);
+        }
+        args.insert(args.end(), o_.extra.begin(), o_.extra.end());
+        std::vector<char*> argv;
+        for (auto& a : args) argv.push_back(a.data());
+        argv.push_back(nullptr);
+        posix_spawn_file_actions_t actions;
+        posix_spawn_file_actions_init(&actions);
+        posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+        posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+        posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+        const int rc = ::posix_spawnp(&pid_, "sipp", &actions, nullptr, argv.data(), environ);
+        posix_spawn_file_actions_destroy(&actions);
+        REQUIRE(rc == 0);
+        std::this_thread::sleep_for(300ms);  // bind before the core sends
+    }
+
+    // SIGKILL: no more answers; a TCP connection is closed by the kernel (FIN).
+    void stop() {
+        if (pid_ <= 0) return;
+        ::kill(pid_, SIGKILL);
+        int status = 0;
+        ::waitpid(pid_, &status, 0);
+        pid_ = -1;
+    }
+
+    // Exit status of a scenario run with -m 1 (0: passed), -1 on timeout.
+    int wait(std::chrono::seconds timeout = 15s) {
+        const auto deadline = Clock::now() + timeout;
+        while (pid_ > 0) {
+            int status = 0;
+            if (::waitpid(pid_, &status, WNOHANG) == pid_) {
+                pid_ = -1;
+                return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+            }
+            if (Clock::now() > deadline) break;
+            std::this_thread::sleep_for(50ms);
+        }
+        return -1;
+    }
+
+    // Requests of `method` SIPp received so far (all runs).
+    int received(const std::string& method) const {
+        int n = 0;
+        for (const auto& f : message_files_) {
+            std::ifstream in(f);
+            std::string line;
+            while (std::getline(in, line)) {
+                if (line.rfind(method + " sip:", 0) == 0) ++n;
+            }
+        }
+        return n;
+    }
+
+    std::string report() const {
+        std::string out;
+        for (size_t i = 0; i < message_files_.size(); ++i) {
+            out += "--- sipp run " + std::to_string(i + 1) + " errors ---\n" + slurp(error_files_[i]);
+            out += "--- sipp run " + std::to_string(i + 1) + " messages ---\n" + slurp(message_files_[i]);
+        }
+        return out;
+    }
+
+private:
+    static std::string slurp(const std::string& path) {
+        std::ifstream in(path);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        return ss.str();
+    }
+
+    Options o_;
+    pid_t pid_ = -1;
+    int run_ = 0;
+    std::string dir_;
+    std::vector<std::string> message_files_;
+    std::vector<std::string> error_files_;
+};
+
+// ---- test hooks (RAII, restored for the next test in the same process) ----
+
+struct RetryParams {
+    explicit RetryParams(dringg::retry::Params p) { dringg::retry::set_params_for_testing(p); }
+    ~RetryParams() { dringg::retry::set_params_for_testing(std::nullopt); }
+};
+
+struct RecoveryTimings {
+    explicit RecoveryTimings(std::chrono::milliseconds media_timeout) {
+        auto t = dringg::Engine::default_recovery_timings();
+        t.media_timeout = media_timeout;
+        dringg::Engine::set_recovery_timings_for_testing(t);
+    }
+    ~RecoveryTimings() { dringg::Engine::set_recovery_timings_for_testing(std::nullopt); }
+};
+
+// PJSIP transaction timers (read when the engine starts): a REGISTER without
+// answer times out after `timeout` instead of 32 s.
+struct TsxTimers {
+    unsigned t1, td;
+    TsxTimers(unsigned new_t1, unsigned new_td) : t1(pjsip_cfg()->tsx.t1), td(pjsip_cfg()->tsx.td) {
+        pjsip_cfg()->tsx.t1 = new_t1;
+        pjsip_cfg()->tsx.td = new_td;
+    }
+    ~TsxTimers() {
+        pjsip_cfg()->tsx.t1 = t1;
+        pjsip_cfg()->tsx.td = td;
+    }
+};
+
+// Every event with its arrival time.
+struct Recorder {
+    dgtest::EventLog log;
+    std::mutex mutex;
+    std::vector<Clock::time_point> times;
+
+    static void DG_CALL callback(const dg_event* ev, void* user_data) {
+        auto* self = static_cast<Recorder*>(user_data);
+        {
+            std::lock_guard<std::mutex> lock(self->mutex);
+            self->times.push_back(Clock::now());
+        }
+        dgtest::EventLog::callback(ev, &self->log);
+    }
+
+    struct Reg {
+        dg_reg_state state;
+        int32_t sip_status;
+        std::string reason;
+        Clock::time_point at;
+    };
+    std::vector<Reg> reg(dg_account_id id) {
+        const auto evs = log.snapshot();
+        std::lock_guard<std::mutex> lock(mutex);
+        std::vector<Reg> out;
+        for (size_t i = 0; i < evs.size() && i < times.size(); ++i) {
+            if (evs[i].type == DG_EVENT_REG_STATE && evs[i].account_id == id) {
+                out.push_back({evs[i].reg_state, evs[i].sip_status, evs[i].reason, times[i]});
+            }
+        }
+        return out;
+    }
+    // Waits for a REG_STATE `state` of `id` at reg-event index >= from; returns its index or -1.
+    int wait_reg(dg_account_id id, dg_reg_state state, size_t from, std::chrono::milliseconds timeout) {
+        const auto deadline = Clock::now() + timeout;
+        for (;;) {
+            const auto evs = reg(id);
+            for (size_t i = from; i < evs.size(); ++i) {
+                if (evs[i].state == state) return static_cast<int>(i);
+            }
+            if (Clock::now() >= deadline) return -1;
+            std::this_thread::sleep_for(20ms);
+        }
+    }
+};
+
+const char* state_name(dg_reg_state s) {
+    switch (s) {
+        case DG_REG_NONE: return "NONE";
+        case DG_REG_IN_PROGRESS: return "IN_PROGRESS";
+        case DG_REG_REGISTERED: return "REGISTERED";
+        case DG_REG_FAILED: return "FAILED";
+    }
+    return "?";
+}
+
+std::string describe(const std::vector<Recorder::Reg>& evs) {
+    std::string out;
+    const Clock::time_point t0 = evs.empty() ? Clock::now() : evs.front().at;
+    for (const auto& e : evs) {
+        out += "  +" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(e.at - t0).count()) +
+               "ms " + state_name(e.state) + " " + std::to_string(e.sip_status) + " " + e.reason + "\n";
+    }
+    return out;
+}
+
+// No two consecutive identical states.
+void check_no_repeats(const std::vector<Recorder::Reg>& evs) {
+    for (size_t i = 1; i < evs.size(); ++i) {
+        CAPTURE(i);
+        CHECK(evs[i].state != evs[i - 1].state);
+    }
+}
+
+struct TestEngine {
+    Recorder rec;
+    dgtest::LogCapture logs;
+    dg_engine* h = nullptr;
+
+    TestEngine() {
+        dg_engine_config c = dgtest::base_config(&Recorder::callback, &rec);
+        c.on_log = &dgtest::LogCapture::callback;
+        c.log_user_data = &logs;
+        c.log_level = DG_LOG_DEBUG;
+        REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+    }
+    ~TestEngine() { destroy(); }
+    void destroy() {
+        if (!h) return;
+        CHECK(dg_engine_destroy(h) == DG_OK);
+        h = nullptr;
+    }
+
+    dg_account_id account(uint16_t registrar_port, dg_transport t, bool reg, const char* password = nullptr) {
+        const std::string domain = "127.0.0.1:" + std::to_string(registrar_port);
+        dg_account_config a = dgtest::account_config("tester", domain.c_str());
+        a.transport = t;
+        a.password = password;
+        a.register_on_add = reg ? 1 : 0;
+        dg_account_id id = 0;
+        REQUIRE(dg_account_add(h, &a, &id) == DG_OK);
+        return id;
+    }
+
+    dg_call_id call(dg_account_id acc, uint16_t uas_port) {
+        const std::string dest = "sip:uas@127.0.0.1:" + std::to_string(uas_port);
+        dg_call_id id = 0;
+        REQUIRE(dg_call_make(h, acc, dest.c_str(), &id) == DG_OK);
+        return id;
+    }
+
+    uint64_t rx(dg_call_id id) {
+        dg_call_stats s{};
+        s.struct_size = sizeof(s);
+        if (dg_call_get_stats(h, id, &s) != DG_OK) return 0;
+        return s.rx_packets;
+    }
+
+    bool wait_rx_above(dg_call_id id, uint64_t value, std::chrono::milliseconds timeout) {
+        const auto deadline = Clock::now() + timeout;
+        while (Clock::now() < deadline) {
+            if (rx(id) > value) return true;
+            std::this_thread::sleep_for(50ms);
+        }
+        return false;
+    }
+
+    int count_log(const std::string& needle) {
+        int n = 0;
+        for (const auto& l : logs.snapshot()) n += l.find(needle) != std::string::npos ? 1 : 0;
+        return n;
+    }
+
+    unsigned recoveries() {
+        unsigned n = 0;
+        REQUIRE(h->impl.run_on_engine([&]() -> dg_status {
+            n = h->impl.network_recoveries();
+            return DG_OK;
+        }) == DG_OK);
+        return n;
+    }
+
+    bool ended(dg_call_id id) {
+        for (const auto& e : rec.log.for_call(id)) {
+            if (e.type == DG_EVENT_CALL_STATE && e.call_state == DG_CALL_ENDED) return true;
+        }
+        return false;
+    }
+};
+
+// Fast policy for the tests: 300 ms, x2, cap 2 s, +/-20 %.
+constexpr dringg::retry::Params kFast{300ms, 2, 2000ms, 0.2};
+
+} // namespace
+
+// ---- retry policy against a registrar -------------------------------------------
+
+TEST_CASE("recovery: 503 three times then 200 -> retries spaced per policy, REGISTERED without user action") {
+    if (!sipp_available()) return;
+    RetryParams fast(kFast);
+    const uint16_t port = free_port(SOCK_DGRAM);
+    Sipp registrar(scenario("registrar_503x3.xml"), port);
+    TestEngine e;
+    const dg_account_id acc = e.account(port, DG_TRANSPORT_UDP, true);
+    REQUIRE(e.rec.wait_reg(acc, DG_REG_REGISTERED, 0, 10s) >= 0);
+    const auto evs = e.rec.reg(acc);
+    CAPTURE(describe(evs));
+    MESSAGE(describe(evs));
+    REQUIRE(evs.size() == 8);
+    for (size_t k = 0; k < 3; ++k) {
+        CAPTURE(k);
+        CHECK(evs[2 * k].state == DG_REG_IN_PROGRESS);
+        CHECK(evs[2 * k + 1].state == DG_REG_FAILED);
+        CHECK(evs[2 * k + 1].sip_status == 503);
+        // FAILED -> next IN_PROGRESS: the policy's k-th delay (300, 600, 1200 ms) +/-20 %,
+        // plus a little scheduling/event latency.
+        const auto gap = std::chrono::duration_cast<std::chrono::milliseconds>(evs[2 * k + 2].at - evs[2 * k + 1].at);
+        const auto base = dringg::retry::base_delay(kFast, static_cast<unsigned>(k));
+        CAPTURE(gap.count());
+        CHECK(gap.count() >= base.count() * 8 / 10 - 30);
+        CHECK(gap.count() <= base.count() * 12 / 10 + 250);
+    }
+    CHECK(evs[6].state == DG_REG_IN_PROGRESS);
+    CHECK(evs[7].state == DG_REG_REGISTERED);
+    CHECK(evs[7].sip_status == 200);
+    check_no_repeats(evs);
+    CHECK(registrar.received("REGISTER") == 4);
+}
+
+TEST_CASE("recovery: 403 -> FAILED and no automatic retry") {
+    if (!sipp_available()) return;
+    RetryParams fast(kFast);
+    const uint16_t port = free_port(SOCK_DGRAM);
+    Sipp registrar(scenario("registrar_403.xml"), port);
+    TestEngine e;
+    const dg_account_id acc = e.account(port, DG_TRANSPORT_UDP, true);
+    REQUIRE(e.rec.wait_reg(acc, DG_REG_FAILED, 0, 5s) >= 0);
+    std::this_thread::sleep_for(3s);  // ten times the first back-off step
+    const auto evs = e.rec.reg(acc);
+    CAPTURE(describe(evs));
+    REQUIRE(evs.size() == 2);
+    CHECK(evs[0].state == DG_REG_IN_PROGRESS);
+    CHECK(evs[1].state == DG_REG_FAILED);
+    CHECK(evs[1].sip_status == 403);
+    CHECK(registrar.received("REGISTER") == 1);
+    // The user (or a network change) may try again: exactly one more attempt.
+    CHECK(dg_account_set_registered(e.h, acc, 1) == DG_OK);
+    REQUIRE(e.rec.wait_reg(acc, DG_REG_FAILED, 2, 5s) >= 0);
+    std::this_thread::sleep_for(1s);
+    CHECK(registrar.received("REGISTER") == 2);
+}
+
+TEST_CASE("recovery: 401 loop with a wrong password is not hammered") {
+    if (!sipp_available()) return;
+    RetryParams fast(kFast);
+    const uint16_t port = free_port(SOCK_DGRAM);
+    Sipp registrar(scenario("registrar_401.xml"), port);
+    TestEngine e;
+    const dg_account_id acc = e.account(port, DG_TRANSPORT_UDP, true, "the-wrong-password");
+    const int failed = e.rec.wait_reg(acc, DG_REG_FAILED, 0, 5s);
+    if (failed < 0) MESSAGE(registrar.report() << describe(e.rec.reg(acc)));
+    REQUIRE(failed >= 0);
+    std::this_thread::sleep_for(3s);
+    const auto evs = e.rec.reg(acc);
+    CAPTURE(describe(evs));
+    REQUIRE(evs.size() == 2);
+    CHECK(evs[1].state == DG_REG_FAILED);
+    CHECK(evs[1].sip_status == 401);
+    // One PJSIP attempt: the challenge-less REGISTER plus at most
+    // PJSIP_MAX_STALE_COUNT (3) re-sent credentials; no retry after it.
+    const int sent = registrar.received("REGISTER");
+    CHECK(sent >= 2);
+    CHECK(sent <= 1 + PJSIP_MAX_STALE_COUNT);
+    std::this_thread::sleep_for(2s);
+    CHECK(registrar.received("REGISTER") == sent);
+}
+
+TEST_CASE("recovery: registrar stops answering -> FAILED, retries; back -> REGISTERED without user action") {
+    if (!sipp_available()) return;
+    RetryParams fast(kFast);
+    TsxTimers timers(100, 1500);  // an unanswered REGISTER fails after 1.5 s
+    const uint16_t port = free_port(SOCK_DGRAM);
+    Sipp registrar(scenario("registrar_ok.xml"), port, false, {{"expires", "7"}});
+    TestEngine e;
+    const dg_account_id acc = e.account(port, DG_TRANSPORT_UDP, true);
+    REQUIRE(e.rec.wait_reg(acc, DG_REG_REGISTERED, 0, 5s) >= 0);
+    registrar.stop();  // the refresh (expires 7 s - 5 s) goes unanswered
+    const size_t n = e.rec.reg(acc).size();
+    const int failed = e.rec.wait_reg(acc, DG_REG_FAILED, n, 8s);
+    REQUIRE(failed >= 0);
+    CHECK(e.rec.reg(acc)[static_cast<size_t>(failed)].sip_status == 408);
+    // The policy retries on its own (and fails again while nobody answers).
+    REQUIRE(e.rec.wait_reg(acc, DG_REG_IN_PROGRESS, static_cast<size_t>(failed) + 1, 3s) >= 0);
+    registrar.start();
+    const int back = e.rec.wait_reg(acc, DG_REG_REGISTERED, n, 10s);
+    const auto evs = e.rec.reg(acc);
+    CAPTURE(describe(evs));
+    REQUIRE(back >= 0);
+    check_no_repeats(evs);
+}
+
+TEST_CASE("recovery: TCP registrar closes the connection -> leaves REGISTERED at once, recovers when it listens again") {
+    if (!sipp_available()) return;
+    RetryParams fast(kFast);
+    const uint16_t port = free_port(SOCK_STREAM);
+    Sipp registrar(scenario("registrar_ok.xml"), port, true, {{"expires", "300"}});
+    TestEngine e;
+    const dg_account_id acc = e.account(port, DG_TRANSPORT_TCP, true);
+    REQUIRE(e.rec.wait_reg(acc, DG_REG_REGISTERED, 0, 5s) >= 0);
+    const size_t n = e.rec.reg(acc).size();
+    const auto t0 = Clock::now();
+    registrar.stop();  // kernel closes the connection
+    const int failed = e.rec.wait_reg(acc, DG_REG_FAILED, n, 3s);
+    REQUIRE(failed >= 0);
+    const auto lost = e.rec.reg(acc)[static_cast<size_t>(failed)];
+    CHECK(lost.at - t0 < 1s);  // promptly, not at the next refresh (300 s)
+    CHECK(lost.sip_status == 0);
+    CHECK(lost.reason == "connection to the registrar lost");
+    std::this_thread::sleep_for(1s);  // a retry or two hit a closed port
+    registrar.start();
+    const int back = e.rec.wait_reg(acc, DG_REG_REGISTERED, n, 8s);
+    const auto evs = e.rec.reg(acc);
+    CAPTURE(describe(evs));
+    REQUIRE(back >= 0);
+    check_no_repeats(evs);
+}
+
+// ---- network change ----------------------------------------------------------------
+
+namespace {
+// UDP: PJSUA re-creates the UDP socket and re-registers. TCP: PJSUA closes
+// the connection (shutdownTransport) and re-registers over a new one.
+void reregisters_after_network_change(bool tcp) {
+    const uint16_t port = free_port(tcp ? SOCK_STREAM : SOCK_DGRAM);
+    Sipp registrar(scenario("registrar_ok.xml"), port, tcp, {{"expires", "300"}});
+    TestEngine e;
+    const dg_account_id acc = e.account(port, tcp ? DG_TRANSPORT_TCP : DG_TRANSPORT_UDP, true);
+    REQUIRE(e.rec.wait_reg(acc, DG_REG_REGISTERED, 0, 5s) >= 0);
+    const int before = registrar.received("REGISTER");
+    const size_t n = e.rec.reg(acc).size();
+    const auto t0 = Clock::now();
+    CHECK(dg_engine_handle_network_change(e.h) == DG_OK);
+    const int progress = e.rec.wait_reg(acc, DG_REG_IN_PROGRESS, n, 3s);
+    const int back = e.rec.wait_reg(acc, DG_REG_REGISTERED, n, 3s);
+    const auto evs = e.rec.reg(acc);
+    CAPTURE(describe(evs));
+    REQUIRE(progress >= 0);
+    REQUIRE(back > progress);
+    CHECK(evs[static_cast<size_t>(progress)].reason == "re-registering after network change");
+    CHECK(evs[static_cast<size_t>(back)].at - t0 < 2s);  // debounce 500 ms + one REGISTER round trip
+    std::this_thread::sleep_for(500ms);
+    CHECK(registrar.received("REGISTER") == before + 1);
+    check_no_repeats(evs);
+}
+} // namespace
+
+TEST_CASE("network change: registered UDP account sends a new REGISTER promptly and is REGISTERED again") {
+    if (!sipp_available()) return;
+    reregisters_after_network_change(false);
+}
+
+TEST_CASE("network change: registered TCP account reconnects, re-registers and is REGISTERED again") {
+    if (!sipp_available()) return;
+    reregisters_after_network_change(true);
+}
+
+TEST_CASE("network change: 10 rapid calls run exactly one recovery") {
+    if (!sipp_available()) return;
+    const uint16_t port = free_port(SOCK_DGRAM);
+    Sipp registrar(scenario("registrar_ok.xml"), port, false, {{"expires", "300"}});
+    TestEngine e;
+    const dg_account_id acc = e.account(port, DG_TRANSPORT_UDP, true);
+    REQUIRE(e.rec.wait_reg(acc, DG_REG_REGISTERED, 0, 5s) >= 0);
+    const int before = registrar.received("REGISTER");
+    const size_t n = e.rec.reg(acc).size();
+    for (int i = 0; i < 10; ++i) CHECK(dg_engine_handle_network_change(e.h) == DG_OK);
+    REQUIRE(e.rec.wait_reg(acc, DG_REG_REGISTERED, n, 3s) >= 0);
+    std::this_thread::sleep_for(1500ms);  // anything else would have happened by now
+    CHECK(e.recoveries() == 1);
+    CHECK(registrar.received("REGISTER") == before + 1);
+    const auto evs = e.rec.reg(acc);
+    CAPTURE(describe(evs));
+    CHECK(evs.size() == n + 2);  // IN_PROGRESS, REGISTERED once
+}
+
+TEST_CASE("network change: an account the user unregistered stays unregistered") {
+    if (!sipp_available()) return;
+    const uint16_t port = free_port(SOCK_DGRAM);
+    Sipp registrar(scenario("registrar_ok.xml"), port, false, {{"expires", "300"}});
+    TestEngine e;
+    const dg_account_id acc = e.account(port, DG_TRANSPORT_UDP, true);
+    REQUIRE(e.rec.wait_reg(acc, DG_REG_REGISTERED, 0, 5s) >= 0);
+    CHECK(dg_account_set_registered(e.h, acc, 0) == DG_OK);
+    REQUIRE(e.rec.wait_reg(acc, DG_REG_NONE, 0, 5s) >= 0);
+    const size_t n = e.rec.reg(acc).size();
+    CHECK(dg_engine_handle_network_change(e.h) == DG_OK);
+    std::this_thread::sleep_for(2s);
+    const auto evs = e.rec.reg(acc);
+    CAPTURE(describe(evs));
+    CHECK(evs.size() == n);  // no event: still NONE
+}
+
+namespace {
+
+// Account (registered at a SIPp registrar when `registrar_port` != 0, else
+// without registration) calling a SIPp UAS that echoes RTP and expects the
+// recovery re-INVITE.
+void active_call_survives(bool registered) {
+    RecoveryTimings timings(3000ms);  // the media guard would end a call without RTP after 3 s
+    const uint16_t reg_port = free_port(SOCK_DGRAM);
+    const uint16_t uas_port = free_port(SOCK_DGRAM);
+    const uint16_t media_port = free_port(SOCK_DGRAM);
+    std::optional<Sipp> registrar;
+    if (registered) registrar.emplace(scenario("registrar_ok.xml"), reg_port, false, Keys{{"expires", "300"}});
+    Sipp uas(scenario("uas_reinvite.xml"), uas_port, false, {},
+              {"-mi", "127.0.0.1", "-mp", std::to_string(media_port), "-rtp_echo"});
+    TestEngine e;
+    const dg_account_id acc = e.account(registered ? reg_port : uas_port, DG_TRANSPORT_UDP, registered);
+    if (registered) REQUIRE(e.rec.wait_reg(acc, DG_REG_REGISTERED, 0, 5s) >= 0);
+    const dg_call_id call = e.call(acc, uas_port);
+    const bool active = e.rec.log.wait_call_state(call, DG_CALL_ACTIVE);
+    if (!active) MESSAGE(uas.report());
+    REQUIRE(active);
+    REQUIRE(e.wait_rx_above(call, 20, 5s));  // the echo flows
+    const uint64_t rx_before = e.rx(call);
+    CHECK(dg_engine_handle_network_change(e.h) == DG_OK);
+    // Past the debounce, the re-INVITE and the 3 s media guard.
+    std::this_thread::sleep_for(4500ms);
+    CHECK_FALSE(e.ended(call));
+    const uint64_t rx_mid = e.rx(call);
+    MESSAGE("rx before change " << rx_before << ", 4.5 s after " << rx_mid);
+    CHECK(e.wait_rx_above(call, rx_mid, 2s));  // RTP still arrives (over the re-created media transport)
+    CHECK(e.count_log("re-INVITE sent for PJSUA call") == 1);
+    CHECK(dg_call_hangup(e.h, call, 0) == DG_OK);
+    REQUIRE(e.rec.log.wait_call_state(call, DG_CALL_ENDED));
+    const int status = uas.wait();
+    if (status != 0) MESSAGE(uas.report());
+    CHECK(status == 0);  // the UAS saw the re-INVITE with Contact and a sendrecv offer
+}
+
+} // namespace
+
+TEST_CASE("network change: active call (registered account) is re-INVITEd, stays ACTIVE, RTP flows") {
+    if (!sipp_available()) return;
+    active_call_survives(true);
+}
+
+TEST_CASE("network change: active call on an account without registration is re-INVITEd too") {
+    if (!sipp_available()) return;
+    active_call_survives(false);
+}
+
+TEST_CASE("network change: a held call keeps its hold and is not ended for its silence") {
+    if (!sipp_available()) return;
+    RecoveryTimings timings(1000ms);
+    const uint16_t uas_port = free_port(SOCK_DGRAM);
+    Sipp uas(scenario("uas_hold_reinvite.xml"), uas_port);
+    TestEngine e;
+    const dg_account_id acc = e.account(uas_port, DG_TRANSPORT_UDP, false);
+    const dg_call_id call = e.call(acc, uas_port);
+    REQUIRE(e.rec.log.wait_call_state(call, DG_CALL_ACTIVE));
+    CHECK(dg_call_set_hold(e.h, call, 1) == DG_OK);
+    REQUIRE(e.rec.log.wait_media(call, DG_MEDIA_LOCAL_HOLD));
+    CHECK(dg_engine_handle_network_change(e.h) == DG_OK);
+    std::this_thread::sleep_for(3s);  // three media-guard timeouts
+    CHECK_FALSE(e.ended(call));
+    CHECK(dg_call_hangup(e.h, call, 0) == DG_OK);
+    REQUIRE(e.rec.log.wait_call_state(call, DG_CALL_ENDED));
+    const int status = uas.wait();
+    if (status != 0) MESSAGE(uas.report());
+    CHECK(status == 0);  // the recovery re-INVITE carried a=sendonly
+}
+
+TEST_CASE("network change: a call whose media does not come back ends with a clear reason") {
+    if (!sipp_available()) return;
+    RecoveryTimings timings(1500ms);
+    const uint16_t uas_port = free_port(SOCK_DGRAM);
+    Sipp uas(scenario("uas_answer.xml"), uas_port);
+    TestEngine e;
+    const dg_account_id acc = e.account(uas_port, DG_TRANSPORT_UDP, false);
+    const dg_call_id call = e.call(acc, uas_port);
+    REQUIRE(e.rec.log.wait_call_state(call, DG_CALL_ACTIVE));
+    REQUIRE(e.rec.log.wait_media(call, DG_MEDIA_ACTIVE));
+    uas.stop();  // the peer is gone: the re-INVITE goes unanswered, no RTP
+    const auto t0 = Clock::now();
+    CHECK(dg_engine_handle_network_change(e.h) == DG_OK);
+    dgtest::AnyEvent end;
+    REQUIRE(e.rec.log.wait_call_state(call, DG_CALL_ENDED, &end, 6s));
+    CHECK(Clock::now() - t0 < 4s);  // debounce + settle + guard 1.5 s
+    CHECK(end.sip_status == 408);
+    CHECK(end.reason == "no media after network change");
+}
+
+TEST_CASE("network change: engine destroyed 1 s after it -> the next engine sees keep_inv_after_tsx_timeout unchanged") {
+    const pj_bool_t initial = pjsip_cfg()->endpt.keep_inv_after_tsx_timeout;
+    {
+        TestEngine e;
+        CHECK(dg_engine_handle_network_change(e.h) == DG_OK);
+        // Debounce (500 ms), then handleIpChange sets the flag for ~32 s.
+        bool set = false;
+        for (int i = 0; i < 40 && !set; ++i) {
+            std::this_thread::sleep_for(50ms);
+            REQUIRE(e.h->impl.run_on_engine([&]() -> dg_status {
+                set = pjsip_cfg()->endpt.keep_inv_after_tsx_timeout != initial;
+                return DG_OK;
+            }) == DG_OK);
+        }
+        CHECK(set);
+        std::this_thread::sleep_for(1s);
+        e.destroy();
+    }
+    CHECK(pjsip_cfg()->endpt.keep_inv_after_tsx_timeout == initial);
+    TestEngine next;
+    pj_bool_t seen = !initial;
+    REQUIRE(next.h->impl.run_on_engine([&]() -> dg_status {
+        seen = pjsip_cfg()->endpt.keep_inv_after_tsx_timeout;
+        return DG_OK;
+    }) == DG_OK);
+    CHECK(seen == initial);
+}
+
+TEST_CASE("keep-alive: TCP/TLS interval is set while the engine runs and restored afterwards") {
+    const long tcp = pjsip_cfg()->tcp.keep_alive_interval;
+    const long tls = pjsip_cfg()->tls.keep_alive_interval;
+    {
+        TestEngine e;
+        long seen_tcp = 0, seen_tls = 0;
+        REQUIRE(e.h->impl.run_on_engine([&]() -> dg_status {
+            seen_tcp = pjsip_cfg()->tcp.keep_alive_interval;
+            seen_tls = pjsip_cfg()->tls.keep_alive_interval;
+            return DG_OK;
+        }) == DG_OK);
+        CHECK(seen_tcp == 30);
+        CHECK(seen_tls == 30);
+    }
+    CHECK(pjsip_cfg()->tcp.keep_alive_interval == tcp);
+    CHECK(pjsip_cfg()->tls.keep_alive_interval == tls);
+}
+
+#endif // !_WIN32

@@ -338,6 +338,10 @@ public:
     // PJSUA could not (or did not) report DISCONNECTED: end it on our side.
     void force_end(const std::string& reason) { emit_state(DG_CALL_ENDED, last_code_, reason); }
 
+    // CORE-036 media guard: ENDED reports this status/reason instead of
+    // PJSUA's (for a local BYE that is "200 OK").
+    void set_end_reason(int32_t code, std::string reason) { end_reason_.emplace(code, std::move(reason)); }
+
     // The answered call takes the audio focus once the 200 is out (a failed
     // answer leaves the other calls alone).
     dg_status do_answer() {
@@ -570,7 +574,11 @@ private:
         last_state_ = state;
         if (state == DG_CALL_ACTIVE && !active_since_) active_since_ = std::chrono::steady_clock::now();
         if (state == DG_CALL_ENDED) manager_.on_call_ending(id_);  // transfer FAILED goes first
-        post(state_event(state, code, reason));
+        if (state == DG_CALL_ENDED && end_reason_) {
+            post(state_event(state, end_reason_->first, end_reason_->second));
+        } else {
+            post(state_event(state, code, reason));
+        }
         if (state == DG_CALL_ENDED) {
             ended_ = true;
             manager_.retire(id_);  // moves ownership to the graveyard; `this` stays valid
@@ -704,6 +712,7 @@ private:
 
     dg_call_state last_state_ = DG_CALL_IDLE;
     int32_t last_code_ = 0;
+    std::optional<std::pair<int32_t, std::string>> end_reason_;  // set_end_reason()
     bool announced_ = false;
     bool ended_ = false;
     std::vector<Event> pending_;  // events produced before the id was handed out
@@ -762,6 +771,20 @@ CallManager::~CallManager() {
 SipCall* CallManager::find(dg_call_id id) const {
     auto it = live_.find(id);
     return it == live_.end() ? nullptr : it->second.get();
+}
+
+bool CallManager::end_with_reason(int pjsua_call_id, int32_t sip_status, const std::string& reason) noexcept {
+    DG_ASSERT_ENGINE_THREAD();
+    if (pjsua_call_id < 0 || pjsua_call_id >= static_cast<int>(pjsua_call_get_max_count())) return false;
+    SipCall* call = owner_of(pjsua_call_get_user_data(pjsua_call_id));
+    if (!call || call->ended() || call->own_slot() != pjsua_call_id) return false;
+    try {
+        call->set_end_reason(sip_status, reason);
+    } catch (...) {
+        return false;
+    }
+    terminate(*call, 0);  // BYE; ENDED carries sip_status / reason
+    return true;
 }
 
 SipCall* CallManager::owner_of(const void* user_data) const {

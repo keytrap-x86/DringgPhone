@@ -26,7 +26,8 @@
   "Create a GitHub remote (needed before any CI result can be claimed)",
   "Minimum macOS/iOS version: dependencies currently target macOS 27 only; supporting older systems requires building OpenSSL/Opus/PJSIP from source with a deployment target",
   "Token/cost budget for continued agent execution (none has been set)",
-  "Screen Recording permission for the agent process, or owner-performed visual checks of GUI work"
+  "Screen Recording permission for the agent process, or owner-performed visual checks of GUI work",
+  "ADR 0011: Windows/Linux UI stack - Native Shell vs WinUI 3 + Qt 6 (trial recommends staying; owner prefers Windows next)"
  ],
  "platform_support_claims": {},
  "evidence": {

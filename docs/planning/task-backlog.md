@@ -28,7 +28,7 @@ and the same for `asan`.
   priority: high
   dependencies: [BUILD-001]
   scope: [PJSIP is built without NDEBUG so pj_assert aborts the process on any reachable assertion, Decide assertions on or off for release builds and document it in an ADR, Run the full suites against the chosen configuration]
-  allowed_paths: [scripts/build-pjsip.sh, third_party/config_site.h, docs/architecture/decisions/0011-pjsip-release-build.md]
+  allowed_paths: [scripts/build-pjsip.sh, third_party/config_site.h, docs/architecture/decisions/0012-pjsip-release-build.md]
   acceptance_criteria: [ADR records the decision and its risk trade-off, dev and release configurations both pass unit and integration suites]
   validation: [scripts/test-core.sh, tests/integration/run.sh]
   agent_tier: 2

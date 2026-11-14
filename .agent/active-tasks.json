@@ -6,12 +6,6 @@
    "tier": 2,
    "attempt": 1,
    "isolation": "worktree"
-  },
-  {
-   "id": "SPIKE-001",
-   "model": "opus",
-   "tier": 2,
-   "attempt": 1
   }
  ]
 }

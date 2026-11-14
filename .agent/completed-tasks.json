@@ -401,6 +401,23 @@
     "Swift binding/app: after ACCEPTED a call may simply end with no final transfer state - UI must not show 'failed' in that case"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "SPIKE-001",
+   "by": "opus",
+   "validated": "orchestrator: Rust binding tests 17/17 and spike model tests 4/4 pass offline with stock cargo; evaluation written as ADR 0011 (status PROPOSED). Agent's recommendation: STAY with WinUI 3 + Qt 6; fallback: adopt with conditions.",
+   "not_verified": [
+    "all Windows behaviour",
+    "NSH UI on Linux",
+    "anything visual",
+    "NSH 0.5.0 APIs (trial built against 0.4.0 crates already in the owner's cargo cache)",
+    "live binding test and app autopilot run were the agent's"
+   ],
+   "owner_decisions": [
+    "desktop UI stack for Windows/Linux (ADR 0011)",
+    "whether to allow downloading NSH 0.5.0 crates and their ~350-670 transitive dependencies from crates.io"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

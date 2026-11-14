@@ -5,6 +5,7 @@
 #include "call_manager.hpp"
 #include "error.hpp"
 #include "log.hpp"
+#include "source_addr.hpp"
 #include "storage/persistence.hpp"
 
 #include <pjsua2.hpp>
@@ -409,6 +410,9 @@ void Engine::init_endpoint() {
     // libIsThreadRegistered needs the descriptor mutex created by libInit.
     if (!endpoint_->libIsThreadRegistered()) endpoint_->libRegisterThread("dg-engine");
     waker_.open();
+    // Via / Contact from the route to each destination, not from the address
+    // PJSIP published at transport creation (CORE-041, source_addr.hpp).
+    source::install(pjsua_get_pjsip_endpt(), !config_.stun_server);
     if (!dns.empty()) {
         install_dns(dns);
         log::info("DNS: asynchronous resolver with " + dns::describe(dns) + " (from " + dns_source + ")");
@@ -942,6 +946,7 @@ void Engine::shutdown_endpoint() noexcept {
     waker_.close();
     if (audio_quiet) {
         try {
+            source::uninstall(pjsua_get_pjsip_endpt());
             endpoint_->libDestroy();
         } catch (...) {
             const std::string message = exception_text();

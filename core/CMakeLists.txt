@@ -60,6 +60,7 @@ set(DRINGG_CORE_SOURCES
   src/storage/database.cpp
   src/storage/persistence.cpp
   src/storage/schema.cpp
+  src/source_addr.cpp       # CORE-041: Via/Contact host from the route to each destination
   src/trust_store_posix.cpp   # PEM handling (all platforms) + Linux system-store discovery
 )
 if(APPLE)

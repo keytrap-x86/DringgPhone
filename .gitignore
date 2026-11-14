@@ -13,3 +13,4 @@ local.properties
 /.claude/
 __pycache__/
 *.pyc
+node_modules/

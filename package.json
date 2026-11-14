@@ -1,0 +1,31 @@
+{
+  "name": "dringgphone",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "description": "Task runner only: no JavaScript dependencies. Every script calls scripts/run.mjs (Node, cross-platform).",
+  "scripts": {
+    "deps": "node scripts/run.mjs deps",
+    "build": "node scripts/run.mjs build",
+    "build:core": "node scripts/run.mjs build:core",
+    "build:core:apps": "node scripts/run.mjs build:core:apps",
+    "build:macos": "node scripts/run.mjs build:macos",
+    "build:desktop": "node scripts/run.mjs build:desktop",
+    "dev:macos": "node scripts/run.mjs dev:macos",
+    "dev:desktop": "node scripts/run.mjs dev:desktop",
+    "open:macos": "node scripts/run.mjs open:macos",
+    "start:desktop": "node scripts/run.mjs start:desktop",
+    "test": "node scripts/run.mjs test",
+    "test:core": "node scripts/run.mjs test:core",
+    "test:core:all": "node scripts/run.mjs test:core:all",
+    "test:integration": "node scripts/run.mjs test:integration",
+    "test:linux": "node scripts/run.mjs test:linux",
+    "test:macos": "node scripts/run.mjs test:macos",
+    "test:desktop": "node scripts/run.mjs test:desktop",
+    "test:rust": "node scripts/run.mjs test:rust",
+    "server:up": "node scripts/run.mjs server:up",
+    "server:down": "node scripts/run.mjs server:down"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

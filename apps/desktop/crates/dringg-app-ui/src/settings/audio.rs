@@ -1,0 +1,49 @@
+//! Settings ▸ Audio: microphone and speaker pickers from the engine's device list ("System default" first), the saved
+//! preference via `AudioDeviceModel` (core crate), notices for saved devices that are absent. Selecting applies
+//! immediately (also mid-call). Rendered as two radio lists (each option a Tab stop).
+
+use crate::app::AppModel;
+use crate::widgets::{caption, choice_group, notice_line, section_title, Choice, IconName};
+use dringg_app_core::design::{color, space};
+use dringg_app_core::presentation::audio::AudioChoice;
+use gpui_kit::*;
+
+fn choices(prefix: &str, list: &[AudioChoice], selected: Option<&dringg_app_core::presentation::audio::AudioDeviceKey>) -> Vec<Choice> {
+    list.iter()
+        .enumerate()
+        .map(|(i, c)| Choice { id: format!("{prefix}-{i}").into(), title: c.title.clone().into(), selected: c.key.as_ref() == selected, enabled: c.connected || c.key.as_ref() == selected })
+        .collect()
+}
+
+pub fn render(model: &Entity<AppModel>, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let m = model.read(cx);
+    let a = m.audio.clone();
+    let mut col = div().id("pane-audio-content").flex().flex_col().gap(px(space::S2));
+    if !a.loaded {
+        return col.child(caption("Audio devices appear when the phone engine has started.", cx));
+    }
+    let inputs = a.input_choices.clone();
+    let outputs = a.output_choices.clone();
+    let mic = choices("mic", &inputs, a.preference.input.as_ref());
+    let spk = choices("speaker", &outputs, a.preference.output.as_ref());
+    let m1 = model.clone();
+    let m2 = model.clone();
+    col = col
+        .child(section_title("Microphone", cx))
+        .child(choice_group("microphone", "Microphone", mic, window, cx, move |i, _, cx| {
+            let key = inputs.get(i).and_then(|c| c.key.clone());
+            m1.update(cx, |m, cx| m.audio_job(cx, move |am, s| am.select_input(s, key)));
+        }))
+        .child(section_title("Speaker", cx))
+        .child(choice_group("speaker", "Speaker", spk, window, cx, move |i, _, cx| {
+            let key = outputs.get(i).and_then(|c| c.key.clone());
+            m2.update(cx, |m, cx| m.audio_job(cx, move |am, s| am.select_output(s, key)));
+        }));
+    for (i, n) in a.notices.iter().enumerate() {
+        col = col.child(notice_line(ElementId::Name(format!("audio-notice-{i}").into()), color::STATE_WARN, IconName::TriangleAlert, n.clone(), Role::Status, cx));
+    }
+    if let Some(e) = &a.error {
+        col = col.child(notice_line("audio-error", color::STATE_ERROR, IconName::TriangleAlert, format!("{}: {}", e.title, e.detail), Role::Alert, cx));
+    }
+    col.child(caption("A change applies immediately, also during a call.", cx))
+}

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/dringg-app-core"]
+members = ["crates/dringg-app-core", "crates/dringg-app-engine", "crates/dringg-app-ui"]
 resolver = "2"
 
 [workspace.package]
@@ -7,3 +7,15 @@ edition = "2021"
 version = "0.1.0"
 license = "UNLICENSED"
 publish = false
+
+# Third-party crates: ONLY the GPUI stack pinned by the trial (apps/gpui-spike/Cargo.lock) and crates already in that
+# lock file. GPUI Kit pins GPUI exactly (gpui-pre =0.3.12). Always build with --offline.
+[workspace.dependencies]
+dringg = { path = "../../bindings/rust/dringg" }
+dringg-app-core = { path = "crates/dringg-app-core" }
+dringg-app-engine = { path = "crates/dringg-app-engine" }
+gpui-kit = { version = "=0.9.1", default-features = false, features = ["component", "assets"] }
+futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
+
+[profile.release]
+debug = false

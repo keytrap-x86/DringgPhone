@@ -1,3 +1,8 @@
 # Build output goes to the git-ignored build/desktop/ (path is relative to apps/desktop/).
 [build]
 target-dir = "../../build/desktop"
+
+# The core archive the `dringg` binding links (see bindings/rust/README.md, "Build and test"). This app builds its
+# own copy under build/desktop/ (README "Building the core"). An already set DRINGG_CORE_LIB_DIR wins (Linux, Windows).
+[env]
+DRINGG_CORE_LIB_DIR = { value = "../../build/desktop/core-macos-aarch64", relative = true }

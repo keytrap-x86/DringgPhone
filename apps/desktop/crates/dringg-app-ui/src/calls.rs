@@ -1,0 +1,280 @@
+//! Calls tab: the focused call as an expanded card (remote party, state badge, live duration, SRTP lock only when
+//! active, codec, audio notice, Mute / Hold / Keypad / Hang up), other calls as rows (Switch / Hold / Hang up), hints,
+//! ended-call reason then dismissal (`CallCardPresentation::auto_dismiss_after_secs`). No Transfer action yet (a later
+//! task): it is filtered out of the core's action lists.
+
+use crate::app::{intents, AppModel};
+use crate::theme::tokens;
+use crate::view_model;
+use crate::widgets::{self, caption, probed, state_pill, text, IconName};
+use dringg_app_core::design::{color, radius, space, typography};
+use dringg_app_core::domain::{CallId, CallInfo};
+use dringg_app_core::engine::MAX_CALLS;
+use dringg_app_core::presentation::audio_notice::{AudioNotice, AudioNoticeKind};
+use dringg_app_core::presentation::call_card::{CallCardPresentation, CardAction, Security};
+use dringg_app_core::presentation::call_list::{self, CallRowAction, CallRowPresentation};
+use dringg_app_core::presentation::text::sanitize;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::{ActiveTheme, Icon, Selectable, Sizable};
+use gpui_kit::*;
+use std::collections::HashSet;
+use std::time::Duration;
+
+pub enum CallsEvent {
+    /// The card's Keypad button: show the Dial tab (its pad sends tones to this call).
+    ShowKeypad,
+}
+
+pub struct CallsView {
+    model: Entity<AppModel>,
+    /// Ended calls whose dismissal timer is running.
+    dismissing: HashSet<CallId>,
+    _sub: Subscription,
+}
+
+impl EventEmitter<CallsEvent> for CallsView {}
+
+impl CallsView {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let model = cx.global::<crate::app::DringgApp>().model.clone();
+        let sub = cx.observe(&model, |this: &mut Self, _, cx| {
+            this.schedule_dismissals(cx);
+            cx.notify();
+        });
+        CallsView { model, dismissing: HashSet::new(), _sub: sub }
+    }
+
+    /// Ended calls whose card says "collapse after N s" are dismissed after N s (failures and missed calls stay).
+    fn schedule_dismissals(&mut self, cx: &mut Context<Self>) {
+        let ended: Vec<(CallId, f64)> = self
+            .model
+            .read(cx)
+            .state
+            .calls
+            .values()
+            .filter(|c| c.is_ended())
+            .filter_map(|c| CallCardPresentation::make(c, None).auto_dismiss_after_secs.map(|t| (c.id, t)))
+            .collect();
+        for (id, secs) in ended {
+            if self.dismissing.insert(id) {
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(Duration::from_secs_f64(secs)).await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.dismissing.remove(&id);
+                        intents::submit(cx, move |s| s.dismiss_call(id));
+                    });
+                })
+                .detach();
+            }
+        }
+    }
+
+    fn act(id: CallId, a: CardAction, cx: &mut Context<Self>) {
+        match a {
+            CardAction::Answer => intents::submit(cx, move |s| { let _ = s.answer(id); }),
+            CardAction::Decline | CardAction::HangUp => intents::submit(cx, move |s| { let _ = s.hang_up(id); }),
+            CardAction::Mute => intents::submit(cx, move |s| { let _ = s.toggle_mute(id); }),
+            CardAction::Hold => intents::submit(cx, move |s| { let _ = s.toggle_hold(id); }),
+            CardAction::Dismiss => intents::submit(cx, move |s| s.dismiss_call(id)),
+            CardAction::Keypad => cx.emit(CallsEvent::ShowKeypad),
+            CardAction::Transfer => {} // later task
+        }
+    }
+
+    fn card(&self, c: &CallInfo, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let m = self.model.read(cx);
+        let p = CallCardPresentation::make(c, view_model::account_title_in(&m.state, c));
+        let now = m.now();
+        let notice = AudioNotice::make(&m.state);
+        let name = sanitize(&p.remote_name, 120);
+        let id = c.id;
+        let mut actions = div().id("card-actions").role(Role::Toolbar).aria_label("Call actions").flex().flex_row().flex_wrap().gap(px(space::S1));
+        for a in p.actions.iter().copied().filter(|a| *a != CardAction::Transfer) {
+            let (bid, label, aria): (&str, String, String) = match a {
+                CardAction::Answer => ("card-answer", "Answer".into(), format!("Answer call from {name}")),
+                CardAction::Decline => ("card-decline", "Decline".into(), format!("Decline call from {name}")),
+                CardAction::Mute => ("card-mute", if p.muted { "Unmute".into() } else { "Mute".into() }, if p.muted { "Mute, on".into() } else { "Mute, off".into() }),
+                CardAction::Hold => ("card-hold", if p.hold_is_resume { "Resume".into() } else { "Hold".into() }, if p.hold_is_resume { "Resume call".into() } else { "Hold call".into() }),
+                CardAction::Keypad => ("card-keypad", "Keypad".into(), "Show keypad".into()),
+                CardAction::HangUp => ("hang-up", "Hang up".into(), format!("Hang up call with {name}")),
+                CardAction::Dismiss => ("card-dismiss", "Dismiss".into(), "Dismiss".into()),
+                CardAction::Transfer => unreachable!(),
+            };
+            let mut b = Button::new(bid).label(label).small().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| Self::act(id, a, cx)));
+            b = match a {
+                CardAction::HangUp | CardAction::Decline => b.danger(),
+                CardAction::Answer => b.success(),
+                CardAction::Mute => b.toggled(p.muted).selected(p.muted),
+                _ => b,
+            };
+            actions = actions.child(if a == CardAction::HangUp { probed("hang-up", b, window, cx) } else { b.into_any_element() });
+        }
+        let mut info_row = div().flex().flex_row().flex_wrap().gap(px(space::S2)).items_center();
+        if let Some(codec) = &p.codec {
+            info_row = info_row.child(caption(sanitize(codec, 40), cx));
+        }
+        if let Some(sec) = p.security_text() {
+            let (icon, tok) = match p.security {
+                Security::Encrypted => (IconName::Lock, color::STATE_OK),
+                _ => (IconName::LockOpen, color::STATE_WARN),
+            };
+            info_row = info_row.child(
+                div()
+                    .id("card-security")
+                    .role(Role::Status)
+                    .aria_label(sec)
+                    .flex()
+                    .flex_row()
+                    .gap(px(space::S1))
+                    .items_center()
+                    .child(Icon::from(icon).size(px(14.)).text_color(tokens(tok, cx)))
+                    .child(caption(sec, cx))
+                    .test_support(),
+            );
+        }
+        let mut card = div()
+            .id("call-card")
+            .role(Role::Group)
+            .aria_label(format!("Call with {name}, {}", p.state.text))
+            .flex()
+            .flex_col()
+            .gap(px(space::S2))
+            .p(px(space::S4))
+            .rounded(px(radius::LG))
+            .bg(tokens(color::SURFACE, cx))
+            .border_1()
+            .border_color(cx.theme().border)
+            .shadow_sm()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(space::S2))
+                    .child(div().flex_1().min_w_0().child(text(typography::TITLE, name.clone()).overflow_hidden().text_ellipsis()))
+                    .child(state_pill("card-state", &p.state, cx)),
+            );
+        if let Some(a) = &p.account_title {
+            card = card.child(caption(format!("to {}", sanitize(a, 120)), cx));
+        }
+        if p.shows_duration {
+            if let Some(d) = view_model::duration_text(c, now) {
+                card = card.child(widgets::status_line("card-duration", format!("Duration {d}"), text(typography::DISPLAY, d)));
+            }
+        }
+        card = card.child(info_row);
+        if let Some(n) = notice {
+            let (tok, icon) = match n.kind {
+                AudioNoticeKind::Connecting => (color::TEXT_SECONDARY, IconName::LoaderCircle),
+                AudioNoticeKind::Failed => (color::STATE_ERROR, IconName::TriangleAlert),
+            };
+            let msg = match &n.detail {
+                Some(d) => format!("{} {d}", n.text),
+                None => n.text.clone(),
+            };
+            card = card.child(widgets::notice_line("audio-notice", tok, icon, msg, Role::Status, cx));
+        }
+        card.child(actions.test_support()).test_support().into_any_element()
+    }
+
+    fn row(&self, r: &CallRowPresentation, c: &CallInfo, idx: usize, cx: &mut Context<Self>) -> AnyElement {
+        let m = self.model.read(cx);
+        let now = m.now();
+        let name = sanitize(&r.remote_name, 120);
+        let id = r.id;
+        let mut actions = div().flex().flex_row().gap(px(space::S1));
+        for a in r.actions.iter().copied().filter(|a| *a != CallRowAction::Transfer) {
+            let (label, aria) = match a {
+                CallRowAction::Answer => ("Answer", format!("Answer call from {name}")),
+                CallRowAction::Decline => ("Decline", format!("Decline call from {name}")),
+                CallRowAction::SwitchTo => ("Switch", format!("Switch to call with {name}")),
+                CallRowAction::Hold => ("Hold", format!("Hold call with {name}")),
+                CallRowAction::HangUp => ("Hang up", format!("Hang up call with {name}")),
+                CallRowAction::Dismiss => ("Dismiss", "Dismiss".to_string()),
+                CallRowAction::Transfer => unreachable!(),
+            };
+            let bid = format!("row-{idx}-{}", label.to_lowercase().replace(' ', "-"));
+            let mut b = Button::new(ElementId::Name(bid.into())).label(label).xsmall().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| match a {
+                CallRowAction::Answer => intents::submit(cx, move |s| { let _ = s.answer(id); }),
+                CallRowAction::Decline | CallRowAction::HangUp => intents::submit(cx, move |s| { let _ = s.hang_up(id); }),
+                CallRowAction::SwitchTo => intents::submit(cx, move |s| { let _ = s.switch_to(id); }),
+                CallRowAction::Hold => intents::submit(cx, move |s| { let _ = s.hold(id); }),
+                CallRowAction::Dismiss => intents::submit(cx, move |s| s.dismiss_call(id)),
+                CallRowAction::Transfer => {}
+            }));
+            b = match a {
+                CallRowAction::HangUp | CallRowAction::Decline => b.danger(),
+                CallRowAction::Answer => b.success(),
+                _ if r.prominent == Some(a) => b.primary(),
+                _ => b,
+            };
+            actions = actions.child(b);
+        }
+        let mut top = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(space::S2))
+            .child(div().flex_1().min_w_0().child(text(typography::BODY, name.clone()).overflow_hidden().text_ellipsis()))
+            .child(state_pill(ElementId::Name(format!("row-{idx}-state").into()), &r.state, cx));
+        if r.shows_duration {
+            if let Some(d) = view_model::duration_text(c, now) {
+                top = top.child(caption(d, cx));
+            }
+        }
+        div()
+            .id(ElementId::Name(format!("call-row-{idx}").into()))
+            .role(Role::Group)
+            .aria_label(format!("Call with {name}, {}", r.state.text))
+            .flex()
+            .flex_col()
+            .gap(px(space::S1))
+            .p(px(space::S3))
+            .rounded(px(radius::LG))
+            .bg(tokens(color::SURFACE, cx))
+            .border_1()
+            .border_color(if c.state == dringg_app_core::domain::CallState::Incoming { tokens(color::STATE_INCOMING, cx) } else { cx.theme().border })
+            .child(top)
+            .child(div().flex().flex_row().justify_end().child(actions))
+            .test_support()
+            .into_any_element()
+    }
+}
+
+impl Render for CallsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = self.model.read(cx).state.clone();
+        let rows = call_list::rows(&s);
+        if rows.is_empty() {
+            return div()
+                .id("calls-empty")
+                .role(Role::Status)
+                .aria_label("No calls")
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(space::S2))
+                .p(px(space::S6))
+                .child(Icon::from(IconName::Phone).size(px(28.)).text_color(tokens(color::TEXT_SECONDARY, cx)))
+                .child(text(typography::TITLE, "No calls"))
+                .child(caption("Calls appear here.", cx))
+                .test_support()
+                .into_any_element();
+        }
+        let expanded = call_list::expanded_call_id(&s);
+        let mut col = div().id("calls-view").flex().flex_col().gap(px(space::S2)).p(px(space::S3));
+        if let Some(h) = call_list::nothing_on_speaker_hint(&s) {
+            col = col.child(widgets::notice_line("speaker-hint", color::TEXT_SECONDARY, IconName::VolumeX, h, Role::Status, cx));
+        }
+        for (i, r) in rows.iter().enumerate() {
+            let Some(c) = s.calls.get(&r.id) else { continue };
+            col = col.child(if Some(r.id) == expanded { self.card(c, window, cx) } else { self.row(r, c, i, cx) });
+        }
+        if s.live_calls().len() >= MAX_CALLS {
+            col = col.child(caption(format!("Maximum of {MAX_CALLS} calls. End one to place or answer another."), cx));
+        }
+        col.into_any_element()
+    }
+}

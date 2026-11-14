@@ -485,6 +485,22 @@
     "R20 allocation-failure injection not done"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "GPUI-006b",
+   "by": "opus",
+   "validated": "orchestrator: apps/desktop workspace cargo test 264/264 (228 logic, 11 adapter, 10 UI unit, 14 headless GPUI with simulated clicks/typing/accessibility assertions, 1 live-skip), clippy clean. Orchestrator renamed the data folder to DringgPhoneDesktop[.suffix]: the logic crate had derived 'DringgPhone'/'DringgPhone.dev', the macOS Swift app's own folders (the UI agent caught it and had namespaced macOS; nothing was written there).",
+   "not_verified": [
+    "everything visual (window was hidden in the agent's runs)",
+    "live adapter test and autopilot run were the agent's",
+    "Linux build of the UI crate",
+    "all of Windows",
+    "any screen reader; GPUI has no live-region API so incoming-call announcements are not guaranteed"
+   ],
+   "owner_decisions": [
+    "approve crates: windows-sys (already in lock), tray-icon, ksni, notify-rust (already in lock), auto-launch"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

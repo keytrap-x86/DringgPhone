@@ -1,29 +1,121 @@
 # Dringg desktop softphone (Windows + Linux, Rust + GPUI)
 
-Foundation of the one Rust desktop app decided in
-`docs/architecture/decisions/0011-desktop-ui-native-shell-evaluation.md`. This workspace holds everything that is **not**
-pixels: state, logic and presentation decisions, ported from the macOS reference app (`apps/macos`, Swift/SwiftUI) together
-with its tests. The GPUI layer (a later task) only renders display models and forwards intents.
-
-Build and test (output goes to the git-ignored `build/desktop/`, see `.cargo/config.toml`):
-
-```sh
-export PATH=/opt/homebrew/opt/rustup/bin:$PATH
-cd apps/desktop
-cargo test --offline
-cargo clippy --offline --all-targets --all-features -- -D warnings
-```
-
-No third-party crates are used (standard library only; `Cargo.lock` lists only the crate itself).
+The one Rust desktop app decided in `docs/architecture/decisions/0011-desktop-ui-native-shell-evaluation.md`:
+`dringg-app-core` (state, logic, presentation; no GUI), `dringg-app-engine` (the core engine behind the core crate's
+`EngineClient`) and `dringg-app-ui` (GPUI + gpui-component views and the `dringg-desktop` binary). Patterns for later
+tasks: [`crates/dringg-app-ui/ARCHITECTURE.md`](crates/dringg-app-ui/ARCHITECTURE.md).
 
 ## Crate map
 
 ```
 apps/desktop/
-  crates/dringg-app-core/     GUI-independent library, #![forbid(unsafe_code)]            (exists)
-  crates/dringg-app-engine/   adapter: EngineClient over the `dringg` binding crate        (later task, not created)
-  crates/dringg-app-ui/       GPUI views, theme generated from `design`, OS adapters      (later task, not created)
+  crates/dringg-app-core/     GUI-independent library, #![forbid(unsafe_code)], std only
+  crates/dringg-app-engine/   adapter: EngineClient over `dringg` (bindings/rust), engine setup, event thread, std only
+  crates/dringg-app-ui/       GPUI views (main window, settings window), theme from design tokens, OS adapters,
+                              binary `dringg-desktop`; third-party: GPUI Kit 0.9.1 (+ futures), see below
 ```
+
+| Crate | Modules |
+|---|---|
+| `dringg-app-engine` | `map` (binding <-> domain types, every event), `CoreEngine` (`EngineClient`), `create_engine` (TLS + system trust, fallback WITHOUT TLS with the reason, never skip-verify; database at `AppIdentity::database_path`, fallback without database; DNS: none on macOS/Linux, Windows = documented UNVERIFIED stub returning none), `EventPump` (dedicated thread -> `Store::apply_event`), `DeferredEngine` (window first, engine later) |
+| `dringg-app-ui` | `app` (bootstrap, `DringgApp` global, actions/shortcuts, windows, `intents` = serial job queue, `model::AppModel` = store snapshot on the UI thread, `identity`, `startup`), `theme`, `main_window`, `dial`, `calls`, `settings/{general,accounts,audio}`, `widgets`, `view_model`, `platform/{prefs_file,secret_store,ids,dirs}`, `autopilot` |
+
+## Build, test, run
+
+Output goes to the git-ignored `build/desktop/` (`.cargo/config.toml`). **Always `--offline`.**
+
+```sh
+export PATH=/opt/homebrew/opt/rustup/bin:$PATH
+cd apps/desktop
+cargo test --offline                                   # core + adapter + headless GPUI UI tests (no network, no window)
+cargo clippy --offline --all-targets -- -D warnings
+cargo build --offline --release                        # build/desktop/release/dringg-desktop
+```
+
+**Core library.** `dringg` links one archive `libDringgCore.a`. `.cargo/config.toml` points `DRINGG_CORE_LIB_DIR` at
+`build/desktop/core-macos-aarch64` (an already set variable wins). On macOS it was built like
+`scripts/build-core-apple.sh` but only into `build/desktop/`: `cmake -S . -B build/desktop/core-build
+-DCMAKE_BUILD_TYPE=Release -DDRINGG_BUILD_TESTS=OFF -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0`,
+`cmake --build build/desktop/core-build --target dringg_core`, then `libtool -static` of `libdringg_core.a`,
+`third_party/install/darwin-arm64/lib/lib*.a`, Homebrew `libssl.a libcrypto.a libopus.a` into
+`build/desktop/core-macos-aarch64/libDringgCore.a`. **Linux**: build the archive as in `bindings/rust/README.md` and
+set `DRINGG_CORE_LIB_DIR`; GPUI needs `libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libvulkan-dev
+libfontconfig-dev libzstd-dev` (the trial's container list, apps/gpui-spike/README.md). Not re-run for this crate.
+
+**Run.** `build/desktop/release/dringg-desktop [--null-audio] [--trace] [--exit-after <s>] [--watchdog <s>]`.
+
+| Setting | Effect |
+|---|---|
+| application id | debug build: `org.dringg.phone.desktop.dev`; release: `org.dringg.phone.desktop`; `DRINGG_APP_ID` overrides (blank = `…unbundled`, never production) |
+| data + preferences | Linux `$XDG_DATA_HOME`/`$XDG_CONFIG_HOME` (or `~/.local/share`, `~/.config`), Windows `%LOCALAPPDATA%`/`%APPDATA%`, **macOS (dev only) `~/Library/Application Support/DringgDesktop/`**, each + the identity's folder (`DringgPhone`, `DringgPhone.dev`); `DRINGG_DATA_DIR` overrides the base |
+| preferences | `<identity folder>/preferences.txt`: versioned `key=value` text file (std only), atomic replace, mode 0600 |
+| passwords | GPUI's credential API (Keychain / Credential Manager / Secret Service), item `<app id>.sip/<account uuid>` |
+| `--null-audio` / `DRINGG_NULL_AUDIO=1` | the core never opens a sound device or the microphone (no OS permission prompt) |
+
+**Live checks** (shared Asterisk, account 1003, under the shared lock, null audio, dev id):
+
+```sh
+set -a; . infrastructure/sip-test-server/test-accounts.env; set +a
+DRINGG_IT_SERVER=127.0.0.1:5060 lockf <lock> cargo test --offline -p dringg-app-engine --test live -- --nocapture
+DRINGG_IT_SERVER=127.0.0.1:5060 DRINGG_APP_ID=org.dringg.phone.desktop.dev DRINGG_DATA_DIR=$PWD/build/desktop/autopilot-data \
+  lockf <lock> build/desktop/release/dringg-desktop --autopilot 600 --trace     # exits 0/1, 15 s watchdog
+```
+
+The autopilot clicks the real controls through GPUI (`Window::dispatch_event` at their painted bounds), types into the
+real inputs, adds 1003 (SRTP mandatory + opt-in), waits Registered, dials 600, requires Active + media + SRTP + RTP in
+both directions, hangs up, deletes the account in Settings (database row + credential item) and quits.
+
+## What works (this slice)
+
+Main window (360x600, min 320x480, "Dringg Phone"): account status (pill + registration notice with Edit…/Try again),
+global error banner, incoming-call banner (Answer/Decline, focus on the banner), tabs Dial / Calls + Settings button,
+status bar (engine state, storage issue). Dial: field (Enter calls, paste sanitising), 12-key pad with letters, account
+selector with several registered accounts, Call with its visible disabled reason, DTMF mode "Send tones / Dial a new
+call", empty state "Add account…" -> Settings ▸ Accounts. Calls: focused card (state badge, duration ticking once a
+second only while needed, SRTP lock/"Not encrypted" only when active, codec, audio notice, Mute/Hold/Keypad/Hang up),
+other calls as rows (Switch/Hold/Hang up/Answer/Decline), "not on speaker" hint, ended reason then 3 s dismissal (failures
+stay). Settings window (one instance, Mod+,): General (System/Light/Dark, live), Accounts (list, enable switch, add/edit
+form with the core rules, delete with confirmation, Escape closes), Audio (microphone/speaker from the engine list,
+"System default", saved by name). Shortcuts Mod+1/Mod+2/Mod+,/Mod+L/Mod+Q; digits/*/# outside text fields -> tones
+(or the dial field). AccessKit enabled; roles/names on every control and status.
+
+## Deferred (later tasks; nothing of it is shown in the UI)
+
+History tab, transfer UI, notifications, tray / close-to-tray, autostart, URL handlers (`sip:`/`tel:`), single instance,
+packaging/signing, network-change monitor (`NetworkPathSource` adapter), audio hot-plug source, microphone permission
+probes, long-press 0 for "+" on the pad (type "+" instead), window size/position memory.
+
+## Windows (UNVERIFIED: nothing was built or run on Windows)
+
+- MSVC toolchain + Windows SDK including **`fxc.exe`** (GPUI's DirectX shaders, `GPUI_FXC_PATH`), CMake; stable Rust msvc.
+- The core built with MSVC into `DringgCore.lib` (`DRINGG_CORE_LIB_DIR`), see `bindings/rust/README.md` "UNVERIFIED on Windows".
+- **DNS servers must be supplied**: the core cannot discover them on Windows; `dringg_app_engine::dns` is a stub returning
+  none until a Windows API crate is approved (`GetAdaptersAddresses`).
+- **TLS**: the core has no Windows system trust store yet: `TlsTrustMode::System` fails, the app then runs without TLS and
+  shows the reason (needs `FileOnly` + a CA file until the core loads the Windows store).
+- The database exclusive lock is not enforced on Windows (two instances could open one database; no single instance yet).
+- Data under `%LOCALAPPDATA%`, preferences under `%APPDATA%` (0600 does not apply: ACLs), credentials in Credential Manager.
+
+## Crates requested for approval (not added; traits/stubs exist)
+
+| Crate | Licence | Purpose |
+|---|---|---|
+| `windows-sys` 0.61 (already in the lock for Windows targets via GPUI) | MIT OR Apache-2.0 | DNS server discovery (`GetAdaptersAddresses`), later network-change (`NotifyIpInterfaceChange`) and single-instance mutex |
+| `tray-icon` 0.26 (ADR 0011) | MIT OR Apache-2.0 | tray icon + menu on Windows/Linux (GPUI has none) |
+| `ksni` 0.3 | Unlicense | StatusNotifierItem tray on Linux without GTK |
+| `notify-rust` 4.19 (already in the lock for Linux via GPUI; not used directly) | MIT OR Apache-2.0 | Linux notifications with actions (if GPUI's `SystemNotification` proves insufficient) |
+| `auto-launch` 0.5 | MIT | launch at login (HKCU Run / XDG autostart) |
+
+## app-core / binding friction (described, not edited)
+
+- `AppIdentity::data_folder_name` = `DringgPhone`/`DringgPhone.dev` equals the macOS Swift app's folders; harmless on
+  Windows/Linux, but on a Mac it would open the Swift app's database. The GUI namespaces the base on macOS
+  (`DringgDesktop/`); proposal: `DringgPhoneDesktop[.suffix]`.
+- Missing in `presentation`: engine status line, per-profile account status (pill + notice), incoming banner, "Calls (n)",
+  duration-ticker predicate (now in `dringg-app-ui/src/view_model.rs`); `intents::store::account_title_in` is not exported.
+- `DialPadModel` keeps `placing`/`error` private and blocks inside `call`/`press` (needs a worker + snapshot); a
+  split "decide" / "apply result" API would remove the mutex. `CallCardPresentation::remote_name` is not sanitised.
+- Binding: fine as is; `Engine::with_channel` + a thread was all that was needed.
 
 `dringg-app-core` modules (they mirror the Swift folders):
 
@@ -61,7 +153,7 @@ GUI ──► intents (Store methods, *Model structs) ──► EngineClient (bl
 - Every remote-controlled string (display names, URIs, SIP reasons, device names, core messages) passes through
   `presentation::text::sanitize` before it reaches a screen or notification.
 
-## How the later crates plug in
+## How the crates plug in (as designed for the core crate)
 
 **`crates/dringg-app-engine`** (adapter, depends on `dringg` from `bindings/rust` and on this crate):
 implements `EngineClient` over `dringg::Engine`, maps the binding's error to `EngineError { kind, status, message }` and
@@ -143,6 +235,6 @@ production id deliberately differs from the macOS Swift app's `org.dringg.phone`
 | Design tokens + colours + contrast tests | `design` | ported |
 | `DesignGallery`, SwiftUI components/views | – | not applicable (GPUI crate) |
 | `LevelMeter` maths | `design::level` | ported (no UI consumer yet) |
-| `EngineSetup` (TLS system trust, fallback without TLS, database path) | – | deferred to `dringg-app-engine` (needs the binding); `AppIdentity::database_path` is here |
+| `EngineSetup` (TLS system trust, fallback without TLS, database path) | `dringg-app-engine::create_engine` | ported (GPUI-006b) |
 | Persistence/TLS status types | `domain::{PersistenceStatus, TlsStatus}` | ported |
-| `CoreDatabaseTests`, `LiveTests` | – | not applicable here (need the real core / server; belong to the adapter crate) |
+| `CoreDatabaseTests`, `LiveTests` | `dringg-app-engine/tests/live.rs` | live store + core test (account 1003, SRTP, hold, DTMF, history, saved account) |

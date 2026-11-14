@@ -41,14 +41,14 @@ impl AppIdentity {
         self.app_id == Self::PRODUCTION
     }
 
-    /// `DringgPhone` for production, otherwise `DringgPhone.<suffix>` (`DringgPhone.dev`).
+    /// `DringgPhoneDesktop` for production, otherwise `DringgPhoneDesktop.<suffix>` (`DringgPhoneDesktop.dev`).
     pub fn data_folder_name(&self) -> String {
         if self.is_production() {
-            return "DringgPhone".to_string();
+            return "DringgPhoneDesktop".to_string();
         }
         match self.app_id.strip_prefix(&format!("{}.", Self::PRODUCTION)) {
-            Some(suffix) if !suffix.is_empty() => format!("DringgPhone.{suffix}"),
-            _ => format!("DringgPhone.{}", self.app_id),
+            Some(suffix) if !suffix.is_empty() => format!("DringgPhoneDesktop.{suffix}"),
+            _ => format!("DringgPhoneDesktop.{}", self.app_id),
         }
     }
 
@@ -95,18 +95,18 @@ mod tests {
         assert_eq!(AppIdentity::default(), id);
         assert_eq!(id.app_id(), "org.dringg.phone.desktop");
         assert_eq!(id.credential_service(), "org.dringg.phone.desktop.sip");
-        assert_eq!(id.data_folder_name(), "DringgPhone");
+        assert_eq!(id.data_folder_name(), "DringgPhoneDesktop");
         assert_eq!(id.log_subsystem(), "org.dringg.phone.desktop");
         let base = Path::new("/tmp/base");
-        assert_eq!(id.data_directory(base), Path::new("/tmp/base/DringgPhone"));
-        assert_eq!(id.database_path(base), Path::new("/tmp/base/DringgPhone/dringg.sqlite"));
+        assert_eq!(id.data_directory(base), Path::new("/tmp/base/DringgPhoneDesktop"));
+        assert_eq!(id.database_path(base), Path::new("/tmp/base/DringgPhoneDesktop/dringg.sqlite"));
     }
 
     #[test]
     fn dev_identity_is_disjoint_from_production() {
         let prod = AppIdentity::production();
         let dev = AppIdentity::new(Some("org.dringg.phone.desktop.dev"));
-        assert_eq!(dev.data_folder_name(), "DringgPhone.dev");
+        assert_eq!(dev.data_folder_name(), "DringgPhoneDesktop.dev");
         assert_eq!(dev.credential_service(), "org.dringg.phone.desktop.dev.sip");
         assert_ne!(dev.credential_service(), prod.credential_service());
         assert_ne!(dev.data_folder_name(), prod.data_folder_name());
@@ -114,7 +114,7 @@ mod tests {
         let base = Path::new("/tmp/base");
         assert!(!dev.data_directory(base).starts_with(prod.data_directory(base)), "not nested inside production data");
         assert_ne!(dev.database_path(base), prod.database_path(base));
-        assert_eq!(dev.database_path(base), Path::new("/tmp/base/DringgPhone.dev/dringg.sqlite"));
+        assert_eq!(dev.database_path(base), Path::new("/tmp/base/DringgPhoneDesktop.dev/dringg.sqlite"));
     }
 
     #[test]

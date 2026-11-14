@@ -2,6 +2,8 @@
 // rule 1): every member function must run on the engine thread.
 #pragma once
 
+#include "retry_policy.hpp"
+
 #include <dringg/dringg.h>
 
 #include <chrono>
@@ -9,6 +11,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <random>
 #include <string>
 
 namespace pj {
@@ -24,6 +27,10 @@ class SipAccount;
 // accounts PJSUA creates per transport, so fewer may fit; see add().
 inline constexpr std::size_t kMaxAccounts = 16;
 inline constexpr std::size_t kMaxFieldLength = 255;
+// UDP keep-alive (CRLF to the registrar after a successful registration;
+// PJSUA2 natConfig.udpKaIntervalSec). sip-engine.md S-3. TCP/TLS keep-alive is
+// transport-wide and set by the engine (kTcpKeepAliveSec in engine.cpp).
+inline constexpr unsigned kUdpKeepAliveSec = 15;
 
 // Validates `c` (string syntax, lengths, enum ranges). On failure sets the
 // last error detail and returns DG_ERR_INVALID_ARG. Pure: no engine needed.
@@ -50,6 +57,11 @@ public:
     // Called (on the engine thread) at the start of remove(), while the
     // pj::Account still exists, so calls on it can be ended first.
     using RemovalHandler = std::function<void(dg_account_id)>;
+    // Called (on the engine thread, possibly inside a PJSUA callback) when an
+    // account's network-change registration has an outcome (or the account
+    // does not register), with its PJSUA account id: its calls may now be
+    // re-INVITEd. See Engine network-change recovery.
+    using RecoveryHandler = std::function<void(int pjsua_account_id)>;
 
     explicit AccountManager(Engine& engine);
     ~AccountManager();
@@ -71,9 +83,28 @@ public:
     // Without a handler, incoming calls are rejected with 486.
     void set_incoming_call_handler(IncomingCallHandler handler);
     void set_removal_handler(RemovalHandler handler);
+    void set_recovery_handler(RecoveryHandler handler);
 
-    // Shutdown support. Unregisters every registered/registering account and
-    // pumps libHandleEvents until all settled or `max_wait` elapsed.
+    // ---- Network change (dg_engine_handle_network_change, engine.cpp) ----
+    // Before Endpoint::handleIpChange: cancels every pending retry, resets
+    // every back-off, and marks registrations PJSUA starts from now on as
+    // network-change re-registrations (IN_PROGRESS "re-registering after
+    // network change"). Transport disconnects are expected meanwhile.
+    void begin_network_change();
+    // After handleIpChange settled: every account that wants registration and
+    // that PJSUA did not re-register is registered now; accounts that do not
+    // register report their recovery outcome at once (RecoveryHandler).
+    void finish_network_change();
+
+    // A connection-oriented transport (TCP/TLS) was disconnected (engine
+    // transport-state hook, engine thread, inside PJSIP's transport callback).
+    // A REGISTERED account whose registration used it reports FAILED (0,
+    // "connection to the registrar lost") and the retry policy takes over.
+    void on_transport_disconnected(const void* transport);
+
+    // Shutdown support. Cancels every pending retry (none is started any
+    // more), unregisters every registered/registering account and pumps
+    // libHandleEvents until all settled or `max_wait` elapsed.
     void unregister_all(std::chrono::milliseconds max_wait);
     // Removes every account (emitting final NONE events). Idempotent.
     void destroy_all() noexcept;
@@ -81,6 +112,8 @@ public:
 private:
     friend class SipAccount;
     const IncomingCallHandler& incoming_handler() const { return incoming_handler_; }
+    double unit_random();  // uniform [0, 1) for retry jitter
+    void notify_recovered(int pjsua_account_id);
 
     Engine& engine_;
     std::map<dg_account_id, std::unique_ptr<SipAccount>> accounts_;
@@ -89,6 +122,10 @@ private:
     dg_account_id next_id_ = 1;
     IncomingCallHandler incoming_handler_;
     RemovalHandler removal_handler_;
+    RecoveryHandler recovery_handler_;
+    bool in_network_change_ = false;  // between begin_ and finish_network_change
+    bool shutting_down_ = false;      // unregister_all() ran: no retries any more
+    std::mt19937 rng_{std::random_device{}()};
 };
 
 } // namespace dringg

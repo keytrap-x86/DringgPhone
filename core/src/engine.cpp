@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <stdexcept>
 
 namespace dringg {
@@ -30,6 +31,35 @@ constexpr bool kDisableVad = true;
 constexpr unsigned kHostsTtlSec = 300;
 constexpr auto kHostsRefresh = std::chrono::seconds(60);
 
+// Keep-alive on connection-oriented transports (sip-engine.md S-3,
+// FR-NET-012): PJSIP sends CRLFCRLF on every idle TCP/TLS connection at this
+// interval (pjsip_cfg()->tcp/tls.keep_alive_interval; PJSIP's default is 90).
+// UDP: per account, kUdpKeepAliveSec (account_manager.hpp).
+constexpr long kTcpKeepAliveSec = 30;
+constexpr long kTlsKeepAliveSec = 30;
+
+// Network change (sip-engine.md section 8). A burst of
+// dg_engine_handle_network_change calls (interfaces flapping, several OS
+// notifications per change) within this window yields ONE recovery.
+constexpr auto kNetworkChangeDebounce = std::chrono::milliseconds(500);
+// handleIpChange -> registration of the accounts PJSUA did not re-register.
+// Covers PJSUA's delayed listener restart (PJSUA_TRANSPORT_RESTART_DELAY_TIME,
+// 10 ms), after which PJSUA re-registers asynchronously.
+constexpr auto kIpChangeSettle = std::chrono::milliseconds(200);
+// Media guard: a call whose media flowed before the network change and that
+// receives no RTP packet within this time after its recovery re-INVITE is
+// ended (DG_CALL_ENDED 408, kMediaLostReason). Only after a network change and
+// never for held calls (they legitimately receive no RTP).
+constexpr auto kRecoveryMediaTimeout = std::chrono::seconds(15);
+constexpr auto kMediaWatchPoll = std::chrono::milliseconds(250);
+constexpr const char* kMediaLostReason = "no media after network change";
+// Recovery re-INVITE: new media transport (new local address), new Contact
+// and Via (S-7: no ICE restart, ICE is not enabled; see sip-engine.md).
+constexpr unsigned kRecoveryReinviteFlags = PJSUA_CALL_REINIT_MEDIA | PJSUA_CALL_UPDATE_CONTACT | PJSUA_CALL_UPDATE_VIA;
+
+std::mutex g_timings_mutex;
+std::optional<Engine::RecoveryTimings> g_test_timings;  // guarded by g_timings_mutex
+
 thread_local Engine* t_current_engine = nullptr;
 
 // Guard for REVIEW-001's "0.0.0.0" residual (CORE-014). A host name that
@@ -41,10 +71,17 @@ thread_local Engine* t_current_engine = nullptr;
 // replaced by 0.0.0.0:0. It must be installed after the last
 // pjsua_transport_create (which re-wraps the callback; transports are only
 // created in init_endpoint). Engine thread only; one engine per process.
+// It is installed for every engine (not only with TLS): it also reports TCP/TLS
+// disconnects to the account manager (CORE-036).
 pjsip_tp_state_callback g_next_tp_state_cb = nullptr;
 
 void guarded_tp_state_cb(pjsip_transport* tp, pjsip_transport_state state, const pjsip_transport_state_info* info) {
     if (!g_next_tp_state_cb) return;
+    // CORE-036: a registration over a TCP/TLS connection is gone with it.
+    // Noted before PJSUA releases the transport from the registration.
+    if (tp && state == PJSIP_TP_STATE_DISCONNECTED && (tp->flag & PJSIP_TRANSPORT_DATAGRAM) == 0) {
+        if (Engine* engine = Engine::current()) engine->on_transport_disconnected(tp);
+    }
     if (tp && info && info->ext_info && pj_ansi_stricmp(tp->type_name, "tls") == 0) {
         const auto* tls = static_cast<const pjsip_tls_state_info*>(info->ext_info);
         if (tls->ssl_sock_info) {
@@ -283,6 +320,17 @@ void Engine::init_endpoint() {
     pj_log_set_level(pj_level);
     pj_log_set_log_func(&log::pj_log_func);
 
+    // PJSIP process globals this engine changes (keep-alive below; PJSUA's
+    // handleIpChange sets keep_inv_after_tsx_timeout for ~32 s): restored by
+    // shutdown_endpoint.
+    SavedPjsipGlobals saved;
+    saved.keep_inv_after_tsx_timeout = pjsip_cfg()->endpt.keep_inv_after_tsx_timeout;
+    saved.tcp_keep_alive_interval = pjsip_cfg()->tcp.keep_alive_interval;
+    saved.tls_keep_alive_interval = pjsip_cfg()->tls.keep_alive_interval;
+    saved_globals_ = saved;
+    pjsip_cfg()->tcp.keep_alive_interval = kTcpKeepAliveSec;  // read by every TCP/TLS keep-alive timer
+    pjsip_cfg()->tls.keep_alive_interval = kTlsKeepAliveSec;
+
     endpoint_ = std::make_unique<pj::Endpoint>();
     endpoint_->libCreate();  // pj_init registers this thread as PJLIB's main thread
 
@@ -353,11 +401,17 @@ void Engine::init_endpoint() {
         pj::TransportId tls_id = endpoint_->transportCreate(PJSIP_TRANSPORT_TLS, tls);
         tls_transport_id_ = tls_id;
         listening += ", " + describe(*endpoint_, tls_id, "tls");
-        install_tp_state_guard();  // after the last transportCreate
     }
+    install_tp_state_guard();  // after the last transportCreate
 
     endpoint_->libStart();
     accounts_ = std::make_unique<AccountManager>(*this);
+    // An account's network-change registration has an outcome: re-INVITE its
+    // calls from the command loop (never inside the PJSUA callback that
+    // reported it, as PJSUA itself defers this).
+    accounts_->set_recovery_handler([this](int pjsua_account_id) {
+        post_task([this, pjsua_account_id] { recover_calls(pjsua_account_id); });
+    });
     calls_ = std::make_unique<CallManager>(*this);
     audio_devices_ = std::make_unique<AudioDevices>(*this);
     log::info("engine started (" + listening + ")");
@@ -480,6 +534,8 @@ void Engine::poll_loop() {
             }
         }
         if (stop_requested_) break;
+        network_poll(std::chrono::steady_clock::now());
+        after_poll_slice();
         try {
             endpoint_->libHandleEvents(kPollSliceMs);
         } catch (...) {
@@ -489,6 +545,192 @@ void Engine::poll_loop() {
         }
         after_poll_slice();
     }
+}
+
+// ---- Network change (CORE-036) ------------------------------------------------
+//
+// Sequence (sip-engine.md section 8):
+//  0. dg_engine_handle_network_change -> request_network_change(): opens a
+//     kNetworkChangeDebounce window (further requests are merged into it).
+//  1. run_network_change(): refresh DNS servers; every account cancels its
+//     pending retry and resets its back-off; Endpoint::handleIpChange with
+//     restartListener (UDP socket re-created, bound address re-published),
+//     shutdownTransport (every TCP/TLS connection closed) -- PJSUA then
+//     re-registers the accounts it considers registered or temporarily failed
+//     (IN_PROGRESS "re-registering after network change").
+//  2. finish_network_change() kIpChangeSettle later: every account that wants
+//     registration and that PJSUA skipped (permanent failure, never
+//     registered) registers now.
+//  3. Once an account's registration has an outcome (or at once when it does
+//     not register), recover_calls(): every CONFIRMED call of it gets a
+//     re-INVITE (kRecoveryReinviteFlags; a held call keeps its hold SDP).
+//  4. Media guard (check_media_watch): a re-INVITEd call whose media flowed
+//     and that receives no RTP within kRecoveryMediaTimeout is ended.
+
+Engine::RecoveryTimings Engine::default_recovery_timings() {
+    return RecoveryTimings{kNetworkChangeDebounce, kIpChangeSettle,
+                           std::chrono::duration_cast<std::chrono::milliseconds>(kRecoveryMediaTimeout)};
+}
+
+void Engine::set_recovery_timings_for_testing(std::optional<RecoveryTimings> timings) {
+    std::lock_guard<std::mutex> lock(g_timings_mutex);
+    g_test_timings = timings;
+}
+
+void Engine::request_network_change() {
+    DG_ASSERT_ENGINE_THREAD();
+    if (network_change_due_) {
+        log::debug("network change: merged into the pending recovery");
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_timings_mutex);
+        recovery_timings_ = g_test_timings.value_or(default_recovery_timings());
+    }
+    network_change_due_ = std::chrono::steady_clock::now() + recovery_timings_.debounce;
+    log::info("network change: recovery in " + std::to_string(recovery_timings_.debounce.count()) + " ms");
+}
+
+void Engine::on_transport_disconnected(const void* transport) {
+    DG_ASSERT_ENGINE_THREAD();
+    if (accounts_) accounts_->on_transport_disconnected(transport);
+}
+
+void Engine::network_poll(std::chrono::steady_clock::time_point now) {
+    try {
+        if (network_settle_due_ && now >= *network_settle_due_) finish_network_change();
+        if (network_change_due_ && now >= *network_change_due_) {
+            network_change_due_.reset();
+            run_network_change();
+        }
+        if (!media_watch_.empty() && now >= media_watch_next_) check_media_watch(now);
+    } catch (...) {
+        std::string message;
+        map_exception(std::current_exception(), message);
+        log::error("network change recovery failed: " + message);
+    }
+}
+
+void Engine::run_network_change() {
+    DG_ASSERT_ENGINE_THREAD();
+    if (network_settle_due_) finish_network_change();  // the previous one, first
+    ++network_recoveries_;
+    log::info("network change: refreshing DNS, restarting transports, re-registering");
+    try {
+        refresh_dns();  // before re-registering, so the new registrations use the new resolvers
+    } catch (const std::exception& ex) {
+        log::error(std::string("network change: DNS refresh failed: ") + ex.what());
+    }
+    accounts_->begin_network_change();
+    pj::IpChangeParam param;
+    param.restartListener = true;                            // re-create the UDP socket, re-publish its address
+    param.restartLisDelay = PJSUA_TRANSPORT_RESTART_DELAY_TIME;  // one retry of a failed listener restart
+    param.shutdownTransport = true;                          // close every TCP/TLS connection
+    try {
+        endpoint_->handleIpChange(param);
+    } catch (const pj::Error& e) {
+        log::error("network change: handleIpChange failed: " + e.reason);
+    }
+    network_settle_due_ = std::chrono::steady_clock::now() + recovery_timings_.settle;
+}
+
+void Engine::finish_network_change() {
+    DG_ASSERT_ENGINE_THREAD();
+    network_settle_due_.reset();
+    accounts_->finish_network_change();
+}
+
+namespace {
+int audio_index(const pjsua_call_info& ci) {
+    for (unsigned i = 0; i < ci.media_cnt; ++i) {
+        if (ci.media[i].type == PJMEDIA_TYPE_AUDIO) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+bool rtp_received(int slot, int med_idx, uint64_t& out) {
+    pjsua_stream_stat stat;
+    if (med_idx < 0 || pjsua_call_get_stream_stat(slot, static_cast<unsigned>(med_idx), &stat) != PJ_SUCCESS) {
+        return false;
+    }
+    out = stat.rtcp.rx.pkt;
+    return true;
+}
+} // namespace
+
+void Engine::recover_calls(int pjsua_account_id) {
+    DG_ASSERT_ENGINE_THREAD();
+    if (!calls_ || pjsua_get_state() != PJSUA_STATE_RUNNING) return;
+    pjsua_call_id ids[PJSUA_MAX_CALLS];
+    unsigned count = PJSUA_MAX_CALLS;
+    if (pjsua_enum_calls(ids, &count) != PJ_SUCCESS) return;
+    const auto now = std::chrono::steady_clock::now();
+    for (unsigned i = 0; i < count; ++i) {
+        pjsua_call_info ci;
+        if (pjsua_call_get_info(ids[i], &ci) != PJ_SUCCESS) continue;
+        // Calls still being set up are left to their own transactions.
+        if (ci.acc_id != pjsua_account_id || ci.state != PJSIP_INV_STATE_CONFIRMED) continue;
+        const int med = audio_index(ci);
+        const bool flowing = med >= 0 && ci.media[med].status == PJSUA_CALL_MEDIA_ACTIVE;
+        uint64_t rx = 0;
+        rtp_received(ids[i], med, rx);
+        pjsua_call_setting opt = ci.setting;
+        opt.flag = kRecoveryReinviteFlags;
+        const pj_status_t st = pjsua_call_reinvite2(ids[i], &opt, nullptr);
+        if (st == PJ_SUCCESS) {
+            log::info("network change: re-INVITE sent for PJSUA call " + std::to_string(ids[i]));
+        } else {
+            log::warn("network change: re-INVITE for PJSUA call " + std::to_string(ids[i]) +
+                      " not sent (pj_status " + std::to_string(st) + ")");
+        }
+        if (!flowing) continue;  // held or without media: nothing to expect
+        MediaWatch w;
+        w.slot = ids[i];
+        w.sip_call_id.assign(ci.call_id.ptr, static_cast<std::size_t>(ci.call_id.slen));
+        w.last_rx = rx;
+        w.deadline = now + recovery_timings_.media_timeout;
+        // One watch per call: a newer recovery replaces an older one.
+        std::erase_if(media_watch_, [&](const MediaWatch& m) { return m.slot == w.slot; });
+        media_watch_.push_back(std::move(w));
+    }
+    if (!media_watch_.empty()) media_watch_next_ = now + kMediaWatchPoll;
+}
+
+void Engine::check_media_watch(std::chrono::steady_clock::time_point now) {
+    DG_ASSERT_ENGINE_THREAD();
+    media_watch_next_ = now + kMediaWatchPoll;
+    std::vector<MediaWatch> keep;
+    for (MediaWatch& w : media_watch_) {
+        pjsua_call_info ci;
+        if (!pjsua_call_is_active(w.slot) || pjsua_call_get_info(w.slot, &ci) != PJ_SUCCESS ||
+            std::string(ci.call_id.ptr, static_cast<std::size_t>(ci.call_id.slen)) != w.sip_call_id ||
+            ci.state != PJSIP_INV_STATE_CONFIRMED) {
+            continue;  // ended (or no longer ours to judge)
+        }
+        const int med = audio_index(ci);
+        if (med >= 0 && (ci.media[med].status == PJSUA_CALL_MEDIA_LOCAL_HOLD ||
+                         ci.media[med].status == PJSUA_CALL_MEDIA_REMOTE_HOLD)) {
+            continue;  // held meanwhile: silence is legitimate
+        }
+        uint64_t rx = 0;
+        if (rtp_received(w.slot, med, rx)) {
+            if (rx > w.last_rx) {
+                log::info("network change: media of PJSUA call " + std::to_string(w.slot) + " flows again");
+                continue;
+            }
+            w.last_rx = rx;  // lower: the stream was re-created by the re-INVITE
+        }
+        if (now < w.deadline) {
+            keep.push_back(std::move(w));
+            continue;
+        }
+        log::warn("network change: no RTP on PJSUA call " + std::to_string(w.slot) + " within " +
+                  std::to_string(recovery_timings_.media_timeout.count()) + " ms of its re-INVITE; ending it");
+        if (!calls_ || !calls_->end_with_reason(w.slot, PJSIP_SC_REQUEST_TIMEOUT, kMediaLostReason)) {
+            pjsua_call_hangup(w.slot, 0, nullptr, nullptr);
+        }
+    }
+    media_watch_ = std::move(keep);
 }
 
 void Engine::run_commands() {
@@ -515,8 +757,22 @@ void Engine::after_poll_slice() noexcept {
     if (calls_) calls_->reap();
 }
 
+void Engine::restore_pjsip_globals() noexcept {
+    if (!saved_globals_) return;
+    pjsip_cfg()->endpt.keep_inv_after_tsx_timeout = saved_globals_->keep_inv_after_tsx_timeout;
+    pjsip_cfg()->tcp.keep_alive_interval = saved_globals_->tcp_keep_alive_interval;
+    pjsip_cfg()->tls.keep_alive_interval = saved_globals_->tls_keep_alive_interval;
+    saved_globals_.reset();
+}
+
 void Engine::shutdown_endpoint() noexcept {
-    if (!endpoint_) return;
+    network_change_due_.reset();
+    network_settle_due_.reset();
+    media_watch_.clear();
+    if (!endpoint_) {
+        restore_pjsip_globals();
+        return;
+    }
     try {
         if (pjsua_get_state() == PJSUA_STATE_RUNNING) {
             if (calls_) calls_->hangup_all();  // queues DG_CALL_ENDED for every core call
@@ -552,6 +808,11 @@ void Engine::shutdown_endpoint() noexcept {
     endpoint_.reset();
     persistence_.reset();  // after the last call ended (history rows) and PJSIP is gone
     g_next_tp_state_cb = nullptr;  // the transport manager is gone
+    // REVIEW-001: PJSUA's handleIpChange sets keep_inv_after_tsx_timeout and
+    // only resets it from a timer ~32 s later; that timer died with
+    // libDestroy. Without this the next engine would keep calls whose
+    // requests time out.
+    restore_pjsip_globals();
     // PJSUA's writer is gone; keep PJLIB away from the console until the next start.
     pj_log_set_log_func(&log::pj_log_func);
     pj_log_set_level(0);

@@ -136,6 +136,11 @@ public:
     // Shutdown step 2: ends anything left and deletes every pj::Call.
     void destroy_all() noexcept;
 
+    // Network-change media guard (CORE-036, engine.cpp): hangs up the live
+    // call bound to PJSUA slot `pjsua_call_id`; its ENDED event carries
+    // `sip_status` and `reason`. False if no live core call owns that slot.
+    bool end_with_reason(int pjsua_call_id, int32_t sip_status, const std::string& reason) noexcept;
+
     // Diagnostics / tests: the PJSUA slot a live call is bound to and the slot
     // its pj::Call currently addresses (PJSUA_INVALID_ID if unknown).
     int own_slot(dg_call_id id) const;

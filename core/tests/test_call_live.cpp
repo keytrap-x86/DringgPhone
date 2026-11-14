@@ -376,3 +376,50 @@ TEST_CASE("live call: reject an incoming call (603 call-back)") {
     e.destroy();
     check_states(e.log.for_call(id), DG_CALL_INCOMING, false);
 }
+
+TEST_CASE("live call: network change during an echo call (600) keeps it ACTIVE, RTP keeps flowing (CORE-036)") {
+    Live l = live_env();
+    if (!l.enabled) return;
+    LiveCalls e(l);
+    const dg_call_id id = e.call("600");
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+    e.media_active(id);
+    REQUIRE(e.wait_stats(id, [](const dg_call_stats& s) { return s.rx_packets > 100; }));
+    const size_t mark = e.log.size();
+    const uint64_t rx_before = e.stats(id).rx_packets;
+    REQUIRE(dg_engine_handle_network_change(e.h) == DG_OK);
+    // Re-registration over the restarted UDP transport, then the recovery
+    // re-INVITE (PJSUA_CALL_REINIT_MEDIA: a new media transport and stream).
+    REQUIRE(e.log.wait_for(
+        [&](const dgtest::AnyEvent& ev) {
+            return ev.type == DG_EVENT_REG_STATE && ev.account_id == e.acc && ev.reg_state == DG_REG_REGISTERED;
+        },
+        nullptr, mark, 5s));
+    // While the re-INVITE re-creates the media, dg_call_get_stats reports
+    // DG_ERR_INVALID_STATE (no media); the new stream's counters start at 0.
+    uint64_t lowest = rx_before;
+    int unavailable = 0;
+    const auto deadline = std::chrono::steady_clock::now() + 4s;
+    while (std::chrono::steady_clock::now() < deadline) {
+        dg_call_stats s{};
+        s.struct_size = sizeof(s);
+        if (dg_call_get_stats(e.h, id, &s) == DG_OK) {
+            if (s.rx_packets < lowest) lowest = s.rx_packets;
+        } else {
+            ++unavailable;
+        }
+        std::this_thread::sleep_for(20ms);
+    }
+    const uint64_t rx_later = e.stats(id).rx_packets;
+    MESSAGE("rx before " << rx_before << ", lowest after the change " << lowest << " (" << unavailable
+                         << " samples without media), 4 s later " << rx_later);
+    CHECK(lowest < rx_before);  // the counters restarted with the re-created stream ...
+    CHECK(e.wait_stats(id, [&](const dg_call_stats& s) { return s.rx_packets > rx_later + 20; }));  // ... and grow
+    const auto states = dgtest::call_states(e.log.for_call(id));
+    CHECK(states.back() == DG_CALL_ACTIVE);  // never ended
+    CHECK(dg_call_hangup(e.h, id, 0) == DG_OK);
+    const auto end = e.ended(id);
+    CHECK(end.sip_status == 200);
+    e.destroy();
+    check_states(e.log.for_call(id), DG_CALL_DIALING, true);
+}

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+<!DOCTYPE scenario SYSTEM "sipp.dtd">
+
+<!-- Registrar (UDP or TCP): every REGISTER (each Call-ID is one SIPp call) is
+     answered 200 with the contact's expiry from -key expires (default 300). -->
+<scenario name="registrar accepts every REGISTER">
+
+  <recv request="REGISTER"/>
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:];tag=reg-[call_number]
+      [last_Call-ID:]
+      [last_CSeq:]
+      [last_Contact:];expires=[expires]
+      Expires: [expires]
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+</scenario>

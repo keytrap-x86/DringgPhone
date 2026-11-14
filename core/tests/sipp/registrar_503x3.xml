@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+<!DOCTYPE scenario SYSTEM "sipp.dtd">
+
+<!-- Registrar outage: the first three REGISTERs (each a new Call-ID: PJSUA
+     creates a new registration session after every failure) get 503, every
+     later one 200 (expires 300). The counter is a SIPp global variable. -->
+<scenario name="registrar answers 503 three times, then 200">
+
+  <Global variables="seen" />
+
+  <recv request="REGISTER">
+    <action>
+      <add assign_to="seen" value="1" />
+      <test assign_to="recovered" variable="seen" compare="greater_than" value="3" />
+    </action>
+  </recv>
+
+  <nop next="ok" test="recovered" />
+
+  <send next="done">
+    <![CDATA[
+
+      SIP/2.0 503 Service Unavailable
+      [last_Via:]
+      [last_From:]
+      [last_To:];tag=reg-[call_number]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+  <label id="ok" />
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:];tag=reg-[call_number]
+      [last_Call-ID:]
+      [last_CSeq:]
+      [last_Contact:];expires=300
+      Expires: 300
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+  <label id="done" />
+
+</scenario>

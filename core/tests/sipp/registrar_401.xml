@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+<!DOCTYPE scenario SYSTEM "sipp.dtd">
+
+<!-- Registrar that never accepts the credentials (wrong password): every
+     REGISTER of the session gets 401 with a fresh nonce, as many servers do.
+     PJSIP treats a changed nonce as stale and re-sends the credentials up to
+     PJSIP_MAX_STALE_COUNT (3) times before reporting 401; the session ends
+     when no REGISTER follows within 3 s. -->
+<scenario name="registrar rejects every credential with 401">
+
+  <label id="again" />
+
+  <recv request="REGISTER" timeout="3000" ontimeout="done">
+    <action>
+      <add assign_to="round" value="1" />
+    </action>
+  </recv>
+
+  <send next="again">
+    <![CDATA[
+
+      SIP/2.0 401 Unauthorized
+      [last_Via:]
+      [last_From:]
+      [last_To:];tag=reg-[call_number]
+      [last_Call-ID:]
+      [last_CSeq:]
+      WWW-Authenticate: Digest realm="dringg.test", nonce="n-[call_number]-[$round]", algorithm=MD5, qop="auth"
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+  <label id="done" />
+
+</scenario>

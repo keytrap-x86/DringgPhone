@@ -119,6 +119,29 @@ public:
     // Engine-thread only.
     const std::vector<dns::Server>& active_dns_servers() const { return dns_active_; }
 
+    // ---- Network change (CORE-036, sip-engine.md section 8) ----
+    // dg_engine_handle_network_change. Engine-thread only. Debounced: the first
+    // request opens a window of RecoveryTimings::debounce; requests inside it
+    // are merged; at its end ONE recovery runs (refresh DNS, back-off reset,
+    // handleIpChange, re-registration, re-INVITE of the calls, media guard).
+    void request_network_change();
+    // Recoveries started so far (tests / diagnostics). Engine-thread only.
+    unsigned network_recoveries() const { return network_recoveries_; }
+
+    // Transport-state hook: a TCP/TLS transport was disconnected. Engine thread.
+    void on_transport_disconnected(const void* transport);
+
+    // Named timings of the network-change recovery (engine.cpp has the values).
+    struct RecoveryTimings {
+        std::chrono::milliseconds debounce;       // burst window, kNetworkChangeDebounce
+        std::chrono::milliseconds settle;         // handleIpChange -> finish, kIpChangeSettle
+        std::chrono::milliseconds media_timeout;  // re-INVITE -> no RTP -> call ended, kRecoveryMediaTimeout
+    };
+    static RecoveryTimings default_recovery_timings();
+    // TEST HOOK: shorter timings (nullopt restores the defaults). Read when a
+    // recovery is scheduled; set it before dg_engine_handle_network_change.
+    static void set_recovery_timings_for_testing(std::optional<RecoveryTimings> timings);
+
     // The engine whose engine thread is the calling thread, else nullptr.
     static Engine* current();
 
@@ -146,6 +169,21 @@ private:
     void install_dns(const std::vector<dns::Server>& servers);
     void install_hosts();
     void observe_event(Event event);  // call history recorder hook (post_event)
+    // Network change: phase 1 (handleIpChange), phase 2 (accounts PJSUA did
+    // not re-register), call re-INVITEs per account, media guard.
+    void run_network_change();
+    void finish_network_change();
+    void recover_calls(int pjsua_account_id);
+    void check_media_watch(std::chrono::steady_clock::time_point now);
+    void network_poll(std::chrono::steady_clock::time_point now);
+    // PJSIP globals the engine changes; restored at shutdown so the next
+    // engine in the process starts from the same values (REVIEW-001).
+    struct SavedPjsipGlobals {
+        int keep_inv_after_tsx_timeout = 0;
+        long tcp_keep_alive_interval = 0;
+        long tls_keep_alive_interval = 0;
+    };
+    void restore_pjsip_globals() noexcept;
 
     const EngineConfig config_;
     EventDispatcher events_;
@@ -164,6 +202,23 @@ private:
     int tls_transport_id_ = -1;
     std::vector<dns::Server> dns_active_;
     std::chrono::steady_clock::time_point hosts_refresh_at_{};
+    std::optional<SavedPjsipGlobals> saved_globals_;
+    // Network change state (engine thread).
+    std::optional<std::chrono::steady_clock::time_point> network_change_due_;  // debounce window end
+    std::optional<std::chrono::steady_clock::time_point> network_settle_due_;  // phase 2
+    unsigned network_recoveries_ = 0;
+    RecoveryTimings recovery_timings_{};  // of the running / last recovery
+    // Calls whose media flowed when they were re-INVITEd after a network
+    // change: no RTP within media_timeout ends the call (never in normal
+    // operation, never for held calls).
+    struct MediaWatch {
+        int slot = -1;              // PJSUA call id
+        std::string sip_call_id;    // guards against slot reuse
+        uint64_t last_rx = 0;       // RTP packets received at the last look
+        std::chrono::steady_clock::time_point deadline;
+    };
+    std::vector<MediaWatch> media_watch_;
+    std::chrono::steady_clock::time_point media_watch_next_{};
 };
 
 namespace detail {

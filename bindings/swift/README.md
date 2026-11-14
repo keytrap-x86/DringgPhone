@@ -4,7 +4,7 @@ Thin Swift 6 wrapper over the native core C ABI (`core/include/dringg/dringg.h`)
 
 ## Build
 ```
-scripts/build-core-apple.sh          # -> build/apple/DringgCore.xcframework (macOS arm64)
+scripts/build-core-apple.sh          # -> build/apple/DringgCore.xcframework (macos-arm64, ios-arm64, ios-arm64-simulator)
 cd bindings/swift
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # if xcode-select points at CLT
 swift build && swift test
@@ -14,10 +14,30 @@ The core stores saved accounts and call history with SQLite, so the package link
 `libsqlite3` (`.linkedLibrary("sqlite3")`; the xcframework leaves `sqlite3_*` undefined). Apps that
 link `DringgKit` through SwiftPM get it automatically; Xcode projects that link `libDringgCore.a`
 directly must add `-lsqlite3`.
-The script builds the core's own objects with `CMAKE_OSX_DEPLOYMENT_TARGET=14.0`; the package links
-`Security` and `CoreFoundation` (system trust store) in addition to the audio frameworks.
-Note: prebuilt PJSIP/OpenSSL/Opus are built for macOS 27, so the linker prints
-"built for newer macOS" warnings when linking a test/app binary.
+The script builds the core, and (via `scripts/build-deps-apple.sh` + `scripts/build-pjsip-apple.sh`, run
+automatically) the pinned OpenSSL, Opus and PJSIP, for macOS 14.0 and iOS 16.0 (device and simulator), so
+linking produces no "built for newer macOS" warnings. `DRINGG_APPLE_DEPS=homebrew scripts/build-core-apple.sh
+macos-arm64` is the fallback that uses the host PJSIP build and Homebrew's OpenSSL/Opus (it brings the
+warnings back). The package links `Security`/`CoreFoundation`/`AudioToolbox` everywhere, the macOS audio
+frameworks on macOS and CoreAudio/AVFoundation/CFNetwork/UIKit on iOS (found by linking, mirroring PJSIP's own iOS build).
+
+### iOS
+```
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scripts/build-core-apple.sh                      # all three slices
+cd bindings/swift
+xcrun simctl boot "iPhone 17 Pro"                # headless; no need to open Simulator.app
+xcodebuild test -scheme DringgKit -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5'
+# live tests (the simulator shares the host network, so 127.0.0.1 reaches a local Asterisk);
+# xcodebuild only forwards variables with the TEST_RUNNER_ prefix:
+TEST_RUNNER_DRINGG_IT_SERVER=127.0.0.1 TEST_RUNNER_DRINGG_IT_PASSWORD_1002=... xcodebuild test ...same flags...
+xcrun simctl shutdown "iPhone 17 Pro"
+```
+`pnpm test:swift:ios` runs the same (it maps `DRINGG_IT_SERVER`/`DRINGG_IT_PASSWORD_1002` itself; override the
+destination with `DRINGG_IOS_DESTINATION`). Add `OS=` to the destination if the simulator's runtime is not
+the newest installed one (`OS:latest` otherwise matches nothing). Tests use the null audio device; real audio
+routes, CallKit and push need a physical iPhone. `testSystemTrustModeStartsWithTLSOnThisMac` is skipped on iOS
+(the core cannot export the system trust store there yet, CORE-040: use `tlsTrustMode = .fileOnly`).
 
 ## Usage
 ```swift

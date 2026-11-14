@@ -13,3 +13,15 @@
 #define PJMEDIA_HAS_GSM_CODEC 0
 #define PJMEDIA_HAS_L16_CODEC 0
 #define PJMEDIA_HAS_G7221_CODEC 0
+
+/* iOS (the 2.17 equivalent of PJ_CONFIG_IPHONE in config_site_sample.h; that sample is not
+ * included, only the settings DringgPhone needs are set here). */
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#define PJMEDIA_AUDIO_DEV_HAS_PORTAUDIO 0
+#define PJMEDIA_AUDIO_DEV_HAS_WMME 0
+#define PJMEDIA_AUDIO_DEV_HAS_COREAUDIO 1
+#define PJSUA_DEFAULT_CODEC_QUALITY 4
+#endif
+#endif

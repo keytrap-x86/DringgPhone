@@ -71,9 +71,16 @@ const tasks = {
   "test:linux"() { unixOnly("runs the Linux build in Docker via scripts/linux-container-build.sh"); sh("scripts/linux-container-build.sh", args); },
 
   // ---- core packaged for the Apple and Rust apps ----
+  // OpenSSL + Opus (pinned sources, static) and PJSIP for macOS 14 / iOS 16 device / iOS simulator; flags: --clean, slice names.
+  "build:deps:apple"() {
+    macOnly("builds the pinned OpenSSL, Opus and PJSIP for the macOS and iOS slices with Xcode.");
+    sh("scripts/build-deps-apple.sh", args);
+    sh("scripts/build-pjsip-apple.sh", args);
+  },
   "build:core:apps"() {
-    macOnly("packages the core as an xcframework and as the static library the Rust apps link. On Linux follow apps/desktop/README.md; on Windows apps/desktop/WINDOWS-CHECKLIST.md.");
-    sh("scripts/build-core-apple.sh");
+    macOnly("packages the core as an xcframework (macOS, iOS device, iOS simulator) and as the static library the Rust apps link. On Linux follow apps/desktop/README.md; on Windows apps/desktop/WINDOWS-CHECKLIST.md.");
+    // builds the three slices and their pinned dependencies (build:deps:apple runs implicitly; idempotent)
+    sh("scripts/build-core-apple.sh", args);
     for (const d of ["build/desktop/core-macos-aarch64", "build/rust-binding/core-macos-aarch64"]) {
       mkdirSync(join(ROOT, d), { recursive: true });
       copyFileSync(join(ROOT, "build/apple/stage-macos-arm64/libDringgCore.a"), join(ROOT, d, "libDringgCore.a"));
@@ -91,6 +98,17 @@ const tasks = {
     run("open", ["-n", join(out, "DringgPhone.app")]);
   },
   "open:macos"() { macOnly("the SwiftUI app runs on macOS only"); run("open", [join(ROOT, "build/macos-app/DringgPhone.app")]); },
+  // DringgKit's XCTest suite on the iOS simulator (set DRINGG_IT_PASSWORD_1002 and optionally DRINGG_IT_SERVER for the live tests).
+  "test:swift:ios"() {
+    macOnly("needs Xcode and the iOS simulator");
+    const dest = env.DRINGG_IOS_DESTINATION || "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.5";
+    const live = {};
+    if (env.DRINGG_IT_PASSWORD_1002) {
+      live.TEST_RUNNER_DRINGG_IT_PASSWORD_1002 = env.DRINGG_IT_PASSWORD_1002;
+      live.TEST_RUNNER_DRINGG_IT_SERVER = env.DRINGG_IT_SERVER || "127.0.0.1";
+    }
+    run("xcodebuild", ["test", "-scheme", "DringgKit", "-destination", dest, ...args], { cwd: "bindings/swift", env: live });
+  },
   "test:macos"() { macOnly("the SwiftUI app builds on macOS only"); run("swift", ["test", ...args], { cwd: "apps/macos" }); },
 
   // ---- desktop app (Rust + GPUI): Windows and Linux; also runs on macOS for development ----

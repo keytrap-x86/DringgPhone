@@ -1,0 +1,5 @@
+# Pinned OpenSSL release (3.6 series, current stable). Change only via an ADR-referenced commit.
+# openssl.sha256 was compared by hand against the checksum published by the project:
+# https://github.com/openssl/openssl/releases/download/openssl-3.6.5/openssl-3.6.5.tar.gz.sha256
+OPENSSL_VERSION=3.6.5
+OPENSSL_URL=https://github.com/openssl/openssl/releases/download/openssl-3.6.5/openssl-3.6.5.tar.gz

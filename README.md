@@ -52,7 +52,9 @@ a Node script that works on macOS, Linux and Windows. Tasks that do not exist on
 | `pnpm dev:macos` | Build and open a development copy of the macOS app (own bundle id and data) | macOS |
 | `pnpm build:macos` / `pnpm open:macos` | Bundle the macOS app into `build/macos-app` / open it | macOS |
 | `pnpm build:core`, `pnpm test:core`, `pnpm test:core:all` | Core build; unit + live tests (dev, or dev/asan/tsan) | macOS, Linux |
-| `pnpm build:core:apps` | Repackage the core for the macOS app and the desktop app after core changes | macOS |
+| `pnpm build:deps:apple [--clean] [slice]` | Build pinned OpenSSL, Opus and PJSIP as static libs for macOS 14, iOS 16 device and iOS simulator (`third_party/install/<slice>/`) | macOS |
+| `pnpm build:core:apps` | Repackage the core after core changes: one `DringgCore.xcframework` (macOS, iOS device, iOS simulator) for the Apple apps, plus the macOS static lib for the desktop app; builds the deps first if needed | macOS |
+| `pnpm test:swift:ios` | DringgKit XCTest suite on the iOS simulator (`DRINGG_IT_PASSWORD_1002` set: live echo-call tests too) | macOS |
 | `pnpm test:integration`, `pnpm test:linux` | End-to-end suite against the SIP test server; Linux container build | macOS, Linux |
 | `pnpm server:up` / `pnpm server:down` | Start / stop the Asterisk test server (Docker) | macOS, Linux |
 | `pnpm deps` | Build the pinned PJSIP | macOS, Linux |

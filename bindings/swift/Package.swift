@@ -1,7 +1,7 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// Build the xcframework first: scripts/build-core-apple.sh
+// Build the xcframework first (macOS + iOS device + iOS simulator slices): scripts/build-core-apple.sh
 let package = Package(
     name: "DringgKit",
     platforms: [.macOS(.v13), .iOS(.v16)],
@@ -15,13 +15,19 @@ let package = Package(
                 .linkedLibrary("c++"),
                 .linkedLibrary("sqlite3"),  // the core stores saved accounts / call history with the system SQLite
                 .linkedFramework("Foundation"),
+                .linkedFramework("AudioToolbox"),
+                .linkedFramework("CoreFoundation"),
+                .linkedFramework("Security"),  // Keychain trust-store export on macOS; PJSIP's Darwin TLS objects on both
+                // macOS audio (PJSIP's CoreAudio backend)
                 .linkedFramework("CoreAudio", .when(platforms: [.macOS])),
                 .linkedFramework("AudioUnit", .when(platforms: [.macOS])),
                 .linkedFramework("CoreServices", .when(platforms: [.macOS])),
                 .linkedFramework("AppKit", .when(platforms: [.macOS])),
-                .linkedFramework("AudioToolbox"),
-                .linkedFramework("Security", .when(platforms: [.macOS, .iOS])),
-                .linkedFramework("CoreFoundation"),
+                // iOS audio: PJSIP's CoreAudio backend (RemoteIO + AVAudioSession), as in its own iOS build
+                .linkedFramework("CoreAudio", .when(platforms: [.iOS])),
+                .linkedFramework("AVFoundation", .when(platforms: [.iOS])),
+                .linkedFramework("CFNetwork", .when(platforms: [.iOS])),
+                .linkedFramework("UIKit", .when(platforms: [.iOS])),
             ]
         ),
         .testTarget(name: "DringgKitTests", dependencies: ["DringgKit", "DringgCore"]),

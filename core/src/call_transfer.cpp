@@ -54,14 +54,25 @@ std::string pj_error(pj_status_t st) {
 
 CallTransfers* g_transfers = nullptr;
 
+// The current exception's text for a log line; "" if even that cannot be
+// built (out of memory). Never throws (REVIEW-001 R20 residual).
+std::string exception_text() noexcept {
+    try {
+        std::string message;
+        map_exception(std::current_exception(), message);
+        return message;
+    } catch (...) {
+        return std::string();
+    }
+}
+
 template <class Fn>
 void guarded(const char* what, Fn&& fn) noexcept {
     try {
         fn();
     } catch (...) {
-        std::string message;
-        map_exception(std::current_exception(), message);
-        log::error(std::string("transfer: ") + what + " failed: " + message);
+        const std::string message = exception_text();
+        log::safe::error({"transfer: ", what, " failed: ", message});
     }
 }
 
@@ -284,7 +295,7 @@ void CallTransfers::drop_subscription(Record& r) noexcept {
     // CSeqs), otherwise by PJSIP (no subscription matches; a terminated id-less
     // one is skipped, evsub.c on_new_transaction).
     if (pjsip_evsub_terminate(sub, PJ_FALSE) != PJ_SUCCESS) {
-        log::warn("transfer: terminating the subscription of call " + std::to_string(r.call) + " failed");
+        log::safe::warn({"transfer: terminating the subscription of call ", r.call, " failed"});
     }
 }
 

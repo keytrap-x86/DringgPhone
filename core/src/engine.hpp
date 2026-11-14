@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <future>
 #include <memory>
@@ -168,12 +169,16 @@ private:
     void after_poll_slice() noexcept;
     void install_dns(const std::vector<dns::Server>& servers);
     void install_hosts();
-    void observe_event(Event event);  // call history recorder hook (post_event)
+    void observe_event(Event event);  // call history recorder hook (post_event): queues
+    void drain_history() noexcept;    // feeds the recorder outside PJSIP callbacks (S9)
     // Network change: phase 1 (handleIpChange), phase 2 (accounts PJSUA did
     // not re-register), call re-INVITEs per account, media guard.
     void run_network_change();
     void finish_network_change();
     void recover_calls(int pjsua_account_id);
+    void send_recovery_reinvite(int slot, const std::string& sip_call_id, unsigned attempt,
+                                std::chrono::steady_clock::time_point now);
+    void retry_reinvites(std::chrono::steady_clock::time_point now);
     void check_media_watch(std::chrono::steady_clock::time_point now);
     void network_poll(std::chrono::steady_clock::time_point now);
     // PJSIP globals the engine changes; restored at shutdown so the next
@@ -209,16 +214,28 @@ private:
     unsigned network_recoveries_ = 0;
     RecoveryTimings recovery_timings_{};  // of the running / last recovery
     // Calls whose media flowed when they were re-INVITEd after a network
-    // change: no RTP within media_timeout ends the call (never in normal
-    // operation, never for held calls).
+    // change: neither RTP nor RTCP within media_timeout ends the call (never
+    // in normal operation, never for held calls).
     struct MediaWatch {
         int slot = -1;              // PJSUA call id
         std::string sip_call_id;    // guards against slot reuse
         uint64_t last_rx = 0;       // RTP packets received at the last look
+        uint64_t last_rtcp = 0;     // RTCP reports received at the last look
         std::chrono::steady_clock::time_point deadline;
     };
     std::vector<MediaWatch> media_watch_;
     std::chrono::steady_clock::time_point media_watch_next_{};
+    // Recovery re-INVITEs refused while another offer/answer was pending (S5).
+    struct ReinviteRetry {
+        int slot = -1;
+        std::string sip_call_id;
+        unsigned attempt = 0;       // the attempt number this retry will be
+        std::chrono::steady_clock::time_point due;
+    };
+    std::vector<ReinviteRetry> reinvite_retry_;
+    // Call events for the history recorder, in order (S9); engine thread.
+    std::deque<Event> history_events_;
+    std::chrono::steady_clock::time_point history_retry_at_{};
 };
 
 namespace detail {

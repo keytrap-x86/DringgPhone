@@ -4,6 +4,7 @@
 
 #include <sqlite3.h>
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
@@ -18,15 +19,22 @@ namespace dringg::storage {
 
 namespace {
 
-constexpr int kBusyTimeoutMs = 5000;
 // PRAGMA application_id of every database this core creates ("DRNG").
 constexpr int64_t kApplicationId = 0x44524E47;
 
+bool is_busy(int rc) {
+    const int primary = rc & 0xFF;
+    return primary == SQLITE_BUSY || primary == SQLITE_LOCKED;
+}
+
 #if !defined(_WIN32)
 // Creates the file ahead of SQLite with mode 0600 (independent of the umask,
-// which can only remove bits) and tightens an existing file that we own.
-// SQLite creates the -wal and -shm files with the permissions of the main
-// database file, so they inherit this. Throws Error if the path is unusable.
+// which can only remove bits). An existing file is NOT touched here: its
+// permissions are tightened only once it has passed the checks in
+// Database::open (restrict_own_file), so a foreign, newer or corrupt file that
+// is refused stays exactly as it was. SQLite creates the -wal and -shm files
+// with the permissions of the main database file. Throws Error if the path is
+// unusable.
 void prepare_file(const std::string& path) {
     struct stat st {};
     const bool existed = ::stat(path.c_str(), &st) == 0;
@@ -35,16 +43,17 @@ void prepare_file(const std::string& path) {
     if (fd < 0) throw Error("cannot create or open the database file (check that its directory exists and is writable)");
     struct stat now {};
     const bool ours = ::fstat(fd, &now) == 0 && now.st_uid == ::geteuid();
-    if (ours && (!existed || (now.st_mode & 077) != 0)) {
+    if (ours && !existed && (now.st_mode & 077) != 0) {
         if (::fchmod(fd, 0600) != 0) log::warn("storage: cannot restrict the database file permissions to 0600");
     }
     ::close(fd);
 }
 
-void restrict_sibling(const std::string& path) {
+// Tightens a file we own (the accepted database or its side files) to 0600.
+void restrict_own_file(const std::string& path) {
     struct stat st {};
     if (::stat(path.c_str(), &st) == 0 && st.st_uid == ::geteuid() && (st.st_mode & 077) != 0) {
-        if (::chmod(path.c_str(), 0600) != 0) log::warn("storage: cannot restrict a database side file to 0600");
+        if (::chmod(path.c_str(), 0600) != 0) log::warn("storage: cannot restrict a database file to 0600");
     }
 }
 #endif
@@ -146,7 +155,7 @@ std::unique_ptr<Database> Database::open(const std::string& path, int max_user_v
                                    nullptr);
     if (rc != SQLITE_OK) throw_open("cannot open the database", db, rc);
     self->db_ = db;  // owned from here on: the destructor closes it
-    sqlite3_busy_timeout(db, kBusyTimeoutMs);
+    sqlite3_busy_timeout(db, self->busy_timeout_ms_);
     // Hardening: no schema editing through SQL, no trusted-schema functions.
     sqlite3_db_config(db, SQLITE_DBCONFIG_DEFENSIVE, 1, nullptr);
     sqlite3_db_config(db, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, nullptr);
@@ -178,6 +187,11 @@ std::unique_ptr<Database> Database::open(const std::string& path, int max_user_v
         }
     }
 
+#if !defined(_WIN32)
+    // Accepted as ours: only now may its permissions change (before the -wal /
+    // -shm files are created from them).
+    if (!self->memory_) restrict_own_file(path);
+#endif
     self->exec("PRAGMA foreign_keys=ON");
     self->exec("PRAGMA secure_delete=ON");
     {
@@ -190,8 +204,8 @@ std::unique_ptr<Database> Database::open(const std::string& path, int max_user_v
     }
 #if !defined(_WIN32)
     if (!self->memory_) {
-        restrict_sibling(path + "-wal");
-        restrict_sibling(path + "-shm");
+        restrict_own_file(path + "-wal");
+        restrict_own_file(path + "-shm");
     }
 #endif
     return self;
@@ -211,7 +225,15 @@ void Database::check_thread() const {
 }
 
 void Database::throw_sqlite(const char* what) const {
-    throw Error(std::string(what) + ": " + sqlite3_errmsg(db_));
+    std::string message = std::string(what) + ": " + sqlite3_errmsg(db_);
+    if (is_busy(sqlite3_extended_errcode(db_))) throw BusyError(message);
+    throw Error(message);
+}
+
+void Database::set_busy_timeout(int ms) {
+    check_thread();
+    sqlite3_busy_timeout(db_, ms);
+    busy_timeout_ms_ = ms;
 }
 
 Statement Database::prepare(const char* sql) {
@@ -226,9 +248,11 @@ Statement Database::prepare(const char* sql) {
 void Database::exec(const char* sql) {
     check_thread();
     char* err = nullptr;
-    if (sqlite3_exec(db_, sql, nullptr, nullptr, &err) != SQLITE_OK) {
+    const int rc = sqlite3_exec(db_, sql, nullptr, nullptr, &err);
+    if (rc != SQLITE_OK) {
         std::string message = err ? err : "unknown error";
         sqlite3_free(err);
+        if (is_busy(rc)) throw BusyError("database command failed: " + message);
         throw Error("database command failed: " + message);
     }
 }
@@ -268,6 +292,50 @@ Transaction::~Transaction() {
 void Transaction::commit() {
     db_.exec("COMMIT");
     open_ = false;
+}
+
+// ---- ProcessLock -------------------------------------------------------------------
+
+ProcessLock::ProcessLock(const std::string& path) {
+#if !defined(_WIN32)
+    if (path.empty() || path == ":memory:") return;
+    struct stat st {};
+    if (::stat(path.c_str(), &st) == 0 && !S_ISREG(st.st_mode)) return;  // Database::open reports it
+    // Same creation rule as prepare_file(): a new file is 0600.
+    const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) return;  // missing directory etc.: Database::open reports it
+    struct flock lock {};
+    lock.l_type = F_WRLCK;
+    lock.l_whence = SEEK_SET;
+    lock.l_start = static_cast<off_t>(kLockOffset);
+    lock.l_len = 1;
+#if defined(F_OFD_SETLK)
+    const int cmd = F_OFD_SETLK;  // per open file description (macOS, Linux)
+#else
+    const int cmd = F_SETLK;      // per process
+#endif
+    if (::fcntl(fd, cmd, &lock) == 0) {
+        fd_ = fd;
+        return;
+    }
+    const int err = errno;
+    ::close(fd);
+    if (err == EAGAIN || err == EACCES) {
+        throw Error("the database is in use by another DringgPhone engine (another app instance or process); "
+                    "only one engine may use a database file at a time");
+    }
+    // The file system does not support record locks: run without exclusivity.
+    log::warn("storage: cannot lock the database file for exclusive use (errno " + std::to_string(err) +
+              "); a second engine on the same file would not be detected");
+#else
+    (void)path;
+#endif
+}
+
+ProcessLock::~ProcessLock() {
+#if !defined(_WIN32)
+    if (fd_ >= 0) ::close(fd_);  // releases the lock
+#endif
 }
 
 } // namespace dringg::storage

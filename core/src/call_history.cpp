@@ -186,9 +186,9 @@ void CallHistoryRecorder::on_event(const Event& event) {
             on_call_media(event);
         }
     } catch (const std::exception& e) {
-        log::warn(std::string("call history: a call could not be recorded: ") + e.what());
+        log::safe::warn({"call history: a call could not be recorded: ", e.what()});
     } catch (...) {
-        log::warn("call history: a call could not be recorded");
+        log::safe::warn({"call history: a call could not be recorded"});
     }
 }
 
@@ -259,8 +259,71 @@ void CallHistoryRecorder::finish(const Event& ev, Call& call) {
     row.missed = (call.direction == DG_DIR_INCOMING && !call.connected && !is_local_rejection(ev.sip_status)) ? 1 : 0;
     row.srtp = call.srtp;
     row.codec = call.codec;
-    store_.insert(row);
-    if (changed_) changed_();
+    if (pending_.size() >= kMaxPendingHistoryRows) {
+        pending_.pop_front();
+        ++dropped_;
+        if (!overflow_warned_) {
+            overflow_warned_ = true;
+            log::warn("call history: the database stays locked by another connection; dropping the oldest "
+                      "unsaved row (at most " + std::to_string(kMaxPendingHistoryRows) + " are kept)");
+        }
+    }
+    pending_.push_back(std::move(row));
+    flush(kBusyTimeoutMs);
+}
+
+void CallHistoryRecorder::flush(int busy_timeout_ms) noexcept {
+    bool inserted = false;
+    while (!pending_.empty()) {
+        try {
+            storage::BusyTimeout timeout(store_.database(), busy_timeout_ms);
+            store_.insert(pending_.front());
+        } catch (const storage::BusyError&) {
+            if (!busy_logged_) {
+                busy_logged_ = true;
+                log::safe::info({"call history: the database is locked by another connection; ", pending_.size(),
+                                 " row(s) kept for a later attempt"});
+            }
+            break;
+        } catch (const std::exception& e) {
+            log::safe::warn({"call history: a call could not be recorded: ", e.what()});
+            pending_.pop_front();
+            ++dropped_;
+            continue;
+        } catch (...) {
+            log::safe::warn({"call history: a call could not be recorded"});
+            pending_.pop_front();
+            ++dropped_;
+            continue;
+        }
+        pending_.pop_front();
+        inserted = true;
+    }
+    if (pending_.empty()) {
+        busy_logged_ = false;
+        overflow_warned_ = false;
+    }
+    if (inserted && changed_) {
+        try {
+            changed_();
+        } catch (...) {
+            log::warn("call history: the change notification failed");
+        }
+    }
+}
+
+void CallHistoryRecorder::retry_pending() noexcept {
+    if (!pending_.empty()) flush(kBusyTimeoutMs);
+}
+
+void CallHistoryRecorder::flush_at_shutdown() noexcept {
+    if (pending_.empty()) return;
+    flush(kShutdownBusyTimeoutMs);
+    if (pending_.empty()) return;
+    dropped_ += pending_.size();
+    log::safe::warn({"call history: ", pending_.size(),
+                     " row(s) dropped at shutdown: the database stayed locked by another connection"});
+    pending_.clear();
 }
 
 } // namespace dringg

@@ -2,10 +2,13 @@
 
 #include <pjsua2.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <charconv>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 
 namespace dringg::log {
@@ -217,6 +220,30 @@ void write(dg_log_level level, std::string_view message) noexcept {
 }
 
 bool in_callback() { return t_callback_depth > 0; }
+
+Piece::Piece(long long v) noexcept {
+    const auto r = std::to_chars(buf_, buf_ + sizeof(buf_), v);
+    view_ = std::string_view(buf_, r.ec == std::errc() ? static_cast<std::size_t>(r.ptr - buf_) : 0);
+}
+
+Piece::Piece(unsigned long long v) noexcept {
+    const auto r = std::to_chars(buf_, buf_ + sizeof(buf_), v);
+    view_ = std::string_view(buf_, r.ec == std::errc() ? static_cast<std::size_t>(r.ptr - buf_) : 0);
+}
+
+void write_pieces(dg_log_level level, std::initializer_list<Piece> pieces) noexcept {
+    if (!enabled(level)) return;
+    char buf[kSafeMessageMax];
+    std::size_t used = 0;
+    for (const Piece& p : pieces) {
+        const std::string_view v = p.view();
+        const std::size_t n = std::min(v.size(), sizeof(buf) - used);
+        if (n > 0) std::memcpy(buf + used, v.data(), n);
+        used += n;
+        if (used == sizeof(buf)) break;
+    }
+    write(level, std::string_view(buf, used));
+}
 
 std::string redact(std::string_view in) {
     std::string out;

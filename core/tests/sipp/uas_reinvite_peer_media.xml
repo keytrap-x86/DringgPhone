@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+<!DOCTYPE scenario SYSTEM "sipp.dtd">
+
+<!-- REVIEW-002 S4. UAS whose media is played by the TEST, not by SIPp: its
+     SDP points at 127.0.0.1:[peer_rtp] (-key peer_rtp <port>), where the test
+     process receives the core's RTP and decides what to send back (RTCP
+     receiver reports only, or nothing). Answers the call, requires the
+     recovery re-INVITE (Contact, sendrecv offer), answers it with the same
+     media address, then waits for the BYE (from the test's hang-up, or from
+     the core's media guard). -->
+<scenario name="uas with test-controlled media: recovery re-INVITE, BYE">
+
+  <recv request="INVITE"/>
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:];tag=uas-tag-1
+      [last_Call-ID:]
+      [last_CSeq:]
+      Contact: <sip:uas@[local_ip]:[local_port];transport=[transport]>
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=uas 1 1 IN IP4 127.0.0.1
+      s=-
+      c=IN IP4 127.0.0.1
+      t=0 0
+      m=audio [peer_rtp] RTP/AVP 0 101
+      a=rtpmap:0 PCMU/8000
+      a=rtpmap:101 telephone-event/8000
+      a=sendrecv
+
+    ]]>
+  </send>
+
+  <recv request="ACK"/>
+
+  <recv request="INVITE">
+    <action>
+      <ereg regexp="Contact: *&lt;sip:" search_in="msg" check_it="true" assign_to="contact"/>
+      <ereg regexp="a=sendrecv" search_in="body" check_it="true" assign_to="dir"/>
+      <log message="recovery re-INVITE received: [$dir] [$contact]"/>
+    </action>
+  </recv>
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Contact: <sip:uas@[local_ip]:[local_port];transport=[transport]>
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=uas 1 2 IN IP4 127.0.0.1
+      s=-
+      c=IN IP4 127.0.0.1
+      t=0 0
+      m=audio [peer_rtp] RTP/AVP 0 101
+      a=rtpmap:0 PCMU/8000
+      a=rtpmap:101 telephone-event/8000
+      a=sendrecv
+
+    ]]>
+  </send>
+
+  <recv request="ACK"/>
+
+  <recv request="BYE"/>
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+</scenario>

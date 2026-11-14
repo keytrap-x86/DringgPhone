@@ -2,7 +2,16 @@
 #include <doctest/doctest.h>
 
 #include "test_support.hpp"
+#include "engine.hpp"
 #include "trust_store.hpp"
+
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#if TARGET_OS_OSX
+#include <CoreFoundation/CoreFoundation.h>
+#include <Security/Security.h>
+#endif
+#endif
 
 #include <openssl/bio.h>
 #include <openssl/err.h>
@@ -10,13 +19,16 @@
 #include <openssl/x509.h>
 
 #include <cctype>
+#include <cstddef>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <string>
 #include <thread>
+#include <vector>
 
 #if !defined(_WIN32)
 
@@ -340,6 +352,52 @@ TEST_CASE("TLS trust configuration is validated at engine creation") {
 #endif
 }
 
+namespace {
+// Anchors the engine handed to PJSIP (EngineConfig::tls_ca_count), or -1 if
+// dg_engine_create failed.
+long anchors_for(uint32_t struct_size, int32_t trust_mode, const char* ca_file) {
+    dg_engine_config c = dgtest::base_config();
+    c.enable_tls = 1;
+    c.tls_trust_mode = trust_mode;
+    c.tls_ca_file = ca_file;
+    c.struct_size = struct_size;
+    dg_engine* h = nullptr;
+    if (dg_engine_create(&c, &h) != DG_OK) {
+        MESSAGE(dg_last_error_message());
+        return -1;
+    }
+    const long n = static_cast<long>(h->impl.config().tls_ca_count);  // const after create
+    CHECK(dg_engine_destroy(h) == DG_OK);
+    return n;
+}
+} // namespace
+
+// REVIEW-002 S6: before tls_trust_mode existed, tls_ca_file was the only trust
+// source. A caller built against that header (struct_size ends before the
+// field) must not silently start trusting every OS root.
+TEST_CASE("S6: struct_size without tls_trust_mode + tls_ca_file trusts only that file") {
+    TestPki pki;
+    if (!pki.ok) {
+        MESSAGE("no OpenSSL 3 command line tool found (set DRINGG_OPENSSL): skipped");
+        return;
+    }
+    const std::string ca = pki.path("ca.pem");
+    const auto old_size = static_cast<uint32_t>(offsetof(dg_engine_config, tls_trust_mode));
+    // Garbage in tls_trust_mode is not covered by struct_size: SYSTEM (0) or anything else is ignored.
+    CHECK(anchors_for(old_size, DG_TLS_TRUST_SYSTEM, ca.c_str()) == 1);
+    CHECK(anchors_for(old_size, 7, ca.c_str()) == 1);
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
+    const long system_only = anchors_for(sizeof(dg_engine_config), DG_TLS_TRUST_SYSTEM, nullptr);
+    MESSAGE("system anchors: " << system_only);
+    REQUIRE(system_only > 1);
+    // Full struct + SYSTEM: system roots plus the file.
+    CHECK(anchors_for(sizeof(dg_engine_config), DG_TLS_TRUST_SYSTEM, ca.c_str()) == system_only + 1);
+    // Old struct without a CA file: the system store, as before.
+    CHECK(anchors_for(old_size, DG_TLS_TRUST_SYSTEM, nullptr) == system_only);
+#endif
+    CHECK(anchors_for(sizeof(dg_engine_config), DG_TLS_TRUST_FILE_ONLY, ca.c_str()) == 1);
+}
+
 TEST_CASE("TLS verification against a throwaway CA per trust mode") {
     TestPki pki;
     if (!pki.ok) {
@@ -479,5 +537,82 @@ TEST_CASE("SYSTEM trust verifies a publicly trusted server (DRINGG_NET_TESTS=1)"
     CHECK_FALSE(control_ok);
     CHECK(lower(control_reason).find("verif") != std::string::npos);
 }
+
+#if defined(__APPLE__) && TARGET_OS_OSX
+// REVIEW-002 S7: the pure Trust Settings evaluation with synthetic settings
+// arrays (nothing of the machine's real trust settings is read or changed).
+namespace {
+
+using dringg::trust::SettingsDecision;
+
+struct Cf {
+    CFTypeRef ref;
+    explicit Cf(CFTypeRef r) : ref(r) {}
+    ~Cf() {
+        if (ref) CFRelease(ref);
+    }
+    Cf(const Cf&) = delete;
+    Cf& operator=(const Cf&) = delete;
+};
+
+// One settings entry. result < 0: no kSecTrustSettingsResult key (documented default TrustRoot).
+Cf entry(int32_t result, bool ssl_policy, bool application, bool allowed_error = false) {
+    CFMutableDictionaryRef d =
+        CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    if (result >= 0) {
+        Cf n(CFNumberCreate(nullptr, kCFNumberSInt32Type, &result));
+        CFDictionarySetValue(d, kSecTrustSettingsResult, n.ref);
+    }
+    if (ssl_policy) {
+        Cf p(SecPolicyCreateSSL(true, nullptr));
+        CFDictionarySetValue(d, kSecTrustSettingsPolicy, p.ref);
+    }
+    if (application) {
+        // The real value is a SecTrustedApplicationRef; only the key's presence matters.
+        CFDictionarySetValue(d, kSecTrustSettingsApplication, CFSTR("/Applications/Other.app"));
+    }
+    if (allowed_error) {
+        const int32_t err = -2147409654;  // CSSMERR_TP_CERT_EXPIRED
+        Cf n(CFNumberCreate(nullptr, kCFNumberSInt32Type, &err));
+        CFDictionarySetValue(d, kSecTrustSettingsAllowedError, n.ref);
+    }
+    return Cf(d);
+}
+
+SettingsDecision evaluate(std::initializer_list<const Cf*> entries) {
+    std::vector<const void*> items;
+    for (const Cf* e : entries) items.push_back(e->ref);
+    Cf array(CFArrayCreate(nullptr, items.data(), static_cast<CFIndex>(items.size()), &kCFTypeArrayCallBacks));
+    return dringg::trust::evaluate_ssl_trust_settings(array.ref);
+}
+
+} // namespace
+
+TEST_CASE("S7: macOS trust settings scoped to an application or with an allowed error are not trusted") {
+    const Cf root_ssl = entry(kSecTrustSettingsResultTrustRoot, true, false);
+    const Cf root_ssl_app = entry(kSecTrustSettingsResultTrustRoot, true, true);
+    const Cf as_root_app = entry(kSecTrustSettingsResultTrustAsRoot, true, true);
+    const Cf root_ssl_allowed = entry(kSecTrustSettingsResultTrustRoot, true, false, true);
+    const Cf deny_app = entry(kSecTrustSettingsResultDeny, true, true);
+    const Cf deny_any_app = entry(kSecTrustSettingsResultDeny, false, true);
+    const Cf plain_default = entry(-1, false, false);
+    const Cf default_app = entry(-1, false, true);
+
+    CHECK(evaluate({&root_ssl}) == SettingsDecision::trust);
+    CHECK(evaluate({&plain_default}) == SettingsDecision::trust);  // no keys: TrustRoot for every policy
+    CHECK(evaluate({}) == SettingsDecision::trust);                // empty array: "Always Trust"
+    CHECK(evaluate({&root_ssl_app}) == SettingsDecision::unspecified);
+    CHECK(evaluate({&as_root_app}) == SettingsDecision::unspecified);
+    CHECK(evaluate({&default_app}) == SettingsDecision::unspecified);
+    CHECK(evaluate({&root_ssl_allowed}) == SettingsDecision::unspecified);
+    // A Deny stays honoured when it is constrained.
+    CHECK(evaluate({&deny_app}) == SettingsDecision::deny);
+    CHECK(evaluate({&deny_any_app}) == SettingsDecision::deny);
+    CHECK(evaluate({&root_ssl_app, &deny_app}) == SettingsDecision::deny);
+    // A scoped grant does not hide a later unconditional one.
+    CHECK(evaluate({&root_ssl_app, &root_ssl}) == SettingsDecision::trust);
+    CHECK(dringg::trust::evaluate_ssl_trust_settings(nullptr) == SettingsDecision::unspecified);
+}
+#endif
 
 #endif // !_WIN32

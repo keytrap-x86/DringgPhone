@@ -217,6 +217,39 @@ TEST_CASE("struct_size is honoured only at whole-field granularity (R16)") {
     REQUIRE(dg_engine_destroy(engine) == DG_OK);
 }
 
+// REVIEW-002 re-check of R16: struct_size ending in the MIDDLE of a pointer
+// field whose full value would be rejected. A byte-exact copy (the pre-R16
+// reader) keeps the low half of the pointer -- on 64-bit a torn address below
+// 4 GiB, which crashes when validated -- and a reader that honoured the
+// partly covered field would return DG_ERR_INVALID_ARG ("" is not a valid
+// tls_ca_file / "not-a-uuid" not a valid uuid). Only a whole-field reader
+// ignores the field and succeeds.
+TEST_CASE("struct_size cutting inside a pointer field: dg_engine_config.tls_ca_file is ignored, not torn (R16)") {
+    dg_engine_config c = dgtest::base_config();
+    c.tls_ca_file = "";  // rejected (INVALID_ARG) whenever it is read
+    c.struct_size = static_cast<uint32_t>(offsetof(dg_engine_config, tls_ca_file) + sizeof(uint32_t));
+    dg_engine* engine = nullptr;
+    const dg_status s = dg_engine_create(&c, &engine);
+    CHECK_MESSAGE(s == DG_OK, dg_last_error_message());
+    if (engine) CHECK(dg_engine_destroy(engine) == DG_OK);
+}
+
+TEST_CASE("struct_size cutting inside a pointer field: dg_account_config.uuid is ignored, not torn (R16)") {
+    dg_engine* engine = nullptr;
+    dg_engine_config c = dgtest::base_config();
+    REQUIRE(dg_engine_create(&c, &engine) == DG_OK);
+    dg_account_config a = dgtest::account_config("alice", "example.invalid");
+    a.uuid = "not-a-uuid";  // rejected (INVALID_ARG) whenever it is read
+    a.struct_size = static_cast<uint32_t>(offsetof(dg_account_config, uuid) + sizeof(uint32_t));
+    dg_account_id id = 0;
+    const dg_status s = dg_account_add(engine, &a, &id);
+    CHECK_MESSAGE(s == DG_OK, dg_last_error_message());
+    CHECK(id > 0);
+    a.struct_size = sizeof(a);  // the whole field: honoured and rejected
+    CHECK(dg_account_add(engine, &a, &id) == DG_ERR_INVALID_ARG);
+    CHECK(dg_engine_destroy(engine) == DG_OK);
+}
+
 TEST_CASE("engine config strings are validated (R17)") {
     dg_engine* engine = reinterpret_cast<dg_engine*>(0x1);
     auto create_with = [&](auto mutate) {

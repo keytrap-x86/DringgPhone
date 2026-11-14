@@ -25,6 +25,19 @@ namespace dringg {
 
 namespace {
 
+// The current exception's text for a log line inside a catch handler of a
+// noexcept function; "" if even that cannot be built (out of memory). Such
+// handlers log through log::safe (no allocation): REVIEW-001 R20 residual.
+std::string exception_text() noexcept {
+    try {
+        std::string message;
+        map_exception(std::current_exception(), message);
+        return message;
+    } catch (...) {
+        return std::string();
+    }
+}
+
 bool is_control(unsigned char c) { return c < 0x20 || c == 0x7f; }
 
 bool starts_with_icase(std::string_view s, std::string_view prefix) {
@@ -411,12 +424,11 @@ public:
         try {
             pj::CallOpParam prm(true);
             setHold(prm);
-            log::info("call " + std::to_string(id_) + ": put on hold automatically (audio focus moved)");
+            log::safe::info({"call ", id_, ": put on hold automatically (audio focus moved)"});
         } catch (...) {
-            std::string message;
-            map_exception(std::current_exception(), message);
-            log::warn("call " + std::to_string(id_) +
-                      ": automatic hold failed, the call stays active without the sound device: " + message);
+            const std::string message = exception_text();
+            log::safe::warn({"call ", id_,
+                             ": automatic hold failed, the call stays active without the sound device: ", message});
         }
     }
 
@@ -542,9 +554,8 @@ private:
         try {
             fn();
         } catch (...) {
-            std::string message;
-            map_exception(std::current_exception(), message);
-            log::error(std::string(what) + " failed for call " + std::to_string(id_) + ": " + message);
+            const std::string message = exception_text();
+            log::safe::error({what, " failed for call ", id_, ": ", message});
         }
     }
 
@@ -921,32 +932,44 @@ void CallManager::on_call_ending(dg_call_id id) noexcept {
     try {
         transfers_.on_call_ended(id);
     } catch (...) {
-        std::string message;
-        map_exception(std::current_exception(), message);
-        log::error("call " + std::to_string(id) + ": reporting the pending transfer failed: " + message);
+        const std::string message = exception_text();
+        log::safe::error({"call ", id, ": reporting the pending transfer failed: ", message});
     }
 }
 
 void CallManager::poll_transfers() noexcept {
+    if (in_incoming_ > 0) {
+        // Contract of CallTransfers::tick(): never inside a PJSIP callback (S10).
+        ++transfer_ticks_in_callback_;
+        return;
+    }
     std::vector<dg_call_id> hangups;
     try {
         hangups = transfers_.tick(CallTransfers::Clock::now());
     } catch (...) {
-        std::string message;
-        map_exception(std::current_exception(), message);
-        log::error("transfer housekeeping failed: " + message);
+        const std::string message = exception_text();
+        log::safe::error({"transfer housekeeping failed: ", message});
     }
     for (dg_call_id id : hangups) {
         SipCall* call = find(id);
         if (!call || call->ended()) continue;
-        log::info("call " + std::to_string(id) + ": transferred, the peer did not hang up: ending our leg");
+        log::safe::info({"call ", id, ": transferred, the peer did not hang up: ending our leg"});
         terminate(*call, 0);
     }
 }
 
 void CallManager::on_incoming(dg_account_id account, int pjsua_call_id) {
     DG_ASSERT_ENGINE_THREAD();
-    reap();
+    // Runs inside PJSUA's on_incoming_call (PJSUA and dialog locks held): only
+    // the graveyard is collected here, so slots of ended calls are free again.
+    // Transfer housekeeping, the slot sweep and the sound device stay with the
+    // after-poll reap() (REVIEW-002 S10).
+    struct Depth {
+        int& d;
+        explicit Depth(int& v) : d(v) { ++d; }
+        ~Depth() { --d; }
+    } depth(in_incoming_);
+    collect_graveyard();
     pj::Account* acc = engine_.accounts().find(account);
     if (!acc || live_.size() >= kMaxCalls) {
         log::info("incoming call rejected (486): " + std::string(acc ? "call limit reached" : "unknown account"));
@@ -1058,18 +1081,19 @@ void CallManager::terminate(SipCall& call, int sip_status) noexcept {
         prm.statusCode = static_cast<pjsip_status_code>(sip_status);
         call.hangup(prm);  // PJSUA reports DISCONNECTED synchronously -> ENDED
     } catch (...) {
-        std::string message;
-        map_exception(std::current_exception(), message);
-        log::warn("call " + std::to_string(id) + ": hangup failed, ending it locally: " + message);
+        const std::string message = exception_text();
+        log::safe::warn({"call ", id, ": hangup failed, ending it locally: ", message});
     }
     if (call.ended()) return;
     try {
         call.force_end("ended locally");
     } catch (...) {
-        std::string message;
-        map_exception(std::current_exception(), message);
-        log::error("call " + std::to_string(id) + ": could not queue ENDED: " + message);
-        retire(id);
+        const std::string message = exception_text();
+        log::safe::error({"call ", id, ": could not queue ENDED: ", message});
+        try {
+            retire(id);  // graveyard growth can fail only when out of memory
+        } catch (...) {
+        }
     }
 }
 
@@ -1083,35 +1107,43 @@ void CallManager::sweep_slots() noexcept {
         const int slot = static_cast<int>(i);
         SipCall* owner = owner_of(pjsua_call_get_user_data(slot));
         if (!owner || owner->own_slot() == PJSUA_INVALID_ID || owner->own_slot() == slot) continue;
-        log::warn("PJSUA call slot " + std::to_string(slot) + " carries call " + std::to_string(owner->id()) +
-                  " (own slot " + std::to_string(owner->own_slot()) + "): detaching and hanging it up");
+        log::safe::warn({"PJSUA call slot ", slot, " carries call ", owner->id(), " (own slot ", owner->own_slot(),
+                         "): detaching and hanging it up"});
         pjsua_call_set_user_data(slot, nullptr);
         if (pjsua_call_hangup(slot, PJSIP_SC_DECLINE, nullptr, nullptr) != PJ_SUCCESS) {
-            log::warn("hanging up foreign call slot " + std::to_string(slot) + " failed");
+            log::safe::warn({"hanging up foreign call slot ", slot, " failed"});
         }
         try {
             owner->restore_slot();
         } catch (...) {
-            log::warn("call " + std::to_string(owner->id()) + ": could not restore its call slot");
+            log::safe::warn({"call ", owner->id(), ": could not restore its call slot"});
         }
     }
 
     // (b) Live calls whose own slot no longer carries them: PJSUA ended and
     // reset the slot without onCallState (async media-init failure, R19).
-    std::vector<SipCall*> orphans;
+    // At most kMaxCalls entries: a fixed array, no allocation.
+    SipCall* orphans[kMaxCalls + 1] = {};
+    std::size_t orphan_count = 0;
     for (auto& [id, call] : live_) {
         const int slot = call->own_slot();
         if (slot == PJSUA_INVALID_ID || call->ended()) continue;
-        if (pjsua_call_get_user_data(slot) != static_cast<pj::Call*>(call.get())) orphans.push_back(call.get());
+        if (pjsua_call_get_user_data(slot) != static_cast<pj::Call*>(call.get()) && orphan_count < std::size(orphans)) {
+            orphans[orphan_count++] = call.get();
+        }
     }
-    for (SipCall* call : orphans) {
+    for (std::size_t i = 0; i < orphan_count; ++i) {
+        SipCall* call = orphans[i];
         const dg_call_id id = call->id();
-        log::warn("call " + std::to_string(id) + ": the SIP stack released its slot without a final state, ending it");
+        log::safe::warn({"call ", id, ": the SIP stack released its slot without a final state, ending it"});
         try {
             call->force_end("call ended by the SIP stack");
         } catch (...) {
-            log::error("call " + std::to_string(id) + ": could not queue ENDED");
-            retire(id);
+            log::safe::error({"call ", id, ": could not queue ENDED"});
+            try {
+                retire(id);
+            } catch (...) {
+            }
         }
     }
 
@@ -1133,9 +1165,8 @@ void CallManager::want_sound() noexcept {
     try {
         if (AudioDevices* audio = engine_.audio_devices()) audio->want_sound();
     } catch (...) {
-        std::string message;
-        map_exception(std::current_exception(), message);
-        log::warn("audio: could not request the sound device: " + message);
+        const std::string message = exception_text();
+        log::safe::warn({"audio: could not request the sound device: ", message});
     }
 }
 
@@ -1143,6 +1174,10 @@ void CallManager::reap() noexcept {
     sweep_slots();
     poll_transfers();
     if (AudioDevices* audio = engine_.audio_devices()) audio->tick(!live_.empty());
+    collect_graveyard();
+}
+
+void CallManager::collect_graveyard() noexcept {
     for (auto it = graveyard_.begin(); it != graveyard_.end();) {
         SipCall& call = **it;
         const int slot = call.own_slot() != PJSUA_INVALID_ID ? call.own_slot() : call.getId();
@@ -1155,7 +1190,7 @@ void CallManager::reap() noexcept {
         try {
             call.restore_slot_for_delete();
         } catch (...) {
-            log::warn("call " + std::to_string(call.id()) + ": could not restore its call slot before deletion");
+            log::safe::warn({"call ", call.id(), ": could not restore its call slot before deletion"});
         }
         it = graveyard_.erase(it);  // ~pj::Call: own slot is idle, nothing else is touched
     }

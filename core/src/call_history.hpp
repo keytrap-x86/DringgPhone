@@ -26,6 +26,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
@@ -70,6 +71,8 @@ public:
     // Number of rows deleted. Same file hygiene as erase().
     std::size_t clear();
 
+    storage::Database& database() { return db_; }
+
 private:
     storage::Database& db_;
     std::size_t max_rows_;
@@ -90,10 +93,31 @@ public:
                         Clock clock = default_clock());
 
     // Feed every core event; non-call events are ignored. Never throws: storage
-    // failures are logged and the row is dropped.
+    // failures are logged and the row is dropped. The engine calls it outside
+    // every PJSIP callback (Engine::drain_history, REVIEW-002 S9).
     void on_event(const Event& event);
 
+    // Rows whose insert found the database locked by another connection or
+    // process wait here (in order, at most kMaxPendingHistoryRows; beyond that
+    // the oldest is dropped with one WARN per episode) and are retried by the
+    // engine loop with the same short busy timeout. A row is inserted only
+    // after every older one, so history order is kept.
+    void retry_pending() noexcept;
+    std::size_t pending_rows() const { return pending_.size(); }
+    uint64_t dropped_rows() const { return dropped_; }
+    // Engine shutdown: one last attempt with a longer busy timeout; whatever is
+    // still locked out is dropped (WARN with the number).
+    void flush_at_shutdown() noexcept;
+
     static Clock default_clock();
+
+    // Busy timeouts of the recorder's own writes. They run on the engine
+    // thread (SIP processing waits meanwhile), so a lock held by someone else
+    // is never waited for: the row is kept and retried by the engine loop
+    // (about once per second, Engine::drain_history).
+    static constexpr int kBusyTimeoutMs = 0;
+    static constexpr int kShutdownBusyTimeoutMs = 500;
+    static constexpr std::size_t kMaxPendingHistoryRows = 100;
 
 private:
     struct Call {
@@ -114,12 +138,18 @@ private:
     void on_call_state(const Event& event);
     void on_call_media(const Event& event);
     void finish(const Event& event, Call& call);
+    // Inserts pending rows, oldest first, until done or the database is busy.
+    void flush(int busy_timeout_ms) noexcept;
 
     HistoryStore& store_;
     IdentityLookup identity_;
     ChangeNotifier changed_;
     Clock clock_;
     std::map<dg_call_id, Call> calls_;
+    std::deque<HistoryRow> pending_;
+    uint64_t dropped_ = 0;
+    bool overflow_warned_ = false;  // one WARN per episode of a full queue
+    bool busy_logged_ = false;      // one INFO per episode of a locked database
 };
 
 // "Display" <sip:user@host>;tag=x  ->  display "Display", uri "sip:user@host".

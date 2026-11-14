@@ -74,4 +74,20 @@ struct SystemResult {
 // Everything else: unsupported.
 SystemResult load_system_anchors();
 
+#if defined(__APPLE__)
+// macOS (trust_store_apple.cpp): the pure evaluation of ONE certificate's
+// Trust Settings array (a CFArrayRef of CFDictionaryRef, passed as const void*
+// so this header needs no CoreFoundation) for TLS server trust, exposed for
+// tests. Only entries that apply to the SSL policy count. `deny`: an applicable
+// Deny (honoured even when constrained); `trust`: an applicable, UNconstrained
+// TrustRoot / TrustAsRoot; `unspecified`: nothing usable. Constrained -- and
+// therefore never trusted, because OpenSSL cannot enforce the condition -- is
+// an entry restricted to an application (kSecTrustSettingsApplication), a host
+// name (kSecTrustSettingsPolicyString), a key usage (kSecTrustSettingsKeyUsage)
+// or carrying an allowed error (kSecTrustSettingsAllowedError). An empty array
+// is the Keychain's unconditional "Always Trust" (trust).
+enum class SettingsDecision { unspecified, trust, deny };
+SettingsDecision evaluate_ssl_trust_settings(const void* settings_cfarray);
+#endif
+
 } // namespace dringg::trust

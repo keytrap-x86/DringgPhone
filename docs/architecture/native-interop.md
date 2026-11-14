@@ -11,6 +11,25 @@ This document explains the rules; the header wins on any conflict.
 - **POD structs, size-prefixed.** Every struct begins with `struct_size`. The core reads
   `min(struct_size, sizeof(known))` and zero-fills the rest. New fields are appended only;
   existing fields are never reordered, resized or repurposed.
+- **Struct evolution (REVIEW-002 S8).** Two further rules make "append only" safe in both
+  directions:
+  1. *A new field starts at or after the previous version's `sizeof`.* Otherwise it would land in
+     bytes an older core already reported as covered by `struct_size` (an older core's 80-byte
+     `dg_event` would "contain" a field it never set).
+  2. *Structs never end with implicit padding.* If a version's last field leaves tail padding, an
+     `int32_t reservedN` field is added in the same version to fill it (zero on output, ignored on
+     input; `dg_saved_account.reserved0` is the pattern), so rule 1 can always be met.
+  `core/tests/test_abi_layout.cpp` checks both at compile time: per struct, `sizeof` equals the end
+  of its last named field, and the offset of every field and every `sizeof` is pinned as the
+  "version 1" baseline (64-bit). Reordering, resizing or reusing padding fails to compile; an
+  append updates the table (new `sizeof`, new field offset >= the old `sizeof`). Version 1
+  sizes (LP64/LLP64): `dg_event` 80, `dg_engine_config` 112, `dg_account_config` 88,
+  `dg_call_stats` 40, `dg_audio_device` 184, `dg_saved_account` 984, `dg_history_entry` 904; none
+  has tail padding. History note: `dg_event.audio_state` (offset 76) was appended into the tail
+  padding of the `transfer_state` version (sizeof 80 then as now) before this rule existed. No
+  core of that layout was ever released (there is no release yet), so this is accepted as part of
+  version 1 rather than fixed; from now on the core passes every `dg_event` with all padding and
+  unused fields explicitly zeroed (`memset`), so a field read beyond what a core set is 0.
 - **Enums are `int32_t`-sized**, values are never renumbered; unknown values from a newer core must
   be tolerated by bindings (treat as "unknown").
 - **Strings**: UTF-8, NUL-terminated. Inputs are borrowed for the call. Event strings are valid only

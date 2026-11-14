@@ -47,10 +47,19 @@ constexpr auto kNetworkChangeDebounce = std::chrono::milliseconds(500);
 // 10 ms), after which PJSUA re-registers asynchronously.
 constexpr auto kIpChangeSettle = std::chrono::milliseconds(200);
 // Media guard: a call whose media flowed before the network change and that
-// receives no RTP packet within this time after its recovery re-INVITE is
-// ended (DG_CALL_ENDED 408, kMediaLostReason). Only after a network change and
-// never for held calls (they legitimately receive no RTP).
+// receives neither an RTP packet nor an RTCP report within this time after its
+// recovery re-INVITE is ended (DG_CALL_ENDED 408, kMediaLostReason). RTCP
+// counts because a peer with silence suppression legitimately sends no RTP
+// while silent (REVIEW-002 S4). Only after a network change and never for held
+// calls (they legitimately receive no RTP).
 constexpr auto kRecoveryMediaTimeout = std::chrono::seconds(15);
+// A recovery re-INVITE refused because another offer/answer is pending (an
+// automatic hold, the peer's own re-INVITE) is retried this often, at most
+// kReinviteMaxAttempts attempts in all (REVIEW-002 S5).
+constexpr auto kReinviteRetryDelay = std::chrono::milliseconds(500);
+constexpr unsigned kReinviteMaxAttempts = 8;
+// Call history rows kept because the database was locked are retried this often (S9).
+constexpr auto kHistoryRetryInterval = std::chrono::seconds(1);
 constexpr auto kMediaWatchPoll = std::chrono::milliseconds(250);
 constexpr const char* kMediaLostReason = "no media after network change";
 // Recovery re-INVITE: new media transport (new local address), new Contact
@@ -115,6 +124,18 @@ void install_tp_state_guard() {
     pjsip_tpmgr_set_state_cb(tpmgr, &guarded_tp_state_cb);
 }
 
+// The current exception's text for a log line in a catch handler of a
+// noexcept function; "" if even that fails (REVIEW-001 R20 residual).
+std::string exception_text() noexcept {
+    try {
+        std::string message;
+        map_exception(std::current_exception(), message);
+        return message;
+    } catch (...) {
+        return std::string();
+    }
+}
+
 std::string describe(pj::Endpoint& ep, pj::TransportId id, const char* kind) {
     pj::TransportInfo info = ep.transportGetInfo(id);
     return std::string(kind) + " " + info.localName;
@@ -161,15 +182,37 @@ Persistence* Engine::persistence() {
     return persistence_.get();
 }
 
-// Call history is derived from the event stream (call_history.hpp). Events are
-// posted on the engine thread; if one ever is not, the recorder runs there anyway.
+// Call history is derived from the event stream (call_history.hpp). Events
+// are posted from PJSIP callbacks (PJSUA and dialog locks held), so the
+// recorder never runs here: the event is queued and drain_history() feeds it
+// from the poll loop, outside every callback -- no SQLite I/O with PJSIP locks
+// held, and a locked database never stalls SIP processing (REVIEW-002 S9).
+// The queue keeps the events' order. An event posted from another thread is
+// queued through post_task.
 void Engine::observe_event(Event event) {
     if (current() == this) {
-        if (persistence_) persistence_->recorder().on_event(event);
+        history_events_.push_back(std::move(event));
     } else {
-        post_task([this, ev = std::move(event)] {
-            if (persistence_) persistence_->recorder().on_event(ev);
-        });
+        post_task([this, ev = std::move(event)]() mutable { history_events_.push_back(std::move(ev)); });
+    }
+}
+
+void Engine::drain_history() noexcept {
+    if (!persistence_) {
+        history_events_.clear();
+        return;
+    }
+    CallHistoryRecorder& recorder = persistence_->recorder();
+    while (!history_events_.empty()) {
+        recorder.on_event(history_events_.front());  // never throws
+        history_events_.pop_front();
+    }
+    if (recorder.pending_rows() > 0) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= history_retry_at_) {
+            history_retry_at_ = now + kHistoryRetryInterval;
+            recorder.retry_pending();
+        }
     }
 }
 
@@ -260,8 +303,13 @@ dg_status Engine::execute(const Task& task, std::string& error) noexcept {
             error = last_error().empty() ? std::string(dg_status_string(status)) : last_error();
         }
     } catch (...) {
-        status = map_exception(std::current_exception(), error);
-        log::error("engine command failed: " + error);
+        // noexcept: building the detail text may itself fail (R20 residual).
+        try {
+            status = map_exception(std::current_exception(), error);
+        } catch (...) {
+            status = DG_ERR_INTERNAL;
+        }
+        log::safe::error({"engine command failed: ", error});
     }
     return status;
 }
@@ -569,9 +617,12 @@ void Engine::poll_loop() {
 //     registered) registers now.
 //  3. Once an account's registration has an outcome (or at once when it does
 //     not register), recover_calls(): every CONFIRMED call of it gets a
-//     re-INVITE (kRecoveryReinviteFlags; a held call keeps its hold SDP).
-//  4. Media guard (check_media_watch): a re-INVITEd call whose media flowed
-//     and that receives no RTP within kRecoveryMediaTimeout is ended.
+//     re-INVITE (kRecoveryReinviteFlags; a held call keeps its hold SDP). One
+//     refused because another offer/answer is pending is retried
+//     (send_recovery_reinvite / retry_reinvites, bounded).
+//  4. Media guard (check_media_watch), armed once the re-INVITE was sent (or
+//     its retries are exhausted): a call whose media flowed and that receives
+//     neither RTP nor RTCP within kRecoveryMediaTimeout is ended.
 
 Engine::RecoveryTimings Engine::default_recovery_timings() {
     return RecoveryTimings{kNetworkChangeDebounce, kIpChangeSettle,
@@ -609,6 +660,7 @@ void Engine::network_poll(std::chrono::steady_clock::time_point now) {
             network_change_due_.reset();
             run_network_change();
         }
+        if (!reinvite_retry_.empty()) retry_reinvites(now);
         if (!media_watch_.empty() && now >= media_watch_next_) check_media_watch(now);
     } catch (...) {
         std::string message;
@@ -654,13 +706,34 @@ int audio_index(const pjsua_call_info& ci) {
     return -1;
 }
 
-bool rtp_received(int slot, int med_idx, uint64_t& out) {
+// Packets of the call's audio stream received so far (S4): RTP packets, and
+// RTCP reports (SR/RR) about our stream -- PJMEDIA counts every received report
+// block in rtcp.tx.update_cnt. A peer with silence suppression (VAD, comfort
+// noise) may send no RTP for long, but keeps sending RTCP (RFC 3550 6.2).
+struct MediaCounters {
+    uint64_t rtp = 0;
+    uint64_t rtcp = 0;
+};
+
+bool media_received(int slot, int med_idx, MediaCounters& out) {
     pjsua_stream_stat stat;
     if (med_idx < 0 || pjsua_call_get_stream_stat(slot, static_cast<unsigned>(med_idx), &stat) != PJ_SUCCESS) {
         return false;
     }
-    out = stat.rtcp.rx.pkt;
+    out.rtp = stat.rtcp.rx.pkt;
+    out.rtcp = stat.rtcp.tx.update_cnt;
     return true;
+}
+
+std::string sip_call_id_of(const pjsua_call_info& ci) {
+    return std::string(ci.call_id.ptr, static_cast<std::size_t>(ci.call_id.slen));
+}
+
+// pjsua_call_reinvite2 statuses that mean "another offer/answer is in
+// progress" (S5): a pending re-INVITE or UPDATE (ours, e.g. an automatic hold,
+// or the peer's), media being updated, or the SDP negotiator not idle.
+bool reinvite_busy(pj_status_t st) {
+    return st == PJ_EINVALIDOP || st == PJ_EBUSY || st == PJ_EPENDING || st == PJMEDIA_SDPNEG_EINSTATE;
 }
 } // namespace
 
@@ -676,30 +749,76 @@ void Engine::recover_calls(int pjsua_account_id) {
         if (pjsua_call_get_info(ids[i], &ci) != PJ_SUCCESS) continue;
         // Calls still being set up are left to their own transactions.
         if (ci.acc_id != pjsua_account_id || ci.state != PJSIP_INV_STATE_CONFIRMED) continue;
-        const int med = audio_index(ci);
-        const bool flowing = med >= 0 && ci.media[med].status == PJSUA_CALL_MEDIA_ACTIVE;
-        uint64_t rx = 0;
-        rtp_received(ids[i], med, rx);
-        pjsua_call_setting opt = ci.setting;
-        opt.flag = kRecoveryReinviteFlags;
-        const pj_status_t st = pjsua_call_reinvite2(ids[i], &opt, nullptr);
-        if (st == PJ_SUCCESS) {
-            log::info("network change: re-INVITE sent for PJSUA call " + std::to_string(ids[i]));
-        } else {
-            log::warn("network change: re-INVITE for PJSUA call " + std::to_string(ids[i]) +
-                      " not sent (pj_status " + std::to_string(st) + ")");
-        }
-        if (!flowing) continue;  // held or without media: nothing to expect
-        MediaWatch w;
-        w.slot = ids[i];
-        w.sip_call_id.assign(ci.call_id.ptr, static_cast<std::size_t>(ci.call_id.slen));
-        w.last_rx = rx;
-        w.deadline = now + recovery_timings_.media_timeout;
-        // One watch per call: a newer recovery replaces an older one.
-        std::erase_if(media_watch_, [&](const MediaWatch& m) { return m.slot == w.slot; });
-        media_watch_.push_back(std::move(w));
+        // A newer recovery replaces whatever an older one left for this call.
+        std::erase_if(reinvite_retry_, [&](const ReinviteRetry& r) { return r.slot == ids[i]; });
+        std::erase_if(media_watch_, [&](const MediaWatch& m) { return m.slot == ids[i]; });
+        send_recovery_reinvite(ids[i], sip_call_id_of(ci), 1, now);
     }
-    if (!media_watch_.empty()) media_watch_next_ = now + kMediaWatchPoll;
+}
+
+// One recovery re-INVITE attempt (`attempt` counts from 1). Sent: the media
+// guard is armed if the call's media flows. Refused because another
+// offer/answer is pending: retried kReinviteRetryDelay later, at most
+// kReinviteMaxAttempts attempts. Retries exhausted, or refused for another
+// reason: the guard is armed anyway (if media flowed), so a call that could
+// not be moved to the new address and receives nothing ends with 408 instead
+// of staying silent; one whose media still arrives keeps going.
+void Engine::send_recovery_reinvite(int slot, const std::string& sip_call_id, unsigned attempt,
+                                    std::chrono::steady_clock::time_point now) {
+    DG_ASSERT_ENGINE_THREAD();
+    pjsua_call_info ci;
+    if (!pjsua_call_is_active(slot) || pjsua_call_get_info(slot, &ci) != PJ_SUCCESS ||
+        sip_call_id_of(ci) != sip_call_id || ci.state != PJSIP_INV_STATE_CONFIRMED) {
+        return;  // ended meanwhile (or the slot belongs to another call now)
+    }
+    const int med = audio_index(ci);
+    MediaCounters counters;
+    media_received(slot, med, counters);
+    pjsua_call_setting opt = ci.setting;
+    opt.flag = kRecoveryReinviteFlags;
+    const pj_status_t st = pjsua_call_reinvite2(slot, &opt, nullptr);
+    if (st == PJ_SUCCESS) {
+        log::info("network change: re-INVITE sent for PJSUA call " + std::to_string(slot) +
+                  (attempt > 1 ? " (attempt " + std::to_string(attempt) + ")" : std::string()));
+    } else if (reinvite_busy(st) && attempt < kReinviteMaxAttempts) {
+        log::info("network change: re-INVITE for PJSUA call " + std::to_string(slot) +
+                  " deferred, another offer/answer is pending (pj_status " + std::to_string(st) + "); retry " +
+                  std::to_string(attempt + 1) + " of " + std::to_string(kReinviteMaxAttempts) + " in " +
+                  std::to_string(kReinviteRetryDelay.count()) + " ms");
+        reinvite_retry_.push_back(ReinviteRetry{slot, sip_call_id, attempt + 1, now + kReinviteRetryDelay});
+        return;  // no media guard before the re-INVITE has gone out
+    } else {
+        log::warn("network change: re-INVITE for PJSUA call " + std::to_string(slot) + " not sent (pj_status " +
+                  std::to_string(st) + ", attempt " + std::to_string(attempt) +
+                  "); the media guard decides whether the call survives");
+    }
+    // Held or without media: nothing to expect. The call's state after the
+    // attempt (a pending hold may have completed meanwhile) decides.
+    const bool flowing = med >= 0 && ci.media[med].status == PJSUA_CALL_MEDIA_ACTIVE;
+    if (!flowing) return;
+    MediaWatch w;
+    w.slot = slot;
+    w.sip_call_id = sip_call_id;
+    w.last_rx = counters.rtp;
+    w.last_rtcp = counters.rtcp;
+    w.deadline = now + recovery_timings_.media_timeout;
+    std::erase_if(media_watch_, [&](const MediaWatch& m) { return m.slot == w.slot; });
+    media_watch_.push_back(std::move(w));
+    media_watch_next_ = now + kMediaWatchPoll;
+}
+
+void Engine::retry_reinvites(std::chrono::steady_clock::time_point now) {
+    DG_ASSERT_ENGINE_THREAD();
+    std::vector<ReinviteRetry> due;
+    for (auto it = reinvite_retry_.begin(); it != reinvite_retry_.end();) {
+        if (now >= it->due) {
+            due.push_back(std::move(*it));
+            it = reinvite_retry_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (const ReinviteRetry& r : due) send_recovery_reinvite(r.slot, r.sip_call_id, r.attempt, now);
 }
 
 void Engine::check_media_watch(std::chrono::steady_clock::time_point now) {
@@ -718,19 +837,28 @@ void Engine::check_media_watch(std::chrono::steady_clock::time_point now) {
                          ci.media[med].status == PJSUA_CALL_MEDIA_REMOTE_HOLD)) {
             continue;  // held meanwhile: silence is legitimate
         }
-        uint64_t rx = 0;
-        if (rtp_received(w.slot, med, rx)) {
-            if (rx > w.last_rx) {
+        MediaCounters counters;
+        if (media_received(w.slot, med, counters)) {
+            if (counters.rtp > w.last_rx) {
                 log::info("network change: media of PJSUA call " + std::to_string(w.slot) + " flows again");
                 continue;
             }
-            w.last_rx = rx;  // lower: the stream was re-created by the re-INVITE
+            if (counters.rtcp > w.last_rtcp) {
+                // S4: the peer is alive and reports on our stream but sends no
+                // RTP (silence suppression): not a lost call.
+                log::info("network change: RTCP from the peer of PJSUA call " + std::to_string(w.slot) +
+                          " (no RTP: silence suppression?); the call is kept");
+                continue;
+            }
+            // Lower: the stream was re-created by the re-INVITE.
+            w.last_rx = counters.rtp;
+            w.last_rtcp = counters.rtcp;
         }
         if (now < w.deadline) {
             keep.push_back(std::move(w));
             continue;
         }
-        log::warn("network change: no RTP on PJSUA call " + std::to_string(w.slot) + " within " +
+        log::warn("network change: neither RTP nor RTCP on PJSUA call " + std::to_string(w.slot) + " within " +
                   std::to_string(recovery_timings_.media_timeout.count()) + " ms of its re-INVITE; ending it");
         if (!calls_ || !calls_->end_with_reason(w.slot, PJSIP_SC_REQUEST_TIMEOUT, kMediaLostReason)) {
             pjsua_call_hangup(w.slot, 0, nullptr, nullptr);
@@ -761,6 +889,7 @@ void Engine::run_commands() {
 // where ended pj::Call objects are deleted (see call_manager.hpp).
 void Engine::after_poll_slice() noexcept {
     if (calls_) calls_->reap();
+    drain_history();
 }
 
 void Engine::restore_pjsip_globals() noexcept {
@@ -775,6 +904,7 @@ void Engine::shutdown_endpoint() noexcept {
     network_change_due_.reset();
     network_settle_due_.reset();
     media_watch_.clear();
+    reinvite_retry_.clear();
     if (!endpoint_) {
         restore_pjsip_globals();
         return;
@@ -790,9 +920,8 @@ void Engine::shutdown_endpoint() noexcept {
         }
         if (accounts_) accounts_->unregister_all(kShutdownCallWait);
     } catch (...) {
-        std::string message;
-        map_exception(std::current_exception(), message);
-        log::error("error while hanging up calls / unregistering during shutdown: " + message);
+        const std::string message = exception_text();
+        log::safe::error({"error while hanging up calls / unregistering during shutdown: ", message});
     }
     if (calls_) {
         calls_->destroy_all();  // pj::Call objects go before their accounts and before libDestroy
@@ -815,9 +944,8 @@ void Engine::shutdown_endpoint() noexcept {
         try {
             endpoint_->libDestroy();
         } catch (...) {
-            std::string message;
-            map_exception(std::current_exception(), message);
-            log::error("libDestroy failed: " + message);
+            const std::string message = exception_text();
+            log::safe::error({"libDestroy failed: ", message});
         }
         endpoint_.reset();
     } else {
@@ -826,6 +954,11 @@ void Engine::shutdown_endpoint() noexcept {
                    "no new engine can be created in this process");
         (void)endpoint_.release();  // intentionally leaked, see above
     }
+    // The last call events (hang-ups above) become history rows; rows kept
+    // for a locked database get one last, longer attempt.
+    drain_history();
+    if (persistence_) persistence_->recorder().flush_at_shutdown();
+    history_events_.clear();
     persistence_.reset();  // after the last call ended (history rows) and PJSIP is gone
     g_next_tp_state_cb = nullptr;  // the transport manager is gone
     // REVIEW-001: PJSUA's handleIpChange sets keep_inv_after_tsx_timeout and

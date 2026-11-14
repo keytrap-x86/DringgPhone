@@ -171,6 +171,12 @@ typedef enum dg_audio_state {
  * copy the whole struct) must check struct_size before reading or copying a
  * field beyond it: offsetof(dg_event, transfer_state) + sizeof(int32_t) <=
  * struct_size.
+ * Every byte the core passes is defined: fields not set for an event and all
+ * padding are zero. Rules for appending (all public structs, see
+ * docs/architecture/native-interop.md): a new field starts at or after the
+ * previous version's sizeof, and no struct ends with implicit padding (an
+ * int32_t reservedN field fills it; reserved fields are zero on output and
+ * ignored on input). core/tests/test_abi_layout.cpp pins the current layout.
  */
 typedef struct dg_event {
     uint32_t struct_size;
@@ -230,8 +236,11 @@ typedef struct dg_engine_config {
      * must surface this state prominently. PJSIP verifies per transport, so
      * this cannot be a per-account option. */
     int32_t tls_insecure_skip_verify;
-    /* Trust anchors for TLS server verification (enum dg_tls_trust; 0 for callers built against an
-     * older, smaller struct). Read at engine creation only when enable_tls = 1 and verification is on. */
+    /* Trust anchors for TLS server verification (enum dg_tls_trust). Read at engine creation only
+     * when enable_tls = 1 and verification is on. Callers built against an older, smaller struct
+     * (struct_size not covering this field) get DG_TLS_TRUST_FILE_ONLY when they pass a non-empty
+     * tls_ca_file (what that file meant before this field existed: the only trust source), and
+     * DG_TLS_TRUST_SYSTEM otherwise. */
     int32_t tls_trust_mode;
     /* DNS servers for the asynchronous SIP resolver (RFC 3263 SRV, then A/AAAA; no NAPTR):
      * 1..4 comma-separated IP literals with optional port, e.g. "192.0.2.53,[2001:db8::53]:5353".
@@ -250,10 +259,19 @@ typedef struct dg_engine_config {
      * DG_ERR_INVALID_STATE. ":memory:" selects a private in-memory database (tests). The file is
      * created if missing (mode 0600 on POSIX, as are its -wal/-shm files) but its directory must
      * exist and be writable. It is opened on the engine thread during dg_engine_create; a file that
-     * is not a SQLite database, is corrupt, or has a schema NEWER than this core knows is never
-     * modified and makes dg_engine_create return DG_ERR_STORAGE (detail in
-     * dg_last_error_message()). A path with control characters => DG_ERR_INVALID_ARG. Use a path
-     * that only one engine/process opens at a time. */
+     * is not a SQLite database, is corrupt, belongs to another program, or has a schema NEWER than
+     * this core knows is never modified -- neither its content nor its permissions -- and makes
+     * dg_engine_create return DG_ERR_STORAGE (detail in dg_last_error_message()). An accepted
+     * existing file of ours is tightened to 0600. A path with control characters =>
+     * DG_ERR_INVALID_ARG.
+     * One engine per database file: while an engine uses the file, dg_engine_create with the same
+     * path in another process (e.g. a second app instance) fails at once with DG_ERR_STORAGE ("in
+     * use by another ... engine"). macOS/Linux: an OS advisory record lock on the file, released by
+     * the kernel when the engine is destroyed or the process exits or crashes (never stale);
+     * nothing is written for it. Windows: not enforced yet. Call history rows are written by the
+     * engine loop, never inside SIP processing: a file locked by another program (e.g. a backup
+     * tool) delays rows (kept in memory, at most 100, retried about once per second) instead of
+     * stalling calls. */
     const char *db_path;
 } dg_engine_config;
 
@@ -344,11 +362,14 @@ DG_API dg_status DG_CALL dg_engine_destroy(dg_engine *engine);
  * re-created and every TCP/TLS connection closed; every account that wants
  * registration re-registers (DG_REG_IN_PROGRESS, then REGISTERED or FAILED;
  * also accounts that had failed with 401/403); then each active call of an
- * account gets a re-INVITE that moves its media to the new address. The call
- * stays DG_CALL_ACTIVE; if no RTP arrives within 15 s of that re-INVITE while
- * the call is not on hold, it is ended (DG_CALL_ENDED, sip_status 408,
- * reason "no media after network change"). Details: docs/architecture/sip-engine.md
- * section 8. */
+ * account gets a re-INVITE that moves its media to the new address (retried
+ * for a few seconds while another re-INVITE/UPDATE of the call is still
+ * pending, e.g. a hold). The call stays DG_CALL_ACTIVE; if neither RTP nor
+ * RTCP arrives within 15 s of that re-INVITE while the call is not on hold, it
+ * is ended (DG_CALL_ENDED, sip_status 408, reason "no media after network
+ * change"). A peer that only stops sending RTP while silent (silence
+ * suppression) keeps sending RTCP and is not ended. Details:
+ * docs/architecture/sip-engine.md section 8. */
 DG_API dg_status DG_CALL dg_engine_handle_network_change(dg_engine *engine);
 
 /* ---- accounts --------------------------------------------------------- */

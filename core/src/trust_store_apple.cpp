@@ -8,15 +8,17 @@
 //    it is constrained to a host name or key usage: refusing more is safe);
 //  - an applicable TrustRoot / TrustAsRoot adds a user- or admin-trusted
 //    certificate (e.g. an enterprise root) as an anchor; trust settings that are
-//    constrained to a host name (kSecTrustSettingsPolicyString) or key usage are
-//    NOT applied (OpenSSL cannot express them; the certificate is not trusted);
+//    constrained -- to an application (kSecTrustSettingsApplication, e.g. "trust
+//    for one app only"), a host name (kSecTrustSettingsPolicyString), a key
+//    usage, or with an allowed error (kSecTrustSettingsAllowedError) -- are NOT
+//    applied (OpenSSL cannot express them; the certificate is not trusted,
+//    REVIEW-002 S7);
 //  - a system root whose system-domain settings do not grant SSL trust (e.g.
 //    S/MIME-only) is left out.
 // Not honoured (OpenSSL verifies, not Security.framework): Apple's additional
 // per-root policies outside Trust Settings (e.g. date-constrained distrust,
 // Certificate Transparency requirements), configuration-profile anchors that are
-// not exposed through Trust Settings, kSecTrustSettingsAllowedError, and
-// revocation (no OCSP/CRL checking is done at all).
+// not exposed through Trust Settings, and revocation (no OCSP/CRL checking is done at all).
 //
 // iOS and the other Apple platforms: SecTrustCopyAnchorCertificates is not
 // available; reported as unsupported.
@@ -50,7 +52,7 @@ struct CfRef {
     CfRef& operator=(const CfRef&) = delete;
 };
 
-enum class Decision { unspecified, trust, deny };
+using Decision = SettingsDecision;
 
 std::string der_of(SecCertificateRef cert) {
     CfRef<CFDataRef> data(SecCertificateCopyData(cert));
@@ -69,8 +71,20 @@ bool applies_to_ssl(CFDictionaryRef dict) {
     return oid && CFEqual(oid, kSecPolicyAppleSSL);
 }
 
-// Evaluates one certificate's trust settings array for TLS server trust.
-Decision evaluate(CFArrayRef settings) {
+// A grant restricted in a way OpenSSL cannot enforce: never added as an anchor.
+bool constrained(CFDictionaryRef dict) {
+    return CFDictionaryContainsKey(dict, kSecTrustSettingsApplication) ||
+           CFDictionaryContainsKey(dict, kSecTrustSettingsPolicyString) ||
+           CFDictionaryContainsKey(dict, kSecTrustSettingsKeyUsage) ||
+           CFDictionaryContainsKey(dict, kSecTrustSettingsAllowedError);
+}
+
+} // namespace
+
+// One certificate's trust settings array, for TLS server trust (trust_store.hpp).
+SettingsDecision evaluate_ssl_trust_settings(const void* settings_cfarray) {
+    if (!settings_cfarray || CFGetTypeID(settings_cfarray) != CFArrayGetTypeID()) return Decision::unspecified;
+    const auto settings = static_cast<CFArrayRef>(settings_cfarray);
     const CFIndex n = CFArrayGetCount(settings);
     if (n == 0) return Decision::trust;  // empty array: "always trust" (as root)
     for (CFIndex i = 0; i < n; ++i) {
@@ -78,8 +92,6 @@ Decision evaluate(CFArrayRef settings) {
         if (!item || CFGetTypeID(item) != CFDictionaryGetTypeID()) continue;
         auto dict = static_cast<CFDictionaryRef>(item);
         if (!applies_to_ssl(dict)) continue;
-        const bool constrained = CFDictionaryContainsKey(dict, kSecTrustSettingsPolicyString) ||
-                                 CFDictionaryContainsKey(dict, kSecTrustSettingsKeyUsage);
         SInt32 result = kSecTrustSettingsResultTrustRoot;  // documented default
         if (const void* v = CFDictionaryGetValue(dict, kSecTrustSettingsResult)) {
             if (CFGetTypeID(v) != CFNumberGetTypeID() ||
@@ -87,15 +99,18 @@ Decision evaluate(CFArrayRef settings) {
                 continue;
             }
         }
+        // A Deny is honoured even when constrained: refusing more is safe.
         if (result == kSecTrustSettingsResultDeny) return Decision::deny;
         if ((result == kSecTrustSettingsResultTrustRoot || result == kSecTrustSettingsResultTrustAsRoot) &&
-            !constrained) {
+            !constrained(dict)) {
             return Decision::trust;
         }
         // Unspecified, or a constrained grant we cannot enforce: keep looking.
     }
     return Decision::unspecified;
 }
+
+namespace {
 
 struct DomainEntry {
     Decision decision = Decision::unspecified;
@@ -115,7 +130,7 @@ void collect_domain(SecTrustSettingsDomain domain, std::map<std::string, DomainE
         std::string der = der_of(cert);
         if (der.empty()) continue;
         DomainEntry& e = out[der];
-        e.decision = evaluate(settings.ref);
+        e.decision = evaluate_ssl_trust_settings(settings.ref);
         CFRetain(cert);
         e.cert.ref = cert;
     }
@@ -176,6 +191,8 @@ SystemResult load_system_anchors() {
 }
 
 #else
+
+SettingsDecision evaluate_ssl_trust_settings(const void*) { return SettingsDecision::unspecified; }
 
 SystemResult load_system_anchors() {
     SystemResult r;

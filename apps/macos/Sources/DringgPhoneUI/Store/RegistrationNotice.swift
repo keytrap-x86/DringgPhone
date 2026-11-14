@@ -41,7 +41,7 @@ public struct RegistrationNotice: Sendable, Equatable {
         if isAuthRejection(sipStatus) {
             return RegistrationNotice(kind: .rejected, text: rejectedText, actions: [.edit, .tryAgain])
         }
-        let r = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        let r = NotificationText.sanitize(reason, maxCharacters: RemoteTextLimit.failureReason)   // from the server: untrusted
         let what: String
         if sipStatus > 0 { what = "SIP \(sipStatus)" + (r.isEmpty ? "" : " \(r)") }
         else { what = r.isEmpty ? "Could not reach the server" : r.prefix(1).uppercased() + r.dropFirst() }

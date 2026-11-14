@@ -20,8 +20,8 @@ public struct AccountSummary: Sendable, Hashable {
         registrationExpirySeconds = c.registrationExpirySeconds
         srtpAllowInsecureSignaling = c.srtpAllowInsecureSignaling
     }
-    /// "user@domain", or the display name when set.
-    public var title: String { displayName.flatMap { $0.isEmpty ? nil : $0 } ?? "\(username)@\(domain)" }
+    /// "user@domain", or the display name when set. Sanitised (`AccountTitle`): it is shown in several places.
+    public var title: String { AccountTitle.make(displayName: displayName, username: username, domain: domain) }
 }
 
 public struct AccountState: Sendable, Hashable, Identifiable {
@@ -36,9 +36,10 @@ public struct AccountState: Sendable, Hashable, Identifiable {
 
 /// Progress of a blind transfer we started on a call, folded from `Event.callTransfer` by the reducer.
 public struct TransferProgress: Sendable, Hashable {
-    /// Forward-only (`progress` may repeat); `succeeded` and `failed` are final.
+    /// Forward-only (`progress` may repeat); `succeeded`, `failed` and `outcomeUnknown` are final. `outcomeUnknown` is set
+    /// only by the reducer when the call ENDED while the transfer was in flight (the peer may still have completed it).
     public enum Phase: Int, Sendable, Hashable, Comparable {
-        case requested = 1, accepted, progress, succeeded, failed
+        case requested = 1, accepted, progress, succeeded, failed, outcomeUnknown
         public static func < (l: Phase, r: Phase) -> Bool { l.rawValue < r.rawValue }
         init?(_ s: TransferState) {
             switch s {
@@ -52,7 +53,7 @@ public struct TransferProgress: Sendable, Hashable {
     /// SIP status of the last event (0 = none yet, or no final status for a failure).
     public var sipStatus: Int32
     public var reason: String
-    /// The user dismissed the failure message.
+    /// The user dismissed the failure / outcome-unknown message.
     public var failureDismissed = false
     public var isInProgress: Bool { phase < .succeeded }
     public init(phase: Phase, sipStatus: Int32 = 0, reason: String = "", failureDismissed: Bool = false) {
@@ -189,6 +190,9 @@ public struct AppState: Sendable, Equatable {
     /// Bumped by `Event.historyChanged`; the history model re-reads the pages it shows when it changes.
     public internal(set) var historyRevision = 0
     public static let missedCallLimit = 99
+    /// Ids of ended or dismissed calls, oldest first, capped at `retiredCallLimit`: late events for them are ignored.
+    public internal(set) var retiredCalls: [CallID] = []
+    public static let retiredCallLimit = 256
     public init() {}
 
     /// Accounts in id order (ids are assigned increasingly by the core).

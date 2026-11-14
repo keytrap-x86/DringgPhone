@@ -64,7 +64,7 @@ public struct StoredAccount: Sendable, Hashable, Identifiable {
         self.sortOrder = sortOrder
     }
 
-    public var title: String { displayName.flatMap { $0.isEmpty ? nil : $0 } ?? "\(username)@\(domain)" }
+    public var title: String { AccountTitle.make(displayName: displayName, username: username, domain: domain) }
 
     /// Engine configuration; the password is attached here, transiently, and nowhere else.
     public func configuration(password: String?) -> AccountConfiguration {

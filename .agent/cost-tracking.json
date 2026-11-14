@@ -261,16 +261,23 @@
    "subagent_tokens": 343922,
    "attempts": 1,
    "accepted": true
+  },
+  "MAC-FIX-003": {
+   "model": "sonnet",
+   "subagent_tokens": 219451,
+   "attempts": 1,
+   "accepted": true,
+   "corrective": true
   }
  },
  "failed_task_units": 0,
  "retry_units": 0,
  "model_utilisation": {
-  "sonnet": 4522682,
+  "sonnet": 4742133,
   "opus": 4970415,
   "haiku": 67289
  },
- "actual_subagent_tokens_total": 9560386,
+ "actual_subagent_tokens_total": 9779837,
  "corrective_tokens": 571827,
  "failed_task_tokens": 0,
  "retry_tokens": 0

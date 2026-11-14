@@ -16,12 +16,21 @@ public struct StatePresentation: Sendable, Hashable {
     public let detail: String?   // tooltip text
 }
 
+/// Length caps for text that comes from the network, applied with `NotificationText.sanitize` at the presentation layer.
+enum RemoteTextLimit {
+    static let reason = 120
+    static let failureReason = 80
+    static let remoteName = 120
+    static let remoteURI = 200
+}
+
 public enum RegistrationPresentation {
     public static func make(state: RegistrationState, sipStatus: Int32, reason: String, network: NetworkStatus = .online) -> StatePresentation {
         // No usable network: a bare "Failed" or a stale "Registered" would mislead. `.none` (user turned it off) stays.
         if network == .offline, state != .none {
             return .init(color: DGColor.stateWarn, icon: .symbol("wifi.slash"), text: "No network", detail: "No network connection")
         }
+        let reason = NotificationText.sanitize(reason, maxCharacters: RemoteTextLimit.reason)   // from the server: untrusted
         let detail = sipStatus > 0 ? "SIP \(sipStatus)" + (reason.isEmpty ? "" : " \(reason)") : (reason.isEmpty ? nil : reason)
         switch state {
         case .registered:
@@ -79,7 +88,7 @@ public enum CallPresentation {
                 return .init(color: DGColor.stateWarn, icon: .symbol("pause.fill"), text: "Held by remote", detail: nil)
             case .error:
                 return .init(color: DGColor.stateError, icon: .symbol("exclamationmark.triangle.fill"), text: "No audio",
-                             detail: i.reason.isEmpty ? nil : i.reason)
+                             detail: { let r = NotificationText.sanitize(i.reason, maxCharacters: RemoteTextLimit.reason); return r.isEmpty ? nil : r }())
             default:
                 if i.muted {
                     return .init(color: DGColor.stateWarn, icon: .symbol("mic.slash.fill"), text: "Muted", detail: nil)
@@ -102,7 +111,8 @@ public enum CallPresentation {
             case 487: // request terminated: the caller cancelled, a normal end
                 return .init(color: DGColor.stateEnded, icon: .symbol("phone.down.fill"), text: "Call ended", detail: nil)
             case 400...:
-                let t = "Failed: \(i.sipStatus)" + (i.reason.isEmpty ? "" : " \(i.reason)")
+                let r = NotificationText.sanitize(i.reason, maxCharacters: RemoteTextLimit.failureReason)   // SIP reason phrase: untrusted
+                let t = "Failed: \(i.sipStatus)" + (r.isEmpty ? "" : " \(r)")
                 return .init(color: DGColor.stateError, icon: .symbol("exclamationmark.triangle.fill"), text: t, detail: nil)
             default:
                 return .init(color: DGColor.stateEnded, icon: .symbol("phone.down.fill"), text: "Call ended", detail: nil)

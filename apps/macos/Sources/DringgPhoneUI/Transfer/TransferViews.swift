@@ -62,10 +62,16 @@ struct TransferStatusLine: View {
             case .inProgress: ProgressView().controlSize(.small).accessibilityHidden(true)
             case .succeeded: Image(systemName: "phone.arrow.right").foregroundStyle(Color.dg.stateOk).accessibilityHidden(true)
             case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.dg.stateError).accessibilityHidden(true)
+            case .outcomeUnknown: Image(systemName: "questionmark.circle").foregroundStyle(Color.dg.textSecondary).accessibilityHidden(true)
             }
-            Text(transfer.text).dgText(.caption)
-                .foregroundStyle(transfer.kind == .failed ? Color.dg.stateError : Color.dg.textSecondary)
-                .lineLimit(2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(transfer.text).dgText(.caption)
+                    .foregroundStyle(transfer.kind == .failed ? Color.dg.stateError : Color.dg.textSecondary)
+                    .lineLimit(2)
+                if let d = transfer.detail {
+                    Text(d).dgText(.caption).foregroundStyle(Color.dg.textSecondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Spacer(minLength: 0)
             if transfer.isDismissible {
                 Button("Dismiss", action: dismiss).buttonStyle(.dg(.tertiary)).accessibilityLabel("Dismiss transfer message")

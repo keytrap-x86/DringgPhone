@@ -171,7 +171,7 @@ struct AccountSheet: View {
                 VStack(alignment: .leading, spacing: DGSpace.s4) {
                     Text(form.editingID == nil ? "Add Account" : "Edit Account").dgText(.heading)
                     section("General")
-                    field("Display name (optional)") { TextField("", text: $form.displayName) }
+                    field("Display name (optional)", error: form.problem(.displayName)) { TextField("", text: $form.displayName) }
                     field("User name", error: form.problem(.username)) { TextField("", text: $form.username).textContentType(.username) }
                     field("Server (domain)", error: form.problem(.domain)) { TextField("", text: $form.domain) }
                     field("Password") {
@@ -218,8 +218,8 @@ struct AccountSheet: View {
                     }
 
                     section("Advanced")
-                    field("Auth user name (optional)") { TextField("", text: $form.authUsername) }
-                    field("Outbound proxy (optional)") { TextField("", text: $form.outboundProxy) }
+                    field("Auth user name (optional)", error: form.problem(.authUsername)) { TextField("", text: $form.authUsername) }
+                    field("Outbound proxy (optional)", error: form.problem(.outboundProxy)) { TextField("", text: $form.outboundProxy) }
                     field("Registration expiry in seconds (optional)", error: form.problem(.expiry)) { TextField("Default", text: $form.expiry) }
                     Toggle("Register this account", isOn: $form.enabled)
 

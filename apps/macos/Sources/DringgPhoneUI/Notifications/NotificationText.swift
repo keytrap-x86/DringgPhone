@@ -59,3 +59,17 @@ public enum NotificationText {
         }))
     }
 }
+
+/// The title of an account as shown anywhere: its display name, else "user@domain". Sanitised once here, so no view has
+/// to remember to (a display name can be imported or pasted and must not carry control or bidi characters).
+public enum AccountTitle {
+    public static let maxCharacters = 120
+
+    public static func make(displayName: String?, username: String, domain: String) -> String {
+        if let name = displayName {
+            let s = NotificationText.sanitize(name, maxCharacters: maxCharacters)
+            if !s.isEmpty { return s }
+        }
+        return NotificationText.sanitize("\(username)@\(domain)", maxCharacters: maxCharacters)
+    }
+}

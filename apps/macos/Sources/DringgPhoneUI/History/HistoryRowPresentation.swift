@@ -34,7 +34,7 @@ public struct HistoryRowPresentation: Equatable, Sendable, Identifiable {
     public let canCallBack: Bool
     public let accessibilityLabel: String
 
-    public static func make(_ e: HistoryEntry, calendar: Calendar = .current, locale: Locale = .current) -> HistoryRowPresentation {
+    public static func make(_ e: HistoryEntry, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> HistoryRowPresentation {
         let kind: Kind
         switch (e.direction, e.answered, e.missed) {
         case (.incoming, false, true): kind = .missed
@@ -64,7 +64,7 @@ public struct HistoryRowPresentation: Equatable, Sendable, Identifiable {
             note = detail.isEmpty ? "Not connected" : "Not connected (\(detail))"
         }
         let duration = e.answered ? DurationFormat.string(e.duration) : nil
-        let time = timeText(e.startedAt ?? e.endedAt, calendar: calendar, locale: locale)
+        let time = timeText(e.startedAt ?? e.endedAt, now: now, calendar: calendar, locale: locale)
 
         var parts = [label, title]
         if let note { parts.append(note) }
@@ -81,18 +81,45 @@ public struct HistoryRowPresentation: Equatable, Sendable, Identifiable {
 
     static let copyLimit = 256
 
-    /// "Today at 14:32", "Yesterday at 14:32", otherwise a locale-aware medium date and short time. The relative
-    /// words for today and yesterday come from the system formatter (relative to the real current date), so they
-    /// follow the locale.
-    static func timeText(_ date: Date?, calendar: Calendar, locale: Locale) -> String {
+    /// "Today at 14:32", "Yesterday at 14:32", otherwise a locale-aware medium date and short time.
+    ///
+    /// Which day an entry belongs to is decided here from the injected `now`, `calendar` and its time zone (testable, and
+    /// never the machine's clock). The localised words ("Today", "Heute") and their joiner come from the system's relative
+    /// date formatter, which only knows the real current date: it is fed a stand-in date with the same wall-clock time on
+    /// the real today or yesterday. If a stand-in cannot keep the wall-clock time (a daylight-saving gap) or the locale has
+    /// no relative words, the day word and the time are formatted separately, or the full date is shown.
+    static func timeText(_ date: Date?, now: Date, calendar: Calendar, locale: Locale) -> String {
         guard let date else { return "Unknown time" }
-        let f = DateFormatter()
-        f.locale = locale
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
-        f.dateStyle = .medium
-        f.timeStyle = .short
-        f.doesRelativeDateFormatting = true
-        return f.string(from: date)
+        func formatter(_ dateStyle: DateFormatter.Style, _ timeStyle: DateFormatter.Style, relative: Bool) -> DateFormatter {
+            let f = DateFormatter()
+            f.locale = locale; f.calendar = calendar; f.timeZone = calendar.timeZone
+            f.dateStyle = dateStyle; f.timeStyle = timeStyle; f.doesRelativeDateFormatting = relative
+            return f
+        }
+        let absolute = formatter(.medium, .short, relative: false).string(from: date)
+        let delta: Int
+        if calendar.isDate(date, inSameDayAs: now) { delta = 0 }
+        else if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: y) { delta = -1 }
+        else { return absolute }
+
+        let wall = calendar.dateComponents([.hour, .minute, .second], from: date)
+        guard let realStart = calendar.date(byAdding: .day, value: delta, to: calendar.startOfDay(for: Date())) else { return absolute }
+        func standIn(hour: Int, minute: Int, second: Int) -> Date? {
+            calendar.date(bySettingHour: hour, minute: minute, second: second, of: realStart, matchingPolicy: .nextTime)
+        }
+        // Whether the system produced a relative word (it prints the plain date when the locale has none).
+        func relativeWord(_ at: Date) -> String? {
+            let rel = formatter(.medium, .none, relative: true).string(from: at)
+            return rel == formatter(.medium, .none, relative: false).string(from: at) ? nil : rel
+        }
+        if let p = standIn(hour: wall.hour ?? 0, minute: wall.minute ?? 0, second: wall.second ?? 0),
+           calendar.dateComponents([.hour, .minute], from: p) == DateComponents(hour: wall.hour, minute: wall.minute),
+           relativeWord(p) != nil {
+            return formatter(.medium, .short, relative: true).string(from: p)
+        }
+        if let noon = standIn(hour: 12, minute: 0, second: 0), let word = relativeWord(noon) {
+            return "\(word), \(formatter(.none, .short, relative: false).string(from: date))"
+        }
+        return absolute
     }
 }

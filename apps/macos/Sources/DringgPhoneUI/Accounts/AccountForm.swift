@@ -3,7 +3,17 @@ import Foundation
 /// Editable state and validation rules of the add/edit account sheet. Pure value type (tested).
 /// The core remains the authority on field syntax; only rules the UI must enforce truthfully live here.
 public struct AccountForm: Equatable, Sendable {
-    public enum Field: Hashable, Sendable { case username, domain, transport, srtp, expiry }
+    public enum Field: Hashable, Sendable { case displayName, username, authUsername, domain, outboundProxy, transport, srtp, expiry }
+    /// What the core's saved-account storage accepts (`dg_saved_account` buffers: capacity minus the terminator, UTF-8 BYTES)
+    /// and the longest registration expiry the core takes.
+    public enum Limits {
+        public static let displayNameBytes = 127
+        public static let usernameBytes = 127
+        public static let authUsernameBytes = 127
+        public static let domainBytes = 255
+        public static let outboundProxyBytes = 255
+        public static let maxExpirySeconds: UInt32 = 86_400
+    }
     public struct Problem: Equatable, Sendable { public let field: Field; public let message: String }
 
     public var displayName = ""
@@ -57,11 +67,21 @@ public struct AccountForm: Equatable, Sendable {
         var p: [Problem] = []
         if username.trimmed.isEmpty { p.append(.init(field: .username, message: "Enter the user name.")) }
         if domain.trimmed.isEmpty { p.append(.init(field: .domain, message: "Enter the server (domain).")) }
+        let limited: [(Field, String, Int, String)] = [
+            (.displayName, displayName, Limits.displayNameBytes, "The name"),
+            (.username, username, Limits.usernameBytes, "The user name"),
+            (.authUsername, authUsername, Limits.authUsernameBytes, "The authentication name"),
+            (.domain, domain, Limits.domainBytes, "The server"),
+            (.outboundProxy, outboundProxy, Limits.outboundProxyBytes, "The proxy"),
+        ]
+        for (field, value, max, name) in limited where value.trimmed.utf8.count > max {
+            p.append(.init(field: field, message: "\(name) is too long (at most \(max) bytes)."))
+        }
         if transport == .tls && !tlsAvailable { p.append(.init(field: .transport, message: tlsUnavailableExplanation)) }
         if srtpNeedsInsecureOptIn && !allowInsecureSRTP {
             p.append(.init(field: .srtp, message: "SRTP without TLS needs \u{201C}Allow SRTP keys over unencrypted signalling\u{201D}, or set SRTP to Off."))
         }
-        if parsedExpiry == nil { p.append(.init(field: .expiry, message: "Enter a whole number of seconds, or leave blank for the default.")) }
+        if parsedExpiry == nil { p.append(.init(field: .expiry, message: "Enter a whole number of seconds (at most \(Limits.maxExpirySeconds)), or leave blank for the default.")) }
         return p
     }
     public func problem(_ f: Field) -> String? { problems.first { $0.field == f }?.message }
@@ -69,8 +89,11 @@ public struct AccountForm: Equatable, Sendable {
     /// The first reason Save is disabled, for a hint next to the button.
     public var saveBlockedReason: String? { problems.first?.message }
 
-    /// nil = invalid. Blank = 0 (core default).
-    var parsedExpiry: UInt32? { expiry.trimmed.isEmpty ? 0 : UInt32(expiry.trimmed) }
+    /// nil = invalid (not a number, or above the core's maximum). Blank = 0 (core default).
+    var parsedExpiry: UInt32? {
+        if expiry.trimmed.isEmpty { return 0 }
+        return UInt32(expiry.trimmed).flatMap { $0 <= Limits.maxExpirySeconds ? $0 : nil }
+    }
 
     /// Settings to persist/hand to the core. Strings are trimmed; the core validates the rest.
     public func settings(id: UUID? = nil) -> StoredAccount {

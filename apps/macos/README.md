@@ -158,12 +158,32 @@ switch), otherwise the first registered account, with the recorded URI. Context 
 entry. "Clear history..." asks first. The dock badge and missed-call counter are unchanged (cleared when the Calls tab is
 viewed; the spec does not say that History clears them). Without a database the tab explains that calls are not recorded.
 
+## Robustness rules (MAC-FIX-003)
+- Dismissed or ended call ids are tombstoned in `AppState.retiredCalls` (last 256, reset when the engine starts): a late or
+  duplicate event for them is ignored, so a dismissed card never comes back. Call ids are unique within one engine lifetime.
+- `answer`/`hangUp` mark a call as handled by the user only after the engine call succeeded; a refused answer or hang-up
+  followed by the end of the call is a missed call. If the core's ENDED was folded in before a successful decline returned,
+  the missed entry (and its notification) is retracted.
+- Text from the network (SIP reason phrases in call failures, "No audio" and registration details and notices, remote names
+  and URIs on cards and rows, account titles) goes through `NotificationText.sanitize` in the presentation types (control and
+  bidi characters removed, length capped), not in views.
+- History "Today"/"Yesterday" are decided from the injected `now` and the calendar's time zone; the words and time format
+  follow the locale (older entries show a medium date and short time).
+- The account form enforces the core's limits inline: user name, auth user name and display name at most 127 UTF-8 bytes,
+  server and outbound proxy at most 255 bytes, registration expiry at most 86400 s.
+- `CallNotifier` removes the notification of every call that left the missed list, even when the list was refilled in the same
+  update.
+
 ## Blind transfer (MAC-010)
 "Transfer..." appears on the call card and on call-list rows for ACTIVE calls (focused or held). The sheet takes a number or SIP
 address with the dial field's input rules; the core validates it and its error shows in the sheet. `Event.callTransfer` is folded
 by the reducer into `CallInfo.transfer` (forward-only; ACCEPTED may be skipped; FAILED is final until the user starts a new
 transfer; nothing after ENDED) and shown on the card as Requested, Accepted, Transferring (trying/ringing), Transferred or the
-dismissible "Transfer failed (status reason)"; Transfer is disabled while one is in flight. On success the core ends our leg and the
+dismissible "Transfer failed (status reason)"; Transfer is disabled while one is in flight. If the call ENDS while a transfer
+is still Requested/Accepted/in progress (no final state: the peer may well have completed it), the reducer marks it
+"outcome unknown": the card reads "Call ended" with the dismissible, neutral "Transfer outcome unknown" ("The call ended before
+the transfer was confirmed. The other party may have completed it."), never "failed" or "Transferring...", and the ended card
+does not auto-collapse until that message is dismissed. A FAILED delivered right before ENDED and a SUCCEEDED stay as they are. On success the core ends our leg and the
 card ends with "Transferred". The core does not hold the call first; use Hold beforehand if the peer should not hear the
 hand-over. No attended transfer or transfer to another call (not in the core).
 

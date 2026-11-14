@@ -83,8 +83,8 @@ final class TransferReducerTests: XCTestCase {
         XCTAssertEqual(end?.state, .ended)
         XCTAssertEqual(end?.transfer?.phase, .failed)
         XCTAssertEqual(end?.transfer?.sipStatus, 0)
-        // Nothing counts after ENDED.
-        XCTAssertEqual(fold([cs(.active), tr(.requested), cs(.ended), tr(.failed, 0)])?.transfer?.phase, .requested)
+        // Nothing counts after ENDED; a transfer still in flight at that point has an unknown outcome (MAC-FIX-003).
+        XCTAssertEqual(fold([cs(.active), tr(.requested), cs(.ended), tr(.failed, 0)])?.transfer?.phase, .outcomeUnknown)
         XCTAssertEqual(fold([cs(.active), cs(.ended), tr(.requested)])?.transfer, nil)
     }
 

@@ -80,12 +80,15 @@ public struct CallCardPresentation: Equatable, Sendable {
             duration = c.wasConnected
             let failed = c.sipStatus >= 400 && ![486, 600, 603, 487].contains(c.sipStatus) && !(c.direction == .incoming && !c.wasConnected)
             let missed = !c.wasConnected && c.direction == .incoming
-            autoDismiss = (failed || missed) ? nil : endedCollapseSeconds
+            // An unknown / failed transfer message stays until the user dismisses it (then the normal collapse applies).
+            let transferNote = TransferPresentation.make(c.transfer).map { $0.kind == .outcomeUnknown || $0.kind == .failed } ?? false
+            autoDismiss = (failed || missed || transferNote) ? nil : endedCollapseSeconds
         case .idle, .unknown: break
         }
         let codec = showCodec && !c.codec.isEmpty ? c.codec : nil
         return CallCardPresentation(
-            remoteName: RemoteParty.name(from: c.remoteURI), remoteURI: c.remoteURI, accountTitle: accountTitle, state: st,
+            remoteName: NotificationText.sanitize(RemoteParty.name(from: c.remoteURI), maxCharacters: RemoteTextLimit.remoteName),
+            remoteURI: NotificationText.sanitize(c.remoteURI, maxCharacters: RemoteTextLimit.remoteURI), accountTitle: accountTitle, state: st,
             showsDuration: duration, codec: codec, security: security, actions: actions,
             holdIsResume: c.isLocallyHeld, muted: c.muteRequested,
             transfer: TransferPresentation.make(c.transfer),

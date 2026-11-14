@@ -516,6 +516,20 @@
     "crates awaiting owner approval: tray-icon, ksni, auto-launch, windows-sys, notify-rust"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "MAC-FIX-003",
+   "by": "sonnet",
+   "validated": "orchestrator: apps/macos swift build 0 compiler warnings; swift test 294 executed (7 live skipped), 0 failures; no new files in ~/Library/Preferences. Six defects + one notifier bug fixed; one existing test updated because it asserted the defective behaviour.",
+   "not_verified": [
+    "fail-before evidence is the agent's (28 of 30 new tests failed on unfixed behaviour)",
+    "nothing visual; production .app not rebuilt"
+   ],
+   "follow_ups": [
+    "desktop Rust app has no tombstones for dismissed calls and no missed-entry retraction - port those two back (GPUI follow-up)",
+    "macOS app: rebuild core library + binding update for audio-state event and today's core fixes (BIND-004)"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

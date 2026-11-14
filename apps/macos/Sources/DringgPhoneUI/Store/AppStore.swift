@@ -70,6 +70,7 @@ public final class AppStore {
         guard !started, !shutDown else { return }
         started = true
         state.engine = .starting
+        state.engineRestarted()   // call ids are only unique within one engine lifetime
         let factory = self.factory
         do {
             let c = try await Task.detached(priority: .userInitiated) { try factory() }.value
@@ -221,11 +222,11 @@ public final class AppStore {
         // A second answer (button and notification, double click) while the microphone prompt is up is ignored.
         guard answering.insert(id).inserted else { return }
         defer { answering.remove(id) }
-        state.markUserHandled(id)
         await promptForMicrophoneIfNeeded()
         // The caller may have hung up, or the user declined, while the prompt was showing.
         if let c = state.calls[id], c.state != .incoming { return }
-        _ = await perform("Answer", { try $0.answer(id) })
+        // Handled only once the engine accepted the answer: if it refuses and the call then ends, it was missed.
+        if await perform("Answer", { try $0.answer(id) }) != nil { state.markUserHandled(id) }
     }
 
     /// WORKAROUND for core backlog item CORE-038: with a real sound device the engine thread blocks while macOS shows
@@ -253,8 +254,8 @@ public final class AppStore {
 
     public func dismissTransferFailure(_ id: CallID) { state.dismissTransferFailure(id) }
     public func hangUp(_ id: CallID) async {
-        state.markUserHandled(id)   // declining a ringing call is not "missed"
-        _ = await perform("Hang up", { try $0.hangUp(id) })
+        // Declining a ringing call is not "missed", but only once the engine accepted the hang-up.
+        if await perform("Hang up", { try $0.hangUp(id) }) != nil { state.markUserHandled(id) }
     }
 
     public func toggleHold(_ id: CallID) async {

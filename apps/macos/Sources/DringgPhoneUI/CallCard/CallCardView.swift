@@ -17,10 +17,13 @@ struct CallDuration: View {
     }
 }
 
+struct AutoDismissKey: Hashable { let ended: Bool; let delay: TimeInterval? }
+
 extension View {
     /// Collapses an ended card after the spec's delay, unless the presentation says it must stay.
     func autoDismiss(_ call: CallInfo, _ p: CallCardPresentation, store: AppStore) -> some View {
-        task(id: call.isEnded) {
+        // Restarts when the card ends or when the presentation lifts its hold (a transfer message was dismissed).
+        task(id: AutoDismissKey(ended: call.isEnded, delay: p.autoDismissAfter)) {
             guard call.isEnded, let d = p.autoDismissAfter else { return }
             try? await Task.sleep(for: .seconds(d))
             if !Task.isCancelled { store.dismissCall(call.id) }

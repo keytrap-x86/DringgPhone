@@ -94,9 +94,13 @@ public final class CallNotifier {
                                               level: .passive, playsDefaultSound: false)
             send(content)
         }
-        // Acknowledged on the Calls tab: the delivered missed-call notifications are no longer needed.
-        if new.missedCalls.isEmpty, !old.missedCalls.isEmpty {
-            let ids = old.missedCalls.map { CallNotificationID.missed($0.id.rawValue) }
+        // Gone from the missed list (acknowledged on the Calls tab, or retracted because the user's answer/decline
+        // succeeded): the delivered notifications are no longer needed. A diff, so a list that is cleared and refilled
+        // within one state change still removes the old entries.
+        let stillMissed = Set(new.missedCalls.map(\.id))
+        let gone = old.missedCalls.filter { !stillMissed.contains($0.id) }
+        if !gone.isEmpty {
+            let ids = gone.map { CallNotificationID.missed($0.id.rawValue) }
             spawn { [center] in center.remove(identifiers: ids) }
         }
     }

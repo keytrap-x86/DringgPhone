@@ -3,13 +3,15 @@ import Foundation
 
 /// How the progress of a blind transfer is shown on a call card or row. Pure mapping (tested).
 public struct TransferPresentation: Equatable, Sendable {
-    public enum Kind: Sendable, Equatable { case inProgress, succeeded, failed }
+    public enum Kind: Sendable, Equatable { case inProgress, succeeded, failed, outcomeUnknown }
     public let kind: Kind
     public let text: String
-    /// Only a failure can be dismissed (the user may also just retry).
-    public var isDismissible: Bool { kind == .failed }
+    /// Longer explanation shown under the text (the unknown outcome needs one).
+    public var detail: String?
+    /// A failure (the user may also just retry) and an unknown outcome can be dismissed.
+    public var isDismissible: Bool { kind == .failed || kind == .outcomeUnknown }
 
-    /// nil when no transfer was started, or when the failure message was dismissed.
+    /// nil when no transfer was started, or when the failure / unknown-outcome message was dismissed.
     public static func make(_ t: TransferProgress?) -> TransferPresentation? {
         guard let t else { return nil }
         switch t.phase {
@@ -23,11 +25,18 @@ public struct TransferPresentation: Equatable, Sendable {
             default: return .init(kind: .inProgress, text: "Transferring (\(t.sipStatus))\u{2026}")
             }
         case .succeeded: return .init(kind: .succeeded, text: "Transferred")
+        case .outcomeUnknown:
+            guard !t.failureDismissed else { return nil }
+            return .init(kind: .outcomeUnknown, text: outcomeUnknownText, detail: outcomeUnknownDetail)
         case .failed:
             guard !t.failureDismissed else { return nil }
             return .init(kind: .failed, text: failureText(status: t.sipStatus, reason: t.reason))
         }
     }
+
+    /// The call ended before the transfer reached a final state: the peer may have completed it. Neutral, never "failed".
+    public static let outcomeUnknownText = "Transfer outcome unknown"
+    public static let outcomeUnknownDetail = "The call ended before the transfer was confirmed. The other party may have completed it."
 
     /// "Transfer failed (486 Busy Here)". The reason comes from the network, so it is sanitised and shortened.
     static func failureText(status: Int32, reason: String) -> String {

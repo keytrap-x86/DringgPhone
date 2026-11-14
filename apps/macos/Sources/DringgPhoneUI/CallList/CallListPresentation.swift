@@ -33,7 +33,7 @@ public enum CallListPresentation {
             // With nothing on the speaker (the focused call ended or was put on hold) the user must choose: Switch leads.
             let prominent: CallRowAction? = c.state == .incoming ? .answer
                 : (actions.contains(.switchTo) && nothingOnSpeaker ? .switchTo : nil)
-            return CallRowPresentation(id: c.id, remoteName: RemoteParty.name(from: c.remoteURI),
+            return CallRowPresentation(id: c.id, remoteName: NotificationText.sanitize(RemoteParty.name(from: c.remoteURI), maxCharacters: RemoteTextLimit.remoteName),
                                        state: state(for: c, audioFocus: s.audioFocus), showsDuration: showsDuration(c),
                                        actions: actions, prominent: prominent, onSpeaker: onSpeaker,
                                        transfer: TransferPresentation.make(c.transfer),

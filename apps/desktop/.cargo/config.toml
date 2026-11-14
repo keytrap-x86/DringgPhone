@@ -1,0 +1,3 @@
+# Build output goes to the git-ignored build/desktop/ (path is relative to apps/desktop/).
+[build]
+target-dir = "../../build/desktop"

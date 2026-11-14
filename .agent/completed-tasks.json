@@ -453,6 +453,17 @@
     "ADR 0011: Windows/Linux UI stack"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "GPUI-006a",
+   "by": "sonnet",
+   "validated": "orchestrator: apps/desktop dringg-app-core - cargo test 228/228, clippy clean, no unsafe, no placeholders, zero third-party crates (std only)",
+   "follow_ups": [
+    "macOS Swift app defects found while porting: transfer card keeps 'Transferring\u2026' after the call ended; dismissed call can be re-created by a late event; answer/hang-up marked user-handled before the engine call succeeds; remote SIP reason shown unsanitised in three places; history relative dates use the real clock; account form lacks core byte limits and expiry max -> MAC-FIX-003",
+    "adapter crate dringg-app-engine and GPUI crate dringg-app-ui not created yet",
+    "microphone permission probes for Windows/Linux deferred behind a future trait"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

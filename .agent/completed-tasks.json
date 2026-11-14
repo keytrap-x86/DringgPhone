@@ -574,6 +574,25 @@
     "checksum comparison against the published files was the agent's"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "CORE-039",
+   "by": "opus",
+   "validated": "merged b966c81 cleanly; orchestrator on merged main: macOS dev/asan/tsan 233 offline + 27 live each, integration 33/33; Linux container run pending at time of writing",
+   "not_verified": [
+    "iOS runtime: the core is only cross-compiled and linked for iOS; the audio-session switch is tested with a fake audio driver on macOS",
+    "CORE-040 (system trust on iOS) not done"
+   ],
+   "date": "2026-11-14"
+  },
+  {
+   "id": "BIND-004",
+   "by": "sonnet",
+   "validated": "orchestrator (non-live): Swift binding 44 tests, Rust binding 61, apps/apple-shared 289, apps/macos 9 with 0 build warnings of any kind, apps/desktop 347 - all pass. Rust layout check failed against the new header before the update, as designed (agent). Agent also ran the live suites and the simulator suite.",
+   "follow_ups": [
+    "libresolv had to be linked explicitly by the Swift package and the Rust build script for the new core"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

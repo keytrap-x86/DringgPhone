@@ -1,14 +1,12 @@
 {
  "tasks": [
   {
-   "id": "CORE-039",
-   "state": "merged, orchestrator verification running"
-  },
-  {
-   "id": "BIND-004",
-   "model": "sonnet",
-   "tier": 1,
-   "attempt": 1
+   "id": "BUILD-020",
+   "model": "opus",
+   "tier": 2,
+   "attempt": 1,
+   "isolation": "worktree",
+   "note": "Windows port over SSH; connection details are kept out of the repository"
   }
  ]
 }

@@ -224,6 +224,16 @@ mod tests {
     }
 
     #[test]
+    fn audio_state_waiting_for_session_decodes() {
+        let mut e = full(DG_EVENT_AUDIO_STATE);
+        e.audio_state = DG_AUDIO_STATE_WAITING_FOR_SESSION;
+        assert!(matches!(
+            unsafe { decode_event(&e) },
+            Event::AudioState { state: AudioState::WaitingForSession, .. }
+        ));
+    }
+
+    #[test]
     fn audio_state_is_read_only_when_covered() {
         let e = full(DG_EVENT_AUDIO_STATE);
         for size in [BEFORE_TRANSFER, BEFORE_AUDIO] {

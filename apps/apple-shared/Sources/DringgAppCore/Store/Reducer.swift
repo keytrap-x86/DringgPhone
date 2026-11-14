@@ -13,6 +13,7 @@ import Foundation
 /// - unknown enum values are stored as-is; an unknown direction or empty URI never overwrites a known value;
 /// - DTMF and unknown event types do not change state;
 /// - transfer events are folded per call (forward-only, see `.callTransfer`); `.historyChanged` bumps `historyRevision`;
+/// - `.audioState` is folded into `AppState.audio` (unknown values change nothing);
 /// - the audio focus is derived here (see `AppState.audioFocus`); `.audioDevicesChanged` bumps `audioDevicesRevision`.
 public func reduce(_ state: AppState, _ event: Event, now: Date) -> AppState {
     var s = state
@@ -92,6 +93,17 @@ public func reduce(_ state: AppState, _ event: Event, now: Date) -> AppState {
 
     case .historyChanged:
         s.historyRevision += 1
+
+    case .audioState(let audioState, let reason):
+        // Closed and "never reported" are the same (.idle). .none and values from a newer core change nothing.
+        switch audioState {
+        case .opening: s.audio = .opening
+        case .open: s.audio = .open
+        case .failed: s.audio = .failed(reason: reason ?? "")
+        case .closed: s.audio = .idle
+        case .waitingForSession: s.audio = .waitingForSession
+        case .none, .unknown: return state
+        }
     case .dtmf, .unknown:
         return state
     }

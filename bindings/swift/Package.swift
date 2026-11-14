@@ -14,6 +14,7 @@ let package = Package(
             linkerSettings: [
                 .linkedLibrary("c++"),
                 .linkedLibrary("sqlite3"),  // the core stores saved accounts / call history with the system SQLite
+                .linkedLibrary("resolv"),  // system DNS server discovery on macOS and iOS (core dns_config.cpp)
                 .linkedFramework("Foundation"),
                 .linkedFramework("AudioToolbox"),
                 .linkedFramework("CoreFoundation"),

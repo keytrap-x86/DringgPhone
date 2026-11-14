@@ -2,8 +2,8 @@ import DringgKit
 import XCTest
 @testable import DringgAppCore
 
-/// Microphone permission gate (workaround for core backlog item CORE-038): the macOS prompt is shown BEFORE the engine
-/// starts the first call's audio, so it never blocks the engine thread.
+/// Microphone permission gate: the macOS prompt is shown BEFORE the first call is placed or answered (the right UX; the
+/// header tells apps to do this), so the call never waits on the prompt.
 final class FakeMicrophone: MicrophonePermissionChecking, @unchecked Sendable {
     private let lock = NSLock()
     private var _status: MicrophoneAccess

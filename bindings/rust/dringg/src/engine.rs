@@ -352,6 +352,7 @@ impl Engine {
         c.tls_trust_mode = config.tls_trust_mode.raw();
         c.dns_servers = ptr_of(&dns);
         c.db_path = ptr_of(&db);
+        c.audio_session_mode = config.audio_session_mode.raw();
 
         let mut out: *mut dg_engine = ptr::null_mut();
         // SAFETY: `c` and the C strings it points to outlive the call; `cbs` outlives the engine.

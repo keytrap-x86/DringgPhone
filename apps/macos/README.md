@@ -99,14 +99,13 @@ The microphone status is read with `AVCaptureDevice.authorizationStatus`, and wh
 denied or restricted a notice ("Microphone access is off - the other party cannot hear you") with an Open System Settings
 button appears in the Calls tab and in Settings > Audio.
 
-**Microphone prompt before the first call (workaround for backlog item CORE-038).** With a real sound device the engine blocks
-while macOS shows the microphone prompt during the first call. Until the core is fixed, `AppStore` asks first: before placing
+**Microphone prompt before the first call.** `dringg.h` tells apps to obtain the microphone permission before the first
+call (the core no longer stalls while the prompt is up, so this is the right UX rather than a workaround). `AppStore` asks first: before placing
 or answering a call, if the status is `.notDetermined` it calls `AVCaptureDevice.requestAccess(for: .audio)` through the
 `MicrophonePermissionChecking` protocol and waits for the answer, then proceeds whatever the answer was (denied = the notice
 above). Authorized/denied/restricted never ask. Concurrent calls share one prompt, and a call that is answered again while the
 prompt is up (button, notification action) is answered once; a call that ended meanwhile is not answered. The store's default
-permission object never asks (tests); the app passes `SystemMicrophonePermission`. Remove `promptForMicrophoneIfNeeded` when
-CORE-038 is closed.
+permission object never asks (tests); the app passes `SystemMicrophonePermission`.
 
 ## Bundle-derived data locations
 `AppIdentity` maps the bundle identifier to: Application Support folder (`org.dringg.phone` -> `DringgPhone`, otherwise

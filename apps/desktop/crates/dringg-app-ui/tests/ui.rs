@@ -963,6 +963,8 @@ fn audio_notice_shows_exactly_while_a_call_is_live(cx: &mut TestAppContext) {
     connected_call(&h, cx);
     assert_eq!(label(cx, h.main, "audio-notice"), "Connecting audio\u{2026}");
     assert_eq!(role_of(cx, h.main, "audio-notice"), Some(Role::Status));
+    send(&h, cx, Event::AudioState { state: AudioState::WaitingForSession, reason: String::new() });
+    assert_eq!(label(cx, h.main, "audio-notice"), "Connecting audio\u{2026}");
     send(&h, cx, Event::AudioState { state: AudioState::Failed, reason: "no input device\u{202E}".into() });
     assert_eq!(label(cx, h.main, "audio-notice"), "Audio could not be started: no input device");
     assert!(label(cx, h.main, "audio-notice-detail").contains("The call continues"));

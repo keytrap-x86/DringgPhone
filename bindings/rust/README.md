@@ -28,10 +28,10 @@ engine.shutdown()?;
 | Area | API |
 |---|---|
 | Engine | `Engine::new(&EngineConfig, on_event, on_log)`, `with_channel`, `with_channel_and_log`, `shutdown`, `is_alive`, `downgrade` (`WeakEngine`), `handle_network_change`, `version()`, `abi_version()` |
-| `EngineConfig` | `user_agent`, `udp_port`/`tcp_port`/`tls_port`, `enable_tls`, `tls_ca_file`, `tls_trust_mode` (`System`/`FileOnly`), `tls_insecure_skip_verify` (**disables certificate verification for all TLS connections; debugging only**), `stun_server`, `dns_servers`, `db_path`, `null_audio`, `log_level` |
+| `EngineConfig` | `user_agent`, `udp_port`/`tcp_port`/`tls_port`, `enable_tls`, `tls_ca_file`, `tls_trust_mode` (`System`/`FileOnly`), `tls_insecure_skip_verify` (**disables certificate verification for all TLS connections; debugging only**), `stun_server`, `dns_servers`, `db_path`, `null_audio`, `audio_session_mode` (`AudioSessionMode::{Automatic, AppControlled}`), `log_level` |
 | Accounts | `add_account(&AccountConfig)` (display name, auth user, password, proxy, transport, `srtp`, `srtp_allow_insecure_signaling`, expiry, `register_on_add`, `uuid`), `remove_account`, `set_registered` |
 | Calls | `make_call`, `answer`, `hang_up(call, sip_status)`, `set_hold`, `set_mute`, `send_dtmf`, `statistics`, `transfer`; `MAX_CALLS` (4) |
-| Audio | `audio_devices()`, `set_audio_devices(DeviceSelection, DeviceSelection)`, `selected_audio_devices()`, `refresh_audio_devices()` (short aliases `devices`, `set_devices`, `selected_devices`, `refresh_devices`); `DeviceSelection::{SystemDefault, Device(id)}` |
+| Audio | `audio_devices()`, `set_audio_devices(DeviceSelection, DeviceSelection)`, `selected_audio_devices()`, `refresh_audio_devices()` (short aliases `devices`, `set_devices`, `selected_devices`, `refresh_devices`); `DeviceSelection::{SystemDefault, Device(id)}`; `set_audio_session_active(bool)` (iOS: engine created with `AppControlled`, `true` only from CallKit `didActivate`, `false` from `didDeactivate`; `InvalidState` in `Automatic` mode; `AudioState::WaitingForSession` while a call waits for it) |
 | Persistence | `save_account`, `saved_accounts`, `delete_saved_account(uuid)`; `history_count`, `history(offset, limit)` (newest first), `delete_history_entry(id)`, `clear_history` |
 | Events | `Event`: `Registration`, `CallState`, `CallMedia`, `Dtmf`, `AudioDevicesChanged`, `CallTransfer`, `HistoryChanged`, `AudioState`, `Unknown { type_code }` (`#[non_exhaustive]`); every C enum decodes tolerantly (`Unknown(i32)` variants) |
 | Errors | one `Error { code: ErrorCode, raw_status, message }`; `message` is `dg_last_error_message()` read on the calling thread right after the failing call; `ErrorCode::Unknown(i32)` for statuses of a newer core |
@@ -106,7 +106,7 @@ with): `libDringgCore.a` (`DringgCore.lib` for MSVC). `dringg-sys/build.rs` look
 
 Always build offline: `cargo build --offline`.
 
-**macOS** (system libraries: libc++, sqlite3, Foundation/CoreAudio/AudioUnit/CoreServices/AppKit/AudioToolbox/Security/CoreFoundation, as `bindings/swift/Package.swift`):
+**macOS** (system libraries: libc++, sqlite3, resolv, Foundation/CoreAudio/AudioUnit/CoreServices/AppKit/AudioToolbox/Security/CoreFoundation, as `bindings/swift/Package.swift`):
 
 ```sh
 scripts/build-core-apple.sh   # assembles build/apple/stage-macos-arm64/libDringgCore.a

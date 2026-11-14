@@ -84,6 +84,49 @@ final class EventDecodingTests: XCTestCase {
         XCTAssertEqual(t, 99)
     }
 
+    private func audioEvent(structSize: Int, state: Int32, reason: UnsafePointer<CChar>? = nil) -> dg_event {
+        var e = dg_event()
+        e.struct_size = UInt32(structSize)
+        e.type = dg_event_type(8)
+        e.audio_state = state
+        e.reason = reason
+        return e
+    }
+
+    func testAudioStateDecodesAtNewStructSize() {
+        for (raw, expected) in [(0, AudioState.none), (1, .opening), (2, .open), (3, .failed), (4, .closed),
+                                (5, .waitingForSession), (42, .unknown(42))] as [(Int32, AudioState)] {
+            var e = audioEvent(structSize: MemoryLayout<dg_event>.size, state: raw)
+            let event = withUnsafePointer(to: &e) { decodeEvent($0) }
+            guard case .audioState(let state, let reason) = event else { return XCTFail("\(event)") }
+            XCTAssertEqual(state, expected)
+            XCTAssertNil(reason, "an empty reason is nil")
+        }
+    }
+
+    func testAudioStateCarriesReason() {
+        "no device".withCString { r in
+            var e = audioEvent(structSize: MemoryLayout<dg_event>.size, state: 3, reason: r)
+            let event = withUnsafePointer(to: &e) { decodeEvent($0) }
+            guard case .audioState(let state, let reason) = event else { return XCTFail("\(event)") }
+            XCTAssertEqual(state, .failed)
+            XCTAssertEqual(reason, "no device")
+        }
+    }
+
+    func testAudioStateOldStructSizeDoesNotReadAppendedField() throws {
+        // A core from before audio_state (struct ends at it) must decode to .none, not the stale value.
+        let oldSize = try XCTUnwrap(MemoryLayout<dg_event>.offset(of: \.audio_state))
+        var e = audioEvent(structSize: oldSize, state: 2)
+        let event = withUnsafePointer(to: &e) { decodeEvent($0) }
+        guard case .audioState(let state, _) = event else { return XCTFail("\(event)") }
+        XCTAssertEqual(state, .none)
+        // And cut mid-field.
+        var e2 = audioEvent(structSize: oldSize + 2, state: 2)
+        guard case .audioState(let s2, _) = withUnsafePointer(to: &e2, { decodeEvent($0) }) else { return XCTFail() }
+        XCTAssertEqual(s2, .none)
+    }
+
     func testTransferStateRawMapping() {
         XCTAssertEqual(TransferState(raw: 0), .none)
         XCTAssertEqual(TransferState(raw: 5), .failed)

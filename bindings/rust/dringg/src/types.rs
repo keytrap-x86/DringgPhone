@@ -142,6 +142,22 @@ tolerant_enum! {
         Failed = DG_AUDIO_STATE_FAILED,
         /// Closed: no call needs it any more.
         Closed = DG_AUDIO_STATE_CLOSED,
+        /// `AudioSessionMode::AppControlled` only: a call needs the device but the app has not
+        /// activated its audio session (or has deactivated it); nothing is opened and calls run
+        /// without local audio. Not a failure: see [`Engine::set_audio_session_active`](crate::Engine::set_audio_session_active).
+        WaitingForSession = DG_AUDIO_STATE_WAITING_FOR_SESSION,
+    }
+}
+
+tolerant_enum! {
+    /// Who decides when the sound device may be opened (`dg_audio_session_mode`).
+    AudioSessionMode {
+        /// The core opens the device as soon as a call needs it (desktop behaviour; default).
+        Automatic = DG_AUDIO_SESSION_AUTOMATIC,
+        /// iOS + CallKit: the core opens the device only while the app has declared its audio
+        /// session active with [`Engine::set_audio_session_active`](crate::Engine::set_audio_session_active).
+        /// Ignored with `null_audio`.
+        AppControlled = DG_AUDIO_SESSION_APP_CONTROLLED,
     }
 }
 
@@ -198,6 +214,11 @@ pub struct EngineConfig {
     /// `true` => no sound device is ever opened (tests, headless, CI). Device selection still
     /// works but only validates and remembers; `Event::AudioState` is never sent.
     pub null_audio: bool,
+    /// Who decides when the sound device is opened. Mobile apps that must activate the OS audio
+    /// session themselves (iOS CallKit) use `AppControlled` and drive it with
+    /// [`Engine::set_audio_session_active`](crate::Engine::set_audio_session_active); every
+    /// other platform keeps `Automatic` (the default). Ignored with `null_audio`.
+    pub audio_session_mode: AudioSessionMode,
 }
 
 impl Default for EngineConfig {
@@ -216,6 +237,7 @@ impl Default for EngineConfig {
             dns_servers: Vec::new(),
             db_path: None,
             null_audio: false,
+            audio_session_mode: AudioSessionMode::Automatic,
         }
     }
 }
@@ -296,6 +318,11 @@ mod tests {
         assert_eq!(TransferState::from_raw(5), TransferState::Failed);
         assert_eq!(AudioState::from_raw(4), AudioState::Closed);
         assert_eq!(AudioState::from_raw(-3), AudioState::Unknown(-3));
+        assert_eq!(AudioState::from_raw(5), AudioState::WaitingForSession);
+        assert_eq!(AudioState::WaitingForSession.raw(), DG_AUDIO_STATE_WAITING_FOR_SESSION);
+        assert_eq!(AudioSessionMode::from_raw(1), AudioSessionMode::AppControlled);
+        assert_eq!(AudioSessionMode::from_raw(9), AudioSessionMode::Unknown(9));
+        assert_eq!(EngineConfig::default().audio_session_mode, AudioSessionMode::Automatic);
         assert_eq!(Transport::from_raw(2).raw(), 2);
         assert_eq!(LogLevel::from_raw(0), LogLevel::Unknown(0));
         assert_eq!(TlsTrustMode::FileOnly.raw(), DG_TLS_TRUST_FILE_ONLY);

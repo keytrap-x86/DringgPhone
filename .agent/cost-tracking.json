@@ -291,17 +291,23 @@
    "model": "opus",
    "subagent_tokens": 314966,
    "attempts": 1,
-   "accepted": "merged b966c81, verification running"
+   "accepted": true
+  },
+  "BIND-004": {
+   "model": "sonnet",
+   "subagent_tokens": 174254,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,
  "retry_units": 0,
  "model_utilisation": {
-  "sonnet": 5088785,
+  "sonnet": 5263039,
   "opus": 5811060,
   "haiku": 67289
  },
- "actual_subagent_tokens_total": 10967134,
+ "actual_subagent_tokens_total": 11141388,
  "corrective_tokens": 571827,
  "failed_task_tokens": 0,
  "retry_tokens": 0

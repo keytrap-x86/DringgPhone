@@ -121,6 +121,48 @@ public enum TransferState: Sendable, Hashable {
     }
 }
 
+/// State of the sound device (`dg_audio_state`), reported by `Event.audioState`.
+public enum AudioState: Sendable, Hashable {
+    /// Not an audio state event; also what an event from an older core without the field decodes to.
+    case none
+    /// The core started opening the sound device (off the engine thread).
+    case opening
+    /// The device is open and carries the focused call's audio.
+    case open
+    /// The open failed (the event's reason says why); calls go on without audio.
+    case failed
+    /// The device was closed: no call needs it any more.
+    case closed
+    /// `AudioSessionMode.appControlled` only: a call needs the device but the app has not activated
+    /// its audio session (or has deactivated it); nothing is opened and calls run without local
+    /// audio. Not a failure: call `Engine.setAudioSessionActive(_:)` from CallKit's didActivate.
+    case waitingForSession
+    /// A state from a newer core.
+    case unknown(Int32)
+    init(raw: Int32) {
+        switch raw {
+        case 0: self = .none; case 1: self = .opening; case 2: self = .open; case 3: self = .failed
+        case 4: self = .closed; case 5: self = .waitingForSession
+        default: self = .unknown(raw)
+        }
+    }
+}
+
+/// Who decides when the sound device may be opened (`dg_audio_session_mode`).
+public enum AudioSessionMode: Sendable, Hashable {
+    /// The core opens the device as soon as a call needs it (desktop behaviour; default).
+    case automatic
+    /// iOS + CallKit: the core opens the device only while the app has declared its audio session
+    /// active with `Engine.setAudioSessionActive(_:)`. Ignored with `nullAudio`.
+    case appControlled
+    var raw: Int32 {
+        switch self {
+        case .automatic: Int32(DG_AUDIO_SESSION_AUTOMATIC.rawValue)
+        case .appControlled: Int32(DG_AUDIO_SESSION_APP_CONTROLLED.rawValue)
+        }
+    }
+}
+
 public struct AccountID: Sendable, Hashable { public let rawValue: Int32; public init(rawValue: Int32) { self.rawValue = rawValue } }
 public struct CallID: Sendable, Hashable { public let rawValue: Int32; public init(rawValue: Int32) { self.rawValue = rawValue } }
 
@@ -162,6 +204,10 @@ public struct EngineConfiguration: Sendable {
     public var tlsCAFile: String?
     public var stunServer: String?
     public var nullAudio = false
+    /// Who decides when the sound device is opened. On iOS create the engine with
+    /// `.appControlled` and drive the session from CallKit (see `Engine.setAudioSessionActive(_:)`);
+    /// every other platform keeps `.automatic`. Ignored with `nullAudio`.
+    public var audioSessionMode: AudioSessionMode = .automatic
     /// Disables TLS verification for ALL TLS connections of the engine.
     /// WARNING: disables TLS certificate verification (chain and host name) for ALL TLS
     /// connections of the engine, making them open to man-in-the-middle attacks.
@@ -226,6 +272,9 @@ public enum Event: Sendable {
     case audioDevicesChanged
     /// Progress of a transfer we initiated with `Engine.transfer(_:to:)`; see `TransferState`.
     case callTransfer(accountID: AccountID, callID: CallID, state: TransferState, sipStatus: Int32, reason: String)
+    /// The sound device changed state (`AudioState`); `reason` says why for `.failed`, else nil.
+    /// Never sent with `nullAudio`. A call carries on without audio while the device is not open.
+    case audioState(state: AudioState, reason: String?)
     /// Call history rows were added or deleted (a call ended, delete/clear, retention pruning);
     /// re-read the pages you display.
     case historyChanged

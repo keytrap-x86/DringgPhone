@@ -147,6 +147,7 @@ fn apply(s: &mut AppState, event: &Event, now: Timestamp) -> bool {
                 AudioState::Open => AudioStatus::Open,
                 AudioState::Failed => AudioStatus::Failed { reason: reason.clone() },
                 AudioState::Closed => AudioStatus::Idle,
+                AudioState::WaitingForSession => AudioStatus::WaitingForSession,
                 AudioState::NotAnAudioState | AudioState::Unknown(_) => return false,
             };
             true
@@ -559,6 +560,9 @@ mod tests {
         assert_eq!(f.audio, AudioStatus::Failed { reason: "no microphone".into() });
         assert_eq!(reduce(&f, &ev(AudioState::Open, ""), T0).audio, AudioStatus::Open);
         assert_eq!(reduce(&f, &ev(AudioState::Closed, ""), T0).audio, AudioStatus::Idle);
+        let w = reduce(&f, &ev(AudioState::WaitingForSession, ""), T0);
+        assert_eq!(w.audio, AudioStatus::WaitingForSession);
+        assert_eq!(reduce(&w, &ev(AudioState::WaitingForSession, ""), T0), w);
         assert_eq!(f.calls, s.calls, "the audio state never touches calls");
     }
 }

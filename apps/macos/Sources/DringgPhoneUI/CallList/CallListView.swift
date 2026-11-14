@@ -95,6 +95,15 @@ struct CallsView: View {
             ScrollView {
                 VStack(spacing: DGSpace.s2) {
                     if !s.liveCalls.isEmpty { MicrophoneAccessNotice(model: audio) }
+                    if let notice = AudioNotice.make(s) {
+                        // "Connecting audio..." / "Audio could not be started: ..." while a call is live (the call goes on).
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(notice.text).dgText(.caption)
+                            if let d = notice.detail { Text(d).dgText(.caption).foregroundStyle(Color.dg.textSecondary) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                    }
                     if let hint = CallListPresentation.nothingOnSpeakerHint(s) {
                         Label(hint, systemImage: "speaker.slash").dgText(.caption).foregroundStyle(Color.dg.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)

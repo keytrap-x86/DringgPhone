@@ -50,6 +50,7 @@ a Node script that works on macOS, Linux and Windows. Tasks that do not exist on
 | `pnpm build:desktop` / `pnpm start:desktop` | Release build of the desktop app / run it | all |
 | `pnpm test:desktop`, `pnpm test:rust` | Desktop workspace tests + lint; Rust binding tests | all |
 | `pnpm dev:macos` | Build and open a development copy of the macOS app (own bundle id and data) | macOS |
+| `pnpm test:macos` | Unit tests of the shared Apple logic (`apps/apple-shared`) and of the macOS app (`apps/macos`), both | macOS |
 | `pnpm build:macos` / `pnpm open:macos` | Bundle the macOS app into `build/macos-app` / open it | macOS |
 | `pnpm build:core`, `pnpm test:core`, `pnpm test:core:all` | Core build; unit + live tests (dev, or dev/asan/tsan) | macOS, Linux |
 | `pnpm build:deps:apple [--clean] [slice]` | Build pinned OpenSSL, Opus and PJSIP as static libs for macOS 14, iOS 16 device and iOS simulator (`third_party/install/<slice>/`) | macOS |

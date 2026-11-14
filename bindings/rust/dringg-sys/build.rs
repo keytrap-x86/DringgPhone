@@ -95,7 +95,7 @@ fn link(repo: &Path, target_os: &str, target_arch: &str, target_env: &str) {
     match target_os {
         // VERIFIED (trial + this task): same set as bindings/swift/Package.swift.
         "macos" => {
-            for l in ["c++", "sqlite3"] {
+            for l in ["c++", "sqlite3", "resolv"] {
                 println!("cargo:rustc-link-lib=dylib={l}");
             }
             for f in [

@@ -165,6 +165,17 @@ public struct PresentableError: Error, Sendable, Equatable, Identifiable {
     }
 }
 
+/// State of the sound device as the core last reported it (`Event.audioState`). `closed` and "never reported" are both
+/// `idle`; what the user sees is derived with the live calls (`AudioNotice`), so a stale `failed` never shows without a call.
+public enum AudioStatus: Sendable, Equatable {
+    case idle
+    case opening
+    case open
+    case failed(reason: String)
+    /// `AudioSessionMode.appControlled` only: a call needs the device but the app's audio session is not active yet.
+    case waitingForSession
+}
+
 /// Everything the views read. Pure value type: `reduce` and the user-flag helpers are the only writers.
 public struct AppState: Sendable, Equatable {
     public var accounts: [AccountID: AccountState] = [:]
@@ -185,6 +196,8 @@ public struct AppState: Sendable, Equatable {
     /// from nothing or from local hold (answer, resume, a dialled call's early media or answer). It is cleared when that
     /// call ends and never moves to another call by itself (the core resumes nothing).
     public internal(set) var audioFocus: CallID?
+    /// The sound device as the core last reported it; see `AudioNotice` for what is shown.
+    public internal(set) var audio: AudioStatus = .idle
     /// Bumped by `Event.audioDevicesChanged`; the audio device model reloads its list when it changes.
     public internal(set) var audioDevicesRevision = 0
     /// Bumped by `Event.historyChanged`; the history model re-reads the pages it shows when it changes.

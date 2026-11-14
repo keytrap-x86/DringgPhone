@@ -81,6 +81,22 @@ With `nullAudio` the list and selection work but no sound device is opened.
 `Event.audioDevicesChanged` is an enum case. `Event` may gain cases as the core grows, so consumers
 with exhaustive `switch` statements must update when the binding does (or handle `default`).
 
+## Audio state and the iOS audio session
+```swift
+var cfg = EngineConfiguration()
+cfg.audioSessionMode = .appControlled        // iOS: the app (CallKit) decides when audio may start
+let engine = try Engine(configuration: cfg)
+// CXProvider delegate:  didActivate   -> try engine.setAudioSessionActive(true)
+//                       didDeactivate -> try engine.setAudioSessionActive(false)
+// events: .audioState(state: .opening/.open/.failed/.closed/.waitingForSession, reason: String?)
+```
+iOS rule: create the engine with `.appControlled`, call `setAudioSessionActive(true)` only from CallKit's
+`provider(_:didActivate:)` and `false` from `provider(_:didDeactivate:)`; never in `.automatic` mode, where
+it throws `.invalidState`. Until the session is active a call that needs audio reports `.waitingForSession`
+(not a failure) and runs without local audio. `.automatic` (default) opens the device as soon as a call needs
+it. `Event.audioState` is never sent with `nullAudio`, and `setAudioSessionActive` then succeeds without
+effect. Older cores without the field decode to `.none`. Full sequence: docs/architecture/mobile-lifecycle.md.
+
 ## Call transfer
 ```swift
 try engine.transfer(call, to: "602")     // blind transfer (RFC 3515 REFER)

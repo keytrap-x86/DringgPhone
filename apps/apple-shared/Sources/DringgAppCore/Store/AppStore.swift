@@ -229,10 +229,10 @@ public final class AppStore {
         if await perform("Answer", { try $0.answer(id) }) != nil { state.markUserHandled(id) }
     }
 
-    /// WORKAROUND for core backlog item CORE-038: with a real sound device the engine thread blocks while macOS shows
-    /// the microphone prompt during the first call. Asking first, while nothing is blocked, lets the prompt appear and
-    /// be answered; the call then proceeds whatever the answer was (a denial shows the "Microphone access is off"
-    /// notice). Concurrent callers wait for the same prompt. Remove when CORE-038 is fixed.
+    /// Asks for microphone access before the first call is placed or answered, as dringg.h tells apps to do. The user
+    /// answers the macOS prompt while no call is waiting on it; the call then proceeds whatever the answer was (a denial
+    /// shows the "Microphone access is off" notice). Concurrent callers wait for the same prompt. (The core no longer
+    /// stalls while the prompt is up, so this is a UX choice, not a workaround.)
     func promptForMicrophoneIfNeeded() async {
         if let pending = micPrompt { await pending.value; return }
         guard microphone.current() == .notDetermined else { return }

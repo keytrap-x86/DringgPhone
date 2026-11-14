@@ -128,6 +128,10 @@ func decodeEvent(_ p: UnsafePointer<dg_event>) -> Event {
                              sipStatus: sipStatus, reason: reason)
     case 7:
         return .historyChanged
+    case 8:
+        // Appended field: absent (-> .none) when an older core passes a smaller struct.
+        return .audioState(state: AudioState(raw: eventField(p, \.audio_state, fallback: 0)),
+                           reason: reason.isEmpty ? nil : reason)
     default:
         return .unknown(type: type)
     }
@@ -199,6 +203,7 @@ public final class Engine: Sendable {
                 c.tls_trust_mode = configuration.tlsTrustMode.rawValue
                 c.dns_servers = s[3]
                 c.db_path = s[4]
+                c.audio_session_mode = configuration.audioSessionMode.raw
                 try check(dg_engine_create(&c, &out))
             }
         } catch {
@@ -466,5 +471,20 @@ public final class Engine: Sendable {
     /// device-change notification. Emits `Event.audioDevicesChanged` only if something changed.
     public func refreshAudioDevices() throws {
         try core.withHandle { dg_audio_refresh_devices($0) }
+    }
+
+    /// Reports whether the app's audio session is active (`AudioSessionMode.appControlled` only;
+    /// throws `.invalidState` in `.automatic` mode). The session starts inactive.
+    ///
+    /// iOS rule: create the engine with `audioSessionMode = .appControlled`; call
+    /// `setAudioSessionActive(true)` ONLY from CallKit's `provider(_:didActivate:)` and
+    /// `setAudioSessionActive(false)` from `provider(_:didDeactivate:)`; never in `.automatic` mode.
+    /// A restart (interruption ended, media services reset) is `false` followed by `true`.
+    /// `true` lets the core open the sound device now if a call needs it (`Event.audioState`:
+    /// `.opening`, then `.open` or `.failed`); `false` detaches it at once and the calls continue
+    /// without local audio (`.waitingForSession`). Idempotent, never blocks on the device. With
+    /// `nullAudio` it succeeds and does nothing. See docs/architecture/mobile-lifecycle.md.
+    public func setAudioSessionActive(_ active: Bool) throws {
+        try core.withHandle { dg_audio_session_set_active($0, active ? 1 : 0) }
     }
 }

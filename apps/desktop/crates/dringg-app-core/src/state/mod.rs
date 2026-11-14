@@ -111,6 +111,9 @@ pub enum AudioStatus {
     Opening,
     Open,
     Failed { reason: String },
+    /// `AppControlled` audio session only (mobile; the desktop app never sets it): a call needs the device but the
+    /// session is not active yet. Shown like `Opening`.
+    WaitingForSession,
 }
 
 /// Everything the views read.

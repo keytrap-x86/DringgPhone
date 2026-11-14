@@ -184,6 +184,34 @@ final class DringgKitTests: XCTestCase {
         #endif
     }
 
+    func testAudioSessionModeMarshalling() {
+        XCTAssertEqual(EngineConfiguration().audioSessionMode, .automatic)
+        XCTAssertEqual(AudioSessionMode.automatic.raw, 0)
+        XCTAssertEqual(AudioSessionMode.appControlled.raw, 1)
+        XCTAssertEqual(MemoryLayout<dg_engine_config>.offset(of: \.audio_session_mode), 112)
+    }
+
+    func testSetAudioSessionActiveWithNullAudioInAppControlledMode() async throws {
+        var c = nullAudioConfig()
+        c.audioSessionMode = .appControlled
+        let e = try makeEngine(c); defer { e.shutdown() }
+        let col = Collector(e.events)
+        try e.setAudioSessionActive(true)
+        try e.setAudioSessionActive(true)   // idempotent
+        try e.setAudioSessionActive(false)
+        let ev = await col.wait(timeout: 0.5) { if case .audioState = $0 { return true }; return false }
+        XCTAssertNil(ev, "null audio never reports audio state")
+    }
+
+    func testSetAudioSessionActiveInAutomaticModeIsInvalidState() throws {
+        let e = try makeEngine(); defer { e.shutdown() }
+        for active in [true, false] {
+            XCTAssertThrowsError(try e.setAudioSessionActive(active)) {
+                XCTAssertEqual(($0 as? DringgError)?.code, .invalidState)
+            }
+        }
+    }
+
     func testTrustModeRawValues() {
         XCTAssertEqual(TLSTrustMode.system.rawValue, 0)
         XCTAssertEqual(TLSTrustMode.fileOnly.rawValue, 1)

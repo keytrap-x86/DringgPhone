@@ -1,5 +1,5 @@
 //! The notice about the sound device ("Connecting audio...", "Audio could not be started: ...") derived from
-//! `AppState::audio` and the live calls. The core's `DG_EVENT_AUDIO_STATE` is new: the Swift app does not handle it.
+//! `AppState::audio` and the live calls (the Swift app's `AudioNotice` shows the same texts).
 //!
 //! Design: the device is only relevant while a call is live, so no notice is shown without one (a stale `Failed` would
 //! otherwise linger after the call; the core retries on the next call). A failure never ends a call: the notice says
@@ -34,7 +34,7 @@ impl AudioNotice {
         }
         match &s.audio {
             AudioStatus::Idle | AudioStatus::Open => None,
-            AudioStatus::Opening => Some(AudioNotice { kind: AudioNoticeKind::Connecting, text: Self::CONNECTING_TEXT.into(), detail: None }),
+            AudioStatus::Opening | AudioStatus::WaitingForSession => Some(AudioNotice { kind: AudioNoticeKind::Connecting, text: Self::CONNECTING_TEXT.into(), detail: None }),
             AudioStatus::Failed { reason } => {
                 let r = sanitize(reason, 120);
                 let text = if r.is_empty() { "Audio could not be started".to_string() } else { format!("Audio could not be started: {r}") };
@@ -88,6 +88,17 @@ mod tests {
         assert_eq!(s.audio, AudioStatus::Opening);
         let s = reduce(&s, &audio(AudioState::Closed, ""), T0);
         assert_eq!((s.audio.clone(), AudioNotice::make(&s)), (AudioStatus::Idle, None));
+    }
+
+    #[test]
+    fn waiting_for_session_shows_connecting_only_while_a_call_is_live() {
+        let s = fold(&[ringing(), audio(AudioState::WaitingForSession, "")]);
+        assert_eq!(s.audio, AudioStatus::WaitingForSession);
+        let n = AudioNotice::make(&s).unwrap();
+        assert_eq!((n.kind, n.text.as_str(), n.detail), (AudioNoticeKind::Connecting, "Connecting audio\u{2026}", None));
+        assert_eq!(AudioNotice::make(&fold(&[audio(AudioState::WaitingForSession, "")])), None);
+        let s = reduce(&s, &audio(AudioState::Opening, ""), T0); // the session became active
+        assert_eq!(AudioNotice::make(&s).unwrap().kind, AudioNoticeKind::Connecting);
     }
 
     #[test]

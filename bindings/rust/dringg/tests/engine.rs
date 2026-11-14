@@ -288,6 +288,28 @@ fn audio_devices_with_null_audio() {
 }
 
 #[test]
+fn audio_session_null_audio_app_controlled_succeeds_and_automatic_is_invalid_state() {
+    let _g = serial();
+    // AppControlled with null audio: every call succeeds (idempotent), no event.
+    let cfg = EngineConfig { audio_session_mode: AudioSessionMode::AppControlled, ..config() };
+    let (engine, rx) = Engine::with_channel(&cfg).unwrap();
+    engine.set_audio_session_active(true).unwrap();
+    engine.set_audio_session_active(true).unwrap();
+    engine.set_audio_session_active(false).unwrap();
+    let seen = drain_for(&rx, Duration::from_millis(400));
+    assert!(!seen.iter().any(|e| matches!(e, Event::AudioState { .. })), "{seen:?}");
+    engine.shutdown().unwrap();
+
+    // Automatic (default): the session call is refused.
+    let (engine, _rx) = Engine::with_channel(&config()).unwrap();
+    for active in [true, false] {
+        let e = engine.set_audio_session_active(active).unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidState, "{e}");
+    }
+    engine.shutdown().unwrap();
+}
+
+#[test]
 fn transfer_and_call_errors_without_calls() {
     let _g = serial();
     let (engine, _rx) = Engine::with_channel(&config()).unwrap();

@@ -146,4 +146,24 @@ impl Engine {
     pub fn refresh_devices(&self) -> Result<()> {
         self.refresh_audio_devices()
     }
+
+    /// Tells the core whether the app's audio session is active. Only for an engine created with
+    /// [`AudioSessionMode::AppControlled`](crate::AudioSessionMode::AppControlled); in `Automatic`
+    /// mode it fails with `InvalidState`. The session starts inactive.
+    ///
+    /// iOS rule (docs/architecture/mobile-lifecycle.md): create the engine with `AppControlled`;
+    /// call `set_audio_session_active(true)` ONLY from CallKit's `didActivate` and `(false)` from
+    /// `didDeactivate`; never in `Automatic` mode. A restart (interruption ended, media services
+    /// reset) is `false` followed by `true`.
+    ///
+    /// `true` lets the core open the sound device; if a call needs it now
+    /// (`AudioState::WaitingForSession` was reported) the open starts at once, off the engine
+    /// thread (`Opening`, then `Open` or `Failed`). `false` detaches the device from the calls
+    /// at once; calls continue on the core's internal clock (RTP keeps flowing, held calls stay
+    /// held, no SIP message) and `WaitingForSession` is reported while a call still needs
+    /// audio. Idempotent; never blocks on the device. With `null_audio` it succeeds and has no
+    /// effect.
+    pub fn set_audio_session_active(&self, active: bool) -> Result<()> {
+        self.with(|h| check(unsafe { dg_audio_session_set_active(h, active as i32) }))
+    }
 }

@@ -1,8 +1,9 @@
 import Foundation
 
 /// Microphone permission as macOS reports it. The status is read for the notice; the app asks exactly once, right
-/// before the first call is placed or answered (`AppStore.promptForMicrophoneIfNeeded`, a workaround for core
-/// backlog item CORE-038), and the call proceeds either way.
+/// before the first call is placed or answered (`AppStore.promptForMicrophoneIfNeeded`), and the call proceeds either
+/// way. Asking up front is the right UX (dringg.h: apps should obtain the permission before the first call); the core no
+/// longer stalls during the prompt.
 public enum MicrophoneAccess: Sendable, Equatable {
     case authorized, denied, restricted, notDetermined
 

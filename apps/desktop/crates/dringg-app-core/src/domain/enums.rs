@@ -31,7 +31,7 @@ raw_enum!(
     /// State of the sound device (`dg_audio_state`), reported by `Event::AudioState`.
     AudioState {
         /// Not an audio-state event (also what an older core decodes to).
-        NotAnAudioState = 0, Opening = 1, Open = 2, Failed = 3, Closed = 4
+        NotAnAudioState = 0, Opening = 1, Open = 2, Failed = 3, Closed = 4, WaitingForSession = 5
     }
 );
 

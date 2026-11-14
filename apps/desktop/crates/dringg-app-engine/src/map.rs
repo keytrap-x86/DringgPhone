@@ -242,6 +242,10 @@ mod tests {
             event(&dringg::Event::AudioState { state: dringg::AudioState::Failed, reason: "no device".into() }),
             d::Event::AudioState { state: d::AudioState::Failed, reason: "no device".into() }
         );
+        assert_eq!(
+            event(&dringg::Event::AudioState { state: dringg::AudioState::WaitingForSession, reason: String::new() }),
+            d::Event::AudioState { state: d::AudioState::WaitingForSession, reason: String::new() }
+        );
         assert_eq!(event(&dringg::Event::AudioState { state: dringg::AudioState::None, reason: String::new() }), d::Event::AudioState { state: d::AudioState::NotAnAudioState, reason: String::new() });
         assert_eq!(event(&dringg::Event::Unknown { type_code: 99 }), d::Event::Unknown { type_id: 99 });
     }

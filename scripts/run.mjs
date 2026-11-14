@@ -109,7 +109,12 @@ const tasks = {
     }
     run("xcodebuild", ["test", "-scheme", "DringgKit", "-destination", dest, ...args], { cwd: "bindings/swift", env: live });
   },
-  "test:macos"() { macOnly("the SwiftUI app builds on macOS only"); run("swift", ["test", ...args], { cwd: "apps/macos" }); },
+  "test:macos"() {
+    macOnly("the SwiftUI app builds on macOS only");
+    // The shared logic (apps/apple-shared) and the macOS app both; `run` exits on the first failure.
+    run("swift", ["test", ...args], { cwd: "apps/apple-shared" });
+    run("swift", ["test", ...args], { cwd: "apps/macos" });
+  },
 
   // ---- desktop app (Rust + GPUI): Windows and Linux; also runs on macOS for development ----
   // These need the core static library first (DRINGG_CORE_LIB_DIR; see apps/desktop/README.md).

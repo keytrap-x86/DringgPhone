@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+<!DOCTYPE scenario SYSTEM "sipp.dtd">
+
+<!-- FIX-004 S1 (REVIEW-002). UAS answers; our REFER is challenged (407); the account has no password, so PJSIP cannot answer the challenge and sends no second REFER. Then hold/resume re-INVITEs until the core's BYE. -->
+<scenario name="uas answers, REFER 407, no second REFER, re-INVITEs, BYE from the core">
+
+  <recv request="INVITE"/>
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:];tag=[pid]SIPpTag01[call_number]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Contact: <sip:uas@[local_ip]:[local_port];transport=[transport]>
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=uas 1 1 IN IP4 [local_ip]
+      s=-
+      c=IN IP4 [local_ip]
+      t=0 0
+      m=audio 9 RTP/AVP 0 101
+      a=rtpmap:0 PCMU/8000
+      a=rtpmap:101 telephone-event/8000
+      a=sendrecv
+
+    ]]>
+  </send>
+
+  <recv request="ACK">
+    <action>
+      <assign assign_to="ver" value="1"/>
+    </action>
+  </recv>
+
+
+  <recv request="REFER">
+    <action>
+      <ereg regexp="^ *.sip:target@127\.0\.0\.1:[0-9]+>$" search_in="hdr" header="Refer-To:" check_it="true" assign_to="refer_to"/>
+    </action>
+  </recv>
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 407 Proxy Authentication Required
+      [last_Via:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      X-Refer-To-Seen: [$refer_to]
+      Proxy-Authenticate: Digest realm="dringg.test", nonce="xfer-nonce-1", algorithm=MD5
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+
+  <label id="post"/>
+
+  <recv request="INVITE" optional="true" next="post_reinv">
+    <action>
+      <ereg regexp="a=(sendonly|sendrecv|recvonly|inactive)" search_in="body" check_it="false" assign_to="dir"/>
+      <strcmp assign_to="cmp" variable="dir" value="a=sendonly"/>
+      <test assign_to="hold" variable="cmp" compare="equal" value="0"/>
+      <add assign_to="ver" value="1"/>
+    </action>
+  </recv>
+
+  <recv request="BYE" next="bye"/>
+
+  <label id="post_reinv"/>
+
+  <nop next="post_reinv_hold" test="hold"/>
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Contact: <sip:uas@[local_ip]:[local_port];transport=[transport]>
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=uas 1 [$ver] IN IP4 [local_ip]
+      s=-
+      c=IN IP4 [local_ip]
+      t=0 0
+      m=audio 9 RTP/AVP 0 101
+      a=rtpmap:0 PCMU/8000
+      a=rtpmap:101 telephone-event/8000
+      a=sendrecv
+
+    ]]>
+  </send>
+
+  <recv request="ACK" next="post"/>
+
+  <label id="post_reinv_hold"/>
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Contact: <sip:uas@[local_ip]:[local_port];transport=[transport]>
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=uas 1 [$ver] IN IP4 [local_ip]
+      s=-
+      c=IN IP4 [local_ip]
+      t=0 0
+      m=audio 9 RTP/AVP 0 101
+      a=rtpmap:0 PCMU/8000
+      a=rtpmap:101 telephone-event/8000
+      a=recvonly
+
+    ]]>
+  </send>
+
+  <recv request="ACK" next="post"/>
+
+  <label id="bye"/>
+
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+</scenario>

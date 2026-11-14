@@ -1,13 +1,16 @@
 // CORE-030 without a SIP peer: the defensive message/sipfrag parser, the
 // content-type check, the dg_event layout (transfer_state appended) and
 // dg_call_transfer argument / state errors. The SIP flows (REFER, NOTIFY, BYE)
-// are in test_call_sipp.cpp ("sipp transfer:") and test_call_live.cpp.
+// are in test_call_sipp.cpp ("sipp transfer:"), test_transfer_sipp.cpp (FIX-004)
+// and test_call_live.cpp.
 #include <doctest/doctest.h>
 
 #include "test_support.hpp"
 
 #include "call_transfer.hpp"
 #include "engine.hpp"
+
+#include <pjsip-simple/evsub.h>
 
 #include <cstddef>
 #include <cstring>
@@ -209,4 +212,132 @@ TEST_CASE("transfer: dg_call_transfer argument and state errors without a peer")
     CHECK(dg_call_transfer(h, id, "200") == DG_ERR_NOT_FOUND);  // dead id
     REQUIRE(dg_engine_destroy(h) == DG_OK);
     CHECK(log.transfers.empty());
+}
+
+// ---- FIX-004 (REVIEW-002 S1, S3, BYE after 202): the record logic driven
+// directly through CallTransfers' PJSIP callbacks on the engine thread. The
+// subscriptions are opaque keys (never dereferenced); each test ends them with
+// a TERMINATED state callback inside the same engine task, before tick() runs.
+
+namespace {
+
+using States = std::vector<int32_t>;
+
+// Runs `fn(transfers)` on the engine thread of a fresh engine, destroys the
+// engine (draining every event) and returns the log.
+template <class Fn>
+void with_transfers(dgtest::TransferLog& log, Fn&& fn) {
+    dg_engine_config c = dgtest::base_config(&dgtest::TransferLog::callback, &log);
+    dg_engine* h = nullptr;
+    REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+    REQUIRE(h->impl.run_on_engine([&]() -> dg_status {
+        dringg::CallTransfers* t = dringg::CallTransfers::instance_for_test();
+        if (!t) return DG_ERR_INTERNAL;
+        fn(*t);
+        return DG_OK;
+    }) == DG_OK);
+    REQUIRE(dg_engine_destroy(h) == DG_OK);
+}
+
+pjsip_evsub* fake_sub(int& anchor) { return reinterpret_cast<pjsip_evsub*>(&anchor); }
+
+constexpr int kTerminated = PJSIP_EVSUB_STATE_TERMINATED;
+
+size_t count_state(const std::vector<dgtest::TransferEvent>& t, int32_t state) {
+    size_t n = 0;
+    for (const auto& e : t) n += e.transfer_state == state ? 1 : 0;
+    return n;
+}
+
+} // namespace
+
+TEST_CASE("transfer S3: 10,000 identical NOTIFY 180 give one PROGRESS; changing codes stay under the cap") {
+    dgtest::TransferLog log;
+    int a = 0, b = 0;
+    with_transfers(log, [&](dringg::CallTransfers& t) {
+        t.insert_for_test(4242, 1, fake_sub(a));
+        t.on_refer_final(fake_sub(a), 202, "Accepted");
+        t.on_notify(fake_sub(a), 100, "Trying");
+        for (int i = 0; i < 10000; ++i) t.on_notify(fake_sub(a), 180, "Ringing");
+        t.on_notify(fake_sub(a), 486, "Busy Here");
+        t.on_evsub_state(fake_sub(a), kTerminated, "");
+
+        t.insert_for_test(4243, 1, fake_sub(b));
+        t.on_refer_final(fake_sub(b), 202, "Accepted");
+        for (int i = 0; i < 10000; ++i) t.on_notify(fake_sub(b), (i % 2) ? 180 : 183, "Ringing");
+        t.on_notify(fake_sub(b), 603, "Decline");
+        t.on_evsub_state(fake_sub(b), kTerminated, "");
+    });
+    CHECK(log.transfer_states(4242) ==
+          States{DG_TRANSFER_ACCEPTED, DG_TRANSFER_PROGRESS, DG_TRANSFER_PROGRESS, DG_TRANSFER_FAILED});
+    std::vector<int32_t> codes;
+    for (const auto& e : log.transfers_of(4242)) codes.push_back(e.sip_status);
+    CHECK(codes == std::vector<int32_t>{202, 100, 180, 486});
+
+    const auto t2 = log.transfers_of(4243);
+    CHECK(count_state(t2, DG_TRANSFER_PROGRESS) == dringg::kMaxProgressEvents);
+    REQUIRE(!t2.empty());
+    CHECK(t2.back().transfer_state == DG_TRANSFER_FAILED);
+    CHECK(t2.back().sip_status == 603);
+    CHECK(log.size() < 50);
+}
+
+TEST_CASE("transfer S1: 401/407 to the REFER is not an outcome; a definitive auth failure is exactly one FAILED") {
+    dgtest::TransferLog log;
+    int a = 0, b = 0, c = 0;
+    with_transfers(log, [&](dringg::CallTransfers& t) {
+        // Challenge, PJSIP re-sends with credentials, accepted, success.
+        t.insert_for_test(10, 1, fake_sub(a));
+        t.on_refer_final(fake_sub(a), 407, "Proxy Authentication Required");
+        t.on_refer_final(fake_sub(a), 407, "Proxy Authentication Required");  // tsx TERMINATED repeat
+        t.on_refer_final(fake_sub(a), 202, "Accepted");
+        t.on_notify(fake_sub(a), 200, "OK");
+        t.on_evsub_state(fake_sub(a), kTerminated, "");
+        // Challenge, then PJSIP gives up (no / rejected credentials): subscription terminated.
+        t.insert_for_test(11, 1, fake_sub(b));
+        t.on_refer_final(fake_sub(b), 401, "Unauthorized");
+        t.on_evsub_state(fake_sub(b), kTerminated, "Unauthorized");
+        // Challenge, the authenticated REFER is declined.
+        t.insert_for_test(12, 1, fake_sub(c));
+        t.on_refer_final(fake_sub(c), 407, "Proxy Authentication Required");
+        t.on_refer_final(fake_sub(c), 603, "Decline");
+        t.on_evsub_state(fake_sub(c), kTerminated, "Decline");
+    });
+    CHECK(log.transfer_states(10) == States{DG_TRANSFER_ACCEPTED, DG_TRANSFER_SUCCEEDED});
+    const auto t11 = log.transfers_of(11);
+    REQUIRE(t11.size() == 1);
+    CHECK(t11[0].transfer_state == DG_TRANSFER_FAILED);
+    CHECK(t11[0].sip_status == 401);
+    const auto t12 = log.transfers_of(12);
+    REQUIRE(t12.size() == 1);
+    CHECK(t12[0].transfer_state == DG_TRANSFER_FAILED);
+    CHECK(t12[0].sip_status == 603);
+}
+
+TEST_CASE("transfer: call ending before the REFER is accepted -> FAILED; after it was accepted -> nothing (outcome unknown)") {
+    dgtest::TransferLog log;
+    int a = 0, b = 0, c = 0;
+    with_transfers(log, [&](dringg::CallTransfers& t) {
+        t.insert_for_test(20, 1, fake_sub(a));
+        t.on_call_ended(20);
+        t.on_evsub_state(fake_sub(a), kTerminated, "");
+
+        t.insert_for_test(21, 1, fake_sub(b));
+        t.on_refer_final(fake_sub(b), 202, "Accepted");
+        t.on_notify(fake_sub(b), 100, "Trying");
+        t.on_call_ended(21);
+        t.on_notify(fake_sub(b), 200, "OK");  // after the end: never reported
+        t.on_evsub_state(fake_sub(b), kTerminated, "");
+
+        t.insert_for_test(22, 1, fake_sub(c));
+        t.on_refer_final(fake_sub(c), 202, "Accepted");
+        t.on_call_ended(22);
+        t.on_evsub_state(fake_sub(c), kTerminated, "");
+    });
+    const auto t20 = log.transfers_of(20);
+    REQUIRE(t20.size() == 1);
+    CHECK(t20[0].transfer_state == DG_TRANSFER_FAILED);
+    CHECK(t20[0].sip_status == 0);
+    CHECK(log.transfer_states(21) == States{DG_TRANSFER_ACCEPTED, DG_TRANSFER_PROGRESS});
+    CHECK(log.transfer_states(22) == States{DG_TRANSFER_ACCEPTED});
 }

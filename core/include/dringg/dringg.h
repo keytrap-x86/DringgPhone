@@ -126,7 +126,8 @@ typedef enum dg_event_type {
 
 /* Progress of a blind transfer we initiated (dg_call_transfer), reported by
  * DG_EVENT_CALL_TRANSFER in dg_event.transfer_state. Per transfer the states only
- * move forward; PROGRESS may repeat (100, then 180, ...). */
+ * move forward and at most one of SUCCEEDED / FAILED is reported; PROGRESS may
+ * repeat, but only when the status changes (100, then 180, ...), at most 8 times. */
 typedef enum dg_transfer_state {
     DG_TRANSFER_NONE = 0,       /* not a transfer event */
     DG_TRANSFER_REQUESTED = 1,  /* REFER sent; sip_status 0 */
@@ -134,10 +135,13 @@ typedef enum dg_transfer_state {
                                  * NOTIFY overtakes the REFER response. */
     DG_TRANSFER_PROGRESS = 3,   /* NOTIFY with a 1xx sipfrag (sip_status: 100, 180, ...) */
     DG_TRANSFER_SUCCEEDED = 4,  /* NOTIFY with a 2xx sipfrag: the transferee reached the target */
-    DG_TRANSFER_FAILED = 5      /* sip_status: the REFER's final response (>= 300, e.g. 603), the
-                                 * NOTIFY's sipfrag status (>= 300, e.g. 486), or 0 when the
-                                 * subscription ended without a final status, no final status
-                                 * arrived in time, or our call ended first (reason says which) */
+    DG_TRANSFER_FAILED = 5      /* sip_status: the REFER's final response (>= 300, e.g. 603; a
+                                 * 401/407 only once the credentials are missing or rejected --
+                                 * the core re-sends the REFER with them first), the NOTIFY's
+                                 * sipfrag status (>= 300, e.g. 486), or 0 when the subscription
+                                 * ended without a final status, no final status arrived in
+                                 * time, or our call ended before the REFER was accepted
+                                 * (reason says which) */
 } dg_transfer_state;
 
 /*
@@ -421,9 +425,16 @@ DG_API dg_status DG_CALL dg_call_get_stats(dg_engine *engine, dg_call_id call, d
  *  - FAILED: the call stays as it was (still ACTIVE, held or not, focus unchanged),
  *    so the user can resume it or try again. Also reported when no final status
  *    arrives within 90 s (the subscription is then dropped locally).
- *  - Our call ends before a final status (either side hangs up): FAILED with
- *    sip_status 0 is reported right before DG_CALL_ENDED; nothing about the
- *    transfer follows ENDED. */
+ *  - Our call ends before a final status (either side hangs up, account removed,
+ *    engine destroyed): if the REFER was not accepted yet, FAILED with sip_status 0
+ *    is reported right before DG_CALL_ENDED. If it was accepted (ACCEPTED or
+ *    PROGRESS reported) the outcome is UNKNOWN -- the transferee proceeds on its
+ *    own (RFC 3515) and a peer that hangs up right after accepting is usually
+ *    completing the transfer -- so no further transfer event is reported; the
+ *    call simply ENDS. Nothing about the transfer follows ENDED.
+ *  - A NOTIFY that belongs to an earlier transfer attempt of the same call (or
+ *    that omits the Event id after an earlier attempt the peer may have
+ *    accepted) is rejected (481) and never reported as this attempt's outcome. */
 DG_API dg_status DG_CALL dg_call_transfer(dg_engine *engine, dg_call_id call, const char *destination);
 
 /* ---- audio devices ----------------------------------------------------- */

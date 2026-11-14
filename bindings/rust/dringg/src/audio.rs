@@ -1,0 +1,149 @@
+//! Audio devices (`dg_audio_*`).
+
+use dringg_sys::*;
+
+use crate::{
+    engine::Engine,
+    error::{check, ErrorCode, Result},
+    fixed::get_fixed,
+};
+
+/// Choice of audio device for capture or playback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DeviceSelection {
+    /// Follow the system default (re-evaluated on refresh): `DG_AUDIO_DEVICE_DEFAULT`.
+    SystemDefault,
+    /// A device id from [`Engine::audio_devices`]; valid only until the next
+    /// `Event::AudioDevicesChanged` (the core remembers a selection by name and driver, but
+    /// ids are list indices).
+    Device(i32),
+}
+
+impl DeviceSelection {
+    pub(crate) fn from_raw(v: i32) -> Self {
+        if v == DG_AUDIO_DEVICE_DEFAULT {
+            Self::SystemDefault
+        } else {
+            Self::Device(v)
+        }
+    }
+    pub(crate) fn raw(self) -> i32 {
+        match self {
+            Self::SystemDefault => DG_AUDIO_DEVICE_DEFAULT,
+            Self::Device(v) => v,
+        }
+    }
+}
+
+/// An audio device of the core's cached list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioDevice {
+    /// Index into the list; stable only until the next `Event::AudioDevicesChanged`.
+    pub id: i32,
+    pub name: String,
+    /// Backend name, e.g. `"CoreAudio"`, `"ALSA"`.
+    pub driver: String,
+    /// > 0 => usable as capture device.
+    pub input_channels: i32,
+    /// > 0 => usable as playback device.
+    pub output_channels: i32,
+    /// The one device used when capture is `SystemDefault`.
+    pub is_default_input: bool,
+    pub is_default_output: bool,
+}
+
+impl AudioDevice {
+    /// The selection that picks this device.
+    pub fn selection(&self) -> DeviceSelection {
+        DeviceSelection::Device(self.id)
+    }
+}
+
+impl From<&dg_audio_device> for AudioDevice {
+    fn from(c: &dg_audio_device) -> Self {
+        Self {
+            id: c.id,
+            name: get_fixed(&c.name),
+            driver: get_fixed(&c.driver),
+            input_channels: c.input_channels,
+            output_channels: c.output_channels,
+            is_default_input: c.is_default_input != 0,
+            is_default_output: c.is_default_output != 0,
+        }
+    }
+}
+
+impl Engine {
+    /// The core's cached device list (taken at engine start and after each
+    /// [`refresh_audio_devices`](Engine::refresh_audio_devices) that changed it). Enumeration
+    /// never opens a microphone. With `null_audio` the list is still the system's real device
+    /// list (possibly empty). Tolerates the list shrinking while it is read: a not-found
+    /// mid-way ends the list.
+    pub fn audio_devices(&self) -> Result<Vec<AudioDevice>> {
+        let mut count: u32 = 0;
+        self.with(|h| check(unsafe { dg_audio_device_count(h, &mut count) }))?;
+        let mut out = Vec::with_capacity(count.min(1024) as usize);
+        for index in 0..count {
+            let mut d = dg_audio_device::default();
+            match self.with(|h| check(unsafe { dg_audio_device_get(h, index, &mut d) })) {
+                Ok(()) => out.push(AudioDevice::from(&d)),
+                Err(e) if e.code == ErrorCode::NotFound => break,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Alias of [`Engine::audio_devices`].
+    pub fn devices(&self) -> Result<Vec<AudioDevice>> {
+        self.audio_devices()
+    }
+
+    /// Selects capture and playback device together; both are validated first and on failure
+    /// nothing changes. A capture id needs `input_channels > 0`, a playback id
+    /// `output_channels > 0` (`InvalidArgument` otherwise, as for ids below -1); ids beyond
+    /// the list are `NotFound`.
+    ///
+    /// Applies immediately: while the sound device is open (or opening, or failed) the core
+    /// closes it and reopens the new devices off the engine thread (brief audio gap;
+    /// `Event::AudioState` Opening, then Open or Failed; a failed reopen is reported by that
+    /// event, not by the return value). With `null_audio` the selection is validated and
+    /// remembered but no sound device is opened. The selection lasts for the engine's
+    /// lifetime.
+    pub fn set_audio_devices(&self, capture: DeviceSelection, playback: DeviceSelection) -> Result<()> {
+        self.with(|h| check(unsafe { dg_audio_set_devices(h, capture.raw(), playback.raw()) }))
+    }
+
+    /// Alias of [`Engine::set_audio_devices`].
+    pub fn set_devices(&self, capture: DeviceSelection, playback: DeviceSelection) -> Result<()> {
+        self.set_audio_devices(capture, playback)
+    }
+
+    /// The current `(capture, playback)` selection; `SystemDefault` when following the default.
+    pub fn selected_audio_devices(&self) -> Result<(DeviceSelection, DeviceSelection)> {
+        let (mut cap, mut play) = (0i32, 0i32);
+        self.with(|h| check(unsafe { dg_audio_get_devices(h, &mut cap, &mut play) }))?;
+        Ok((DeviceSelection::from_raw(cap), DeviceSelection::from_raw(play)))
+    }
+
+    /// Alias of [`Engine::selected_audio_devices`].
+    pub fn selected_devices(&self) -> Result<(DeviceSelection, DeviceSelection)> {
+        self.selected_audio_devices()
+    }
+
+    /// Re-enumerates the system's devices and re-resolves the selection. The core has no
+    /// device-change notification on any backend: call this when the OS reports a change (it
+    /// is cheap and may be called at any time). A selected device that disappeared falls back
+    /// to the system default. Emits `Event::AudioDevicesChanged` when the list or the
+    /// effective devices changed, and not otherwise. While the core is opening the sound
+    /// device the re-enumeration is deferred until that open returned (the event follows
+    /// then); until then [`audio_devices`](Engine::audio_devices) returns the previous list.
+    pub fn refresh_audio_devices(&self) -> Result<()> {
+        self.with(|h| check(unsafe { dg_audio_refresh_devices(h) }))
+    }
+
+    /// Alias of [`Engine::refresh_audio_devices`].
+    pub fn refresh_devices(&self) -> Result<()> {
+        self.refresh_audio_devices()
+    }
+}

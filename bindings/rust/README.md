@@ -1,67 +1,197 @@
-# Rust binding (SPIKE-001)
+# Rust binding for the DringgPhone core
 
-Status: **spike**, written for the desktop UI evaluation in
-[ADR 0011](../../docs/architecture/decisions/0011-desktop-ui-native-shell-evaluation.md). Not a product
-binding yet: it wraps the engine, accounts and calls only.
+The complete binding the Windows/Linux desktop app (Rust + GPUI, ADR 0011) sits on. It covers the whole C ABI of
+[`core/include/dringg/dringg.h`](../../core/include/dringg/dringg.h) (version 1) and mirrors the Swift binding
+(`bindings/swift`): same API surface, same safety properties. **Standard library only**: no third-party crate, not
+even as a dev-dependency (no bindgen, no libclang).
 
 | Crate | What |
 |---|---|
-| `dringg-sys` | Raw FFI for the subset of `core/include/dringg/dringg.h` the binding uses. Hand-written (no bindgen, no libclang). `build.rs` compiles a tiny C program against the real header and the crate's test compares every mirrored struct's `sizeof`/`offsetof` with the Rust layout. C enums are `i32` aliases, so unknown values from a newer core are representable. No dependencies. |
-| `dringg` | Safe wrapper: `Engine::new(config, on_event, on_log)` / `Engine::with_channel`, `shutdown`, `add_account`, `remove_account`, `set_registered`, `make_call`, `answer`, `hang_up`, `set_hold`, `set_mute`, `send_dtmf`, `transfer`, `call_stats`, `handle_network_change`. Depends only on `dringg-sys` and std. |
+| `dringg-sys` | Raw FFI: every struct, constant and function of the header. C enums are `i32` aliases plus constants (a value of a newer core is representable, never UB). `build.rs` scans the header and compiles a C probe; the tests compare **every struct, member, constant and function** with the header, so a header change makes `cargo test` fail. |
+| `dringg` | Safe API: `Engine` (`Send + Sync`, cheap to clone), `Event`, `Error`, config/value types, saved accounts, history, audio devices. `examples/cli.rs` is a tiny registrar/caller. |
 
-Not wrapped yet: saved accounts, history, audio devices, TLS options (TLS is created disabled).
+## API overview
 
-## Rules the wrapper enforces (see the crate docs in `dringg/src/lib.rs`)
+```rust
+use dringg::*;
 
-- Every event string is copied into an owned `String` inside the C callback; no pointer outlives it.
-- Every event field is read only when the event's own `struct_size` covers it (an older core's smaller
-  struct: the appended `transfer_state` reads as `TransferState::None`). Tested with truncated structs.
-- `user_data` is a heap box freed exactly once, after `dg_engine_destroy` returned (or at once if create failed).
-- `shutdown()` is idempotent; it takes the handle out under a write lock, then destroys **without** the lock,
-  so a handler that calls the engine during shutdown gets `InvalidState` instead of deadlocking.
-- `shutdown()` from inside a core callback returns `InvalidState` and does nothing (destroy joins that
-  thread); dropping the last `Engine` inside a callback defers destroy to a new thread; dropping it anywhere
-  else destroys synchronously, so a new engine can be created right after.
-- The log handler gets `(LogLevel, &str)` only and cannot reach the engine, so it cannot call `dg_*`.
-- Panics in handlers are caught at the FFI boundary.
-- `Engine: Send + Sync` (the ABI is thread-safe; the handle slot is an `RwLock`), event handler
-  `FnMut(Event) + Send` (one core thread, serial), log handler `Fn + Send + Sync` (any core thread, concurrently).
-- Passwords: copied to a C string for the duration of `add_account`, zeroed afterwards; `AccountConfig`'s
-  `Debug` redacts them. Storing them is the app's job (OS secret store), never the binding's.
+let config = EngineConfig { null_audio: true, db_path: Some("dringg.sqlite3".into()), ..Default::default() };
+let (engine, events) = Engine::with_channel(&config)?;          // or Engine::new(&config, |event| {...}, log)
+let mut acct = AccountConfig::new("1002", "sip.example.com");
+acct.password = Some(password_from_the_os_secret_store);
+let account = engine.add_account(&acct)?;
+let call = engine.make_call(account, "600")?;
+while let Ok(event) = events.recv() { println!("{event:?}") }
+engine.shutdown()?;
+```
+
+| Area | API |
+|---|---|
+| Engine | `Engine::new(&EngineConfig, on_event, on_log)`, `with_channel`, `with_channel_and_log`, `shutdown`, `is_alive`, `downgrade` (`WeakEngine`), `handle_network_change`, `version()`, `abi_version()` |
+| `EngineConfig` | `user_agent`, `udp_port`/`tcp_port`/`tls_port`, `enable_tls`, `tls_ca_file`, `tls_trust_mode` (`System`/`FileOnly`), `tls_insecure_skip_verify` (**disables certificate verification for all TLS connections; debugging only**), `stun_server`, `dns_servers`, `db_path`, `null_audio`, `log_level` |
+| Accounts | `add_account(&AccountConfig)` (display name, auth user, password, proxy, transport, `srtp`, `srtp_allow_insecure_signaling`, expiry, `register_on_add`, `uuid`), `remove_account`, `set_registered` |
+| Calls | `make_call`, `answer`, `hang_up(call, sip_status)`, `set_hold`, `set_mute`, `send_dtmf`, `statistics`, `transfer`; `MAX_CALLS` (4) |
+| Audio | `audio_devices()`, `set_audio_devices(DeviceSelection, DeviceSelection)`, `selected_audio_devices()`, `refresh_audio_devices()` (short aliases `devices`, `set_devices`, `selected_devices`, `refresh_devices`); `DeviceSelection::{SystemDefault, Device(id)}` |
+| Persistence | `save_account`, `saved_accounts`, `delete_saved_account(uuid)`; `history_count`, `history(offset, limit)` (newest first), `delete_history_entry(id)`, `clear_history` |
+| Events | `Event`: `Registration`, `CallState`, `CallMedia`, `Dtmf`, `AudioDevicesChanged`, `CallTransfer`, `HistoryChanged`, `AudioState`, `Unknown { type_code }` (`#[non_exhaustive]`); every C enum decodes tolerantly (`Unknown(i32)` variants) |
+| Errors | one `Error { code: ErrorCode, raw_status, message }`; `message` is `dg_last_error_message()` read on the calling thread right after the failing call; `ErrorCode::Unknown(i32)` for statuses of a newer core |
+
+Every method that talks to the core **returns when the core's engine thread has processed the request**; none of
+them waits for a network round trip or for the sound device (those outcomes arrive as events).
+
+## Rules for app authors
+
+**Lifetime**
+
+* One engine per process. A second `Engine` while one is alive fails with `ErrorCode::AlreadyExists`.
+* Call `shutdown()` when you need deterministic teardown. It blocks until the core's threads are gone, is idempotent
+  (a concurrent second call waits for the first) and may be called from any thread **except the event/log handler**,
+  where it returns `InvalidState` and does nothing. Afterwards every call fails with `InvalidState` and all channel
+  receivers are disconnected.
+* `Drop` of the last `Engine` clone shuts down synchronously. If that drop happens on the core's own callback
+  thread (a handler that owned the last clone), the destroy moves to a fresh thread and a new engine may briefly
+  fail with `AlreadyExists`. (The Swift binding always hops threads; the Rust one hops only where it must.)
+* An event handler that needs the engine should capture `engine.downgrade()` (a `WeakEngine`), not a clone:
+  the engine owns the handler, so a clone inside it keeps the engine alive until `shutdown()`.
+
+**Threads and events**
+
+* The core delivers events on ONE dedicated event thread, one at a time, in occurrence order. Marshal to your UI thread
+  (GPUI: forward into a channel/`async` stream and drain it on the main thread). Keep handlers short: they delay later
+  events, not SIP processing. A panic in a handler is caught; that event is lost.
+* Two styles, usable together on the same engine: a std channel (`with_channel`, `subscribe()`: `recv`, `try_recv`,
+  `recv_timeout`; unbounded; disconnected after `shutdown`) and a callback (`Engine::new`, `set_event_handler`,
+  `FnMut(Event) + Send`). Each event goes first to the channel subscribers, then to the callback: one total order.
+* From the event handler you MAY call the API (hang up, answer, read history, ...), but not `shutdown` or
+  `set_event_handler`. The log handler gets no engine at all (the header forbids `dg_*` there).
+* Events for a new account/call id can arrive before `add_account`/`make_call` returns. Media can precede `Active`.
+  After `CallState::Ended` the id is dead.
+* All blocking calls are safe from any number of threads at once.
+
+**Data**
+
+* Passwords: copied for the duration of `add_account`, zeroed afterwards, redacted in `Debug`. Keeping them is the
+  app's job (OS secret store). Saved accounts deliberately have no password and never create live accounts: at launch
+  read them, fetch each password, call `add_account` with `AccountConfig::uuid` = the saved uuid.
+* Strings for fixed-size ABI fields (saved accounts) that do not fit (display name/username/auth user <= 127 bytes,
+  domain/proxy <= 255), or that contain NUL, are rejected with `InvalidArgument`: never truncated.
+* Text from remote peers (history, events) is data: render it, never interpret it.
+* Audio device ids are indices, valid until the next `AudioDevicesChanged`; call `refresh_audio_devices()` from the OS
+  device-change notification. Apps should obtain the microphone permission before the first call. With
+  `null_audio` no sound device is ever opened.
+* Audio focus: at most one call is connected to the sound device; a new/answered/resumed call takes it and holds the
+  others automatically (`CallMedia { LocalHold }`). Ending the focused call resumes nothing.
+* Blind transfer outcome can be UNKNOWN: if the call ends after `Accepted`/`Progress`, no further transfer event
+  follows (see `Engine::transfer`).
 
 ## Build and test
 
-The core is linked statically from ONE archive, `libDringgCore.a` (dringg_core + PJSIP), found in
-`build/rust-spike/core-<os>-<arch>/` (git-ignored) or `$DRINGG_CORE_LIB_DIR`. System libraries are added by
-`dringg-sys/build.rs` per OS (macOS: libc++, sqlite3 and the frameworks `bindings/swift/Package.swift` links;
-Linux: ssl, crypto, opus, asound, uuid, sqlite3, stdc++). Cargo output goes to `build/rust-spike/target`
-(`.cargo/config.toml`), never into the source tree.
+The core is linked statically from ONE archive containing dringg_core and PJSIP (and the codecs/crypto PJSIP was built
+with): `libDringgCore.a` (`DringgCore.lib` for MSVC). `dringg-sys/build.rs` looks in, first hit wins:
 
-macOS (reuses the archive `scripts/build-core-apple.sh` assembles; standard cargo from rustup, no network):
+1. `$DRINGG_CORE_LIB_DIR`
+2. `build/rust-binding/core-<os>-<arch>/` (`<os>` = `macos`/`linux`/`windows`, `<arch>` = `aarch64`/`x86_64`)
+3. `build/rust-spike/core-<os>-<arch>/` (location used by the trial)
+
+| Variable | Effect |
+|---|---|
+| `DRINGG_CORE_LIB_DIR` | directory with the core archive |
+| `DRINGG_CORE_EXTRA_LIBS` | extra link libraries, space separated (`name` or `kind=name`) |
+| `DRINGG_CORE_EXTRA_LIB_DIRS` | extra link search directories (path list) |
+| `DRINGG_CORE_INCLUDE_DIR` | header directory (default `core/include`) used for the layout check |
+| `DRINGG_SYS_NO_LINK=1` | emit no link directives (compile-only; tests cannot run) |
+| `DRINGG_SYS_ALLOW_NO_LAYOUT=1` | accept that no C compiler is available (the sizeof/offsetof test is then skipped explicitly; without it that test FAILS) |
+| `CC` | C compiler for the layout probe (default `cc`; `cl` on MSVC) |
+| `CARGO_TARGET_DIR` | build output; default `build/rust-binding/target` (git-ignored) via `.cargo/config.toml` |
+
+Always build offline: `cargo build --offline`.
+
+**macOS** (system libraries: libc++, sqlite3, Foundation/CoreAudio/AudioUnit/CoreServices/AppKit/AudioToolbox/Security/CoreFoundation, as `bindings/swift/Package.swift`):
 
 ```sh
-mkdir -p build/rust-spike/core-macos-aarch64
-cp build/apple/stage-macos-arm64/libDringgCore.a build/rust-spike/core-macos-aarch64/
-cd bindings/rust && cargo test --offline
+scripts/build-core-apple.sh   # assembles build/apple/stage-macos-arm64/libDringgCore.a
+mkdir -p build/rust-binding/core-macos-aarch64
+cp build/apple/stage-macos-arm64/libDringgCore.a build/rust-binding/core-macos-aarch64/
+cd bindings/rust && PATH=/opt/homebrew/opt/rustup/bin:$PATH cargo test --offline
 ```
 
-Linux (inside a container with the core's build image plus Rust): build `dringg_core` in Release into
-`build/rust-spike/linux-core`, merge it with `third_party/install/linux-<arch>/lib/*.a` into
-`build/rust-spike/core-linux-<arch>/libDringgCore.a` (`ar -M`), then `CARGO_TARGET_DIR=build/rust-spike/target-linux cargo test`.
-The exact script used for the trial is reproduced in ADR 0011.
+**Linux** (verified by the trial in a container, not re-run for this version; needs `libssl-dev libopus-dev libasound2-dev uuid-dev libsqlite3-dev`): build `dringg_core` in Release, merge it
+with `third_party/install/linux-<arch>/lib/*.a` into `libDringgCore.a` with `ar -M`
+(script in ADR 0011), put it in `build/rust-binding/core-linux-<arch>/`, then `cargo test --offline`.
+Linked system libraries: ssl, crypto, opus, asound, uuid, sqlite3, stdc++, m, pthread.
 
-Live test (registers 1002, calls the echo extension 600, checks RTP counters, hangs up):
+**Windows (MSVC)**: UNVERIFIED, see below.
+
+**Live tests** (register 1002, echo/busy/DTMF/transfer/audio focus/history against the shared Asterisk on
+127.0.0.1:5060; without `DRINGG_IT_SERVER` they return early and report `ok`: a skip, not a pass):
 
 ```sh
 set -a; . infrastructure/sip-test-server/test-accounts.env; set +a
-DRINGG_IT_SERVER=127.0.0.1:5060 lockf <shared lock file> cargo test --offline -p dringg --test engine live_ -- --nocapture
+DRINGG_IT_SERVER=127.0.0.1:5060 lockf <shared lock file> cargo test --offline -p dringg --test live -- --nocapture
 ```
 
-Without `DRINGG_IT_SERVER` the live test returns early and reports `ok` (it is a skip, not a pass).
+Every engine in these tests uses `null_audio`: no sound device and no microphone is ever opened.
 
-Every engine in these tests is created with `null_audio = true`: no sound device and no microphone is ever opened.
+**Smoke test client**: `DRINGG_USER=1002 DRINGG_PASSWORD=... DRINGG_DOMAIN=127.0.0.1:5060 cargo run --offline --example cli -- call 600`
+prints every event, quits on Enter (or EOF on stdin). See the header of `dringg/examples/cli.rs`.
 
-## Windows
+Test layout: `dringg-sys` unit tests (header consistency), `dringg` unit tests (event decoding at old/current/future
+struct sizes, fixed-array helpers), `tests/engine.rs` (lifecycle, config errors, accounts, audio, delivery styles,
+threads), `tests/storage.rs` (saved accounts, history), `tests/live.rs` (server-gated).
 
-Not built. `build.rs` lists the Win32 system libraries PJSIP usually needs, unverified. What a Windows build
-needs is listed in ADR 0011.
+## When `dringg.h` changes
+
+The layout test is the safety net: a new struct member (also one that hides in tail padding, e.g. an appended
+`reserved` field), a renamed/reordered member, a new constant/enumerator, struct or function makes
+`cargo test -p dringg-sys` fail with "the header changed: update ...". Then:
+
+1. **`dringg-sys/src/lib.rs`**: add the member to the `#[repr(C)]` struct at the position the header has it (appended
+   fields go last); add new constants (`pub const DG_...`), new functions (`extern "C"` block, `pub fn name(`) and new
+   structs (plus `pod_default!`).
+2. **Same file, `tests`**: add the member to `layout_table!` (struct + `"c_name"`), new constants to `rust_consts()`.
+   Run `cargo test -p dringg-sys`: it must pass again (members vs header text, sizeof/offsetof vs the C compiler,
+   constant values, function names). Signatures are only checked by name: compare parameter types with the header by eye.
+3. **`dringg/src`**: new enum values: add them to the matching `tolerant_enum!` in `types.rs`; a new event type:
+   a variant in `event.rs` (`Event`, `decode_event`; read appended `dg_event` fields ONLY through `f!`, which checks
+   `struct_size`) plus a test in the `event` tests at the old struct size (the field must read as absent). Appended
+   fields of input structs are filled through `Default` (`struct_size` = Rust size), no code change needed unless the
+   API should expose them. New functions: a method on `Engine` (`engine.rs`/`audio.rs`/`storage.rs`) that checks the
+   status immediately after the call. A purely additive `reserved` field needs only steps 1 and 2.
+4. Update this README's API table and `Event` docs, and `docs/architecture/native-interop.md` is the core's to update.
+
+Never hard-code a struct size or offset in Rust: use `size_of`/`offset_of!`; the C compiler's numbers come from the real
+header at build time.
+
+## UNVERIFIED on Windows
+
+Nothing of the Windows path has been built or run; the core has no Windows build yet. Written from the core's CMake and
+PJSIP's Windows needs:
+
+* `build.rs` links `DringgCore.lib` (static, MSVC naming) found as above and the Win32 libraries `ws2_32 mswsock iphlpapi
+  ole32 oleaut32 uuid winmm dsound dxguid crypt32 bcrypt advapi32 user32 gdi32 rpcrt4 secur32`. Missing or extra ones are
+  to be found by the first link error; add with `DRINGG_CORE_EXTRA_LIBS`.
+* The archive is assumed to contain dringg_core, PJSIP and the codecs it was built with. `sqlite3` (the core links the
+  *system* SQLite, Windows has none), OpenSSL (`libssl`, `libcrypto`) and `opus` must come from the archive or from
+  `DRINGG_CORE_EXTRA_LIB_DIRS` + `DRINGG_CORE_EXTRA_LIBS`.
+* Rust must link the same C runtime the archive was built with (`/MD` vs `/MT`: `-C target-feature=+crt-static` for `/MT`).
+  MSVC links its C++ runtime itself (no `c++`/`stdc++`); MinGW would need `DRINGG_CORE_EXTRA_LIBS="stdc++"`.
+* The layout probe needs `cl.exe` on PATH (a developer prompt) or `CC`; the header scan (members, constants, functions)
+  runs without it. Without a compiler, set `DRINGG_SYS_ALLOW_NO_LAYOUT=1` knowingly.
+* `__cdecl` (`DG_CALL`) equals Rust's `extern "C"` on x86/x86_64 Windows; `DG_API` is empty for the static library
+  (`DRINGG_USE_SHARED` is not used).
+* **TLS is not implemented by the core on Windows:** `enable_tls` with `TlsTrustMode::System` fails with `InvalidState`;
+  use `TlsTrustMode::FileOnly` + `tls_ca_file`.
+* **No DNS server discovery on Windows:** pass `EngineConfig::dns_servers` (from the adapter configuration) or PJSIP falls
+  back to a blocking `getaddrinfo()` on the engine thread and does not use SRV records.
+* Audio device enumeration/selection names (`driver` strings), WMME/DirectSound behaviour, and `handle_network_change`
+  wiring (e.g. `NotifyIpInterfaceChange`) are untested; `db_path` mode 0600 does not apply (ACLs).
+* The `cli` example, `cargo test` (null audio) and the live tests are the intended Windows smoke tests.
+
+## Differences from the trial binding (defects fixed)
+
+* A panic in the handler used to poison the handler mutex, silencing every later event; now it is contained per event.
+* A log callback nested inside an event callback cleared the "inside a core callback" flag early (drop-in-callback
+  could then destroy on the event thread); the flag is now restored, not cleared.
+* A second concurrent `shutdown()` returned before the first finished destroying; it now waits.
+* `ErrorCode::Unknown` is now `Unknown(i32)`; `Event::Unknown { event_type }` is now `Unknown { type_code }`.
+* `Transport` gained `Unknown(i32)` (saved accounts decode tolerantly).

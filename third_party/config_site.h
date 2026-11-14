@@ -25,3 +25,17 @@
 #define PJSUA_DEFAULT_CODEC_QUALITY 4
 #endif
 #endif
+
+/* Windows desktop (MSVC build: scripts/build-deps-windows.ps1). PJSIP's Visual Studio projects have no
+ * configure step, so what ./configure detects on Unix is requested here. */
+#if defined(_WIN32)
+/* TLS through the pinned OpenSSL (configure sets this from --with-ssl on Unix); PJ_SSL_SOCK_IMP then
+ * defaults to PJ_SSL_SOCK_IMP_OPENSSL. */
+#define PJ_HAS_SSL_SOCK 1
+/* Audio backend. PJSIP 2.17's WASAPI backend (wasapi_dev.cpp, PJMEDIA_AUDIO_DEV_HAS_WASAPI) is written for
+ * UWP only (C++/CX, Windows::Media::Devices, ActivateAudioInterfaceAsync; its .vcxproj compiles it only when
+ * API_Family != WinDesktop), so a desktop build cannot use it. The desktop backend is WMME (waveIn/waveOut),
+ * which Windows Vista+ routes through the WASAPI shared-mode audio engine. */
+#define PJMEDIA_AUDIO_DEV_HAS_WASAPI 0
+#define PJMEDIA_AUDIO_DEV_HAS_WMME 1
+#endif

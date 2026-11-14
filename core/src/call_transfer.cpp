@@ -77,10 +77,17 @@ void cb_evsub_state(pjsip_evsub* sub, pjsip_event*) {
     });
 }
 
-// Final response to OUR REFER (the only UAC transaction of the subscription).
+// OUR REFER transactions (the original and PJSIP's authenticated re-sends; the
+// only UAC transactions of the subscription). PJSIP calls this before its own
+// handling (evsub.c mod_evsub_on_tsx_state), so on a 401/407 the record learns
+// of the challenge before PJSIP re-sends or terminates the subscription.
 void cb_tsx_state(pjsip_evsub* sub, pjsip_transaction* tsx, pjsip_event*) {
     if (!g_transfers || !tsx) return;
     if (tsx->role != PJSIP_ROLE_UAC || pjsip_method_cmp(&tsx->method, pjsip_get_refer_method()) != 0) return;
+    if (tsx->state == PJSIP_TSX_STATE_CALLING) {
+        guarded("REFER sent", [&] { g_transfers->on_refer_sent(sub, tsx->cseq); });
+        return;
+    }
     if (tsx->status_code < 200) return;
     if (tsx->state != PJSIP_TSX_STATE_COMPLETED && tsx->state != PJSIP_TSX_STATE_TERMINATED) return;
     guarded("REFER response", [&] {
@@ -115,6 +122,60 @@ void cb_rx_notify(pjsip_evsub* sub, pjsip_rx_data* rdata, int*, pj_str_t**, pjsi
 // Expiry of the subscription announced by a NOTIFY: PJSIP's default would send
 // a refreshing REFER. Never refreshed; the transfer timeout (tick()) bounds it.
 void cb_client_refresh(pjsip_evsub*) { log::debug("transfer: subscription refresh skipped"); }
+
+// ---- NOTIFY binding module (REVIEW-002 S2, see the header) ------------------------
+
+const pj_str_t kStrEvent = {const_cast<char*>("Event"), 5};
+const pj_str_t kStrEventShort = {const_cast<char*>("o"), 1};
+
+// Incoming requests, before the UA (dialog) layer: rejects a NOTIFY with
+// "Event: refer" whose id does not belong to the live transfer subscription of
+// its dialog, so PJSIP's subscription layer never sees (or adopts) it; removes
+// the id of one that belongs (see the header: no subscription adopts an id).
+pj_bool_t mod_on_rx_request(pjsip_rx_data* rdata) {
+    if (!g_transfers || !rdata || !rdata->msg_info.msg) return PJ_FALSE;
+    pjsip_msg* msg = rdata->msg_info.msg;
+    if (msg->type != PJSIP_REQUEST_MSG || pjsip_method_cmp(&msg->line.req.method, pjsip_get_notify_method()) != 0) {
+        return PJ_FALSE;
+    }
+    bool reject = false;
+    guarded("NOTIFY binding", [&] {
+        auto* event =
+            static_cast<pjsip_event_hdr*>(pjsip_msg_find_hdr_by_names(msg, &kStrEvent, &kStrEventShort, nullptr));
+        if (!event || !iequals(view(event->event_type), "refer")) return;
+        if (!rdata->msg_info.cid || !rdata->msg_info.from || !rdata->msg_info.to) return;
+        // In-dialog request from the peer: To tag = our tag, From tag = the peer's.
+        switch (g_transfers->bind_notify(view(rdata->msg_info.cid->id), view(rdata->msg_info.to->tag),
+                                         view(rdata->msg_info.from->tag), view(event->id_param))) {
+        case CallTransfers::NotifyBinding::kNotOurs:
+            break;
+        case CallTransfers::NotifyBinding::kAccept:
+            event->id_param.ptr = nullptr;
+            event->id_param.slen = 0;
+            break;
+        case CallTransfers::NotifyBinding::kReject:
+            reject = true;
+            break;
+        }
+    });
+    if (!reject) return PJ_FALSE;
+    static const pj_str_t kReason = {const_cast<char*>("Subscription Does Not Exist"), 27};
+    const pj_status_t st =
+        pjsip_endpt_respond_stateless(pjsua_get_pjsip_endpt(), rdata, PJSIP_SC_CALL_TSX_DOES_NOT_EXIST, &kReason,
+                                      nullptr, nullptr);
+    if (st != PJ_SUCCESS) log::debug("transfer: answering a foreign NOTIFY failed: " + pj_error(st));
+    return PJ_TRUE;  // consumed: never reaches the dialog / subscription layer
+}
+
+pjsip_module g_notify_module = {
+    nullptr, nullptr,                                         // prev, next
+    {const_cast<char*>("mod-dringg-xfer-notify"), 22},        // name
+    -1,                                                       // id
+    PJSIP_MOD_PRIORITY_UA_PROXY_LAYER - 1,                    // before the dialog layer
+    nullptr, nullptr, nullptr, nullptr,                       // load, start, stop, unload
+    &mod_on_rx_request,                                       // on_rx_request
+    nullptr, nullptr, nullptr, nullptr,                       // on_rx_response, on_tx_*, on_tsx_state
+};
 
 } // namespace
 
@@ -153,11 +214,56 @@ bool is_sipfrag_content_type(std::string_view type, std::string_view subtype) {
 CallTransfers::CallTransfers(Engine& engine) : engine_(engine) {
     DG_ASSERT_ENGINE_THREAD();
     g_transfers = this;
+    if (pjsip_endpoint* endpt = pjsua_get_pjsip_endpt()) {
+        const pj_status_t st = pjsip_endpt_register_module(endpt, &g_notify_module);
+        module_registered_ = st == PJ_SUCCESS;
+        if (!module_registered_) {
+            log::warn("transfer: NOTIFY binding module not registered (" + pj_error(st) +
+                      "): a stale NOTIFY after a transfer retry may be misattributed");
+        }
+    }
 }
 
 CallTransfers::~CallTransfers() {
     terminate_all();
+    if (module_registered_) {
+        if (pjsip_endpoint* endpt = pjsua_get_pjsip_endpt()) pjsip_endpt_unregister_module(endpt, &g_notify_module);
+        module_registered_ = false;
+    }
     if (g_transfers == this) g_transfers = nullptr;
+}
+
+CallTransfers::NotifyBinding CallTransfers::bind_notify(std::string_view call_id, std::string_view local_tag,
+                                                       std::string_view remote_tag, std::string_view event_id) const {
+    for (const auto& [id, r] : records_) {
+        if (!r.sub || r.call_ended) continue;
+        if (r.dlg_call_id != call_id || r.dlg_local_tag != local_tag || r.dlg_remote_tag != remote_tag) continue;
+        if (event_id.empty()) {
+            if (r.idless_notify_ok) return NotifyBinding::kAccept;
+            log::debug("call " + std::to_string(r.call) +
+                       ": NOTIFY without Event id after an earlier REFER of this dialog rejected (481)");
+            return NotifyBinding::kReject;
+        }
+        for (int cseq : r.refer_cseqs) {
+            if (event_id == std::to_string(cseq)) return NotifyBinding::kAccept;
+        }
+        log::debug("call " + std::to_string(r.call) + ": NOTIFY for another REFER of this dialog rejected (481)");
+        return NotifyBinding::kReject;
+    }
+    return NotifyBinding::kNotOurs;  // no live transfer subscription in this dialog: PJSIP decides
+}
+
+CallTransfers* CallTransfers::instance_for_test() { return g_transfers; }
+
+void CallTransfers::insert_for_test(dg_call_id call, dg_account_id account, pjsip_evsub* key) {
+    Record& r = records_[call];
+    r = Record{};
+    r.call = call;
+    r.account = account;
+    r.sub = key;
+    r.state = DG_TRANSFER_REQUESTED;
+    r.announced = true;
+    r.deadline = Clock::now() + timing_.timeout;
 }
 
 CallTransfers::Record* CallTransfers::find_sub(pjsip_evsub* sub) {
@@ -173,7 +279,10 @@ void CallTransfers::drop_subscription(Record& r) noexcept {
     if (!sub) return;
     // No callback reaches us any more (notify = false); PJSIP destroys the
     // subscription now or when its last transaction ends. A later NOTIFY for
-    // it is answered 481 by PJSIP.
+    // it is answered 481: by the NOTIFY binding module when a newer transfer
+    // subscription lives in the dialog (its id is not one of the new REFER's
+    // CSeqs), otherwise by PJSIP (no subscription matches; a terminated id-less
+    // one is skipped, evsub.c on_new_transaction).
     if (pjsip_evsub_terminate(sub, PJ_FALSE) != PJ_SUCCESS) {
         log::warn("transfer: terminating the subscription of call " + std::to_string(r.call) + " failed");
     }
@@ -203,11 +312,16 @@ void CallTransfers::report(Record& r, dg_transfer_state state, int32_t sip_statu
 
 dg_status CallTransfers::start(dg_call_id call, dg_account_id account, int slot, const std::string& target_uri) {
     DG_ASSERT_ENGINE_THREAD();
+    // RFC 3515 2.4.6: only the NOTIFYs of the first REFER of a dialog may omit
+    // the Event id. An earlier REFER the peer did not definitively reject may
+    // still produce id-less NOTIFYs, which must not be attributed to this one.
+    bool idless_notify_ok = true;
     if (auto it = records_.find(call); it != records_.end()) {
         if (it->second.state == DG_TRANSFER_SUCCEEDED) {
             return fail(DG_ERR_INVALID_STATE, "the call was transferred already");
         }
         if (!is_final(it->second.state)) return fail(DG_ERR_INVALID_STATE, "a transfer of this call is in progress");
+        idless_notify_ok = it->second.idless_notify_ok && it->second.refer_rejected;
         drop_subscription(it->second);  // FAILED before: a new attempt replaces it
         records_.erase(it);
     }
@@ -240,6 +354,10 @@ dg_status CallTransfers::start(dg_call_id call, dg_account_id account, int slot,
     r.sub = sub;
     r.state = DG_TRANSFER_REQUESTED;  // reported below, once the REFER is out
     r.deadline = Clock::now() + timing_.timeout;
+    r.idless_notify_ok = idless_notify_ok;
+    r.dlg_call_id = std::string(view(dlg->call_id->id));
+    r.dlg_local_tag = std::string(view(dlg->local.info->tag));
+    r.dlg_remote_tag = std::string(view(dlg->remote.info->tag));
 
     // Angle brackets: URI parameters stay URI parameters (not Refer-To header
     // parameters). The URI holds no '<', '>', '"', '?' or whitespace (validated).
@@ -282,18 +400,53 @@ void CallTransfers::on_evsub_state(pjsip_evsub* sub, int evsub_state, const std:
     Record* r = find_sub(sub);
     if (!r || evsub_state != PJSIP_EVSUB_STATE_TERMINATED) return;
     r->sub = nullptr;  // PJSIP destroys it after this callback
-    if (!is_final(r->state)) {
-        report(*r, DG_TRANSFER_FAILED, 0,
-               "transfer subscription ended without a final status" + (reason.empty() ? "" : " (" + reason + ")"));
+    if (is_final(r->state)) return;
+    if (r->auth_challenge != 0 && r->state == DG_TRANSFER_REQUESTED) {
+        // PJSIP could not answer the challenge to our REFER (no matching
+        // credentials, credentials rejected, sending failed): the challenge is
+        // the REFER's final answer.
+        r->refer_rejected = true;
+        report(*r, DG_TRANSFER_FAILED, r->auth_challenge,
+               r->auth_reason.empty() ? "REFER authentication failed" : r->auth_reason);
+        return;
     }
+    report(*r, DG_TRANSFER_FAILED, 0,
+           "transfer subscription ended without a final status" + (reason.empty() ? "" : " (" + reason + ")"));
+}
+
+void CallTransfers::on_refer_sent(pjsip_evsub* sub, int cseq) {
+    Record* r = find_sub(sub);
+    if (!r) return;
+    for (int c : r->refer_cseqs) {
+        if (c == cseq) return;
+    }
+    if (r->refer_cseqs.size() >= kMaxReferCseqs) r->refer_cseqs.erase(r->refer_cseqs.begin());
+    r->refer_cseqs.push_back(cseq);
 }
 
 void CallTransfers::on_refer_final(pjsip_evsub* sub, int code, const std::string& reason) {
     Record* r = find_sub(sub);
     if (!r) return;
+    if (code == PJSIP_SC_UNAUTHORIZED || code == PJSIP_SC_PROXY_AUTHENTICATION_REQUIRED) {
+        // Not an outcome (S1): PJSIP re-sends the REFER with credentials, or
+        // terminates the subscription when it cannot (on_evsub_state).
+        if (r->state == DG_TRANSFER_REQUESTED) {
+            if (r->auth_challenge == 0) {
+                log::info("call " + std::to_string(r->call) + ": REFER challenged (" + std::to_string(code) +
+                          "), re-sent with credentials");
+            }
+            r->auth_challenge = code;
+            r->auth_reason = reason;
+        }
+        return;
+    }
     if (code >= 200 && code < 300) {
+        r->auth_challenge = 0;
         if (r->state == DG_TRANSFER_REQUESTED) report(*r, DG_TRANSFER_ACCEPTED, code, reason);
     } else if (code >= 300) {
+        // A peer's rejection means no subscription exists there; a timeout
+        // (408, possibly generated locally) proves nothing.
+        if (r->state == DG_TRANSFER_REQUESTED && code != PJSIP_SC_REQUEST_TIMEOUT) r->refer_rejected = true;
         report(*r, DG_TRANSFER_FAILED, code, reason.empty() ? "REFER rejected" : reason);
     }
 }
@@ -302,6 +455,16 @@ void CallTransfers::on_notify(pjsip_evsub* sub, int code, const std::string& rea
     Record* r = find_sub(sub);
     if (!r) return;
     if (code < 200) {
+        // S3: only a change of the 1xx status is news; repeats and anything
+        // beyond the cap are logged at DEBUG only.
+        if (is_final(r->state) || r->call_ended) return;
+        if (code == r->last_progress_code || r->progress_events >= kMaxProgressEvents) {
+            log::debug("call " + std::to_string(r->call) + ": transfer NOTIFY " + std::to_string(code) +
+                       " not reported (repeat or progress limit)");
+            return;
+        }
+        r->last_progress_code = code;
+        ++r->progress_events;
         report(*r, DG_TRANSFER_PROGRESS, code, reason);
     } else if (code < 300) {
         report(*r, DG_TRANSFER_SUCCEEDED, code, reason);
@@ -314,7 +477,14 @@ void CallTransfers::on_call_ended(dg_call_id call) {
     auto it = records_.find(call);
     if (it == records_.end() || it->second.call_ended) return;
     Record& r = it->second;
-    if (!is_final(r.state)) report(r, DG_TRANSFER_FAILED, 0, "call ended before the transfer completed");
+    if (r.state == DG_TRANSFER_REQUESTED) {
+        // The REFER was never accepted: the transfer did not happen.
+        report(r, DG_TRANSFER_FAILED, 0, "call ended before the transfer was accepted");
+    } else if (r.state == DG_TRANSFER_ACCEPTED || r.state == DG_TRANSFER_PROGRESS) {
+        // Accepted: the transferee proceeds on its own (RFC 3515); the outcome
+        // is unknown, so nothing is reported -- the call simply ends.
+        log::info("call " + std::to_string(call) + ": call ended after the transfer was accepted, outcome unknown");
+    }
     r.call_ended = true;
     r.hangup_at.reset();
 }
@@ -333,7 +503,9 @@ std::vector<dg_call_id> CallTransfers::tick(Clock::time_point now) {
             r.hangup_at.reset();
             hangups.push_back(r.call);
         }
-        if (!r.sub && (r.call_ended || r.state == DG_TRANSFER_FAILED)) {
+        // A FAILED record stays (without subscription) until the call ends: a
+        // retry needs to know whether an earlier REFER may still send NOTIFYs.
+        if (!r.sub && r.call_ended) {
             it = records_.erase(it);
         } else {
             ++it;

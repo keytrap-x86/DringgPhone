@@ -20,19 +20,66 @@
 // ---------------------
 //  start()        REFER sent -> REQUESTED (events produced synchronously while
 //                 sending are held back until the REFER is out, see `announced`)
-//  REFER 2xx      -> ACCEPTED; >= 300 or transaction failure -> FAILED
+//  REFER 401/407  NOT an outcome (REVIEW-002 S1): PJSIP (evsub.c
+//                 on_tsx_state_uac) re-sends the REFER with credentials from the
+//                 dialog's auth session; the record stays REQUESTED and remembers
+//                 the challenge. If PJSIP cannot answer it (no matching
+//                 credentials, the same nonce challenged again = credentials
+//                 rejected, too many stale nonces, sending failed) it terminates
+//                 the subscription -> exactly one FAILED with the challenge status.
+//  REFER 2xx      -> ACCEPTED; other >= 300 or transaction failure -> FAILED
 //  NOTIFY         sipfrag parsed by parse_sipfrag_status(); 1xx PROGRESS, 2xx
 //                 SUCCEEDED, >= 300 FAILED. A malformed / missing / wrongly typed
 //                 body is answered 200 and IGNORED (a non-2xx answer would make
-//                 PJSIP re-send a bodiless REFER five seconds later).
+//                 PJSIP re-send a bodiless REFER five seconds later). PROGRESS is
+//                 reported only when the sipfrag status code changes, at most
+//                 kMaxProgressEvents times per transfer (REVIEW-002 S3); repeats
+//                 are logged at DEBUG only.
 //  subscription   terminated without a final status -> FAILED
-//  call ends      before a final status -> FAILED (sip_status 0) BEFORE ENDED
+//  call ends      before a final status: REQUESTED (REFER not accepted yet) ->
+//                 FAILED (sip_status 0) BEFORE ENDED. ACCEPTED / PROGRESS -> no
+//                 further transfer event: once the transferee accepted the REFER it
+//                 proceeds independently of our dialog (RFC 3515), so the outcome
+//                 is UNKNOWN, not failed; the call simply ENDS.
 //  tick()         (outside every PJSIP callback, from CallManager::reap()):
 //                 timeout -> FAILED; finished subscriptions still alive are
 //                 terminated locally (pjsip_evsub_terminate without callbacks);
 //                 SUCCEEDED + grace over + call still up -> returned for hangup.
 // Final states are terminal for a record; a new transfer of the same call is
-// allowed after FAILED (the old subscription is terminated first).
+// allowed after FAILED (the old subscription is terminated first). A FAILED
+// record is kept (without subscription) until the call ends, so a retry knows
+// whether an earlier REFER of this dialog may still produce NOTIFYs.
+//
+// NOTIFY binding (REVIEW-002 S2)
+// ------------------------------
+// pjsip_xfer_create_uac() creates the subscription with PJSIP_EVSUB_NO_EVENT_ID
+// and an empty id; evsub.c on_new_transaction() lets such a subscription ADOPT
+// the id of the first NOTIFY it sees. After a retry, a late NOTIFY of the
+// earlier REFER would be adopted by the new subscription, reported as ITS
+// outcome, and the genuine NOTIFYs (id = CSeq of the new REFER) would then be
+// answered 481. PJSIP offers no API to give an xfer subscription an id, and the
+// adoption happens before any evsub callback runs, so filtering in on_rx_notify
+// is too late. Instead a small PJSIP module (priority just below the UA layer,
+// so it sees in-dialog requests before the dialog/evsub layer) checks every
+// incoming NOTIFY with "Event: refer" in a dialog that has a live transfer
+// subscription of ours: the Event id must equal the CSeq of a REFER this
+// transfer sent (the original or PJSIP's authenticated re-send; RFC 3515
+// 2.4.6). An id-less NOTIFY is accepted only while every earlier REFER of this
+// dialog was definitively rejected (>= 300), i.e. while this transfer's REFER is
+// the only one that can have created a subscription at the peer ("the first
+// REFER in a dialog"); otherwise it is ambiguous and never attributed to the
+// later REFER. A NOTIFY that does not belong is answered 481 statelessly and
+// never reaches PJSIP's subscription layer, so it can neither be reported nor
+// change the subscription's id. A NOTIFY that belongs is passed on with its
+// Event id REMOVED: our subscriptions thus never adopt an id, and evsub.c
+// matches the id-less NOTIFY to the only live (not terminated) id-less refer
+// subscription of the dialog -- ours. Without this, an earlier subscription of
+// the dialog that PJSIP has not destroyed yet (it lingers, terminated, while its
+// REFER / NOTIFY transactions finish, up to 32 s over UDP) would adopt the id
+// in on_new_transaction(), which does not skip terminated subscriptions there,
+// and the NOTIFY would be answered 481 instead of reaching ours. A NOTIFY in a
+// dialog without a live transfer subscription is left to PJSIP (481 once the
+// dialog had a subscription, 500 otherwise).
 #pragma once
 
 #include "event_dispatcher.hpp"
@@ -67,6 +114,12 @@ inline constexpr std::chrono::milliseconds kTransferHangupGrace{2000};
 inline constexpr std::size_t kMaxSipfragBytes = 4096;
 // The sipfrag reason phrase is reduced to printable ASCII and cut to this length.
 inline constexpr std::size_t kMaxSipfragReason = 128;
+// Hard cap on DG_TRANSFER_PROGRESS events per transfer (each one also needs a
+// sipfrag status code different from the previous one).
+inline constexpr unsigned kMaxProgressEvents = 8;
+// CSeqs remembered per transfer (the REFER and PJSIP's authenticated re-sends,
+// which PJSIP bounds by PJSIP_MAX_STALE_COUNT).
+inline constexpr std::size_t kMaxReferCseqs = 8;
 
 struct SipfragStatus {
     int code = 0;        // 100..699
@@ -91,8 +144,9 @@ public:
         std::chrono::milliseconds hangup_grace = kTransferHangupGrace;
     };
 
+    // Registers the NOTIFY-binding module with PJSIP's endpoint (after libInit).
     explicit CallTransfers(Engine& engine);
-    ~CallTransfers();  // terminate_all()
+    ~CallTransfers();  // terminate_all(), unregisters the module (before libDestroy)
     CallTransfers(const CallTransfers&) = delete;
     CallTransfers& operator=(const CallTransfers&) = delete;
 
@@ -102,8 +156,9 @@ public:
     // confirmed; DG_ERR_SIP if PJSIP refuses (nothing is reported then).
     dg_status start(dg_call_id call, dg_account_id account, int slot, const std::string& target_uri);
 
-    // `call` is about to report ENDED: a transfer without a final state is
-    // reported FAILED now (so the event precedes ENDED); nothing is reported
+    // `call` is about to report ENDED: a transfer whose REFER was not accepted
+    // yet is reported FAILED now (so the event precedes ENDED); an accepted one
+    // gets no further event (outcome unknown, see above); nothing is reported
     // for this call afterwards. The subscription is dropped by the next tick().
     void on_call_ended(dg_call_id call);
 
@@ -117,10 +172,29 @@ public:
     // Tests: shorter timeout / grace (applies to transfers started afterwards).
     void set_timing(const Timing& timing) { timing_ = timing; }
 
+    // Tests only (engine thread): the engine's instance, and a record for `call`
+    // keyed by `key`, an opaque pointer that is never dereferenced by the
+    // callbacks below. The test must end the record's subscription with
+    // on_evsub_state(key, PJSIP_EVSUB_STATE_TERMINATED, ...) before tick() or
+    // terminate_all() can run (they would hand `key` to PJSIP).
+    static CallTransfers* instance_for_test();
+    void insert_for_test(dg_call_id call, dg_account_id account, pjsip_evsub* key);
+
     // PJSIP evsub callbacks (static trampolines in call_transfer.cpp).
     void on_evsub_state(pjsip_evsub* sub, int evsub_state, const std::string& reason);
+    void on_refer_sent(pjsip_evsub* sub, int cseq);
     void on_refer_final(pjsip_evsub* sub, int code, const std::string& reason);
     void on_notify(pjsip_evsub* sub, int code, const std::string& reason);
+
+    // NOTIFY binding (see the header comment). `event_id` is the Event header's
+    // id parameter (empty if none).
+    enum class NotifyBinding {
+        kNotOurs,  // no live transfer subscription in this dialog: left to PJSIP
+        kAccept,   // belongs to the live transfer of this dialog: passed on, id removed
+        kReject,   // another REFER's (stale) or ambiguous: answered 481 here
+    };
+    NotifyBinding bind_notify(std::string_view call_id, std::string_view local_tag, std::string_view remote_tag,
+                              std::string_view event_id) const;
 
 private:
     struct Record {
@@ -133,6 +207,18 @@ private:
         std::vector<Event> pending;  // produced before `announced`
         Clock::time_point deadline{};
         std::optional<Clock::time_point> hangup_at;
+        // S1: last 401/407 to our REFER while PJSIP re-sends it with credentials.
+        int auth_challenge = 0;
+        std::string auth_reason;
+        // S2: the dialog (Call-ID, our tag, peer's tag) and the CSeqs of the
+        // REFERs of this transfer; NOTIFY Event ids must be one of them.
+        std::string dlg_call_id, dlg_local_tag, dlg_remote_tag;
+        std::vector<int> refer_cseqs;
+        bool idless_notify_ok = true;  // no earlier REFER of the dialog may have a subscription
+        bool refer_rejected = false;   // the peer answered our REFER >= 300 (no subscription there)
+        // S3: last PROGRESS status code reported and how many were reported.
+        int last_progress_code = 0;
+        unsigned progress_events = 0;
     };
 
     static bool is_final(dg_transfer_state s) { return s == DG_TRANSFER_SUCCEEDED || s == DG_TRANSFER_FAILED; }
@@ -144,6 +230,7 @@ private:
     Engine& engine_;
     Timing timing_;
     std::map<dg_call_id, Record> records_;
+    bool module_registered_ = false;
 };
 
 } // namespace dringg

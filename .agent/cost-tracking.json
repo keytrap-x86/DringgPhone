@@ -280,16 +280,28 @@
    "subagent_tokens": 193126,
    "attempts": 1,
    "accepted": true
+  },
+  "BUILD-050": {
+   "model": "sonnet",
+   "subagent_tokens": 153526,
+   "attempts": 1,
+   "accepted": true
+  },
+  "CORE-039": {
+   "model": "opus",
+   "subagent_tokens": 314966,
+   "attempts": 1,
+   "accepted": "merged b966c81, verification running"
   }
  },
  "failed_task_units": 0,
  "retry_units": 0,
  "model_utilisation": {
-  "sonnet": 4935259,
-  "opus": 5496094,
+  "sonnet": 5088785,
+  "opus": 5811060,
   "haiku": 67289
  },
- "actual_subagent_tokens_total": 10498642,
+ "actual_subagent_tokens_total": 10967134,
  "corrective_tokens": 571827,
  "failed_task_tokens": 0,
  "retry_tokens": 0

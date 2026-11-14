@@ -1,17 +1,14 @@
 {
  "tasks": [
   {
-   "id": "BUILD-050",
+   "id": "CORE-039",
+   "state": "merged, orchestrator verification running"
+  },
+  {
+   "id": "BIND-004",
    "model": "sonnet",
    "tier": 1,
    "attempt": 1
-  },
-  {
-   "id": "CORE-039",
-   "model": "opus",
-   "tier": 2,
-   "attempt": 1,
-   "isolation": "worktree"
   }
  ]
 }

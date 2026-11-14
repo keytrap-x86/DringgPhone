@@ -564,6 +564,16 @@
     "production .app not rebuilt"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "BUILD-050",
+   "by": "sonnet",
+   "validated": "orchestrator: xcframework has macos-arm64, ios-arm64, ios-arm64-simulator; Swift binding 38 tests on macOS; on the iPhone 17 Pro simulator 38 executed, 1 skipped, 0 failures incl. live echo call, two-call focus and transfer (TEST SUCCEEDED); macOS app links with 0 'built for newer macOS' warnings. OpenSSL 3.6.5 and Opus 1.6.1 pinned with project-published checksums (agent's verification).",
+   "not_verified": [
+    "nothing run on a physical iPhone",
+    "checksum comparison against the published files was the agent's"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

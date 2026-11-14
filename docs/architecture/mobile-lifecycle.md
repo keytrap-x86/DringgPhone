@@ -3,15 +3,16 @@
 Design document for iOS and Android. Governing decision: ADR 0007 (push gateway optional, external, infrastructure
 choice open). OS behaviour is described from design-time knowledge of the platform APIs and must be re-checked
 against current Apple/Android documentation before implementation. Nothing is implemented or tested, except where a row names a core task (CORE-039: app-controlled audio
-session, iOS DNS discovery and TLS trust behaviour, verified on macOS with a fake audio driver; iOS itself not run).
+session, iOS DNS discovery and TLS trust behaviour, verified on macOS with a fake audio driver; iOS itself not run) and PUSH-002 (push gateway support, section "PUSH-002
+status" at the end: verified with SIPp, the gateway test suite and unit tests; not on a device).
 
 ## 1. iOS
 
 | Topic | Design |
 |---|---|
 | CallKit | App reports incoming calls via `CXProvider.reportNewIncomingCall`; outgoing and user actions via `CXCallController`/`CXTransaction`. CallKit actions (answer, end, hold, mute, DTMF) are translated by the app into `dg_call_*` calls. Core has no CallKit knowledge. |
-| PushKit | VoIP push (`PKPushRegistry`) wakes the app; the app must report a CallKit call immediately on every VoIP push (OS policy; failing leads to push delivery being throttled). Requires APNs credentials held by a server (ADR 0007). |
-| Push token | App obtains the PushKit token and hands it to the core through the planned `pn-*` hooks (RFC 8599, ADR 0007). Hook is not in the header. |
+| PushKit | VoIP push (`PKPushRegistry`) wakes the app; the app must report a CallKit call immediately on every VoIP push (OS policy; failing leads to push delivery being throttled). Requires APNs credentials held by a server (ADR 0007). Implemented in the app (PUSH-002, section "PUSH-002 status" below); not run on a device yet. |
+| Push token | App obtains the PushKit token and hands it to the core as `dg_account_config.push_provider/push_param/push_prid` (RFC 8599, PUSH-002); the core adds them to the REGISTER Contact URI. |
 | AVAudioSession order | Implemented in the core (CORE-039): engine created with `audio_session_mode = DG_AUDIO_SESSION_APP_CONTROLLED`; the app configures the session, CallKit activates it, the app calls `dg_audio_session_set_active(1)` in `didActivate` and `(0)` in `didDeactivate`. Exact sequence: section 1.1. |
 | Interruptions | `AVAudioSession.interruptionNotification`, media-services reset and route changes are handled by the app; it restarts the core's device with `dg_audio_session_set_active(0)` then `(1)` where needed (section 1.1). |
 | TLS trust | iOS has no API to enumerate system roots: `DG_TLS_TRUST_SYSTEM` with `enable_tls = 1` fails `dg_engine_create` (`DG_ERR_INVALID_STATE`, "system trust store is not available on iOS; ..."). Use `DG_TLS_TRUST_FILE_ONLY` with a CA bundle shipped in the app until CORE-040 (SecTrust verification). |
@@ -150,9 +151,37 @@ local APNs stand-in only; real APNs/PushKit/CallKit behaviour is unverified.
 | Connection | SIP over TLS to the gateway (`PUBLIC_ADDRESS:PUBLIC_TLS_PORT`), SRTP (SDES) mandatory; plain UDP/TCP is not offered. One registration for incoming and outgoing calls. |
 | TLS trust | The app embeds `infrastructure/push-gateway/certs/ca/ca.crt` (private CA made by `gen-cert.sh`) and uses `DG_TLS_TRUST_FILE_ONLY` until CORE-040. |
 | Credentials | Gateway-only `PHONE_USERNAME`/`PHONE_PASSWORD`, not the provider account. |
-| Token registration | RFC 8599 parameters in the **Contact URI** of every REGISTER: `;pn-provider=apns;pn-param=<TeamID>.<bundle id>.voip;pn-prid=<PushKit token, hex>`. The gateway reads them from the stored contact (Asterisk keeps URI parameters; AMI `ContactStatus` event) and persists the token beyond the registration's expiry. A REGISTER without `pn-prid` keeps the stored token; a wrong `pn-param` or a non-TLS contact is ignored. Core work: per-account `pn-*` contact parameters (MOB-8). |
+| Token registration | RFC 8599 parameters in the **Contact URI** of every REGISTER: `;pn-provider=apns;pn-param=<TeamID>.<bundle id>.voip;pn-prid=<PushKit token, hex>`. The gateway reads them from the stored contact (Asterisk keeps URI parameters; AMI `ContactStatus` event) and persists the token beyond the registration's expiry. A REGISTER without `pn-prid` keeps the stored token; a wrong `pn-param` or a non-TLS contact is ignored. Core: `dg_account_config.push_*` (PUSH-002, answers MOB-8). |
+| Call token in the core | `dg_event.push_token` on `DG_EVENT_CALL_STATE` of the incoming call (PUSH-002): the INVITE's `X-Dringg-Call-Token`, lower-case UUID, NULL when missing/duplicated/malformed. |
 | Push payload | JSON with exactly `caller_name`, `caller_number`, `call_token` (UUID), `ts` (unix seconds). APNs headers: `apns-push-type: voip`, `apns-topic: <bundle id>.voip`, `apns-priority: 10`, `apns-expiration` now+30 s, `apns-id` = `call_token`. |
 | Matching | The INVITE to the phone carries `X-Dringg-Call-Token: <call_token>`. |
 | De-dup rule | The gateway pushes for **every** incoming call, also when the phone is registered (a registered contact does not prove the app is awake) and then rings any reachable contact at once. The app uses `call_token` as the CallKit UUID: the first of push or INVITE reports the call; the second report with the same UUID is a no-op (CallKit rejects a duplicate UUID; to be confirmed on a device), so every push maps to a reported call and the user sees one call. |
 | Timing budget | Push leaves < 1 s after the provider's INVITE (0.2-0.3 s measured locally). The gateway keeps the caller ringing and waits up to `PUSH_WAIT_SECONDS` (default 15 s) for a reachable contact, then rings up to `RING_TIMEOUT_SECONDS` (45 s); no registration in time: 480 upstream. The app should register within ~5 s of the push and end its CallKit call as failed when no matching INVITE arrived ~10 s after the push (also covers a caller who hung up before the phone registered: no INVITE is sent then). |
 | Liveness | The gateway pings the contact with OPTIONS every `PHONE_QUALIFY_SECONDS` (30 s); a suspended app that does not answer is treated as unreachable, so calls take the push path. Unregistering when backgrounded is allowed and keeps the token (answers MOB-3/MOB-6 for the gateway case). |
+
+### PUSH-002 status (2026-11-14)
+
+What is implemented and how it was verified:
+
+| Part | Where | Verified by |
+|---|---|---|
+| `pn-*` REGISTER Contact parameters, strict validation | core (`dg_account_config.push_*`) | unit tables; SIPp registrar: first REGISTER, user re-registration (incl. the unregister), after PJSUA's NAT Contact rewrite (`registrar_nat.xml`), after `dg_engine_handle_network_change`; outgoing INVITE Contact carries none (`core/tests/test_push.cpp`) |
+| `X-Dringg-Call-Token` -> `dg_event.push_token` | core | SIPp UAC: valid, upper case, missing, malformed (6 forms), oversized (2), duplicated (2) |
+| End to end through the gateway with the core as the phone | `dringg-cli` (`pn-provider/pn-param/pn-prid` options, `push_token` in `call_state`) | push gateway suite scenario `p`: the gateway stores the token from the core's REGISTER, the push's `call_token` equals the token the core reports, asleep and registered |
+| Push <-> INVITE matching rules | `apple-shared` `PushCallMachine` (pure) | unit tests: push-then-INVITE, INVITE-then-push, push only (timeout), answer before INVITE, decline before INVITE, overlapping pushes, duplicate push, malformed payload, push for an ended call, CallKit refusing the push call |
+| CallKit wiring (synchronous report, bind, remembered answer/decline, timeout end) | iOS `CallKitCoordinator.handlePush` | unit tests with fake CallKit (`PushCallKitTests`) |
+| PushKit token -> push parameters, re-register on change, clear on invalidation | iOS `VoIPPushSource`, `BackgroundCallsController`, `AppStore.setPushParameters` | store tests (re-add with the new token, cleared on nil); PushKit itself not exercised |
+| Gateway CA as the only TLS anchor (`DG_TLS_TRUST_FILE_ONLY`) | iOS `IOSEngineSetup` | simulator tests: engine starts with TLS from a PEM file; an unusable file starts without TLS with the reason |
+
+Constants: INVITE budget `PushCallMachine.inviteBudget` = 12 s after the push (the gateway waits 15 s); a push
+without a valid call token is shown as "Unknown caller" and ended as failed after 1 s. A push makes the app call
+`dg_engine_handle_network_change` (forced re-registration: a registration the core still believes alive may have
+lapsed while suspended) or start the engine.
+
+**Unverified (needs the owner's iPhone, a paid team and real APNs):** PushKit token delivery and `pn-param` with the
+real Team ID; VoIP push delivery from APNs sandbox to a locked phone with the app not running; that CallKit shows the
+call within the PushKit callback on a cold launch; CallKit's `callUUIDAlreadyExists` answer for the duplicate report
+(INVITE first) and that it leads to no second ringing; answering on the lock screen before the INVITE (audio session
+activation before the engine call exists, then `dg_audio_session_set_active` re-sent when the engine starts); the real
+push-to-INVITE delay; behaviour under Low Power Mode / Focus. The owner's manual test script is in `apps/ios/README.md`
+("Background calls trial").

@@ -246,9 +246,33 @@ public struct AccountConfiguration: Sendable {
     /// Links the live account to its saved settings (`SavedAccount.uuid`). Only used to label call
     /// history rows; the core does not look it up. Any other syntax is impossible with `UUID`.
     public var uuid: UUID?
+    /// RFC 8599 push parameters for the push gateway (ADR 0014): added to the Contact URI of every
+    /// REGISTER of this account (`dg_account_config.push_*`). `nil` => none. The core validates them
+    /// strictly (`.invalidArgument` otherwise); to change the token, remove and re-add the account.
+    public var push: PushParameters?
     public init(username: String, domain: String) {
         self.username = username
         self.domain = domain
+    }
+}
+
+/// RFC 8599 push parameters of an account (`pn-provider`, `pn-param`, `pn-prid`).
+public struct PushParameters: Sendable, Hashable {
+    /// `pn-provider`: 1...32 characters [A-Za-z0-9-], e.g. "apns".
+    public var provider: String
+    /// `pn-param` (optional): <= 255 characters [A-Za-z0-9._-]; APNs VoIP: "<TeamID>.<bundle id>.voip".
+    public var param: String?
+    /// `pn-prid`: 1...512 characters [A-Za-z0-9._:~-]; APNs: the device token in hex.
+    public var prid: String
+    public init(provider: String, param: String?, prid: String) {
+        self.provider = provider
+        self.param = param
+        self.prid = prid
+    }
+    /// APNs VoIP parameters: `pn-provider=apns`, `pn-param=<teamID>.<bundleID>.voip`, `pn-prid=<hex token>`.
+    public static func apnsVoIP(teamID: String, bundleID: String, deviceToken: Data) -> PushParameters {
+        PushParameters(provider: "apns", param: "\(teamID).\(bundleID).voip",
+                       prid: deviceToken.map { String(format: "%02x", $0) }.joined())
     }
 }
 
@@ -263,8 +287,10 @@ public struct CallStatistics: Sendable, Hashable {
 
 public enum Event: Sendable {
     case registration(accountID: AccountID, state: RegistrationState, sipStatus: Int32, reason: String)
+    /// `pushToken`: the push gateway's call token of an incoming call (the INVITE's
+    /// `X-Dringg-Call-Token`, ADR 0014), nil if none or from an older core. iOS uses it as the CallKit UUID.
     case callState(callID: CallID, accountID: AccountID, state: CallState, direction: CallDirection,
-                   remoteURI: String, sipStatus: Int32, reason: String)
+                   remoteURI: String, sipStatus: Int32, reason: String, pushToken: UUID? = nil)
     case callMedia(callID: CallID, state: MediaState, srtpActive: Bool, codec: String)
     case dtmf(callID: CallID, digit: Character)
     /// The audio device list or the effective devices changed; re-read `Engine.audioDevices()`

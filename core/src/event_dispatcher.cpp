@@ -51,6 +51,7 @@ void EventDispatcher::run() {
         out.codec = c_str_or_null(ev->codec);
         out.transfer_state = ev->transfer_state;
         out.audio_state = ev->audio_state;
+        out.push_token = c_str_or_null(ev->push_token);
         try {
             cb_(&out, user_data_);
         } catch (...) {

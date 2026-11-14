@@ -192,7 +192,7 @@ private:
     friend class SipCall;
     friend void deliver_media_dtmf(int, char) noexcept;
 
-    void on_incoming(dg_account_id account, int pjsua_call_id);
+    void on_incoming(dg_account_id account, int pjsua_call_id, const std::optional<std::string>& push_token);
     void on_account_removed(dg_account_id account) noexcept;
     void on_dtmf(dg_call_id id, char digit);
     // SipCall reached ENDED: drop the id, keep the object until reap().

@@ -178,12 +178,24 @@ public enum DiagnosticsReport {
         lines.map { "\(timeFormat.string(from: $0.time)) \(levelName($0.level)) \($0.message)" }.joined(separator: "\n")
     }
 
-    /// The whole report: header, network, accounts, then the log.
+    /// PUSH-002: the push part (Background calls): token present, last push, last call token (6 characters only), the delay
+    /// from the push to its INVITE and the last failure. The device token itself is never shown.
+    public static func pushLines(enabled: Bool, tokenPresent: Bool, diagnostics d: PushDiagnostics, now: Date) -> [String] {
+        var t = ["Background calls: \(enabled ? "on" : "off")", "Push token: \(tokenPresent ? "present" : "none")"]
+        t.append("Last push: " + (d.lastPushAt.map { "\(BackgroundCallsStatus.ago($0, now: now)) (\(d.pushCount) this launch)" } ?? "none this launch"))
+        if d.lastPushAt != nil { t.append("Last call token: " + (d.lastCallTokenSuffix.isEmpty ? "missing or invalid" : "...\(d.lastCallTokenSuffix)")) }
+        t.append("Push to INVITE: " + (d.lastPushToInviteDelay.map { String(format: "%.2f s", $0) } ?? "-"))
+        t.append("Last push failure: " + (d.lastFailure.map { NotificationText.sanitize($0, maxCharacters: 160) } ?? "none"))
+        return t
+    }
+
+    /// The whole report: header, network, accounts, push, then the log.
     public static func make(app: String, system: String, engine: String, logLevel: String, network: NetworkSummary?,
-                            accounts: [AccountLine], log: [LogLine]) -> String {
+                            accounts: [AccountLine], push: [String] = [], log: [LogLine]) -> String {
         var t = ["Dringg Phone diagnostics", "App: \(app)", "System: \(system)", "Engine: \(engine)", "Log level this launch: \(logLevel)",
                  network?.text ?? "Network: unknown", "Accounts:"]
         t += accounts.isEmpty ? ["  none"] : accounts.map { "  " + accountText($0) }
+        if !push.isEmpty { t.append("Push:"); t += push.map { "  " + $0 } }
         t.append("Engine log (last \(log.count) lines):")
         t.append(logText(log))
         return t.joined(separator: "\n")

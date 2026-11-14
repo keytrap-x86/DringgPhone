@@ -37,6 +37,9 @@ public final class AppStore {
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var micPrompt: Task<Void, Never>?
     @ObservationIgnored private var answering: Set<CallID> = []
+    /// RFC 8599 push parameters per saved account (PUSH-002), attached whenever that account is handed to the engine.
+    /// Set by the platform's push wiring (iOS: the PushKit token for the gateway account); never persisted here.
+    @ObservationIgnored public private(set) var pushParameters: [UUID: PushParameters] = [:]
     @ObservationIgnored private var started = false
     @ObservationIgnored private var shutDown = false
     @ObservationIgnored private static let log = Logger(subsystem: AppIdentity.current.logSubsystem, category: "store")
@@ -297,6 +300,24 @@ extension AppStore {
         await Task.detached(priority: .userInitiated) { Result { try work() } }.value
     }
 
+    /// The engine configuration of a saved account: its settings, the transient password and its push parameters.
+    func engineConfiguration(_ s: StoredAccount, password: String?) -> AccountConfiguration {
+        var c = s.configuration(password: password)
+        c.push = pushParameters[s.id]
+        return c
+    }
+
+    /// Sets (or clears, nil) the push parameters of a saved account. When the account is live in the engine it is handed to
+    /// the engine again (remove + add, the saved password read from the secret store), so the next REGISTER carries them.
+    /// Returns the error to show, nil on success or when nothing had to change.
+    @discardableResult
+    public func setPushParameters(_ params: PushParameters?, for accountID: UUID) async -> PresentableError? {
+        guard pushParameters[accountID] != params else { return nil }
+        pushParameters[accountID] = params
+        guard client != nil, let p = state.profiles.first(where: { $0.id == accountID }), p.engineID != nil else { return nil }
+        return await saveAccount(p.settings, password: nil)
+    }
+
     private func engineAdd(_ cfg: AccountConfiguration) async -> Result<AccountID, PresentableError> {
         await performResult("Add account", { try $0.addAccount(cfg) })
     }
@@ -369,7 +390,7 @@ extension AppStore {
             } else {
                 s.hasPassword = false
             }
-            switch await engineAdd(s.configuration(password: password)) {
+            switch await engineAdd(engineConfiguration(s, password: password)) {
             case .success(let id): state.profileUpserted(AccountProfile(settings: s, engineID: id))
             case .failure(let e): state.profileUpserted(AccountProfile(settings: s, engineError: e.detail))
             }
@@ -410,7 +431,7 @@ extension AppStore {
         }
         func restoreOld() async {
             guard let ex = existing else { return }
-            if case .success(let nid) = await engineAdd(ex.settings.configuration(password: oldPassword)) {
+            if case .success(let nid) = await engineAdd(engineConfiguration(ex.settings, password: oldPassword)) {
                 state.profileUpserted(AccountProfile(settings: ex.settings, engineID: nid))
             } else {
                 state.profileUpserted(AccountProfile(settings: ex.settings, engineError: "Could not be restored after a failed edit."))
@@ -418,7 +439,7 @@ extension AppStore {
         }
 
         let newID: AccountID
-        switch await engineAdd(s.configuration(password: pw)) {
+        switch await engineAdd(engineConfiguration(s, password: pw)) {
         case .success(let nid): newID = nid
         case .failure(let e):
             await restoreOld()

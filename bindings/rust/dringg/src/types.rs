@@ -272,6 +272,23 @@ pub struct AccountConfig {
     /// used to label call history rows; the core does not look the account up. Any other
     /// syntax => `InvalidArgument`.
     pub uuid: Option<String>,
+    /// PUSH-002: RFC 8599 push parameters added to the Contact of every REGISTER (push
+    /// gateway, ADR 0014). `None` => none. Validated by the core (`InvalidArgument` with the
+    /// core's message otherwise).
+    pub push: Option<PushParams>,
+}
+
+/// RFC 8599 push parameters (`dg_account_config.push_*`). The core requires `provider`
+/// (1..32 of `[A-Za-z0-9-]`) and `prid` (1..512 of `[A-Za-z0-9._:~-]`); `param` is optional
+/// (<= 255 of `[A-Za-z0-9._-]`). Anything else is refused by `add_account`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PushParams {
+    /// `pn-provider`, e.g. `"apns"` or `"fcm"`.
+    pub provider: String,
+    /// `pn-param`, e.g. `"<TeamID>.<bundle id>.voip"` for APNs VoIP.
+    pub param: Option<String>,
+    /// `pn-prid`: the device token.
+    pub prid: String,
 }
 
 impl fmt::Debug for AccountConfig {
@@ -302,6 +319,7 @@ impl AccountConfig {
             registration_expiry_sec: 0,
             register_on_add: true,
             uuid: None,
+            push: None,
         }
     }
 }

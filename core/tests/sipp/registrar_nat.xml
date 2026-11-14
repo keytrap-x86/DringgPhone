@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+<!DOCTYPE scenario SYSTEM "sipp.dtd">
+
+<!-- PUSH-002. Registrar behind which the client looks NATed: every REGISTER is
+     answered 200 with ";received=[received]" (-key received, a TEST-NET address)
+     appended to the Via, so PJSUA rewrites its Contact to that address and
+     registers again. Expiry from -key expires. The test reads the message log. -->
+<scenario name="registrar that reports a different received address">
+
+  <recv request="REGISTER"/>
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:];received=[received]
+      [last_From:]
+      [last_To:];tag=reg-[call_number]
+      [last_Call-ID:]
+      [last_CSeq:]
+      [last_Contact:];expires=[expires]
+      Expires: [expires]
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+</scenario>

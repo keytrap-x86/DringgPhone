@@ -6,14 +6,14 @@ import UIKit
 /// incoming calls, storage problems, version.
 @MainActor
 final class SettingsViewController: UITableViewController {
-    private enum Section: Int, CaseIterable { case accounts, appearance, incoming, storage, about }
+    private enum Section: Int, CaseIterable { case accounts, appearance, incoming, background, storage, about }
     private let env: AppEnvironment
     private var observation: ObservationLoop?
     private var profiles: [AccountProfile] = []
     private var snapshotKey = ""
 
-    static let incomingTitle = "Incoming calls are received only while Dringg Phone is open."
-    static let incomingDetail = "iPhone stops apps shortly after they leave the screen, and waking them for a call needs a push service that this version does not have. While Dringg Phone is open, calls ring as usual. When you return to the app it signs in again at once."
+    static let incomingTitle = "Without Background calls, calls are received only while Dringg Phone is open."
+    static let incomingDetail = "iPhone stops apps shortly after they leave the screen. Waking the app for a call needs a push: set up your own push gateway under Background calls. Otherwise calls ring while Dringg Phone is open, and when you return to the app it signs in again at once."
 
     init(env: AppEnvironment) {
         self.env = env
@@ -36,7 +36,7 @@ final class SettingsViewController: UITableViewController {
         _ = env.store.storageIssues
         _ = env.store.persistence
         // Rebuild when anything shown changed (accounts, registration, network, appearance, storage).
-        let key = "\(s.profiles)\(s.accounts)\(s.network)\(env.preferences.appearance)\(env.store.storageIssues)\(env.store.persistence)\(s.engine)"
+        let key = "\(s.profiles)\(s.accounts)\(s.network)\(env.preferences.appearance)\(env.store.storageIssues)\(env.store.persistence)\(s.engine)\(env.backgroundCalls.settings.enabled)"
         if key != snapshotKey { snapshotKey = key; tableView.reloadData() }
         let nav = env.navigation
         if let id = nav.accountToEdit {
@@ -69,6 +69,7 @@ final class SettingsViewController: UITableViewController {
         case .accounts: profiles.count + 1
         case .appearance: 1
         case .incoming: 1
+        case .background: 1
         case .storage: storageLines.count
         case .about: 3
         }
@@ -79,6 +80,7 @@ final class SettingsViewController: UITableViewController {
         case .accounts: "Accounts"
         case .appearance: "Appearance"
         case .incoming: "About incoming calls"
+        case .background: "Background calls"
         case .storage: storageLines.isEmpty ? nil : "Storage"
         case .about: "About"
         }
@@ -87,6 +89,7 @@ final class SettingsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch Section(rawValue: section)! {
         case .accounts: "Passwords are kept in the iPhone Keychain, only on this device."
+        case .background: "Rings while the app is closed, through your own push gateway. Adds one gateway account; other accounts are unchanged."
         default: nil
         }
     }
@@ -131,6 +134,14 @@ final class SettingsViewController: UITableViewController {
             c.textToSecondaryTextVerticalPadding = DGSpace.s1
             cell.contentConfiguration = c
             cell.selectionStyle = .none
+        case .background:
+            var c = UIListContentConfiguration.valueCell()
+            c.text = "Background calls"
+            c.image = UIImage(systemName: "bell.badge")
+            c.secondaryText = env.backgroundCalls.settings.enabled ? "On" : "Off"
+            cell.contentConfiguration = c
+            cell.accessoryType = .disclosureIndicator
+            cell.accessibilityHint = "Sets up ringing through your push gateway while the app is closed."
         case .storage:
             var c = cell.defaultContentConfiguration()
             c.text = storageLines[indexPath.row]
@@ -223,6 +234,10 @@ final class SettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        if Section(rawValue: indexPath.section) == .background {
+            navigationController?.pushViewController(BackgroundCallsViewController(env: env), animated: true)
+            return
+        }
         if Section(rawValue: indexPath.section) == .about, indexPath.row == 2 {
             navigationController?.pushViewController(DiagnosticsViewController(env: env), animated: true)
             return

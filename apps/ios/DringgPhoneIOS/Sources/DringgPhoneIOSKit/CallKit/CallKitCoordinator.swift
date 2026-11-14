@@ -21,7 +21,10 @@ import os
 /// - `didActivate`/`didDeactivate` -> `Engine.setAudioSessionActive(true/false)` (through `CallAudioHandling`), whatever the
 ///   call state (the core waits for the session when audio is needed earlier and opens the device when it is needed later);
 /// - provider reset -> every live call is hung up, the mapping cleared, the session reported inactive;
-/// - a timed-out start/answer action ends the core call (CallKit has given up on it).
+/// - a timed-out start/answer action ends the core call (CallKit has given up on it);
+/// - push (PUSH-002, ADR 0014): every VoIP push is reported to CallKit synchronously (`handlePush`), with the gateway's call
+///   token as UUID; the INVITE carrying that token is bound to it instead of being reported again; answer/decline given
+///   before the INVITE are remembered; the timing rules are `PushCallMachine`'s (apple-shared, unit-tested there).
 @MainActor
 public final class CallKitCoordinator {
     struct Entry {
@@ -66,6 +69,11 @@ public final class CallKitCoordinator {
     /// Core calls CallKit must never be told about (it refused them, or they were left behind by a provider reset).
     private var notReported: Set<CallID> = []
     private var running: [UUID: Task<Void, Never>] = [:]
+    /// Push <-> INVITE matching (pure rules in apple-shared).
+    public private(set) var push: PushCallMachine
+    private let schedule: @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void
+    /// Asked to make sure the engine runs and the gateway account registers now (a push announced a call).
+    public var onPushNeedsEngine: (@MainActor () -> Void)?
     private static let log = Logger(subsystem: AppIdentity.current.logSubsystem, category: "callkit")
 
     /// Machine-readable trace of what was reported to and performed by CallKit (the autopilot writes it out).
@@ -73,9 +81,17 @@ public final class CallKitCoordinator {
 
     public init(provider: any CallProviding, controller: any CallControlling, intents: any CallIntentHandling,
                 audio: any CallAudioHandling, makeUUID: @escaping () -> UUID = { UUID() },
-                now: @escaping () -> Date = { Date() }, mediaConfirmationTimeout: TimeInterval = 10) {
+                now: @escaping () -> Date = { Date() }, mediaConfirmationTimeout: TimeInterval = 10,
+                pushMachine: PushCallMachine = PushCallMachine(),
+                schedule: @escaping @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, work in
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(delay))
+                        work()
+                    }
+                }) {
         self.provider = provider; self.controller = controller; self.intents = intents; self.audio = audio; self.makeUUID = makeUUID
         self.now = now; self.mediaConfirmationTimeout = mediaConfirmationTimeout
+        self.push = pushMachine; self.schedule = schedule
     }
 
     // MARK: lookups
@@ -200,11 +216,25 @@ public final class CallKitCoordinator {
             }
 
         case .answer(let uuid):
+            if push.isAwaitingInvite(uuid) {
+                // Push call without its INVITE yet: fulfilled now (the gateway keeps the caller ringing); the core call is
+                // answered the moment it arrives.
+                _ = push.userAnswered(uuid)
+                audio.prepareForCall()
+                trace("answer remembered until the INVITE \(Self.short(uuid))")
+                return true
+            }
             guard let id = entries[uuid]?.callID, let c = state.calls[id], c.state == .incoming else { return false }
             audio.prepareForCall()
             return await intents.answer(id)
 
         case .end(let uuid):
+            if push.isAwaitingInvite(uuid) {
+                _ = push.userEnded(uuid)   // the INVITE, if it still comes, is rejected
+                entries[uuid] = nil
+                trace("decline remembered until the INVITE \(Self.short(uuid))")
+                return true
+            }
             guard entries[uuid] != nil else { return true }   // already gone: nothing to refuse
             entries[uuid]?.endedByCallKit = true
             if let id = entries[uuid]?.callID, let c = state.calls[id], !c.isEnded {
@@ -271,6 +301,7 @@ public final class CallKitCoordinator {
         }
         entries.removeAll()
         uuidByCall.removeAll()
+        push.reset()
         audio.providerDidReset()
         for id in ids {
             notReported.insert(id)
@@ -334,12 +365,82 @@ public final class CallKitCoordinator {
             }
         }
         for c in s.callList where c.state == .incoming && uuidByCall[c.id] == nil && !notReported.contains(c.id) {
-            reportIncoming(c)
+            execute(push.incomingCall(c.id, token: c.pushToken, now: now()), call: c)
         }
     }
 
-    private func reportIncoming(_ c: CallInfo) {
-        let uuid = makeUUID()
+    // MARK: push (PUSH-002)
+
+    /// A VoIP push arrived (PushKit callback, main queue). Reports the call to CallKit BEFORE returning, as Apple requires for
+    /// every push; `completion` (PushKit's) runs once CallKit answered. Everything else follows asynchronously.
+    public func handlePush(_ payload: PushPayload, completion: @escaping @MainActor () -> Void) {
+        execute(push.pushReceived(payload, now: now()), call: nil, pushCompletion: completion)
+    }
+
+    private func pushTimeout(_ uuid: UUID) {
+        execute(push.timeoutFired(uuid, now: now()), call: nil)
+    }
+
+    private func execute(_ commands: [PushCallCommand], call: CallInfo?, pushCompletion: (@MainActor () -> Void)? = nil) {
+        var rest = commands[...]
+        while let cmd = rest.popFirst() {
+            switch cmd {
+            case .reportPushCall(let uuid, let name, let handle, let duplicate):
+                // An end for the same call right behind the report waits for CallKit's answer to the report.
+                var after: [PushCallCommand] = []
+                while case .endCallKitCall(let u, _)? = rest.first, u == uuid { after.append(rest.removeFirst()) }
+                if !duplicate { entries[uuid] = Entry(uuid: uuid, outgoing: false) }
+                let update = CallDisplayUpdate(handle: CallHandle.make(handle.isEmpty ? name : handle),
+                                               callerName: handle.isEmpty || handle == name ? nil : name)
+                trace("report push call \(Self.short(uuid))\(duplicate ? " (duplicate)" : "")")
+                provider.reportNewIncomingCallNow(uuid: uuid, update: update) { [weak self] err in
+                    pushCompletion?()
+                    guard let self else { return }
+                    if let err, err != .callUUIDAlreadyExists {
+                        if !duplicate {
+                            entries[uuid] = nil
+                            execute(push.pushReportFailed(uuid, reason: "\(err)"), call: nil)
+                        }
+                        trace("push call refused \(err)")
+                    } else {
+                        trace("push call shown \(Self.short(uuid))")
+                    }
+                    execute(after, call: nil)
+                }
+            case .startEngineAndRegister:
+                onPushNeedsEngine?()
+            case .scheduleTimeout(let uuid, let delay):
+                schedule(delay) { [weak self] in self?.pushTimeout(uuid) }
+            case .endCallKitCall(let uuid, let reason):
+                if let e = entries[uuid], e.callID == nil { entries[uuid] = nil }
+                let r: CallEndedReason = switch reason { case .failed: .failed; case .unanswered: .unanswered; case .remoteEnded: .remoteEnded }
+                provider.reportCallEnded(uuid: uuid, reason: r)
+                trace("report ended \(r) \(Self.short(uuid)) (push call)")
+            case .bind(let id, let uuid):
+                var e = entries[uuid] ?? Entry(uuid: uuid, outgoing: false)
+                e.callID = id
+                e.incomingReportPending = false
+                entries[uuid] = e
+                uuidByCall[id] = uuid
+                trace("bound push call \(Self.short(uuid))")
+            case .answer(let id):
+                spawn { [self] in
+                    audio.prepareForCall()
+                    if !(await intents.answer(id)) { Self.log.error("answering the push call failed") }
+                    stateDidChange(intents.callState)
+                }
+            case .reject(let id):
+                notReported.insert(id)
+                spawn { [self] in _ = await intents.hangUp(id) }
+            case .reportInvite(let id, let uuid):
+                if let c = call ?? intents.callState.calls[id] { reportIncoming(c, uuid: uuid ?? makeUUID()) }
+            case .log(let text):
+                Self.log.info("\(text, privacy: .public)")
+            }
+        }
+    }
+
+    private func reportIncoming(_ c: CallInfo, uuid: UUID) {
         var e = Entry(uuid: uuid, outgoing: false)
         e.callID = c.id
         e.incomingReportPending = true
@@ -368,7 +469,7 @@ public final class CallKitCoordinator {
 
     private func finishEnded(_ uuid: UUID, call: CallInfo?) {
         guard let e = entries.removeValue(forKey: uuid) else { return }
-        if let id = e.callID { uuidByCall[id] = nil }
+        if let id = e.callID { uuidByCall[id] = nil; push.callEnded(id) }
         guard !e.endedByCallKit else { return }
         let reason = call.map(CallKitRules.endedReason(for:)) ?? .remoteEnded
         provider.reportCallEnded(uuid: uuid, reason: reason)

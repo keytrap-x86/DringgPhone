@@ -38,6 +38,7 @@ final class DiagnosticsViewController: UIViewController {
     private let levelNote = UILabel.dg(.caption, color: DGColor.textSecondary)
     private let networkLabel = UILabel.dg(.caption)
     private let accountsLabel = UILabel.dg(.caption)
+    private let pushLabel = UILabel.dg(.caption)
     private let logView = UITextView()
 
     init(env: AppEnvironment) {
@@ -80,10 +81,11 @@ final class DiagnosticsViewController: UIViewController {
         let logNote = UILabel.dg(.caption, color: DGColor.textSecondary)
         logNote.text = "Kept in memory only (last 1000 lines). Passwords are never logged, but the log shows server and local network addresses: share it only with people you trust."
         let top = UIStackView(arrangedSubviews: [heading("Engine log level"), levelControl, levelNote,
-                                                 heading("Network"), networkLabel, heading("Accounts"), accountsLabel, heading("Engine log"), logNote])
+                                                 heading("Network"), networkLabel, heading("Accounts"), accountsLabel,
+                                                 heading("Push"), pushLabel, heading("Engine log"), logNote])
         top.axis = .vertical
         top.spacing = DGSpace.s2
-        for h in [2, 4, 6] { top.setCustomSpacing(DGSpace.s4, after: top.arrangedSubviews[h]) }
+        for h in [2, 4, 6, 8] { top.setCustomSpacing(DGSpace.s4, after: top.arrangedSubviews[h]) }
         top.setCustomSpacing(DGSpace.s4, after: levelNote)
         let stack = UIStackView(arrangedSubviews: [top, logView])
         stack.axis = .vertical
@@ -129,6 +131,13 @@ final class DiagnosticsViewController: UIViewController {
         networkLabel.text = path.summary?.text ?? "Network: checking\u{2026}"
         let lines = DiagnosticsReport.accounts(env.store.state).map(DiagnosticsReport.accountText)
         accountsLabel.text = lines.isEmpty ? "No accounts." : lines.joined(separator: "\n")
+        pushLabel.text = pushLines().joined(separator: "\n")
+    }
+
+    private func pushLines() -> [String] {
+        let b = env.backgroundCalls
+        return DiagnosticsReport.pushLines(enabled: b.settings.enabled, tokenPresent: b.token != nil,
+                                           diagnostics: env.callKit.push.diagnostics, now: Date())
     }
 
     private func renderLog() {
@@ -153,7 +162,8 @@ final class DiagnosticsViewController: UIViewController {
         case .stopped: engine = "stopped"
         }
         return DiagnosticsReport.make(app: app, system: system, engine: engine, logLevel: env.launchLogLevel.title,
-                                      network: path.summary, accounts: DiagnosticsReport.accounts(env.store.state), log: env.engineLog.lines())
+                                      network: path.summary, accounts: DiagnosticsReport.accounts(env.store.state), push: pushLines(),
+                                      log: env.engineLog.lines())
     }
 
     private func copyReport() {

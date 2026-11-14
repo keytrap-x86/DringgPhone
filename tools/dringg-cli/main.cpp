@@ -130,6 +130,10 @@ void DG_CALL on_event(const dg_event* e, void*) {
                  (e->direction == DG_DIR_INCOMING ? "incoming" : "outgoing") +
                  "\",\"remote_uri\":" + jstr(e->remote_uri) + ",\"sip_status\":" +
                  std::to_string(e->sip_status) + ",\"reason\":" + jstr(e->reason);
+            // PUSH-002: the gateway's call token (X-Dringg-Call-Token), only from a core that has the field.
+            if (e->struct_size >= offsetof(dg_event, push_token) + sizeof(e->push_token) && e->push_token) {
+                j += ",\"push_token\":" + jstr(e->push_token);
+            }
             break;
         case DG_EVENT_CALL_MEDIA:
             j += "\"call_media\",\"call_id\":" + std::to_string(e->call_id) + ",\"media_state\":\"" +
@@ -390,7 +394,8 @@ Result cmd_account_add(const std::vector<std::string>& t) {
         kv[t[i].substr(0, eq)] = t[i].substr(eq + 1);
     }
     static const char* known[] = {"user", "domain", "auth", "display", "proxy", "transport",
-                                  "srtp", "srtp-insecure", "expiry", "register", "password-env", "uuid"};
+                                  "srtp", "srtp-insecure", "expiry", "register", "password-env", "uuid",
+                                  "pn-provider", "pn-param", "pn-prid"};
     for (auto& [k, v] : kv) {
         bool ok = false;
         for (auto* n : known) ok = ok || k == n;
@@ -406,6 +411,10 @@ Result cmd_account_add(const std::vector<std::string>& t) {
     if (kv.count("display")) c.display_name = kv["display"].c_str();
     if (kv.count("proxy")) c.outbound_proxy = kv["proxy"].c_str();
     if (kv.count("uuid")) c.uuid = kv["uuid"].c_str();  // links call history rows to saved settings
+    // PUSH-002: RFC 8599 push parameters in the REGISTER Contact (validated by the core).
+    if (kv.count("pn-provider")) c.push_provider = kv["pn-provider"].c_str();
+    if (kv.count("pn-param")) c.push_param = kv["pn-param"].c_str();
+    if (kv.count("pn-prid")) c.push_prid = kv["pn-prid"].c_str();
     if (kv.count("transport")) {
         auto& s = kv["transport"];
         if (s == "udp") c.transport = DG_TRANSPORT_UDP;

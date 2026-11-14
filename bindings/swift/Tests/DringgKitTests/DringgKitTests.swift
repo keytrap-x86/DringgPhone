@@ -323,7 +323,7 @@ final class DringgKitTests: XCTestCase {
         let second = try e.makeCall(account: id, to: "600")
         XCTAssertNotEqual(first, second)
         let secondActive = await col.wait(timeout: 10) {
-            if case .callState(let c, _, .active, _, _, _, _) = $0 { return c == second }; return false
+            if case .callState(let c, _, .active, _, _, _, _, _) = $0 { return c == second }; return false
         }
         XCTAssertNotNil(secondActive)
         let held = await col.wait(timeout: 10) {
@@ -334,7 +334,7 @@ final class DringgKitTests: XCTestCase {
         try e.hangUp(first)
         for c in [first, second] {
             let ended = await col.wait(timeout: 10) {
-                if case .callState(let x, _, .ended, _, _, _, _) = $0 { return x == c }; return false
+                if case .callState(let x, _, .ended, _, _, _, _, _) = $0 { return x == c }; return false
             }
             XCTAssertNotNil(ended)
         }
@@ -360,7 +360,7 @@ final class DringgKitTests: XCTestCase {
         XCTAssertNotNil(reg)
         let call = try e.makeCall(account: id, to: "600")
         let active = await col.wait(timeout: 10) {
-            if case .callState(let c, _, .active, _, _, _, _) = $0 { return c == call }; return false
+            if case .callState(let c, _, .active, _, _, _, _, _) = $0 { return c == call }; return false
         }
         XCTAssertNotNil(active)
         let media = await col.wait(timeout: 10) {
@@ -373,7 +373,7 @@ final class DringgKitTests: XCTestCase {
         XCTAssertGreaterThan(st.txPackets, 0)
         try e.hangUp(call)
         let ended = await col.wait(timeout: 10) {
-            if case .callState(let c, _, .ended, _, _, _, _) = $0 { return c == call }; return false
+            if case .callState(let c, _, .ended, _, _, _, _, _) = $0 { return c == call }; return false
         }
         XCTAssertNotNil(ended)
     }

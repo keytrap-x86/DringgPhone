@@ -338,6 +338,8 @@ public:
         for (Event& ev : pending) engine_.post_event(std::move(ev));
     }
 
+    void set_push_token(const std::optional<std::string>& token) { push_token_ = token; }
+
     void announce_incoming() {
         announced_ = true;
         emit_state(DG_CALL_INCOMING, 0, std::nullopt);
@@ -569,6 +571,7 @@ private:
         ev.remote_uri = remote_uri_;
         ev.sip_status = code;
         if (reason && !reason->empty()) ev.reason = reason;
+        ev.push_token = push_token_;
         return ev;
     }
 
@@ -722,6 +725,7 @@ private:
     const dg_account_id account_id_;
     const dg_call_direction direction_;
     const std::string remote_uri_;
+    std::optional<std::string> push_token_;  // PUSH-002: X-Dringg-Call-Token of the INVITE
 
     dg_call_state last_state_ = DG_CALL_IDLE;
     int32_t last_code_ = 0;
@@ -756,7 +760,9 @@ private:
 CallManager::CallManager(Engine& engine) : engine_(engine), transfers_(engine) {
     DG_ASSERT_ENGINE_THREAD();
     engine_.accounts().set_incoming_call_handler(
-        [this](dg_account_id account, int pjsua_call_id) { on_incoming(account, pjsua_call_id); });
+        [this](dg_account_id account, int pjsua_call_id, const std::optional<std::string>& push_token) {
+            on_incoming(account, pjsua_call_id, push_token);
+        });
     engine_.accounts().set_removal_handler([this](dg_account_id account) { on_account_removed(account); });
 
     // Received DTMF (R15): no call exists yet, so no stream and no media
@@ -958,7 +964,7 @@ void CallManager::poll_transfers() noexcept {
     }
 }
 
-void CallManager::on_incoming(dg_account_id account, int pjsua_call_id) {
+void CallManager::on_incoming(dg_account_id account, int pjsua_call_id, const std::optional<std::string>& push_token) {
     DG_ASSERT_ENGINE_THREAD();
     // Runs inside PJSUA's on_incoming_call (PJSUA and dialog locks held): only
     // the graveyard is collected here, so slots of ended calls are free again.
@@ -988,8 +994,10 @@ void CallManager::on_incoming(dg_account_id account, int pjsua_call_id) {
                                            std::move(remote_uri));
     SipCall& call = *owned;
     live_.emplace(id, std::move(owned));
+    call.set_push_token(push_token);  // PUSH-002: carried by every CALL_STATE event of the call
     call.announce_incoming();
-    log::info("incoming call " + std::to_string(id) + " on account " + std::to_string(account));
+    log::info("incoming call " + std::to_string(id) + " on account " + std::to_string(account) +
+              (push_token ? " (push call token ..." + push_token->substr(push_token->size() - 6) + ")" : ""));
     try {
         pj::CallOpParam prm;
         prm.statusCode = PJSIP_SC_RINGING;

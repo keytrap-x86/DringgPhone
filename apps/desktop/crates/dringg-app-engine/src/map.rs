@@ -46,7 +46,7 @@ pub fn event(e: &dringg::Event) -> d::Event {
             sip_status: *sip_status,
             reason: reason.clone(),
         },
-        B::CallState { account, call, state, direction, remote_uri, sip_status, reason } => d::Event::CallState {
+        B::CallState { account, call, state, direction, remote_uri, sip_status, reason, .. } => d::Event::CallState {
             call: call_id(*call),
             account: account_id(*account),
             state: d::CallState::from_raw(state.raw()),
@@ -214,6 +214,7 @@ mod tests {
             remote_uri: "sip:600@h".into(),
             sip_status: 180,
             reason: "Ringing".into(),
+            push_token: None,
         });
         assert_eq!(
             cs,

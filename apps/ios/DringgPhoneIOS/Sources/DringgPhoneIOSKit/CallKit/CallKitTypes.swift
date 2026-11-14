@@ -79,10 +79,22 @@ public enum CallAction: Sendable, Equatable {
 public protocol CallProviding: AnyObject {
     /// nil when CallKit shows the call.
     func reportNewIncomingCall(uuid: UUID, update: CallDisplayUpdate) async -> IncomingCallReportError?
+    /// The same, but the report is handed to CallKit BEFORE this returns (PushKit requires the report inside its callback);
+    /// `completion` runs on the main actor with CallKit's answer.
+    func reportNewIncomingCallNow(uuid: UUID, update: CallDisplayUpdate,
+                                  completion: @escaping @MainActor (IncomingCallReportError?) -> Void)
     func reportCallUpdated(uuid: UUID, update: CallDisplayUpdate)
     func reportOutgoingCallStartedConnecting(uuid: UUID)
     func reportOutgoingCallConnected(uuid: UUID)
     func reportCallEnded(uuid: UUID, reason: CallEndedReason)
+}
+
+extension CallProviding {
+    /// Default for fakes and the simulator loopback: through the async report (not synchronous).
+    public func reportNewIncomingCallNow(uuid: UUID, update: CallDisplayUpdate,
+                                         completion: @escaping @MainActor (IncomingCallReportError?) -> Void) {
+        Task { @MainActor in completion(await reportNewIncomingCall(uuid: uuid, update: update)) }
+    }
 }
 
 /// The parts of `CXCallController` the coordinator uses: one action per transaction. Returns nil when CallKit accepted the

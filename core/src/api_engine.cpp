@@ -47,14 +47,19 @@ dg_status validate(const dg_engine_config& c) {
     if (c.stun_server && !validation::valid_host_port(c.stun_server)) {
         return fail(DG_ERR_INVALID_ARG, "config.stun_server must be host[:port]");
     }
-    if (c.tls_ca_file && (!validation::valid_path(c.tls_ca_file) || *c.tls_ca_file == '\0')) {
-        return fail(DG_ERR_INVALID_ARG, "config.tls_ca_file is empty or contains control characters");
-    }
-    if (c.tls_trust_mode != DG_TLS_TRUST_SYSTEM && c.tls_trust_mode != DG_TLS_TRUST_FILE_ONLY) {
-        return fail(DG_ERR_INVALID_ARG, "config.tls_trust_mode out of range");
-    }
-    if (c.tls_trust_mode == DG_TLS_TRUST_FILE_ONLY && !c.tls_ca_file) {
-        return fail(DG_ERR_INVALID_ARG, "config.tls_trust_mode DG_TLS_TRUST_FILE_ONLY requires config.tls_ca_file");
+    // tls_ca_file and tls_trust_mode are read only with enable_tls = 1 (dringg.h): with TLS off they are
+    // ignored entirely, whatever they hold (an app may keep FILE_ONLY configured without a file).
+    if (c.enable_tls) {
+        if (c.tls_ca_file && (!validation::valid_path(c.tls_ca_file) || *c.tls_ca_file == '\0')) {
+            return fail(DG_ERR_INVALID_ARG, "config.tls_ca_file is empty or contains control characters");
+        }
+        if (c.tls_trust_mode != DG_TLS_TRUST_SYSTEM && c.tls_trust_mode != DG_TLS_TRUST_FILE_ONLY) {
+            return fail(DG_ERR_INVALID_ARG, "config.tls_trust_mode out of range");
+        }
+        if (c.tls_trust_mode == DG_TLS_TRUST_FILE_ONLY && !c.tls_ca_file) {
+            return fail(DG_ERR_INVALID_ARG,
+                        "config.tls_trust_mode DG_TLS_TRUST_FILE_ONLY requires config.tls_ca_file");
+        }
     }
     if (c.audio_session_mode != DG_AUDIO_SESSION_AUTOMATIC && c.audio_session_mode != DG_AUDIO_SESSION_APP_CONTROLLED) {
         return fail(DG_ERR_INVALID_ARG, "config.audio_session_mode out of range");

@@ -120,7 +120,8 @@ TEST_CASE("transfer: dg_event grew by transfer_state at the end - the core repor
     // Appended after the last pointer: every older field keeps its offset.
     CHECK(offsetof(dg_event, transfer_state) > offsetof(dg_event, codec));
     CHECK(offsetof(dg_event, transfer_state) + sizeof(int32_t) <= sizeof(dg_event));
-    CHECK(sizeof(dg_event) - offsetof(dg_event, transfer_state) < sizeof(void*) + sizeof(int32_t));
+    // Later appends (audio_state, PUSH-002 push_token) follow it; nothing was inserted before it.
+    CHECK(offsetof(dg_event, audio_state) == offsetof(dg_event, transfer_state) + sizeof(int32_t));
 
     dgtest::TransferLog log;
     dg_engine_config c = dgtest::base_config(&dgtest::TransferLog::callback, &log);

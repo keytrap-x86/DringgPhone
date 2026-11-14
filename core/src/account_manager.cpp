@@ -85,6 +85,12 @@ pj::AccountConfig build_pj_config(const dg_account_config& c, const AccountBindi
     cfg.regConfig.retryIntervalSec = 0;
     cfg.regConfig.firstRetryIntervalSec = 0;
     cfg.regConfig.randomRetryIntervalSec = 0;
+    // PUSH-002: RFC 8599 pn-* parameters in the Contact URI of REGISTER only
+    // (PJSUA's reg_contact_uri_params; update_regc_contact() re-applies them
+    // whenever the Contact is rebuilt: NAT rewrite, re-bind, network change).
+    // Calls and other requests keep the plain Contact: the token is for the
+    // registrar (the push gateway), not for peers.
+    cfg.regConfig.contactUriParams = validation::push_contact_uri_params(c.push_provider, c.push_param, c.push_prid);
 
     if (c.password && *c.password) {
         pj::AuthCredInfo cred;
@@ -208,6 +214,27 @@ bool can_fall_back(const Inputs& in, bool current_v6) {
 
 } // namespace addrsel
 
+std::optional<std::string> gateway_call_token(const void* msg_ptr) {
+    const auto* msg = static_cast<const pjsip_msg*>(msg_ptr);
+    if (!msg) return std::nullopt;
+    const pj_str_t name = pj_str(const_cast<char*>(kCallTokenHeader));
+    const auto* first = static_cast<const pjsip_generic_string_hdr*>(pjsip_msg_find_hdr_by_name(msg, &name, nullptr));
+    if (!first) return std::nullopt;
+    // A second header makes the token ambiguous: ignore both.
+    if (pjsip_msg_find_hdr_by_name(msg, &name, first->next)) {
+        log::warn(std::string("incoming INVITE has more than one ") + kCallTokenHeader + " header: ignored");
+        return std::nullopt;
+    }
+    std::string token;
+    const std::string_view value(first->hvalue.ptr ? first->hvalue.ptr : "",
+                                 first->hvalue.ptr ? static_cast<size_t>(first->hvalue.slen) : 0);
+    if (!validation::parse_call_token(value, token)) {
+        log::warn(std::string("incoming INVITE has a malformed ") + kCallTokenHeader + " header: ignored");
+        return std::nullopt;
+    }
+    return token;
+}
+
 // The checks themselves live in validate.hpp (shared with dg_saved_account_put).
 dg_status validate_account_config(const dg_account_config& c) {
     validation::AccountFields f;
@@ -226,7 +253,7 @@ dg_status validate_account_config(const dg_account_config& c) {
     if (c.uuid && *c.uuid && !validation::normalize_uuid(c.uuid, ignored)) {
         return fail(DG_ERR_INVALID_ARG, "uuid must be 8-4-4-4-12 hexadecimal digits");
     }
-    return DG_OK;
+    return validation::validate_push_fields(c.push_provider, c.push_param, c.push_prid);
 }
 
 // ---- SipAccount -------------------------------------------------------------
@@ -545,8 +572,10 @@ public:
         guard_callback("onIncomingCall", [&] {
             const auto& handler = manager_.incoming_handler();
             if (handler && !muted_) {
+                const auto* rdata = static_cast<const pjsip_rx_data*>(prm.rdata.pjRxData);
+                const std::optional<std::string> token = gateway_call_token(rdata ? rdata->msg_info.msg : nullptr);
                 try {
-                    handler(id_, prm.callId);
+                    handler(id_, prm.callId, token);
                     return;
                 } catch (...) {
                     reject(prm.callId);
@@ -817,8 +846,16 @@ dg_status AccountManager::add(const dg_account_config& config, dg_account_id& ou
         log::warn("account " + std::to_string(id) + ": SRTP keys will be exchanged over unencrypted " +
                   transport_name(transport) + " signalling (srtp_allow_insecure_signaling)");
     }
+    std::string push;
+    if (config.push_prid && *config.push_prid) {
+        // Only the provider and the token's last 6 characters (diagnostics without the whole token).
+        const std::string_view prid(config.push_prid);
+        push = std::string(", push ") + config.push_provider + " token ..." +
+               std::string(prid.substr(prid.size() > 6 ? prid.size() - 6 : 0));
+    }
     log::info("account " + std::to_string(id) + " added (domain " + std::string(config.domain) + ", " +
-              transport_name(transport) + (binding.v6 ? " over IPv6" : "") + (binding.nat64 ? ", NAT64" : "") + ")");
+              transport_name(transport) + (binding.v6 ? " over IPv6" : "") + (binding.nat64 ? ", NAT64" : "") + push +
+              ")");
     return DG_OK;
 }
 

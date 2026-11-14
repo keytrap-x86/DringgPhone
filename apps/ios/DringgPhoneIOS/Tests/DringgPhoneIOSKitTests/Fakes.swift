@@ -69,7 +69,19 @@ final class FakeProvider: CallProviding {
     func reportCallUpdated(uuid: UUID, update: CallDisplayUpdate) { reports.append("updated") }
     func reportOutgoingCallStartedConnecting(uuid: UUID) { reports.append("startedConnecting") }
     func reportOutgoingCallConnected(uuid: UUID) { reports.append("connected") }
-    func reportCallEnded(uuid: UUID, reason: CallEndedReason) { reports.append("ended \(reason)") }
+    func reportCallEnded(uuid: UUID, reason: CallEndedReason) { reports.append("ended \(reason)"); ended.append((uuid, reason)) }
+    var ended: [(UUID, CallEndedReason)] = []
+
+    // PUSH-002: the synchronous report (recorded before it returns). `pushError` is CallKit's answer.
+    var pushReports: [(uuid: UUID, update: CallDisplayUpdate)] = []
+    var pushError: IncomingCallReportError?
+    func reportNewIncomingCallNow(uuid: UUID, update: CallDisplayUpdate,
+                                  completion: @escaping @MainActor (IncomingCallReportError?) -> Void) {
+        pushReports.append((uuid, update))
+        reports.append("push incoming \(update.callerName ?? update.handle.value)")
+        let err = pushError
+        Task { @MainActor in completion(err) }
+    }
 }
 
 /// `CXCallController`: records requests; performs them through the coordinator (as CallKit does) unless held back.

@@ -55,7 +55,9 @@ must be checked against the pinned 2.17 headers when implemented. Anything not d
 | `register_on_add` | `regConfig.registerOnAdd` | `dg_account_set_registered` toggles later |
 | `tls_verify_server` | `TransportConfig.tlsConfig.verifyServer` | 0 is an explicit opt-out; see `security.md` |
 
-Planned additions (not in header): ICE/TURN per-account config, push-token/`pn-*` Contact params (ADR 0007).
+| `push_provider`, `push_param`, `push_prid` (PUSH-002) | `regConfig.contactUriParams` = `;pn-provider=P[;pn-param=X];pn-prid=T` | RFC 8599, REGISTER Contact URI only (PJSUA `reg_contact_uri_params`); `update_regc_contact()` re-applies them whenever PJSUA rebuilds the Contact (NAT rewrite, re-bind, network change). Calls and other requests keep the plain Contact. Strict charset/length per field (`validate.hpp` `validate_push_fields`): nothing that could start a URI parameter, a URI header or a header line. |
+
+Planned additions (not in header): ICE/TURN per-account config.
 
 ## 4. Registration state machine
 
@@ -136,6 +138,11 @@ Registration refresh before expiry is PJSIP's (5 s before expiry).
 | `PJSIP_INV_STATE_CONFIRMED` | `ACTIVE` | |
 | `PJSIP_INV_STATE_DISCONNECTED` | `ENDED` | terminal; id dead after event |
 | `IDLE` | pre-INVITE only | not driven by a PJSIP state |
+
+Incoming INVITE (PUSH-002): an `X-Dringg-Call-Token` header (push gateway, ADR 0014) is read in the account's
+incoming-call callback and reported as `dg_event.push_token` on every `DG_EVENT_CALL_STATE` of that call. Accepted only
+as exactly one header whose value is an 8-4-4-4-12 UUID (either case, surrounding blanks allowed, at most 64 bytes before
+trimming); missing, duplicated, oversized or malformed => NULL and a WARN log line; the call itself is offered as usual.
 
 Media state (`dg_media_state`) is derived from the SDP direction and `onCallMediaState`: `ACTIVE`,
 `LOCAL_HOLD` (we sent sendonly/inactive), `REMOTE_HOLD` (peer did), `ERROR` (media transport failure).

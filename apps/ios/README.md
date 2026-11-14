@@ -7,13 +7,14 @@ the core from `bindings/swift` (`DringgKit`) and `build/apple/DringgCore.xcframe
 ## Structure
 | Path | What |
 |---|---|
-| `DringgPhone.xcodeproj` | Hand-written project: ONE app target `DringgPhone` (bundle id `org.dringg.phone.ios`) with `main.swift`, `Info.plist`, `Assets.xcassets` (placeholder icon, accent colour = token `accent`, launch colour = token `bg`) and the local package as its only dependency. `DEVELOPMENT_TEAM` is empty, `CODE_SIGN_STYLE = Automatic`. No entitlements file (CallKit and the `voip`/`audio` background modes need none; no PushKit). |
+| `DringgPhone.xcodeproj` | Hand-written project: ONE app target `DringgPhone` (bundle id `org.dringg.phone.ios`) with `main.swift`, `Info.plist`, `Assets.xcassets` (placeholder icon, accent colour = token `accent`, launch colour = token `bg`) and the local package as its only dependency. `DEVELOPMENT_TEAM` is empty, `CODE_SIGN_STYLE = Automatic`. Entitlements `DringgPhone/DringgPhone.entitlements` (PUSH-002): only `aps-environment = development` (Push Notifications capability; no team id in it). Info.plist: `UIBackgroundModes` `audio` + `voip`, and `AppIdentifierPrefix = $(AppIdentifierPrefix)` so the app reads its Team ID at run time (pn-param). |
 | `DringgPhone/` | `main.swift` (`UIApplicationMain` with `DringgPhoneIOSKit.AppDelegate`), `Info.plist`, assets. |
 | `DringgPhoneIOS/` | Swift package, library `DringgPhoneIOSKit` = ALL app code, and its unit tests. |
 | `DringgPhoneIOS/Sources/DringgPhoneIOSKit/App` | `AppDelegate`/`SceneDelegate`, `AppEnvironment` (composition root), `RootViewController` (tabs, call screen, return bar, error alerts), `ObservationLoop`, `LaunchConfiguration`. |
 | `.../Engine` | `IOSEngineClient` (EngineClient + `setAudioSessionActive` + reject with status), `IOSEngineSetup` (configuration, factory, database folder protection). |
 | `.../CallKit` | `CallKitCoordinator` (the contract), protocols + value types (`CallKitTypes`), `SystemCallKit` (CXProvider/CXCallController adapters), `StoreCallIntents` (engine requests through the shared store). |
 | `.../Audio` | `AudioSessionCoordinator`, `SystemAudioSession` (AVAudioSession + notifications), `AudioApplicationMicrophonePermission`. |
+| `.../Push` | PUSH-002: `VoIPPushSource` (PKPushRegistry .voIP), `BackgroundCallsController` (gateway settings, Keychain password, CA file, PushKit token -> push parameters of the gateway account, status), `GatewayCAFile`. Rules: `apple-shared` `PushCallMachine`, executed by `CallKitCoordinator.handlePush`. |
 | `.../Lifecycle`, `.../Links` | `ForegroundWakeSource` (re-register on return), `DialLink` (sip:/sips:/tel: -> keypad text). |
 | `.../Screens` | Keypad, Recents, Settings + account form, call screen (+ transfer sheet, call rows). `.../DesignSystem`: UIColor/UIFont from the shared tokens, state badge, notice, round buttons. |
 | `.../Autopilot` | SIMULATOR-ONLY: end-to-end script, `LoopbackCallKit`, screenshot scenes (compiled only for the simulator). |
@@ -33,8 +34,11 @@ they render shared presentations (`RegistrationPresentation`, `RegistrationNotic
 `TransferPresentation`, `HistoryRowPresentation`, `AudioNotice`, `AccountForm`, `DialInput`) and call intents.
 
 ## Composition root (`AppEnvironment`)
-- Engine: `audioSessionMode = .appControlled`, TLS off with the reason shown in the account form ("this version cannot verify
-  server certificates on iPhone yet ..."; the core has no iOS system trust store, CORE-040; verification is never switched off),
+- Engine: `audioSessionMode = .appControlled`. TLS only when the push gateway's CA certificate is installed (Settings >
+  Background calls): then `enableTLS`, `DG_TLS_TRUST_FILE_ONLY` and that PEM file as the ONLY trust anchors, read when the
+  engine is created (a newly installed certificate applies from the next launch). Without it TLS is off with the reason shown in
+  the account form (the core has no iOS system trust store, CORE-040); an unusable file starts the engine without TLS and says
+  why; verification is never switched off.
   DNS servers empty (the core reads them through libresolv and re-reads them on `handleNetworkChange`), database
   `<Application Support>/DringgPhone.ios/dringg.sqlite` in a folder created with file protection
   `completeUntilFirstUserAuthentication` (files inherit it; it is also set on the db/-wal/-shm after start). A database the core
@@ -43,10 +47,11 @@ they render shared presentations (`RegistrationPresentation`, `RegistrationNotic
   and `AVAudioApplication` microphone permission (asked before the first call is placed or answered, never at launch).
 - Network: shared `NetworkMonitor` with `SystemPathSource` (NWPathMonitor) and `ForegroundWakeSource` (UIApplication
   willEnterForeground): path changes and every return to the foreground call `handleNetworkChange` (coalesced, re-register).
-- Background without a call: nothing is done; iOS suspends the app and the registration lapses at the server; calls arriving
-  meanwhile are not received. Settings > "About incoming calls" says: "Incoming calls are received only while Dringg Phone is
-  open." With a call, CallKit + the `audio` background mode keep the app running. No PushKit, no VoIP push token (ADR 0007).
-- Notifications: none (CallKit shows incoming calls; calls only arrive while the app is open).
+- Background without a call: iOS suspends the app and the registration lapses at the server. Without Background calls, calls
+  arriving meanwhile are not received (Settings > "About incoming calls" says so). With Background calls (PUSH-002, below) the
+  push gateway wakes the app with a VoIP push for every call. With a call, CallKit + the `audio` background mode keep the app
+  running.
+- Notifications: none (CallKit shows incoming calls).
 
 ## CallKit and audio contract (as implemented, mobile-lifecycle.md 1.1)
 Every call action goes through CallKit, from the app's buttons as well: the UI asks `CallKitCoordinator`, which requests a
@@ -78,13 +83,67 @@ Every call action goes through CallKit, from the app's buttons as well: the UI a
   `AVRoutePickerView`. Disabled (with a reason) under null audio.
 - Calls are mapped CallKit UUID <-> core call id in the coordinator; events for a call id may arrive after `makeCall` returned.
 
+## Background calls (PUSH-002, ADR 0014 phase 1)
+Settings > Background calls, OFF by default. Fields: gateway address (`host` or `host:port`, default port 5061 = the
+gateway's `PUBLIC_ADDRESS:PUBLIC_TLS_PORT`), username and password (the gateway-only `PHONE_USERNAME`/`PHONE_PASSWORD`, not
+the provider account; the password goes to the Keychain under the gateway account's id like every account password), the
+gateway's CA certificate (`infrastructure/push-gateway/certs/ca/ca.crt`, imported from the Files app or pasted as PEM; only
+certificate blocks are stored, as `<Application Support>/DringgPhone.ios/gateway-ca.pem`, file protection until first unlock),
+and status lines (push token present, gateway registration, last push received, last push-to-INVITE delay).
+
+**What enabling it does:** it adds ONE ordinary account entry, "Background calls (gateway)" (TLS, SRTP mandatory), that
+carries this iPhone's push parameters (`pn-provider=apns`, `pn-param=<Team ID>.<bundle id>.voip`, `pn-prid=<VoIP token
+hex>`) in every REGISTER. It does NOT replace, disable or re-route any other account: an account that registers directly
+at the same provider keeps doing so (turn it off yourself if the phone should not ring twice). The Team ID is read at run time
+from the `AppIdentifierPrefix` Info.plist value (build-setting substitution); nothing in the repository contains it.
+
+**Push handling** (`CallKitCoordinator.handlePush`, rules in `apple-shared` `PushCallMachine`): every VoIP push is reported
+to CallKit synchronously inside the PushKit callback, with the payload's `call_token` as CallKit UUID and the payload's caller;
+a payload without a valid token is still reported ("Unknown caller") and ended as failed 1 s later. Then the engine is started
+(cold launch) or every account re-registers (`handleNetworkChange`). The INVITE whose `push_token` equals the UUID is bound to
+the reported call (no second report). INVITE first (app open): reported with the token as UUID; the later push is reported
+again with the same UUID and CallKit's "already exists" counts as success. Answer before the INVITE: fulfilled at once and
+applied when the INVITE arrives (the gateway keeps the caller ringing); decline before it: the INVITE is rejected when it
+arrives. No INVITE 12 s after the push (`PushCallMachine.inviteBudget`): the CallKit call ends (`.unanswered`, or `.failed`
+if answered) and the reason shows in Diagnostics. A new PushKit token re-adds the gateway account (next REGISTER carries it);
+an invalidated token clears the parameters.
+
+### Background calls trial (owner steps, phase 1)
+1. Gateway: on your Mac, set up and start `infrastructure/push-gateway` as its README says (your own `gateway.env`, APNs key,
+   `gen-cert.sh`). The phone must reach `PUBLIC_ADDRESS:PUBLIC_TLS_PORT` (same Wi-Fi or your VPN).
+2. Xcode: open `apps/ios/DringgPhone.xcodeproj`, target DringgPhone > Signing & Capabilities: your Team (do not commit a
+   changed team id), then check that "Push Notifications" is listed (the entitlements file is already there; Xcode adds
+   the capability to your App ID when it creates the development profile). "Background Modes" shows Audio and Voice over IP.
+   The bundle id must equal the gateway's `APNS_BUNDLE_ID` (topic `<bundle id>.voip`).
+3. `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer pnpm build:core:apps`, then Run (Debug) on the iPhone. Debug
+   builds use the APNs sandbox: the gateway needs `APNS_ENVIRONMENT=sandbox`.
+4. Copy `infrastructure/push-gateway/certs/ca/ca.crt` to the iPhone (AirDrop to Files). In the app: Settings > Background
+   calls > Import ca.crt... (or Paste PEM). Quit the app from the app switcher and open it again (TLS uses the certificate from
+   the next start).
+5. Settings > Background calls: switch on, address `<PUBLIC_ADDRESS>:<PUBLIC_TLS_PORT>`, username `PHONE_USERNAME`, password
+   `PHONE_PASSWORD`, Save. Check the status: Push token Yes, Gateway registration Registered. On the gateway:
+   `dg-admin token-suffix` shows the last 6 characters of the token that Settings > Diagnostics > Push does not show in full.
+6. Foreground call: call your provider number from another phone with the app open: one CallKit call rings (not two).
+   Answer, talk both ways (SRTP lock), hang up.
+7. Background: lock the phone, wait 1 minute, call: the native call screen appears; answer on the lock screen; audio both
+   ways. Diagnostics > Push shows "Push to INVITE: x.xx s".
+8. Terminated: swipe the app away in the app switcher, call again: as 7.
+9. Caller hangs up early: lock the phone, call and hang up after 2 s: the call screen disappears within about 12 s and no call
+   stays stuck; Diagnostics shows the last failure "no INVITE within 12 s" (or the call ended normally if the INVITE had
+   arrived).
+10. Decline on the lock screen before it connects: the caller hears busy/declined; nothing rings again.
+11. Answer immediately after the push (before the app registered): the call connects once the INVITE arrives (a short
+    silence first).
+12. Report: Diagnostics > Push lines, `dg-admin status`, and anything odd (two calls ringing, a call that never stops, no ring).
+
 ## Settings > Diagnostics
 A real screen for support: (1) the last 1000 engine log lines as the binding's log handler delivers them (the core redacts
 credentials; the app adds nothing; the lines DO contain server and local IP addresses, which the screen says), kept in an
 in-memory ring buffer (`LogRingBuffer`: one lock + one array write per line, no disk), refreshed once a second only while the
 screen is open; (2) a network line from a screen-local `NWPathMonitor`: path status, interface types, IPv4/IPv6 support,
 constrained/expensive (no addresses, SSIDs, interface or carrier names); (3) per account: registration state, SIP status,
-sanitised reason, transport, SRTP; (4) Copy and Share (UIActivityViewController) of the same text. Log level picker
+sanitised reason, transport, SRTP; (4) PUSH-002 push lines: Background calls on/off, push token present, last push (time,
+count this launch), last call token (last 6 characters only), push-to-INVITE delay, last push failure; (5) Copy and Share (UIActivityViewController) of the same text. Log level picker
 Info/Debug/Trace (default Info): the core takes the level when the engine is created and has no runtime setter, so a choice
 applies from the next launch; Trace is used for ONE launch and then the stored choice returns to Info
 (`DiagnosticsLogLevel.levelForLaunch`). The log handler only writes to the unified log (private) and the ring buffer; it never
@@ -162,8 +221,8 @@ if `org.dringg.phone.ios` is taken in your team. Build `scripts/build-core-apple
 12. Wi-Fi <-> cellular during a call: brief gap, then audio, or "Call ended - connection lost" after 15 s.
 
 ## Known gaps
-TLS (no iOS system trust in the core yet, CORE-040: TLS accounts cannot be selected, with the reason); background/terminated
-incoming calls (needs push, ADR 0007); iPad layout and landscape; attended transfer and conference (not in the core);
+TLS with the system trust store (CORE-040; only the push gateway's CA can be trusted, Background calls); background/terminated
+incoming calls work only through your own push gateway (PUSH-002, unverified on a device); iPad layout and landscape; attended transfer and conference (not in the core);
 audio device/codec settings (one fixed iOS device, route follows the system); level meters; localisation (English only);
 no local notifications; launch icon is a placeholder.
 
@@ -172,7 +231,7 @@ no local notifications; launch icon is a placeholder.
 |---|---|---|
 | Accounts: add/edit/delete, Keychain, core database, enable/disable | yes | yes (swipe Turn Off/On) |
 | Account form rules (limits, SRTP opt-in, TLS unavailable with reason) | yes | yes (shared `AccountForm`) |
-| TLS with system trust | yes | no (reason shown) |
+| TLS with system trust | yes | no (only the push gateway's CA, Background calls) |
 | Registration status + notices (offline, Sign-in rejected, Edit/Try again) | yes | yes (Keypad, Settings) |
 | Dial pad, paste sanitising, long-press 0 = +, account picker | yes | yes |
 | Call card (state, duration, SRTP lock, codec), mute, hold, DTMF | yes | yes (through CallKit) |
@@ -186,7 +245,7 @@ no local notifications; launch icon is a placeholder.
 | Network change / wake re-register | yes | yes (path changes + return to foreground) |
 | Appearance System/Light/Dark | yes | yes |
 | sip:/tel: links | planned | pre-fill only |
-| Background incoming calls | yes (app keeps running) | no (needs push) |
+| Background incoming calls | yes (app keeps running) | through your own push gateway (PUSH-002) |
 
 ## Shared package changes needed (not made here: apps/apple-shared is read-only for this task)
 See the IOS-001 report; in short: `EngineClient`/`RealEngineClient` + an `AppStore` intent for `setAudioSessionActive` and

@@ -613,3 +613,43 @@ fn shutdown_while_other_threads_are_calling() {
         h.join().unwrap();
     }
 }
+
+/// PUSH-002: RFC 8599 push parameters reach the core, which validates them; and the
+/// tls_trust_mode addendum: with TLS off the trust mode and CA file are ignored.
+#[test]
+fn push_parameters_are_validated_by_the_core() {
+    let _g = serial();
+    let (engine, _rx) = Engine::with_channel(&config()).unwrap();
+    let mut a = AccountConfig::new("tester", "127.0.0.1:5999");
+    a.register_on_add = false;
+    a.push = Some(PushParams {
+        provider: "apns".into(),
+        param: Some("TEAMID1234.org.example.voip".into()),
+        prid: "00ff".repeat(16),
+    });
+    assert!(engine.add_account(&a).unwrap().0 > 0);
+    for bad in [
+        PushParams { provider: "apns".into(), param: None, prid: "ab;transport=tcp".into() },
+        PushParams { provider: "ap ns".into(), param: None, prid: "ab".into() },
+        PushParams { provider: "apns".into(), param: Some("x>\r\nVia: y".into()), prid: "ab".into() },
+        PushParams { provider: String::new(), param: None, prid: "ab".into() },
+    ] {
+        a.push = Some(bad.clone());
+        let e = engine.add_account(&a).expect_err("hostile push parameters must be refused");
+        assert_eq!(e.code, ErrorCode::InvalidArgument, "{bad:?}: {e}");
+        assert!(e.message.contains("push_"), "{bad:?}: {e}");
+    }
+    engine.shutdown().unwrap();
+}
+
+#[test]
+fn tls_off_ignores_trust_mode_and_ca_file() {
+    let _g = serial();
+    let (engine, _rx) = Engine::with_channel(&EngineConfig {
+        enable_tls: false,
+        tls_trust_mode: TlsTrustMode::FileOnly,
+        ..config()
+    })
+    .expect("FILE_ONLY without a CA file is ignored when TLS is off");
+    engine.shutdown().unwrap();
+}

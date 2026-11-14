@@ -270,6 +270,16 @@ def cli_register(c):
     return acc
 
 
+def cli_register_push(c, tok):
+    """PUSH-002: register through the core with RFC 8599 pn-* parameters (dg_account_config.push_*)."""
+    r = c.cmd("account-add user=%s domain=127.0.0.1:15061 transport=tls srtp=mandatory expiry=300 password-env=DG_PHONE_PASS "
+              "pn-provider=apns pn-param=%s pn-prid=%s" % (PHONE, PNPARAM, tok))
+    assert r["status"] == "DG_OK", r
+    acc = r["account_id"]
+    c.seen(lambda o: o.get("event") == "reg_state" and o.get("reg_state") == "registered" and o.get("account_id") == acc, 15)
+    return acc
+
+
 def cli_close(c, acc):
     try:
         c.cmd("account-remove %d" % acc)
@@ -405,6 +415,86 @@ def s_a2(ev):
         problems.append("channels left: gateway %d provider %d" % (active_channels(GW), active_channels(PROV)))
     else:
         ev.append("after hangup: gateway and provider have 0 active channels")
+    return problems
+
+
+@scenario("p", "PUSH-002: dringg-cli registers WITH pn-* through the core -> token stored; asleep -> push -> core reports push_token == push call_token; registered -> same")
+def s_p(ev):
+    problems = []
+    tok = new_token()
+    # 1. The app registers once through the core (Contact carries pn-provider/pn-param/pn-prid), then "sleeps".
+    c = cli_phone()
+    acc = None
+    try:
+        acc = cli_register_push(c, tok)
+        if not wait_until(lambda: token_suffix() == tok[-6:], 5):
+            problems.append("gateway did not store the device token from the core's REGISTER")
+        else:
+            ev.append("gateway stored the device token from the core's REGISTER Contact (pn-prid %s)" % redact(tok))
+        contact = phone_contacts()
+        if contact and "pn-prid" in contact[0]:
+            ev.append("gateway contact shows the pn-* URI parameters")
+        c.cmd("account-remove %d" % acc)
+        acc = None
+    except (AssertionError, TimeoutError) as e:
+        problems.append("cli register: %s" % str(e)[:300])
+    finally:
+        if acc is not None:
+            cli_close(c, acc)
+        else:
+            try:
+                c.send("quit"); c.finish(15)
+            except Exception:  # noqa: BLE001
+                c.p.kill()
+    if problems:
+        return problems
+    if not no_phone_contact():
+        return ["phone contact still present after account-remove"]
+    # 2. Asleep: the call produces a push; the woken "app" registers (pn-* again) and gets the INVITE.
+    n0 = len(pushes())
+    t0, _ = originate()
+    p = wait_push(n0, 10)
+    body = check_push(p, tok, problems, name="Test Callback", number="603")
+    if body is None:
+        hangup_provider()
+        return problems
+    ev.append("push %.2f s after the call: call_token=%s to /3/device/%s" % (time.time() - t0, body["call_token"], redact(tok)))
+    time.sleep(2)
+    c = cli_phone()
+    acc = None
+    try:
+        acc = cli_register_push(c, tok)
+        inc = c.seen(lambda o: o.get("event") == "call_state" and o.get("call_state") == "incoming", 10)
+        got = inc.get("push_token")
+        ev.append("core incoming call %.2f s after the push: push_token=%s" % (time.time() - t0, got))
+        if got != body["call_token"]:
+            problems.append("core push_token %r != push call_token %r" % (got, body["call_token"]))
+        c.cmd("hangup %d" % inc["call_id"])
+        c.seen(lambda o: o.get("event") == "call_state" and o.get("call_state") == "ended" and o.get("call_id") == inc["call_id"], 10)
+        # 3. Registered (foreground): rung at once; the push still goes out with the same token.
+        hangup_provider()
+        wait_until(lambda: active_channels(GW) == 0 and active_channels(PROV) == 0, 10)
+        n1 = len(pushes())
+        originate()
+        inc2 = c.seen(lambda o: o.get("event") == "call_state" and o.get("call_state") == "incoming" and o.get("call_id") != inc["call_id"], 10)
+        p2 = wait_push(n1, 5)
+        body2 = check_push(p2, tok, problems)
+        got2 = inc2.get("push_token")
+        ev.append("registered: incoming push_token=%s, push call_token=%s" % (got2, body2 and body2["call_token"]))
+        if not body2 or got2 != body2["call_token"]:
+            problems.append("registered case: push_token %r != push call_token %r" % (got2, body2 and body2["call_token"]))
+        c.cmd("hangup %d" % inc2["call_id"])
+        c.seen(lambda o: o.get("event") == "call_state" and o.get("call_state") == "ended" and o.get("call_id") == inc2["call_id"], 10)
+    except (AssertionError, TimeoutError) as e:
+        problems.append("cli: %s" % str(e)[:300])
+    finally:
+        if acc is not None:
+            cli_close(c, acc)
+        else:
+            c.p.kill()
+    hangup_provider()
+    if not wait_until(lambda: active_channels(GW) == 0 and active_channels(PROV) == 0, 10):
+        problems.append("channels left: gateway %d provider %d" % (active_channels(GW), active_channels(PROV)))
     return problems
 
 
@@ -682,7 +772,7 @@ def s_g(ev):
     return problems
 
 
-ALL = [s_a, s_a2, s_d, s_e, s_c, s_b, s_h, s_f, s_g]
+ALL = [s_a, s_a2, s_p, s_d, s_e, s_c, s_b, s_h, s_f, s_g]
 
 
 def main():

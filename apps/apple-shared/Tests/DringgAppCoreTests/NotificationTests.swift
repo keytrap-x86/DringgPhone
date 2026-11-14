@@ -54,7 +54,7 @@ final class CallNotifierTests: XCTestCase {
     }
 
     func feed(_ event: Event, userHandled: Bool = false) async {
-        if userHandled, case .callState(let id, _, _, _, _, _, _) = event { state.markUserHandled(id) }
+        if userHandled, case .callState(let id, _, _, _, _, _, _, _) = event { state.markUserHandled(id) }
         let before = state
         state = reduce(state, event, now: t0)
         notifier.stateDidChange(from: before, to: state) { _ in "Work" }

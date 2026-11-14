@@ -465,6 +465,9 @@ impl Engine {
         let proxy = opt_cstring(a.outbound_proxy.as_deref(), "outbound_proxy")?;
         let password = SecretCString(opt_cstring(a.password.as_deref(), "password")?);
         let uuid = opt_cstring(a.uuid.as_deref(), "uuid")?;
+        let pn_provider = opt_cstring(a.push.as_ref().map(|p| p.provider.as_str()), "push.provider")?;
+        let pn_param = opt_cstring(a.push.as_ref().and_then(|p| p.param.as_deref()), "push.param")?;
+        let pn_prid = opt_cstring(a.push.as_ref().map(|p| p.prid.as_str()), "push.prid")?;
         let mut c = dg_account_config::default();
         c.display_name = ptr_of(&display);
         c.username = user.as_ptr();
@@ -478,6 +481,9 @@ impl Engine {
         c.register_on_add = a.register_on_add as i32;
         c.srtp_allow_insecure_signaling = a.srtp_allow_insecure_signaling as i32;
         c.uuid = ptr_of(&uuid);
+        c.push_provider = ptr_of(&pn_provider);
+        c.push_param = ptr_of(&pn_param);
+        c.push_prid = ptr_of(&pn_prid);
         let mut id: dg_account_id = 0;
         self.with(|h| check(unsafe { dg_account_add(h, &c, &mut id) }))?;
         Ok(AccountId(id))

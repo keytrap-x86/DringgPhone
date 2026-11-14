@@ -31,6 +31,7 @@ add_executable(dringg_core_tests
   test_engine.cpp
   test_history_contention.cpp
   test_events.cpp
+  test_push.cpp
   test_library.cpp
   test_recovery.cpp
   test_redaction.cpp

@@ -392,6 +392,70 @@ inline bool normalize_uuid(std::string_view s, std::string& out) {
     return true;
 }
 
+// ---- push (RFC 8599 contact parameters, gateway call token; PUSH-002) -------------
+
+inline constexpr std::size_t kMaxPushProviderLength = 32;
+inline constexpr std::size_t kMaxPushParamLength = 255;
+inline constexpr std::size_t kMaxPushPridLength = 512;
+
+// Every byte of `s` is an ASCII letter or digit or one of `extra`. Nothing
+// else: no '%' escapes, no ';' '=' '?' '&' (URI parameter / header syntax), no
+// '<' '>' '"' spaces or control characters (header syntax), no non-ASCII.
+inline bool only_chars(std::string_view s, std::string_view extra) {
+    return std::all_of(s.begin(), s.end(), [extra](unsigned char c) {
+        return (c < 0x80 && std::isalnum(c) != 0) || extra.find(static_cast<char>(c)) != std::string_view::npos;
+    });
+}
+
+// The three push fields of dg_account_config. All NULL/"" => no push
+// parameters. Otherwise provider and prid are required, param optional.
+inline dg_status validate_push_fields(const char* provider, const char* param, const char* prid) {
+    const std::string_view pv = provider ? provider : "";
+    const std::string_view pa = param ? param : "";
+    const std::string_view pr = prid ? prid : "";
+    if (pv.empty() && pa.empty() && pr.empty()) return DG_OK;
+    if (pv.empty()) return fail(DG_ERR_INVALID_ARG, "push_provider is required when push parameters are given");
+    if (pr.empty()) return fail(DG_ERR_INVALID_ARG, "push_prid is required when push parameters are given");
+    if (pv.size() > kMaxPushProviderLength || !only_chars(pv, "-")) {
+        return fail(DG_ERR_INVALID_ARG, "push_provider must be 1..32 characters [A-Za-z0-9-]");
+    }
+    if (pa.size() > kMaxPushParamLength || !only_chars(pa, "._-")) {
+        return fail(DG_ERR_INVALID_ARG, "push_param must be at most 255 characters [A-Za-z0-9._-]");
+    }
+    if (pr.size() > kMaxPushPridLength || !only_chars(pr, "._:~-")) {
+        return fail(DG_ERR_INVALID_ARG, "push_prid must be 1..512 characters [A-Za-z0-9._:~-]");
+    }
+    return DG_OK;
+}
+
+// The Contact URI parameters for validated push fields ("" when none):
+// ";pn-provider=apns;pn-param=TEAM.bundle.voip;pn-prid=<hex>".
+inline std::string push_contact_uri_params(const char* provider, const char* param, const char* prid) {
+    const std::string_view pv = provider ? provider : "";
+    const std::string_view pa = param ? param : "";
+    const std::string_view pr = prid ? prid : "";
+    if (pv.empty() || pr.empty()) return {};
+    std::string out = ";pn-provider=";
+    out.append(pv);
+    if (!pa.empty()) {
+        out += ";pn-param=";
+        out.append(pa);
+    }
+    out += ";pn-prid=";
+    out.append(pr);
+    return out;
+}
+
+// Value of an X-Dringg-Call-Token header: exactly an 8-4-4-4-12 UUID, either
+// case, optional surrounding spaces/tabs. On success `out` is lower case.
+// The raw value is bounded before anything is copied.
+inline bool parse_call_token(std::string_view v, std::string& out) {
+    if (v.size() > 64) return false;
+    while (!v.empty() && (v.front() == ' ' || v.front() == '\t')) v.remove_prefix(1);
+    while (!v.empty() && (v.back() == ' ' || v.back() == '\t')) v.remove_suffix(1);
+    return normalize_uuid(v, out);
+}
+
 // ---- untrusted text (call history) -----------------------------------------------
 
 // Length of the well-formed UTF-8 sequence at in[i] (RFC 3629: no overlong

@@ -34,6 +34,12 @@ inline constexpr std::size_t kMaxFieldLength = 255;
 // transport-wide and set by the engine (kTcpKeepAliveSec in engine.cpp).
 inline constexpr unsigned kUdpKeepAliveSec = 15;
 
+// PUSH-002: the X-Dringg-Call-Token of an incoming INVITE (a pjsip_msg*),
+// lower case, or nullopt when the message has none, more than one, or one
+// whose value is not exactly a UUID (validation::parse_call_token).
+inline constexpr const char* kCallTokenHeader = "X-Dringg-Call-Token";
+std::optional<std::string> gateway_call_token(const void* pjsip_msg);
+
 // Validates `c` (string syntax, lengths, enum ranges). On failure sets the
 // last error detail and returns DG_ERR_INVALID_ARG. Pure: no engine needed.
 dg_status validate_account_config(const dg_account_config& c);
@@ -83,9 +89,12 @@ struct AccountIdentity {
 
 class AccountManager {
 public:
-    // Called (on the engine thread) for every incoming INVITE on an account.
+    // Called (on the engine thread) for every incoming INVITE on an account,
+    // with the push gateway's call token of the INVITE (PUSH-002; see
+    // gateway_call_token) if it carries a valid one.
     // The handler owns the call from then on (answer / reject it).
-    using IncomingCallHandler = std::function<void(dg_account_id, int pjsua_call_id)>;
+    using IncomingCallHandler =
+        std::function<void(dg_account_id, int pjsua_call_id, const std::optional<std::string>& push_token)>;
     // Called (on the engine thread) at the start of remove(), while the
     // pj::Account still exists, so calls on it can be ended first.
     using RemovalHandler = std::function<void(dg_account_id)>;

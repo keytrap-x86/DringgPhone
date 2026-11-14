@@ -114,7 +114,8 @@ typedef enum dg_media_state {
 
 typedef enum dg_event_type {
     DG_EVENT_REG_STATE = 1,    /* account_id, reg_state, sip_status, reason */
-    DG_EVENT_CALL_STATE = 2,   /* account_id, call_id, call_state, direction, remote_uri, sip_status, reason */
+    DG_EVENT_CALL_STATE = 2,   /* account_id, call_id, call_state, direction, remote_uri, sip_status, reason,
+                                * push_token (incoming calls; appended field, see dg_event) */
     DG_EVENT_CALL_MEDIA = 3,   /* call_id, media_state, srtp_active, codec */
     DG_EVENT_DTMF = 4,         /* call_id, dtmf_digit */
     DG_EVENT_AUDIO_DEVICES_CHANGED = 5, /* no payload: the device list or the effective devices changed */
@@ -211,6 +212,15 @@ typedef struct dg_event {
     int32_t transfer_state;   /* dg_transfer_state, DG_EVENT_CALL_TRANSFER only (appended; see struct_size above) */
     int32_t audio_state;      /* dg_audio_state, DG_EVENT_AUDIO_STATE only (appended; check struct_size:
                                * offsetof(dg_event, audio_state) + sizeof(int32_t) <= struct_size) */
+    /* PUSH-002 (appended at offset 80 on 64-bit platforms; check struct_size:
+     * offsetof(dg_event, push_token) + sizeof(const char *) <= struct_size).
+     * DG_EVENT_CALL_STATE of an INCOMING call only (every state event of that call): the push
+     * gateway's call token (ADR 0014), read from the INVITE's "X-Dringg-Call-Token" header, as a
+     * lower-case 8-4-4-4-12 UUID (36 characters). NULL when the INVITE has no such header, more
+     * than one, or a value that is not exactly a UUID (optional surrounding spaces/tabs aside;
+     * either case accepted). The core attaches no meaning to it: apps use it to match the call to
+     * the VoIP push that announced it (iOS: the CallKit UUID). */
+    const char *push_token;
 } dg_event;
 
 /*
@@ -251,7 +261,8 @@ typedef struct dg_engine_config {
                                  * types are ignored), read once at engine creation. How it combines
                                  * with the operating system's trust store: see tls_trust_mode.
                                  * Given but unreadable / without a certificate => DG_ERR_INVALID_ARG
-                                 * (checked when enable_tls = 1 and verification is on). */
+                                 * (checked when enable_tls = 1 and verification is on). With
+                                 * enable_tls = 0 it is ignored entirely, as is tls_trust_mode. */
     const char *stun_server;    /* "host[:port]" or NULL */
     int32_t null_audio;         /* 1 => no sound device (tests, headless) */
     /* TLS server certificates are verified (chain + host name) by default.
@@ -379,6 +390,22 @@ typedef struct dg_account_config {
      * (dg_history_entry.account_uuid); the core does not look the account up. Any other syntax =>
      * DG_ERR_INVALID_ARG. Callers built against an older, smaller struct get none. */
     const char *uuid;
+    /* PUSH-002: RFC 8599 push parameters (appended at offsets 88/96/104 on 64-bit platforms).
+     * When set they are added as URI parameters to the Contact of every REGISTER of this account
+     * (";pn-provider=<push_provider>[;pn-param=<push_param>];pn-prid=<push_prid>"), including
+     * refreshes, re-registrations after a Contact rewrite (NAT) and after
+     * dg_engine_handle_network_change. They are NOT added to the Contact of calls or other requests.
+     * All NULL/"" => no push parameters (callers built against an older, smaller struct get none).
+     * Otherwise push_provider and push_prid are required, push_param is optional, and each must be:
+     *  - push_provider: 1..32 characters [A-Za-z0-9-] (e.g. "apns", "fcm");
+     *  - push_param:    1..255 characters [A-Za-z0-9._-] (APNs: "<Team ID>.<bundle id>.voip");
+     *  - push_prid:     1..512 characters [A-Za-z0-9._:~-] (APNs: the device token in hex).
+     * Anything else (other characters, in particular ';', '=', '<', '>', '?', '&', '%', spaces and
+     * control characters, which could inject URI or header syntax) => DG_ERR_INVALID_ARG. To change
+     * a token, remove the account and add it again with the new value. */
+    const char *push_provider;
+    const char *push_param;
+    const char *push_prid;
 } dg_account_config;
 
 typedef struct dg_call_stats {

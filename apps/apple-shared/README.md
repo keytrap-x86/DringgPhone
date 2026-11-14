@@ -26,7 +26,10 @@ target's sources and fails on a violation; `DringgAppleServices` is checked for 
   `QuitPolicy`, `DockBadge`), `Notifications/` (`NotificationText`, `CallNotifier`, `NotificationCenterProtocol`, the no-op center),
   `Network/` (`NetworkPathSnapshot`, `PathChangePolicy`, `NetworkMonitor`, the `NetworkPathSource`/`WakeSource` protocols),
   `Audio/` (`AudioPreference`, `AudioDeviceModel`, `AudioHardwareMonitor` protocol, `MicrophoneAccess`), `Settings/`, `App/`
-  (`AppIdentity`, `AppPreferences`, `AppearanceMode`).
+  (`AppIdentity`, `AppPreferences`, `AppearanceMode`), `Push/` (PUSH-002: `PushCallMachine` = the pure push <-> INVITE rules with
+  `PushPayload`/`PushCallCommand`/`PushDiagnostics`; `GatewaySettings` + `UserDefaultsGatewaySettingsStore`, `VoIPPushIdentity`
+  (Team ID from `AppIdentifierPrefix`, token hex, push parameters), `GatewayCertificate` (CA import), `BackgroundCallsStatus`).
+  `AppStore.setPushParameters(_:for:)` attaches RFC 8599 push parameters to one saved account and re-adds it when they change.
 
 `DringgAppleServices/`: `KeychainSecretStore`, `SystemNotificationCenter` + `makeDefaultNotificationCenter()`,
 `SystemMicrophonePermission`, `SystemPathSource` (`NWPathMonitor`) and the `NWPath` initialiser of `NetworkPathSnapshot`.

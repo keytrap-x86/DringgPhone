@@ -84,6 +84,8 @@ public struct CallInfo: Sendable, Hashable, Identifiable {
     public var userHandled: Bool = false
     /// The blind transfer started on this call, if any (nil = none was started).
     public var transfer: TransferProgress?
+    /// The push gateway's call token of an incoming call (`Event.callState.pushToken`, ADR 0014), nil if none.
+    public var pushToken: UUID? = nil
 
     public var presentationInput: CallPresentationInput {
         CallPresentationInput(state: state, media: mediaState, direction: direction, muted: muteRequested,

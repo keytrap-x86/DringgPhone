@@ -26,7 +26,7 @@ public func reduce(_ state: AppState, _ event: Event, now: Date) -> AppState {
         a.lastReason = reason
         s.accounts[id] = a
 
-    case .callState(let id, let account, let cs, let direction, let uri, let status, let reason):
+    case .callState(let id, let account, let cs, let direction, let uri, let status, let reason, let pushToken):
         guard !s.isRetired(id) else { return state }
         var c = s.calls[id] ?? newCall(id, &s)
         if c.isEnded { return state }
@@ -37,6 +37,7 @@ public func reduce(_ state: AppState, _ event: Event, now: Date) -> AppState {
         if !uri.isEmpty { c.remoteURI = uri }
         c.sipStatus = status
         c.reason = reason
+        if let pushToken { c.pushToken = pushToken }
         if cs == .active, c.startTime == nil { c.startTime = now }
         if cs == .ended {
             c.endTime = now; if s.audioFocus == id { s.audioFocus = nil }

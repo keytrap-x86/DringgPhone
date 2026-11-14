@@ -72,16 +72,29 @@ public enum IOSEngineSetup {
     public static let tlsUnavailableReason =
         "this version cannot verify server certificates on iPhone yet (the phone engine has no access to the system certificate store)."
 
+    /// Why TLS is off when no gateway CA certificate is installed (PUSH-002: the only trust anchors iOS can use today).
+    public static let tlsNeedsGatewayCA =
+        "TLS needs the push gateway's CA certificate (Settings > Background calls); the phone engine cannot use the iPhone's system certificates yet."
+
     /// - audio session APP_CONTROLLED: the core opens the device only after CallKit's `didActivate`;
-    /// - TLS off with the reason above; DNS servers left empty (the core reads them through libresolv and re-reads them on
-    ///   `handleNetworkChange`).
-    public static func configuration(nullAudio: Bool, databasePath: String?, logLevel: LogLevel = .info) -> EngineConfiguration {
+    /// - TLS: only with `trustFile` (PUSH-002: the push gateway's CA certificate installed in Settings > Background calls),
+    ///   then with `DG_TLS_TRUST_FILE_ONLY` and that file as the ONLY trust anchors (the core cannot read the iOS system
+    ///   trust store, CORE-040). Without it TLS is off with the reason above. Verification is never switched off;
+    /// - DNS servers left empty (the core reads them through libresolv and re-reads them on `handleNetworkChange`).
+    public static func configuration(nullAudio: Bool, databasePath: String?, logLevel: LogLevel = .info,
+                                     trustFile: String? = nil) -> EngineConfiguration {
         var c = EngineConfiguration()
         c.logLevel = logLevel
         c.userAgent = "DringgPhone-iOS"
         c.nullAudio = nullAudio
         c.audioSessionMode = .appControlled
-        c.enableTLS = false
+        if let trustFile, !trustFile.isEmpty {
+            c.enableTLS = true
+            c.tlsTrustMode = .fileOnly
+            c.tlsCAFile = trustFile
+        } else {
+            c.enableTLS = false
+        }
         c.tlsInsecureSkipVerify = false
         c.databasePath = databasePath
         return c
@@ -119,25 +132,45 @@ public enum IOSEngineSetup {
                                make: (@Sendable (EngineConfiguration) throws -> Engine)? = nil) -> EngineFactory {
         let handler = logHandler(buffer: logBuffer)
         let make = make ?? { try Engine(configuration: $0, logHandler: handler) }
+        // TLS (gateway CA, FILE_ONLY) is the inner layer: an unusable certificate file starts the engine without TLS and says
+        // why (`.unavailable`), never with verification off. `.alreadyExists` and `.storage` are not TLS problems.
+        let withTLS: @Sendable (EngineConfiguration) throws -> (Engine, TLSStatus) = { cfg in
+            guard cfg.enableTLS else { return (try make(cfg), .unavailable(reason: tlsNeedsGatewayCA)) }
+            do {
+                return (try make(cfg), .available)
+            } catch let e as DringgError where e.code == .alreadyExists || e.code == .storage {
+                throw e
+            } catch {
+                let reason = (error as? DringgError).map { $0.message.isEmpty ? String(describing: $0) : $0.message } ?? String(describing: error)
+                log.error("engine creation with TLS failed, starting without TLS: \(reason, privacy: .public)")
+                var c = cfg
+                c.enableTLS = false
+                c.tlsCAFile = nil
+                c.tlsTrustMode = .system   // FILE_ONLY without a file is refused even with TLS off
+                return (try make(c), .unavailable(reason: "the gateway CA certificate could not be used: \(reason)"))
+            }
+        }
         return {
-            let tls = TLSStatus.unavailable(reason: tlsUnavailableReason)
             let deadline = Date().addingTimeInterval(5)
             while true {
                 do {
                     let client: IOSEngineClient
                     if let path = configuration.databasePath, !path.isEmpty {
                         do {
-                            client = IOSEngineClient(engine: try make(configuration), tlsStatus: tls, persistenceStatus: .enabled(path: path))
+                            let (engine, tls) = try withTLS(configuration)
+                            client = IOSEngineClient(engine: engine, tlsStatus: tls, persistenceStatus: .enabled(path: path))
                             protectDatabaseFiles(at: path)
                         } catch let e as DringgError where e.code == .storage {
                             let reason = e.message.isEmpty ? String(describing: e) : e.message
                             log.error("database could not be opened, starting without persistence: \(reason, privacy: .public)")
                             var c = configuration
                             c.databasePath = nil
-                            client = IOSEngineClient(engine: try make(c), tlsStatus: tls, persistenceStatus: .unavailable(path: path, reason: reason))
+                            let (engine, tls) = try withTLS(c)
+                            client = IOSEngineClient(engine: engine, tlsStatus: tls, persistenceStatus: .unavailable(path: path, reason: reason))
                         }
                     } else {
-                        client = IOSEngineClient(engine: try make(configuration), tlsStatus: tls, persistenceStatus: .disabled)
+                        let (engine, tls) = try withTLS(configuration)
+                        client = IOSEngineClient(engine: engine, tlsStatus: tls, persistenceStatus: .disabled)
                     }
                     box.client = client
                     return client

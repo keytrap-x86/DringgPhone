@@ -62,6 +62,9 @@ public final class AppEnvironment {
     public let engineLog = LogRingBuffer(capacity: 1000)
     /// The engine log level of this launch.
     public let launchLogLevel: DiagnosticsLogLevel
+    /// PUSH-002: Background calls through the push gateway (settings, PushKit token, push parameters).
+    public let backgroundCalls: BackgroundCallsController
+    private let pushSource = VoIPPushSource()
     private let systemAudio: SystemAudioSession?
     private let provider: SystemCallProvider?
     private var started = false
@@ -82,9 +85,18 @@ public final class AppEnvironment {
         let dbPath = IOSEngineSetup.prepareDatabaseDirectory()
         let level = DiagnosticsLogLevel.levelForLaunch(.standard)   // a Trace choice is consumed here (one launch only)
         launchLogLevel = level
-        let engineConfig = IOSEngineSetup.configuration(nullAudio: config.nullAudio, databasePath: dbPath, logLevel: level.engineLevel)
+        // TLS is possible only with the push gateway's CA certificate (FILE_ONLY trust); it is read when the engine is created.
+        let caFile = GatewayCAFile.standard()
+        let caActive = caFile.exists
+        let engineConfig = IOSEngineSetup.configuration(nullAudio: config.nullAudio, databasePath: dbPath, logLevel: level.engineLevel,
+                                                        trustFile: caActive ? caFile.path : nil)
+        let secrets = KeychainSecretStore()
         store = AppStore(factory: IOSEngineSetup.factory(engineConfig, box: engineBox, logBuffer: engineLog),
-                         secrets: KeychainSecretStore(), legacy: nil, microphone: permission)
+                         secrets: secrets, legacy: nil, microphone: permission)
+        backgroundCalls = BackgroundCallsController(store: store, settingsStore: UserDefaultsGatewaySettingsStore(), secrets: secrets,
+                                                    caFile: caFile, caActiveThisLaunch: caActive,
+                                                    teamID: BackgroundCallsController.teamIDFromBundle(),
+                                                    bundleID: Bundle.main.bundleIdentifier)
         preferences = AppPreferences()
         history = HistoryModel(store: store)
         dial = DialPadModel(store: store)
@@ -103,6 +115,7 @@ public final class AppEnvironment {
             callKit = CallKitCoordinator(provider: loop, controller: loop, intents: intents, audio: audio)
             loop.coordinator = callKit
             systemAudio?.observe(audio)
+            connectPush()
             return
         }
         #endif
@@ -111,6 +124,13 @@ public final class AppEnvironment {
         callKit = CallKitCoordinator(provider: system, controller: SystemCallController(), intents: intents, audio: audio)
         system.connect(callKit)
         systemAudio?.observe(audio)
+        connectPush()
+    }
+
+    private func connectPush() {
+        backgroundCalls.connect(callKit)
+        callKit.onPushNeedsEngine = { [weak bc = backgroundCalls] in bc?.wakeForPush() }
+        pushSource.handler = backgroundCalls
     }
 
     /// Starts the engine and the platform sources. Idempotent.
@@ -120,6 +140,10 @@ public final class AppEnvironment {
         Self.log.info("starting (nullAudio=\(self.config.nullAudio, privacy: .public))")
         store.onStateChange = { [weak self] old, new in self?.stateDidChange(old, new) }
         store.onMicrophonePrompted = { [weak self] in self?.microphone.refresh() }
+        store.onEngineStarted = { [weak self] in self?.audio.resyncEngine() }
+        // PushKit: at every launch, before didFinishLaunching returns (a push that launched the app is delivered then).
+        pushSource.start()
+        Task { await backgroundCalls.applyPushParameters() }   // before the saved accounts are handed to the engine
         network.start()
         Task { await store.start() }
         let nc = NotificationCenter.default
@@ -139,7 +163,8 @@ public final class AppEnvironment {
 
     /// Without push (ADR 0007) nothing keeps the app running in the background unless a call is active (CallKit + the `audio`
     /// background mode). The registration is left as it is: when iOS suspends the app it simply lapses at the server; calls
-    /// arriving meanwhile are not received. Returning to the foreground re-registers (`ForegroundWakeSource`).
+    /// arriving meanwhile are not received. Returning to the foreground re-registers (`ForegroundWakeSource`). With Background
+    /// calls (PUSH-002) the gateway keeps the device token and wakes the app with a VoIP push for each call.
     private func didEnterBackground() {
         let live = store.state.liveCalls.count
         Self.log.info("entered background with \(live, privacy: .public) live call(s); registration lapses once iOS suspends the app")

@@ -35,6 +35,10 @@ pub enum Event {
         remote_uri: String,
         sip_status: i32,
         reason: String,
+        /// PUSH-002: the push gateway's call token of an incoming call (the INVITE's
+        /// `X-Dringg-Call-Token`, ADR 0014) as a lower-case 8-4-4-4-12 UUID; `None` when the
+        /// INVITE had none, or from an older core whose `struct_size` does not cover the field.
+        push_token: Option<String>,
     },
     /// Media state of a call. May arrive before `CallState { Active }` (early media).
     CallMedia { call: CallId, state: MediaState, srtp_active: bool, codec: String },
@@ -112,6 +116,7 @@ pub unsafe fn decode_event(p: *const dg_event) -> Event {
             remote_uri: owned(f!(p, remote_uri, ptr::null())),
             sip_status,
             reason,
+            push_token: push_token(f!(p, push_token, ptr::null())),
         },
         DG_EVENT_CALL_MEDIA => Event::CallMedia {
             call,
@@ -137,6 +142,21 @@ pub unsafe fn decode_event(p: *const dg_event) -> Event {
         },
         other => Event::Unknown { type_code: other },
     }
+}
+
+/// The core only ever delivers a canonical lower-case UUID; anything else (a foreign or
+/// broken producer) is dropped rather than passed on as a CallKit/Telecom identifier.
+unsafe fn push_token(p: *const c_char) -> Option<String> {
+    if p.is_null() {
+        return None;
+    }
+    let s = owned(p);
+    let ok = s.len() == 36
+        && s.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_digit() || (b'a'..=b'f').contains(&b),
+        });
+    ok.then_some(s)
 }
 
 #[cfg(test)]
@@ -199,8 +219,29 @@ mod tests {
                 remote_uri: "sip:600@127.0.0.1".into(),
                 sip_status: 202,
                 reason: "OK".into(),
+                push_token: None,
             }
         );
+    }
+
+    #[test]
+    fn push_token_is_read_only_when_covered_and_only_as_a_uuid() {
+        let tok = CString::new("7c9e6679-7425-40de-944b-e07fc1f90ae7").unwrap();
+        let mut e = full(DG_EVENT_CALL_STATE);
+        e.call_state = DG_CALL_INCOMING;
+        e.push_token = tok.as_ptr();
+        let cur = truncated(&e, CURRENT);
+        assert!(matches!(decode_buf(&cur), Event::CallState { push_token: Some(ref t), .. } if t == "7c9e6679-7425-40de-944b-e07fc1f90ae7"));
+        // The previous layout (sizeof 80, ends after audio_state) never reads the pointer.
+        let old = truncated(&e, offset_of!(dg_event, push_token));
+        assert!(matches!(decode_buf(&old), Event::CallState { push_token: None, .. }));
+        for bad in ["not-a-uuid", "7C9E6679-7425-40DE-944B-E07FC1F90AE7", "7c9e6679742540de944be07fc1f90ae7"] {
+            let b = CString::new(bad).unwrap();
+            e.push_token = b.as_ptr();
+            assert!(matches!(unsafe { decode_event(&e) }, Event::CallState { push_token: None, .. }), "{bad}");
+        }
+        e.push_token = ptr::null();
+        assert!(matches!(unsafe { decode_event(&e) }, Event::CallState { push_token: None, .. }));
     }
 
     #[test]

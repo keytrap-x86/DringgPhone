@@ -40,10 +40,17 @@ This document explains the rules; the header wins on any conflict.
   | CORE-039 | `dg_engine_config.reserved0` (`int32_t`, fills the tail padding; always 0, ignored) | 116 | 4 | 120 | - |
   | CORE-039 | `dg_audio_state` value `DG_AUDIO_STATE_WAITING_FOR_SESSION = 5` | - | - | - | never sent unless APP_CONTROLLED is set |
   | CORE-039 | function `dg_status dg_audio_session_set_active(dg_engine*, int32_t active)` | - | - | - | - |
+  | PUSH-002 | `dg_event.push_token` (`const char *`, lower-case UUID from the INVITE's `X-Dringg-Call-Token`, `DG_EVENT_CALL_STATE` of incoming calls only) | 80 | 8 | 88 | NULL / not read (`struct_size` 80 does not cover it) |
+  | PUSH-002 | `dg_account_config.push_provider` (`const char *`, RFC 8599 `pn-provider`) | 88 | 8 | 112 | no push parameters (`struct_size` 88 does not cover them) |
+  | PUSH-002 | `dg_account_config.push_param` (`const char *`, `pn-param`, optional) | 96 | 8 | 112 | - |
+  | PUSH-002 | `dg_account_config.push_prid` (`const char *`, `pn-prid`) | 104 | 8 | 112 | - |
 
   Binding authors: a binding that declares `dg_engine_config` by hand (Rust `dringg-sys`, C#) keeps working with its
   112-byte struct (AUTOMATIC); to offer the iOS mode it appends the two `int32_t` fields and sets `struct_size` to 120.
   Swift (Clang module over the header) gets them automatically, zero-initialised.
+  PUSH-002: a hand-declared `dg_event` (80 bytes) keeps working: the core passes its own 88-byte struct and
+  `struct_size`, the older binding never reads the tail; a hand-declared 88-byte `dg_account_config` gets no push
+  parameters. Both appended blocks are pointers, so neither struct has tail padding (no `reservedN` needed).
 - **Enums are `int32_t`-sized**, values are never renumbered; unknown values from a newer core must
   be tolerated by bindings (treat as "unknown").
 - **Strings**: UTF-8, NUL-terminated. Inputs are borrowed for the call. Event strings are valid only
@@ -86,8 +93,7 @@ Bindings copy event data into platform value types inside the callback and never
 
 Added by backlog tasks as each is implemented and tested — never declared before it works:
 attended transfer, conference bridge,
-level meters, codec priority, ICE/TURN per-account config,
-push-token registration hooks.
+level meters, codec priority, ICE/TURN per-account config.
 
 Implemented (CORE-034): audio devices - `dg_audio_device_count/get`, `dg_audio_set_devices/get_devices`,
 `dg_audio_refresh_devices` and `DG_EVENT_AUDIO_DEVICES_CHANGED`. Ids are list indices, valid until the next
@@ -105,5 +111,14 @@ the core records one row per ended call by itself; `dg_history_entry`, `dg_histo
 Implemented (CORE-039): app-controlled audio session for iOS CallKit - appended `dg_engine_config.audio_session_mode`
 (+ `reserved0`), `dg_audio_session_set_active`, `DG_AUDIO_STATE_WAITING_FOR_SESSION`; see `media-engine.md` section 6b
 and `mobile-lifecycle.md` section 1.1.
+
+Implemented (PUSH-002): push gateway support (ADR 0014) - the appended `dg_account_config.push_provider/push_param/push_prid`
+(RFC 8599 parameters added to the Contact URI of every REGISTER, strictly validated) and the appended
+`dg_event.push_token` (the gateway's call token of an incoming INVITE). Why an event field and not a getter
+(`dg_call_get_push_token(engine, call, buf, len)`): the token is needed at the very moment the app reports the
+INCOMING call to CallKit, which happens inside the event callback; a field travels with that event, needs no blocking
+engine round-trip from the event thread, cannot race with the call ending (a getter after ENDED would be
+`DG_ERR_NOT_FOUND`), and costs one pointer that older bindings never read. Details: `sip-engine.md` sections 3 and 7,
+`mobile-lifecycle.md` "Gateway contract for the app".
 
 Implemented (CORE-030): blind transfer (transferor) - `dg_call_transfer`, `DG_EVENT_CALL_TRANSFER` and the appended `dg_event.transfer_state` (read it only when `struct_size` covers it); see `sip-engine.md` section 9.2.

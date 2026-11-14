@@ -207,3 +207,10 @@ without `DRINGG_IT_SERVER`, a skip).
 * A second concurrent `shutdown()` returned before the first finished destroying; it now waits.
 * `ErrorCode::Unknown` is now `Unknown(i32)`; `Event::Unknown { event_type }` is now `Unknown { type_code }`.
 * `Transport` gained `Unknown(i32)` (saved accounts decode tolerantly).
+
+## Push gateway (PUSH-002)
+`AccountConfig::push: Option<PushParams>` (`provider`, optional `param`, `prid`) maps to `dg_account_config.push_*`: RFC 8599
+parameters in the Contact of every REGISTER, validated by the core (`InvalidArgument` with the core's message).
+`Event::CallState` has `push_token: Option<String>`: the push gateway's `X-Dringg-Call-Token` of an incoming call
+(lower-case UUID), read only when the event's `struct_size` covers `dg_event.push_token` and only if it is a canonical UUID.
+Construct `Event::CallState` with `push_token: None` and match it with `..`.

@@ -155,6 +155,14 @@ public final class AudioSessionCoordinator: CallAudioHandling {
         }
     }
 
+    /// The engine was (re)created after CallKit activated the session (PUSH-002: a push call answered before the engine
+    /// existed): tell the new engine what CallKit already decided. Idempotent in the core.
+    public func resyncEngine() {
+        guard engineActive else { return }
+        trace("engine created while the session is active: re-sending active=true")
+        setEngine(true)
+    }
+
     /// Waits for the engine calls made so far (tests).
     public func settle() async { await last?.value }
 

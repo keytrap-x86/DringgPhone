@@ -167,3 +167,10 @@ The same applies to every other struct whose size the caller sets (`dg_*_get` ho
 - Never call the engine from the log handler (any `dg_*` call there fails with `.invalidState`), and do not capture the `Engine` strongly in it.
 - `DringgError.message` is read on the failing thread right after the call.
 - Enums carry `.unknown(Int32)` for values from a newer core; handle `default`.
+
+## Push gateway (PUSH-002)
+`AccountConfiguration.push` (`PushParameters`, `.apnsVoIP(teamID:bundleID:deviceToken:)` builds the APNs VoIP form) maps
+to `dg_account_config.push_provider/push_param/push_prid`: RFC 8599 parameters in the REGISTER Contact, validated by the core
+(`.invalidArgument` otherwise). `Event.callState` has a trailing `pushToken: UUID?` (default nil, so existing constructions
+compile): the gateway's `X-Dringg-Call-Token` of an incoming INVITE, read only when the event's `struct_size` covers
+`dg_event.push_token` (nil from an older core). Pattern matches of `.callState` gain one more element.

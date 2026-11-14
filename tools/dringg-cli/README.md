@@ -23,7 +23,9 @@ Startup prints `{"type":"ready","abi":1,"version":"..."}`; engine creation failu
   "status_code":0,"error":"",...extra}`. `seq` is the 1-based input line number. Bad commands or
   arguments yield `"status":"CLI_ERROR","status_code":-1` and the CLI keeps running.
 - Events: `{"type":"event","event":"reg_state|call_state|call_media|dtmf|audio_devices_changed|call_transfer|history_changed|audio_state",...}`
-  with lower-case enum names (`registered`, `active`, `incoming`, `local_hold`, ...) plus `account_id`, `call_id`,
+  `call_state` of an incoming call whose INVITE carried a valid `X-Dringg-Call-Token` (push gateway, ADR 0014) also
+  has `push_token` (lower-case UUID).
+  Events use lower-case enum names (`registered`, `active`, `incoming`, `local_hold`, ...) plus `account_id`, `call_id`,
   `sip_status`, `reason`, `remote_uri`, `codec`, `srtp_active`, `digit` as applicable.
   `call_transfer` carries `transfer_state`: `requested|accepted|progress|succeeded|failed` (`sip_status`: the
   REFER response or the NOTIFY sipfrag code, 0 for local outcomes such as a timeout).
@@ -34,7 +36,9 @@ Startup prints `{"type":"ready","abi":1,"version":"..."}`; engine creation failu
 ## Commands
     account-add user=U domain=H[:P] [auth=U] [display=N] [proxy=H[:P]] [transport=udp|tcp|tls]
                 [srtp=disabled|optional|mandatory] [srtp-insecure=0|1] [expiry=SEC] [register=0|1] [password-env=VAR]
-                [uuid=SAVED_UUID]        -> account_id   (uuid links call history rows to a saved account)
+                [uuid=SAVED_UUID] [pn-provider=P pn-prid=TOKEN [pn-param=X]]
+                                         -> account_id   (uuid links call history rows to a saved account;
+                                            pn-*: RFC 8599 push parameters added to the REGISTER Contact, PUSH-002)
     account-remove ID | register ID | unregister ID
     call ACCOUNT DEST                    -> call_id
     answer ID | hangup ID [SIP_STATUS] | hold ID | resume ID | mute ID | unmute ID | dtmf ID DIGITS

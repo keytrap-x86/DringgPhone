@@ -198,6 +198,11 @@ TEST_CASE("struct_size is honoured only at whole-field granularity (R16)") {
         c.udp_port = c.tcp_port = c.tls_port = 0;
         c.event_user_data = nullptr;
         c.log_user_data = nullptr;
+        // Whole pointer fields the core reads when covered: garbage there is the caller's bug, not a torn
+        // read. (Until PUSH-002 the garbage tls_trust_mode was refused before these were reached; with TLS
+        // off the trust mode is now ignored, as dringg.h documents.)
+        c.dns_servers = nullptr;
+        c.db_path = nullptr;
         dg_engine* engine = reinterpret_cast<dg_engine*>(0x1);
         dg_status s = dg_engine_create(&c, &engine);
         if (size < 12) {
@@ -277,7 +282,9 @@ TEST_CASE("engine config strings are validated (R17)") {
         CAPTURE(bad);
         CHECK(create_with([&](dg_engine_config& c) { c.stun_server = bad; }) == DG_ERR_INVALID_ARG);
     }
-    CHECK(create_with([](dg_engine_config& c) { c.tls_ca_file = "/tmp/ca\n.pem"; }) == DG_ERR_INVALID_ARG);
+    // tls_ca_file is only read with TLS on (PUSH-002 addendum: ignored entirely with enable_tls = 0).
+    CHECK(create_with([](dg_engine_config& c) { c.enable_tls = 1; c.tls_ca_file = "/tmp/ca\n.pem"; }) == DG_ERR_INVALID_ARG);
+    CHECK(create_with([](dg_engine_config& c) { c.tls_ca_file = "/tmp/ca\n.pem"; }) == DG_OK);
 
     // Failed validation must not consume the engine slot.
     dg_engine_config ok = dgtest::base_config();

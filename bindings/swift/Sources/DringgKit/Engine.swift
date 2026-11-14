@@ -112,7 +112,9 @@ func decodeEvent(_ p: UnsafePointer<dg_event>) -> Event {
                           state: CallState(raw: i32(\.call_state, dg_call_state(0))),
                           direction: CallDirection(raw: i32(\.direction, dg_call_direction(0))),
                           remoteURI: str(eventField(p, \.remote_uri, fallback: nil)),
-                          sipStatus: sipStatus, reason: reason)
+                          sipStatus: sipStatus, reason: reason,
+                          // Appended field (PUSH-002): nil when an older core passes a smaller struct.
+                          pushToken: eventField(p, \.push_token, fallback: nil).flatMap { UUID(uuidString: String(cString: $0)) })
     case 3:
         return .callMedia(callID: callID, state: MediaState(raw: i32(\.media_state, dg_media_state(0))),
                           srtpActive: eventField(p, \.srtp_active, fallback: 0) != 0,
@@ -239,7 +241,7 @@ public final class Engine: Sendable {
     public func addAccount(_ a: AccountConfiguration) throws -> AccountID {
         var id: dg_account_id = 0
         try withCStrings([a.displayName, a.username, a.domain, a.authUsername, a.password, a.outboundProxy,
-                             a.uuid?.uuidString.lowercased()]) { s in
+                             a.uuid?.uuidString.lowercased(), a.push?.provider, a.push?.param, a.push?.prid]) { s in
             var c = dg_account_config()
             c.struct_size = UInt32(MemoryLayout<dg_account_config>.size)
             c.display_name = s[0]; c.username = s[1]; c.domain = s[2]
@@ -250,6 +252,7 @@ public final class Engine: Sendable {
             c.register_on_add = a.registerOnAdd ? 1 : 0
             c.srtp_allow_insecure_signaling = a.srtpAllowInsecureSignaling ? 1 : 0
             c.uuid = s[6]
+            c.push_provider = s[7]; c.push_param = s[8]; c.push_prid = s[9]
             try core.withHandle { dg_account_add($0, &c, &id) }
         }
         return AccountID(rawValue: id)

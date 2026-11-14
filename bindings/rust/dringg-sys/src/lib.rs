@@ -177,6 +177,9 @@ pub struct dg_event {
     pub transfer_state: i32,
     /// Appended field (`dg_audio_state`): only valid when `struct_size` covers it.
     pub audio_state: i32,
+    /// Appended field (PUSH-002): the push gateway's call token of an incoming call (lower-case UUID)
+    /// or NULL; only valid when `struct_size` covers it.
+    pub push_token: *const c_char,
 }
 
 pub type dg_event_cb = Option<unsafe extern "C" fn(event: *const dg_event, user_data: *mut c_void)>;
@@ -227,6 +230,10 @@ pub struct dg_account_config {
     pub register_on_add: i32,
     pub srtp_allow_insecure_signaling: i32,
     pub uuid: *const c_char,
+    /// RFC 8599 push parameters (PUSH-002, appended); all NULL = none.
+    pub push_provider: *const c_char,
+    pub push_param: *const c_char,
+    pub push_prid: *const c_char,
 }
 
 #[repr(C)]
@@ -401,7 +408,7 @@ mod tests {
             reg_state => "reg_state", call_state => "call_state", direction => "direction",
             media_state => "media_state", sip_status => "sip_status", srtp_active => "srtp_active",
             dtmf_digit => "dtmf_digit", remote_uri => "remote_uri", reason => "reason", codec => "codec",
-            transfer_state => "transfer_state", audio_state => "audio_state",
+            transfer_state => "transfer_state", audio_state => "audio_state", push_token => "push_token",
         }
         dg_engine_config {
             struct_size => "struct_size", abi_version => "abi_version", user_agent => "user_agent",
@@ -419,6 +426,7 @@ mod tests {
             outbound_proxy => "outbound_proxy", transport => "transport", srtp => "srtp",
             reg_expiry_sec => "reg_expiry_sec", register_on_add => "register_on_add",
             srtp_allow_insecure_signaling => "srtp_allow_insecure_signaling", uuid => "uuid",
+            push_provider => "push_provider", push_param => "push_param", push_prid => "push_prid",
         }
         dg_call_stats {
             struct_size => "struct_size", duration_ms => "duration_ms", rx_packets => "rx_packets",
@@ -559,7 +567,9 @@ mod tests {
     fn default_sets_struct_size_and_zeroes() {
         let e = dg_event::default();
         assert_eq!(e.struct_size as usize, size_of::<dg_event>());
-        assert!(e.reason.is_null() && e.audio_state == 0);
+        assert!(e.reason.is_null() && e.audio_state == 0 && e.push_token.is_null());
+        let a = dg_account_config::default();
+        assert!(a.push_provider.is_null() && a.push_param.is_null() && a.push_prid.is_null());
         let a = dg_saved_account::default();
         assert_eq!(a.struct_size as usize, size_of::<dg_saved_account>());
         assert!(a.domain.iter().all(|c| *c == 0));

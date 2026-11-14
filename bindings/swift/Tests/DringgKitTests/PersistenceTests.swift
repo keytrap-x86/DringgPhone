@@ -266,7 +266,7 @@ final class PersistenceTests: XCTestCase {
 
         let call = try e.makeCall(account: id, to: "bob")
         let ended = await col.wait(timeout: 20) {
-            if case .callState(let c, _, .ended, _, _, _, _) = $0 { return c == call }; return false
+            if case .callState(let c, _, .ended, _, _, _, _, _) = $0 { return c == call }; return false
         }
         XCTAssertNotNil(ended)
         let changed = await col.wait(timeout: 5) { if case .historyChanged = $0 { return true }; return false }
@@ -293,7 +293,7 @@ final class PersistenceTests: XCTestCase {
         // Second call: newest first, then delete one, then clear.
         let call2 = try e.makeCall(account: id, to: "carol")
         _ = await col.wait(timeout: 20) {
-            if case .callState(let c, _, .ended, _, _, _, _) = $0 { return c == call2 }; return false
+            if case .callState(let c, _, .ended, _, _, _, _, _) = $0 { return c == call2 }; return false
         }
         // The row is recorded on the call's end; wait for the page to show it.
         var two: [HistoryEntry] = []
@@ -340,13 +340,13 @@ final class PersistenceTests: XCTestCase {
         let reg = await col.wait(timeout: 10) { if case .registration(let a, .registered, _, _) = $0 { return a == id }; return false }
         XCTAssertNotNil(reg)
         let call = try e.makeCall(account: id, to: "600")
-        let active = await col.wait(timeout: 10) { if case .callState(let c, _, .active, _, _, _, _) = $0 { return c == call }; return false }
+        let active = await col.wait(timeout: 10) { if case .callState(let c, _, .active, _, _, _, _, _) = $0 { return c == call }; return false }
         XCTAssertNotNil(active)
         for bad in ["sip:a@b?Replaces=x", "602\r\nRefer-To: evil", "sip:", "a b"] {
             XCTAssertThrowsError(try e.transfer(call, to: bad), bad) { XCTAssertEqual(code($0), .invalidArgument, bad) }
         }
         try e.hangUp(call)
-        _ = await col.wait(timeout: 10) { if case .callState(let c, _, .ended, _, _, _, _) = $0 { return c == call }; return false }
+        _ = await col.wait(timeout: 10) { if case .callState(let c, _, .ended, _, _, _, _, _) = $0 { return c == call }; return false }
     }
 
     // MARK: live
@@ -373,7 +373,7 @@ final class PersistenceTests: XCTestCase {
         let reg = await col.wait(timeout: 10) { if case .registration(let a, .registered, _, _) = $0 { return a == id }; return false }
         XCTAssertNotNil(reg)
         let call = try e.makeCall(account: id, to: "600")
-        let active = await col.wait(timeout: 10) { if case .callState(let c, _, .active, _, _, _, _) = $0 { return c == call }; return false }
+        let active = await col.wait(timeout: 10) { if case .callState(let c, _, .active, _, _, _, _, _) = $0 { return c == call }; return false }
         XCTAssertNotNil(active)
         let media = await col.wait(timeout: 10) { if case .callMedia(let c, .active, _, _) = $0 { return c == call }; return false }
         XCTAssertNotNil(media)
@@ -397,13 +397,13 @@ final class PersistenceTests: XCTestCase {
         print("LIVE-TRANSFER final=\(finalState) sipStatus=\(finalStatus) reason=\(finalReason)")
         if finalState == .failed {
             // Failure leaves the call untouched and usable: it has not ended.
-            let endedEarly = col.all.contains { if case .callState(let c, _, .ended, _, _, _, _) = $0 { return c == call }; return false }
+            let endedEarly = col.all.contains { if case .callState(let c, _, .ended, _, _, _, _, _) = $0 { return c == call }; return false }
             XCTAssertFalse(endedEarly)
             try e.hangUp(call)
         } else {
             XCTAssertEqual(finalState, .succeeded)
         }
-        let ended = await col.wait(timeout: 15) { if case .callState(let c, _, .ended, _, _, _, _) = $0 { return c == call }; return false }
+        let ended = await col.wait(timeout: 15) { if case .callState(let c, _, .ended, _, _, _, _, _) = $0 { return c == call }; return false }
         XCTAssertNotNil(ended)
 
         var rows: [HistoryEntry] = []

@@ -55,6 +55,30 @@ public final class SystemCallProvider: NSObject, CallProviding {
         }
     }
 
+    /// Synchronous hand-over to CallKit (PushKit rule: report inside `didReceiveIncomingPushWith`).
+    public func reportNewIncomingCallNow(uuid: UUID, update: CallDisplayUpdate,
+                                         completion: @escaping @MainActor (IncomingCallReportError?) -> Void) {
+        provider.reportNewIncomingCall(with: uuid, update: Self.cxUpdate(update)) { error in
+            let mapped = error.map(Self.map)
+            DispatchQueue.main.async { MainActor.assumeIsolated { completion(mapped) } }
+        }
+    }
+
+    nonisolated static func map(_ error: Error) -> IncomingCallReportError {
+        if let e = error as? CXErrorCodeIncomingCallError {
+            switch e.code {
+            case .filteredByDoNotDisturb: return .filteredByDoNotDisturb
+            case .filteredByBlockList: return .filteredByBlockList
+            case .callUUIDAlreadyExists: return .callUUIDAlreadyExists
+            case .unentitled: return .unentitled
+            default: break
+            }
+        }
+        let ns = error as NSError
+        if ns.domain == CXErrorDomainIncomingCall, ns.code == 6 { return .maximumCallGroupsReached }
+        return .unknown
+    }
+
     public func reportCallUpdated(uuid: UUID, update: CallDisplayUpdate) {
         provider.reportCall(with: uuid, updated: Self.cxUpdate(update))
     }

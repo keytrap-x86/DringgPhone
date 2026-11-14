@@ -326,12 +326,31 @@ TEST_CASE("TLS trust configuration is validated at engine creation") {
         CHECK(e.status == DG_ERR_INVALID_ARG);
         CHECK(e.error.find("tls_ca_file") != std::string::npos);
     }
-    SUBCASE("FILE_ONLY without tls_ca_file is INVALID_ARG even without TLS") {
+    SUBCASE("TLS off: trust mode and CA file are ignored entirely (dringg.h: read only with enable_tls = 1)") {
+        // PUSH-002 addendum (found by the Android integration): FILE_ONLY without a file, an unknown mode or an
+        // empty / unreadable file must not stop an engine that has no TLS transport.
+        struct Off { int32_t mode; const char* file; };
+        for (const Off& o : {Off{DG_TLS_TRUST_FILE_ONLY, nullptr}, Off{7, nullptr}, Off{DG_TLS_TRUST_FILE_ONLY, ""},
+                             Off{DG_TLS_TRUST_FILE_ONLY, "/nonexistent/dringg-ca.pem"}}) {
+            CAPTURE(o.mode);
+            dg_engine_config c = dgtest::base_config();
+            c.enable_tls = 0;
+            c.tls_trust_mode = o.mode;
+            c.tls_ca_file = o.file;
+            dg_engine* h = nullptr;
+            const dg_status st = dg_engine_create(&c, &h);
+            CHECK_MESSAGE(st == DG_OK, dg_last_error_message());
+            if (h) CHECK(dg_engine_destroy(h) == DG_OK);
+        }
+    }
+    SUBCASE("TLS on: FILE_ONLY without tls_ca_file is still INVALID_ARG") {
         dg_engine_config c = dgtest::base_config();
+        c.enable_tls = 1;
         c.tls_trust_mode = DG_TLS_TRUST_FILE_ONLY;
         dg_engine* h = nullptr;
         CHECK(dg_engine_create(&c, &h) == DG_ERR_INVALID_ARG);
         CHECK(h == nullptr);
+        CHECK(std::string(dg_last_error_message()).find("tls_ca_file") != std::string::npos);
     }
     SUBCASE("unknown trust mode is INVALID_ARG") {
         TlsEngine e(7, nullptr);

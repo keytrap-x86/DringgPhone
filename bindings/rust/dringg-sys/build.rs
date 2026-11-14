@@ -135,22 +135,20 @@ fn link(repo: &Path, target_os: &str, target_arch: &str, target_env: &str) {
                 println!("cargo:rustc-link-lib=dylib={l}");
             }
         }
-        // UNVERIFIED -- written from the core's CMake and PJSIP's Windows needs, never built.
-        // The core has no Windows build yet (ADR 0011). Assumes a single static archive
-        // `DringgCore.lib` that already contains dringg_core, PJSIP (pjsua2, pjsip, pjmedia, ...),
-        // and the third-party codecs PJSIP was configured with. Libraries NOT inside the archive
-        // must be reachable through DRINGG_CORE_EXTRA_LIB_DIRS / DRINGG_CORE_EXTRA_LIBS:
-        //   sqlite3 (the core links the system SQLite; Windows has none: vcpkg `sqlite3` or the
-        //   amalgamation built into the archive), OpenSSL (`libssl`, `libcrypto`), `opus`.
-        // The Win32 system libraries below are the ones PJSIP's Windows backends use (sockets,
-        // IP helper, WMME + DirectSound audio, COM, crypto, registry). MSVC's C++ runtime is
-        // linked by the toolchain (no `stdc++` / `c++` here); with the MinGW target add
-        // `DRINGG_CORE_EXTRA_LIBS="stdc++"`.
+        // VERIFIED (BUILD-020, Windows 11 x64, MSVC 14.44): `DringgCore.lib` from
+        // scripts/build-core-windows.ps1 holds dringg_core, PJSIP (pjproject.lib: pjsua2 ... the
+        // bundled SRTP, resample, WebRTC AEC), OpenSSL, Opus and SQLite, all compiled /MD (the DLL
+        // CRT Rust's msvc target links; no static or debug CRT inside). The Win32 import libraries
+        // are exactly those the archive's undefined `__imp_*` symbols resolve to (dumpbin
+        // /symbols on DringgCore.lib, matched against the SDK import libraries): ws2_32 (sockets),
+        // winmm (WMME audio, timers), ole32 (CoCreateGuid), crypt32 + advapi32 (OpenSSL: system
+        // certificate store, CryptoAPI random), user32 (OpenSSL's console/window station probe),
+        // kernel32; uuid (GUID data, also named by a /DEFAULTLIB directive). PJSIP loads iphlpapi
+        // at run time; mswsock extensions come through WSAIoctl. The C and C++ runtimes come from
+        // the archive's own /DEFAULTLIB directives (MSVCRT, msvcprt, OLDNAMES). MinGW is not
+        // supported by the Windows build (would need `DRINGG_CORE_EXTRA_LIBS="stdc++"` and a MinGW core).
         "windows" => {
-            for l in [
-                "ws2_32", "mswsock", "iphlpapi", "ole32", "oleaut32", "uuid", "winmm", "dsound", "dxguid",
-                "crypt32", "bcrypt", "advapi32", "user32", "gdi32", "rpcrt4", "secur32",
-            ] {
+            for l in ["ws2_32", "winmm", "ole32", "crypt32", "advapi32", "user32", "kernel32", "uuid"] {
                 println!("cargo:rustc-link-lib=dylib={l}");
             }
         }
@@ -354,9 +352,16 @@ fn probe(include: &Path, p: &Parsed, out: &Path, target_env: &str) -> Option<(St
         println!("cargo:warning=no usable C compiler: the struct layout check cannot run (tests fail unless DRINGG_SYS_ALLOW_NO_LAYOUT=1)");
         return None;
     }
-    let o = Command::new(&exe).output().ok().filter(|o| o.status.success())?;
-    let text = String::from_utf8_lossy(&o.stdout).into_owned();
-    let (layout, values) = text.split_once("@@\n")?;
+    let Some(o) = Command::new(&exe).output().ok().filter(|o| o.status.success()) else {
+        println!("cargo:warning=the struct layout probe was compiled but did not run successfully");
+        return None;
+    };
+    // The MSVC runtime writes stdout in text mode ("\n" becomes "\r\n").
+    let text = String::from_utf8_lossy(&o.stdout).replace("\r\n", "\n");
+    let Some((layout, values)) = text.split_once("@@\n") else {
+        println!("cargo:warning=unexpected output of the struct layout probe");
+        return None;
+    };
     Some((layout.to_string(), values.to_string()))
 }
 

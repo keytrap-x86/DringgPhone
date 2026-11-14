@@ -72,14 +72,15 @@ target_include_directories(dringg_pjproject SYSTEM INTERFACE "${DRINGG_PJSIP_PRE
 # What PJSIP's VS projects define for x64 (build/vs/pjproject-vs14-common-config.props); config.h would
 # derive the same from _WIN64, stated here so consumers and library cannot disagree.
 target_compile_definitions(dringg_pjproject INTERFACE PJ_WIN64=1 PJ_M_X86_64=1)
-# Win32 system libraries PJSIP and OpenSSL need (found by linking the core tests; see also the
-# list in bindings/rust/dringg-sys/build.rs, which must stay in sync):
-#   ws2_32, mswsock  sockets, IOCP ioqueue (pjlib)          iphlpapi  interface/address enumeration (pjlib ip_helper_win32)
-#   winmm            WMME audio, timeGetTime (pjmedia)      ole32     COM (pjmedia audio device enumeration)
-#   crypt32, bcrypt  certificate store, random (OpenSSL)    advapi32, user32, gdi32  OpenSSL's default ex_libs
+# Win32 import libraries PJSIP and OpenSSL need: the ones their undefined __imp_ symbols resolve to
+# (dumpbin /symbols, BUILD-020; the same list as bindings/rust/dringg-sys/build.rs, keep them in sync):
+#   ws2_32  sockets (pjlib)                          winmm  WMME audio, timers (pjmedia)
+#   ole32   CoCreateGuid (pjlib)                     crypt32, advapi32  certificate store, CryptoAPI (OpenSSL)
+#   user32  window station probe (OpenSSL)           uuid   GUID data
+# (iphlpapi is loaded at run time by PJSIP; kernel32 and the CRT are linked by default.)
 target_link_libraries(dringg_pjproject INTERFACE
   "${_dg_pjlib}" "${DRINGG_LIB_ssl}" "${DRINGG_LIB_crypto}" "${DRINGG_LIB_opus}"
-  ws2_32 mswsock iphlpapi winmm ole32 crypt32 bcrypt advapi32 user32 gdi32)
+  ws2_32 winmm ole32 crypt32 advapi32 user32 uuid)
 message(STATUS "PJSIP (Windows, MSVC) from ${DRINGG_PJSIP_PREFIX}")
 
 else()

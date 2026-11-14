@@ -34,6 +34,32 @@ public struct AccountState: Sendable, Hashable, Identifiable {
     public init(id: AccountID, config: AccountSummary? = nil) { self.id = id; self.config = config }
 }
 
+/// Progress of a blind transfer we started on a call, folded from `Event.callTransfer` by the reducer.
+public struct TransferProgress: Sendable, Hashable {
+    /// Forward-only (`progress` may repeat); `succeeded` and `failed` are final.
+    public enum Phase: Int, Sendable, Hashable, Comparable {
+        case requested = 1, accepted, progress, succeeded, failed
+        public static func < (l: Phase, r: Phase) -> Bool { l.rawValue < r.rawValue }
+        init?(_ s: TransferState) {
+            switch s {
+            case .requested: self = .requested; case .accepted: self = .accepted; case .progress: self = .progress
+            case .succeeded: self = .succeeded; case .failed: self = .failed
+            case .none, .unknown: return nil
+            }
+        }
+    }
+    public var phase: Phase
+    /// SIP status of the last event (0 = none yet, or no final status for a failure).
+    public var sipStatus: Int32
+    public var reason: String
+    /// The user dismissed the failure message.
+    public var failureDismissed = false
+    public var isInProgress: Bool { phase < .succeeded }
+    public init(phase: Phase, sipStatus: Int32 = 0, reason: String = "", failureDismissed: Bool = false) {
+        self.phase = phase; self.sipStatus = sipStatus; self.reason = reason; self.failureDismissed = failureDismissed
+    }
+}
+
 public struct CallInfo: Sendable, Hashable, Identifiable {
     public let id: CallID
     public var accountID: AccountID?
@@ -55,10 +81,13 @@ public struct CallInfo: Sendable, Hashable, Identifiable {
     public var sequence: Int
     /// The user answered or declined this call (so its end is not a missed call). Set by the store's intents.
     public var userHandled: Bool = false
+    /// The blind transfer started on this call, if any (nil = none was started).
+    public var transfer: TransferProgress?
 
     public var presentationInput: CallPresentationInput {
         CallPresentationInput(state: state, media: mediaState, direction: direction, muted: muteRequested,
-                              sipStatus: sipStatus, reason: reason, wasConnected: wasConnected)
+                              sipStatus: sipStatus, reason: reason, wasConnected: wasConnected,
+                              transferred: transfer?.phase == .succeeded)
     }
     public var isEnded: Bool { state == .ended }
     public var wasConnected: Bool { startTime != nil }
@@ -155,6 +184,8 @@ public struct AppState: Sendable, Equatable {
     public internal(set) var audioFocus: CallID?
     /// Bumped by `Event.audioDevicesChanged`; the audio device model reloads its list when it changes.
     public internal(set) var audioDevicesRevision = 0
+    /// Bumped by `Event.historyChanged`; the history model re-reads the pages it shows when it changes.
+    public internal(set) var historyRevision = 0
     public static let missedCallLimit = 99
     public init() {}
 

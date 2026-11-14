@@ -25,9 +25,10 @@ DRINGG_IT_SERVER=127.0.0.1 DRINGG_IT_PASSWORD_1003=<EXT1003_PASSWORD from test-a
 - `Sources/DringgPhoneUI/Store` `AppStore` (`@MainActor @Observable`), pure `reduce(state, event, now:)`, `EngineClient`
   protocol (real wrapper + test fake).
 
-- `Sources/DringgPhoneUI/Accounts` (MAC-004) `SecretStore` + `KeychainSecretStore` (generic-password items, service
-  `org.dringg.phone.sip`, account = account UUID, `AfterFirstUnlockThisDeviceOnly`) + in-memory fake; `AccountRepository`
-  (non-secret settings as JSON); `AccountForm` (validation rules); accounts list and add/edit sheet.
+- `Sources/DringgPhoneUI/Accounts` (MAC-004, MAC-010) `SecretStore` + `KeychainSecretStore` (generic-password items, service
+  `org.dringg.phone.sip`, account = account UUID, `AfterFirstUnlockThisDeviceOnly`) + in-memory fake; `StoredAccount` (non-secret
+  settings, mapped to the core's `SavedAccount`); `LegacyAccounts` (the retired `accounts.json`: read-only, used for the one-time
+  migration and as a fallback); `AccountForm` (validation rules); accounts list and add/edit sheet.
 - `Sources/DringgPhoneUI/DialPad` (MAC-005) `DialInput` (pure rules), `DialPadModel`, `DialView`, `PadGrid`.
 - `Sources/DringgPhoneUI/CallCard` (MAC-006) `CallCardPresentation` (spec section 8 table as a pure mapping), call card,
   compact row, incoming-call banner.
@@ -45,8 +46,11 @@ DRINGG_IT_SERVER=127.0.0.1 DRINGG_IT_PASSWORD_1003=<EXT1003_PASSWORD from test-a
 - `Sources/DringgPhoneUI/Audio` (MAC-009) `AudioDeviceModel` (device list, saved choice, hot-plug reload), `AudioPreference` +
   `AudioSelectionResolver` (pure), `AudioHardwareMonitor` (protocol + CoreAudio listener), `MicrophoneAccess`, the picker view.
 
-Planned folders, created by their tasks (not yet present): `History` (MAC-010), `URLHandling` (MAC-013),
-`Network` (MAC-014).
+- `Sources/DringgPhoneUI/History` (MAC-010) `HistoryRowPresentation` (pure row mapping), `HistoryModel` (paged read-through of
+  `engine.history`), `HistoryView`. `Transfer` (MAC-010) `TransferPresentation`, `TransferSheetModel`, sheet and status line.
+  `Store/AccountStorage.swift` loads the saved accounts and runs the one-time migration.
+
+Planned folders, created by their tasks (not yet present): `URLHandling` (MAC-013), `Network` (MAC-014).
 
 ## Multiple calls (MAC-007)
 The core owns the audio-focus policy (see "Multiple calls and audio focus" in `core/include/dringg/dringg.h`): answering,
@@ -59,7 +63,8 @@ nothing is resumed automatically; 4 calls at most. The app therefore never holds
   ACTIVE calls), Hold (focused ACTIVE call), Hang up; Answer/Decline for call waiting (the in-window banner is shown on the
   other tabs). When the focused call ends the held calls stay held and Switch is emphasised.
 - Dial tab: stays usable during a call (the pad has "Send tones / Dial a new call"); disabled with a reason at 4 calls. Keypad
-  tones go to the focused call only. Transfer and conference/merge do not exist in the core and are not offered.
+  tones go to the focused call only. Conference/merge, attended transfer and "transfer to another call" do not exist in the
+  core and are not offered; blind transfer is (see below).
 
 ## Audio devices (MAC-009)
 Microphone and Speaker pickers in Settings > Audio (the core has no
@@ -68,13 +73,22 @@ saved by device name + driver in UserDefaults (`<bundle id>.pref.audioDevices`),
 missing saved device means the system default plus a visible notice, and the choice is kept for when it is plugged back in.
 The core cannot see hot-plug, so a CoreAudio listener (devices, default input, default output; debounced 300 ms) calls
 `refreshAudioDevices()` off the main thread; `Event.audioDevicesChanged` reloads the list. No level meters (no core support yet).
-Microphone permission is never requested by the app: only `AVCaptureDevice.authorizationStatus` is read, and when it is
+The microphone status is read with `AVCaptureDevice.authorizationStatus`, and when it is
 denied or restricted a notice ("Microphone access is off - the other party cannot hear you") with an Open System Settings
 button appears in the Calls tab and in Settings > Audio.
 
+**Microphone prompt before the first call (workaround for backlog item CORE-038).** With a real sound device the engine blocks
+while macOS shows the microphone prompt during the first call. Until the core is fixed, `AppStore` asks first: before placing
+or answering a call, if the status is `.notDetermined` it calls `AVCaptureDevice.requestAccess(for: .audio)` through the
+`MicrophonePermissionChecking` protocol and waits for the answer, then proceeds whatever the answer was (denied = the notice
+above). Authorized/denied/restricted never ask. Concurrent calls share one prompt, and a call that is answered again while the
+prompt is up (button, notification action) is answered once; a call that ended meanwhile is not answered. The store's default
+permission object never asks (tests); the app passes `SystemMicrophonePermission`. Remove `promptForMicrophoneIfNeeded` when
+CORE-038 is closed.
+
 ## Bundle-derived data locations
 `AppIdentity` maps the bundle identifier to: Application Support folder (`org.dringg.phone` -> `DringgPhone`, otherwise
-`DringgPhone.<suffix>`), Keychain service (`<id>.sip`), log subsystem (`<id>`), UserDefaults keys (`<id>.pref.<name>`). The
+`DringgPhone.<suffix>`; the core database `dringg.sqlite` lives in that folder), Keychain service (`<id>.sip`), log subsystem (`<id>`), UserDefaults keys (`<id>.pref.<name>`). The
 production identifier yields exactly the pre-existing names, so nothing migrates. A process that is not an `.app` bundle
 (`swift test`, `swift run`) uses `org.dringg.phone.unbundled`, never the production data.
 
@@ -89,20 +103,37 @@ production identifier yields exactly the pre-existing names, so nothing migrates
 ## Settings window and theme (MAC-011)
 - `Sources/DringgPhoneUI/Settings`: a SwiftUI `Settings` scene (app menu "Settings...", Cmd+,; also the status-item menu and the
   gear in the main window's bottom navigation). One folder per pane (`General`, `Accounts`, `Audio`); `SettingsPane` lists them and
-  `SettingsModel` persists the last selected pane (`<bundle id>.pref.settingsPane`; unknown -> General). Main window tabs: Dial, Calls.
+  `SettingsModel` persists the last selected pane (`<bundle id>.pref.settingsPane`; unknown -> General). Main window tabs: Dial, Calls, History.
   With no accounts the Dial tab shows "Add account..." which opens Settings on Accounts. Menu "Accounts..." does the same.
 - Theme: `<bundle id>.pref.appearance` = `system` (default) | `light` | `dark`; unknown -> system. `AppearanceApplier` sets
   `NSApp.appearance` (nil for System) at launch from `DringgPhoneApp.init` and on every change, so every window, sheet and menu
   follows; the design-system colours are dynamic `NSColor`s and resolve from it. The applied mode is logged (category `appearance`).
 
 ## Accounts and secrets
-- Passwords live only in the Keychain (and transiently in memory on the way to the engine). They are not in
-  `accounts.json`, UserDefaults, logs or `AppState`. Editing never shows the saved password; leave the field blank to keep it.
-- **Interim persistence**: non-secret settings are stored by the app in
-  `~/Library/Application Support/DringgPhone/accounts.json` (atomic write, mode 0600) until the core's SQLite persistence
-  (CORE-021, ADR 0004) exists; then the core owns them and `AccountRepository` is deleted.
-- On launch the store reads the settings, fetches each password from the Keychain and calls `addAccount`. If a saved
-  password is missing or unreadable the account stays in the list as "Password required" (edit it to enter the password again).
+- Passwords live only in the Keychain (and transiently in memory on the way to the engine). They are not in the core database
+  (`SavedAccount` has no password field), UserDefaults, logs or `AppState`. Editing never shows the saved password; leave the
+  field blank to keep it.
+- **Persistence is the core's (ADR 0004, MAC-010).** The engine is created with `databasePath` =
+  `<Application Support>/DringgPhone[.suffix]/dringg.sqlite` (the folder is created with mode 0700, the file by the core with
+  0600). Saved account settings are `SavedAccount` rows (same UUID as the Keychain item and `AccountConfiguration.uuid`, so
+  history rows link to accounts); call history is recorded by the core. The engine logs `persistence=enabled database=<path>`
+  at info level (path only).
+- The core has no "has a password" field: at launch an account has a password if the Keychain has an item for its UUID. (During
+  the launch that migrates, and when the database is unavailable, the old file's flag is used, so a missing item still shows
+  "Password required".)
+- **One-time migration of `accounts.json`.** At launch, if persistence is on, `accounts.json` exists and the UserDefaults marker
+  `<bundle id>.pref.accountsMigratedToCore` is not set: every account is saved with its own UUID and its file position as sort
+  order (an account whose UUID is already in the database is skipped, so a retry never duplicates or overwrites). Only after ALL
+  succeeded is `accounts.json` renamed to `accounts.migrated.json` (kept; a name that is taken gets `-2`, `-3`; never deleted)
+  and the marker set. If any save fails, the file and marker stay untouched, a non-blocking message appears in Settings >
+  General, and the session works from the file's accounts (merged with rows the database already has); the next launch retries.
+  If only the rename fails the migration still counts as done (marker set) and a message says so. The Keychain is never touched.
+  `accounts.json` is never written again; a file that cannot be parsed is reported and left untouched (not moved aside).
+- **Database cannot be opened** (`.storage`: corrupt or newer file, no write access): the file is never modified or deleted. The
+  engine starts WITHOUT persistence (history off), Settings > General shows the reason, the path and "Reveal in Finder", and the
+  accounts are read from `accounts.json` (or `accounts.migrated.json`) read-only: they register and call normally, enabling or
+  disabling works for the session, but adding, editing and removing are refused so nothing is lost. Fix or move the file and
+  relaunch.
 - The engine has no "update account", so editing removes and re-adds the engine account (the previous one is restored if the new one is rejected).
 - TLS can be selected in the account form when the engine was created with it (see TLS below); if engine creation with TLS
   failed, the option shows "TLS (unavailable)" with the engine's reason. SRTP on a TLS account needs no opt-in (the SDES keys
@@ -113,9 +144,32 @@ production identifier yields exactly the pre-existing names, so nothing migrates
   Keychain permission prompt for existing items until Developer ID signing (REL).
 - Manual check: `security find-generic-password -s org.dringg.phone.sip` lists items (add `-w` only on your own machine).
 
+## History (MAC-010)
+Third tab "History" (Cmd+3), a read-through of `engine.history(offset:limit:)`: newest first, pages of 50 loaded as the last rows
+scroll into view, re-read (same range) on `Event.historyChanged`. Only the loaded pages are held (`HistoryModel`); nothing is
+mirrored into `AppState`. A row shows direction/missed icon, display name or address, account, date and time ("Today"/"Yesterday"
+or a locale-aware date), talk time for answered calls and a lock when the call used SRTP. Remote strings go through
+`NotificationText`. Labels use only the entry's fields: "Missed" (incoming, unanswered, `missed`), "Not answered" (incoming,
+unanswered, not missed), "Incoming", "Outgoing" (an outgoing call that did not connect also says "Not connected (status reason)").
+The core infers missed vs declined from the end status (480/486/600/603 = declined), so "Not answered" is deliberately not
+"declined by you". Double-click or Return, or the phone button, calls back through the Dial logic (`AppStore.placeCall`) using the
+entry's account when it still exists and is registered (an existing but unregistered account is an inline error, not a silent
+switch), otherwise the first registered account, with the recorded URI. Context menu: Call back, Copy number/address, Delete
+entry. "Clear history..." asks first. The dock badge and missed-call counter are unchanged (cleared when the Calls tab is
+viewed; the spec does not say that History clears them). Without a database the tab explains that calls are not recorded.
+
+## Blind transfer (MAC-010)
+"Transfer..." appears on the call card and on call-list rows for ACTIVE calls (focused or held). The sheet takes a number or SIP
+address with the dial field's input rules; the core validates it and its error shows in the sheet. `Event.callTransfer` is folded
+by the reducer into `CallInfo.transfer` (forward-only; ACCEPTED may be skipped; FAILED is final until the user starts a new
+transfer; nothing after ENDED) and shown on the card as Requested, Accepted, Transferring (trying/ringing), Transferred or the
+dismissible "Transfer failed (status reason)"; Transfer is disabled while one is in flight. On success the core ends our leg and the
+card ends with "Transferred". The core does not hold the call first; use Hold beforehand if the peer should not hear the
+hand-over. No attended transfer or transfer to another call (not in the core).
+
 ## Not handled yet
-"Call back"/"Retry" on ended cards, call-quality hint from call statistics, level meters, transfer and conference (not in the
-core), history, settings other than accounts.
+"Call back"/"Retry" on ended cards, call-quality hint from call statistics, level meters, conference and attended transfer (not in
+the core), a history toggle in Settings.
 
 ## Notes
 - Deployment target is macOS 14: the lowest that provides Observation (`@Observable`). The prebuilt core is compiled
@@ -126,7 +180,7 @@ core), history, settings other than accounts.
   custom CA. If creation with TLS fails, the app starts an engine without TLS, shows TLS as unavailable with the core's reason
   and logs it (`tls=unavailable reason=...`); a successful start logs `tls=enabled trust=system`. Live tests add the private
   test CA through an app-internal `EngineSetup.configuration(testTrustFile:)` only.
-- The store keeps no passwords. Persistence of non-secret settings is app-side and interim (see Accounts and secrets).
+- The store keeps no passwords. Non-secret settings and call history are persisted by the core (see Accounts and secrets).
 - The app is not sandboxed yet; the ad-hoc signed bundle asks for microphone access on first audio use
   (`NSMicrophoneUsageDescription`). Entitlements, sandbox, Developer ID signing and notarisation are REL work.
 - Engine log lines go to the unified log as private (subsystem = bundle identifier, `org.dringg.phone` for the production app).

@@ -11,6 +11,7 @@ public final class AppServices {
     let navigation: AppNavigation
     let preferences: AppPreferences
     let audio: AudioDeviceModel
+    let history: HistoryModel
     let settings: SettingsModel
     let windows = WindowPresenter()
     private(set) var appearance: AppearanceApplier?
@@ -20,9 +21,10 @@ public final class AppServices {
     private var started = false
 
     init(store: AppStore, navigation: AppNavigation, preferences: AppPreferences, audio: AudioDeviceModel,
-         settings: SettingsModel = SettingsModel(),
+         history: HistoryModel? = nil, settings: SettingsModel = SettingsModel(),
          center: any NotificationCenterProtocol = makeDefaultNotificationCenter()) {
         self.store = store; self.navigation = navigation; self.preferences = preferences; self.audio = audio; self.settings = settings
+        self.history = history ?? HistoryModel(store: store)
         navigation.settingsOpener = { [settings] in settings.show($0) }
         var route: (@MainActor (NotificationAction) -> Void)?
         notifier = CallNotifier(center: center) { route?($0) }
@@ -68,6 +70,7 @@ public final class AppServices {
         store.onStateChange = { [weak self] old, new in self?.stateDidChange(old, new) }
         store.onEngineStarted = { [audio] in audio.engineStarted() }
         store.onWillShutdown = { [audio] in audio.willShutdown() }
+        store.onMicrophonePrompted = { [audio] in audio.refreshMicrophone() }
         if store.state.engine == .running { audio.engineStarted() }   // the engine won the race with this setup
         notifier.refreshAuthorization()
         applyDockBadge(store.state)
@@ -81,6 +84,7 @@ public final class AppServices {
         notifier.stateDidChange(from: old, to: new) { [store] in store.accountTitle(for: $0) }
         menuBar?.update(for: new)
         audio.stateDidChange(old: old, new: new)
+        history.stateDidChange(old: old, new: new)
         if old.missedCalls.count != new.missedCalls.count { applyDockBadge(new) }
     }
 

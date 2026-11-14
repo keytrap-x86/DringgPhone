@@ -9,6 +9,7 @@ import Foundation
 /// - once a call is ENDED, further events for it are ignored;
 /// - unknown enum values are stored as-is; an unknown direction or empty URI never overwrites a known value;
 /// - DTMF and unknown event types do not change state;
+/// - transfer events are folded per call (forward-only, see `.callTransfer`); `.historyChanged` bumps `historyRevision`;
 /// - the audio focus is derived here (see `AppState.audioFocus`); `.audioDevicesChanged` bumps `audioDevicesRevision`.
 public func reduce(_ state: AppState, _ event: Event, now: Date) -> AppState {
     var s = state
@@ -58,8 +59,24 @@ public func reduce(_ state: AppState, _ event: Event, now: Date) -> AppState {
     case .audioDevicesChanged:
         s.audioDevicesRevision += 1
 
-    case .callTransfer, .historyChanged:
-        return state // handled by MAC-010
+    case .callTransfer(_, let id, let transferState, let status, let reason):
+        // States only move forward (ACCEPTED may be skipped, PROGRESS repeats); SUCCEEDED is final; FAILED is final
+        // until the user starts a new transfer (REQUESTED). Nothing counts after the call ended.
+        guard let phase = TransferProgress.Phase(transferState) else { return state }
+        var c = s.calls[id] ?? newCall(id, &s)
+        if c.isEnded { return state }
+        if let cur = c.transfer {
+            switch cur.phase {
+            case .succeeded: return state
+            case .failed: guard phase == .requested else { return state }
+            default: guard phase >= cur.phase else { return state }
+            }
+        }
+        c.transfer = TransferProgress(phase: phase, sipStatus: status, reason: reason)
+        s.calls[id] = c
+
+    case .historyChanged:
+        s.historyRevision += 1
     case .dtmf, .unknown:
         return state
     }
@@ -103,4 +120,8 @@ extension AppState {
     /// The user asked the core to move the focus to this live call (`setHold(false)` succeeded).
     public mutating func setAudioFocus(_ id: CallID) { if let c = calls[id], !c.isEnded { audioFocus = id } }
     public mutating func dismissCall(_ id: CallID) { if calls[id]?.isEnded == true { calls[id] = nil } }
+    /// The user dismissed the "Transfer failed" message of this call.
+    public mutating func dismissTransferFailure(_ id: CallID) {
+        if calls[id]?.transfer?.phase == .failed { calls[id]?.transfer?.failureDismissed = true }
+    }
 }

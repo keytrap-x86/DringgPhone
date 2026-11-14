@@ -51,6 +51,88 @@ final class FakeEngine: EngineClient, @unchecked Sendable {
     func setHold(_ h: Bool, for c: CallID) throws { try rec("hold:\(c.rawValue):\(h)") }
     func setMute(_ m: Bool, for c: CallID) throws { try rec("mute:\(c.rawValue):\(m)") }
     func sendDTMF(_ d: String, for c: CallID) throws { try rec("dtmf:\(c.rawValue):\(d)") }
+    func transfer(_ c: CallID, to d: String) throws { try rec("transfer:\(c.rawValue):\(d)") }
+
+    // MARK: persistence fake (own call log so `calls` keeps describing live-engine operations only)
+    var persistenceStatus: PersistenceStatus = .enabled(path: "/fake/dringg.sqlite")
+    private var _saved: [SavedAccount] = []
+    private var _dbCalls: [String] = []
+    private var _history: [HistoryEntry] = []
+    /// Usernames whose `saveAccount` fails (simulates a core validation or storage error).
+    var failSaveFor: Set<String> = []
+    var failSavedAccountsRead: DringgError?
+    var failHistory: DringgError?
+    var emitsHistoryChanged = true
+    var dbCalls: [String] { lock.lock(); defer { lock.unlock() }; return _dbCalls }
+    var savedRows: [SavedAccount] { lock.lock(); defer { lock.unlock() }; return _saved }
+    func seedSaved(_ rows: [SavedAccount]) { lock.lock(); _saved = rows; lock.unlock() }
+    var historyRows: [HistoryEntry] {
+        get { lock.lock(); defer { lock.unlock() }; return _history }
+        set { lock.lock(); _history = newValue; lock.unlock() }
+    }
+    private func requireDB() throws {
+        guard persistenceStatus.isEnabled else {
+            throw DringgError(rawStatus: 2, code: .invalidState, message: "persistence is disabled")
+        }
+    }
+    func saveAccount(_ a: SavedAccount) throws -> UUID {
+        try requireDB()
+        lock.lock(); defer { lock.unlock() }
+        _dbCalls.append("saveAccount:\(a.username)@\(a.domain)")
+        if failSaveFor.contains(a.username) { throw DringgError(rawStatus: 5, code: .storage, message: "disk I/O error") }
+        var row = a
+        let id = a.uuid ?? UUID()
+        row.uuid = id
+        if let i = _saved.firstIndex(where: { $0.uuid == id }) { _saved[i] = row } else { _saved.append(row) }
+        return id
+    }
+    func savedAccounts() throws -> [SavedAccount] {
+        try requireDB()
+        lock.lock(); defer { lock.unlock() }
+        if let e = failSavedAccountsRead { throw e }
+        return _saved.enumerated().sorted { ($0.element.sortOrder, $0.offset) < ($1.element.sortOrder, $1.offset) }.map(\.element)
+    }
+    func deleteSavedAccount(_ uuid: UUID) throws {
+        try requireDB()
+        lock.lock(); defer { lock.unlock() }
+        _dbCalls.append("deleteSavedAccount")
+        guard _saved.contains(where: { $0.uuid == uuid }) else { throw DringgError(rawStatus: 3, code: .notFound, message: "no such account") }
+        _saved.removeAll { $0.uuid == uuid }
+    }
+    func history(offset: Int, limit: Int) throws -> [HistoryEntry] {
+        try requireDB()
+        lock.lock(); defer { lock.unlock() }
+        _dbCalls.append("history:\(offset):\(limit)")
+        if let e = failHistory { throw e }
+        guard offset < _history.count else { return [] }
+        return Array(_history[offset..<min(_history.count, offset + limit)])
+    }
+    func historyCount() throws -> Int {
+        try requireDB()
+        lock.lock(); defer { lock.unlock() }
+        if let e = failHistory { throw e }
+        return _history.count
+    }
+    func deleteHistoryEntry(id: Int64) throws {
+        try requireDB()
+        lock.lock()
+        _dbCalls.append("deleteHistoryEntry:\(id)")
+        guard _history.contains(where: { $0.id == id }) else { lock.unlock(); throw DringgError(rawStatus: 3, code: .notFound, message: "no such row") }
+        _history.removeAll { $0.id == id }
+        let emit = emitsHistoryChanged
+        lock.unlock()
+        if emit { send(.historyChanged) }
+    }
+    func clearHistory() throws {
+        try requireDB()
+        lock.lock()
+        _dbCalls.append("clearHistory")
+        let had = !_history.isEmpty
+        _history.removeAll()
+        let emit = emitsHistoryChanged && had
+        lock.unlock()
+        if emit { send(.historyChanged) }
+    }
     // Audio devices
     var tlsStatus: TLSStatus = .available
     var devices: [AudioDevice] = []
@@ -201,7 +283,7 @@ final class StoreTests: XCTestCase {
     func testEngineSetupUsesTLSWhenEngineAcceptsIt() throws {
         var seen: [(EngineConfiguration, TLSStatus)] = []
         let fake = FakeEngine()
-        let client = try EngineSetup.create(EngineSetup.configuration(nullAudio: true)) { cfg, st in seen.append((cfg, st)); fake.tlsStatus = st; return fake }
+        let client = try EngineSetup.create(EngineSetup.configuration(nullAudio: true)) { cfg, st, _ in seen.append((cfg, st)); fake.tlsStatus = st; return fake }
         XCTAssertEqual(seen.count, 1)
         XCTAssertTrue(seen[0].0.enableTLS); XCTAssertEqual(seen[0].0.tlsTrustMode, .system); XCTAssertFalse(seen[0].0.tlsInsecureSkipVerify)
         XCTAssertEqual(client.tlsStatus, .available)
@@ -211,7 +293,7 @@ final class StoreTests: XCTestCase {
         var seen: [EngineConfiguration] = []
         let fake = FakeEngine()
         let reason = "no usable system trust anchors"
-        let client = try EngineSetup.create(EngineSetup.configuration(nullAudio: true, testTrustFile: "/tmp/ca.pem")) { cfg, st in
+        let client = try EngineSetup.create(EngineSetup.configuration(nullAudio: true, testTrustFile: "/tmp/ca.pem")) { cfg, st, _ in
             seen.append(cfg)
             if cfg.enableTLS { throw DringgError(rawStatus: 2, code: .invalidState, message: reason) }
             fake.tlsStatus = st
@@ -225,11 +307,11 @@ final class StoreTests: XCTestCase {
     }
 
     func testEngineSetupDoesNotMaskOtherFailuresAndRethrowsAlreadyExists() {
-        XCTAssertThrowsError(try EngineSetup.create(EngineSetup.configuration()) { cfg, _ in
+        XCTAssertThrowsError(try EngineSetup.create(EngineSetup.configuration()) { cfg, _, _ in
             throw DringgError(rawStatus: 4, code: .alreadyExists, message: "engine already exists")
         }) { XCTAssertEqual(($0 as? DringgError)?.code, .alreadyExists) }
         var calls = 0
-        XCTAssertThrowsError(try EngineSetup.create(EngineSetup.configuration()) { _, _ in
+        XCTAssertThrowsError(try EngineSetup.create(EngineSetup.configuration()) { _, _, _ in
             calls += 1; throw DringgError(rawStatus: 7, code: .media, message: "audio broken")
         }) { XCTAssertEqual(($0 as? DringgError)?.message, "audio broken") }
         XCTAssertEqual(calls, 2, "TLS attempt, then the fallback attempt whose error is reported")

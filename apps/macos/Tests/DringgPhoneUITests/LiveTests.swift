@@ -74,7 +74,7 @@ final class LiveTests: XCTestCase {
         XCTAssertNil(err, "saveAccount: \(String(describing: err))")
         XCTAssertEqual(try secrets.password(for: settings.id), password, "password went to the secret store")
         XCTAssertFalse(String(reflecting: store.state).contains(password))
-        guard let acc = store.state.profiles.first?.engineID else { return XCTFail("no engine id") }
+        guard let acc = store.state.profiles.first?.engineID else { XCTFail("no engine id"); await store.shutdown(); return }
 
         let registered = await waitUntil(10) { store.accounts[acc]?.registration == .registered }
         XCTAssertTrue(registered, "registration: \(String(describing: store.accounts[acc]))")
@@ -222,8 +222,8 @@ final class LiveTests: XCTestCase {
         }
         XCTAssertTrue(secondFocused, "first: \(String(describing: store.calls[first])) second: \(String(describing: store.calls[second])) focus: \(String(describing: store.state.audioFocus))")
         var rows = CallListPresentation.rows(store.state)
-        XCTAssertEqual(rows.first { $0.id == first }?.actions, [.switchTo, .hangUp])
-        XCTAssertEqual(rows.first { $0.id == second }?.actions, [.hold, .hangUp])
+        XCTAssertEqual(rows.first { $0.id == first }?.actions, [.switchTo, .transfer, .hangUp])
+        XCTAssertEqual(rows.first { $0.id == second }?.actions, [.hold, .transfer, .hangUp])
         XCTAssertEqual(store.dtmfTarget, second)
 
         await store.switchTo(first)
@@ -232,7 +232,7 @@ final class LiveTests: XCTestCase {
         }
         XCTAssertTrue(swapped, "first: \(String(describing: store.calls[first])) second: \(String(describing: store.calls[second]))")
         rows = CallListPresentation.rows(store.state)
-        XCTAssertEqual(rows.first { $0.id == second }?.actions, [.switchTo, .hangUp])
+        XCTAssertEqual(rows.first { $0.id == second }?.actions, [.switchTo, .transfer, .hangUp])
 
         await store.hangUp(first)   // the focused call ends
         let firstEnded = await waitUntil(15) { store.calls[first]?.isEnded == true }
@@ -248,6 +248,107 @@ final class LiveTests: XCTestCase {
         XCTAssertTrue(store.state.liveCalls.isEmpty)
         XCTAssertNil(store.lastError, "\(String(describing: store.lastError))")
         await store.shutdown()
+    }
+
+    /// MAC-010 end to end, account 1003 over TLS with the private test CA and a temporary database: the account
+    /// is stored by the core under the same uuid, a call to 600 lands in the History view-model as an answered
+    /// outgoing SRTP row, a call back works, a blind transfer on the echo call fails (Asterisk refuses it) and leaves
+    /// the call active with a retryable message, and a new store on the same database restores the account.
+    func testCoreDatabaseHistoryTransferAndRelaunch() async throws {
+        let (_, password) = try liveEnv()
+        let ca = try testCAPath()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dringg-live-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbPath = dir.appendingPathComponent("dringg.sqlite").path
+        let secrets = InMemorySecretStore()
+        func makeStore() -> AppStore {
+            AppStore(factory: EngineSetup.factory(EngineSetup.configuration(nullAudio: true, testTrustFile: ca, databasePath: dbPath)), secrets: secrets)
+        }
+
+        // 1. add the account through the store: the core holds it under the same uuid, the Keychain (here in memory) the password
+        let store = makeStore()
+        await store.start()
+        XCTAssertEqual(store.persistence, .enabled(path: dbPath))
+        let settings = StoredAccount(username: "1003", domain: "localhost:5061", transport: .tls, srtp: .mandatory, hasPassword: true)
+        let saveErr = await store.saveAccount(settings, password: password)
+        XCTAssertNil(saveErr, "\(String(describing: saveErr))")
+        let saved = try await store.performResult("saved", { try $0.savedAccounts() }).get()
+        XCTAssertEqual(saved.map(\.uuid), [settings.id])
+        XCTAssertEqual(saved.first?.username, "1003"); XCTAssertEqual(saved.first?.transport, .tls); XCTAssertEqual(saved.first?.srtp, .mandatory)
+        guard let acc = store.state.profiles.first?.engineID else { XCTFail("no engine id"); await store.shutdown(); return }
+        let registered = await waitUntil(15) { store.accounts[acc]?.registration == .registered }
+        XCTAssertTrue(registered, "registration: \(String(describing: store.accounts[acc]))")
+
+        // 2. call 600 for about 1.5 s: one answered outgoing SRTP row
+        let history = HistoryModel(store: store)
+        store.onStateChange = { old, new in history.stateDidChange(old: old, new: new) }
+        await history.reload()
+        XCTAssertTrue(history.entries.isEmpty)
+        guard let first = await store.call(account: acc, to: "600") else { XCTFail("call: \(String(describing: store.lastError))"); await store.shutdown(); return }
+        let up = await waitUntil(15) { store.calls[first]?.state == .active && store.calls[first]?.mediaState == .active }
+        XCTAssertTrue(up, "\(String(describing: store.calls[first]))")
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        await store.hangUp(first)
+        let oneRow = await waitUntil(15) { history.entries.count == 1 }
+        XCTAssertTrue(oneRow, "the history model reloads on historyChanged: \(history.entries.count) rows")
+        let e = try XCTUnwrap(history.entries.first)
+        XCTAssertEqual(e.direction, .outgoing); XCTAssertTrue(e.answered); XCTAssertFalse(e.missed); XCTAssertTrue(e.srtp)
+        XCTAssertEqual(e.accountUUID, settings.id, "the row links to the saved account")
+        XCTAssertGreaterThan(e.duration, 0.5)
+        let row = try XCTUnwrap(history.rows.first)
+        XCTAssertEqual(row.label, "Outgoing"); XCTAssertTrue(row.srtp); XCTAssertNotNil(row.durationText)
+        XCTAssertFalse(row.isMissed)
+        XCTAssertNil(history.error)
+
+        // 3. call back from the history entry (the entry's account, its recorded URI)
+        var placed = 0
+        history.onCallPlaced = { placed += 1 }
+        await history.callBack(e)
+        XCTAssertNil(history.error, "call back: \(String(describing: history.error)) uri=\(e.remoteURI)")
+        XCTAssertEqual(placed, 1)
+        _ = await waitUntil(5) { !store.state.liveCalls.isEmpty }
+        let second = store.state.liveCalls.last?.id
+        let backUp = await waitUntil(15) { second.flatMap { store.calls[$0] }.map { $0.state == .active && $0.mediaState == .active } ?? false }
+        XCTAssertTrue(backUp, "the call back connects: \(String(describing: second.flatMap { store.calls[$0] }))")
+
+        // 4. blind transfer on the echo call: Asterisk refuses, the call stays active, the card says so, retry is possible
+        guard let call = second else { XCTFail("no call"); await store.shutdown(); return }
+        let sheet = TransferSheetModel(store: store, callID: call, remoteName: "600")
+        sheet.destination = "602"
+        let sent = await sheet.submit()
+        XCTAssertTrue(sent, "REFER accepted for sending: \(String(describing: sheet.error))")
+        let failed = await waitUntil(15) { store.calls[call]?.transfer?.phase == .failed }
+        XCTAssertTrue(failed, "transfer: \(String(describing: store.calls[call]?.transfer))")
+        let card = CallCardPresentation.make(store.calls[call]!, accountTitle: nil)
+        XCTAssertEqual(card.transfer?.kind, .failed)
+        XCTAssertTrue(card.transfer?.text.hasPrefix("Transfer failed") == true, "\(String(describing: card.transfer?.text))")
+        print("LIVE TRANSFER FAILURE TEXT: \(card.transfer?.text ?? "<none>")")
+        XCTAssertEqual(store.calls[call]?.state, .active, "the call is unchanged")
+        XCTAssertTrue(card.transferEnabled, "retry is possible")
+        store.dismissTransferFailure(call)
+        XCTAssertNil(CallCardPresentation.make(store.calls[call]!, accountTitle: nil).transfer)
+        await store.hangUp(call)
+        let twoRows = await waitUntil(15) { history.entries.count == 2 }
+        XCTAssertTrue(twoRows)
+        XCTAssertNil(store.lastError, "\(String(describing: store.lastError))")
+        await store.shutdown()
+
+        // 5. relaunch-equivalent: a new store on the same database restores the account from the core
+        let again = makeStore()
+        await again.start()
+        XCTAssertEqual(again.state.profiles.map(\.id), [settings.id])
+        XCTAssertEqual(again.state.profiles.first?.settings.hasPassword, true)
+        let again2 = try XCTUnwrap(again.state.profiles.first?.engineID)
+        let reg = await waitUntil(15) { again.accounts[again2]?.registration == .registered }
+        XCTAssertTrue(reg, "registration after relaunch: \(String(describing: again.accounts[again2]))")
+        let h2 = HistoryModel(store: again)
+        await h2.reload()
+        XCTAssertEqual(h2.entries.count, 2, "history survives the relaunch")
+        // Clean the temporary account and history (the temp directory is removed anyway).
+        await h2.clear()
+        XCTAssertTrue(h2.entries.isEmpty)
+        await again.shutdown()
     }
 
     private func waitUntil(_ timeout: TimeInterval, _ cond: @escaping @MainActor () -> Bool) async -> Bool {

@@ -5,6 +5,7 @@ import SwiftUI
 struct GeneralPane: View {
     @Bindable var preferences: AppPreferences
     let notifier: CallNotifier?
+    let store: AppStore
 
     static let notificationSettingsURL = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!
 
@@ -20,6 +21,10 @@ struct GeneralPane: View {
             Section("Menu bar") {
                 Toggle("Show menu-bar item", isOn: $preferences.showMenuBarItem)
                 Toggle("Keep running in the menu bar when the window is closed", isOn: $preferences.keepRunningInMenuBar)
+            }
+            Section("Data") {
+                LabeledContent("Database") { Text(Self.databaseStatus(store.persistence)).foregroundStyle(.secondary) }
+                ForEach(store.storageIssues) { issue in storageIssueView(issue) }
             }
             Section("Notifications") {
                 LabeledContent("Status") {
@@ -37,6 +42,29 @@ struct GeneralPane: View {
         .scrollDisabled(true)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Saved accounts and call history live in the core database; this says whether it is in use.
+    static func databaseStatus(_ p: PersistenceStatus) -> String {
+        switch p {
+        case .unknown: "Starting\u{2026}"
+        case .disabled: "Off (not configured)"
+        case .enabled: "On"
+        case .unavailable: "Could not be opened"
+        }
+    }
+
+    @ViewBuilder private func storageIssueView(_ issue: AccountStorageIssue) -> some View {
+        VStack(alignment: .leading, spacing: DGSpace.s1) {
+            Label(issue.title, systemImage: "exclamationmark.triangle.fill").dgText(.label).foregroundStyle(Color.dg.stateError)
+            Text(issue.detail).dgText(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let path = issue.path {
+                Text(path).dgText(.caption).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(2).truncationMode(.middle)
+                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                    .accessibilityLabel("Reveal \(URL(fileURLWithPath: path).lastPathComponent) in Finder")
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private var notificationStatus: String {

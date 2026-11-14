@@ -10,7 +10,7 @@ struct SettingsView: View {
 
     var body: some View {
         TabView(selection: $model.selected) {
-            GeneralPane(preferences: preferences, notifier: notifier)
+            GeneralPane(preferences: preferences, notifier: notifier, store: store)
                 .tabItem { Label(SettingsPane.general.title, systemImage: SettingsPane.general.symbol) }
                 .tag(SettingsPane.general)
             AccountsPane(store: store)

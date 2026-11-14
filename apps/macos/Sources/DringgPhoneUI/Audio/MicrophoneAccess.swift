@@ -1,8 +1,9 @@
 import AVFoundation
 import Foundation
 
-/// Microphone permission as macOS reports it. Only the status is read: the app never asks proactively. macOS
-/// shows its own prompt on first audio capture; a call proceeds either way.
+/// Microphone permission as macOS reports it. The status is read for the notice; the app asks exactly once, right
+/// before the first call is placed or answered (`AppStore.promptForMicrophoneIfNeeded`, a workaround for core
+/// backlog item CORE-038), and the call proceeds either way.
 public enum MicrophoneAccess: Sendable, Equatable {
     case authorized, denied, restricted, notDetermined
 
@@ -23,6 +24,16 @@ public enum MicrophoneAccess: Sendable, Equatable {
 
 public protocol MicrophonePermissionChecking: Sendable {
     func current() -> MicrophoneAccess
+    /// Shows the macOS microphone prompt and returns the answer. Only called while `current()` is `.notDetermined`.
+    func requestAccess() async -> Bool
+}
+
+/// Never asks and always reports "authorized": the store's default (tests, previews). The app wires
+/// `SystemMicrophonePermission`; asking for the microphone in a test process would abort it.
+public struct NoMicrophonePrompt: MicrophonePermissionChecking {
+    public init() {}
+    public func current() -> MicrophoneAccess { .authorized }
+    public func requestAccess() async -> Bool { true }
 }
 
 public struct SystemMicrophonePermission: MicrophonePermissionChecking {
@@ -36,4 +47,5 @@ public struct SystemMicrophonePermission: MicrophonePermissionChecking {
         @unknown default: .notDetermined
         }
     }
+    public func requestAccess() async -> Bool { await AVCaptureDevice.requestAccess(for: .audio) }
 }

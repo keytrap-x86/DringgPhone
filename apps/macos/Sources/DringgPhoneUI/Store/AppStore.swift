@@ -5,8 +5,8 @@ import os
 
 /// Single source of truth for the UI. Owns the engine client, folds `engine.events` into `state`
 /// and exposes user intents. No SIP logic. Passwords live only in the `SecretStore` and are passed through
-/// to the engine; they are never retained in `state`. Non-secret account settings are persisted through the
-/// optional `AccountRepository` (interim until CORE-021).
+/// to the engine; they are never retained in `state`. Non-secret account settings live in the core database
+/// (ADR 0004, `SavedAccount`); the interim `accounts.json` is only migrated (see `AccountStorageLoader`).
 @MainActor
 @Observable
 public final class AppStore {
@@ -15,7 +15,13 @@ public final class AppStore {
     private let factory: EngineFactory
     private let clock: @Sendable () -> Date
     private let secrets: any SecretStore
-    private let repository: AccountRepository?
+    private let legacy: LegacyMigration?
+    private let microphone: any MicrophonePermissionChecking
+    /// Whether the engine runs with the core database, and why not when it does not.
+    public private(set) var persistence: PersistenceStatus = .unknown
+    /// How this session stores the account list, and what went wrong with it (shown in Settings > General).
+    public private(set) var accountStorageMode: AccountStorageMode = .sessionOnly
+    public private(set) var storageIssues: [AccountStorageIssue] = []
     /// What the created engine reported about TLS (system trust) or why it runs without it. Never inferred from the UI.
     public private(set) var tlsStatus: TLSStatus = .unknown
     public var tlsAvailable: Bool { tlsStatus.isAvailable }
@@ -29,17 +35,22 @@ public final class AppStore {
     }
     @ObservationIgnored private var client: (any EngineClient)?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
+    @ObservationIgnored private var micPrompt: Task<Void, Never>?
+    @ObservationIgnored private var answering: Set<CallID> = []
     @ObservationIgnored private var started = false
     @ObservationIgnored private var shutDown = false
     @ObservationIgnored private static let log = Logger(subsystem: AppIdentity.current.logSubsystem, category: "store")
 
-    /// `repository` nil = accounts are not persisted (tests, previews).
+    /// `legacy` is the old `accounts.json` to migrate into the core database (nil = none). `microphone` is asked for
+    /// access before the first call; the default never asks (tests); the app passes `SystemMicrophonePermission`.
     public init(factory: @escaping EngineFactory, clock: @escaping @Sendable () -> Date = { Date() },
-                secrets: any SecretStore = InMemorySecretStore(), repository: AccountRepository? = nil) {
+                secrets: any SecretStore = InMemorySecretStore(), legacy: LegacyMigration? = nil,
+                microphone: any MicrophonePermissionChecking = NoMicrophonePrompt()) {
         self.factory = factory
         self.clock = clock
         self.secrets = secrets
-        self.repository = repository
+        self.legacy = legacy
+        self.microphone = microphone
     }
 
     // MARK: derived state for views
@@ -68,8 +79,9 @@ public final class AppStore {
             }
             client = c
             tlsStatus = c.tlsStatus
+            persistence = c.persistenceStatus
             state.engine = .running
-            Self.log.info("engine started, \(c.tlsStatus.logDescription, privacy: .public)")
+            Self.log.info("engine started, \(c.tlsStatus.logDescription, privacy: .public), \(c.persistenceStatus.logDescription, privacy: .public)")
             onEngineStarted?()
             eventTask = Task { @MainActor [weak self] in
                 for await event in c.events {
@@ -120,6 +132,9 @@ public final class AppStore {
         onStateChange?(old, state)
     }
 
+    /// Called on the main actor after the user answered the macOS microphone prompt (the notice re-reads the status).
+    @ObservationIgnored public var onMicrophonePrompted: (@MainActor () -> Void)?
+
     public func dismissError() { state.lastError = nil }
     public func dismissCall(_ id: CallID) { state.dismissCall(id) }
 
@@ -165,19 +180,52 @@ public final class AppStore {
 
     /// Places a call and returns the core's error for inline display instead of the global banner.
     public func placeCall(account: AccountID, to destination: String) async -> Result<CallID, PresentableError> {
-        await performResult("Place call", { try $0.makeCall(account: account, to: destination) })
+        await promptForMicrophoneIfNeeded()
+        return await performResult("Place call", { try $0.makeCall(account: account, to: destination) })
     }
 
     @discardableResult
     public func call(account: AccountID, to destination: String) async -> CallID? {
+        await promptForMicrophoneIfNeeded()
         // The creating call may be preceded by events; `reduce` creates the entry from them.
-        await perform("Place call", { try $0.makeCall(account: account, to: destination) })
+        return await perform("Place call", { try $0.makeCall(account: account, to: destination) })
     }
 
     public func answer(_ id: CallID) async {
+        // A second answer (button and notification, double click) while the microphone prompt is up is ignored.
+        guard answering.insert(id).inserted else { return }
+        defer { answering.remove(id) }
         state.markUserHandled(id)
+        await promptForMicrophoneIfNeeded()
+        // The caller may have hung up, or the user declined, while the prompt was showing.
+        if let c = state.calls[id], c.state != .incoming { return }
         _ = await perform("Answer", { try $0.answer(id) })
     }
+
+    /// WORKAROUND for core backlog item CORE-038: with a real sound device the engine thread blocks while macOS shows
+    /// the microphone prompt during the first call. Asking first, while nothing is blocked, lets the prompt appear and
+    /// be answered; the call then proceeds whatever the answer was (a denial shows the "Microphone access is off"
+    /// notice). Concurrent callers wait for the same prompt. Remove when CORE-038 is fixed.
+    func promptForMicrophoneIfNeeded() async {
+        if let pending = micPrompt { await pending.value; return }
+        guard microphone.current() == .notDetermined else { return }
+        let mic = microphone
+        let task = Task { @MainActor [weak self] in
+            _ = await mic.requestAccess()
+            self?.onMicrophonePrompted?()
+        }
+        micPrompt = task
+        await task.value
+        micPrompt = nil
+    }
+
+    /// Starts a blind transfer of `call` to `destination`. The core validates the destination; its error is returned
+    /// for inline display. Progress arrives as `Event.callTransfer` and is folded into `CallInfo.transfer`.
+    public func transfer(_ call: CallID, to destination: String) async -> Result<Void, PresentableError> {
+        await performResult("Transfer", { try $0.transfer(call, to: destination) })
+    }
+
+    public func dismissTransferFailure(_ id: CallID) { state.dismissTransferFailure(id) }
     public func hangUp(_ id: CallID) async {
         state.markUserHandled(id)   // declining a ringing call is not "missed"
         _ = await perform("Hang up", { try $0.hangUp(id) })
@@ -215,7 +263,7 @@ public final class AppStore {
     }
 }
 
-// MARK: saved accounts (MAC-004)
+// MARK: saved accounts (MAC-004, core database since MAC-010)
 
 extension AppStore {
     private func offMain<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async -> Result<T, Error> {
@@ -226,43 +274,73 @@ extension AppStore {
         await performResult("Add account", { try $0.addAccount(cfg) })
     }
 
-    private func persist() -> PresentableError? {
-        guard let repository else { return nil }
-        let all = state.profiles.map(\.settings)
-        do { try repository.save(all); return nil } catch {
-            return PresentableError(title: "Save accounts failed", detail: "The account list could not be written: \(error.localizedDescription)")
-        }
-    }
-
     private func keychainError(_ action: String, _ error: Error) -> PresentableError {
         PresentableError(title: "\(action) failed", detail: String(describing: error))
     }
 
-    /// Reads saved settings, fetches each password from the secret store and hands the account to the engine.
-    /// A missing/unreadable password leaves the account visible as "password required"; nothing fails silently.
+    private static let readOnlyError = PresentableError(
+        title: "Accounts are read-only",
+        detail: "The database could not be opened, so accounts cannot be added, changed or removed in this session. See Settings > General.")
+
+    /// Writes one account's settings to the core database (no-op without a database). Never writes a password.
+    private func persistSave(_ s: StoredAccount) async -> PresentableError? {
+        guard accountStorageMode == .core else { return nil }
+        let saved = s.saved()
+        if case .failure(let e) = await performResult("Save account", { try $0.saveAccount(saved) }) {
+            return PresentableError(title: "Save account failed", detail: "The account could not be written to the database: \(e.detail)")
+        }
+        return nil
+    }
+
+    private func persistDelete(_ id: UUID) async -> PresentableError? {
+        guard accountStorageMode == .core else { return nil }
+        switch await performResult("Delete account", { try $0.deleteSavedAccount(id) }) {
+        case .success: return nil
+        case .failure(let e) where e.code == .notFound: return nil   // never reached the database (failed migration)
+        case .failure(let e):
+            return PresentableError(title: "Delete account failed", detail: "The account could not be removed from the database: \(e.detail)")
+        }
+    }
+
+    /// Reads the saved accounts from the core database (migrating `accounts.json` once), fetches each password from
+    /// the secret store and hands the account to the engine. A missing/unreadable password leaves the account visible
+    /// as "password required"; nothing fails silently.
     func restoreAccounts() async {
-        guard let repository else { return }
-        let stored: [StoredAccount]
-        switch await offMain({ try repository.load() }) {
-        case .success(let a): stored = a
+        guard let c = client else { return }
+        let legacy = self.legacy
+        let load: AccountLoad
+        switch await offMain({ AccountStorageLoader.load(client: c, legacy: legacy) }) {
+        case .success(let l): load = l
         case .failure(let e):
             state.lastError = PresentableError(title: "Load accounts failed", detail: String(describing: e))
             return
         }
+        accountStorageMode = load.mode
+        storageIssues = load.issues
+        for issue in load.issues { Self.log.error("account storage: \(issue.title, privacy: .public)") }
         let secrets = self.secrets
-        for s in stored {
+        for var s in load.accounts {
+            let hint = load.passwordHints[s.id]   // nil: not known, ask the Keychain
+            let accountID = s.id
             var password: String?
-            if s.hasPassword {
-                switch await offMain({ try secrets.password(for: s.id) }) {
-                case .success(let p?): password = p
+            if hint != false {
+                switch await offMain({ try secrets.password(for: accountID) }) {
+                case .success(let p?): password = p; s.hasPassword = true
                 case .success(nil):
-                    state.profileUpserted(AccountProfile(settings: s, passwordRequired: true))
-                    continue
+                    if hint == true {
+                        s.hasPassword = true
+                        state.profileUpserted(AccountProfile(settings: s, passwordRequired: true))
+                        continue
+                    }
+                    s.hasPassword = false
                 case .failure(let e):
                     state.lastError = keychainError("Read saved password", e)
+                    s.hasPassword = true
                     state.profileUpserted(AccountProfile(settings: s, passwordRequired: true))
                     continue
                 }
+            } else {
+                s.hasPassword = false
             }
             switch await engineAdd(s.configuration(password: password)) {
             case .success(let id): state.profileUpserted(AccountProfile(settings: s, engineID: id))
@@ -276,10 +354,12 @@ extension AppStore {
     /// The engine has no "update account", so an edit removes and re-adds the engine account.
     public func saveAccount(_ settings: StoredAccount, password: String?) async -> PresentableError? {
         guard client != nil else { return PresentableError(title: "Save account failed", detail: "The phone engine is not running.") }
+        guard accountStorageMode != .legacyReadOnly else { return Self.readOnlyError }
         let existing = state.profiles.first { $0.id == settings.id }
         let secrets = self.secrets
         let id = settings.id
         var s = settings
+        s.sortOrder = existing?.settings.sortOrder ?? ((state.profiles.map(\.settings.sortOrder).max()).map { $0 + 1 } ?? 0)
         var pw: String? = (password?.isEmpty == false) ? password : nil
         let newPassword = pw != nil
         if pw == nil, existing?.settings.hasPassword == true {
@@ -327,7 +407,7 @@ extension AppStore {
         }
         state.accountAdded(newID, config: AccountSummary(s.configuration(password: nil)))
         state.profileUpserted(AccountProfile(settings: s, engineID: newID))
-        return persist()
+        return await persistSave(s)
     }
 
     /// Enable = register, disable = unregister. Persists the flag.
@@ -341,13 +421,14 @@ extension AppStore {
         }
         var np = p; np.settings.enabled = enabled
         state.profileUpserted(np)
-        return persist()
+        return await persistSave(np.settings)   // session-only (no write) when the database is unavailable
     }
 
     /// Deletes the account, its engine account and its secret-store item. Aborts without changes if the secret
     /// cannot be deleted, so no orphaned password is left behind unnoticed.
     public func deleteAccount(_ profileID: UUID) async -> PresentableError? {
         guard let p = state.profiles.first(where: { $0.id == profileID }) else { return nil }
+        guard accountStorageMode != .legacyReadOnly else { return Self.readOnlyError }
         let secrets = self.secrets
         if case .failure(let e) = await offMain({ try secrets.deletePassword(for: profileID) }) {
             return keychainError("Delete saved password", e)
@@ -360,7 +441,7 @@ extension AppStore {
             state.accountRemoved(eid)
         }
         state.profileRemoved(profileID)
-        return persist()
+        return await persistDelete(profileID)
     }
 }
 

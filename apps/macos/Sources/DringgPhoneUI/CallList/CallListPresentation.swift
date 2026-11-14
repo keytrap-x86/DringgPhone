@@ -1,9 +1,9 @@
 import DringgKit
 import Foundation
 
-/// Per-row actions of the multi-call list (MAC-007). Only operations the core supports exist: there is no
-/// transfer and no conference/merge.
-public enum CallRowAction: Hashable, Sendable { case answer, decline, switchTo, hold, hangUp, dismiss }
+/// Per-row actions of the multi-call list (MAC-007, MAC-010). Only operations the core supports exist: blind transfer
+/// yes; attended transfer, transfer to another call and conference/merge do not exist.
+public enum CallRowAction: Hashable, Sendable { case answer, decline, switchTo, hold, transfer, hangUp, dismiss }
 
 /// One call as the Calls tab shows it. Pure mapping from `AppState` (tested).
 public struct CallRowPresentation: Equatable, Sendable, Identifiable {
@@ -17,6 +17,10 @@ public struct CallRowPresentation: Equatable, Sendable, Identifiable {
     public let prominent: CallRowAction?
     /// This call is connected to the speaker and microphone.
     public let onSpeaker: Bool
+    /// Progress of a blind transfer, if one was started.
+    public let transfer: TransferPresentation?
+    /// The Transfer action is present and no transfer of this call is in flight.
+    public let transferEnabled: Bool
 }
 
 public enum CallListPresentation {
@@ -31,16 +35,19 @@ public enum CallListPresentation {
                 : (actions.contains(.switchTo) && nothingOnSpeaker ? .switchTo : nil)
             return CallRowPresentation(id: c.id, remoteName: RemoteParty.name(from: c.remoteURI),
                                        state: state(for: c, audioFocus: s.audioFocus), showsDuration: showsDuration(c),
-                                       actions: actions, prominent: prominent, onSpeaker: onSpeaker)
+                                       actions: actions, prominent: prominent, onSpeaker: onSpeaker,
+                                       transfer: TransferPresentation.make(c.transfer),
+                                       transferEnabled: actions.contains(.transfer) && TransferPresentation.canStart(c.transfer))
         }
     }
 
     /// Row actions per call, given which call holds the audio focus.
     ///
     /// - incoming (call waiting): Answer, Decline. Answering holds the others (core policy), nothing is held beforehand.
-    /// - active, media ACTIVE and focused: Hold, Hang up.
-    /// - active, media ACTIVE, not focused (automatic hold refused): Switch, Hold, Hang up.
-    /// - local hold: Switch, Hang up. Held by the remote: Switch unless it is the focused call.
+    /// - active, media ACTIVE and focused: Hold, Transfer, Hang up.
+    /// - active, media ACTIVE, not focused (automatic hold refused): Switch, Hold, Transfer, Hang up.
+    /// - local hold: Switch, Transfer, Hang up. Held by the remote: Switch unless it is the focused call.
+    /// - Transfer (blind, REFER) is offered on every ACTIVE call, focused or held; the core refuses other states.
     /// - dialling, ringing, connecting, media without audio: Hang up. Ended: Dismiss.
     public static func actions(for c: CallInfo, audioFocus: CallID?) -> [CallRowAction] {
         let focused = audioFocus == c.id
@@ -50,10 +57,10 @@ public enum CallListPresentation {
         case .dialing, .ringing, .connecting: return [.hangUp]
         case .active:
             switch c.mediaState {
-            case .active: return focused ? [.hold, .hangUp] : [.switchTo, .hold, .hangUp]
-            case .localHold: return [.switchTo, .hangUp]
-            case .remoteHold: return focused ? [.hangUp] : [.switchTo, .hangUp]
-            default: return [.hangUp]
+            case .active: return focused ? [.hold, .transfer, .hangUp] : [.switchTo, .hold, .transfer, .hangUp]
+            case .localHold: return [.switchTo, .transfer, .hangUp]
+            case .remoteHold: return focused ? [.transfer, .hangUp] : [.switchTo, .transfer, .hangUp]
+            default: return [.transfer, .hangUp]
             }
         case .idle, .unknown: return []
         }

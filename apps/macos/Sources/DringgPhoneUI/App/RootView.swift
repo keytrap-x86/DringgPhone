@@ -8,14 +8,15 @@ struct RootView: View {
     let store: AppStore
     let navigation: AppNavigation
     let audio: AudioDeviceModel
+    let history: HistoryModel
     let windows: WindowPresenter?
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @State private var dialModel: DialPadModel
 
-    init(store: AppStore, navigation: AppNavigation, audio: AudioDeviceModel, windows: WindowPresenter?) {
+    init(store: AppStore, navigation: AppNavigation, audio: AudioDeviceModel, history: HistoryModel, windows: WindowPresenter?) {
         self.store = store; self.navigation = navigation
-        self.audio = audio; self.windows = windows
+        self.audio = audio; self.history = history; self.windows = windows
         _dialModel = State(initialValue: DialPadModel(store: store))
     }
 
@@ -34,6 +35,7 @@ struct RootView: View {
                 switch navigation.tab {
                 case .dial: DialView(store: store, model: dialModel, navigation: navigation)
                 case .calls: CallsView(store: store, audio: audio)
+                case .history: HistoryView(store: store, model: history)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -60,6 +62,7 @@ struct RootView: View {
         }
         .task { await store.start() }
         .onAppear {
+            history.onCallPlaced = { navigation.tab = .calls }
             windows?.openMainWindow = { openWindow(id: "main") }
             SettingsModel.registeredOpenAction = { openSettings() }
             acknowledgeMissedCalls()

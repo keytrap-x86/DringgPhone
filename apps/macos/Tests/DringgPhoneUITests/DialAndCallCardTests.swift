@@ -235,17 +235,20 @@ final class CallCardPresentationTests: XCTestCase {
         let conn = p(call(.connecting))
         XCTAssertEqual(conn.actions, [.hangUp]); XCTAssertTrue(conn.showsDuration); XCTAssertEqual(conn.security, .hidden)
         let act = p(call(.active, media: .active, srtp: true, codec: "PCMU", start: t0))
-        XCTAssertEqual(act.actions, [.mute, .hold, .keypad, .hangUp]); XCTAssertTrue(act.showsDuration)
+        XCTAssertEqual(act.actions, [.mute, .hold, .transfer, .keypad, .hangUp]); XCTAssertTrue(act.showsDuration)
         XCTAssertEqual(act.codec, "PCMU"); XCTAssertEqual(act.state.text, "Connected"); XCTAssertEqual(act.accountTitle, "Acc")
         XCTAssertEqual(p(call(.active, media: .active, muted: true)).state.text, "Muted")
         XCTAssertTrue(p(call(.active, media: .active, muted: true)).muted)
         let lh = p(call(.active, media: .localHold, held: true))
-        XCTAssertEqual(lh.actions, [.hold, .hangUp]); XCTAssertTrue(lh.holdIsResume); XCTAssertEqual(lh.state.text, "On hold")
+        XCTAssertEqual(lh.actions, [.hold, .transfer, .hangUp]); XCTAssertTrue(lh.holdIsResume); XCTAssertEqual(lh.state.text, "On hold")
         let rh = p(call(.active, media: .remoteHold))
-        XCTAssertEqual(rh.actions, [.hold, .hangUp]); XCTAssertFalse(rh.holdIsResume); XCTAssertEqual(rh.state.text, "Held by remote")
+        XCTAssertEqual(rh.actions, [.hold, .transfer, .hangUp]); XCTAssertFalse(rh.holdIsResume); XCTAssertEqual(rh.state.text, "Held by remote")
         let err = p(call(.active, media: .error))
-        XCTAssertEqual(err.actions, [.hold, .hangUp]); XCTAssertEqual(err.state.text, "No audio")
+        XCTAssertEqual(err.actions, [.hold, .transfer, .hangUp]); XCTAssertEqual(err.state.text, "No audio")
         XCTAssertTrue(p(call(.active, media: .none)).actions.contains(.mute), "active before the first media event")
+        for st in [CallState.dialing, .ringing, .incoming, .connecting, .ended] {
+            XCTAssertFalse(p(call(st)).actions.contains(.transfer), "blind transfer needs an ACTIVE call: \(st)")
+        }
     }
 
     func testSecurityIndicatorNeverImpliesSecurityWithoutSRTP() {

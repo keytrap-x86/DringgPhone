@@ -68,7 +68,7 @@ final class MultiCallReducerTests: XCTestCase {
         XCTAssertFalse(s.hasCallOnSpeaker)
         let rows = CallListPresentation.rows(s)
         let ra = rows.first { $0.id == a }!
-        XCTAssertEqual(ra.actions, [.switchTo, .hangUp])
+        XCTAssertEqual(ra.actions, [.switchTo, .transfer, .hangUp])
         XCTAssertEqual(ra.prominent, .switchTo)
         XCTAssertNotNil(CallListPresentation.nothingOnSpeakerHint(s))
         XCTAssertNil(CallListPresentation.expandedCallID(s), "a held call stays a row so Switch is visible")
@@ -85,19 +85,20 @@ final class MultiCallReducerTests: XCTestCase {
         XCTAssertEqual(CallListPresentation.actions(for: info(.dialing, .none), audioFocus: nil), [.hangUp])
         XCTAssertEqual(CallListPresentation.actions(for: info(.ringing, .active), audioFocus: a), [.hangUp])
         XCTAssertEqual(CallListPresentation.actions(for: info(.connecting, .none), audioFocus: nil), [.hangUp])
-        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .active), audioFocus: a), [.hold, .hangUp])
-        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .active), audioFocus: b), [.switchTo, .hold, .hangUp])
-        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .active), audioFocus: nil), [.switchTo, .hold, .hangUp])
-        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .localHold), audioFocus: b), [.switchTo, .hangUp])
-        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .localHold), audioFocus: a), [.switchTo, .hangUp])
-        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .remoteHold), audioFocus: a), [.hangUp])
-        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .remoteHold), audioFocus: b), [.switchTo, .hangUp])
-        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .error), audioFocus: a), [.hangUp])
+        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .active), audioFocus: a), [.hold, .transfer, .hangUp])
+        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .active), audioFocus: b), [.switchTo, .hold, .transfer, .hangUp])
+        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .active), audioFocus: nil), [.switchTo, .hold, .transfer, .hangUp])
+        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .localHold), audioFocus: b), [.switchTo, .transfer, .hangUp])
+        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .localHold), audioFocus: a), [.switchTo, .transfer, .hangUp])
+        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .remoteHold), audioFocus: a), [.transfer, .hangUp])
+        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .remoteHold), audioFocus: b), [.switchTo, .transfer, .hangUp])
+        XCTAssertEqual(CallListPresentation.actions(for: info(.active, .error), audioFocus: a), [.transfer, .hangUp])
         XCTAssertEqual(CallListPresentation.actions(for: info(.ended, .none), audioFocus: nil), [.dismiss])
         for st in [CallState.incoming, .dialing, .ringing, .connecting, .active, .ended] {
             for m in [MediaState.none, .active, .localHold, .remoteHold, .error] {
                 let acts = CallListPresentation.actions(for: info(st, m), audioFocus: a)
-                XCTAssertFalse(acts.contains { "\($0)" == "transfer" || "\($0)" == "merge" }, "no transfer or merge exists")
+                XCTAssertFalse(acts.contains { "\($0)" == "merge" }, "no conference/merge exists")
+                XCTAssertEqual(acts.contains(.transfer), st == .active, "blind transfer only on ACTIVE calls: \(st) \(m)")
             }
         }
     }
@@ -107,7 +108,7 @@ final class MultiCallReducerTests: XCTestCase {
         let rows = CallListPresentation.rows(s)
         XCTAssertEqual(rows.first { $0.id == b }?.actions, [.answer, .decline])
         XCTAssertEqual(rows.first { $0.id == b }?.prominent, .answer)
-        XCTAssertEqual(rows.first { $0.id == a }?.actions, [.hold, .hangUp])
+        XCTAssertEqual(rows.first { $0.id == a }?.actions, [.hold, .transfer, .hangUp])
         XCTAssertNil(rows.first { $0.id == a }?.prominent)
         XCTAssertEqual(rows.first { $0.id == a }?.onSpeaker, true)
         XCTAssertEqual(CallListPresentation.expandedCallID(s), a)
@@ -118,7 +119,7 @@ final class MultiCallReducerTests: XCTestCase {
         let r = CallListPresentation.rows(s).first { $0.id == a }!
         XCTAssertEqual(r.state.text, "Active (not on speaker)")
         XCTAssertTrue(r.state.detail?.contains("silence") == true)
-        XCTAssertEqual(r.actions, [.switchTo, .hold, .hangUp])
+        XCTAssertEqual(r.actions, [.switchTo, .hold, .transfer, .hangUp])
     }
 
     func testDTMFTargetIsFocusedCallOnly() {

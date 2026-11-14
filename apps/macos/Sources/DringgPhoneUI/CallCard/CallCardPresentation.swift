@@ -29,7 +29,7 @@ public enum RemoteParty {
 
 /// The call-state table of spec section 8 as a pure mapping (tested).
 public struct CallCardPresentation: Equatable, Sendable {
-    public enum Action: Hashable, Sendable { case answer, decline, mute, hold, keypad, hangUp, dismiss }
+    public enum Action: Hashable, Sendable { case answer, decline, mute, hold, transfer, keypad, hangUp, dismiss }
     public enum Security: Equatable, Sendable { case hidden, encrypted, notEncrypted }
 
     public var remoteName: String
@@ -43,6 +43,10 @@ public struct CallCardPresentation: Equatable, Sendable {
     /// Hold button reads "Resume".
     public var holdIsResume: Bool
     public var muted: Bool
+    /// Progress of a blind transfer (nil when none was started or its failure was dismissed).
+    public var transfer: TransferPresentation?
+    /// Transfer is offered and no transfer of this call is in flight.
+    public var transferEnabled: Bool
     /// nil = stays until dismissed (failures and missed calls are never hidden by a timer).
     public var autoDismissAfter: TimeInterval?
 
@@ -66,10 +70,10 @@ public struct CallCardPresentation: Equatable, Sendable {
             // Before the first media event the core has not said anything about encryption: show nothing.
             if c.mediaState != .none { security = c.srtpActive ? .encrypted : .notEncrypted }
             switch c.mediaState {
-            case .localHold: actions = [.hold, .hangUp]
-            case .remoteHold: actions = [.hold, .hangUp]
-            case .error: actions = [.hold, .hangUp]
-            default: actions = [.mute, .hold, .keypad, .hangUp]
+            case .localHold: actions = [.hold, .transfer, .hangUp]
+            case .remoteHold: actions = [.hold, .transfer, .hangUp]
+            case .error: actions = [.hold, .transfer, .hangUp]
+            default: actions = [.mute, .hold, .transfer, .keypad, .hangUp]
             }
         case .ended:
             actions = [.dismiss]
@@ -83,7 +87,10 @@ public struct CallCardPresentation: Equatable, Sendable {
         return CallCardPresentation(
             remoteName: RemoteParty.name(from: c.remoteURI), remoteURI: c.remoteURI, accountTitle: accountTitle, state: st,
             showsDuration: duration, codec: codec, security: security, actions: actions,
-            holdIsResume: c.isLocallyHeld, muted: c.muteRequested, autoDismissAfter: autoDismiss)
+            holdIsResume: c.isLocallyHeld, muted: c.muteRequested,
+            transfer: TransferPresentation.make(c.transfer),
+            transferEnabled: actions.contains(.transfer) && TransferPresentation.canStart(c.transfer),
+            autoDismissAfter: autoDismiss)
     }
 
     public var securityText: String? {

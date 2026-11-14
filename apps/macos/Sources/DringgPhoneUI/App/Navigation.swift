@@ -2,10 +2,14 @@ import Observation
 
 /// Sections of the main window. Accounts, audio and app preferences live in the Settings window.
 public enum AppTab: String, CaseIterable, Sendable, Identifiable {
-    case dial, calls
+    case dial, calls, history
     public var id: String { rawValue }
-    var title: String { switch self { case .dial: "Dial"; case .calls: "Calls" } }
-    var symbol: String { switch self { case .dial: "circle.grid.3x3.fill"; case .calls: "phone.fill" } }
+    var title: String { switch self { case .dial: "Dial"; case .calls: "Calls"; case .history: "History" } }
+    /// The Go-menu shortcut: Cmd+1 Dial, Cmd+2 Calls, Cmd+3 History.
+    var shortcut: Character { switch self { case .dial: "1"; case .calls: "2"; case .history: "3" } }
+    var symbol: String {
+        switch self { case .dial: "circle.grid.3x3.fill"; case .calls: "phone.fill"; case .history: "clock.arrow.circlepath" }
+    }
 }
 
 @MainActor

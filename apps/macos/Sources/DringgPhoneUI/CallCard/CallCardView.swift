@@ -110,6 +110,7 @@ struct CallCardView: View {
     let accountTitle: String?
     let store: AppStore
     @State private var showKeypad = false
+    @State private var transferSheet: TransferSheetModel?
 
     var body: some View {
         let p = CallCardPresentation.make(call, accountTitle: accountTitle)
@@ -144,6 +145,10 @@ struct CallCardView: View {
                     .accessibilityLabel("Duration")
             }
 
+            if let t = p.transfer {
+                TransferStatusLine(transfer: t) { store.dismissTransferFailure(call.id) }
+            }
+
             if showKeypad && p.actions.contains(.keypad) {
                 PadGrid(onKey: { k in Task { await store.sendDTMF(String(k), for: call.id) } }, keyHeight: 36)
                     .frame(maxWidth: 260)
@@ -153,7 +158,7 @@ struct CallCardView: View {
                 Button("Dismiss") { store.dismissCall(call.id) }.buttonStyle(.dg(.secondary))
                     .accessibilityLabel("Dismiss")
             } else {
-                // Order per spec: mute, hold, (transfer: later), dial pad, (add call: later), hang up last.
+                // Order per spec: mute, hold, transfer, dial pad, (add call: not in the core), hang up last.
                 HStack(spacing: DGSpace.s3) {
                     CallActionButton(symbol: p.muted ? "mic.slash.fill" : "mic.fill", title: p.muted ? "Unmute" : "Mute", active: p.muted) {
                         Task { await store.toggleMute(call.id) }
@@ -163,6 +168,11 @@ struct CallCardView: View {
                         Task { await store.toggleHold(call.id) }
                     }
                     .disabled(!p.actions.contains(.hold))
+                    CallActionButton(symbol: "phone.arrow.right", title: "Transfer\u{2026}") {
+                        transferSheet = TransferSheetModel(store: store, callID: call.id, remoteName: p.remoteName)
+                    }
+                    .disabled(!p.transferEnabled)
+                    .help(p.transferEnabled ? "Transfer this call to another number" : "A transfer of this call is in progress")
                     CallActionButton(symbol: "circle.grid.3x3.fill", title: "Keypad", active: showKeypad) { showKeypad.toggle() }
                         .disabled(!p.actions.contains(.keypad)).accessibilityValue(showKeypad ? "shown" : "hidden")
                     Spacer(minLength: 0)
@@ -177,5 +187,6 @@ struct CallCardView: View {
         .dgElevation(.e1)
         .accessibilityElement(children: .contain)
         .autoDismiss(call, p, store: store)
+        .sheet(item: $transferSheet) { m in TransferSheet(model: m) { transferSheet = nil } }
     }
 }

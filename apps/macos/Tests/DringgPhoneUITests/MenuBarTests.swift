@@ -157,7 +157,8 @@ final class MissedCallReducerTests: XCTestCase {
 @MainActor
 final class PreferencesAndIdentityTests: XCTestCase {
     func suite() -> (UserDefaults, String) {
-        let name = "org.dringg.phone.test.\(UUID().uuidString)"
+        let name = "org.dringg.phone.tests.MenuBarTests-160"
+        UserDefaults.standard.removePersistentDomain(forName: name)   // fixed name: no new plist per run
         return (UserDefaults(suiteName: name)!, name)
     }
 
@@ -201,8 +202,11 @@ final class PreferencesAndIdentityTests: XCTestCase {
         XCTAssertNotEqual(dev.defaultsKey("x"), prod.defaultsKey("x"))
         let base = URL(fileURLWithPath: "/tmp/base")
         XCTAssertFalse(dev.applicationSupportDirectory(base: base).path.hasPrefix(prod.applicationSupportDirectory(base: base).path + "/"))
-        XCTAssertNotEqual(AccountRepository(directory: dev.applicationSupportDirectory(base: base)).fileURL,
-                          AccountRepository(directory: prod.applicationSupportDirectory(base: base)).fileURL)
+        XCTAssertNotEqual(LegacyAccountsFile(directory: dev.applicationSupportDirectory(base: base)).fileURL,
+                          LegacyAccountsFile(directory: prod.applicationSupportDirectory(base: base)).fileURL)
+        // The core database sits in the same bundle-derived folder, so the dev copy never opens the production file.
+        XCTAssertEqual(EngineSetup.databasePath(identity: prod, base: base), "/tmp/base/DringgPhone/dringg.sqlite")
+        XCTAssertEqual(EngineSetup.databasePath(identity: dev, base: base), "/tmp/base/DringgPhone.dev/dringg.sqlite")
     }
 
     func testMissingOrHostileIdentifiersNeverFallBackToProduction() {
@@ -219,7 +223,8 @@ final class PreferencesAndIdentityTests: XCTestCase {
         XCTAssertFalse(AppIdentity.isRunningAsBundledApp)
         XCTAssertEqual(AppIdentity.current.bundleIdentifier, AppIdentity.unbundled)
         XCTAssertNotEqual(KeychainSecretStore.defaultService, "org.dringg.phone.sip")
-        XCTAssertFalse(AccountRepository.defaultDirectory.lastPathComponent == "DringgPhone")
+        XCTAssertFalse(AppIdentity.current.applicationSupportDirectory().lastPathComponent == "DringgPhone")
+        XCTAssertFalse(EngineSetup.databasePath().contains("/DringgPhone/dringg.sqlite"), "tests never open the production database")
     }
 
     func testNoOpCenterWhenNotBundled() async {

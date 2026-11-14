@@ -8,22 +8,31 @@ public struct DringgPhoneApp: App {
     @State private var preferences: AppPreferences
     @State private var audio: AudioDeviceModel
     @State private var settings: SettingsModel
+    @State private var history: HistoryModel
 
     public init() {
-        let configuration = EngineSetup.configuration()
+        // Saved accounts and call history live in the core database next to the bundle-derived data folder
+        // (ADR 0004); the old accounts.json is migrated once (see AccountStorageLoader).
+        let identity = AppIdentity.current
+        let configuration = EngineSetup.configuration(databasePath: EngineSetup.databasePath(identity: identity))
+        let legacy = LegacyMigration(file: LegacyAccountsFile(directory: identity.applicationSupportDirectory()), identity: identity)
         let store = AppStore(factory: EngineSetup.factory(configuration),
                              secrets: KeychainSecretStore(),
-                             repository: AccountRepository(directory: AccountRepository.defaultDirectory))
+                             legacy: legacy,
+                             microphone: SystemMicrophonePermission())
         let navigation = AppNavigation()
         let settings = SettingsModel()
         let preferences = AppPreferences()
         let audio = AudioDeviceModel(store: store)
+        let history = HistoryModel(store: store)
+        _history = State(initialValue: history)
         _store = State(initialValue: store)
         _navigation = State(initialValue: navigation)
         _preferences = State(initialValue: preferences)
         _audio = State(initialValue: audio)
         AppDelegate.store = store
-        let services = AppServices(store: store, navigation: navigation, preferences: preferences, audio: audio, settings: settings)
+        let services = AppServices(store: store, navigation: navigation, preferences: preferences, audio: audio, history: history,
+                                   settings: settings)
         AppDelegate.services = services
         services.applyAppearance()
         _settings = State(initialValue: settings)
@@ -31,7 +40,7 @@ public struct DringgPhoneApp: App {
 
     public var body: some Scene {
         Window(WindowPresenter.mainWindowTitle, id: "main") {
-            RootView(store: store, navigation: navigation, audio: audio, windows: AppDelegate.services?.windows)
+            RootView(store: store, navigation: navigation, audio: audio, history: history, windows: AppDelegate.services?.windows)
                 .frame(minWidth: DGSize.minWindow.width, minHeight: DGSize.minWindow.height)
         }
         .defaultSize(DGSize.defaultWindow)
@@ -78,8 +87,9 @@ struct PhoneCommands: Commands {
             .keyboardShortcut("c", modifiers: [.command, .shift]).disabled((call?.remoteURI ?? "").isEmpty)
         }
         CommandMenu("Go") {
-            Button("Dial") { navigation.tab = .dial }.keyboardShortcut("1", modifiers: .command)
-            Button("Calls") { navigation.tab = .calls }.keyboardShortcut("2", modifiers: .command)
+            ForEach(AppTab.allCases) { tab in
+                Button(tab.title) { navigation.tab = tab }.keyboardShortcut(KeyEquivalent(tab.shortcut), modifiers: .command)
+            }
         }
         // "Settings…" (Cmd+,) is supplied by the Settings scene; this adds the direct route to the Accounts pane.
         CommandGroup(after: .appSettings) {

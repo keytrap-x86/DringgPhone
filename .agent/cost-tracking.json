@@ -178,16 +178,23 @@
    "subagent_tokens": 155788,
    "attempts": 1,
    "accepted": true
+  },
+  "MAC-010": {
+   "model": "sonnet",
+   "subagent_tokens": 352201,
+   "attempts": 1,
+   "accepted": true,
+   "orchestrator_fixups": "test plist pollution"
   }
  },
  "failed_task_units": 0,
  "retry_units": 0,
  "model_utilisation": {
-  "sonnet": 2905860,
+  "sonnet": 3258061,
   "opus": 1925605,
   "haiku": 67289
  },
- "actual_subagent_tokens_total": 4898754,
+ "actual_subagent_tokens_total": 5250955,
  "corrective_tokens": 571827,
  "failed_task_tokens": 0,
  "retry_tokens": 0

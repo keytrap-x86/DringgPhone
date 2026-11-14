@@ -1,0 +1,98 @@
+import DringgKit
+import Foundation
+
+/// One call-history row as the History tab shows it. Pure mapping from the core's `HistoryEntry` (tested).
+///
+/// The labels use only what the entry says. The core INFERS "missed" vs "declined" from the end status (see
+/// `HistoryEntry.missed`), so an incoming call that was not answered and not missed is labelled "Not answered", never
+/// "declined by you", and no detail is invented for it. Every remote-controlled string goes through `NotificationText`.
+public struct HistoryRowPresentation: Equatable, Sendable, Identifiable {
+    public enum Kind: Sendable, Equatable { case outgoing, incoming, missed, notAnswered }
+
+    public let id: Int64
+    public let kind: Kind
+    /// "Missed", "Not answered", "Outgoing" or "Incoming".
+    public let label: String
+    public let symbol: String
+    /// Missed incoming calls use the error colour (and the word "Missed": never colour alone).
+    public let isMissed: Bool
+    /// Sanitised display name, else the user part of the URI, else "Unknown caller".
+    public let title: String
+    /// Sanitised "user@host" when it differs from the title.
+    public let subtitle: String?
+    /// Sanitised "user@domain" of our account at call time.
+    public let accountLabel: String?
+    public let timeText: String
+    /// Talk time of an answered call ("00:12").
+    public let durationText: String?
+    /// Only for an outgoing call that did not connect: what the core recorded, e.g. "Not connected (486 Busy Here)".
+    public let note: String?
+    public let srtp: Bool
+    /// Sanitised "user@host" for "Copy number/address"; nil when there is nothing usable.
+    public let copyText: String?
+    /// The entry has an address to call.
+    public let canCallBack: Bool
+    public let accessibilityLabel: String
+
+    public static func make(_ e: HistoryEntry, calendar: Calendar = .current, locale: Locale = .current) -> HistoryRowPresentation {
+        let kind: Kind
+        switch (e.direction, e.answered, e.missed) {
+        case (.incoming, false, true): kind = .missed
+        case (.incoming, false, false): kind = .notAnswered
+        case (.incoming, true, _): kind = .incoming
+        default: kind = .outgoing
+        }
+        let label: String, symbol: String
+        switch kind {
+        case .missed: (label, symbol) = ("Missed", "phone.arrow.down.left")
+        case .notAnswered: (label, symbol) = ("Not answered", "phone.down")
+        case .incoming: (label, symbol) = ("Incoming", "phone.arrow.down.left")
+        case .outgoing: (label, symbol) = ("Outgoing", "phone.arrow.up.right")
+        }
+
+        let display = NotificationText.sanitize(e.remoteDisplay)
+        let title = display.isEmpty ? NotificationText.callerName(fromRemoteURI: e.remoteURI) : display
+        let address = NotificationText.sanitize(RemoteParty.name(from: e.remoteURI), maxCharacters: copyLimit)
+        let hasAddress = !e.remoteURI.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !address.isEmpty && address != "Unknown"
+        let subtitle: String? = hasAddress && address != title ? NotificationText.sanitize(address) : nil
+        let account = NotificationText.sanitize(e.accountLabel)
+
+        var note: String?
+        if kind == .outgoing, !e.answered {
+            let reason = NotificationText.sanitize(e.endReason, maxCharacters: 60)
+            let detail = e.endSIPStatus > 0 ? "\(e.endSIPStatus)" + (reason.isEmpty ? "" : " \(reason)") : reason
+            note = detail.isEmpty ? "Not connected" : "Not connected (\(detail))"
+        }
+        let duration = e.answered ? DurationFormat.string(e.duration) : nil
+        let time = timeText(e.startedAt ?? e.endedAt, calendar: calendar, locale: locale)
+
+        var parts = [label, title]
+        if let note { parts.append(note) }
+        if !account.isEmpty { parts.append("account \(account)") }
+        parts.append(time)
+        if let duration { parts.append("duration \(duration)") }
+        if e.srtp { parts.append("encrypted") }
+
+        return HistoryRowPresentation(
+            id: e.id, kind: kind, label: label, symbol: symbol, isMissed: kind == .missed, title: title, subtitle: subtitle,
+            accountLabel: account.isEmpty ? nil : account, timeText: time, durationText: duration, note: note, srtp: e.srtp,
+            copyText: hasAddress ? address : nil, canCallBack: hasAddress, accessibilityLabel: parts.joined(separator: ", "))
+    }
+
+    static let copyLimit = 256
+
+    /// "Today at 14:32", "Yesterday at 14:32", otherwise a locale-aware medium date and short time. The relative
+    /// words for today and yesterday come from the system formatter (relative to the real current date), so they
+    /// follow the locale.
+    static func timeText(_ date: Date?, calendar: Calendar, locale: Locale) -> String {
+        guard let date else { return "Unknown time" }
+        let f = DateFormatter()
+        f.locale = locale
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.dateStyle = .medium
+        f.timeStyle = .short
+        f.doesRelativeDateFormatting = true
+        return f.string(from: date)
+    }
+}

@@ -16,6 +16,7 @@ final class FakeHardwareMonitor: AudioHardwareMonitor, @unchecked Sendable {
 struct FakeMic: MicrophonePermissionChecking {
     var value: MicrophoneAccess
     func current() -> MicrophoneAccess { value }
+    func requestAccess() async -> Bool { value == .authorized }
 }
 
 func dev(_ id: Int32, _ name: String, driver: String = "CoreAudio", inCh: Int32 = 1, outCh: Int32 = 1, defIn: Bool = false, defOut: Bool = false) -> AudioDevice {
@@ -67,7 +68,8 @@ final class AudioResolverTests: XCTestCase {
     }
 
     func testPreferencePersistenceUsesBundleDerivedKey() {
-        let suite = "dringg.test.\(UUID().uuidString)"
+        let suite = "org.dringg.phone.tests.AudioTests-71"
+        UserDefaults.standard.removePersistentDomain(forName: suite)   // fixed name: no new plist per run
         let d = UserDefaults(suiteName: suite)!
         defer { d.removePersistentDomain(forName: suite) }
         let id = AppIdentity(bundleIdentifier: "org.dringg.phone.dev")
@@ -105,7 +107,8 @@ final class AudioModelTests: XCTestCase {
     let headset = dev(2, "USB Headset")
 
     override func setUp() async throws {
-        suite = "dringg.test.\(UUID().uuidString)"
+        suite = "org.dringg.phone.tests.AudioTests-109"
+        UserDefaults.standard.removePersistentDomain(forName: suite)   // fixed name: no new plist per run
         defaults = UserDefaults(suiteName: suite)
     }
     override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }

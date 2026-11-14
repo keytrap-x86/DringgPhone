@@ -7,6 +7,7 @@ struct CallRowView: View {
     let row: CallRowPresentation
     let accountTitle: String?
     let store: AppStore
+    @State private var transferSheet: TransferSheetModel?
 
     var body: some View {
         VStack(alignment: .leading, spacing: DGSpace.s2) {
@@ -19,6 +20,9 @@ struct CallRowView: View {
                 Spacer(minLength: DGSpace.s2)
                 if row.showsDuration { CallDuration(call: call).foregroundStyle(Color.dg.textSecondary) }
             }
+            if let t = row.transfer {
+                TransferStatusLine(transfer: t) { store.dismissTransferFailure(call.id) }
+            }
             HStack(spacing: DGSpace.s2) {
                 Spacer(minLength: 0)
                 ForEach(row.actions, id: \.self) { a in button(a) }
@@ -29,6 +33,7 @@ struct CallRowView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Call with \(row.remoteName), \(row.state.text)")
         .autoDismiss(call, CallCardPresentation.make(call, accountTitle: nil), store: store)
+        .sheet(item: $transferSheet) { m in TransferSheet(model: m) { transferSheet = nil } }
     }
 
     @ViewBuilder private func button(_ a: CallRowAction) -> some View {
@@ -50,6 +55,13 @@ struct CallRowView: View {
         case .hold:
             Button("Hold") { Task { await store.hold(call.id) } }
                 .buttonStyle(.dg(.secondary)).accessibilityLabel("Hold call with \(name)")
+        case .transfer:
+            Button("Transfer\u{2026}") {
+                transferSheet = TransferSheetModel(store: store, callID: call.id, remoteName: name)
+            }
+            .buttonStyle(.dg(.secondary)).disabled(!row.transferEnabled)
+            .accessibilityLabel("Transfer call with \(name)")
+            .help(row.transferEnabled ? "Transfer this call to another number" : "A transfer of this call is in progress")
         case .hangUp:
             Button("Hang up") { Task { await store.hangUp(call.id) } }
                 .buttonStyle(.dg(.destructive)).accessibilityLabel("Hang up call with \(name)")

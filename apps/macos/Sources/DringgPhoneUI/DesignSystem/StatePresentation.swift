@@ -45,10 +45,12 @@ public struct CallPresentationInput: Sendable, Hashable {
     public var reason: String
     /// True once the call reached ACTIVE (distinguishes "Missed call" from a normal end).
     public var wasConnected: Bool
+    /// Our blind transfer succeeded: the call ended because it was handed over.
+    public var transferred: Bool
     public init(state: CallState, media: MediaState = .none, direction: CallDirection = .outgoing, muted: Bool = false,
-                sipStatus: Int32 = 0, reason: String = "", wasConnected: Bool = false) {
+                sipStatus: Int32 = 0, reason: String = "", wasConnected: Bool = false, transferred: Bool = false) {
         self.state = state; self.media = media; self.direction = direction; self.muted = muted
-        self.sipStatus = sipStatus; self.reason = reason; self.wasConnected = wasConnected
+        self.sipStatus = sipStatus; self.reason = reason; self.wasConnected = wasConnected; self.transferred = transferred
     }
 }
 
@@ -81,6 +83,9 @@ public enum CallPresentation {
                 return .init(color: DGColor.stateOk, icon: .symbol("phone.fill"), text: "Connected", detail: nil)
             }
         case .ended:
+            if i.transferred {
+                return .init(color: DGColor.stateEnded, icon: .symbol("phone.arrow.right"), text: "Transferred", detail: nil)
+            }
             if !i.wasConnected, i.direction == .incoming {
                 return .init(color: DGColor.stateError, icon: .symbol("phone.arrow.down.left"), text: "Missed call", detail: nil)
             }

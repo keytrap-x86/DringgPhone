@@ -335,6 +335,22 @@
     "history row is written slightly after the ENDED event"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "MAC-010",
+   "by": "sonnet",
+   "validated": "orchestrator: swift build 0 compiler warnings; swift test 242/242 incl. live (history, call-back, transfer failure shown, restore from core db); migration code read line by line by the orchestrator (copy with same uuids, rename-not-delete only after all saved, retry on failure, Keychain untouched). Orchestrator fixed test runs leaving a new preferences plist per run (fixed suite names) and removed the leftovers.",
+   "not_verified": [
+    "migration against the owner's real accounts.json (first real run is the owner's next launch)",
+    "everything visual: History tab, transfer sheet, Data section",
+    "real microphone prompt flow"
+   ],
+   "follow_ups": [
+    "lost Keychain item no longer shows 'Password required' after migration (core has no has-password field)",
+    "older live tests return without engine shutdown on guard paths",
+    "spec deviations: no history autocomplete in transfer sheet, no 'call via account' context item"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

@@ -46,91 +46,79 @@ final class KeychainSecretStoreTests: XCTestCase {
     }
 }
 
-// MARK: Repository
+// MARK: Settings mapping (StoredAccount <-> SavedAccount)
 
-final class AccountRepositoryTests: XCTestCase {
-    func tempDir() -> URL {
-        let d = FileManager.default.temporaryDirectory.appendingPathComponent("dringg-test-\(UUID().uuidString)")
-        addTeardownBlock { try? FileManager.default.removeItem(at: d) }
-        return d
-    }
-
-    func testRoundTripAndNoPasswordInJSON() throws {
-        let repo = AccountRepository(directory: tempDir())
-        XCTAssertEqual(try repo.load(), [], "missing file = no accounts")
-        var a = StoredAccount(displayName: "Home", username: "1003", domain: "pbx.example:5060", authUsername: "auth",
+final class SavedAccountMappingTests: XCTestCase {
+    func testRoundTripKeepsEverythingAndHasNoPasswordField() {
+        let a = StoredAccount(displayName: "Home", username: "1003", domain: "pbx.example:5060", authUsername: "auth",
                               outboundProxy: "sip:proxy", transport: .tcp, srtp: .mandatory, registrationExpirySeconds: 300,
-                              srtpAllowInsecureSignaling: true, enabled: false, hasPassword: true)
-        let b = StoredAccount(username: "u2", domain: "d2")
-        try repo.save([a, b])
-        XCTAssertEqual(try repo.load(), [a, b])
-        a.enabled = true
-        try repo.save([a])
-        XCTAssertEqual(try repo.load(), [a])
-
-        let raw = try String(contentsOf: repo.fileURL, encoding: .utf8).lowercased()
-        XCTAssertFalse(raw.contains("\"password\""), "no password key in JSON: \(raw)")
-        XCTAssertFalse(raw.contains("secret"))
-        XCTAssertTrue(raw.contains("\"haspassword\""))
-        let attrs = try FileManager.default.attributesOfItem(atPath: repo.fileURL.path)
-        XCTAssertEqual((attrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+                              srtpAllowInsecureSignaling: true, enabled: false, hasPassword: true, sortOrder: 7)
+        let saved = a.saved()
+        XCTAssertEqual(saved.uuid, a.id)
+        XCTAssertEqual(saved.transport, .tcp); XCTAssertEqual(saved.srtp, .mandatory)
+        XCTAssertEqual(saved.sortOrder, 7); XCTAssertFalse(saved.enabled)
+        XCTAssertTrue(saved.srtpAllowInsecureSignaling)
+        let back = StoredAccount(saved: saved, hasPassword: true)
+        XCTAssertEqual(back, a)
+        // The mapping type has no secret: nothing in its description can be a password.
+        XCTAssertFalse(String(reflecting: saved).lowercased().contains("password"))
     }
 
-    func testCorruptFileIsKeptAsideAndReported() throws {
-        let dir = tempDir()
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let repo = AccountRepository(directory: dir)
-        try Data("{ not json".utf8).write(to: repo.fileURL)
-        XCTAssertThrowsError(try repo.load()) { XCTAssertEqual($0 as? RepositoryError, .corrupt(movedTo: "accounts.corrupt.json")) }
-        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("accounts.corrupt.json").path))
-        XCTAssertEqual(try repo.load(), [], "after moving aside, load works and a save cannot destroy the evidence")
+    func testUnknownValuesFailClosed() {
+        var s = SavedAccount(uuid: UUID(), username: "u", domain: "d")
+        s.srtp = .unknown(9); s.transport = .unknown(9)
+        let a = StoredAccount(saved: s, hasPassword: false)
+        XCTAssertEqual(a?.srtp, .mandatory, "an unknown SRTP mode is never shown as off")
+        XCTAssertEqual(a?.transport, .udp)
+        XCTAssertNil(StoredAccount(saved: SavedAccount(username: "u", domain: "d"), hasPassword: false), "a row without uuid is unusable")
     }
 
-    func testConfigurationCarriesPasswordOnlyWhenGiven() {
+    func testConfigurationCarriesPasswordOnlyWhenGivenAndLinksHistoryByUUID() {
         let a = StoredAccount(username: "u", domain: "d", transport: .tcp, srtp: .optional, srtpAllowInsecureSignaling: true, enabled: false)
         let c = a.configuration(password: "pw")
         XCTAssertEqual(c.password, "pw"); XCTAssertEqual(c.transport, .tcp); XCTAssertEqual(c.srtp, .optional)
         XCTAssertTrue(c.srtpAllowInsecureSignaling); XCTAssertFalse(c.registerOnAdd)
+        XCTAssertEqual(c.uuid, a.id, "live accounts carry the saved uuid so history rows link to them")
         XCTAssertNil(a.configuration(password: nil).password)
     }
 }
 
-// MARK: Store with accounts
+// MARK: Store with accounts (core database)
 
 @MainActor
 final class AccountStoreTests: XCTestCase {
-    var dir: URL!
-    var repo: AccountRepository!
     var secrets: InMemorySecretStore!
     var fake: FakeEngine!
 
     override func setUp() async throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("dringg-store-\(UUID().uuidString)")
-        repo = AccountRepository(directory: dir)
         secrets = InMemorySecretStore()
         fake = FakeEngine(); fake.autoIncrement = true
     }
-    override func tearDown() async throws { try? FileManager.default.removeItem(at: dir) }
 
-    func makeStore() -> AppStore { AppStore(factory: { [fake] in fake! }, secrets: secrets, repository: repo) }
+    func makeStore() -> AppStore { AppStore(factory: { [fake] in fake! }, secrets: secrets) }
 
-    func testRestoreOnLaunchHandsPasswordToEngineAndFlagsMissingOne() async throws {
+    func seed(_ accounts: [StoredAccount]) {
+        fake.seedSaved(accounts.enumerated().map { var s = $0.element.saved(); s.sortOrder = Int32($0.offset); return s })
+    }
+
+    func testRestoreOnLaunchReadsCoreHandsPasswordToEngineAndUsesKeychainAsTruth() async throws {
         let ok = StoredAccount(username: "1001", domain: "d1", hasPassword: true)
-        let missing = StoredAccount(username: "1002", domain: "d2", hasPassword: true)
         let open = StoredAccount(username: "1003", domain: "d3", enabled: false)
-        try repo.save([ok, missing, open])
+        seed([ok, open])
         try secrets.setPassword("pw-ok", for: ok.id)
 
         let store = makeStore()
         await store.start()
-        XCTAssertEqual(fake.calls, ["addAccount:1001@d1", "addAccount:1003@d3"], "missing-password account is not sent to the engine")
+        XCTAssertEqual(store.accountStorageMode, .core)
+        XCTAssertEqual(fake.calls, ["addAccount:1001@d1", "addAccount:1003@d3"])
         XCTAssertEqual(fake.addedConfigs[0].password, "pw-ok")
+        XCTAssertEqual(fake.addedConfigs[0].uuid, ok.id, "history rows link to the saved account")
         XCTAssertNil(fake.addedConfigs[1].password)
         XCTAssertFalse(fake.addedConfigs[1].registerOnAdd, "disabled account is added unregistered")
         let p = store.state.profiles
-        XCTAssertEqual(p.map(\.settings.username), ["1001", "1002", "1003"])
-        XCTAssertNotNil(p[0].engineID); XCTAssertFalse(p[0].passwordRequired)
-        XCTAssertNil(p[1].engineID); XCTAssertTrue(p[1].passwordRequired, "visible in a password-required state")
+        XCTAssertEqual(p.map(\.settings.username), ["1001", "1003"])
+        XCTAssertTrue(p[0].settings.hasPassword, "derived from the Keychain item")
+        XCTAssertFalse(p[1].settings.hasPassword)
         XCTAssertNil(store.lastError)
         XCTAssertFalse(String(reflecting: store.state).contains("pw-ok"))
         await store.shutdown()
@@ -138,7 +126,7 @@ final class AccountStoreTests: XCTestCase {
 
     func testRestoreWithUnreadableKeychainSurfacesError() async throws {
         let a = StoredAccount(username: "1001", domain: "d1", hasPassword: true)
-        try repo.save([a])
+        seed([a])
         secrets.failure = SecretStoreError(operation: "read", status: -25293, message: "authorization failed")
         let store = makeStore()
         await store.start()
@@ -149,7 +137,7 @@ final class AccountStoreTests: XCTestCase {
     }
 
     func testRestoreEngineRejectionKeepsAccountVisibleWithReason() async throws {
-        try repo.save([StoredAccount(username: "1001", domain: "d1")])
+        seed([StoredAccount(username: "1001", domain: "d1")])
         fake.failAdd = DringgError(rawStatus: 1, code: .invalidArgument, message: "bad domain")
         let store = makeStore()
         await store.start()
@@ -158,28 +146,29 @@ final class AccountStoreTests: XCTestCase {
         await store.shutdown()
     }
 
-    func testCorruptRepositoryIsReported() async throws {
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try Data("garbage".utf8).write(to: repo.fileURL)
+    func testUnreadableDatabaseListIsReportedNotSilent() async throws {
+        fake.failSavedAccountsRead = DringgError(rawStatus: 5, code: .storage, message: "disk I/O error")
         let store = makeStore()
         await store.start()
-        XCTAssertEqual(store.lastError?.title, "Load accounts failed")
         XCTAssertTrue(store.state.profiles.isEmpty)
+        XCTAssertEqual(store.storageIssues.map(\.kind), [.loadFailed])
+        XCTAssertTrue(store.storageIssues[0].detail.contains("disk I/O error"))
         await store.shutdown()
     }
 
-    func testSaveNewAccountStoresPasswordInSecretStoreOnly() async throws {
+    func testSaveNewAccountStoresPasswordInSecretStoreOnlyAndSettingsInCore() async throws {
         let store = makeStore(); await store.start()
-        let s = StoredAccount(username: "1003", domain: "d")
+        let s = StoredAccount(username: "1003", domain: "d", hasPassword: true)
         let err = await store.saveAccount(s, password: "hunter2")
         XCTAssertNil(err)
         XCTAssertEqual(try secrets.password(for: s.id), "hunter2")
         XCTAssertEqual(fake.addedConfigs.last?.password, "hunter2")
+        XCTAssertEqual(fake.addedConfigs.last?.uuid, s.id)
         XCTAssertTrue(store.state.profiles[0].settings.hasPassword)
         XCTAssertFalse(String(reflecting: store.state).contains("hunter2"))
-        let json = try String(contentsOf: repo.fileURL, encoding: .utf8)
-        XCTAssertFalse(json.contains("hunter2"))
-        XCTAssertEqual(try repo.load().map(\.id), [s.id])
+        XCTAssertEqual(fake.savedRows.map(\.uuid), [s.id], "settings are in the core database with the same uuid")
+        // No password anywhere in what the database holds.
+        XCTAssertFalse(String(reflecting: fake.savedRows).contains("hunter2"))
         await store.shutdown()
     }
 
@@ -192,7 +181,16 @@ final class AccountStoreTests: XCTestCase {
         XCTAssertNil(store.lastError, "inline, not the global banner")
         XCTAssertTrue(store.state.profiles.isEmpty)
         XCTAssertEqual(secrets.count, 0, "no password stored for a rejected account")
-        XCTAssertEqual(try repo.load(), [])
+        XCTAssertEqual(fake.savedRows, [])
+        await store.shutdown()
+    }
+
+    func testDatabaseWriteFailureIsReported() async throws {
+        let store = makeStore(); await store.start()
+        fake.failSaveFor = ["u"]
+        let err = await store.saveAccount(StoredAccount(username: "u", domain: "d"), password: nil)
+        XCTAssertEqual(err?.title, "Save account failed")
+        XCTAssertTrue(err?.detail.contains("disk I/O error") == true)
         await store.shutdown()
     }
 
@@ -203,21 +201,27 @@ final class AccountStoreTests: XCTestCase {
         XCTAssertTrue(err?.detail.contains("interaction not allowed") == true)
         XCTAssertTrue(store.state.profiles.isEmpty)
         XCTAssertTrue(fake.calls.contains("removeAccount:1"))
+        XCTAssertEqual(fake.savedRows, [])
         await store.shutdown()
     }
 
-    func testEditKeepsSavedPasswordWhenBlankAndReplacesEngineAccount() async throws {
+    func testEditKeepsSavedPasswordWhenBlankAndReplacesEngineAccountAndKeepsOrder() async throws {
         let store = makeStore(); await store.start()
+        let first = StoredAccount(username: "first", domain: "d")
         let s = StoredAccount(username: "u", domain: "d")
+        _ = await store.saveAccount(first, password: nil)
         _ = await store.saveAccount(s, password: "pw1")
-        var edited = store.state.profiles[0].settings; edited.displayName = "Work"
+        XCTAssertEqual(store.state.profiles.map(\.settings.sortOrder), [0, 1])
+        fake.autoIncrement = true
+        var edited = store.state.profiles[1].settings; edited.displayName = "Work"; edited.sortOrder = 0
         let err = await store.saveAccount(edited, password: "")
         XCTAssertNil(err)
         XCTAssertEqual(fake.addedConfigs.last?.password, "pw1", "saved password re-read from the secret store")
         XCTAssertEqual(fake.addedConfigs.last?.displayName, "Work")
-        XCTAssertEqual(fake.calls, ["addAccount:u@d", "removeAccount:1", "addAccount:u@d"])
-        XCTAssertEqual(store.state.profiles.count, 1)
-        XCTAssertEqual(store.state.profiles[0].engineID, AccountID(rawValue: 2))
+        XCTAssertEqual(store.state.profiles.count, 2)
+        XCTAssertEqual(store.state.profiles[1].settings.sortOrder, 1, "the account keeps its position")
+        XCTAssertEqual(fake.savedRows.count, 2, "same uuid is updated, not duplicated")
+        XCTAssertEqual(fake.savedRows.first { $0.uuid == s.id }?.displayName, "Work")
         _ = await store.saveAccount(edited, password: "pw2")
         XCTAssertEqual(try secrets.password(for: s.id), "pw2")
         await store.shutdown()
@@ -236,13 +240,24 @@ final class AccountStoreTests: XCTestCase {
         XCTAssertNotNil(store.state.profiles[0].engineID, "previous account is back in the engine")
         XCTAssertNil(store.state.profiles[0].settings.displayName, "old settings kept")
         XCTAssertEqual(fake.addedConfigs.last?.password, "pw1", "rollback re-supplies the old password")
+        XCTAssertNil(fake.savedRows.first?.displayName, "the database still has the old settings")
         await store.shutdown()
     }
 
     func testEditMissingSavedPasswordAsksAgain() async throws {
+        // The old JSON said "has a password" but the Keychain item is gone (hint = true) -> password required.
         let s = StoredAccount(username: "u", domain: "d", hasPassword: true)
-        try repo.save([s])
-        let store = makeStore(); await store.start()
+        seed([s])
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dringg-store-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try writeLegacy([s], to: dir)
+        let suite = "org.dringg.phone.tests.AccountTests-254"
+        UserDefaults.standard.removePersistentDomain(forName: suite)   // fixed name: no new plist per run
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let legacy = LegacyMigration(file: LegacyAccountsFile(directory: dir), defaults: defaults, identity: AppIdentity(bundleIdentifier: suite))
+        let store = AppStore(factory: { [fake] in fake! }, secrets: secrets, legacy: legacy)
+        await store.start()
         XCTAssertTrue(store.state.profiles[0].passwordRequired)
         let err = await store.saveAccount(s, password: nil)
         XCTAssertTrue(err?.detail.contains("password is missing") == true)
@@ -260,10 +275,10 @@ final class AccountStoreTests: XCTestCase {
         let e1 = await store.setAccountEnabled(false, for: s.id)
         XCTAssertNil(e1)
         XCTAssertTrue(fake.calls.contains("setRegistered:1:false"))
-        XCTAssertEqual(try repo.load().first?.enabled, false)
+        XCTAssertEqual(fake.savedRows.first?.enabled, false)
         _ = await store.setAccountEnabled(true, for: s.id)
         XCTAssertTrue(fake.calls.contains("setRegistered:1:true"))
-        XCTAssertEqual(try repo.load().first?.enabled, true)
+        XCTAssertEqual(fake.savedRows.first?.enabled, true)
         await store.shutdown()
     }
 
@@ -277,7 +292,7 @@ final class AccountStoreTests: XCTestCase {
         XCTAssertEqual(secrets.count, 0)
         XCTAssertTrue(fake.calls.contains("removeAccount:1"))
         XCTAssertTrue(store.state.profiles.isEmpty)
-        XCTAssertEqual(try repo.load(), [])
+        XCTAssertEqual(fake.savedRows, [])
         await store.shutdown()
     }
 
@@ -290,6 +305,7 @@ final class AccountStoreTests: XCTestCase {
         XCTAssertNotNil(err)
         XCTAssertEqual(store.state.profiles.count, 1, "nothing removed when the secret cannot be deleted")
         XCTAssertFalse(fake.calls.contains("removeAccount:1"))
+        XCTAssertEqual(fake.savedRows.count, 1)
         await store.shutdown()
     }
 
@@ -302,6 +318,18 @@ final class AccountStoreTests: XCTestCase {
         let end = Date().addingTimeInterval(5)
         while store.state.dialableProfiles.isEmpty && Date() < end { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertEqual(store.state.dialableProfiles.map(\.id), [s.id])
+        await store.shutdown()
+    }
+
+    func testWithoutDatabaseTheListIsSessionOnly() async throws {
+        fake.persistenceStatus = .disabled
+        let store = makeStore(); await store.start()
+        let s = StoredAccount(username: "u", domain: "d")
+        let e = await store.saveAccount(s, password: nil)
+        XCTAssertNil(e)
+        XCTAssertEqual(store.accountStorageMode, .sessionOnly)
+        XCTAssertEqual(store.state.profiles.count, 1)
+        XCTAssertEqual(fake.dbCalls, [], "nothing is written anywhere")
         await store.shutdown()
     }
 }

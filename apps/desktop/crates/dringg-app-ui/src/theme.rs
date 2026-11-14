@@ -33,6 +33,12 @@ fn mixed(a: ColorToken, b: ColorToken, f: f32, s: ColorScheme) -> Option<SharedS
     Some(format!("#{:06X}", mix(a.value(s), b.value(s), f)).into())
 }
 
+/// Mix of two tokens in the current scheme (`f` = share of `b`): hover and pressed shades of custom controls.
+pub fn mix_tokens(a: ColorToken, b: ColorToken, f: f32, cx: &App) -> Hsla {
+    let s = current_scheme(cx);
+    rgb(mix(a.value(s), b.value(s), f)).into()
+}
+
 /// The component theme for one scheme, built only from design tokens.
 pub fn theme_config(s: ColorScheme) -> ThemeConfig {
     let h = |t: ColorToken| Some(hex(t, s));

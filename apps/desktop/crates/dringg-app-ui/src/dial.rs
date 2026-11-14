@@ -15,7 +15,7 @@ use dringg_app_core::domain::{PresentableError, Uuid};
 use dringg_app_core::intents::{DialPadModel, PadMode};
 use dringg_app_core::presentation::dial;
 use dringg_app_core::state::EngineStatus;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, Disableable};
 use gpui_kit::*;
@@ -49,6 +49,11 @@ pub struct DialView {
     /// Dial jobs in flight; the field is reconciled with the model only when none is pending.
     pending: usize,
     placing: bool,
+    /// The pad key shown as pressed right now (clicked or typed), and the generation that clears it.
+    flash: Option<char>,
+    flash_gen: u64,
+    /// Field text at the last change, to tell which character was typed.
+    last_field: String,
     pub input: Entity<InputState>,
     _subs: Vec<Subscription>,
 }
@@ -64,6 +69,14 @@ impl DialView {
             cx.subscribe_in(&input, window, |this: &mut Self, _, e: &InputEvent, window, cx| match e {
                 InputEvent::Change => {
                     let new = this.input.read(cx).value().to_string();
+                    // One pad character appended by typing: light its key up like a click would.
+                    if let Some(rest) = new.strip_prefix(this.last_field.as_str()) {
+                        let mut cs = rest.chars();
+                        if let (Some(ch), None) = (cs.next(), cs.next()) {
+                            this.flash_key(ch, cx);
+                        }
+                    }
+                    this.last_field = new.clone();
                     this.job(window, cx, move |m, _| {
                         let old = m.text.clone();
                         m.text_changed(&old, &new);
@@ -73,7 +86,7 @@ impl DialView {
                 _ => {}
             }),
         ];
-        DialView { model, dial: Arc::new(Mutex::new(DialPadModel::new())), snap: DialSnapshot { pad_mode: Some(PadMode::Tones), ..Default::default() }, pending: 0, placing: false, input, _subs: subs }
+        DialView { model, dial: Arc::new(Mutex::new(DialPadModel::new())), snap: DialSnapshot { pad_mode: Some(PadMode::Tones), ..Default::default() }, pending: 0, placing: false, flash: None, flash_gen: 0, last_field: String::new(), input, _subs: subs }
     }
 
     /// Runs `f` on the dial model on the intent queue, then renders the new snapshot and reconciles the field.
@@ -100,8 +113,33 @@ impl DialView {
             let t = snap.text.clone();
             self.input.update(cx, |i, cx| i.set_value(t, window, cx));
         }
+        if self.pending == 0 {
+            self.last_field = snap.text.clone();
+        }
         self.snap = snap;
         cx.notify();
+    }
+
+    /// Shows `key`'s pad button as pressed for a moment (typing gives the same feedback as clicking).
+    fn flash_key(&mut self, key: char, cx: &mut Context<Self>) {
+        let key = key.to_ascii_uppercase();
+        if !dial::KEYS.iter().any(|(d, _)| *d == key) {
+            return;
+        }
+        self.flash = Some(key);
+        self.flash_gen += 1;
+        let generation = self.flash_gen;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(180)).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.flash_gen == generation {
+                    this.flash = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn field_focused(&self, window: &Window, cx: &App) -> bool {
@@ -124,6 +162,7 @@ impl DialView {
     /// A pad key (click, or a typed digit while the field has no focus): tones while a call is on the speaker and the
     /// mode is "Send tones", else appended to the field (the core model decides).
     pub fn press(&mut self, key: char, window: &mut Window, cx: &mut Context<Self>) {
+        self.flash_key(key, cx);
         self.job(window, cx, move |m, s| m.press(s, key));
     }
 
@@ -211,6 +250,8 @@ impl DialView {
 
     fn pad(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let mut grid = div().id("dial-pad").role(Role::Group).aria_label("Dial pad").flex().flex_col().items_center().gap(px(space::S3));
+        let hover = crate::theme::mix_tokens(color::SURFACE_SUNKEN, color::ACCENT, 0.16, cx);
+        let pressed = crate::theme::mix_tokens(color::SURFACE_SUNKEN, color::ACCENT, 0.38, cx);
         for row in dial::KEYS.chunks(3) {
             let mut r = div().flex().flex_row().justify_center().gap(px(space::S6));
             for &(digit, letters) in row {
@@ -224,12 +265,18 @@ impl DialView {
                     '0' => "key-0",
                     _ => "key",
                 };
+                let flashed = self.flash == Some(digit);
                 let b = Button::new(ElementId::Name(id.into()))
                     .accessibility_label(dial::accessibility_label(digit, letters))
-                    .ghost()
+                    .custom(
+                        ButtonCustomVariant::new(cx)
+                            .color(if flashed { pressed } else { tokens(color::SURFACE_SUNKEN, cx) })
+                            .foreground(tokens(color::TEXT, cx))
+                            .hover(hover)
+                            .active(pressed),
+                    )
                     .rounded(px(dringg_app_core::design::radius::PILL))
                     .size(px(dringg_app_core::design::size::DIAL_KEY))
-                    .bg(tokens(color::SURFACE_SUNKEN, cx))
                     .child(
                         div()
                             .flex()
@@ -346,6 +393,7 @@ impl Render for DialView {
             .success()
             .with_size(gpui_kit::component::Size::Large)
             .rounded(px(dringg_app_core::design::radius::PILL))
+            .h(px(56.))
             .w(px(dringg_app_core::design::size::DIAL_KEY * 3.0 + space::S6 * 2.0))
             .disabled(reason.is_some())
             .accessibility_label("Call")

@@ -107,7 +107,7 @@ impl CallsView {
                 CardAction::Dismiss => ("card-dismiss", "Dismiss".into(), "Dismiss".into()),
             };
             let n = name.clone();
-            let mut b = Button::new(bid).label(label).dense().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| Self::act(id, &n, a, cx)));
+            let mut b = Button::new(bid).label(label).dense().rounded(px(radius::PILL)).accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| Self::act(id, &n, a, cx)));
             if a == CardAction::Transfer {
                 // A second transfer is disabled while one is in progress (the core refuses it as well).
                 b = b.disabled(!p.transfer_enabled);
@@ -150,19 +150,21 @@ impl CallsView {
             .flex()
             .flex_col()
             .gap(px(space::S2))
+            .gap(px(space::S3))
             .p(px(space::S4))
-            .rounded(px(radius::LG))
+            .rounded(px(radius::XL))
             .bg(tokens(color::SURFACE, cx))
             .border_1()
-            .border_color(cx.theme().border)
-            .shadow_sm()
+            .border_color(tokens(color::BORDER_SUBTLE, cx).opacity(0.7))
+            .shadow_md()
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .gap(px(space::S2))
+                    .gap(px(space::S3))
+                    .child(widgets::avatar(&name, dringg_app_core::design::size::AVATAR + 4.0, cx))
                     .child(div().flex_1().min_w_0().child(text(typography::TITLE, name.clone()).overflow_hidden().text_ellipsis()))
                     .child(state_pill("card-state", &p.state, cx)),
             );
@@ -199,7 +201,7 @@ impl CallsView {
             };
             let bid = format!("row-{idx}-{}", label.trim_end_matches('\u{2026}').to_lowercase().replace(' ', "-"));
             let n = name.clone();
-            let mut b = Button::new(ElementId::Name(bid.into())).label(label).compact().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| match a {
+            let mut b = Button::new(ElementId::Name(bid.into())).label(label).tight().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| match a {
                 CallRowAction::Answer => intents::submit(cx, move |s| { let _ = s.answer(id); }),
                 CallRowAction::Decline | CallRowAction::HangUp => intents::submit(cx, move |s| { let _ = s.hang_up(id); }),
                 CallRowAction::SwitchTo => intents::submit(cx, move |s| { let _ = s.switch_to(id); }),
@@ -238,7 +240,7 @@ impl CallsView {
             .flex_col()
             .gap(px(space::S1))
             .p(px(space::S3))
-            .rounded(px(radius::LG))
+            .rounded(px(radius::XL))
             .bg(tokens(color::SURFACE, cx))
             .border_1()
             .border_color(if c.state == dringg_app_core::domain::CallState::Incoming { tokens(color::STATE_INCOMING, cx) } else { cx.theme().border })
@@ -322,7 +324,7 @@ fn transfer_status(prefix: impl Into<SharedString>, t: &TransferPresentation, ca
             Button::new(ElementId::Name(format!("{prefix}-dismiss").into()))
                 .label("Dismiss")
                 .ghost()
-                .compact()
+                .tight()
                 .accessibility_label("Dismiss transfer message")
                 .on_click(move |_, _, cx| intents::submit(cx, move |s| s.dismiss_transfer_message(call))),
         );

@@ -5,6 +5,7 @@
 //! Thin view: renders `presentation` models from `AppModel::state`, forwards clicks to intents.
 
 use crate::app::{self, intents, AppModel};
+use crate::widgets::Density as _;
 use crate::calls::{CallsEvent, CallsView};
 use crate::dial::{DialEvent, DialView};
 use crate::history::{HistoryEvent, HistoryView};
@@ -239,13 +240,11 @@ impl MainWindow {
             .aria_label("Accounts")
             .flex()
             .flex_col()
-            .gap(px(space::S1))
-            .px(px(space::S3))
-            .py(px(space::S2))
-            .min_h(px(size::TOP_BAR))
-            .bg(cx.theme().title_bar)
-            .border_b_1()
-            .border_color(cx.theme().border);
+            .gap(px(space::S2))
+            .px(px(space::S4))
+            .pt(px(space::S3))
+            .pb(px(space::S2))
+            .min_h(px(size::TOP_BAR));
         if statuses.is_empty() {
             col = col.child(caption("No accounts", cx));
         }
@@ -254,9 +253,9 @@ impl MainWindow {
                 .flex()
                 .flex_row()
                 .items_center()
-                .justify_between()
-                .gap(px(space::S2))
-                .child(text(typography::CAPTION, a.title.clone()).overflow_hidden().text_ellipsis())
+                .gap(px(space::S3))
+                .child(widgets::avatar(&a.title, size::AVATAR, cx))
+                .child(div().flex_1().min_w_0().child(text(typography::TITLE, a.title.clone()).overflow_hidden().text_ellipsis()))
                 .child(state_pill(ElementId::Name(format!("account-pill-{i}").into()), &a.pill, cx));
             col = col.child(title_row);
             if let Some(n) = &a.notice {
@@ -275,13 +274,13 @@ impl MainWindow {
                         NoticeAction::Edit => Button::new(ElementId::Name(format!("notice-edit-{i}").into()))
                             .label("Edit\u{2026}")
                             .ghost()
-                            .compact()
+                            .tight()
                             .accessibility_label(format!("Edit account {}", a.title))
                             .on_click(move |_, _, cx| app::edit_account(profile, cx)),
                         NoticeAction::TryAgain => Button::new(ElementId::Name(format!("notice-retry-{i}").into()))
                             .label("Try again")
                             .ghost()
-                            .compact()
+                            .tight()
                             .accessibility_label(format!("Try again to register {}", a.title))
                             .on_click(move |_, _, cx| {
                                 intents::submit(cx, move |s| {
@@ -308,11 +307,15 @@ impl MainWindow {
         }
         let answer = Button::new("banner-answer")
             .label("Answer")
+            .icon(IconName::Phone)
+            .rounded(px(dringg_app_core::design::radius::PILL))
             .success()
             .accessibility_label(format!("Answer call from {}", b.caller))
             .on_click(move |_, _, cx| intents::submit(cx, move |s| { let _ = s.answer(call); }));
         let decline = Button::new("banner-decline")
             .label("Decline")
+            .icon(IconName::PhoneOff)
+            .rounded(px(dringg_app_core::design::radius::PILL))
             .danger()
             .accessibility_label(format!("Decline call from {}", b.caller))
             .on_click(move |_, _, cx| intents::submit(cx, move |s| { let _ = s.hang_up(call); }));
@@ -325,46 +328,67 @@ impl MainWindow {
             .track_focus(&self.banner_focus)
             .m(px(space::S2))
             .p(px(space::S3))
+            .mx(px(space::S3))
+            .p(px(space::S4))
             .rounded(px(dringg_app_core::design::radius::XL))
-            .bg(tokens(color::SURFACE_RAISED, cx))
+            .bg(tokens(color::ACCENT_SUBTLE, cx))
             .border_1()
-            .border_color(tokens(color::STATE_INCOMING, cx))
+            .border_color(tokens(color::STATE_INCOMING, cx).opacity(0.45))
             .shadow_md()
             .flex()
             .flex_col()
-            .gap(px(space::S2))
+            .gap(px(space::S3))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .gap(px(space::S2))
                     .items_center()
-                    .child(Icon::from(IconName::PhoneIncoming).size(px(20.)).text_color(tokens(color::STATE_INCOMING, cx)))
+                    .gap(px(space::S3))
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(px(size::AVATAR + 4.0))
+                            .rounded_full()
+                            .bg(tokens(color::STATE_INCOMING, cx))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(Icon::from(IconName::PhoneIncoming).size(px(18.)).text_color(tokens(color::ON_ACCENT, cx))),
+                    )
                     .child(info),
             )
-            .child(div().flex().flex_row().gap(px(space::S2)).child(probed("banner-answer", answer, window, cx)).child(decline))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(space::S2))
+                    .child(div().flex_1().child(probed("banner-answer", answer.w_full(), window, cx)))
+                    .child(div().flex_1().child(decline.w_full())),
+            )
             .into_any_element()
     }
 
     fn nav_bar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let calls_title = app_status::calls_tab_title(&self.model.read(cx).state);
         let view = cx.entity().downgrade();
-        let tab_button = |tab: AppTab, title: String, id: &'static str, focus: &FocusHandle| {
+        let tab_button = |tab: AppTab, title: String, icon: IconName, id: &'static str, focus: &FocusHandle| {
             let selected = self.nav.tab == tab;
             let v = view.clone();
             let shortcut = format!("{}{}", if cfg!(target_os = "macos") { "\u{2318}" } else { "Ctrl+" }, tab.shortcut_key());
-            widgets::tab(id, title, selected, focus, Some(shortcut.into()), cx, move |window, cx| {
+            widgets::tab(id, title, icon, selected, focus, Some(shortcut.into()), cx, move |window, cx| {
                 if let Some(v) = v.upgrade() {
                     v.update(cx, |m, cx| m.show_tab(tab, window, cx));
                 }
             })
         };
-        let dial_tab = tab_button(AppTab::Dial, AppTab::Dial.title().into(), "tab-dial", &self.tab_focus[0]);
-        let calls_tab = tab_button(AppTab::Calls, calls_title, "tab-calls", &self.tab_focus[1]);
-        let history_tab = tab_button(AppTab::History, AppTab::History.title().into(), "tab-history", &self.tab_focus[2]);
+        let dial_tab = tab_button(AppTab::Dial, AppTab::Dial.title().into(), IconName::Grip, "tab-dial", &self.tab_focus[0]);
+        let calls_tab = tab_button(AppTab::Calls, calls_title, IconName::PhoneCall, "tab-calls", &self.tab_focus[1]);
+        let history_tab = tab_button(AppTab::History, AppTab::History.title().into(), IconName::Clock, "tab-history", &self.tab_focus[2]);
         let settings = Button::new("open-settings")
             .icon(IconName::Settings)
             .ghost()
+            .rounded(px(dringg_app_core::design::radius::PILL))
             .accessibility_label("Settings")
             .tooltip(if cfg!(target_os = "macos") { "Settings (\u{2318},)" } else { "Settings (Ctrl+,)" })
             .on_click(|_, _, cx| app::open_settings(None, cx));
@@ -376,25 +400,25 @@ impl MainWindow {
             .flex_row()
             .items_center()
             .h(px(size::BOTTOM_NAV))
-            .px(px(space::S2))
-            .gap(px(space::S1))
+            .px(px(space::S3))
+            .gap(px(space::S2))
             .border_t_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().tab_bar)
+            .border_color(tokens(color::BORDER_SUBTLE, cx).opacity(0.6))
+            .bg(tokens(color::SURFACE, cx))
             .child(
                 div()
                     .id("tabs")
                     .role(Role::TabList)
                     .aria_label("Sections")
+                    .flex_1()
                     .flex()
                     .flex_row()
                     .gap(px(space::S1))
-                    .child(probed("tab-dial", dial_tab, window, cx))
-                    .child(probed("tab-calls", calls_tab, window, cx))
-                    .child(probed("tab-history", history_tab, window, cx))
+                    .child(div().flex_1().flex().child(probed("tab-dial", dial_tab, window, cx)))
+                    .child(div().flex_1().flex().child(probed("tab-calls", calls_tab, window, cx)))
+                    .child(div().flex_1().flex().child(probed("tab-history", history_tab, window, cx)))
                     .test_support(),
             )
-            .child(div().flex_1())
             .child(probed("open-settings", settings, window, cx))
             .test_support()
             .into_any_element()
@@ -406,13 +430,13 @@ impl MainWindow {
         let mut bar = div()
             .flex()
             .flex_col()
+            .items_center()
             .px(px(space::S3))
-            .py(px(space::S1))
+            .pt(px(2.))
+            .pb(px(space::S2))
             .gap(px(space::S1))
-            .bg(cx.theme().status_bar)
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .child(state_pill("engine-status", &p, cx));
+            .bg(tokens(color::SURFACE, cx))
+            .child(widgets::status_dot("engine-status", &p, cx));
         if let Some(issue) = m.meta.storage_issues.first() {
             bar = bar.child(widgets::notice_line("storage-issue", color::STATE_WARN, IconName::TriangleAlert, format!("{}: {}", issue.title, issue.detail), Role::Status, cx));
         }
@@ -432,10 +456,9 @@ impl MainWindow {
                 .mt(px(space::S2))
                 .p(px(space::S2))
                 .rounded(px(dringg_app_core::design::radius::LG))
-                .border_1()
-                .border_color(tokens(color::STATE_ERROR, cx))
+                .bg(tokens(color::STATE_ERROR, cx).opacity(0.10))
                 .child(div().flex_1().child(widgets::notice_line("last-error", color::STATE_ERROR, IconName::TriangleAlert, msg, Role::Alert, cx)))
-                .child(Button::new("dismiss-error").label("Dismiss").ghost().compact().on_click(|_, _, cx| intents::submit(cx, |s| s.dismiss_error())))
+                .child(Button::new("dismiss-error").label("Dismiss").ghost().tight().on_click(|_, _, cx| intents::submit(cx, |s| s.dismiss_error())))
                 .into_any_element(),
         )
     }

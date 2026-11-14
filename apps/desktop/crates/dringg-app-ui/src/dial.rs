@@ -7,6 +7,7 @@
 //! key presses and typing are never reordered.
 
 use crate::app::{self, intents, AppModel};
+use gpui_kit::component::Sizable as _;
 use crate::theme::tokens;
 use crate::widgets::{self, caption, choice_group, probed, text, Choice, IconName};
 use dringg_app_core::design::{color, space, typography};
@@ -209,9 +210,9 @@ impl DialView {
     }
 
     fn pad(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let mut grid = div().id("dial-pad").role(Role::Group).aria_label("Dial pad").flex().flex_col().gap(px(space::S1));
+        let mut grid = div().id("dial-pad").role(Role::Group).aria_label("Dial pad").flex().flex_col().items_center().gap(px(space::S3));
         for row in dial::KEYS.chunks(3) {
-            let mut r = div().flex().flex_row().gap(px(space::S1));
+            let mut r = div().flex().flex_row().justify_center().gap(px(space::S6));
             for &(digit, letters) in row {
                 let id = match digit {
                     '*' => "key-star".to_string(),
@@ -225,18 +226,27 @@ impl DialView {
                 };
                 let b = Button::new(ElementId::Name(id.into()))
                     .accessibility_label(dial::accessibility_label(digit, letters))
-                    .flex_1()
-                    .h(px(48.))
+                    .ghost()
+                    .rounded(px(dringg_app_core::design::radius::PILL))
+                    .size(px(dringg_app_core::design::size::DIAL_KEY))
+                    .bg(tokens(color::SURFACE_SUNKEN, cx))
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .items_center()
-                            .child(text(typography::TITLE, digit.to_string()))
-                            .child(text(typography::CAPTION, if letters.is_empty() { " ".to_string() } else { letters.to_string() }).text_color(tokens(color::TEXT_SECONDARY, cx))),
+                            .child(text(typography::HEADING, digit.to_string()).font_weight(FontWeight::MEDIUM).line_height(px(24.)))
+                            .child(
+                                div()
+                                    .text_size(px(9.))
+                                    .line_height(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(tokens(color::TEXT_TERTIARY, cx))
+                                    .child(if letters.is_empty() { " ".to_string() } else { letters.chars().map(|c| c.to_string()).collect::<Vec<_>>().join(" ") }),
+                            ),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| this.press(digit, window, cx)));
-                r = r.child(div().flex_1().child(if probe_name == "key" { b.into_any_element() } else { probed(probe_name, b, window, cx) }));
+                r = r.child(div().flex_none().child(if probe_name == "key" { b.into_any_element() } else { probed(probe_name, b, window, cx) }));
             }
             grid = grid.child(r);
         }
@@ -252,7 +262,7 @@ impl Render for DialView {
         }
         let dialable: Vec<(Uuid, String)> = s.dialable_profiles().iter().map(|p| (p.id(), dringg_app_core::presentation::text::sanitize(&p.settings.title(), 120))).collect();
         let effective = dialable.iter().find(|(id, _)| Some(*id) == self.snap.selected_profile).or(dialable.first()).cloned();
-        let mut col = div().id("dial-view").flex().flex_col().gap(px(space::S2)).p(px(space::S3));
+        let mut col = div().id("dial-view").flex().flex_col().gap(px(space::S3)).px(px(space::S4)).py(px(space::S3));
 
         if dialable.len() > 1 {
             let ids: Vec<Uuid> = dialable.iter().map(|(id, _)| *id).collect();
@@ -271,13 +281,28 @@ impl Render for DialView {
             col = col.child(caption(format!("Calling from {t}"), cx));
         }
 
-        let field = Input::new(&self.input).id("dial-field").aria_label("Number or SIP address");
+        let field = Input::new(&self.input).id("dial-field").aria_label("Number or SIP address").appearance(false).bordered(false).h(px(52.)).text_size(px(typography::HEADING.size + 2.0));
         let back = Button::new("dial-backspace")
             .icon(IconName::Delete)
             .ghost()
+            .rounded(px(dringg_app_core::design::radius::PILL))
             .accessibility_label("Delete last character")
             .on_click(cx.listener(|this, _, window, cx| this.backspace(window, cx)));
-        col = col.child(div().flex().flex_row().gap(px(space::S1)).items_center().child(div().flex_1().child(probed("dial-field", field, window, cx))).child(back));
+        col = col.child(
+            div()
+                .flex()
+                .flex_row()
+                .gap(px(space::S1))
+                .items_center()
+                .pl(px(space::S3))
+                .pr(px(space::S1))
+                .rounded(px(dringg_app_core::design::radius::LG))
+                .bg(tokens(color::SURFACE, cx))
+                .border_1()
+                .border_color(tokens(color::BORDER_SUBTLE, cx).opacity(0.7))
+                .child(div().flex_1().min_w_0().child(probed("dial-field", field, window, cx)))
+                .child(back),
+        );
 
         if dial::dtmf_target(s.audio_focus_call()).is_some() {
             let mode = self.snap.pad_mode.unwrap_or(PadMode::Tones);
@@ -318,11 +343,13 @@ impl Render for DialView {
             .label("Call")
             .icon(IconName::Phone)
             .success()
-            .w_full()
+            .with_size(gpui_kit::component::Size::Large)
+            .rounded(px(dringg_app_core::design::radius::PILL))
+            .w(px(dringg_app_core::design::size::DIAL_KEY * 3.0 + space::S6 * 2.0))
             .disabled(reason.is_some())
             .accessibility_label("Call")
             .on_click(cx.listener(|this, _, window, cx| this.call(window, cx)));
-        col = col.child(probed("call", call, window, cx));
+        col = col.child(div().flex().flex_row().justify_center().pt(px(space::S2)).child(probed("call", call, window, cx)));
         if let Some(r) = reason {
             col = col.child(widgets::status_line("call-disabled-reason", r.clone(), caption(r, cx)));
         }

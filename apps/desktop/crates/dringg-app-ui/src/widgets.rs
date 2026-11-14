@@ -98,7 +98,7 @@ pub trait Density: Sizable + Sized {
         }
     }
     /// Secondary control inside a row or card: extra small on macOS, small elsewhere.
-    fn compact(self) -> Self {
+    fn tight(self) -> Self {
         if COMFORTABLE {
             self.small()
         } else {
@@ -138,16 +138,34 @@ pub fn state_pill(id: impl Into<ElementId>, p: &StatePresentation, cx: &App) -> 
         .aria_label(SharedString::from(p.text.clone()))
         .flex()
         .flex_row()
+        .flex_none()
         .items_center()
-        .gap(px(space::S1))
-        .h(px(size::PILL_HEIGHT))
-        .px(px(space::S2))
+        .gap(px(6.))
+        .h(px(size::PILL_HEIGHT + 4.0))
+        .pl(px(space::S2))
+        .pr(px(space::S2 + 2.0))
         .rounded(px(dringg_app_core::design::radius::PILL))
-        .border_1()
-        .border_color(tokens(color::BORDER_SUBTLE, cx))
-        .child(div().size(px(size::PILL_DOT)).rounded_full().bg(c))
+        .bg(c.opacity(0.14))
         .child(Icon::from(state_icon_name(p.icon)).size(px(12.)).text_color(c))
-        .child(text(typography::LABEL, p.text.clone()));
+        .child(text(typography::LABEL, p.text.clone()).text_color(c));
+    if let Some(detail) = &p.detail {
+        d = d.aria_description(SharedString::from(detail.clone()));
+    }
+    d.test_support()
+}
+
+/// The quietest form of a state: a small dot and tertiary text (window footer). Same role and names as [`state_pill`].
+pub fn status_dot(id: impl Into<ElementId>, p: &StatePresentation, cx: &App) -> impl IntoElement {
+    let mut d = div()
+        .id(id)
+        .role(Role::Status)
+        .aria_label(SharedString::from(p.text.clone()))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(6.))
+        .child(div().size(px(6.)).rounded_full().bg(tokens(p.color, cx)))
+        .child(text(typography::CAPTION, p.text.clone()).text_color(tokens(color::TEXT_TERTIARY, cx)));
     if let Some(detail) = &p.detail {
         d = d.aria_description(SharedString::from(detail.clone()));
     }
@@ -193,11 +211,14 @@ pub fn choice_group(
     div().id(ElementId::Name(id)).role(Role::RadioGroup).aria_label(label.into()).child(row).test_support()
 }
 
-/// A tab (role Tab, `aria_selected`, its own focus stop, Enter/Space activate, focus ring from the theme). Built from a
-/// div because gpui-component's `Button` cannot expose "selected" (only "toggled") and its `TabBar` ids tabs by index.
+/// A navigation tab (role Tab, `aria_selected`, its own focus stop, Enter/Space activate, focus ring from the theme):
+/// icon above its label, the selected one carried by an accent-tinted pill. Built from a div because gpui-component's
+/// `Button` cannot expose "selected" (only "toggled") and its `TabBar` ids tabs by index.
+#[allow(clippy::too_many_arguments)]
 pub fn tab(
     id: impl Into<SharedString>,
     title: impl Into<SharedString>,
+    icon: IconName,
     selected: bool,
     focus: &FocusHandle,
     tooltip_text: Option<SharedString>,
@@ -209,6 +230,9 @@ pub fn tab(
     let on_activate = Rc::new(on_activate);
     let f2 = on_activate.clone();
     let ring = cx.theme().ring;
+    let accent = tokens(color::ACCENT, cx);
+    let fg = if selected { accent } else { tokens(color::TEXT_SECONDARY, cx) };
+    let hover = tokens(color::SURFACE_SUNKEN, cx);
     let mut d = div()
         .id(ElementId::Name(id.into()))
         .role(Role::Tab)
@@ -216,15 +240,20 @@ pub fn tab(
         .aria_selected(selected)
         .test_support()
         .track_focus(&focus.clone().tab_stop(true))
-        .px(px(space::S3))
-        .h(px(size::CONTROL_HEIGHT))
+        .flex_1()
+        .min_w(px(72.))
+        .h(px(size::BOTTOM_NAV - 12.0))
         .flex()
+        .flex_col()
         .items_center()
-        .rounded(px(dringg_app_core::design::radius::MD))
+        .justify_center()
+        .gap(px(2.))
+        .rounded(px(dringg_app_core::design::radius::LG))
         .border_2()
         .border_color(gpui_kit::transparent_black())
         .focus(move |s| s.border_color(ring))
         .cursor_pointer()
+        .text_color(fg)
         .on_click(move |_, window, cx| on_activate(window, cx))
         .on_key_down(move |e: &KeyDownEvent, window, cx| {
             if matches!(e.keystroke.key.as_str(), "enter" | "space") {
@@ -232,21 +261,57 @@ pub fn tab(
                 cx.stop_propagation();
             }
         })
-        .child(text(typography::LABEL, title));
-    if selected {
-        d = d.bg(cx.theme().tab_active).text_color(cx.theme().tab_active_foreground);
-    } else {
-        d = d.text_color(cx.theme().tab_foreground);
-    }
+        .child(Icon::from(icon).size(px(18.)).text_color(fg))
+        .child(text(typography::CAPTION, title).font_weight(if selected { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM }));
+    d = if selected { d.bg(tokens(color::ACCENT_SUBTLE, cx)) } else { d.hover(move |s| s.bg(hover)) };
     if let Some(t) = tooltip_text {
         d = d.aria_description(t);
     }
     d
 }
 
+/// The standard content card: raised surface, large radius, hairline border, soft shadow.
+pub fn card_surface(d: Div, cx: &App) -> Div {
+    d.rounded(px(dringg_app_core::design::radius::XL))
+        .bg(tokens(color::SURFACE, cx))
+        .border_1()
+        .border_color(tokens(color::BORDER_SUBTLE, cx).opacity(0.7))
+        .shadow_sm()
+}
+
+/// A round badge with up to two initials of `name` on the accent tint (decorative: the name is always shown next to it).
+pub fn avatar(name: &str, diameter: f32, cx: &App) -> Div {
+    let mut initials: String = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .take(2)
+        .filter_map(|w| w.chars().next())
+        .flat_map(|c| c.to_uppercase())
+        .collect();
+    if initials.is_empty() {
+        initials.push('#');
+    }
+    div()
+        .flex_none()
+        .size(px(diameter))
+        .rounded_full()
+        .bg(tokens(color::ACCENT_SUBTLE, cx))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .text_size(px((diameter * 0.38).round()))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tokens(color::ACCENT, cx))
+                .child(SharedString::from(initials)),
+        )
+}
+
 /// A labelled section heading (`label` role style).
 pub fn section_title(s: impl Into<SharedString>, cx: &App) -> Div {
-    text(typography::LABEL, s).text_color(tokens(color::TEXT_SECONDARY, cx)).mt(px(space::S2))
+    let s: SharedString = s.into();
+    text(typography::CAPTION, SharedString::from(s.to_uppercase())).font_weight(FontWeight::SEMIBOLD).text_color(tokens(color::TEXT_TERTIARY, cx)).mt(px(space::S2))
 }
 
 /// Inline error/notice text with an icon (never colour alone).

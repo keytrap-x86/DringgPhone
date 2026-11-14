@@ -292,3 +292,19 @@ is 1 px larger (body 14, title 16, label 13, caption 12; line heights +2) and co
 controls medium instead of small, secondary in-row controls small instead of extra small). macOS values are unchanged.
 The choice lives in one place: `apps/desktop/crates/dringg-app-ui/src/widgets.rs` (`COMFORTABLE`, `type_size`,
 `Density::dense` / `Density::compact`); views never name a fixed control size.
+
+## Amendment 2026-11-14 (3): desktop visual refresh
+
+Owner feedback: the Windows app looked like a generic softphone. The Rust desktop app (Windows, Linux) gets its own
+visual identity; the macOS and iOS apps keep the values of sections 2-5 until the owner decides to align them.
+Authoritative values: `apps/desktop/crates/dringg-app-core/src/design/mod.rs` (the token tests pin them and keep the
+contrast rules of 5.3: text roles at least 4.5:1 on bg, surface and sunken surface; on-accent / on-destructive at
+least 4.5:1; strong border at least 3:1).
+
+- Palette: violet-tinted neutrals and a violet accent (accent `#5746E0` / `#A69BFF`, bg `#F5F5FA` / `#0E0E14`).
+- Radii 6 / 10 / 14 / 20; default window 380 x 680.
+- Header: one row per account with an initials badge, the account name as title and a tinted state pill (icon + text).
+- Navigation: icon above label, equal widths, the selected section on an accent-tinted pill.
+- Dial pad: large borderless number field in a card, round 64 px keys, pill-shaped call button.
+- Call cards and the incoming banner: 20 px radius, initials badge, pill-shaped actions; Answer stays first in Tab order.
+- Engine state in the footer is a quiet dot + text; errors use a tinted background instead of a red outline.

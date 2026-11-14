@@ -18,10 +18,10 @@ pub mod space {
 }
 
 pub mod radius {
-    pub const SM: f32 = 4.0;
-    pub const MD: f32 = 6.0;
-    pub const LG: f32 = 8.0;
-    pub const XL: f32 = 12.0;
+    pub const SM: f32 = 6.0;
+    pub const MD: f32 = 10.0;
+    pub const LG: f32 = 14.0;
+    pub const XL: f32 = 20.0;
     pub const PILL: f32 = 999.0;
 }
 
@@ -43,9 +43,12 @@ pub mod size {
     pub const PILL_DOT: f32 = 8.0;
     pub const METER_HEIGHT: f32 = 4.0;
     pub const TOP_BAR: f32 = 40.0;
-    pub const BOTTOM_NAV: f32 = 48.0;
+    pub const BOTTOM_NAV: f32 = 60.0;
     pub const MIN_WINDOW: (f32, f32) = (320.0, 480.0);
-    pub const DEFAULT_WINDOW: (f32, f32) = (360.0, 600.0);
+    pub const DEFAULT_WINDOW: (f32, f32) = (380.0, 680.0);
+    /// Round dial-pad key and the round call button.
+    pub const DIAL_KEY: f32 = 64.0;
+    pub const AVATAR: f32 = 36.0;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,24 +198,24 @@ pub fn contrast_ratio(a: u32, b: u32) -> f64 {
 pub mod color {
     use super::ColorToken as T;
     // 5.1 surfaces and text
-    pub const BG: T = T::new("bg", 0xF4F5F7, 0x121418);
-    pub const SURFACE: T = T::new("surface", 0xFFFFFF, 0x1B1E23);
-    pub const SURFACE_RAISED: T = T::new("surface-raised", 0xFFFFFF, 0x242830);
-    pub const SURFACE_SUNKEN: T = T::new("surface-sunken", 0xECEEF1, 0x0E1013);
-    pub const BORDER_SUBTLE: T = T::new("border-subtle", 0xD8DCE2, 0x2D323B);
-    pub const BORDER_STRONG: T = T::new("border-strong", 0x7C8493, 0x6B7482);
-    pub const TEXT: T = T::new("text", 0x1A1D21, 0xECEFF3);
-    pub const TEXT_SECONDARY: T = T::new("text-secondary", 0x555D6B, 0xA7AFBC);
-    pub const TEXT_TERTIARY: T = T::new("text-tertiary", 0x626977, 0x8E97A5);
-    pub const ACCENT: T = T::new("accent", 0x2B5FD9, 0x7FA5FF);
-    pub const ON_ACCENT: T = T::new("on-accent", 0xFFFFFF, 0x0B1020);
-    pub const ACCENT_SUBTLE: T = T::new("accent-subtle", 0xE4ECFC, 0x1F2C4A);
-    pub const FOCUS: T = T::new("focus", 0x2B5FD9, 0x7FA5FF);
+    pub const BG: T = T::new("bg", 0xF5F5FA, 0x0E0E14);
+    pub const SURFACE: T = T::new("surface", 0xFFFFFF, 0x17171F);
+    pub const SURFACE_RAISED: T = T::new("surface-raised", 0xFFFFFF, 0x21212C);
+    pub const SURFACE_SUNKEN: T = T::new("surface-sunken", 0xEBEBF3, 0x1D1D27);
+    pub const BORDER_SUBTLE: T = T::new("border-subtle", 0xE2E2EC, 0x2A2A37);
+    pub const BORDER_STRONG: T = T::new("border-strong", 0x7B7B90, 0x70708A);
+    pub const TEXT: T = T::new("text", 0x15151C, 0xEEEEF5);
+    pub const TEXT_SECONDARY: T = T::new("text-secondary", 0x54546A, 0xAAAABD);
+    pub const TEXT_TERTIARY: T = T::new("text-tertiary", 0x63637A, 0x9393A8);
+    pub const ACCENT: T = T::new("accent", 0x5746E0, 0xA69BFF);
+    pub const ON_ACCENT: T = T::new("on-accent", 0xFFFFFF, 0x0F0B26);
+    pub const ACCENT_SUBTLE: T = T::new("accent-subtle", 0xEAE7FD, 0x282352);
+    pub const FOCUS: T = T::new("focus", 0x5746E0, 0xA69BFF);
     // 5.2 semantic state colours
-    pub const STATE_OK: T = T::new("state-ok", 0x1B7A3A, 0x4CC27A);
+    pub const STATE_OK: T = T::new("state-ok", 0x14803C, 0x3DD68C);
     pub const STATE_WARN: T = T::new("state-warn", 0x8A5700, 0xE8B04B);
     pub const STATE_ERROR: T = T::new("state-error", 0xC0262D, 0xFF7A7A);
-    pub const STATE_INCOMING: T = T::new("state-incoming", 0x2B5FD9, 0x7FA5FF);
+    pub const STATE_INCOMING: T = T::new("state-incoming", 0x5746E0, 0xA69BFF);
     pub const STATE_ENDED: T = T::new("state-ended", 0x5E6674, 0x9AA3B0);
     pub const DESTRUCTIVE: T = T::new("destructive", 0xC0262D, 0xFF7A7A);
     /// Text on a filled destructive button (spec 5.2: #FFFFFF / #1A0505).
@@ -253,10 +256,10 @@ mod tests {
     #[test]
     fn spacing_radius_and_sizes_match_spec() {
         assert_eq!(space::SCALE, [0.0, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 32.0, 40.0, 48.0]);
-        assert_eq!([radius::SM, radius::MD, radius::LG, radius::XL, radius::PILL], [4.0, 6.0, 8.0, 12.0, 999.0]);
+        assert_eq!([radius::SM, radius::MD, radius::LG, radius::XL, radius::PILL], [6.0, 10.0, 14.0, 20.0, 999.0]);
         assert_eq!((size::CONTROL_HEIGHT, size::TEXT_INPUT_HEIGHT, size::ROW, size::PILL_HEIGHT), (28.0, 32.0, 36.0, 20.0));
         assert_eq!(size::MIN_WINDOW, (320.0, 480.0));
-        assert_eq!(size::DEFAULT_WINDOW, (360.0, 600.0));
+        assert_eq!(size::DEFAULT_WINDOW, (380.0, 680.0));
         assert_eq!((stroke::FOCUS_WIDTH, stroke::FOCUS_OFFSET), (2.0, 2.0));
         assert_eq!(stroke::hairline(2.0), 0.5);
         assert_eq!(stroke::hairline(0.5), 1.0);
@@ -299,16 +302,26 @@ mod tests {
     fn colour_hex_values_match_spec() {
         use color::*;
         let expected: [(ColorToken, &str, &str); 20] = [
-            (BG, "#F4F5F7", "#121418"), (SURFACE, "#FFFFFF", "#1B1E23"),
-            (SURFACE_RAISED, "#FFFFFF", "#242830"), (SURFACE_SUNKEN, "#ECEEF1", "#0E1013"),
-            (BORDER_SUBTLE, "#D8DCE2", "#2D323B"), (BORDER_STRONG, "#7C8493", "#6B7482"),
-            (TEXT, "#1A1D21", "#ECEFF3"), (TEXT_SECONDARY, "#555D6B", "#A7AFBC"),
-            (TEXT_TERTIARY, "#626977", "#8E97A5"), (ACCENT, "#2B5FD9", "#7FA5FF"),
-            (ON_ACCENT, "#FFFFFF", "#0B1020"), (ACCENT_SUBTLE, "#E4ECFC", "#1F2C4A"),
-            (FOCUS, "#2B5FD9", "#7FA5FF"), (STATE_OK, "#1B7A3A", "#4CC27A"),
-            (STATE_WARN, "#8A5700", "#E8B04B"), (STATE_ERROR, "#C0262D", "#FF7A7A"),
-            (STATE_INCOMING, "#2B5FD9", "#7FA5FF"), (STATE_ENDED, "#5E6674", "#9AA3B0"),
-            (DESTRUCTIVE, "#C0262D", "#FF7A7A"), (ON_DESTRUCTIVE, "#FFFFFF", "#1A0505"),
+            (BG, "#F5F5FA", "#0E0E14"),
+            (SURFACE, "#FFFFFF", "#17171F"),
+            (SURFACE_RAISED, "#FFFFFF", "#21212C"),
+            (SURFACE_SUNKEN, "#EBEBF3", "#1D1D27"),
+            (BORDER_SUBTLE, "#E2E2EC", "#2A2A37"),
+            (BORDER_STRONG, "#7B7B90", "#70708A"),
+            (TEXT, "#15151C", "#EEEEF5"),
+            (TEXT_SECONDARY, "#54546A", "#AAAABD"),
+            (TEXT_TERTIARY, "#63637A", "#9393A8"),
+            (ACCENT, "#5746E0", "#A69BFF"),
+            (ON_ACCENT, "#FFFFFF", "#0F0B26"),
+            (ACCENT_SUBTLE, "#EAE7FD", "#282352"),
+            (FOCUS, "#5746E0", "#A69BFF"),
+            (STATE_OK, "#14803C", "#3DD68C"),
+            (STATE_WARN, "#8A5700", "#E8B04B"),
+            (STATE_ERROR, "#C0262D", "#FF7A7A"),
+            (STATE_INCOMING, "#5746E0", "#A69BFF"),
+            (STATE_ENDED, "#5E6674", "#9AA3B0"),
+            (DESTRUCTIVE, "#C0262D", "#FF7A7A"),
+            (ON_DESTRUCTIVE, "#FFFFFF", "#1A0505"),
         ];
         assert_eq!(expected.len(), ALL.len(), "every token is covered");
         for (t, l, d) in expected {
@@ -331,11 +344,16 @@ mod tests {
     #[test]
     fn contrast_ratios_meet_spec() {
         use color::*;
-        let near = |a: f64, b: f64| (a - b).abs() < 0.02;
-        assert!(near(contrast_ratio(TEXT.light, SURFACE.light), 16.91));
-        assert!(near(contrast_ratio(TEXT.dark, SURFACE.dark), 14.49));
-        assert!(near(contrast_ratio(ACCENT.light, SURFACE.light), 5.61));
-        assert!(near(contrast_ratio(STATE_OK.dark, SURFACE_SUNKEN.dark), 8.44));
+        // Desktop refresh 2026-11-14: body text stays far above AAA on its surface in both schemes.
+        assert!(contrast_ratio(TEXT.light, SURFACE.light) >= 15.0);
+        assert!(contrast_ratio(TEXT.dark, SURFACE.dark) >= 14.0);
+        assert!(contrast_ratio(STATE_OK.dark, SURFACE_SUNKEN.dark) >= 7.0);
+        for t in [TEXT, TEXT_SECONDARY, TEXT_TERTIARY] {
+            assert!(contrast_ratio(t.light, BG.light) >= 4.5, "{} light on bg", t.name);
+            assert!(contrast_ratio(t.dark, BG.dark) >= 4.5, "{} dark on bg", t.name);
+            assert!(contrast_ratio(t.light, SURFACE_SUNKEN.light) >= 4.5, "{} light on sunken", t.name);
+            assert!(contrast_ratio(t.dark, SURFACE_SUNKEN.dark) >= 4.5, "{} dark on sunken", t.name);
+        }
         for t in [TEXT, TEXT_SECONDARY, TEXT_TERTIARY, ACCENT, STATE_OK, STATE_WARN, STATE_ERROR, STATE_ENDED] {
             assert!(contrast_ratio(t.light, SURFACE.light) >= 4.5, "{} light", t.name);
             assert!(contrast_ratio(t.dark, SURFACE.dark) >= 4.5, "{} dark", t.name);

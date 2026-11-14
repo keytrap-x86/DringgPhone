@@ -72,7 +72,11 @@ impl Render for SettingsWindow {
         let view = cx.entity().downgrade();
         for (i, p) in SettingsPane::ALL.into_iter().enumerate() {
             let v = view.clone();
-            let t = crate::widgets::tab(format!("pane-{}", p.as_str()), p.title(), self.pane == p, &self.pane_focus[i], None, cx, move |_, cx| {
+            let t = crate::widgets::tab(format!("pane-{}", p.as_str()), p.title(), match p {
+                SettingsPane::General => crate::widgets::IconName::Settings,
+                SettingsPane::Accounts => crate::widgets::IconName::User,
+                SettingsPane::Audio => crate::widgets::IconName::Volume2,
+            }, self.pane == p, &self.pane_focus[i], None, cx, move |_, cx| {
                 if let Some(v) = v.upgrade() {
                     v.update(cx, |s, cx| s.select(p, cx));
                 }
@@ -97,7 +101,7 @@ impl Render for SettingsWindow {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .text_size(px(crate::widgets::type_size(typography::BODY)))
-            .child(div().px(px(space::S3)).py(px(space::S2)).border_b_1().border_color(cx.theme().border).child(tabs.test_support()))
+            .child(div().px(px(space::S3)).py(px(space::S2)).bg(crate::theme::tokens(dringg_app_core::design::color::SURFACE, cx)).border_b_1().border_color(cx.theme().border).child(tabs.test_support()))
             .child(div().id("settings-content").flex_1().min_h_0().overflow_y_scroll().p(px(space::S3)).child(content))
     }
 }

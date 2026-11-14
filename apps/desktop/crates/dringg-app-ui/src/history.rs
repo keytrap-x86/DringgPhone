@@ -356,7 +356,7 @@ impl HistoryView {
         let mut actions = div().flex().flex_row().flex_wrap().justify_end().gap(px(space::S1));
         let call = Button::new(ElementId::Name(format!("history-{i}-callback").into()))
             .label("Call back")
-            .compact()
+            .tight()
             .primary()
             .disabled(!r.can_call_back)
             .accessibility_label(format!("Call back {}", r.title))
@@ -366,7 +366,7 @@ impl HistoryView {
         actions = actions.child(
             Button::new(ElementId::Name(format!("history-{i}-copy").into()))
                 .label("Copy number")
-                .compact()
+                .tight()
                 .disabled(copy_text.is_none())
                 .accessibility_label(format!("Copy number of {}", r.title))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -378,7 +378,7 @@ impl HistoryView {
         actions = actions.child(
             Button::new(ElementId::Name(format!("history-{i}-delete").into()))
                 .label("Delete")
-                .compact()
+                .tight()
                 .danger()
                 .accessibility_label(format!("Delete call with {} from history", r.title))
                 .on_click(cx.listener(move |this, _, _, cx| this.delete(id, i, cx))),
@@ -393,8 +393,9 @@ impl HistoryView {
             .flex()
             .flex_col()
             .gap(px(space::S1))
-            .p(px(space::S2))
-            .rounded(px(radius::MD))
+            .px(px(space::S3))
+            .py(px(space::S2 + 2.0))
+            .rounded(px(radius::LG))
             .border_2()
             .border_color(gpui_kit::transparent_black())
             .focus(move |s| s.border_color(ring))
@@ -513,7 +514,7 @@ impl Render for HistoryView {
                         Role::Alert,
                         cx,
                     )))
-                    .child(Button::new("history-error-dismiss").label("Dismiss").ghost().compact().on_click(cx.listener(|this, _, _, cx| this.dismiss_error(cx)))),
+                    .child(Button::new("history-error-dismiss").label("Dismiss").ghost().tight().on_click(cx.listener(|this, _, _, cx| this.dismiss_error(cx)))),
             );
         }
         if let Some(n) = &self.notice {

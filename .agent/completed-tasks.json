@@ -593,6 +593,24 @@
     "libresolv had to be linked explicitly by the Swift package and the Rust build script for the new core"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "BUILD-020",
+   "by": "opus",
+   "validated": "merged 8e7a06a (2 conflicts in the Rust binding, both sides had mirrored the same header additions; kept the committed side). Orchestrator: on the Windows PC the Rust binding tests pass against the MSVC-built core (17+22+7+6; live skipped) and the owner's checkout is untouched; on the Mac the Rust binding and desktop workspace (347) pass after the merge. Mac core suites + Linux running at time of writing.",
+   "agent_reported_on_windows": "core ctest 231/231 (73 test cases skipped with reasons, mostly SIPp), desktop workspace tests incl. 37 headless GPUI tests pass, dringg-desktop.exe builds (36 MB)",
+   "not_verified": [
+    "the app window on Windows: GPUI refuses to open windows from a non-interactive SSH session",
+    "every Windows runtime integration, real audio, Remote Desktop, no-GPU VM, screen readers (owner checklist)",
+    "SIPp-based and live SIP tests on Windows"
+   ],
+   "follow_ups": [
+    "Windows audio uses WMME: PJSIP's WASAPI backend is UWP-only",
+    "no Windows trust store in the core: TLS unavailable in the app on Windows until CORE-040-like work",
+    "NASM zip checksum is trust-on-first-use (nasm.us publishes none)",
+    "merged main is not on the PC or GitHub: the PC has branch build-020-windows built in a separate folder"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

@@ -1,12 +1,10 @@
 {
  "tasks": [
   {
-   "id": "BUILD-020",
+   "id": "IOS-001",
    "model": "opus",
    "tier": 2,
-   "attempt": 1,
-   "isolation": "worktree",
-   "note": "Windows port over SSH; connection details are kept out of the repository"
+   "attempt": 1
   }
  ]
 }

@@ -3,8 +3,23 @@
 
 <!-- REVIEW-001 R1, variant: UAS answers, sends an in-dialog REFER (Refer-To a
      second local port, [victim_port]) and a BYE right behind it. Passes only
-     if the REFER gets 603 and the BYE 200. -->
+     if the REFER gets 603 and the BYE 200.
+
+     The core may answer the REFER before SIPp has sent the BYE (loopback:
+     ~0.1 ms). SIPp aborts on any message that arrives while it is about to
+     send unless a GLOBAL optional <recv> matches it, and a global match moves
+     the scenario to that <recv> (or to its `next` label). So the 603 is
+     accepted at two places: by the global one below, which jumps to "bye"
+     (603 overtook the BYE: the BYE is sent right after it), or after the BYE
+     (the usual order). Both record it in $refer_declined; the scenario fails
+     at the end if neither saw it. -->
 <scenario name="uas answers, sends REFER and BYE back to back">
+
+  <recv response="603" optional="global" next="bye">
+    <action>
+      <assign assign_to="refer_declined" value="1"/>
+    </action>
+  </recv>
 
   <recv request="INVITE">
     <action>
@@ -61,6 +76,8 @@
     ]]>
   </send>
 
+  <label id="bye"/>
+
   <send>
     <![CDATA[
 
@@ -76,8 +93,27 @@
     ]]>
   </send>
 
-  <recv response="603"/>
+  <recv response="603" optional="true">
+    <action>
+      <assign assign_to="refer_declined" value="1"/>
+    </action>
+  </recv>
 
   <recv response="200"/>
+
+  <nop>
+    <action>
+      <test assign_to="ok" variable="refer_declined" compare="equal" value="1"/>
+    </action>
+  </nop>
+
+  <nop next="done" test="ok"/>
+
+  <!-- No 603 at all: nothing ever sends this, the call fails on the timeout. -->
+  <recv request="MESSAGE" timeout="100"/>
+
+  <label id="done"/>
+
+  <pause milliseconds="0"/>
 
 </scenario>

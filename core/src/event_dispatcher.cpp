@@ -44,6 +44,7 @@ void EventDispatcher::run() {
         out.reason = c_str_or_null(ev->reason);
         out.codec = c_str_or_null(ev->codec);
         out.transfer_state = ev->transfer_state;
+        out.audio_state = ev->audio_state;
         try {
             cb_(&out, user_data_);
         } catch (...) {

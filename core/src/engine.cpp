@@ -370,7 +370,13 @@ void Engine::init_endpoint() {
                   "not used. Pass dg_engine_config.dns_servers.");
     }
 
-    if (config_.null_audio) endpoint_->audDevManager().setNullDev();
+    // PJSUA only ever gets the null device (a clock for the conference
+    // bridge), also with a real sound device: PJSUA would open a real one on
+    // this thread with PJSUA_LOCK held, inside pjsua_call_make_call() /
+    // pjsua_conf_connect(), and stall the engine thread for as long as the OS
+    // takes (e.g. the microphone permission prompt). The real device is opened
+    // by AudioDevices' SoundDevice on its own thread (CORE-038, audio_open.hpp).
+    endpoint_->audDevManager().setNullDev();
 
     pj::TransportConfig udp;
     udp.port = config_.udp_port;
@@ -796,16 +802,30 @@ void Engine::shutdown_endpoint() noexcept {
         accounts_->destroy_all();  // before libDestroy: PJSUA2 accounts must not outlive the library
         accounts_.reset();
     }
-    audio_devices_.reset();
-    waker_.close();
-    try {
-        endpoint_->libDestroy();
-    } catch (...) {
-        std::string message;
-        map_exception(std::current_exception(), message);
-        log::error("libDestroy failed: " + message);
+    // CORE-038: the sound device worker must be gone before PJMEDIA is. If an
+    // open is still blocked in the OS after SoundDevice::kShutdownWait, the
+    // library is left alive (leaked) for the worker to finish on; see dringg.h.
+    bool audio_quiet = true;
+    if (audio_devices_) {
+        audio_quiet = audio_devices_->shutdown();
+        audio_devices_.reset();
     }
-    endpoint_.reset();
+    waker_.close();
+    if (audio_quiet) {
+        try {
+            endpoint_->libDestroy();
+        } catch (...) {
+            std::string message;
+            map_exception(std::current_exception(), message);
+            log::error("libDestroy failed: " + message);
+        }
+        endpoint_.reset();
+    } else {
+        pjsua_set_no_snd_dev();  // stop the bridge clock; nothing is left to clock
+        log::error("engine stopped WITHOUT releasing PJSIP: a sound device open is still blocked; "
+                   "no new engine can be created in this process");
+        (void)endpoint_.release();  // intentionally leaked, see above
+    }
     persistence_.reset();  // after the last call ended (history rows) and PJSIP is gone
     g_next_tp_state_cb = nullptr;  // the transport manager is gone
     // REVIEW-001: PJSUA's handleIpChange sets keep_inv_after_tsx_timeout and

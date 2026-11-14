@@ -24,70 +24,30 @@
 #if !defined(_WIN32)
 
 #include <arpa/inet.h>
-#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
-#include <signal.h>
-#include <spawn.h>
 #include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <chrono>
-#include <cstdio>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
-extern char** environ;
-
 namespace {
 
 using namespace std::chrono_literals;
-using Keys = std::vector<std::pair<std::string, std::string>>;
+using Keys = dgtest::SippKeys;
 
-std::optional<std::string> find_on_path(const std::string& exe) {
-    const char* path = std::getenv("PATH");
-    if (!path) return std::nullopt;
-    std::stringstream ss(path);
-    std::string dir;
-    while (std::getline(ss, dir, ':')) {
-        if (dir.empty()) continue;
-        const std::string candidate = dir + "/" + exe;
-        if (::access(candidate.c_str(), X_OK) == 0) return candidate;
-    }
-    return std::nullopt;
-}
-
-bool sipp_available() {
-    static const bool available = find_on_path("sipp").has_value();
-    if (!available) MESSAGE("sipp is not on PATH: SIPp test skipped");
-    return available;
-}
-
-std::string scenario(const char* name) { return std::string(DRINGG_SIPP_SCENARIO_DIR) + "/" + name; }
-
-// A UDP port that was free a moment ago (ephemeral range, unique per test).
-uint16_t free_udp_port() {
-    const int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
-    REQUIRE(fd >= 0);
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    REQUIRE(::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
-    socklen_t len = sizeof(addr);
-    REQUIRE(::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len) == 0);
-    ::close(fd);
-    return ntohs(addr.sin_port);
-}
+// Every SIPp peer and every engine listens on a port reserved for this test
+// process (test_support.hpp): parallel test processes never collide.
+using dgtest::reserve_udp_port;
+using dgtest::scenario;
+using dgtest::Sipp;
+using dgtest::sipp_available;
 
 // Bound UDP socket standing in for the REFER target: any datagram is a SIP
 // request the core was tricked into sending.
@@ -125,118 +85,13 @@ private:
     uint16_t port_ = 0;
 };
 
-// One SIPp process running one call of a scenario.
-class Sipp {
-public:
-    // `remote`: host:port for UAC scenarios, empty for UAS scenarios.
-    // `extra`: further SIPp options (e.g. {"-d", "1500"} for <pause/>).
-    Sipp(const std::string& scenario_file, uint16_t port, const Keys& keys, const std::string& remote = {},
-         const std::vector<std::string>& extra = {}) {
-        const std::string tmpl = (std::filesystem::temp_directory_path() / "dringg-sipp-XXXXXX").string();
-        std::vector<char> dir_template(tmpl.begin(), tmpl.end());
-        dir_template.push_back('\0');
-        const char* dir = ::mkdtemp(dir_template.data());
-        REQUIRE(dir != nullptr);
-        dir_ = dir;
-        error_file_ = dir_ + "/errors.log";
-        message_file_ = dir_ + "/messages.log";
-        std::vector<std::string> args = {"sipp",
-                                         "-sf", scenario_file,
-                                         "-i", "127.0.0.1",
-                                         "-p", std::to_string(port),
-                                         "-t", "u1",
-                                         "-m", "1",
-                                         "-nostdin",
-                                         "-timeout", "30",
-                                         "-timeout_error",
-                                         "-recv_timeout", "10000",
-                                         "-trace_err", "-error_file", error_file_,
-                                         "-trace_msg", "-message_file", message_file_};
-        for (const auto& [k, v] : keys) {
-            args.push_back("-key");
-            args.push_back(k);
-            args.push_back(v);
-        }
-        args.insert(args.end(), extra.begin(), extra.end());
-        if (!remote.empty()) args.push_back(remote);
-
-        std::vector<char*> argv;
-        for (auto& a : args) argv.push_back(a.data());
-        argv.push_back(nullptr);
-
-        posix_spawn_file_actions_t actions;
-        posix_spawn_file_actions_init(&actions);
-        posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-        posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
-        posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-        const int rc = ::posix_spawnp(&pid_, "sipp", &actions, nullptr, argv.data(), environ);
-        posix_spawn_file_actions_destroy(&actions);
-        REQUIRE(rc == 0);
-        // Let SIPp bind its port before the core sends anything (UDP
-        // retransmissions would cover a slow start, at the cost of time).
-        std::this_thread::sleep_for(300ms);
-    }
-
-    ~Sipp() {
-        if (pid_ > 0) {
-            ::kill(pid_, SIGKILL);
-            int status = 0;
-            ::waitpid(pid_, &status, 0);
-        }
-        std::remove(error_file_.c_str());
-        std::remove(message_file_.c_str());
-        ::rmdir(dir_.c_str());
-    }
-    Sipp(const Sipp&) = delete;
-    Sipp& operator=(const Sipp&) = delete;
-
-    // SIPp's exit status (0: the scenario passed), -1 on timeout (killed).
-    int wait(std::chrono::seconds timeout = 20s) {
-        const auto deadline = std::chrono::steady_clock::now() + timeout;
-        while (pid_ > 0) {
-            int status = 0;
-            const pid_t r = ::waitpid(pid_, &status, WNOHANG);
-            if (r == pid_) {
-                pid_ = -1;
-                return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
-            }
-            if (std::chrono::steady_clock::now() > deadline) break;
-            std::this_thread::sleep_for(50ms);
-        }
-        return -1;
-    }
-
-    // Diagnostics for a failed scenario.
-    std::string report() const { return "--- sipp errors ---\n" + slurp(error_file_) + "--- sipp messages ---\n" + slurp(message_file_); }
-
-private:
-    static std::string slurp(const std::string& path) {
-        std::ifstream in(path);
-        std::stringstream ss;
-        ss << in.rdbuf();
-        return ss.str();
-    }
-
-    pid_t pid_ = -1;
-    std::string dir_;
-    std::string error_file_;
-    std::string message_file_;
-};
-
-#define CHECK_SIPP_PASSED(sipp)                                  \
-    do {                                                         \
-        const int sipp_status_ = (sipp).wait();                  \
-        if (sipp_status_ != 0) MESSAGE((sipp).report());         \
-        CHECK(sipp_status_ == 0);                                \
-    } while (false)
-
 struct SippEngine {
     dgtest::TransferLog log;  // an EventLog that also records transfer_state (CORE-030)
     dg_engine* h = nullptr;
     uint16_t port = 0;
 
     SippEngine() {
-        port = free_udp_port();
+        port = reserve_udp_port();
         dg_engine_config c = dgtest::base_config(&dgtest::TransferLog::callback, &log);
         c.udp_port = port;
         REQUIRE(dg_engine_create(&c, &h) == DG_OK);
@@ -311,7 +166,7 @@ DialogIds only_dialog(dg_engine* h) {
 TEST_CASE("sipp: in-dialog REFER is declined, nothing is dialled, the call lives on (R1)") {
     if (!sipp_available()) return;
     UdpTrap victim;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_refer.xml"), peer, {{"victim_port", std::to_string(victim.port())}});
     SippEngine e;
     const dg_account_id acc = e.account(peer);
@@ -338,7 +193,7 @@ TEST_CASE("sipp: in-dialog REFER is declined, nothing is dialled, the call lives
 TEST_CASE("sipp: REFER immediately followed by BYE: declined, call ends once, nothing dialled (R1)") {
     if (!sipp_available()) return;
     UdpTrap victim;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_refer_bye.xml"), peer, {{"victim_port", std::to_string(victim.port())}});
     SippEngine e;
     const dg_account_id acc = e.account(peer);
@@ -357,7 +212,7 @@ TEST_CASE("sipp: REFER immediately followed by BYE: declined, call ends once, no
 
 TEST_CASE("sipp: INVITE with Replaces for the active call is declined, the call lives on (R2)") {
     if (!sipp_available()) return;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_answer.xml"), peer, {});
     SippEngine e;
     const dg_account_id acc = e.account(peer);
@@ -370,7 +225,7 @@ TEST_CASE("sipp: INVITE with Replaces for the active call is declined, the call 
     CHECK(dlg.remote_tag == "uas-tag-1");
     MESSAGE("Replaces: " << dlg.call_id << ";to-tag=" << dlg.local_tag << ";from-tag=" << dlg.remote_tag);
 
-    const uint16_t attacker_port = free_udp_port();
+    const uint16_t attacker_port = reserve_udp_port();
     const std::string target = "sip:tester@127.0.0.1:" + std::to_string(e.port);
     Sipp uac(scenario("uac_replaces.xml"), attacker_port,
              {{"target", target},
@@ -396,7 +251,7 @@ TEST_CASE("sipp: a rejected hold re-INVITE does not make the next hold request a
     if (!sipp_available()) return;
     for (const std::string file : {"uas_hold_491.xml", "uas_hold_488.xml"}) {
         CAPTURE(file);
-        const uint16_t peer = free_udp_port();
+        const uint16_t peer = reserve_udp_port();
         Sipp uas(scenario(file.c_str()), peer, {});
         SippEngine e;
         const dg_account_id acc = e.account(peer);
@@ -529,10 +384,10 @@ std::string engine_addr(const SippEngine& e) { return "127.0.0.1:" + std::to_str
 
 } // namespace
 
-TEST_CASE("sipp focus: second call active -> first auto-held; resume swaps; ending the focused call resumes nothing") {
+TEST_CASE("sipp focus: second call active -> first auto-held, resume swaps, ending the focused call resumes nothing") {
     if (!sipp_available()) return;
-    const uint16_t pa = free_udp_port();
-    const uint16_t pb = free_udp_port();
+    const uint16_t pa = reserve_udp_port();
+    const uint16_t pb = reserve_udp_port();
     Sipp uas_a(scenario("uas_focus.xml"), pa, {});
     Sipp uas_b(scenario("uas_focus.xml"), pb, {});
     SippEngine e;
@@ -605,8 +460,8 @@ TEST_CASE("sipp focus: rejected automatic hold (488/491) -> old call off the dev
     if (!sipp_available()) return;
     for (const std::string file : {"uas_hold_488.xml", "uas_hold_491.xml"}) {
         CAPTURE(file);
-        const uint16_t pa = free_udp_port();
-        const uint16_t pb = free_udp_port();
+        const uint16_t pa = reserve_udp_port();
+        const uint16_t pb = reserve_udp_port();
         Sipp uas_a(scenario(file.c_str()), pa, {});
         Sipp uas_b(scenario("uas_focus.xml"), pb, {});
         SippEngine e;
@@ -655,7 +510,7 @@ TEST_CASE("sipp focus: rejected automatic hold (488/491) -> old call off the dev
 
 TEST_CASE("sipp focus: call waiting -> incoming presented, active call undisturbed until the answer") {
     if (!sipp_available()) return;
-    const uint16_t pa = free_udp_port();
+    const uint16_t pa = reserve_udp_port();
     Sipp uas_a(scenario("uas_focus.xml"), pa, {});
     SippEngine e;
     const dg_account_id acc = e.account(pa);
@@ -664,7 +519,7 @@ TEST_CASE("sipp focus: call waiting -> incoming presented, active call undisturb
     REQUIRE(e.log.wait_media(a, DG_MEDIA_ACTIVE));
 
     size_t mark = e.log.size();
-    Sipp uac(scenario("uac_call.xml"), free_udp_port(), {{"target", engine_target(e)}}, engine_addr(e));
+    Sipp uac(scenario("uac_call.xml"), reserve_udp_port(), {{"target", engine_target(e)}}, engine_addr(e));
     const dg_call_id c = wait_incoming(e.log, mark);
     CHECK(c != a);
     // Ringing only: no focus change, A still linked and not held.
@@ -694,14 +549,14 @@ TEST_CASE("sipp focus: call waiting -> incoming presented, active call undisturb
 TEST_CASE("sipp focus: an answered call that loses the focus before its ACK is held once confirmed") {
     if (!sipp_available()) return;
     SippEngine e;
-    e.account(free_udp_port());
+    e.account(reserve_udp_port());
 
     size_t mark = e.log.size();
-    Sipp uac_c(scenario("uac_call.xml"), free_udp_port(), {{"target", engine_target(e)}}, engine_addr(e),
+    Sipp uac_c(scenario("uac_call.xml"), reserve_udp_port(), {{"target", engine_target(e)}}, engine_addr(e),
                {"-d", "1500"});  // ACK 1.5 s after the 200
     const dg_call_id c = wait_incoming(e.log, mark);
     mark = e.log.size();
-    Sipp uac_d(scenario("uac_call.xml"), free_udp_port(), {{"target", engine_target(e)}}, engine_addr(e));
+    Sipp uac_d(scenario("uac_call.xml"), reserve_udp_port(), {{"target", engine_target(e)}}, engine_addr(e));
     const dg_call_id d = wait_incoming(e.log, mark);
     REQUIRE(c != d);
 
@@ -723,10 +578,10 @@ TEST_CASE("sipp focus: an answered call that loses the focus before its ACK is h
     e.destroy();
 }
 
-TEST_CASE("sipp focus: early media of a new outgoing call takes the focus; its answer takes it back") {
+TEST_CASE("sipp focus: early media of a new outgoing call takes the focus, its answer takes it back") {
     if (!sipp_available()) return;
-    const uint16_t pa = free_udp_port();
-    const uint16_t pb = free_udp_port();
+    const uint16_t pa = reserve_udp_port();
+    const uint16_t pb = reserve_udp_port();
     Sipp uas_a(scenario("uas_focus.xml"), pa, {});
     Sipp uas_b(scenario("uas_early_media.xml"), pb, {});  // 183 + SDP, 200 after 3 s
     SippEngine e;
@@ -774,7 +629,7 @@ TEST_CASE("sipp focus: call limit -> 5th dg_call_make is DG_ERR_LIMIT, 5th incom
     std::vector<std::unique_ptr<Sipp>> peers;
     std::vector<uint16_t> ports;
     for (int i = 0; i < 4; ++i) {
-        ports.push_back(free_udp_port());
+        ports.push_back(reserve_udp_port());
         peers.push_back(std::make_unique<Sipp>(scenario("uas_focus.xml"), ports.back(), Keys{}));
     }
     SippEngine e;
@@ -788,12 +643,12 @@ TEST_CASE("sipp focus: call limit -> 5th dg_call_make is DG_ERR_LIMIT, 5th incom
     for (size_t i = 0; i + 1 < ids.size(); ++i) CHECK(e.log.wait_media(ids[i], DG_MEDIA_LOCAL_HOLD));
 
     dg_call_id extra = 9;
-    const std::string fifth = "sip:uas@127.0.0.1:" + std::to_string(free_udp_port());
+    const std::string fifth = "sip:uas@127.0.0.1:" + std::to_string(reserve_udp_port());
     CHECK(dg_call_make(e.h, acc, fifth.c_str(), &extra) == DG_ERR_LIMIT);
     CHECK(extra == DG_INVALID_ID);
 
     const size_t mark = e.log.size();
-    Sipp busy(scenario("uac_busy.xml"), free_udp_port(), {{"target", engine_target(e)}}, engine_addr(e));
+    Sipp busy(scenario("uac_busy.xml"), reserve_udp_port(), {{"target", engine_target(e)}}, engine_addr(e));
     CHECK_SIPP_PASSED(busy);  // 486 Busy Here
     CHECK_FALSE(e.log.wait_for(
         [](const dgtest::AnyEvent& ev) { return ev.type == DG_EVENT_CALL_STATE && ev.call_state == DG_CALL_INCOMING; },
@@ -852,7 +707,7 @@ void check_call_usable(SippEngine& e, dg_call_id id) {
 
 TEST_CASE("sipp transfer: success, then the peer hangs up -> REQUESTED, ACCEPTED, PROGRESS, SUCCEEDED, ENDED once") {
     if (!sipp_available()) return;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_xfer_bye.xml"), peer, {});
     SippEngine e;
     // Long grace: the peer's BYE (200 ms after the final NOTIFY) must win.
@@ -883,9 +738,9 @@ TEST_CASE("sipp transfer: success, then the peer hangs up -> REQUESTED, ACCEPTED
     e.check_single_call(id);
 }
 
-TEST_CASE("sipp transfer: success, the peer stays -> the core hangs up after the grace; stray NOTIFY gets 481") {
+TEST_CASE("sipp transfer: success, the peer stays -> the core hangs up after the grace, stray NOTIFY gets 481") {
     if (!sipp_available()) return;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_xfer_stay.xml"), peer, {});
     SippEngine e;
     set_transfer_timing(e.h, std::chrono::seconds(30), 600ms);
@@ -909,7 +764,7 @@ TEST_CASE("sipp transfer: success, the peer stays -> the core hangs up after the
 
 TEST_CASE("sipp transfer: a held call can be transferred (no automatic resume, no extra re-INVITE)") {
     if (!sipp_available()) return;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_xfer_stay.xml"), peer, {});
     SippEngine e;
     set_transfer_timing(e.h, std::chrono::seconds(30), 300ms);
@@ -934,7 +789,7 @@ TEST_CASE("sipp transfer: a held call can be transferred (no automatic resume, n
 
 TEST_CASE("sipp transfer: the peer hangs up before a final NOTIFY -> FAILED right before ENDED, nothing after") {
     if (!sipp_available()) return;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_xfer_bye_early.xml"), peer, {});
     SippEngine e;
     const dg_account_id acc = e.account(peer);
@@ -963,7 +818,7 @@ TEST_CASE("sipp transfer: the peer hangs up before a final NOTIFY -> FAILED righ
 
 TEST_CASE("sipp transfer: REFER declined (603) -> FAILED, the call stays active and usable") {
     if (!sipp_available()) return;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_xfer_603.xml"), peer, {});
     SippEngine e;
     const dg_account_id acc = e.account(peer);
@@ -988,7 +843,7 @@ TEST_CASE("sipp transfer: REFER declined (603) -> FAILED, the call stays active 
 
 TEST_CASE("sipp transfer: NOTIFY 486 -> FAILED with 486, the call stays active and usable") {
     if (!sipp_available()) return;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_xfer_486.xml"), peer, {});
     SippEngine e;
     const dg_account_id acc = e.account(peer);
@@ -1012,9 +867,9 @@ TEST_CASE("sipp transfer: NOTIFY 486 -> FAILED with 486, the call stays active a
     CHECK(e.count_ended(id) == 1);
 }
 
-TEST_CASE("sipp transfer: no NOTIFY at all -> FAILED after the (shortened) timeout; retry allowed; call usable") {
+TEST_CASE("sipp transfer: no NOTIFY at all -> FAILED after the (shortened) timeout, retry allowed, call usable") {
     if (!sipp_available()) return;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_xfer_silent.xml"), peer, {});
     SippEngine e;
     set_transfer_timing(e.h, 1500ms, 300ms);
@@ -1048,9 +903,9 @@ TEST_CASE("sipp transfer: no NOTIFY at all -> FAILED after the (shortened) timeo
     CHECK(e.count_ended(id) == 1);
 }
 
-TEST_CASE("sipp transfer: malformed NOTIFY bodies are answered 200 and ignored; a valid final one completes it") {
+TEST_CASE("sipp transfer: malformed NOTIFY bodies are answered 200 and ignored, a valid final one completes it") {
     if (!sipp_available()) return;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_xfer_malformed.xml"), peer, {});
     SippEngine e;
     // Short grace: a SUCCEEDED from an ignored NOTIFY (e.g. "SIP/2.0 200 OK"
@@ -1072,7 +927,7 @@ TEST_CASE("sipp transfer: malformed NOTIFY bodies are answered 200 and ignored; 
 
 TEST_CASE("sipp transfer: a NOTIFY for a refer subscription we never created is rejected, no event") {
     if (!sipp_available()) return;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_xfer_stray_notify.xml"), peer, {});
     SippEngine e;
     const dg_account_id acc = e.account(peer);
@@ -1092,7 +947,7 @@ TEST_CASE("sipp transfer: a NOTIFY for a refer subscription we never created is 
 
 TEST_CASE("sipp transfer: hostile destinations on an active call are refused, no REFER is sent") {
     if (!sipp_available()) return;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_focus.xml"), peer, {});  // any REFER would be an unexpected message
     SippEngine e;
     const dg_account_id acc = e.account(peer);
@@ -1143,7 +998,7 @@ TEST_CASE("sipp transfer: the incoming-REFER defence still holds while no transf
     // not surface as a transfer event of ours.
     if (!sipp_available()) return;
     UdpTrap victim;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_refer.xml"), peer, {{"victim_port", std::to_string(victim.port())}});
     SippEngine e;
     const dg_account_id acc = e.account(peer);
@@ -1165,7 +1020,7 @@ TEST_CASE("sipp transfer: the peer's own REFER during our transfer is still decl
     // the 603 and that nothing is dialled.
     if (!sipp_available()) return;
     UdpTrap victim;
-    const uint16_t peer = free_udp_port();
+    const uint16_t peer = reserve_udp_port();
     Sipp uas(scenario("uas_xfer_refer_back.xml"), peer, {{"victim_port", std::to_string(victim.port())}});
     SippEngine e;
     const dg_account_id acc = e.account(peer);

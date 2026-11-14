@@ -11,13 +11,31 @@
 #include <vector>
 
 #if !defined(_WIN32)
+#include <doctest/doctest.h>
+
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/file.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
+#include <cerrno>
+#include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <sstream>
+#include <thread>
+#include <utility>
+
+extern char** environ;
 #endif
 
 namespace dgtest {
@@ -344,6 +362,193 @@ struct TempDir {
     TempDir(const TempDir&) = delete;
     TempDir& operator=(const TempDir&) = delete;
 };
+
+// ---- UDP ports for SIPp peers and fixed engine ports -------------------------------
+//
+// Test processes run in parallel (ctest -j8). A port found free with bind(0)
+// and released again (the former free_udp_port()) can be handed to any other
+// process's bind(0) before SIPp or the engine binds it, so the later bind
+// failed now and then (dg_engine_create -> DG_ERR_SIP, SIPp exit 254 "Unable to
+// bind main socket"). reserve_udp_port() instead takes ports from a range BELOW
+// every kernel ephemeral range (macOS 49152-65535, Linux default 32768-60999),
+// so no bind(0) anywhere can be given one, and reserves each port across
+// processes with an exclusive flock() on a per-port lock file that this process
+// holds until it exits. A port some unrelated program has bound is skipped (a
+// bind probe).
+
+inline constexpr uint16_t kReservedPortBase = 21000;
+inline constexpr uint16_t kReservedPortCount = 8000;  // 21000-28999
+
+inline uint16_t reserve_udp_port() {
+    static std::mutex mutex;
+    static unsigned next = 0;
+    std::lock_guard<std::mutex> lock(mutex);
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "dringg-test-ports";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (next == 0) next = static_cast<unsigned>(::getpid()) * 7919u;  // spread processes over the range
+    for (unsigned attempt = 0; attempt < kReservedPortCount; ++attempt) {
+        const uint16_t port = static_cast<uint16_t>(kReservedPortBase + (next++ % kReservedPortCount));
+        const std::string lock_path = (dir / (std::to_string(port) + ".lock")).string();
+        const int fd = ::open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+        if (fd < 0) continue;
+        if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {  // another test process holds it
+            ::close(fd);
+            continue;
+        }
+        const int probe = ::socket(AF_INET, SOCK_DGRAM, 0);
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = htons(port);
+        const bool free = probe >= 0 && ::bind(probe, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0;
+        if (probe >= 0) ::close(probe);
+        if (!free) {  // used outside the test suite
+            ::close(fd);
+            continue;
+        }
+        return port;  // `fd` stays open: the lock lasts until this process exits
+    }
+    FAIL("no free UDP port in the reserved test range");
+    return 0;
+}
+
+// ---- SIPp (core/tests/sipp/*.xml) ---------------------------------------------------
+
+inline std::optional<std::string> find_on_path(const std::string& exe) {
+    const char* path = std::getenv("PATH");
+    if (!path) return std::nullopt;
+    std::stringstream ss(path);
+    std::string dir;
+    while (std::getline(ss, dir, ':')) {
+        if (dir.empty()) continue;
+        const std::string candidate = dir + "/" + exe;
+        if (::access(candidate.c_str(), X_OK) == 0) return candidate;
+    }
+    return std::nullopt;
+}
+
+inline bool sipp_available() {
+    static const bool available = find_on_path("sipp").has_value();
+    if (!available) MESSAGE("sipp is not on PATH: SIPp test skipped");
+    return available;
+}
+
+#if defined(DRINGG_SIPP_SCENARIO_DIR)
+inline std::string scenario(const char* name) { return std::string(DRINGG_SIPP_SCENARIO_DIR) + "/" + name; }
+#endif
+
+using SippKeys = std::vector<std::pair<std::string, std::string>>;
+
+// One SIPp process running one call of a scenario, bound to `port` (use
+// reserve_udp_port()).
+class Sipp {
+public:
+    // `remote`: host:port for UAC scenarios, empty for UAS scenarios.
+    // `extra`: further SIPp options (e.g. {"-d", "1500"} for <pause/>).
+    Sipp(const std::string& scenario_file, uint16_t port, const SippKeys& keys, const std::string& remote = {},
+         const std::vector<std::string>& extra = {}) {
+        const std::string tmpl = (std::filesystem::temp_directory_path() / "dringg-sipp-XXXXXX").string();
+        std::vector<char> dir_template(tmpl.begin(), tmpl.end());
+        dir_template.push_back('\0');
+        const char* dir = ::mkdtemp(dir_template.data());
+        REQUIRE(dir != nullptr);
+        dir_ = dir;
+        error_file_ = dir_ + "/errors.log";
+        message_file_ = dir_ + "/messages.log";
+        std::vector<std::string> args = {"sipp",
+                                         "-sf", scenario_file,
+                                         "-i", "127.0.0.1",
+                                         "-p", std::to_string(port),
+                                         "-t", "u1",
+                                         "-m", "1",
+                                         "-nostdin",
+                                         "-timeout", "30",
+                                         "-timeout_error",
+                                         "-recv_timeout", "10000",
+                                         "-trace_err", "-error_file", error_file_,
+                                         "-trace_msg", "-message_file", message_file_};
+        for (const auto& [k, v] : keys) {
+            args.push_back("-key");
+            args.push_back(k);
+            args.push_back(v);
+        }
+        args.insert(args.end(), extra.begin(), extra.end());
+        if (!remote.empty()) args.push_back(remote);
+
+        std::vector<char*> argv;
+        for (auto& a : args) argv.push_back(a.data());
+        argv.push_back(nullptr);
+
+        posix_spawn_file_actions_t actions;
+        posix_spawn_file_actions_init(&actions);
+        posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+        posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+        posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+        const int rc = ::posix_spawnp(&pid_, "sipp", &actions, nullptr, argv.data(), environ);
+        posix_spawn_file_actions_destroy(&actions);
+        REQUIRE(rc == 0);
+        // Usually lets SIPp bind its port before the core sends anything. Not
+        // load-bearing: a UAS that starts late gets PJSIP's INVITE
+        // retransmission (500 ms, 1 s, 2 s, ...); a UAC sends to the engine,
+        // which is already up.
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    }
+
+    ~Sipp() {
+        if (pid_ > 0) {
+            ::kill(pid_, SIGKILL);
+            int status = 0;
+            ::waitpid(pid_, &status, 0);
+        }
+        std::remove(error_file_.c_str());
+        std::remove(message_file_.c_str());
+        ::rmdir(dir_.c_str());
+    }
+    Sipp(const Sipp&) = delete;
+    Sipp& operator=(const Sipp&) = delete;
+
+    // SIPp's exit status (0: the scenario passed), -1 on timeout (killed).
+    int wait(std::chrono::seconds timeout = std::chrono::seconds(20)) {
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        while (pid_ > 0) {
+            int status = 0;
+            const pid_t r = ::waitpid(pid_, &status, WNOHANG);
+            if (r == pid_) {
+                pid_ = -1;
+                return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+            }
+            if (std::chrono::steady_clock::now() > deadline) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        return -1;
+    }
+
+    // Diagnostics for a failed scenario.
+    std::string report() const {
+        return "--- sipp errors ---\n" + slurp(error_file_) + "--- sipp messages ---\n" + slurp(message_file_);
+    }
+
+private:
+    static std::string slurp(const std::string& path) {
+        std::ifstream in(path);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        return ss.str();
+    }
+
+    pid_t pid_ = -1;
+    std::string dir_;
+    std::string error_file_;
+    std::string message_file_;
+};
+
+#define CHECK_SIPP_PASSED(sipp)                                  \
+    do {                                                         \
+        const int sipp_status_ = (sipp).wait();                  \
+        if (sipp_status_ != 0) MESSAGE((sipp).report());         \
+        CHECK(sipp_status_ == 0);                                \
+    } while (false)
 
 #endif // !_WIN32
 

@@ -7,6 +7,7 @@
 #include <dringg/dringg.h>
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -66,11 +67,17 @@ Reconciled reconcile(const AudioDeviceList& list, const AudioSelection& capture,
 
 } // namespace audio
 
+class SoundDevice;
+
 class AudioDevices {
 public:
     // Engine thread, after libStart. Enumerates; with a real sound device (not
-    // null_audio) also pins the resolved default ids in PJSUA.
+    // null_audio) also starts the SoundDevice (audio_open.hpp) that opens the
+    // device off the engine thread when a call needs it.
     explicit AudioDevices(Engine& engine);
+    ~AudioDevices();
+    AudioDevices(const AudioDevices&) = delete;
+    AudioDevices& operator=(const AudioDevices&) = delete;
 
     uint32_t count() const { return static_cast<uint32_t>(list_.size()); }
     const AudioDeviceList& list() const { return list_; }
@@ -81,11 +88,23 @@ public:
     void get_devices(int32_t& capture_id, int32_t& playback_id) const;
     // Re-enumerates, re-resolves, re-applies when the effective devices moved,
     // posts DG_EVENT_AUDIO_DEVICES_CHANGED when the list changed. True if changed.
+    // Deferred (false) while the SoundDevice worker is opening a device: PJMEDIA's
+    // device list must not change under it; tick() runs it afterwards.
     bool refresh();
+
+    // ---- Sound device (CORE-038); no-ops with null_audio ----
+    // A call needs the sound device (dg_call_make, dg_call_answer).
+    void want_sound();
+    // Every engine poll slice (CallManager::reap): worker results, idle close,
+    // deferred refresh. Never throws.
+    void tick(bool calls_live) noexcept;
+    // Engine shutdown before libDestroy; false if a blocked open had to be
+    // abandoned (see SoundDevice::shutdown). Idempotent.
+    bool shutdown() noexcept;
 
 private:
     AudioDeviceList enumerate() const;
-    // Concrete ids -> PJSUA (no-op for null_audio or when already applied). May throw pj::Error.
+    // Concrete ids -> the SoundDevice (no-op for null_audio or when already applied).
     void apply(int32_t capture_id, int32_t playback_id);
 
     Engine& engine_;
@@ -93,8 +112,11 @@ private:
     AudioDeviceList list_;
     AudioSelection capture_;
     AudioSelection playback_;
-    int32_t applied_capture_ = -1;   // ids PJSUA currently holds from us
+    int32_t applied_capture_ = -1;   // ids the SoundDevice currently holds from us
     int32_t applied_playback_ = -1;
+    bool applied_ = false;
+    std::unique_ptr<SoundDevice> sound_;  // nullptr with null_audio
+    bool refresh_pending_ = false;
 };
 
 } // namespace dringg

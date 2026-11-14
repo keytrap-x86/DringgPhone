@@ -102,6 +102,17 @@ const char* transfer_name(int32_t s) {
     return "unknown";
 }
 
+const char* audio_name(int32_t s) {
+    switch (s) {
+        case DG_AUDIO_STATE_NONE: return "none";
+        case DG_AUDIO_STATE_OPENING: return "opening";
+        case DG_AUDIO_STATE_OPEN: return "open";
+        case DG_AUDIO_STATE_FAILED: return "failed";
+        case DG_AUDIO_STATE_CLOSED: return "closed";
+    }
+    return "unknown";
+}
+
 // Copies everything into a local string before any I/O; never calls the engine.
 void DG_CALL on_event(const dg_event* e, void*) {
     std::string j = "{\"type\":\"event\",\"event\":";
@@ -141,6 +152,14 @@ void DG_CALL on_event(const dg_event* e, void*) {
                  ",\"call_id\":" + std::to_string(e->call_id) + ",\"transfer_state\":\"" +
                  transfer_name(has_state ? e->transfer_state : DG_TRANSFER_NONE) + "\",\"sip_status\":" +
                  std::to_string(e->sip_status) + ",\"reason\":" + jstr(e->reason);
+            break;
+        }
+        case DG_EVENT_AUDIO_STATE: {
+            // audio_state is an appended field: read it only if the core's struct has it.
+            const bool has_state = e->struct_size >= offsetof(dg_event, audio_state) + sizeof(e->audio_state);
+            j += "\"audio_state\",\"audio_state\":\"" +
+                 std::string(audio_name(has_state ? e->audio_state : DG_AUDIO_STATE_NONE)) + "\",\"reason\":" +
+                 jstr(e->reason);
             break;
         }
         default:

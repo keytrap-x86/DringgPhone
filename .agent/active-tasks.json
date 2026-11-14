@@ -1,10 +1,12 @@
 {
  "tasks": [
   {
-   "id": "IOS-001",
+   "id": "CORE-041",
    "model": "opus",
    "tier": 2,
-   "attempt": 1
+   "attempt": 1,
+   "isolation": "worktree",
+   "note": "IPv6/NAT64 + system resolver on Apple platforms; triggered by the owner's 408 on a physical iPhone"
   }
  ]
 }

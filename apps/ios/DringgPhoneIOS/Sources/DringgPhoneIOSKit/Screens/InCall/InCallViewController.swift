@@ -1,0 +1,399 @@
+import AVKit
+import DringgAppCore
+import DringgKit
+import UIKit
+
+/// The app's call screen, shown full screen while any call exists (CallKit's own screen appears only on the lock screen or
+/// from the green pill). Shows the primary call as the shared `CallCardPresentation` (state badge, duration, SRTP lock only
+/// when active, codec, audio notice, transfer progress) with the controls Mute, Keypad (DTMF), Speaker/route, Hold, Add call,
+/// Transfer and End/Answer/Decline; other calls as the shared call-list rows. Every action is a CallKit transaction.
+@MainActor
+final class InCallViewController: UIViewController {
+    private let env: AppEnvironment
+    private var observation: ObservationLoop?
+    private var timer: Timer?
+    private var primary: CallID?
+    private var showingKeypad = false
+    private var sentTones = ""
+    private var dismissScheduled: Set<CallID> = []
+
+    private let minimizeButton = UIButton(type: .system)
+    private let accountLabel = UILabel.dg(.caption, color: DGColor.textSecondary)
+    private let nameLabel = UILabel.dg(.heading)
+    private let uriLabel = UILabel.dg(.caption, color: DGColor.textSecondary)
+    private let badge = StateBadgeView(style: .body)
+    private let durationLabel = UILabel.dg(.display, lines: 1)
+    private let securityIcon = UIImageView()
+    private let securityLabel = UILabel.dg(.caption, color: DGColor.textSecondary)
+    private let securityRow = UIStackView()
+    private let audioNotice = NoticeView()
+    private let micNotice = NoticeView()
+    private let transferNotice = NoticeView()
+    private let hintLabel = UILabel.dg(.caption, color: DGColor.stateWarn)
+    private let rowsStack = UIStackView()
+    private let grid = UIStackView()
+    private let muteButton = CircleButton(symbol: "mic.slash.fill", title: "Mute")
+    private let keypadButton = CircleButton(symbol: "circle.grid.3x3.fill", title: "Keypad")
+    private let speakerButton = CircleButton(symbol: "speaker.wave.2.fill", title: "Speaker")
+    private let routePicker = AVRoutePickerView()
+    private let holdButton = CircleButton(symbol: "pause.fill", title: "Hold")
+    private let addButton = CircleButton(symbol: "plus", title: "Add Call")
+    private let transferButton = CircleButton(symbol: "arrow.turn.up.right", title: "Transfer")
+    private let dtmfPad = DialPadView()
+    private let tonesLabel = UILabel.dg(.display, lines: 1)
+    private let dtmfBox = UIStackView()
+    private let declineButton = CircleButton(symbol: "phone.down.fill", title: "Decline", size: 72)
+    private let answerButton = CircleButton(symbol: "phone.fill", title: "Answer", size: 72)
+    private let endButton = CircleButton(symbol: "phone.down.fill", title: "End", size: 72)
+    private let doneButton = UIButton(configuration: .filled())
+    private let bottomRow = UIStackView()
+
+    init(env: AppEnvironment) {
+        self.env = env
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .dg(DGColor.bg)
+        minimizeButton.setImage(UIImage(systemName: "chevron.down"), for: .normal)
+        minimizeButton.accessibilityLabel = "Hide call screen"
+        minimizeButton.addAction(UIAction { [weak self] _ in self?.env.navigation.callScreenMinimized = true }, for: .primaryActionTriggered)
+        NSLayoutConstraint.activate([minimizeButton.widthAnchor.constraint(equalToConstant: DGMobile.touchTarget),
+                                     minimizeButton.heightAnchor.constraint(equalToConstant: DGMobile.touchTarget)])
+        for l in [accountLabel, nameLabel, uriLabel, durationLabel, securityLabel, hintLabel, tonesLabel] { l.textAlignment = .center }
+        nameLabel.lineBreakMode = .byWordWrapping
+        uriLabel.lineBreakMode = .byTruncatingMiddle
+        durationLabel.font = DGFont.font(.display)
+        tonesLabel.font = DGFont.font(.heading)
+        tonesLabel.adjustsFontSizeToFitWidth = true
+        securityIcon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .caption1)
+        securityIcon.setContentHuggingPriority(.required, for: .horizontal)
+        securityRow.addArrangedSubview(securityIcon)
+        securityRow.addArrangedSubview(securityLabel)
+        securityRow.spacing = DGSpace.s1
+        securityRow.alignment = .center
+        securityRow.isAccessibilityElement = true
+
+        let header = UIStackView(arrangedSubviews: [accountLabel, nameLabel, uriLabel, badge, durationLabel, securityRow])
+        header.axis = .vertical
+        header.alignment = .center
+        header.spacing = DGSpace.s2
+
+        rowsStack.axis = .vertical
+        rowsStack.spacing = DGSpace.s2
+
+        // controls: 3 x 2 grid (spec: action order mute, hold, transfer, dial pad, add; hang up last)
+        speakerButton.accessibilityHint = "Switches between the receiver and the loudspeaker."
+        routePicker.prioritizesVideoDevices = false
+        routePicker.activeTintColor = .dg(DGColor.accent)
+        routePicker.tintColor = .dg(DGColor.text)
+        routePicker.accessibilityLabel = "Audio output"
+        let routeSlot = UIView()
+        routeSlot.addSubview(speakerButton)
+        speakerButton.pin(to: routeSlot)
+        routeSlot.addSubview(routePicker)
+        routePicker.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            routePicker.centerXAnchor.constraint(equalTo: speakerButton.circle.centerXAnchor),
+            routePicker.centerYAnchor.constraint(equalTo: speakerButton.circle.centerYAnchor),
+            routePicker.widthAnchor.constraint(equalTo: speakerButton.circle.widthAnchor),
+            routePicker.heightAnchor.constraint(equalTo: speakerButton.circle.heightAnchor),
+        ])
+        let row1 = UIStackView(arrangedSubviews: [muteButton, keypadButton, routeSlot])
+        let row2 = UIStackView(arrangedSubviews: [holdButton, addButton, transferButton])
+        for r in [row1, row2] { r.distribution = .fillEqually; r.alignment = .top; r.spacing = DGSpace.s3 }
+        grid.axis = .vertical
+        grid.spacing = DGSpace.s5
+        grid.addArrangedSubview(row1)
+        grid.addArrangedSubview(row2)
+
+        var hideCfg = UIButton.Configuration.plain()
+        hideCfg.title = "Hide Keypad"
+        let hide = UIButton(configuration: hideCfg, primaryAction: UIAction { [weak self] _ in self?.showingKeypad = false; self?.render() })
+        hide.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+        tonesLabel.accessibilityLabel = "Tones sent"
+        dtmfBox.axis = .vertical
+        dtmfBox.spacing = DGSpace.s3
+        dtmfBox.addArrangedSubview(tonesLabel)
+        dtmfBox.addArrangedSubview(dtmfPad)
+        dtmfBox.addArrangedSubview(hide)
+        dtmfPad.onKey = { [weak self] k in self?.sendTone(k) }
+
+        declineButton.fill = DGColor.destructive; declineButton.iconColor = DGColor.onDestructive
+        answerButton.fill = DGColor.stateOk; answerButton.iconColor = DGColor.onAccent
+        endButton.fill = DGColor.destructive; endButton.iconColor = DGColor.onDestructive
+        doneButton.configuration?.title = "Done"
+        doneButton.configuration?.cornerStyle = .capsule
+        doneButton.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+        bottomRow.axis = .horizontal
+        bottomRow.distribution = .fillEqually
+        bottomRow.alignment = .top
+        bottomRow.spacing = DGSpace.s8
+        [declineButton, answerButton, endButton, doneButton].forEach { bottomRow.addArrangedSubview($0) }
+
+        muteButton.addAction(UIAction { [weak self] _ in self?.act(.mute) }, for: .touchUpInside)
+        keypadButton.addAction(UIAction { [weak self] _ in self?.showingKeypad = true; self?.render() }, for: .touchUpInside)
+        speakerButton.addAction(UIAction { [weak self] _ in self?.toggleSpeaker() }, for: .touchUpInside)
+        holdButton.addAction(UIAction { [weak self] _ in self?.act(.hold) }, for: .touchUpInside)
+        addButton.addAction(UIAction { [weak self] _ in self?.addCall() }, for: .touchUpInside)
+        transferButton.addAction(UIAction { [weak self] _ in self?.openTransfer(self?.primary) }, for: .touchUpInside)
+        declineButton.addAction(UIAction { [weak self] _ in self?.act(.decline) }, for: .touchUpInside)
+        answerButton.addAction(UIAction { [weak self] _ in self?.act(.answer) }, for: .touchUpInside)
+        endButton.addAction(UIAction { [weak self] _ in self?.act(.hangUp) }, for: .touchUpInside)
+        doneButton.addAction(UIAction { [weak self] _ in self?.act(.dismiss) }, for: .primaryActionTriggered)
+
+        let spacer = UIView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .vertical)
+        let content = UIStackView(arrangedSubviews: [header, audioNotice, micNotice, transferNotice, hintLabel, rowsStack, spacer, grid, dtmfBox, bottomRow])
+        content.axis = .vertical
+        content.spacing = DGSpace.s4
+        content.setCustomSpacing(DGSpace.s8, after: grid)
+        content.setCustomSpacing(DGSpace.s6, after: dtmfBox)
+
+        let scroll = UIScrollView()
+        scroll.alwaysBounceVertical = true
+        view.addSubview(scroll)
+        view.addSubview(minimizeButton)
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        minimizeButton.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(content)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        let safe = view.safeAreaLayoutGuide
+        let readable = view.readableContentGuide
+        NSLayoutConstraint.activate([
+            minimizeButton.topAnchor.constraint(equalTo: safe.topAnchor),
+            minimizeButton.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: DGSpace.s2),
+            scroll.topAnchor.constraint(equalTo: minimizeButton.bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -DGSpace.s6),
+            content.leadingAnchor.constraint(equalTo: readable.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: readable.trailingAnchor),
+            content.heightAnchor.constraint(greaterThanOrEqualTo: scroll.frameLayoutGuide.heightAnchor, constant: -DGSpace.s6 - 34),
+        ])
+        observation = ObservationLoop { [weak self] in self?.render() }
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.renderDurations() }
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if presentingViewController == nil { timer?.invalidate(); observation?.cancel() }
+    }
+
+    // MARK: render
+
+    private var currentCall: CallInfo? { primary.flatMap { env.store.state.calls[$0] } }
+
+    private func render() {
+        guard isViewLoaded else { return }
+        let store = env.store
+        let s = store.state
+        _ = env.audio.route
+        let call = CallListPresentation.expandedCallID(s).flatMap { s.calls[$0] } ?? s.focusedCall
+        primary = call?.id
+        scheduleDismissals(s)
+        guard let call else { return }
+        let card = CallCardPresentation.make(call, accountTitle: store.accountTitle(for: call))
+
+        minimizeButton.isHidden = s.liveCalls.isEmpty
+        accountLabel.text = card.accountTitle
+        accountLabel.isHidden = card.accountTitle == nil
+        nameLabel.text = card.remoteName
+        uriLabel.text = card.remoteURI
+        uriLabel.isHidden = card.remoteURI.isEmpty || card.remoteURI == card.remoteName
+        badge.apply(card.state)
+        renderDurations()
+        switch card.security {
+        case .hidden:
+            securityRow.isHidden = card.codec == nil
+            securityIcon.isHidden = true
+            securityLabel.text = card.codec
+        case .encrypted, .notEncrypted:
+            securityRow.isHidden = false
+            securityIcon.isHidden = false
+            let enc = card.security == .encrypted
+            securityIcon.image = UIImage(systemName: enc ? "lock.fill" : "exclamationmark.triangle.fill")
+            securityIcon.tintColor = .dg(enc ? DGColor.stateOk : DGColor.stateWarn)
+            securityLabel.text = [card.securityText, card.codec].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        }
+        securityRow.accessibilityLabel = securityLabel.text
+
+        if let n = AudioNotice.make(s) {
+            audioNotice.apply(kind: n.kind == .failed ? .error : .info, text: n.text,
+                              detail: n.kind == .failed ? "The call continues, but you cannot hear or be heard until the audio works." : nil,
+                              symbol: n.kind == .failed ? nil : "speaker.wave.2")
+            audioNotice.isHidden = false
+        } else {
+            audioNotice.isHidden = true
+        }
+        if let m = env.microphone.notice, !call.isEnded {
+            micNotice.apply(kind: .error, text: m.text, detail: m.detail, symbol: "mic.slash.fill",
+                            actions: [("Open Settings", { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) })])
+            micNotice.isHidden = false
+        } else {
+            micNotice.isHidden = true
+        }
+        if let t = card.transfer {
+            let kind: NoticeView.Kind = t.kind == .failed ? .error : (t.kind == .succeeded ? .ok : .info)
+            let id = call.id
+            var actions: [(String, @MainActor () -> Void)] = []
+            if t.isDismissible { actions.append(("Dismiss", { [weak self] in self?.env.store.dismissTransferFailure(id) })) }
+            transferNotice.apply(kind: kind, text: t.text, detail: t.detail, symbol: t.kind == .inProgress ? "arrow.turn.up.right" : nil,
+                                 actions: actions)
+            transferNotice.isHidden = false
+        } else {
+            transferNotice.isHidden = true
+        }
+        hintLabel.text = CallListPresentation.nothingOnSpeakerHint(s)
+        hintLabel.isHidden = hintLabel.text == nil
+
+        rowsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for row in CallListPresentation.rows(s) where row.id != call.id {
+            let v = CallRowView(row: row, transfer: row.transfer) { [weak self] a in self?.rowAction(a, row.id) }
+            rowsStack.addArrangedSubview(v)
+        }
+        rowsStack.isHidden = rowsStack.arrangedSubviews.isEmpty
+
+        // controls
+        let live = !call.isEnded && call.state != .incoming
+        let a = card.actions
+        grid.isHidden = !live || showingKeypad
+        dtmfBox.isHidden = !live || !showingKeypad || !a.contains(.keypad)
+        if showingKeypad && !a.contains(.keypad) { showingKeypad = false; grid.isHidden = !live }
+        tonesLabel.text = sentTones.isEmpty ? " " : sentTones
+        muteButton.isEnabled = a.contains(.mute)
+        muteButton.isSelected = card.muted
+        muteButton.accessibilityValue = card.muted ? "On" : "Off"
+        keypadButton.isEnabled = a.contains(.keypad)
+        let routeAvailable = env.audio.routeControlAvailable
+        speakerButton.isEnabled = live && routeAvailable
+        speakerButton.isSelected = env.audio.route.speakerActive
+        speakerButton.accessibilityValue = env.audio.route.speakerActive ? "On" : "Off"
+        speakerButton.accessibilityHint = routeAvailable ? "Switches between the receiver and the loudspeaker." : "Not available with the test audio device."
+        routePicker.isHidden = !(routeAvailable && env.audio.route.hasExternalRoutes)
+        speakerButton.setTitle(routePicker.isHidden ? "Speaker" : "Audio")
+        holdButton.isEnabled = a.contains(.hold)
+        holdButton.isSelected = card.holdIsResume
+        holdButton.setTitle(card.holdIsResume ? "Resume" : "Hold")
+        holdButton.setSymbol(card.holdIsResume ? "play.fill" : "pause.fill")
+        addButton.isEnabled = live && s.canPlaceCall
+        addButton.accessibilityHint = s.canPlaceCall ? "Returns to the keypad to place another call." : "Maximum of \(Engine.maxCalls) calls reached."
+        transferButton.isEnabled = card.transferEnabled
+
+        declineButton.isHidden = !a.contains(.decline)
+        answerButton.isHidden = !a.contains(.answer)
+        endButton.isHidden = !a.contains(.hangUp)
+        doneButton.isHidden = !a.contains(.dismiss)
+        // An ended card that stays (failure, missed call, unknown transfer outcome) is closed with Done.
+        doneButton.isHidden = doneButton.isHidden || card.autoDismissAfter != nil
+    }
+
+    private func renderDurations() {
+        let s = env.store.state
+        if let c = currentCall {
+            let card = CallCardPresentation.make(c, accountTitle: nil)
+            let d = card.showsDuration ? c.duration(at: Date()) : nil
+            durationLabel.text = d.map(DurationFormat.string) ?? (card.showsDuration ? "00:00" : nil)
+            durationLabel.isHidden = !card.showsDuration
+            durationLabel.accessibilityLabel = d.map { "Duration \(DurationFormat.string($0))" }
+        }
+        for case let row as CallRowView in rowsStack.arrangedSubviews {
+            row.durationLabel.text = s.calls[row.callID]?.duration(at: Date()).map(DurationFormat.string)
+        }
+    }
+
+    /// Ended calls collapse after the shared delay; failures, missed calls and unknown transfer outcomes stay until Done.
+    private func scheduleDismissals(_ s: AppState) {
+        for c in s.callList where c.isEnded && !dismissScheduled.contains(c.id) {
+            guard let delay = CallCardPresentation.make(c, accountTitle: nil).autoDismissAfter else { continue }
+            dismissScheduled.insert(c.id)
+            let id = c.id
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                self?.env.store.dismissCall(id)
+            }
+        }
+    }
+
+    // MARK: actions (all through CallKit)
+
+    private func act(_ a: CallCardPresentation.Action) {
+        guard let call = currentCall else { return }
+        let ck = env.callKit
+        let id = call.id
+        let card = CallCardPresentation.make(call, accountTitle: nil)
+        Task {
+            var err: PresentableError?
+            switch a {
+            case .answer: err = await ck.answer(id)
+            case .decline, .hangUp: err = await ck.end(id)
+            case .mute: err = await ck.setMuted(id, !card.muted)
+            case .hold: err = await ck.setHeld(id, !card.holdIsResume)
+            case .dismiss: env.store.dismissCall(id)
+            case .transfer, .keypad: break
+            }
+            if let err { showError(err) }
+        }
+    }
+
+    private func rowAction(_ a: CallRowAction, _ id: CallID) {
+        let ck = env.callKit
+        Task {
+            var err: PresentableError?
+            switch a {
+            case .answer: err = await ck.answer(id)
+            case .decline, .hangUp: err = await ck.end(id)
+            case .switchTo: err = await ck.setHeld(id, false)
+            case .hold: err = await ck.setHeld(id, true)
+            case .transfer: openTransfer(id)
+            case .dismiss: env.store.dismissCall(id)
+            }
+            if let err { showError(err) }
+        }
+    }
+
+    private func sendTone(_ k: Character) {
+        guard let id = env.store.dtmfTarget, DialInput.dtmfCharacters.contains(k) else { return }
+        sentTones.append(k)
+        tonesLabel.text = sentTones
+        Task { if let e = await env.callKit.playDTMF(String(k), for: id) { showError(e) } }
+    }
+
+    private func toggleSpeaker() {
+        do { try env.audio.setSpeaker(!env.audio.route.speakerActive) } catch {
+            showError(PresentableError(title: "Speaker", detail: error.localizedDescription))
+        }
+    }
+
+    private func addCall() {
+        env.navigation.tab = .keypad
+        env.navigation.callScreenMinimized = true
+    }
+
+    private func openTransfer(_ id: CallID?) {
+        guard let id, let c = env.store.state.calls[id] else { return }
+        let model = TransferSheetModel(store: env.store, callID: id, remoteName: RemoteParty.name(from: c.remoteURI))
+        let nav = UINavigationController(rootViewController: TransferViewController(model: model))
+        if let sheet = nav.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
+            sheet.preferredCornerRadius = DGRadius.xl
+        }
+        present(nav, animated: true)
+    }
+
+    // MARK: screenshot support
+
+    func showKeypadForScreenshot(_ tones: String) { showingKeypad = true; sentTones = tones; render() }
+    func openTransferForScreenshot(_ text: String) {
+        openTransfer(primary)
+        if let t = (presentedViewController as? UINavigationController)?.viewControllers.first as? TransferViewController {
+            t.loadViewIfNeeded(); t.prefill(text)
+        }
+    }
+}

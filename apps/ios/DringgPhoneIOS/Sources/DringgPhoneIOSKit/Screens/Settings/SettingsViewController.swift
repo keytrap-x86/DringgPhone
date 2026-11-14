@@ -1,0 +1,264 @@
+import DringgAppCore
+import DringgKit
+import UIKit
+
+/// Settings tab (a screen of the main navigation on mobile): Accounts (status, add/edit/delete), Appearance, the truth about
+/// incoming calls, storage problems, version.
+@MainActor
+final class SettingsViewController: UITableViewController {
+    private enum Section: Int, CaseIterable { case accounts, appearance, incoming, storage, about }
+    private let env: AppEnvironment
+    private var observation: ObservationLoop?
+    private var profiles: [AccountProfile] = []
+    private var snapshotKey = ""
+
+    static let incomingTitle = "Incoming calls are received only while Dringg Phone is open."
+    static let incomingDetail = "iPhone stops apps shortly after they leave the screen, and waking them for a call needs a push service that this version does not have. While Dringg Phone is open, calls ring as usual. When you return to the app it signs in again at once."
+
+    init(env: AppEnvironment) {
+        self.env = env
+        super.init(style: .insetGrouped)
+        title = "Settings"
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.backgroundColor = .dg(DGColor.bg)
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+        observation = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    private func render() {
+        let s = env.store.state
+        profiles = s.profiles
+        _ = env.preferences.appearance
+        _ = env.store.storageIssues
+        _ = env.store.persistence
+        // Rebuild when anything shown changed (accounts, registration, network, appearance, storage).
+        let key = "\(s.profiles)\(s.accounts)\(s.network)\(env.preferences.appearance)\(env.store.storageIssues)\(env.store.persistence)\(s.engine)"
+        if key != snapshotKey { snapshotKey = key; tableView.reloadData() }
+        let nav = env.navigation
+        if let id = nav.accountToEdit {
+            nav.accountToEdit = nil
+            if let p = s.profiles.first(where: { $0.id == id }) { openForm(editing: p) }
+        }
+        if nav.addAccountRequested {
+            nav.addAccountRequested = false
+            openForm(editing: nil)
+        }
+    }
+
+    private func openForm(editing p: AccountProfile?) {
+        navigationController?.popToRootViewController(animated: false)
+        navigationController?.pushViewController(AccountFormViewController(env: env, editing: p), animated: true)
+    }
+
+    private var storageLines: [String] {
+        var lines = env.store.storageIssues.map { "\($0.title): \($0.detail)" }
+        if case .unavailable(_, let reason) = env.store.persistence, lines.isEmpty { lines.append("Call history is off: \(reason)") }
+        return lines
+    }
+
+    // MARK: table
+
+    override func numberOfSections(in tableView: UITableView) -> Int { Section.allCases.count }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        switch Section(rawValue: section)! {
+        case .accounts: profiles.count + 1
+        case .appearance: 1
+        case .incoming: 1
+        case .storage: storageLines.count
+        case .about: 3
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        switch Section(rawValue: section)! {
+        case .accounts: "Accounts"
+        case .appearance: "Appearance"
+        case .incoming: "About incoming calls"
+        case .storage: storageLines.isEmpty ? nil : "Storage"
+        case .about: "About"
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        switch Section(rawValue: section)! {
+        case .accounts: "Passwords are kept in the iPhone Keychain, only on this device."
+        default: nil
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        cell.backgroundColor = .dg(DGColor.surface)
+        switch Section(rawValue: indexPath.section)! {
+        case .accounts:
+            if indexPath.row < profiles.count { return accountCell(profiles[indexPath.row]) }
+            var c = cell.defaultContentConfiguration()
+            c.text = "Add Account\u{2026}"
+            c.textProperties.color = .dg(DGColor.accent)
+            c.image = UIImage(systemName: "plus.circle.fill")
+            cell.contentConfiguration = c
+            cell.accessibilityTraits = .button
+        case .appearance:
+            let seg = UISegmentedControl(items: AppearanceMode.allCases.map(\.title))
+            seg.selectedSegmentIndex = AppearanceMode.allCases.firstIndex(of: env.preferences.appearance) ?? 0
+            seg.addAction(UIAction { [weak self, weak seg] _ in
+                guard let seg, let self else { return }
+                self.env.preferences.appearance = AppearanceMode.allCases[seg.selectedSegmentIndex]
+            }, for: .valueChanged)
+            seg.accessibilityLabel = "Appearance"
+            cell.contentView.addSubview(seg)
+            seg.translatesAutoresizingMaskIntoConstraints = false
+            let m = cell.contentView.layoutMarginsGuide
+            NSLayoutConstraint.activate([
+                seg.leadingAnchor.constraint(equalTo: m.leadingAnchor), seg.trailingAnchor.constraint(equalTo: m.trailingAnchor),
+                seg.topAnchor.constraint(equalTo: m.topAnchor), seg.bottomAnchor.constraint(equalTo: m.bottomAnchor),
+                seg.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget - 12),
+            ])
+            cell.selectionStyle = .none
+        case .incoming:
+            var c = UIListContentConfiguration.subtitleCell()
+            c.text = Self.incomingTitle
+            c.secondaryText = Self.incomingDetail
+            c.image = UIImage(systemName: "phone.badge.waveform")
+            c.textProperties.font = DGFont.font(.body)
+            c.secondaryTextProperties.font = DGFont.font(.caption)
+            c.secondaryTextProperties.color = .dg(DGColor.textSecondary)
+            c.textToSecondaryTextVerticalPadding = DGSpace.s1
+            cell.contentConfiguration = c
+            cell.selectionStyle = .none
+        case .storage:
+            var c = cell.defaultContentConfiguration()
+            c.text = storageLines[indexPath.row]
+            c.image = UIImage(systemName: "exclamationmark.triangle.fill")
+            c.imageProperties.tintColor = .dg(DGColor.stateWarn)
+            cell.contentConfiguration = c
+            cell.selectionStyle = .none
+        case .about:
+            if indexPath.row == 2 {
+                var c = cell.defaultContentConfiguration()
+                c.text = "Diagnostics"
+                c.image = UIImage(systemName: "stethoscope")
+                cell.contentConfiguration = c
+                cell.accessoryType = .disclosureIndicator
+                cell.accessibilityHint = "Shows the engine log, network and registration details to share."
+                return cell
+            }
+            var c = UIListContentConfiguration.valueCell()
+            if indexPath.row == 0 {
+                c.text = "Version"
+                let info = Bundle.main.infoDictionary
+                c.secondaryText = "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
+            } else {
+                c.text = "Phone engine"
+                switch env.store.state.engine {
+                case .starting: c.secondaryText = "Starting\u{2026}"
+                case .running: c.secondaryText = "Running"
+                case .failed: c.secondaryText = "Failed to start"
+                case .stopped: c.secondaryText = "Stopped"
+                }
+            }
+            c.prefersSideBySideTextAndSecondaryText = !traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+            cell.contentConfiguration = c
+            cell.selectionStyle = .none
+        }
+        return cell
+    }
+
+    private func accountCell(_ p: AccountProfile) -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        cell.backgroundColor = .dg(DGColor.surface)
+        cell.accessoryType = .disclosureIndicator
+        let state = env.store.state
+        let reg = state.registration(of: p)
+        let title = UILabel.dg(.body)
+        title.text = p.settings.title
+        let badge = StateBadgeView()
+        let presentation: StatePresentation = p.settings.enabled
+            ? RegistrationPresentation.make(state: reg?.registration ?? .none, sipStatus: reg?.lastSIPStatus ?? 0, reason: reg?.lastReason ?? "", network: state.network)
+            : StatePresentation(color: DGColor.stateEnded, icon: .symbol("pause.circle"), text: "Turned off", detail: nil)
+        badge.apply(presentation)
+        let security = SignallingSecurity.make(p.settings.transport)
+        let sec = UILabel.dg(.caption, color: DGColor.textSecondary)
+        sec.text = security.text + (p.settings.srtp == .disabled ? "" : " \u{00B7} SRTP \(p.settings.srtp.label.lowercased())")
+        let stack = UIStackView(arrangedSubviews: [title, badge, sec])
+        stack.axis = .vertical
+        stack.spacing = DGSpace.s1
+        stack.alignment = .leading
+        if let n = AccountStatusPanel.notice(for: p, reg: reg, network: state.network) {
+            let note = UILabel.dg(.caption, color: n.isError ? DGColor.stateError : DGColor.stateWarn)
+            note.text = n.text
+            stack.addArrangedSubview(note)
+            if let hint = n.hint {
+                let h = UILabel.dg(.caption, color: DGColor.textSecondary)
+                h.text = hint
+                stack.addArrangedSubview(h)
+            }
+            if n.actions.contains(.tryAgain), let id = p.engineID, !n.offline {
+                let b = UIButton(configuration: .plain(), primaryAction: UIAction(title: "Try Again") { [weak self] _ in
+                    guard let self else { return }
+                    Task { await self.env.store.setRegistered(true, for: id) }
+                })
+                b.configuration?.contentInsets = .zero
+                b.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+                stack.addArrangedSubview(b)
+            }
+        }
+        cell.contentView.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let m = cell.contentView.layoutMarginsGuide
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: m.leadingAnchor), stack.trailingAnchor.constraint(equalTo: m.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: DGSpace.s3),
+            stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -DGSpace.s3),
+        ])
+        cell.accessibilityElements = stack.arrangedSubviews
+        cell.accessibilityHint = "Edits the account."
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        if Section(rawValue: indexPath.section) == .about, indexPath.row == 2 {
+            navigationController?.pushViewController(DiagnosticsViewController(env: env), animated: true)
+            return
+        }
+        guard Section(rawValue: indexPath.section) == .accounts else { return }
+        openForm(editing: indexPath.row < profiles.count ? profiles[indexPath.row] : nil)
+    }
+
+    override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard Section(rawValue: indexPath.section) == .accounts, indexPath.row < profiles.count else { return nil }
+        let p = profiles[indexPath.row]
+        let delete = UIContextualAction(style: .destructive, title: "Delete") { [weak self] _, _, done in
+            self?.confirmDelete(p, done: done)
+        }
+        let toggle = UIContextualAction(style: .normal, title: p.settings.enabled ? "Turn Off" : "Turn On") { [weak self] _, _, done in
+            guard let self else { done(false); return }
+            Task {
+                if let e = await self.env.store.setAccountEnabled(!p.settings.enabled, for: p.id) { self.showError(e) }
+                done(true)
+            }
+        }
+        toggle.backgroundColor = .dg(DGColor.stateEnded)
+        return UISwipeActionsConfiguration(actions: [delete, toggle])
+    }
+
+    private func confirmDelete(_ p: AccountProfile, done: @escaping (Bool) -> Void) {
+        let a = UIAlertController(title: "Delete \u{201C}\(p.settings.title)\u{201D}?",
+                                  message: "The account and its saved password are removed from this iPhone.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            Task {
+                if let e = await self.env.store.deleteAccount(p.id) { self.showError(e) }
+                done(true)
+            }
+        })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in done(false) })
+        present(a, animated: true)
+    }
+}

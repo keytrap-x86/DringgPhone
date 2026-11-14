@@ -1,0 +1,128 @@
+import DringgAppCore
+import UIKit
+
+/// Main container: the tab bar (Keypad, Recents, Settings), the "return to call" bar while the call screen is put away, the
+/// full-screen call screen whenever a call exists, and the store's error banner (as an alert).
+@MainActor
+final class RootViewController: UIViewController {
+    private let env: AppEnvironment
+    private let tabs = UITabBarController()
+    private let returnBar = UIButton(type: .system)
+    private var returnBarHeight: NSLayoutConstraint!
+    private var observation: ObservationLoop?
+    private var inCall: InCallViewController?
+    private var knownCalls: Set<Int32> = []
+    private var shownError: UUID?
+    private var settingsNav: UINavigationController!
+    private var timer: Timer?
+
+    init(env: AppEnvironment) {
+        self.env = env
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .dg(DGColor.bg)
+        let keypad = UINavigationController(rootViewController: KeypadViewController(env: env))
+        keypad.tabBarItem = UITabBarItem(title: "Keypad", image: UIImage(systemName: "circle.grid.3x3.fill"), tag: AppTab.keypad.rawValue)
+        let recents = UINavigationController(rootViewController: RecentsViewController(env: env))
+        recents.tabBarItem = UITabBarItem(title: "Recents", image: UIImage(systemName: "clock.fill"), tag: AppTab.recents.rawValue)
+        settingsNav = UINavigationController(rootViewController: SettingsViewController(env: env))
+        settingsNav.tabBarItem = UITabBarItem(title: "Settings", image: UIImage(systemName: "gearshape.fill"), tag: AppTab.settings.rawValue)
+        for nav in [keypad, recents, settingsNav!] { nav.navigationBar.prefersLargeTitles = true }
+        tabs.viewControllers = [keypad, recents, settingsNav]
+        tabs.delegate = self
+        addChild(tabs)
+
+        var cfg = UIButton.Configuration.filled()
+        cfg.baseBackgroundColor = .dg(DGColor.stateOk)
+        cfg.baseForegroundColor = .white
+        cfg.cornerStyle = .fixed
+        cfg.background.cornerRadius = 0
+        cfg.image = UIImage(systemName: "phone.fill")
+        cfg.imagePadding = DGSpace.s2
+        cfg.titleLineBreakMode = .byTruncatingTail
+        returnBar.configuration = cfg
+        returnBar.addAction(UIAction { [weak self] _ in self?.env.navigation.callScreenMinimized = false }, for: .primaryActionTriggered)
+        returnBar.accessibilityHint = "Shows the call screen"
+
+        let stack = UIStackView(arrangedSubviews: [returnBar, tabs.view])
+        stack.axis = .vertical
+        view.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor), stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: view.topAnchor), stack.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        tabs.didMove(toParent: self)
+        observation = ObservationLoop { [weak self] in self?.render() }
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.renderReturnBarTitle() }
+        }
+    }
+
+    private func render() {
+        let state = env.store.state
+        let nav = env.navigation
+        // tabs
+        if tabs.selectedIndex != nav.tab.rawValue { tabs.selectedIndex = nav.tab.rawValue }
+        let missed = state.missedCalls.count
+        tabs.viewControllers?[AppTab.recents.rawValue].tabBarItem.badgeValue = missed > 0 ? String(missed) : nil
+        if nav.tab == .recents, missed > 0 { env.store.clearMissedCalls() }
+        if nav.accountToEdit != nil || nav.addAccountRequested, nav.tab != .settings { nav.tab = .settings }
+
+        // A new call (incoming, or placed elsewhere) always brings the call screen back.
+        let ids = Set(state.calls.keys.map(\.rawValue))
+        if !ids.subtracting(knownCalls).isEmpty, nav.callScreenMinimized { nav.callScreenMinimized = false }
+        knownCalls = ids
+        let wantsCallScreen = !state.calls.isEmpty && !nav.callScreenMinimized
+        if wantsCallScreen, inCall == nil {
+            let vc = InCallViewController(env: env)
+            vc.modalPresentationStyle = .fullScreen
+            inCall = vc
+            topPresented.present(vc, animated: true)
+        } else if !wantsCallScreen, let vc = inCall {
+            inCall = nil
+            vc.presentingViewController?.dismiss(animated: true)
+        }
+        let showBar = !state.liveCalls.isEmpty && nav.callScreenMinimized
+        returnBar.isHidden = !showBar
+        renderReturnBarTitle()
+
+        // store errors (engine failures, intent failures)
+        if let e = state.lastError, e.id != shownError {
+            shownError = e.id
+            let a = UIAlertController(title: e.title, message: e.detail, preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in self?.env.store.dismissError() })
+            topPresented.present(a, animated: true)
+        }
+        if case .failed(let e) = state.engine, shownError != e.id {
+            shownError = e.id
+            showError(e)
+        }
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        // The bar's green reaches under the status bar; its text stays below it.
+        returnBar.configuration?.contentInsets = NSDirectionalEdgeInsets(top: view.safeAreaInsets.top + DGSpace.s2, leading: DGSpace.s4,
+                                                                        bottom: DGSpace.s2, trailing: DGSpace.s4)
+    }
+
+    private func renderReturnBarTitle() {
+        guard !returnBar.isHidden, let call = env.store.state.focusedCall else { return }
+        let card = CallCardPresentation.make(call, accountTitle: nil)
+        var t = "Return to call \u{00B7} \(card.remoteName)"
+        if card.showsDuration, let d = call.duration(at: Date()) { t += " \u{00B7} \(DurationFormat.string(d))" }
+        returnBar.configuration?.attributedTitle = AttributedString(t, attributes: AttributeContainer([.font: DGFont.font(.label)]))
+        returnBar.accessibilityLabel = "Return to call with \(card.remoteName), \(card.state.text)"
+    }
+}
+
+extension RootViewController: UITabBarControllerDelegate {
+    func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
+        env.navigation.tab = AppTab(rawValue: tabBarController.selectedIndex) ?? .keypad
+    }
+}

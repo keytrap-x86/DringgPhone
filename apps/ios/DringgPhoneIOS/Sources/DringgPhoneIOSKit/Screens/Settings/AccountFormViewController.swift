@@ -1,0 +1,346 @@
+import DringgAppCore
+import DringgKit
+import UIKit
+
+/// A labelled field of the account form: label above the control, inline validation message below (spec "Settings forms").
+@MainActor
+final class FormField: UIStackView {
+    let label = UILabel.dg(.label, color: DGColor.textSecondary)
+    private let errorIcon = UIImageView(image: UIImage(systemName: "exclamationmark.circle.fill"))
+    private let errorLabel = UILabel.dg(.caption, color: DGColor.stateError)
+    private let errorRow = UIStackView()
+    let hint = UILabel.dg(.caption, color: DGColor.textSecondary)
+
+    init(title: String, control: UIView) {
+        super.init(frame: .zero)
+        axis = .vertical
+        spacing = DGSpace.s2
+        label.text = title
+        errorIcon.tintColor = .dg(DGColor.stateError)
+        errorIcon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .caption1)
+        errorIcon.setContentHuggingPriority(.required, for: .horizontal)
+        errorRow.addArrangedSubview(errorIcon)
+        errorRow.addArrangedSubview(errorLabel)
+        errorRow.spacing = DGSpace.s1
+        errorRow.alignment = .firstBaseline
+        errorRow.isHidden = true
+        hint.isHidden = true
+        addArrangedSubview(label)
+        addArrangedSubview(control)
+        addArrangedSubview(hint)
+        addArrangedSubview(errorRow)
+        control.accessibilityLabel = control.accessibilityLabel ?? title
+    }
+    required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func setError(_ message: String?) {
+        errorLabel.text = message
+        errorRow.isHidden = message == nil
+    }
+    func setHint(_ text: String?) {
+        hint.text = text
+        hint.isHidden = text == nil
+    }
+}
+
+/// Bordered text field (spec: inputs use `border-strong`, `radius-sm`, at least 44 pt).
+@MainActor
+final class FormTextField: UITextField {
+    init(placeholder: String?, secure: Bool = false) {
+        super.init(frame: .zero)
+        borderStyle = .none
+        backgroundColor = .dg(DGColor.surface)
+        layer.borderWidth = 1
+        layer.cornerRadius = DGRadius.sm
+        layer.borderColor = UIColor.dg(DGColor.borderStrong).cgColor
+        font = DGFont.font(.body)
+        adjustsFontForContentSizeCategory = true
+        textColor = .dg(DGColor.text)
+        autocapitalizationType = .none
+        autocorrectionType = .no
+        spellCheckingType = .no
+        isSecureTextEntry = secure
+        if let placeholder {
+            attributedPlaceholder = NSAttributedString(string: placeholder, attributes: [.foregroundColor: UIColor.dg(DGColor.textTertiary)])
+        }
+        heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: FormTextField, _: UITraitCollection) in
+            self.layer.borderColor = UIColor.dg(DGColor.borderStrong).cgColor
+        }
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+    override func textRect(forBounds b: CGRect) -> CGRect { b.insetBy(dx: DGSpace.s3, dy: DGSpace.s2) }
+    override func editingRect(forBounds b: CGRect) -> CGRect {
+        var r = b.insetBy(dx: DGSpace.s3, dy: DGSpace.s2)
+        if rightView != nil { r.size.width -= DGMobile.touchTarget }
+        return r
+    }
+    override func placeholderRect(forBounds b: CGRect) -> CGRect { editingRect(forBounds: b) }
+}
+
+/// Add/edit account form. All rules are the shared `AccountForm` (required fields, core byte limits, TLS unavailable with the
+/// engine's reason, SRTP-without-TLS opt-in); saving is `AppStore.saveAccount`. The password field is never pre-filled.
+@MainActor
+final class AccountFormViewController: UIViewController {
+    private let env: AppEnvironment
+    private var form: AccountForm
+    private let editedProfile: AccountProfile?
+    private var touched: Set<AccountForm.Field> = []
+    private var saving = false
+    private var saveError: PresentableError?
+
+    private let errorNotice = NoticeView()
+    private let blockedHint = UILabel.dg(.caption, color: DGColor.textSecondary)
+    private let displayName = FormTextField(placeholder: "Optional")
+    private let username = FormTextField(placeholder: "For example 1003")
+    private let password: FormTextField
+    private let domain = FormTextField(placeholder: "sip.example.com or host:port")
+    private let authUsername = FormTextField(placeholder: "Optional, if different from the user name")
+    private let outboundProxy = FormTextField(placeholder: "Optional")
+    private let transport = UISegmentedControl(items: StoredTransport.allCases.map(\.label))
+    private let srtp = UISegmentedControl(items: StoredSRTP.allCases.map(\.label))
+    private let insecureSwitch = UISwitch()
+    private let insecureWarning = NoticeView()
+    private let expiry = FormTextField(placeholder: "Default")
+    private let enabledSwitch = UISwitch()
+    private var fields: [AccountForm.Field: FormField] = [:]
+    private var insecureRow: UIStackView!
+
+    init(env: AppEnvironment, editing: AccountProfile?) {
+        self.env = env
+        self.editedProfile = editing
+        let store = env.store
+        if let p = editing {
+            form = AccountForm(editing: p.settings, tlsAvailable: store.tlsAvailable, tlsUnavailableReason: store.tlsUnavailableReason)
+        } else {
+            form = AccountForm(tlsAvailable: store.tlsAvailable, tlsUnavailableReason: store.tlsUnavailableReason)
+        }
+        password = FormTextField(placeholder: form.passwordPlaceholder, secure: true)
+        super.init(nibName: nil, bundle: nil)
+        title = editing == nil ? "Add Account" : "Edit Account"
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .dg(DGColor.bg)
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Save", primaryAction: UIAction { [weak self] _ in self?.save() })
+        navigationItem.rightBarButtonItem?.style = .done
+
+        displayName.text = form.displayName
+        username.text = form.username
+        domain.text = form.domain
+        authUsername.text = form.authUsername
+        outboundProxy.text = form.outboundProxy
+        expiry.text = form.expiry
+        expiry.keyboardType = .numberPad
+        domain.keyboardType = .URL
+        outboundProxy.keyboardType = .URL
+        username.textContentType = .username
+        password.textContentType = .password
+        let eye = UIButton(type: .system)
+        eye.setImage(UIImage(systemName: "eye"), for: .normal)
+        eye.accessibilityLabel = "Show password"
+        eye.frame = CGRect(x: 0, y: 0, width: DGMobile.touchTarget, height: DGMobile.touchTarget)
+        eye.addAction(UIAction { [weak self, weak eye] _ in
+            guard let self else { return }
+            password.isSecureTextEntry.toggle()
+            eye?.setImage(UIImage(systemName: password.isSecureTextEntry ? "eye" : "eye.slash"), for: .normal)
+            eye?.accessibilityLabel = password.isSecureTextEntry ? "Show password" : "Hide password"
+        }, for: .primaryActionTriggered)
+        password.rightView = eye
+        password.rightViewMode = .always
+
+        for (tf, field) in [(displayName, AccountForm.Field.displayName), (username, .username), (domain, .domain),
+                            (authUsername, .authUsername), (outboundProxy, .outboundProxy), (expiry, .expiry)] {
+            tf.addAction(UIAction { [weak self, weak tf] _ in self?.textChanged(field, tf?.text ?? "") }, for: .editingChanged)
+        }
+        password.addAction(UIAction { [weak self] _ in self?.form.password = self?.password.text ?? ""; self?.render() }, for: .editingChanged)
+
+        transport.selectedSegmentIndex = StoredTransport.allCases.firstIndex(of: form.transport) ?? 0
+        for (i, t) in StoredTransport.allCases.enumerated() { transport.setEnabled(form.isTransportSelectable(t), forSegmentAt: i) }
+        transport.addAction(UIAction { [weak self] _ in self?.transportChanged() }, for: .valueChanged)
+        srtp.selectedSegmentIndex = StoredSRTP.allCases.firstIndex(of: form.srtp) ?? 0
+        srtp.addAction(UIAction { [weak self] _ in self?.srtpChanged() }, for: .valueChanged)
+        insecureSwitch.isOn = form.allowInsecureSRTP
+        insecureSwitch.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            form.allowInsecureSRTP = insecureSwitch.isOn
+            touched.insert(.srtp)
+            render()
+        }, for: .valueChanged)
+        enabledSwitch.isOn = form.enabled
+        enabledSwitch.addAction(UIAction { [weak self] _ in self?.form.enabled = self?.enabledSwitch.isOn ?? true }, for: .valueChanged)
+        transport.accessibilityLabel = "Transport"
+        srtp.accessibilityLabel = "SRTP (encrypted audio)"
+
+        func field(_ title: String, _ f: AccountForm.Field?, _ control: UIView) -> FormField {
+            let ff = FormField(title: title, control: control)
+            if let f { fields[f] = ff }
+            return ff
+        }
+        let passwordField = FormField(title: "Password", control: password)
+        let transportField = field("Transport", .transport, transport)
+        let srtpField = field("SRTP (encrypted audio)", .srtp, srtp)
+        insecureRow = switchRow("Allow SRTP keys over unencrypted signalling", insecureSwitch)
+        let enabledRow = switchRow("Sign in with this account", enabledSwitch)
+
+        let content = UIStackView(arrangedSubviews: [
+            errorNotice, blockedHint,
+            field("Name", .displayName, displayName),
+            field("User name", .username, username),
+            passwordField,
+            field("Server", .domain, domain),
+            transportField,
+            srtpField, insecureRow, insecureWarning,
+            field("Authentication name", .authUsername, authUsername),
+            field("Outbound proxy", .outboundProxy, outboundProxy),
+            field("Registration interval (seconds)", .expiry, expiry),
+            enabledRow,
+        ])
+        content.axis = .vertical
+        content.spacing = DGSpace.s4
+        if editedProfile != nil {
+            var cfg = UIButton.Configuration.bordered()
+            cfg.baseForegroundColor = .dg(DGColor.destructive)
+            cfg.title = "Delete Account"
+            let delete = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in self?.confirmDelete() })
+            delete.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+            content.addArrangedSubview(delete)
+        }
+        let scroll = UIScrollView()
+        scroll.keyboardDismissMode = .interactive
+        view.addSubview(scroll)
+        scroll.pin(to: view)
+        scroll.addSubview(content)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: DGSpace.s4),
+            content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -DGSpace.s6),
+            content.leadingAnchor.constraint(equalTo: view.readableContentGuide.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: view.readableContentGuide.trailingAnchor),
+        ])
+        render()
+    }
+
+    private func switchRow(_ title: String, _ sw: UISwitch) -> UIStackView {
+        let l = UILabel.dg(.body)
+        l.text = title
+        sw.accessibilityLabel = title
+        sw.setContentHuggingPriority(.required, for: .horizontal)
+        let row = UIStackView(arrangedSubviews: [l, sw])
+        row.alignment = .center
+        row.spacing = DGSpace.s3
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+        return row
+    }
+
+    private func textChanged(_ field: AccountForm.Field, _ text: String) {
+        switch field {
+        case .displayName: form.displayName = text
+        case .username: form.username = text
+        case .domain: form.domain = text
+        case .authUsername: form.authUsername = text
+        case .outboundProxy: form.outboundProxy = text
+        case .expiry: form.expiry = text
+        case .transport, .srtp: break
+        }
+        touched.insert(field)
+        saveError = nil
+        render()
+    }
+
+    private func transportChanged() {
+        form.transport = StoredTransport.allCases[transport.selectedSegmentIndex]
+        touched.insert(.transport)
+        render()
+    }
+
+    private func srtpChanged() {
+        form.srtp = StoredSRTP.allCases[srtp.selectedSegmentIndex]
+        touched.insert(.srtp)
+        render()
+    }
+
+    private func render() {
+        for (f, ff) in fields { ff.setError(touched.contains(f) ? form.problem(f) : nil) }
+        fields[.transport]?.setHint(form.tlsAvailable ? SignallingSecurity.make(form.transport).text + ". " + SignallingSecurity.make(form.transport).detail
+                                                      : form.tlsUnavailableExplanation)
+        fields[.srtp]?.setHint(form.srtpNeedsInsecureOptIn ? nil : (form.transport == .tls && form.srtp != .disabled ? "The keys travel inside the encrypted signalling." : nil))
+        insecureRow.isHidden = !form.srtpNeedsInsecureOptIn
+        insecureWarning.isHidden = !(form.srtpNeedsInsecureOptIn && form.allowInsecureSRTP)
+        insecureWarning.apply(kind: .warn, text: AccountForm.insecureSRTPWarning)
+        if let e = saveError {
+            errorNotice.apply(kind: .error, text: e.title, detail: e.detail)
+            errorNotice.isHidden = false
+        } else {
+            errorNotice.isHidden = true
+        }
+        let reason = saving ? "Saving\u{2026}" : form.saveBlockedReason
+        blockedHint.text = reason.map { "To save: \($0)" }
+        blockedHint.isHidden = reason == nil || saving
+        navigationItem.rightBarButtonItem?.isEnabled = form.canSave && !saving
+        navigationItem.rightBarButtonItem?.accessibilityHint = reason
+    }
+
+    private func save() {
+        guard form.canSave, !saving else { return }
+        saving = true
+        render()
+        let settings = form.settings()
+        let pw = form.password.isEmpty ? nil : form.password
+        Task {
+            let error = await env.store.saveAccount(settings, password: pw)
+            saving = false
+            if let error {
+                saveError = error
+                render()
+            } else {
+                form.password = ""
+                navigationController?.popViewController(animated: true)
+            }
+        }
+    }
+
+    private func confirmDelete() {
+        guard let p = editedProfile else { return }
+        let a = UIAlertController(title: "Delete \u{201C}\(p.settings.title)\u{201D}?",
+                                  message: "The account and its saved password are removed from this iPhone.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            Task {
+                if let e = await self.env.store.deleteAccount(p.id) { self.saveError = e; self.render() }
+                else { self.navigationController?.popViewController(animated: true) }
+            }
+        })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        present(a, animated: true)
+    }
+
+    // MARK: screenshot / test support (simulator)
+
+    #if targetEnvironment(simulator)
+    /// Fills the form through its controls' handlers exactly as typing would, then taps Save (registration check scene).
+    func fillAndSaveForTest(username u: String, domain d: String, password p: String, transport t: StoredTransport,
+                            srtp s: StoredSRTP, allowInsecure: Bool) -> String? {
+        username.text = u; textChanged(.username, u)
+        domain.text = d; textChanged(.domain, d)
+        password.text = p; form.password = p
+        transport.selectedSegmentIndex = StoredTransport.allCases.firstIndex(of: t) ?? 0; transportChanged()
+        srtp.selectedSegmentIndex = StoredSRTP.allCases.firstIndex(of: s) ?? 0; srtpChanged()
+        insecureSwitch.isOn = allowInsecure; insecureSwitch.sendActions(for: .valueChanged)
+        guard navigationItem.rightBarButtonItem?.isEnabled == true else { return form.saveBlockedReason ?? "Save disabled" }
+        save()
+        return nil
+    }
+    #endif
+
+    /// Fills the form and marks the fields as edited, so validation messages show (screenshot script only).
+    func fillForScreenshot(username u: String, domain d: String, srtp s: StoredSRTP) {
+        username.text = u; textChanged(.username, u)
+        domain.text = d; textChanged(.domain, d)
+        srtp.selectedSegmentIndex = StoredSRTP.allCases.firstIndex(of: s) ?? 0
+        srtpChanged()
+    }
+}

@@ -1,0 +1,179 @@
+import DringgAppCore
+import DringgAppleServices
+import DringgKit
+import Foundation
+import Observation
+import os
+import UIKit
+
+/// Tabs of the main navigation (mobile: settings are a screen of the main navigation, spec amendment 2026-11-14).
+public enum AppTab: Int, CaseIterable, Sendable { case keypad, recents, settings }
+
+/// Cross-screen navigation requests. Screens observe it; nothing here decides behaviour.
+@MainActor
+@Observable
+public final class AppNavigation {
+    public var tab: AppTab = .keypad
+    /// The in-call screen was put away with "Add call" (or swiped down): the return bar shows instead.
+    public var callScreenMinimized = false
+    /// Open Settings > account editor for this saved account (from a registration notice's Edit).
+    public var accountToEdit: UUID?
+    /// Open the empty account form (the Keypad's "Add account").
+    public var addAccountRequested = false
+    public init() {}
+}
+
+/// Microphone permission as last read (re-read when the app becomes active and after the prompt).
+@MainActor
+@Observable
+public final class MicrophoneStatus {
+    public private(set) var access: MicrophoneAccess
+    @ObservationIgnored private let permission: any MicrophonePermissionChecking
+    public init(permission: any MicrophonePermissionChecking) { self.permission = permission; access = permission.current() }
+    public func refresh() { access = permission.current() }
+    /// The shared headline, and the iOS place to change it.
+    public var notice: (text: String, detail: String)? {
+        guard access.isBlocked else { return nil }
+        let detail = access == .restricted ? "Access is restricted on this iPhone (for example by Screen Time or a profile)."
+                                           : "Allow microphone access for Dringg Phone in Settings."
+        return (access.headline, detail)
+    }
+}
+
+/// The composition root: creates the engine, the shared store and models, CallKit and the audio session, and wires the store's
+/// state changes to them. One instance per process (`AppEnvironment.shared`), created by the app delegate.
+@MainActor
+public final class AppEnvironment {
+    public private(set) static var shared: AppEnvironment?
+    private static let log = Logger(subsystem: AppIdentity.current.logSubsystem, category: "app")
+
+    public let config: LaunchConfiguration
+    public let store: AppStore
+    public let engineBox = EngineClientBox()
+    public let callKit: CallKitCoordinator
+    public let audio: AudioSessionCoordinator
+    public let history: HistoryModel
+    public let dial: DialPadModel
+    public let preferences: AppPreferences
+    public let navigation = AppNavigation()
+    public let microphone: MicrophoneStatus
+    public let network: NetworkMonitor
+    /// The last ~1000 engine log lines (Settings > Diagnostics); memory only.
+    public let engineLog = LogRingBuffer(capacity: 1000)
+    /// The engine log level of this launch.
+    public let launchLogLevel: DiagnosticsLogLevel
+    private let systemAudio: SystemAudioSession?
+    private let provider: SystemCallProvider?
+    private var started = false
+    /// Extra listeners of store state changes (the autopilot).
+    public var stateListeners: [@MainActor (AppState, AppState) -> Void] = []
+
+    public static func makeShared(config: LaunchConfiguration = .current) -> AppEnvironment {
+        if let shared { return shared }
+        let env = AppEnvironment(config: config)
+        shared = env
+        return env
+    }
+
+    init(config: LaunchConfiguration) {
+        self.config = config
+        let permission: any MicrophonePermissionChecking = config.nullAudio ? NoMicrophonePrompt() : AudioApplicationMicrophonePermission()
+        microphone = MicrophoneStatus(permission: permission)
+        let dbPath = IOSEngineSetup.prepareDatabaseDirectory()
+        let level = DiagnosticsLogLevel.levelForLaunch(.standard)   // a Trace choice is consumed here (one launch only)
+        launchLogLevel = level
+        let engineConfig = IOSEngineSetup.configuration(nullAudio: config.nullAudio, databasePath: dbPath, logLevel: level.engineLevel)
+        store = AppStore(factory: IOSEngineSetup.factory(engineConfig, box: engineBox, logBuffer: engineLog),
+                         secrets: KeychainSecretStore(), legacy: nil, microphone: permission)
+        preferences = AppPreferences()
+        history = HistoryModel(store: store)
+        dial = DialPadModel(store: store)
+        dial.padMode = .dial   // the Keypad tab always dials; tones go through the call screen's keypad (CallKit DTMF)
+        network = NetworkMonitor(store: store, paths: SystemPathSource(), wake: ForegroundWakeSource())
+
+        let store = self.store
+        systemAudio = config.nullAudio ? nil : SystemAudioSession()
+        audio = AudioSessionCoordinator(session: systemAudio, engine: EngineAudioSessionSwitch(box: engineBox),
+                                        hasLiveCalls: { !store.state.liveCalls.isEmpty })
+        let intents = StoreCallIntents(store: store, extras: engineBox)
+        #if targetEnvironment(simulator)
+        if config.loopbackCallKit {
+            let loop = LoopbackCallKit()
+            provider = nil
+            callKit = CallKitCoordinator(provider: loop, controller: loop, intents: intents, audio: audio)
+            loop.coordinator = callKit
+            systemAudio?.observe(audio)
+            return
+        }
+        #endif
+        let system = SystemCallProvider()
+        provider = system
+        callKit = CallKitCoordinator(provider: system, controller: SystemCallController(), intents: intents, audio: audio)
+        system.connect(callKit)
+        systemAudio?.observe(audio)
+    }
+
+    /// Starts the engine and the platform sources. Idempotent.
+    public func start() {
+        guard !started else { return }
+        started = true
+        Self.log.info("starting (nullAudio=\(self.config.nullAudio, privacy: .public))")
+        store.onStateChange = { [weak self] old, new in self?.stateDidChange(old, new) }
+        store.onMicrophonePrompted = { [weak self] in self?.microphone.refresh() }
+        network.start()
+        Task { await store.start() }
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.microphone.refresh() }
+        }
+        nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.didEnterBackground() }
+        }
+    }
+
+    private func stateDidChange(_ old: AppState, _ new: AppState) {
+        callKit.stateDidChange(new)
+        history.stateDidChange(old: old, new: new)
+        for l in stateListeners { l(old, new) }
+    }
+
+    /// Without push (ADR 0007) nothing keeps the app running in the background unless a call is active (CallKit + the `audio`
+    /// background mode). The registration is left as it is: when iOS suspends the app it simply lapses at the server; calls
+    /// arriving meanwhile are not received. Returning to the foreground re-registers (`ForegroundWakeSource`).
+    private func didEnterBackground() {
+        let live = store.state.liveCalls.count
+        Self.log.info("entered background with \(live, privacy: .public) live call(s); registration lapses once iOS suspends the app")
+    }
+
+    /// Ends the engine within the time iOS gives a terminating app (calls are hung up by the core).
+    public func shutdownForTermination() {
+        let store = self.store
+        var done = false
+        Task { await store.shutdown(); done = true }
+        let deadline = Date().addingTimeInterval(2.5)
+        while !done && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    }
+
+    // MARK: intents shared by several screens
+
+    /// Pre-fills the keypad (links, system Recents) and shows it. Never dials.
+    public func prefill(_ destination: String) {
+        dial.text = destination
+        navigation.tab = .keypad
+        navigation.callScreenMinimized = !store.state.calls.isEmpty
+    }
+
+    /// Places a call from a screen (keypad, recents) through CallKit.
+    public func placeCall(profile: AccountProfile, to destination: String) async -> PresentableError? {
+        guard let account = profile.engineID else {
+            return PresentableError(title: "Place call failed", detail: "The account is not known to the phone engine.")
+        }
+        switch await callKit.startCall(account: account, to: destination) {
+        case .success:
+            navigation.callScreenMinimized = false
+            return nil
+        case .failure(let e):
+            return e
+        }
+    }
+}

@@ -1,0 +1,207 @@
+import DringgAppCore
+import DringgKit
+import UIKit
+
+/// One history row (shared `HistoryRowPresentation`): direction icon (missed in the error colour, with the word "Missed"),
+/// name, address or note, account and time, talk time, lock for SRTP.
+@MainActor
+final class HistoryCell: UITableViewCell {
+    static let id = "history"
+    private let icon = UIImageView()
+    private let title = UILabel.dg(.body)
+    private let subtitle = UILabel.dg(.caption, color: DGColor.textSecondary)
+    private let meta = UILabel.dg(.caption, color: DGColor.textSecondary)
+    private let duration = UILabel.dg(.caption, color: DGColor.textSecondary, lines: 1)
+    private let lock = UIImageView(image: UIImage(systemName: "lock.fill"))
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .dg(DGColor.surface)
+        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .body)
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        icon.setContentCompressionResistancePriority(.required, for: .horizontal)
+        duration.font = DGFont.tabular(.caption)
+        duration.setContentCompressionResistancePriority(.required, for: .horizontal)
+        lock.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .caption1)
+        lock.tintColor = .dg(DGColor.textSecondary)
+        let texts = UIStackView(arrangedSubviews: [title, subtitle, meta])
+        texts.axis = .vertical
+        texts.spacing = 2
+        let trailing = UIStackView(arrangedSubviews: [duration, lock])
+        trailing.axis = .vertical
+        trailing.alignment = .trailing
+        trailing.spacing = DGSpace.s1
+        let row = UIStackView(arrangedSubviews: [icon, texts, trailing])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = DGSpace.s3
+        contentView.addSubview(row)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let m = contentView.layoutMarginsGuide
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: m.leadingAnchor), row.trailingAnchor.constraint(equalTo: m.trailingAnchor),
+            row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: DGSpace.s3),
+            row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -DGSpace.s3),
+            contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.row),
+        ])
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func apply(_ r: HistoryRowPresentation) {
+        icon.image = UIImage(systemName: r.symbol)
+        icon.tintColor = .dg(r.isMissed ? DGColor.stateError : DGColor.textSecondary)
+        title.text = r.title
+        title.textColor = .dg(r.isMissed ? DGColor.stateError : DGColor.text)
+        let second = [r.isMissed || r.kind == .notAnswered ? r.label : nil, r.note ?? r.subtitle].compactMap { $0 }
+        subtitle.text = second.joined(separator: " \u{00B7} ")
+        subtitle.isHidden = second.isEmpty
+        meta.text = [r.accountLabel, r.timeText].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        duration.text = r.durationText
+        duration.isHidden = r.durationText == nil
+        lock.isHidden = !r.srtp
+        accessibilityLabel = r.accessibilityLabel
+        accessibilityHint = r.canCallBack ? "Calls back." : nil
+    }
+}
+
+/// Recents tab: the core's call history through the shared `HistoryModel` (re-read on `historyChanged`, paged). Tap = call back
+/// through CallKit with the shared account rule; swipe to delete; Clear asks first. Empty and no-database states explain
+/// themselves.
+@MainActor
+final class RecentsViewController: UITableViewController {
+    private let env: AppEnvironment
+    private var observation: ObservationLoop?
+    private var rows: [HistoryRowPresentation] = []
+    private let emptyLabel = UILabel.dg(.body, color: DGColor.textSecondary)
+    private var callingBack = false
+
+    init(env: AppEnvironment) {
+        self.env = env
+        super.init(style: .plain)
+        title = "Recents"
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.register(HistoryCell.self, forCellReuseIdentifier: HistoryCell.id)
+        tableView.backgroundColor = .dg(DGColor.bg)
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = DGMobile.row + 16
+        emptyLabel.textAlignment = .center
+        let bg = UIView()
+        bg.addSubview(emptyLabel)
+        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            emptyLabel.leadingAnchor.constraint(equalTo: bg.layoutMarginsGuide.leadingAnchor),
+            emptyLabel.trailingAnchor.constraint(equalTo: bg.layoutMarginsGuide.trailingAnchor),
+            emptyLabel.centerYAnchor.constraint(equalTo: bg.centerYAnchor),
+        ])
+        tableView.backgroundView = bg
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Clear", primaryAction: UIAction { [weak self] _ in self?.confirmClear() })
+        observation = ObservationLoop { [weak self] in self?.render() }
+        Task { await env.history.reload() }
+    }
+
+    private func render() {
+        let h = env.history
+        _ = env.store.persistence   // re-render when the engine reports its database
+        let new = h.rows
+        if new != rows {
+            rows = new
+            tableView.reloadData()
+        }
+        if let reason = h.unavailableReason, env.store.persistence != .unknown {
+            emptyLabel.text = reason
+        } else if h.loaded && rows.isEmpty {
+            emptyLabel.text = "No calls yet.\nCalls you make and receive appear here."
+        } else {
+            emptyLabel.text = nil
+        }
+        emptyLabel.isHidden = emptyLabel.text == nil
+        navigationItem.rightBarButtonItem?.isEnabled = !rows.isEmpty
+        if let e = h.error {
+            h.dismissError()
+            showError(e)
+        }
+    }
+
+    private func confirmClear() {
+        let a = UIAlertController(title: "Clear all recent calls?", message: "This removes the whole call history from this iPhone.",
+                                  preferredStyle: .actionSheet)
+        a.addAction(UIAlertAction(title: "Clear All", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            Task { await self.env.history.clear() }
+        })
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
+        present(a, animated: true)
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: HistoryCell.id, for: indexPath) as! HistoryCell
+        cell.apply(rows[indexPath.row])
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        let id = rows[indexPath.row].id
+        Task { await env.history.loadMoreIfNeeded(after: id) }
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        guard let entry = env.history.entry(id: rows[indexPath.row].id), rows[indexPath.row].canCallBack else { return }
+        callBack(entry)
+    }
+
+    override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        let id = rows[indexPath.row].id
+        let delete = UIContextualAction(style: .destructive, title: "Delete") { [weak self] _, _, done in
+            guard let self else { done(false); return }
+            Task { await self.env.history.delete(id); done(true) }
+        }
+        return UISwipeActionsConfiguration(actions: [delete])
+    }
+
+    override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
+        let r = rows[indexPath.row]
+        return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+            var items: [UIMenuElement] = []
+            if r.canCallBack, let e = self?.env.history.entry(id: r.id) {
+                items.append(UIAction(title: "Call Back", image: UIImage(systemName: "phone")) { _ in self?.callBack(e) })
+            }
+            if let copy = r.copyText {
+                items.append(UIAction(title: "Copy Number or Address", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = copy })
+            }
+            items.append(UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                guard let self else { return }
+                Task { await self.env.history.delete(r.id) }
+            })
+            return UIMenu(children: items)
+        })
+    }
+
+    /// Same rules as the shared call back (`HistoryModel.callBackDisabledReason` / `accountForCallBack`), placed through CallKit.
+    private func callBack(_ e: HistoryEntry) {
+        guard !callingBack else { return }
+        if let reason = env.history.callBackDisabledReason(e) {
+            showError(PresentableError(title: "Call back failed", detail: reason))
+            return
+        }
+        let s = env.store.state
+        switch HistoryModel.accountForCallBack(accountUUID: e.accountUUID, profiles: s.profiles, dialable: s.dialableProfiles) {
+        case .failure(let err): showError(err)
+        case .success(let profile):
+            callingBack = true
+            Task {
+                if let err = await env.placeCall(profile: profile, to: DialInput.destination(from: e.remoteURI)) { showError(err) }
+                callingBack = false
+            }
+        }
+    }
+}

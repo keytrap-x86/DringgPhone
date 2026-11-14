@@ -611,6 +611,22 @@
     "merged main is not on the PC or GitHub: the PC has branch build-020-windows built in a separate folder"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "IOS-001",
+   "by": "opus",
+   "validated": "orchestrator: simulator build succeeds with no compiler warnings; 54 package unit tests pass on the iPhone 17 Pro simulator; reviewed keypad, in-call and Diagnostics screenshots. Agent: device compile check, scripted end-to-end run against Asterisk (register, SRTP call, DTMF, hold, incoming call-back) through a simulator-only CallKit stand-in.",
+   "not_verified": [
+    "everything on a physical iPhone - and the owner's first device test FAILED: registration to a public provider gives 408 on Wi-Fi and 5G (core DNS/IPv6 path under investigation in CORE-041)",
+    "real CallKit audio, system call UI, routes, background continuation",
+    "VoiceOver and accessibility text sizes"
+   ],
+   "follow_ups": [
+    "apps/apple-shared needs 8 additions so the iOS app can drop its stopgaps (list in the agent report): audio-session + hangUp(status) on EngineClient, iOS engine setup, intents returning results, injectable place-call, public initialisers, neutral wording, 408 notice",
+    "runtime log-level setter in the core",
+    "signing team: the owner set DEVELOPMENT_TEAM locally in Xcode; committed project keeps it empty - move it to a git-ignored xcconfig"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

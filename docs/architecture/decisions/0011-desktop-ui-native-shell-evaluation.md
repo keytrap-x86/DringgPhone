@@ -1,5 +1,11 @@
 # ADR 0011 — Windows/Linux desktop UI: evaluation of Native Shell (NSH) against WinUI 3 + Qt 6
-Status: **PROPOSED** (2026-11-14, SPIKE-001). The owner decides.
+Status: **DECIDED BY THE OWNER, 2026-11-14 — adopt Rust + GPUI for the Windows and Linux apps, conditionally.**
+Both trials (SPIKE-001 Native Shell, SPIKE-002 GPUI, see the addendum) recommended staying with WinUI 3 + Qt 6;
+the owner chose GPUI ("GPUI, test gates on PC") knowing that. Native Shell is not pursued. The choice becomes
+final only when the Windows gates pass on the owner's Windows PC: **GPUI-002** (it builds and runs, including
+over Remote Desktop and without a hardware GPU) and **GPUI-003** (screen readers, high contrast, text scaling).
+Until then the WIN-*/LNX-* backlog (WinUI 3, Qt 6) is on hold, not deleted; if a gate fails the decision returns
+to the owner. Windows is the next platform; Linux follows.
 
 ## Context
 

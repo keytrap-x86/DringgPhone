@@ -26,8 +26,7 @@
   "Create a GitHub remote (needed before any CI result can be claimed)",
   "Minimum macOS/iOS version: dependencies currently target macOS 27 only; supporting older systems requires building OpenSSL/Opus/PJSIP from source with a deployment target",
   "Token/cost budget for continued agent execution (none has been set)",
-  "Screen Recording permission for the agent process, or owner-performed visual checks of GUI work",
-  "ADR 0011: Windows/Linux UI stack - Native Shell vs WinUI 3 + Qt 6 (trial recommends staying; owner prefers Windows next)"
+  "Screen Recording permission for the agent process, or owner-performed visual checks of GUI work"
  ],
  "platform_support_claims": {},
  "evidence": {
@@ -46,17 +45,20 @@
  },
  "vertical_slice": "core-level: register, outgoing call, incoming call, bidirectional RTP verified vs Asterisk 20 (UDP, null audio). Real sound device, TLS, SRTP not yet verified.",
  "next_ready_tasks": [
-  "MAC-014 network monitor + rebuild xcframework for recovery",
-  "CORE-038 non-blocking sound device open",
-  "SIPp test flakiness",
-  "CORE-031 attended transfer",
-  "CORE-033 conference",
-  "CORE-035 level meters",
-  "CORE-037 codec priority",
-  "INFRA-002 FreeSWITCH",
-  "REVIEW-002 independent review of code added since REVIEW-001",
-  "MAC-015 UI tests",
-  "next platform (owner choice)"
+  "FIX-005 verify+merge (running)",
+  "GPUI-002 Windows feasibility gate (needs the PC)",
+  "GPUI-003 accessibility gate (needs the PC + screen readers)",
+  "GPUI-005 port bindings/rust to the full ABI (can start on macOS)",
+  "GPUI-006/007 app skeleton + design tokens (can start on macOS)",
+  "BIND-004 + macOS app: audio-state event, transfer 'outcome unknown'",
+  "CORE-031/033/035/037, INFRA-002, BUILD-002"
  ],
- "test_command": "scripts/test-core.sh [presets]  (offline tests parallel, live tests serial)"
+ "test_command": "scripts/test-core.sh [presets]  (offline tests parallel, live tests serial)",
+ "decisions_log": [
+  "2026-11-14 owner: Windows next, Linux lower priority",
+  "2026-11-14 owner: Rust + GPUI for Windows/Linux, conditional on Windows gates GPUI-002/003 tested on the owner's PC (ADR 0011)"
+ ],
+ "blocked_on_owner": [
+  "Windows PC reachable over SSH with key login (no SSH key pair exists on this Mac yet) and the build toolchain installed"
+ ]
 }

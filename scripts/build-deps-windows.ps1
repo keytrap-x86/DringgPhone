@@ -214,7 +214,7 @@ $summary.Add("SQLite $($sqlite.SQLITE_VERSION): $sqliteLib")
 # lib.exe joins them into one libpjproject-<cpu>-<platform>-vc14-<config>.lib, installed as pjproject.lib.
 # OpenSSL and Opus headers come from INCLUDE (/p:UseEnv=true makes the projects honour INCLUDE/LIB).
 $cfgHash = Get-TextHash (Join-Path $Root 'third_party\config_site.h')
-$pjWant = "pjsip=$($pj.PJSIP_VERSION) config_site=$cfgHash cfg=Release-Dynamic|x64,no-pdb,no-autolink cl=$clVersion deps=[$sslWant][$opusWant]"
+$pjWant = "pjsip=$($pj.PJSIP_VERSION) config_site=$cfgHash cfg=Release-Dynamic|x64,no-pdb,no-autolink2 cl=$clVersion deps=[$sslWant][$opusWant]"
 $pjStamp = Join-Path $PjPrefix '.pjsip-stamp'
 $pjLib = Join-Path $PjPrefix 'lib\pjproject.lib'
 if (Test-Stamp $pjStamp $pjWant @($pjLib, (Join-Path $PjPrefix 'include\pjsua2.hpp'))) {
@@ -227,24 +227,27 @@ if (Test-Stamp $pjStamp $pjWant @($pjLib, (Join-Path $PjPrefix 'include\pjsua2.h
     if (Test-Path $src) { Remove-Item -Recurse -Force $src }
     Expand-Source $tar $Build
     Copy-Item (Join-Path $Root 'third_party\config_site.h') (Join-Path $src 'pjlib\include\pj\config_site.h')
-    # MSVC auto-linking: three PJSIP sources name OpenSSL and Opus libraries in "#pragma comment(lib, ...)"
-    # (/DEFAULTLIB directives). Inside the merged DringgCore.lib those directives would make every consumer's
-    # link fail with LNK1104 "cannot open file 'libcrypto.lib'" although the code is in the library itself
-    # (a dependent Rust crate cannot pass /NODEFAULTLIB to the final link). They are commented out here; every
-    # consumer links OpenSSL and Opus explicitly (CMakeLists.txt, DringgCore.lib). The edit is exact: if the
-    # upstream text changes, the build stops instead of guessing.
-    $autolink = @(
-        @{ File = 'pjlib\src\pj\ssl_sock_ossl.c'; Count = 2; Pattern = '(?m)^(#\s*pragma comment\(lib, "lib(crypto|ssl)"\))' },
-        @{ File = 'pjmedia\src\pjmedia\transport_srtp_sdes.c'; Count = 2; Pattern = '(?m)^(#\s*pragma comment\(lib, "lib(crypto|ssl)"\))' },
-        @{ File = 'pjmedia\src\pjmedia-codec\opus.c'; Count = 1; Pattern = '(?m)^(#\s*pragma comment\(lib, PJMEDIA_CODEC_OPUS_LIB_NAME\))' }
-    )
-    foreach ($a in $autolink) {
-        $f = Join-Path $src $a.File
-        $text = [System.IO.File]::ReadAllText($f)
-        $found = ([regex]::Matches($text, $a.Pattern)).Count
-        if ($found -ne $a.Count) { throw "PJSIP auto-link patch: expected $($a.Count) match(es) in $($a.File), found $found" }
-        [System.IO.File]::WriteAllText($f, [regex]::Replace($text, $a.Pattern, '/* DringgPhone: linked explicitly */ /* $1 */'))
+    # MSVC auto-linking: PJSIP sources name OpenSSL and Opus libraries in "#pragma comment(lib, ...)"
+    # (/DEFAULTLIB directives: ssl_sock_ossl.c, sip_auth_client.c, transport_srtp_sdes.c, opus.c). Inside the
+    # merged DringgCore.lib those directives make every consumer's link fail with LNK1104 "cannot open file
+    # 'libcrypto.lib'" although the code is in the library itself (a dependent Rust crate cannot pass
+    # /NODEFAULTLIB to the final link). They are commented out here; every consumer links OpenSSL and Opus
+    # explicitly (CMakeLists.txt, DringgCore.lib). The edit is exact: all library sources are scanned and the
+    # number of directives must be the known 6 (2.17), so an upstream change stops the build instead of
+    # slipping through.
+    $autolinkPattern = '(?m)^(#\s*pragma comment\(lib, ("libcrypto"|"libssl"|PJMEDIA_CODEC_OPUS_LIB_NAME)\))'
+    $autolinkFound = 0
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)   # byte-preserving read/write of the C sources
+    foreach ($part in 'pjlib', 'pjlib-util', 'pjnath', 'pjmedia', 'pjsip') {
+        foreach ($f in Get-ChildItem -Recurse -File (Join-Path $src "$part\src") -Include *.c, *.cpp) {
+            $text = [System.IO.File]::ReadAllText($f.FullName, $latin1)
+            $n = ([regex]::Matches($text, $autolinkPattern)).Count
+            if ($n -eq 0) { continue }
+            $autolinkFound += $n
+            [System.IO.File]::WriteAllText($f.FullName, [regex]::Replace($text, $autolinkPattern, '/* DringgPhone: linked explicitly */ /* $1 */'), $latin1)
+        }
     }
+    if ($autolinkFound -ne 6) { throw "PJSIP auto-link edit: expected 6 OpenSSL/Opus '#pragma comment(lib, ...)' lines, found $autolinkFound" }
     # No debug information in the release libraries: PJSIP's projects compile with /Zi into per-project PDBs
     # that consumers of the merged library never find (LNK4099). Forced through a property sheet imported
     # before Microsoft.Cpp.targets, i.e. after the projects' own settings.

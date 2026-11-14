@@ -109,9 +109,10 @@ fn link(repo: &Path, target_os: &str, target_arch: &str, target_env: &str) {
         }
     }
     match target_os {
-        // VERIFIED (trial + this task): same set as bindings/swift/Package.swift.
+        // VERIFIED (trial + this task): same set as bindings/swift/Package.swift, plus libresolv, which the
+        // core uses for DNS server discovery since CORE-039 (res_ninit / res_getservers, dns_config.cpp).
         "macos" => {
-            for l in ["c++", "sqlite3"] {
+            for l in ["c++", "sqlite3", "resolv"] {
                 println!("cargo:rustc-link-lib=dylib={l}");
             }
             for f in [

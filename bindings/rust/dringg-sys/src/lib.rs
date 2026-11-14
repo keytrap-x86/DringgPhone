@@ -123,6 +123,12 @@ pub const DG_AUDIO_STATE_OPENING: dg_audio_state = 1;
 pub const DG_AUDIO_STATE_OPEN: dg_audio_state = 2;
 pub const DG_AUDIO_STATE_FAILED: dg_audio_state = 3;
 pub const DG_AUDIO_STATE_CLOSED: dg_audio_state = 4;
+pub const DG_AUDIO_STATE_WAITING_FOR_SESSION: dg_audio_state = 5;
+
+/// `dg_engine_config.audio_session_mode` (CORE-039).
+pub type dg_audio_session_mode = i32;
+pub const DG_AUDIO_SESSION_AUTOMATIC: dg_audio_session_mode = 0;
+pub const DG_AUDIO_SESSION_APP_CONTROLLED: dg_audio_session_mode = 1;
 
 pub type dg_tls_trust = i32;
 pub const DG_TLS_TRUST_SYSTEM: dg_tls_trust = 0;
@@ -198,6 +204,9 @@ pub struct dg_engine_config {
     pub tls_trust_mode: i32,
     pub dns_servers: *const c_char,
     pub db_path: *const c_char,
+    /// Appended (CORE-039): `dg_audio_session_mode`; 0 = AUTOMATIC (desktop behaviour).
+    pub audio_session_mode: i32,
+    pub reserved0: i32,
 }
 
 #[repr(C)]
@@ -342,6 +351,7 @@ extern "C" {
     pub fn dg_audio_get_devices(engine: *mut dg_engine, out_capture_id: *mut i32, out_playback_id: *mut i32)
         -> dg_status;
     pub fn dg_audio_refresh_devices(engine: *mut dg_engine) -> dg_status;
+    pub fn dg_audio_session_set_active(engine: *mut dg_engine, active: i32) -> dg_status;
 
     // saved accounts
     pub fn dg_saved_account_put(
@@ -398,7 +408,8 @@ mod tests {
             tcp_port => "tcp_port", tls_port => "tls_port", enable_tls => "enable_tls",
             tls_ca_file => "tls_ca_file", stun_server => "stun_server", null_audio => "null_audio",
             tls_insecure_skip_verify => "tls_insecure_skip_verify", tls_trust_mode => "tls_trust_mode",
-            dns_servers => "dns_servers", db_path => "db_path",
+            dns_servers => "dns_servers", db_path => "db_path", audio_session_mode => "audio_session_mode",
+            reserved0 => "reserved0",
         }
         dg_account_config {
             struct_size => "struct_size", display_name => "display_name", username => "username",
@@ -506,7 +517,8 @@ mod tests {
             DG_TRANSFER_NONE, DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_PROGRESS,
             DG_TRANSFER_SUCCEEDED, DG_TRANSFER_FAILED,
             DG_AUDIO_STATE_NONE, DG_AUDIO_STATE_OPENING, DG_AUDIO_STATE_OPEN, DG_AUDIO_STATE_FAILED,
-            DG_AUDIO_STATE_CLOSED,
+            DG_AUDIO_STATE_CLOSED, DG_AUDIO_STATE_WAITING_FOR_SESSION,
+            DG_AUDIO_SESSION_AUTOMATIC, DG_AUDIO_SESSION_APP_CONTROLLED,
             DG_TLS_TRUST_SYSTEM, DG_TLS_TRUST_FILE_ONLY,
         ]
     }

@@ -1,0 +1,65 @@
+# apps/apple-shared: logic shared by the macOS and iOS apps (APPLE-001, ADR 0012)
+
+A SwiftPM package (swift-tools 6.0, Swift 6 mode, macOS 14, iOS 17) with two libraries:
+
+| Target | Purpose | May import |
+|---|---|---|
+| `DringgAppCore` | Pure logic: store, reducer, models, presentation, tokens, preferences. | `Foundation`, `Observation`, `os`, `DringgKit` only |
+| `DringgAppleServices` | Implementations on Apple frameworks that exist on macOS AND iOS. | Core + `Security`, `UserNotifications`, `AVFoundation`, `Network`; never AppKit, UIKit, SwiftUI |
+
+iOS 17 is the floor because the store and the models use `@Observable` (Observation: iOS 17, macOS 14). The binding package
+(`bindings/swift`, `DringgKit`) declares iOS 16, which is lower and therefore compatible.
+
+## The import rule
+`DringgAppCore` must not import AppKit, UIKit, SwiftUI, UserNotifications, AVFoundation, CoreAudio, Network, Security or any other
+UI/system-service framework. `os` (the `Logger`) is the one addition beyond Foundation, Observation and DringgKit: it exists on
+every Apple platform and replacing it would change the app's logging. `ImportRuleTests` (in `DringgAppCoreTests`) greps the
+target's sources and fails on a violation; `DringgAppleServices` is checked for UI frameworks.
+
+## What lives where
+`DringgAppCore/` (folders as in the macOS app)
+- `Store/` `AppStore` (`@MainActor @Observable`), `Models`, pure `reduce`, `EngineClient` (+ the DringgKit-backed client), `AccountStorage`,
+  `RegistrationNotice`.
+- `Accounts/` `AccountForm`, `StoredAccount`, `LegacyAccounts`, the `SecretStore` protocol and `InMemorySecretStore`.
+- `DesignSystem/` `StatePresentation`, tokens (`Tokens.swift`, `Colors.swift`, `LevelMath.swift`, `MobileTokens.swift`).
+- `DialPad/`, `CallCard/`, `CallList/`, `History/`, `Transfer/` (pure rules, presentation, models), `MenuBar/` (`MenuBarState`, `MenuBarModel`,
+  `QuitPolicy`, `DockBadge`), `Notifications/` (`NotificationText`, `CallNotifier`, `NotificationCenterProtocol`, the no-op center),
+  `Network/` (`NetworkPathSnapshot`, `PathChangePolicy`, `NetworkMonitor`, the `NetworkPathSource`/`WakeSource` protocols),
+  `Audio/` (`AudioPreference`, `AudioDeviceModel`, `AudioHardwareMonitor` protocol, `MicrophoneAccess`), `Settings/`, `App/`
+  (`AppIdentity`, `AppPreferences`, `AppearanceMode`).
+
+`DringgAppleServices/`: `KeychainSecretStore`, `SystemNotificationCenter` + `makeDefaultNotificationCenter()`,
+`SystemMicrophonePermission`, `SystemPathSource` (`NWPathMonitor`) and the `NWPath` initialiser of `NetworkPathSnapshot`.
+
+Not here, platform specific: SwiftUI/AppKit views, AppDelegate, status item, window handling, `NSApp` appearance, the CoreAudio HAL
+hot-plug monitor, `NSWorkspace` wake source, `UNUserNotificationCenterDelegate` (uses `NSApp.isActive`). The iOS app supplies UIKit
+equivalents (for example a `UIApplication` lifecycle based wake/foreground source, `AVAudioSession` route monitoring, CallKit).
+
+Models that need a platform piece take it as an initialiser argument instead of a default: `AudioDeviceModel(store:monitor:permission:)`,
+`NetworkMonitor(store:paths:wake:)`, `SettingsModel(opener:)`.
+
+## Token sets
+- Desktop (`DGSpace`, `DGRadius`, `DGStroke`, `DGSize`, `DGTypeStyle`, `DGMotion`, `DGElevation`, `DGColor`/`ColorToken`): the values of
+  `docs/specifications/ui-design-system.md` sections 2-5, as numbers and hex values. Spacing, radii, stroke, motion, elevation and
+  colours are the same on mobile (the spec gives no mobile variants).
+- Mobile (`DGMobile`): touch target 44 pt, row 56, icon 20 (call controls 24), pill 24, dial key at least 72 x 56, call controls at least 56,
+  banner buttons at least 48, 16 pt gutters, tablet breakpoint 600, tab bar items, and the mobile type scale
+  (`DGMobile.TypeStyle`: caption 12/16, label 13/18, body 16/22, title 17/24, heading 22/28, display 34/40 tabular) with the iOS
+  Dynamic Type style the spec maps each role to (label has none in the spec). Tests: `MobileTokenTests`.
+- SwiftUI `Color`/`Font` (macOS app) and `UIColor`/`UIFont` (iOS app) are built from these values by the app, not here. `ColorToken.hex(_:)`
+  takes `DGColorScheme` (`.light`/`.dark`).
+
+## How the iOS app consumes it
+The Xcode project of the iOS app adds this package as a local Swift package and links `DringgAppCore` and `DringgAppleServices`
+(SwiftPM alone cannot produce an iOS app bundle). View controllers render display models from the presentation types and forward
+intents to `AppStore`; no logic in view controllers. The iOS app creates `AudioDeviceModel` / `NetworkMonitor` / `SettingsModel` with its
+own platform sources. Building for iOS needs the iOS slices in `build/apple/DringgCore.xcframework` (BUILD-050).
+
+## Build and test
+```
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+cd apps/apple-shared
+swift build && swift test
+```
+Live tests (`LiveTests`) stay skipped unless `DRINGG_IT_SERVER` is set, as before. `KeychainSecretStoreTests` uses the real Keychain
+with a throw-away service name.

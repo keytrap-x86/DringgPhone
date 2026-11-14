@@ -1,22 +1,12 @@
 import AppKit
+import DringgAppCore
+import Observation
 import os
 
-/// The user's theme choice. `system` follows macOS. Stored as the raw value; anything unknown reads as `system`.
-public enum AppearanceMode: String, CaseIterable, Sendable, Identifiable {
-    case system, light, dark
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self { case .system: "System"; case .light: "Light"; case .dark: "Dark" }
-    }
-
+extension AppearanceMode {
     /// The appearance to force app-wide; nil lets the system decide.
     public var appearanceName: NSAppearance.Name? {
         switch self { case .system: nil; case .light: .aqua; case .dark: .darkAqua }
-    }
-
-    public init(stored: String?) {
-        self = stored.flatMap(AppearanceMode.init(rawValue:)) ?? .system
     }
 }
 

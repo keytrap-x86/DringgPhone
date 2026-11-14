@@ -1,4 +1,5 @@
 import AppKit
+import DringgAppCore
 import SwiftUI
 
 /// Shown when macOS has the microphone switched off for the app. Status only; macOS does the prompting.

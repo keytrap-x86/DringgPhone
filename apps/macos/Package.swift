@@ -14,11 +14,16 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../../bindings/swift"),
+        .package(path: "../apple-shared"),
     ],
     targets: [
         .target(
             name: "DringgPhoneUI",
-            dependencies: [.product(name: "DringgKit", package: "swift")]
+            dependencies: [
+                .product(name: "DringgKit", package: "swift"),
+                .product(name: "DringgAppCore", package: "apple-shared"),
+                .product(name: "DringgAppleServices", package: "apple-shared"),
+            ]
         ),
         .executableTarget(name: "DringgPhone", dependencies: ["DringgPhoneUI"]),
         .testTarget(name: "DringgPhoneUITests", dependencies: ["DringgPhoneUI"]),

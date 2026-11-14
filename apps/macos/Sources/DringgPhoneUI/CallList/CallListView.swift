@@ -1,3 +1,4 @@
+import DringgAppCore
 import DringgKit
 import SwiftUI
 

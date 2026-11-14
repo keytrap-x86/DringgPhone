@@ -549,6 +549,21 @@
     "platform unit tests leave temp dirs in $TMPDIR"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "APPLE-001",
+   "by": "sonnet",
+   "validated": "orchestrator: apps/apple-shared builds with 0 compiler warnings and its core tests pass (286 executed, 7 live skipped); apps/macos builds with 0 warnings and its 9 remaining tests pass; no platform-UI imports in the shared sources; no new preference files. Agent's totals: 299 = the original 294 + 5 new.",
+   "not_verified": [
+    "iOS: type-checked only by the agent (no iOS slice of the core yet)",
+    "macOS app not launched after the refactor - behaviour preserved per tests only"
+   ],
+   "follow_ups": [
+    "iOS minimum is 17 (Observation); binding declares 16",
+    "pnpm test:macos should also run apps/apple-shared tests",
+    "production .app not rebuilt"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

@@ -1,7 +1,8 @@
 # Dringg Phone for macOS
 
 SwiftUI app as a SwiftPM package (ADR 0010). Depends on `bindings/swift` (`DringgKit`), which needs
-`build/apple/DringgCore.xcframework` (rebuild with `scripts/build-core-apple.sh` if missing).
+`build/apple/DringgCore.xcframework` (rebuild with `scripts/build-core-apple.sh` if missing), and on `../apple-shared`
+(`DringgAppCore`, `DringgAppleServices`: the platform-independent logic shared with the iOS app, ADR 0012).
 
 ```
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # xcode-select points at CLT here
@@ -15,6 +16,27 @@ open -n ../../build/macos-app/DringgPhone.app
 DRINGG_IT_SERVER=127.0.0.1 DRINGG_IT_PASSWORD_1003=<EXT1003_PASSWORD from test-accounts.env> swift test
 # the TLS tests also need the git-ignored test CA infrastructure/sip-test-server/certs/ca.crt (override: DRINGG_IT_CA_FILE)
 ```
+
+## Shared logic lives in `apps/apple-shared` (APPLE-001)
+Everything that does not need AppKit or SwiftUI moved to `apps/apple-shared` (see its README): the store (`Store/`),
+accounts logic, presentation types (state, call card, call list, history, transfer, menu-bar state), dial logic, notification
+decisions, network classifier/coalescing monitor, audio preference and device model, settings model, preferences, app
+identity and the design TOKENS as plain values. The folder descriptions below still describe the feature areas; the files
+named "pure", the models and the store are now in `DringgAppCore`, the Keychain, UserNotifications, microphone-permission and
+`NWPathMonitor` implementations in `DringgAppleServices`.
+
+What stays in `DringgPhoneUI` (macOS only):
+- SwiftUI views (`*View.swift`, the Settings panes, `RootView`, `DringgPhoneApp`) and the SwiftUI/AppKit design-system layer
+  (`DesignSystem/Colors.swift` builds `Color`/`NSColor` from the shared `ColorToken`s; `Tokens.swift` holds `dgText`,
+  `dgAnimation`, `dgElevation`, `DGTypeStyle.font`, `DGMotion.animation`; `Components.swift`).
+- AppKit integration: `AppDelegate`, `AppServices` (wiring, dock badge, quit alert), `MenuBarController`, `WindowPresenter`,
+  `AppearanceApplier` (+ `AppearanceMode.appearanceName`), `NotificationDelegate`, `AppNavigation`/`AppTab`.
+- Platform sources: `CoreAudioHardwareMonitor` (CoreAudio HAL), `SystemWakeSource` (`NSWorkspace`), the Settings window opener
+  (`SettingsModel.openSystemWindow`).
+- Because the shared models no longer know these implementations, their initialisers take them explicitly
+  (`AudioDeviceModel(monitor:permission:)`, `NetworkMonitor(paths:wake:)`, `SettingsModel(opener:)`); the app passes the macOS ones.
+- Tests: the logic tests moved with the logic (`apps/apple-shared/Tests`); the macOS tests are the AppKit/SwiftUI-dependent ones
+  (`AppearanceTests`, `NavigationTests`, `WakeSourceTests`, `AudioMonitorTests`, `GeneralPaneTests`, `MotionTokenTests`).
 
 ## Layout
 - `Sources/DringgPhone` thin `@main` executable. All app code is in the library `DringgPhoneUI` so it is unit-testable.

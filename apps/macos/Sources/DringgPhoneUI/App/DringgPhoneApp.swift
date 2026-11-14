@@ -1,4 +1,6 @@
 import AppKit
+import DringgAppCore
+import DringgAppleServices
 import SwiftUI
 
 public struct DringgPhoneApp: App {
@@ -21,9 +23,9 @@ public struct DringgPhoneApp: App {
                              legacy: legacy,
                              microphone: SystemMicrophonePermission())
         let navigation = AppNavigation()
-        let settings = SettingsModel()
+        let settings = SettingsModel(opener: SettingsModel.openSystemWindow)
         let preferences = AppPreferences()
-        let audio = AudioDeviceModel(store: store)
+        let audio = AudioDeviceModel(store: store, monitor: CoreAudioHardwareMonitor(), permission: SystemMicrophonePermission())
         let history = HistoryModel(store: store)
         _history = State(initialValue: history)
         _store = State(initialValue: store)

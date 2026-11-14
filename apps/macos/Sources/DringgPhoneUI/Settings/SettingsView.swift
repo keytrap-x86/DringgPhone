@@ -1,3 +1,4 @@
+import DringgAppCore
 import SwiftUI
 
 /// Root of the `Settings` scene: toolbar-style tabs, one per `SettingsPane`, each sized to its content.

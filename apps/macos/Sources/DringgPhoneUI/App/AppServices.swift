@@ -1,4 +1,6 @@
 import AppKit
+import DringgAppCore
+import DringgAppleServices
 import DringgKit
 import os
 import UserNotifications
@@ -22,7 +24,7 @@ public final class AppServices {
     private(set) var networkMonitor: NetworkMonitor?
 
     init(store: AppStore, navigation: AppNavigation, preferences: AppPreferences, audio: AudioDeviceModel,
-         history: HistoryModel? = nil, settings: SettingsModel = SettingsModel(),
+         history: HistoryModel? = nil, settings: SettingsModel = SettingsModel(opener: SettingsModel.openSystemWindow),
          center: any NotificationCenterProtocol = makeDefaultNotificationCenter()) {
         self.store = store; self.navigation = navigation; self.preferences = preferences; self.audio = audio; self.settings = settings
         self.history = history ?? HistoryModel(store: store)
@@ -79,7 +81,7 @@ public final class AppServices {
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.notifier.refreshAuthorization() }
         }
-        let monitor = NetworkMonitor(store: store)
+        let monitor = NetworkMonitor(store: store, paths: SystemPathSource(), wake: SystemWakeSource())
         networkMonitor = monitor
         monitor.start()
         Self.log.info("app services started")

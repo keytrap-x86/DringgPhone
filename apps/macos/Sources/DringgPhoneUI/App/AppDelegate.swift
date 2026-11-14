@@ -1,4 +1,5 @@
 import AppKit
+import DringgAppCore
 import os
 
 /// Terminates only after the engine has stopped, without blocking the main thread:

@@ -1,12 +1,6 @@
 import CoreAudio
+import DringgAppCore
 import Foundation
-
-/// Watches the Mac's audio hardware. The core cannot detect hot-plug, so the app does and then asks the core to refresh.
-public protocol AudioHardwareMonitor: Sendable {
-    /// `onChange` runs on a background queue, already debounced. Calling `start` again replaces the previous callback.
-    func start(_ onChange: @escaping @Sendable () -> Void)
-    func stop()
-}
 
 /// CoreAudio property listeners on the device list and on the default input and output device. Bursts of
 /// notifications (a plugged headset triggers several) are collapsed into one callback after `debounce` seconds.

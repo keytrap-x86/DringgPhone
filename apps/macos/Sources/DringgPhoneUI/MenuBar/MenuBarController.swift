@@ -1,4 +1,5 @@
 import AppKit
+import DringgAppCore
 import DringgKit
 import Observation
 import os

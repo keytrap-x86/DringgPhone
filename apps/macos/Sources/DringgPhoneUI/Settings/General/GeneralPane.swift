@@ -1,4 +1,5 @@
 import AppKit
+import DringgAppCore
 import SwiftUI
 
 /// Settings > General: theme, menu-bar behaviour and the notification status.

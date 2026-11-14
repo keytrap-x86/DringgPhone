@@ -270,7 +270,8 @@ typedef struct dg_engine_config {
      * history; NON-secret data only, passwords never touch the disk. NULL or "" => persistence is
      * disabled: nothing is recorded and every dg_saved_account_* / dg_history_* function returns
      * DG_ERR_INVALID_STATE. ":memory:" selects a private in-memory database (tests). The file is
-     * created if missing (mode 0600 on POSIX, as are its -wal/-shm files) but its directory must
+     * created if missing (mode 0600 on POSIX, as are its -wal/-shm files; Windows has no mode bits: the files
+     * inherit the ACL of their directory, so keep them under the user profile, e.g. %LOCALAPPDATA%) but its directory must
      * exist and be writable. It is opened on the engine thread during dg_engine_create; a file that
      * is not a SQLite database, is corrupt, belongs to another program, or has a schema NEWER than
      * this core knows is never modified -- neither its content nor its permissions -- and makes
@@ -281,7 +282,8 @@ typedef struct dg_engine_config {
      * path in another process (e.g. a second app instance) fails at once with DG_ERR_STORAGE ("in
      * use by another ... engine"). macOS/Linux: an OS advisory record lock on the file, released by
      * the kernel when the engine is destroyed or the process exits or crashes (never stale);
-     * nothing is written for it. Windows: not enforced yet. Call history rows are written by the
+     * nothing is written for it. Windows: an exclusive LockFileEx byte-range lock far past the data,
+     * released the same way. Call history rows are written by the
      * engine loop, never inside SIP processing: a file locked by another program (e.g. a backup
      * tool) delays rows (kept in memory, at most 100, retried about once per second) instead of
      * stalling calls. */

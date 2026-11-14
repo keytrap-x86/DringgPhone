@@ -21,14 +21,6 @@
 // After pjsua2.hpp (needs pjsua.h): dialog Call-ID and tags for the Replaces test.
 #include <pjsua-lib/pjsua_internal.h>
 
-#if !defined(_WIN32)
-
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -53,36 +45,21 @@ using dgtest::sipp_available;
 // request the core was tricked into sending.
 class UdpTrap {
 public:
-    UdpTrap() {
-        fd_ = ::socket(AF_INET, SOCK_DGRAM, 0);
-        REQUIRE(fd_ >= 0);
-        sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        REQUIRE(::bind(fd_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
-        socklen_t len = sizeof(addr);
-        REQUIRE(::getsockname(fd_, reinterpret_cast<sockaddr*>(&addr), &len) == 0);
-        port_ = ntohs(addr.sin_port);
-    }
-    ~UdpTrap() { ::close(fd_); }
+    UdpTrap() { REQUIRE(sock_.valid()); }
     UdpTrap(const UdpTrap&) = delete;
     UdpTrap& operator=(const UdpTrap&) = delete;
 
-    uint16_t port() const { return port_; }
+    uint16_t port() const { return sock_.port; }
 
     // The first datagram received within `timeout`, if any.
     std::optional<std::string> receive(std::chrono::milliseconds timeout) {
-        pollfd p{fd_, POLLIN, 0};
-        if (::poll(&p, 1, static_cast<int>(timeout.count())) <= 0) return std::nullopt;
-        char buf[4096];
-        const ssize_t n = ::recv(fd_, buf, sizeof(buf), 0);
-        if (n <= 0) return std::nullopt;
-        return std::string(buf, static_cast<std::size_t>(n));
+        std::string data;
+        if (!sock_.wait_datagram(timeout, &data) || data.empty()) return std::nullopt;
+        return data;
     }
 
 private:
-    int fd_ = -1;
-    uint16_t port_ = 0;
+    dgtest::UdpSink sock_;
 };
 
 struct SippEngine {
@@ -1043,4 +1020,3 @@ TEST_CASE("sipp transfer: the peer's own REFER during our transfer is still decl
     e.check_single_call(id);
 }
 
-#endif // !_WIN32

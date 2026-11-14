@@ -119,12 +119,6 @@ TEST_CASE("dns_servers = NULL discovers the system resolvers (macOS/Linux)") {
     CHECK(warned == system.empty());
 }
 
-#if !defined(_WIN32)
-
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-
 TEST_CASE("res_getservers results -> servers (IPv4/IPv6, ports, scoped and unspecified skipped)") {
     using dringg::dns::Server;
     const auto v4 = [](const char* ip, uint16_t port) {
@@ -270,16 +264,15 @@ private:
 
     void loop() {
         while (!stop_) {
-            pollfd p{sock_.fd, POLLIN, 0};
-            if (::poll(&p, 1, 20) <= 0) continue;
+            if (!dgtest::wait_readable(sock_.fd, 20)) continue;
             unsigned char buf[1500];
             sockaddr_storage from{};
-            socklen_t from_len = sizeof(from);
-            const ssize_t n = ::recvfrom(sock_.fd, buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &from_len);
+            dgtest::sock_len_t from_len = sizeof(from);
+            const long n = dgtest::recv_from(sock_.fd, buf, sizeof(buf), reinterpret_cast<sockaddr*>(&from), &from_len);
             if (n < 12) continue;
             std::string reply;
             if (!answer(buf, static_cast<size_t>(n), reply) || silent_) continue;
-            (void)::sendto(sock_.fd, reply.data(), reply.size(), 0, reinterpret_cast<sockaddr*>(&from), from_len);
+            (void)dgtest::send_to(sock_.fd, reply.data(), reply.size(), reinterpret_cast<sockaddr*>(&from), from_len);
         }
     }
 
@@ -346,7 +339,7 @@ std::string loopback(uint16_t port) { return "127.0.0.1:" + std::to_string(port)
 
 TEST_CASE("SRV lookup through the asynchronous resolver routes the REGISTER") {
     dgtest::UdpSink registrar;  // the SRV target: a REGISTER datagram must land here
-    REQUIRE(registrar.fd >= 0);
+    REQUIRE(registrar.valid());
     DnsResponder dns(false);
     REQUIRE(dns.port() != 0);
     // No A record for example.test itself: the REGISTER can only reach the
@@ -443,6 +436,11 @@ TEST_CASE("a host name resolving to 0.0.0.0 fails the registration instead of ab
         dgtest::TcpListener probe;
         port = probe.port;
     }
+#if defined(_WIN32)
+    // The TLS server is driven through a POSIX shell pipeline (below); on Windows
+    // only the connection-refused variant runs.
+    MESSAGE("Windows: no openssl s_server harness: only the connection-refused variant is exercised");
+#else
     dgtest::TempDir dir;
     const std::string openssl = dgtest::find_openssl();
     std::string pid;
@@ -467,6 +465,8 @@ TEST_CASE("a host name resolving to 0.0.0.0 fails the registration instead of ab
             }
         }
     } kill_server{pid};
+
+#endif
 
     dgtest::EventLog events;
     dg_engine_config c = dgtest::base_config(&dgtest::EventLog::callback, &events);
@@ -547,4 +547,3 @@ TEST_CASE("hosts entries and localhost bypass the DNS server") {
     for (const auto& q : dns.queries()) CHECK(q.first != "localhost");
 }
 
-#endif // !_WIN32

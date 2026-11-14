@@ -24,8 +24,6 @@
 // After pjsua2.hpp (needs pjsua.h): PJSUA's own sound-device state.
 #include <pjsua-lib/pjsua_internal.h>
 
-#if !defined(_WIN32)
-
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -904,4 +902,3 @@ TEST_CASE("audio session: AUTOMATIC mode refuses set_active, bad modes are rejec
     CHECK(dg_audio_session_set_active(nullptr, 1) != DG_OK);
 }
 
-#endif // !_WIN32

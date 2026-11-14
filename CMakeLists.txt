@@ -19,6 +19,70 @@ if(DRINGG_SANITIZE)
   add_link_options(-fsanitize=${DRINGG_SANITIZE})
 endif()
 
+find_package(Threads REQUIRED)
+
+if(WIN32)
+# ---------------------------------------------------------------------------
+# Windows (MSVC): PJSIP, OpenSSL, Opus and SQLite built by
+# scripts/build-deps-windows.ps1 into third_party/install/windows-x64 (no
+# pkg-config on Windows: the libraries are listed explicitly). Configure with
+# the windows-dev / windows-release presets (CMakePresets.json).
+# ---------------------------------------------------------------------------
+if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "The Windows build supports MSVC x64 only (run from a VS x64 developer environment).")
+endif()
+if(NOT CMAKE_MSVC_RUNTIME_LIBRARY STREQUAL "MultiThreadedDLL")
+  # The dependencies (and Rust's x86_64-pc-windows-msvc target) use the release DLL CRT; a debug or static
+  # CRT here fails at link time with LNK2038 (RuntimeLibrary / _ITERATOR_DEBUG_LEVEL mismatch).
+  message(FATAL_ERROR "Configure with -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL (/MD), as the "
+                      "windows-dev / windows-release presets do.")
+endif()
+# /utf-8: sources are UTF-8; without it MSVC reads them in the system code page (e.g. 1252) and re-encodes
+# non-ASCII string literals. NOMINMAX / WIN32_LEAN_AND_MEAN: <windows.h> (PJSIP's headers, secure_zero.hpp)
+# must neither define min/max macros nor pull in the old <winsock.h>, which clashes with <winsock2.h>.
+add_compile_options(/utf-8)
+add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+set(DRINGG_WINDOWS_DEPS_PREFIX "${PROJECT_SOURCE_DIR}/third_party/install/windows-x64"
+    CACHE PATH "Install prefix of OpenSSL, Opus and SQLite built by scripts/build-deps-windows.ps1")
+set(DRINGG_PJSIP_PREFIX "${DRINGG_WINDOWS_DEPS_PREFIX}/pjsip"
+    CACHE PATH "Install prefix of the pinned PJSIP build")
+set(_dg_pjlib "${DRINGG_PJSIP_PREFIX}/lib/pjproject.lib")
+if(NOT EXISTS "${_dg_pjlib}")
+  message(FATAL_ERROR
+    "PJSIP not found: ${_dg_pjlib} does not exist.\n"
+    "Build the Windows dependencies first:  powershell -ExecutionPolicy Bypass -File scripts\\build-deps-windows.ps1\n"
+    "(or point DRINGG_WINDOWS_DEPS_PREFIX / DRINGG_PJSIP_PREFIX at an existing install).")
+endif()
+foreach(_dg_name IN ITEMS ssl crypto opus sqlite3)
+  set(_dg_file "${_dg_name}")
+  if(_dg_name MATCHES "^(ssl|crypto)$")
+    set(_dg_file "lib${_dg_name}")  # OpenSSL's static libraries are libssl.lib / libcrypto.lib
+  endif()
+  find_library(DRINGG_LIB_${_dg_name} NAMES ${_dg_file} PATHS "${DRINGG_WINDOWS_DEPS_PREFIX}/lib" NO_DEFAULT_PATH)
+  if(NOT DRINGG_LIB_${_dg_name})
+    message(FATAL_ERROR "${_dg_file}.lib not found in ${DRINGG_WINDOWS_DEPS_PREFIX}/lib (run scripts\\build-deps-windows.ps1)")
+  endif()
+endforeach()
+# The SQLite amalgamation of the dependency build (Unix: the system library, ADR 0004).
+set(SQLite3_INCLUDE_DIR "${DRINGG_WINDOWS_DEPS_PREFIX}/include" CACHE PATH "SQLite headers")
+set(SQLite3_LIBRARY "${DRINGG_LIB_sqlite3}" CACHE FILEPATH "SQLite library")
+
+add_library(dringg_pjproject INTERFACE)
+target_include_directories(dringg_pjproject SYSTEM INTERFACE "${DRINGG_PJSIP_PREFIX}/include")
+# What PJSIP's VS projects define for x64 (build/vs/pjproject-vs14-common-config.props); config.h would
+# derive the same from _WIN64, stated here so consumers and library cannot disagree.
+target_compile_definitions(dringg_pjproject INTERFACE PJ_WIN64=1 PJ_M_X86_64=1)
+# Win32 system libraries PJSIP and OpenSSL need (found by linking the core tests; see also the
+# list in bindings/rust/dringg-sys/build.rs, which must stay in sync):
+#   ws2_32, mswsock  sockets, IOCP ioqueue (pjlib)          iphlpapi  interface/address enumeration (pjlib ip_helper_win32)
+#   winmm            WMME audio, timeGetTime (pjmedia)      ole32     COM (pjmedia audio device enumeration)
+#   crypt32, bcrypt  certificate store, random (OpenSSL)    advapi32, user32, gdi32  OpenSSL's default ex_libs
+target_link_libraries(dringg_pjproject INTERFACE
+  "${_dg_pjlib}" "${DRINGG_LIB_ssl}" "${DRINGG_LIB_crypto}" "${DRINGG_LIB_opus}"
+  ws2_32 mswsock iphlpapi winmm ole32 crypt32 bcrypt advapi32 user32 gdi32)
+message(STATUS "PJSIP (Windows, MSVC) from ${DRINGG_PJSIP_PREFIX}")
+
+else()
 # ---------------------------------------------------------------------------
 # PJSIP (built by scripts/build-pjsip.sh into third_party/install/<os>-<arch>)
 # ---------------------------------------------------------------------------
@@ -34,7 +98,6 @@ if(NOT EXISTS "${_dg_pjsip_pcdir}/libpjproject.pc")
     "(or point DRINGG_PJSIP_PREFIX at an existing PJSIP install).")
 endif()
 
-find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 if(DEFINED ENV{PKG_CONFIG_PATH} AND NOT "$ENV{PKG_CONFIG_PATH}" STREQUAL "")
   set(ENV{PKG_CONFIG_PATH} "${_dg_pjsip_pcdir}:$ENV{PKG_CONFIG_PATH}")
@@ -90,6 +153,7 @@ foreach(_flag IN LISTS PJPROJECT_STATIC_LDFLAGS)
 endforeach()
 target_link_libraries(dringg_pjproject INTERFACE ${_dg_pj_libs})
 message(STATUS "PJSIP ${PJPROJECT_VERSION} from ${DRINGG_PJSIP_PREFIX}")
+endif()
 
 if(DRINGG_BUILD_TESTS)
   enable_testing()

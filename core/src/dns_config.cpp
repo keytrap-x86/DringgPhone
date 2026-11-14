@@ -5,6 +5,7 @@
 #if defined(_WIN32)
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <windows.h>  // GetSystemDirectoryW (hosts file)
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -358,6 +359,21 @@ std::vector<HostEntry> load_hosts(std::string& source) {
         return parse_hosts(text);
     }
     source = std::string(kPath) + " (unreadable)";
+#elif defined(_WIN32)
+    // Windows keeps the same hosts(5) format in <system directory>\drivers\etc\hosts.
+    wchar_t sys[MAX_PATH] = {};
+    const UINT n = GetSystemDirectoryW(sys, MAX_PATH);
+    if (n > 0 && n < MAX_PATH) {
+        const std::wstring path = std::wstring(sys, n) + L"\\drivers\\etc\\hosts";
+        std::ifstream in(path, std::ios::binary);
+        if (in) {
+            std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (text.size() > 1024 * 1024) text.resize(1024 * 1024);
+            source = "%SystemRoot%\\System32\\drivers\\etc\\hosts";
+            return parse_hosts(text);
+        }
+    }
+    source = "%SystemRoot%\\System32\\drivers\\etc\\hosts (unreadable)";
 #else
     source = "built-in localhost only";
 #endif

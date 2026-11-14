@@ -28,12 +28,38 @@
       "displayName": "Debug + ThreadSanitizer",
       "inherits": "base",
       "cacheVariables": { "DRINGG_SANITIZE": "thread" }
+    },
+    {
+      "name": "windows-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreadedDLL"
+      }
+    },
+    {
+      "name": "windows-dev",
+      "displayName": "Windows x64 MSVC: Debug code with the release DLL CRT (/MD, as the dependencies), tests",
+      "inherits": "windows-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "DRINGG_BUILD_TESTS": "ON" }
+    },
+    {
+      "name": "windows-release",
+      "displayName": "Windows x64 MSVC: Release (/MD), no tests; packaged into DringgCore.lib",
+      "inherits": "windows-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "DRINGG_BUILD_TESTS": "OFF" }
     }
   ],
   "buildPresets": [
     { "name": "dev", "configurePreset": "dev" },
     { "name": "asan", "configurePreset": "asan" },
-    { "name": "tsan", "configurePreset": "tsan" }
+    { "name": "tsan", "configurePreset": "tsan" },
+    { "name": "windows-dev", "configurePreset": "windows-dev" },
+    { "name": "windows-release", "configurePreset": "windows-release" }
   ],
   "testPresets": [
     {
@@ -59,6 +85,7 @@
       "environment": {
         "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1"
       }
-    }
+    },
+    { "name": "windows-dev", "inherits": "base", "configurePreset": "windows-dev" }
   ]
 }

@@ -147,7 +147,13 @@ private:
 // process exits or crashes: no stale lock is ever left behind, and nothing is
 // written to the file. Acquired before the database is opened; a second
 // engine (another process, or another holder in this one) fails at once with
-// Error("... in use by another ..."). ":memory:" and Windows: no lock.
+// Error("... in use by another ..."). ":memory:": no lock.
+// Windows: the same idea with LockFileEx (exclusive, fail immediately) on a
+// handle of the file. Windows byte-range locks are MANDATORY (they block other
+// handles' reads and writes of the range, SQLite's own included), so the byte
+// is kWindowsLockOffset, far past any size a SQLite database can reach, not
+// kLockOffset (which a database over 1 GiB would use for data). The kernel
+// releases it when the handle is closed or the process ends.
 // A path that cannot be opened is not an error here (Database::open reports it).
 class ProcessLock {
 public:
@@ -155,12 +161,21 @@ public:
     ~ProcessLock();
     ProcessLock(const ProcessLock&) = delete;
     ProcessLock& operator=(const ProcessLock&) = delete;
+#if defined(_WIN32)
+    bool held() const { return handle_ != nullptr; }
+#else
     bool held() const { return fd_ >= 0; }
+#endif
 
     static constexpr long long kLockOffset = 0x40000000LL + 0x10000;  // 1 GiB + 64 KiB: past SQLite's lock bytes
+    static constexpr long long kWindowsLockOffset = 0x7FFFFFFF00000000LL;  // ~8 EiB: never file data (SQLite max ~281 TB)
 
 private:
+#if defined(_WIN32)
+    void* handle_ = nullptr;  // HANDLE of the locked file, nullptr when not held
+#else
     int fd_ = -1;
+#endif
 };
 
 // BEGIN IMMEDIATE ... COMMIT; rolls back when destroyed without commit().

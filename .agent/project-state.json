@@ -2,7 +2,7 @@
  "schema": 1,
  "project": "DringgPhone",
  "updated": "2026-11-13",
- "current_milestone": "M0-M3 done (CI never run); M4 mostly done (open: attended transfer, conference, level meters, codec priority, FreeSWITCH, CORE-038); M6 macOS app usable and owner-confirmed; M5/M7/M8/M9 not started",
+ "current_milestone": "Core hardened after two independent reviews; macOS app usable; Windows/Linux desktop app in Rust + GPUI under construction (binding + logic crate done, UI shell in progress); Windows gates pending the owner PC",
  "phase": "foundation + vertical slice",
  "abi_version": 1,
  "pins": {
@@ -41,7 +41,8 @@
   "owner_macos_check": "2026-11-14: owner ran the app with a registered account ('works ok'); reported focus rings on all buttons and a stuck I-beam pointer (fix built, unconfirmed)",
   "merged_main_4": "2026-11-14: macOS arm64 dev/asan/tsan 201 offline + 25 live each; integration 33/33; Linux aarch64 container dev + asan/LSan",
   "owner_macos_check_2": "2026-11-14: owner confirmed account migration to core db, registration and call history in the real app",
-  "merged_main_5": "2026-11-14: macOS arm64 dev/asan/tsan 210 offline + 26 live each; integration 33/33; Linux aarch64 container dev + asan/LSan 236/236 (after FIX-004, CORE-038 and un-skipping 7 tests)"
+  "merged_main_5": "2026-11-14: macOS arm64 dev/asan/tsan 210 offline + 26 live each; integration 33/33; Linux aarch64 container dev + asan/LSan 236/236 (after FIX-004, CORE-038 and un-skipping 7 tests)",
+  "merged_main_6": "2026-11-14: macOS arm64 dev/asan/tsan 225 offline + 27 live each; integration 33/33; Linux aarch64 container dev + asan/LSan 251/251 (after FIX-005)"
  },
  "vertical_slice": "core-level: register, outgoing call, incoming call, bidirectional RTP verified vs Asterisk 20 (UDP, null audio). Real sound device, TLS, SRTP not yet verified.",
  "next_ready_tasks": [

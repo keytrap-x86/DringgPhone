@@ -464,6 +464,27 @@
     "microphone permission probes for Windows/Linux deferred behind a future trait"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "GPUI-005",
+   "by": "sonnet",
+   "validated": "orchestrator: bindings/rust clippy clean; cargo test 59 non-live + 7 live pass (calls, hold, DTMF, audio focus, transfer failure, history); zero third-party crates; gpui-spike still builds against it",
+   "not_verified": [
+    "Linux not re-run for the full binding",
+    "Windows link configuration never built"
+   ],
+   "date": "2026-11-14"
+  },
+  {
+   "id": "FIX-005",
+   "by": "opus",
+   "validated": "merged c8da312 cleanly; orchestrator on merged main: macOS dev/asan/tsan 225 offline + 27 live each, integration 33/33, Linux aarch64 dev and asan+LSan 251/251",
+   "not_verified": [
+    "fail-before evidence is the agent's",
+    "exclusive database lock is not enforced on Windows",
+    "R20 allocation-failure injection not done"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

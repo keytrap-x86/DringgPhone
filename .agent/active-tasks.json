@@ -1,16 +1,9 @@
 {
  "tasks": [
   {
-   "id": "FIX-005",
+   "id": "GPUI-006b",
    "model": "opus",
    "tier": 2,
-   "attempt": 1,
-   "isolation": "worktree"
-  },
-  {
-   "id": "GPUI-005",
-   "model": "sonnet",
-   "tier": 1,
    "attempt": 1
   }
  ]

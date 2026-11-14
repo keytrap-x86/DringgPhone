@@ -235,16 +235,29 @@
    "subagent_tokens": 470782,
    "attempts": 1,
    "accepted": true
+  },
+  "GPUI-005": {
+   "model": "sonnet",
+   "subagent_tokens": 280837,
+   "attempts": 1,
+   "accepted": true
+  },
+  "FIX-005": {
+   "model": "opus",
+   "subagent_tokens": 448986,
+   "attempts": 1,
+   "accepted": true,
+   "corrective": true
   }
  },
  "failed_task_units": 0,
  "retry_units": 0,
  "model_utilisation": {
-  "sonnet": 3897923,
-  "opus": 3992844,
+  "sonnet": 4178760,
+  "opus": 4441830,
   "haiku": 67289
  },
- "actual_subagent_tokens_total": 7958056,
+ "actual_subagent_tokens_total": 8687879,
  "corrective_tokens": 571827,
  "failed_task_tokens": 0,
  "retry_tokens": 0

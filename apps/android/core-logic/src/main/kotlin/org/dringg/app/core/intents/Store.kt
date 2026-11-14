@@ -1,0 +1,479 @@
+package org.dringg.app.core.intents
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.dringg.app.core.domain.AccountConfiguration
+import org.dringg.app.core.domain.AccountId
+import org.dringg.app.core.domain.CallId
+import org.dringg.app.core.domain.CallInfo
+import org.dringg.app.core.domain.CallState
+import org.dringg.app.core.domain.CallStatistics
+import org.dringg.app.core.domain.EngineException
+import org.dringg.app.core.domain.ErrorKind
+import org.dringg.app.core.domain.Event
+import org.dringg.app.core.domain.PersistenceStatus
+import org.dringg.app.core.domain.PresentableError
+import org.dringg.app.core.domain.StoredAccount
+import org.dringg.app.core.domain.TlsStatus
+import org.dringg.app.core.domain.Uuid
+import org.dringg.app.core.engine.EngineClient
+import org.dringg.app.core.platform.AppIdentity
+import org.dringg.app.core.platform.Clock
+import org.dringg.app.core.platform.NetworkStatus
+import org.dringg.app.core.platform.Preferences
+import org.dringg.app.core.platform.SecretStore
+import org.dringg.app.core.platform.SecretStoreException
+import org.dringg.app.core.presentation.Dial
+import org.dringg.app.core.presentation.TransferPresentation
+import org.dringg.app.core.presentation.accountTitleIn
+import org.dringg.app.core.state.AccountProfile
+import org.dringg.app.core.state.AccountSummary
+import org.dringg.app.core.state.AppState
+import org.dringg.app.core.state.EngineStatus
+import org.dringg.app.core.state.reduce
+import org.dringg.app.core.storage.AccountStorageIssue
+import org.dringg.app.core.storage.AccountStorageMode
+import org.dringg.app.core.storage.PasswordHints
+import org.dringg.app.core.storage.loadAccounts
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** What an intent returns: a value, or the error to show (port of the Rust `IntentResult`). */
+sealed class IntentResult<out T> {
+    data class Ok<out T>(val value: T) : IntentResult<T>()
+    data class Err(val error: PresentableError) : IntentResult<Nothing>()
+
+    val isOk: Boolean get() = this is Ok
+    val isErr: Boolean get() = this is Err
+    fun getOrNull(): T? = (this as? Ok)?.value
+    fun errorOrNull(): PresentableError? = (this as? Err)?.error
+}
+
+/** Everything the store needs from outside. */
+data class StoreConfig(
+    val engine: EngineClient,
+    val clock: Clock,
+    val secrets: SecretStore,
+    val prefs: Preferences,
+    val identity: AppIdentity,
+)
+
+/** Session facts that are not part of [AppState]. */
+data class Meta(
+    val persistence: PersistenceStatus = PersistenceStatus.Unknown,
+    val accountStorageMode: AccountStorageMode = AccountStorageMode.SessionOnly,
+    val storageIssues: List<AccountStorageIssue> = emptyList(),
+    val tls: TlsStatus = TlsStatus.Unknown,
+) {
+    /** Why TLS cannot be selected, null when it can. */
+    val tlsUnavailableReason: String?
+        get() = when (val t = tls) {
+            is TlsStatus.Unavailable -> t.reason
+            TlsStatus.Unknown -> "the phone engine has not started yet."
+            TlsStatus.Available -> null
+        }
+}
+
+/** Called after every change with the previous and the new state, serialised. Must not call a mutating store method. */
+fun interface Subscriber {
+    fun changed(old: AppState, new: AppState)
+}
+
+/**
+ * Single source of truth for the UI (port of intents/store.rs and AppStore.swift). Owns the engine client, folds core
+ * events into [AppState] and exposes the user intents. No SIP logic. Passwords live only in the [SecretStore] and are
+ * passed through to the engine; they are never retained in the state.
+ *
+ * Threading: the state is a [StateFlow] (read from any thread). Intents are plain blocking functions that call the
+ * engine; the app runs them one at a time, in order, on [IntentQueue] (never on the main thread). Events may be applied
+ * from the core's event thread at any time; every state change goes through one lock, so subscribers see changes in
+ * order.
+ */
+class Store(internal val cfg: StoreConfig) {
+    private val stateLock = Any()
+    private val _state = MutableStateFlow(AppState())
+    private val _meta = MutableStateFlow(Meta())
+    private val subs = CopyOnWriteArrayList<Subscriber>()
+    internal val answering: MutableSet<CallId> = ConcurrentHashMap.newKeySet()
+
+    /** The current state (observe [stateFlow] in the UI). */
+    val state: AppState get() = _state.value
+    val stateFlow: StateFlow<AppState> = _state.asStateFlow()
+    val meta: Meta get() = _meta.value
+    val metaFlow: StateFlow<Meta> = _meta.asStateFlow()
+    val clock: Clock get() = cfg.clock
+    val identity: AppIdentity get() = cfg.identity
+
+    fun subscribe(s: Subscriber) { subs += s }
+
+    /** Applies `f` to the state and notifies subscribers when it changed something. */
+    internal fun update(f: (AppState) -> AppState): AppState = synchronized(stateLock) {
+        val old = _state.value
+        val new = f(old)
+        if (new != old) {
+            _state.value = new
+            for (s in subs) s.changed(old, new)
+        }
+        new
+    }
+
+    private fun updateMeta(f: (Meta) -> Meta) = synchronized(stateLock) { _meta.value = f(_meta.value) }
+
+    /** Folds one core event into the state. Call from the engine's event thread, in order. */
+    fun applyEvent(event: Event) {
+        val now = cfg.clock.now()
+        update { reduce(it, event, now) }
+    }
+
+    // ---- lifecycle ----
+
+    /** The engine exists: mark it running, read its capabilities and restore the saved accounts. Idempotent. */
+    fun start() {
+        var first = false
+        update { s ->
+            if (s.engine == EngineStatus.Starting) {
+                first = true
+                s.copy(engine = EngineStatus.Running)
+            } else {
+                s
+            }
+        }
+        if (!first) return
+        updateMeta { it.copy(tls = cfg.engine.tlsStatus, persistence = cfg.engine.persistenceStatus) }
+        restoreAccounts()
+    }
+
+    /** The engine could not be created (`error` is shown by the views). */
+    fun failStart(error: PresentableError) {
+        update { it.copy(engine = EngineStatus.Failed(error)) }
+    }
+
+    /** Stops the engine (blocks about a second: never on the UI thread). */
+    fun shutdown() {
+        var wasRunning = false
+        update { s ->
+            wasRunning = s.engine == EngineStatus.Running
+            s.copy(engine = EngineStatus.Stopped)
+        }
+        if (wasRunning) cfg.engine.shutdown()
+    }
+
+    // ---- plumbing for intents ----
+
+    /** Runs an engine call and returns its error in presentable form (no global error). */
+    internal fun <T> performResult(action: String, f: (EngineClient) -> T): IntentResult<T> {
+        if (state.engine != EngineStatus.Running) return IntentResult.Err(PresentableError.engineNotRunning(action))
+        return try {
+            IntentResult.Ok(f(cfg.engine))
+        } catch (e: EngineException) {
+            IntentResult.Err(PresentableError.fromEngine(e, action))
+        }
+    }
+
+    /** Like [performResult], but also surfaces failures as `AppState.lastError` (the global banner). */
+    internal fun <T> perform(action: String, f: (EngineClient) -> T): IntentResult<T> {
+        val r = performResult(action, f)
+        if (r is IntentResult.Err) update { it.copy(lastError = r.error) }
+        return r
+    }
+
+    fun dismissError() { update { it.copy(lastError = null) } }
+
+    /** Records the network status (from the path source); views react to it. */
+    fun setNetwork(status: NetworkStatus) { update { if (it.network != status) it.withNetwork(status) else it } }
+
+    /** The Calls view was shown: missed calls are acknowledged (badge clears). */
+    fun clearMissedCalls() { update { it.missedCallsCleared() } }
+
+    fun dismissCall(id: CallId) { update { it.callDismissed(id) } }
+
+    fun dismissTransferMessage(id: CallId) { update { it.transferMessageDismissed(id) } }
+
+    /** Name of the account a call belongs to, for the call card. */
+    fun accountTitle(call: CallInfo): String? = accountTitleIn(state, call)
+
+    /**
+     * Tells the core the network changed (or the device woke up). Best effort: a failure is returned, not shown; the core
+     * keeps its own retry policy.
+     */
+    fun handleNetworkChange(): IntentResult<Unit> = performResult("Handle network change") { it.handleNetworkChange() }
+
+    /** RTP counters of a live call, null when unavailable. */
+    fun statistics(call: CallId): CallStatistics? = performResult("Read call statistics") { it.statistics(call) }.getOrNull()
+
+    // ---- accounts (port of intents/accounts.rs) ----
+
+    private val hints get() = PasswordHints(cfg.prefs, cfg.identity)
+
+    private fun secretError(action: String, e: SecretStoreException) = PresentableError("$action failed", e.toString())
+
+    /** Hands an account to the engine. `password` is forwarded to the engine only; it is not stored anywhere here. */
+    fun addAccount(config: AccountConfiguration, password: String?): IntentResult<AccountId> {
+        val r = perform("Add account") { it.addAccount(config, password) }
+        if (r is IntentResult.Ok) update { it.accountAdded(r.value, AccountSummary.from(config)) }
+        return r
+    }
+
+    fun removeAccount(id: AccountId): IntentResult<Unit> {
+        val r = perform("Remove account") { it.removeAccount(id) }
+        if (r is IntentResult.Ok) update { it.accountRemoved(id) }
+        return r
+    }
+
+    fun setRegistered(registered: Boolean, id: AccountId): IntentResult<Unit> =
+        perform(if (registered) "Register" else "Unregister") { it.setRegistered(id, registered) }
+
+    /** Writes one account's settings to the core database (no-op without a database). Never writes a password. */
+    private fun persistSave(s: StoredAccount): PresentableError? {
+        if (meta.accountStorageMode != AccountStorageMode.Core) return null
+        val saved = s.saved()
+        return when (val r = performResult("Save account") { it.saveAccount(saved) }) {
+            is IntentResult.Ok -> null
+            is IntentResult.Err -> PresentableError("Save account failed", "The account could not be written to the database: ${r.error.detail}")
+        }
+    }
+
+    private fun persistDelete(id: Uuid): PresentableError? {
+        if (meta.accountStorageMode != AccountStorageMode.Core) return null
+        return when (val r = performResult("Delete account") { it.deleteSavedAccount(id) }) {
+            is IntentResult.Ok -> null
+            is IntentResult.Err ->
+                if (r.error.code == ErrorKind.NotFound) null
+                else PresentableError("Delete account failed", "The account could not be removed from the database: ${r.error.detail}")
+        }
+    }
+
+    /**
+     * Reads the saved accounts from the core database, fetches each password from the secret store and hands the account
+     * to the engine. A missing/unreadable password leaves the account visible as "password required"; nothing fails
+     * silently.
+     */
+    internal fun restoreAccounts() {
+        val load = loadAccounts(cfg.engine, cfg.secrets, hints)
+        updateMeta { it.copy(accountStorageMode = load.mode ?: AccountStorageMode.SessionOnly, storageIssues = load.issues) }
+        load.errors.lastOrNull()?.let { e -> update { it.copy(lastError = e) } }
+        for (a in load.accounts) {
+            if (a.passwordRequired) {
+                update { it.profileUpserted(AccountProfile(a.settings, passwordRequired = true)) }
+                continue
+            }
+            val config = a.settings.configuration()
+            when (val r = performResult("Add account") { it.addAccount(config, a.password) }) {
+                is IntentResult.Ok -> update {
+                    it.accountAdded(r.value, AccountSummary.from(config)).profileUpserted(AccountProfile(a.settings, r.value))
+                }
+                is IntentResult.Err -> update { it.profileUpserted(AccountProfile(a.settings, engineError = r.error.detail)) }
+            }
+        }
+    }
+
+    /** Re-adds the previous version of an edited account after a failure. */
+    private fun restoreOld(existing: AccountProfile?, oldPassword: String?) {
+        val ex = existing ?: return
+        val config = ex.settings.configuration()
+        when (val r = performResult("Add account") { it.addAccount(config, oldPassword) }) {
+            is IntentResult.Ok -> update {
+                it.accountAdded(r.value, AccountSummary.from(config)).profileUpserted(AccountProfile(ex.settings, r.value))
+            }
+            is IntentResult.Err -> update {
+                it.profileUpserted(AccountProfile(ex.settings, engineError = "Could not be restored after a failed edit."))
+            }
+        }
+    }
+
+    /**
+     * Adds a new account or replaces an existing one (same `settings.id`). A non-empty `password` sets a new one; null or
+     * empty keeps the saved password (edit). Returns the error to show inline, null on success. The engine has no
+     * "update account", so an edit removes and re-adds the engine account.
+     */
+    fun saveAccount(settings: StoredAccount, password: String?): PresentableError? {
+        if (state.engine != EngineStatus.Running) return PresentableError("Save account failed", "The phone engine is not running.")
+        val st = state
+        val existing = st.profiles.find { it.id == settings.id }
+        val id = settings.id
+        var s = settings.copy(
+            sortOrder = existing?.settings?.sortOrder ?: (st.profiles.maxOfOrNull { it.settings.sortOrder }?.plus(1) ?: 0),
+        )
+        var pw: String? = password?.takeIf { it.isNotEmpty() }
+        val newPassword = pw != null
+        if (pw == null && existing?.settings?.hasPassword == true) {
+            try {
+                pw = cfg.secrets.password(id)
+                    ?: return PresentableError("Save account failed", "The saved password is missing. Enter the password again.")
+            } catch (e: SecretStoreException) {
+                return secretError("Read saved password", e)
+            }
+        }
+        s = s.copy(hasPassword = pw != null)
+
+        // Remove the old engine account first (keeps user@domain unique in the engine).
+        var oldPassword: String? = null
+        val old = existing?.engineId
+        if (existing != null && old != null) {
+            if (existing.settings.hasPassword) {
+                oldPassword = if (newPassword) runCatching { cfg.secrets.password(id) }.getOrNull() else pw
+            }
+            val r = performResult("Update account") { it.removeAccount(old) }
+            if (r is IntentResult.Err) return r.error
+            update { it.accountRemoved(old) }
+        }
+
+        val config = s.configuration()
+        val newId = when (val r = performResult("Add account") { it.addAccount(config, pw) }) {
+            is IntentResult.Ok -> r.value
+            is IntentResult.Err -> {
+                restoreOld(existing, oldPassword)
+                return r.error
+            }
+        }
+        if (newPassword && pw != null) {
+            try {
+                cfg.secrets.setPassword(pw, id)
+            } catch (e: SecretStoreException) {
+                performResult("Update account") { it.removeAccount(newId) }
+                update { it.accountRemoved(newId) }
+                restoreOld(existing, oldPassword)
+                return secretError("Save password", e)
+            }
+        }
+        hints.set(id, s.hasPassword)
+        val final = s
+        update { it.accountAdded(newId, AccountSummary.from(config)).profileUpserted(AccountProfile(final, newId)) }
+        return persistSave(final)
+    }
+
+    /** Enable = register, disable = unregister. Persists the flag. */
+    fun setAccountEnabled(enabled: Boolean, profile: Uuid): PresentableError? {
+        val p = state.profiles.find { it.id == profile }
+        val eid = p?.engineId ?: return PresentableError("Account unavailable", "The account is not known to the phone engine.")
+        val r = performResult(if (enabled) "Register" else "Unregister") { it.setRegistered(eid, enabled) }
+        if (r is IntentResult.Err) {
+            update { it.copy(lastError = r.error) }
+            return r.error
+        }
+        val np = p.copy(settings = p.settings.copy(enabled = enabled))
+        update { it.profileUpserted(np) }
+        return persistSave(np.settings) // session-only (no write) when there is no database
+    }
+
+    /**
+     * Deletes the account, its engine account and its secret-store item. Aborts without changes if the secret cannot be
+     * deleted, so no orphaned password is left behind unnoticed.
+     */
+    fun deleteAccount(profile: Uuid): PresentableError? {
+        val p = state.profiles.find { it.id == profile } ?: return null
+        try {
+            cfg.secrets.deletePassword(profile)
+        } catch (e: SecretStoreException) {
+            return secretError("Delete saved password", e)
+        }
+        hints.set(profile, false)
+        p.engineId?.let { eid ->
+            val r = performResult("Remove account") { it.removeAccount(eid) }
+            // The engine does not know it anymore: continue, the saved settings must still go.
+            if (r is IntentResult.Err && r.error.code != ErrorKind.NotFound) update { it.copy(lastError = r.error) }
+            update { it.accountRemoved(eid) }
+        }
+        update { it.profileRemoved(profile) }
+        return persistDelete(profile)
+    }
+
+    // ---- calls (port of intents/calls.rs) ----
+
+    /** Places a call on `account` and returns the core's error for inline display. */
+    fun placeCallOn(account: AccountId, destination: String): IntentResult<CallId> =
+        performResult("Place call") { it.makeCall(account, destination) }
+
+    /**
+     * Places a call with the dial rules: engine running, an account, a registered account, fewer than 4 live calls and a
+     * non-empty destination (the reason is the error). The account is `selected` when it is dialable, else the first
+     * registered one. The destination is trimmed; the core validates the rest.
+     */
+    fun placeCall(destination: String, selected: Uuid?): IntentResult<CallId> {
+        val s = state
+        val dialable = s.dialableProfiles
+        Dial.callDisabledReason(s.engine, s.profiles.isNotEmpty(), dialable.isNotEmpty(), destination, false, s.liveCalls.size)
+            ?.let { return IntentResult.Err(PresentableError("Place call failed", it)) }
+        val profile = dialable.find { it.id == selected } ?: dialable.firstOrNull()
+        val account = profile?.engineId ?: return IntentResult.Err(PresentableError("Place call failed", "No account is registered."))
+        return placeCallOn(account, Dial.destination(destination))
+    }
+
+    /**
+     * Answers a ringing call. A second answer (button and notification, double tap) while one is running is ignored; a
+     * call that is no longer ringing is not answered.
+     */
+    fun answer(id: CallId): IntentResult<Unit> {
+        if (!answering.add(id)) return IntentResult.Ok(Unit)
+        try {
+            update { it.userHandled(id) }
+            val stillRinging = state.calls[id]?.let { it.state == CallState.Incoming } ?: true
+            return if (stillRinging) perform("Answer") { it.answer(id) } else IntentResult.Ok(Unit)
+        } finally {
+            answering.remove(id)
+        }
+    }
+
+    /** Hangs up, or declines a ringing call (declining is not "missed"). */
+    fun hangUp(id: CallId): IntentResult<Unit> {
+        update { it.userHandled(id) }
+        return perform("Hang up") { it.hangUp(id) }
+    }
+
+    fun toggleHold(id: CallId): IntentResult<Unit> {
+        val hold = state.calls[id]?.let { !it.isLocallyHeld } ?: return IntentResult.Ok(Unit)
+        return if (hold) hold(id) else switchTo(id)
+    }
+
+    /** Puts an ACTIVE call on local hold. Nothing else is resumed (the core never does). */
+    fun hold(id: CallId): IntentResult<Unit> {
+        val r = perform("Hold") { it.setHold(id, true) }
+        if (r is IntentResult.Ok) update { it.holdRequested(id, true) }
+        return r
+    }
+
+    /**
+     * "Switch to this call": `setHold(false)` resumes it and makes it the focused call; the core then puts the other
+     * ACTIVE calls on hold. The focus is also moved here because resuming a call whose media is already ACTIVE (automatic
+     * hold refused) may not produce an event.
+     */
+    fun switchTo(id: CallId): IntentResult<Unit> {
+        val r = perform("Switch call") { it.setHold(id, false) }
+        if (r is IntentResult.Ok) update { it.holdRequested(id, false).withAudioFocus(id) }
+        return r
+    }
+
+    fun toggleMute(id: CallId): IntentResult<Unit> {
+        val mute = state.calls[id]?.let { !it.muteRequested } ?: return IntentResult.Ok(Unit)
+        val r = perform(if (mute) "Mute" else "Unmute") { it.setMute(id, mute) }
+        if (r is IntentResult.Ok) update { it.muteRequested(id, mute) }
+        return r
+    }
+
+    /** Sends keypad tones to the call that may receive them: the audio-focus call with ACTIVE media, never another call. */
+    fun sendDtmf(digits: String): IntentResult<Unit> {
+        if (digits.isEmpty() || !digits.all(Dial::isDtmfCharacter)) {
+            return IntentResult.Err(PresentableError("Send tone failed", "Only 0-9, * and # can be sent as tones."))
+        }
+        val target = Dial.dtmfTarget(state.audioFocusCall)
+            ?: return IntentResult.Err(PresentableError("Send tone failed", "No call is connected to the speaker."))
+        return perform("Send tone") { it.sendDtmf(target, digits) }
+    }
+
+    /** The only call keypad tones may go to. */
+    val dtmfTarget: CallId? get() = Dial.dtmfTarget(state.audioFocusCall)
+
+    /**
+     * Starts a blind transfer of `call` to `destination` (trimmed). The core validates the destination; its error is
+     * returned for inline display. Nothing is sent when the call is not active or a transfer is already in flight.
+     */
+    fun transfer(call: CallId, destination: String): IntentResult<Unit> {
+        val c = state.calls[call]
+        if (c == null || c.state != CallState.Active) return IntentResult.Err(PresentableError("Transfer failed", "The call is no longer active."))
+        if (!TransferPresentation.canStart(c.transfer)) {
+            return IntentResult.Err(PresentableError("Transfer failed", "A transfer of this call is already in progress."))
+        }
+        return performResult("Transfer") { it.transfer(call, Dial.destination(destination)) }
+    }
+}

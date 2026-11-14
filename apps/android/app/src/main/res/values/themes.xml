@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Platform theme only for the window before Compose draws; every visible colour comes from the Compose theme. -->
+    <style name="Theme.Dringg" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/dg_bg</item>
+        <item name="android:colorAccent">@color/dg_accent</item>
+    </style>
+</resources>

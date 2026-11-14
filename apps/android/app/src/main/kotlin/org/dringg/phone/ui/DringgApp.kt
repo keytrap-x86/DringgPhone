@@ -1,0 +1,251 @@
+package org.dringg.phone.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.dringg.app.core.design.Colors
+import org.dringg.app.core.design.MobileSize
+import org.dringg.app.core.presentation.AppStatus
+import org.dringg.phone.ui.components.ErrorBanner
+import org.dringg.phone.ui.screens.AccountFormScreen
+import org.dringg.phone.ui.screens.CallActions
+import org.dringg.phone.ui.screens.CallsScreen
+import org.dringg.phone.ui.screens.DiagnosticsActions
+import org.dringg.phone.ui.screens.DiagnosticsScreen
+import org.dringg.phone.ui.screens.FormActions
+import org.dringg.phone.ui.screens.HistoryActions
+import org.dringg.phone.ui.screens.HistoryScreen
+import org.dringg.phone.ui.screens.IncomingCallBanner
+import org.dringg.phone.ui.screens.KeypadActions
+import org.dringg.phone.ui.screens.KeypadScreen
+import org.dringg.phone.ui.screens.SettingsActions
+import org.dringg.phone.ui.screens.SettingsScreen
+import org.dringg.phone.ui.screens.TransferSheet
+import org.dringg.phone.ui.theme.DringgIcons
+import org.dringg.phone.ui.theme.DringgTheme
+import org.dringg.phone.ui.theme.color
+
+/**
+ * Asks for RECORD_AUDIO only when the user first places or answers a call (never at launch), with a short rationale
+ * first. The call proceeds whatever the answer is (a denial shows "Microphone access is off" on the call). POST_NOTIFICATIONS
+ * is not requested at all in this slice: nothing notifies yet (incoming-call notifications come with AND-011).
+ */
+class MicrophoneGate(private val hasPermission: () -> Boolean, private val showRationale: (() -> Unit) -> Unit) {
+    fun run(action: () -> Unit) {
+        if (hasPermission()) action() else showRationale(action)
+    }
+}
+
+@Composable
+fun rememberMicrophoneGate(vm: AppViewModel): MicrophoneGate {
+    val context = LocalContext.current
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var rationale by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        vm.setMicrophoneGranted(granted)
+        pending?.invoke()
+        pending = null
+    }
+    if (rationale) {
+        AlertDialog(
+            onDismissRequest = { rationale = false; pending?.invoke(); pending = null },
+            title = { Text("Microphone for calls") },
+            text = {
+                Text(
+                    "Dringg Phone needs the microphone so the other party can hear you. It is used only during calls. " +
+                        "Android asks you next.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { rationale = false; launcher.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { rationale = false; pending?.invoke(); pending = null }) { Text("Not now") }
+            },
+        )
+    }
+    return remember(vm) {
+        MicrophoneGate(
+            hasPermission = {
+                (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                    .also(vm::setMicrophoneGranted)
+            },
+            showRationale = { action ->
+                pending = action
+                rationale = true
+            },
+        )
+    }
+}
+
+@Composable
+fun DringgApp(vm: AppViewModel) {
+    val appearance by vm.appearance.collectAsStateWithLifecycle()
+    DringgTheme(appearance) { DringgRoot(vm) }
+}
+
+@Composable
+private fun DringgRoot(vm: AppViewModel) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val meta by vm.meta.collectAsStateWithLifecycle()
+    val tab by vm.tab.collectAsStateWithLifecycle()
+    val overlay by vm.overlay.collectAsStateWithLifecycle()
+    val dial by vm.dialUi.collectAsStateWithLifecycle()
+    val history by vm.historyUi.collectAsStateWithLifecycle()
+    val transfer by vm.transferUi.collectAsStateWithLifecycle()
+    val form by vm.formUi.collectAsStateWithLifecycle()
+    val now by vm.now.collectAsStateWithLifecycle()
+    val appearance by vm.appearance.collectAsStateWithLifecycle()
+    val nextLevel by vm.nextLogLevel.collectAsStateWithLifecycle()
+    val micGranted by vm.microphoneGranted.collectAsStateWithLifecycle()
+    val inlineError by vm.inlineError.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val mic = rememberMicrophoneGate(vm)
+    val openAppSettings = {
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+    }
+
+    BackHandler(enabled = transfer != null || overlay != null || tab != Tab.Keypad) { vm.back() }
+
+    Scaffold(
+        containerColor = Colors.BG.color(),
+        bottomBar = { if (overlay == null) BottomNavigation(tab, state.missedCalls.size, AppStatus.callsTabTitle(state), vm::selectTab) },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            state.lastError?.let { ErrorBanner(it, vm::dismissError, Modifier.fillMaxWidth().padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp)) }
+            inlineError?.let { ErrorBanner(it, vm::dismissInlineError, Modifier.fillMaxWidth().padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp)) }
+            if (vm.isDemo) {
+                Text(
+                    "Demo mode: scripted engine, no network",
+                    style = MaterialTheme.typography.labelMedium, color = Colors.STATE_WARN.color(),
+                    modifier = Modifier.padding(horizontal = MobileSize.GUTTER.dp).testTag("demoBadge"),
+                )
+            }
+            AppStatus.incomingBanner(state)?.let { b ->
+                if (!(tab == Tab.Calls && overlay == null && org.dringg.app.core.presentation.CallList.expandedCallId(state) == b.call)) {
+                    IncomingCallBanner(
+                        b,
+                        onAnswer = { mic.run { vm.answer(b.call) } },
+                        onDecline = { vm.hangUp(b.call) },
+                        modifier = Modifier.padding(horizontal = MobileSize.GUTTER.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            Box(Modifier.fillMaxSize()) {
+                when (val o = overlay) {
+                    is Overlay.AccountEdit -> form?.let { f ->
+                        AccountFormScreen(f, FormActions(vm::formChanged, vm::saveForm, vm::deleteAccount, { vm.back() }))
+                    }
+                    Overlay.Diagnostics -> DiagnosticsScreen(
+                        vm.logLevelThisLaunch, nextLevel,
+                        DiagnosticsActions({ vm.back() }, vm::diagnosticsText, vm::setNextLogLevel, if (vm.isDemo) vm::simulateIncomingCall else null),
+                    )
+                    null -> when (tab) {
+                        Tab.Keypad -> KeypadScreen(
+                            state, dial, vm.padSendsTones(),
+                            KeypadActions(
+                                press = vm::pressKey, longPressZero = vm::longPressZero, backspace = vm::backspace, clear = vm::clearDial,
+                                textChanged = vm::dialTextChanged, call = { mic.run { vm.call() } }, setPadMode = vm::setPadMode,
+                                selectProfile = vm::selectProfile, dismissError = vm::dismissDialError, addAccount = vm::startAddAccount,
+                                editAccount = vm::startEditAccount, retryRegistration = vm::retryRegistration,
+                            ),
+                        )
+                        Tab.Calls -> CallsScreen(
+                            state, now, micGranted,
+                            CallActions(
+                                answer = { id -> mic.run { vm.answer(id) } }, decline = vm::hangUp, hangUp = vm::hangUp,
+                                toggleMute = vm::toggleMute, toggleHold = vm::toggleHold, switchTo = vm::switchTo, hold = vm::hold,
+                                dismiss = vm::dismissCall, dismissTransferMessage = vm::dismissTransferMessage, openTransfer = vm::openTransfer,
+                                sendTone = vm::sendTone, addCall = vm::addCall, openMicrophoneSettings = openAppSettings,
+                            ),
+                        )
+                        Tab.History -> HistoryScreen(
+                            history,
+                            HistoryActions(
+                                callBack = { id -> mic.run { vm.callBack(id) } }, delete = { vm.deleteHistory(it) },
+                                clearAll = { vm.clearHistory() }, loadMoreIfNeeded = vm::loadMoreHistoryIfNeeded, dismissError = vm::dismissHistoryError,
+                            ),
+                        )
+                        Tab.Settings -> SettingsScreen(
+                            state, meta, appearance, micGranted, vm.container.appVersion,
+                            SettingsActions(
+                                addAccount = vm::startAddAccount, editAccount = vm::startEditAccount,
+                                setEnabled = { id, on -> vm.setAccountEnabled(id, on) }, retry = vm::retryRegistration,
+                                setAppearance = vm::setAppearance, openDiagnostics = vm::openDiagnostics, openMicrophoneSettings = openAppSettings,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+    transfer?.let { t -> TransferSheet(t, vm::transferDestinationChanged, vm::submitTransfer, vm::closeTransfer) }
+}
+
+/** Icon above label, equal widths, the selected section on an accent-tinted pill (refresh: icon navigation). */
+@Composable
+private fun BottomNavigation(selected: Tab, missed: Int, callsTitle: String, onSelect: (Tab) -> Unit) {
+    NavigationBar(containerColor = Colors.SURFACE.color()) {
+        for (t in Tab.entries) {
+            val icon = when (t) {
+                Tab.Keypad -> DringgIcons.Dialpad
+                Tab.Calls -> DringgIcons.Call
+                Tab.History -> DringgIcons.History
+                Tab.Settings -> DringgIcons.Settings
+            }
+            val label = if (t == Tab.Calls) callsTitle else t.title
+            val description = if (t == Tab.Calls && missed > 0) "$label, $missed missed" else label
+            NavigationBarItem(
+                selected = t == selected,
+                onClick = { onSelect(t) },
+                icon = {
+                    if (t == Tab.Calls && missed > 0) BadgedBox(badge = { Badge { Text(if (missed > 99) "99+" else missed.toString()) } }) { Icon(icon, null) }
+                    else Icon(icon, null)
+                },
+                label = { Text(label, maxLines = 1) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = Colors.ACCENT.color(),
+                    selectedTextColor = Colors.ACCENT.color(),
+                    indicatorColor = Colors.ACCENT_SUBTLE.color(),
+                    unselectedIconColor = Colors.TEXT_SECONDARY.color(),
+                    unselectedTextColor = Colors.TEXT_SECONDARY.color(),
+                ),
+                modifier = Modifier.testTag("tab_${t.name}").semantics { contentDescription = description },
+            )
+        }
+    }
+}

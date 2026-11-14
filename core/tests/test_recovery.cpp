@@ -459,7 +459,7 @@ TEST_CASE("recovery: 401 loop with a wrong password is not hammered") {
     CHECK(registrar.received("REGISTER") == sent);
 }
 
-TEST_CASE("recovery: registrar stops answering -> FAILED, retries; back -> REGISTERED without user action") {
+TEST_CASE("recovery: registrar stops answering -> FAILED, retries - back -> REGISTERED without user action") {
     if (!sipp_available()) return;
     RetryParams fast(kFast);
     TsxTimers timers(100, 1500);  // an unanswered REGISTER fails after 1.5 s

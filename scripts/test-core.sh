@@ -5,6 +5,10 @@
 # infrastructure/sip-test-server is reachable (set DRINGG_IT_REQUIRED=1 to fail instead of skip).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
+# CTest splits test names at ';': such a test is silently replaced by an empty run that "passes".
+if grep -nE 'TEST_CASE\("[^"]*;' core/tests/*.cpp; then
+  echo "error: test names must not contain ';' (ctest would not run them)" >&2; exit 1
+fi
 PRESETS=("$@"); [ ${#PRESETS[@]} -gt 0 ] || PRESETS=(dev asan tsan)
 JOBS="${DRINGG_TEST_JOBS:-8}"
 LIVE=0

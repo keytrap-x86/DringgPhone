@@ -116,7 +116,7 @@ TEST_CASE("transfer: only message/sipfrag is accepted as NOTIFY body type") {
     CHECK_FALSE(dringg::is_sipfrag_content_type("message", "sipfragx"));
 }
 
-TEST_CASE("transfer: dg_event grew by transfer_state at the end; the core reports its own struct_size") {
+TEST_CASE("transfer: dg_event grew by transfer_state at the end - the core reports its own struct_size") {
     // Appended after the last pointer: every older field keeps its offset.
     CHECK(offsetof(dg_event, transfer_state) > offsetof(dg_event, codec));
     CHECK(offsetof(dg_event, transfer_state) + sizeof(int32_t) <= sizeof(dg_event));
@@ -251,7 +251,7 @@ size_t count_state(const std::vector<dgtest::TransferEvent>& t, int32_t state) {
 
 } // namespace
 
-TEST_CASE("transfer S3: 10,000 identical NOTIFY 180 give one PROGRESS; changing codes stay under the cap") {
+TEST_CASE("transfer S3: 10,000 identical NOTIFY 180 give one PROGRESS - changing codes stay under the cap") {
     dgtest::TransferLog log;
     int a = 0, b = 0;
     with_transfers(log, [&](dringg::CallTransfers& t) {
@@ -282,7 +282,7 @@ TEST_CASE("transfer S3: 10,000 identical NOTIFY 180 give one PROGRESS; changing 
     CHECK(log.size() < 50);
 }
 
-TEST_CASE("transfer S1: 401/407 to the REFER is not an outcome; a definitive auth failure is exactly one FAILED") {
+TEST_CASE("transfer S1: 401/407 to the REFER is not an outcome - a definitive auth failure is exactly one FAILED") {
     dgtest::TransferLog log;
     int a = 0, b = 0, c = 0;
     with_transfers(log, [&](dringg::CallTransfers& t) {
@@ -314,7 +314,7 @@ TEST_CASE("transfer S1: 401/407 to the REFER is not an outcome; a definitive aut
     CHECK(t12[0].sip_status == 603);
 }
 
-TEST_CASE("transfer: call ending before the REFER is accepted -> FAILED; after it was accepted -> nothing (outcome unknown)") {
+TEST_CASE("transfer: call ending before the REFER is accepted -> FAILED - after it was accepted -> nothing (outcome unknown)") {
     dgtest::TransferLog log;
     int a = 0, b = 0, c = 0;
     with_transfers(log, [&](dringg::CallTransfers& t) {

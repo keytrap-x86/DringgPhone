@@ -280,7 +280,7 @@ TEST_CASE("sipp transfer fix S1: REFER 407, authenticated REFER 202, NOTIFY 100 
     check_ended_last(e, id);
 }
 
-TEST_CASE("sipp transfer fix S1: the authenticated REFER is challenged again -> exactly one FAILED 407 after it; call usable") {
+TEST_CASE("sipp transfer fix S1: the authenticated REFER is challenged again -> exactly one FAILED 407 after it - call usable") {
     if (!sipp_available()) return;
     const uint16_t peer = free_udp_port();
     Sipp uas(scenario("uas_xfer_auth_reject.xml"), peer);
@@ -307,7 +307,7 @@ TEST_CASE("sipp transfer fix S1: the authenticated REFER is challenged again -> 
     check_ended_last(e, id);
 }
 
-TEST_CASE("sipp transfer fix S1: REFER 407 and no credentials -> exactly one FAILED 407, no second REFER; call usable") {
+TEST_CASE("sipp transfer fix S1: REFER 407 and no credentials -> exactly one FAILED 407, no second REFER - call usable") {
     if (!sipp_available()) return;
     const uint16_t peer = free_udp_port();
     Sipp uas(scenario("uas_xfer_auth_nocred.xml"), peer);

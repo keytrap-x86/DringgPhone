@@ -8,11 +8,10 @@
    "isolation": "worktree"
   },
   {
-   "id": "FIX-004",
+   "id": "SPIKE-001",
    "model": "opus",
    "tier": 2,
-   "attempt": 1,
-   "isolation": "worktree"
+   "attempt": 1
   }
  ]
 }

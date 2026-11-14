@@ -388,6 +388,19 @@
    "by": "opus (independent)",
    "validated": "11 findings (0 critical, 0 high, 3 medium, 8 low) recorded in docs/reviews/REVIEW-002-core-additions.md, each mapped to FIX-004, FIX-005 or a backlog task",
    "date": "2026-11-14"
+  },
+  {
+   "id": "FIX-004",
+   "by": "opus",
+   "validated": "merged f03497f; orchestrator updated the one old test whose expectation changed by design (peer BYE after accepting REFER is 'outcome unknown', not FAILED) and ran the dev offline suite: 218/218. Full dev/asan/tsan + live + integration + Linux run pending the CORE-038 merge.",
+   "not_verified": [
+    "fail-before evidence is the agent's (11 of 13 new tests failed on the original code)",
+    "asan/tsan/live on merged main"
+   ],
+   "follow_ups": [
+    "Swift binding/app: after ACCEPTED a call may simply end with no final transfer state - UI must not show 'failed' in that case"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

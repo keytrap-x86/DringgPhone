@@ -198,16 +198,29 @@
    "subagent_tokens": 169080,
    "attempts": 1,
    "accepted": true
+  },
+  "FIX-004": {
+   "model": "opus",
+   "subagent_tokens": 284689,
+   "attempts": 1,
+   "accepted": true,
+   "corrective": true
+  },
+  "REVIEW-002": {
+   "model": "opus",
+   "subagent_tokens": 302803,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,
  "retry_units": 0,
  "model_utilisation": {
   "sonnet": 3427141,
-  "opus": 2330852,
+  "opus": 2918344,
   "haiku": 67289
  },
- "actual_subagent_tokens_total": 5825282,
+ "actual_subagent_tokens_total": 6412774,
  "corrective_tokens": 571827,
  "failed_task_tokens": 0,
  "retry_tokens": 0

@@ -932,7 +932,7 @@ TEST_CASE("sipp transfer: a held call can be transferred (no automatic resume, n
     CHECK(e.count_ended(id) == 1);
 }
 
-TEST_CASE("sipp transfer: the peer hangs up before a final NOTIFY -> FAILED right before ENDED, nothing after") {
+TEST_CASE("sipp transfer: the peer hangs up after accepting the REFER -> no FAILED (outcome unknown), ENDED once and last") {
     if (!sipp_available()) return;
     const uint16_t peer = free_udp_port();
     Sipp uas(scenario("uas_xfer_bye_early.xml"), peer, {});
@@ -949,12 +949,10 @@ TEST_CASE("sipp transfer: the peer hangs up before a final NOTIFY -> FAILED righ
     e.destroy();
     const auto t = e.log.transfers_of(id);
     REQUIRE(!t.empty());
-    CHECK(e.log.transfer_states(id) ==
-          States{DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_PROGRESS, DG_TRANSFER_FAILED});
-    CHECK(t.back().sip_status == 0);
-    CHECK(t.back().reason == "call ended before the transfer completed");
-    // FAILED immediately precedes ENDED; ENDED is the call's last event.
-    CHECK(ended_index(e.log, id) == t.back().index + 1);
+    // FIX-004: once the peer has accepted the REFER, its BYE means the outcome is unknown, not FAILED.
+    CHECK(e.log.transfer_states(id) == States{DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_PROGRESS});
+    // ENDED comes after the last transfer event and is the call's last event.
+    CHECK(ended_index(e.log, id) > t.back().index);
     const auto evs = e.log.for_call(id);
     CHECK(evs.back().type == DG_EVENT_CALL_STATE);
     CHECK(evs.back().call_state == DG_CALL_ENDED);

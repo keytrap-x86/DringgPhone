@@ -10,15 +10,21 @@ tasks: [`crates/dringg-app-ui/ARCHITECTURE.md`](crates/dringg-app-ui/ARCHITECTUR
 ```
 apps/desktop/
   crates/dringg-app-core/     GUI-independent library, #![forbid(unsafe_code)], std only
-  crates/dringg-app-engine/   adapter: EngineClient over `dringg` (bindings/rust), engine setup, event thread, std only
-  crates/dringg-app-ui/       GPUI views (main window, settings window), theme from design tokens, OS adapters,
-                              binary `dringg-desktop`; third-party: GPUI Kit 0.9.1, futures, chrono (local UTC offset), see below
+  crates/dringg-app-engine/   adapter: EngineClient over `dringg` (bindings/rust), engine setup, event thread
+                              (Windows DNS servers from dringg-app-platform)
+  crates/dringg-app-platform/ OS integrations WITHOUT GPUI (type-checkable for every target from any host): single
+                              instance, call links, autostart, URL handlers, tray, notifications, network/wake
+                              sources, Windows DNS discovery, audio polling, microphone probe; third-party: windows-sys,
+                              tray-icon (Windows/macOS), ksni + notify-rust (Linux)
+  crates/dringg-app-ui/       GPUI views (main window, settings window), theme from design tokens, `os` (wires the
+                              platform crate in), binary `dringg-desktop`; third-party: GPUI Kit 0.9.1, futures, chrono
 ```
 
 | Crate | Modules |
 |---|---|
 | `dringg-app-engine` | `map` (binding <-> domain types, every event), `CoreEngine` (`EngineClient`), `create_engine` (TLS + system trust, fallback WITHOUT TLS with the reason, never skip-verify; database at `AppIdentity::database_path`, fallback without database; DNS: none on macOS/Linux, Windows = documented UNVERIFIED stub returning none), `EventPump` (dedicated thread -> `Store::apply_event`), `DeferredEngine` (window first, engine later) |
-| `dringg-app-ui` | `app` (bootstrap, `DringgApp` global, actions/shortcuts, windows, `intents` = serial job queue, `model::AppModel` = store snapshot on the UI thread, `identity`, `startup`), `theme`, `main_window`, `dial`, `calls`, `history`, `transfer`, `settings/{general,accounts,audio}`, `widgets`, `platform/{prefs_file,secret_store,ids,dirs,clock}`, `autopilot` |
+| `dringg-app-platform` | `links` (call-link parsing), `instance` (protocol + Unix socket / Windows mutex+pipe), `desktop_entry` + `registry_model` (pure content generators), `autostart`, `url_handler`, `tray` (model, `icons`, tray-icon / ksni backends), `notify` (worker, gate, freedesktop, channel notifier for GPUI), `network` (classifier glue, Linux sysfs/procfs polling, macOS coarse probe, Windows iphlpapi), `wake`, `dns`, `audio` (polling hot-plug, microphone probe), `fsutil`, `win` (Windows helpers) |
+| `dringg-app-ui` | `app` (bootstrap, `DringgApp` global, actions/shortcuts, windows, `intents` = serial job queue, `model::AppModel` = store snapshot on the UI thread, `identity`, `startup`), `os` (`OsIntegration`), `theme`, `main_window`, `dial`, `calls`, `history`, `transfer`, `settings/{general,accounts,audio}`, `widgets`, `platform/{prefs_file,secret_store,ids,dirs,clock}`, `autopilot` |
 
 ## Build, test, run
 
@@ -40,7 +46,25 @@ cargo build --offline --release                        # build/desktop/release/d
 `third_party/install/darwin-arm64/lib/lib*.a`, Homebrew `libssl.a libcrypto.a libopus.a` into
 `build/desktop/core-macos-aarch64/libDringgCore.a`. **Linux**: see "Linux" below (verified in a container).
 
-**Run.** `build/desktop/release/dringg-desktop [--null-audio] [--trace] [--exit-after <s>] [--watchdog <s>]`.
+**Run.** `build/desktop/release/dringg-desktop [--null-audio] [--no-os-integration] [--start-in-tray] [--trace]
+[--exit-after <s>] [--watchdog <s>] [sip:…|sips:…|tel:…]`. `--no-os-integration` (implied by `--autopilot`) turns off
+everything with an effect outside the process: no tray icon, notifications, single-instance socket/pipe, network/wake/
+audio sources; Settings ▸ General says so. **Development runs on the owner's Mac must use it** (otherwise a tray icon
+appears in the menu bar).
+
+**Cross type-check** (no SDK needed; installs only the rustup targets):
+
+```sh
+rustup target add x86_64-pc-windows-msvc x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+for t in x86_64-pc-windows-msvc x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+  cargo clippy --offline -p dringg-app-platform --all-targets --target $t -- -D warnings
+  DRINGG_SYS_NO_LINK=1 DRINGG_SYS_ALLOW_NO_LAYOUT=1 cargo check --offline -p dringg-app-engine --all-targets --target $t
+done
+```
+
+`dringg-app-ui` cannot be cross-checked from macOS: GPUI's build script needs `llvm-rc` (Windows) and
+`wayland-backend` a target C compiler (Linux). Its Windows-only lines (2, in `src/os/mod.rs`) are therefore not
+type-checked; on Linux it is built in the container.
 
 | Setting | Effect |
 |---|---|
@@ -89,11 +113,63 @@ form with the core rules, delete with confirmation, Escape closes), Audio (micro
 "System default", saved by name). Shortcuts Mod+1/Mod+2/Mod+3/Mod+,/Mod+L/Mod+Q, Escape closes sheets/confirmations; digits/*/# outside text fields -> tones
 (or the dial field). AccessKit enabled; roles/names on every control and status.
 
+## OS integrations (GPUI-006d)
+
+Status legend: **RUN-macOS** executed on the macOS dev machine; **RUN-container** executed in the Ubuntu 24.04
+container (no desktop; fake D-Bus services where noted); **TYPE-CHECKED** `cargo check` + `clippy -D warnings` for that
+target passed; **UNVERIFIED** never executed there. The Windows checklist for the first real session is
+[`WINDOWS-CHECKLIST.md`](WINDOWS-CHECKLIST.md).
+
+| Feature | What | Windows | Linux | macOS (dev) |
+|---|---|---|---|---|
+| Single instance | Win: named mutex + pipe, `AllowSetForegroundWindow`; Linux/macOS: Unix socket 0600 (`$XDG_RUNTIME_DIR`, else data dir), stale-socket takeover; protocol bounded + strict | TYPE-CHECKED, UNVERIFIED | RUN-container (tests incl. two processes; the real binary twice) | RUN-macOS (tests incl. two processes) |
+| Call links `sip:`/`sips:`/`tel:` | parsed (hostile table), PRE-FILL the dial field, focus; never dial | parsing RUN (pure); arrival UNVERIFIED | RUN-container (real binary: forwarded `tel:` link) | RUN-macOS (headless UI tests) |
+| Call-link registration | only from Settings ▸ General; Win: HKCU Classes ProgID + scheme keys + Capabilities/RegisteredApplications, status from `UserChoice`; Linux: `.desktop` `MimeType` + `mimeapps.list` defaults | content RUN (unit), writes TYPE-CHECKED/UNVERIFIED | RUN-container (temp XDG dirs) | not offered |
+| Start at login | Win: HKCU `Run` value (+ Task Manager flag read); Linux: XDG autostart file; `--start-in-tray` | content RUN, writes TYPE-CHECKED/UNVERIFIED | RUN-container (temp XDG dirs) | not offered |
+| Tray + close-to-tray | tray-icon (Win/macOS), ksni (Linux); status glyphs drawn in code; menu from `presentation::menu_bar`; close = window CLOSED, reopen from tray; Quit with live calls asks | TYPE-CHECKED, UNVERIFIED | RUN-container against a fake StatusNotifierWatcher (register, ToolTip, Activate, dbusmenu layout, NeedsAttention); no-host → disabled row with reason | TYPE-CHECKED; NOT RUN (would show an item in the owner's menu bar); UI logic RUN-macOS with a fake tray |
+| Notifications | core `CallNotifier` on a worker thread, suppressed while the main window is focused; Linux notify-rust with Answer/Decline/default + close; Windows GPUI `SystemNotification` (toast, running process only) | UI-crate path NOT type-checked (GPUI); UNVERIFIED | RUN-container against a fake `org.freedesktop.Notifications` | none (owner's notification centre untouched); routing RUN-macOS with a recorder |
+| Network change | Win: `NotifyIpInterfaceChange`/`NotifyUnicastIpAddressChange` + `GetAdaptersAddresses`; Linux: sysfs/procfs polling 3 s; macOS: coarse route probe 5 s → core `NetworkCoordinator` | TYPE-CHECKED, UNVERIFIED | RUN-container (dummy interface up/down) | probe RUN-macOS (unit) |
+| Wake from sleep | Win: `PowerRegisterSuspendResumeNotification`; Linux/macOS: wall-clock vs monotonic jump | TYPE-CHECKED, UNVERIFIED | decision RUN; real suspend UNVERIFIED | decision RUN; real sleep UNVERIFIED |
+| DNS servers (engine) | Win: adapters' DNS servers, ≤4, filtered (no `fec0::/10`, link-local, unspecified); NOT refreshed at runtime (core gap, logged) | TYPE-CHECKED, UNVERIFIED | n/a (core reads resolv.conf) | n/a |
+| Audio hot-plug | polling `refresh_audio_devices` every 3 s ONLY while the Audio pane is open or a call is live (no `IMMNotificationClient` COM object) | TYPE-CHECKED, UNVERIFIED | RUN (unit) | RUN (unit) |
+| Microphone access | Win: ConsentStore registry (HKLM + HKCU + NonPackaged) → notice + `ms-settings:privacy-microphone`; Linux: nothing to probe | decision RUN, read UNVERIFIED | n/a | n/a |
+
+### Dependencies added (owner-approved, GPUI-006d)
+
+`cargo fetch` added exactly these crates to `Cargo.lock` (8, all permissive; licences from each crate's metadata):
+
+| Crate | Version | Licence | Pulled in by | Targets |
+|---|---|---|---|---|
+| `tray-icon` | 0.26.1 | MIT OR Apache-2.0 | dringg-app-platform | Windows, macOS (`default-features = false`: no libappindicator/GTK) |
+| `muda` | 0.21.2 | Apache-2.0 OR MIT | tray-icon | Windows, macOS |
+| `crossbeam-channel` | 0.5.17 | MIT OR Apache-2.0 | tray-icon, muda | Windows, macOS |
+| `dpi` | 0.1.2 | Apache-2.0 AND MIT | muda | Windows, macOS |
+| `keyboard-types` | 0.8.3 | MIT OR Apache-2.0 | muda | Windows, macOS |
+| `ksni` | 0.3.7 | Unlicense | dringg-app-platform | Linux (`async-io` + `blocking`, no tokio) |
+| `pastey` | 0.2.3 | MIT OR Apache-2.0 | ksni | Linux |
+| `task-local` | 0.1.1 | MIT OR Apache-2.0 | ksni (`async-io`) | Linux |
+
+Already in the lock and now used directly: `windows-sys` 0.61.2 (MIT OR Apache-2.0; Windows only), `notify-rust` 4.19.0
+(MIT OR Apache-2.0; Linux only, the features GPUI already enables). Everything else they need (zbus 5, objc2, async-io,
+windows-sys, png …) was already in the lock. **`auto-launch` was not added**: autostart is one registry value / one
+file, written directly (`autostart.rs`). **Not used**: `zbus` directly (logind `PrepareForSleep`) — in the lock but not
+approved as a direct dependency; `libc` (rtnetlink) — same; Linux uses sysfs/procfs polling and a clock-jump wake
+detector instead.
+
+### Packaging requirements found (Windows)
+
+- Toasts (GPUI path): an unpackaged exe gets an AppUserModelID written by GPUI at the first toast
+  (`HKCU\Software\Classes\AppUserModelId\<app id>`, DisplayName). Reliable toasts need the installer to create a
+  Start-menu shortcut with `System.AppUserModel.ID = org.dringg.phone.desktop` (or MSIX identity). No activation after
+  the process exited (no COM activator), no `incomingCall` scenario, silent.
+- Call links: Windows 8+ honours the user's `UserChoice`; the installer can only register (as the app does) — the user
+  confirms in Settings ▸ Default apps.
+- The autostart value carries `--start-in-tray`; it does not carry `DRINGG_APP_ID` (release identity).
+
 ## Deferred (later tasks; nothing of it is shown in the UI)
 
-Notifications, tray / close-to-tray, autostart, URL handlers (`sip:`/`tel:`), single instance,
-packaging/signing, network-change monitor (`NetworkPathSource` adapter), audio hot-plug source, microphone permission
-probes, long-press 0 for "+" on the pad (type "+" instead), window size/position memory, attended transfer (the core has
+Toasts with COM activation / `incomingCall` scenario (own WinRT code), removing the call-link registration from the UI,
+logind sleep signal, rtnetlink, `IMMNotificationClient`, packaging/signing, long-press 0 for "+" on the pad (type "+" instead), window size/position memory, attended transfer (the core has
 none), focus trapping for the transfer sheet (it replaces the content area instead; GPUI 0.3.12 has no modal host),
 history search/filter, multi-select delete, a context menu on history rows (buttons are used), live-region announcements
 (GPUI 0.3.12 has no live-region API: alerts are `Role::Alert` only).
@@ -132,7 +208,27 @@ cargo build --locked --release  # 1 min 40 s; dringg-desktop 59 MB (40 MB stripp
 - Data paths follow `$XDG_DATA_HOME` / `$XDG_CONFIG_HOME` (fallbacks `~/.local/share`, `~/.config`) +
   `DringgPhoneDesktop[.dev]`; `cfg(unix)` covers the 0600 preference file mode.
 
-**UNVERIFIED on a real Linux desktop**: a window on X11 and on Wayland, input/IME, theming and scaling, the Secret Service
+**GPUI-006d container run (same image; script `crates/dringg-app-platform/tests/linux_container.sh`, `--locked`,
+private `CARGO_HOME`/target under `build/desktop/linux-d`, deleted afterwards, `--cap-add NET_ADMIN` for the container's own
+network namespace only):** build 2 min 41 s; `clippy --workspace --all-targets -D warnings` clean; `cargo test --workspace`
+all pass (core 236, engine 11 + live 2 skipped-by-env, platform 50 + 2 two-process + 4 D-Bus no-ops, UI lib 8, headless
+GPUI 38). Linking needs memory: `CARGO_PROFILE_DEV_DEBUG=line-tables-only` and `-j 1` for the tests (a parallel test
+build was SIGKILLed in the 7.7 GB Docker VM). Exercised for real:
+
+- XDG writers with `XDG_CONFIG_HOME`/`XDG_DATA_HOME` set to a temp dir: autostart file written / removed; handler
+  `.desktop` + `mimeapps.list` defaults written, status read back `Registered` (exact files in the log).
+- Network: `/sys` + `/proc` probe; a `dummy0` interface brought up and down → the polling source reported
+  `{eth0}` → `{dummy0, eth0}` → `{eth0}`, `PathChangePolicy` = trigger, trigger.
+- D-Bus (`dbus-run-session` + `tests/fake_dbus_services.py`): ksni registered with the fake StatusNotifierWatcher,
+  `ToolTip`, `Activate` → `ShowWindow`, dbusmenu layout, `Status=NeedsAttention` after an update; notify-rust `Notify`
+  with actions answer/decline/default, urgency 2, `ActionInvoked answer` → `Answer(7)`, `CloseNotification`, `default` →
+  `Open`. Without the services: tray `NoHost` (ServiceUnknown), notifications `Unavailable`.
+- The real `dringg-desktop` (headless GPUI, fake services): first launch registered its tray with the fake watcher and
+  created `$XDG_RUNTIME_DIR/<id>.instance.sock` (mode `srw-------`, removed again at quit); a second launch with `tel:+1 555 0100` printed
+  "launch forwarded" and exited 0 in 6 ms; the first logged "tel link received: the dial field is pre-filled" and quit 0.
+
+**UNVERIFIED on a real Linux desktop**: a real tray host (KDE, GNOME + AppIndicator), a real notification daemon,
+`xdg-open` of a `tel:` link, autostart at a real login, suspend/resume, a window on X11 and on Wayland, input/IME, theming and scaling, the Secret Service
 credential path (`CredentialSecretStore` compiles against GPUI's credential API on Linux, but nothing was stored or read:
 needs a running secret service such as gnome-keyring or KWallet), real audio (ALSA through the core), the live autopilot,
 packaging.
@@ -142,23 +238,23 @@ packaging.
 
 - MSVC toolchain + Windows SDK including **`fxc.exe`** (GPUI's DirectX shaders, `GPUI_FXC_PATH`), CMake; stable Rust msvc.
 - The core built with MSVC into `DringgCore.lib` (`DRINGG_CORE_LIB_DIR`), see `bindings/rust/README.md` "UNVERIFIED on Windows".
-- **DNS servers must be supplied**: the core cannot discover them on Windows; `dringg_app_engine::dns` is a stub returning
-  none until a Windows API crate is approved (`GetAdaptersAddresses`).
+- **DNS servers**: the core cannot discover them on Windows; `dringg_app_engine::dns` now passes the adapters' servers
+  (`dringg_app_platform::dns`, `GetAdaptersAddresses`, TYPE-CHECKED only). Known gap: an explicit list is never
+  refreshed by the core; a change is logged and needs a restart.
 - **TLS**: the core has no Windows system trust store yet: `TlsTrustMode::System` fails, the app then runs without TLS and
   shows the reason (needs `FileOnly` + a CA file until the core loads the Windows store).
-- The database exclusive lock is not enforced on Windows (two instances could open one database; no single instance yet).
+- The database exclusive lock is not enforced on Windows; single instance (named mutex + pipe, UNVERIFIED) now prevents
+  a second process per identity and user session.
 - Data under `%LOCALAPPDATA%`, preferences under `%APPDATA%` (0600 does not apply: ACLs), credentials in Credential Manager.
 
-## Crates requested for approval (not added; traits/stubs exist)
+## Direct third-party crates (all approved)
 
 | Crate | Licence | Purpose |
 |---|---|---|
-| `chrono` 0.4 (**already in the lock** as a GPUI dependency; now ALSO a direct dependency of `dringg-app-ui`, `default-features = false, features = ["clock"]`) | MIT OR Apache-2.0 | the machine's UTC offset for history times ("Today at 14:32"); `std` has no time zone API. The core's `SystemClock` reports UTC. If the owner does not want a direct dependency: drop `platform/clock.rs` and `LocalClock` (history times then read in UTC) |
-| `windows-sys` 0.61 (already in the lock for Windows targets via GPUI) | MIT OR Apache-2.0 | DNS server discovery (`GetAdaptersAddresses`), later network-change (`NotifyIpInterfaceChange`) and single-instance mutex |
-| `tray-icon` 0.26 (ADR 0011) | MIT OR Apache-2.0 | tray icon + menu on Windows/Linux (GPUI has none) |
-| `ksni` 0.3 | Unlicense | StatusNotifierItem tray on Linux without GTK |
-| `notify-rust` 4.19 (already in the lock for Linux via GPUI; not used directly) | MIT OR Apache-2.0 | Linux notifications with actions (if GPUI's `SystemNotification` proves insufficient) |
-| `auto-launch` 0.5 | MIT | launch at login (HKCU Run / XDG autostart) |
+| `gpui-kit` =0.9.1 (+ its pinned GPUI stack) | Apache-2.0 | UI |
+| `futures` 0.3 | MIT OR Apache-2.0 | channels/tasks between threads and the UI thread |
+| `chrono` 0.4 (`clock`) | MIT OR Apache-2.0 | local UTC offset for history times |
+| `windows-sys` 0.61, `tray-icon` 0.26, `ksni` 0.3, `notify-rust` 4.19 | see "Dependencies added" | OS integrations (`dringg-app-platform`) |
 
 ## app-core / binding friction
 
@@ -279,14 +375,14 @@ production id deliberately differs from the macOS Swift app's `org.dringg.phone`
 | Account form validation, TLS availability, SRTP opt-in, signalling security | `presentation::account_form` | ported + core field limits |
 | Notification text sanitising | `presentation::text` | ported (approximated categories) |
 | CallNotifier decisions, presentation decision | `presentation::notifications` | ported (commands + `execute`, no tasks) |
-| `UNUserNotificationCenter` / `NSUserNotification` code, delegate | `platform::Notifier` trait only | OS adapter deferred to `dringg-app-ui` |
+| `UNUserNotificationCenter` / `NSUserNotification` code, delegate | `dringg-app-platform::notify` (worker, gate, freedesktop) + `dringg-app-ui::os` (GPUI toast path) | GPUI-006d: Linux RUN-container (fake service), Windows UNVERIFIED |
 | Menu-bar state, menu model, quit policy, dock badge | `presentation::menu_bar` | ported as tray state/menu/badge label |
-| `MenuBarController`, status item, dock | – | deferred (GUI crate: tray per OS) |
+| `MenuBarController`, status item, dock | `dringg-app-platform::tray` + `dringg-app-ui::os` | GPUI-006d tray (no dock/taskbar badge) |
 | NetworkPath classifier + monitor coalescing | `intents::{PathChangePolicy, NetworkCoordinator}` | ported (poll-based, injected time) |
-| `NWPathMonitor`, wake notification sources | `platform::{NetworkPathSource, WakeSource}` traits | OS adapter deferred (PI-5 open: NetworkManager vs netlink) |
+| `NWPathMonitor`, wake notification sources | `dringg-app-platform::{network, wake}` | GPUI-006d: Windows iphlpapi + power notification; Linux sysfs/procfs polling (PI-5: neither NetworkManager nor netlink yet) |
 | Audio preference, resolver, choices, notices, AudioDeviceModel | `presentation::audio`, `intents::AudioDeviceModel` | ported |
-| CoreAudio hardware monitor (+ debounce) | `platform::AudioHardwareSource` trait | OS adapter deferred |
-| Microphone permission (`MicrophoneAccess`, notice, pre-call prompt, CORE-038 workaround) | – | deferred: Windows/Linux privacy-setting probes need a `MicrophoneAccess` trait once the OS adapters exist; macOS prompt itself not applicable |
+| CoreAudio hardware monitor (+ debounce) | `dringg-app-platform::audio::PollingAudioHardwareSource` | GPUI-006d: polling while the Audio pane is open or a call is live |
+| Microphone permission (`MicrophoneAccess`, notice, pre-call prompt, CORE-038 workaround) | `dringg-app-platform::audio::microphone_access` | GPUI-006d: Windows ConsentStore probe + notice (UNVERIFIED); Linux nothing to probe; no pre-call prompt |
 | Settings panes, navigation tabs, shortcuts | `presentation::settings` | ported (Amendment 2026-11-14) |
 | Appearance System/Light/Dark, `AppPreferences` | `presentation::settings` | ported (applying it to windows is the GUI's) |
 | `AppIdentity` | `platform::AppIdentity` | ported; production id `org.dringg.phone.desktop` |

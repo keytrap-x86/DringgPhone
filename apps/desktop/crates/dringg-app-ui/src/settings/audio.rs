@@ -42,6 +42,16 @@ pub fn render(model: &Entity<AppModel>, window: &mut Window, cx: &mut App) -> im
     for (i, n) in a.notices.iter().enumerate() {
         col = col.child(notice_line(ElementId::Name(format!("audio-notice-{i}").into()), color::STATE_WARN, IconName::TriangleAlert, n.clone(), Role::Status, cx));
     }
+    // Windows: microphone access off in the privacy settings (dringg-app-platform `audio::microphone_access`).
+    if let Some(dringg_app_platform::audio::MicrophoneAccess::Denied { notice, detail, settings_uri }) = cx.try_global::<crate::os::OsIntegration>().map(|o| o.microphone.clone()) {
+        col = col
+            .child(notice_line("microphone-access", color::STATE_WARN, IconName::TriangleAlert, format!("{notice}. {detail}"), Role::Alert, cx))
+            .child(
+                gpui_kit::component::button::Button::new("microphone-settings")
+                    .label("Open microphone settings\u{2026}")
+                    .on_click(move |_, _, cx| cx.open_url(settings_uri)),
+            );
+    }
     if let Some(e) = &a.error {
         col = col.child(notice_line("audio-error", color::STATE_ERROR, IconName::TriangleAlert, format!("{}: {}", e.title, e.detail), Role::Alert, cx));
     }

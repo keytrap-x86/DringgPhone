@@ -43,6 +43,7 @@ impl SettingsWindow {
     /// Shows `pane` (and opens the editor of `edit`).
     pub fn show(&mut self, pane: SettingsPane, edit: Option<Uuid>, window: &mut Window, cx: &mut Context<Self>) {
         self.pane = pane;
+        crate::os::settings_pane_shown(Some(pane), cx);
         if let Some(id) = edit {
             let taken = cx.global::<app::DringgApp>().settings.borrow_mut().take_account_to_edit();
             self.accounts.update(cx, |a, cx| a.edit(taken.unwrap_or(id), window, cx));
@@ -55,6 +56,7 @@ impl SettingsWindow {
     fn select(&mut self, pane: SettingsPane, cx: &mut Context<Self>) {
         cx.global::<app::DringgApp>().settings.borrow_mut().select(pane);
         self.pane = pane;
+        crate::os::settings_pane_shown(Some(pane), cx);
         cx.notify();
     }
 

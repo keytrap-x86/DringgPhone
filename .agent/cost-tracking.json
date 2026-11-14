@@ -268,16 +268,22 @@
    "attempts": 1,
    "accepted": true,
    "corrective": true
+  },
+  "GPUI-006d": {
+   "model": "opus",
+   "subagent_tokens": 525679,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,
  "retry_units": 0,
  "model_utilisation": {
   "sonnet": 4742133,
-  "opus": 4970415,
+  "opus": 5496094,
   "haiku": 67289
  },
- "actual_subagent_tokens_total": 9779837,
+ "actual_subagent_tokens_total": 10305516,
  "corrective_tokens": 571827,
  "failed_task_tokens": 0,
  "retry_tokens": 0

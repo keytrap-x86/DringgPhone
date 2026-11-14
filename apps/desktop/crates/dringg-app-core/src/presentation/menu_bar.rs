@@ -107,6 +107,11 @@ impl QuitPolicy {
     pub fn needs_confirmation(state: &AppState) -> bool {
         Self::live_call_count(state) > 0
     }
+    /// The confirmation shown before quitting with `live` calls: (message, destructive button title).
+    pub fn confirmation(live: usize) -> (String, &'static str) {
+        let calls = if live == 1 { "1 call".to_string() } else { format!("{live} calls") };
+        (format!("Quit Dringg Phone? {calls} will be ended."), "End calls and quit")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -263,6 +268,8 @@ mod tests {
         assert_eq!(QuitPolicy::live_call_count(&s), 1);
         s = reduce(&s, &call_ev(1, CallState::Ended, CallDirection::Outgoing, "sip:a@b"), T0);
         assert!(!QuitPolicy::needs_confirmation(&s));
+        assert_eq!(QuitPolicy::confirmation(1).0, "Quit Dringg Phone? 1 call will be ended.");
+        assert_eq!(QuitPolicy::confirmation(2), ("Quit Dringg Phone? 2 calls will be ended.".to_string(), "End calls and quit"));
     }
 
     // From testMenuModelListsAccountsCallsAndFixedItems.

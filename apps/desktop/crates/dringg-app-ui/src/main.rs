@@ -8,6 +8,10 @@
 //!   --watchdog <secs>      end the process after <secs> whatever happens
 //!   --exit-after <secs>    quit normally after <secs> (startup / idle measurements); prints render counts
 //!   --trace                one stderr line per core event and autopilot step
+//!   --no-os-integration    no tray icon, notifications, single-instance socket/pipe, network/wake/audio sources;
+//!                          start-at-login and call-link registration are not offered (development and test runs)
+//!   --start-in-tray        start without a window when a tray icon is available (the autostart entry passes it)
+//!   sip:… / sips:… / tel:…  call links: a running instance gets them (single instance) and PRE-FILLS the dial field
 //! The application id (and with it every data folder, preference key and credential item) is the dev id
 //! `org.dringg.phone.desktop.dev` in debug builds, production in release builds; `DRINGG_APP_ID` overrides it.
 //! `DRINGG_DATA_DIR` moves data + preferences below another base folder.
@@ -16,6 +20,7 @@ use dringg_app_core::intents::{Store, StoreConfig};
 use dringg_app_core::platform::{Preferences, SecretStore};
 use dringg_app_engine::{DeferredEngine, EngineOptions};
 use dringg_app_ui::app::{self, identity, startup, AppServices, DringgApp};
+use dringg_app_ui::os;
 use dringg_app_ui::platform::{dirs, CredentialSecretStore, FilePreferences, LocalClock, RandomIds};
 use dringg_app_ui::widgets::{AppAssets, Probes};
 use dringg_app_ui::autopilot;
@@ -28,6 +33,9 @@ static EXIT_CODE: AtomicI32 = AtomicI32::new(0);
 
 struct Args {
     null_audio: bool,
+    no_os_integration: bool,
+    start_in_tray: bool,
+    links: Vec<String>,
     autopilot: Option<String>,
     watchdog: Option<u64>,
     exit_after: Option<u64>,
@@ -35,7 +43,16 @@ struct Args {
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { null_audio: std::env::var("DRINGG_NULL_AUDIO").as_deref() == Ok("1"), autopilot: None, watchdog: None, exit_after: None, trace: false };
+    let mut a = Args {
+        null_audio: std::env::var("DRINGG_NULL_AUDIO").as_deref() == Ok("1"),
+        no_os_integration: false,
+        start_in_tray: false,
+        links: Vec::new(),
+        autopilot: None,
+        watchdog: None,
+        exit_after: None,
+        trace: false,
+    };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -44,8 +61,15 @@ fn parse_args() -> Args {
             "--watchdog" => a.watchdog = it.next().and_then(|s| s.parse().ok()),
             "--exit-after" => a.exit_after = it.next().and_then(|s| s.parse().ok()),
             "--trace" => a.trace = true,
+            "--no-os-integration" => a.no_os_integration = true,
+            "--start-in-tray" => a.start_in_tray = true,
+            link if dringg_app_platform::links::looks_like_call_link(link) => {
+                if a.links.len() < dringg_app_platform::instance::MAX_LINKS {
+                    a.links.push(link.to_string());
+                }
+            }
             "--help" | "-h" => {
-                println!("dringg-desktop [--null-audio] [--autopilot <destination>] [--watchdog <secs>] [--exit-after <secs>] [--trace]");
+                println!("dringg-desktop [--null-audio] [--no-os-integration] [--start-in-tray] [--autopilot <destination>] [--watchdog <secs>] [--exit-after <secs>] [--trace] [sip:…|sips:…|tel:…]");
                 std::process::exit(0);
             }
             other => eprintln!("[dringg] unknown argument ignored: {other}"),
@@ -53,6 +77,7 @@ fn parse_args() -> Args {
     }
     if a.autopilot.is_some() {
         a.null_audio = true;
+        a.no_os_integration = true;
         a.watchdog = Some(a.watchdog.unwrap_or(15).min(15));
     }
     a
@@ -63,7 +88,22 @@ fn main() {
     let args = parse_args();
     let log = move |s: &str| eprintln!("[{:>6.3}s dringg] {s}", started.elapsed().as_secs_f64());
     let identity = identity::from_environment();
-    log(&format!("app id {} (null audio: {})", identity.app_id(), args.null_audio));
+    log(&format!("app id {} (null audio: {}, OS integration: {})", identity.app_id(), args.null_audio, !args.no_os_integration));
+
+    // Single instance (before any window): a second launch hands its call links to the running one and exits.
+    let mut instance = None;
+    if !args.no_os_integration {
+        let data_dir = identity.data_directory(&dirs::data_base_dir().unwrap_or_else(std::env::temp_dir));
+        let endpoint = dringg_app_platform::instance::Endpoint::from_environment(&identity, &data_dir);
+        match dringg_app_platform::instance::acquire(&endpoint, &dringg_app_platform::instance::Forwarded { links: args.links.clone() }) {
+            dringg_app_platform::instance::Acquired::Primary(server) => instance = Some(server),
+            dringg_app_platform::instance::Acquired::Forwarded => {
+                log("another instance is running: launch forwarded to it; exiting");
+                std::process::exit(0);
+            }
+            dringg_app_platform::instance::Acquired::Unavailable(why) => log(&format!("single instance unavailable: {why}")),
+        }
+    }
 
     let script = match &args.autopilot {
         Some(dest) => {
@@ -105,14 +145,31 @@ fn main() {
         let secrets: Arc<dyn SecretStore> = Arc::new(CredentialSecretStore::install(&identity, cx));
         let store = Arc::new(Store::new(StoreConfig { engine: deferred.clone(), clock: Arc::new(LocalClock), secrets, prefs: prefs.clone(), identity: identity.clone() }));
         let model = app::init(AppServices { store: store.clone(), raw_prefs: prefs, identity: identity.clone(), ids: Arc::new(RandomIds::new()) }, cx);
-        let (window, view) = match app::open_main_window(cx) {
-            Ok(w) => w,
-            Err(e) => {
-                eprintln!("[dringg] the main window could not be opened: {e}");
-                std::process::exit(1);
+        if args.no_os_integration {
+            cx.set_global(os::OsIntegrationDisabled);
+        } else {
+            let exe = std::env::current_exe().unwrap_or_default();
+            os::install(os::OsBackends::system(&identity, exe, instance.take()), cx);
+        }
+        // Started by the autostart entry: stay in the tray (no window) when there is one.
+        let opened = if args.start_in_tray && os::keeps_running_after_close(cx) {
+            log("started in the tray (no window)");
+            None
+        } else {
+            match app::open_main_window(cx) {
+                Ok(w) => Some(w),
+                Err(e) => {
+                    eprintln!("[dringg] the main window could not be opened: {e}");
+                    std::process::exit(1);
+                }
             }
         };
-        log("main window opened");
+        if opened.is_some() {
+            log("main window opened");
+        }
+        if !args.links.is_empty() && !args.no_os_integration {
+            os::open_call_links(&args.links, cx);
+        }
         startup::start_engine(deferred.clone(), opts.clone(), trace.clone(), cx);
 
         // A quit from the OS (menu, logout) while the engine runs: the normal path (`app::request_quit`) shuts it down
@@ -131,8 +188,7 @@ fn main() {
         })
         .detach();
 
-        {
-            let view = view.clone();
+        if let Some((_, view)) = opened.clone() {
             cx.spawn(async move |cx| loop {
                 if view.read_with(cx, |v, _| v.renders) > 0 {
                     log("first render");
@@ -143,11 +199,13 @@ fn main() {
             .detach();
         }
         if let Some(secs) = args.exit_after {
-            let view = view.clone();
+            let opened = opened.clone();
             cx.spawn(async move |cx| {
                 cx.background_executor().timer(Duration::from_secs(secs)).await;
-                let renders = view.read_with(cx, |v, _| v.renders);
-                let visible = cx.update_window(window, |_, w, _| w.is_visible()).unwrap_or(false);
+                let (renders, visible) = match &opened {
+                    Some((window, view)) => (view.read_with(cx, |v, _| v.renders), cx.update_window(*window, |_, w, _| w.is_visible()).unwrap_or(false)),
+                    None => (0, false),
+                };
                 log(&format!("--exit-after: {renders} renders, window visible={visible}; quitting"));
                 cx.update(app::request_quit);
             })

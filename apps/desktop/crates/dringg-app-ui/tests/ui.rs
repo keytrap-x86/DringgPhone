@@ -977,3 +977,214 @@ fn audio_notice_shows_exactly_while_a_call_is_live(cx: &mut TestAppContext) {
     send(&h, cx, ended(10, "sip:600@pbx.example"));
     assert!(!exists(cx, h.main, "audio-notice"), "the call is over: a stale failure is not shown");
 }
+
+// ---- OS integration (GPUI-006d) with fake backends: no tray icon, notification, registry or file of this machine ----
+
+use dringg_app_core::presentation::menu_bar::TrayState;
+use dringg_app_platform::autostart::{AutostartState, FakeAutostart};
+use dringg_app_platform::notify::NotifierOp;
+use dringg_app_platform::tray::{TrayCommand, TrayView};
+use dringg_app_platform::url_handler::{FakeRegistrar, HandlerStatus};
+use dringg_app_ui::os::{self, NotifierKind, OsBackends, OsEvent, TrayKind};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Mutex;
+
+struct FakeOs {
+    ops: Arc<Mutex<Vec<NotifierOp>>>,
+    tray: Rc<RefCell<Vec<TrayView>>>,
+    autostart: Arc<FakeAutostart>,
+    handler: Arc<FakeRegistrar>,
+}
+
+fn install_fake_os(cx: &mut TestAppContext, with_tray: bool, instance: Option<dringg_app_platform::instance::InstanceServer>) -> FakeOs {
+    let f = FakeOs {
+        ops: Arc::default(),
+        tray: Rc::default(),
+        autostart: Arc::new(FakeAutostart::new(AutostartState::Disabled)),
+        handler: Arc::new(FakeRegistrar::new(HandlerStatus::NotRegistered)),
+    };
+    let backends = OsBackends {
+        autostart: Some(f.autostart.clone()),
+        handler: Some(f.handler.clone()),
+        notifier: NotifierKind::Recorder(f.ops.clone()),
+        tray: if with_tray { TrayKind::Fake(f.tray.clone()) } else { TrayKind::None },
+        instance,
+        ..OsBackends::none()
+    };
+    cx.update(|cx| {
+        os::install(backends, cx);
+        os::set_foreground(false, cx);
+    });
+    cx.run_until_parked();
+    f
+}
+
+/// Waits for work done on real threads (notification worker, instance listener) to reach the UI.
+fn settle(cx: &mut TestAppContext, done: impl Fn(&mut TestAppContext) -> bool) {
+    for _ in 0..200 {
+        cx.run_until_parked();
+        if done(cx) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("condition not reached");
+}
+
+fn dial_value(cx: &mut TestAppContext, w: AnyWindowHandle) -> String {
+    cx.update_window(w, |_, window, cx| {
+        window.render_frame(cx);
+        window.find("dial-field").value().map(str::to_owned).unwrap_or_default()
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn call_link_prefills_the_dial_field_and_never_dials(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    install_fake_os(cx, true, None);
+    click(cx, h.main, "tab-history");
+    cx.update(|cx| os::open_call_links(&["--trace".into(), "tel:+1 (555) 0100".into()], cx));
+    cx.run_until_parked();
+    assert_eq!(tab(&h, cx), AppTab::Dial);
+    assert_eq!(dial_value(cx, h.main), "+15550100");
+    // Hostile links change nothing.
+    cx.update(|cx| os::open_call_links(&["sip:alice@example.com\r\nVia: x".into(), "tel:1-800-FLOWERS".into(), "sip:a%0d%0a@b".into()], cx));
+    cx.run_until_parked();
+    assert_eq!(dial_value(cx, h.main), "+15550100");
+    cx.update(|cx| os::open_call_links(&["sip:bob@pbx.example?Subject=x".into()], cx));
+    cx.run_until_parked();
+    assert_eq!(dial_value(cx, h.main), "sip:bob@pbx.example");
+    assert!(!h.rig.engine.calls().iter().any(|c| c.starts_with("makeCall")), "a link never dials");
+    click(cx, h.main, "call");
+    assert!(h.rig.engine.calls().contains(&"makeCall:1:sip:bob@pbx.example".to_string()), "the user's Call does");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_forwarded_second_launch_reaches_the_dial_field(cx: &mut TestAppContext) {
+    use dringg_app_platform::instance::{acquire, Acquired, Endpoint, Forwarded};
+    let dir = std::env::temp_dir().join(format!("dringg-ui-inst-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let ep = Endpoint { address: dir.join("i.sock"), mutex_name: String::new() };
+    let Acquired::Primary(server) = acquire(&ep, &Forwarded::default()) else { panic!("primary") };
+    // The listener thread wakes the UI task from outside the test scheduler.
+    cx.executor().allow_parking();
+    let h = registered_account(cx);
+    install_fake_os(cx, true, Some(server));
+    assert!(matches!(acquire(&ep, &Forwarded { links: vec!["tel:600".into()] }), Acquired::Forwarded));
+    settle(cx, |cx| dial_value(cx, h.main) == "600");
+    assert!(!h.rig.engine.calls().iter().any(|c| c.starts_with("makeCall")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn general_pane_rows_have_real_behaviour(cx: &mut TestAppContext) {
+    let h = launch(cx);
+    let f = install_fake_os(cx, true, None);
+    click(cx, h.main, "open-settings");
+    let s = settings_window(cx).unwrap();
+    click(cx, s, "pane-general");
+    for id in ["tray-show", "tray-keep-running", "autostart", "call-links-register", "call-links-status"] {
+        assert!(exists(cx, s, id), "{id}");
+    }
+    assert_eq!(label(cx, s, "call-links-status"), "Dringg Phone does not open call links yet.");
+    click(cx, s, "autostart");
+    assert_eq!(*f.autostart.writes.lock().unwrap(), [true]);
+    click(cx, s, "call-links-register");
+    assert_eq!(*f.handler.registrations.lock().unwrap(), 1);
+    assert_eq!(label(cx, s, "call-links-status"), "sip:, sips: and tel: links open in Dringg Phone.");
+    settle(cx, |cx| exists(cx, s, "notifications-status") || { click(cx, s, "pane-general"); false });
+    // Hiding the tray icon: closing then quits, and the keep-running switch is disabled.
+    click(cx, s, "tray-show");
+    assert!(exists(cx, s, "tray-note"));
+    assert!(!cx.update(|cx| os::keeps_running_after_close(cx)));
+    assert!(!cx.update(|cx| cx.global::<DringgApp>().prefs.show_tray_item()), "stored");
+}
+
+#[gpui_kit::test]
+fn without_os_integration_general_shows_no_os_rows(cx: &mut TestAppContext) {
+    let h = launch(cx);
+    click(cx, h.main, "open-settings");
+    let s = settings_window(cx).unwrap();
+    click(cx, s, "pane-general");
+    for id in ["tray-show", "autostart", "call-links-register", "notifications-status"] {
+        assert!(!exists(cx, s, id), "{id}: headless tests have no OsIntegration");
+    }
+}
+
+#[gpui_kit::test]
+fn closing_the_window_keeps_running_in_the_tray_and_the_tray_reopens_it(cx: &mut TestAppContext) {
+    let h = launch(cx);
+    let f = install_fake_os(cx, true, None);
+    assert_eq!(f.tray.borrow().last().map(|v| v.state), Some(TrayState::NoAccounts));
+    cx.update_window(h.main, |_, window, _| window.remove_window()).unwrap();
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| cx.global::<DringgApp>().quitting), "still running");
+    assert!(cx.update(|cx| cx.global::<DringgApp>().main_window.is_none()), "closed, not hidden");
+    cx.update(|cx| os::handle(OsEvent::Tray(TrayCommand::ShowWindow), cx));
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<DringgApp>().main_window.is_some()), "reopened");
+}
+
+#[gpui_kit::test]
+fn without_a_tray_closing_the_window_quits(cx: &mut TestAppContext) {
+    let h = launch(cx);
+    install_fake_os(cx, false, None);
+    cx.update_window(h.main, |_, window, _| window.remove_window()).unwrap();
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<DringgApp>().quitting));
+}
+
+#[gpui_kit::test]
+fn tray_follows_the_state_hangs_up_and_quit_asks_while_a_call_is_live(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    let f = install_fake_os(cx, true, None);
+    connected_call(&h, cx);
+    let v = f.tray.borrow().last().cloned().unwrap();
+    assert_eq!(v.state, TrayState::InCall);
+    assert!(v.entries.iter().any(|e| matches!(e, dringg_app_platform::tray::TrayEntry::Item { id: Some(id), .. } if id == "call:10:end")));
+    cx.update(|cx| os::handle(OsEvent::Tray(TrayCommand::Quit), cx));
+    cx.run_until_parked();
+    assert!(exists(cx, h.main, "quit-confirmation"));
+    assert_eq!(role_of(cx, h.main, "quit-confirmation"), Some(Role::AlertDialog));
+    assert!(label(cx, h.main, "quit-confirmation").contains("1 call will be ended"));
+    assert!(!cx.update(|cx| cx.global::<DringgApp>().quitting));
+    click(cx, h.main, "quit-cancel");
+    assert!(!exists(cx, h.main, "quit-confirmation"));
+    cx.update(|cx| os::handle(OsEvent::Tray(TrayCommand::EndCall(CallId(10))), cx));
+    cx.run_until_parked();
+    assert!(h.rig.engine.calls().contains(&"hangUp:10".to_string()), "{:?}", h.rig.engine.calls());
+}
+
+#[gpui_kit::test]
+fn incoming_call_notification_is_posted_routed_and_removed(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    let f = install_fake_os(cx, true, None);
+    send(&h, cx, call_ev(20, CallState::Incoming, CallDirection::Incoming, "\"B\u{202E}ob\" <sip:200@pbx.example>"));
+    let ops = f.ops.clone();
+    settle(cx, |_| ops.lock().unwrap().iter().any(|o| matches!(o, NotifierOp::Post(c) if c.identifier == "incoming.20")));
+    let posted = f.ops.lock().unwrap().iter().find_map(|o| if let NotifierOp::Post(c) = o { Some(c.clone()) } else { None }).unwrap();
+    assert_eq!(posted.title, "Bob", "sanitised by the core");
+    // The user presses Answer on the notification.
+    cx.update(|cx| os::handle(OsEvent::Notification(dringg_app_core::platform::NotificationAction::Answer(CallId(20))), cx));
+    cx.run_until_parked();
+    assert!(h.rig.engine.calls().contains(&"answer:20".to_string()));
+    send(&h, cx, call_ev(20, CallState::Active, CallDirection::Incoming, "sip:200@pbx.example"));
+    let ops = f.ops.clone();
+    settle(cx, |_| ops.lock().unwrap().iter().any(|o| *o == NotifierOp::Remove(vec!["incoming.20".into()])));
+}
+
+#[gpui_kit::test]
+fn incoming_call_is_not_posted_while_the_main_window_is_focused(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    let f = install_fake_os(cx, true, None);
+    cx.update(|cx| os::set_foreground(true, cx));
+    send(&h, cx, call_ev(21, CallState::Incoming, CallDirection::Incoming, "sip:201@pbx.example"));
+    // The worker has handled the change once the missed-call post of a later cancel arrives.
+    send(&h, cx, Event::CallState { call: CallId(21), account: AccountId(1), state: CallState::Ended, direction: CallDirection::Incoming, remote_uri: "sip:201@pbx.example".into(), sip_status: 487, reason: String::new() });
+    let ops = f.ops.clone();
+    settle(cx, |_| ops.lock().unwrap().iter().any(|o| matches!(o, NotifierOp::Post(c) if c.identifier == "missed.21")));
+    assert!(!f.ops.lock().unwrap().iter().any(|o| matches!(o, NotifierOp::Post(c) if c.identifier == "incoming.21")), "the banner shows it");
+}

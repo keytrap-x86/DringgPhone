@@ -130,10 +130,16 @@ pub fn init(services: AppServices, cx: &mut App) -> Entity<AppModel> {
         };
         if settings_closed {
             cx.global_mut::<DringgApp>().settings_window = None;
+            crate::os::settings_pane_shown(None, cx);
         }
         if main_closed {
             cx.global_mut::<DringgApp>().main_window = None;
-            request_quit(cx);
+            crate::os::set_foreground(false, cx);
+            // Close-to-tray: the window is CLOSED (not hidden: GPUI's Windows vsync thread runs while any window exists,
+            // ADR 0011 addendum) and reopened from the tray; the engine, registrations and calls keep running.
+            if !crate::os::keeps_running_after_close(cx) {
+                request_quit(cx);
+            }
         }
     })
     .detach();
@@ -164,6 +170,30 @@ pub fn open_main_window(cx: &mut App) -> Result<(AnyWindowHandle, Entity<MainWin
     let (handle, view) = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| MainWindow::new(window, cx)))?;
     cx.global_mut::<DringgApp>().main_window = Some((handle, view.downgrade()));
     Ok((handle, view))
+}
+
+/// Brings the main window to the front, or opens it again (after close-to-tray or a start in the tray).
+pub fn show_main_window(cx: &mut App) {
+    if let Some((handle, _)) = cx.global::<DringgApp>().main_window.clone() {
+        if cx.windows().iter().any(|w| w.window_id() == handle.window_id()) && handle.update(cx, |_, window, _| window.activate_window()).is_ok() {
+            cx.activate(true);
+            return;
+        }
+    }
+    match open_main_window(cx) {
+        Ok(_) => cx.activate(true),
+        Err(e) => eprintln!("[dringg] the main window could not be opened: {e}"),
+    }
+}
+
+/// Quit from the tray: with live calls the main window asks first (`QuitPolicy`), otherwise quits.
+pub fn quit_confirming_calls(cx: &mut App) {
+    let live = dringg_app_core::presentation::menu_bar::QuitPolicy::live_call_count(&cx.global::<DringgApp>().store.state());
+    if live == 0 {
+        return request_quit(cx);
+    }
+    show_main_window(cx);
+    with_main(cx, move |m, window, cx| m.confirm_quit(live, window, cx));
 }
 
 /// Opens the settings window on `pane` (or the last selected one), or focuses the open one: one instance only.
@@ -213,6 +243,7 @@ pub fn request_quit(cx: &mut App) {
         return;
     }
     cx.global_mut::<DringgApp>().quitting = true;
+    crate::os::shutdown(cx);
     let store = cx.global::<DringgApp>().store.clone();
     let queue = cx.global::<IntentContext>().queue.clone();
     let (tx, rx) = futures::channel::oneshot::channel::<()>();

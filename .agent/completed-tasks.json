@@ -530,6 +530,25 @@
     "macOS app: rebuild core library + binding update for audio-state event and today's core fixes (BIND-004)"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "GPUI-006d",
+   "by": "opus",
+   "validated": "orchestrator: apps/desktop workspace cargo test 346/346 and clippy clean on the host; clippy clean for dringg-app-platform on x86_64-pc-windows-msvc and x86_64-unknown-linux-gnu (type-check only); 8 new crates in the lock, all MIT/Apache-2.0/Unlicense; workspace licence corrected to GPL-3.0-or-later; release binary rebuilt",
+   "not_verified": [
+    "Linux container runs (tray against a fake watcher, notifications against a fake service, single instance, autostart, network polling) were the agent's",
+    "everything on Windows: type-checked at best; the UI crate's two Windows-only lines and the GPUI toast path are not even type-checked",
+    "tray icon never created on macOS (would show in the owner's menu bar)",
+    "35 unsafe blocks, all in Windows-only FFI files, reviewed by nobody independent yet"
+   ],
+   "follow_ups": [
+    "independent review of the Windows FFI code before first use (REVIEW-003)",
+    "Windows toasts need a Start-menu shortcut with AppUserModelID or MSIX identity (packaging)",
+    "Linux network/sleep detection is polling because no libc/zbus direct dependency was approved",
+    "port tombstones + missed-entry retraction from the Swift app",
+    "platform unit tests leave temp dirs in $TMPDIR"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

@@ -11,6 +11,7 @@ pub mod calls;
 pub mod dial;
 pub mod history;
 pub mod main_window;
+pub mod os;
 pub mod platform;
 pub mod settings;
 pub mod transfer;

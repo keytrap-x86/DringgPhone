@@ -36,6 +36,9 @@ pub struct MainWindow {
     banner_focus: FocusHandle,
     banner_call: Option<CallId>,
     tab_focus: [FocusHandle; 3],
+    /// "Quit with N live calls?" (tray Quit), with the focus of its Cancel button.
+    pub quit_confirm: Option<usize>,
+    quit_focus: FocusHandle,
     /// Painted-frame facts for drivers (a click hits the last painted frame).
     pub renders: u64,
     _subs: Vec<Subscription>,
@@ -61,6 +64,8 @@ impl MainWindow {
             }),
         ];
         subs.push(crate::theme::follow_system(window, cx, |cx| cx.global::<app::DringgApp>().prefs.appearance()));
+        // Incoming-call notifications are suppressed while this window is focused (the banner shows the call).
+        subs.push(cx.observe_window_activation(window, |_, window, cx| crate::os::set_foreground(window.is_window_active(), cx)));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         MainWindow {
@@ -76,6 +81,8 @@ impl MainWindow {
             banner_focus: cx.focus_handle().tab_stop(true),
             banner_call: None,
             tab_focus: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
+            quit_confirm: None,
+            quit_focus: cx.focus_handle().tab_stop(true),
             renders: 0,
             _subs: subs,
         }
@@ -136,9 +143,59 @@ impl MainWindow {
         cx.notify();
     }
 
-    /// Escape: the transfer sheet, else the clear-history confirmation.
+    /// A call link (or a forwarded launch): the Dial tab with the destination in the field and the focus there. The
+    /// user presses Call; nothing is dialled here.
+    pub fn prefill_dial(&mut self, destination: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_tab(AppTab::Dial, window, cx);
+        self.dial.update(cx, |d, cx| d.prefill(destination, window, cx));
+        cx.notify();
+    }
+
+    /// Asks before quitting with `live` calls (tray Quit).
+    pub fn confirm_quit(&mut self, live: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.quit_confirm = Some(live);
+        self.quit_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    fn quit_panel(&self, live: usize, cx: &mut Context<Self>) -> AnyElement {
+        let (message, confirm) = dringg_app_core::presentation::menu_bar::QuitPolicy::confirmation(live);
+        div()
+            .id("quit-confirmation")
+            .role(Role::AlertDialog)
+            .aria_label(message.clone())
+            .test_support()
+            .track_focus(&self.quit_focus)
+            .m(px(space::S2))
+            .p(px(space::S3))
+            .rounded(px(dringg_app_core::design::radius::XL))
+            .border_1()
+            .border_color(tokens(color::STATE_ERROR, cx))
+            .bg(tokens(color::SURFACE_RAISED, cx))
+            .flex()
+            .flex_col()
+            .gap(px(space::S2))
+            .child(text(typography::BODY, message))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .justify_end()
+                    .gap(px(space::S2))
+                    .child(Button::new("quit-cancel").label("Cancel").ghost().on_click(cx.listener(|this, _, _, cx| {
+                        this.quit_confirm = None;
+                        cx.notify();
+                    })))
+                    .child(Button::new("quit-confirm").label(confirm).danger().on_click(|_, _, cx| app::request_quit(cx))),
+            )
+            .into_any_element()
+    }
+
+    /// Escape: the quit confirmation, the transfer sheet, else the clear-history confirmation.
     fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.transfer.is_some() {
+        if self.quit_confirm.take().is_some() {
+            cx.notify();
+        } else if self.transfer.is_some() {
             self.close_transfer(true, window, cx);
         } else {
             self.history.update(cx, |h, cx| h.cancel_confirm(cx));
@@ -416,6 +473,7 @@ impl Render for MainWindow {
             .text_size(px(typography::BODY.size))
             .child(self.header(window, cx))
             .children(self.error_banner(cx))
+            .children(self.quit_confirm.map(|n| self.quit_panel(n, cx)))
             .children(banner.map(|b| self.banner(&b, window, cx)))
             .child(content_box.child(content))
             .child(self.nav_bar(window, cx))

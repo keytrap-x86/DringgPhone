@@ -107,6 +107,15 @@ impl DialView {
         self.input.read(cx).focus_handle(cx).is_focused(window)
     }
 
+    /// Puts `text` into the field as a paste (the core's paste sanitising applies) and focuses it. Never dials.
+    pub fn prefill(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.job(window, cx, move |m, _| {
+            let old = m.text.clone();
+            m.text_changed(&old, &text);
+        });
+        self.focus_field(window, cx);
+    }
+
     pub fn focus_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |i, cx| i.focus(window, cx));
     }

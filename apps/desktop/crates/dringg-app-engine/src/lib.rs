@@ -173,20 +173,14 @@ impl EngineOptions {
 
 /// DNS servers handed to the core.
 pub mod dns {
-    /// macOS and Linux: empty — the core discovers the system resolvers itself.
-    #[cfg(not(windows))]
+    /// macOS and Linux: empty — the core discovers the system resolvers itself (`/etc/resolv.conf`).
+    ///
+    /// Windows: the adapters' DNS servers from `GetAdaptersAddresses` (up to 4, filtered and formatted for the core's
+    /// `dns_servers` parser) by `dringg_app_platform::dns`. TYPE-CHECKED for x86_64-pc-windows-msvc, UNVERIFIED AT
+    /// RUNTIME. Known gap (core): an explicit list is read once at engine creation and never refreshed on network change
+    /// (`docs/architecture/sip-engine.md` S-4); the UI logs when the system's list changed, a restart applies it.
     pub fn system_dns_servers() -> Vec<String> {
-        Vec::new()
-    }
-
-    /// Windows: UNVERIFIED STUB. The core cannot discover the resolvers on Windows (PJSIP then falls back to a blocking
-    /// `getaddrinfo()` on the engine thread and does not use SRV records, see bindings/rust/README.md). Reading them
-    /// needs `GetAdaptersAddresses` (iphlpapi), which requires a Windows API crate (`windows-sys`) that is not approved
-    /// yet, so this returns an empty list: on Windows, SIP domains that rely on SRV records do not resolve until the
-    /// real discovery is added. Never built or run on Windows.
-    #[cfg(windows)]
-    pub fn system_dns_servers() -> Vec<String> {
-        Vec::new()
+        dringg_app_platform::dns::system_dns_servers()
     }
 }
 
@@ -343,7 +337,9 @@ mod tests {
         assert!(c.enable_tls && !c.tls_insecure_skip_verify);
         assert_eq!(c.tls_trust_mode, dringg::TlsTrustMode::System);
         assert_eq!(c.db_path.as_deref(), Some(Path::new("/base/DringgPhoneDesktop.dev/dringg.sqlite")));
-        assert!(c.dns_servers.is_empty(), "macOS/Linux: the core discovers DNS servers");
+        if cfg!(not(windows)) {
+            assert!(c.dns_servers.is_empty(), "macOS/Linux: the core discovers DNS servers");
+        }
         let mut o = opts();
         o.data_base_dir = None;
         assert_eq!(o.engine_config().db_path, None);

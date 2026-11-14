@@ -2,7 +2,7 @@
  "schema": 1,
  "project": "DringgPhone",
  "updated": "2026-11-13",
- "current_milestone": "Core hardened (two reviews closed); macOS app usable; Rust+GPUI desktop app for Windows/Linux has Dial, Calls, History, transfer, Settings - runs on macOS, builds and tests in a Linux container (agent), never built on Windows; Windows gates pending the owner PC",
+ "current_milestone": "Core hardened; macOS app usable (6 defects fixed); Rust+GPUI desktop app feature-complete on paper for Windows/Linux (calls, history, transfer, settings, tray, notifications, autostart, call links, single instance, network monitor) - runs on macOS, tested in a Linux container, NEVER built on Windows",
  "phase": "foundation + vertical slice",
  "abi_version": 1,
  "pins": {
@@ -46,11 +46,9 @@
  },
  "vertical_slice": "core-level: register, outgoing call, incoming call, bidirectional RTP verified vs Asterisk 20 (UDP, null audio). Real sound device, TLS, SRTP not yet verified.",
  "next_ready_tasks": [
-  "owner: look at the GPUI app on macOS; approve crates (tray-icon, ksni, auto-launch, windows-sys, notify-rust)",
-  "GPUI: notifications, tray, autostart, URL handlers, single instance, network monitor, audio hot-plug, mic permission probes (need the crates)",
-  "GPUI-002/003 Windows gates (needs the PC)",
-  "GPUI-014 packaging",
-  "MAC-FIX-003 six Swift defects; BIND-004 audio-state in Swift + macOS UI",
+  "REVIEW-003 independent review of the desktop Rust code, esp. Windows FFI",
+  "BIND-004 Swift binding + macOS app: audio-state event, rebuild core library",
+  "desktop: port tombstones/missed retraction; packaging (GPUI-014)",
   "CORE-031/033/035/037, INFRA-002, BUILD-002"
  ],
  "test_command": "scripts/test-core.sh [presets]  (offline tests parallel, live tests serial)",
@@ -59,6 +57,7 @@
   "2026-11-14 owner: Rust + GPUI for Windows/Linux, conditional on Windows gates GPUI-002/003 tested on the owner's PC (ADR 0011)"
  ],
  "blocked_on_owner": [
-  "Windows PC reachable over SSH with key login (no SSH key pair exists on this Mac yet) and the build toolchain installed"
+  "Windows PC: first build + apps/desktop/WINDOWS-CHECKLIST.md (includes the two decision gates of ADR 0011)",
+  "look at both apps on screen"
  ]
 }

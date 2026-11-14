@@ -74,3 +74,22 @@ with `window.click(id)`, `window.input`, `window.press`; assert `find(id).label(
 fake's call log. Engine events via `rig.send(...)` + `run_until_parked`; time via `ManualClock` + `advance_clock`.
 Live: `dringg-app-engine/tests/live.rs` (store + real core) and `dringg-desktop --autopilot` (`src/autopilot.rs`:
 clicks at `widgets::probed` bounds through `Window::dispatch_event`).
+
+## OS integration (`OsIntegration`, GPUI-006d)
+
+OS code lives in `crates/dringg-app-platform` (NO GPUI dependency, so its Windows/Linux code is type-checked from any
+host with `cargo check --target …`). This crate only wires it in, in ONE module: `src/os/mod.rs`.
+
+| Piece | Where |
+|---|---|
+| Choice of backends | `os::OsBackends` — `system(identity, exe, instance)` in `main.rs`; tests build one with fakes (`FakeAutostart`, `FakeRegistrar`, `NotifierKind::Recorder`, `TrayKind::Fake`) and `..OsBackends::none()` |
+| Install | `os::install(backends, cx)` once, after `app::init`, on the UI thread (tray-icon must be created there). Sets the `OsIntegration` global and `QuitMode::Explicit` (the app decides between close-to-tray and `app::request_quit`) |
+| Off switch | `--no-os-integration` (and `--autopilot`): `install` is not called, `OsIntegrationDisabled` is set; headless tests never install it unless the test does. Every `os::*` helper is a no-op without the global |
+| OS → UI | every OS callback (tray click, notification action, forwarded launch, network path, wake, audio poll, GPUI notifier op) only sends an `os::OsEvent` into ONE futures channel; a `cx.spawn` task drains it and calls `os::handle(ev, cx)` on the UI thread. Store intents still go through the intent queue (`intents::submit`) |
+| Store → OS | `cx.observe(&model)` → `state_changed`: the notification worker (`dringg_app_platform::notify::NotificationWorker`, its own thread, runs the core's `CallNotifier`), the tray view (`tray::tray_view` from `presentation::menu_bar`), audio polling armed while a call is live |
+| Views → OS | `os::set_foreground` (main window activation observer), `os::settings_pane_shown` (Audio pane arms polling; General re-reads statuses), `os::keeps_running_after_close` (window-closed handler), settings rows call `os::set_show_tray / set_keep_running / set_autostart / register_handler` |
+| Call links | `os::open_call_links`: `links::parse_call_link` (platform crate, hostile-input table tested) → `MainWindow::prefill_dial` → `DialView::prefill` (the dial model's paste rules). Never dials |
+
+Rules: no OS API call in a view; a new integration = a module in `dringg-app-platform` (with its verification header) +
+a field in `OsBackends` + an `OsEvent` variant if it calls back. Close-to-tray CLOSES the main window (GPUI's Windows
+vsync thread runs while any window exists, ADR 0011 addendum); `app::show_main_window` reopens it.

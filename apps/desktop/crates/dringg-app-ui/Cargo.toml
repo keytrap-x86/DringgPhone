@@ -15,10 +15,11 @@ name = "dringg-desktop"
 path = "src/main.rs"
 
 # Third-party: only the GPUI stack pinned by the trial (gpui-kit =0.9.1 -> gpui-pre =0.3.12, gpui-component 0.9.1)
-# and `futures` (already in that lock file).
+# and `futures` (already in that lock file). OS integrations come from `dringg-app-platform` (no GPUI there).
 [dependencies]
 dringg-app-core.workspace = true
 dringg-app-engine.workspace = true
+dringg-app-platform.workspace = true
 gpui-kit.workspace = true
 futures.workspace = true
 chrono.workspace = true

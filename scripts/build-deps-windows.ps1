@@ -101,29 +101,47 @@ Add-ToPath @((Join-Path $PerlDir 'perl\bin'), $NasmDir)
 $summary = New-Object System.Collections.Generic.List[string]
 
 # ---- OpenSSL -------------------------------------------------------------------------------------------
-$sslWant = "openssl=$($ssl.OPENSSL_VERSION) target=VC-WIN64A crt=MD cl=$clVersion"
+$sslWant = "openssl=$($ssl.OPENSSL_VERSION) target=VC-WIN64A-dringg(crt=MD,no-pdb) cl=$clVersion"
 $sslStamp = Join-Path $Prefix '.openssl-stamp'
 $sslLibs = @((Join-Path $Prefix 'lib\libssl.lib'), (Join-Path $Prefix 'lib\libcrypto.lib'))
 if (Test-Stamp $sslStamp $sslWant $sslLibs) {
     Write-Step "OpenSSL $($ssl.OPENSSL_VERSION): up to date"
 } else {
-    Write-Step "OpenSSL $($ssl.OPENSSL_VERSION): building (VC-WIN64A, static, /MD; takes a while with nmake)"
+    Write-Step "OpenSSL $($ssl.OPENSSL_VERSION): building (VC-WIN64A, static, /MD, no PDB; takes a while with nmake)"
     $tar = Join-Path $Downloads "openssl-$($ssl.OPENSSL_VERSION).tar.gz"
     Get-VerifiedDownload $ssl.OPENSSL_URL $tar (& $pin 'openssl')
     $src = Join-Path $Build "openssl-$($ssl.OPENSSL_VERSION)"
     if (Test-Path $src) { Remove-Item -Recurse -Force $src }
     Expand-Source $tar $Build
     $log = Join-Path $Logs 'openssl.log'; Set-Content -LiteralPath $log -Value "OpenSSL build"
-    # no-shared: static libs. OpenSSL compiles its static libraries with "/MT /Zl" (CRT-neutral objects);
-    # -MD on the command line lands AFTER that in LIB_CFLAGS, so cl uses /MD (warning D9025 "overriding
-    # '/MT' with '/MD'" is expected) and the objects match the /MD consumers exactly (dllimport'ed CRT).
+    # no-shared: static libs. For them VC-WIN64A compiles with "/Zi /Fdossl_static.pdb /MT /Zl": a separate
+    # PDB that consumers never find (thousands of LNK4099 warnings when linking DringgCore.lib) and the
+    # static CRT. The target VC-WIN64A-dringg (a --config file, OpenSSL's supported way to adjust a target)
+    # inherits everything from VC-WIN64A but sets the library flags to "/Zl" only; -MD on the command line
+    # then selects the DLL CRT, so the objects match the /MD consumers exactly (dllimport'ed CRT, no PDB).
     # --openssldir is left at OpenSSL's Windows default (under "C:\Program Files\Common Files\SSL", writable
     # by administrators only): the libraries look for openssl.cnf there at initialisation, so it must not
     # point at a user-writable build directory. Engines, modules and DSO loading are disabled anyway.
-    $configure = '"' + (Join-Path $PerlDir 'perl\bin\perl.exe') + '" Configure VC-WIN64A -MD no-shared no-tests no-apps no-docs no-module no-legacy no-dso --prefix="' + $Prefix + '"'
+    $sslConf = Join-Path $Build 'openssl-dringg.conf'
+    Set-Content -LiteralPath $sslConf -Value @(
+        'my %targets = (',
+        '    "VC-WIN64A-dringg" => { inherit_from => [ "VC-WIN64A" ], lib_cflags => "/Zl" },',
+        ');')
+    $configure = '"' + (Join-Path $PerlDir 'perl\bin\perl.exe') + '" Configure --config="' + $sslConf + '" VC-WIN64A-dringg -MD ' +
+        'no-shared no-tests no-apps no-docs no-module no-legacy no-dso --prefix="' + $Prefix + '"'
     Invoke-Logged $log $src $configure
+    # Guard: the flags really are what the comment above says.
+    $mk = Get-Content -LiteralPath (Join-Path $src 'makefile') -Raw
+    if ($mk -notmatch '(?m)^LIB_CFLAGS=/Zl \$\(CNF_CFLAGS\) \$\(CFLAGS\)') { throw "OpenSSL makefile: unexpected LIB_CFLAGS (see $log)" }
     Invoke-Logged $log $src 'nmake /nologo build_libs'
-    Invoke-Logged $log $src 'nmake /nologo install_dev'
+    # Installed by hand: "nmake install_dev" also copies ossl_static.pdb, which this configuration does not
+    # produce. Headers (public + generated; in-tree build) and the two static libraries are all the core needs.
+    $sslInc = Join-Path $Prefix 'include\openssl'
+    if (Test-Path $sslInc) { Remove-Item -Recurse -Force $sslInc }
+    New-Item -ItemType Directory -Force -Path $sslInc, (Join-Path $Prefix 'lib') | Out-Null
+    Get-ChildItem (Join-Path $src 'include\openssl') -Filter *.h | Where-Object { $_.Name -notlike '__DECC_*' } |
+        Copy-Item -Destination $sslInc
+    Copy-Item (Join-Path $src 'libssl.lib'), (Join-Path $src 'libcrypto.lib') (Join-Path $Prefix 'lib')
     foreach ($l in $sslLibs) { if (-not (Test-Path $l)) { throw "OpenSSL build produced no $l" } }
     foreach ($l in $sslLibs) { Assert-DynamicCrt $l }
     Set-Content -LiteralPath $sslStamp -Value $sslWant
@@ -196,7 +214,7 @@ $summary.Add("SQLite $($sqlite.SQLITE_VERSION): $sqliteLib")
 # lib.exe joins them into one libpjproject-<cpu>-<platform>-vc14-<config>.lib, installed as pjproject.lib.
 # OpenSSL and Opus headers come from INCLUDE (/p:UseEnv=true makes the projects honour INCLUDE/LIB).
 $cfgHash = Get-TextHash (Join-Path $Root 'third_party\config_site.h')
-$pjWant = "pjsip=$($pj.PJSIP_VERSION) config_site=$cfgHash cfg=Release-Dynamic|x64 cl=$clVersion deps=[$sslWant][$opusWant]"
+$pjWant = "pjsip=$($pj.PJSIP_VERSION) config_site=$cfgHash cfg=Release-Dynamic|x64,no-pdb,no-autolink cl=$clVersion deps=[$sslWant][$opusWant]"
 $pjStamp = Join-Path $PjPrefix '.pjsip-stamp'
 $pjLib = Join-Path $PjPrefix 'lib\pjproject.lib'
 if (Test-Stamp $pjStamp $pjWant @($pjLib, (Join-Path $PjPrefix 'include\pjsua2.hpp'))) {
@@ -209,12 +227,39 @@ if (Test-Stamp $pjStamp $pjWant @($pjLib, (Join-Path $PjPrefix 'include\pjsua2.h
     if (Test-Path $src) { Remove-Item -Recurse -Force $src }
     Expand-Source $tar $Build
     Copy-Item (Join-Path $Root 'third_party\config_site.h') (Join-Path $src 'pjlib\include\pj\config_site.h')
+    # MSVC auto-linking: three PJSIP sources name OpenSSL and Opus libraries in "#pragma comment(lib, ...)"
+    # (/DEFAULTLIB directives). Inside the merged DringgCore.lib those directives would make every consumer's
+    # link fail with LNK1104 "cannot open file 'libcrypto.lib'" although the code is in the library itself
+    # (a dependent Rust crate cannot pass /NODEFAULTLIB to the final link). They are commented out here; every
+    # consumer links OpenSSL and Opus explicitly (CMakeLists.txt, DringgCore.lib). The edit is exact: if the
+    # upstream text changes, the build stops instead of guessing.
+    $autolink = @(
+        @{ File = 'pjlib\src\pj\ssl_sock_ossl.c'; Count = 2; Pattern = '(?m)^(#\s*pragma comment\(lib, "lib(crypto|ssl)"\))' },
+        @{ File = 'pjmedia\src\pjmedia\transport_srtp_sdes.c'; Count = 2; Pattern = '(?m)^(#\s*pragma comment\(lib, "lib(crypto|ssl)"\))' },
+        @{ File = 'pjmedia\src\pjmedia-codec\opus.c'; Count = 1; Pattern = '(?m)^(#\s*pragma comment\(lib, PJMEDIA_CODEC_OPUS_LIB_NAME\))' }
+    )
+    foreach ($a in $autolink) {
+        $f = Join-Path $src $a.File
+        $text = [System.IO.File]::ReadAllText($f)
+        $found = ([regex]::Matches($text, $a.Pattern)).Count
+        if ($found -ne $a.Count) { throw "PJSIP auto-link patch: expected $($a.Count) match(es) in $($a.File), found $found" }
+        [System.IO.File]::WriteAllText($f, [regex]::Replace($text, $a.Pattern, '/* DringgPhone: linked explicitly */ /* $1 */'))
+    }
+    # No debug information in the release libraries: PJSIP's projects compile with /Zi into per-project PDBs
+    # that consumers of the merged library never find (LNK4099). Forced through a property sheet imported
+    # before Microsoft.Cpp.targets, i.e. after the projects' own settings.
+    $noPdb = Join-Path $Build 'pjsip-no-pdb.props'
+    Set-Content -LiteralPath $noPdb -Value @(
+        '<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">',
+        '  <ItemDefinitionGroup><ClCompile><DebugInformationFormat>None</DebugInformationFormat></ClCompile></ItemDefinitionGroup>',
+        '</Project>')
     $log = Join-Path $Logs 'pjsip.log'; Set-Content -LiteralPath $log -Value "PJSIP build"
     $savedInclude = $env:INCLUDE
     $env:INCLUDE = (Join-Path $Prefix 'include') + ';' + $env:INCLUDE
     try {
         Invoke-Logged $log $src ('msbuild pjproject-vs14.sln /nologo /m /v:minimal /t:libpjproject ' +
-            '/p:Configuration=Release-Dynamic /p:Platform=x64 /p:PlatformToolset=v143 /p:UseEnv=true')
+            '/p:Configuration=Release-Dynamic /p:Platform=x64 /p:PlatformToolset=v143 /p:UseEnv=true ' +
+            '/p:ForceImportBeforeCppTargets="' + $noPdb + '"')
     } finally { $env:INCLUDE = $savedInclude }
     $built = Get-ChildItem (Join-Path $src 'lib') -Filter 'libpjproject-*-Release-Dynamic.lib' | Select-Object -First 1
     if (-not $built) { throw "PJSIP build produced no lib\libpjproject-*-Release-Dynamic.lib" }

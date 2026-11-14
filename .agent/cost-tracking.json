@@ -255,16 +255,22 @@
    "attempts": 1,
    "accepted": true,
    "orchestrator_fixups": "data folder name collision with the Swift app"
+  },
+  "GPUI-006c": {
+   "model": "sonnet",
+   "subagent_tokens": 343922,
+   "attempts": 1,
+   "accepted": true
   }
  },
  "failed_task_units": 0,
  "retry_units": 0,
  "model_utilisation": {
-  "sonnet": 4178760,
+  "sonnet": 4522682,
   "opus": 4970415,
   "haiku": 67289
  },
- "actual_subagent_tokens_total": 9216464,
+ "actual_subagent_tokens_total": 9560386,
  "corrective_tokens": 571827,
  "failed_task_tokens": 0,
  "retry_tokens": 0

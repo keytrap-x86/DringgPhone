@@ -10,6 +10,7 @@ use super::intents;
 use dringg_app_core::domain::{PresentableError, Timestamp};
 use dringg_app_core::intents::{AudioDeviceModel, Meta, Store};
 use dringg_app_core::presentation::audio::{AudioChoice, AudioPreference};
+use dringg_app_core::presentation::history_row::TimeContext;
 use dringg_app_core::state::{AppState, EngineStatus};
 use futures::channel::mpsc::unbounded;
 use futures::StreamExt;
@@ -96,6 +97,12 @@ impl AppModel {
         self.store.clock().now()
     }
 
+    /// "Now" and the local zone offset, for history times ("Today at 14:32").
+    pub fn time_context(&self) -> TimeContext {
+        let now = self.now();
+        TimeContext { now, utc_offset_minutes: self.store.clock().utc_offset_minutes(now) }
+    }
+
     /// Re-reads the store; starts the audio model once the engine runs; reloads devices after `AudioDevicesChanged`;
     /// starts the duration ticker while needed.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -109,7 +116,7 @@ impl AppModel {
             self.last_audio_revision = self.state.audio_devices_revision;
             self.audio_job(cx, |m, s| m.reload(s, false));
         }
-        if !self.ticking && crate::view_model::needs_ticker(&self.state) {
+        if !self.ticking && dringg_app_core::presentation::app_status::needs_duration_ticker(&self.state) {
             self.start_ticker(cx);
         }
         cx.notify();
@@ -141,7 +148,7 @@ impl AppModel {
             let keep = this
                 .update(cx, |m, cx| {
                     m.state = m.store.state();
-                    if crate::view_model::needs_ticker(&m.state) {
+                    if dringg_app_core::presentation::app_status::needs_duration_ticker(&m.state) {
                         m.tick += 1;
                         cx.notify();
                         true

@@ -4,7 +4,7 @@
 //! password never pre-filled; the core's own error is shown inline. Escape closes the form / the confirmation.
 
 use crate::app::{intents, AppModel, DringgApp};
-use crate::view_model;
+use dringg_app_core::presentation::app_status;
 use crate::widgets::{self, caption, choice_group, notice_line, probed, section_title, state_pill, text, Choice, IconName};
 use dringg_app_core::design::{color, radius, space, typography};
 use dringg_app_core::domain::{PresentableError, StoredSrtp, StoredTransport, Uuid};
@@ -285,7 +285,7 @@ impl AccountsPane {
 
     fn render_list(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let s = self.model.read(cx);
-        let statuses = view_model::account_statuses(&s.state);
+        let statuses = app_status::account_statuses(&s.state);
         let session_only = s.meta.account_storage_mode == AccountStorageMode::SessionOnly && s.state.engine == dringg_app_core::state::EngineStatus::Running;
         let mut col = div().id("accounts-list").role(Role::List).aria_label("Accounts").flex().flex_col().gap(px(space::S2));
         if statuses.is_empty() {
@@ -401,5 +401,5 @@ impl Render for AccountsPane {
 /// Small helper for the account pill text used by tests.
 pub fn pill_text(cx: &App, index: usize) -> Option<String> {
     let m = cx.global::<DringgApp>().model.read(cx);
-    view_model::account_statuses(&m.state).get(index).map(|a| a.pill.text.clone())
+    app_status::account_statuses(&m.state).get(index).map(|a| a.pill.text.clone())
 }

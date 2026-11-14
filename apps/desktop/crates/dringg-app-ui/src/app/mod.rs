@@ -30,11 +30,14 @@ gpui_kit::actions!(
         ShowDial,
         /// Mod+2
         ShowCalls,
+        /// Mod+3
+        ShowHistory,
         /// Mod+,
         OpenSettings,
         /// Mod+L
         FocusDialField,
-        /// Escape in the settings window: closes the account form / delete confirmation.
+        /// Escape: closes the account form / delete confirmation (settings window), the transfer sheet and the
+        /// clear-history confirmation (main window).
         CloseSheet,
         /// Mod+Q: shuts the engine down off the UI thread, then quits.
         Quit
@@ -80,10 +83,12 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new(mod_key!("1"), ShowDial, None),
         KeyBinding::new(mod_key!("2"), ShowCalls, None),
+        KeyBinding::new(mod_key!("3"), ShowHistory, None),
         KeyBinding::new(mod_key!(","), OpenSettings, None),
         KeyBinding::new(mod_key!("l"), FocusDialField, None),
         KeyBinding::new(mod_key!("q"), Quit, None),
         KeyBinding::new("escape", CloseSheet, Some(crate::settings::KEY_CONTEXT)),
+        KeyBinding::new("escape", CloseSheet, Some(crate::main_window::KEY_CONTEXT)),
     ]
 }
 
@@ -112,6 +117,7 @@ pub fn init(services: AppServices, cx: &mut App) -> Entity<AppModel> {
     // window they bring the main window forward with the tab selected.
     cx.on_action(|_: &ShowDial, cx| with_main(cx, |m, window, cx| m.show_tab(AppTab::Dial, window, cx)));
     cx.on_action(|_: &ShowCalls, cx| with_main(cx, |m, window, cx| m.show_tab(AppTab::Calls, window, cx)));
+    cx.on_action(|_: &ShowHistory, cx| with_main(cx, |m, window, cx| m.show_tab(AppTab::History, window, cx)));
     cx.on_action(|_: &FocusDialField, cx| with_main(cx, |m, window, cx| m.focus_dial_field(window, cx)));
     cx.on_action(|_: &Quit, cx| request_quit(cx));
     cx.on_window_closed(|cx, id| {
@@ -163,6 +169,12 @@ pub fn open_main_window(cx: &mut App) -> Result<(AnyWindowHandle, Entity<MainWin
 /// Opens the settings window on `pane` (or the last selected one), or focuses the open one: one instance only.
 pub fn open_settings(pane: Option<SettingsPane>, cx: &mut App) {
     let selected = cx.global::<DringgApp>().settings.borrow_mut().show(pane);
+    show_settings_window(selected, None, cx);
+}
+
+/// Settings ▸ Accounts with an empty "Add account" form open (the Dial empty state's "Add account…").
+pub fn add_account(cx: &mut App) {
+    let selected = cx.global::<DringgApp>().settings.borrow_mut().show_adding();
     show_settings_window(selected, None, cx);
 }
 

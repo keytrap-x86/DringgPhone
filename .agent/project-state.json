@@ -2,7 +2,7 @@
  "schema": 1,
  "project": "DringgPhone",
  "updated": "2026-11-13",
- "current_milestone": "Core hardened after two independent reviews; macOS app usable; Windows/Linux desktop app in Rust + GPUI under construction (binding + logic crate done, UI shell in progress); Windows gates pending the owner PC",
+ "current_milestone": "Core hardened (two reviews closed); macOS app usable; Rust+GPUI desktop app for Windows/Linux has Dial, Calls, History, transfer, Settings - runs on macOS, builds and tests in a Linux container (agent), never built on Windows; Windows gates pending the owner PC",
  "phase": "foundation + vertical slice",
  "abi_version": 1,
  "pins": {
@@ -46,12 +46,11 @@
  },
  "vertical_slice": "core-level: register, outgoing call, incoming call, bidirectional RTP verified vs Asterisk 20 (UDP, null audio). Real sound device, TLS, SRTP not yet verified.",
  "next_ready_tasks": [
-  "FIX-005 verify+merge (running)",
-  "GPUI-002 Windows feasibility gate (needs the PC)",
-  "GPUI-003 accessibility gate (needs the PC + screen readers)",
-  "GPUI-005 port bindings/rust to the full ABI (can start on macOS)",
-  "GPUI-006/007 app skeleton + design tokens (can start on macOS)",
-  "BIND-004 + macOS app: audio-state event, transfer 'outcome unknown'",
+  "owner: look at the GPUI app on macOS; approve crates (tray-icon, ksni, auto-launch, windows-sys, notify-rust)",
+  "GPUI: notifications, tray, autostart, URL handlers, single instance, network monitor, audio hot-plug, mic permission probes (need the crates)",
+  "GPUI-002/003 Windows gates (needs the PC)",
+  "GPUI-014 packaging",
+  "MAC-FIX-003 six Swift defects; BIND-004 audio-state in Swift + macOS UI",
   "CORE-031/033/035/037, INFRA-002, BUILD-002"
  ],
  "test_command": "scripts/test-core.sh [presets]  (offline tests parallel, live tests serial)",

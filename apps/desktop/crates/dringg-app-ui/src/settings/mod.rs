@@ -46,6 +46,8 @@ impl SettingsWindow {
         if let Some(id) = edit {
             let taken = cx.global::<app::DringgApp>().settings.borrow_mut().take_account_to_edit();
             self.accounts.update(cx, |a, cx| a.edit(taken.unwrap_or(id), window, cx));
+        } else if cx.global::<app::DringgApp>().settings.borrow_mut().take_add_account_request() {
+            self.accounts.update(cx, |a, cx| a.add(window, cx));
         }
         cx.notify();
     }

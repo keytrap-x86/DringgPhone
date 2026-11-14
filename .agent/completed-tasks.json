@@ -501,6 +501,21 @@
     "approve crates: windows-sys (already in lock), tray-icon, ksni, notify-rust (already in lock), auto-launch"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "GPUI-006c",
+   "by": "sonnet",
+   "validated": "orchestrator: apps/desktop workspace cargo test 287/287, clippy clean; release binary rebuilt. Adds History tab, blind-transfer dialog and progress, audio notice; moves view-model logic into the logic crate. chrono (already in the lock via GPUI) became a direct dependency for local-time history stamps.",
+   "not_verified": [
+    "Linux container build/test of the whole workspace (agent: passed, UI tests need no display) - not repeated by the orchestrator",
+    "live transfer + history check was the agent's",
+    "everything visual; real Linux desktop window, Secret Service, audio; all of Windows"
+   ],
+   "follow_ups": [
+    "transfer dialog has no focus trap (GPUI has no modal host)",
+    "crates awaiting owner approval: tray-icon, ksni, auto-launch, windows-sys, notify-rust"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

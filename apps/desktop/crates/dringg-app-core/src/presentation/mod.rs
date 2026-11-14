@@ -2,6 +2,7 @@
 //! Every remote-controlled string passes through [`text::sanitize`] before it can reach a screen or a notification.
 
 pub mod account_form;
+pub mod app_status;
 pub mod audio;
 pub mod audio_notice;
 pub mod call_card;

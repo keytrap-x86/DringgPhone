@@ -13,7 +13,6 @@ use dringg_app_core::design::{color, space, typography};
 use dringg_app_core::domain::{PresentableError, Uuid};
 use dringg_app_core::intents::{DialPadModel, PadMode};
 use dringg_app_core::presentation::dial;
-use dringg_app_core::presentation::settings::SettingsPane;
 use dringg_app_core::state::EngineStatus;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -184,7 +183,7 @@ impl DialView {
             .label("Add account\u{2026}")
             .primary()
             .accessibility_label("Add account")
-            .on_click(|_, _, cx| app::open_settings(Some(SettingsPane::Accounts), cx));
+            .on_click(|_, _, cx| app::add_account(cx));
         div()
             .id("dial-empty")
             .flex()

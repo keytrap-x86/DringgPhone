@@ -1,13 +1,14 @@
-//! Display models the core crate's `presentation` module does not have (yet), composed ONLY from its functions. Pure,
-//! no GPUI, unit tested here. Each one is a candidate to move into `dringg_app_core::presentation` (see README,
-//! "app-core friction"); views never decide these themselves.
+//! Compositions the main window shows around the call views: the engine status line, the registration state of every
+//! saved account (pill + notice), the incoming-call banner, the "Calls (n)" tab title and the predicate for the 1 s
+//! duration ticker. Pure functions over `AppState` (moved here from the desktop UI crate's `view_model`).
 
-use dringg_app_core::design::color;
-use dringg_app_core::domain::*;
-use dringg_app_core::presentation::registration::{registration_presentation, RegistrationNotice};
-use dringg_app_core::presentation::state_view::{Icon, StateIcon, StatePresentation};
-use dringg_app_core::presentation::text::{caller_name_from_uri, sanitize};
-use dringg_app_core::state::{AppState, EngineStatus};
+use super::registration::{registration_presentation, RegistrationNotice};
+use super::state_view::{Icon, StateIcon, StatePresentation};
+use super::text::{caller_name_from_uri, format_duration, sanitize};
+use crate::design::color;
+use crate::domain::*;
+use crate::intents::account_title_in;
+use crate::state::{AppState, EngineStatus};
 
 /// The status bar line (the Swift `RootView` engine status).
 pub fn engine_status(e: &EngineStatus) -> StatePresentation {
@@ -21,7 +22,7 @@ pub fn engine_status(e: &EngineStatus) -> StatePresentation {
     }
 }
 
-/// One saved account in the account status area and in Settings ▸ Accounts.
+/// One saved account in the account status area and in Settings > Accounts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountStatus {
     pub profile: Uuid,
@@ -90,34 +91,34 @@ pub fn incoming_banner(s: &AppState) -> Option<IncomingBanner> {
     })
 }
 
-/// Name of the account a call belongs to (same rule as the core's private `account_title_in`, which is not exported:
-/// the saved profile's title, else the engine account's).
-pub fn account_title_in(s: &AppState, call: &CallInfo) -> Option<String> {
-    let aid = call.account?;
-    s.profiles
-        .iter()
-        .find(|p| p.engine_id == Some(aid))
-        .map(|p| p.settings.title())
-        .or_else(|| s.accounts.get(&aid).and_then(|a| a.config.as_ref()).map(|c| c.title()))
-}
-
 /// Duration text of a call (`mm:ss` / `h:mm:ss`) at `now`, `None` before it connected.
-pub fn duration_text(c: &CallInfo, now: Timestamp) -> Option<String> {
-    c.duration_secs(now).map(dringg_app_core::presentation::text::format_duration)
+pub fn call_duration_text(c: &CallInfo, now: Timestamp) -> Option<String> {
+    c.duration_secs(now).map(format_duration)
 }
 
 /// Whether the 1 s duration ticker must run: some live call shows a running duration.
-pub fn needs_ticker(s: &AppState) -> bool {
+pub fn needs_duration_ticker(s: &AppState) -> bool {
     s.live_calls().iter().any(|c| matches!(c.state, CallState::Connecting | CallState::Active) && c.start_time.is_some())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dringg_app_core::intents::testkit::Rig;
+    use crate::intents::testkit::Rig;
 
     fn reg(rig: &Rig, state: RegistrationState, sip: i32, reason: &str) {
         rig.send(Event::Registration { account: AccountId(1), state, sip_status: sip, reason: reason.into() });
+    }
+    fn incoming(call: i32, uri: &str) -> Event {
+        Event::CallState {
+            call: CallId(call),
+            account: AccountId(1),
+            state: CallState::Incoming,
+            direction: CallDirection::Incoming,
+            remote_uri: uri.into(),
+            sip_status: 0,
+            reason: String::new(),
+        }
     }
 
     #[test]
@@ -135,28 +136,67 @@ mod tests {
         assert_eq!(st[0].pill.text, "Failed: 403");
         assert_eq!(st[0].notice.as_ref().unwrap().text, RegistrationNotice::REJECTED_TEXT);
         reg(&rig, RegistrationState::Registered, 200, "OK");
-        assert_eq!(account_statuses(&rig.store.state())[0].pill.text, "Registered");
+        let st = account_statuses(&rig.store.state());
+        assert_eq!(st[0].pill.text, "Registered");
+        assert!(st[0].notice.is_none() && st[0].enabled);
     }
 
     #[test]
-    fn engine_line_banner_and_titles() {
-        assert_eq!(engine_status(&EngineStatus::Starting).text, "Engine starting\u{2026}");
-        assert_eq!(engine_status(&EngineStatus::Failed(PresentableError::new("x", "boom"))).detail.as_deref(), Some("boom"));
+    fn account_title_is_sanitised() {
         let rig = Rig::new();
-        assert_eq!(calls_tab_title(&rig.store.state()), "Calls");
+        let mut a = StoredAccount::new(Uuid(8), "10\u{202E}03", "pbx");
+        a.display_name = Some("Of\u{7}fice".into());
+        assert_eq!(rig.store.save_account(&a, Some("pw")), None);
+        let t = &account_statuses(&rig.store.state())[0].title;
+        assert!(!t.chars().any(|c| c == '\u{202E}' || c == '\u{7}'), "{t:?}");
+    }
+
+    #[test]
+    fn engine_line_for_every_status() {
+        let p = engine_status(&EngineStatus::Starting);
+        assert_eq!((p.text.as_str(), p.icon), ("Engine starting\u{2026}", StateIcon::Spinner));
+        assert_eq!(engine_status(&EngineStatus::Running).text, "Engine ready");
+        assert_eq!(engine_status(&EngineStatus::Stopped).text, "Engine stopped");
+        let f = engine_status(&EngineStatus::Failed(PresentableError::new("x", "boo\u{202E}m")));
+        assert_eq!(f.text, "Engine failed");
+        assert_eq!(f.detail.as_deref(), Some("boom"), "the detail is sanitised");
+    }
+
+    #[test]
+    fn calls_tab_title_banner_and_ticker() {
+        let rig = Rig::new();
+        let s = rig.store.state();
+        assert_eq!((calls_tab_title(&s).as_str(), incoming_banner(&s), needs_duration_ticker(&s)), ("Calls", None, false));
+        rig.send(incoming(3, "\"Bob\" <sip:200@pbx>"));
+        let s = rig.store.state();
+        assert_eq!(calls_tab_title(&s), "Calls (1)");
+        let b = incoming_banner(&s).unwrap();
+        assert_eq!((b.call, b.announcement.as_str(), b.caller.as_str(), b.uri.as_str()), (CallId(3), "Incoming call from Bob", "Bob", "\"Bob\" <sip:200@pbx>"));
+        assert!(!needs_duration_ticker(&s), "a ringing call has no running duration");
         rig.send(Event::CallState {
-            call: CallId(3),
+            call: CallId(4),
             account: AccountId(1),
-            state: CallState::Incoming,
-            direction: CallDirection::Incoming,
-            remote_uri: "\"Bob\" <sip:200@pbx>".into(),
+            state: CallState::Active,
+            direction: CallDirection::Outgoing,
+            remote_uri: "sip:600@pbx".into(),
             sip_status: 0,
             reason: String::new(),
         });
         let s = rig.store.state();
-        assert_eq!(calls_tab_title(&s), "Calls (1)");
-        let b = incoming_banner(&s).unwrap();
-        assert_eq!((b.call, b.announcement.as_str()), (CallId(3), "Incoming call from Bob"));
-        assert!(!needs_ticker(&s));
+        assert_eq!(calls_tab_title(&s), "Calls (2)");
+        assert_eq!(incoming_banner(&s).unwrap().call, CallId(3), "the ringing call, not the active one");
+        assert!(needs_duration_ticker(&s), "an active call with a start time ticks");
+        let c = s.calls.get(&CallId(4)).unwrap();
+        assert!(call_duration_text(c, rig.store.clock().now()).is_some());
+        assert_eq!(call_duration_text(s.calls.get(&CallId(3)).unwrap(), rig.store.clock().now()), None);
+    }
+
+    #[test]
+    fn banner_text_is_sanitised() {
+        let rig = Rig::new();
+        rig.send(incoming(5, "\"Ev\u{202E}il\u{7}\" <sip:200@pbx>"));
+        let b = incoming_banner(&rig.store.state()).unwrap();
+        assert_eq!(b.caller, "Evil");
+        assert!(!b.uri.contains('\u{202E}') && !b.announcement.contains('\u{7}'));
     }
 }

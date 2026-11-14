@@ -13,10 +13,10 @@
 //! `DRINGG_DATA_DIR` moves data + preferences below another base folder.
 
 use dringg_app_core::intents::{Store, StoreConfig};
-use dringg_app_core::platform::{Preferences, SecretStore, SystemClock};
+use dringg_app_core::platform::{Preferences, SecretStore};
 use dringg_app_engine::{DeferredEngine, EngineOptions};
 use dringg_app_ui::app::{self, identity, startup, AppServices, DringgApp};
-use dringg_app_ui::platform::{dirs, CredentialSecretStore, FilePreferences, RandomIds};
+use dringg_app_ui::platform::{dirs, CredentialSecretStore, FilePreferences, LocalClock, RandomIds};
 use dringg_app_ui::widgets::{AppAssets, Probes};
 use dringg_app_ui::autopilot;
 use gpui_kit::*;
@@ -103,7 +103,7 @@ fn main() {
         gpui_kit::init(cx);
         cx.set_global(Probes { enabled: script.is_some(), ..Default::default() });
         let secrets: Arc<dyn SecretStore> = Arc::new(CredentialSecretStore::install(&identity, cx));
-        let store = Arc::new(Store::new(StoreConfig { engine: deferred.clone(), clock: Arc::new(SystemClock), secrets, prefs: prefs.clone(), identity: identity.clone() }));
+        let store = Arc::new(Store::new(StoreConfig { engine: deferred.clone(), clock: Arc::new(LocalClock), secrets, prefs: prefs.clone(), identity: identity.clone() }));
         let model = app::init(AppServices { store: store.clone(), raw_prefs: prefs, identity: identity.clone(), ids: Arc::new(RandomIds::new()) }, cx);
         let (window, view) = match app::open_main_window(cx) {
             Ok(w) => w,

@@ -12,13 +12,13 @@ apps/desktop/
   crates/dringg-app-core/     GUI-independent library, #![forbid(unsafe_code)], std only
   crates/dringg-app-engine/   adapter: EngineClient over `dringg` (bindings/rust), engine setup, event thread, std only
   crates/dringg-app-ui/       GPUI views (main window, settings window), theme from design tokens, OS adapters,
-                              binary `dringg-desktop`; third-party: GPUI Kit 0.9.1 (+ futures), see below
+                              binary `dringg-desktop`; third-party: GPUI Kit 0.9.1, futures, chrono (local UTC offset), see below
 ```
 
 | Crate | Modules |
 |---|---|
 | `dringg-app-engine` | `map` (binding <-> domain types, every event), `CoreEngine` (`EngineClient`), `create_engine` (TLS + system trust, fallback WITHOUT TLS with the reason, never skip-verify; database at `AppIdentity::database_path`, fallback without database; DNS: none on macOS/Linux, Windows = documented UNVERIFIED stub returning none), `EventPump` (dedicated thread -> `Store::apply_event`), `DeferredEngine` (window first, engine later) |
-| `dringg-app-ui` | `app` (bootstrap, `DringgApp` global, actions/shortcuts, windows, `intents` = serial job queue, `model::AppModel` = store snapshot on the UI thread, `identity`, `startup`), `theme`, `main_window`, `dial`, `calls`, `settings/{general,accounts,audio}`, `widgets`, `view_model`, `platform/{prefs_file,secret_store,ids,dirs}`, `autopilot` |
+| `dringg-app-ui` | `app` (bootstrap, `DringgApp` global, actions/shortcuts, windows, `intents` = serial job queue, `model::AppModel` = store snapshot on the UI thread, `identity`, `startup`), `theme`, `main_window`, `dial`, `calls`, `history`, `transfer`, `settings/{general,accounts,audio}`, `widgets`, `platform/{prefs_file,secret_store,ids,dirs,clock}`, `autopilot` |
 
 ## Build, test, run
 
@@ -38,16 +38,14 @@ cargo build --offline --release                        # build/desktop/release/d
 -DCMAKE_BUILD_TYPE=Release -DDRINGG_BUILD_TESTS=OFF -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0`,
 `cmake --build build/desktop/core-build --target dringg_core`, then `libtool -static` of `libdringg_core.a`,
 `third_party/install/darwin-arm64/lib/lib*.a`, Homebrew `libssl.a libcrypto.a libopus.a` into
-`build/desktop/core-macos-aarch64/libDringgCore.a`. **Linux**: build the archive as in `bindings/rust/README.md` and
-set `DRINGG_CORE_LIB_DIR`; GPUI needs `libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libvulkan-dev
-libfontconfig-dev libzstd-dev` (the trial's container list, apps/gpui-spike/README.md). Not re-run for this crate.
+`build/desktop/core-macos-aarch64/libDringgCore.a`. **Linux**: see "Linux" below (verified in a container).
 
 **Run.** `build/desktop/release/dringg-desktop [--null-audio] [--trace] [--exit-after <s>] [--watchdog <s>]`.
 
 | Setting | Effect |
 |---|---|
 | application id | debug build: `org.dringg.phone.desktop.dev`; release: `org.dringg.phone.desktop`; `DRINGG_APP_ID` overrides (blank = `…unbundled`, never production) |
-| data + preferences | Linux `$XDG_DATA_HOME`/`$XDG_CONFIG_HOME` (or `~/.local/share`, `~/.config`), Windows `%LOCALAPPDATA%`/`%APPDATA%`, **macOS (dev only) `~/Library/Application Support/DringgDesktop/`**, each + the identity's folder (`DringgPhone`, `DringgPhone.dev`); `DRINGG_DATA_DIR` overrides the base |
+| data + preferences | Linux `$XDG_DATA_HOME`/`$XDG_CONFIG_HOME` (or `~/.local/share`, `~/.config`), Windows `%LOCALAPPDATA%`/`%APPDATA%`, **macOS (dev only) `~/Library/Application Support/DringgDesktop/`**, each + the identity's folder (`DringgPhoneDesktop`, `DringgPhoneDesktop.dev`); `DRINGG_DATA_DIR` overrides the base |
 | preferences | `<identity folder>/preferences.txt`: versioned `key=value` text file (std only), atomic replace, mode 0600 |
 | passwords | GPUI's credential API (Keychain / Credential Manager / Secret Service), item `<app id>.sip/<account uuid>` |
 | `--null-audio` / `DRINGG_NULL_AUDIO=1` | the core never opens a sound device or the microphone (no OS permission prompt) |
@@ -68,22 +66,77 @@ both directions, hangs up, deletes the account in Settings (database row + crede
 ## What works (this slice)
 
 Main window (360x600, min 320x480, "Dringg Phone"): account status (pill + registration notice with Edit…/Try again),
-global error banner, incoming-call banner (Answer/Decline, focus on the banner), tabs Dial / Calls + Settings button,
-status bar (engine state, storage issue). Dial: field (Enter calls, paste sanitising), 12-key pad with letters, account
+global error banner, incoming-call banner (Answer/Decline, focus on the banner), tabs Dial / Calls / History + Settings
+button, status bar (engine state, storage issue). Dial: field (Enter calls, paste sanitising), 12-key pad with letters, account
 selector with several registered accounts, Call with its visible disabled reason, DTMF mode "Send tones / Dial a new
-call", empty state "Add account…" -> Settings ▸ Accounts. Calls: focused card (state badge, duration ticking once a
-second only while needed, SRTP lock/"Not encrypted" only when active, codec, audio notice, Mute/Hold/Keypad/Hang up),
-other calls as rows (Switch/Hold/Hang up/Answer/Decline), "not on speaker" hint, ended reason then 3 s dismissal (failures
-stay). Settings window (one instance, Mod+,): General (System/Light/Dark, live), Accounts (list, enable switch, add/edit
+call", empty state "Add account…" -> Settings ▸ Accounts with the empty form already open. Calls: audio notice at the top of the
+tab ("Connecting audio…" / "Audio could not be started: …", role Status, only while a call is live), focused card (state
+badge, duration ticking once a second only while needed, SRTP lock/"Not encrypted" only when active, codec,
+Mute/Hold/Transfer…/Keypad/Hang up, blind-transfer progress), other calls as rows (Switch/Hold/Transfer…/Hang up/Answer/
+Decline), "not on speaker" hint, ended reason then 3 s dismissal (failures and unread transfer messages stay).
+**Blind transfer**: Transfer… (active calls only, the core's action lists) opens a sheet replacing the content area:
+destination field with the dial field's input rules, Transfer / Cancel / Escape, the core's validation error inline (the
+sheet stays open); on success it closes and the card/row shows "Transfer requested… / accepted… / Transferring… /
+Transferred", "Transfer failed (400 Bad Request)" (dismissible, retry possible) or, when the call ended after the peer
+accepted, the neutral "Transfer outcome unknown"; Transfer… is disabled while a transfer is in progress. No attended
+transfer. **History** (Mod+3): newest first, 50 per page (more on scroll near the end, when focus reaches the last rows,
+or "Show older calls"), reload on the core's history-changed event; rows: direction/missed icon + word, sanitised name and
+address, account, "Today at 14:32", talk time, SRTP lock; double-click or Enter = call back (the entry's own account; an
+unregistered one shows the inline error), buttons Call back / Copy number / Delete, "Clear history…" with confirmation,
+empty state, "Calls are not recorded" with the reason when there is no database. Rows are Tab stops; Up/Down/Home/End move
+between rows. Settings window (one instance, Mod+,): General (System/Light/Dark, live), Accounts (list, enable switch, add/edit
 form with the core rules, delete with confirmation, Escape closes), Audio (microphone/speaker from the engine list,
-"System default", saved by name). Shortcuts Mod+1/Mod+2/Mod+,/Mod+L/Mod+Q; digits/*/# outside text fields -> tones
+"System default", saved by name). Shortcuts Mod+1/Mod+2/Mod+3/Mod+,/Mod+L/Mod+Q, Escape closes sheets/confirmations; digits/*/# outside text fields -> tones
 (or the dial field). AccessKit enabled; roles/names on every control and status.
 
 ## Deferred (later tasks; nothing of it is shown in the UI)
 
-History tab, transfer UI, notifications, tray / close-to-tray, autostart, URL handlers (`sip:`/`tel:`), single instance,
+Notifications, tray / close-to-tray, autostart, URL handlers (`sip:`/`tel:`), single instance,
 packaging/signing, network-change monitor (`NetworkPathSource` adapter), audio hot-plug source, microphone permission
-probes, long-press 0 for "+" on the pad (type "+" instead), window size/position memory.
+probes, long-press 0 for "+" on the pad (type "+" instead), window size/position memory, attended transfer (the core has
+none), focus trapping for the transfer sheet (it replaces the content area instead; GPUI 0.3.12 has no modal host),
+history search/filter, multi-select delete, a context menu on history rows (buttons are used), live-region announcements
+(GPUI 0.3.12 has no live-region API: alerts are `Role::Alert` only).
+
+## Linux
+
+**VERIFIED in a container (GPUI-006c, Ubuntu 24.04 aarch64 from `dringg-linux-build:ubuntu24.04` + packages below, stable
+Rust 1.100 from rustup, repository mounted read-only, private `CARGO_HOME`/`CARGO_TARGET_DIR`, crates from crates.io with
+`--locked`, no display, no D-Bus):**
+
+```sh
+# 1. the core archive (as bindings/rust/README.md and ADR 0011 describe; 5 s)
+cmake -S /src -B $B -G Ninja -DCMAKE_BUILD_TYPE=Release -DDRINGG_BUILD_TESTS=OFF && cmake --build $B --target dringg_core
+{ echo "CREATE $OUT/libDringgCore.a"; echo "ADDLIB $B/core/libdringg_core.a"
+  for f in /src/third_party/install/linux-$(uname -m)/lib/lib*.a; do echo "ADDLIB $f"; done; echo SAVE; echo END; } | ar -M
+# 2. the app
+cd apps/desktop && export DRINGG_CORE_LIB_DIR=$OUT
+cargo build --locked            # 1 min 37 s cold (about 400 crates, 15 cores); the binding's link list needed NO change
+cargo test --locked --workspace -j 1   # core 236, adapter 11 + live (skips without DRINGG_IT_SERVER), UI lib 8, headless GPUI 29: all pass
+cargo build --locked --release  # 1 min 40 s; dringg-desktop 59 MB (40 MB stripped), libDringgCore.a 7.3 MB
+```
+
+- Packages (all installed in the throwaway image, sufficient; the minimal subset was NOT bisected): the base image's
+  `cmake ninja-build g++ pkg-config libssl-dev libopus-dev libasound2-dev uuid-dev libsqlite3-dev` plus `rustup clang
+  libclang-dev libxkbcommon-x11-dev libxkbcommon-dev libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev
+  libfontconfig-dev libzstd-dev`. Runtime shared libraries of the binary: libasound, libxcb(-xkb), libxkbcommon(-x11),
+  libfreetype, libssl/libcrypto, libopus, libsqlite3, libuuid, libstdc++ (Vulkan, Wayland and fontconfig are loaded at run
+  time).
+- The headless GPUI tests (`gpui_kit::test`, the test platform) need no display, no X server, no Vulkan and no D-Bus.
+- Linking the test binaries needs memory: three debug test binaries linked in parallel were OOM-killed in a 7 GB Docker VM;
+  `cargo test -j 1` (or less debug info) fixes it.
+- With no display the release binary still starts (GPUI falls back to a headless platform): `--null-audio --exit-after 2`
+  opened the window object, started the engine, and exited 0 with a clean engine shutdown.
+- The preferences tests write below `build/desktop/test-tmp` (inside the repository): a read-only mount needs a writable
+  mount there.
+- Data paths follow `$XDG_DATA_HOME` / `$XDG_CONFIG_HOME` (fallbacks `~/.local/share`, `~/.config`) +
+  `DringgPhoneDesktop[.dev]`; `cfg(unix)` covers the 0600 preference file mode.
+
+**UNVERIFIED on a real Linux desktop**: a window on X11 and on Wayland, input/IME, theming and scaling, the Secret Service
+credential path (`CredentialSecretStore` compiles against GPUI's credential API on Linux, but nothing was stored or read:
+needs a running secret service such as gnome-keyring or KWallet), real audio (ALSA through the core), the live autopilot,
+packaging.
+
 
 ## Windows (UNVERIFIED: nothing was built or run on Windows)
 
@@ -100,21 +153,26 @@ probes, long-press 0 for "+" on the pad (type "+" instead), window size/position
 
 | Crate | Licence | Purpose |
 |---|---|---|
+| `chrono` 0.4 (**already in the lock** as a GPUI dependency; now ALSO a direct dependency of `dringg-app-ui`, `default-features = false, features = ["clock"]`) | MIT OR Apache-2.0 | the machine's UTC offset for history times ("Today at 14:32"); `std` has no time zone API. The core's `SystemClock` reports UTC. If the owner does not want a direct dependency: drop `platform/clock.rs` and `LocalClock` (history times then read in UTC) |
 | `windows-sys` 0.61 (already in the lock for Windows targets via GPUI) | MIT OR Apache-2.0 | DNS server discovery (`GetAdaptersAddresses`), later network-change (`NotifyIpInterfaceChange`) and single-instance mutex |
 | `tray-icon` 0.26 (ADR 0011) | MIT OR Apache-2.0 | tray icon + menu on Windows/Linux (GPUI has none) |
 | `ksni` 0.3 | Unlicense | StatusNotifierItem tray on Linux without GTK |
 | `notify-rust` 4.19 (already in the lock for Linux via GPUI; not used directly) | MIT OR Apache-2.0 | Linux notifications with actions (if GPUI's `SystemNotification` proves insufficient) |
 | `auto-launch` 0.5 | MIT | launch at login (HKCU Run / XDG autostart) |
 
-## app-core / binding friction (described, not edited)
+## app-core / binding friction
 
-- `AppIdentity::data_folder_name` = `DringgPhone`/`DringgPhone.dev` equals the macOS Swift app's folders; harmless on
-  Windows/Linux, but on a Mac it would open the Swift app's database. The GUI namespaces the base on macOS
-  (`DringgDesktop/`); proposal: `DringgPhoneDesktop[.suffix]`.
-- Missing in `presentation`: engine status line, per-profile account status (pill + notice), incoming banner, "Calls (n)",
-  duration-ticker predicate (now in `dringg-app-ui/src/view_model.rs`); `intents::store::account_title_in` is not exported.
+- Resolved in GPUI-006c: the engine status line, per-profile account status, incoming banner, "Calls (n)" and the
+  duration-ticker predicate moved into `presentation::app_status` (with tests; the UI crate's `view_model.rs` is gone);
+  `intents::account_title_in` is exported (the duplicate is removed); `remote_name` of `CallCardPresentation` /
+  `CallRowPresentation` is sanitised in the core; `SettingsModel::show_adding` / `take_add_account_request` start the add
+  form from the Dial empty state.
+- The GUI still namespaces the macOS development base (`DringgDesktop/`) although `AppIdentity::data_folder_name` is
+  `DringgPhoneDesktop[.suffix]`, which no longer collides with the Swift app's folders.
 - `DialPadModel` keeps `placing`/`error` private and blocks inside `call`/`press` (needs a worker + snapshot); a
-  split "decide" / "apply result" API would remove the mutex. `CallCardPresentation::remote_name` is not sanitised.
+  split "decide" / "apply result" API would remove the mutex. Same for `HistoryModel` and `TransferSheetModel`: they
+  block on the engine, so the views keep them behind a mutex only intent jobs touch and render snapshots.
+- `Clock::utc_offset_minutes` of `SystemClock` is 0: the UI crate supplies `LocalClock` (chrono).
 - Binding: fine as is; `Engine::with_channel` + a thread was all that was needed.
 
 `dringg-app-core` modules (they mirror the Swift folders):
@@ -175,8 +233,8 @@ runs `Store` intents on a worker; feeds `NetworkCoordinator`/`CallNotifier`/`Aud
 
 | Derived | Production (`org.dringg.phone.desktop`) | Dev (`org.dringg.phone.desktop.dev`) |
 |---|---|---|
-| data folder | `DringgPhone` | `DringgPhone.dev` |
-| database | `<data>/DringgPhone/dringg.sqlite` | `<data>/DringgPhone.dev/dringg.sqlite` |
+| data folder | `DringgPhoneDesktop` | `DringgPhoneDesktop.dev` |
+| database | `<data>/DringgPhoneDesktop/dringg.sqlite` | `<data>/DringgPhoneDesktop.dev/dringg.sqlite` |
 | credential service | `org.dringg.phone.desktop.sip` | `org.dringg.phone.desktop.dev.sip` |
 | preference key | `org.dringg.phone.desktop.pref.<name>` | `org.dringg.phone.desktop.dev.pref.<name>` |
 
@@ -237,4 +295,5 @@ production id deliberately differs from the macOS Swift app's `org.dringg.phone`
 | `LevelMeter` maths | `design::level` | ported (no UI consumer yet) |
 | `EngineSetup` (TLS system trust, fallback without TLS, database path) | `dringg-app-engine::create_engine` | ported (GPUI-006b) |
 | Persistence/TLS status types | `domain::{PersistenceStatus, TlsStatus}` | ported |
-| `CoreDatabaseTests`, `LiveTests` | `dringg-app-engine/tests/live.rs` | live store + core test (account 1003, SRTP, hold, DTMF, history, saved account) |
+| `CoreDatabaseTests`, `LiveTests` | `dringg-app-engine/tests/live.rs` | live store + core tests (account 1003, SRTP, hold, DTMF, history, saved account; blind transfer to 602 fails with "Transfer failed (400 Bad Request)", call stays active, History model shows the row) |
+| `HistoryView`, `HistoryRowView`, `TransferSheet`, `CallCardView` transfer parts | `dringg-app-ui` `history.rs`, `transfer.rs`, `calls.rs` | ported (GPUI-006c) |

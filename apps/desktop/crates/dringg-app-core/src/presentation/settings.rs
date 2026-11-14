@@ -201,12 +201,15 @@ pub struct SettingsModel {
     selected: SettingsPane,
     /// Set by `show_editing`; the Accounts pane opens the editor for this account and clears it with `take_account_to_edit`.
     account_to_edit: Option<Uuid>,
+    /// Set by `show_adding`: the Accounts pane opens an empty "Add account" form and clears it with
+    /// `take_add_account_request`.
+    add_account_requested: bool,
 }
 
 impl SettingsModel {
     pub fn new(prefs: Arc<AppPreferences>) -> Self {
         let selected = prefs.settings_pane();
-        SettingsModel { prefs, selected, account_to_edit: None }
+        SettingsModel { prefs, selected, account_to_edit: None, add_account_requested: false }
     }
     pub fn selected(&self) -> SettingsPane {
         self.selected
@@ -227,6 +230,16 @@ impl SettingsModel {
         self.select(SettingsPane::Accounts);
         self.account_to_edit = Some(profile);
         self.selected
+    }
+    /// Opens Settings > Accounts with an empty "Add account" form (the Dial empty state's "Add account...").
+    pub fn show_adding(&mut self) -> SettingsPane {
+        self.select(SettingsPane::Accounts);
+        self.add_account_requested = true;
+        self.selected
+    }
+    /// `true` once after `show_adding`.
+    pub fn take_add_account_request(&mut self) -> bool {
+        std::mem::take(&mut self.add_account_requested)
     }
     pub fn take_account_to_edit(&mut self) -> Option<Uuid> {
         self.account_to_edit.take()
@@ -344,6 +357,18 @@ mod tests {
         let keys: Vec<_> = AppTab::ALL.iter().map(|t| t.shortcut_key()).collect();
         assert_eq!(keys, ['1', '2', '3'], "Mod+1 Dial, Mod+2 Calls, Mod+3 History");
         assert_eq!((SETTINGS_SHORTCUT_KEY, FOCUS_DIAL_SHORTCUT_KEY), (',', 'l'));
+    }
+
+    #[test]
+    fn show_adding_selects_accounts_and_requests_the_form_once() {
+        let (_, p) = prefs();
+        let mut m = SettingsModel::new(Arc::new(p));
+        assert!(!m.take_add_account_request());
+        assert_eq!(m.show_adding(), SettingsPane::Accounts);
+        assert_eq!(m.selected(), SettingsPane::Accounts);
+        assert!(m.take_add_account_request());
+        assert!(!m.take_add_account_request(), "taken once");
+        assert_eq!(m.take_account_to_edit(), None);
     }
 
     #[test]

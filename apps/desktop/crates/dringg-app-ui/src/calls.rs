@@ -1,21 +1,25 @@
 //! Calls tab: the focused call as an expanded card (remote party, state badge, live duration, SRTP lock only when
-//! active, codec, audio notice, Mute / Hold / Keypad / Hang up), other calls as rows (Switch / Hold / Hang up), hints,
-//! ended-call reason then dismissal (`CallCardPresentation::auto_dismiss_after_secs`). No Transfer action yet (a later
-//! task): it is filtered out of the core's action lists.
+//! active, codec, Mute / Hold / Transfer… / Keypad / Hang up, blind-transfer progress), other calls as rows (Switch /
+//! Hold / Transfer… / Hang up), hints, ended-call reason then dismissal (`CallCardPresentation::auto_dismiss_after_secs`).
+//! The audio notice ("Connecting audio…" / failure) is shown at the top of the tab exactly while a call is live
+//! (`AudioNotice::make` returns `None` otherwise). Transfer… asks the shell to open the transfer sheet
+//! (`CallsEvent::Transfer`, see `transfer.rs`); progress and outcome come from `presentation::transfer`.
 
 use crate::app::{intents, AppModel};
 use crate::theme::tokens;
-use crate::view_model;
 use crate::widgets::{self, caption, probed, state_pill, text, IconName};
 use dringg_app_core::design::{color, radius, space, typography};
 use dringg_app_core::domain::{CallId, CallInfo};
 use dringg_app_core::engine::MAX_CALLS;
+use dringg_app_core::intents::account_title_in;
+use dringg_app_core::presentation::app_status::call_duration_text;
 use dringg_app_core::presentation::audio_notice::{AudioNotice, AudioNoticeKind};
 use dringg_app_core::presentation::call_card::{CallCardPresentation, CardAction, Security};
 use dringg_app_core::presentation::call_list::{self, CallRowAction, CallRowPresentation};
 use dringg_app_core::presentation::text::sanitize;
+use dringg_app_core::presentation::transfer::{TransferKind, TransferPresentation};
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{ActiveTheme, Icon, Selectable, Sizable};
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, Selectable, Sizable};
 use gpui_kit::*;
 use std::collections::HashSet;
 use std::time::Duration;
@@ -23,6 +27,8 @@ use std::time::Duration;
 pub enum CallsEvent {
     /// The card's Keypad button: show the Dial tab (its pad sends tones to this call).
     ShowKeypad,
+    /// Transfer… on the card or a row: the shell opens the transfer sheet for `call`.
+    Transfer { call: CallId, name: String },
 }
 
 pub struct CallsView {
@@ -69,7 +75,7 @@ impl CallsView {
         }
     }
 
-    fn act(id: CallId, a: CardAction, cx: &mut Context<Self>) {
+    fn act(id: CallId, name: &str, a: CardAction, cx: &mut Context<Self>) {
         match a {
             CardAction::Answer => intents::submit(cx, move |s| { let _ = s.answer(id); }),
             CardAction::Decline | CardAction::HangUp => intents::submit(cx, move |s| { let _ = s.hang_up(id); }),
@@ -77,30 +83,34 @@ impl CallsView {
             CardAction::Hold => intents::submit(cx, move |s| { let _ = s.toggle_hold(id); }),
             CardAction::Dismiss => intents::submit(cx, move |s| s.dismiss_call(id)),
             CardAction::Keypad => cx.emit(CallsEvent::ShowKeypad),
-            CardAction::Transfer => {} // later task
+            CardAction::Transfer => cx.emit(CallsEvent::Transfer { call: id, name: name.to_string() }),
         }
     }
 
     fn card(&self, c: &CallInfo, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let m = self.model.read(cx);
-        let p = CallCardPresentation::make(c, view_model::account_title_in(&m.state, c));
+        let p = CallCardPresentation::make(c, account_title_in(&m.state, c));
         let now = m.now();
-        let notice = AudioNotice::make(&m.state);
-        let name = sanitize(&p.remote_name, 120);
+        let name = p.remote_name.clone();
         let id = c.id;
         let mut actions = div().id("card-actions").role(Role::Toolbar).aria_label("Call actions").flex().flex_row().flex_wrap().gap(px(space::S1));
-        for a in p.actions.iter().copied().filter(|a| *a != CardAction::Transfer) {
+        for a in p.actions.iter().copied() {
             let (bid, label, aria): (&str, String, String) = match a {
                 CardAction::Answer => ("card-answer", "Answer".into(), format!("Answer call from {name}")),
                 CardAction::Decline => ("card-decline", "Decline".into(), format!("Decline call from {name}")),
                 CardAction::Mute => ("card-mute", if p.muted { "Unmute".into() } else { "Mute".into() }, if p.muted { "Mute, on".into() } else { "Mute, off".into() }),
                 CardAction::Hold => ("card-hold", if p.hold_is_resume { "Resume".into() } else { "Hold".into() }, if p.hold_is_resume { "Resume call".into() } else { "Hold call".into() }),
+                CardAction::Transfer => ("card-transfer", "Transfer\u{2026}".into(), format!("Transfer call with {name}")),
                 CardAction::Keypad => ("card-keypad", "Keypad".into(), "Show keypad".into()),
                 CardAction::HangUp => ("hang-up", "Hang up".into(), format!("Hang up call with {name}")),
                 CardAction::Dismiss => ("card-dismiss", "Dismiss".into(), "Dismiss".into()),
-                CardAction::Transfer => unreachable!(),
             };
-            let mut b = Button::new(bid).label(label).small().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| Self::act(id, a, cx)));
+            let n = name.clone();
+            let mut b = Button::new(bid).label(label).small().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| Self::act(id, &n, a, cx)));
+            if a == CardAction::Transfer {
+                // A second transfer is disabled while one is in progress (the core refuses it as well).
+                b = b.disabled(!p.transfer_enabled);
+            }
             b = match a {
                 CardAction::HangUp | CardAction::Decline => b.danger(),
                 CardAction::Answer => b.success(),
@@ -159,21 +169,13 @@ impl CallsView {
             card = card.child(caption(format!("to {}", sanitize(a, 120)), cx));
         }
         if p.shows_duration {
-            if let Some(d) = view_model::duration_text(c, now) {
+            if let Some(d) = call_duration_text(c, now) {
                 card = card.child(widgets::status_line("card-duration", format!("Duration {d}"), text(typography::DISPLAY, d)));
             }
         }
         card = card.child(info_row);
-        if let Some(n) = notice {
-            let (tok, icon) = match n.kind {
-                AudioNoticeKind::Connecting => (color::TEXT_SECONDARY, IconName::LoaderCircle),
-                AudioNoticeKind::Failed => (color::STATE_ERROR, IconName::TriangleAlert),
-            };
-            let msg = match &n.detail {
-                Some(d) => format!("{} {d}", n.text),
-                None => n.text.clone(),
-            };
-            card = card.child(widgets::notice_line("audio-notice", tok, icon, msg, Role::Status, cx));
+        if let Some(t) = &p.transfer {
+            card = card.child(transfer_status("transfer", t, id, cx));
         }
         card.child(actions.test_support()).test_support().into_any_element()
     }
@@ -181,10 +183,10 @@ impl CallsView {
     fn row(&self, r: &CallRowPresentation, c: &CallInfo, idx: usize, cx: &mut Context<Self>) -> AnyElement {
         let m = self.model.read(cx);
         let now = m.now();
-        let name = sanitize(&r.remote_name, 120);
+        let name = r.remote_name.clone();
         let id = r.id;
-        let mut actions = div().flex().flex_row().gap(px(space::S1));
-        for a in r.actions.iter().copied().filter(|a| *a != CallRowAction::Transfer) {
+        let mut actions = div().flex().flex_row().flex_wrap().justify_end().gap(px(space::S1));
+        for a in r.actions.iter().copied() {
             let (label, aria) = match a {
                 CallRowAction::Answer => ("Answer", format!("Answer call from {name}")),
                 CallRowAction::Decline => ("Decline", format!("Decline call from {name}")),
@@ -192,17 +194,21 @@ impl CallsView {
                 CallRowAction::Hold => ("Hold", format!("Hold call with {name}")),
                 CallRowAction::HangUp => ("Hang up", format!("Hang up call with {name}")),
                 CallRowAction::Dismiss => ("Dismiss", "Dismiss".to_string()),
-                CallRowAction::Transfer => unreachable!(),
+                CallRowAction::Transfer => ("Transfer\u{2026}", format!("Transfer call with {name}")),
             };
-            let bid = format!("row-{idx}-{}", label.to_lowercase().replace(' ', "-"));
+            let bid = format!("row-{idx}-{}", label.trim_end_matches('\u{2026}').to_lowercase().replace(' ', "-"));
+            let n = name.clone();
             let mut b = Button::new(ElementId::Name(bid.into())).label(label).xsmall().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| match a {
                 CallRowAction::Answer => intents::submit(cx, move |s| { let _ = s.answer(id); }),
                 CallRowAction::Decline | CallRowAction::HangUp => intents::submit(cx, move |s| { let _ = s.hang_up(id); }),
                 CallRowAction::SwitchTo => intents::submit(cx, move |s| { let _ = s.switch_to(id); }),
                 CallRowAction::Hold => intents::submit(cx, move |s| { let _ = s.hold(id); }),
                 CallRowAction::Dismiss => intents::submit(cx, move |s| s.dismiss_call(id)),
-                CallRowAction::Transfer => {}
+                CallRowAction::Transfer => cx.emit(CallsEvent::Transfer { call: id, name: n.clone() }),
             }));
+            if a == CallRowAction::Transfer {
+                b = b.disabled(!r.transfer_enabled);
+            }
             b = match a {
                 CallRowAction::HangUp | CallRowAction::Decline => b.danger(),
                 CallRowAction::Answer => b.success(),
@@ -219,7 +225,7 @@ impl CallsView {
             .child(div().flex_1().min_w_0().child(text(typography::BODY, name.clone()).overflow_hidden().text_ellipsis()))
             .child(state_pill(ElementId::Name(format!("row-{idx}-state").into()), &r.state, cx));
         if r.shows_duration {
-            if let Some(d) = view_model::duration_text(c, now) {
+            if let Some(d) = call_duration_text(c, now) {
                 top = top.child(caption(d, cx));
             }
         }
@@ -236,6 +242,7 @@ impl CallsView {
             .border_1()
             .border_color(if c.state == dringg_app_core::domain::CallState::Incoming { tokens(color::STATE_INCOMING, cx) } else { cx.theme().border })
             .child(top)
+            .children(r.transfer.as_ref().map(|t| transfer_status(format!("row-{idx}-transfer"), t, id, cx)))
             .child(div().flex().flex_row().justify_end().child(actions))
             .test_support()
             .into_any_element()
@@ -265,6 +272,9 @@ impl Render for CallsView {
         }
         let expanded = call_list::expanded_call_id(&s);
         let mut col = div().id("calls-view").flex().flex_col().gap(px(space::S2)).p(px(space::S3));
+        if let Some(n) = AudioNotice::make(&s) {
+            col = col.child(audio_notice(&n, cx));
+        }
         if let Some(h) = call_list::nothing_on_speaker_hint(&s) {
             col = col.child(widgets::notice_line("speaker-hint", color::TEXT_SECONDARY, IconName::VolumeX, h, Role::Status, cx));
         }
@@ -277,4 +287,48 @@ impl Render for CallsView {
         }
         col.into_any_element()
     }
+}
+
+/// "Connecting audio…" / "Audio could not be started: …" (role Status): shown by the caller only while a call is live.
+fn audio_notice(n: &AudioNotice, cx: &App) -> AnyElement {
+    let (tok, icon) = match n.kind {
+        AudioNoticeKind::Connecting => (color::TEXT_SECONDARY, IconName::LoaderCircle),
+        AudioNoticeKind::Failed => (color::STATE_ERROR, IconName::TriangleAlert),
+    };
+    let mut col = div().flex().flex_col().gap(px(space::S1)).child(widgets::notice_line("audio-notice", tok, icon, n.text.clone(), Role::Status, cx));
+    if let Some(d) = &n.detail {
+        col = col.child(widgets::status_line("audio-notice-detail", d.clone(), caption(d.clone(), cx)));
+    }
+    col.into_any_element()
+}
+
+/// Blind-transfer progress or outcome of a call: in progress / transferred / "Transfer failed (status reason)" /
+/// "Transfer outcome unknown" (neutral, never an error). Failures and unknown outcomes can be dismissed; a failure can
+/// simply be retried with Transfer… again.
+fn transfer_status(prefix: impl Into<SharedString>, t: &TransferPresentation, call: CallId, cx: &App) -> AnyElement {
+    let prefix: SharedString = prefix.into();
+    let (tok, icon, role) = match t.kind {
+        TransferKind::InProgress => (color::TEXT_SECONDARY, IconName::LoaderCircle, Role::Status),
+        TransferKind::Succeeded => (color::STATE_OK, IconName::CircleCheck, Role::Status),
+        TransferKind::Failed => (color::STATE_ERROR, IconName::TriangleAlert, Role::Alert),
+        TransferKind::OutcomeUnknown => (color::TEXT_SECONDARY, IconName::CircleQuestionMark, Role::Status),
+    };
+    let mut line = div().flex().flex_row().items_start().justify_between().gap(px(space::S2)).child(
+        div().flex_1().min_w_0().child(widgets::notice_line(ElementId::Name(format!("{prefix}-status").into()), tok, icon, t.text.clone(), role, cx)),
+    );
+    if t.is_dismissible() {
+        line = line.child(
+            Button::new(ElementId::Name(format!("{prefix}-dismiss").into()))
+                .label("Dismiss")
+                .ghost()
+                .xsmall()
+                .accessibility_label("Dismiss transfer message")
+                .on_click(move |_, _, cx| intents::submit(cx, move |s| s.dismiss_transfer_message(call))),
+        );
+    }
+    let mut col = div().flex().flex_col().gap(px(space::S1)).child(line);
+    if let Some(d) = &t.detail {
+        col = col.child(widgets::status_line(ElementId::Name(format!("{prefix}-detail").into()), d.clone(), caption(d.clone(), cx)));
+    }
+    col.into_any_element()
 }

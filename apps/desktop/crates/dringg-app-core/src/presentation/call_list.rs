@@ -2,7 +2,8 @@
 //! transfer, transfer to another call and conference/merge do not exist. Ported from `CallListPresentation.swift`.
 
 use super::state_view::{call_presentation, Icon, StateIcon, StatePresentation};
-use super::text::remote_party_name;
+use super::call_card::REMOTE_NAME_LIMIT;
+use super::text::{remote_party_name, sanitize};
 use super::transfer::TransferPresentation;
 use crate::design::color;
 use crate::domain::*;
@@ -22,6 +23,7 @@ pub enum CallRowAction {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CallRowPresentation {
     pub id: CallId,
+    /// Sanitised, like `CallCardPresentation::remote_name`.
     pub remote_name: String,
     pub state: StatePresentation,
     pub shows_duration: bool,
@@ -53,7 +55,7 @@ pub fn rows(s: &AppState) -> Vec<CallRowPresentation> {
             };
             CallRowPresentation {
                 id: c.id,
-                remote_name: remote_party_name(&c.remote_uri),
+                remote_name: sanitize(&remote_party_name(&c.remote_uri), REMOTE_NAME_LIMIT),
                 state: state_for(c, s.audio_focus),
                 shows_duration: shows_duration(c),
                 prominent,
@@ -340,5 +342,19 @@ mod tests {
         assert_eq!(nothing_on_speaker_hint(&AppState::new()), None);
         let u = fold(&[cs(A, Unknown(9), CallDirection::Unknown(3), 0)]);
         assert!(rows(&u)[0].actions.is_empty());
+    }
+
+    #[test]
+    fn remote_name_of_a_row_is_sanitised() {
+        let s = fold(&[Event::CallState {
+            call: A,
+            account: AccountId(1),
+            state: CallState::Active,
+            direction: CallDirection::Outgoing,
+            remote_uri: "\"Bo\u{202E}b\u{7}\" <sip:2@pbx>".into(),
+            sip_status: 0,
+            reason: String::new(),
+        }]);
+        assert_eq!(rows(&s)[0].remote_name, "Bob");
     }
 }

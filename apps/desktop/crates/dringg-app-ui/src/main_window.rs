@@ -1,13 +1,16 @@
-//! The compact main window (spec amendment 2026-11-14): account status area, incoming-call banner, Dial / Calls
-//! content, bottom navigation (Dial, Calls, trailing Settings button), status bar. History is a later task: no tab.
+//! The compact main window (spec amendment 2026-11-14): account status area, incoming-call banner, Dial / Calls /
+//! History content, bottom navigation (Dial, Calls, History, trailing Settings button), status bar. The blind-transfer
+//! sheet replaces the content area while it is open.
 //!
-//! Thin view: renders `view_model` / `presentation` models from `AppModel::state`, forwards clicks to intents.
+//! Thin view: renders `presentation` models from `AppModel::state`, forwards clicks to intents.
 
 use crate::app::{self, intents, AppModel};
 use crate::calls::{CallsEvent, CallsView};
 use crate::dial::{DialEvent, DialView};
+use crate::history::{HistoryEvent, HistoryView};
 use crate::theme::tokens;
-use crate::view_model::{self, IncomingBanner};
+use crate::transfer::{TransferEvent, TransferSheet};
+use dringg_app_core::presentation::app_status::{self, IncomingBanner};
 use crate::widgets::{self, caption, probed, state_pill, text, IconName};
 use dringg_app_core::design::{color, size, space, typography};
 use dringg_app_core::domain::CallId;
@@ -24,10 +27,15 @@ pub struct MainWindow {
     pub nav: Navigation,
     pub dial: Entity<DialView>,
     pub calls: Entity<CallsView>,
+    pub history: Entity<HistoryView>,
+    /// The open blind-transfer sheet and what had focus before it opened.
+    pub transfer: Option<Entity<TransferSheet>>,
+    transfer_sub: Option<Subscription>,
+    transfer_return_focus: Option<FocusHandle>,
     focus: FocusHandle,
     banner_focus: FocusHandle,
     banner_call: Option<CallId>,
-    tab_focus: [FocusHandle; 2],
+    tab_focus: [FocusHandle; 3],
     /// Painted-frame facts for drivers (a click hits the last painted frame).
     pub renders: u64,
     _subs: Vec<Subscription>,
@@ -38,6 +46,7 @@ impl MainWindow {
         let model = cx.global::<app::DringgApp>().model.clone();
         let dial = cx.new(|cx| DialView::new(window, cx));
         let calls = cx.new(CallsView::new);
+        let history = cx.new(HistoryView::new);
         let mut subs = vec![
             cx.observe_in(&model, window, |this: &mut Self, _, window, cx| this.model_changed(window, cx)),
             cx.subscribe_in(&dial, window, |this: &mut Self, _, e: &DialEvent, window, cx| match e {
@@ -45,18 +54,37 @@ impl MainWindow {
             }),
             cx.subscribe_in(&calls, window, |this: &mut Self, _, e: &CallsEvent, window, cx| match e {
                 CallsEvent::ShowKeypad => this.show_tab(AppTab::Dial, window, cx),
+                CallsEvent::Transfer { call, name } => this.open_transfer(*call, name, window, cx),
+            }),
+            cx.subscribe_in(&history, window, |this: &mut Self, _, e: &HistoryEvent, window, cx| match e {
+                HistoryEvent::CallPlaced => this.show_tab(AppTab::Calls, window, cx),
             }),
         ];
         subs.push(crate::theme::follow_system(window, cx, |cx| cx.global::<app::DringgApp>().prefs.appearance()));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        MainWindow { model, nav: Navigation::default(), dial, calls, focus, banner_focus: cx.focus_handle().tab_stop(true), banner_call: None, tab_focus: [cx.focus_handle(), cx.focus_handle()], renders: 0, _subs: subs }
+        MainWindow {
+            model,
+            nav: Navigation::default(),
+            dial,
+            calls,
+            history,
+            transfer: None,
+            transfer_sub: None,
+            transfer_return_focus: None,
+            focus,
+            banner_focus: cx.focus_handle().tab_stop(true),
+            banner_call: None,
+            tab_focus: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
+            renders: 0,
+            _subs: subs,
+        }
     }
 
     fn model_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Spec 7: when an incoming call appears, focus goes to the banner container (a stray key cannot answer;
         // Answer is one Tab away).
-        let banner = view_model::incoming_banner(&self.model.read(cx).state).map(|b| b.call);
+        let banner = app_status::incoming_banner(&self.model.read(cx).state).map(|b| b.call);
         if banner.is_some() && banner != self.banner_call {
             self.banner_focus.focus(window, cx);
         }
@@ -65,18 +93,56 @@ impl MainWindow {
     }
 
     pub fn show_tab(&mut self, tab: AppTab, window: &mut Window, cx: &mut Context<Self>) {
-        if tab == AppTab::History {
-            return; // later task: no History tab yet
-        }
+        self.close_transfer(false, window, cx);
         self.nav.tab = tab;
         // The previous content (and whatever had focus in it) goes away: focus the selected tab, so keyboard users
         // keep their place and window shortcuts keep a dispatch path.
-        let ix = if tab == AppTab::Calls { 1 } else { 0 };
+        let ix = match tab {
+            AppTab::Dial => 0,
+            AppTab::Calls => 1,
+            AppTab::History => 2,
+        };
         self.tab_focus[ix].focus(window, cx);
         if tab == AppTab::Calls {
             intents::submit(cx, |s| s.clear_missed_calls());
         }
         cx.notify();
+    }
+
+    /// Opens the blind-transfer sheet for `call` (one at a time); the focus goes to its destination field.
+    pub fn open_transfer(&mut self, call: CallId, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.transfer.is_some() {
+            return;
+        }
+        self.transfer_return_focus = window.focused(cx);
+        let sheet = cx.new(|cx| TransferSheet::new(call, name, window, cx));
+        self.transfer_sub = Some(cx.subscribe_in(&sheet, window, |this: &mut Self, _, e: &TransferEvent, window, cx| match e {
+            TransferEvent::Closed => this.close_transfer(true, window, cx),
+        }));
+        self.transfer = Some(sheet);
+        cx.notify();
+    }
+
+    /// Closes the transfer sheet; `restore` gives the focus back to what had it before.
+    pub fn close_transfer(&mut self, restore: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.transfer.take().is_none() {
+            return;
+        }
+        self.transfer_sub = None;
+        match self.transfer_return_focus.take() {
+            Some(f) if restore => f.focus(window, cx),
+            _ => self.focus.focus(window, cx),
+        }
+        cx.notify();
+    }
+
+    /// Escape: the transfer sheet, else the clear-history confirmation.
+    fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.transfer.is_some() {
+            self.close_transfer(true, window, cx);
+        } else {
+            self.history.update(cx, |h, cx| h.cancel_confirm(cx));
+        }
     }
 
     pub fn focus_dial_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -87,6 +153,9 @@ impl MainWindow {
 
     /// Digits, * and # typed while no text field has focus: tones to the call on the speaker, else into the dial field.
     fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.transfer.is_some() {
+            return; // the transfer sheet's field takes the typing; tones go to calls only from the pad
+        }
         let k = &e.keystroke;
         if k.modifiers.alt || k.modifiers.control || k.modifiers.platform {
             return;
@@ -106,7 +175,7 @@ impl MainWindow {
 
     fn header(&self, window: &Window, cx: &App) -> AnyElement {
         let s = &self.model.read(cx).state;
-        let statuses = view_model::account_statuses(s);
+        let statuses = app_status::account_statuses(s);
         let mut col = div()
             .id("account-status")
             .role(Role::Group)
@@ -221,7 +290,7 @@ impl MainWindow {
     }
 
     fn nav_bar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let calls_title = view_model::calls_tab_title(&self.model.read(cx).state);
+        let calls_title = app_status::calls_tab_title(&self.model.read(cx).state);
         let view = cx.entity().downgrade();
         let tab_button = |tab: AppTab, title: String, id: &'static str, focus: &FocusHandle| {
             let selected = self.nav.tab == tab;
@@ -235,6 +304,7 @@ impl MainWindow {
         };
         let dial_tab = tab_button(AppTab::Dial, AppTab::Dial.title().into(), "tab-dial", &self.tab_focus[0]);
         let calls_tab = tab_button(AppTab::Calls, calls_title, "tab-calls", &self.tab_focus[1]);
+        let history_tab = tab_button(AppTab::History, AppTab::History.title().into(), "tab-history", &self.tab_focus[2]);
         let settings = Button::new("open-settings")
             .icon(IconName::Settings)
             .ghost()
@@ -264,6 +334,7 @@ impl MainWindow {
                     .gap(px(space::S1))
                     .child(probed("tab-dial", dial_tab, window, cx))
                     .child(probed("tab-calls", calls_tab, window, cx))
+                    .child(probed("tab-history", history_tab, window, cx))
                     .test_support(),
             )
             .child(div().flex_1())
@@ -274,7 +345,7 @@ impl MainWindow {
 
     fn status_bar(&self, cx: &App) -> AnyElement {
         let m = self.model.read(cx);
-        let p = view_model::engine_status(&m.state.engine);
+        let p = app_status::engine_status(&m.state.engine);
         let mut bar = div()
             .flex()
             .flex_col()
@@ -316,11 +387,17 @@ impl MainWindow {
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
-        let banner = view_model::incoming_banner(&self.model.read(cx).state);
-        let content: AnyElement = match self.nav.tab {
-            AppTab::Calls => self.calls.clone().into_any_element(),
-            _ => self.dial.clone().into_any_element(),
+        let banner = app_status::incoming_banner(&self.model.read(cx).state);
+        // The history list scrolls by itself (paging on scroll); the other tabs scroll as a whole.
+        let own_scroll = self.nav.tab == AppTab::History && self.transfer.is_none();
+        let content: AnyElement = match (&self.transfer, self.nav.tab) {
+            (Some(sheet), _) => sheet.clone().into_any_element(),
+            (None, AppTab::Calls) => self.calls.clone().into_any_element(),
+            (None, AppTab::History) => self.history.clone().into_any_element(),
+            (None, AppTab::Dial) => self.dial.clone().into_any_element(),
         };
+        let content_box = div().id("main-content").flex_1().min_h_0();
+        let content_box = if own_scroll { content_box.overflow_hidden() } else { content_box.overflow_y_scroll() };
         div()
             .id("main-window")
             .key_context(KEY_CONTEXT)
@@ -328,6 +405,8 @@ impl Render for MainWindow {
             .on_key_down(cx.listener(Self::key_down))
             .on_action(cx.listener(|this, _: &app::ShowDial, window, cx| this.show_tab(AppTab::Dial, window, cx)))
             .on_action(cx.listener(|this, _: &app::ShowCalls, window, cx| this.show_tab(AppTab::Calls, window, cx)))
+            .on_action(cx.listener(|this, _: &app::ShowHistory, window, cx| this.show_tab(AppTab::History, window, cx)))
+            .on_action(cx.listener(|this, _: &app::CloseSheet, window, cx| this.close_sheet(window, cx)))
             .on_action(cx.listener(|this, _: &app::FocusDialField, window, cx| this.focus_dial_field(window, cx)))
             .size_full()
             .flex()
@@ -338,7 +417,7 @@ impl Render for MainWindow {
             .child(self.header(window, cx))
             .children(self.error_banner(cx))
             .children(banner.map(|b| self.banner(&b, window, cx)))
-            .child(div().id("main-content").flex_1().min_h_0().overflow_y_scroll().child(content))
+            .child(content_box.child(content))
             .child(self.nav_bar(window, cx))
             .child(self.status_bar(cx))
     }

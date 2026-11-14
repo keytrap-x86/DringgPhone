@@ -19,7 +19,7 @@ pub use calls::NotificationRoute;
 pub use dial_pad::{DialPadModel, PadMode, TransferSheetModel};
 pub use history_model::{account_for_call_back, HistoryModel};
 pub use network::{NetworkCoordinator, PathChangePolicy};
-pub use store::{Meta, Store, StoreConfig, Subscriber};
+pub use store::{account_title_in, Meta, Store, StoreConfig, Subscriber};
 
 use crate::domain::PresentableError;
 

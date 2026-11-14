@@ -2,7 +2,7 @@
 //! `CallCardPresentation.swift`.
 
 use super::state_view::{call_presentation, StatePresentation};
-use super::text::remote_party_name;
+use super::text::{remote_party_name, sanitize};
 use super::transfer::{TransferKind, TransferPresentation};
 use crate::domain::*;
 
@@ -27,6 +27,7 @@ pub enum Security {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CallCardPresentation {
+    /// Sanitised (control/bidi characters removed, at most `REMOTE_NAME_LIMIT` characters).
     pub remote_name: String,
     pub remote_uri: String,
     pub account_title: Option<String>,
@@ -46,6 +47,9 @@ pub struct CallCardPresentation {
     /// `None` = stays until dismissed (failures, missed calls and unread transfer messages are never hidden by a timer).
     pub auto_dismiss_after_secs: Option<f64>,
 }
+
+/// Longest remote name a call card or row shows.
+pub const REMOTE_NAME_LIMIT: usize = 120;
 
 impl CallCardPresentation {
     pub const ENDED_COLLAPSE_SECONDS: f64 = 3.0;
@@ -95,7 +99,7 @@ impl CallCardPresentation {
         let codec = (show_codec && !c.codec.is_empty()).then(|| c.codec.clone());
         let transfer_enabled = actions.contains(&Transfer) && TransferPresentation::can_start(c.transfer.as_ref());
         CallCardPresentation {
-            remote_name: remote_party_name(&c.remote_uri),
+            remote_name: sanitize(&remote_party_name(&c.remote_uri), REMOTE_NAME_LIMIT),
             remote_uri: c.remote_uri.clone(),
             account_title,
             state: st,
@@ -194,6 +198,16 @@ pub(crate) mod tests {
         }
         assert!(p(&call(CallState::Idle)).actions.is_empty());
         assert!(p(&call(CallState::Unknown(7))).actions.is_empty());
+    }
+
+    #[test]
+    fn remote_name_is_sanitised_and_limited() {
+        let hostile = CallInfo { remote_uri: format!("\"Al\u{202E}ice\u{7}\n{}\" <sip:1@pbx>", "x".repeat(300)), ..call(CallState::Active) };
+        let n = p(&hostile).remote_name;
+        assert!(n.starts_with("Alice "), "{n:?}");
+        assert!(!n.chars().any(|c| c == '\u{202E}' || c == '\u{7}' || c == '\n'));
+        assert!(n.chars().count() <= REMOTE_NAME_LIMIT + 1);
+        assert_eq!(p(&call(CallState::Active)).remote_name, "600@pbx", "ordinary URIs are unchanged");
     }
 
     // From testSecurityIndicatorNeverImpliesSecurityWithoutSRTP.

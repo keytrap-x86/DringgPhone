@@ -17,7 +17,7 @@ gpui_kit::assets::icon_assets!(
     [
         Phone, PhoneOff, PhoneIncoming, PhoneOutgoing, PhoneForwarded, PhoneCall, CircleCheck, TriangleAlert,
         CircleQuestionMark, WifiOff, Pause, MicOff, Mic, VolumeX, Lock, LockOpen, LoaderCircle, Settings, Delete, Grid3x3,
-        Plus
+        Plus, PhoneMissed, Copy, Trash
     ]
 );
 
@@ -222,7 +222,8 @@ pub fn notice_line(id: impl Into<ElementId>, token: ColorToken, icon: IconName, 
         .gap(px(space::S1))
         .items_start()
         .child(Icon::from(icon).size(px(14.)).text_color(c).mt(px(3.)))
-        .child(text(typography::CAPTION, msg).text_color(c))
+        .child(text(typography::CAPTION, msg).text_color(c).flex_1().min_w_0())
+        .min_w_0()
         .test_support()
 }
 

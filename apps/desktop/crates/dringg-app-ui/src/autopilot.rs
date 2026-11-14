@@ -4,7 +4,7 @@
 //! typed with `Window::dispatch_keystroke` into the focused input. A hidden window gets no frames from the platform, so
 //! one unpresented frame is drawn before clicking (trial finding: a click hits the last painted frame).
 //!
-//! Script: Add account… (main window) -> Settings ▸ Accounts -> Add account… -> user, server, password, SRTP Mandatory,
+//! Script: Add account… (main window) -> Settings ▸ Accounts, form open -> user, server, password, SRTP Mandatory,
 //! opt-in -> Save -> wait Registered -> type destination -> Call -> wait Active + media + SRTP -> RTP counters ->
 //! Hang up -> Ended -> Delete… -> Delete (removes the saved account and its credential item) -> Quit.
 //! The password comes from the environment and is never printed.
@@ -121,9 +121,7 @@ pub async fn run(script: Script, cx: &mut AsyncApp) -> bool {
         return false;
     };
     frame(cx).await;
-    if !click(cx, settings, "accounts-add", started) {
-        return false;
-    }
+    // "Add account…" on the Dial tab opens Settings with the (empty) account form already open.
     frame(cx).await;
     for (field, value, secret) in [("field-username", script.user.as_str(), false), ("field-domain", script.server.as_str(), false), ("field-password", script.password.as_str(), true)] {
         if !click(cx, settings, field, started) {
@@ -145,7 +143,7 @@ pub async fn run(script: Script, cx: &mut AsyncApp) -> bool {
         return false;
     }
     let registered = until(cx, Duration::from_secs(6), &model, |s| !s.dialable_profiles().is_empty()).await;
-    let pill = model.read_with(cx, |m, _| crate::view_model::account_statuses(&m.state).first().map(|a| a.pill.text.clone()));
+    let pill = model.read_with(cx, |m, _| dringg_app_core::presentation::app_status::account_statuses(&m.state).first().map(|a| a.pill.text.clone()));
     log(started, &format!("registered={registered} pill={pill:?}"));
     if !registered {
         return false;

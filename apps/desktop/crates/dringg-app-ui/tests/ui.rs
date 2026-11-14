@@ -142,10 +142,12 @@ fn launch_shows_empty_state_and_add_account_opens_settings_on_accounts(cx: &mut 
     let h = launch(cx);
     assert_eq!(label(cx, h.main, "add-account"), "Add account");
     assert_eq!(label(cx, h.main, "engine-status"), "Engine ready");
-    assert!(!exists(cx, h.main, "tab-history"), "no History tab before the History task");
+    assert_eq!(label(cx, h.main, "tab-history"), "History");
     click(cx, h.main, "add-account");
     assert!(settings_window(cx).is_some());
     assert_eq!(settings_pane(cx), Some(SettingsPane::Accounts));
+    let sw = settings_window(cx).unwrap();
+    assert!(exists(cx, sw, "account-form"), "Add account… opens the empty form right away");
     assert_eq!(h.rig.prefs.get_string(&h.rig.store.identity().pref_key("settingsPane")).as_deref(), Some("accounts"), "remembered");
 }
 
@@ -177,7 +179,6 @@ fn account_form_validates_tls_and_srtp_and_saves_password_only_to_the_secret_sto
     let h = launch_with(cx, rig);
     click(cx, h.main, "add-account");
     let s = settings_window(cx).unwrap();
-    click(cx, s, "accounts-add");
     // Save with nothing: inline problems from the core form rules.
     click(cx, s, "form-save");
     assert_eq!(label(cx, s, "field-username-problem"), "Enter the user name.");
@@ -291,7 +292,7 @@ fn calls_tab_card_follows_states_incl_media_before_active_and_buttons_call_inten
     assert_eq!(label(cx, h.main, "card-security"), "Encrypted (SRTP)");
     assert_eq!(label(cx, h.main, "card-duration"), "Duration 00:00");
     assert_eq!(label(cx, h.main, "tab-calls"), "Calls (1)");
-    assert!(!exists(cx, h.main, "card-transfer"), "no Transfer button in this slice");
+    assert_eq!(label(cx, h.main, "card-transfer"), "Transfer call with 600@pbx.example");
     // The duration ticks with the 1 s ticker (no busy redraw: one timer).
     h.rig.clock.advance_secs(5);
     cx.executor().advance_clock(std::time::Duration::from_secs(1));
@@ -458,9 +459,9 @@ fn tab_order_names_and_shortcuts(cx: &mut TestAppContext) {
         // skipped, so enter a number first.)
         window.click("dial-field", cx);
         let mut order = vec!["dial-field"];
-        for _ in 0..17 {
+        for _ in 0..18 {
             window.press("tab", cx);
-            for id in ["dial-backspace", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9", "key-star", "key-0", "key-pound", "call", "tab-dial", "tab-calls", "open-settings"] {
+            for id in ["dial-backspace", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9", "key-star", "key-0", "key-pound", "call", "tab-dial", "tab-calls", "tab-history", "open-settings"] {
                 if window.find(id).focused() == Some(true) {
                     order.push(id);
                 }
@@ -468,7 +469,7 @@ fn tab_order_names_and_shortcuts(cx: &mut TestAppContext) {
         }
         assert_eq!(
             order,
-            vec!["dial-field", "dial-backspace", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9", "key-star", "key-0", "key-pound", "call", "tab-dial", "tab-calls", "open-settings"]
+            vec!["dial-field", "dial-backspace", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9", "key-star", "key-0", "key-pound", "call", "tab-dial", "tab-calls", "tab-history", "open-settings"]
         );
         // Enter on a focused pad key activates it.
         window.click("dial-field", cx);
@@ -483,6 +484,9 @@ fn tab_order_names_and_shortcuts(cx: &mut TestAppContext) {
     cx.update_window(h.main, |_, window, cx| window.press("secondary-2", cx)).unwrap();
     cx.run_until_parked();
     assert_eq!(tab(&h, cx), AppTab::Calls);
+    cx.update_window(h.main, |_, window, cx| window.press("secondary-3", cx)).unwrap();
+    cx.run_until_parked();
+    assert_eq!(tab(&h, cx), AppTab::History, "Mod+3");
     cx.update_window(h.main, |_, window, cx| window.press("secondary-1", cx)).unwrap();
     cx.run_until_parked();
     assert_eq!(tab(&h, cx), AppTab::Dial);
@@ -511,4 +515,465 @@ fn escape_closes_the_account_form_and_delete_needs_confirmation(cx: &mut TestApp
     click(cx, s, "confirm-delete");
     assert!(h.rig.store.state().profiles.is_empty());
     assert!(!h.rig.secrets.contains(id), "the credential item is deleted with the account");
+}
+
+// ---- History tab ----
+
+const NOW: i64 = 1_600_100_000; // 2020-09-14 16:13:20 UTC
+
+fn hentry(id: i64, uri: &str) -> HistoryEntry {
+    HistoryEntry {
+        id,
+        direction: CallDirection::Outgoing,
+        answered: true,
+        missed: false,
+        srtp: false,
+        end_sip_status: 200,
+        started_at: Some(Timestamp::from_secs(NOW - 10_000)),
+        answered_at: Some(Timestamp::from_secs(NOW - 10_000)),
+        ended_at: Some(Timestamp::from_secs(NOW - 9_925)),
+        duration_secs: 75.0,
+        remote_uri: uri.into(),
+        remote_display: String::new(),
+        account_uuid: None,
+        account_label: "1003@pbx.example".into(),
+        end_reason: String::new(),
+        codec: String::new(),
+    }
+}
+
+fn history_rig(rows: Vec<HistoryEntry>) -> Rig {
+    let rig = Rig::new();
+    rig.clock.set(Timestamp::from_secs(NOW));
+    rig.engine.set_history(rows);
+    rig
+}
+
+fn three_rows() -> Vec<HistoryEntry> {
+    let missed = HistoryEntry {
+        direction: CallDirection::Incoming,
+        answered: false,
+        missed: true,
+        end_sip_status: 487,
+        remote_display: "Al\u{202E}ice\u{7}".into(),
+        duration_secs: 0.0,
+        ..hentry(3, "sip:200@pbx.example")
+    };
+    let answered = HistoryEntry { srtp: true, ..hentry(2, "sip:600@pbx.example") };
+    let busy = HistoryEntry {
+        answered: false,
+        end_sip_status: 486,
+        end_reason: "Busy Here".into(),
+        started_at: Some(Timestamp::from_secs(NOW - 100_000)),
+        duration_secs: 0.0,
+        ..hentry(1, "sip:601@pbx.example")
+    };
+    vec![missed, answered, busy]
+}
+
+fn press(cx: &mut TestAppContext, w: AnyWindowHandle, key: &'static str) {
+    cx.update_window(w, |_, window, cx| {
+        window.render_frame(cx);
+        window.press(key, cx)
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+fn focused(cx: &mut TestAppContext, w: AnyWindowHandle, id: &'static str) -> bool {
+    cx.update_window(w, |_, window, cx| {
+        window.render_frame(cx);
+        window.try_find(id).and_then(|e| e.focused()).unwrap_or(false)
+    })
+    .unwrap()
+}
+
+fn disabled(cx: &mut TestAppContext, w: AnyWindowHandle, id: &'static str) -> bool {
+    cx.update_window(w, |_, window, cx| {
+        window.render_frame(cx);
+        window.find(id).disabled().unwrap_or(false)
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn history_rows_render_from_entries_sanitised_with_relative_time(cx: &mut TestAppContext) {
+    let h = launch_with(cx, history_rig(three_rows()));
+    cx.update_window(h.main, |_, window, cx| window.press("secondary-3", cx)).unwrap();
+    cx.run_until_parked();
+    assert_eq!(tab(&h, cx), AppTab::History, "Mod+3 selects History");
+    assert_eq!(label(cx, h.main, "history-row-0"), "Missed, Alice, account 1003@pbx.example, Today at 13:26");
+    assert_eq!(label(cx, h.main, "history-row-1"), "Outgoing, 600@pbx.example, account 1003@pbx.example, Today at 13:26, duration 01:15, encrypted");
+    assert_eq!(label(cx, h.main, "history-row-2"), "Outgoing, 601@pbx.example, Not connected (486 Busy Here), account 1003@pbx.example, Yesterday at 12:26");
+    assert!(!exists(cx, h.main, "history-row-3"));
+    assert!(exists(cx, h.main, "history-1-lock") && !exists(cx, h.main, "history-0-lock"), "the lock only for SRTP entries");
+    cx.update_window(h.main, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("history-list").role(), Some(Role::List));
+        assert_eq!(window.find("history-row-0").role(), Some(Role::ListItem));
+        assert_eq!(window.find("tab-history").role(), Some(Role::Tab));
+        assert_eq!(window.find("tab-history").selected(), Some(true));
+        assert_eq!(window.find("history-0-callback").label(), Some("Call back Alice"));
+        assert_eq!(window.find("history-0-copy").label(), Some("Copy number of Alice"));
+        assert_eq!(window.find("history-0-delete").label(), Some("Delete call with Alice from history"));
+        assert_eq!(window.find("history-clear").label(), Some("Clear call history"));
+        let all = window.find_all("history-row-0");
+        assert_eq!(all.len(), 1);
+    })
+    .unwrap();
+    assert!(h.rig.engine.db_calls().contains(&"history:0:50".to_string()), "paged through the core's history model");
+}
+
+#[gpui_kit::test]
+fn history_pages_load_on_scroll_and_when_keyboard_focus_reaches_the_end(cx: &mut TestAppContext) {
+    let rows: Vec<HistoryEntry> = (1..=130).rev().map(|i| hentry(i, "sip:600@pbx.example")).collect();
+    let h = launch_with(cx, history_rig(rows));
+    click(cx, h.main, "tab-history");
+    assert!(exists(cx, h.main, "history-row-49") && !exists(cx, h.main, "history-row-50"), "one page of 50");
+    assert!(label(cx, h.main, "history-load-more").contains("50 of 130"), "the button is the fallback for paging");
+    assert_eq!(h.rig.engine.db_calls().iter().filter(|c| c.starts_with("history:")).count(), 1);
+    // Keyboard: End moves the focus to the last loaded row, which loads the next page.
+    click(cx, h.main, "history-row-0");
+    press(cx, h.main, "end");
+    assert!(focused(cx, h.main, "history-row-49"));
+    assert!(h.rig.engine.db_calls().contains(&"history:50:50".to_string()), "{:?}", h.rig.engine.db_calls());
+    assert!(exists(cx, h.main, "history-row-99") && !exists(cx, h.main, "history-row-100"));
+    // Scrolling to the end loads the next page too.
+    cx.update_window(h.main, |_, window, cx| {
+        window.render_frame(cx);
+        window.scroll("history-list", gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-100_000.))), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(h.rig.engine.db_calls().contains(&"history:100:50".to_string()), "{:?}", h.rig.engine.db_calls());
+    assert!(exists(cx, h.main, "history-row-129") && !exists(cx, h.main, "history-load-more"), "everything loaded: no more button");
+}
+
+#[gpui_kit::test]
+fn history_changed_event_reloads_the_list(cx: &mut TestAppContext) {
+    let h = launch_with(cx, history_rig(vec![hentry(1, "sip:600@pbx.example")]));
+    click(cx, h.main, "tab-history");
+    assert!(exists(cx, h.main, "history-row-0") && !exists(cx, h.main, "history-row-1"));
+    let before = h.rig.engine.db_calls().len();
+    h.rig.engine.set_history(vec![hentry(2, "sip:601@pbx.example"), hentry(1, "sip:600@pbx.example")]);
+    send(&h, cx, Event::HistoryChanged);
+    assert!(h.rig.engine.db_calls().len() > before, "re-read from the core");
+    assert!(label(cx, h.main, "history-row-0").starts_with("Outgoing, 601@pbx.example"));
+    assert!(exists(cx, h.main, "history-row-1"));
+}
+
+#[gpui_kit::test]
+fn call_back_uses_the_entry_account_and_shows_the_inline_error(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    add_account_via_ui(&h, cx, "1004", "pw"); // saved, never registered
+    let profiles = h.rig.store.state().profiles.clone();
+    let (reg_id, unreg_id) = (profiles[0].id(), profiles[1].id());
+    h.rig.clock.set(Timestamp::from_secs(NOW));
+    h.rig.engine.set_history(vec![
+        HistoryEntry { account_uuid: Some(unreg_id), ..hentry(2, "sip:601@pbx.example") },
+        HistoryEntry { account_uuid: Some(reg_id), ..hentry(1, "sip:600@pbx.example") },
+    ]);
+    send(&h, cx, Event::HistoryChanged);
+    click(cx, h.main, "tab-history");
+    // The entry's own account is not registered: inline error, nothing dialled, History stays.
+    click(cx, h.main, "history-0-callback");
+    assert!(label(cx, h.main, "history-error").contains("is not registered"), "{}", label(cx, h.main, "history-error"));
+    assert!(!h.rig.engine.calls().iter().any(|c| c.starts_with("makeCall")));
+    assert_eq!(tab(&h, cx), AppTab::History);
+    click(cx, h.main, "history-error-dismiss");
+    assert!(!exists(cx, h.main, "history-error"));
+    // Double-click on the row of the registered account: calls back on that account, then the Calls tab shows.
+    cx.update_window(h.main, |_, window, cx| {
+        window.render_frame(cx);
+        window.double_click("history-row-1", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let calls = h.rig.engine.calls();
+    assert!(calls.iter().any(|c| c.starts_with("makeCall:1:") && c.contains("600@pbx.example")), "{calls:?}");
+    assert_eq!(tab(&h, cx), AppTab::Calls);
+}
+
+#[gpui_kit::test]
+fn history_keyboard_rows_are_focusable_in_order_and_enter_calls_back(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    h.rig.clock.set(Timestamp::from_secs(NOW));
+    h.rig.engine.set_history(three_rows());
+    send(&h, cx, Event::HistoryChanged);
+    click(cx, h.main, "tab-history");
+    click(cx, h.main, "history-row-0");
+    assert!(focused(cx, h.main, "history-row-0"), "a click on a row focuses it");
+    // Tab order: the row, then its buttons, then the next row.
+    for id in ["history-0-callback", "history-0-copy", "history-0-delete", "history-row-1"] {
+        press(cx, h.main, "tab");
+        assert!(focused(cx, h.main, id), "Tab -> {id}");
+    }
+    // Arrow keys move between rows (rows built directly; gpui-component's List is not used).
+    press(cx, h.main, "down");
+    assert!(focused(cx, h.main, "history-row-2"), "Down from a row's button moves to the next row");
+    press(cx, h.main, "down");
+    assert!(focused(cx, h.main, "history-row-2"), "stays on the last row");
+    press(cx, h.main, "up");
+    assert!(focused(cx, h.main, "history-row-1"));
+    press(cx, h.main, "home");
+    assert!(focused(cx, h.main, "history-row-0"));
+    press(cx, h.main, "end");
+    assert!(focused(cx, h.main, "history-row-2"));
+    press(cx, h.main, "home");
+    // Enter on the focused row calls back (this entry has no account: the default registered one).
+    press(cx, h.main, "enter");
+    let calls = h.rig.engine.calls();
+    assert!(calls.iter().any(|c| c.starts_with("makeCall:1:") && c.contains("200@pbx.example")), "{calls:?}");
+    assert_eq!(tab(&h, cx), AppTab::Calls);
+}
+
+#[gpui_kit::test]
+fn copy_delete_and_clear_with_confirmation(cx: &mut TestAppContext) {
+    let h = launch_with(cx, history_rig(three_rows()));
+    click(cx, h.main, "tab-history");
+    click(cx, h.main, "history-1-copy");
+    assert_eq!(cx.update(|cx| cx.read_from_clipboard().and_then(|i| i.text())).as_deref(), Some("600@pbx.example"));
+    assert_eq!(label(cx, h.main, "history-notice"), "Number copied");
+    // Delete one row.
+    click(cx, h.main, "history-0-delete");
+    assert!(h.rig.engine.db_calls().contains(&"deleteHistoryEntry:3".to_string()));
+    assert!(label(cx, h.main, "history-row-0").starts_with("Outgoing, 600@pbx.example") && !exists(cx, h.main, "history-row-2"));
+    // Clear needs a confirmation; Cancel and Escape do nothing.
+    click(cx, h.main, "history-clear");
+    assert_eq!(cx.update_window(h.main, |_, w, cx| { w.render_frame(cx); w.find("history-clear-confirmation").role() }).unwrap(), Some(Role::AlertDialog));
+    assert!(!h.rig.engine.db_calls().contains(&"clearHistory".to_string()), "not cleared before confirming");
+    click(cx, h.main, "history-clear-cancel");
+    assert!(!exists(cx, h.main, "history-clear-confirmation"));
+    click(cx, h.main, "history-clear");
+    press(cx, h.main, "escape");
+    assert!(!exists(cx, h.main, "history-clear-confirmation") && !h.rig.engine.db_calls().contains(&"clearHistory".to_string()));
+    click(cx, h.main, "history-clear");
+    click(cx, h.main, "history-clear-confirm");
+    assert!(h.rig.engine.db_calls().contains(&"clearHistory".to_string()));
+    assert_eq!(label(cx, h.main, "history-empty"), "No calls yet. Calls you make and receive are listed here.");
+    assert!(disabled(cx, h.main, "history-clear"), "nothing to clear");
+}
+
+#[gpui_kit::test]
+fn history_empty_state(cx: &mut TestAppContext) {
+    let h = launch_with(cx, history_rig(vec![]));
+    click(cx, h.main, "tab-history");
+    assert_eq!(label(cx, h.main, "history-empty"), "No calls yet. Calls you make and receive are listed here.");
+}
+
+#[gpui_kit::test]
+fn history_says_calls_are_not_recorded_without_a_database(cx: &mut TestAppContext) {
+    let rig = Rig::unstarted();
+    rig.engine.set_persistence(PersistenceStatus::Disabled);
+    rig.store.start();
+    let h = launch_with(cx, rig);
+    click(cx, h.main, "tab-history");
+    assert_eq!(label(cx, h.main, "history-unavailable"), "Calls are not recorded. Call history is not recorded because no database is configured.");
+    assert!(!exists(cx, h.main, "history-row-0") && !exists(cx, h.main, "history-empty"));
+}
+
+// ---- Blind transfer ----
+
+fn xfer(state: TransferState, sip: i32, reason: &str) -> Event {
+    Event::CallTransfer { account: AccountId(1), call: CallId(10), state, sip_status: sip, reason: reason.into() }
+}
+
+fn ended(call: i32, uri: &str) -> Event {
+    Event::CallState { call: CallId(call), account: AccountId(1), state: CallState::Ended, direction: CallDirection::Outgoing, remote_uri: uri.into(), sip_status: 200, reason: "OK".into() }
+}
+
+fn role_of(cx: &mut TestAppContext, w: AnyWindowHandle, id: &'static str) -> Option<Role> {
+    cx.update_window(w, |_, window, cx| {
+        window.render_frame(cx);
+        window.find(id).role()
+    })
+    .unwrap()
+}
+
+/// Opens the sheet from the card and types a destination.
+fn open_sheet_and_type(h: &H, cx: &mut TestAppContext, dest: &str) {
+    click(cx, h.main, "card-transfer");
+    assert!(exists(cx, h.main, "transfer-sheet"));
+    type_into(cx, h.main, "transfer-destination", dest);
+}
+
+#[gpui_kit::test]
+fn transfer_is_offered_only_where_the_core_offers_it(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    type_into(cx, h.main, "dial-field", "600");
+    click(cx, h.main, "call");
+    send(&h, cx, call_ev(10, CallState::Dialing, CallDirection::Outgoing, "sip:600@pbx.example"));
+    assert!(!exists(cx, h.main, "card-transfer"), "no Transfer while dialling");
+    send(&h, cx, call_ev(10, CallState::Ringing, CallDirection::Outgoing, "sip:600@pbx.example"));
+    assert!(!exists(cx, h.main, "card-transfer"), "no Transfer while ringing");
+    send(&h, cx, call_ev(10, CallState::Connecting, CallDirection::Outgoing, "sip:600@pbx.example"));
+    assert!(!exists(cx, h.main, "card-transfer"), "no Transfer while connecting");
+    for e in [media(10, MediaState::Active, true), call_ev(10, CallState::Active, CallDirection::Outgoing, "sip:600@pbx.example")] {
+        send(&h, cx, e);
+    }
+    assert_eq!(label(cx, h.main, "card-transfer"), "Transfer call with 600@pbx.example");
+    assert!(!disabled(cx, h.main, "card-transfer"));
+    send(&h, cx, ended(10, "sip:600@pbx.example"));
+    assert!(!exists(cx, h.main, "card-transfer"), "no Transfer on an ended call");
+}
+
+#[gpui_kit::test]
+fn transfer_sheet_validation_error_keeps_it_open_then_success_shows_progress_on_the_card(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    connected_call(&h, cx);
+    click(cx, h.main, "card-transfer");
+    assert_eq!(role_of(cx, h.main, "transfer-sheet"), Some(Role::Dialog));
+    assert_eq!(label(cx, h.main, "transfer-sheet"), "Transfer call with 600@pbx.example");
+    assert!(focused(cx, h.main, "transfer-destination"), "focus starts in the destination field");
+    assert_eq!(label(cx, h.main, "transfer-destination"), "Transfer destination");
+    assert!(disabled(cx, h.main, "transfer-confirm"));
+    assert_eq!(label(cx, h.main, "transfer-disabled-reason"), "Enter a number or address.");
+    // The same input rules as the dial field: pasted separators are removed.
+    type_into(cx, h.main, "transfer-destination", "(60) 2");
+    cx.update_window(h.main, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("transfer-destination").value(), Some("602"));
+    })
+    .unwrap();
+    assert!(!disabled(cx, h.main, "transfer-confirm"));
+    // The core refuses the destination: the error shows inline and the sheet stays open.
+    h.rig.engine.fail_op("transfer", Some(EngineError::new(ErrorKind::InvalidArgument, "destination is not a valid SIP address")));
+    click(cx, h.main, "transfer-confirm");
+    assert!(label(cx, h.main, "transfer-error").contains("destination is not a valid SIP address"));
+    assert_eq!(role_of(cx, h.main, "transfer-error"), Some(Role::Alert));
+    assert!(exists(cx, h.main, "transfer-sheet"), "the sheet stays open on a validation error");
+    assert!(!h.rig.engine.calls().iter().any(|c| c.starts_with("transfer:")));
+    // Editing clears the error; the core accepts: the sheet closes and the card shows the progress.
+    h.rig.engine.fail_op("transfer", None);
+    type_into(cx, h.main, "transfer-destination", "2");
+    assert!(!exists(cx, h.main, "transfer-error"));
+    press(cx, h.main, "enter");
+    assert!(h.rig.engine.calls().contains(&"transfer:10:6022".to_string()), "{:?}", h.rig.engine.calls());
+    assert!(!exists(cx, h.main, "transfer-sheet"), "closed once the core accepted the request");
+    assert!(exists(cx, h.main, "call-card"));
+    send(&h, cx, xfer(TransferState::Requested, 0, ""));
+    assert_eq!(label(cx, h.main, "transfer-status"), "Transfer requested\u{2026}");
+    assert!(disabled(cx, h.main, "card-transfer"), "a second transfer is disabled while one is in progress");
+    send(&h, cx, xfer(TransferState::Accepted, 202, "Accepted"));
+    assert_eq!(label(cx, h.main, "transfer-status"), "Transfer accepted\u{2026}");
+    send(&h, cx, xfer(TransferState::Progress, 180, "Ringing"));
+    assert_eq!(label(cx, h.main, "transfer-status"), "Transferring: ringing\u{2026}");
+    assert!(disabled(cx, h.main, "card-transfer"));
+    assert!(!exists(cx, h.main, "transfer-dismiss"), "progress is not dismissible");
+    send(&h, cx, xfer(TransferState::Succeeded, 200, "OK"));
+    assert_eq!(label(cx, h.main, "transfer-status"), "Transferred");
+    assert_eq!(role_of(cx, h.main, "transfer-status"), Some(Role::Status));
+}
+
+#[gpui_kit::test]
+fn transfer_failure_is_dismissible_and_can_be_retried(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    connected_call(&h, cx);
+    open_sheet_and_type(&h, cx, "602");
+    click(cx, h.main, "transfer-confirm");
+    send(&h, cx, xfer(TransferState::Requested, 0, ""));
+    send(&h, cx, xfer(TransferState::Failed, 400, "Bad Request"));
+    assert_eq!(label(cx, h.main, "transfer-status"), "Transfer failed (400 Bad Request)");
+    assert_eq!(role_of(cx, h.main, "transfer-status"), Some(Role::Alert));
+    assert_eq!(label(cx, h.main, "card-state"), "Connected", "the call stays active");
+    assert!(!disabled(cx, h.main, "card-transfer"), "a failed transfer can be retried");
+    click(cx, h.main, "transfer-dismiss");
+    assert!(!exists(cx, h.main, "transfer-status"), "dismissed");
+    // Retry.
+    open_sheet_and_type(&h, cx, "603");
+    click(cx, h.main, "transfer-confirm");
+    assert_eq!(h.rig.engine.calls().iter().filter(|c| c.starts_with("transfer:")).count(), 2);
+}
+
+#[gpui_kit::test]
+fn transfer_outcome_unknown_after_the_call_ended_is_never_shown_as_failed(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    connected_call(&h, cx);
+    open_sheet_and_type(&h, cx, "602");
+    click(cx, h.main, "transfer-confirm");
+    send(&h, cx, xfer(TransferState::Requested, 0, ""));
+    send(&h, cx, xfer(TransferState::Accepted, 202, "Accepted"));
+    send(&h, cx, ended(10, "sip:600@pbx.example"));
+    assert_eq!(label(cx, h.main, "transfer-status"), "Transfer outcome unknown");
+    assert!(!label(cx, h.main, "transfer-status").to_lowercase().contains("fail"));
+    assert!(label(cx, h.main, "transfer-detail").contains("may have completed it"));
+    assert_eq!(role_of(cx, h.main, "transfer-status"), Some(Role::Status), "neutral, not an alert");
+    // It stays until dismissed (no timer), then the ended card collapses.
+    cx.executor().advance_clock(std::time::Duration::from_secs(10));
+    cx.run_until_parked();
+    assert!(exists(cx, h.main, "transfer-status"));
+    click(cx, h.main, "transfer-dismiss");
+    assert!(!exists(cx, h.main, "transfer-status"));
+    cx.executor().advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    assert!(exists(cx, h.main, "calls-empty"));
+}
+
+#[gpui_kit::test]
+fn transfer_sheet_cancel_escape_and_rows(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    connected_call(&h, cx);
+    click(cx, h.main, "card-transfer");
+    click(cx, h.main, "transfer-cancel");
+    assert!(!exists(cx, h.main, "transfer-sheet"));
+    click(cx, h.main, "card-transfer");
+    press(cx, h.main, "escape");
+    assert!(!exists(cx, h.main, "transfer-sheet"), "Escape closes the sheet");
+    assert!(!h.rig.engine.calls().iter().any(|c| c.starts_with("transfer:")), "nothing sent");
+    // A second call: the first one becomes a row with its own Transfer….
+    click(cx, h.main, "tab-dial");
+    type_into(cx, h.main, "dial-field", "601");
+    click(cx, h.main, "call");
+    for e in [call_ev(11, CallState::Active, CallDirection::Outgoing, "sip:601@pbx.example"), media(11, MediaState::Active, false), media(10, MediaState::LocalHold, true)] {
+        send(&h, cx, e);
+    }
+    assert_eq!(label(cx, h.main, "row-0-transfer"), "Transfer call with 600@pbx.example");
+    click(cx, h.main, "row-0-transfer");
+    assert_eq!(label(cx, h.main, "transfer-sheet"), "Transfer call with 600@pbx.example");
+    type_into(cx, h.main, "transfer-destination", "602");
+    click(cx, h.main, "transfer-confirm");
+    assert!(h.rig.engine.calls().contains(&"transfer:10:602".to_string()), "the row's call, not the focused one");
+    assert!(!exists(cx, h.main, "transfer-sheet"));
+    send(&h, cx, xfer(TransferState::Requested, 0, ""));
+    assert_eq!(label(cx, h.main, "row-0-transfer-status"), "Transfer requested\u{2026}");
+    assert!(disabled(cx, h.main, "row-0-transfer"));
+    // The call ended while the sheet was open: Transfer is disabled with the reason.
+}
+
+#[gpui_kit::test]
+fn transfer_sheet_disables_when_the_call_ends_meanwhile(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    connected_call(&h, cx);
+    open_sheet_and_type(&h, cx, "602");
+    assert!(!disabled(cx, h.main, "transfer-confirm"));
+    send(&h, cx, ended(10, "sip:600@pbx.example"));
+    assert!(disabled(cx, h.main, "transfer-confirm"));
+    assert_eq!(label(cx, h.main, "transfer-disabled-reason"), "The call is no longer active.");
+    click(cx, h.main, "transfer-cancel");
+    assert!(!exists(cx, h.main, "transfer-sheet"));
+}
+
+// ---- Audio notice ----
+
+#[gpui_kit::test]
+fn audio_notice_shows_exactly_while_a_call_is_live(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    send(&h, cx, Event::AudioState { state: AudioState::Opening, reason: String::new() });
+    assert!(!exists(cx, h.main, "audio-notice"), "no call: no notice");
+    connected_call(&h, cx);
+    assert_eq!(label(cx, h.main, "audio-notice"), "Connecting audio\u{2026}");
+    assert_eq!(role_of(cx, h.main, "audio-notice"), Some(Role::Status));
+    send(&h, cx, Event::AudioState { state: AudioState::Failed, reason: "no input device\u{202E}".into() });
+    assert_eq!(label(cx, h.main, "audio-notice"), "Audio could not be started: no input device");
+    assert!(label(cx, h.main, "audio-notice-detail").contains("The call continues"));
+    // Still shown when the live call is only a row (not the card).
+    send(&h, cx, media(10, MediaState::LocalHold, true));
+    assert!(exists(cx, h.main, "call-row-0"));
+    assert!(exists(cx, h.main, "audio-notice"), "shown on the Calls tab for any live call");
+    send(&h, cx, Event::AudioState { state: AudioState::Open, reason: String::new() });
+    assert!(!exists(cx, h.main, "audio-notice"));
+    send(&h, cx, Event::AudioState { state: AudioState::Failed, reason: "late".into() });
+    assert!(exists(cx, h.main, "audio-notice"));
+    send(&h, cx, ended(10, "sip:600@pbx.example"));
+    assert!(!exists(cx, h.main, "audio-notice"), "the call is over: a stale failure is not shown");
 }

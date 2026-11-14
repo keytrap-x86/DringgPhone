@@ -1509,6 +1509,7 @@ dependencies = [
 name = "dringg-app-ui"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "dringg-app-core",
  "dringg-app-engine",
  "futures",

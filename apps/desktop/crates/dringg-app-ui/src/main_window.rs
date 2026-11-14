@@ -17,7 +17,7 @@ use dringg_app_core::domain::CallId;
 use dringg_app_core::presentation::registration::NoticeAction;
 use dringg_app_core::presentation::settings::{AppTab, Navigation, SettingsPane};
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{ActiveTheme, Icon, Sizable};
+use gpui_kit::component::{ActiveTheme, Icon};
 use gpui_kit::*;
 
 pub const KEY_CONTEXT: &str = "DringgMain";
@@ -275,13 +275,13 @@ impl MainWindow {
                         NoticeAction::Edit => Button::new(ElementId::Name(format!("notice-edit-{i}").into()))
                             .label("Edit\u{2026}")
                             .ghost()
-                            .xsmall()
+                            .compact()
                             .accessibility_label(format!("Edit account {}", a.title))
                             .on_click(move |_, _, cx| app::edit_account(profile, cx)),
                         NoticeAction::TryAgain => Button::new(ElementId::Name(format!("notice-retry-{i}").into()))
                             .label("Try again")
                             .ghost()
-                            .xsmall()
+                            .compact()
                             .accessibility_label(format!("Try again to register {}", a.title))
                             .on_click(move |_, _, cx| {
                                 intents::submit(cx, move |s| {
@@ -435,7 +435,7 @@ impl MainWindow {
                 .border_1()
                 .border_color(tokens(color::STATE_ERROR, cx))
                 .child(div().flex_1().child(widgets::notice_line("last-error", color::STATE_ERROR, IconName::TriangleAlert, msg, Role::Alert, cx)))
-                .child(Button::new("dismiss-error").label("Dismiss").ghost().xsmall().on_click(|_, _, cx| intents::submit(cx, |s| s.dismiss_error())))
+                .child(Button::new("dismiss-error").label("Dismiss").ghost().compact().on_click(|_, _, cx| intents::submit(cx, |s| s.dismiss_error())))
                 .into_any_element(),
         )
     }
@@ -470,7 +470,7 @@ impl Render for MainWindow {
             .flex_col()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .text_size(px(typography::BODY.size))
+            .text_size(px(crate::widgets::type_size(typography::BODY)))
             .child(self.header(window, cx))
             .children(self.error_banner(cx))
             .children(self.quit_confirm.map(|n| self.quit_panel(n, cx)))

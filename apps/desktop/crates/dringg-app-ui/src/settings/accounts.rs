@@ -4,6 +4,7 @@
 //! password never pre-filled; the core's own error is shown inline. Escape closes the form / the confirmation.
 
 use crate::app::{intents, AppModel, DringgApp};
+use crate::widgets::Density;
 use dringg_app_core::presentation::app_status;
 use crate::widgets::{self, caption, choice_group, notice_line, probed, section_title, state_pill, text, Choice, IconName};
 use dringg_app_core::design::{color, radius, space, typography};
@@ -14,7 +15,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme, Disableable, Sizable};
+use gpui_kit::component::{ActiveTheme, Disableable};
 use gpui_kit::*;
 
 pub struct FormInputs {
@@ -208,10 +209,10 @@ impl AccountsPane {
         let save = Button::new("form-save")
             .label(if sheet.saving { "Saving\u{2026}" } else { "Save" })
             .primary()
-            .small()
+            .dense()
             .disabled(sheet.saving)
             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx)));
-        let cancel = Button::new("form-cancel").label("Cancel").small().on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx)));
+        let cancel = Button::new("form-cancel").label("Cancel").dense().on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx)));
         // Header with the actions first: the form is taller than the compact window; Save never scrolls away.
         let header = div()
             .flex()
@@ -307,7 +308,7 @@ impl AccountsPane {
                 .child(
                     Button::new(ElementId::Name(format!("account-edit-{i}").into()))
                         .label("Edit\u{2026}")
-                        .small()
+                        .dense()
                         .accessibility_label(format!("Edit {}", a.title))
                         .on_click(cx.listener(move |this, _, window, cx| this.edit(profile, window, cx))),
                 )
@@ -315,7 +316,7 @@ impl AccountsPane {
                     if i == 0 { "account-delete-0" } else { "account-delete" },
                     Button::new(ElementId::Name(format!("account-delete-{i}").into()))
                         .label("Delete\u{2026}")
-                        .small()
+                        .dense()
                         .danger()
                         .accessibility_label(format!("Delete {}", a.title))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -363,13 +364,13 @@ impl AccountsPane {
                                 .flex_row()
                                 .gap(px(space::S2))
                                 .justify_end()
-                                .child(Button::new("cancel-delete").label("Cancel").small().on_click(cx.listener(|this, _, _, cx| {
+                                .child(Button::new("cancel-delete").label("Cancel").dense().on_click(cx.listener(|this, _, _, cx| {
                                     this.confirm_delete = None;
                                     cx.notify();
                                 })))
                                 .child(probed(
                                     "confirm-delete",
-                                    Button::new("confirm-delete").label("Delete").small().danger().on_click(cx.listener(move |this, _, _, cx| this.delete(profile, cx))),
+                                    Button::new("confirm-delete").label("Delete").dense().danger().on_click(cx.listener(move |this, _, _, cx| this.delete(profile, cx))),
                                     window,
                                     cx,
                                 )),

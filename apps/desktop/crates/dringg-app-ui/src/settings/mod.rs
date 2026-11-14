@@ -96,7 +96,7 @@ impl Render for SettingsWindow {
             .flex_col()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .text_size(px(typography::BODY.size))
+            .text_size(px(crate::widgets::type_size(typography::BODY)))
             .child(div().px(px(space::S3)).py(px(space::S2)).border_b_1().border_color(cx.theme().border).child(tabs.test_support()))
             .child(div().id("settings-content").flex_1().min_h_0().overflow_y_scroll().p(px(space::S3)).child(content))
     }

@@ -5,6 +5,7 @@
 //! rows for things this OS does not offer are not shown. Texts come from `dringg-app-platform` / the core crate.
 
 use crate::app::DringgApp;
+use crate::widgets::Density;
 use crate::os::{self, OsIntegration, OsIntegrationDisabled, TrayAvailability};
 use crate::widgets::{caption, choice_group, notice_line, section_title, Choice, IconName};
 use dringg_app_core::design::{color, space};
@@ -13,7 +14,7 @@ use dringg_app_platform::autostart::AutostartState;
 use dringg_app_platform::url_handler::HandlerStatus;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable, Sizable};
+use gpui_kit::component::{Disableable};
 use gpui_kit::*;
 
 pub fn set_appearance(mode: AppearanceMode, window: Option<&mut Window>, cx: &mut App) {
@@ -32,7 +33,7 @@ fn switch(id: &'static str, label: &'static str, checked: bool, enabled: bool, o
         .label(label)
         .checked(checked)
         .disabled(!enabled)
-        .small()
+        .dense()
         .on_click(move |v: &bool, window, cx| {
             on(*v, cx);
             window.refresh();
@@ -89,7 +90,7 @@ fn os_rows(cx: &App) -> Vec<AnyElement> {
         rows.push(
             Button::new("call-links-register")
                 .label("Make Dringg Phone the handler for call links")
-                .small()
+                .dense()
                 .on_click(|_, window, cx| {
                     os::register_handler(cx);
                     window.refresh();
@@ -99,7 +100,7 @@ fn os_rows(cx: &App) -> Vec<AnyElement> {
         if *st != HandlerStatus::Registered {
             if let Some(uri) = os::handler_settings_uri(cx) {
                 rows.push(status_line("call-links-confirm", "Windows keeps the app you chose before: pick Dringg Phone in Default apps.", cx));
-                rows.push(Button::new("call-links-system").label("Open Default apps\u{2026}").small().on_click(move |_, _, cx| cx.open_url(uri)).into_any_element());
+                rows.push(Button::new("call-links-system").label("Open Default apps\u{2026}").dense().on_click(move |_, _, cx| cx.open_url(uri)).into_any_element());
             }
         }
         rows.push(status_line("call-links-note", "A link only fills in the number; you always press Call.", cx));

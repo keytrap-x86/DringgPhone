@@ -6,6 +6,7 @@
 //! (`CallsEvent::Transfer`, see `transfer.rs`); progress and outcome come from `presentation::transfer`.
 
 use crate::app::{intents, AppModel};
+use crate::widgets::Density;
 use crate::theme::tokens;
 use crate::widgets::{self, caption, probed, state_pill, text, IconName};
 use dringg_app_core::design::{color, radius, space, typography};
@@ -19,7 +20,7 @@ use dringg_app_core::presentation::call_list::{self, CallRowAction, CallRowPrese
 use dringg_app_core::presentation::text::sanitize;
 use dringg_app_core::presentation::transfer::{TransferKind, TransferPresentation};
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, Selectable, Sizable};
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, Selectable};
 use gpui_kit::*;
 use std::collections::HashSet;
 use std::time::Duration;
@@ -106,7 +107,7 @@ impl CallsView {
                 CardAction::Dismiss => ("card-dismiss", "Dismiss".into(), "Dismiss".into()),
             };
             let n = name.clone();
-            let mut b = Button::new(bid).label(label).small().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| Self::act(id, &n, a, cx)));
+            let mut b = Button::new(bid).label(label).dense().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| Self::act(id, &n, a, cx)));
             if a == CardAction::Transfer {
                 // A second transfer is disabled while one is in progress (the core refuses it as well).
                 b = b.disabled(!p.transfer_enabled);
@@ -198,7 +199,7 @@ impl CallsView {
             };
             let bid = format!("row-{idx}-{}", label.trim_end_matches('\u{2026}').to_lowercase().replace(' ', "-"));
             let n = name.clone();
-            let mut b = Button::new(ElementId::Name(bid.into())).label(label).xsmall().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| match a {
+            let mut b = Button::new(ElementId::Name(bid.into())).label(label).compact().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| match a {
                 CallRowAction::Answer => intents::submit(cx, move |s| { let _ = s.answer(id); }),
                 CallRowAction::Decline | CallRowAction::HangUp => intents::submit(cx, move |s| { let _ = s.hang_up(id); }),
                 CallRowAction::SwitchTo => intents::submit(cx, move |s| { let _ = s.switch_to(id); }),
@@ -321,7 +322,7 @@ fn transfer_status(prefix: impl Into<SharedString>, t: &TransferPresentation, ca
             Button::new(ElementId::Name(format!("{prefix}-dismiss").into()))
                 .label("Dismiss")
                 .ghost()
-                .xsmall()
+                .compact()
                 .accessibility_label("Dismiss transfer message")
                 .on_click(move |_, _, cx| intents::submit(cx, move |s| s.dismiss_transfer_message(call))),
         );

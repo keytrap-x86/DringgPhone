@@ -107,7 +107,7 @@ pub fn theme_config(s: ColorScheme) -> ThemeConfig {
         ColorScheme::Dark => ThemeMode::Dark,
     };
     t.is_default = true;
-    t.font_size = Some(typography::BODY.size);
+    t.font_size = Some(crate::widgets::type_size(typography::BODY));
     t.radius = Some(radius::MD as usize);
     t.radius_lg = Some(radius::LG as usize);
     t.shadow = Some(true);

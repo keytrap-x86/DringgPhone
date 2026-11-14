@@ -68,9 +68,49 @@ pub fn state_icon_name(i: StateIcon) -> IconName {
     }
 }
 
+/// Platform density (spec 3, amendment 2026-11-14). The type scale and the compact control sizes were drawn for macOS
+/// (13 px body, small controls). Windows and Linux desktops use a 14 px body and taller controls, and the macOS values
+/// read as undersized there, so off macOS every text role below the heading grows by 1 px and controls go up one size.
+pub const COMFORTABLE: bool = !cfg!(target_os = "macos");
+
+/// Font size of a type-scale role on this platform.
+pub fn type_size(style: TypeStyle) -> f32 {
+    if COMFORTABLE && style.size < typography::HEADING.size {
+        style.size + 1.0
+    } else {
+        style.size
+    }
+}
+
+/// Line height of a type-scale role on this platform (grows with the font size).
+pub fn type_line_height(style: TypeStyle) -> f32 {
+    style.line_height + (type_size(style) - style.size) * 2.0
+}
+
+/// Control sizes by role instead of by fixed size, so the density is chosen in one place.
+pub trait Density: Sizable + Sized {
+    /// Standard control of a form or toolbar: small on macOS, medium elsewhere.
+    fn dense(self) -> Self {
+        if COMFORTABLE {
+            self.with_size(gpui_kit::component::Size::Medium)
+        } else {
+            self.small()
+        }
+    }
+    /// Secondary control inside a row or card: extra small on macOS, small elsewhere.
+    fn compact(self) -> Self {
+        if COMFORTABLE {
+            self.small()
+        } else {
+            self.xsmall()
+        }
+    }
+}
+impl<T: Sizable + Sized> Density for T {}
+
 /// Text in a type-scale role (spec 3).
 pub fn text(style: TypeStyle, s: impl Into<SharedString>) -> Div {
-    let d = div().text_size(px(style.size)).line_height(px(style.line_height)).child(s.into());
+    let d = div().text_size(px(type_size(style))).line_height(px(type_line_height(style))).child(s.into());
     match style.weight {
         dringg_app_core::design::FontWeight::Regular => d,
         dringg_app_core::design::FontWeight::Medium => d.font_weight(FontWeight::MEDIUM),
@@ -139,7 +179,7 @@ pub fn choice_group(
         let f = on_select.clone();
         let mut b = Button::new(ElementId::Name(c.id.clone()))
             .label(c.title.clone())
-            .small()
+            .dense()
             .role(Role::RadioButton)
             .toggled(c.selected)
             .selected(c.selected)

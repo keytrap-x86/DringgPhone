@@ -283,3 +283,12 @@ Supersedes the desktop parts of the structure, settings-form and shortcut sectio
 | Theme | User-selectable System / Light / Dark, applied to every window and menu of the app at once and before the first window appears. |
 | Shortcuts (desktop) | Mod+1 Dial, Mod+2 Calls, Mod+, Settings. The former "go to Settings/Accounts tab" shortcuts are removed. |
 | Mobile | Unchanged: settings remain a screen reached from the main navigation. |
+
+## Amendment 2026-11-14 (2): platform density on the desktop app
+
+Owner feedback from the first Windows run: controls and text looked undersized. The type scale in section 3 and the
+compact control sizes were drawn for macOS. In the Rust desktop app (Windows, Linux) every text role below `heading`
+is 1 px larger (body 14, title 16, label 13, caption 12; line heights +2) and controls are one size up (standard
+controls medium instead of small, secondary in-row controls small instead of extra small). macOS values are unchanged.
+The choice lives in one place: `apps/desktop/crates/dringg-app-ui/src/widgets.rs` (`COMFORTABLE`, `type_size`,
+`Density::dense` / `Density::compact`); views never name a fixed control size.

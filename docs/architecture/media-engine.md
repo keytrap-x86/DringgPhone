@@ -59,7 +59,7 @@ preference order are open (M-3).
 |---|---|---|---|
 | Windows | WASAPI | Present (PJMEDIA `pjmedia_aud_wmme`, DirectSound, and WASAPI backends exist in 2.x) | Select WASAPI; **needs validation** on 2.17 build flags |
 | macOS | CoreAudio | Present (`pjmedia_aud_coreaudio` for macOS) | Validate device enumeration and hot-plug |
-| iOS | AudioUnit (VoiceProcessingIO / RemoteIO) | Present (CoreAudio module on iOS) | Session owned by the app (CallKit); validate activation ordering |
+| iOS | AudioUnit (VoiceProcessingIO / RemoteIO) | Present (CoreAudio module on iOS; one fixed "iPhone IO device") | Session owned by the app (CallKit); core gated by `DG_AUDIO_SESSION_APP_CONTROLLED` (section 6b, CORE-039); on-device validation open |
 | Android | Oboe | PJSIP ships OpenSL ES and an Oboe backend (Oboe added in a 2.1x release; **needs validation** for 2.17) | Choice Oboe vs OpenSL ES is open (M-6) |
 | Android | AAudio | No separate PJSIP backend assumed; via Oboe | n/a |
 | Linux | ALSA | Present | Baseline |
@@ -154,7 +154,7 @@ for the whole open (pjsua_aud.c:2225-2337), and the engine thread takes that loc
 | Platform | Before the first call | If they do not |
 |---|---|---|
 | macOS | Request microphone access (`AVCaptureDevice.requestAccess(for: .audio)`; Info.plist `NSMicrophoneUsageDescription`; hardened runtime `com.apple.security.device.audio-input`) and wait for the answer | The prompt appears when the first call opens the device; the call proceeds silently (OPENING) until the user answers, then OPEN (or FAILED / silence if denied) |
-| iOS | `AVAudioApplication.requestRecordPermission` (iOS 17+) or `AVAudioSession.requestRecordPermission`; activate the session (CallKit `didActivate`) before answering/dialling | As macOS; with an inactive session the open fails -> FAILED |
+| iOS | `AVAudioApplication.requestRecordPermission` (iOS 17+) or `AVAudioSession.requestRecordPermission`; create the engine with `DG_AUDIO_SESSION_APP_CONTROLLED` and report CallKit's `didActivate`/`didDeactivate` (section 6b) | Prompt as macOS. In AUTOMATIC mode the open would run before CallKit activated the session (fails or silence) -- iOS apps must use APP_CONTROLLED |
 | Android | `RECORD_AUDIO` runtime permission | The open fails -> FAILED; the call has no local audio |
 | Windows / Linux | Windows privacy setting "microphone access for desktop apps"; Linux none | The open fails or delivers silence; FAILED when PJMEDIA reports an error |
 
@@ -173,6 +173,36 @@ Apps show "connecting audio..." on OPENING and an actionable message on FAILED (
 7. Repeat with "Don't Allow" (reset again first): the call stays up; expect `audio_state` `failed` with a reason or
    `open` with silence (OS-dependent); nothing hangs.
 8. With the prompt open, type `quit`: the CLI exits within about 2 s (the log says the open was left to finish).
+
+## 6b. App-controlled audio session (CORE-039, iOS CallKit)
+
+`dg_engine_config.audio_session_mode` (appended field, 0 = `DG_AUDIO_SESSION_AUTOMATIC` = section 6a unchanged) set to
+`DG_AUDIO_SESSION_APP_CONTROLLED` adds one gate in front of the 6a open: the app reports whether its audio session is
+active with `dg_audio_session_set_active` (starts inactive). App sequence: `mobile-lifecycle.md` section 1.1.
+
+| Situation | `SoundDevice` (`audio_open.cpp`) | `DG_EVENT_AUDIO_STATE` |
+|---|---|---|
+| A call needs audio, session inactive | No job for the worker, nothing opened; PJSUA's null clock drives the bridge (calls, RTP, DTMF, hold as in 6a) | WAITING_FOR_SESSION (5) |
+| `set_active(1)` while waiting | 6a open starts (worker) | OPENING -> OPEN / FAILED |
+| `set_active(1)` with no call | Remembered; the next call that needs audio opens directly | none until then |
+| `set_active(0)` with the device open / opening / failed | Generation bumped (an open still running is discarded when it returns), queued opens dropped, device detached on the engine thread and destroyed by the worker, null clock back | WAITING_FOR_SESSION |
+| `set_active(0)` while closed or waiting | Remembered only | none |
+| Same value again | No-op | none |
+| No call left while waiting | Idle close after ~1 s | CLOSED |
+| Device change (`dg_audio_set_devices`) while waiting | Remembered for the next open | none |
+| `dg_engine_destroy` in any phase | 6a shutdown (bounded wait for a running open) | - |
+| AUTOMATIC mode | `set_active` returns `DG_ERR_INVALID_STATE` | - |
+
+Why a new state value instead of no event: an app must be able to tell "no audio because CallKit has not activated
+the session yet" (normal, transient, show "connecting audio...") from FAILED (an error). Without an event the UI
+would see nothing at all between the call becoming ACTIVE and `didActivate`, and could not tell it from a lost event.
+The value is only ever sent when the app opted into APP_CONTROLLED, so bindings that do not know it never see it.
+
+Tests (fake PJMEDIA driver, no real device; `core/tests/test_audio_open.cpp`, "audio session ..."): no open before
+activation while RTP flows; activation opens off-thread and attaches; deactivation detaches with the call continuing;
+reactivation resumes; a held call stays held across a restart; activation before any call opens only on the call;
+deactivation during a slow open discards the late device; destroy is bounded in every phase; AUTOMATIC mode, bad
+values and an old `struct_size` (=> AUTOMATIC).
 
 ## 7. Level meters
 

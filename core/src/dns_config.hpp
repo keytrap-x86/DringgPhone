@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+struct sockaddr;  // <sys/socket.h> / <winsock2.h>
+
 namespace dringg::dns {
 
 // PJSUA accepts at most 4 name servers.
@@ -37,10 +39,26 @@ bool parse_servers(std::string_view list, std::vector<Server>& out, std::string&
 // with a %scope, which PJSIP cannot address) are skipped.
 std::vector<Server> parse_resolv_conf(std::string_view text);
 
-// The host's resolvers: macOS and Linux read /etc/resolv.conf (on macOS it
-// mirrors the primary resolver of the SystemConfiguration DNS state; scoped /
-// per-domain resolvers, e.g. split-DNS VPNs, are not visible there). Other
-// platforms: empty (apps must pass dns_servers). `source` names what was read.
+// Name servers as libresolv's res_getservers() reports them (Apple
+// platforms), in order, at most kMaxServers. IPv4 and IPv6 are kept with their
+// port (0 => 53); scoped IPv6 (a non-zero sin6_scope_id, or link-local
+// fe80::/10, which PJSIP cannot address), unspecified addresses, other
+// families, null entries and duplicates are skipped -- the same rules as
+// parse_resolv_conf. Pure; unit tested with hand-made sockaddrs.
+std::vector<Server> servers_from_sockaddrs(const sockaddr* const* addrs, size_t count);
+
+// The host's resolvers.
+//  - Apple (macOS, iOS): libresolv (res_ninit + res_getservers). Apple's
+//    libresolv takes the DEFAULT resolver from the SystemConfiguration DNS
+//    state (dns_configuration_copy), live, without reading a file. iOS apps
+//    cannot read /etc/resolv.conf; on macOS the result equals the file (configd
+//    writes the same default resolver there), which is only read as a fallback
+//    when libresolv reports nothing. Scoped / per-domain resolvers (split-DNS
+//    VPNs: the "scutil --dns" resolvers with a domain or an if_index only) are
+//    visible in neither.
+//  - Linux: /etc/resolv.conf.
+//  - Other platforms: empty (apps must pass dns_servers).
+// `source` names what was read.
 std::vector<Server> discover_system(std::string& source);
 
 // PJSIP's resolver only speaks DNS: it never reads the hosts file that

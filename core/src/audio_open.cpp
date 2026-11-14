@@ -212,7 +212,8 @@ void SoundDevice::Shared::run() {
 
 // ---- SoundDevice (engine thread) ---------------------------------------------
 
-SoundDevice::SoundDevice(Engine& engine) : engine_(engine), shared_(std::make_shared<Shared>()) {
+SoundDevice::SoundDevice(Engine& engine, bool app_controlled)
+    : engine_(engine), shared_(std::make_shared<Shared>()), session_active_(!app_controlled) {
     DG_ASSERT_ENGINE_THREAD();
     Engine* eng = &engine_;
     // An empty task is enough: the poll loop runs CallManager::reap() ->
@@ -264,6 +265,7 @@ void SoundDevice::report(State s, const std::optional<std::string>& reason) noex
             case State::open: ev.audio_state = DG_AUDIO_STATE_OPEN; break;
             case State::failed: ev.audio_state = DG_AUDIO_STATE_FAILED; break;
             case State::closed: ev.audio_state = DG_AUDIO_STATE_CLOSED; break;
+            case State::waiting: ev.audio_state = DG_AUDIO_STATE_WAITING_FOR_SESSION; break;
         }
         ev.reason = reason;
         engine_.post_event(std::move(ev));
@@ -304,8 +306,42 @@ void SoundDevice::destroy_on_worker(std::unique_ptr<OpenedSound> sound) noexcept
 void SoundDevice::request_open() {
     DG_ASSERT_ENGINE_THREAD();
     idle_since_.reset();
-    if (stopped_ || state_ == State::open || state_ == State::opening) return;
+    if (stopped_ || state_ == State::open || state_ == State::opening || state_ == State::waiting) return;
+    if (!session_active_) {
+        log::info("audio: a call needs the sound device; waiting for the app to activate its audio session");
+        report(State::waiting);
+        return;
+    }
     start_open();
+}
+
+void SoundDevice::set_session_active(bool active) noexcept {
+    DG_ASSERT_ENGINE_THREAD();
+    if (stopped_ || active == session_active_) return;
+    session_active_ = active;
+    if (active) {
+        log::info("audio: audio session activated by the app");
+        if (state_ != State::waiting) return;  // the next call that needs audio opens it
+        try {
+            start_open();
+        } catch (...) {
+            log::error("audio: could not start opening the sound device");
+            report(State::failed, "could not start opening the sound device");
+        }
+        return;
+    }
+    log::info("audio: audio session deactivated by the app");
+    if (state_ == State::closed || state_ == State::waiting) return;
+    // As close(), but the device stays wanted: an open still running is stale,
+    // one not started yet never runs, the attached device leaves the bridge now
+    // and is destroyed by the worker; the calls go back to PJSUA's null clock.
+    ++generation_;
+    {
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        drop_queued_opens();
+    }
+    detach();
+    report(State::waiting);
 }
 
 void SoundDevice::set_devices(int32_t capture_id, int32_t playback_id) {
@@ -313,7 +349,8 @@ void SoundDevice::set_devices(int32_t capture_id, int32_t playback_id) {
     if (capture_id == capture_id_ && playback_id == playback_id_) return;
     capture_id_ = capture_id;
     playback_id_ = playback_id;
-    if (stopped_ || state_ == State::closed) return;  // used by the next open
+    // Closed or waiting for the session: used by the next open.
+    if (stopped_ || state_ == State::closed || state_ == State::waiting) return;
     // As PJSUA did: close, then open on the new devices (brief audio gap).
     detach();
     start_open();
@@ -355,7 +392,7 @@ void SoundDevice::close() noexcept {
     }
     detach();
     pjsua_check_snd_dev_idle();  // PJSUA closes its null device after its own idle time
-    if (before == State::open || before == State::opening) {
+    if (before == State::open || before == State::opening || before == State::waiting) {
         log::info("audio: sound device closed (no call)");
         report(State::closed);
     } else {

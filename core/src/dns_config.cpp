@@ -3,12 +3,16 @@
 #include "validate.hpp"
 
 #if defined(_WIN32)
+#include <winsock2.h>
 #include <ws2tcpip.h>
 #else
 #include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #endif
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
+#include <resolv.h>  // res_ninit / res_getservers / res_ndestroy (-lresolv, core/CMakeLists.txt)
 #endif
 
 // Platforms where /etc/resolv.conf describes the system resolvers.
@@ -17,9 +21,16 @@
 #else
 #define DG_DNS_HAVE_RESOLV_CONF 0
 #endif
+// Platforms whose libresolv reports the configured servers (res_getservers).
+#if defined(__APPLE__)
+#define DG_DNS_HAVE_LIBRESOLV 1
+#else
+#define DG_DNS_HAVE_LIBRESOLV 0
+#endif
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <unordered_map>
@@ -162,8 +173,64 @@ std::vector<Server> parse_resolv_conf(std::string_view text) {
     return out;
 }
 
-std::vector<Server> discover_system(std::string& source) {
+std::vector<Server> servers_from_sockaddrs(const sockaddr* const* addrs, size_t count) {
+    std::vector<Server> out;
+    for (size_t i = 0; addrs && i < count && out.size() < kMaxServers; ++i) {
+        const sockaddr* sa = addrs[i];
+        if (!sa) continue;
+        char text[INET6_ADDRSTRLEN] = {};
+        uint16_t port = 0;
+        if (sa->sa_family == AF_INET) {
+            sockaddr_in in4{};
+            std::memcpy(&in4, sa, sizeof(in4));
+            if (!inet_ntop(AF_INET, &in4.sin_addr, text, sizeof(text))) continue;
+            port = ntohs(in4.sin_port);
+        } else if (sa->sa_family == AF_INET6) {
+            sockaddr_in6 in6{};
+            std::memcpy(&in6, sa, sizeof(in6));
+            unsigned char b[16];
+            std::memcpy(b, &in6.sin6_addr, sizeof(b));
+            const bool link_local = b[0] == 0xFE && (b[1] & 0xC0) == 0x80;
+            if (in6.sin6_scope_id != 0 || link_local) continue;  // needs a scope PJSIP cannot address
+            if (!inet_ntop(AF_INET6, &in6.sin6_addr, text, sizeof(text))) continue;
+            port = ntohs(in6.sin6_port);
+        } else {
+            continue;
+        }
+        const std::string ip(text);
+        if (ip_literal(ip) == Family::none) continue;  // unspecified (0.0.0.0, ::)
+        Server s{ip, port == 0 ? uint16_t{53} : port};
+        if (std::find(out.begin(), out.end(), s) == out.end()) out.push_back(std::move(s));
+    }
+    return out;
+}
+
+namespace {
+
+#if DG_DNS_HAVE_LIBRESOLV
+// Apple's libresolv takes the default resolver from the SystemConfiguration
+// DNS state (dns_configuration_copy); a private res_state keeps it thread-safe.
+std::vector<Server> discover_libresolv(std::string& detail) {
+    struct __res_state state;
+    std::memset(&state, 0, sizeof(state));
+    if (res_ninit(&state) != 0) {
+        res_ndestroy(&state);
+        detail = "res_ninit failed";
+        return {};
+    }
+    union res_sockaddr_union raw[MAXNS * 2];
+    std::memset(raw, 0, sizeof(raw));
+    const int n = res_getservers(&state, raw, static_cast<int>(sizeof(raw) / sizeof(raw[0])));
+    res_ndestroy(&state);
+    std::vector<const sockaddr*> addrs;
+    for (int i = 0; i < n; ++i) addrs.push_back(reinterpret_cast<const sockaddr*>(&raw[i]));
+    detail = std::to_string(addrs.size()) + " server(s)";
+    return servers_from_sockaddrs(addrs.data(), addrs.size());
+}
+#endif
+
 #if DG_DNS_HAVE_RESOLV_CONF
+std::vector<Server> read_resolv_conf(std::string& source) {
     constexpr const char* kPath = "/etc/resolv.conf";
     std::ifstream in(kPath);
     if (!in) {
@@ -174,6 +241,30 @@ std::vector<Server> discover_system(std::string& source) {
     if (text.size() > 64 * 1024) text.resize(64 * 1024);
     source = kPath;
     return parse_resolv_conf(text);
+}
+#endif
+
+} // namespace
+
+std::vector<Server> discover_system(std::string& source) {
+#if DG_DNS_HAVE_LIBRESOLV
+    std::string detail;
+    std::vector<Server> servers = discover_libresolv(detail);
+    if (!servers.empty()) {
+        source = "libresolv (system DNS configuration)";
+        return servers;
+    }
+#if DG_DNS_HAVE_RESOLV_CONF
+    std::string file_source;
+    servers = read_resolv_conf(file_source);
+    source = "libresolv (" + detail + ", none usable), then " + file_source;
+    return servers;
+#else
+    source = "libresolv (" + detail + ", none usable)";
+    return {};
+#endif
+#elif DG_DNS_HAVE_RESOLV_CONF
+    return read_resolv_conf(source);
 #else
     source = "none (no system resolver discovery on this platform)";
     return {};

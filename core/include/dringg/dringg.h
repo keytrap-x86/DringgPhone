@@ -150,13 +150,23 @@ typedef enum dg_transfer_state {
  * dg_event.audio_state. See "Sound device opening" in the audio devices section. Transitions:
  * OPENING -> OPEN or FAILED; OPEN -> CLOSED (no call left) or OPENING (other devices selected);
  * OPENING -> CLOSED (every call ended first); FAILED -> OPENING (retried by the next
- * dg_call_make / dg_call_answer or a device change). */
+ * dg_call_make / dg_call_answer or a device change).
+ * Only with dg_engine_config.audio_session_mode = DG_AUDIO_SESSION_APP_CONTROLLED (see
+ * dg_audio_session_set_active): a call needs the device while the app's audio session is inactive
+ * -> WAITING_FOR_SESSION; WAITING_FOR_SESSION -> OPENING (dg_audio_session_set_active(1)) or
+ * CLOSED (every call ended first); OPEN, OPENING or FAILED -> WAITING_FOR_SESSION
+ * (dg_audio_session_set_active(0) while the device is still wanted). Bindings must tolerate
+ * values they do not know (an older binding never sees 5 unless it enables APP_CONTROLLED). */
 typedef enum dg_audio_state {
     DG_AUDIO_STATE_NONE = 0,    /* not an audio state event */
     DG_AUDIO_STATE_OPENING = 1, /* the core started opening the device (off the engine thread) */
     DG_AUDIO_STATE_OPEN = 2,    /* the device is open and carries the focused call's audio */
     DG_AUDIO_STATE_FAILED = 3,  /* the open failed (reason says why); calls go on without audio */
-    DG_AUDIO_STATE_CLOSED = 4   /* the device was closed: no call needs it any more */
+    DG_AUDIO_STATE_CLOSED = 4,  /* the device was closed: no call needs it any more */
+    DG_AUDIO_STATE_WAITING_FOR_SESSION = 5 /* APP_CONTROLLED only: a call needs the device, but the
+                                * app has not activated its audio session (CallKit didActivate ->
+                                * dg_audio_session_set_active(1)) or deactivated it; nothing is
+                                * opened, calls run without local audio. Not a failure. */
 } dg_audio_state;
 
 /*
@@ -245,13 +255,16 @@ typedef struct dg_engine_config {
     /* DNS servers for the asynchronous SIP resolver (RFC 3263 SRV, then A/AAAA; no NAPTR):
      * 1..4 comma-separated IP literals with optional port, e.g. "192.0.2.53,[2001:db8::53]:5353".
      * No host names, no whitespace, no 0.0.0.0 / [::]; anything else => DG_ERR_INVALID_ARG.
-     * NULL => the core reads the system resolvers itself where it can (macOS and Linux:
-     * /etc/resolv.conf; NOT Windows, Android, iOS) and re-reads them on
-     * dg_engine_handle_network_change. If no server is known, a WARN is logged and PJSIP falls back
+     * NULL => the core reads the system resolvers itself where it can and re-reads them on
+     * dg_engine_handle_network_change: macOS and iOS through libresolv (res_getservers: the
+     * default resolver of the system DNS configuration; per-domain / VPN split-DNS resolvers are
+     * not seen; scoped IPv6 servers are skipped), Linux from /etc/resolv.conf; NOT Windows,
+     * Android. If no server is known, a WARN is logged and PJSIP falls back
      * to a BLOCKING getaddrinfo() on the engine thread (every API call can then stall for the
-     * duration of a DNS lookup, and SRV records are not used). Android and iOS apps must pass the
-     * active network's DNS servers here; an explicit list is kept as-is across network changes
-     * (re-create the engine to change it). */
+     * duration of a DNS lookup, and SRV records are not used). Android apps must pass the
+     * active network's DNS servers here (iOS apps may, e.g. from NWPath); an explicit list is kept
+     * as-is across network changes (re-create the engine to change it). iOS apps must call
+     * dg_engine_handle_network_change on path changes so the servers are re-read. */
     const char *dns_servers;
     /* Persistence (ADR 0004): path of the SQLite database for saved account settings and call
      * history; NON-secret data only, passwords never touch the disk. NULL or "" => persistence is
@@ -273,7 +286,24 @@ typedef struct dg_engine_config {
      * tool) delays rows (kept in memory, at most 100, retried about once per second) instead of
      * stalling calls. */
     const char *db_path;
+    /* Who decides when the sound device may be opened (enum dg_audio_session_mode; appended at
+     * offset 112 on 64-bit platforms). 0 / DG_AUDIO_SESSION_AUTOMATIC: the core opens it as soon as
+     * a call needs it (desktop behaviour). DG_AUDIO_SESSION_APP_CONTROLLED: only after
+     * dg_audio_session_set_active(1) (iOS CallKit). Callers built against an older, smaller struct
+     * get AUTOMATIC. Ignored with null_audio = 1. Other values => DG_ERR_INVALID_ARG. */
+    int32_t audio_session_mode;
+    int32_t reserved0;          /* always 0 (ignored); keeps the struct free of tail padding */
 } dg_engine_config;
+
+/* dg_engine_config.audio_session_mode */
+typedef enum dg_audio_session_mode {
+    DG_AUDIO_SESSION_AUTOMATIC = 0,
+    /* The core never opens the real sound device on its own: the app reports its audio session
+     * with dg_audio_session_set_active. Required on iOS, where audio I/O may only start after
+     * CallKit's provider(_:didActivate:) and must stop at provider(_:didDeactivate:). The session
+     * starts inactive. */
+    DG_AUDIO_SESSION_APP_CONTROLLED = 1
+} dg_audio_session_mode;
 
 /* dg_engine_config.tls_trust_mode */
 typedef enum dg_tls_trust {
@@ -288,7 +318,9 @@ typedef enum dg_tls_trust {
      *    (/etc/ssl/certs/ca-certificates.crt, /etc/pki/tls/certs/ca-bundle.crt, ...), else the
      *    /etc/ssl/certs directory. Read once, at engine creation.
      *  - Windows, Android, iOS: not implemented; dg_engine_create with enable_tls = 1 returns
-     *    DG_ERR_INVALID_STATE (use DG_TLS_TRUST_FILE_ONLY).
+     *    DG_ERR_INVALID_STATE (use DG_TLS_TRUST_FILE_ONLY). iOS offers no API to enumerate the
+     *    system roots at all (message: "system trust store is not available on iOS; use
+     *    DG_TLS_TRUST_FILE_ONLY with a CA bundle"); an iOS app ships its CA bundle.
      * If no system anchor can be loaded and tls_ca_file is NULL, dg_engine_create with
      * enable_tls = 1 fails (DG_ERR_INVALID_STATE) instead of creating a TLS transport that can
      * never verify. Revocation (OCSP/CRL) is not checked in any mode. */
@@ -503,7 +535,12 @@ DG_API dg_status DG_CALL dg_call_transfer(dg_engine *engine, dg_call_id call, co
  * runs while an open is still blocked in the OS, it waits at most 2 s; if the
  * open still has not returned, the engine is destroyed without releasing the
  * SIP/media library (it finishes the open in the background and frees the
- * device), and dg_engine_create fails in this process from then on. */
+ * device), and dg_engine_create fails in this process from then on.
+ * With audio_session_mode = DG_AUDIO_SESSION_APP_CONTROLLED (iOS + CallKit) the
+ * device is additionally only opened while the app has declared its audio
+ * session active (dg_audio_session_set_active below); until then a call that
+ * needs audio reports DG_AUDIO_STATE_WAITING_FOR_SESSION and runs exactly as
+ * during a slow open. */
 #define DG_AUDIO_DEVICE_DEFAULT (-1) /* "follow the system default" in set/get_devices */
 
 typedef struct dg_audio_device {
@@ -546,8 +583,33 @@ DG_API dg_status DG_CALL dg_audio_get_devices(dg_engine *engine, int32_t *out_ca
  * DG_EVENT_AUDIO_DEVICES_CHANGED when the list or the effective devices
  * changed, and not otherwise. While the core is opening the sound device the
  * re-enumeration is deferred until that open has returned (the event follows
- * then); until then count/get return the previous list. */
+ * then); until then count/get return the previous list.
+ * iOS: PJSIP has one fixed device ("iPhone IO device") that follows the
+ * AVAudioSession route by itself; this call changes nothing there (see
+ * dg_audio_session_set_active for route changes that need a restart). */
 DG_API dg_status DG_CALL dg_audio_refresh_devices(dg_engine *engine);
+
+/* App-controlled audio session (dg_engine_config.audio_session_mode =
+ * DG_AUDIO_SESSION_APP_CONTROLLED; DG_ERR_INVALID_STATE in AUTOMATIC mode). Tells the core
+ * whether the app's audio session is active; the session starts inactive.
+ *  - active = 1: the core may open the sound device. If a call needs it now
+ *    (DG_AUDIO_STATE_WAITING_FOR_SESSION was reported) the open starts at once,
+ *    off the engine thread (OPENING, then OPEN or FAILED); otherwise the next
+ *    call that needs audio opens it. While a device is open, opening or failed
+ *    this is a no-op (a FAILED device is retried by the next dg_call_make /
+ *    dg_call_answer or a device change, as in AUTOMATIC mode).
+ *  - active = 0: the device is detached from the calls at once and destroyed
+ *    off the engine thread (an open still running is discarded when it
+ *    returns); calls continue on the core's internal clock -- RTP keeps
+ *    flowing, held calls stay held, no SIP message is sent. Reported as
+ *    WAITING_FOR_SESSION while a call still needs audio (else CLOSED or nothing).
+ *  - Idempotent: repeating the current value does nothing and sends no event.
+ *    A restart (interruption ended, media services reset, a route change that
+ *    stopped the audio unit) is set_active(0) followed by set_active(1).
+ * Never blocks on the device (same guarantee as every dg_* function). Any non-zero
+ * `active` counts as 1. With null_audio = 1 the call succeeds but has no effect
+ * (nothing is ever opened, no event). iOS call sequence: docs/architecture/mobile-lifecycle.md. */
+DG_API dg_status DG_CALL dg_audio_session_set_active(dg_engine *engine, int32_t active);
 
 /* ---- saved accounts (persistence, ADR 0004) ------------------------------ */
 

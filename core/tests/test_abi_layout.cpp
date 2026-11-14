@@ -32,7 +32,7 @@ namespace {
                                                                        "add an int32_t reservedN field (S8)")
 
 DG_NO_TAIL_PADDING(dg_event, audio_state);
-DG_NO_TAIL_PADDING(dg_engine_config, db_path);
+DG_NO_TAIL_PADDING(dg_engine_config, reserved0);  // CORE-039 (was db_path in version 1)
 DG_NO_TAIL_PADDING(dg_account_config, uuid);
 DG_NO_TAIL_PADDING(dg_call_stats, rtt_usec);
 DG_NO_TAIL_PADDING(dg_audio_device, driver);
@@ -86,7 +86,7 @@ DG_FIELD(dg_engine_config, tls_insecure_skip_verify, 84);
 DG_FIELD(dg_engine_config, tls_trust_mode, 88);
 DG_FIELD(dg_engine_config, dns_servers, 96);
 DG_FIELD(dg_engine_config, db_path, 104);
-DG_SIZE(dg_engine_config, 112);
+constexpr std::size_t kV1EngineConfigSize = 112;  // version 1 sizeof(dg_engine_config); see CORE-039 below
 
 DG_FIELD(dg_account_config, struct_size, 0);
 DG_FIELD(dg_account_config, display_name, 8);
@@ -102,7 +102,20 @@ DG_FIELD(dg_account_config, register_on_add, 68);
 DG_FIELD(dg_account_config, srtp_allow_insecure_signaling, 72);
 DG_FIELD(dg_account_config, uuid, 80);
 DG_SIZE(dg_account_config, 88);
+
+// ---- CORE-039 (additive, DG_ABI_VERSION stays 1), 64-bit pointers ----
+// dg_engine_config: audio_session_mode + reserved0 appended at the version 1 sizeof.
+static_assert(offsetof(dg_engine_config, audio_session_mode) >= kV1EngineConfigSize,
+              "an appended field must start at or after the previous sizeof (S8)");
+DG_FIELD(dg_engine_config, audio_session_mode, 112);
+DG_FIELD(dg_engine_config, reserved0, 116);
+DG_SIZE(dg_engine_config, 120);
 #endif
+
+// CORE-039 enums (values are never renumbered).
+static_assert(DG_AUDIO_STATE_WAITING_FOR_SESSION == 5 && DG_AUDIO_SESSION_AUTOMATIC == 0 &&
+                  DG_AUDIO_SESSION_APP_CONTROLLED == 1 && sizeof(dg_audio_session_mode) == 4,
+              "CORE-039 enum values changed");
 
 // Pointer-free structs: the same on every supported platform.
 DG_FIELD(dg_call_stats, struct_size, 0);

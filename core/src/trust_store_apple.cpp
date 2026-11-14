@@ -197,8 +197,15 @@ SettingsDecision evaluate_ssl_trust_settings(const void*) { return SettingsDecis
 SystemResult load_system_anchors() {
     SystemResult r;
     r.status = SystemStatus::unsupported;
-    r.detail = "loading the operating system trust store is not implemented on this Apple platform; "
-               "pass tls_ca_file with tls_trust_mode = DG_TLS_TRUST_FILE_ONLY";
+#if TARGET_OS_IPHONE
+    // iOS has no API to enumerate the system roots (no SecTrustCopyAnchorCertificates,
+    // no SecTrustSettings*). Verifying with SecTrust itself is CORE-040.
+    r.detail = "system trust store is not available on iOS; use DG_TLS_TRUST_FILE_ONLY with a CA bundle "
+               "(tls_ca_file)";
+#else
+    r.detail = "system trust store is not available on this Apple platform; use DG_TLS_TRUST_FILE_ONLY "
+               "with a CA bundle (tls_ca_file)";
+#endif
     return r;
 }
 

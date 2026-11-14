@@ -2,7 +2,8 @@
 
 Design document for iOS and Android. Governing decision: ADR 0007 (push gateway optional, external, infrastructure
 choice open). OS behaviour is described from design-time knowledge of the platform APIs and must be re-checked
-against current Apple/Android documentation before implementation. Nothing is implemented or tested.
+against current Apple/Android documentation before implementation. Nothing is implemented or tested, except where a row names a core task (CORE-039: app-controlled audio
+session, iOS DNS discovery and TLS trust behaviour, verified on macOS with a fake audio driver; iOS itself not run).
 
 ## 1. iOS
 
@@ -11,9 +12,61 @@ against current Apple/Android documentation before implementation. Nothing is im
 | CallKit | App reports incoming calls via `CXProvider.reportNewIncomingCall`; outgoing and user actions via `CXCallController`/`CXTransaction`. CallKit actions (answer, end, hold, mute, DTMF) are translated by the app into `dg_call_*` calls. Core has no CallKit knowledge. |
 | PushKit | VoIP push (`PKPushRegistry`) wakes the app; the app must report a CallKit call immediately on every VoIP push (OS policy; failing leads to push delivery being throttled). Requires APNs credentials held by a server (ADR 0007). |
 | Push token | App obtains the PushKit token and hands it to the core through the planned `pn-*` hooks (RFC 8599, ADR 0007). Hook is not in the header. |
-| AVAudioSession order | 1) configure category `playAndRecord`, mode `voiceChat` (or `videoChat`-free) before call; 2) wait for CallKit `provider(_:didActivate:)`; 3) only then tell the core to start the sound device (ABI hook "M9", `threading-model.md`, not yet defined); 4) on `didDeactivate` stop the device. The core must not activate the session itself. |
-| Interruptions | `AVAudioSession.interruptionNotification` and route changes handled by the app; core is told to stop/restart the device. |
+| AVAudioSession order | Implemented in the core (CORE-039): engine created with `audio_session_mode = DG_AUDIO_SESSION_APP_CONTROLLED`; the app configures the session, CallKit activates it, the app calls `dg_audio_session_set_active(1)` in `didActivate` and `(0)` in `didDeactivate`. Exact sequence: section 1.1. |
+| Interruptions | `AVAudioSession.interruptionNotification`, media-services reset and route changes are handled by the app; it restarts the core's device with `dg_audio_session_set_active(0)` then `(1)` where needed (section 1.1). |
+| TLS trust | iOS has no API to enumerate system roots: `DG_TLS_TRUST_SYSTEM` with `enable_tls = 1` fails `dg_engine_create` (`DG_ERR_INVALID_STATE`, "system trust store is not available on iOS; ..."). Use `DG_TLS_TRUST_FILE_ONLY` with a CA bundle shipped in the app until CORE-040 (SecTrust verification). |
+| DNS | `dns_servers = NULL` works on iOS (CORE-039): the core reads the default resolver through libresolv (`res_getservers`) and re-reads it on `dg_engine_handle_network_change` (call it from `NWPathMonitor` path updates, FR-IOS-008). |
 | Background limits | Apps are suspended shortly after backgrounding; sockets are not kept alive for VoIP. No background `voip` socket mode is relied on. |
+
+### 1.1 Audio session with CallKit (CORE-039)
+
+Rule: audio I/O may only start after CallKit's `provider(_:didActivate:)` and must stop at
+`provider(_:didDeactivate:)`. Starting the audio unit earlier fails or yields silence; holding it after deactivation
+breaks other apps' audio. The core therefore never opens the real device on its own in
+`DG_AUDIO_SESSION_APP_CONTROLLED` mode; SIP and RTP never depend on the session (they run on the core's internal
+clock, exactly as during a slow device open, `media-engine.md` 6a/6b).
+
+**What PJSIP's iOS backend does with AVAudioSession** (pjproject 2.17, `pjmedia/src/pjmedia-audiodev/coreaudio_dev.m`,
+compiled for iOS when `TARGET_OS_IPHONE`, lines 27-31):
+- `SETUP_AV_AUDIO_SESSION` is hard-wired to `0` on iOS (line 66, comment: "let the application setup and manage its
+  own audio session" for CallKit) and `USE_AUDIO_SESSION_API` to `0` (line 60). So PJSIP never sets the category or
+  mode (the `setCategory:PlayAndRecord` / `setMode:VoiceChat` block at lines 356-382 is compiled out), installs no
+  interruption or route-change listener (lines 198-201, 1192-1311 compiled out) and never deactivates the session
+  (the `setActive:NO` at lines 2279-2290 is compiled out). These are `#define`s inside the `.m` file, not
+  `config_site.h` options: nothing to configure, and nothing in our build turns them back on.
+- It does call `[AVAudioSession setActive:YES]` itself in `ca_stream_start` (lines 2218-2222, unconditionally on
+  iOS, failure only logged). With APP_CONTROLLED that happens only after `didActivate`, when the session is already
+  active, so the call is a no-op and does not fight CallKit. In AUTOMATIC mode it would activate the session before
+  CallKit does -- one reason iOS apps must use APP_CONTROLLED.
+- One device, "iPhone IO device" (lines 289-330), a RemoteIO or VoiceProcessingIO unit (VPIO when echo cancellation
+  is on, which gives the hardware AEC; `PJMEDIA_AUD_DEV_CAP_EC`). `ca_factory_refresh` does nothing on iOS (lines
+  430-434): the device list never changes, routing follows the AVAudioSession route.
+- The `pjmedia_aud_dev_cap` route capabilities (`PJMEDIA_AUD_DEV_CAP_INPUT_ROUTE/OUTPUT_ROUTE`) exist only with
+  `USE_AUDIO_SESSION_API` (lines 312-315), i.e. not on iOS: speaker/receiver selection is done by the app with
+  `AVAudioSession.overrideOutputAudioPort` or the CallKit UI, never through the core.
+- Build: PJSIP's `configure-iphone` (`aconfigure.ac` `*-apple-darwin_ios*`) selects `coreaudio_dev.o` and links
+  CoreAudio, CoreFoundation, AudioToolbox, CFNetwork, UIKit and AVFoundation. `PJMEDIA_AUDIO_DEV_HAS_COREAUDIO` is
+  0 in `pjmedia-audiodev/config.h` and only 1 through the configure/`PJ_CONFIG_IPHONE` path, so an iOS build that
+  does not use `configure-iphone` must define it (build agent: see CORE-039 report).
+
+**Call sequence an iOS app follows.**
+
+| Moment | App does | Core |
+|---|---|---|
+| Launch | `dg_engine_create` with `audio_session_mode = DG_AUDIO_SESSION_APP_CONTROLLED`, `null_audio = 0`. Request record permission (`AVAudioApplication.requestRecordPermission`) before the first call. | Session inactive. |
+| Outgoing call | `CXStartCallAction` via `CXCallController`; in `provider(_:perform: CXStartCallAction)` configure the session (`setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth...])`, do NOT activate it), call `dg_call_make`, `action.fulfill()`; report `reportOutgoingCall(startedConnectingAt:)`/`connectedAt:` from `DG_EVENT_CALL_STATE`. | Call starts at once; `DG_EVENT_AUDIO_STATE` WAITING_FOR_SESSION. RTP flows on the internal clock. |
+| Incoming call | `reportNewIncomingCall` on INCOMING; in `provider(_:perform: CXAnswerCallAction)` configure the session (same category/mode), call `dg_call_answer`, `action.fulfill()`. | WAITING_FOR_SESSION. |
+| `provider(_:didActivate:)` | `dg_audio_session_set_active(engine, 1)` | OPENING -> OPEN off the engine thread (or FAILED with a reason). |
+| `provider(_:didDeactivate:)` | `dg_audio_session_set_active(engine, 0)` | Device detached at once and destroyed off-thread; calls continue; WAITING_FOR_SESSION if a call still needs audio, else nothing / CLOSED. |
+| Call ends | `CXEndCallAction` -> `dg_call_hangup`; CallKit then deactivates the session -> `set_active(0)`. | Device closes ~1 s after the last call (CLOSED) or at `set_active(0)`, whichever comes first. |
+| Hold (`CXSetHeldCallAction`) | `dg_call_set_hold`. CallKit may deactivate the session when no call is unheld: forward it as above. | Held calls stay held across any `set_active(0/1)`; the core never re-INVITEs because of the session. |
+| Interruption began (`AVAudioSession.interruptionNotification`, `.began`) | For CallKit calls the system usually also sends `didDeactivate`; if not, call `set_active(0)`. | As deactivation. |
+| Interruption ended (`.ended`) | CallKit sends `didActivate` again when it reactivates the session -> `set_active(1)`. If the app reactivates itself (`shouldResume`), `setActive(true)` then `set_active(1)`. | Audio resumes for calls that are still active (a new device open). |
+| Route change (`routeChangeNotification`) | Usually nothing: the RemoteIO/VPIO unit follows the route. Restart with `set_active(0)` + `set_active(1)` only when audio stopped (e.g. `.categoryChange`, a sample-rate change of a Bluetooth HFP route that leaves the unit silent). `dg_audio_refresh_devices` is NOT useful on iOS (fixed single device). | Restart = close + reopen off-thread; the call is unaffected meanwhile. |
+| `mediaServicesWereResetNotification` | Reconfigure the session, then `set_active(0)` + `set_active(1)` (the old audio unit is dead). | Fresh device. |
+| Network path change (`NWPathMonitor`) | `dg_engine_handle_network_change` | Re-reads DNS (libresolv), re-registers, re-INVITEs calls. |
+
+The app shows "connecting audio..." while WAITING_FOR_SESSION/OPENING and an error only on FAILED.
 
 ### iOS without push (ADR 0007 default)
 

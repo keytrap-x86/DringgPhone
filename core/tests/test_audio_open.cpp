@@ -290,9 +290,10 @@ struct FakeAudioEngine {
     AudioLog log;
     dg_engine* h = nullptr;
 
-    explicit FakeAudioEngine(int null_audio = 0) {
+    explicit FakeAudioEngine(int null_audio = 0, int32_t session_mode = DG_AUDIO_SESSION_AUTOMATIC) {
         dg_engine_config c = dgtest::base_config(&AudioLog::callback, &log);
         c.null_audio = null_audio;
+        c.audio_session_mode = session_mode;
         c.udp_port = dgtest::reserve_udp_port();
         REQUIRE(dg_engine_create(&c, &h) == DG_OK);
         if (null_audio) return;
@@ -614,6 +615,293 @@ TEST_CASE("sound device: null_audio = 1 is unchanged (PJSUA null device, no audi
     e.destroy();
     CHECK(e.log.states().empty());
     for (const auto& ev : e.log.snapshot()) CHECK(ev.type != DG_EVENT_AUDIO_STATE);
+}
+
+// ---- CORE-039: app-controlled audio session (iOS CallKit) ------------------------------
+//
+// Before CORE-039 these tests do not compile (no audio_session_mode, no
+// dg_audio_session_set_active, no DG_AUDIO_STATE_WAITING_FOR_SESSION). With the
+// session gate disabled (SoundDevice treating the session as always active) the
+// first test fails at its first wait (WAITING_FOR_SESSION never comes, the
+// device is created at dg_call_make).
+
+namespace {
+
+std::vector<dg_media_state> media_since(dgtest::EventLog& log, dg_call_id id, size_t from) {
+    std::vector<dg_media_state> out;
+    const auto evs = log.snapshot();
+    for (size_t i = from; i < evs.size(); ++i) {
+        if (evs[i].type == DG_EVENT_CALL_MEDIA && evs[i].call_id == id) out.push_back(evs[i].media_state);
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("audio session app-controlled: no open before activation, then open, deactivate, reactivate, call runs throughout") {
+    if (!dgtest::sipp_available()) return;
+    fake::g.reset(0);
+    const uint16_t peer = dgtest::reserve_udp_port();
+    dgtest::Sipp uas(dgtest::scenario("uas_focus.xml"), peer, {});
+    FakeAudioEngine e(0, DG_AUDIO_SESSION_APP_CONTROLLED);
+    const dg_account_id acc = e.account(peer);
+    const std::string dest = "sip:uas@127.0.0.1:" + std::to_string(peer);
+
+    // 1. A call before CallKit activated the session: nothing is opened.
+    dg_call_id id = 0;
+    CHECK(timed([&] { REQUIRE(dg_call_make(e.h, acc, dest.c_str(), &id) == DG_OK); }) < 1000ms);
+    REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_WAITING_FOR_SESSION));
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+    REQUIRE(e.log.wait_media(id, DG_MEDIA_ACTIVE));
+    CHECK(e.rtp_advances(id));  // RTP on PJSUA's null clock
+    CHECK(e.wait_linked(id));
+    CHECK(e.sound_state().pjsua_null_clock);
+    std::this_thread::sleep_for(500ms);
+    CHECK(fake::g.creates.load() == 0);  // no open was even attempted
+    CHECK(fake::g.live_streams.load() == 0);
+    CHECK(e.log.states() == std::vector<int32_t>{DG_AUDIO_STATE_WAITING_FOR_SESSION});
+    uint32_t count = 0;
+    CHECK(dg_audio_device_count(e.h, &count) == DG_OK);  // enumeration and selection still work
+    CHECK(dg_audio_set_devices(e.h, 1, 1) == DG_OK);     // remembered for the open, nothing opened
+    CHECK(dg_audio_set_devices(e.h, DG_AUDIO_DEVICE_DEFAULT, DG_AUDIO_DEVICE_DEFAULT) == DG_OK);
+    CHECK(fake::g.creates.load() == 0);
+
+    // 2. didActivate: the device opens off the engine thread and takes bridge port 0.
+    size_t mark = e.log.size();
+    CHECK(timed([&] { CHECK(dg_audio_session_set_active(e.h, 1) == DG_OK); }) < 500ms);
+    REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_OPENING, nullptr, mark));
+    REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_OPEN, nullptr, mark, 5000ms));
+    CHECK(e.wait_linked(id));
+    SoundState s = e.sound_state();
+    CHECK_FALSE(s.pjsua_null_clock);
+    CHECK(s.pjsua_no_device);
+    long frames = fake::g.frames.load();
+    CHECK(wait_until([&] { return fake::g.frames.load() > frames + 10; }, 2000ms));
+    CHECK(e.rtp_advances(id));
+    CHECK(fake::g.creates.load() == 1);
+
+    // Idempotent: the same value again changes nothing and sends no event.
+    size_t n_states = e.log.states().size();
+    CHECK(dg_audio_session_set_active(e.h, 1) == DG_OK);
+    CHECK(dg_audio_session_set_active(e.h, 7) == DG_OK);  // non-zero = 1
+    std::this_thread::sleep_for(300ms);
+    CHECK(e.log.states().size() == n_states);
+    CHECK(fake::g.creates.load() == 1);
+
+    // 3. didDeactivate: the device goes at once, the call continues on the null clock.
+    mark = e.log.size();
+    CHECK(timed([&] { CHECK(dg_audio_session_set_active(e.h, 0) == DG_OK); }) < 500ms);
+    REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_WAITING_FOR_SESSION, nullptr, mark));
+    CHECK(wait_until([] { return fake::g.live_streams.load() == 0; }, 2000ms));
+    CHECK(e.sound_state().pjsua_null_clock);
+    CHECK(e.rtp_advances(id));
+    CHECK(e.wait_linked(id));
+    CHECK(e.log.for_call(id).back().call_state != DG_CALL_ENDED);
+    n_states = e.log.states().size();
+    CHECK(dg_audio_session_set_active(e.h, 0) == DG_OK);  // idempotent
+    std::this_thread::sleep_for(300ms);
+    CHECK(e.log.states().size() == n_states);
+
+    // 4. Interruption ended: reactivation resumes the audio of the still-active call.
+    fake::g.reset(0);
+    mark = e.log.size();
+    CHECK(dg_audio_session_set_active(e.h, 1) == DG_OK);
+    REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_OPEN, nullptr, mark, 5000ms));
+    CHECK(e.wait_linked(id));
+    CHECK_FALSE(e.sound_state().pjsua_null_clock);
+    CHECK(fake::g.creates.load() == 1);
+    CHECK(wait_until([] { return fake::g.live_streams.load() == 1; }, 2000ms));
+
+    // 5. A held call stays held across a session restart (no re-INVITE, no relink).
+    mark = e.log.size();
+    REQUIRE(dg_call_set_hold(e.h, id, 1) == DG_OK);
+    REQUIRE(e.log.wait_media(id, DG_MEDIA_LOCAL_HOLD, mark));
+    CHECK(wait_until([&] { const auto l = e.device_link(id); return l && !l->to_speaker && !l->from_mic; }, 2000ms));
+    mark = e.log.size();
+    CHECK(dg_audio_session_set_active(e.h, 0) == DG_OK);
+    REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_WAITING_FOR_SESSION, nullptr, mark));
+    CHECK(dg_audio_session_set_active(e.h, 1) == DG_OK);
+    REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_OPEN, nullptr, mark, 5000ms));
+    std::this_thread::sleep_for(500ms);
+    CHECK(media_since(e.log, id, mark).empty());
+    const auto held = e.device_link(id);
+    REQUIRE(held);
+    CHECK_FALSE(held->to_speaker);
+    CHECK_FALSE(held->from_mic);
+
+    CHECK(dg_call_hangup(e.h, id, 0) == DG_OK);
+    CHECK(e.log.wait_call_state(id, DG_CALL_ENDED));
+    CHECK_SIPP_PASSED(uas);
+    CHECK(e.log.wait_audio(DG_AUDIO_STATE_CLOSED, nullptr, mark, 3000ms));
+    CHECK(wait_until([] { return fake::g.live_streams.load() == 0; }, 2000ms));
+    CHECK(timed([&] { e.destroy(); }) < 3000ms);
+    CHECK(fake::g.live_streams.load() == 0);
+    CHECK(e.log.states() == std::vector<int32_t>{DG_AUDIO_STATE_WAITING_FOR_SESSION, DG_AUDIO_STATE_OPENING,
+                                                  DG_AUDIO_STATE_OPEN, DG_AUDIO_STATE_WAITING_FOR_SESSION,
+                                                  DG_AUDIO_STATE_OPENING, DG_AUDIO_STATE_OPEN,
+                                                  DG_AUDIO_STATE_WAITING_FOR_SESSION, DG_AUDIO_STATE_OPENING,
+                                                  DG_AUDIO_STATE_OPEN, DG_AUDIO_STATE_CLOSED});
+}
+
+TEST_CASE("audio session app-controlled: activation before any call opens nothing until a call needs audio") {
+    if (!dgtest::sipp_available()) return;
+    fake::g.reset(0);
+    const uint16_t peer = dgtest::reserve_udp_port();
+    dgtest::Sipp uas(dgtest::scenario("uas_answer.xml"), peer, {});
+    FakeAudioEngine e(0, DG_AUDIO_SESSION_APP_CONTROLLED);
+    const dg_account_id acc = e.account(peer);
+    const std::string dest = "sip:uas@127.0.0.1:" + std::to_string(peer);
+
+    CHECK(dg_audio_session_set_active(e.h, 1) == DG_OK);
+    std::this_thread::sleep_for(500ms);
+    CHECK(fake::g.creates.load() == 0);
+    CHECK(e.log.states().empty());
+
+    dg_call_id id = 0;
+    REQUIRE(dg_call_make(e.h, acc, dest.c_str(), &id) == DG_OK);
+    REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_OPEN));
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+    CHECK(e.wait_linked(id));
+    CHECK(fake::g.creates.load() == 1);
+    CHECK(dg_call_hangup(e.h, id, 0) == DG_OK);
+    CHECK(e.log.wait_call_state(id, DG_CALL_ENDED));
+    CHECK_SIPP_PASSED(uas);
+    REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_CLOSED, nullptr, 0, 3000ms));
+    // Deactivating with nothing open sends no event.
+    CHECK(dg_audio_session_set_active(e.h, 0) == DG_OK);
+    std::this_thread::sleep_for(300ms);
+    CHECK(e.log.states() ==
+          std::vector<int32_t>{DG_AUDIO_STATE_OPENING, DG_AUDIO_STATE_OPEN, DG_AUDIO_STATE_CLOSED});
+    e.destroy();
+    CHECK(fake::g.live_streams.load() == 0);
+}
+
+TEST_CASE("audio session app-controlled: a call that ends while waiting for the session closes without opening") {
+    if (!dgtest::sipp_available()) return;
+    fake::g.reset(0);
+    const uint16_t peer = dgtest::reserve_udp_port();
+    dgtest::Sipp uas(dgtest::scenario("uas_answer.xml"), peer, {});
+    FakeAudioEngine e(0, DG_AUDIO_SESSION_APP_CONTROLLED);
+    const dg_account_id acc = e.account(peer);
+    const std::string dest = "sip:uas@127.0.0.1:" + std::to_string(peer);
+    dg_call_id id = 0;
+    REQUIRE(dg_call_make(e.h, acc, dest.c_str(), &id) == DG_OK);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+    REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_WAITING_FOR_SESSION));
+    CHECK(dg_call_hangup(e.h, id, 0) == DG_OK);
+    CHECK(e.log.wait_call_state(id, DG_CALL_ENDED));
+    CHECK_SIPP_PASSED(uas);
+    REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_CLOSED, nullptr, 0, 3000ms));
+    // A late activation (CallKit) after the call is gone opens nothing.
+    CHECK(dg_audio_session_set_active(e.h, 1) == DG_OK);
+    std::this_thread::sleep_for(300ms);
+    CHECK(fake::g.creates.load() == 0);
+    CHECK(e.log.states() == std::vector<int32_t>{DG_AUDIO_STATE_WAITING_FOR_SESSION, DG_AUDIO_STATE_CLOSED});
+    e.destroy();
+}
+
+TEST_CASE("audio session app-controlled: deactivation during a slow open discards the late device") {
+    if (!dgtest::sipp_available()) return;
+    fake::g.reset(1000);
+    const uint16_t peer = dgtest::reserve_udp_port();
+    dgtest::Sipp uas(dgtest::scenario("uas_answer.xml"), peer, {});
+    FakeAudioEngine e(0, DG_AUDIO_SESSION_APP_CONTROLLED);
+    const dg_account_id acc = e.account(peer);
+    const std::string dest = "sip:uas@127.0.0.1:" + std::to_string(peer);
+    dg_call_id id = 0;
+    REQUIRE(dg_call_make(e.h, acc, dest.c_str(), &id) == DG_OK);
+    REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+    CHECK(dg_audio_session_set_active(e.h, 1) == DG_OK);
+    REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_OPENING));
+    REQUIRE(wait_until([] { return fake::g.in_create.load(); }, 2000ms));
+    const size_t mark = e.log.size();
+    CHECK(timed([&] { CHECK(dg_audio_session_set_active(e.h, 0) == DG_OK); }) < 500ms);  // never waits for the open
+    REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_WAITING_FOR_SESSION, nullptr, mark));
+    // The open returns: the stale device is destroyed by the worker, never attached.
+    CHECK(wait_until([] { return !fake::g.in_create.load(); }, 3000ms));
+    CHECK(wait_until([] { return fake::g.live_streams.load() == 0; }, 2000ms));
+    std::this_thread::sleep_for(300ms);
+    CHECK_FALSE(e.log.wait_audio(DG_AUDIO_STATE_OPEN, nullptr, mark, 10ms));
+    CHECK(e.sound_state().pjsua_null_clock);
+    CHECK(e.rtp_advances(id));
+    CHECK(dg_call_hangup(e.h, id, 0) == DG_OK);
+    CHECK(e.log.wait_call_state(id, DG_CALL_ENDED));
+    CHECK_SIPP_PASSED(uas);
+    e.destroy();
+    CHECK(fake::g.live_streams.load() == 0);
+}
+
+TEST_CASE("audio session app-controlled: dg_engine_destroy is clean and bounded in every phase") {
+    if (!dgtest::sipp_available()) return;
+    // Phases: 0 waiting for the session, 1 opening (slow open), 2 open, 3 deactivated after open.
+    for (int phase = 0; phase < 4; ++phase) {
+        CAPTURE(phase);
+        fake::g.reset(phase == 1 ? 1500 : 0);
+        const uint16_t peer = dgtest::reserve_udp_port();
+        dgtest::Sipp uas(dgtest::scenario("uas_answer.xml"), peer, {});
+        FakeAudioEngine e(0, DG_AUDIO_SESSION_APP_CONTROLLED);
+        const dg_account_id acc = e.account(peer);
+        const std::string dest = "sip:uas@127.0.0.1:" + std::to_string(peer);
+        dg_call_id id = 0;
+        REQUIRE(dg_call_make(e.h, acc, dest.c_str(), &id) == DG_OK);
+        REQUIRE(e.log.wait_call_state(id, DG_CALL_ACTIVE));
+        REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_WAITING_FOR_SESSION));
+        if (phase >= 1) CHECK(dg_audio_session_set_active(e.h, 1) == DG_OK);
+        if (phase == 1) REQUIRE(wait_until([] { return fake::g.in_create.load(); }, 2000ms));
+        if (phase >= 2) REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_OPEN));
+        if (phase == 3) {
+            const size_t mark = e.log.size();
+            CHECK(dg_audio_session_set_active(e.h, 0) == DG_OK);
+            REQUIRE(e.log.wait_audio(DG_AUDIO_STATE_WAITING_FOR_SESSION, nullptr, mark));
+        }
+        CHECK(timed([&] { e.destroy(); }) < 3000ms);
+        CHECK(dringg::SoundDevice::abandoned_workers() == 0);
+        CHECK(fake::g.live_streams.load() == 0);
+        CHECK(e.log.wait_call_state(id, DG_CALL_ENDED, nullptr, 10ms));
+        CHECK_SIPP_PASSED(uas);
+    }
+}
+
+TEST_CASE("audio session: AUTOMATIC mode refuses set_active, bad modes are rejected, an old struct_size means AUTOMATIC") {
+    // AUTOMATIC (zero-initialised default), null audio.
+    {
+        dg_engine_config c = dgtest::base_config();
+        dg_engine* h = nullptr;
+        REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+        CHECK(dg_audio_session_set_active(h, 1) == DG_ERR_INVALID_STATE);
+        CHECK(std::string(dg_last_error_message()).find("DG_AUDIO_SESSION_APP_CONTROLLED") != std::string::npos);
+        CHECK(dg_audio_session_set_active(h, 0) == DG_ERR_INVALID_STATE);
+        CHECK(dg_engine_destroy(h) == DG_OK);
+    }
+    // A caller built before the field: struct_size stops at db_path; whatever lies beyond is ignored.
+    {
+        dg_engine_config c = dgtest::base_config();
+        c.audio_session_mode = DG_AUDIO_SESSION_APP_CONTROLLED;  // beyond struct_size: must not be read
+        c.struct_size = static_cast<uint32_t>(offsetof(dg_engine_config, db_path) + sizeof(c.db_path));
+        dg_engine* h = nullptr;
+        REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+        CHECK(dg_audio_session_set_active(h, 1) == DG_ERR_INVALID_STATE);
+        CHECK(dg_engine_destroy(h) == DG_OK);
+    }
+    // Out of range.
+    for (int32_t bad : {2, -1, 100}) {
+        dg_engine_config c = dgtest::base_config();
+        c.audio_session_mode = bad;
+        dg_engine* h = nullptr;
+        CHECK(dg_engine_create(&c, &h) == DG_ERR_INVALID_ARG);
+        CHECK(h == nullptr);
+    }
+    // APP_CONTROLLED with null audio: accepted, nothing ever opened.
+    {
+        dg_engine_config c = dgtest::base_config();
+        c.audio_session_mode = DG_AUDIO_SESSION_APP_CONTROLLED;
+        dg_engine* h = nullptr;
+        REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+        CHECK(dg_audio_session_set_active(h, 1) == DG_OK);
+        CHECK(dg_audio_session_set_active(h, 0) == DG_OK);
+        CHECK(dg_engine_destroy(h) == DG_OK);
+    }
+    CHECK(dg_audio_session_set_active(nullptr, 1) != DG_OK);
 }
 
 #endif // !_WIN32

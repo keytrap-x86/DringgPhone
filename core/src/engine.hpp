@@ -49,6 +49,9 @@ struct EngineConfig {
     std::string tls_ca_source;
     std::optional<std::string> stun_server;
     bool null_audio = false;
+    // dg_engine_config.audio_session_mode == DG_AUDIO_SESSION_APP_CONTROLLED (CORE-039):
+    // the sound device is only opened while dg_audio_session_set_active(1) holds.
+    bool app_controlled_audio = false;
     bool tls_insecure_skip_verify = false;
     // Explicit DNS servers (dg_engine_config.dns_servers); nullopt => discover
     // the system resolvers at start and on every network change.

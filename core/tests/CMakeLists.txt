@@ -17,6 +17,7 @@ add_executable(dringg_core_tests
   test_main.cpp
   test_abi_layout.cpp
   test_account.cpp
+  test_address_selection.cpp
   test_source_addr.cpp
   test_account_live.cpp
   test_audio_devices.cpp

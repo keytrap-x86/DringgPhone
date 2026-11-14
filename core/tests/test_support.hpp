@@ -3,6 +3,7 @@
 
 #include <dringg/dringg.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -770,6 +771,13 @@ public:
             args.push_back("-key");
             args.push_back(k);
             args.push_back(v);
+        }
+        // SIPp keeps the FIRST -i / -t / -m: an option given in `extra`
+        // (CORE-041: "-i ::1", "-t t1", "-m 1000") replaces the default above.
+        for (const char* opt : {"-i", "-t", "-m"}) {
+            if (std::find(extra.begin(), extra.end(), opt) == extra.end()) continue;
+            auto it = std::find(args.begin(), args.end(), opt);
+            args.erase(it, it + 2);
         }
         args.insert(args.end(), extra.begin(), extra.end());
         if (!remote.empty()) args.push_back(remote);

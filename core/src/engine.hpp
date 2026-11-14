@@ -26,6 +26,11 @@ class Endpoint;
 
 namespace dringg {
 
+namespace sysdns {
+class Backend;
+class SipResolver;
+}
+
 class AccountManager;
 class AudioDevices;
 class CallManager;
@@ -109,10 +114,36 @@ public:
     // history (ADR 0004); nullptr when dg_engine_config.db_path was not set.
     Persistence* persistence();
 
-    // PJSUA transport ids created by init_endpoint (-1 = none). Engine-thread
-    // only; used to bind TCP/TLS accounts to their transport.
-    int tcp_transport_id() const { return tcp_transport_id_; }
-    int tls_transport_id() const { return tls_transport_id_; }
+    // ---- Transports and address families (CORE-041) ----
+    // IPv4 / IPv6 flags.
+    struct IpFamilies {
+        bool v4 = true;
+        bool v6 = true;
+    };
+    // PJSUA transport id of `dg_transport` (DG_TRANSPORT_*) in one family, -1
+    // if that transport could not be created (no IPv6 / no IPv4 on this host)
+    // or is not enabled (TLS). Engine-thread only.
+    int transport_id(int32_t dg_transport, bool v6) const;
+    // Families in which the device has a route towards the Internet (a UDP
+    // connect() to a public address of the family, no packet is sent; see
+    // pj_getdefaultipinterface), re-evaluated on every call. Engine thread.
+    IpFamilies network_families() const;
+    // True while host names are resolved through the system resolver (Apple
+    // platforms without dg_engine_config.dns_servers; sysdns::SipResolver).
+    bool system_dns() const { return resolver_ != nullptr; }
+    // libHandleEvents plus delivery of finished system-resolver lookups (any
+    // loop that pumps PJSIP outside the poll loop must use this). Engine thread.
+    void handle_events(unsigned ms);
+    // TEST HOOKS (read when the engine starts / on every call):
+    //  - transport families that may be created; a family left out behaves as
+    //    if binding its sockets failed (no IPv6 / no IPv4 on this host);
+    //  - what network_families() reports (e.g. {v4 = false}: an IPv6-only,
+    //    NAT64 network);
+    //  - a fake system-resolver backend: the engine then resolves through
+    //    sysdns::SipResolver on every platform.
+    static void set_transport_families_for_testing(std::optional<IpFamilies> families);
+    static void set_network_families_for_testing(std::optional<IpFamilies> families);
+    static void set_system_resolver_for_testing(std::shared_ptr<sysdns::Backend> backend);
 
     // Engine-thread only. With discovered (not explicit) DNS servers: re-reads
     // the system resolvers and installs them in PJSIP's resolver (creating it
@@ -170,6 +201,7 @@ private:
     dg_status execute(const Task& task, std::string& error) noexcept;
     void run_commands();
     void after_poll_slice() noexcept;
+    void create_transports(std::string& listening);
     void install_dns(const std::vector<dns::Server>& servers);
     void install_hosts();
     void observe_event(Event event);  // call history recorder hook (post_event): queues
@@ -206,8 +238,9 @@ private:
     std::unique_ptr<AudioDevices> audio_devices_;  // after libStart, before libDestroy (owns the sound worker)
     std::unique_ptr<Persistence> persistence_;     // opened first, closed last (after the calls ended)
     bool stop_requested_ = false;
-    int tcp_transport_id_ = -1;
-    int tls_transport_id_ = -1;
+    // PJSUA transport ids [udp, tcp, tls][v4, v6]; -1 = none.
+    int transport_ids_[3][2] = {{-1, -1}, {-1, -1}, {-1, -1}};
+    std::unique_ptr<sysdns::SipResolver> resolver_;  // system DNS mode only
     std::vector<dns::Server> dns_active_;
     std::chrono::steady_clock::time_point hosts_refresh_at_{};
     std::optional<SavedPjsipGlobals> saved_globals_;

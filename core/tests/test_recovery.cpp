@@ -827,3 +827,99 @@ TEST_CASE("keep-alive: TCP/TLS interval is set while the engine runs and restore
     CHECK(pjsip_cfg()->tls.keep_alive_interval == tls);
 }
 
+
+// ---- CORE-041: network change while a REGISTER transaction is pending ---------------
+//
+// Field log (iPhone): a network change ~1 s after dg_account_add, while the
+// first REGISTER was unanswered; PJSUA's IP-change re-registration then hit
+// "Object is busy (PJSIP_EBUSY)" and the account stayed IN_PROGRESS until the
+// 32 s transaction timeout (408). The registrar here answers each REGISTER
+// only after 1.5 s, so the change always lands inside a pending transaction.
+
+namespace {
+
+struct FastDebounce {
+    FastDebounce() {
+        auto t = dringg::Engine::default_recovery_timings();
+        t.debounce = 100ms;
+        dringg::Engine::set_recovery_timings_for_testing(t);
+    }
+    ~FastDebounce() { dringg::Engine::set_recovery_timings_for_testing(std::nullopt); }
+};
+
+// No FAILED and no REGISTERED-then-nothing: REGISTERED within `limit` of `t0`.
+void check_registered_promptly(TestEngine& e, dg_account_id acc, Clock::time_point t0, size_t from,
+                               std::chrono::milliseconds limit) {
+    const int back = e.rec.wait_reg(acc, DG_REG_REGISTERED, from, 40s);
+    const auto evs = e.rec.reg(acc);
+    CAPTURE(describe(evs));
+    REQUIRE(back >= 0);
+    const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(evs[static_cast<size_t>(back)].at - t0);
+    MESSAGE("REGISTERED " << took.count() << " ms after the network change");
+    int busy = 0;
+    for (const auto& l : e.logs.snapshot()) busy += l.find("PJSIP_EBUSY") != std::string::npos ? 1 : 0;
+    MESSAGE("PJSIP_EBUSY log lines: " << busy);
+    CHECK(took < limit);
+    for (const auto& ev : evs) CHECK(ev.state != DG_REG_FAILED);
+    check_no_repeats(evs);
+}
+
+} // namespace
+
+TEST_CASE("network change during the first REGISTER: registered promptly, not after the 32 s timeout") {
+    if (!sipp_available()) return;
+    FastDebounce debounce;
+    const uint16_t port = free_port(SOCK_DGRAM);
+    Sipp registrar(scenario("registrar_slow.xml"), port, false, {{"expires", "300"}}, {"-d", "1500"});
+    TestEngine e;
+    const dg_account_id acc = e.account(port, DG_TRANSPORT_UDP, true);
+    std::this_thread::sleep_for(200ms);  // the first REGISTER is on the wire, its answer 1.3 s away
+    const auto t0 = Clock::now();
+    CHECK(dg_engine_handle_network_change(e.h) == DG_OK);
+    check_registered_promptly(e, acc, t0, 0, 6s);
+}
+
+TEST_CASE("network change during the first REGISTER over TCP: registered promptly") {
+    if (!sipp_available()) return;
+    FastDebounce debounce;
+    const uint16_t port = free_port(SOCK_STREAM);
+    Sipp registrar(scenario("registrar_slow.xml"), port, true, {{"expires", "300"}}, {"-d", "1500"});
+    TestEngine e;
+    const dg_account_id acc = e.account(port, DG_TRANSPORT_TCP, true);
+    std::this_thread::sleep_for(200ms);
+    const auto t0 = Clock::now();
+    CHECK(dg_engine_handle_network_change(e.h) == DG_OK);
+    check_registered_promptly(e, acc, t0, 0, 6s);
+}
+
+TEST_CASE("network change during a refresh REGISTER of a registered account: registered again promptly") {
+    if (!sipp_available()) return;
+    FastDebounce debounce;
+    const uint16_t port = free_port(SOCK_DGRAM);
+    // expires 7: PJSUA refreshes 5 s before expiry, i.e. 2 s after the 200.
+    Sipp registrar(scenario("registrar_slow.xml"), port, false, {{"expires", "7"}}, {"-d", "1500"});
+    TestEngine e;
+    const dg_account_id acc = e.account(port, DG_TRANSPORT_UDP, true);
+    REQUIRE(e.rec.wait_reg(acc, DG_REG_REGISTERED, 0, 5s) >= 0);
+    const size_t n = e.rec.reg(acc).size();
+    std::this_thread::sleep_for(2500ms);  // the refresh went out ~0.5 s ago; its answer is ~1 s away
+    const auto t0 = Clock::now();
+    CHECK(dg_engine_handle_network_change(e.h) == DG_OK);
+    check_registered_promptly(e, acc, t0, n, 6s);
+}
+
+TEST_CASE("two network changes in quick succession during the first REGISTER: registered promptly") {
+    if (!sipp_available()) return;
+    FastDebounce debounce;
+    const uint16_t port = free_port(SOCK_DGRAM);
+    Sipp registrar(scenario("registrar_slow.xml"), port, false, {{"expires", "300"}}, {"-d", "1500"});
+    TestEngine e;
+    const dg_account_id acc = e.account(port, DG_TRANSPORT_UDP, true);
+    std::this_thread::sleep_for(200ms);
+    CHECK(dg_engine_handle_network_change(e.h) == DG_OK);
+    std::this_thread::sleep_for(400ms);  // the first recovery ran (100 ms debounce); its REGISTER is pending
+    const auto t0 = Clock::now();
+    CHECK(dg_engine_handle_network_change(e.h) == DG_OK);
+    check_registered_promptly(e, acc, t0, 0, 6s);
+    CHECK(e.recoveries() == 2);
+}

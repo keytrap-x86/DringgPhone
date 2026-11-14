@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -115,8 +116,18 @@ TEST_CASE("dns_servers = NULL discovers the system resolvers (macOS/Linux)") {
         async |= l.find("DNS: asynchronous resolver with") != std::string::npos;
         warned |= l.find("BLOCKING getaddrinfo") != std::string::npos;
     }
+#if defined(__APPLE__)
+    // CORE-041: Apple platforms resolve through the system resolver
+    // (getaddrinfo + DNS-SD); the discovered servers are not used.
+    bool sys = false;
+    for (const auto& l : log.snapshot()) sys |= l.find("DNS: system resolver (getaddrinfo + DNS-SD") != std::string::npos;
+    CHECK(sys);
+    CHECK_FALSE(async);
+    CHECK_FALSE(warned);
+#else
     CHECK(async == !system.empty());
     CHECK(warned == system.empty());
+#endif
 }
 
 TEST_CASE("res_getservers results -> servers (IPv4/IPv6, ports, scoped and unspecified skipped)") {
@@ -547,3 +558,45 @@ TEST_CASE("hosts entries and localhost bypass the DNS server") {
     for (const auto& q : dns.queries()) CHECK(q.first != "localhost");
 }
 
+
+// CORE-041 field question: what does the core report for an unanswered DNS
+// query with PJSIP's resolver (explicit dns_servers; before CORE-041 also the
+// Apple default with the discovered servers)? Measured with 1, 2 and 4
+// blackholed servers: PJSIP sends each query to all selected servers at once
+// and retransmits every 2 s, 5 transmissions; then SRV falls back to A/AAAA.
+TEST_CASE("unanswered DNS with 1, 2 and 4 blackholed servers: status, reason and time") {
+    for (const size_t n : {size_t{1}, size_t{2}, size_t{4}}) {
+        CAPTURE(n);
+        std::vector<std::unique_ptr<DnsResponder>> servers;
+        std::string list;
+        for (size_t i = 0; i < n; ++i) {
+            servers.push_back(std::make_unique<DnsResponder>(true));
+            servers.back()->start();
+            list += (list.empty() ? "" : ",") + loopback(servers.back()->port());
+        }
+        dgtest::EventLog events;
+        dg_engine_config c = dgtest::base_config(&dgtest::EventLog::callback, &events);
+        c.dns_servers = list.c_str();
+        dg_engine* h = nullptr;
+        REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+        dg_account_config a = dgtest::account_config("alice", "blackhole.test");
+        a.register_on_add = 1;
+        dg_account_id id = 0;
+        const auto t0 = std::chrono::steady_clock::now();
+        REQUIRE(dg_account_add(h, &a, &id) == DG_OK);
+        dgtest::AnyEvent failed;
+        REQUIRE(events.wait_for(
+            [&](const dgtest::AnyEvent& ev) {
+                return ev.type == DG_EVENT_REG_STATE && ev.account_id == id && ev.reg_state == DG_REG_FAILED;
+            },
+            &failed, 0, std::chrono::seconds(60)));
+        const auto ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        MESSAGE(n << " blackholed server(s): FAILED after " << ms << " ms, sip_status " << failed.sip_status
+                  << ", reason \"" << failed.reason << "\"");
+        CHECK(failed.sip_status != 408);  // DNS gives up before timer F (32 s)
+        CHECK(ms < 32000);
+        CHECK(dg_engine_destroy(h) == DG_OK);
+        for (auto& s : servers) s->stop();
+    }
+}

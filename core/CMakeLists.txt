@@ -61,6 +61,7 @@ set(DRINGG_CORE_SOURCES
   src/storage/persistence.cpp
   src/storage/schema.cpp
   src/source_addr.cpp       # CORE-041: Via/Contact host from the route to each destination
+  src/system_resolver.cpp   # CORE-041: SIP server resolution through the system resolver (Apple default)
   src/trust_store_posix.cpp   # PEM handling (all platforms) + Linux system-store discovery
 )
 if(APPLE)

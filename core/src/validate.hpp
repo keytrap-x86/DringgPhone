@@ -125,11 +125,91 @@ inline bool parse_ipv4(std::string_view s, int& first) {
     return parts == 4;
 }
 
+// Strict RFC 4291 text form of an IPv6 address (no brackets, no zone id):
+// eight 16-bit hex groups, one "::" at most, an embedded dotted quad allowed
+// as the last 32 bits. Pure (no socket headers), used by the validators below.
+inline bool parse_ipv6(std::string_view s, unsigned char out[16]) {
+    if (s.empty() || s.size() > 45) return false;
+    unsigned short groups[8] = {};
+    int n = 0, gap = -1;
+    size_t i = 0;
+    if (s.substr(0, 2) == "::") {
+        gap = 0;
+        i = 2;
+        if (i == s.size()) {
+            for (int k = 0; k < 16; ++k) out[k] = 0;
+            return true;
+        }
+    } else if (s.front() == ':') {
+        return false;
+    }
+    while (i < s.size()) {
+        if (n >= 8) return false;
+        const size_t end = std::min(s.find(':', i), s.size());
+        const std::string_view part = s.substr(i, end - i);
+        if (part.find('.') != std::string_view::npos) {  // embedded IPv4, last
+            if (end != s.size() || n > 6) return false;
+            int first = 0;
+            if (!parse_ipv4(part, first)) return false;
+            unsigned v[4] = {};
+            size_t p = 0;
+            for (int k = 0; k < 4; ++k) {
+                const size_t dot = std::min(part.find('.', p), part.size());
+                v[k] = static_cast<unsigned>(std::stoi(std::string(part.substr(p, dot - p))));
+                p = dot + 1;
+            }
+            groups[n++] = static_cast<unsigned short>((v[0] << 8) | v[1]);
+            groups[n++] = static_cast<unsigned short>((v[2] << 8) | v[3]);
+            i = end;
+            break;
+        }
+        if (part.empty() || part.size() > 4) return false;
+        unsigned v = 0;
+        for (char c : part) {
+            if (std::isxdigit(static_cast<unsigned char>(c)) == 0) return false;
+            v = v * 16 + static_cast<unsigned>(std::isdigit(static_cast<unsigned char>(c)) ? c - '0' : (std::tolower(c) - 'a' + 10));
+        }
+        groups[n++] = static_cast<unsigned short>(v);
+        if (end == s.size()) {
+            i = end;
+            break;
+        }
+        i = end + 1;
+        if (i < s.size() && s[i] == ':') {  // "::"
+            if (gap >= 0) return false;
+            gap = n;
+            ++i;
+            if (i == s.size()) break;
+        } else if (i == s.size()) {
+            return false;  // trailing single ':'
+        }
+    }
+    if (gap < 0 ? n != 8 : n > 7) return false;
+    unsigned short full[8] = {};
+    if (gap < 0) {
+        for (int k = 0; k < 8; ++k) full[k] = groups[k];
+    } else {
+        for (int k = 0; k < gap; ++k) full[k] = groups[k];
+        for (int k = gap; k < n; ++k) full[8 - (n - k)] = groups[k];
+    }
+    for (int k = 0; k < 8; ++k) {
+        out[2 * k] = static_cast<unsigned char>(full[k] >> 8);
+        out[2 * k + 1] = static_cast<unsigned char>(full[k] & 0xff);
+    }
+    return true;
+}
+
 // Addresses that are never a reachable SIP server. The wildcard addresses are
 // rejected because PJSIP aborts (sock_common.c assertion) when a TLS client
 // connects to 0.0.0.0, and they cannot mean anything useful anyway.
 inline bool valid_host_literal(std::string_view host, bool bracketed) {
     if (bracketed) {
+        // CORE-041: a real IPv6 address; link-local (fe80::/10, needs a zone
+        // id PJSIP URIs cannot carry) and multicast (ff00::/8) are no servers.
+        unsigned char a6[16];
+        if (!parse_ipv6(host, a6)) return false;
+        if (a6[0] == 0xfe && (a6[1] & 0xc0) == 0x80) return false;
+        if (a6[0] == 0xff) return false;
         // "::", "0:0:0:0:0:0:0:0", "::0.0.0.0": nothing but zeros, colons and dots.
         const bool all_zero = std::all_of(host.begin(), host.end(), [](unsigned char c) {
             return c == '0' || c == ':' || c == '.';

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+<!DOCTYPE scenario SYSTEM "sipp.dtd">
+
+<!-- Registrar that answers every REGISTER 200 only after -d milliseconds
+     (CORE-041: a network change while a REGISTER transaction is pending).
+     Each Call-ID is one SIPp call. -->
+<scenario name="slow registrar">
+
+  <recv request="REGISTER"/>
+
+  <pause/>
+
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:];tag=reg-[call_number]
+      [last_Call-ID:]
+      [last_CSeq:]
+      [last_Contact:];expires=[expires]
+      Expires: [expires]
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+</scenario>

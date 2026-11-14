@@ -2,6 +2,8 @@
 
 #include "test_support.hpp"
 
+#include "engine.hpp"
+
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
@@ -439,8 +441,13 @@ TEST_CASE("TCP and TLS accounts never send a full sip: URI over UDP (R3)") {
 }
 
 TEST_CASE("a failing REGISTER start emits no events for the unreturned account id (R9)") {
+    // No IPv6 transport exists (test hook, CORE-041): starting the REGISTER
+    // to an IPv6 literal fails synchronously.
+    struct V4Only {
+        V4Only() { dringg::Engine::set_transport_families_for_testing(dringg::Engine::IpFamilies{true, false}); }
+        ~V4Only() { dringg::Engine::set_transport_families_for_testing(std::nullopt); }
+    } v4_only;
     Engine e;
-    // No IPv6 UDP transport exists: starting the REGISTER fails synchronously.
     dg_account_config a = dgtest::account_config("bob", "[::1]:5060");
     a.register_on_add = 1;
     dg_account_id id = 0;

@@ -23,6 +23,11 @@ constexpr unsigned kPollSliceMs = 10;
 constexpr const char* kReasonRegistering = "registering";
 constexpr const char* kReasonNetworkChange = "re-registering after network change";
 constexpr const char* kReasonTransportLost = "connection to the registrar lost";
+// A REGISTER refused because the registration client still has a transaction
+// pending (PJSIP_EBUSY, e.g. right after a network change) is retried this
+// often, at most kMaxBusyRetries times, without leaving IN_PROGRESS (CORE-041).
+constexpr unsigned kBusyRetryMs = 250;
+constexpr unsigned kMaxBusyRetries = 40;
 
 // RFC 3261 quoted-string: escape backslash and double quote.
 std::string quote_display_name(std::string_view name) {
@@ -61,7 +66,7 @@ struct ConfigWipeGuard {
     ~ConfigWipeGuard() { wipe(cfg); }
 };
 
-pj::AccountConfig build_pj_config(const dg_account_config& c, int transport_id) {
+pj::AccountConfig build_pj_config(const dg_account_config& c, const AccountBinding& b) {
     const int32_t transport = abi_enum_value(c.transport);
     const std::string user = c.username;
     const std::string domain = c.domain;
@@ -106,11 +111,18 @@ pj::AccountConfig build_pj_config(const dg_account_config& c, int transport_id) 
     // Bind TCP/TLS accounts to their transport: every request, including calls
     // to a full "sip:" URI without ;transport=, then goes over that transport
     // (PJSIP resolves the destination with the selector's transport type and
-    // refuses an explicit conflicting ;transport=). UDP accounts stay unbound:
-    // binding them would forbid PJSIP's RFC 3261 switch to TCP for requests
-    // above the UDP MTU limit and ;transport=tcp/tls URIs, and cleartext UDP is
-    // what a UDP account asked for anyway.
-    if (transport != DG_TRANSPORT_UDP) cfg.sipConfig.transportId = transport_id;
+    // refuses an explicit conflicting ;transport=). The listener is the one of
+    // the account's current address family (AccountBinding, CORE-041). UDP
+    // accounts stay unbound in IPv4 mode (PJSIP then uses the UDP or UDP6
+    // transport per resolved address, the RFC 3261 switch to TCP for large
+    // requests and ;transport=tcp URIs keep working; cleartext UDP is what a
+    // UDP account asked for anyway) and are bound to UDP6 in IPv6 mode.
+    if (transport != DG_TRANSPORT_UDP || b.v6) cfg.sipConfig.transportId = b.transport_id;
+    // CORE-041: IPv6 mode. Media offers IPv6 (an IPv6 server or peer); on an
+    // IPv6-only network PJSIP's NAT64 mode (media sockets IPv6, IPv4 peer
+    // addresses synthesised through pj_getaddrinfo, Contact/Via from UDP6).
+    cfg.mediaConfig.ipv6Use = b.v6 ? PJSUA_IPV6_ENABLED_PREFER_IPV6 : PJSUA_IPV6_ENABLED_PREFER_IPV4;
+    cfg.natConfig.nat64Opt = b.nat64 ? PJSUA_NAT64_ENABLED : PJSUA_NAT64_DISABLED;
 
     // NAT: honour rport / received, rewrite Contact and Via from the registrar's view.
     cfg.natConfig.contactRewriteUse = 1;
@@ -132,7 +144,69 @@ pj::AccountConfig build_pj_config(const dg_account_config& c, int transport_id) 
     return cfg;
 }
 
+std::string lower(std::string s) {
+    for (auto& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return s;
+}
+
+// The reason of a failed registration that got no SIP response (CORE-041):
+// specific about what went wrong instead of a bare "Request Timeout".
+std::string describe_failure(int code, const std::string& reason, bool v6) {
+    const std::string l = lower(reason);
+    const char* fam = v6 ? "IPv6" : "IPv4";
+    if (code == PJSIP_SC_REQUEST_TIMEOUT) {
+        // Nothing at all came back (timer F): typically a VPN / exit node or a
+        // firewall eating the traffic, not a server verdict (CORE-041).
+        return std::string("no answer from the server (nothing received over ") + fam + "; 408 " + reason + ")";
+    }
+    if (l.find("unreachable") != std::string::npos || l.find("no route") != std::string::npos) {
+        return std::string("no route to the server over ") + fam + ", network unreachable (" + reason + ")";
+    }
+    if (l.rfind("dns", 0) == 0) return reason;  // the system resolver's own texts
+    if (l.find("unsuitable") != std::string::npos) {
+        return "DNS failure (no usable address for this network): " + reason;
+    }
+    if (code == PJSIP_SC_BAD_GATEWAY || l.find("resolve") != std::string::npos || l.find("dns") != std::string::npos) {
+        return "DNS failure: " + reason;
+    }
+    return reason;
+}
+
 } // namespace
+
+// ---- address family (CORE-041) ----------------------------------------------------
+
+namespace addrsel {
+
+HostKind host_kind(std::string_view host_port) {
+    if (!host_port.empty() && host_port.front() == '[') return HostKind::v6;
+    const std::string_view host = host_port.substr(0, host_port.find(':'));
+    int first = 0;
+    return validation::parse_ipv4(host, first) ? HostKind::v4 : HostKind::name;
+}
+
+bool initial_v6(const Inputs& in) {
+    if (!in.have6) return false;
+    if (!in.have4) return true;
+    switch (in.kind) {
+        case HostKind::v6: return true;
+        case HostKind::v4: return !in.net4 && in.net6;  // IPv6-only network: NAT64 synthesis
+        case HostKind::name: return !in.net4 && in.net6;
+    }
+    return false;
+}
+
+bool can_fall_back(const Inputs& in, bool current_v6) {
+    if (current_v6 ? !in.have4 : !in.have6) return false;
+    switch (in.kind) {
+        case HostKind::v6: return false;
+        case HostKind::v4: return current_v6 || (!in.net4 && in.net6);
+        case HostKind::name: return true;
+    }
+    return false;
+}
+
+} // namespace addrsel
 
 // The checks themselves live in validate.hpp (shared with dg_saved_account_put).
 dg_status validate_account_config(const dg_account_config& c) {
@@ -159,8 +233,10 @@ dg_status validate_account_config(const dg_account_config& c) {
 
 class SipAccount final : public pj::Account {
 public:
-    SipAccount(Engine& engine, AccountManager& manager, dg_account_id id)
-        : engine_(engine), manager_(manager), id_(id), backoff_(retry::active_params()) {
+    SipAccount(Engine& engine, AccountManager& manager, dg_account_id id, int32_t transport, std::string first_hop,
+               AccountBinding binding)
+        : engine_(engine), manager_(manager), id_(id), backoff_(retry::active_params()), transport_(transport),
+          kind_(addrsel::host_kind(first_hop)), binding_(binding) {
         pj_timer_entry_init(&retry_timer_, 0, this, &SipAccount::retry_timer_cb);
     }
     ~SipAccount() override {
@@ -169,6 +245,7 @@ public:
     }
 
     dg_account_id id() const { return id_; }
+    const AccountBinding& binding() const { return binding_; }
     dg_reg_state state() const { return last_state_; }
     bool settled() const { return last_state_ != DG_REG_REGISTERED && last_state_ != DG_REG_IN_PROGRESS; }
 
@@ -198,13 +275,35 @@ public:
     }
 
     // Starts a registration attempt: IN_PROGRESS first, then the REGISTER.
-    void start_registration(const char* reason = kReasonRegistering) {
+    // `new_round`: a fresh attempt (user, retry policy, network change) that
+    // starts from the preferred address family again; false for the
+    // family fallback and the busy retry within one attempt.
+    void start_registration(const char* reason = kReasonRegistering, bool new_round = true) {
         want_registered_ = true;
         cancel_retry();
+        if (new_round) {
+            fallback_tried_ = false;
+            first_failure_.clear();
+            busy_retries_ = 0;
+            // Never inside PJSUA's registration callback: re-binding destroys
+            // the registration client.
+            if (!in_reg_callback_) rebind(addrsel::initial_v6(inputs()));
+        }
         if (last_state_ != DG_REG_IN_PROGRESS) emit(DG_REG_IN_PROGRESS, 0, reason);  // no IN_PROGRESS twice
         try {
             setRegistration(true);
+            busy_retries_ = 0;
         } catch (const pj::Error& e) {
+            // The registration client still has a transaction pending (e.g.
+            // PJSUA's own IP-change REGISTER): try again shortly, stay IN_PROGRESS.
+            if (e.status == PJSIP_EBUSY && busy_retries_ < kMaxBusyRetries) {
+                ++busy_retries_;
+                busy_retry_ = true;
+                schedule_timer(kBusyRetryMs);
+                log::debug("account " + std::to_string(id_) + ": registration client busy, retry " +
+                           std::to_string(busy_retries_) + " in " + std::to_string(kBusyRetryMs) + " ms");
+                return;
+            }
             emit(DG_REG_FAILED, 0, e.reason);
             throw;
         }
@@ -248,9 +347,45 @@ public:
     void mute() { muted_ = true; }
 
     void cancel_retry() noexcept {
+        busy_retry_ = false;
         if (!retry_scheduled_) return;
         pjsua_cancel_timer(&retry_timer_);
         retry_scheduled_ = false;
+    }
+
+    // Binds the account to the transport of one address family (CORE-041).
+    // Through pjsua_acc_modify with disable_reg_on_modify: the registration
+    // client is re-created on the next REGISTER, nothing is sent here. Never
+    // call it inside PJSUA's registration callback.
+    void rebind(bool v6) {
+        const AccountBinding b = manager_.binding_for(transport_, v6);
+        if (b.v6 == binding_.v6 && b.transport_id == binding_.transport_id && b.nat64 == binding_.nat64) return;
+        pj_pool_t* pool = pjsua_pool_create("dg_rebind", 1024, 1024);
+        if (!pool) return;
+        pjsua_acc_config cfg;
+        pj_status_t st = pjsua_acc_get_config(getId(), pool, &cfg);
+        if (st == PJ_SUCCESS) {
+            cfg.transport_id = b.transport_id;
+            cfg.nat64_opt = b.nat64 ? PJSUA_NAT64_ENABLED : PJSUA_NAT64_DISABLED;
+            cfg.ipv6_media_use = b.v6 ? PJSUA_IPV6_ENABLED_PREFER_IPV6 : PJSUA_IPV6_ENABLED_PREFER_IPV4;
+            cfg.disable_reg_on_modify = PJ_TRUE;
+            st = pjsua_acc_modify(getId(), &cfg);
+            for (unsigned i = 0; i < cfg.cred_count; ++i) {  // our copy of the secret
+                if (cfg.cred_info[i].data.ptr && cfg.cred_info[i].data.slen > 0) {
+                    secure_zero(cfg.cred_info[i].data.ptr, static_cast<size_t>(cfg.cred_info[i].data.slen));
+                }
+            }
+        }
+        pj_pool_release(pool);
+        if (st != PJ_SUCCESS) {
+            log::warn("account " + std::to_string(id_) + ": switching to " + (v6 ? "IPv6" : "IPv4") +
+                      " failed (pj_status " + std::to_string(st) + ")");
+            return;
+        }
+        binding_ = b;
+        reg_transport_ = nullptr;
+        log::info("account " + std::to_string(id_) + ": signalling over " + (v6 ? "IPv6" : "IPv4") +
+                  (b.nat64 ? " (NAT64: this network has no IPv4)" : ""));
     }
 
     // ---- network change (AccountManager::begin/finish_network_change) ----
@@ -260,6 +395,11 @@ public:
         backoff_.reset();
         pj_started_ = false;
         recovering_ = !muted_;
+        // The new network may lack a family (Wi-Fi IPv4 -> IPv6-only cellular):
+        // re-bind before PJSUA re-registers. A re-bound account has no
+        // registration client, PJSUA leaves it alone and finish_network_change
+        // registers it.
+        if (!muted_ && want_registered_) rebind(addrsel::initial_v6(inputs()));
     }
 
     // handleIpChange has settled; PJSUA may or may not have re-registered us.
@@ -288,6 +428,7 @@ public:
     // ---- PJSUA2 callbacks ----
 
     void onRegStarted(pj::OnRegStartedParam& prm) override {
+        InRegCallback in(in_reg_callback_);
         guard_callback("onRegStarted", [&] {
             if (!prm.renew) return;  // an unregistration: reported by onRegState
             if (manager_.in_network_change_) {
@@ -313,6 +454,7 @@ public:
     }
 
     void onRegState(pj::OnRegStateParam& prm) override {
+        InRegCallback in(in_reg_callback_);
         guard_callback("onRegState", [&] {
             const int code = static_cast<int>(prm.code);
             const bool ok = prm.status == PJ_SUCCESS && code / 100 == 2;
@@ -370,6 +512,29 @@ public:
                 reg_transport_ = nullptr;
                 std::string reason = prm.reason;
                 if (reason.empty()) reason = "registration failed (pj_status " + std::to_string(prm.status) + ")";
+                if (!rdata) {
+                    // No SIP response: unreachable, timed out or not resolvable
+                    // over this family. Once per attempt, the other family is
+                    // tried first (from the command loop: re-binding destroys
+                    // the registration client, which is inside its callback now).
+                    reason = describe_failure(code, reason, binding_.v6);
+                    // A refused certificate is not a reachability problem: no fallback.
+                    const std::string l = lower(reason);
+                    const bool tls_refused =
+                        l.find("verif") != std::string::npos || l.find("certificate") != std::string::npos;
+                    // Neither is a name that does not exist / a DNS that does not answer.
+                    const bool dns_dead = l.find("host name not found") != std::string::npos ||
+                                          l.find("dns lookup timed out") != std::string::npos;
+                    if (!tls_refused && !dns_dead && !fallback_tried_ && addrsel::can_fall_back(inputs(), binding_.v6)) {
+                        fallback_tried_ = true;
+                        first_failure_ = reason;
+                        log::info("account " + std::to_string(id_) + ": " + reason + "; trying " +
+                                  (binding_.v6 ? "IPv4" : "IPv6"));
+                        manager_.post_to_account(id_, [](SipAccount& a) { a.fall_back(); });
+                        return;
+                    }
+                    if (!first_failure_.empty()) reason += "; before that: " + first_failure_;
+                }
                 fail(code, reason, retry_after(rdata));
                 settle_recovery();
             }
@@ -392,7 +557,50 @@ public:
         });
     }
 
+    // The family fallback of one attempt (command loop).
+    void fall_back() {
+        if (muted_ || !want_registered_ || last_state_ != DG_REG_IN_PROGRESS) return;
+        rebind(!binding_.v6);
+        try {
+            start_registration(kReasonRegistering, false);
+        } catch (const pj::Error&) {
+            schedule_after_failure(0, std::nullopt);  // start_registration emitted FAILED
+            settle_recovery();
+        }
+    }
+
 private:
+    struct InRegCallback {
+        bool& flag;
+        bool saved;
+        explicit InRegCallback(bool& f) : flag(f), saved(f) { flag = true; }
+        ~InRegCallback() { flag = saved; }
+    };
+
+    addrsel::Inputs inputs() const {
+        addrsel::Inputs in;
+        in.kind = kind_;
+        in.have4 = engine_.transport_id(transport_, false) >= 0;
+        in.have6 = engine_.transport_id(transport_, true) >= 0;
+        const Engine::IpFamilies net = engine_.network_families();
+        in.net4 = net.v4;
+        in.net6 = net.v6;
+        return in;
+    }
+
+    void schedule_timer(unsigned ms) {
+        cancel_timer_only();
+        pj_time_val delay;
+        delay.sec = static_cast<long>(ms / 1000);
+        delay.msec = static_cast<long>(ms % 1000);
+        if (pjsua_schedule_timer(&retry_timer_, &delay) == PJ_SUCCESS) retry_scheduled_ = true;
+    }
+    void cancel_timer_only() noexcept {
+        if (!retry_scheduled_) return;
+        pjsua_cancel_timer(&retry_timer_);
+        retry_scheduled_ = false;
+    }
+
     static void reject(int call_id) {
         const pj_status_t st = pjsua_call_answer(call_id, 486, nullptr, nullptr);
         if (st != PJ_SUCCESS) log::debug("rejecting call " + std::to_string(call_id) + " failed");
@@ -445,6 +653,17 @@ private:
     }
 
     void retry_now() {
+        if (busy_retry_) {
+            busy_retry_ = false;
+            if (muted_ || !want_registered_ || manager_.shutting_down_) return;
+            try {
+                start_registration(kReasonRegistering, false);
+            } catch (const pj::Error&) {
+                schedule_after_failure(0, std::nullopt);
+                settle_recovery();
+            }
+            return;
+        }
         if (muted_ || !want_registered_ || manager_.shutting_down_ || last_state_ != DG_REG_FAILED) return;
         try {
             start_registration();
@@ -517,6 +736,15 @@ private:
     bool pj_started_ = false;
     bool recovering_ = false;
     bool unwanted_ = false;
+    // CORE-041: address family and fallback state.
+    const int32_t transport_;
+    const addrsel::HostKind kind_;
+    AccountBinding binding_;
+    bool fallback_tried_ = false;    // the other family was tried in this attempt
+    std::string first_failure_;      // the first family's failure reason
+    bool in_reg_callback_ = false;   // inside onRegStarted / onRegState
+    bool busy_retry_ = false;        // the timer is a PJSIP_EBUSY retry
+    unsigned busy_retries_ = 0;
 };
 
 // ---- AccountManager -----------------------------------------------------------
@@ -539,12 +767,19 @@ dg_status AccountManager::add(const dg_account_config& config, dg_account_id& ou
     }
 
     const dg_account_id id = next_id_++;  // ids are never reused, even if create fails
-    auto account = std::make_unique<SipAccount>(engine_, *this, id);
+    const std::string first_hop =
+        (config.outbound_proxy && *config.outbound_proxy) ? config.outbound_proxy : config.domain;
+    addrsel::Inputs in;
+    in.kind = addrsel::host_kind(first_hop);
+    in.have4 = engine_.transport_id(transport, false) >= 0;
+    in.have6 = engine_.transport_id(transport, true) >= 0;
+    const Engine::IpFamilies net = engine_.network_families();
+    in.net4 = net.v4;
+    in.net6 = net.v6;
+    const AccountBinding binding = binding_for(transport, addrsel::initial_v6(in));
+    auto account = std::make_unique<SipAccount>(engine_, *this, id, transport, first_hop, binding);
     {
-        const int transport_id = transport == DG_TRANSPORT_TLS   ? engine_.tls_transport_id()
-                                 : transport == DG_TRANSPORT_TCP ? engine_.tcp_transport_id()
-                                                                 : -1;
-        pj::AccountConfig pj_cfg = build_pj_config(config, transport_id);
+        pj::AccountConfig pj_cfg = build_pj_config(config, binding);
         ConfigWipeGuard guard{pj_cfg};  // PJSIP keeps its own copy; ours is scrubbed here
         try {
             account->create(pj_cfg);
@@ -583,7 +818,7 @@ dg_status AccountManager::add(const dg_account_config& config, dg_account_id& ou
                   transport_name(transport) + " signalling (srtp_allow_insecure_signaling)");
     }
     log::info("account " + std::to_string(id) + " added (domain " + std::string(config.domain) + ", " +
-              transport_name(transport) + ")");
+              transport_name(transport) + (binding.v6 ? " over IPv6" : "") + (binding.nat64 ? ", NAT64" : "") + ")");
     return DG_OK;
 }
 
@@ -657,6 +892,28 @@ void AccountManager::set_recovery_handler(RecoveryHandler handler) {
     recovery_handler_ = std::move(handler);
 }
 
+AccountBinding AccountManager::binding_for(int32_t transport, bool v6) const {
+    AccountBinding b;
+    b.v6 = v6;
+    b.transport_id = (transport == DG_TRANSPORT_UDP && !v6) ? -1 : engine_.transport_id(transport, v6);
+    b.nat64 = v6 && !engine_.network_families().v4;
+    return b;
+}
+
+std::optional<AccountBinding> AccountManager::binding(dg_account_id id) const {
+    DG_ASSERT_ENGINE_THREAD();
+    auto it = accounts_.find(id);
+    if (it == accounts_.end()) return std::nullopt;
+    return it->second->binding();
+}
+
+void AccountManager::post_to_account(dg_account_id id, std::function<void(SipAccount&)> fn) {
+    engine_.post_task([this, id, fn = std::move(fn)] {
+        auto it = accounts_.find(id);
+        if (it != accounts_.end() && !shutting_down_) fn(*it->second);
+    });
+}
+
 double AccountManager::unit_random() {
     return std::uniform_real_distribution<double>(0.0, 1.0)(rng_);
 }
@@ -702,7 +959,7 @@ void AccountManager::unregister_all(std::chrono::milliseconds max_wait) {
         return std::all_of(accounts_.begin(), accounts_.end(), [](const auto& kv) { return kv.second->settled(); });
     };
     while (!all_settled() && std::chrono::steady_clock::now() < deadline) {
-        engine_.endpoint().libHandleEvents(kPollSliceMs);
+        engine_.handle_events(kPollSliceMs);
     }
 }
 

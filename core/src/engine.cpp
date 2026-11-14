@@ -5,8 +5,9 @@
 #include "call_manager.hpp"
 #include "error.hpp"
 #include "log.hpp"
-#include "source_addr.hpp"
 #include "storage/persistence.hpp"
+#include "source_addr.hpp"
+#include "system_resolver.hpp"
 
 #include <pjsua2.hpp>
 
@@ -69,6 +70,28 @@ constexpr unsigned kRecoveryReinviteFlags = PJSUA_CALL_REINIT_MEDIA | PJSUA_CALL
 
 std::mutex g_timings_mutex;
 std::optional<Engine::RecoveryTimings> g_test_timings;  // guarded by g_timings_mutex
+// CORE-041 test hooks, guarded by g_timings_mutex as well.
+std::optional<Engine::IpFamilies> g_test_transport_families;
+std::optional<Engine::IpFamilies> g_test_network_families;
+std::shared_ptr<sysdns::Backend> g_test_backend;
+
+// Platforms whose host-name resolution goes through the system resolver
+// (sysdns::SipResolver) unless dg_engine_config.dns_servers is set.
+#if defined(__APPLE__)
+constexpr bool kSystemDnsByDefault = true;
+#else
+constexpr bool kSystemDnsByDefault = false;
+#endif
+
+// A configured port already taken: the engine must fail (as before CORE-041);
+// any other bind failure means "this family is not available here".
+bool address_in_use(pj_status_t st) {
+#if defined(_WIN32)
+    return st == PJ_STATUS_FROM_OS(WSAEADDRINUSE);
+#else
+    return st == PJ_STATUS_FROM_OS(EADDRINUSE);
+#endif
+}
 
 thread_local Engine* t_current_engine = nullptr;
 
@@ -140,6 +163,14 @@ std::string exception_text() noexcept {
 std::string describe(pj::Endpoint& ep, pj::TransportId id, const char* kind) {
     pj::TransportInfo info = ep.transportGetInfo(id);
     return std::string(kind) + " " + info.localName;
+}
+
+int proto_index(int32_t t) {
+    switch (t) {
+        case DG_TRANSPORT_TCP: return 1;
+        case DG_TRANSPORT_TLS: return 2;
+        default: return 0;
+    }
 }
 
 } // namespace
@@ -396,8 +427,21 @@ void Engine::init_endpoint() {
     // DNS (CORE-014): with name servers PJSUA creates PJSIP's asynchronous
     // resolver (SRV + A/AAAA on the ioqueue polled by this thread). PJSUA only
     // knows port 53; the real ports are applied right after libInit.
+    // CORE-041: on Apple platforms (and with a test backend) host names go
+    // through the SYSTEM resolver instead (getaddrinfo + DNS-SD on helper
+    // threads, sysdns::SipResolver): PJSIP's resolver would query the
+    // discovered servers from the app's own sockets, which iOS Local Network
+    // privacy, NAT64 and VPN/split-DNS setups break. Explicit dns_servers keep
+    // PJSIP's resolver on every platform.
+    std::shared_ptr<sysdns::Backend> test_backend;
+    {
+        std::lock_guard<std::mutex> lock(g_timings_mutex);
+        test_backend = g_test_backend;
+    }
+    const bool system_dns = test_backend || (kSystemDnsByDefault && !config_.dns_servers);
     std::string dns_source = "dns_servers";
-    std::vector<dns::Server> dns = config_.dns_servers ? *config_.dns_servers : dns::discover_system(dns_source);
+    std::vector<dns::Server> dns;
+    if (!system_dns) dns = config_.dns_servers ? *config_.dns_servers : dns::discover_system(dns_source);
     for (const auto& s : dns) ep_cfg.uaConfig.nameserver.push_back(s.ip);
     ep_cfg.logConfig.level = static_cast<unsigned>(pj_level);
     // PJSUA forwards to the writer only up to consoleLevel; with a writer set
@@ -413,7 +457,25 @@ void Engine::init_endpoint() {
     // Via / Contact from the route to each destination, not from the address
     // PJSIP published at transport creation (CORE-041, source_addr.hpp).
     source::install(pjsua_get_pjsip_endpt(), !config_.stun_server);
-    if (!dns.empty()) {
+    if (system_dns) {
+        resolver_ = std::make_unique<sysdns::SipResolver>(
+            test_backend ? test_backend : sysdns::platform_backend(), [this] { waker_.wake(); },
+            [this](bool target_v6, bool reliable) {
+                sysdns::Selection sel;
+                const IpFamilies net = network_families();
+                sel.v6_only = target_v6;
+                sel.v4_only = !target_v6 && reliable;
+                sel.have_v4 = reliable || transport_id(DG_TRANSPORT_UDP, false) >= 0;
+                sel.have_v6 = reliable || transport_id(DG_TRANSPORT_UDP, true) >= 0;
+                sel.prefer_v6 = !net.v4 && net.v6;
+                return sel;
+            });
+        resolver_->install(pjsua_get_pjsip_endpt());
+        log::info(std::string("DNS: system resolver (") + (test_backend ? "test backend" : "getaddrinfo + DNS-SD") +
+                  ", lookups bounded to " +
+                  std::to_string(std::chrono::duration_cast<std::chrono::seconds>(sysdns::kLookupTimeout).count()) +
+                  " s)");
+    } else if (!dns.empty()) {
         install_dns(dns);
         log::info("DNS: asynchronous resolver with " + dns::describe(dns) + " (from " + dns_source + ")");
     } else {
@@ -430,16 +492,38 @@ void Engine::init_endpoint() {
     // by AudioDevices' SoundDevice on its own thread (CORE-038, audio_open.hpp).
     endpoint_->audDevManager().setNullDev();
 
-    pj::TransportConfig udp;
-    udp.port = config_.udp_port;
-    pj::TransportId udp_id = endpoint_->transportCreate(PJSIP_TRANSPORT_UDP, udp);
-    pj::TransportConfig tcp;
-    tcp.port = config_.tcp_port;
-    pj::TransportId tcp_id = endpoint_->transportCreate(PJSIP_TRANSPORT_TCP, tcp);
-    tcp_transport_id_ = tcp_id;
-    std::string listening = describe(*endpoint_, udp_id, "udp") + ", " + describe(*endpoint_, tcp_id, "tcp");
+    std::string listening;
+    create_transports(listening);
+    install_tp_state_guard();  // after the last transportCreate
+
+    endpoint_->libStart();
+    accounts_ = std::make_unique<AccountManager>(*this);
+    // An account's network-change registration has an outcome: re-INVITE its
+    // calls from the command loop (never inside the PJSUA callback that
+    // reported it, as PJSUA itself defers this).
+    accounts_->set_recovery_handler([this](int pjsua_account_id) {
+        post_task([this, pjsua_account_id] { recover_calls(pjsua_account_id); });
+    });
+    calls_ = std::make_unique<CallManager>(*this);
+    audio_devices_ = std::make_unique<AudioDevices>(*this);
+    log::info("engine started (" + listening + ")");
+}
+
+// IPv4 and IPv6 transports (CORE-041, sip-engine.md section 2). Each
+// protocol gets a socket per family; the IPv6 one binds the same configured
+// port number (IPV6_V6ONLY, so both coexist; port 0 gives each its own
+// ephemeral port). A family whose sockets cannot be created (no IPv6 in the
+// kernel / container, no IPv4) is skipped with one log line; a protocol with
+// neither family, or a configured port already in use, fails the start.
+// TLS6 uses the very same TlsConfig (trust anchors, verification, versions).
+void Engine::create_transports(std::string& listening) {
+    IpFamilies allowed;
+    {
+        std::lock_guard<std::mutex> lock(g_timings_mutex);
+        if (g_test_transport_families) allowed = *g_test_transport_families;
+    }
+    pj::TransportConfig tls;
     if (config_.enable_tls) {
-        pj::TransportConfig tls;
         tls.port = config_.tls_port;
         // Trust anchors (CORE-013): one in-memory PEM bundle. Only one of PJSIP's
         // CA inputs takes effect per transport, so the bundle already combines
@@ -456,23 +540,83 @@ void Engine::init_endpoint() {
         if (config_.tls_insecure_skip_verify) {
             log::warn("TLS server certificate verification is DISABLED (tls_insecure_skip_verify)");
         }
-        pj::TransportId tls_id = endpoint_->transportCreate(PJSIP_TRANSPORT_TLS, tls);
-        tls_transport_id_ = tls_id;
-        listening += ", " + describe(*endpoint_, tls_id, "tls");
     }
-    install_tp_state_guard();  // after the last transportCreate
+    struct Spec {
+        int32_t dg;
+        const char* name;
+        pjsip_transport_type_e type4;
+        pjsip_transport_type_e type6;
+        uint16_t port;
+    };
+    std::vector<Spec> specs = {{DG_TRANSPORT_UDP, "udp", PJSIP_TRANSPORT_UDP, PJSIP_TRANSPORT_UDP6, config_.udp_port},
+                               {DG_TRANSPORT_TCP, "tcp", PJSIP_TRANSPORT_TCP, PJSIP_TRANSPORT_TCP6, config_.tcp_port}};
+    if (config_.enable_tls) {
+        specs.push_back({DG_TRANSPORT_TLS, "tls", PJSIP_TRANSPORT_TLS, PJSIP_TRANSPORT_TLS6, config_.tls_port});
+    }
+    std::string missing[2];
+    for (const Spec& sp : specs) {
+        for (const bool v6 : {false, true}) {
+            pj::TransportConfig cfg = sp.dg == DG_TRANSPORT_TLS ? tls : pj::TransportConfig();
+            cfg.port = sp.port;  // the same number for both families
+            const std::string label = std::string(sp.name) + (v6 ? "6" : "");
+            std::string& miss = missing[v6 ? 1 : 0];
+            if (v6 ? !allowed.v6 : !allowed.v4) {
+                miss += (miss.empty() ? "" : ", ") + label + " (disabled by test hook)";
+                continue;
+            }
+            try {
+                const pj::TransportId id = endpoint_->transportCreate(v6 ? sp.type6 : sp.type4, cfg);
+                transport_ids_[proto_index(sp.dg)][v6 ? 1 : 0] = id;
+                listening += (listening.empty() ? "" : ", ") + describe(*endpoint_, id, label.c_str());
+            } catch (const pj::Error& e) {
+                if (sp.port != 0 && address_in_use(e.status)) throw;  // configured port taken: fail as before
+                miss += (miss.empty() ? "" : ", ") + label + " (" + e.reason + ")";
+            }
+        }
+        if (transport_ids_[proto_index(sp.dg)][0] < 0 && transport_ids_[proto_index(sp.dg)][1] < 0) {
+            throw std::runtime_error(std::string("no ") + sp.name +
+                                     " transport could be created (neither IPv4 nor IPv6)");
+        }
+    }
+    if (!missing[1].empty()) log::warn("IPv6 transports unavailable, continuing IPv4-only: " + missing[1]);
+    if (!missing[0].empty()) log::warn("IPv4 transports unavailable, continuing IPv6-only: " + missing[0]);
+}
 
-    endpoint_->libStart();
-    accounts_ = std::make_unique<AccountManager>(*this);
-    // An account's network-change registration has an outcome: re-INVITE its
-    // calls from the command loop (never inside the PJSUA callback that
-    // reported it, as PJSUA itself defers this).
-    accounts_->set_recovery_handler([this](int pjsua_account_id) {
-        post_task([this, pjsua_account_id] { recover_calls(pjsua_account_id); });
-    });
-    calls_ = std::make_unique<CallManager>(*this);
-    audio_devices_ = std::make_unique<AudioDevices>(*this);
-    log::info("engine started (" + listening + ")");
+int Engine::transport_id(int32_t dg_transport, bool v6) const {
+    return transport_ids_[proto_index(dg_transport)][v6 ? 1 : 0];
+}
+
+Engine::IpFamilies Engine::network_families() const {
+    {
+        std::lock_guard<std::mutex> lock(g_timings_mutex);
+        if (g_test_network_families) return *g_test_network_families;
+    }
+    IpFamilies f;
+    pj_sockaddr addr;
+    f.v4 = pj_getdefaultipinterface(pj_AF_INET(), &addr) == PJ_SUCCESS;
+    f.v6 = pj_getdefaultipinterface(pj_AF_INET6(), &addr) == PJ_SUCCESS;
+    return f;
+}
+
+void Engine::set_transport_families_for_testing(std::optional<IpFamilies> families) {
+    std::lock_guard<std::mutex> lock(g_timings_mutex);
+    g_test_transport_families = families;
+}
+
+void Engine::set_network_families_for_testing(std::optional<IpFamilies> families) {
+    std::lock_guard<std::mutex> lock(g_timings_mutex);
+    g_test_network_families = families;
+}
+
+void Engine::set_system_resolver_for_testing(std::shared_ptr<sysdns::Backend> backend) {
+    std::lock_guard<std::mutex> lock(g_timings_mutex);
+    g_test_backend = std::move(backend);
+}
+
+void Engine::handle_events(unsigned ms) {
+    DG_ASSERT_ENGINE_THREAD();
+    endpoint_->libHandleEvents(ms);
+    if (resolver_) resolver_->poll();
 }
 
 void Engine::install_dns(const std::vector<dns::Server>& servers) {
@@ -510,6 +654,7 @@ void Engine::install_hosts() {
     if (!resolver) return;
     std::string source;
     const std::vector<dns::HostEntry> hosts = dns::load_hosts(source);
+    const bool ipv4_usable = network_families().v4;
     for (const auto& h : hosts) {
         pj_str_t name = pj_str(const_cast<char*>(h.name.c_str()));  // copied into the cache
         for (const int type : {PJ_DNS_TYPE_A, PJ_DNS_TYPE_AAAA}) {
@@ -524,11 +669,13 @@ void Engine::install_hosts() {
                     answers.emplace_back();
                     pj_dns_init_a_rr(&answers.back(), &name, PJ_DNS_CLASS_IN, kHostsTtlSec, &addr);
                 }
-            } else if (h.v4.empty()) {
-                // IPv6 addresses only for names without IPv4 ones: the engine's
-                // transports are IPv4 only (sip-engine.md S-1), and PJSIP would
-                // fail over from a refused IPv4 address (e.g. a TLS verification
-                // failure) to "::1" and report "unsuitable transport" instead.
+            } else if (h.v4.empty() || !ipv4_usable) {
+                // A name with entries of both families gets its IPv6 ones only
+                // when this network has no usable IPv4 (CORE-041): PJSIP's
+                // resolver asks A and AAAA for an account bound to an IPv4
+                // transport and would fail over from a refused IPv4 address
+                // (e.g. a TLS verification failure) to "::1" and report
+                // "unsuitable transport" instead of the real reason.
                 for (const auto& a : h.v6) {
                     pj_in6_addr addr;
                     std::memcpy(&addr, a.data(), a.size());
@@ -556,6 +703,7 @@ void Engine::install_hosts() {
 
 void Engine::refresh_dns() {
     DG_ASSERT_ENGINE_THREAD();
+    if (resolver_) return;  // the system resolver follows the network by itself
     if (config_.dns_servers) {  // explicit list: kept as configured
         install_hosts();
         return;
@@ -595,7 +743,7 @@ void Engine::poll_loop() {
         network_poll(std::chrono::steady_clock::now());
         after_poll_slice();
         try {
-            endpoint_->libHandleEvents(kPollSliceMs);
+            handle_events(kPollSliceMs);
         } catch (...) {
             std::string message;
             map_exception(std::current_exception(), message);
@@ -919,7 +1067,7 @@ void Engine::shutdown_endpoint() noexcept {
             endpoint_->hangupAllCalls();       // anything PJSUA still holds (e.g. unanswered rejects)
             const auto deadline = std::chrono::steady_clock::now() + kShutdownCallWait;
             while (pjsua_call_get_count() > 0 && std::chrono::steady_clock::now() < deadline) {
-                endpoint_->libHandleEvents(kPollSliceMs);
+                handle_events(kPollSliceMs);
             }
         }
         if (accounts_) accounts_->unregister_all(kShutdownCallWait);
@@ -934,6 +1082,12 @@ void Engine::shutdown_endpoint() noexcept {
     if (accounts_) {
         accounts_->destroy_all();  // before libDestroy: PJSUA2 accounts must not outlive the library
         accounts_.reset();
+    }
+    // Lookups still running on helper threads are abandoned; PJSIP gets
+    // PJ_ECANCELLED for them while it still exists (CORE-041).
+    if (resolver_) {
+        resolver_->close();
+        resolver_.reset();
     }
     // CORE-038: the sound device worker must be gone before PJMEDIA is. If an
     // open is still blocked in the OS after SoundDevice::kShutdownWait, the

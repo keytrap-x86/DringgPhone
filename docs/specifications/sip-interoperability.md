@@ -160,6 +160,7 @@ been run so far; it is evidence for the listed scope only and is not a support c
 | Date | Server | Client build | Transport / media | Scenarios run | Suite | Result |
 |---|---|---|---|---|---|---|
 | 2026-11-13 | Asterisk 20.6 (Ubuntu 24.04 package, container, loopback via Docker Desktop) | core at `bbfcc31`, macOS 27 arm64, null audio device | UDP, TCP, TLS (test CA); RTP and SRTP-SDES; Opus | Register / unregister / wrong password; outgoing, incoming, busy, cancel, server hangup, unknown extension; hold/resume; DTMF RFC 4733 both ways; two calls with automatic hold; call waiting; TLS verification negatives (wrong CA, no CA, host mismatch) | `tests/integration` (31) and core live tests | pass |
+| 2026-11-14 | SIPp 3.8.0 (loopback `[::1]`, no Asterisk; CORE-041) | core CORE-041 branch, macOS 27 arm64, null audio device | UDP6, TCP6 signalling; RTP over IPv6 (SIPp `-rtp_echo` on ::1); PCMU | REGISTER to `[::1]` literal (UDP, TCP); AAAA-only host name (fake system resolver); A+AAAA with IPv6-only listener (TCP fallback 5 ms, UDP after one timer F); outgoing call with RTP both ways + hold/resume; incoming call; TCP/TLS never over UDP towards IPv6; network change IPv4 -> IPv6-only (re-bind + NAT64 flag); Via/Contact route source. Not run: TLS6 against a server, NAT64/DNS64 network | core tests `test_address_selection.cpp` | pass |
 
 Not yet run against any server: real sound devices, NAT (STUN/ICE/TURN), IPv6, transfer, conference,
 FreeSWITCH, FreePBX, 3CX, any hosted provider, any network path other than loopback.

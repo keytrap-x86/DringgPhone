@@ -201,7 +201,12 @@ typedef struct dg_event {
     int32_t srtp_active;      /* 1 when media is SRTP-protected */
     char dtmf_digit;
     const char *remote_uri;   /* call events */
-    const char *reason;       /* human-readable SIP reason / error text */
+    const char *reason;       /* human-readable SIP reason / error text. REG_STATE FAILED
+                               * without SIP response (CORE-041) says why: "no answer from the
+                               * server (nothing received over IPv4|IPv6; 408 ...)" (nothing came
+                               * back at all: suggest checking VPN / firewall), "no route to the server
+                               * over IPv4|IPv6, network unreachable (...)", "DNS ..." texts; after
+                               * a family fallback "...; before that: <first family's reason>". */
     const char *codec;        /* "<name>/<clock rate>[/<channels if > 1>]", e.g. "opus/48000", "PCMA/8000" */
     int32_t transfer_state;   /* dg_transfer_state, DG_EVENT_CALL_TRANSFER only (appended; see struct_size above) */
     int32_t audio_state;      /* dg_audio_state, DG_EVENT_AUDIO_STATE only (appended; check struct_size:
@@ -229,7 +234,15 @@ typedef struct dg_engine_config {
     dg_log_cb on_log;           /* optional */
     void *log_user_data;
     dg_log_level log_level;     /* 0 => DG_LOG_INFO */
-    /* Local listening ports; 0 => ephemeral. UDP and TCP are always created. */
+    /* Local listening ports; 0 => ephemeral. UDP and TCP are always created, each in IPv4 AND
+     * IPv6 (CORE-041): the IPv6 socket binds the same port number (IPV6_V6ONLY, both coexist; with
+     * 0 each family gets its own ephemeral port); the same holds for TLS with enable_tls. All
+     * sockets are bound to the wildcard address. A family the host lacks (no IPv6 in a container,
+     * no IPv4 on an IPv6-only host) is skipped with one WARN log line; dg_engine_create fails only
+     * when a protocol has neither family or a configured (non-zero) port is already in use.
+     * Via sent-by and Contact carry the local address of the route towards each destination
+     * (connect()+getsockname on a UDP socket, no packet sent), never an address chosen once at
+     * start (which can be a VPN interface's): see docs/architecture/sip-engine.md section 2. */
     uint16_t udp_port;
     uint16_t tcp_port;
     uint16_t tls_port;
@@ -252,19 +265,22 @@ typedef struct dg_engine_config {
      * tls_ca_file (what that file meant before this field existed: the only trust source), and
      * DG_TLS_TRUST_SYSTEM otherwise. */
     int32_t tls_trust_mode;
-    /* DNS servers for the asynchronous SIP resolver (RFC 3263 SRV, then A/AAAA; no NAPTR):
+    /* DNS servers for PJSIP's asynchronous SIP resolver (RFC 3263 SRV, then A/AAAA; no NAPTR):
      * 1..4 comma-separated IP literals with optional port, e.g. "192.0.2.53,[2001:db8::53]:5353".
      * No host names, no whitespace, no 0.0.0.0 / [::]; anything else => DG_ERR_INVALID_ARG.
-     * NULL => the core reads the system resolvers itself where it can and re-reads them on
-     * dg_engine_handle_network_change: macOS and iOS through libresolv (res_getservers: the
-     * default resolver of the system DNS configuration; per-domain / VPN split-DNS resolvers are
-     * not seen; scoped IPv6 servers are skipped), Linux from /etc/resolv.conf; NOT Windows,
-     * Android. If no server is known, a WARN is logged and PJSIP falls back
-     * to a BLOCKING getaddrinfo() on the engine thread (every API call can then stall for the
-     * duration of a DNS lookup, and SRV records are not used). Android apps must pass the
-     * active network's DNS servers here (iOS apps may, e.g. from NWPath); an explicit list is kept
-     * as-is across network changes (re-create the engine to change it). iOS apps must call
-     * dg_engine_handle_network_change on path changes so the servers are re-read. */
+     * The queries leave from the app's own sockets: on iOS a server on the LAN is then subject to
+     * Local Network privacy (packets silently dropped without the user's permission).
+     * NULL => macOS and iOS (CORE-041): host names are resolved through the SYSTEM resolver
+     * (mDNSResponder: SRV via DNS-SD, addresses via getaddrinfo with AI_ADDRCONFIG, on helper
+     * threads; NAT64 synthesis, VPN / split DNS and /etc/hosts included; not subject to Local
+     * Network privacy). Each lookup is bounded to 10 s and fails with a specific reason
+     * ("DNS lookup timed out", "DNS: host name not found (NXDOMAIN)", "DNS failure (no usable
+     * address for this network)"). Linux: the core reads /etc/resolv.conf and re-reads it on
+     * dg_engine_handle_network_change. Windows, Android: no discovery; if no server is known, a
+     * WARN is logged and PJSIP falls back to a BLOCKING getaddrinfo() on the engine thread (every
+     * API call can then stall for the duration of a DNS lookup, and SRV records are not used).
+     * Android apps must pass the active network's DNS servers here; an explicit list is kept
+     * as-is across network changes (re-create the engine to change it). */
     const char *dns_servers;
     /* Persistence (ADR 0004): path of the SQLite database for saved account settings and call
      * history; NON-secret data only, passwords never touch the disk. NULL or "" => persistence is
@@ -335,10 +351,18 @@ typedef struct dg_account_config {
     uint32_t struct_size;
     const char *display_name;   /* optional */
     const char *username;       /* required: user part of the AOR */
-    const char *domain;         /* required: host part of the AOR, "host[:port]" */
+    const char *domain;         /* required: host part of the AOR, "host[:port]"; host is a DNS
+                                 * name, an IPv4 literal or a bracketed IPv6 literal
+                                 * ("[2001:db8::1]:5060"); IPv6 zone ids ("%en0") are rejected.
+                                 * The account signals over IPv4 or IPv6 (sip-engine.md section 2):
+                                 * an IPv6 literal => IPv6; otherwise IPv4 unless the network has no
+                                 * IPv4 (then IPv6, through NAT64 for IPv4-only servers); a failure
+                                 * without SIP response is retried once in the other family within
+                                 * the same attempt. TCP/TLS accounts never use UDP in either. */
     const char *auth_username;  /* NULL => username */
     const char *password;       /* optional; held in memory only, wiped on removal */
-    const char *outbound_proxy; /* optional "host[:port]" */
+    const char *outbound_proxy; /* optional "host[:port]" (same syntax as domain; when set, its
+                                 * host decides the address family) */
     dg_transport transport;
     dg_srtp_mode srtp;
     uint32_t reg_expiry_sec;    /* 0 => 300 */
@@ -402,8 +426,13 @@ DG_API dg_status DG_CALL dg_engine_destroy(dg_engine *engine);
  * RTCP arrives within 15 s of that re-INVITE while the call is not on hold, it
  * is ended (DG_CALL_ENDED, sip_status 408, reason "no media after network
  * change"). A peer that only stops sending RTP while silent (silence
- * suppression) keeps sending RTCP and is not ended. Details:
- * docs/architecture/sip-engine.md section 8. */
+ * suppression) keeps sending RTCP and is not ended. CORE-041: the accounts'
+ * address family is re-evaluated first (Wi-Fi with IPv4 -> IPv6-only cellular:
+ * the account moves to IPv6 / NAT64 before re-registering), and a REGISTER
+ * still pending when the change arrives (initial, refresh or unregister) does
+ * not strand the registration: PJSUA re-creates the registration client, and a
+ * REGISTER refused as busy is retried every 250 ms while staying IN_PROGRESS.
+ * Details: docs/architecture/sip-engine.md section 8. */
 DG_API dg_status DG_CALL dg_engine_handle_network_change(dg_engine *engine);
 
 /* ---- accounts --------------------------------------------------------- */

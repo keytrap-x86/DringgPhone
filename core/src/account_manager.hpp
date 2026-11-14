@@ -11,8 +11,10 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
+#include <string_view>
 
 namespace pj {
 class Account;
@@ -42,6 +44,36 @@ struct AccountRoute {
     std::string domain;                     // "host[:port]" as configured
     int32_t transport = DG_TRANSPORT_UDP;   // dg_transport value
 };
+
+// The address family an account signals over (CORE-041, sip-engine.md
+// section 2). TCP/TLS accounts are always bound to the listener of that
+// family (never unbound: a TCP/TLS account must never send over UDP); UDP
+// accounts are unbound in IPv4 mode (transport_id -1, PJSIP picks UDP or UDP6
+// per resolved address) and bound to UDP6 in IPv6 mode.
+struct AccountBinding {
+    bool v6 = false;
+    int transport_id = -1;
+    bool nat64 = false;  // IPv6 mode on a network without IPv4: PJSIP NAT64 mode
+};
+
+// Pure family decisions (unit-tested).
+namespace addrsel {
+enum class HostKind { name, v4, v6 };
+// "[v6]:port" -> v6, dotted quad -> v4, anything else a host name.
+HostKind host_kind(std::string_view host_port);
+struct Inputs {
+    HostKind kind = HostKind::name;
+    bool have4 = true, have6 = true;  // the engine has a transport of the protocol in that family
+    bool net4 = true, net6 = true;    // the network routes that family (Engine::network_families)
+};
+// The family a fresh registration attempt starts with: an IPv6 literal ->
+// IPv6; otherwise IPv4 unless the network has no IPv4 (then IPv6, through
+// NAT64 for IPv4-only servers) or no IPv4 transport exists.
+bool initial_v6(const Inputs& in);
+// Whether a failure without SIP response in `current_v6` is retried once in
+// the other family within the same attempt.
+bool can_fall_back(const Inputs& in, bool current_v6);
+} // namespace addrsel
 
 // How a live account is named in call history rows (copied at dg_account_add).
 struct AccountIdentity {
@@ -79,6 +111,10 @@ public:
     const AccountRoute* route(dg_account_id id) const;
     // uuid and label of the account, nullptr if unknown. Same caching rule.
     const AccountIdentity* identity(dg_account_id id) const;
+    // The account's current family binding (tests / diagnostics).
+    std::optional<AccountBinding> binding(dg_account_id id) const;
+    // The binding of a `transport` account in one family (engine thread).
+    AccountBinding binding_for(int32_t transport, bool v6) const;
 
     // Without a handler, incoming calls are rejected with 486.
     void set_incoming_call_handler(IncomingCallHandler handler);
@@ -113,6 +149,9 @@ private:
     friend class SipAccount;
     const IncomingCallHandler& incoming_handler() const { return incoming_handler_; }
     double unit_random();  // uniform [0, 1) for retry jitter
+    // Runs `fn` on the account from the command loop (outside PJSIP
+    // callbacks), unless it was removed meanwhile.
+    void post_to_account(dg_account_id id, std::function<void(SipAccount&)> fn);
     void notify_recovered(int pjsua_account_id);
 
     Engine& engine_;

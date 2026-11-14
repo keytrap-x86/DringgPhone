@@ -1,6 +1,8 @@
 # ADR 0014 — iOS background ringing through a self-hosted push gateway
 
-Status: **proposed** (2026-11-14) — awaiting owner approval; nothing here is built or tested.
+Status: **phase 1 approved** by the owner (2026-11-14): option A (Asterisk), trial on the owner's Mac, paid Apple
+Developer membership confirmed. Phases 2 and 3 (hosted server, any paid infrastructure) are NOT approved. Nothing here
+is built or tested yet.
 Extends ADR 0007 (push is optional and external; hosted infrastructure needs owner approval).
 
 Apple and third-party behaviour below is written from design-time knowledge and must be re-checked against current

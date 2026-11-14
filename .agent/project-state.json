@@ -54,7 +54,8 @@
  "test_command": "scripts/test-core.sh [presets]  (offline tests parallel, live tests serial)",
  "decisions_log": [
   "2026-11-14 owner: Windows next, Linux lower priority",
-  "2026-11-14 owner: Rust + GPUI for Windows/Linux, conditional on Windows gates GPUI-002/003 tested on the owner's PC (ADR 0011)"
+  "2026-11-14 owner: Rust + GPUI for Windows/Linux, conditional on Windows gates GPUI-002/003 tested on the owner's PC (ADR 0011)",
+  "2026-11-14 owner: iOS app in UIKit (ADR 0012); logic shared with macOS via apps/apple-shared"
  ],
  "blocked_on_owner": [
   "Windows PC: first build + apps/desktop/WINDOWS-CHECKLIST.md (includes the two decision gates of ADR 0011)",

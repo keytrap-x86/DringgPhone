@@ -1,3 +1,23 @@
 {
- "tasks": []
+ "tasks": [
+  {
+   "id": "BUILD-050",
+   "model": "sonnet",
+   "tier": 1,
+   "attempt": 1
+  },
+  {
+   "id": "APPLE-001",
+   "model": "sonnet",
+   "tier": 1,
+   "attempt": 1
+  },
+  {
+   "id": "CORE-039",
+   "model": "opus",
+   "tier": 2,
+   "attempt": 1,
+   "isolation": "worktree"
+  }
+ ]
 }

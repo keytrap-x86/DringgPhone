@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+<!-- "Phone" (normally over TLS, -t l1): REGISTER with RFC 8599 push parameters (-key pnparam/pnprid), stay registered for
+     -d ms (calls arriving meanwhile are handled by phone_ooc.xml on the same TLS connection), then
+     unregister. Credentials via -au/-ap, user via -s. -->
+<scenario name="phone register with pn params">
+  <send retrans="500">
+    <![CDATA[
+      REGISTER sip:[remote_ip]:[remote_port] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch];rport
+      From: <sip:[service]@[remote_ip]>;tag=[pid]SIPpTag00[call_number]
+      To: <sip:[service]@[remote_ip]>
+      Call-ID: [call_id]
+      CSeq: 1 REGISTER
+      Contact: <sip:[service]@[local_ip]:[local_port];transport=[transport];pn-provider=apns;pn-param=[pnparam];pn-prid=[pnprid]>
+      Max-Forwards: 70
+      Expires: 300
+      User-Agent: sipp-phone
+      Content-Length: 0
+    ]]>
+  </send>
+  <recv response="401" auth="true"></recv>
+  <send retrans="500">
+    <![CDATA[
+      REGISTER sip:[remote_ip]:[remote_port] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch];rport
+      From: <sip:[service]@[remote_ip]>;tag=[pid]SIPpTag00[call_number]
+      To: <sip:[service]@[remote_ip]>
+      Call-ID: [call_id]
+      CSeq: 2 REGISTER
+      Contact: <sip:[service]@[local_ip]:[local_port];transport=[transport];pn-provider=apns;pn-param=[pnparam];pn-prid=[pnprid]>
+      [authentication]
+      Max-Forwards: 70
+      Expires: 300
+      User-Agent: sipp-phone
+      Content-Length: 0
+    ]]>
+  </send>
+  <recv response="200"></recv>
+  <pause/>  <!-- duration: sipp -d (ms) -->
+  <send retrans="500">
+    <![CDATA[
+      REGISTER sip:[remote_ip]:[remote_port] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch];rport
+      From: <sip:[service]@[remote_ip]>;tag=[pid]SIPpTag00[call_number]
+      To: <sip:[service]@[remote_ip]>
+      Call-ID: [call_id]
+      CSeq: 3 REGISTER
+      Contact: <sip:[service]@[local_ip]:[local_port];transport=[transport];pn-provider=apns;pn-param=[pnparam];pn-prid=[pnprid]>
+      Max-Forwards: 70
+      Expires: 0
+      User-Agent: sipp-phone
+      Content-Length: 0
+    ]]>
+  </send>
+  <recv response="401" auth="true"></recv>
+  <send retrans="500">
+    <![CDATA[
+      REGISTER sip:[remote_ip]:[remote_port] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch];rport
+      From: <sip:[service]@[remote_ip]>;tag=[pid]SIPpTag00[call_number]
+      To: <sip:[service]@[remote_ip]>
+      Call-ID: [call_id]
+      CSeq: 4 REGISTER
+      Contact: <sip:[service]@[local_ip]:[local_port];transport=[transport];pn-provider=apns;pn-param=[pnparam];pn-prid=[pnprid]>
+      [authentication]
+      Max-Forwards: 70
+      Expires: 0
+      User-Agent: sipp-phone
+      Content-Length: 0
+    ]]>
+  </send>
+  <recv response="200"></recv>
+</scenario>

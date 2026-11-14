@@ -1,0 +1,26 @@
+# Push gateway, trial profile (ADR 0014 phase 1). Start with ./up.sh, which passes the four port
+# settings below from gateway.env. Only SIP over TLS and the RTP range are published.
+name: dringg-push-gateway
+services:
+  gateway:
+    build: .
+    image: dringg-push-gateway:local
+    container_name: dringg-push-gateway
+    init: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./gateway.env:/etc/dringg/gateway.env:ro
+      - ./secrets:/etc/dringg/secrets:ro
+      - ./certs/server:/etc/dringg/certs:ro
+      - state:/var/lib/dringg
+    ports:
+      - "${PUBLISH_ADDRESS:-127.0.0.1}:${PUBLIC_TLS_PORT:-5061}:5061/tcp"
+      - "${PUBLISH_ADDRESS:-127.0.0.1}:${RTP_PORT_START:-20000}-${RTP_PORT_END:-20019}:${RTP_PORT_START:-20000}-${RTP_PORT_END:-20019}/udp"
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+volumes:
+  state:
+    name: dringg-push-gateway-state

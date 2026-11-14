@@ -1,0 +1,30 @@
+#!/bin/bash
+# Small admin helper, run inside the container:  docker exec dringg-push-gateway /opt/dringg/scripts/dg-admin <command>
+#   status        trunk registration, phone contact, stored device token (redacted), active bans
+#   clear-token   forget the stored device token (e.g. phone lost or app reinstalled)
+#   unban         lift all auth-failure bans now
+#   token-suffix  print the last 6 characters of the stored device token (for checks)
+set -uo pipefail
+. /opt/dringg/scripts/dg-common.sh
+dg_load_runtime
+DG_TAG=admin
+case "${1:-status}" in
+  status)
+    echo "== provider registration"; asterisk -rx "pjsip show registrations" | grep -E "dringg-trunk-reg" || echo "(none)"
+    echo "== phone contact"
+    asterisk -rx "pjsip show contacts" | grep -E "Contact: +$PHONE_USERNAME/" \
+      | sed -E 's/(pn-prid=)[0-9a-fA-F]*([0-9a-fA-F]{6})/\1...\2/' || echo "(not registered)"
+    echo "== device token"
+    if [ -s "$DG_STATE_FILE" ]; then
+      jq -r '"\(.provider) \(.param) updated=\(.updated | todate)"' "$DG_STATE_FILE"; dg_redact "$(jq -r .token "$DG_STATE_FILE")"; echo
+    else echo "(none)"; fi
+    echo "== bans"
+    if [ -s /run/dringg/bans ]; then
+      while read -r ip exp; do echo "$ip until $(date -u -d "@$exp" +%FT%TZ)"; done < /run/dringg/bans
+    else echo "(none)"; fi
+    echo "== channels"; asterisk -rx "core show channels count" ;;
+  clear-token) exec 8>/run/dringg/state.lock; flock -w 5 8; rm -f "$DG_STATE_FILE"; dg_log "device token cleared by admin"; echo cleared ;;
+  unban) touch /run/dringg/unban-request; echo "unban requested (applied within 5 s)" ;;
+  token-suffix) if [ -s "$DG_STATE_FILE" ]; then t=$(jq -r .token "$DG_STATE_FILE"); echo "${t: -6}"; fi ;;
+  *) sed -n '2,7p' "$0"; exit 2 ;;
+esac

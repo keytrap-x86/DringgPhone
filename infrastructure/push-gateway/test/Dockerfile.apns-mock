@@ -1,0 +1,12 @@
+# TEST ONLY: local stand-in for APNs. nghttpd (Ubuntu package nghttp2-server) terminates TLS + HTTP/2,
+# answers every POST with 200 (echoing the body) and logs headers (-v) and decrypted traffic (--hexdump)
+# to /work/apns.log, from which the tests read the recorded pushes.
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends nghttp2-server openssl jq ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY verify-jwt.sh /usr/local/bin/verify-jwt.sh
+RUN chmod 755 /usr/local/bin/verify-jwt.sh
+EXPOSE 8443
+CMD ["sh", "-c", "exec stdbuf -oL -eL nghttpd -v --hexdump --echo-upload 8443 /work/certs/server/server.key /work/certs/server/server.crt >> /work/apns.log 2>&1"]

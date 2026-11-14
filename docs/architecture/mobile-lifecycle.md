@@ -139,3 +139,20 @@ to answer; target latency and whether the INVITE is still alive (gateway behavio
 | MOB-6 | Cold-start-on-push timing and gateway behaviour for pending INVITEs. |
 | MOB-7 | Push gateway infrastructure choice (ADR 0007, owner decision). |
 | MOB-8 | ABI shape of push-token and audio-session-active hooks. |
+
+## Gateway contract for the app
+
+Push gateway of ADR 0014 (`infrastructure/push-gateway`, PUSH-001). Verified against a local provider and a
+local APNs stand-in only; real APNs/PushKit/CallKit behaviour is unverified.
+
+| Item | Contract |
+|---|---|
+| Connection | SIP over TLS to the gateway (`PUBLIC_ADDRESS:PUBLIC_TLS_PORT`), SRTP (SDES) mandatory; plain UDP/TCP is not offered. One registration for incoming and outgoing calls. |
+| TLS trust | The app embeds `infrastructure/push-gateway/certs/ca/ca.crt` (private CA made by `gen-cert.sh`) and uses `DG_TLS_TRUST_FILE_ONLY` until CORE-040. |
+| Credentials | Gateway-only `PHONE_USERNAME`/`PHONE_PASSWORD`, not the provider account. |
+| Token registration | RFC 8599 parameters in the **Contact URI** of every REGISTER: `;pn-provider=apns;pn-param=<TeamID>.<bundle id>.voip;pn-prid=<PushKit token, hex>`. The gateway reads them from the stored contact (Asterisk keeps URI parameters; AMI `ContactStatus` event) and persists the token beyond the registration's expiry. A REGISTER without `pn-prid` keeps the stored token; a wrong `pn-param` or a non-TLS contact is ignored. Core work: per-account `pn-*` contact parameters (MOB-8). |
+| Push payload | JSON with exactly `caller_name`, `caller_number`, `call_token` (UUID), `ts` (unix seconds). APNs headers: `apns-push-type: voip`, `apns-topic: <bundle id>.voip`, `apns-priority: 10`, `apns-expiration` now+30 s, `apns-id` = `call_token`. |
+| Matching | The INVITE to the phone carries `X-Dringg-Call-Token: <call_token>`. |
+| De-dup rule | The gateway pushes for **every** incoming call, also when the phone is registered (a registered contact does not prove the app is awake) and then rings any reachable contact at once. The app uses `call_token` as the CallKit UUID: the first of push or INVITE reports the call; the second report with the same UUID is a no-op (CallKit rejects a duplicate UUID; to be confirmed on a device), so every push maps to a reported call and the user sees one call. |
+| Timing budget | Push leaves < 1 s after the provider's INVITE (0.2-0.3 s measured locally). The gateway keeps the caller ringing and waits up to `PUSH_WAIT_SECONDS` (default 15 s) for a reachable contact, then rings up to `RING_TIMEOUT_SECONDS` (45 s); no registration in time: 480 upstream. The app should register within ~5 s of the push and end its CallKit call as failed when no matching INVITE arrived ~10 s after the push (also covers a caller who hung up before the phone registered: no INVITE is sent then). |
+| Liveness | The gateway pings the contact with OPTIONS every `PHONE_QUALIFY_SECONDS` (30 s); a suspended app that does not answer is treated as unreachable, so calls take the push path. Unregistering when backgrounded is allowed and keeps the token (answers MOB-3/MOB-6 for the gateway case). |

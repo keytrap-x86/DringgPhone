@@ -1,0 +1,65 @@
+#!/bin/bash
+# Sends one APNs VoIP push for an incoming call to the stored device token.
+#   dg-push CALL_TOKEN xNAME_BASE64 xNUMBER_BASE64
+# Called (detached, via dg-push-async) from the dialplan. Arguments are restricted to [0-9a-f-] and
+# base64 characters by the dialplan, so no caller-controlled text ever reaches a shell unquoted.
+# Payload (JSON, nothing else): caller_name, caller_number, call_token, ts (unix seconds).
+set -uo pipefail
+. /opt/dringg/scripts/dg-common.sh
+dg_load_runtime
+DG_TAG=push
+
+call_token=${1:-}; name_b64=${2#x}; num_b64=${3#x}
+[[ "$call_token" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { dg_log "ERROR: bad call token"; exit 2; }
+ctag=${call_token:0:8}
+
+if [ ! -s "$DG_STATE_FILE" ]; then
+  dg_log "call $ctag: no device token stored, push skipped (the app has never registered with pn-prid)"
+  exit 0
+fi
+device=$(jq -r '.token // empty' "$DG_STATE_FILE" 2>/dev/null)
+[[ "$device" =~ ^[0-9a-f]{32,400}$ ]] || { dg_log "call $ctag: stored device token unreadable, push skipped"; exit 0; }
+
+clean() { base64 -d 2>/dev/null | tr -d '\000-\037\177' | head -c 128; }
+name=$(printf '%s' "$name_b64" | clean)
+number=$(printf '%s' "$num_b64" | clean)
+now=$(date +%s)
+payload=$(jq -nc --arg n "$name" --arg u "$number" --arg t "$call_token" --argjson ts "$now" \
+  '{caller_name:$n, caller_number:$u, call_token:$t, ts:$ts}')
+topic="$APNS_BUNDLE_ID.voip"
+expiration=0; [ "$APNS_EXPIRATION_SECONDS" -gt 0 ] && expiration=$((now + APNS_EXPIRATION_SECONDS))
+
+work=$(mktemp -d /run/dringg/push.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+printf '%s' "$payload" > "$work/body"
+
+send() { # -> sets http_code, reason
+  local jwt
+  jwt=$(/opt/dringg/scripts/dg-jwt "$@") || { http_code=000; reason=JwtFailed; return; }
+  # Headers go through a curl config file so the token never appears on a command line.
+  {
+    printf 'header = "authorization: bearer %s"\n' "$jwt"
+    printf 'header = "apns-topic: %s"\nheader = "apns-push-type: voip"\nheader = "apns-priority: 10"\n' "$topic"
+    printf 'header = "apns-expiration: %s"\nheader = "apns-id: %s"\nheader = "content-type: application/json"\n' "$expiration" "$call_token"
+    printf 'url = "%s/3/device/%s"\n' "$APNS_BASE_URL" "$device"
+    [ -n "${APNS_CA:-}" ] && printf 'cacert = "%s"\n' "$APNS_CA"
+  } > "$work/curl.cfg"
+  http_code=$(curl -sS --http2 --max-time 10 --connect-timeout 5 -K "$work/curl.cfg" -X POST \
+    --data-binary "@$work/body" -o "$work/resp" -w '%{http_code}' 2>"$work/err") || true
+  reason=$(jq -r '.reason // empty' "$work/resp" 2>/dev/null || true)
+}
+
+send
+if [ "$http_code" = 403 ] && [ "$reason" = ExpiredProviderToken ]; then
+  dg_log "call $ctag: provider token expired, refreshing once"
+  send --force
+fi
+case "$http_code" in
+  200) dg_log "call $ctag: VoIP push accepted by APNs (device $(dg_redact "$device"), topic $topic)" ;;
+  410)
+    dg_log "call $ctag: APNs says the device token is no longer valid (410 ${reason:-Unregistered}); removing it"
+    exec 8>/run/dringg/state.lock; flock -w 5 8
+    if [ "$(jq -r '.token // empty' "$DG_STATE_FILE" 2>/dev/null)" = "$device" ]; then rm -f "$DG_STATE_FILE"; fi ;;
+  000) dg_log "call $ctag: push NOT sent: $(head -c 200 "$work/err" | tr '\n' ' ')" ;;
+  *)   dg_log "call $ctag: push rejected by APNs: HTTP $http_code ${reason:-}" ;;
+esac

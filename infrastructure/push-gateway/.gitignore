@@ -1,0 +1,6 @@
+# Real configuration and secrets of the owner: never committed.
+gateway.env
+secrets/
+certs/
+# Test run artefacts (generated keys, logs)
+test/work/

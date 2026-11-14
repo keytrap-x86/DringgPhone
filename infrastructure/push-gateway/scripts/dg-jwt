@@ -1,0 +1,45 @@
+#!/bin/bash
+# Prints an APNs provider token (ES256 JWT: header {alg,kid}, claims {iss,iat}) signed with the .p8 key.
+# Cached in /run/dringg/jwt: Apple accepts a token for up to 60 minutes and rejects refreshes more often
+# than every 20 minutes (TooManyProviderTokenUpdates), so a cached token is reused for 45 minutes.
+#   dg-jwt           cached or new token
+#   dg-jwt --force   new token unless the cached one is younger than 20 minutes (after ExpiredProviderToken)
+set -euo pipefail
+. /opt/dringg/scripts/dg-common.sh
+dg_load_runtime
+DG_TAG=jwt
+CACHE=/run/dringg/jwt
+KEY=/run/dringg/apns.p8
+MAX_AGE=$((45 * 60)); MIN_AGE=$((20 * 60))
+
+exec 9>/run/dringg/jwt.lock
+flock -w 10 9
+now=$(date +%s)
+if [ -s "$CACHE" ]; then
+  read -r iat jwt < "$CACHE"
+  age=$((now - iat))
+  if { [ "${1:-}" != --force ] && [ "$age" -lt "$MAX_AGE" ]; } || { [ "${1:-}" = --force ] && [ "$age" -lt "$MIN_AGE" ]; }; then
+    printf '%s\n' "$jwt"; exit 0
+  fi
+fi
+
+header=$(printf '{"alg":"ES256","kid":"%s"}' "$APNS_KEY_ID" | b64url)
+claims=$(printf '{"iss":"%s","iat":%d}' "$APNS_TEAM_ID" "$now" | b64url)
+input="$header.$claims"
+# openssl emits an ASN.1 DER ECDSA-Sig-Value (SEQUENCE { INTEGER r, INTEGER s }); JWS ES256 wants r||s, 32 bytes each.
+der=$(printf '%s' "$input" | openssl dgst -sha256 -sign "$KEY" | od -An -v -tx1 | tr -d ' \n')
+[ "${der:0:2}" = 30 ] || { dg_log "ERROR: unexpected signature encoding"; exit 1; }
+pos=4
+[ "${der:pos:2}" = 02 ] || { dg_log "ERROR: unexpected signature encoding"; exit 1; }
+rlen=$((16#${der:pos+2:2})); r=${der:pos+4:rlen*2}; pos=$((pos + 4 + rlen * 2))
+[ "${der:pos:2}" = 02 ] || { dg_log "ERROR: unexpected signature encoding"; exit 1; }
+slen=$((16#${der:pos+2:2})); s=${der:pos+4:slen*2}
+fix32() { local h=$1; while [ ${#h} -gt 64 ] && [ "${h:0:2}" = 00 ]; do h=${h:2}; done
+          while [ ${#h} -lt 64 ]; do h="00$h"; done; printf '%s' "$h"; }
+sig=$(printf '%s%s' "$(fix32 "$r")" "$(fix32 "$s")" | hex_to_bin | b64url)
+jwt="$input.$sig"
+tmp=$(mktemp /run/dringg/jwt.XXXXXX)
+printf '%s %s\n' "$now" "$jwt" > "$tmp"
+mv "$tmp" "$CACHE"
+dg_log "new APNs provider token issued (kid=$APNS_KEY_ID, iat=$now)"
+printf '%s\n' "$jwt"

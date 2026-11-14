@@ -1,0 +1,62 @@
+# TEST profile for the push gateway (run through ./run-tests.sh, never for real use).
+#  provider : a private instance of infrastructure/sip-test-server (same Dockerfile and config files,
+#             accounts from its test-accounts.env), plays the upstream SIP provider. The shared
+#             dringg-sip-test-server container is NOT touched.
+#  apns-mock: nghttpd HTTP/2 stand-in for APNs (records pushes).
+#  gateway  : the push gateway built from .. with a generated test gateway.env.
+# Everything is published on 127.0.0.1 only.
+name: dringg-push-gw-test
+networks:
+  dgtest:
+    ipam:
+      config:
+        - subnet: 172.30.231.0/24
+services:
+  provider:
+    build: ../../sip-test-server
+    image: dringg-push-test-provider:local
+    container_name: dringg-pgw-test-provider
+    env_file: ../../sip-test-server/test-accounts.env
+    environment:
+      EXTERNAL_ADDRESS: 172.30.231.10   # SIP/SDP address as seen from the gateway
+    volumes:
+      - ./work/provider-certs:/etc/asterisk/certs-src:ro
+    networks:
+      dgtest: { ipv4_address: 172.30.231.10 }
+    ports:
+      - "127.0.0.1:25060:5060/udp"      # host-side SIPp "caller" (signalling only)
+    restart: "no"
+  apns-mock:
+    build: { context: ., dockerfile: Dockerfile.apns-mock }
+    image: dringg-push-test-apns-mock:local
+    container_name: dringg-pgw-test-apns-mock
+    volumes:
+      - ./work/mock:/work
+    networks:
+      dgtest: { ipv4_address: 172.30.231.30, aliases: [apns-mock] }
+    restart: "no"
+  gateway:
+    build: ..
+    image: dringg-push-gateway:test
+    container_name: dringg-pgw-test-gateway
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: [provider, apns-mock]
+    volumes:
+      - ./work/gateway.env:/etc/dringg/gateway.env:ro
+      - ./work/secrets:/etc/dringg/secrets:ro
+      - ./work/certs/server:/etc/dringg/certs:ro
+      - state:/var/lib/dringg
+    networks:
+      dgtest: { ipv4_address: 172.30.231.20 }
+    ports:
+      - "127.0.0.1:15061:5061/tcp"
+      - "127.0.0.1:21000-21019:21000-21019/udp"
+      # TEST ONLY: the provider-side transport, published so test (g) can prove that a phone
+      # registering over plain UDP is never rung, never stores a token and cannot call out.
+      - "127.0.0.1:15080:5080/udp"
+    restart: "no"
+volumes:
+  state:
+    name: dringg-push-gw-test-state

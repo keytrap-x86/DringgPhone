@@ -1,0 +1,165 @@
+#!/bin/bash
+# Event watcher (local AMI, read-only account, events "system" and "security"):
+#  * ContactStatus (any state but Removed/Unreachable) for the phone's AOR: reads the RFC 8599 push parameters from the
+#    contact URI (pn-provider=apns; pn-param=<team>.<bundle>.voip; pn-prid=<token>) of a TLS contact and
+#    persists the device token in /var/lib/dringg/device.json. The token outlives the registration
+#    (the phone is asleep when the push is needed); it is only replaced by a newer token, removed when
+#    APNs answers 410, or cleared by the owner (dg-admin clear-token).
+#  * Security events (InvalidAccountID, ChallengeResponseFailed, InvalidPassword): counts failures per
+#    source IP; AUTH_FAIL_LIMIT failures within AUTH_FAIL_WINDOW_SECONDS ban the IP for AUTH_BAN_SECONDS
+#    through the res_pjsip_acl list [dringg-ban] (pjsip_ban.conf + pjsip reload). The provider's addresses,
+#    loopback and AUTH_BAN_EXEMPT are never banned.
+set -uo pipefail
+. /opt/dringg/scripts/dg-common.sh
+dg_load_runtime
+DG_TAG=watch
+BAN_FILE=/etc/asterisk/pjsip_ban.conf
+BANS_DB=/run/dringg/bans          # "ip expiry" lines, read by dg-admin
+EXPECTED_PARAM="$APNS_TEAM_ID.$APNS_BUNDLE_ID.voip"
+declare -A FAILS=() BANS=()
+
+# ---------------------------------------------------------------- device token
+store_token() { # provider param token
+  local tmp
+  exec 8>/run/dringg/state.lock; flock -w 5 8
+  if [ -s "$DG_STATE_FILE" ] && [ "$(jq -r '.token // empty' "$DG_STATE_FILE" 2>/dev/null)" = "$3" ]; then
+    exec 8>&-; return 0
+  fi
+  tmp=$(mktemp /var/lib/dringg/.device.XXXXXX)
+  jq -n --arg p "$1" --arg q "$2" --arg t "$3" --argjson u "$(date +%s)" \
+    '{provider:$p, param:$q, token:$t, updated:$u}' > "$tmp" && mv "$tmp" "$DG_STATE_FILE"
+  exec 8>&-
+  dg_log "device token stored: $(dg_redact "$3") (pn-param $2)"
+}
+
+uri_param() { # uri name -> value (first match, case-insensitive name)
+  local re=";$2=([^;>?&]*)"
+  shopt -s nocasematch
+  if [[ "$1" =~ $re ]]; then printf '%s' "${BASH_REMATCH[1]}"; fi
+  shopt -u nocasematch
+}
+
+handle_contact() { # aor status uri
+  [ "$1" = "$PHONE_USERNAME" ] || return 0
+  # Asterisk 20 reports a new/refreshed registration as NonQualified, Reachable, Unknown, Created or Updated.
+  case "$2" in Removed|Unreachable|'') return 0 ;; esac
+  local uri=$3 prid provider param
+  prid=$(uri_param "$uri" pn-prid)
+  [ -n "$prid" ] || return 0     # a REGISTER without push parameters keeps the stored token
+  if [ "$(uri_param "$uri" transport | tr 'A-Z' 'a-z')" != tls ]; then
+    dg_log "WARNING: push parameters on a non-TLS contact ignored"; return 0
+  fi
+  provider=$(uri_param "$uri" pn-provider | tr 'A-Z' 'a-z')
+  param=$(uri_param "$uri" pn-param)
+  prid=$(printf '%s' "$prid" | tr 'A-F' 'a-f')
+  if [ "$provider" != apns ]; then dg_log "WARNING: pn-provider '$provider' is not supported (only apns); token ignored"; return 0; fi
+  if [ "$param" != "$EXPECTED_PARAM" ]; then
+    dg_log "WARNING: pn-param '$param' does not match this gateway ($EXPECTED_PARAM); token ignored"; return 0
+  fi
+  if ! [[ "$prid" =~ ^[0-9a-f]{32,400}$ ]]; then dg_log "WARNING: pn-prid is not a hex device token; ignored"; return 0; fi
+  store_token "$provider" "$param" "$prid"
+}
+
+# ---------------------------------------------------------------- auth failure bans
+ip2int() { local IFS=.; set -- $1; printf '%d' $(( ($1 << 24) + ($2 << 16) + ($3 << 8) + $4 )); }
+in_cidr() { # ip cidr (IPv4 only; anything else compares exactly)
+  local ip=$1 net=${2%/*} bits=${2#*/}
+  [ "$2" = "$net" ] && { [ "$ip" = "$net" ]; return; }
+  [[ "$ip" =~ ^[0-9.]+$ && "$net" =~ ^[0-9.]+$ && "$bits" =~ ^[0-9]+$ ]] || return 1
+  local mask=$(( bits == 0 ? 0 : (0xFFFFFFFF << (32 - bits)) & 0xFFFFFFFF ))
+  [ $(( $(ip2int "$ip") & mask )) -eq $(( $(ip2int "$net") & mask )) ]
+}
+EXEMPT=()
+build_exempt() {
+  local item addr
+  EXEMPT=(127.0.0.0/8 ::1)
+  IFS=, read -ra items <<< "$TRUNK_MATCH,$AUTH_BAN_EXEMPT"
+  for item in "${items[@]}"; do
+    [ -n "$item" ] || continue
+    if [[ "$item" =~ ^[0-9.:/A-Fa-f]+$ ]]; then EXEMPT+=("$item")
+    else for addr in $(getent ahosts "$item" 2>/dev/null | awk '{print $1}' | sort -u); do EXEMPT+=("$addr"); done; fi
+  done
+}
+is_exempt() { local e; for e in "${EXEMPT[@]}"; do in_cidr "$1" "$e" && return 0; done; return 1; }
+
+apply_bans() {
+  local ip tmp
+  tmp=$(mktemp /etc/asterisk/.ban.XXXXXX)
+  : > "$BANS_DB.tmp"
+  for ip in "${!BANS[@]}"; do
+    if [[ "$ip" == *:* ]]; then printf 'deny=%s/128\n' "$ip"; else printf 'deny=%s/32\n' "$ip"; fi >> "$tmp"
+    printf '%s %s\n' "$ip" "${BANS[$ip]}" >> "$BANS_DB.tmp"
+  done
+  chmod 600 "$tmp"; mv "$tmp" "$BAN_FILE"; mv "$BANS_DB.tmp" "$BANS_DB"
+  asterisk -rx "module reload res_pjsip.so" >/dev/null 2>&1 || dg_log "WARNING: pjsip reload failed"
+}
+
+auth_failure() { # event ip
+  local ip=$2 now kept t
+  is_exempt "$ip" && return 0
+  [ -n "${BANS[$ip]:-}" ] && return 0
+  now=$(date +%s); kept=""
+  for t in ${FAILS[$ip]:-}; do [ $((now - t)) -lt "$AUTH_FAIL_WINDOW_SECONDS" ] && kept="$kept $t"; done
+  kept="$kept $now"; FAILS[$ip]=$kept
+  set -- $kept
+  if [ $# -ge "$AUTH_FAIL_LIMIT" ]; then
+    BANS[$ip]=$((now + AUTH_BAN_SECONDS)); unset 'FAILS[$ip]'
+    dg_log "BAN $ip for ${AUTH_BAN_SECONDS}s after $# authentication failures"
+    apply_bans
+  fi
+}
+
+housekeeping() {
+  local ip now changed=0
+  now=$(date +%s)
+  if [ -f /run/dringg/unban-request ]; then   # written by dg-admin unban
+    rm -f /run/dringg/unban-request
+    for ip in "${!BANS[@]}"; do BANS[$ip]=0; done
+  fi
+  for ip in "${!BANS[@]}"; do
+    if [ "${BANS[$ip]}" -le "$now" ]; then unset 'BANS[$ip]'; changed=1; dg_log "ban on $ip lifted"; fi
+  done
+  [ "$changed" = 1 ] && apply_bans
+  return 0
+}
+
+# ---------------------------------------------------------------- AMI loop
+dispatch() { # uses EV associative array
+  case "${EV[Event]:-}" in
+    ContactStatus) handle_contact "${EV[AOR]:-}" "${EV[ContactStatus]:-}" "${EV[URI]:-}" ;;
+    InvalidAccountID|ChallengeResponseFailed|InvalidPassword)
+      local ra=${EV[RemoteAddress]:-} ip
+      ip=$(printf '%s' "$ra" | cut -d/ -f3)
+      [ -n "$ip" ] && auth_failure "${EV[Event]}" "$ip" ;;
+  esac
+}
+
+build_exempt
+: > "$BAN_FILE"; : > "$BANS_DB"
+declare -A EV
+while true; do
+  if { exec 3<>/dev/tcp/127.0.0.1/5038; } 2>/dev/null; then
+    printf 'Action: Login\r\nUsername: dringg-watch\r\nSecret: %s\r\nEvents: system,security\r\n\r\n' "$AMI_SECRET" >&3
+    EV=(); buf=""; logged_in=0; last_hk=$(date +%s)
+    while true; do
+      if IFS= read -r -t 5 chunk <&3; then
+        line="$buf$chunk"; buf=""; line=${line%$'\r'}
+        if [ -z "$line" ]; then
+          if [ "${EV[Response]:-}" = Success ] && [ "$logged_in" = 0 ]; then logged_in=1; dg_log "watching contact and security events"; fi
+          if [ "${EV[Response]:-}" = Error ]; then dg_log "ERROR: AMI login refused"; break; fi
+          [ -n "${EV[Event]:-}" ] && dispatch
+          EV=()
+          if [ $(( $(date +%s) - last_hk )) -ge 5 ]; then housekeeping; last_hk=$(date +%s); fi
+        elif [[ "$line" == *": "* ]]; then
+          EV[${line%%: *}]=${line#*: }
+        fi
+      else
+        rc=$?
+        if [ "$rc" -gt 128 ]; then buf="$buf$chunk"; housekeeping; last_hk=$(date +%s); else break; fi
+      fi
+    done
+    exec 3>&- 3<&-
+  fi
+  housekeeping
+  sleep 2
+done

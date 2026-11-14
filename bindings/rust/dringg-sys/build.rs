@@ -6,8 +6,13 @@
 //! 1. `DRINGG_CORE_LIB_DIR`: a directory holding the core archive. ONE archive
 //!    with dringg_core + PJSIP (+ whatever the core needs); name `libDringgCore.a`
 //!    (macOS, Linux, MinGW) or `DringgCore.lib` (MSVC).
-//! 2. `<repo>/build/rust-binding/core-<os>-<arch>/`
-//! 3. `<repo>/build/rust-spike/core-<os>-<arch>/` (the layout of the trial).
+//! 2. `DRINGG_CORE_LIB_ROOT/core-<os>-<arch>/`: a directory of per-target archives
+//!    (apps/desktop/.cargo/config.toml sets it to build/desktop, so every host finds its own).
+//! 3. `<repo>/build/rust-binding/core-<os>-<arch>/`
+//! 4. `<repo>/build/rust-spike/core-<os>-<arch>/` (the layout of the trial).
+//!
+//! `<os>-<arch>` is the Rust target's (`macos-aarch64`, `linux-x86_64`), except Windows x64, which is
+//! `windows-x64` like the rest of the Windows build (scripts/build-core-windows.ps1).
 //!
 //! System libraries the archive needs are added per target OS (below);
 //! `DRINGG_CORE_EXTRA_LIBS` (space-separated `-l` names, optionally `kind=name`)
@@ -37,6 +42,7 @@ fn main() {
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     for v in [
         "DRINGG_CORE_LIB_DIR",
+        "DRINGG_CORE_LIB_ROOT",
         "DRINGG_CORE_EXTRA_LIBS",
         "DRINGG_CORE_EXTRA_LIB_DIRS",
         "DRINGG_SYS_NO_LINK",
@@ -67,13 +73,23 @@ fn main() {
 // ---------------------------------------------------------------------------
 // Linking
 
+/// `core-<os>-<arch>`, the per-target directory name (see the module documentation).
+fn core_dir_name(target_os: &str, target_arch: &str) -> String {
+    match (target_os, target_arch) {
+        ("windows", "x86_64") => "core-windows-x64".to_string(),
+        _ => format!("core-{target_os}-{target_arch}"),
+    }
+}
+
 fn link(repo: &Path, target_os: &str, target_arch: &str, target_env: &str) {
     let file = if target_env == "msvc" { "DringgCore.lib" } else { "libDringgCore.a" };
-    let candidates: Vec<PathBuf> = match env::var_os("DRINGG_CORE_LIB_DIR") {
-        Some(d) => vec![PathBuf::from(d)],
-        None => vec![
-            repo.join(format!("build/rust-binding/core-{target_os}-{target_arch}")),
-            repo.join(format!("build/rust-spike/core-{target_os}-{target_arch}")),
+    let dir_name = core_dir_name(target_os, target_arch);
+    let candidates: Vec<PathBuf> = match (env::var_os("DRINGG_CORE_LIB_DIR"), env::var_os("DRINGG_CORE_LIB_ROOT")) {
+        (Some(d), _) => vec![PathBuf::from(d)],
+        (None, Some(root)) => vec![PathBuf::from(root).join(&dir_name)],
+        (None, None) => vec![
+            repo.join("build/rust-binding").join(&dir_name),
+            repo.join("build/rust-spike").join(&dir_name),
         ],
     };
     for c in &candidates {
@@ -328,17 +344,7 @@ fn probe(include: &Path, p: &Parsed, out: &Path, target_env: &str) -> Option<(St
     fs::write(&src, c).unwrap();
 
     let compiled = if target_env == "msvc" {
-        // UNVERIFIED: needs a developer prompt (cl.exe on PATH).
-        Command::new(env::var("CC").unwrap_or_else(|_| "cl".into()))
-            .arg("/nologo")
-            .arg(format!("/I{}", include.display()))
-            .arg(&src)
-            .arg(format!("/Fe:{}", exe.display()))
-            .arg(format!("/Fo:{}", out.join("layout.obj").display()))
-            .current_dir(out)
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
+        msvc_compile(include, &src, &exe, out)
     } else {
         let cc = env::var("CC").unwrap_or_else(|_| "cc".into());
         Command::new(cc).arg("-I").arg(include).arg(&src).arg("-o").arg(&exe).status().map(|s| s.success()).unwrap_or(false)
@@ -351,4 +357,72 @@ fn probe(include: &Path, p: &Parsed, out: &Path, target_env: &str) -> Option<(St
     let text = String::from_utf8_lossy(&o.stdout).into_owned();
     let (layout, values) = text.split_once("@@\n")?;
     Some((layout.to_string(), values.to_string()))
+}
+
+/// Compiles the probe with MSVC's cl.exe (VERIFIED on Windows 11 x64 with VS 2022 17.14). `CC` or a
+/// cl.exe already on PATH (a developer prompt, or `pnpm` tasks, which enter the VS environment) is
+/// used as is. Otherwise Visual Studio is located with vswhere and cl runs inside its VsDevCmd.bat
+/// environment (x64), which also provides the INCLUDE / LIB paths cl needs.
+fn msvc_compile(include: &Path, src: &Path, exe: &Path, out: &Path) -> bool {
+    let args = [
+        "/nologo".to_string(),
+        format!("/I{}", include.display()),
+        src.display().to_string(),
+        format!("/Fe:{}", exe.display()),
+        format!("/Fo:{}", out.join("layout.obj").display()),
+    ];
+    let on_path = env::var("CC").is_ok() || env::var_os("PATH").is_some_and(|p| env::split_paths(&p).any(|d| d.join("cl.exe").is_file()));
+    if on_path {
+        return Command::new(env::var("CC").unwrap_or_else(|_| "cl".into()))
+            .args(&args)
+            .current_dir(out)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+    }
+    let Some(vsdevcmd) = find_vsdevcmd() else { return false };
+    // cmd /s /c "<line>": the outer quotes are stripped and the line runs as written.
+    let quoted: Vec<String> = args.iter().map(|a| format!("\"{a}\"")).collect();
+    let line = format!(
+        "\"\"{}\" -arch=x64 -host_arch=x64 -no_logo >nul && cl {}\"",
+        vsdevcmd.display(),
+        quoted.join(" ")
+    );
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        Command::new("cmd")
+            .args(["/d", "/s", "/c"])
+            .raw_arg(&line)
+            .current_dir(out)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = line;
+        false
+    }
+}
+
+/// `<VS>\Common7\Tools\VsDevCmd.bat` of the newest Visual Studio / Build Tools with the x64 C++ toolset.
+fn find_vsdevcmd() -> Option<PathBuf> {
+    let pf86 = env::var_os("ProgramFiles(x86)")?;
+    let vswhere = PathBuf::from(pf86).join("Microsoft Visual Studio/Installer/vswhere.exe");
+    let o = Command::new(vswhere)
+        .args([
+            "-latest",
+            "-products",
+            "*",
+            "-requires",
+            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            "-property",
+            "installationPath",
+        ])
+        .output()
+        .ok()?;
+    let path = String::from_utf8_lossy(&o.stdout).lines().next()?.trim().to_string();
+    let bat = PathBuf::from(path).join("Common7/Tools/VsDevCmd.bat");
+    bat.is_file().then_some(bat)
 }

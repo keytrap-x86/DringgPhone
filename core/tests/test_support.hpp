@@ -242,6 +242,21 @@ inline std::vector<dg_call_state> call_states(const std::vector<AnyEvent>& evs) 
     return out;
 }
 
+#if defined(DRINGG_TEST_ANCHOR_PEM)
+// TLS on for a test engine. The core has no OS trust store on Windows (SYSTEM
+// mode is refused there by design: the app passes tls_ca_file with FILE_ONLY),
+// so on Windows a test that only needs a TLS transport trusts a throwaway anchor
+// (core/tests/tls/test-anchor.pem; no private key for it exists) with FILE_ONLY.
+// Elsewhere: the default SYSTEM mode, unchanged.
+inline void enable_tls(dg_engine_config& c) {
+    c.enable_tls = 1;
+#if defined(_WIN32)
+    c.tls_trust_mode = DG_TLS_TRUST_FILE_ONLY;
+    c.tls_ca_file = DRINGG_TEST_ANCHOR_PEM;
+#endif
+}
+#endif
+
 inline dg_account_config account_config(const char* user, const char* domain) {
     dg_account_config a{};
     a.struct_size = sizeof(a);

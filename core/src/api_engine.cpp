@@ -78,6 +78,13 @@ dg_status load_trust_anchors(const dg_engine_config& c, EngineConfig& cfg) {
     if (!cfg.enable_tls || cfg.tls_insecure_skip_verify) return DG_OK;  // nothing to verify against
     trust::Bundle bundle;
     std::string source;
+    // The file is read first: an unusable tls_ca_file is an invalid argument on every platform, also
+    // where SYSTEM mode itself is unavailable (Windows, iOS: INVALID_STATE below).
+    trust::Bundle file;
+    if (c.tls_ca_file && trust::append_pem_file(c.tls_ca_file, file) == 0) {
+        return fail(DG_ERR_INVALID_ARG,
+                    "config.tls_ca_file is unreadable or contains no PEM certificate: " + std::string(c.tls_ca_file));
+    }
     if (c.tls_trust_mode == DG_TLS_TRUST_SYSTEM) {
         trust::SystemResult sys = trust::load_system_anchors();
         if (sys.status == trust::SystemStatus::unsupported) {
@@ -97,11 +104,6 @@ dg_status load_trust_anchors(const dg_engine_config& c, EngineConfig& cfg) {
         source = bundle.count ? bundle.source : "";
     }
     if (c.tls_ca_file) {
-        trust::Bundle file;
-        if (trust::append_pem_file(c.tls_ca_file, file) == 0) {
-            return fail(DG_ERR_INVALID_ARG,
-                        "config.tls_ca_file is unreadable or contains no PEM certificate: " + std::string(c.tls_ca_file));
-        }
         trust::append_pem_certs(file.pem, bundle);  // duplicates of system anchors are skipped
         source += (source.empty() ? "" : " + ") + std::string("tls_ca_file ") + c.tls_ca_file;
     }

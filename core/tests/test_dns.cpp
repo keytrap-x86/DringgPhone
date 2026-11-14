@@ -472,7 +472,7 @@ TEST_CASE("a host name resolving to 0.0.0.0 fails the registration instead of ab
     dg_engine_config c = dgtest::base_config(&dgtest::EventLog::callback, &events);
     const std::string servers = loopback(dns.port());
     c.dns_servers = servers.c_str();
-    c.enable_tls = 1;
+    dgtest::enable_tls(c);
     dg_engine* h = nullptr;
     REQUIRE(dg_engine_create(&c, &h) == DG_OK);
     const std::string domain = "zero.test:" + std::to_string(port);

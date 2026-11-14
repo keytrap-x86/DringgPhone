@@ -44,8 +44,11 @@ target_link_libraries(dringg_core_tests PRIVATE dringg_core dringg_pjproject dri
 # test_trust_store.cpp decodes certificates with the OpenSSL that PJSIP links.
 target_include_directories(dringg_core_tests SYSTEM PRIVATE ${DRINGG_OPENSSL_INCLUDE_DIR})
 # SIPp scenarios used by test_call_sipp.cpp and test_transfer_sipp.cpp (tests skip when sipp is not on PATH).
+# tls/test-anchor.pem: a throwaway self-signed certificate (its key was discarded) that tests trust where
+# the core has no OS trust store (Windows; dgtest::enable_tls in test_support.hpp).
 target_compile_definitions(dringg_core_tests PRIVATE
-  DRINGG_SIPP_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/sipp")
+  DRINGG_SIPP_SCENARIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/sipp"
+  DRINGG_TEST_ANCHOR_PEM="${CMAKE_CURRENT_SOURCE_DIR}/tls/test-anchor.pem")
 if(NOT MSVC)
   target_compile_options(dringg_core_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()

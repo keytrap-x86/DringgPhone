@@ -25,7 +25,7 @@ struct Engine {
 
     explicit Engine(bool tls = false, dg_log_level level = DG_LOG_INFO) {
         dg_engine_config c = dgtest::base_config(&dgtest::RegRecorder::callback, &rec);
-        c.enable_tls = tls ? 1 : 0;
+        if (tls) dgtest::enable_tls(c);
         c.on_log = &dgtest::LogCapture::callback;
         c.log_user_data = &log;
         c.log_level = level;

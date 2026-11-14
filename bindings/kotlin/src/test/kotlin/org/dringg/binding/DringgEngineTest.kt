@@ -114,12 +114,22 @@ class DringgEngineTest {
     // ---- lifecycle --------------------------------------------------------------------------------------------
 
     @Test
+    fun trustModeIsPassedAsIsWithTlsOrACaFile() {
+        val b = FakeNativeBridge()
+        engine(b, EngineConfiguration(enableTls = true, tlsCaFile = "/data/ca.pem")).close()
+        assertEquals(TlsTrustMode.FileOnly.raw, b.createArgs["trust"])
+        val b2 = FakeNativeBridge()
+        engine(b2, EngineConfiguration(enableTls = true, tlsTrustMode = TlsTrustMode.System)).close()
+        assertEquals(TlsTrustMode.System.raw, b2.createArgs["trust"])
+    }
+
+    @Test
     fun createPassesConfigurationAndFailuresCarryStatusAndMessage() {
         val b = FakeNativeBridge()
         val e = engine(b, EngineConfiguration(dnsServers = listOf("192.0.2.53", "[2001:db8::53]:5353"), databasePath = ""))
         assertEquals("192.0.2.53,[2001:db8::53]:5353", b.createArgs["dns"])
         assertNull("an empty database path disables persistence", b.createArgs["db"])
-        assertEquals(TlsTrustMode.FileOnly.raw, b.createArgs["trust"])
+        assertEquals("without TLS and CA file the (irrelevant) mode is SYSTEM", TlsTrustMode.System.raw, b.createArgs["trust"])
         val second = expectStatus(StatusCode.AlreadyExists) { engine(b) }
         assertTrue(second.message!!.contains("already exists"))
         e.close()

@@ -211,4 +211,21 @@ class TokensAndDiagnosticsTest {
         assertFalse("never a password", text.contains("hunter2"))
         assertTrue(DiagnosticsReport.make("a", "s", "e", "Info", null, emptyList(), emptyList(), 0).contains("Accounts:\n  none"))
     }
+
+    @Test
+    fun tlsTrustLineSaysCountAndFilePresenceButNoContents() {
+        val on = org.dringg.app.core.presentation.TlsTrustSummary(true, 142, true, "system certificate authorities (file only)")
+        assertEquals(
+            "TLS: on (certificates verified); trust: system certificate authorities (file only); certificate authorities: 142; bundle file: present",
+            on.text,
+        )
+        val off = org.dringg.app.core.presentation.TlsTrustSummary(false, 0, false, "none", "no system certificate authorities were found\n")
+        assertEquals(
+            "TLS: off; trust: none; certificate authorities: 0; bundle file: missing; reason: no system certificate authorities were found",
+            off.text,
+        )
+        val report = DiagnosticsReport.make("a", "s", "e", "Info", null, emptyList(), emptyList(), 0, on)
+        assertTrue(report, report.contains("Network: unknown\nTLS: on (certificates verified)"))
+        assertFalse(report.contains("BEGIN CERTIFICATE"))
+    }
 }

@@ -8,6 +8,7 @@
 // With dringg.native=false (the default until the core is built for Android) the module still compiles and its JVM unit
 // tests run against a fake NativeBridge. What the native build expects is written down in bindings/kotlin/README.md.
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.library)
@@ -26,6 +27,56 @@ val dringgStl: String = providers.gradleProperty("dringg.stl").orNull ?: "c++_st
 val dringgNdk: String? = providers.gradleProperty("dringg.ndkVersion").orNull
     ?: repoRoot.resolve("third_party/android-ndk.version").takeIf { it.exists() }
         ?.readLines()?.firstOrNull { it.startsWith("NDK_VERSION=") }?.substringAfter('=')?.trim()
+// Directory holding dringg/dringg.h for the shim. Default: the working-tree header (authoritative). Override when the
+// prebuilt libdringg.so was built from another revision, e.g. the committed one:
+//   git show HEAD:core/include/dringg/dringg.h > build/android/include-head/dringg/dringg.h
+//   -Pdringg.coreInclude=<repo>/build/android/include-head
+val dringgCoreInclude: String = providers.gradleProperty("dringg.coreInclude").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    ?.let { File(it).let { f -> if (f.isAbsolute) f else repoRoot.resolve(it) }.canonicalPath }
+    ?: repoRoot.resolve("core/include").path
+
+// CMake for AGP's externalNativeBuild. The SDK may have no CMake package; then AGP needs `cmake.dir` (the directory
+// whose bin/ holds cmake AND ninja, e.g. /opt/homebrew) in apps/android/local.properties. The CMake version AGP must
+// accept is read from that installation (or forced with -Pdringg.cmakeVersion=x.y.z).
+data class CMakeChoice(val dir: File?, val version: String?)
+fun localProperty(name: String): String? {
+    val f = rootProject.projectDir.resolve("local.properties")
+    if (!f.exists()) return null
+    val p = Properties()
+    f.inputStream().use { p.load(it) }
+    return p.getProperty(name)?.trim()?.takeIf { it.isNotEmpty() }
+}
+fun cmakeVersionOf(cmake: File): String? = runCatching {
+    val proc = ProcessBuilder(cmake.path, "--version").redirectErrorStream(true).start()
+    val text = proc.inputStream.bufferedReader().readText()
+    proc.waitFor()
+    Regex("""cmake version (\d+\.\d+\.\d+)""").find(text)?.groupValues?.get(1)
+}.getOrNull()
+fun chooseCMake(): CMakeChoice {
+    val forced = providers.gradleProperty("dringg.cmakeVersion").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    localProperty("cmake.dir")?.let { dir ->
+        val bin = File(dir, "bin/cmake")
+        if (!bin.canExecute()) {
+            throw GradleException("cmake.dir=$dir in apps/android/local.properties has no executable bin/cmake.")
+        }
+        if (!File(dir, "bin/ninja").canExecute()) {
+            throw GradleException("cmake.dir=$dir has no bin/ninja next to cmake (AGP needs both in the same bin/).")
+        }
+        return CMakeChoice(File(dir), forced ?: cmakeVersionOf(bin))
+    }
+    val sdk = localProperty("sdk.dir") ?: System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+    val sdkCmake = sdk?.let { File(it, "cmake").listFiles()?.filter { d -> File(d, "bin/cmake").canExecute() } }.orEmpty()
+    if (sdkCmake.isNotEmpty()) return CMakeChoice(null, forced ?: sdkCmake.maxByOrNull { it.name }!!.name)
+    val hints = listOf("/opt/homebrew", "/usr/local", "/usr").filter { File(it, "bin/cmake").canExecute() && File(it, "bin/ninja").canExecute() }
+    throw GradleException(
+        "-Pdringg.native=true needs CMake (>= 3.22.1) and Ninja, and none was found: the Android SDK has no cmake package " +
+            "and apps/android/local.properties sets no cmake.dir.\n" +
+            "Add a line `cmake.dir=<dir whose bin/ holds cmake and ninja>` to apps/android/local.properties" +
+            (if (hints.isNotEmpty()) " (found on this host: cmake.dir=${hints.first()})" else " (e.g. cmake.dir=/opt/homebrew after `brew install cmake ninja`)") +
+            ", or install the SDK package with sdkmanager \"cmake;<version>\".",
+    )
+}
+val dringgCMake: CMakeChoice? = if (dringgNative) chooseCMake() else null
 
 android {
     namespace = "org.dringg.binding"
@@ -44,7 +95,7 @@ android {
                         "-DANDROID_STL=$dringgStl",
                         "-DDRINGG_REPO_ROOT=${repoRoot.path}",
                         "-DDRINGG_CORE_LIBRARY=$dringgCoreLib",
-                        "-DDRINGG_CORE_INCLUDE=${repoRoot.resolve("core/include").path}",
+                        "-DDRINGG_CORE_INCLUDE=$dringgCoreInclude",
                     )
                 }
             }
@@ -58,6 +109,7 @@ android {
         externalNativeBuild {
             cmake {
                 path = file("jni/CMakeLists.txt")
+                dringgCMake?.version?.let { version = it }
             }
         }
     }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The instrumented tests' own APK: the core creates UDP/TCP sockets at engine creation, which needs INTERNET. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17: runtime permission needed for any private address (the test server at 10.0.2.2); granted by the
+         live tests through UiAutomation. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+</manifest>

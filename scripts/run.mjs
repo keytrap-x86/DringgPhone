@@ -3,7 +3,7 @@
 // Usage: node scripts/run.mjs <task> [args...]   — `pnpm run` lists the tasks.
 // Works on macOS, Linux and Windows. Tasks that only exist on some hosts say so instead of failing obscurely.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, copyFileSync } from "node:fs";
+import { existsSync, mkdirSync, copyFileSync, readFileSync } from "node:fs";
 import { dirname, join, delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -109,6 +109,50 @@ function cargoPrep() {
   needWinCore();
   msvcEnv();
 }
+// ---- Android: Gradle wrapper, JDK, adb ----------------------------------------------------------------------------
+// JAVA_HOME defaults to Android Studio's bundled JBR (the JDK Gradle/AGP are tested with) when it is not set.
+function androidStudioJbr() {
+  const home = env.HOME || env.USERPROFILE || "";
+  const candidates = isMac
+    ? ["/Applications/Android Studio.app/Contents/jbr/Contents/Home", join(home, "Applications/Android Studio.app/Contents/jbr/Contents/Home")]
+    : isWin
+      ? [join(env.ProgramFiles || "C:\\Program Files", "Android", "Android Studio", "jbr"), join(env.LOCALAPPDATA || "", "Programs", "Android Studio", "jbr")]
+      : ["/opt/android-studio/jbr", join(home, "android-studio", "jbr"), "/snap/android-studio/current/jbr"];
+  return candidates.find((d) => d && existsSync(join(d, "bin", isWin ? "java.exe" : "java")));
+}
+function androidSdk() {
+  const home = env.HOME || env.USERPROFILE || "";
+  return env.ANDROID_HOME || env.ANDROID_SDK_ROOT ||
+    (isMac ? join(home, "Library", "Android", "sdk") : isWin ? join(env.LOCALAPPDATA || "", "Android", "Sdk") : join(home, "Android", "Sdk"));
+}
+const adbPath = () => join(androidSdk(), "platform-tools", isWin ? "adb.exe" : "adb");
+const androidCoreLib = join(ROOT, "build", "android", "jniLibs", "arm64-v8a", "libdringg.so");
+function gradle(gradleArgs) {
+  if (!env.JAVA_HOME) {
+    const jbr = androidStudioJbr();
+    if (!jbr) {
+      console.error("JAVA_HOME is not set and Android Studio's JBR was not found: set JAVA_HOME to a JDK 17+");
+      process.exit(2);
+    }
+    env.JAVA_HOME = jbr;
+  }
+  const wrapper = isWin ? "gradlew.bat" : "./gradlew";
+  run(wrapper, ["--offline", ...gradleArgs], { cwd: "apps/android" });
+}
+function needAndroidCore() {
+  if (!existsSync(androidCoreLib)) {
+    console.error(`the Android core library is missing (${androidCoreLib}): run 'pnpm build:core:android' first`);
+    process.exit(2);
+  }
+}
+function needAndroidDevice() {
+  const r = spawnSync(adbPath(), ["get-state"], { encoding: "utf8" });
+  if (r.error || r.status !== 0 || !String(r.stdout).includes("device")) {
+    console.error("no running Android device/emulator (adb get-state failed): start one, e.g. scripts/android-emulator.sh start");
+    process.exit(2);
+  }
+}
+
 const self = (t, a = []) => run(process.execPath, [fileURLToPath(import.meta.url), t, ...a]);
 const desktopBin = join(ROOT, "build", "desktop", "release", isWin ? "dringg-desktop.exe" : "dringg-desktop");
 
@@ -190,6 +234,44 @@ const tasks = {
   "build:core:android"() { unixOnly("the Android core script is bash"); sh("scripts/build-core-android.sh", args); },
   // The doctest suite on the emulator/device via adb (needs build:core:android --tests); flags: --live, --keep-emulator.
   "test:core:android"() { unixOnly("the Android test script is bash"); sh("scripts/test-core-android.sh", args); },
+
+  // ---- Android app (Gradle in apps/android; apps/android/README.md) ----
+  // Extra arguments go to Gradle (e.g. -Pdringg.coreInclude=build/android/include-head, -Pdringg.nullAudio=true).
+  // Debug app on the native core, installed and started on the running device/emulator.
+  "dev:android"() {
+    needAndroidCore();
+    needAndroidDevice();
+    gradle([":app:installDebug", "-Pdringg.native=true", ...args]);
+    run(adbPath(), ["shell", "am", "start", "-n", "org.dringg.phone.dev/org.dringg.phone.MainActivity"]);
+  },
+  // Debug APK (native core when it is built, else the JVM-only build) + lint.
+  "build:android"() {
+    const native = existsSync(androidCoreLib) ? ["-Pdringg.native=true"] : [];
+    if (!native.length) console.log(`note: ${androidCoreLib} missing, building without the native core ('pnpm build:core:android' first)`);
+    gradle([":app:assembleDebug", ":app:lintDebug", ":dringg:lintDebug", ...native, ...args]);
+  },
+  // JVM unit tests (no device, no native library).
+  "test:android"() { gradle([":core-logic:test", ":dringg:testDebugUnitTest", ":app:testDebugUnitTest", ...args]); },
+  // Instrumented tests (binding + app) with the native core on the running emulator/device. Live tests run when
+  // DRINGG_IT_PASSWORD_1002 is set: server DRINGG_IT_ANDROID_SERVER (default 10.0.2.2); DRINGG_IT_MEDIA=1 when the
+  // server advertises an emulator-reachable address (calls); DRINGG_IT_TLS_SERVER (+ DRINGG_IT_TLS_MISMATCH_SERVER) and
+  // DRINGG_IT_TLS_CA (path of the test CA PEM) for the TLS tests. Without them those tests are reported as skipped.
+  "test:android:device"() {
+    needAndroidCore();
+    needAndroidDevice();
+    const live = [];
+    const ia = (k, v) => live.push(`-Pandroid.testInstrumentationRunnerArguments.${k}=${v}`);
+    if (env.DRINGG_IT_PASSWORD_1002) {
+      ia("dringgServer", env.DRINGG_IT_ANDROID_SERVER || "10.0.2.2");
+      ia("dringgPassword1002", env.DRINGG_IT_PASSWORD_1002);
+      if (env.DRINGG_IT_MEDIA === "1") ia("dringgMedia", "true");
+      if (env.DRINGG_IT_TLS_SERVER) ia("dringgTlsServer", env.DRINGG_IT_TLS_SERVER);
+      if (env.DRINGG_IT_TLS_MISMATCH_SERVER) ia("dringgTlsMismatchServer", env.DRINGG_IT_TLS_MISMATCH_SERVER);
+      if (env.DRINGG_IT_TLS_CA) ia("dringgTlsCa", readFileSync(env.DRINGG_IT_TLS_CA).toString("base64"));
+    }
+    // --continue: both modules' suites run even when the first one has a failure.
+    gradle([":dringg:connectedDebugAndroidTest", ":app:connectedDebugAndroidTest", "--continue", "-Pdringg.native=true", ...live, ...args]);
+  },
 
   // ---- macOS app (Swift) ----
   "build:macos"() { macOnly("the SwiftUI app builds on macOS only"); sh("apps/macos/Scripts/bundle.sh", args); },

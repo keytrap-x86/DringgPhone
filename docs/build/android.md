@@ -1,8 +1,8 @@
 # Android build of the core (BUILD-ANDROID)
 
 The shared C++ core, its pinned dependencies, and a native test run on the emulator. Host: macOS on Apple
-Silicon with the Android SDK at `~/Library/Android/sdk` (`ANDROID_HOME` overrides it). There is no Gradle or
-Kotlin here: the Kotlin binding and the app consume `build/android/jniLibs/<abi>/libdringg.so`.
+Silicon with the Android SDK at `~/Library/Android/sdk` (`ANDROID_HOME` overrides it). The Kotlin binding and
+the app (Gradle, `apps/android`) consume `build/android/jniLibs/<abi>/libdringg.so`; see "Kotlin binding and app" below.
 
 ## Commands
 
@@ -65,8 +65,8 @@ downloaded. It uses the installed image `system-images;android-37.1;google_apis_
   relocatable `.pc`. The Android branch in `core/CMakeLists.txt` adds the dependency `lib/` directory, takes
   SQLite from the prefix, and drops PJSIP's `-lstdc++` (the NDK would turn it into `libc++_shared.so`).
 - **TLS trust: `DG_TLS_TRUST_SYSTEM` is unsupported on Android (FILE_ONLY only), as on iOS and Windows.**
-  `dg_engine_create` with SYSTEM returns `DG_ERR_INVALID_STATE`, so the app must ship a CA bundle and pass
-  it as `tls_ca_file`. Follow-up: CORE-040. The tests use `core/tests/tls/test-anchor.pem` with FILE_ONLY
+  `dg_engine_create` with SYSTEM returns `DG_ERR_INVALID_STATE`, so the app passes a CA bundle as `tls_ca_file`:
+  it exports the device's system CAs (`AndroidCAStore`, `system:` aliases) to a PEM file at start (AND-002). Follow-up: CORE-040. The tests use `core/tests/tls/test-anchor.pem` with FILE_ONLY
   on Android, as on Windows.
 - **Test binary at API 28.** The test harness uses `posix_spawnp`, which needs API 28, so only
   `dringg_core_tests` is compiled and linked for API 28. The core inside it, and `libdringg.so`, stay at API 26.
@@ -106,7 +106,7 @@ its export, alignment and NEEDED checks for both ABIs. The macOS `scripts/test-c
 (263 offline + 27 live).
 
 Not verified: running the x86_64 build (it is built only; the emulator here is arm64); audio through
-OpenSL ES; a JNI consumer of `libdringg.so` (no Kotlin binding yet); physical devices; Linux build hosts
+OpenSL ES; physical devices; Linux build hosts
 (the NDK pin is the darwin archive).
 
 Follow-ups seen on the emulator:
@@ -115,3 +115,30 @@ Follow-ups seen on the emulator:
   "none (no system resolver discovery on this platform)"). Without `dns_servers`, the engine logs a warning
   and resolves host names with a blocking `getaddrinfo` on the engine thread, with no SRV. This needs a platform decision, like the Apple system resolver
   (CORE-041).
+
+## Kotlin binding and app (AND-002)
+
+The JNI shim (`bindings/kotlin/jni`, `libdringg_jni.so`) is built by AGP's externalNativeBuild against the prebuilt
+`libdringg.so` with `-Pdringg.native=true`; the two libraries stay separate and both are packaged in the APK
+(uncompressed, 16 KB-aligned: `zipalign -c -P 16 -v 4` passes). CMake and Ninja come from the host:
+`cmake.dir=/opt/homebrew` in the git-ignored `apps/android/local.properties` (no SDK CMake package, nothing downloaded);
+without it the build stops and says what to add. `-Pdringg.coreInclude=<dir>` compiles the shim against another copy
+of `dringg/dringg.h` (e.g. the committed one while the working tree's header is being changed).
+
+```sh
+scripts/android-emulator.sh start   # headless AVD dringg-test (no-op if a device is connected); `stop` afterwards
+pnpm test:android                   # JVM tests (241)
+pnpm build:android                  # debug APK (native when the core is built) + lint
+pnpm dev:android                    # install + start the native debug app on the running device
+pnpm test:android:device            # instrumented tests of the binding and the app (live ones need DRINGG_IT_* variables,
+                                    # see apps/android/README.md)
+```
+
+Emulator results (2026-11-14, Android 17 / API 37, arm64-v8a, 16 KB pages, headless): binding instrumented 15/15 and
+app instrumented 10/10 with the test server restarted as `EXTERNAL_ADDRESS=10.0.2.2` (registration UDP/TCP, 401 on a
+wrong password, echo call with RTP both ways, hold/resume, DTMF both directions, 603 call-back answered, TLS against
+the system CAs + test CA, end-to-end UI call with History); with the default server config the call tests are skipped
+(binding 12 + 3 skipped, app 9 + 1 skipped). The binding/app call tests pass once the server advertises 10.0.2.2,
+which confirms the topology explanation above (the core's own doctest live suite was not re-run here). Android 17 additionally requires the runtime
+permission `ACCESS_LOCAL_NETWORK` for any private address (10.0.2.2 included); without it sockets fail with `EPERM`.
+Not verified: real audio, physical devices, Telecom, foreground service, Doze.

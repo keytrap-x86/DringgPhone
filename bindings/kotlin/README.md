@@ -65,29 +65,54 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 |---|---|---|
 | Core library | `build/android/jniLibs/<abi>/libdringg.so` (written by `scripts/build-core-android.sh`), else `third_party/install/android-<abi>/lib/libdringg.so` | `-Pdringg.coreLib=/abs/path/libdringg.so` (single ABI) |
 | Library contract | ONE shared library `libdringg.so` exporting the `dg_*` C ABI with default visibility, built for API 26, static libc++ (`c++_static`), 16 KB-aligned LOAD segments, NEEDED only NDK system libraries | - |
-| Header | `core/include/dringg/dringg.h` (authoritative; the prebuilt must be built from the same revision) | - |
+| Header | `core/include/dringg/dringg.h` (authoritative; the prebuilt must be built from the same revision) | `-Pdringg.coreInclude=<dir holding dringg/dringg.h>` (relative to the repository root or absolute), e.g. the committed header while the working tree's is being changed: `git show HEAD:core/include/dringg/dringg.h > build/android/include-head/dringg/dringg.h` then `-Pdringg.coreInclude=build/android/include-head` |
 | ABIs | `arm64-v8a` (the `dringg-test` AVD on Apple Silicon and phones) | `-Pdringg.abis=arm64-v8a,x86_64` |
 | NDK | `NDK_VERSION` from `third_party/android-ndk.version` (30.0.16248370) | `-Pdringg.ndkVersion=...` |
-| STL of the shim | `c++_static` (like the core: no `libc++_shared.so` to package; no C++ object crosses the C ABI) | `-Pdringg.stl=c++_shared` |
-| CMake | >= 3.22.1. The SDK has no CMake package installed; either `sdkmanager "cmake;<version>"` or point AGP at a host CMake with `cmake.dir=<dir containing bin/cmake>` in `apps/android/local.properties` | - |
+| STL of the shim | `c++_static` (like the core: no `libc++_shared.so` to package; no C++ object crosses the C ABI); the shim links with `--exclude-libs,ALL`, so it exports only `JNI_OnLoad` and the 32 `Java_*` functions | `-Pdringg.stl=c++_shared` |
+| CMake + Ninja | >= 3.22.1. The SDK has no CMake package here and none is downloaded: AGP uses the HOST CMake through `cmake.dir=<dir whose bin/ holds cmake and ninja>` in the git-ignored `apps/android/local.properties` (this Mac: `cmake.dir=/opt/homebrew`, CMake 4.4.4). The build script reads that installation's version and sets `externalNativeBuild.cmake.version` to it (`-Pdringg.cmakeVersion=x.y.z` forces one). Without `cmake.dir` and without an SDK CMake, `-Pdringg.native=true` stops with an error that says what to add (and names a host CMake it found). | `sdkmanager "cmake;<version>"` also works |
 
-Output: `libdringg_jni.so` (the shim, linked with `-z max-page-size=16384`, `--no-undefined`) plus the IMPORTED
-`libdringg.so`, both packaged by AGP into the AAR/APK under `lib/<abi>/`. `System.loadLibrary("dringg_jni")` then loads
-`libdringg.so` as its dependency.
+Output: `libdringg_jni.so` (the shim, linked with `-z max-page-size=16384`, `--no-undefined`, NEEDED `libdringg.so libm libdl
+libc`) plus the IMPORTED `libdringg.so`, both packaged by AGP into the AAR/APK under `lib/<abi>/` (stored uncompressed and
+16 KB-aligned in the APK: `zipalign -c -P 16 -v 4 app-debug.apk` passes). `System.loadLibrary("dringg_jni")` then loads
+`libdringg.so` as its dependency. The two libraries stay separate (the core is built and checked on its own by
+`scripts/build-core-android.sh`; the shim is rebuilt by Gradle in seconds).
 ```
 cd apps/android
-./gradlew :dringg:assembleDebug -Pdringg.native=true
-./gradlew :app:assembleDebug -Pdringg.native=true          # the app then uses NativeEngine
-./gradlew :dringg:connectedDebugAndroidTest -Pdringg.native=true   # BIND-022 on a running emulator
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew --offline :dringg:assembleDebug -Pdringg.native=true
+./gradlew --offline :app:assembleDebug -Pdringg.native=true           # the app then uses NativeEngine
+./gradlew --offline :dringg:connectedDebugAndroidTest -Pdringg.native=true   # on a running emulator (scripts/android-emulator.sh start)
 ```
+From the repository root: `pnpm test:android:device` runs the binding's and the app's instrumented suites (see
+apps/android/README.md for the live-test variables).
 
-## Verification status
-- JVM unit tests (`DringgEngineTest`, 18): enum round trips and unknown values, decoding of every event type (incl. fields
+### Instrumented tests (`src/androidTest`, real library)
+| Class | What | Needs |
+|---|---|---|
+| `EngineLifecycleTest` | ABI version; 20x create/destroy with registrations and logs in flight and no callback after `close()`; events in order on the core event thread (`dringg-events`), logs on the shim thread (`dringg-log`); `close()` from the event thread is deferred and a new engine can be created afterwards; status + `dg_last_error_message()` mapping (NotFound, InvalidArgument, configuration errors: FILE_ONLY without CA file, SYSTEM trust with TLS on Android = InvalidState, empty CA file, host-name DNS server); closed engine refuses calls; persistence in memory and on disk across a restart; second engine refused | nothing |
+| `LiveServerTest` | 1002 registers over UDP and TCP; wrong password => FAILED 401/403; with `dringgMedia=true`: call 600 with the null device, RTP both ways from `dg_call_get_stats`, hold/resume (media LOCAL_HOLD -> ACTIVE, RTP again), DTMF sent, hang-up, history row; DTMF `1234#` received from 606; 603 call-back answered, RTP both ways, ended | instrumentation arguments `dringgServer`, `dringgPassword1002` (`dringgMedia=true` for calls); skipped without them |
+
+The test APK has its own manifest (`src/androidTest/AndroidManifest.xml`) with `INTERNET`: without it the core cannot create
+its sockets ("no udp transport could be created").
+
+## Verification status (AND-002, 2026-11-14)
+- JVM unit tests (`DringgEngineTest`, 19): enum round trips and unknown values, decoding of every event type (incl. fields
   an older core did not set, real UTF-8 and repaired invalid bytes), create/destroy/idempotent close, close on the event
   thread, no deadlock while closing, listener ordering and contained exceptions, SharedFlow delivery, log delivery, all
   intents mapping to ABI calls, password wiping, thread-local error messages, fixed-size field limits in bytes, uuid
-  normalisation, tolerance of lists shrinking while read, history paging, audio device selection.
-- The C++ shim compiles warning-free (`-Wall -Wextra -Werror`) in a syntax-only check with the NDK r30 clang for
-  `aarch64-linux-android26`; the 32 JNI symbol names match the Kotlin `external` declarations (scripted comparison).
-- NOT verified: linking against a real `libdringg.so`, loading on a device/emulator and the instrumented
-  `EngineLifecycleTest` (no core library existed when this was written).
+  normalisation, tolerance of lists shrinking while read, history paging, audio device selection, trust-mode encoding.
+- Native link: `libdringg_jni.so` builds with AGP 9.3.3 + host CMake 4.4.4 / Ninja (`cmake.dir=/opt/homebrew`) against the
+  prebuilt `build/android/jniLibs/arm64-v8a/libdringg.so`, warning-free (`-Wall -Wextra -Werror`); exports only
+  `JNI_OnLoad` + 32 `Java_*`; LOAD segments aligned 0x4000; both `.so` packaged in the APK and `zipalign -c -P 16` passes.
+- On the emulator (AVD `dringg-test`, Android 17 / API 37, arm64-v8a, 16 KB pages, headless) against the REAL library:
+  `EngineLifecycleTest` 9/9 passed; `LiveServerTest` 6/6 passed with the test server started with `EXTERNAL_ADDRESS=10.0.2.2`
+  (registration UDP + TCP 200; wrong password FAILED 401; call 600 opus/48000 RTP rx/tx >= 50 each, hold -> resume RTP
+  1 -> 101 both ways, DTMF `123#` sent, BYE 200, history row answered; DTMF `1234#` received from 606; 603 call-back
+  INCOMING answered, RTP rx/tx >= 50, ended 200). With the default server config (`127.0.0.1`) the 3 registration tests
+  pass and the 3 call tests are skipped by design.
+- Fixed on the way: (1) the binding sent `DG_TLS_TRUST_FILE_ONLY` without a CA file when TLS was off, which the core
+  refuses (`api_engine.cpp` validates the mode even with `enable_tls = 0`, contrary to the header text "read ... only when
+  enable_tls = 1"), so every app engine start would have failed; the binding now sends SYSTEM when TLS is off and no CA
+  file is given. (2) The test APK lacked `INTERNET`. (3) Android 17 blocks every packet to a private address (10.0.2.2)
+  with `EPERM` unless the RUNTIME permission `ACCESS_LOCAL_NETWORK` is granted; the live tests grant it via UiAutomation.
+- NOT verified: x86_64 (built only on request, not run), a physical device, real audio (all calls use the null device).

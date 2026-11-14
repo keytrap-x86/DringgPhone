@@ -1,4 +1,4 @@
-# Dringg Phone for Android (AND-001 ... first slice)
+# Dringg Phone for Android (AND-001 first slice, AND-002 native core)
 
 Kotlin + Jetpack Compose (Material 3 components, Dringg theme from the design tokens), single activity, minSdk 26,
 target/compile SDK 37. Package `org.dringg.phone`; debug builds `org.dringg.phone.dev` (own data, own Keystore alias).
@@ -16,40 +16,79 @@ No DI framework, no analytics or telemetry of any kind, no third-party libraries
 - `engine/NativeEngine.kt` (binding -> domain mapping; DB refused by the core => runs without history and says why; TLS unavailable with a reason), `EngineHolder`.
 - `security/SecretStorage.kt`: `AesGcmCipherBox` + `AndroidKeystoreKey` + `FileSecretStore` (see Credentials).
 - `platform/AndroidPlatform.kt`: SharedPreferences, clock, `AndroidNetworkMonitor` (default-network callback -> path snapshots, DNS servers for the core).
+- `platform/SystemCaBundle.kt`: export of the system CAs (`AndroidCAStore`, `system:` aliases) to the PEM bundle the core trusts (see TLS trust).
 - `ui/`: `AppViewModel`, `DringgApp` (scaffold, bottom navigation Keypad/Calls/History/Settings, incoming banner, microphone gate), `theme/` (tokens -> Material 3 colour scheme, typography, shapes; icons), `components/`, `screens/` (Keypad, Calls + transfer sheet, History, Settings + account form + Diagnostics).
 - `telecom/CallIntegration.kt`: the SEAM for core-telecom (not implemented; TODO list there).
 - `src/debug/.../demo/DemoSupport.kt`: the scripted demo engine; `src/release/...` a stub (release builds contain no demo).
 
 ## Build, test, run (exact commands)
+From the repository root (pnpm entries in `scripts/run.mjs`; `JAVA_HOME` defaults to Android Studio's JBR when unset; Gradle
+runs `--offline`; extra arguments go to Gradle):
+```
+pnpm test:android            # JVM tests: :core-logic:test (200) :dringg:testDebugUnitTest (19) :app:testDebugUnitTest (22)
+pnpm build:android           # :app:assembleDebug + lint of :app and :dringg (native when build/android/jniLibs/arm64-v8a/libdringg.so exists)
+scripts/android-emulator.sh start    # headless AVD "dringg-test" (no-op when a device is connected); `stop` shuts down only what it started
+pnpm dev:android             # installs the NATIVE debug app on the running device/emulator and starts it
+pnpm test:android:device     # instrumented tests of :dringg and :app with the native core on the running device/emulator
+```
+`dev:android` and `test:android:device` need `build/android/jniLibs/arm64-v8a/libdringg.so` (`pnpm build:core:android`)
+and a running device. Live tests (skipped and reported as skipped without these variables):
+```
+DRINGG_IT_PASSWORD_1002=...           # from infrastructure/sip-test-server/test-accounts.env (never printed)
+DRINGG_IT_ANDROID_SERVER=10.0.2.2     # default: the host's 127.0.0.1 as seen from the emulator
+DRINGG_IT_MEDIA=1                     # only when the server advertises an emulator-reachable address:
+                                      #   (cd infrastructure/sip-test-server && EXTERNAL_ADDRESS=10.0.2.2 ./up.sh), restore with ./up.sh
+DRINGG_IT_TLS_SERVER=127.0.0.1:5061   # TLS tests; needs `adb reverse tcp:5061 tcp:5061` (the server certificate names
+                                      #   localhost/127.0.0.1/::1 only)
+DRINGG_IT_TLS_MISMATCH_SERVER=10.0.2.2:5061   # expected to FAIL verification (name not in the certificate)
+DRINGG_IT_TLS_CA=infrastructure/sip-test-server/certs/ca.crt   # the test CA, appended to a copy of the system bundle in the test only
+```
+Gradle directly:
 ```
 cd apps/android
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"   # the only JDK on this machine
-./gradlew :core-logic:test                 # 199 JVM tests (the ported specification)
-./gradlew :dringg:testDebugUnitTest        # 18 binding tests against a fake C ABI
-./gradlew :app:testDebugUnitTest           # 18 app tests (secret storage, engine mapping, ViewModel flows, demo engine)
-./gradlew :app:assembleDebug               # app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:lintDebug :dringg:lintDebug
-./gradlew :app:assembleDebug -Pdringg.demo=true          # debug build on the scripted demo engine (no native library)
-./gradlew :app:connectedDebugAndroidTest -Pdringg.demo=true   # instrumented tests (needs a running emulator)
-./gradlew :app:assembleDebug -Pdringg.native=true        # with the real core (see bindings/kotlin/README.md)
-"$HOME/Library/Android/sdk/platform-tools/adb" install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew --offline :core-logic:test :dringg:testDebugUnitTest :app:testDebugUnitTest
+./gradlew --offline :app:assembleDebug -Pdringg.native=true        # with the real core (see bindings/kotlin/README.md)
+./gradlew --offline :app:assembleDebug -Pdringg.demo=true          # debug build on the scripted demo engine (no native library)
+./gradlew --offline :app:lintDebug :dringg:lintDebug
+./gradlew --offline :dringg:connectedDebugAndroidTest :app:connectedDebugAndroidTest -Pdringg.native=true
+./gradlew --offline :app:installDebug -Pdringg.native=true -Pdringg.nullAudio=true   # debug only: null sound device (headless emulator)
 "$HOME/Library/Android/sdk/platform-tools/adb" shell am start -n org.dringg.phone.dev/org.dringg.phone.MainActivity
 ```
+Native builds need CMake + Ninja for AGP: `cmake.dir=/opt/homebrew` in the git-ignored `apps/android/local.properties`
+(details and the header override `-Pdringg.coreInclude` in bindings/kotlin/README.md).
 Without `-Pdringg.native=true` and without `-Pdringg.demo=true` the app starts and shows "Engine failed: the phone engine
 library is not part of this build" (truthful; nothing is faked). Demo mode shows a "Demo mode" line on every screen; in
 it, domains containing `timeout` show the "No answer from the server" notice, `reject` a 403, destination `busy` a 486;
 Settings > Diagnostics has "Simulate incoming call".
 
-Wanted pnpm entries for `scripts/run.mjs` (that file belongs to the build task):
-- `dev:android`  = `cd apps/android && ./gradlew :app:installDebug -Pdringg.demo=true` (or `-Pdringg.native=true` once the core exists), then `adb shell am start -n org.dringg.phone.dev/org.dringg.phone.MainActivity`
-- `build:android` = `cd apps/android && ./gradlew :app:assembleDebug :app:lintDebug :dringg:lintDebug`
-- `test:android`  = `cd apps/android && ./gradlew :core-logic:test :dringg:testDebugUnitTest :app:testDebugUnitTest`
-(all with `JAVA_HOME` set to Android Studio's JBR as above).
+## TLS trust (system certificate authorities)
+The core has no Android system trust store (`DG_TLS_TRUST_SYSTEM` returns `DG_ERR_INVALID_STATE` with TLS on Android), and
+nothing is shipped or downloaded. At engine start the app exports the device's SYSTEM CAs (the `AndroidCAStore` KeyStore,
+aliases `system:` only; user-added `user:` CAs are not trusted, like any app targeting API 24+ without a network security
+config) to `noBackupFilesDir/tls/system-ca-bundle.pem` (PEM, sorted by alias, rewritten atomically only when the set
+changes, e.g. after a system update or when the user disables a CA) and creates the engine with `enable_tls = 1`,
+`DG_TLS_TRUST_FILE_ONLY` and that file (`platform/SystemCaBundle.kt`, `AppContainer.native`). Certificates are always
+verified (chain + host name). If the store cannot be read or the core refuses the bundle, the engine runs without TLS and
+the account form says why. Settings > Diagnostics shows "TLS: on/off; trust: ...; certificate authorities: N; bundle file:
+present/missing" (never the contents). The emulator image (Android 17) has 120 system CAs. Revocation is not checked (core).
+
+## DNS
+At engine start the app passes the active network's DNS servers (`LinkProperties.dnsServers`, IPv4 and non-link-local IPv6,
+at most 4) as `dns_servers`. The core keeps an explicit list for the engine's lifetime (dringg.h). When the default
+network's DNS servers change later (Wi-Fi -> cellular), the engine is NOT re-created (that would end live calls and every
+account would have to be re-added): the change is logged in Diagnostics ("the network's DNS servers changed ... until
+the app is restarted"), and host-name accounts resolve with the old servers until the next app start. Accounts with IP
+literals are unaffected. Follow-up: re-create the engine on a DNS change when no call is in progress, or let the core
+accept new servers on `dg_engine_handle_network_change`.
 
 ## Version pins (`gradle/libs.versions.toml`)
 Gradle 9.6.1 (wrapper), AGP 9.3.3 (built-in Kotlin), Kotlin 2.4.21 (+ Compose compiler plugin 2.4.21), coroutines
 1.11.0, AndroidX core-ktx 1.18.0, activity-compose 1.13.0, lifecycle 2.11.0, Compose UI/foundation 1.12.1,
-Material 3 1.4.0, material-icons-core 1.7.8, JUnit 4.13.2, androidx.test core/runner/rules 1.7.0, ext-junit 1.3.0.
+Material 3 1.4.0, material-icons-core 1.7.8, JUnit 4.13.2, androidx.test core/runner/rules 1.7.0, ext-junit 1.3.0,
+espresso-core 3.7.0 (androidTest only, pinned above the 3.5.0 that compose ui-test pulls in: 3.5.0 calls
+`InputManager.getInstance()`, which no longer exists on Android 17 / API 37, and every Compose test failed with
+`NoSuchMethodException`; 3.7.0 was already in the Gradle cache).
 All were already in the local Gradle cache as one consistent set (the same AGP/Kotlin/Compose combination built here
 without a single download); compatibility was confirmed by building, linting and testing with compileSdk 37 (no AGP
 "untested compileSdk" warning). The official release notes were not consulted online (no network use beyond Maven).
@@ -78,6 +117,7 @@ read at engine start and handed to the core only (`dg_account_config.password`);
 ## Permissions
 `RECORD_AUDIO` is requested only when the user first places or answers a call (or calls back), after a short rationale;
 the call proceeds either way and a denial shows "Microphone access is off" with a link to the system settings.
+`ACCESS_LOCAL_NETWORK` (Android 17) is declared but not requested yet (see Verified).
 `POST_NOTIFICATIONS` is declared but never requested in this slice (nothing notifies yet). No foreground service,
 no `MANAGE_OWN_CALLS`, no full-screen intent.
 
@@ -88,23 +128,42 @@ region ("Incoming call from Bob"); history rows read the full sentence with Call
 are marked. Sizes are sp/dp with minimum heights only (text grows with the font scale), touch targets >= 48 dp,
 landscape uses a two-column keypad, reduced motion (animator scale 0) removes the ring pulse and spinners.
 
-## Verified vs not verified
-Verified on this machine (JVM): all unit tests above, `assembleDebug`, lint (0 errors), and that Gradle configures with
-and without `-Pdringg.native=true`. NOT verified: any visual check (no screen capture here; the owner checks visuals),
-the instrumented tests (`ComposeFlowsTest`: account form validation, keypad typing + call button reason, incoming banner
-answer, history call-back; `KeystoreSecretStoreTest` with the real Keystore) when no emulator was running, everything
-with the real core (native link, registration against Asterisk via 10.0.2.2, audio), TalkBack/large-font/landscape on a
-device, behaviour in the background.
+## Verified vs not verified (AND-002, 2026-11-14)
+Verified on this machine:
+- JVM: `pnpm test:android` = 241 tests (core-logic 200, binding 19, app 22: incl. `SystemCaBundleTest` PEM writer, alias
+  filter, rewrite-only-on-change), 0 failures; `assembleDebug` native and JVM-only; lint 0 errors (binding: 1 warning,
+  ChromeOS x86_64 ABI).
+- Emulator (AVD `dringg-test`, Android 17 / API 37, arm64-v8a, 16 KB pages, headless), native build, `pnpm test:android:device`:
+  - default server config (`EXTERNAL_ADDRESS=127.0.0.1`): binding 12 passed / 3 skipped (calls), app 9 passed / 1 skipped
+    (end-to-end call);
+  - server restarted with `EXTERNAL_ADDRESS=10.0.2.2` (restored afterwards, smoke test passed): binding 15/15, app 10/10:
+    `ComposeFlowsTest` 4, `KeystoreSecretStoreTest` 2, `SystemCaTlsTest` 3 (bundle 120 system CAs / 180497 bytes, not
+    rewritten when unchanged; TLS 1002@127.0.0.1:5061 via `adb reverse` FAILS with system CAs only "503 SSL certificate
+    verification error (PJSIP_TLS_ECERTVERIF)" and REGISTERS (200) with the test CA appended; 1002@10.0.2.2:5061 fails
+    verification even with the test CA because the server certificate names only localhost/127.0.0.1/::1 = correct),
+    `NativeEndToEndTest` 1 (UI: account form -> "Registered" pill -> dial 600 -> card "Connected", duration 00:00 -> 00:02,
+    RTP rx/tx 131/131 -> End call -> History row "Outgoing, 600@10.0.2.2, ... duration 00:02").
+  - `pnpm dev:android` installs and starts the native app; it writes `files/dringg.sqlite` and `no_backup/tls/system-ca-bundle.pem`.
+NOT verified: real audio (every emulator call used the null sound device; OpenSL ES untested), a physical device,
+Telecom/core-telecom (not implemented), foreground service / background registration, Doze and OEM battery managers,
+any visual check (no screen capture here; the owner checks visuals), TalkBack/large-font/landscape, x86_64.
+
+**Android 17 local network access.** On API 37 every packet to a private address fails with `EPERM` ("Operation not
+permitted", seen as `pjsua_acc_set_registration ... pj_status 120001`) unless the RUNTIME permission
+`android.permission.ACCESS_LOCAL_NETWORK` (group NEARBY_DEVICES, dangerous) is granted. The manifest declares it; the tests
+grant it through UiAutomation; the app does NOT request it yet, so on Android 17 a PBX on the LAN (or the emulator's
+10.0.2.2) is unreachable until the user grants it in Settings > Apps. Public servers are not affected.
 
 ## Follow-up tasks
-1. JNI native link: build the core for Android (`scripts/build-core-android.sh`), build with `-Pdringg.native=true`, run
-   `:dringg:connectedDebugAndroidTest` (BIND-022) and the app against Asterisk; decide whether the JNI layer stays a
-   separate `libdringg_jni.so` (current) or is linked into `libdringg.so`.
+1. Runtime request of `ACCESS_LOCAL_NETWORK` (Android 17) with a rationale, ideally only for accounts whose server resolves
+   to a private address; the account notice should say why registration fails ("Operation not permitted").
 2. Telecom via `androidx.core:core-telecom` (AND-010): `CallsManager` behind `telecom/CallIntegration.kt`.
 3. Foreground service opt-in (AND-009, ADR 0007): keep the registration while in the background, with a settings switch.
 4. Audio routing / Bluetooth (AND-012): speaker, earpiece, headset, Bluetooth via CallEndpoint/AudioManager (the in-call
    Speaker control and Settings > Audio are placeholders now).
 5. Notifications (AND-011): incoming-call notification with full-screen intent, POST_NOTIFICATIONS / USE_FULL_SCREEN_INTENT.
 6. `tel:` / `sip:` links (AND-013): intent filters that prefill the keypad, hostile URIs refused.
-7. TLS: ship a CA bundle (core: `DG_TLS_TRUST_FILE_ONLY`; Android has no system trust store in the core yet) and enable TLS.
+7. TLS: done with the exported system CAs (see TLS trust); open: user-added CAs (opt-in?), revocation (core), a core-side
+   Android trust store (CORE-040) would make the export unnecessary.
 8. Real-device checks: TalkBack, font scale 200 %, landscape/tablet two-pane, Doze, OEM battery managers, StrongBox.
+9. DNS: re-create the engine (or let the core take new servers) when the network's DNS servers change (see DNS).

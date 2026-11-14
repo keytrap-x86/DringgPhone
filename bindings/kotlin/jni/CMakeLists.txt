@@ -61,4 +61,5 @@ target_compile_definitions(dringg_jni PRIVATE DRINGG_USE_SHARED)
 target_compile_options(dringg_jni PRIVATE -Wall -Wextra -Werror -fvisibility=hidden)
 target_link_libraries(dringg_jni PRIVATE dringg)
 # 16 KB page size compatibility (Android 15+ devices with 16 KB pages; required for Play from late 2025).
-target_link_options(dringg_jni PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--no-undefined")
+# --exclude-libs,ALL: the statically linked libc++ stays private (only JNI_OnLoad and Java_* are exported).
+target_link_options(dringg_jni PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--no-undefined" "-Wl,--exclude-libs,ALL")

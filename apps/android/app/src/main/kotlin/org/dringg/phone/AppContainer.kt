@@ -26,6 +26,7 @@ import org.dringg.app.core.domain.Uuid
 import org.dringg.app.core.presentation.DiagnosticsLogLevel
 import org.dringg.app.core.presentation.LogRingBuffer
 import org.dringg.app.core.presentation.NetworkSummary
+import org.dringg.app.core.presentation.TlsTrustSummary
 import org.dringg.binding.LogLevel
 import org.dringg.phone.demo.DemoSupport
 import org.dringg.phone.engine.EngineHolder
@@ -33,6 +34,7 @@ import org.dringg.phone.engine.NativeEngine
 import org.dringg.phone.platform.AndroidClock
 import org.dringg.phone.platform.AndroidNetworkMonitor
 import org.dringg.phone.platform.SharedPreferencesStore
+import org.dringg.phone.platform.SystemCaBundle
 import org.dringg.phone.security.AesGcmCipherBox
 import org.dringg.phone.security.AndroidKeystoreKey
 import org.dringg.phone.security.FileSecretStore
@@ -58,6 +60,8 @@ class AppContainer(
     private val engineFactory: (onEvent: (Event) -> Unit, onLog: (org.dringg.app.core.presentation.LogSeverity, String) -> Unit) -> EngineClient,
     private val network: AndroidNetworkMonitor? = null,
     val appVersion: String = "",
+    /** Prepares TLS trust before the engine starts (exports the system CAs); null when the engine has no TLS. */
+    private val tlsTrust: (() -> Pair<TlsTrustSummary, String?>)? = null,
     val ids: IdGenerator = IdGenerator { randomUuid() },
     val callIntegration: CallIntegration = NoCallIntegration,
 ) {
@@ -80,6 +84,21 @@ class AppContainer(
 
     @Volatile var networkSummary: NetworkSummary? = null
         private set
+
+    /** TLS trust as prepared for this engine (Diagnostics): certificate authority count, bundle presence. */
+    @Volatile var tlsTrustSummary: TlsTrustSummary? = null
+        private set
+
+    /** Path of the CA bundle the engine was given (null: none). */
+    @Volatile var tlsBundlePath: String? = null
+        private set
+
+    /** Whether the bundle file exists right now (Diagnostics shows presence, never contents). */
+    fun tlsBundleExists(): Boolean = tlsBundlePath?.let { File(it).isFile } ?: false
+
+    /** The DNS servers the engine was created with (the core keeps an explicit list until it is re-created). */
+    @Volatile private var engineDnsServers: List<String>? = null
+    @Volatile private var lastDnsWarning: List<String>? = null
     private var pollJob: Job? = null
     @Volatile private var started = false
 
@@ -88,6 +107,11 @@ class AppContainer(
         if (started) return
         started = true
         scope.launch(Dispatchers.IO) {
+            tlsTrust?.invoke()?.let { (summary, path) ->
+                tlsTrustSummary = summary
+                tlsBundlePath = path
+            }
+            engineDnsServers = network?.readNow()?.dnsServers
             val engine = try {
                 engineFactory(store::applyEvent) { level, message -> logs.append(level, message, clock.now()) }
             } catch (e: EngineException) {
@@ -108,9 +132,28 @@ class AppContainer(
         coordinator.start()
         n.start { reading ->
             networkSummary = reading.summary
+            noteDnsChange(reading.dnsServers)
             coordinator.receivePath(store, reading.snapshot, clock.now())
             schedulePoll()
         }
+    }
+
+    /**
+     * The core keeps the DNS servers it was created with (dringg.h: an explicit list is kept across network changes;
+     * re-create the engine to change it). Re-creating the engine here is not done: it would end live calls and the store
+     * would have to re-add every account, so a change is only logged (Diagnostics) and the next app start uses the new
+     * servers. IP-literal servers and accounts are unaffected.
+     */
+    private fun noteDnsChange(now: List<String>) {
+        val started = engineDnsServers ?: return
+        if (now.isEmpty() || now == started || now == lastDnsWarning) return
+        lastDnsWarning = now
+        logs.append(
+            org.dringg.app.core.presentation.LogSeverity.Warn,
+            "[app] the network's DNS servers changed (${started.size} -> ${now.size} servers); the engine keeps the ones it " +
+                "started with until the app is restarted",
+            clock.now(),
+        )
     }
 
     /** The app returned to the foreground: re-register (coalesced like a wake on the desktop). */
@@ -136,17 +179,63 @@ class AppContainer(
 
         fun randomUuid(): Uuid = Uuid.fromRandomBytes(ByteArray(16).also(random::nextBytes))
 
-        /** The production wiring: Keystore secrets, SharedPreferences, the native engine (or the debug demo engine). */
-        fun forApp(context: Context): AppContainer {
+        /**
+         * The production wiring: Keystore secrets, SharedPreferences, the native engine (or the debug demo engine).
+         * `nullAudio` (no sound device) is a debug/test switch: -Pdringg.nullAudio=true for debug builds, never in release.
+         */
+        fun forApp(context: Context, nullAudio: Boolean = BuildConfig.NULL_AUDIO): AppContainer {
             val identity = AppIdentity(BuildConfig.APPLICATION_ID)
             val prefs = SharedPreferencesStore.open(context)
             val secrets = FileSecretStore(
                 File(context.noBackupFilesDir, "credentials"),
                 AesGcmCipherBox(AndroidKeystoreKey(identity.keystoreAlias)),
             )
-            val network = AndroidNetworkMonitor(context)
             val demo = BuildConfig.DEMO_MODE && DemoSupport.AVAILABLE
+            return native(
+                context, identity, prefs, secrets,
+                databasePath = File(context.filesDir, AppIdentity.DATABASE_FILE_NAME).path,
+                nullAudio = nullAudio,
+                demo = demo,
+            )
+        }
+
+        /**
+         * A container over the NATIVE engine with the given stores (instrumented end-to-end tests use in-memory
+         * preferences and secrets, a scratch database and `nullAudio = true`). `extraCaPem` (tests only) is appended to
+         * the exported system CAs in a separate bundle file; the system bundle itself is never modified.
+         */
+        fun native(
+            context: Context,
+            identity: AppIdentity,
+            prefs: Preferences,
+            secrets: SecretStore,
+            databasePath: String,
+            nullAudio: Boolean,
+            demo: Boolean = false,
+            extraCaPem: String? = null,
+        ): AppContainer {
+            val network = AndroidNetworkMonitor(context)
             val version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+            val caDir = File(context.noBackupFilesDir, "tls")
+            var trust: SystemCaBundle.Status? = null // written before the engine factory runs, on the same thread
+            var caFile: String? = null
+            val prepareTrust: () -> Pair<TlsTrustSummary, String?> = {
+                val st = SystemCaBundle.export(caDir)
+                trust = st
+                caFile = when {
+                    !st.usable -> null
+                    extraCaPem == null -> st.path
+                    else -> File(caDir, "test-ca-bundle.pem").apply { writeText(File(st.path).readText() + extraCaPem) }.path
+                }
+                TlsTrustSummary(
+                    enabled = false, // set once the engine accepted the bundle (see diagnostics)
+                    caCount = st.count,
+                    bundlePresent = st.exists,
+                    source = "system certificate authorities exported from AndroidCAStore (file only)" +
+                        if (extraCaPem != null) " + test CA" else "",
+                    reason = st.error,
+                ) to caFile
+            }
             lateinit var container: AppContainer
             val factory: (onEvent: (Event) -> Unit, onLog: (org.dringg.app.core.presentation.LogSeverity, String) -> Unit) -> EngineClient =
                 { onEvent, onLog ->
@@ -161,7 +250,7 @@ class AppContainer(
                             )
                         }
                         NativeEngine.create(
-                            databasePath = File(context.filesDir, AppIdentity.DATABASE_FILE_NAME).path,
+                            databasePath = databasePath,
                             dnsServers = network.readNow().dnsServers,
                             logLevel = when (container.logLevelThisLaunch) {
                                 DiagnosticsLogLevel.Info -> LogLevel.Info
@@ -171,6 +260,10 @@ class AppContainer(
                             userAgent = "DringgPhone-Android/${BuildConfig.VERSION_NAME}",
                             onEvent = onEvent,
                             onLog = onLog,
+                            tlsCaFile = caFile,
+                            tlsUnavailableReason = trust?.error?.let { "$it, so server certificates cannot be verified." }
+                                ?: NativeEngine.TLS_UNAVAILABLE_REASON,
+                            nullAudio = nullAudio,
                         )
                     }
                 }
@@ -183,6 +276,7 @@ class AppContainer(
                 engineFactory = factory,
                 network = network,
                 appVersion = version,
+                tlsTrust = if (demo) null else prepareTrust,
             )
             return container
         }

@@ -141,7 +141,10 @@ class DringgEngine private constructor(
             stunServer = cString(c.stunServer, "stunServer"),
             nullAudio = c.nullAudio,
             tlsInsecureSkipVerify = c.tlsInsecureSkipVerify,
-            tlsTrustMode = c.tlsTrustMode.raw,
+            // The core validates the trust mode even without TLS (api_engine.cpp: FILE_ONLY without tls_ca_file =>
+            // DG_ERR_INVALID_ARG), although it only reads it with enable_tls = 1. Without TLS and without a CA file the
+            // mode is irrelevant, so SYSTEM is sent (on Android SYSTEM is refused only together with enable_tls = 1).
+            tlsTrustMode = if (!c.enableTls && c.tlsCaFile == null) TlsTrustMode.System.raw else c.tlsTrustMode.raw,
             dnsServers = cString(dns, "dnsServers"),
             dbPath = cString(c.databasePath?.ifEmpty { null }, "databasePath"),
             audioSessionMode = c.audioSessionMode.raw,

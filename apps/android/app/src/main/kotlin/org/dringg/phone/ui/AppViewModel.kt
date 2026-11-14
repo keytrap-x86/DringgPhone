@@ -378,6 +378,15 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
             accounts = DiagnosticsReport.accounts(store.state),
             log = container.logs.lines(),
             utcOffsetMinutes = container.clock.utcOffsetMinutes(now),
+            tls = container.tlsTrustSummary?.let { t ->
+                val m = store.meta
+                // What the RUNNING engine accepted, plus what was exported (count, file presence; never the contents).
+                t.copy(
+                    enabled = m.tls.isAvailable,
+                    bundlePresent = container.tlsBundleExists(),
+                    reason = if (m.tls.isAvailable) null else (m.tlsUnavailableReason ?: t.reason),
+                )
+            },
         )
     }
 

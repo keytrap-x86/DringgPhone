@@ -82,6 +82,26 @@ data class NetworkSummary(
         }
 }
 
+/**
+ * What the report says about TLS trust: whether the engine has TLS, how many certificate authorities the bundle holds
+ * and whether the bundle file exists. Never the certificates themselves, never the path's contents.
+ */
+data class TlsTrustSummary(
+    val enabled: Boolean,
+    val caCount: Int,
+    val bundlePresent: Boolean,
+    val source: String,
+    /** Why TLS is off (sanitised), null when it is on. */
+    val reason: String? = null,
+) {
+    val text: String
+        get() {
+            val state = if (enabled) "on (certificates verified)" else "off"
+            val why = if (!enabled && !reason.isNullOrBlank()) "; reason: ${Text.sanitize(reason, 160)}" else ""
+            return "TLS: $state; trust: $source; certificate authorities: $caCount; bundle file: ${if (bundlePresent) "present" else "missing"}$why"
+        }
+}
+
 object DiagnosticsReport {
     data class AccountLine(
         val title: String,
@@ -143,11 +163,14 @@ object DiagnosticsReport {
         accounts: List<AccountLine>,
         log: List<LogLine>,
         utcOffsetMinutes: Int,
+        tls: TlsTrustSummary? = null,
     ): String {
         val t = mutableListOf(
             "Dringg Phone diagnostics", "App: $app", "System: $system", "Engine: $engine", "Log level this launch: $logLevel",
-            network?.text ?: "Network: unknown", "Accounts:",
+            network?.text ?: "Network: unknown",
         )
+        tls?.let { t += it.text }
+        t += "Accounts:"
         t += if (accounts.isEmpty()) listOf("  none") else accounts.map { "  " + accountText(it) }
         t += "Engine log (last ${log.size} lines):"
         t += logText(log, utcOffsetMinutes)

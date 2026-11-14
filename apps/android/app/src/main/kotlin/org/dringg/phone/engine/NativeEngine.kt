@@ -191,12 +191,12 @@ class NativeEngine private constructor(
 
     companion object {
         /**
-         * Why TLS is off on Android in this version. The core has no Android system trust store (dringg.h,
-         * DG_TLS_TRUST_SYSTEM: "Windows, Android, iOS: not implemented") and the app ships no CA bundle yet; certificate
-         * verification is never switched off instead.
+         * Why TLS is off when no certificate bundle could be prepared. The core has no Android system trust store
+         * (dringg.h, DG_TLS_TRUST_SYSTEM: "Windows, Android, iOS: not implemented"); the app exports the system CAs to a
+         * PEM bundle (platform/SystemCaBundle.kt). Certificate verification is never switched off instead.
          */
         const val TLS_UNAVAILABLE_REASON =
-            "this version cannot verify server certificates on Android yet (no CA bundle is configured)."
+            "this device's certificate authorities could not be prepared, so server certificates cannot be verified."
 
         val isNativeAvailable: Boolean get() = DringgEngine.isNativeAvailable
         val nativeLoadError: String? get() = DringgEngine.nativeLoadError
@@ -205,6 +205,12 @@ class NativeEngine private constructor(
         /**
          * Creates the engine with the database at `databasePath`. A database the core refuses (corrupt, newer schema,
          * in use) is left untouched and the engine runs without persistence (history off; the reason is shown).
+         *
+         * @param tlsCaFile PEM bundle of trust anchors (the exported system CAs): TLS is enabled with
+         *   DG_TLS_TRUST_FILE_ONLY. null => no TLS transport, [tlsUnavailableReason] is shown instead. A bundle the core
+         *   refuses also leaves TLS off (with the core's reason); verification is never disabled.
+         * @param nullAudio no sound device (instrumented tests, headless emulators). Never the default: debug builds
+         *   only switch it on with -Pdringg.nullAudio=true, tests pass it explicitly.
          */
         fun create(
             databasePath: String,
@@ -213,29 +219,46 @@ class NativeEngine private constructor(
             userAgent: String,
             onEvent: (Event) -> Unit,
             onLog: (LogSeverity, String) -> Unit,
+            tlsCaFile: String? = null,
+            tlsUnavailableReason: String = TLS_UNAVAILABLE_REASON,
+            nullAudio: Boolean = false,
         ): NativeEngine {
-            val base = EngineConfiguration(
+            val plain = EngineConfiguration(
                 userAgent = userAgent,
                 logLevel = logLevel,
                 enableTls = false,
                 tlsTrustMode = TlsTrustMode.FileOnly,
                 dnsServers = dnsServers,
                 databasePath = databasePath,
+                nullAudio = nullAudio,
             )
+            val withTls = tlsCaFile?.let { plain.copy(enableTls = true, tlsCaFile = it, tlsTrustMode = TlsTrustMode.FileOnly) }
             val eventSink: (BEvent) -> Unit = { onEvent(toAppEvent(it)) }
             val logSink: (LogLevel, String) -> Unit = { l, m -> onLog(severity(l), m) }
-            val tls = TlsStatus.Unavailable(TLS_UNAVAILABLE_REASON)
+
+            // TLS first (when a bundle exists); a bundle the core refuses => the same engine without TLS, reason shown.
+            fun createTlsOrPlain(db: String?): Pair<DringgEngine, TlsStatus> {
+                if (withTls != null) {
+                    try {
+                        return DringgEngine.create(withTls.copy(databasePath = db), eventSink, logSink) to TlsStatus.Available
+                    } catch (e: DringgException) {
+                        if (e.code != StatusCode.InvalidArgument && e.code != StatusCode.InvalidState) throw e
+                        val why = "the certificate bundle was refused by the engine (${e.message ?: e.code})."
+                        return DringgEngine.create(plain.copy(databasePath = db), eventSink, logSink) to TlsStatus.Unavailable(why)
+                    }
+                }
+                return DringgEngine.create(plain.copy(databasePath = db), eventSink, logSink) to TlsStatus.Unavailable(tlsUnavailableReason)
+            }
+
             return try {
-                NativeEngine(DringgEngine.create(base, eventSink, logSink), PersistenceStatus.Enabled(databasePath), tls)
+                val (e, tls) = createTlsOrPlain(databasePath)
+                NativeEngine(e, PersistenceStatus.Enabled(databasePath), tls)
             } catch (e: DringgException) {
                 if (e.code != StatusCode.Storage) throw EngineException.fromStatus(e.status, e.message ?: "")
                 val reason = e.message ?: "the database could not be opened"
                 try {
-                    NativeEngine(
-                        DringgEngine.create(base.copy(databasePath = null), eventSink, logSink),
-                        PersistenceStatus.Unavailable(databasePath, reason),
-                        tls,
-                    )
+                    val (e2, tls) = createTlsOrPlain(null)
+                    NativeEngine(e2, PersistenceStatus.Unavailable(databasePath, reason), tls)
                 } catch (e2: DringgException) {
                     throw EngineException.fromStatus(e2.status, e2.message ?: "")
                 }

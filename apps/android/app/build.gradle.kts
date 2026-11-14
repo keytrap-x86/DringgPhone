@@ -8,6 +8,9 @@ plugins {
 
 // Debug builds only: start on the scripted demo engine (no native library needed). Release builds never contain it.
 val demoMode: Boolean = providers.gradleProperty("dringg.demo").map { it.trim() == "true" }.getOrElse(false)
+// Debug builds only: the engine uses the null sound device (headless emulators). Never the default, never in release;
+// instrumented tests pass nullAudio explicitly instead.
+val nullAudio: Boolean = providers.gradleProperty("dringg.nullAudio").map { it.trim() == "true" }.getOrElse(false)
 
 android {
     namespace = "org.dringg.phone"
@@ -27,12 +30,14 @@ android {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
             buildConfigField("boolean", "DEMO_MODE", demoMode.toString())
+            buildConfigField("boolean", "NULL_AUDIO", nullAudio.toString())
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             buildConfigField("boolean", "DEMO_MODE", "false")
+            buildConfigField("boolean", "NULL_AUDIO", "false")
         }
     }
 
@@ -92,5 +97,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.espresso.core) // API 37 fix, see libs.versions.toml
     debugImplementation(libs.compose.ui.test.manifest)
 }

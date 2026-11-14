@@ -351,6 +351,21 @@
     "spec deviations: no history autocomplete in transfer sheet, no 'call via account' context item"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "CORE-036",
+   "by": "opus",
+   "validated": "merged e71e667 with 3 conflicts resolved by orchestrator; the one-function api_engine.cpp change the agent could not commit was applied by the orchestrator with the owner's explicit approval. Orchestrator on merged main: macOS dev/asan/tsan 201 offline + 25 live each, integration 33/33, Linux aarch64 container (see evidence)",
+   "not_verified": [
+    "behaviour on a real network change (Wi-Fi/VPN switch) - only SIPp and loopback",
+    "fail-before mutation runs were the agent's"
+   ],
+   "follow_ups": [
+    "macOS app: rebuild xcframework to pick up recovery; call handleNetworkChange from NWPathMonitor (MAC-014)",
+    "two SIPp tests have each failed once under parallel load (REFER+BYE, focus-before-ACK): investigate flakiness",
+    "task brief error: forbade api_engine.cpp where the function actually lives"
+   ],
+   "date": "2026-11-14"
   }
  ]
 }

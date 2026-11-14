@@ -2,7 +2,7 @@
  "schema": 1,
  "project": "DringgPhone",
  "updated": "2026-11-13",
- "current_milestone": "M4 mostly done in core (open: attended transfer, conference, level meters, codec API, network-change recovery, FreeSWITCH); M6 macOS app in progress, owner has run it",
+ "current_milestone": "M0-M3 done (CI never run); M4 mostly done (open: attended transfer, conference, level meters, codec priority, FreeSWITCH, CORE-038); M6 macOS app usable and owner-confirmed; M5/M7/M8/M9 not started",
  "phase": "foundation + vertical slice",
  "abi_version": 1,
  "pins": {
@@ -38,20 +38,23 @@
   "swift_binding_live_call": "bindings/swift swift test 9/9 incl. live echo call (2026-11-13)",
   "merged_main_2": "2026-11-13: macOS arm64 dev/asan/tsan 126/126 with live tests; integration 31/31; Linux aarch64 container dev + asan/LSan 126/126",
   "merged_main_3": "2026-11-14: macOS arm64 dev/asan/tsan 200/200 with live tests; integration 32/32; Linux aarch64 container dev + asan/LSan 200/200",
-  "owner_macos_check": "2026-11-14: owner ran the app with a registered account ('works ok'); reported focus rings on all buttons and a stuck I-beam pointer (fix built, unconfirmed)"
+  "owner_macos_check": "2026-11-14: owner ran the app with a registered account ('works ok'); reported focus rings on all buttons and a stuck I-beam pointer (fix built, unconfirmed)",
+  "merged_main_4": "2026-11-14: macOS arm64 dev/asan/tsan 201 offline + 25 live each; integration 33/33; Linux aarch64 container dev + asan/LSan",
+  "owner_macos_check_2": "2026-11-14: owner confirmed account migration to core db, registration and call history in the real app"
  },
  "vertical_slice": "core-level: register, outgoing call, incoming call, bidirectional RTP verified vs Asterisk 20 (UDP, null audio). Real sound device, TLS, SRTP not yet verified.",
  "next_ready_tasks": [
-  "BIND-003 Swift binding: transfer, saved accounts, history, struct_size guard",
-  "MAC-010 history, transfer button, adopt core saved accounts",
+  "MAC-014 network monitor + rebuild xcframework for recovery",
+  "CORE-038 non-blocking sound device open",
+  "SIPp test flakiness",
   "CORE-031 attended transfer",
   "CORE-033 conference",
   "CORE-035 level meters",
-  "CORE-036 network change recovery",
   "CORE-037 codec priority",
   "INFRA-002 FreeSWITCH",
-  "R16/R20 discriminating tests",
-  "fix MAC-* allowed_paths in backlog"
+  "REVIEW-002 independent review of code added since REVIEW-001",
+  "MAC-015 UI tests",
+  "next platform (owner choice)"
  ],
  "test_command": "scripts/test-core.sh [presets]  (offline tests parallel, live tests serial)"
 }

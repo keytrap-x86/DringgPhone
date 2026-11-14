@@ -185,16 +185,23 @@
    "attempts": 1,
    "accepted": true,
    "orchestrator_fixups": "test plist pollution"
+  },
+  "CORE-036": {
+   "model": "opus",
+   "subagent_tokens": 405247,
+   "attempts": 1,
+   "accepted": true,
+   "orchestrator_fixups": "api_engine.cpp wiring (owner-approved), 3 merge conflicts"
   }
  },
  "failed_task_units": 0,
  "retry_units": 0,
  "model_utilisation": {
   "sonnet": 3258061,
-  "opus": 1925605,
+  "opus": 2330852,
   "haiku": 67289
  },
- "actual_subagent_tokens_total": 5250955,
+ "actual_subagent_tokens_total": 5656202,
  "corrective_tokens": 571827,
  "failed_task_tokens": 0,
  "retry_tokens": 0

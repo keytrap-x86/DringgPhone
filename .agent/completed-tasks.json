@@ -418,6 +418,27 @@
     "whether to allow downloading NSH 0.5.0 crates and their ~350-670 transitive dependencies from crates.io"
    ],
    "date": "2026-11-14"
+  },
+  {
+   "id": "CORE-038",
+   "by": "opus",
+   "validated": "merged ab0819b cleanly; orchestrator on merged main: macOS dev/asan/tsan 210 offline + 26 live each, integration 33/33, Linux aarch64 dev and asan+LSan 236/236",
+   "not_verified": [
+    "real microphone and real permission prompt (forbidden on the owner's machine; manual steps in media-engine.md 6a)",
+    "flake rates (5/120 before, 0/150 after) are the agent's"
+   ],
+   "follow_ups": [
+    "Swift binding + macOS app: DG_EVENT_AUDIO_STATE, struct growth, 'connecting audio' / failure UI; app-side mic permission request stays",
+    "residual: a never-returning OS device open makes engine destroy leak PJSIP after 2 s",
+    "test_transfer_sipp.cpp still uses the racy free-port helper"
+   ],
+   "date": "2026-11-14"
+  },
+  {
+   "id": "TEST-FIX-001",
+   "by": "orchestrator",
+   "validated": "7 test cases with ';' in their names were silently skipped by ctest; renamed, guard added to scripts/test-core.sh; all pass on first real execution",
+   "date": "2026-11-14"
   }
  ]
 }

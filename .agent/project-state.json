@@ -41,7 +41,8 @@
   "merged_main_3": "2026-11-14: macOS arm64 dev/asan/tsan 200/200 with live tests; integration 32/32; Linux aarch64 container dev + asan/LSan 200/200",
   "owner_macos_check": "2026-11-14: owner ran the app with a registered account ('works ok'); reported focus rings on all buttons and a stuck I-beam pointer (fix built, unconfirmed)",
   "merged_main_4": "2026-11-14: macOS arm64 dev/asan/tsan 201 offline + 25 live each; integration 33/33; Linux aarch64 container dev + asan/LSan",
-  "owner_macos_check_2": "2026-11-14: owner confirmed account migration to core db, registration and call history in the real app"
+  "owner_macos_check_2": "2026-11-14: owner confirmed account migration to core db, registration and call history in the real app",
+  "merged_main_5": "2026-11-14: macOS arm64 dev/asan/tsan 210 offline + 26 live each; integration 33/33; Linux aarch64 container dev + asan/LSan 236/236 (after FIX-004, CORE-038 and un-skipping 7 tests)"
  },
  "vertical_slice": "core-level: register, outgoing call, incoming call, bidirectional RTP verified vs Asterisk 20 (UDP, null audio). Real sound device, TLS, SRTP not yet verified.",
  "next_ready_tasks": [

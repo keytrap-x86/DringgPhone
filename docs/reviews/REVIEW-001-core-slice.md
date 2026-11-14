@@ -42,3 +42,9 @@ validation; `dg_call_get_stats` size handling.
 | Finding | Resolution | Residual |
 |---|---|---|
 | A TLS account with domain `0.0.0.0[:port]` aborted the process (PJSIP assertion in `pj_sockaddr_get_addr`) | Unspecified addresses are rejected by account validation (FIX-002) | A DNS name that resolves to 0.0.0.0 can still reach the PJSIP assertion; needs a transport-level guard (tracked with CORE-014) |
+
+## Later re-check (REVIEW-002, 2026-11-14)
+
+R15, R16 and R20 were re-read by an independent reviewer against the current code and judged sound; see
+`REVIEW-002-core-additions.md`. The two SIPp tests that had each failed once under load had test-side causes
+(port reservation race, one scenario ordering assumption), fixed under CORE-038.

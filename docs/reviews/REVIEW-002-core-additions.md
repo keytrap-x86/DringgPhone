@@ -7,9 +7,9 @@ Status is maintained by the orchestrator; a finding is closed only when its conf
 
 | ID | Sev | Conf. | Finding | Decision | Task | Status |
 |---|---|---|---|---|---|---|
-| S1 | medium | confirmed | A 401/407 challenge to our REFER is reported as final FAILED and the subscription dropped, while PJSIP re-sends the REFER with credentials: the peer may complete a transfer the app was told failed (and a retry double-transfers) | Ignore 401/407 while PJSIP retries; fail only when authentication finally fails | FIX-004 | fixed — merged; SIPp tests fail on pre-fix code per the agent; orchestrator run pending full suites |
-| S2 | medium | confirmed | After a failed transfer and a retry, a stale NOTIFY of the first REFER is matched to the new subscription, reported as its outcome (can hang up our leg) and blocks the real NOTIFYs | Match NOTIFY event id to the REFER CSeq; ignore others | FIX-004 | fixed — merged (NOTIFYs are filtered by REFER CSeq in a small PJSIP module before the dialog layer); same evidence |
-| S3 | low | confirmed | Repeated 1xx NOTIFYs produce unbounded PROGRESS events and log lines | Report PROGRESS only on change; bound it | FIX-004 | fixed — merged; progress capped and de-duplicated |
+| S1 | medium | confirmed | A 401/407 challenge to our REFER is reported as final FAILED and the subscription dropped, while PJSIP re-sends the REFER with credentials: the peer may complete a transfer the app was told failed (and a retry double-transfers) | Ignore 401/407 while PJSIP retries; fail only when authentication finally fails | FIX-004 | closed — tests pass under dev/asan/tsan on merged main (2026-11-14); fail-before evidence is the fixing agent's |
+| S2 | medium | confirmed | After a failed transfer and a retry, a stale NOTIFY of the first REFER is matched to the new subscription, reported as its outcome (can hang up our leg) and blocks the real NOTIFYs | Match NOTIFY event id to the REFER CSeq; ignore others | FIX-004 | closed — tests pass under dev/asan/tsan on merged main (2026-11-14); fail-before evidence is the fixing agent's |
+| S3 | low | confirmed | Repeated 1xx NOTIFYs produce unbounded PROGRESS events and log lines | Report PROGRESS only on change; bound it | FIX-004 | closed — tests pass under dev/asan/tsan on merged main (2026-11-14); fail-before evidence is the fixing agent's |
 | S4 | low | plausible | The post-network-change media guard ends calls whose peer legitimately sends no RTP (silence suppression) | Count RTCP as liveness | FIX-005 | open |
 | S5 | low | plausible | Recovery re-INVITE is not retried when another re-INVITE is pending, yet the call is put under the media guard | Bounded retry before arming the guard | FIX-005 | open |
 | S6 | low | confirmed | A caller built against the pre-trust-mode header that passed `tls_ca_file` as its only trust source now also trusts all OS roots | When `struct_size` does not cover `tls_trust_mode` and a CA file is given, default to FILE_ONLY (no such binary has been released; fixed anyway) | FIX-005 | open |
@@ -44,3 +44,9 @@ transport-state guard placement; restoration of PJSIP process globals; TLS trust
 Deny honoured, constrained grants not applied, TLS 1.2/1.3 only); DNS input validation and resolver cache
 handling; storage (bound parameters only, defensive mode, foreign/newer/corrupt files refused before any write,
 0600 including WAL files, no secret columns, sanitised remote text); audio copy-out bounds.
+
+## Process defect found while fixing (2026-11-14)
+
+Seven test cases whose names contained `;` were never executed by CTest (it splits names at `;` and ran an
+empty filter that reported success). They included the S1 and S3 confirming tests. All were renamed, and
+`scripts/test-core.sh` now fails if a test name contains `;`. First real execution: all pass.

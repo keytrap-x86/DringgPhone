@@ -1,0 +1,8 @@
+# Pinned SQLite amalgamation, used ONLY by the Windows build (scripts/build-deps-windows.ps1); macOS, iOS
+# and Linux link the system SQLite (ADR 0004). Change only via an ADR-referenced commit.
+# sqlite.org publishes SHA3-256 only: the download's SHA3-256 was compared by hand against
+# https://www.sqlite.org/download.html (92281c86e2957f9b9305890f9ac04204caa7b677cc868dc326d942689df28e30)
+# and sqlite.sha256 records the SHA-256 of that same verified file (certutil on Windows has no SHA3).
+SQLITE_VERSION=3.54.1
+SQLITE_AMALGAMATION=sqlite-amalgamation-3540100
+SQLITE_URL=https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip

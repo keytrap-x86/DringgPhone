@@ -25,7 +25,7 @@ struct Engine {
 
     explicit Engine(bool tls = false, dg_log_level level = DG_LOG_INFO) {
         dg_engine_config c = dgtest::base_config(&dgtest::RegRecorder::callback, &rec);
-        c.enable_tls = tls ? 1 : 0;
+        if (tls) dgtest::enable_tls(c);
         c.on_log = &dgtest::LogCapture::callback;
         c.log_user_data = &log;
         c.log_level = level;
@@ -377,8 +377,6 @@ TEST_CASE("SRTP over non-TLS signalling needs the explicit opt-in (R6)") {
     CHECK(warnings == 2);
 }
 
-#if !defined(_WIN32)
-
 namespace {
 
 constexpr auto kQuiet = std::chrono::milliseconds(1500);
@@ -398,7 +396,7 @@ dg_status call_from(Engine& e, dg_transport transport, const std::string& uri) {
 
 TEST_CASE("TCP and TLS accounts never send a full sip: URI over UDP (R3)") {
     dgtest::UdpSink udp;
-    REQUIRE(udp.fd >= 0);
+    REQUIRE(udp.valid());
     const std::string no_transport = "sip:x@127.0.0.1:" + std::to_string(udp.port);
 
     SUBCASE("control: an unbound UDP account does send the INVITE as a datagram") {
@@ -411,7 +409,7 @@ TEST_CASE("TCP and TLS accounts never send a full sip: URI over UDP (R3)") {
     SUBCASE("TCP account: connects over TCP, no datagram on the UDP port") {
         Engine e(true);
         dgtest::TcpListener tcp;
-        REQUIRE(tcp.fd >= 0);
+        REQUIRE(tcp.valid());
         CHECK(call_from(e, DG_TRANSPORT_TCP, "sip:x@127.0.0.1:" + std::to_string(tcp.port)) == DG_OK);
         std::string data;
         REQUIRE(tcp.wait_first_bytes(std::chrono::seconds(5), data));
@@ -423,7 +421,7 @@ TEST_CASE("TCP and TLS accounts never send a full sip: URI over UDP (R3)") {
     SUBCASE("TLS account: starts a TLS handshake, no datagram on the UDP port") {
         Engine e(true);
         dgtest::TcpListener tcp;
-        REQUIRE(tcp.fd >= 0);
+        REQUIRE(tcp.valid());
         CHECK(call_from(e, DG_TRANSPORT_TLS, "sip:x@127.0.0.1:" + std::to_string(tcp.port)) == DG_OK);
         std::string data;
         REQUIRE(tcp.wait_first_bytes(std::chrono::seconds(5), data));
@@ -467,6 +465,7 @@ TEST_CASE("a failing REGISTER start emits no events for the unreturned account i
     }
 }
 
+#if !defined(_WIN32)
 namespace {
 
 // `openssl s_server` restricted to one protocol, on a throwaway certificate.
@@ -559,8 +558,11 @@ bool wait_log(const TlsServer& s, const char* needle, std::chrono::milliseconds 
 }
 
 } // namespace
+#endif
 
 TEST_CASE("TLS transport negotiates 1.3 and refuses 1.1 (R11)") {
+    DG_SKIP_ON_WINDOWS("the openssl s_server harness is driven through POSIX shell pipelines");
+#if !defined(_WIN32)
     if (dgtest::find_openssl().empty()) {
         MESSAGE("no OpenSSL 3 command line tool found (set DRINGG_OPENSSL): TLS protocol test skipped");
         return;
@@ -598,6 +600,5 @@ TEST_CASE("TLS transport negotiates 1.3 and refuses 1.1 (R11)") {
         CHECK(wait_log(server, "ACCEPT", std::chrono::seconds(10)));  // server saw (and ended) the connection
         CHECK(server.log().find("REGISTER sip:") == std::string::npos);
     }
+#endif
 }
-
-#endif // !_WIN32

@@ -15,8 +15,6 @@
 #include "call_manager.hpp"
 #include "engine.hpp"
 
-#if !defined(_WIN32)
-
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -412,4 +410,3 @@ TEST_CASE("sipp transfer fix S10: an INVITE arriving at the hang-up grace expiry
           States{DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_PROGRESS, DG_TRANSFER_SUCCEEDED});
 }
 
-#endif // !_WIN32

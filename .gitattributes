@@ -1,0 +1,7 @@
+# Line endings that must not depend on core.autocrlf (Git for Windows defaults to true).
+# Shell scripts run under bash (macOS, Linux, the Linux container, WSL): always LF.
+*.sh    text eol=lf
+# cmd.exe needs CRLF for reliable label/goto handling in batch files.
+*.cmd   text eol=crlf
+*.bat   text eol=crlf
+# PowerShell accepts either; left to core.autocrlf.

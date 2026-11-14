@@ -23,7 +23,9 @@ if (isMac && !env.DEVELOPER_DIR && existsSync(xcode)) env.DEVELOPER_DIR = xcode;
 // With shell:true (Windows) Node joins the command line unquoted, so quote anything containing spaces.
 const q = (v) => (isWin && /\s/.test(v) && !/^".*"$/.test(v) ? `"${v}"` : v);
 function run(cmd, cmdArgs = [], opts = {}) {
-  const r = spawnSync(q(cmd), cmdArgs.map(q), {
+  // Windows: one command line for cmd.exe (what Node builds from command + args with shell:true anyway;
+  // passing them separately is deprecated, DEP0190).
+  const r = spawnSync(isWin ? [cmd, ...cmdArgs].map(q).join(" ") : cmd, isWin ? [] : cmdArgs, {
     cwd: opts.cwd ? join(ROOT, opts.cwd) : ROOT,
     env: { ...env, ...(opts.env || {}) },
     stdio: "inherit",
@@ -44,23 +46,103 @@ function only(hosts, what) {
 const unixOnly = (what) => only(["darwin", "linux"], what);
 const macOnly = (what) => only(["darwin"], what);
 const sh = (script, a = [], opts) => run("bash", [script, ...a], opts);
+const windowsOnly = (what) => only(["win32"], what);
+
+// ---- Windows: the MSVC environment -------------------------------------------------------------------
+// cargo (the dringg-sys layout probe, GPUI's shader compiler fxc.exe), CMake + Ninja and the PowerShell build
+// scripts need Visual Studio's x64 developer environment. From a plain terminal it is imported once into `env`
+// (this process and its children only; nothing on the machine changes): VsDevCmd.bat of the newest Visual
+// Studio / Build Tools that has the x64 C++ toolset, located with vswhere. A Developer prompt (cl.exe already
+// on PATH) is used as it is.
+function onPath(exe) {
+  const pathVar = Object.keys(env).find((k) => k.toUpperCase() === "PATH");
+  return (env[pathVar] || "").split(delimiter).some((d) => d && existsSync(join(d, exe)));
+}
+let msvcReady = false;
+function msvcEnv() {
+  if (!isWin || msvcReady) return;
+  msvcReady = true;
+  if (onPath("cl.exe")) return;
+  const vswhere = join(env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Microsoft Visual Studio", "Installer", "vswhere.exe");
+  if (!existsSync(vswhere)) {
+    console.error("Visual Studio 2022 (or the Build Tools) with 'Desktop development with C++' is required: vswhere.exe not found");
+    process.exit(2);
+  }
+  const vs = spawnSync(vswhere, ["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+    "-property", "installationPath"], { encoding: "utf8" });
+  const vsPath = (vs.stdout || "").split(/\r?\n/)[0].trim();
+  const devCmd = join(vsPath, "Common7", "Tools", "VsDevCmd.bat");
+  if (!vsPath || !existsSync(devCmd)) {
+    console.error("no Visual Studio installation with the x64 C++ toolset (Microsoft.VisualStudio.Component.VC.Tools.x86.x64)");
+    process.exit(2);
+  }
+  // cmd /s /c "<line>": the outer quotes are stripped and the line runs as written.
+  const r = spawnSync(env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `""${devCmd}" -arch=x64 -host_arch=x64 -no_logo >nul && set"`],
+    { encoding: "utf8", env, windowsVerbatimArguments: true, maxBuffer: 16 * 1024 * 1024 });
+  if (r.status !== 0) {
+    console.error(`VsDevCmd.bat failed (exit ${r.status}): ${r.stderr || ""}`);
+    process.exit(2);
+  }
+  // `set` prints the complete environment: it replaces ours (keys keep cmd's spelling, e.g. "Path", so no
+  // second PATH entry can appear).
+  for (const k of Object.keys(env)) delete env[k];
+  for (const line of r.stdout.split(/\r?\n/)) {
+    const i = line.indexOf("=");
+    if (i > 0) env[line.slice(0, i)] = line.slice(i + 1);
+  }
+  console.log(`MSVC environment: ${devCmd}`);
+}
+// Runs one of the scripts/*.ps1 with Windows PowerShell 5.1 (present on every Windows 10/11).
+const ps = (script, a = []) => run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, ...a]);
+// --clean (the Unix scripts' spelling) -> -Clean.
+const psArgs = (a) => a.map((x) => (x === "--clean" ? "-Clean" : x));
+const winCoreLib = join(ROOT, "build", "desktop", "core-windows-x64", "DringgCore.lib");
+function needWinCore() {
+  if (isWin && !existsSync(winCoreLib)) {
+    console.error(`the core library is missing (${winCoreLib}): run 'pnpm build:core:windows' first`);
+    process.exit(2);
+  }
+}
+// Cargo tasks: on Windows inside the MSVC environment, with the core built.
+function cargoPrep() {
+  if (!isWin) return;
+  needWinCore();
+  msvcEnv();
+}
 const self = (t, a = []) => run(process.execPath, [fileURLToPath(import.meta.url), t, ...a]);
 const desktopBin = join(ROOT, "build", "desktop", "release", isWin ? "dringg-desktop.exe" : "dringg-desktop");
 
 const tasks = {
   // ---- third-party dependencies ----
   deps() {
-    unixOnly("PJSIP is built by scripts/build-pjsip.sh. A Windows (MSVC) build of PJSIP, OpenSSL and Opus is not scripted yet; see apps/desktop/WINDOWS-CHECKLIST.md.");
+    if (isWin) return self("build:deps:windows", args);
     sh("scripts/build-pjsip.sh", args);
+  },
+  // OpenSSL, Opus, SQLite and PJSIP for MSVC x64 (/MD) into third_party/install/windows-x64; flag: --clean.
+  "build:deps:windows"() {
+    windowsOnly("builds the pinned dependencies with MSVC; on macOS see build:deps:apple, on Linux deps");
+    msvcEnv();
+    ps("scripts/build-deps-windows.ps1", psArgs(args));
   },
 
   // ---- shared core (C++) ----
   "build:core"() {
-    unixOnly("the CMake presets assume the Unix PJSIP install; the MSVC core build is described in apps/desktop/WINDOWS-CHECKLIST.md and bindings/rust/README.md (unverified).");
-    run("cmake", ["--preset", "dev"]);
-    run("cmake", ["--build", "--preset", "dev"]);
+    // Windows: the windows-dev preset (MSVC, tests); the dependencies must be built (build:deps:windows).
+    const preset = isWin ? "windows-dev" : "dev";
+    msvcEnv();
+    run("cmake", ["--preset", preset]);
+    run("cmake", ["--build", "--preset", preset]);
   },
-  "test:core"() { unixOnly("uses scripts/test-core.sh"); sh("scripts/test-core.sh", args.length ? args : ["dev"]); },
+  "test:core"() {
+    if (isWin) {
+      // Unit tests only: SIPp, live server and POSIX-harness tests skip with their reason (the live ones are
+      // excluded, as test-core.sh does without a reachable server).
+      self("build:core");
+      msvcEnv();
+      return run("ctest", ["--preset", "windows-dev", "-j8", "-E", "live", ...args]);
+    }
+    sh("scripts/test-core.sh", args.length ? args : ["dev"]);
+  },
   "test:core:all"() { unixOnly("uses scripts/test-core.sh"); sh("scripts/test-core.sh", ["dev", "asan", "tsan"]); },
   "test:integration"() {
     unixOnly("needs the Docker SIP test server and tests/integration/run.sh");
@@ -76,6 +158,13 @@ const tasks = {
     macOnly("builds the pinned OpenSSL, Opus and PJSIP for the macOS and iOS slices with Xcode.");
     sh("scripts/build-deps-apple.sh", args);
     sh("scripts/build-pjsip-apple.sh", args);
+  },
+  // Windows: the dependencies (if needed), the core (Release, /MD) and ONE merged static library
+  // build/desktop/core-windows-x64/DringgCore.lib for the desktop app (and build/rust-binding/ for test:rust).
+  "build:core:windows"() {
+    windowsOnly("packages the core for the Rust apps with MSVC; on macOS see build:core:apps, on Linux apps/desktop/README.md");
+    msvcEnv();
+    ps("scripts/build-core-windows.ps1", psArgs(args));
   },
   "build:core:apps"() {
     macOnly("packages the core as an xcframework (macOS, iOS device, iOS simulator) and as the static library the Rust apps link. On Linux follow apps/desktop/README.md; on Windows apps/desktop/WINDOWS-CHECKLIST.md.");
@@ -118,17 +207,31 @@ const tasks = {
 
   // ---- desktop app (Rust + GPUI): Windows and Linux; also runs on macOS for development ----
   // These need the core static library first (DRINGG_CORE_LIB_DIR; see apps/desktop/README.md).
-  "dev:desktop"() { run("cargo", ["run", "-p", "dringg-app-ui", "--bin", "dringg-desktop", "--", ...args], { cwd: "apps/desktop" }); },
-  "build:desktop"() { run("cargo", ["build", "--release", ...args], { cwd: "apps/desktop" }); },
+  "dev:desktop"() {
+    cargoPrep();
+    run("cargo", ["run", "-p", "dringg-app-ui", "--bin", "dringg-desktop", "--", ...args], { cwd: "apps/desktop" });
+  },
+  "build:desktop"() { cargoPrep(); run("cargo", ["build", "--release", ...args], { cwd: "apps/desktop" }); },
   "start:desktop"() {
     if (!existsSync(desktopBin)) { console.error("not built yet: run 'pnpm build:desktop' first"); process.exit(2); }
     run(desktopBin, args);
   },
   "test:desktop"() {
+    cargoPrep();
     run("cargo", ["test", "--workspace", ...args], { cwd: "apps/desktop" });
     run("cargo", ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], { cwd: "apps/desktop" });
   },
-  "test:rust"() { run("cargo", ["test", ...args], { cwd: "bindings/rust" }); },
+  "test:rust"() {
+    if (isWin) {
+      const lib = join(ROOT, "build", "rust-binding", "core-windows-x64", "DringgCore.lib");
+      if (!existsSync(lib)) {
+        console.error(`the core library is missing (${lib}): run 'pnpm build:core:windows' first`);
+        process.exit(2);
+      }
+      msvcEnv();
+    }
+    run("cargo", ["test", ...args], { cwd: "bindings/rust" });
+  },
 
   // ---- SIP test server (Docker) ----
   "server:up"() { unixOnly("the test server scripts are bash; on Windows run it under WSL or on another machine"); sh("infrastructure/sip-test-server/up.sh"); },
@@ -137,11 +240,12 @@ const tasks = {
   // ---- everything this host can do ----
   build() {
     if (isMac) { self("build:core"); self("build:core:apps"); self("build:macos"); }
-    else if (!isWin) self("build:core");
+    else if (isWin) self("build:core:windows");
+    else self("build:core");
     self("build:desktop");
   },
   test() {
-    if (!isWin) self("test:core");
+    self("test:core");
     if (isMac) self("test:macos");
     self("test:desktop");
   },

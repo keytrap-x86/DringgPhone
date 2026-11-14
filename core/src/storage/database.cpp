@@ -9,7 +9,9 @@
 #include <cstdlib>
 #include <utility>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -55,6 +57,25 @@ void restrict_own_file(const std::string& path) {
     if (::stat(path.c_str(), &st) == 0 && st.st_uid == ::geteuid() && (st.st_mode & 077) != 0) {
         if (::chmod(path.c_str(), 0600) != 0) log::warn("storage: cannot restrict a database file to 0600");
     }
+}
+#else
+// Windows has no permission bits: a new file (and SQLite's -wal / -shm) inherits
+// the ACL of its directory. Under the user profile (%LOCALAPPDATA%, where the
+// apps keep the database) that ACL grants access to the user, SYSTEM and
+// Administrators only, which is the equivalent of 0600. The core does not
+// rewrite ACLs: a database placed in a shared directory keeps that directory's
+// access rules (documented for app developers in dringg.h's db_path).
+
+// UTF-8 (the ABI's encoding) to UTF-16 for the wide Win32 file API; empty on
+// invalid UTF-8.
+std::wstring to_wide(const std::string& utf8) {
+    if (utf8.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), static_cast<int>(utf8.size()),
+                                      nullptr, 0);
+    if (n <= 0) return {};
+    std::wstring wide(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), static_cast<int>(utf8.size()), wide.data(), n);
+    return wide;
 }
 #endif
 
@@ -328,12 +349,39 @@ ProcessLock::ProcessLock(const std::string& path) {
     log::warn("storage: cannot lock the database file for exclusive use (errno " + std::to_string(err) +
               "); a second engine on the same file would not be detected");
 #else
-    (void)path;
+    if (path.empty() || path == ":memory:") return;
+    const std::wstring wide = to_wide(path);
+    if (wide.empty()) return;  // not valid UTF-8: Database::open reports it
+    const DWORD attrs = GetFileAttributesW(wide.c_str());
+    if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) return;  // Database::open reports it
+    // Shared read/write/delete: SQLite opens its own handles of the same file. The handle is not
+    // inheritable (no SECURITY_ATTRIBUTES), the equivalent of O_CLOEXEC.
+    HANDLE h = CreateFileW(wide.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;  // missing directory etc.: Database::open reports it
+    OVERLAPPED at{};
+    at.Offset = static_cast<DWORD>(static_cast<unsigned long long>(kWindowsLockOffset) & 0xFFFFFFFFULL);
+    at.OffsetHigh = static_cast<DWORD>(static_cast<unsigned long long>(kWindowsLockOffset) >> 32);
+    if (LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &at)) {
+        handle_ = h;
+        return;
+    }
+    const DWORD err = GetLastError();
+    CloseHandle(h);
+    if (err == ERROR_LOCK_VIOLATION || err == ERROR_SHARING_VIOLATION) {
+        throw Error("the database is in use by another DringgPhone engine (another app instance or process); "
+                    "only one engine may use a database file at a time");
+    }
+    // The file system does not support byte-range locks: run without exclusivity.
+    log::warn("storage: cannot lock the database file for exclusive use (Windows error " + std::to_string(err) +
+              "); a second engine on the same file would not be detected");
 #endif
 }
 
 ProcessLock::~ProcessLock() {
-#if !defined(_WIN32)
+#if defined(_WIN32)
+    if (handle_) CloseHandle(static_cast<HANDLE>(handle_));  // releases the lock
+#else
     if (fd_ >= 0) ::close(fd_);  // releases the lock
 #endif
 }

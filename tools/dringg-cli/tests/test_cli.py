@@ -14,6 +14,12 @@ def check(cond, msg):
 
 env = dict(os.environ)
 env.pop("DG_CLI_NOPE", None)
+
+# The core has no OS trust store on Windows (SYSTEM trust mode is refused there by design): TLS engines
+# trust the throwaway test anchor with FILE_ONLY instead (core/tests/tls/test-anchor.pem, no key exists).
+WINDOWS = os.name == "nt"
+ANCHOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "core", "tests", "tls", "test-anchor.pem")
+TLS = ["--tls", "--tls-trust", "file", "--ca-file", ANCHOR] if WINDOWS else ["--tls"]
 c = Cli(exe, ["--null-audio"], env)
 ready = json.loads(c.q.get(timeout=15))
 check(ready.get("type") == "ready" and ready.get("abi") == 1 and ready.get("version"), "ready line: %r" % ready)
@@ -66,7 +72,7 @@ for l in c.lines:
         check(False, "stdout line not JSON: %r" % l)
 
 # SRTP policy (REVIEW-001 R6) and unspecified addresses (a TLS connect to 0.0.0.0 used to abort PJSIP).
-c = Cli(exe, ["--null-audio", "--tls"])
+c = Cli(exe, ["--null-audio", *TLS])
 c.q.get(timeout=15)
 for tr in ("udp", "tcp"):
     r = c.cmd("account-add user=u domain=127.0.0.1:1 transport=%s srtp=optional register=0" % tr)
@@ -142,7 +148,11 @@ line, rc = fatal_of(["--tls", "--tls-trust", "file"])
 check(line.get("type") == "fatal" and line.get("status") == "DG_ERR_INVALID_ARG" and rc == 2,
       "--tls-trust file without --ca-file refused: %r rc=%r" % (line, rc))
 line, rc = fatal_of(["--tls", "--tls-trust", "system"])
-check(line.get("type") == "ready" and rc == 0, "--tls-trust system starts: %r rc=%r" % (line, rc))
+if WINDOWS:  # no OS trust store: refused with a clear message, not a silently unverifiable transport
+    check(line.get("type") == "fatal" and line.get("status") == "DG_ERR_INVALID_STATE" and rc == 2,
+          "--tls-trust system refused on Windows: %r rc=%r" % (line, rc))
+else:
+    check(line.get("type") == "ready" and rc == 0, "--tls-trust system starts: %r rc=%r" % (line, rc))
 line, rc = fatal_of(["--dns-servers", "127.0.0.1:5353,[::1]"])
 check(line.get("type") == "ready" and rc == 0, "--dns-servers accepted: %r rc=%r" % (line, rc))
 for bad in ("0.0.0.0", "dns.google", ""):

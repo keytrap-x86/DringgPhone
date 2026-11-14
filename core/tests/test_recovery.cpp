@@ -5,7 +5,7 @@
 // Timings are shortened through the internal test hooks
 // (retry::set_params_for_testing, Engine::set_recovery_timings_for_testing)
 // and, where a REGISTER must time out, PJSIP's transaction timers. Every
-// SIPp test skips (doctest MESSAGE) when `sipp` is not on PATH. POSIX only.
+// SIPp test skips (doctest MESSAGE) when `sipp` is not on PATH.
 #include <doctest/doctest.h>
 
 #include "test_support.hpp"
@@ -14,18 +14,6 @@
 #include "retry_policy.hpp"
 
 #include <pjsua2.hpp>
-
-#if !defined(_WIN32)
-
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <signal.h>
-#include <spawn.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <atomic>
 #include <chrono>
@@ -42,7 +30,6 @@
 #include <thread>
 #include <vector>
 
-extern char** environ;
 
 namespace {
 
@@ -50,26 +37,17 @@ using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 using Keys = std::vector<std::pair<std::string, std::string>>;
 
-bool sipp_available() {
-    static const bool available = std::system("command -v sipp >/dev/null 2>&1") == 0;
-    if (!available) MESSAGE("sipp is not on PATH: SIPp test skipped");
-    return available;
-}
+using dgtest::sipp_available;
 
 std::string scenario(const char* name) { return std::string(DRINGG_SIPP_SCENARIO_DIR) + "/" + name; }
 
 // A port that was free a moment ago.
 uint16_t free_port(int type) {
-    const int fd = ::socket(AF_INET, type, 0);
-    REQUIRE(fd >= 0);
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    REQUIRE(::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
-    socklen_t len = sizeof(addr);
-    REQUIRE(::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len) == 0);
-    ::close(fd);
-    return ntohs(addr.sin_port);
+    uint16_t port = 0;
+    const dgtest::socket_t s = dgtest::bind_loopback(type, port);
+    REQUIRE(s != dgtest::kInvalidSocket);
+    dgtest::close_socket(s);
+    return port;
 }
 
 // One SIPp server process (UAS / registrar). Restartable on the same port.
@@ -86,22 +64,20 @@ public:
     Sipp(std::string scenario_file, uint16_t port, bool tcp = false, Keys keys = {},
          std::vector<std::string> extra = {})
         : o_{std::move(scenario_file), port, tcp, std::move(keys), std::move(extra)} {
-        const std::string tmpl = (std::filesystem::temp_directory_path() / "dringg-rec-XXXXXX").string();
-        std::vector<char> dir(tmpl.begin(), tmpl.end());
-        dir.push_back('\0');
-        REQUIRE(::mkdtemp(dir.data()) != nullptr);
-        dir_ = dir.data();
+        dir_ = dgtest::make_temp_dir("dringg-rec-");
+        REQUIRE(!dir_.empty());
         start();
     }
     ~Sipp() {
         stop();
-        std::filesystem::remove_all(dir_);
+        std::error_code ec;
+        std::filesystem::remove_all(dgtest::path_from_utf8(dir_), ec);
     }
     Sipp(const Sipp&) = delete;
     Sipp& operator=(const Sipp&) = delete;
 
     void start() {
-        REQUIRE(pid_ <= 0);
+        REQUIRE(!process_.running());
         ++run_;
         const std::string err = dir_ + "/errors" + std::to_string(run_) + ".log";
         const std::string msg = dir_ + "/messages" + std::to_string(run_) + ".log";
@@ -119,49 +95,21 @@ public:
             args.push_back(v);
         }
         args.insert(args.end(), o_.extra.begin(), o_.extra.end());
-        std::vector<char*> argv;
-        for (auto& a : args) argv.push_back(a.data());
-        argv.push_back(nullptr);
-        posix_spawn_file_actions_t actions;
-        posix_spawn_file_actions_init(&actions);
-        posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-        posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
-        posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-        const int rc = ::posix_spawnp(&pid_, "sipp", &actions, nullptr, argv.data(), environ);
-        posix_spawn_file_actions_destroy(&actions);
-        REQUIRE(rc == 0);
+        REQUIRE(process_.start(std::move(args)));
         std::this_thread::sleep_for(300ms);  // bind before the core sends
     }
 
-    // SIGKILL: no more answers; a TCP connection is closed by the kernel (FIN).
-    void stop() {
-        if (pid_ <= 0) return;
-        ::kill(pid_, SIGKILL);
-        int status = 0;
-        ::waitpid(pid_, &status, 0);
-        pid_ = -1;
-    }
+    // SIGKILL / TerminateProcess: no more answers; a TCP connection is closed by the kernel.
+    void stop() { process_.kill(); }
 
     // Exit status of a scenario run with -m 1 (0: passed), -1 on timeout.
-    int wait(std::chrono::seconds timeout = 15s) {
-        const auto deadline = Clock::now() + timeout;
-        while (pid_ > 0) {
-            int status = 0;
-            if (::waitpid(pid_, &status, WNOHANG) == pid_) {
-                pid_ = -1;
-                return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
-            }
-            if (Clock::now() > deadline) break;
-            std::this_thread::sleep_for(50ms);
-        }
-        return -1;
-    }
+    int wait(std::chrono::seconds timeout = 15s) { return process_.wait(timeout); }
 
     // Requests of `method` SIPp received so far (all runs).
     int received(const std::string& method) const {
         int n = 0;
         for (const auto& f : message_files_) {
-            std::ifstream in(f);
+            std::ifstream in(dgtest::path_from_utf8(f));
             std::string line;
             while (std::getline(in, line)) {
                 if (line.rfind(method + " sip:", 0) == 0) ++n;
@@ -188,7 +136,7 @@ private:
     }
 
     Options o_;
-    pid_t pid_ = -1;
+    dgtest::ChildProcess process_;
     int run_ = 0;
     std::string dir_;
     std::vector<std::string> message_files_;
@@ -690,19 +638,14 @@ namespace {
 class MediaPeer {
 public:
     MediaPeer(uint16_t port, bool rtcp_only) : rtcp_only_(rtcp_only) {
-        fd_ = ::socket(AF_INET, SOCK_DGRAM, 0);
-        REQUIRE(fd_ >= 0);
-        sockaddr_in a{};
-        a.sin_family = AF_INET;
-        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        a.sin_port = htons(port);
-        REQUIRE(::bind(fd_, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0);
+        fd_ = dgtest::bind_loopback(SOCK_DGRAM, port);
+        REQUIRE(fd_ != dgtest::kInvalidSocket);
         thread_ = std::thread([this] { run(); });
     }
     ~MediaPeer() {
         stop_ = true;
         thread_.join();
-        ::close(fd_);
+        dgtest::close_socket(fd_);
     }
     MediaPeer(const MediaPeer&) = delete;
     MediaPeer& operator=(const MediaPeer&) = delete;
@@ -719,12 +662,11 @@ private:
         uint16_t seq = 0;
         auto next_report = Clock::now();
         while (!stop_) {
-            pollfd p{fd_, POLLIN, 0};
-            if (::poll(&p, 1, 20) > 0) {
+            if (dgtest::wait_readable(fd_, 20)) {
                 unsigned char buf[2048];
                 sockaddr_in from{};
-                socklen_t len = sizeof(from);
-                const ssize_t n = ::recvfrom(fd_, buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &len);
+                dgtest::sock_len_t len = sizeof(from);
+                const long n = dgtest::recv_from(fd_, buf, sizeof(buf), reinterpret_cast<sockaddr*>(&from), &len);
                 if (n >= 12 && (buf[0] >> 6) == 2) {
                     ++rtp_;
                     if (!have_src || from.sin_port != src.sin_port) ++sources_;
@@ -743,12 +685,12 @@ private:
             rr[19] = static_cast<unsigned char>(seq & 0xFF);
             sockaddr_in to = src;
             to.sin_port = htons(static_cast<uint16_t>(ntohs(src.sin_port) + 1));
-            if (::sendto(fd_, rr, sizeof(rr), 0, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == sizeof(rr)) ++rtcp_;
+            if (dgtest::send_to(fd_, rr, sizeof(rr), reinterpret_cast<sockaddr*>(&to), sizeof(to)) == static_cast<long>(sizeof(rr))) ++rtcp_;
         }
     }
 
     const bool rtcp_only_;
-    int fd_ = -1;
+    dgtest::socket_t fd_ = dgtest::kInvalidSocket;
     std::atomic<bool> stop_{false};
     std::atomic<unsigned> rtp_{0};
     std::atomic<unsigned> rtcp_{0};
@@ -885,4 +827,3 @@ TEST_CASE("keep-alive: TCP/TLS interval is set while the engine runs and restore
     CHECK(pjsip_cfg()->tls.keep_alive_interval == tls);
 }
 
-#endif // !_WIN32

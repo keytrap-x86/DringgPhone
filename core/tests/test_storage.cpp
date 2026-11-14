@@ -9,7 +9,9 @@
 #include "storage/schema.hpp"
 
 #include <sqlite3.h>
+#if !defined(_WIN32)
 #include <sys/stat.h>
+#endif
 
 #include <atomic>
 #include <cstring>
@@ -35,15 +37,17 @@ void write_file(const std::string& path, const std::string& bytes) {
 }
 
 bool exists(const std::string& path) {
-    struct stat st {};
-    return ::stat(path.c_str(), &st) == 0;
+    std::error_code ec;
+    return std::filesystem::exists(dgtest::path_from_utf8(path), ec);
 }
 
+#if !defined(_WIN32)
 mode_t mode_of(const std::string& path) {
     struct stat st {};
     REQUIRE(::stat(path.c_str(), &st) == 0);
     return st.st_mode & 0777;
 }
+#endif
 
 // Creates a plain SQLite file with raw SQL (as another program or an older/newer core would).
 void raw_sql(const std::string& path, const char* sql) {
@@ -241,6 +245,8 @@ TEST_CASE("storage: unusable paths fail cleanly") {
 }
 
 TEST_CASE("storage: the database file and its -wal/-shm files are not readable by others (umask 0)") {
+    DG_SKIP_ON_WINDOWS("no POSIX permission bits or umask; the files inherit their directory's ACL (dringg.h db_path)");
+#if !defined(_WIN32)
     dgtest::TempDir dir;
     const mode_t old = ::umask(0);  // the file must be private whatever the process umask says
     const std::string fresh = dir.path + "/fresh.db";
@@ -264,6 +270,7 @@ TEST_CASE("storage: the database file and its -wal/-shm files are not readable b
         CHECK(mode_of(fresh) == 0600);
     }
     ::umask(old);
+#endif
 }
 
 TEST_CASE("storage: statements bind values as data (SQL metacharacters, quotes, NUL bytes)") {

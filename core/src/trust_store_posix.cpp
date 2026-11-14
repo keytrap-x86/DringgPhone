@@ -50,11 +50,30 @@ bool append_x509(X509* cert, Bundle& out) {
     return true;
 }
 
+// File names cross the C ABI as UTF-8. On Windows a std::string path would be
+// read in the ANSI code page, so it is converted explicitly there.
+std::filesystem::path fs_path(const std::string& utf8) {
+#if defined(_WIN32)
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+#else
+    return std::filesystem::path(utf8);
+#endif
+}
+
+std::string utf8_name(const std::filesystem::path& p) {
+#if defined(_WIN32)
+    const std::u8string u8 = p.u8string();
+    return std::string(u8.begin(), u8.end());
+#else
+    return p.string();
+#endif
+}
+
 bool read_file(const std::string& path, std::string& data) {
     std::error_code ec;
-    const auto size = std::filesystem::file_size(path, ec);
+    const auto size = std::filesystem::file_size(fs_path(path), ec);
     if (ec || size > kMaxFileBytes) return false;
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(fs_path(path), std::ios::binary);
     if (!in) return false;
     data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     return !in.bad();
@@ -103,12 +122,12 @@ size_t append_pem_file(const std::string& path, Bundle& out) {
 size_t append_pem_dir(const std::string& dir, Bundle& out) {
     size_t added = 0;
     std::error_code ec;
-    std::filesystem::directory_iterator it(dir, ec);
+    std::filesystem::directory_iterator it(fs_path(dir), ec);
     if (ec) return 0;
     for (const auto& entry : it) {
         std::error_code fec;
         if (!entry.is_regular_file(fec) || fec) continue;  // follows symlinks
-        added += append_pem_file(entry.path().string(), out);
+        added += append_pem_file(utf8_name(entry.path()), out);
     }
     return added;
 }

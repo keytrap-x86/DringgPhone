@@ -76,7 +76,8 @@ constexpr size_t kMaxAddrsPerName = 8;
 // and invalid names are skipped; RFC 6761 "localhost" (127.0.0.1, ::1) is
 // always present.
 std::vector<HostEntry> parse_hosts(std::string_view text);
-// /etc/hosts on macOS and Linux (else only localhost). `source` names what was read.
+// /etc/hosts on macOS and Linux, %SystemRoot%\System32\drivers\etc\hosts on Windows (else only
+// localhost). `source` names what was read.
 std::vector<HostEntry> load_hosts(std::string& source);
 
 // "1.1.1.1:53, [::1]:53" for logs.

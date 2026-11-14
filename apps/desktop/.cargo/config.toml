@@ -3,6 +3,9 @@
 target-dir = "../../build/desktop"
 
 # The core archive the `dringg` binding links (see bindings/rust/README.md, "Build and test"). This app builds its
-# own copy under build/desktop/ (README "Building the core"). An already set DRINGG_CORE_LIB_DIR wins (Linux, Windows).
+# own copies under build/desktop/, one directory per target: the dringg-sys build script picks
+# build/desktop/core-<os>-<arch> (core-macos-aarch64, core-linux-x86_64, core-windows-x64, ...) for the target being
+# built (README "Building the core"). An already set DRINGG_CORE_LIB_DIR (one exact directory) wins over this, and
+# so does an already set DRINGG_CORE_LIB_ROOT: [env] never overrides the environment.
 [env]
-DRINGG_CORE_LIB_DIR = { value = "../../build/desktop/core-macos-aarch64", relative = true }
+DRINGG_CORE_LIB_ROOT = { value = "../../build/desktop", relative = true }

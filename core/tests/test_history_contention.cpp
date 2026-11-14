@@ -11,10 +11,14 @@
 #include "storage/database.hpp"
 #include "storage/schema.hpp"
 
-#if !defined(_WIN32)
-
 #include <sqlite3.h>
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <signal.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -215,6 +219,9 @@ TEST_CASE("S9: a second engine on the same database file fails fast with DG_ERR_
 }
 
 TEST_CASE("S9: the lock of a crashed process is gone with the process (no stale lock)") {
+    DG_SKIP_ON_WINDOWS("the crashed lock holder is a fork()ed child; Windows releases LockFileEx locks when the "
+                       "owning process ends, not exercised here");
+#if !defined(_WIN32)
     dgtest::TempDir dir;
     const std::string path = dir.path + "/crash.db";
     int ready[2];
@@ -254,6 +261,7 @@ TEST_CASE("S9: the lock of a crashed process is gone with the process (no stale 
     REQUIRE(::waitpid(child, &status, 0) == child);
     REQUIRE(dg_engine_create(&c, &h) == DG_OK);  // the kernel released it with the process
     CHECK(dg_engine_destroy(h) == DG_OK);
+#endif
 }
 
 TEST_CASE("db_path: a refused (foreign) database file keeps its content AND its permissions") {
@@ -265,6 +273,14 @@ TEST_CASE("db_path: a refused (foreign) database file keeps its content AND its 
         REQUIRE(sqlite3_exec(db, "CREATE TABLE contacts (name TEXT)", nullptr, nullptr, nullptr) == SQLITE_OK);
         sqlite3_close(db);
     }
+#if defined(_WIN32)
+    // Windows: the refusal is checked; permission bits do not exist there.
+    dg_engine_config c = dgtest::base_config();
+    c.db_path = path.c_str();
+    dg_engine* h = nullptr;
+    CHECK(dg_engine_create(&c, &h) == DG_ERR_STORAGE);
+    MESSAGE("skipped on Windows: the permission half (no POSIX mode bits; files inherit their directory's ACL)");
+#else
     REQUIRE(::chmod(path.c_str(), 0644) == 0);
     dg_engine_config c = dgtest::base_config();
     c.db_path = path.c_str();
@@ -283,6 +299,5 @@ TEST_CASE("db_path: a refused (foreign) database file keeps its content AND its 
     CHECK(dg_engine_destroy(h) == DG_OK);
     REQUIRE(::stat(ours.c_str(), &st) == 0);
     CHECK((st.st_mode & 0777) == 0600);
+#endif
 }
-
-#endif // !_WIN32

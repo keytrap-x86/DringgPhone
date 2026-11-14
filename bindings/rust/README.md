@@ -90,18 +90,23 @@ The core is linked statically from ONE archive containing dringg_core and PJSIP 
 with): `libDringgCore.a` (`DringgCore.lib` for MSVC). `dringg-sys/build.rs` looks in, first hit wins:
 
 1. `$DRINGG_CORE_LIB_DIR`
-2. `build/rust-binding/core-<os>-<arch>/` (`<os>` = `macos`/`linux`/`windows`, `<arch>` = `aarch64`/`x86_64`)
-3. `build/rust-spike/core-<os>-<arch>/` (location used by the trial)
+2. `$DRINGG_CORE_LIB_ROOT/core-<os>-<arch>/` (the desktop app's `.cargo/config.toml` sets the root to `build/desktop`)
+3. `build/rust-binding/core-<os>-<arch>/`
+4. `build/rust-spike/core-<os>-<arch>/` (location used by the trial)
+
+`<os>-<arch>` is the Rust target's (`macos-aarch64`, `linux-x86_64`, `linux-aarch64`), except Windows x64:
+`windows-x64`, as everywhere else in the Windows build.
 
 | Variable | Effect |
 |---|---|
 | `DRINGG_CORE_LIB_DIR` | directory with the core archive |
+| `DRINGG_CORE_LIB_ROOT` | directory holding one `core-<os>-<arch>/` per target (used when `DRINGG_CORE_LIB_DIR` is unset) |
 | `DRINGG_CORE_EXTRA_LIBS` | extra link libraries, space separated (`name` or `kind=name`) |
 | `DRINGG_CORE_EXTRA_LIB_DIRS` | extra link search directories (path list) |
 | `DRINGG_CORE_INCLUDE_DIR` | header directory (default `core/include`) used for the layout check |
 | `DRINGG_SYS_NO_LINK=1` | emit no link directives (compile-only; tests cannot run) |
 | `DRINGG_SYS_ALLOW_NO_LAYOUT=1` | accept that no C compiler is available (the sizeof/offsetof test is then skipped explicitly; without it that test FAILS) |
-| `CC` | C compiler for the layout probe (default `cc`; `cl` on MSVC) |
+| `CC` | C compiler for the layout probe (default `cc`; MSVC: `cl` from PATH, else located with vswhere and run inside `VsDevCmd.bat`) |
 | `CARGO_TARGET_DIR` | build output; default `build/rust-binding/target` (git-ignored) via `.cargo/config.toml` |
 
 Always build offline: `cargo build --offline`.
@@ -120,7 +125,12 @@ with `third_party/install/linux-<arch>/lib/*.a` into `libDringgCore.a` with `ar 
 (script in ADR 0011), put it in `build/rust-binding/core-linux-<arch>/`, then `cargo test --offline`.
 Linked system libraries: ssl, crypto, opus, asound, uuid, sqlite3, stdc++, m, pthread.
 
-**Windows (MSVC)**: UNVERIFIED, see below.
+**Windows (MSVC x64)**: VERIFIED (BUILD-020, Windows 11, VS 2022 17.14 / MSVC 14.44, Rust 1.100), see "Windows" below:
+
+```bat
+pnpm build:core:windows        & rem or: node scripts\run.mjs build:core:windows  (deps + core + DringgCore.lib)
+pnpm test:rust                 & rem cargo test in bindings\rust inside the MSVC environment
+```
 
 **Live tests** (register 1002, echo/busy/DTMF/transfer/audio focus/history against the shared Asterisk on
 127.0.0.1:5060; without `DRINGG_IT_SERVER` they return early and report `ok`: a skip, not a pass):
@@ -162,30 +172,32 @@ The layout test is the safety net: a new struct member (also one that hides in t
 Never hard-code a struct size or offset in Rust: use `size_of`/`offset_of!`; the C compiler's numbers come from the real
 header at build time.
 
-## UNVERIFIED on Windows
+## Windows
 
-Nothing of the Windows path has been built or run; the core has no Windows build yet. Written from the core's CMake and
-PJSIP's Windows needs:
+VERIFIED on Windows 11 x64 (BUILD-020): `cargo test --locked` in `bindings/rust` passes (dringg-sys header/layout
+tests with MSVC's numbers, the `dringg` unit, engine and storage tests with null audio; the live tests return early
+without `DRINGG_IT_SERVER`, a skip).
 
-* `build.rs` links `DringgCore.lib` (static, MSVC naming) found as above and the Win32 libraries `ws2_32 mswsock iphlpapi
-  ole32 oleaut32 uuid winmm dsound dxguid crypt32 bcrypt advapi32 user32 gdi32 rpcrt4 secur32`. Missing or extra ones are
-  to be found by the first link error; add with `DRINGG_CORE_EXTRA_LIBS`.
-* The archive is assumed to contain dringg_core, PJSIP and the codecs it was built with. `sqlite3` (the core links the
-  *system* SQLite, Windows has none), OpenSSL (`libssl`, `libcrypto`) and `opus` must come from the archive or from
-  `DRINGG_CORE_EXTRA_LIB_DIRS` + `DRINGG_CORE_EXTRA_LIBS`.
-* Rust must link the same C runtime the archive was built with (`/MD` vs `/MT`: `-C target-feature=+crt-static` for `/MT`).
-  MSVC links its C++ runtime itself (no `c++`/`stdc++`); MinGW would need `DRINGG_CORE_EXTRA_LIBS="stdc++"`.
-* The layout probe needs `cl.exe` on PATH (a developer prompt) or `CC`; the header scan (members, constants, functions)
-  runs without it. Without a compiler, set `DRINGG_SYS_ALLOW_NO_LAYOUT=1` knowingly.
-* `__cdecl` (`DG_CALL`) equals Rust's `extern "C"` on x86/x86_64 Windows; `DG_API` is empty for the static library
-  (`DRINGG_USE_SHARED` is not used).
-* **TLS is not implemented by the core on Windows:** `enable_tls` with `TlsTrustMode::System` fails with `InvalidState`;
-  use `TlsTrustMode::FileOnly` + `tls_ca_file`.
-* **No DNS server discovery on Windows:** pass `EngineConfig::dns_servers` (from the adapter configuration) or PJSIP falls
-  back to a blocking `getaddrinfo()` on the engine thread and does not use SRV records.
-* Audio device enumeration/selection names (`driver` strings), WMME/DirectSound behaviour, and `handle_network_change`
-  wiring (e.g. `NotifyIpInterfaceChange`) are untested; `db_path` mode 0600 does not apply (ACLs).
-* The `cli` example, `cargo test` (null audio) and the live tests are the intended Windows smoke tests.
+* The archive: `scripts/build-core-windows.ps1` (`pnpm build:core:windows`) writes ONE static
+  `build/desktop/core-windows-x64/DringgCore.lib` (and a copy in `build/rust-binding/core-windows-x64/`) with
+  dringg_core, PJSIP, OpenSSL, Opus and the SQLite amalgamation, all `/MD` (Rust's default msvc CRT; no
+  `+crt-static`), no separate PDBs, no auto-link directives for OpenSSL/Opus (see ADR 0001). About 47 MB.
+* `build.rs` links the Win32 import libraries the archive's imports resolve to (measured with dumpbin, not guessed):
+  `ws2_32 winmm ole32 crypt32 advapi32 user32 kernel32 uuid`. The C/C++ runtimes come from the archive's own
+  `/DEFAULTLIB` directives (MSVCRT, msvcprt).
+* The layout probe compiles with `cl.exe`: from PATH in a developer prompt (or `CC`), otherwise build.rs finds Visual
+  Studio with vswhere and runs `cl` inside `VsDevCmd.bat`. (MSVC's stdout is text mode: the probe output is read with
+  CRLF normalised.)
+* `__cdecl` (`DG_CALL`) equals Rust's `extern "C"` on x86_64 Windows; `DG_API` is empty for the static library.
+* **TLS: no OS trust store on Windows (by design for now):** `enable_tls` with `TlsTrustMode::System` fails with
+  `InvalidState`; use `TlsTrustMode::FileOnly` + `tls_ca_file`. An unusable `tls_ca_file` is `InvalidArg` on every
+  platform.
+* **No DNS server discovery on Windows (by design):** pass `EngineConfig::dns_servers` (the desktop app takes them from
+  the adapter configuration) or PJSIP falls back to a blocking `getaddrinfo()` and does not use SRV records.
+* Storage: no mode bits on Windows: the database inherits its directory's ACL (keep it under `%LOCALAPPDATA%`); one
+  engine per database file is enforced with `LockFileEx`.
+* Audio: PJSIP's WMME backend (2.17's WASAPI backend is UWP-only). UNVERIFIED at run time on Windows: device names /
+  `driver` strings, opening a real device, `handle_network_change` against real adapter changes, the live tests.
 
 ## Differences from the trial binding (defects fixed)
 

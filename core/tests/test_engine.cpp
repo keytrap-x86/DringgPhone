@@ -112,7 +112,7 @@ TEST_CASE("newer (larger) struct_size is tolerated") {
 
 TEST_CASE("tls transport, user agent and network change") {
     dg_engine_config c = dgtest::base_config();
-    c.enable_tls = 1;
+    dgtest::enable_tls(c);
     c.user_agent = "DringgPhone-test/1";
     dg_engine* engine = nullptr;
     REQUIRE(dg_engine_create(&c, &engine) == DG_OK);

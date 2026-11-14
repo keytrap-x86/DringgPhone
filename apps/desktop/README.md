@@ -38,8 +38,10 @@ cargo clippy --offline --all-targets -- -D warnings
 cargo build --offline --release                        # build/desktop/release/dringg-desktop
 ```
 
-**Core library.** `dringg` links one archive `libDringgCore.a`. `.cargo/config.toml` points `DRINGG_CORE_LIB_DIR` at
-`build/desktop/core-macos-aarch64` (an already set variable wins). On macOS it was built like
+**Core library.** `dringg` links one archive (`libDringgCore.a`; `DringgCore.lib` with MSVC). `.cargo/config.toml` sets
+`DRINGG_CORE_LIB_ROOT=build/desktop`, and the binding's build script takes `core-<os>-<arch>` below it for the target
+being built: `core-macos-aarch64`, `core-linux-x86_64` / `core-linux-aarch64`, `core-windows-x64` (an already set
+`DRINGG_CORE_LIB_DIR` or `DRINGG_CORE_LIB_ROOT` wins). **Windows**: `pnpm build:core:windows` (see "Windows" below). On macOS it was built like
 `scripts/build-core-apple.sh` but only into `build/desktop/`: `cmake -S . -B build/desktop/core-build
 -DCMAKE_BUILD_TYPE=Release -DDRINGG_BUILD_TESTS=OFF -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0`,
 `cmake --build build/desktop/core-build --target dringg_core`, then `libtool -static` of `libdringg_core.a`,

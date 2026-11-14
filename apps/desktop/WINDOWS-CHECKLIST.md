@@ -1,9 +1,9 @@
-# First Windows session — checklist (GPUI-002 / GPUI-003 gates + GPUI-006d OS integrations)
+# Windows session — checklist (GPUI-002 / GPUI-003 gates + GPUI-006d OS integrations)
 
-Nothing of the desktop app has ever been built or run on Windows. The Windows code of `dringg-app-platform` was only
-TYPE-CHECKED (`cargo check`/`clippy --target x86_64-pc-windows-msvc`) from macOS. The UI crate (GPUI) could NOT be
-type-checked for Windows from macOS (GPUI's build script needs `llvm-rc`/the Windows SDK), so its two `cfg(windows)`
-lines in `src/os/mod.rs` (`set_app_identity`, choosing the GPUI notifier) are compiled for the first time here.
+**Build: VERIFIED (BUILD-020, 2026-11-14, Windows 11 x64 26100, VS 2022 17.14 / MSVC 14.44, Rust 1.100).** The
+dependencies, the core (+ its unit tests), `DringgCore.lib`, the Rust binding (+ tests) and the desktop app (release
+build + workspace tests) were built on a real Windows machine over SSH, i.e. without an interactive desktop. Everything
+that needs a visible desktop, a user, hardware or the network below (steps 4-11) is still to be checked by the owner.
 
 Work top to bottom. For every step: copy the command output (or a short note) into the report; "expected" is what the
 code should do — anything else is a finding, not a failure of the checklist. Use a dev identity everywhere
@@ -16,34 +16,35 @@ winver; [Environment]::OSVersion; $env:PROCESSOR_ARCHITECTURE
 Get-CimInstance Win32_VideoController | Select Name, DriverVersion
 ```
 
-## 1. Toolchain
+## 1. Toolchain (what the build needs; nothing else is installed)
 
-1. Visual Studio 2022 Build Tools: "Desktop development with C++" (MSVC v143, **Windows 11 SDK** — includes `fxc.exe`
-   and `rc.exe`), plus CMake and Ninja (VS installer component or `winget install Kitware.CMake Ninja-build.Ninja`).
-2. Rust: `winget install Rustlang.Rustup`, then `rustup default stable-x86_64-pc-windows-msvc`. Report `rustc --version`.
-3. Open an **x64 Native Tools Command Prompt for VS 2022** (so `cl.exe`, `fxc.exe`, `rc.exe` are on `PATH`) for all
-   following steps. If GPUI's build cannot find fxc: `set GPUI_FXC_PATH=<SDK>\bin\<version>\x64\fxc.exe`.
+1. Visual Studio 2022 or Build Tools 2022 with **Desktop development with C++** (MSVC v143 x64, a Windows 10/11 SDK
+   — it has `fxc.exe` for GPUI's shaders and `rc.exe`; VS's bundled CMake and Ninja are used).
+2. Rust stable `x86_64-pc-windows-msvc` (`rustc --version`), Node ≥ 18 + pnpm, Git.
+3. Nothing has to be put on `PATH` and no special prompt is needed: the `pnpm` tasks and the PowerShell scripts locate
+   Visual Studio with `vswhere` and run inside its `VsDevCmd.bat` environment (x64) for that process only. A Developer
+   prompt works as well. Two portable build tools are downloaded once into `.deps\tools` (git-ignored, checksum-pinned
+   in `scripts/build-deps-windows.ps1`): Strawberry Perl (~290 MB zip, OpenSSL's Configure) and NASM (OpenSSL assembly).
 
-## 2. Core library with MSVC
-
-Follow `bindings/rust/README.md` → "UNVERIFIED on Windows" (static `DringgCore.lib` with dringg_core + PJSIP + codecs,
-SQLite/OpenSSL/opus, `/MD` vs `/MT`, the Win32 system libraries). Report every step that differed. Then:
+## 2. Dependencies, core and the core library (from a plain terminal in the repository)
 
 ```bat
-set DRINGG_CORE_LIB_DIR=<folder with DringgCore.lib>
-cd bindings\rust && cargo test        & rem binding + layout probe (needs cl.exe)
+pnpm build:core:windows     & rem 1st run ~20 min: OpenSSL/Opus/SQLite/PJSIP -> third_party\install\windows-x64,
+                            & rem core (Release, /MD) -> build\desktop\core-windows-x64\DringgCore.lib (~47 MB)
+pnpm test:core              & rem core unit tests (windows-dev preset): expected 231/231 ctest tests pass
+pnpm test:rust              & rem binding: header/layout checks with MSVC, engine + storage tests (null audio)
 ```
 
-Expected: binding tests pass. Missing libraries: add with `DRINGG_CORE_EXTRA_LIBS`, report which.
+`pnpm build:deps:windows -- --clean` rebuilds the dependencies from scratch. On Windows the core tests that need SIPp,
+the live SIP server, `fork()` or the openssl command line through a POSIX shell are SKIPPED with their reason printed
+(run `build\windows-dev\core\tests\dringg_core_tests.exe -tce=*live*` to see the MESSAGE lines); everything else runs.
 
 ## 3. Build and test the app
 
 ```bat
-cd apps\desktop
-cargo build --locked                         & rem report time and errors verbatim
-cargo test --locked --workspace -j 1         & rem expected: all pass (core, engine, platform, UI headless)
-cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo build --locked --release
+pnpm test:desktop           & rem cargo test --workspace + clippy -D warnings, in apps\desktop
+pnpm build:desktop          & rem release build: build\desktop\release\dringg-desktop.exe
+pnpm dev:desktop -- --null-audio --trace   & rem debug build + run with the development app id
 ```
 
 Report: the test summary lines; `dringg-desktop.exe` size. The two-process single-instance test

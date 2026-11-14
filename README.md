@@ -39,6 +39,21 @@ presets (the latter with LeakSanitizer) inside an Ubuntu 24.04 container:
 
 The container's `build/` and `.deps/` are Docker volumes, so host build dirs stay untouched.
 
+## Build the core (Windows, MSVC x64)
+
+Prerequisites: Visual Studio 2022 or Build Tools 2022 with "Desktop development with C++" (MSVC v143 x64 and a
+Windows SDK; VS's bundled CMake and Ninja are used), Node + pnpm, and Rust `x86_64-pc-windows-msvc` for the desktop
+app. From a plain terminal (the tasks enter the Visual Studio environment themselves, for their own process only):
+
+```bat
+pnpm build:core:windows   & rem pinned OpenSSL, Opus, SQLite, PJSIP + the core -> build\desktop\core-windows-x64\DringgCore.lib
+pnpm test:core            & rem core unit tests (CMake preset windows-dev)
+pnpm dev:desktop          & rem the desktop app (debug, development app id)
+```
+
+The dependency build (`scripts/build-deps-windows.ps1`) fetches checksum-verified pinned sources and two portable
+build tools (Strawberry Perl, NASM) into the git-ignored `.deps/`; nothing is installed system-wide. Details: ADR 0001.
+
 ## Everyday commands (pnpm)
 
 `package.json` is only a task runner (no JavaScript dependencies); each script calls `scripts/run.mjs`,
@@ -51,17 +66,21 @@ a Node script that works on macOS, Linux and Windows. Tasks that do not exist on
 | `pnpm test:desktop`, `pnpm test:rust` | Desktop workspace tests + lint; Rust binding tests | all |
 | `pnpm dev:macos` | Build and open a development copy of the macOS app (own bundle id and data) | macOS |
 | `pnpm build:macos` / `pnpm open:macos` | Bundle the macOS app into `build/macos-app` / open it | macOS |
-| `pnpm build:core`, `pnpm test:core`, `pnpm test:core:all` | Core build; unit + live tests (dev, or dev/asan/tsan) | macOS, Linux |
+| `pnpm build:core`, `pnpm test:core` | Core build and tests: unit + live tests (`dev` preset) on macOS/Linux; unit tests (`windows-dev` preset) on Windows | all |
+| `pnpm test:core:all` | Core tests under dev, asan and tsan | macOS, Linux |
 | `pnpm build:deps:apple [--clean] [slice]` | Build pinned OpenSSL, Opus and PJSIP as static libs for macOS 14, iOS 16 device and iOS simulator (`third_party/install/<slice>/`) | macOS |
+| `pnpm build:deps:windows [--clean]` | Build pinned OpenSSL, Opus, SQLite and PJSIP with MSVC x64 (`/MD`) into `third_party/install/windows-x64/` | Windows |
+| `pnpm build:core:windows` | Dependencies (if needed), the core (Release) and ONE static `build/desktop/core-windows-x64/DringgCore.lib` for the desktop app and the Rust binding | Windows |
 | `pnpm build:core:apps` | Repackage the core after core changes: one `DringgCore.xcframework` (macOS, iOS device, iOS simulator) for the Apple apps, plus the macOS static lib for the desktop app; builds the deps first if needed | macOS |
 | `pnpm test:swift:ios` | DringgKit XCTest suite on the iOS simulator (`DRINGG_IT_PASSWORD_1002` set: live echo-call tests too) | macOS |
 | `pnpm test:integration`, `pnpm test:linux` | End-to-end suite against the SIP test server; Linux container build | macOS, Linux |
 | `pnpm server:up` / `pnpm server:down` | Start / stop the Asterisk test server (Docker) | macOS, Linux |
-| `pnpm deps` | Build the pinned PJSIP | macOS, Linux |
+| `pnpm deps` | Build the pinned PJSIP (Windows: = `build:deps:windows`) | all |
 | `pnpm build`, `pnpm test` | Everything the current host can build / test | all |
 
-On Windows the desktop tasks need the core built with MSVC first: see `apps/desktop/WINDOWS-CHECKLIST.md`
-(not yet verified on a Windows machine).
+On Windows the desktop and Rust tasks need `pnpm build:core:windows` first; they set up the MSVC environment
+themselves when `cl.exe` is not on `PATH`. What is verified on Windows and what still needs a person at the machine:
+`apps/desktop/README.md` ("Windows") and `apps/desktop/WINDOWS-CHECKLIST.md`.
 
 ## License
 

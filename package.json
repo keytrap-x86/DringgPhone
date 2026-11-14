@@ -9,6 +9,8 @@
     "build:core": "node scripts/run.mjs build:core",
     "build:deps:apple": "node scripts/run.mjs build:deps:apple",
     "build:core:apps": "node scripts/run.mjs build:core:apps",
+    "build:deps:windows": "node scripts/run.mjs build:deps:windows",
+    "build:core:windows": "node scripts/run.mjs build:core:windows",
     "build:macos": "node scripts/run.mjs build:macos",
     "build:desktop": "node scripts/run.mjs build:desktop",
     "dev:macos": "node scripts/run.mjs dev:macos",

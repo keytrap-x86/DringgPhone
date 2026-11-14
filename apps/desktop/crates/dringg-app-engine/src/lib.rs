@@ -367,7 +367,9 @@ mod tests {
         let make = |c: &dringg::EngineConfig| if c.db_path.is_some() { Err(err(dringg::ErrorCode::Storage, "file is not a database")) } else { Ok(((), channel().1)) };
         let (_, _, tls, p) = create_with_fallbacks(&opts().engine_config(), &make).unwrap();
         assert_eq!(tls, TlsStatus::Available);
-        assert_eq!(p, PersistenceStatus::Unavailable { path: "/base/DringgPhoneDesktop.dev/dringg.sqlite".into(), reason: "file is not a database".into() });
+        // The path text uses the platform's separator ("/base\DringgPhoneDesktop.dev\dringg.sqlite" on Windows).
+        let path = Path::new("/base").join("DringgPhoneDesktop.dev").join("dringg.sqlite").display().to_string();
+        assert_eq!(p, PersistenceStatus::Unavailable { path, reason: "file is not a database".into() });
     }
 
     #[test]

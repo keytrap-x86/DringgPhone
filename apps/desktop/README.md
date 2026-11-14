@@ -65,8 +65,8 @@ done
 ```
 
 `dringg-app-ui` cannot be cross-checked from macOS: GPUI's build script needs `llvm-rc` (Windows) and
-`wayland-backend` a target C compiler (Linux). Its Windows-only lines (2, in `src/os/mod.rs`) are therefore not
-type-checked; on Linux it is built in the container.
+`wayland-backend` a target C compiler (Linux). It is built natively instead: on Windows (BUILD-020, see "Windows";
+its Windows-only lines in `src/os/mod.rs` compile and pass clippy) and on Linux in the container.
 
 | Setting | Effect |
 |---|---|
@@ -119,21 +119,22 @@ form with the core rules, delete with confirmation, Escape closes), Audio (micro
 
 Status legend: **RUN-macOS** executed on the macOS dev machine; **RUN-container** executed in the Ubuntu 24.04
 container (no desktop; fake D-Bus services where noted); **TYPE-CHECKED** `cargo check` + `clippy -D warnings` for that
-target passed; **UNVERIFIED** never executed there. The Windows checklist for the first real session is
+target passed; **BUILT-Windows** compiled, clippy-clean and unit-tested natively on Windows 11 (BUILD-020, over SSH:
+no interactive desktop, so nothing visible ran); **UNVERIFIED** never executed there. The Windows checklist for the first real session is
 [`WINDOWS-CHECKLIST.md`](WINDOWS-CHECKLIST.md).
 
 | Feature | What | Windows | Linux | macOS (dev) |
 |---|---|---|---|---|
-| Single instance | Win: named mutex + pipe, `AllowSetForegroundWindow`; Linux/macOS: Unix socket 0600 (`$XDG_RUNTIME_DIR`, else data dir), stale-socket takeover; protocol bounded + strict | TYPE-CHECKED, UNVERIFIED | RUN-container (tests incl. two processes; the real binary twice) | RUN-macOS (tests incl. two processes) |
+| Single instance | Win: named mutex + pipe, `AllowSetForegroundWindow`; Linux/macOS: Unix socket 0600 (`$XDG_RUNTIME_DIR`, else data dir), stale-socket takeover; protocol bounded + strict | BUILT-Windows, UNVERIFIED at run time | RUN-container (tests incl. two processes; the real binary twice) | RUN-macOS (tests incl. two processes) |
 | Call links `sip:`/`sips:`/`tel:` | parsed (hostile table), PRE-FILL the dial field, focus; never dial | parsing RUN (pure); arrival UNVERIFIED | RUN-container (real binary: forwarded `tel:` link) | RUN-macOS (headless UI tests) |
-| Call-link registration | only from Settings ▸ General; Win: HKCU Classes ProgID + scheme keys + Capabilities/RegisteredApplications, status from `UserChoice`; Linux: `.desktop` `MimeType` + `mimeapps.list` defaults | content RUN (unit), writes TYPE-CHECKED/UNVERIFIED | RUN-container (temp XDG dirs) | not offered |
-| Start at login | Win: HKCU `Run` value (+ Task Manager flag read); Linux: XDG autostart file; `--start-in-tray` | content RUN, writes TYPE-CHECKED/UNVERIFIED | RUN-container (temp XDG dirs) | not offered |
-| Tray + close-to-tray | tray-icon (Win/macOS), ksni (Linux); status glyphs drawn in code; menu from `presentation::menu_bar`; close = window CLOSED, reopen from tray; Quit with live calls asks | TYPE-CHECKED, UNVERIFIED | RUN-container against a fake StatusNotifierWatcher (register, ToolTip, Activate, dbusmenu layout, NeedsAttention); no-host → disabled row with reason | TYPE-CHECKED; NOT RUN (would show an item in the owner's menu bar); UI logic RUN-macOS with a fake tray |
-| Notifications | core `CallNotifier` on a worker thread, suppressed while the main window is focused; Linux notify-rust with Answer/Decline/default + close; Windows GPUI `SystemNotification` (toast, running process only) | UI-crate path NOT type-checked (GPUI); UNVERIFIED | RUN-container against a fake `org.freedesktop.Notifications` | none (owner's notification centre untouched); routing RUN-macOS with a recorder |
-| Network change | Win: `NotifyIpInterfaceChange`/`NotifyUnicastIpAddressChange` + `GetAdaptersAddresses`; Linux: sysfs/procfs polling 3 s; macOS: coarse route probe 5 s → core `NetworkCoordinator` | TYPE-CHECKED, UNVERIFIED | RUN-container (dummy interface up/down) | probe RUN-macOS (unit) |
-| Wake from sleep | Win: `PowerRegisterSuspendResumeNotification`; Linux/macOS: wall-clock vs monotonic jump | TYPE-CHECKED, UNVERIFIED | decision RUN; real suspend UNVERIFIED | decision RUN; real sleep UNVERIFIED |
-| DNS servers (engine) | Win: adapters' DNS servers, ≤4, filtered (no `fec0::/10`, link-local, unspecified); NOT refreshed at runtime (core gap, logged) | TYPE-CHECKED, UNVERIFIED | n/a (core reads resolv.conf) | n/a |
-| Audio hot-plug | polling `refresh_audio_devices` every 3 s ONLY while the Audio pane is open or a call is live (no `IMMNotificationClient` COM object) | TYPE-CHECKED, UNVERIFIED | RUN (unit) | RUN (unit) |
+| Call-link registration | only from Settings ▸ General; Win: HKCU Classes ProgID + scheme keys + Capabilities/RegisteredApplications, status from `UserChoice`; Linux: `.desktop` `MimeType` + `mimeapps.list` defaults | content RUN (unit, also on Windows), writes UNVERIFIED | RUN-container (temp XDG dirs) | not offered |
+| Start at login | Win: HKCU `Run` value (+ Task Manager flag read); Linux: XDG autostart file; `--start-in-tray` | content RUN (also on Windows), writes UNVERIFIED | RUN-container (temp XDG dirs) | not offered |
+| Tray + close-to-tray | tray-icon (Win/macOS), ksni (Linux); status glyphs drawn in code; menu from `presentation::menu_bar`; close = window CLOSED, reopen from tray; Quit with live calls asks | BUILT-Windows, UNVERIFIED at run time | RUN-container against a fake StatusNotifierWatcher (register, ToolTip, Activate, dbusmenu layout, NeedsAttention); no-host → disabled row with reason | TYPE-CHECKED; NOT RUN (would show an item in the owner's menu bar); UI logic RUN-macOS with a fake tray |
+| Notifications | core `CallNotifier` on a worker thread, suppressed while the main window is focused; Linux notify-rust with Answer/Decline/default + close; Windows GPUI `SystemNotification` (toast, running process only) | BUILT-Windows (GPUI toast path compiles); UNVERIFIED at run time | RUN-container against a fake `org.freedesktop.Notifications` | none (owner's notification centre untouched); routing RUN-macOS with a recorder |
+| Network change | Win: `NotifyIpInterfaceChange`/`NotifyUnicastIpAddressChange` + `GetAdaptersAddresses`; Linux: sysfs/procfs polling 3 s; macOS: coarse route probe 5 s → core `NetworkCoordinator` | BUILT-Windows, UNVERIFIED at run time | RUN-container (dummy interface up/down) | probe RUN-macOS (unit) |
+| Wake from sleep | Win: `PowerRegisterSuspendResumeNotification`; Linux/macOS: wall-clock vs monotonic jump | BUILT-Windows, UNVERIFIED at run time | decision RUN; real suspend UNVERIFIED | decision RUN; real sleep UNVERIFIED |
+| DNS servers (engine) | Win: adapters' DNS servers, ≤4, filtered (no `fec0::/10`, link-local, unspecified); NOT refreshed at runtime (core gap, logged) | BUILT-Windows, UNVERIFIED at run time | n/a (core reads resolv.conf) | n/a |
+| Audio hot-plug | polling `refresh_audio_devices` every 3 s ONLY while the Audio pane is open or a call is live (no `IMMNotificationClient` COM object) | BUILT-Windows, UNVERIFIED at run time | RUN (unit) | RUN (unit) |
 | Microphone access | Win: ConsentStore registry (HKLM + HKCU + NonPackaged) → notice + `ms-settings:privacy-microphone`; Linux: nothing to probe | decision RUN, read UNVERIFIED | n/a | n/a |
 
 ### Dependencies added (owner-approved, GPUI-006d)
@@ -236,18 +237,39 @@ needs a running secret service such as gnome-keyring or KWallet), real audio (AL
 packaging.
 
 
-## Windows (UNVERIFIED: nothing was built or run on Windows)
+## Windows
 
-- MSVC toolchain + Windows SDK including **`fxc.exe`** (GPUI's DirectX shaders, `GPUI_FXC_PATH`), CMake; stable Rust msvc.
-- The core built with MSVC into `DringgCore.lib` (`DRINGG_CORE_LIB_DIR`), see `bindings/rust/README.md` "UNVERIFIED on Windows".
-- **DNS servers**: the core cannot discover them on Windows; `dringg_app_engine::dns` now passes the adapters' servers
-  (`dringg_app_platform::dns`, `GetAdaptersAddresses`, TYPE-CHECKED only). Known gap: an explicit list is never
-  refreshed by the core; a change is logged and needs a restart.
-- **TLS**: the core has no Windows system trust store yet: `TlsTrustMode::System` fails, the app then runs without TLS and
+**VERIFIED-built (BUILD-020, Windows 11 x64 26100, VS 2022 17.14 / MSVC 14.44, Rust 1.100, over SSH):**
+
+```bat
+pnpm build:core:windows     & rem pinned deps + core -> build\desktop\core-windows-x64\DringgCore.lib
+pnpm build:desktop          & rem cargo build --release: build\desktop\release\dringg-desktop.exe (~36 MB)
+pnpm test:desktop           & rem cargo test --workspace (incl. the headless GPUI UI tests) + clippy -D warnings
+pnpm dev:desktop            & rem debug build + run, development app id
+```
+
+The tasks enter the Visual Studio x64 environment themselves (vswhere + `VsDevCmd.bat`, this process only), which also
+puts `fxc.exe` (GPUI's release shader compiler) on `PATH`; no Developer prompt and no `GPUI_FXC_PATH` are needed.
+
+| What | Status on Windows |
+|---|---|
+| Core, dependencies, `DringgCore.lib`, Rust binding | VERIFIED: built; core unit tests 231/231 ctest tests, binding tests pass (null audio) |
+| App release build, workspace tests (core 236, engine 11 + 2, platform 38, UI 8 + 37 headless GPUI tests), clippy | VERIFIED |
+| Starting the app | Over SSH the window station is not interactive: GPUI starts headless and `dringg-desktop.exe --null-audio --no-os-integration --exit-after 5` exits 1 with "the main window could not be opened: cannot open windows while headless". UNVERIFIED on a real desktop (`WINDOWS-CHECKLIST.md` step 4) |
+| Rendering, Remote Desktop, no-GPU (WARP), accessibility (Narrator/NVDA), high contrast, text scaling | UNVERIFIED (checklist steps 4-5) |
+| Single instance (named mutex + pipe), call links, URL-handler registration, autostart, tray, toasts | built; UNVERIFIED at run time (checklist steps 6-9) |
+| Network change / wake / adapter DNS servers | built; UNVERIFIED at run time (checklist step 10) |
+| Audio | PJSIP's WMME backend (2.17's WASAPI backend is UWP-only); device list, hot-plug polling and microphone-privacy probe UNVERIFIED at run time (checklist step 11) |
+
+- **DNS servers**: the core does not discover them on Windows (by design); `dringg_app_engine::dns` passes the adapters'
+  servers (`dringg_app_platform::dns`, `GetAdaptersAddresses`). Known gap: an explicit list is never refreshed by the
+  core; a change is logged and needs a restart.
+- **TLS**: the core has no Windows system trust store: `TlsTrustMode::System` fails, the app then runs without TLS and
   shows the reason (needs `FileOnly` + a CA file until the core loads the Windows store).
-- The database exclusive lock is not enforced on Windows; single instance (named mutex + pipe, UNVERIFIED) now prevents
-  a second process per identity and user session.
-- Data under `%LOCALAPPDATA%`, preferences under `%APPDATA%` (0600 does not apply: ACLs), credentials in Credential Manager.
+- **Database**: one engine per database file is enforced with `LockFileEx`; the file inherits the ACL of
+  `%LOCALAPPDATA%\<identity folder>` (no mode bits on Windows). Single instance additionally prevents a second process per
+  identity and user session.
+- Data under `%LOCALAPPDATA%`, preferences under `%APPDATA%`, credentials in Credential Manager.
 
 ## Direct third-party crates (all approved)
 

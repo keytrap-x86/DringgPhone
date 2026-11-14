@@ -52,9 +52,10 @@ Report: the test summary lines; `dringg-desktop.exe` size. The two-process singl
 
 ## 4. Gate GPUI-002 — it runs
 
-Use a throwaway data folder: `set DRINGG_APP_ID=org.dringg.phone.desktop.dev` and `set DRINGG_DATA_DIR=%TEMP%\dringg-dev`.
+Run these from the interactive desktop session (or RDP): from an SSH session GPUI starts headless and the app exits 1 with
+"the main window could not be opened: cannot open windows while headless" (BUILD-020). Use a throwaway data folder: `set DRINGG_APP_ID=org.dringg.phone.desktop.dev` and `set DRINGG_DATA_DIR=%TEMP%\dringg-dev`.
 
-1. `target\release\dringg-desktop.exe --null-audio --no-os-integration --exit-after 10 --trace` — expected: the window
+1. `build\desktop\release\dringg-desktop.exe --null-audio --no-os-integration --exit-after 10 --trace` — expected: the window
    "Dringg Phone" opens, renders, exits 0 after 10 s. Report the log lines and whether the window looked right.
 2. Idle cost: start without `--exit-after`, leave it 2 minutes; report CPU % (Task Manager) with the window visible,
    minimised, and — after step 7 — closed to the tray.

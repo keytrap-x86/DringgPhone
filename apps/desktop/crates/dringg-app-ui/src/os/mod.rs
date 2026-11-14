@@ -346,6 +346,19 @@ fn state_changed(state: AppState, cx: &mut App) {
     }
     let os = cx.global_mut::<OsIntegration>();
     os.notifications.state_changed(&os.last_state, &state);
+    // An incoming call brings the main window in front of everything and keeps it there while it rings; deferred
+    // because this may run inside a window update.
+    match dringg_app_core::presentation::app_status::incoming_attention(&os.last_state, &state) {
+        dringg_app_core::presentation::app_status::IncomingAttention::Raise => cx.defer(|cx| {
+            app::show_main_window(cx);
+            let _ = dringg_app_platform::foreground::raise(app::MAIN_WINDOW_TITLE, true);
+        }),
+        dringg_app_core::presentation::app_status::IncomingAttention::Release => {
+            cx.defer(|_| dringg_app_platform::foreground::release(app::MAIN_WINDOW_TITLE))
+        }
+        dringg_app_core::presentation::app_status::IncomingAttention::Unchanged => {}
+    }
+    let os = cx.global_mut::<OsIntegration>();
     if let Some(t) = os.tray.as_mut() {
         t.update(&tray_view(&state));
     }

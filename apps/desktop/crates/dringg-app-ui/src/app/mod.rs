@@ -164,13 +164,16 @@ pub fn open_main_window(cx: &mut App) -> Result<(AnyWindowHandle, Entity<MainWin
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::centered(gpui_kit::size(px(w), px(h)), cx)),
         window_min_size: Some(gpui_kit::size(px(mw), px(mh))),
-        titlebar: Some(TitlebarOptions { title: Some("Dringg Phone".into()), ..Default::default() }),
+        titlebar: Some(TitlebarOptions { title: Some(MAIN_WINDOW_TITLE.into()), ..Default::default() }),
         ..Default::default()
     };
     let (handle, view) = gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| MainWindow::new(window, cx)))?;
     cx.global_mut::<DringgApp>().main_window = Some((handle, view.downgrade()));
     Ok((handle, view))
 }
+
+/// Title of the main window; the Windows foreground helper finds the window by it.
+pub const MAIN_WINDOW_TITLE: &str = "Dringg Phone";
 
 /// Brings the main window to the front, or opens it again (after close-to-tray or a start in the tray).
 pub fn show_main_window(cx: &mut App) {

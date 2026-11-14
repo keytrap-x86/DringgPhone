@@ -78,6 +78,27 @@ pub struct IncomingBanner {
     pub announcement: String,
 }
 
+/// What the window should do about incoming calls after a state change: come to the front when a new call starts
+/// ringing (also a second one while the first still rings), stop insisting once nothing rings any more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IncomingAttention {
+    Raise,
+    Release,
+    Unchanged,
+}
+
+pub fn incoming_attention(old: &AppState, new: &AppState) -> IncomingAttention {
+    let ringing = |s: &AppState| -> Vec<_> { s.live_calls().into_iter().filter(|c| c.state == CallState::Incoming).map(|c| c.id).collect() };
+    let (before, after) = (ringing(old), ringing(new));
+    if after.iter().any(|id| !before.contains(id)) {
+        IncomingAttention::Raise
+    } else if after.is_empty() && !before.is_empty() {
+        IncomingAttention::Release
+    } else {
+        IncomingAttention::Unchanged
+    }
+}
+
 pub fn incoming_banner(s: &AppState) -> Option<IncomingBanner> {
     let c = s.live_calls().into_iter().find(|c| c.state == CallState::Incoming)?;
     let caller = caller_name_from_uri(&c.remote_uri);
@@ -139,6 +160,37 @@ mod tests {
         let st = account_statuses(&rig.store.state());
         assert_eq!(st[0].pill.text, "Registered");
         assert!(st[0].notice.is_none() && st[0].enabled);
+    }
+
+    #[test]
+    fn incoming_attention_raises_per_new_ringing_call_and_releases_when_none_rings() {
+        use IncomingAttention::*;
+        let rig = Rig::new();
+        let ended = |call: i32| Event::CallState {
+            call: CallId(call),
+            account: AccountId(1),
+            state: CallState::Ended,
+            direction: CallDirection::Incoming,
+            remote_uri: "sip:a@x".into(),
+            sip_status: 487,
+            reason: String::new(),
+        };
+        let s0 = rig.store.state();
+        assert_eq!(incoming_attention(&s0, &s0), Unchanged);
+        rig.send(incoming(1, "sip:a@x"));
+        let s1 = rig.store.state();
+        assert_eq!(incoming_attention(&s0, &s1), Raise);
+        assert_eq!(incoming_attention(&s1, &s1), Unchanged, "still ringing: no repeated raise");
+        rig.send(incoming(2, "sip:b@x"));
+        let s2 = rig.store.state();
+        assert_eq!(incoming_attention(&s1, &s2), Raise, "a second ringing call raises again");
+        rig.send(ended(1));
+        let s3 = rig.store.state();
+        assert_eq!(incoming_attention(&s2, &s3), Unchanged, "one still rings");
+        rig.send(ended(2));
+        let s4 = rig.store.state();
+        assert_eq!(incoming_attention(&s3, &s4), Release);
+        assert_eq!(incoming_attention(&s4, &s4), Unchanged);
     }
 
     #[test]

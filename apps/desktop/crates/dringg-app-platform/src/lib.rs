@@ -19,6 +19,7 @@ pub mod audio;
 pub mod autostart;
 pub mod desktop_entry;
 pub mod dns;
+pub mod foreground;
 pub mod fsutil;
 pub mod instance;
 pub mod links;

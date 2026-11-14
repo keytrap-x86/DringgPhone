@@ -281,7 +281,7 @@ impl Render for DialView {
             col = col.child(caption(format!("Calling from {t}"), cx));
         }
 
-        let field = Input::new(&self.input).id("dial-field").aria_label("Number or SIP address").appearance(false).bordered(false).h(px(52.)).text_size(px(typography::HEADING.size + 2.0));
+        let field = Input::new(&self.input).id("dial-field").aria_label("Number or SIP address").appearance(false).bordered(false).with_size(gpui_kit::component::Size::Large);
         let back = Button::new("dial-backspace")
             .icon(IconName::Delete)
             .ghost()
@@ -294,8 +294,9 @@ impl Render for DialView {
                 .flex_row()
                 .gap(px(space::S1))
                 .items_center()
-                .pl(px(space::S3))
-                .pr(px(space::S1))
+                .h(px(52.))
+                .pl(px(space::S2))
+                .pr(px(space::S2))
                 .rounded(px(dringg_app_core::design::radius::LG))
                 .bg(tokens(color::SURFACE, cx))
                 .border_1()
@@ -351,7 +352,7 @@ impl Render for DialView {
             .on_click(cx.listener(|this, _, window, cx| this.call(window, cx)));
         col = col.child(div().flex().flex_row().justify_center().pt(px(space::S2)).child(probed("call", call, window, cx)));
         if let Some(r) = reason {
-            col = col.child(widgets::status_line("call-disabled-reason", r.clone(), caption(r, cx)));
+            col = col.child(div().flex().flex_row().justify_center().child(widgets::status_line("call-disabled-reason", r.clone(), caption(r, cx))));
         }
         col.bg(cx.theme().background).into_any_element()
     }

@@ -17,7 +17,7 @@ gpui_kit::assets::icon_assets!(
     [
         Phone, PhoneOff, PhoneIncoming, PhoneOutgoing, PhoneForwarded, PhoneCall, CircleCheck, TriangleAlert,
         CircleQuestionMark, WifiOff, Pause, MicOff, Mic, VolumeX, Lock, LockOpen, LoaderCircle, Settings, Delete, Grid3x3,
-        Plus, PhoneMissed, Copy, Trash
+        Plus, PhoneMissed, Copy, Trash, Clock, User, Volume2
     ]
 );
 

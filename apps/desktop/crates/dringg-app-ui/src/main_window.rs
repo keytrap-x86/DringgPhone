@@ -382,7 +382,7 @@ impl MainWindow {
                 }
             })
         };
-        let dial_tab = tab_button(AppTab::Dial, AppTab::Dial.title().into(), IconName::Grip, "tab-dial", &self.tab_focus[0]);
+        let dial_tab = tab_button(AppTab::Dial, AppTab::Dial.title().into(), IconName::Grid3x3, "tab-dial", &self.tab_focus[0]);
         let calls_tab = tab_button(AppTab::Calls, calls_title, IconName::PhoneCall, "tab-calls", &self.tab_focus[1]);
         let history_tab = tab_button(AppTab::History, AppTab::History.title().into(), IconName::Clock, "tab-history", &self.tab_focus[2]);
         let settings = Button::new("open-settings")

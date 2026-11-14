@@ -23,7 +23,9 @@ if (isMac && !env.DEVELOPER_DIR && existsSync(xcode)) env.DEVELOPER_DIR = xcode;
 // With shell:true (Windows) Node joins the command line unquoted, so quote anything containing spaces.
 const q = (v) => (isWin && /\s/.test(v) && !/^".*"$/.test(v) ? `"${v}"` : v);
 function run(cmd, cmdArgs = [], opts = {}) {
-  const r = spawnSync(q(cmd), cmdArgs.map(q), {
+  // Windows: one command line for cmd.exe (what Node builds from command + args with shell:true anyway;
+  // passing them separately is deprecated, DEP0190).
+  const r = spawnSync(isWin ? [cmd, ...cmdArgs].map(q).join(" ") : cmd, isWin ? [] : cmdArgs, {
     cwd: opts.cwd ? join(ROOT, opts.cwd) : ROOT,
     env: { ...env, ...(opts.env || {}) },
     stdio: "inherit",

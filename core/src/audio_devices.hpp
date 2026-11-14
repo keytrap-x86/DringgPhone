@@ -95,6 +95,10 @@ public:
     // ---- Sound device (CORE-038); no-ops with null_audio ----
     // A call needs the sound device (dg_call_make, dg_call_answer).
     void want_sound();
+    // dg_audio_session_set_active (CORE-039). DG_ERR_INVALID_STATE unless the
+    // engine runs with DG_AUDIO_SESSION_APP_CONTROLLED; with null_audio the
+    // value is only remembered.
+    dg_status set_session_active(bool active);
     // Every engine poll slice (CallManager::reap): worker results, idle close,
     // deferred refresh. Never throws.
     void tick(bool calls_live) noexcept;
@@ -109,6 +113,7 @@ private:
 
     Engine& engine_;
     const bool null_audio_;
+    const bool app_controlled_;     // DG_AUDIO_SESSION_APP_CONTROLLED
     AudioDeviceList list_;
     AudioSelection capture_;
     AudioSelection playback_;

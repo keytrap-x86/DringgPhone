@@ -152,6 +152,26 @@ for bad in ("0.0.0.0", "dns.google", ""):
 c = Cli(exe, ["--tls-trust", "bogus"])
 check(c.finish() == 64, "--tls-trust bogus is a usage error")
 
+# App-controlled audio session (CORE-039). Null audio only: no device is ever opened here.
+c = Cli(exe, ["--null-audio"])
+r = c.cmd("audio-session 1")
+check(r["status"] == "DG_ERR_INVALID_STATE", "audio-session without --audio-session app: %r" % r)
+c.send("quit")
+c.wait(lambda o: o.get("cmd") == "quit")
+check(c.finish() == 0, "exit 0 after audio-session (auto)")
+c = Cli(exe, ["--null-audio", "--audio-session", "app"])
+for arg in ("1", "1", "0", "0"):
+    r = c.cmd("audio-session " + arg)
+    check(r["status"] == "DG_OK", "audio-session %s (app mode): %r" % (arg, r))
+for bad in ("audio-session", "audio-session 2", "audio-session yes", "audio-session 1 1"):
+    r = c.cmd(bad)
+    check(r["status"] == "CLI_ERROR", "%r is a CLI error: %r" % (bad, r))
+c.send("quit")
+c.wait(lambda o: o.get("cmd") == "quit")
+check(c.finish() == 0, "exit 0 after audio-session (app)")
+c = Cli(exe, ["--null-audio", "--audio-session", "bogus"])
+check(c.finish() == 64, "--audio-session bogus is a usage error")
+
 # Persistence (CORE-020..022): --db, saved accounts, call history. Temporary database only.
 import shutil, tempfile
 

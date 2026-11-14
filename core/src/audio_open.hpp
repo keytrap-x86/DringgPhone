@@ -25,6 +25,15 @@
 // objects it owns; it never touches PJSUA. Device create/destroy happen on the
 // worker; connect/disconnect (pointer swaps in pjmedia_snd_port) on the engine
 // thread.
+//
+// App-controlled audio session (CORE-039, iOS CallKit): with
+// DG_AUDIO_SESSION_APP_CONTROLLED the device is only opened while the app has
+// declared its audio session active (set_session_active). A call that needs
+// audio meanwhile puts the device into State::waiting (reported as
+// DG_AUDIO_STATE_WAITING_FOR_SESSION): nothing is queued for the worker, the
+// calls run on PJSUA's null clock exactly as during a slow open. Activation
+// starts the open; deactivation detaches the device at once (the worker
+// destroys it) and marks any open still running as stale.
 #pragma once
 
 #include <dringg/dringg.h>
@@ -62,7 +71,9 @@ struct SoundOpenParams {
 class SoundDevice {
 public:
     // Device-level state as reported by DG_EVENT_AUDIO_STATE.
-    enum class State { closed, opening, open, failed };
+    // waiting: a call needs the device but the app's audio session is inactive
+    // (APP_CONTROLLED only).
+    enum class State { closed, opening, open, failed, waiting };
 
     // Idle time (no live call) after which the device is closed again
     // (PJSUA's own snd_auto_close_time default).
@@ -71,8 +82,10 @@ public:
     // running on the worker (see shutdown()).
     static constexpr std::chrono::milliseconds kShutdownWait{2000};
 
-    explicit SoundDevice(Engine& engine);  // engine thread; starts the worker
-    ~SoundDevice();                        // shutdown() if not done yet
+    // Engine thread; starts the worker. `app_controlled`: the session starts
+    // inactive and only set_session_active(true) allows opening.
+    SoundDevice(Engine& engine, bool app_controlled);
+    ~SoundDevice();  // shutdown() if not done yet
     SoundDevice(const SoundDevice&) = delete;
     SoundDevice& operator=(const SoundDevice&) = delete;
 
@@ -80,8 +93,16 @@ public:
     // An open, opening or failed device is reopened on the new devices.
     void set_devices(int32_t capture_id, int32_t playback_id);
     // A call needs audio (dg_call_make, dg_call_answer): opens unless the
-    // device is open or opening. Retries after FAILED.
+    // device is open or opening. Retries after FAILED. With the session
+    // inactive (APP_CONTROLLED): State::waiting instead, nothing is opened.
     void request_open();
+    // dg_audio_session_set_active (APP_CONTROLLED; the caller checks the mode).
+    // true: a waiting device starts opening. false: an open/opening/failed
+    // device is detached and handed to the worker for destruction, state
+    // waiting (the idle close turns it into closed once no call is left).
+    // Repeating the current value is a no-op. Never blocks, never throws.
+    void set_session_active(bool active) noexcept;
+    bool session_active() const { return session_active_; }
     // Engine poll slice (CallManager::reap): takes worker results, closes the
     // device after kIdleClose without live calls. Never throws.
     void tick(bool calls_live) noexcept;
@@ -119,6 +140,7 @@ private:
     std::shared_ptr<Shared> shared_;
     std::thread worker_;
     bool stopped_ = false;
+    bool session_active_;  // always true in AUTOMATIC mode
     State state_ = State::closed;
     uint64_t generation_ = 0;  // results of older requests are stale
     int32_t capture_id_ = -1;

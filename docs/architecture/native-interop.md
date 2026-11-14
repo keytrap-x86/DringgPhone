@@ -30,6 +30,20 @@ This document explains the rules; the header wins on any conflict.
   core of that layout was ever released (there is no release yet), so this is accepted as part of
   version 1 rather than fixed; from now on the core passes every `dg_event` with all padding and
   unused fields explicitly zeroed (`memset`), so a field read beyond what a core set is 0.
+
+  Additive versions since the version 1 baseline (`DG_ABI_VERSION` stays 1; each row is a new block in
+  `test_abi_layout.cpp`, old rows are never edited):
+
+  | Change | Struct / symbol | Offset (64-bit) | Size | New sizeof | Older callers get |
+  |---|---|---|---|---|---|
+  | CORE-039 | `dg_engine_config.audio_session_mode` (`int32_t`, enum `dg_audio_session_mode`: `DG_AUDIO_SESSION_AUTOMATIC = 0`, `DG_AUDIO_SESSION_APP_CONTROLLED = 1`) | 112 | 4 | 120 | AUTOMATIC (`struct_size` 112 does not cover it) |
+  | CORE-039 | `dg_engine_config.reserved0` (`int32_t`, fills the tail padding; always 0, ignored) | 116 | 4 | 120 | - |
+  | CORE-039 | `dg_audio_state` value `DG_AUDIO_STATE_WAITING_FOR_SESSION = 5` | - | - | - | never sent unless APP_CONTROLLED is set |
+  | CORE-039 | function `dg_status dg_audio_session_set_active(dg_engine*, int32_t active)` | - | - | - | - |
+
+  Binding authors: a binding that declares `dg_engine_config` by hand (Rust `dringg-sys`, C#) keeps working with its
+  112-byte struct (AUTOMATIC); to offer the iOS mode it appends the two `int32_t` fields and sets `struct_size` to 120.
+  Swift (Clang module over the header) gets them automatically, zero-initialised.
 - **Enums are `int32_t`-sized**, values are never renumbered; unknown values from a newer core must
   be tolerated by bindings (treat as "unknown").
 - **Strings**: UTF-8, NUL-terminated. Inputs are borrowed for the call. Event strings are valid only
@@ -87,5 +101,9 @@ the core records one row per ended call by itself; `dg_history_entry`, `dg_histo
 (newest first, paged by offset) and `DG_EVENT_HISTORY_CHANGED` (= 7). Output structs are copied out like
 `dg_audio_device_get`; a database that is corrupt or newer than the core fails `dg_engine_create` with
 `DG_ERR_STORAGE`.
+
+Implemented (CORE-039): app-controlled audio session for iOS CallKit - appended `dg_engine_config.audio_session_mode`
+(+ `reserved0`), `dg_audio_session_set_active`, `DG_AUDIO_STATE_WAITING_FOR_SESSION`; see `media-engine.md` section 6b
+and `mobile-lifecycle.md` section 1.1.
 
 Implemented (CORE-030): blind transfer (transferor) - `dg_call_transfer`, `DG_EVENT_CALL_TRANSFER` and the appended `dg_event.transfer_state` (read it only when `struct_size` covers it); see `sip-engine.md` section 9.2.

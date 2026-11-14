@@ -109,6 +109,7 @@ const char* audio_name(int32_t s) {
         case DG_AUDIO_STATE_OPEN: return "open";
         case DG_AUDIO_STATE_FAILED: return "failed";
         case DG_AUDIO_STATE_CLOSED: return "closed";
+        case DG_AUDIO_STATE_WAITING_FOR_SESSION: return "waiting_for_session";
     }
     return "unknown";
 }
@@ -561,6 +562,11 @@ Result run(const std::vector<std::string>& t, bool& quit) {
         if (!need(0)) return cli_err("usage: refresh-devices");
         return from_status(dg_audio_refresh_devices(g_engine));
     }
+    if (c == "audio-session") {
+        auto v = need(1) ? parse_int(t[1], 0, 1) : std::nullopt;
+        if (!v) return cli_err("usage: audio-session <0|1>");
+        return from_status(dg_audio_session_set_active(g_engine, static_cast<int32_t>(*v)));
+    }
     if (c == "history") {
         if (t.size() > 2) return cli_err("usage: history [offset]");
         long long offset = 0;
@@ -653,6 +659,11 @@ int main(int argc, char** argv) {
             if (v == "system") cfg.tls_trust_mode = DG_TLS_TRUST_SYSTEM;
             else if (v == "file") cfg.tls_trust_mode = DG_TLS_TRUST_FILE_ONLY;
             else { usage_err("--tls-trust needs system or file"); return 64; }
+        } else if (a == "--audio-session") {
+            std::string v = i + 1 < argc ? argv[++i] : "";
+            if (v == "auto") cfg.audio_session_mode = DG_AUDIO_SESSION_AUTOMATIC;
+            else if (v == "app") cfg.audio_session_mode = DG_AUDIO_SESSION_APP_CONTROLLED;
+            else { usage_err("--audio-session needs auto or app"); return 64; }
         } else {
             usage_err("unknown option " + a);
             return 64;

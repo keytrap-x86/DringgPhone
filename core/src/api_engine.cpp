@@ -56,6 +56,9 @@ dg_status validate(const dg_engine_config& c) {
     if (c.tls_trust_mode == DG_TLS_TRUST_FILE_ONLY && !c.tls_ca_file) {
         return fail(DG_ERR_INVALID_ARG, "config.tls_trust_mode DG_TLS_TRUST_FILE_ONLY requires config.tls_ca_file");
     }
+    if (c.audio_session_mode != DG_AUDIO_SESSION_AUTOMATIC && c.audio_session_mode != DG_AUDIO_SESSION_APP_CONTROLLED) {
+        return fail(DG_ERR_INVALID_ARG, "config.audio_session_mode out of range");
+    }
     if (c.db_path && !validation::valid_path(c.db_path)) {
         return fail(DG_ERR_INVALID_ARG, "config.db_path is too long or contains control characters");
     }
@@ -123,6 +126,8 @@ EngineConfig to_engine_config(const dg_engine_config& c) {
     cfg.stun_server = optional_string(c.stun_server);
     cfg.null_audio = c.null_audio != 0;
     cfg.tls_insecure_skip_verify = c.tls_insecure_skip_verify != 0;
+    // Zero (AUTOMATIC) when an older caller's struct_size does not cover it (read_sized).
+    cfg.app_controlled_audio = c.audio_session_mode == DG_AUDIO_SESSION_APP_CONTROLLED;  // validated
     if (c.db_path) cfg.db_path = c.db_path;
     if (c.dns_servers) {
         std::vector<dns::Server> servers;

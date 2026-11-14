@@ -5,13 +5,15 @@ Headless harness over the public C ABI (`dringg.h` only). One command per stdin 
 
     dringg-cli [--null-audio] [--log-level N=2] [--udp-port N] [--tcp-port N]
                [--tls] [--tls-port N] [--ca-file PATH] [--tls-trust system|file] [--insecure-skip-verify]
-               [--stun HOST] [--dns-servers IP[:PORT],...] [--db PATH]
+               [--stun HOST] [--dns-servers IP[:PORT],...] [--db PATH] [--audio-session auto|app]
 
 `--tls-trust` (default `system`) selects `dg_engine_config.tls_trust_mode`: `system` verifies TLS servers
 against the operating system's trust store plus `--ca-file` if given; `file` trusts only `--ca-file`
 (required then). `--dns-servers` sets `dns_servers` (default: the core reads the system resolvers).
 `--db PATH` sets `db_path`: the SQLite database for saved accounts and call history (without it the
 persistence commands return `DG_ERR_INVALID_STATE`); a bad file is a `fatal` line with `DG_ERR_STORAGE`.
+`--audio-session app` sets `audio_session_mode = DG_AUDIO_SESSION_APP_CONTROLLED` (CORE-039, iOS CallKit model):
+the sound device is only opened after `audio-session 1`; default `auto` (the core opens it when a call needs it).
 
 Startup prints `{"type":"ready","abi":1,"version":"..."}`; engine creation failure prints
 `{"type":"fatal",...}` and exits 2. Quit/EOF exits 0.
@@ -25,8 +27,9 @@ Startup prints `{"type":"ready","abi":1,"version":"..."}`; engine creation failu
   `sip_status`, `reason`, `remote_uri`, `codec`, `srtp_active`, `digit` as applicable.
   `call_transfer` carries `transfer_state`: `requested|accepted|progress|succeeded|failed` (`sip_status`: the
   REFER response or the NOTIFY sipfrag code, 0 for local outcomes such as a timeout).
-  `audio_state` (never with `--null-audio`) carries `audio_state`: `opening|open|failed|closed` and, for
-  `failed`, `reason`: the sound device is opened off the engine thread when a call needs it (CORE-038).
+  `audio_state` (never with `--null-audio`) carries `audio_state`: `opening|open|failed|closed|waiting_for_session` and, for
+  `failed`, `reason`: the sound device is opened off the engine thread when a call needs it (CORE-038);
+  `waiting_for_session` only with `--audio-session app` while the session is inactive (CORE-039).
 
 ## Commands
     account-add user=U domain=H[:P] [auth=U] [display=N] [proxy=H[:P]] [transport=udp|tcp|tls]
@@ -41,6 +44,7 @@ Startup prints `{"type":"ready","abi":1,"version":"..."}`; engine creation failu
                   capture, playback (selected ids, -1 = default)
     set-devices CAPTURE PLAYBACK         (each an id from `devices`, or `default`)
     refresh-devices
+    audio-session 0|1                    dg_audio_session_set_active (DG_ERR_INVALID_STATE without --audio-session app)
     network-changed | sleep MS | quit
 
 Persistence (needs `--db`; see `docs/architecture/decisions/0004-persistence-and-secrets.md`). Values cannot

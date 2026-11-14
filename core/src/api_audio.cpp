@@ -80,4 +80,10 @@ DG_API dg_status DG_CALL dg_audio_refresh_devices(dg_engine* engine) {
     });
 }
 
+DG_API dg_status DG_CALL dg_audio_session_set_active(dg_engine* engine, int32_t active) {
+    return engine_call(engine, [&](Engine& eng) -> dg_status {
+        return devices_of(eng).set_session_active(active != 0);
+    });
+}
+
 } // extern "C"

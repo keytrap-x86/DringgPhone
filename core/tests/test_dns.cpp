@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <string>
@@ -119,6 +120,81 @@ TEST_CASE("dns_servers = NULL discovers the system resolvers (macOS/Linux)") {
 }
 
 #if !defined(_WIN32)
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+
+TEST_CASE("res_getservers results -> servers (IPv4/IPv6, ports, scoped and unspecified skipped)") {
+    using dringg::dns::Server;
+    const auto v4 = [](const char* ip, uint16_t port) {
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_port = htons(port);
+        REQUIRE(inet_pton(AF_INET, ip, &a.sin_addr) == 1);
+        return a;
+    };
+    const auto v6 = [](const char* ip, uint16_t port, uint32_t scope) {
+        sockaddr_in6 a{};
+        a.sin6_family = AF_INET6;
+        a.sin6_port = htons(port);
+        a.sin6_scope_id = scope;
+        REQUIRE(inet_pton(AF_INET6, ip, &a.sin6_addr) == 1);
+        return a;
+    };
+    sockaddr_in a1 = v4("192.0.2.53", 53);
+    sockaddr_in a2 = v4("198.51.100.1", 0);       // port 0 => 53
+    sockaddr_in6 a3 = v6("2001:db8::53", 5353, 0);
+    sockaddr_in6 a4 = v6("fe80::1", 53, 4);       // link-local with scope: skipped
+    sockaddr_in6 a5 = v6("fe80::2", 53, 0);       // link-local without scope: still unaddressable
+    sockaddr_in6 a6 = v6("2001:db8::99", 53, 7);  // any scope id: skipped
+    sockaddr_in a7 = v4("0.0.0.0", 53);           // unspecified
+    sockaddr_in6 a8 = v6("::", 53, 0);
+    sockaddr_in a9 = v4("192.0.2.53", 53);        // duplicate
+    sockaddr other{};
+    other.sa_family = AF_UNIX;
+    const sockaddr* list[] = {reinterpret_cast<sockaddr*>(&a1), reinterpret_cast<sockaddr*>(&a2),
+                              reinterpret_cast<sockaddr*>(&a3), reinterpret_cast<sockaddr*>(&a4),
+                              reinterpret_cast<sockaddr*>(&a5), reinterpret_cast<sockaddr*>(&a6),
+                              reinterpret_cast<sockaddr*>(&a7), reinterpret_cast<sockaddr*>(&a8),
+                              reinterpret_cast<sockaddr*>(&a9), &other, nullptr};
+    const auto got = dringg::dns::servers_from_sockaddrs(list, sizeof(list) / sizeof(list[0]));
+    CHECK(got == std::vector<Server>{{"192.0.2.53", 53}, {"198.51.100.1", 53}, {"2001:db8::53", 5353}});
+    CHECK(dringg::dns::describe(got) == "192.0.2.53:53, 198.51.100.1:53, [2001:db8::53]:5353");
+
+    // At most kMaxServers, in order.
+    sockaddr_in many[6];
+    const sockaddr* ptrs[6];
+    for (int i = 0; i < 6; ++i) {
+        const std::string ip = "192.0.2." + std::to_string(i + 1);
+        many[i] = v4(ip.c_str(), 53);
+        ptrs[i] = reinterpret_cast<sockaddr*>(&many[i]);
+    }
+    const auto capped = dringg::dns::servers_from_sockaddrs(ptrs, 6);
+    REQUIRE(capped.size() == dringg::dns::kMaxServers);
+    CHECK(capped.front().ip == "192.0.2.1");
+    CHECK(capped.back().ip == "192.0.2.4");
+    CHECK(dringg::dns::servers_from_sockaddrs(nullptr, 3).empty());
+}
+
+#if defined(__APPLE__)
+TEST_CASE("Apple system resolver discovery uses libresolv (and on macOS agrees with /etc/resolv.conf)") {
+    std::string source;
+    const auto system = dringg::dns::discover_system(source);
+    MESSAGE("libresolv: " << dringg::dns::describe(system) << " (" << source << ")");
+    std::ifstream in("/etc/resolv.conf");
+    if (!in) return;  // no file: nothing to compare with
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const auto file = dringg::dns::parse_resolv_conf(text);
+    MESSAGE("/etc/resolv.conf: " << dringg::dns::describe(file));
+    if (!system.empty()) {
+        CHECK(source.find("libresolv") == 0);
+        CHECK(system == file);  // configd writes the same default resolver to the file
+    } else {
+        CHECK(file.empty());
+    }
+}
+#endif
 
 namespace {
 

@@ -116,12 +116,14 @@ Reconciled reconcile(const AudioDeviceList& list, const AudioSelection& capture,
 
 } // namespace audio
 
-AudioDevices::AudioDevices(Engine& engine) : engine_(engine), null_audio_(engine.config().null_audio) {
+AudioDevices::AudioDevices(Engine& engine)
+    : engine_(engine), null_audio_(engine.config().null_audio), app_controlled_(engine.config().app_controlled_audio) {
     list_ = enumerate();
-    if (!null_audio_) sound_ = std::make_unique<SoundDevice>(engine_);
+    if (!null_audio_) sound_ = std::make_unique<SoundDevice>(engine_, app_controlled_);
     const audio::Reconciled r = audio::reconcile(list_, std::nullopt, std::nullopt);
     apply(r.capture_id, r.playback_id);
-    log::info("audio: " + std::to_string(list_.size()) + " device(s)" + (null_audio_ ? ", null audio" : ""));
+    log::info("audio: " + std::to_string(list_.size()) + " device(s)" + (null_audio_ ? ", null audio" : "") +
+              (app_controlled_ ? ", app-controlled audio session" : ""));
 }
 
 AudioDevices::~AudioDevices() { shutdown(); }
@@ -129,6 +131,16 @@ AudioDevices::~AudioDevices() { shutdown(); }
 void AudioDevices::want_sound() {
     DG_ASSERT_ENGINE_THREAD();
     if (sound_) sound_->request_open();
+}
+
+dg_status AudioDevices::set_session_active(bool active) {
+    DG_ASSERT_ENGINE_THREAD();
+    if (!app_controlled_) {
+        return fail(DG_ERR_INVALID_STATE,
+                    "dg_audio_session_set_active needs audio_session_mode = DG_AUDIO_SESSION_APP_CONTROLLED");
+    }
+    if (sound_) sound_->set_session_active(active);  // null_audio: nothing is ever opened
+    return DG_OK;
 }
 
 void AudioDevices::tick(bool calls_live) noexcept {

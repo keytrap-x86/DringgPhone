@@ -94,6 +94,36 @@ TEST_CASE("log sink never receives credentials and honours the level") {
     CHECK(saw_started);
 }
 
+// REVIEW-001 R20 residual: log lines built in noexcept functions and catch
+// handlers go through log::safe (fixed buffer, no allocation before write()).
+TEST_CASE("log::safe composes numbers and text without allocating, cut at the buffer size, still redacted") {
+    static_assert(noexcept(dringg::log::safe::warn({"a", 1})), "log::safe must be noexcept");
+    dgtest::LogCapture capture;
+    dg_engine_config c = dgtest::base_config();
+    c.on_log = &dgtest::LogCapture::callback;
+    c.log_user_data = &capture;
+    dg_engine* engine = nullptr;
+    REQUIRE(dg_engine_create(&c, &engine) == DG_OK);
+    const std::string reason = "boom";
+    const int32_t id = -42;
+    const uint64_t big = 18446744073709551615ull;
+    dringg::log::safe::warn({"call ", id, ": failed (", std::size_t{7}, ", ", big, "): ", reason, " password=hunter2"});
+    dringg::log::safe::error({std::string(2000, 'x'), "tail-never-seen"});
+    dringg::log::safe::debug({"debug-level-marker"});
+    REQUIRE(dg_engine_destroy(engine) == DG_OK);
+    bool composed = false;
+    bool cut = false;
+    for (const std::string& line : capture.snapshot()) {
+        if (contains(line, "call -42: failed (7, 18446744073709551615): boom")) composed = true;
+        CHECK(!contains(line, "hunter2"));
+        CHECK(!contains(line, "tail-never-seen"));
+        CHECK(!contains(line, "debug-level-marker"));
+        if (line.size() >= dringg::log::kSafeMessageMax && line.find_first_not_of('x') == std::string::npos) cut = true;
+    }
+    CHECK(composed);
+    CHECK(cut);
+}
+
 TEST_CASE("redact: SDES SRTP master keys") {
     const std::string key = "WVNfX19WQ1NUQUNLQUNLTUFTVEVSS0VZMTIzNDU2Nzg5MA";
     const std::string out =

@@ -4,6 +4,8 @@
 
 #include <dringg/dringg.h>
 
+#include <cstddef>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 
@@ -26,6 +28,43 @@ inline void error(std::string_view m) noexcept { write(DG_LOG_ERROR, m); }
 inline void warn(std::string_view m) noexcept { write(DG_LOG_WARN, m); }
 inline void info(std::string_view m) noexcept { write(DG_LOG_INFO, m); }
 inline void debug(std::string_view m) noexcept { write(DG_LOG_DEBUG, m); }
+
+// Non-allocating message composition for noexcept functions and catch handlers
+// (REVIEW-001 R20 residual): `std::string("a") + b` there terminates the
+// process when the allocation fails. safe::warn({"call ", id, ": failed: ", why})
+// joins the pieces in a fixed stack buffer (cut at kSafeMessageMax bytes) and
+// hands it to write(); nothing is allocated before write(), which contains its
+// own failures. A Piece only views its text: pass strings that outlive the call.
+inline constexpr std::size_t kSafeMessageMax = 512;
+
+class Piece {
+public:
+    Piece(std::string_view s) noexcept : view_(s) {}
+    Piece(const char* s) noexcept : view_(s ? std::string_view(s) : std::string_view()) {}
+    Piece(const std::string& s) noexcept : view_(s) {}
+    Piece(long long v) noexcept;
+    Piece(unsigned long long v) noexcept;
+    Piece(int v) noexcept : Piece(static_cast<long long>(v)) {}
+    Piece(long v) noexcept : Piece(static_cast<long long>(v)) {}
+    Piece(unsigned v) noexcept : Piece(static_cast<unsigned long long>(v)) {}
+    Piece(unsigned long v) noexcept : Piece(static_cast<unsigned long long>(v)) {}
+    Piece(const Piece&) = delete;  // view_ may point into buf_
+    Piece& operator=(const Piece&) = delete;
+    std::string_view view() const noexcept { return view_; }
+
+private:
+    char buf_[24] = {};
+    std::string_view view_;
+};
+
+void write_pieces(dg_log_level level, std::initializer_list<Piece> pieces) noexcept;
+
+namespace safe {
+inline void error(std::initializer_list<Piece> p) noexcept { write_pieces(DG_LOG_ERROR, p); }
+inline void warn(std::initializer_list<Piece> p) noexcept { write_pieces(DG_LOG_WARN, p); }
+inline void info(std::initializer_list<Piece> p) noexcept { write_pieces(DG_LOG_INFO, p); }
+inline void debug(std::initializer_list<Piece> p) noexcept { write_pieces(DG_LOG_DEBUG, p); }
+} // namespace safe
 
 // True while the calling thread is inside the on_log callback.
 bool in_callback();

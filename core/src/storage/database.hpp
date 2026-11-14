@@ -27,6 +27,16 @@ public:
     using std::runtime_error::runtime_error;
 };
 
+// The database is locked by another connection or process (SQLITE_BUSY /
+// SQLITE_LOCKED after the busy timeout): the operation may succeed later.
+class BusyError : public Error {
+public:
+    using Error::Error;
+};
+
+// Busy timeout of the default connection settings (dg_* storage functions).
+inline constexpr int kDefaultBusyTimeoutMs = 5000;
+
 class Database;
 
 // One prepared statement. Movable, not copyable. Bindings are 1-based.
@@ -94,6 +104,11 @@ public:
     const std::string& path() const { return path_; }
     bool is_memory() const { return memory_; }
 
+    // How long a statement waits for another connection's lock before it
+    // fails with BusyError. Default kDefaultBusyTimeoutMs.
+    void set_busy_timeout(int ms);
+    int busy_timeout() const { return busy_timeout_ms_; }
+
     // Debug builds abort when called from a thread other than the owner.
     void check_thread() const;
 
@@ -105,7 +120,47 @@ private:
     sqlite3* db_ = nullptr;
     std::string path_;
     bool memory_ = false;
+    int busy_timeout_ms_ = kDefaultBusyTimeoutMs;
     std::thread::id owner_;
+};
+
+// Scoped busy timeout (e.g. short for writes that must not stall the engine
+// thread); restores the previous value.
+class BusyTimeout {
+public:
+    BusyTimeout(Database& db, int ms) : db_(db), previous_(db.busy_timeout()) { db_.set_busy_timeout(ms); }
+    ~BusyTimeout() { db_.set_busy_timeout(previous_); }
+    BusyTimeout(const BusyTimeout&) = delete;
+    BusyTimeout& operator=(const BusyTimeout&) = delete;
+
+private:
+    Database& db_;
+    int previous_;
+};
+
+// Exclusive use of a database file by ONE engine (REVIEW-002 S9): an OS
+// advisory lock on one byte of the database file far beyond SQLite's own lock
+// bytes (an open-file-description lock where the OS has them -- macOS, Linux
+// -- so it neither interferes with SQLite's locks nor is lost when another
+// descriptor of the file is closed; process-wide POSIX record lock otherwise).
+// The kernel releases it when the descriptor is closed, including when the
+// process exits or crashes: no stale lock is ever left behind, and nothing is
+// written to the file. Acquired before the database is opened; a second
+// engine (another process, or another holder in this one) fails at once with
+// Error("... in use by another ..."). ":memory:" and Windows: no lock.
+// A path that cannot be opened is not an error here (Database::open reports it).
+class ProcessLock {
+public:
+    explicit ProcessLock(const std::string& path);
+    ~ProcessLock();
+    ProcessLock(const ProcessLock&) = delete;
+    ProcessLock& operator=(const ProcessLock&) = delete;
+    bool held() const { return fd_ >= 0; }
+
+    static constexpr long long kLockOffset = 0x40000000LL + 0x10000;  // 1 GiB + 64 KiB: past SQLite's lock bytes
+
+private:
+    int fd_ = -1;
 };
 
 // BEGIN IMMEDIATE ... COMMIT; rolls back when destroyed without commit().

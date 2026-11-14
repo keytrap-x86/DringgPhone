@@ -13,7 +13,9 @@
 //     its owning pointer moves to `graveyard_`. Nothing else holds a pointer.
 //  2. reap() deletes graveyard entries. It runs only at points outside every
 //     PJSUA2 callback: after each libHandleEvents slice / command batch
-//     (Engine::after_poll_slice) and at the start of make / incoming handling.
+//     (Engine::after_poll_slice) and at the start of make. Incoming handling
+//     runs inside PJSUA's on_incoming_call, so it only collects the graveyard
+//     (collect_graveyard); transfer housekeeping never runs there (S10).
 //  3. An entry is deleted only when its own PJSUA slot (the slot it was bound
 //     to, not whatever pj::Call::getId() says now) is idle (no user data and
 //     not active), so the destructor cannot clobber a newer call that reused
@@ -181,6 +183,11 @@ public:
     // Tests (CORE-030): shorter transfer timeout / hangup grace.
     void set_transfer_timing(const CallTransfers::Timing& timing);
 
+    // Tests (REVIEW-002 S10): times transfer housekeeping was asked to run
+    // while an incoming call was being handled inside PJSUA's callback (it is
+    // skipped then; must stay 0).
+    unsigned transfer_ticks_in_callback() const { return transfer_ticks_in_callback_; }
+
 private:
     friend class SipCall;
     friend void deliver_media_dtmf(int, char) noexcept;
@@ -195,6 +202,9 @@ private:
     SipCall* find(dg_call_id id) const;
     SipCall* owner_of(const void* user_data) const;
     void sweep_slots() noexcept;
+    // The part of reap() that is safe inside PJSUA's incoming-call callback:
+    // deletes graveyard calls whose own slot is idle. Nothing else.
+    void collect_graveyard() noexcept;
     // A call is about to report ENDED (a pending transfer reports FAILED first).
     void on_call_ending(dg_call_id id) noexcept;
     // reap(): transfer timeouts / cleanup, hangup after a successful transfer.
@@ -218,6 +228,8 @@ private:
     dg_call_id next_id_ = 1;  // never reused within the engine lifetime
     dg_call_id focus_ = DG_INVALID_ID;
     CallTransfers transfers_;
+    int in_incoming_ = 0;  // > 0 while on_incoming runs (inside PJSUA's on_incoming_call)
+    unsigned transfer_ticks_in_callback_ = 0;
 };
 
 } // namespace dringg

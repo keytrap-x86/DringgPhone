@@ -20,15 +20,18 @@
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -673,6 +676,167 @@ TEST_CASE("network change: a call whose media does not come back ends with a cle
     CHECK(Clock::now() - t0 < 4s);  // debounce + settle + guard 1.5 s
     CHECK(end.sip_status == 408);
     CHECK(end.reason == "no media after network change");
+}
+
+// ---- REVIEW-002 S4: RTCP counts as liveness; S5: recovery re-INVITE retried ------------
+
+namespace {
+
+// The peer's media end, played by the test: receives the core's RTP on a
+// loopback port and, in `rtcp_only` mode, answers with RTCP receiver reports
+// (one report block about the core's stream) to the RTCP port of the address
+// the newest RTP came from (RTP port + 1, PJMEDIA's default) every 200 ms. It
+// never sends RTP: a peer using silence suppression.
+class MediaPeer {
+public:
+    MediaPeer(uint16_t port, bool rtcp_only) : rtcp_only_(rtcp_only) {
+        fd_ = ::socket(AF_INET, SOCK_DGRAM, 0);
+        REQUIRE(fd_ >= 0);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        a.sin_port = htons(port);
+        REQUIRE(::bind(fd_, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0);
+        thread_ = std::thread([this] { run(); });
+    }
+    ~MediaPeer() {
+        stop_ = true;
+        thread_.join();
+        ::close(fd_);
+    }
+    MediaPeer(const MediaPeer&) = delete;
+    MediaPeer& operator=(const MediaPeer&) = delete;
+
+    unsigned rtp_received() const { return rtp_.load(); }
+    unsigned rtcp_sent() const { return rtcp_.load(); }
+    unsigned sources() const { return sources_.load(); }  // distinct RTP source addresses seen
+
+private:
+    void run() {
+        sockaddr_in src{};
+        bool have_src = false;
+        uint32_t ssrc = 0;
+        uint16_t seq = 0;
+        auto next_report = Clock::now();
+        while (!stop_) {
+            pollfd p{fd_, POLLIN, 0};
+            if (::poll(&p, 1, 20) > 0) {
+                unsigned char buf[2048];
+                sockaddr_in from{};
+                socklen_t len = sizeof(from);
+                const ssize_t n = ::recvfrom(fd_, buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &len);
+                if (n >= 12 && (buf[0] >> 6) == 2) {
+                    ++rtp_;
+                    if (!have_src || from.sin_port != src.sin_port) ++sources_;
+                    src = from;
+                    have_src = true;
+                    seq = static_cast<uint16_t>((buf[2] << 8) | buf[3]);
+                    std::memcpy(&ssrc, buf + 8, 4);  // network order, copied as is
+                }
+            }
+            if (!rtcp_only_ || !have_src || Clock::now() < next_report) continue;
+            next_report = Clock::now() + 200ms;
+            // RTCP RR (RFC 3550 6.4.2): V=2, RC=1, PT=201, length 7, one report block.
+            unsigned char rr[32] = {0x81, 201, 0, 7, 0x12, 0x34, 0x56, 0x78};
+            std::memcpy(rr + 8, &ssrc, 4);  // SSRC of the source reported on: the core's stream
+            rr[18] = static_cast<unsigned char>(seq >> 8);  // extended highest sequence number
+            rr[19] = static_cast<unsigned char>(seq & 0xFF);
+            sockaddr_in to = src;
+            to.sin_port = htons(static_cast<uint16_t>(ntohs(src.sin_port) + 1));
+            if (::sendto(fd_, rr, sizeof(rr), 0, reinterpret_cast<sockaddr*>(&to), sizeof(to)) == sizeof(rr)) ++rtcp_;
+        }
+    }
+
+    const bool rtcp_only_;
+    int fd_ = -1;
+    std::atomic<bool> stop_{false};
+    std::atomic<unsigned> rtp_{0};
+    std::atomic<unsigned> rtcp_{0};
+    std::atomic<unsigned> sources_{0};
+    std::thread thread_;
+};
+
+// A call to a UAS whose media is the test's MediaPeer; network change; the
+// media guard (1.5 s) has expired three times over after the re-INVITE.
+void peer_media_after_network_change(bool rtcp_only) {
+    RecoveryTimings timings(1500ms);
+    const uint16_t uas_port = dgtest::reserve_udp_port();
+    const uint16_t media_port = dgtest::reserve_udp_port();
+    MediaPeer peer(media_port, rtcp_only);
+    dgtest::Sipp uas(scenario("uas_reinvite_peer_media.xml"), uas_port, {{"peer_rtp", std::to_string(media_port)}});
+    TestEngine e;
+    const dg_account_id acc = e.account(uas_port, DG_TRANSPORT_UDP, false);
+    const dg_call_id call = e.call(acc, uas_port);
+    REQUIRE(e.rec.log.wait_call_state(call, DG_CALL_ACTIVE));
+    REQUIRE(e.rec.log.wait_media(call, DG_MEDIA_ACTIVE));
+    std::this_thread::sleep_for(500ms);
+    REQUIRE(peer.rtp_received() > 0);  // the core sends RTP to the peer's media port
+    CHECK(dg_engine_handle_network_change(e.h) == DG_OK);
+    const auto t0 = Clock::now();
+    if (rtcp_only) {
+        // About 5 s of RTCP-only "silence" after the re-INVITE (debounce 0.5 s,
+        // settle 0.2 s, then more than three media-guard periods).
+        std::this_thread::sleep_for(5500ms);
+        MESSAGE("RTP from the core: " << peer.rtp_received() << " packets from " << peer.sources()
+                                      << " source address(es); RTCP RR sent: " << peer.rtcp_sent());
+        CHECK(peer.sources() >= 2);  // the re-INVITE moved the core's media to a new socket
+        CHECK_FALSE(e.ended(call));
+        CHECK(e.count_log("RTCP from the peer of PJSUA call") == 1);
+        CHECK(e.count_log("neither RTP nor RTCP") == 0);
+        CHECK(dg_call_hangup(e.h, call, 0) == DG_OK);
+        REQUIRE(e.rec.log.wait_call_state(call, DG_CALL_ENDED));
+    } else {
+        dgtest::AnyEvent end;
+        REQUIRE(e.rec.log.wait_call_state(call, DG_CALL_ENDED, &end, 8s));
+        CHECK(Clock::now() - t0 < 4s);  // debounce + settle + guard 1.5 s
+        CHECK(end.sip_status == 408);
+        CHECK(end.reason == "no media after network change");
+        CHECK(e.count_log("neither RTP nor RTCP") == 1);
+    }
+    const int status = uas.wait();
+    if (status != 0) MESSAGE(uas.report());
+    CHECK(status == 0);  // the UAS saw the recovery re-INVITE, then the BYE
+}
+
+} // namespace
+
+TEST_CASE("network change S4: the peer sends RTCP but no RTP after the re-INVITE -> the call stays ACTIVE") {
+    if (!sipp_available()) return;
+    peer_media_after_network_change(true);
+}
+
+TEST_CASE("network change S4: the peer answers the re-INVITE but sends neither RTP nor RTCP -> ENDED 408") {
+    if (!sipp_available()) return;
+    peer_media_after_network_change(false);
+}
+
+TEST_CASE("network change S5: a hold re-INVITE still pending at the recovery -> the recovery re-INVITE follows and the call survives") {
+    if (!sipp_available()) return;
+    RecoveryTimings timings(1500ms);
+    const uint16_t uas_port = dgtest::reserve_udp_port();
+    dgtest::Sipp uas(scenario("uas_hold_pending_reinvite.xml"), uas_port, {});
+    TestEngine e;
+    const dg_account_id acc = e.account(uas_port, DG_TRANSPORT_UDP, false);
+    const dg_call_id call = e.call(acc, uas_port);
+    REQUIRE(e.rec.log.wait_call_state(call, DG_CALL_ACTIVE));
+    REQUIRE(e.rec.log.wait_media(call, DG_MEDIA_ACTIVE));
+    REQUIRE(dg_call_set_hold(e.h, call, 1) == DG_OK);  // the UAS answers it after 2 s
+    CHECK(dg_engine_handle_network_change(e.h) == DG_OK);  // recovery after ~0.7 s: hold still pending
+    REQUIRE(e.rec.log.wait_media(call, DG_MEDIA_LOCAL_HOLD, 0, nullptr, 5s));
+    // Retries every 500 ms: the re-INVITE goes out right after the hold completed.
+    const auto deadline = Clock::now() + 4s;
+    while (e.count_log("re-INVITE sent for PJSUA call") == 0 && Clock::now() < deadline) {
+        std::this_thread::sleep_for(50ms);
+    }
+    CHECK(e.count_log("deferred, another offer/answer is pending") >= 1);
+    CHECK(e.count_log("re-INVITE sent for PJSUA call") == 1);
+    std::this_thread::sleep_for(2s);  // more than the media guard: a held call is not judged
+    CHECK_FALSE(e.ended(call));
+    CHECK(dg_call_hangup(e.h, call, 0) == DG_OK);
+    REQUIRE(e.rec.log.wait_call_state(call, DG_CALL_ENDED));
+    const int status = uas.wait();
+    if (status != 0) MESSAGE(uas.report());
+    CHECK(status == 0);  // hold answered late, recovery re-INVITE with Contact and a=sendonly, BYE
 }
 
 TEST_CASE("network change: engine destroyed 1 s after it -> the next engine sees keep_inv_after_tsx_timeout unchanged") {

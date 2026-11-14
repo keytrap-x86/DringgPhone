@@ -72,14 +72,28 @@ int32_t abi_enum_value(const E& value) {
 // field(s); sizeof(any real version) is always a multiple, so honest callers
 // are unaffected. Sizes that cannot hold struct_size itself read nothing.
 template <class T>
-T read_sized(const T* src) {
-    T out{};
+size_t sized_extent(const T* src) {
     uint32_t size = 0;
     std::memcpy(&size, src, sizeof(size));
     size_t usable = size < sizeof(T) ? size : sizeof(T);
     usable -= usable % alignof(T);
-    if (usable >= sizeof(uint32_t)) std::memcpy(&out, src, usable);
+    return usable >= sizeof(uint32_t) ? usable : 0;
+}
+
+template <class T>
+T read_sized(const T* src) {
+    T out{};
+    const size_t usable = sized_extent(src);
+    if (usable > 0) std::memcpy(&out, src, usable);
     return out;
+}
+
+// True when read_sized(src) honours the caller's value of the field that ends
+// at `field_end` (offsetof + sizeof), i.e. the caller was built against a
+// header that has the field. Use it where "field absent" must not mean 0.
+template <class T>
+bool sized_covers(const T* src, size_t field_end) {
+    return sized_extent(src) >= field_end;
 }
 
 } // namespace dringg

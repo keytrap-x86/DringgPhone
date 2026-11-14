@@ -6,6 +6,7 @@
 
 #include <pjsua2.hpp>
 
+#include <cstddef>
 #include <exception>
 #include <memory>
 #include <mutex>
@@ -145,7 +146,14 @@ DG_API dg_status DG_CALL dg_engine_create(const dg_engine_config* config, dg_eng
         *out_engine = nullptr;
         if (!config) return fail(DG_ERR_INVALID_ARG, "config is NULL");
 
-        const dg_engine_config c = read_sized(config);
+        dg_engine_config c = read_sized(config);
+        // REVIEW-002 S6: a caller built against the header before tls_trust_mode
+        // that passed tls_ca_file trusted only that file; keep it that way
+        // instead of silently adding every OS root (SYSTEM is 0).
+        if (!sized_covers(config, offsetof(dg_engine_config, tls_trust_mode) + sizeof(c.tls_trust_mode)) &&
+            c.tls_ca_file && *c.tls_ca_file != '\0') {
+            c.tls_trust_mode = DG_TLS_TRUST_FILE_ONLY;
+        }
         if (dg_status s = validate(c); s != DG_OK) return s;
         EngineConfig cfg = to_engine_config(c);
 

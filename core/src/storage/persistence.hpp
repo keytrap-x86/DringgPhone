@@ -24,6 +24,7 @@ public:
     CallHistoryRecorder& recorder() { return recorder_; }
 
 private:
+    storage::ProcessLock lock_;  // first: taken before the file is opened, released after it is closed
     std::unique_ptr<storage::Database> db_;
     SavedAccounts saved_;
     HistoryStore history_;

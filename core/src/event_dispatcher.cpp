@@ -2,6 +2,8 @@
 
 #include "log.hpp"
 
+#include <cstring>
+
 namespace dringg {
 
 namespace {
@@ -28,7 +30,11 @@ bool EventDispatcher::on_event_thread() { return t_on_event_thread; }
 void EventDispatcher::run() {
     t_on_event_thread = true;
     while (std::optional<Event> ev = queue_.pop_wait()) {
-        dg_event out{};
+        // Every byte defined (REVIEW-002 S8): padding and fields not set for
+        // this event type are zero, so a field a future header appends can
+        // only ever read 0 from this core.
+        dg_event out;
+        std::memset(&out, 0, sizeof(out));
         out.struct_size = sizeof(dg_event);
         out.type = ev->type;
         out.account_id = ev->account_id;

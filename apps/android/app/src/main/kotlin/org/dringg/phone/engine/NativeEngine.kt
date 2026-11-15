@@ -195,8 +195,7 @@ class NativeEngine private constructor(
          * (dringg.h, DG_TLS_TRUST_SYSTEM: "Windows, Android, iOS: not implemented"); the app exports the system CAs to a
          * PEM bundle (platform/SystemCaBundle.kt). Certificate verification is never switched off instead.
          */
-        const val TLS_UNAVAILABLE_REASON =
-            "this device's certificate authorities could not be prepared, so server certificates cannot be verified."
+        val TLS_UNAVAILABLE_REASON: String get() = org.dringg.app.core.i18n.L10n.s.tlsCaUnavailable
 
         val isNativeAvailable: Boolean get() = DringgEngine.isNativeAvailable
         val nativeLoadError: String? get() = DringgEngine.nativeLoadError
@@ -243,7 +242,7 @@ class NativeEngine private constructor(
                         return DringgEngine.create(withTls.copy(databasePath = db), eventSink, logSink) to TlsStatus.Available
                     } catch (e: DringgException) {
                         if (e.code != StatusCode.InvalidArgument && e.code != StatusCode.InvalidState) throw e
-                        val why = "the certificate bundle was refused by the engine (${e.message ?: e.code})."
+                        val why = org.dringg.app.core.i18n.L10n.s.tlsBundleRefused(e.message ?: e.code.toString())
                         return DringgEngine.create(plain.copy(databasePath = db), eventSink, logSink) to TlsStatus.Unavailable(why)
                     }
                 }

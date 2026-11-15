@@ -12,19 +12,19 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
     private var controller: BackgroundCallsController { env.backgroundCalls }
     private let enabledSwitch = UISwitch()
     private let address = FormTextField(placeholder: "gateway.example.net:5061")
-    private let username = FormTextField(placeholder: "Gateway username")
-    private let password = FormTextField(placeholder: "Gateway password", secure: true)
+    private let username = FormTextField(placeholder: L("Gateway username"))
+    private let password = FormTextField(placeholder: L("Gateway password"), secure: true)
     private let certLabel = UILabel.dg(.body)
     private let statusLabel = UILabel.dg(.caption)
     private var observation: ObservationLoop?
     private var timer: Timer?
 
-    static let explanation = "Background calls let this iPhone ring while Dringg Phone is closed. Your own push gateway (see the project's infrastructure/push-gateway) stays registered at your SIP provider and wakes the phone with a push for every call. This adds ONE account, \u{201C}Background calls (gateway)\u{201D}, that signs in to the gateway over TLS with mandatory SRTP and sends it this iPhone's push token. It does not replace or turn off any other account: turn off a direct account to the same provider yourself if it should not ring twice."
+    static var explanation: String { L("Background calls let this iPhone ring while Dringg Phone is closed. Your own push gateway (see the project's infrastructure/push-gateway) stays registered at your SIP provider and wakes the phone with a push for every call. This adds ONE account, \u{201C}Background calls (gateway)\u{201D}, that signs in to the gateway over TLS with mandatory SRTP and sends it this iPhone's push token. It does not replace or turn off any other account: turn off a direct account to the same provider yourself if it should not ring twice.") }
 
     init(env: AppEnvironment) {
         self.env = env
         super.init(nibName: nil, bundle: nil)
-        title = "Background calls"
+        title = L("Background calls")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -32,11 +32,11 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
         super.viewDidLoad()
         view.backgroundColor = .dg(DGColor.bg)
         navigationItem.largeTitleDisplayMode = .never
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Save", primaryAction: UIAction { [weak self] _ in self?.save() })
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Save"), primaryAction: UIAction { [weak self] _ in self?.save() })
 
         let s = controller.settings
         enabledSwitch.isOn = s.enabled
-        enabledSwitch.accessibilityLabel = "Background calls"
+        enabledSwitch.accessibilityLabel = L("Background calls")
         address.text = s.host.isEmpty ? "" : (s.port == GatewaySettings.defaultPort ? s.host : s.domain)
         address.keyboardType = .URL
         username.text = s.username
@@ -44,28 +44,28 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
 
         let intro = UILabel.dg(.caption, color: DGColor.textSecondary)
         intro.text = Self.explanation
-        let toggleRow = UIStackView(arrangedSubviews: [UILabel.dg(.body).with { $0.text = "Use the push gateway" }, enabledSwitch])
+        let toggleRow = UIStackView(arrangedSubviews: [UILabel.dg(.body).with { $0.text = L("Use the push gateway") }, enabledSwitch])
         toggleRow.alignment = .center
-        let passwordField = FormField(title: "Password", control: password)
-        passwordField.setHint(controller.gatewayProfile == nil ? "Stored in the iPhone Keychain." : "Leave empty to keep the saved password.")
-        let addressField = FormField(title: "Gateway address (host:port)", control: address)
-        addressField.setHint("The gateway's PUBLIC_ADDRESS and PUBLIC_TLS_PORT (default 5061).")
+        let passwordField = FormField(title: L("Password"), control: password)
+        passwordField.setHint(controller.gatewayProfile == nil ? L("Stored in the iPhone Keychain.") : L("Leave empty to keep the saved password."))
+        let addressField = FormField(title: L("Gateway address (host:port)"), control: address)
+        addressField.setHint(L("The gateway's PUBLIC_ADDRESS and PUBLIC_TLS_PORT (default 5061)."))
 
         let certButtons = UIStackView(arrangedSubviews: [
-            UIButton(configuration: .bordered(), primaryAction: UIAction(title: "Import ca.crt\u{2026}") { [weak self] _ in self?.pickCertificate() }),
-            UIButton(configuration: .bordered(), primaryAction: UIAction(title: "Paste PEM\u{2026}") { [weak self] _ in self?.pastePEM() }),
+            UIButton(configuration: .bordered(), primaryAction: UIAction(title: L("Import ca.crt\u{2026}")) { [weak self] _ in self?.pickCertificate() }),
+            UIButton(configuration: .bordered(), primaryAction: UIAction(title: L("Paste PEM\u{2026}")) { [weak self] _ in self?.pastePEM() }),
         ])
         certButtons.spacing = DGSpace.s2
         certButtons.distribution = .fillEqually
         let certNote = UILabel.dg(.caption, color: DGColor.textSecondary)
-        certNote.text = "The gateway's own CA (infrastructure/push-gateway/certs/ca/ca.crt). It is the only certificate authority the phone engine trusts for TLS; it takes effect the next time Dringg Phone starts."
-        let remove = UIButton(configuration: .plain(), primaryAction: UIAction(title: "Remove gateway account") { [weak self] _ in self?.removeAccount() })
+        certNote.text = L("The gateway's own CA (infrastructure/push-gateway/certs/ca/ca.crt). It is the only certificate authority the phone engine trusts for TLS; it takes effect the next time Dringg Phone starts.")
+        let remove = UIButton(configuration: .plain(), primaryAction: UIAction(title: L("Remove gateway account")) { [weak self] _ in self?.removeAccount() })
         remove.tintColor = .dg(DGColor.stateError)
 
         func heading(_ t: String) -> UILabel { let l = UILabel.dg(.label, color: DGColor.textSecondary); l.text = t.uppercased(); return l }
-        let stack = UIStackView(arrangedSubviews: [intro, toggleRow, addressField, FormField(title: "Username", control: username),
-                                                   passwordField, heading("CA certificate"), certLabel, certButtons, certNote,
-                                                   heading("Status"), statusLabel, remove])
+        let stack = UIStackView(arrangedSubviews: [intro, toggleRow, addressField, FormField(title: L("Username"), control: username),
+                                                   passwordField, heading(L("CA certificate")), certLabel, certButtons, certNote,
+                                                   heading(L("Status")), statusLabel, remove])
         stack.axis = .vertical
         stack.spacing = DGSpace.s3
         stack.setCustomSpacing(DGSpace.s5, after: passwordField)
@@ -98,7 +98,7 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
     }
 
     private func render() {
-        certLabel.text = controller.caInstalled ? "Installed" : "Not installed"
+        certLabel.text = controller.caInstalled ? L("Installed") : L("Not installed")
         statusLabel.text = controller.status.lines(now: Date()).map { "\($0.0): \($0.1)" }.joined(separator: "\n")
     }
 
@@ -107,7 +107,7 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
         var split: (host: String, port: UInt16)? = GatewaySettings.split(address: address.text ?? "")
         if split == nil, !enabledSwitch.isOn { split = (host: "", port: GatewaySettings.defaultPort) }
         guard let split else {
-            showError(PresentableError(title: "Background calls", detail: "Enter the gateway address as host or host:port."))
+            showError(PresentableError(title: L("Background calls"), detail: L("Enter the gateway address as host or host:port.")))
             return
         }
         var s = controller.settings
@@ -124,17 +124,17 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
     }
 
     private func removeAccount() {
-        let a = UIAlertController(title: "Remove the gateway account?",
-                                  message: "Background calls are turned off and the gateway password is removed from this iPhone.",
+        let a = UIAlertController(title: L("Remove the gateway account?"),
+                                  message: L("Background calls are turned off and the gateway password is removed from this iPhone."),
                                   preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "Remove", style: .destructive) { [weak self] _ in
+        a.addAction(UIAlertAction(title: L("Remove"), style: .destructive) { [weak self] _ in
             guard let self else { return }
             Task {
                 if let e = await self.controller.removeGatewayAccount() { self.showError(e) }
                 self.enabledSwitch.isOn = false
             }
         })
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         present(a, animated: true)
     }
 
@@ -156,15 +156,15 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
     }
 
     private func pastePEM() {
-        let a = UIAlertController(title: "Paste the CA certificate",
-                                  message: "Paste the whole text from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----.",
+        let a = UIAlertController(title: L("Paste the CA certificate"),
+                                  message: L("Paste the whole text from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----."),
                                   preferredStyle: .alert)
         a.addTextField { $0.placeholder = "-----BEGIN CERTIFICATE-----\u{2026}"; $0.autocorrectionType = .no; $0.autocapitalizationType = .none }
-        a.addAction(UIAlertAction(title: "Install", style: .default) { [weak self, weak a] _ in
+        a.addAction(UIAlertAction(title: L("Install"), style: .default) { [weak self, weak a] _ in
             guard let self, let text = a?.textFields?.first?.text else { return }
             if let e = self.controller.installCertificate(Data(text.utf8)) { self.showError(e) } else { self.render() }
         })
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         present(a, animated: true)
     }
 }

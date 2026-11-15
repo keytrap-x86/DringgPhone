@@ -1,0 +1,40 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSMicrophoneUsageDescription" : {
+      "comment" : "Info.plist usage description shown in the system permission prompt",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dringg Phone uses the microphone so the other party can hear you during calls."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dringg Phone utilise le micro pour que votre interlocuteur puisse vous entendre pendant les appels."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "comment" : "Info.plist usage description shown in the system permission prompt",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dringg Phone connects to SIP servers on your local network."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dringg Phone se connecte aux serveurs SIP de votre réseau local."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

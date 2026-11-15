@@ -15,6 +15,7 @@
 pub mod freedesktop;
 
 use dringg_app_core::domain::CallId;
+use dringg_app_core::i18n::{t, Msg};
 use dringg_app_core::intents::account_title_in;
 use dringg_app_core::platform::{NotificationAction, NotificationAuthorization, NotificationContent, NotificationKind, Notifier};
 use dringg_app_core::presentation::notifications::{decide_presentation, CallNotifier, PresentationDecision};
@@ -29,10 +30,10 @@ pub const ACTION_DECLINE: &str = "decline";
 pub const ACTION_DEFAULT: &str = "default";
 
 /// Buttons of a notification kind: (action id, label).
-pub fn buttons(kind: NotificationKind) -> &'static [(&'static str, &'static str)] {
+pub fn buttons(kind: NotificationKind) -> Vec<(&'static str, String)> {
     match kind {
-        NotificationKind::IncomingCall => &[(ACTION_ANSWER, "Answer"), (ACTION_DECLINE, "Decline")],
-        NotificationKind::MissedCall => &[],
+        NotificationKind::IncomingCall => vec![(ACTION_ANSWER, t(Msg::Answer)), (ACTION_DECLINE, t(Msg::Decline))],
+        NotificationKind::MissedCall => vec![],
     }
 }
 
@@ -196,11 +197,11 @@ impl NotificationWorker {
 }
 
 /// What Settings ▸ General says about notifications (`None` = no row on this OS).
-pub fn status_text(a: NotificationAuthorization) -> Option<&'static str> {
+pub fn status_text(a: NotificationAuthorization) -> Option<String> {
     match a {
-        NotificationAuthorization::Authorized => Some("On: incoming and missed calls are shown as system notifications."),
-        NotificationAuthorization::Denied => Some("Off: notifications are turned off in the system settings."),
-        NotificationAuthorization::NotDetermined => Some("Checking\u{2026}"),
+        NotificationAuthorization::Authorized => Some(t(Msg::NotificationsOn)),
+        NotificationAuthorization::Denied => Some(t(Msg::NotificationsOff)),
+        NotificationAuthorization::NotDetermined => Some(t(Msg::Checking)),
         NotificationAuthorization::Unavailable => None,
     }
 }

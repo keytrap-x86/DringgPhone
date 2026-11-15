@@ -10,6 +10,7 @@
 //! Written ONLY when the user flips the toggle in Settings ▸ General; never at startup. `state()` reads the real
 //! current state each time (the user may change it in Task Manager or by deleting the file).
 
+use dringg_app_core::i18n::{t, Msg};
 use dringg_app_core::platform::AppIdentity;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -30,10 +31,10 @@ impl AutostartState {
         *self == AutostartState::Enabled
     }
     /// The explanation under the switch.
-    pub fn caption(&self) -> Option<&'static str> {
+    pub fn caption(&self) -> Option<String> {
         match self {
-            AutostartState::Enabled | AutostartState::Disabled => Some("Starts in the tray, without a window, when a tray is available."),
-            AutostartState::DisabledInSystemSettings => Some("Turned off in Task Manager \u{25B8} Startup apps. Switching it on here turns it back on."),
+            AutostartState::Enabled | AutostartState::Disabled => Some(t(Msg::AutostartCaption)),
+            AutostartState::DisabledInSystemSettings => Some(t(Msg::AutostartDisabledInSystem)),
             AutostartState::Unsupported => None,
         }
     }
@@ -100,7 +101,7 @@ impl Autostart for SystemAutostart {
         }
     }
     fn set_enabled(&self, on: bool) -> Result<(), String> {
-        let path = self.linux_path().ok_or("no XDG config folder (HOME is not set)")?;
+        let path = self.linux_path().ok_or_else(|| t(Msg::ErrNoXdgConfig))?;
         if on {
             let text = crate::desktop_entry::autostart_entry(&self.identity, &self.exe.to_string_lossy());
             crate::fsutil::write_atomic(&path, text.as_bytes(), 0o644)
@@ -108,9 +109,9 @@ impl Autostart for SystemAutostart {
             match std::fs::read_to_string(&path) {
                 // Only a file we wrote (it carries our id) is removed.
                 Ok(t) if crate::desktop_entry::entry_value(&t, crate::desktop_entry::OWNER_KEY).as_deref() == Some(self.identity.app_id()) => {
-                    std::fs::remove_file(&path).map_err(|e| format!("cannot remove {}: {e}", path.display()))
+                    std::fs::remove_file(&path).map_err(|e| dringg_app_core::tr!(Msg::ErrCannotRemove, path = path.display(), error = e))
                 }
-                Ok(_) => Err(format!("{} was not written by this app; it was left as it is", path.display())),
+                Ok(_) => Err(dringg_app_core::tr!(Msg::ErrNotWrittenByApp, path = path.display())),
                 Err(_) => Ok(()),
             }
         }
@@ -151,7 +152,7 @@ impl Autostart for SystemAutostart {
         AutostartState::Unsupported
     }
     fn set_enabled(&self, _on: bool) -> Result<(), String> {
-        Err("start at login is not provided on this OS".into())
+        Err(t(Msg::ErrAutostartUnsupported))
     }
 }
 

@@ -9,6 +9,8 @@ use crate::widgets::Density;
 use crate::os::{self, OsIntegration, OsIntegrationDisabled, TrayAvailability};
 use crate::widgets::{caption, choice_group, notice_line, section_title, Choice, IconName};
 use dringg_app_core::design::{color, space};
+use dringg_app_core::i18n::{t, Msg};
+use dringg_app_core::tr;
 use dringg_app_core::presentation::settings::AppearanceMode;
 use dringg_app_platform::autostart::AutostartState;
 use dringg_app_platform::url_handler::HandlerStatus;
@@ -28,7 +30,7 @@ fn status_line(id: &'static str, text: impl Into<SharedString>, cx: &App) -> Any
     div().id(id).role(Role::Status).aria_label(text.clone()).child(caption(text, cx)).test_support().into_any_element()
 }
 
-fn switch(id: &'static str, label: &'static str, checked: bool, enabled: bool, on: impl Fn(bool, &mut App) + 'static) -> AnyElement {
+fn switch(id: &'static str, label: String, checked: bool, enabled: bool, on: impl Fn(bool, &mut App) + 'static) -> AnyElement {
     Switch::new(id)
         .label(label)
         .checked(checked)
@@ -44,8 +46,8 @@ fn switch(id: &'static str, label: &'static str, checked: bool, enabled: bool, o
 fn os_rows(cx: &App) -> Vec<AnyElement> {
     let mut rows = Vec::new();
     if cx.has_global::<OsIntegrationDisabled>() {
-        rows.push(section_title("System integration", cx).into_any_element());
-        rows.push(status_line("os-disabled", "Turned off for this run (--no-os-integration): no tray icon, notifications, start at login or call-link handling.", cx));
+        rows.push(section_title(t(Msg::SystemIntegration), cx).into_any_element());
+        rows.push(status_line("os-disabled", t(Msg::OsIntegrationOff), cx));
         return rows;
     }
     let Some(o) = cx.try_global::<OsIntegration>() else { return rows };
@@ -55,25 +57,25 @@ fn os_rows(cx: &App) -> Vec<AnyElement> {
         TrayAvailability::NotOffered => {}
         TrayAvailability::Shown | TrayAvailability::Hidden => {
             let shown = o.tray_availability == TrayAvailability::Shown;
-            rows.push(section_title("Tray", cx).into_any_element());
-            rows.push(switch("tray-show", "Show tray icon", shown, true, os::set_show_tray));
-            rows.push(switch("tray-keep-running", "Keep running in the tray when the window is closed", shown && keep, shown, os::set_keep_running));
+            rows.push(section_title(t(Msg::Tray), cx).into_any_element());
+            rows.push(switch("tray-show", t(Msg::ShowTrayIcon), shown, true, os::set_show_tray));
+            rows.push(switch("tray-keep-running", t(Msg::KeepRunningInTray), shown && keep, shown, os::set_keep_running));
             if !shown {
-                rows.push(status_line("tray-note", "Without the tray icon, closing the window quits Dringg Phone.", cx));
+                rows.push(status_line("tray-note", t(Msg::NoTrayIconQuits), cx));
             }
         }
         TrayAvailability::NoHost(why) | TrayAvailability::Failed(why) => {
-            rows.push(section_title("Tray", cx).into_any_element());
-            rows.push(switch("tray-show", "Show tray icon", false, false, |_, _| {}));
-            rows.push(switch("tray-keep-running", "Keep running in the tray when the window is closed", false, false, |_, _| {}));
-            let hint = if cfg!(target_os = "linux") { " On GNOME, the AppIndicator extension provides one." } else { "" };
-            rows.push(status_line("tray-note", format!("No system tray is available ({why}), so closing the window quits Dringg Phone.{hint}"), cx));
+            rows.push(section_title(t(Msg::Tray), cx).into_any_element());
+            rows.push(switch("tray-show", t(Msg::ShowTrayIcon), false, false, |_, _| {}));
+            rows.push(switch("tray-keep-running", t(Msg::KeepRunningInTray), false, false, |_, _| {}));
+            let note = if cfg!(target_os = "linux") { tr!(Msg::TrayUnavailableGnome, why = why) } else { tr!(Msg::TrayUnavailable, why = why) };
+            rows.push(status_line("tray-note", note, cx));
         }
     }
 
     if let Some(st) = o.autostart_state.as_ref().filter(|s| **s != AutostartState::Unsupported) {
-        rows.push(section_title("Start at login", cx).into_any_element());
-        rows.push(switch("autostart", "Start Dringg Phone when you sign in", st.is_on(), true, os::set_autostart));
+        rows.push(section_title(t(Msg::StartAtLogin), cx).into_any_element());
+        rows.push(switch("autostart", t(Msg::StartWhenSignIn), st.is_on(), true, os::set_autostart));
         if let Some(c) = st.caption() {
             rows.push(status_line("autostart-note", c, cx));
         }
@@ -83,13 +85,13 @@ fn os_rows(cx: &App) -> Vec<AnyElement> {
     }
 
     if let Some(st) = o.handler_status.as_ref().filter(|s| **s != HandlerStatus::Unsupported) {
-        rows.push(section_title("Call links", cx).into_any_element());
+        rows.push(section_title(t(Msg::CallLinks), cx).into_any_element());
         if let Some(t) = st.text() {
             rows.push(status_line("call-links-status", t, cx));
         }
         rows.push(
             Button::new("call-links-register")
-                .label("Make Dringg Phone the handler for call links")
+                .label(t(Msg::MakeHandlerForCallLinks))
                 .dense()
                 .on_click(|_, window, cx| {
                     os::register_handler(cx);
@@ -99,19 +101,19 @@ fn os_rows(cx: &App) -> Vec<AnyElement> {
         );
         if *st != HandlerStatus::Registered {
             if let Some(uri) = os::handler_settings_uri(cx) {
-                rows.push(status_line("call-links-confirm", "Windows keeps the app you chose before: pick Dringg Phone in Default apps.", cx));
-                rows.push(Button::new("call-links-system").label("Open Default apps\u{2026}").dense().on_click(move |_, _, cx| cx.open_url(uri)).into_any_element());
+                rows.push(status_line("call-links-confirm", t(Msg::WindowsKeepsChosenApp), cx));
+                rows.push(Button::new("call-links-system").label(t(Msg::OpenDefaultApps)).dense().on_click(move |_, _, cx| cx.open_url(uri)).into_any_element());
             }
         }
-        rows.push(status_line("call-links-note", "A link only fills in the number; you always press Call.", cx));
+        rows.push(status_line("call-links-note", t(Msg::LinkOnlyFillsNumber), cx));
         if let Some(("handler", e)) = o.last_error.as_ref().map(|(k, e)| (*k, e)) {
             rows.push(notice_line("call-links-error", color::STATE_ERROR, IconName::TriangleAlert, e.clone(), Role::Alert, cx).into_any_element());
         }
     }
 
-    if let Some(t) = os::notification_status(cx).and_then(dringg_app_platform::notify::status_text) {
-        rows.push(section_title("Notifications", cx).into_any_element());
-        rows.push(status_line("notifications-status", t, cx));
+    if let Some(status) = os::notification_status(cx).and_then(dringg_app_platform::notify::status_text) {
+        rows.push(section_title(t(Msg::Notifications), cx).into_any_element());
+        rows.push(status_line("notifications-status", status, cx));
     }
     rows
 }
@@ -127,8 +129,8 @@ pub fn render(window: &Window, cx: &App) -> impl IntoElement {
         .flex()
         .flex_col()
         .gap(px(space::S2))
-        .child(section_title("Appearance", cx))
-        .child(choice_group("appearance", "Appearance", choices, window, cx, |i, window, cx| set_appearance(AppearanceMode::ALL[i], Some(window), cx)))
-        .child(caption("System follows the light or dark setting of the operating system.", cx))
+        .child(section_title(t(Msg::Appearance), cx))
+        .child(choice_group("appearance", t(Msg::Appearance), choices, window, cx, |i, window, cx| set_appearance(AppearanceMode::ALL[i], Some(window), cx)))
+        .child(caption(t(Msg::AppearanceSystemNote), cx))
         .children(os_rows(cx))
 }

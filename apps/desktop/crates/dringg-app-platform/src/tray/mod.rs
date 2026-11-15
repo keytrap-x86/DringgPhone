@@ -20,6 +20,8 @@ mod ksni_backend;
 mod tray_icon_backend;
 
 use dringg_app_core::domain::CallId;
+use dringg_app_core::i18n::{t, Msg};
+use dringg_app_core::tr;
 use dringg_app_core::platform::AppIdentity;
 use dringg_app_core::presentation::menu_bar::{menu_items, MenuItem, TrayState};
 use dringg_app_core::state::AppState;
@@ -68,16 +70,16 @@ pub fn tray_view(state: &AppState) -> TrayView {
             MenuItem::Account { title, status } => entries.push(info(format!("{title} \u{2014} {status}"))),
             MenuItem::Call { id, title, status, action_title } => {
                 entries.push(info(format!("{title} \u{2014} {status}")));
-                entries.push(TrayEntry::Item { id: Some(end_call_id(id)), label: format!("{action_title}: {title}") });
+                entries.push(TrayEntry::Item { id: Some(end_call_id(id)), label: tr!(Msg::TrayCallAction, action = action_title, title = title) });
             }
             MenuItem::Separator => entries.push(TrayEntry::Separator),
-            MenuItem::ShowWindow => entries.push(TrayEntry::Item { id: Some(ID_SHOW.into()), label: "Show Dringg Phone".into() }),
-            MenuItem::Settings => entries.push(TrayEntry::Item { id: Some(ID_SETTINGS.into()), label: "Settings\u{2026}".into() }),
-            MenuItem::Quit => entries.push(TrayEntry::Item { id: Some(ID_QUIT.into()), label: "Quit Dringg Phone".into() }),
+            MenuItem::ShowWindow => entries.push(TrayEntry::Item { id: Some(ID_SHOW.into()), label: t(Msg::TrayShowWindow) }),
+            MenuItem::Settings => entries.push(TrayEntry::Item { id: Some(ID_SETTINGS.into()), label: t(Msg::TraySettings) }),
+            MenuItem::Quit => entries.push(TrayEntry::Item { id: Some(ID_QUIT.into()), label: t(Msg::TrayQuit) }),
         }
     }
     let s = TrayState::compute(state);
-    TrayView { state: s, tooltip: s.accessibility_description().into(), entries }
+    TrayView { state: s, tooltip: s.accessibility_description(), entries }
 }
 
 /// The command of a menu id (anything unknown is ignored).
@@ -161,9 +163,9 @@ mod tests {
                 TrayEntry::Item { id: None, label: "Accounts".into() },
                 TrayEntry::Item { id: None, label: "No accounts".into() },
                 TrayEntry::Separator,
-                TrayEntry::Item { id: Some("show".into()), label: "Show Dringg Phone".into() },
-                TrayEntry::Item { id: Some("settings".into()), label: "Settings\u{2026}".into() },
-                TrayEntry::Item { id: Some("quit".into()), label: "Quit Dringg Phone".into() },
+                TrayEntry::Item { id: Some("show".into()), label: t(Msg::TrayShowWindow) },
+                TrayEntry::Item { id: Some("settings".into()), label: t(Msg::TraySettings) },
+                TrayEntry::Item { id: Some("quit".into()), label: t(Msg::TrayQuit) },
             ]
         );
         let mut acc = StoredAccount::new(Uuid(1), "1003", "pbx");

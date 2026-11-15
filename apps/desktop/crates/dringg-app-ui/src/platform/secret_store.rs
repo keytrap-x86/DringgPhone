@@ -13,6 +13,7 @@
 //! of them collide with the macOS Swift app's items.
 
 use dringg_app_core::domain::Uuid;
+use dringg_app_core::i18n::{t, Msg};
 use dringg_app_core::platform::{AppIdentity, SecretStore, SecretStoreError};
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use futures::StreamExt;
@@ -68,7 +69,7 @@ impl CredentialSecretStore {
                     CredOp::Read => {
                         let task = cx.update(|cx| cx.read_credentials(&req.url));
                         match task.await {
-                            Ok(Some((_, bytes))) => String::from_utf8(bytes).map(Some).map_err(|_| "the saved password is not valid text".to_string()),
+                            Ok(Some((_, bytes))) => String::from_utf8(bytes).map(Some).map_err(|_| t(Msg::CredPasswordNotText)),
                             Ok(None) => Ok(None),
                             Err(e) => Err(e.to_string()),
                         }
@@ -98,15 +99,15 @@ impl CredentialSecretStore {
         let name = op.name();
         let err = |message: String| SecretStoreError { operation: name.to_string(), status: None, message };
         if std::thread::current().id() == self.ui_thread {
-            return Err(err("the credential store was called on the UI thread (would block it); this is a bug".into()));
+            return Err(err(t(Msg::CredOnUiThread)));
         }
         let (reply, wait) = mpsc::channel();
         self.tx
             .unbounded_send(CredRequest { url: self.url(account), username: account.to_string(), op, reply })
-            .map_err(|_| err("the app is shutting down".into()))?;
+            .map_err(|_| err(t(Msg::CredShuttingDown)))?;
         match wait.recv_timeout(self.timeout) {
             Ok(r) => r.map_err(err),
-            Err(_) => Err(err("the credential store did not answer in time".into())),
+            Err(_) => Err(err(t(Msg::CredTimeout))),
         }
     }
 }

@@ -1,0 +1,2156 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ (not connected)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (non connecté)"
+          }
+        }
+      }
+    },
+    "%@ failed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l’action « %@ »"
+          }
+        }
+      }
+    },
+    "%@ — will retry automatically" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ — nouvelle tentative automatique"
+          }
+        }
+      }
+    },
+    "%@, %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, %@"
+          }
+        }
+      }
+    },
+    "%lld d ago" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "il y a %lld j"
+          }
+        }
+      }
+    },
+    "%lld h ago" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "il y a %lld h"
+          }
+        }
+      }
+    },
+    "%lld min ago" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "il y a %lld min"
+          }
+        }
+      }
+    },
+    "%lld s ago" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "il y a %lld s"
+          }
+        }
+      }
+    },
+    "A transfer of this call is already in progress." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un transfert de cet appel est déjà en cours."
+          }
+        }
+      }
+    },
+    "Access is restricted on this Mac (for example by a profile), so it may not be possible to turn it on." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’accès est restreint sur ce Mac (par exemple par un profil) ; il est peut-être impossible de l’activer."
+          }
+        }
+      }
+    },
+    "Account %lld" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compte %lld"
+          }
+        }
+      }
+    },
+    "Account unavailable" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compte indisponible"
+          }
+        }
+      }
+    },
+    "Accounts" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comptes"
+          }
+        }
+      }
+    },
+    "Accounts are read-only" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comptes en lecture seule"
+          }
+        }
+      }
+    },
+    "Accounts could not be moved to the database" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de déplacer les comptes vers la base de données"
+          }
+        }
+      }
+    },
+    "Active (not on speaker)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actif (pas sur le haut-parleur)"
+          }
+        }
+      }
+    },
+    "Add account" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter un compte"
+          }
+        }
+      }
+    },
+    "Add an account first." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoutez d’abord un compte."
+          }
+        }
+      }
+    },
+    "Allow Dringg Phone under Privacy & Security > Microphone." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisez Dringg Phone dans Confidentialité et sécurité > Micro."
+          }
+        }
+      }
+    },
+    "Another phone engine is already running." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un autre moteur téléphonique est déjà en cours d’exécution."
+          }
+        }
+      }
+    },
+    "Answer" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Répondre"
+          }
+        }
+      }
+    },
+    "Apply audio devices" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appliquer les périphériques audio"
+          }
+        }
+      }
+    },
+    "Audio" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio"
+          }
+        }
+      }
+    },
+    "Audio could not be started" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de démarrer l’audio"
+          }
+        }
+      }
+    },
+    "Audio could not be started: %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de démarrer l’audio : %@"
+          }
+        }
+      }
+    },
+    "Audio setup failed." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La configuration audio a échoué."
+          }
+        }
+      }
+    },
+    "Background calls (gateway)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appels en arrière-plan (passerelle)"
+          }
+        }
+      }
+    },
+    "Busy" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Occupé"
+          }
+        }
+      }
+    },
+    "CA certificate" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Certificat d’AC"
+          }
+        }
+      }
+    },
+    "Call back failed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec du rappel"
+          }
+        }
+      }
+    },
+    "Call ended" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appel terminé"
+          }
+        }
+      }
+    },
+    "Call ended — connection lost" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appel terminé — connexion perdue"
+          }
+        }
+      }
+    },
+    "Call history is not recorded because no database is configured." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’historique des appels n’est pas enregistré, car aucune base de données n’est configurée."
+          }
+        }
+      }
+    },
+    "Call history is off because the database could not be opened (%@): %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’historique des appels est désactivé, car la base de données n’a pas pu être ouverte (%1$@) : %2$@"
+          }
+        }
+      }
+    },
+    "Call setup (SIP) is encrypted with TLS and the server certificate is verified. This says nothing about the audio: only SRTP protects that." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’établissement des appels (SIP) est chiffré avec TLS et le certificat du serveur est vérifié. Cela ne dit rien de l’audio : seul SRTP le protège."
+          }
+        }
+      }
+    },
+    "Call setup (SIP) is sent without encryption. This says nothing about the audio: only SRTP protects that." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’établissement des appels (SIP) est envoyé sans chiffrement. Cela ne dit rien de l’audio : seul SRTP le protège."
+          }
+        }
+      }
+    },
+    "Calling…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appel en cours…"
+          }
+        }
+      }
+    },
+    "Calls" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appels"
+          }
+        }
+      }
+    },
+    "Clear call history" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacer l’historique des appels"
+          }
+        }
+      }
+    },
+    "Connected" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecté"
+          }
+        }
+      }
+    },
+    "Connecting audio…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion de l’audio…"
+          }
+        }
+      }
+    },
+    "Connecting…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion…"
+          }
+        }
+      }
+    },
+    "Could not be restored after a failed edit." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de le restaurer après l’échec de la modification."
+          }
+        }
+      }
+    },
+    "Could not reach the server" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveur injoignable"
+          }
+        }
+      }
+    },
+    "Dark" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sombre"
+          }
+        }
+      }
+    },
+    "Database could not be opened" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’ouvrir la base de données"
+          }
+        }
+      }
+    },
+    "Decline" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refuser"
+          }
+        }
+      }
+    },
+    "Declined" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refusé"
+          }
+        }
+      }
+    },
+    "Delete account" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer le compte"
+          }
+        }
+      }
+    },
+    "Delete account failed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de la suppression du compte"
+          }
+        }
+      }
+    },
+    "Delete call history entry" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer l’entrée de l’historique"
+          }
+        }
+      }
+    },
+    "Delete saved password" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer le mot de passe enregistré"
+          }
+        }
+      }
+    },
+    "Disabled" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désactivé"
+          }
+        }
+      }
+    },
+    "Dringg Phone: an account is not registered" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dringg Phone : un compte n’est pas enregistré"
+          }
+        }
+      }
+    },
+    "Dringg Phone: in a call" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dringg Phone : en appel"
+          }
+        }
+      }
+    },
+    "Dringg Phone: incoming call" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dringg Phone : appel entrant"
+          }
+        }
+      }
+    },
+    "Dringg Phone: no accounts" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dringg Phone : aucun compte"
+          }
+        }
+      }
+    },
+    "Dringg Phone: registered" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dringg Phone : enregistré"
+          }
+        }
+      }
+    },
+    "Dringg Phone: registering" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dringg Phone : enregistrement en cours"
+          }
+        }
+      }
+    },
+    "Encrypted (SRTP)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiffré (SRTP)"
+          }
+        }
+      }
+    },
+    "Enter a number or address." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez un numéro ou une adresse."
+          }
+        }
+      }
+    },
+    "Enter a whole number of seconds (at most %@), or leave blank for the default." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez un nombre entier de secondes (%@ au maximum) ou laissez vide pour la valeur par défaut."
+          }
+        }
+      }
+    },
+    "Enter the gateway address." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez l’adresse de la passerelle."
+          }
+        }
+      }
+    },
+    "Enter the gateway port (1-65535)." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez le port de la passerelle (1-65535)."
+          }
+        }
+      }
+    },
+    "Enter the gateway username." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez le nom d’utilisateur de la passerelle."
+          }
+        }
+      }
+    },
+    "Enter the server (domain)." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez le serveur (domaine)."
+          }
+        }
+      }
+    },
+    "Enter the user name." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez le nom d’utilisateur."
+          }
+        }
+      }
+    },
+    "Error" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erreur"
+          }
+        }
+      }
+    },
+    "Failed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec"
+          }
+        }
+      }
+    },
+    "Failed: %lld" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec : %lld"
+          }
+        }
+      }
+    },
+    "Gateway registration" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrement de la passerelle"
+          }
+        }
+      }
+    },
+    "General" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Général"
+          }
+        }
+      }
+    },
+    "Hang Up" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raccrocher"
+          }
+        }
+      }
+    },
+    "Hang up" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raccrocher"
+          }
+        }
+      }
+    },
+    "Held by remote" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mis en attente par l’interlocuteur"
+          }
+        }
+      }
+    },
+    "Hold" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettre en attente"
+          }
+        }
+      }
+    },
+    "Idle" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inactif"
+          }
+        }
+      }
+    },
+    "Incoming" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrant"
+          }
+        }
+      }
+    },
+    "Incoming call" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appel entrant"
+          }
+        }
+      }
+    },
+    "Incoming call on %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appel entrant sur %@"
+          }
+        }
+      }
+    },
+    "Installed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installé"
+          }
+        }
+      }
+    },
+    "Last push received" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dernier push reçu"
+          }
+        }
+      }
+    },
+    "Last push to INVITE" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Délai entre le dernier push et l’INVITE"
+          }
+        }
+      }
+    },
+    "Leave blank to keep the saved password" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laissez vide pour conserver le mot de passe enregistré"
+          }
+        }
+      }
+    },
+    "Light" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clair"
+          }
+        }
+      }
+    },
+    "Load accounts failed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec du chargement des comptes"
+          }
+        }
+      }
+    },
+    "Load call history" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Charger l’historique des appels"
+          }
+        }
+      }
+    },
+    "Mandatory" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obligatoire"
+          }
+        }
+      }
+    },
+    "Maximum of %lld calls reached. End a call first." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maximum de %lld appels atteint. Terminez d’abord un appel."
+          }
+        }
+      }
+    },
+    "Microphone access is off — the other party cannot hear you" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’accès au micro est désactivé — votre interlocuteur ne peut pas vous entendre"
+          }
+        }
+      }
+    },
+    "Microphone “%@” is not connected. The system default is used until it is back." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le micro « %@ » n’est pas connecté. Le périphérique par défaut du système est utilisé jusqu’à son retour."
+          }
+        }
+      }
+    },
+    "Missed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manqué"
+          }
+        }
+      }
+    },
+    "Missed call" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appel manqué"
+          }
+        }
+      }
+    },
+    "Mute" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couper le micro"
+          }
+        }
+      }
+    },
+    "Muted" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Micro coupé"
+          }
+        }
+      }
+    },
+    "Never" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jamais"
+          }
+        }
+      }
+    },
+    "No" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non"
+          }
+        }
+      }
+    },
+    "No account is registered." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun compte n’est enregistré."
+          }
+        }
+      }
+    },
+    "No accounts" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun compte"
+          }
+        }
+      }
+    },
+    "No audio" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas d’audio"
+          }
+        }
+      }
+    },
+    "No call is on the speaker. Switch to the call you want to talk to." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun appel n’est sur le haut-parleur. Passez à l’appel avec lequel vous voulez parler."
+          }
+        }
+      }
+    },
+    "No network" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas de réseau"
+          }
+        }
+      }
+    },
+    "No network connection" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas de connexion réseau"
+          }
+        }
+      }
+    },
+    "Not active: restart the app after installing the certificate" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inactif : relancez l’app après l’installation du certificat"
+          }
+        }
+      }
+    },
+    "Not added" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non ajouté"
+          }
+        }
+      }
+    },
+    "Not answered" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sans réponse"
+          }
+        }
+      }
+    },
+    "Not available (unsigned build): push parameters cannot be sent" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indisponible (build non signé) : les paramètres push ne peuvent pas être envoyés"
+          }
+        }
+      }
+    },
+    "Not connected" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non connecté"
+          }
+        }
+      }
+    },
+    "Not connected (%@)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non connecté (%@)"
+          }
+        }
+      }
+    },
+    "Not encrypted" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non chiffré"
+          }
+        }
+      }
+    },
+    "Not installed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non installé"
+          }
+        }
+      }
+    },
+    "Not registered" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non enregistré"
+          }
+        }
+      }
+    },
+    "Not started" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non démarré"
+          }
+        }
+      }
+    },
+    "Off" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désactivé"
+          }
+        }
+      }
+    },
+    "Old account file could not be renamed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de renommer l’ancien fichier de comptes"
+          }
+        }
+      }
+    },
+    "Old account list could not be read" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire l’ancienne liste de comptes"
+          }
+        }
+      }
+    },
+    "On hold" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente"
+          }
+        }
+      }
+    },
+    "Optional" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Facultatif"
+          }
+        }
+      }
+    },
+    "Outgoing" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sortant"
+          }
+        }
+      }
+    },
+    "Password (optional)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mot de passe (facultatif)"
+          }
+        }
+      }
+    },
+    "Password required" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mot de passe requis"
+          }
+        }
+      }
+    },
+    "Place call" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passer l’appel"
+          }
+        }
+      }
+    },
+    "Push token" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeton push"
+          }
+        }
+      }
+    },
+    "Read audio devices" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire les périphériques audio"
+          }
+        }
+      }
+    },
+    "Read saved accounts" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire les comptes enregistrés"
+          }
+        }
+      }
+    },
+    "Read saved password" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire le mot de passe enregistré"
+          }
+        }
+      }
+    },
+    "Refresh audio devices" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualiser les périphériques audio"
+          }
+        }
+      }
+    },
+    "Register" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrement"
+          }
+        }
+      }
+    },
+    "Registered" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistré"
+          }
+        }
+      }
+    },
+    "Registering…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrement…"
+          }
+        }
+      }
+    },
+    "Remove account" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer le compte"
+          }
+        }
+      }
+    },
+    "Ringing…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonnerie…"
+          }
+        }
+      }
+    },
+    "SRTP keys are sent in clear over unencrypted signalling, so anyone on the network path can read them." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les clés SRTP sont envoyées en clair par une signalisation non chiffrée : toute personne située sur le chemin réseau peut les lire."
+          }
+        }
+      }
+    },
+    "SRTP without TLS needs “Allow SRTP keys over unencrypted signalling”, or set SRTP to Off." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SRTP sans TLS nécessite « Autoriser les clés SRTP via une signalisation non chiffrée » ; sinon, réglez SRTP sur Désactivé."
+          }
+        }
+      }
+    },
+    "Save account" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer le compte"
+          }
+        }
+      }
+    },
+    "Save account failed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l’enregistrement du compte"
+          }
+        }
+      }
+    },
+    "Save password" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrer le mot de passe"
+          }
+        }
+      }
+    },
+    "Saved accounts could not be read" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire les comptes enregistrés"
+          }
+        }
+      }
+    },
+    "Select audio device" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sélectionner le périphérique audio"
+          }
+        }
+      }
+    },
+    "Send tone" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer une tonalité"
+          }
+        }
+      }
+    },
+    "Sign-in rejected — check the username and password" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion refusée — vérifiez le nom d’utilisateur et le mot de passe"
+          }
+        }
+      }
+    },
+    "Signalling: TLS" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signalisation : TLS"
+          }
+        }
+      }
+    },
+    "Signalling: unencrypted" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signalisation : non chiffrée"
+          }
+        }
+      }
+    },
+    "Speaker “%@” is not connected. The system default is used until it is back." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le haut-parleur « %@ » n’est pas connecté. Le périphérique par défaut du système est utilisé jusqu’à son retour."
+          }
+        }
+      }
+    },
+    "Start phone engine" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Démarrer le moteur téléphonique"
+          }
+        }
+      }
+    },
+    "Switch call" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changer d’appel"
+          }
+        }
+      }
+    },
+    "System" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Système"
+          }
+        }
+      }
+    },
+    "System default" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Défaut du système"
+          }
+        }
+      }
+    },
+    "System default (%@)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Défaut du système (%@)"
+          }
+        }
+      }
+    },
+    "TLS is disabled in this configuration." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS est désactivé dans cette configuration."
+          }
+        }
+      }
+    },
+    "TLS is unavailable: %@ Certificate verification is never switched off." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS est indisponible : %@ La vérification des certificats n’est jamais désactivée."
+          }
+        }
+      }
+    },
+    "Team ID" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team ID"
+          }
+        }
+      }
+    },
+    "The SIP request failed." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La requête SIP a échoué."
+          }
+        }
+      }
+    },
+    "The account could not be removed from the database: %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte n’a pas pu être retiré de la base de données : %@"
+          }
+        }
+      }
+    },
+    "The account could not be written to the database: %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte n’a pas pu être écrit dans la base de données : %@"
+          }
+        }
+      }
+    },
+    "The account is not known to the phone engine." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte n’est pas connu du moteur téléphonique."
+          }
+        }
+      }
+    },
+    "The account or call no longer exists." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte ou l’appel n’existe plus."
+          }
+        }
+      }
+    },
+    "The account “%@” is not registered." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte « %@ » n’est pas enregistré."
+          }
+        }
+      }
+    },
+    "The authentication name is too long (at most %lld bytes)." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nom d’authentification est trop long (%lld octets au maximum)."
+          }
+        }
+      }
+    },
+    "The call continues, but you cannot hear or be heard until the audio device works. Check Settings ▸ Audio, or place the next call again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appel continue, mais vous ne pouvez ni entendre ni être entendu tant que le périphérique audio ne fonctionne pas. Consultez Réglages ▸ Audio ou passez de nouveau le prochain appel."
+          }
+        }
+      }
+    },
+    "The call ended before the transfer was confirmed. The other party may have completed it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appel s’est terminé avant la confirmation du transfert. L’interlocuteur l’a peut-être effectué."
+          }
+        }
+      }
+    },
+    "The call is no longer active." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appel n’est plus actif."
+          }
+        }
+      }
+    },
+    "The database could not be opened, so accounts cannot be added, changed or removed in this session. See Settings > General." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La base de données n’a pas pu être ouverte ; les comptes ne peuvent donc pas être ajoutés, modifiés ni retirés pendant cette session. Voir Réglages > Général."
+          }
+        }
+      }
+    },
+    "The file is empty." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier est vide."
+          }
+        }
+      }
+    },
+    "The file is too large for a CA certificate." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier est trop volumineux pour un certificat d’AC."
+          }
+        }
+      }
+    },
+    "The gateway address may only contain letters, digits, '.', '-' and ':'." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’adresse de la passerelle ne peut contenir que des lettres, des chiffres, « . », « - » et « : »."
+          }
+        }
+      }
+    },
+    "The name is too long (at most %lld bytes)." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nom est trop long (%lld octets au maximum)."
+          }
+        }
+      }
+    },
+    "The old account list %@ could not be read (%@). It was left untouched." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’ancienne liste de comptes %1$@ n’a pas pu être lue (%2$@). Elle n’a pas été modifiée."
+          }
+        }
+      }
+    },
+    "The phone engine failed to start." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le moteur téléphonique n’a pas pu démarrer."
+          }
+        }
+      }
+    },
+    "The phone engine has not started yet." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le moteur téléphonique n’a pas encore démarré."
+          }
+        }
+      }
+    },
+    "The phone engine is not in a state that allows this." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le moteur téléphonique n’est pas dans un état qui l’autorise."
+          }
+        }
+      }
+    },
+    "The phone engine is not running." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le moteur téléphonique n’est pas en cours d’exécution."
+          }
+        }
+      }
+    },
+    "The phone engine is starting." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le moteur téléphonique démarre."
+          }
+        }
+      }
+    },
+    "The phone engine is stopped." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le moteur téléphonique est arrêté."
+          }
+        }
+      }
+    },
+    "The phone engine reported an error." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le moteur téléphonique a signalé une erreur."
+          }
+        }
+      }
+    },
+    "The phone engine runs without its database, so call history is off and accounts cannot be changed in this session. The file was not modified. %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le moteur téléphonique fonctionne sans sa base de données : l’historique des appels est désactivé et les comptes ne peuvent pas être modifiés pendant cette session. Le fichier n’a pas été modifié. %@"
+          }
+        }
+      }
+    },
+    "The proxy is too long (at most %lld bytes)." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le proxy est trop long (%lld octets au maximum)."
+          }
+        }
+      }
+    },
+    "The saved password is missing. Enter the password again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le mot de passe enregistré est introuvable. Saisissez-le à nouveau."
+          }
+        }
+      }
+    },
+    "The server is too long (at most %lld bytes)." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur est trop long (%lld octets au maximum)."
+          }
+        }
+      }
+    },
+    "The user name is too long (at most %lld bytes)." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nom d’utilisateur est trop long (%lld octets au maximum)."
+          }
+        }
+      }
+    },
+    "The username contains a character that is not allowed." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nom d’utilisateur contient un caractère non autorisé."
+          }
+        }
+      }
+    },
+    "The value was rejected." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La valeur a été refusée."
+          }
+        }
+      }
+    },
+    "This call is not on the speaker. Switch to it to talk." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet appel n’est pas sur le haut-parleur. Passez-y pour parler."
+          }
+        }
+      }
+    },
+    "This call is still connected but not linked to your speaker and microphone, so the other party hears silence. Switch to it or hold it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet appel est toujours connecté, mais n’est pas relié à votre haut-parleur ni à votre micro ; votre interlocuteur n’entend donc que du silence. Passez-y ou mettez-le en attente."
+          }
+        }
+      }
+    },
+    "This is not a certificate (expected a PEM \"BEGIN CERTIFICATE\" block or a DER .cer/.crt file)." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce n’est pas un certificat (bloc PEM « BEGIN CERTIFICATE » ou fichier DER .cer/.crt attendu)."
+          }
+        }
+      }
+    },
+    "Transfer" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transférer"
+          }
+        }
+      }
+    },
+    "Transfer accepted…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfert accepté…"
+          }
+        }
+      }
+    },
+    "Transfer failed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec du transfert"
+          }
+        }
+      }
+    },
+    "Transfer failed (%@)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec du transfert (%@)"
+          }
+        }
+      }
+    },
+    "Transfer outcome unknown" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résultat du transfert inconnu"
+          }
+        }
+      }
+    },
+    "Transfer requested…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfert demandé…"
+          }
+        }
+      }
+    },
+    "Transferred" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transféré"
+          }
+        }
+      }
+    },
+    "Transferring (%lld)…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfert (%lld)…"
+          }
+        }
+      }
+    },
+    "Transferring: ringing…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfert : sonnerie…"
+          }
+        }
+      }
+    },
+    "Transferring: trying…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfert : tentative…"
+          }
+        }
+      }
+    },
+    "Transferring…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfert…"
+          }
+        }
+      }
+    },
+    "Unknown" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inconnu"
+          }
+        }
+      }
+    },
+    "Unknown (%lld)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inconnu (%lld)"
+          }
+        }
+      }
+    },
+    "Unknown caller" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appelant inconnu"
+          }
+        }
+      }
+    },
+    "Unknown time" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heure inconnue"
+          }
+        }
+      }
+    },
+    "Unmute" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réactiver le micro"
+          }
+        }
+      }
+    },
+    "Unregister" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fin de l’enregistrement"
+          }
+        }
+      }
+    },
+    "Update account" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettre à jour le compte"
+          }
+        }
+      }
+    },
+    "Yes" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oui"
+          }
+        }
+      }
+    },
+    "Your account file was not changed and the move to the database is tried again at the next launch." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre fichier de comptes n’a pas été modifié ; le transfert vers la base de données sera retenté au prochain lancement."
+          }
+        }
+      }
+    },
+    "Your accounts in the database are not affected." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos comptes dans la base de données ne sont pas affectés."
+          }
+        }
+      }
+    },
+    "Your accounts were moved to the database. %@ could not be renamed (%@) and is left in place; it is not used again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos comptes ont été déplacés vers la base de données. %1$@ n’a pas pu être renommé (%2$@) ; il est laissé en place et ne sera plus utilisé."
+          }
+        }
+      }
+    },
+    "account %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "compte %@"
+          }
+        }
+      }
+    },
+    "duration %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "durée %@"
+          }
+        }
+      }
+    },
+    "encrypted" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chiffré"
+          }
+        }
+      }
+    },
+    "pound" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dièse"
+          }
+        }
+      }
+    },
+    "star" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "étoile"
+          }
+        }
+      }
+    },
+    "the phone engine could not enable it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "le moteur téléphonique n’a pas pu l’activer."
+          }
+        }
+      }
+    },
+    "the phone engine has not started yet." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "le moteur téléphonique n’a pas encore démarré."
+          }
+        }
+      }
+    },
+    "“%@” could not be saved: %@ %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %1$@ » n’a pas pu être enregistré : %2$@ %3$@"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

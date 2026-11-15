@@ -56,7 +56,7 @@ pub struct NoEngine;
 
 impl NoEngine {
     fn err<T>() -> EngineResult<T> {
-        Err(EngineError::new(ErrorKind::InvalidState, "The phone engine is not running."))
+        Err(EngineError::new(ErrorKind::InvalidState, crate::i18n::t(crate::i18n::Msg::ErrEngineNotRunning)))
     }
 }
 

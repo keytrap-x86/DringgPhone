@@ -1,5 +1,7 @@
 package org.dringg.app.core.intents
 
+import org.dringg.app.core.i18n.L10n
+import org.dringg.app.core.i18n.Action
 import org.dringg.app.core.domain.CallId
 import org.dringg.app.core.domain.CallState
 import org.dringg.app.core.domain.ErrorKind
@@ -154,10 +156,10 @@ class TransferSheetModel(val call: CallId, remoteName: String) {
 
     /** Why Transfer is disabled, null when it can be submitted. */
     fun disabledReason(s: AppState): String? {
-        val c = s.calls[call]?.takeIf { it.state == CallState.Active } ?: return "The call is no longer active."
-        if (!TransferPresentation.canStart(c.transfer)) return "A transfer of this call is already in progress."
-        if (Dial.destination(destination).isEmpty()) return "Enter a number or address."
-        if (submitting) return "Transferring\u2026"
+        val c = s.calls[call]?.takeIf { it.state == CallState.Active } ?: return L10n.s.callNoLongerActive
+        if (!TransferPresentation.canStart(c.transfer)) return L10n.s.transferInProgress
+        if (Dial.destination(destination).isEmpty()) return L10n.s.enterNumberOrAddress
+        if (submitting) return L10n.s.transferring
         return null
     }
 
@@ -218,7 +220,7 @@ class HistoryModel {
             return
         }
         val limit = maxOf(_entries.size, PAGE_SIZE)
-        when (val r = store.performResult("Load call history") { it.history(0, limit) to it.historyCount() }) {
+        when (val r = store.performResult(Action.LoadHistory) { it.history(0, limit) to it.historyCount() }) {
             is IntentResult.Ok -> {
                 _entries = r.value.first
                 total = r.value.second
@@ -241,7 +243,7 @@ class HistoryModel {
     fun loadMore(store: Store): Unit = synchronized(lock) {
         if (!canLoadMore || !store.meta.persistence.isEnabled) return
         val offset = _entries.size
-        when (val r = store.performResult("Load call history") { it.history(offset, PAGE_SIZE) }) {
+        when (val r = store.performResult(Action.LoadHistory) { it.history(offset, PAGE_SIZE) }) {
             is IntentResult.Ok -> {
                 val known = _entries.map { it.id }.toHashSet()
                 if (r.value.isEmpty()) total = _entries.size // the table shrank; nothing more to load
@@ -253,13 +255,13 @@ class HistoryModel {
 
     /** Deletes one row in the core. The list is re-read (the core also emits HistoryChanged). */
     fun delete(store: Store, id: Long) {
-        val r = store.performResult("Delete call history entry") { it.deleteHistoryEntry(id) }
+        val r = store.performResult(Action.DeleteHistoryEntry) { it.deleteHistoryEntry(id) }
         if (r is IntentResult.Err && r.error.code != ErrorKind.NotFound) error = r.error
         reload(store)
     }
 
     fun clear(store: Store) {
-        val r = store.performResult("Clear call history") { it.clearHistory() }
+        val r = store.performResult(Action.ClearHistory) { it.clearHistory() }
         if (r is IntentResult.Err) error = r.error
         reload(store)
     }
@@ -273,7 +275,7 @@ class HistoryModel {
     /** Calls the entry's remote party back through the same rules as the Keypad. Returns the new call id; errors in [error]. */
     fun callBack(store: Store, e: HistoryEntry): CallId? {
         callBackDisabledReason(store, e)?.let {
-            error = PresentableError("Call back failed", it)
+            error = PresentableError(L10n.s.callBackFailedTitle, it)
             return null
         }
         val s = store.state
@@ -304,10 +306,10 @@ class HistoryModel {
         /** Set when no database is open: the History screen explains that calls are not recorded. */
         fun unavailableReason(store: Store): String? = when (val p = store.meta.persistence) {
             is PersistenceStatus.Enabled -> null
-            PersistenceStatus.Unknown -> "The phone engine has not started yet."
-            PersistenceStatus.Disabled -> "Call history is not recorded because no database is configured."
+            PersistenceStatus.Unknown -> L10n.s.historyEngineNotStarted
+            PersistenceStatus.Disabled -> L10n.s.historyNotRecorded
             is PersistenceStatus.Unavailable ->
-                "Call history is off because the database could not be opened (${Text.sanitize(p.path)}): ${Text.sanitize(p.reason)}"
+                L10n.s.historyDatabaseFailed(Text.sanitize(p.path), Text.sanitize(p.reason))
         }
 
         /** Follows `AppState.historyRevision` (the core emitted HistoryChanged). */
@@ -324,12 +326,12 @@ class HistoryModel {
                 if (own != null) {
                     dialable.find { it.id == own.id }?.let { return IntentResult.Ok(it) }
                     return IntentResult.Err(
-                        PresentableError("Call back failed", "The account \u201C${Text.sanitize(own.settings.title)}\u201D is not registered."),
+                        PresentableError(L10n.s.callBackFailedTitle, L10n.s.accountNotRegistered(Text.sanitize(own.settings.title))),
                     )
                 }
             }
             return dialable.firstOrNull()?.let { IntentResult.Ok(it) }
-                ?: IntentResult.Err(PresentableError("Call back failed", "No account is registered."))
+                ?: IntentResult.Err(PresentableError(L10n.s.callBackFailedTitle, L10n.s.noAccountRegistered))
         }
     }
 }

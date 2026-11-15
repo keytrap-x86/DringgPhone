@@ -5,7 +5,7 @@ import Observation
 public enum SettingsPane: String, CaseIterable, Sendable, Identifiable {
     case general, accounts, audio
     public var id: String { rawValue }
-    public var title: String { switch self { case .general: "General"; case .accounts: "Accounts"; case .audio: "Audio" } }
+    public var title: String { switch self { case .general: L("General"); case .accounts: L("Accounts"); case .audio: L("Audio") } }
     public var symbol: String { switch self { case .general: "gearshape"; case .accounts: "person.crop.circle"; case .audio: "speaker.wave.2" } }
 
     /// An unknown or missing stored value opens General.

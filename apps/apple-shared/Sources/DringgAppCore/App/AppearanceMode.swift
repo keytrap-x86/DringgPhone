@@ -6,7 +6,7 @@ public enum AppearanceMode: String, CaseIterable, Sendable, Identifiable {
     public var id: String { rawValue }
 
     public var title: String {
-        switch self { case .system: "System"; case .light: "Light"; case .dark: "Dark" }
+        switch self { case .system: L("System"); case .light: L("Light"); case .dark: L("Dark") }
     }
 
     public init(stored: String?) {

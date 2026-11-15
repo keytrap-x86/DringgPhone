@@ -282,7 +282,7 @@ extension UIViewController {
     /// Shows a store or model error as an alert.
     func showError(_ e: PresentableError) {
         let a = UIAlertController(title: e.title, message: e.detail, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "OK", style: .default))
+        a.addAction(UIAlertAction(title: L("OK"), style: .default))
         topPresented.present(a, animated: true)
     }
 }

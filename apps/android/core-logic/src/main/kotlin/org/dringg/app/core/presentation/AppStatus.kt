@@ -1,5 +1,6 @@
 package org.dringg.app.core.presentation
 
+import org.dringg.app.core.i18n.L10n
 import org.dringg.app.core.design.Colors
 import org.dringg.app.core.domain.CallId
 import org.dringg.app.core.domain.CallInfo
@@ -18,11 +19,11 @@ import org.dringg.app.core.state.EngineStatus
  */
 object AppStatus {
     fun engineStatus(e: EngineStatus): StatePresentation = when (e) {
-        EngineStatus.Starting -> StatePresentation(Colors.STATE_WARN, StateIcon.Spinner, "Engine starting\u2026")
-        EngineStatus.Running -> StatePresentation(Colors.STATE_OK, StateIcon.Static(Icon.CheckCircleFilled), "Engine ready")
+        EngineStatus.Starting -> StatePresentation(Colors.STATE_WARN, StateIcon.Spinner, L10n.s.engineStarting)
+        EngineStatus.Running -> StatePresentation(Colors.STATE_OK, StateIcon.Static(Icon.CheckCircleFilled), L10n.s.engineReady)
         is EngineStatus.Failed ->
-            StatePresentation(Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), "Engine failed", Text.sanitize(e.error.detail, 300))
-        EngineStatus.Stopped -> StatePresentation(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), "Engine stopped")
+            StatePresentation(Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), L10n.s.engineFailed, Text.sanitize(e.error.detail, 300))
+        EngineStatus.Stopped -> StatePresentation(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.engineStopped)
     }
 
     /** Registration state of every saved account, in list order. Accounts the engine does not know show why. */
@@ -31,10 +32,10 @@ object AppStatus {
         val reg = s.registrationOf(p)
         val (pill, notice) = when {
             p.passwordRequired -> StatePresentation(
-                Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), "Password required", "Edit the account and enter its password.",
+                Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), L10n.s.passwordRequired, L10n.s.passwordRequiredDetail,
             ) to null
             p.engineError != null -> StatePresentation(
-                Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), "Not available", Text.sanitize(p.engineError, 200),
+                Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), L10n.s.notAvailable, Text.sanitize(p.engineError, 200),
             ) to null
             reg != null -> registrationPresentation(reg.registration, reg.lastSipStatus, reg.lastReason, s.network) to
                 RegistrationNotice.make(reg.registration, reg.lastSipStatus, reg.lastReason, s.network)
@@ -44,7 +45,7 @@ object AppStatus {
     }
 
     /** "Calls" or "Calls (2)" while calls are live. */
-    fun callsTabTitle(s: AppState): String = when (val n = s.liveCalls.size) { 0 -> "Calls"; else -> "Calls ($n)" }
+    fun callsTabTitle(s: AppState): String = when (val n = s.liveCalls.size) { 0 -> L10n.s.callsTitle; else -> L10n.s.callsTitleWithCount(n) }
 
     fun incomingBanner(s: AppState): IncomingBanner? {
         val c = s.liveCalls.find { it.state == CallState.Incoming } ?: return null
@@ -55,7 +56,7 @@ object AppStatus {
             initials = Text.initials(caller),
             uri = Text.sanitize(c.remoteUri, 200),
             account = accountTitleIn(s, c)?.let { Text.sanitize(it, 120) },
-            announcement = "Incoming call from $caller",
+            announcement = L10n.s.incomingAnnouncement(caller),
         )
     }
 
@@ -109,10 +110,8 @@ enum class AudioNoticeKind {
  */
 data class AudioNotice(val kind: AudioNoticeKind, val text: String, val detail: String? = null) {
     companion object {
-        const val CONNECTING_TEXT = "Connecting audio\u2026"
-        const val FAILED_DETAIL =
-            "The call continues, but you cannot hear or be heard until the audio device works. Check the microphone " +
-                "permission in Settings, or place the next call again."
+        val CONNECTING_TEXT: String get() = L10n.s.audioConnecting
+        val FAILED_DETAIL: String get() = L10n.s.audioFailedDetail
 
         fun make(s: AppState): AudioNotice? {
             if (s.liveCalls.isEmpty()) return null
@@ -123,7 +122,7 @@ data class AudioNotice(val kind: AudioNoticeKind, val text: String, val detail: 
                     val r = Text.sanitize(a.reason, 120)
                     AudioNotice(
                         AudioNoticeKind.Failed,
-                        if (r.isEmpty()) "Audio could not be started" else "Audio could not be started: $r",
+                        if (r.isEmpty()) L10n.s.audioFailed else L10n.s.audioFailedWithReason(r),
                         FAILED_DETAIL,
                     )
                 }

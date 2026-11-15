@@ -3,6 +3,8 @@
 //! no final transfer state, and that must never read as a failure.
 
 use super::text::sanitize;
+use crate::i18n::{t, Msg};
+use crate::tr;
 use crate::domain::{TransferPhase, TransferProgress};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,42 +30,45 @@ impl TransferPresentation {
         matches!(self.kind, TransferKind::Failed | TransferKind::OutcomeUnknown)
     }
 
-    pub const OUTCOME_UNKNOWN_TEXT: &'static str = "Transfer outcome unknown";
-    pub const OUTCOME_UNKNOWN_DETAIL: &'static str =
-        "The call ended before the transfer was confirmed. The other party may have completed it.";
+    pub fn outcome_unknown_text() -> String {
+        t(Msg::TransferOutcomeUnknown)
+    }
+    pub fn outcome_unknown_detail() -> String {
+        t(Msg::TransferOutcomeUnknownDetail)
+    }
 
     fn new(kind: TransferKind, text: impl Into<String>) -> Self {
         TransferPresentation { kind, text: text.into(), detail: None }
     }
 
     /// `None` when no transfer was started, or when the failure / unknown-outcome message was dismissed.
-    pub fn make(t: Option<&TransferProgress>) -> Option<TransferPresentation> {
-        let t = t?;
+    pub fn make(progress: Option<&TransferProgress>) -> Option<TransferPresentation> {
+        let p = progress?;
         use TransferKind::*;
-        Some(match t.phase {
-            TransferPhase::Requested => Self::new(InProgress, "Transfer requested\u{2026}"),
-            TransferPhase::Accepted => Self::new(InProgress, "Transfer accepted\u{2026}"),
-            TransferPhase::Progress => match t.sip_status {
-                100 => Self::new(InProgress, "Transferring: trying\u{2026}"),
-                180 | 183 => Self::new(InProgress, "Transferring: ringing\u{2026}"),
-                0 => Self::new(InProgress, "Transferring\u{2026}"),
-                s => Self::new(InProgress, format!("Transferring ({s})\u{2026}")),
+        Some(match p.phase {
+            TransferPhase::Requested => Self::new(InProgress, t(Msg::TransferRequested)),
+            TransferPhase::Accepted => Self::new(InProgress, t(Msg::TransferAccepted)),
+            TransferPhase::Progress => match p.sip_status {
+                100 => Self::new(InProgress, t(Msg::TransferringTrying)),
+                180 | 183 => Self::new(InProgress, t(Msg::TransferringRinging)),
+                0 => Self::new(InProgress, t(Msg::Transferring)),
+                s => Self::new(InProgress, tr!(Msg::TransferringStatus, status = s)),
             },
-            TransferPhase::Succeeded => Self::new(Succeeded, "Transferred"),
+            TransferPhase::Succeeded => Self::new(Succeeded, t(Msg::CallTransferred)),
             TransferPhase::Failed => {
-                if t.message_dismissed {
+                if p.message_dismissed {
                     return None;
                 }
-                Self::new(Failed, Self::failure_text(t.sip_status, &t.reason))
+                Self::new(Failed, Self::failure_text(p.sip_status, &p.reason))
             }
             TransferPhase::OutcomeUnknown => {
-                if t.message_dismissed {
+                if p.message_dismissed {
                     return None;
                 }
                 TransferPresentation {
                     kind: OutcomeUnknown,
-                    text: Self::OUTCOME_UNKNOWN_TEXT.into(),
-                    detail: Some(Self::OUTCOME_UNKNOWN_DETAIL.into()),
+                    text: Self::outcome_unknown_text(),
+                    detail: Some(Self::outcome_unknown_detail()),
                 }
             }
         })
@@ -78,9 +83,9 @@ impl TransferPresentation {
             r
         };
         if inner.is_empty() {
-            "Transfer failed".to_string()
+            t(Msg::TransferFailed)
         } else {
-            format!("Transfer failed ({inner})")
+            tr!(Msg::TransferFailedDetail, detail = inner)
         }
     }
 

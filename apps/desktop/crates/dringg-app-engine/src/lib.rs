@@ -19,6 +19,7 @@ pub use deferred::DeferredEngine;
 
 use dringg_app_core::domain::*;
 use dringg_app_core::engine::EngineClient;
+use dringg_app_core::i18n::Msg;
 use dringg_app_core::intents::Store;
 use dringg_app_core::platform::AppIdentity;
 use std::path::{Path, PathBuf};
@@ -217,7 +218,7 @@ pub fn create_engine(opts: &EngineOptions) -> Result<CreatedEngine, PresentableE
             }
             Err(e) => {
                 let mapped = map::error(&e);
-                return Err(PresentableError::from_engine(&mapped, "Start phone engine"));
+                return Err(PresentableError::from_engine(&mapped, Msg::ActionStartEngine));
             }
         }
     }
@@ -238,7 +239,7 @@ pub fn create_with_fallbacks<E>(
     let with_tls = |c: &dringg::EngineConfig, p: PersistenceStatus| -> dringg::Result<Made<E>> {
         if !c.enable_tls {
             let (e, rx) = make(c)?;
-            return Ok((e, rx, TlsStatus::Unavailable { reason: "TLS is disabled in this configuration.".into() }, p));
+            return Ok((e, rx, TlsStatus::Unavailable { reason: dringg_app_core::i18n::t(Msg::TlsDisabledInConfiguration) }, p));
         }
         match make(c) {
             Ok((e, rx)) => Ok((e, rx, TlsStatus::Available, p)),

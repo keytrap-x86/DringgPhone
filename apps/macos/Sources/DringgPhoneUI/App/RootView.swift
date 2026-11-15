@@ -58,7 +58,7 @@ struct RootView: View {
         .onChange(of: incoming.map(\.id)) { old, new in
             guard new.count > old.count, let c = incoming.last else { return }
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                                 userInfo: [.announcement: "Incoming call from \(RemoteParty.name(from: c.remoteURI))",
+                                 userInfo: [.announcement: L("Incoming call from \(RemoteParty.name(from: c.remoteURI))"),
                                             .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }
         .task { await store.start() }
@@ -99,7 +99,7 @@ struct BottomNavigation: View {
                 Button { navigation.tab = tab } label: {
                     VStack(spacing: 2) {
                         Image(systemName: tab.symbol).font(.system(size: 15))
-                        Text(tab == .calls && liveCalls > 0 ? "Calls (\(liveCalls))" : tab.title).dgText(.caption)
+                        Text(tab == .calls && liveCalls > 0 ? L("Calls (\(liveCalls))") : tab.title).dgText(.caption)
                     }
                     .foregroundStyle(selected ? Color.dg.accent : Color.dg.textSecondary)
                     .frame(maxWidth: .infinity, minHeight: DGSize.bottomNav)
@@ -116,12 +116,12 @@ struct BottomNavigation: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Settings")
-            .help("Settings (\u{2318},)")
+            .accessibilityLabel(L("Settings"))
+            .help(L("Settings (\u{2318},)"))
         }
         .background(Color.dg.surface)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Sections")
+        .accessibilityLabel(L("Sections"))
     }
 }
 
@@ -136,8 +136,8 @@ struct RegistrationNoticeView: View {
             Text(notice.text).dgText(.caption)
                 .foregroundStyle(notice.kind == .rejected ? Color.dg.stateError : Color.dg.textSecondary)
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            if notice.actions.contains(.edit) { Button("Edit\u{2026}", action: onEdit).buttonStyle(.dg(.tertiary)) }
-            if notice.actions.contains(.tryAgain) { Button("Try again", action: onTryAgain).buttonStyle(.dg(.tertiary)) }
+            if notice.actions.contains(.edit) { Button(L("Edit\u{2026}"), action: onEdit).buttonStyle(.dg(.tertiary)) }
+            if notice.actions.contains(.tryAgain) { Button(L("Try again"), action: onTryAgain).buttonStyle(.dg(.tertiary)) }
         }
         .accessibilityElement(children: .contain)
     }
@@ -152,11 +152,11 @@ struct AccountStatusArea: View {
         let network = store.state.network
         HStack(alignment: .top, spacing: DGSpace.s2) {
             if accounts.isEmpty {
-                Text("No accounts").dgText(.body).foregroundStyle(Color.dg.textSecondary)
+                Text(L("No accounts")).dgText(.body).foregroundStyle(Color.dg.textSecondary)
             } else {
                 ForEach(accounts) { a in
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(a.config?.title ?? "Account \(a.id.rawValue)").dgText(.caption)
+                        Text(a.config?.title ?? L("Account \(Int(a.id.rawValue))")).dgText(.caption)
                             .foregroundStyle(Color.dg.textSecondary).lineLimit(1)
                         AccountStatusPill(state: a.registration, sipStatus: a.lastSIPStatus, reason: a.lastReason, network: network)
                         if let notice = RegistrationNotice.make(state: a.registration, sipStatus: a.lastSIPStatus,
@@ -174,7 +174,7 @@ struct AccountStatusArea: View {
         .frame(minHeight: DGSize.topBar)
         .background(Color.dg.surface)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Accounts")
+        .accessibilityLabel(L("Accounts"))
     }
 
     private func edit(_ a: AccountState) {
@@ -195,7 +195,7 @@ struct ErrorBanner: View {
                 Text(error.detail).dgText(.body).foregroundStyle(Color.dg.text)
             }
             Spacer(minLength: 0)
-            Button("Dismiss", action: dismiss).buttonStyle(.dg(.tertiary))
+            Button(L("Dismiss"), action: dismiss).buttonStyle(.dg(.tertiary))
         }
         .padding(DGSpace.s3)
         .dgElevation(.e2)
@@ -223,7 +223,7 @@ struct StatusBar: View {
 
     private var summary: String {
         let a = store.state.accounts.count, c = store.state.calls.values.filter { !$0.isEnded }.count
-        return "\(a) account\(a == 1 ? "" : "s"), \(c) call\(c == 1 ? "" : "s")"
+        return L("\(a) accounts, \(c) calls")
     }
 
     private var presentation: StatePresentation {
@@ -231,11 +231,11 @@ struct StatusBar: View {
             return StatePresentation(color: DGColor.stateWarn, icon: .symbol("wifi.slash"), text: RegistrationNotice.offlineText, detail: nil)
         }
         return switch store.engineStatus {
-        case .starting: .init(color: DGColor.stateWarn, icon: .spinner, text: "Engine starting…", detail: nil)
-        case .running: .init(color: DGColor.stateOk, icon: .symbol("checkmark.circle.fill"), text: "Engine ready", detail: nil)
+        case .starting: .init(color: DGColor.stateWarn, icon: .spinner, text: L("Engine starting\u{2026}"), detail: nil)
+        case .running: .init(color: DGColor.stateOk, icon: .symbol("checkmark.circle.fill"), text: L("Engine ready"), detail: nil)
         case .failed(let e): .init(color: DGColor.stateError, icon: .symbol("exclamationmark.triangle.fill"),
-                                   text: "Engine failed", detail: e.detail)
-        case .stopped: .init(color: DGColor.stateEnded, icon: .symbol("phone.down.fill"), text: "Engine stopped", detail: nil)
+                                   text: L("Engine failed"), detail: e.detail)
+        case .stopped: .init(color: DGColor.stateEnded, icon: .symbol("phone.down.fill"), text: L("Engine stopped"), detail: nil)
         }
     }
 }

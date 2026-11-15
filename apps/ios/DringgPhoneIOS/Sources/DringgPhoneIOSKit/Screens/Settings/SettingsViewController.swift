@@ -12,13 +12,13 @@ final class SettingsViewController: UITableViewController {
     private var profiles: [AccountProfile] = []
     private var snapshotKey = ""
 
-    static let incomingTitle = "Without Background calls, calls are received only while Dringg Phone is open."
-    static let incomingDetail = "iPhone stops apps shortly after they leave the screen. Waking the app for a call needs a push: set up your own push gateway under Background calls. Otherwise calls ring while Dringg Phone is open, and when you return to the app it signs in again at once."
+    static var incomingTitle: String { L("Without Background calls, calls are received only while Dringg Phone is open.") }
+    static var incomingDetail: String { L("iPhone stops apps shortly after they leave the screen. Waking the app for a call needs a push: set up your own push gateway under Background calls. Otherwise calls ring while Dringg Phone is open, and when you return to the app it signs in again at once.") }
 
     init(env: AppEnvironment) {
         self.env = env
         super.init(style: .insetGrouped)
-        title = "Settings"
+        title = L("Settings")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -56,7 +56,7 @@ final class SettingsViewController: UITableViewController {
 
     private var storageLines: [String] {
         var lines = env.store.storageIssues.map { "\($0.title): \($0.detail)" }
-        if case .unavailable(_, let reason) = env.store.persistence, lines.isEmpty { lines.append("Call history is off: \(reason)") }
+        if case .unavailable(_, let reason) = env.store.persistence, lines.isEmpty { lines.append(L("Call history is off: \(reason)")) }
         return lines
     }
 
@@ -77,19 +77,19 @@ final class SettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch Section(rawValue: section)! {
-        case .accounts: "Accounts"
-        case .appearance: "Appearance"
-        case .incoming: "About incoming calls"
-        case .background: "Background calls"
-        case .storage: storageLines.isEmpty ? nil : "Storage"
-        case .about: "About"
+        case .accounts: L("Accounts")
+        case .appearance: L("Appearance")
+        case .incoming: L("About incoming calls")
+        case .background: L("Background calls")
+        case .storage: storageLines.isEmpty ? nil : L("Storage")
+        case .about: L("About")
         }
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch Section(rawValue: section)! {
-        case .accounts: "Passwords are kept in the iPhone Keychain, only on this device."
-        case .background: "Rings while the app is closed, through your own push gateway. Adds one gateway account; other accounts are unchanged."
+        case .accounts: L("Passwords are kept in the iPhone Keychain, only on this device.")
+        case .background: L("Rings while the app is closed, through your own push gateway. Adds one gateway account; other accounts are unchanged.")
         default: nil
         }
     }
@@ -101,7 +101,7 @@ final class SettingsViewController: UITableViewController {
         case .accounts:
             if indexPath.row < profiles.count { return accountCell(profiles[indexPath.row]) }
             var c = cell.defaultContentConfiguration()
-            c.text = "Add Account\u{2026}"
+            c.text = L("Add Account\u{2026}")
             c.textProperties.color = .dg(DGColor.accent)
             c.image = UIImage(systemName: "plus.circle.fill")
             cell.contentConfiguration = c
@@ -113,7 +113,7 @@ final class SettingsViewController: UITableViewController {
                 guard let seg, let self else { return }
                 self.env.preferences.appearance = AppearanceMode.allCases[seg.selectedSegmentIndex]
             }, for: .valueChanged)
-            seg.accessibilityLabel = "Appearance"
+            seg.accessibilityLabel = L("Appearance")
             cell.contentView.addSubview(seg)
             seg.translatesAutoresizingMaskIntoConstraints = false
             let m = cell.contentView.layoutMarginsGuide
@@ -136,12 +136,12 @@ final class SettingsViewController: UITableViewController {
             cell.selectionStyle = .none
         case .background:
             var c = UIListContentConfiguration.valueCell()
-            c.text = "Background calls"
+            c.text = L("Background calls")
             c.image = UIImage(systemName: "bell.badge")
-            c.secondaryText = env.backgroundCalls.settings.enabled ? "On" : "Off"
+            c.secondaryText = env.backgroundCalls.settings.enabled ? L("On") : L("Off")
             cell.contentConfiguration = c
             cell.accessoryType = .disclosureIndicator
-            cell.accessibilityHint = "Sets up ringing through your push gateway while the app is closed."
+            cell.accessibilityHint = L("Sets up ringing through your push gateway while the app is closed.")
         case .storage:
             var c = cell.defaultContentConfiguration()
             c.text = storageLines[indexPath.row]
@@ -152,25 +152,25 @@ final class SettingsViewController: UITableViewController {
         case .about:
             if indexPath.row == 2 {
                 var c = cell.defaultContentConfiguration()
-                c.text = "Diagnostics"
+                c.text = L("Diagnostics")
                 c.image = UIImage(systemName: "stethoscope")
                 cell.contentConfiguration = c
                 cell.accessoryType = .disclosureIndicator
-                cell.accessibilityHint = "Shows the engine log, network and registration details to share."
+                cell.accessibilityHint = L("Shows the engine log, network and registration details to share.")
                 return cell
             }
             var c = UIListContentConfiguration.valueCell()
             if indexPath.row == 0 {
-                c.text = "Version"
+                c.text = L("Version")
                 let info = Bundle.main.infoDictionary
                 c.secondaryText = "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
             } else {
-                c.text = "Phone engine"
+                c.text = L("Phone engine")
                 switch env.store.state.engine {
-                case .starting: c.secondaryText = "Starting\u{2026}"
-                case .running: c.secondaryText = "Running"
-                case .failed: c.secondaryText = "Failed to start"
-                case .stopped: c.secondaryText = "Stopped"
+                case .starting: c.secondaryText = L("Starting\u{2026}")
+                case .running: c.secondaryText = L("Running")
+                case .failed: c.secondaryText = L("Failed to start")
+                case .stopped: c.secondaryText = L("Stopped")
                 }
             }
             c.prefersSideBySideTextAndSecondaryText = !traitCollection.preferredContentSizeCategory.isAccessibilityCategory
@@ -191,11 +191,11 @@ final class SettingsViewController: UITableViewController {
         let badge = StateBadgeView()
         let presentation: StatePresentation = p.settings.enabled
             ? RegistrationPresentation.make(state: reg?.registration ?? .none, sipStatus: reg?.lastSIPStatus ?? 0, reason: reg?.lastReason ?? "", network: state.network)
-            : StatePresentation(color: DGColor.stateEnded, icon: .symbol("pause.circle"), text: "Turned off", detail: nil)
+            : StatePresentation(color: DGColor.stateEnded, icon: .symbol("pause.circle"), text: L("Turned off"), detail: nil)
         badge.apply(presentation)
         let security = SignallingSecurity.make(p.settings.transport)
         let sec = UILabel.dg(.caption, color: DGColor.textSecondary)
-        sec.text = security.text + (p.settings.srtp == .disabled ? "" : " \u{00B7} SRTP \(p.settings.srtp.label.lowercased())")
+        sec.text = p.settings.srtp == .disabled ? security.text : L("\(security.text) \u{00B7} SRTP \(p.settings.srtp.label.lowercased())")
         let stack = UIStackView(arrangedSubviews: [title, badge, sec])
         stack.axis = .vertical
         stack.spacing = DGSpace.s1
@@ -210,7 +210,7 @@ final class SettingsViewController: UITableViewController {
                 stack.addArrangedSubview(h)
             }
             if n.actions.contains(.tryAgain), let id = p.engineID, !n.offline {
-                let b = UIButton(configuration: .plain(), primaryAction: UIAction(title: "Try Again") { [weak self] _ in
+                let b = UIButton(configuration: .plain(), primaryAction: UIAction(title: L("Try Again")) { [weak self] _ in
                     guard let self else { return }
                     Task { await self.env.store.setRegistered(true, for: id) }
                 })
@@ -228,7 +228,7 @@ final class SettingsViewController: UITableViewController {
             stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -DGSpace.s3),
         ])
         cell.accessibilityElements = stack.arrangedSubviews
-        cell.accessibilityHint = "Edits the account."
+        cell.accessibilityHint = L("Edits the account.")
         return cell
     }
 
@@ -249,10 +249,10 @@ final class SettingsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
         guard Section(rawValue: indexPath.section) == .accounts, indexPath.row < profiles.count else { return nil }
         let p = profiles[indexPath.row]
-        let delete = UIContextualAction(style: .destructive, title: "Delete") { [weak self] _, _, done in
+        let delete = UIContextualAction(style: .destructive, title: L("Delete")) { [weak self] _, _, done in
             self?.confirmDelete(p, done: done)
         }
-        let toggle = UIContextualAction(style: .normal, title: p.settings.enabled ? "Turn Off" : "Turn On") { [weak self] _, _, done in
+        let toggle = UIContextualAction(style: .normal, title: p.settings.enabled ? L("Turn Off") : L("Turn On")) { [weak self] _, _, done in
             guard let self else { done(false); return }
             Task {
                 if let e = await self.env.store.setAccountEnabled(!p.settings.enabled, for: p.id) { self.showError(e) }
@@ -264,16 +264,16 @@ final class SettingsViewController: UITableViewController {
     }
 
     private func confirmDelete(_ p: AccountProfile, done: @escaping (Bool) -> Void) {
-        let a = UIAlertController(title: "Delete \u{201C}\(p.settings.title)\u{201D}?",
-                                  message: "The account and its saved password are removed from this iPhone.", preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
+        let a = UIAlertController(title: L("Delete \u{201C}\(p.settings.title)\u{201D}?"),
+                                  message: L("The account and its saved password are removed from this iPhone."), preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: L("Delete"), style: .destructive) { [weak self] _ in
             guard let self else { return }
             Task {
                 if let e = await self.env.store.deleteAccount(p.id) { self.showError(e) }
                 done(true)
             }
         })
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in done(false) })
+        a.addAction(UIAlertAction(title: L("Cancel"), style: .cancel) { _ in done(false) })
         present(a, animated: true)
     }
 }

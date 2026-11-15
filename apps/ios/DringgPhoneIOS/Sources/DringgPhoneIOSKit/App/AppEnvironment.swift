@@ -34,8 +34,8 @@ public final class MicrophoneStatus {
     /// The shared headline, and the iOS place to change it.
     public var notice: (text: String, detail: String)? {
         guard access.isBlocked else { return nil }
-        let detail = access == .restricted ? "Access is restricted on this iPhone (for example by Screen Time or a profile)."
-                                           : "Allow microphone access for Dringg Phone in Settings."
+        let detail = access == .restricted ? L("Access is restricted on this iPhone (for example by Screen Time or a profile).")
+                                           : L("Allow microphone access for Dringg Phone in Settings.")
         return (access.headline, detail)
     }
 }
@@ -191,7 +191,7 @@ public final class AppEnvironment {
     /// Places a call from a screen (keypad, recents) through CallKit.
     public func placeCall(profile: AccountProfile, to destination: String) async -> PresentableError? {
         guard let account = profile.engineID else {
-            return PresentableError(title: "Place call failed", detail: "The account is not known to the phone engine.")
+            return PresentableError(title: L("Place call failed"), detail: L("The account is not known to the phone engine."))
         }
         switch await callKit.startCall(account: account, to: destination) {
         case .success:

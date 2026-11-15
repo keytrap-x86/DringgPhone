@@ -26,8 +26,8 @@ struct AccountsPane: View {
                 VStack(spacing: DGSpace.s2) {
                     Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 28))
                         .foregroundStyle(Color.dg.textSecondary).accessibilityHidden(true)
-                    Text("No accounts").dgText(.title)
-                    Text("Add a SIP account to place and receive calls.").dgText(.body)
+                    Text(L("No accounts")).dgText(.title)
+                    Text(L("Add a SIP account to place and receive calls.")).dgText(.body)
                         .foregroundStyle(Color.dg.textSecondary).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity).padding(DGSpace.s4)
@@ -41,20 +41,20 @@ struct AccountsPane: View {
                             .tag(p.id)
                             .contentShape(Rectangle())
                             .onTapGesture(count: 2) { editor = .edit(p.settings) }
-                            .accessibilityAction(named: "Edit") { editor = .edit(p.settings) }
+                            .accessibilityAction(named: L("Edit")) { editor = .edit(p.settings) }
                     }
                 }
                 .listStyle(.bordered(alternatesRowBackgrounds: true))
-                .accessibilityLabel("Accounts")
+                .accessibilityLabel(L("Accounts"))
             }
             HStack(spacing: DGSpace.s2) {
                 Button { editor = .add } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Add account").help("Add account")
+                    .accessibilityLabel(L("Add account")).help(L("Add account"))
                 Button { pendingDelete = selectedProfile } label: { Image(systemName: "minus") }
-                    .disabled(selectedProfile == nil).accessibilityLabel("Remove account").help("Remove the selected account")
+                    .disabled(selectedProfile == nil).accessibilityLabel(L("Remove account")).help(L("Remove the selected account"))
                 Spacer(minLength: 0)
-                Button("Edit\u{2026}") { if let p = selectedProfile { editor = .edit(p.settings) } }
-                    .disabled(selectedProfile == nil).accessibilityLabel("Edit account")
+                Button(L("Edit\u{2026}")) { if let p = selectedProfile { editor = .edit(p.settings) } }
+                    .disabled(selectedProfile == nil).accessibilityLabel(L("Edit account"))
             }
         }
         .padding(DGSpace.s4)
@@ -64,12 +64,12 @@ struct AccountsPane: View {
         .sheet(item: $editor) { target in
             AccountSheet(store: store, form: form(for: target)) { editor = nil }
         }
-        .confirmationDialog("Delete this account?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+        .confirmationDialog(L("Delete this account?"), isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             presenting: pendingDelete) { p in
-            Button("Delete \u{201C}\(p.settings.title)\u{201D}", role: .destructive) { delete(p) }
-            Button("Cancel", role: .cancel) {}
+            Button(L("Delete \u{201C}\(p.settings.title)\u{201D}"), role: .destructive) { delete(p) }
+            Button(L("Cancel"), role: .cancel) {}
         } message: { _ in
-            Text("The account and its saved password are removed from this Mac. This cannot be undone.")
+            Text(L("The account and its saved password are removed from this Mac. This cannot be undone."))
         }
     }
 
@@ -119,10 +119,10 @@ struct AccountRow: View {
                 statusView
             }
             Spacer(minLength: DGSpace.s2)
-            Toggle("Enabled", isOn: Binding(get: { s.enabled }, set: onToggle))
+            Toggle(L("Enabled"), isOn: Binding(get: { s.enabled }, set: onToggle))
                 .toggleStyle(.switch).labelsHidden().disabled(profile.engineID == nil)
-                .accessibilityLabel("Enable \(s.title)")
-                .help(s.enabled ? "Registered with the server. Turn off to unregister." : "Turn on to register.")
+                .accessibilityLabel(L("Enable \(s.title)"))
+                .help(s.enabled ? L("Registered with the server. Turn off to unregister.") : L("Turn on to register."))
         }
         .padding(.vertical, DGSpace.s1)
         .accessibilityElement(children: .contain)
@@ -131,17 +131,17 @@ struct AccountRow: View {
     @ViewBuilder private var statusView: some View {
         if profile.passwordRequired {
             VStack(alignment: .leading, spacing: 2) {
-                Label("Password required", systemImage: "key.fill").dgText(.label).foregroundStyle(Color.dg.stateWarn)
-                Text("The saved password is missing. Edit the account and enter it again.").dgText(.caption)
+                Label(L("Password required"), systemImage: "key.fill").dgText(.label).foregroundStyle(Color.dg.stateWarn)
+                Text(L("The saved password is missing. Edit the account and enter it again.")).dgText(.caption)
                     .foregroundStyle(Color.dg.textSecondary)
             }
         } else if let err = profile.engineError {
             VStack(alignment: .leading, spacing: 2) {
-                Label("Not started", systemImage: "exclamationmark.triangle.fill").dgText(.label).foregroundStyle(Color.dg.stateError)
+                Label(L("Not started"), systemImage: "exclamationmark.triangle.fill").dgText(.label).foregroundStyle(Color.dg.stateError)
                 Text(err).dgText(.caption).foregroundStyle(Color.dg.textSecondary)
             }
         } else if !profile.settings.enabled {
-            Label("Disabled", systemImage: "phone.down.fill").dgText(.label).foregroundStyle(Color.dg.stateEnded)
+            Label(L("Disabled"), systemImage: "phone.down.fill").dgText(.label).foregroundStyle(Color.dg.stateEnded)
         } else {
             AccountStatusPill(state: runtime?.registration ?? .none, sipStatus: runtime?.lastSIPStatus ?? 0,
                               reason: runtime?.lastReason ?? "", network: network)
@@ -170,28 +170,28 @@ struct AccountSheet: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: DGSpace.s4) {
-                    Text(form.editingID == nil ? "Add Account" : "Edit Account").dgText(.heading)
-                    section("General")
-                    field("Display name (optional)", error: form.problem(.displayName)) { TextField("", text: $form.displayName) }
-                    field("User name", error: form.problem(.username)) { TextField("", text: $form.username).textContentType(.username) }
-                    field("Server (domain)", error: form.problem(.domain)) { TextField("", text: $form.domain) }
-                    field("Password") {
+                    Text(form.editingID == nil ? L("Add Account") : L("Edit Account")).dgText(.heading)
+                    section(L("General"))
+                    field(L("Display name (optional)"), error: form.problem(.displayName)) { TextField("", text: $form.displayName) }
+                    field(L("User name"), error: form.problem(.username)) { TextField("", text: $form.username).textContentType(.username) }
+                    field(L("Server (domain)"), error: form.problem(.domain)) { TextField("", text: $form.domain) }
+                    field(L("Password")) {
                         HStack {
                             Group {
                                 if showPassword { TextField(form.passwordPlaceholder, text: $form.password) }
                                 else { SecureField(form.passwordPlaceholder, text: $form.password) }
                             }
                             Button { showPassword.toggle() } label: { Image(systemName: showPassword ? "eye.slash" : "eye") }
-                                .buttonStyle(.dg(.tertiary)).accessibilityLabel(showPassword ? "Hide password" : "Show password")
+                                .buttonStyle(.dg(.tertiary)).accessibilityLabel(showPassword ? L("Hide password") : L("Show password"))
                         }
                     }
-                    Text("Stored in the macOS Keychain only. It is never shown again.").dgText(.caption).foregroundStyle(Color.dg.textSecondary)
+                    Text(L("Stored in the macOS Keychain only. It is never shown again.")).dgText(.caption).foregroundStyle(Color.dg.textSecondary)
 
-                    section("Transport and security")
-                    field("Transport", error: form.problem(.transport)) {
-                        Picker("Transport", selection: $form.transport) {
+                    section(L("Transport and security"))
+                    field(L("Transport"), error: form.problem(.transport)) {
+                        Picker(L("Transport"), selection: $form.transport) {
                             ForEach(StoredTransport.allCases, id: \.self) { t in
-                                Text(t == .tls && !store.tlsAvailable ? "TLS (unavailable)" : t.label)
+                                Text(t == .tls && !store.tlsAvailable ? L("TLS (unavailable)") : t.label)
                                     .tag(t)
                                     .selectionDisabled(!form.isTransportSelectable(t))
                             }
@@ -202,15 +202,15 @@ struct AccountSheet: View {
                         Label(form.tlsUnavailableExplanation, systemImage: "info.circle").dgText(.caption)
                             .foregroundStyle(Color.dg.textSecondary)
                     }
-                    field("SRTP (encrypted audio)", error: form.problem(.srtp)) {
-                        Picker("SRTP", selection: $form.srtp) {
+                    field(L("SRTP (encrypted audio)"), error: form.problem(.srtp)) {
+                        Picker(L("SRTP"), selection: $form.srtp) {
                             ForEach(StoredSRTP.allCases, id: \.self) { Text($0.label).tag($0) }
                         }
                         .labelsHidden().pickerStyle(.segmented)
                     }
                     if form.srtpNeedsInsecureOptIn {
                         VStack(alignment: .leading, spacing: DGSpace.s1) {
-                            Toggle("Allow SRTP keys over unencrypted signalling", isOn: $form.allowInsecureSRTP)
+                            Toggle(L("Allow SRTP keys over unencrypted signalling"), isOn: $form.allowInsecureSRTP)
                             Label(AccountForm.insecureSRTPWarning, systemImage: "exclamationmark.triangle.fill")
                                 .dgText(.caption).foregroundStyle(Color.dg.stateWarn)
                         }
@@ -218,11 +218,11 @@ struct AccountSheet: View {
                         .background(RoundedRectangle(cornerRadius: DGRadius.md).fill(Color.dg.surfaceSunken))
                     }
 
-                    section("Advanced")
-                    field("Auth user name (optional)", error: form.problem(.authUsername)) { TextField("", text: $form.authUsername) }
-                    field("Outbound proxy (optional)", error: form.problem(.outboundProxy)) { TextField("", text: $form.outboundProxy) }
-                    field("Registration expiry in seconds (optional)", error: form.problem(.expiry)) { TextField("Default", text: $form.expiry) }
-                    Toggle("Register this account", isOn: $form.enabled)
+                    section(L("Advanced"))
+                    field(L("Auth user name (optional)"), error: form.problem(.authUsername)) { TextField("", text: $form.authUsername) }
+                    field(L("Outbound proxy (optional)"), error: form.problem(.outboundProxy)) { TextField("", text: $form.outboundProxy) }
+                    field(L("Registration expiry in seconds (optional)"), error: form.problem(.expiry)) { TextField(L("Default"), text: $form.expiry) }
+                    Toggle(L("Register this account"), isOn: $form.enabled)
 
                     if let coreError {
                         HStack(alignment: .top, spacing: DGSpace.s2) {
@@ -244,8 +244,8 @@ struct AccountSheet: View {
                     Text(reason).dgText(.caption).foregroundStyle(Color.dg.textSecondary).lineLimit(2)
                 }
                 Spacer(minLength: DGSpace.s2)
-                Button("Cancel", action: close).buttonStyle(.dg(.secondary)).keyboardShortcut(.cancelAction)
-                Button(saving ? "Saving\u{2026}" : "Save", action: save).buttonStyle(.dg(.primary))
+                Button(L("Cancel"), action: close).buttonStyle(.dg(.secondary)).keyboardShortcut(.cancelAction)
+                Button(saving ? L("Saving\u{2026}") : L("Save"), action: save).buttonStyle(.dg(.primary))
                     .keyboardShortcut(.defaultAction).disabled(!form.canSave || saving)
             }
             .padding(DGSpace.s4)

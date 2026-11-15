@@ -1,4 +1,6 @@
 use crate::domain::Uuid;
+use crate::i18n::Msg;
+use crate::tr;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Mutex;
@@ -13,7 +15,13 @@ pub struct SecretStoreError {
 
 impl fmt::Display for SecretStoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "credential store {} failed: {}", self.operation, self.message)
+        let text = match self.operation.as_str() {
+            "read" => tr!(Msg::CredentialReadFailed, message = self.message),
+            "write" => tr!(Msg::CredentialWriteFailed, message = self.message),
+            "delete" => tr!(Msg::CredentialDeleteFailed, message = self.message),
+            other => tr!(Msg::CredentialStoreFailed, operation = other, message = self.message),
+        };
+        f.write_str(&text)
     }
 }
 

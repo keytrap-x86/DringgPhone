@@ -18,6 +18,8 @@ import org.dringg.app.core.domain.StoredAccount
 import org.dringg.app.core.domain.TlsStatus
 import org.dringg.app.core.domain.Uuid
 import org.dringg.app.core.engine.EngineClient
+import org.dringg.app.core.i18n.Action
+import org.dringg.app.core.i18n.L10n
 import org.dringg.app.core.platform.AppIdentity
 import org.dringg.app.core.platform.Clock
 import org.dringg.app.core.platform.NetworkStatus
@@ -70,7 +72,7 @@ data class Meta(
     val tlsUnavailableReason: String?
         get() = when (val t = tls) {
             is TlsStatus.Unavailable -> t.reason
-            TlsStatus.Unknown -> "the phone engine has not started yet."
+            TlsStatus.Unknown -> L10n.s.tlsEngineNotStarted
             TlsStatus.Available -> null
         }
 }
@@ -162,17 +164,18 @@ class Store(internal val cfg: StoreConfig) {
     // ---- plumbing for intents ----
 
     /** Runs an engine call and returns its error in presentable form (no global error). */
-    internal fun <T> performResult(action: String, f: (EngineClient) -> T): IntentResult<T> {
-        if (state.engine != EngineStatus.Running) return IntentResult.Err(PresentableError.engineNotRunning(action))
+    internal fun <T> performResult(action: Action, f: (EngineClient) -> T): IntentResult<T> {
+        val name = L10n.s.action(action)
+        if (state.engine != EngineStatus.Running) return IntentResult.Err(PresentableError.engineNotRunning(name))
         return try {
             IntentResult.Ok(f(cfg.engine))
         } catch (e: EngineException) {
-            IntentResult.Err(PresentableError.fromEngine(e, action))
+            IntentResult.Err(PresentableError.fromEngine(e, name))
         }
     }
 
     /** Like [performResult], but also surfaces failures as `AppState.lastError` (the global banner). */
-    internal fun <T> perform(action: String, f: (EngineClient) -> T): IntentResult<T> {
+    internal fun <T> perform(action: Action, f: (EngineClient) -> T): IntentResult<T> {
         val r = performResult(action, f)
         if (r is IntentResult.Err) update { it.copy(lastError = r.error) }
         return r
@@ -197,50 +200,52 @@ class Store(internal val cfg: StoreConfig) {
      * Tells the core the network changed (or the device woke up). Best effort: a failure is returned, not shown; the core
      * keeps its own retry policy.
      */
-    fun handleNetworkChange(): IntentResult<Unit> = performResult("Handle network change") { it.handleNetworkChange() }
+    fun handleNetworkChange(): IntentResult<Unit> = performResult(Action.HandleNetworkChange) { it.handleNetworkChange() }
 
     /** RTP counters of a live call, null when unavailable. */
-    fun statistics(call: CallId): CallStatistics? = performResult("Read call statistics") { it.statistics(call) }.getOrNull()
+    fun statistics(call: CallId): CallStatistics? = performResult(Action.ReadStatistics) { it.statistics(call) }.getOrNull()
 
     // ---- accounts (port of intents/accounts.rs) ----
 
+    private fun failure(a: Action, detail: String) = PresentableError(L10n.s.actionFailed(L10n.s.action(a)), detail)
+
     private val hints get() = PasswordHints(cfg.prefs, cfg.identity)
 
-    private fun secretError(action: String, e: SecretStoreException) = PresentableError("$action failed", e.toString())
+    private fun secretError(action: Action, e: SecretStoreException) = PresentableError(L10n.s.actionFailed(L10n.s.action(action)), e.toString())
 
     /** Hands an account to the engine. `password` is forwarded to the engine only; it is not stored anywhere here. */
     fun addAccount(config: AccountConfiguration, password: String?): IntentResult<AccountId> {
-        val r = perform("Add account") { it.addAccount(config, password) }
+        val r = perform(Action.AddAccount) { it.addAccount(config, password) }
         if (r is IntentResult.Ok) update { it.accountAdded(r.value, AccountSummary.from(config)) }
         return r
     }
 
     fun removeAccount(id: AccountId): IntentResult<Unit> {
-        val r = perform("Remove account") { it.removeAccount(id) }
+        val r = perform(Action.RemoveAccount) { it.removeAccount(id) }
         if (r is IntentResult.Ok) update { it.accountRemoved(id) }
         return r
     }
 
     fun setRegistered(registered: Boolean, id: AccountId): IntentResult<Unit> =
-        perform(if (registered) "Register" else "Unregister") { it.setRegistered(id, registered) }
+        perform(if (registered) Action.Register else Action.Unregister) { it.setRegistered(id, registered) }
 
     /** Writes one account's settings to the core database (no-op without a database). Never writes a password. */
     private fun persistSave(s: StoredAccount): PresentableError? {
         if (meta.accountStorageMode != AccountStorageMode.Core) return null
         val saved = s.saved()
-        return when (val r = performResult("Save account") { it.saveAccount(saved) }) {
+        return when (val r = performResult(Action.SaveAccount) { it.saveAccount(saved) }) {
             is IntentResult.Ok -> null
-            is IntentResult.Err -> PresentableError("Save account failed", "The account could not be written to the database: ${r.error.detail}")
+            is IntentResult.Err -> failure(Action.SaveAccount, L10n.s.accountWriteFailed(r.error.detail))
         }
     }
 
     private fun persistDelete(id: Uuid): PresentableError? {
         if (meta.accountStorageMode != AccountStorageMode.Core) return null
-        return when (val r = performResult("Delete account") { it.deleteSavedAccount(id) }) {
+        return when (val r = performResult(Action.DeleteAccount) { it.deleteSavedAccount(id) }) {
             is IntentResult.Ok -> null
             is IntentResult.Err ->
                 if (r.error.code == ErrorKind.NotFound) null
-                else PresentableError("Delete account failed", "The account could not be removed from the database: ${r.error.detail}")
+                else failure(Action.DeleteAccount, L10n.s.accountRemoveFailed(r.error.detail))
         }
     }
 
@@ -259,7 +264,7 @@ class Store(internal val cfg: StoreConfig) {
                 continue
             }
             val config = a.settings.configuration()
-            when (val r = performResult("Add account") { it.addAccount(config, a.password) }) {
+            when (val r = performResult(Action.AddAccount) { it.addAccount(config, a.password) }) {
                 is IntentResult.Ok -> update {
                     it.accountAdded(r.value, AccountSummary.from(config)).profileUpserted(AccountProfile(a.settings, r.value))
                 }
@@ -272,12 +277,12 @@ class Store(internal val cfg: StoreConfig) {
     private fun restoreOld(existing: AccountProfile?, oldPassword: String?) {
         val ex = existing ?: return
         val config = ex.settings.configuration()
-        when (val r = performResult("Add account") { it.addAccount(config, oldPassword) }) {
+        when (val r = performResult(Action.AddAccount) { it.addAccount(config, oldPassword) }) {
             is IntentResult.Ok -> update {
                 it.accountAdded(r.value, AccountSummary.from(config)).profileUpserted(AccountProfile(ex.settings, r.value))
             }
             is IntentResult.Err -> update {
-                it.profileUpserted(AccountProfile(ex.settings, engineError = "Could not be restored after a failed edit."))
+                it.profileUpserted(AccountProfile(ex.settings, engineError = L10n.s.couldNotRestoreAfterEdit))
             }
         }
     }
@@ -288,7 +293,7 @@ class Store(internal val cfg: StoreConfig) {
      * "update account", so an edit removes and re-adds the engine account.
      */
     fun saveAccount(settings: StoredAccount, password: String?): PresentableError? {
-        if (state.engine != EngineStatus.Running) return PresentableError("Save account failed", "The phone engine is not running.")
+        if (state.engine != EngineStatus.Running) return failure(Action.SaveAccount, L10n.s.engineNotRunning)
         val st = state
         val existing = st.profiles.find { it.id == settings.id }
         val id = settings.id
@@ -300,9 +305,9 @@ class Store(internal val cfg: StoreConfig) {
         if (pw == null && existing?.settings?.hasPassword == true) {
             try {
                 pw = cfg.secrets.password(id)
-                    ?: return PresentableError("Save account failed", "The saved password is missing. Enter the password again.")
+                    ?: return failure(Action.SaveAccount, L10n.s.passwordMissing)
             } catch (e: SecretStoreException) {
-                return secretError("Read saved password", e)
+                return secretError(Action.ReadSavedPassword, e)
             }
         }
         s = s.copy(hasPassword = pw != null)
@@ -314,13 +319,13 @@ class Store(internal val cfg: StoreConfig) {
             if (existing.settings.hasPassword) {
                 oldPassword = if (newPassword) runCatching { cfg.secrets.password(id) }.getOrNull() else pw
             }
-            val r = performResult("Update account") { it.removeAccount(old) }
+            val r = performResult(Action.UpdateAccount) { it.removeAccount(old) }
             if (r is IntentResult.Err) return r.error
             update { it.accountRemoved(old) }
         }
 
         val config = s.configuration()
-        val newId = when (val r = performResult("Add account") { it.addAccount(config, pw) }) {
+        val newId = when (val r = performResult(Action.AddAccount) { it.addAccount(config, pw) }) {
             is IntentResult.Ok -> r.value
             is IntentResult.Err -> {
                 restoreOld(existing, oldPassword)
@@ -331,10 +336,10 @@ class Store(internal val cfg: StoreConfig) {
             try {
                 cfg.secrets.setPassword(pw, id)
             } catch (e: SecretStoreException) {
-                performResult("Update account") { it.removeAccount(newId) }
+                performResult(Action.UpdateAccount) { it.removeAccount(newId) }
                 update { it.accountRemoved(newId) }
                 restoreOld(existing, oldPassword)
-                return secretError("Save password", e)
+                return secretError(Action.SavePassword, e)
             }
         }
         hints.set(id, s.hasPassword)
@@ -346,8 +351,8 @@ class Store(internal val cfg: StoreConfig) {
     /** Enable = register, disable = unregister. Persists the flag. */
     fun setAccountEnabled(enabled: Boolean, profile: Uuid): PresentableError? {
         val p = state.profiles.find { it.id == profile }
-        val eid = p?.engineId ?: return PresentableError("Account unavailable", "The account is not known to the phone engine.")
-        val r = performResult(if (enabled) "Register" else "Unregister") { it.setRegistered(eid, enabled) }
+        val eid = p?.engineId ?: return PresentableError(L10n.s.accountUnavailableTitle, L10n.s.accountUnknownToEngine)
+        val r = performResult(if (enabled) Action.Register else Action.Unregister) { it.setRegistered(eid, enabled) }
         if (r is IntentResult.Err) {
             update { it.copy(lastError = r.error) }
             return r.error
@@ -366,11 +371,11 @@ class Store(internal val cfg: StoreConfig) {
         try {
             cfg.secrets.deletePassword(profile)
         } catch (e: SecretStoreException) {
-            return secretError("Delete saved password", e)
+            return secretError(Action.DeleteSavedPassword, e)
         }
         hints.set(profile, false)
         p.engineId?.let { eid ->
-            val r = performResult("Remove account") { it.removeAccount(eid) }
+            val r = performResult(Action.RemoveAccount) { it.removeAccount(eid) }
             // The engine does not know it anymore: continue, the saved settings must still go.
             if (r is IntentResult.Err && r.error.code != ErrorKind.NotFound) update { it.copy(lastError = r.error) }
             update { it.accountRemoved(eid) }
@@ -383,7 +388,7 @@ class Store(internal val cfg: StoreConfig) {
 
     /** Places a call on `account` and returns the core's error for inline display. */
     fun placeCallOn(account: AccountId, destination: String): IntentResult<CallId> =
-        performResult("Place call") { it.makeCall(account, destination) }
+        performResult(Action.PlaceCall) { it.makeCall(account, destination) }
 
     /**
      * Places a call with the dial rules: engine running, an account, a registered account, fewer than 4 live calls and a
@@ -394,9 +399,9 @@ class Store(internal val cfg: StoreConfig) {
         val s = state
         val dialable = s.dialableProfiles
         Dial.callDisabledReason(s.engine, s.profiles.isNotEmpty(), dialable.isNotEmpty(), destination, false, s.liveCalls.size)
-            ?.let { return IntentResult.Err(PresentableError("Place call failed", it)) }
+            ?.let { return IntentResult.Err(failure(Action.PlaceCall, it)) }
         val profile = dialable.find { it.id == selected } ?: dialable.firstOrNull()
-        val account = profile?.engineId ?: return IntentResult.Err(PresentableError("Place call failed", "No account is registered."))
+        val account = profile?.engineId ?: return IntentResult.Err(failure(Action.PlaceCall, L10n.s.noAccountRegistered))
         return placeCallOn(account, Dial.destination(destination))
     }
 
@@ -409,7 +414,7 @@ class Store(internal val cfg: StoreConfig) {
         try {
             update { it.userHandled(id) }
             val stillRinging = state.calls[id]?.let { it.state == CallState.Incoming } ?: true
-            return if (stillRinging) perform("Answer") { it.answer(id) } else IntentResult.Ok(Unit)
+            return if (stillRinging) perform(Action.Answer) { it.answer(id) } else IntentResult.Ok(Unit)
         } finally {
             answering.remove(id)
         }
@@ -418,7 +423,7 @@ class Store(internal val cfg: StoreConfig) {
     /** Hangs up, or declines a ringing call (declining is not "missed"). */
     fun hangUp(id: CallId): IntentResult<Unit> {
         update { it.userHandled(id) }
-        return perform("Hang up") { it.hangUp(id) }
+        return perform(Action.HangUp) { it.hangUp(id) }
     }
 
     fun toggleHold(id: CallId): IntentResult<Unit> {
@@ -428,7 +433,7 @@ class Store(internal val cfg: StoreConfig) {
 
     /** Puts an ACTIVE call on local hold. Nothing else is resumed (the core never does). */
     fun hold(id: CallId): IntentResult<Unit> {
-        val r = perform("Hold") { it.setHold(id, true) }
+        val r = perform(Action.Hold) { it.setHold(id, true) }
         if (r is IntentResult.Ok) update { it.holdRequested(id, true) }
         return r
     }
@@ -439,14 +444,14 @@ class Store(internal val cfg: StoreConfig) {
      * hold refused) may not produce an event.
      */
     fun switchTo(id: CallId): IntentResult<Unit> {
-        val r = perform("Switch call") { it.setHold(id, false) }
+        val r = perform(Action.SwitchCall) { it.setHold(id, false) }
         if (r is IntentResult.Ok) update { it.holdRequested(id, false).withAudioFocus(id) }
         return r
     }
 
     fun toggleMute(id: CallId): IntentResult<Unit> {
         val mute = state.calls[id]?.let { !it.muteRequested } ?: return IntentResult.Ok(Unit)
-        val r = perform(if (mute) "Mute" else "Unmute") { it.setMute(id, mute) }
+        val r = perform(if (mute) Action.Mute else Action.Unmute) { it.setMute(id, mute) }
         if (r is IntentResult.Ok) update { it.muteRequested(id, mute) }
         return r
     }
@@ -454,11 +459,11 @@ class Store(internal val cfg: StoreConfig) {
     /** Sends keypad tones to the call that may receive them: the audio-focus call with ACTIVE media, never another call. */
     fun sendDtmf(digits: String): IntentResult<Unit> {
         if (digits.isEmpty() || !digits.all(Dial::isDtmfCharacter)) {
-            return IntentResult.Err(PresentableError("Send tone failed", "Only 0-9, * and # can be sent as tones."))
+            return IntentResult.Err(failure(Action.SendTone, L10n.s.onlyDigitsAsTones))
         }
         val target = Dial.dtmfTarget(state.audioFocusCall)
-            ?: return IntentResult.Err(PresentableError("Send tone failed", "No call is connected to the speaker."))
-        return perform("Send tone") { it.sendDtmf(target, digits) }
+            ?: return IntentResult.Err(failure(Action.SendTone, L10n.s.noCallOnSpeaker))
+        return perform(Action.SendTone) { it.sendDtmf(target, digits) }
     }
 
     /** The only call keypad tones may go to. */
@@ -470,10 +475,10 @@ class Store(internal val cfg: StoreConfig) {
      */
     fun transfer(call: CallId, destination: String): IntentResult<Unit> {
         val c = state.calls[call]
-        if (c == null || c.state != CallState.Active) return IntentResult.Err(PresentableError("Transfer failed", "The call is no longer active."))
+        if (c == null || c.state != CallState.Active) return IntentResult.Err(failure(Action.Transfer, L10n.s.callNoLongerActive))
         if (!TransferPresentation.canStart(c.transfer)) {
-            return IntentResult.Err(PresentableError("Transfer failed", "A transfer of this call is already in progress."))
+            return IntentResult.Err(failure(Action.Transfer, L10n.s.transferInProgress))
         }
-        return performResult("Transfer") { it.transfer(call, Dial.destination(destination)) }
+        return performResult(Action.Transfer) { it.transfer(call, Dial.destination(destination)) }
     }
 }

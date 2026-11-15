@@ -12,9 +12,12 @@ public enum DurationFormat {
 
 /// How a remote URI is shown: the display name if there is one, else user@host without the scheme/parameters.
 public enum RemoteParty {
+    /// Shown when a remote URI has no usable name.
+    public static var unknown: String { L("Unknown") }
+
     public static func name(from uri: String) -> String {
         let t = uri.trimmed
-        if t.isEmpty { return "Unknown" }
+        if t.isEmpty { return unknown }
         if let lt = t.firstIndex(of: "<"), lt > t.startIndex {
             let n = t[..<lt].trimmingCharacters(in: CharacterSet(charactersIn: " \"\t"))
             if !n.isEmpty { return n }
@@ -23,7 +26,7 @@ public enum RemoteParty {
         if let lt = t.firstIndex(of: "<"), let gt = t.firstIndex(of: ">"), lt < gt { core = String(t[t.index(after: lt)..<gt]) }
         for scheme in ["sips:", "sip:", "tel:"] where core.lowercased().hasPrefix(scheme) { core = String(core.dropFirst(scheme.count)) }
         if let semi = core.firstIndex(of: ";") { core = String(core[..<semi]) }
-        return core.isEmpty ? "Unknown" : core
+        return core.isEmpty ? unknown : core
     }
 }
 
@@ -97,6 +100,6 @@ public struct CallCardPresentation: Equatable, Sendable {
     }
 
     public var securityText: String? {
-        switch security { case .hidden: nil; case .encrypted: "Encrypted (SRTP)"; case .notEncrypted: "Not encrypted" }
+        switch security { case .hidden: nil; case .encrypted: L("Encrypted (SRTP)"); case .notEncrypted: L("Not encrypted") }
     }
 }

@@ -14,12 +14,12 @@ public struct SignallingSecurity: Equatable, Sendable {
     public static func make(_ t: StoredTransport) -> SignallingSecurity {
         switch t {
         case .tls:
-            .init(isEncrypted: true, text: "Signalling: TLS",
-                  detail: "Call setup (SIP) is encrypted with TLS and the server certificate is verified. This says nothing about the audio: only SRTP protects that.",
+            .init(isEncrypted: true, text: L("Signalling: TLS"),
+                  detail: L("Call setup (SIP) is encrypted with TLS and the server certificate is verified. This says nothing about the audio: only SRTP protects that."),
                   symbol: "network.badge.shield.half.filled")
         case .udp, .tcp:
-            .init(isEncrypted: false, text: "Signalling: unencrypted",
-                  detail: "Call setup (SIP) is sent without encryption. This says nothing about the audio: only SRTP protects that.",
+            .init(isEncrypted: false, text: L("Signalling: unencrypted"),
+                  detail: L("Call setup (SIP) is sent without encryption. This says nothing about the audio: only SRTP protects that."),
                   symbol: "network")
         }
     }
@@ -27,7 +27,7 @@ public struct SignallingSecurity: Equatable, Sendable {
 
 public enum StoredSRTP: String, Codable, Sendable, CaseIterable { case disabled, optional, mandatory
     public var mode: SRTPMode { switch self { case .disabled: .disabled; case .optional: .optional; case .mandatory: .mandatory } }
-    public var label: String { switch self { case .disabled: "Off"; case .optional: "Optional"; case .mandatory: "Mandatory" } }
+    public var label: String { switch self { case .disabled: L("Off"); case .optional: L("Optional"); case .mandatory: L("Mandatory") } }
 }
 
 /// The non-secret settings of one account. There is deliberately NO password field. Persisted by the core as a

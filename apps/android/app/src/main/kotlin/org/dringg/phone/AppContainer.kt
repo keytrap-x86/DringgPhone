@@ -1,5 +1,7 @@
 package org.dringg.phone
 
+import org.dringg.app.core.i18n.Action
+import org.dringg.app.core.i18n.L10n
 import android.content.Context
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
@@ -115,10 +117,10 @@ class AppContainer(
             val engine = try {
                 engineFactory(store::applyEvent) { level, message -> logs.append(level, message, clock.now()) }
             } catch (e: EngineException) {
-                store.failStart(PresentableError.fromEngine(e, "Start phone engine"))
+                store.failStart(PresentableError.fromEngine(e, L10n.s.action(Action.StartEngine)))
                 return@launch
             } catch (e: Throwable) {
-                store.failStart(PresentableError("Start phone engine failed", e.message ?: e.javaClass.simpleName))
+                store.failStart(PresentableError(L10n.s.actionFailed(L10n.s.action(Action.StartEngine)), e.message ?: e.javaClass.simpleName))
                 return@launch
             }
             holder.target = engine
@@ -261,8 +263,7 @@ class AppContainer(
                             onEvent = onEvent,
                             onLog = onLog,
                             tlsCaFile = caFile,
-                            tlsUnavailableReason = trust?.error?.let { "$it, so server certificates cannot be verified." }
-                                ?: NativeEngine.TLS_UNAVAILABLE_REASON,
+                            tlsUnavailableReason = NativeEngine.TLS_UNAVAILABLE_REASON, // the detail (trust.error) is in the diagnostics report
                             nullAudio = nullAudio,
                         )
                     }

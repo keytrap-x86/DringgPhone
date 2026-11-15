@@ -7,6 +7,7 @@ use super::text::{remote_party_name, sanitize};
 use super::transfer::TransferPresentation;
 use crate::design::color;
 use crate::domain::*;
+use crate::i18n::{t, Msg};
 use crate::state::AppState;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -103,8 +104,8 @@ pub fn state_for(c: &CallInfo, audio_focus: Option<CallId>) -> StatePresentation
         return StatePresentation::new(
             color::STATE_WARN,
             StateIcon::Static(Icon::SpeakerOff),
-            "Active (not on speaker)",
-            Some("This call is still connected but not linked to your speaker and microphone, so the other party hears silence. Switch to it or hold it.".into()),
+            t(Msg::CallActiveNotOnSpeaker),
+            Some(t(Msg::CallActiveNotOnSpeakerDetail)),
         );
     }
     call_presentation(&c.presentation_input())
@@ -119,16 +120,12 @@ fn shows_duration(c: &CallInfo) -> bool {
 }
 
 /// Hint above the list when connected calls exist but none is on the speaker.
-pub fn nothing_on_speaker_hint(s: &AppState) -> Option<&'static str> {
+pub fn nothing_on_speaker_hint(s: &AppState) -> Option<String> {
     let connected = s.live_calls().into_iter().filter(|c| c.state == CallState::Active).count();
     if connected == 0 || s.has_call_on_speaker() {
         return None;
     }
-    Some(if connected == 1 {
-        "This call is not on the speaker. Switch to it to talk."
-    } else {
-        "No call is on the speaker. Switch to the call you want to talk to."
-    })
+    Some(t(if connected == 1 { Msg::CallNotOnSpeakerHint } else { Msg::NoCallOnSpeakerHint }))
 }
 
 /// The call shown as the expanded card: the focused call unless the user put it on hold, or the only call while it is
@@ -336,9 +333,9 @@ mod tests {
     fn hint_texts_and_row_flags_for_unknown_values() {
         use CallState::*;
         let one = fold(&[cs_out(A, Active), media(A, MediaState::LocalHold)]);
-        assert_eq!(nothing_on_speaker_hint(&one), Some("This call is not on the speaker. Switch to it to talk."));
+        assert_eq!(nothing_on_speaker_hint(&one), Some("This call is not on the speaker. Switch to it to talk.".to_string()));
         let two = fold(&[cs_out(A, Active), media(A, MediaState::LocalHold), cs_out(C, Active), media(C, MediaState::LocalHold)]);
-        assert_eq!(nothing_on_speaker_hint(&two), Some("No call is on the speaker. Switch to the call you want to talk to."));
+        assert_eq!(nothing_on_speaker_hint(&two), Some("No call is on the speaker. Switch to the call you want to talk to.".to_string()));
         assert_eq!(nothing_on_speaker_hint(&AppState::new()), None);
         let u = fold(&[cs(A, Unknown(9), CallDirection::Unknown(3), 0)]);
         assert!(rows(&u)[0].actions.is_empty());

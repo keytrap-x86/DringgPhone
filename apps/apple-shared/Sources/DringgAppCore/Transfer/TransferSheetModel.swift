@@ -21,10 +21,10 @@ public final class TransferSheetModel: Identifiable {
 
     /// Why Transfer is disabled, nil when it can be submitted.
     public var disabledReason: String? {
-        guard let call = store.state.calls[callID], call.state == .active else { return "The call is no longer active." }
-        if !TransferPresentation.canStart(call.transfer) { return "A transfer of this call is already in progress." }
-        if DialInput.destination(from: destination).isEmpty { return "Enter a number or address." }
-        if submitting { return "Transferring\u{2026}" }
+        guard let call = store.state.calls[callID], call.state == .active else { return L("The call is no longer active.") }
+        if !TransferPresentation.canStart(call.transfer) { return L("A transfer of this call is already in progress.") }
+        if DialInput.destination(from: destination).isEmpty { return L("Enter a number or address.") }
+        if submitting { return L("Transferring\u{2026}") }
         return nil
     }
 

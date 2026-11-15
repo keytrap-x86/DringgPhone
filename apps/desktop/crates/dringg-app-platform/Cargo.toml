@@ -10,6 +10,7 @@ publish.workspace = true
 # ksni 0.3 + notify-rust 4.19 (Linux; notify-rust already in the lock). No build scripts that need a target SDK.
 [dependencies]
 dringg-app-core.workspace = true
+sys-locale.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 tray-icon = { version = "0.26", default-features = false }

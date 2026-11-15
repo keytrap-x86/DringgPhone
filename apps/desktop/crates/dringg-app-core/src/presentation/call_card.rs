@@ -5,6 +5,7 @@ use super::state_view::{call_presentation, StatePresentation};
 use super::text::{remote_party_name, sanitize};
 use super::transfer::{TransferKind, TransferPresentation};
 use crate::domain::*;
+use crate::i18n::{t, Msg};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CardAction {
@@ -115,11 +116,11 @@ impl CallCardPresentation {
         }
     }
 
-    pub fn security_text(&self) -> Option<&'static str> {
+    pub fn security_text(&self) -> Option<String> {
         match self.security {
             Security::Hidden => None,
-            Security::Encrypted => Some("Encrypted (SRTP)"),
-            Security::NotEncrypted => Some("Not encrypted"),
+            Security::Encrypted => Some(t(Msg::EncryptedSrtp)),
+            Security::NotEncrypted => Some(t(Msg::NotEncrypted)),
         }
     }
 }
@@ -222,8 +223,8 @@ pub(crate) mod tests {
         assert_eq!(sec(a(MediaState::Inactive, true)), Security::Hidden);
         assert_eq!(sec(CallInfo { srtp_active: true, ..call(CallState::Dialing) }), Security::Hidden);
         assert_eq!(sec(CallInfo { srtp_active: true, ..call(CallState::Ended) }), Security::Hidden);
-        assert_eq!(p(&a(MediaState::Active, false)).security_text(), Some("Not encrypted"));
-        assert_eq!(p(&a(MediaState::Active, true)).security_text(), Some("Encrypted (SRTP)"));
+        assert_eq!(p(&a(MediaState::Active, false)).security_text(), Some("Not encrypted".to_string()));
+        assert_eq!(p(&a(MediaState::Active, true)).security_text(), Some("Encrypted (SRTP)".to_string()));
         assert_eq!(p(&call(CallState::Dialing)).security_text(), None);
     }
 

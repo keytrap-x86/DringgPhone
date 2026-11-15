@@ -253,3 +253,10 @@ See the IOS-001 report; in short: `EngineClient`/`RealEngineClient` + an `AppSto
 an injectable "place call" for `DialPadModel`/`HistoryModel.callBack` (so they can go through CallKit), platform-neutral
 texts in `MicrophoneAccess.detail` and `AudioNotice.failedDetail`, and an actionable 408/timeout text in
 `RegistrationNotice` (iOS-side for now: `AccountStatusPanel.timeoutText`/`timeoutHint`). `IOSEngineClient` and `StoreCallIntents` are the interim.
+
+## Languages
+
+Text is localised through `DringgPhoneIOS/Sources/DringgPhoneIOSKit/Resources/Localizable.xcstrings` plus the shared catalogs of
+`apps/apple-shared`; permission prompts through `DringgPhone/InfoPlist.xcstrings` (a resource of the Xcode project; `knownRegions`
+lists the languages). Use `L("English text")` for every string assigned to UIKit. A new language = its entries in those catalogs and
+its code in the project's known regions.

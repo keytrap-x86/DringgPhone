@@ -458,7 +458,7 @@ fn gpui_notification(op: NotifierOp, cx: &mut App) {
         NotifierOp::Post(c) => {
             let actions = dringg_app_platform::notify::buttons(c.kind)
                 .iter()
-                .map(|(id, label)| gpui_kit::SystemNotificationAction { id: (*id).into(), label: (*label).into() })
+                .map(|(id, label)| gpui_kit::SystemNotificationAction { id: (*id).into(), label: label.clone().into() })
                 .collect();
             cx.show_system_notification(gpui_kit::SystemNotification { tag: c.identifier.into(), title: c.title.into(), body: c.body.into(), actions });
         }

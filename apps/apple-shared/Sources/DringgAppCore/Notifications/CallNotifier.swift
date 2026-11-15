@@ -66,10 +66,10 @@ public final class CallNotifier {
         for call in new.callList where call.state == .incoming && !posted.contains(call.id) {
             posted.insert(call.id)
             let name = NotificationText.callerName(fromRemoteURI: call.remoteURI)
-            var body = "Incoming call"
+            var body = L("Incoming call")
             if let title = accountTitle(call) {
                 let t = NotificationText.sanitize(title)
-                if !t.isEmpty { body += " on \(t)" }
+                if !t.isEmpty { body = L("Incoming call on \(t)") }
             }
             let content = NotificationContent(identifier: CallNotificationID.incoming(call.id.rawValue), title: name, body: body,
                                               categoryID: CallNotificationID.incomingCategory, callID: call.id.rawValue,
@@ -88,7 +88,7 @@ public final class CallNotifier {
         // Missed: passive notification, once per call.
         for missed in new.missedCalls where !notifiedMissed.contains(missed.id) {
             notifiedMissed.insert(missed.id)
-            let content = NotificationContent(identifier: CallNotificationID.missed(missed.id.rawValue), title: "Missed call",
+            let content = NotificationContent(identifier: CallNotificationID.missed(missed.id.rawValue), title: L("Missed call"),
                                               body: NotificationText.callerName(fromRemoteURI: missed.remoteURI),
                                               categoryID: CallNotificationID.missedCategory, callID: missed.id.rawValue,
                                               level: .passive, playsDefaultSound: false)

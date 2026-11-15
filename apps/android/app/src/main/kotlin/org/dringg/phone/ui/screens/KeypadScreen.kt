@@ -1,5 +1,7 @@
 package org.dringg.phone.ui.screens
 
+import androidx.compose.ui.res.stringResource
+import org.dringg.phone.R
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -104,14 +106,14 @@ fun KeypadScreen(state: AppState, dial: DialUi, padSendsTones: Boolean, actions:
             if (state.profiles.isEmpty()) {
                 Surface(shape = RoundedCornerShape(20.dp), color = Colors.SURFACE.color(), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("No account yet", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.keypad_no_account_title), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Add your SIP account to place and receive calls.",
+                            stringResource(R.string.keypad_no_account_body),
                             style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color(),
                         )
                         Spacer(Modifier.size(12.dp))
                         PillButton(
-                            "Add account\u2026", actions.addAccount, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),
+                            stringResource(R.string.action_add_account), actions.addAccount, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),
                             icon = DringgIcons.Add, minHeight = 48,
                         )
                     }
@@ -190,17 +192,17 @@ private fun ToneModeBar(padSendsTones: Boolean, dial: DialUi, actions: KeypadAct
         Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when {
-                    padSendsTones && dial.sentTones.isNotEmpty() -> "Tones sent: ${dial.sentTones}"
-                    padSendsTones -> "The keys send tones to the call"
-                    else -> "The keys dial a new call"
+                    padSendsTones && dial.sentTones.isNotEmpty() -> stringResource(R.string.tones_sent, dial.sentTones)
+                    padSendsTones -> stringResource(R.string.tones_keys_send)
+                    else -> stringResource(R.string.tones_keys_dial)
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             )
             if (padSendsTones) {
-                TextButton(onClick = { actions.setPadMode(PadMode.Dial) }) { Text("Dial new call") }
+                TextButton(onClick = { actions.setPadMode(PadMode.Dial) }) { Text(stringResource(R.string.tones_dial_new_call)) }
             } else if (dial.padMode == PadMode.Dial) {
-                TextButton(onClick = { actions.setPadMode(PadMode.Tones) }) { Text("Send tones") }
+                TextButton(onClick = { actions.setPadMode(PadMode.Tones) }) { Text(stringResource(R.string.tones_send_tones)) }
             }
         }
     }
@@ -208,6 +210,7 @@ private fun ToneModeBar(padSendsTones: Boolean, dial: DialUi, actions: KeypadAct
 
 @Composable
 private fun NumberField(dial: DialUi, actions: KeypadActions) {
+    val numberOrAddress = stringResource(R.string.field_number_or_address)
     Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
         BasicTextField(
             value = dial.text,
@@ -221,12 +224,12 @@ private fun NumberField(dial: DialUi, actions: KeypadActions) {
                 .fillMaxWidth()
                 .heightIn(min = MobileSize.TOUCH_TARGET.dp)
                 .testTag("dialField")
-                .semantics { contentDescription = "Number or address" },
+                .semantics { contentDescription = numberOrAddress },
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.Center) {
                     if (dial.text.isEmpty()) {
                         Text(
-                            "Number or address", style = MaterialTheme.typography.bodyLarge,
+                            numberOrAddress, style = MaterialTheme.typography.bodyLarge,
                             color = Colors.TEXT_TERTIARY.color(), modifier = Modifier.clearAndSetSemantics { },
                         )
                     }
@@ -243,12 +246,14 @@ private fun AccountSelector(state: AppState, dial: DialUi, actions: KeypadAction
     if (dialable.size < 2) return
     val current = dialable.find { it.id == dial.selectedProfile } ?: dialable.first()
     var open by remember { mutableStateOf(false) }
+    val currentTitle = DgText.sanitize(current.settings.title)
+    val selectorDescription = stringResource(R.string.calling_from_a11y, currentTitle)
     Box {
         TextButton(
             onClick = { open = true },
-            modifier = Modifier.semantics { contentDescription = "Calling from ${DgText.sanitize(current.settings.title)}. Chooses the account for the call." },
+            modifier = Modifier.semantics { contentDescription = selectorDescription },
         ) {
-            Text("Calling from ${DgText.sanitize(current.settings.title)}", style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.calling_from, currentTitle), style = MaterialTheme.typography.labelLarge)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (p in dialable) {
@@ -283,6 +288,7 @@ private fun DialKey(digit: Char, letters: String, keySize: androidx.compose.ui.u
     val pressed by interaction.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current
     val label = Dial.accessibilityLabel(digit, letters)
+    val typePlus = stringResource(R.string.key_type_plus)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -307,7 +313,7 @@ private fun DialKey(digit: Char, letters: String, keySize: androidx.compose.ui.u
             .clearAndSetSemantics {
                 contentDescription = label
                 role = Role.Button
-                if (digit == '0') onLongClick(label = "Type plus") { actions.longPressZero(); true }
+                if (digit == '0') onLongClick(label = typePlus) { actions.longPressZero(); true }
             },
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -327,6 +333,9 @@ private fun DialKey(digit: Char, letters: String, keySize: androidx.compose.ui.u
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CallRow(disabledReason: String?, dial: DialUi, actions: KeypadActions, padSendsTones: Boolean) {
+    val callLabel = stringResource(R.string.button_call)
+    val deleteLabel = stringResource(R.string.keypad_delete)
+    val clearLabel = stringResource(R.string.keypad_clear_number)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
@@ -335,7 +344,7 @@ private fun CallRow(disabledReason: String?, dial: DialUi, actions: KeypadAction
         Spacer(Modifier.size(MobileSize.TOUCH_TARGET.dp))
         Spacer(Modifier.width(16.dp))
         PillButton(
-            text = if (dial.placing) "Calling\u2026" else "Call",
+            text = stringResource(if (dial.placing) R.string.button_calling else R.string.button_call),
             onClick = actions.call,
             container = Colors.STATE_OK.color(),
             content = org.dringg.phone.ui.theme.onStateOk(),
@@ -346,7 +355,7 @@ private fun CallRow(disabledReason: String?, dial: DialUi, actions: KeypadAction
                 .weight(1f)
                 .testTag("callButton")
                 .semantics {
-                    contentDescription = "Call"
+                    contentDescription = callLabel
                     if (disabledReason != null) stateDescription = disabledReason
                 },
         )
@@ -360,9 +369,9 @@ private fun CallRow(disabledReason: String?, dial: DialUi, actions: KeypadAction
                     .combinedClickable(onClick = actions.backspace, onLongClick = actions.clear)
                     .testTag("backspace")
                     .semantics {
-                        contentDescription = "Delete"
+                        contentDescription = deleteLabel
                         role = Role.Button
-                        onLongClick(label = "Clear the number") { actions.clear(); true }
+                        onLongClick(label = clearLabel) { actions.clear(); true }
                     },
             ) {
                 Icon(DringgIcons.Backspace, null, tint = Colors.TEXT_SECONDARY.color())

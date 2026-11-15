@@ -8,9 +8,9 @@ struct AudioPane: View {
 
     var body: some View {
         Form {
-            Section("Devices") {
-                picker("Microphone", choices: model.inputChoices, selected: model.preference.input) { k in Task { await model.selectInput(k) } }
-                picker("Speaker", choices: model.outputChoices, selected: model.preference.output) { k in Task { await model.selectOutput(k) } }
+            Section(L("Devices")) {
+                picker(L("Microphone"), choices: model.inputChoices, selected: model.preference.input) { k in Task { await model.selectInput(k) } }
+                picker(L("Speaker"), choices: model.outputChoices, selected: model.preference.output) { k in Task { await model.selectOutput(k) } }
                 ForEach(model.notices, id: \.self) { n in
                     Label(n, systemImage: "exclamationmark.triangle.fill").dgText(.caption).foregroundStyle(Color.dg.stateWarn)
                 }
@@ -19,12 +19,12 @@ struct AudioPane: View {
                         Label("\(e.title). \(e.detail)", systemImage: "exclamationmark.triangle.fill").dgText(.caption)
                             .foregroundStyle(Color.dg.stateError)
                         Spacer(minLength: 0)
-                        Button("Dismiss") { model.dismissError() }
+                        Button(L("Dismiss")) { model.dismissError() }
                     }
                 }
             }
             if model.showsMicrophoneNotice {
-                Section("Microphone access") { MicrophoneAccessNotice(model: model) }
+                Section(L("Microphone access")) { MicrophoneAccessNotice(model: model) }
             }
         }
         .formStyle(.grouped)
@@ -41,7 +41,7 @@ struct AudioPane: View {
             }
         }
         .accessibilityLabel(title)
-        .help("Applies immediately, also during a call. \u{201C}System default\u{201D} follows the Mac's current device.")
+        .help(L("Applies immediately, also during a call. \u{201C}System default\u{201D} follows the Mac's current device."))
     }
 
     private func struck(_ s: String) -> AttributedString {

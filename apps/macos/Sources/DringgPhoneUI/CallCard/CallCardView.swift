@@ -61,18 +61,18 @@ struct IncomingCallBanner: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(p.remoteName).dgText(.title).lineLimit(1)
                     Text(p.remoteURI).dgText(.caption).foregroundStyle(Color.dg.textSecondary).lineLimit(1)
-                    if let a = accountTitle { Text("to \(a)").dgText(.caption).foregroundStyle(Color.dg.textSecondary) }
+                    if let a = accountTitle { Text(L("to \(a)")).dgText(.caption).foregroundStyle(Color.dg.textSecondary) }
                 }
                 Spacer(minLength: DGSpace.s2)
                 CallStateBadge(presentation: p.state)
             }
             HStack(spacing: DGSpace.s2) {
-                Button { Task { await store.answer(call.id) } } label: { Label("Answer", systemImage: "phone.fill") }
+                Button { Task { await store.answer(call.id) } } label: { Label(L("Answer"), systemImage: "phone.fill") }
                     .buttonStyle(FilledButtonStyle(fill: DGColor.stateOk, foreground: DGColor.onAccent))
-                    .accessibilityLabel("Answer call from \(p.remoteName)")
-                Button { Task { await store.hangUp(call.id) } } label: { Label("Decline", systemImage: "phone.down.fill") }
+                    .accessibilityLabel(L("Answer call from \(p.remoteName)"))
+                Button { Task { await store.hangUp(call.id) } } label: { Label(L("Decline"), systemImage: "phone.down.fill") }
                     .buttonStyle(FilledButtonStyle(fill: DGColor.destructive, foreground: DGColor.onDestructive))
-                    .accessibilityLabel("Decline call from \(p.remoteName)")
+                    .accessibilityLabel(L("Decline call from \(p.remoteName)"))
                 Spacer(minLength: 0)
             }
         }
@@ -80,7 +80,7 @@ struct IncomingCallBanner: View {
         .background(RoundedRectangle(cornerRadius: DGRadius.xl, style: .continuous).fill(Color.dg.surfaceRaised.opacity(1)))
         .dgElevation(.e2, radius: DGRadius.xl)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Incoming call from \(p.remoteName)")
+        .accessibilityLabel(L("Incoming call from \(p.remoteName)"))
     }
 }
 
@@ -138,7 +138,7 @@ struct CallCardView: View {
                         Text(s)
                     }
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel(p.security == .encrypted ? "Media encrypted with SRTP" : "Media not encrypted")
+                    .accessibilityLabel(p.security == .encrypted ? L("Media encrypted with SRTP") : L("Media not encrypted"))
                 }
             }
             .dgText(.caption).foregroundStyle(Color.dg.textSecondary)
@@ -146,7 +146,7 @@ struct CallCardView: View {
             if p.showsDuration {
                 CallDuration(call: call, style: .display)
                     .foregroundStyle(call.isLocallyHeld ? Color.dg.textSecondary : Color.dg.text)
-                    .accessibilityLabel("Duration")
+                    .accessibilityLabel(L("Duration"))
             }
 
             if let t = p.transfer {
@@ -159,28 +159,28 @@ struct CallCardView: View {
             }
 
             if p.actions.contains(.dismiss) {
-                Button("Dismiss") { store.dismissCall(call.id) }.buttonStyle(.dg(.secondary))
-                    .accessibilityLabel("Dismiss")
+                Button(L("Dismiss")) { store.dismissCall(call.id) }.buttonStyle(.dg(.secondary))
+                    .accessibilityLabel(L("Dismiss"))
             } else {
                 // Order per spec: mute, hold, transfer, dial pad, (add call: not in the core), hang up last.
                 HStack(spacing: DGSpace.s3) {
-                    CallActionButton(symbol: p.muted ? "mic.slash.fill" : "mic.fill", title: p.muted ? "Unmute" : "Mute", active: p.muted) {
+                    CallActionButton(symbol: p.muted ? "mic.slash.fill" : "mic.fill", title: p.muted ? L("Unmute") : L("Mute"), active: p.muted) {
                         Task { await store.toggleMute(call.id) }
                     }
-                    .disabled(!p.actions.contains(.mute)).accessibilityValue(p.muted ? "on" : "off")
-                    CallActionButton(symbol: p.holdIsResume ? "play.fill" : "pause.fill", title: p.holdIsResume ? "Resume" : "Hold", active: p.holdIsResume) {
+                    .disabled(!p.actions.contains(.mute)).accessibilityValue(p.muted ? L("on") : L("off"))
+                    CallActionButton(symbol: p.holdIsResume ? "play.fill" : "pause.fill", title: p.holdIsResume ? L("Resume") : L("Hold"), active: p.holdIsResume) {
                         Task { await store.toggleHold(call.id) }
                     }
                     .disabled(!p.actions.contains(.hold))
-                    CallActionButton(symbol: "phone.arrow.right", title: "Transfer\u{2026}") {
+                    CallActionButton(symbol: "phone.arrow.right", title: L("Transfer\u{2026}")) {
                         transferSheet = TransferSheetModel(store: store, callID: call.id, remoteName: p.remoteName)
                     }
                     .disabled(!p.transferEnabled)
-                    .help(p.transferEnabled ? "Transfer this call to another number" : "A transfer of this call is in progress")
-                    CallActionButton(symbol: "circle.grid.3x3.fill", title: "Keypad", active: showKeypad) { showKeypad.toggle() }
-                        .disabled(!p.actions.contains(.keypad)).accessibilityValue(showKeypad ? "shown" : "hidden")
+                    .help(p.transferEnabled ? L("Transfer this call to another number") : L("A transfer of this call is in progress"))
+                    CallActionButton(symbol: "circle.grid.3x3.fill", title: L("Keypad"), active: showKeypad) { showKeypad.toggle() }
+                        .disabled(!p.actions.contains(.keypad)).accessibilityValue(showKeypad ? L("shown") : L("hidden"))
                     Spacer(minLength: 0)
-                    CallActionButton(symbol: "phone.down.fill", title: "Hang up", destructive: true) {
+                    CallActionButton(symbol: "phone.down.fill", title: L("Hang up"), destructive: true) {
                         Task { await store.hangUp(call.id) }
                     }
                     .disabled(!p.actions.contains(.hangUp))

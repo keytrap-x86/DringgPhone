@@ -33,7 +33,7 @@ final class CallRowView: UIView {
         }
         if row.onSpeaker {
             let l = UILabel.dg(.caption, color: DGColor.stateOk)
-            l.text = "On speaker"
+            l.text = L("On speaker")
             info.addArrangedSubview(l)
         }
         let buttons = UIStackView()
@@ -80,19 +80,19 @@ final class CallRowView: UIView {
         addSubview(stack)
         stack.pin(to: self, insets: NSDirectionalEdgeInsets(top: DGSpace.s3, leading: DGSpace.s3, bottom: DGSpace.s3, trailing: DGSpace.s3))
         info.isAccessibilityElement = true
-        info.accessibilityLabel = [row.remoteName, row.state.text, row.onSpeaker ? "on speaker" : nil, transfer?.text].compactMap { $0 }.joined(separator: ", ")
+        info.accessibilityLabel = [row.remoteName, row.state.text, row.onSpeaker ? L("on speaker") : nil, transfer?.text].compactMap { $0 }.joined(separator: ", ")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     static func style(_ a: CallRowAction) -> (String, String, ColorToken) {
         switch a {
-        case .answer: ("Answer", "phone.fill", DGColor.stateOk)
-        case .decline: ("Decline", "phone.down.fill", DGColor.destructive)
-        case .switchTo: ("Switch", "arrow.left.arrow.right", DGColor.accent)
-        case .hold: ("Hold", "pause.fill", DGColor.accent)
-        case .transfer: ("Transfer", "arrow.turn.up.right", DGColor.accent)
-        case .hangUp: ("End", "phone.down.fill", DGColor.destructive)
-        case .dismiss: ("Dismiss", "xmark", DGColor.accent)
+        case .answer: (L("Answer"), "phone.fill", DGColor.stateOk)
+        case .decline: (L("Decline"), "phone.down.fill", DGColor.destructive)
+        case .switchTo: (L("Switch"), "arrow.left.arrow.right", DGColor.accent)
+        case .hold: (L("Hold"), "pause.fill", DGColor.accent)
+        case .transfer: (L("Transfer"), "arrow.turn.up.right", DGColor.accent)
+        case .hangUp: (L("End"), "phone.down.fill", DGColor.destructive)
+        case .dismiss: (L("Dismiss"), "xmark", DGColor.accent)
         }
     }
 }

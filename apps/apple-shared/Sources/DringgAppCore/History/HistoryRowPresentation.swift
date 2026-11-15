@@ -44,16 +44,16 @@ public struct HistoryRowPresentation: Equatable, Sendable, Identifiable {
         }
         let label: String, symbol: String
         switch kind {
-        case .missed: (label, symbol) = ("Missed", "phone.arrow.down.left")
-        case .notAnswered: (label, symbol) = ("Not answered", "phone.down")
-        case .incoming: (label, symbol) = ("Incoming", "phone.arrow.down.left")
-        case .outgoing: (label, symbol) = ("Outgoing", "phone.arrow.up.right")
+        case .missed: (label, symbol) = (L("Missed"), "phone.arrow.down.left")
+        case .notAnswered: (label, symbol) = (L("Not answered"), "phone.down")
+        case .incoming: (label, symbol) = (L("Incoming"), "phone.arrow.down.left")
+        case .outgoing: (label, symbol) = (L("Outgoing"), "phone.arrow.up.right")
         }
 
         let display = NotificationText.sanitize(e.remoteDisplay)
         let title = display.isEmpty ? NotificationText.callerName(fromRemoteURI: e.remoteURI) : display
         let address = NotificationText.sanitize(RemoteParty.name(from: e.remoteURI), maxCharacters: copyLimit)
-        let hasAddress = !e.remoteURI.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !address.isEmpty && address != "Unknown"
+        let hasAddress = !e.remoteURI.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !address.isEmpty && address != RemoteParty.unknown
         let subtitle: String? = hasAddress && address != title ? NotificationText.sanitize(address) : nil
         let account = NotificationText.sanitize(e.accountLabel)
 
@@ -61,17 +61,17 @@ public struct HistoryRowPresentation: Equatable, Sendable, Identifiable {
         if kind == .outgoing, !e.answered {
             let reason = NotificationText.sanitize(e.endReason, maxCharacters: 60)
             let detail = e.endSIPStatus > 0 ? "\(e.endSIPStatus)" + (reason.isEmpty ? "" : " \(reason)") : reason
-            note = detail.isEmpty ? "Not connected" : "Not connected (\(detail))"
+            note = detail.isEmpty ? L("Not connected") : L("Not connected (\(detail))")
         }
         let duration = e.answered ? DurationFormat.string(e.duration) : nil
         let time = timeText(e.startedAt ?? e.endedAt, now: now, calendar: calendar, locale: locale)
 
         var parts = [label, title]
         if let note { parts.append(note) }
-        if !account.isEmpty { parts.append("account \(account)") }
+        if !account.isEmpty { parts.append(L("account \(account)")) }
         parts.append(time)
-        if let duration { parts.append("duration \(duration)") }
-        if e.srtp { parts.append("encrypted") }
+        if let duration { parts.append(L("duration \(duration)")) }
+        if e.srtp { parts.append(L("encrypted")) }
 
         return HistoryRowPresentation(
             id: e.id, kind: kind, label: label, symbol: symbol, isMissed: kind == .missed, title: title, subtitle: subtitle,
@@ -89,7 +89,7 @@ public struct HistoryRowPresentation: Equatable, Sendable, Identifiable {
     /// the real today or yesterday. If a stand-in cannot keep the wall-clock time (a daylight-saving gap) or the locale has
     /// no relative words, the day word and the time are formatted separately, or the full date is shown.
     static func timeText(_ date: Date?, now: Date, calendar: Calendar, locale: Locale) -> String {
-        guard let date else { return "Unknown time" }
+        guard let date else { return L("Unknown time") }
         func formatter(_ dateStyle: DateFormatter.Style, _ timeStyle: DateFormatter.Style, relative: Bool) -> DateFormatter {
             let f = DateFormatter()
             f.locale = locale; f.calendar = calendar; f.timeZone = calendar.timeZone
@@ -118,7 +118,7 @@ public struct HistoryRowPresentation: Equatable, Sendable, Identifiable {
             return formatter(.medium, .short, relative: true).string(from: p)
         }
         if let noon = standIn(hour: 12, minute: 0, second: 0), let word = relativeWord(noon) {
-            return "\(word), \(formatter(.none, .short, relative: false).string(from: date))"
+            return L("\(word), \(formatter(.none, .short, relative: false).string(from: date))")
         }
         return absolute
     }

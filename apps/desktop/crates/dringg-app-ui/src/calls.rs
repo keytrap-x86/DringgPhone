@@ -10,6 +10,8 @@ use crate::widgets::Density;
 use crate::theme::tokens;
 use crate::widgets::{self, caption, probed, state_pill, text, IconName};
 use dringg_app_core::design::{color, radius, space, typography};
+use dringg_app_core::i18n::{t, Msg};
+use dringg_app_core::tr;
 use dringg_app_core::domain::{CallId, CallInfo};
 use dringg_app_core::engine::MAX_CALLS;
 use dringg_app_core::intents::account_title_in;
@@ -94,17 +96,17 @@ impl CallsView {
         let now = m.now();
         let name = p.remote_name.clone();
         let id = c.id;
-        let mut actions = div().id("card-actions").role(Role::Toolbar).aria_label("Call actions").flex().flex_row().flex_wrap().gap(px(space::S1));
+        let mut actions = div().id("card-actions").role(Role::Toolbar).aria_label(t(Msg::CallActions)).flex().flex_row().flex_wrap().gap(px(space::S1));
         for a in p.actions.iter().copied() {
             let (bid, label, aria): (&str, String, String) = match a {
-                CardAction::Answer => ("card-answer", "Answer".into(), format!("Answer call from {name}")),
-                CardAction::Decline => ("card-decline", "Decline".into(), format!("Decline call from {name}")),
-                CardAction::Mute => ("card-mute", if p.muted { "Unmute".into() } else { "Mute".into() }, if p.muted { "Mute, on".into() } else { "Mute, off".into() }),
-                CardAction::Hold => ("card-hold", if p.hold_is_resume { "Resume".into() } else { "Hold".into() }, if p.hold_is_resume { "Resume call".into() } else { "Hold call".into() }),
-                CardAction::Transfer => ("card-transfer", "Transfer\u{2026}".into(), format!("Transfer call with {name}")),
-                CardAction::Keypad => ("card-keypad", "Keypad".into(), "Show keypad".into()),
-                CardAction::HangUp => ("hang-up", "Hang up".into(), format!("Hang up call with {name}")),
-                CardAction::Dismiss => ("card-dismiss", "Dismiss".into(), "Dismiss".into()),
+                CardAction::Answer => ("card-answer", t(Msg::Answer), tr!(Msg::AnswerCallFrom, name = name)),
+                CardAction::Decline => ("card-decline", t(Msg::Decline), tr!(Msg::DeclineCallFrom, name = name)),
+                CardAction::Mute => ("card-mute", t(if p.muted { Msg::Unmute } else { Msg::Mute }), t(if p.muted { Msg::MuteOn } else { Msg::MuteOff })),
+                CardAction::Hold => ("card-hold", t(if p.hold_is_resume { Msg::Resume } else { Msg::Hold }), t(if p.hold_is_resume { Msg::ResumeCall } else { Msg::HoldCall })),
+                CardAction::Transfer => ("card-transfer", t(Msg::TransferEllipsis), tr!(Msg::TransferCallWith, name = name)),
+                CardAction::Keypad => ("card-keypad", t(Msg::Keypad), t(Msg::ShowKeypad)),
+                CardAction::HangUp => ("hang-up", t(Msg::HangUp), tr!(Msg::HangUpCallWith, name = name)),
+                CardAction::Dismiss => ("card-dismiss", t(Msg::Dismiss), t(Msg::Dismiss)),
             };
             let n = name.clone();
             let mut b = Button::new(bid).label(label).dense().rounded(px(radius::PILL)).accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| Self::act(id, &n, a, cx)));
@@ -133,7 +135,7 @@ impl CallsView {
                 div()
                     .id("card-security")
                     .role(Role::Status)
-                    .aria_label(sec)
+                    .aria_label(sec.clone())
                     .flex()
                     .flex_row()
                     .gap(px(space::S1))
@@ -146,7 +148,7 @@ impl CallsView {
         let mut card = div()
             .id("call-card")
             .role(Role::Group)
-            .aria_label(format!("Call with {name}, {}", p.state.text))
+            .aria_label(tr!(Msg::CallWithState, name = name, state = p.state.text))
             .flex()
             .flex_col()
             .gap(px(space::S2))
@@ -169,11 +171,11 @@ impl CallsView {
                     .child(state_pill("card-state", &p.state, cx)),
             );
         if let Some(a) = &p.account_title {
-            card = card.child(caption(format!("to {}", sanitize(a, 120)), cx));
+            card = card.child(caption(tr!(Msg::ToAccount, account = sanitize(a, 120)), cx));
         }
         if p.shows_duration {
             if let Some(d) = call_duration_text(c, now) {
-                card = card.child(widgets::status_line("card-duration", format!("Duration {d}"), text(typography::DISPLAY, d)));
+                card = card.child(widgets::status_line("card-duration", tr!(Msg::DurationValue, duration = d), text(typography::DISPLAY, d)));
             }
         }
         card = card.child(info_row);
@@ -190,16 +192,17 @@ impl CallsView {
         let id = r.id;
         let mut actions = div().flex().flex_row().flex_wrap().justify_end().gap(px(space::S1));
         for a in r.actions.iter().copied() {
-            let (label, aria) = match a {
-                CallRowAction::Answer => ("Answer", format!("Answer call from {name}")),
-                CallRowAction::Decline => ("Decline", format!("Decline call from {name}")),
-                CallRowAction::SwitchTo => ("Switch", format!("Switch to call with {name}")),
-                CallRowAction::Hold => ("Hold", format!("Hold call with {name}")),
-                CallRowAction::HangUp => ("Hang up", format!("Hang up call with {name}")),
-                CallRowAction::Dismiss => ("Dismiss", "Dismiss".to_string()),
-                CallRowAction::Transfer => ("Transfer\u{2026}", format!("Transfer call with {name}")),
+            // The element id is the English slug of the action, never the (translated) label.
+            let (slug, label, aria) = match a {
+                CallRowAction::Answer => ("answer", t(Msg::Answer), tr!(Msg::AnswerCallFrom, name = name)),
+                CallRowAction::Decline => ("decline", t(Msg::Decline), tr!(Msg::DeclineCallFrom, name = name)),
+                CallRowAction::SwitchTo => ("switch", t(Msg::Switch), tr!(Msg::SwitchToCallWith, name = name)),
+                CallRowAction::Hold => ("hold", t(Msg::Hold), tr!(Msg::HoldCallWith, name = name)),
+                CallRowAction::HangUp => ("hang-up", t(Msg::HangUp), tr!(Msg::HangUpCallWith, name = name)),
+                CallRowAction::Dismiss => ("dismiss", t(Msg::Dismiss), t(Msg::Dismiss)),
+                CallRowAction::Transfer => ("transfer", t(Msg::TransferEllipsis), tr!(Msg::TransferCallWith, name = name)),
             };
-            let bid = format!("row-{idx}-{}", label.trim_end_matches('\u{2026}').to_lowercase().replace(' ', "-"));
+            let bid = format!("row-{idx}-{slug}");
             let n = name.clone();
             let mut b = Button::new(ElementId::Name(bid.into())).label(label).tight().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| match a {
                 CallRowAction::Answer => intents::submit(cx, move |s| { let _ = s.answer(id); }),
@@ -235,7 +238,7 @@ impl CallsView {
         div()
             .id(ElementId::Name(format!("call-row-{idx}").into()))
             .role(Role::Group)
-            .aria_label(format!("Call with {name}, {}", r.state.text))
+            .aria_label(tr!(Msg::CallWithState, name = name, state = r.state.text))
             .flex()
             .flex_col()
             .gap(px(space::S1))
@@ -260,7 +263,7 @@ impl Render for CallsView {
             return div()
                 .id("calls-empty")
                 .role(Role::Status)
-                .aria_label("No calls")
+                .aria_label(t(Msg::NoCalls))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -268,8 +271,8 @@ impl Render for CallsView {
                 .gap(px(space::S2))
                 .p(px(space::S6))
                 .child(Icon::from(IconName::Phone).size(px(28.)).text_color(tokens(color::TEXT_SECONDARY, cx)))
-                .child(text(typography::TITLE, "No calls"))
-                .child(caption("Calls appear here.", cx))
+                .child(text(typography::TITLE, t(Msg::NoCalls)))
+                .child(caption(t(Msg::CallsAppearHere), cx))
                 .test_support()
                 .into_any_element();
         }
@@ -286,7 +289,7 @@ impl Render for CallsView {
             col = col.child(if Some(r.id) == expanded { self.card(c, window, cx) } else { self.row(r, c, i, cx) });
         }
         if s.live_calls().len() >= MAX_CALLS {
-            col = col.child(caption(format!("Maximum of {MAX_CALLS} calls. End one to place or answer another."), cx));
+            col = col.child(caption(tr!(Msg::MaxCallsNote, max = MAX_CALLS), cx));
         }
         col.into_any_element()
     }
@@ -308,29 +311,29 @@ fn audio_notice(n: &AudioNotice, cx: &App) -> AnyElement {
 /// Blind-transfer progress or outcome of a call: in progress / transferred / "Transfer failed (status reason)" /
 /// "Transfer outcome unknown" (neutral, never an error). Failures and unknown outcomes can be dismissed; a failure can
 /// simply be retried with Transfer… again.
-fn transfer_status(prefix: impl Into<SharedString>, t: &TransferPresentation, call: CallId, cx: &App) -> AnyElement {
+fn transfer_status(prefix: impl Into<SharedString>, progress: &TransferPresentation, call: CallId, cx: &App) -> AnyElement {
     let prefix: SharedString = prefix.into();
-    let (tok, icon, role) = match t.kind {
+    let (tok, icon, role) = match progress.kind {
         TransferKind::InProgress => (color::TEXT_SECONDARY, IconName::LoaderCircle, Role::Status),
         TransferKind::Succeeded => (color::STATE_OK, IconName::CircleCheck, Role::Status),
         TransferKind::Failed => (color::STATE_ERROR, IconName::TriangleAlert, Role::Alert),
         TransferKind::OutcomeUnknown => (color::TEXT_SECONDARY, IconName::CircleQuestionMark, Role::Status),
     };
     let mut line = div().flex().flex_row().items_start().justify_between().gap(px(space::S2)).child(
-        div().flex_1().min_w_0().child(widgets::notice_line(ElementId::Name(format!("{prefix}-status").into()), tok, icon, t.text.clone(), role, cx)),
+        div().flex_1().min_w_0().child(widgets::notice_line(ElementId::Name(format!("{prefix}-status").into()), tok, icon, progress.text.clone(), role, cx)),
     );
-    if t.is_dismissible() {
+    if progress.is_dismissible() {
         line = line.child(
             Button::new(ElementId::Name(format!("{prefix}-dismiss").into()))
-                .label("Dismiss")
+                .label(t(Msg::Dismiss))
                 .ghost()
                 .tight()
-                .accessibility_label("Dismiss transfer message")
+                .accessibility_label(t(Msg::DismissTransferMessage))
                 .on_click(move |_, _, cx| intents::submit(cx, move |s| s.dismiss_transfer_message(call))),
         );
     }
     let mut col = div().flex().flex_col().gap(px(space::S1)).child(line);
-    if let Some(d) = &t.detail {
+    if let Some(d) = &progress.detail {
         col = col.child(widgets::status_line(ElementId::Name(format!("{prefix}-detail").into()), d.clone(), caption(d.clone(), cx)));
     }
     col.into_any_element()

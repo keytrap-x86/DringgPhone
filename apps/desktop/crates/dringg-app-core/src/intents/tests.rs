@@ -4,6 +4,7 @@ use super::testkit::Rig;
 use super::*;
 use crate::domain::*;
 use crate::engine::EngineClient;
+use crate::i18n::Msg;
 use crate::platform::*;
 use crate::presentation::audio::{AudioDeviceKey, AudioPreference};
 use crate::presentation::history_row::tests::entry;
@@ -33,7 +34,7 @@ fn stored(n: u128, user: &str) -> StoredAccount {
 fn engine_creation_failure_is_visible_state_and_intents_degrade() {
     let r = Rig::unstarted();
     assert_eq!(r.store.state().engine, EngineStatus::Starting);
-    let e = PresentableError::from_engine(&EngineError::from_status(4, "engine already exists"), "Start phone engine");
+    let e = PresentableError::from_engine(&EngineError::from_status(4, "engine already exists"), Msg::ActionStartEngine);
     r.store.fail_start(e);
     let EngineStatus::Failed(e) = r.store.state().engine else { panic!("expected failed") };
     assert_eq!(e.code, Some(ErrorKind::AlreadyExists));

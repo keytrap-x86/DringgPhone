@@ -11,6 +11,8 @@ use crate::theme::tokens;
 use crate::widgets::{self, caption, probed, text, IconName};
 use dringg_app_core::design::{color, radius, space, typography};
 use dringg_app_core::domain::{CallId, PresentableError};
+use dringg_app_core::i18n::{t, Msg};
+use dringg_app_core::tr;
 use dringg_app_core::intents::TransferSheetModel;
 use dringg_app_core::presentation::text::sanitize;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -48,7 +50,7 @@ impl EventEmitter<TransferEvent> for TransferSheet {}
 impl TransferSheet {
     pub fn new(call: CallId, remote_name: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let model = cx.global::<DringgApp>().model.clone();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Number or SIP address"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t(Msg::NumberOrSipAddress)));
         let subs = vec![
             cx.observe(&model, |_, _, cx| cx.notify()),
             cx.subscribe_in(&input, window, |this: &mut Self, _, e: &InputEvent, window, cx| match e {
@@ -113,7 +115,7 @@ impl TransferSheet {
     /// Why Transfer is disabled (the core rule over the shown destination), `None` when it can be submitted.
     pub fn disabled_reason(&self, cx: &App) -> Option<String> {
         if self.submitting {
-            return Some("Transferring\u{2026}".into());
+            return Some(t(Msg::Transferring));
         }
         let mut probe = TransferSheetModel::new(self.call, &self.name);
         probe.destination = self.snap.destination.clone();
@@ -155,18 +157,18 @@ impl TransferSheet {
 impl Render for TransferSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let reason = self.disabled_reason(cx);
-        let field = Input::new(&self.input).id("transfer-destination").aria_label("Transfer destination");
-        let cancel = Button::new("transfer-cancel").label("Cancel").accessibility_label("Cancel transfer").on_click(cx.listener(|this, _, _, cx| this.cancel(cx)));
+        let field = Input::new(&self.input).id("transfer-destination").aria_label(t(Msg::TransferDestination));
+        let cancel = Button::new("transfer-cancel").label(t(Msg::Cancel)).accessibility_label(t(Msg::CancelTransfer)).on_click(cx.listener(|this, _, _, cx| this.cancel(cx)));
         let go = Button::new("transfer-confirm")
-            .label("Transfer")
+            .label(t(Msg::Transfer))
             .primary()
             .disabled(reason.is_some())
-            .accessibility_label(format!("Transfer call with {}", self.name))
+            .accessibility_label(tr!(Msg::TransferCallWith, name = self.name))
             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
         let mut panel = div()
             .id("transfer-sheet")
             .role(Role::Dialog)
-            .aria_label(format!("Transfer call with {}", self.name))
+            .aria_label(tr!(Msg::TransferCallWith, name = self.name))
             .flex()
             .flex_col()
             .gap(px(space::S2))
@@ -177,15 +179,15 @@ impl Render for TransferSheet {
             .border_1()
             .border_color(cx.theme().border)
             .shadow_md()
-            .child(text(typography::TITLE, "Transfer call"))
-            .child(caption(format!("{} is handed over to the number or address below (blind transfer).", self.name), cx))
+            .child(text(typography::TITLE, t(Msg::TransferCall)))
+            .child(caption(tr!(Msg::TransferHandedOver, name = self.name), cx))
             .child(probed("transfer-destination", field, window, cx));
         if let Some(e) = &self.snap.error {
             panel = panel.child(widgets::notice_line(
                 "transfer-error",
                 color::STATE_ERROR,
                 IconName::TriangleAlert,
-                format!("{}: {}", e.title, sanitize(&e.detail, 300)),
+                tr!(Msg::ErrorLine, title = e.title, detail = sanitize(&e.detail, 300)),
                 Role::Alert,
                 cx,
             ));

@@ -1,5 +1,7 @@
 package org.dringg.phone.ui.screens
 
+import androidx.compose.ui.res.stringResource
+import org.dringg.phone.R
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -101,13 +103,14 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = MobileSize.GUTTER.dp)) {
-        Text("Settings", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+        Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
 
-        SectionTitle("Accounts")
+        SectionTitle(stringResource(R.string.settings_accounts))
         for (issue in meta.storageIssues) NoticeRow(issue.title, isError = true, detail = issue.detail, modifier = Modifier.padding(bottom = 8.dp))
         val statuses = AppStatus.accountStatuses(state)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (s in statuses) {
+                val useAccountDescription = stringResource(R.string.settings_a11y_use_account, s.title)
                 Surface(shape = RoundedCornerShape(20.dp), color = Colors.SURFACE.color(), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -115,7 +118,7 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clickable(onClickLabel = "Edit the account") { actions.editAccount(s.profile) }
+                                    .clickable(onClickLabel = stringResource(R.string.settings_a11y_edit_account)) { actions.editAccount(s.profile) }
                                     .semantics(mergeDescendants = true) { },
                             ) {
                                 InitialsBadge(s.initials)
@@ -128,7 +131,7 @@ fun SettingsScreen(
                             Switch(
                                 checked = s.enabled,
                                 onCheckedChange = { actions.setEnabled(s.profile, it) },
-                                modifier = Modifier.semantics { contentDescription = "Use ${s.title}" },
+                                modifier = Modifier.semantics { contentDescription = useAccountDescription },
                             )
                         }
                         s.notice?.let {
@@ -139,30 +142,39 @@ fun SettingsScreen(
             }
         }
         PillButton(
-            "Add account\u2026", actions.addAccount, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),
+            stringResource(R.string.action_add_account), actions.addAccount, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),
             Modifier.padding(top = 12.dp).testTag("addAccount"), DringgIcons.Add, minHeight = MobileSize.TOUCH_TARGET.toInt(),
         )
 
-        SectionTitle("Appearance")
-        SegmentedChoice(AppearanceMode.entries, appearance, { it.title }, actions.setAppearance, "Appearance")
+        SectionTitle(stringResource(R.string.settings_appearance))
+        SegmentedChoice(
+            AppearanceMode.entries, appearance,
+            {
+                when (it) {
+                    AppearanceMode.System -> stringResource(R.string.appearance_system)
+                    AppearanceMode.Light -> stringResource(R.string.appearance_light)
+                    AppearanceMode.Dark -> stringResource(R.string.appearance_dark)
+                }
+            },
+            actions.setAppearance, stringResource(R.string.settings_appearance),
+        )
 
-        SectionTitle("Audio")
+        SectionTitle(stringResource(R.string.settings_audio))
         Text(
-            if (microphoneGranted) "Microphone: allowed" else "Microphone: not allowed \u2014 the other party cannot hear you",
+            stringResource(if (microphoneGranted) R.string.settings_mic_allowed else R.string.settings_mic_denied),
             style = MaterialTheme.typography.bodyLarge,
         )
-        if (!microphoneGranted) TextButton(onClick = actions.openMicrophoneSettings) { Text("Open system settings") }
+        if (!microphoneGranted) TextButton(onClick = actions.openMicrophoneSettings) { Text(stringResource(R.string.action_open_system_settings)) }
         Text(
-            "Audio output follows Android for now. Choosing speaker, earpiece or Bluetooth comes with the system call integration.",
+            stringResource(R.string.settings_audio_note),
             style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color(), modifier = Modifier.padding(top = 4.dp),
         )
 
-        SectionTitle("About")
-        Text("Dringg Phone $appVersion", style = MaterialTheme.typography.bodyLarge)
-        Text("Free software: GPL-3.0-or-later. No analytics, no tracking.", style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color())
+        SectionTitle(stringResource(R.string.settings_about))
+        Text(stringResource(R.string.settings_version, appVersion), style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource(R.string.settings_free_software), style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color())
         Text(
-            "About incoming calls: calls are received only while Dringg Phone is open. Staying reachable in the background " +
-                "(an optional foreground service) comes in a later version.",
+            stringResource(R.string.settings_incoming_note),
             style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color(), modifier = Modifier.padding(top = 8.dp),
         )
         Row(
@@ -170,12 +182,12 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = MobileSize.ROW.dp)
-                .clickable(onClickLabel = "Shows the engine log, network and registration details to share.", onClick = actions.openDiagnostics)
+                .clickable(onClickLabel = stringResource(R.string.settings_diagnostics_hint), onClick = actions.openDiagnostics)
                 .testTag("diagnostics"),
         ) {
             Icon(DringgIcons.Info, null, tint = Colors.ACCENT.color())
             Spacer(Modifier.width(12.dp))
-            Text("Diagnostics", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.settings_diagnostics), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.size(24.dp))
     }
@@ -186,7 +198,7 @@ fun SettingsScreen(
 private fun <T> SegmentedChoice(
     options: List<T>,
     selected: T,
-    label: (T) -> String,
+    label: @Composable (T) -> String,
     onSelect: (T) -> Unit,
     description: String,
     enabled: (T) -> Boolean = { true },
@@ -218,21 +230,22 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
     val f = ui.form
     var showPassword by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val backLabel = stringResource(R.string.action_back)
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = MobileSize.GUTTER.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = actions.close, modifier = Modifier.semantics { contentDescription = "Back" }) { Icon(DringgIcons.Back, null) }
-            Text(if (ui.isNew) "Add Account" else "Edit Account", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            IconButton(onClick = actions.close, modifier = Modifier.semantics { contentDescription = backLabel }) { Icon(DringgIcons.Back, null) }
+            Text(stringResource(if (ui.isNew) R.string.form_add_title else R.string.form_edit_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
         }
         ui.error?.let { ErrorBanner(it, onDismiss = { actions.change(f) }, modifier = Modifier.padding(vertical = 8.dp)) }
 
-        FormField("Name (optional)", f.displayName, f.problem(Field.DisplayName), "field_displayName") { actions.change(f.copy(displayName = it)) }
-        FormField("User name", f.username, f.problem(Field.Username).takeIf { f.username.isNotEmpty() || f.domain.isNotEmpty() }, "field_username") {
+        FormField(stringResource(R.string.form_name), f.displayName, f.problem(Field.DisplayName), "field_displayName") { actions.change(f.copy(displayName = it)) }
+        FormField(stringResource(R.string.form_username), f.username, f.problem(Field.Username).takeIf { f.username.isNotEmpty() || f.domain.isNotEmpty() }, "field_username") {
             actions.change(f.copy(username = it))
         }
-        FormField("Server (domain)", f.domain, f.problem(Field.Domain).takeIf { f.username.isNotEmpty() || f.domain.isNotEmpty() }, "field_domain", KeyboardType.Uri) {
+        FormField(stringResource(R.string.form_domain), f.domain, f.problem(Field.Domain).takeIf { f.username.isNotEmpty() || f.domain.isNotEmpty() }, "field_domain", KeyboardType.Uri) {
             actions.change(f.copy(domain = it))
         }
-        FieldLabel("Password")
+        FieldLabel(stringResource(R.string.form_password))
         OutlinedTextField(
             value = f.password,
             onValueChange = { actions.change(f.copy(password = it)) },
@@ -241,16 +254,16 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
             visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
             trailingIcon = {
-                TextButton(onClick = { showPassword = !showPassword }) { Text(if (showPassword) "Hide" else "Show") }
+                TextButton(onClick = { showPassword = !showPassword }) { Text(stringResource(if (showPassword) R.string.form_hide else R.string.form_show)) }
             },
             modifier = Modifier.fillMaxWidth().testTag("field_password"),
         )
-        FormField("Authentication name (optional)", f.authUsername, f.problem(Field.AuthUsername), "field_authUsername") { actions.change(f.copy(authUsername = it)) }
-        FormField("Outbound proxy (optional)", f.outboundProxy, f.problem(Field.OutboundProxy), "field_proxy", KeyboardType.Uri) { actions.change(f.copy(outboundProxy = it)) }
+        FormField(stringResource(R.string.form_auth_name), f.authUsername, f.problem(Field.AuthUsername), "field_authUsername") { actions.change(f.copy(authUsername = it)) }
+        FormField(stringResource(R.string.form_proxy), f.outboundProxy, f.problem(Field.OutboundProxy), "field_proxy", KeyboardType.Uri) { actions.change(f.copy(outboundProxy = it)) }
 
-        FieldLabel("Transport")
+        FieldLabel(stringResource(R.string.form_transport))
         SegmentedChoice(
-            StoredTransport.entries, f.transport, { it.label }, { actions.change(f.copy(transport = it)) }, "Transport",
+            StoredTransport.entries, f.transport, { it.label }, { actions.change(f.copy(transport = it)) }, stringResource(R.string.form_transport),
             enabled = { f.isTransportSelectable(it) },
         )
         if (!f.tlsAvailable) {
@@ -261,8 +274,18 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
         Text(sig.text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
         Text(sig.detail, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
 
-        FieldLabel("SRTP (media encryption)")
-        SegmentedChoice(StoredSrtp.entries, f.srtp, { it.label }, { actions.change(f.copy(srtp = it)) }, "SRTP")
+        FieldLabel(stringResource(R.string.form_srtp))
+        SegmentedChoice(
+            StoredSrtp.entries, f.srtp,
+            {
+                when (it) {
+                    StoredSrtp.Disabled -> stringResource(R.string.srtp_off)
+                    StoredSrtp.Optional -> stringResource(R.string.srtp_optional)
+                    StoredSrtp.Mandatory -> stringResource(R.string.srtp_mandatory)
+                }
+            },
+            { actions.change(f.copy(srtp = it)) }, stringResource(R.string.form_srtp_a11y),
+        )
         if (f.srtpNeedsInsecureOptIn) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -271,13 +294,13 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
                     .toggleable(value = f.allowInsecureSrtp, role = Role.Checkbox) { actions.change(f.copy(allowInsecureSrtp = it)) },
             ) {
                 Checkbox(checked = f.allowInsecureSrtp, onCheckedChange = null)
-                Text("Allow SRTP keys over unencrypted signalling", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.form_allow_insecure_srtp), style = MaterialTheme.typography.bodyMedium)
             }
             NoticeRow(AccountForm.INSECURE_SRTP_WARNING, isError = false)
             f.problem(Field.Srtp)?.let { FieldError(it) }
         }
 
-        FormField("Registration interval in seconds (optional)", f.expiry, f.problem(Field.Expiry), "field_expiry", KeyboardType.Number) {
+        FormField(stringResource(R.string.form_expiry), f.expiry, f.problem(Field.Expiry), "field_expiry", KeyboardType.Number) {
             actions.change(f.copy(expiry = it))
         }
         Row(
@@ -287,12 +310,12 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
                 .padding(top = 12.dp)
                 .toggleable(value = f.enabled, role = Role.Switch) { actions.change(f.copy(enabled = it)) },
         ) {
-            Text("Use this account (register)", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.form_use_account), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Switch(checked = f.enabled, onCheckedChange = null)
         }
 
         PillButton(
-            if (ui.saving) "Saving\u2026" else "Save", actions.save, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),
+            stringResource(if (ui.saving) R.string.form_saving else R.string.form_save), actions.save, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),
             Modifier.fillMaxWidth().padding(top = 16.dp).testTag("saveAccount"),
             enabled = f.canSave && !ui.saving, minHeight = MobileSize.TOUCH_TARGET.toInt(),
         )
@@ -301,7 +324,7 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
         }
         if (!ui.isNew && f.editingId != null) {
             OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                Text("Delete Account", color = Colors.DESTRUCTIVE.color())
+                Text(stringResource(R.string.form_delete_account), color = Colors.DESTRUCTIVE.color())
             }
         }
         Spacer(Modifier.size(32.dp))
@@ -309,12 +332,12 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
     if (confirmDelete && f.editingId != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete \u201C${f.displayName.ifBlank { "${f.username}@${f.domain}" }}\u201D?") },
-            text = { Text("The account and its saved password are removed from this device. Call history is kept.") },
+            title = { Text(stringResource(R.string.form_delete_title, f.displayName.ifBlank { "${f.username}@${f.domain}" })) },
+            text = { Text(stringResource(R.string.form_delete_body)) },
             confirmButton = {
-                TextButton(onClick = { confirmDelete = false; actions.delete(f.editingId!!) }) { Text("Delete", color = Colors.DESTRUCTIVE.color()) }
+                TextButton(onClick = { confirmDelete = false; actions.delete(f.editingId!!) }) { Text(stringResource(R.string.action_delete), color = Colors.DESTRUCTIVE.color()) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }
@@ -367,6 +390,8 @@ fun DiagnosticsScreen(levelThisLaunch: DiagnosticsLogLevel, nextLevel: Diagnosti
     var report by remember { mutableStateOf("") }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val shareChooserTitle = stringResource(R.string.diag_share_chooser)
+    val backLabel = stringResource(R.string.action_back)
     // Refreshed once a second only while the screen is shown.
     LaunchedEffect(Unit) {
         while (true) {
@@ -376,17 +401,16 @@ fun DiagnosticsScreen(levelThisLaunch: DiagnosticsLogLevel, nextLevel: Diagnosti
     }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = MobileSize.GUTTER.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = actions.close, modifier = Modifier.semantics { contentDescription = "Back" }) { Icon(DringgIcons.Back, null) }
-            Text("Diagnostics", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            IconButton(onClick = actions.close, modifier = Modifier.semantics { contentDescription = backLabel }) { Icon(DringgIcons.Back, null) }
+            Text(stringResource(R.string.diag_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
         }
         Text(
-            "For support: engine status, network, accounts and the latest engine log lines. Passwords are never logged, " +
-                "but the log contains server and device IP addresses. Nothing is sent anywhere unless you share it.",
+            stringResource(R.string.diag_intro),
             style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 12.dp)) {
             OutlinedButton(onClick = { scope.launch { copy(context, actions.text()) } }) {
-                Icon(DringgIcons.Copy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Copy")
+                Icon(DringgIcons.Copy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.action_copy))
             }
             OutlinedButton(onClick = {
                 scope.launch {
@@ -395,21 +419,21 @@ fun DiagnosticsScreen(levelThisLaunch: DiagnosticsLogLevel, nextLevel: Diagnosti
                         putExtra(Intent.EXTRA_SUBJECT, "Dringg Phone diagnostics")
                         putExtra(Intent.EXTRA_TEXT, actions.text())
                     }
-                    context.startActivity(Intent.createChooser(send, "Share diagnostics"))
+                    context.startActivity(Intent.createChooser(send, shareChooserTitle))
                 }
-            }) { Text("Share\u2026") }
+            }) { Text(stringResource(R.string.action_share)) }
         }
-        SectionTitle("Engine log level")
-        SegmentedChoice(DiagnosticsLogLevel.entries, nextLevel, { it.title }, actions.setLevel, "Engine log level")
+        SectionTitle(stringResource(R.string.diag_log_level))
+        SegmentedChoice(DiagnosticsLogLevel.entries, nextLevel, { it.title }, actions.setLevel, stringResource(R.string.diag_log_level))
         Text(
-            "This launch: ${levelThisLaunch.title}. A change applies from the next launch; Trace is used for one launch only.",
+            stringResource(R.string.diag_this_launch, levelThisLaunch.title),
             style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color(), modifier = Modifier.padding(top = 4.dp),
         )
         actions.simulateIncoming?.let { sim ->
             SectionTitle("Demo mode")
             OutlinedButton(onClick = sim, modifier = Modifier.testTag("simulateIncoming")) { Text("Simulate incoming call") }
         }
-        SectionTitle("Report")
+        SectionTitle(stringResource(R.string.diag_report))
         Surface(shape = RoundedCornerShape(10.dp), color = Colors.SURFACE_SUNKEN.color(), modifier = Modifier.fillMaxWidth()) {
             SelectionContainer {
                 Text(

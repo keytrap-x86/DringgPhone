@@ -6,7 +6,9 @@
 //! the call goes on without sound.
 
 use super::text::sanitize;
+use crate::i18n::{t, Msg};
 use crate::state::{AppState, AudioStatus};
+use crate::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioNoticeKind {
@@ -24,9 +26,12 @@ pub struct AudioNotice {
 }
 
 impl AudioNotice {
-    pub const CONNECTING_TEXT: &'static str = "Connecting audio\u{2026}";
-    pub const FAILED_DETAIL: &'static str =
-        "The call continues, but you cannot hear or be heard until the audio device works. Check Settings \u{25B8} Audio, or place the next call again.";
+    pub fn connecting_text() -> String {
+        t(Msg::ConnectingAudio)
+    }
+    pub fn failed_detail() -> String {
+        t(Msg::AudioFailedDetail)
+    }
 
     pub fn make(s: &AppState) -> Option<AudioNotice> {
         if s.live_calls().is_empty() {
@@ -34,11 +39,11 @@ impl AudioNotice {
         }
         match &s.audio {
             AudioStatus::Idle | AudioStatus::Open => None,
-            AudioStatus::Opening | AudioStatus::WaitingForSession => Some(AudioNotice { kind: AudioNoticeKind::Connecting, text: Self::CONNECTING_TEXT.into(), detail: None }),
+            AudioStatus::Opening | AudioStatus::WaitingForSession => Some(AudioNotice { kind: AudioNoticeKind::Connecting, text: Self::connecting_text(), detail: None }),
             AudioStatus::Failed { reason } => {
                 let r = sanitize(reason, 120);
-                let text = if r.is_empty() { "Audio could not be started".to_string() } else { format!("Audio could not be started: {r}") };
-                Some(AudioNotice { kind: AudioNoticeKind::Failed, text, detail: Some(Self::FAILED_DETAIL.into()) })
+                let text = if r.is_empty() { t(Msg::AudioCouldNotStart) } else { tr!(Msg::AudioCouldNotStartReason, reason = r) };
+                Some(AudioNotice { kind: AudioNoticeKind::Failed, text, detail: Some(Self::failed_detail()) })
             }
         }
     }

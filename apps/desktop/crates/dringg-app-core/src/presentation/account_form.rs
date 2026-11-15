@@ -3,6 +3,8 @@
 //! the UI must enforce truthfully live here, plus the core's field limits (fixed-size C buffers).
 
 use crate::domain::*;
+use crate::i18n::{t, Msg};
+use crate::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Field {
@@ -67,8 +69,9 @@ impl std::fmt::Debug for AccountForm {
 }
 
 impl AccountForm {
-    pub const INSECURE_SRTP_WARNING: &'static str =
-        "SRTP keys are sent in clear over unencrypted signalling, so anyone on the network path can read them.";
+    pub fn insecure_srtp_warning() -> String {
+        t(Msg::InsecureSrtpWarning)
+    }
 
     pub fn new(tls_available: bool, tls_unavailable_reason: Option<String>) -> AccountForm {
         AccountForm {
@@ -118,8 +121,8 @@ impl AccountForm {
             .filter(|s| !s.is_empty())
             .map(|s| super::text::sanitize(s, 200))
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "the phone engine could not enable it.".to_string());
-        format!("TLS is unavailable: {why} Certificate verification is never switched off.")
+            .unwrap_or_else(|| t(Msg::TlsEngineCouldNotEnable));
+        tr!(Msg::TlsUnavailable, why = why)
     }
 
     pub fn is_transport_selectable(&self, t: StoredTransport) -> bool {
@@ -132,8 +135,8 @@ impl AccountForm {
         self.srtp != StoredSrtp::Disabled && self.transport != StoredTransport::Tls
     }
 
-    pub fn password_placeholder(&self) -> &'static str {
-        if self.had_password { "Leave blank to keep the saved password" } else { "Password (optional)" }
+    pub fn password_placeholder(&self) -> String {
+        t(if self.had_password { Msg::PasswordKeepPlaceholder } else { Msg::PasswordOptionalPlaceholder })
     }
 
     /// nil = invalid. Blank = 0 (core default).
@@ -149,34 +152,34 @@ impl AccountForm {
         let mut p = Vec::new();
         let mut add = |field, message: &str| p.push(Problem { field, message: message.to_string() });
         if self.username.trim().is_empty() {
-            add(Field::Username, "Enter the user name.");
+            add(Field::Username, &t(Msg::EnterUserName));
         }
         if self.domain.trim().is_empty() {
-            add(Field::Domain, "Enter the server (domain).");
+            add(Field::Domain, &t(Msg::EnterServerDomain));
         }
         let too_long = |s: &str, max: usize| s.trim().len() > max;
         let bad_chars = |s: &str| s.chars().any(|c| c.is_control() && !matches!(c, '\t'));
-        for (field, s, max, name) in [
-            (Field::DisplayName, &self.display_name, limits::DISPLAY_NAME_BYTES, "The name"),
-            (Field::Username, &self.username, limits::USERNAME_BYTES, "The user name"),
-            (Field::AuthUsername, &self.auth_username, limits::AUTH_USERNAME_BYTES, "The authentication name"),
-            (Field::Domain, &self.domain, limits::DOMAIN_BYTES, "The server"),
-            (Field::OutboundProxy, &self.outbound_proxy, limits::OUTBOUND_PROXY_BYTES, "The proxy"),
+        for (field, s, max, too_long_msg, control_msg) in [
+            (Field::DisplayName, &self.display_name, limits::DISPLAY_NAME_BYTES, Msg::NameTooLong, Msg::NameControlChars),
+            (Field::Username, &self.username, limits::USERNAME_BYTES, Msg::UserNameTooLong, Msg::UserNameControlChars),
+            (Field::AuthUsername, &self.auth_username, limits::AUTH_USERNAME_BYTES, Msg::AuthNameTooLong, Msg::AuthNameControlChars),
+            (Field::Domain, &self.domain, limits::DOMAIN_BYTES, Msg::ServerTooLong, Msg::ServerControlChars),
+            (Field::OutboundProxy, &self.outbound_proxy, limits::OUTBOUND_PROXY_BYTES, Msg::ProxyTooLong, Msg::ProxyControlChars),
         ] {
             if too_long(s, max) {
-                add(field, &format!("{name} is too long (at most {max} bytes)."));
+                add(field, &tr!(too_long_msg, max = max));
             } else if bad_chars(s) {
-                add(field, &format!("{name} must not contain control characters."));
+                add(field, &t(control_msg));
             }
         }
         if self.transport == StoredTransport::Tls && !self.tls_available {
             add(Field::Transport, &self.tls_unavailable_explanation());
         }
         if self.srtp_needs_insecure_opt_in() && !self.allow_insecure_srtp {
-            add(Field::Srtp, "SRTP without TLS needs \u{201C}Allow SRTP keys over unencrypted signalling\u{201D}, or set SRTP to Off.");
+            add(Field::Srtp, &tr!(Msg::SrtpNeedsOptIn, option = t(Msg::AllowInsecureSrtp), off = t(Msg::SrtpOff)));
         }
         if self.parsed_expiry().is_none() {
-            let m = format!("Enter a whole number of seconds (at most {}), or leave blank for the default.", limits::MAX_EXPIRY_SECONDS);
+            let m = tr!(Msg::EnterExpirySeconds, max = limits::MAX_EXPIRY_SECONDS);
             add(Field::Expiry, &m);
         }
         p
@@ -223,22 +226,22 @@ impl AccountForm {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignallingSecurity {
     pub is_encrypted: bool,
-    pub text: &'static str,
-    pub detail: &'static str,
+    pub text: String,
+    pub detail: String,
 }
 
 impl SignallingSecurity {
-    pub fn make(t: StoredTransport) -> SignallingSecurity {
-        match t {
+    pub fn make(transport: StoredTransport) -> SignallingSecurity {
+        match transport {
             StoredTransport::Tls => SignallingSecurity {
                 is_encrypted: true,
-                text: "Signalling: TLS",
-                detail: "Call setup (SIP) is encrypted with TLS and the server certificate is verified. This says nothing about the audio: only SRTP protects that.",
+                text: t(Msg::SignallingTls),
+                detail: t(Msg::SignallingTlsDetail),
             },
             StoredTransport::Udp | StoredTransport::Tcp => SignallingSecurity {
                 is_encrypted: false,
-                text: "Signalling: unencrypted",
-                detail: "Call setup (SIP) is sent without encryption. This says nothing about the audio: only SRTP protects that.",
+                text: t(Msg::SignallingUnencrypted),
+                detail: t(Msg::SignallingUnencryptedDetail),
             },
         }
     }

@@ -147,22 +147,25 @@ public struct PresentableError: Error, Sendable, Equatable, Identifiable {
         l.title == r.title && l.detail == r.detail && l.code == r.code
     }
 
+    /// "<action> failed", the action being a short verb phrase ("Place call") that is itself looked up in the catalog.
+    static func failedTitle(_ action: String.LocalizationValue) -> String { L("\(L(action)) failed") }
+
     /// `action` is a short verb phrase ("Place call"). Never includes secrets: `DringgError.message` comes from the core.
-    public init(_ error: Error, action: String) {
+    public init(_ error: Error, action: String.LocalizationValue) {
         if let e = error as? DringgError {
             let hint: String
             switch e.code {
-            case .invalidArgument: hint = "The value was rejected."
-            case .invalidState: hint = "The phone engine is not in a state that allows this."
-            case .notFound: hint = "The account or call no longer exists."
-            case .alreadyExists: hint = "Another phone engine is already running."
-            case .sip: hint = "The SIP request failed."
-            case .media: hint = "Audio setup failed."
-            default: hint = "The phone engine reported an error."
+            case .invalidArgument: hint = L("The value was rejected.")
+            case .invalidState: hint = L("The phone engine is not in a state that allows this.")
+            case .notFound: hint = L("The account or call no longer exists.")
+            case .alreadyExists: hint = L("Another phone engine is already running.")
+            case .sip: hint = L("The SIP request failed.")
+            case .media: hint = L("Audio setup failed.")
+            default: hint = L("The phone engine reported an error.")
             }
-            self.init(title: "\(action) failed", detail: e.message.isEmpty ? hint : "\(hint) \(e.message)", code: e.code)
+            self.init(title: Self.failedTitle(action), detail: e.message.isEmpty ? hint : "\(hint) \(e.message)", code: e.code)
         } else {
-            self.init(title: "\(action) failed", detail: String(describing: error))
+            self.init(title: Self.failedTitle(action), detail: String(describing: error))
         }
     }
 }

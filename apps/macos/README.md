@@ -259,3 +259,11 @@ the core), a history toggle in Settings.
   (`NSMicrophoneUsageDescription`). Entitlements, sandbox, Developer ID signing and notarisation are REL work.
 - Engine log lines go to the unified log as private (subsystem = bundle identifier, `org.dringg.phone` for the production app).
   View with `/usr/bin/log show --last 5m --info --predicate 'subsystem == "org.dringg.phone"'`.
+
+## Languages
+
+Text is localised through `Sources/DringgPhoneUI/Resources/Localizable.xcstrings` plus the shared catalogs of `apps/apple-shared`
+(see its README) and `Resources/InfoPlist.xcstrings` (microphone prompt). Use `L("English text")` in views, never a bare literal:
+SwiftUI literals read `Bundle.main` and stay English. `Scripts/bundle.sh` copies the SwiftPM resource bundles into
+`Contents/Resources` (`Bundle.module` ends the process without them), compiles `InfoPlist.xcstrings`, and writes
+`CFBundleLocalizations` from the languages found, so a new language needs only catalog entries.

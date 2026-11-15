@@ -2,6 +2,7 @@
 # Builds the release executable and assembles build/macos-app/DringgPhone.app (ad-hoc signed).
 # Usage: apps/macos/Scripts/bundle.sh [output-dir]
 #   output-dir   default: <repo>/build/macos-app   (env DRINGG_BUNDLE_OUT is the same thing)
+#   DRINGG_BUNDLE_CONFIG  SwiftPM configuration, default release (debug is for checking the bundle when the optimiser is the problem)
 #   DRINGG_BUNDLE_ID   bundle identifier, default org.dringg.phone. The app derives its Application Support folder,
 #                      Keychain service, log subsystem and preference keys from it, so a development copy such as
 #                      DRINGG_BUNDLE_ID=org.dringg.phone.dev with output build/macos-app-dev cannot touch the
@@ -33,13 +34,36 @@ if [ ! -d "$ROOT/build/apple/DringgCore.xcframework" ]; then
 fi
 
 cd "$PKG"
-swift build -c release --product DringgPhone
-BIN="$(swift build -c release --product DringgPhone --show-bin-path)/DringgPhone"
+CONFIG="${DRINGG_BUNDLE_CONFIG:-release}"
+swift build -c "$CONFIG" --product DringgPhone
+BIN="$(swift build -c "$CONFIG" --product DringgPhone --show-bin-path)/DringgPhone"
 [ -x "$BIN" ] || { echo "built executable not found at $BIN" >&2; exit 1; }
+
+BIN_DIR="$(dirname "$BIN")"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/DringgPhone"
+
+# Resource bundles of the SwiftPM targets (DringgPhone_DringgPhoneUI.bundle, DringgAppShared_DringgAppCore.bundle, ...): the
+# compiled String Catalogs, <lang>.lproj/Localizable.strings(dict). SwiftPM's generated `Bundle.module` looks for them in
+# the app's Contents/Resources and ends the process when one is missing, so a build without them is refused here.
+shopt -s nullglob
+RES_BUNDLES=("$BIN_DIR"/*.bundle)
+shopt -u nullglob
+for need in DringgPhone_DringgPhoneUI DringgAppShared_DringgAppCore DringgAppShared_DringgAppleServices; do
+  [ -d "$BIN_DIR/$need.bundle" ] || { echo "resource bundle $need.bundle not found in $BIN_DIR (localisations would be missing)" >&2; exit 1; }
+done
+for b in "${RES_BUNDLES[@]}"; do cp -R "$b" "$APP/Contents/Resources/"; done
+
+# Info.plist strings (the microphone prompt): compiled from Resources/InfoPlist.xcstrings into <lang>.lproj/InfoPlist.strings.
+xcrun xcstringstool compile "$PKG/Resources/InfoPlist.xcstrings" --output-directory "$APP/Contents/Resources"
+
+# CFBundleLocalizations lists every language the app ships, read from what was just copied (plus the development region),
+# so a new language needs only its translations in the catalogs. Without the key macOS would not pick French for the app.
+LANGS="$( { echo en; find "$APP/Contents/Resources" -name '*.lproj' -type d -exec basename {} .lproj \; ; } | grep -v '^Base$' | sort -u )"
+LANG_XML=""
+for l in $LANGS; do LANG_XML="$LANG_XML<string>$l</string>"; done
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -47,6 +71,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array>${LANG_XML}</array>
   <key>CFBundleExecutable</key><string>DringgPhone</string>
   <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>

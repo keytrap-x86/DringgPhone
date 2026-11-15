@@ -7,6 +7,10 @@ import PackageDescription
 // iOS only, iOS 17 (the shared store uses Observation). Needs build/apple/DringgCore.xcframework (scripts/build-core-apple.sh).
 let package = Package(
     name: "DringgPhoneIOS",
+    // User-facing text lives in a String Catalog (Sources/DringgPhoneIOSKit/Resources/Localizable.xcstrings); English is the
+    // development language. A new language = its translations in that catalog and in the shared catalogs of apps/apple-shared,
+    // plus its entries in apps/ios/DringgPhone/InfoPlist.xcstrings (see README, "Languages").
+    defaultLocalization: "en",
     platforms: [.iOS(.v17)],
     products: [
         .library(name: "DringgPhoneIOSKit", targets: ["DringgPhoneIOSKit"]),
@@ -23,6 +27,7 @@ let package = Package(
                 .product(name: "DringgAppleServices", package: "apple-shared"),
                 .product(name: "DringgKit", package: "swift"),
             ],
+            resources: [.process("Resources")],
             linkerSettings: [
                 .linkedFramework("CallKit"),
                 .linkedFramework("AVFAudio"),

@@ -8,6 +8,8 @@
 use super::state_view::Icon;
 use super::text::{caller_name_from_uri, format_duration, remote_party_name, sanitize, sanitize_default};
 use crate::domain::*;
+use crate::i18n::{t, Msg};
+use crate::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HistoryKind {
@@ -30,7 +32,7 @@ pub struct HistoryRowPresentation {
     pub id: i64,
     pub kind: HistoryKind,
     /// "Missed", "Not answered", "Outgoing" or "Incoming".
-    pub label: &'static str,
+    pub label: String,
     pub icon: Icon,
     /// Missed incoming calls use the error colour (and the word "Missed": never colour alone).
     pub is_missed: bool,
@@ -64,15 +66,15 @@ impl HistoryRowPresentation {
             _ => HistoryKind::Outgoing,
         };
         let (label, icon) = match kind {
-            HistoryKind::Missed => ("Missed", Icon::PhoneIncoming),
-            HistoryKind::NotAnswered => ("Not answered", Icon::PhoneDown),
-            HistoryKind::Incoming => ("Incoming", Icon::PhoneIncoming),
-            HistoryKind::Outgoing => ("Outgoing", Icon::PhoneOutgoing),
+            HistoryKind::Missed => (t(Msg::HistoryMissed), Icon::PhoneIncoming),
+            HistoryKind::NotAnswered => (t(Msg::HistoryNotAnswered), Icon::PhoneDown),
+            HistoryKind::Incoming => (t(Msg::HistoryIncoming), Icon::PhoneIncoming),
+            HistoryKind::Outgoing => (t(Msg::HistoryOutgoing), Icon::PhoneOutgoing),
         };
         let display = sanitize_default(&e.remote_display);
         let title = if display.is_empty() { caller_name_from_uri(&e.remote_uri) } else { display };
         let address = sanitize(&remote_party_name(&e.remote_uri), COPY_LIMIT);
-        let has_address = !e.remote_uri.trim().is_empty() && !address.is_empty() && address != "Unknown";
+        let has_address = !e.remote_uri.trim().is_empty() && !address.is_empty() && address != t(Msg::Unknown);
         let subtitle = (has_address && address != title).then(|| sanitize_default(&address));
         let account = sanitize_default(&e.account_label);
 
@@ -83,26 +85,26 @@ impl HistoryRowPresentation {
             } else {
                 reason
             };
-            Some(if detail.is_empty() { "Not connected".to_string() } else { format!("Not connected ({detail})") })
+            Some(if detail.is_empty() { t(Msg::NotConnected) } else { tr!(Msg::NotConnectedDetail, detail = detail) })
         } else {
             None
         };
         let duration = e.answered.then(|| format_duration(e.duration_secs));
         let time = time_text(e.started_at.or(e.ended_at), ctx);
 
-        let mut parts = vec![label.to_string(), title.clone()];
+        let mut parts = vec![label.clone(), title.clone()];
         if let Some(n) = &note {
             parts.push(n.clone());
         }
         if !account.is_empty() {
-            parts.push(format!("account {account}"));
+            parts.push(tr!(Msg::HistoryA11yAccount, account = account));
         }
         parts.push(time.clone());
         if let Some(d) = &duration {
-            parts.push(format!("duration {d}"));
+            parts.push(tr!(Msg::HistoryA11yDuration, duration = d));
         }
         if e.srtp {
-            parts.push("encrypted".to_string());
+            parts.push(t(Msg::HistoryA11yEncrypted));
         }
 
         HistoryRowPresentation {
@@ -141,18 +143,18 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 /// "Today at 14:32", "Yesterday at 14:32", otherwise "2020-09-13 14:32" (24-hour, local time, locale independent).
 /// `None` is "Unknown time".
-pub fn time_text(t: Option<Timestamp>, ctx: TimeContext) -> String {
-    let Some(t) = t else { return "Unknown time".to_string() };
+pub fn time_text(at: Option<Timestamp>, ctx: TimeContext) -> String {
+    let Some(ts) = at else { return t(Msg::UnknownTime) };
     let off = ctx.utc_offset_minutes as i64 * 60;
-    let local = t.millis().div_euclid(1000) + off;
+    let local = ts.millis().div_euclid(1000) + off;
     let (day, sod) = (local.div_euclid(86_400), local.rem_euclid(86_400));
     let today = (ctx.now.millis().div_euclid(1000) + off).div_euclid(86_400);
     let hm = format!("{:02}:{:02}", sod / 3600, (sod % 3600) / 60);
     if day == today {
-        return format!("Today at {hm}");
+        return tr!(Msg::TodayAt, time = hm);
     }
     if day == today - 1 {
-        return format!("Yesterday at {hm}");
+        return tr!(Msg::YesterdayAt, time = hm);
     }
     let (y, m, d) = civil_from_days(day);
     format!("{y:04}-{m:02}-{d:02} {hm}")
@@ -209,7 +211,7 @@ pub(crate) mod tests {
         ];
         for (name, e, kind, label, missed) in &cases {
             let r = row(e);
-            assert_eq!((r.kind, r.label, r.is_missed), (*kind, *label, *missed), "{name}");
+            assert_eq!((r.kind, r.label.as_str(), r.is_missed), (*kind, *label, *missed), "{name}");
             assert!(r.accessibility_label.starts_with(label), "the label is spoken, never colour alone: {name}");
         }
         assert_ne!(row(&cases[3].1).icon, row(&cases[0].1).icon);

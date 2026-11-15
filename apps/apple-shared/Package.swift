@@ -6,6 +6,10 @@ import PackageDescription
 // The prebuilt core (PJSIP/OpenSSL/Opus) comes with the binding package; build it first: scripts/build-core-apple.sh
 let package = Package(
     name: "DringgAppShared",
+    // User-facing text lives in String Catalogs (Localizable.xcstrings) inside the targets that own it; English is the
+    // development language. Adding a language = adding its translations to those catalogs (and, in each app, listing it
+    // under CFBundleLocalizations), nothing else.
+    defaultLocalization: "en",
     platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
         .library(name: "DringgAppCore", targets: ["DringgAppCore"]),
@@ -18,13 +22,15 @@ let package = Package(
         // Pure logic. Imports only Foundation, Observation, os and DringgKit (enforced by ImportRuleTests).
         .target(
             name: "DringgAppCore",
-            dependencies: [.product(name: "DringgKit", package: "swift")]
+            dependencies: [.product(name: "DringgKit", package: "swift")],
+            resources: [.process("Resources")]
         ),
         // Apple-framework implementations that compile unchanged on macOS and iOS (Security, UserNotifications,
         // AVFoundation, Network). No AppKit, UIKit or SwiftUI.
         .target(
             name: "DringgAppleServices",
-            dependencies: ["DringgAppCore", .product(name: "DringgKit", package: "swift")]
+            dependencies: ["DringgAppCore", .product(name: "DringgKit", package: "swift")],
+            resources: [.process("Resources")]
         ),
         .testTarget(name: "DringgAppCoreTests", dependencies: ["DringgAppCore"]),
         .testTarget(name: "DringgAppleServicesTests", dependencies: ["DringgAppleServices", "DringgAppCore"]),

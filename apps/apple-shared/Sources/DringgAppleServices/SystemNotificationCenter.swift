@@ -35,8 +35,8 @@ public struct SystemNotificationCenter: NotificationCenterProtocol {
     }
 
     public func registerCategories() {
-        let answer = UNNotificationAction(identifier: CallNotificationID.answerAction, title: "Answer", options: [])
-        let decline = UNNotificationAction(identifier: CallNotificationID.declineAction, title: "Decline", options: [.destructive])
+        let answer = UNNotificationAction(identifier: CallNotificationID.answerAction, title: L("Answer"), options: [])
+        let decline = UNNotificationAction(identifier: CallNotificationID.declineAction, title: L("Decline"), options: [.destructive])
         let incoming = UNNotificationCategory(identifier: CallNotificationID.incomingCategory, actions: [answer, decline],
                                               intentIdentifiers: [], options: [])
         let missed = UNNotificationCategory(identifier: CallNotificationID.missedCategory, actions: [],

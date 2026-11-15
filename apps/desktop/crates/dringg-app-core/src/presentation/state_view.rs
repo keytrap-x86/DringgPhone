@@ -4,6 +4,8 @@
 use super::registration::CallEndReason;
 use crate::design::{color, ColorToken};
 use crate::domain::*;
+use crate::i18n::{t, Msg};
+use crate::tr;
 
 /// Semantic icon names; the GUI maps them to its icon set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -58,7 +60,7 @@ pub struct CallPresentationInput {
     pub muted: bool,
     pub sip_status: i32,
     pub reason: String,
-    /// True once the call reached ACTIVE (distinguishes "Missed call" from a normal end).
+    /// True once the call reached ACTIVE (distinguishes t(Msg::MissedCall) from a normal end).
     pub was_connected: bool,
     /// Our blind transfer succeeded: the call ended because it was handed over.
     pub transferred: bool,
@@ -100,46 +102,46 @@ pub fn call_presentation(i: &CallPresentationInput) -> StatePresentation {
         StatePresentation::new(c, i, t, d)
     }
     match i.state {
-        CallState::Idle => sp(color::STATE_ENDED, Static(Icon::Phone), "Idle", None),
-        CallState::Dialing => sp(color::STATE_WARN, Spinner, "Calling\u{2026}", None),
-        CallState::Ringing => sp(color::STATE_WARN, Ringing(Icon::PhoneFilled), "Ringing\u{2026}", None),
-        CallState::Incoming => sp(color::STATE_INCOMING, Ringing(Icon::PhoneIncoming), "Incoming call", None),
-        CallState::Connecting => sp(color::STATE_WARN, Spinner, "Connecting\u{2026}", None),
+        CallState::Idle => sp(color::STATE_ENDED, Static(Icon::Phone), t(Msg::CallIdle), None),
+        CallState::Dialing => sp(color::STATE_WARN, Spinner, t(Msg::CallCalling), None),
+        CallState::Ringing => sp(color::STATE_WARN, Ringing(Icon::PhoneFilled), t(Msg::CallRinging), None),
+        CallState::Incoming => sp(color::STATE_INCOMING, Ringing(Icon::PhoneIncoming), t(Msg::IncomingCall), None),
+        CallState::Connecting => sp(color::STATE_WARN, Spinner, t(Msg::CallConnecting), None),
         CallState::Active => match i.media {
-            MediaState::LocalHold => sp(color::STATE_WARN, Static(Icon::Pause), "On hold", None),
-            MediaState::RemoteHold => sp(color::STATE_WARN, Static(Icon::Pause), "Held by remote", None),
+            MediaState::LocalHold => sp(color::STATE_WARN, Static(Icon::Pause), t(Msg::CallOnHold), None),
+            MediaState::RemoteHold => sp(color::STATE_WARN, Static(Icon::Pause), t(Msg::CallHeldByRemote), None),
             MediaState::Error => {
                 let r = super::text::sanitize(&i.reason, 120);
                 let d = (!r.is_empty()).then_some(r);
-                sp(color::STATE_ERROR, Static(Icon::WarningFilled), "No audio", d)
+                sp(color::STATE_ERROR, Static(Icon::WarningFilled), t(Msg::CallNoAudio), d)
             }
-            _ if i.muted => sp(color::STATE_WARN, Static(Icon::MicOff), "Muted", None),
-            _ => sp(color::STATE_OK, Static(Icon::PhoneFilled), "Connected", None),
+            _ if i.muted => sp(color::STATE_WARN, Static(Icon::MicOff), t(Msg::CallMuted), None),
+            _ => sp(color::STATE_OK, Static(Icon::PhoneFilled), t(Msg::CallConnected), None),
         },
         CallState::Ended => {
             if i.transferred {
-                return sp(color::STATE_ENDED, Static(Icon::PhoneForwarded), "Transferred", None);
+                return sp(color::STATE_ENDED, Static(Icon::PhoneForwarded), t(Msg::CallTransferred), None);
             }
             if !i.was_connected && i.direction == CallDirection::Incoming {
-                return sp(color::STATE_ERROR, Static(Icon::PhoneIncoming), "Missed call", None);
+                return sp(color::STATE_ERROR, Static(Icon::PhoneIncoming), t(Msg::MissedCall), None);
             }
             if CallEndReason::is_connection_lost(i.sip_status, &i.reason) {
-                return sp(color::STATE_ERROR, Static(Icon::WifiWarning), "Call ended \u{2014} connection lost", None);
+                return sp(color::STATE_ERROR, Static(Icon::WifiWarning), t(Msg::CallEndedConnectionLost), None);
             }
             match i.sip_status {
-                486 => sp(color::STATE_ENDED, Static(Icon::PhoneDownFilled), "Busy", None),
-                600 | 603 => sp(color::STATE_ENDED, Static(Icon::PhoneDownFilled), "Declined", None),
+                486 => sp(color::STATE_ENDED, Static(Icon::PhoneDownFilled), t(Msg::CallBusy), None),
+                600 | 603 => sp(color::STATE_ENDED, Static(Icon::PhoneDownFilled), t(Msg::CallDeclined), None),
                 // request terminated: the caller cancelled, a normal end
-                487 => sp(color::STATE_ENDED, Static(Icon::PhoneDownFilled), "Call ended", None),
+                487 => sp(color::STATE_ENDED, Static(Icon::PhoneDownFilled), t(Msg::CallEnded), None),
                 s if s >= 400 => {
                     let reason = super::text::sanitize(&i.reason, 80); // remote text: untrusted
-                    let t = format!("Failed: {s}{}", if reason.is_empty() { String::new() } else { format!(" {reason}") });
+                    let t = if reason.is_empty() { tr!(Msg::CallFailedStatus, status = s) } else { tr!(Msg::CallFailedStatusReason, status = s, reason = reason) };
                     sp(color::STATE_ERROR, Static(Icon::WarningFilled), t, None)
                 }
-                _ => sp(color::STATE_ENDED, Static(Icon::PhoneDownFilled), "Call ended", None),
+                _ => sp(color::STATE_ENDED, Static(Icon::PhoneDownFilled), t(Msg::CallEnded), None),
             }
         }
-        CallState::Unknown(_) => sp(color::STATE_ENDED, Static(Icon::QuestionCircle), "Unknown", None),
+        CallState::Unknown(_) => sp(color::STATE_ENDED, Static(Icon::QuestionCircle), t(Msg::Unknown), None),
     }
 }
 

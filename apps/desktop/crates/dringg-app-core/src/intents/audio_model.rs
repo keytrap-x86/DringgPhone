@@ -4,6 +4,7 @@
 //! `AudioDeviceModel.swift`.
 
 use super::Store;
+use crate::i18n::Msg;
 use crate::domain::*;
 use crate::presentation::audio::{notices, resolve, AudioChoice, AudioDeviceKey, AudioPreference};
 use crate::state::AppState;
@@ -88,14 +89,14 @@ impl AudioDeviceModel {
     }
 
     fn read_snapshot(store: &Store) -> IntentResult3 {
-        store.perform_result("Read audio devices", |c| Ok((c.audio_devices()?, c.selected_audio_devices()?)))
+        store.perform_result(Msg::ActionReadAudioDevices, |c| Ok((c.audio_devices()?, c.selected_audio_devices()?)))
     }
 
     /// Re-reads the device list (after asking the core to re-enumerate when `refresh_core`), re-applies the saved
     /// preference, publishes the result.
     pub fn reload(&mut self, store: &Store, refresh_core: bool) {
         if refresh_core {
-            let _ = store.perform_result("Refresh audio devices", |c| c.refresh_audio_devices()); // best effort
+            let _ = store.perform_result(Msg::ActionRefreshAudioDevices, |c| c.refresh_audio_devices()); // best effort
         }
         let Ok((devices, (cap, play))) = Self::read_snapshot(store) else { return };
         let (mut devices, mut cap, mut play) = (devices, cap, play);
@@ -103,7 +104,7 @@ impl AudioDeviceModel {
         let plan = resolve(&self.preference, &devices);
         if plan.capture != cap || plan.playback != play {
             let (c, p) = (plan.capture, plan.playback);
-            match store.perform_result("Apply audio devices", |e| e.set_audio_devices(c, p)) {
+            match store.perform_result(Msg::ActionApplyAudioDevices, |e| e.set_audio_devices(c, p)) {
                 Ok(()) => {
                     if let Ok((d, (c2, p2))) = Self::read_snapshot(store) {
                         devices = d;
@@ -134,7 +135,7 @@ impl AudioDeviceModel {
         self.error = None;
         let plan = resolve(&p, &self.devices);
         let (cap, play) = (plan.capture, plan.playback);
-        match store.perform_result("Select audio device", |e| e.set_audio_devices(cap, play)) {
+        match store.perform_result(Msg::ActionSelectAudioDevice, |e| e.set_audio_devices(cap, play)) {
             Ok(()) => {
                 p.save(store.cfg.prefs.as_ref(), &store.cfg.identity);
                 self.preference = p;

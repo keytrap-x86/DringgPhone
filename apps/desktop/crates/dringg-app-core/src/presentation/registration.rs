@@ -5,12 +5,14 @@
 use super::state_view::{Icon, StateIcon, StatePresentation};
 use crate::design::color;
 use crate::domain::RegistrationState;
+use crate::i18n::{t, Msg};
+use crate::tr;
 use crate::platform::NetworkStatus;
 
 pub fn registration_presentation(state: RegistrationState, sip_status: i32, reason: &str, network: NetworkStatus) -> StatePresentation {
     // No usable network: a bare "Failed" or a stale "Registered" would mislead. `Unregistered` (user turned it off) stays.
     if network == NetworkStatus::Offline && state != RegistrationState::Unregistered {
-        return StatePresentation::new(color::STATE_WARN, StateIcon::Static(Icon::WifiOff), "No network", Some("No network connection".into()));
+        return StatePresentation::new(color::STATE_WARN, StateIcon::Static(Icon::WifiOff), t(Msg::NoNetwork), Some(t(Msg::NoNetworkConnection)));
     }
     let reason = &super::text::sanitize(reason, 120); // remote text: untrusted
     let detail = if sip_status > 0 {
@@ -21,14 +23,14 @@ pub fn registration_presentation(state: RegistrationState, sip_status: i32, reas
         Some(reason.to_string())
     };
     match state {
-        RegistrationState::Registered => StatePresentation::new(color::STATE_OK, StateIcon::Static(Icon::CheckCircleFilled), "Registered", detail),
-        RegistrationState::InProgress => StatePresentation::new(color::STATE_WARN, StateIcon::Spinner, "Registering\u{2026}", detail),
+        RegistrationState::Registered => StatePresentation::new(color::STATE_OK, StateIcon::Static(Icon::CheckCircleFilled), t(Msg::Registered), detail),
+        RegistrationState::InProgress => StatePresentation::new(color::STATE_WARN, StateIcon::Spinner, t(Msg::Registering), detail),
         RegistrationState::Failed => {
-            let t = if sip_status > 0 { format!("Failed: {sip_status}") } else { "Failed".to_string() };
-            StatePresentation::new(color::STATE_ERROR, StateIcon::Static(Icon::WarningFilled), t, detail)
+            let text = if sip_status > 0 { tr!(Msg::CallFailedStatus, status = sip_status) } else { t(Msg::Failed) };
+            StatePresentation::new(color::STATE_ERROR, StateIcon::Static(Icon::WarningFilled), text, detail)
         }
-        RegistrationState::Unregistered => StatePresentation::new(color::STATE_ENDED, StateIcon::Static(Icon::PhoneDownFilled), "Not registered", detail),
-        RegistrationState::Unknown(_) => StatePresentation::new(color::STATE_ENDED, StateIcon::Static(Icon::QuestionCircle), "Unknown", detail),
+        RegistrationState::Unregistered => StatePresentation::new(color::STATE_ENDED, StateIcon::Static(Icon::PhoneDownFilled), t(Msg::NotRegistered), detail),
+        RegistrationState::Unknown(_) => StatePresentation::new(color::STATE_ENDED, StateIcon::Static(Icon::QuestionCircle), t(Msg::Unknown), detail),
     }
 }
 
@@ -67,8 +69,12 @@ pub struct RegistrationNotice {
 }
 
 impl RegistrationNotice {
-    pub const OFFLINE_TEXT: &'static str = "No network connection";
-    pub const REJECTED_TEXT: &'static str = "Sign-in rejected \u{2014} check the username and password";
+    pub fn offline_text() -> String {
+        t(Msg::NoNetworkConnection)
+    }
+    pub fn rejected_text() -> String {
+        t(Msg::SignInRejected)
+    }
 
     pub fn is_auth_rejection(sip_status: i32) -> bool {
         matches!(sip_status, 401 | 403 | 407)
@@ -80,7 +86,7 @@ impl RegistrationNotice {
         if network == NetworkStatus::Offline {
             return (state != RegistrationState::Unregistered).then(|| RegistrationNotice {
                 kind: NoticeKind::Offline,
-                text: Self::OFFLINE_TEXT.into(),
+                text: Self::offline_text(),
                 actions: vec![],
             });
         }
@@ -90,7 +96,7 @@ impl RegistrationNotice {
         if Self::is_auth_rejection(sip_status) {
             return Some(RegistrationNotice {
                 kind: NoticeKind::Rejected,
-                text: Self::REJECTED_TEXT.into(),
+                text: Self::rejected_text(),
                 actions: vec![NoticeAction::Edit, NoticeAction::TryAgain],
             });
         }
@@ -98,13 +104,13 @@ impl RegistrationNotice {
         let what = if sip_status > 0 {
             format!("SIP {sip_status}{}", if r.is_empty() { String::new() } else { format!(" {r}") })
         } else if r.is_empty() {
-            "Could not reach the server".to_string()
+            t(Msg::CouldNotReachServer)
         } else {
             let mut cs = r.chars();
             let first: String = cs.next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
             format!("{first}{}", cs.as_str())
         };
-        Some(RegistrationNotice { kind: NoticeKind::WillRetry, text: format!("{what} \u{2014} will retry automatically"), actions: vec![] })
+        Some(RegistrationNotice { kind: NoticeKind::WillRetry, text: tr!(Msg::WillRetryAutomatically, what = what), actions: vec![] })
     }
 }
 
@@ -144,7 +150,7 @@ mod tests {
         for st in [401, 403, 407] {
             let n = RegistrationNotice::make(Failed, st, "Forbidden", NetworkStatus::Online).unwrap();
             assert_eq!(n.kind, NoticeKind::Rejected);
-            assert_eq!(n.text, RegistrationNotice::REJECTED_TEXT);
+            assert_eq!(n.text, "Sign-in rejected \u{2014} check the username and password");
             assert!(!n.text.contains("retry"));
             assert_eq!(n.actions, vec![NoticeAction::Edit, NoticeAction::TryAgain]);
         }

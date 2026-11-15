@@ -13,6 +13,7 @@ use crate::main_window::MainWindow;
 use crate::settings::SettingsWindow;
 use dringg_app_core::design::size;
 use dringg_app_core::domain::Uuid;
+use dringg_app_core::i18n::{t, Msg};
 use dringg_app_core::intents::Store;
 use dringg_app_core::platform::{AppIdentity, IdGenerator, Preferences};
 use dringg_app_core::presentation::settings::{AppPreferences, AppTab, SettingsModel, SettingsPane};
@@ -231,7 +232,7 @@ fn show_settings_window(pane: SettingsPane, edit: Option<Uuid>, cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::centered(gpui_kit::size(px(460.), px(600.)), cx)),
         window_min_size: Some(gpui_kit::size(px(380.), px(420.))),
-        titlebar: Some(TitlebarOptions { title: Some("Dringg Phone Settings".into()), ..Default::default() }),
+        titlebar: Some(TitlebarOptions { title: Some(t(Msg::SettingsWindowTitle).into()), ..Default::default() }),
         ..Default::default()
     };
     match gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| SettingsWindow::new(pane, edit, window, cx))) {

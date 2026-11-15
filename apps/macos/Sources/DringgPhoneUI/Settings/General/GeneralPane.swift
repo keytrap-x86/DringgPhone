@@ -12,30 +12,30 @@ struct GeneralPane: View {
 
     var body: some View {
         Form {
-            Section("Appearance") {
-                Picker("Theme", selection: $preferences.appearance) {
+            Section(L("Appearance")) {
+                Picker(L("Theme"), selection: $preferences.appearance) {
                     ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .accessibilityLabel("Theme")
+                .accessibilityLabel(L("Theme"))
             }
-            Section("Menu bar") {
-                Toggle("Show menu-bar item", isOn: $preferences.showMenuBarItem)
-                Toggle("Keep running in the menu bar when the window is closed", isOn: $preferences.keepRunningInMenuBar)
+            Section(L("Menu bar")) {
+                Toggle(L("Show menu-bar item"), isOn: $preferences.showMenuBarItem)
+                Toggle(L("Keep running in the menu bar when the window is closed"), isOn: $preferences.keepRunningInMenuBar)
             }
-            Section("Data") {
-                LabeledContent("Database") { Text(Self.databaseStatus(store.persistence)).foregroundStyle(.secondary) }
+            Section(L("Data")) {
+                LabeledContent(L("Database")) { Text(Self.databaseStatus(store.persistence)).foregroundStyle(.secondary) }
                 ForEach(store.storageIssues) { issue in storageIssueView(issue) }
             }
-            Section("Notifications") {
-                LabeledContent("Status") {
+            Section(L("Notifications")) {
+                LabeledContent(L("Status")) {
                     Text(notificationStatus).foregroundStyle(.secondary)
                 }
                 if notifier?.notificationsOff == true {
-                    Text("Notifications are off for Dringg Phone. Incoming calls still show in the window. Turn them on in System Settings > Notifications.")
+                    Text(L("Notifications are off for Dringg Phone. Incoming calls still show in the window. Turn them on in System Settings > Notifications."))
                         .dgText(.caption).foregroundStyle(.secondary)
-                    Button("Open System Settings\u{2026}") { NSWorkspace.shared.open(Self.notificationSettingsURL) }
-                        .accessibilityLabel("Open notification settings in System Settings")
+                    Button(L("Open System Settings\u{2026}")) { NSWorkspace.shared.open(Self.notificationSettingsURL) }
+                        .accessibilityLabel(L("Open notification settings in System Settings"))
                 }
             }
         }
@@ -48,10 +48,10 @@ struct GeneralPane: View {
     /// Saved accounts and call history live in the core database; this says whether it is in use.
     static func databaseStatus(_ p: PersistenceStatus) -> String {
         switch p {
-        case .unknown: "Starting\u{2026}"
-        case .disabled: "Off (not configured)"
-        case .enabled: "On"
-        case .unavailable: "Could not be opened"
+        case .unknown: L("Starting\u{2026}")
+        case .disabled: L("Off (not configured)")
+        case .enabled: L("On")
+        case .unavailable: L("Could not be opened")
         }
     }
 
@@ -61,8 +61,8 @@ struct GeneralPane: View {
             Text(issue.detail).dgText(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let path = issue.path {
                 Text(path).dgText(.caption).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(2).truncationMode(.middle)
-                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
-                    .accessibilityLabel("Reveal \(URL(fileURLWithPath: path).lastPathComponent) in Finder")
+                Button(L("Reveal in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                    .accessibilityLabel(L("Reveal \(URL(fileURLWithPath: path).lastPathComponent) in Finder"))
             }
         }
         .accessibilityElement(children: .contain)
@@ -70,10 +70,10 @@ struct GeneralPane: View {
 
     private var notificationStatus: String {
         switch notifier?.authorization {
-        case .authorized: "On"
-        case .denied: "Off"
-        case .notDetermined: "Not asked yet"
-        case .unavailable, nil: "Not available"
+        case .authorized: L("On")
+        case .denied: L("Off")
+        case .notDetermined: L("Not asked yet")
+        case .unavailable, nil: L("Not available")
         }
     }
 }

@@ -11,6 +11,8 @@ use gpui_kit::component::Sizable as _;
 use crate::theme::tokens;
 use crate::widgets::{self, caption, choice_group, probed, text, Choice, IconName};
 use dringg_app_core::design::{color, space, typography};
+use dringg_app_core::i18n::{t, Msg};
+use dringg_app_core::tr;
 use dringg_app_core::domain::{PresentableError, Uuid};
 use dringg_app_core::intents::{DialPadModel, PadMode};
 use dringg_app_core::presentation::dial;
@@ -63,7 +65,7 @@ impl EventEmitter<DialEvent> for DialView {}
 impl DialView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let model = cx.global::<app::DringgApp>().model.clone();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Number or SIP address"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t(Msg::NumberOrSipAddress)));
         let subs = vec![
             cx.observe(&model, |_, _, cx| cx.notify()),
             cx.subscribe_in(&input, window, |this: &mut Self, _, e: &InputEvent, window, cx| match e {
@@ -229,9 +231,9 @@ impl DialView {
 
     fn empty_state(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let add = Button::new("add-account")
-            .label("Add account\u{2026}")
+            .label(t(Msg::AddAccountEllipsis))
             .primary()
-            .accessibility_label("Add account")
+            .accessibility_label(t(Msg::AddAccount))
             .on_click(|_, _, cx| app::add_account(cx));
         div()
             .id("dial-empty")
@@ -242,14 +244,14 @@ impl DialView {
             .gap(px(space::S2))
             .p(px(space::S6))
             .size_full()
-            .child(text(typography::TITLE, "No accounts"))
-            .child(caption("Add a SIP account to place and receive calls.", cx))
+            .child(text(typography::TITLE, t(Msg::NoAccounts)))
+            .child(caption(t(Msg::AddSipAccountHint), cx))
             .child(probed("add-account", add, window, cx))
             .into_any_element()
     }
 
     fn pad(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let mut grid = div().id("dial-pad").role(Role::Group).aria_label("Dial pad").flex().flex_col().items_center().gap(px(space::S3));
+        let mut grid = div().id("dial-pad").role(Role::Group).aria_label(t(Msg::DialPad)).flex().flex_col().items_center().gap(px(space::S3));
         let hover = crate::theme::mix_tokens(color::SURFACE_SUNKEN, color::ACCENT, 0.16, cx);
         let pressed = crate::theme::mix_tokens(color::SURFACE_SUNKEN, color::ACCENT, 0.38, cx);
         for row in dial::KEYS.chunks(3) {
@@ -319,21 +321,21 @@ impl Render for DialView {
                 .map(|(i, (id, t))| Choice { id: format!("call-from-{i}").into(), title: t.clone().into(), selected: effective.as_ref().map(|e| e.0) == Some(*id), enabled: true })
                 .collect();
             let view = cx.entity().downgrade();
-            col = col.child(widgets::section_title("Call from", cx)).child(choice_group("call-from", "Call from account", choices, window, cx, move |i, window, cx| {
+            col = col.child(widgets::section_title(t(Msg::CallFrom), cx)).child(choice_group("call-from", t(Msg::CallFromAccount), choices, window, cx, move |i, window, cx| {
                 if let (Some(v), Some(id)) = (view.upgrade(), ids.get(i).copied()) {
                     v.update(cx, |d, cx| d.select_profile(id, window, cx));
                 }
             }));
         } else if let Some((_, t)) = &effective {
-            col = col.child(caption(format!("Calling from {t}"), cx));
+            col = col.child(caption(tr!(Msg::CallingFrom, account = t), cx));
         }
 
-        let field = Input::new(&self.input).id("dial-field").aria_label("Number or SIP address").appearance(false).bordered(false).with_size(gpui_kit::component::Size::Large);
+        let field = Input::new(&self.input).id("dial-field").aria_label(t(Msg::NumberOrSipAddress)).appearance(false).bordered(false).with_size(gpui_kit::component::Size::Large);
         let back = Button::new("dial-backspace")
             .icon(IconName::Delete)
             .ghost()
             .rounded(px(dringg_app_core::design::radius::PILL))
-            .accessibility_label("Delete last character")
+            .accessibility_label(t(Msg::DeleteLastCharacter))
             .on_click(cx.listener(|this, _, window, cx| this.backspace(window, cx)));
         col = col.child(
             div()
@@ -356,21 +358,21 @@ impl Render for DialView {
             let mode = self.snap.pad_mode.unwrap_or(PadMode::Tones);
             let view = cx.entity().downgrade();
             let choices = vec![
-                Choice { id: "pad-tones".into(), title: "Send tones".into(), selected: mode == PadMode::Tones, enabled: true },
-                Choice { id: "pad-dial".into(), title: "Dial a new call".into(), selected: mode == PadMode::Dial, enabled: true },
+                Choice { id: "pad-tones".into(), title: t(Msg::SendTones).into(), selected: mode == PadMode::Tones, enabled: true },
+                Choice { id: "pad-dial".into(), title: t(Msg::DialNewCall).into(), selected: mode == PadMode::Dial, enabled: true },
             ];
-            col = col.child(choice_group("pad-mode", "What the pad keys do", choices, window, cx, move |i, window, cx| {
+            col = col.child(choice_group("pad-mode", t(Msg::PadKeysDo), choices, window, cx, move |i, window, cx| {
                 if let Some(v) = view.upgrade() {
                     v.update(cx, |d, cx| d.set_pad_mode(if i == 0 { PadMode::Tones } else { PadMode::Dial }, window, cx));
                 }
             }));
             if mode == PadMode::Tones {
-                let t = if self.snap.sent_tones.is_empty() {
-                    "Keys are sent as tones to the call on the speaker".to_string()
+                let status = if self.snap.sent_tones.is_empty() {
+                    t(Msg::KeysSentAsTones)
                 } else {
-                    format!("Keys are sent as tones to the call on the speaker: {}", self.snap.sent_tones)
+                    tr!(Msg::KeysSentAsTonesList, tones = self.snap.sent_tones)
                 };
-                col = col.child(widgets::status_line("dtmf-status", t.clone(), caption(t, cx)));
+                col = col.child(widgets::status_line("dtmf-status", status.clone(), caption(status, cx)));
             }
         }
 
@@ -381,14 +383,14 @@ impl Render for DialView {
                 "dial-error",
                 color::STATE_ERROR,
                 IconName::TriangleAlert,
-                format!("{}: {}", e.title, dringg_app_core::presentation::text::sanitize(&e.detail, 300)),
+                tr!(Msg::ErrorLine, title = e.title, detail = dringg_app_core::presentation::text::sanitize(&e.detail, 300)),
                 Role::Alert,
                 cx,
             ));
         }
         let reason = self.disabled_reason(cx);
         let call = Button::new("call")
-            .label("Call")
+            .label(t(Msg::Call))
             .icon(IconName::Phone)
             .success()
             .with_size(gpui_kit::component::Size::Large)
@@ -396,7 +398,7 @@ impl Render for DialView {
             .h(px(56.))
             .w(px(dringg_app_core::design::size::DIAL_KEY * 3.0 + space::S6 * 2.0))
             .disabled(reason.is_some())
-            .accessibility_label("Call")
+            .accessibility_label(t(Msg::Call))
             .on_click(cx.listener(|this, _, window, cx| this.call(window, cx)));
         col = col.child(div().flex().flex_row().justify_center().pt(px(space::S2)).child(probed("call", call, window, cx)));
         if let Some(r) = reason {

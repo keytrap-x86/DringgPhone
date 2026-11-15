@@ -6,6 +6,8 @@
 //! which also coalesces concurrent reload requests; `needs_reload` tells it when to call `reload`.
 
 use super::Store;
+use crate::i18n::{t, Msg};
+use crate::tr;
 use crate::domain::*;
 use crate::presentation::dial;
 use crate::presentation::history_row::{HistoryRowPresentation, TimeContext};
@@ -57,13 +59,9 @@ impl HistoryModel {
     pub fn unavailable_reason(store: &Store) -> Option<String> {
         match store.meta().persistence {
             PersistenceStatus::Enabled { .. } => None,
-            PersistenceStatus::Unknown => Some("The phone engine has not started yet.".into()),
-            PersistenceStatus::Disabled => Some("Call history is not recorded because no database is configured.".into()),
-            PersistenceStatus::Unavailable { path, reason } => Some(format!(
-                "Call history is off because the database could not be opened ({}): {}",
-                sanitize_default(&path),
-                sanitize_default(&reason)
-            )),
+            PersistenceStatus::Unknown => Some(t(Msg::HistoryEngineNotStarted)),
+            PersistenceStatus::Disabled => Some(t(Msg::HistoryNoDatabase)),
+            PersistenceStatus::Unavailable { path, reason } => Some(tr!(Msg::HistoryDatabaseUnavailable, path = sanitize_default(&path), reason = sanitize_default(&reason))),
         }
     }
 
@@ -81,7 +79,7 @@ impl HistoryModel {
             return;
         }
         let limit = self.entries.len().max(PAGE_SIZE);
-        let r = store.perform_result("Load call history", |e| Ok((e.history(0, limit)?, e.history_count()?)));
+        let r = store.perform_result(Msg::ActionLoadHistory, |e| Ok((e.history(0, limit)?, e.history_count()?)));
         match r {
             Ok((page, count)) => {
                 self.entries = page;
@@ -109,7 +107,7 @@ impl HistoryModel {
             return;
         }
         let offset = self.entries.len();
-        match store.perform_result("Load call history", |e| e.history(offset, PAGE_SIZE)) {
+        match store.perform_result(Msg::ActionLoadHistory, |e| e.history(offset, PAGE_SIZE)) {
             Ok(page) => {
                 let known: std::collections::HashSet<i64> = self.entries.iter().map(|e| e.id).collect();
                 let fresh: Vec<HistoryEntry> = page.iter().filter(|e| !known.contains(&e.id)).cloned().collect();
@@ -126,7 +124,7 @@ impl HistoryModel {
 
     /// Deletes one row in the core. The list is re-read (the core also emits `HistoryChanged`).
     pub fn delete(&mut self, store: &Store, id: i64) {
-        match store.perform_result("Delete call history entry", |e| e.delete_history_entry(id)) {
+        match store.perform_result(Msg::ActionDeleteHistoryEntry, |e| e.delete_history_entry(id)) {
             Ok(()) => {}
             Err(e) if e.code == Some(ErrorKind::NotFound) => {} // already gone
             Err(e) => self.error = Some(e),
@@ -135,7 +133,7 @@ impl HistoryModel {
     }
 
     pub fn clear(&mut self, store: &Store) {
-        if let Err(e) = store.perform_result("Clear call history", |e| e.clear_history()) {
+        if let Err(e) = store.perform_result(Msg::ActionClearHistory, |e| e.clear_history()) {
             self.error = Some(e);
         }
         self.reload(store);
@@ -151,7 +149,7 @@ impl HistoryModel {
     /// in `error`.
     pub fn call_back(&mut self, store: &Store, e: &HistoryEntry) -> Option<CallId> {
         if let Some(reason) = self.call_back_disabled_reason(store, e) {
-            self.error = Some(PresentableError::new("Call back failed", reason));
+            self.error = Some(PresentableError::new(PresentableError::failed_title(Msg::ActionCallBack), reason));
             return None;
         }
         let s = store.state();
@@ -191,10 +189,10 @@ pub fn account_for_call_back<'a>(
                 return Ok(ok);
             }
             return Err(PresentableError::new(
-                "Call back failed",
-                format!("The account \u{201C}{}\u{201D} is not registered.", sanitize_default(&own.settings.title())),
+                PresentableError::failed_title(Msg::ActionCallBack),
+                tr!(Msg::AccountNotRegistered, account = sanitize_default(&own.settings.title())),
             ));
         }
     }
-    dialable.first().copied().ok_or_else(|| PresentableError::new("Call back failed", "No account is registered."))
+    dialable.first().copied().ok_or_else(|| PresentableError::new(PresentableError::failed_title(Msg::ActionCallBack), t(Msg::NoAccountRegistered)))
 }

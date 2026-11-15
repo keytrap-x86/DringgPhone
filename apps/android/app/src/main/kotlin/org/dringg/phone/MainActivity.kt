@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        syncLanguage(this)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         container.start()

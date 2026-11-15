@@ -1,5 +1,8 @@
 package org.dringg.phone.ui
 
+import androidx.compose.ui.res.stringResource
+import org.dringg.phone.R
+import androidx.compose.ui.res.pluralStringResource
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -83,18 +86,15 @@ fun rememberMicrophoneGate(vm: AppViewModel): MicrophoneGate {
     if (rationale) {
         AlertDialog(
             onDismissRequest = { rationale = false; pending?.invoke(); pending = null },
-            title = { Text("Microphone for calls") },
+            title = { Text(stringResource(R.string.mic_rationale_title)) },
             text = {
-                Text(
-                    "Dringg Phone needs the microphone so the other party can hear you. It is used only during calls. " +
-                        "Android asks you next.",
-                )
+                Text(stringResource(R.string.mic_rationale_body))
             },
             confirmButton = {
-                TextButton(onClick = { rationale = false; launcher.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Continue") }
+                TextButton(onClick = { rationale = false; launcher.launch(Manifest.permission.RECORD_AUDIO) }) { Text(stringResource(R.string.action_continue)) }
             },
             dismissButton = {
-                TextButton(onClick = { rationale = false; pending?.invoke(); pending = null }) { Text("Not now") }
+                TextButton(onClick = { rationale = false; pending?.invoke(); pending = null }) { Text(stringResource(R.string.action_not_now)) }
             },
         )
     }
@@ -227,13 +227,18 @@ private fun BottomNavigation(selected: Tab, missed: Int, callsTitle: String, onS
                 Tab.History -> DringgIcons.History
                 Tab.Settings -> DringgIcons.Settings
             }
-            val label = if (t == Tab.Calls) callsTitle else t.title
-            val description = if (t == Tab.Calls && missed > 0) "$label, $missed missed" else label
+            val label = when (t) {
+                Tab.Keypad -> stringResource(R.string.tab_keypad)
+                Tab.Calls -> callsTitle
+                Tab.History -> stringResource(R.string.tab_history)
+                Tab.Settings -> stringResource(R.string.tab_settings)
+            }
+            val description = if (t == Tab.Calls && missed > 0) pluralStringResource(R.plurals.tab_calls_missed, missed, label, missed) else label
             NavigationBarItem(
                 selected = t == selected,
                 onClick = { onSelect(t) },
                 icon = {
-                    if (t == Tab.Calls && missed > 0) BadgedBox(badge = { Badge { Text(if (missed > 99) "99+" else missed.toString()) } }) { Icon(icon, null) }
+                    if (t == Tab.Calls && missed > 0) BadgedBox(badge = { Badge { Text(if (missed > 99) stringResource(R.string.badge_overflow) else missed.toString()) } }) { Icon(icon, null) }
                     else Icon(icon, null)
                 },
                 label = { Text(label, maxLines = 1) },

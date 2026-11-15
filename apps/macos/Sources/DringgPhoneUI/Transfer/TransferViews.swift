@@ -11,16 +11,16 @@ struct TransferSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DGSpace.s3) {
-            Text("Transfer call").dgText(.heading)
-            Text("Transfer \(model.remoteName) to another number or SIP address. You are disconnected once it goes through.")
+            Text(L("Transfer call")).dgText(.heading)
+            Text(L("Transfer \(model.remoteName) to another number or SIP address. You are disconnected once it goes through."))
                 .dgText(.body).foregroundStyle(Color.dg.textSecondary)
-            TextField("Number or SIP address", text: $model.destination)
+            TextField(L("Number or SIP address"), text: $model.destination)
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
                 .disableAutocorrection(true)
                 .onSubmit { submit() }
                 .onChange(of: model.destination) { old, new in model.destinationChanged(old: old, new: new) }
-                .accessibilityLabel("Transfer destination")
+                .accessibilityLabel(L("Transfer destination"))
             if let e = model.error {
                 HStack(alignment: .top, spacing: DGSpace.s2) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.dg.stateError)
@@ -34,8 +34,8 @@ struct TransferSheet: View {
                     Text(reason).dgText(.caption).foregroundStyle(Color.dg.textSecondary).lineLimit(2)
                 }
                 Spacer(minLength: DGSpace.s2)
-                Button("Cancel", action: close).buttonStyle(.dg(.secondary)).keyboardShortcut(.cancelAction)
-                Button(model.submitting ? "Transferring\u{2026}" : "Transfer") { submit() }
+                Button(L("Cancel"), action: close).buttonStyle(.dg(.secondary)).keyboardShortcut(.cancelAction)
+                Button(model.submitting ? L("Transferring\u{2026}") : L("Transfer")) { submit() }
                     .buttonStyle(.dg(.primary)).keyboardShortcut(.defaultAction)
                     .disabled(model.disabledReason != nil)
             }
@@ -75,7 +75,7 @@ struct TransferStatusLine: View {
             }
             Spacer(minLength: 0)
             if transfer.isDismissible {
-                Button("Dismiss", action: dismiss).buttonStyle(.dg(.tertiary)).accessibilityLabel("Dismiss transfer message")
+                Button(L("Dismiss"), action: dismiss).buttonStyle(.dg(.tertiary)).accessibilityLabel(L("Dismiss transfer message"))
             }
         }
         .accessibilityElement(children: .combine)

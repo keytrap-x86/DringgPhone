@@ -44,7 +44,7 @@ final class DiagnosticsViewController: UIViewController {
     init(env: AppEnvironment) {
         self.env = env
         super.init(nibName: nil, bundle: nil)
-        title = "Diagnostics"
+        title = L("Diagnostics")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -53,13 +53,13 @@ final class DiagnosticsViewController: UIViewController {
         view.backgroundColor = .dg(DGColor.bg)
         navigationItem.largeTitleDisplayMode = .never
         let share = UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.up"), primaryAction: UIAction { [weak self] _ in self?.share() })
-        share.accessibilityLabel = "Share diagnostics"
+        share.accessibilityLabel = L("Share diagnostics")
         let copy = UIBarButtonItem(image: UIImage(systemName: "doc.on.doc"), primaryAction: UIAction { [weak self] _ in self?.copyReport() })
-        copy.accessibilityLabel = "Copy diagnostics"
+        copy.accessibilityLabel = L("Copy diagnostics")
         navigationItem.rightBarButtonItems = [share, copy]
 
         levelControl.selectedSegmentIndex = DiagnosticsLogLevel.allCases.firstIndex(of: DiagnosticsLogLevel.stored(.standard)) ?? 0
-        levelControl.accessibilityLabel = "Engine log level from the next launch"
+        levelControl.accessibilityLabel = L("Engine log level from the next launch")
         levelControl.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             DiagnosticsLogLevel.store(DiagnosticsLogLevel.allCases[levelControl.selectedSegmentIndex], .standard)
@@ -76,13 +76,13 @@ final class DiagnosticsViewController: UIViewController {
         logView.textColor = .dg(DGColor.text)
         logView.layer.cornerRadius = DGRadius.lg
         logView.textContainerInset = UIEdgeInsets(top: 8, left: 6, bottom: 8, right: 6)
-        logView.accessibilityLabel = "Engine log"
+        logView.accessibilityLabel = L("Engine log")
 
         let logNote = UILabel.dg(.caption, color: DGColor.textSecondary)
-        logNote.text = "Kept in memory only (last 1000 lines). Passwords are never logged, but the log shows server and local network addresses: share it only with people you trust."
-        let top = UIStackView(arrangedSubviews: [heading("Engine log level"), levelControl, levelNote,
-                                                 heading("Network"), networkLabel, heading("Accounts"), accountsLabel,
-                                                 heading("Push"), pushLabel, heading("Engine log"), logNote])
+        logNote.text = L("Kept in memory only (last 1000 lines). Passwords are never logged, but the log shows server and local network addresses: share it only with people you trust.")
+        let top = UIStackView(arrangedSubviews: [heading(L("Engine log level")), levelControl, levelNote,
+                                                 heading(L("Network")), networkLabel, heading(L("Accounts")), accountsLabel,
+                                                 heading(L("Push")), pushLabel, heading(L("Engine log")), logNote])
         top.axis = .vertical
         top.spacing = DGSpace.s2
         for h in [2, 4, 6, 8] { top.setCustomSpacing(DGSpace.s4, after: top.arrangedSubviews[h]) }
@@ -122,15 +122,15 @@ final class DiagnosticsViewController: UIViewController {
 
     private func renderLevelNote() {
         let next = DiagnosticsLogLevel.allCases[levelControl.selectedSegmentIndex]
-        var t = "This launch: \(env.launchLogLevel.title). The level applies from the next launch of Dringg Phone."
-        if next == .trace { t += " Trace is very verbose and temporary: it is used for one launch, then the level returns to Info." }
+        var t = L("This launch: \(env.launchLogLevel.title). The level applies from the next launch of Dringg Phone.")
+        if next == .trace { t = L("This launch: \(env.launchLogLevel.title). The level applies from the next launch of Dringg Phone. Trace is very verbose and temporary: it is used for one launch, then the level returns to Info.") }
         levelNote.text = t
     }
 
     private func renderSummary() {
-        networkLabel.text = path.summary?.text ?? "Network: checking\u{2026}"
+        networkLabel.text = path.summary?.text ?? L("Network: checking\u{2026}")
         let lines = DiagnosticsReport.accounts(env.store.state).map(DiagnosticsReport.accountText)
-        accountsLabel.text = lines.isEmpty ? "No accounts." : lines.joined(separator: "\n")
+        accountsLabel.text = lines.isEmpty ? L("No accounts.") : lines.joined(separator: "\n")
         pushLabel.text = pushLines().joined(separator: "\n")
     }
 
@@ -146,7 +146,7 @@ final class DiagnosticsViewController: UIViewController {
         shownTotal = total
         let lines = env.engineLog.lines()
         let atBottom = logView.contentOffset.y + logView.bounds.height >= logView.contentSize.height - 40
-        logView.text = lines.isEmpty ? "No engine log lines yet." : DiagnosticsReport.logText(lines)
+        logView.text = lines.isEmpty ? L("No engine log lines yet.") : DiagnosticsReport.logText(lines)
         if atBottom || shownTotal == total { logView.scrollRangeToVisible(NSRange(location: max(0, (logView.text as NSString).length - 1), length: 1)) }
     }
 
@@ -168,7 +168,7 @@ final class DiagnosticsViewController: UIViewController {
 
     private func copyReport() {
         UIPasteboard.general.string = reportText()
-        UIAccessibility.post(notification: .announcement, argument: "Diagnostics copied")
+        UIAccessibility.post(notification: .announcement, argument: L("Diagnostics copied"))
     }
 
     private func share() {

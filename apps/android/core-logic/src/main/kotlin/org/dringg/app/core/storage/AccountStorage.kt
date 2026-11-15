@@ -1,5 +1,7 @@
 package org.dringg.app.core.storage
 
+import org.dringg.app.core.i18n.L10n
+import org.dringg.app.core.i18n.Action
 import org.dringg.app.core.domain.EngineException
 import org.dringg.app.core.domain.PersistenceStatus
 import org.dringg.app.core.domain.PresentableError
@@ -71,9 +73,8 @@ fun loadAccounts(engine: EngineClient, secrets: SecretStore, hints: PasswordHint
             issues = listOf(
                 AccountStorageIssue(
                     AccountStorageIssueKind.DatabaseUnavailable,
-                    "Database could not be opened",
-                    "The phone engine runs without its database, so call history is off and accounts are not remembered " +
-                        "after you quit. The file was not modified. ${p.reason}",
+                    L10n.s.dbCouldNotOpenTitle,
+                    L10n.s.dbCouldNotOpenDetail(p.reason),
                     p.path,
                 ),
             ),
@@ -88,8 +89,8 @@ fun loadAccounts(engine: EngineClient, secrets: SecretStore, hints: PasswordHint
             issues = listOf(
                 AccountStorageIssue(
                     AccountStorageIssueKind.LoadFailed,
-                    "Saved accounts could not be read",
-                    PresentableError.fromEngine(e, "Read saved accounts").detail,
+                    L10n.s.savedAccountsUnreadableTitle,
+                    PresentableError.fromEngine(e, L10n.s.action(Action.ReadSavedAccounts)).detail,
                 ),
             ),
         )
@@ -108,7 +109,7 @@ fun loadAccounts(engine: EngineClient, secrets: SecretStore, hints: PasswordHint
                 else -> LoadedAccount(s.copy(hasPassword = false), null, false)
             }
         } catch (e: SecretStoreException) {
-            errors += PresentableError("Read saved password failed", e.toString())
+            errors += PresentableError(L10n.s.actionFailed(L10n.s.action(Action.ReadSavedPassword)), e.toString())
             accounts += LoadedAccount(s.copy(hasPassword = true), null, true)
         }
     }

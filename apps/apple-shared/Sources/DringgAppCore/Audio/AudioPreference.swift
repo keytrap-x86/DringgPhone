@@ -53,8 +53,8 @@ public enum AudioSelectionResolver {
 
     public static func notices(_ plan: Plan) -> [String] {
         var n: [String] = []
-        if let k = plan.missingInput { n.append("Microphone \u{201C}\(k.name)\u{201D} is not connected. The system default is used until it is back.") }
-        if let k = plan.missingOutput { n.append("Speaker \u{201C}\(k.name)\u{201D} is not connected. The system default is used until it is back.") }
+        if let k = plan.missingInput { n.append(L("Microphone \u{201C}\(k.name)\u{201D} is not connected. The system default is used until it is back.")) }
+        if let k = plan.missingOutput { n.append(L("Speaker \u{201C}\(k.name)\u{201D} is not connected. The system default is used until it is back.")) }
         return n
     }
 }
@@ -71,10 +71,10 @@ public struct AudioChoice: Equatable, Sendable, Identifiable {
     public static func choices(devices: [AudioDevice], saved: AudioDeviceKey?, input: Bool) -> [AudioChoice] {
         let usable = devices.filter { input ? $0.inputChannels > 0 : $0.outputChannels > 0 }
         let current = usable.first { input ? $0.isDefaultInput : $0.isDefaultOutput }
-        var out = [AudioChoice(key: nil, title: current.map { "System default (\($0.name))" } ?? "System default", connected: true)]
+        var out = [AudioChoice(key: nil, title: current.map { L("System default (\($0.name))") } ?? L("System default"), connected: true)]
         for d in usable { out.append(AudioChoice(key: AudioDeviceKey(d), title: d.name, connected: true)) }
         if let saved, !usable.contains(where: { saved.matches($0) }) {
-            out.append(AudioChoice(key: saved, title: "\(saved.name) (not connected)", connected: false))
+            out.append(AudioChoice(key: saved, title: L("\(saved.name) (not connected)"), connected: false))
         }
         return out
     }

@@ -1,5 +1,6 @@
 package org.dringg.app.core.presentation
 
+import org.dringg.app.core.i18n.L10n
 import org.dringg.app.core.design.ColorToken
 import org.dringg.app.core.design.Colors
 import org.dringg.app.core.domain.CallDirection
@@ -59,37 +60,37 @@ fun CallInfo.presentationInput() = CallPresentationInput(
 fun callPresentation(i: CallPresentationInput): StatePresentation {
     fun sp(c: ColorToken, icon: StateIcon, t: String, d: String? = null) = StatePresentation(c, icon, t, d)
     return when (i.state) {
-        CallState.Idle -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.Phone), "Idle")
-        CallState.Dialing -> sp(Colors.STATE_WARN, StateIcon.Spinner, "Calling\u2026")
-        CallState.Ringing -> sp(Colors.STATE_WARN, StateIcon.Ringing(Icon.PhoneFilled), "Ringing\u2026")
-        CallState.Incoming -> sp(Colors.STATE_INCOMING, StateIcon.Ringing(Icon.PhoneIncoming), "Incoming call")
-        CallState.Connecting -> sp(Colors.STATE_WARN, StateIcon.Spinner, "Connecting\u2026")
+        CallState.Idle -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.Phone), L10n.s.stateIdle)
+        CallState.Dialing -> sp(Colors.STATE_WARN, StateIcon.Spinner, L10n.s.calling)
+        CallState.Ringing -> sp(Colors.STATE_WARN, StateIcon.Ringing(Icon.PhoneFilled), L10n.s.stateRinging)
+        CallState.Incoming -> sp(Colors.STATE_INCOMING, StateIcon.Ringing(Icon.PhoneIncoming), L10n.s.stateIncoming)
+        CallState.Connecting -> sp(Colors.STATE_WARN, StateIcon.Spinner, L10n.s.stateConnecting)
         CallState.Active -> when {
-            i.media == MediaState.LocalHold -> sp(Colors.STATE_WARN, StateIcon.Static(Icon.Pause), "On hold")
-            i.media == MediaState.RemoteHold -> sp(Colors.STATE_WARN, StateIcon.Static(Icon.Pause), "Held by remote")
+            i.media == MediaState.LocalHold -> sp(Colors.STATE_WARN, StateIcon.Static(Icon.Pause), L10n.s.stateOnHold)
+            i.media == MediaState.RemoteHold -> sp(Colors.STATE_WARN, StateIcon.Static(Icon.Pause), L10n.s.stateHeldByRemote)
             i.media == MediaState.Error -> {
                 val r = Text.sanitize(i.reason, 120)
-                sp(Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), "No audio", r.ifEmpty { null })
+                sp(Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), L10n.s.stateNoAudio, r.ifEmpty { null })
             }
-            i.muted -> sp(Colors.STATE_WARN, StateIcon.Static(Icon.MicOff), "Muted")
-            else -> sp(Colors.STATE_OK, StateIcon.Static(Icon.PhoneFilled), "Connected")
+            i.muted -> sp(Colors.STATE_WARN, StateIcon.Static(Icon.MicOff), L10n.s.stateMuted)
+            else -> sp(Colors.STATE_OK, StateIcon.Static(Icon.PhoneFilled), L10n.s.stateConnected)
         }
         CallState.Ended -> when {
-            i.transferred -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneForwarded), "Transferred")
+            i.transferred -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneForwarded), L10n.s.stateTransferred)
             !i.wasConnected && i.direction == CallDirection.Incoming ->
-                sp(Colors.STATE_ERROR, StateIcon.Static(Icon.PhoneIncoming), "Missed call")
+                sp(Colors.STATE_ERROR, StateIcon.Static(Icon.PhoneIncoming), L10n.s.stateMissed)
             CallEndReason.isConnectionLost(i.sipStatus, i.reason) ->
-                sp(Colors.STATE_ERROR, StateIcon.Static(Icon.WifiWarning), "Call ended \u2014 connection lost")
-            i.sipStatus == 486 -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), "Busy")
-            i.sipStatus == 600 || i.sipStatus == 603 -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), "Declined")
+                sp(Colors.STATE_ERROR, StateIcon.Static(Icon.WifiWarning), L10n.s.stateConnectionLost)
+            i.sipStatus == 486 -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.stateBusy)
+            i.sipStatus == 600 || i.sipStatus == 603 -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.stateDeclined)
             // request terminated: the caller cancelled, a normal end
-            i.sipStatus == 487 -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), "Call ended")
+            i.sipStatus == 487 -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.stateEnded)
             i.sipStatus >= 400 -> {
                 val reason = Text.sanitize(i.reason, 80) // remote text: untrusted
-                sp(Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), "Failed: ${i.sipStatus}${if (reason.isEmpty()) "" else " $reason"}")
+                sp(Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), L10n.s.stateFailedWith(i.sipStatus, reason))
             }
-            else -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), "Call ended")
+            else -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.stateEnded)
         }
-        is CallState.Unknown -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.QuestionCircle), "Unknown")
+        is CallState.Unknown -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.QuestionCircle), L10n.s.unknown)
     }
 }

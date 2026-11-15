@@ -15,6 +15,7 @@
 //! | Linux | nothing to probe: no OS-level microphone permission for unsandboxed apps (a Flatpak would go through the portal) | – |
 //! | macOS (development) | not probed: the engine runs with `--null-audio` in development runs and must never trigger the owner's permission prompt | – |
 
+use dringg_app_core::i18n::{t, Msg};
 use dringg_app_core::platform::AudioHardwareSource;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -126,7 +127,7 @@ impl Drop for PollingAudioHardwareSource {
 pub enum MicrophoneAccess {
     Allowed,
     /// Off in the OS privacy settings: a notice and a button opening `settings_uri`.
-    Denied { notice: &'static str, detail: &'static str, settings_uri: &'static str },
+    Denied { notice: String, detail: String, settings_uri: &'static str },
     /// Nothing to probe on this OS.
     NotApplicable,
 }
@@ -137,15 +138,15 @@ pub const WINDOWS_MIC_SETTINGS: &str = "ms-settings:privacy-microphone";
 pub fn decide_windows_microphone(device: Option<&str>, user: Option<&str>, desktop_apps: Option<&str>) -> MicrophoneAccess {
     let deny = |v: Option<&str>| v.map(|s| s.trim().eq_ignore_ascii_case("Deny")).unwrap_or(false);
     let detail = if deny(device) {
-        "Microphone access for this device is turned off."
+        t(Msg::MicDeviceOff)
     } else if deny(user) {
-        "Microphone access is turned off for your account."
+        t(Msg::MicAccountOff)
     } else if deny(desktop_apps) {
-        "\u{201C}Let desktop apps access your microphone\u{201D} is turned off."
+        t(Msg::MicDesktopAppsOff)
     } else {
         return MicrophoneAccess::Allowed;
     };
-    MicrophoneAccess::Denied { notice: "Microphone access is off in Windows settings", detail, settings_uri: WINDOWS_MIC_SETTINGS }
+    MicrophoneAccess::Denied { notice: t(Msg::MicOffInWindows), detail, settings_uri: WINDOWS_MIC_SETTINGS }
 }
 
 /// The probe of this OS.

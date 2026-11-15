@@ -53,12 +53,12 @@ public enum MenuBarState: Sendable, Equatable, CaseIterable {
     /// VoiceOver / tooltip text (the icon is never the only carrier of the state).
     public var accessibilityDescription: String {
         switch self {
-        case .noAccounts: "Dringg Phone: no accounts"
-        case .allRegistered: "Dringg Phone: registered"
-        case .connecting: "Dringg Phone: registering"
-        case .someFailed: "Dringg Phone: an account is not registered"
-        case .inCall: "Dringg Phone: in a call"
-        case .incoming: "Dringg Phone: incoming call"
+        case .noAccounts: L("Dringg Phone: no accounts")
+        case .allRegistered: L("Dringg Phone: registered")
+        case .connecting: L("Dringg Phone: registering")
+        case .someFailed: L("Dringg Phone: an account is not registered")
+        case .inCall: L("Dringg Phone: in a call")
+        case .incoming: L("Dringg Phone: incoming call")
         }
     }
 }

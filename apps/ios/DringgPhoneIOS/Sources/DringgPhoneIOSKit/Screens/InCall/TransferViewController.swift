@@ -7,7 +7,7 @@ import UIKit
 @MainActor
 final class TransferViewController: UIViewController {
     private let model: TransferSheetModel
-    private let field = FormTextField(placeholder: "Number or SIP address")
+    private let field = FormTextField(placeholder: L("Number or SIP address"))
     private let errorLabel = UILabel.dg(.caption, color: DGColor.stateError)
     private let reasonLabel = UILabel.dg(.caption, color: DGColor.textSecondary)
     private var transferButton: UIButton!
@@ -16,7 +16,7 @@ final class TransferViewController: UIViewController {
     init(model: TransferSheetModel) {
         self.model = model
         super.init(nibName: nil, bundle: nil)
-        title = "Transfer"
+        title = L("Transfer")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -25,12 +25,12 @@ final class TransferViewController: UIViewController {
         view.backgroundColor = .dg(DGColor.surfaceRaised)
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         let heading = UILabel.dg(.title)
-        heading.text = "Transfer \(model.remoteName)"
+        heading.text = L("Transfer \(model.remoteName)")
         let explain = UILabel.dg(.caption, color: DGColor.textSecondary)
-        explain.text = "Blind transfer: \(model.remoteName) is asked to call this number, and you leave the call. Hold the call first if they should not hear the hand-over."
+        explain.text = L("Blind transfer: \(model.remoteName) is asked to call this number, and you leave the call. Hold the call first if they should not hear the hand-over.")
         field.keyboardType = .emailAddress   // numbers and SIP addresses
         field.returnKeyType = .go
-        field.accessibilityLabel = "Transfer to"
+        field.accessibilityLabel = L("Transfer to")
         field.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             let old = model.destination
@@ -39,7 +39,7 @@ final class TransferViewController: UIViewController {
         }, for: .editingChanged)
         field.addAction(UIAction { [weak self] _ in self?.submit() }, for: .editingDidEndOnExit)
         var cfg = UIButton.Configuration.filled()
-        cfg.title = "Transfer"
+        cfg.title = L("Transfer")
         cfg.image = UIImage(systemName: "arrow.turn.up.right")
         cfg.imagePadding = DGSpace.s2
         cfg.cornerStyle = .large

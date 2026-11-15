@@ -1,5 +1,6 @@
 package org.dringg.app.core.presentation
 
+import org.dringg.app.core.i18n.L10n
 import org.dringg.app.core.domain.CallId
 import org.dringg.app.core.domain.CallInfo
 import org.dringg.app.core.domain.CallState
@@ -20,7 +21,7 @@ object Dial {
 
     /** Accessible name: digit plus letters ("2, A B C"). */
     fun accessibilityLabel(digit: Char, letters: String): String {
-        val name = when (digit) { '*' -> "star"; '#' -> "pound"; else -> digit.toString() }
+        val name = when (digit) { '*' -> L10n.s.keyStar; '#' -> L10n.s.keyPound; else -> digit.toString() }
         return if (letters.isEmpty() || digit == '0') name else "$name, ${letters.toList().joinToString(" ")}"
     }
 
@@ -64,16 +65,16 @@ object Dial {
         liveCalls: Int,
     ): String? {
         when (engine) {
-            EngineStatus.Starting -> return "The phone engine is starting."
-            is EngineStatus.Failed -> return "The phone engine failed to start."
-            EngineStatus.Stopped -> return "The phone engine is stopped."
+            EngineStatus.Starting -> return L10n.s.engineStartingReason
+            is EngineStatus.Failed -> return L10n.s.engineFailedReason
+            EngineStatus.Stopped -> return L10n.s.engineStoppedReason
             EngineStatus.Running -> Unit
         }
-        if (!hasAccounts) return "Add an account first."
-        if (!hasRegistered) return "No account is registered."
-        if (liveCalls >= MAX_CALLS) return "Maximum of $MAX_CALLS calls reached. End a call first."
-        if (destination(text).isEmpty()) return "Enter a number or address."
-        if (placing) return "Calling\u2026"
+        if (!hasAccounts) return L10n.s.addAccountFirst
+        if (!hasRegistered) return L10n.s.noAccountRegistered
+        if (liveCalls >= MAX_CALLS) return L10n.s.maxCallsReached(MAX_CALLS)
+        if (destination(text).isEmpty()) return L10n.s.enterNumberOrAddress
+        if (placing) return L10n.s.calling
         return null
     }
 }

@@ -10,11 +10,11 @@ public enum MicrophoneAccess: Sendable, Equatable {
     /// The microphone cannot work: the other party hears nothing.
     public var isBlocked: Bool { self == .denied || self == .restricted }
 
-    public var headline: String { "Microphone access is off \u{2014} the other party cannot hear you" }
+    public var headline: String { L("Microphone access is off \u{2014} the other party cannot hear you") }
     public var detail: String? {
         switch self {
-        case .restricted: "Access is restricted on this Mac (for example by a profile), so it may not be possible to turn it on."
-        case .denied: "Allow Dringg Phone under Privacy & Security > Microphone."
+        case .restricted: L("Access is restricted on this Mac (for example by a profile), so it may not be possible to turn it on.")
+        case .denied: L("Allow Dringg Phone under Privacy & Security > Microphone.")
         default: nil
         }
     }

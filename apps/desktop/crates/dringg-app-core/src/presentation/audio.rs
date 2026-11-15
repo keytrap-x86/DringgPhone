@@ -3,6 +3,8 @@
 
 use super::text::sanitize;
 use crate::domain::*;
+use crate::i18n::{t, Msg};
+use crate::tr;
 use crate::platform::{AppIdentity, Preferences};
 
 /// A device as the user chose it: by name and driver, never by the core's index (indices change on every refresh).
@@ -87,10 +89,10 @@ pub fn resolve(p: &AudioPreference, devices: &[AudioDevice]) -> SelectionPlan {
 pub fn notices(plan: &SelectionPlan) -> Vec<String> {
     let mut n = Vec::new();
     if let Some(k) = &plan.missing_input {
-        n.push(format!("Microphone \u{201C}{}\u{201D} is not connected. The system default is used until it is back.", sanitize(&k.name, 128)));
+        n.push(tr!(Msg::MicrophoneNotConnected, name = sanitize(&k.name, 128)));
     }
     if let Some(k) = &plan.missing_output {
-        n.push(format!("Speaker \u{201C}{}\u{201D} is not connected. The system default is used until it is back.", sanitize(&k.name, 128)));
+        n.push(tr!(Msg::SpeakerNotConnected, name = sanitize(&k.name, 128)));
     }
     n
 }
@@ -117,7 +119,7 @@ impl AudioChoice {
         let title = |n: &str| sanitize(n, 128);
         let mut out = vec![AudioChoice {
             key: None,
-            title: current.map(|d| format!("System default ({})", title(&d.name))).unwrap_or_else(|| "System default".to_string()),
+            title: current.map(|d| tr!(Msg::SystemDefaultNamed, name = title(&d.name))).unwrap_or_else(|| t(Msg::SystemDefault)),
             connected: true,
         }];
         for d in &usable {
@@ -125,7 +127,7 @@ impl AudioChoice {
         }
         if let Some(s) = saved {
             if !usable.iter().any(|d| s.matches(d)) {
-                out.push(AudioChoice { key: Some(s.clone()), title: format!("{} (not connected)", title(&s.name)), connected: false });
+                out.push(AudioChoice { key: Some(s.clone()), title: tr!(Msg::DeviceNotConnected, name = title(&s.name)), connected: false });
             }
         }
         out

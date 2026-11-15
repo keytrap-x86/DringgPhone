@@ -63,7 +63,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         button.image = image
         button.toolTip = s.accessibilityDescription
         button.setAccessibilityLabel(s.accessibilityDescription)
-        if image == nil { button.title = "Phone" }   // symbol missing on this OS: still show something
+        if image == nil { button.title = L("Phone") }   // symbol missing on this OS: still show something
     }
 
     public func menuNeedsUpdate(_ menu: NSMenu) {
@@ -100,9 +100,9 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
                 a.indentationLevel = 2
                 menu.addItem(a)
             case .separator: menu.addItem(.separator())
-            case .showWindow: menu.addItem(action("Show Window") { [showWindow] in showWindow() })
-            case .settings: menu.addItem(action("Settings\u{2026}") { [showSettings] in showSettings() })
-            case .quit: menu.addItem(action("Quit Dringg Phone", "q") { [quit] in quit() })
+            case .showWindow: menu.addItem(action(L("Show Window")) { [showWindow] in showWindow() })
+            case .settings: menu.addItem(action(L("Settings\u{2026}")) { [showSettings] in showSettings() })
+            case .quit: menu.addItem(action(L("Quit Dringg Phone"), "q") { [quit] in quit() })
             }
         }
     }

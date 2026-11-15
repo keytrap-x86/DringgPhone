@@ -1,5 +1,6 @@
 package org.dringg.app.core.presentation
 
+import org.dringg.app.core.i18n.L10n
 import org.dringg.app.core.design.Colors
 import org.dringg.app.core.domain.RegistrationState
 import org.dringg.app.core.platform.NetworkStatus
@@ -12,7 +13,7 @@ import org.dringg.app.core.platform.NetworkStatus
 fun registrationPresentation(state: RegistrationState, sipStatus: Int, reason: String, network: NetworkStatus): StatePresentation {
     // No usable network: a bare "Failed" or a stale "Registered" would mislead. Unregistered (user turned it off) stays.
     if (network == NetworkStatus.Offline && state != RegistrationState.Unregistered) {
-        return StatePresentation(Colors.STATE_WARN, StateIcon.Static(Icon.WifiOff), "No network", "No network connection")
+        return StatePresentation(Colors.STATE_WARN, StateIcon.Static(Icon.WifiOff), L10n.s.noNetwork, L10n.s.noNetworkDetail)
     }
     val r = Text.sanitize(reason, 120) // remote text: untrusted
     val detail = when {
@@ -21,13 +22,13 @@ fun registrationPresentation(state: RegistrationState, sipStatus: Int, reason: S
         else -> r
     }
     return when (state) {
-        RegistrationState.Registered -> StatePresentation(Colors.STATE_OK, StateIcon.Static(Icon.CheckCircleFilled), "Registered", detail)
-        RegistrationState.InProgress -> StatePresentation(Colors.STATE_WARN, StateIcon.Spinner, "Registering\u2026", detail)
+        RegistrationState.Registered -> StatePresentation(Colors.STATE_OK, StateIcon.Static(Icon.CheckCircleFilled), L10n.s.registered, detail)
+        RegistrationState.InProgress -> StatePresentation(Colors.STATE_WARN, StateIcon.Spinner, L10n.s.registering, detail)
         RegistrationState.Failed -> StatePresentation(
-            Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), if (sipStatus > 0) "Failed: $sipStatus" else "Failed", detail,
+            Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), if (sipStatus > 0) L10n.s.registrationFailedWith(sipStatus) else L10n.s.registrationFailed, detail,
         )
-        RegistrationState.Unregistered -> StatePresentation(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), "Not registered", detail)
-        is RegistrationState.Unknown -> StatePresentation(Colors.STATE_ENDED, StateIcon.Static(Icon.QuestionCircle), "Unknown", detail)
+        RegistrationState.Unregistered -> StatePresentation(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.notRegistered, detail)
+        is RegistrationState.Unknown -> StatePresentation(Colors.STATE_ENDED, StateIcon.Static(Icon.QuestionCircle), L10n.s.unknown, detail)
     }
 }
 
@@ -51,15 +52,15 @@ enum class NoticeKind { Offline, Rejected, WillRetry }
 
 data class RegistrationNotice(val kind: NoticeKind, val text: String, val actions: List<NoticeAction> = emptyList()) {
     companion object {
-        const val OFFLINE_TEXT = "No network connection"
-        const val REJECTED_TEXT = "Sign-in rejected \u2014 check the username and password"
+        val OFFLINE_TEXT: String get() = L10n.s.noticeOffline
+        val REJECTED_TEXT: String get() = L10n.s.noticeRejected
 
         /**
          * The core's reason when nothing at all came back from the server (dringg.h, CORE-041: "no answer from the server
          * (nothing received over IPv4|IPv6; 408 ...)"). Typical causes are a VPN or a firewall, so the notice says so.
          */
         const val NO_ANSWER_REASON_PREFIX = "no answer from the server"
-        const val NO_ANSWER_TEXT = "No answer from the server \u2014 check VPN or firewall"
+        val NO_ANSWER_TEXT: String get() = L10n.s.noticeNoAnswer
 
         fun isAuthRejection(sipStatus: Int) = sipStatus == 401 || sipStatus == 403 || sipStatus == 407
 
@@ -82,10 +83,10 @@ data class RegistrationNotice(val kind: NoticeKind, val text: String, val action
             val r = Text.sanitize(reason.trim(), 80)
             val what = when {
                 sipStatus > 0 -> "SIP $sipStatus${if (r.isEmpty()) "" else " $r"}"
-                r.isEmpty() -> "Could not reach the server"
+                r.isEmpty() -> L10n.s.couldNotReachServer
                 else -> r.substring(0, r.offsetByCodePoints(0, 1)).uppercase() + r.substring(r.offsetByCodePoints(0, 1))
             }
-            return RegistrationNotice(NoticeKind.WillRetry, "$what \u2014 will retry automatically")
+            return RegistrationNotice(NoticeKind.WillRetry, L10n.s.noticeWillRetry(what))
         }
     }
 }

@@ -8,6 +8,8 @@ use crate::widgets::Density;
 use dringg_app_core::presentation::app_status;
 use crate::widgets::{self, caption, choice_group, notice_line, probed, section_title, state_pill, text, Choice, IconName};
 use dringg_app_core::design::{color, radius, space, typography};
+use dringg_app_core::i18n::{t, Msg};
+use dringg_app_core::tr;
 use dringg_app_core::domain::{PresentableError, StoredSrtp, StoredTransport, Uuid};
 use dringg_app_core::presentation::account_form::{AccountForm, Field, SignallingSecurity};
 use dringg_app_core::storage::AccountStorageMode;
@@ -71,14 +73,14 @@ impl AccountsPane {
 
     fn open_form(&mut self, base: AccountForm, window: &mut Window, cx: &mut Context<Self>) {
         let inputs = FormInputs {
-            display_name: new_input(window, cx, &base.display_name, "Optional", false),
-            username: new_input(window, cx, &base.username, "e.g. 1003", false),
+            display_name: new_input(window, cx, &base.display_name, &t(Msg::Optional), false),
+            username: new_input(window, cx, &base.username, &t(Msg::ExampleUsername), false),
             domain: new_input(window, cx, &base.domain, "sip.example.com[:port]", false),
             // Never pre-filled: an edit keeps the saved password when this stays empty.
-            password: new_input(window, cx, "", base.password_placeholder(), true),
-            auth_username: new_input(window, cx, &base.auth_username, "Optional (defaults to the user name)", false),
-            outbound_proxy: new_input(window, cx, &base.outbound_proxy, "Optional", false),
-            expiry: new_input(window, cx, &base.expiry, "Default", false),
+            password: new_input(window, cx, "", &base.password_placeholder(), true),
+            auth_username: new_input(window, cx, &base.auth_username, &t(Msg::OptionalDefaultsToUserName), false),
+            outbound_proxy: new_input(window, cx, &base.outbound_proxy, &t(Msg::Optional), false),
+            expiry: new_input(window, cx, &base.expiry, &t(Msg::Default), false),
         };
         inputs.username.update(cx, |i, cx| i.focus(window, cx));
         self.confirm_delete = None;
@@ -178,12 +180,12 @@ impl AccountsPane {
         cx.notify();
     }
 
-    fn field(&self, id: &'static str, label: &'static str, input: &Entity<InputState>, problem: Option<String>, window: &Window, cx: &App) -> AnyElement {
+    fn field(&self, id: &'static str, label: String, input: &Entity<InputState>, problem: Option<String>, window: &Window, cx: &App) -> AnyElement {
         let mut col = div()
             .flex()
             .flex_col()
             .gap(px(2.))
-            .child(text(typography::LABEL, label))
+            .child(text(typography::LABEL, label.clone()))
             .child(probed(id, Input::new(input).id(id).aria_label(label), window, cx));
         if let Some(p) = problem {
             col = col.child(notice_line(ElementId::Name(format!("{id}-problem").into()), color::STATE_ERROR, IconName::TriangleAlert, p, Role::Alert, cx));
@@ -203,23 +205,23 @@ impl AccountsPane {
             .collect();
         let srtp_choices = StoredSrtp::ALL
             .iter()
-            .map(|s| Choice { id: format!("srtp-{}", s.label().to_lowercase()).into(), title: s.label().into(), selected: form.srtp == *s, enabled: true })
+            .map(|s| Choice { id: format!("srtp-{}", s.id_str()).into(), title: s.label().into(), selected: form.srtp == *s, enabled: true })
             .collect();
-        let title = if form.editing_id.is_some() { "Edit account" } else { "Add account" };
+        let title = t(if form.editing_id.is_some() { Msg::EditAccount } else { Msg::AddAccount });
         let save = Button::new("form-save")
-            .label(if sheet.saving { "Saving\u{2026}" } else { "Save" })
+            .label(t(if sheet.saving { Msg::Saving } else { Msg::Save }))
             .primary()
             .dense()
             .disabled(sheet.saving)
             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx)));
-        let cancel = Button::new("form-cancel").label("Cancel").dense().on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx)));
+        let cancel = Button::new("form-cancel").label(t(Msg::Cancel)).dense().on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx)));
         // Header with the actions first: the form is taller than the compact window; Save never scrolls away.
         let header = div()
             .flex()
             .flex_row()
             .items_center()
             .gap(px(space::S2))
-            .child(div().flex_1().child(text(typography::TITLE, title)))
+            .child(div().flex_1().child(text(typography::TITLE, title.clone())))
             .child(cancel)
             .child(probed("form-save", save, window, cx));
         let mut col = div()
@@ -231,14 +233,14 @@ impl AccountsPane {
             .gap(px(space::S2))
             .child(header);
         if let Some(e) = &sheet.error {
-            col = col.child(notice_line("form-error", color::STATE_ERROR, IconName::TriangleAlert, format!("{}: {}", e.title, dringg_app_core::presentation::text::sanitize(&e.detail, 300)), Role::Alert, cx));
+            col = col.child(notice_line("form-error", color::STATE_ERROR, IconName::TriangleAlert, tr!(Msg::ErrorLine, title = e.title, detail = dringg_app_core::presentation::text::sanitize(&e.detail, 300)), Role::Alert, cx));
         }
         col = col
-            .child(self.field("field-username", "User name", &sheet.inputs.username, problem(Field::Username), window, cx))
-            .child(self.field("field-domain", "Server (domain)", &sheet.inputs.domain, problem(Field::Domain), window, cx))
-            .child(self.field("field-password", "Password", &sheet.inputs.password, None, window, cx))
-            .child(section_title("Transport", cx))
-            .child(choice_group("transport", "Transport", transport_choices, window, cx, move |i, _, cx| {
+            .child(self.field("field-username", t(Msg::UserName), &sheet.inputs.username, problem(Field::Username), window, cx))
+            .child(self.field("field-domain", t(Msg::ServerDomain), &sheet.inputs.domain, problem(Field::Domain), window, cx))
+            .child(self.field("field-password", t(Msg::Password), &sheet.inputs.password, None, window, cx))
+            .child(section_title(t(Msg::Transport), cx))
+            .child(choice_group("transport", t(Msg::Transport), transport_choices, window, cx, move |i, _, cx| {
                 if let Some(v) = view.upgrade() {
                     v.update(cx, |p, cx| p.update_base(cx, |f| f.transport = StoredTransport::ALL[i]));
                 }
@@ -250,7 +252,7 @@ impl AccountsPane {
         if let Some(p) = problem(Field::Transport) {
             col = col.child(notice_line("transport-problem", color::STATE_ERROR, IconName::TriangleAlert, p, Role::Alert, cx));
         }
-        col = col.child(section_title("Media encryption (SRTP)", cx)).child(choice_group("srtp", "Media encryption (SRTP)", srtp_choices, window, cx, move |i, _, cx| {
+        col = col.child(section_title(t(Msg::MediaEncryptionSrtp), cx)).child(choice_group("srtp", t(Msg::MediaEncryptionSrtp), srtp_choices, window, cx, move |i, _, cx| {
             if let Some(v) = v2.upgrade() {
                 v.update(cx, |p, cx| p.update_base(cx, |f| f.srtp = StoredSrtp::ALL[i]));
             }
@@ -261,7 +263,7 @@ impl AccountsPane {
                 .child(probed(
                     "srtp-optin",
                     Checkbox::new("srtp-optin")
-                        .label("Allow SRTP keys over unencrypted signalling")
+                        .label(t(Msg::AllowInsecureSrtp))
                         .checked(checked)
                         .on_click(cx.listener(move |this, c: &bool, _, cx| {
                             let c = *c;
@@ -270,17 +272,17 @@ impl AccountsPane {
                     window,
                     cx,
                 ))
-                .child(notice_line("srtp-warning", color::STATE_WARN, IconName::TriangleAlert, AccountForm::INSECURE_SRTP_WARNING, Role::Note, cx));
+                .child(notice_line("srtp-warning", color::STATE_WARN, IconName::TriangleAlert, AccountForm::insecure_srtp_warning(), Role::Note, cx));
         }
         if let Some(p) = problem(Field::Srtp) {
             col = col.child(notice_line("srtp-problem", color::STATE_ERROR, IconName::TriangleAlert, p, Role::Alert, cx));
         }
         col = col
-            .child(section_title("Optional", cx))
-            .child(self.field("field-display-name", "Display name", &sheet.inputs.display_name, problem(Field::DisplayName), window, cx))
-            .child(self.field("field-auth-username", "Authentication name", &sheet.inputs.auth_username, problem(Field::AuthUsername), window, cx))
-            .child(self.field("field-outbound-proxy", "Outbound proxy", &sheet.inputs.outbound_proxy, problem(Field::OutboundProxy), window, cx))
-            .child(self.field("field-expiry", "Registration expiry (seconds)", &sheet.inputs.expiry, problem(Field::Expiry), window, cx));
+            .child(section_title(t(Msg::Optional), cx))
+            .child(self.field("field-display-name", t(Msg::DisplayName), &sheet.inputs.display_name, problem(Field::DisplayName), window, cx))
+            .child(self.field("field-auth-username", t(Msg::AuthenticationName), &sheet.inputs.auth_username, problem(Field::AuthUsername), window, cx))
+            .child(self.field("field-outbound-proxy", t(Msg::OutboundProxy), &sheet.inputs.outbound_proxy, problem(Field::OutboundProxy), window, cx))
+            .child(self.field("field-expiry", t(Msg::RegistrationExpirySeconds), &sheet.inputs.expiry, problem(Field::Expiry), window, cx));
         col.test_support().into_any_element()
     }
 
@@ -288,9 +290,9 @@ impl AccountsPane {
         let s = self.model.read(cx);
         let statuses = app_status::account_statuses(&s.state);
         let session_only = s.meta.account_storage_mode == AccountStorageMode::SessionOnly && s.state.engine == dringg_app_core::state::EngineStatus::Running;
-        let mut col = div().id("accounts-list").role(Role::List).aria_label("Accounts").flex().flex_col().gap(px(space::S2));
+        let mut col = div().id("accounts-list").role(Role::List).aria_label(t(Msg::MenuAccounts)).flex().flex_col().gap(px(space::S2));
         if statuses.is_empty() {
-            col = col.child(caption("No accounts yet.", cx));
+            col = col.child(caption(t(Msg::NoAccountsYet), cx));
         }
         for (i, a) in statuses.iter().enumerate() {
             let profile = a.profile;
@@ -302,23 +304,23 @@ impl AccountsPane {
                 .child(
                     Switch::new(ElementId::Name(format!("account-enabled-{i}").into()))
                         .checked(a.enabled)
-                        .accessibility_label(format!("Registered: {}", a.title))
+                        .accessibility_label(tr!(Msg::RegisteredNamed, name = a.title))
                         .on_click(cx.listener(move |this, on: &bool, _, cx| this.set_enabled(profile, *on, cx))),
                 )
                 .child(
                     Button::new(ElementId::Name(format!("account-edit-{i}").into()))
-                        .label("Edit\u{2026}")
+                        .label(t(Msg::EditEllipsis))
                         .dense()
-                        .accessibility_label(format!("Edit {}", a.title))
+                        .accessibility_label(tr!(Msg::EditNamed, name = a.title))
                         .on_click(cx.listener(move |this, _, window, cx| this.edit(profile, window, cx))),
                 )
                 .child(probed(
                     if i == 0 { "account-delete-0" } else { "account-delete" },
                     Button::new(ElementId::Name(format!("account-delete-{i}").into()))
-                        .label("Delete\u{2026}")
+                        .label(t(Msg::DeleteEllipsis))
                         .dense()
                         .danger()
-                        .accessibility_label(format!("Delete {}", a.title))
+                        .accessibility_label(tr!(Msg::DeleteNamed, name = a.title))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.confirm_delete = Some(profile);
                             cx.notify();
@@ -329,7 +331,7 @@ impl AccountsPane {
             let mut row = div()
                 .id(ElementId::Name(format!("account-row-{i}").into()))
                 .role(Role::ListItem)
-                .aria_label(format!("{}, {}", a.title, a.pill.text))
+                .aria_label(tr!(Msg::TitleCommaStatus, title = a.title, status = a.pill.text))
                 .flex()
                 .flex_col()
                 .gap(px(space::S1))
@@ -353,24 +355,24 @@ impl AccountsPane {
                     div()
                         .id("delete-confirmation")
                         .role(Role::AlertDialog)
-                        .aria_label(format!("Delete {}?", a.title))
+                        .aria_label(tr!(Msg::DeleteNamedQuestion, name = a.title))
                         .flex()
                         .flex_col()
                         .gap(px(space::S1))
-                        .child(text(typography::BODY, format!("Delete {}? Its saved password is removed too. This cannot be undone.", a.title)))
+                        .child(text(typography::BODY, tr!(Msg::DeleteAccountConfirm, name = a.title)))
                         .child(
                             div()
                                 .flex()
                                 .flex_row()
                                 .gap(px(space::S2))
                                 .justify_end()
-                                .child(Button::new("cancel-delete").label("Cancel").dense().on_click(cx.listener(|this, _, _, cx| {
+                                .child(Button::new("cancel-delete").label(t(Msg::Cancel)).dense().on_click(cx.listener(|this, _, _, cx| {
                                     this.confirm_delete = None;
                                     cx.notify();
                                 })))
                                 .child(probed(
                                     "confirm-delete",
-                                    Button::new("confirm-delete").label("Delete").dense().danger().on_click(cx.listener(move |this, _, _, cx| this.delete(profile, cx))),
+                                    Button::new("confirm-delete").label(t(Msg::Delete)).dense().danger().on_click(cx.listener(move |this, _, _, cx| this.delete(profile, cx))),
                                     window,
                                     cx,
                                 )),
@@ -380,13 +382,13 @@ impl AccountsPane {
             }
             col = col.child(row.test_support());
         }
-        let add = Button::new("accounts-add").label("Add account\u{2026}").primary().on_click(cx.listener(|this, _, window, cx| this.add(window, cx)));
+        let add = Button::new("accounts-add").label(t(Msg::AddAccountEllipsis)).primary().on_click(cx.listener(|this, _, window, cx| this.add(window, cx)));
         let mut out = div().flex().flex_col().gap(px(space::S2)).child(col.test_support()).child(probed("accounts-add", add, window, cx));
         if session_only {
-            out = out.child(caption("No database: accounts are kept for this session only.", cx));
+            out = out.child(caption(t(Msg::NoDatabaseSessionOnly), cx));
         }
         if let Some(e) = &self.error {
-            out = out.child(notice_line("accounts-error", color::STATE_ERROR, IconName::TriangleAlert, format!("{}: {}", e.title, e.detail), Role::Alert, cx));
+            out = out.child(notice_line("accounts-error", color::STATE_ERROR, IconName::TriangleAlert, tr!(Msg::ErrorLine, title = e.title, detail = e.detail), Role::Alert, cx));
         }
         out.into_any_element()
     }

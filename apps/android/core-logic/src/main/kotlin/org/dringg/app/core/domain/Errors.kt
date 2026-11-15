@@ -1,5 +1,7 @@
 package org.dringg.app.core.domain
 
+import org.dringg.app.core.i18n.L10n
+
 /** Status codes of the core ABI (`dg_status`), plus [Other] for errors that did not come from the core. */
 sealed class ErrorKind {
     data object InvalidArgument : ErrorKind()
@@ -40,21 +42,14 @@ class EngineException(val kind: ErrorKind, val status: Int, message: String) : E
 /** An error in a form the UI can show directly. */
 data class PresentableError(val title: String, val detail: String, val code: ErrorKind? = null) {
     companion object {
-        /** `action` is a short verb phrase ("Place call"). Never includes secrets: the message comes from the core. */
+        /** `action` is a short noun phrase ([org.dringg.app.core.i18n.Strings.action]). Never includes secrets: the message comes from the core. */
         fun fromEngine(e: EngineException, action: String): PresentableError {
-            val hint = when (e.kind) {
-                ErrorKind.InvalidArgument -> "The value was rejected."
-                ErrorKind.InvalidState -> "The phone engine is not in a state that allows this."
-                ErrorKind.NotFound -> "The account or call no longer exists."
-                ErrorKind.AlreadyExists -> "Another phone engine is already running."
-                ErrorKind.Sip -> "The SIP request failed."
-                ErrorKind.Media -> "Audio setup failed."
-                else -> "The phone engine reported an error."
-            }
-            val detail = if (e.message.isEmpty()) hint else "$hint ${e.message}"
-            return PresentableError("$action failed", detail, e.kind)
+            val s = L10n.s
+            val hint = s.engineHint(e.kind)
+            val detail = if (e.message.isEmpty()) hint else s.errorDetail(hint, e.message)
+            return PresentableError(s.actionFailed(action), detail, e.kind)
         }
 
-        fun engineNotRunning(action: String) = PresentableError("$action failed", "The phone engine is not running.")
+        fun engineNotRunning(action: String) = L10n.s.let { PresentableError(it.actionFailed(action), it.engineNotRunning) }
     }
 }

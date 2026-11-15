@@ -62,7 +62,7 @@ final class HistoryCell: UITableViewCell {
         duration.isHidden = r.durationText == nil
         lock.isHidden = !r.srtp
         accessibilityLabel = r.accessibilityLabel
-        accessibilityHint = r.canCallBack ? "Calls back." : nil
+        accessibilityHint = r.canCallBack ? L("Calls back.") : nil
     }
 }
 
@@ -80,7 +80,7 @@ final class RecentsViewController: UITableViewController {
     init(env: AppEnvironment) {
         self.env = env
         super.init(style: .plain)
-        title = "Recents"
+        title = L("Recents")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -100,7 +100,7 @@ final class RecentsViewController: UITableViewController {
             emptyLabel.centerYAnchor.constraint(equalTo: bg.centerYAnchor),
         ])
         tableView.backgroundView = bg
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Clear", primaryAction: UIAction { [weak self] _ in self?.confirmClear() })
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Clear"), primaryAction: UIAction { [weak self] _ in self?.confirmClear() })
         observation = ObservationLoop { [weak self] in self?.render() }
         Task { await env.history.reload() }
     }
@@ -116,7 +116,7 @@ final class RecentsViewController: UITableViewController {
         if let reason = h.unavailableReason, env.store.persistence != .unknown {
             emptyLabel.text = reason
         } else if h.loaded && rows.isEmpty {
-            emptyLabel.text = "No calls yet.\nCalls you make and receive appear here."
+            emptyLabel.text = L("No calls yet.\nCalls you make and receive appear here.")
         } else {
             emptyLabel.text = nil
         }
@@ -129,13 +129,13 @@ final class RecentsViewController: UITableViewController {
     }
 
     private func confirmClear() {
-        let a = UIAlertController(title: "Clear all recent calls?", message: "This removes the whole call history from this iPhone.",
+        let a = UIAlertController(title: L("Clear all recent calls?"), message: L("This removes the whole call history from this iPhone."),
                                   preferredStyle: .actionSheet)
-        a.addAction(UIAlertAction(title: "Clear All", style: .destructive) { [weak self] _ in
+        a.addAction(UIAlertAction(title: L("Clear All"), style: .destructive) { [weak self] _ in
             guard let self else { return }
             Task { await self.env.history.clear() }
         })
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         a.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
         present(a, animated: true)
     }
@@ -161,7 +161,7 @@ final class RecentsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
         let id = rows[indexPath.row].id
-        let delete = UIContextualAction(style: .destructive, title: "Delete") { [weak self] _, _, done in
+        let delete = UIContextualAction(style: .destructive, title: L("Delete")) { [weak self] _, _, done in
             guard let self else { done(false); return }
             Task { await self.env.history.delete(id); done(true) }
         }
@@ -173,12 +173,12 @@ final class RecentsViewController: UITableViewController {
         return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
             var items: [UIMenuElement] = []
             if r.canCallBack, let e = self?.env.history.entry(id: r.id) {
-                items.append(UIAction(title: "Call Back", image: UIImage(systemName: "phone")) { _ in self?.callBack(e) })
+                items.append(UIAction(title: L("Call Back"), image: UIImage(systemName: "phone")) { _ in self?.callBack(e) })
             }
             if let copy = r.copyText {
-                items.append(UIAction(title: "Copy Number or Address", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = copy })
+                items.append(UIAction(title: L("Copy Number or Address"), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = copy })
             }
-            items.append(UIAction(title: "Delete", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+            items.append(UIAction(title: L("Delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
                 guard let self else { return }
                 Task { await self.env.history.delete(r.id) }
             })
@@ -190,7 +190,7 @@ final class RecentsViewController: UITableViewController {
     private func callBack(_ e: HistoryEntry) {
         guard !callingBack else { return }
         if let reason = env.history.callBackDisabledReason(e) {
-            showError(PresentableError(title: "Call back failed", detail: reason))
+            showError(PresentableError(title: L("Call back failed"), detail: reason))
             return
         }
         let s = env.store.state

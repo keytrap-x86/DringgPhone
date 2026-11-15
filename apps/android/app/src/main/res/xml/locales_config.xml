@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Languages the app is translated into (per-app language setting in system settings, Android 13+).
+     Adding a language: add its <locale/> here and a values-<tag>/strings.xml (+ one Strings implementation in core-logic). -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="fr" />
+</locale-config>

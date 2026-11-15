@@ -24,9 +24,9 @@ public final class HistoryModel {
     public var unavailableReason: String? {
         switch store.persistence {
         case .enabled: nil
-        case .unknown: "The phone engine has not started yet."
-        case .disabled: "Call history is not recorded because no database is configured."
-        case .unavailable(let path, let reason): "Call history is off because the database could not be opened (\(path)): \(reason)"
+        case .unknown: L("The phone engine has not started yet.")
+        case .disabled: L("Call history is not recorded because no database is configured.")
+        case .unavailable(let path, let reason): L("Call history is off because the database could not be opened (\(path)): \(reason)")
         }
     }
     public var canLoadMore: Bool { entries.count < total }
@@ -136,11 +136,11 @@ public final class HistoryModel {
     public static func accountForCallBack(accountUUID: UUID?, profiles: [AccountProfile], dialable: [AccountProfile]) -> Result<AccountProfile, PresentableError> {
         if let uuid = accountUUID, let own = profiles.first(where: { $0.id == uuid }) {
             if let ok = dialable.first(where: { $0.id == own.id }) { return .success(ok) }
-            return .failure(PresentableError(title: "Call back failed",
-                                             detail: "The account \u{201C}\(NotificationText.sanitize(own.settings.title))\u{201D} is not registered."))
+            return .failure(PresentableError(title: L("Call back failed"),
+                                             detail: L("The account \u{201C}\(NotificationText.sanitize(own.settings.title))\u{201D} is not registered.")))
         }
         if let first = dialable.first { return .success(first) }
-        return .failure(PresentableError(title: "Call back failed", detail: "No account is registered."))
+        return .failure(PresentableError(title: L("Call back failed"), detail: L("No account is registered.")))
     }
 
     /// Why a call back is not possible right now, nil when it is. Same rules as the Dial tab's Call button.
@@ -154,7 +154,7 @@ public final class HistoryModel {
     /// asks for the microphone first). Errors show in `error`.
     public func callBack(_ e: HistoryEntry) async {
         if let reason = callBackDisabledReason(e) {
-            error = PresentableError(title: "Call back failed", detail: reason)
+            error = PresentableError(title: L("Call back failed"), detail: reason)
             return
         }
         let s = store.state

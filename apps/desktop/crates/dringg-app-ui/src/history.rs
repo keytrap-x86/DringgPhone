@@ -17,6 +17,8 @@ use crate::theme::tokens;
 use crate::widgets::{self, caption, icon_name, probed, text, IconName};
 use dringg_app_core::design::{color, radius, space, typography};
 use dringg_app_core::domain::PresentableError;
+use dringg_app_core::i18n::{t, Msg};
+use dringg_app_core::tr;
 use dringg_app_core::intents::{HistoryModel, Store};
 use dringg_app_core::presentation::history_row::{HistoryRowPresentation, TimeContext};
 use dringg_app_core::presentation::text::sanitize;
@@ -163,7 +165,7 @@ impl HistoryView {
 
     fn copy(&mut self, text: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.notice = Some("Number copied".into());
+        self.notice = Some(t(Msg::NumberCopied));
         cx.notify();
     }
 
@@ -266,10 +268,10 @@ impl HistoryView {
 
     fn header(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let clear = Button::new("history-clear")
-            .label("Clear history\u{2026}")
+            .label(t(Msg::ClearHistoryEllipsis))
             .dense()
             .disabled(self.snap.rows.is_empty())
-            .accessibility_label("Clear call history")
+            .accessibility_label(t(Msg::ClearCallHistory))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.confirm_clear = true;
                 cx.notify();
@@ -282,7 +284,7 @@ impl HistoryView {
             .px(px(space::S3))
             .pt(px(space::S3))
             .pb(px(space::S1))
-            .child(text(typography::TITLE, "History"))
+            .child(text(typography::TITLE, t(Msg::TabHistory)))
             .child(probed("history-clear", clear, window, cx))
             .into_any_element()
     }
@@ -291,7 +293,7 @@ impl HistoryView {
         div()
             .id("history-clear-confirmation")
             .role(Role::AlertDialog)
-            .aria_label("Clear call history?")
+            .aria_label(t(Msg::ClearCallHistoryQuestion))
             .flex()
             .flex_col()
             .gap(px(space::S2))
@@ -302,17 +304,17 @@ impl HistoryView {
             .bg(tokens(color::SURFACE_RAISED, cx))
             .border_1()
             .border_color(tokens(color::STATE_ERROR, cx))
-            .child(text(typography::BODY, "Clear the whole call history? All recorded calls are deleted. This cannot be undone."))
+            .child(text(typography::BODY, t(Msg::ClearHistoryConfirmText)))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .justify_end()
                     .gap(px(space::S2))
-                    .child(Button::new("history-clear-cancel").label("Cancel").dense().on_click(cx.listener(|this, _, _, cx| this.cancel_confirm(cx))))
+                    .child(Button::new("history-clear-cancel").label(t(Msg::Cancel)).dense().on_click(cx.listener(|this, _, _, cx| this.cancel_confirm(cx))))
                     .child(probed(
                         "history-clear-confirm",
-                        Button::new("history-clear-confirm").label("Clear history").dense().danger().on_click(cx.listener(|this, _, _, cx| this.clear(cx))),
+                        Button::new("history-clear-confirm").label(t(Msg::ClearHistory)).dense().danger().on_click(cx.listener(|this, _, _, cx| this.clear(cx))),
                         window,
                         cx,
                     )),
@@ -347,7 +349,7 @@ impl HistoryView {
                 div()
                     .id(ElementId::Name(format!("history-{i}-lock").into()))
                     .role(Role::Image)
-                    .aria_label("Encrypted (SRTP)")
+                    .aria_label(t(Msg::EncryptedSrtp))
                     .child(Icon::from(IconName::Lock).size(px(14.)).text_color(tokens(color::STATE_OK, cx)))
                     .test_support(),
             );
@@ -355,20 +357,20 @@ impl HistoryView {
         top = top.child(caption(r.time_text.clone(), cx));
         let mut actions = div().flex().flex_row().flex_wrap().justify_end().gap(px(space::S1));
         let call = Button::new(ElementId::Name(format!("history-{i}-callback").into()))
-            .label("Call back")
+            .label(t(Msg::CallBack))
             .tight()
             .primary()
             .disabled(!r.can_call_back)
-            .accessibility_label(format!("Call back {}", r.title))
+            .accessibility_label(tr!(Msg::CallBackNamed, name = r.title))
             .on_click(cx.listener(move |this, _, _, cx| this.call_back(id, cx)));
         actions = actions.child(call);
         let copy_text = r.copy_text.clone();
         actions = actions.child(
             Button::new(ElementId::Name(format!("history-{i}-copy").into()))
-                .label("Copy number")
+                .label(t(Msg::CopyNumber))
                 .tight()
                 .disabled(copy_text.is_none())
-                .accessibility_label(format!("Copy number of {}", r.title))
+                .accessibility_label(tr!(Msg::CopyNumberOf, name = r.title))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(t) = copy_text.clone() {
                         this.copy(t, cx);
@@ -377,10 +379,10 @@ impl HistoryView {
         );
         actions = actions.child(
             Button::new(ElementId::Name(format!("history-{i}-delete").into()))
-                .label("Delete")
+                .label(t(Msg::Delete))
                 .tight()
                 .danger()
-                .accessibility_label(format!("Delete call with {} from history", r.title))
+                .accessibility_label(tr!(Msg::DeleteCallFromHistory, name = r.title))
                 .on_click(cx.listener(move |this, _, _, cx| this.delete(id, i, cx))),
         );
         let can_call_back = r.can_call_back;
@@ -419,23 +421,23 @@ impl HistoryView {
         if let (Some(reason), true) = (unavailable, engine_running) {
             return centered(
                 "history-unavailable",
-                "Calls are not recorded",
+                &t(Msg::CallsNotRecorded),
                 &reason,
                 IconName::TriangleAlert,
                 cx,
             );
         }
         if !self.snap.loaded {
-            let msg = if engine_running { "Loading\u{2026}" } else { "Call history is available once the phone engine has started." };
-            return widgets::status_line("history-loading", msg, div().p(px(space::S4)).child(caption(msg, cx))).into_any_element();
+            let msg = t(if engine_running { Msg::Loading } else { Msg::HistoryAvailableOnceEngineStarted });
+            return widgets::status_line("history-loading", msg.clone(), div().p(px(space::S4)).child(caption(msg, cx))).into_any_element();
         }
         if self.snap.rows.is_empty() {
-            return centered("history-empty", "No calls yet", "Calls you make and receive are listed here.", IconName::Phone, cx);
+            return centered("history-empty", &t(Msg::NoCallsYet), &t(Msg::NoCallsYetDetail), IconName::Phone, cx);
         }
         let mut list = div()
             .id("history-list")
             .role(Role::List)
-            .aria_label("Call history")
+            .aria_label(t(Msg::CallHistory))
             .flex()
             .flex_col()
             .gap(px(space::S1))
@@ -453,9 +455,9 @@ impl HistoryView {
         }
         if self.snap.can_load_more {
             let more = Button::new("history-load-more")
-                .label("Show older calls")
+                .label(t(Msg::ShowOlderCalls))
                 .dense()
-                .accessibility_label(format!("Show older calls ({} of {} shown)", self.snap.rows.len(), self.snap.total))
+                .accessibility_label(tr!(Msg::ShowOlderCallsCount, shown = self.snap.rows.len(), total = self.snap.total))
                 .on_click(cx.listener(|this, _, _, cx| this.load_more(cx)));
             list = list.child(div().flex().flex_row().justify_center().p(px(space::S2)).child(probed("history-load-more", more, window, cx)));
         }
@@ -476,7 +478,7 @@ fn centered(id: &'static str, title: &str, detail: &str, icon: IconName, cx: &Ap
     div()
         .id(id)
         .role(Role::Status)
-        .aria_label(format!("{title}. {detail}"))
+        .aria_label(tr!(Msg::TitleAndDetail, title = title, detail = detail))
         .flex()
         .flex_col()
         .items_center()
@@ -510,11 +512,11 @@ impl Render for HistoryView {
                         "history-error",
                         color::STATE_ERROR,
                         IconName::TriangleAlert,
-                        format!("{}: {}", e.title, sanitize(&e.detail, 300)),
+                        tr!(Msg::ErrorLine, title = e.title, detail = sanitize(&e.detail, 300)),
                         Role::Alert,
                         cx,
                     )))
-                    .child(Button::new("history-error-dismiss").label("Dismiss").ghost().tight().on_click(cx.listener(|this, _, _, cx| this.dismiss_error(cx)))),
+                    .child(Button::new("history-error-dismiss").label(t(Msg::Dismiss)).ghost().tight().on_click(cx.listener(|this, _, _, cx| this.dismiss_error(cx)))),
             );
         }
         if let Some(n) = &self.notice {

@@ -181,7 +181,7 @@ public enum EngineSetup {
         // Persistence is the outer layer: a database the core cannot open (`.storage`: corrupt, newer schema, unwritable)
         // never touches the file; the engine is started without persistence instead.
         func withTLS(_ c: EngineConfiguration, _ p: PersistenceStatus) throws -> any EngineClient {
-            guard c.enableTLS else { return try make(c, .unavailable(reason: "TLS is disabled in this configuration."), p) }
+            guard c.enableTLS else { return try make(c, .unavailable(reason: L("TLS is disabled in this configuration.")), p) }
             do {
                 return try make(c, .available, p)
             } catch let e as DringgError where e.code == .alreadyExists || e.code == .storage {

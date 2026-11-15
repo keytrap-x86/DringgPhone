@@ -1,5 +1,6 @@
 package org.dringg.app.core.presentation
 
+import org.dringg.app.core.i18n.L10n
 import org.dringg.app.core.domain.StoredAccount
 import org.dringg.app.core.domain.StoredSrtp
 import org.dringg.app.core.domain.StoredTransport
@@ -52,8 +53,8 @@ data class AccountForm(
     val tlsUnavailableExplanation: String
         get() {
             val why = tlsUnavailableReason?.trim()?.takeIf { it.isNotEmpty() }?.let { Text.sanitize(it, 200) }
-                ?.takeIf { it.isNotEmpty() } ?: "the phone engine could not enable it."
-            return "TLS is unavailable: $why Certificate verification is never switched off."
+                ?.takeIf { it.isNotEmpty() } ?: L10n.s.tlsEngineCouldNotEnable
+            return L10n.s.tlsUnavailable(why)
         }
 
     fun isTransportSelectable(t: StoredTransport) = t != StoredTransport.Tls || tlsAvailable
@@ -65,7 +66,7 @@ data class AccountForm(
     val srtpNeedsInsecureOptIn: Boolean get() = srtp != StoredSrtp.Disabled && transport != StoredTransport.Tls
 
     val passwordPlaceholder: String
-        get() = if (hadPassword) "Leave blank to keep the saved password" else "Password (optional)"
+        get() = if (hadPassword) L10n.s.passwordKeepSaved else L10n.s.passwordOptional
 
     /** null = invalid. Blank = 0 (core default). */
     private val parsedExpiry: Int?
@@ -79,26 +80,26 @@ data class AccountForm(
     val problems: List<Problem>
         get() {
             val p = mutableListOf<Problem>()
-            if (username.isBlank()) p += Problem(Field.Username, "Enter the user name.")
-            if (domain.isBlank()) p += Problem(Field.Domain, "Enter the server (domain).")
+            if (username.isBlank()) p += Problem(Field.Username, L10n.s.enterUserName)
+            if (domain.isBlank()) p += Problem(Field.Domain, L10n.s.enterServer)
             fun tooLong(s: String, max: Int) = s.trim().encodeToByteArray().size > max
             fun badChars(s: String) = s.any { Character.isISOControl(it) && it != '\t' }
-            for ((field, s, max, name) in listOf(
-                Quad(Field.DisplayName, displayName, Limits.DISPLAY_NAME_BYTES, "The name"),
-                Quad(Field.Username, username, Limits.USERNAME_BYTES, "The user name"),
-                Quad(Field.AuthUsername, authUsername, Limits.AUTH_USERNAME_BYTES, "The authentication name"),
-                Quad(Field.Domain, domain, Limits.DOMAIN_BYTES, "The server"),
-                Quad(Field.OutboundProxy, outboundProxy, Limits.OUTBOUND_PROXY_BYTES, "The proxy"),
+            for ((field, s, max) in listOf(
+                Triple(Field.DisplayName, displayName, Limits.DISPLAY_NAME_BYTES),
+                Triple(Field.Username, username, Limits.USERNAME_BYTES),
+                Triple(Field.AuthUsername, authUsername, Limits.AUTH_USERNAME_BYTES),
+                Triple(Field.Domain, domain, Limits.DOMAIN_BYTES),
+                Triple(Field.OutboundProxy, outboundProxy, Limits.OUTBOUND_PROXY_BYTES),
             )) {
-                if (tooLong(s, max)) p += Problem(field, "$name is too long (at most $max bytes).")
-                else if (badChars(s)) p += Problem(field, "$name must not contain control characters.")
+                if (tooLong(s, max)) p += Problem(field, L10n.s.fieldTooLong(field, max))
+                else if (badChars(s)) p += Problem(field, L10n.s.fieldControlCharacters(field))
             }
             if (transport == StoredTransport.Tls && !tlsAvailable) p += Problem(Field.Transport, tlsUnavailableExplanation)
             if (srtpNeedsInsecureOptIn && !allowInsecureSrtp) {
-                p += Problem(Field.Srtp, "SRTP without TLS needs \u201CAllow SRTP keys over unencrypted signalling\u201D, or set SRTP to Off.")
+                p += Problem(Field.Srtp, L10n.s.srtpNeedsOptIn)
             }
             if (parsedExpiry == null) {
-                p += Problem(Field.Expiry, "Enter a whole number of seconds (at most ${Limits.MAX_EXPIRY_SECONDS}), or leave blank for the default.")
+                p += Problem(Field.Expiry, L10n.s.expiryInvalid(Limits.MAX_EXPIRY_SECONDS))
             }
             return p
         }
@@ -132,11 +133,8 @@ data class AccountForm(
         )
     }
 
-    private data class Quad(val field: Field, val value: String, val max: Int, val name: String)
-
     companion object {
-        const val INSECURE_SRTP_WARNING =
-            "SRTP keys are sent in clear over unencrypted signalling, so anyone on the network path can read them."
+        val INSECURE_SRTP_WARNING: String get() = L10n.s.insecureSrtpWarning
 
         fun new(tlsAvailable: Boolean, tlsUnavailableReason: String?) =
             AccountForm(tlsAvailable = tlsAvailable, tlsUnavailableReason = tlsUnavailableReason)
@@ -165,15 +163,8 @@ data class AccountForm(
 data class SignallingSecurity(val isEncrypted: Boolean, val text: String, val detail: String) {
     companion object {
         fun make(t: StoredTransport) = when (t) {
-            StoredTransport.Tls -> SignallingSecurity(
-                true, "Signalling: TLS",
-                "Call setup (SIP) is encrypted with TLS and the server certificate is verified. This says nothing about the " +
-                    "audio: only SRTP protects that.",
-            )
-            StoredTransport.Udp, StoredTransport.Tcp -> SignallingSecurity(
-                false, "Signalling: unencrypted",
-                "Call setup (SIP) is sent without encryption. This says nothing about the audio: only SRTP protects that.",
-            )
+            StoredTransport.Tls -> SignallingSecurity(true, L10n.s.signallingTls, L10n.s.signallingTlsDetail)
+            StoredTransport.Udp, StoredTransport.Tcp -> SignallingSecurity(false, L10n.s.signallingPlain, L10n.s.signallingPlainDetail)
         }
     }
 }

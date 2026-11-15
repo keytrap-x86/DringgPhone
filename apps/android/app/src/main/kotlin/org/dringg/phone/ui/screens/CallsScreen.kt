@@ -1,5 +1,8 @@
 package org.dringg.phone.ui.screens
 
+import androidx.compose.ui.res.stringResource
+import org.dringg.phone.R
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -104,9 +107,9 @@ fun CallsScreen(state: AppState, now: Timestamp, microphoneGranted: Boolean, act
         if (rows.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(DringgIcons.Call, null, Modifier.size(40.dp), tint = Colors.TEXT_TERTIARY.color())
-                Text("No calls", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                Text(stringResource(R.string.calls_empty_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
                 Text(
-                    "Calls you place or answer appear here.",
+                    stringResource(R.string.calls_empty_body),
                     style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color(), textAlign = TextAlign.Center,
                 )
             }
@@ -116,9 +119,9 @@ fun CallsScreen(state: AppState, now: Timestamp, microphoneGranted: Boolean, act
         AudioNotice.make(state)?.let { n -> NoticeRow(n.text, isError = n.kind == AudioNoticeKind.Failed, detail = n.detail) }
         if (!microphoneGranted && state.liveCalls.isNotEmpty()) {
             NoticeRow(
-                "Microphone access is off \u2014 the other party cannot hear you",
+                stringResource(R.string.mic_off_notice),
                 isError = true,
-            ) { TextButton(onClick = actions.openMicrophoneSettings) { Text("Open settings") } }
+            ) { TextButton(onClick = actions.openMicrophoneSettings) { Text(stringResource(R.string.action_open_settings)) } }
         }
         expanded?.let { id -> state.calls[id]?.let { c -> CallCard(state, c, now, actions) } }
         for (r in rows) {
@@ -149,14 +152,15 @@ private fun CallCard(state: AppState, c: CallInfo, now: Timestamp, actions: Call
                 modifier = Modifier.padding(top = 8.dp).semantics { heading() },
             )
             card.accountTitle?.let {
-                Text("via ${DgText.sanitize(it)}", style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
+                Text(stringResource(R.string.call_via, DgText.sanitize(it)), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
             }
             StatePill(card.state, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
             if (card.showsDuration) {
                 val d = AppStatus.callDurationText(c, now) ?: "00:00"
+                val durationDescription = stringResource(R.string.call_duration_a11y, d)
                 Text(
                     d, style = TabularDisplay, color = Colors.TEXT.color(),
-                    modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = "Duration $d" },
+                    modifier = Modifier.padding(top = 4.dp).semantics { contentDescription = durationDescription },
                 )
             }
             SecurityLine(card)
@@ -164,16 +168,16 @@ private fun CallCard(state: AppState, c: CallInfo, now: Timestamp, actions: Call
             Spacer(Modifier.size(12.dp))
             when {
                 CardAction.Answer in card.actions -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PillButton("Decline", { actions.decline(c.id) }, Colors.DESTRUCTIVE.color(), Colors.ON_DESTRUCTIVE.color(), Modifier.weight(1f), DringgIcons.CallEnd)
-                    PillButton("Answer", { actions.answer(c.id) }, Colors.STATE_OK.color(), onStateOk(), Modifier.weight(1f), DringgIcons.Call)
+                    PillButton(stringResource(R.string.action_decline), { actions.decline(c.id) }, Colors.DESTRUCTIVE.color(), Colors.ON_DESTRUCTIVE.color(), Modifier.weight(1f), DringgIcons.CallEnd)
+                    PillButton(stringResource(R.string.action_answer), { actions.answer(c.id) }, Colors.STATE_OK.color(), onStateOk(), Modifier.weight(1f), DringgIcons.Call)
                 }
-                CardAction.Dismiss in card.actions -> OutlinedButton(onClick = { actions.dismiss(c.id) }) { Text("Dismiss") }
+                CardAction.Dismiss in card.actions -> OutlinedButton(onClick = { actions.dismiss(c.id) }) { Text(stringResource(R.string.action_dismiss)) }
                 else -> {
                     if (showKeypad) InCallKeypad(actions) else Controls(state, c, card, actions) { showKeypad = true }
-                    if (showKeypad) TextButton(onClick = { showKeypad = false }) { Text("Hide keypad") }
+                    if (showKeypad) TextButton(onClick = { showKeypad = false }) { Text(stringResource(R.string.call_hide_keypad)) }
                     if (CardAction.HangUp in card.actions) {
                         PillButton(
-                            "End call", { actions.hangUp(c.id) }, Colors.DESTRUCTIVE.color(), Colors.ON_DESTRUCTIVE.color(),
+                            stringResource(R.string.call_end), { actions.hangUp(c.id) }, Colors.DESTRUCTIVE.color(), Colors.ON_DESTRUCTIVE.color(),
                             Modifier.fillMaxWidth().padding(top = 12.dp).testTag("hangUp"), DringgIcons.CallEnd,
                         )
                     }
@@ -205,7 +209,7 @@ private fun TransferLine(t: TransferPresentation, onDismiss: () -> Unit) {
         isError = t.kind == org.dringg.app.core.presentation.TransferKind.Failed,
         detail = t.detail,
         modifier = Modifier.padding(top = 8.dp),
-    ) { if (t.isDismissible) TextButton(onClick = onDismiss) { Text("Dismiss") } }
+    ) { if (t.isDismissible) TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_dismiss)) } }
 }
 
 /** In-call controls in a 3 x 2 grid (spec layout table): Mute, Keypad, Speaker / Hold, Add call, Transfer. */
@@ -217,26 +221,26 @@ private fun Controls(state: AppState, c: CallInfo, card: CallCardPresentation, a
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CallControl(
-                if (card.muted) "Unmute" else "Mute", if (card.muted) DringgIcons.MicOff else DringgIcons.Mic,
-                { actions.toggleMute(c.id) }, enabled = canMute, on = card.muted, stateText = if (card.muted) "on" else "off",
+                stringResource(if (card.muted) R.string.control_unmute else R.string.control_mute), if (card.muted) DringgIcons.MicOff else DringgIcons.Mic,
+                { actions.toggleMute(c.id) }, enabled = canMute, on = card.muted, stateText = stringResource(if (card.muted) R.string.control_state_on else R.string.control_state_off),
             )
-            CallControl("Keypad", DringgIcons.Dialpad, openKeypad, enabled = keypad)
+            CallControl(stringResource(R.string.control_keypad), DringgIcons.Dialpad, openKeypad, enabled = keypad)
             CallControl(
-                "Speaker", DringgIcons.Speaker, {}, enabled = false,
-                hint = "Audio routing (speaker, Bluetooth) comes with the system call integration.",
+                stringResource(R.string.control_speaker), DringgIcons.Speaker, {}, enabled = false,
+                hint = stringResource(R.string.hint_speaker_routing),
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CallControl(
-                if (card.holdIsResume) "Resume" else "Hold", if (card.holdIsResume) DringgIcons.Resume else DringgIcons.Pause,
+                stringResource(if (card.holdIsResume) R.string.control_resume else R.string.control_hold), if (card.holdIsResume) DringgIcons.Resume else DringgIcons.Pause,
                 { actions.toggleHold(c.id) }, enabled = CardAction.Hold in card.actions,
-                on = card.holdIsResume, stateText = if (card.holdIsResume) "on hold" else null,
+                on = card.holdIsResume, stateText = if (card.holdIsResume) stringResource(R.string.control_state_on_hold) else null,
             )
             CallControl(
-                "Add call", DringgIcons.Add, actions.addCall, enabled = canAdd,
-                hint = if (canAdd) "Returns to the keypad to place another call." else "Maximum of $MAX_CALLS calls reached.",
+                stringResource(R.string.control_add_call), DringgIcons.Add, actions.addCall, enabled = canAdd,
+                hint = if (canAdd) stringResource(R.string.hint_add_call) else pluralStringResource(R.plurals.hint_max_calls, MAX_CALLS, MAX_CALLS),
             )
-            CallControl("Transfer", DringgIcons.Forward, { actions.openTransfer(c.id) }, enabled = card.transferEnabled)
+            CallControl(stringResource(R.string.control_transfer), DringgIcons.Forward, { actions.openTransfer(c.id) }, enabled = card.transferEnabled)
         }
     }
 }
@@ -271,7 +275,7 @@ private fun CallRow(r: CallRowPresentation, c: CallInfo?, now: Timestamp, action
                     Text(r.remoteName, style = MaterialTheme.typography.titleMedium, maxLines = 2)
                     val d = if (r.showsDuration && c != null) AppStatus.callDurationText(c, now) else null
                     if (d != null) Text(d, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
-                    if (r.onSpeaker) Text("On speaker", style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
+                    if (r.onSpeaker) Text(stringResource(R.string.call_on_speaker), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
                 }
                 StatePill(r.state)
             }
@@ -280,16 +284,16 @@ private fun CallRow(r: CallRowPresentation, c: CallInfo?, now: Timestamp, action
                 for (a in r.actions) {
                     val prominent = a == r.prominent
                     val (label, run) = when (a) {
-                        CallRowAction.Answer -> "Answer" to { actions.answer(r.id) }
-                        CallRowAction.Decline -> "Decline" to { actions.decline(r.id) }
-                        CallRowAction.SwitchTo -> "Switch to this call" to { actions.switchTo(r.id) }
-                        CallRowAction.Hold -> "Hold" to { actions.hold(r.id) }
-                        CallRowAction.Transfer -> "Transfer" to { actions.openTransfer(r.id) }
-                        CallRowAction.HangUp -> "End" to { actions.hangUp(r.id) }
-                        CallRowAction.Dismiss -> "Dismiss" to { actions.dismiss(r.id) }
+                        CallRowAction.Answer -> stringResource(R.string.action_answer) to { actions.answer(r.id) }
+                        CallRowAction.Decline -> stringResource(R.string.action_decline) to { actions.decline(r.id) }
+                        CallRowAction.SwitchTo -> stringResource(R.string.row_switch_to) to { actions.switchTo(r.id) }
+                        CallRowAction.Hold -> stringResource(R.string.control_hold) to { actions.hold(r.id) }
+                        CallRowAction.Transfer -> stringResource(R.string.control_transfer) to { actions.openTransfer(r.id) }
+                        CallRowAction.HangUp -> stringResource(R.string.row_end) to { actions.hangUp(r.id) }
+                        CallRowAction.Dismiss -> stringResource(R.string.action_dismiss) to { actions.dismiss(r.id) }
                     }
                     val enabled = a != CallRowAction.Transfer || r.transferEnabled
-                    val description = "$label, ${r.remoteName}"
+                    val description = stringResource(R.string.row_action_a11y, label, r.remoteName)
                     if (prominent) {
                         PillButton(
                             label, run,
@@ -330,16 +334,16 @@ fun IncomingCallBanner(b: IncomingBanner, onAnswer: () -> Unit, onDecline: () ->
                 Column(Modifier.weight(1f)) {
                     Text(b.caller, style = MaterialTheme.typography.titleMedium)
                     Text(b.uri, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color(), maxLines = 1)
-                    b.account?.let { Text("to $it", style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color()) }
+                    b.account?.let { Text(stringResource(R.string.banner_to_account, it), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color()) }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 12.dp)) {
                 PillButton(
-                    "Answer", onAnswer, Colors.STATE_OK.color(), onStateOk(),
+                    stringResource(R.string.action_answer), onAnswer, Colors.STATE_OK.color(), onStateOk(),
                     Modifier.weight(1f).testTag("answerButton"), DringgIcons.Call, minHeight = MobileSize.BANNER_BUTTON.toInt(),
                 )
                 PillButton(
-                    "Decline", onDecline, Colors.DESTRUCTIVE.color(), Colors.ON_DESTRUCTIVE.color(),
+                    stringResource(R.string.action_decline), onDecline, Colors.DESTRUCTIVE.color(), Colors.ON_DESTRUCTIVE.color(),
                     Modifier.weight(1f).testTag("declineButton"), DringgIcons.CallEnd, minHeight = MobileSize.BANNER_BUTTON.toInt(),
                 )
             }
@@ -353,15 +357,15 @@ fun IncomingCallBanner(b: IncomingBanner, onAnswer: () -> Unit, onDecline: () ->
 fun TransferSheet(t: TransferUi, onChange: (String) -> Unit, onSubmit: () -> Unit, onClose: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose) {
         Column(Modifier.padding(horizontal = MobileSize.GUTTER.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Transfer ${t.remoteName}", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            Text(stringResource(R.string.transfer_title, t.remoteName), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             Text(
-                "The other party is asked to call this number or address (blind transfer). Your call ends when it succeeds.",
+                stringResource(R.string.transfer_explainer),
                 style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color(),
             )
             OutlinedTextField(
                 value = t.destination,
                 onValueChange = onChange,
-                label = { Text("Number or address") },
+                label = { Text(stringResource(R.string.field_number_or_address)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth().testTag("transferDestination"),
@@ -371,9 +375,9 @@ fun TransferSheet(t: TransferUi, onChange: (String) -> Unit, onSubmit: () -> Uni
                 Text(t.disabledReason, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_cancel)) }
                 PillButton(
-                    "Transfer", onSubmit, Colors.ACCENT.color(), Colors.ON_ACCENT.color(), Modifier.weight(1f),
+                    stringResource(R.string.control_transfer), onSubmit, Colors.ACCENT.color(), Colors.ON_ACCENT.color(), Modifier.weight(1f),
                     enabled = t.disabledReason == null, minHeight = MobileSize.TOUCH_TARGET.toInt(),
                 )
             }

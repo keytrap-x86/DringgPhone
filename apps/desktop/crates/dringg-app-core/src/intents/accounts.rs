@@ -1,11 +1,13 @@
 use super::store::{lock, Store};
 use super::IntentResult;
 use crate::domain::*;
+use crate::i18n::{t, Msg};
+use crate::tr;
 use crate::state::{AccountProfile, AccountSummary};
 use crate::storage::{load_accounts, AccountStorageMode, PasswordHints};
 
-fn secret_error(action: &str, e: &crate::platform::SecretStoreError) -> PresentableError {
-    PresentableError::new(format!("{action} failed"), e.to_string())
+fn secret_error(action: Msg, e: &crate::platform::SecretStoreError) -> PresentableError {
+    PresentableError::new(PresentableError::failed_title(action), e.to_string())
 }
 
 impl Store {
@@ -15,19 +17,19 @@ impl Store {
 
     /// Hands an account to the engine. `password` is forwarded to the engine only; it is not stored anywhere in the store.
     pub fn add_account(&self, config: &AccountConfiguration, password: Option<&str>) -> IntentResult<AccountId> {
-        let id = self.perform("Add account", |e| e.add_account(config, password))?;
+        let id = self.perform(Msg::ActionAddAccount, |e| e.add_account(config, password))?;
         self.update(|s| s.account_added(id, AccountSummary::from_config(config)));
         Ok(id)
     }
 
     pub fn remove_account(&self, id: AccountId) -> IntentResult {
-        self.perform("Remove account", |e| e.remove_account(id))?;
+        self.perform(Msg::ActionRemoveAccount, |e| e.remove_account(id))?;
         self.update(|s| s.account_removed(id));
         Ok(())
     }
 
     pub fn set_registered(&self, registered: bool, id: AccountId) -> IntentResult {
-        self.perform(if registered { "Register" } else { "Unregister" }, |e| e.set_registered(id, registered))
+        self.perform(if registered { Msg::ActionRegister } else { Msg::ActionUnregister }, |e| e.set_registered(id, registered))
     }
 
     /// Writes one account's settings to the core database (no-op without a database). Never writes a password.
@@ -36,9 +38,9 @@ impl Store {
             return None;
         }
         let saved = s.saved();
-        match self.perform_result("Save account", |e| e.save_account(&saved)) {
+        match self.perform_result(Msg::ActionSaveAccount, |e| e.save_account(&saved)) {
             Ok(_) => None,
-            Err(e) => Some(PresentableError::new("Save account failed", format!("The account could not be written to the database: {}", e.detail))),
+            Err(e) => Some(PresentableError::new(PresentableError::failed_title(Msg::ActionSaveAccount), tr!(Msg::AccountNotWritten, reason = e.detail))),
         }
     }
 
@@ -46,10 +48,10 @@ impl Store {
         if lock(&self.meta).account_storage_mode != AccountStorageMode::Core {
             return None;
         }
-        match self.perform_result("Delete account", |e| e.delete_saved_account(id)) {
+        match self.perform_result(Msg::ActionDeleteAccount, |e| e.delete_saved_account(id)) {
             Ok(()) => None,
             Err(e) if e.code == Some(ErrorKind::NotFound) => None,
-            Err(e) => Some(PresentableError::new("Delete account failed", format!("The account could not be removed from the database: {}", e.detail))),
+            Err(e) => Some(PresentableError::new(PresentableError::failed_title(Msg::ActionDeleteAccount), tr!(Msg::AccountNotRemoved, reason = e.detail))),
         }
     }
 
@@ -76,7 +78,7 @@ impl Store {
                 continue;
             }
             let cfg = a.settings.configuration();
-            match self.perform_result("Add account", |e| e.add_account(&cfg, a.password.as_deref())) {
+            match self.perform_result(Msg::ActionAddAccount, |e| e.add_account(&cfg, a.password.as_deref())) {
                 Ok(id) => self.update(|s| {
                     s.account_added(id, AccountSummary::from_config(&cfg));
                     s.profile_upserted(AccountProfile::with_engine(a.settings.clone(), id));
@@ -94,14 +96,14 @@ impl Store {
     fn restore_old(&self, existing: &Option<AccountProfile>, old_password: &Option<String>) {
         let Some(ex) = existing else { return };
         let cfg = ex.settings.configuration();
-        match self.perform_result("Add account", |e| e.add_account(&cfg, old_password.as_deref())) {
+        match self.perform_result(Msg::ActionAddAccount, |e| e.add_account(&cfg, old_password.as_deref())) {
             Ok(nid) => self.update(|s| {
                 s.account_added(nid, AccountSummary::from_config(&cfg));
                 s.profile_upserted(AccountProfile::with_engine(ex.settings.clone(), nid));
             }),
             Err(_) => self.update(|s| {
                 let mut p = AccountProfile::new(ex.settings.clone());
-                p.engine_error = Some("Could not be restored after a failed edit.".into());
+                p.engine_error = Some(t(Msg::AccountNotRestored));
                 s.profile_upserted(p);
             }),
         }
@@ -112,7 +114,7 @@ impl Store {
     /// "update account", so an edit removes and re-adds the engine account.
     pub fn save_account(&self, settings: &StoredAccount, password: Option<&str>) -> Option<PresentableError> {
         if self.state().engine != crate::state::EngineStatus::Running {
-            return Some(PresentableError::new("Save account failed", "The phone engine is not running."));
+            return Some(PresentableError::engine_not_running(Msg::ActionSaveAccount));
         }
         let state = self.state();
         let existing: Option<AccountProfile> = state.profiles.iter().find(|p| p.id() == settings.id).cloned();
@@ -127,8 +129,8 @@ impl Store {
         if pw.is_none() && existing.as_ref().map(|e| e.settings.has_password).unwrap_or(false) {
             match self.cfg.secrets.password(id) {
                 Ok(Some(p)) => pw = Some(p),
-                Ok(None) => return Some(PresentableError::new("Save account failed", "The saved password is missing. Enter the password again.")),
-                Err(e) => return Some(secret_error("Read saved password", &e)),
+                Ok(None) => return Some(PresentableError::new(PresentableError::failed_title(Msg::ActionSaveAccount), t(Msg::SavedPasswordMissing))),
+                Err(e) => return Some(secret_error(Msg::ActionReadSavedPassword, &e)),
             }
         }
         s.has_password = pw.is_some();
@@ -139,14 +141,14 @@ impl Store {
             if existing.as_ref().map(|e| e.settings.has_password).unwrap_or(false) {
                 old_password = if new_password { self.cfg.secrets.password(id).ok().flatten() } else { pw.clone() };
             }
-            if let Err(e) = self.perform_result("Update account", |e| e.remove_account(old)) {
+            if let Err(e) = self.perform_result(Msg::ActionUpdateAccount, |e| e.remove_account(old)) {
                 return Some(e);
             }
             self.update(|st| st.account_removed(old));
         }
 
         let cfg = s.configuration();
-        let new_id = match self.perform_result("Add account", |e| e.add_account(&cfg, pw.as_deref())) {
+        let new_id = match self.perform_result(Msg::ActionAddAccount, |e| e.add_account(&cfg, pw.as_deref())) {
             Ok(nid) => nid,
             Err(e) => {
                 self.restore_old(&existing, &old_password);
@@ -156,10 +158,10 @@ impl Store {
         if new_password {
             if let Some(p) = &pw {
                 if let Err(e) = self.cfg.secrets.set_password(p, id) {
-                    let _ = self.perform_result("Update account", |en| en.remove_account(new_id));
+                    let _ = self.perform_result(Msg::ActionUpdateAccount, |en| en.remove_account(new_id));
                     self.update(|st| st.account_removed(new_id));
                     self.restore_old(&existing, &old_password);
-                    return Some(secret_error("Save password", &e));
+                    return Some(secret_error(Msg::ActionSavePassword, &e));
                 }
             }
         }
@@ -175,12 +177,12 @@ impl Store {
     pub fn set_account_enabled(&self, enabled: bool, profile: Uuid) -> Option<PresentableError> {
         let state = self.state();
         let Some(p) = state.profiles.iter().find(|p| p.id() == profile) else {
-            return Some(PresentableError::new("Account unavailable", "The account is not known to the phone engine."));
+            return Some(PresentableError::new(t(Msg::AccountUnavailable), t(Msg::AccountUnknownToEngine)));
         };
         let Some(eid) = p.engine_id else {
-            return Some(PresentableError::new("Account unavailable", "The account is not known to the phone engine."));
+            return Some(PresentableError::new(t(Msg::AccountUnavailable), t(Msg::AccountUnknownToEngine)));
         };
-        if let Err(e) = self.perform_result(if enabled { "Register" } else { "Unregister" }, |en| en.set_registered(eid, enabled)) {
+        if let Err(e) = self.perform_result(if enabled { Msg::ActionRegister } else { Msg::ActionUnregister }, |en| en.set_registered(eid, enabled)) {
             self.update(|s| s.last_error = Some(e.clone()));
             return Some(e);
         }
@@ -197,11 +199,11 @@ impl Store {
         let state = self.state();
         let p = state.profiles.iter().find(|p| p.id() == profile)?.clone();
         if let Err(e) = self.cfg.secrets.delete_password(profile) {
-            return Some(secret_error("Delete saved password", &e));
+            return Some(secret_error(Msg::ActionDeleteSavedPassword, &e));
         }
         self.hints().set(profile, false);
         if let Some(eid) = p.engine_id {
-            if let Err(e) = self.perform_result("Remove account", |en| en.remove_account(eid)) {
+            if let Err(e) = self.perform_result(Msg::ActionRemoveAccount, |en| en.remove_account(eid)) {
                 // The engine does not know it anymore: continue, the saved settings must still go.
                 if e.code != Some(ErrorKind::NotFound) {
                     self.update(|s| s.last_error = Some(e.clone()));

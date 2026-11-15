@@ -2,6 +2,8 @@
 
 use crate::domain::*;
 use crate::engine::MAX_CALLS;
+use crate::i18n::{t, Msg};
+use crate::tr;
 use crate::state::EngineStatus;
 
 /// The 12 keys in spec order with their letters (ITU E.161).
@@ -18,8 +20,8 @@ pub fn is_dtmf_character(c: char) -> bool {
 /// Accessible name: digit plus letters ("2, A B C").
 pub fn accessibility_label(digit: char, letters: &str) -> String {
     let name = match digit {
-        '*' => "star".to_string(),
-        '#' => "pound".to_string(),
+        '*' => t(Msg::KeyStar),
+        '#' => t(Msg::KeyPound),
         d => d.to_string(),
     };
     if letters.is_empty() || digit == '0' {
@@ -75,25 +77,25 @@ pub fn call_disabled_reason(
     live_calls: usize,
 ) -> Option<String> {
     match engine {
-        EngineStatus::Starting => return Some("The phone engine is starting.".into()),
-        EngineStatus::Failed(_) => return Some("The phone engine failed to start.".into()),
-        EngineStatus::Stopped => return Some("The phone engine is stopped.".into()),
+        EngineStatus::Starting => return Some(t(Msg::EngineIsStarting)),
+        EngineStatus::Failed(_) => return Some(t(Msg::EngineFailedToStart)),
+        EngineStatus::Stopped => return Some(t(Msg::EngineIsStopped)),
         EngineStatus::Running => {}
     }
     if !has_accounts {
-        return Some("Add an account first.".into());
+        return Some(t(Msg::AddAccountFirst));
     }
     if !has_registered {
-        return Some("No account is registered.".into());
+        return Some(t(Msg::NoAccountRegistered));
     }
     if live_calls >= MAX_CALLS {
-        return Some(format!("Maximum of {MAX_CALLS} calls reached. End a call first."));
+        return Some(tr!(Msg::MaxCallsReached, max = MAX_CALLS));
     }
     if destination(text).is_empty() {
-        return Some("Enter a number or address.".into());
+        return Some(t(Msg::EnterNumberOrAddress));
     }
     if placing {
-        return Some("Calling\u{2026}".into());
+        return Some(t(Msg::CallCalling));
     }
     None
 }

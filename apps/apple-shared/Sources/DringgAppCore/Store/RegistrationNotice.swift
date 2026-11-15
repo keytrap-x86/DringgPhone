@@ -26,8 +26,8 @@ public struct RegistrationNotice: Sendable, Equatable {
     public var text: String
     public var actions: [Action]
 
-    public static let offlineText = "No network connection"
-    public static let rejectedText = "Sign-in rejected \u{2014} check the username and password"
+    public static var offlineText: String { L("No network connection") }
+    public static var rejectedText: String { L("Sign-in rejected \u{2014} check the username and password") }
 
     public static func isAuthRejection(_ sipStatus: Int32) -> Bool { [401, 403, 407].contains(sipStatus) }
 
@@ -44,7 +44,7 @@ public struct RegistrationNotice: Sendable, Equatable {
         let r = NotificationText.sanitize(reason, maxCharacters: RemoteTextLimit.failureReason)   // from the server: untrusted
         let what: String
         if sipStatus > 0 { what = "SIP \(sipStatus)" + (r.isEmpty ? "" : " \(r)") }
-        else { what = r.isEmpty ? "Could not reach the server" : r.prefix(1).uppercased() + r.dropFirst() }
-        return RegistrationNotice(kind: .willRetry, text: "\(what) \u{2014} will retry automatically", actions: [])
+        else { what = r.isEmpty ? L("Could not reach the server") : r.prefix(1).uppercased() + r.dropFirst() }
+        return RegistrationNotice(kind: .willRetry, text: L("\(what) \u{2014} will retry automatically"), actions: [])
     }
 }

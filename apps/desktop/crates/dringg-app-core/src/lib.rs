@@ -10,6 +10,7 @@
 pub mod design;
 pub mod domain;
 pub mod engine;
+pub mod i18n;
 pub mod intents;
 pub mod platform;
 pub mod presentation;

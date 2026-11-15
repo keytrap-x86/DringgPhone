@@ -42,8 +42,8 @@ public struct DringgPhoneApp: App {
 
     public var body: some Scene {
         Window(WindowPresenter.mainWindowTitle, id: "main") {
-            RootView(store: store, navigation: navigation, audio: audio, history: history, windows: AppDelegate.services?.windows)
-                .frame(minWidth: DGSize.minWindow.width, minHeight: DGSize.minWindow.height)
+            MainWindowContent(store: store, navigation: navigation, audio: audio, history: history,
+                              windows: AppDelegate.services?.windows)
         }
         .defaultSize(DGSize.defaultWindow)
         .windowResizability(.contentMinSize)
@@ -61,6 +61,24 @@ public struct DringgPhoneApp: App {
     }
 }
 
+/// Main window content. Extracted and `@_optimize(none)` on `content()` only to work around a SILCombine/CSE crash
+/// (Operand.swift:83) in Swift 6.4.2 on `.frame(minWidth:...minHeight:)`; remove once the toolchain is fixed.
+struct MainWindowContent: View {
+    let store: AppStore
+    let navigation: AppNavigation
+    let audio: AudioDeviceModel
+    let history: HistoryModel
+    let windows: WindowPresenter?
+
+    var body: some View { content() }
+
+    @_optimize(none)
+    private func content() -> some View {
+        RootView(store: store, navigation: navigation, audio: audio, history: history, windows: windows)
+            .frame(minWidth: DGSize.minWindow.width, minHeight: DGSize.minWindow.height)
+    }
+}
+
 /// Menu items carry the spec's keyboard shortcuts (section 11); macOS lists shortcuts in menus.
 struct PhoneCommands: Commands {
     let store: AppStore
@@ -69,33 +87,33 @@ struct PhoneCommands: Commands {
     var body: some Commands {
         let call = store.focusedCall
         let actions = call.map { CallCardPresentation.make($0, accountTitle: nil).actions } ?? []
-        CommandMenu("Call") {
-            Button("Focus Dial Field") { navigation.focusDialField() }.keyboardShortcut("l", modifiers: .command)
+        CommandMenu(L("Call")) {
+            Button(L("Focus Dial Field")) { navigation.focusDialField() }.keyboardShortcut("l", modifiers: .command)
             Divider()
-            Button("Answer") { if let c = call { Task { await store.answer(c.id) } } }
+            Button(L("Answer")) { if let c = call { Task { await store.answer(c.id) } } }
                 .keyboardShortcut("a", modifiers: [.command, .shift]).disabled(!actions.contains(.answer))
-            Button("Hang Up / Decline") { if let c = call { Task { await store.hangUp(c.id) } } }
+            Button(L("Hang Up / Decline")) { if let c = call { Task { await store.hangUp(c.id) } } }
                 .keyboardShortcut("h", modifiers: [.command, .shift])
                 .disabled(!actions.contains(.hangUp) && !actions.contains(.decline))
-            Button("Mute / Unmute") { if let c = call { Task { await store.toggleMute(c.id) } } }
+            Button(L("Mute / Unmute")) { if let c = call { Task { await store.toggleMute(c.id) } } }
                 .keyboardShortcut("m", modifiers: [.command, .shift]).disabled(!actions.contains(.mute))
-            Button("Hold / Resume") { if let c = call { Task { await store.toggleHold(c.id) } } }
+            Button(L("Hold / Resume")) { if let c = call { Task { await store.toggleHold(c.id) } } }
                 .keyboardShortcut("p", modifiers: [.command, .shift]).disabled(!actions.contains(.hold))
-            Button("Copy Remote URI") {
+            Button(L("Copy Remote URI")) {
                 if let c = call, !c.remoteURI.isEmpty {
                     NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c.remoteURI, forType: .string)
                 }
             }
             .keyboardShortcut("c", modifiers: [.command, .shift]).disabled((call?.remoteURI ?? "").isEmpty)
         }
-        CommandMenu("Go") {
+        CommandMenu(L("Go")) {
             ForEach(AppTab.allCases) { tab in
                 Button(tab.title) { navigation.tab = tab }.keyboardShortcut(KeyEquivalent(tab.shortcut), modifiers: .command)
             }
         }
         // "Settings…" (Cmd+,) is supplied by the Settings scene; this adds the direct route to the Accounts pane.
         CommandGroup(after: .appSettings) {
-            Button("Accounts\u{2026}") { navigation.showSettings(.accounts) }
+            Button(L("Accounts\u{2026}")) { navigation.showSettings(.accounts) }
         }
     }
 }

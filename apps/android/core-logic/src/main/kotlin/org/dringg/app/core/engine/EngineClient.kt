@@ -1,5 +1,6 @@
 package org.dringg.app.core.engine
 
+import org.dringg.app.core.i18n.L10n
 import org.dringg.app.core.domain.AccountConfiguration
 import org.dringg.app.core.domain.AccountId
 import org.dringg.app.core.domain.AudioDevice
@@ -64,7 +65,7 @@ interface EngineClient {
 
 /** Stand-in used when the engine could not be created: every operation fails with a clear message. */
 object NoEngine : EngineClient {
-    private fun err(): Nothing = throw EngineException.of(ErrorKind.InvalidState, "The phone engine is not running.")
+    private fun err(): Nothing = throw EngineException.of(ErrorKind.InvalidState, L10n.s.engineNotRunning)
     override fun addAccount(config: AccountConfiguration, password: String?): AccountId = err()
     override fun removeAccount(id: AccountId) = err()
     override fun setRegistered(id: AccountId, registered: Boolean) = err()

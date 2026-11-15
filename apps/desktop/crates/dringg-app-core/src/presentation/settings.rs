@@ -3,6 +3,7 @@
 //! window; panes General/Accounts/Audio; main navigation Dial, Calls, History).
 
 use crate::domain::Uuid;
+use crate::i18n::{t, Msg};
 use crate::platform::{AppIdentity, Preferences};
 use std::sync::Arc;
 
@@ -23,12 +24,12 @@ impl SettingsPane {
             Self::Audio => "audio",
         }
     }
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::General => "General",
-            Self::Accounts => "Accounts",
-            Self::Audio => "Audio",
-        }
+    pub fn title(self) -> String {
+        t(match self {
+            Self::General => Msg::SettingsGeneral,
+            Self::Accounts => Msg::SettingsAccounts,
+            Self::Audio => Msg::SettingsAudio,
+        })
     }
     /// An unknown or missing stored value opens General.
     pub fn from_stored(s: Option<&str>) -> SettingsPane {
@@ -46,12 +47,12 @@ pub enum AppTab {
 
 impl AppTab {
     pub const ALL: [AppTab; 3] = [Self::Dial, Self::Calls, Self::History];
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Dial => "Dial",
-            Self::Calls => "Calls",
-            Self::History => "History",
-        }
+    pub fn title(self) -> String {
+        t(match self {
+            Self::Dial => Msg::TabDial,
+            Self::Calls => Msg::TabCalls,
+            Self::History => Msg::TabHistory,
+        })
     }
     /// The digit of the shortcut: Mod+1 Dial, Mod+2 Calls, Mod+3 History (Mod = Ctrl on Windows/Linux).
     pub fn shortcut_key(self) -> char {
@@ -122,12 +123,12 @@ impl AppearanceMode {
             Self::Dark => "dark",
         }
     }
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::System => "System",
-            Self::Light => "Light",
-            Self::Dark => "Dark",
-        }
+    pub fn title(self) -> String {
+        t(match self {
+            Self::System => Msg::AppearanceSystem,
+            Self::Light => Msg::AppearanceLight,
+            Self::Dark => Msg::AppearanceDark,
+        })
     }
     pub fn from_stored(s: Option<&str>) -> AppearanceMode {
         Self::ALL.into_iter().find(|m| Some(m.as_str()) == s).unwrap_or(Self::System)

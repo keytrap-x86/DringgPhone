@@ -16,9 +16,10 @@ public struct AudioNotice: Sendable, Equatable {
     public var text: String
     public var detail: String?
 
-    public static let connectingText = "Connecting audio\u{2026}"
-    public static let failedDetail =
-        "The call continues, but you cannot hear or be heard until the audio device works. Check Settings \u{25B8} Audio, or place the next call again."
+    public static var connectingText: String { L("Connecting audio\u{2026}") }
+    public static var failedDetail: String {
+        L("The call continues, but you cannot hear or be heard until the audio device works. Check Settings \u{25B8} Audio, or place the next call again.")
+    }
     static let reasonLimit = 120
 
     /// nil when there is nothing to say.
@@ -31,7 +32,7 @@ public struct AudioNotice: Sendable, Equatable {
             return AudioNotice(kind: .connecting, text: connectingText, detail: nil)
         case .failed(let reason):
             let r = NotificationText.sanitize(reason, maxCharacters: reasonLimit)   // from the core: untrusted
-            let text = r.isEmpty ? "Audio could not be started" : "Audio could not be started: \(r)"
+            let text = r.isEmpty ? L("Audio could not be started") : L("Audio could not be started: \(r)")
             return AudioNotice(kind: .failed, text: text, detail: failedDetail)
         }
     }

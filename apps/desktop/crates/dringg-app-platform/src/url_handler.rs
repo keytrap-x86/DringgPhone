@@ -11,6 +11,8 @@
 //! The forwarded link reaches the app through single instance (`instance`) and is only pre-filled (`links`).
 
 use crate::links::LinkScheme;
+use dringg_app_core::i18n::{t, Msg};
+use dringg_app_core::tr;
 use dringg_app_core::platform::AppIdentity;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -46,18 +48,13 @@ impl HandlerStatus {
     pub fn text(&self) -> Option<String> {
         let list = |v: &[LinkScheme]| v.iter().map(|s| format!("{}:", s.as_str())).collect::<Vec<_>>().join(", ");
         match self {
-            HandlerStatus::Registered => Some("sip:, sips: and tel: links open in Dringg Phone.".into()),
-            HandlerStatus::NotRegistered => Some("Dringg Phone does not open call links yet.".into()),
-            HandlerStatus::Partly { other_app, unset } => {
-                let mut parts = Vec::new();
-                if !other_app.is_empty() {
-                    parts.push(format!("{} links open in another app", list(other_app)));
-                }
-                if !unset.is_empty() {
-                    parts.push(format!("{} links open in no app", list(unset)));
-                }
-                Some(format!("{}.", parts.join("; ")))
-            }
+            HandlerStatus::Registered => Some(t(Msg::LinksOpenHere)),
+            HandlerStatus::NotRegistered => Some(t(Msg::LinksNotOpenedYet)),
+            HandlerStatus::Partly { other_app, unset } => Some(match (other_app.is_empty(), unset.is_empty()) {
+                (false, false) => tr!(Msg::LinksOtherAppAndNoApp, other = list(other_app), unset = list(unset)),
+                (false, true) => tr!(Msg::LinksOtherApp, other = list(other_app)),
+                _ => tr!(Msg::LinksNoApp, unset = list(unset)),
+            }),
             HandlerStatus::Unsupported => None,
         }
     }
@@ -146,8 +143,8 @@ impl UrlHandlerRegistrar for SystemRegistrar {
         HandlerStatus::from_owners(&owners)
     }
     fn register(&self) -> Result<HandlerStatus, String> {
-        let desktop = self.desktop_path().ok_or("no XDG data folder (HOME is not set)")?;
-        let list_path = self.mimeapps_path().ok_or("no XDG config folder (HOME is not set)")?;
+        let desktop = self.desktop_path().ok_or_else(|| t(Msg::ErrNoXdgData))?;
+        let list_path = self.mimeapps_path().ok_or_else(|| t(Msg::ErrNoXdgConfig))?;
         let entry = crate::desktop_entry::handler_entry(&self.identity, &self.exe.to_string_lossy());
         crate::fsutil::write_atomic(&desktop, entry.as_bytes(), 0o644)?;
         let old = std::fs::read_to_string(&list_path).unwrap_or_default();
@@ -191,7 +188,7 @@ impl UrlHandlerRegistrar for SystemRegistrar {
         HandlerStatus::Unsupported
     }
     fn register(&self) -> Result<HandlerStatus, String> {
-        Err("call-link registration is not provided on this OS".into())
+        Err(t(Msg::ErrLinksUnsupported))
     }
 }
 

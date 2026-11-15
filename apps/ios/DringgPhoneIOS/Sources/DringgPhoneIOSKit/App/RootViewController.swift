@@ -26,11 +26,11 @@ final class RootViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .dg(DGColor.bg)
         let keypad = UINavigationController(rootViewController: KeypadViewController(env: env))
-        keypad.tabBarItem = UITabBarItem(title: "Keypad", image: UIImage(systemName: "circle.grid.3x3.fill"), tag: AppTab.keypad.rawValue)
+        keypad.tabBarItem = UITabBarItem(title: L("Keypad"), image: UIImage(systemName: "circle.grid.3x3.fill"), tag: AppTab.keypad.rawValue)
         let recents = UINavigationController(rootViewController: RecentsViewController(env: env))
-        recents.tabBarItem = UITabBarItem(title: "Recents", image: UIImage(systemName: "clock.fill"), tag: AppTab.recents.rawValue)
+        recents.tabBarItem = UITabBarItem(title: L("Recents"), image: UIImage(systemName: "clock.fill"), tag: AppTab.recents.rawValue)
         settingsNav = UINavigationController(rootViewController: SettingsViewController(env: env))
-        settingsNav.tabBarItem = UITabBarItem(title: "Settings", image: UIImage(systemName: "gearshape.fill"), tag: AppTab.settings.rawValue)
+        settingsNav.tabBarItem = UITabBarItem(title: L("Settings"), image: UIImage(systemName: "gearshape.fill"), tag: AppTab.settings.rawValue)
         for nav in [keypad, recents, settingsNav!] { nav.navigationBar.prefersLargeTitles = true }
         tabs.viewControllers = [keypad, recents, settingsNav]
         tabs.delegate = self
@@ -46,7 +46,7 @@ final class RootViewController: UIViewController {
         cfg.titleLineBreakMode = .byTruncatingTail
         returnBar.configuration = cfg
         returnBar.addAction(UIAction { [weak self] _ in self?.env.navigation.callScreenMinimized = false }, for: .primaryActionTriggered)
-        returnBar.accessibilityHint = "Shows the call screen"
+        returnBar.accessibilityHint = L("Shows the call screen")
 
         let stack = UIStackView(arrangedSubviews: [returnBar, tabs.view])
         stack.axis = .vertical
@@ -95,7 +95,7 @@ final class RootViewController: UIViewController {
         if let e = state.lastError, e.id != shownError {
             shownError = e.id
             let a = UIAlertController(title: e.title, message: e.detail, preferredStyle: .alert)
-            a.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in self?.env.store.dismissError() })
+            a.addAction(UIAlertAction(title: L("OK"), style: .default) { [weak self] _ in self?.env.store.dismissError() })
             topPresented.present(a, animated: true)
         }
         if case .failed(let e) = state.engine, shownError != e.id {
@@ -114,10 +114,10 @@ final class RootViewController: UIViewController {
     private func renderReturnBarTitle() {
         guard !returnBar.isHidden, let call = env.store.state.focusedCall else { return }
         let card = CallCardPresentation.make(call, accountTitle: nil)
-        var t = "Return to call \u{00B7} \(card.remoteName)"
-        if card.showsDuration, let d = call.duration(at: Date()) { t += " \u{00B7} \(DurationFormat.string(d))" }
+        var t = L("Return to call \u{00B7} \(card.remoteName)")
+        if card.showsDuration, let d = call.duration(at: Date()) { t = L("Return to call \u{00B7} \(card.remoteName) \u{00B7} \(DurationFormat.string(d))") }
         returnBar.configuration?.attributedTitle = AttributedString(t, attributes: AttributeContainer([.font: DGFont.font(.label)]))
-        returnBar.accessibilityLabel = "Return to call with \(card.remoteName), \(card.state.text)"
+        returnBar.accessibilityLabel = L("Return to call with \(card.remoteName), \(card.state.text)")
     }
 }
 

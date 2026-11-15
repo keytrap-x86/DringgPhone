@@ -1,5 +1,7 @@
 package org.dringg.phone.ui.screens
 
+import androidx.compose.ui.res.stringResource
+import org.dringg.phone.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -66,13 +68,13 @@ fun HistoryScreen(h: HistoryUi, actions: HistoryActions, modifier: Modifier = Mo
     var confirmClear by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("History", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).semantics { heading() })
-            if (h.rows.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text("Clear") }
+            Text(stringResource(R.string.history_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).semantics { heading() })
+            if (h.rows.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text(stringResource(R.string.history_clear)) }
         }
         h.error?.let { ErrorBanner(it, actions.dismissError, Modifier.padding(horizontal = MobileSize.GUTTER.dp)) }
         when {
             h.unavailableReason != null -> Message(h.unavailableReason)
-            h.loaded && h.rows.isEmpty() -> Message("No calls yet. Calls you make and receive are listed here.")
+            h.loaded && h.rows.isEmpty() -> Message(stringResource(R.string.history_empty))
             else -> LazyColumn(Modifier.fillMaxSize().testTag("historyList")) {
                 items(h.rows, key = { it.id }) { r ->
                     HistoryRow(r, actions)
@@ -85,12 +87,12 @@ fun HistoryScreen(h: HistoryUi, actions: HistoryActions, modifier: Modifier = Mo
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Clear all recent calls?") },
-            text = { Text("This removes the whole call history from this device.") },
+            title = { Text(stringResource(R.string.history_clear_title)) },
+            text = { Text(stringResource(R.string.history_clear_body)) },
             confirmButton = {
-                TextButton(onClick = { confirmClear = false; actions.clearAll() }) { Text("Clear All", color = Colors.DESTRUCTIVE.color()) }
+                TextButton(onClick = { confirmClear = false; actions.clearAll() }) { Text(stringResource(R.string.history_clear_all), color = Colors.DESTRUCTIVE.color()) }
             },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }
@@ -107,6 +109,9 @@ private fun Message(text: String) {
 private fun HistoryRow(r: HistoryRowPresentation, actions: HistoryActions) {
     var menu by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val callBackLabel = stringResource(R.string.history_a11y_call_back)
+    val copyLabel = stringResource(R.string.history_a11y_copy)
+    val deleteLabel = stringResource(R.string.action_delete)
     val iconColor = if (r.kind == HistoryKind.Missed) Colors.STATE_ERROR.color() else Colors.TEXT_SECONDARY.color()
     val icon = when (r.kind) {
         HistoryKind.Missed -> DringgIcons.CallMissed
@@ -128,10 +133,10 @@ private fun HistoryRow(r: HistoryRowPresentation, actions: HistoryActions) {
                 .testTag("history_${r.id}")
                 .clearAndSetSemantics {
                     contentDescription = r.accessibilityLabel
-                    if (r.canCallBack) onClick(label = "Call back") { actions.callBack(r.id); true }
+                    if (r.canCallBack) onClick(label = callBackLabel) { actions.callBack(r.id); true }
                     customActions = buildList {
-                        if (r.copyText != null) add(CustomAccessibilityAction("Copy number or address") { copy(context, r.copyText!!); true })
-                        add(CustomAccessibilityAction("Delete") { actions.delete(r.id); true })
+                        if (r.copyText != null) add(CustomAccessibilityAction(copyLabel) { copy(context, r.copyText!!); true })
+                        add(CustomAccessibilityAction(deleteLabel) { actions.delete(r.id); true })
                     }
                 },
         ) {
@@ -155,12 +160,12 @@ private fun HistoryRow(r: HistoryRowPresentation, actions: HistoryActions) {
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            if (r.canCallBack) DropdownMenuItem(text = { Text("Call Back") }, leadingIcon = { Icon(DringgIcons.Call, null) }, onClick = { menu = false; actions.callBack(r.id) })
+            if (r.canCallBack) DropdownMenuItem(text = { Text(stringResource(R.string.history_menu_call_back)) }, leadingIcon = { Icon(DringgIcons.Call, null) }, onClick = { menu = false; actions.callBack(r.id) })
             r.copyText?.let { t ->
-                DropdownMenuItem(text = { Text("Copy Number or Address") }, leadingIcon = { Icon(DringgIcons.Copy, null) }, onClick = { menu = false; copy(context, t) })
+                DropdownMenuItem(text = { Text(stringResource(R.string.history_menu_copy)) }, leadingIcon = { Icon(DringgIcons.Copy, null) }, onClick = { menu = false; copy(context, t) })
             }
             DropdownMenuItem(
-                text = { Text("Delete", color = Colors.DESTRUCTIVE.color()) },
+                text = { Text(stringResource(R.string.action_delete), color = Colors.DESTRUCTIVE.color()) },
                 onClick = { menu = false; actions.delete(r.id) },
             )
         }

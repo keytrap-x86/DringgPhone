@@ -1,3 +1,5 @@
+use crate::i18n::{t, Msg};
+use crate::tr;
 use std::fmt;
 
 /// Status codes of the core ABI (`dg_status`), plus `Other` for errors that did not come from the core.
@@ -77,23 +79,29 @@ impl PresentableError {
         PresentableError { title: title.into(), detail: detail.into(), code: None }
     }
 
-    /// `action` is a short verb phrase ("Place call"). Never includes secrets: the message comes from the core.
-    pub fn from_engine(e: &EngineError, action: &str) -> PresentableError {
-        let hint = match e.kind {
-            ErrorKind::InvalidArgument => "The value was rejected.",
-            ErrorKind::InvalidState => "The phone engine is not in a state that allows this.",
-            ErrorKind::NotFound => "The account or call no longer exists.",
-            ErrorKind::AlreadyExists => "Another phone engine is already running.",
-            ErrorKind::Sip => "The SIP request failed.",
-            ErrorKind::Media => "Audio setup failed.",
-            _ => "The phone engine reported an error.",
-        };
-        let detail = if e.message.is_empty() { hint.to_string() } else { format!("{hint} {}", e.message) };
-        PresentableError { title: format!("{action} failed"), detail, code: Some(e.kind) }
+    /// `action` names what was attempted ("Place call"; one of the `Msg::Action*` messages). Never includes secrets:
+    /// the message comes from the core (and is not translated).
+    pub fn from_engine(e: &EngineError, action: Msg) -> PresentableError {
+        let hint = t(match e.kind {
+            ErrorKind::InvalidArgument => Msg::ErrValueRejected,
+            ErrorKind::InvalidState => Msg::ErrInvalidState,
+            ErrorKind::NotFound => Msg::ErrNotFound,
+            ErrorKind::AlreadyExists => Msg::ErrAlreadyExists,
+            ErrorKind::Sip => Msg::ErrSip,
+            ErrorKind::Media => Msg::ErrMedia,
+            _ => Msg::ErrEngineGeneric,
+        });
+        let detail = if e.message.is_empty() { hint } else { format!("{hint} {}", e.message) };
+        PresentableError { title: Self::failed_title(action), detail, code: Some(e.kind) }
     }
 
-    pub fn engine_not_running(action: &str) -> PresentableError {
-        PresentableError::new(format!("{action} failed"), "The phone engine is not running.")
+    /// "Place call failed".
+    pub fn failed_title(action: Msg) -> String {
+        tr!(Msg::ActionFailed, action = t(action))
+    }
+
+    pub fn engine_not_running(action: Msg) -> PresentableError {
+        PresentableError::new(Self::failed_title(action), t(Msg::ErrEngineNotRunning))
     }
 }
 
@@ -104,12 +112,12 @@ mod tests {
     // From PresentationTests.testPresentableErrorFromForeignError (adapted: foreign errors are `Other`).
     #[test]
     fn presentable_error_mapping() {
-        let e = PresentableError::from_engine(&EngineError::new(ErrorKind::Other, "boom"), "Answer");
+        let e = PresentableError::from_engine(&EngineError::new(ErrorKind::Other, "boom"), Msg::ActionAnswer);
         assert_eq!(e.title, "Answer failed");
         assert_eq!(e.code, Some(ErrorKind::Other));
-        let e = PresentableError::from_engine(&EngineError::from_status(1, "invalid destination"), "Place call");
+        let e = PresentableError::from_engine(&EngineError::from_status(1, "invalid destination"), Msg::ActionPlaceCall);
         assert_eq!(e.detail, "The value was rejected. invalid destination");
-        let e = PresentableError::from_engine(&EngineError::from_status(7, ""), "Hold");
+        let e = PresentableError::from_engine(&EngineError::from_status(7, ""), Msg::ActionHold);
         assert_eq!(e.detail, "Audio setup failed.");
         assert_eq!(ErrorKind::from_raw(100), ErrorKind::Internal);
         assert_eq!(ErrorKind::from_raw(-5), ErrorKind::Unknown(-5));

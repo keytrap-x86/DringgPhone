@@ -32,19 +32,19 @@ final class InCallViewController: UIViewController {
     private let hintLabel = UILabel.dg(.caption, color: DGColor.stateWarn)
     private let rowsStack = UIStackView()
     private let grid = UIStackView()
-    private let muteButton = CircleButton(symbol: "mic.slash.fill", title: "Mute")
-    private let keypadButton = CircleButton(symbol: "circle.grid.3x3.fill", title: "Keypad")
-    private let speakerButton = CircleButton(symbol: "speaker.wave.2.fill", title: "Speaker")
+    private let muteButton = CircleButton(symbol: "mic.slash.fill", title: L("Mute"))
+    private let keypadButton = CircleButton(symbol: "circle.grid.3x3.fill", title: L("Keypad"))
+    private let speakerButton = CircleButton(symbol: "speaker.wave.2.fill", title: L("Speaker"))
     private let routePicker = AVRoutePickerView()
-    private let holdButton = CircleButton(symbol: "pause.fill", title: "Hold")
-    private let addButton = CircleButton(symbol: "plus", title: "Add Call")
-    private let transferButton = CircleButton(symbol: "arrow.turn.up.right", title: "Transfer")
+    private let holdButton = CircleButton(symbol: "pause.fill", title: L("Hold"))
+    private let addButton = CircleButton(symbol: "plus", title: L("Add Call"))
+    private let transferButton = CircleButton(symbol: "arrow.turn.up.right", title: L("Transfer"))
     private let dtmfPad = DialPadView()
     private let tonesLabel = UILabel.dg(.display, lines: 1)
     private let dtmfBox = UIStackView()
-    private let declineButton = CircleButton(symbol: "phone.down.fill", title: "Decline", size: 72)
-    private let answerButton = CircleButton(symbol: "phone.fill", title: "Answer", size: 72)
-    private let endButton = CircleButton(symbol: "phone.down.fill", title: "End", size: 72)
+    private let declineButton = CircleButton(symbol: "phone.down.fill", title: L("Decline"), size: 72)
+    private let answerButton = CircleButton(symbol: "phone.fill", title: L("Answer"), size: 72)
+    private let endButton = CircleButton(symbol: "phone.down.fill", title: L("End"), size: 72)
     private let doneButton = UIButton(configuration: .filled())
     private let bottomRow = UIStackView()
 
@@ -58,7 +58,7 @@ final class InCallViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .dg(DGColor.bg)
         minimizeButton.setImage(UIImage(systemName: "chevron.down"), for: .normal)
-        minimizeButton.accessibilityLabel = "Hide call screen"
+        minimizeButton.accessibilityLabel = L("Hide call screen")
         minimizeButton.addAction(UIAction { [weak self] _ in self?.env.navigation.callScreenMinimized = true }, for: .primaryActionTriggered)
         NSLayoutConstraint.activate([minimizeButton.widthAnchor.constraint(equalToConstant: DGMobile.touchTarget),
                                      minimizeButton.heightAnchor.constraint(equalToConstant: DGMobile.touchTarget)])
@@ -85,11 +85,11 @@ final class InCallViewController: UIViewController {
         rowsStack.spacing = DGSpace.s2
 
         // controls: 3 x 2 grid (spec: action order mute, hold, transfer, dial pad, add; hang up last)
-        speakerButton.accessibilityHint = "Switches between the receiver and the loudspeaker."
+        speakerButton.accessibilityHint = L("Switches between the receiver and the loudspeaker.")
         routePicker.prioritizesVideoDevices = false
         routePicker.activeTintColor = .dg(DGColor.accent)
         routePicker.tintColor = .dg(DGColor.text)
-        routePicker.accessibilityLabel = "Audio output"
+        routePicker.accessibilityLabel = L("Audio output")
         let routeSlot = UIView()
         routeSlot.addSubview(speakerButton)
         speakerButton.pin(to: routeSlot)
@@ -110,10 +110,10 @@ final class InCallViewController: UIViewController {
         grid.addArrangedSubview(row2)
 
         var hideCfg = UIButton.Configuration.plain()
-        hideCfg.title = "Hide Keypad"
+        hideCfg.title = L("Hide Keypad")
         let hide = UIButton(configuration: hideCfg, primaryAction: UIAction { [weak self] _ in self?.showingKeypad = false; self?.render() })
         hide.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
-        tonesLabel.accessibilityLabel = "Tones sent"
+        tonesLabel.accessibilityLabel = L("Tones sent")
         dtmfBox.axis = .vertical
         dtmfBox.spacing = DGSpace.s3
         dtmfBox.addArrangedSubview(tonesLabel)
@@ -124,7 +124,7 @@ final class InCallViewController: UIViewController {
         declineButton.fill = DGColor.destructive; declineButton.iconColor = DGColor.onDestructive
         answerButton.fill = DGColor.stateOk; answerButton.iconColor = DGColor.onAccent
         endButton.fill = DGColor.destructive; endButton.iconColor = DGColor.onDestructive
-        doneButton.configuration?.title = "Done"
+        doneButton.configuration?.title = L("Done")
         doneButton.configuration?.cornerStyle = .capsule
         doneButton.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
         bottomRow.axis = .horizontal
@@ -225,15 +225,16 @@ final class InCallViewController: UIViewController {
 
         if let n = AudioNotice.make(s) {
             audioNotice.apply(kind: n.kind == .failed ? .error : .info, text: n.text,
-                              detail: n.kind == .failed ? "The call continues, but you cannot hear or be heard until the audio works." : nil,
+                              detail: n.kind == .failed ? L("The call continues, but you cannot hear or be heard until the audio works.") : nil,
                               symbol: n.kind == .failed ? nil : "speaker.wave.2")
             audioNotice.isHidden = false
         } else {
             audioNotice.isHidden = true
         }
         if let m = env.microphone.notice, !call.isEnded {
+            let openSettings: @MainActor () -> Void = { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
             micNotice.apply(kind: .error, text: m.text, detail: m.detail, symbol: "mic.slash.fill",
-                            actions: [("Open Settings", { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) })])
+                            actions: [(L("Open Settings"), openSettings)])
             micNotice.isHidden = false
         } else {
             micNotice.isHidden = true
@@ -242,7 +243,7 @@ final class InCallViewController: UIViewController {
             let kind: NoticeView.Kind = t.kind == .failed ? .error : (t.kind == .succeeded ? .ok : .info)
             let id = call.id
             var actions: [(String, @MainActor () -> Void)] = []
-            if t.isDismissible { actions.append(("Dismiss", { [weak self] in self?.env.store.dismissTransferFailure(id) })) }
+            if t.isDismissible { actions.append((L("Dismiss"), { [weak self] in self?.env.store.dismissTransferFailure(id) })) }
             transferNotice.apply(kind: kind, text: t.text, detail: t.detail, symbol: t.kind == .inProgress ? "arrow.turn.up.right" : nil,
                                  actions: actions)
             transferNotice.isHidden = false
@@ -268,21 +269,21 @@ final class InCallViewController: UIViewController {
         tonesLabel.text = sentTones.isEmpty ? " " : sentTones
         muteButton.isEnabled = a.contains(.mute)
         muteButton.isSelected = card.muted
-        muteButton.accessibilityValue = card.muted ? "On" : "Off"
+        muteButton.accessibilityValue = card.muted ? L("On") : L("Off")
         keypadButton.isEnabled = a.contains(.keypad)
         let routeAvailable = env.audio.routeControlAvailable
         speakerButton.isEnabled = live && routeAvailable
         speakerButton.isSelected = env.audio.route.speakerActive
-        speakerButton.accessibilityValue = env.audio.route.speakerActive ? "On" : "Off"
-        speakerButton.accessibilityHint = routeAvailable ? "Switches between the receiver and the loudspeaker." : "Not available with the test audio device."
+        speakerButton.accessibilityValue = env.audio.route.speakerActive ? L("On") : L("Off")
+        speakerButton.accessibilityHint = routeAvailable ? L("Switches between the receiver and the loudspeaker.") : L("Not available with the test audio device.")
         routePicker.isHidden = !(routeAvailable && env.audio.route.hasExternalRoutes)
-        speakerButton.setTitle(routePicker.isHidden ? "Speaker" : "Audio")
+        speakerButton.setTitle(routePicker.isHidden ? L("Speaker") : L("Audio"))
         holdButton.isEnabled = a.contains(.hold)
         holdButton.isSelected = card.holdIsResume
-        holdButton.setTitle(card.holdIsResume ? "Resume" : "Hold")
+        holdButton.setTitle(card.holdIsResume ? L("Resume") : L("Hold"))
         holdButton.setSymbol(card.holdIsResume ? "play.fill" : "pause.fill")
         addButton.isEnabled = live && s.canPlaceCall
-        addButton.accessibilityHint = s.canPlaceCall ? "Returns to the keypad to place another call." : "Maximum of \(Engine.maxCalls) calls reached."
+        addButton.accessibilityHint = s.canPlaceCall ? L("Returns to the keypad to place another call.") : L("Maximum of \(Engine.maxCalls) calls reached.")
         transferButton.isEnabled = card.transferEnabled
 
         declineButton.isHidden = !a.contains(.decline)
@@ -300,7 +301,7 @@ final class InCallViewController: UIViewController {
             let d = card.showsDuration ? c.duration(at: Date()) : nil
             durationLabel.text = d.map(DurationFormat.string) ?? (card.showsDuration ? "00:00" : nil)
             durationLabel.isHidden = !card.showsDuration
-            durationLabel.accessibilityLabel = d.map { "Duration \(DurationFormat.string($0))" }
+            durationLabel.accessibilityLabel = d.map { L("Duration \(DurationFormat.string($0))") }
         }
         for case let row as CallRowView in rowsStack.arrangedSubviews {
             row.durationLabel.text = s.calls[row.callID]?.duration(at: Date()).map(DurationFormat.string)
@@ -366,7 +367,7 @@ final class InCallViewController: UIViewController {
 
     private func toggleSpeaker() {
         do { try env.audio.setSpeaker(!env.audio.route.speakerActive) } catch {
-            showError(PresentableError(title: "Speaker", detail: error.localizedDescription))
+            showError(PresentableError(title: L("Speaker"), detail: error.localizedDescription))
         }
     }
 

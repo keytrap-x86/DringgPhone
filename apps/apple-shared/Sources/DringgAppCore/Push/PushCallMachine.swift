@@ -92,7 +92,7 @@ public struct PushCallMachine: Sendable {
     public static let inviteBudget: TimeInterval = 12
     /// A push without a usable call token is shown this long, then ended as failed.
     public static let malformedEndDelay: TimeInterval = 1
-    public static let unknownCaller = "Unknown caller"
+    public static var unknownCaller: String { L("Unknown caller") }
     /// How many ended call tokens are remembered to recognise a late push.
     static let finishedLimit = 32
 

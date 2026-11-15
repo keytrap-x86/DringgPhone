@@ -180,3 +180,9 @@ properties file the release APK is built unsigned (a warning says so) and cannot
 
 Verified 2026-11-15 on the arm64 emulator (Android 17): the release APK installs, starts, and Diagnostics reports
 "Engine ready" (the code shrinker keeps the JNI entry points). Not verified in release: registration, calls, audio.
+
+## Languages (English base, French)
+- Screen texts: `app/src/main/res/values/strings.xml` (English) and `values-<lang>/strings.xml`; `res/xml/locales_config.xml` lists the languages for the per-app language setting (Android 13+). Other device languages fall back to English.
+- Sentences produced by `core-logic` (status pills, notices, errors, history times): `core-logic/.../i18n/` (`Strings` interface, `EnglishStrings`, `FrenchStrings`, `L10n`); the app points `L10n` at the Android locale in `syncLanguage()` (Application and activity `onCreate`; a locale change re-creates the activity).
+- Add a language: `values-xx/strings.xml`, one `<locale>` in `locales_config.xml`, one `XxStrings : Strings` listed in `L10n.all`. `LocalisationTest` (core-logic) and `StringsParityTest` (app) fail on a missing or untranslated key.
+- Not translated: log text, SIP/TLS/SRTP tokens, the diagnostics report, demo-mode texts, the brand name.

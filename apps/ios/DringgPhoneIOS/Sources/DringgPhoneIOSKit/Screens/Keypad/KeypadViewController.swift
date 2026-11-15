@@ -110,7 +110,7 @@ final class KeypadViewController: UIViewController {
         self.env = env
         accountPanel = AccountStatusPanel(env: env)
         super.init(nibName: nil, bundle: nil)
-        title = "Keypad"
+        title = L("Keypad")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -138,16 +138,16 @@ final class KeypadViewController: UIViewController {
         field.autocorrectionType = .no
         field.autocapitalizationType = .none
         field.spellCheckingType = .no
-        field.accessibilityLabel = "Number or address"
-        field.attributedPlaceholder = NSAttributedString(string: "Number or address", attributes: [
+        field.accessibilityLabel = L("Number or address")
+        field.attributedPlaceholder = NSAttributedString(string: L("Number or address"), attributes: [
             .foregroundColor: UIColor.dg(DGColor.textTertiary), .font: DGFont.font(.body)])
         field.addAction(UIAction { [weak self] _ in self?.fieldChanged() }, for: .editingChanged)
         field.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
 
         backspace.setImage(UIImage(systemName: "delete.left"), for: .normal)
         backspace.tintColor = .dg(DGColor.textSecondary)
-        backspace.accessibilityLabel = "Delete"
-        backspace.accessibilityHint = "Touch and hold to clear the number."
+        backspace.accessibilityLabel = L("Delete")
+        backspace.accessibilityHint = L("Touch and hold to clear the number.")
         backspace.addAction(UIAction { [weak self] _ in self?.env.dial.backspace() }, for: .touchUpInside)
         backspace.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(clearAll(_:))))
         NSLayoutConstraint.activate([
@@ -165,7 +165,7 @@ final class KeypadViewController: UIViewController {
 
         callButton.fill = DGColor.stateOk
         callButton.iconColor = DGColor.onAccent
-        callButton.accessibilityLabel = "Call"
+        callButton.accessibilityLabel = L("Call")
         callButton.addAction(UIAction { [weak self] _ in self?.call() }, for: .touchUpInside)
         reasonLabel.textAlignment = .center
         errorLabel.textAlignment = .center
@@ -206,8 +206,9 @@ final class KeypadViewController: UIViewController {
         let dial = env.dial
         accountPanel.render()
         if let m = env.microphone.notice {
+            let openSettings: @MainActor () -> Void = { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
             micNotice.apply(kind: .error, text: m.text, detail: m.detail, symbol: "mic.slash.fill",
-                            actions: [("Open Settings", { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) })])
+                            actions: [(L("Open Settings"), openSettings)])
             micNotice.isHidden = false
         } else {
             micNotice.isHidden = true
@@ -215,10 +216,10 @@ final class KeypadViewController: UIViewController {
         // account picker (only with several registered accounts)
         fromButton.isHidden = !dial.showsAccountSelector
         if let p = dial.effectiveProfile, dial.showsAccountSelector {
-            fromButton.configuration?.title = "From: \(p.settings.title)"
-            fromButton.accessibilityLabel = "Calling from \(p.settings.title)"
-            fromButton.accessibilityHint = "Chooses the account for the call."
-            fromButton.menu = UIMenu(title: "Call from", children: dial.dialable.map { profile in
+            fromButton.configuration?.title = L("From: \(p.settings.title)")
+            fromButton.accessibilityLabel = L("Calling from \(p.settings.title)")
+            fromButton.accessibilityHint = L("Chooses the account for the call.")
+            fromButton.menu = UIMenu(title: L("Call from"), children: dial.dialable.map { profile in
                 UIAction(title: profile.settings.title, state: profile.id == p.id ? .on : .off) { [weak self] _ in
                     self?.env.dial.selectedProfile = profile.id
                 }

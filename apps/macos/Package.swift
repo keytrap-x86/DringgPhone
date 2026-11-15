@@ -7,6 +7,10 @@ import PackageDescription
 // Build the core first if missing: scripts/build-core-apple.sh
 let package = Package(
     name: "DringgPhone",
+    // User-facing text lives in a String Catalog (Sources/DringgPhoneUI/Resources/Localizable.xcstrings); English is the
+    // development language. A new language = its translations in that catalog and in the shared one of apps/apple-shared
+    // (see README, "Languages"), plus its code in CFBundleLocalizations written by Scripts/bundle.sh.
+    defaultLocalization: "en",
     platforms: [.macOS(.v14)],
     products: [
         .executable(name: "DringgPhone", targets: ["DringgPhone"]),
@@ -23,7 +27,8 @@ let package = Package(
                 .product(name: "DringgKit", package: "swift"),
                 .product(name: "DringgAppCore", package: "apple-shared"),
                 .product(name: "DringgAppleServices", package: "apple-shared"),
-            ]
+            ],
+            resources: [.process("Resources")]
         ),
         .executableTarget(name: "DringgPhone", dependencies: ["DringgPhoneUI"]),
         .testTarget(name: "DringgPhoneUITests", dependencies: ["DringgPhoneUI"]),

@@ -105,10 +105,10 @@ public final class AppServices {
         guard n > 0 else { return true }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Quit Dringg Phone?"
-        alert.informativeText = n == 1 ? "A call is in progress. Quitting will end it." : "\(n) calls are in progress. Quitting will end them."
-        alert.addButton(withTitle: "Quit and End Calls")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = L("Quit Dringg Phone?")
+        alert.informativeText = L("\(n) calls are in progress. Quitting will end them.")
+        alert.addButton(withTitle: L("Quit and End Calls"))
+        alert.addButton(withTitle: L("Cancel"))
         return alert.runModal() == .alertFirstButtonReturn
     }
 }

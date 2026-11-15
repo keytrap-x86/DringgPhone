@@ -15,8 +15,8 @@ struct MicrophoneAccessNotice: View {
                     if let d = model.microphone.detail { Text(d).dgText(.caption).foregroundStyle(Color.dg.textSecondary) }
                 }
                 Spacer(minLength: DGSpace.s2)
-                Button("Open System Settings") { NSWorkspace.shared.open(MicrophoneAccess.settingsURL) }
-                    .buttonStyle(.dg(.secondary)).accessibilityLabel("Open microphone privacy settings in System Settings")
+                Button(L("Open System Settings")) { NSWorkspace.shared.open(MicrophoneAccess.settingsURL) }
+                    .buttonStyle(.dg(.secondary)).accessibilityLabel(L("Open microphone privacy settings in System Settings"))
             }
             .padding(DGSpace.s3)
             .background(RoundedRectangle(cornerRadius: DGRadius.md).fill(Color.dg.surfaceSunken))

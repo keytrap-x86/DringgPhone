@@ -83,10 +83,10 @@ enum AccountStorageLoader {
                 }
             } catch let e as LegacyAccountsError {
                 result.issues.append(AccountStorageIssue(
-                    kind: .legacyFileUnreadable, title: "Old account list could not be read",
-                    detail: e.description + " Your accounts in the database are not affected.", path: legacy.file.fileURL.path))
+                    kind: .legacyFileUnreadable, title: L("Old account list could not be read"),
+                    detail: e.description + " " + L("Your accounts in the database are not affected."), path: legacy.file.fileURL.path))
             } catch {
-                result.issues.append(AccountStorageIssue(kind: .legacyFileUnreadable, title: "Old account list could not be read",
+                result.issues.append(AccountStorageIssue(kind: .legacyFileUnreadable, title: L("Old account list could not be read"),
                                                          detail: String(describing: error), path: legacy.file.fileURL.path))
             }
         }
@@ -94,7 +94,7 @@ enum AccountStorageLoader {
         let saved: [SavedAccount]
         do { saved = try client.savedAccounts() } catch {
             result.issues.append(AccountStorageIssue(
-                kind: .loadFailed, title: "Saved accounts could not be read",
+                kind: .loadFailed, title: L("Saved accounts could not be read"),
                 detail: PresentableError(error, action: "Read saved accounts").detail, path: nil))
             // The migration may still have produced a usable list from the file.
             result.accounts = migrationIncomplete ? fromFile : []
@@ -119,26 +119,26 @@ enum AccountStorageLoader {
     /// (the rename) are appended to `issues` and the migration still counts as done.
     private static func migrate(_ accounts: [StoredAccount], client: any EngineClient, legacy: LegacyMigration,
                                 issues: inout [AccountStorageIssue]) -> AccountStorageIssue? {
-        let retry = "Your account file was not changed and the move to the database is tried again at the next launch."
+        let retry = L("Your account file was not changed and the move to the database is tried again at the next launch.")
         let existing: Set<UUID>
         do { existing = Set(try client.savedAccounts().compactMap(\.uuid)) } catch {
-            return AccountStorageIssue(kind: .migrationFailed, title: "Accounts could not be moved to the database",
+            return AccountStorageIssue(kind: .migrationFailed, title: L("Accounts could not be moved to the database"),
                                        detail: "\(PresentableError(error, action: "Read saved accounts").detail) \(retry)",
                                        path: legacy.file.fileURL.path)
         }
         for a in accounts where !existing.contains(a.id) {
             do { _ = try client.saveAccount(a.saved()) } catch {
                 return AccountStorageIssue(
-                    kind: .migrationFailed, title: "Accounts could not be moved to the database",
-                    detail: "\u{201C}\(a.title)\u{201D} could not be saved: \(PresentableError(error, action: "Save account").detail) \(retry)",
+                    kind: .migrationFailed, title: L("Accounts could not be moved to the database"),
+                    detail: L("\u{201C}\(a.title)\u{201D} could not be saved: \(PresentableError(error, action: "Save account").detail) \(retry)"),
                     path: legacy.file.fileURL.path)
             }
         }
         // Every account is in the database. Rename (keep) the old file, then record the migration.
         do { try legacy.file.renameToMigrated() } catch {
             issues.append(AccountStorageIssue(
-                kind: .renameFailed, title: "Old account file could not be renamed",
-                detail: "Your accounts were moved to the database. \(LegacyAccountsFile.fileName) could not be renamed (\(error.localizedDescription)) and is left in place; it is not used again.",
+                kind: .renameFailed, title: L("Old account file could not be renamed"),
+                detail: L("Your accounts were moved to the database. \(LegacyAccountsFile.fileName) could not be renamed (\(error.localizedDescription)) and is left in place; it is not used again."),
                 path: legacy.file.fileURL.path))
         }
         legacy.setMarker()
@@ -150,8 +150,8 @@ enum AccountStorageLoader {
     private static func loadReadOnly(path: String, reason: String, legacy: LegacyMigration?) -> AccountLoad {
         var r = AccountLoad(mode: .legacyReadOnly)
         r.issues.append(AccountStorageIssue(
-            kind: .databaseUnavailable, title: "Database could not be opened",
-            detail: "The phone engine runs without its database, so call history is off and accounts cannot be changed in this session. The file was not modified. \(reason)",
+            kind: .databaseUnavailable, title: L("Database could not be opened"),
+            detail: L("The phone engine runs without its database, so call history is off and accounts cannot be changed in this session. The file was not modified. \(reason)"),
             path: path))
         guard let legacy else { return r }
         do {
@@ -162,7 +162,7 @@ enum AccountStorageLoader {
             r.accounts = list
             for a in list { r.passwordHints[a.id] = a.hasPassword }
         } catch {
-            r.issues.append(AccountStorageIssue(kind: .legacyFileUnreadable, title: "Old account list could not be read",
+            r.issues.append(AccountStorageIssue(kind: .legacyFileUnreadable, title: L("Old account list could not be read"),
                                                 detail: String(describing: error), path: legacy.file.directory.path))
         }
         return r

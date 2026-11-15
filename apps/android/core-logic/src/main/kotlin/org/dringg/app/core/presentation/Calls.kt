@@ -1,5 +1,6 @@
 package org.dringg.app.core.presentation
 
+import org.dringg.app.core.i18n.L10n
 import org.dringg.app.core.design.Colors
 import org.dringg.app.core.domain.CallDirection
 import org.dringg.app.core.domain.CallId
@@ -14,7 +15,11 @@ import org.dringg.app.core.state.AppState
 
 enum class CardAction { Answer, Decline, Mute, Hold, Transfer, Keypad, HangUp, Dismiss }
 
-enum class Security(val text: String?) { Hidden(null), Encrypted("Encrypted (SRTP)"), NotEncrypted("Not encrypted") }
+enum class Security {
+    Hidden, Encrypted, NotEncrypted;
+
+    val text: String? get() = when (this) { Hidden -> null; Encrypted -> L10n.s.securityEncrypted; NotEncrypted -> L10n.s.securityNotEncrypted }
+}
 
 /** Longest remote name a call card or row shows. */
 const val REMOTE_NAME_LIMIT = 120
@@ -117,25 +122,25 @@ data class TransferPresentation(val kind: TransferKind, val text: String, val de
     val isDismissible: Boolean get() = kind == TransferKind.Failed || kind == TransferKind.OutcomeUnknown
 
     companion object {
-        const val OUTCOME_UNKNOWN_TEXT = "Transfer outcome unknown"
-        const val OUTCOME_UNKNOWN_DETAIL = "The call ended before the transfer was confirmed. The other party may have completed it."
+        val OUTCOME_UNKNOWN_TEXT: String get() = L10n.s.transferOutcomeUnknown
+        val OUTCOME_UNKNOWN_DETAIL: String get() = L10n.s.transferOutcomeUnknownDetail
 
         /** null when no transfer was started, or when the failure / unknown-outcome message was dismissed. */
         fun make(t: TransferProgress?): TransferPresentation? {
             t ?: return null
             return when (t.phase) {
-                TransferPhase.Requested -> TransferPresentation(TransferKind.InProgress, "Transfer requested\u2026")
-                TransferPhase.Accepted -> TransferPresentation(TransferKind.InProgress, "Transfer accepted\u2026")
+                TransferPhase.Requested -> TransferPresentation(TransferKind.InProgress, L10n.s.transferRequested)
+                TransferPhase.Accepted -> TransferPresentation(TransferKind.InProgress, L10n.s.transferAccepted)
                 TransferPhase.Progress -> TransferPresentation(
                     TransferKind.InProgress,
                     when (t.sipStatus) {
-                        100 -> "Transferring: trying\u2026"
-                        180, 183 -> "Transferring: ringing\u2026"
-                        0 -> "Transferring\u2026"
-                        else -> "Transferring (${t.sipStatus})\u2026"
+                        100 -> L10n.s.transferTrying
+                        180, 183 -> L10n.s.transferRinging
+                        0 -> L10n.s.transferring
+                        else -> L10n.s.transferringWithStatus(t.sipStatus)
                     },
                 )
-                TransferPhase.Succeeded -> TransferPresentation(TransferKind.Succeeded, "Transferred")
+                TransferPhase.Succeeded -> TransferPresentation(TransferKind.Succeeded, L10n.s.transferDone)
                 TransferPhase.Failed ->
                     if (t.messageDismissed) null else TransferPresentation(TransferKind.Failed, failureText(t.sipStatus, t.reason))
                 TransferPhase.OutcomeUnknown ->
@@ -147,7 +152,7 @@ data class TransferPresentation(val kind: TransferKind, val text: String, val de
         fun failureText(status: Int, reason: String): String {
             val r = Text.sanitize(reason, 80)
             val inner = if (status > 0) "$status${if (r.isEmpty()) "" else " $r"}" else r
-            return if (inner.isEmpty()) "Transfer failed" else "Transfer failed ($inner)"
+            return if (inner.isEmpty()) L10n.s.transferFailed else L10n.s.transferFailedWith(inner)
         }
 
         /** A new transfer can be started: nothing is in flight. (The core also refuses a second one.) */
@@ -233,9 +238,8 @@ object CallList {
             return StatePresentation(
                 Colors.STATE_WARN,
                 StateIcon.Static(Icon.SpeakerOff),
-                "Active (not on speaker)",
-                "This call is still connected but not linked to your speaker and microphone, so the other party hears " +
-                    "silence. Switch to it or hold it.",
+                L10n.s.activeNotOnSpeaker,
+                L10n.s.activeNotOnSpeakerDetail,
             )
         }
         return callPresentation(c.presentationInput())
@@ -251,8 +255,7 @@ object CallList {
     fun nothingOnSpeakerHint(s: AppState): String? {
         val connected = s.liveCalls.count { it.state == CallState.Active }
         if (connected == 0 || s.hasCallOnSpeaker) return null
-        return if (connected == 1) "This call is not on the speaker. Switch to it to talk."
-        else "No call is on the speaker. Switch to the call you want to talk to."
+        return if (connected == 1) L10n.s.oneCallNotOnSpeaker else L10n.s.noCallOnSpeakerHint
     }
 
     /**

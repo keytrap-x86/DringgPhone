@@ -91,17 +91,17 @@ final class AccountFormViewController: UIViewController {
 
     private let errorNotice = NoticeView()
     private let blockedHint = UILabel.dg(.caption, color: DGColor.textSecondary)
-    private let displayName = FormTextField(placeholder: "Optional")
-    private let username = FormTextField(placeholder: "For example 1003")
+    private let displayName = FormTextField(placeholder: L("Optional"))
+    private let username = FormTextField(placeholder: L("For example 1003"))
     private let password: FormTextField
-    private let domain = FormTextField(placeholder: "sip.example.com or host:port")
-    private let authUsername = FormTextField(placeholder: "Optional, if different from the user name")
-    private let outboundProxy = FormTextField(placeholder: "Optional")
+    private let domain = FormTextField(placeholder: L("sip.example.com or host:port"))
+    private let authUsername = FormTextField(placeholder: L("Optional, if different from the user name"))
+    private let outboundProxy = FormTextField(placeholder: L("Optional"))
     private let transport = UISegmentedControl(items: StoredTransport.allCases.map(\.label))
     private let srtp = UISegmentedControl(items: StoredSRTP.allCases.map(\.label))
     private let insecureSwitch = UISwitch()
     private let insecureWarning = NoticeView()
-    private let expiry = FormTextField(placeholder: "Default")
+    private let expiry = FormTextField(placeholder: L("Default"))
     private let enabledSwitch = UISwitch()
     private var fields: [AccountForm.Field: FormField] = [:]
     private var insecureRow: UIStackView!
@@ -117,7 +117,7 @@ final class AccountFormViewController: UIViewController {
         }
         password = FormTextField(placeholder: form.passwordPlaceholder, secure: true)
         super.init(nibName: nil, bundle: nil)
-        title = editing == nil ? "Add Account" : "Edit Account"
+        title = editing == nil ? L("Add Account") : L("Edit Account")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -125,7 +125,7 @@ final class AccountFormViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .dg(DGColor.bg)
         navigationItem.largeTitleDisplayMode = .never
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Save", primaryAction: UIAction { [weak self] _ in self?.save() })
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Save"), primaryAction: UIAction { [weak self] _ in self?.save() })
         navigationItem.rightBarButtonItem?.style = .done
 
         displayName.text = form.displayName
@@ -141,13 +141,13 @@ final class AccountFormViewController: UIViewController {
         password.textContentType = .password
         let eye = UIButton(type: .system)
         eye.setImage(UIImage(systemName: "eye"), for: .normal)
-        eye.accessibilityLabel = "Show password"
+        eye.accessibilityLabel = L("Show password")
         eye.frame = CGRect(x: 0, y: 0, width: DGMobile.touchTarget, height: DGMobile.touchTarget)
         eye.addAction(UIAction { [weak self, weak eye] _ in
             guard let self else { return }
             password.isSecureTextEntry.toggle()
             eye?.setImage(UIImage(systemName: password.isSecureTextEntry ? "eye" : "eye.slash"), for: .normal)
-            eye?.accessibilityLabel = password.isSecureTextEntry ? "Show password" : "Hide password"
+            eye?.accessibilityLabel = password.isSecureTextEntry ? L("Show password") : L("Hide password")
         }, for: .primaryActionTriggered)
         password.rightView = eye
         password.rightViewMode = .always
@@ -172,31 +172,31 @@ final class AccountFormViewController: UIViewController {
         }, for: .valueChanged)
         enabledSwitch.isOn = form.enabled
         enabledSwitch.addAction(UIAction { [weak self] _ in self?.form.enabled = self?.enabledSwitch.isOn ?? true }, for: .valueChanged)
-        transport.accessibilityLabel = "Transport"
-        srtp.accessibilityLabel = "SRTP (encrypted audio)"
+        transport.accessibilityLabel = L("Transport")
+        srtp.accessibilityLabel = L("SRTP (encrypted audio)")
 
         func field(_ title: String, _ f: AccountForm.Field?, _ control: UIView) -> FormField {
             let ff = FormField(title: title, control: control)
             if let f { fields[f] = ff }
             return ff
         }
-        let passwordField = FormField(title: "Password", control: password)
-        let transportField = field("Transport", .transport, transport)
-        let srtpField = field("SRTP (encrypted audio)", .srtp, srtp)
-        insecureRow = switchRow("Allow SRTP keys over unencrypted signalling", insecureSwitch)
-        let enabledRow = switchRow("Sign in with this account", enabledSwitch)
+        let passwordField = FormField(title: L("Password"), control: password)
+        let transportField = field(L("Transport"), .transport, transport)
+        let srtpField = field(L("SRTP (encrypted audio)"), .srtp, srtp)
+        insecureRow = switchRow(L("Allow SRTP keys over unencrypted signalling"), insecureSwitch)
+        let enabledRow = switchRow(L("Sign in with this account"), enabledSwitch)
 
         let content = UIStackView(arrangedSubviews: [
             errorNotice, blockedHint,
-            field("Name", .displayName, displayName),
-            field("User name", .username, username),
+            field(L("Name"), .displayName, displayName),
+            field(L("User name"), .username, username),
             passwordField,
-            field("Server", .domain, domain),
+            field(L("Server"), .domain, domain),
             transportField,
             srtpField, insecureRow, insecureWarning,
-            field("Authentication name", .authUsername, authUsername),
-            field("Outbound proxy", .outboundProxy, outboundProxy),
-            field("Registration interval (seconds)", .expiry, expiry),
+            field(L("Authentication name"), .authUsername, authUsername),
+            field(L("Outbound proxy"), .outboundProxy, outboundProxy),
+            field(L("Registration interval (seconds)"), .expiry, expiry),
             enabledRow,
         ])
         content.axis = .vertical
@@ -204,7 +204,7 @@ final class AccountFormViewController: UIViewController {
         if editedProfile != nil {
             var cfg = UIButton.Configuration.bordered()
             cfg.baseForegroundColor = .dg(DGColor.destructive)
-            cfg.title = "Delete Account"
+            cfg.title = L("Delete Account")
             let delete = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in self?.confirmDelete() })
             delete.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
             content.addArrangedSubview(delete)
@@ -267,7 +267,7 @@ final class AccountFormViewController: UIViewController {
         for (f, ff) in fields { ff.setError(touched.contains(f) ? form.problem(f) : nil) }
         fields[.transport]?.setHint(form.tlsAvailable ? SignallingSecurity.make(form.transport).text + ". " + SignallingSecurity.make(form.transport).detail
                                                       : form.tlsUnavailableExplanation)
-        fields[.srtp]?.setHint(form.srtpNeedsInsecureOptIn ? nil : (form.transport == .tls && form.srtp != .disabled ? "The keys travel inside the encrypted signalling." : nil))
+        fields[.srtp]?.setHint(form.srtpNeedsInsecureOptIn ? nil : (form.transport == .tls && form.srtp != .disabled ? L("The keys travel inside the encrypted signalling.") : nil))
         insecureRow.isHidden = !form.srtpNeedsInsecureOptIn
         insecureWarning.isHidden = !(form.srtpNeedsInsecureOptIn && form.allowInsecureSRTP)
         insecureWarning.apply(kind: .warn, text: AccountForm.insecureSRTPWarning)
@@ -277,8 +277,8 @@ final class AccountFormViewController: UIViewController {
         } else {
             errorNotice.isHidden = true
         }
-        let reason = saving ? "Saving\u{2026}" : form.saveBlockedReason
-        blockedHint.text = reason.map { "To save: \($0)" }
+        let reason = saving ? L("Saving\u{2026}") : form.saveBlockedReason
+        blockedHint.text = reason.map { L("To save: \($0)") }
         blockedHint.isHidden = reason == nil || saving
         navigationItem.rightBarButtonItem?.isEnabled = form.canSave && !saving
         navigationItem.rightBarButtonItem?.accessibilityHint = reason
@@ -305,16 +305,16 @@ final class AccountFormViewController: UIViewController {
 
     private func confirmDelete() {
         guard let p = editedProfile else { return }
-        let a = UIAlertController(title: "Delete \u{201C}\(p.settings.title)\u{201D}?",
-                                  message: "The account and its saved password are removed from this iPhone.", preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
+        let a = UIAlertController(title: L("Delete \u{201C}\(p.settings.title)\u{201D}?"),
+                                  message: L("The account and its saved password are removed from this iPhone."), preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: L("Delete"), style: .destructive) { [weak self] _ in
             guard let self else { return }
             Task {
                 if let e = await self.env.store.deleteAccount(p.id) { self.saveError = e; self.render() }
                 else { self.navigationController?.popViewController(animated: true) }
             }
         })
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         present(a, animated: true)
     }
 
@@ -330,7 +330,7 @@ final class AccountFormViewController: UIViewController {
         transport.selectedSegmentIndex = StoredTransport.allCases.firstIndex(of: t) ?? 0; transportChanged()
         srtp.selectedSegmentIndex = StoredSRTP.allCases.firstIndex(of: s) ?? 0; srtpChanged()
         insecureSwitch.isOn = allowInsecure; insecureSwitch.sendActions(for: .valueChanged)
-        guard navigationItem.rightBarButtonItem?.isEnabled == true else { return form.saveBlockedReason ?? "Save disabled" }
+        guard navigationItem.rightBarButtonItem?.isEnabled == true else { return form.saveBlockedReason ?? L("Save disabled") }
         save()
         return nil
     }

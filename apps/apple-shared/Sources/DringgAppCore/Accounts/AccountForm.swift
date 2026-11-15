@@ -50,38 +50,40 @@ public struct AccountForm: Equatable, Sendable {
 
     /// Shown when TLS cannot be selected. Verification is never switched off as a workaround.
     public var tlsUnavailableExplanation: String {
-        let why = tlsUnavailableReason.map { $0.trimmed }.flatMap { $0.isEmpty ? nil : $0 } ?? "the phone engine could not enable it."
-        return "TLS is unavailable: \(why) Certificate verification is never switched off."
+        let why = tlsUnavailableReason.map { $0.trimmed }.flatMap { $0.isEmpty ? nil : $0 } ?? L("the phone engine could not enable it.")
+        return L("TLS is unavailable: \(why) Certificate verification is never switched off.")
     }
-    public static let insecureSRTPWarning =
-        "SRTP keys are sent in clear over unencrypted signalling, so anyone on the network path can read them."
+    public static var insecureSRTPWarning: String {
+        L("SRTP keys are sent in clear over unencrypted signalling, so anyone on the network path can read them.")
+    }
 
     public var isTransportSelectable: (StoredTransport) -> Bool { { $0 != .tls || tlsAvailable } }
     /// SRTP optional/mandatory without TLS needs the explicit opt-in (the core refuses it otherwise). On a TLS account the
     /// SDES keys travel inside the encrypted signalling, so no opt-in exists or is shown.
     public var srtpNeedsInsecureOptIn: Bool { srtp != .disabled && transport != .tls }
 
-    public var passwordPlaceholder: String { hadPassword ? "Leave blank to keep the saved password" : "Password (optional)" }
+    public var passwordPlaceholder: String { hadPassword ? L("Leave blank to keep the saved password") : L("Password (optional)") }
 
     public var problems: [Problem] {
         var p: [Problem] = []
-        if username.trimmed.isEmpty { p.append(.init(field: .username, message: "Enter the user name.")) }
-        if domain.trimmed.isEmpty { p.append(.init(field: .domain, message: "Enter the server (domain).")) }
-        let limited: [(Field, String, Int, String)] = [
-            (.displayName, displayName, Limits.displayNameBytes, "The name"),
-            (.username, username, Limits.usernameBytes, "The user name"),
-            (.authUsername, authUsername, Limits.authUsernameBytes, "The authentication name"),
-            (.domain, domain, Limits.domainBytes, "The server"),
-            (.outboundProxy, outboundProxy, Limits.outboundProxyBytes, "The proxy"),
+        if username.trimmed.isEmpty { p.append(.init(field: .username, message: L("Enter the user name."))) }
+        if domain.trimmed.isEmpty { p.append(.init(field: .domain, message: L("Enter the server (domain)."))) }
+        // (field, value, byte limit, message when too long)
+        let limited: [(Field, String, Int, (Int) -> String)] = [
+            (.displayName, displayName, Limits.displayNameBytes, { L("The name is too long (at most \($0) bytes).") }),
+            (.username, username, Limits.usernameBytes, { L("The user name is too long (at most \($0) bytes).") }),
+            (.authUsername, authUsername, Limits.authUsernameBytes, { L("The authentication name is too long (at most \($0) bytes).") }),
+            (.domain, domain, Limits.domainBytes, { L("The server is too long (at most \($0) bytes).") }),
+            (.outboundProxy, outboundProxy, Limits.outboundProxyBytes, { L("The proxy is too long (at most \($0) bytes).") }),
         ]
-        for (field, value, max, name) in limited where value.trimmed.utf8.count > max {
-            p.append(.init(field: field, message: "\(name) is too long (at most \(max) bytes)."))
+        for (field, value, max, message) in limited where value.trimmed.utf8.count > max {
+            p.append(.init(field: field, message: message(max)))
         }
         if transport == .tls && !tlsAvailable { p.append(.init(field: .transport, message: tlsUnavailableExplanation)) }
         if srtpNeedsInsecureOptIn && !allowInsecureSRTP {
-            p.append(.init(field: .srtp, message: "SRTP without TLS needs \u{201C}Allow SRTP keys over unencrypted signalling\u{201D}, or set SRTP to Off."))
+            p.append(.init(field: .srtp, message: L("SRTP without TLS needs \u{201C}Allow SRTP keys over unencrypted signalling\u{201D}, or set SRTP to Off.")))
         }
-        if parsedExpiry == nil { p.append(.init(field: .expiry, message: "Enter a whole number of seconds (at most \(Limits.maxExpirySeconds)), or leave blank for the default.")) }
+        if parsedExpiry == nil { p.append(.init(field: .expiry, message: L("Enter a whole number of seconds (at most \(String(Limits.maxExpirySeconds))), or leave blank for the default."))) }
         return p
     }
     public func problem(_ f: Field) -> String? { problems.first { $0.field == f }?.message }

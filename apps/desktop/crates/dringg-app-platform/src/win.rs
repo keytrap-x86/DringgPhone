@@ -5,6 +5,8 @@
 //! `RegDeleteKeyValueW`, `RegDeleteTreeW`.
 //! Verification: TYPE-CHECKED for x86_64-pc-windows-msvc only. UNVERIFIED AT RUNTIME.
 
+use dringg_app_core::i18n::Msg;
+use dringg_app_core::tr;
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HANDLE};
 use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
@@ -90,7 +92,7 @@ pub fn write_string(key: &str, name: Option<&str>, value: &str) -> Result<(), St
         RegCreateKeyExW(HKEY_CURRENT_USER, k.as_ptr(), 0, std::ptr::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, std::ptr::null(), &mut h, std::ptr::null_mut())
     };
     if r != ERROR_SUCCESS {
-        return Err(format!("cannot create HKCU\\{key} ({r})"));
+        return Err(tr!(Msg::ErrRegistryCreate, key = format!("HKCU\\{key}"), code = r));
     }
     let n = name.map(wide);
     let data = wide(value);
@@ -101,7 +103,7 @@ pub fn write_string(key: &str, name: Option<&str>, value: &str) -> Result<(), St
     // SAFETY: closes the key opened above.
     unsafe { RegCloseKey(h) };
     if r != ERROR_SUCCESS {
-        return Err(format!("cannot write HKCU\\{key} ({r})"));
+        return Err(tr!(Msg::ErrRegistryWrite, key = format!("HKCU\\{key}"), code = r));
     }
     Ok(())
 }
@@ -114,7 +116,7 @@ pub fn delete_value(key: &str, name: &str) -> Result<(), String> {
     if r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND {
         Ok(())
     } else {
-        Err(format!("cannot delete HKCU\\{key}\\{name} ({r})"))
+        Err(tr!(Msg::ErrRegistryDelete, key = format!("HKCU\\{key}\\{name}"), code = r))
     }
 }
 
@@ -126,6 +128,6 @@ pub fn delete_tree(key: &str) -> Result<(), String> {
     if r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND {
         Ok(())
     } else {
-        Err(format!("cannot delete HKCU\\{key} ({r})"))
+        Err(tr!(Msg::ErrRegistryDelete, key = format!("HKCU\\{key}"), code = r))
     }
 }

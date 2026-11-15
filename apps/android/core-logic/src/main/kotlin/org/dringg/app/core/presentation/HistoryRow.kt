@@ -1,5 +1,6 @@
 package org.dringg.app.core.presentation
 
+import org.dringg.app.core.i18n.L10n
 import org.dringg.app.core.domain.CallDirection
 import org.dringg.app.core.domain.HistoryEntry
 import org.dringg.app.core.domain.Timestamp
@@ -53,22 +54,22 @@ data class HistoryRowPresentation(
                 else -> HistoryKind.Outgoing
             }
             val (label, icon) = when (kind) {
-                HistoryKind.Missed -> "Missed" to Icon.PhoneIncoming
-                HistoryKind.NotAnswered -> "Not answered" to Icon.PhoneDown
-                HistoryKind.Incoming -> "Incoming" to Icon.PhoneIncoming
-                HistoryKind.Outgoing -> "Outgoing" to Icon.PhoneOutgoing
+                HistoryKind.Missed -> L10n.s.historyMissed to Icon.PhoneIncoming
+                HistoryKind.NotAnswered -> L10n.s.historyNotAnswered to Icon.PhoneDown
+                HistoryKind.Incoming -> L10n.s.historyIncoming to Icon.PhoneIncoming
+                HistoryKind.Outgoing -> L10n.s.historyOutgoing to Icon.PhoneOutgoing
             }
             val display = Text.sanitize(e.remoteDisplay)
             val title = display.ifEmpty { Text.callerNameFromUri(e.remoteUri) }
             val address = Text.sanitize(Text.remotePartyName(e.remoteUri), COPY_LIMIT)
-            val hasAddress = e.remoteUri.isNotBlank() && address.isNotEmpty() && address != "Unknown"
+            val hasAddress = e.remoteUri.isNotBlank() && address.isNotEmpty() && address != L10n.s.unknownParty
             val subtitle = if (hasAddress && address != title) Text.sanitize(address) else null
             val account = Text.sanitize(e.accountLabel)
 
             val note = if (kind == HistoryKind.Outgoing && !e.answered) {
                 val reason = Text.sanitize(e.endReason, 60)
                 val detail = if (e.endSipStatus > 0) "${e.endSipStatus}${if (reason.isEmpty()) "" else " $reason"}" else reason
-                if (detail.isEmpty()) "Not connected" else "Not connected ($detail)"
+                if (detail.isEmpty()) L10n.s.notConnected else L10n.s.notConnectedWith(detail)
             } else {
                 null
             }
@@ -77,10 +78,10 @@ data class HistoryRowPresentation(
 
             val parts = mutableListOf(label, title)
             note?.let { parts += it }
-            if (account.isNotEmpty()) parts += "account $account"
+            if (account.isNotEmpty()) parts += L10n.s.historyAccountA11y(account)
             parts += time
-            duration?.let { parts += "duration $it" }
-            if (e.srtp) parts += "encrypted"
+            duration?.let { parts += L10n.s.historyDurationA11y(it) }
+            if (e.srtp) parts += L10n.s.historyEncrypted
 
             return HistoryRowPresentation(
                 id = e.id,
@@ -116,21 +117,22 @@ data class HistoryRowPresentation(
         }
 
         /**
-         * "Today at 14:32", "Yesterday at 14:32", otherwise "2020-09-13 14:32" (24-hour, local time, locale independent).
+         * "Today at 14:32", "Yesterday at 14:32", otherwise "2020-09-13 14:32" in English (24-hour, local time; the wording and the
+         * date order follow the app language, not the JVM default locale).
          * null is "Unknown time".
          */
         fun timeText(t: Timestamp?, ctx: TimeContext): String {
-            t ?: return "Unknown time"
+            t ?: return L10n.s.unknownTime
             val off = ctx.utcOffsetMinutes.toLong() * 60
             val local = Math.floorDiv(t.millis, 1000L) + off
             val day = Math.floorDiv(local, 86_400L)
             val sod = Math.floorMod(local, 86_400L)
             val today = Math.floorDiv(Math.floorDiv(ctx.now.millis, 1000L) + off, 86_400L)
             val hm = "%02d:%02d".format(sod / 3600, (sod % 3600) / 60)
-            if (day == today) return "Today at $hm"
-            if (day == today - 1) return "Yesterday at $hm"
+            if (day == today) return L10n.s.todayAt(hm)
+            if (day == today - 1) return L10n.s.yesterdayAt(hm)
             val (y, m, d) = civilFromDays(day)
-            return "%04d-%02d-%02d %s".format(y, m, d, hm)
+            return L10n.s.dateTime(y, m, d, hm)
         }
     }
 }

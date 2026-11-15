@@ -754,6 +754,29 @@ fn copy_delete_and_clear_with_confirmation(cx: &mut TestAppContext) {
     assert!(disabled(cx, h.main, "history-clear"), "nothing to clear");
 }
 
+// ---- Languages ----
+
+/// The language of a window is the thread's (here: this test's), element ids never change with it.
+#[gpui_kit::test]
+fn french_texts_render_and_element_ids_stay_stable(cx: &mut TestAppContext) {
+    let french = dringg_app_core::i18n::language_for("fr").expect("French is registered");
+    dringg_app_core::i18n::with_language(french, || {
+        let h = registered_account(cx);
+        send(&h, cx, call_ev(20, CallState::Incoming, CallDirection::Incoming, "\"Bob\" <sip:200@pbx.example>"));
+        cx.update_window(h.main, |_, window, cx| {
+            window.render_frame(cx);
+            let b = window.find("incoming-banner");
+            assert_eq!(b.label(), Some("Appel entrant de Bob"));
+            assert_eq!(window.find("banner-answer").label(), Some("R\u{e9}pondre \u{e0} l\u{2019}appel de Bob"));
+            assert_eq!(window.find("tab-dial").label(), Some("Clavier"));
+            assert_eq!(window.find("tab-history").label(), Some("Historique"));
+        })
+        .unwrap();
+        click(cx, h.main, "tab-history");
+        assert_eq!(label(cx, h.main, "history-empty"), "Aucun appel pour le moment. Les appels que vous passez et recevez apparaissent ici.");
+    });
+}
+
 #[gpui_kit::test]
 fn history_empty_state(cx: &mut TestAppContext) {
     let h = launch_with(cx, history_rig(vec![]));

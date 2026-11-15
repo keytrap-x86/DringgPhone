@@ -10,7 +10,7 @@ public enum NotificationText {
     /// Upper bound on scalars examined, so a pathological string cannot cost much.
     static let maxScalars = 256
     static let maxCombiningMarks = 2
-    public static let unknownCaller = "Unknown caller"
+    public static var unknownCaller: String { L("Unknown caller") }
 
     public static func sanitize(_ raw: String, maxCharacters: Int = NotificationText.maxCharacters) -> String {
         var out = String.UnicodeScalarView()

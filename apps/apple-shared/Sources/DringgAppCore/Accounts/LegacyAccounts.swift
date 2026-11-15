@@ -79,7 +79,7 @@ public enum LegacyAccountsError: Error, Sendable, Equatable, CustomStringConvert
     case unreadable(fileName: String, detail: String)
     public var description: String {
         switch self {
-        case .unreadable(let n, let d): "The old account list \(n) could not be read (\(d)). It was left untouched."
+        case .unreadable(let n, let d): L("The old account list \(n) could not be read (\(d)). It was left untouched.")
         }
     }
 }

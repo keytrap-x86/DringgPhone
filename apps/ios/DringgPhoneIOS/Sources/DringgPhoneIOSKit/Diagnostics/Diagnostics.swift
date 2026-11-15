@@ -60,7 +60,7 @@ public final class LogRingBuffer: @unchecked Sendable {
 public enum DiagnosticsLogLevel: String, CaseIterable, Sendable {
     case info, debug, trace
 
-    public var title: String { switch self { case .info: "Info"; case .debug: "Debug"; case .trace: "Trace" } }
+    public var title: String { switch self { case .info: L("Info"); case .debug: L("Debug"); case .trace: L("Trace") } }
     public var engineLevel: LogLevel { switch self { case .info: .info; case .debug: .debug; case .trace: .trace } }
 
     static let key = "diagnosticsLogLevel"

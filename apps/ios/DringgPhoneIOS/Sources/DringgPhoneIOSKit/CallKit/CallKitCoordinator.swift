@@ -116,7 +116,7 @@ public final class CallKitCoordinator {
                 if let err = await controller.request(.start(uuid: uuid, handle: .make(dest))) {
                     entries[uuid] = nil
                     trace("request start refused")
-                    finishStart(uuid, .failure(PresentableError(title: "Place call failed", detail: err)))
+                    finishStart(uuid, .failure(PresentableError(title: L("Place call failed"), detail: err)))
                 }
             }
         }
@@ -124,16 +124,16 @@ public final class CallKitCoordinator {
 
     public func answer(_ id: CallID) async -> PresentableError? {
         guard let uuid = uuidByCall[id] else {
-            return await intents.answer(id) ? nil : PresentableError(title: "Answer failed", detail: "The call could not be answered.")
+            return await intents.answer(id) ? nil : PresentableError(title: L("Answer failed"), detail: L("The call could not be answered."))
         }
         trace("request answer")
-        return await requestOrError(.answer(uuid: uuid), title: "Answer failed")
+        return await requestOrError(.answer(uuid: uuid), title: L("Answer failed"))
     }
 
     /// Hangs up or declines.
     public func end(_ id: CallID) async -> PresentableError? {
         guard let uuid = uuidByCall[id] else {
-            return await intents.hangUp(id) ? nil : PresentableError(title: "Hang up failed", detail: "The call could not be ended.")
+            return await intents.hangUp(id) ? nil : PresentableError(title: L("Hang up failed"), detail: L("The call could not be ended."))
         }
         entries[uuid]?.endedByCallKit = true
         trace("request end")
@@ -149,31 +149,31 @@ public final class CallKitCoordinator {
 
     public func setHeld(_ id: CallID, _ onHold: Bool) async -> PresentableError? {
         guard let uuid = uuidByCall[id] else {
-            return await intents.setHeld(id, onHold) ? nil : PresentableError(title: onHold ? "Hold failed" : "Resume failed", detail: "The call did not accept the request.")
+            return await intents.setHeld(id, onHold) ? nil : PresentableError(title: onHold ? L("Hold failed") : L("Resume failed"), detail: L("The call did not accept the request."))
         }
         entries[uuid]?.heldRequestInFlight = onHold
         trace("request held=\(onHold)")
         if let err = await controller.request(.setHeld(uuid: uuid, onHold: onHold)) {
             entries[uuid]?.heldRequestInFlight = nil
-            return PresentableError(title: onHold ? "Hold failed" : "Resume failed", detail: err)
+            return PresentableError(title: onHold ? L("Hold failed") : L("Resume failed"), detail: err)
         }
         return nil
     }
 
     public func setMuted(_ id: CallID, _ muted: Bool) async -> PresentableError? {
         guard let uuid = uuidByCall[id] else {
-            return await intents.setMuted(id, muted) ? nil : PresentableError(title: muted ? "Mute failed" : "Unmute failed", detail: "The call did not accept the request.")
+            return await intents.setMuted(id, muted) ? nil : PresentableError(title: muted ? L("Mute failed") : L("Unmute failed"), detail: L("The call did not accept the request."))
         }
         trace("request muted=\(muted)")
-        return await requestOrError(.setMuted(uuid: uuid, muted: muted), title: muted ? "Mute failed" : "Unmute failed")
+        return await requestOrError(.setMuted(uuid: uuid, muted: muted), title: muted ? L("Mute failed") : L("Unmute failed"))
     }
 
     public func playDTMF(_ digits: String, for id: CallID) async -> PresentableError? {
         guard let uuid = uuidByCall[id] else {
-            return await intents.sendDTMF(digits, to: id) ? nil : PresentableError(title: "Send tone failed", detail: "The call did not accept the tone.")
+            return await intents.sendDTMF(digits, to: id) ? nil : PresentableError(title: L("Send tone failed"), detail: L("The call did not accept the tone."))
         }
         trace("request dtmf")
-        return await requestOrError(.playDTMF(uuid: uuid, digits: digits), title: "Send tone failed")
+        return await requestOrError(.playDTMF(uuid: uuid, digits: digits), title: L("Send tone failed"))
     }
 
     private func requestOrError(_ action: CallAction, title: String) async -> PresentableError? {
@@ -297,7 +297,7 @@ public final class CallKitCoordinator {
         let state = intents.callState
         let ids = entries.values.compactMap(\.callID)
         for (uuid, _) in pendingStarts {
-            finishStart(uuid, .failure(PresentableError(title: "Place call failed", detail: "The system reset its call list.")))
+            finishStart(uuid, .failure(PresentableError(title: L("Place call failed"), detail: L("The system reset its call list."))))
         }
         entries.removeAll()
         uuidByCall.removeAll()

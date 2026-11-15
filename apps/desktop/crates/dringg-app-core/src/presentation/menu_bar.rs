@@ -4,6 +4,8 @@
 use super::registration::registration_presentation;
 use super::text::{caller_name_from_uri, sanitize_default};
 use crate::domain::*;
+use crate::i18n::{t, Msg};
+use crate::{tn, tr};
 use crate::state::{AccountProfile, AppState};
 
 /// Aggregate state shown by the tray icon. Priority, highest first: incoming, in call, some failed, no accounts,
@@ -85,15 +87,15 @@ impl TrayState {
     }
 
     /// Tooltip / screen-reader text (the icon is never the only carrier of the state).
-    pub fn accessibility_description(self) -> &'static str {
-        match self {
-            Self::NoAccounts => "Dringg Phone: no accounts",
-            Self::AllRegistered => "Dringg Phone: registered",
-            Self::Connecting => "Dringg Phone: registering",
-            Self::SomeFailed => "Dringg Phone: an account is not registered",
-            Self::InCall => "Dringg Phone: in a call",
-            Self::Incoming => "Dringg Phone: incoming call",
-        }
+    pub fn accessibility_description(self) -> String {
+        t(match self {
+            Self::NoAccounts => Msg::TrayNoAccounts,
+            Self::AllRegistered => Msg::TrayRegistered,
+            Self::Connecting => Msg::TrayRegistering,
+            Self::SomeFailed => Msg::TrayAccountNotRegistered,
+            Self::InCall => Msg::TrayInCall,
+            Self::Incoming => Msg::TrayIncomingCall,
+        })
     }
 }
 
@@ -108,9 +110,8 @@ impl QuitPolicy {
         Self::live_call_count(state) > 0
     }
     /// The confirmation shown before quitting with `live` calls: (message, destructive button title).
-    pub fn confirmation(live: usize) -> (String, &'static str) {
-        let calls = if live == 1 { "1 call".to_string() } else { format!("{live} calls") };
-        (format!("Quit Dringg Phone? {calls} will be ended."), "End calls and quit")
+    pub fn confirmation(live: usize) -> (String, String) {
+        (tn!(Msg::QuitConfirmation, live), t(Msg::EndCallsAndQuit))
     }
 }
 
@@ -118,7 +119,7 @@ impl QuitPolicy {
 pub enum MenuItem {
     Header(String),
     Account { title: String, status: String },
-    Call { id: CallId, title: String, status: String, action_title: &'static str },
+    Call { id: CallId, title: String, status: String, action_title: String },
     Info(String),
     Separator,
     ShowWindow,
@@ -127,15 +128,15 @@ pub enum MenuItem {
 }
 
 pub fn menu_items(state: &AppState) -> Vec<MenuItem> {
-    let mut items = vec![MenuItem::Header("Accounts".into())];
+    let mut items = vec![MenuItem::Header(t(Msg::MenuAccounts))];
     let pill = |a: &crate::state::AccountState| {
         registration_presentation(a.registration, a.last_sip_status, &a.last_reason, state.network).text
     };
     if state.profiles.is_empty() && state.accounts.is_empty() {
-        items.push(MenuItem::Info("No accounts".into()));
+        items.push(MenuItem::Info(t(Msg::NoAccounts)));
     } else if state.profiles.is_empty() {
         for a in state.accounts.values() {
-            let title = a.config.as_ref().map(|c| c.title()).unwrap_or_else(|| format!("Account {}", a.id.0));
+            let title = a.config.as_ref().map(|c| c.title()).unwrap_or_else(|| tr!(Msg::AccountNumbered, id = a.id.0));
             items.push(MenuItem::Account { title: sanitize_default(&title), status: pill(a) });
         }
     } else {
@@ -146,13 +147,13 @@ pub fn menu_items(state: &AppState) -> Vec<MenuItem> {
     let live: Vec<&CallInfo> = state.call_list().into_iter().filter(|c| !c.is_ended()).collect();
     if !live.is_empty() {
         items.push(MenuItem::Separator);
-        items.push(MenuItem::Header("Calls".into()));
+        items.push(MenuItem::Header(t(Msg::TabCalls)));
         for c in live {
             items.push(MenuItem::Call {
                 id: c.id,
                 title: caller_name_from_uri(&c.remote_uri),
                 status: super::state_view::call_presentation(&c.presentation_input()).text,
-                action_title: if c.state == CallState::Incoming { "Decline" } else { "Hang Up" },
+                action_title: t(if c.state == CallState::Incoming { Msg::MenuDecline } else { Msg::MenuHangUp }),
             });
         }
     }
@@ -162,16 +163,16 @@ pub fn menu_items(state: &AppState) -> Vec<MenuItem> {
 
 fn profile_status(p: &AccountProfile, state: &AppState) -> String {
     if !p.settings.enabled {
-        return "Disabled".into();
+        return t(Msg::AccountDisabled);
     }
     if p.password_required {
-        return "Password required".into();
+        return t(Msg::PasswordRequired);
     }
     if p.engine_error.is_some() {
-        return "Error".into();
+        return t(Msg::AccountError);
     }
     match state.registration_of(p) {
-        None => "Not started".into(),
+        None => t(Msg::AccountNotStarted),
         Some(a) => registration_presentation(a.registration, a.last_sip_status, &a.last_reason, state.network).text,
     }
 }
@@ -269,7 +270,7 @@ mod tests {
         s = reduce(&s, &call_ev(1, CallState::Ended, CallDirection::Outgoing, "sip:a@b"), T0);
         assert!(!QuitPolicy::needs_confirmation(&s));
         assert_eq!(QuitPolicy::confirmation(1).0, "Quit Dringg Phone? 1 call will be ended.");
-        assert_eq!(QuitPolicy::confirmation(2), ("Quit Dringg Phone? 2 calls will be ended.".to_string(), "End calls and quit"));
+        assert_eq!(QuitPolicy::confirmation(2), ("Quit Dringg Phone? 2 calls will be ended.".to_string(), "End calls and quit".to_string()));
     }
 
     // From testMenuModelListsAccountsCallsAndFixedItems.
@@ -284,8 +285,8 @@ mod tests {
         s = reduce(&s, &call_ev(4, CallState::Incoming, CallDirection::Incoming, "sip:600@x"), T0);
         let items = menu_items(&s);
         assert!(items.contains(&Account { title: "1003@pbx".into(), status: "Registered".into() }));
-        assert!(items.contains(&Call { id: CallId(3), title: "Bob".into(), status: "Connected".into(), action_title: "Hang Up" }));
-        assert!(items.contains(&Call { id: CallId(4), title: "600@x".into(), status: "Incoming call".into(), action_title: "Decline" }));
+        assert!(items.contains(&Call { id: CallId(3), title: "Bob".into(), status: "Connected".into(), action_title: "Hang Up".into() }));
+        assert!(items.contains(&Call { id: CallId(4), title: "600@x".into(), status: "Incoming call".into(), action_title: "Decline".into() }));
         assert_eq!(&items[items.len() - 4..], &[Separator, ShowWindow, Settings, Quit]);
     }
 

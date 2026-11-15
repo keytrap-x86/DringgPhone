@@ -6,11 +6,16 @@
 //! Unassigned code points that are not noncharacters are NOT detected (the Swift version drops them); this cannot
 //! make text misleading, only slightly less clean.
 
+use crate::i18n::{t, Msg};
+
 pub const MAX_CHARACTERS: usize = 64;
 /// Upper bound on scalars examined, so a pathological string cannot cost much.
 const MAX_SCALARS: usize = 256;
 const MAX_COMBINING_MARKS: usize = 2;
-pub const UNKNOWN_CALLER: &str = "Unknown caller";
+/// "Unknown caller" in the active language.
+pub fn unknown_caller() -> String {
+    t(Msg::UnknownCaller)
+}
 
 fn is_format(c: char) -> bool {
     matches!(c as u32,
@@ -99,11 +104,11 @@ fn sanitize_keeping_structure(raw: &str) -> String {
 pub fn caller_name_from_uri(uri: &str) -> String {
     let pre = sanitize_keeping_structure(uri);
     if pre.trim().is_empty() {
-        return UNKNOWN_CALLER.to_string();
+        return unknown_caller();
     }
     let s = sanitize_default(&remote_party_name(&pre));
     if s.is_empty() {
-        UNKNOWN_CALLER.to_string()
+        unknown_caller()
     } else {
         s
     }
@@ -111,22 +116,22 @@ pub fn caller_name_from_uri(uri: &str) -> String {
 
 /// How a remote URI is shown: the display name if there is one, else user@host without the scheme/parameters.
 pub fn remote_party_name(uri: &str) -> String {
-    let t = uri.trim();
-    if t.is_empty() {
-        return "Unknown".to_string();
+    let trimmed = uri.trim();
+    if trimmed.is_empty() {
+        return t(Msg::Unknown);
     }
-    if let Some(lt) = t.find('<') {
+    if let Some(lt) = trimmed.find('<') {
         if lt > 0 {
-            let n = t[..lt].trim_matches(|c| c == ' ' || c == '"' || c == '\t');
+            let n = trimmed[..lt].trim_matches(|c| c == ' ' || c == '"' || c == '\t');
             if !n.is_empty() {
                 return n.to_string();
             }
         }
     }
-    let mut core = t.to_string();
-    if let (Some(lt), Some(gt)) = (t.find('<'), t.find('>')) {
+    let mut core = trimmed.to_string();
+    if let (Some(lt), Some(gt)) = (trimmed.find('<'), trimmed.find('>')) {
         if lt < gt {
-            core = t[lt + 1..gt].to_string();
+            core = trimmed[lt + 1..gt].to_string();
         }
     }
     for scheme in ["sips:", "sip:", "tel:"] {
@@ -138,7 +143,7 @@ pub fn remote_party_name(uri: &str) -> String {
         core.truncate(semi);
     }
     if core.is_empty() {
-        "Unknown".to_string()
+        t(Msg::Unknown)
     } else {
         core
     }
@@ -213,8 +218,8 @@ mod tests {
     fn caller_name_from_uris() {
         assert_eq!(caller_name_from_uri("\"Alice\" <sip:alice@example.com>"), "Alice");
         assert_eq!(caller_name_from_uri("sip:600@pbx;tag=1"), "600@pbx");
-        assert_eq!(caller_name_from_uri(""), UNKNOWN_CALLER);
-        assert_eq!(caller_name_from_uri("\u{202E}\u{200B}"), UNKNOWN_CALLER);
+        assert_eq!(caller_name_from_uri(""), "Unknown caller");
+        assert_eq!(caller_name_from_uri("\u{202E}\u{200B}"), "Unknown caller");
         assert_eq!(caller_name_from_uri("<sip:\u{202E}12345@evil>"), "12345@evil");
         assert_eq!(caller_name_from_uri("\"\u{202E}evil\u{7}\nname\" <sip:x@y>"), "evil name");
     }

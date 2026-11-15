@@ -15,6 +15,8 @@ use dringg_app_core::presentation::app_status::{self, IncomingBanner};
 use crate::widgets::{self, caption, probed, state_pill, text, IconName};
 use dringg_app_core::design::{color, size, space, typography};
 use dringg_app_core::domain::CallId;
+use dringg_app_core::i18n::{t, Msg};
+use dringg_app_core::tr;
 use dringg_app_core::presentation::registration::NoticeAction;
 use dringg_app_core::presentation::settings::{AppTab, Navigation, SettingsPane};
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -183,7 +185,7 @@ impl MainWindow {
                     .flex_row()
                     .justify_end()
                     .gap(px(space::S2))
-                    .child(Button::new("quit-cancel").label("Cancel").ghost().on_click(cx.listener(|this, _, _, cx| {
+                    .child(Button::new("quit-cancel").label(t(Msg::Cancel)).ghost().on_click(cx.listener(|this, _, _, cx| {
                         this.quit_confirm = None;
                         cx.notify();
                     })))
@@ -237,7 +239,7 @@ impl MainWindow {
         let mut col = div()
             .id("account-status")
             .role(Role::Group)
-            .aria_label("Accounts")
+            .aria_label(t(Msg::MenuAccounts))
             .flex()
             .flex_col()
             .gap(px(space::S2))
@@ -246,7 +248,7 @@ impl MainWindow {
             .pb(px(space::S2))
             .min_h(px(size::TOP_BAR));
         if statuses.is_empty() {
-            col = col.child(caption("No accounts", cx));
+            col = col.child(caption(t(Msg::NoAccounts), cx));
         }
         for (i, a) in statuses.iter().enumerate() {
             let title_row = div()
@@ -272,16 +274,16 @@ impl MainWindow {
                 for act in &n.actions {
                     line = line.child(match act {
                         NoticeAction::Edit => Button::new(ElementId::Name(format!("notice-edit-{i}").into()))
-                            .label("Edit\u{2026}")
+                            .label(t(Msg::EditEllipsis))
                             .ghost()
                             .tight()
-                            .accessibility_label(format!("Edit account {}", a.title))
+                            .accessibility_label(tr!(Msg::EditAccountNamed, name = a.title))
                             .on_click(move |_, _, cx| app::edit_account(profile, cx)),
                         NoticeAction::TryAgain => Button::new(ElementId::Name(format!("notice-retry-{i}").into()))
-                            .label("Try again")
+                            .label(t(Msg::TryAgain))
                             .ghost()
                             .tight()
-                            .accessibility_label(format!("Try again to register {}", a.title))
+                            .accessibility_label(tr!(Msg::TryAgainRegister, name = a.title))
                             .on_click(move |_, _, cx| {
                                 intents::submit(cx, move |s| {
                                     let st = s.state();
@@ -303,21 +305,21 @@ impl MainWindow {
         let call = b.call;
         let mut info = div().flex().flex_col().flex_1().min_w_0().child(text(typography::TITLE, b.caller.clone())).child(caption(b.uri.clone(), cx));
         if let Some(a) = &b.account {
-            info = info.child(caption(format!("to {a}"), cx));
+            info = info.child(caption(tr!(Msg::ToAccount, account = a), cx));
         }
         let answer = Button::new("banner-answer")
-            .label("Answer")
+            .label(t(Msg::Answer))
             .icon(IconName::Phone)
             .rounded(px(dringg_app_core::design::radius::PILL))
             .success()
-            .accessibility_label(format!("Answer call from {}", b.caller))
+            .accessibility_label(tr!(Msg::AnswerCallFrom, name = b.caller))
             .on_click(move |_, _, cx| intents::submit(cx, move |s| { let _ = s.answer(call); }));
         let decline = Button::new("banner-decline")
-            .label("Decline")
+            .label(t(Msg::Decline))
             .icon(IconName::PhoneOff)
             .rounded(px(dringg_app_core::design::radius::PILL))
             .danger()
-            .accessibility_label(format!("Decline call from {}", b.caller))
+            .accessibility_label(tr!(Msg::DeclineCallFrom, name = b.caller))
             .on_click(move |_, _, cx| intents::submit(cx, move |s| { let _ = s.hang_up(call); }));
         div()
             .id("incoming-banner")
@@ -382,20 +384,20 @@ impl MainWindow {
                 }
             })
         };
-        let dial_tab = tab_button(AppTab::Dial, AppTab::Dial.title().into(), IconName::Grid3x3, "tab-dial", &self.tab_focus[0]);
+        let dial_tab = tab_button(AppTab::Dial, AppTab::Dial.title(), IconName::Grid3x3, "tab-dial", &self.tab_focus[0]);
         let calls_tab = tab_button(AppTab::Calls, calls_title, IconName::PhoneCall, "tab-calls", &self.tab_focus[1]);
-        let history_tab = tab_button(AppTab::History, AppTab::History.title().into(), IconName::Clock, "tab-history", &self.tab_focus[2]);
+        let history_tab = tab_button(AppTab::History, AppTab::History.title(), IconName::Clock, "tab-history", &self.tab_focus[2]);
         let settings = Button::new("open-settings")
             .icon(IconName::Settings)
             .ghost()
             .rounded(px(dringg_app_core::design::radius::PILL))
-            .accessibility_label("Settings")
-            .tooltip(if cfg!(target_os = "macos") { "Settings (\u{2318},)" } else { "Settings (Ctrl+,)" })
+            .accessibility_label(t(Msg::Settings))
+            .tooltip(tr!(Msg::SettingsTooltip, shortcut = if cfg!(target_os = "macos") { "\u{2318}," } else { "Ctrl+," }))
             .on_click(|_, _, cx| app::open_settings(None, cx));
         div()
             .id("main-nav")
             .role(Role::Navigation)
-            .aria_label("Sections")
+            .aria_label(t(Msg::Sections))
             .flex()
             .flex_row()
             .items_center()
@@ -409,7 +411,7 @@ impl MainWindow {
                 div()
                     .id("tabs")
                     .role(Role::TabList)
-                    .aria_label("Sections")
+                    .aria_label(t(Msg::Sections))
                     .flex_1()
                     .flex()
                     .flex_row()
@@ -438,14 +440,14 @@ impl MainWindow {
             .bg(tokens(color::SURFACE, cx))
             .child(widgets::status_dot("engine-status", &p, cx));
         if let Some(issue) = m.meta.storage_issues.first() {
-            bar = bar.child(widgets::notice_line("storage-issue", color::STATE_WARN, IconName::TriangleAlert, format!("{}: {}", issue.title, issue.detail), Role::Status, cx));
+            bar = bar.child(widgets::notice_line("storage-issue", color::STATE_WARN, IconName::TriangleAlert, tr!(Msg::ErrorLine, title = issue.title, detail = issue.detail), Role::Status, cx));
         }
         bar.into_any_element()
     }
 
     fn error_banner(&self, cx: &App) -> Option<AnyElement> {
         let e = self.model.read(cx).state.last_error.clone()?;
-        let msg = format!("{}: {}", e.title, dringg_app_core::presentation::text::sanitize(&e.detail, 300));
+        let msg = tr!(Msg::ErrorLine, title = e.title, detail = dringg_app_core::presentation::text::sanitize(&e.detail, 300));
         Some(
             div()
                 .flex()
@@ -458,7 +460,7 @@ impl MainWindow {
                 .rounded(px(dringg_app_core::design::radius::LG))
                 .bg(tokens(color::STATE_ERROR, cx).opacity(0.10))
                 .child(div().flex_1().child(widgets::notice_line("last-error", color::STATE_ERROR, IconName::TriangleAlert, msg, Role::Alert, cx)))
-                .child(Button::new("dismiss-error").label("Dismiss").ghost().tight().on_click(|_, _, cx| intents::submit(cx, |s| s.dismiss_error())))
+                .child(Button::new("dismiss-error").label(t(Msg::Dismiss)).ghost().tight().on_click(|_, _, cx| intents::submit(cx, |s| s.dismiss_error())))
                 .into_any_element(),
         )
     }

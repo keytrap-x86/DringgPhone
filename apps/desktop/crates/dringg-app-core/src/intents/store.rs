@@ -1,4 +1,5 @@
 use super::IntentResult;
+use crate::i18n::{t, Msg};
 use crate::domain::*;
 use crate::engine::EngineClient;
 use crate::platform::{AppIdentity, Clock, NetworkStatus, Preferences, SecretStore};
@@ -41,7 +42,7 @@ impl Meta {
     pub fn tls_unavailable_reason(&self) -> Option<String> {
         match &self.tls {
             TlsStatus::Unavailable { reason } => Some(reason.clone()),
-            TlsStatus::Unknown => Some("the phone engine has not started yet.".into()),
+            TlsStatus::Unknown => Some(t(Msg::TlsEngineNotStarted)),
             TlsStatus::Available => None,
         }
     }
@@ -163,7 +164,7 @@ impl Store {
     // ---- plumbing for intents ----
 
     /// Runs an engine call and returns its error in presentable form (no global error).
-    pub(super) fn perform_result<T>(&self, action: &str, f: impl FnOnce(&dyn EngineClient) -> EngineResult<T>) -> IntentResult<T> {
+    pub(super) fn perform_result<T>(&self, action: Msg, f: impl FnOnce(&dyn EngineClient) -> EngineResult<T>) -> IntentResult<T> {
         if lock(&self.state).engine != EngineStatus::Running {
             return Err(PresentableError::engine_not_running(action));
         }
@@ -171,7 +172,7 @@ impl Store {
     }
 
     /// Like `perform_result`, but also surfaces failures as `AppState::last_error` (the global banner).
-    pub(super) fn perform<T>(&self, action: &str, f: impl FnOnce(&dyn EngineClient) -> EngineResult<T>) -> IntentResult<T> {
+    pub(super) fn perform<T>(&self, action: Msg, f: impl FnOnce(&dyn EngineClient) -> EngineResult<T>) -> IntentResult<T> {
         self.perform_result(action, f).inspect_err(|e| {
             self.update(|s| s.last_error = Some(e.clone()));
         })
@@ -211,12 +212,12 @@ impl Store {
     /// Tells the core the network changed (or the machine woke up). Best effort: a failure is returned, not shown; the
     /// core keeps its own retry policy.
     pub fn handle_network_change(&self) -> IntentResult {
-        self.perform_result("Handle network change", |e| e.handle_network_change())
+        self.perform_result(Msg::ActionHandleNetworkChange, |e| e.handle_network_change())
     }
 
     /// RTP counters of a live call, `None` when unavailable.
     pub fn statistics(&self, call: CallId) -> Option<CallStatistics> {
-        self.perform_result("Read call statistics", |e| e.statistics(call)).ok()
+        self.perform_result(Msg::ActionReadStatistics, |e| e.statistics(call)).ok()
     }
 }
 

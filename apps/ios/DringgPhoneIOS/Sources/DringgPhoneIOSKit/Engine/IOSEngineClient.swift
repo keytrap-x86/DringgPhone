@@ -69,12 +69,14 @@ public enum IOSEngineSetup {
 
     /// Why TLS is off in this version: the core cannot read the iOS system trust store (dringg.h `DG_TLS_TRUST_SYSTEM`,
     /// CORE-040), and the app ships no CA bundle. Verification is never switched off instead.
-    public static let tlsUnavailableReason =
-        "this version cannot verify server certificates on iPhone yet (the phone engine has no access to the system certificate store)."
+    public static var tlsUnavailableReason: String {
+        L("this version cannot verify server certificates on iPhone yet (the phone engine has no access to the system certificate store).")
+    }
 
     /// Why TLS is off when no gateway CA certificate is installed (PUSH-002: the only trust anchors iOS can use today).
-    public static let tlsNeedsGatewayCA =
-        "TLS needs the push gateway's CA certificate (Settings > Background calls); the phone engine cannot use the iPhone's system certificates yet."
+    public static var tlsNeedsGatewayCA: String {
+        L("TLS needs the push gateway's CA certificate (Settings > Background calls); the phone engine cannot use the iPhone's system certificates yet.")
+    }
 
     /// - audio session APP_CONTROLLED: the core opens the device only after CallKit's `didActivate`;
     /// - TLS: only with `trustFile` (PUSH-002: the push gateway's CA certificate installed in Settings > Background calls),
@@ -147,7 +149,7 @@ public enum IOSEngineSetup {
                 c.enableTLS = false
                 c.tlsCAFile = nil
                 c.tlsTrustMode = .system   // FILE_ONLY without a file is refused even with TLS off
-                return (try make(c), .unavailable(reason: "the gateway CA certificate could not be used: \(reason)"))
+                return (try make(c), .unavailable(reason: L("the gateway CA certificate could not be used: \(reason)")))
             }
         }
         return {

@@ -65,7 +65,7 @@ fn tray_registers_and_its_activate_and_status_work() {
     // A state change reaches the bus: an incoming call -> NeedsAttention.
     let mut view = tray_view(&AppState::new());
     view.state = TrayState::Incoming;
-    view.tooltip = TrayState::Incoming.accessibility_description().into();
+    view.tooltip = TrayState::Incoming.accessibility_description();
     tray.update(&view);
     wait_for(|| {
         dbus_send(&[&format!("--dest={name}"), "/StatusNotifierItem", "org.freedesktop.DBus.Properties.Get", "string:org.kde.StatusNotifierItem", "string:Status"]).contains("NeedsAttention")

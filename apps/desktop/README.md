@@ -75,6 +75,7 @@ its Windows-only lines in `src/os/mod.rs` compile and pass clippy) and on Linux 
 | preferences | `<identity folder>/preferences.txt`: versioned `key=value` text file (std only), atomic replace, mode 0600 |
 | passwords | GPUI's credential API (Keychain / Credential Manager / Secret Service), item `<app id>.sip/<account uuid>` |
 | `--null-audio` / `DRINGG_NULL_AUDIO=1` | the core never opens a sound device or the microphone (no OS permission prompt) |
+| `--lang <code>` / `DRINGG_LANG=fr` | user interface language. Default: the OS preferred UI languages (`sys-locale`), first supported one by primary subtag (`fr-CA` → fr), else English. Texts: `dringg-app-core/src/i18n/` (`en.rs`, `fr.rs`; a new language = one file + its name in the `languages!` line of `mod.rs`) |
 
 **Live checks** (shared Asterisk, account 1003, under the shared lock, null audio, dev id):
 

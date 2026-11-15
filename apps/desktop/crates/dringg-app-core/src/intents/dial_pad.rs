@@ -2,6 +2,7 @@
 //! them to the store. Ported from `DialPadModel.swift` and `TransferSheetModel.swift`.
 
 use super::Store;
+use crate::i18n::{t, Msg};
 use crate::domain::*;
 use crate::presentation::dial;
 use crate::presentation::text::sanitize_default;
@@ -163,16 +164,16 @@ impl TransferSheetModel {
     /// Why Transfer is disabled, `None` when it can be submitted.
     pub fn disabled_reason(&self, s: &AppState) -> Option<String> {
         let Some(call) = s.calls.get(&self.call).filter(|c| c.state == CallState::Active) else {
-            return Some("The call is no longer active.".into());
+            return Some(t(Msg::CallNoLongerActive));
         };
         if !TransferPresentation::can_start(call.transfer.as_ref()) {
-            return Some("A transfer of this call is already in progress.".into());
+            return Some(t(Msg::TransferAlreadyInProgress));
         }
         if dial::destination(&self.destination).is_empty() {
-            return Some("Enter a number or address.".into());
+            return Some(t(Msg::EnterNumberOrAddress));
         }
         if self.submitting {
-            return Some("Transferring\u{2026}".into());
+            return Some(t(Msg::Transferring));
         }
         None
     }

@@ -1,6 +1,8 @@
 //! File helpers (std only): XDG base folders and atomic writes.
 //! Verification: RUN on macOS (unit tests) and in the Linux container.
 
+use dringg_app_core::i18n::Msg;
+use dringg_app_core::tr;
 use std::path::{Path, PathBuf};
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -20,9 +22,9 @@ pub fn xdg_data_home() -> Option<PathBuf> {
 /// Writes `bytes` to a temporary file next to `path`, then renames it over `path` (creating the folder).
 pub fn write_atomic(path: &Path, bytes: &[u8], #[allow(unused_variables)] mode: u32) -> Result<(), String> {
     let dir = path.parent().ok_or("no parent folder")?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| tr!(Msg::ErrCannotCreate, path = dir.display(), error = e))?;
     let tmp = dir.join(format!(".{}.tmp-{}", path.file_name().and_then(|n| n.to_str()).unwrap_or("file"), std::process::id()));
-    std::fs::write(&tmp, bytes).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
+    std::fs::write(&tmp, bytes).map_err(|e| tr!(Msg::ErrCannotWrite, path = tmp.display(), error = e))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -30,7 +32,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8], #[allow(unused_variables)] mode: 
     }
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("cannot replace {}: {e}", path.display())
+        tr!(Msg::ErrCannotReplace, path = path.display(), error = e)
     })
 }
 

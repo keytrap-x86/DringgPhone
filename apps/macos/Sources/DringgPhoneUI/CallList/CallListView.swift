@@ -15,7 +15,7 @@ struct CallRowView: View {
             HStack(spacing: DGSpace.s2) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(row.remoteName).dgText(.body).lineLimit(1).truncationMode(.middle)
-                    if let a = accountTitle { Text("to \(a)").dgText(.caption).foregroundStyle(Color.dg.textSecondary).lineLimit(1) }
+                    if let a = accountTitle { Text(L("to \(a)")).dgText(.caption).foregroundStyle(Color.dg.textSecondary).lineLimit(1) }
                 }
                 CallStateBadge(presentation: row.state)
                 Spacer(minLength: DGSpace.s2)
@@ -32,7 +32,7 @@ struct CallRowView: View {
         .padding(DGSpace.s3)
         .dgElevation(.e1)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Call with \(row.remoteName), \(row.state.text)")
+        .accessibilityLabel(L("Call with \(row.remoteName), \(row.state.text)"))
         .autoDismiss(call, CallCardPresentation.make(call, accountTitle: nil), store: store)
         .sheet(item: $transferSheet) { m in TransferSheet(model: m) { transferSheet = nil } }
     }
@@ -41,33 +41,33 @@ struct CallRowView: View {
         let name = row.remoteName
         switch a {
         case .answer:
-            Button { Task { await store.answer(call.id) } } label: { Label("Answer", systemImage: "phone.fill") }
+            Button { Task { await store.answer(call.id) } } label: { Label(L("Answer"), systemImage: "phone.fill") }
                 .buttonStyle(FilledButtonStyle(fill: DGColor.stateOk, foreground: DGColor.onAccent))
-                .accessibilityLabel("Answer call from \(name)")
+                .accessibilityLabel(L("Answer call from \(name)"))
         case .decline:
-            Button { Task { await store.hangUp(call.id) } } label: { Label("Decline", systemImage: "phone.down.fill") }
+            Button { Task { await store.hangUp(call.id) } } label: { Label(L("Decline"), systemImage: "phone.down.fill") }
                 .buttonStyle(FilledButtonStyle(fill: DGColor.destructive, foreground: DGColor.onDestructive))
-                .accessibilityLabel("Decline call from \(name)")
+                .accessibilityLabel(L("Decline call from \(name)"))
         case .switchTo:
-            Button { Task { await store.switchTo(call.id) } } label: { Label("Switch to this call", systemImage: "arrow.left.arrow.right") }
+            Button { Task { await store.switchTo(call.id) } } label: { Label(L("Switch to this call"), systemImage: "arrow.left.arrow.right") }
                 .buttonStyle(.dg(row.prominent == .switchTo ? .primary : .secondary))
-                .accessibilityLabel("Switch to call with \(name)")
-                .help("Moves your speaker and microphone to this call. The call that is on the speaker is put on hold.")
+                .accessibilityLabel(L("Switch to call with \(name)"))
+                .help(L("Moves your speaker and microphone to this call. The call that is on the speaker is put on hold."))
         case .hold:
-            Button("Hold") { Task { await store.hold(call.id) } }
-                .buttonStyle(.dg(.secondary)).accessibilityLabel("Hold call with \(name)")
+            Button(L("Hold")) { Task { await store.hold(call.id) } }
+                .buttonStyle(.dg(.secondary)).accessibilityLabel(L("Hold call with \(name)"))
         case .transfer:
-            Button("Transfer\u{2026}") {
+            Button(L("Transfer\u{2026}")) {
                 transferSheet = TransferSheetModel(store: store, callID: call.id, remoteName: name)
             }
             .buttonStyle(.dg(.secondary)).disabled(!row.transferEnabled)
-            .accessibilityLabel("Transfer call with \(name)")
-            .help(row.transferEnabled ? "Transfer this call to another number" : "A transfer of this call is in progress")
+            .accessibilityLabel(L("Transfer call with \(name)"))
+            .help(row.transferEnabled ? L("Transfer this call to another number") : L("A transfer of this call is in progress"))
         case .hangUp:
-            Button("Hang up") { Task { await store.hangUp(call.id) } }
-                .buttonStyle(.dg(.destructive)).accessibilityLabel("Hang up call with \(name)")
+            Button(L("Hang up")) { Task { await store.hangUp(call.id) } }
+                .buttonStyle(.dg(.destructive)).accessibilityLabel(L("Hang up call with \(name)"))
         case .dismiss:
-            Button("Dismiss") { store.dismissCall(call.id) }.buttonStyle(.dg(.secondary)).accessibilityLabel("Dismiss")
+            Button(L("Dismiss")) { store.dismissCall(call.id) }.buttonStyle(.dg(.secondary)).accessibilityLabel(L("Dismiss"))
         }
     }
 }
@@ -87,8 +87,8 @@ struct CallsView: View {
             VStack(spacing: DGSpace.s2) {
                 Image(systemName: "phone").symbolRenderingMode(.hierarchical).font(.system(size: 28))
                     .foregroundStyle(Color.dg.textSecondary).accessibilityHidden(true)
-                Text("No calls").dgText(.title)
-                Text("Calls appear here.").dgText(.body).foregroundStyle(Color.dg.textSecondary)
+                Text(L("No calls")).dgText(.title)
+                Text(L("Calls appear here.")).dgText(.body).foregroundStyle(Color.dg.textSecondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -118,7 +118,7 @@ struct CallsView: View {
                         }
                     }
                     if s.liveCalls.count >= Engine.maxCalls {
-                        Text("Maximum of \(Engine.maxCalls) calls. End one to place or answer another.")
+                        Text(L("Maximum of \(Engine.maxCalls) calls. End one to place or answer another."))
                             .dgText(.caption).foregroundStyle(Color.dg.textSecondary).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }

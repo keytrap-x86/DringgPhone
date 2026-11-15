@@ -6,7 +6,7 @@ import Observation
 public enum AppTab: String, CaseIterable, Sendable, Identifiable {
     case dial, calls, history
     public var id: String { rawValue }
-    var title: String { switch self { case .dial: "Dial"; case .calls: "Calls"; case .history: "History" } }
+    var title: String { switch self { case .dial: L("Dial"); case .calls: L("Calls"); case .history: L("History") } }
     /// The Go-menu shortcut: Cmd+1 Dial, Cmd+2 Calls, Cmd+3 History.
     var shortcut: Character { switch self { case .dial: "1"; case .calls: "2"; case .history: "3" } }
     var symbol: String {

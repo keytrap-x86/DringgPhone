@@ -10,6 +10,8 @@
 
 use crate::domain::*;
 use crate::engine::EngineClient;
+use crate::i18n::{t, Msg};
+use crate::tr;
 use crate::platform::{AppIdentity, Preferences, SecretStore};
 
 /// How the account list of this session is stored.
@@ -99,10 +101,8 @@ pub fn load_accounts(engine: &dyn EngineClient, secrets: &dyn SecretStore, hints
             load.mode = Some(AccountStorageMode::SessionOnly);
             load.issues.push(AccountStorageIssue {
                 kind: AccountStorageIssueKind::DatabaseUnavailable,
-                title: "Database could not be opened".into(),
-                detail: format!(
-                    "The phone engine runs without its database, so call history is off and accounts are not remembered after you quit. The file was not modified. {reason}"
-                ),
+                title: t(Msg::DatabaseNotOpened),
+                detail: tr!(Msg::DatabaseNotOpenedDetail, reason = reason),
                 path: Some(path),
             });
             return load;
@@ -117,8 +117,8 @@ pub fn load_accounts(engine: &dyn EngineClient, secrets: &dyn SecretStore, hints
         Err(e) => {
             load.issues.push(AccountStorageIssue {
                 kind: AccountStorageIssueKind::LoadFailed,
-                title: "Saved accounts could not be read".into(),
-                detail: PresentableError::from_engine(&e, "Read saved accounts").detail,
+                title: t(Msg::SavedAccountsNotRead),
+                detail: PresentableError::from_engine(&e, Msg::ActionReadSavedAccounts).detail,
                 path: None,
             });
             return load;
@@ -142,7 +142,7 @@ pub fn load_accounts(engine: &dyn EngineClient, secrets: &dyn SecretStore, hints
                 load.accounts.push(LoadedAccount { settings: s, password: None, password_required: false });
             }
             Err(e) => {
-                load.errors.push(PresentableError::new("Read saved password failed", e.to_string()));
+                load.errors.push(PresentableError::new(PresentableError::failed_title(Msg::ActionReadSavedPassword), e.to_string()));
                 s.has_password = true;
                 load.accounts.push(LoadedAccount { settings: s, password: None, password_required: true });
             }

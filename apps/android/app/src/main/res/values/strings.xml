@@ -1,4 +1,154 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Base (English) strings of the app. Every key must also exist in values-<lang>/strings.xml (lint: MissingTranslation,
+     and StringsParityTest). Sentences the shared logic produces live in core-logic (i18n/Strings.kt), not here.
+     Not translated on purpose: the brand name, SIP/TLS/SRTP tokens, the diagnostics report, log text, demo-mode texts. -->
 <resources>
-    <string name="app_name">Dringg Phone</string>
+    <string name="app_name" translatable="false">Dringg Phone</string>
+
+    <!-- Common -->
+    <string name="action_edit">Edit</string>
+    <string name="action_try_again">Try Again</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_not_now">Not now</string>
+    <string name="action_back">Back</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_share">Share…</string>
+    <string name="action_add_account">Add account…</string>
+    <string name="action_open_settings">Open settings</string>
+    <string name="action_open_system_settings">Open system settings</string>
+    <string name="action_answer">Answer</string>
+    <string name="action_decline">Decline</string>
+
+    <!-- Navigation -->
+    <string name="tab_keypad">Keypad</string>
+    <string name="tab_history">History</string>
+    <string name="tab_settings">Settings</string>
+    <plurals name="tab_calls_missed">
+        <item quantity="one">%1$s, %2$d missed</item>
+        <item quantity="other">%1$s, %2$d missed</item>
+    </plurals>
+    <string name="badge_overflow">99+</string>
+
+    <!-- Microphone permission -->
+    <string name="mic_rationale_title">Microphone for calls</string>
+    <string name="mic_rationale_body">Dringg Phone needs the microphone so the other party can hear you. It is used only during calls. Android asks you next.</string>
+    <string name="mic_off_notice">Microphone access is off — the other party cannot hear you</string>
+
+    <!-- Calls -->
+    <string name="calls_empty_title">No calls</string>
+    <string name="calls_empty_body">Calls you place or answer appear here.</string>
+    <string name="call_via">via %1$s</string>
+    <string name="call_duration_a11y">Duration %1$s</string>
+    <string name="call_hide_keypad">Hide keypad</string>
+    <string name="call_end">End call</string>
+    <string name="control_mute">Mute</string>
+    <string name="control_unmute">Unmute</string>
+    <string name="control_keypad">Keypad</string>
+    <string name="control_speaker">Speaker</string>
+    <string name="control_hold">Hold</string>
+    <string name="control_resume">Resume</string>
+    <string name="control_add_call">Add call</string>
+    <string name="control_transfer">Transfer</string>
+    <string name="control_state_on">on</string>
+    <string name="control_state_off">off</string>
+    <string name="control_state_on_hold">on hold</string>
+    <string name="hint_speaker_routing">Audio routing (speaker, Bluetooth) comes with the system call integration.</string>
+    <string name="hint_add_call">Returns to the keypad to place another call.</string>
+    <plurals name="hint_max_calls">
+        <item quantity="one">Maximum of %1$d call reached.</item>
+        <item quantity="other">Maximum of %1$d calls reached.</item>
+    </plurals>
+    <string name="call_on_speaker">On speaker</string>
+    <string name="row_switch_to">Switch to this call</string>
+    <string name="row_end">End</string>
+    <string name="row_action_a11y">%1$s, %2$s</string>
+    <string name="banner_to_account">to %1$s</string>
+    <string name="transfer_title">Transfer %1$s</string>
+    <string name="transfer_explainer">The other party is asked to call this number or address (blind transfer). Your call ends when it succeeds.</string>
+    <string name="field_number_or_address">Number or address</string>
+
+    <!-- Keypad -->
+    <string name="keypad_no_account_title">No account yet</string>
+    <string name="keypad_no_account_body">Add your SIP account to place and receive calls.</string>
+    <string name="tones_sent">Tones sent: %1$s</string>
+    <string name="tones_keys_send">The keys send tones to the call</string>
+    <string name="tones_keys_dial">The keys dial a new call</string>
+    <string name="tones_dial_new_call">Dial new call</string>
+    <string name="tones_send_tones">Send tones</string>
+    <string name="calling_from">Calling from %1$s</string>
+    <string name="calling_from_a11y">Calling from %1$s. Chooses the account for the call.</string>
+    <string name="key_type_plus">Type plus</string>
+    <string name="button_call">Call</string>
+    <string name="button_calling">Calling…</string>
+    <string name="keypad_delete">Delete</string>
+    <string name="keypad_clear_number">Clear the number</string>
+
+    <!-- History -->
+    <string name="history_title">History</string>
+    <string name="history_clear">Clear</string>
+    <string name="history_empty">No calls yet. Calls you make and receive are listed here.</string>
+    <string name="history_clear_title">Clear all recent calls?</string>
+    <string name="history_clear_body">This removes the whole call history from this device.</string>
+    <string name="history_clear_all">Clear All</string>
+    <string name="history_a11y_call_back">Call back</string>
+    <string name="history_a11y_copy">Copy number or address</string>
+    <string name="history_menu_call_back">Call Back</string>
+    <string name="history_menu_copy">Copy Number or Address</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_accounts">Accounts</string>
+    <string name="settings_a11y_edit_account">Edit the account</string>
+    <string name="settings_a11y_use_account">Use %1$s</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="appearance_system">System</string>
+    <string name="appearance_light">Light</string>
+    <string name="appearance_dark">Dark</string>
+    <string name="settings_audio">Audio</string>
+    <string name="settings_mic_allowed">Microphone: allowed</string>
+    <string name="settings_mic_denied">Microphone: not allowed — the other party cannot hear you</string>
+    <string name="settings_audio_note">Audio output follows Android for now. Choosing speaker, earpiece or Bluetooth comes with the system call integration.</string>
+    <string name="settings_about">About</string>
+    <string name="settings_version">Dringg Phone %1$s</string>
+    <string name="settings_free_software">Free software: GPL-3.0-or-later. No analytics, no tracking.</string>
+    <string name="settings_incoming_note">About incoming calls: calls are received only while Dringg Phone is open. Staying reachable in the background (an optional foreground service) comes in a later version.</string>
+    <string name="settings_diagnostics">Diagnostics</string>
+    <string name="settings_diagnostics_hint">Shows the engine log, network and registration details to share.</string>
+
+    <!-- Account form -->
+    <string name="form_add_title">Add Account</string>
+    <string name="form_edit_title">Edit Account</string>
+    <string name="form_name">Name (optional)</string>
+    <string name="form_username">User name</string>
+    <string name="form_domain">Server (domain)</string>
+    <string name="form_password">Password</string>
+    <string name="form_show">Show</string>
+    <string name="form_hide">Hide</string>
+    <string name="form_auth_name">Authentication name (optional)</string>
+    <string name="form_proxy">Outbound proxy (optional)</string>
+    <string name="form_transport">Transport</string>
+    <string name="form_srtp">SRTP (media encryption)</string>
+    <string name="form_srtp_a11y" translatable="false">SRTP</string>
+    <string name="srtp_off">Off</string>
+    <string name="srtp_optional">Optional</string>
+    <string name="srtp_mandatory">Mandatory</string>
+    <string name="form_allow_insecure_srtp">Allow SRTP keys over unencrypted signalling</string>
+    <string name="form_expiry">Registration interval in seconds (optional)</string>
+    <string name="form_use_account">Use this account (register)</string>
+    <string name="form_saving">Saving…</string>
+    <string name="form_save">Save</string>
+    <string name="form_delete_account">Delete Account</string>
+    <string name="form_delete_title">Delete “%1$s”?</string>
+    <string name="form_delete_body">The account and its saved password are removed from this device. Call history is kept.</string>
+
+    <!-- Diagnostics -->
+    <string name="diag_title">Diagnostics</string>
+    <string name="diag_intro">For support: engine status, network, accounts and the latest engine log lines. Passwords are never logged, but the log contains server and device IP addresses. Nothing is sent anywhere unless you share it.</string>
+    <string name="diag_share_chooser">Share diagnostics</string>
+    <string name="diag_log_level">Engine log level</string>
+    <string name="diag_this_launch">This launch: %1$s. A change applies from the next launch; Trace is used for one launch only.</string>
+    <string name="diag_report">Report</string>
 </resources>

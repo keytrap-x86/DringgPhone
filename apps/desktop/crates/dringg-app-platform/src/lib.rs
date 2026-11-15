@@ -23,6 +23,7 @@ pub mod foreground;
 pub mod fsutil;
 pub mod instance;
 pub mod links;
+pub mod locale;
 pub mod network;
 pub mod notify;
 pub mod registry_model;

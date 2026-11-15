@@ -63,7 +63,7 @@ public struct AccountStatusPill: View {
         }
         .help(presentation.detail ?? presentation.text)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Account status")
+        .accessibilityLabel(L("Account status"))
         .accessibilityValue(presentation.detail.map { "\(presentation.text), \($0)" } ?? presentation.text)
     }
 }
@@ -90,7 +90,7 @@ public struct LevelMeter: View {
     let dB: Double
     let label: String
 
-    public init(dB: Double, label: String = "Level") { self.dB = dB; self.label = label }
+    public init(dB: Double, label: String? = nil) { self.dB = dB; self.label = label ?? L("Level") }
 
     public var body: some View {
         GeometryReader { geo in

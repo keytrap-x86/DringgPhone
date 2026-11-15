@@ -43,12 +43,20 @@ impl StoredSrtp {
             Self::Mandatory => SrtpMode::Mandatory,
         }
     }
-    pub fn label(self) -> &'static str {
+    /// Stable, untranslated id (element ids, tests).
+    pub fn id_str(self) -> &'static str {
         match self {
-            Self::Disabled => "Off",
-            Self::Optional => "Optional",
-            Self::Mandatory => "Mandatory",
+            Self::Disabled => "off",
+            Self::Optional => "optional",
+            Self::Mandatory => "mandatory",
         }
+    }
+    pub fn label(self) -> String {
+        crate::i18n::t(match self {
+            Self::Disabled => crate::i18n::Msg::SrtpOff,
+            Self::Optional => crate::i18n::Msg::SrtpOptional,
+            Self::Mandatory => crate::i18n::Msg::SrtpMandatory,
+        })
     }
 }
 

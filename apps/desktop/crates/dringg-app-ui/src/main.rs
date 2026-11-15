@@ -8,6 +8,8 @@
 //!   --watchdog <secs>      end the process after <secs> whatever happens
 //!   --exit-after <secs>    quit normally after <secs> (startup / idle measurements); prints render counts
 //!   --trace                one stderr line per core event and autopilot step
+//!   --lang <code>          user interface language, e.g. fr [DRINGG_LANG=fr]; by default the OS preferred language
+//!                          (first supported one, English when none; see `dringg_app_core::i18n`)
 //!   --no-os-integration    no tray icon, notifications, single-instance socket/pipe, network/wake/audio sources;
 //!                          start-at-login and call-link registration are not offered (development and test runs)
 //!   --start-in-tray        start without a window when a tray icon is available (the autostart entry passes it)
@@ -40,6 +42,7 @@ struct Args {
     watchdog: Option<u64>,
     exit_after: Option<u64>,
     trace: bool,
+    lang: Option<String>,
 }
 
 fn parse_args() -> Args {
@@ -52,6 +55,7 @@ fn parse_args() -> Args {
         watchdog: None,
         exit_after: None,
         trace: false,
+        lang: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -61,6 +65,7 @@ fn parse_args() -> Args {
             "--watchdog" => a.watchdog = it.next().and_then(|s| s.parse().ok()),
             "--exit-after" => a.exit_after = it.next().and_then(|s| s.parse().ok()),
             "--trace" => a.trace = true,
+            "--lang" => a.lang = it.next(),
             "--no-os-integration" => a.no_os_integration = true,
             "--start-in-tray" => a.start_in_tray = true,
             link if dringg_app_platform::links::looks_like_call_link(link) => {
@@ -69,7 +74,7 @@ fn parse_args() -> Args {
                 }
             }
             "--help" | "-h" => {
-                println!("dringg-desktop [--null-audio] [--no-os-integration] [--start-in-tray] [--autopilot <destination>] [--watchdog <secs>] [--exit-after <secs>] [--trace] [sip:…|sips:…|tel:…]");
+                println!("dringg-desktop [--null-audio] [--no-os-integration] [--start-in-tray] [--autopilot <destination>] [--watchdog <secs>] [--exit-after <secs>] [--trace] [--lang <code>] [sip:…|sips:…|tel:…]");
                 std::process::exit(0);
             }
             other => eprintln!("[dringg] unknown argument ignored: {other}"),
@@ -86,8 +91,11 @@ fn parse_args() -> Args {
 fn main() {
     let started = Instant::now();
     let args = parse_args();
+    // The language first: every user-visible string below is looked up in it.
+    let language = dringg_app_platform::locale::init_language(args.lang.as_deref());
     let log = move |s: &str| eprintln!("[{:>6.3}s dringg] {s}", started.elapsed().as_secs_f64());
     let identity = identity::from_environment();
+    log(&format!("language {} (OS: {:?})", language.code, dringg_app_platform::locale::os_languages()));
     log(&format!("app id {} (null audio: {}, OS integration: {})", identity.app_id(), args.null_audio, !args.no_os_integration));
 
     // Single instance (before any window): a second launch hands its call links to the running one and exits.

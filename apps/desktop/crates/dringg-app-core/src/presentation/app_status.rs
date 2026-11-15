@@ -7,18 +7,20 @@ use super::state_view::{Icon, StateIcon, StatePresentation};
 use super::text::{caller_name_from_uri, format_duration, sanitize};
 use crate::design::color;
 use crate::domain::*;
+use crate::i18n::{t, Msg};
+use crate::tr;
 use crate::intents::account_title_in;
 use crate::state::{AppState, EngineStatus};
 
 /// The status bar line (the Swift `RootView` engine status).
 pub fn engine_status(e: &EngineStatus) -> StatePresentation {
     match e {
-        EngineStatus::Starting => StatePresentation::new(color::STATE_WARN, StateIcon::Spinner, "Engine starting\u{2026}", None),
-        EngineStatus::Running => StatePresentation::new(color::STATE_OK, StateIcon::Static(Icon::CheckCircleFilled), "Engine ready", None),
+        EngineStatus::Starting => StatePresentation::new(color::STATE_WARN, StateIcon::Spinner, t(Msg::EngineStarting), None),
+        EngineStatus::Running => StatePresentation::new(color::STATE_OK, StateIcon::Static(Icon::CheckCircleFilled), t(Msg::EngineReady), None),
         EngineStatus::Failed(err) => {
-            StatePresentation::new(color::STATE_ERROR, StateIcon::Static(Icon::WarningFilled), "Engine failed", Some(sanitize(&err.detail, 300)))
+            StatePresentation::new(color::STATE_ERROR, StateIcon::Static(Icon::WarningFilled), t(Msg::EngineFailed), Some(sanitize(&err.detail, 300)))
         }
-        EngineStatus::Stopped => StatePresentation::new(color::STATE_ENDED, StateIcon::Static(Icon::PhoneDownFilled), "Engine stopped", None),
+        EngineStatus::Stopped => StatePresentation::new(color::STATE_ENDED, StateIcon::Static(Icon::PhoneDownFilled), t(Msg::EngineStopped), None),
     }
 }
 
@@ -41,11 +43,11 @@ pub fn account_statuses(s: &AppState) -> Vec<AccountStatus> {
             let title = sanitize(&p.settings.title(), 120);
             let (pill, notice) = if p.password_required {
                 (
-                    StatePresentation::new(color::STATE_ERROR, StateIcon::Static(Icon::WarningFilled), "Password required", Some("Edit the account and enter its password.".into())),
+                    StatePresentation::new(color::STATE_ERROR, StateIcon::Static(Icon::WarningFilled), t(Msg::PasswordRequired), Some(t(Msg::EditAccountEnterPassword))),
                     None,
                 )
             } else if let Some(err) = &p.engine_error {
-                (StatePresentation::new(color::STATE_ERROR, StateIcon::Static(Icon::WarningFilled), "Not available", Some(sanitize(err, 200))), None)
+                (StatePresentation::new(color::STATE_ERROR, StateIcon::Static(Icon::WarningFilled), t(Msg::NotAvailable), Some(sanitize(err, 200))), None)
             } else if let Some(a) = s.registration_of(p) {
                 (
                     registration_presentation(a.registration, a.last_sip_status, &a.last_reason, s.network),
@@ -62,8 +64,8 @@ pub fn account_statuses(s: &AppState) -> Vec<AccountStatus> {
 /// "Calls" or "Calls (2)" while calls are live.
 pub fn calls_tab_title(s: &AppState) -> String {
     match s.live_calls().len() {
-        0 => "Calls".into(),
-        n => format!("Calls ({n})"),
+        0 => t(Msg::TabCalls),
+        n => tr!(Msg::TabCallsCount, n = n),
     }
 }
 
@@ -105,7 +107,7 @@ pub fn incoming_banner(s: &AppState) -> Option<IncomingBanner> {
     let account = account_title_in(s, c).map(|t| sanitize(&t, 120));
     Some(IncomingBanner {
         call: c.id,
-        announcement: format!("Incoming call from {caller}"),
+        announcement: tr!(Msg::IncomingCallFrom, name = caller),
         caller,
         uri: sanitize(&c.remote_uri, 200),
         account,
@@ -155,7 +157,7 @@ mod tests {
         reg(&rig, RegistrationState::Failed, 403, "Forbidden");
         let st = account_statuses(&rig.store.state());
         assert_eq!(st[0].pill.text, "Failed: 403");
-        assert_eq!(st[0].notice.as_ref().unwrap().text, RegistrationNotice::REJECTED_TEXT);
+        assert_eq!(st[0].notice.as_ref().unwrap().text, "Sign-in rejected \u{2014} check the username and password");
         reg(&rig, RegistrationState::Registered, 200, "OK");
         let st = account_statuses(&rig.store.state());
         assert_eq!(st[0].pill.text, "Registered");

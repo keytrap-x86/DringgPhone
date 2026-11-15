@@ -6,7 +6,9 @@
 //! StatusNotifierWatcher on a private session bus (see README for exactly what ran).
 
 use super::{command_for, icons, CommandSink, TrayBackend, TrayCommand, TrayEntry, TrayError, TrayView};
+use dringg_app_core::i18n::{t, Msg};
 use dringg_app_core::platform::AppIdentity;
+use dringg_app_core::tr;
 use dringg_app_core::presentation::menu_bar::TrayState;
 use ksni::blocking::TrayMethods;
 use ksni::menu::StandardItem;
@@ -88,9 +90,9 @@ pub(super) fn create(identity: &AppIdentity, view: &TrayView, sink: CommandSink)
     let tray = DringgTray { id: identity.app_id().to_string(), view: view.clone(), sink };
     match tray.spawn() {
         Ok(handle) => Ok(Box::new(Backend { handle, last: view.clone() })),
-        Err(ksni::Error::Dbus(e)) => Err(TrayError::NoHost(format!("no D-Bus session bus ({e})"))),
-        Err(ksni::Error::Watcher(e)) => Err(TrayError::NoHost(format!("no StatusNotifierItem host on this desktop ({e})"))),
-        Err(ksni::Error::WontShow) => Err(TrayError::NoHost("no StatusNotifierItem host on this desktop".into())),
+        Err(ksni::Error::Dbus(e)) => Err(TrayError::NoHost(tr!(Msg::TrayNoDbus, detail = e))),
+        Err(ksni::Error::Watcher(e)) => Err(TrayError::NoHost(tr!(Msg::TrayNoHostDetail, detail = e))),
+        Err(ksni::Error::WontShow) => Err(TrayError::NoHost(t(Msg::TrayNoHost))),
         Err(e) => Err(TrayError::Failed(e.to_string())),
     }
 }

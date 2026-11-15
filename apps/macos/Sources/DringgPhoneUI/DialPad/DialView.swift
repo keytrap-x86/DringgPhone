@@ -37,10 +37,10 @@ private struct PadKey: View {
         }
         .buttonStyle(.dg(.secondary))
         .accessibilityLabel(DialInput.accessibilityLabel(digit: digit, letters: letters == "+" ? "" : letters))
-        .help(onLongPress != nil ? "Hold to enter +" : "")
+        .help(onLongPress != nil ? L("Hold to enter +") : "")
         if let onLongPress {
             button.simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in onLongPress() })
-                .accessibilityAction(named: "Plus") { onLongPress() }
+                .accessibilityAction(named: L("Plus")) { onLongPress() }
         } else {
             button
         }
@@ -66,11 +66,11 @@ struct DialView: View {
         VStack(spacing: DGSpace.s3) {
             Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 32))
                 .foregroundStyle(Color.dg.textSecondary).accessibilityHidden(true)
-            Text("No accounts").dgText(.title)
-            Text("Add a SIP account to place and receive calls.").dgText(.body)
+            Text(L("No accounts")).dgText(.title)
+            Text(L("Add a SIP account to place and receive calls.")).dgText(.body)
                 .foregroundStyle(Color.dg.textSecondary).multilineTextAlignment(.center)
-            Button("Add account\u{2026}") { navigation.requestAddAccount() }
-                .buttonStyle(.dg(.primary)).accessibilityLabel("Add account")
+            Button(L("Add account\u{2026}")) { navigation.requestAddAccount() }
+                .buttonStyle(.dg(.primary)).accessibilityLabel(L("Add account"))
         }
         .padding(DGSpace.s4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -81,27 +81,27 @@ struct DialView: View {
             VStack(spacing: DGSpace.s3) {
                 if model.showsAccountSelector {
                     HStack {
-                        Text("Call from").dgText(.label).foregroundStyle(Color.dg.textSecondary)
-                        Picker("Call from", selection: Binding(get: { model.effectiveProfile?.id }, set: { model.selectedProfile = $0 })) {
+                        Text(L("Call from")).dgText(.label).foregroundStyle(Color.dg.textSecondary)
+                        Picker(L("Call from"), selection: Binding(get: { model.effectiveProfile?.id }, set: { model.selectedProfile = $0 })) {
                             ForEach(model.dialable) { Text($0.settings.title).tag(Optional($0.id)) }
                         }
-                        .labelsHidden().accessibilityLabel("Call from account")
+                        .labelsHidden().accessibilityLabel(L("Call from account"))
                     }
                 } else if let p = model.effectiveProfile {
-                    Text("Calling from \(p.settings.title)").dgText(.caption).foregroundStyle(Color.dg.textSecondary)
+                    Text(L("Calling from \(p.settings.title)")).dgText(.caption).foregroundStyle(Color.dg.textSecondary)
                 }
 
                 HStack(spacing: DGSpace.s2) {
-                    TextField("Number or SIP address", text: $model.text)
+                    TextField(L("Number or SIP address"), text: $model.text)
                         .textFieldStyle(.plain).dgText(.heading)
                         .focused($fieldFocused)
                         .disableAutocorrection(true)
                         .onSubmit { Task { await model.call() } }
                         .onChange(of: model.text) { old, new in model.textChanged(old: old, new: new) }
-                        .accessibilityLabel("Number or SIP address")
+                        .accessibilityLabel(L("Number or SIP address"))
                     if !model.text.isEmpty {
                         Button { model.backspace() } label: { Image(systemName: "delete.left") }
-                            .buttonStyle(.dg(.tertiary)).accessibilityLabel("Delete last character")
+                            .buttonStyle(.dg(.tertiary)).accessibilityLabel(L("Delete last character"))
                     }
                 }
                 .padding(.horizontal, DGSpace.s3)
@@ -109,13 +109,14 @@ struct DialView: View {
                 .dgElevation(.e1)
 
                 if model.dtmfTarget != nil {
-                    Picker("Pad keys", selection: $model.padMode) {
-                        Text("Send tones").tag(DialPadModel.PadMode.tones)
-                        Text("Dial a new call").tag(DialPadModel.PadMode.dial)
+                    Picker(L("Pad keys"), selection: $model.padMode) {
+                        Text(L("Send tones")).tag(DialPadModel.PadMode.tones)
+                        Text(L("Dial a new call")).tag(DialPadModel.PadMode.dial)
                     }
-                    .pickerStyle(.segmented).labelsHidden().accessibilityLabel("What the pad keys do")
+                    .pickerStyle(.segmented).labelsHidden().accessibilityLabel(L("What the pad keys do"))
                     if model.padSendsTones {
-                        Label("Keys are sent as tones to the call on the speaker" + (model.sentTones.isEmpty ? "" : ": \(model.sentTones)"),
+                        Label(model.sentTones.isEmpty ? L("Keys are sent as tones to the call on the speaker")
+                                                      : L("Keys are sent as tones to the call on the speaker: \(model.sentTones)"),
                               systemImage: "dot.radiowaves.right").dgText(.caption).foregroundStyle(Color.dg.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -134,12 +135,12 @@ struct DialView: View {
 
                 let reason = model.disabledReason
                 Button { Task { await model.call() } } label: {
-                    Label("Call", systemImage: "phone.fill").frame(maxWidth: .infinity)
+                    Label(L("Call"), systemImage: "phone.fill").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.dg(.primary))
                 .disabled(reason != nil)
-                .accessibilityLabel("Call")
-                .accessibilityHint(reason ?? "Places a call to the entered number")
+                .accessibilityLabel(L("Call"))
+                .accessibilityHint(reason ?? L("Places a call to the entered number"))
                 if let reason {
                     Text(reason).dgText(.caption).foregroundStyle(Color.dg.textSecondary)
                 }

@@ -8,6 +8,7 @@
 //! `org.freedesktop.Notifications` service on a private session bus (see README). UNVERIFIED on a real desktop.
 
 use super::{action_for, buttons, ActionSink};
+use dringg_app_core::i18n::{t, Msg};
 use dringg_app_core::platform::{NotificationAuthorization, NotificationContent, NotificationKind, Notifier};
 use notify_rust::{Hint, Notification, NotificationHandle, Timeout, Urgency};
 use std::collections::HashMap;
@@ -28,14 +29,14 @@ impl FreedesktopNotifier {
         let mut n = Notification::new();
         n.appname(&self.app_name).summary(&c.title).body(&c.body).icon("call-start");
         for (id, label) in buttons(c.kind) {
-            n.action(id, label);
+            n.action(id, &label);
         }
         match c.kind {
             NotificationKind::IncomingCall => {
-                n.action(super::ACTION_DEFAULT, "Show").urgency(Urgency::Critical).timeout(Timeout::Never).hint(Hint::Category("x-dringg.call.incoming".into())).hint(Hint::Resident(true));
+                n.action(super::ACTION_DEFAULT, &t(Msg::Show)).urgency(Urgency::Critical).timeout(Timeout::Never).hint(Hint::Category("x-dringg.call.incoming".into())).hint(Hint::Resident(true));
             }
             NotificationKind::MissedCall => {
-                n.action(super::ACTION_DEFAULT, "Show").urgency(Urgency::Low).hint(Hint::Category("x-dringg.call.missed".into()));
+                n.action(super::ACTION_DEFAULT, &t(Msg::Show)).urgency(Urgency::Low).hint(Hint::Category("x-dringg.call.missed".into()));
             }
         }
         if !c.plays_sound {

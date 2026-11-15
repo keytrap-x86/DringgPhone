@@ -13,7 +13,7 @@ public enum DialInput {
 
     /// Accessible name: digit plus letters ("2, A B C").
     public static func accessibilityLabel(digit: Character, letters: String) -> String {
-        let name: String = digit == "*" ? "star" : (digit == "#" ? "pound" : String(digit))
+        let name: String = digit == "*" ? L("star") : (digit == "#" ? L("pound") : String(digit))
         return letters.isEmpty || digit == "0" ? name : "\(name), \(letters.map(String.init).joined(separator: " "))"
     }
 
@@ -48,16 +48,16 @@ public enum DialInput {
     public static func callDisabledReason(engine: EngineStatus, hasAccounts: Bool, hasRegistered: Bool,
                                           text: String, placing: Bool, liveCalls: Int = 0) -> String? {
         switch engine {
-        case .starting: return "The phone engine is starting."
-        case .failed: return "The phone engine failed to start."
-        case .stopped: return "The phone engine is stopped."
+        case .starting: return L("The phone engine is starting.")
+        case .failed: return L("The phone engine failed to start.")
+        case .stopped: return L("The phone engine is stopped.")
         case .running: break
         }
-        if !hasAccounts { return "Add an account first." }
-        if !hasRegistered { return "No account is registered." }
-        if liveCalls >= Engine.maxCalls { return "Maximum of \(Engine.maxCalls) calls reached. End a call first." }
-        if destination(from: text).isEmpty { return "Enter a number or address." }
-        if placing { return "Calling\u{2026}" }
+        if !hasAccounts { return L("Add an account first.") }
+        if !hasRegistered { return L("No account is registered.") }
+        if liveCalls >= Engine.maxCalls { return L("Maximum of \(Int(Engine.maxCalls)) calls reached. End a call first.") }
+        if destination(from: text).isEmpty { return L("Enter a number or address.") }
+        if placing { return L("Calling\u{2026}") }
         return nil
     }
 }

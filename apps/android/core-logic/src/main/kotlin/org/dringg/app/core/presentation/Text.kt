@@ -1,5 +1,6 @@
 package org.dringg.app.core.presentation
 
+import org.dringg.app.core.i18n.L10n
 import kotlin.math.floor
 
 /**
@@ -11,7 +12,7 @@ object Text {
     /** Upper bound on code points examined, so a pathological string cannot cost much. */
     private const val MAX_SCALARS = 256
     private const val MAX_COMBINING_MARKS = 2
-    const val UNKNOWN_CALLER = "Unknown caller"
+    val UNKNOWN_CALLER: String get() = L10n.s.unknownCaller
 
     private fun isFormat(c: Int): Boolean = c == 0x00AD || c in 0x0600..0x0605 || c == 0x061C || c == 0x06DD || c == 0x070F ||
         c in 0x0890..0x0891 || c == 0x08E2 || c == 0x180E || c in 0x200B..0x200F || c in 0x202A..0x202E ||
@@ -115,7 +116,7 @@ object Text {
     /** How a remote URI is shown: the display name if there is one, else user@host without the scheme/parameters. */
     fun remotePartyName(uri: String): String {
         val t = uri.trim()
-        if (t.isEmpty()) return "Unknown"
+        if (t.isEmpty()) return L10n.s.unknownParty
         val lt = t.indexOf('<')
         if (lt > 0) {
             val n = t.substring(0, lt).trim(' ', '"', '\t')
@@ -131,7 +132,7 @@ object Text {
         }
         val semi = core.indexOf(';')
         if (semi >= 0) core = core.substring(0, semi)
-        return core.ifEmpty { "Unknown" }
+        return core.ifEmpty { L10n.s.unknownParty }
     }
 
     /** mm:ss, or h:mm:ss from one hour. Whole seconds, rounded down; negative (or NaN) clamps to zero. */

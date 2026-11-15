@@ -9,6 +9,7 @@ use crate::app::{self, AppModel};
 use accounts::AccountsPane;
 use dringg_app_core::design::{space, typography};
 use dringg_app_core::domain::Uuid;
+use dringg_app_core::i18n::{t, Msg};
 use dringg_app_core::presentation::settings::SettingsPane;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::*;
@@ -68,7 +69,7 @@ impl SettingsWindow {
 impl Render for SettingsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
-        let mut tabs = div().id("settings-panes").role(Role::TabList).aria_label("Settings").flex().flex_row().gap(px(space::S1));
+        let mut tabs = div().id("settings-panes").role(Role::TabList).aria_label(t(Msg::Settings)).flex().flex_row().gap(px(space::S1));
         let view = cx.entity().downgrade();
         for (i, p) in SettingsPane::ALL.into_iter().enumerate() {
             let v = view.clone();

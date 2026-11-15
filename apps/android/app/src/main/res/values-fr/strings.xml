@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Traduction française.   = espace insécable avant : ? ! et dans « ». Vouvoiement, casse de phrase. -->
+<resources>
+    <!-- Common -->
+    <string name="action_edit">Modifier</string>
+    <string name="action_try_again">Réessayer</string>
+    <string name="action_dismiss">Fermer</string>
+    <string name="action_cancel">Annuler</string>
+    <string name="action_delete">Supprimer</string>
+    <string name="action_continue">Continuer</string>
+    <string name="action_not_now">Plus tard</string>
+    <string name="action_back">Retour</string>
+    <string name="action_copy">Copier</string>
+    <string name="action_share">Partager…</string>
+    <string name="action_add_account">Ajouter un compte…</string>
+    <string name="action_open_settings">Ouvrir les paramètres</string>
+    <string name="action_open_system_settings">Ouvrir les paramètres système</string>
+    <string name="action_answer">Répondre</string>
+    <string name="action_decline">Refuser</string>
+
+    <!-- Navigation -->
+    <string name="tab_keypad">Clavier</string>
+    <string name="tab_history">Historique</string>
+    <string name="tab_settings">Paramètres</string>
+    <plurals name="tab_calls_missed">
+        <item quantity="one">%1$s, %2$d manqué</item>
+        <item quantity="many">%1$s, %2$d manqués</item>
+        <item quantity="other">%1$s, %2$d manqués</item>
+    </plurals>
+    <string name="badge_overflow">99+</string>
+
+    <!-- Microphone permission -->
+    <string name="mic_rationale_title">Micro pour les appels</string>
+    <string name="mic_rationale_body">Dringg Phone a besoin du micro pour que votre correspondant vous entende. Il n’est utilisé que pendant les appels. Android vous le demandera ensuite.</string>
+    <string name="mic_off_notice">L’accès au micro est désactivé — votre correspondant ne peut pas vous entendre</string>
+
+    <!-- Calls -->
+    <string name="calls_empty_title">Aucun appel</string>
+    <string name="calls_empty_body">Les appels que vous passez ou prenez apparaissent ici.</string>
+    <string name="call_via">via %1$s</string>
+    <string name="call_duration_a11y">Durée : %1$s</string>
+    <string name="call_hide_keypad">Masquer le clavier</string>
+    <string name="call_end">Raccrocher</string>
+    <string name="control_mute">Couper le micro</string>
+    <string name="control_unmute">Réactiver le micro</string>
+    <string name="control_keypad">Clavier</string>
+    <string name="control_speaker">Haut-parleur</string>
+    <string name="control_hold">Mettre en attente</string>
+    <string name="control_resume">Reprendre</string>
+    <string name="control_add_call">Ajouter un appel</string>
+    <string name="control_transfer">Transférer</string>
+    <string name="control_state_on">activé</string>
+    <string name="control_state_off">désactivé</string>
+    <string name="control_state_on_hold">en attente</string>
+    <string name="hint_speaker_routing">Le choix de la sortie audio (haut-parleur, Bluetooth) arrivera avec l’intégration des appels au système.</string>
+    <string name="hint_add_call">Revient au clavier pour passer un autre appel.</string>
+    <plurals name="hint_max_calls">
+        <item quantity="one">Maximum de %1$d appel atteint.</item>
+        <item quantity="many">Maximum de %1$d appels atteint.</item>
+        <item quantity="other">Maximum de %1$d appels atteint.</item>
+    </plurals>
+    <string name="call_on_speaker">Sur haut-parleur</string>
+    <string name="row_switch_to">Basculer sur cet appel</string>
+    <string name="row_end">Raccrocher</string>
+    <string name="row_action_a11y">%1$s, %2$s</string>
+    <string name="banner_to_account">pour %1$s</string>
+    <string name="transfer_title">Transférer %1$s</string>
+    <string name="transfer_explainer">Votre correspondant est invité à appeler ce numéro ou cette adresse (transfert aveugle). Votre appel se termine lorsque le transfert aboutit.</string>
+    <string name="field_number_or_address">Numéro ou adresse</string>
+
+    <!-- Keypad -->
+    <string name="keypad_no_account_title">Aucun compte pour l’instant</string>
+    <string name="keypad_no_account_body">Ajoutez votre compte SIP pour passer et recevoir des appels.</string>
+    <string name="tones_sent">Tonalités envoyées : %1$s</string>
+    <string name="tones_keys_send">Les touches envoient des tonalités à l’appel</string>
+    <string name="tones_keys_dial">Les touches composent un nouvel appel</string>
+    <string name="tones_dial_new_call">Nouvel appel</string>
+    <string name="tones_send_tones">Envoyer des tonalités</string>
+    <string name="calling_from">Appeler depuis %1$s</string>
+    <string name="calling_from_a11y">Appeler depuis %1$s. Permet de choisir le compte pour l’appel.</string>
+    <string name="key_type_plus">Saisir +</string>
+    <string name="button_call">Appeler</string>
+    <string name="button_calling">Appel en cours…</string>
+    <string name="keypad_delete">Effacer</string>
+    <string name="keypad_clear_number">Effacer le numéro</string>
+
+    <!-- History -->
+    <string name="history_title">Historique</string>
+    <string name="history_clear">Effacer</string>
+    <string name="history_empty">Aucun appel pour l’instant. Les appels que vous passez et recevez sont listés ici.</string>
+    <string name="history_clear_title">Effacer tous les appels récents ?</string>
+    <string name="history_clear_body">Cela supprime tout l’historique des appels de cet appareil.</string>
+    <string name="history_clear_all">Tout effacer</string>
+    <string name="history_a11y_call_back">Rappeler</string>
+    <string name="history_a11y_copy">Copier le numéro ou l’adresse</string>
+    <string name="history_menu_call_back">Rappeler</string>
+    <string name="history_menu_copy">Copier le numéro ou l’adresse</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Paramètres</string>
+    <string name="settings_accounts">Comptes</string>
+    <string name="settings_a11y_edit_account">Modifier le compte</string>
+    <string name="settings_a11y_use_account">Utiliser %1$s</string>
+    <string name="settings_appearance">Apparence</string>
+    <string name="appearance_system">Système</string>
+    <string name="appearance_light">Clair</string>
+    <string name="appearance_dark">Sombre</string>
+    <string name="settings_audio">Audio</string>
+    <string name="settings_mic_allowed">Micro : autorisé</string>
+    <string name="settings_mic_denied">Micro : non autorisé — votre correspondant ne peut pas vous entendre</string>
+    <string name="settings_audio_note">La sortie audio suit Android pour le moment. Le choix du haut-parleur, de l’écouteur ou du Bluetooth arrivera avec l’intégration des appels au système.</string>
+    <string name="settings_about">À propos</string>
+    <string name="settings_version">Dringg Phone %1$s</string>
+    <string name="settings_free_software">Logiciel libre : GPL-3.0-or-later. Aucune statistique, aucun pistage.</string>
+    <string name="settings_incoming_note">À propos des appels entrants : les appels ne sont reçus que lorsque Dringg Phone est ouvert. Rester joignable en arrière-plan (un service d’avant-plan facultatif) arrivera dans une prochaine version.</string>
+    <string name="settings_diagnostics">Diagnostic</string>
+    <string name="settings_diagnostics_hint">Affiche le journal du moteur, le réseau et les détails d’enregistrement à partager.</string>
+
+    <!-- Account form -->
+    <string name="form_add_title">Ajouter un compte</string>
+    <string name="form_edit_title">Modifier le compte</string>
+    <string name="form_name">Nom (facultatif)</string>
+    <string name="form_username">Nom d’utilisateur</string>
+    <string name="form_domain">Serveur (domaine)</string>
+    <string name="form_password">Mot de passe</string>
+    <string name="form_show">Afficher</string>
+    <string name="form_hide">Masquer</string>
+    <string name="form_auth_name">Nom d’authentification (facultatif)</string>
+    <string name="form_proxy">Proxy sortant (facultatif)</string>
+    <string name="form_transport">Transport</string>
+    <string name="form_srtp">SRTP (chiffrement du média)</string>
+    <string name="srtp_off">Désactivé</string>
+    <string name="srtp_optional">Facultatif</string>
+    <string name="srtp_mandatory">Obligatoire</string>
+    <string name="form_allow_insecure_srtp">Autoriser les clés SRTP sur une signalisation non chiffrée</string>
+    <string name="form_expiry">Intervalle d’enregistrement en secondes (facultatif)</string>
+    <string name="form_use_account">Utiliser ce compte (s’enregistrer)</string>
+    <string name="form_saving">Enregistrement…</string>
+    <string name="form_save">Enregistrer</string>
+    <string name="form_delete_account">Supprimer le compte</string>
+    <string name="form_delete_title">Supprimer « %1$s » ?</string>
+    <string name="form_delete_body">Le compte et son mot de passe enregistré seront supprimés de cet appareil. L’historique des appels est conservé.</string>
+
+    <!-- Diagnostics -->
+    <string name="diag_title">Diagnostic</string>
+    <string name="diag_intro">Pour l’assistance : état du moteur, réseau, comptes et dernières lignes du journal du moteur. Les mots de passe ne sont jamais journalisés, mais le journal contient les adresses IP du serveur et de l’appareil. Rien n’est envoyé sans que vous le partagiez.</string>
+    <string name="diag_share_chooser">Partager le diagnostic</string>
+    <string name="diag_log_level">Niveau du journal du moteur</string>
+    <string name="diag_this_launch">Ce lancement : %1$s. Un changement s’applique au prochain lancement ; Trace n’est utilisé que pour un seul lancement.</string>
+    <string name="diag_report">Rapport</string>
+</resources>

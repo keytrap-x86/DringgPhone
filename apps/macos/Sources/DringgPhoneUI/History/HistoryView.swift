@@ -14,33 +14,33 @@ struct HistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let reason = model.unavailableReason, !store.persistence.isEnabled, store.engineStatus == .running {
-                placeholder(symbol: "clock.badge.exclamationmark", title: "History is not recorded", text: reason)
+                placeholder(symbol: "clock.badge.exclamationmark", title: L("History is not recorded"), text: reason)
             } else {
                 header
                 if let error = model.error { ErrorBanner(error: error) { model.dismissError() } }
                 if model.entries.isEmpty && model.loaded {
-                    placeholder(symbol: "clock.arrow.circlepath", title: "No calls yet", text: "Calls you make and receive appear here.")
+                    placeholder(symbol: "clock.arrow.circlepath", title: L("No calls yet"), text: L("Calls you make and receive appear here."))
                 } else {
                     list
                 }
             }
         }
         .task(id: store.engineStatus) { if store.engineStatus == .running { await model.reload() } }
-        .confirmationDialog("Clear all call history?", isPresented: $confirmClear) {
-            Button("Clear History", role: .destructive) { Task { await model.clear() } }
-            Button("Cancel", role: .cancel) {}
+        .confirmationDialog(L("Clear all call history?"), isPresented: $confirmClear) {
+            Button(L("Clear History"), role: .destructive) { Task { await model.clear() } }
+            Button(L("Cancel"), role: .cancel) {}
         } message: {
-            Text("All \(model.total) entries are deleted from this Mac. This cannot be undone.")
+            Text(L("All \(model.total) entries are deleted from this Mac. This cannot be undone."))
         }
     }
 
     private var header: some View {
         HStack {
-            Text("History").dgText(.title)
+            Text(L("History")).dgText(.title)
             Spacer(minLength: DGSpace.s2)
-            Button("Clear history\u{2026}") { confirmClear = true }
+            Button(L("Clear history\u{2026}")) { confirmClear = true }
                 .buttonStyle(.dg(.secondary)).disabled(model.entries.isEmpty)
-                .accessibilityLabel("Clear history")
+                .accessibilityLabel(L("Clear history"))
         }
         .padding(.horizontal, DGSpace.s4).padding(.vertical, DGSpace.s2)
     }
@@ -60,17 +60,17 @@ struct HistoryView: View {
         .contextMenu(forSelectionType: Int64.self) { ids in
             if let id = ids.first, let e = model.entry(id: id) {
                 let row = HistoryRowPresentation.make(e)
-                Button("Call back") { Task { await model.callBack(e) } }
+                Button(L("Call back")) { Task { await model.callBack(e) } }
                     .disabled(model.callBackDisabledReason(e) != nil)
-                Button("Copy number/address") { copy(row.copyText) }.disabled(row.copyText == nil)
+                Button(L("Copy number/address")) { copy(row.copyText) }.disabled(row.copyText == nil)
                 Divider()
-                Button("Delete entry", role: .destructive) { Task { await model.delete(id) } }
+                Button(L("Delete entry"), role: .destructive) { Task { await model.delete(id) } }
             }
         } primaryAction: { ids in
             if let id = ids.first, let e = model.entry(id: id) { Task { await model.callBack(e) } }
         }
         .onDeleteCommand { if let id = selection { Task { await model.delete(id) } } }
-        .accessibilityLabel("Call history")
+        .accessibilityLabel(L("Call history"))
     }
 
     private func copy(_ text: String?) {
@@ -112,7 +112,7 @@ struct HistoryRowView: View {
             }
             Spacer(minLength: DGSpace.s2)
             if row.srtp {
-                Image(systemName: "lock.fill").foregroundStyle(Color.dg.textSecondary).help("Encrypted (SRTP)")
+                Image(systemName: "lock.fill").foregroundStyle(Color.dg.textSecondary).help(L("Encrypted (SRTP)"))
                     .accessibilityHidden(true)
             }
             if let d = row.durationText {
@@ -120,7 +120,7 @@ struct HistoryRowView: View {
             }
             Button(action: callBack) { Image(systemName: "phone.fill") }
                 .buttonStyle(.dg(.tertiary)).disabled(callBackReason != nil || !row.canCallBack)
-                .help(callBackReason ?? "Call back").accessibilityLabel("Call back \(row.title)")
+                .help(callBackReason ?? L("Call back")).accessibilityLabel(L("Call back \(row.title)"))
         }
         .frame(minHeight: 44)
         .contentShape(Rectangle())

@@ -1528,6 +1528,7 @@ dependencies = [
  "dringg-app-core",
  "ksni",
  "notify-rust",
+ "sys-locale",
  "tray-icon",
  "windows-sys 0.61.2",
 ]

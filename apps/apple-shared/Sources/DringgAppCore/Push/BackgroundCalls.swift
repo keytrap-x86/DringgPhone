@@ -33,19 +33,19 @@ public struct GatewaySettings: Codable, Sendable, Equatable {
     /// Why the settings cannot be used yet, nil when they can. The core validates the final syntax again.
     public var problem: String? {
         let h = host.trimmingCharacters(in: .whitespaces)
-        if h.isEmpty { return "Enter the gateway address." }
+        if h.isEmpty { return L("Enter the gateway address.") }
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]")
-        if h.unicodeScalars.contains(where: { !allowed.contains($0) }) { return "The gateway address may only contain letters, digits, '.', '-' and ':'." }
-        if port == 0 { return "Enter the gateway port (1-65535)." }
+        if h.unicodeScalars.contains(where: { !allowed.contains($0) }) { return L("The gateway address may only contain letters, digits, '.', '-' and ':'.") }
+        if port == 0 { return L("Enter the gateway port (1-65535).") }
         let u = username.trimmingCharacters(in: .whitespaces)
-        if u.isEmpty { return "Enter the gateway username." }
-        if u.contains(where: { " <>\"@;:?/\\#".contains($0) }) { return "The username contains a character that is not allowed." }
+        if u.isEmpty { return L("Enter the gateway username.") }
+        if u.contains(where: { " <>\"@;:?/\\#".contains($0) }) { return L("The username contains a character that is not allowed.") }
         return nil
     }
 
     /// The ordinary account entry that registers to the gateway: TLS, SRTP mandatory, registered while enabled.
     public func account() -> StoredAccount {
-        StoredAccount(id: accountID, displayName: "Background calls (gateway)", username: username.trimmingCharacters(in: .whitespaces),
+        StoredAccount(id: accountID, displayName: L("Background calls (gateway)"), username: username.trimmingCharacters(in: .whitespaces),
                       domain: domain, transport: .tls, srtp: .mandatory, registrationExpirySeconds: 0,
                       srtpAllowInsecureSignaling: false, enabled: enabled)
     }
@@ -120,9 +120,9 @@ public enum GatewayCertificate {
         case empty, notACertificate, tooLarge
         public var description: String {
             switch self {
-            case .empty: "The file is empty."
-            case .notACertificate: "This is not a certificate (expected a PEM \"BEGIN CERTIFICATE\" block or a DER .cer/.crt file)."
-            case .tooLarge: "The file is too large for a CA certificate."
+            case .empty: L("The file is empty.")
+            case .notACertificate: L("This is not a certificate (expected a PEM \"BEGIN CERTIFICATE\" block or a DER .cer/.crt file).")
+            case .tooLarge: L("The file is too large for a CA certificate.")
             }
         }
     }
@@ -186,30 +186,30 @@ public struct BackgroundCallsStatus: Sendable, Equatable {
     /// (label, value) rows, in display order. `now` formats relative times.
     public func lines(now: Date) -> [(String, String)] {
         var rows: [(String, String)] = []
-        rows.append(("Push token", pushTokenPresent ? "Yes" : "No"))
-        if !teamIDAvailable { rows.append(("Team ID", "Not available (unsigned build): push parameters cannot be sent")) }
-        rows.append(("CA certificate", caInstalled ? "Installed" : "Not installed"))
-        if caInstalled && !engineTLSAvailable { rows.append(("TLS", "Not active: restart the app after installing the certificate")) }
+        rows.append((L("Push token"), pushTokenPresent ? L("Yes") : L("No")))
+        if !teamIDAvailable { rows.append((L("Team ID"), L("Not available (unsigned build): push parameters cannot be sent"))) }
+        rows.append((L("CA certificate"), caInstalled ? L("Installed") : L("Not installed")))
+        if caInstalled && !engineTLSAvailable { rows.append(("TLS", L("Not active: restart the app after installing the certificate"))) }
         let reg: String
         switch registration {
-        case nil: reg = "Not added"
-        case .registered?: reg = "Registered"
-        case .inProgress?: reg = "Registering..."
-        case .failed?: reg = registrationReason.isEmpty ? "Failed" : "Failed: \(registrationReason)"
-        case .some(.none): reg = "Not registered"
-        case .unknown(let v)?: reg = "Unknown (\(v))"
+        case nil: reg = L("Not added")
+        case .registered?: reg = L("Registered")
+        case .inProgress?: reg = L("Registering\u{2026}")
+        case .failed?: reg = registrationReason.isEmpty ? L("Failed") : L("Failed: \(registrationReason)")
+        case .some(.none): reg = L("Not registered")
+        case .unknown(let v)?: reg = L("Unknown (\(Int(v)))")
         }
-        rows.append(("Gateway registration", reg))
-        rows.append(("Last push received", diagnostics.lastPushAt.map { Self.ago($0, now: now) } ?? "Never"))
-        rows.append(("Last push to INVITE", diagnostics.lastPushToInviteDelay.map { String(format: "%.2f s", $0) } ?? "-"))
+        rows.append((L("Gateway registration"), reg))
+        rows.append((L("Last push received"), diagnostics.lastPushAt.map { Self.ago($0, now: now) } ?? L("Never")))
+        rows.append((L("Last push to INVITE"), diagnostics.lastPushToInviteDelay.map { String(format: "%.2f s", $0) } ?? "-"))
         return rows
     }
 
     public static func ago(_ d: Date, now: Date) -> String {
         let s = Int(max(0, now.timeIntervalSince(d)).rounded())
-        if s < 60 { return "\(s) s ago" }
-        if s < 3600 { return "\(s / 60) min ago" }
-        if s < 86400 { return "\(s / 3600) h ago" }
-        return "\(s / 86400) d ago"
+        if s < 60 { return L("\(s) s ago") }
+        if s < 3600 { return L("\(s / 60) min ago") }
+        if s < 86400 { return L("\(s / 3600) h ago") }
+        return L("\(s / 86400) d ago")
     }
 }

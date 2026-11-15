@@ -1,5 +1,7 @@
 package org.dringg.phone.ui.components
 
+import androidx.compose.ui.res.stringResource
+import org.dringg.phone.R
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -152,8 +154,8 @@ fun RegistrationNoticeRow(n: RegistrationNotice, onEdit: () -> Unit, onTryAgain:
     NoticeRow(n.text, isError = n.kind == NoticeKind.Rejected, modifier = modifier) {
         for (a in n.actions) {
             when (a) {
-                org.dringg.app.core.presentation.NoticeAction.Edit -> TextButton(onClick = onEdit) { Text("Edit") }
-                org.dringg.app.core.presentation.NoticeAction.TryAgain -> TextButton(onClick = onTryAgain) { Text("Try Again") }
+                org.dringg.app.core.presentation.NoticeAction.Edit -> TextButton(onClick = onEdit) { Text(stringResource(R.string.action_edit)) }
+                org.dringg.app.core.presentation.NoticeAction.TryAgain -> TextButton(onClick = onTryAgain) { Text(stringResource(R.string.action_try_again)) }
             }
         }
     }
@@ -163,7 +165,7 @@ fun RegistrationNoticeRow(n: RegistrationNotice, onEdit: () -> Unit, onTryAgain:
 @Composable
 fun ErrorBanner(error: PresentableError, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     NoticeRow(error.title, isError = true, detail = error.detail, modifier = modifier) {
-        TextButton(onClick = onDismiss) { Text("Dismiss") }
+        TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_dismiss)) }
     }
 }
 

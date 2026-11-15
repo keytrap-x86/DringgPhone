@@ -70,8 +70,8 @@ public enum CallListPresentation {
     public static func state(for c: CallInfo, audioFocus: CallID?) -> StatePresentation {
         if c.state == .active, c.mediaState == .active, audioFocus != c.id, !c.isLocallyHeld {
             return StatePresentation(color: DGColor.stateWarn, icon: .symbol("speaker.slash.fill"),
-                                     text: "Active (not on speaker)",
-                                     detail: "This call is still connected but not linked to your speaker and microphone, so the other party hears silence. Switch to it or hold it.")
+                                     text: L("Active (not on speaker)"),
+                                     detail: L("This call is still connected but not linked to your speaker and microphone, so the other party hears silence. Switch to it or hold it."))
         }
         return CallPresentation.make(c.presentationInput)
     }
@@ -88,8 +88,8 @@ public enum CallListPresentation {
     public static func nothingOnSpeakerHint(_ s: AppState) -> String? {
         let connected = s.liveCalls.filter { $0.state == .active }
         guard !connected.isEmpty, !s.hasCallOnSpeaker else { return nil }
-        return connected.count == 1 ? "This call is not on the speaker. Switch to it to talk."
-            : "No call is on the speaker. Switch to the call you want to talk to."
+        return connected.count == 1 ? L("This call is not on the speaker. Switch to it to talk.")
+            : L("No call is on the speaker. Switch to the call you want to talk to.")
     }
 
     /// The call shown as the expanded card: the focused call unless the user put it on hold, or the only call while it

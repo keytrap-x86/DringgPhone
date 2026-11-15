@@ -4,6 +4,8 @@
 
 use super::text::{caller_name_from_uri, sanitize_default};
 use crate::domain::*;
+use crate::i18n::{t, Msg};
+use crate::tr;
 use crate::platform::*;
 use crate::state::AppState;
 use std::collections::BTreeSet;
@@ -69,11 +71,11 @@ impl CallNotifier {
         for call in new.call_list() {
             if call.state == CallState::Incoming && !self.posted.contains(&call.id) {
                 self.posted.insert(call.id);
-                let mut body = "Incoming call".to_string();
+                let mut body = t(Msg::IncomingCall);
                 if let Some(title) = account_title(call) {
-                    let t = sanitize_default(&title);
-                    if !t.is_empty() {
-                        body.push_str(&format!(" on {t}"));
+                    let account = sanitize_default(&title);
+                    if !account.is_empty() {
+                        body = tr!(Msg::IncomingCallOnAccount, account = account);
                     }
                 }
                 out.push(NotifierCommand::Post(NotificationContent {
@@ -102,7 +104,7 @@ impl CallNotifier {
             if self.notified_missed.insert(missed.id) {
                 out.push(NotifierCommand::Post(NotificationContent {
                     identifier: missed_id(missed.id),
-                    title: "Missed call".into(),
+                    title: t(Msg::MissedCall),
                     body: caller_name_from_uri(&missed.remote_uri),
                     kind: NotificationKind::MissedCall,
                     call: missed.id,

@@ -29,7 +29,7 @@ public final class AppStore {
     public var tlsUnavailableReason: String? {
         switch tlsStatus {
         case .unavailable(let r): r
-        case .unknown: "the phone engine has not started yet."
+        case .unknown: L("the phone engine has not started yet.")
         case .available: nil
         }
     }
@@ -171,9 +171,9 @@ public final class AppStore {
     // MARK: intents
 
     /// Runs a blocking engine call off the main actor and returns its result (no global error).
-    func performResult<T: Sendable>(_ action: String, _ work: @escaping @Sendable (any EngineClient) throws -> T) async -> Result<T, PresentableError> {
+    func performResult<T: Sendable>(_ action: String.LocalizationValue, _ work: @escaping @Sendable (any EngineClient) throws -> T) async -> Result<T, PresentableError> {
         guard let c = client else {
-            return .failure(PresentableError(title: "\(action) failed", detail: "The phone engine is not running."))
+            return .failure(PresentableError(title: PresentableError.failedTitle(action), detail: L("The phone engine is not running.")))
         }
         do {
             return .success(try await Task.detached(priority: .userInitiated) { try work(c) }.value)
@@ -183,7 +183,7 @@ public final class AppStore {
     }
 
     /// Like `performResult`, but surfaces failures as `lastError`.
-    func perform<T: Sendable>(_ action: String, _ work: @escaping @Sendable (any EngineClient) throws -> T) async -> T? {
+    func perform<T: Sendable>(_ action: String.LocalizationValue, _ work: @escaping @Sendable (any EngineClient) throws -> T) async -> T? {
         switch await performResult(action, work) {
         case .success(let v): return v
         case .failure(let e): state.lastError = e; return nil
@@ -322,20 +322,22 @@ extension AppStore {
         await performResult("Add account", { try $0.addAccount(cfg) })
     }
 
-    private func keychainError(_ action: String, _ error: Error) -> PresentableError {
-        PresentableError(title: "\(action) failed", detail: String(describing: error))
+    private func keychainError(_ action: String.LocalizationValue, _ error: Error) -> PresentableError {
+        PresentableError(title: PresentableError.failedTitle(action), detail: String(describing: error))
     }
 
-    private static let readOnlyError = PresentableError(
-        title: "Accounts are read-only",
-        detail: "The database could not be opened, so accounts cannot be added, changed or removed in this session. See Settings > General.")
+    private static var readOnlyError: PresentableError {
+        PresentableError(
+            title: L("Accounts are read-only"),
+            detail: L("The database could not be opened, so accounts cannot be added, changed or removed in this session. See Settings > General."))
+    }
 
     /// Writes one account's settings to the core database (no-op without a database). Never writes a password.
     private func persistSave(_ s: StoredAccount) async -> PresentableError? {
         guard accountStorageMode == .core else { return nil }
         let saved = s.saved()
         if case .failure(let e) = await performResult("Save account", { try $0.saveAccount(saved) }) {
-            return PresentableError(title: "Save account failed", detail: "The account could not be written to the database: \(e.detail)")
+            return PresentableError(title: L("Save account failed"), detail: L("The account could not be written to the database: \(e.detail)"))
         }
         return nil
     }
@@ -346,7 +348,7 @@ extension AppStore {
         case .success: return nil
         case .failure(let e) where e.code == .notFound: return nil   // never reached the database (failed migration)
         case .failure(let e):
-            return PresentableError(title: "Delete account failed", detail: "The account could not be removed from the database: \(e.detail)")
+            return PresentableError(title: L("Delete account failed"), detail: L("The account could not be removed from the database: \(e.detail)"))
         }
     }
 
@@ -360,7 +362,7 @@ extension AppStore {
         switch await offMain({ AccountStorageLoader.load(client: c, legacy: legacy) }) {
         case .success(let l): load = l
         case .failure(let e):
-            state.lastError = PresentableError(title: "Load accounts failed", detail: String(describing: e))
+            state.lastError = PresentableError(title: L("Load accounts failed"), detail: String(describing: e))
             return
         }
         accountStorageMode = load.mode
@@ -401,7 +403,7 @@ extension AppStore {
     /// nil or empty keeps the saved password (edit). Returns the error to show inline, nil on success.
     /// The engine has no "update account", so an edit removes and re-adds the engine account.
     public func saveAccount(_ settings: StoredAccount, password: String?) async -> PresentableError? {
-        guard client != nil else { return PresentableError(title: "Save account failed", detail: "The phone engine is not running.") }
+        guard client != nil else { return PresentableError(title: L("Save account failed"), detail: L("The phone engine is not running.")) }
         guard accountStorageMode != .legacyReadOnly else { return Self.readOnlyError }
         let existing = state.profiles.first { $0.id == settings.id }
         let secrets = self.secrets
@@ -414,7 +416,7 @@ extension AppStore {
             switch await offMain({ try secrets.password(for: id) }) {
             case .success(let p?): pw = p
             case .success(nil):
-                return PresentableError(title: "Save account failed", detail: "The saved password is missing. Enter the password again.")
+                return PresentableError(title: L("Save account failed"), detail: L("The saved password is missing. Enter the password again."))
             case .failure(let e): return keychainError("Read saved password", e)
             }
         }
@@ -434,7 +436,7 @@ extension AppStore {
             if case .success(let nid) = await engineAdd(engineConfiguration(ex.settings, password: oldPassword)) {
                 state.profileUpserted(AccountProfile(settings: ex.settings, engineID: nid))
             } else {
-                state.profileUpserted(AccountProfile(settings: ex.settings, engineError: "Could not be restored after a failed edit."))
+                state.profileUpserted(AccountProfile(settings: ex.settings, engineError: L("Could not be restored after a failed edit.")))
             }
         }
 
@@ -461,7 +463,7 @@ extension AppStore {
     /// Enable = register, disable = unregister. Persists the flag.
     public func setAccountEnabled(_ enabled: Bool, for profileID: UUID) async -> PresentableError? {
         guard let p = state.profiles.first(where: { $0.id == profileID }), let eid = p.engineID else {
-            return PresentableError(title: "Account unavailable", detail: "The account is not known to the phone engine.")
+            return PresentableError(title: L("Account unavailable"), detail: L("The account is not known to the phone engine."))
         }
         if case .failure(let e) = await performResult(enabled ? "Register" : "Unregister", { try $0.setRegistered(enabled, for: eid) }) {
             state.lastError = e

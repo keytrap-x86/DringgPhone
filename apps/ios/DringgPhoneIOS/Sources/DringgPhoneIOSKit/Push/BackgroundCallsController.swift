@@ -191,7 +191,7 @@ public final class BackgroundCallsController: VoIPPushHandling {
 
     /// Saves the settings and the gateway account. `password` nil/empty keeps the saved one. Returns the error to show.
     public func save(_ new: GatewaySettings, password: String?) async -> PresentableError? {
-        if new.enabled, let p = new.problem { return PresentableError(title: "Background calls", detail: p) }
+        if new.enabled, let p = new.problem { return PresentableError(title: L("Background calls"), detail: p) }
         var s = new
         s.accountID = settings.accountID
         let hadAccount = gatewayProfile != nil
@@ -201,7 +201,7 @@ public final class BackgroundCallsController: VoIPPushHandling {
             return nil
         }
         if s.enabled, !hadAccount, (password ?? "").isEmpty {
-            return PresentableError(title: "Background calls", detail: "Enter the gateway password.")
+            return PresentableError(title: L("Background calls"), detail: L("Enter the gateway password."))
         }
         await store.setPushParameters(s.enabled ? VoIPPushIdentity.parameters(token: token, teamID: teamID, bundleID: bundleID) : nil,
                                       for: s.accountID)
@@ -228,9 +228,9 @@ public final class BackgroundCallsController: VoIPPushHandling {
             caInstalled = true
             return nil
         } catch let e as GatewayCertificate.ImportError {
-            return PresentableError(title: "Certificate not installed", detail: e.description)
+            return PresentableError(title: L("Certificate not installed"), detail: e.description)
         } catch {
-            return PresentableError(title: "Certificate not installed", detail: error.localizedDescription)
+            return PresentableError(title: L("Certificate not installed"), detail: error.localizedDescription)
         }
     }
 

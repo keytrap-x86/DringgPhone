@@ -23,8 +23,9 @@ final class AccountStatusPanel: UIStackView {
         if case .starting = state.engine { return }
         guard !state.profiles.isEmpty else {
             let n = NoticeView()
-            n.apply(kind: .info, text: "Add an account to make calls.", symbol: "person.crop.circle.badge.plus",
-                    actions: [("Add Account", { [weak self] in self?.env.navigation.addAccountRequested = true })])
+            let addAccount: @MainActor () -> Void = { [weak self] in self?.env.navigation.addAccountRequested = true }
+            n.apply(kind: .info, text: L("Add an account to make calls."), symbol: "person.crop.circle.badge.plus",
+                    actions: [(L("Add Account"), addAccount)])
             addArrangedSubview(n)
             return
         }
@@ -62,8 +63,8 @@ final class AccountStatusPanel: UIStackView {
 
     /// SIP 408 (or the core's transport timeout) while registering: the server never answered. Shown actionably instead of
     /// the shared "SIP 408 Request Timeout - will retry automatically" (iOS-side for now; see README shared changes).
-    static let timeoutText = "No response from the server \u{2014} will retry automatically"
-    static let timeoutHint = "Check the server address and that this iPhone can reach it. For a server on your local network, allow Local Network access for Dringg Phone in Settings."
+    static var timeoutText: String { L("No response from the server \u{2014} will retry automatically") }
+    static var timeoutHint: String { L("Check the server address and that this iPhone can reach it. For a server on your local network, allow Local Network access for Dringg Phone in Settings.") }
 
     static func isTimeout(_ reg: AccountState) -> Bool {
         reg.registration == .failed && (reg.lastSIPStatus == 408 || (reg.lastSIPStatus == 0 && reg.lastReason.lowercased().contains("timeout")))
@@ -71,10 +72,10 @@ final class AccountStatusPanel: UIStackView {
 
     static func notice(for p: AccountProfile, reg: AccountState?, network: NetworkStatus) -> AccountNotice? {
         if p.passwordRequired {
-            return AccountNotice(isError: true, offline: false, text: "Password required \u{2014} enter it again to sign in", actions: [.edit])
+            return AccountNotice(isError: true, offline: false, text: L("Password required \u{2014} enter it again to sign in"), actions: [.edit])
         }
         if let e = p.engineError {
-            return AccountNotice(isError: true, offline: false, text: "Could not be started: \(NotificationText.sanitize(e, maxCharacters: 120))", actions: [.edit])
+            return AccountNotice(isError: true, offline: false, text: L("Could not be started: \(NotificationText.sanitize(e, maxCharacters: 120))"), actions: [.edit])
         }
         if let reg, network == .online, isTimeout(reg) {
             return AccountNotice(isError: false, offline: false, text: timeoutText, actions: [.edit, .tryAgain], hint: timeoutHint)
@@ -88,10 +89,10 @@ final class AccountStatusPanel: UIStackView {
         var actions: [(String, @MainActor () -> Void)] = []
         for a in n.actions {
             switch a {
-            case .edit: actions.append(("Edit", { [weak self] in self?.env.navigation.accountToEdit = p.id }))
+            case .edit: actions.append((L("Edit"), { [weak self] in self?.env.navigation.accountToEdit = p.id }))
             case .tryAgain:
                 if let id = p.engineID {
-                    actions.append(("Try Again", { [weak self] in
+                    actions.append((L("Try Again"), { [weak self] in
                         guard let env = self?.env else { return }
                         Task { await env.store.setRegistered(true, for: id) }
                     }))

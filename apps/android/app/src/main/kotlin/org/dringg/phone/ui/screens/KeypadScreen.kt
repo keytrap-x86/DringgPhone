@@ -118,12 +118,18 @@ fun KeypadScreen(state: AppState, dial: DialUi, padSendsTones: Boolean, actions:
                 }
             }
             if (padSendsTones || state.liveCalls.isNotEmpty()) ToneModeBar(padSendsTones, dial, actions)
-            NumberField(dial, actions)
             dial.error?.let { ErrorBanner(it, actions.dismissError, Modifier.padding(top = 8.dp)) }
-            AccountSelector(state, dial, actions)
         }
+        // One-handed use (owner feedback 2026-11-15): the number, the keys and the call button sit at the BOTTOM of the
+        // screen and the keys are as large as the screen allows (72-92 dp, limited by width and by height).
+        val gap = 20.dp
+        val byWidth = (maxWidth - MobileSize.GUTTER.dp * 2 - gap * 2) / 3
+        val byHeight = (maxHeight - 250.dp) / 4.6f
+        val keySize = minOf(byWidth, byHeight).coerceIn(60.dp, 92.dp)
         val pad: @Composable () -> Unit = {
-            Keypad(actions, Modifier.padding(top = 8.dp))
+            NumberField(dial, actions)
+            AccountSelector(state, dial, actions)
+            Keypad(actions, keySize, gap, Modifier.padding(top = 4.dp))
             CallRow(disabledReason, dial, actions, padSendsTones)
         }
         if (landscape) {
@@ -133,12 +139,13 @@ fun KeypadScreen(state: AppState, dial: DialUi, padSendsTones: Boolean, actions:
             }
         } else {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = MobileSize.GUTTER.dp),
+                Modifier.fillMaxSize().padding(horizontal = MobileSize.GUTTER.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                top()
+                // Status and notices take what is left above and scroll by themselves when they do not fit.
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) { top() }
                 pad()
-                Spacer(Modifier.size(16.dp))
+                Spacer(Modifier.size(12.dp))
             }
         }
     }
@@ -201,7 +208,7 @@ private fun ToneModeBar(padSendsTones: Boolean, dial: DialUi, actions: KeypadAct
 
 @Composable
 private fun NumberField(dial: DialUi, actions: KeypadActions) {
-    Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
         BasicTextField(
             value = dial.text,
             onValueChange = actions.textChanged,
@@ -257,13 +264,13 @@ private fun AccountSelector(state: AppState, dial: DialUi, actions: KeypadAction
     }
 }
 
-/** 3 x 4 grid of round 64 dp keys (spec 7 + refresh): digit in title, letters in caption, pressed feedback. */
+/** 3 x 4 grid of round keys of [keySize] (spec 7 + refresh): digit in title, letters in caption, pressed feedback. */
 @Composable
-private fun Keypad(actions: KeypadActions, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun Keypad(actions: KeypadActions, keySize: androidx.compose.ui.unit.Dp, gap: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(gap * 0.6f)) {
         for (row in Dial.KEYS.chunked(3)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                for ((digit, letters) in row) DialKey(digit, letters, actions)
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                for ((digit, letters) in row) DialKey(digit, letters, keySize, actions)
             }
         }
     }
@@ -271,7 +278,7 @@ private fun Keypad(actions: KeypadActions, modifier: Modifier = Modifier) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DialKey(digit: Char, letters: String, actions: KeypadActions) {
+private fun DialKey(digit: Char, letters: String, keySize: androidx.compose.ui.unit.Dp, actions: KeypadActions) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current
@@ -279,7 +286,7 @@ private fun DialKey(digit: Char, letters: String, actions: KeypadActions) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(MobileSize.DIAL_KEY.dp)
+            .size(keySize)
             .scale(if (pressed) 0.94f else 1f)
             .clip(CircleShape)
             .background(if (pressed) Colors.ACCENT_SUBTLE.color() else Colors.SURFACE.color())
@@ -304,7 +311,11 @@ private fun DialKey(digit: Char, letters: String, actions: KeypadActions) {
             },
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(digit.toString(), style = MaterialTheme.typography.headlineSmall, color = Colors.TEXT.color())
+            Text(
+                digit.toString(),
+                style = if (keySize >= 76.dp) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
+                color = Colors.TEXT.color(),
+            )
             if (letters.isNotEmpty()) {
                 Text(letters, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
             }
@@ -318,7 +329,7 @@ private fun DialKey(digit: Char, letters: String, actions: KeypadActions) {
 private fun CallRow(disabledReason: String?, dial: DialUi, actions: KeypadActions, padSendsTones: Boolean) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
         horizontalArrangement = Arrangement.Center,
     ) {
         Spacer(Modifier.size(MobileSize.TOUCH_TARGET.dp))
@@ -330,6 +341,7 @@ private fun CallRow(disabledReason: String?, dial: DialUi, actions: KeypadAction
             content = org.dringg.phone.ui.theme.onStateOk(),
             icon = DringgIcons.Call,
             enabled = disabledReason == null,
+            minHeight = 64,
             modifier = Modifier
                 .weight(1f)
                 .testTag("callButton")

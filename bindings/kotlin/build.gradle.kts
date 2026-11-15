@@ -14,7 +14,10 @@ plugins {
     alias(libs.plugins.android.library)
 }
 
-val dringgNative: Boolean = providers.gradleProperty("dringg.native").map { it.trim() == "true" }.getOrElse(false)
+// dringg.native: "true" (required; fails when CMake or the core library is missing), "false" (JVM-only build), or
+// "auto" (the default): native when the prebuilt core library exists for every ABI and CMake is found. Auto is what
+// makes a plain Run from Android Studio produce an app with the engine once `pnpm build:core:android` has run.
+val dringgNativeRequest: String = providers.gradleProperty("dringg.native").orNull?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: "auto"
 val repoRoot: File = rootProject.projectDir.resolve("../..").canonicalFile
 // ABIs to build the shim for (comma-separated); each needs a prebuilt libdringg.so (see README.md).
 val dringgAbis: List<String> = (providers.gradleProperty("dringg.abis").orNull ?: "arm64-v8a")
@@ -76,7 +79,23 @@ fun chooseCMake(): CMakeChoice {
             ", or install the SDK package with sdkmanager \"cmake;<version>\".",
     )
 }
-val dringgCMake: CMakeChoice? = if (dringgNative) chooseCMake() else null
+val dringgCorePresent: Boolean = dringgCoreLib.isNotEmpty() ||
+    dringgAbis.all { repoRoot.resolve("build/android/jniLibs/$it/libdringg.so").exists() }
+val dringgAutoCMake: Result<CMakeChoice>? =
+    if (dringgNativeRequest == "auto" && dringgCorePresent) runCatching { chooseCMake() } else null
+val dringgNative: Boolean = when (dringgNativeRequest) {
+    "true" -> true
+    "false" -> false
+    else -> dringgAutoCMake?.isSuccess == true
+}
+if (dringgNativeRequest == "auto" && !dringgNative) {
+    logger.warn(
+        "dringg: building WITHOUT the native engine (the app will say the engine library is missing): " +
+            if (!dringgCorePresent) "build/android/jniLibs/<abi>/libdringg.so not found, run `pnpm build:core:android` first."
+            else "CMake not usable: ${dringgAutoCMake?.exceptionOrNull()?.message}",
+    )
+}
+val dringgCMake: CMakeChoice? = if (dringgNative) (dringgAutoCMake?.getOrNull() ?: chooseCMake()) else null
 
 android {
     namespace = "org.dringg.binding"

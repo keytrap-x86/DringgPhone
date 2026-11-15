@@ -1,4 +1,5 @@
 // The Dringg Phone Android app (single activity, Jetpack Compose).
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -12,6 +13,15 @@ val demoMode: Boolean = providers.gradleProperty("dringg.demo").map { it.trim() 
 // instrumented tests pass nullAudio explicitly instead.
 val nullAudio: Boolean = providers.gradleProperty("dringg.nullAudio").map { it.trim() == "true" }.getOrElse(false)
 
+// Release signing: read from the git-ignored apps/android/keystore.properties (storeFile, storePassword, keyAlias,
+// keyPassword; storeFile relative to apps/android). Without that file the release APK is built UNSIGNED and cannot be
+// installed. The keystore and this file are the owner's: every update must be signed with the same key.
+val keystoreProps: Properties? = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f ->
+    val p = Properties()
+    f.inputStream().use { stream -> p.load(stream) }
+    p
+}
+
 android {
     namespace = "org.dringg.phone"
     compileSdk = 37
@@ -23,6 +33,17 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        keystoreProps?.let { p ->
+            create("release") {
+                storeFile = rootProject.file(p.getProperty("storeFile"))
+                storePassword = p.getProperty("storePassword")
+                keyAlias = p.getProperty("keyAlias")
+                keyPassword = p.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -38,6 +59,8 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             buildConfigField("boolean", "DEMO_MODE", "false")
             buildConfigField("boolean", "NULL_AUDIO", "false")
+            signingConfig = signingConfigs.findByName("release")
+            if (keystoreProps == null) logger.warn("dringg: no apps/android/keystore.properties, the release APK will be UNSIGNED")
         }
     }
 

@@ -167,3 +167,16 @@ grant it through UiAutomation; the app does NOT request it yet, so on Android 17
    Android trust store (CORE-040) would make the export unnecessary.
 8. Real-device checks: TalkBack, font scale 200 %, landscape/tablet two-pane, Doze, OEM battery managers, StrongBox.
 9. DNS: re-create the engine (or let the core take new servers) when the network's DNS servers change (see DNS).
+
+## Release build
+
+`pnpm release:android` builds the minified, signed APK at `app/build/outputs/apk/release/app-release.apk`
+(application id `org.dringg.phone`, installs next to the debug build `org.dringg.phone.dev`).
+
+Signing is read from the git-ignored `apps/android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`,
+`keyPassword`; `storeFile` relative to `apps/android`). The keystore (`keys/*.jks`) and that file are never committed.
+Back both up: Android only installs an update over an existing app when it is signed with the same key. Without the
+properties file the release APK is built unsigned (a warning says so) and cannot be installed.
+
+Verified 2026-11-15 on the arm64 emulator (Android 17): the release APK installs, starts, and Diagnostics reports
+"Engine ready" (the code shrinker keeps the JNI entry points). Not verified in release: registration, calls, audio.

@@ -17,6 +17,7 @@
     "test:core:android": "node scripts/run.mjs test:core:android",
     "dev:android": "node scripts/run.mjs dev:android",
     "build:android": "node scripts/run.mjs build:android",
+    "release:android": "node scripts/run.mjs release:android",
     "test:android": "node scripts/run.mjs test:android",
     "test:android:device": "node scripts/run.mjs test:android:device",
     "build:macos":"node scripts/run.mjs build:macos",

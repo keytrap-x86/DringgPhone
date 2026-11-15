@@ -250,6 +250,12 @@ const tasks = {
     if (!native.length) console.log(`note: ${androidCoreLib} missing, building without the native core ('pnpm build:core:android' first)`);
     gradle([":app:assembleDebug", ":app:lintDebug", ":dringg:lintDebug", ...native, ...args]);
   },
+  // Signed release APK (apps/android/app/build/outputs/apk/release/app-release.apk). Signing comes from the
+  // git-ignored apps/android/keystore.properties; without it the APK is unsigned and cannot be installed.
+  "release:android"() {
+    needAndroidCore();
+    gradle([":app:assembleRelease", ":app:lintRelease", "-Pdringg.native=true", ...args]);
+  },
   // JVM unit tests (no device, no native library).
   "test:android"() { gradle([":core-logic:test", ":dringg:testDebugUnitTest", ":app:testDebugUnitTest", ...args]); },
   // Instrumented tests (binding + app) with the native core on the running emulator/device. Live tests run when

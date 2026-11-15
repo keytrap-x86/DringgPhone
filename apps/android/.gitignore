@@ -4,3 +4,8 @@ local.properties
 .kotlin/
 *.iml
 .idea/
+# Release signing material of the owner: never committed.
+keystore.properties
+keys/
+*.jks
+*.keystore

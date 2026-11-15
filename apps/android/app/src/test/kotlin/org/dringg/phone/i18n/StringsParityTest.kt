@@ -48,5 +48,9 @@ class StringsParityTest {
         assertEquals(setOf("en") + translated, declared)
         // The shared logic must know the same languages (core-logic L10n.all).
         assertEquals(declared, org.dringg.app.core.i18n.L10n.all.map { it.language }.toSet())
+        // The APK keeps only these languages from the libraries' translations (androidResources.localeFilters).
+        val gradle = listOf(File("build.gradle.kts"), File("app/build.gradle.kts")).first { it.isFile }.readText()
+        val filters = Regex("""localeFilters\s*\+=\s*listOf\(([^)]*)\)""").find(gradle)!!.groupValues[1]
+        assertEquals(declared, Regex(""""([^"]+)"""").findAll(filters).map { it.groupValues[1] }.toSet())
     }
 }

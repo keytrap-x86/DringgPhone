@@ -88,6 +88,12 @@ android {
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/LICENSE*")
     }
+
+    androidResources {
+        // Only the languages the app itself translates; drops the libraries' other translations from the APK.
+        // Keep in sync with res/xml/locales_config.xml when adding a language.
+        localeFilters += listOf("en", "fr")
+    }
 }
 
 kotlin {

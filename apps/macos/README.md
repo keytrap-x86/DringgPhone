@@ -267,3 +267,7 @@ Text is localised through `Sources/DringgPhoneUI/Resources/Localizable.xcstrings
 SwiftUI literals read `Bundle.main` and stay English. `Scripts/bundle.sh` copies the SwiftPM resource bundles into
 `Contents/Resources` (`Bundle.module` ends the process without them), compiles `InfoPlist.xcstrings`, and writes
 `CFBundleLocalizations` from the languages found, so a new language needs only catalog entries.
+
+Xcode may reorder the catalogs or mark an entry `stale` when it builds (it does not see `L(...)` call sites): expected and
+harmless, see the "Languages" section of `apps/apple-shared/README.md`. Entries of `InfoPlist.xcstrings` with
+`"shouldTranslate" : false` (the brand name) are not translated.

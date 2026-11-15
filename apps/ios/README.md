@@ -260,3 +260,7 @@ Text is localised through `DringgPhoneIOS/Sources/DringgPhoneIOSKit/Resources/Lo
 `apps/apple-shared`; permission prompts through `DringgPhone/InfoPlist.xcstrings` (a resource of the Xcode project; `knownRegions`
 lists the languages). Use `L("English text")` for every string assigned to UIKit. A new language = its entries in those catalogs and
 its code in the project's known regions.
+
+Xcode may reorder the catalogs or mark an entry `stale` when it builds (it does not see `L(...)` call sites): expected and
+harmless, see the "Languages" section of `apps/apple-shared/README.md`. Entries of `InfoPlist.xcstrings` with
+`"shouldTranslate" : false` (the brand name) are not translated.

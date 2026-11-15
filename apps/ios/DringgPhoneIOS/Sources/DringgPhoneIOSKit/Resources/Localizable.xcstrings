@@ -71,16 +71,6 @@
         }
       }
     },
-    "Add Call" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajouter un appel"
-          }
-        }
-      }
-    },
     "Add an account to make calls." : {
       "localizations" : {
         "fr" : {
@@ -91,12 +81,12 @@
         }
       }
     },
-    "Allow SRTP keys over unencrypted signalling" : {
+    "Add Call" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Autoriser les clés SRTP via une signalisation non chiffrée"
+            "value" : "Ajouter un appel"
           }
         }
       }
@@ -107,6 +97,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Autorisez l’accès au micro pour Dringg Phone dans Réglages."
+          }
+        }
+      }
+    },
+    "Allow SRTP keys over unencrypted signalling" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser les clés SRTP via une signalisation non chiffrée"
           }
         }
       }
@@ -361,22 +361,22 @@
         }
       }
     },
-    "Copy Number or Address" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copier le numéro ou l’adresse"
-          }
-        }
-      }
-    },
     "Copy diagnostics" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copier le diagnostic"
+          }
+        }
+      }
+    },
+    "Copy Number or Address" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier le numéro ou l’adresse"
           }
         }
       }
@@ -431,22 +431,22 @@
         }
       }
     },
-    "Delete Account" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer le compte"
-          }
-        }
-      }
-    },
     "Delete “%@”?" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Supprimer « %@ » ?"
+          }
+        }
+      }
+    },
+    "Delete Account" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer le compte"
           }
         }
       }
@@ -661,22 +661,22 @@
         }
       }
     },
-    "Hide Keypad" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masquer le clavier"
-          }
-        }
-      }
-    },
     "Hide call screen" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Masquer l’écran d’appel"
+          }
+        }
+      }
+    },
+    "Hide Keypad" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer le clavier"
           }
         }
       }
@@ -747,6 +747,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Installé"
+          }
+        }
+      }
+    },
+    "iPhone stops apps shortly after they leave the screen. Waking the app for a call needs a push: set up your own push gateway under Background calls. Otherwise calls ring while Dringg Phone is open, and when you return to the app it signs in again at once." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’iPhone arrête les apps peu après qu’elles ont quitté l’écran. Réveiller l’app pour un appel nécessite un push : configurez votre propre passerelle push sous Appels en arrière-plan. Sinon, les appels sonnent tant que Dringg Phone est ouvert, et quand vous revenez dans l’app, elle se reconnecte aussitôt."
           }
         }
       }
@@ -901,16 +911,6 @@
         }
       }
     },
-    "Number or SIP address" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Numéro ou adresse SIP"
-          }
-        }
-      }
-    },
     "Number or address" : {
       "localizations" : {
         "fr" : {
@@ -921,12 +921,12 @@
         }
       }
     },
-    "OK" : {
+    "Number or SIP address" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OK"
+            "value" : "Numéro ou adresse SIP"
           }
         }
       }
@@ -941,12 +941,32 @@
         }
       }
     },
+    "OK" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
     "On" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Activé"
+          }
+        }
+      }
+    },
+    "on speaker" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sur le haut-parleur"
           }
         }
       }
@@ -1161,16 +1181,6 @@
         }
       }
     },
-    "Return to call with %@, %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retour à l’appel avec %1$@, %2$@"
-          }
-        }
-      }
-    },
     "Return to call · %@" : {
       "localizations" : {
         "fr" : {
@@ -1187,6 +1197,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Retour à l’appel · %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "Return to call with %@, %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retour à l’appel avec %1$@, %2$@"
           }
         }
       }
@@ -1221,16 +1241,6 @@
         }
       }
     },
-    "SRTP (encrypted audio)" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SRTP (audio chiffré)"
-          }
-        }
-      }
-    },
     "Save" : {
       "localizations" : {
         "fr" : {
@@ -1242,6 +1252,7 @@
       }
     },
     "Save disabled" : {
+      "extractionState" : "stale",
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -1351,12 +1362,32 @@
         }
       }
     },
+    "sip.example.com or host:port" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sip.exemple.com ou hôte:port"
+          }
+        }
+      }
+    },
     "Speaker" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Haut-parleur"
+          }
+        }
+      }
+    },
+    "SRTP (encrypted audio)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SRTP (audio chiffré)"
           }
         }
       }
@@ -1431,16 +1462,6 @@
         }
       }
     },
-    "TLS needs the push gateway's CA certificate (Settings > Background calls); the phone engine cannot use the iPhone's system certificates yet." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TLS nécessite le certificat d’AC de la passerelle push (Réglages > Appels en arrière-plan) ; le moteur téléphonique ne peut pas encore utiliser les certificats système de l’iPhone."
-          }
-        }
-      }
-    },
     "The account and its saved password are removed from this iPhone." : {
       "localizations" : {
         "fr" : {
@@ -1511,12 +1532,12 @@
         }
       }
     },
-    "The gateway's PUBLIC_ADDRESS and PUBLIC_TLS_PORT (default 5061)." : {
+    "the gateway CA certificate could not be used: %@" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "PUBLIC_ADDRESS et PUBLIC_TLS_PORT de la passerelle (5061 par défaut)."
+            "value" : "le certificat d’AC de la passerelle n’a pas pu être utilisé : %@"
           }
         }
       }
@@ -1527,6 +1548,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "L’AC propre à la passerelle (infrastructure/push-gateway/certs/ca/ca.crt). C’est la seule autorité de certification à laquelle le moteur téléphonique fait confiance pour TLS ; elle prend effet au prochain démarrage de Dringg Phone."
+          }
+        }
+      }
+    },
+    "The gateway's PUBLIC_ADDRESS and PUBLIC_TLS_PORT (default 5061)." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PUBLIC_ADDRESS et PUBLIC_TLS_PORT de la passerelle (5061 par défaut)."
           }
         }
       }
@@ -1577,6 +1608,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cela supprime tout l’historique des appels de cet iPhone."
+          }
+        }
+      }
+    },
+    "this version cannot verify server certificates on iPhone yet (the phone engine has no access to the system certificate store)." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cette version ne peut pas encore vérifier les certificats des serveurs sur iPhone (le moteur téléphonique n’a pas accès au magasin de certificats du système)."
+          }
+        }
+      }
+    },
+    "TLS needs the push gateway's CA certificate (Settings > Background calls); the phone engine cannot use the iPhone's system certificates yet." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS nécessite le certificat d’AC de la passerelle push (Réglages > Appels en arrière-plan) ; le moteur téléphonique ne peut pas encore utiliser les certificats système de l’iPhone."
           }
         }
       }
@@ -1757,56 +1808,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sans les appels en arrière-plan, les appels ne sont reçus que lorsque Dringg Phone est ouvert."
-          }
-        }
-      }
-    },
-    "iPhone stops apps shortly after they leave the screen. Waking the app for a call needs a push: set up your own push gateway under Background calls. Otherwise calls ring while Dringg Phone is open, and when you return to the app it signs in again at once." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’iPhone arrête les apps peu après qu’elles ont quitté l’écran. Réveiller l’app pour un appel nécessite un push : configurez votre propre passerelle push sous Appels en arrière-plan. Sinon, les appels sonnent tant que Dringg Phone est ouvert, et quand vous revenez dans l’app, elle se reconnecte aussitôt."
-          }
-        }
-      }
-    },
-    "on speaker" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "sur le haut-parleur"
-          }
-        }
-      }
-    },
-    "sip.example.com or host:port" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "sip.exemple.com ou hôte:port"
-          }
-        }
-      }
-    },
-    "the gateway CA certificate could not be used: %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "le certificat d’AC de la passerelle n’a pas pu être utilisé : %@"
-          }
-        }
-      }
-    },
-    "this version cannot verify server certificates on iPhone yet (the phone engine has no access to the system certificate store)." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "cette version ne peut pas encore vérifier les certificats des serveurs sur iPhone (le moteur téléphonique n’a pas accès au magasin de certificats du système)."
           }
         }
       }

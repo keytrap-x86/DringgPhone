@@ -1,22 +1,31 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "NSMicrophoneUsageDescription" : {
-      "comment" : "Info.plist usage description shown in the system permission prompt",
+    "CFBundleDisplayName" : {
+      "comment" : "Bundle display name",
+      "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dringg Phone uses the microphone so the other party can hear you during calls."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dringg Phone utilise le micro pour que votre interlocuteur puisse vous entendre pendant les appels."
+            "state" : "new",
+            "value" : "Dringg Phone"
           }
         }
-      }
+      },
+      "shouldTranslate" : false
+    },
+    "CFBundleName" : {
+      "comment" : "Bundle name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "DringgPhone"
+          }
+        }
+      },
+      "shouldTranslate" : false
     },
     "NSLocalNetworkUsageDescription" : {
       "comment" : "Info.plist usage description shown in the system permission prompt",
@@ -31,6 +40,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dringg Phone se connecte aux serveurs SIP de votre réseau local."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "comment" : "Info.plist usage description shown in the system permission prompt",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dringg Phone uses the microphone so the other party can hear you during calls."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dringg Phone utilise le micro pour que votre interlocuteur puisse vous entendre pendant les appels."
           }
         }
       }

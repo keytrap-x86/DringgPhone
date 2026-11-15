@@ -77,3 +77,10 @@ translations to the catalogs (here, in `apps/macos`, `apps/ios` and the two `Inf
 a key lacks a translation or a key used in code is missing. Tests run in English (`AppLanguage.override`, pinned under XCTest);
 `AppLanguage.with("fr") { ... }` checks another language. Building needs Xcode (`xcstringstool`); the command-line tools alone cannot
 compile catalogs.
+
+Xcode re-syncs every catalog it builds: it may reorder keys, mark an entry `"extractionState" : "stale"` (it cannot see `L(...)`
+call sites, so this is expected and harmless: leave it, the tests ignore the marker and the key stays in use), add a key it
+extracts with no French (translate it, or the test fails), and extract `CFBundleDisplayName` / `CFBundleName` into
+`InfoPlist.xcstrings` (kept as `"shouldTranslate" : false`: the brand name is not translated). Never "Remove stale strings" in
+Xcode without checking the key is unused in code. The code check treats `%@`, `%lld` and `%f` as one placeholder (the type of an
+interpolation is unknown without a compiler): when the same text is used with a String and with an Int, add both keys by hand.

@@ -22,6 +22,7 @@ final class UILocalizationTests: XCTestCase {
         let strings = try XCTUnwrap(root["strings"] as? [String: [String: Any]])
         XCTAssertNotNil(strings["NSMicrophoneUsageDescription"])
         for (key, entry) in strings {
+            if entry["shouldTranslate"] as? Bool == false { continue }   // a brand name Xcode extracted
             let locs = try XCTUnwrap(entry["localizations"] as? [String: Any])
             XCTAssertNotNil(locs["en"], "\(key) lacks en")
             XCTAssertNotNil(locs["fr"], "\(key) lacks fr")

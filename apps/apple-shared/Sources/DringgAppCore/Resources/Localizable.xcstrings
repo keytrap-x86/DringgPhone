@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "“%@” could not be saved: %@ %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %1$@ » n’a pas pu être enregistré : %2$@ %3$@"
+          }
+        }
+      }
+    },
+    "%@ — will retry automatically" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ — nouvelle tentative automatique"
+          }
+        }
+      }
+    },
     "%@ (not connected)" : {
       "localizations" : {
         "fr" : {
@@ -17,16 +37,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Échec de l’action « %@ »"
-          }
-        }
-      }
-    },
-    "%@ — will retry automatically" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ — nouvelle tentative automatique"
           }
         }
       }
@@ -97,6 +107,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "L’accès est restreint sur ce Mac (par exemple par un profil) ; il est peut-être impossible de l’activer."
+          }
+        }
+      }
+    },
+    "account %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "compte %@"
           }
         }
       }
@@ -591,6 +611,26 @@
         }
       }
     },
+    "duration %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "durée %@"
+          }
+        }
+      }
+    },
+    "encrypted" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chiffré"
+          }
+        }
+      }
+    },
     "Encrypted (SRTP)" : {
       "localizations" : {
         "fr" : {
@@ -691,6 +731,16 @@
         }
       }
     },
+    "Failed: %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec : %@"
+          }
+        }
+      }
+    },
     "Failed: %lld" : {
       "localizations" : {
         "fr" : {
@@ -721,7 +771,7 @@
         }
       }
     },
-    "Hang Up" : {
+    "Hang up" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -731,7 +781,7 @@
         }
       }
     },
-    "Hang up" : {
+    "Hang Up" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -891,22 +941,22 @@
         }
       }
     },
-    "Microphone access is off — the other party cannot hear you" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’accès au micro est désactivé — votre interlocuteur ne peut pas vous entendre"
-          }
-        }
-      }
-    },
     "Microphone “%@” is not connected. The system default is used until it is back." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Le micro « %@ » n’est pas connecté. Le périphérique par défaut du système est utilisé jusqu’à son retour."
+          }
+        }
+      }
+    },
+    "Microphone access is off — the other party cannot hear you" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’accès au micro est désactivé — votre interlocuteur ne peut pas vous entendre"
           }
         }
       }
@@ -1221,6 +1271,16 @@
         }
       }
     },
+    "pound" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dièse"
+          }
+        }
+      }
+    },
     "Push token" : {
       "localizations" : {
         "fr" : {
@@ -1317,26 +1377,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sonnerie…"
-          }
-        }
-      }
-    },
-    "SRTP keys are sent in clear over unencrypted signalling, so anyone on the network path can read them." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les clés SRTP sont envoyées en clair par une signalisation non chiffrée : toute personne située sur le chemin réseau peut les lire."
-          }
-        }
-      }
-    },
-    "SRTP without TLS needs “Allow SRTP keys over unencrypted signalling”, or set SRTP to Off." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SRTP sans TLS nécessite « Autoriser les clés SRTP via une signalisation non chiffrée » ; sinon, réglez SRTP sur Désactivé."
           }
         }
       }
@@ -1441,6 +1481,36 @@
         }
       }
     },
+    "SRTP keys are sent in clear over unencrypted signalling, so anyone on the network path can read them." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les clés SRTP sont envoyées en clair par une signalisation non chiffrée : toute personne située sur le chemin réseau peut les lire."
+          }
+        }
+      }
+    },
+    "SRTP without TLS needs “Allow SRTP keys over unencrypted signalling”, or set SRTP to Off." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SRTP sans TLS nécessite « Autoriser les clés SRTP via une signalisation non chiffrée » ; sinon, réglez SRTP sur Désactivé."
+          }
+        }
+      }
+    },
+    "star" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "étoile"
+          }
+        }
+      }
+    },
     "Start phone engine" : {
       "localizations" : {
         "fr" : {
@@ -1491,26 +1561,6 @@
         }
       }
     },
-    "TLS is disabled in this configuration." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TLS est désactivé dans cette configuration."
-          }
-        }
-      }
-    },
-    "TLS is unavailable: %@ Certificate verification is never switched off." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TLS est indisponible : %@ La vérification des certificats n’est jamais désactivée."
-          }
-        }
-      }
-    },
     "Team ID" : {
       "localizations" : {
         "fr" : {
@@ -1521,12 +1571,12 @@
         }
       }
     },
-    "The SIP request failed." : {
+    "The account “%@” is not registered." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La requête SIP a échoué."
+            "value" : "Le compte « %@ » n’est pas enregistré."
           }
         }
       }
@@ -1567,16 +1617,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Le compte ou l’appel n’existe plus."
-          }
-        }
-      }
-    },
-    "The account “%@” is not registered." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le compte « %@ » n’est pas enregistré."
           }
         }
       }
@@ -1681,12 +1721,32 @@
         }
       }
     },
+    "the phone engine could not enable it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "le moteur téléphonique n’a pas pu l’activer."
+          }
+        }
+      }
+    },
     "The phone engine failed to start." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Le moteur téléphonique n’a pas pu démarrer."
+          }
+        }
+      }
+    },
+    "the phone engine has not started yet." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "le moteur téléphonique n’a pas encore démarré."
           }
         }
       }
@@ -1791,6 +1851,16 @@
         }
       }
     },
+    "The SIP request failed." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La requête SIP a échoué."
+          }
+        }
+      }
+    },
     "The user name is too long (at most %lld bytes)." : {
       "localizations" : {
         "fr" : {
@@ -1847,6 +1917,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ce n’est pas un certificat (bloc PEM « BEGIN CERTIFICATE » ou fichier DER .cer/.crt attendu)."
+          }
+        }
+      }
+    },
+    "TLS is disabled in this configuration." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS est désactivé dans cette configuration."
+          }
+        }
+      }
+    },
+    "TLS is unavailable: %@ Certificate verification is never switched off." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TLS est indisponible : %@ La vérification des certificats n’est jamais désactivée."
           }
         }
       }
@@ -2067,86 +2157,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vos comptes ont été déplacés vers la base de données. %1$@ n’a pas pu être renommé (%2$@) ; il est laissé en place et ne sera plus utilisé."
-          }
-        }
-      }
-    },
-    "account %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "compte %@"
-          }
-        }
-      }
-    },
-    "duration %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "durée %@"
-          }
-        }
-      }
-    },
-    "encrypted" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "chiffré"
-          }
-        }
-      }
-    },
-    "pound" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "dièse"
-          }
-        }
-      }
-    },
-    "star" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "étoile"
-          }
-        }
-      }
-    },
-    "the phone engine could not enable it." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "le moteur téléphonique n’a pas pu l’activer."
-          }
-        }
-      }
-    },
-    "the phone engine has not started yet." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "le moteur téléphonique n’a pas encore démarré."
-          }
-        }
-      }
-    },
-    "“%@” could not be saved: %@ %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "« %1$@ » n’a pas pu être enregistré : %2$@ %3$@"
           }
         }
       }

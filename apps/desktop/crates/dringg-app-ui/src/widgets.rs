@@ -279,8 +279,8 @@ pub fn card_surface(d: Div, cx: &App) -> Div {
         .shadow_sm()
 }
 
-/// A round badge with up to two initials of `name` on the accent tint (decorative: the name is always shown next to it).
-pub fn avatar(name: &str, diameter: f32, cx: &App) -> Div {
+/// Up to two initials of `name` ("Elodie Ca" -> "EC"; accented and non-ASCII letters count), "#" when there is no letter.
+fn initials(name: &str) -> String {
     let mut initials: String = name
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -291,6 +291,12 @@ pub fn avatar(name: &str, diameter: f32, cx: &App) -> Div {
     if initials.is_empty() {
         initials.push('#');
     }
+    initials
+}
+
+/// A round badge with up to two initials of `name` on the accent tint (decorative: the name is always shown next to it).
+pub fn avatar(name: &str, diameter: f32, cx: &App) -> Div {
+    let initials = initials(name);
     div()
         .flex_none()
         .size(px(diameter))
@@ -368,4 +374,20 @@ pub fn probed(name: impl Into<SharedString>, child: impl IntoElement, window: &W
             .size_full(),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::initials;
+
+    #[test]
+    fn initials_keep_accents() {
+        assert_eq!(initials("BALL Eug\u{e8}ne"), "BE");
+        assert_eq!(initials("\u{c9}lodie \u{c7}a"), "\u{c9}\u{c7}");
+        assert_eq!(initials("\u{e9}lodie \u{e7}a"), "\u{c9}\u{c7}");
+        assert_eq!(initials("Zo\u{eb}"), "Z");
+        assert_eq!(initials("Alice Smith"), "AS");
+        assert_eq!(initials("\u{1F4DE}"), "#");
+        assert_eq!(initials(""), "#");
+    }
 }

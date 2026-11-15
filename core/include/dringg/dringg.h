@@ -201,7 +201,8 @@ typedef struct dg_event {
     int32_t sip_status;       /* last SIP status code, 0 if none */
     int32_t srtp_active;      /* 1 when media is SRTP-protected */
     char dtmf_digit;
-    const char *remote_uri;   /* call events */
+    const char *remote_uri;   /* call events: the remote party as sent by the peer, e.g. "BALL Eug\xC3\xA8ne" <sip:600@host>;
+                               * always UTF-8 (a non-UTF-8 display name is decoded as Windows-1252), control characters removed */
     const char *reason;       /* human-readable SIP reason / error text. REG_STATE FAILED
                                * without SIP response (CORE-041) says why: "no answer from the
                                * server (nothing received over IPv4|IPv6; 408 ...)" (nothing came
@@ -729,8 +730,11 @@ DG_API dg_status DG_CALL dg_saved_account_delete(dg_engine *engine, const char *
  * nothing. Persistence disabled: nothing is recorded and the functions below return
  * DG_ERR_INVALID_STATE. At most DG_HISTORY_MAX_ROWS rows are kept: an insert beyond that deletes
  * the oldest rows in the same transaction. Text fields come from remote peers: they are stored as
- * data, stripped of control characters, invalid UTF-8 replaced by U+FFFD, and truncated on a
- * code-point boundary to the field size. No credentials, SIP messages or media are stored. */
+ * data, stripped of control characters, and truncated on a code-point boundary to the field size.
+ * Text that is valid UTF-8 is kept as is; text that is not (some PBXes send "Eug\xE8ne" in
+ * ISO-8859-1) is decoded as Windows-1252 as a whole and stored as UTF-8 ("Eug\xC3\xA8ne"; the five bytes
+ * CP1252 leaves undefined become U+FFFD). Rows stored by earlier versions keep any U+FFFD. The same
+ * rule applies to the remote party (display name) and the reason text of call events. No credentials, SIP messages or media are stored. */
 #define DG_HISTORY_MAX_ROWS 5000
 
 typedef struct dg_history_entry {

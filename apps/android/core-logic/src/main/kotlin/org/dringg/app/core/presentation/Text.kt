@@ -156,7 +156,7 @@ object Text {
             val cps = codePoints(w, 64)
             cps.firstOrNull { Character.isLetterOrDigit(it) }?.let { String(Character.toChars(it)) }
         }
-        val joined = (if (letters.size == 2 && words.size >= 2 && words[0].first().isLetter()) letters else letters.take(1))
+        val joined = (if (letters.size == 2 && words.size >= 2 && Character.isLetter(words[0].codePointAt(0))) letters else letters.take(1))
             .joinToString("").uppercase()
         return joined.ifEmpty { "?" }
     }

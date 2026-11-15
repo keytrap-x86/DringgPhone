@@ -111,6 +111,22 @@ class PresentationTest {
         assertEquals("Unknown", Text.remotePartyName("<>"))
     }
 
+    // I18N-001: accents reach the screen intact (the core now delivers UTF-8 even for a Latin-1 PBX).
+    @Test
+    fun accentedNamesPassThroughIntact() {
+        val uri = "\"BALL Eug\u00E8ne\" <sip:612@pbx>;tag=1"
+        assertEquals("BALL Eug\u00E8ne", Text.remotePartyName(uri))
+        assertEquals("BALL Eug\u00E8ne", Text.callerNameFromUri(uri))
+        assertEquals("BE", Text.initials("BALL Eug\u00E8ne"))
+        assertEquals("\u00C9\u00C7", Text.initials("\u00C9lodie \u00C7a"))
+        assertEquals("\u00C9\u00C7", Text.initials("\u00E9lodie \u00E7a")) // lower case accents are upper-cased
+        assertEquals("Zo\u00EB Fran\u00E7ois \uD83D\uDCDE", Text.sanitize("Zo\u00EB Fran\u00E7ois \uD83D\uDCDE"))
+        assertEquals("\uD835\uDC00\uD835\uDC01", Text.initials("\uD835\uDC00lice \uD835\uDC01ob")) // letters outside the BMP
+        // Truncation never splits a code point.
+        val long = "\u00E8".repeat(200)
+        assertEquals("\u00E8".repeat(Text.MAX_CHARACTERS) + "\u2026", Text.sanitize(long))
+    }
+
     // NEW: the initials badge of the refreshed design.
     @Test
     fun initialsForTheBadge() {

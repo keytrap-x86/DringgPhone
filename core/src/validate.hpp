@@ -485,34 +485,69 @@ inline size_t utf8_sequence_length(std::string_view in, size_t i) {
     return n;
 }
 
-// Makes text from an untrusted peer safe to store and to hand to apps: control
-// characters (C0, DEL and the C1 range U+0080..U+009F) are removed, bytes that
-// are not valid UTF-8 become U+FFFD, and the result is cut on a code-point
-// boundary to at most capacity - 1 bytes (room for the terminating NUL).
+// True when every byte of `in` is part of a well-formed UTF-8 sequence.
+inline bool is_valid_utf8(std::string_view in) {
+    for (size_t i = 0; i < in.size();) {
+        const size_t n = utf8_sequence_length(in, i);
+        if (n == 0) return false;
+        i += n;
+    }
+    return true;
+}
+
+// Appends the UTF-8 encoding of the Windows-1252 byte `b` to `out`. Bytes
+// 0x00..0x7F and 0xA0..0xFF are identical to ISO-8859-1 (U+0000..U+00FF);
+// 0x80..0x9F are the CP1252 printable characters (euro sign, curly quotes,
+// ...); the five bytes CP1252 leaves undefined (0x81 0x8D 0x8F 0x90 0x9D)
+// become U+FFFD.
+inline void append_cp1252_as_utf8(unsigned char b, std::string& out) {
+    static constexpr unsigned kHigh[32] = {
+        0x20AC, 0xFFFD, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
+        0x2039, 0x0152, 0xFFFD, 0x017D, 0xFFFD, 0xFFFD, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022,
+        0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0xFFFD, 0x017E, 0x0178};
+    const unsigned cp = (b >= 0x80 && b < 0xA0) ? kHigh[b - 0x80] : b;
+    if (cp < 0x80) {
+        out += static_cast<char>(cp);
+    } else if (cp < 0x800) {
+        out += static_cast<char>(0xC0 | (cp >> 6));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+    } else {
+        out += static_cast<char>(0xE0 | (cp >> 12));
+        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+    }
+}
+
+// Makes text from an untrusted peer safe to store and to hand to apps.
+//  1. Encoding, decided for the WHOLE string, never per byte: valid UTF-8 is
+//     kept as is. A string that is not valid UTF-8 is taken to be Windows-1252
+//     (what PBXes send for "Eug\xE8ne"; a superset of ISO-8859-1's printable
+//     range) and transcoded to UTF-8, so genuine UTF-8 is never reinterpreted.
+//     The five bytes CP1252 leaves undefined become U+FFFD.
+//  2. Control characters (C0, DEL and the C1 range U+0080..U+009F) are removed.
+//  3. The result is cut on a code-point boundary to at most capacity - 1 bytes
+//     (room for the terminating NUL); the limit applies to the transcoded
+//     text, which is longer in bytes than the input.
 inline std::string sanitize_text(std::string_view in, size_t capacity) {
     std::string out;
     if (capacity == 0) return out;
+    std::string transcoded;
+    if (!is_valid_utf8(in)) {
+        transcoded.reserve(in.size() * 2);
+        for (const char ch : in) append_cp1252_as_utf8(static_cast<unsigned char>(ch), transcoded);
+        in = transcoded;
+    }
     const size_t limit = capacity - 1;
     for (size_t i = 0; i < in.size();) {
-        const size_t n = utf8_sequence_length(in, i);
-        std::string_view piece;
-        size_t advance = 1;
-        if (n == 0) {
-            piece = std::string_view("\xEF\xBF\xBD", 3);
-        } else {
-            advance = n;
-            const unsigned char c = static_cast<unsigned char>(in[i]);
-            const bool c0 = n == 1 && is_control_char(c);
-            const bool c1 = n == 2 && c == 0xC2 && static_cast<unsigned char>(in[i + 1]) < 0xA0;  // U+0080..U+009F
-            if (c0 || c1) {
-                i += advance;
-                continue;
-            }
-            piece = in.substr(i, n);
+        const size_t n = utf8_sequence_length(in, i);  // in is valid UTF-8 here
+        const unsigned char c = static_cast<unsigned char>(in[i]);
+        const bool c0 = n == 1 && is_control_char(c);
+        const bool c1 = n == 2 && c == 0xC2 && static_cast<unsigned char>(in[i + 1]) < 0xA0;  // U+0080..U+009F
+        if (!(c0 || c1)) {
+            if (out.size() + n > limit) break;
+            out.append(in.substr(i, n));
         }
-        if (out.size() + piece.size() > limit) break;
-        out.append(piece);
-        i += advance;
+        i += n;
     }
     return out;
 }

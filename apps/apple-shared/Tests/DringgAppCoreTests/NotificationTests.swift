@@ -246,4 +246,16 @@ final class NotificationTextTests: XCTestCase {
         XCTAssertEqual(NotificationText.callerName(fromRemoteURI: "\u{202E}\u{200B}"), NotificationText.unknownCaller)
         XCTAssertEqual(NotificationText.callerName(fromRemoteURI: "<sip:\u{202E}12345@evil>"), "12345@evil")
     }
+
+    /// I18N-001: accented names (the core delivers UTF-8) pass through presentation intact.
+    func testAccentedNamesAreIntact() {
+        let uri = "\"BALL Eug\u{E8}ne\" <sip:612@pbx>;tag=1"
+        XCTAssertEqual(RemoteParty.name(from: uri), "BALL Eug\u{E8}ne")
+        XCTAssertEqual(NotificationText.callerName(fromRemoteURI: uri), "BALL Eug\u{E8}ne")
+        XCTAssertEqual(NotificationText.sanitize("Zo\u{EB} Fran\u{E7}ois \u{1F4DE}"), "Zo\u{EB} Fran\u{E7}ois \u{1F4DE}")
+        XCTAssertEqual(AccountTitle.make(displayName: "\u{C9}lodie \u{C7}a", username: "u", domain: "d"), "\u{C9}lodie \u{C7}a")
+        // Truncation is on characters, never inside a code point; the Swift side has no initials computation.
+        let long = String(repeating: "\u{E8}", count: 200)
+        XCTAssertEqual(NotificationText.sanitize(long), String(repeating: "\u{E8}", count: NotificationText.maxCharacters) + "\u{2026}")
+    }
 }

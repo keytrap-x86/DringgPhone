@@ -18,7 +18,7 @@ Implements `core/include/dringg/dringg.h` over PJSUA2. Threading rules: `docs/ar
 | `saved_accounts.hpp/.cpp` | `SavedAccounts` (CORE-021): non-secret account settings table, validated with `validate.hpp` |
 | `call_history.hpp/.cpp` | `HistoryStore` (table, 5000-row retention, paging) and `CallHistoryRecorder` (CORE-022): one row per call derived from the event stream, fed by `Engine::drain_history` outside PJSIP callbacks; rows that find the database locked wait in a bounded in-order queue (100) and are retried by the engine loop (REVIEW-002 S9) |
 | `api_storage.cpp` | `dg_saved_account_*`, `dg_history_*` |
-| `validate.hpp` | Input validators, incl. the account-settings validators shared by `dg_account_add` and `dg_saved_account_put`, uuid normalisation, `sanitize_text` for peer text, and PUSH-002 `validate_push_fields` / `push_contact_uri_params` (RFC 8599 REGISTER Contact parameters) / `parse_call_token` (`X-Dringg-Call-Token`) |
+| `validate.hpp` | Input validators, incl. the account-settings validators shared by `dg_account_add` and `dg_saved_account_put`, uuid normalisation, `sanitize_text` for peer text (valid UTF-8 kept, otherwise decoded as Windows-1252, control characters stripped, code-point truncation; used by the call events and the history), and PUSH-002 `validate_push_fields` / `push_contact_uri_params` (RFC 8599 REGISTER Contact parameters) / `parse_call_token` (`X-Dringg-Call-Token`) |
 | `secure_zero.hpp` | `secure_zero()` / `secure_clear()` for credential hygiene |
 | `api_library.cpp` | `dg_abi_version`, `dg_version_string`, `dg_status_string`, `dg_last_error_message` |
 | `api_engine.cpp` | `dg_engine_create/destroy/handle_network_change`, one-engine-per-process slot |

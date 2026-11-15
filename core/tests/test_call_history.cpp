@@ -265,7 +265,9 @@ TEST_CASE("history recorder: hostile remote text is stored as sanitised data") {
     r.state(11, DG_CALL_INCOMING, DG_DIR_INCOMING, evil.c_str());
     r.state(11, DG_CALL_ENDED, DG_DIR_INCOMING, nullptr, 603, "De\x01\x02" "cline\n");
     const HistoryRow row = r.newest();
-    CHECK(row.remote_uri == "sip:x@h'); DROP TABLE call_history;--\xEF\xBF\xBD\xEF\xBF\xBD");
+    // The URI part is not valid UTF-8 (\xff\xfe): it is read as Windows-1252, becoming U+00FF U+00FE.
+    // The display name is valid UTF-8 on its own and is judged on its own: its C1 control is stripped.
+    CHECK(row.remote_uri == "sip:x@h'); DROP TABLE call_history;--\xC3\xBF\xC3\xBE");
     CHECK(row.remote_display == "Evil[31m NAME");
     CHECK(row.end_reason == "Decline");
     for (const std::string* s : {&row.remote_uri, &row.remote_display, &row.end_reason}) {
@@ -292,15 +294,60 @@ TEST_CASE("sanitize_text: control characters, invalid UTF-8 and truncation") {
     CHECK(sanitize_text("a\x01" "b\x7f" "c\n", 128) == "abc");
     CHECK(sanitize_text("a\xC2\x80" "b\xC2\x9F" "c", 128) == "abc");           // C1 controls
     CHECK(sanitize_text("\xC2\xA0nbsp", 128) == "\xC2\xA0nbsp");               // U+00A0 is not a control
-    CHECK(sanitize_text("bad\xff!", 128) == "bad\xEF\xBF\xBD!");
-    CHECK(sanitize_text("overlong\xC0\xAF", 128) == "overlong\xEF\xBF\xBD\xEF\xBF\xBD");
-    CHECK(sanitize_text("\xED\xA0\x80", 128) == "\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD");  // UTF-16 surrogate
-    CHECK(sanitize_text("trunc\xE2\x82", 128) == "trunc\xEF\xBF\xBD\xEF\xBF\xBD");        // cut sequence
+    // Not valid UTF-8: the whole string is read as Windows-1252 (see the transcoding test below).
+    CHECK(sanitize_text("bad\xff!", 128) == "bad\xC3\xBF!");
+    CHECK(sanitize_text("overlong\xC0\xAF", 128) == "overlong\xC3\x80\xC2\xAF");
+    CHECK(sanitize_text("\xED\xA0\x80", 128) == "\xC3\xAD\xC2\xA0\xE2\x82\xAC");  // UTF-16 surrogate bytes
+    CHECK(sanitize_text("trunc\xE2\x82", 128) == "trunc\xC3\xA2\xE2\x80\x9A");        // cut sequence
     CHECK(sanitize_text("abcdef", 4) == "abc");                                // capacity includes the NUL
     CHECK(sanitize_text("ab\xE2\x82\xAC", 5) == "ab");                         // 3-byte char does not fit in 4
     CHECK(sanitize_text("ab\xE2\x82\xAC", 6) == "ab\xE2\x82\xAC");
     CHECK(sanitize_text("x", 0).empty());
     CHECK(sanitize_text(std::string("nul\0x", 5), 16) == "nulx");
+}
+
+TEST_CASE("sanitize_text: valid UTF-8 is kept, anything else is Windows-1252") {
+    using validation::sanitize_text;
+    // Valid UTF-8 is never reinterpreted.
+    CHECK(sanitize_text("Eug\xC3\xA8ne", 128) == "Eug\xC3\xA8ne");
+    CHECK(sanitize_text("Zo\xC3\xAB", 128) == "Zo\xC3\xAB");
+    CHECK(sanitize_text("Fran\xC3\xA7ois", 128) == "Fran\xC3\xA7ois");
+    CHECK(sanitize_text("\xF0\x9F\x93\x9E phone", 128) == "\xF0\x9F\x93\x9E phone");  // emoji
+    // Latin-1 byte from a PBX.
+    CHECK(sanitize_text("BALL Eug\xE8ne", 128) == "BALL Eug\xC3\xA8ne");
+    CHECK(sanitize_text("\xC9lodie \xC7" "a", 128) == "\xC3\x89lodie \xC3\x87" "a");
+    // CP1252 0x80..0x9F: euro sign, curly quotes, dashes.
+    CHECK(sanitize_text("5\x80", 128) == "5\xE2\x82\xAC");
+    CHECK(sanitize_text("\x93q\x94 \x91r\x92 \x96 \x97", 128) ==
+          "\xE2\x80\x9Cq\xE2\x80\x9D \xE2\x80\x98r\xE2\x80\x99 \xE2\x80\x93 \xE2\x80\x94");
+    // The five undefined CP1252 bytes become U+FFFD.
+    for (const char* b : {"\x81", "\x8D", "\x8F", "\x90", "\x9D"}) {
+        CHECK(sanitize_text(std::string("a") + b + "b", 128) == "a\xEF\xBF\xBD" "b");
+    }
+    // One invalid byte: the whole string is transcoded, so the valid-looking UTF-8 pair becomes two characters.
+    CHECK(sanitize_text("\xC3\xA8 \xE8", 128) == "\xC3\x83\xC2\xA8 \xC3\xA8");
+    // Control characters are still stripped (C0, DEL) after transcoding.
+    CHECK(sanitize_text("Eug\xE8" "n\x01" "e\x7f", 128) == "Eug\xC3\xA8ne");
+    // Truncation applies to the transcoded text, on a code-point boundary.
+    CHECK(sanitize_text("\xE8\xE8\xE8", 128) == "\xC3\xA8\xC3\xA8\xC3\xA8");
+    CHECK(sanitize_text("\xE8\xE8\xE8", 6) == "\xC3\xA8\xC3\xA8");   // 4 of 5 bytes, never half a char
+    CHECK(sanitize_text("\xE8\xE8\xE8", 5) == "\xC3\xA8\xC3\xA8");
+    CHECK(sanitize_text("\x80\x80", 5) == "\xE2\x82\xAC");             // 3-byte result: second does not fit
+    CHECK(sanitize_text("\xE8", 2).empty());
+}
+
+TEST_CASE("history recorder: a Latin-1 display name is stored as UTF-8") {
+    Recorded r;
+    r.state(21, DG_CALL_INCOMING, DG_DIR_INCOMING, "\"BALL Eug\xE8ne\" <sip:612@h>");
+    r.state(21, DG_CALL_ENDED, DG_DIR_INCOMING, nullptr, 487, "Request Terminat\xE9");
+    const HistoryRow row = r.newest();
+    CHECK(row.remote_display == "BALL Eug\xC3\xA8ne");
+    CHECK(row.remote_uri == "sip:612@h");
+    CHECK(row.end_reason == "Request Terminat\xC3\xA9");
+    // Already UTF-8 (what the live path hands the recorder): unchanged.
+    r.state(22, DG_CALL_INCOMING, DG_DIR_INCOMING, "\"BALL Eug\xC3\xA8ne\" <sip:612@h>");
+    r.state(22, DG_CALL_ENDED, DG_DIR_INCOMING, nullptr, 487);
+    CHECK(r.newest().remote_display == "BALL Eug\xC3\xA8ne");
 }
 
 TEST_CASE("split_remote: name-addr and addr-spec forms") {

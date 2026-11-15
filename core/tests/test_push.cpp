@@ -110,6 +110,8 @@ struct CallEv {
     dg_call_state state{};
     dg_call_direction direction{};
     std::optional<std::string> token;
+    std::optional<std::string> remote_uri;
+    std::optional<std::string> reason;
 };
 
 struct Recorder {
@@ -130,6 +132,8 @@ struct Recorder {
             c.state = ev->call_state;
             c.direction = ev->direction;
             if (ev->push_token) c.token = std::string(ev->push_token);
+            if (ev->remote_uri) c.remote_uri = std::string(ev->remote_uri);
+            if (ev->reason) c.reason = std::string(ev->reason);
             self->calls.push_back(std::move(c));
         } else if (ev->type == DG_EVENT_REG_STATE) {
             self->regs.emplace_back(ev->account_id, ev->reg_state);
@@ -444,6 +448,28 @@ TEST_CASE("push call token: upper case is reported in lower case") {
     const auto t = incoming_token("uac_token.xml", {{"token", "7C9E6679-7425-40DE-944B-E07FC1F90AE7"}});
     REQUIRE(t.has_value());
     CHECK(*t == "7c9e6679-7425-40de-944b-e07fc1f90ae7");
+}
+
+// I18N-001: a PBX that sends the display name as ISO-8859-1 (uac_latin1.xml: From "BALL Eug<0xE8>ne").
+// The event's remote_uri is what apps show (calls screen, notification) and what the history stores.
+TEST_CASE("incoming call: a Latin-1 display name reaches the apps as UTF-8") {
+    if (!sipp_available()) return;
+    PushEngine e;
+    e.add(reserve_udp_port(), false);
+    Sipp uac(scenario("uac_latin1.xml"), reserve_udp_port(), {{"target", e.target()}}, e.addr());
+    const auto incoming = e.rec.wait_call(DG_CALL_INCOMING);
+    REQUIRE(incoming.has_value());
+    REQUIRE(incoming->remote_uri.has_value());
+    CAPTURE(*incoming->remote_uri);
+    CHECK(incoming->remote_uri->find("\"BALL Eug\xC3\xA8ne\" <sip:caller@") == 0);
+    CHECK(incoming->remote_uri->find("\xEF\xBF\xBD") == std::string::npos);
+    CHECK(dg_call_hangup(e.h, incoming->call_id, 603) == DG_OK);
+    REQUIRE(e.rec.wait_call(DG_CALL_ENDED));
+    CHECK_SIPP_PASSED(uac);
+    for (const auto& c : e.rec.snapshot()) {
+        if (c.call_id == incoming->call_id) CHECK(c.remote_uri == incoming->remote_uri);  // same on every state event
+    }
+    e.destroy();
 }
 
 TEST_CASE("push call token: no header -> no token") {

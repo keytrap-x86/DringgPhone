@@ -5,6 +5,7 @@
 #include "engine.hpp"
 #include "error.hpp"
 #include "log.hpp"
+#include "validate.hpp"
 
 #include <pjmedia/transport_srtp.h>
 #include <pjsua2.hpp>
@@ -242,6 +243,15 @@ dg_status validate_dtmf_digits(const char* digits) {
 }
 
 // ---- SipCall ------------------------------------------------------------------
+
+// Bound on peer text (From/To header, reason phrase) in call events, in bytes incl. the NUL.
+constexpr std::size_t kPeerTextCap = 1024;
+
+// The remote party as the call events carry it ("Display" <sip:user@host>). The display name is
+// peer text and some PBXes send it as ISO-8859-1/Windows-1252: validation::sanitize_text decodes
+// it to UTF-8 here, once, so the apps, notifications and the call history (which sanitises the
+// same string again, a no-op on UTF-8) all show the same name.
+std::string sanitize_remote(std::string_view raw) { return validation::sanitize_text(raw, kPeerTextCap); }
 
 class SipCall final : public pj::Call {
 public:
@@ -570,7 +580,11 @@ private:
         ev.direction = direction_;
         ev.remote_uri = remote_uri_;
         ev.sip_status = code;
-        if (reason && !reason->empty()) ev.reason = reason;
+        if (reason && !reason->empty()) {
+            // Peer text (SIP reason phrase): same encoding rules as the remote name (CP1252 fallback).
+            std::string clean = validation::sanitize_text(*reason, kPeerTextCap);
+            if (!clean.empty()) ev.reason = std::move(clean);
+        }
         ev.push_token = push_token_;
         return ev;
     }
@@ -987,7 +1001,7 @@ void CallManager::on_incoming(dg_account_id account, int pjsua_call_id, const st
     pjsua_call_info info;
     std::string remote_uri;
     if (pjsua_call_get_info(pjsua_call_id, &info) == PJ_SUCCESS) {
-        remote_uri.assign(info.remote_info.ptr, static_cast<std::size_t>(info.remote_info.slen));
+        remote_uri = sanitize_remote(std::string_view(info.remote_info.ptr, static_cast<std::size_t>(info.remote_info.slen)));
     }
     const dg_call_id id = next_id_++;
     auto owned = std::make_unique<SipCall>(engine_, *this, *acc, pjsua_call_id, id, account, DG_DIR_INCOMING,

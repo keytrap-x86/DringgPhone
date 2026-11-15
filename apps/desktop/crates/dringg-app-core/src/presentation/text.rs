@@ -233,6 +233,18 @@ mod tests {
         }
     }
 
+    // I18N-001: accented names (the core delivers UTF-8) pass through presentation intact.
+    #[test]
+    fn accented_names_are_intact() {
+        let uri = "\"BALL Eug\u{e8}ne\" <sip:612@pbx>;tag=1";
+        assert_eq!(remote_party_name(uri), "BALL Eug\u{e8}ne");
+        assert_eq!(caller_name_from_uri(uri), "BALL Eug\u{e8}ne");
+        assert_eq!(sanitize_default("Zo\u{eb} Fran\u{e7}ois \u{1F4DE}"), "Zo\u{eb} Fran\u{e7}ois \u{1F4DE}");
+        // Truncation is on characters, never inside a code point.
+        let long = "\u{e8}".repeat(200);
+        assert_eq!(sanitize_default(&long), format!("{}\u{2026}", "\u{e8}".repeat(MAX_CHARACTERS)));
+    }
+
     // From DialAndCallCardTests.testRemotePartyNames.
     #[test]
     fn remote_party_names() {

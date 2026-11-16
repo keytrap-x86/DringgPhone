@@ -7,21 +7,23 @@ public actor FileContactsRepository: ContactsRepository {
     public init(url: URL) { self.url = url }
 
     public func load() throws -> [Contact] {
+        let handle: FileHandle
         do {
-            let handle = try FileHandle(forReadingFrom: url)
-            defer { try? handle.close() }
-            var bytes = Data()
-            while bytes.count <= ContactsCSV.maxStorageBytes {
-                let chunk = try handle.read(upToCount: min(64 * 1024, ContactsCSV.maxStorageBytes + 1 - bytes.count)) ?? Data()
-                if chunk.isEmpty { break }
-                bytes.append(chunk)
-            }
-            guard bytes.count <= ContactsCSV.maxStorageBytes else { throw ContactsError.tooLarge }
-            guard let text = String(data: bytes, encoding: .utf8) else { throw ContactsError.invalidFile }
-            return try ContactsCSV.decodeStorage(text)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            handle = try FileHandle(forReadingFrom: url)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            // Foundation file APIs can report either missing-file code on first launch.
             return []
         }
+        defer { try? handle.close() }
+        var bytes = Data()
+        while bytes.count <= ContactsCSV.maxStorageBytes {
+            let chunk = try handle.read(upToCount: min(64 * 1024, ContactsCSV.maxStorageBytes + 1 - bytes.count)) ?? Data()
+            if chunk.isEmpty { break }
+            bytes.append(chunk)
+        }
+        guard bytes.count <= ContactsCSV.maxStorageBytes else { throw ContactsError.tooLarge }
+        guard let text = String(data: bytes, encoding: .utf8) else { throw ContactsError.invalidFile }
+        return try ContactsCSV.decodeStorage(text)
     }
 
     public func save(_ contacts: [Contact]) throws {

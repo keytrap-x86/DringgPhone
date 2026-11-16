@@ -15,6 +15,9 @@ pub use fake::FakeEngine;
 pub const MAX_CALLS: usize = 4;
 
 pub trait EngineClient: Send + Sync {
+    fn set_availability(&self, _availability: Availability) -> EngineResult<()> {
+        Err(EngineError::new(ErrorKind::InvalidState, "Own availability is unsupported by this engine"))
+    }
     /// `password` is forwarded to the engine only; it is never retained.
     fn add_account(&self, config: &AccountConfiguration, password: Option<&str>) -> EngineResult<AccountId>;
     fn remove_account(&self, id: AccountId) -> EngineResult<()>;
@@ -63,6 +66,7 @@ impl NoEngine {
 }
 
 impl EngineClient for NoEngine {
+    fn set_availability(&self, _: Availability) -> EngineResult<()> { Self::err() }
     fn add_account(&self, _: &AccountConfiguration, _: Option<&str>) -> EngineResult<AccountId> { Self::err() }
     fn remove_account(&self, _: AccountId) -> EngineResult<()> { Self::err() }
     fn set_registered(&self, _: AccountId, _: bool) -> EngineResult<()> { Self::err() }

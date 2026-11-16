@@ -439,6 +439,13 @@ impl Engine {
         Ok(())
     }
 
+    /// Opts into global SIP own presence and local DND. Call before adding accounts when
+    /// restoring a saved policy. Acceptance is local; server PUBLISH support is asynchronous.
+    pub fn set_availability(&self, availability: Availability) -> Result<()> {
+        // SAFETY: the handle is live under with(); C validates the raw enum.
+        self.with(|h| check(unsafe { dg_engine_set_availability(h, availability.raw()) }))
+    }
+
     /// Tells the core the host's IP connectivity changed (interface up/down, Wi-Fi <->
     /// cellular, new address or default route, wake from sleep). Returns at once; the
     /// recovery runs on the engine thread 500 ms later and bursts are merged: system DNS

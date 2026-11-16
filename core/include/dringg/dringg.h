@@ -822,6 +822,24 @@ DG_API dg_status DG_CALL dg_history_delete(dg_engine *engine, int64_t id);
  * one row was deleted. */
 DG_API dg_status DG_CALL dg_history_clear(dg_engine *engine);
 
+/* Optional global own-presence policy. Existing applications retain their original presence
+ * behaviour until this function is called. Available/Busy/Away remain online; DoNotDisturb
+ * advertises RPID busy with a DND note and rejects NEW incoming calls with 486 before a call
+ * event is emitted. Existing calls and outgoing calls are unaffected. */
+typedef enum dg_availability {
+    DG_AVAILABILITY_AVAILABLE = 0,
+    DG_AVAILABILITY_BUSY = 1,
+    DG_AVAILABILITY_AWAY = 2,
+    DG_AVAILABILITY_DO_NOT_DISTURB = 3
+} dg_availability;
+/* Applies to existing and future accounts. Set before adding/registering accounts to restore
+ * DND without an incoming-call race. Enables SIP presence publication (PUBLISH) on opt-in;
+ * subscribers receive PIDF/RPID NOTIFY using PJSUA's default subscription handling.
+ * Returns after local configuration is accepted, not after server acknowledgement. PUBLISH
+ * support/authorization is server-dependent. A synchronous failure leaves the global policy
+ * unchanged and restores previous local account presence on a best-effort basis. */
+DG_API dg_status DG_CALL dg_engine_set_availability(dg_engine *engine, dg_availability availability);
+
 #ifdef __cplusplus
 }
 #endif

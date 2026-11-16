@@ -307,6 +307,15 @@ const tasks = {
     run("swift", ["test", ...args], { cwd: "apps/macos" });
   },
 
+  // ---- Tauri v2 desktop (shares the existing SIP core, independent frontend/native workspace) ----
+  "dev:tauri"() { cargoPrep(); run("pnpm", ["--dir", "apps/tauri", "desktop:dev", ...args]); },
+  "build:tauri"() { cargoPrep(); run("pnpm", ["--dir", "apps/tauri", "desktop:build", ...args]); },
+  "test:tauri:native"() {
+    cargoPrep();
+    run("cargo", ["test", "--locked", ...args], { cwd: "apps/tauri/src-tauri" });
+    run("cargo", ["clippy", "--locked", "--all-targets", "--", "-D", "warnings"], { cwd: "apps/tauri/src-tauri" });
+  },
+
   // ---- desktop app (Rust + GPUI): Windows and Linux; also runs on macOS for development ----
   // These need the core static library first (DRINGG_CORE_LIB_DIR; see apps/desktop/README.md).
   "dev:desktop"() {

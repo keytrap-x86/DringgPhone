@@ -1,5 +1,6 @@
 // Engine lifecycle C ABI: create, destroy, network change.
 #include "api.hpp"
+#include "account_manager.hpp"
 #include "dns_config.hpp"
 #include "trust_store.hpp"
 #include "validate.hpp"
@@ -232,6 +233,15 @@ DG_API dg_status DG_CALL dg_engine_handle_network_change(dg_engine* engine) {
     return engine_call(engine, [](Engine& e) -> dg_status {
         e.request_network_change();  // debounced recovery sequence: engine.cpp (CORE-036)
         return DG_OK;
+    });
+}
+
+DG_API dg_status DG_CALL dg_engine_set_availability(dg_engine* engine, dg_availability availability) {
+    const int32_t raw = abi_enum_value(availability);
+    return engine_call(engine, [raw](Engine& impl) -> dg_status {
+        if (raw < DG_AVAILABILITY_AVAILABLE || raw > DG_AVAILABILITY_DO_NOT_DISTURB)
+            return fail(DG_ERR_INVALID_ARG, "availability out of range");
+        return impl.accounts().set_availability(static_cast<dg_availability>(raw));
     });
 }
 

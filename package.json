@@ -20,7 +20,7 @@
     "release:android": "node scripts/run.mjs release:android",
     "test:android": "node scripts/run.mjs test:android",
     "test:android:device": "node scripts/run.mjs test:android:device",
-    "build:macos":"node scripts/run.mjs build:macos",
+    "build:macos": "node scripts/run.mjs build:macos",
     "build:desktop": "node scripts/run.mjs build:desktop",
     "dev:macos": "node scripts/run.mjs dev:macos",
     "dev:desktop": "node scripts/run.mjs dev:desktop",
@@ -36,7 +36,13 @@
     "test:desktop": "node scripts/run.mjs test:desktop",
     "test:rust": "node scripts/run.mjs test:rust",
     "server:up": "node scripts/run.mjs server:up",
-    "server:down": "node scripts/run.mjs server:down"
+    "server:down": "node scripts/run.mjs server:down",
+    "dev:tauri": "node scripts/run.mjs dev:tauri",
+    "build:tauri": "node scripts/run.mjs build:tauri",
+    "check:tauri": "pnpm --dir apps/tauri check",
+    "test:tauri": "pnpm --dir apps/tauri test",
+    "test:tauri:native": "node scripts/run.mjs test:tauri:native",
+    "test:tauri:e2e": "pnpm --dir apps/tauri exec playwright test"
   },
   "engines": {
     "node": ">=18"

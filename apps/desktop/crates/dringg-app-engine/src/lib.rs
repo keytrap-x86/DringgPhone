@@ -43,6 +43,15 @@ impl CoreEngine {
 }
 
 impl EngineClient for CoreEngine {
+    fn set_availability(&self, availability: Availability) -> EngineResult<()> {
+        let availability = match availability {
+            Availability::Available => dringg::Availability::Available,
+            Availability::Busy => dringg::Availability::Busy,
+            Availability::Away => dringg::Availability::Away,
+            Availability::DoNotDisturb => dringg::Availability::DoNotDisturb,
+        };
+        map::result(self.engine.set_availability(availability))
+    }
     fn add_account(&self, config: &AccountConfiguration, password: Option<&str>) -> EngineResult<AccountId> {
         map::result(self.engine.add_account(&map::account_config(config, password))).map(map::account_id)
     }

@@ -7,6 +7,12 @@ standard SIP servers and providers; no proprietary cloud, no mandatory account.
 **Status: early development.** No platform is supported yet. See `docs/planning/milestones.md` and
 `.agent/project-state.json` for what is actually built and tested.
 
+## Tauri desktop application
+
+The Svelte 5 / Tauri v2 application lives in [`apps/tauri`](apps/tauri/README.md) and reuses the real SIP core and Rust domain logic. Run `pnpm --dir apps/tauri install --frozen-lockfile` and `pnpm dev:tauri` after building the core archive. The existing Swift and GPUI apps are retained. The Tauri development identity keeps their data separate; migration is an explicit in-app action.
+
+See [`docs/FEATURE_PARITY.md`](docs/FEATURE_PARITY.md) and [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md) for implemented behavior, executed tests, and outstanding platform/release gates.
+
 ## Layout
 
 | Path | Contents |

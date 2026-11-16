@@ -145,7 +145,7 @@ impl Store {
     /// The engine exists: mark it running, read its capabilities and restore the saved accounts. Idempotent.
     pub fn start(&self) {
         let first = self.update(|s| {
-            if s.engine == EngineStatus::Starting {
+            if matches!(s.engine, EngineStatus::Starting | EngineStatus::Failed(_)) {
                 s.engine = EngineStatus::Running;
                 true
             } else {

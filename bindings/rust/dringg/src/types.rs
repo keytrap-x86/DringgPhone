@@ -34,6 +34,16 @@ macro_rules! tolerant_enum {
     };
 }
 
+tolerant_enum!(
+    /// Global own SIP presence. DoNotDisturb also rejects new incoming calls locally with 486.
+    Availability {
+        Available = DG_AVAILABILITY_AVAILABLE,
+        Busy = DG_AVAILABILITY_BUSY,
+        Away = DG_AVAILABILITY_AWAY,
+        DoNotDisturb = DG_AVAILABILITY_DO_NOT_DISTURB,
+    }
+);
+
 /// Core account id (`dg_account_id`, > 0 when valid).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct AccountId(pub i32);

@@ -15,7 +15,7 @@ publish = false
 dringg = { path = "../../bindings/rust/dringg" }
 dringg-app-core = { path = "crates/dringg-app-core" }
 dringg-app-engine = { path = "crates/dringg-app-engine" }
-dringg-app-platform = { path = "crates/dringg-app-platform" }
+dringg-app-platform = { path = "crates/dringg-app-platform", default-features = false }
 gpui-kit = { version = "=0.9.1", default-features = false, features = ["component", "assets"] }
 # Already in the lock file (a GPUI dependency): used directly only for the local UTC offset of history times.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

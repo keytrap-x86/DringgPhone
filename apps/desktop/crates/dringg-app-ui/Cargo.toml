@@ -19,7 +19,7 @@ path = "src/main.rs"
 [dependencies]
 dringg-app-core.workspace = true
 dringg-app-engine.workspace = true
-dringg-app-platform.workspace = true
+dringg-app-platform = { workspace = true, features = ["native-tray"] }
 gpui-kit.workspace = true
 futures.workspace = true
 chrono.workspace = true

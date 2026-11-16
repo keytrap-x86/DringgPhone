@@ -45,6 +45,12 @@ pub struct dg_engine {
     _not_send_sync: core::marker::PhantomData<(*mut u8, core::marker::PhantomPinned)>,
 }
 
+pub type dg_availability = i32;
+pub const DG_AVAILABILITY_AVAILABLE: dg_availability = 0;
+pub const DG_AVAILABILITY_BUSY: dg_availability = 1;
+pub const DG_AVAILABILITY_AWAY: dg_availability = 2;
+pub const DG_AVAILABILITY_DO_NOT_DISTURB: dg_availability = 3;
+
 pub type dg_status = i32;
 pub const DG_OK: dg_status = 0;
 pub const DG_ERR_INVALID_ARG: dg_status = 1;
@@ -339,6 +345,7 @@ extern "C" {
     pub fn dg_engine_create(config: *const dg_engine_config, out_engine: *mut *mut dg_engine) -> dg_status;
     pub fn dg_engine_destroy(engine: *mut dg_engine) -> dg_status;
     pub fn dg_engine_handle_network_change(engine: *mut dg_engine) -> dg_status;
+    pub fn dg_engine_set_availability(engine: *mut dg_engine, availability: dg_availability) -> dg_status;
 
     // accounts
     pub fn dg_account_add(
@@ -543,6 +550,7 @@ mod tests {
             DG_EVENT_AUDIO_DEVICES_CHANGED, DG_EVENT_CALL_TRANSFER, DG_EVENT_HISTORY_CHANGED,
             DG_EVENT_AUDIO_STATE, DG_EVENT_PRESENCE,
             DG_PRESENCE_UNKNOWN, DG_PRESENCE_AVAILABLE, DG_PRESENCE_BUSY, DG_PRESENCE_AWAY, DG_PRESENCE_OFFLINE,
+            DG_AVAILABILITY_AVAILABLE, DG_AVAILABILITY_BUSY, DG_AVAILABILITY_AWAY, DG_AVAILABILITY_DO_NOT_DISTURB,
             DG_TRANSFER_NONE, DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_PROGRESS,
             DG_TRANSFER_SUCCEEDED, DG_TRANSFER_FAILED,
             DG_AUDIO_STATE_NONE, DG_AUDIO_STATE_OPENING, DG_AUDIO_STATE_OPEN, DG_AUDIO_STATE_FAILED,

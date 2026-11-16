@@ -1,0 +1,8 @@
+[build]
+target-dir = "../../../build/tauri"
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[env]
+DRINGG_CORE_LIB_ROOT = { value = "../../../build/desktop", relative = true }

@@ -140,6 +140,21 @@ fn shutdown_stops_engine_once_and_start_does_not_restart() {
 }
 
 #[test]
+fn successful_retry_after_creation_failure_restores_accounts_once() {
+    let r = Rig::unstarted();
+    let account = stored(1, "1001");
+    r.engine.seed_saved(vec![account.saved()]);
+    r.store.fail_start(PresentableError::new("Availability failed", "Try again"));
+    assert!(r.engine.calls().is_empty());
+    r.store.start();
+    assert_eq!(r.store.state().engine, EngineStatus::Running);
+    assert_eq!(r.store.state().profiles.len(), 1);
+    assert_eq!(r.engine.calls(), ["addAccount:1001@pbx"]);
+    r.store.start();
+    assert_eq!(r.engine.calls(), ["addAccount:1001@pbx"]);
+}
+
+#[test]
 fn dismiss_ended_call() {
     let r = Rig::new();
     r.send(call_ev(10, CallState::Active, CallDirection::Outgoing, "sip:x", 0));

@@ -8,12 +8,16 @@ publish.workspace = true
 
 # Third-party (owner-approved, GPUI-006d): windows-sys (already in the lock), tray-icon 0.26 (Windows + macOS dev),
 # ksni 0.3 + notify-rust 4.19 (Linux; notify-rust already in the lock). No build scripts that need a target SDK.
+[features]
+default = ["native-tray"]
+native-tray = ["dep:tray-icon", "dep:ksni"]
+
 [dependencies]
 dringg-app-core.workspace = true
 sys-locale.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-tray-icon = { version = "0.26", default-features = false }
+tray-icon = { version = "0.26", default-features = false, optional = true }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Media_Audio",
@@ -31,10 +35,10 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-tray-icon = { version = "0.26", default-features = false }
+tray-icon = { version = "0.26", default-features = false, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
+ksni = { version = "0.3", optional = true, default-features = false, features = ["async-io", "blocking"] }
 notify-rust = "4.19"
 
 [dev-dependencies]

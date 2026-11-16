@@ -30,6 +30,7 @@ impl DeferredEngine {
 }
 
 impl EngineClient for DeferredEngine {
+    fn set_availability(&self, availability: Availability) -> EngineResult<()> { self.e().set_availability(availability) }
     fn add_account(&self, c: &AccountConfiguration, p: Option<&str>) -> EngineResult<AccountId> { self.e().add_account(c, p) }
     fn remove_account(&self, id: AccountId) -> EngineResult<()> { self.e().remove_account(id) }
     fn set_registered(&self, id: AccountId, r: bool) -> EngineResult<()> { self.e().set_registered(id, r) }

@@ -257,6 +257,43 @@ dg_status validate_account_config(const dg_account_config& c) {
     return validation::validate_push_fields(c.push_provider, c.push_param, c.push_prid);
 }
 
+// Keep RPID activity interoperable: DND is busy with an explicit note, never offline.
+static pj::PresenceStatus own_presence(dg_availability availability) {
+    pj::PresenceStatus status;
+    status.status = PJSUA_BUDDY_STATUS_ONLINE;
+    status.activity = PJRPID_ACTIVITY_UNKNOWN;
+    switch (availability) {
+        case DG_AVAILABILITY_BUSY: status.activity = PJRPID_ACTIVITY_BUSY; status.note = "Busy"; break;
+        case DG_AVAILABILITY_AWAY: status.activity = PJRPID_ACTIVITY_AWAY; status.note = "Away"; break;
+        case DG_AVAILABILITY_DO_NOT_DISTURB: status.activity = PJRPID_ACTIVITY_BUSY; status.note = "Do not disturb"; break;
+        default: status.note = "Available"; break;
+    }
+    return status;
+}
+
+// Private call ownership suppresses PJSUA2's default500 fallback without emitting app call events.
+// A disconnected pending owner is deleted in its callback before that slot can be reused.
+class RejectedCall final : public pj::Call {
+public:
+    RejectedCall(pj::Account& account, AccountManager& manager, int slot, uint64_t generation)
+        : pj::Call(account, slot), manager_(manager), slot_(slot), generation_(generation) {}
+    int slot() const { return slot_; }
+    uint64_t generation() const { return generation_; }
+    void onCallReplaceRequest(pj::OnCallReplaceRequestParam& request) override { request.statusCode = PJSIP_SC_BUSY_HERE; }
+    void onCallTransferRequest(pj::OnCallTransferRequestParam& request) override { request.statusCode = PJSIP_SC_DECLINE; }
+    void onCallState(pj::OnCallStateParam&) override {
+        pjsua_call_info info{};
+        if (pjsua_call_get_info(slot_, &info) == PJ_SUCCESS && info.state == PJSIP_INV_STATE_DISCONNECTED) {
+            manager_.rejection_finished(slot_, generation_, this);
+            // The owner may have deleted this. PJSUA2 explicitly permits deletion here.
+        }
+    }
+private:
+    AccountManager& manager_;
+    const int slot_;
+    const uint64_t generation_;
+};
+
 // ---- SipAccount -------------------------------------------------------------
 
 class SipAccount final : public pj::Account {
@@ -276,6 +313,39 @@ public:
     const AccountBinding& binding() const { return binding_; }
     dg_reg_state state() const { return last_state_; }
     bool settled() const { return last_state_ != DG_REG_REGISTERED && last_state_ != DG_REG_IN_PROGRESS; }
+
+    pj::PresenceStatus own_status() const {
+        pjsua_acc_info info{};
+        const auto result = pjsua_acc_get_info(getId(), &info);
+        if (result != PJ_SUCCESS) throw pj::Error(result, "availability", "cannot read account presence", __FILE__, __LINE__);
+        pj::PresenceStatus status;
+        status.status = info.online_status ? PJSUA_BUDDY_STATUS_ONLINE : PJSUA_BUDDY_STATUS_OFFLINE;
+        status.activity = info.rpid.activity;
+        if (info.rpid.note.ptr) status.note.assign(info.rpid.note.ptr, info.rpid.note.slen);
+        if (info.rpid.id.ptr) status.rpidId.assign(info.rpid.id.ptr, info.rpid.id.slen);
+        return status;
+    }
+    bool publishing() const { return publishing_; }
+    void set_publishing(bool enabled, bool refresh_registered = false) {
+        if (enabled == publishing_) return;
+        struct Pool {
+            pj_pool_t* value = pjsua_pool_create("dg-own-presence", 1024, 1024);
+            ~Pool() { if (value) pj_pool_secure_release(&value); }
+        } pool;
+        if (!pool.value) throw std::bad_alloc();
+        pjsua_acc_config config{};
+        auto result = pjsua_acc_get_config(getId(), pool.value, &config);
+        if (result != PJ_SUCCESS) throw pj::Error(result, "availability", "cannot read account configuration", __FILE__, __LINE__);
+        config.publish_enabled = enabled;
+        // A disabled or failed account must never register merely because availability changed.
+        // Existing registered accounts refresh once on opt-in so PJSUA starts their PUBLISH session.
+        config.disable_reg_on_modify = !(enabled && refresh_registered && want_registered_ && !unregister_pending_ && last_state_ == DG_REG_REGISTERED);
+        publishing_ = enabled;  // modify can mutate PJSUA config before a later failure; rollback must see it.
+        result = pjsua_acc_modify(getId(), &config);
+        if (result != PJ_SUCCESS) throw pj::Error(result, "availability", "cannot enable account presence publication", __FILE__, __LINE__);
+        publishing_ = enabled;
+    }
+    void set_initial_publishing(bool enabled) { publishing_ = enabled; }
 
     // Events are held back (not posted) between begin_buffering() and
     // commit_buffer()/discard_buffer(): dg_account_add must not emit events
@@ -571,6 +641,10 @@ public:
 
     void onIncomingCall(pj::OnIncomingCallParam& prm) override {
         guard_callback("onIncomingCall", [&] {
+            if (manager_.availability_enabled() && manager_.availability() == DG_AVAILABILITY_DO_NOT_DISTURB) {
+                reject(prm.callId);
+                return;
+            }
             const auto& handler = manager_.incoming_handler();
             if (handler && !muted_) {
                 const auto* rdata = static_cast<const pjsip_rx_data*>(prm.rdata.pjRxData);
@@ -631,10 +705,7 @@ private:
         retry_scheduled_ = false;
     }
 
-    static void reject(int call_id) {
-        const pj_status_t st = pjsua_call_answer(call_id, 486, nullptr, nullptr);
-        if (st != PJ_SUCCESS) log::debug("rejecting call " + std::to_string(call_id) + " failed");
-    }
+    void reject(int call_id) { manager_.reject_incoming(*this, call_id); }
 
     // Retry-After of a failure response (FR-REG-007), if any.
     static std::optional<std::chrono::seconds> retry_after(const pjsip_rx_data* rdata) {
@@ -752,6 +823,7 @@ private:
     bool buffering_ = false;
     std::vector<Event> buffered_;
     bool muted_ = false;
+    bool publishing_ = false;
     // Retry policy: consecutive transient failures and the pending retry
     // (a PJSIP timer; cancelled before the account goes away).
     retry::Backoff backoff_;
@@ -810,9 +882,12 @@ dg_status AccountManager::add(const dg_account_config& config, dg_account_id& ou
     auto account = std::make_unique<SipAccount>(engine_, *this, id, transport, first_hop, binding);
     {
         pj::AccountConfig pj_cfg = build_pj_config(config, binding);
+        pj_cfg.presConfig.publishEnabled = availability_enabled_;
         ConfigWipeGuard guard{pj_cfg};  // PJSIP keeps its own copy; ours is scrubbed here
         try {
             account->create(pj_cfg);
+            account->set_initial_publishing(availability_enabled_);
+            if (availability_enabled_) account->setOnlineStatus(own_presence(availability_));
         } catch (const pj::Error& e) {
             account->mute();
             if (e.status == PJ_ETOOMANY) return fail(DG_ERR_LIMIT, "maximum number of accounts reached");
@@ -880,6 +955,79 @@ dg_status AccountManager::remove(dg_account_id id) {
     account->emit_final_none();
     account.reset();
     log::info("account " + std::to_string(id) + " removed");
+    return DG_OK;
+}
+
+void AccountManager::reject_incoming(pj::Account& account, int slot) {
+    DG_ASSERT_ENGINE_THREAD();
+    // PJSUA2 2.17 releases cloned incoming_data after onIncomingCall returns.
+    // Final rejection inside that callback can reset its slot before that cleanup.
+    // Do not destroy an old owner here either: async media init can release/reuse a slot
+    // without DISCONNECTED, and a pj::Call destructor would clear its new occupant.
+    if (auto old = pending_rejections_.find(slot); old != pending_rejections_.end()) {
+        retired_rejections_.push_back(std::move(old->second));
+        pending_rejections_.erase(old);
+    }
+    const auto generation = next_rejection_++;
+    pending_rejections_[slot] = std::make_unique<RejectedCall>(account, *this, slot, generation);
+    engine_.post_task([this, slot, generation] {
+        auto found = pending_rejections_.find(slot);
+        if (found == pending_rejections_.end() || found->second->generation() != generation) return;
+        auto call = std::move(found->second);
+        pending_rejections_.erase(found);
+        // Cancellation/reset may already have detached it. A numeric slot is never ownership.
+        if (pjsua_call_get_user_data(slot) == static_cast<pj::Call*>(call.get()) && pjsua_call_is_active(slot)) {
+            const auto result = pjsua_call_hangup(slot, PJSIP_SC_BUSY_HERE, nullptr, nullptr);
+            if (result != PJ_SUCCESS) log::debug("rejecting incoming call failed");
+        }
+        // Keep the owner alive until idle; callbacks during hangup cannot erase the local owner.
+        retired_rejections_.push_back(std::move(call));
+        reap_rejections();
+    });
+}
+
+void AccountManager::rejection_finished(int slot, uint64_t generation, const RejectedCall* expected) {
+    auto found = pending_rejections_.find(slot);
+    if (found != pending_rejections_.end() && found->second.get() == expected && found->second->generation() == generation)
+        pending_rejections_.erase(found);
+}
+
+void AccountManager::reap_rejections() noexcept {
+    const auto idle = [](const auto& call) {
+        return pjsua_call_get_user_data(call->slot()) == nullptr && !pjsua_call_is_active(call->slot());
+    };
+    for (auto it = pending_rejections_.begin(); it != pending_rejections_.end();) {
+        if (idle(it->second)) it = pending_rejections_.erase(it); else ++it;
+    }
+    for (auto it = retired_rejections_.begin(); it != retired_rejections_.end();) {
+        if (idle(*it)) it = retired_rejections_.erase(it); else ++it;
+    }
+}
+
+dg_status AccountManager::set_availability(dg_availability availability) {
+    DG_ASSERT_ENGINE_THREAD();
+    struct Previous { SipAccount* account; pj::PresenceStatus status; bool publishing; };
+    std::vector<Previous> previous;
+    previous.reserve(accounts_.size());
+    try {
+        for (auto& [id, account] : accounts_) {
+            previous.push_back({account.get(), account->own_status(), account->publishing()});
+            if (before_availability_) before_availability_(id);
+            account->setOnlineStatus(own_presence(availability));
+            account->set_publishing(true, true);
+        }
+    } catch (...) {
+        const auto failure = std::current_exception();
+        for (auto& saved : previous) {
+            try {
+                saved.account->set_publishing(saved.publishing);
+                saved.account->setOnlineStatus(saved.status);
+            } catch (...) { log::error("availability rollback failed for an account"); }
+        }
+        std::rethrow_exception(failure);
+    }
+    availability_ = availability;
+    availability_enabled_ = true;
     return DG_OK;
 }
 

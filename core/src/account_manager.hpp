@@ -15,6 +15,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace pj {
 class Account;
@@ -24,6 +25,7 @@ namespace dringg {
 
 class Engine;
 class SipAccount;
+class RejectedCall;
 
 // Highest number of core accounts. PJSUA_MAX_ACC (16) also counts the local
 // accounts PJSUA creates per transport, so fewer may fit; see add().
@@ -112,6 +114,11 @@ public:
     dg_status add(const dg_account_config& config, dg_account_id& out_id);
     dg_status remove(dg_account_id id);
     dg_status set_registered(dg_account_id id, bool registered);
+    dg_status set_availability(dg_availability availability);
+    void reap_rejections() noexcept;
+    dg_availability availability() const { return availability_; }
+    bool availability_enabled() const { return availability_enabled_; }
+    void set_before_availability_for_testing(std::function<void(dg_account_id)> hook) { before_availability_ = std::move(hook); }
 
     // For other modules (calls). nullptr if unknown. Never cache the pointer
     // across tasks: the account may be removed.
@@ -156,6 +163,9 @@ public:
 
 private:
     friend class SipAccount;
+    friend class RejectedCall;
+    void reject_incoming(pj::Account& account, int slot);
+    void rejection_finished(int slot, uint64_t generation, const RejectedCall* expected);
     const IncomingCallHandler& incoming_handler() const { return incoming_handler_; }
     double unit_random();  // uniform [0, 1) for retry jitter
     // Runs `fn` on the account from the command loop (outside PJSIP
@@ -164,6 +174,9 @@ private:
     void notify_recovered(int pjsua_account_id);
 
     Engine& engine_;
+    uint64_t next_rejection_ = 1;
+    std::map<int, std::unique_ptr<RejectedCall>> pending_rejections_;
+    std::vector<std::unique_ptr<RejectedCall>> retired_rejections_;
     std::map<dg_account_id, std::unique_ptr<SipAccount>> accounts_;
     std::map<dg_account_id, AccountRoute> routes_;
     std::map<dg_account_id, AccountIdentity> identities_;
@@ -172,6 +185,9 @@ private:
     RemovalHandler removal_handler_;
     RecoveryHandler recovery_handler_;
     bool in_network_change_ = false;  // between begin_ and finish_network_change
+    dg_availability availability_ = DG_AVAILABILITY_AVAILABLE;
+    bool availability_enabled_ = false;
+    std::function<void(dg_account_id)> before_availability_;
     bool shutting_down_ = false;      // unregister_all() ran: no retries any more
     std::mt19937 rng_{std::random_device{}()};
 };

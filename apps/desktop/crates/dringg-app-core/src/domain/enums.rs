@@ -54,3 +54,13 @@ mod tests {
         assert_eq!(TransferState::from_raw(5), TransferState::Failed);
     }
 }
+
+/// Global own SIP presence and local incoming-call policy, explicitly opted into by the app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Availability {
+    #[default]
+    Available,
+    Busy,
+    Away,
+    DoNotDisturb,
+}

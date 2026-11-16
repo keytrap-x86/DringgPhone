@@ -462,3 +462,24 @@ TEST_CASE("live call: network change during an echo call (600) keeps it ACTIVE, 
     e.destroy();
     check_states(e.log.for_call(id), DG_CALL_DIALING, true);
 }
+
+TEST_CASE("live call: own availability including DND preserves active media and outgoing calls") {
+    const auto live = live_env();
+    if (!live.enabled) return;
+    LiveCalls e(live);
+    const auto call = e.call("600");
+    REQUIRE(e.log.wait_call_state(call, DG_CALL_ACTIVE));
+    e.media_active(call);
+    for (const auto status : {DG_AVAILABILITY_BUSY, DG_AVAILABILITY_AWAY, DG_AVAILABILITY_DO_NOT_DISTURB, DG_AVAILABILITY_AVAILABLE}) {
+        const auto before = e.stats(call);
+        REQUIRE(dg_engine_set_availability(e.h, status) == DG_OK);
+        CHECK(e.wait_stats(call, [&](const auto& stats) { return stats.tx_packets > before.tx_packets + 3 && stats.rx_packets > before.rx_packets + 3; }));
+        CHECK(dgtest::call_states(e.log.for_call(call)).back() == DG_CALL_ACTIVE);
+    }
+    CHECK(dg_call_hangup(e.h, call, 0) == DG_OK);
+    e.ended(call);
+    REQUIRE(dg_engine_set_availability(e.h, DG_AVAILABILITY_DO_NOT_DISTURB) == DG_OK);
+    const auto outgoing = e.call("600");
+    REQUIRE(e.log.wait_call_state(outgoing, DG_CALL_ACTIVE));
+    CHECK(dg_call_hangup(e.h, outgoing, 0) == DG_OK);
+}

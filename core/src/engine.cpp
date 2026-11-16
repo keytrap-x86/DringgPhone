@@ -1051,6 +1051,7 @@ void Engine::run_commands() {
 // where ended pj::Call objects are deleted (see call_manager.hpp).
 void Engine::after_poll_slice() noexcept {
     if (calls_) calls_->reap();
+    if (accounts_) accounts_->reap_rejections();
     drain_history();
 }
 

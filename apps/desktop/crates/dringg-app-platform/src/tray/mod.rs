@@ -13,10 +13,11 @@
 //! The sink is how the UI thread learns about clicks: the UI crate passes a closure that sends into a futures channel
 //! drained by a GPUI foreground task (`cx.spawn`), the same pattern as the store subscription (`AppModel`).
 
+// Keep the pure icon/model API available when a shell supplies its own tray.
 pub mod icons;
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "native-tray", target_os = "linux"))]
 mod ksni_backend;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(all(feature = "native-tray", any(windows, target_os = "macos")))]
 mod tray_icon_backend;
 
 use dringg_app_core::domain::CallId;
@@ -128,16 +129,16 @@ impl TrayBackend for FakeTray {
 
 /// Creates the system tray icon. MUST be called on the UI (main) thread on Windows and macOS.
 pub fn create_system_tray(identity: &AppIdentity, view: &TrayView, sink: CommandSink) -> Result<Box<dyn TrayBackend>, TrayError> {
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(all(feature = "native-tray", any(windows, target_os = "macos")))]
     {
         let _ = identity;
         tray_icon_backend::create(view, sink)
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(all(feature = "native-tray", target_os = "linux"))]
     {
         ksni_backend::create(identity, view, sink)
     }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    #[cfg(not(all(feature = "native-tray", any(windows, target_os = "macos", target_os = "linux"))))]
     {
         let _ = (identity, view, sink);
         Err(TrayError::Unsupported)

@@ -18,6 +18,11 @@ node_modules/
 # Rust/Cargo build artifacts in any workspace.
 target/
 
+# Tauri frontend and browser test output.
+/apps/tauri/dist/
+/apps/tauri/test-results/
+/apps/tauri/playwright-report/
+
 # Per-project Firebase client configuration and server-only signing credentials.
 /apps/android/app/google-services*.json
 /infrastructure/push-gateway/secrets/

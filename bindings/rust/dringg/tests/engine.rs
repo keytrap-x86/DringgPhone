@@ -675,3 +675,20 @@ fn tls_off_ignores_trust_mode_and_ca_file() {
     .expect("FILE_ONLY without a CA file is ignored when TLS is off");
     engine.shutdown().unwrap();
 }
+
+#[test]
+fn global_availability_is_validated_and_survives_future_accounts() {
+    let _g = serial();
+    let (engine, _) = Engine::with_channel(&config()).unwrap();
+    for status in [Availability::Available, Availability::Busy, Availability::Away, Availability::DoNotDisturb] {
+        engine.set_availability(status).unwrap();
+    }
+    for raw in [-1, 4, 123, 99] {
+        assert_eq!(engine.set_availability(Availability::Unknown(raw)).unwrap_err().code, ErrorCode::InvalidArgument);
+    }
+    let account = engine.add_account(&unreachable_account(false)).unwrap();
+    engine.set_availability(Availability::Available).unwrap();
+    engine.remove_account(account).unwrap();
+    engine.shutdown().unwrap();
+    assert_eq!(engine.set_availability(Availability::Busy).unwrap_err().code, ErrorCode::InvalidState);
+}

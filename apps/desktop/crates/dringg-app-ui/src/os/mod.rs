@@ -103,6 +103,12 @@ impl OsBackends {
     /// The real integrations of this OS.
     pub fn system(identity: &AppIdentity, exe: PathBuf, instance: Option<InstanceServer>) -> OsBackends {
         use dringg_app_platform::{fsutil, HostOs, HOST_OS};
+        #[cfg(target_os = "linux")]
+        if let Some(data_home) = fsutil::xdg_data_home() {
+            if let Err(error) = dringg_app_platform::linux_desktop::install(identity, &exe, &data_home) {
+                eprintln!("[dringg] could not install the app launcher and icon: {error}");
+            }
+        }
         let offered = matches!(HOST_OS, HostOs::Windows | HostOs::Linux);
         let autostart: Option<Arc<dyn Autostart>> =
             offered.then(|| Arc::new(dringg_app_platform::autostart::SystemAutostart::new(identity.clone(), exe.clone(), fsutil::xdg_config_home())) as Arc<dyn Autostart>);

@@ -17,6 +17,8 @@ DRINGG_IT_SERVER=127.0.0.1 DRINGG_IT_PASSWORD_1003=<EXT1003_PASSWORD from test-a
 # the TLS tests also need the git-ignored test CA infrastructure/sip-test-server/certs/ca.crt (override: DRINGG_IT_CA_FILE)
 ```
 
+The bundle script includes `assets/icons/app-icon.icns` as the Finder and Dock icon.
+
 ## Incoming ringtone
 
 Incoming calls loop the supplied Universfield clip through `NSSound`, including while the window is focused or

@@ -172,6 +172,7 @@ pub fn open_main_window(cx: &mut App) -> Result<(AnyWindowHandle, Entity<MainWin
     let (w, h) = size::DEFAULT_WINDOW;
     let (mw, mh) = size::MIN_WINDOW;
     let options = WindowOptions {
+        app_id: Some(cx.global::<DringgApp>().identity.app_id().to_string()),
         window_bounds: Some(WindowBounds::centered(gpui_kit::size(px(w), px(h)), cx)),
         window_min_size: Some(gpui_kit::size(px(mw), px(mh))),
         titlebar: Some(TitlebarOptions { title: Some(MAIN_WINDOW_TITLE.into()), ..Default::default() }),
@@ -239,6 +240,7 @@ fn show_settings_window(pane: SettingsPane, edit: Option<Uuid>, cx: &mut App) {
         }
     }
     let options = WindowOptions {
+        app_id: Some(cx.global::<DringgApp>().identity.app_id().to_string()),
         window_bounds: Some(WindowBounds::centered(gpui_kit::size(px(460.), px(600.)), cx)),
         window_min_size: Some(gpui_kit::size(px(380.), px(420.))),
         titlebar: Some(TitlebarOptions { title: Some(t(Msg::SettingsWindowTitle).into()), ..Default::default() }),

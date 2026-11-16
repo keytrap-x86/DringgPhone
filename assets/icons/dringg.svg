@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Dringg — blue phone</title>
+  <defs>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#38A5FF"/>
+      <stop offset="0.6" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#194FD0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#blue)"/>
+  <path fill="#FFFFFF" transform="translate(209.6 209.6) scale(12.6)"
+        d="M12.8 2 H6.4 C3.97 2 2 3.97 2 6.4 C2 28.27 19.73 46 41.6 46 C44.03 46 46 44.03 46 41.6 V35.2 C46 33.27 44.57 31.64 42.66 31.39 L35.8 30.5 C34.55 30.34 33.3 30.76 32.41 31.65 L28.1 35.96 C21.36 32.48 15.52 26.64 12.04 19.9 L16.35 15.59 C17.24 14.7 17.66 13.45 17.5 12.2 L16.61 5.34 C16.36 3.43 14.73 2 12.8 2 Z"/>
+</svg>

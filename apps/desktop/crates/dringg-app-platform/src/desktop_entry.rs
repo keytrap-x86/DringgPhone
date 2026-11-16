@@ -68,24 +68,24 @@ fn one_line(s: &str) -> String {
     s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
 
-/// The handler entry. Hidden from menus (`NoDisplay=true`): it exists to open call links, not as a launcher.
+/// The launcher and call-link handler entry. Registering supported schemes here does not change their defaults.
 pub fn handler_entry(identity: &AppIdentity, exe: &str) -> String {
     let mimes: String = LinkScheme::ALL.iter().map(|s| format!("x-scheme-handler/{};", s.as_str())).collect();
     format!(
-        "[Desktop Entry]\nType=Application\nVersion=1.5\nName={}\nComment=Open sip:, sips: and tel: links in Dringg Phone\nExec={}\nIcon=call-start\nTerminal=false\nNoDisplay=true\nCategories=Network;Telephony;\nMimeType={mimes}\n{OWNER_KEY}={}\n",
+        "[Desktop Entry]\nType=Application\nVersion=1.5\nName={}\nComment=Open sip:, sips: and tel: links in Dringg Phone\nExec={}\nIcon={id}\nTerminal=false\nCategories=Network;Telephony;\nStartupWMClass={id}\nMimeType={mimes}\n{OWNER_KEY}={id}\n",
         one_line(&display_name(identity)),
         exec_value(exe, &[], "%u"),
-        identity.app_id()
+        id = identity.app_id()
     )
 }
 
 /// The autostart entry (XDG Autostart Specification).
 pub fn autostart_entry(identity: &AppIdentity, exe: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nVersion=1.5\nName={}\nComment=Start Dringg Phone in the tray when you sign in\nExec={}\nIcon=call-start\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n{OWNER_KEY}={}\n",
+        "[Desktop Entry]\nType=Application\nVersion=1.5\nName={}\nComment=Start Dringg Phone in the tray when you sign in\nExec={}\nIcon={id}\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n{OWNER_KEY}={id}\n",
         one_line(&display_name(identity)),
         exec_value(exe, &[START_IN_TRAY_FLAG], ""),
-        identity.app_id()
+        id = identity.app_id()
     )
 }
 
@@ -225,7 +225,7 @@ mod tests {
         let t = handler_entry(&dev(), "/home/u/My Apps/dringg-desktop");
         assert_eq!(
             t,
-            "[Desktop Entry]\nType=Application\nVersion=1.5\nName=Dringg Phone (org.dringg.phone.desktop.dev)\nComment=Open sip:, sips: and tel: links in Dringg Phone\nExec=\"/home/u/My Apps/dringg-desktop\" %u\nIcon=call-start\nTerminal=false\nNoDisplay=true\nCategories=Network;Telephony;\nMimeType=x-scheme-handler/sip;x-scheme-handler/sips;x-scheme-handler/tel;\nX-Dringg-AppId=org.dringg.phone.desktop.dev\n"
+            "[Desktop Entry]\nType=Application\nVersion=1.5\nName=Dringg Phone (org.dringg.phone.desktop.dev)\nComment=Open sip:, sips: and tel: links in Dringg Phone\nExec=\"/home/u/My Apps/dringg-desktop\" %u\nIcon=org.dringg.phone.desktop.dev\nTerminal=false\nCategories=Network;Telephony;\nStartupWMClass=org.dringg.phone.desktop.dev\nMimeType=x-scheme-handler/sip;x-scheme-handler/sips;x-scheme-handler/tel;\nX-Dringg-AppId=org.dringg.phone.desktop.dev\n"
         );
         assert_eq!(desktop_file_name(&dev()), "org.dringg.phone.desktop.dev.desktop");
         assert_eq!(desktop_file_name(&AppIdentity::production()), "org.dringg.phone.desktop.desktop");
@@ -237,7 +237,7 @@ mod tests {
         let t = autostart_entry(&AppIdentity::production(), "/usr/bin/dringg-desktop");
         assert_eq!(
             t,
-            "[Desktop Entry]\nType=Application\nVersion=1.5\nName=Dringg Phone\nComment=Start Dringg Phone in the tray when you sign in\nExec=/usr/bin/dringg-desktop --start-in-tray\nIcon=call-start\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\nX-Dringg-AppId=org.dringg.phone.desktop\n"
+            "[Desktop Entry]\nType=Application\nVersion=1.5\nName=Dringg Phone\nComment=Start Dringg Phone in the tray when you sign in\nExec=/usr/bin/dringg-desktop --start-in-tray\nIcon=org.dringg.phone.desktop\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\nX-Dringg-AppId=org.dringg.phone.desktop\n"
         );
         assert!(autostart_active(&t));
         assert!(!autostart_active(&format!("{t}Hidden=true\n")));

@@ -4,6 +4,13 @@ Kotlin + Jetpack Compose (Material 3 components, Dringg theme from the design to
 target/compile SDK 37. Package `org.dringg.phone`; debug builds `org.dringg.phone.dev` (own data, own Keystore alias).
 No DI framework, no analytics or telemetry of any kind, no third-party libraries beyond AndroidX/Kotlin.
 
+## Launcher icon
+
+The adaptive launcher icon uses the shared white Dringg handset on a blue gradient. Its native vector layers stay
+sharp at every density; the 44 dp handset fits within the centered 66 dp safe zone on the 108 dp canvas. Android
+supplies the launcher mask, and the foreground also supplies Android 13+ themed monochrome icons. Both debug and
+release packages use the same artwork. The shared vector source is `assets/icons/dringg.svg` at the repository root.
+
 ## Structure
 | Module | Path | What |
 |---|---|---|

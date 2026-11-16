@@ -44,6 +44,7 @@ BIN_DIR="$(dirname "$BIN")"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/DringgPhone"
+cp "$ROOT/assets/icons/app-icon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 # Resource bundles of the SwiftPM targets (DringgPhone_DringgPhoneUI.bundle, DringgAppShared_DringgAppCore.bundle, ...): the
 # compiled String Catalogs, <lang>.lproj/Localizable.strings(dict). SwiftPM's generated `Bundle.module` looks for them in
@@ -75,6 +76,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>DringgPhone</string>
   <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleIconFile</key><string>AppIcon.icns</string>
   <key>CFBundleName</key><string>Dringg Phone</string>
   <key>CFBundleDisplayName</key><string>Dringg Phone</string>
   <key>CFBundlePackageType</key><string>APPL</string>

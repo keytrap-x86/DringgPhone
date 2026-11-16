@@ -54,6 +54,11 @@ everything with an effect outside the process: no tray icon, notifications, sing
 audio sources; Settings ▸ General says so. **Development runs on the owner's Mac must use it** (otherwise a tray icon
 appears in the menu bar).
 
+**App icon.** The Windows executable embeds the shared icon from `assets/icons/`. On Linux, a normal launch
+installs the icon and launcher in the current user's XDG data directory. Both windows use the app identity as
+their Wayland app id / X11 WM_CLASS, matching the launcher and icon names so the desktop can show the app icon.
+This does not change the default call-link handlers. `--no-os-integration` skips the Linux installation.
+
 **Cross type-check** (no SDK needed; installs only the rustup targets):
 
 ```sh

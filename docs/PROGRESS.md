@@ -3,6 +3,16 @@
 Updated 2026-11-16. This is the resumption checkpoint. Feature detail is in [`FEATURE_PARITY.md`](FEATURE_PARITY.md); release gates and ownership are in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md). The final executed checks and platform boundaries are recorded in [`TEST_REPORT.md`](TEST_REPORT.md).
 
 
+## Android release artifact (2026-11-16)
+
+The signed production APK is built at `build/releases/DringgPhone-0.1.0-arm64-v8a-release.apk` with
+native SIP, Firebase hosted calling and normal audio. Version 0.1.0/code 1; 14,118,044 bytes;
+SHA256 `ca1aa4d35eaece5ffbdee9a4b8989df40cf16690fcbcbb6897b5be0694ee39c0`.
+App ABI filtering now matches the binding's `dringg.abis` setting, preventing dependency libraries from
+advertising unsupported architectures. Release/R8 assembly, signature verification and 16 KB ZIP/native
+alignment passed. Lint has zero errors and one ARM64-only ChromeOS ABI warning. No installation,
+publication or new runtime call evidence; exact checks are in `TEST_REPORT.md`.
+
 ## Compact window requirement (2026-11-16)
 
 The user requested the same small footprint as GPUI. Tauri now defaults to380×680, minimum320×480, centered; the old1120×760 default is removed. At narrow widths the sidebar is replaced by five-item bottom navigation, the dialer has no aside/card framing, and settings/editors/lists reflow with vertical scrolling. Wide layout is available only when the user explicitly enlarges the window. The optimized bundle is about24MiB (current GPUI executable33.22MiB). Compact browser coverage includes both sizes and both themes; final signed native package verification passed:actual380×680 logical window, real engine ready/TLS and all bottom navigation visible.

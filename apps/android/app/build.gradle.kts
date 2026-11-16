@@ -15,6 +15,9 @@ val demoMode: Boolean = providers.gradleProperty("dringg.demo").map { it.trim() 
 val nullAudio: Boolean = providers.gradleProperty("dringg.nullAudio").map { it.trim() == "true" }.getOrElse(false)
 // FCM is an explicit build option; ordinary builds contain no Google runtime dependency.
 val fcmEnabled = providers.gradleProperty("dringg.fcm").map { it.trim() == "true" }.getOrElse(false)
+// Match the binding's native ABIs so dependency libraries cannot advertise unsupported architectures.
+val dringgAbis = (providers.gradleProperty("dringg.abis").orNull ?: "arm64-v8a")
+    .split(',').map { it.trim() }.filter { it.isNotEmpty() }
 val pushGatewayDomain = providers.gradleProperty("dringg.pushGatewayDomain").orElse(if (fcmEnabled) "phone.dringg.com:5061" else "").get()
 val pushGatewayApiUrl = providers.gradleProperty("dringg.pushGatewayUrl").orElse(if (fcmEnabled) "https://phone.dringg.com" else "").get()
 require(pushGatewayApiUrl.isEmpty() || pushGatewayApiUrl.matches(Regex("https://[A-Za-z0-9.-]+(:[0-9]{1,5})?"))) {
@@ -66,6 +69,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        ndk { abiFilters += dringgAbis }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "FCM_ENABLED", fcmEnabled.toString())
         buildConfigField("String", "PUSH_GATEWAY_SIP_DOMAIN", "\"$pushGatewayDomain\"")

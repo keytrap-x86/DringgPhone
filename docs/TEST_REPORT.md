@@ -2,6 +2,27 @@
 
 Date:2026-11-16. Host:macOS arm64. The application is implemented and builds as an optimized native app. Full feature parity and untested operating systems are not declared verified.
 
+## Android release APK (2026-11-16)
+
+Built the owner's signed production APK with `pnpm build:core:android arm64-v8a`, then
+`pnpm release:android -Pdringg.fcm=true -Pdringg.demo=false -Pdringg.nullAudio=false`.
+The app now mirrors the binding's `dringg.abis` filter so transitive AndroidX libraries cannot advertise
+architectures without a SIP engine. The final APK contains only ARM64 libraries.
+
+- Artifact: `build/releases/DringgPhone-0.1.0-arm64-v8a-release.apk`, 14,118,044 bytes; package
+  `org.dringg.phone`, version 0.1.0/code 1, min SDK 26, target SDK 37.
+- SHA256: `ca1aa4d35eaece5ffbdee9a4b8989df40cf16690fcbcbb6897b5be0694ee39c0`.
+- Release assembly, R8/resource shrinking and lint passed. Lint has zero errors and one
+  `ChromeOsAbiSupport` warning because this ARM64 build does not include x86_64.
+- `apksigner verify --verbose` passed with APK Signature Scheme v2; `zipalign -c -P 16 4` passed.
+  All four packaged native libraries have 16 KB LOAD alignment, and the SIP core exactly matches the rebuilt core.
+- Artifact inspection confirms the production ID, FCM messaging service, incoming call Activity and bundled ringtone.
+  Generated release flags confirm native/FCM enabled and debug/demo/null audio disabled.
+
+The existing owner key was used; no credentials were printed. This build was not installed or published,
+and does not add runtime call, audible ringing or physical-device evidence. Machine-readable build evidence is
+`build/releases/DringgPhone-0.1.0-arm64-v8a-release.json`; generated artifacts remain ignored.
+
 ## Executed checks
 
 | Check | Result | Scope and limits |

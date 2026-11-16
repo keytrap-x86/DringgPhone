@@ -1,0 +1,9 @@
+# Add this independent site block to the existing host Caddy configuration after DNS is ready.
+# The DNS record must be DNS-only: the same name also serves SIP TLS on port5061.
+phone.dringg.com {
+    reverse_proxy 127.0.0.1:8091 {
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Real-IP {remote_host}
+    }
+    # No access log: invitation/bearer values belong only in authenticated request bodies/headers.
+}

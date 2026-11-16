@@ -422,9 +422,15 @@ class Store(internal val cfg: StoreConfig) {
     fun answer(id: CallId): IntentResult<Unit> {
         if (!answering.add(id)) return IntentResult.Ok(Unit)
         try {
+            val previouslyHandled = state.calls[id]?.userHandled ?: false
             update { it.userHandled(id) }
             val stillRinging = state.calls[id]?.let { it.state == CallState.Incoming } ?: true
-            return if (stillRinging) perform(Action.Answer) { it.answer(id) } else IntentResult.Ok(Unit)
+            val result = if (stillRinging) perform(Action.Answer) { it.answer(id) } else IntentResult.Ok(Unit)
+            if (result is IntentResult.Err) update { current ->
+                val call = current.calls[id]
+                if (call?.state == CallState.Incoming) current.copy(calls = current.calls + (id to call.copy(userHandled = previouslyHandled))) else current
+            }
+            return result
         } finally {
             answering.remove(id)
         }

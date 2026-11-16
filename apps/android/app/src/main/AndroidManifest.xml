@@ -12,10 +12,13 @@
     <!-- Requested at runtime only when the user first places or answers a call (rationale shown first). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <!-- Android 13+: requested at runtime only when a feature that notifies is first used (none in this slice). -->
+    <!-- Requested only when the user opts into receiving background calls. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <!-- No foreground service, no Telecom (core-telecom) and no full-screen intent yet: see apps/android/README.md. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:name=".DringgApplication"
@@ -30,6 +33,22 @@
         android:enableOnBackInvokedCallback="true"
         tools:targetApi="33"
         android:theme="@style/Theme.Dringg">
+        <service
+            android:name=".telecom.BackgroundCallingService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse|microphone">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled persistent SIP registration to receive incoming calls from SIP providers without push support. Keeps SIP signaling reachable while waiting for calls. Microphone foreground capability is added only after an explicit visible Answer action with microphone permission." />
+        </service>
+        <receiver android:name=".telecom.IncomingCallActionReceiver" android:exported="false" />
+        <activity
+            android:name=".telecom.IncomingCallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

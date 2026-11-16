@@ -3,6 +3,15 @@ package org.dringg.phone.ui.screens
 import androidx.compose.ui.res.stringResource
 import org.dringg.phone.R
 import android.content.Intent
+import android.content.ActivityNotFoundException
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,6 +65,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.dringg.app.core.design.Colors
@@ -81,6 +93,9 @@ import org.dringg.phone.ui.components.SectionTitle
 import org.dringg.phone.ui.components.StatePill
 import org.dringg.phone.ui.theme.DringgIcons
 import org.dringg.phone.ui.theme.color
+import org.dringg.phone.telecom.BackgroundCalling
+import org.dringg.phone.telecom.IncomingCallAccess
+import org.dringg.phone.push.HostedGatewayController
 
 class SettingsActions(
     val addAccount: () -> Unit,
@@ -101,8 +116,20 @@ fun SettingsScreen(
     appVersion: String,
     actions: SettingsActions,
     modifier: Modifier = Modifier,
+    hostedGateway: HostedGatewayController? = null,
 ) {
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = MobileSize.GUTTER.dp)) {
+    LifecycleStartEffect(hostedGateway) {
+        val stop = hostedGateway?.observeStatusWhileVisible()
+        onStopOrDispose { stop?.invoke() }
+    }
+    val hostedState = hostedGateway?.state?.collectAsStateWithLifecycle()?.value
+    var confirmHostedOff by remember { mutableStateOf<Uuid?>(null) }
+    confirmHostedOff?.let { id -> HostedOfflineDialog(
+        enabled = state.liveCalls.isEmpty() && hostedState?.busy != true,
+        onDismiss = { confirmHostedOff = null },
+        onConfirm = { confirmHostedOff = null; actions.setEnabled(id, false) },
+    ) }
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = MobileSize.GUTTER.dp).testTag("settingsPage")) {
         Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
 
         SectionTitle(stringResource(R.string.settings_accounts))
@@ -112,7 +139,7 @@ fun SettingsScreen(
             for (s in statuses) {
                 val useAccountDescription = stringResource(R.string.settings_a11y_use_account, s.title)
                 Surface(shape = RoundedCornerShape(20.dp), color = Colors.SURFACE.color(), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
+                    Column(Modifier.padding(16.dp).testTag("settingsAccount_${s.profile}")) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -125,16 +152,22 @@ fun SettingsScreen(
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(s.title, style = MaterialTheme.typography.titleMedium)
-                                    StatePill(s.pill, Modifier.padding(top = 4.dp))
+                                    if (hostedState != null && s.profile in hostedState.routed) HostedAccountConnectionStatus(s.profile, hostedState, state)
+                                    else StatePill(s.pill, Modifier.padding(top = 4.dp))
                                 }
                             }
                             Switch(
-                                checked = s.enabled,
-                                onCheckedChange = { actions.setEnabled(s.profile, it) },
-                                modifier = Modifier.semantics { contentDescription = useAccountDescription },
+                                checked = if (hostedState != null && s.profile in hostedState.routed) hostedState.desiredEnabled[s.profile] == true else s.enabled,
+                                enabled = hostedState == null || s.profile !in hostedState.setupPending &&
+                                    (s.profile !in hostedState.routed || !hostedState.busy && state.liveCalls.isEmpty()),
+                                onCheckedChange = { enabled ->
+                                    if (!enabled && hostedState != null && s.profile in hostedState.routed) confirmHostedOff = s.profile
+                                    else actions.setEnabled(s.profile, enabled)
+                                },
+                                modifier = Modifier.testTag("accountAvailability_${s.profile}").semantics { contentDescription = useAccountDescription },
                             )
                         }
-                        s.notice?.let {
+                        s.notice?.takeIf { hostedState == null || s.profile !in hostedState.routed }?.let {
                             RegistrationNoticeRow(it, { actions.editAccount(s.profile) }, { actions.retry(s.profile) }, Modifier.fillMaxWidth().padding(top = 8.dp))
                         }
                     }
@@ -145,6 +178,11 @@ fun SettingsScreen(
             stringResource(R.string.action_add_account), actions.addAccount, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),
             Modifier.padding(top = 12.dp).testTag("addAccount"), DringgIcons.Add, minHeight = MobileSize.TOUCH_TARGET.toInt(),
         )
+
+        SectionTitle(stringResource(R.string.settings_calling))
+        hostedGateway?.let { HostedPushSettings(it, state, actions.openMicrophoneSettings) }
+        Spacer(Modifier.size(8.dp))
+        BackgroundCallingSettings(microphoneGranted, actions.openMicrophoneSettings)
 
         SectionTitle(stringResource(R.string.settings_appearance))
         SegmentedChoice(
@@ -159,37 +197,114 @@ fun SettingsScreen(
             actions.setAppearance, stringResource(R.string.settings_appearance),
         )
 
-        SectionTitle(stringResource(R.string.settings_audio))
-        Text(
-            stringResource(if (microphoneGranted) R.string.settings_mic_allowed else R.string.settings_mic_denied),
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        if (!microphoneGranted) TextButton(onClick = actions.openMicrophoneSettings) { Text(stringResource(R.string.action_open_system_settings)) }
-        Text(
-            stringResource(R.string.settings_audio_note),
-            style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color(), modifier = Modifier.padding(top = 4.dp),
-        )
-
-        SectionTitle(stringResource(R.string.settings_about))
-        Text(stringResource(R.string.settings_version, appVersion), style = MaterialTheme.typography.bodyLarge)
-        Text(stringResource(R.string.settings_free_software), style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color())
-        Text(
-            stringResource(R.string.settings_incoming_note),
-            style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color(), modifier = Modifier.padding(top = 8.dp),
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = MobileSize.ROW.dp)
-                .clickable(onClickLabel = stringResource(R.string.settings_diagnostics_hint), onClick = actions.openDiagnostics)
-                .testTag("diagnostics"),
-        ) {
-            Icon(DringgIcons.Info, null, tint = Colors.ACCENT.color())
-            Spacer(Modifier.width(12.dp))
-            Text(stringResource(R.string.settings_diagnostics), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Spacer(Modifier.size(20.dp))
+        SettingsDisclosure(stringResource(R.string.settings_about), Modifier.testTag("settingsAbout"), icon = DringgIcons.Info) {
+            Text(stringResource(R.string.settings_version, appVersion), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.settings_free_software), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            SettingsActionRow(stringResource(R.string.settings_diagnostics), actions.openDiagnostics, Modifier.testTag("diagnostics"))
         }
         Spacer(Modifier.size(24.dp))
+    }
+}
+
+/** The opt-in belongs to the Android process, independent of the activity ViewModel and SIP accounts. */
+@Composable
+private fun BackgroundCallingSettings(microphoneGranted: Boolean, openAppSettings: () -> Unit) {
+    val context = LocalContext.current
+    var enabled by remember(context) { mutableStateOf(BackgroundCalling.isEnabled(context)) }
+    var notificationsBlocked by remember(context) { mutableStateOf(false) }
+    var startFailed by remember(context) { mutableStateOf(false) }
+    var fullScreenAllowed by remember(context) { mutableStateOf(IncomingCallAccess.canUseFullScreen(context)) }
+
+    fun change(value: Boolean) {
+        val success = BackgroundCalling.setEnabled(context, value)
+        enabled = BackgroundCalling.isEnabled(context)
+        startFailed = value && !success
+        notificationsBlocked = !BackgroundCalling.notificationsAllowed(context)
+    }
+
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            change(true)
+        } else {
+            // Never keep an enabled preference when the user could not see incoming-call notifications.
+            change(false)
+            notificationsBlocked = true
+        }
+    }
+
+    LifecycleResumeEffect(context) {
+        enabled = BackgroundCalling.isEnabled(context)
+        notificationsBlocked = !BackgroundCalling.notificationsAllowed(context)
+        fullScreenAllowed = IncomingCallAccess.canUseFullScreen(context)
+        onPauseOrDispose { }
+    }
+
+    SettingsDisclosure(
+        title = stringResource(R.string.settings_call_permissions),
+        modifier = Modifier.testTag("settingsCallPermissions"),
+        summary = stringResource(if (microphoneGranted && fullScreenAllowed && !notificationsBlocked)
+            R.string.settings_permissions_ready else R.string.settings_permissions_needed),
+        icon = DringgIcons.Lock,
+    ) {
+        val label = stringResource(R.string.settings_keep_connected)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().heightIn(min = MobileSize.ROW.dp),
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Switch(
+                checked = enabled,
+                onCheckedChange = { value ->
+                    startFailed = false
+                    when {
+                        !value -> change(false)
+                        Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
+                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        !BackgroundCalling.notificationsAllowed(context) -> notificationsBlocked = true
+                        else -> change(true)
+                    }
+                },
+                modifier = Modifier.testTag("backgroundCalling").semantics { contentDescription = label },
+            )
+        }
+        SettingsActionRow(
+            stringResource(R.string.settings_microphone), openAppSettings,
+            value = stringResource(if (microphoneGranted) R.string.settings_allowed else R.string.settings_not_allowed),
+            icon = DringgIcons.Mic,
+        )
+        if (notificationsBlocked) {
+            NoticeRow(stringResource(R.string.settings_background_notifications_required), isError = true, modifier = Modifier.padding(top = 8.dp))
+            TextButton(onClick = openAppSettings) { Text(stringResource(R.string.action_open_system_settings)) }
+        }
+        if (startFailed) NoticeRow(stringResource(R.string.settings_background_start_failed), isError = true, modifier = Modifier.padding(top = 8.dp))
+
+        if (Build.VERSION.SDK_INT >= 34) {
+            SettingsActionRow(
+                title = stringResource(R.string.incoming_full_screen_title),
+                value = stringResource(if (fullScreenAllowed) R.string.settings_allowed else R.string.settings_not_allowed),
+                onClick = {
+                    try {
+                        context.startActivity(IncomingCallAccess.settingsIntent(context))
+                    } catch (_: ActivityNotFoundException) {
+                        openAppSettings()
+                    }
+                },
+                modifier = Modifier.testTag("fullScreenCallSettings"),
+                icon = DringgIcons.Phone,
+            )
+        }
+        SettingsActionRow(stringResource(R.string.settings_battery), onClick = {
+            try {
+                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: ActivityNotFoundException) {
+                openAppSettings()
+            }
+        })
+        SettingsDisclosure(stringResource(R.string.settings_calling_help), Modifier.testTag("settingsCallingHelp")) {
+            Text(stringResource(R.string.settings_background_calls_note), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.incoming_full_screen_note), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
+        }
     }
 }
 
@@ -430,8 +545,8 @@ fun DiagnosticsScreen(levelThisLaunch: DiagnosticsLogLevel, nextLevel: Diagnosti
             style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color(), modifier = Modifier.padding(top = 4.dp),
         )
         actions.simulateIncoming?.let { sim ->
-            SectionTitle("Demo mode")
-            OutlinedButton(onClick = sim, modifier = Modifier.testTag("simulateIncoming")) { Text("Simulate incoming call") }
+            SectionTitle(stringResource(R.string.settings_demo_mode))
+            OutlinedButton(onClick = sim, modifier = Modifier.testTag("simulateIncoming")) { Text(stringResource(R.string.settings_simulate_call)) }
         }
         SectionTitle(stringResource(R.string.diag_report))
         Surface(shape = RoundedCornerShape(10.dp), color = Colors.SURFACE_SUNKEN.color(), modifier = Modifier.fillMaxWidth()) {

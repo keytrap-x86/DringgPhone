@@ -37,7 +37,11 @@ class PresenceTest {
 
     @Test fun eventCallbackSignatureMatchesJniDescriptor() {
         val parameters = NativeEventSink::class.java.declaredMethods.single { it.name == "onEvent" }.parameterTypes.toList()
-        assertEquals(List(10) { Int::class.javaPrimitiveType } + List(3) { ByteArray::class.java } + List(4) { Int::class.javaPrimitiveType }, parameters)
+        assertEquals(
+            List(10) { Int::class.javaPrimitiveType } + List(3) { ByteArray::class.java } +
+                List(4) { Int::class.javaPrimitiveType } + ByteArray::class.java,
+            parameters,
+        )
         assertEquals(64, MAX_PRESENCE_SUBSCRIPTIONS)
     }
 }

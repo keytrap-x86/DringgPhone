@@ -3,6 +3,11 @@
 
 #include <cstring>
 #include <memory>
+#ifndef NDEBUG
+#include <array>
+#include <atomic>
+#include <chrono>
+#endif
 
 namespace dgjni {
 
@@ -20,6 +25,33 @@ T field_or(const dg_event* e, size_t offset, T fallback) {
 
 #define DGJNI_EVENT_FIELD(e, name, fallback) \
     field_or<decltype(dg_event::name)>((e), offsetof(dg_event, name), (fallback))
+
+#ifndef NDEBUG
+// One engine event thread writes fixed atomic slots. A debug IO reader gets a best-effort bounded snapshot.
+// No allocation, file/network IO, JNI call, string, pointer or credential enters the event-thread recording path.
+constexpr std::size_t kDebugRows = 128;
+constexpr std::size_t kDebugColumns = 8;
+struct DebugNumericRow {
+    std::atomic<std::uint64_t> committed{0};
+    std::array<std::atomic<std::int64_t>, kDebugColumns - 1> values{};
+};
+std::array<DebugNumericRow, kDebugRows> g_debug_rows{};
+std::atomic<std::uint64_t> g_debug_sequence{0};
+static_assert(std::atomic<std::int64_t>::is_always_lock_free, "Debug evidence must never lock the event thread");
+
+void record_debug_event(jint type, jint account, jint call, jint call_state, jint direction, jint reg) noexcept {
+    const std::uint64_t sequence = g_debug_sequence.fetch_add(1, std::memory_order_relaxed) + 1;
+    DebugNumericRow& row = g_debug_rows[(sequence - 1) % kDebugRows];
+    row.committed.store(0, std::memory_order_release);
+    const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    const std::int64_t values[kDebugColumns - 1] = {now, type, account, call, call_state, direction, reg};
+    for (std::size_t i = 0; i < kDebugColumns - 1; ++i) row.values[i].store(values[i], std::memory_order_relaxed);
+    row.committed.store(sequence, std::memory_order_release);
+}
+#else
+void record_debug_event(jint, jint, jint, jint, jint, jint) noexcept {}
+#endif
 
 void deliver_log(JNIEnv* env, EngineContext* ctx, int level, const std::string& message) {
     if (env->PushLocalFrame(4) != JNI_OK) {
@@ -54,18 +86,23 @@ void DG_CALL on_event(const dg_event* e, void* user_data) {
     auto* ctx = static_cast<EngineContext*>(user_data);
     if (e == nullptr || ctx == nullptr || ctx->event_sink == nullptr) return;
     try {
-        JNIEnv* env = attached_env("dringg-events");
-        if (env == nullptr) return;
-        if (env->PushLocalFrame(8) != JNI_OK) {
-            env->ExceptionClear();
-            return;
-        }
         const jint type = static_cast<jint>(DGJNI_EVENT_FIELD(e, type, static_cast<dg_event_type>(0)));
         const jint account = DGJNI_EVENT_FIELD(e, account_id, 0);
         const jint call = DGJNI_EVENT_FIELD(e, call_id, 0);
         const jint reg = static_cast<jint>(DGJNI_EVENT_FIELD(e, reg_state, static_cast<dg_reg_state>(0)));
         const jint call_state = static_cast<jint>(DGJNI_EVENT_FIELD(e, call_state, static_cast<dg_call_state>(0)));
         const jint direction = static_cast<jint>(DGJNI_EVENT_FIELD(e, direction, static_cast<dg_call_direction>(0)));
+        record_debug_event(type, account, call, call_state, direction, reg);
+        JNIEnv* env = attached_env("dringg-events");
+        if (env == nullptr) {
+            record_debug_event(-3, account, call, call_state, direction, reg);
+            return;
+        }
+        if (env->PushLocalFrame(8) != JNI_OK) {
+            record_debug_event(-2, account, call, call_state, direction, reg);
+            env->ExceptionClear();
+            return;
+        }
         const jint media = static_cast<jint>(DGJNI_EVENT_FIELD(e, media_state, static_cast<dg_media_state>(0)));
         const jint sip = DGJNI_EVENT_FIELD(e, sip_status, 0);
         const jint srtp = DGJNI_EVENT_FIELD(e, srtp_active, 0);
@@ -77,14 +114,19 @@ void DG_CALL on_event(const dg_event* e, void* user_data) {
         const jint audio = DGJNI_EVENT_FIELD(e, audio_state, 0);       // appended field: 0 for an older core
         const jint presence_id = DGJNI_EVENT_FIELD(e, presence_id, 0);
         const jint presence_state = DGJNI_EVENT_FIELD(e, presence_state, 0);
+        const char* push_token = DGJNI_EVENT_FIELD(e, push_token, static_cast<const char*>(nullptr));
 
         // Copied now: the pointers are valid only during this callback.
         jbyteArray j_uri = to_bytes(env, uri);
         jbyteArray j_reason = to_bytes(env, reason);
         jbyteArray j_codec = to_bytes(env, codec);
+        jbyteArray j_push_token = to_bytes(env, push_token);
         env->CallVoidMethod(ctx->event_sink, ctx->on_event, type, account, call, reg, call_state, direction, media, sip,
-                            srtp, dtmf, j_uri, j_reason, j_codec, transfer, audio, presence_id, presence_state);
-        if (env->ExceptionCheck()) env->ExceptionClear();
+                            srtp, dtmf, j_uri, j_reason, j_codec, transfer, audio, presence_id, presence_state, j_push_token);
+        if (env->ExceptionCheck()) {
+            record_debug_event(-1, account, call, call_state, direction, reg);
+            env->ExceptionClear();
+        }
         env->PopLocalFrame(nullptr);
     } catch (...) {
         // Never let a C++ exception reach the core's event thread.
@@ -119,6 +161,30 @@ using namespace dgjni;
 
 extern "C" {
 
+JNIEXPORT jlongArray JNICALL Java_org_dringg_binding_JniBridge_nDebugCallEvents(JNIEnv* env, jclass) {
+#ifndef NDEBUG
+    std::array<jlong, dgjni::kDebugRows * dgjni::kDebugColumns> snapshot{};
+    std::size_t count = 0;
+    const std::uint64_t last = dgjni::g_debug_sequence.load(std::memory_order_acquire);
+    const std::uint64_t first = last >= dgjni::kDebugRows ? last - dgjni::kDebugRows + 1 : 1;
+    for (std::uint64_t sequence = first; sequence <= last; ++sequence) {
+        const dgjni::DebugNumericRow& row = dgjni::g_debug_rows[(sequence - 1) % dgjni::kDebugRows];
+        if (row.committed.load(std::memory_order_acquire) != sequence) continue;
+        std::array<jlong, dgjni::kDebugColumns> values{};
+        values[0] = static_cast<jlong>(sequence);
+        for (std::size_t i = 1; i < dgjni::kDebugColumns; ++i)
+            values[i] = static_cast<jlong>(row.values[i - 1].load(std::memory_order_relaxed));
+        if (row.committed.load(std::memory_order_acquire) != sequence) continue;
+        for (jlong value : values) snapshot[count++] = value;
+    }
+    jlongArray out = env->NewLongArray(static_cast<jsize>(count));
+    if (out != nullptr && count != 0) env->SetLongArrayRegion(out, 0, static_cast<jsize>(count), snapshot.data());
+    return out;
+#else
+    return env->NewLongArray(0);
+#endif
+}
+
 DGJNI_FN(nAbiVersion)(JNIEnv*, jclass) { return static_cast<jint>(dg_abi_version()); }
 
 JNIEXPORT jbyteArray JNICALL Java_org_dringg_binding_JniBridge_nVersionString(JNIEnv* env, jclass) {
@@ -146,7 +212,7 @@ DGJNI_FN(nEngineCreate)(JNIEnv* env, jclass, jbyteArray user_agent, jint log_lev
 
         auto ctx = std::make_unique<EngineContext>();
         jclass event_class = env->GetObjectClass(event_sink);
-        ctx->on_event = env->GetMethodID(event_class, "onEvent", "(IIIIIIIIII[B[B[BIIII)V");
+        ctx->on_event = env->GetMethodID(event_class, "onEvent", "(IIIIIIIIII[B[B[BIIII[B)V");
         env->DeleteLocalRef(event_class);
         if (ctx->on_event == nullptr) {
             env->ExceptionClear();

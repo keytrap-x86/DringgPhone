@@ -23,7 +23,14 @@ sealed interface Event {
         val remoteUri: String,
         val sipStatus: Int,
         val reason: String,
-    ) : Event
+        /** Gateway call UUID from X-Dringg-Call-Token, or null for an ordinary INVITE/an older core. */
+        val pushToken: String? = null,
+    ) : Event {
+        override fun toString(): String =
+            "CallStateChanged(call=$call, account=$account, state=$state, direction=$direction, " +
+                "remoteUri=$remoteUri, sipStatus=$sipStatus, reason=$reason, " +
+                "pushToken=${if (pushToken == null) "<none>" else "<redacted>"})"
+    }
 
     data class CallMedia(
         val call: CallId,
@@ -82,6 +89,7 @@ internal class RawEvent(
     val audioState: Int,
     val presenceId: Int = 0,
     val presenceState: Int = 0,
+    val pushToken: ByteArray? = null,
 )
 
 internal fun utf8(bytes: ByteArray?): String = bytes?.let { String(it, Charsets.UTF_8) } ?: ""
@@ -94,7 +102,7 @@ internal fun decodeEvent(r: RawEvent): Event {
         1 -> Event.Registration(account, RegistrationState.fromRaw(r.regState), r.sipStatus, reason)
         2 -> Event.CallStateChanged(
             call, account, CallState.fromRaw(r.callState), CallDirection.fromRaw(r.direction),
-            utf8(r.remoteUri), r.sipStatus, reason,
+            utf8(r.remoteUri), r.sipStatus, reason, r.pushToken?.let { utf8(it).ifEmpty { null } },
         )
         3 -> Event.CallMedia(call, MediaState.fromRaw(r.mediaState), r.srtpActive != 0, utf8(r.codec))
         4 -> Event.Dtmf(call, (r.dtmfDigit and 0xFF).toChar())

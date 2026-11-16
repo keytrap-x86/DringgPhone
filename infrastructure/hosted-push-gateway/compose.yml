@@ -1,0 +1,55 @@
+# Separate from every existing Dringg deployment. Production prerequisites are in DEPLOYMENT.md.
+services:
+  gateway:
+    build: .
+    image: dringgphone-hosted-gateway:local
+    # The host systemd unit installs/verifies scoped firewall rules BEFORE Compose starts this container.
+    # Docker must not independently auto-start it earlier during a reboot.
+    restart: 'no'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 96
+    mem_limit: 384m
+    cpus: 0.75
+    # Host/LAN resolvers are intentionally unreachable under the private-egress policy.
+    dns:
+      - 1.1.1.1
+      - 1.0.0.1
+    environment:
+      DG_GATEWAY_DATABASE: /var/lib/dringg/registry.sqlite
+      DG_GATEWAY_KEY_FILE: /run/secrets/gateway.key
+      DG_FCM_SERVICE_ACCOUNT_FILE: /run/secrets/fcm-service-account.json
+      DG_FIREBASE_PROJECT_ID: dringgphone
+      DG_GATEWAY_SIP_HOST: phone.dringg.com
+      DG_GATEWAY_PUBLIC_ADDRESS: ${DG_GATEWAY_PUBLIC_ADDRESS:?Set the server public IPv4 address}
+      DG_GATEWAY_LOCAL_NET: ${DG_GATEWAY_LOCAL_NET:-172.31.84.0/24}
+      DG_GATEWAY_API_BIND: 127.0.0.1
+      DG_GATEWAY_API_PORT: '8080'
+      DG_GATEWAY_TRUST_PROXY: '1'
+      DG_TLS_CERT_FILE: /run/secrets/fullchain.pem
+      DG_TLS_KEY_FILE: /run/secrets/privkey.pem
+    volumes:
+      - registry:/var/lib/dringg
+      - ./secrets:/run/secrets:ro
+    tmpfs:
+      - /run/dringg:rw,nosuid,nodev,noexec,size=16m,mode=0700,uid=100,gid=100
+      - /tmp:rw,nosuid,nodev,noexec,size=8m,mode=1777
+    ports:
+      - '127.0.0.1:8091:8081/tcp'
+      - '0.0.0.0:5061:5061/tcp'
+      - '0.0.0.0:5080:5080/udp'
+      - '0.0.0.0:5080:5080/tcp'
+      - '0.0.0.0:5081:5081/tcp'
+      - '0.0.0.0:20000-20031:20000-20031/udp'
+    networks:
+      gateway:
+        ipv4_address: ${DG_GATEWAY_DOCKER_ADDRESS:-172.31.84.2}
+volumes:
+  registry:
+networks:
+  gateway:
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: ${DG_GATEWAY_LOCAL_NET:-172.31.84.0/24}

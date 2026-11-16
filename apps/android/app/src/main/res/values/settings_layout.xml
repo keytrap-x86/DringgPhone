@@ -1,0 +1,19 @@
+<resources>
+    <string name="settings_calling">Calling</string>
+    <string name="settings_call_permissions">Call permissions</string>
+    <string name="settings_permissions_ready">Ready</string>
+    <string name="settings_permissions_needed">Needs attention</string>
+    <string name="settings_keep_connected">Keep the app connected</string>
+    <string name="settings_microphone">Microphone</string>
+    <string name="settings_allowed">Allowed</string>
+    <string name="settings_not_allowed">Not allowed</string>
+    <string name="settings_battery">Battery settings</string>
+    <string name="settings_calling_help">How background calls work</string>
+    <string name="settings_hosted_help">About hosted calling</string>
+    <string name="settings_hosted_details">Connection details</string>
+    <string name="settings_hosted_summary">Receive calls with the app closed</string>
+    <string name="settings_details_expanded">Expanded</string>
+    <string name="settings_details_collapsed">Collapsed</string>
+    <string name="settings_demo_mode">Demo mode</string>
+    <string name="settings_simulate_call">Simulate incoming call</string>
+</resources>

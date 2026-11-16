@@ -33,6 +33,14 @@ Every failure is a `DringgException` with the raw `status` (`code` gives the typ
 thread-local `dg_last_error_message()` as message. Calls block until the core's engine thread ran them: never call them
 on the UI thread (the app uses a serial intent queue).
 
+`AccountConfiguration` optionally accepts `pushProvider`, `pushParam` and `pushPrid` for the existing C core's RFC 8599
+REGISTER Contact parameters. They default to null, preserve opaque token case, and validate the core's ASCII character
+sets and 32/255/512-character bounds before entering JNI. Changing a token requires removing and re-adding the account;
+the application must coordinate that with live calls. These parameters do not add a push SDK, gateway, or wake handler.
+`Event.CallStateChanged.pushToken` carries the gateway's `X-Dringg-Call-Token` UUID and defaults to null when absent or
+outside an older core's event struct. The shim copies it during the callback. Account/event string representations
+redact tokens, and temporary device-token byte arrays are wiped after the native call (including failed calls).
+
 `Event.PresenceChanged` carries the subscription/account IDs, completed remote URI, SIP status/reason and
 `PresenceState` (Unknown, Available, Busy, Away, Offline, or an unrecognized future value). The core allows up to
 `MAX_PRESENCE_SUBSCRIPTIONS` (64) watchers. Unsupported or failed subscriptions report Unknown; Offline comes
@@ -44,7 +52,7 @@ unsubscribed IDs. Presence is transient and does not modify contact or account p
 - Every struct handed to the core is zeroed and gets `struct_size = sizeof` of this header's version (`dg_engine_config` 120
   bytes with `audio_session_mode` + `reserved0`, `dg_account_config`, `dg_call_stats`, `dg_audio_device`, `dg_saved_account`,
   `dg_history_entry`).
-- Event fields are read only when the core's `dg_event.struct_size` covers them (`transfer_state`, `audio_state`,
+- Event fields are read only when the core's `dg_event.struct_size` covers them (`transfer_state`, `audio_state`, `push_token`,
   `presence_id`, `presence_state` and any
   later field read as 0 from an older core). Strings are copied into Java `byte[]` inside the callback and decoded as real
   UTF-8 in Kotlin (`NewStringUTF` would reject 4-byte sequences); no core pointer is retained.
@@ -126,3 +134,10 @@ its sockets ("no udp transport could be created").
   file is given. (2) The test APK lacked `INTERNET`. (3) Android 17 blocks every packet to a private address (10.0.2.2)
   with `EPERM` unless the RUNTIME permission `ACCESS_LOCAL_NETWORK` is granted; the live tests grant it via UiAutomation.
 - NOT verified: x86_64 (built only on request, not run), a physical device, real audio (all calls use the null device).
+
+RFC 8599 binding parity validation (2026-11-16): `:dringg:testDebugUnitTest` passes all 26 tests (19 engine, 3 presence,
+4 push). The new push tests cover optional/default fields, unchanged opaque-token forwarding, exact C syntax/bounds,
+rejected URI/header injection, temporary-token wiping on success/failure, copied callback tokens and redacted string
+representations. `:dringg:assembleDebug -Pdringg.native=true` also passes for arm64-v8a, rebuilding the JNI shim against
+the local core library. These checks do not verify FCM delivery, REGISTER packets, push-to-INVITE matching on a device,
+or the updated JNI callback at runtime; those require the corresponding app/gateway integration and device tests.

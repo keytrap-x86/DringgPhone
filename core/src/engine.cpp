@@ -840,6 +840,7 @@ void Engine::run_network_change() {
     } catch (const std::exception& ex) {
         log::error(std::string("network change: DNS refresh failed: ") + ex.what());
     }
+    if (calls_) calls_->end_unanswered_incoming_for_network_change();
     accounts_->begin_network_change();
     pj::IpChangeParam param;
     param.restartListener = true;                            // re-create the UDP socket, re-publish its address

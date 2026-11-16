@@ -10,7 +10,7 @@
 //    dedicated shim thread delivers the lines to Java, so no PJSIP thread ever calls into the JVM;
 //  - no C++ exception crosses a JNI or C boundary: every entry point and callback is wrapped (guarded / try-catch);
 //  - a pending Java exception thrown by a sink is cleared right after the call (the Kotlin sinks never throw anyway);
-//  - secrets (the password) are copied into a buffer that is wiped before it is freed.
+//  - secrets (passwords and push registration tokens) are copied into buffers wiped before they are freed.
 //
 // Static review checklist for local references (run when editing any file of this directory):
 //  [x] callbacks on native-owned threads (event thread, log thread) never return to Java, so EVERY local reference they

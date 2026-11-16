@@ -17,3 +17,11 @@ node_modules/
 
 # Rust/Cargo build artifacts in any workspace.
 target/
+
+# Per-project Firebase client configuration and server-only signing credentials.
+/apps/android/app/google-services*.json
+/infrastructure/push-gateway/secrets/
+/infrastructure/hosted-push-gateway/secrets/
+/infrastructure/hosted-push-gateway/.env
+/infrastructure/hosted-push-gateway/data/
+**/firebase-adminsdk-*.json

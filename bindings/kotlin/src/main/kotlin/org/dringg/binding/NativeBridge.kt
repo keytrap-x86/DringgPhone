@@ -34,11 +34,12 @@ internal interface NativeBridge {
     fun engineDestroy(handle: Long): Int
     fun handleNetworkChange(handle: Long): Int
 
-    /** `password` is wiped by the caller after the call; the shim wipes its own copy. */
+    /** Password and push-token arrays are wiped by the caller after the call; the shim wipes its own copies. */
     fun accountAdd(
         handle: Long, displayName: ByteArray?, username: ByteArray?, domain: ByteArray?, authUsername: ByteArray?,
         password: ByteArray?, outboundProxy: ByteArray?, transport: Int, srtp: Int, regExpirySec: Int,
-        registerOnAdd: Boolean, srtpAllowInsecureSignaling: Boolean, uuid: ByteArray?, outId: IntArray,
+        registerOnAdd: Boolean, srtpAllowInsecureSignaling: Boolean, uuid: ByteArray?,
+        pushProvider: ByteArray?, pushParam: ByteArray?, pushPrid: ByteArray?, outId: IntArray,
     ): Int
     fun accountRemove(handle: Long, id: Int): Int
     fun accountSetRegistered(handle: Long, id: Int, registered: Boolean): Int
@@ -97,13 +98,13 @@ internal class NativeEventSink(private val deliver: (RawEvent) -> Unit) {
     fun onEvent(
         type: Int, accountId: Int, callId: Int, regState: Int, callState: Int, direction: Int, mediaState: Int,
         sipStatus: Int, srtpActive: Int, dtmfDigit: Int, remoteUri: ByteArray?, reason: ByteArray?, codec: ByteArray?,
-        transferState: Int, audioState: Int, presenceId: Int = 0, presenceState: Int = 0,
+        transferState: Int, audioState: Int, presenceId: Int = 0, presenceState: Int = 0, pushToken: ByteArray? = null,
     ) {
         try {
             deliver(
                 RawEvent(
                     type, accountId, callId, regState, callState, direction, mediaState, sipStatus, srtpActive,
-                    dtmfDigit, remoteUri, reason, codec, transferState, audioState, presenceId, presenceState,
+                    dtmfDigit, remoteUri, reason, codec, transferState, audioState, presenceId, presenceState, pushToken,
                 ),
             )
         } catch (_: Throwable) {

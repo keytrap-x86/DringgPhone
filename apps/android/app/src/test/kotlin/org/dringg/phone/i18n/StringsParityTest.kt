@@ -6,38 +6,55 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Every translation of the app's strings.xml has exactly the keys of the English base (lint's MissingTranslation also
+ * Every translation of the app's text resources has exactly the keys of the English base (lint's MissingTranslation also
  * checks this, but only when lint runs) and uses the same format arguments, so adding a language cannot silently
  * leave text in English or crash on a missing `%1$s`.
  */
 class StringsParityTest {
     private val res = listOf(File("src/main/res"), File("app/src/main/res")).first { it.isDirectory }
 
-    private class Entry(val name: String, val translatable: Boolean, val placeholders: Set<String>)
+    private class Entry(val name: String, val kind: String, val translatable: Boolean, val placeholders: Set<String>)
 
     private fun parse(file: File): Map<String, Entry> {
         val xml = file.readText()
         val out = LinkedHashMap<String, Entry>()
-        val re = Regex("""<(string|plurals)\s+name="([^"]+)"([^>]*)>(.*?)</\1>""", RegexOption.DOT_MATCHES_ALL)
+        val re = Regex("""<(string|plurals|string-array)\s+name="([^"]+)"([^>]*)>(.*?)</\1>""", RegexOption.DOT_MATCHES_ALL)
         for (m in re.findAll(xml)) {
             val body = m.groupValues[4]
-            val placeholders = Regex("""%(\d+)\$[sd]""").findAll(body).map { it.groupValues[1] }.toSet()
-            out[m.groupValues[2]] = Entry(m.groupValues[2], !m.groupValues[3].contains("translatable=\"false\""), placeholders)
+            val placeholders = Regex("""%(\d+)\$([sd])""").findAll(body).map { "${it.groupValues[1]}:${it.groupValues[2]}" }.toSet()
+            val name = m.groupValues[2]
+            assertTrue("${file.path}: duplicate text resource $name", name !in out)
+            out[name] = Entry(name, m.groupValues[1], !m.groupValues[3].contains("translatable=\"false\""), placeholders)
+        }
+        return out
+    }
+
+    /** Include hosted, incoming-call, background and layout copy, not just the original strings.xml. */
+    private fun parseBundles(directory: File): Map<String, Entry> {
+        val out = LinkedHashMap<String, Entry>()
+        for (file in directory.listFiles { f -> f.isFile && f.extension == "xml" }!!.sortedBy { it.name }) {
+            for ((name, entry) in parse(file)) {
+                assertTrue("${directory.name}: duplicate text resource $name across bundles", name !in out)
+                out[name] = entry
+            }
         }
         return out
     }
 
     @Test fun everyTranslationHasExactlyTheBaseKeys() {
-        val base = parse(File(res, "values/strings.xml"))
+        val base = parseBundles(File(res, "values"))
         assertTrue(base.size > 100)
         val translations = res.listFiles { f -> f.isDirectory && f.name.startsWith("values-") && File(f, "strings.xml").isFile }!!
         assertTrue("no translation found", translations.isNotEmpty())
         for (dir in translations) {
-            val tr = parse(File(dir, "strings.xml"))
+            val tr = parseBundles(dir)
             val expected = base.values.filter { it.translatable }.map { it.name }.toSet()
             assertEquals("${dir.name}: missing keys", emptySet<String>(), expected - tr.keys)
             assertEquals("${dir.name}: keys not in the base", emptySet<String>(), tr.keys - base.keys)
-            for (e in tr.values) assertEquals("${dir.name}/${e.name}: format arguments", base.getValue(e.name).placeholders, e.placeholders)
+            for (e in tr.values) {
+                assertEquals("${dir.name}/${e.name}: resource kind", base.getValue(e.name).kind, e.kind)
+                assertEquals("${dir.name}/${e.name}: format arguments", base.getValue(e.name).placeholders, e.placeholders)
+            }
         }
     }
 

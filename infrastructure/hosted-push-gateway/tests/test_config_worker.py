@@ -1,0 +1,192 @@
+import subprocess
+import json
+import unittest
+import os
+import tempfile
+from pathlib import Path
+
+from registry import Registry
+from validation import ProviderValidator
+
+from config_worker import AsteriskControl, ConfigurationWorker
+
+
+class ControlTests(unittest.TestCase):
+    def test_command_is_fixed_and_bounded(self):
+        seen = []
+        def run(args, **options):
+            seen.append((args, options))
+            return subprocess.CompletedProcess(args, 0, "Dialplan reloaded.\n", "")
+        control = AsteriskControl(run=run)
+        control.reload()
+        self.assertEqual([entry[0][-1] for entry in seen], ["module reload res_pjsip.so", "module reload res_pjsip_outbound_registration.so", "dialplan reload"])
+        self.assertTrue(all(entry[1]["timeout"] == 5 for entry in seen))
+        with self.assertRaises(ValueError):
+            control.command("dialplan add extension malicious")
+        control.unregister("acc_" + "a" * 32, 2)
+        self.assertEqual("pjsip send unregister dgr_" + "a" * 32 + "_r2", seen[-1][0][-1])
+        for account, revision in (("acc_" + "a" * 32 + ";quit", 2), ("acc_" + "a" * 32, True), ("acc_" + "a" * 32, -1)):
+            with self.assertRaises(ValueError):
+                control.unregister(account, revision)
+        with self.assertRaises(ValueError):
+            control.command("pjsip send unregister dgr_" + "a" * 32 + "_r1;core stop now")
+
+    def test_only_reachable_tls_contacts_can_activate_accounts(self):
+        first, second, third = ["dgp_" + value * 32 for value in "abc"]
+        now = 1_700_000_000
+        def record(endpoint, uri, expiry):
+            return f" /registrar/contact/{endpoint};@{'a' * 32} : " + json.dumps({"endpoint": endpoint, "uri": uri, "expiration_time": str(expiry)}) + "\n"
+        def run(args, **options):
+            return subprocess.CompletedProcess(args, 0,
+                record(first, f"sip:{first}@127.0.0.1;transport=TLS;pn-prid=opaque-token", now + 300) +
+                record(second, "sip:phone@127.0.0.1;transport=udp", now + 300) +
+                record(third, "sips:phone@127.0.0.1", now + 300) +
+                record(third, "sip:phone@127.0.0.1;transport=TLS", now - 1), "")
+        self.assertEqual({first}, AsteriskControl(run=run, now=lambda: now).tls_contacts())
+
+    def test_failed_cli_does_not_expose_native_output(self):
+        def run(args, **options):
+            return subprocess.CompletedProcess(args, 1, "credential-not-for-logs", "another-secret")
+        with self.assertRaisesRegex(RuntimeError, "^Asterisk control unavailable$"):
+            AsteriskControl(run=run).reload()
+
+    def test_only_versioned_owned_registrations_become_status(self):
+        def run(args, **options):
+            return subprocess.CompletedProcess(args, 0,
+                " dgr_" + "a" * 32 + "_r2/sip:provider.example dga_ab Registered (exp. 200s)\n" +
+                " dgr_" + "b" * 32 + "_r1/sip:provider.example dga_cd Rejected\n" +
+                " dgr_" + "d" * 32 + "_r1/sip:provider.example dga_ef Stopping\n" +
+                " dgr_" + "c" * 32 + "/sip:old.example dga_cd Registered\n", "")
+        self.assertEqual({("acc_" + "a" * 32, 2): "registered", ("acc_" + "b" * 32, 1): "failed",
+                          ("acc_" + "d" * 32, 1): "pending"},
+                         AsteriskControl(run=run).registrations())
+        for output in ("", "Unexpected successful CLI response"):
+            with self.assertRaises(RuntimeError):
+                AsteriskControl(run=lambda args, **options: subprocess.CompletedProcess(args, 0, output, "")).registrations()
+
+    def test_native_endpoint_snapshot_requires_every_exact_generated_endpoint_and_no_removed_ones(self):
+        account = "acc_" + "a" * 32
+        phone = "dgp_" + "b" * 32
+        snapshot = {"accounts": [{"id": account, "devices": [{"endpoint": phone}]}]}
+        output = [" Endpoint:  <Endpoint/CID.....................................>  <State.....>\n" +
+                  " Endpoint:  dgt_" + "a" * 32 + " Unavailable 0 of inf\n" +
+                  " Endpoint:  " + phone + "/displayname Not in use 0 of inf\n"]
+        seen = []
+        def run(args, **options):
+            seen.append(args[-1])
+            return subprocess.CompletedProcess(args, 0, output[0], "")
+        control = AsteriskControl(run=run)
+        control.verify_endpoints(snapshot)
+        self.assertEqual(["pjsip show endpoints"], seen)
+        output[0] += " Endpoint:  dgp_" + "c" * 32 + " Unavailable 0 of inf\n"
+        with self.assertRaisesRegex(RuntimeError, "^Asterisk configuration is not ready$"):
+            control.verify_endpoints(snapshot)
+        output[0] = " Endpoint: dgt_" + "a" * 32 + " Unavailable\n"
+        with self.assertRaises(RuntimeError):
+            control.verify_endpoints(snapshot)
+        snapshot["accounts"][0]["desired_enabled"] = False
+        output[0] = " Endpoint: " + phone + " Not in use 0 of inf\n"
+        control.verify_endpoints(snapshot)
+        output[0] += " Endpoint: dgt_" + "a" * 32 + " Unavailable\n"
+        with self.assertRaises(RuntimeError):
+            control.verify_endpoints(snapshot)
+
+    def test_offline_waits_for_reload_ack_and_every_old_registration_object_to_disappear(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            registry = Registry(str(root / "registry.sqlite"), os.urandom(32), sip_host="gateway.example.com",
+                                validator=ProviderValidator(resolver=lambda host, port: ["8.8.8.8"]))
+            enrollment = registry.enroll(registry.create_invite())
+            principal = registry.authenticate(enrollment["bearer"])
+            account = registry.create_account(principal, {"provider": {"host": "sip.example.com", "username": "alice", "password": "private"}})
+            registry.register_token(principal, "OfflineControlFixture")
+            registry.activate_account(account["id"], 1, verified_endpoint=account["gateway"]["username"])
+            events = []
+            class Native:
+                rows = {(account["id"], 1): "registered"}
+                def reload(self): events.append("reload")
+                def verify_endpoints(self, snapshot): events.append("verify")
+                def registrations(self): return dict(self.rows)
+                def unregister(self, account_id, revision): events.append(("unregister", account_id, revision))
+                def tls_contacts(self): return {account["gateway"]["username"]}
+            native = Native()
+            worker = ConfigurationWorker(registry, root / "generated", native, require_tmpfs=False)
+            try:
+                worker.apply_once()
+                worker.apply_once()
+                self.assertEqual("registered", registry.account_status(principal, account["id"])["provider_status"])
+                registry.set_account_enabled(principal, account["id"], False)
+                events.clear()
+                worker.apply_once()
+                self.assertEqual([("unregister", account["id"], 1), "reload", "verify"], events)
+                status = registry.account_status(principal, account["id"])
+                self.assertTrue(status["configuration_ready"])
+                self.assertEqual("pending", status["provider_status"])
+                worker.apply_once()
+                self.assertEqual("pending", registry.account_status(principal, account["id"])["provider_status"])
+                native.rows = {(account["id"], 1): "pending"}  # Native Stopped/unregister in progress.
+                worker.apply_once()
+                self.assertEqual("pending", registry.account_status(principal, account["id"])["provider_status"])
+                native.rows = {}
+                worker.apply_once()
+                status = registry.account_status(principal, account["id"])
+                self.assertEqual("disabled", status["provider_status"])
+                self.assertIsInstance(status["observed_at"], int)
+                registry.set_account_enabled(principal, account["id"], True)
+                worker.apply_once()
+                native.rows = {(account["id"], 1): "pending"}
+                worker.apply_once()
+                self.assertFalse(registry.render_snapshot()["accounts"][0]["activated"], "Old unregister must finish before resume")
+                native.rows = {}
+                worker.apply_once()
+                self.assertTrue(registry.render_snapshot()["accounts"][0]["activated"])
+            finally:
+                registry.close()
+
+    def test_generation_ack_follows_successful_native_reload_and_endpoint_verification_only(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            registry = Registry(str(root / "registry.sqlite"), os.urandom(32), sip_host="gateway.example.com",
+                                validator=ProviderValidator(resolver=lambda host, port: ["8.8.8.8"]))
+            enrollment = registry.enroll(registry.create_invite())
+            principal = registry.authenticate(enrollment["bearer"])
+            raw = {"provider": {"host": "sip.example.com", "username": "alice", "password": "private"}}
+            account = registry.create_account(principal, raw)
+            events = []
+            class Native:
+                fail = False
+                def reload(self):
+                    events.append("reload")
+                def verify_endpoints(self, snapshot):
+                    events.append("verify")
+                    if self.fail:
+                        raise RuntimeError("Asterisk configuration is not ready")
+                    self_snapshot = registry.render_snapshot()
+                    if registry.configuration_applied(self_snapshot["generation"]):
+                        raise AssertionError("Native readiness was acknowledged before verification")
+            native = Native()
+            worker = ConfigurationWorker(registry, root / "generated", native, require_tmpfs=False)
+            try:
+                worker.apply_once()
+                generation = registry.render_snapshot()["generation"]
+                self.assertEqual(["reload", "verify"], events)
+                self.assertTrue(registry.configuration_applied(generation))
+                old_target = os.readlink(root / "generated/current")
+                raw["provider"]["password"] = "updated"
+                registry.update_account(principal, account["id"], raw)
+                new_generation = registry.render_snapshot()["generation"]
+                native.fail = True
+                with self.assertRaises(RuntimeError):
+                    worker.apply_once()
+                self.assertFalse(registry.configuration_applied(new_generation))
+                self.assertEqual(generation, worker.applied)
+                self.assertEqual(old_target, os.readlink(root / "generated/current"))
+                native.fail = False
+                worker.apply_once()
+                self.assertTrue(registry.configuration_applied(new_generation))
+            finally:
+                registry.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="incoming_answer">Answer</string>
+    <string name="incoming_hang_up">Hang up</string>
+    <string name="incoming_connecting">Connecting…</string>
+    <string name="incoming_active">Call in progress</string>
+    <string name="incoming_open_app">Open DringgPhone</string>
+    <string name="incoming_answer_unavailable">Cannot answer yet. Allow microphone access and keep this screen open, then try again.</string>
+    <string name="incoming_full_screen_title">Incoming call screen</string>
+    <string name="incoming_full_screen_note">Allow full-screen call alerts to show the call screen when the phone is locked. While you use the phone, Android may show an incoming-call banner instead.</string>
+</resources>

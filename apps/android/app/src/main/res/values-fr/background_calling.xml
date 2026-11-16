@@ -1,0 +1,13 @@
+<resources>
+    <string name="background_status_channel">Appels en arrière-plan</string>
+    <string name="background_call_channel">Appels entrants</string>
+    <string name="background_status_title">Dringg Phone</string>
+    <string name="background_status_starting">Démarrage du téléphone…</string>
+    <string name="background_status_registered">En attente d’appels entrants</string>
+    <string name="background_status_registering">En attente de l’enregistrement du compte</string>
+    <string name="background_status_no_accounts">Aucun compte actif. Ajoutez-en un dans les réglages.</string>
+    <string name="background_status_unavailable">Téléphone indisponible. Ouvrez l’application pour vérifier.</string>
+    <string name="background_incoming_title">Appel entrant</string>
+    <string name="background_incoming_unknown">Appelant inconnu</string>
+    <string name="background_decline_call">Refuser</string>
+</resources>

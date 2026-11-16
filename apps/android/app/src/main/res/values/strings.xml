@@ -107,16 +107,13 @@
     <string name="appearance_system">System</string>
     <string name="appearance_light">Light</string>
     <string name="appearance_dark">Dark</string>
-    <string name="settings_audio">Audio</string>
-    <string name="settings_mic_allowed">Microphone: allowed</string>
-    <string name="settings_mic_denied">Microphone: not allowed — the other party cannot hear you</string>
-    <string name="settings_audio_note">Audio output follows Android for now. Choosing speaker, earpiece or Bluetooth comes with the system call integration.</string>
+    <string name="settings_background_calls_note">Keeps your SIP accounts connected when you leave or close the app, with an ongoing notification. Uses more battery. Device power saving can delay or interrupt incoming calls while the screen is off. After Android’s Force stop or Stop button, reopen Dringg Phone to receive calls again.</string>
+    <string name="settings_background_notifications_required">Allow notifications in Android settings to enable background calling and see incoming calls.</string>
+    <string name="settings_background_start_failed">Background calling could not start. Keep the app open and try enabling it again.</string>
     <string name="settings_about">About</string>
     <string name="settings_version">Dringg Phone %1$s</string>
     <string name="settings_free_software">Free software: GPL-3.0-or-later. No analytics, no tracking.</string>
-    <string name="settings_incoming_note">About incoming calls: calls are received only while Dringg Phone is open. Staying reachable in the background (an optional foreground service) comes in a later version.</string>
     <string name="settings_diagnostics">Diagnostics</string>
-    <string name="settings_diagnostics_hint">Shows the engine log, network and registration details to share.</string>
 
     <!-- Account form -->
     <string name="form_add_title">Add Account</string>

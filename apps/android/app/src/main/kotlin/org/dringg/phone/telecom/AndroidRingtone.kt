@@ -69,7 +69,7 @@ internal class AndroidRingtone(private val context: Context) : RingtonePlayback 
         fun integration(context: Context): CallIntegration {
             val handler = Handler(Looper.getMainLooper())
             return RingtoneCallIntegration(AndroidRingtone(context.applicationContext)) { action ->
-                handler.post { action() }
+                if (Looper.myLooper() == Looper.getMainLooper()) action() else handler.post { action() }
             }
         }
     }

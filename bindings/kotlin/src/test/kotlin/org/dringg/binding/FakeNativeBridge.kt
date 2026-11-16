@@ -25,6 +25,10 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
     val passwords = CopyOnWriteArrayList<String?>()
     /** A copy of the last password array reference handed in (to check that the binding wipes it). */
     var lastPasswordArray: ByteArray? = null
+    var lastPushProvider: String? = null
+    var lastPushParam: String? = null
+    var lastPushPrid: String? = null
+    var lastPushPridArray: ByteArray? = null
     val saved = ArrayList<SavedAccount>()
     val history = ArrayList<HistoryEntry>()
     val devices = ArrayList<AudioDevice>()
@@ -50,7 +54,7 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
         e.onEvent(
             raw.type, raw.accountId, raw.callId, raw.regState, raw.callState, raw.direction, raw.mediaState,
             raw.sipStatus, raw.srtpActive, raw.dtmfDigit, raw.remoteUri, raw.reason, raw.codec, raw.transferState,
-            raw.audioState, raw.presenceId, raw.presenceState,
+            raw.audioState, raw.presenceId, raw.presenceState, raw.pushToken,
         )
     }
 
@@ -94,10 +98,15 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
     override fun accountAdd(
         handle: Long, displayName: ByteArray?, username: ByteArray?, domain: ByteArray?, authUsername: ByteArray?,
         password: ByteArray?, outboundProxy: ByteArray?, transport: Int, srtp: Int, regExpirySec: Int,
-        registerOnAdd: Boolean, srtpAllowInsecureSignaling: Boolean, uuid: ByteArray?, outId: IntArray,
+        registerOnAdd: Boolean, srtpAllowInsecureSignaling: Boolean, uuid: ByteArray?,
+        pushProvider: ByteArray?, pushParam: ByteArray?, pushPrid: ByteArray?, outId: IntArray,
     ): Int {
         passwords += s(password)
         lastPasswordArray = password
+        lastPushProvider = s(pushProvider)
+        lastPushParam = s(pushParam)
+        lastPushPrid = s(pushPrid)
+        lastPushPridArray = pushPrid
         fail("accountAdd")?.let { return it }
         if (s(username).isNullOrEmpty()) {
             lastError.set("username is required")
@@ -251,8 +260,9 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
 internal fun raw(
     type: Int, account: Int = 0, call: Int = 0, reg: Int = 0, callState: Int = 0, direction: Int = 0, media: Int = 0,
     sip: Int = 0, srtp: Int = 0, dtmf: Int = 0, uri: String? = null, reason: String? = null, codec: String? = null,
-    transfer: Int = 0, audio: Int = 0, presence: Int = 0, presenceState: Int = 0,
+    transfer: Int = 0, audio: Int = 0, presence: Int = 0, presenceState: Int = 0, pushToken: String? = null,
 ) = RawEvent(
     type, account, call, reg, callState, direction, media, sip, srtp, dtmf,
     uri?.encodeToByteArray(), reason?.encodeToByteArray(), codec?.encodeToByteArray(), transfer, audio, presence, presenceState,
+    pushToken?.encodeToByteArray(),
 )

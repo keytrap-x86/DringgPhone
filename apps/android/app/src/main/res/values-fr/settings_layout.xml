@@ -1,0 +1,19 @@
+<resources>
+    <string name="settings_calling">Appels</string>
+    <string name="settings_call_permissions">Autorisations d’appel</string>
+    <string name="settings_permissions_ready">Prêt</string>
+    <string name="settings_permissions_needed">À vérifier</string>
+    <string name="settings_keep_connected">Garder l’application connectée</string>
+    <string name="settings_microphone">Microphone</string>
+    <string name="settings_allowed">Autorisé</string>
+    <string name="settings_not_allowed">Non autorisé</string>
+    <string name="settings_battery">Réglages de la batterie</string>
+    <string name="settings_calling_help">Appels en arrière-plan</string>
+    <string name="settings_hosted_help">À propos des appels hébergés</string>
+    <string name="settings_hosted_details">Détails de connexion</string>
+    <string name="settings_hosted_summary">Recevoir des appels même l’application fermée</string>
+    <string name="settings_details_expanded">Développé</string>
+    <string name="settings_details_collapsed">Réduit</string>
+    <string name="settings_demo_mode">Mode démo</string>
+    <string name="settings_simulate_call">Simuler un appel entrant</string>
+</resources>

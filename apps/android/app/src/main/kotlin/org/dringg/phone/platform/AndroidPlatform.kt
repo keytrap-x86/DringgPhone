@@ -58,29 +58,45 @@ class AndroidNetworkMonitor(context: Context) {
     fun start(onChange: (NetworkReading) -> Unit) {
         if (callback != null || cm == null) return
         val cb = object : ConnectivityManager.NetworkCallback() {
+            private var current: Network? = null
             private var caps: NetworkCapabilities? = null
             private var link: LinkProperties? = null
 
             private fun emit() {
+                // API 26+ delivers capabilities and link properties after onAvailable. Wait for both so the
+                // initial baseline does not look like an interface/IP change and restart a newly registered call.
+                if (caps == null || link == null) return
                 val r = read(caps, link)
                 latest = r
                 onChange(r)
             }
 
+            override fun onAvailable(network: Network) {
+                current = network
+                caps = null
+                link = null
+            }
+
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                if (current != network) return
                 caps = networkCapabilities
                 emit()
             }
 
             override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                if (current != network) return
                 link = linkProperties
                 emit()
             }
 
             override fun onLost(network: Network) {
+                if (current != network) return
+                current = null
                 caps = null
                 link = null
-                emit()
+                val r = read(null, null)
+                latest = r
+                onChange(r)
             }
         }
         callback = cb

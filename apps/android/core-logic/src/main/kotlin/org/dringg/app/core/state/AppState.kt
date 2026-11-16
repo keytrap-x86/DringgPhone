@@ -125,6 +125,9 @@ data class AppState(
 
     fun registrationOf(p: AccountProfile): AccountState? = p.engineId?.let { accounts[it] }
 
+    /** Retired native ids cannot receive new calls while removal is still settling. */
+    fun wasAccountRemoved(id: AccountId): Boolean = id in removedAccounts
+
     /** Calls in creation order. */
     val callList: List<CallInfo> get() = calls.values.sortedBy { it.sequence }
 

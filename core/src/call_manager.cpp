@@ -1228,6 +1228,26 @@ void CallManager::hangup_all() noexcept {
     for (SipCall* call : calls) terminate(*call, call->unanswered_incoming() ? PJSIP_SC_DECLINE : 0);
 }
 
+void CallManager::end_unanswered_incoming_for_network_change() noexcept {
+    DG_ASSERT_ENGINE_THREAD();
+    // PJSIP deliberately keeps an unanswered UAS INVITE alive after a transport error. Once we explicitly close
+    // its TCP/TLS connection, that dialog can miss the caller's CANCEL indefinitely. Send a temporary failure on
+    // the old connection and retire its core id exactly once before starting registration/confirmed-call recovery.
+    SipCall* ringing[kMaxCalls] = {};
+    std::size_t count = 0;
+    for (auto& [id, call] : live_) {
+        if (call->unanswered_incoming() && count < std::size(ringing)) ringing[count++] = call.get();
+    }
+    for (std::size_t index = 0; index < count; ++index) {
+        try {
+            ringing[index]->set_end_reason(PJSIP_SC_SERVICE_UNAVAILABLE, "incoming call interrupted by network change");
+        } catch (...) {
+            // Failure to allocate a diagnostic must not prevent terminal state cleanup.
+        }
+        terminate(*ringing[index], PJSIP_SC_SERVICE_UNAVAILABLE);
+    }
+}
+
 void CallManager::destroy_all() noexcept {
     hangup_all();
     while (!live_.empty()) retire(live_.begin()->first);  // only if ENDED could not be queued

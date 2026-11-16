@@ -1,0 +1,327 @@
+# Hosted push gateway beta source
+
+This is the source for the separate DringgPhone-hosted SIP push gateway at `phone.dringg.com`. It keeps the
+single-phone APNs trial in `../push-gateway` intact. The bounded schema5 saved-account automatic device-enrollment and Offline beta is deployed; current HTTPS smoke
+and earlier SIP/FCM checkpoints are recorded separately. Executed
+host/Firebase evidence and exact limits are in [DEPLOYMENT.md](DEPLOYMENT.md); source alone is not production signoff.
+Migration to the user’s French server is complete for encrypted data, public readiness and provider registration.
+The current source passed 150/150 tests; post-migration calls/media/wake and reboot remain unverified.
+
+The gateway holds each explicitly consented saved account’s upstream SIP credentials, registers to their provider, and sends an FCM call
+wake-up to their Android installations. The phone registers to the gateway using separate, generated SIP credentials.
+The SIP INVITE remains authoritative for ringing and answering. A push is an expiring announcement, never an instruction
+to answer a call or enable the microphone.
+
+## Source responsibilities
+
+| File | Responsibility |
+|---|---|
+| `server.py` | Loopback-only HTTP API; authenticated ownership checks; strict JSON, bounded bodies/concurrency, rate limits and request deadlines |
+| `registry.py` | Hashed installation bearers, tenant ownership, encrypted accounts/device credentials/FCM tokens, desired availability, safe status, call leases and revisions; legacy operator invitation redemption |
+| `enrollment.py` | P256 installation-key proof, origin-bound expiring challenges, private-bearer hash binding, retry/revocation rules and persistent bounded public-enrollment budgets |
+| `crypto.py` | AES-256-GCM with tenant, record, purpose and revision as associated data; private binary key-file handling |
+| `validation.py` | Typed provider configuration, bounded DNS work, validation of every IPv4/IPv6 result, public-only destinations and approved SIP ports |
+| `renderer.py` | Generated opaque Asterisk identities and tenant routes; atomic private tmpfs generations; serialized reload callback and rollback |
+| `config_worker.py` | Reconciles desired generations and actual revision-specific Asterisk registration results through fixed, bounded local commands |
+| `push_sender.py` | Server-only OAuth RS256 authorization and bounded FCM HTTP v1 sends; short-lived high-priority call data; no secret logging |
+| `call_worker.py` | Private AGI controller: fanout, bounded wake wait, TLS contact checks, parallel dialing of generated device endpoints, cancellation and call-token header |
+| `admin.py` | Offline key creation, invitation creation into a private file and manual configuration rendering |
+
+Python 3.13 is the tested interpreter. Install the pinned requirements into an isolated virtual environment. The
+service uses Python's standard HTTP and SQLite modules plus `cryptography`; no web framework or public Asterisk control
+API is introduced. Install `call_worker.py` as executable at `/opt/dringg/hosted/call_worker.py` with its sibling modules
+and the selected Python interpreter on its shebang PATH.
+
+## Authentication and ownership
+
+Normal Android setup starts from an existing saved SIP account and its explicit provider-credential consent. The
+app automatically enrolls its installation using a non-exportable Keystore P256 key; no extra person account,
+email, password or invitation input is required. It persists a random private `dpi_` bearer before the first network
+request. Begin receives a DER-SPKI public key, client nonce and SHA256 bearer hash; complete verifies an origin-bound
+SHA256/ECDSA ASN.1-DER signature and returns only installation/tenant IDs. No SIP settings or provider password enter
+the public bootstrap. Account/token routes continue to require the installation bearer and tenant ownership.
+
+Default persistent limits are 120-second challenges (two live per peer, 128 total), five begins per peer/10 minutes,
+60 globally/minute, 20 completes per peer/10 minutes and 240 globally/minute. Creation is capped at three new
+installations per peer/day and ten globally/day, with registry caps of 50 tenants and three accounts/installations
+per tenant. Proofs have five attempts and exact successful-proof retries last 300 seconds. Key possession is not
+app attestation, a verified person identity, SIP-provider ownership or account recovery; the beta retains one
+shared Asterisk trust boundary and requires operational abuse/resource limits.
+
+Same-key/same-bearer-hash retries recover the same installation. An active key with a different hash conflicts;
+revoked bearers cannot re-enroll. Confirmed installation deletion cascades its key mapping, permitting a fresh bearer
+with the same non-exportable key. Legacy offline administrator invitations remain random, expiring and single-use,
+and may explicitly pair another installation into a tenant for controlled internal use.
+
+The public Android beta uses **one installation per tenant**. Administrative pairing and backend token fanout are
+experimental infrastructure capabilities. The Android client does not yet adopt an existing tenant account into a
+different local account UUID; configuring the same provider independently on a paired phone can create another
+upstream registration. Do not issue paired invitations to public-beta clients until account adoption is implemented
+and tested. The pairing option remains available for isolated backend/integration fixtures.
+
+IDs are opaque strings: `ten_<32 hex>`, `ins_<32 hex>`, `acc_<32 hex>` and generated SIP device usernames
+`dgp_<32 hex>`. They are not UUIDs. The optional `client_account_id` is the original app account UUID and is unique
+within a tenant. Bearers use `dpi_<43 base64url characters>`; invitations use `dgi_<43 base64url characters>`.
+
+Every public account and call operation resolves the authenticated installation's tenant and checks ownership in the
+database. The client cannot select another installation when registering an FCM token. A token is unique to one active
+installation; pairing maintains separate tokens and SIP credentials. Revoking one installation removes its bearer,
+token and SIP device records. Revoking the last installation also deletes the tenant's upstream accounts. Generated
+configuration is removed on the next reconciliation; upstream unregister completion must still be verified against
+the running Asterisk instance.
+
+Revocation retains only the SHA-256 bearer hash as a retry tombstone for up to 30 days (hard cap 16,384 records;
+oldest records are evicted if that cap is reached). Repeating only `DELETE /v1/installation` with that bearer returns
+204, allowing recovery after a lost response or local secure-storage cleanup failure. It grants no account, token or
+call access; all other authenticated routes reject revoked bearers. `Registry.maintenance()` deletes expired retry
+records and expired call metadata and should be scheduled by the trusted worker.
+
+## HTTP contract, version 1
+
+Remote access requires HTTPS through a trusted reverse proxy. The Python listener refuses non-loopback bind addresses.
+The host mapping is `127.0.0.1:8091` behind the existing TLS proxy; container-internal port 8080 may be used.
+Responses use `Cache-Control: no-store`. Errors are fixed JSON codes, such as `{"error":"unauthorized"}`; raw request
+values, database failures, provider credentials and cryptographic details are never returned in errors or logs.
+
+All authenticated requests use `Authorization: Bearer <installation bearer>`. POST and PATCH require an object JSON
+body with `Content-Type: application/json`. Unknown/duplicate fields, non-finite JSON numbers, invalid UTF-8, transfer
+encoding and bodies above 16 KiB are rejected. Request processing has a 10-second total socket deadline, a five-second
+socket timeout and at most 16 handlers; the proxy must additionally enforce header/body/time limits. The API ignores
+forwarded IP headers unless `DG_GATEWAY_TRUST_PROXY=1`. When enabled, the proxy must overwrite `X-Real-IP` with the
+actual client address rather than preserving an inbound user-supplied value.
+
+| Method and path | Request | Success |
+|---|---|---|
+| `POST /v1/enrollment/begin` | `public_key` (base64url DER-SPKI), `client_nonce` (32 bytes/base64url), `bearer_hash` (SHA256 hex), optional `installation_name` | 201: `challenge_id`, `nonce`, `expires_at`; body limit 2KiB |
+| `POST /v1/enrollment/complete` | `challenge_id`, base64url ASN.1-DER `signature` | 201: `installation_id`, `tenant_id`; never a bearer |
+| `POST /v1/enroll` | `{"invite":"…","installation_name":"Android"}` | 201: `installation_id`, `tenant_id`, `bearer` |
+| `GET /v1/accounts` | None | 200: `{"accounts":[…]}` |
+| `POST /v1/accounts` | Account creation object below | 201 on creation; 200 for an identical idempotent retry |
+| `GET /v1/accounts/{id}` | None | 200: sensitive account object |
+| `GET /v1/accounts/{id}/status` | None | 200: credential-free status below |
+| `PATCH /v1/accounts/{id}` | Complete `provider` replacement, optional `label`, **or only** `desired_enabled:boolean` | 200: sensitive account object for provider replacement; safe status for availability |
+| `DELETE /v1/accounts/{id}` | None | 204; removes the account for all paired installations |
+| `POST /v1/push/token` | `{"token":"case-preserved FCM registration token"}` | 204; replaces only this installation's token |
+| `DELETE /v1/push/token` | None | 204; removes only this installation's token |
+| `GET /v1/calls/{uuid}` | None | 200: owned call announcement lease, or 404 |
+| `DELETE /v1/installation` | None | 204; revokes this installation |
+
+Account creation example, using placeholders only:
+
+```json
+{
+  "client_account_id": "3aa3fb4a-e69f-46f4-97df-0848ac24ec14",
+  "label": "Office",
+  "provider": {
+    "host": "sip.example.com",
+    "port": 5061,
+    "transport": "tls",
+    "username": "alice",
+    "password": "<entered by the user; never logged>",
+    "auth_username": "alice",
+    "domain": "sip.example.com",
+    "srtp": "mandatory",
+    "registration_expiry": 300
+  }
+}
+```
+
+Required provider fields are `host`, `username`, `password`. Defaults are UDP/5060 (5061 when TLS is chosen),
+`auth_username=username`, `domain=host`, SRTP `no` and expiry 300 seconds. SRTP choices are `no`, `optional`, `mandatory`;
+SRTP requires TLS. Optional `outbound_proxy` is an object with `host`, optional `port`, optional `transport`; a TLS
+account requires a TLS proxy. Only ports 5060 and 5061 are enabled by default. Extra ports require an explicit operator
+policy and matching egress rules. Usernames support a bounded SIP user subset; unsupported values fail validation.
+Leading or trailing ASCII spaces in provider passwords are rejected because Asterisk trims configuration values;
+credentials are never silently altered. Internal spaces, quotes, semicolons and literal backslashes are preserved.
+
+An account response includes `id`, nullable `client_account_id`, `revision`, `label`, sanitized provider metadata
+without its password, `status`, and `gateway` with `host`, `port`, `transport:"tls"`, `srtp:"mandatory"`, opaque
+`username` and generated `password`. Treat the complete response as sensitive; store credentials in the device's
+protected secret storage. `pending` means provisioning/registration is not yet proven. Only actual matching Asterisk
+registration evidence may set `registered`; `failed` represents an observed refusal and `disabled` represents acknowledged gateway shutdown. A configuration reload alone
+never means registered.
+
+Creating an account first provisions only its phone credentials/endpoints and routing objects. It does **not** start
+an upstream provider registration. The trusted configuration worker must observe an authenticated TLS contact for
+an authorized device and activate the exact account revision; the registry independently checks that endpoint's
+account ownership and requires that installation's registered FCM token. A different device/tenant's token cannot
+satisfy the gate. Token presence alone does not prove Google delivery. Only a subsequent generation includes the upstream REGISTER object. This avoids replacing the
+phone's original provider registration while its local switch is deferred by an existing call. Editing provider
+configuration resets activation. Once activated, the gateway remains registered while the phone sleeps; temporary
+contact loss does not disable push delivery.
+
+If a POST response is lost, repeat it with the same `client_account_id` and equivalent provider configuration. It
+returns the same remote account and installation credentials, without creating another registration. A changed
+provider configuration for that key returns 409 `idempotency_conflict`; use explicit PATCH. DNS address changes do
+not count as a changed provider identity. A label change on a retry does not overwrite the existing label. Decrypted
+configuration is compared internally; no plaintext password fingerprint is stored.
+
+Account POST, PATCH, GET and list responses with gateway credentials wait for the native configuration
+acknowledgement. The worker acknowledges only after reload and one fixed endpoint query verifies the generated
+phone/trunk endpoint set. The supervisor resets old readiness before boot and acknowledges its exact initial
+snapshot before starting HTTP. A first phone REGISTER therefore cannot race ahead of endpoint provisioning.
+The API waits at most 3.5 seconds, with a 4.5-second total operation budget including provider DNS. If native
+configuration is still unavailable it returns HTTP 503 `configuration_pending` without credentials; the committed
+account remains stored. Retry with the same stable `client_account_id` to recover it without duplication. The
+Android client always sends its original profile UUID. After waiting, the API atomically rechecks owner scope,
+credentials and generation, so concurrent revocation or provider changes cannot return an old response.
+
+## Availability and credential-free observations
+
+Routing and On/Off are separate. `PATCH {"desired_enabled":false}` persists the pause, cancels pending call work,
+suppresses new push/Dial and removes upstream registration configuration without deleting saved provider credentials.
+Resume preserves generated phone credentials and requires the existing TLS-contact/current-token activation gate.
+Both availability PATCH and `GET /v1/accounts/{id}/status` return exactly `id`, `revision`, `desired_enabled`,
+`provider_status` (`pending`, `registered`, `failed`, `disabled`), `observed_at` (UTC seconds/null) and
+`configuration_ready`. They contain no provider password, generated SIP password or token. Use this API for UI polling;
+the older account GET/list responses remain credential-bearing.
+
+A pause is pending until native generation acknowledgement and the account’s old registration objects are absent.
+Disabled establishes gateway shutdown; it does not promise acknowledgement by an unreachable external PBX. Phone
+registration and provider registration are separate observations. The Android source persists/unregisters locally
+before remote pause, retains fail-closed routing on errors, and disconnects hosted access without silently enabling
+direct SIP. Its safe UI rejects older revisions and keeps pending/unknown status visible.
+
+The source suite passed 134 tests, plus actual isolated Asterisk synthetic REGISTER200 → Expires:0/200 → object
+removal → Disabled → resume. See deployment evidence; current Android/live rollout evidence is recorded below; real-provider delivery/media remains separate.
+
+## Encrypted storage and runtime configuration
+
+The database, WAL and key file are private. Provider configurations, generated device SIP passwords and FCM tokens
+are AES-GCM encrypted. Associated data prevents moving ciphertext between tenants, accounts/installations, purposes
+or revisions. A key check refuses opening an existing database with a different key. A database backup alone does not
+contain usable credentials. Keep the storage key and its recovery backup separately from database backups. Key
+rotation and external KMS integration are release work; the current source uses a private 32-byte binary key file.
+
+Asterisk requires plaintext credentials while registering. Only the trusted renderer decrypts them into mode-0600
+files under a mode-0700 Linux tmpfs. The `current` symlink switches an entire generation atomically while a filesystem
+lock covers the switch and supplied reload callback. A failed callback restores the prior generation. Old generations
+are removed after success. `admin.py render` writes files but does not itself claim application or registration.
+
+The static operator-owned Asterisk configuration must provide transports named `phone-tls`, `trunk-udp`, `trunk-tcp`
+and `trunk-tls`, keep `allow_reload=no`, and include `current/pjsip.conf` and `current/extensions.conf`. Public CA
+certificates must match `phone.dringg.com`; phone-to-gateway signaling uses TLS and mandatory SRTP. TLS upstream
+certificate verification must remain enabled. Use fixed local Asterisk control commands; never expose AMI, ARI,
+the Asterisk control socket or a Docker socket to the public API.
+
+Each outbound registration is named `dgr_<account hex>_r<revision>` with `line=yes`, a unique contact user and its own
+trunk endpoint. A stale registration result from an older revision cannot mark edited credentials ready. There are
+no broad provider-IP identify objects: many tenants can share a registrar IP and username. Incoming source ACLs
+contain only validated registrar/proxy addresses. Providers using other inbound addresses need an explicit validated
+operator policy. Providers must preserve usable Contact/line routing; compatibility is not assumed from registration
+alone. Generated routes and secret delimiter escaping still require execution against the exact shipped Asterisk
+version, including passwords containing semicolons, backslashes and whitespace.
+
+## FCM and incoming-call behavior
+
+FCM server authorization uses only a private server-side service account from the separate Android Firebase project.
+The public Android Firebase client configuration cannot send pushes. The sender pins the OAuth endpoint and scope,
+verifies HTTPS, disables redirects/proxy discovery, bounds response sizes, shares a five-second authorization/send
+budget, and retries authorization at most once. No provider credentials, service-account keys, access tokens,
+registration tokens or payloads are logged. Only explicit FCM `UNREGISTERED` errors remove a token, with compare-delete
+so a delayed failure cannot remove a freshly rotated token.
+
+The AGI worker receives only a generated immutable account ID on its command line. Caller data arrives through AGI
+stdin and is sanitized/bounded. The worker persists an announcement, sends to authorized device tokens concurrently,
+waits at most 15 seconds for TLS contacts, and rings eligible generated device endpoints in parallel for at most
+45 seconds. It never inserts a raw Contact URI into a Dial command. The pre-dial subroutine sets the validated
+`X-Dringg-Call-Token`. Caller cancellation clears the pending lease before waiting for bounded push tasks. Disable
+SIP/AGI debugging in deployment because protocol traces can expose tokens and credentials.
+
+The call status endpoint reports an announcement lease, not a live replacement for SIP call state. In the AGI path,
+`answered` is recorded after Dial returns; real-time answer/media state remains the phone's SIP engine authority.
+Android Force stop still prevents background delivery until the app is reopened.
+
+## Local administrator and environment
+
+Create an isolated environment and run the source tests:
+
+```sh
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m unittest discover -v
+```
+
+Required runtime settings contain paths and public configuration, never raw secrets:
+
+| Variable | Meaning |
+|---|---|
+| `DG_GATEWAY_DATABASE` | Private SQLite file path |
+| `DG_GATEWAY_KEY_FILE` | Private 32-byte storage-key file path, owned by the process user |
+| `DG_GATEWAY_PUBLIC_ADDRESS` | Public IPv4 advertised in SIP/media; required by Compose |
+| `DG_GATEWAY_LOCAL_NET` | Canonical RFC1918 IPv4 Docker subnet, default `172.31.84.0/24`; shared by native transports and Compose |
+| `DG_GATEWAY_DOCKER_ADDRESS` | Canonical container IPv4 within that subnet, default `172.31.84.2`; shared by Compose and the scoped host firewall |
+| `DG_GATEWAY_SIP_HOST` | Planned `phone.dringg.com` after DNS/certificate setup |
+| `DG_GATEWAY_SIP_PORT` | Phone SIP TLS port, default 5061 |
+| `DG_GATEWAY_API_BIND` | Loopback only, default 127.0.0.1 |
+| `DG_GATEWAY_API_PORT` | Internal API port, default 8080; planned host binding 8091 |
+| `DG_GATEWAY_TRUST_PROXY` | Default 0; enable only behind a proxy overwriting X-Real-IP |
+| `DG_FIREBASE_PROJECT_ID` | Separate Android Firebase project ID |
+| `DG_FCM_SERVICE_ACCOUNT_FILE` | Server-only Firebase service-account file path, private and owned by process user |
+
+With those paths configured by the operator, `python admin.py keygen --output /private/operator/registry.key`
+creates the key once without printing it. `python admin.py invite --output /private/operator/device.invite` writes a
+single-use enrollment invitation to a new mode-0600 file; it refuses to overwrite an existing file. Optional
+`--tenant ten_<hex>` pairs an additional device with an existing tenant. These are examples, not commands executed
+against a host. Deliver invitation contents through an approved private channel; do not paste server keys into chat.
+
+## Deployment boundaries and remaining gates
+
+**Do not expose this beta merely because unit tests pass.** Public deployment requires validated DNS/certificates,
+host firewall and egress rules, actual Asterisk parsing/reload/call evidence, Firebase project credentials, Android
+FCM/Telecom integration and resource limits appropriate to the existing host. The planned listeners are HTTPS 443,
+phone SIP TLS 5061 and RTP UDP 20000–20031. Provider SIP transports must be restricted by validated source policy;
+internal HTTP 8091/8080, AMI 5038 and control sockets remain private. Preserve other services already using port 8080.
+
+DNS checks alone do not prevent DNS rebinding, SIP redirects, malicious Contact/SDP targets or later DNS changes.
+Enforce public-only egress at the network layer, including IPv6, all DNS/SRV outcomes, proxies and media destinations.
+Block private/loopback/link-local/metadata/multicast destinations and unapproved service ports. LAN/VPN-only PBXs
+cannot be reached by this shared public host; they require a future separate authenticated connector. No private
+network egress exception is implemented.
+
+Defaults cap tenants at 50, accounts at 3 per tenant, installations at 3 per tenant, and pending call leases at 2 per
+account. These registry bounds do not replace a hard global Asterisk call limit, per-tenant outgoing call/rate limits,
+an invite issuance policy or measured CPU/memory/media capacity. Use a small invited beta and a conservative global
+call limit on the existing single-CPU host. Credential deletion, restart/recovery, encrypted backups/key recovery,
+certificate renewal, caller metadata retention, monitoring with no sensitive fields and abuse response need operational
+verification. Pending call rows are removed opportunistically after their expiry plus five minutes on later call
+creation; scheduled retention cleanup is still required for an idle deployment.
+
+Executed source evidence is recorded in `docs/ANDROID_BACKGROUND_CALLS.md` and `DEPLOYMENT.md`. Tests cover actual isolated loopback
+HTTP requests, tenant crossing, one-use/expired/concurrent invitation redemption, bearer revocation, ciphertext binding,
+absence of plaintext credentials in SQLite/WAL, idempotent lost-response recovery, token rotation/fanout, malformed and
+private destinations, private atomic configuration generations/rollback, AGI command boundaries, bounded call wake/
+cancellation, and mocked OAuth/FCM contracts. They do not prove live FCM delivery, Asterisk registration/media, real
+device background wake, a deployed service or arbitrary-provider compatibility. Separately executed host and
+live Firebase evidence, with its remaining SIP/media gates, is recorded in `DEPLOYMENT.md`.
+
+The Android automatic-setup/Offline checkpoint passed 113/113 app JVM tests across 18 suites, native
+FCM debug assembly and zero-warning/error lint. Actual Android Keystore interoperability passed 1/1 with four Python/four Java verifications and no SIP accounts; all 9 public HTTPS enrollment smoke checks passed on deployed image `3839918f…` with no SIP accounts and exact ephemeral cleanup. Registry schema5 requires a verified compatible rollback/backup plan for image upgrades.
+
+The final Android debug APK was installed over the existing emulator with unchanged UID and preserved data.
+No provider credentials were uploaded by the smoke/install operation. Actual hosted routing/media for the saved
+real SIP account still requires the user’s per-account consent and test. Schema4 was backed up privately before
+migration; no image-only downgrade or rollback exercise is claimed. See the current deployment checkpoint.
+
+## Portable network and active French gateway
+
+The active French gateway uses public IPv4 `82.66.253.245`, bridge `172.30.84.0/24` / `.2`, and image
+`10dad1631db620ac10adfbcf4d9de714fde0362da961edca43871ca51aedc430`. Original network defaults remain compatible
+with Amsterdam. Both units load the managed environment, and strict private-network validation precedes runtime or
+firewall changes. Explicit public DNS `1.1.1.1`/`1.0.0.1` avoids the confirmed blocked host/LAN-resolver startup path
+without weakening private-egress rules. Network-portability validation passed 141/141 including actual Compose JSON checks; the current caller-repair suite passed 150/150.
+
+Consistent encrypted schema5 data, sender/storage/TLS secrets and all enrollment/revocation state were preserved and
+vault-validated. Real provider registration is Registered; public health, hostname-TLS and 36 exact NAT mappings passed.
+The user’s DNS-only CNAME/DDNS alias was preserved. The old gateway/timer and phone proxy site are retired; private
+old backups remain intact. Temporary migration access/keys/exchange duplicates were removed, with existing services
+preserved. Only the phone-domain certificate/key/public metadata were copied for managed TLS bootstrap, not the old
+ACME account key.
+
+Post-migration real calls, FCM wake, media, forced renewal/reboot and physical Android behavior were not exercised.
+[DEPLOYMENT.md](DEPLOYMENT.md) records exact staging, resolved DNS failure and final verification evidence.
+
+
+## Hosted caller-name encoding correction (2026-11-16)
+
+The hosted worker now repairs only a public caller name that already contains U+FFFD, when the raw SIP From display is malformed UTF-8 and its bounded lossy form exactly matches Asterisk’s current name. It uses a whole-display Windows-1252 fallback before a literal AGI caller-name update. Valid Unicode, restricted/anonymous identities, mismatches, oversized and escaped/unsupported headers are left unchanged; number and presentation are preserved. The full backend suite passed 150/150 tests. Four isolated network-none Asterisk 20.6 cases under the 96-PID/384 MiB/0.75-CPU limits reproduced the pre-fix loss and verified repaired Latin-1/CP1252 smart quotes plus unchanged valid UTF-8 on the actual TLS phone From header; cancellation left zero channels. Android/JNI/notification code and APK `82035297…414c37`/native core `f0777527…8053c` are unchanged. Binary/source provenance confirms the existing native legacy fallback and byte-array UTF-8 bridge; no Android rebuild is needed. The worker-only French image `10dad1631db620ac10adfbcf4d9de714fde0362da961edca43871ca51aedc430` is deployed. Remote 4/4 image validation passed under the same limits; public health 200, anonymous-account 401 and hostname-trusted SIP TLS 5061 passed. Provider registration is Registered with zero channels, and the gateway/renewal timer are active. Database/secret mounts, runtime isolation, DNS/network and all 26 other containers were preserved. Real-provider repeat calls, Android notification display after this fix and answered media remain separate field checks. See [DEPLOYMENT.md](DEPLOYMENT.md) for rollout evidence.

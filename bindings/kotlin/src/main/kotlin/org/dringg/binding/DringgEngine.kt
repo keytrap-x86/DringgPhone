@@ -223,11 +223,17 @@ class DringgEngine private constructor(
 
     // ---- accounts -----------------------------------------------------------------------------------------------
 
-    /** Adds a live account. Events for the new id may arrive before this returns. */
+    /**
+     * Adds a live account. Events for the new id may arrive before this returns.
+     * Push parameters apply to REGISTER contacts only. Changing a device token requires removing and re-adding the account.
+     */
     fun addAccount(a: AccountConfiguration): AccountId {
+        validatePushParameters(a)
         val out = IntArray(1)
         val password = cString(a.password, "password")
+        var pushPrid: ByteArray? = null
         try {
+            pushPrid = cString(a.pushPrid, "pushPrid")
             checked {
                 bridge.accountAdd(
                     it,
@@ -243,13 +249,32 @@ class DringgEngine private constructor(
                     registerOnAdd = a.registerOnAdd,
                     srtpAllowInsecureSignaling = a.srtpAllowInsecureSignaling,
                     uuid = a.uuid?.let { u -> normalizedUuid(u, "uuid").encodeToByteArray() },
+                    pushProvider = cString(a.pushProvider, "pushProvider"),
+                    pushParam = cString(a.pushParam, "pushParam"),
+                    pushPrid = pushPrid,
                     outId = out,
                 )
             }
         } finally {
             password?.fill(0)
+            pushPrid?.fill(0)
         }
         return AccountId(out[0])
+    }
+
+    /** Keep URI/header syntax out of Contact parameters; mirrors validate_push_fields in the C core. */
+    private fun validatePushParameters(a: AccountConfiguration) {
+        val provider = a.pushProvider.orEmpty()
+        val param = a.pushParam.orEmpty()
+        val prid = a.pushPrid.orEmpty()
+        if (provider.isEmpty() && param.isEmpty() && prid.isEmpty()) return
+        if (provider.isEmpty()) throw DringgException.invalidArgument("pushProvider is required when push parameters are given")
+        if (prid.isEmpty()) throw DringgException.invalidArgument("pushPrid is required when push parameters are given")
+        fun valid(value: String, max: Int, extra: String): Boolean = value.length <= max &&
+            value.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it in extra }
+        if (!valid(provider, 32, "-")) throw DringgException.invalidArgument("pushProvider must be 1..32 characters [A-Za-z0-9-]")
+        if (!valid(param, 255, "._-")) throw DringgException.invalidArgument("pushParam must be at most 255 characters [A-Za-z0-9._-]")
+        if (!valid(prid, 512, "._:~-")) throw DringgException.invalidArgument("pushPrid must be 1..512 characters [A-Za-z0-9._:~-]")
     }
 
     fun removeAccount(id: AccountId) = checked { bridge.accountRemove(it, id.raw) }

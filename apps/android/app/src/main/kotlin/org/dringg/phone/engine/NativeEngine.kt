@@ -33,6 +33,9 @@ import org.dringg.binding.EngineConfiguration
 import org.dringg.binding.LogLevel
 import org.dringg.binding.StatusCode
 import org.dringg.binding.TlsTrustMode
+import org.dringg.phone.push.PushRegistration
+import org.dringg.phone.push.GatewayRoute
+import org.dringg.phone.push.AppliedPushRegistrations
 import org.dringg.binding.Event as BEvent
 import org.dringg.binding.AccountConfiguration as BAccountConfiguration
 import org.dringg.binding.SavedAccount as BSavedAccount
@@ -47,7 +50,11 @@ class NativeEngine private constructor(
     private val engine: DringgEngine,
     override val persistenceStatus: PersistenceStatus,
     override val tlsStatus: TlsStatus,
+    private val pushRegistration: (AccountConfiguration) -> PushRegistration?,
+    private val gatewayRoute: (AccountConfiguration) -> GatewayRoute?,
 ) : EngineClient {
+    private val appliedPush = AppliedPushRegistrations()
+    private val presenceRoutes = PresenceRoutePolicy()
 
     private inline fun <T> mapped(block: () -> T): T = try {
         block()
@@ -55,30 +62,36 @@ class NativeEngine private constructor(
         throw EngineException.fromStatus(e.status, e.message ?: "")
     }
 
-    override fun addAccount(config: AccountConfiguration, password: String?): AccountId = mapped {
-        AccountId(
-            engine.addAccount(
-                BAccountConfiguration(
-                    username = config.username,
-                    domain = config.domain,
-                    displayName = config.displayName,
-                    authUsername = config.authUsername,
-                    password = password,
-                    outboundProxy = config.outboundProxy,
-                    transport = org.dringg.binding.Transport.fromRaw(config.transport.raw),
-                    srtp = org.dringg.binding.SrtpMode.fromRaw(config.srtp.raw),
-                    registrationExpirySeconds = config.registrationExpirySeconds,
-                    registerOnAdd = config.registerOnAdd,
-                    srtpAllowInsecureSignaling = config.srtpAllowInsecureSignaling,
-                    uuid = config.uuid?.toString(),
-                ),
-            ).raw,
-        )
+    /** Called only on serial native IO. Avoid replacing a correctly configured live SIP account on token load. */
+    fun pushRegistrationChanged(config: AccountConfiguration, nativeId: AccountId?): Boolean {
+        val uuid = config.uuid ?: return true
+        val live = routedConfiguration(config, gatewayRoute(config))
+        return appliedPush.changed(uuid, nativeId, if (live.registerOnAdd) pushRegistration(live) else null)
     }
 
-    override fun removeAccount(id: AccountId) = mapped { engine.removeAccount(org.dringg.binding.AccountId(id.raw)) }
-    override fun subscribePresence(account: AccountId, destination: String): PresenceId = mapped {
-        PresenceId(engine.subscribePresence(org.dringg.binding.AccountId(account.raw), destination).raw)
+    override fun addAccount(config: AccountConfiguration, password: String?): AccountId = mapped {
+        // Original provider settings/credentials stay in their existing stores. Generated gateway credentials are
+        // transient native-call inputs and never replace the saved account or enter AppState.
+        val route = gatewayRoute(config)
+        val live = routedConfiguration(config, route)
+        val push = if (live.registerOnAdd) pushRegistration(live) else null
+        val id = AccountId(
+            engine.addAccount(
+                bindingConfiguration(config, live, route?.password ?: password, push),
+            ).raw,
+        )
+        config.uuid?.let { appliedPush.recorded(it, id, push) }
+        presenceRoutes.recorded(id, route != null)
+        id
+    }
+
+    override fun removeAccount(id: AccountId) = mapped {
+        engine.removeAccount(org.dringg.binding.AccountId(id.raw))
+        appliedPush.removed(id)
+        presenceRoutes.removed(id)
+    }
+    override fun subscribePresence(account: AccountId, destination: String): PresenceId = presenceRoutes.subscribe(account) {
+        mapped { PresenceId(engine.subscribePresence(org.dringg.binding.AccountId(account.raw), destination).raw) }
     }
     override fun unsubscribePresence(id: PresenceId) = mapped { engine.unsubscribePresence(org.dringg.binding.PresenceId(id.raw)) }
     override fun setRegistered(id: AccountId, registered: Boolean) =
@@ -183,7 +196,11 @@ class NativeEngine private constructor(
 
     override fun refreshAudioDevices() = mapped { engine.refreshAudioDevices() }
 
-    override fun shutdown() = engine.close()
+    override fun shutdown() {
+        engine.close()
+        appliedPush.clear()
+        presenceRoutes.clear()
+    }
 
     private fun toApp(s: BSelection) = when (s) {
         BSelection.SystemDefault -> AudioDeviceSelection.SystemDefault
@@ -196,6 +213,29 @@ class NativeEngine private constructor(
     }
 
     companion object {
+        /** The exact binding input used by addAccount; paused routes must reach JNI with registerOnAdd=false. */
+        internal fun bindingConfiguration(
+            config: AccountConfiguration, live: AccountConfiguration, effectivePassword: String?, push: PushRegistration?,
+        ): BAccountConfiguration = BAccountConfiguration(
+            username = live.username, domain = live.domain, displayName = config.displayName,
+            authUsername = live.authUsername, password = effectivePassword, outboundProxy = live.outboundProxy,
+            transport = org.dringg.binding.Transport.fromRaw(live.transport.raw),
+            srtp = org.dringg.binding.SrtpMode.fromRaw(live.srtp.raw),
+            registrationExpirySeconds = config.registrationExpirySeconds, registerOnAdd = live.registerOnAdd,
+            srtpAllowInsecureSignaling = live.srtpAllowInsecureSignaling, uuid = config.uuid?.toString(),
+            pushProvider = push?.provider, pushParam = push?.param, pushPrid = push?.prid,
+        )
+
+        internal fun routedConfiguration(config: AccountConfiguration, route: GatewayRoute?): AccountConfiguration =
+        if (route == null) config else config.copy(
+            username = route.username, domain = route.domain, authUsername = route.username,
+            registerOnAdd = config.registerOnAdd && route.desiredEnabled,
+            // The shared SIP core adds sip:, the transport parameter and ;lr to this host:port.
+            outboundProxy = route.domain,
+            transport = Transport.Tls, srtp = SrtpMode.Mandatory, srtpAllowInsecureSignaling = false,
+        )
+
+
         /**
          * Why TLS is off when no certificate bundle could be prepared. The core has no Android system trust store
          * (dringg.h, DG_TLS_TRUST_SYSTEM: "Windows, Android, iOS: not implemented"); the app exports the system CAs to a
@@ -227,6 +267,8 @@ class NativeEngine private constructor(
             tlsCaFile: String? = null,
             tlsUnavailableReason: String = TLS_UNAVAILABLE_REASON,
             nullAudio: Boolean = false,
+            pushRegistration: (AccountConfiguration) -> PushRegistration? = { null },
+            gatewayRoute: (AccountConfiguration) -> GatewayRoute? = { null },
         ): NativeEngine {
             val plain = EngineConfiguration(
                 userAgent = userAgent,
@@ -239,7 +281,7 @@ class NativeEngine private constructor(
             )
             val withTls = tlsCaFile?.let { plain.copy(enableTls = true, tlsCaFile = it, tlsTrustMode = TlsTrustMode.FileOnly) }
             val eventSink: (BEvent) -> Unit = { onEvent(toAppEvent(it)) }
-            val logSink: (LogLevel, String) -> Unit = { l, m -> onLog(severity(l), m) }
+            val logSink: (LogLevel, String) -> Unit = { l, m -> onLog(severity(l), redactPushTokens(m)) }
 
             // TLS first (when a bundle exists); a bundle the core refuses => the same engine without TLS, reason shown.
             fun createTlsOrPlain(db: String?): Pair<DringgEngine, TlsStatus> {
@@ -257,18 +299,22 @@ class NativeEngine private constructor(
 
             return try {
                 val (e, tls) = createTlsOrPlain(databasePath)
-                NativeEngine(e, PersistenceStatus.Enabled(databasePath), tls)
+                NativeEngine(e, PersistenceStatus.Enabled(databasePath), tls, pushRegistration, gatewayRoute)
             } catch (e: DringgException) {
                 if (e.code != StatusCode.Storage) throw EngineException.fromStatus(e.status, e.message ?: "")
                 val reason = e.message ?: "the database could not be opened"
                 try {
                     val (e2, tls) = createTlsOrPlain(null)
-                    NativeEngine(e2, PersistenceStatus.Unavailable(databasePath, reason), tls)
+                    NativeEngine(e2, PersistenceStatus.Unavailable(databasePath, reason), tls, pushRegistration, gatewayRoute)
                 } catch (e2: DringgException) {
                     throw EngineException.fromStatus(e2.status, e2.message ?: "")
                 }
             }
         }
+
+        /** RFC 8599 device tokens must not enter Diagnostics even at the core's trace log level. */
+        fun redactPushTokens(message: String): String = Regex("(?i)(pn-prid=)[^;>\\s\\]\\\"']+")
+            .replace(message) { "${it.groupValues[1]}<redacted>" }
 
         fun severity(l: LogLevel): LogSeverity = when (l) {
             LogLevel.Error -> LogSeverity.Error

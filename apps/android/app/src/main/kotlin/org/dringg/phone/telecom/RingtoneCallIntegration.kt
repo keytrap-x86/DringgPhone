@@ -16,10 +16,22 @@ class RingtoneCallIntegration(
     private val dispatch: (() -> Unit) -> Unit,
 ) : CallIntegration {
     @Volatile private var requested = false
+    private var notificationOwned = false
+    private var latestState: AppState? = null
     private var playing = false // dispatcher confined
 
-    override fun stateChanged(old: AppState, new: AppState) {
-        val wanted = new.engine == EngineStatus.Running &&
+    @Synchronized
+    override fun stateChanged(old: AppState, new: AppState) { latestState = new; update(new) }
+
+    @Synchronized
+    override fun setNotificationRingtoneOwned(owned: Boolean, current: AppState) {
+        notificationOwned = owned
+        // Store subscriber order is authoritative. The caller's snapshot can race a newer Ended event.
+        update(latestState ?: current)
+    }
+
+    private fun update(new: AppState) {
+        val wanted = !notificationOwned && new.engine == EngineStatus.Running &&
             new.calls.values.any { it.state == CallState.Incoming && !it.userHandled }
         if (wanted == requested) return
         requested = wanted

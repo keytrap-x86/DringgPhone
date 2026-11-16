@@ -32,6 +32,7 @@ import org.dringg.phone.AppContainer
 import org.dringg.phone.EngineMode
 import org.dringg.phone.demo.DemoSupport
 import org.dringg.phone.engine.NativeEngine
+import org.dringg.phone.push.HostedGatewaySupport
 
 enum class Tab(val title: String) { Keypad("Keypad"), Calls("Calls"), History("History"), Contacts("Contacts"), Settings("Settings") }
 
@@ -68,12 +69,13 @@ data class FormUi(val form: AccountForm, val isNew: Boolean, val saving: Boolean
  * that may call the engine runs on the container's serial [org.dringg.app.core.intents.IntentQueue] (never the main
  * thread); text edits of the dial field run on the caller's thread (they never touch the engine).
  */
-class AppViewModel(val container: AppContainer) : ViewModel() {
+class AppViewModel(val container: AppContainer, private val hostedController: org.dringg.phone.push.HostedGatewayController? = null) : ViewModel() {
     private val store = container.store
     private val queue = container.queue
     private val dial = DialPadModel()
     private val history = HistoryModel()
     val contacts = ContactsController(container.queue, container.contactsRepository, container.ids, store)
+    val hostedGateway get() = hostedController ?: HostedGatewaySupport.controllerFor(container)
     private var transferModel: TransferSheetModel? = null
 
     val state: StateFlow<AppState> = store.stateFlow
@@ -109,8 +111,10 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     private val appearanceKey get() = container.identity.prefKey("appearance")
     private val logLevelKey get() = container.identity.prefKey(DiagnosticsLogLevel.KEY)
 
+    private var unsubscribe: (() -> Unit)? = null
+
     init {
-        store.subscribe(Subscriber { old, new ->
+        unsubscribe = store.observe(Subscriber { old, new ->
             if (HistoryModel.needsReload(old, new) || old.engine != new.engine) queue.submit { reloadHistory() }
             if (old.liveCalls.isEmpty() && new.liveCalls.isNotEmpty() && _tab.value == Tab.Keypad && new.liveCalls.any { it.state != org.dringg.app.core.domain.CallState.Incoming }) {
                 _tab.value = Tab.Calls
@@ -314,6 +318,7 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     }
 
     fun startEditAccount(id: Uuid) {
+        if (hostedAccountMustBeDisconnected(id)) return
         val p = store.state.profiles.find { it.id == id } ?: return
         val m = store.meta
         _form.value = FormUi(AccountForm.editing(p.settings, m.tls.isAvailable, m.tlsUnavailableReason), isNew = false)
@@ -327,6 +332,7 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     fun saveForm() {
         val ui = _form.value ?: return
         if (!ui.form.canSave || ui.saving) return
+        ui.form.editingId?.let { if (hostedAccountMustBeDisconnected(it)) return }
         _form.value = ui.copy(saving = true, error = null)
         val settings = ui.form.settings(container.ids.newUuid())
         val password = ui.form.password
@@ -342,6 +348,7 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     }
 
     fun deleteAccount(id: Uuid) {
+        if (hostedAccountMustBeDisconnected(id)) return
         queue.submit {
             val err = store.deleteAccount(id)
             if (err == null) {
@@ -356,7 +363,18 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     }
 
     fun setAccountEnabled(id: Uuid, enabled: Boolean) {
+        hostedGateway?.takeIf { it.isRouted(id) }?.let { it.setAccountEnabled(id, enabled); return }
+        if (hostedAccountMustBeDisconnected(id)) return
         queue.submit { store.setAccountEnabled(enabled, id)?.let { _inlineError.value = it } }
+    }
+
+    private fun hostedAccountMustBeDisconnected(id: Uuid): Boolean {
+        val hosted = hostedGateway ?: return false
+        if (!hosted.requiresHostedCleanup(id)) return false
+        hosted.editingRequiresDisable(id)
+        _overlay.value = null
+        _tab.value = Tab.Settings
+        return true
     }
 
     /** Errors of intents started outside a form (account switch, delete from a list), shown like the global banner. */
@@ -421,5 +439,5 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
 
     fun onForeground() = container.onForeground()
 
-    override fun onCleared() { contacts.close() }
+    override fun onCleared() { unsubscribe?.invoke(); contacts.close() }
 }

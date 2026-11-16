@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="incoming_answer">Répondre</string>
+    <string name="incoming_hang_up">Raccrocher</string>
+    <string name="incoming_connecting">Connexion…</string>
+    <string name="incoming_active">Appel en cours</string>
+    <string name="incoming_open_app">Ouvrir DringgPhone</string>
+    <string name="incoming_answer_unavailable">Impossible de répondre pour le moment. Autorisez le microphone et gardez cet écran ouvert, puis réessayez.</string>
+    <string name="incoming_full_screen_title">Écran d’appel entrant</string>
+    <string name="incoming_full_screen_note">Autorisez les alertes d’appel en plein écran pour afficher l’appel quand le téléphone est verrouillé. Pendant que vous utilisez le téléphone, Android peut afficher une bannière d’appel.</string>
+</resources>

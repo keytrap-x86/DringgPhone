@@ -1,0 +1,12 @@
+secrets/
+key-backup/
+data/
+.env
+__pycache__/
+**/__pycache__/
+*.pyc
+*.sqlite*
+tests/
+test_*.py
+ops/
+*.log

@@ -105,16 +105,13 @@
     <string name="appearance_system">Système</string>
     <string name="appearance_light">Clair</string>
     <string name="appearance_dark">Sombre</string>
-    <string name="settings_audio">Audio</string>
-    <string name="settings_mic_allowed">Micro : autorisé</string>
-    <string name="settings_mic_denied">Micro : non autorisé — votre correspondant ne peut pas vous entendre</string>
-    <string name="settings_audio_note">La sortie audio suit Android pour le moment. Le choix du haut-parleur, de l’écouteur ou du Bluetooth arrivera avec l’intégration des appels au système.</string>
+    <string name="settings_background_calls_note">Maintient vos comptes SIP connectés lorsque vous quittez ou fermez l’application, avec une notification permanente. Consomme davantage de batterie. L’économie d’énergie de l’appareil peut retarder ou interrompre les appels entrants lorsque l’écran est éteint. Après un arrêt forcé ou le bouton Arrêter d’Android, rouvrez Dringg Phone pour recevoir de nouveau les appels.</string>
+    <string name="settings_background_notifications_required">Autorisez les notifications dans les paramètres Android pour activer les appels en arrière-plan et voir les appels entrants.</string>
+    <string name="settings_background_start_failed">Les appels en arrière-plan n’ont pas pu démarrer. Gardez l’application ouverte et réessayez de les activer.</string>
     <string name="settings_about">À propos</string>
     <string name="settings_version">Dringg Phone %1$s</string>
     <string name="settings_free_software">Logiciel libre : GPL-3.0-or-later. Aucune statistique, aucun pistage.</string>
-    <string name="settings_incoming_note">À propos des appels entrants : les appels ne sont reçus que lorsque Dringg Phone est ouvert. Rester joignable en arrière-plan (un service d’avant-plan facultatif) arrivera dans une prochaine version.</string>
     <string name="settings_diagnostics">Diagnostic</string>
-    <string name="settings_diagnostics_hint">Affiche le journal du moteur, le réseau et les détails d’enregistrement à partager.</string>
 
     <!-- Account form -->
     <string name="form_add_title">Ajouter un compte</string>

@@ -79,6 +79,30 @@ class RingtoneCallIntegrationTest {
         assertEquals(emptyList<String>(), playback.operations)
     }
 
+    @Test fun notificationOwnershipStopsProcessPlaybackBeforeSystemAlertAndRestoresOnlyLiveCall() {
+        val playback = Playback()
+        val integration = RingtoneCallIntegration(playback) { it() }
+        val ringing = state(incoming(1))
+        integration.stateChanged(state(), ringing)
+        integration.setNotificationRingtoneOwned(true, ringing)
+        integration.stateChanged(ringing, state(incoming(1), incoming(2)))
+        assertEquals(listOf("start", "stop"), playback.operations)
+        integration.setNotificationRingtoneOwned(false, state(incoming(2)))
+        assertEquals(listOf("start", "stop", "start"), playback.operations)
+    }
+
+    @Test fun releasingNotificationOwnerAfterCancellationCannotReviveQueuedIncomingPlayback() {
+        val playback = Playback()
+        val pending = mutableListOf<() -> Unit>()
+        val integration = RingtoneCallIntegration(playback) { pending += it }
+        integration.stateChanged(state(), state(incoming(1)))
+        integration.setNotificationRingtoneOwned(true, state(incoming(1)))
+        integration.stateChanged(state(incoming(1)), state())
+        integration.setNotificationRingtoneOwned(false, state(incoming(1))) // stale caller snapshot
+        pending.forEach { it() }
+        assertEquals(emptyList<String>(), playback.operations)
+    }
+
     @Test fun containerSubscriptionWorksWithoutActivityAndSilencesOnAnswerOrShutdown() {
         val playback = Playback()
         val engine = FakeEngine()

@@ -1,6 +1,7 @@
 package org.dringg.app.core.intents
 
 import org.dringg.app.core.domain.Timestamp
+import org.dringg.app.core.domain.CallState
 import org.dringg.app.core.platform.NetworkPathSnapshot
 
 /**
@@ -34,15 +35,25 @@ class NetworkCoordinator(private val coalesceSecs: Double) {
     private var last: NetworkPathSnapshot? = null
     /** End of the open coalescing window. */
     private var pending: Timestamp? = null
+    private var pendingPathChange = false
+    private var pendingPathChangeMask = 0
     /** Number of `handleNetworkChange` requests made so far (tests, diagnostics). */
-    var triggerCount: Int = 0
+    @Volatile var triggerCount: Int = 0
+        private set
+    /** Numeric diagnostics for the last actual recovery: 0 none, 1 wake, 2 observed path change. */
+    @Volatile var lastTriggerCause: Int = 0
+        private set
+    /** Changed path fields: connectivity=1, primary=2, interface names=4, IPv4=8, IPv6=16. No names or addresses. */
+    @Volatile var lastPathChangeMask: Int = 0
         private set
 
     /** The latest snapshot (Diagnostics). */
     val lastSnapshot: NetworkPathSnapshot? get() = synchronized(lock) { last }
 
     fun start() = synchronized(lock) { started = true }
-    fun stop() = synchronized(lock) { started = false; pending = null }
+    fun stop() = synchronized(lock) {
+        started = false; pending = null; pendingPathChange = false; pendingPathChangeMask = 0
+    }
 
     /** When the caller should poll next (null = nothing pending). */
     val nextDeadline: Timestamp? get() = synchronized(lock) { pending }
@@ -57,29 +68,48 @@ class NetworkCoordinator(private val coalesceSecs: Double) {
         }
         store.setNetwork(snapshot.status)
         if (previous == null) return // baseline
-        if (PathChangePolicy.shouldTrigger(previous, snapshot)) request(now)
+        if (PathChangePolicy.shouldTrigger(previous, snapshot)) {
+            val mask = (if (previous.satisfied != snapshot.satisfied) 1 else 0) or
+                (if (previous.primary != snapshot.primary) 2 else 0) or
+                (if (previous.interfaceNames != snapshot.interfaceNames) 4 else 0) or
+                (if (previous.supportsIpv4 != snapshot.supportsIpv4) 8 else 0) or
+                (if (previous.supportsIpv6 != snapshot.supportsIpv6) 16 else 0)
+            request(now, pathChange = true, pathMask = mask)
+        }
     }
 
     /** The device woke up / the app returned to the foreground. */
     fun receiveWake(now: Timestamp) = synchronized(lock) { if (started) request(now) }
 
-    private fun request(now: Timestamp) = synchronized(lock) {
+    private fun request(now: Timestamp, pathChange: Boolean = false, pathMask: Int = 0) = synchronized(lock) {
         if (pending == null) pending = now.plusSecs(coalesceSecs)
+        pendingPathChange = pendingPathChange || pathChange
+        pendingPathChangeMask = pendingPathChangeMask or pathMask
     }
 
     /** true when the window ended and the engine must be told now (counted). Skipped when the path is unsatisfied. */
-    fun poll(now: Timestamp): Boolean = synchronized(lock) {
+    fun poll(now: Timestamp, allowWakeRecovery: Boolean = true): Boolean = synchronized(lock) {
         val deadline = pending ?: return false
         if (now < deadline) return false
         pending = null
+        val pathChanged = pendingPathChange
+        val pathMask = pendingPathChangeMask
+        pendingPathChange = false
+        pendingPathChangeMask = 0
         if (last?.satisfied == false) return false
+        if (!pathChanged && !allowWakeRecovery) return false
+        lastTriggerCause = if (pathChanged) 2 else 1
+        lastPathChangeMask = pathMask
         triggerCount++
         true
     }
 
     /** [poll] + the engine call (best effort: the result is not shown). */
     fun pollAndRun(store: Store, now: Timestamp): Boolean {
-        if (!poll(now)) return false
+        // Opening the incoming-call UI must not reset its transport. Check at the end of the coalescing window:
+        // an INVITE can arrive after the foreground wake was queued. Actual network changes still recover.
+        val hasSetupCall = store.state.liveCalls.any { it.state != CallState.Active }
+        if (!poll(now, allowWakeRecovery = !hasSetupCall)) return false
         store.handleNetworkChange()
         return true
     }

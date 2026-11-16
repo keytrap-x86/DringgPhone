@@ -2,7 +2,8 @@
 
 Kotlin + Jetpack Compose (Material 3 components, Dringg theme from the design tokens), single activity, minSdk 26,
 target/compile SDK 37. Package `org.dringg.phone`; debug builds `org.dringg.phone.dev` (own data, own Keystore alias).
-No DI framework, no analytics or telemetry of any kind, no third-party libraries beyond AndroidX/Kotlin.
+No DI framework or analytics. Default builds use AndroidX/Kotlin; optional `-Pdringg.fcm=true` builds add Firebase
+Messaging for hosted incoming calls, with collection/auto-init disabled until explicit opt-in.
 
 ## Launcher icon
 
@@ -26,6 +27,8 @@ release packages use the same artwork. The shared vector source is `assets/icons
 - `platform/SystemCaBundle.kt`: export of the system CAs (`AndroidCAStore`, `system:` aliases) to the PEM bundle the core trusts (see TLS trust).
 - `ui/`: `AppViewModel`, `DringgApp` (scaffold, bottom navigation Keypad/Calls/History/Contacts/Settings, incoming banner, microphone gate), `ContactsController` (contacts state and queued file operations), `theme/` (tokens -> Material 3 colour scheme, typography, shapes; icons), `components/`, `screens/` (Keypad, Calls + transfer sheet, History, Contacts, Settings + account form + Diagnostics).
 - `telecom/CallIntegration.kt`: the SEAM for core-telecom (not implemented; TODO list there).
+- `telecom/BackgroundCalling.kt`, `BackgroundCallingService.kt`: user opt-in, persistent SIP registration service and status/incoming notifications. `IncomingCallNotice.kt` selects and sanitizes the displayed caller; `IncomingCallActionReceiver.kt` queues notification declines.
+- `push/HostedGateway*.kt`: automatic installation enrollment after explicit saved-account consent, provider upload, bounded HTTPS, encrypted gateway credentials, fail-closed native routing and safe UI projection. Optional `src/fcm/.../push` contains Firebase/token handling; `src/noFcm` keeps ordinary builds independent of Firebase.
 - `src/debug/.../demo/DemoSupport.kt`: the scripted demo engine; `src/release/...` a stub (release builds contain no demo).
 
 ## Build, test, run (exact commands)
@@ -125,20 +128,80 @@ atomic NIO replacement; its initial-save, overwrite and reload test passes on th
 
 ## Incoming ringtone
 
-Incoming calls use the supplied Universfield clip, bundled as `app/src/main/res/raw/ringtone.mp3` (the unchanged
-source is `assets/audio/ringtone.mp3` at the repository root). One native MediaPlayer loops the clip for all pending
-incoming calls. It stops as soon as the user answers/declines the last ringing call, the caller cancels, the call
-connects, or the engine shuts down. Repeated state updates and additional incoming calls do not restart or overlap it.
+Incoming calls use the supplied Universfield clip, bundled as `app/src/main/res/raw/ringtone.mp3` (unchanged source `assets/audio/ringtone.mp3`). With the call service running, Android owns the insistent incoming CallStyle notification ringtone on the versioned `incoming-calls-v2` channel; the process MediaPlayer is stopped before posting. Without the service, the process-owned `RingtoneCallIntegration` keeps one MediaPlayer for all pending incoming calls. Subscriber-ordered state prevents an old Incoming snapshot from restarting playback after cancellation. Demo/injected/null-audio alerts remain silent.
 
-The process-owned `RingtoneCallIntegration` is subscribed by `AppContainer`, independent of the visible screen.
-Playback uses Android ringtone/sonification audio attributes and the system ring volume/muting policy; it never
-changes volume, audio routes or microphone state. Demo, injected tests and null-audio builds remain silent by default.
-This does not implement AND-009/010/011: background registration, Telecom and incoming-call notifications still need
-their planned service/system integrations. The ringtone can only sound for calls the running process receives.
+Both owners use Android ringtone attributes and respect system ring volume, channel sound/blocking, silent and DND policy. The app does not change volume or audio routes. System-owned notification sound avoids relying on app playback from a background-started FCM service on Android 17. Audible playback and physical ring-volume/DND behavior still need executed hardware evidence.
 
-Validation on Windows: ringtone controller JVM tests, debug APK assembly and Android lint passed with
-`-Pdringg.native=false`. Device playback, ring volume/silent/DND behavior and interaction with live call audio still
-need verification on Android hardware.
+Incoming notifications provide Answer/Decline and a restricted call screen. Optional full-screen access in Settings permits lock-screen presentation; while the phone is in use Android may show a persistent heads-up call banner. The screen retains Hang up through the answered call and requires unlocking before opening the full app. Direct immutable Activity intents and process-session validation prevent stale Answer/open actions; core calls remain on serial IO. Telecom is a separate follow-up. See [the current validation record](../../docs/ANDROID_BACKGROUND_CALLS.md).
+
+## Background incoming calls (2026-11-16)
+
+The reported issue was clarified as Android **Force stop / Stop**. Android intentionally terminates the app and its
+services; users must reopen Dringg Phone to receive calls again. The background service handles ordinary activity
+closure and does not bypass explicit Force stop / Stop.
+
+In Settings > Incoming calls, enable **Receive calls in the background** and allow notifications. This is off by
+default, including after an upgrade. The app then shows an ongoing status notification and keeps the shared SIP
+engine running when the activity closes or is removed from recent apps. SIP accounts still need to register and
+the device needs a network connection. The status notification reports startup, waiting for registration, listening,
+no enabled accounts, or an unavailable engine; it does not claim that an unregistered account is reachable.
+
+An incoming CallStyle notification offers **Answer** and **Decline** and opens the limited call screen. Visible Answer
+requires microphone permission and acknowledged microphone foreground capability before answering. Decline uses an explicit, immutable, process-session-scoped action
+on the serial engine queue. The notice disappears when the call is answered, declined, cancelled, connected, or the
+engine stops; with multiple incoming calls it follows the oldest unhandled call. Disabling the setting removes
+waiting for new calls while preserving a call-owned microphone service until its answered call ends.
+
+`BackgroundCallingService` is non-exported, uses `stopWithTask=false` and requests `START_STICKY` recovery after
+system process reclamation. It promotes itself before starting the engine, whose startup and account restoration
+run off the main thread. Its `specialUse` type declares persistent SIP registration while awaiting calls from
+providers without push support; `phoneCall` is reserved for the future ongoing Telecom integration. A partial
+wake lock is held only for enabled accounts or live calls, renewed every five minutes with a ten-minute timeout,
+and released when no longer needed or when the service stops.
+
+This service uses more battery. Android Doze and manufacturer battery managers can still delay or block network
+access. The setting links to Android battery optimization settings so the user can allow background operation;
+it does not silently change battery policy. Android **Force stop** and the system task manager's **Stop** require
+reopening the app. Service-only mode has no boot restart. There is no app boot receiver, alarm restart, Telecom or
+guarantee of deep-sleep delivery. Optional hosted FCM support is described below. See
+[the implementation and validation record](../../docs/ANDROID_BACKGROUND_CALLS.md)
+for executed checks and the remaining hardware tests.
+
+Behavior validation passed 221 core-logic, 26 binding and 75 app JVM tests in each default/FCM variant, native debug
+assembly, debug/release Kotlin compilation and zero-warning lint. Android 17 / API 37 arm64 evidence includes 9 native
+lifecycle/callback checks rerun against the fixed core and two actual native TCP reset cases with 87 assertions.
+Earlier checks included 2 real-service tests with a silent injected engine and 1 real Google Play Services/Firebase token test. The automatic wake test
+checks its 30-second expiry and absence of phantom calls. R8 release code/minification passed; no signed release
+APK was built or published. A separate live zero-account FCM fixture also passed: HTTPS enrollment/token 204,
+ordinary process death, actual server send, a new process/service without an Activity or phantom call, 30.1-second
+wake expiry and precise fixture cleanup. Final synthetic SIPv8 then passed the actual AGI/FCM → new Android process →
+TLS registration → incoming SIP/180 path, exactly one phone attempt, no recovery until the first Ended event, caller
+cancellation/notice retraction, lease expiry and complete cleanup. A later wake-only recovery was outside the call.
+These checks do not establish external-provider calls, audible playback/media, physical-device/Doze behavior or Force stop bypass.
+
+## Optional Firebase and hosted calling
+
+The separate Firebase project `dringgphone` has Android clients for production and debug packages. Its ignored client
+configuration is `app/google-services.json`; FCM builds require it (or `-Pdringg.firebaseConfig=/path/to/config`).
+Use `-Pdringg.fcm=true` to include Messaging 26.0.2. Ordinary builds have no Google runtime dependency.
+
+FCM builds add **Hosted incoming calls** at `https://phone.dringg.com` with TLS SIP gateway `phone.dringg.com:5061`. Choose an existing saved SIP account and confirm its provider-credential upload. The current source then enrolls this installation automatically using its Keystore P256 key; no extra user signup or invitation input is needed. A ready, server-acknowledged FCM token still gates reading/uploading the saved provider password. A bounded in-memory consent request completes after an asynchronous token arrives, rejects account edits and is cancelled on process death. Device identity and generated gateway credentials stay encrypted in no-backup storage.
+
+Hosted routing and On/Off availability are separate. Off unregisters/persists locally before requesting an upstream pause, keeps its route on network failure and shows pending remote state. Use direct SIP instead preserves the existing On/Off choice. Disconnect hosted calling and go offline turns hosted profiles off before remote revocation; it does not restore online direct registration. The UI separately shows Phone → Dringg and the gateway’s timestamped Provider observation.
+
+The UI discloses server credential storage, gateway routing, pending provider/delivery verification and linked-device
+effects of removal. Failed remote deletion preserves the route for retry. Unknown hosted metadata blocks native
+direct-registration fallback and local original-account deletion. Account changes wait for calls to finish. Only a
+real SIP INVITE rings; high-priority fresh data-only FCM messages request a bounded service wake.
+
+Gateway source is in `infrastructure/hosted-push-gateway`. The authorized beta is deployed; public HTTPS, SIP TLS,
+network isolation and real server-to-Firebase-to-cold-Android wake have executed evidence. The bounded endpoint-readiness
+image is deployed and the fixed debug APK is built. Final SIPv8 passed cold-process incoming, caller cancellation,
+notice retraction and bounded lease expiry with one phone leg. External-provider call forwarding, audible ringing,
+media and physical Doze behavior remain open gates. One explicitly approved single-use 24-hour invitation was issued
+for manual emulator enrollment, stored in private files outside the repository. No automatic enrollment or provider
+credential upload was performed by that historical invitation handoff. No distribution-signed APK was published. See
+[the Android record](../../docs/ANDROID_BACKGROUND_CALLS.md) and the gateway deployment guide.
 
 ## TLS trust (system certificate authorities)
 The core has no Android system trust store (`DG_TLS_TRUST_SYSTEM` returns `DG_ERR_INVALID_STATE` with TLS on Android), and
@@ -194,10 +257,11 @@ read at engine start and handed to the core only (`dg_account_config.password`);
 
 ## Permissions
 `RECORD_AUDIO` is requested only when the user first places or answers a call (or calls back), after a short rationale;
-the call proceeds either way and a denial shows "Microphone access is off" with a link to the system settings.
+outgoing placement retains the existing microphone-off behavior, while incoming Answer waits for access and leaves the call ringing/declinable on denial.
 `ACCESS_LOCAL_NETWORK` (Android 17) is declared but not requested yet (see Verified).
-`POST_NOTIFICATIONS` is declared but never requested in this slice (nothing notifies yet). No foreground service,
-no `MANAGE_OWN_CALLS`, no full-screen intent.
+`POST_NOTIFICATIONS` is requested on Android 13+ only when enabling background or hosted calling; denial leaves that setting
+off and offers the app's system settings. The manifest declares `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`
+and `WAKE_LOCK` for the opted-in registration service. `FOREGROUND_SERVICE_MICROPHONE` is added only after visible Answer; no microphone is opened merely to ring. `USE_FULL_SCREEN_INTENT` supports the limited incoming screen, with API34+ access status/action in Settings and notification fallback. Its receiver, call Activity and service are non-exported. No `MANAGE_OWN_CALLS`, default-dialer role or direct battery-exemption request is used.
 
 ## Accessibility
 Every control has a TalkBack name matching the other apps ("Call", "Delete", "Mute" with state on/off, dial keys "2, A B
@@ -223,8 +287,10 @@ Verified on this machine:
     RTP rx/tx 131/131 -> End call -> History row "Outgoing, 600@10.0.2.2, ... duration 00:02").
   - `pnpm dev:android` installs and starts the native app; it writes `files/dringg.sqlite` and `no_backup/tls/system-ca-bundle.pem`.
 NOT verified: real audio (every emulator call used the null sound device; OpenSL ES untested), a physical device,
-Telecom/core-telecom (not implemented), foreground service / background registration, Doze and OEM battery managers,
+Telecom/core-telecom (not implemented), Doze and OEM battery managers,
 any visual check (no screen capture here; the owner checks visuals), TalkBack/large-font/landscape, x86_64.
+The background service was added after this AND-002 record; its separate evidence and limits are tracked in
+[`docs/ANDROID_BACKGROUND_CALLS.md`](../../docs/ANDROID_BACKGROUND_CALLS.md).
 
 **Android 17 local network access.** On API 37 every packet to a private address fails with `EPERM` ("Operation not
 permitted", seen as `pjsua_acc_set_registration ... pj_status 120001`) unless the RUNTIME permission
@@ -236,10 +302,11 @@ grant it through UiAutomation; the app does NOT request it yet, so on Android 17
 1. Runtime request of `ACCESS_LOCAL_NETWORK` (Android 17) with a rationale, ideally only for accounts whose server resolves
    to a private address; the account notice should say why registration fails ("Operation not permitted").
 2. Telecom via `androidx.core:core-telecom` (AND-010): `CallsManager` behind `telecom/CallIntegration.kt`.
-3. Foreground service opt-in (AND-009, ADR 0007): keep the registration while in the background, with a settings switch.
+3. Foreground service opt-in (AND-009, ADR 0007): implemented; complete physical-device, screen-off, process-recovery,
+   Doze and OEM battery-manager validation recorded in `docs/ANDROID_BACKGROUND_CALLS.md`.
 4. Audio routing / Bluetooth (AND-012): speaker, earpiece, headset, Bluetooth via CallEndpoint/AudioManager (the in-call
    Speaker control and Settings > Audio are placeholders now).
-5. Notifications (AND-011): incoming-call notification with full-screen intent, POST_NOTIFICATIONS / USE_FULL_SCREEN_INTENT.
+5. Notifications (AND-011): CallStyle Answer/Decline, limited call screen, optional full-screen access and system-owned ringing are implemented. Focused JVM checks and 9 isolated Android screen/service checks pass; verify audible/automatic lock-screen and actual media behavior on hardware. System Telecom integration remains open.
 6. `tel:` / `sip:` links (AND-013): intent filters that prefill the keypad, hostile URIs refused.
 7. TLS: done with the exported system CAs (see TLS trust); open: user-added CAs (opt-in?), revocation (core), a core-side
    Android trust store (CORE-040) would make the export unnecessary.
@@ -265,3 +332,18 @@ Verified 2026-11-15 on the arm64 emulator (Android 17): the release APK installs
 - Add a language: `values-xx/strings.xml`, one `<locale>` in `locales_config.xml`, one `XxStrings : Strings` listed in `L10n.all`. `LocalisationTest` (core-logic) and `StringsParityTest` (app) fail on a missing or untranslated key.
 - A new language must also be added to `localeFilters` in `app/build.gradle.kts` (otherwise the libraries' translations for it are stripped from the APK). `StringsParityTest` fails if `localeFilters` and `locales_config.xml` differ.
 - Not translated: log text, SIP/TLS/SRTP tokens, the diagnostics report, demo-mode texts, the brand name.
+
+## Incoming screen validation update (2026-11-16)
+
+Native FCM debug/app-test assembly and zero-warning/error lint passed. Focused checks passed 7 ringtone ownership, 3 incoming-session policy and 66 core Store tests. A separate disposable Android 17/API37 arm64/16KB AVD passed 6 incoming-screen cases, 2 CallStyle/service cases and 1 visible Answer with POST_NOTIFICATIONS denied. These use a silent fake engine and do not validate audible playback or media. They cover actual runtime mic grant continuation, denial, stale sessions, queued cancellation, long caller controls, microphone-type promotion and call-owned end cleanup. The real-account AVD was preserved. Secure-PIN, automatic locked-screen launch, actual microphone/media and physical-device audio/Doze remain unverified; see the [Android record](../../docs/ANDROID_BACKGROUND_CALLS.md).
+
+## Saved-account setup and Offline validation
+
+The automatic saved-SIP setup/independent availability patch is implemented in source; all 113 app JVM tests (18 suites, no failures/errors/skips), native FCM debug assembly and zero-warning/error lint pass. Disposable Android Keystore instrumentation passed 1/1 with four Python/four Java proof verifications, retry/reconstruction/revocation coverage and zero SIP accounts. The revised schema5 backend is deployed and all 9 metadata-only public HTTPS enrollment smoke checks passed with exact cleanup. The final debug APK was updated with -r on the real-account emulator without clearing data; real-provider hosted routing/media still requires explicit user enable/test. Backend source passed 134 tests and actual isolated Asterisk unregister/resume proof. These results do not establish a live external-provider pause or new client enrollment. Legacy administrator invitations remain an internal operator/test mechanism. See the [current Android record](../../docs/ANDROID_BACKGROUND_CALLS.md).
+
+Current handoff: **113/113 app JVM tests**, zero-warning/error lint and debug build passed. Native FCM debug APK
+SHA256 `aa6db40e8dc7b7a19e9a81b14436fbcd25d21fbd64555a722cab01e322ebc313`; backend image
+`3839918f94165a9e543169a0409a4dff3b99864e8ab0b5570db3fd9404dbf07a` is deployed. Nine public automatic-enrollment/
+revocation smoke checks passed with exact cleanup. The final APK was installed with `-r` on emulator-5554 with
+unchanged UID and preserved data, then launched. Real-provider hosted routing/media and physical-hardware behavior
+remain unverified; provider credentials still require the user’s explicit account enable/test.

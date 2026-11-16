@@ -44,6 +44,10 @@ import org.dringg.phone.security.FileSecretStore
 import org.dringg.phone.telecom.CallIntegration
 import org.dringg.phone.telecom.AndroidRingtone
 import org.dringg.phone.telecom.NoCallIntegration
+import org.dringg.phone.telecom.CallEvidenceProbe
+import org.dringg.phone.telecom.IncomingAvailabilityGuard
+import org.dringg.phone.push.PushSupport
+import org.dringg.phone.push.HostedGatewaySupport
 import java.io.File
 import java.security.SecureRandom
 
@@ -78,6 +82,15 @@ class AppContainer(
     val queue = IntentQueue(scope, Dispatchers.IO.limitedParallelism(1))
     val logs = LogRingBuffer(1000)
     val coordinator = NetworkCoordinator(1.0)
+    private val incomingAvailability = IncomingAvailabilityGuard(
+        state = { store.state },
+        hostedEnabled = { id -> HostedGatewaySupport.controllerFor(this)?.desiredEnabled(id) },
+        reject = { call -> queue.submit {
+            try { holder.hangUp(call) } catch (_: EngineException) {
+                // It may already have ended. Never log a caller, native exception or provider response here.
+            }
+        }; Unit },
+    )
 
     init {
         // Process lifetime, so changing screens/activities cannot leave a call ringing or duplicate the player.
@@ -123,7 +136,17 @@ class AppContainer(
             }
             engineDnsServers = network?.readNow()?.dnsServers
             val engine = try {
-                engineFactory(store::applyEvent) { level, message -> logs.append(level, message, clock.now()) }
+                engineFactory({ event ->
+                    try { if (incomingAvailability.shouldProject(event)) store.applyEvent(event) } finally {
+                        when (event) {
+                            is Event.CallStateChanged -> CallEvidenceProbe.record(1, 2, event.account.raw, event.call.raw,
+                                store.state.calls[event.call]?.state?.raw ?: -1)
+                            is Event.Registration -> CallEvidenceProbe.record(1, 1, event.account.raw, 0,
+                                store.state.accounts[event.account]?.registration?.raw ?: -1)
+                            else -> Unit
+                        }
+                    }
+                }) { level, message -> logs.append(level, message, clock.now()) }
             } catch (e: EngineException) {
                 store.failStart(PresentableError.fromEngine(e, L10n.s.action(Action.StartEngine)))
                 return@launch
@@ -132,6 +155,7 @@ class AppContainer(
                 return@launch
             }
             holder.target = engine
+            CallEvidenceProbe.engineReady(engine)
             queue.submit { store.start() }
             startNetwork()
         }
@@ -273,6 +297,8 @@ class AppContainer(
                             tlsCaFile = caFile,
                             tlsUnavailableReason = NativeEngine.TLS_UNAVAILABLE_REASON, // the detail (trust.error) is in the diagnostics report
                             nullAudio = nullAudio,
+                            pushRegistration = PushSupport::configuration,
+                            gatewayRoute = HostedGatewaySupport::route,
                         )
                     }
                 }
@@ -289,6 +315,13 @@ class AppContainer(
                 callIntegration = if (nullAudio || demo) NoCallIntegration else AndroidRingtone.integration(context),
                 contactsRepository = org.dringg.app.core.contacts.FileContactsRepository(File(File(databasePath).absoluteFile.parentFile, "contacts.csv")),
             )
+            if (!demo && !nullAudio) {
+                CallEvidenceProbe.initialize(context.applicationContext,
+                    { container.coordinator.triggerCount }, { container.coordinator.lastTriggerCause },
+                    { container.coordinator.lastPathChangeMask })
+                HostedGatewaySupport.initialize(context.applicationContext, container)
+                PushSupport.initialize(context.applicationContext, container)
+            }
             return container
         }
 

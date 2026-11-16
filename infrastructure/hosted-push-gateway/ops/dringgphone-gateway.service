@@ -1,0 +1,26 @@
+[Unit]
+Description=DringgPhone invitation-only hosted SIP push gateway
+Requires=docker.service dringgphone-firewall.service
+Wants=network-online.target
+After=network-online.target docker.service dringgphone-firewall.service caddy.service
+PartOf=docker.service
+
+[Service]
+Type=exec
+User=root
+Group=root
+WorkingDirectory=/docker_services/dringgphone
+EnvironmentFile=/docker_services/dringgphone/.env
+UMask=0077
+ExecStartPre=/usr/bin/bash /docker_services/dringgphone/enforce-egress.sh
+ExecStartPre=/usr/bin/python3 /docker_services/dringgphone/ops/renew_tls.py --copy-only
+ExecStartPre=/usr/bin/docker compose -p dringgphone -f compose.yml -f compose.deploy.yml --env-file .env config --quiet
+ExecStart=/usr/bin/docker compose -p dringgphone -f compose.yml -f compose.deploy.yml --env-file .env up --no-build --no-color --exit-code-from gateway gateway
+ExecStop=/usr/bin/docker compose -p dringgphone -f compose.yml -f compose.deploy.yml --env-file .env stop --timeout 20 gateway
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=45
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

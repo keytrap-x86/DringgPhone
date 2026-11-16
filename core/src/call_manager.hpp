@@ -158,6 +158,9 @@ public:
     void reap() noexcept;
     // Shutdown step 1: hangs up every live call (ENDED events queued).
     void hangup_all() noexcept;
+    // Explicit network reset closes TCP/TLS, so an unanswered incoming dialog cannot reliably receive its CANCEL.
+    // End only these ringing calls before closing the old transport. Answered CONNECTING/ACTIVE calls are preserved.
+    void end_unanswered_incoming_for_network_change() noexcept;
     // Shutdown step 2: ends anything left and deletes every pj::Call.
     void destroy_all() noexcept;
 

@@ -1,5 +1,6 @@
 // The Dringg Phone Android app (single activity, Jetpack Compose).
 import java.util.Properties
+import groovy.json.JsonSlurper
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -12,6 +13,39 @@ val demoMode: Boolean = providers.gradleProperty("dringg.demo").map { it.trim() 
 // Debug builds only: the engine uses the null sound device (headless emulators). Never the default, never in release;
 // instrumented tests pass nullAudio explicitly instead.
 val nullAudio: Boolean = providers.gradleProperty("dringg.nullAudio").map { it.trim() == "true" }.getOrElse(false)
+// FCM is an explicit build option; ordinary builds contain no Google runtime dependency.
+val fcmEnabled = providers.gradleProperty("dringg.fcm").map { it.trim() == "true" }.getOrElse(false)
+val pushGatewayDomain = providers.gradleProperty("dringg.pushGatewayDomain").orElse(if (fcmEnabled) "phone.dringg.com:5061" else "").get()
+val pushGatewayApiUrl = providers.gradleProperty("dringg.pushGatewayUrl").orElse(if (fcmEnabled) "https://phone.dringg.com" else "").get()
+require(pushGatewayApiUrl.isEmpty() || pushGatewayApiUrl.matches(Regex("https://[A-Za-z0-9.-]+(:[0-9]{1,5})?"))) {
+    "dringg.pushGatewayUrl must be an HTTPS origin without credentials, paths or query parameters"
+}
+require(pushGatewayDomain.isEmpty() || pushGatewayDomain.matches(Regex("[A-Za-z0-9.-]+(:[0-9]{1,5})?"))) {
+    "dringg.pushGatewayDomain must be a SIP hostname with optional port"
+}
+val firebaseConfiguration: Map<*, *>? = if (fcmEnabled) {
+    val configurationFile = providers.gradleProperty("dringg.firebaseConfig").orNull?.let(::file) ?: file("google-services.json")
+    require(configurationFile.isFile) { "FCM builds require app/google-services.json or -Pdringg.firebaseConfig=/path/to/google-services.json" }
+    JsonSlurper().parse(configurationFile) as? Map<*, *> ?: error("Invalid Firebase client configuration")
+} else null
+
+fun firebaseResources(packageName: String): Map<String, String> {
+    val configuration = firebaseConfiguration ?: return emptyMap()
+    val project = configuration["project_info"] as? Map<*, *> ?: error("Missing Firebase project information")
+    val client = (configuration["client"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.firstOrNull { candidate ->
+        val info = candidate["client_info"] as? Map<*, *>
+        (info?.get("android_client_info") as? Map<*, *>)?.get("package_name") == packageName
+    } ?: error("Firebase configuration has no Android client for $packageName")
+    val info = client["client_info"] as Map<*, *>
+    val apiKey = (client["api_key"] as? List<*>)?.filterIsInstance<Map<*, *>>()?.firstOrNull()?.get("current_key") as? String
+        ?: error("Missing Firebase client API key")
+    return mapOf(
+        "google_app_id" to (info["mobilesdk_app_id"] as? String ?: error("Missing Firebase app ID")),
+        "gcm_defaultSenderId" to (project["project_number"]?.toString() ?: error("Missing Firebase sender ID")),
+        "google_api_key" to apiKey,
+        "project_id" to (project["project_id"] as? String ?: error("Missing Firebase project ID")),
+    )
+}
 
 // Release signing: read from the git-ignored apps/android/keystore.properties (storeFile, storePassword, keyAlias,
 // keyPassword; storeFile relative to apps/android). Without that file the release APK is built UNSIGNED and cannot be
@@ -33,6 +67,9 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "FCM_ENABLED", fcmEnabled.toString())
+        buildConfigField("String", "PUSH_GATEWAY_SIP_DOMAIN", "\"$pushGatewayDomain\"")
+        buildConfigField("String", "PUSH_GATEWAY_API_URL", "\"$pushGatewayApiUrl\"")
     }
 
     signingConfigs {
@@ -52,6 +89,7 @@ android {
             versionNameSuffix = "-dev"
             buildConfigField("boolean", "DEMO_MODE", demoMode.toString())
             buildConfigField("boolean", "NULL_AUDIO", nullAudio.toString())
+            firebaseResources("org.dringg.phone.dev").forEach { (name, value) -> resValue("string", name, value) }
         }
         release {
             isMinifyEnabled = true
@@ -59,6 +97,7 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             buildConfigField("boolean", "DEMO_MODE", "false")
             buildConfigField("boolean", "NULL_AUDIO", "false")
+            firebaseResources("org.dringg.phone").forEach { (name, value) -> resValue("string", name, value) }
             signingConfig = signingConfigs.findByName("release")
             if (keystoreProps == null) logger.warn("dringg: no apps/android/keystore.properties, the release APK will be UNSIGNED")
         }
@@ -67,6 +106,16 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = fcmEnabled
+    }
+
+    sourceSets {
+        getByName("main").kotlin.directories += if (fcmEnabled) "src/fcm/kotlin" else "src/noFcm/kotlin"
+        if (fcmEnabled) {
+            getByName("debug").manifest.srcFile("src/fcm/AndroidManifest.xml")
+            getByName("release").manifest.srcFile("src/fcm/AndroidManifest.xml")
+            getByName("androidTest").kotlin.directories += "src/fcmAndroidTest/kotlin"
+        }
     }
 
     compileOptions {
@@ -105,6 +154,7 @@ kotlin {
 dependencies {
     implementation(project(":core-logic"))
     implementation(project(":dringg"))
+    if (fcmEnabled) implementation("com.google.firebase:firebase-messaging:26.0.2")
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core.ktx)

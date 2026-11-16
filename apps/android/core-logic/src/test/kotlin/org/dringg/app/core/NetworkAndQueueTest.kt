@@ -6,6 +6,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.dringg.app.core.domain.Timestamp
+import org.dringg.app.core.domain.CallDirection
+import org.dringg.app.core.domain.CallState
 import org.dringg.app.core.intents.IntentQueue
 import org.dringg.app.core.intents.NetworkCoordinator
 import org.dringg.app.core.intents.PathChangePolicy
@@ -142,6 +144,57 @@ class NetworkAndQueueTest {
         assertTrue("the decision is made; the engine call fails quietly", c.pollAndRun(r.store, t0.plusSecs(2.0)))
         assertTrue(r.engine.calls().isEmpty())
         assertNull("not shown: best-effort nudge", r.store.state.lastError)
+    }
+
+    @Test
+    fun foregroundWakeQueuedBeforeIncomingDoesNotResetCallSetup() {
+        for (state in listOf(CallState.Incoming, CallState.Dialing, CallState.Ringing, CallState.Connecting)) {
+            val (r, c) = make()
+            c.receivePath(r.store, wifi(), t0)
+            c.receiveWake(t0.plusSecs(0.1))
+            r.send(callEv(1, state, CallDirection.Incoming, "sip:fixture@example.test", 180))
+            assertFalse(c.pollAndRun(r.store, t0.plusSecs(2.0)))
+            assertNull(c.nextDeadline)
+            assertEquals(0, changes(r))
+            assertEquals(0, c.lastTriggerCause)
+            assertEquals(state, r.store.state.calls.values.single().state)
+        }
+    }
+
+    @Test
+    fun actualPathChangeCoalescedWithForegroundStillRecoversDuringSetup() {
+        for (pathFirst in listOf(false, true)) {
+            val (r, c) = make()
+            c.receivePath(r.store, wifi(), t0)
+            r.send(callEv(1, CallState.Incoming, CallDirection.Incoming, "sip:fixture@example.test", 180))
+            if (pathFirst) c.receivePath(r.store, cellular(), t0.plusSecs(0.1))
+            c.receiveWake(t0.plusSecs(0.2))
+            if (!pathFirst) c.receivePath(r.store, cellular(), t0.plusSecs(0.3))
+            assertTrue(c.pollAndRun(r.store, t0.plusSecs(2.0)))
+            assertFalse(c.pollAndRun(r.store, t0.plusSecs(3.0)))
+            assertEquals(1, changes(r))
+            assertEquals(2, c.lastTriggerCause)
+            assertEquals(6, c.lastPathChangeMask)
+        }
+    }
+
+    @Test
+    fun confirmedCallKeepsForegroundRecoveryAndSkippedWakeDoesNotLeakPathReason() {
+        val (r, c) = make()
+        c.receivePath(r.store, wifi(), t0)
+        active(r, 1)
+        c.receiveWake(t0.plusSecs(0.1))
+        assertTrue(c.pollAndRun(r.store, t0.plusSecs(2.0)))
+        assertEquals(1, c.lastTriggerCause)
+        assertEquals(0, c.lastPathChangeMask)
+        r.send(callEv(2, CallState.Incoming, CallDirection.Incoming, "sip:fixture@example.test", 180))
+        c.receivePath(r.store, cellular(), t0.plusSecs(3.0))
+        assertTrue(c.pollAndRun(r.store, t0.plusSecs(5.0)))
+        c.receiveWake(t0.plusSecs(6.0))
+        assertFalse(c.pollAndRun(r.store, t0.plusSecs(8.0)))
+        assertEquals(2, changes(r))
+        assertEquals(2, c.lastTriggerCause)
+        assertEquals(6, c.lastPathChangeMask)
     }
 
     // ---- serial intent queue ----

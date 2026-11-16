@@ -1,0 +1,20 @@
+[Unit]
+Description=Copy renewed DringgPhone SIP TLS credentials and request an idle restart
+After=docker.service caddy.service
+ConditionPathExists=/docker_services/dringgphone/secrets/gateway.key
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/bin/python3 /docker_services/dringgphone/ops/renew_tls.py
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/docker_services/dringgphone/secrets /run/lock
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=128M
+CPUQuota=20%

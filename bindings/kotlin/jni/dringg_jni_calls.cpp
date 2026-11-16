@@ -10,14 +10,17 @@ extern "C" {
 DGJNI_FN(nAccountAdd)(JNIEnv* env, jclass, jlong handle, jbyteArray display_name, jbyteArray username,
                       jbyteArray domain, jbyteArray auth_username, jbyteArray password, jbyteArray outbound_proxy,
                       jint transport, jint srtp, jint reg_expiry_sec, jboolean register_on_add,
-                      jboolean srtp_allow_insecure_signaling, jbyteArray uuid, jintArray out_id) {
+                      jboolean srtp_allow_insecure_signaling, jbyteArray uuid, jbyteArray push_provider,
+                      jbyteArray push_param, jbyteArray push_prid, jintArray out_id) {
     return guarded([&]() -> jint {
         DGJNI_ENGINE(e, handle);
         if (!has_length(env, out_id, 1)) return DG_ERR_INVALID_ARG;
         // CStr wipes its buffer when it goes out of scope (the password copy included).
         CStr dn(env, display_name), user(env, username), dom(env, domain), auth(env, auth_username),
-            pw(env, password), proxy(env, outbound_proxy), id(env, uuid);
-        if (!dn.ok() || !user.ok() || !dom.ok() || !auth.ok() || !pw.ok() || !proxy.ok() || !id.ok()) {
+            pw(env, password), proxy(env, outbound_proxy), id(env, uuid), provider(env, push_provider),
+            param(env, push_param), prid(env, push_prid);
+        if (!dn.ok() || !user.ok() || !dom.ok() || !auth.ok() || !pw.ok() || !proxy.ok() || !id.ok() ||
+            !provider.ok() || !param.ok() || !prid.ok()) {
             return DG_ERR_INTERNAL;
         }
         dg_account_config c;
@@ -35,6 +38,9 @@ DGJNI_FN(nAccountAdd)(JNIEnv* env, jclass, jlong handle, jbyteArray display_name
         c.register_on_add = register_on_add ? 1 : 0;
         c.srtp_allow_insecure_signaling = srtp_allow_insecure_signaling ? 1 : 0;
         c.uuid = id.get();
+        c.push_provider = provider.get();
+        c.push_param = param.get();
+        c.push_prid = prid.get();
         dg_account_id out = DG_INVALID_ID;
         const dg_status st = dg_account_add(e, &c, &out);
         if (st == DG_OK) put_int(env, out_id, 0, out);

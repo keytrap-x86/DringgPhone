@@ -1,0 +1,6 @@
+/state/
+/secrets/
+/.venv/
+*.sqlite*
+*.key
+*.invite

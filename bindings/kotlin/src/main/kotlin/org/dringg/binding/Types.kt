@@ -271,11 +271,18 @@ data class AccountConfiguration(
     val srtpAllowInsecureSignaling: Boolean = false,
     /** Lower-case 8-4-4-4-12 uuid of the saved account (labels history rows), or null. */
     val uuid: String? = null,
+    /** RFC 8599 provider, such as "apns" or "fcm"; null/empty push fields disable push parameters. */
+    val pushProvider: String? = null,
+    /** Provider-specific application/project identifier; optional (at most 255 ASCII characters). */
+    val pushParam: String? = null,
+    /** Opaque device registration token (at most 512 ASCII characters). Never log this value. */
+    val pushPrid: String? = null,
 ) {
-    /** The password never appears in logs or crash reports through toString. */
+    /** Passwords and device tokens never appear in logs or crash reports through toString. */
     override fun toString(): String =
         "AccountConfiguration(username=$username, domain=$domain, transport=$transport, srtp=$srtp, " +
-            "password=${if (password.isNullOrEmpty()) "<none>" else "<redacted>"}, uuid=$uuid)"
+            "password=${if (password.isNullOrEmpty()) "<none>" else "<redacted>"}, uuid=$uuid, " +
+            "pushProvider=$pushProvider, pushParam=$pushParam, pushPrid=${if (pushPrid.isNullOrEmpty()) "<none>" else "<redacted>"})"
 }
 
 /** RTP counters of a call (`dg_call_stats`). */

@@ -22,6 +22,29 @@ class NativeEngineMappingTest {
     private val acc = org.dringg.binding.AccountId(1)
     private val call = org.dringg.binding.CallId(7)
 
+    @Test fun pausedHostedRouteNeverRegistersOrFallsBackToOriginalProvider() {
+        val original = org.dringg.app.core.domain.StoredAccount(org.dringg.app.core.domain.Uuid.of(7), "alice", "provider.example").configuration()
+        val route = org.dringg.phone.push.GatewayRoute("gateway-user", "phone.dringg.com:5061", "private-fixture", false)
+        val paused = NativeEngine.routedConfiguration(original, route)
+        assertEquals(false, paused.registerOnAdd)
+        val forwarded = NativeEngine.bindingConfiguration(original, paused, route.password, null)
+        assertEquals(false, forwarded.registerOnAdd)
+        assertEquals("phone.dringg.com:5061", forwarded.domain)
+        assertEquals(null, forwarded.pushPrid)
+        assertEquals("phone.dringg.com:5061", paused.domain)
+        assertEquals("gateway-user", paused.username)
+        assertEquals("provider.example", original.domain)
+        assertEquals(false, NativeEngine.routedConfiguration(original.copy(registerOnAdd = false),
+            org.dringg.phone.push.GatewayRoute("gateway-user", "phone.dringg.com:5061", "private-fixture", true)).registerOnAdd)
+    }
+
+    @Test fun diagnosticsRedactEveryPushTokenWithoutChangingOtherContactParameters() {
+        val input = "Contact: <sip:phone@pbx;pn-provider=fcm;pn-prid=secret:device-token;transport=tls>\nPN-PRID=another.secret]"
+        val redacted = NativeEngine.redactPushTokens(input)
+        assertEquals("Contact: <sip:phone@pbx;pn-provider=fcm;pn-prid=<redacted>;transport=tls>\nPN-PRID=<redacted>]", redacted)
+        assertEquals("registration complete", NativeEngine.redactPushTokens("registration complete"))
+    }
+
     @Test fun presenceEventsMapAndFutureAvailabilityStaysUnknown() {
         for (state in 0..5) {
             assertEquals(

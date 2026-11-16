@@ -236,6 +236,19 @@ class StoreTest {
     }
 
     @Test
+    fun failedAnswerLeavesCurrentIncomingCallRingingAndDeclinable() {
+        val r = Rig.started()
+        r.send(callEv(1, CallState.Incoming, CallDirection.Incoming, "sip:a@b", 0))
+        r.engine.failOp("answer", EngineException(ErrorKind.InvalidState, 0, "unavailable"))
+        assertTrue(r.store.answer(CallId(1)).isErr)
+        assertFalse(r.store.state.calls[CallId(1)]!!.userHandled)
+        r.engine.failOp("answer", null)
+        r.store.answer(CallId(1)).unwrap()
+        assertTrue(r.store.state.calls[CallId(1)]!!.userHandled)
+        assertEquals(listOf("answer:1"), r.engine.calls())
+    }
+
+    @Test
     fun notificationActionsAreRouted() {
         val r = Rig.started()
         r.send(callEv(1, CallState.Incoming, CallDirection.Incoming, "sip:a@b", 0))

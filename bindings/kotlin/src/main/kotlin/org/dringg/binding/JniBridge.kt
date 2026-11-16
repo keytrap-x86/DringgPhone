@@ -46,11 +46,12 @@ internal object JniBridge : NativeBridge {
     override fun accountAdd(
         handle: Long, displayName: ByteArray?, username: ByteArray?, domain: ByteArray?, authUsername: ByteArray?,
         password: ByteArray?, outboundProxy: ByteArray?, transport: Int, srtp: Int, regExpirySec: Int,
-        registerOnAdd: Boolean, srtpAllowInsecureSignaling: Boolean, uuid: ByteArray?, outId: IntArray,
+        registerOnAdd: Boolean, srtpAllowInsecureSignaling: Boolean, uuid: ByteArray?,
+        pushProvider: ByteArray?, pushParam: ByteArray?, pushPrid: ByteArray?, outId: IntArray,
     ): Int = guarded {
         nAccountAdd(
             handle, displayName, username, domain, authUsername, password, outboundProxy, transport, srtp, regExpirySec,
-            registerOnAdd, srtpAllowInsecureSignaling, uuid, outId,
+            registerOnAdd, srtpAllowInsecureSignaling, uuid, pushProvider, pushParam, pushPrid, outId,
         )
     }
 
@@ -110,6 +111,12 @@ internal object JniBridge : NativeBridge {
     @JvmStatic private external fun nStatusString(status: Int): ByteArray?
     @JvmStatic private external fun nLastErrorMessage(): ByteArray?
 
+    // Debug-only numeric evidence, read reflectively by the disposable live fixture on its IO worker.
+    // Eight longs per row: sequence, monotonicNs, type, account, call, callState, direction, regState.
+    // Negative type markers contain no exception text: -1 callback exception, -2 local frame, -3 JVM attachment.
+    // The Release/NDEBUG shim returns an empty array. No engine handle, text, URI or token is exposed.
+    @JvmStatic private external fun nDebugCallEvents(): LongArray
+
     @JvmStatic private external fun nEngineCreate(
         userAgent: ByteArray?, logLevel: Int, udpPort: Int, tcpPort: Int, tlsPort: Int, enableTls: Boolean,
         tlsCaFile: ByteArray?, stunServer: ByteArray?, nullAudio: Boolean, tlsInsecureSkipVerify: Boolean,
@@ -122,7 +129,8 @@ internal object JniBridge : NativeBridge {
     @JvmStatic private external fun nAccountAdd(
         handle: Long, displayName: ByteArray?, username: ByteArray?, domain: ByteArray?, authUsername: ByteArray?,
         password: ByteArray?, outboundProxy: ByteArray?, transport: Int, srtp: Int, regExpirySec: Int,
-        registerOnAdd: Boolean, srtpAllowInsecureSignaling: Boolean, uuid: ByteArray?, outId: IntArray,
+        registerOnAdd: Boolean, srtpAllowInsecureSignaling: Boolean, uuid: ByteArray?,
+        pushProvider: ByteArray?, pushParam: ByteArray?, pushPrid: ByteArray?, outId: IntArray,
     ): Int
     @JvmStatic private external fun nAccountRemove(handle: Long, id: Int): Int
     @JvmStatic private external fun nAccountSetRegistered(handle: Long, id: Int, registered: Boolean): Int

@@ -65,8 +65,8 @@ import org.dringg.phone.ui.theme.color
 
 /**
  * Asks for RECORD_AUDIO only when the user first places or answers a call (never at launch), with a short rationale
- * first. The call proceeds whatever the answer is (a denial shows "Microphone access is off" on the call). POST_NOTIFICATIONS
- * is not requested at all in this slice: nothing notifies yet (incoming-call notifications come with AND-011).
+ * first. The call proceeds whatever the answer is (a denial shows "Microphone access is off" on the call).
+ * Notification permission is requested separately when the user enables background calling in Settings.
  */
 class MicrophoneGate(private val hasPermission: () -> Boolean, private val showRationale: (() -> Unit) -> Unit) {
     fun run(action: () -> Unit) {
@@ -137,6 +137,7 @@ private fun DringgRoot(vm: AppViewModel) {
     val inlineError by vm.inlineError.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val mic = rememberMicrophoneGate(vm)
+    val answerIncoming = rememberIncomingAnswer(vm, mic)
     val openAppSettings = {
         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
     }
@@ -161,7 +162,7 @@ private fun DringgRoot(vm: AppViewModel) {
                 if (!(tab == Tab.Calls && overlay == null && org.dringg.app.core.presentation.CallList.expandedCallId(state) == b.call)) {
                     IncomingCallBanner(
                         b,
-                        onAnswer = { mic.run { vm.answer(b.call) } },
+                        onAnswer = { answerIncoming(b.call) },
                         onDecline = { vm.hangUp(b.call) },
                         modifier = Modifier.padding(horizontal = MobileSize.GUTTER.dp, vertical = 8.dp),
                     )
@@ -189,7 +190,7 @@ private fun DringgRoot(vm: AppViewModel) {
                         Tab.Calls -> CallsScreen(
                             state, now, micGranted,
                             CallActions(
-                                answer = { id -> mic.run { vm.answer(id) } }, decline = vm::hangUp, hangUp = vm::hangUp,
+                                answer = answerIncoming, decline = vm::hangUp, hangUp = vm::hangUp,
                                 toggleMute = vm::toggleMute, toggleHold = vm::toggleHold, switchTo = vm::switchTo, hold = vm::hold,
                                 dismiss = vm::dismissCall, dismissTransferMessage = vm::dismissTransferMessage, openTransfer = vm::openTransfer,
                                 sendTone = vm::sendTone, addCall = vm::addCall, openMicrophoneSettings = openAppSettings,
@@ -217,6 +218,7 @@ private fun DringgRoot(vm: AppViewModel) {
                                 setEnabled = { id, on -> vm.setAccountEnabled(id, on) }, retry = vm::retryRegistration,
                                 setAppearance = vm::setAppearance, openDiagnostics = vm::openDiagnostics, openMicrophoneSettings = openAppSettings,
                             ),
+                            hostedGateway = vm.hostedGateway,
                         )
                     }
                 }

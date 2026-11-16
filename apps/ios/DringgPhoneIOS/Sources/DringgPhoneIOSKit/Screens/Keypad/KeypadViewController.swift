@@ -103,6 +103,8 @@ final class KeypadViewController: UIViewController {
     private let callButton = CircleButton(symbol: "phone.fill", title: nil, size: 72)
     private let reasonLabel = UILabel.dg(.caption, color: DGColor.textSecondary)
     private var observation: ObservationLoop?
+    /// Widest the 3-column pad gets (keys ~100 pt wide), so a thumb reaches 1/3/7/9 on a Pro Max.
+    static let padMaxWidth: CGFloat = 330
     private var placing = false { didSet { render() } }
     private var callError: PresentableError? { didSet { render() } }
 
@@ -170,11 +172,30 @@ final class KeypadViewController: UIViewController {
         reasonLabel.textAlignment = .center
         errorLabel.textAlignment = .center
 
-        let content = UIStackView(arrangedSubviews: [accountPanel, micNotice, fromButton, fieldRow, errorLabel, pad, callButton, reasonLabel])
+        // One-handed reach: status and notices stay at the top, while the number, pad and Call button sit at the bottom
+        // (a flexible spacer takes the slack, as in the system Phone app). The pad is capped in width so the outer columns
+        // stay within thumb reach on large phones. When the content is taller than the screen (notices, large text) it
+        // simply scrolls.
+        let padWrap = UIView()
+        padWrap.addSubview(pad)
+        pad.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            pad.topAnchor.constraint(equalTo: padWrap.topAnchor),
+            pad.bottomAnchor.constraint(equalTo: padWrap.bottomAnchor),
+            pad.centerXAnchor.constraint(equalTo: padWrap.centerXAnchor),
+            pad.leadingAnchor.constraint(greaterThanOrEqualTo: padWrap.leadingAnchor),
+            pad.widthAnchor.constraint(lessThanOrEqualToConstant: Self.padMaxWidth),
+            pad.widthAnchor.constraint(equalTo: padWrap.widthAnchor).withPriority(.defaultHigh),
+        ])
+        let flexible = UIView()
+        flexible.setContentHuggingPriority(.init(1), for: .vertical)
+        flexible.setContentCompressionResistancePriority(.init(1), for: .vertical)
+
+        let content = UIStackView(arrangedSubviews: [accountPanel, micNotice, fromButton, flexible, fieldRow, errorLabel, padWrap, callButton, reasonLabel])
         content.axis = .vertical
         content.spacing = DGSpace.s3
         content.alignment = .fill
-        content.setCustomSpacing(DGSpace.s4, after: pad)
+        content.setCustomSpacing(DGSpace.s4, after: padWrap)
         let scroll = UIScrollView()
         scroll.alwaysBounceVertical = true
         scroll.keyboardDismissMode = .onDrag
@@ -192,6 +213,9 @@ final class KeypadViewController: UIViewController {
             content.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             content.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
             content.widthAnchor.constraint(equalTo: readable.widthAnchor).withPriority(.defaultHigh),
+            // fill at least the visible area so the spacer pushes the pad down to the bottom
+            content.heightAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.heightAnchor,
+                                            constant: -(DGSpace.s3 + DGSpace.s4)),
         ])
         observation = ObservationLoop { [weak self] in self?.render() }
     }

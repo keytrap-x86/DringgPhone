@@ -19,6 +19,7 @@ import org.dringg.app.core.intents.IntentQueue
 import org.dringg.app.core.intents.NetworkCoordinator
 import org.dringg.app.core.intents.Store
 import org.dringg.app.core.intents.StoreConfig
+import org.dringg.app.core.intents.Subscriber
 import org.dringg.app.core.platform.AppIdentity
 import org.dringg.app.core.platform.Clock
 import org.dringg.app.core.platform.IdGenerator
@@ -41,6 +42,7 @@ import org.dringg.phone.security.AesGcmCipherBox
 import org.dringg.phone.security.AndroidKeystoreKey
 import org.dringg.phone.security.FileSecretStore
 import org.dringg.phone.telecom.CallIntegration
+import org.dringg.phone.telecom.AndroidRingtone
 import org.dringg.phone.telecom.NoCallIntegration
 import java.io.File
 import java.security.SecureRandom
@@ -76,6 +78,11 @@ class AppContainer(
     val queue = IntentQueue(scope, Dispatchers.IO.limitedParallelism(1))
     val logs = LogRingBuffer(1000)
     val coordinator = NetworkCoordinator(1.0)
+
+    init {
+        // Process lifetime, so changing screens/activities cannot leave a call ringing or duplicate the player.
+        store.subscribe(Subscriber { old, new -> callIntegration.stateChanged(old, new) })
+    }
 
     /** The engine log level chosen for THIS launch (a stored Trace choice is consumed). */
     val logLevelThisLaunch: DiagnosticsLogLevel = run {
@@ -279,6 +286,7 @@ class AppContainer(
                 network = network,
                 appVersion = version,
                 tlsTrust = if (demo) null else prepareTrust,
+                callIntegration = if (nullAudio || demo) NoCallIntegration else AndroidRingtone.integration(context),
                 contactsRepository = org.dringg.app.core.contacts.FileContactsRepository(File(File(databasePath).absoluteFile.parentFile, "contacts.csv")),
             )
             return container

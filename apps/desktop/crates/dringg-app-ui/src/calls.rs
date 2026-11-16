@@ -96,7 +96,8 @@ impl CallsView {
         let now = m.now();
         let name = p.remote_name.clone();
         let id = c.id;
-        let mut actions = div().id("card-actions").role(Role::Toolbar).aria_label(t(Msg::CallActions)).flex().flex_row().flex_wrap().gap(px(space::S1));
+        let mut actions = div().id("card-actions").role(Role::Toolbar).aria_label(t(Msg::CallActions)).grid().grid_cols(2).gap(px(space::S2));
+        let mut end_action = None;
         for a in p.actions.iter().copied() {
             let (bid, label, aria): (&str, String, String) = match a {
                 CardAction::Answer => ("card-answer", t(Msg::Answer), tr!(Msg::AnswerCallFrom, name = name)),
@@ -109,7 +110,35 @@ impl CallsView {
                 CardAction::Dismiss => ("card-dismiss", t(Msg::Dismiss), t(Msg::Dismiss)),
             };
             let n = name.clone();
-            let mut b = Button::new(bid).label(label).dense().rounded(px(radius::PILL)).accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| Self::act(id, &n, a, cx)));
+            let icon = match a {
+                CardAction::Answer => IconName::Phone,
+                CardAction::Decline | CardAction::HangUp => IconName::PhoneOff,
+                CardAction::Mute => if p.muted { IconName::MicOff } else { IconName::Mic },
+                CardAction::Hold => IconName::Pause,
+                CardAction::Transfer => IconName::PhoneForwarded,
+                CardAction::Keypad => IconName::Grid3x3,
+                CardAction::Dismiss => IconName::CircleCheck,
+            };
+            let terminal = matches!(a, CardAction::HangUp | CardAction::Dismiss);
+            let mut b = Button::new(bid)
+                .dense()
+                .w_full()
+                .min_w_0()
+                .h(px(if terminal { space::S10 } else { 52. }))
+                .px(px(space::S1))
+                .rounded(px(radius::MD))
+                .secondary()
+                .accessibility_label(aria)
+                .on_click(cx.listener(move |_, _, _, cx| Self::act(id, &n, a, cx)));
+            if terminal {
+                b = b.label(label).icon(icon);
+            } else {
+                b = b.child(
+                    div().flex().flex_col().items_center().gap(px(space::S1)).min_w_0()
+                        .child(Icon::from(icon).size(px(18.)))
+                        .child(text(typography::LABEL, label).max_w_full().overflow_hidden().text_ellipsis()),
+                );
+            }
             if a == CardAction::Transfer {
                 // A second transfer is disabled while one is in progress (the core refuses it as well).
                 b = b.disabled(!p.transfer_enabled);
@@ -118,9 +147,14 @@ impl CallsView {
                 CardAction::HangUp | CardAction::Decline => b.danger(),
                 CardAction::Answer => b.success(),
                 CardAction::Mute => b.toggled(p.muted).selected(p.muted),
+                CardAction::Hold => b.toggled(p.hold_is_resume).selected(p.hold_is_resume),
                 _ => b,
             };
-            actions = actions.child(if a == CardAction::HangUp { probed("hang-up", b, window, cx) } else { b.into_any_element() });
+            if terminal {
+                end_action = Some(if a == CardAction::HangUp { probed("hang-up", b, window, cx) } else { b.into_any_element() });
+            } else {
+                actions = actions.child(b);
+            }
         }
         let mut info_row = div().flex().flex_row().flex_wrap().gap(px(space::S2)).items_center();
         if let Some(codec) = &p.codec {
@@ -152,37 +186,41 @@ impl CallsView {
             .flex()
             .flex_col()
             .gap(px(space::S2))
-            .gap(px(space::S3))
             .p(px(space::S4))
-            .rounded(px(radius::XL))
+            .min_w_0()
+            .rounded(px(radius::LG))
             .bg(tokens(color::SURFACE, cx))
             .border_1()
-            .border_color(tokens(color::BORDER_SUBTLE, cx).opacity(0.7))
-            .shadow_md()
+            .border_color(tokens(color::BORDER_SUBTLE, cx))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .gap(px(space::S3))
-                    .child(widgets::avatar(&name, dringg_app_core::design::size::AVATAR + 4.0, cx))
-                    .child(div().flex_1().min_w_0().child(text(typography::TITLE, name.clone()).overflow_hidden().text_ellipsis()))
-                    .child(state_pill("card-state", &p.state, cx)),
+                    .gap(px(space::S2))
+                    .child(state_pill("card-state", &p.state, cx))
+                    .children(if p.shows_duration { call_duration_text(c, now) } else { None }.map(|d| {
+                        widgets::status_line("card-duration", tr!(Msg::DurationValue, duration = d), text(typography::TITLE, d))
+                    })),
+            )
+            .child(
+                text(typography::HEADING, name.clone())
+                    .id("card-caller")
+                    .aria_label(name.clone())
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .test_support(),
             );
         if let Some(a) = &p.account_title {
-            card = card.child(caption(tr!(Msg::ToAccount, account = sanitize(a, 120)), cx));
-        }
-        if p.shows_duration {
-            if let Some(d) = call_duration_text(c, now) {
-                card = card.child(widgets::status_line("card-duration", tr!(Msg::DurationValue, duration = d), text(typography::DISPLAY, d)));
-            }
+            card = card.child(caption(tr!(Msg::ToAccount, account = sanitize(a, 120)), cx).overflow_hidden().text_ellipsis());
         }
         card = card.child(info_row);
         if let Some(t) = &p.transfer {
             card = card.child(transfer_status("transfer", t, id, cx));
         }
-        card.child(actions.test_support()).test_support().into_any_element()
+        card.child(actions.test_support()).children(end_action).test_support().into_any_element()
     }
 
     fn row(&self, r: &CallRowPresentation, c: &CallInfo, idx: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -190,7 +228,7 @@ impl CallsView {
         let now = m.now();
         let name = r.remote_name.clone();
         let id = r.id;
-        let mut actions = div().flex().flex_row().flex_wrap().justify_end().gap(px(space::S1));
+        let mut actions = div().grid().grid_cols(2).gap(px(space::S2));
         for a in r.actions.iter().copied() {
             // The element id is the English slug of the action, never the (translated) label.
             let (slug, label, aria) = match a {
@@ -204,7 +242,7 @@ impl CallsView {
             };
             let bid = format!("row-{idx}-{slug}");
             let n = name.clone();
-            let mut b = Button::new(ElementId::Name(bid.into())).label(label).tight().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| match a {
+            let mut b = Button::new(ElementId::Name(bid.into())).label(label).dense().w_full().min_w_0().h(px(36.)).rounded(px(radius::MD)).secondary().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| match a {
                 CallRowAction::Answer => intents::submit(cx, move |s| { let _ = s.answer(id); }),
                 CallRowAction::Decline | CallRowAction::HangUp => intents::submit(cx, move |s| { let _ = s.hang_up(id); }),
                 CallRowAction::SwitchTo => intents::submit(cx, move |s| { let _ = s.switch_to(id); }),
@@ -225,10 +263,10 @@ impl CallsView {
         }
         let mut top = div()
             .flex()
-            .flex_row()
-            .items_center()
+            .flex_col()
+            .items_start()
             .gap(px(space::S2))
-            .child(div().flex_1().min_w_0().child(text(typography::BODY, name.clone()).overflow_hidden().text_ellipsis()))
+            .child(text(typography::TITLE, name.clone()).w_full().overflow_hidden().text_ellipsis())
             .child(state_pill(ElementId::Name(format!("row-{idx}-state").into()), &r.state, cx));
         if r.shows_duration {
             if let Some(d) = call_duration_text(c, now) {
@@ -241,15 +279,15 @@ impl CallsView {
             .aria_label(tr!(Msg::CallWithState, name = name, state = r.state.text))
             .flex()
             .flex_col()
-            .gap(px(space::S1))
+            .gap(px(space::S3))
             .p(px(space::S3))
-            .rounded(px(radius::XL))
+            .rounded(px(radius::LG))
             .bg(tokens(color::SURFACE, cx))
             .border_1()
-            .border_color(if c.state == dringg_app_core::domain::CallState::Incoming { tokens(color::STATE_INCOMING, cx) } else { cx.theme().border })
+            .border_color(cx.theme().border)
             .child(top)
             .children(r.transfer.as_ref().map(|t| transfer_status(format!("row-{idx}-transfer"), t, id, cx)))
-            .child(div().flex().flex_row().justify_end().child(actions))
+            .child(actions)
             .test_support()
             .into_any_element()
     }
@@ -258,8 +296,8 @@ impl CallsView {
 impl Render for CallsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = self.model.read(cx).state.clone();
-        let rows = call_list::rows(&s);
-        if rows.is_empty() {
+        let rows = call_list::rows_below_incoming_banner(&s);
+        if s.calls.is_empty() {
             return div()
                 .id("calls-empty")
                 .role(Role::Status)

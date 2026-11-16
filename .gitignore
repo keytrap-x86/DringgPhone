@@ -14,3 +14,6 @@ local.properties
 __pycache__/
 *.pyc
 node_modules/
+
+# Rust/Cargo build artifacts in any workspace.
+target/

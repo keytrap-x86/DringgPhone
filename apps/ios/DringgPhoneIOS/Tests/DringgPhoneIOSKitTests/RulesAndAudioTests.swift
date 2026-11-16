@@ -1,3 +1,4 @@
+import CallKit
 import DringgAppCore
 import DringgKit
 import XCTest
@@ -5,6 +6,10 @@ import XCTest
 
 @MainActor
 final class CallKitRulesTests: XCTestCase {
+    func testProviderUsesTheBundledCustomRingtone() {
+        XCTAssertEqual(SystemCallProvider.configuration().ringtoneSound, "ringtone.wav")
+    }
+
     private func call(_ dir: CallDirection, connected: Bool, status: Int32, reason: String = "", transferred: Bool = false) -> CallInfo {
         var s = AppState()
         let id = CallID(rawValue: 1)

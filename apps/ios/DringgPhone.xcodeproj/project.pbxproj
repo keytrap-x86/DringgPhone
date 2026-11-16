@@ -10,6 +10,7 @@
 		D1000000000000000000B001 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1000000000000000000F001 /* main.swift */; };
 		D1000000000000000000B002 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D1000000000000000000F003 /* Assets.xcassets */; };
 		D1000000000000000000B004 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = D1000000000000000000F006 /* InfoPlist.xcstrings */; };
+		D1000000000000000000B005 /* ringtone.wav in Resources */ = {isa = PBXBuildFile; fileRef = D1000000000000000000F007 /* ringtone.wav */; };
 		D1000000000000000000B003 /* DringgPhoneIOSKit in Frameworks */ = {isa = PBXBuildFile; productRef = D1000000000000000000C002 /* DringgPhoneIOSKit */; };
 /* End PBXBuildFile section */
 
@@ -18,6 +19,7 @@
 		D1000000000000000000F002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		D1000000000000000000F003 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D1000000000000000000F006 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		D1000000000000000000F007 /* ringtone.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = ../../assets/audio/ringtone.wav; sourceTree = SOURCE_ROOT; };
 		D1000000000000000000F004 /* DringgPhone.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DringgPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D1000000000000000000F005 /* DringgPhoneIOS */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = DringgPhoneIOS; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -38,6 +40,7 @@
 			isa = PBXGroup;
 			children = (
 				D1000000000000000000F005 /* DringgPhoneIOS */,
+				D1000000000000000000F007 /* ringtone.wav */,
 				D1000000000000000000E002 /* DringgPhone */,
 				D1000000000000000000E003 /* Products */,
 			);
@@ -129,6 +132,7 @@
 			files = (
 				D1000000000000000000B002 /* Assets.xcassets in Resources */,
 				D1000000000000000000B004 /* InfoPlist.xcstrings in Resources */,
+				D1000000000000000000B005 /* ringtone.wav in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

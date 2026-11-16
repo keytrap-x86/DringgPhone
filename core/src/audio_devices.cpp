@@ -8,6 +8,15 @@
 
 #include <pjsua2.hpp>
 
+#if defined(_WIN32)
+#include <windows.h>
+#include <limits>
+
+// Pinned Windows PJSIP extension (scripts/patch-pjsip-wmme.ps1). Its lookup
+// uses the same factory/local device mapping as the stream that will be opened.
+extern "C" const char* dringg_pjmedia_aud_full_name(pjmedia_aud_dev_index id);
+#endif
+
 namespace dringg {
 
 namespace audio {
@@ -45,6 +54,27 @@ bool serves(const AudioDeviceEntry& e, bool capture) {
 }
 
 } // namespace
+
+#if defined(_WIN32)
+std::string wmme_name_utf8(std::string_view name, unsigned code_page) {
+    // PJSIP's WMME backend returns CP_ACP, including in Unicode builds
+    // (PJ_NATIVE_TO_STRING uses CP_ACP). Decode before UTF-8 sanitising.
+    if (name.empty()) return {};
+    if (name.size() > static_cast<size_t>((std::numeric_limits<int>::max)())) return std::string(name);
+    const int size = static_cast<int>(name.size());
+    const int wide_size = MultiByteToWideChar(code_page, 0, name.data(), size, nullptr, 0);
+    if (wide_size <= 0) return std::string(name);
+    std::wstring wide(static_cast<size_t>(wide_size), L'\0');
+    if (MultiByteToWideChar(code_page, 0, name.data(), size, wide.data(), wide_size) != wide_size)
+        return std::string(name);
+    const int utf8_size = WideCharToMultiByte(CP_UTF8, 0, wide.data(), wide_size, nullptr, 0, nullptr, nullptr);
+    if (utf8_size <= 0) return std::string(name);
+    std::string utf8(static_cast<size_t>(utf8_size), '\0');
+    if (WideCharToMultiByte(CP_UTF8, 0, wide.data(), wide_size, utf8.data(), utf8_size, nullptr, nullptr) != utf8_size)
+        return std::string(name);
+    return utf8;
+}
+#endif
 
 std::string sanitize_utf8(std::string_view in, size_t capacity) {
     std::string out;
@@ -170,6 +200,13 @@ AudioDeviceList AudioDevices::enumerate() const {
         e.id = static_cast<int32_t>(i);  // PJSIP's global index; enumDev2 returns them in order
         e.name = infos[i].name;
         e.driver = infos[i].driver;
+#if defined(_WIN32)
+        if (e.driver == "WMME") {
+            e.name = audio::wmme_name_utf8(e.name);
+            if (const char* full_name = dringg_pjmedia_aud_full_name(e.id); full_name && full_name[0])
+                e.name = full_name;
+        }
+#endif
         e.input_channels = static_cast<int32_t>(infos[i].inputCount);
         e.output_channels = static_cast<int32_t>(infos[i].outputCount);
         out.push_back(std::move(e));

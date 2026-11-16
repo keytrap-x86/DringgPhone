@@ -17,6 +17,18 @@ DRINGG_IT_SERVER=127.0.0.1 DRINGG_IT_PASSWORD_1003=<EXT1003_PASSWORD from test-a
 # the TLS tests also need the git-ignored test CA infrastructure/sip-test-server/certs/ca.crt (override: DRINGG_IT_CA_FILE)
 ```
 
+## Incoming ringtone
+
+Incoming calls loop the supplied Universfield clip through `NSSound`, including while the window is focused or
+closed to the menu bar. One loop covers all unanswered callers; answering, declining, cancellation, or engine shutdown
+stops it when no caller remains. Incoming notifications are silent to avoid a second sound. The MP3 in
+`Sources/DringgPhoneUI/Resources/ringtone.mp3` is a byte-for-byte copy of `assets/audio/ringtone.mp3`; SwiftPM and the
+existing bundle script include it. Playback uses the system output device without opening the microphone.
+
+`RingtoneControllerTests` cover call transitions, concurrent callers, shutdown, and resource decoding; shared store tests
+cover immediate notification of accepted answer/decline actions. These new Apple tests require macOS and have not been
+run from the Windows workspace where the ringtone was added.
+
 ## Shared logic lives in `apps/apple-shared` (APPLE-001)
 Everything that does not need AppKit or SwiftUI moved to `apps/apple-shared` (see its README): the store (`Store/`),
 accounts logic, presentation types (state, call card, call list, history, transfer, menu-bar state), dial logic, notification

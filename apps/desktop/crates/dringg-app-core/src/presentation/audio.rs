@@ -1,7 +1,7 @@
 //! Audio device choice: a saved preference (by name and driver, never by the core's index) mapped onto the core's
 //! current device list. Ported from `AudioPreference.swift`.
 
-use super::text::sanitize;
+use super::text::sanitize_device_name;
 use crate::domain::*;
 use crate::i18n::{t, Msg};
 use crate::tr;
@@ -89,10 +89,10 @@ pub fn resolve(p: &AudioPreference, devices: &[AudioDevice]) -> SelectionPlan {
 pub fn notices(plan: &SelectionPlan) -> Vec<String> {
     let mut n = Vec::new();
     if let Some(k) = &plan.missing_input {
-        n.push(tr!(Msg::MicrophoneNotConnected, name = sanitize(&k.name, 128)));
+        n.push(tr!(Msg::MicrophoneNotConnected, name = sanitize_device_name(&k.name)));
     }
     if let Some(k) = &plan.missing_output {
-        n.push(tr!(Msg::SpeakerNotConnected, name = sanitize(&k.name, 128)));
+        n.push(tr!(Msg::SpeakerNotConnected, name = sanitize_device_name(&k.name)));
     }
     n
 }
@@ -116,7 +116,7 @@ impl AudioChoice {
     pub fn choices(devices: &[AudioDevice], saved: Option<&AudioDeviceKey>, input: bool) -> Vec<AudioChoice> {
         let usable: Vec<&AudioDevice> = devices.iter().filter(|d| if input { d.input_channels > 0 } else { d.output_channels > 0 }).collect();
         let current = usable.iter().find(|d| if input { d.is_default_input } else { d.is_default_output });
-        let title = |n: &str| sanitize(n, 128);
+        let title = sanitize_device_name;
         let mut out = vec![AudioChoice {
             key: None,
             title: current.map(|d| tr!(Msg::SystemDefaultNamed, name = title(&d.name))).unwrap_or_else(|| t(Msg::SystemDefault)),
@@ -138,6 +138,22 @@ impl AudioChoice {
 pub(crate) mod tests {
     use super::*;
     use crate::platform::InMemoryPreferences;
+
+    #[test]
+    fn device_labels_keep_the_entire_name_in_choices_and_notices() {
+        let name = format!("Microphone – {}périphérique distant", "Écouteurs USB ".repeat(30));
+        let raw = format!("{name}\u{202E}");
+        let devices = vec![dev(0, &raw, "WMME", 1, 0, true, false)];
+        let choices = AudioChoice::choices(&devices, None, true);
+        assert_eq!(choices[1].title, name);
+        assert!(choices[0].title.contains(&name));
+        let key = AudioDeviceKey::of(&devices[0]);
+        let absent = AudioChoice::choices(&[], Some(&key), true);
+        assert!(absent[1].title.contains(&name));
+        let plan = resolve(&AudioPreference { input: Some(key), output: None }, &[]);
+        assert!(notices(&plan)[0].contains(&name));
+        assert!(!absent[1].title.contains('\u{202E}'));
+    }
 
     pub fn dev(id: i32, name: &str, driver: &str, inp: i32, out: i32, di: bool, d_out: bool) -> AudioDevice {
         AudioDevice { id, name: name.into(), driver: driver.into(), input_channels: inp, output_channels: out, is_default_input: di, is_default_output: d_out }

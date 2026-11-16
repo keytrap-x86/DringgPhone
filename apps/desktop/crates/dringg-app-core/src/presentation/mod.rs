@@ -12,6 +12,7 @@ pub mod history_row;
 pub mod menu_bar;
 pub mod notifications;
 pub mod registration;
+pub mod ringtone;
 pub mod settings;
 pub mod state_view;
 pub mod text;

@@ -241,7 +241,7 @@ public final class AppStore: ContactPresenceClient {
         // The caller may have hung up, or the user declined, while the prompt was showing.
         if let c = state.calls[id], c.state != .incoming { return }
         // Handled only once the engine accepted the answer: if it refuses and the call then ends, it was missed.
-        if await perform("Answer", { try $0.answer(id) }) != nil { state.markUserHandled(id) }
+        if await perform("Answer", { try $0.answer(id) }) != nil { markUserHandled(id) }
     }
 
     /// Asks for microphone access before the first call is placed or answered, as dringg.h tells apps to do. The user
@@ -270,7 +270,14 @@ public final class AppStore: ContactPresenceClient {
     public func dismissTransferFailure(_ id: CallID) { state.dismissTransferFailure(id) }
     public func hangUp(_ id: CallID) async {
         // Declining a ringing call is not "missed", but only once the engine accepted the hang-up.
-        if await perform("Hang up", { try $0.hangUp(id) }) != nil { state.markUserHandled(id) }
+        if await perform("Hang up", { try $0.hangUp(id) }) != nil { markUserHandled(id) }
+    }
+
+    private func markUserHandled(_ id: CallID) {
+        let old = state
+        state.markUserHandled(id)
+        // Stop the ringtone as soon as the intent succeeds, even before a new SIP event arrives.
+        if old != state { onStateChange?(old, state) }
     }
 
     public func toggleHold(_ id: CallID) async {

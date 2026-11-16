@@ -1,10 +1,11 @@
 //! Audio devices (`dg_audio_*`).
 
 use dringg_sys::*;
+use std::ffi::c_char;
 
 use crate::{
     engine::Engine,
-    error::{check, ErrorCode, Result},
+    error::{check, Error, ErrorCode, Result},
     fixed::get_fixed,
 };
 
@@ -40,6 +41,7 @@ impl DeviceSelection {
 pub struct AudioDevice {
     /// Index into the list; stable only until the next `Event::AudioDevicesChanged`.
     pub id: i32,
+    /// Complete UTF-8 name, not limited by the legacy ABI name[128] field.
     pub name: String,
     /// Backend name, e.g. `"CoreAudio"`, `"ALSA"`.
     pub driver: String,
@@ -73,6 +75,25 @@ impl From<&dg_audio_device> for AudioDevice {
     }
 }
 
+fn read_full_device(mut read: impl FnMut(&mut dg_audio_device, &mut [c_char], &mut u32) -> Result<()>) -> Result<AudioDevice> {
+    let mut name = vec![0; 256];
+    // Hotplug can change the required size between retries; keep the read bounded.
+    for _ in 0..4 {
+        let mut d = dg_audio_device::default();
+        let mut required = 0;
+        match read(&mut d, &mut name, &mut required) {
+            Ok(()) => {
+                let mut device = AudioDevice::from(&d);
+                device.name = get_fixed(&name);
+                return Ok(device);
+            }
+            Err(e) if e.code == ErrorCode::Limit && required as usize > name.len() => name.resize(required as usize, 0),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(Error::binding(ErrorCode::Limit, "audio device name kept changing during enumeration"))
+}
+
 impl Engine {
     /// The core's cached device list (taken at engine start and after each
     /// [`refresh_audio_devices`](Engine::refresh_audio_devices) that changed it). Enumeration
@@ -84,9 +105,11 @@ impl Engine {
         self.with(|h| check(unsafe { dg_audio_device_count(h, &mut count) }))?;
         let mut out = Vec::with_capacity(count.min(1024) as usize);
         for index in 0..count {
-            let mut d = dg_audio_device::default();
-            match self.with(|h| check(unsafe { dg_audio_device_get(h, index, &mut d) })) {
-                Ok(()) => out.push(AudioDevice::from(&d)),
+            let device = read_full_device(|d, name, required| self.with(|h| check(unsafe {
+                dg_audio_device_get_full(h, index, d, name.as_mut_ptr(), name.len() as u32, required)
+            })));
+            match device {
+                Ok(device) => out.push(device),
                 Err(e) if e.code == ErrorCode::NotFound => break,
                 Err(e) => return Err(e),
             }
@@ -165,5 +188,40 @@ impl Engine {
     /// effect.
     pub fn set_audio_session_active(&self, active: bool) -> Result<()> {
         self.with(|h| check(unsafe { dg_audio_session_set_active(h, active as i32) }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_name_survives_buffer_growth_and_comes_with_matching_metadata() {
+        let expected = format!("Sortie audio de l’ordinateur distant — {} USB", "Écouteurs ".repeat(40));
+        let mut calls = 0;
+        let device = read_full_device(|d, name, required| {
+            calls += 1;
+            *required = (expected.len() + 1) as u32;
+            if name.len() < *required as usize {
+                d.id = 99; // An unsuccessful read's metadata must not escape.
+                return Err(Error::binding(ErrorCode::Limit, "buffer too small"));
+            }
+            d.id = 7;
+            d.output_channels = 2;
+            for (slot, byte) in name.iter_mut().zip(expected.bytes().chain(std::iter::once(0))) {
+                *slot = byte as c_char;
+            }
+            Ok(())
+        }).unwrap();
+        assert_eq!(calls, 2);
+        assert_eq!(device.id, 7);
+        assert_eq!(device.output_channels, 2);
+        assert_eq!(device.name, expected);
+    }
+
+    #[test]
+    fn a_disconnected_device_is_not_returned_with_a_stale_name() {
+        let error = read_full_device(|_, _, _| Err(Error::binding(ErrorCode::NotFound, "disconnected"))).unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotFound);
     }
 }

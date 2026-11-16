@@ -53,4 +53,7 @@
  * which Windows Vista+ routes through the WASAPI shared-mode audio engine. */
 #define PJMEDIA_AUDIO_DEV_HAS_WASAPI 0
 #define PJMEDIA_AUDIO_DEV_HAS_WMME 1
+/* Resolve the full endpoint friendly name through its exact MMDevice id.
+ * The Windows build retains a UTF-8 copy beyond PJSIP's fixed-size name field. */
+#define PJMEDIA_WMME_DEV_USE_MMDEVICE_API 1
 #endif

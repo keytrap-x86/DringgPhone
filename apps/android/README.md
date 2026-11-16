@@ -116,6 +116,23 @@ suite exposes three existing Windows-host failures in untouched file-replacement
 cases and `SystemCaBundleTest.writeKeepsSystemEntriesOnlySortedAndRewritesOnlyOnChange`. The contacts repository uses
 atomic NIO replacement; its initial-save, overwrite and reload test passes on this host.
 
+## Incoming ringtone
+
+Incoming calls use the supplied Universfield clip, bundled as `app/src/main/res/raw/ringtone.mp3` (the unchanged
+source is `assets/audio/ringtone.mp3` at the repository root). One native MediaPlayer loops the clip for all pending
+incoming calls. It stops as soon as the user answers/declines the last ringing call, the caller cancels, the call
+connects, or the engine shuts down. Repeated state updates and additional incoming calls do not restart or overlap it.
+
+The process-owned `RingtoneCallIntegration` is subscribed by `AppContainer`, independent of the visible screen.
+Playback uses Android ringtone/sonification audio attributes and the system ring volume/muting policy; it never
+changes volume, audio routes or microphone state. Demo, injected tests and null-audio builds remain silent by default.
+This does not implement AND-009/010/011: background registration, Telecom and incoming-call notifications still need
+their planned service/system integrations. The ringtone can only sound for calls the running process receives.
+
+Validation on Windows: ringtone controller JVM tests, debug APK assembly and Android lint passed with
+`-Pdringg.native=false`. Device playback, ring volume/silent/DND behavior and interaction with live call audio still
+need verification on Android hardware.
+
 ## TLS trust (system certificate authorities)
 The core has no Android system trust store (`DG_TLS_TRUST_SYSTEM` returns `DG_ERR_INVALID_STATE` with TLS on Android), and
 nothing is shipped or downloaded. At engine start the app exports the device's SYSTEM CAs (the `AndroidCAStore` KeyStore,

@@ -19,6 +19,9 @@ public final class SystemCallProvider: NSObject, CallProviding {
         c.maximumCallsPerCallGroup = CallKitRules.maximumCallsPerCallGroup
         c.supportedHandleTypes = [.generic, .phoneNumber]
         c.includesCallsInRecents = true
+        // The Xcode app target copies the shared WAV into the main bundle, where CallKit resolves it.
+        // CallKit owns looping, silent-mode/Focus behavior and stopping on answer, decline or cancellation.
+        c.ringtoneSound = "ringtone.wav"
         return c
     }
 

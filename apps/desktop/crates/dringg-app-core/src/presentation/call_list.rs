@@ -69,6 +69,13 @@ pub fn rows(s: &AppState) -> Vec<CallRowPresentation> {
         .collect()
 }
 
+/// Calls below the shell's incoming banner. The banner already exposes Answer / Decline for its call, so that call
+/// has no second row. Further incoming calls remain actionable here until they become the banner's call.
+pub fn rows_below_incoming_banner(s: &AppState) -> Vec<CallRowPresentation> {
+    let banner_call = super::app_status::incoming_banner(s).map(|banner| banner.call);
+    rows(s).into_iter().filter(|row| Some(row.id) != banner_call).collect()
+}
+
 /// Row actions per call, given which call holds the audio focus.
 ///
 /// - incoming (call waiting): Answer, Decline. Answering holds the others (core policy), nothing is held beforehand.
@@ -287,6 +294,35 @@ mod tests {
         let ra = r.iter().find(|r| r.id == A).unwrap();
         assert_eq!((ra.actions.clone(), ra.prominent, ra.on_speaker), (vec![Hold, Transfer, HangUp], None, true));
         assert_eq!(expanded_call_id(&s), Some(A));
+    }
+
+    #[test]
+    fn banner_call_has_no_duplicate_row_but_other_calls_remain() {
+        use CallState::*;
+        let only_incoming = fold(&[cs_in(B, Incoming)]);
+        assert!(rows_below_incoming_banner(&only_incoming).is_empty());
+        assert_eq!(rows(&only_incoming).len(), 1, "the complete list remains available to other consumers");
+
+        let waiting = fold(&[cs_out(A, Active), media(A, MediaState::Active), cs_in(B, Incoming)]);
+        let visible = rows_below_incoming_banner(&waiting);
+        assert_eq!(visible.iter().map(|r| r.id).collect::<Vec<_>>(), [A]);
+        assert!(visible[0].on_speaker);
+        assert_eq!(expanded_call_id(&waiting), Some(A));
+
+        let multiple = reduce(&waiting, &cs_in(C, Incoming), T0);
+        let visible = rows_below_incoming_banner(&multiple);
+        assert_eq!(visible.iter().map(|r| r.id).collect::<Vec<_>>(), [A, C]);
+        assert_eq!(visible[1].actions, [Answer, Decline]);
+
+        let held = reduce(&multiple, &media(A, MediaState::LocalHold), T0);
+        assert_eq!(rows_below_incoming_banner(&held)[0].actions, [SwitchTo, Transfer, HangUp]);
+
+        let first_ended = reduce(&multiple, &cs_in(B, Ended), T0);
+        assert_eq!(super::super::app_status::incoming_banner(&first_ended).unwrap().call, C);
+        let visible = rows_below_incoming_banner(&first_ended);
+        assert_eq!(visible.iter().map(|r| r.id).collect::<Vec<_>>(), [A, B]);
+        assert_eq!(visible[1].actions, [Dismiss]);
+        assert_eq!(rows_below_incoming_banner(&fold(&[cs_out(A, Active)])), rows(&fold(&[cs_out(A, Active)])));
     }
 
     // From testUnfocusedActiveBadgeIsTruthful.

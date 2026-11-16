@@ -44,6 +44,97 @@ fn launch(cx: &mut TestAppContext) -> H {
     launch_with(cx, Rig::new())
 }
 
+#[gpui_kit::test]
+fn audio_dropdowns_wrap_full_names_and_support_keyboard_selection(cx: &mut TestAppContext) {
+    let microphone = "Microphone with a complete Windows endpoint name and several long identifying details (USB Conference Audio Device)";
+    let speaker = format!("Speaker_{}_End", "x".repeat(140));
+    let rig = Rig::new();
+    rig.engine.set_devices(vec![
+        AudioDevice { id: 0, name: microphone.into(), driver: "WMME".into(), input_channels: 1, output_channels: 0, is_default_input: true, is_default_output: false },
+        AudioDevice { id: 1, name: speaker.clone(), driver: "WMME".into(), input_channels: 0, output_channels: 2, is_default_input: false, is_default_output: true },
+    ]);
+    let h = launch_with(cx, rig);
+    click(cx, h.main, "open-settings");
+    let settings = settings_window(cx).unwrap();
+    cx.simulate_window_resize(settings, gpui_kit::size(gpui_kit::px(380.), gpui_kit::px(700.)));
+    click(cx, settings, "pane-audio");
+    cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        let input = window.find("microphone");
+        assert_eq!(input.role(), Some(Role::ComboBox));
+        assert_eq!(input.expanded(), Some(false));
+        assert_eq!(input.value(), Some(format!("System default ({microphone})").as_str()));
+        assert!(window.find("mic-selected-name").bounds().size.height > gpui_kit::px(30.));
+        assert!(window.find("speaker-selected-name").bounds().size.height > gpui_kit::px(30.), "unspaced names must wrap too");
+        assert!(window.find("speaker-selected-name").bounds().right() <= gpui_kit::px(380.));
+    }).unwrap();
+    click(cx, settings, "mic-trigger");
+    click(cx, settings, "mic-trigger");
+    assert!(!exists(cx, settings, "mic-options"), "clicking the trigger again closes its menu");
+    click(cx, settings, "mic-trigger");
+    assert_eq!(label(cx, settings, "mic-1"), microphone);
+    cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("mic-options").role(), Some(Role::ListBox));
+        assert_eq!(window.find("mic-1").role(), Some(Role::ListBoxOption));
+        assert!(window.find("mic-1").bounds().size.height > gpui_kit::px(40.));
+    }).unwrap();
+    click(cx, settings, "mic-1");
+    assert!(h.rig.engine.db_calls().contains(&"setAudioDevices:0:default".into()));
+    assert_eq!(label(cx, settings, "mic-selected-name"), microphone);
+    press(cx, settings, "space");
+    assert!(exists(cx, settings, "mic-options"));
+    press(cx, settings, "up");
+    press(cx, settings, "escape");
+    assert_eq!(label(cx, settings, "mic-selected-name"), microphone, "Escape does not commit the highlighted option");
+    press(cx, settings, "space");
+    press(cx, settings, "up");
+    press(cx, settings, "enter");
+    assert!(h.rig.engine.db_calls().contains(&"setAudioDevices:default:default".into()));
+    assert!(!exists(cx, settings, "mic-options"));
+    assert_eq!(label(cx, settings, "mic-selected-name"), format!("System default ({microphone})"));
+    click(cx, settings, "speaker-trigger");
+    assert_eq!(label(cx, settings, "speaker-1"), speaker);
+    cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        let option = window.find("speaker-1").bounds();
+        assert!(option.size.height > gpui_kit::px(40.), "unspaced option names must wrap too");
+        assert!(option.right() <= gpui_kit::px(380.), "full names stay within the popup width");
+    }).unwrap();
+    click(cx, settings, "speaker-1");
+    assert!(h.rig.engine.db_calls().contains(&"setAudioDevices:default:1".into()));
+    assert_eq!(label(cx, settings, "speaker-selected-name"), speaker);
+}
+
+#[gpui_kit::test]
+fn audio_dropdown_keeps_saved_missing_device_and_refreshes_an_open_menu(cx: &mut TestAppContext) {
+    let device = AudioDevice { id: 4, name: "USB microphone with its complete endpoint name".into(), driver: "WMME".into(), input_channels: 1, output_channels: 0, is_default_input: true, is_default_output: false };
+    let rig = Rig::new();
+    rig.engine.set_devices(vec![device.clone()]);
+    let h = launch_with(cx, rig);
+    click(cx, h.main, "open-settings");
+    let settings = settings_window(cx).unwrap();
+    click(cx, settings, "pane-audio");
+    click(cx, settings, "mic-trigger");
+    click(cx, settings, "mic-1");
+    click(cx, settings, "mic-trigger");
+    h.rig.engine.set_devices(vec![]);
+    send(&h, cx, Event::AudioDevicesChanged);
+    assert!(exists(cx, settings, "mic-options"), "refresh keeps the dropdown open");
+    let missing = label(cx, settings, "mic-1");
+    assert!(missing.contains(&device.name));
+    assert!(missing.contains("not connected"));
+    assert_eq!(label(cx, settings, "mic-selected-name"), missing);
+    press(cx, settings, "escape");
+    h.rig.engine.set_devices(vec![AudioDevice { id: 9, ..device.clone() }]);
+    send(&h, cx, Event::AudioDevicesChanged);
+    assert_eq!(label(cx, settings, "mic-selected-name"), device.name);
+    assert!(h.rig.engine.db_calls().contains(&"setAudioDevices:9:default".into()), "saved key resolves after indices change");
+    click(cx, settings, "mic-trigger");
+    click(cx, settings, "mic-0");
+    assert!(h.rig.prefs.get_string(&h.rig.store.identity().pref_key("audioInput")).is_none());
+}
+
 fn label(cx: &mut TestAppContext, w: AnyWindowHandle, id: &str) -> String {
     cx.update_window(w, |_, window, cx| {
         window.render_frame(cx);
@@ -370,8 +461,76 @@ fn incoming_call_banner_is_announced_focused_and_answers(cx: &mut TestAppContext
     })
     .unwrap();
     assert!(!h.rig.engine.calls().iter().any(|c| c.starts_with("answer")), "focus alone does not answer");
+    click(cx, h.main, "tab-calls");
+    assert!(!exists(cx, h.main, "call-row-0"), "the banner already contains this incoming call");
+    assert!(!exists(cx, h.main, "calls-empty"), "a ringing call is not an empty call list");
     click(cx, h.main, "banner-answer");
     assert!(h.rig.engine.calls().contains(&"answer:20".to_string()));
+}
+
+#[gpui_kit::test]
+fn incoming_banner_is_the_only_control_for_its_call_and_next_caller_stays_actionable(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    connected_call(&h, cx);
+    send(&h, cx, call_ev(20, CallState::Incoming, CallDirection::Incoming, "\"Bob\" <sip:200@pbx.example>"));
+    assert_eq!(label(cx, h.main, "incoming-banner"), "Incoming call from Bob");
+    assert_eq!(label(cx, h.main, "card-state"), "Connected");
+    assert_eq!(label(cx, h.main, "tab-calls"), "Calls (2)");
+    assert!(!exists(cx, h.main, "call-row-0") && !exists(cx, h.main, "call-row-1"), "the ringing caller is already in the banner");
+
+    send(&h, cx, call_ev(21, CallState::Incoming, CallDirection::Incoming, "\"Alice\" <sip:201@pbx.example>"));
+    assert_eq!(label(cx, h.main, "incoming-banner"), "Incoming call from Bob");
+    assert_eq!(label(cx, h.main, "row-1-answer"), "Answer call from Alice");
+    assert_eq!(label(cx, h.main, "row-1-decline"), "Decline call from Alice");
+    cx.update_window(h.main, |_, window, cx| {
+        window.render_frame(cx);
+        window.scroll("call-card", gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-600.))), cx);
+    }).unwrap();
+    cx.run_until_parked();
+    click(cx, h.main, "row-1-answer");
+    assert!(h.rig.engine.calls().contains(&"answer:21".to_string()));
+
+    send(&h, cx, call_ev(20, CallState::Ended, CallDirection::Incoming, "\"Bob\" <sip:200@pbx.example>"));
+    assert_eq!(label(cx, h.main, "incoming-banner"), "Incoming call from Alice");
+    assert!(!exists(cx, h.main, "row-1-answer"), "the next ringing caller now lives only in the banner");
+    assert!(exists(cx, h.main, "card-mute"), "the connected call remains controllable");
+}
+
+#[gpui_kit::test]
+fn french_call_waiting_controls_fit_the_minimum_width(cx: &mut TestAppContext) {
+    let french = dringg_app_core::i18n::language_for("fr").unwrap();
+    dringg_app_core::i18n::with_language(french, || {
+        let h = registered_account(cx);
+        connected_call(&h, cx);
+        send(&h, cx, call_ev(10, CallState::Active, CallDirection::Outgoing, "\"Service commercial et assistance technique\" <sip:2024@centrex.weaccess.pro>"));
+        send(&h, cx, call_ev(20, CallState::Incoming, CallDirection::Incoming, "\"Eugène Ball et service comptabilité\" <sip:2024-visionic@217.169.242.153>"));
+        cx.simulate_window_resize(h.main, gpui_kit::size(gpui_kit::px(320.), gpui_kit::px(680.)));
+        cx.run_until_parked();
+        cx.update_window(h.main, |_, window, cx| {
+            window.render_frame(cx);
+            for id in ["incoming-banner", "banner-answer", "banner-decline", "call-card", "card-mute", "card-hold", "card-transfer", "card-keypad", "hang-up"] {
+                let bounds = window.find(id).bounds();
+                assert!(bounds.origin.x >= gpui_kit::px(0.), "{id} extends past the left edge");
+                assert!(bounds.right() <= gpui_kit::px(320.), "{id} extends past the right edge");
+            }
+            for id in ["banner-answer", "banner-decline", "card-mute", "card-hold", "card-transfer", "card-keypad", "hang-up"] {
+                assert!(window.find(id).bounds().size.height >= gpui_kit::px(36.), "{id} needs a comfortable click target");
+            }
+            let mute = window.find("card-mute").bounds();
+            let hold = window.find("card-hold").bounds();
+            let transfer = window.find("card-transfer").bounds();
+            let keypad = window.find("card-keypad").bounds();
+            let hang_up = window.find("hang-up").bounds();
+            assert_eq!(mute.origin.y, hold.origin.y);
+            assert!(mute.right() <= hold.origin.x, "the first control pair must not overlap");
+            assert_eq!(transfer.origin.y, keypad.origin.y);
+            assert!(transfer.right() <= keypad.origin.x, "the second control pair must not overlap");
+            assert!(transfer.origin.y >= mute.bottom());
+            assert!(hang_up.origin.y >= transfer.bottom(), "hang up has a separate row");
+            assert!(hang_up.size.width > mute.size.width, "hang up spans the control area");
+            assert!(hang_up.bottom() <= window.find("main-nav").bounds().origin.y, "the primary call action stays visible at the screenshot height");
+        }).unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -442,6 +601,11 @@ fn theme_key_colours_equal_the_tokens(cx: &mut TestAppContext) {
             assert_eq!(t.ring, tok(color::FOCUS));
             assert_eq!(t.border, tok(color::BORDER_SUBTLE));
             assert_eq!(t.success, tok(color::STATE_OK));
+            assert_eq!(t.button_success, tok(color::STATE_OK));
+            assert_eq!(t.button_secondary, tok(color::SURFACE_SUNKEN));
+            assert_eq!(t.button_success_foreground, tok(color::ON_ACCENT));
+            assert_eq!(t.button_danger, tok(color::DESTRUCTIVE));
+            assert_eq!(t.button_danger_foreground, tok(color::ON_DESTRUCTIVE));
             assert_eq!(t.radius, gpui_kit::px(dringg_app_core::design::radius::MD));
         });
     }
@@ -1388,6 +1552,20 @@ struct FakeOs {
     tray: Rc<RefCell<Vec<TrayView>>>,
     autostart: Arc<FakeAutostart>,
     handler: Arc<FakeRegistrar>,
+    ringtone: Arc<Mutex<Vec<&'static str>>>,
+}
+
+struct RecordingRingtone(Arc<Mutex<Vec<&'static str>>>);
+
+impl dringg_app_platform::ringtone::RingtonePlayer for RecordingRingtone {
+    fn start(&mut self) -> Result<(), String> {
+        self.0.lock().unwrap().push("start");
+        Ok(())
+    }
+
+    fn stop(&mut self) {
+        self.0.lock().unwrap().push("stop");
+    }
 }
 
 fn install_fake_os(cx: &mut TestAppContext, with_tray: bool, instance: Option<dringg_app_platform::instance::InstanceServer>) -> FakeOs {
@@ -1396,6 +1574,7 @@ fn install_fake_os(cx: &mut TestAppContext, with_tray: bool, instance: Option<dr
         tray: Rc::default(),
         autostart: Arc::new(FakeAutostart::new(AutostartState::Disabled)),
         handler: Arc::new(FakeRegistrar::new(HandlerStatus::NotRegistered)),
+        ringtone: Arc::default(),
     };
     let backends = OsBackends {
         autostart: Some(f.autostart.clone()),
@@ -1403,6 +1582,7 @@ fn install_fake_os(cx: &mut TestAppContext, with_tray: bool, instance: Option<dr
         notifier: NotifierKind::Recorder(f.ops.clone()),
         tray: if with_tray { TrayKind::Fake(f.tray.clone()) } else { TrayKind::None },
         instance,
+        ringtone: Some(Box::new(RecordingRingtone(f.ringtone.clone()))),
         ..OsBackends::none()
     };
     cx.update(|cx| {
@@ -1580,4 +1760,31 @@ fn incoming_call_is_not_posted_while_the_main_window_is_focused(cx: &mut TestApp
     let ops = f.ops.clone();
     settle(cx, |_| ops.lock().unwrap().iter().any(|o| matches!(o, NotifierOp::Post(c) if c.identifier == "missed.21")));
     assert!(!f.ops.lock().unwrap().iter().any(|o| matches!(o, NotifierOp::Post(c) if c.identifier == "incoming.21")), "the banner shows it");
+}
+
+#[gpui_kit::test]
+fn ringtone_follows_incoming_calls_independent_of_focus_and_stops_on_quit(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    let f = install_fake_os(cx, true, None);
+    send(&h, cx, call_ev(10, CallState::Ringing, CallDirection::Outgoing, "sip:out@example.com"));
+    assert!(f.ringtone.lock().unwrap().is_empty());
+    cx.update(|cx| os::set_foreground(true, cx));
+    send(&h, cx, call_ev(20, CallState::Incoming, CallDirection::Incoming, "sip:first@example.com"));
+    send(&h, cx, call_ev(20, CallState::Incoming, CallDirection::Incoming, "sip:first@example.com"));
+    send(&h, cx, call_ev(21, CallState::Incoming, CallDirection::Incoming, "sip:second@example.com"));
+    assert_eq!(*f.ringtone.lock().unwrap(), ["start"], "one loop regardless of refreshes or call count");
+    h.rig.store.answer(CallId(20)).unwrap();
+    cx.run_until_parked();
+    assert_eq!(*f.ringtone.lock().unwrap(), ["start"], "the second caller still rings");
+    h.rig.store.hang_up(CallId(21)).unwrap();
+    cx.run_until_parked();
+    assert_eq!(*f.ringtone.lock().unwrap(), ["start", "stop"], "user actions stop without waiting for SIP");
+    send(&h, cx, call_ev(22, CallState::Incoming, CallDirection::Incoming, "sip:third@example.com"));
+    send(&h, cx, call_ev(22, CallState::Ended, CallDirection::Incoming, "sip:third@example.com"));
+    assert_eq!(*f.ringtone.lock().unwrap(), ["start", "stop", "start", "stop"], "remote cancel stops playback");
+    send(&h, cx, call_ev(23, CallState::Incoming, CallDirection::Incoming, "sip:last@example.com"));
+    cx.update(os::shutdown);
+    assert_eq!(*f.ringtone.lock().unwrap(), ["start", "stop", "start", "stop", "start", "stop"]);
+    send(&h, cx, call_ev(24, CallState::Incoming, CallDirection::Incoming, "sip:late@example.com"));
+    assert_eq!(f.ringtone.lock().unwrap().len(), 6, "shutdown cannot restart playback from late events");
 }

@@ -64,6 +64,26 @@ bool gated() {
 
 // ---- pure helpers ---------------------------------------------------------
 
+#if defined(_WIN32)
+TEST_CASE("WMME device names are decoded before UTF-8 sanitising") {
+    // The French Remote Desktop output name uses a CP-1252 curly apostrophe.
+    const std::string raw = "Sortie audio de l\x92ordinateur di";
+    const std::string expected = "Sortie audio de l\xE2\x80\x99ordinateur di";
+    CHECK(audio::sanitize_utf8(audio::wmme_name_utf8(raw, 1252), 128) == expected);
+    CHECK(audio::wmme_name_utf8("Haut-parleurs int\xE9gr\xE9s", 1252) == "Haut-parleurs int\xC3\xA9gr\xC3\xA9s");
+    CHECK(audio::wmme_name_utf8("Wave mapper", 1252) == "Wave mapper");
+    CHECK(audio::wmme_name_utf8("", 1252).empty());
+    // Use the declared code page even when ANSI bytes happen to look like UTF-8.
+    CHECK(audio::wmme_name_utf8("\xC3\xA9", 1252) == "\xC3\x83\xC2\xA9");
+    CHECK(audio::wmme_name_utf8("\x83\x7D\x83\x43\x83\x4E", 932) == "\xE3\x83\x9E\xE3\x82\xA4\xE3\x82\xAF");
+    // Windows can also have UTF-8 configured as its ANSI code page.
+    CHECK(audio::wmme_name_utf8(expected, 65001) == expected);
+    // The existing ABI length bound must still avoid splitting converted text.
+    CHECK(audio::sanitize_utf8(audio::wmme_name_utf8("ab\x92", 1252), 5) == "ab");
+    CHECK(audio::sanitize_utf8(audio::wmme_name_utf8("ab\x92", 1252), 6) == "ab\xE2\x80\x99");
+}
+#endif
+
 TEST_CASE("sanitize_utf8 truncates on a code-point boundary") {
     // Each "é" is 2 bytes, "€" 3, the emoji 4.
     CHECK(audio::sanitize_utf8("abc", 128) == "abc");
@@ -166,6 +186,43 @@ TEST_CASE("an empty list resolves to no device and no fallback") {
 }
 
 // ---- ABI with the null audio device ---------------------------------------
+
+TEST_CASE_FIXTURE(EngineFixture, "full audio device name is untruncated and preserves the legacy ABI") {
+    std::string name = "Sortie audio de l\xE2\x80\x99ordinateur distant - ";
+    for (int i = 0; i < 100; ++i) name += "\xC3\xA9";
+    name += " - USB";
+    // Inject only the cached list on its owner thread: no hardware or microphone needed.
+    REQUIRE(engine->impl.run_on_engine([&]() -> dg_status {
+        auto& list = const_cast<AudioDeviceList&>(engine->impl.audio_devices()->list());
+        list = {dev(0, name.c_str(), "WMME", 0, 2, false, true)};
+        return DG_OK;
+    }) == DG_OK);
+    dg_audio_device d{};
+    d.struct_size = sizeof(d);
+    uint32_t required = 0;
+    REQUIRE(dg_audio_device_get_full(engine, 0, &d, nullptr, 0, &required) == DG_OK);
+    CHECK(required == name.size() + 1);
+    CHECK(d.struct_size == sizeof(d));
+    CHECK(std::string(d.name) == audio::sanitize_utf8(name, sizeof(d.name)));
+    std::vector<char> buffer(required + 1, '!');
+    d.id = 99;
+    CHECK(dg_audio_device_get_full(engine, 0, &d, buffer.data(), required - 1, &required) == DG_ERR_LIMIT);
+    CHECK(d.id == 99);
+    CHECK(buffer.front() == '!');
+    REQUIRE(dg_audio_device_get_full(engine, 0, &d, buffer.data(), required, &required) == DG_OK);
+    CHECK(std::string(buffer.data()) == name);
+    CHECK(buffer[required] == '!');
+    CHECK(d.id == 0);
+    CHECK(d.output_channels == 2);
+    CHECK(d.is_default_output == 1);
+    CHECK(dg_audio_device_get_full(engine, 1, &d, buffer.data(), required, &required) == DG_ERR_NOT_FOUND);
+    CHECK(dg_audio_device_get_full(engine, 0, &d, nullptr, 1, &required) == DG_ERR_INVALID_ARG);
+    CHECK(dg_audio_device_get_full(engine, 0, &d, nullptr, 0, nullptr) == DG_ERR_INVALID_ARG);
+    CHECK(dg_audio_device_get_full(engine, 0, nullptr, nullptr, 0, &required) == DG_ERR_INVALID_ARG);
+    CHECK(dg_audio_device_get_full(nullptr, 0, &d, nullptr, 0, &required) == DG_ERR_INVALID_ARG);
+    d.struct_size = 2;
+    CHECK(dg_audio_device_get_full(engine, 0, &d, nullptr, 0, &required) == DG_ERR_INVALID_ARG);
+}
 
 TEST_CASE_FIXTURE(EngineFixture, "count and get are consistent") {
     uint32_t count = 0;

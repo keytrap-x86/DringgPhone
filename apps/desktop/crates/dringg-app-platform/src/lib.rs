@@ -27,6 +27,7 @@ pub mod locale;
 pub mod network;
 pub mod notify;
 pub mod registry_model;
+pub mod ringtone;
 pub mod tray;
 pub mod url_handler;
 pub mod wake;

@@ -25,6 +25,7 @@ public final class AppServices {
     private(set) var menuBar: MenuBarController?
     private var notificationDelegate: NotificationDelegate?
     private var started = false
+    private let ringtone = RingtoneController()
     private(set) var networkMonitor: NetworkMonitor?
 
     init(store: AppStore, navigation: AppNavigation, preferences: AppPreferences, audio: AudioDeviceModel,
@@ -40,7 +41,7 @@ public final class AppServices {
         navigation.settingsOpener = { [settings] in settings.show($0) }
         navigation.accountEditor = { [settings] in settings.show(editing: $0) }
         var route: (@MainActor (NotificationAction) -> Void)?
-        notifier = CallNotifier(center: center) { route?($0) }
+        notifier = CallNotifier(center: center, incomingSound: false) { route?($0) }
         route = { [unowned self] in self.route($0) }
     }
 
@@ -83,12 +84,14 @@ public final class AppServices {
         store.onStateChange = { [weak self] old, new in self?.stateDidChange(old, new) }
         store.onPresence = { [contactPresence] in contactPresence.receive($0) }
         store.onEngineStarted = { [audio] in audio.engineStarted() }
-        store.onWillShutdown = { [audio, contactPresence] in
+        store.onWillShutdown = { [audio, ringtone, contactPresence] in
             contactPresence.setSuspended(true)
+            ringtone.shutdown()
             audio.willShutdown()
         }
         store.onMicrophonePrompted = { [audio] in audio.refreshMicrophone() }
         if store.state.engine == .running { audio.engineStarted() }   // the engine won the race with this setup
+        ringtone.update(store.state)
         contactPresence.updateContext(store.state, selectedProfile: dial.selectedProfile)
         notifier.refreshAuthorization()
         applyDockBadge(store.state)
@@ -104,6 +107,7 @@ public final class AppServices {
     private func stateDidChange(_ old: AppState, _ new: AppState) {
         // Observe every event, including registration loss followed immediately by recovery.
         contactPresence.updateContext(new, selectedProfile: dial.selectedProfile)
+        ringtone.update(new)
         notifier.stateDidChange(from: old, to: new) { [store] in store.accountTitle(for: $0) }
         menuBar?.update(for: new)
         audio.stateDidChange(old: old, new: new)

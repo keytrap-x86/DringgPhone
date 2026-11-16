@@ -66,11 +66,18 @@ pub type ActionSink = Arc<dyn Fn(NotificationAction) + Send + Sync>;
 pub struct GatedNotifier {
     inner: Arc<dyn Notifier>,
     foreground: Arc<AtomicBool>,
+    custom_ringtone: bool,
 }
 
 impl GatedNotifier {
     pub fn new(inner: Arc<dyn Notifier>, foreground: Arc<AtomicBool>) -> Self {
-        GatedNotifier { inner, foreground }
+        GatedNotifier { inner, foreground, custom_ringtone: false }
+    }
+
+    /// A separate looping ringtone owns incoming-call audio, including when the window is focused.
+    pub fn with_custom_ringtone(mut self, enabled: bool) -> Self {
+        self.custom_ringtone = enabled;
+        self
     }
 }
 
@@ -85,7 +92,8 @@ impl Notifier for GatedNotifier {
         let fg = self.foreground.load(Ordering::SeqCst);
         match decide_presentation(content.kind, fg, fg) {
             PresentationDecision::Suppress => {}
-            PresentationDecision::ShowBannerAndSound => self.inner.post(content),
+            PresentationDecision::ShowBannerAndSound if !self.custom_ringtone => self.inner.post(content),
+            PresentationDecision::ShowBannerAndSound => self.inner.post(&NotificationContent { plays_sound: false, ..content.clone() }),
             PresentationDecision::ShowQuietly => self.inner.post(&NotificationContent { plays_sound: false, ..content.clone() }),
         }
     }
@@ -256,6 +264,15 @@ mod tests {
         assert!(fake.posted()[1].plays_sound);
         g.remove(&["incoming.1".into()]);
         assert_eq!(fake.removed(), ["incoming.1"]);
+    }
+
+    #[test]
+    fn custom_ringtone_disables_duplicate_notification_sound() {
+        let fake = Arc::new(FakeNotifier::new());
+        let gate = GatedNotifier::new(fake.clone(), Arc::new(AtomicBool::new(false))).with_custom_ringtone(true);
+        gate.post(&content(NotificationKind::IncomingCall));
+        assert_eq!(fake.posted().len(), 1);
+        assert!(!fake.posted()[0].plays_sound);
     }
 
     fn wait(cond: impl Fn() -> bool) {

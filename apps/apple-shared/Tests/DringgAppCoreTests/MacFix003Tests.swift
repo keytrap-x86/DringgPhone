@@ -256,6 +256,26 @@ final class UserHandledTimingTests: XCTestCase {
         await store2.shutdown()
     }
 
+    func testAcceptedAnswerAndDeclineNotifyObserversBeforeTheNextCallEvent() async {
+        for answering in [true, false] {
+            let (store, fake) = await make()
+            var handledTransitions = 0
+            store.onStateChange = { [id] old, new in
+                if old.calls[id]?.userHandled == false && new.calls[id]?.userHandled == true {
+                    handledTransitions += 1
+                }
+            }
+            fake.failWith = failure
+            if answering { await store.answer(id) } else { await store.hangUp(id) }
+            XCTAssertEqual(handledTransitions, 0, "a failed intent must leave the ringtone running")
+            fake.failWith = nil
+            if answering { await store.answer(id) } else { await store.hangUp(id) }
+            XCTAssertEqual(store.calls[id]?.state, .incoming, "the fake has not sent a new signaling event")
+            XCTAssertEqual(handledTransitions, 1, "observers can silence the handled call immediately")
+            await store.shutdown()
+        }
+    }
+
     func testEndedEventThatOvertakesTheSuccessfulHangUpIsNotLeftMissed() {
         // The core's ENDED can be folded in before `hangUp` returns to the main actor; marking afterwards retracts it.
         var s = reduce(AppState(), .callState(callID: id, accountID: acc, state: .incoming, direction: .incoming, remoteURI: "sip:a@x", sipStatus: 0, reason: ""), now: Date())

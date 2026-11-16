@@ -20,6 +20,7 @@ public final class CallNotifier {
 
     @ObservationIgnored private let center: any NotificationCenterProtocol
     @ObservationIgnored private let route: @MainActor (NotificationAction) -> Void
+    @ObservationIgnored private let incomingSound: Bool
     @ObservationIgnored private var posted: Set<CallID> = []      // incoming notifications currently shown
     @ObservationIgnored private var notifiedMissed: Set<CallID> = []
     @ObservationIgnored private var authorizationRequested = false
@@ -29,8 +30,11 @@ public final class CallNotifier {
     @ObservationIgnored private static let log = Logger(subsystem: AppIdentity.current.logSubsystem, category: "notifications")
 
     /// `route` performs the action (store.answer / hangUp / bring the window forward and select Calls).
-    public init(center: any NotificationCenterProtocol, route: @escaping @MainActor (NotificationAction) -> Void) {
+    /// Set `incomingSound` to false when the app owns a looping ringtone separately from notifications.
+    public init(center: any NotificationCenterProtocol, incomingSound: Bool = true,
+                route: @escaping @MainActor (NotificationAction) -> Void) {
         self.center = center
+        self.incomingSound = incomingSound
         self.route = route
         center.registerCategories()
     }
@@ -73,7 +77,7 @@ public final class CallNotifier {
             }
             let content = NotificationContent(identifier: CallNotificationID.incoming(call.id.rawValue), title: name, body: body,
                                               categoryID: CallNotificationID.incomingCategory, callID: call.id.rawValue,
-                                              level: .active, playsDefaultSound: true)
+                                              level: .active, playsDefaultSound: incomingSound)
             send(content)
         }
 

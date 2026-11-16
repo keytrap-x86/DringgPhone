@@ -63,7 +63,7 @@ typedef enum dg_status {
     DG_ERR_SIP = 6,      /* SIP stack rejected the request */
     DG_ERR_MEDIA = 7,
     DG_ERR_STORAGE = 8,
-    DG_ERR_LIMIT = 9,    /* max accounts / max calls reached */
+    DG_ERR_LIMIT = 9,    /* resource limit reached or output buffer too small */
     DG_ERR_INTERNAL = 100
 } dg_status;
 
@@ -652,6 +652,16 @@ DG_API dg_status DG_CALL dg_audio_device_count(dg_engine *engine, uint32_t *out_
  * caller's out_device->struct_size (at most that many bytes are written;
  * struct_size itself is preserved). DG_ERR_NOT_FOUND when index is out of range. */
 DG_API dg_status DG_CALL dg_audio_device_get(dg_engine *engine, uint32_t index, dg_audio_device *out_device);
+/* Like get, with the complete UTF-8 device name in a caller-owned buffer. The
+ * metadata and full name come from the same cached device. out_name_size is
+ * required and receives the required byte count INCLUDING the terminating NUL.
+ * capacity = 0 queries that size (out_name may be NULL). Otherwise out_name
+ * must be non-NULL; a short buffer returns DG_ERR_LIMIT and the required size,
+ * leaving out_device and out_name unchanged. On success, out_device honours
+ * struct_size as above; its legacy name[128] remains truncated for ABI compatibility.
+ * Re-query/retry if the device list changes between calls. Never opens audio. */
+DG_API dg_status DG_CALL dg_audio_device_get_full(dg_engine *engine, uint32_t index, dg_audio_device *out_device,
+                                                char *out_name, uint32_t capacity, uint32_t *out_name_size);
 /* Selects capture and playback device by id; DG_AUDIO_DEVICE_DEFAULT follows
  * the system default (re-evaluated on refresh). Both ids are validated first
  * and applied together; on failure nothing changes. A capture id must have

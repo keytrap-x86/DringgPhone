@@ -19,6 +19,7 @@ use dringg_app_platform::autostart::{Autostart, AutostartState};
 use dringg_app_platform::instance::{Forwarded, InstanceServer};
 use dringg_app_platform::links::parse_call_link;
 use dringg_app_platform::notify::{ChannelNotifier, GatedNotifier, NotificationWorker, NotifierOp, UnavailableNotifier};
+use dringg_app_platform::ringtone::RingtonePlayer;
 use dringg_app_platform::tray::{tray_view, FakeTray, TrayBackend, TrayCommand, TrayError, TrayView};
 use dringg_app_platform::url_handler::{HandlerStatus, UrlHandlerRegistrar};
 use dringg_app_core::platform::AudioHardwareSource;
@@ -74,6 +75,7 @@ pub struct OsBackends {
     pub network: Option<Box<dyn NetworkPathSource>>,
     pub wake: Option<Box<dyn WakeSource>>,
     pub audio_poll: Option<Arc<PollingAudioHardwareSource>>,
+    pub ringtone: Option<Box<dyn RingtonePlayer>>,
     pub microphone: MicrophoneAccess,
     pub instance: Option<InstanceServer>,
     /// The DNS servers the engine was created with (Windows; empty elsewhere).
@@ -91,6 +93,7 @@ impl OsBackends {
             network: None,
             wake: None,
             audio_poll: None,
+            ringtone: None,
             microphone: MicrophoneAccess::NotApplicable,
             instance: None,
             dns_at_start: Vec::new(),
@@ -120,6 +123,7 @@ impl OsBackends {
             network: Some(dringg_app_platform::network::system_path_source()),
             wake: Some(dringg_app_platform::wake::system_wake_source()),
             audio_poll: Some(Arc::new(PollingAudioHardwareSource::new(Duration::from_secs(3)))),
+            ringtone: offered.then(dringg_app_platform::ringtone::system_ringtone),
             microphone: dringg_app_platform::audio::microphone_access(),
             instance,
             dns_at_start: dringg_app_platform::dns::system_dns_servers(),
@@ -158,6 +162,8 @@ pub struct OsIntegration {
     notifications: NotificationWorker,
     foreground: Arc<AtomicBool>,
     audio_poll: Option<Arc<PollingAudioHardwareSource>>,
+    ringtone: Option<Box<dyn RingtonePlayer>>,
+    ringtone_requested: bool,
     audio_pane_open: bool,
     pub microphone: MicrophoneAccess,
     coordinator: Arc<Mutex<NetworkCoordinator>>,
@@ -237,7 +243,9 @@ pub fn install(backends: OsBackends, cx: &mut App) {
             Arc::new(ChannelNotifier::new(NotificationAuthorization::Authorized, Box::new(move |op| rec.lock().unwrap_or_else(|p| p.into_inner()).push(op))))
         }
     };
-    let notifications = NotificationWorker::start(Arc::new(GatedNotifier::new(notifier, foreground.clone())));
+    let notifications = NotificationWorker::start(Arc::new(
+        GatedNotifier::new(notifier, foreground.clone()).with_custom_ringtone(backends.ringtone.is_some()),
+    ));
 
     let state = store.state();
     let (tray, tray_availability) = if prefs.show_tray_item() {
@@ -291,6 +299,8 @@ pub fn install(backends: OsBackends, cx: &mut App) {
         notifications,
         foreground,
         audio_poll: backends.audio_poll,
+        ringtone: backends.ringtone,
+        ringtone_requested: false,
         audio_pane_open: false,
         microphone: backends.microphone,
         coordinator,
@@ -334,6 +344,10 @@ pub fn shutdown(cx: &mut App) {
     }
     if cx.has_global::<OsIntegration>() {
         let os = cx.global_mut::<OsIntegration>();
+        if let Some(mut ringtone) = os.ringtone.take() {
+            ringtone.stop();
+        }
+        os.ringtone_requested = false;
         os.tray = None;
         // Unix: removes the instance socket (the quit path ends with `process::exit`, which runs no destructors).
         os._instance = None;
@@ -345,6 +359,19 @@ fn state_changed(state: AppState, cx: &mut App) {
         return;
     }
     let os = cx.global_mut::<OsIntegration>();
+    let should_ring = dringg_app_core::presentation::ringtone::should_ring(&state);
+    if should_ring != os.ringtone_requested {
+        os.ringtone_requested = should_ring;
+        if let Some(ringtone) = os.ringtone.as_mut() {
+            if should_ring {
+                if let Err(error) = ringtone.start() {
+                    eprintln!("[dringg] ringtone unavailable: {error}");
+                }
+            } else {
+                ringtone.stop();
+            }
+        }
+    }
     os.notifications.state_changed(&os.last_state, &state);
     // An incoming call brings the main window in front of everything and keeps it there while it rings; deferred
     // because this may run inside a window update.

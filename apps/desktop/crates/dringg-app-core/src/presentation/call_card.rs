@@ -211,6 +211,14 @@ pub(crate) mod tests {
         assert_eq!(p(&call(CallState::Active)).remote_name, "600@pbx", "ordinary URIs are unchanged");
     }
 
+    #[test]
+    fn caller_name_is_formatted_without_changing_the_call_target() {
+        let uri = "\"BALL Eugène\" <sip:2024-visionic@pbx;transport=tls>";
+        let card = p(&CallInfo { remote_uri: uri.into(), ..call(CallState::Active) });
+        assert_eq!(card.remote_name, "BALL Eugène");
+        assert_eq!(card.remote_uri, uri);
+    }
+
     // From testSecurityIndicatorNeverImpliesSecurityWithoutSRTP.
     #[test]
     fn security_indicator_never_implies_security_without_srtp() {

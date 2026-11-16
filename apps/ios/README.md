@@ -4,6 +4,15 @@ UIKit app (ADR 0012), programmatic UI, UIScene lifecycle, iOS 17+, **iPhone only
 mode, no third-party code. Behaviour comes from the shared package `apps/apple-shared` (`DringgAppCore`, `DringgAppleServices`);
 the core from `bindings/swift` (`DringgKit`) and `build/apple/DringgCore.xcframework`.
 
+## Incoming ringtone
+
+CallKit uses `ringtone.wav`, the PCM version of the supplied Universfield clip. The Xcode app target copies
+`assets/audio/ringtone.wav` from the repository into the **main app bundle**; it must not live only in a SwiftPM resource
+bundle. `SystemCallProvider.configuration()` selects it for incoming calls, including push-reported calls. CallKit
+controls repetition, silent-mode/Focus behavior, and stopping on answer, decline, or cancellation; the app does not start
+a second audio player or activate the voice audio session for ringing. A provider configuration assertion was added to
+`RulesAndAudioTests`; compilation, simulator and device sound checks still require Xcode on macOS.
+
 ## Structure
 
 Contacts is a fourth tab alongside Keypad, Recents, and Settings. It creates and edits local contacts (name, phone/SIP

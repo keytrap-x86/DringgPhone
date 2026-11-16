@@ -69,6 +69,14 @@ final class CallNotifierTests: XCTestCase {
 
     func testCategoriesRegisteredAtInit() { XCTAssertEqual(center.categoriesRegistered, 1) }
 
+    func testIncomingNotificationIsSilentWhenAppOwnsTheRingtone() async {
+        notifier = CallNotifier(center: center, incomingSound: false) { _ in }
+        await register()
+        await feed(cs(.incoming))
+        XCTAssertEqual(center.posted.count, 1)
+        XCTAssertFalse(center.posted[0].playsDefaultSound)
+    }
+
     func testAuthorizationNotRequestedUntilFirstRegisteredAccount() async {
         await feed(.registration(accountID: acc, state: .inProgress, sipStatus: 0, reason: ""))
         XCTAssertEqual(center.authRequests, 0, "nothing at launch or while registering")

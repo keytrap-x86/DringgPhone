@@ -4,7 +4,7 @@
 
 use super::registration::{registration_presentation, RegistrationNotice};
 use super::state_view::{Icon, StateIcon, StatePresentation};
-use super::text::{caller_name_from_uri, format_duration, sanitize};
+use super::text::{caller_name_from_uri, format_duration, remote_party_address, sanitize};
 use crate::design::color;
 use crate::domain::*;
 use crate::i18n::{t, Msg};
@@ -74,6 +74,7 @@ pub fn calls_tab_title(s: &AppState) -> String {
 pub struct IncomingBanner {
     pub call: CallId,
     pub caller: String,
+    /// Sanitised display address, without the display name, scheme or URI parameters.
     pub uri: String,
     pub account: Option<String>,
     /// Accessible name / announcement text.
@@ -109,7 +110,7 @@ pub fn incoming_banner(s: &AppState) -> Option<IncomingBanner> {
         call: c.id,
         announcement: tr!(Msg::IncomingCallFrom, name = caller),
         caller,
-        uri: sanitize(&c.remote_uri, 200),
+        uri: remote_party_address(&c.remote_uri),
         account,
     })
 }
@@ -225,7 +226,7 @@ mod tests {
         let s = rig.store.state();
         assert_eq!(calls_tab_title(&s), "Calls (1)");
         let b = incoming_banner(&s).unwrap();
-        assert_eq!((b.call, b.announcement.as_str(), b.caller.as_str(), b.uri.as_str()), (CallId(3), "Incoming call from Bob", "Bob", "\"Bob\" <sip:200@pbx>"));
+        assert_eq!((b.call, b.announcement.as_str(), b.caller.as_str(), b.uri.as_str()), (CallId(3), "Incoming call from Bob", "Bob", "200@pbx"));
         assert!(!needs_duration_ticker(&s), "a ringing call has no running duration");
         rig.send(Event::CallState {
             call: CallId(4),

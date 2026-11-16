@@ -167,6 +167,15 @@ handling, preservation of dial drafts, DTMF isolation and import/export.
 
 ## OS integrations (GPUI-006d)
 
+Incoming calls loop the bundled `assets/audio/ringtone.wav` (the owner-supplied MP3, decoded to PCM).
+Windows plays it through WinMM; Linux needs `pw-play`, `paplay`, or `aplay` installed. Playback uses the
+system default output, independently of the SIP speaker choice, and continues when the app is focused
+or in the tray. One loop covers all unanswered incoming calls; answering, declining, remote cancellation,
+engine stop, and quit stop it when no unanswered calls remain. Incoming banners are silent to avoid a
+second notification sound. `--null-audio`, `--no-os-integration`, and headless tests stay silent.
+Native macOS and iOS use their own platform ringtone integrations; the GPUI macOS development app stays silent.
+See [ADR 0015](../../docs/architecture/decisions/0015-bundled-incoming-ringtone.md).
+
 Status legend: **RUN-macOS** executed on the macOS dev machine; **RUN-container** executed in the Ubuntu 24.04
 container (no desktop; fake D-Bus services where noted); **TYPE-CHECKED** `cargo check` + `clippy -D warnings` for that
 target passed; **BUILT-Windows** compiled, clippy-clean and unit-tested natively on Windows 11 (BUILD-020, over SSH:

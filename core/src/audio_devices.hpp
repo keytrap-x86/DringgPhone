@@ -19,7 +19,7 @@ class Engine;
 
 struct AudioDeviceEntry {
     int32_t id = 0;      // index into the list
-    std::string name;    // raw PJSIP name (may be long / not UTF-8); sanitised on copy-out only
+    std::string name;    // full UTF-8 MMDevice name for WMME, PJSIP name otherwise; sanitized on copy-out
     std::string driver;
     int32_t input_channels = 0;
     int32_t output_channels = 0;
@@ -40,6 +40,13 @@ struct AudioDeviceKey {
 using AudioSelection = std::optional<AudioDeviceKey>;  // nullopt = follow the system default
 
 namespace audio {
+
+#if defined(_WIN32)
+// PJSIP WMME names use the Windows ANSI code page, not UTF-8. The default
+// code page 0 is CP_ACP; an explicit page makes conversion tests locale-independent.
+// On conversion failure the original bytes are left for sanitize_utf8 to repair.
+std::string wmme_name_utf8(std::string_view name, unsigned code_page = 0);
+#endif
 
 // Valid UTF-8 of at most capacity-1 bytes: invalid bytes (and overlong forms,
 // surrogates, > U+10FFFF) become U+FFFD, control characters become a space, and

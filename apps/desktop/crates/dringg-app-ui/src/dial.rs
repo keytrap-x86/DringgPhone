@@ -321,7 +321,14 @@ impl DialView {
                             ),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| this.press(digit, window, cx)));
-                r = r.child(div().flex_none().child(if probe_name == "key" { b.into_any_element() } else { probed(probe_name, b, window, cx) }));
+                // Custom buttons tint their idle fill with transparency; keep an opaque circle behind each key.
+                r = r.child(
+                    div()
+                        .flex_none()
+                        .rounded(px(dringg_app_core::design::radius::PILL))
+                        .bg(tokens(color::SURFACE_SUNKEN, cx))
+                        .child(if probe_name == "key" { b.into_any_element() } else { probed(probe_name, b, window, cx) }),
+                );
             }
             grid = grid.child(r);
         }

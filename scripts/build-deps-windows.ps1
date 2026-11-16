@@ -214,7 +214,8 @@ $summary.Add("SQLite $($sqlite.SQLITE_VERSION): $sqliteLib")
 # lib.exe joins them into one libpjproject-<cpu>-<platform>-vc14-<config>.lib, installed as pjproject.lib.
 # OpenSSL and Opus headers come from INCLUDE (/p:UseEnv=true makes the projects honour INCLUDE/LIB).
 $cfgHash = Get-TextHash (Join-Path $Root 'third_party\config_site.h')
-$pjWant = "pjsip=$($pj.PJSIP_VERSION) config_site=$cfgHash cfg=Release-Dynamic|x64,no-pdb,no-autolink2 cl=$clVersion deps=[$sslWant][$opusWant]"
+$wmmePatchHash = Get-TextHash (Join-Path $Root 'scripts\patch-pjsip-wmme.ps1')
+$pjWant = "pjsip=$($pj.PJSIP_VERSION) config_site=$cfgHash wmme_names=$wmmePatchHash cfg=Release-Dynamic|x64,no-pdb,no-autolink2 cl=$clVersion deps=[$sslWant][$opusWant]"
 $pjStamp = Join-Path $PjPrefix '.pjsip-stamp'
 $pjLib = Join-Path $PjPrefix 'lib\pjproject.lib'
 if (Test-Stamp $pjStamp $pjWant @($pjLib, (Join-Path $PjPrefix 'include\pjsua2.hpp'))) {
@@ -227,6 +228,7 @@ if (Test-Stamp $pjStamp $pjWant @($pjLib, (Join-Path $PjPrefix 'include\pjsua2.h
     if (Test-Path $src) { Remove-Item -Recurse -Force $src }
     Expand-Source $tar $Build
     Copy-Item (Join-Path $Root 'third_party\config_site.h') (Join-Path $src 'pjlib\include\pj\config_site.h')
+    & (Join-Path $Root 'scripts\patch-pjsip-wmme.ps1') -SourceRoot $src
     # MSVC auto-linking: PJSIP sources name OpenSSL and Opus libraries in "#pragma comment(lib, ...)"
     # (/DEFAULTLIB directives: ssl_sock_ossl.c, sip_auth_client.c, transport_srtp_sdes.c, opus.c). Inside the
     # merged DringgCore.lib those directives make every consumer's link fail with LNK1104 "cannot open file

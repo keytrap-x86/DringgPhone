@@ -86,6 +86,10 @@ pub fn theme_config(s: ColorScheme) -> ThemeConfig {
     c.secondary_foreground = h(color::TEXT);
     c.secondary_hover = h(color::SURFACE_SUNKEN);
     c.secondary_active = mixed(color::SURFACE_SUNKEN, color::TEXT, 0.08, s);
+    c.button_secondary = h(color::SURFACE_SUNKEN);
+    c.button_secondary_foreground = h(color::TEXT);
+    c.button_secondary_hover = mixed(color::SURFACE_SUNKEN, color::TEXT, 0.04, s);
+    c.button_secondary_active = c.secondary_active.clone();
     // Destructive (spec 5.2).
     c.danger = h(color::DESTRUCTIVE);
     c.danger_foreground = h(color::ON_DESTRUCTIVE);
@@ -96,6 +100,16 @@ pub fn theme_config(s: ColorScheme) -> ThemeConfig {
     c.success_foreground = h(color::ON_ACCENT);
     c.success_hover = mixed(color::STATE_OK, color::TEXT, 0.12, s);
     c.success_active = mixed(color::STATE_OK, color::TEXT, 0.24, s);
+    // GPUI's semantic button slots otherwise default to translucent fills. Call actions need
+    // an unambiguous, high-contrast surface in both schemes.
+    c.button_success = c.success.clone();
+    c.button_success_foreground = c.success_foreground.clone();
+    c.button_success_hover = c.success_hover.clone();
+    c.button_success_active = c.success_active.clone();
+    c.button_danger = c.danger.clone();
+    c.button_danger_foreground = c.danger_foreground.clone();
+    c.button_danger_hover = c.danger_hover.clone();
+    c.button_danger_active = c.danger_active.clone();
     c.warning = h(color::STATE_WARN);
     c.warning_foreground = h(color::ON_ACCENT);
     c.warning_hover = mixed(color::STATE_WARN, color::TEXT, 0.12, s);

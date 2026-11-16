@@ -51,10 +51,20 @@ fn is_dropped_invisible(c: char) -> bool {
 /// format characters, line/paragraph separators, private-use code points, runaway combining marks and unbounded length.
 /// Tab/CR/LF read as one space; runs of spaces collapse.
 pub fn sanitize(raw: &str, max_characters: usize) -> String {
+    sanitize_with_limits(raw, max_characters, MAX_SCALARS)
+}
+
+/// Local OS device labels retain their complete name, while removing the same
+/// controls and misleading formatting as other display text.
+pub fn sanitize_device_name(raw: &str) -> String {
+    sanitize_with_limits(raw, usize::MAX, usize::MAX)
+}
+
+fn sanitize_with_limits(raw: &str, max_characters: usize, max_scalars: usize) -> String {
     let mut out = String::new();
     let mut marks = 0usize;
     let mut last_was_space = true; // swallows leading whitespace
-    for c in raw.chars().take(MAX_SCALARS) {
+    for c in raw.chars().take(max_scalars) {
         if c.is_control() {
             if matches!(c, '\t' | '\n' | '\r') && !last_was_space {
                 out.push(' ');
@@ -114,34 +124,64 @@ pub fn caller_name_from_uri(uri: &str) -> String {
     }
 }
 
-/// How a remote URI is shown: the display name if there is one, else user@host without the scheme/parameters.
+/// Split a name-address without mistaking an angle bracket inside a quoted display name for the URI.
+fn name_address(raw: &str) -> Option<(&str, &str)> {
+    let mut quoted = false;
+    let mut escaped = false;
+    for (i, c) in raw.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if quoted && c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            quoted = !quoted;
+        } else if !quoted && c == '<' {
+            let rest = &raw[i + 1..];
+            let end = rest.find('>')?;
+            return Some((&raw[..i], &rest[..end]));
+        }
+    }
+    None
+}
+
+/// Display-only address: no display-name wrapper, URI scheme, transport parameters or headers.
+/// Never use this shortened, sanitised text as a dial target; the domain model retains the original URI.
+pub fn remote_party_address(uri: &str) -> String {
+    let clean = sanitize_keeping_structure(uri);
+    let trimmed = clean.trim();
+    let mut core = name_address(trimmed).map(|(_, address)| address.trim()).unwrap_or(trimmed);
+    // Preserve the old name formatter's tolerance for nested schemes from legacy stored values.
+    for scheme in ["sips:", "sip:", "tel:"] {
+        if core.get(..scheme.len()).map(|p| p.eq_ignore_ascii_case(scheme)).unwrap_or(false) {
+            core = &core[scheme.len()..];
+        }
+    }
+    let host_start = core.find('@').map(|i| i + 1).unwrap_or(0);
+    if let Some(end) = core[host_start..].find([';', '?']) {
+        core = &core[..host_start + end];
+    }
+    if core.contains(['<', '>', '\u{FFFD}']) {
+        return String::new();
+    }
+    sanitize(core, 120)
+}
+
+/// How a remote URI is shown: a readable display name, else user@host without scheme/parameters.
+/// A replacement character means the original name has already been lost during UTF-8 decoding; prefer the
+/// address instead of guessing an accented character or presenting a corrupted name.
 pub fn remote_party_name(uri: &str) -> String {
-    let trimmed = uri.trim();
+    let clean = sanitize_keeping_structure(uri);
+    let trimmed = clean.trim();
     if trimmed.is_empty() {
         return t(Msg::Unknown);
     }
-    if let Some(lt) = trimmed.find('<') {
-        if lt > 0 {
-            let n = trimmed[..lt].trim_matches(|c| c == ' ' || c == '"' || c == '\t');
-            if !n.is_empty() {
-                return n.to_string();
-            }
+    if let Some((name, _)) = name_address(trimmed) {
+        let name = name.trim().trim_matches('"');
+        if !name.is_empty() && !name.contains('\u{FFFD}') {
+            return name.to_string();
         }
     }
-    let mut core = trimmed.to_string();
-    if let (Some(lt), Some(gt)) = (trimmed.find('<'), trimmed.find('>')) {
-        if lt < gt {
-            core = trimmed[lt + 1..gt].to_string();
-        }
-    }
-    for scheme in ["sips:", "sip:", "tel:"] {
-        if core.get(..scheme.len()).map(|p| p.eq_ignore_ascii_case(scheme)).unwrap_or(false) {
-            core = core[scheme.len()..].to_string();
-        }
-    }
-    if let Some(semi) = core.find(';') {
-        core.truncate(semi);
-    }
+    let core = remote_party_address(trimmed);
     if core.is_empty() {
         t(Msg::Unknown)
     } else {
@@ -255,5 +295,27 @@ mod tests {
         assert_eq!(remote_party_name("SIP:Bob@X"), "Bob@X");
         assert_eq!(remote_party_name("sips:sip:x@y"), "x@y");
         assert_eq!(remote_party_name("<>"), "Unknown");
+    }
+
+    #[test]
+    fn remote_addresses_are_clean_display_text() {
+        assert_eq!(remote_party_address("\"BALL Eugène\" <sip:2024-visionic@217.169.242.153>;tag=123"), "2024-visionic@217.169.242.153");
+        assert_eq!(remote_party_address("\"Desk <West>\" <sips:desk@example.com;transport=tls?subject=hello>"), "desk@example.com");
+        assert_eq!(remote_party_address("SIP:Bob@X;transport=tcp"), "Bob@X");
+        assert_eq!(remote_party_address("sip:alice@example.com?reply-to=bob@pbx"), "alice@example.com");
+        assert_eq!(remote_party_address("tel:+33123456789;phone-context=example.com"), "+33123456789");
+        assert_eq!(remote_party_address("<sip:\u{202E}alice\u{7}@example.com>"), "alice@example.com");
+        assert_eq!(remote_party_address("<>"), "");
+        assert_eq!(remote_party_address("\"Alice\" <sip:broken"), "");
+        assert!(remote_party_address(&"x".repeat(5_000_000)).chars().count() <= 121);
+    }
+
+    #[test]
+    fn damaged_display_names_fall_back_to_the_address_without_guessing() {
+        assert_eq!(remote_party_name("\"BALL Eugène\" <sip:2024-visionic@pbx>"), "BALL Eugène");
+        assert_eq!(remote_party_name("\"BALL Eug\u{FFFD}ne\" <sip:2024-visionic@pbx>"), "2024-visionic@pbx");
+        assert_eq!(caller_name_from_uri("\"BALL Eug\u{FFFD}ne\" <sip:2024-visionic@pbx>"), "2024-visionic@pbx");
+        assert_eq!(remote_party_name("\"Desk <West>\" <sip:desk@pbx>"), "Desk <West>");
+        assert_eq!(remote_party_name("\"\u{FFFD}\" <sip:\u{FFFD}@pbx>"), "Unknown");
     }
 }

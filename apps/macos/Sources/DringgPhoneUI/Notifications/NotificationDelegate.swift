@@ -18,7 +18,8 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, @u
                                                            hasKeyWindow: NSApp.keyWindow != nil)
             switch decision {
             case .suppress: completionHandler([])
-            case .showBannerAndSound: completionHandler([.banner, .list, .sound])
+            // AppServices owns the ringtone even while this banner is visible.
+            case .showBannerAndSound: completionHandler([.banner, .list])
             case .showQuietly: completionHandler([.banner, .list])
             }
         }

@@ -18,6 +18,9 @@
 //! `org.dringg.phone.desktop.dev` in debug builds, production in release builds; `DRINGG_APP_ID` overrides it.
 //! `DRINGG_DATA_DIR` moves data + preferences below another base folder.
 
+// Release builds are GUI applications; keep the console for development builds.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use dringg_app_core::intents::{Store, StoreConfig};
 use dringg_app_core::platform::{Preferences, SecretStore};
 use dringg_app_engine::{DeferredEngine, EngineOptions};
@@ -159,7 +162,11 @@ fn main() {
             cx.set_global(os::OsIntegrationDisabled);
         } else {
             let exe = std::env::current_exe().unwrap_or_default();
-            os::install(os::OsBackends::system(&identity, exe, instance.take()), cx);
+            let mut backends = os::OsBackends::system(&identity, exe, instance.take());
+            if args.null_audio {
+                backends.ringtone = None;
+            }
+            os::install(backends, cx);
         }
         // Started by the autostart entry: stay in the tray (no window) when there is one.
         let opened = if args.start_in_tray && os::keeps_running_after_close(cx) {
@@ -185,6 +192,7 @@ fn main() {
         // A quit from the OS (menu, logout) while the engine runs: the normal path (`app::request_quit`) shuts it down
         // on the intent queue first; this is the last resort and blocks the UI thread for about a second.
         cx.on_app_quit(move |cx| {
+            os::shutdown(cx);
             let store = cx.global::<DringgApp>().store.clone();
             if store.state().engine == dringg_app_core::state::EngineStatus::Running {
                 store.shutdown();

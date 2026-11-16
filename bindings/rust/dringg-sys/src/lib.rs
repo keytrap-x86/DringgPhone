@@ -369,6 +369,10 @@ extern "C" {
     // audio devices
     pub fn dg_audio_device_count(engine: *mut dg_engine, out_count: *mut u32) -> dg_status;
     pub fn dg_audio_device_get(engine: *mut dg_engine, index: u32, out_device: *mut dg_audio_device) -> dg_status;
+    pub fn dg_audio_device_get_full(
+        engine: *mut dg_engine, index: u32, out_device: *mut dg_audio_device,
+        out_name: *mut c_char, capacity: u32, out_name_size: *mut u32,
+    ) -> dg_status;
     pub fn dg_audio_set_devices(engine: *mut dg_engine, capture_id: i32, playback_id: i32) -> dg_status;
     pub fn dg_audio_get_devices(engine: *mut dg_engine, out_capture_id: *mut i32, out_playback_id: *mut i32)
         -> dg_status;

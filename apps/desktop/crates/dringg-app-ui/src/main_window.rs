@@ -13,7 +13,7 @@ use crate::history::{HistoryEvent, HistoryView};
 use crate::theme::tokens;
 use crate::transfer::{TransferEvent, TransferSheet};
 use dringg_app_core::presentation::app_status::{self, IncomingBanner};
-use crate::widgets::{self, caption, probed, state_pill, text, IconName};
+use crate::widgets::{self, caption, probed, text, IconName};
 use dringg_app_core::design::{color, size, space, typography};
 use dringg_app_core::domain::CallId;
 use dringg_app_core::i18n::{t, Msg};
@@ -268,7 +268,7 @@ impl MainWindow {
             .flex_col()
             .gap(px(space::S2))
             .px(px(space::S4))
-            .pt(px(space::S3))
+            .pt(px(space::S2))
             .pb(px(space::S2))
             .min_h(px(size::TOP_BAR));
         if statuses.is_empty() {
@@ -281,8 +281,11 @@ impl MainWindow {
                 .items_center()
                 .gap(px(space::S3))
                 .child(widgets::avatar(&a.title, size::AVATAR, cx))
-                .child(div().flex_1().min_w_0().child(text(typography::TITLE, a.title.clone()).overflow_hidden().text_ellipsis()))
-                .child(state_pill(ElementId::Name(format!("account-pill-{i}").into()), &a.pill, cx));
+                .child(
+                    div().flex_1().min_w_0().flex().flex_col()
+                        .child(text(typography::BODY, a.title.clone()).font_weight(FontWeight::SEMIBOLD).overflow_hidden().text_ellipsis())
+                        .child(widgets::status_dot(ElementId::Name(format!("account-pill-{i}").into()), &a.pill, cx)),
+                );
             col = col.child(title_row);
             if let Some(n) = &a.notice {
                 let profile = a.profile;
@@ -327,22 +330,31 @@ impl MainWindow {
 
     fn banner(&self, b: &IncomingBanner, window: &Window, cx: &App) -> AnyElement {
         let call = b.call;
-        let mut info = div().flex().flex_col().flex_1().min_w_0().child(text(typography::TITLE, b.caller.clone())).child(caption(b.uri.clone(), cx));
+        let mut info = div().flex().flex_col().min_w_0().gap(px(space::S1))
+            .child(text(typography::HEADING, b.caller.clone())
+                .id("banner-caller").aria_label(b.caller.clone())
+                .overflow_hidden().text_ellipsis().test_support());
+        if b.uri != b.caller {
+            info = info.child(caption(b.uri.clone(), cx).overflow_hidden().text_ellipsis());
+        }
         if let Some(a) = &b.account {
-            info = info.child(caption(tr!(Msg::ToAccount, account = a), cx));
+            info = info.child(caption(tr!(Msg::ToAccount, account = a), cx).overflow_hidden().text_ellipsis());
         }
         let answer = Button::new("banner-answer")
             .label(t(Msg::Answer))
             .icon(IconName::Phone)
-            .rounded(px(dringg_app_core::design::radius::PILL))
+            .h(px(space::S10))
+            .rounded(px(dringg_app_core::design::radius::MD))
             .success()
             .accessibility_label(tr!(Msg::AnswerCallFrom, name = b.caller))
             .on_click(move |_, _, cx| intents::submit(cx, move |s| { let _ = s.answer(call); }));
         let decline = Button::new("banner-decline")
             .label(t(Msg::Decline))
             .icon(IconName::PhoneOff)
-            .rounded(px(dringg_app_core::design::radius::PILL))
+            .h(px(space::S10))
+            .rounded(px(dringg_app_core::design::radius::MD))
             .danger()
+            .outline()
             .accessibility_label(tr!(Msg::DeclineCallFrom, name = b.caller))
             .on_click(move |_, _, cx| intents::submit(cx, move |s| { let _ = s.hang_up(call); }));
         div()
@@ -352,38 +364,28 @@ impl MainWindow {
             .aria_label(b.announcement.clone())
             .test_support()
             .track_focus(&self.banner_focus)
-            .m(px(space::S2))
-            .p(px(space::S3))
+            .flex_none()
+            .my(px(space::S2))
             .mx(px(space::S3))
-            .p(px(space::S4))
-            .rounded(px(dringg_app_core::design::radius::XL))
-            .bg(tokens(color::ACCENT_SUBTLE, cx))
+            .p(px(space::S3))
+            .rounded(px(dringg_app_core::design::radius::LG))
+            .bg(tokens(color::SURFACE, cx))
             .border_1()
-            .border_color(tokens(color::STATE_INCOMING, cx).opacity(0.45))
-            .shadow_md()
+            .border_color(tokens(color::STATE_INCOMING, cx).opacity(0.3))
             .flex()
             .flex_col()
-            .gap(px(space::S3))
+            .gap(px(space::S2))
             .child(
                 div()
                     .flex()
                     .flex_row()
-                    .gap(px(space::S2))
                     .items_center()
-                    .gap(px(space::S3))
-                    .child(
-                        div()
-                            .flex_none()
-                            .size(px(size::AVATAR + 4.0))
-                            .rounded_full()
-                            .bg(tokens(color::STATE_INCOMING, cx))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(Icon::from(IconName::PhoneIncoming).size(px(18.)).text_color(tokens(color::ON_ACCENT, cx))),
-                    )
-                    .child(info),
+                    .gap(px(space::S2))
+                    .text_color(tokens(color::STATE_INCOMING, cx))
+                    .child(Icon::from(IconName::PhoneIncoming).size(px(16.)))
+                    .child(text(typography::LABEL, t(Msg::IncomingCall))),
             )
+            .child(info)
             .child(
                 div()
                     .flex()
@@ -427,6 +429,7 @@ impl MainWindow {
             .flex_row()
             .items_center()
             .h(px(size::BOTTOM_NAV))
+            .flex_none()
             .px(px(space::S3))
             .gap(px(space::S2))
             .border_t_1()
@@ -456,6 +459,7 @@ impl MainWindow {
         let m = self.model.read(cx);
         let p = app_status::engine_status(&m.state.engine);
         let mut bar = div()
+            .flex_none()
             .flex()
             .flex_col()
             .items_center()

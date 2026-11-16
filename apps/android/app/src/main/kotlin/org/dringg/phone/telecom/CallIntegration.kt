@@ -5,7 +5,8 @@ import org.dringg.app.core.state.AppState
 /**
  * SEAM for the system call integration (AND-010, later): Jetpack core-telecom `CallsManager` (self-managed calls), which
  * also brings the foreground-service tie-in, audio endpoints (earpiece / speaker / Bluetooth) and answer/decline from
- * the system UI. NOT implemented in this slice: the app shows its own in-app incoming banner and keeps calls in-app.
+ * the system UI. Telecom is not implemented yet: the app shows its own incoming banner and uses [RingtoneCallIntegration]
+ * for its bundled incoming-call sound while the process is running.
  *
  * TODO(AND-010): implement with androidx.core:core-telecom (CallsManager.addCall per core call; map the system's
  *   answer/disconnect/setActive/setInactive callbacks to Store intents; follow the core's audio focus for "held").
@@ -18,7 +19,7 @@ interface CallIntegration {
     fun stateChanged(old: AppState, new: AppState)
 }
 
-/** This slice: nothing is registered with the system. */
+/** Silent test/demo/null-audio implementation. */
 object NoCallIntegration : CallIntegration {
     override fun stateChanged(old: AppState, new: AppState) = Unit
 }

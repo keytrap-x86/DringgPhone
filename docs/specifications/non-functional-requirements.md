@@ -87,7 +87,7 @@ Target level (proposed): WCAG 2.2 AA principles applied to native UI, since WCAG
 |---|---|
 | NFR-045 | No telemetry, analytics, crash upload or update check shall be enabled by default; any such feature shall be opt-in, documented and off in the shipped defaults. |
 | NFR-046 | The app shall work with no DringgPhone-operated server and no account. |
-| NFR-047 | Contacts, call history and credentials shall never leave the device except as SIP signalling initiated by the user. |
+| NFR-047 | Contacts, call history and credentials shall never leave the device except as SIP signalling initiated by the user; contacts may also be included in an explicit user-requested CSV export (FR-CONTACT-004). |
 | NFR-048 | Exported logs shall be redacted of credentials and, by default, of full remote URIs (keeping the host). |
 | NFR-049 | An uninstall or "reset" action shall remove the database, logs and stored secrets. |
 

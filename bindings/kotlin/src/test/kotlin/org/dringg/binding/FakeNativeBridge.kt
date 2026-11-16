@@ -18,6 +18,7 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
     var destroyCount = 0
     var nextAccount = 1
     var nextCall = 1
+    var nextPresence = 1
     /** Status the next call of the named operation returns (then cleared). */
     val failNext = HashMap<String, Pair<Int, String>>()
     /** Passwords as the shim would receive them (copied before the binding wipes its array). */
@@ -49,7 +50,7 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
         e.onEvent(
             raw.type, raw.accountId, raw.callId, raw.regState, raw.callState, raw.direction, raw.mediaState,
             raw.sipStatus, raw.srtpActive, raw.dtmfDigit, raw.remoteUri, raw.reason, raw.codec, raw.transferState,
-            raw.audioState,
+            raw.audioState, raw.presenceId, raw.presenceState,
         )
     }
 
@@ -115,6 +116,12 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
         outId[0] = 9 + nextCall++
         return ok("callMake:$account:${s(destination)}")
     }
+    override fun presenceSubscribe(handle: Long, account: Int, destination: ByteArray, outId: IntArray): Int {
+        fail("presenceSubscribe")?.let { return it }
+        outId[0] = nextPresence++
+        return ok("presenceSubscribe:$account:${s(destination)}")
+    }
+    override fun presenceUnsubscribe(handle: Long, id: Int) = fail("presenceUnsubscribe") ?: ok("presenceUnsubscribe:$id")
 
     override fun callAnswer(handle: Long, call: Int) = fail("callAnswer") ?: ok("answer:$call")
     override fun callHangup(handle: Long, call: Int, sipStatus: Int) = fail("callHangup") ?: ok("hangup:$call:$sipStatus")
@@ -244,8 +251,8 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
 internal fun raw(
     type: Int, account: Int = 0, call: Int = 0, reg: Int = 0, callState: Int = 0, direction: Int = 0, media: Int = 0,
     sip: Int = 0, srtp: Int = 0, dtmf: Int = 0, uri: String? = null, reason: String? = null, codec: String? = null,
-    transfer: Int = 0, audio: Int = 0,
+    transfer: Int = 0, audio: Int = 0, presence: Int = 0, presenceState: Int = 0,
 ) = RawEvent(
     type, account, call, reg, callState, direction, media, sip, srtp, dtmf,
-    uri?.encodeToByteArray(), reason?.encodeToByteArray(), codec?.encodeToByteArray(), transfer, audio,
+    uri?.encodeToByteArray(), reason?.encodeToByteArray(), codec?.encodeToByteArray(), transfer, audio, presence, presenceState,
 )

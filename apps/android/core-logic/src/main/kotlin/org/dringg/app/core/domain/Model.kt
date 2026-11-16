@@ -116,6 +116,8 @@ sealed interface Event {
     data object HistoryChanged : Event
     /** State of the sound device (`DG_EVENT_AUDIO_STATE`). `reason` says why when `Failed`. */
     data class AudioStateChanged(val state: AudioState, val reason: String) : Event
+    data class PresenceChanged(val subscription: PresenceId, val account: AccountId, val state: ContactAvailability,
+        val remoteUri: String, val sipStatus: Int, val reason: String) : Event
     /** Event type from a newer core. */
     data class Unknown(val typeId: Int) : Event
 }

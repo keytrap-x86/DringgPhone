@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -117,5 +118,40 @@ class ComposeFlowsTest {
         compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("history_9")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("history_9").performClick()
         compose.waitUntil(5_000) { engine.calls().contains("makeCall:1:sip:alice@pbx.example") }
+    }
+
+    @Test
+    fun contactsCreateEditSearchDeleteAndCallDirectly() {
+        launch(registeredAccount = true)
+        compose.onNodeWithTag("tab_Contacts").performClick()
+        compose.waitUntil(5_000) { vm.contacts.state.value.loaded }
+        compose.onNodeWithTag("contactsAdd").performClick()
+        compose.onNodeWithTag("contactName").performTextInput("Alice")
+        compose.onNodeWithTag("contactAddress").performTextInput("600")
+        compose.onNodeWithTag("contactSave").performClick()
+        compose.waitUntil(5_000) { vm.contacts.state.value.total == 1 && !vm.contacts.state.value.busy }
+        val id = vm.contacts.state.value.rows.single().id
+        compose.onNodeWithTag("contactPresence_$id").assertContentDescriptionEquals("Alice: Unknown")
+        engine.emit(Event.PresenceChanged(org.dringg.app.core.domain.PresenceId(1), AccountId(1), org.dringg.app.core.domain.ContactAvailability.Available, "sip:600@pbx.example", 200, ""))
+        compose.waitUntil(5_000) { vm.contacts.state.value.availability[id] == org.dringg.app.core.domain.ContactAvailability.Available }
+        compose.onNodeWithTag("contactPresence_$id").assertContentDescriptionEquals("Alice: Available")
+        compose.onNodeWithTag("contactEdit_$id").performScrollTo().performClick()
+        compose.onNodeWithTag("contactName").performTextReplacement("Alice Cooper")
+        compose.onNodeWithTag("contactSave").performClick()
+        compose.waitUntil(5_000) { vm.contacts.state.value.draft == null }
+        compose.onNodeWithTag("contactsSearch").performTextInput("missing")
+        compose.waitUntil(5_000) { vm.contacts.state.value.rows.isEmpty() }
+        compose.onNodeWithTag("contactsSearch").performTextReplacement("")
+        compose.waitUntil(5_000) { vm.contacts.state.value.rows.size == 1 }
+        engine.emit(Event.PresenceChanged(org.dringg.app.core.domain.PresenceId(2), AccountId(1), org.dringg.app.core.domain.ContactAvailability.Offline, "sip:600@pbx.example", 200, ""))
+        compose.waitUntil(5_000) { vm.contacts.state.value.availability[id] == org.dringg.app.core.domain.ContactAvailability.Offline }
+        compose.onNodeWithTag("contactPresence_$id").assertContentDescriptionEquals("Alice Cooper: Offline")
+        compose.onNodeWithTag("contactCall_$id").performScrollTo().assertIsEnabled().performClick()
+        compose.waitUntil(5_000) { engine.calls().contains("makeCall:1:600") && vm.tab.value == org.dringg.phone.ui.Tab.Calls }
+        compose.onNodeWithTag("tab_Contacts").performClick()
+        compose.onNodeWithTag("contactDelete_$id").performScrollTo().performClick()
+        assertTrue(vm.contacts.state.value.total == 1)
+        compose.onNodeWithTag("contactDeleteConfirm").performClick()
+        compose.waitUntil(5_000) { vm.contacts.state.value.total == 0 }
     }
 }

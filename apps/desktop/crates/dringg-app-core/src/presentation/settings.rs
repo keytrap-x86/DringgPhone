@@ -43,15 +43,17 @@ pub enum AppTab {
     Dial,
     Calls,
     History,
+    Contacts,
 }
 
 impl AppTab {
-    pub const ALL: [AppTab; 3] = [Self::Dial, Self::Calls, Self::History];
+    pub const ALL: [AppTab; 4] = [Self::Dial, Self::Calls, Self::History, Self::Contacts];
     pub fn title(self) -> String {
         t(match self {
             Self::Dial => Msg::TabDial,
             Self::Calls => Msg::TabCalls,
             Self::History => Msg::TabHistory,
+            Self::Contacts => Msg::TabContacts,
         })
     }
     /// The digit of the shortcut: Mod+1 Dial, Mod+2 Calls, Mod+3 History (Mod = Ctrl on Windows/Linux).
@@ -60,6 +62,7 @@ impl AppTab {
             Self::Dial => '1',
             Self::Calls => '2',
             Self::History => '3',
+            Self::Contacts => '4',
         }
     }
 }
@@ -351,12 +354,12 @@ mod tests {
 
     // From SettingsTests.NavigationTests.
     #[test]
-    fn main_window_has_dial_calls_and_history() {
-        assert_eq!(AppTab::ALL, [AppTab::Dial, AppTab::Calls, AppTab::History]);
+    fn main_window_has_dial_calls_history_and_contacts() {
+        assert_eq!(AppTab::ALL, [AppTab::Dial, AppTab::Calls, AppTab::History, AppTab::Contacts]);
         let titles: Vec<_> = AppTab::ALL.iter().map(|t| t.title()).collect();
-        assert_eq!(titles, ["Dial", "Calls", "History"]);
+        assert_eq!(titles, ["Dial", "Calls", "History", "Contacts"]);
         let keys: Vec<_> = AppTab::ALL.iter().map(|t| t.shortcut_key()).collect();
-        assert_eq!(keys, ['1', '2', '3'], "Mod+1 Dial, Mod+2 Calls, Mod+3 History");
+        assert_eq!(keys, ['1', '2', '3', '4'], "Mod+1 Dial, Mod+2 Calls, Mod+3 History, Mod+4 Contacts");
         assert_eq!((SETTINGS_SHORTCUT_KEY, FOCUS_DIAL_SHORTCUT_KEY), (',', 'l'));
     }
 

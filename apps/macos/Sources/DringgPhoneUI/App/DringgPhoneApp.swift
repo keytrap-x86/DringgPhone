@@ -11,6 +11,10 @@ public struct DringgPhoneApp: App {
     @State private var audio: AudioDeviceModel
     @State private var settings: SettingsModel
     @State private var history: HistoryModel
+    @State private var dial: DialPadModel
+    @State private var contacts: ContactsModel
+    @State private var contactPresence: ContactPresenceModel
+    private let contactsURL: URL
 
     public init() {
         // Saved accounts and call history live in the core database next to the bundle-derived data folder
@@ -36,6 +40,10 @@ public struct DringgPhoneApp: App {
         let services = AppServices(store: store, navigation: navigation, preferences: preferences, audio: audio, history: history,
                                    settings: settings)
         AppDelegate.services = services
+        _dial = State(initialValue: services.dial)
+        _contacts = State(initialValue: services.contacts)
+        _contactPresence = State(initialValue: services.contactPresence)
+        contactsURL = services.contactsURL
         services.applyAppearance()
         _settings = State(initialValue: settings)
     }
@@ -43,6 +51,7 @@ public struct DringgPhoneApp: App {
     public var body: some Scene {
         Window(WindowPresenter.mainWindowTitle, id: "main") {
             MainWindowContent(store: store, navigation: navigation, audio: audio, history: history,
+                              dial: dial, contacts: contacts, contactPresence: contactPresence, contactsURL: contactsURL,
                               windows: AppDelegate.services?.windows)
         }
         .defaultSize(DGSize.defaultWindow)
@@ -68,13 +77,18 @@ struct MainWindowContent: View {
     let navigation: AppNavigation
     let audio: AudioDeviceModel
     let history: HistoryModel
+    let dial: DialPadModel
+    let contacts: ContactsModel
+    let contactPresence: ContactPresenceModel
+    let contactsURL: URL
     let windows: WindowPresenter?
 
     var body: some View { content() }
 
     @_optimize(none)
     private func content() -> some View {
-        RootView(store: store, navigation: navigation, audio: audio, history: history, windows: windows)
+        RootView(store: store, navigation: navigation, audio: audio, history: history, dial: dial,
+                 contacts: contacts, contactPresence: contactPresence, contactsURL: contactsURL, windows: windows)
             .frame(minWidth: DGSize.minWindow.width, minHeight: DGSize.minWindow.height)
     }
 }

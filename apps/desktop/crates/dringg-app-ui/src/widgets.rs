@@ -241,7 +241,7 @@ pub fn tab(
         .test_support()
         .track_focus(&focus.clone().tab_stop(true))
         .flex_1()
-        .min_w(px(72.))
+        .min_w_0()
         .h(px(size::BOTTOM_NAV - 12.0))
         .flex()
         .flex_col()
@@ -262,7 +262,7 @@ pub fn tab(
             }
         })
         .child(Icon::from(icon).size(px(18.)).text_color(fg))
-        .child(text(typography::CAPTION, title).font_weight(if selected { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM }));
+        .child(text(typography::CAPTION, title).max_w_full().overflow_hidden().text_ellipsis().font_weight(if selected { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM }));
     d = if selected { d.bg(tokens(color::ACCENT_SUBTLE, cx)) } else { d.hover(move |s| s.bg(hover)) };
     if let Some(t) = tooltip_text {
         d = d.aria_description(t);

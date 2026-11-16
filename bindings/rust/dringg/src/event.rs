@@ -56,6 +56,8 @@ pub enum Event {
     /// The sound device opens/closes/fails (never with `null_audio`). `reason` says why
     /// when `state` is `Failed`.
     AudioState { state: AudioState, reason: String },
+    /// Remote PIDF/RPID presence from this account's configured server. Failure is Unknown, never Offline.
+    Presence { subscription: PresenceId, account: AccountId, state: PresenceState, remote_uri: String, sip_status: i32, reason: String },
     /// An event type this binding does not know (newer core).
     Unknown { type_code: i32 },
 }
@@ -135,6 +137,11 @@ pub unsafe fn decode_event(p: *const dg_event) -> Event {
             reason,
         },
         DG_EVENT_HISTORY_CHANGED => Event::HistoryChanged,
+        DG_EVENT_PRESENCE => Event::Presence {
+            subscription: PresenceId(f!(p, presence_id, 0)), account,
+            state: PresenceState::from_raw(f!(p, presence_state, 0)),
+            remote_uri: owned(f!(p, remote_uri, ptr::null())), sip_status, reason,
+        },
         DG_EVENT_AUDIO_STATE => Event::AudioState {
             // Appended field: `None` when the core's struct does not cover it.
             state: AudioState::from_raw(f!(p, audio_state, 0)),
@@ -371,5 +378,29 @@ mod tests {
         let mut e = full(DG_EVENT_AUDIO_STATE);
         e.audio_state = 99;
         assert!(matches!(unsafe { decode_event(&e) }, Event::AudioState { state: AudioState::Unknown(99), .. }));
+    }
+
+    #[test]
+    fn presence_payload_is_owned_size_checked_and_tolerates_future_states() {
+        let uri = CString::new("sip:alice@example.org").unwrap();
+        let reason = CString::new("Meeting").unwrap();
+        let mut event = full(DG_EVENT_PRESENCE);
+        event.presence_id = 17;
+        event.presence_state = DG_PRESENCE_BUSY;
+        event.remote_uri = uri.as_ptr(); event.reason = reason.as_ptr();
+        let decoded = unsafe { decode_event(&event) };
+        assert_eq!(decoded, Event::Presence {
+            subscription: PresenceId(17), account: AccountId(7), state: PresenceState::Busy,
+            remote_uri: "sip:alice@example.org".into(), sip_status: 202, reason: "Meeting".into(),
+        });
+        for size in [offset_of!(dg_event, presence_id), offset_of!(dg_event, presence_state)] {
+            let bytes = truncated(&event, size);
+            assert!(matches!(unsafe { decode_event(bytes.as_ptr().cast()) }, Event::Presence { state: PresenceState::Unknown, .. }));
+        }
+        event.presence_state = 99;
+        assert!(matches!(unsafe { decode_event(&event) }, Event::Presence { state: PresenceState::Other(99), .. }));
+        for raw in [0, 1, 2, 3, 4, 99, -1] { assert_eq!(PresenceState::from_raw(raw).raw(), raw); }
+        drop(uri); drop(reason);
+        assert!(matches!(decoded, Event::Presence { reason, .. } if reason == "Meeting"));
     }
 }

@@ -134,6 +134,11 @@ func decodeEvent(_ p: UnsafePointer<dg_event>) -> Event {
         // Appended field: absent (-> .none) when an older core passes a smaller struct.
         return .audioState(state: AudioState(raw: eventField(p, \.audio_state, fallback: 0)),
                            reason: reason.isEmpty ? nil : reason)
+    case 9:
+        return .presence(PresenceUpdate(id: PresenceID(rawValue: eventField(p, \.presence_id, fallback: 0)),
+                                        accountID: accountID, remoteURI: str(eventField(p, \.remote_uri, fallback: nil)),
+                                        state: PresenceState(raw: eventField(p, \.presence_state, fallback: 0)),
+                                        sipStatus: sipStatus, reason: reason))
     default:
         return .unknown(type: type)
     }
@@ -286,6 +291,22 @@ public final class Engine: Sendable {
     /// Throws `.invalidState` if the call is not an unanswered incoming call.
     public func answer(_ call: CallID) throws {
         try core.withHandle { dg_call_answer($0, call.rawValue) }
+    }
+
+    /// Maximum simultaneously tracked SIP presence subscriptions per engine.
+    public static let maxPresenceSubscriptions = Int(DG_MAX_PRESENCE_SUBSCRIPTIONS)
+
+    /// Uses this account's credentials and routes. Unsupported providers report Unknown through `events`.
+    public func subscribePresence(account: AccountID, to destination: String) throws -> PresenceID {
+        var id: dg_presence_id = 0
+        try withCStrings([destination]) { strings in
+            try core.withHandle { dg_presence_subscribe($0, account.rawValue, strings[0], &id) }
+        }
+        return PresenceID(rawValue: id)
+    }
+
+    public func unsubscribePresence(_ id: PresenceID) throws {
+        try core.withHandle { dg_presence_unsubscribe($0, id.rawValue) }
     }
 
     /// `status` 0 selects the core's default.

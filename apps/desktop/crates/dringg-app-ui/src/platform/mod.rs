@@ -3,6 +3,7 @@
 //! Not here yet (deferred, see README): notifications, tray, network path source, audio hot-plug source.
 
 pub mod clock;
+pub mod contacts_file;
 pub mod dirs;
 pub mod ids;
 pub mod prefs_file;

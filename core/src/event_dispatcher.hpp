@@ -30,6 +30,8 @@ struct Event {
     int32_t transfer_state = DG_TRANSFER_NONE;  // DG_EVENT_CALL_TRANSFER
     int32_t audio_state = DG_AUDIO_STATE_NONE;  // DG_EVENT_AUDIO_STATE
     std::optional<std::string> push_token;      // DG_EVENT_CALL_STATE of an incoming call (PUSH-002)
+    dg_presence_id presence_id = DG_INVALID_ID;
+    int32_t presence_state = DG_PRESENCE_UNKNOWN;
 };
 
 class EventDispatcher {

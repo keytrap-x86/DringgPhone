@@ -14,6 +14,7 @@ import org.dringg.app.core.domain.PersistenceStatus
 import org.dringg.app.core.domain.SavedAccount
 import org.dringg.app.core.domain.TlsStatus
 import org.dringg.app.core.domain.Uuid
+import org.dringg.app.core.domain.PresenceId
 
 /**
  * Records every call and returns scripted results. Account ids start at 1, call ids at 10 (so they differ in logs).
@@ -28,6 +29,9 @@ open class FakeEngine : EngineClient {
     private val dbCalls = ArrayList<String>()
     private var nextAccount = 1
     private var nextCall = 1
+    private var nextPresence = 1
+    /** Tests may inject a NOTIFY before subscribe returns, as the native engine is allowed to do. */
+    var presenceBeforeReturn: org.dringg.app.core.domain.ContactAvailability? = null
     private var failAll: EngineException? = null
     private val failOps = HashMap<String, EngineException>()
     private val failCounts = HashMap<String, Pair<EngineException, Int>>()
@@ -123,6 +127,17 @@ open class FakeEngine : EngineClient {
         }
         if (s != null) events.forEach(s)
         return CallId(id)
+    }
+
+    override fun subscribePresence(account: AccountId, destination: String): PresenceId {
+        check("subscribePresence")
+        val id = synchronized(lock) { calls += "subscribePresence:${account.raw}:$destination"; PresenceId(nextPresence++) }
+        presenceBeforeReturn?.let { emit(Event.PresenceChanged(id, account, it, destination, 200, "")) }
+        return id
+    }
+    override fun unsubscribePresence(id: PresenceId) {
+        check("unsubscribePresence")
+        synchronized(lock) { calls += "unsubscribePresence:${id.raw}" }
     }
 
     override fun answer(call: CallId) { check("answer"); log("answer:${call.raw}") }

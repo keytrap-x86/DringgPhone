@@ -42,6 +42,8 @@ internal interface NativeBridge {
     ): Int
     fun accountRemove(handle: Long, id: Int): Int
     fun accountSetRegistered(handle: Long, id: Int, registered: Boolean): Int
+    fun presenceSubscribe(handle: Long, account: Int, destination: ByteArray, outId: IntArray): Int
+    fun presenceUnsubscribe(handle: Long, id: Int): Int
 
     fun callMake(handle: Long, account: Int, destination: ByteArray, outId: IntArray): Int
     fun callAnswer(handle: Long, call: Int): Int
@@ -95,13 +97,13 @@ internal class NativeEventSink(private val deliver: (RawEvent) -> Unit) {
     fun onEvent(
         type: Int, accountId: Int, callId: Int, regState: Int, callState: Int, direction: Int, mediaState: Int,
         sipStatus: Int, srtpActive: Int, dtmfDigit: Int, remoteUri: ByteArray?, reason: ByteArray?, codec: ByteArray?,
-        transferState: Int, audioState: Int,
+        transferState: Int, audioState: Int, presenceId: Int = 0, presenceState: Int = 0,
     ) {
         try {
             deliver(
                 RawEvent(
                     type, accountId, callId, regState, callState, direction, mediaState, sipStatus, srtpActive,
-                    dtmfDigit, remoteUri, reason, codec, transferState, audioState,
+                    dtmfDigit, remoteUri, reason, codec, transferState, audioState, presenceId, presenceState,
                 ),
             )
         } catch (_: Throwable) {

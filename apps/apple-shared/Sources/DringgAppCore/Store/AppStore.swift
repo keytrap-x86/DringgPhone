@@ -9,7 +9,7 @@ import os
 /// (ADR 0004, `SavedAccount`); the interim `accounts.json` is only migrated (see `AccountStorageLoader`).
 @MainActor
 @Observable
-public final class AppStore {
+public final class AppStore: ContactPresenceClient {
     public private(set) var state = AppState()
 
     private let factory: EngineFactory
@@ -115,6 +115,7 @@ public final class AppStore {
     }
 
     func apply(_ event: Event) {
+        if case .presence(let update) = event { onPresence?(update) }
         let old = state
         state = reduce(state, event, now: clock())
         onStateChange?(old, state)
@@ -123,6 +124,8 @@ public final class AppStore {
     /// Called after every event is folded in, with the previous and the new state (notifications, menu bar, dock).
     /// Set once at start-up by the app wiring; not part of the observable state.
     @ObservationIgnored public var onStateChange: (@MainActor (AppState, AppState) -> Void)?
+    /// Presence belongs to the session's contact-status model, never persisted or folded into call state.
+    @ObservationIgnored public var onPresence: (@MainActor (PresenceUpdate) -> Void)?
     /// Called on the main actor right after the engine was created (audio device setup) and right before it is shut down
     /// (stop the CoreAudio listener). Set once by the app wiring.
     @ObservationIgnored public var onEngineStarted: (@MainActor () -> Void)?
@@ -167,6 +170,15 @@ public final class AppStore {
         return try? await Task.detached { try c.statistics(for: call) }.value
     }
     public func dismissCall(_ id: CallID) { state.dismissCall(id) }
+
+    public func subscribePresence(account: AccountID, to destination: String) async -> PresenceID? {
+        guard state.engine == .running, let c = client else { return nil }
+        return try? await Task.detached(priority: .utility) { try c.subscribePresence(account: account, to: destination) }.value
+    }
+    public func unsubscribePresence(_ id: PresenceID) async {
+        guard let c = client else { return }
+        _ = try? await Task.detached(priority: .utility) { try c.unsubscribePresence(id) }.value
+    }
 
     // MARK: intents
 

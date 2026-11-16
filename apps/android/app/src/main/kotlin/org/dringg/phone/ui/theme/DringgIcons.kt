@@ -38,6 +38,7 @@ object DringgIcons {
     val CheckCircle: ImageVector get() = Icons.Filled.CheckCircle
     val Resume: ImageVector get() = Icons.Filled.PlayArrow
     val Back: ImageVector get() = Icons.AutoMirrored.Filled.ArrowBack
+    val Contacts = vector("Contacts", "M12,12a4,4 0,1 0,0 -8a4,4 0,0 0,0 8zM4,20v-2c0,-3 4,-5 8,-5s8,2 8,5v2z")
 
     val Mic = vector(
         "Mic",

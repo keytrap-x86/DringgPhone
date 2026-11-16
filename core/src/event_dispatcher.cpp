@@ -52,6 +52,8 @@ void EventDispatcher::run() {
         out.transfer_state = ev->transfer_state;
         out.audio_state = ev->audio_state;
         out.push_token = c_str_or_null(ev->push_token);
+        out.presence_id = ev->presence_id;
+        out.presence_state = ev->presence_state;
         try {
             cb_(&out, user_data_);
         } catch (...) {

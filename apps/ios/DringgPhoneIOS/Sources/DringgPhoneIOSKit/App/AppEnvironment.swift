@@ -7,7 +7,7 @@ import os
 import UIKit
 
 /// Tabs of the main navigation (mobile: settings are a screen of the main navigation, spec amendment 2026-11-14).
-public enum AppTab: Int, CaseIterable, Sendable { case keypad, recents, settings }
+public enum AppTab: Int, CaseIterable, Sendable { case keypad, recents, contacts, settings }
 
 /// Cross-screen navigation requests. Screens observe it; nothing here decides behaviour.
 @MainActor
@@ -53,6 +53,8 @@ public final class AppEnvironment {
     public let callKit: CallKitCoordinator
     public let audio: AudioSessionCoordinator
     public let history: HistoryModel
+    public let contacts: ContactsModel
+    public let contactPresence: ContactPresenceModel
     public let dial: DialPadModel
     public let preferences: AppPreferences
     public let navigation = AppNavigation()
@@ -83,6 +85,7 @@ public final class AppEnvironment {
         let permission: any MicrophonePermissionChecking = config.nullAudio ? NoMicrophonePrompt() : AudioApplicationMicrophonePermission()
         microphone = MicrophoneStatus(permission: permission)
         let dbPath = IOSEngineSetup.prepareDatabaseDirectory()
+        contacts = ContactsModel(repository: FileContactsRepository(url: URL(fileURLWithPath: dbPath).deletingLastPathComponent().appendingPathComponent("contacts.csv")))
         let level = DiagnosticsLogLevel.levelForLaunch(.standard)   // a Trace choice is consumed here (one launch only)
         launchLogLevel = level
         // TLS is possible only with the push gateway's CA certificate (FILE_ONLY trust); it is read when the engine is created.
@@ -100,6 +103,7 @@ public final class AppEnvironment {
         preferences = AppPreferences()
         history = HistoryModel(store: store)
         dial = DialPadModel(store: store)
+        contactPresence = ContactPresenceModel(client: store)
         dial.padMode = .dial   // the Keypad tab always dials; tones go through the call screen's keypad (CallKit DTMF)
         network = NetworkMonitor(store: store, paths: SystemPathSource(), wake: ForegroundWakeSource())
 
@@ -141,6 +145,8 @@ public final class AppEnvironment {
         store.onStateChange = { [weak self] old, new in self?.stateDidChange(old, new) }
         store.onMicrophonePrompted = { [weak self] in self?.microphone.refresh() }
         store.onEngineStarted = { [weak self] in self?.audio.resyncEngine() }
+        store.onPresence = { [weak self] update in self?.contactPresence.receive(update) }
+        store.onWillShutdown = { [weak self] in self?.contactPresence.setSuspended(true) }
         // PushKit: at every launch, before didFinishLaunching returns (a push that launched the app is delivered then).
         pushSource.start()
         Task { await backgroundCalls.applyPushParameters() }   // before the saved accounts are handed to the engine
@@ -148,7 +154,10 @@ public final class AppEnvironment {
         Task { await store.start() }
         let nc = NotificationCenter.default
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.microphone.refresh() }
+            MainActor.assumeIsolated {
+                self?.microphone.refresh()
+                self?.contactPresence.setSuspended(false)
+            }
         }
         nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.didEnterBackground() }
@@ -156,6 +165,7 @@ public final class AppEnvironment {
     }
 
     private func stateDidChange(_ old: AppState, _ new: AppState) {
+        contactPresence.updateContext(new, selectedProfile: dial.selectedProfile)
         callKit.stateDidChange(new)
         history.stateDidChange(old: old, new: new)
         for l in stateListeners { l(old, new) }
@@ -166,6 +176,7 @@ public final class AppEnvironment {
     /// arriving meanwhile are not received. Returning to the foreground re-registers (`ForegroundWakeSource`). With Background
     /// calls (PUSH-002) the gateway keeps the device token and wakes the app with a VoIP push for each call.
     private func didEnterBackground() {
+        contactPresence.setSuspended(true)
         let live = store.state.liveCalls.count
         Self.log.info("entered background with \(live, privacy: .public) live call(s); registration lapses once iOS suspends the app")
     }
@@ -188,7 +199,14 @@ public final class AppEnvironment {
         navigation.callScreenMinimized = !store.state.calls.isEmpty
     }
 
-    /// Places a call from a screen (keypad, recents) through CallKit.
+    /// Calls a saved contact using the keypad's selected registered account, without changing the keypad text.
+    func callContact(_ contact: Contact) async -> PresentableError? {
+        await ContactsCallIntent.call(contact, state: store.state, profile: dial.effectiveProfile) { profile, destination in
+            await self.placeCall(profile: profile, to: destination)
+        }
+    }
+
+    /// Places a call from a screen (keypad, recents, contacts) through CallKit.
     public func placeCall(profile: AccountProfile, to destination: String) async -> PresentableError? {
         guard let account = profile.engineID else {
             return PresentableError(title: L("Place call failed"), detail: L("The account is not known to the phone engine."))

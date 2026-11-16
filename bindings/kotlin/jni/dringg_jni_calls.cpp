@@ -69,6 +69,27 @@ DGJNI_FN(nCallMake)(JNIEnv* env, jclass, jlong handle, jint account, jbyteArray 
     });
 }
 
+DGJNI_FN(nPresenceSubscribe)(JNIEnv* env, jclass, jlong handle, jint account, jbyteArray destination, jintArray out_id) {
+    return guarded([&]() -> jint {
+        DGJNI_ENGINE(e, handle);
+        if (!has_length(env, out_id, 1)) return DG_ERR_INVALID_ARG;
+        put_int(env, out_id, 0, 0);
+        CStr dest(env, destination);
+        if (!dest.ok()) return DG_ERR_INTERNAL;
+        dg_presence_id out = 0;
+        const dg_status st = dg_presence_subscribe(e, account, dest.get(), &out);
+        if (st == DG_OK) put_int(env, out_id, 0, out);
+        return st;
+    });
+}
+
+DGJNI_FN(nPresenceUnsubscribe)(JNIEnv*, jclass, jlong handle, jint id) {
+    return guarded([&]() -> jint {
+        DGJNI_ENGINE(e, handle);
+        return dg_presence_unsubscribe(e, id);
+    });
+}
+
 DGJNI_FN(nCallAnswer)(JNIEnv*, jclass, jlong handle, jint call) {
     return guarded([&]() -> jint {
         DGJNI_ENGINE(e, handle);

@@ -11,6 +11,8 @@ public protocol EngineClient: Sendable {
     func removeAccount(_ id: AccountID) throws
     func setRegistered(_ registered: Bool, for id: AccountID) throws
     func makeCall(account: AccountID, to destination: String) throws -> CallID
+    func subscribePresence(account: AccountID, to destination: String) throws -> PresenceID
+    func unsubscribePresence(_ id: PresenceID) throws
     func answer(_ call: CallID) throws
     func hangUp(_ call: CallID) throws
     func setHold(_ hold: Bool, for call: CallID) throws
@@ -40,6 +42,14 @@ public protocol EngineClient: Sendable {
     var tlsStatus: TLSStatus { get }
     /// Blocks about 1 s. Never call on the main thread.
     func shutdown()
+}
+
+/// Keeps non-presence test clients source-compatible; production clients forward both methods to the native core.
+public extension EngineClient {
+    func subscribePresence(account: AccountID, to destination: String) throws -> PresenceID {
+        throw DringgError(rawStatus: 2, code: .invalidState, message: "Presence is unavailable in this engine client.")
+    }
+    func unsubscribePresence(_ id: PresenceID) throws {}
 }
 
 /// Creates the engine client. Runs off the main actor (engine creation can block).
@@ -107,6 +117,8 @@ public struct RealEngineClient: EngineClient {
     public func removeAccount(_ id: AccountID) throws { try engine.removeAccount(id) }
     public func setRegistered(_ registered: Bool, for id: AccountID) throws { try engine.setRegistered(registered, for: id) }
     public func makeCall(account: AccountID, to destination: String) throws -> CallID { try engine.makeCall(account: account, to: destination) }
+    public func subscribePresence(account: AccountID, to destination: String) throws -> PresenceID { try engine.subscribePresence(account: account, to: destination) }
+    public func unsubscribePresence(_ id: PresenceID) throws { try engine.unsubscribePresence(id) }
     public func answer(_ call: CallID) throws { try engine.answer(call) }
     public func hangUp(_ call: CallID) throws { try engine.hangUp(call) }
     public func setHold(_ hold: Bool, for call: CallID) throws { try engine.setHold(hold, for: call) }

@@ -110,7 +110,8 @@ fun reduce(state: AppState, event: Event, now: Timestamp): AppState = when (even
         if (audio == null) state else state.copy(audio = audio).orSame(state)
     }
 
-    is Event.Dtmf, is Event.Unknown -> state
+    // Presence is routed to its transient subscription owner by Store.observeEvents, never persisted in call state.
+    is Event.PresenceChanged, is Event.Dtmf, is Event.Unknown -> state
 }
 
 private fun reduceCallState(state: AppState, e: Event.CallStateChanged, now: Timestamp): AppState {

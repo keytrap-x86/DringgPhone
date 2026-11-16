@@ -34,6 +34,8 @@ impl EngineClient for DeferredEngine {
     fn remove_account(&self, id: AccountId) -> EngineResult<()> { self.e().remove_account(id) }
     fn set_registered(&self, id: AccountId, r: bool) -> EngineResult<()> { self.e().set_registered(id, r) }
     fn make_call(&self, a: AccountId, d: &str) -> EngineResult<CallId> { self.e().make_call(a, d) }
+    fn subscribe_presence(&self, a: AccountId, d: &str) -> EngineResult<PresenceId> { self.e().subscribe_presence(a, d) }
+    fn unsubscribe_presence(&self, id: PresenceId) -> EngineResult<()> { self.e().unsubscribe_presence(id) }
     fn answer(&self, c: CallId) -> EngineResult<()> { self.e().answer(c) }
     fn hang_up(&self, c: CallId) -> EngineResult<()> { self.e().hang_up(c) }
     fn set_hold(&self, c: CallId, h: bool) -> EngineResult<()> { self.e().set_hold(c, h) }

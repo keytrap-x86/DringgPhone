@@ -5,6 +5,37 @@ mode, no third-party code. Behaviour comes from the shared package `apps/apple-s
 the core from `bindings/swift` (`DringgKit`) and `build/apple/DringgCore.xcframework`.
 
 ## Structure
+
+Contacts is a fourth tab alongside Keypad, Recents, and Settings. It creates and edits local contacts (name, phone/SIP
+address, optional email and notes), searches them, copies a number, calls directly, and confirms deletion. Call uses the
+Keypad's selected registered account (or its usual first-registered fallback), checks the engine and call limit, and
+enters the same CallKit and microphone-permission flow. A failure stays visible in Contacts; success opens the call
+screen. It does not replace text being composed in Keypad. Import CSV…
+and Export CSV… use the system Files picker. No Contacts permission or account is needed. UTF-8 CSV uses
+`name,address,email,notes`; name/address are required, with `phone`/`number` aliases accepted. Quoted commas, quotes,
+multiline notes, CRLF, and a UTF-8 BOM are supported. Import skips duplicate destinations and reports counts; an invalid
+record rejects the entire import. Limits: 5 MiB CSV, 10,000 contacts, 64 columns. Contacts remain in the app's private,
+file-protected `contacts.csv` beside its database; failed loads disable writes and offer Reload contacts. File writes
+replace atomically before the visible model changes. Exported CSV preserves values as text; import it as text columns
+when opening it in spreadsheet software.
+
+Each contact shows availability as text and color: Available, Busy, Away, Offline, or Unknown (English/French and
+VoiceOver). These values come only from the contact's SIP presence notifications; registering your own account never
+makes contacts Available. Subscriptions use the Keypad's selected registered account, with its first-registered fallback.
+They cover the first 64 filtered contacts while Contacts is visible. Above that limit a footer suggests narrowing the
+search. Unknown includes unsupported providers, denied sharing, absent updates, and unmonitored contacts. Changing an
+address, filter, account, connection, or visibility removes obsolete subscriptions and clears stale values; backgrounding
+does the same. Availability is transient and is never saved in the contact file or exported in CSV.
+
+Contacts validation: shared model/CSV tests (`ContactsTests`), file repository tests (`FileContactsRepositoryTests`), and
+portable fixtures under `tests/fixtures/contacts` were added. **The iOS change has not been compiled or run on a simulator
+in this Windows workspace; Swift and Xcode are unavailable.** Run `swift test` in `apps/apple-shared` and the normal iOS
+build/tests on macOS, then exercise Files import/export and VoiceOver on a device or simulator.
+Presence adds binding event-layout tests (`PresenceTests`) and shared lifecycle/race tests (`ContactPresenceTests`).
+Before running these or building iOS, rebuild `build/apple/DringgCore.xcframework` with `scripts/build-core-apple.sh`
+so its header and binaries include the presence ABI. The event reader still guards old event sizes. A SIP server that
+supports presence and permits contact sharing is required to check actual status transitions on a device.
+
 | Path | What |
 |---|---|
 | `DringgPhone.xcodeproj` | Hand-written project: ONE app target `DringgPhone` (bundle id `org.dringg.phone.ios`) with `main.swift`, `Info.plist`, `Assets.xcassets` (placeholder icon, accent colour = token `accent`, launch colour = token `bg`) and the local package as its only dependency. `DEVELOPMENT_TEAM` is empty, `CODE_SIGN_STYLE = Automatic`. Entitlements `DringgPhone/DringgPhone.entitlements` (PUSH-002): only `aps-environment = development` (Push Notifications capability; no team id in it). Info.plist: `UIBackgroundModes` `audio` + `voip`, and `AppIdentifierPrefix = $(AppIdentifierPrefix)` so the app reads its Team ID at run time (pn-param). |

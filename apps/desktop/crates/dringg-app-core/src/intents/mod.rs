@@ -7,6 +7,7 @@
 mod accounts;
 mod audio_model;
 mod calls;
+mod contacts_presence;
 mod dial_pad;
 mod history_model;
 mod network;
@@ -16,6 +17,7 @@ mod tests;
 
 pub use audio_model::AudioDeviceModel;
 pub use calls::NotificationRoute;
+pub use contacts_presence::{presence_account, ContactsPresence, PresenceSnapshot, MAX_CONTACT_PRESENCE};
 pub use dial_pad::{DialPadModel, PadMode, TransferSheetModel};
 pub use history_model::{account_for_call_back, HistoryModel};
 pub use network::{NetworkCoordinator, PathChangePolicy};

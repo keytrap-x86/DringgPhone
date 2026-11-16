@@ -35,7 +35,7 @@ Status: specification (DOC-002). **Nothing here is validated.** Every status cel
 | 3608 | Service-Route | Planned | pjsua service-route handling | S26 |
 | 4028 | Session timers | Planned | pjsip-ua timer | S22 |
 | 3262 | PRACK / 100rel | Planned (accept 100rel when required by UAS) | pjsip-ua 100rel | S11 |
-| 3265 / 6665 | SUBSCRIBE/NOTIFY events | Only the refer event (3515); general subscriptions out of scope | pjsip-simple | S14 |
+| 3265 / 6665 | SUBSCRIBE/NOTIFY events | REFER (3515), plus contact presence (3856/PIDF/RPID). Presence is tested with a local SIP peer; PBX-specific presence interoperability is not yet validated. Dialog-event BLF is not implemented. | pjsip-simple | S14; contact presence tests |
 | 3966 | `tel:` URI | Parse and map to SIP URI/user part | core normalisation | unit tests plus S08 |
 | 5922 / 6125 | Domain certificate identity in SIP/TLS | Planned (FR-SEC-002) | OpenSSL verification callbacks plus core policy | S03, S04 |
 | 7616 | HTTP Digest incl. SHA-256 | MD5 planned; SHA-256 conditional (OQ-F11) | pjsip auth | S01 with server offering SHA-256 |

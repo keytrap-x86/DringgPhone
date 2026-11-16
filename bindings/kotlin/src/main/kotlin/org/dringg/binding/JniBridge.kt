@@ -60,6 +60,9 @@ internal object JniBridge : NativeBridge {
 
     override fun callMake(handle: Long, account: Int, destination: ByteArray, outId: IntArray): Int =
         guarded { nCallMake(handle, account, destination, outId) }
+    override fun presenceSubscribe(handle: Long, account: Int, destination: ByteArray, outId: IntArray): Int =
+        guarded { nPresenceSubscribe(handle, account, destination, outId) }
+    override fun presenceUnsubscribe(handle: Long, id: Int): Int = guarded { nPresenceUnsubscribe(handle, id) }
     override fun callAnswer(handle: Long, call: Int): Int = guarded { nCallAnswer(handle, call) }
     override fun callHangup(handle: Long, call: Int, sipStatus: Int): Int = guarded { nCallHangup(handle, call, sipStatus) }
     override fun callSetHold(handle: Long, call: Int, hold: Boolean): Int = guarded { nCallSetHold(handle, call, hold) }
@@ -125,6 +128,8 @@ internal object JniBridge : NativeBridge {
     @JvmStatic private external fun nAccountSetRegistered(handle: Long, id: Int, registered: Boolean): Int
 
     @JvmStatic private external fun nCallMake(handle: Long, account: Int, destination: ByteArray, outId: IntArray): Int
+    @JvmStatic private external fun nPresenceSubscribe(handle: Long, account: Int, destination: ByteArray, outId: IntArray): Int
+    @JvmStatic private external fun nPresenceUnsubscribe(handle: Long, id: Int): Int
     @JvmStatic private external fun nCallAnswer(handle: Long, call: Int): Int
     @JvmStatic private external fun nCallHangup(handle: Long, call: Int, sipStatus: Int): Int
     @JvmStatic private external fun nCallSetHold(handle: Long, call: Int, hold: Boolean): Int

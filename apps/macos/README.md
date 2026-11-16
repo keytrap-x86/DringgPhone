@@ -124,7 +124,7 @@ production identifier yields exactly the pre-existing names, so nothing migrates
 ## Settings window and theme (MAC-011)
 - `Sources/DringgPhoneUI/Settings`: a SwiftUI `Settings` scene (app menu "Settings...", Cmd+,; also the status-item menu and the
   gear in the main window's bottom navigation). One folder per pane (`General`, `Accounts`, `Audio`); `SettingsPane` lists them and
-  `SettingsModel` persists the last selected pane (`<bundle id>.pref.settingsPane`; unknown -> General). Main window tabs: Dial, Calls, History.
+  `SettingsModel` persists the last selected pane (`<bundle id>.pref.settingsPane`; unknown -> General). Main window tabs: Dial, Calls, History, Contacts.
   With no accounts the Dial tab shows "Add account..." which opens Settings on Accounts. Menu "Accounts..." does the same.
 - Theme: `<bundle id>.pref.appearance` = `system` (default) | `light` | `dark`; unknown -> system. `AppearanceApplier` sets
   `NSApp.appearance` (nil for System) at launch from `DringgPhoneApp.init` and on every change, so every window, sheet and menu
@@ -178,6 +178,47 @@ entry's account when it still exists and is registered (an existing but unregist
 switch), otherwise the first registered account, with the recorded URI. Context menu: Call back, Copy number/address, Delete
 entry. "Clear history..." asks first. The dock badge and missed-call counter are unchanged (cleared when the Calls tab is
 viewed; the spec does not say that History clears them). Without a database the tab explains that calls are not recorded.
+
+## Contacts
+
+The native macOS Contacts tab (Cmd+4) supports creating, editing, searching, copying and confirmed deletion without
+a SIP account or a running engine. Contacts have a required name and phone number/SIP address, plus optional email
+and multiline notes. Text entry stays in the contact editor and does not send DTMF to a live call. Controls and
+feedback are localized in English and French.
+
+Call uses the Dial tab's selected registered account, falling back to the first registered account, and opens Calls
+after the engine accepts it. The existing microphone prompt and engine/account/four-call checks apply; the dial
+draft is preserved and failures appear in Contacts. Repeated clicks while a call request is pending are ignored.
+
+Each row shows remote SIP availability with a color and readable label: Available, Busy, Away, Offline or Unknown.
+Presence uses the configured account's SIP server and authenticated routes. Unsupported/rejected subscriptions and
+disconnections remain Unknown; local registration never supplies a remote status. Offline/Unknown does not prevent
+calling. The shared presence model watches the first 64 search matches while Contacts is visible and its main window
+scene is active; a limit hint suggests narrowing search. Account, filter, visibility and connection changes retire obsolete
+subscriptions, and delayed events cannot restore stale availability. Presence is neither persisted nor exported.
+
+The address book uses the shared Apple contacts model and atomic file repository, stored in the bundle identity's
+Application Support directory beside the database as `contacts.csv`. Failed loads block writes; failed saves leave
+the previous book intact. macOS file dialogs import/export UTF-8 CSV with `name,address,email,notes` columns;
+`name` and `address` are required, and telephone/SIP address aliases are accepted. Quoted commas/quotes, multiline
+notes and a UTF-8 BOM are supported. Import validates the complete file before saving, skips duplicate destinations
+and reports imported/skipped counts. Export includes the whole book while search is active. The portable format
+matches Windows/Linux, iOS and Android and is limited to 5 MiB and 10,000 contacts. Name/address/email/notes limits
+are 256/1024/320/4096 UTF-8 bytes. No system address-book permission or cloud synchronization is involved.
+`ContactsFileAccess` performs bounded file reads and atomic export writes away from the main actor, brackets
+security-scoped file access, and refuses exports that would replace the internal address book (including aliases
+and links). Its tests cover portable round trips, invalid/oversized files and protected-file identities.
+
+`NavigationTests` cover Cmd+4 and switching from Contacts to Settings/Dial; `UILocalizationTests` cover the Contacts
+tab and French availability labels. `MacContactsCallTests` use the real shared store with isolated engine and
+microphone fakes to cover selected-account routing, fallback, draft preservation, call guards, inline errors,
+Offline presence remaining callable, prompt deferral and duplicate-click suppression. Shared Apple tests cover
+CSV validation, transactional persistence and presence reconciliation.
+
+Validation limitation (2026-11-16): the macOS additions were reviewed statically from a Windows workspace without
+Swift, Xcode or AppKit. The new macOS tests have not been compiled or executed here. Run `swift build && swift test`
+in `apps/macos` on a Mac with the core rebuilt from the same revision, then check the file dialogs, keyboard/VoiceOver
+behavior and presence against a server that supports SIP SUBSCRIBE/NOTIFY.
 
 ## Robustness rules (MAC-FIX-003)
 - Dismissed or ended call ids are tombstoned in `AppState.retiredCalls` (last 256, reset when the engine starts): a late or

@@ -36,6 +36,7 @@ final class UILocalizationTests: XCTestCase {
 
     func testEnglishIsTheDefaultUnderTest() {
         XCTAssertEqual(AppTab.calls.title, "Calls")
+        XCTAssertEqual(AppTab.contacts.title, "Contacts")
         XCTAssertEqual(GeneralPane.databaseStatus(.disabled), "Off (not configured)")
     }
 
@@ -43,6 +44,7 @@ final class UILocalizationTests: XCTestCase {
         AppLanguage.with("fr") {
             XCTAssertEqual(AppTab.dial.title, "Clavier")
             XCTAssertEqual(AppTab.history.title, "Historique")
+            XCTAssertEqual(AppTab.contacts.title, "Contacts")
             XCTAssertEqual(GeneralPane.databaseStatus(.disabled), "Désactivée (non configurée)")
             XCTAssertEqual(L("Settings"), "Réglages")
             XCTAssertEqual(L("Open System Settings"), "Ouvrir Réglages Système")
@@ -62,5 +64,17 @@ final class UILocalizationTests: XCTestCase {
         AppLanguage.with("fr") { XCTAssertEqual(L("\(a) accounts, \(c) calls"), "1 compte, 2 appels") }
         XCTAssertEqual(L("\(0) accounts, \(0) calls"), "0 accounts, 0 calls")
         AppLanguage.with("fr") { XCTAssertEqual(L("\(0) accounts, \(0) calls"), "0 compte, 0 appel", "French: zero is singular") }
+    }
+
+    func testContactAvailabilityUsesTranslatedTextAlongsideItsColor() {
+        XCTAssertEqual(ContactPresencePresentation.make(.available).text, "Available")
+        XCTAssertEqual(ContactPresencePresentation.make(.offline).text, "Offline")
+        AppLanguage.with("fr") {
+            XCTAssertEqual(ContactPresencePresentation.make(.available).text, "Disponible")
+            XCTAssertEqual(ContactPresencePresentation.make(.busy).text, "Occupé")
+            XCTAssertEqual(ContactPresencePresentation.make(.away).text, "Absent")
+            XCTAssertEqual(ContactPresencePresentation.make(.offline).text, "Hors ligne")
+            XCTAssertEqual(ContactPresencePresentation.make(.unknown).text, "Inconnu")
+        }
     }
 }

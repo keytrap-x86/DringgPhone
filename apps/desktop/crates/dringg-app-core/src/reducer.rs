@@ -152,7 +152,7 @@ fn apply(s: &mut AppState, event: &Event, now: Timestamp) -> bool {
             };
             true
         }
-        Event::Dtmf { .. } | Event::Unknown { .. } => false,
+        Event::Presence { .. } | Event::Dtmf { .. } | Event::Unknown { .. } => false,
     }
 }
 

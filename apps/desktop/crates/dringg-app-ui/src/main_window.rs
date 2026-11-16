@@ -7,6 +7,7 @@
 use crate::app::{self, intents, AppModel};
 use crate::widgets::Density as _;
 use crate::calls::{CallsEvent, CallsView};
+use crate::contacts::{ContactsEvent, ContactsView};
 use crate::dial::{DialEvent, DialView};
 use crate::history::{HistoryEvent, HistoryView};
 use crate::theme::tokens;
@@ -31,6 +32,7 @@ pub struct MainWindow {
     pub dial: Entity<DialView>,
     pub calls: Entity<CallsView>,
     pub history: Entity<HistoryView>,
+    pub contacts: Entity<ContactsView>,
     /// The open blind-transfer sheet and what had focus before it opened.
     pub transfer: Option<Entity<TransferSheet>>,
     transfer_sub: Option<Subscription>,
@@ -38,7 +40,7 @@ pub struct MainWindow {
     focus: FocusHandle,
     banner_focus: FocusHandle,
     banner_call: Option<CallId>,
-    tab_focus: [FocusHandle; 3],
+    tab_focus: [FocusHandle; 4],
     /// "Quit with N live calls?" (tray Quit), with the focus of its Cancel button.
     pub quit_confirm: Option<usize>,
     quit_focus: FocusHandle,
@@ -53,7 +55,9 @@ impl MainWindow {
         let dial = cx.new(|cx| DialView::new(window, cx));
         let calls = cx.new(CallsView::new);
         let history = cx.new(HistoryView::new);
+        let contacts = cx.new(|cx| ContactsView::new(window, cx));
         let mut subs = vec![
+            cx.observe(&dial, |this: &mut Self, _, cx| this.refresh_contacts_presence(cx)),
             cx.observe_in(&model, window, |this: &mut Self, _, window, cx| this.model_changed(window, cx)),
             cx.subscribe_in(&dial, window, |this: &mut Self, _, e: &DialEvent, window, cx| match e {
                 DialEvent::CallPlaced => this.show_tab(AppTab::Calls, window, cx),
@@ -64,6 +68,15 @@ impl MainWindow {
             }),
             cx.subscribe_in(&history, window, |this: &mut Self, _, e: &HistoryEvent, window, cx| match e {
                 HistoryEvent::CallPlaced => this.show_tab(AppTab::Calls, window, cx),
+            }),
+            cx.subscribe_in(&contacts, window, |this: &mut Self, _, e: &ContactsEvent, window, cx| match e {
+                ContactsEvent::Call(destination) => {
+                    let contacts = this.contacts.clone();
+                    this.dial.update(cx, |dial, cx| dial.call_destination(destination.clone(), window, cx, move |result, _, cx| {
+                        contacts.update(cx, |contacts, cx| contacts.finish_call(result, cx));
+                    }));
+                }
+                ContactsEvent::CallPlaced => this.show_tab(AppTab::Calls, window, cx),
             }),
         ];
         subs.push(crate::theme::follow_system(window, cx, |cx| cx.global::<app::DringgApp>().prefs.appearance()));
@@ -77,13 +90,14 @@ impl MainWindow {
             dial,
             calls,
             history,
+            contacts,
             transfer: None,
             transfer_sub: None,
             transfer_return_focus: None,
             focus,
             banner_focus: cx.focus_handle().tab_stop(true),
             banner_call: None,
-            tab_focus: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
+            tab_focus: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
             quit_confirm: None,
             quit_focus: cx.focus_handle().tab_stop(true),
             renders: 0,
@@ -105,18 +119,26 @@ impl MainWindow {
     pub fn show_tab(&mut self, tab: AppTab, window: &mut Window, cx: &mut Context<Self>) {
         self.close_transfer(false, window, cx);
         self.nav.tab = tab;
+        self.refresh_contacts_presence(cx);
         // The previous content (and whatever had focus in it) goes away: focus the selected tab, so keyboard users
         // keep their place and window shortcuts keep a dispatch path.
         let ix = match tab {
             AppTab::Dial => 0,
             AppTab::Calls => 1,
             AppTab::History => 2,
+            AppTab::Contacts => 3,
         };
         self.tab_focus[ix].focus(window, cx);
         if tab == AppTab::Calls {
             intents::submit(cx, |s| s.clear_missed_calls());
         }
         cx.notify();
+    }
+
+    fn refresh_contacts_presence(&mut self, cx: &mut Context<Self>) {
+        let active = self.nav.tab == AppTab::Contacts;
+        let selected = self.dial.read(cx).snap.selected_profile;
+        self.contacts.update(cx, |contacts, cx| contacts.set_presence_context(active, selected, cx));
     }
 
     /// Opens the blind-transfer sheet for `call` (one at a time); the focus goes to its destination field.
@@ -200,6 +222,8 @@ impl MainWindow {
             cx.notify();
         } else if self.transfer.is_some() {
             self.close_transfer(true, window, cx);
+        } else if self.nav.tab == AppTab::Contacts {
+            self.contacts.update(cx, |contacts, cx| contacts.close_sheet(window, cx));
         } else {
             self.history.update(cx, |h, cx| h.cancel_confirm(cx));
         }
@@ -213,7 +237,7 @@ impl MainWindow {
 
     /// Digits, * and # typed while no text field has focus: tones to the call on the speaker, else into the dial field.
     fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.transfer.is_some() {
+        if self.transfer.is_some() || self.nav.tab == AppTab::Contacts {
             return; // the transfer sheet's field takes the typing; tones go to calls only from the pad
         }
         let k = &e.keystroke;
@@ -387,6 +411,7 @@ impl MainWindow {
         let dial_tab = tab_button(AppTab::Dial, AppTab::Dial.title(), IconName::Grid3x3, "tab-dial", &self.tab_focus[0]);
         let calls_tab = tab_button(AppTab::Calls, calls_title, IconName::PhoneCall, "tab-calls", &self.tab_focus[1]);
         let history_tab = tab_button(AppTab::History, AppTab::History.title(), IconName::Clock, "tab-history", &self.tab_focus[2]);
+        let contacts_tab = tab_button(AppTab::Contacts, AppTab::Contacts.title(), IconName::User, "tab-contacts", &self.tab_focus[3]);
         let settings = Button::new("open-settings")
             .icon(IconName::Settings)
             .ghost()
@@ -416,9 +441,10 @@ impl MainWindow {
                     .flex()
                     .flex_row()
                     .gap(px(space::S1))
-                    .child(div().flex_1().flex().child(probed("tab-dial", dial_tab, window, cx)))
-                    .child(div().flex_1().flex().child(probed("tab-calls", calls_tab, window, cx)))
-                    .child(div().flex_1().flex().child(probed("tab-history", history_tab, window, cx)))
+                    .child(div().flex_1().min_w_0().flex().child(probed("tab-dial", dial_tab, window, cx)))
+                    .child(div().flex_1().min_w_0().flex().child(probed("tab-calls", calls_tab, window, cx)))
+                    .child(div().flex_1().min_w_0().flex().child(probed("tab-history", history_tab, window, cx)))
+                    .child(div().flex_1().min_w_0().flex().child(probed("tab-contacts", contacts_tab, window, cx)))
                     .test_support(),
             )
             .child(probed("open-settings", settings, window, cx))
@@ -476,6 +502,7 @@ impl Render for MainWindow {
             (Some(sheet), _) => sheet.clone().into_any_element(),
             (None, AppTab::Calls) => self.calls.clone().into_any_element(),
             (None, AppTab::History) => self.history.clone().into_any_element(),
+            (None, AppTab::Contacts) => self.contacts.clone().into_any_element(),
             (None, AppTab::Dial) => self.dial.clone().into_any_element(),
         };
         let content_box = div().id("main-content").flex_1().min_h_0();
@@ -487,6 +514,7 @@ impl Render for MainWindow {
             .on_key_down(cx.listener(Self::key_down))
             .on_action(cx.listener(|this, _: &app::ShowDial, window, cx| this.show_tab(AppTab::Dial, window, cx)))
             .on_action(cx.listener(|this, _: &app::ShowCalls, window, cx| this.show_tab(AppTab::Calls, window, cx)))
+            .on_action(cx.listener(|this, _: &app::ShowContacts, window, cx| this.show_tab(AppTab::Contacts, window, cx)))
             .on_action(cx.listener(|this, _: &app::ShowHistory, window, cx| this.show_tab(AppTab::History, window, cx)))
             .on_action(cx.listener(|this, _: &app::CloseSheet, window, cx| this.close_sheet(window, cx)))
             .on_action(cx.listener(|this, _: &app::FocusDialField, window, cx| this.focus_dial_field(window, cx)))

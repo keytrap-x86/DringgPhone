@@ -43,6 +43,7 @@ set(DRINGG_CORE_SOURCES
   src/api_call.cpp
   src/api_engine.cpp
   src/api_library.cpp
+  src/api_presence.cpp
   src/api_storage.cpp
   src/audio_devices.cpp
   src/audio_open.cpp
@@ -55,6 +56,7 @@ set(DRINGG_CORE_SOURCES
   src/event_dispatcher.cpp
   src/log.cpp
   src/poll_waker.cpp
+  src/presence_manager.cpp
   src/retry_policy.cpp
   src/saved_accounts.cpp
   src/storage/database.cpp

@@ -48,6 +48,7 @@ class DringgEngineTest {
             assertEquals(r, MediaState.fromRaw(r).raw)
             assertEquals(r, TransferState.fromRaw(r).raw)
             assertEquals(r, AudioState.fromRaw(r).raw)
+            assertEquals(r, PresenceState.fromRaw(r).raw)
             assertEquals(r, Transport.fromRaw(r).raw)
             assertEquals(r, SrtpMode.fromRaw(r).raw)
             assertEquals(r, RegistrationState.fromRaw(r).raw)

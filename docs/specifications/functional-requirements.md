@@ -144,6 +144,23 @@ Conventions: IDs are `FR-<AREA>-NNN`, stable, never reused. **Owner**: `core` = 
 | FR-HIST-005 | The user shall be able to disable history recording per installation. | M4 | app |
 | FR-HIST-006 | History shall never include credentials, SIP message bodies or media. | M4 | core |
 
+## CONTACT — Local contacts
+
+Scope amendment (2026-11-16): local contacts management is in scope for the Rust desktop app
+(Windows/Linux), native macOS, iOS and Android. Each native app owns its local address book and shares the UTF-8 CSV
+interchange contract. Operating-system address-book access, cloud synchronization and a contacts C ABI
+are outside this feature.
+
+| ID | Requirement | M | Owner |
+|---|---|---|---|
+| FR-CONTACT-001 | Windows/Linux desktop, native macOS, iOS and Android shall provide a Contacts tab with create, edit and confirmed delete actions. Each contact shall have a stable identifier, required name and phone number or SIP address, and optional email and notes. | M5/M6/M7/M8/M9 | app |
+| FR-CONTACT-002 | The app shall persist contacts locally in the installation's identity-specific data directory, separate from account credentials and call history. Failed reads or writes shall be visible and shall not silently discard existing contacts. | M5/M6/M7/M8/M9 | app |
+| FR-CONTACT-003 | The user shall search contacts by their stored details, copy a contact's destination, and call a contact directly with its Call action. The call shall use the existing account-selection and call-limit rules without replacing the dial draft; failures shall remain visible in Contacts. | M5/M6/M7/M8/M9 | app |
+| FR-CONTACT-004 | The user shall import and export UTF-8 CSV files through native file dialogs. CSV shall support quoted commas, quotes and newlines, and exported data shall be importable again. | M5/M6/M7/M8/M9 | app |
+| FR-CONTACT-005 | Import shall validate the complete file before saving, preserve existing contacts, skip duplicate destinations, and report the numbers imported and skipped. An invalid file or failed save shall leave the address book unchanged. | M5/M6/M7/M8/M9 | app |
+| FR-CONTACT-006 | Contacts shall be usable without a SIP account or running SIP engine. Contact text entry shall not send DTMF to a live call. Contacts controls shall have keyboard access and translated English/French labels. | M5/M6/M7/M8/M9 | app |
+| FR-CONTACT-007 | Contacts shall show remote availability (Available, Busy, Away, Offline, Unknown), with text and a color indicator, from SIP presence notifications through the selected registered account or its normal fallback. Missing, rejected or disconnected presence shall be Unknown, never inferred from local registration. Presence shall not prevent calling, be persisted, or be exported. Subscriptions shall be bounded to 64 filtered contacts and retired on account, contact, filter or visibility changes. | M5/M6/M7/M8/M9 | core/app |
+
 ## SEC — Security
 
 | ID | Requirement | M | Owner |
@@ -248,8 +265,8 @@ Conventions: IDs are `FR-<AREA>-NNN`, stable, never reused. **Owner**: `core` = 
 | OQ-F02 | Are the numeric limits in FR-ACC-001 (8 accounts) and FR-CALL-006 (4 calls) correct, and may mobile use lower limits? |
 | OQ-F03 | Is DTLS-SRTP in scope for the first release, or SDES only (FR-MEDIA-007, FR-SEC-007)? |
 | OQ-F04 | Is SIP INFO DTMF fallback (FR-CALL-011) wanted at all, since the owner scope lists "DTMF" without a method? |
-| OQ-F05 | Is SIP MESSAGE/presence/BLF explicitly out of scope? (Assumed out: not in the owner scope.) |
-| OQ-F06 | Is a contacts/address-book integration out of scope? (Assumed out: not in the owner scope.) |
+| OQ-F05 | Resolved in part (2026-11-16): the user requested contact availability from their configured SIP server. SIP presence/PIDF and RPID availability are in scope (FR-CONTACT-007); SIP MESSAGE and dialog-event BLF are outside this change. Server interoperability requires separate evidence. |
+| OQ-F06 | Resolved (2026-11-16): local contacts management with CSV import/export and SIP availability is authorized for Windows/Linux desktop, native macOS, iOS and Android; see FR-CONTACT-001–007. OS address-book integration remains outside this feature. |
 | OQ-F07 | Does the owner accept DPAPI vs Credential Locker as the Windows secret store (FR-WIN-001); ADR 0004 names Credential Locker, which is limited for unpackaged apps? |
 | OQ-F08 | Is Android FCM wake-up and an iOS push gateway in scope (FR-AND-009, FR-IOS-003/004; ADR 0007 infrastructure open)? |
 | OQ-F09 | Is a macOS menu-bar extra (FR-MAC-006) and Windows tray mode (FR-WIN-005) wanted in the first release? |

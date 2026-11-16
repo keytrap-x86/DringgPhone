@@ -146,6 +146,8 @@ bool parsed_uri_is_header_free(const std::string& uri) {
 // validate_call_destination(): a bare user is completed with the account's
 // domain and transport, and the result must parse as a sip:/sips: URI without
 // URI headers.
+} // namespace
+
 dg_status complete_destination(const char* destination, const AccountRoute& route, std::string& uri) {
     uri = destination;
     if (!has_sip_scheme(uri)) uri = "sip:" + uri + "@" + route.domain + transport_param(route.transport);
@@ -157,6 +159,8 @@ dg_status complete_destination(const char* destination, const AccountRoute& rout
     }
     return DG_OK;
 }
+
+namespace {
 
 // ---- Received DTMF: media thread -> engine thread ------------------------------
 

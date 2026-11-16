@@ -11,6 +11,7 @@ pub mod model;
 
 use crate::main_window::MainWindow;
 use crate::settings::SettingsWindow;
+use dringg_app_core::contacts::{ContactsModel, ContactsRepository};
 use dringg_app_core::design::size;
 use dringg_app_core::domain::Uuid;
 use dringg_app_core::i18n::{t, Msg};
@@ -22,7 +23,7 @@ pub use intents::{IntentContext, IntentQueue};
 pub use model::AppModel;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 gpui_kit::actions!(
     dringg,
@@ -33,6 +34,8 @@ gpui_kit::actions!(
         ShowCalls,
         /// Mod+3
         ShowHistory,
+        /// Mod+4
+        ShowContacts,
         /// Mod+,
         OpenSettings,
         /// Mod+L
@@ -48,6 +51,7 @@ gpui_kit::actions!(
 /// What the app is built from (production: file preferences + OS credential store; tests: fakes).
 pub struct AppServices {
     pub store: Arc<Store>,
+    pub contacts: Arc<dyn ContactsRepository>,
     pub raw_prefs: Arc<dyn Preferences>,
     pub identity: AppIdentity,
     pub ids: Arc<dyn IdGenerator>,
@@ -56,6 +60,8 @@ pub struct AppServices {
 /// App-wide state on the UI thread.
 pub struct DringgApp {
     pub store: Arc<Store>,
+    /// Shared across main-window reopen; accessed only by serial intent jobs.
+    pub contacts: Arc<Mutex<ContactsModel>>,
     pub prefs: Arc<AppPreferences>,
     pub ids: Arc<dyn IdGenerator>,
     pub identity: AppIdentity,
@@ -85,6 +91,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(mod_key!("1"), ShowDial, None),
         KeyBinding::new(mod_key!("2"), ShowCalls, None),
         KeyBinding::new(mod_key!("3"), ShowHistory, None),
+        KeyBinding::new(mod_key!("4"), ShowContacts, None),
         KeyBinding::new(mod_key!(","), OpenSettings, None),
         KeyBinding::new(mod_key!("l"), FocusDialField, None),
         KeyBinding::new(mod_key!("q"), Quit, None),
@@ -103,6 +110,7 @@ pub fn init(services: AppServices, cx: &mut App) -> Entity<AppModel> {
     let settings = Rc::new(RefCell::new(SettingsModel::new(prefs.clone())));
     cx.set_global(DringgApp {
         store: services.store,
+        contacts: Arc::new(Mutex::new(ContactsModel::new(services.contacts, services.ids.clone()))),
         prefs,
         ids: services.ids,
         identity: services.identity,
@@ -119,6 +127,7 @@ pub fn init(services: AppServices, cx: &mut App) -> Entity<AppModel> {
     cx.on_action(|_: &ShowDial, cx| with_main(cx, |m, window, cx| m.show_tab(AppTab::Dial, window, cx)));
     cx.on_action(|_: &ShowCalls, cx| with_main(cx, |m, window, cx| m.show_tab(AppTab::Calls, window, cx)));
     cx.on_action(|_: &ShowHistory, cx| with_main(cx, |m, window, cx| m.show_tab(AppTab::History, window, cx)));
+    cx.on_action(|_: &ShowContacts, cx| with_main(cx, |m, window, cx| m.show_tab(AppTab::Contacts, window, cx)));
     cx.on_action(|_: &FocusDialField, cx| with_main(cx, |m, window, cx| m.focus_dial_field(window, cx)));
     cx.on_action(|_: &Quit, cx| request_quit(cx));
     cx.on_window_closed(|cx, id| {

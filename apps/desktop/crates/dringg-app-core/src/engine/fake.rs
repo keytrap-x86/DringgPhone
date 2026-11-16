@@ -11,11 +11,13 @@ struct Inner {
     db_calls: Vec<String>,
     next_account: i32,
     next_call: i32,
+    next_presence: i32,
     fail_all: Option<EngineError>,
     fail_ops: HashMap<String, EngineError>,
     /// The next `n` calls of an operation fail, then it works again.
     fail_counts: HashMap<String, (EngineError, usize)>,
     events_before_return: Vec<Event>,
+    presence_events_before_return: Vec<Event>,
     sink: Option<Arc<dyn Fn(Event) + Send + Sync>>,
     /// Passwords handed to `add_account`, in order (so tests can assert they travel to the engine only).
     passwords: Vec<Option<String>>,
@@ -71,6 +73,9 @@ impl FakeEngine {
     /// Events delivered (through the sink) BEFORE `make_call` returns, as the core may do.
     pub fn set_events_before_make_call_returns(&self, events: Vec<Event>) {
         self.g().events_before_return = events;
+    }
+    pub fn set_events_before_presence_returns(&self, events: Vec<Event>) {
+        self.g().presence_events_before_return = events;
     }
     pub fn calls(&self) -> Vec<String> {
         self.g().calls.clone()
@@ -145,6 +150,22 @@ impl FakeEngine {
 }
 
 impl EngineClient for FakeEngine {
+    fn subscribe_presence(&self, account: AccountId, destination: &str) -> EngineResult<PresenceId> {
+        self.log_db(format!("subscribePresence:{}:{destination}", account.0));
+        self.check("subscribePresence")?;
+        let mut g = self.g();
+        g.next_presence += 1;
+        let id = PresenceId(g.next_presence);
+        let events = std::mem::take(&mut g.presence_events_before_return);
+        let sink = g.sink.clone();
+        drop(g);
+        if let Some(sink) = sink { for event in events { sink(event); } }
+        Ok(id)
+    }
+    fn unsubscribe_presence(&self, id: PresenceId) -> EngineResult<()> {
+        self.log_db(format!("unsubscribePresence:{}", id.0));
+        self.check("unsubscribePresence")
+    }
     fn add_account(&self, config: &AccountConfiguration, password: Option<&str>) -> EngineResult<AccountId> {
         self.check("addAccount")?;
         let mut g = self.g();

@@ -52,6 +52,9 @@ sealed interface Event {
     /** The sound device changed state; [reason] says why for [AudioState.Failed], else null. */
     data class AudioStateChanged(val state: AudioState, val reason: String?) : Event
 
+    data class PresenceChanged(val subscription: PresenceId, val account: AccountId, val state: PresenceState,
+        val remoteUri: String, val sipStatus: Int, val reason: String) : Event
+
     /** An event type from a newer core. */
     data class Unknown(val type: Int) : Event
 }
@@ -77,6 +80,8 @@ internal class RawEvent(
     val codec: ByteArray?,
     val transferState: Int,
     val audioState: Int,
+    val presenceId: Int = 0,
+    val presenceState: Int = 0,
 )
 
 internal fun utf8(bytes: ByteArray?): String = bytes?.let { String(it, Charsets.UTF_8) } ?: ""
@@ -97,6 +102,7 @@ internal fun decodeEvent(r: RawEvent): Event {
         6 -> Event.CallTransfer(account, call, TransferState.fromRaw(r.transferState), r.sipStatus, reason)
         7 -> Event.HistoryChanged
         8 -> Event.AudioStateChanged(AudioState.fromRaw(r.audioState), reason.ifEmpty { null })
+        9 -> Event.PresenceChanged(PresenceId(r.presenceId), account, PresenceState.fromRaw(r.presenceState), utf8(r.remoteUri), r.sipStatus, reason)
         else -> Event.Unknown(r.type)
     }
 }

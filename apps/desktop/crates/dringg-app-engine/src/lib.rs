@@ -55,6 +55,12 @@ impl EngineClient for CoreEngine {
     fn make_call(&self, account: AccountId, destination: &str) -> EngineResult<CallId> {
         map::result(self.engine.make_call(dringg::AccountId(account.0), destination)).map(map::call_id)
     }
+    fn subscribe_presence(&self, account: AccountId, destination: &str) -> EngineResult<PresenceId> {
+        map::result(self.engine.subscribe_presence(dringg::AccountId(account.0), destination)).map(|id| PresenceId(id.0))
+    }
+    fn unsubscribe_presence(&self, id: PresenceId) -> EngineResult<()> {
+        map::result(self.engine.unsubscribe_presence(dringg::PresenceId(id.0)))
+    }
     fn answer(&self, call: CallId) -> EngineResult<()> {
         map::result(self.engine.answer(dringg::CallId(call.0)))
     }

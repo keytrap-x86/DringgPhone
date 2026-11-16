@@ -14,6 +14,10 @@ public final class AppServices {
     let preferences: AppPreferences
     let audio: AudioDeviceModel
     let history: HistoryModel
+    let dial: DialPadModel
+    let contacts: ContactsModel
+    let contactPresence: ContactPresenceModel
+    let contactsURL: URL
     let settings: SettingsModel
     let windows = WindowPresenter()
     private(set) var appearance: AppearanceApplier?
@@ -28,6 +32,11 @@ public final class AppServices {
          center: any NotificationCenterProtocol = makeDefaultNotificationCenter()) {
         self.store = store; self.navigation = navigation; self.preferences = preferences; self.audio = audio; self.settings = settings
         self.history = history ?? HistoryModel(store: store)
+        dial = DialPadModel(store: store)
+        let contactsURL = AppIdentity.current.applicationSupportDirectory().appendingPathComponent("contacts.csv")
+        self.contactsURL = contactsURL
+        contacts = ContactsModel(repository: FileContactsRepository(url: contactsURL))
+        contactPresence = ContactPresenceModel(client: store)
         navigation.settingsOpener = { [settings] in settings.show($0) }
         navigation.accountEditor = { [settings] in settings.show(editing: $0) }
         var route: (@MainActor (NotificationAction) -> Void)?
@@ -72,10 +81,15 @@ public final class AppServices {
         self.menuBar = menuBar
         menuBar.start()
         store.onStateChange = { [weak self] old, new in self?.stateDidChange(old, new) }
+        store.onPresence = { [contactPresence] in contactPresence.receive($0) }
         store.onEngineStarted = { [audio] in audio.engineStarted() }
-        store.onWillShutdown = { [audio] in audio.willShutdown() }
+        store.onWillShutdown = { [audio, contactPresence] in
+            contactPresence.setSuspended(true)
+            audio.willShutdown()
+        }
         store.onMicrophonePrompted = { [audio] in audio.refreshMicrophone() }
         if store.state.engine == .running { audio.engineStarted() }   // the engine won the race with this setup
+        contactPresence.updateContext(store.state, selectedProfile: dial.selectedProfile)
         notifier.refreshAuthorization()
         applyDockBadge(store.state)
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -88,6 +102,8 @@ public final class AppServices {
     }
 
     private func stateDidChange(_ old: AppState, _ new: AppState) {
+        // Observe every event, including registration loss followed immediately by recovery.
+        contactPresence.updateContext(new, selectedProfile: dial.selectedProfile)
         notifier.stateDidChange(from: old, to: new) { [store] in store.accountTitle(for: $0) }
         menuBar?.update(for: new)
         audio.stateDidChange(old: old, new: new)

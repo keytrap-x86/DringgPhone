@@ -47,6 +47,7 @@ import org.dringg.phone.ui.components.ErrorBanner
 import org.dringg.phone.ui.screens.AccountFormScreen
 import org.dringg.phone.ui.screens.CallActions
 import org.dringg.phone.ui.screens.CallsScreen
+import org.dringg.phone.ui.screens.ContactsScreen
 import org.dringg.phone.ui.screens.DiagnosticsActions
 import org.dringg.phone.ui.screens.DiagnosticsScreen
 import org.dringg.phone.ui.screens.FormActions
@@ -125,6 +126,7 @@ private fun DringgRoot(vm: AppViewModel) {
     val tab by vm.tab.collectAsStateWithLifecycle()
     val overlay by vm.overlay.collectAsStateWithLifecycle()
     val dial by vm.dialUi.collectAsStateWithLifecycle()
+    val contactCalling by vm.contactCalling.collectAsStateWithLifecycle()
     val history by vm.historyUi.collectAsStateWithLifecycle()
     val transfer by vm.transferUi.collectAsStateWithLifecycle()
     val form by vm.formUi.collectAsStateWithLifecycle()
@@ -200,6 +202,14 @@ private fun DringgRoot(vm: AppViewModel) {
                                 clearAll = { vm.clearHistory() }, loadMoreIfNeeded = vm::loadMoreHistoryIfNeeded, dismissError = vm::dismissHistoryError,
                             ),
                         )
+                        Tab.Contacts -> ContactsScreen(
+                            vm.contacts,
+                            { address -> mic.run { vm.callContact(address) } },
+                            org.dringg.app.core.presentation.Dial.callDisabledReason(
+                                state.engine, state.profiles.isNotEmpty(), state.dialableProfiles.isNotEmpty(),
+                                "contact", contactCalling, state.liveCalls.size,
+                            ),
+                        )
                         Tab.Settings -> SettingsScreen(
                             state, meta, appearance, micGranted, vm.container.appVersion,
                             SettingsActions(
@@ -225,12 +235,14 @@ private fun BottomNavigation(selected: Tab, missed: Int, callsTitle: String, onS
                 Tab.Keypad -> DringgIcons.Dialpad
                 Tab.Calls -> DringgIcons.Call
                 Tab.History -> DringgIcons.History
+                Tab.Contacts -> DringgIcons.Contacts
                 Tab.Settings -> DringgIcons.Settings
             }
             val label = when (t) {
                 Tab.Keypad -> stringResource(R.string.tab_keypad)
                 Tab.Calls -> callsTitle
                 Tab.History -> stringResource(R.string.tab_history)
+                Tab.Contacts -> stringResource(R.string.tab_contacts)
                 Tab.Settings -> stringResource(R.string.tab_settings)
             }
             val description = if (t == Tab.Calls && missed > 0) pluralStringResource(R.plurals.tab_calls_missed, missed, label, missed) else label

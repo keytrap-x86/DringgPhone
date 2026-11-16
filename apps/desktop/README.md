@@ -93,7 +93,7 @@ both directions, hangs up, deletes the account in Settings (database row + crede
 ## What works (this slice)
 
 Main window (360x600, min 320x480, "Dringg Phone"): account status (pill + registration notice with Edit…/Try again),
-global error banner, incoming-call banner (Answer/Decline, focus on the banner), tabs Dial / Calls / History + Settings
+global error banner, incoming-call banner (Answer/Decline, focus on the banner), tabs Dial / Calls / History / Contacts + Settings
 button, status bar (engine state, storage issue). Dial: field (Enter calls, paste sanitising), 12-key pad with letters, account
 selector with several registered accounts, Call with its visible disabled reason, DTMF mode "Send tones / Dial a new
 call", empty state "Add account…" -> Settings ▸ Accounts with the empty form already open. Calls: audio notice at the top of the
@@ -115,6 +115,55 @@ between rows. Settings window (one instance, Mod+,): General (System/Light/Dark,
 form with the core rules, delete with confirmation, Escape closes), Audio (microphone/speaker from the engine list,
 "System default", saved by name). Shortcuts Mod+1/Mod+2/Mod+3/Mod+,/Mod+L/Mod+Q, Escape closes sheets/confirmations; digits/*/# outside text fields -> tones
 (or the dial field). AccessKit enabled; roles/names on every control and status.
+
+## Contacts
+
+Contacts show live availability with an English/French text label and a colored indicator: Available, Busy, Away,
+Offline, or Unknown. The app subscribes to SIP presence through the selected registered account (the same fallback
+as calling). Only a server notification can mark a contact Available or Offline; unsupported or unavailable presence
+stays Unknown. Presence does not disable calling and is never saved or included in CSV. While Contacts is open,
+the first 64 filtered matches are monitored; use search for other contacts. Leaving Contacts, deleting or changing
+a contact, changing accounts, losing registration or going offline removes obsolete subscriptions and clears status.
+SIP presence/PIDF and RPID are implemented; dialog-event BLF and compatibility with a particular user's PBX have not
+been validated. The server must allow presence subscriptions for the configured account.
+
+Availability validation on Windows (2026-11-16): 400 desktop tests pass (one hardware-dependent test ignored),
+with Clippy warnings denied. Native tests exercise real loopback SUBSCRIBE/NOTIFY, network invalidation, bounded
+subscriptions and failure during cleanup. The broader native Debug/Release suite reports two UDP source-address
+failures also reproduced in the pre-presence binary, plus a CLI test failure decoding localized Windows error text
+as UTF-8. ASan/UBSan were not run on this MSVC host. Android and Apple validation limits are recorded in their READMEs.
+
+You can manage contacts (`Ctrl+4`, `Cmd+4` for macOS development) without a SIP account. Create or edit a contact's name,
+phone/SIP address, email and multiline notes; search any field, copy an address, or delete after confirmation.
+**Call** immediately calls the contact using the selected registered account, or the first registered account when
+the selection is unavailable, and opens Calls after success. The current dial draft and account choice are preserved.
+Missing accounts, the call limit and engine failures appear inline in Contacts. Typing in Contacts never sends DTMF.
+
+**Import CSV** and **Export CSV** use native file dialogs. Files are UTF-8 with a header:
+
+```csv
+name,address,email,notes
+Alice,1001,alice@example.com,Support
+Bob,sip:bob@example.com,,Office
+```
+
+`name` and `address` are required; `phone`, `number`, `phone number`, `sip` and `sip address` are accepted aliases for
+`address`. Email and notes columns are optional. Quoted commas, escaped quotes and multiline notes are supported,
+as are UTF-8 BOMs and LF/CRLF line endings. Imports validate the whole file before saving. Existing destinations
+win; duplicates in the file or address book are skipped and counted. Formatting is removed from phone numbers;
+SIP user names remain case-sensitive. Limits: 5 MiB per interchange file and 10,000 contacts. CSV is portable to the
+iOS and Android implementations; fixtures live in `tests/fixtures/contacts/`.
+
+The local book is `<identity data folder>/contacts.csv`, a versioned private format with stable IDs. File operations
+run on the serial intent queue. Saves use a flushed temporary sibling and atomic replacement; failures retain the
+previous book and show an error. An unreadable or invalid book disables changes until a successful retry, and export
+cannot overwrite a recognized private book. Dev and production data remain separate. No OS address-book permission
+or cloud service is required.
+
+Implementation: `dringg-app-core/src/contacts.rs`, `dringg-app-ui/src/contacts.rs` and
+`dringg-app-ui/src/platform/contacts_file.rs`. Core tests cover CSV/validation/rollback, file tests cover restart and
+corruption, and headless UI tests cover CRUD, search, confirmations, direct calling with account selection and failure
+handling, preservation of dial drafts, DTMF isolation and import/export.
 
 ## OS integrations (GPUI-006d)
 

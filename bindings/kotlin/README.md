@@ -7,7 +7,7 @@ Gradle Android library module `:dringg` (namespace `org.dringg.binding`), built 
 ## Layout
 | Path | What |
 |---|---|
-| `src/main/kotlin/org/dringg/binding/DringgEngine.kt` | The engine (`AutoCloseable`): accounts, calls, transfer, audio devices / app-controlled session, saved accounts, history, network change, events, log. |
+| `src/main/kotlin/org/dringg/binding/DringgEngine.kt` | The engine (`AutoCloseable`): accounts, calls, presence subscriptions, transfer, audio devices / app-controlled session, saved accounts, history, network change, events, log. |
 | `Types.kt`, `Event.kt`, `Persistence.kt` | Value types: enums as sealed classes with `Unknown(raw)` (values from a newer core never crash), `AccountId`/`CallId` value classes, `DringgException(status, message)`, the sealed `Event` hierarchy (`Unknown(type)` for new event types), `SavedAccount`, `HistoryEntry`. |
 | `NativeBridge.kt` | The internal interface with one function per `dg_*` call (primitive types only) and the two callback sinks. |
 | `JniBridge.kt` | `NativeBridge` over `libdringg_jni.so` (the `external` declarations). Loads lazily; without the library every call returns `DG_ERR_INVALID_STATE` (no `UnsatisfiedLinkError` escapes). |
@@ -24,6 +24,8 @@ val engine = DringgEngine.create(
 )
 val acc = engine.addAccount(AccountConfiguration("1003", "pbx.example", password = pw, uuid = saved.uuid))
 val call = engine.makeCall(acc, "600")
+val presence = engine.subscribePresence(acc, "600") // configured account's SIP server/auth/routes
+engine.unsubscribePresence(presence)
 engine.events   // SharedFlow<Event> for additional collectors (collect on Dispatchers.Main in the app)
 engine.close()  // idempotent; deferred to a new thread when called on the event thread
 ```
@@ -31,11 +33,19 @@ Every failure is a `DringgException` with the raw `status` (`code` gives the typ
 thread-local `dg_last_error_message()` as message. Calls block until the core's engine thread ran them: never call them
 on the UI thread (the app uses a serial intent queue).
 
+`Event.PresenceChanged` carries the subscription/account IDs, completed remote URI, SIP status/reason and
+`PresenceState` (Unknown, Available, Busy, Away, Offline, or an unrecognized future value). The core allows up to
+`MAX_PRESENCE_SUBSCRIPTIONS` (64) watchers. Unsupported or failed subscriptions report Unknown; Offline comes
+only from remote closed presence. IDs are not reused within an engine, and clients must ignore queued events for
+unsubscribed IDs. Presence is transient and does not modify contact or account persistence. The JNI shim and
+`libdringg.so` must be rebuilt together from this revision to include the additive presence entry points.
+
 ## Rules the shim follows (checked in review, see the header of `jni/dringg_jni_common.h`)
 - Every struct handed to the core is zeroed and gets `struct_size = sizeof` of this header's version (`dg_engine_config` 120
   bytes with `audio_session_mode` + `reserved0`, `dg_account_config`, `dg_call_stats`, `dg_audio_device`, `dg_saved_account`,
   `dg_history_entry`).
-- Event fields are read only when the core's `dg_event.struct_size` covers them (`transfer_state`, `audio_state` and any
+- Event fields are read only when the core's `dg_event.struct_size` covers them (`transfer_state`, `audio_state`,
+  `presence_id`, `presence_state` and any
   later field read as 0 from an older core). Strings are copied into Java `byte[]` inside the callback and decoded as real
   UTF-8 in Kotlin (`NewStringUTF` would reject 4-byte sequences); no core pointer is retained.
 - Kotlin strings go to C as UTF-8 bytes; a NUL inside is refused (`InvalidArgument`), fixed-size fields are checked for

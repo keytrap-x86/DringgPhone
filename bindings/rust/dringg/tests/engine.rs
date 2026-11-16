@@ -21,6 +21,28 @@ fn version_and_abi() {
 }
 
 #[test]
+fn presence_subscription_lifecycle_and_account_removal() {
+    let _g = serial();
+    let (engine, rx) = Engine::with_channel(&config()).unwrap();
+    let account = engine.add_account(&unreachable_account(false)).unwrap();
+    assert_eq!(engine.subscribe_presence(account, "600\0bad").unwrap_err().code, ErrorCode::InvalidArgument);
+    let id = engine.subscribe_presence(account, "600").unwrap();
+    let (seen, _) = wait_for(&rx, Duration::from_secs(3), |e| matches!(e,
+        Event::Presence { subscription, account: a, state: PresenceState::Unknown, remote_uri, .. }
+        if *subscription == id && *a == account && remote_uri == "sip:600@127.0.0.1:9;transport=tcp"));
+    assert!(seen, "new subscriptions start unknown, even if the account is not registered");
+    assert_eq!(engine.subscribe_presence(account, "600").unwrap_err().code, ErrorCode::AlreadyExists);
+    engine.unsubscribe_presence(id).unwrap();
+    assert_eq!(engine.unsubscribe_presence(id).unwrap_err().code, ErrorCode::NotFound);
+    let next = engine.subscribe_presence(account, "600").unwrap();
+    assert_ne!(id, next);
+    engine.remove_account(account).unwrap();
+    assert_eq!(engine.unsubscribe_presence(next).unwrap_err().code, ErrorCode::NotFound);
+    engine.shutdown().unwrap();
+    assert_eq!(engine.subscribe_presence(account, "600").unwrap_err().code, ErrorCode::InvalidState);
+}
+
+#[test]
 fn create_and_shutdown_ten_times() {
     let _g = serial();
     for i in 0..10 {

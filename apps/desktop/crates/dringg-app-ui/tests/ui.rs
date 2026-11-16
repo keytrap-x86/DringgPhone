@@ -4,6 +4,7 @@
 //! on screen, no network, no core.
 
 use dringg_app_core::design::{color, ColorScheme};
+use dringg_app_core::contacts::{Contact, ContactsRepository, MemoryContactsRepository};
 use dringg_app_core::domain::*;
 use dringg_app_core::intents::testkit::Rig;
 use dringg_app_core::platform::{Preferences, SecretStore, SequentialIds};
@@ -23,12 +24,16 @@ struct H {
 }
 
 fn launch_with(cx: &mut TestAppContext, rig: Rig) -> H {
+    launch_with_contacts(cx, rig, Arc::new(MemoryContactsRepository::default()))
+}
+
+fn launch_with_contacts(cx: &mut TestAppContext, rig: Rig, contacts: Arc<dyn ContactsRepository>) -> H {
     let store = rig.store.clone();
     let prefs: Arc<dyn Preferences> = rig.prefs.clone();
     let (main, view) = cx.update(|cx| {
         gpui_kit::init(cx);
         cx.set_global(Probes::default());
-        app::init(AppServices { store, raw_prefs: prefs, identity: rig.store.identity().clone(), ids: Arc::new(SequentialIds::default()) }, cx);
+        app::init(AppServices { store, raw_prefs: prefs, identity: rig.store.identity().clone(), ids: Arc::new(SequentialIds::default()), contacts }, cx);
         app::open_main_window(cx).expect("main window")
     });
     cx.run_until_parked();
@@ -39,26 +44,26 @@ fn launch(cx: &mut TestAppContext) -> H {
     launch_with(cx, Rig::new())
 }
 
-fn label(cx: &mut TestAppContext, w: AnyWindowHandle, id: &'static str) -> String {
+fn label(cx: &mut TestAppContext, w: AnyWindowHandle, id: &str) -> String {
     cx.update_window(w, |_, window, cx| {
         window.render_frame(cx);
-        window.find(id).label().map(str::to_owned).unwrap_or_default()
+        window.find(gpui_kit::ElementId::Name(id.to_owned().into())).label().map(str::to_owned).unwrap_or_default()
     })
     .unwrap()
 }
 
-fn exists(cx: &mut TestAppContext, w: AnyWindowHandle, id: &'static str) -> bool {
+fn exists(cx: &mut TestAppContext, w: AnyWindowHandle, id: &str) -> bool {
     cx.update_window(w, |_, window, cx| {
         window.render_frame(cx);
-        window.try_find(id).is_some()
+        window.try_find(gpui_kit::ElementId::Name(id.to_owned().into())).is_some()
     })
     .unwrap()
 }
 
-fn click(cx: &mut TestAppContext, w: AnyWindowHandle, id: &'static str) {
+fn click(cx: &mut TestAppContext, w: AnyWindowHandle, id: &str) {
     cx.update_window(w, |_, window, cx| {
         window.render_frame(cx);
-        window.click(id, cx)
+        window.click(gpui_kit::ElementId::Name(id.to_owned().into()), cx)
     })
     .unwrap();
     cx.run_until_parked();
@@ -455,13 +460,13 @@ fn tab_order_names_and_shortcuts(cx: &mut TestAppContext) {
         assert_eq!(window.find("tab-dial").selected(), Some(true));
         assert_eq!(window.find("engine-status").role(), Some(Role::Status));
         assert_eq!(window.find("account-pill-0").role(), Some(Role::Status));
-        // Tab order: field, backspace, the 12 keys in pad order, Call, Dial, Calls, Settings. (A disabled Call is
+        // Tab order: field, backspace, the 12 keys in pad order, Call, Dial, Calls, History, Contacts, Settings. (A disabled Call is
         // skipped, so enter a number first.)
         window.click("dial-field", cx);
         let mut order = vec!["dial-field"];
-        for _ in 0..18 {
+        for _ in 0..19 {
             window.press("tab", cx);
-            for id in ["dial-backspace", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9", "key-star", "key-0", "key-pound", "call", "tab-dial", "tab-calls", "tab-history", "open-settings"] {
+            for id in ["dial-backspace", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9", "key-star", "key-0", "key-pound", "call", "tab-dial", "tab-calls", "tab-history", "tab-contacts", "open-settings"] {
                 if window.find(id).focused() == Some(true) {
                     order.push(id);
                 }
@@ -469,7 +474,7 @@ fn tab_order_names_and_shortcuts(cx: &mut TestAppContext) {
         }
         assert_eq!(
             order,
-            vec!["dial-field", "dial-backspace", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9", "key-star", "key-0", "key-pound", "call", "tab-dial", "tab-calls", "tab-history", "open-settings"]
+            vec!["dial-field", "dial-backspace", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9", "key-star", "key-0", "key-pound", "call", "tab-dial", "tab-calls", "tab-history", "tab-contacts", "open-settings"]
         );
         // Enter on a focused pad key activates it.
         window.click("dial-field", cx);
@@ -487,6 +492,9 @@ fn tab_order_names_and_shortcuts(cx: &mut TestAppContext) {
     cx.update_window(h.main, |_, window, cx| window.press("secondary-3", cx)).unwrap();
     cx.run_until_parked();
     assert_eq!(tab(&h, cx), AppTab::History, "Mod+3");
+    cx.update_window(h.main, |_, window, cx| window.press("secondary-4", cx)).unwrap();
+    cx.run_until_parked();
+    assert_eq!(tab(&h, cx), AppTab::Contacts, "Mod+4");
     cx.update_window(h.main, |_, window, cx| window.press("secondary-1", cx)).unwrap();
     cx.run_until_parked();
     assert_eq!(tab(&h, cx), AppTab::Dial);
@@ -588,10 +596,10 @@ fn focused(cx: &mut TestAppContext, w: AnyWindowHandle, id: &'static str) -> boo
     .unwrap()
 }
 
-fn disabled(cx: &mut TestAppContext, w: AnyWindowHandle, id: &'static str) -> bool {
+fn disabled(cx: &mut TestAppContext, w: AnyWindowHandle, id: &str) -> bool {
     cx.update_window(w, |_, window, cx| {
         window.render_frame(cx);
-        window.find(id).disabled().unwrap_or(false)
+        window.find(gpui_kit::ElementId::Name(id.to_owned().into())).disabled().unwrap_or(false)
     })
     .unwrap()
 }
@@ -755,6 +763,366 @@ fn copy_delete_and_clear_with_confirmation(cx: &mut TestAppContext) {
 }
 
 // ---- Languages ----
+
+// ---- Contacts ----
+
+fn contact_rows(h: &H, cx: &mut TestAppContext) -> Vec<Contact> {
+    cx.update(|cx| h.view.read(cx).contacts.read(cx).snap.rows.clone())
+}
+
+fn add_contact_via_ui(h: &H, cx: &mut TestAppContext, name: &str, address: &str) -> Contact {
+    click(cx, h.main, "contacts-add");
+    type_into(cx, h.main, "contact-name", name);
+    type_into(cx, h.main, "contact-address", address);
+    click(cx, h.main, "contact-save");
+    assert!(!exists(cx, h.main, "contact-form"), "successful save closes the form");
+    contact_rows(h, cx).into_iter().find(|c| c.name == name).expect("saved contact")
+}
+
+fn replace_contact_field(cx: &mut TestAppContext, w: AnyWindowHandle, id: &'static str, text: &str) {
+    cx.update_window(w, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(id, cx);
+        window.press("secondary-a", cx);
+        if text.is_empty() {
+            window.press("backspace", cx);
+        } else {
+            window.input(text, cx);
+        }
+    }).unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn contacts_create_edit_search_and_confirm_delete_without_account(cx: &mut TestAppContext) {
+    let repo = Arc::new(MemoryContactsRepository::default());
+    let h = launch_with_contacts(cx, Rig::new(), repo.clone());
+    click(cx, h.main, "tab-contacts");
+    assert_eq!(role_of(cx, h.main, "tab-contacts"), Some(Role::Tab));
+    assert!(contact_rows(&h, cx).is_empty());
+
+    // Required fields produce a visible error without throwing away the editor.
+    click(cx, h.main, "contacts-add");
+    click(cx, h.main, "contact-save");
+    assert!(exists(cx, h.main, "contact-form"));
+    assert!(exists(cx, h.main, "contacts-error"));
+    press(cx, h.main, "escape");
+    assert!(!exists(cx, h.main, "contact-form"));
+
+    let alice = add_contact_via_ui(&h, cx, "Alice", "600");
+    let bob = add_contact_via_ui(&h, cx, "Bob", "sip:bob@pbx.example");
+    assert_eq!(repo.load().unwrap().len(), 2, "saved through the repository");
+    click(cx, h.main, &format!("contact-edit-{}", alice.id));
+    replace_contact_field(cx, h.main, "contact-name", "Alice Cooper");
+    type_into(cx, h.main, "contact-email", "alice@example.com");
+    type_into(cx, h.main, "contact-notes", "Support team");
+    click(cx, h.main, "contact-save");
+    let updated = repo.load().unwrap().into_iter().find(|c| c.id == alice.id).unwrap();
+    assert_eq!(updated.name, "Alice Cooper");
+    assert_eq!(updated.email, "alice@example.com");
+    assert_eq!(updated.notes, "Support team");
+
+    type_into(cx, h.main, "contacts-search", "SUPPORT");
+    assert_eq!(contact_rows(&h, cx), vec![updated]);
+    replace_contact_field(cx, h.main, "contacts-search", "");
+    assert_eq!(contact_rows(&h, cx).len(), 2);
+
+    click(cx, h.main, &format!("contact-delete-{}", bob.id));
+    assert_eq!(repo.load().unwrap().len(), 2, "opening confirmation must not delete");
+    press(cx, h.main, "escape");
+    assert!(!exists(cx, h.main, "contact-delete-confirm"));
+    assert_eq!(repo.load().unwrap().len(), 2);
+    click(cx, h.main, &format!("contact-delete-{}", bob.id));
+    click(cx, h.main, "contact-delete-confirm");
+    assert_eq!(repo.load().unwrap().len(), 1);
+    assert_eq!(contact_rows(&h, cx)[0].id, alice.id);
+}
+
+#[gpui_kit::test]
+fn contacts_call_immediately_once_and_preserve_the_dial_draft(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    type_into(cx, h.main, "dial-field", "sip:unfinished@pbx.example");
+    click(cx, h.main, "tab-contacts");
+    let alice = add_contact_via_ui(&h, cx, "Alice", "600");
+    click(cx, h.main, &format!("contact-copy-{}", alice.id));
+    assert_eq!(cx.update(|cx| cx.read_from_clipboard().and_then(|c| c.text())).as_deref(), Some("600"));
+    assert!(!h.rig.engine.calls().iter().any(|c| c.starts_with("makeCall")), "copying never places a call");
+    click(cx, h.main, &format!("contact-dial-{}", alice.id));
+    assert_eq!(tab(&h, cx), AppTab::Calls);
+    let calls = h.rig.engine.calls().into_iter().filter(|c| c.starts_with("makeCall")).collect::<Vec<_>>();
+    assert_eq!(calls, ["makeCall:1:600"], "one click immediately calls on the default registered account");
+    click(cx, h.main, "tab-dial");
+    cx.update_window(h.main, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("dial-field").value(), Some("sip:unfinished@pbx.example"), "contact calls preserve the existing dial draft");
+    }).unwrap();
+}
+
+fn presence_event(id: i32, state: PresenceState) -> Event {
+    Event::Presence { subscription: PresenceId(id), account: AccountId(1), state, remote_uri: "sip:600@pbx.example".into(), sip_status: 200, reason: String::new() }
+}
+
+#[gpui_kit::test]
+fn contact_presence_renders_live_status_and_invalidates_on_disconnect(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    click(cx, h.main, "tab-contacts");
+    h.rig.engine.set_events_before_presence_returns(vec![presence_event(1, PresenceState::Available)]);
+    let contact = add_contact_via_ui(&h, cx, "Alice", "600");
+    let id = format!("contact-status-{}", contact.id);
+    assert_eq!(label(cx, h.main, &id), "Available", "early notification must not be lost");
+    for (state, expected) in [(PresenceState::Busy, "Busy"), (PresenceState::Away, "Away"), (PresenceState::Offline, "Offline"), (PresenceState::Unknown, "Unknown")] {
+        send(&h, cx, presence_event(1, state));
+        assert_eq!(label(cx, h.main, &id), expected);
+    }
+    send(&h, cx, presence_event(1, PresenceState::Available));
+    send(&h, cx, reg(1, RegistrationState::Failed, 503, "Unavailable"));
+    assert_eq!(label(cx, h.main, &id), "Unknown");
+    assert!(h.rig.engine.db_calls().contains(&"unsubscribePresence:1".into()));
+    send(&h, cx, presence_event(1, PresenceState::Available));
+    assert_eq!(label(cx, h.main, &id), "Unknown", "late events cannot revive a retired subscription");
+    send(&h, cx, reg(1, RegistrationState::Registered, 200, "OK"));
+    send(&h, cx, presence_event(2, PresenceState::Busy));
+    assert_eq!(label(cx, h.main, &id), "Busy");
+    click(cx, h.main, "tab-dial");
+    assert!(h.rig.engine.db_calls().contains(&"unsubscribePresence:2".into()));
+}
+
+#[gpui_kit::test]
+fn contact_presence_without_server_information_remains_unknown_and_callable(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    h.rig.engine.fail_op("subscribePresence", Some(EngineError::new(ErrorKind::Sip, "Unsupported event")));
+    click(cx, h.main, "tab-contacts");
+    let contact = add_contact_via_ui(&h, cx, "Alice", "600");
+    assert_eq!(label(cx, h.main, &format!("contact-status-{}", contact.id)), "Unknown");
+    click(cx, h.main, &format!("contact-dial-{}", contact.id));
+    assert_eq!(tab(&h, cx), AppTab::Calls, "presence is advisory and must not prevent calling");
+}
+
+#[gpui_kit::test]
+fn contact_presence_invalidates_even_when_connection_updates_are_coalesced(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    click(cx, h.main, "tab-contacts");
+    let contact = add_contact_via_ui(&h, cx, "Alice", "600");
+    let id = format!("contact-status-{}", contact.id);
+    send(&h, cx, presence_event(1, PresenceState::Available));
+    assert_eq!(label(cx, h.main, &id), "Available");
+    // Both events arrive before the foreground drains its coalescing state channel.
+    h.rig.store.apply_event(&reg(1, RegistrationState::Failed, 503, "Unavailable"));
+    h.rig.store.apply_event(&reg(1, RegistrationState::Registered, 200, "OK"));
+    cx.run_until_parked();
+    assert_eq!(label(cx, h.main, &id), "Unknown");
+    assert!(h.rig.engine.db_calls().contains(&"unsubscribePresence:1".into()));
+    send(&h, cx, presence_event(1, PresenceState::Available));
+    assert_eq!(label(cx, h.main, &id), "Unknown");
+    send(&h, cx, presence_event(2, PresenceState::Available));
+    assert_eq!(label(cx, h.main, &id), "Available");
+    h.rig.store.set_network(dringg_app_core::platform::NetworkStatus::Offline);
+    h.rig.store.set_network(dringg_app_core::platform::NetworkStatus::Online);
+    cx.run_until_parked();
+    assert_eq!(label(cx, h.main, &id), "Unknown");
+    assert!(h.rig.engine.db_calls().contains(&"unsubscribePresence:2".into()));
+}
+
+#[gpui_kit::test]
+fn contact_call_uses_selected_account_then_registered_fallback_without_changing_selection(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    add_account_via_ui(&h, cx, "1004", "pw2");
+    send(&h, cx, reg(2, RegistrationState::Registered, 200, "OK"));
+    click(cx, h.main, "call-from-1");
+    type_into(cx, h.main, "dial-field", "draft-number");
+    let selected = cx.update(|cx| h.view.read(cx).dial.read(cx).snap.selected_profile);
+    assert!(selected.is_some());
+    click(cx, h.main, "tab-contacts");
+    let alice = add_contact_via_ui(&h, cx, "Alice", "sip:alice@pbx.example");
+    click(cx, h.main, &format!("contact-dial-{}", alice.id));
+    assert_eq!(tab(&h, cx), AppTab::Calls);
+    assert_eq!(h.rig.engine.calls().into_iter().filter(|c| c.starts_with("makeCall")).collect::<Vec<_>>(), ["makeCall:2:sip:alice@pbx.example"]);
+
+    // The normal dial policy falls back when the selected account can no longer place calls.
+    click(cx, h.main, "tab-contacts");
+    send(&h, cx, reg(2, RegistrationState::Failed, 503, "Unavailable"));
+    click(cx, h.main, &format!("contact-dial-{}", alice.id));
+    assert_eq!(tab(&h, cx), AppTab::Calls);
+    assert_eq!(h.rig.engine.calls().into_iter().filter(|c| c.starts_with("makeCall")).collect::<Vec<_>>(), ["makeCall:2:sip:alice@pbx.example", "makeCall:1:sip:alice@pbx.example"]);
+    cx.update(|cx| {
+        let dial = h.view.read(cx).dial.read(cx);
+        assert_eq!(dial.snap.selected_profile, selected, "contact calls do not rewrite the account choice");
+        assert_eq!(dial.snap.text, "draft-number", "contact calls do not replace or clear the dial draft");
+    });
+}
+
+#[gpui_kit::test]
+fn contact_call_without_account_stays_in_contacts_and_explains_failure(cx: &mut TestAppContext) {
+    let h = launch(cx);
+    click(cx, h.main, "tab-contacts");
+    let contact = add_contact_via_ui(&h, cx, "Alice", "600");
+    click(cx, h.main, &format!("contact-dial-{}", contact.id));
+    assert_eq!(tab(&h, cx), AppTab::Contacts);
+    assert!(label(cx, h.main, "contacts-call-error").contains("Add an account"));
+    assert_eq!(role_of(cx, h.main, "contacts-call-error"), Some(Role::Alert));
+    assert!(!h.rig.engine.calls().iter().any(|c| c.starts_with("makeCall")));
+    assert!(!disabled(cx, h.main, &format!("contact-dial-{}", contact.id)), "failure clears the in-flight state");
+}
+
+#[gpui_kit::test]
+fn contact_call_respects_live_call_limit_without_sending_tones(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    for id in 10..14 {
+        send(&h, cx, call_ev(id, CallState::Active, CallDirection::Outgoing, "sip:other@pbx.example"));
+    }
+    click(cx, h.main, "tab-contacts");
+    let contact = add_contact_via_ui(&h, cx, "Alice", "600");
+    click(cx, h.main, &format!("contact-dial-{}", contact.id));
+    assert_eq!(tab(&h, cx), AppTab::Contacts);
+    assert!(label(cx, h.main, "contacts-call-error").contains("Maximum of 4 calls"));
+    assert!(!h.rig.engine.calls().iter().any(|c| c.starts_with("makeCall") || c.starts_with("dtmf:")));
+}
+
+#[gpui_kit::test]
+fn contact_call_engine_rejection_is_inline_and_can_be_retried(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    click(cx, h.main, "tab-contacts");
+    let contact = add_contact_via_ui(&h, cx, "Alice", "600");
+    h.rig.engine.fail_next("makeCall", EngineError::new(ErrorKind::Sip, "PBX rejected this call"), 1);
+    click(cx, h.main, &format!("contact-dial-{}", contact.id));
+    assert_eq!(tab(&h, cx), AppTab::Contacts);
+    assert!(label(cx, h.main, "contacts-call-error").contains("PBX rejected this call"));
+    assert!(!h.rig.engine.calls().iter().any(|c| c.starts_with("makeCall")), "rejected calls are not logged as successfully placed");
+    assert!(!disabled(cx, h.main, &format!("contact-dial-{}", contact.id)));
+    click(cx, h.main, &format!("contact-dial-{}", contact.id));
+    assert_eq!(tab(&h, cx), AppTab::Calls);
+    assert_eq!(h.rig.engine.calls().into_iter().filter(|c| c.starts_with("makeCall")).collect::<Vec<_>>(), ["makeCall:1:600"]);
+    click(cx, h.main, "tab-contacts");
+    assert!(!exists(cx, h.main, "contacts-call-error"), "a successful retry clears the previous error");
+}
+
+#[gpui_kit::test]
+fn double_clicking_contact_call_submits_only_one_call(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    click(cx, h.main, "tab-contacts");
+    let contact = add_contact_via_ui(&h, cx, "Alice", "600");
+    cx.update_window(h.main, |_, window, cx| {
+        window.render_frame(cx);
+        window.double_click(gpui_kit::ElementId::Name(format!("contact-dial-{}", contact.id).into()), cx);
+    }).unwrap();
+    cx.run_until_parked();
+    assert_eq!(tab(&h, cx), AppTab::Calls);
+    assert_eq!(h.rig.engine.calls().into_iter().filter(|c| c.starts_with("makeCall")).collect::<Vec<_>>(), ["makeCall:1:600"]);
+}
+
+#[gpui_kit::test]
+fn contact_typing_during_a_call_never_sends_tones(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    connected_call(&h, cx);
+    click(cx, h.main, "tab-contacts");
+    click(cx, h.main, "contacts-add");
+    type_into(cx, h.main, "contact-name", "Support 123");
+    type_into(cx, h.main, "contact-address", "600");
+    // Real key events also exercise the main window's global DTMF handler.
+    press(cx, h.main, "5");
+    assert!(!h.rig.engine.calls().iter().any(|c| c.starts_with("dtmf:")));
+    click(cx, h.main, "contact-cancel");
+    assert!(contact_rows(&h, cx).is_empty(), "cancel does not create a contact");
+    type_into(cx, h.main, "contacts-search", "123");
+    press(cx, h.main, "4");
+    assert!(!h.rig.engine.calls().iter().any(|c| c.starts_with("dtmf:")));
+}
+
+#[gpui_kit::test]
+fn contacts_import_export_and_malformed_import_preserve_the_book(cx: &mut TestAppContext) {
+    let repo = Arc::new(MemoryContactsRepository::default());
+    let h = launch_with_contacts(cx, Rig::new(), repo.clone());
+    click(cx, h.main, "tab-contacts");
+    let dir = std::env::temp_dir().join(format!("dringg-contacts-ui-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("import.csv");
+    let output = dir.join("export.csv");
+    std::fs::write(&input, include_str!("../../../../../tests/fixtures/contacts/portable.csv")).unwrap();
+    let contacts = cx.update(|cx| h.view.read(cx).contacts.clone());
+    cx.update(|cx| contacts.update(cx, |v, cx| v.import_path(input.clone(), cx)));
+    cx.run_until_parked();
+    assert_eq!(contact_rows(&h, cx).len(), 3);
+    assert!(label(cx, h.main, "contacts-notice").contains('3'));
+    let saved = repo.load().unwrap();
+    cx.update(|cx| contacts.update(cx, |v, cx| v.export_path(output.clone(), cx)));
+    cx.run_until_parked();
+    assert!(std::fs::read_to_string(&output).unwrap().starts_with("name,address,email,notes\r\n"));
+    cx.update(|cx| contacts.update(cx, |v, cx| v.import_path(output.clone(), cx)));
+    cx.run_until_parked();
+    assert_eq!(repo.load().unwrap(), saved);
+    std::fs::write(&input, include_str!("../../../../../tests/fixtures/contacts/malformed.csv")).unwrap();
+    cx.update(|cx| contacts.update(cx, |v, cx| v.import_path(input.clone(), cx)));
+    cx.run_until_parked();
+    assert!(exists(cx, h.main, "contacts-error"));
+    assert_eq!(repo.load().unwrap(), saved, "malformed import cannot partially persist");
+    std::fs::remove_file(input).unwrap();
+    std::fs::remove_file(output).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+}
+
+#[gpui_kit::test]
+fn contacts_load_failure_exposes_retry_and_disables_writes(cx: &mut TestAppContext) {
+    struct Unreadable;
+    impl ContactsRepository for Unreadable {
+        fn load(&self) -> Result<Vec<Contact>, dringg_app_core::contacts::ContactsError> {
+            Err(dringg_app_core::contacts::ContactsError::Storage("unreadable test file".into()))
+        }
+        fn save(&self, _: &[Contact]) -> Result<(), dringg_app_core::contacts::ContactsError> {
+            panic!("failed load must never lead to save");
+        }
+    }
+    let h = launch_with_contacts(cx, Rig::new(), Arc::new(Unreadable));
+    click(cx, h.main, "tab-contacts");
+    assert!(exists(cx, h.main, "contacts-error"));
+    assert!(exists(cx, h.main, "contacts-retry"));
+    for id in ["contacts-add", "contacts-import", "contacts-export"] {
+        assert!(disabled(cx, h.main, id), "{id}");
+    }
+    click(cx, h.main, "contacts-retry");
+    assert!(exists(cx, h.main, "contacts-error"));
+}
+
+#[gpui_kit::test]
+fn contacts_survive_closing_to_tray_and_reopening(cx: &mut TestAppContext) {
+    let h = launch(cx);
+    install_fake_os(cx, true, None);
+    click(cx, h.main, "tab-contacts");
+    let saved = add_contact_via_ui(&h, cx, "Alice", "600");
+    cx.update_window(h.main, |_, window, _| window.remove_window()).unwrap();
+    cx.run_until_parked();
+    cx.update(app::show_main_window);
+    cx.run_until_parked();
+    let (window, view) = cx.update(|cx| cx.global::<DringgApp>().main_window.clone().unwrap());
+    click(cx, window, "tab-contacts");
+    let rows = cx.update(|cx| view.upgrade().unwrap().read(cx).contacts.read(cx).snap.rows.clone());
+    assert_eq!(rows, vec![saved]);
+}
+
+#[gpui_kit::test]
+fn contacts_navigation_fits_minimum_window_in_both_languages(cx: &mut TestAppContext) {
+    let h = launch(cx);
+    cx.simulate_window_resize(h.main, gpui_kit::size(gpui_kit::px(320.), gpui_kit::px(480.)));
+    cx.run_until_parked();
+    for code in ["en", "fr"] {
+        let language = dringg_app_core::i18n::language_for(code).unwrap();
+        dringg_app_core::i18n::with_language(language, || {
+            click(cx, h.main, "tab-contacts");
+            assert_eq!(tab(&h, cx), AppTab::Contacts);
+            cx.update_window(h.main, |_, window, cx| {
+                window.render_frame(cx);
+                let mut previous_right = gpui_kit::px(0.);
+                for id in ["tab-dial", "tab-calls", "tab-history", "tab-contacts", "open-settings"] {
+                    let element = window.find(id);
+                    let bounds = element.bounds();
+                    assert!(element.visible(), "{code}: {id} must be visible");
+                    assert!(bounds.origin.x >= previous_right, "{code}: {id} overlaps its predecessor");
+                    assert!(bounds.right() <= gpui_kit::px(320.), "{code}: {id} overflows the minimum window");
+                    previous_right = bounds.right();
+                }
+            }).unwrap();
+        });
+    }
+}
 
 /// The language of a window is the thread's (here: this test's), element ids never change with it.
 #[gpui_kit::test]

@@ -15,6 +15,7 @@ import org.dringg.app.core.domain.Timestamp
 import org.dringg.app.core.domain.Uuid
 import org.dringg.app.core.intents.DialPadModel
 import org.dringg.app.core.intents.HistoryModel
+import org.dringg.app.core.intents.IntentResult
 import org.dringg.app.core.intents.Meta
 import org.dringg.app.core.intents.PadMode
 import org.dringg.app.core.intents.Subscriber
@@ -32,7 +33,7 @@ import org.dringg.phone.EngineMode
 import org.dringg.phone.demo.DemoSupport
 import org.dringg.phone.engine.NativeEngine
 
-enum class Tab(val title: String) { Keypad("Keypad"), Calls("Calls"), History("History"), Settings("Settings") }
+enum class Tab(val title: String) { Keypad("Keypad"), Calls("Calls"), History("History"), Contacts("Contacts"), Settings("Settings") }
 
 /** Screens shown over the tabs (back returns to the tab). */
 sealed class Overlay {
@@ -72,6 +73,7 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     private val queue = container.queue
     private val dial = DialPadModel()
     private val history = HistoryModel()
+    val contacts = ContactsController(container.queue, container.contactsRepository, container.ids, store)
     private var transferModel: TransferSheetModel? = null
 
     val state: StateFlow<AppState> = store.stateFlow
@@ -83,6 +85,8 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     val overlay: StateFlow<Overlay?> = _overlay.asStateFlow()
     private val _dial = MutableStateFlow(DialUi())
     val dialUi: StateFlow<DialUi> = _dial.asStateFlow()
+    private val _contactCalling = MutableStateFlow(false)
+    val contactCalling: StateFlow<Boolean> = _contactCalling.asStateFlow()
     private val _history = MutableStateFlow(HistoryUi())
     val historyUi: StateFlow<HistoryUi> = _history.asStateFlow()
     private val _transfer = MutableStateFlow<TransferUi?>(null)
@@ -143,6 +147,7 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     /** Back: closes the transfer sheet, then an overlay. Returns false when there was nothing to close. */
     fun back(): Boolean {
         if (_transfer.value != null) { closeTransfer(); return true }
+        if (_tab.value == Tab.Contacts && contacts.cancelEdit()) return true
         if (_overlay.value != null) { _overlay.value = null; _form.value = null; return true }
         if (_tab.value != Tab.Keypad) { _tab.value = Tab.Keypad; return true }
         return false
@@ -175,7 +180,7 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     fun clearDial() { dial.clear(); publishDial() }
     fun dialTextChanged(new: String) { dial.textChanged(dial.text, new); publishDial() }
     fun setPadMode(mode: PadMode) { dial.padMode = mode; publishDial() }
-    fun selectProfile(id: Uuid) { dial.selectedProfile = id; publishDial() }
+    fun selectProfile(id: Uuid) { dial.selectedProfile = id; contacts.selectAccount(id); publishDial() }
     fun dismissDialError() { dial.dismissError(); publishDial() }
 
     /** Call button. Switches to the Calls tab when the core accepted the call. */
@@ -206,6 +211,26 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
         dial.padMode = PadMode.Dial
         publishDial()
         selectTab(Tab.Keypad)
+    }
+
+    /** Invoked after the same microphone gate as the keypad. Keep its draft and use its selected/default account. */
+    fun callContact(address: String) {
+        if (_contactCalling.value) return
+        val selected = dial.selectedProfile
+        _contactCalling.value = true
+        _inlineError.value = null
+        queue.submit {
+            try {
+                when (val result = store.placeCall(address, selected)) {
+                    is IntentResult.Ok -> {
+                        dial.padMode = PadMode.Tones
+                        publishDial()
+                        _tab.value = Tab.Calls
+                    }
+                    is IntentResult.Err -> _inlineError.value = result.error
+                }
+            } finally { _contactCalling.value = false }
+        }
     }
 
     fun openTransfer(id: CallId) {
@@ -395,4 +420,6 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     }
 
     fun onForeground() = container.onForeground()
+
+    override fun onCleared() { contacts.close() }
 }

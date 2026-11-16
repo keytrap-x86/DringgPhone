@@ -3,6 +3,29 @@
 Authoritative definition: [`core/include/dringg/dringg.h`](../../core/include/dringg/dringg.h).
 This document explains the rules; the header wins on any conflict.
 
+## Remote contact presence (additive ABI)
+
+`dg_presence_subscribe(engine, account, destination, out_id)` observes a destination through the user's configured
+account, including its domain, route set, transport and authentication. It uses SIP `Event: presence`, PIDF NOTIFY,
+and RPID activity when supplied by the server. `dg_presence_unsubscribe(engine, id)` stops monitoring. Subscription IDs
+are positive, never reused per engine, and capped at 64 (below PJSIP's buddy limit). Duplicate account/URI pairs return
+`ALREADY_EXISTS`. Unsubscribe retires the public ID and mutes callbacks immediately. Failed wire unsubscribe or
+native deletion is retried privately on the engine poll loop; pending resources still count against the cap, but
+retired destinations do not cause duplicate-subscription errors. Account removal retires all its watchers and returns
+`DG_ERR_SIP` while cleanup is pending, keeping the underlying account alive for a later retry. The core lets PJSUA2
+detach its private buddy userdata before checking whether native deletion succeeded. Shutdown detaches all callback
+targets before unregistering/destroying accounts; `libDestroy` releases any remaining raw native slots.
+
+`DG_EVENT_PRESENCE = 9` carries the account, completed `remote_uri`, SIP response code/reason, plus `presence_id`
+(int32 at offset 88) and `presence_state` (int32 at offset 92), extending the previous 88-byte `dg_event` to 96 bytes on 64-bit targets
+without changing prior offsets. Readers check `struct_size` for both appended fields. Values are Unknown=0,
+Available=1, Busy=2, Away=3, Offline=4. Unknown is initial/unavailable/denied/unsupported/terminated; Offline requires
+a current remote PIDF closed status. Local registration never manufactures a remote presence state. Apps ignore late
+events for released IDs and clear states when their account or contact subscription changes. Every reported network
+change invalidates cached presence immediately, including changes between two online interfaces; only a fresh NOTIFY
+can restore a known state. PJSIP manages protocol refresh/retry. The implementation does not assume a particular PBX
+or a hosted presence service.
+
 ## Shape
 
 - **One opaque handle** (`dg_engine*`). Accounts and calls are `int32_t` ids, not pointers, so a

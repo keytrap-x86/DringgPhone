@@ -40,6 +40,10 @@ pub fn srtp_to_binding(s: d::SrtpMode) -> dringg::SrtpMode {
 pub fn event(e: &dringg::Event) -> d::Event {
     use dringg::Event as B;
     match e {
+        B::Presence { subscription, account, state, remote_uri, sip_status, reason } => d::Event::Presence {
+            subscription: d::PresenceId(subscription.0), account: account_id(*account), state: d::PresenceState::from_raw(state.raw()),
+            remote_uri: remote_uri.clone(), sip_status: *sip_status, reason: reason.clone(),
+        },
         B::Registration { account, state, sip_status, reason } => d::Event::Registration {
             account: account_id(*account),
             state: d::RegistrationState::from_raw(state.raw()),

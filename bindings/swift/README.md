@@ -168,6 +168,21 @@ The same applies to every other struct whose size the caller sets (`dg_*_get` ho
 - `DringgError.message` is read on the failing thread right after the call.
 - Enums carry `.unknown(Int32)` for values from a newer core; handle `default`.
 
+## Contact availability
+Rebuild `build/apple/DringgCore.xcframework` with `scripts/build-core-apple.sh` before compiling this binding: both its
+header and binary must provide `dg_presence_subscribe` / `dg_presence_unsubscribe` and the appended presence event fields.
+`try engine.subscribePresence(account: accountID, to: "600")` returns a `PresenceID`; stop it with
+`try engine.unsubscribePresence(id)`. At most `Engine.maxPresenceSubscriptions` (64) are active. The account's existing
+authentication and routes are used. `Event.presence(PresenceUpdate)` provides the subscription ID, account, completed URI,
+state, SIP response code and reason. Events can arrive before subscribe returns. IDs are never reused within the engine;
+ignore events from removed IDs.
+
+`PresenceState` is `.unknown`, `.available`, `.busy`, `.away`, `.offline`, or `.unrecognized(Int32)` for a newer core's value.
+Only remote presence notifications establish availability. Unsupported or terminated subscriptions become Unknown;
+Offline specifically means the remote contact announced a closed presence. Status depends on the server and sharing
+permissions. It must not be inferred from the subscribing account's registration. `PresenceTests` covers raw decoding,
+unknown values, and the `struct_size` boundary for the new fields; Apple compilation/tests still require macOS/Xcode.
+
 ## Push gateway (PUSH-002)
 `AccountConfiguration.push` (`PushParameters`, `.apnsVoIP(teamID:bundleID:deviceToken:)` builds the APNs VoIP form) maps
 to `dg_account_config.push_provider/push_param/push_prid`: RFC 8599 parameters in the REGISTER Contact, validated by the core

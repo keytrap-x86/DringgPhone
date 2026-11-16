@@ -1,7 +1,7 @@
 import DringgAppCore
 import UIKit
 
-/// Main container: the tab bar (Keypad, Recents, Settings), the "return to call" bar while the call screen is put away, the
+/// Main container: the tab bar (Keypad, Recents, Contacts, Settings), the "return to call" bar while the call screen is put away, the
 /// full-screen call screen whenever a call exists, and the store's error banner (as an alert).
 @MainActor
 final class RootViewController: UIViewController {
@@ -29,10 +29,12 @@ final class RootViewController: UIViewController {
         keypad.tabBarItem = UITabBarItem(title: L("Keypad"), image: UIImage(systemName: "circle.grid.3x3.fill"), tag: AppTab.keypad.rawValue)
         let recents = UINavigationController(rootViewController: RecentsViewController(env: env))
         recents.tabBarItem = UITabBarItem(title: L("Recents"), image: UIImage(systemName: "clock.fill"), tag: AppTab.recents.rawValue)
+        let contacts = UINavigationController(rootViewController: ContactsViewController(env: env))
+        contacts.tabBarItem = UITabBarItem(title: L("Contacts"), image: UIImage(systemName: "person.crop.circle.fill"), tag: AppTab.contacts.rawValue)
         settingsNav = UINavigationController(rootViewController: SettingsViewController(env: env))
         settingsNav.tabBarItem = UITabBarItem(title: L("Settings"), image: UIImage(systemName: "gearshape.fill"), tag: AppTab.settings.rawValue)
-        for nav in [keypad, recents, settingsNav!] { nav.navigationBar.prefersLargeTitles = true }
-        tabs.viewControllers = [keypad, recents, settingsNav]
+        for nav in [keypad, recents, contacts, settingsNav!] { nav.navigationBar.prefersLargeTitles = true }
+        tabs.viewControllers = [keypad, recents, contacts, settingsNav]
         tabs.delegate = self
         addChild(tabs)
 

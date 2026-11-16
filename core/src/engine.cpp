@@ -3,6 +3,7 @@
 #include "account_manager.hpp"
 #include "audio_devices.hpp"
 #include "call_manager.hpp"
+#include "presence_manager.hpp"
 #include "error.hpp"
 #include "log.hpp"
 #include "storage/persistence.hpp"
@@ -197,6 +198,11 @@ AccountManager& Engine::accounts() {
 CallManager* Engine::calls() {
     DG_ASSERT_ENGINE_THREAD();
     return calls_.get();
+}
+
+PresenceManager* Engine::presence() {
+    DG_ASSERT_ENGINE_THREAD();
+    return presence_.get();
 }
 
 AudioDevices* Engine::audio_devices() {
@@ -505,6 +511,7 @@ void Engine::init_endpoint() {
         post_task([this, pjsua_account_id] { recover_calls(pjsua_account_id); });
     });
     calls_ = std::make_unique<CallManager>(*this);
+    presence_ = std::make_unique<PresenceManager>(*this);
     audio_devices_ = std::make_unique<AudioDevices>(*this);
     log::info("engine started (" + listening + ")");
 }
@@ -729,6 +736,7 @@ void Engine::poll_loop() {
         waker_.clear_pending();
         run_commands();
         after_poll_slice();
+        if (presence_) presence_->reap();
         if (!dns_active_.empty() && std::chrono::steady_clock::now() >= hosts_refresh_at_) {
             try {
                 install_hosts();
@@ -788,6 +796,7 @@ void Engine::set_recovery_timings_for_testing(std::optional<RecoveryTimings> tim
 
 void Engine::request_network_change() {
     DG_ASSERT_ENGINE_THREAD();
+    if (presence_) presence_->invalidate_network();
     if (network_change_due_) {
         log::debug("network change: merged into the pending recovery");
         return;
@@ -1053,6 +1062,7 @@ void Engine::restore_pjsip_globals() noexcept {
 }
 
 void Engine::shutdown_endpoint() noexcept {
+    if (presence_) { presence_->destroy_all(); presence_.reset(); }
     network_change_due_.reset();
     network_settle_due_.reset();
     media_watch_.clear();

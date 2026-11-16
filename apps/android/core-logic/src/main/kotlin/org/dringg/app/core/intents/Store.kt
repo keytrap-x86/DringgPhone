@@ -97,6 +97,7 @@ class Store(internal val cfg: StoreConfig) {
     private val _state = MutableStateFlow(AppState())
     private val _meta = MutableStateFlow(Meta())
     private val subs = CopyOnWriteArrayList<Subscriber>()
+    private val eventSubs = CopyOnWriteArrayList<(Event) -> Unit>()
     internal val answering: MutableSet<CallId> = ConcurrentHashMap.newKeySet()
 
     /** The current state (observe [stateFlow] in the UI). */
@@ -108,6 +109,9 @@ class Store(internal val cfg: StoreConfig) {
     val identity: AppIdentity get() = cfg.identity
 
     fun subscribe(s: Subscriber) { subs += s }
+    fun observe(s: Subscriber): () -> Unit { subs += s; return { subs -= s } }
+    /** For transient subscriptions. Callbacks only enqueue work; they must never block the engine event thread. */
+    fun observeEvents(s: (Event) -> Unit): () -> Unit { eventSubs += s; return { eventSubs -= s } }
 
     /** Applies `f` to the state and notifies subscribers when it changed something. */
     internal fun update(f: (AppState) -> AppState): AppState = synchronized(stateLock) {
@@ -126,6 +130,7 @@ class Store(internal val cfg: StoreConfig) {
     fun applyEvent(event: Event) {
         val now = cfg.clock.now()
         update { reduce(it, event, now) }
+        eventSubs.forEach { it(event) }
     }
 
     // ---- lifecycle ----
@@ -385,6 +390,11 @@ class Store(internal val cfg: StoreConfig) {
     }
 
     // ---- calls (port of intents/calls.rs) ----
+
+    fun subscribePresence(account: AccountId, destination: String): IntentResult<org.dringg.app.core.domain.PresenceId> =
+        performResult(Action.SubscribePresence) { it.subscribePresence(account, destination) }
+    fun unsubscribePresence(id: org.dringg.app.core.domain.PresenceId): IntentResult<Unit> =
+        performResult(Action.UnsubscribePresence) { it.unsubscribePresence(id) }
 
     /** Places a call on `account` and returns the core's error for inline display. */
     fun placeCallOn(account: AccountId, destination: String): IntentResult<CallId> =

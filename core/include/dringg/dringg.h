@@ -44,11 +44,13 @@ extern "C" {
 
 typedef struct dg_engine dg_engine; /* opaque */
 typedef int32_t dg_account_id;      /* > 0 when valid */
+typedef int32_t dg_presence_id;     /* > 0 when valid; never reused within an engine */
 typedef int32_t dg_call_id;         /* > 0 when valid, never reused within an engine lifetime */
 /* At most 4 simultaneous calls per engine: dg_call_make returns DG_ERR_LIMIT and
  * further incoming calls are rejected with 486 Busy Here. Call waiting and
  * audio focus rules: see "Multiple calls and audio focus" in the calls section. */
 #define DG_MAX_CALLS 4
+#define DG_MAX_PRESENCE_SUBSCRIPTIONS 64
 #define DG_INVALID_ID 0
 
 typedef enum dg_status {
@@ -123,9 +125,20 @@ typedef enum dg_event_type {
     DG_EVENT_HISTORY_CHANGED = 7, /* no payload: call history rows were added or deleted
                                    * (recording, dg_history_delete/clear, retention pruning);
                                    * re-read the pages you display. */
-    DG_EVENT_AUDIO_STATE = 8   /* audio_state, reason (FAILED: why); see dg_audio_state. Never sent
+    DG_EVENT_AUDIO_STATE = 8,  /* audio_state, reason (FAILED: why); see dg_audio_state. Never sent
                                 * with null_audio = 1. */
+    DG_EVENT_PRESENCE = 9      /* presence_id, account_id, presence_state, remote_uri, sip_status, reason */
 } dg_event_type;
+
+/* A remote contact's SIP presence; UNKNOWN means no current, supported server information.
+ * OFFLINE is only a received PIDF basic=closed, never local registration or a SUBSCRIBE failure. */
+typedef enum dg_presence_state {
+    DG_PRESENCE_UNKNOWN = 0,
+    DG_PRESENCE_AVAILABLE = 1,
+    DG_PRESENCE_BUSY = 2,
+    DG_PRESENCE_AWAY = 3,
+    DG_PRESENCE_OFFLINE = 4
+} dg_presence_state;
 
 /* Progress of a blind transfer we initiated (dg_call_transfer), reported by
  * DG_EVENT_CALL_TRANSFER in dg_event.transfer_state. Per transfer the states only
@@ -222,6 +235,8 @@ typedef struct dg_event {
      * either case accepted). The core attaches no meaning to it: apps use it to match the call to
      * the VoIP push that announced it (iOS: the CallKit UUID). */
     const char *push_token;
+    dg_presence_id presence_id; /* appended at offset 88 on 64-bit; check struct_size */
+    int32_t presence_state;     /* dg_presence_state; appended at offset 92, size 96 */
 } dg_event;
 
 /*
@@ -475,6 +490,23 @@ DG_API dg_status DG_CALL dg_account_add(dg_engine *engine, const dg_account_conf
 /* Unregisters (best effort) and removes. Calls on the account are ended. */
 DG_API dg_status DG_CALL dg_account_remove(dg_engine *engine, dg_account_id id);
 DG_API dg_status DG_CALL dg_account_set_registered(dg_engine *engine, dg_account_id id, int32_t registered);
+
+/* Observe a remote destination using this account's configured server, auth and route set.
+ * Uses standards-based Event: presence SUBSCRIBE / PIDF NOTIFY (RPID busy/away when supplied).
+ * Same destination rules as dg_call_make: an extension is completed with the account domain.
+ * No presence is fabricated from local registration. Unsupported/denied/failed subscriptions stay
+ * UNKNOWN. At most DG_MAX_PRESENCE_SUBSCRIPTIONS per engine; duplicate account+completed URI
+ * returns ALREADY_EXISTS. Initial UNKNOWN may arrive before this function returns. out_id is zero
+ * on failure. IDs never repeat per engine. The server/PJSIP handles refresh/retry while subscribed.
+ * Removing the account also removes its subscriptions before deleting the underlying account. */
+DG_API dg_status DG_CALL dg_presence_subscribe(dg_engine *engine, dg_account_id account,
+                                               const char *destination, dg_presence_id *out_id);
+/* Stops monitoring and emits a terminal UNKNOWN. Unknown id => NOT_FOUND. Already queued events
+ * may still arrive: consumers must ignore IDs they no longer track. Local retirement succeeds even
+ * if wire unsubscribe fails; the core retries native cleanup privately (still counted in the cap).
+ * Removing an account with cleanup pending returns DG_ERR_SIP; retry after cleanup completes.
+ * Shutdown detaches callbacks and destroys all remaining subscriptions. */
+DG_API dg_status DG_CALL dg_presence_unsubscribe(dg_engine *engine, dg_presence_id subscription);
 
 /* ---- calls ------------------------------------------------------------ */
 

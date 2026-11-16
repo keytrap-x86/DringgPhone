@@ -41,6 +41,34 @@ pub struct AccountId(pub i32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CallId(pub i32);
 
+/// A remote-presence subscription; never reused within one engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PresenceId(pub i32);
+pub const MAX_PRESENCE_SUBSCRIPTIONS: usize = DG_MAX_PRESENCE_SUBSCRIPTIONS as usize;
+
+/// Server-provided presence. Unknown is not offline; unsupported servers and failed subscriptions stay unknown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PresenceState { Unknown, Available, Busy, Away, Offline, Other(i32) }
+impl PresenceState {
+    pub fn from_raw(raw: i32) -> Self {
+        match raw {
+            DG_PRESENCE_UNKNOWN => Self::Unknown,
+            DG_PRESENCE_AVAILABLE => Self::Available,
+            DG_PRESENCE_BUSY => Self::Busy,
+            DG_PRESENCE_AWAY => Self::Away,
+            DG_PRESENCE_OFFLINE => Self::Offline,
+            raw => Self::Other(raw),
+        }
+    }
+    pub fn raw(self) -> i32 {
+        match self {
+            Self::Unknown => DG_PRESENCE_UNKNOWN, Self::Available => DG_PRESENCE_AVAILABLE,
+            Self::Busy => DG_PRESENCE_BUSY, Self::Away => DG_PRESENCE_AWAY,
+            Self::Offline => DG_PRESENCE_OFFLINE, Self::Other(raw) => raw,
+        }
+    }
+}
+
 /// At most this many simultaneous calls per engine (`DG_MAX_CALLS`); `make_call` beyond it
 /// is `ErrorCode::Limit`, further incoming calls are rejected with 486.
 pub const MAX_CALLS: usize = DG_MAX_CALLS as usize;

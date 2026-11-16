@@ -14,6 +14,7 @@ import org.dringg.app.core.domain.PersistenceStatus
 import org.dringg.app.core.domain.SavedAccount
 import org.dringg.app.core.domain.TlsStatus
 import org.dringg.app.core.domain.Uuid
+import org.dringg.app.core.domain.PresenceId
 
 /** Maximum number of live calls the core accepts (`DG_MAX_CALLS`). */
 const val MAX_CALLS = 4
@@ -31,6 +32,8 @@ interface EngineClient {
     fun addAccount(config: AccountConfiguration, password: String?): AccountId
     fun removeAccount(id: AccountId)
     fun setRegistered(id: AccountId, registered: Boolean)
+    fun subscribePresence(account: AccountId, destination: String): PresenceId
+    fun unsubscribePresence(id: PresenceId)
     fun makeCall(account: AccountId, destination: String): CallId
     fun answer(call: CallId)
     fun hangUp(call: CallId)
@@ -69,6 +72,8 @@ object NoEngine : EngineClient {
     override fun addAccount(config: AccountConfiguration, password: String?): AccountId = err()
     override fun removeAccount(id: AccountId) = err()
     override fun setRegistered(id: AccountId, registered: Boolean) = err()
+    override fun subscribePresence(account: AccountId, destination: String): PresenceId = err()
+    override fun unsubscribePresence(id: PresenceId) = err()
     override fun makeCall(account: AccountId, destination: String): CallId = err()
     override fun answer(call: CallId) = err()
     override fun hangUp(call: CallId) = err()

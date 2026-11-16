@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod design;
+pub mod contacts;
 pub mod domain;
 pub mod engine;
 pub mod i18n;

@@ -25,6 +25,7 @@ use core::ffi::{c_char, c_void};
 pub const DG_ABI_VERSION: u32 = 1;
 /// At most this many simultaneous calls per engine.
 pub const DG_MAX_CALLS: i32 = 4;
+pub const DG_MAX_PRESENCE_SUBSCRIPTIONS: i32 = 64;
 pub const DG_INVALID_ID: i32 = 0;
 /// "follow the system default" in `dg_audio_set_devices` / `dg_audio_get_devices`.
 pub const DG_AUDIO_DEVICE_DEFAULT: i32 = -1;
@@ -34,6 +35,7 @@ pub const DG_MAX_SAVED_ACCOUNTS: i32 = 64;
 pub const DG_HISTORY_MAX_ROWS: i32 = 5000;
 
 pub type dg_account_id = i32;
+pub type dg_presence_id = i32;
 pub type dg_call_id = i32;
 
 /// Opaque engine.
@@ -108,6 +110,13 @@ pub const DG_EVENT_AUDIO_DEVICES_CHANGED: dg_event_type = 5;
 pub const DG_EVENT_CALL_TRANSFER: dg_event_type = 6;
 pub const DG_EVENT_HISTORY_CHANGED: dg_event_type = 7;
 pub const DG_EVENT_AUDIO_STATE: dg_event_type = 8;
+pub const DG_EVENT_PRESENCE: dg_event_type = 9;
+pub type dg_presence_state = i32;
+pub const DG_PRESENCE_UNKNOWN: dg_presence_state = 0;
+pub const DG_PRESENCE_AVAILABLE: dg_presence_state = 1;
+pub const DG_PRESENCE_BUSY: dg_presence_state = 2;
+pub const DG_PRESENCE_AWAY: dg_presence_state = 3;
+pub const DG_PRESENCE_OFFLINE: dg_presence_state = 4;
 
 pub type dg_transfer_state = i32;
 pub const DG_TRANSFER_NONE: dg_transfer_state = 0;
@@ -180,6 +189,8 @@ pub struct dg_event {
     /// Appended field (PUSH-002): the push gateway's call token of an incoming call (lower-case UUID)
     /// or NULL; only valid when `struct_size` covers it.
     pub push_token: *const c_char,
+    pub presence_id: dg_presence_id,
+    pub presence_state: i32,
 }
 
 pub type dg_event_cb = Option<unsafe extern "C" fn(event: *const dg_event, user_data: *mut c_void)>;
@@ -336,6 +347,8 @@ extern "C" {
         out_id: *mut dg_account_id,
     ) -> dg_status;
     pub fn dg_account_remove(engine: *mut dg_engine, id: dg_account_id) -> dg_status;
+    pub fn dg_presence_subscribe(engine: *mut dg_engine, account: dg_account_id, destination: *const c_char, out_id: *mut dg_presence_id) -> dg_status;
+    pub fn dg_presence_unsubscribe(engine: *mut dg_engine, subscription: dg_presence_id) -> dg_status;
     pub fn dg_account_set_registered(engine: *mut dg_engine, id: dg_account_id, registered: i32) -> dg_status;
 
     // calls
@@ -409,6 +422,7 @@ mod tests {
             media_state => "media_state", sip_status => "sip_status", srtp_active => "srtp_active",
             dtmf_digit => "dtmf_digit", remote_uri => "remote_uri", reason => "reason", codec => "codec",
             transfer_state => "transfer_state", audio_state => "audio_state", push_token => "push_token",
+            presence_id => "presence_id", presence_state => "presence_state",
         }
         dg_engine_config {
             struct_size => "struct_size", abi_version => "abi_version", user_agent => "user_agent",
@@ -510,7 +524,7 @@ mod tests {
     fn rust_consts() -> Vec<(&'static str, i64)> {
         consts![
             DG_ABI_VERSION, DG_MAX_CALLS, DG_INVALID_ID, DG_AUDIO_DEVICE_DEFAULT, DG_UUID_SIZE,
-            DG_MAX_SAVED_ACCOUNTS, DG_HISTORY_MAX_ROWS,
+            DG_MAX_SAVED_ACCOUNTS, DG_HISTORY_MAX_ROWS, DG_MAX_PRESENCE_SUBSCRIPTIONS,
             DG_OK, DG_ERR_INVALID_ARG, DG_ERR_INVALID_STATE, DG_ERR_NOT_FOUND, DG_ERR_ALREADY_EXISTS,
             DG_ERR_ABI_MISMATCH, DG_ERR_SIP, DG_ERR_MEDIA, DG_ERR_STORAGE, DG_ERR_LIMIT, DG_ERR_INTERNAL,
             DG_LOG_ERROR, DG_LOG_WARN, DG_LOG_INFO, DG_LOG_DEBUG, DG_LOG_TRACE,
@@ -523,7 +537,8 @@ mod tests {
             DG_MEDIA_NONE, DG_MEDIA_ACTIVE, DG_MEDIA_LOCAL_HOLD, DG_MEDIA_REMOTE_HOLD, DG_MEDIA_ERROR,
             DG_EVENT_REG_STATE, DG_EVENT_CALL_STATE, DG_EVENT_CALL_MEDIA, DG_EVENT_DTMF,
             DG_EVENT_AUDIO_DEVICES_CHANGED, DG_EVENT_CALL_TRANSFER, DG_EVENT_HISTORY_CHANGED,
-            DG_EVENT_AUDIO_STATE,
+            DG_EVENT_AUDIO_STATE, DG_EVENT_PRESENCE,
+            DG_PRESENCE_UNKNOWN, DG_PRESENCE_AVAILABLE, DG_PRESENCE_BUSY, DG_PRESENCE_AWAY, DG_PRESENCE_OFFLINE,
             DG_TRANSFER_NONE, DG_TRANSFER_REQUESTED, DG_TRANSFER_ACCEPTED, DG_TRANSFER_PROGRESS,
             DG_TRANSFER_SUCCEEDED, DG_TRANSFER_FAILED,
             DG_AUDIO_STATE_NONE, DG_AUDIO_STATE_OPENING, DG_AUDIO_STATE_OPEN, DG_AUDIO_STATE_FAILED,

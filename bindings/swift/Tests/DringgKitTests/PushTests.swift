@@ -30,7 +30,7 @@ final class PushTests: XCTestCase {
     func testPushTokenIgnoredFromAnOlderCore() throws {
         let oldSize = try XCTUnwrap(MemoryLayout<dg_event>.offset(of: \.push_token))
         XCTAssertEqual(oldSize, 80)
-        XCTAssertEqual(MemoryLayout<dg_event>.size, 88)
+        XCTAssertEqual(MemoryLayout<dg_event>.size, 96)
         "7c9e6679-7425-40de-944b-e07fc1f90ae7".withCString { p in
             var e = callEvent(structSize: oldSize, token: p)
             let ev = withUnsafePointer(to: &e) { decodeEvent($0) }

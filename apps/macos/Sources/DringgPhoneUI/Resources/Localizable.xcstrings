@@ -1871,6 +1871,387 @@
         }
       }
     }
+,
+    "Contacts" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contacts"
+          }
+        }
+      }
+    },
+    "Contacts could not be loaded" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de charger les contacts"
+          }
+        }
+      }
+    },
+    "Reload contacts to try again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechargez les contacts pour réessayer."
+          }
+        }
+      }
+    },
+    "No contacts yet" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun contact pour le moment"
+          }
+        }
+      }
+    },
+    "No matching contacts" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun contact correspondant"
+          }
+        }
+      }
+    },
+    "Add a contact or import a CSV file." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoutez un contact ou importez un fichier CSV."
+          }
+        }
+      }
+    },
+    "Try a different search." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essayez une autre recherche."
+          }
+        }
+      }
+    },
+    "Contact saved." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contact enregistré."
+          }
+        }
+      }
+    },
+    "Delete this contact?" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer ce contact ?"
+          }
+        }
+      }
+    },
+    "Delete contact" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer le contact"
+          }
+        }
+      }
+    },
+    "“%@” is removed from this Mac. This cannot be undone." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » sera supprimé de ce Mac. Cette action est irréversible."
+          }
+        }
+      }
+    },
+    "Working…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opération en cours…"
+          }
+        }
+      }
+    },
+    "New contact" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouveau contact"
+          }
+        }
+      }
+    },
+    "Import CSV…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importer un CSV…"
+          }
+        }
+      }
+    },
+    "Export CSV…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporter un CSV…"
+          }
+        }
+      }
+    },
+    "Reload contacts" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recharger les contacts"
+          }
+        }
+      }
+    },
+    "Contact actions" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actions du contact"
+          }
+        }
+      }
+    },
+    "Search contacts" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechercher des contacts"
+          }
+        }
+      }
+    },
+    "Clear search" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacer la recherche"
+          }
+        }
+      }
+    },
+    "Edit contact…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier le contact…"
+          }
+        }
+      }
+    },
+    "Availability is monitored for the first 64 matches. Narrow your search to check other contacts." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La disponibilité est suivie pour les 64 premiers résultats. Précisez votre recherche pour consulter celle des autres contacts."
+          }
+        }
+      }
+    },
+    "Availability depends on your provider and the contact’s privacy settings. Unknown means no status has been shared." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La disponibilité dépend de votre opérateur et des réglages de confidentialité du contact. Inconnu signifie qu’aucun statut n’a été partagé."
+          }
+        }
+      }
+    },
+    "Loading contacts…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chargement des contacts…"
+          }
+        }
+      }
+    },
+    "Contact deleted." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contact supprimé."
+          }
+        }
+      }
+    },
+    "Number or address copied." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numéro ou adresse copié."
+          }
+        }
+      }
+    },
+    "Import contacts" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importer des contacts"
+          }
+        }
+      }
+    },
+    "Imported: %lld. Duplicates skipped: %lld." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importés : %lld. Doublons ignorés : %lld."
+          }
+        }
+      }
+    },
+    "Export contacts" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporter des contacts"
+          }
+        }
+      }
+    },
+    "Contacts exported." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contacts exportés."
+          }
+        }
+      }
+    },
+    "Call %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appeler %@"
+          }
+        }
+      }
+    },
+    "Edit contact" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier le contact"
+          }
+        }
+      }
+    },
+    "Name and phone number or SIP address are required. Contacts stay on this Mac until you export them." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nom et le numéro de téléphone ou l’adresse SIP sont obligatoires. Les contacts restent sur ce Mac tant que vous ne les exportez pas."
+          }
+        }
+      }
+    },
+    "Name" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nom"
+          }
+        }
+      }
+    },
+    "Phone number or SIP address" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numéro de téléphone ou adresse SIP"
+          }
+        }
+      }
+    },
+    "Email (optional)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "E-mail (facultatif)"
+          }
+        }
+      }
+    },
+    "Notes (optional)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes (facultatives)"
+          }
+        }
+      }
+    },
+    "Choose an export file outside the app's contacts data file." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez un fichier d’exportation autre que le fichier de contacts de l’application."
+          }
+        }
+      }
+    },
+    "Place call failed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l’appel"
+          }
+        }
+      }
+    }
   },
   "version" : "1.0"
 }

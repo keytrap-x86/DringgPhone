@@ -33,6 +33,8 @@ object EnglishStrings : Strings {
         Action.DeleteSavedPassword -> "Delete saved password"
         Action.ReadSavedAccounts -> "Read saved accounts"
         Action.PlaceCall -> "Place call"
+        Action.SubscribePresence -> "Watch contact availability"
+        Action.UnsubscribePresence -> "Stop watching contact availability"
         Action.Answer -> "Answer"
         Action.HangUp -> "Hang up"
         Action.Hold -> "Hold"

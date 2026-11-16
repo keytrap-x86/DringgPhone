@@ -494,6 +494,21 @@ impl Engine {
         self.with(|h| check(unsafe { dg_account_remove(h, id.0) }))
     }
 
+    /// Observes SIP presence through the configured account (bounded by MAX_PRESENCE_SUBSCRIPTIONS).
+    /// Status arrives as Event::Presence; an initial Unknown event may arrive before this returns.
+    pub fn subscribe_presence(&self, account: AccountId, destination: &str) -> Result<PresenceId> {
+        let destination = cstring(destination, "destination")?;
+        let mut id: dg_presence_id = 0;
+        self.with(|h| check(unsafe { dg_presence_subscribe(h, account.0, destination.as_ptr(), &mut id) }))?;
+        Ok(PresenceId(id))
+    }
+
+    /// Stops monitoring. Ignore queued events for subscriptions your application has released.
+    /// Local retirement is immediate; the core retries failed native cleanup privately. Account removal also stops monitoring.
+    pub fn unsubscribe_presence(&self, subscription: PresenceId) -> Result<()> {
+        self.with(|h| check(unsafe { dg_presence_unsubscribe(h, subscription.0) }))
+    }
+
     /// Starts (`true`) or stops (`false`) registration. A new attempt also clears a
     /// 401/403/407 failure, which the core does not retry by itself.
     pub fn set_registered(&self, id: AccountId, registered: bool) -> Result<()> {

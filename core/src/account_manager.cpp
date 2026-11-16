@@ -1,4 +1,5 @@
 #include "account_manager.hpp"
+#include "presence_manager.hpp"
 
 #include "api.hpp"
 #include "error.hpp"
@@ -863,6 +864,9 @@ dg_status AccountManager::remove(dg_account_id id) {
     DG_ASSERT_ENGINE_THREAD();
     auto it = accounts_.find(id);
     if (it == accounts_.end()) return fail(DG_ERR_NOT_FOUND, "unknown account id " + std::to_string(id));
+    if (auto* presence = engine_.presence()) {
+        if (const auto status = presence->remove_account(id); status != DG_OK) return status;
+    }
     // dg_account_remove promises that calls on the account are ended (their
     // DG_CALL_ENDED events queued) before the account goes away.
     if (removal_handler_) removal_handler_(id);

@@ -10,15 +10,21 @@ struct RootView: View {
     let navigation: AppNavigation
     let audio: AudioDeviceModel
     let history: HistoryModel
+    let contacts: ContactsModel
+    let contactPresence: ContactPresenceModel
+    let contactsURL: URL
     let windows: WindowPresenter?
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.scenePhase) private var scenePhase
     @State private var dialModel: DialPadModel
 
-    init(store: AppStore, navigation: AppNavigation, audio: AudioDeviceModel, history: HistoryModel, windows: WindowPresenter?) {
+    init(store: AppStore, navigation: AppNavigation, audio: AudioDeviceModel, history: HistoryModel, dial: DialPadModel,
+         contacts: ContactsModel, contactPresence: ContactPresenceModel, contactsURL: URL, windows: WindowPresenter?) {
         self.store = store; self.navigation = navigation
         self.audio = audio; self.history = history; self.windows = windows
-        _dialModel = State(initialValue: DialPadModel(store: store))
+        self.contacts = contacts; self.contactPresence = contactPresence; self.contactsURL = contactsURL
+        _dialModel = State(initialValue: dial)
     }
 
     var body: some View {
@@ -37,6 +43,8 @@ struct RootView: View {
                 case .dial: DialView(store: store, model: dialModel, navigation: navigation)
                 case .calls: CallsView(store: store, audio: audio)
                 case .history: HistoryView(store: store, model: history)
+                case .contacts: ContactsView(store: store, model: contacts, presence: contactPresence,
+                                             dial: dialModel, navigation: navigation, storageURL: contactsURL)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -50,7 +58,8 @@ struct RootView: View {
         // Digits, * and # send DTMF to the focused call when no text field has focus (spec section 11).
         .focusable().focusEffectDisabled()
         .onKeyPress(characters: CharacterSet(charactersIn: "0123456789*#")) { press in
-            guard let call = store.dtmfTarget, !(navigation.tab == .dial && dialModel.padMode == .dial) else { return .ignored }
+            guard navigation.tab != .contacts, let call = store.dtmfTarget,
+                  !(navigation.tab == .dial && dialModel.padMode == .dial) else { return .ignored }
             Task { await store.sendDTMF(press.characters, for: call) }
             return .handled
         }
@@ -63,11 +72,14 @@ struct RootView: View {
         }
         .task { await store.start() }
         .onAppear {
+            contactPresence.setSuspended(scenePhase != .active)
             history.onCallPlaced = { navigation.tab = .calls }
             windows?.openMainWindow = { openWindow(id: "main") }
             SettingsModel.registeredOpenAction = { openSettings() }
             acknowledgeMissedCalls()
         }
+        .onChange(of: scenePhase) { _, phase in contactPresence.setSuspended(phase != .active) }
+        .onDisappear { contactPresence.setSuspended(true) }
         .onChange(of: navigation.tab) { _, _ in acknowledgeMissedCalls() }
         .onChange(of: store.state.missedCalls.count) { _, _ in acknowledgeMissedCalls() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

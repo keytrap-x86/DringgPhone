@@ -20,6 +20,8 @@ pub trait EngineClient: Send + Sync {
     fn remove_account(&self, id: AccountId) -> EngineResult<()>;
     fn set_registered(&self, id: AccountId, registered: bool) -> EngineResult<()>;
     fn make_call(&self, account: AccountId, destination: &str) -> EngineResult<CallId>;
+    fn subscribe_presence(&self, account: AccountId, destination: &str) -> EngineResult<PresenceId>;
+    fn unsubscribe_presence(&self, id: PresenceId) -> EngineResult<()>;
     fn answer(&self, call: CallId) -> EngineResult<()>;
     fn hang_up(&self, call: CallId) -> EngineResult<()>;
     fn set_hold(&self, call: CallId, hold: bool) -> EngineResult<()>;
@@ -65,6 +67,8 @@ impl EngineClient for NoEngine {
     fn remove_account(&self, _: AccountId) -> EngineResult<()> { Self::err() }
     fn set_registered(&self, _: AccountId, _: bool) -> EngineResult<()> { Self::err() }
     fn make_call(&self, _: AccountId, _: &str) -> EngineResult<CallId> { Self::err() }
+    fn subscribe_presence(&self, _: AccountId, _: &str) -> EngineResult<PresenceId> { Self::err() }
+    fn unsubscribe_presence(&self, _: PresenceId) -> EngineResult<()> { Self::err() }
     fn answer(&self, _: CallId) -> EngineResult<()> { Self::err() }
     fn hang_up(&self, _: CallId) -> EngineResult<()> { Self::err() }
     fn set_hold(&self, _: CallId, _: bool) -> EngineResult<()> { Self::err() }

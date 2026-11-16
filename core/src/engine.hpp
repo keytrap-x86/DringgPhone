@@ -35,6 +35,7 @@ class AccountManager;
 class AudioDevices;
 class CallManager;
 class Persistence;
+class PresenceManager;
 
 // Validated, owned copy of dg_engine_config.
 struct EngineConfig {
@@ -106,6 +107,7 @@ public:
     AccountManager& accounts();
     // Engine-thread only (asserted). nullptr before start / during shutdown.
     CallManager* calls();
+    PresenceManager* presence();
 
     // Engine-thread only (asserted). nullptr before start / during shutdown.
     AudioDevices* audio_devices();
@@ -235,6 +237,7 @@ private:
     std::unique_ptr<pj::Endpoint> endpoint_;
     std::unique_ptr<AccountManager> accounts_;
     std::unique_ptr<CallManager> calls_;  // destroyed before accounts_
+    std::unique_ptr<PresenceManager> presence_;  // buddies must die before their accounts
     std::unique_ptr<AudioDevices> audio_devices_;  // after libStart, before libDestroy (owns the sound worker)
     std::unique_ptr<Persistence> persistence_;     // opened first, closed last (after the calls ended)
     bool stop_requested_ = false;

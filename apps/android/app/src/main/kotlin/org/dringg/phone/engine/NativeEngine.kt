@@ -22,6 +22,8 @@ import org.dringg.app.core.domain.TlsStatus
 import org.dringg.app.core.domain.TransferState
 import org.dringg.app.core.domain.Transport
 import org.dringg.app.core.domain.Uuid
+import org.dringg.app.core.domain.PresenceId
+import org.dringg.app.core.domain.ContactAvailability
 import org.dringg.app.core.engine.EngineClient
 import org.dringg.app.core.engine.NoEngine
 import org.dringg.app.core.presentation.LogSeverity
@@ -75,6 +77,10 @@ class NativeEngine private constructor(
     }
 
     override fun removeAccount(id: AccountId) = mapped { engine.removeAccount(org.dringg.binding.AccountId(id.raw)) }
+    override fun subscribePresence(account: AccountId, destination: String): PresenceId = mapped {
+        PresenceId(engine.subscribePresence(org.dringg.binding.AccountId(account.raw), destination).raw)
+    }
+    override fun unsubscribePresence(id: PresenceId) = mapped { engine.unsubscribePresence(org.dringg.binding.PresenceId(id.raw)) }
     override fun setRegistered(id: AccountId, registered: Boolean) =
         mapped { engine.setRegistered(registered, org.dringg.binding.AccountId(id.raw)) }
     override fun makeCall(account: AccountId, destination: String): CallId =
@@ -288,6 +294,7 @@ class NativeEngine private constructor(
             )
             BEvent.HistoryChanged -> Event.HistoryChanged
             is BEvent.AudioStateChanged -> Event.AudioStateChanged(AudioState.fromRaw(e.state.raw), e.reason ?: "")
+            is BEvent.PresenceChanged -> Event.PresenceChanged(PresenceId(e.subscription.raw), AccountId(e.account.raw), ContactAvailability.fromRaw(e.state.raw), e.remoteUri, e.sipStatus, e.reason)
             is BEvent.Unknown -> Event.Unknown(e.type)
         }
     }
@@ -303,6 +310,8 @@ class EngineHolder : EngineClient {
     override fun addAccount(config: AccountConfiguration, password: String?) = target.addAccount(config, password)
     override fun removeAccount(id: AccountId) = target.removeAccount(id)
     override fun setRegistered(id: AccountId, registered: Boolean) = target.setRegistered(id, registered)
+    override fun subscribePresence(account: AccountId, destination: String) = target.subscribePresence(account, destination)
+    override fun unsubscribePresence(id: PresenceId) = target.unsubscribePresence(id)
     override fun makeCall(account: AccountId, destination: String) = target.makeCall(account, destination)
     override fun answer(call: CallId) = target.answer(call)
     override fun hangUp(call: CallId) = target.hangUp(call)

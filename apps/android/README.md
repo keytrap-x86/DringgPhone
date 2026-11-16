@@ -17,7 +17,7 @@ No DI framework, no analytics or telemetry of any kind, no third-party libraries
 - `security/SecretStorage.kt`: `AesGcmCipherBox` + `AndroidKeystoreKey` + `FileSecretStore` (see Credentials).
 - `platform/AndroidPlatform.kt`: SharedPreferences, clock, `AndroidNetworkMonitor` (default-network callback -> path snapshots, DNS servers for the core).
 - `platform/SystemCaBundle.kt`: export of the system CAs (`AndroidCAStore`, `system:` aliases) to the PEM bundle the core trusts (see TLS trust).
-- `ui/`: `AppViewModel`, `DringgApp` (scaffold, bottom navigation Keypad/Calls/History/Settings, incoming banner, microphone gate), `theme/` (tokens -> Material 3 colour scheme, typography, shapes; icons), `components/`, `screens/` (Keypad, Calls + transfer sheet, History, Settings + account form + Diagnostics).
+- `ui/`: `AppViewModel`, `DringgApp` (scaffold, bottom navigation Keypad/Calls/History/Contacts/Settings, incoming banner, microphone gate), `ContactsController` (contacts state and queued file operations), `theme/` (tokens -> Material 3 colour scheme, typography, shapes; icons), `components/`, `screens/` (Keypad, Calls + transfer sheet, History, Contacts, Settings + account form + Diagnostics).
 - `telecom/CallIntegration.kt`: the SEAM for core-telecom (not implemented; TODO list there).
 - `src/debug/.../demo/DemoSupport.kt`: the scripted demo engine; `src/release/...` a stub (release builds contain no demo).
 
@@ -61,6 +61,60 @@ Without `-Pdringg.native=true` and without `-Pdringg.demo=true` the app starts a
 library is not part of this build" (truthful; nothing is faked). Demo mode shows a "Demo mode" line on every screen; in
 it, domains containing `timeout` show the "No answer from the server" notice, `reject` a 403, destination `busy` a 486;
 Settings > Diagnostics has "Simulate incoming call".
+
+## Contacts (2026-11-16)
+
+The Contacts tab works without a SIP account or a running SIP engine. Add and edit a required name and number/SIP
+address, with optional email and multiline notes. Search matches all four fields; Copy puts the destination on the
+clipboard; Call places a call on the keypad's selected account (or the default registered account) and opens Calls
+when accepted. It uses the normal microphone prompt and engine/account/call-limit checks, preserves the keypad draft,
+and shows any failure while remaining in Contacts. Deleting a contact asks
+for confirmation. The editor, validation errors and import/export feedback are available in English and French.
+
+Each contact shows server-reported availability with a colored dot and an accessible English/French label:
+Available, Busy, Away, Offline or Unknown. The app subscribes through the keypad's selected registered SIP account,
+falling back to the first registered account. Unsupported/failed subscriptions stay Unknown; a successful local
+registration never implies that a contact is available. Offline requires a remote closed-presence notification.
+Availability is advisory and does not disable Call.
+
+While Contacts is in the foreground and the network is online, subscriptions cover the first 64 search matches.
+A hint explains the limit when there are more matches and suggests narrowing the search. Changing the search,
+contact destination or account reconciles the subscriptions; leaving Contacts, backgrounding the activity,
+disconnecting or losing registration removes them and clears stale status. Delayed events from removed
+subscriptions are ignored. Availability is transient and never enters contacts storage or exported CSV.
+
+Contacts are stored in the app-private `files/contacts.csv`, beside the call database but with their own versioned
+format and stable IDs. Debug and production packages have separate Android data directories. The model validates a
+complete change before saving, replaces the file atomically, and publishes changes only after the save succeeds.
+A corrupt or unreadable file blocks modifications until a successful reload; it is never silently replaced with an
+empty book. No contacts permission, address-book access, synchronization service, or new dependency is required.
+
+Import and Export use Android's document picker. Interchange is UTF-8 CSV with required `name,address` headers and
+optional `email,notes`; `phone`, `number`, `phone number`, `sip` and `sip address` are accepted aliases for `address`.
+Quoted commas, escaped quotes, multiline notes, CRLF and a UTF-8 BOM are supported. Telephone separators are
+normalized. An import validates all records before saving, skips existing destinations, and reports imported/skipped
+counts. SIP user names and parameters remain case-sensitive; scheme and host comparison is case-insensitive.
+Export includes the whole address book even while search filters the list. Limits: 5 MiB CSV, 10,000 contacts,
+256/1024/320/4096 UTF-8 bytes for name/address/email/notes. The same CSV format is used by desktop and iOS.
+
+Core tests cover CRUD/reload, failed reads/writes, malformed imports, duplicate rules, strict UTF-8, atomic file
+replacement and the shared `tests/fixtures/contacts` files. Controller tests cover filtered export, cancel and import
+feedback; ViewModel tests verify direct calling, account selection, microphone-gate deferral and unavailable/failed calls.
+Presence tests cover state mapping, the 64-contact limit, account/filter/network reconciliation, early and stale
+callbacks, rapid disconnect/reconnect invalidation, failed-subscription retry suppression, and calling a contact whose reported state is Offline. Native picker/device interaction
+and visual/TalkBack checks still require an Android device or emulator.
+
+Validation on Windows (2026-11-16): all 217 `:core-logic:test` tests and 22 `:dringg:testDebugUnitTest` tests pass,
+as do the 24 app tests in `org.dringg.phone.ui.*`, `org.dringg.phone.i18n.*` and `org.dringg.phone.engine.*`.
+The debug APK assembles, `:app:lintDebug` reports no issues, and the contacts Compose instrumentation test compiles.
+The modified JNI event and presence entry points pass an MSVC syntax check against the core and JDK headers; a
+JVM test verifies the native callback parameter signature. This host has no Android NDK/core shared library or
+connected device, so the APK is built without the native engine. Android native linking, instrumentation execution,
+TalkBack rendering and live SIP presence still require a device/emulator and a core rebuilt from the same revision.
+The complete app JVM
+suite exposes three existing Windows-host failures in untouched file-replacement code: two `FileSecretStoreTest`
+cases and `SystemCaBundleTest.writeKeepsSystemEntriesOnlySortedAndRewritesOnlyOnChange`. The contacts repository uses
+atomic NIO replacement; its initial-save, overwrite and reload test passes on this host.
 
 ## TLS trust (system certificate authorities)
 The core has no Android system trust store (`DG_TLS_TRUST_SYSTEM` returns `DG_ERR_INVALID_STATE` with TLS on Android), and

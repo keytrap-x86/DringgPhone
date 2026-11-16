@@ -75,13 +75,15 @@ void DG_CALL on_event(const dg_event* e, void* user_data) {
         const char* codec = DGJNI_EVENT_FIELD(e, codec, static_cast<const char*>(nullptr));
         const jint transfer = DGJNI_EVENT_FIELD(e, transfer_state, 0); // appended field: 0 for an older core
         const jint audio = DGJNI_EVENT_FIELD(e, audio_state, 0);       // appended field: 0 for an older core
+        const jint presence_id = DGJNI_EVENT_FIELD(e, presence_id, 0);
+        const jint presence_state = DGJNI_EVENT_FIELD(e, presence_state, 0);
 
         // Copied now: the pointers are valid only during this callback.
         jbyteArray j_uri = to_bytes(env, uri);
         jbyteArray j_reason = to_bytes(env, reason);
         jbyteArray j_codec = to_bytes(env, codec);
         env->CallVoidMethod(ctx->event_sink, ctx->on_event, type, account, call, reg, call_state, direction, media, sip,
-                            srtp, dtmf, j_uri, j_reason, j_codec, transfer, audio);
+                            srtp, dtmf, j_uri, j_reason, j_codec, transfer, audio, presence_id, presence_state);
         if (env->ExceptionCheck()) env->ExceptionClear();
         env->PopLocalFrame(nullptr);
     } catch (...) {
@@ -144,7 +146,7 @@ DGJNI_FN(nEngineCreate)(JNIEnv* env, jclass, jbyteArray user_agent, jint log_lev
 
         auto ctx = std::make_unique<EngineContext>();
         jclass event_class = env->GetObjectClass(event_sink);
-        ctx->on_event = env->GetMethodID(event_class, "onEvent", "(IIIIIIIIII[B[B[BII)V");
+        ctx->on_event = env->GetMethodID(event_class, "onEvent", "(IIIIIIIIII[B[B[BIIII)V");
         env->DeleteLocalRef(event_class);
         if (ctx->on_event == nullptr) {
             env->ExceptionClear();

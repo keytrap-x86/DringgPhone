@@ -14,6 +14,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// mutating method of the store synchronously (hand off to a queue instead).
 pub type Subscriber = Arc<dyn Fn(&AppState, &AppState) + Send + Sync>;
 
+/// Enqueues transient events for a model. Must not block or call back into Store. False removes a closed consumer.
+pub type EventSubscriber = Arc<dyn Fn(&Event) -> bool + Send + Sync>;
+
 pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
@@ -52,6 +55,7 @@ impl Meta {
 /// intents. No SIP logic. Passwords live only in the `SecretStore` and are passed through to the engine; they are never
 /// retained in the state.
 pub struct Store {
+    event_subs: Mutex<Vec<EventSubscriber>>,
     pub(super) cfg: StoreConfig,
     state: Mutex<AppState>,
     pub(super) meta: Mutex<Meta>,
@@ -64,6 +68,7 @@ pub struct Store {
 impl Store {
     pub fn new(cfg: StoreConfig) -> Store {
         Store {
+            event_subs: Mutex::new(Vec::new()),
             cfg,
             state: Mutex::new(AppState::new()),
             meta: Mutex::new(Meta {
@@ -90,6 +95,16 @@ impl Store {
     pub fn subscribe(&self, s: Subscriber) {
         lock(&self.subs).push(s);
     }
+    pub fn subscribe_events(&self, s: EventSubscriber) {
+        lock(&self.event_subs).push(s);
+    }
+
+    pub(crate) fn subscribe_presence(&self, account: AccountId, destination: &str) -> EngineResult<PresenceId> {
+        self.cfg.engine.subscribe_presence(account, destination)
+    }
+    pub(crate) fn unsubscribe_presence(&self, id: PresenceId) -> EngineResult<()> {
+        self.cfg.engine.unsubscribe_presence(id)
+    }
     pub fn clock(&self) -> &Arc<dyn Clock> {
         &self.cfg.clock
     }
@@ -104,6 +119,9 @@ impl Store {
             let mut g = lock(&self.state);
             let old = g.clone();
             let r = f(&mut g);
+            if old.engine != g.engine || old.network != g.network || old.dialable_profiles() != g.dialable_profiles() {
+                g.presence_revision = old.presence_revision.wrapping_add(1);
+            }
             (old, g.clone(), r)
         };
         if old != new {
@@ -119,6 +137,7 @@ impl Store {
     pub fn apply_event(&self, event: &Event) {
         let now = self.cfg.clock.now();
         self.update(|s| *s = reduce(s, event, now));
+        lock(&self.event_subs).retain(|subscriber| subscriber(event));
     }
 
     // ---- lifecycle ----

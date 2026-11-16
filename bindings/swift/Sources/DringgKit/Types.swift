@@ -166,6 +166,47 @@ public enum AudioSessionMode: Sendable, Hashable {
 public struct AccountID: Sendable, Hashable { public let rawValue: Int32; public init(rawValue: Int32) { self.rawValue = rawValue } }
 public struct CallID: Sendable, Hashable { public let rawValue: Int32; public init(rawValue: Int32) { self.rawValue = rawValue } }
 
+/// A SIP presence subscription. IDs are not reused during an engine's lifetime.
+public struct PresenceID: Sendable, Hashable { public let rawValue: Int32; public init(rawValue: Int32) { self.rawValue = rawValue } }
+
+/// Status reported by a remote SIP presence NOTIFY, never inferred from local registration.
+public enum PresenceState: Sendable, Hashable {
+    case unknown, available, busy, away, offline, unrecognized(Int32)
+    init(raw: Int32) {
+        switch raw {
+        case 0: self = .unknown
+        case 1: self = .available
+        case 2: self = .busy
+        case 3: self = .away
+        case 4: self = .offline
+        default: self = .unrecognized(raw)
+        }
+    }
+    public var rawValue: Int32 {
+        switch self {
+        case .unknown: 0
+        case .available: 1
+        case .busy: 2
+        case .away: 3
+        case .offline: 4
+        case .unrecognized(let value): value
+        }
+    }
+}
+
+public struct PresenceUpdate: Sendable, Hashable {
+    public let id: PresenceID
+    public let accountID: AccountID
+    public let remoteURI: String
+    public let state: PresenceState
+    public let sipStatus: Int32
+    public let reason: String
+    public init(id: PresenceID, accountID: AccountID, remoteURI: String, state: PresenceState, sipStatus: Int32 = 0, reason: String = "") {
+        self.id = id; self.accountID = accountID; self.remoteURI = remoteURI; self.state = state
+        self.sipStatus = sipStatus; self.reason = reason
+    }
+}
+
 /// Status codes of the C ABI (`dg_status`).
 public enum StatusCode: Sendable, Hashable {
     case invalidArgument, invalidState, notFound, alreadyExists, abiMismatch, sip, media, storage, limit, `internal`
@@ -304,6 +345,8 @@ public enum Event: Sendable {
     /// Call history rows were added or deleted (a call ended, delete/clear, retention pruning);
     /// re-read the pages you display.
     case historyChanged
+    /// Initial, remote NOTIFY, or terminal status for a presence subscription. Termination is `.unknown`.
+    case presence(PresenceUpdate)
     /// Event type from a newer core.
     case unknown(type: Int32)
 }

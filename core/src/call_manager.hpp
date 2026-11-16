@@ -94,6 +94,9 @@
 namespace dringg {
 
 class Engine;
+struct AccountRoute;
+// Shared account-aware URI completion for calling, transfers and presence. Engine thread only.
+dg_status complete_destination(const char* destination, const AccountRoute& route, std::string& uri);
 class SipCall;
 
 // Highest number of simultaneous core calls (dg_call_make -> DG_ERR_LIMIT,

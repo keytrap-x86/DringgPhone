@@ -66,6 +66,7 @@ class AppContainer(
     private val tlsTrust: (() -> Pair<TlsTrustSummary, String?>)? = null,
     val ids: IdGenerator = IdGenerator { randomUuid() },
     val callIntegration: CallIntegration = NoCallIntegration,
+    val contactsRepository: org.dringg.app.core.contacts.ContactsRepository = org.dringg.app.core.contacts.MemoryContactsRepository(),
 ) {
     val holder = EngineHolder()
     val store = Store(StoreConfig(holder, clock, secrets, prefs, identity))
@@ -278,6 +279,7 @@ class AppContainer(
                 network = network,
                 appVersion = version,
                 tlsTrust = if (demo) null else prepareTrust,
+                contactsRepository = org.dringg.app.core.contacts.FileContactsRepository(File(File(databasePath).absoluteFile.parentFile, "contacts.csv")),
             )
             return container
         }

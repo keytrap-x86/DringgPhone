@@ -33,6 +33,8 @@ object FrenchStrings : Strings {
         Action.DeleteSavedPassword -> "suppression du mot de passe enregistré"
         Action.ReadSavedAccounts -> "lecture des comptes enregistrés"
         Action.PlaceCall -> "appel"
+        Action.SubscribePresence -> "suivi de la disponibilité"
+        Action.UnsubscribePresence -> "arrêt du suivi de la disponibilité"
         Action.Answer -> "réponse"
         Action.HangUp -> "raccrochage"
         Action.Hold -> "mise en attente"

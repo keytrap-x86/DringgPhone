@@ -142,6 +142,8 @@ pub struct AppState {
     pub audio_devices_revision: u64,
     /// Bumped by `Event::HistoryChanged`; the history model re-reads the pages it shows when it changes.
     pub history_revision: u64,
+    /// Invalidation survives coalesced UI updates, including offline -> online within one frame.
+    pub presence_revision: u64,
 }
 
 impl Default for AppState {
@@ -160,6 +162,7 @@ impl Default for AppState {
             audio: AudioStatus::Idle,
             audio_devices_revision: 0,
             history_revision: 0,
+            presence_revision: 0,
         }
     }
 }

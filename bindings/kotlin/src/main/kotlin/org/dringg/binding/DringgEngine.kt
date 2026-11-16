@@ -258,6 +258,16 @@ class DringgEngine private constructor(
 
     // ---- calls --------------------------------------------------------------------------------------------------
 
+    /** Watches remote SIP presence using this account's authenticated SIP server/routes. Initial state is unknown. */
+    fun subscribePresence(account: AccountId, destination: String): PresenceId {
+        val out = IntArray(1)
+        val d = cString(destination, "destination")!!
+        checked { bridge.presenceSubscribe(it, account.raw, d, out) }
+        return PresenceId(out[0])
+    }
+
+    fun unsubscribePresence(id: PresenceId) = checked { bridge.presenceUnsubscribe(it, id.raw) }
+
     /**
      * Places a call; `destination` is a SIP URI or a bare number completed with the account's domain. `Limit` beyond
      * [MAX_CALLS]. Events for the new id may arrive before this returns.

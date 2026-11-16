@@ -13,6 +13,10 @@ import org.dringg.app.core.domain.Event
 import org.dringg.app.core.domain.RegistrationState
 import org.dringg.app.core.domain.StoredTransport
 import org.dringg.app.core.domain.Uuid
+import org.dringg.app.core.domain.PresenceId
+import org.dringg.app.core.domain.ContactAvailability
+import org.dringg.app.core.contacts.ContactDraft
+import org.dringg.app.core.platform.NetworkStatus
 import org.dringg.app.core.engine.FakeEngine
 import org.dringg.app.core.platform.InMemorySecretStore
 import org.dringg.app.core.platform.IdGenerator
@@ -28,6 +32,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
 
 /** The ViewModel over the real store, intent queue and FakeEngine (JVM; the queue runs on a background thread). */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -66,6 +73,182 @@ class AppViewModelTest {
         vm.saveForm()
         await("account saved") { container.store.state.profiles.size == 1 && vm.formUi.value == null }
         engine.emit(Event.Registration(AccountId(1), RegistrationState.Registered, 200, "OK"))
+    }
+
+    private fun addContact(): Uuid {
+        await { vm.contacts.state.value.loaded && !vm.contacts.state.value.busy }
+        vm.contacts.edit(null)
+        vm.contacts.change(ContactDraft("Alice", "600"))
+        vm.contacts.save()
+        await { vm.contacts.state.value.total == 1 && !vm.contacts.state.value.busy }
+        return vm.contacts.state.value.rows.single().id
+    }
+
+    @Test fun presenceCallbackBeforeSubscribeReturnsIsDeliveredAndNetworkLossClearsIt() {
+        addRegisteredAccount()
+        val id = addContact()
+        engine.presenceBeforeReturn = ContactAvailability.Available
+        vm.contacts.setPresenceActive(true)
+        await { vm.contacts.state.value.availability[id] == ContactAvailability.Available }
+        engine.presenceBeforeReturn = null
+        container.store.setNetwork(NetworkStatus.Offline)
+        assertTrue(vm.contacts.state.value.availability.isEmpty())
+        await { "unsubscribePresence:1" in engine.calls() }
+        engine.emit(Event.PresenceChanged(PresenceId(1), AccountId(1), ContactAvailability.Available, "sip:600@pbx.example", 200, ""))
+        container.store.setNetwork(NetworkStatus.Online)
+        await { vm.contacts.state.value.availability[id] == ContactAvailability.Unknown }
+        vm.contacts.setPresenceActive(false)
+        assertTrue(vm.contacts.state.value.availability.isEmpty())
+        await { "unsubscribePresence:2" in engine.calls() }
+    }
+
+    @Test fun searchAndAccountChangesReconcileSubscriptionsAndIgnoreOldEvents() {
+        addRegisteredAccount()
+        val id = addContact()
+        vm.contacts.setPresenceActive(true)
+        await { vm.contacts.state.value.availability[id] == ContactAvailability.Unknown }
+        engine.emit(Event.PresenceChanged(PresenceId(1), AccountId(1), ContactAvailability.Busy, "sip:600@pbx.example", 200, ""))
+        await { vm.contacts.state.value.availability[id] == ContactAvailability.Busy }
+        vm.contacts.search("missing")
+        await { vm.contacts.state.value.rows.isEmpty() && "unsubscribePresence:1" in engine.calls() }
+        assertTrue(vm.contacts.state.value.availability.isEmpty())
+        vm.contacts.search("")
+        await { vm.contacts.state.value.availability[id] == ContactAvailability.Unknown }
+        vm.startAddAccount()
+        vm.formChanged(vm.formUi.value!!.form.copy(username = "1004", domain = "pbx.example", password = "pw2"))
+        vm.saveForm()
+        await { container.store.state.profiles.size == 2 && vm.formUi.value == null }
+        engine.emit(Event.Registration(AccountId(2), RegistrationState.Registered, 200, "OK"))
+        vm.selectProfile(container.store.state.profiles.first { it.engineId == AccountId(2) }.id)
+        await { "subscribePresence:2:600" in engine.calls() && "unsubscribePresence:2" in engine.calls() }
+        engine.emit(Event.PresenceChanged(PresenceId(2), AccountId(1), ContactAvailability.Available, "sip:600@pbx.example", 200, ""))
+        engine.emit(Event.PresenceChanged(PresenceId(3), AccountId(2), ContactAvailability.Away, "sip:600@pbx.example", 200, ""))
+        await { vm.contacts.state.value.availability[id] == ContactAvailability.Away }
+        vm.contacts.close()
+        await { "unsubscribePresence:3" in engine.calls() }
+        assertTrue(vm.contacts.state.value.availability.isEmpty())
+    }
+
+    @Test fun offlinePresenceDoesNotBlockDirectCalling() {
+        addRegisteredAccount()
+        val id = addContact()
+        vm.contacts.setPresenceActive(true)
+        await { vm.contacts.state.value.availability[id] == ContactAvailability.Unknown }
+        engine.emit(Event.PresenceChanged(PresenceId(1), AccountId(1), ContactAvailability.Offline, "sip:600@pbx.example", 200, ""))
+        await { vm.contacts.state.value.availability[id] == ContactAvailability.Offline }
+        vm.callContact("600")
+        await { !vm.contactCalling.value && vm.tab.value == Tab.Calls }
+        assertTrue("makeCall:1:600" in engine.calls())
+        vm.contacts.close()
+    }
+
+    @Test fun registrationAndNetworkRecoveryBurstsRetireWatchersBeforeReconciliation() {
+        addRegisteredAccount()
+        val id = addContact()
+        vm.contacts.setPresenceActive(true)
+        await { vm.contacts.state.value.availability[id] == ContactAvailability.Unknown }
+        val recoveries = listOf<() -> Unit>(
+            {
+                engine.emit(Event.Registration(AccountId(1), RegistrationState.Failed, 503, "Unavailable"))
+                engine.emit(Event.Registration(AccountId(1), RegistrationState.Registered, 200, "OK"))
+            },
+            {
+                container.store.setNetwork(NetworkStatus.Offline)
+                container.store.setNetwork(NetworkStatus.Online)
+            },
+            {
+                vm.contacts.setPresenceActive(false)
+                vm.contacts.setPresenceActive(true)
+            },
+        )
+        recoveries.forEachIndexed { index, recover ->
+            val previous = index + 1
+            engine.emit(Event.PresenceChanged(PresenceId(previous), AccountId(1), ContactAvailability.Available, "sip:600@pbx.example", 200, ""))
+            await { vm.contacts.state.value.availability[id] == ContactAvailability.Available }
+            val entered = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            container.queue.submit { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            try {
+                // Both transitions complete while reconciliation is blocked; its latest state is already recovered.
+                recover()
+                assertTrue(vm.contacts.state.value.availability.isEmpty())
+            } finally { release.countDown() }
+            await { "unsubscribePresence:$previous" in engine.calls() && vm.contacts.state.value.availability[id] == ContactAvailability.Unknown }
+            engine.emit(Event.PresenceChanged(PresenceId(previous), AccountId(1), ContactAvailability.Available, "sip:600@pbx.example", 200, "delayed"))
+            runBlocking { container.queue.submit { }.await() }
+            assertEquals(ContactAvailability.Unknown, vm.contacts.state.value.availability[id])
+        }
+        vm.contacts.close()
+    }
+
+    @Test fun contactCallsDirectlyUsingSelectedAccountAndPreservesKeypadDraft() {
+        addRegisteredAccount()
+        vm.startAddAccount()
+        vm.formChanged(vm.formUi.value!!.form.copy(username = "1004", domain = "pbx.example", password = "pw2"))
+        vm.saveForm()
+        await { container.store.state.profiles.size == 2 && vm.formUi.value == null }
+        engine.emit(Event.Registration(AccountId(2), RegistrationState.Registered, 200, "OK"))
+        vm.selectProfile(container.store.state.profiles.first { it.engineId == AccountId(2) }.id)
+        vm.dialTextChanged("123")
+        vm.selectTab(Tab.Contacts)
+        vm.callContact("600")
+        await { !vm.contactCalling.value && vm.tab.value == Tab.Calls }
+        assertTrue("makeCall:2:600" in engine.calls())
+        assertEquals("123", vm.dialUi.value.text)
+    }
+
+    @Test fun contactCallWaitsForTheExistingMicrophoneGate() {
+        addRegisteredAccount()
+        vm.selectTab(Tab.Contacts)
+        var pending: (() -> Unit)? = null
+        val gate = MicrophoneGate({ false }, { pending = it })
+        gate.run { vm.callContact("600") }
+        assertTrue(pending != null)
+        assertFalse(engine.calls().any { it.startsWith("makeCall") })
+        assertEquals(Tab.Contacts, vm.tab.value)
+        // Existing app policy allows the user to continue without microphone access after the prompt.
+        vm.setMicrophoneGranted(false)
+        pending!!.invoke()
+        await { !vm.contactCalling.value && vm.tab.value == Tab.Calls }
+        assertTrue("makeCall:1:600" in engine.calls())
+        assertFalse(vm.microphoneGranted.value)
+    }
+
+    @Test fun contactCallCannotBypassUnavailableAccountsOrStoppedEngine() {
+        vm.selectTab(Tab.Contacts)
+        vm.callContact("600")
+        await { !vm.contactCalling.value && vm.inlineError.value != null }
+        assertEquals("Add an account first.", vm.inlineError.value!!.detail)
+        assertEquals(Tab.Contacts, vm.tab.value)
+        addRegisteredAccount()
+        engine.emit(Event.Registration(AccountId(1), RegistrationState.Unregistered, 0, ""))
+        vm.callContact("600")
+        await { !vm.contactCalling.value }
+        assertEquals("No account is registered.", vm.inlineError.value!!.detail)
+        container.store.shutdown()
+        vm.callContact("600")
+        await { !vm.contactCalling.value }
+        assertEquals(Tab.Contacts, vm.tab.value)
+        assertFalse(engine.calls().any { it.startsWith("makeCall") })
+        assertTrue(vm.inlineError.value != null)
+    }
+
+    @Test fun contactCallRespectsCallLimitAndReportsEngineFailure() {
+        addRegisteredAccount()
+        vm.selectTab(Tab.Contacts)
+        for (id in 20..23) engine.emit(Event.CallStateChanged(CallId(id), AccountId(1), CallState.Active, CallDirection.Outgoing, "sip:$id@pbx.example", 0, ""))
+        vm.callContact("600")
+        await { !vm.contactCalling.value && vm.inlineError.value != null }
+        assertEquals(Tab.Contacts, vm.tab.value)
+        assertFalse(engine.calls().any { it.startsWith("makeCall") })
+        assertTrue(vm.inlineError.value!!.detail.contains("4"))
+        for (id in 20..23) engine.emit(Event.CallStateChanged(CallId(id), AccountId(1), CallState.Ended, CallDirection.Outgoing, "sip:$id@pbx.example", 0, ""))
+        engine.failOp("makeCall", org.dringg.app.core.domain.EngineException.of(org.dringg.app.core.domain.ErrorKind.Sip, "dial failed"))
+        vm.callContact("600")
+        await { !vm.contactCalling.value }
+        assertEquals(Tab.Contacts, vm.tab.value)
+        assertTrue(vm.inlineError.value!!.detail.contains("dial failed"))
     }
 
     @Test

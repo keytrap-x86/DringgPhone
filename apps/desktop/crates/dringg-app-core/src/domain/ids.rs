@@ -8,6 +8,10 @@ pub struct AccountId(pub i32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CallId(pub i32);
 
+/// An ephemeral SIP presence subscription, never reused within an engine lifetime.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PresenceId(pub i32);
+
 /// A UUID (identity of a saved account; also the secret-store key). No randomness here: see `platform::IdGenerator`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Uuid(pub u128);

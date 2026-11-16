@@ -105,7 +105,7 @@ public func reduce(_ state: AppState, _ event: Event, now: Date) -> AppState {
         case .waitingForSession: s.audio = .waitingForSession
         case .none, .unknown: return state
         }
-    case .dtmf, .unknown:
+    case .dtmf, .presence, .unknown:
         return state
     }
     return s

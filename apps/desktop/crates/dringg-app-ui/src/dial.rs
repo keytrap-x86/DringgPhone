@@ -13,7 +13,7 @@ use crate::widgets::{self, caption, choice_group, probed, text, Choice, IconName
 use dringg_app_core::design::{color, space, typography};
 use dringg_app_core::i18n::{t, Msg};
 use dringg_app_core::tr;
-use dringg_app_core::domain::{PresentableError, Uuid};
+use dringg_app_core::domain::{CallId, PresentableError, Uuid};
 use dringg_app_core::intents::{DialPadModel, PadMode};
 use dringg_app_core::presentation::dial;
 use dringg_app_core::state::EngineStatus;
@@ -226,6 +226,32 @@ impl DialView {
                 }
             },
         );
+        cx.notify();
+    }
+
+    /// Calls a saved destination using the current account without replacing the user's keypad draft or sending tones.
+    /// Account selection and availability are resolved on the same queue as every other dial intent.
+    pub fn call_destination(
+        &mut self,
+        destination: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        done: impl FnOnce(Result<CallId, PresentableError>, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        if self.placing {
+            done(Err(PresentableError::new(PresentableError::failed_title(Msg::ActionPlaceCall), t(Msg::CallCalling))), window, cx);
+            return;
+        }
+        self.placing = true;
+        let dial = self.dial.clone();
+        intents::run_in(window, cx, move |store| {
+            let selected = dial.lock().unwrap_or_else(|p| p.into_inner()).selected_profile;
+            store.place_call(&destination, selected)
+        }, move |this, result, window, cx| {
+            this.placing = false;
+            done(result, window, cx);
+            cx.notify();
+        });
         cx.notify();
     }
 

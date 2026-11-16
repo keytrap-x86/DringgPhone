@@ -31,7 +31,7 @@ namespace {
     static_assert(sizeof(S) == offsetof(S, last) + sizeof(S::last), #S " ends with tail padding; " \
                                                                        "add an int32_t reservedN field (S8)")
 
-DG_NO_TAIL_PADDING(dg_event, push_token);        // PUSH-002 (was audio_state in version 1)
+DG_NO_TAIL_PADDING(dg_event, presence_state);
 DG_NO_TAIL_PADDING(dg_engine_config, reserved0);  // CORE-039 (was db_path in version 1)
 DG_NO_TAIL_PADDING(dg_account_config, push_prid);  // PUSH-002 (was uuid in version 1)
 DG_NO_TAIL_PADDING(dg_call_stats, rtt_usec);
@@ -116,7 +116,11 @@ DG_SIZE(dg_engine_config, 120);
 static_assert(offsetof(dg_event, push_token) >= kV1EventSize,
               "an appended field must start at or after the previous sizeof (S8)");
 DG_FIELD(dg_event, push_token, 80);
-DG_SIZE(dg_event, 88);
+constexpr std::size_t kPushEventSize = 88;
+static_assert(offsetof(dg_event, presence_id) >= kPushEventSize);
+DG_FIELD(dg_event, presence_id, 88);
+DG_FIELD(dg_event, presence_state, 92);
+DG_SIZE(dg_event, 96);
 // dg_account_config: push_provider, push_param, push_prid appended at the version 1 sizeof.
 static_assert(offsetof(dg_account_config, push_provider) >= kV1AccountConfigSize,
               "an appended field must start at or after the previous sizeof (S8)");
@@ -194,7 +198,7 @@ DG_SIZE(dg_history_entry, 904);
 // listed for an event and all padding are zero (event_dispatcher.cpp), so a
 // future field read by newer code from an older core's event can only be 0.
 TEST_CASE("abi layout: the version 1 baseline compiles (static_asserts in this file)") {
-    CHECK(sizeof(dg_event) == offsetof(dg_event, push_token) + sizeof(const char*));
+    CHECK(sizeof(dg_event) == offsetof(dg_event, presence_state) + sizeof(int32_t));
     CHECK(sizeof(dg_account_config) == offsetof(dg_account_config, push_prid) + sizeof(const char*));
 }
 

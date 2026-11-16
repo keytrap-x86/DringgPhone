@@ -28,6 +28,8 @@ public final class IOSEngineClient: EngineClient, IOSEngineExtras {
     public func removeAccount(_ id: AccountID) throws { try engine.removeAccount(id) }
     public func setRegistered(_ registered: Bool, for id: AccountID) throws { try engine.setRegistered(registered, for: id) }
     public func makeCall(account: AccountID, to destination: String) throws -> CallID { try engine.makeCall(account: account, to: destination) }
+    public func subscribePresence(account: AccountID, to destination: String) throws -> PresenceID { try engine.subscribePresence(account: account, to: destination) }
+    public func unsubscribePresence(_ id: PresenceID) throws { try engine.unsubscribePresence(id) }
     public func answer(_ call: CallID) throws { try engine.answer(call) }
     public func hangUp(_ call: CallID) throws { try engine.hangUp(call) }
     public func setHold(_ hold: Bool, for call: CallID) throws { try engine.setHold(hold, for: call) }

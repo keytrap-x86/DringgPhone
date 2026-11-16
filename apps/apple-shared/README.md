@@ -34,6 +34,14 @@ target's sources and fails on a violation; `DringgAppleServices` is checked for 
 `DringgAppleServices/`: `KeychainSecretStore`, `SystemNotificationCenter` + `makeDefaultNotificationCenter()`,
 `SystemMicrophonePermission`, `SystemPathSource` (`NWPathMonitor`) and the `NWPath` initialiser of `NetworkPathSnapshot`.
 
+`Contacts/ContactsModel.swift` supplies the local address-book model and UTF-8 CSV interchange used by iOS. The model
+requires a successful load before mutation and changes its visible snapshot only after the repository saves. The
+`ContactsRepository` protocol is asynchronous; `DringgAppleServices.FileContactsRepository` is an actor with bounded reads
+and atomic replacement, separate from UI execution. The versioned private CSV keeps stable UUIDs; exported CSV omits
+internal IDs and matches desktop/Android (`name,address,email,notes`). `ContactsTests` shares the portable fixture with
+those platforms; `FileContactsRepositoryTests` covers reopening and corrupt-file preservation. These additions were
+statically reviewed on Windows; their Swift build and test run still require macOS/Xcode.
+
 Not here, platform specific: SwiftUI/AppKit views, AppDelegate, status item, window handling, `NSApp` appearance, the CoreAudio HAL
 hot-plug monitor, `NSWorkspace` wake source, `UNUserNotificationCenterDelegate` (uses `NSApp.isActive`). The iOS app supplies UIKit
 equivalents (for example a `UIApplication` lifecycle based wake/foreground source, `AVAudioSession` route monitoring, CallKit).

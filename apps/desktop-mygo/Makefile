@@ -4,7 +4,7 @@ ENV := ./scripts/env.sh
 # make test / check must not pass by skipping: a missing core library is a failure.
 REQ := env DRINGG_REQUIRE_CORE=1
 
-.PHONY: build vet test test-short test-cgo test-race check check-core core tidy cross modcheck
+.PHONY: build vet test test-short test-cgo test-race check check-core core tidy cross modcheck generate check-no-web
 build: ; $(ENV) go build ./...
 vet:   ; $(ENV) go vet ./...
 # CGO_ENABLED=0 is the real target (Windows builds without a C toolchain); the engine create/destroy cycle
@@ -14,6 +14,10 @@ test-short: ; $(ENV) $(REQ) CGO_ENABLED=0 go test -short -count=1 -timeout 20m .
 test-cgo:  ; $(ENV) $(REQ) CGO_ENABLED=1 go test -count=1 -timeout 20m ./...
 test-race: ; $(ENV) $(REQ) CGO_ENABLED=1 go test -race -count=1 -timeout 20m ./...
 core:  ; ./scripts/build-core.sh
+# Regenerates internal/tokens/tokens_gen.go from design/ (a test fails when it is stale).
+generate: ; $(ENV) go generate ./...
+# No webview, Wails, JS or CSS in the app (go list -deps on the four targets, file scan, Go sources).
+check-no-web: ; ./scripts/check-no-web.sh
 # The library is never built silently: check tells you to run `make core`.
 check-core:
 	@$(ENV) sh -c 'if [ ! -f "$$DRINGG_CORE_LIB" ]; then echo "make check: core library not found at $$DRINGG_CORE_LIB" >&2; echo "run: make core   (builds libdringg from the repository core), or set DRINGG_CORE_LIB" >&2; exit 1; fi; echo "core library: $$DRINGG_CORE_LIB"'
@@ -36,4 +40,4 @@ cross:
 	    $(ENV) env GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go test -c -o .local/cross-test.bin $$p; \
 	  done; \
 	done
-check: check-core build vet modcheck test cross
+check: check-core build vet modcheck check-no-web test cross

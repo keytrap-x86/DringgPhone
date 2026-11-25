@@ -1,0 +1,259 @@
+package kit
+
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"dringgphone/desktop/internal/theme"
+	"dringgphone/desktop/internal/tokens"
+)
+
+// ButtonVariant is the look of a Button (ui-spec 4.1, button.svelte:10-17).
+type ButtonVariant uint8
+
+const (
+	VariantDefault     ButtonVariant = iota // cobalt fill (white in dark)
+	VariantDestructive                      // #c52c43 fill
+	VariantOutline                          // surface fill, 1 DIP border
+	VariantSecondary                        // muted fill
+	VariantGhost                            // transparent until hovered
+	VariantLink                             // accent text, underline on hover
+)
+
+// ButtonSize is the box of a Button (button.svelte:20-25).
+type ButtonSize uint8
+
+const (
+	SizeDefault ButtonSize = iota // 36 high, 16 padding
+	SizeSm                        // 32 high, 12 padding, gap 6
+	SizeLg                        // 40 high, 24 padding
+	SizeIcon                      // 36x36
+	SizeIconSm                    // 32x32
+	SizeIconLg                    // 40x40
+)
+
+// ButtonProps describes one Button. The zero value (plus a Label) is the
+// default variant at the default size.
+type ButtonProps struct {
+	// Label is the visible text. For an icon-only button leave it empty and set AccessLabel.
+	Label string
+	// AccessLabel names the button for screen readers; defaults to Label.
+	AccessLabel string
+	Variant     ButtonVariant
+	Size        ButtonSize
+	// Icon is drawn before the text, TrailingIcon after it, both 16 DIPs by
+	// default (the "size-4" svg rule). With an icon the horizontal padding
+	// is the "has-[>svg]" one.
+	Icon, TrailingIcon *ui.SVG
+	IconSize           float32
+	// Busy shows a spinner (still under reduced motion): in the place of the
+	// leading Icon when there is one (or no trailing icon), else in the place
+	// of the trailing icon.
+	Busy bool
+	// SpinIcon turns the leading Icon while true (motion-safe:animate-spin of
+	// the rotate icon of "Vérifier à nouveau"); it stays still under reduced
+	// motion. Unlike Busy it keeps the icon.
+	SpinIcon bool
+	Disabled bool
+	// Pressed, when set, makes the button a toggle button that reports aria-pressed
+	// (the Pause / Suivre button of the log console); nil is a plain button.
+	Pressed *bool
+	// Key gives a stable identity when several buttons sit in the same place
+	// of the tree (a loop, a list row).
+	Key any
+
+	// Overrides for screens whose CSS overrides the component (home.css,
+	// support.css, library row). Zero keeps the size's value.
+	Height, MinWidth, PaddingX, Gap float32
+	Text                            *tokens.TextStyle
+	// SupportOutline adds the 2 DIP accent outline at offset 3 that
+	// .support-theme puts on buttons on top of the ring (ui-spec 1.9 item 380).
+	SupportOutline bool
+}
+
+type buttonBox struct {
+	height, width, padX, padXIcon, gap float32
+}
+
+// boxes per size (ui-spec 4.1). width 0 means "fit the content".
+var boxes = [...]buttonBox{
+	SizeDefault: {height: 36, padX: 16, padXIcon: 12, gap: 8},
+	SizeSm:      {height: 32, padX: 12, padXIcon: 10, gap: 6},
+	SizeLg:      {height: 40, padX: 24, padXIcon: 16, gap: 8},
+	SizeIcon:    {height: 36, width: 36, gap: 8},
+	SizeIconSm:  {height: 32, width: 32, gap: 8},
+	SizeIconLg:  {height: 40, width: 40, gap: 8},
+}
+
+// Look is the colors a button shows in one state. Exported for tests of
+// screens that want to assert what a variant draws.
+type Look struct {
+	Background  ui.Color // transparent when none
+	Foreground  ui.Color
+	Border      ui.Color // used when BorderWidth > 0
+	BorderWidth float32
+	Shadow      bool // shadow-xs under the box
+	Underline   bool
+	Ring        ui.Color // color of the focus ring
+}
+
+// ButtonLook returns what a variant draws in a state. It is a pure function of
+// the theme and the state, so it can be tested without a window. Hover
+// replaces the fill with the variant's own hover fill; focus changes the border
+// to the ring color (focus-visible:border-ring).
+func ButtonLook(env theme.Env, v ButtonVariant, s State) Look {
+	p := env.P
+	l := Look{Shadow: true, Ring: ringColor(env), Foreground: p.Text, Background: ui.Transparent}
+	hover := s.Hovered && !s.Disabled
+	switch v {
+	case VariantDefault:
+		l.Background, l.Foreground = p.Accent, p.OnAccent
+		if hover {
+			l.Background = p.Accent.Alpha(0.9)
+		}
+	case VariantDestructive:
+		l.Background, l.Foreground = p.DangerSolid, p.OnDanger
+		ringAlpha := float32(0.2)
+		if env.Dark {
+			l.Background = p.DangerSolid.Alpha(0.6)
+			ringAlpha = 0.4
+		}
+		if hover {
+			l.Background = p.DangerSolid.Alpha(0.9)
+		}
+		l.Ring = p.DangerSolid.Alpha(ringAlpha)
+	case VariantOutline:
+		l.BorderWidth = tokens.BorderWidth
+		l.Background, l.Border = p.Surface, p.Border
+		if env.Dark {
+			l.Background, l.Border = p.BorderStrong.Alpha(0.3), p.BorderStrong
+		}
+		if hover {
+			l.Background, l.Foreground = p.AccentSoft, p.Accent
+			if env.Dark {
+				l.Background = p.BorderStrong.Alpha(0.5)
+			}
+		}
+	case VariantSecondary:
+		l.Background, l.Foreground = p.SurfaceMuted, p.TextSecondary
+		if hover {
+			l.Background = p.SurfaceMuted.Alpha(0.8)
+		}
+	case VariantGhost:
+		l.Shadow = false
+		if hover {
+			l.Background, l.Foreground = p.AccentSoft, p.Accent
+			if env.Dark {
+				l.Background = p.AccentSoft.Alpha(0.5)
+			}
+		}
+	case VariantLink:
+		l.Shadow = false
+		l.Foreground = p.Accent
+		l.Underline = hover
+	}
+	if s.Focus && !s.Disabled {
+		l.Border = p.Accent // focus-visible:border-ring
+	}
+	return l
+}
+
+// Button draws a shadcn-style button. Read the result with Clicked():
+//
+//	if kit.Button(c, kit.ButtonProps{Label: tr("Se connecter")}).Clicked() { ... }
+//
+// A disabled button reports no clicks, takes no focus and shows at half
+// opacity. It presses to a scale of 0.985 unless the system asks for less
+// motion.
+func Button(c *ui.Context, p ButtonProps) ui.Element {
+	env := theme.Of(c)
+	cc := c
+	if p.Key != nil {
+		cc = c.Key(p.Key)
+	}
+	e := ui.ButtonBase(cc)
+	st := stateOf(e, p.Disabled)
+	look := ButtonLook(env, p.Variant, st)
+	box := boxes[p.Size]
+	if p.Height > 0 {
+		box.height = p.Height
+	}
+	if p.Gap > 0 {
+		box.gap = p.Gap
+	}
+	hasIcon := p.Icon != nil || p.TrailingIcon != nil || p.Busy
+	padX := box.padX
+	if hasIcon {
+		padX = box.padXIcon
+	}
+	if p.PaddingX > 0 {
+		padX = p.PaddingX
+	}
+	style := tokens.ButtonText
+	if p.Text != nil {
+		style = *p.Text
+	}
+
+	name := p.AccessLabel
+	if name == "" {
+		name = p.Label
+	}
+	e = e.Label(name).Radius(tokens.Radius).Gap(box.gap).Height(box.height).Padding(0, padX).Shrink(0).
+		FocusRing(false).Disabled(p.Disabled)
+	if p.Pressed != nil {
+		e = e.Role(ui.RoleToggleButton).Checked(*p.Pressed)
+	}
+	if box.width > 0 {
+		e = e.Width(box.width).Padding(0)
+	}
+	if p.MinWidth > 0 {
+		e = e.MinWidth(p.MinWidth)
+	}
+	if !p.Disabled {
+		e = e.Cursor(ui.CursorPointer)
+	}
+
+	bg := fade(e, env, "bg", look.Background)
+	fg := fade(e, env, "fg", look.Foreground)
+	e = e.Background(bg).TextColor(fg)
+	if look.BorderWidth > 0 {
+		e = e.Border(look.BorderWidth, fade(e, env, "border", look.Border))
+	}
+	if look.Shadow {
+		e = e.Shadow(tokens.ShadowXS.X, tokens.ShadowXS.Y, tokens.ShadowXS.Blur, tokens.ShadowXS.Spread, tokens.ShadowXS.Resolve(env.P))
+	}
+	e = focusRing(e, st.Focus, look.Ring)
+	if p.SupportOutline && st.Focus {
+		e = supportOutline(e, env, tokens.OutlineOffsetSupport)
+	}
+	if s := pressScale(e, env, st.Pressed); s != 1 {
+		e = e.Scale(s, s)
+	}
+
+	return e.Children(func() {
+		iconSize := p.IconSize
+		if iconSize == 0 {
+			iconSize = 16
+		}
+		if p.Busy && (p.Icon != nil || p.TrailingIcon == nil) {
+			Spinner(c, iconSize)
+		} else if p.Icon != nil {
+			ic := ui.Icon(c, p.Icon).FontSize(iconSize).Shrink(0)
+			if p.SpinIcon && !env.ReduceMotion {
+				ic.Rotate(ic.Loop("spin", time.Second, ui.Linear) * 360)
+			}
+		}
+		if p.Label != "" {
+			t := Text(c, p.Label, style).SingleLine().Shrink(0)
+			if look.Underline {
+				t = t.Underline().UnderlineOffset(4)
+			}
+		}
+		if p.Busy && p.Icon == nil && p.TrailingIcon != nil {
+			Spinner(c, iconSize)
+		} else if p.TrailingIcon != nil {
+			ui.Icon(c, p.TrailingIcon).FontSize(iconSize).Shrink(0)
+		}
+	})
+}

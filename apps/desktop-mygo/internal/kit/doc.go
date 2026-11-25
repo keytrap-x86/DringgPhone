@@ -1,0 +1,37 @@
+// Package kit is the component library of the native app: the shadcn-style
+// controls rebuilt on MyGo's ui primitives, from the shared tokens. Every
+// component of every window comes from here. Reference component: Button
+// (button.go, button_test.go); copy its shape.
+//
+// Conventions every component follows (details and tests: docs/conventions.md):
+//
+//  1. Signature. func Name(c *ui.Context, p NameProps) ui.Element. Props are a
+//     struct with a zero value that means "the default look". The returned
+//     element is the control: the caller reads .Clicked() / .Changed() on it.
+//     A component never owns application state; the caller passes pointers
+//     or booleans and handles the events.
+//  2. Theme. The first line is env := theme.Of(c). Colors, radius, durations
+//     and type come from env.P (a *tokens.Palette) and package tokens, never
+//     from literals and never from c.Theme(). No app-local palette.
+//  3. State is drawn from the element itself, in this order: disabled,
+//     pressed, hovered, focus-visible. A pure function look(env, props,
+//     state) returns every color so it can be tested without a window.
+//  4. Focus. MyGo's own ring is switched off (FocusRing(false)) and the
+//     shadcn ring is drawn with focusRing: border and a 3 DIP ring of the
+//     accent at 50 % (ui-spec 1.9). App-level controls that the spec gives a
+//     2 DIP accent outline keep MyGo's ring and set FocusRingOffset and
+//     FocusRingColor instead. Keyboard focus only: FocusVisible(), never Focused().
+//  5. Motion. Transitions use tokens (MotionFast, Ease) through fade and
+//     pressScale, which honour env.ReduceMotion: under reduced motion colors
+//     jump to their target and scales stay 1. MyGo keeps animating colors under
+//     ReduceMotion by itself, so never call AnimateColor directly.
+//  6. Disabled. Element.Disabled(true) (MyGo dims to 50 %, the shadcn value).
+//     Bars and tool buttons use DimDisabled(false) and tokens.DisabledOpacityBar.
+//  7. Text goes through typography.go (Text, Style) so family, weight, size,
+//     line height and letter spacing come from tokens.TextStyle.
+//  8. Strings are passed in already translated; a component never imports i18n.
+//  9. Accessibility. Icon-only controls need Label (AccessLabel) and a
+//     Tooltip where the original had a title attribute.
+//  10. Tests use package kittest: render both themes, hover, press, focus by
+//     Tab, disabled, reduced motion; assert colors with pixels or look().
+package kit

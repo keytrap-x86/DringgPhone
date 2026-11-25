@@ -1,7 +1,8 @@
 // Package async holds the one pattern the views use to publish results from another thread
 // or goroutine: hand a function to the window (mygo.Window.Update runs it on the UI thread
 // and redraws) and drop it if the target is gone. It mirrors the pattern of the sibling
-// project's internal/async (Dringg apps/desktop-native), reduced to what the core bridge needs.
+// project's internal/async (Dringg apps/desktop-native), reduced to what the core bridge needs. latest.go adds the Latest/Run
+// generation pattern for "newest result wins" work.
 package async
 
 import "sync/atomic"

@@ -1,0 +1,6 @@
+# dringg-preferences 1
+
+# a comment
+noequals
+k=v
+z=last

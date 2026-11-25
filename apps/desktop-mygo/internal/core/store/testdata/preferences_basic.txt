@@ -1,0 +1,6 @@
+# dringg-preferences 1
+org.dringg.phone.desktop.pref.appearance=dark
+org.dringg.phone.desktop.pref.audioInput=coreaudioMacBook Microphone
+org.dringg.phone.desktop.pref.hasPassword.00000000-0000-0000-0000-000000000001=true
+org.dringg.phone.desktop.pref.hasPassword.0f8fad5b-d9cb-469f-a165-70867728950e=true
+org.dringg.phone.desktop.pref.hostedProfileIDs=["00000000-0000-0000-0000-000000000001","0f8fad5b-d9cb-469f-a165-70867728950e"]

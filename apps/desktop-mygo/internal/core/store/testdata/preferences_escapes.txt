@@ -1,0 +1,6 @@
+# dringg-preferences 1
+back\\slash=C:\\dir\\file
+empty=
+multi\nline=l1\nl2\r\nl3
+unicode.é=日本語 ✓ ünï
+weird\ekey=a\eb\\c\nd\re

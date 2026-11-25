@@ -64,6 +64,12 @@ var colorFields = []struct{ css, field string }{
 	{"--ui-toggle-track", "ToggleTrack"}, {"--ui-toggle-thumb", "ToggleThumb"},
 	{"--ui-scrollbar-track", "ScrollbarTrack"}, {"--ui-scrollbar-thumb", "ScrollbarThumb"},
 	{"--ui-scrollbar-thumb-hover", "ScrollbarThumbHover"}, {"--ui-scrollbar-thumb-active", "ScrollbarThumbActive"},
+	// DringgPhone call tokens (docs/ui-spec.md 9).
+	{"--ui-success-solid", "SuccessSolid"}, {"--ui-on-success", "OnSuccess"},
+	{"--ui-call-live", "CallLive"}, {"--ui-call-live-soft", "CallLiveSoft"}, {"--ui-call-live-border", "CallLiveBorder"},
+	{"--ui-call-held", "CallHeld"}, {"--ui-call-held-soft", "CallHeldSoft"}, {"--ui-call-held-border", "CallHeldBorder"},
+	{"--ui-call-ringing", "CallRinging"}, {"--ui-call-ringing-soft", "CallRingingSoft"}, {"--ui-call-ringing-border", "CallRingingBorder"},
+	{"--ui-call-ended", "CallEnded"}, {"--ui-call-ended-soft", "CallEndedSoft"}, {"--ui-call-ended-border", "CallEndedBorder"},
 }
 
 // constantColors are the theme-independent colors of theme.css (the macOS

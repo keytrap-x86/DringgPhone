@@ -58,6 +58,21 @@
   --ui-scrollbar-thumb: #d6d3d1;
   --ui-scrollbar-thumb-hover: #a6a09b;
   --ui-scrollbar-thumb-active: #79716b;
+  /* DringgPhone call tokens (docs/ui-spec.md 9). Not in the Dringg original: the block ends at the next rule. */
+  --ui-success-solid: #236e4e;
+  --ui-on-success: #ffffff;
+  --ui-call-live: var(--ui-success);
+  --ui-call-live-soft: var(--ui-success-soft);
+  --ui-call-live-border: var(--ui-success-border);
+  --ui-call-held: var(--ui-warning);
+  --ui-call-held-soft: var(--ui-warning-soft);
+  --ui-call-held-border: var(--ui-warning-border);
+  --ui-call-ringing: var(--ui-accent);
+  --ui-call-ringing-soft: #eef3ff;
+  --ui-call-ringing-border: #7491d6;
+  --ui-call-ended: var(--ui-text-muted);
+  --ui-call-ended-soft: var(--ui-surface-muted);
+  --ui-call-ended-border: var(--ui-border);
 }
 
 :root[data-theme="dark"] {
@@ -102,6 +117,21 @@
   --ui-scrollbar-thumb: #737373;
   --ui-scrollbar-thumb-hover: #8a8a8a;
   --ui-scrollbar-thumb-active: #a3a3a3;
+  /* DringgPhone call tokens (docs/ui-spec.md 9). */
+  --ui-success-solid: #8dd7ae;
+  --ui-on-success: #0f2a1c;
+  --ui-call-live: var(--ui-success);
+  --ui-call-live-soft: var(--ui-success-soft);
+  --ui-call-live-border: var(--ui-success-border);
+  --ui-call-held: var(--ui-warning);
+  --ui-call-held-soft: var(--ui-warning-soft);
+  --ui-call-held-border: var(--ui-warning-border);
+  --ui-call-ringing: var(--ui-info);
+  --ui-call-ringing-soft: #1e2a44;
+  --ui-call-ringing-border: #4a6aa8;
+  --ui-call-ended: var(--ui-text-muted);
+  --ui-call-ended-soft: var(--ui-surface-muted);
+  --ui-call-ended-border: var(--ui-border);
 }
 
 /* Root aliases also reach dialogs and menus mounted outside the app shell.

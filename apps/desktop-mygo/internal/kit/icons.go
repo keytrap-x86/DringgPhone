@@ -65,6 +65,35 @@ var (
 	IconCheck          = lucideIcon("check")
 	IconX              = lucideIcon("x")
 	IconActivity       = lucideIcon("activity")
+
+	// Softphone icons (docs/ui-spec.md 8.1). Lucide 1.x renamed history to
+	// rotate-ccw-clock; circle-help (IconCircleHelp) and trash-2 (IconTrash2)
+	// already exist above under their current file names.
+	IconPhone          = lucideIcon("phone")
+	IconPhoneCall      = lucideIcon("phone-call")
+	IconPhoneIncoming  = lucideIcon("phone-incoming")
+	IconPhoneOutgoing  = lucideIcon("phone-outgoing")
+	IconPhoneMissed    = lucideIcon("phone-missed")
+	IconPhoneOff       = lucideIcon("phone-off")
+	IconPhoneForwarded = lucideIcon("phone-forwarded")
+	IconMic            = lucideIcon("mic")
+	IconMicOff         = lucideIcon("mic-off")
+	IconVolume2        = lucideIcon("volume-2")
+	IconVolumeX        = lucideIcon("volume-x")
+	IconDelete         = lucideIcon("delete") // backspace
+	IconHash           = lucideIcon("hash")
+	IconGrid3x3        = lucideIcon("grid-3x3") // the keypad
+	IconHistory        = lucideIcon("rotate-ccw-clock")
+	IconClock          = lucideIcon("clock")
+	IconUsers          = lucideIcon("users")
+	IconUser           = lucideIcon("user")
+	IconUserPlus       = lucideIcon("user-plus")
+	IconArrowRightLeft = lucideIcon("arrow-right-left") // transfer
+	IconLock           = lucideIcon("lock")
+	IconUpload         = lucideIcon("upload")
+	IconWifiOff        = lucideIcon("wifi-off")
+	IconEllipsis       = lucideIcon("ellipsis")
+	IconLaptop         = lucideIcon("laptop")
 )
 
 // lucideIcon parses the Lucide icon called name (a key of lucideShapes). It

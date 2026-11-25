@@ -49,6 +49,20 @@ type Palette struct {
 	ScrollbarThumb       ui.Color // --ui-scrollbar-thumb
 	ScrollbarThumbHover  ui.Color // --ui-scrollbar-thumb-hover
 	ScrollbarThumbActive ui.Color // --ui-scrollbar-thumb-active
+	SuccessSolid         ui.Color // --ui-success-solid
+	OnSuccess            ui.Color // --ui-on-success
+	CallLive             ui.Color // --ui-call-live
+	CallLiveSoft         ui.Color // --ui-call-live-soft
+	CallLiveBorder       ui.Color // --ui-call-live-border
+	CallHeld             ui.Color // --ui-call-held
+	CallHeldSoft         ui.Color // --ui-call-held-soft
+	CallHeldBorder       ui.Color // --ui-call-held-border
+	CallRinging          ui.Color // --ui-call-ringing
+	CallRingingSoft      ui.Color // --ui-call-ringing-soft
+	CallRingingBorder    ui.Color // --ui-call-ringing-border
+	CallEnded            ui.Color // --ui-call-ended
+	CallEndedSoft        ui.Color // --ui-call-ended-soft
+	CallEndedBorder      ui.Color // --ui-call-ended-border
 }
 
 // Light is the light palette.
@@ -91,6 +105,20 @@ var Light = Palette{
 	ScrollbarThumb:       ui.Hex("#d6d3d1"),
 	ScrollbarThumbHover:  ui.Hex("#a6a09b"),
 	ScrollbarThumbActive: ui.Hex("#79716b"),
+	SuccessSolid:         ui.Hex("#236e4e"),
+	OnSuccess:            ui.Hex("#ffffff"),
+	CallLive:             ui.Hex("#236e4e"),
+	CallLiveSoft:         ui.Hex("#eff8f2"),
+	CallLiveBorder:       ui.Hex("#c9e3d3"),
+	CallHeld:             ui.Hex("#8a601b"),
+	CallHeldSoft:         ui.Hex("#fff8e9"),
+	CallHeldBorder:       ui.Hex("#ead8b0"),
+	CallRinging:          ui.Hex("#013dc4"),
+	CallRingingSoft:      ui.Hex("#eef3ff"),
+	CallRingingBorder:    ui.Hex("#7491d6"),
+	CallEnded:            ui.Hex("#6b645e"),
+	CallEndedSoft:        ui.Hex("#f5f5f4"),
+	CallEndedBorder:      ui.Hex("#e7e5e4"),
 }
 
 // Dark is the dark palette.
@@ -133,6 +161,20 @@ var Dark = Palette{
 	ScrollbarThumb:       ui.Hex("#737373"),
 	ScrollbarThumbHover:  ui.Hex("#8a8a8a"),
 	ScrollbarThumbActive: ui.Hex("#a3a3a3"),
+	SuccessSolid:         ui.Hex("#8dd7ae"),
+	OnSuccess:            ui.Hex("#0f2a1c"),
+	CallLive:             ui.Hex("#8dd7ae"),
+	CallLiveSoft:         ui.Hex("#2c4035"),
+	CallLiveBorder:       ui.Hex("#61836c"),
+	CallHeld:             ui.Hex("#eac17c"),
+	CallHeldSoft:         ui.Hex("#463b29"),
+	CallHeldBorder:       ui.Hex("#92784e"),
+	CallRinging:          ui.Hex("#8db4ff"),
+	CallRingingSoft:      ui.Hex("#1e2a44"),
+	CallRingingBorder:    ui.Hex("#4a6aa8"),
+	CallEnded:            ui.Hex("#a3a3a3"),
+	CallEndedSoft:        ui.Hex("#242424"),
+	CallEndedBorder:      ui.Hex("#393939"),
 }
 
 // Colors that are the same in both themes (theme.css, macOS window dots).

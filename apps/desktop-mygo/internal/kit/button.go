@@ -19,6 +19,13 @@ const (
 	VariantSecondary                        // muted fill
 	VariantGhost                            // transparent until hovered
 	VariantLink                             // accent text, underline on hover
+	// VariantSuccess is the solid call colour (success-solid fill, on-success
+	// text): the Call and Answer buttons (docs/ui-spec.md 4.1, 4.2).
+	VariantSuccess
+	// VariantDanger is the solid hang-up colour (danger-solid fill at full
+	// strength in both themes, on-danger text): Hang up and Decline. Unlike
+	// VariantDestructive it is not dimmed in dark.
+	VariantDanger
 )
 
 // ButtonSize is the box of a Button (button.svelte:20-25).
@@ -31,6 +38,10 @@ const (
 	SizeIcon                      // 36x36
 	SizeIconSm                    // 32x32
 	SizeIconLg                    // 40x40
+	// SizeCall is the 56 high call button (docs/ui-spec.md 4: call and answer
+	// 56), 24 DIPs of padding, 16 semibold text, 20 DIP icon. Rectangular like
+	// every kit button (radius 4): the spec has no round call button.
+	SizeCall
 )
 
 // ButtonProps describes one Button. The zero value (plus a Label) is the
@@ -84,6 +95,7 @@ var boxes = [...]buttonBox{
 	SizeIcon:    {height: 36, width: 36, gap: 8},
 	SizeIconSm:  {height: 32, width: 32, gap: 8},
 	SizeIconLg:  {height: 40, width: 40, gap: 8},
+	SizeCall:    {height: tokens.ControlHeightLg, padX: 24, padXIcon: 20, gap: 10},
 }
 
 // Look is the colors a button shows in one state. Exported for tests of
@@ -152,6 +164,18 @@ func ButtonLook(env theme.Env, v ButtonVariant, s State) Look {
 		l.Shadow = false
 		l.Foreground = p.Accent
 		l.Underline = hover
+	case VariantSuccess:
+		l.Background, l.Foreground = p.SuccessSolid, p.OnSuccess
+		l.Ring = p.SuccessSolid.Alpha(tokens.RingAlpha)
+		if hover {
+			l.Background = p.SuccessSolid.Alpha(0.9)
+		}
+	case VariantDanger:
+		l.Background, l.Foreground = p.DangerSolid, p.OnDanger
+		l.Ring = p.DangerSolid.Alpha(tokens.RingAlpha)
+		if hover {
+			l.Background = p.DangerSolid.Alpha(0.9)
+		}
 	}
 	if s.Focus && !s.Disabled {
 		l.Border = p.Accent // focus-visible:border-ring
@@ -191,6 +215,9 @@ func Button(c *ui.Context, p ButtonProps) ui.Element {
 		padX = p.PaddingX
 	}
 	style := tokens.ButtonText
+	if p.Size == SizeCall {
+		style = tokens.CallButtonText
+	}
 	if p.Text != nil {
 		style = *p.Text
 	}
@@ -235,6 +262,9 @@ func Button(c *ui.Context, p ButtonProps) ui.Element {
 		iconSize := p.IconSize
 		if iconSize == 0 {
 			iconSize = 16
+			if p.Size == SizeCall {
+				iconSize = 20
+			}
 		}
 		if p.Busy && (p.Icon != nil || p.TrailingIcon == nil) {
 			Spinner(c, iconSize)

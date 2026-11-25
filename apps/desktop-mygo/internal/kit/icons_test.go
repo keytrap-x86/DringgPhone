@@ -18,6 +18,10 @@ var specIcons = []string{
 	"monitor", "monitor-up", "pause", "play", "pencil", "plus", "power", "refresh-cw", "rotate-cw",
 	"search", "settings", "settings-2", "shrink", "shield-check", "square", "star", "trash", "triangle-alert",
 	"user-round", "video", "book-user", "clipboard-paste", "check", "x", "activity",
+	// Softphone lot (docs/ui-spec.md 8.1).
+	"phone", "phone-call", "phone-incoming", "phone-outgoing", "phone-missed", "phone-off", "phone-forwarded",
+	"mic", "mic-off", "volume-2", "volume-x", "delete", "hash", "grid-3x3", "rotate-ccw-clock", "clock", "users",
+	"user", "user-plus", "arrow-right-left", "lock", "upload", "wifi-off", "ellipsis", "laptop",
 }
 
 // TestLucideIconsParse fails when an icon does not parse or uses an SVG
@@ -43,7 +47,7 @@ func TestLucideIconsParse(t *testing.T) {
 		}
 	}
 	if len(lucideShapes) != len(specIcons) {
-		t.Errorf("%d icons in lucideShapes, %d in ui-spec section 6", len(lucideShapes), len(specIcons))
+		t.Errorf("%d icons in lucideShapes, %d in specIcons", len(lucideShapes), len(specIcons))
 	}
 }
 

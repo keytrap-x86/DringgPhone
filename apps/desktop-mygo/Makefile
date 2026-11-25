@@ -1,0 +1,39 @@
+# Every target runs through scripts/env.sh (Go 1.27.4, test temp folder, DRINGG_CORE_LIB).
+# Run from apps/desktop-mygo. No target opens a window.
+ENV := ./scripts/env.sh
+# make test / check must not pass by skipping: a missing core library is a failure.
+REQ := env DRINGG_REQUIRE_CORE=1
+
+.PHONY: build vet test test-short test-cgo test-race check check-core core tidy cross modcheck
+build: ; $(ENV) go build ./...
+vet:   ; $(ENV) go vet ./...
+# CGO_ENABLED=0 is the real target (Windows builds without a C toolchain); the engine create/destroy cycle
+# test takes ~100 s because each core create+destroy takes ~1 s. test-short skips only that test.
+test:  ; $(ENV) $(REQ) CGO_ENABLED=0 go test -count=1 -timeout 20m ./...
+test-short: ; $(ENV) $(REQ) CGO_ENABLED=0 go test -short -count=1 -timeout 20m ./...
+test-cgo:  ; $(ENV) $(REQ) CGO_ENABLED=1 go test -count=1 -timeout 20m ./...
+test-race: ; $(ENV) $(REQ) CGO_ENABLED=1 go test -race -count=1 -timeout 20m ./...
+core:  ; ./scripts/build-core.sh
+# The library is never built silently: check tells you to run `make core`.
+check-core:
+	@$(ENV) sh -c 'if [ ! -f "$$DRINGG_CORE_LIB" ]; then echo "make check: core library not found at $$DRINGG_CORE_LIB" >&2; echo "run: make core   (builds libdringg from the repository core), or set DRINGG_CORE_LIB" >&2; exit 1; fi; echo "core library: $$DRINGG_CORE_LIB"'
+# Online on purpose: this is the one target allowed to reach the module proxy.
+tidy:  ; DRINGG_GO_ONLINE=1 $(ENV) go mod tidy
+# Offline module checks. `go mod tidy -diff` needs every module (also those of test dependencies)
+# in the module cache; if it cannot run offline it fails here and `make tidy` (online) is the fix.
+modcheck:
+	$(ENV) go mod verify
+	$(ENV) go mod tidy -diff
+# Compile-only checks from the Mac: nothing here is executed on Windows or Linux.
+# Per target: build, go vet, and compile (not run) every test binary.
+CROSS := windows/amd64 windows/arm64 linux/amd64 linux/arm64
+cross:
+	@set -e; for t in $(CROSS); do os=$${t%/*}; arch=$${t#*/}; \
+	  echo "== $$os/$$arch: build, vet, test -c"; \
+	  $(ENV) env GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build ./...; \
+	  $(ENV) env GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go vet ./...; \
+	  for p in $$($(ENV) go list ./...); do \
+	    $(ENV) env GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go test -c -o .local/cross-test.bin $$p; \
+	  done; \
+	done
+check: check-core build vet modcheck test cross

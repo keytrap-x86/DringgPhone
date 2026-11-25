@@ -3,10 +3,7 @@ package secrets
 import (
 	"errors"
 	"fmt"
-	"io"
 	"syscall"
-
-	"dringgphone/desktop/internal/core/domain"
 )
 
 // Windows Credential Manager backend, logic only (the advapi32 binding is credman_windows.go; this file builds
@@ -34,15 +31,25 @@ const (
 	win32InvalidParameter   = 87
 )
 
-// credWrite is what CredWriteW receives.
+// credWrite is what CredWriteW receives. The blob (the password) is held behind a pointer and every rendering of the
+// struct is redacted (promoted from redacted).
 type credWrite struct {
+	redacted
 	Target  string
 	User    string
-	Blob    []byte
+	blob    *secretBytes
 	Type    uint32
 	Persist uint32
 	Flags   uint32
 }
+
+// newCredWrite builds a write of blob WITHOUT copying it: the caller keeps ownership of the bytes.
+func newCredWrite(target, user string, blob []byte, typ, persist, flags uint32) credWrite {
+	return credWrite{Target: target, User: user, blob: newSecretBytes(blob), Type: typ, Persist: persist, Flags: flags}
+}
+
+// Blob returns the password bytes (not a copy).
+func (c credWrite) Blob() []byte { return c.blob.bytes() }
 
 // credAPI is the part of advapi32 the backend uses. Errors are syscall.Errno values of the Win32 error.
 type credAPI interface {
@@ -54,13 +61,10 @@ type credAPI interface {
 }
 
 // CredManBackend is the Backend of the Windows Credential Manager.
-type CredManBackend struct{ api credAPI }
-
-// Format redacts: the blob is the password.
-func (credWrite) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, domain.RedactedText) }
-
-// Format prints the type only: whatever api holds (a fake in tests) is never reflected.
-func (CredManBackend) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "CredManBackend{}") }
+type CredManBackend struct {
+	redacted // whatever api holds (a fake in tests) is never reflected
+	api      credAPI
+}
 
 func newCredManBackend(api credAPI) *CredManBackend { return &CredManBackend{api: api} }
 
@@ -90,10 +94,7 @@ func (c *CredManBackend) Set(url, username string, value []byte) error {
 			"credential for %s is %d bytes, which exceeds the Windows Credential Manager limit of %d bytes",
 			url, len(value), credMaxBlobSize))
 	}
-	err := c.api.Write(credWrite{
-		Target: credTarget(url), User: username, Blob: value,
-		Type: credTypeGeneric, Persist: credPersistLocalMachine,
-	})
+	err := c.api.Write(newCredWrite(credTarget(url), username, value, credTypeGeneric, credPersistLocalMachine, 0))
 	if err != nil {
 		return credError("Failed to write credentials to Windows Credential Manager", err)
 	}
@@ -120,6 +121,11 @@ func win32Code(err error) int64 {
 }
 
 func credError(prefix string, err error) *BackendError {
+	// A refusal made by the binding itself (the test guard) already is a BackendError: keep it as it is.
+	var be *BackendError
+	if errors.As(err, &be) {
+		return be
+	}
 	code := win32Code(err)
 	kind := KindFailed
 	switch code {

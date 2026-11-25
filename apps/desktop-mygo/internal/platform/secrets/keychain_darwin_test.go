@@ -72,7 +72,7 @@ func TestBuildDictionariesReadBackThroughCoreFoundation(t *testing.T) {
 		{keyClass, secConst(classInternetPass)},
 		{keyServer, server},
 		{keyAccount, user},
-		{keyValueData, secData(pw)},
+		{keyValueData, newSecData(pw)},
 		{keyReturnData, true},
 		{keyMatchLimit, secConst(matchLimitOne)},
 	}
@@ -126,7 +126,7 @@ func TestBuildDictionaryEdgeCases(t *testing.T) {
 	o := &owned{rt: rt}
 	defer o.releaseAll()
 	// Empty data and an empty string are valid values.
-	d, err := rt.buildDict(o, []secAttr{{keyValueData, secData(nil)}, {keyServer, ""}, {keyReturnData, false}})
+	d, err := rt.buildDict(o, []secAttr{{keyValueData, newSecData(nil)}, {keyServer, ""}, {keyReturnData, false}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestBuildDictionaryEdgeCases(t *testing.T) {
 	}
 	// A large value.
 	big := bytes.Repeat([]byte{0xAB}, 1<<20)
-	d2, err := rt.buildDict(o, []secAttr{{keyValueData, secData(big)}})
+	d2, err := rt.buildDict(o, []secAttr{{keyValueData, newSecData(big)}})
 	if err != nil {
 		t.Fatal(err)
 	}

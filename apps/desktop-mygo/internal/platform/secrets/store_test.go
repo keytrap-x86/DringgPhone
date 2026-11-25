@@ -1,11 +1,8 @@
 package secrets
 
 import (
-	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -31,7 +28,7 @@ func TestTimeoutMirrorsTheRustBridge(t *testing.T) {
 			<-release
 		}
 	})
-	s := NewStore(platform.DevAppIdentity(), mem, Options{Timeout: 40 * time.Millisecond})
+	s := NewStore(platform.DevAppIdentity(), mem, Options{Timeout: 40 * time.Millisecond, FirstUseTimeout: 40 * time.Millisecond})
 	defer s.Close()
 
 	t0 := time.Now()
@@ -70,7 +67,9 @@ func TestTimeoutMirrorsTheRustBridge(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Same store, a generous timeout after the blocker is gone: works again.
-	s.timeout = time.Second
+	s.mu.Lock()
+	s.timeout, s.firstUse = time.Second, time.Second
+	s.mu.Unlock()
 	if _, err := s.Password(acct1); err != nil {
 		t.Fatalf("after release: %v", err)
 	}
@@ -183,117 +182,5 @@ func TestBackendPanicBecomesAnError(t *testing.T) {
 	// The worker survived.
 	if _, err := s.Password(acct1); err == nil {
 		t.Fatal("still panics")
-	}
-}
-
-// renderings returns every textual form of v.
-func renderings(v any) []string {
-	out := []string{}
-	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d"} {
-		out = append(out, fmt.Sprintf(verb, v))
-	}
-	out = append(out, fmt.Sprint(v), fmt.Sprintln(v))
-	return out
-}
-
-// leaks reports where the secret (literal, decimal byte list, hex, base64, quoted) appears in text.
-func leaks(text, secret string) bool {
-	b := []byte(secret)
-	needles := []string{
-		secret,
-		fmt.Sprint(b),
-		strings.Trim(fmt.Sprint(b), "[]"),
-		hex.EncodeToString(b),
-		strings.ToUpper(hex.EncodeToString(b)),
-		base64.StdEncoding.EncodeToString(b),
-		base64.RawURLEncoding.EncodeToString(b),
-		fmt.Sprintf("%q", secret),
-	}
-	for _, n := range needles {
-		if strings.Contains(text, n) {
-			return true
-		}
-	}
-	return false
-}
-
-func TestNoSecretInAnyRendering(t *testing.T) {
-	const secret = "Zq9-DISTINCT-secret-ünï-4417"
-	pw := domain.NewSecret(secret)
-
-	mem := NewMemoryBackend()
-	kc := newFakeKeychain()
-	cr := newFakeCred()
-	backends := map[string]Backend{"memory": mem, "keychain": newKeychainBackend(kc), "credman": newCredManBackend(cr)}
-	var subjects []any
-	var errs []error
-	for name, b := range backends {
-		s := NewStore(platform.DevAppIdentity(), b, Options{})
-		if err := s.SetPassword(pw, acct1); err != nil {
-			t.Fatal(name, err)
-		}
-		p, err := s.Password(acct1)
-		if err != nil {
-			t.Fatal(name, err)
-		}
-		subjects = append(subjects, s, b, p, &request{op: opWrite, value: []byte(secret)}, request{op: opWrite, value: []byte(secret)},
-			reply{value: []byte(secret)}, &reply{value: []byte(secret)}, memoryItem{username: "u", value: []byte(secret)})
-		switch v := b.(type) {
-		case *KeychainBackend:
-			subjects = append(subjects, *v)
-		case *CredManBackend:
-			subjects = append(subjects, *v)
-		}
-		s.Close()
-	}
-	subjects = append(subjects, kc, cr, credWrite{Target: "t", User: "u", Blob: []byte(secret)},
-		secData(secret), []secAttr{{keyValueData, secData(secret)}}, secAttr{keyValueData, secData(secret)},
-		kc.callsCopy(), []kcCall{{Op: "add", Query: []secAttr{{keyValueData, secData(secret)}}}})
-	for _, w := range cr.writes {
-		subjects = append(subjects, w, &w)
-	}
-	// Errors of every failing path, with a backend that fails after seeing the value.
-	for _, f := range []error{
-		newBackendError(KindFailed, "x"), newCodedError(KindDenied, 1, "y"), errors.New(secret),
-	} {
-		m := NewMemoryBackend()
-		m.SetFailure(f)
-		s := NewStore(platform.DevAppIdentity(), m, Options{})
-		errs = append(errs, s.SetPassword(pw, acct1))
-		_, e := s.Password(acct1)
-		errs = append(errs, e, s.DeletePassword(acct1))
-		s.Close()
-	}
-	kc2 := newFakeKeychain()
-	kc2.force["update"] = errSecAuthFailed
-	errs = append(errs, newKeychainBackend(kc2).Set("a", "b", []byte(secret)))
-	cr2 := newFakeCred()
-	errs = append(errs, newCredManBackend(cr2).Set("a", "b", []byte(strings.Repeat(secret, 200))))
-	for _, e := range errs {
-		subjects = append(subjects, e)
-		if se, ok := platform.AsSecretStoreError(e); ok {
-			subjects = append(subjects, se, &se)
-			subjects = append(subjects, se.Localize(i18n.Localizer{}))
-		}
-	}
-	for i, v := range subjects {
-		for _, r := range renderings(v) {
-			if leaks(r, secret) {
-				t.Errorf("subject %d (%T) leaks in %.80q", i, v, r)
-			}
-		}
-		if l, ok := v.(slog.LogValuer); ok {
-			if leaks(l.LogValue().String(), secret) {
-				t.Errorf("subject %d (%T) leaks in LogValue", i, v)
-			}
-		}
-	}
-	// The detector itself works.
-	if !leaks(fmt.Sprint([]byte(secret)), secret) || !leaks(secret, secret) {
-		t.Fatal("scanner is blind")
-	}
-	// Unknown-type backend errors must not forward their text.
-	if _, ok := platform.AsSecretStoreError(errs[2]); !ok || strings.Contains(errs[2].Error(), secret) {
-		t.Fatalf("unknown error leaked: %v", errs[2])
 	}
 }

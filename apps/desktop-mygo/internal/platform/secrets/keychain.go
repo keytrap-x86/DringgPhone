@@ -1,6 +1,7 @@
 package secrets
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -44,6 +45,7 @@ const (
 	errSecMissingEntitlement    = -34018
 	errSecDecode                = -26275
 	statusFrameworkUnavailable  = -2147483648 // not an OSStatus: Security.framework could not be loaded
+	statusRealStoreDisabled     = -2147483647 // not an OSStatus: the real binding refused to run under go test
 )
 
 // Names of the framework constants used as keys or values.
@@ -61,20 +63,52 @@ const (
 // secConst is the name of a framework constant used as a dictionary VALUE (the real binding resolves it).
 type secConst string
 
-// secData is a binary value (CFData). It redacts under every fmt verb: dictionaries are recorded by tests.
-type secData []byte
+// secData is a binary value (CFData). It holds its bytes behind a pointer and redacts under every verb (promoted from
+// redacted): dictionaries are recorded by tests and may be printed.
+type secData struct {
+	redacted
+	h *secretBytes
+}
 
-func (secData) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, domain.RedactedText) }
-func (secData) String() string             { return domain.RedactedText }
-func (secData) GoString() string           { return domain.RedactedText }
-func (secData) LogValue() slog.Value       { return slog.StringValue(domain.RedactedText) }
+// newSecData wraps b WITHOUT copying: the caller keeps ownership of the bytes (and wipes them).
+func newSecData(b []byte) secData { return secData{h: newSecretBytes(b)} }
+
+func (d secData) bytes() []byte { return d.h.bytes() }
 
 // secAttr is one dictionary entry: Key is the NAME of a framework constant (kSecClass, ...); Val is a secConst, a
-// string (CFString), a secData (CFData) or a bool (kCFBooleanTrue/False).
+// string (CFString), a secData (CFData) or a bool (kCFBooleanTrue/False). When Val is a secData every rendering of
+// the entry is redacted.
 type secAttr struct {
 	Key string
 	Val any
 }
+
+func (a secAttr) carriesData() bool { _, ok := a.Val.(secData); return ok }
+
+func (a secAttr) text() string {
+	if a.carriesData() {
+		return "secAttr{" + a.Key + ": " + domain.RedactedText + "}"
+	}
+	return fmt.Sprintf("secAttr{%s: %v}", a.Key, a.Val)
+}
+
+// Format redacts the value of a data entry.
+func (a secAttr) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, a.text()) }
+
+// String redacts the value of a data entry.
+func (a secAttr) String() string { return a.text() }
+
+// GoString redacts the value of a data entry.
+func (a secAttr) GoString() string { return a.text() }
+
+// LogValue redacts the value of a data entry.
+func (a secAttr) LogValue() slog.Value { return slog.StringValue(a.text()) }
+
+// MarshalText redacts the value of a data entry.
+func (a secAttr) MarshalText() ([]byte, error) { return []byte(a.text()), nil }
+
+// MarshalJSON redacts the value of a data entry.
+func (a secAttr) MarshalJSON() ([]byte, error) { return json.Marshal(a.text()) }
 
 // secItems is the part of Security.framework the backend uses. Statuses are OSStatus values.
 type secItems interface {
@@ -84,12 +118,25 @@ type secItems interface {
 	Delete(query []secAttr) int32
 }
 
+// statusDetailer is optionally implemented by a secItems that knows WHY it returned statusFrameworkUnavailable or
+// statusRealStoreDisabled (which library or symbol could not be loaded). The detail never contains a secret.
+type statusDetailer interface {
+	statusDetail(status int32) string
+}
+
+func (k *KeychainBackend) detail(status int32) string {
+	if d, ok := k.api.(statusDetailer); ok {
+		return d.statusDetail(status)
+	}
+	return ""
+}
+
 // KeychainBackend is the Backend of the macOS login Keychain. Blocking: the Keychain may show a password or access
 // prompt and a call returns only after the user answered; call it off the UI goroutine (Store does).
-type KeychainBackend struct{ api secItems }
-
-// Format prints the type only: whatever api holds (a fake in tests) is never reflected.
-func (KeychainBackend) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "KeychainBackend{}") }
+type KeychainBackend struct {
+	redacted // whatever api holds (a fake in tests) is never reflected
+	api      secItems
+}
 
 // newKeychainBackend wires the backend to api (the real framework or a fake).
 func newKeychainBackend(api secItems) *KeychainBackend { return &KeychainBackend{api: api} }
@@ -115,12 +162,12 @@ func (k *KeychainBackend) Get(url, _ string) ([]byte, bool, error) {
 	case errSecItemNotFound:
 		return nil, false, nil
 	}
-	return nil, false, keychainError("Read", status)
+	return nil, false, keychainError("Read", status, k.detail(status))
 }
 
 // Set implements Backend.
 func (k *KeychainBackend) Set(url, username string, value []byte) error {
-	changes := []secAttr{{keyAccount, username}, {keyValueData, secData(value)}}
+	changes := []secAttr{{keyAccount, username}, {keyValueData, newSecData(value)}}
 	status := k.api.Update(serverQuery(url), changes)
 	op := "Update"
 	if status == errSecItemNotFound {
@@ -136,7 +183,7 @@ func (k *KeychainBackend) Set(url, username string, value []byte) error {
 	if status == errSecSuccess {
 		return nil
 	}
-	return keychainError(op, status)
+	return keychainError(op, status, k.detail(status))
 }
 
 // Delete implements Backend.
@@ -145,7 +192,7 @@ func (k *KeychainBackend) Delete(url, _ string) error {
 	case errSecSuccess, errSecItemNotFound:
 		return nil
 	default:
-		return keychainError("Delete", status)
+		return keychainError("Delete", status, k.detail(status))
 	}
 }
 
@@ -165,10 +212,18 @@ var statusNames = map[int32]string{
 
 // keychainError maps an OSStatus to a BackendError. The text of the old app is "keychain {operation:?} failed with
 // OSStatus {status}" and "Keychain access was cancelled." for a user cancel; the symbolic name is appended.
-func keychainError(operation string, status int32) *BackendError {
+//
+// detail, when not empty, says why the framework could not be loaded (library or symbol name).
+func keychainError(operation string, status int32, detail string) *BackendError {
 	switch status {
 	case statusFrameworkUnavailable:
-		return newBackendError(KindUnavailable, "the macOS Keychain (Security.framework) could not be loaded")
+		msg := "the macOS Keychain (Security.framework) could not be loaded"
+		if detail != "" {
+			msg += ": " + detail
+		}
+		return newBackendError(KindUnavailable, msg)
+	case statusRealStoreDisabled:
+		return newBackendError(KindUnavailable, realStoreDisabledMessage)
 	case errSecUserCanceled:
 		return newCodedError(KindCanceled, int64(status), "Keychain access was cancelled.")
 	}

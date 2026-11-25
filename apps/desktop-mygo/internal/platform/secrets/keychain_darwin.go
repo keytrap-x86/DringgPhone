@@ -83,37 +83,43 @@ var loadCFRuntime = sync.OnceValues(func() (*cfRuntime, error) {
 	return rt, nil
 })
 
-// bindSymbols resolves every function. RegisterLibFunc panics on a missing symbol; that becomes an error.
+// bindSymbols resolves every function. RegisterLibFunc panics on a missing symbol; that becomes an error that names
+// the symbol (and, through loadCFRuntime, the library the failure belongs to).
 func bindSymbols(rt *cfRuntime, objc uintptr) (err error) {
+	current := ""
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("keychain symbol missing: %v", r)
+			err = fmt.Errorf("keychain symbol %s missing: %v", current, r)
 		}
 	}()
 	cf, sec := rt.corefound, rt.security
-	purego.RegisterLibFunc(&rt.release, cf, "CFRelease")
-	purego.RegisterLibFunc(&rt.stringNew, cf, "CFStringCreateWithBytes")
-	purego.RegisterLibFunc(&rt.dataNew, cf, "CFDataCreate")
-	purego.RegisterLibFunc(&rt.dictNew, cf, "CFDictionaryCreate")
-	purego.RegisterLibFunc(&rt.dataLen, cf, "CFDataGetLength")
-	purego.RegisterLibFunc(&rt.dataPtr, cf, "CFDataGetBytePtr")
-	purego.RegisterLibFunc(&rt.typeID, cf, "CFGetTypeID")
-	purego.RegisterLibFunc(&rt.dataTypeID, cf, "CFDataGetTypeID")
-	purego.RegisterLibFunc(&rt.dictCount, cf, "CFDictionaryGetCount")
-	purego.RegisterLibFunc(&rt.dictValue, cf, "CFDictionaryGetValue")
-	purego.RegisterLibFunc(&rt.equal, cf, "CFEqual")
-	purego.RegisterLibFunc(&rt.poolPush, objc, "objc_autoreleasePoolPush")
-	purego.RegisterLibFunc(&rt.poolPop, objc, "objc_autoreleasePoolPop")
-	purego.RegisterLibFunc(&rt.secAdd, sec, "SecItemAdd")
-	purego.RegisterLibFunc(&rt.secUpdate, sec, "SecItemUpdate")
-	purego.RegisterLibFunc(&rt.secCopy, sec, "SecItemCopyMatching")
-	purego.RegisterLibFunc(&rt.secDelete, sec, "SecItemDelete")
+	reg := func(fptr any, lib uintptr, name string) {
+		current = name
+		purego.RegisterLibFunc(fptr, lib, name)
+	}
+	reg(&rt.release, cf, "CFRelease")
+	reg(&rt.stringNew, cf, "CFStringCreateWithBytes")
+	reg(&rt.dataNew, cf, "CFDataCreate")
+	reg(&rt.dictNew, cf, "CFDictionaryCreate")
+	reg(&rt.dataLen, cf, "CFDataGetLength")
+	reg(&rt.dataPtr, cf, "CFDataGetBytePtr")
+	reg(&rt.typeID, cf, "CFGetTypeID")
+	reg(&rt.dataTypeID, cf, "CFDataGetTypeID")
+	reg(&rt.dictCount, cf, "CFDictionaryGetCount")
+	reg(&rt.dictValue, cf, "CFDictionaryGetValue")
+	reg(&rt.equal, cf, "CFEqual")
+	reg(&rt.poolPush, objc, "objc_autoreleasePoolPush")
+	reg(&rt.poolPop, objc, "objc_autoreleasePoolPop")
+	reg(&rt.secAdd, sec, "SecItemAdd")
+	reg(&rt.secUpdate, sec, "SecItemUpdate")
+	reg(&rt.secCopy, sec, "SecItemCopyMatching")
+	reg(&rt.secDelete, sec, "SecItemDelete")
 	// Structs: used by address.
 	if rt.keyCB, err = purego.Dlsym(cf, "kCFTypeDictionaryKeyCallBacks"); err != nil {
-		return err
+		return fmt.Errorf("keychain symbol kCFTypeDictionaryKeyCallBacks missing: %w", err)
 	}
 	if rt.valueCB, err = purego.Dlsym(cf, "kCFTypeDictionaryValueCallBacks"); err != nil {
-		return err
+		return fmt.Errorf("keychain symbol kCFTypeDictionaryValueCallBacks missing: %w", err)
 	}
 	return nil
 }
@@ -214,7 +220,7 @@ func (rt *cfRuntime) buildDict(o *owned, attrs []secAttr) (uintptr, error) {
 		case string:
 			values[i], err = rt.newString(o, v)
 		case secData:
-			values[i], err = rt.newData(o, []byte(v))
+			values[i], err = rt.newData(o, v.bytes())
 		case bool:
 			if v {
 				values[i], err = rt.constant("kCFBooleanTrue")
@@ -242,20 +248,36 @@ func (rt *cfRuntime) buildDict(o *owned, attrs []secAttr) (uintptr, error) {
 }
 
 // darwinKeychain is the secItems of the real framework.
-type darwinKeychain struct{}
+//
+// SAFETY GUARD: Add, Update, Delete and CopyData start with realStoreGuard(), before any framework call, so a Go test
+// binary can never reach the real Keychain (see guard.go; guard_test.go checks the source). load is injectable for
+// the failure-path test only.
+type darwinKeychain struct {
+	load func() (*cfRuntime, error) // nil: loadCFRuntime
+}
 
-func (darwinKeychain) rt() *cfRuntime {
-	rt, err := loadCFRuntime()
-	if err != nil {
-		return nil
+func (d darwinKeychain) loader() func() (*cfRuntime, error) {
+	if d.load != nil {
+		return d.load
 	}
-	return rt
+	return loadCFRuntime
+}
+
+// statusDetail implements statusDetailer: the reason of a framework-unavailable or guard status.
+func (d darwinKeychain) statusDetail(status int32) string {
+	switch status {
+	case statusFrameworkUnavailable:
+		if _, err := d.loader()(); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
 }
 
 // dictCall builds the dictionaries of one operation, runs fn with them inside the pool, and releases everything.
 func (d darwinKeychain) dictCall(sets [][]secAttr, fn func(rt *cfRuntime, dicts []uintptr) int32) int32 {
-	rt := d.rt()
-	if rt == nil {
+	rt, err := d.loader()()
+	if err != nil || rt == nil {
 		return statusFrameworkUnavailable
 	}
 	status := int32(errSecParam)
@@ -277,24 +299,36 @@ func (d darwinKeychain) dictCall(sets [][]secAttr, fn func(rt *cfRuntime, dicts 
 }
 
 func (d darwinKeychain) Add(attrs []secAttr) int32 {
+	if realStoreGuard() != nil {
+		return statusRealStoreDisabled
+	}
 	return d.dictCall([][]secAttr{attrs}, func(rt *cfRuntime, ds []uintptr) int32 {
 		return rt.secAdd(ds[0], nil) // nil result: do not return the new item
 	})
 }
 
 func (d darwinKeychain) Update(query, changes []secAttr) int32 {
+	if realStoreGuard() != nil {
+		return statusRealStoreDisabled
+	}
 	return d.dictCall([][]secAttr{query, changes}, func(rt *cfRuntime, ds []uintptr) int32 {
 		return rt.secUpdate(ds[0], ds[1])
 	})
 }
 
 func (d darwinKeychain) Delete(query []secAttr) int32 {
+	if realStoreGuard() != nil {
+		return statusRealStoreDisabled
+	}
 	return d.dictCall([][]secAttr{query}, func(rt *cfRuntime, ds []uintptr) int32 {
 		return rt.secDelete(ds[0])
 	})
 }
 
 func (d darwinKeychain) CopyData(query []secAttr) ([]byte, int32) {
+	if realStoreGuard() != nil {
+		return nil, statusRealStoreDisabled
+	}
 	var out []byte
 	status := d.dictCall([][]secAttr{query}, func(rt *cfRuntime, ds []uintptr) int32 {
 		var result uintptr

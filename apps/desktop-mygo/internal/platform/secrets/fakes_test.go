@@ -17,28 +17,62 @@ type kcCall struct {
 	Changes []secAttr
 }
 
+// kcItem is one keychain item. The real Keychain's uniqueness for an internet password is class + server + account
+// (+ port, path, protocol, ... which this backend never sets), so the fake keys items by (server, account) and keeps
+// them in insertion order. MODELLED, NOT VERIFIED against a real Keychain: lookup and delete by server see every
+// item of that server, "first match" is the oldest, and an update that would make two items equal fails whole with
+// errSecDuplicateItem without applying anything.
 type kcItem struct {
+	server  string
 	account string
-	data    []byte
+	data    *secretBytes
 }
 
 // fakeKeychain implements the Security.framework semantics the backend relies on, including OSStatus codes, and
 // validates the shape of every dictionary (a malformed one is errSecParam, as the framework answers).
 type fakeKeychain struct {
 	mu     sync.Mutex
-	items  map[string]kcItem // by kSecAttrServer
+	items  []kcItem // insertion order
 	calls  []kcCall
 	force  map[string]int32 // op -> status returned instead of running it
 	forceN map[string]int   // op -> how many times to apply force (0 = always)
+	// beforeCall, when set, runs at the start of every call without the lock held (tests use it to block).
+	beforeCall func(op string)
 }
 
 func newFakeKeychain() *fakeKeychain {
-	return &fakeKeychain{items: map[string]kcItem{}, force: map[string]int32{}, forceN: map[string]int{}}
+	return &fakeKeychain{force: map[string]int32{}, forceN: map[string]int{}}
 }
 
 func (f *fakeKeychain) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "fakeKeychain{<redacted>}")
 }
+
+// plant stores an item exactly as another process would have: replacing (server, account) or appending.
+func (f *fakeKeychain) plant(server, account string, data []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.items {
+		if f.items[i].server == server && f.items[i].account == account {
+			f.items[i].data = newSecretBytes(append([]byte{}, data...))
+			return
+		}
+	}
+	f.items = append(f.items, kcItem{server: server, account: account, data: newSecretBytes(append([]byte{}, data...))})
+}
+
+// matches returns the indexes of the items of server.
+func (f *fakeKeychain) matches(server string) []int {
+	var out []int
+	for i := range f.items {
+		if f.items[i].server == server {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func (f *fakeKeychain) count() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.items) }
 
 func (f *fakeKeychain) forced(op string) (int32, bool) {
 	st, ok := f.force[op]
@@ -65,13 +99,35 @@ func attrMap(attrs []secAttr) (map[string]any, bool) {
 	return m, true
 }
 
+// cloneAttrs copies the entries and the bytes of data values: the Store wipes its buffers after a call, a recorded
+// call must keep what it saw.
+func cloneAttrs(attrs []secAttr) []secAttr {
+	out := append([]secAttr(nil), attrs...)
+	for i, a := range out {
+		if d, ok := a.Val.(secData); ok {
+			out[i].Val = newSecData(append([]byte{}, d.bytes()...))
+		}
+	}
+	return out
+}
+
 func (f *fakeKeychain) record(op string, q, c []secAttr) {
-	f.calls = append(f.calls, kcCall{Op: op, Query: append([]secAttr(nil), q...), Changes: append([]secAttr(nil), c...)})
+	f.calls = append(f.calls, kcCall{Op: op, Query: cloneAttrs(q), Changes: cloneAttrs(c)})
+}
+
+func (f *fakeKeychain) enter(op string) {
+	f.mu.Lock()
+	b := f.beforeCall
+	f.mu.Unlock()
+	if b != nil {
+		b(op)
+	}
 }
 
 func isInternetClass(m map[string]any) bool { return m[keyClass] == secConst(classInternetPass) }
 
 func (f *fakeKeychain) Add(attrs []secAttr) int32 {
+	f.enter("add")
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("add", attrs, nil)
@@ -85,14 +141,17 @@ func (f *fakeKeychain) Add(attrs []secAttr) int32 {
 	if !ok || !isInternetClass(m) || !sok || !aok || !dok || len(m) != 4 {
 		return errSecParam
 	}
-	if _, dup := f.items[server]; dup {
-		return errSecDuplicateItem
+	for _, i := range f.matches(server) {
+		if f.items[i].account == acct {
+			return errSecDuplicateItem
+		}
 	}
-	f.items[server] = kcItem{account: acct, data: append([]byte{}, data...)}
+	f.items = append(f.items, kcItem{server: server, account: acct, data: newSecretBytes(append([]byte{}, data.bytes()...))})
 	return errSecSuccess
 }
 
 func (f *fakeKeychain) Update(query, changes []secAttr) int32 {
+	f.enter("update")
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("update", query, changes)
@@ -110,21 +169,28 @@ func (f *fakeKeychain) Update(query, changes []secAttr) int32 {
 			return errSecParam
 		}
 	}
-	it, found := f.items[server]
-	if !found {
+	idx := f.matches(server)
+	if len(idx) == 0 {
 		return errSecItemNotFound
 	}
-	if a, ok := c[keyAccount].(string); ok {
-		it.account = a
+	// The update applies to EVERY match. Setting the account of several matches makes them equal on (server,
+	// account): a duplicate, and nothing is applied (modelled).
+	if _, setsAccount := c[keyAccount].(string); setsAccount && len(idx) > 1 {
+		return errSecDuplicateItem
 	}
-	if d, ok := c[keyValueData].(secData); ok {
-		it.data = append([]byte{}, d...)
+	for _, i := range idx {
+		if a, ok := c[keyAccount].(string); ok {
+			f.items[i].account = a
+		}
+		if d, ok := c[keyValueData].(secData); ok {
+			f.items[i].data = newSecretBytes(append([]byte{}, d.bytes()...))
+		}
 	}
-	f.items[server] = it
 	return errSecSuccess
 }
 
 func (f *fakeKeychain) CopyData(query []secAttr) ([]byte, int32) {
+	f.enter("copy")
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("copy", query, nil)
@@ -136,14 +202,15 @@ func (f *fakeKeychain) CopyData(query []secAttr) ([]byte, int32) {
 	if !ok || !isInternetClass(q) || !sok || q[keyReturnData] != true || q[keyMatchLimit] != secConst(matchLimitOne) || len(q) != 4 {
 		return nil, errSecParam
 	}
-	it, found := f.items[server]
-	if !found {
+	idx := f.matches(server)
+	if len(idx) == 0 {
 		return nil, errSecItemNotFound
 	}
-	return append([]byte{}, it.data...), errSecSuccess
+	return append([]byte{}, f.items[idx[0]].data.bytes()...), errSecSuccess // the first match
 }
 
 func (f *fakeKeychain) Delete(query []secAttr) int32 {
+	f.enter("delete")
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("delete", query, nil)
@@ -155,11 +222,18 @@ func (f *fakeKeychain) Delete(query []secAttr) int32 {
 	if !ok || !isInternetClass(q) || !sok || len(q) != 2 {
 		return errSecParam
 	}
-	if _, found := f.items[server]; !found {
+	idx := f.matches(server)
+	if len(idx) == 0 {
 		return errSecItemNotFound
 	}
-	delete(f.items, server)
-	return errSecSuccess
+	kept := f.items[:0]
+	for _, it := range f.items {
+		if it.server != server {
+			kept = append(kept, it)
+		}
+	}
+	f.items = kept
+	return errSecSuccess // every match is deleted
 }
 
 func (f *fakeKeychain) callsCopy() []kcCall {
@@ -195,10 +269,10 @@ func (f *fakeCred) Read(target string) (string, []byte, error) {
 	if !ok {
 		return "", nil, syscall.Errno(win32NotFound)
 	}
-	if len(c.Blob) == 0 {
+	if len(c.Blob()) == 0 {
 		return c.User, nil, nil // CredentialBlob may be NULL
 	}
-	return c.User, append([]byte{}, c.Blob...), nil
+	return c.User, append([]byte{}, c.Blob()...), nil
 }
 
 func (f *fakeCred) Write(c credWrite) error {
@@ -207,10 +281,10 @@ func (f *fakeCred) Write(c credWrite) error {
 	if err := f.fail["write"]; err != nil {
 		return err
 	}
-	if c.Type != credTypeGeneric || len(c.Blob) > credMaxBlobSize {
+	if c.Type != credTypeGeneric || len(c.Blob()) > credMaxBlobSize {
 		return syscall.Errno(win32InvalidParameter)
 	}
-	c.Blob = append([]byte{}, c.Blob...)
+	c.blob = newSecretBytes(append([]byte{}, c.Blob()...))
 	f.items[c.Target] = c
 	f.writes = append(f.writes, c)
 	return nil
@@ -245,17 +319,32 @@ func harnesses() []harness {
 	cr := newFakeCred()
 	return []harness{
 		{name: "memory", backend: mem, plant: mem.Put},
-		{name: "keychain", backend: newKeychainBackend(kc), plant: func(url, user string, raw []byte) {
-			kc.mu.Lock()
-			kc.items[url] = kcItem{account: user, data: append([]byte{}, raw...)}
-			kc.mu.Unlock()
-		}},
+		{name: "keychain", backend: newKeychainBackend(kc), plant: kc.plant},
 		{name: "credman", backend: newCredManBackend(cr), limit: credMaxBlobSize, plant: func(url, user string, raw []byte) {
 			cr.mu.Lock()
-			cr.items[credTarget(url)] = credWrite{Target: credTarget(url), User: user, Blob: append([]byte{}, raw...), Type: credTypeGeneric}
+			cr.items[credTarget(url)] = newCredWrite(credTarget(url), user, append([]byte{}, raw...), credTypeGeneric, 0, 0)
 			cr.mu.Unlock()
 		}},
 	}
 }
 
 var _ = domain.RedactedText
+
+// plainCalls replaces every data value by "data:<bytes>" so that recorded calls can be compared with DeepEqual (a
+// secData holds its bytes behind a closure, which DeepEqual cannot compare). Test-only: it reveals the bytes.
+func plainCalls(cs []kcCall) []kcCall {
+	conv := func(in []secAttr) []secAttr {
+		out := append([]secAttr(nil), in...)
+		for i, a := range out {
+			if d, ok := a.Val.(secData); ok {
+				out[i].Val = "data:" + string(d.bytes())
+			}
+		}
+		return out
+	}
+	out := make([]kcCall, len(cs))
+	for i, c := range cs {
+		out[i] = kcCall{Op: c.Op, Query: conv(c.Query), Changes: conv(c.Changes)}
+	}
+	return out
+}

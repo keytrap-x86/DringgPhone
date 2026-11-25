@@ -40,7 +40,13 @@ type winCreds struct{}
 
 func newSystemCredMan() Backend { return newCredManBackend(winCreds{}) }
 
+// SAFETY GUARD: Read, Write and Delete start with realStoreGuard(), before any Win32 call, so a Go test binary can
+// never reach the real Credential Manager (see guard.go; guard_test.go checks this source on every OS).
+
 func (winCreds) Read(target string) (string, []byte, error) {
+	if be := realStoreGuard(); be != nil {
+		return "", nil, be
+	}
 	t, err := windows.UTF16PtrFromString(target)
 	if err != nil {
 		return "", nil, syscall.Errno(win32InvalidParameter)
@@ -53,20 +59,29 @@ func (winCreds) Read(target string) (string, []byte, error) {
 	if cred == nil {
 		return "", nil, syscall.Errno(win32NotFound)
 	}
-	// cred is valid until CredFree; both fields are optional in Credential Manager.
-	defer procCredFree.Call(uintptr(unsafe.Pointer(cred)))
+	// cred is valid until CredFree; both fields are optional in Credential Manager. The OS-allocated blob holds the
+	// password: it is zeroed IN PLACE before CredFree releases it (deferred, so every path below is covered).
+	defer func() {
+		if cred.CredentialBlob != nil && cred.CredentialBlobSize > 0 {
+			clear(unsafe.Slice(cred.CredentialBlob, int(cred.CredentialBlobSize)))
+		}
+		procCredFree.Call(uintptr(unsafe.Pointer(cred)))
+	}()
 	user := ""
 	if cred.UserName != nil {
 		user = windows.UTF16PtrToString(cred.UserName)
 	}
 	var blob []byte
 	if cred.CredentialBlob != nil && cred.CredentialBlobSize > 0 {
-		blob = append([]byte(nil), unsafe.Slice(cred.CredentialBlob, cred.CredentialBlobSize)...)
+		blob = append([]byte(nil), unsafe.Slice(cred.CredentialBlob, int(cred.CredentialBlobSize))...)
 	}
 	return user, blob, nil
 }
 
 func (winCreds) Write(c credWrite) error {
+	if be := realStoreGuard(); be != nil {
+		return be
+	}
 	target, err := windows.UTF16PtrFromString(c.Target)
 	if err != nil {
 		return syscall.Errno(win32InvalidParameter)
@@ -77,11 +92,11 @@ func (winCreds) Write(c credWrite) error {
 	}
 	cred := credential{
 		Flags: c.Flags, Type: c.Type, TargetName: target, Persist: c.Persist, UserName: user,
-		CredentialBlobSize: uint32(len(c.Blob)),
+		CredentialBlobSize: uint32(len(c.Blob())),
 	}
 	windows.GetSystemTimeAsFileTime(&cred.LastWritten)
-	if len(c.Blob) > 0 {
-		cred.CredentialBlob = &c.Blob[0]
+	if blob := c.Blob(); len(blob) > 0 {
+		cred.CredentialBlob = &blob[0]
 	}
 	r, _, e := procCredWrite.Call(uintptr(unsafe.Pointer(&cred)), 0)
 	if r == 0 {
@@ -91,6 +106,9 @@ func (winCreds) Write(c credWrite) error {
 }
 
 func (winCreds) Delete(target string) error {
+	if be := realStoreGuard(); be != nil {
+		return be
+	}
 	t, err := windows.UTF16PtrFromString(target)
 	if err != nil {
 		return syscall.Errno(win32InvalidParameter)

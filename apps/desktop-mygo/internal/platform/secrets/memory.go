@@ -2,19 +2,15 @@ package secrets
 
 import (
 	"fmt"
-	"io"
-	"log/slog"
 	"sync"
-
-	"dringgphone/desktop/internal/core/domain"
 )
 
-// Format redacts: an item holds the password bytes.
-func (memoryItem) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, domain.RedactedText) }
-
 // MemoryBackend is the in-memory fake Backend. Like the real stores it keys items by URL alone and records the user
-// name. It holds secrets, so formatting it prints a placeholder. The zero value is ready. Safe for concurrent use.
+// name. It holds secrets, so every rendering of it (by value or by pointer) prints a placeholder; it must not be
+// copied after first use (vet: copylocks). The zero value is ready. Safe for concurrent use.
 type MemoryBackend struct {
+	noCopy noCopy
+	redacted
 	mu    sync.Mutex
 	items map[string]memoryItem
 	// Failure, when set, is returned by every call (before touching the items).
@@ -25,9 +21,11 @@ type MemoryBackend struct {
 	limit int
 }
 
+// memoryItem holds the value behind a pointer (see redact.go) and redacts under every rendering.
 type memoryItem struct {
+	redacted
 	username string
-	value    []byte
+	value    *secretBytes
 }
 
 // NewMemoryBackend returns an empty fake.
@@ -60,7 +58,7 @@ func (m *MemoryBackend) Put(url, username string, value []byte) {
 	if m.items == nil {
 		m.items = map[string]memoryItem{}
 	}
-	m.items[url] = memoryItem{username: username, value: append([]byte(nil), value...)}
+	m.items[url] = memoryItem{username: username, value: newSecretBytes(append([]byte(nil), value...))}
 }
 
 // URLs lists the item URLs.
@@ -95,7 +93,7 @@ func (m *MemoryBackend) Get(url, _ string) ([]byte, bool, error) {
 	if !ok {
 		return nil, false, nil
 	}
-	return append([]byte{}, it.value...), true, nil
+	return append([]byte{}, it.value.bytes()...), true, nil
 }
 
 // Set implements Backend.
@@ -123,14 +121,3 @@ func (m *MemoryBackend) Delete(url, _ string) error {
 	m.mu.Unlock()
 	return nil
 }
-
-// Format redacts: the backend never prints its items.
-func (m *MemoryBackend) Format(f fmt.State, _ rune) {
-	_, _ = io.WriteString(f, "MemoryBackend{<redacted>}")
-}
-
-// LogValue redacts (log/slog).
-func (m *MemoryBackend) LogValue() slog.Value { return slog.StringValue(domain.RedactedText) }
-
-// MarshalText redacts.
-func (m *MemoryBackend) MarshalText() ([]byte, error) { return []byte(domain.RedactedText), nil }

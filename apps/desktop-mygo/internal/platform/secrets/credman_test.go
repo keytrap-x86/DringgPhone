@@ -20,14 +20,14 @@ func TestCredManItemShape(t *testing.T) {
 	}
 	w := api.writes[0]
 	// gpui-pre-windows 0.3.12: CRED_TYPE_GENERIC, target "zed:url=<url>", user name, blob, CRED_PERSIST_LOCAL_MACHINE, flags 0.
-	if w.Target != oldTarget || w.User != oldUser || string(w.Blob) != "pw" || w.Type != 1 || w.Persist != 2 || w.Flags != 0 {
+	if w.Target != oldTarget || w.User != oldUser || string(w.Blob()) != "pw" || w.Type != 1 || w.Persist != 2 || w.Flags != 0 {
 		t.Fatalf("write %+v", w)
 	}
 	if v, ok, err := b.Get(oldURL, oldUser); err != nil || !ok || string(v) != "pw" {
 		t.Fatalf("get %q %v %v", v, ok, err)
 	}
 	// An item written by the old app (same target) is read by this backend.
-	api.items["zed:url=other"] = credWrite{Target: "zed:url=other", User: "u", Blob: []byte("legacy"), Type: 1, Persist: 2}
+	api.items["zed:url=other"] = newCredWrite("zed:url=other", "u", []byte("legacy"), 1, 2, 0)
 	if v, ok, _ := b.Get("other", "u"); !ok || string(v) != "legacy" {
 		t.Fatalf("legacy item %q %v", v, ok)
 	}

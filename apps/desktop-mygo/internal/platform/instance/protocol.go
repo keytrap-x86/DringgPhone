@@ -13,6 +13,18 @@
 //
 // So the Rust protocol is ported on every OS: a Unix-domain socket on Linux and macOS (executed in the tests here), a
 // session-local named mutex + a named pipe on Windows (compile-checked only). The endpoint names derive from the identity.
+//
+// ELECTION (Unix, F1/F2; details in unix.go): the primary is whoever holds an exclusive flock on a sidecar lock file next
+// to the socket, inside a private (0700, owner- and mode-verified) folder. Only the holder unlinks a stale socket and binds;
+// every other launch is a secondary that forwards, retrying while the primary is still binding, for at most AcquireTimeout.
+// The Rust app has the bind/listen race this fixes; the Go port does not.
+//
+// BLOCKING (final numbers): Acquire at most AcquireTimeout (4 s) on every OS, normally a few milliseconds; Server.Serve does not
+// block; Server.Close at most CloseTimeout (2 s), normally microseconds; one connection's I/O at most 2 s (ioTimeout); at most 8
+// connections are served at once, 16 acknowledged messages wait for the sink. EndpointFor / EnvFromProcess / Encode / Decode do
+// no I/O and do not block (on Windows EnvFromProcess makes one cheap system call for the session id).
+//
+// RELAUNCH / UPDATE: the wiring must Close the server BEFORE it spawns a replacement process (see Server.Close).
 // On macOS, links that arrive as Apple Events (the bundle declares the schemes) are fed into the same sink through MyGo's
 // OnOpenURL (WatchOpenURLs).
 //
@@ -34,10 +46,18 @@ import (
 const Magic = "DRINGG-INSTANCE/1"
 
 const (
-	// MaxMessage is the largest accepted message (bytes).
-	MaxMessage = 8 * 1024
-	// MaxLinks is the most links forwarded by one launch.
+	// MaxLinks is the most links in one message. (A command line yields at most one link, links.ParseInvocation; the Apple
+	// Event path forwards one link per event; the protocol and its limits keep room for more.)
 	MaxLinks = 8
+
+	// maxEncodedLink is the longest `LINK <pct-encoded>\n` line: a raw link of links.MaxLinkLen bytes, every byte encoded
+	// as %XX (3 bytes).
+	maxEncodedLink = len("LINK ") + 3*links.MaxLinkLen + len("\n")
+
+	// MaxMessage is the largest message (bytes) both Encode produces and the primary accepts: the header, MaxLinks of the
+	// longest legal link lines (all bytes percent-encoded) and the END line, so a legal message ALWAYS fits (F3: it was
+	// 8 KiB while 8 links of 512 bytes can encode to 12367 bytes, which a healthy primary dropped without a reply).
+	MaxMessage = len(Magic) + len("\nACTIVATE\n") + MaxLinks*maxEncodedLink + len("END\n")
 )
 
 // Forwarded is what a second launch hands to the primary: always "activate"; plus its call links (raw, untrusted).
@@ -45,7 +65,9 @@ type Forwarded struct {
 	Links []string
 }
 
-// ForwardedFromArgs picks the call links of a command line (at most MaxLinks, raw).
+// ForwardedFromArgs picks the call link of a command line (raw; links.ParseInvocation decides: at most ONE link, and a link
+// launch honours no flag). The app interprets its command line through links.ParseInvocation first and forwards only
+// what it returns.
 func ForwardedFromArgs(args []string) Forwarded {
 	return Forwarded{Links: links.CallLinksIn(args, MaxLinks)}
 }
@@ -120,24 +142,54 @@ func pctDecode(s string) (string, error) {
 	return string(out), nil
 }
 
-// Encode is `DRINGG-INSTANCE/1\nACTIVATE\nLINK <pct-encoded>\n...END\n`. Links beyond MaxLinks or longer than
-// links.MaxLinkLen are not sent (PLAT-027).
-func Encode(m Forwarded) []byte {
+// ErrLinksDropped: Encode could not carry every link. The returned bytes are still a valid message with the links that fit.
+var ErrLinksDropped = errors.New("some links were not encoded")
+
+// DroppedError is the error of Encode when links were left out; errors.Is(err, ErrLinksDropped) matches.
+type DroppedError struct {
+	Dropped int // how many links were left out
+	Kept    int
+}
+
+func (e *DroppedError) Error() string {
+	return fmt.Sprintf("%d of %d links not encoded (more than %d, longer than %d bytes, or over the %d byte message limit)",
+		e.Dropped, e.Dropped+e.Kept, MaxLinks, links.MaxLinkLen, MaxMessage)
+}
+func (e *DroppedError) Is(target error) bool { return target == ErrLinksDropped }
+
+// Encode is `DRINGG-INSTANCE/1\nACTIVATE\nLINK <pct-encoded>\n...END\n`. The ENCODED size is bounded here (F3): the
+// result never exceeds MaxMessage. The FIRST links that fit are kept, in order: a link longer than links.MaxLinkLen (PLAT-027)
+// is skipped; links beyond MaxLinks, or ones that would push the message over the limit, end the list. When anything was left
+// out the message is still returned, together with a *DroppedError that carries the count (errors.Is ErrLinksDropped).
+func Encode(m Forwarded) ([]byte, error) { return encodeLimited(m, MaxMessage) }
+
+func encodeLimited(m Forwarded, limit int) ([]byte, error) {
+	const head = Magic + "\nACTIVATE\n"
+	const tail = "END\n"
 	var b strings.Builder
-	b.WriteString(Magic + "\nACTIVATE\n")
-	n := 0
+	b.WriteString(head)
+	size := len(head) + len(tail)
+	kept := 0
 	for _, l := range m.Links {
 		if len(l) > links.MaxLinkLen {
 			continue
 		}
-		if n == MaxLinks {
+		if kept == MaxLinks {
 			break
 		}
-		b.WriteString("LINK " + pctEncode(l) + "\n")
-		n++
+		line := "LINK " + pctEncode(l) + "\n"
+		if size+len(line) > limit {
+			break
+		}
+		b.WriteString(line)
+		size += len(line)
+		kept++
 	}
-	b.WriteString("END\n")
-	return []byte(b.String())
+	b.WriteString(tail)
+	if kept != len(m.Links) {
+		return []byte(b.String()), &DroppedError{Dropped: len(m.Links) - kept, Kept: kept}
+	}
+	return []byte(b.String()), nil
 }
 
 // IsComplete is true once buf holds a complete message (the transports stop reading there).
@@ -195,6 +247,15 @@ func Decode(b []byte) (Forwarded, error) {
 		return Forwarded{}, ErrIncomplete
 	}
 	return out, nil
+}
+
+// droppedOf is the number of links an Encode error says were left out.
+func droppedOf(err error) int {
+	var d *DroppedError
+	if errors.As(err, &d) {
+		return d.Dropped
+	}
+	return 0
 }
 
 // ---- errors of Acquire ----

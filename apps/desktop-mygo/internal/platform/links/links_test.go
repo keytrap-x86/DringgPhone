@@ -107,14 +107,69 @@ func TestHostileLinksTable(t *testing.T) {
 }
 
 // Rust: links.rs::links_are_picked_from_arguments
+// DEVIATION (F9): a launch keeps ONE link (the first); Rust kept every link-looking argument up to a bound.
 func TestLinksArePickedFromArguments(t *testing.T) {
 	args := []string{"--trace", "tel:600", "sip:a@b", "SIPS:c@d", "file.txt", "tel:1", "tel:2"}
-	got := CallLinksIn(args, 3)
-	if strings.Join(got, ",") != "tel:600,sip:a@b,SIPS:c@d" {
+	if got := CallLinksIn(args, 3); strings.Join(got, ",") != "tel:600" {
 		t.Errorf("got %v", got)
 	}
-	if n := len(CallLinksIn(args, 10)); n != 5 {
+	if n := len(CallLinksIn(args, 10)); n != 1 {
 		t.Errorf("got %d", n)
+	}
+	if n := len(CallLinksIn(args, 0)); n != 0 {
+		t.Errorf("max 0: %d", n)
+	}
+	if got := CallLinksIn([]string{"--trace", "x"}, 3); got == nil || len(got) != 0 {
+		t.Errorf("no link: %#v", got)
+	}
+}
+
+// new (F9): hostile argument vectors. Link mode honours NO flag and keeps the first link only.
+func TestParseInvocationTable(t *testing.T) {
+	const open = OpenLinkFlag
+	rows := []struct {
+		name  string
+		args  []string
+		kind  InvocationKind
+		flags []string
+		link  string
+	}{
+		{"no arguments", nil, InvocationNormal, []string{}, ""},
+		{"flags only", []string{"--start-in-tray", "--x"}, InvocationNormal, []string{"--start-in-tray", "--x"}, ""},
+		{"plain link", []string{"tel:600"}, InvocationLink, nil, "tel:600"},
+		{"flag before the link", []string{"--start-in-tray", "tel:600"}, InvocationLink, nil, "tel:600"},
+		{"flag after the link", []string{"tel:600", "--start-in-tray"}, InvocationLink, nil, "tel:600"},
+		{"second link", []string{"tel:1", "sip:a@b"}, InvocationLink, nil, "tel:1"},
+		{"open-link and link", []string{open, "sip:a@b"}, InvocationLink, nil, "sip:a@b"},
+		{"open-link, link, injected flag (windows %1 quote break-out)", []string{open, `sip:a`, "--some-flag", "x", ""}, InvocationLink, nil, "sip:a"},
+		{"open-link, link, injected second link", []string{open, "tel:1", "tel:2"}, InvocationLink, nil, "tel:1"},
+		{"one argument with quotes and a flag inside", []string{`sip:a" --some-flag x "`}, InvocationLink, nil, `sip:a" --some-flag x "`},
+		{"malformed link still switches the mode", []string{"--start-in-tray", "sip:"}, InvocationLink, nil, "sip:"},
+		{"open-link with nothing after it", []string{open}, InvocationLink, nil, ""},
+		{"open-link followed by a flag-looking value", []string{open, "--start-in-tray"}, InvocationLink, nil, ""},
+		{"open-link followed by a flag, then a link", []string{open, "--start-in-tray", "tel:1"}, InvocationLink, nil, ""},
+		{"flags before open-link are dropped", []string{"--start-in-tray", open, "tel:1"}, InvocationLink, nil, "tel:1"},
+		{"a link before open-link is not the link", []string{"tel:9", open, "tel:1"}, InvocationLink, nil, "tel:1"},
+		{"two open-links: the first wins", []string{open, "--x", open, "tel:1"}, InvocationLink, nil, ""},
+		{"open-link as a link value", []string{open, open}, InvocationLink, nil, ""},
+		{"leading space link", []string{"  sip:a@b"}, InvocationLink, nil, "  sip:a@b"},
+		{"not a scheme we handle", []string{"https://example.com", "--x"}, InvocationNormal, []string{"https://example.com", "--x"}, ""},
+	}
+	for _, r := range rows {
+		got := ParseInvocation(r.args)
+		if got.Kind != r.kind || got.Link != r.link || strings.Join(got.Flags, "\x00") != strings.Join(r.flags, "\x00") || (r.kind == InvocationLink && got.Flags != nil) {
+			t.Errorf("%s: %q -> %+v", r.name, r.args, got)
+		}
+		if got.HasLink() != (r.link != "") {
+			t.Errorf("%s: HasLink", r.name)
+		}
+	}
+	// the arguments slice is never aliased by Flags
+	in := []string{"--a"}
+	inv := ParseInvocation(in)
+	inv.Flags[0] = "--b"
+	if in[0] != "--a" {
+		t.Error("aliased")
 	}
 }
 
@@ -194,7 +249,7 @@ func TestInvalidUTF8Argument(t *testing.T) {
 	if got := bad(t, "sip:a\xff@b"); got != malformed(ReasonNonASCII) {
 		t.Errorf("%+v", got)
 	}
-	if CallLinksIn([]string{"\xff", "tel:1"}, 5)[0] != "tel:1" {
+	if got := CallLinksIn([]string{"\xff", "tel:1"}, 5); len(got) != 1 || got[0] != "tel:1" {
 		t.Error("picked")
 	}
 	if len(CallLinksIn([]string{"tel:1"}, -1)) != 0 {

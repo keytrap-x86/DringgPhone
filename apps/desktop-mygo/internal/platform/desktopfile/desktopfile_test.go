@@ -1,6 +1,7 @@
 package desktopfile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,7 +66,7 @@ func TestExecQuotingTable(t *testing.T) {
 // Rust: desktop_entry.rs::handler_entry_exact_text
 func TestHandlerEntryExactText(t *testing.T) {
 	eq(t, HandlerEntry(dev(), "/home/u/My Apps/dringg-desktop"),
-		"[Desktop Entry]\nType=Application\nVersion=1.5\nName=Dringg Phone (org.dringg.phone.desktop.dev)\nComment=Open sip:, sips: and tel: links in Dringg Phone\nExec=\"/home/u/My Apps/dringg-desktop\" %u\nIcon=org.dringg.phone.desktop.dev\nTerminal=false\nCategories=Network;Telephony;\nStartupWMClass=org.dringg.phone.desktop.dev\nMimeType=x-scheme-handler/sip;x-scheme-handler/sips;x-scheme-handler/tel;\nX-Dringg-AppId=org.dringg.phone.desktop.dev\n")
+		"[Desktop Entry]\nType=Application\nVersion=1.5\nName=Dringg Phone (org.dringg.phone.desktop.dev)\nComment=Open sip:, sips: and tel: links in Dringg Phone\nExec=\"/home/u/My Apps/dringg-desktop\" --open-link %u\nIcon=org.dringg.phone.desktop.dev\nTerminal=false\nCategories=Network;Telephony;\nStartupWMClass=org.dringg.phone.desktop.dev\nMimeType=x-scheme-handler/sip;x-scheme-handler/sips;x-scheme-handler/tel;\nX-Dringg-AppId=org.dringg.phone.desktop.dev\n")
 	eq(t, DesktopFileName(dev()), "org.dringg.phone.desktop.dev.desktop")
 	eq(t, DesktopFileName(platform.ProductionIdentity()), "org.dringg.phone.desktop.desktop")
 	if !strings.Contains(HandlerEntry(platform.ProductionIdentity(), "/x"), "\nName=Dringg Phone\n") {
@@ -234,7 +235,7 @@ func TestLinuxRegistrationRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	e, _ := os.ReadFile(filepath.Join(data, "applications/org.dringg.phone.desktop.dev.desktop"))
-	if !strings.Contains(string(e), "Exec=/usr/bin/dringg-desktop %u\n") {
+	if !strings.Contains(string(e), "Exec=/usr/bin/dringg-desktop --open-link %u\n") {
 		t.Error(string(e))
 	}
 	l, _ := os.ReadFile(filepath.Join(config, "mimeapps.list"))
@@ -379,7 +380,7 @@ func TestXDGFolderRules(t *testing.T) {
 
 // new (no Rust test): the Exec path can never inject keys into the file.
 func TestValidateExe(t *testing.T) {
-	for _, bad := range []string{"", "relative/x", "/x\nX-Evil=1", "/x\rY", "/x\x00"} {
+	for _, bad := range []string{"", "relative/x", "/x\nX-Evil=1", "/x\rY", "/x\x00", "/x\u2028X-Evil=1", "/x\u2029y", "/x\u0085y", "/x\xffy"} {
 		if ValidateExe(bad) == nil {
 			t.Errorf("%q accepted", bad)
 		}
@@ -422,7 +423,199 @@ func TestNamesNeverEqualProductionNames(t *testing.T) {
 	if err := devH.Register(); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(pp); !strings.Contains(string(b), "Exec=/usr/bin/prod %u") {
+	if b, _ := os.ReadFile(pp); !strings.Contains(string(b), "Exec=/usr/bin/prod --open-link %u") {
 		t.Error("production launcher changed")
+	}
+}
+
+func newHandler(t *testing.T) (Handler, string, string) {
+	t.Helper()
+	base := t.TempDir()
+	h := Handler{Identity: dev(), Exe: "/usr/bin/dringg-desktop", DataHome: filepath.Join(base, "data"), ConfigHome: filepath.Join(base, "config")}
+	if err := os.MkdirAll(h.ConfigHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := h.DesktopPath()
+	m, _ := h.MimeappsPath()
+	return h, d, m
+}
+
+func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+// new (F7): an unreadable mimeapps.list writes NOTHING (the old code wrote the desktop file first).
+func TestRegisterWritesNothingWhenMimeappsIsUnreadable(t *testing.T) {
+	h, desktop, mime := newHandler(t)
+	if err := os.Mkdir(mime, 0o755); err != nil { // a directory cannot be read as a file, as root too
+		t.Fatal(err)
+	}
+	if err := h.Register(); err == nil {
+		t.Fatal("registered")
+	}
+	if exists(desktop) {
+		t.Error("the desktop file was written")
+	}
+	if exists(filepath.Join(h.DataHome)) {
+		t.Error("the data folder was created")
+	}
+	// the same for a dangling symlink
+	os.Remove(mime)
+	os.Symlink(filepath.Join(h.ConfigHome, "nowhere"), mime)
+	if err := h.Register(); !errors.Is(err, ErrDanglingSymlink) || exists(desktop) {
+		t.Errorf("dangling: %v", err)
+	}
+}
+
+// new (F7): Unregister with an unreadable list keeps our desktop file.
+func TestUnregisterKeepsTheDesktopFileWhenMimeappsIsUnreadable(t *testing.T) {
+	h, desktop, mime := newHandler(t)
+	if err := h.Register(); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(mime)
+	os.Mkdir(mime, 0o755)
+	if err := h.Unregister(); err == nil {
+		t.Fatal("unregistered")
+	}
+	if !exists(desktop) {
+		t.Error("the desktop file was removed")
+	}
+}
+
+// new (F7): a failing last step puts the previous state back.
+func TestRegisterRollsTheDesktopFileBack(t *testing.T) {
+	h, desktop, mime := newHandler(t)
+	os.WriteFile(mime, []byte("[Default Applications]\n"), 0o644)
+	n := 0
+	beforeRenameHook = func(path string) { // only the mimeapps rewrite is disturbed, differently each time
+		if path == mime {
+			n++
+			os.WriteFile(mime, []byte("[Default Applications]\nx=y;\n"+strings.Repeat("z", n)+"\n"), 0o644)
+		}
+	}
+	defer func() { beforeRenameHook = nil }()
+	if err := h.Register(); !errors.Is(err, ErrConcurrentModification) {
+		t.Fatalf("%v", err)
+	}
+	if exists(desktop) {
+		t.Error("the new desktop file stayed")
+	}
+}
+
+// new (F8): the file mode and CRLF line ends are preserved.
+func TestMimeappsKeepsModeAndLineEnds(t *testing.T) {
+	h, _, mime := newHandler(t)
+	os.WriteFile(mime, []byte("# c\r\n[Default Applications]\r\ntext/html=firefox.desktop;\r\n"), 0o600)
+	os.Chmod(mime, 0o600)
+	if err := h.Register(); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(mime)
+	want := "# c\r\n[Default Applications]\r\ntext/html=firefox.desktop;\r\nx-scheme-handler/sip=" + DesktopFileName(h.Identity) + ";\r\n"
+	if !strings.HasPrefix(string(b), want) || strings.Contains(strings.ReplaceAll(string(b), "\r\n", ""), "\n") {
+		t.Errorf("%q", b)
+	}
+	if st, _ := os.Stat(mime); st.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", st.Mode())
+	}
+	// unregister keeps both too
+	if err := h.Unregister(); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(mime)
+	if string(b) != "# c\r\n[Default Applications]\r\ntext/html=firefox.desktop;\r\n" {
+		t.Errorf("%q", b)
+	}
+	if st, _ := os.Stat(mime); st.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", st.Mode())
+	}
+	// LF files and a new file: LF, 0644
+	os.Remove(mime)
+	if err := h.Register(); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(mime)
+	if strings.Contains(string(b), "\r") {
+		t.Errorf("%q", b)
+	}
+	if st, _ := os.Stat(mime); st.Mode().Perm() != 0o644 {
+		t.Errorf("mode %v", st.Mode())
+	}
+}
+
+// new (F8): a symlink to a real file is written through; a dangling one is refused and stays a symlink.
+func TestMimeappsSymlinks(t *testing.T) {
+	h, _, mime := newHandler(t)
+	real := filepath.Join(t.TempDir(), "dotfiles-mimeapps.list")
+	os.WriteFile(real, []byte("[Default Applications]\ntext/html=a.desktop;\n"), 0o640)
+	os.Symlink(real, mime)
+	if err := h.Register(); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Lstat(mime); st.Mode()&os.ModeSymlink == 0 {
+		t.Error("the symlink was replaced")
+	}
+	if b, _ := os.ReadFile(real); !strings.Contains(string(b), "x-scheme-handler/tel=") {
+		t.Errorf("%q", b)
+	}
+	if st, _ := os.Stat(real); st.Mode().Perm() != 0o640 {
+		t.Errorf("mode %v", st.Mode())
+	}
+	h2, _, mime2 := newHandler(t)
+	target := filepath.Join(h2.ConfigHome, "missing-target")
+	os.Symlink(target, mime2)
+	if err := h2.Register(); !errors.Is(err, ErrDanglingSymlink) {
+		t.Fatalf("%v", err)
+	}
+	if st, err := os.Lstat(mime2); err != nil || st.Mode()&os.ModeSymlink == 0 {
+		t.Error("dangling symlink replaced")
+	}
+	if exists(target) {
+		t.Error("target created")
+	}
+}
+
+// new (F8): a change between read and rename is noticed: one retry, then a typed error; the other writer's content survives.
+func TestMimeappsConcurrentModification(t *testing.T) {
+	h, _, mime := newHandler(t)
+	os.WriteFile(mime, []byte("[Default Applications]\ntext/html=a.desktop;\n"), 0o644)
+	calls := 0
+	beforeRenameHook = func(path string) {
+		if path != mime {
+			return
+		}
+		calls++
+		if calls == 1 { // somebody else rewrites the list once: the retry reads it and succeeds
+			os.WriteFile(mime, []byte("[Default Applications]\ntext/html=a.desktop;\ntext/plain=b.desktop;\n"), 0o644)
+		}
+	}
+	defer func() { beforeRenameHook = nil }()
+	if err := h.Register(); err != nil {
+		t.Fatalf("one change: %v", err)
+	}
+	b, _ := os.ReadFile(mime)
+	if !strings.Contains(string(b), "text/plain=b.desktop;") || !strings.Contains(string(b), "x-scheme-handler/sip=") || calls != 2 {
+		t.Errorf("calls %d: %q", calls, b)
+	}
+	// changing on both attempts fails and leaves the other writer's file and no temporary file
+	n := 0
+	beforeRenameHook = func(path string) {
+		if path == mime {
+			n++
+			os.WriteFile(mime, []byte(strings.Repeat("# other writer\n", n)), 0o644)
+		}
+	}
+	os.WriteFile(mime, []byte("[Default Applications]\n"), 0o644)
+	h.Unregister() // nothing of ours in it: nothing to rewrite, no hook call
+	n = 0
+	os.WriteFile(mime, []byte("[Default Applications]\ntext/html=a.desktop;\n"), 0o644)
+	if err := h.Register(); !errors.Is(err, ErrConcurrentModification) {
+		t.Fatalf("%v", err)
+	}
+	if got, _ := os.ReadFile(mime); !strings.HasPrefix(string(got), "# other writer\n") || strings.Contains(string(got), "x-scheme-handler") {
+		t.Errorf("%q", got)
+	}
+	ents, _ := os.ReadDir(h.ConfigHome)
+	if len(ents) != 1 {
+		t.Errorf("leftover files: %v", ents)
 	}
 }

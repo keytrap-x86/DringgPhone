@@ -40,6 +40,10 @@ type Registry interface {
 	WriteString(key, name, data string) error
 	// DeleteValue removes a value; a missing key or value is success.
 	DeleteValue(key, name string) error
+	// KeyExists reports whether the KEY exists (it may hold no value at all, or only subkeys): a class that uses only a key
+	// default, DelegateExecute or subkeys is still somebody's class. For keys below `Software\Classes` the real
+	// registry asks the merged view (HKCR), so a machine-wide class of another app counts too.
+	KeyExists(key string) bool
 }
 
 // QuoteArg quotes one argument for CommandLineToArgvW.
@@ -101,8 +105,28 @@ func CapabilitiesKey(id platform.AppIdentity) string {
 	return `Software\` + id.DataFolderName() + `\Capabilities`
 }
 
-// OpenCommand is the command a call link opens: `"<exe>" "%1"`.
-func OpenCommand(exe string) string { return CommandLine(exe, "%1") }
+// ProgIDCommandKey is `Software\Classes\<ProgID>\shell\open\command` (where ProgIDValues writes our open command).
+func ProgIDCommandKey(id platform.AppIdentity) string {
+	return Classes + `\` + ProgID(id) + `\shell\open\command`
+}
+
+// OpenCommand is the command a call link opens: `"<exe>" --open-link "%1"`.
+//
+// SECURITY DEVIATION (F9, differs from the Rust app, which registered `"<exe>" "%1"`): the shell substitutes %1 textually, so
+// a link such as `sip:a" --some-flag x "` would become extra ARGUMENTS of the launch. Everything after `--open-link` is
+// data: the app reads its command line only through links.ParseInvocation, which honours no flag in a link launch and keeps
+// the first link only. Affected inventory rows: every registered open command (ProgID shell\open\command and the three
+// `Software\Classes\<scheme>\shell\open\command`), the exact-value row of the URL-handler registry model, and the
+// ownership comparison (earlier registrations are recognised by the owner marker, LegacyOpenCommand as a fallback).
+func OpenCommand(exe string) string { return QuoteArg(exe) + " " + links.OpenLinkFlag + ` "%1"` }
+
+// LegacyOpenCommand is the command the Rust app (and earlier builds of this one) registered: `"<exe>" "%1"`. Only used to
+// recognise an old registration as ours.
+func LegacyOpenCommand(exe string) string { return CommandLine(exe, "%1") }
+
+// OwnerValueName is the marker value we write into every scheme class we create (`Software\Classes\<scheme>`): its data is
+// the app id. A class carrying it is ours whatever executable path its command names (a self-install at another path).
+const OwnerValueName = "X-Dringg-AppId"
 
 // ProgIDValues are the values that list the app in Settings > Default apps (10 values): the ProgID class, the
 // capabilities with the three URL associations, and the RegisteredApplications entry. All names are derived from the
@@ -125,10 +149,11 @@ func ProgIDValues(id platform.AppIdentity, exe string) []Value {
 	return append(out, Value{RegisteredApplications, name, caps})
 }
 
-// SchemeKeyValues are the identity-INDEPENDENT scheme classes `Software\Classes\sip|sips|tel` (12 values) that Windows
-// uses while the user has made no choice. They are shared by every build of every identity, so they are written only by
-// the production identity and only when absent or already ours (see urlhandler, PLAT-062 deviation).
-func SchemeKeyValues(exe string) []Value {
+// SchemeKeyValues are the identity-INDEPENDENT scheme classes `Software\Classes\sip|sips|tel` (15 values: the 12 of Rust plus
+// the owner marker per class) that Windows uses while the user has made no choice. They are shared by every build of every
+// identity, so they are written only by the production identity and only when the class key does not exist or is already
+// ours (see urlhandler, PLAT-062 deviation).
+func SchemeKeyValues(id platform.AppIdentity, exe string) []Value {
 	cmd := OpenCommand(exe)
 	icon := QuoteArg(exe) + ",0"
 	var out []Value
@@ -137,6 +162,7 @@ func SchemeKeyValues(exe string) []Value {
 		out = append(out,
 			Value{k, "", "URL:" + strings.ToUpper(s.String()) + " link"},
 			Value{k, "URL Protocol", ""},
+			Value{k, OwnerValueName, id.AppID()},
 			Value{k + `\DefaultIcon`, "", icon},
 			Value{k + `\shell\open\command`, "", cmd},
 		)
@@ -144,10 +170,13 @@ func SchemeKeyValues(exe string) []Value {
 	return out
 }
 
-// URLHandlerValues is everything Rust "Make Dringg Phone the handler" wrote, in order (22 values).
+// URLHandlerValues is everything Rust "Make Dringg Phone the handler" wrote, in order (25 values: 22 plus the three markers).
 func URLHandlerValues(id platform.AppIdentity, exe string) []Value {
-	return append(ProgIDValues(id, exe), SchemeKeyValues(exe)...)
+	return append(ProgIDValues(id, exe), SchemeKeyValues(id, exe)...)
 }
+
+// SchemeClassKey is `Software\Classes\<scheme>`.
+func SchemeClassKey(s links.Scheme) string { return Classes + `\` + s.String() }
 
 // UserChoiceKey is `...\UrlAssociations\<scheme>\UserChoice` (value ProgId): the user's choice in Default apps.
 func UserChoiceKey(s links.Scheme) string { return URLAssociations + `\` + s.String() + `\UserChoice` }
@@ -166,19 +195,36 @@ const (
 	OwnerNobody
 )
 
-// OwnerOf: the user's choice wins; without one, the per-user class command (PLAT-064). Absent values are "" with false.
-func OwnerOf(userChoice string, class string, ourProgID, ourCommand string) SchemeOwner {
+// Ours is what identifies our registrations.
+type Ours struct {
+	ProgID string
+	AppID  string
+	// Commands are the open commands that count as ours when a class has no marker (the current and the legacy form for the
+	// executable now running).
+	Commands []string
+}
+
+// OwnerOf: the user's choice wins; without one, the per-user class (PLAT-064). Absent values are "". A class is ours when it
+// carries our marker (any executable path: a previous self-install) or, without a marker, names exactly one of our commands.
+func OwnerOf(userChoice, classCommand, classMarker string, ours Ours) SchemeOwner {
 	if userChoice != "" {
-		if strings.EqualFold(userChoice, ourProgID) {
+		if strings.EqualFold(userChoice, ours.ProgID) {
 			return OwnerUs
 		}
 		return OwnerOtherApp
 	}
-	switch {
-	case class == ourCommand && class != "":
-		return OwnerUs
-	case class != "":
-		return OwnerOtherApp
+	if classCommand == "" {
+		return OwnerNobody
 	}
-	return OwnerNobody
+	if classMarker != "" && strings.EqualFold(classMarker, ours.AppID) {
+		return OwnerUs
+	}
+	if classMarker == "" {
+		for _, c := range ours.Commands {
+			if c == classCommand {
+				return OwnerUs
+			}
+		}
+	}
+	return OwnerOtherApp
 }

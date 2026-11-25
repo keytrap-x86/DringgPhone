@@ -11,7 +11,11 @@
 //	         from UserChoice. MyGo writes only the identity-independent `Software\Classes\<scheme>` (a development build
 //	         would overwrite the production app's handler) and ignores UserChoice (the real owner on Windows 8+).
 //	macOS    MyGo: RegisterURLScheme / IsURLSchemeRegistered (Launch Services default handler of the bundle). The scheme
-//	         must be declared in the bundle (`urlSchemes` in mygo.json / mygo.config.ts): MyGo returns an error otherwise.
+//	         must be declared in the bundle (`urlSchemes` in mygo.json / mygo.config.ts): MyGo returns an error otherwise. ONLY
+//	         for the production identity unless AllowDevelopmentDefault is set (see macos.go for what MyGo does).
+//
+// Registered commands (F9, a security deviation from the Rust app): Windows `"<exe>" --open-link "%1"`, Linux
+// `Exec=<exe> --open-link %u`; everything after `--open-link` is data (links.ParseInvocation).
 package urlhandler
 
 import (
@@ -199,6 +203,9 @@ type Config struct {
 	Registry winreg.Registry
 	// macOS: mygo.App (a fake in tests).
 	Host MacHost
+	// AllowDevelopmentDefault (macOS): let Register change the system-wide default handler for a NON-production identity.
+	// Off by default: see macos.
+	AllowDevelopmentDefault bool
 }
 
 // New returns the registrar of cfg.GOOS; an OS without one gets a registrar reporting Unsupported.
@@ -209,7 +216,7 @@ func New(cfg Config) Registrar {
 	case "windows":
 		return &windows{id: cfg.Identity, exe: cfg.Exe, reg: cfg.Registry}
 	case "darwin":
-		return &macos{host: cfg.Host}
+		return &macos{host: cfg.Host, identity: cfg.Identity, allowDev: cfg.AllowDevelopmentDefault}
 	}
 	return unsupported{}
 }

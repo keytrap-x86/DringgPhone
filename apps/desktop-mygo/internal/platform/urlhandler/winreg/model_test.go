@@ -56,7 +56,7 @@ func TestURLHandlerValuesExact(t *testing.T) {
 	exe := `C:\Program Files\Dringg Phone\dringg-desktop.exe`
 	vals := URLHandlerValues(platform.ProductionIdentity(), exe)
 	q := `"C:\Program Files\Dringg Phone\dringg-desktop.exe"`
-	cmd := q + ` "%1"`
+	cmd := q + ` --open-link "%1"`
 	find := func(key, name string) (string, bool) {
 		for _, v := range vals {
 			if v.Key == key && v.Name == name {
@@ -80,8 +80,9 @@ func TestURLHandlerValuesExact(t *testing.T) {
 	for _, s := range []string{"sip", "sips", "tel"} {
 		chk(`Software\Classes\`+s+`\shell\open\command`, "", cmd)
 		chk(`Software\Classes\`+s, "URL Protocol", "")
+		chk(`Software\Classes\`+s, OwnerValueName, "org.dringg.phone.desktop")
 	}
-	if len(vals) != 6+3+1+3*4 || len(ProgIDValues(platform.ProductionIdentity(), exe)) != 10 || len(SchemeKeyValues(exe)) != 12 {
+	if len(vals) != 6+3+1+3*5 || len(ProgIDValues(platform.ProductionIdentity(), exe)) != 10 || len(SchemeKeyValues(platform.ProductionIdentity(), exe)) != 15 {
 		t.Errorf("count %d", len(vals))
 	}
 	for _, v := range vals {
@@ -98,23 +99,54 @@ func TestURLHandlerValuesExact(t *testing.T) {
 	}
 }
 
-// Rust: registry_model.rs::scheme_owner_table
+// new (F9): the exact registered command strings; `--open-link` is unquoted, the link placeholder quoted.
+func TestOpenCommandExact(t *testing.T) {
+	if got := OpenCommand(`C:\Program Files\Dringg Phone\dringg-desktop.exe`); got != `"C:\Program Files\Dringg Phone\dringg-desktop.exe" --open-link "%1"` {
+		t.Error(got)
+	}
+	if got := LegacyOpenCommand(`C:\x.exe`); got != `"C:\x.exe" "%1"` {
+		t.Error(got)
+	}
+}
+
+// Rust: registry_model.rs::scheme_owner_table (the signature changed with F10: a marker, not command equality, decides)
 func TestSchemeOwnerTable(t *testing.T) {
-	pid, cmd := "DringgPhoneDesktop.CallLink", `"C:\x.exe" "%1"`
+	ours := Ours{ProgID: "DringgPhoneDesktop.CallLink", AppID: "org.dringg.phone.desktop", Commands: []string{`"C:\x.exe" --open-link "%1"`, `"C:\x.exe" "%1"`}}
 	rows := []struct {
-		choice, class string
-		want          SchemeOwner
+		choice, class, marker string
+		want                  SchemeOwner
 	}{
-		{pid, "", OwnerUs},
-		{"dringgphonedesktop.calllink", "", OwnerUs},
-		{"Skype.tel", cmd, OwnerOtherApp},
-		{"", cmd, OwnerUs},
-		{"", `"C:\other.exe" "%1"`, OwnerOtherApp},
-		{"", "", OwnerNobody},
+		{ours.ProgID, "", "", OwnerUs},
+		{"dringgphonedesktop.calllink", "", "", OwnerUs},
+		{"Skype.tel", ours.Commands[0], "", OwnerOtherApp},
+		{"", ours.Commands[0], "", OwnerUs},                                          // no marker, our current command
+		{"", ours.Commands[1], "", OwnerUs},                                          // the Rust app's registration
+		{"", `"C:\other.exe" "%1"`, "", OwnerOtherApp},                               // foreign
+		{"", `"D:\old\x.exe" --open-link "%1"`, "org.dringg.phone.desktop", OwnerUs}, // a previous self-install elsewhere
+		{"", `"D:\old\x.exe" --open-link "%1"`, "ORG.DRINGG.PHONE.DESKTOP", OwnerUs},
+		{"", ours.Commands[0], "org.dringg.phone.someone-else", OwnerOtherApp}, // another marker wins over the command text
+		{"", "", "org.dringg.phone.desktop", OwnerNobody},
+		{"", "", "", OwnerNobody},
 	}
 	for i, r := range rows {
-		if got := OwnerOf(r.choice, r.class, pid, cmd); got != r.want {
+		if got := OwnerOf(r.choice, r.class, r.marker, ours); got != r.want {
 			t.Errorf("row %d: %v", i, got)
+		}
+	}
+}
+
+// new (F10): KeyExists means the key, however little is in it.
+func TestMemoryKeyExists(t *testing.T) {
+	m := &Memory{}
+	m.WriteString(`Software\Classes\tel\shell\open\command`, "DelegateExecute", "{x}")
+	for _, k := range []string{`Software\Classes\tel\shell\open\command`, `software\classes\TEL`, `Software\Classes\tel\shell`, `Software\Classes`} {
+		if !m.KeyExists(k) {
+			t.Errorf("%s", k)
+		}
+	}
+	for _, k := range []string{`Software\Classes\te`, `Software\Classes\sip`, `Software\Classes\tel\shell\open\commandx`} {
+		if m.KeyExists(k) {
+			t.Errorf("%s", k)
 		}
 	}
 }

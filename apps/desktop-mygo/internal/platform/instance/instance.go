@@ -2,7 +2,6 @@ package instance
 
 import (
 	"sync"
-	"time"
 )
 
 // Role is what Acquire decided for this process.
@@ -19,21 +18,35 @@ const (
 type Result struct {
 	Role   Role
 	Server Server // non-nil for RolePrimary
+	// Dropped is how many of the message's links could not be encoded (more than MaxLinks, longer than links.MaxLinkLen, or
+	// over MaxMessage) and so were NOT forwarded; 0 for any launch ParseInvocation produced (one link at most).
+	Dropped int
 }
 
 // Server is the primary's listener.
 type Server interface {
-	// Serve starts receiving; sink is called from listener goroutines (NOT the UI thread; hand over with Window.Update)
-	// for every valid forwarded launch, one at a time. Calling Serve again is ignored.
+	// Serve starts receiving; sink is called from ONE delivery goroutine (NOT the UI thread; hand over with Window.Update), in
+	// arrival order, for every valid forwarded launch. The listener never waits for the sink: acknowledged messages wait in a
+	// bounded queue (16), and a launch is acknowledged ("OK") only after it is queued. Calling Serve again is ignored.
+	// Does not block.
 	Serve(sink func(Forwarded))
-	// Close stops listening and (Unix) removes the socket file if it is still ours. Idempotent.
+	// Close stops listening, refuses further launches (they get no acknowledgement), waits for the already acknowledged
+	// ones to reach the sink, removes the socket file if it is still ours and releases the election lock (Unix). Blocks for
+	// at most CloseTimeout (2 s), normally for microseconds; safe from any goroutine, including one the sink is waiting for
+	// (a sink that blocks makes Close return ErrCloseTimeout after the bound; it never deadlocks). Idempotent.
+	//
+	// RELAUNCH / UPDATE: the wiring MUST Close the server BEFORE it spawns a replacement process (Relaunch, an updater
+	// restarting the app). While the old primary still holds the endpoint, the new process finds it alive, forwards its
+	// launch to the dying instance, is acknowledged and exits: the user is left with no window. After Close the lock is
+	// free and the new process becomes the primary.
 	Close() error
 }
 
 // Manager is the small interface the app wiring and tests use.
 type Manager interface {
-	// Acquire becomes the primary or forwards msg to the running primary. It may block up to about 2 s (Windows: 4 s with
-	// retries): call it from main before the UI starts, or from a worker.
+	// Acquire becomes the primary or forwards msg to the running primary. It blocks for at most AcquireTimeout (4 s) on every
+	// OS (typically a few milliseconds; only a primary that is still starting, or that does not answer, costs retries): call
+	// it from main before the UI starts, or from a worker.
 	// Errors (errors.Is): ErrSetupFailed -> the app may run anyway; ErrPrimaryUnresponsive -> report and exit.
 	Acquire(msg Forwarded) (Result, error)
 }
@@ -51,20 +64,6 @@ func WatchOpenURLs(goos string, host URLHost, sink func(Forwarded)) (stop func()
 		return func() {}
 	}
 	return host.OnOpenURL(func(url string) { sink(Forwarded{Links: []string{url}}) })
-}
-
-// forwardWithRetry calls try up to attempts times, sleeping between failures; nil on the first success, else the last error.
-func forwardWithRetry(attempts int, pause time.Duration, sleep func(time.Duration), try func() error) error {
-	var err error
-	for i := 0; i < attempts; i++ {
-		if err = try(); err == nil {
-			return nil
-		}
-		if i < attempts-1 {
-			sleep(pause)
-		}
-	}
-	return err
 }
 
 // FakeManager is a Manager for tests and for wiring without effects.

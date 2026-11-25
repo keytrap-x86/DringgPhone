@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"dringgphone/desktop/internal/core/platform"
 	"dringgphone/desktop/internal/platform/links"
@@ -72,9 +73,12 @@ func ExecValue(program string, args []string, extra string) string {
 	return line
 }
 
+// isLineBreak is a control character or a Unicode line/paragraph separator (U+2028, U+2029; U+0085 is a control).
+func isLineBreak(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp) }
+
 func oneLine(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if isLineBreak(r) {
 			return ' '
 		}
 		return r
@@ -92,13 +96,18 @@ func SchemeMimes() []string {
 
 // HandlerEntry is the launcher and call-link handler entry. Registering supported schemes here does not change their
 // defaults. exe must have passed ValidateExe (no control characters).
+//
+// SECURITY DEVIATION (F9, differs from the Rust app, which registered `Exec=<exe> %u`): the command is
+// `Exec=<exe> --open-link %u`. Everything after `--open-link` is data: the app reads its command line only through
+// links.ParseInvocation, which honours no flag in a link launch. Affected inventory rows: the desktop-entry Exec line of the
+// launcher / call-link handler (PLAT-047/048 and the exact-text rows that quote it).
 func HandlerEntry(id platform.AppIdentity, exe string) string {
 	var mimes strings.Builder
 	for _, m := range SchemeMimes() {
 		mimes.WriteString(m + ";")
 	}
 	return fmt.Sprintf("[Desktop Entry]\nType=Application\nVersion=1.5\nName=%s\nComment=Open sip:, sips: and tel: links in Dringg Phone\nExec=%s\nIcon=%s\nTerminal=false\nCategories=Network;Telephony;\nStartupWMClass=%s\nMimeType=%s\n%s=%s\n",
-		oneLine(DisplayName(id)), ExecValue(exe, nil, "%u"), id.AppID(), id.AppID(), mimes.String(), OwnerKey, id.AppID())
+		oneLine(DisplayName(id)), ExecValue(exe, []string{links.OpenLinkFlag}, "%u"), id.AppID(), id.AppID(), mimes.String(), OwnerKey, id.AppID())
 }
 
 // AutostartEntry is the autostart entry (XDG Autostart Specification).
@@ -108,14 +117,18 @@ func AutostartEntry(id platform.AppIdentity, exe string) string {
 }
 
 // ValidateExe refuses what must never reach an Exec line: an empty or non-absolute path (Linux paths start with `/`)
-// and control characters (a newline would inject extra keys into the file). DEVIATION: Rust did not check (PLAT-050).
+// and control characters or Unicode line / paragraph separators (U+2028, U+2029: a newline would inject extra keys into the
+// file; some readers treat the separators as line ends), and invalid UTF-8. DEVIATION: Rust did not check (PLAT-050).
 func ValidateExe(exe string) error {
 	if exe == "" || !strings.HasPrefix(exe, "/") {
 		return fmt.Errorf("executable path %q is not absolute", exe)
 	}
+	if !utf8.ValidString(exe) {
+		return fmt.Errorf("executable path is not valid UTF-8")
+	}
 	for _, c := range exe {
-		if unicode.IsControl(c) {
-			return fmt.Errorf("executable path contains a control character")
+		if isLineBreak(c) {
+			return fmt.Errorf("executable path contains a control character or a line separator")
 		}
 	}
 	return nil

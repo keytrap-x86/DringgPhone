@@ -68,43 +68,41 @@ func (h Handler) Installed() bool {
 	return err == nil && st.Mode().IsRegular()
 }
 
-// mimeappsText reads mimeapps.list: "" when it does not exist.
-func (h Handler) mimeappsText() (string, string, error) {
+// readMimeapps reads mimeapps.list (empty text when it does not exist). A dangling symbolic link is ErrDanglingSymlink.
+func (h Handler) readMimeapps() (textFile, error) {
 	p, err := h.MimeappsPath()
 	if err != nil {
-		return "", "", err
+		return textFile{}, err
 	}
-	// A dotfile manager often makes mimeapps.list a symlink: write through it, never replace it.
-	target := p
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		target = r
-	}
-	b, err := os.ReadFile(target)
-	if errors.Is(err, fs.ErrNotExist) {
-		return target, "", nil
-	}
-	if err != nil {
-		return "", "", fmt.Errorf("cannot read %s: %w", p, err)
-	}
-	return target, string(b), nil
+	return readTextFile(p)
 }
 
 // Default is the first desktop id mimeapps.list lists for mime ("" when none or unreadable).
 func (h Handler) Default(mime string) string {
-	_, text, err := h.mimeappsText()
+	tf, err := h.readMimeapps()
 	if err != nil {
 		return ""
 	}
-	v, _ := MimeappsDefault(text, mime)
+	v, _ := MimeappsDefault(tf.Text, mime)
 	return v
 }
 
 // Register writes the launcher entry and makes it the default of the three schemes in mimeapps.list; other lines are kept.
 //
+// ORDER (F7): everything that can fail on reading is read and validated FIRST (the executable, both paths, the owner of an
+// existing desktop file, the readability of mimeapps.list, a dangling symlink there); only then is anything written, so an
+// unreadable list writes nothing at all. If the final rewrite of mimeapps.list fails after the desktop file was written,
+// the desktop file is put back as it was (or removed when it did not exist).
+//
+// mimeapps.list is rewritten with its mode and line-end style preserved, through a symbolic link, and with a check against a
+// concurrent change before the rename (see rewriteTextFile).
+//
 // DEVIATION (PLAT-049, asymmetry 2): Rust overwrote `<id>.desktop` without checking the owner marker, while Install
 // refused a foreign file. Register applies the SAME owner check as Install: a file without our marker is never
 // overwritten (ErrForeignFile). Also, an unreadable mimeapps.list is an error (Rust treated it as empty and would have
 // replaced the user's list by ours).
+//
+// Blocking: a few small file operations (no network, no waiting on another process); call from a worker.
 func (h Handler) Register() error {
 	if err := ValidateExe(h.Exe); err != nil {
 		return err
@@ -113,38 +111,50 @@ func (h Handler) Register() error {
 	if err != nil {
 		return err
 	}
-	if _, err := h.MimeappsPath(); err != nil {
+	mimePath, err := h.MimeappsPath()
+	if err != nil {
 		return err
 	}
-	if _, _, err := h.readOwned(desktop); err != nil {
+	prev, hadPrev, err := h.readOwned(desktop)
+	if err != nil {
+		return err
+	}
+	if _, err := h.readMimeapps(); err != nil { // validates the list before anything is written
 		return err
 	}
 	if err := WriteAtomic(desktop, []byte(HandlerEntry(h.Identity, h.Exe)), 0o644); err != nil {
 		return err
 	}
-	target, old, err := h.mimeappsText()
-	if err != nil {
+	id := DesktopFileName(h.Identity)
+	if err := rewriteTextFile(mimePath, func(old string) string { return MimeappsWithDefaults(old, SchemeMimes(), id) }); err != nil {
+		if hadPrev {
+			_ = WriteAtomic(desktop, []byte(prev), 0o644)
+		} else {
+			_ = os.Remove(desktop)
+		}
 		return err
 	}
-	nu := MimeappsWithDefaults(old, SchemeMimes(), DesktopFileName(h.Identity))
-	if nu == old {
-		return nil
-	}
-	return WriteAtomic(target, []byte(nu), 0o644)
+	return nil
 }
 
 // Unregister (NEW, no Rust equivalent) removes our desktop file and our entries from the defaults of the three schemes;
 // defaults of other applications, other files and our icon are left alone. A desktop file without our marker is
-// not removed (ErrForeignFile) and the defaults are then not touched either. Missing files are not an error.
+// not removed (ErrForeignFile) and the defaults are then not touched either. Missing files are not an error. An unreadable
+// mimeapps.list is an error BEFORE the desktop file is removed.
 func (h Handler) Unregister() error {
 	desktop, err := h.DesktopPath()
 	if err != nil {
 		return err
 	}
-	if _, err := h.MimeappsPath(); err != nil {
+	mimePath, err := h.MimeappsPath()
+	if err != nil {
 		return err
 	}
 	_, owned, err := h.readOwned(desktop)
+	if err != nil {
+		return err
+	}
+	tf, err := h.readMimeapps()
 	if err != nil {
 		return err
 	}
@@ -153,18 +163,11 @@ func (h Handler) Unregister() error {
 			return fmt.Errorf("cannot remove %s: %w", desktop, err)
 		}
 	}
-	target, old, err := h.mimeappsText()
-	if err != nil {
-		return err
-	}
-	if old == "" {
+	if tf.Text == "" {
 		return nil
 	}
-	nu := MimeappsWithoutDefaults(old, SchemeMimes(), DesktopFileName(h.Identity))
-	if nu == old {
-		return nil
-	}
-	return WriteAtomic(target, []byte(nu), 0o644)
+	id := DesktopFileName(h.Identity)
+	return rewriteTextFile(mimePath, func(old string) string { return MimeappsWithoutDefaults(old, SchemeMimes(), id) })
 }
 
 // Install is `linux_desktop::install`: the launcher and the icon of an unpackaged build, for the window's app id. Called

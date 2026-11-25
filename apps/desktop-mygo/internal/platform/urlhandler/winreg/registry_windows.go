@@ -4,6 +4,7 @@ package winreg
 
 import (
 	"errors"
+	"strings"
 
 	"golang.org/x/sys/windows/registry"
 )
@@ -57,4 +58,21 @@ func (system) DeleteValue(key, name string) error {
 		return err
 	}
 	return nil
+}
+
+// KeyExists: below `Software\Classes` the merged HKCR view is asked (it also shows machine-wide classes of other apps, which
+// a per-user class would silently override); everything else is HKCU.
+func (system) KeyExists(key string) bool {
+	root, path := registry.CURRENT_USER, key
+	if rest, ok := strings.CutPrefix(key, Classes+`\`); ok {
+		root, path = registry.CLASSES_ROOT, rest
+	}
+	k, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return false
+	}
+	if err == nil {
+		k.Close()
+	}
+	return true // exists, or cannot be told (access denied): never treated as absent
 }

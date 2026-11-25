@@ -80,3 +80,17 @@ func (m *Memory) Keys() []string {
 
 // ErrUnsupported is returned by the registry of an OS without one.
 var ErrUnsupported = errors.New("the Windows registry is not available on this operating system")
+
+// KeyExists is true when a value is stored in the key or below it (Memory models keys only through their values).
+func (m *Memory) KeyExists(key string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k := strings.ToLower(key)
+	for mk := range m.vals {
+		kk, _, _ := strings.Cut(mk, "\x00")
+		if kk == k || strings.HasPrefix(kk, k+`\`) {
+			return true
+		}
+	}
+	return false
+}

@@ -144,17 +144,72 @@ func LooksLikeCallLink(arg string) bool {
 	return ok
 }
 
-// CallLinksIn returns the arguments of a launch that are call links (raw; at most max). Flags and anything else are
-// skipped. A negative max returns none.
+// OpenLinkFlag is the argument the registered handler commands put in front of the link (Windows registry command
+// `"<exe>" --open-link "%1"`, Linux `Exec=<exe> --open-link %u`). Everything after it is DATA (see ParseInvocation).
+const OpenLinkFlag = "--open-link"
+
+// InvocationKind tells how a launch's command line is to be read.
+type InvocationKind int
+
+const (
+	// InvocationNormal: no call link anywhere; Flags are the arguments as given.
+	InvocationNormal InvocationKind = iota + 1
+	// InvocationLink: a launch on behalf of a call link (OpenLinkFlag present, or any argument that looks like a link).
+	// NO flag is honoured.
+	InvocationLink
+)
+
+// Invocation is a command line read once, by ParseInvocation.
+type Invocation struct {
+	Kind InvocationKind
+	// Flags: InvocationNormal only: the raw arguments (the app decides which ones it knows). Always nil for InvocationLink,
+	// so a flag smuggled in through a link can never be honoured.
+	Flags []string
+	// Link is the first link of an InvocationLink, raw and untrusted (ParseCallLink decides). Empty when there is none
+	// (`--open-link` followed by nothing or by something that is not a link).
+	Link string
+}
+
+// HasLink reports whether the invocation carries a link.
+func (i Invocation) HasLink() bool { return i.Kind == InvocationLink && i.Link != "" }
+
+// ParseInvocation is the ONLY way the app interprets its command line (everything that reads os.Args must go through it).
+//
+// A link is untrusted input, and the shell that opens it may split it into several arguments (Windows substitutes `%1`
+// textually: the link `sip:a" --flag x "` becomes extra arguments). So:
+//
+//   - If OpenLinkFlag is among the arguments, or ANY argument looks like a call link (the scheme only: a malformed link is
+//     still a link, it must not turn into a normal launch that honours flags), the result is an InvocationLink: no flag is
+//     honoured and only ONE link is kept.
+//   - With OpenLinkFlag, the link is the argument right AFTER its first occurrence, when that looks like a link; everything
+//     else (a flag-looking value, further arguments, arguments before the flag) is dropped as data.
+//   - Without it, the link is the first argument that looks like a link.
+//   - Otherwise it is a normal invocation and every argument is a flag.
+func ParseInvocation(args []string) Invocation {
+	for i, a := range args {
+		if a != OpenLinkFlag {
+			continue
+		}
+		inv := Invocation{Kind: InvocationLink}
+		if i+1 < len(args) && LooksLikeCallLink(args[i+1]) {
+			inv.Link = args[i+1]
+		}
+		return inv
+	}
+	for _, a := range args {
+		if LooksLikeCallLink(a) {
+			return Invocation{Kind: InvocationLink, Link: a}
+		}
+	}
+	return Invocation{Kind: InvocationNormal, Flags: append([]string{}, args...)}
+}
+
+// CallLinksIn returns the call link of a launch (raw; at most max, and never more than ONE: see ParseInvocation). Flags
+// and anything else are skipped. A max below 1 returns none.
 func CallLinksIn(args []string, max int) []string {
 	out := []string{}
-	for _, a := range args {
-		if len(out) >= max {
-			break
-		}
-		if LooksLikeCallLink(a) {
-			out = append(out, a)
-		}
+	if inv := ParseInvocation(args); inv.HasLink() && max >= 1 {
+		out = append(out, inv.Link)
 	}
 	return out
 }

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -42,7 +43,7 @@ func b64Decode(s string) ([]byte, error) {
 // proofChallenge is the pending enrolment challenge: its id, our signature over it, and its expiry (unix seconds).
 type proofChallenge struct {
 	ID        string
-	Signature string
+	Signature domain.Secret
 	Expires   uint64
 }
 
@@ -82,7 +83,7 @@ func encodeSessionDocument(s *session) []byte {
 	w := newWriter().str("key", s.key.Reveal()).str("bearer", s.bearer.Reveal()).str("client_nonce", s.clientNonce).str("name", s.name)
 	w.optStr("installation_id", s.installationID).optStr("tenant_id", s.tenantID)
 	if c, ok := s.challenge.Get(); ok {
-		w.raw("challenge", newWriter().str("id", c.ID).str("signature", c.Signature).u64("expires", c.Expires).bytes())
+		w.raw("challenge", newWriter().str("id", c.ID).str("signature", c.Signature.Reveal()).u64("expires", c.Expires).bytes())
 	} else {
 		w.null("challenge")
 	}
@@ -91,7 +92,7 @@ func encodeSessionDocument(s *session) []byte {
 		if i > 0 {
 			routes = append(routes, ',')
 		}
-		routes = append(routes, newWriter().str("local_id", r.LocalID).str("remote_id", r.RemoteID).str("proof", r.Proof).
+		routes = append(routes, newWriter().str("local_id", r.LocalID).str("remote_id", r.RemoteID).str("proof", r.Proof.Reveal()).
 			str("username", r.Username).str("password", r.Password.Reveal()).bytes()...)
 	}
 	w.raw("routes", append(routes, ']'))
@@ -114,7 +115,7 @@ func decodeSessionDocument(raw string) (*session, error) {
 	s.installationID = o.optStr("installation_id")
 	s.tenantID = o.optStr("tenant_id")
 	if c, ok := o.optObject("challenge", false); ok {
-		s.challenge = domain.Some(proofChallenge{ID: c.str("id"), Signature: c.str("signature"), Expires: c.u64("expires")})
+		s.challenge = domain.Some(proofChallenge{ID: c.str("id"), Signature: domain.NewSecret(c.str("signature")), Expires: c.u64("expires")})
 		if c.err() != nil {
 			o.fail()
 		}
@@ -136,7 +137,7 @@ func decodeRouteDocument(raw []byte) (Route, error) {
 	if err != nil {
 		return Route{}, err
 	}
-	r := Route{LocalID: o.str("local_id"), RemoteID: o.str("remote_id"), Proof: o.str("proof"), Username: o.str("username"), Password: domain.NewSecret(o.str("password"))}
+	r := Route{LocalID: o.str("local_id"), RemoteID: o.str("remote_id"), Proof: domain.NewSecret(o.str("proof")), Username: o.str("username"), Password: domain.NewSecret(o.str("password"))}
 	return r, o.err()
 }
 
@@ -276,7 +277,7 @@ func deviceName(lookup func(string) (string, bool), hostname func() (string, err
 type accountClaim struct {
 	ClientAccountID string
 	Label           string
-	Proof           string
+	Proof           domain.Secret
 }
 
 // Format redacts (the proof is derived from the password).
@@ -287,13 +288,22 @@ func (accountClaim) MarshalJSON() ([]byte, error) {
 	return []byte(`"` + domain.RedactedText + `"`), nil
 }
 
+// Equal compares every field, the proof by content (== would compare the hidden pointer).
+func (c accountClaim) Equal(o accountClaim) bool {
+	return c.ClientAccountID == o.ClientAccountID && c.Label == o.Label && c.Proof.Equal(o.Proof)
+}
+
+func claimsEqual(a, b []accountClaim) bool {
+	return slices.EqualFunc(a, b, accountClaim.Equal)
+}
+
 func claimsBody(claims []accountClaim) []byte {
 	items := []byte{'['}
 	for i, c := range claims {
 		if i > 0 {
 			items = append(items, ',')
 		}
-		items = append(items, newWriter().str("client_account_id", c.ClientAccountID).str("label", c.Label).str("proof", c.Proof).bytes()...)
+		items = append(items, newWriter().str("client_account_id", c.ClientAccountID).str("label", c.Label).str("proof", c.Proof.Reveal()).bytes()...)
 	}
 	return newWriter().raw("accounts", append(items, ']')).bytes()
 }
@@ -318,7 +328,7 @@ func claims(st *state.AppState, secrets platform.SecretStore) ([]accountClaim, e
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, accountClaim{ClientAccountID: profile.ID().String(), Label: boundedLabel(profile.Settings.Title()), Proof: proof})
+		result = append(result, accountClaim{ClientAccountID: profile.ID().String(), Label: boundedLabel(profile.Settings.Title()), Proof: domain.NewSecret(proof)})
 	}
 	return result, nil
 }
@@ -411,7 +421,7 @@ func enroll(d *deps, h *httpClient, secrets platform.SecretStore, s *session) er
 		if err != nil {
 			return ErrStorage
 		}
-		s.challenge = domain.Some(proofChallenge{ID: challengeID, Signature: b64.EncodeToString(sig), Expires: expires})
+		s.challenge = domain.Some(proofChallenge{ID: challengeID, Signature: domain.NewSecret(b64.EncodeToString(sig)), Expires: expires})
 		if err := save(secrets, s); err != nil {
 			return err
 		}
@@ -420,7 +430,7 @@ func enroll(d *deps, h *httpClient, secrets platform.SecretStore, s *session) er
 	if !ok {
 		return ErrStorage
 	}
-	body := newWriter().str("challenge_id", c.ID).str("signature", c.Signature).bytes()
+	body := newWriter().str("challenge_id", c.ID).str("signature", c.Signature.Reveal()).bytes()
 	raw, err := h.post(pathEnrollComplete, domain.None[domain.Secret](), body)
 	if err != nil {
 		return err

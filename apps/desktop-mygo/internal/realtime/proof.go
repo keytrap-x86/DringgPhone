@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/net/idna"
+	"golang.org/x/text/secure/bidirule"
+	"golang.org/x/text/unicode/bidi"
 
 	"dringgphone/desktop/internal/core/domain"
 )
@@ -56,6 +58,21 @@ func sha256Hex(raw []byte) string {
 // forms, percent-decoding of the host, forbidden host code points, and UTS #46 mapping for non-ASCII names through
 // golang.org/x/net/idna (already in go.mod as an indirect requirement). Deliberately stricter than the url crate (it
 // fails closed): a path of "." or ".." segments and an input that is not valid UTF-8.
+//
+// Known differences from the Rust build, both deliberate or unavoidable:
+//   - Toolchain dependence of the IDNA tables: the UTS #46 mapping, validity and joiner tables come from
+//     golang.org/x/net/idna and golang.org/x/text, which follow the Unicode version of this Go toolchain (Unicode 17
+//     with the pinned toolchain), whereas the Rust build uses the tables of its idna/url crates (Unicode 18). A
+//     code point added or re-classified between the two versions can be mapped or refused differently; the proof of
+//     such a domain then differs from the Rust one (a host with such a character would have to be re-claimed).
+//   - Dot-segment paths ("example.com/.", "example.com/..") are rejected here and accepted by the url crate (which
+//     normalises them to "/"). Failing closed is intentional: the domain field of an account never holds a path.
+//
+// Fail-closed hardening beyond x/net/idna (the url crate rejects all of these): an empty punycode label, also when
+// it is next to an ideographic full stop (U+3002, U+FF0E and U+FF61 are mapped to "." first), an empty host
+// (".", ".."), and the Bidi Rule evaluated on the MAPPED labels (see checkBidi). Empty labels in general ("a..b",
+// "example.com..") are NOT refused: the url crate accepts them (idna VerifyDnsLength is off), so refusing them would
+// change the proof of an account the Rust client accepts.
 func canonicalHost(input string) (string, error) {
 	if !utf8.ValidString(input) {
 		return "", errBadHost
@@ -119,6 +136,9 @@ func canonicalHost(input string) (string, error) {
 	}
 	host = strings.Trim(host, "[]")
 	host = strings.TrimRight(host, ".")
+	if host == "" {
+		return "", errBadHost
+	}
 	return strings.ToLower(host), nil
 }
 
@@ -135,18 +155,21 @@ func parseDomainHost(raw string) (string, error) {
 	if !utf8.ValidString(decoded) {
 		decoded = strings.ToValidUTF8(decoded, "�")
 	}
-	ascii := decoded
-	for _, l := range strings.Split(decoded, ".") {
-		if strings.EqualFold(l, "xn--") { // an empty punycode label: refused (fail closed)
-			return "", errBadHost
-		}
+	// UTS #46 maps these label separators to "."; do it first so that the label checks below see the real labels.
+	decoded = strings.NewReplacer("\u3002", ".", "\uff0e", ".", "\uff61", ".").Replace(decoded)
+	if !validLabelShape(decoded) {
+		return "", errBadHost
 	}
+	ascii := decoded
 	if !isASCII(decoded) || hasPunycodeLabel(decoded) {
 		a, err := idnaProfile.ToASCII(decoded)
 		if err != nil {
 			return "", errBadHost
 		}
 		ascii = a
+		if !validLabelShape(ascii) || !checkBidi(ascii) {
+			return "", errBadHost
+		}
 	} else {
 		ascii = strings.ToLower(decoded)
 	}
@@ -163,6 +186,49 @@ func parseDomainHost(raw string) (string, error) {
 		return parseIPv4(ascii)
 	}
 	return ascii, nil
+}
+
+// validLabelShape refuses an empty punycode label ("xn--"), which the idna crate rejects. Other empty labels are
+// accepted, as the url crate does (VerifyDnsLength is false: "a..b" and "example.com.." parse; the canonical form
+// then drops every trailing dot, and a host that ends up empty is refused by canonicalHost).
+func validLabelShape(host string) bool {
+	for _, l := range strings.Split(host, ".") {
+		if strings.EqualFold(l, "xn--") {
+			return false
+		}
+	}
+	return true
+}
+
+// checkBidi evaluates the Bidi Rule (RFC 5893) on the labels AFTER the UTS #46 mapping. golang.org/x/net/idna takes
+// the bidi class of the unmapped character, so a character that maps to a right-to-left letter (U+2135..U+2138, which
+// map to Hebrew letters) escapes its check, while the url crate rejects the name. ascii is the ToASCII result; its
+// labels are decoded back to Unicode (the mapped form) and, when any label holds a character of class R, AL or AN
+// (a "Bidi domain name"), every label must satisfy the Bidi Rule (golang.org/x/text/secure/bidirule). A domain without
+// right-to-left characters is not subject to the rule and passes unchanged.
+func checkBidi(ascii string) bool {
+	u, err := idnaProfile.ToUnicode(ascii)
+	if err != nil {
+		return false
+	}
+	labels := strings.Split(u, ".")
+	rtl := false
+	for _, r := range u {
+		props, _ := bidi.LookupRune(r)
+		switch props.Class() {
+		case bidi.R, bidi.AL, bidi.AN:
+			rtl = true
+		}
+	}
+	if !rtl {
+		return true
+	}
+	for _, l := range labels {
+		if l != "" && !bidirule.ValidString(l) {
+			return false
+		}
+	}
+	return true
 }
 
 // hasPunycodeLabel reports a label starting with "xn--" (any case): such a label must be validated, as the url crate

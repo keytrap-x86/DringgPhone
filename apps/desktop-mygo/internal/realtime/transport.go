@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -62,7 +63,14 @@ func newProductionTransport() http.RoundTripper {
 	}
 }
 
+// errNilTransport is the construction error for a missing round tripper.
+var errNilTransport = errors.New("realtime: nil http.RoundTripper (an http.Client without a transport would use http.DefaultTransport, which reads the proxy from the environment and could send the bearer to a proxy or the real network)")
+
+// newHTTPClient panics on a nil round tripper (a programming error; startChecked reports it as an error first).
 func newHTTPClient(rt http.RoundTripper, base string) *httpClient {
+	if rt == nil {
+		panic(errNilTransport.Error())
+	}
 	return &httpClient{rt: rt, base: base, total: totalTimeout, realtime: realtimeTimeout}
 }
 

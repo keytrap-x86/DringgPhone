@@ -205,8 +205,8 @@ func TestRouteResponseValidation(t *testing.T) {
 		}
 		return a
 	}
-	r, err := mk(nil).route(accID('3'), "local", "proof")
-	if err != nil || r.LocalID != "local" || r.RemoteID != accID('3') || r.Proof != "proof" || r.Username != dgpID('b') || len(r.Password.Reveal()) != 43 {
+	r, err := mk(nil).route(accID('3'), "local", domain.NewSecret("proof"))
+	if err != nil || r.LocalID != "local" || r.RemoteID != accID('3') || r.Proof.Reveal() != "proof" || r.Username != dgpID('b') || len(r.Password.Reveal()) != 43 {
 		t.Fatalf("good route: %v %v", r, err)
 	}
 	bad := map[string]func(*providerAccount){
@@ -224,11 +224,11 @@ func TestRouteResponseValidation(t *testing.T) {
 		"password padding":  func(a *providerAccount) { a.Gateway.Password = domain.NewSecret(strings.Repeat("a", 42) + "=") },
 	}
 	for name, f := range bad {
-		if _, err := mk(f).route(accID('3'), "l", "p"); err == nil || err.Error() != MsgInvalidRoute {
+		if _, err := mk(f).route(accID('3'), "l", domain.NewSecret("p")); err == nil || err.Error() != MsgInvalidRoute {
 			t.Errorf("%s accepted (%v)", name, err)
 		}
 	}
-	if _, err := mk(func(a *providerAccount) { a.ID = "bad" }).route("bad", "l", "p"); err == nil {
+	if _, err := mk(func(a *providerAccount) { a.ID = "bad" }).route("bad", "l", domain.NewSecret("p")); err == nil {
 		t.Error("a malformed id is refused even when it matches the request")
 	}
 }
@@ -239,8 +239,8 @@ func TestSessionDocumentFormat(t *testing.T) {
 	s := &session{
 		key: domain.NewSecret("KEY"), bearer: domain.NewSecret("BEARER"), clientNonce: "NONCE", name: "Dev \"x\"\n",
 		installationID: domain.Some(insID('1')), tenantID: domain.Some(tenID('2')),
-		challenge: domain.Some(proofChallenge{ID: dgeID('a'), Signature: "SIG", Expires: 1700000000}),
-		routes:    []Route{{LocalID: "L", RemoteID: "R", Proof: "P", Username: "U", Password: domain.NewSecret("W")}},
+		challenge: domain.Some(proofChallenge{ID: dgeID('a'), Signature: domain.NewSecret("SIG"), Expires: 1700000000}),
+		routes:    []Route{{LocalID: "L", RemoteID: "R", Proof: domain.NewSecret("P"), Username: "U", Password: domain.NewSecret("W")}},
 	}
 	want := `{"key":"KEY","bearer":"BEARER","client_nonce":"NONCE","name":"Dev \"x\"\n","installation_id":"` + insID('1') + `","tenant_id":"` + tenID('2') +
 		`","challenge":{"id":"` + dgeID('a') + `","signature":"SIG","expires":1700000000},"routes":[{"local_id":"L","remote_id":"R","proof":"P","username":"U","password":"W"}]}`
@@ -501,10 +501,10 @@ func TestSecretsAreRedacted(t *testing.T) {
 		pw     = "SECRETGATEWAYPASSWORD"
 		proof  = "secretproofvalue"
 	)
-	route := Route{LocalID: "l", RemoteID: "r", Proof: proof, Username: "dgp_u", Password: domain.NewSecret(pw)}
+	route := Route{LocalID: "l", RemoteID: "r", Proof: domain.NewSecret(proof), Username: "dgp_u", Password: domain.NewSecret(pw)}
 	s := &session{key: domain.NewSecret(key), bearer: domain.NewSecret(bearer), clientNonce: "n", name: "x", routes: []Route{route}}
-	plan := Plan{Routes: []Route{route}, Claims: []Claim{{LocalID: "l", Proof: proof}}}
-	claim := accountClaim{ClientAccountID: "l", Label: "x", Proof: proof}
+	plan := Plan{Routes: []Route{route}, Claims: []Claim{{LocalID: "l", Proof: domain.NewSecret(proof)}}}
+	claim := accountClaim{ClientAccountID: "l", Label: "x", Proof: domain.NewSecret(proof)}
 	id := identity{bearer: domain.NewSecret(bearer), name: "n", installationID: "i"}
 	wd := withdrawalIdentity{bearer: domain.NewSecret(bearer), name: "n"}
 	c := isolatedClient(View{}, NewFakeClock(time.Time{}))
@@ -717,7 +717,7 @@ func TestRouteValidator(t *testing.T) {
 func TestApplyPlanRules(t *testing.T) {
 	t.Run("claims must match the saved password", func(t *testing.T) {
 		r := newRoutingRig(t)
-		err := ApplyPlan(r.store, r.secrets, r.gateway, okReserve, Plan{Claims: []Claim{{LocalID: uid(1).String(), Proof: "stale"}}})
+		err := ApplyPlan(r.store, r.secrets, r.gateway, okReserve, Plan{Claims: []Claim{{LocalID: uid(1).String(), Proof: domain.NewSecret("stale")}}})
 		if err == nil || err.Error() != "SIP account changed during connection" {
 			t.Fatalf("stale claim: %v", err)
 		}
@@ -735,7 +735,7 @@ func TestApplyPlanRules(t *testing.T) {
 	t.Run("a route must match the saved password", func(t *testing.T) {
 		r := newRoutingRig(t)
 		bad := r.route
-		bad.Proof = "stale"
+		bad.Proof = domain.NewSecret("stale")
 		if err := ApplyPlan(r.store, r.secrets, r.gateway, okReserve, Plan{Routes: []Route{bad}}); err == nil || err.Error() != "SIP account changed during hosted connection" {
 			t.Fatalf("stale route: %v", err)
 		}
@@ -781,7 +781,7 @@ func TestApplyPlanRules(t *testing.T) {
 		got := g.Routes[uid(1)]
 		g.RoutesMu.Unlock()
 		route, _ := got.Get()
-		if route.Domain != "phone.dringg.com:5061" || route.Username != r.route.Username || !route.Password.Equal(r.route.Password) || route.Proof != domain.Some(r.route.Proof) {
+		if route.Domain != "phone.dringg.com:5061" || route.Username != r.route.Username || !route.Password.Equal(r.route.Password) || route.Proof != domain.Some(r.route.Proof.Reveal()) {
 			t.Fatalf("installed route: %+v", route)
 		}
 		pws := r.native.Passwords()
@@ -822,7 +822,7 @@ func TestApplyPlanRules(t *testing.T) {
 		r.gateway.RoutesMu.Lock()
 		r.gateway.Routes = map[domain.UUID]domain.Option[engine.GatewayRoute]{uid(1): domain.None[engine.GatewayRoute]()}
 		r.gateway.RoutesMu.Unlock()
-		if err := ApplyPlan(r.store, r.secrets, r.gateway, func(ids []string) error { got = ids; return nil }, Plan{Claims: []Claim{{LocalID: uid(1).String(), Proof: proof}}}); err != nil {
+		if err := ApplyPlan(r.store, r.secrets, r.gateway, func(ids []string) error { got = ids; return nil }, Plan{Claims: []Claim{{LocalID: uid(1).String(), Proof: domain.NewSecret(proof)}}}); err != nil {
 			t.Fatal(err)
 		}
 		if len(got) != 0 || r.routesLen() != 0 {

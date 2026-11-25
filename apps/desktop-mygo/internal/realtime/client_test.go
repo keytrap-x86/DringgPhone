@@ -178,17 +178,17 @@ func TestQuitCannotBeDroppedWhenRefreshQueueIsFull(t *testing.T) {
 // Rust: lib.rs::paused_hosted_provider_retains_only_the_matching_protected_route
 func TestPausedHostedProviderRetainsOnlyTheMatchingProtectedRoute(t *testing.T) {
 	link := Link{ID: "account", ClientAccountID: "local", Label: "Office", Mode: "gateway"}
-	route := Route{LocalID: "local", RemoteID: "account", Proof: "proof", Username: "device", Password: domain.NewSecret("protected")}
+	route := Route{LocalID: "local", RemoteID: "account", Proof: domain.NewSecret("proof"), Username: "device", Password: domain.NewSecret("protected")}
 	paused := remoteRoute{kind: routePaused}
-	got, err := resolveRoute(paused, link, "proof", []Route{route})
+	got, err := resolveRoute(paused, link, domain.NewSecret("proof"), []Route{route})
 	if err != nil || got.IsNone() {
 		t.Fatalf("matching route: %v %v", got, err)
 	}
-	got, err = resolveRoute(paused, link, "changed", []Route{route})
+	got, err = resolveRoute(paused, link, domain.NewSecret("changed"), []Route{route})
 	if err != nil || got.IsSome() {
 		t.Fatalf("changed proof: %v %v", got, err)
 	}
-	got, err = resolveRoute(remoteRoute{kind: routeMissing}, link, "proof", []Route{route})
+	got, err = resolveRoute(remoteRoute{kind: routeMissing}, link, domain.NewSecret("proof"), []Route{route})
 	if err != nil || got.IsSome() {
 		t.Fatalf("missing: %v %v", got, err)
 	}

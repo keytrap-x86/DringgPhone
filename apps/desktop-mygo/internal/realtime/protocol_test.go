@@ -120,7 +120,7 @@ func TestEnrolmentChallengeReuse(t *testing.T) {
 	e.addAccount(1, "alice", "pw1")
 	now := unixNow(e.clock)
 	seedSession(e, func(s *session) {
-		s.challenge = domain.Some(proofChallenge{ID: dgeID('c'), Signature: "stored-signature", Expires: now + 30})
+		s.challenge = domain.Some(proofChallenge{ID: dgeID('c'), Signature: domain.NewSecret("stored-signature"), Expires: now + 30})
 	})
 	c := e.start()
 	waitFor(t, "connected", func() bool { return c.View().Connected })
@@ -136,7 +136,7 @@ func TestEnrolmentChallengeReuse(t *testing.T) {
 	e2.serveHappy()
 	e2.addAccount(1, "alice", "pw1")
 	seedSession(e2, func(s *session) {
-		s.challenge = domain.Some(proofChallenge{ID: dgeID('c'), Signature: "stale", Expires: now}) // expires <= now: expired
+		s.challenge = domain.Some(proofChallenge{ID: dgeID('c'), Signature: domain.NewSecret("stale"), Expires: now}) // expires <= now: expired
 	})
 	c2 := e2.start()
 	waitFor(t, "connected", func() bool { return c2.View().Connected })
@@ -229,7 +229,7 @@ func TestEnrolmentResponseValidation(t *testing.T) {
 	} {
 		e := newEnv(t)
 		s := seedSession(e, func(s *session) {
-			s.challenge = domain.Some(proofChallenge{ID: dgeID('a'), Signature: "sig", Expires: unixNow(e.clock) + 60})
+			s.challenge = domain.Some(proofChallenge{ID: dgeID('a'), Signature: domain.NewSecret("sig"), Expires: unixNow(e.clock) + 60})
 		})
 		e.svc.reply(pathEnrollComplete, 200, body)
 		if err := enroll(e.d, e.d.newHTTP(), e.rig.Secrets, s); err != ErrFailure {

@@ -44,7 +44,7 @@ func newRoutingRigTLS(t *testing.T, tls domain.TlsStatus) *routingRig {
 		t.Fatal(err)
 	}
 	return &routingRig{store: store, native: native, secrets: secrets, prefs: prefs, gateway: gateway, route: Route{
-		LocalID: uid(1).String(), RemoteID: accID('a'), Proof: proof, Username: dgpID('b'), Password: domain.NewSecret(strings.Repeat("c", 43)),
+		LocalID: uid(1).String(), RemoteID: accID('a'), Proof: domain.NewSecret(proof), Username: dgpID('b'), Password: domain.NewSecret(strings.Repeat("c", 43)),
 	}}
 }
 
@@ -79,7 +79,7 @@ func TestEditedProviderCredentialsNeverUseAnOldGatewayRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplyPlan(r.store, r.secrets, r.gateway, okReserve, Plan{Claims: []Claim{{LocalID: changed.ID.String(), Proof: proof}}}); err != nil {
+	if err := ApplyPlan(r.store, r.secrets, r.gateway, okReserve, Plan{Claims: []Claim{{LocalID: changed.ID.String(), Proof: domain.NewSecret(proof)}}}); err != nil {
 		t.Fatal(err)
 	}
 	if r.routesLen() != 0 {

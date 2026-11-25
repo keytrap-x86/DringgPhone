@@ -504,8 +504,8 @@ func TestHostedRouteFlow(t *testing.T) {
 	}
 	r := plan.Routes[0]
 	wantProof, _ := AccountProof(domain.NewStoredAccount(id, "alice", "pbx.example.com"), domain.NewSecret("pw1"))
-	if r.LocalID != id.String() || r.RemoteID != link || r.Username != dgpID('b') || r.Password.Reveal() != strings.Repeat("c", 43) || r.Proof != wantProof ||
-		plan.Claims[0].LocalID != id.String() || plan.Claims[0].Proof != wantProof {
+	if r.LocalID != id.String() || r.RemoteID != link || r.Username != dgpID('b') || r.Password.Reveal() != strings.Repeat("c", 43) || r.Proof.Reveal() != wantProof ||
+		plan.Claims[0].LocalID != id.String() || plan.Claims[0].Proof.Reveal() != wantProof {
 		t.Fatalf("plan route/claim mismatch")
 	}
 	st := e.storedSession()

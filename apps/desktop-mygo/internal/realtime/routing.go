@@ -32,7 +32,7 @@ const (
 // Claim is routing::Claim: a local account and the proof of its credentials as the realtime client computed it.
 type Claim struct {
 	LocalID string
-	Proof   string
+	Proof   domain.Secret
 }
 
 // Format redacts (the proof is derived from the password).
@@ -61,14 +61,14 @@ type Apply func(Plan) error
 type Route struct {
 	LocalID  string
 	RemoteID string
-	Proof    string
+	Proof    domain.Secret
 	Username string
 	Password domain.Secret
 }
 
 // Equal compares every field, the password by content.
 func (r Route) Equal(o Route) bool {
-	return r.LocalID == o.LocalID && r.RemoteID == o.RemoteID && r.Proof == o.Proof && r.Username == o.Username && r.Password.Equal(o.Password)
+	return r.LocalID == o.LocalID && r.RemoteID == o.RemoteID && r.Proof.Equal(o.Proof) && r.Username == o.Username && r.Password.Equal(o.Password)
 }
 
 // Format redacts the whole route.
@@ -115,7 +115,7 @@ func decodeProviderAccount(body []byte) (providerAccount, error) {
 
 // route is Account::route (RT-012): the response must be for the requested account and describe exactly the hosted
 // gateway (host, port 5061, TLS, mandatory SRTP), with a "dgp_" username and a 43-character base64url password.
-func (a providerAccount) route(id, localID, proof string) (Route, error) {
+func (a providerAccount) route(id, localID string, proof domain.Secret) (Route, error) {
 	pw := a.Gateway.Password.Reveal()
 	if a.ID != id || !opaque(a.ID, "acc_") || a.Gateway.Host != gatewayHost || a.Gateway.Port != gatewayPort ||
 		a.Gateway.Transport != "tls" || a.Gateway.Srtp != "mandatory" || !opaque(a.Gateway.Username, "dgp_") ||
@@ -137,7 +137,7 @@ func allBase64URL(s string) bool {
 
 // resolveRoute is resolve_route (RT-011): an available route is validated; a paused provider keeps the stored route
 // only when its local id, remote id and proof all still match; a missing one drops the route.
-func resolveRoute(remote remoteRoute, link Link, proof string, previous []Route) (domain.Option[Route], error) {
+func resolveRoute(remote remoteRoute, link Link, proof domain.Secret, previous []Route) (domain.Option[Route], error) {
 	switch remote.kind {
 	case routeAvailable:
 		r, err := remote.account.route(link.ID, link.ClientAccountID, proof)
@@ -147,7 +147,7 @@ func resolveRoute(remote remoteRoute, link Link, proof string, previous []Route)
 		return domain.Some(r), nil
 	case routePaused:
 		for _, r := range previous {
-			if r.LocalID == link.ClientAccountID && r.RemoteID == link.ID && r.Proof == proof {
+			if r.LocalID == link.ClientAccountID && r.RemoteID == link.ID && r.Proof.Equal(proof) {
 				return domain.Some(r), nil
 			}
 		}
@@ -276,7 +276,7 @@ func ApplyPlan(store RouteStore, secrets platform.SecretStore, gateway *engine.G
 		if perr != nil {
 			return perr
 		}
-		if proof != claim.Proof {
+		if proof != claim.Proof.Reveal() {
 			return Error("SIP account changed during connection")
 		}
 	}
@@ -312,10 +312,10 @@ func ApplyPlan(store RouteStore, secrets platform.SecretStore, gateway *engine.G
 		if perr != nil {
 			return perr
 		}
-		if proof != route.Proof {
+		if proof != route.Proof.Reveal() {
 			return Error("SIP account changed during hosted connection")
 		}
-		desired[id] = domain.Some(engine.GatewayRoute{Username: route.Username, Domain: gatewayDomain, Password: route.Password, Proof: domain.Some(route.Proof)})
+		desired[id] = domain.Some(engine.GatewayRoute{Username: route.Username, Domain: gatewayDomain, Password: route.Password, Proof: domain.Some(route.Proof.Reveal())})
 	}
 	var changed []domain.UUID
 	for _, p := range st.Profiles {

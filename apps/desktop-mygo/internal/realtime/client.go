@@ -16,6 +16,8 @@ package realtime
 
 import (
 	"crypto/rand"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -47,6 +49,28 @@ type Config struct {
 	// the goroutine that produced the view, serialised, with no client lock held other than the publication mutex: it
 	// may call View and Select but must not mutate the store (that re-enters publication). It must not block.
 	Publish func(View)
+	// QuietAfterStop is an opt-in of this port (default false = the Rust behaviour). In Rust the subscriber can still
+	// receive views after Stop: the worker's own publication is gated by the stop latch (publish_current_at,
+	// lib.rs:794), but native_changed publishes through Client::publish (lib.rs:770-774), which has no gate, so a
+	// native state change after Stop still publishes a disconnected view. With QuietAfterStop true, Stop makes every
+	// later publication a no-op for the subscriber (the stored view, returned by View, is still updated). A view
+	// whose publication had already begun when Stop was called can still be delivered: Stop does not wait for it (it
+	// must not, the callback may call Stop).
+	QuietAfterStop bool
+}
+
+// validate rejects a configuration the worker could only fail on later, with a panic inside a goroutine or a request
+// that would go to the wrong place.
+func (cfg Config) validate() error {
+	switch {
+	case cfg.Store == nil:
+		return errors.New("realtime: Config.Store is nil")
+	case cfg.Secrets == nil:
+		return errors.New("realtime: Config.Secrets is nil")
+	case cfg.Routing == nil:
+		return errors.New("realtime: Config.Routing is nil (the worker applies every hosted routing plan through it)")
+	}
+	return nil
 }
 
 // deps are the seams of the package: production values by default, replaced by tests.
@@ -97,6 +121,7 @@ type Client struct {
 	secrets platform.SecretStore
 	routing Apply
 	publish func(View)
+	quiet   bool
 
 	// viewMu guards view and viewAt (Rust Mutex<(View, Instant)>).
 	viewMu sync.Mutex
@@ -139,7 +164,7 @@ type withdrawalIdentity struct {
 
 func newClient(d *deps, cfg Config) *Client {
 	c := &Client{
-		d: d, store: cfg.Store, secrets: cfg.Secrets, routing: cfg.Routing, publish: cfg.Publish,
+		d: d, store: cfg.Store, secrets: cfg.Secrets, routing: cfg.Routing, publish: cfg.Publish, quiet: cfg.QuietAfterStop,
 		requests: make(chan request, queueSize), done: make(chan struct{}),
 		lastSync: d.clock.Now(),
 	}
@@ -153,10 +178,35 @@ func newClient(d *deps, cfg Config) *Client {
 	return c
 }
 
-// Start builds the client, hooks it to the store and starts its two goroutines.
-func Start(cfg Config) *Client { return start(cfg, productionDeps()) }
+// Start builds the client, hooks it to the store and starts its two goroutines. It panics with a clear message when
+// the configuration is invalid (nil Store, Secrets or Routing); use StartChecked to get an error instead.
+func Start(cfg Config) *Client {
+	c, err := StartChecked(cfg)
+	if err != nil {
+		panic(err.Error())
+	}
+	return c
+}
+
+// StartChecked is Start that reports an invalid configuration (nil Store, Secrets or Routing) as an error, before
+// anything is started.
+func StartChecked(cfg Config) (*Client, error) { return startChecked(cfg, productionDeps()) }
 
 func start(cfg Config, d *deps) *Client {
+	c, err := startChecked(cfg, d)
+	if err != nil {
+		panic(err.Error())
+	}
+	return c
+}
+
+func startChecked(cfg Config, d *deps) (*Client, error) {
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	if d.rt == nil {
+		return nil, errNilTransport
+	}
 	c := newClient(d, cfg)
 	cfg.Store.SetIncomingAdmission(c.admit)
 	cfg.Store.Subscribe(func(old, now *state.AppState) { c.nativeChanged(old, now) })
@@ -164,7 +214,7 @@ func start(cfg Config, d *deps) *Client {
 	go func() { defer c.wg.Done(); c.renewDuringMaintenance(d.newHTTP()) }()
 	go func() { defer c.wg.Done(); c.run(d.newHTTP()) }()
 	go func() { c.wg.Wait(); close(c.done) }()
-	return c
+	return c, nil
 }
 
 // admit is the incoming-call admission installed in the store (RT-055): a new incoming call of a local account is
@@ -242,8 +292,21 @@ func (c *Client) Select(localID domain.UUID, mode SelectionMode) (View, error) {
 	return freshView(c.view.Clone(), c.viewAt, now), nil
 }
 
-// Stop sets the stop latch and tries to queue a Stop request. The latch is what stops the work: no view is published
-// after it, and the worker leaves at its next check. A Stop request dropped from a full queue is not retried (RT-031).
+// Stop sets the stop latch and tries to queue a Stop request. The latch is what stops the work: the worker publishes
+// no view after it and leaves at its next check. A Stop request dropped from a full queue is not retried (RT-031).
+//
+// What Stop really guarantees (identical to Rust, lib.rs:712-715 and the loop of Client::run, lib.rs:830-1136):
+//   - It does not abort anything in flight. A Stop during enrolment lets the enrolment finish (enroll, lib.rs:861), then
+//     the accounts post, the route lookup and one Routing call (lib.rs:880-936); the first stop check after those is
+//     lib.rs:937, which ends the pass with "Real time stopped", so no held sync is started. A held sync that is already
+//     on the wire is not aborted either: it returns (up to 2.2 s, REALTIME_TIMEOUT lib.rs:36), its result is not
+//     published, and the loop ends at lib.rs:995.
+//   - Whenever the session exists, the worker then sends the final empty sync ("ready_accounts":[], wait_seconds 0,
+//     lib.rs:1134), best effort, after taking the transport lock (it waits for a held sync to return).
+//   - StopAndWithdraw waits only 2 s for the transport lock (lib.rs:722), which is shorter than the 2.2 s sync timeout:
+//     with a stuck held sync it gives up and sends nothing (the worker's own final sync still follows when the held
+//     sync returns, as above).
+//   - Views may still reach the subscriber after Stop unless Config.QuietAfterStop is set (see there).
 func (c *Client) Stop() {
 	c.stopping.Store(true)
 	select {
@@ -253,7 +316,9 @@ func (c *Client) Stop() {
 }
 
 // StopAndWithdraw is for an actual application quit only (never for suspension): it stops, then tells the service
-// within 2 s that this device offers no account any more. Blocking: call it on a background goroutine.
+// within 2 s that this device offers no account any more. Blocking: call it on a background goroutine. The 2 s bound
+// is shorter than the 2.2 s sync timeout, so while a held sync is stuck it gives up without sending anything (see Stop;
+// Rust lib.rs:717-732).
 func (c *Client) StopAndWithdraw() {
 	c.Stop()
 	h := c.d.newHTTP()
@@ -315,6 +380,9 @@ func (c *Client) publishUnconditional(v View) {
 	c.viewMu.Lock()
 	c.view, c.viewAt = v.Clone(), c.d.clock.Now()
 	c.viewMu.Unlock()
+	if c.quiet && c.stopping.Load() {
+		return
+	}
 	c.publish(v.Clone())
 }
 
@@ -356,6 +424,16 @@ func (c *Client) finishSelection(err domain.Option[string]) {
 	}
 }
 
+// Format redacts the whole client (%v %+v %#v %s %q ...): its sub-structures hold the bearer, the session proofs and the
+// gateway passwords (as domain.Secret, but a redacting method is the belt to that braces).
+func (*Client) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "realtime.Client{<redacted>}") }
+
+// MarshalJSON redacts.
+func (*Client) MarshalJSON() ([]byte, error) { return []byte(`"` + domain.RedactedText + `"`), nil }
+
+// MarshalText redacts.
+func (*Client) MarshalText() ([]byte, error) { return []byte(domain.RedactedText), nil }
+
 // ---- the worker ----
 
 // worker is the state `run` keeps between passes.
@@ -369,6 +447,15 @@ type worker struct {
 	revision   domain.Option[uint64]
 	claimsAt   time.Time
 }
+
+// Format redacts the worker (it holds the session and the account claims, whose proofs are password-equivalent).
+func (worker) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "worker{<redacted>}") }
+
+// MarshalJSON redacts.
+func (worker) MarshalJSON() ([]byte, error) { return []byte(`"` + domain.RedactedText + `"`), nil }
+
+// MarshalText redacts.
+func (worker) MarshalText() ([]byte, error) { return []byte(domain.RedactedText), nil }
 
 type selectionRequest struct {
 	localID domain.UUID
@@ -582,7 +669,7 @@ func (w *worker) pass(hasSelection bool, epoch, nativeRevision uint64, observedA
 	if err != nil {
 		return Observation{}, err
 	}
-	if !w.haveClaims || !slices.Equal(w.lastClaims, next) || clock.Now().Sub(w.claimsAt) > 10*time.Second {
+	if !w.haveClaims || !claimsEqual(w.lastClaims, next) || clock.Now().Sub(w.claimsAt) > 10*time.Second {
 		if err := w.reconcileAccounts(s, next, epoch, nativeRevision); err != nil {
 			return Observation{}, err
 		}

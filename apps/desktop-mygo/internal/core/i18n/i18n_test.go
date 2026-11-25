@@ -1,9 +1,12 @@
 package i18n
 
 import (
+	"errors"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func fr() *Language { return LanguageFor("fr") }
@@ -301,5 +304,102 @@ func TestLanguageForTags(t *testing.T) {
 		if got != want {
 			t.Errorf("LanguageFor(%q) = %q, want %q", tag, got, want)
 		}
+	}
+}
+
+type stringerInt int
+
+func (s stringerInt) String() string { return "stringer" }
+
+type namedInt int
+type namedString string
+type namedFloat float64
+
+// new: argument formatting follows Rust Display (floats positional, shortest round-trip).
+func TestArgumentFormattingFollowsRustDisplay(t *testing.T) {
+	var nilErr error
+	cases := []struct {
+		name string
+		v    any
+		want string
+	}{
+		{"1e21", 1e21, "1000000000000000000000"},
+		{"1e-7", 1e-7, "0.0000001"},
+		{"big", 123456789012345680000.0, "123456789012345680000"},
+		{"+Inf", math.Inf(1), "inf"},
+		{"-Inf", math.Inf(-1), "-inf"},
+		{"NaN", math.NaN(), "NaN"},
+		{"1.0", 1.0, "1"},
+		{"1.5", 1.5, "1.5"},
+		{"0.1", 0.1, "0.1"},
+		{"neg zero", math.Copysign(0, -1), "-0"},
+		{"f32", float32(0.1), "0.1"},
+		{"f32 big", float32(1e10), "10000000000"},
+		{"string", "a{b}", "a{b}"},
+		{"bool", true, "true"},
+		{"int", -42, "-42"},
+		{"int8", int8(-8), "-8"},
+		{"uint64", uint64(math.MaxUint64), "18446744073709551615"},
+		{"uint8", uint8(200), "200"},
+		{"rune is a number", 'x', "120"},
+		{"duration", 1500 * time.Millisecond, "1.5s"},
+		{"stringer", stringerInt(3), "stringer"},
+		{"error", errors.New("boom"), "boom"},
+		{"named int", namedInt(7), "7"},
+		{"named string", namedString("s"), "s"},
+		{"named float", namedFloat(1e21), "1000000000000000000000"},
+		{"nil", nil, "<nil>"},
+		{"nil error", nilErr, "<nil>"},
+		{"bytes (fmt.Sprint)", []byte{1, 2}, "[1 2]"},
+	}
+	for _, c := range cases {
+		if got := formatArg(c.v); got != c.want {
+			t.Errorf("%s: formatArg(%#v) = %q, want %q", c.name, c.v, got, c.want)
+		}
+	}
+	if got := TrIn(English(), TodayAt, A("time", 1e21)); got != "Today at 1000000000000000000000" {
+		t.Errorf("through TrIn: %q", got)
+	}
+}
+
+// new: hardening — nothing a caller can construct panics, and the shared languages cannot be modified.
+func TestHardening(t *testing.T) {
+	var zero Language
+	if got := TrIn(&zero, IncomingCall); got != "Incoming call" {
+		t.Errorf("zero language: %q", got)
+	}
+	if got := TnIn(&zero, ContactsCount, 0, A("x", 1)); got != "0 contacts" {
+		t.Errorf("zero language plural: %q", got)
+	}
+	if got := TrIn(nil, IncomingCall); got != "Incoming call" {
+		t.Errorf("nil language: %q", got)
+	}
+	custom := Language{Code: "xx"}
+	if got := (Localizer{lang: &custom}).T(IncomingCall); got != "Incoming call" {
+		t.Errorf("custom language: %q", got)
+	}
+	for _, m := range []Msg{-1, Msg(MsgCount), Msg(MsgCount + 100)} {
+		if got := TrIn(English(), m); got != m.String() {
+			t.Errorf("out of range %d: %q", int(m), got)
+		}
+		_ = TnIn(&zero, m, 3)
+		_ = English().Lookup(m)
+	}
+	// the shared definitions cannot be changed through the returned values
+	en := English()
+	en.Code = "zz"
+	en.NativeName = "x"
+	*Languages()[1] = Language{}
+	if English().Code != "en" || LanguageFor("fr") == nil || LanguageFor("fr").Code != "fr" {
+		t.Error("shared language definitions were modified")
+	}
+	if got := TrIn(LanguageFor("fr"), IncomingCall); got != frTable[IncomingCall].Text {
+		t.Errorf("french after mutation attempts: %q", got)
+	}
+	// entries are values: modifying a looked-up entry leaves the table alone
+	e := English().Lookup(IncomingCall)
+	e.Text = "changed"
+	if English().Lookup(IncomingCall).Text != "Incoming call" {
+		t.Error("table modified through a lookup")
 	}
 }

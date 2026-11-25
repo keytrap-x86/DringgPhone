@@ -181,7 +181,8 @@ func (m *ContactsModel) Load() error {
 	if err := validateBook(contacts); err != nil {
 		return err
 	}
-	m.contacts = contacts
+	// copy: the repository may hand out its internal slice, which sorting must not reorder
+	m.contacts = append([]Contact(nil), contacts...)
 	m.sort()
 	m.loaded = true
 	return nil
@@ -433,6 +434,19 @@ func validateDraft(d ContactDraft) (ContactDraft, error) {
 	d.Name = strings.TrimSpace(d.Name)
 	d.Address = strings.TrimSpace(d.Address)
 	d.Email = strings.TrimSpace(d.Email)
+	// A Rust &str cannot hold invalid UTF-8, so the port must not accept it either.
+	if !utf8.ValidString(d.Name) {
+		return d, plainError(KindInvalidName)
+	}
+	if !utf8.ValidString(d.Address) {
+		return d, plainError(KindInvalidAddress)
+	}
+	if !utf8.ValidString(d.Email) {
+		return d, plainError(KindInvalidEmail)
+	}
+	if !utf8.ValidString(d.Notes) {
+		return d, plainError(KindInvalidNotes)
+	}
 	if d.Name == "" || len(d.Name) > 256 || hasControl(d.Name) {
 		return d, plainError(KindInvalidName)
 	}

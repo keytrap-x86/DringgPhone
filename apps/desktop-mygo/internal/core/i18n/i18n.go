@@ -9,7 +9,10 @@ package i18n
 
 import (
 	"fmt"
+	"math"
+	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -35,6 +38,10 @@ const (
 )
 
 // Language: its BCP 47 primary subtag, its own name, its table and its plural rule.
+//
+// Languages are identified by Code, never by pointer: Languages, English and LanguageFor hand out a fresh copy on
+// every call, so a caller cannot modify the shared language definitions, and two calls return different pointers.
+// A zero Language (or one built by a caller) is harmless: it renders the English texts with the English plural rule.
 type Language struct {
 	Code string
 	// NativeName is written in the language itself (for a language picker).
@@ -43,11 +50,26 @@ type Language struct {
 	plural     func(n uint64) PluralCategory
 }
 
-// Lookup returns the table entry of a message.
-func (l *Language) Lookup(m Msg) Entry { return l.table[m] }
+// Lookup returns the table entry of a message. A language without a table (a caller-constructed zero Language, or a
+// nil receiver) answers with the English entry; a message outside the table answers with a text entry holding the
+// message's name (see Msg.String), so nothing panics.
+func (l *Language) Lookup(m Msg) Entry {
+	if m < 0 || int(m) >= MsgCount {
+		return Entry{Text: m.String()}
+	}
+	if l == nil || l.table == nil {
+		return enTable[m]
+	}
+	return l.table[m]
+}
 
-// PluralOf applies the language's plural rule.
-func (l *Language) PluralOf(n uint64) PluralCategory { return l.plural(n) }
+// PluralOf applies the language's plural rule (the English rule for a language without one).
+func (l *Language) PluralOf(n uint64) PluralCategory {
+	if l == nil || l.plural == nil {
+		return englishPlural(n)
+	}
+	return l.plural(n)
+}
 
 // English: only 1 is singular.
 func englishPlural(n uint64) PluralCategory {
@@ -70,11 +92,18 @@ var (
 	languageFR = Language{Code: "fr", NativeName: "Français", table: &frTable, plural: frenchPlural}
 )
 
-// Languages lists the supported languages. English is first and is the fallback.
-func Languages() []*Language { return []*Language{&languageEN, &languageFR} }
+// Languages lists the supported languages. English is first and is the fallback. Each call returns fresh copies
+// (compare languages by Code, not by pointer).
+func Languages() []*Language {
+	en, fr := languageEN, languageFR
+	return []*Language{&en, &fr}
+}
 
-// English is the fallback language.
-func English() *Language { return &languageEN }
+// English is the fallback language (a fresh copy on each call).
+func English() *Language {
+	en := languageEN
+	return &en
+}
 
 // String is the message's identifier (the Rust variant name), for diagnostics.
 func (m Msg) String() string {
@@ -140,7 +169,7 @@ func ChooseLanguage(overrideTag string, osPreferred []string) *Language {
 	return Negotiate(osPreferred)
 }
 
-// Arg is one named argument of a message. Value is formatted like a Rust Display value (fmt.Sprint).
+// Arg is one named argument of a message. Value is formatted like a Rust Display value, see formatArg.
 type Arg struct {
 	Key   string
 	Value any
@@ -148,6 +177,85 @@ type Arg struct {
 
 // A builds an Arg.
 func A(key string, value any) Arg { return Arg{Key: key, Value: value} }
+
+// formatArg renders an argument the way Rust's Display does for the types Rust messages receive:
+//   - strings as is; bool as true/false; every integer kind in decimal;
+//   - floats as the shortest decimal that round-trips, never in exponent notation, with inf, -inf and NaN
+//     (Rust f64/f32 Display);
+//   - error and fmt.Stringer values through Error / String (time.Duration therefore prints "1.5s", unlike Rust,
+//     which has no Display for it);
+//   - named types over the kinds above like their underlying kind;
+//   - anything else (nil, []byte, structs, ...) through fmt.Sprint: its text is NOT Rust-compatible.
+//
+// A Rust char cannot be told from an int32 in Go (rune is int32), so a rune argument prints as its number: callers
+// pass characters as strings.
+func formatArg(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case bool:
+		return strconv.FormatBool(x)
+	case int:
+		return strconv.FormatInt(int64(x), 10)
+	case int8:
+		return strconv.FormatInt(int64(x), 10)
+	case int16:
+		return strconv.FormatInt(int64(x), 10)
+	case int32:
+		return strconv.FormatInt(int64(x), 10)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case uint:
+		return strconv.FormatUint(uint64(x), 10)
+	case uint8:
+		return strconv.FormatUint(uint64(x), 10)
+	case uint16:
+		return strconv.FormatUint(uint64(x), 10)
+	case uint32:
+		return strconv.FormatUint(uint64(x), 10)
+	case uint64:
+		return strconv.FormatUint(x, 10)
+	case uintptr:
+		return strconv.FormatUint(uint64(x), 10)
+	case float64:
+		return formatFloat(x, 64)
+	case float32:
+		return formatFloat(float64(x), 32)
+	case error, fmt.Stringer:
+		return fmt.Sprint(x) // fmt recovers from a nil receiver
+	case nil:
+		return fmt.Sprint(v)
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.String:
+		return rv.String()
+	case reflect.Bool:
+		return strconv.FormatBool(rv.Bool())
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.FormatInt(rv.Int(), 10)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return strconv.FormatUint(rv.Uint(), 10)
+	case reflect.Float32:
+		return formatFloat(rv.Float(), 32)
+	case reflect.Float64:
+		return formatFloat(rv.Float(), 64)
+	}
+	return fmt.Sprint(v)
+}
+
+// formatFloat is Rust's Display for f64 / f32: shortest round-trip digits, positional notation always.
+func formatFloat(f float64, bits int) string {
+	switch {
+	case math.IsNaN(f):
+		return "NaN"
+	case math.IsInf(f, 1):
+		return "inf"
+	case math.IsInf(f, -1):
+		return "-inf"
+	}
+	return strconv.FormatFloat(f, 'f', -1, bits)
+}
 
 // substitute replaces {name} placeholders. A placeholder without an argument is kept as written; an unclosed
 // "{" is kept with the rest of the template.
@@ -172,7 +280,7 @@ func substitute(template string, args []Arg) string {
 		found := false
 		for _, a := range args {
 			if a.Key == name {
-				out.WriteString(fmt.Sprint(a.Value))
+				out.WriteString(formatArg(a.Value))
 				found = true
 				break
 			}

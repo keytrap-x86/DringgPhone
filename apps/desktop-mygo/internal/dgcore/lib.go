@@ -20,20 +20,86 @@ var ErrNotLoaded = errors.New("dgcore: core library not loaded")
 
 // api holds the bound C functions. Pointers to C memory are unsafe.Pointer; out parameters
 // are typed pointers into Go memory that the call fills (purego keeps them alive for the call).
+// Every function of the header is here; bindings (below) is the one table that registers them, and
+// TestEveryHeaderFunctionIsBound compares it with the header.
 var api struct {
-	abiVersion           func() uint32
-	versionString        func() *byte
-	statusString         func(int32) *byte
-	lastError            func() *byte
-	engineCreate         func(cfg *cEngineConfig, out *uintptr) int32
-	engineDestroy        func(e uintptr) int32
-	networkChange        func(e uintptr) int32
+	abiVersion    func() uint32
+	versionString func() *byte
+	statusString  func(int32) *byte
+	lastError     func() *byte
+
+	engineCreate          func(cfg *cEngineConfig, out *uintptr) int32
+	engineDestroy         func(e uintptr) int32
+	networkChange         func(e uintptr) int32
+	engineSetAvailability func(e uintptr, availability int32) int32
+
 	accountAdd           func(e uintptr, cfg *cAccountConfig, out *int32) int32
 	accountRemove        func(e uintptr, id int32) int32
+	accountRemoveIfIdle  func(e uintptr, id int32) int32
 	accountSetRegistered func(e uintptr, id int32, registered int32) int32
-	audioDeviceCount     func(e uintptr, out *uint32) int32
-	audioDeviceGet       func(e uintptr, index uint32, out *cAudioDevice) int32
-	audioRefreshDevices  func(e uintptr) int32
+
+	presenceSubscribe   func(e uintptr, account int32, destination *byte, out *int32) int32
+	presenceUnsubscribe func(e uintptr, id int32) int32
+
+	callMake             func(e uintptr, account int32, destination *byte, out *int32) int32
+	callAnswer           func(e uintptr, call int32) int32
+	callHangup           func(e uintptr, call int32, sipStatus int32) int32
+	callSetHold          func(e uintptr, call int32, hold int32) int32
+	callSetMute          func(e uintptr, call int32, mute int32) int32
+	callSendDTMF         func(e uintptr, call int32, digits *byte) int32
+	callGetStats         func(e uintptr, call int32, out *cCallStats) int32
+	callTransfer         func(e uintptr, call int32, destination *byte) int32
+	callTransferAttended func(e uintptr, call int32, consultation int32) int32
+
+	audioDeviceCount      func(e uintptr, out *uint32) int32
+	audioDeviceGet        func(e uintptr, index uint32, out *cAudioDevice) int32
+	audioDeviceGetFull    func(e uintptr, index uint32, out *cAudioDevice, name *byte, capacity uint32, nameSize *uint32) int32
+	audioSetDevices       func(e uintptr, capture, playback int32) int32
+	audioGetDevices       func(e uintptr, capture, playback *int32) int32
+	audioRefreshDevices   func(e uintptr) int32
+	audioSessionSetActive func(e uintptr, active int32) int32
+
+	savedAccountPut    func(e uintptr, account *cSavedAccount, outUUID *byte) int32
+	savedAccountCount  func(e uintptr, out *uint32) int32
+	savedAccountGet    func(e uintptr, index uint32, out *cSavedAccount) int32
+	savedAccountDelete func(e uintptr, uuid *byte) int32
+
+	historyCount  func(e uintptr, out *uint32) int32
+	historyGet    func(e uintptr, offset uint32, out *cHistoryEntry) int32
+	historyDelete func(e uintptr, id int64) int32
+	historyClear  func(e uintptr) int32
+}
+
+// binding is one row of the registration table: the C name and the pointer to the Go func field.
+type binding struct {
+	name string
+	fptr any
+}
+
+// bindings is THE table of bound functions (38 = every DG_API function of the header; the header has no
+// "run on engine" function). Load registers exactly these; the header-coverage test reads this table.
+func bindings() []binding {
+	return []binding{
+		{"dg_abi_version", &api.abiVersion}, {"dg_version_string", &api.versionString},
+		{"dg_status_string", &api.statusString}, {"dg_last_error_message", &api.lastError},
+		{"dg_engine_create", &api.engineCreate}, {"dg_engine_destroy", &api.engineDestroy},
+		{"dg_engine_handle_network_change", &api.networkChange}, {"dg_engine_set_availability", &api.engineSetAvailability},
+		{"dg_account_add", &api.accountAdd}, {"dg_account_remove", &api.accountRemove},
+		{"dg_account_remove_if_idle", &api.accountRemoveIfIdle}, {"dg_account_set_registered", &api.accountSetRegistered},
+		{"dg_presence_subscribe", &api.presenceSubscribe}, {"dg_presence_unsubscribe", &api.presenceUnsubscribe},
+		{"dg_call_make", &api.callMake}, {"dg_call_answer", &api.callAnswer}, {"dg_call_hangup", &api.callHangup},
+		{"dg_call_set_hold", &api.callSetHold}, {"dg_call_set_mute", &api.callSetMute},
+		{"dg_call_send_dtmf", &api.callSendDTMF}, {"dg_call_get_stats", &api.callGetStats},
+		{"dg_call_transfer", &api.callTransfer}, {"dg_call_transfer_attended", &api.callTransferAttended},
+		{"dg_audio_device_count", &api.audioDeviceCount}, {"dg_audio_device_get", &api.audioDeviceGet},
+		{"dg_audio_device_get_full", &api.audioDeviceGetFull}, {"dg_audio_set_devices", &api.audioSetDevices},
+		{"dg_audio_get_devices", &api.audioGetDevices}, {"dg_audio_refresh_devices", &api.audioRefreshDevices},
+		{"dg_audio_session_set_active", &api.audioSessionSetActive},
+		{"dg_saved_account_put", &api.savedAccountPut}, {"dg_saved_account_count", &api.savedAccountCount},
+		{"dg_saved_account_get", &api.savedAccountGet}, {"dg_saved_account_delete", &api.savedAccountDelete},
+		{"dg_history_count", &api.historyCount}, {"dg_history_get", &api.historyGet},
+		{"dg_history_delete", &api.historyDelete}, {"dg_history_clear", &api.historyClear},
+	}
 }
 
 var (
@@ -90,20 +156,8 @@ func Load(path string) error {
 		purego.RegisterLibFunc(fptr, h, name)
 		return nil
 	}
-	for _, b := range []struct {
-		f    any
-		name string
-	}{
-		{&api.abiVersion, "dg_abi_version"}, {&api.versionString, "dg_version_string"},
-		{&api.statusString, "dg_status_string"}, {&api.lastError, "dg_last_error_message"},
-		{&api.engineCreate, "dg_engine_create"}, {&api.engineDestroy, "dg_engine_destroy"},
-		{&api.networkChange, "dg_engine_handle_network_change"},
-		{&api.accountAdd, "dg_account_add"}, {&api.accountRemove, "dg_account_remove"},
-		{&api.accountSetRegistered, "dg_account_set_registered"},
-		{&api.audioDeviceCount, "dg_audio_device_count"}, {&api.audioDeviceGet, "dg_audio_device_get"},
-		{&api.audioRefreshDevices, "dg_audio_refresh_devices"},
-	} {
-		if err := reg(b.f, b.name); err != nil {
+	for _, b := range bindings() {
+		if err := reg(b.fptr, b.name); err != nil {
 			return err
 		}
 	}
@@ -137,27 +191,6 @@ func cstr(s string) *byte {
 	b := make([]byte, len(s)+1)
 	copy(b, s)
 	return &b[0]
-}
-
-// goString copies a NUL-terminated C string (capped at 1 MiB).
-func goString(p *byte) string {
-	if p == nil {
-		return ""
-	}
-	n := 0
-	for n < 1<<20 && *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 {
-		n++
-	}
-	return string(unsafe.Slice(p, n))
-}
-
-func fixedString(b []byte) string {
-	for i, c := range b {
-		if c == 0 {
-			return string(b[:i])
-		}
-	}
-	return string(b)
 }
 
 var _ = runtime.GOOS

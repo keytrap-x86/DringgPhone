@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
-	"unsafe"
 )
 
 // Engine is one dg_engine plus the Go side of its callbacks. At most one exists per process
@@ -64,20 +63,19 @@ func Create(cfg Config) (*Engine, error) {
 	e.handle = register(e)
 	e.startDelivery()
 
-	cc := cEngineConfig{
-		StructSize: uint32(unsafe.Sizeof(cEngineConfig{})), ABIVersion: ABIVersion,
-		UserAgent: cstr(cfg.UserAgent), OnEvent: eventCB, EventUserData: e.handle,
-		LogLevel: int32(cfg.LogLevel), DBPath: cstr(cfg.DBPath),
+	cc, keep, err := buildEngineConfig(cfg)
+	if err != nil {
+		e.shutdownGo()
+		return nil, err
 	}
+	cc.OnEvent, cc.EventUserData = eventCB, e.handle
 	if cfg.OnLog != nil {
 		cc.OnLog, cc.LogUserData = logCB, e.handle
 	}
-	if cfg.NullAudio {
-		cc.NullAudio = 1
-	}
 	var out uintptr
-	err := call("dg_engine_create", func() int32 { return api.engineCreate(&cc, &out) })
+	err = call("dg_engine_create", func() int32 { return api.engineCreate(&cc, &out) })
 	runtime.KeepAlive(&cc)
+	runtime.KeepAlive(keep)
 	if err != nil {
 		e.shutdownGo()
 		return nil, err
@@ -254,57 +252,4 @@ func (e *Engine) Delivered() uint64 { return e.delivered.Load() }
 
 func (e *Engine) NetworkChange() error {
 	return e.with("dg_engine_handle_network_change", func(p uintptr) int32 { return api.networkChange(p) })
-}
-
-func (e *Engine) AccountAdd(c AccountConfig) (int32, error) {
-	cc := cAccountConfig{
-		StructSize: uint32(unsafe.Sizeof(cAccountConfig{})), DisplayName: cstr(c.DisplayName),
-		Username: cstr(c.Username), Domain: cstr(c.Domain), AuthUsername: cstr(c.AuthUsername),
-		Password: cstr(c.Password), Transport: int32(c.Transport), RegExpirySec: c.RegExpirySec,
-	}
-	if c.RegisterOnAdd {
-		cc.RegisterOnAdd = 1
-	}
-	var id int32
-	err := e.with("dg_account_add", func(p uintptr) int32 { return api.accountAdd(p, &cc, &id) })
-	runtime.KeepAlive(&cc)
-	return id, err
-}
-
-func (e *Engine) AccountRemove(id int32) error {
-	return e.with("dg_account_remove", func(p uintptr) int32 { return api.accountRemove(p, id) })
-}
-
-func (e *Engine) AccountSetRegistered(id int32, registered bool) error {
-	var r int32
-	if registered {
-		r = 1
-	}
-	return e.with("dg_account_set_registered", func(p uintptr) int32 { return api.accountSetRegistered(p, id, r) })
-}
-
-// AudioDevices lists the core's cached device list (null audio: the system's real list,
-// enumerated without opening a device).
-func (e *Engine) AudioDevices() ([]AudioDevice, error) {
-	var n uint32
-	if err := e.with("dg_audio_device_count", func(p uintptr) int32 { return api.audioDeviceCount(p, &n) }); err != nil {
-		return nil, err
-	}
-	out := make([]AudioDevice, 0, n)
-	for i := uint32(0); i < n; i++ {
-		var d cAudioDevice
-		d.StructSize = uint32(unsafe.Sizeof(d))
-		if err := e.with("dg_audio_device_get", func(p uintptr) int32 { return api.audioDeviceGet(p, i, &d) }); err != nil {
-			return out, err
-		}
-		out = append(out, AudioDevice{ID: d.ID, InputChannels: d.InputChannels, OutputChannels: d.OutputChannels,
-			IsDefaultInput: d.IsDefaultInput != 0, IsDefaultOutput: d.IsDefaultOutput != 0,
-			Name: fixedString(d.Name[:]), Driver: fixedString(d.Driver[:])})
-	}
-	return out, nil
-}
-
-// RefreshAudioDevices re-enumerates; DG_EVENT_AUDIO_DEVICES_CHANGED follows when it changed.
-func (e *Engine) RefreshAudioDevices() error {
-	return e.with("dg_audio_refresh_devices", func(p uintptr) int32 { return api.audioRefreshDevices(p) })
 }

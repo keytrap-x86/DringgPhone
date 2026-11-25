@@ -1,0 +1,3 @@
+name,address,email,notes
+Alice,1001,,Valid first record must not be saved
+Bob,1002,,"Unclosed quoted note

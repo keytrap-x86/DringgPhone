@@ -64,12 +64,16 @@ type NotificationContent struct {
 	PlaysSound bool
 }
 
-// Category is the category constant of the notification's kind.
+// Category is the category constant of the notification's kind. An out-of-range Kind has NO category (""): the
+// notification then offers no Answer/Decline actions, which is safer than showing an unknown kind as an incoming call.
 func (c NotificationContent) Category() string {
-	if c.Kind == NotificationMissedCall {
+	switch c.Kind {
+	case NotificationIncomingCall:
+		return IncomingCategory
+	case NotificationMissedCall:
 		return MissedCategory
 	}
-	return IncomingCategory
+	return ""
 }
 
 // NotificationActionKind is the kind of a NotificationAction.

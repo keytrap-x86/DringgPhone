@@ -155,12 +155,20 @@ type AudioStatus struct {
 }
 
 // Constructors of the AudioStatus kinds.
-func AudioIdleStatus() AudioStatus    { return AudioStatus{Kind: AudioIdle} }
+func AudioIdleStatus() AudioStatus { return AudioStatus{Kind: AudioIdle} }
+
+// AudioOpeningStatus is the AudioStatus of that state.
 func AudioOpeningStatus() AudioStatus { return AudioStatus{Kind: AudioOpening} }
-func AudioOpenStatus() AudioStatus    { return AudioStatus{Kind: AudioOpen} }
+
+// AudioOpenStatus is the AudioStatus of that state.
+func AudioOpenStatus() AudioStatus { return AudioStatus{Kind: AudioOpen} }
+
+// AudioFailedStatus is the AudioStatus of that state.
 func AudioFailedStatus(reason string) AudioStatus {
 	return AudioStatus{Kind: AudioFailed, Reason: reason}
 }
+
+// AudioWaitingForSessionStatus is the AudioStatus of that state.
 func AudioWaitingForSessionStatus() AudioStatus {
 	return AudioStatus{Kind: AudioWaitingForSession}
 }

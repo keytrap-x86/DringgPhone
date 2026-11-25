@@ -24,6 +24,7 @@ func (s AudioDeviceSelection) IsSystemDefault() bool { return !s.isDevice }
 // Device returns the selected device id and whether a device (not the default) is selected.
 func (s AudioDeviceSelection) Device() (int32, bool) { return s.id, s.isDevice }
 
+// String is the name of the value ("Unknown(n)" for a raw value this app does not know).
 func (s AudioDeviceSelection) String() string {
 	if !s.isDevice {
 		return "SystemDefault"

@@ -114,14 +114,14 @@ func (e *FakeEngine) SetEventSink(sink func(domain.Event)) {
 // They are delivered once, by the next MakeCall.
 func (e *FakeEngine) SetEventsBeforeMakeCallReturns(events []domain.Event) {
 	e.mu.Lock()
-	e.inner.eventsBeforeReturn = events
+	e.inner.eventsBeforeReturn = slices.Clone(events)
 	e.mu.Unlock()
 }
 
 // SetEventsBeforePresenceReturns sets events delivered before SubscribePresence returns (once).
 func (e *FakeEngine) SetEventsBeforePresenceReturns(events []domain.Event) {
 	e.mu.Lock()
-	e.inner.presenceEventsBeforeReturn = events
+	e.inner.presenceEventsBeforeReturn = slices.Clone(events)
 	e.mu.Unlock()
 }
 

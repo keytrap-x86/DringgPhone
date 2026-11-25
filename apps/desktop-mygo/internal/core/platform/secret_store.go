@@ -1,8 +1,11 @@
 package platform
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"sync"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -10,7 +13,7 @@ import (
 )
 
 // SecretStoreError is a failure of the OS credential store. Never contains a secret. Comparable value type
-// implementing error.
+// implementing error. Return values, not pointers (see As).
 type SecretStoreError struct {
 	// Operation is "read", "write", "delete" or another operation name.
 	Operation string
@@ -30,6 +33,31 @@ func (e SecretStoreError) Localize(loc i18n.Localizer) string {
 		return loc.Tr(i18n.CredentialDeleteFailed, i18n.A("message", e.Message))
 	}
 	return loc.Tr(i18n.CredentialStoreFailed, i18n.A("operation", e.Operation), i18n.A("message", e.Message))
+}
+
+// As lets errors.As find a SecretStoreError whether the chain holds the value or a *SecretStoreError (value receivers
+// make both implement error); plain errors.As misses a pointer when the target is a value. Supports targets of type
+// *SecretStoreError and **SecretStoreError. Implementations SHOULD return values, not pointers. See AsSecretStoreError.
+func (e SecretStoreError) As(target any) bool {
+	switch t := target.(type) {
+	case *SecretStoreError:
+		*t = e
+		return true
+	case **SecretStoreError:
+		c := e
+		*t = &c
+		return true
+	}
+	return false
+}
+
+// AsSecretStoreError extracts the first SecretStoreError (value or pointer) of err's chain.
+func AsSecretStoreError(err error) (SecretStoreError, bool) {
+	var e SecretStoreError
+	if err != nil && errors.As(err, &e) {
+		return e, true
+	}
+	return SecretStoreError{}, false
 }
 
 // Error is Localize in English (the default language).
@@ -55,7 +83,7 @@ type failingOp struct {
 // value is ready. It holds passwords, so formatting it (%v, %+v, %#v, %s) prints a redacted placeholder only.
 type InMemorySecretStore struct {
 	mu        sync.Mutex
-	items     map[domain.UUID]string
+	items     map[domain.UUID]domain.Secret
 	failure   domain.Option[SecretStoreError]
 	failingOp domain.Option[failingOp]
 }
@@ -67,6 +95,18 @@ func NewInMemorySecretStore() *InMemorySecretStore { return &InMemorySecretStore
 func (s *InMemorySecretStore) Format(f fmt.State, verb rune) {
 	_, _ = io.WriteString(f, "InMemorySecretStore{<redacted>}")
 }
+
+// MarshalJSON redacts: encoding the store never reveals the items.
+func (s *InMemorySecretStore) MarshalJSON() ([]byte, error) { return json.Marshal(domain.RedactedText) }
+
+// MarshalText redacts.
+func (s *InMemorySecretStore) MarshalText() ([]byte, error) { return []byte(domain.RedactedText), nil }
+
+// LogValue redacts (log/slog).
+func (s *InMemorySecretStore) LogValue() slog.Value { return slog.StringValue(domain.RedactedText) }
+
+// String redacts.
+func (s *InMemorySecretStore) String() string { return "InMemorySecretStore{<redacted>}" }
 
 // SetFailure makes every operation fail with e until cleared with None.
 func (s *InMemorySecretStore) SetFailure(e domain.Option[SecretStoreError]) {
@@ -124,7 +164,7 @@ func (s *InMemorySecretStore) Password(account domain.UUID) (domain.Option[strin
 		return domain.None[string](), err
 	}
 	if v, ok := s.items[account]; ok {
-		return domain.Some(v), nil
+		return domain.Some(v.Reveal()), nil
 	}
 	return domain.None[string](), nil
 }
@@ -137,9 +177,9 @@ func (s *InMemorySecretStore) SetPassword(password string, account domain.UUID) 
 		return err
 	}
 	if s.items == nil {
-		s.items = map[domain.UUID]string{}
+		s.items = map[domain.UUID]domain.Secret{}
 	}
-	s.items[account] = password
+	s.items[account] = domain.NewSecret(password)
 	return nil
 }
 

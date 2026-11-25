@@ -3,6 +3,7 @@ package platform
 import (
 	"maps"
 	"sort"
+	"strconv"
 	"sync"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -18,11 +19,15 @@ const (
 	NetworkOffline
 )
 
+// String is "Online" or "Offline"; an out-of-range value is "NetworkStatus(n)", never silently "Online".
 func (s NetworkStatus) String() string {
-	if s == NetworkOffline {
+	switch s {
+	case NetworkOnline:
+		return "Online"
+	case NetworkOffline:
 		return "Offline"
 	}
-	return "Online"
+	return "NetworkStatus(" + strconv.Itoa(int(s)) + ")"
 }
 
 // InterfaceKind is the kind of the preferred interface of a path.

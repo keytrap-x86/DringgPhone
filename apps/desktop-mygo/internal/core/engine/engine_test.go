@@ -34,7 +34,7 @@ func TestReservedHostedRouteNeverRegistersDirectlyWithoutSecret(t *testing.T) {
 // Rust: engine/gateway.rs::hosted_route_keeps_provider_configuration_and_blocks_provider_presence
 func TestHostedRouteKeepsProviderConfigurationAndBlocksProviderPresence(t *testing.T) {
 	fake := NewFakeEngine()
-	route := GatewayRoute{Username: "device", Domain: "phone.dringg.com:5061", Proof: domain.None[string](), Password: "gateway-secret"}
+	route := GatewayRoute{Username: "device", Domain: "phone.dringg.com:5061", Proof: domain.None[string](), Password: domain.NewSecret("gateway-secret")}
 	engine := NewGatewayEngine(fake, map[domain.UUID]domain.Option[GatewayRoute]{u(1): domain.Some(route)})
 	config := domain.NewAccountConfiguration("provider-user", "provider.example")
 	config.UUID = domain.Some(u(1))
@@ -90,7 +90,7 @@ func TestGatewayMessagesAndRewrite(t *testing.T) {
 	fake := NewFakeEngine()
 	routes := map[domain.UUID]domain.Option[GatewayRoute]{
 		u(1): domain.None[GatewayRoute](),
-		u(2): domain.Some(GatewayRoute{Username: "dev", Domain: "gw:5061", Password: "pw"}),
+		u(2): domain.Some(GatewayRoute{Username: "dev", Domain: "gw:5061", Password: domain.NewSecret("pw")}),
 	}
 	g := NewGatewayEngine(fake, routes)
 	c := domain.NewAccountConfiguration("p", "d")
@@ -125,7 +125,7 @@ func TestGatewayMessagesAndRewrite(t *testing.T) {
 // new (no Rust test): CORE-080 a failing validator proof falls back to direct registration.
 func TestGatewayFailedProofFallsBackToDirectRegistration(t *testing.T) {
 	fake := NewFakeEngine()
-	route := GatewayRoute{Username: "dev", Domain: "gw:5061", Password: "pw", Proof: domain.Some("proof-1")}
+	route := GatewayRoute{Username: "dev", Domain: "gw:5061", Password: domain.NewSecret("pw"), Proof: domain.Some("proof-1")}
 	g := NewGatewayEngine(fake, map[domain.UUID]domain.Option[GatewayRoute]{u(1): domain.Some(route)})
 	c := domain.NewAccountConfiguration("provider-user", "provider.example")
 	c.UUID = domain.Some(u(1))
@@ -368,7 +368,7 @@ func TestFakeEnginePersistenceAndDevices(t *testing.T) {
 
 // new (no Rust test): route passwords never print.
 func TestGatewayRouteRedaction(t *testing.T) {
-	r := GatewayRoute{Username: "u", Domain: "d", Password: "hunter2"}
+	r := GatewayRoute{Username: "u", Domain: "d", Password: domain.NewSecret("hunter2")}
 	opt := domain.Some(r)
 	for _, got := range []string{fmt.Sprintf("%v", r), fmt.Sprintf("%+v", r), fmt.Sprintf("%#v", r), fmt.Sprintf("%v", opt), fmt.Sprintf("%+v", []domain.Option[GatewayRoute]{opt}), fmt.Sprintf("%+v", NewGatewayEngine(NewFakeEngine(), map[domain.UUID]domain.Option[GatewayRoute]{u(1): opt}))} {
 		if strings.Contains(got, "hunter2") {

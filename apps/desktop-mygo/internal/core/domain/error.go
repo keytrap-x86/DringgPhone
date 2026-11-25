@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"strconv"
 
 	"dringgphone/desktop/internal/core/i18n"
@@ -34,6 +35,7 @@ func ErrorKindUnknown(n int32) ErrorKind { return ErrorKind(n) }
 // ErrorKindFromRaw decodes a core status: known statuses map to their kind, anything else is Unknown(raw).
 func ErrorKindFromRaw(raw int32) ErrorKind { return ErrorKind(raw) }
 
+// String is the name of the value ("Unknown(n)" for a raw value this app does not know).
 func (k ErrorKind) String() string {
 	switch k {
 	case ErrInvalidArgument:
@@ -63,7 +65,8 @@ func (k ErrorKind) String() string {
 }
 
 // EngineError is a failed engine operation. Message comes from the core (never contains secrets) and is untrusted
-// text. It is a comparable value type implementing error; it is returned as `error` and recovered with errors.As.
+// text. It is a comparable value type implementing error; it is returned as `error` and recovered with errors.As. Return values, not pointers.
+// Return values, not pointers.
 type EngineError struct {
 	Kind ErrorKind
 	// Status is the raw status number (0 when not from the core).
@@ -79,6 +82,32 @@ func NewEngineError(kind ErrorKind, message string) EngineError {
 // EngineErrorFromStatus builds an error from a core status number.
 func EngineErrorFromStatus(status int32, message string) EngineError {
 	return EngineError{Kind: ErrorKindFromRaw(status), Status: status, Message: message}
+}
+
+// As lets errors.As find an EngineError whether the chain holds the value or a *EngineError (value receivers make both
+// implement error). It supports targets of type *EngineError (the usual `var e EngineError; errors.As(err, &e)`, which
+// plain errors.As misses for a pointer in the chain) and **EngineError. Code SHOULD return values, not pointers; this
+// is the safety net. See also AsEngineError.
+func (e EngineError) As(target any) bool {
+	switch t := target.(type) {
+	case *EngineError:
+		*t = e
+		return true
+	case **EngineError:
+		c := e
+		*t = &c
+		return true
+	}
+	return false
+}
+
+// AsEngineError extracts the first EngineError (value or pointer) of err's chain.
+func AsEngineError(err error) (EngineError, bool) {
+	var e EngineError
+	if err != nil && errors.As(err, &e) {
+		return e, true
+	}
+	return EngineError{}, false
 }
 
 // Error is "<Kind>(<status>): <message>" (Rust `Display`).

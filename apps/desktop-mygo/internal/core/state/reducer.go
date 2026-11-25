@@ -1,6 +1,7 @@
 package state
 
 import (
+	"fmt"
 	"slices"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -20,12 +21,79 @@ import (
 // Reduce is the pure event reducer: it clones the state and returns the clone with the event applied when the event
 // changed something, otherwise an unchanged clone. `state` is never modified. No clocks (`now` is injected), no
 // engine, no I/O. Safe for concurrent use as long as `state` is not mutated concurrently.
+//
+// Contract:
+//   - A nil `state` is treated as a new default state (NewAppState); the result is always a fresh, non-nil state.
+//   - Events are values. A non-nil pointer to any of the ten variants (for example *domain.CallStateEvent) is handled
+//     exactly as its value, so a pointer is never silently dropped. A nil pointer and a nil interface are ignored (the
+//     result is an unchanged clone).
+//   - Any other dynamic type panics ("pass domain events by value"): it is a programming error, not an event. A
+//     core event this app does not know is carried by domain.UnknownEvent.
 func Reduce(state *AppState, event domain.Event, now domain.Timestamp) *AppState {
+	if state == nil {
+		state = NewAppState()
+	}
 	s := state.Clone()
-	if apply(s, event, now) {
+	if ev, ok := normalizeEvent(event); ok && apply(s, ev, now) {
 		return s
 	}
 	return state.Clone()
+}
+
+// normalizeEvent turns a pointer to a variant into the variant and reports whether there is an event to apply (false
+// for a nil interface or a nil pointer). Panics for a dynamic type that is not one of the ten variants.
+func normalizeEvent(event domain.Event) (domain.Event, bool) {
+	switch e := event.(type) {
+	case nil:
+		return nil, false
+	case domain.PresenceEvent, domain.RegistrationEvent, domain.CallStateEvent, domain.CallMediaEvent, domain.DtmfEvent,
+		domain.AudioDevicesChangedEvent, domain.CallTransferEvent, domain.HistoryChangedEvent, domain.AudioStateEvent,
+		domain.UnknownEvent:
+		return e, true
+	case *domain.PresenceEvent:
+		if e != nil {
+			return *e, true
+		}
+	case *domain.RegistrationEvent:
+		if e != nil {
+			return *e, true
+		}
+	case *domain.CallStateEvent:
+		if e != nil {
+			return *e, true
+		}
+	case *domain.CallMediaEvent:
+		if e != nil {
+			return *e, true
+		}
+	case *domain.DtmfEvent:
+		if e != nil {
+			return *e, true
+		}
+	case *domain.AudioDevicesChangedEvent:
+		if e != nil {
+			return *e, true
+		}
+	case *domain.CallTransferEvent:
+		if e != nil {
+			return *e, true
+		}
+	case *domain.HistoryChangedEvent:
+		if e != nil {
+			return *e, true
+		}
+	case *domain.AudioStateEvent:
+		if e != nil {
+			return *e, true
+		}
+	case *domain.UnknownEvent:
+		if e != nil {
+			return *e, true
+		}
+	default:
+		panic(fmt.Sprintf("state.Reduce: unsupported event type %T: pass domain events by value", event))
+	}
+	return nil, false // a nil pointer to a variant
 }
 
 // apply returns whether the event changed anything (a false result may leave s dirty: Reduce discards it).

@@ -89,6 +89,7 @@ type NoEngine struct {
 	Loc i18n.Localizer
 }
 
+// notRunning fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) notRunning() error {
 	return domain.NewEngineError(domain.ErrInvalidState, n.Loc.T(i18n.ErrEngineNotRunning))
 }
@@ -96,59 +97,110 @@ func (n NoEngine) notRunning() error {
 // SetAvailability fails with "The phone engine is not running." (Rust overrides the trait default here).
 func (n NoEngine) SetAvailability(domain.Availability) error { return n.notRunning() }
 
+// AddAccount fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) AddAccount(domain.AccountConfiguration, domain.Option[string]) (domain.AccountID, error) {
 	return 0, n.notRunning()
 }
+
+// RemoveAccount fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) RemoveAccount(domain.AccountID) error { return n.notRunning() }
+
+// SetRegistered fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) SetRegistered(domain.AccountID, bool) error {
 	return n.notRunning()
 }
+
+// MakeCall fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) MakeCall(domain.AccountID, string) (domain.CallID, error) {
 	return 0, n.notRunning()
 }
+
+// SubscribePresence fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) SubscribePresence(domain.AccountID, string) (domain.PresenceID, error) {
 	return 0, n.notRunning()
 }
+
+// UnsubscribePresence fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) UnsubscribePresence(domain.PresenceID) error { return n.notRunning() }
-func (n NoEngine) Answer(domain.CallID) error                  { return n.notRunning() }
-func (n NoEngine) HangUp(domain.CallID) error                  { return n.notRunning() }
-func (n NoEngine) SetHold(domain.CallID, bool) error           { return n.notRunning() }
-func (n NoEngine) SetMute(domain.CallID, bool) error           { return n.notRunning() }
-func (n NoEngine) SendDtmf(domain.CallID, string) error        { return n.notRunning() }
-func (n NoEngine) Transfer(domain.CallID, string) error        { return n.notRunning() }
+
+// Answer fails with InvalidState "The phone engine is not running." in the Loc language.
+func (n NoEngine) Answer(domain.CallID) error { return n.notRunning() }
+
+// HangUp fails with InvalidState "The phone engine is not running." in the Loc language.
+func (n NoEngine) HangUp(domain.CallID) error { return n.notRunning() }
+
+// SetHold fails with InvalidState "The phone engine is not running." in the Loc language.
+func (n NoEngine) SetHold(domain.CallID, bool) error { return n.notRunning() }
+
+// SetMute fails with InvalidState "The phone engine is not running." in the Loc language.
+func (n NoEngine) SetMute(domain.CallID, bool) error { return n.notRunning() }
+
+// SendDtmf fails with InvalidState "The phone engine is not running." in the Loc language.
+func (n NoEngine) SendDtmf(domain.CallID, string) error { return n.notRunning() }
+
+// Transfer fails with InvalidState "The phone engine is not running." in the Loc language.
+func (n NoEngine) Transfer(domain.CallID, string) error { return n.notRunning() }
+
+// TransferAttended fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) TransferAttended(domain.CallID, domain.CallID) error {
 	return n.notRunning()
 }
+
+// HandleNetworkChange fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) HandleNetworkChange() error { return n.notRunning() }
+
+// Statistics fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) Statistics(domain.CallID) (domain.CallStatistics, error) {
 	return domain.CallStatistics{}, n.notRunning()
 }
+
+// SaveAccount fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) SaveAccount(domain.SavedAccount) (domain.UUID, error) {
 	return domain.UUID{}, n.notRunning()
 }
+
+// SavedAccounts fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) SavedAccounts() ([]domain.SavedAccount, error) { return nil, n.notRunning() }
-func (n NoEngine) DeleteSavedAccount(domain.UUID) error          { return n.notRunning() }
+
+// DeleteSavedAccount fails with InvalidState "The phone engine is not running." in the Loc language.
+func (n NoEngine) DeleteSavedAccount(domain.UUID) error { return n.notRunning() }
+
+// History fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) History(int, int) ([]domain.HistoryEntry, error) {
 	return nil, n.notRunning()
 }
-func (n NoEngine) HistoryCount() (int, error)     { return 0, n.notRunning() }
+
+// HistoryCount fails with InvalidState "The phone engine is not running." in the Loc language.
+func (n NoEngine) HistoryCount() (int, error) { return 0, n.notRunning() }
+
+// DeleteHistoryEntry fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) DeleteHistoryEntry(int64) error { return n.notRunning() }
-func (n NoEngine) ClearHistory() error            { return n.notRunning() }
+
+// ClearHistory fails with InvalidState "The phone engine is not running." in the Loc language.
+func (n NoEngine) ClearHistory() error { return n.notRunning() }
 
 // PersistenceStatus is Unknown.
 func (NoEngine) PersistenceStatus() domain.PersistenceStatus { return domain.PersistenceUnknown() }
 
 // TLSStatus is Unknown.
 func (NoEngine) TLSStatus() domain.TlsStatus { return domain.TLSUnknown() }
+
+// AudioDevices fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) AudioDevices() ([]domain.AudioDevice, error) {
 	return nil, n.notRunning()
 }
+
+// SelectedAudioDevices fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) SelectedAudioDevices() (domain.AudioDeviceSelection, domain.AudioDeviceSelection, error) {
 	return domain.AudioDeviceSelection{}, domain.AudioDeviceSelection{}, n.notRunning()
 }
+
+// SetAudioDevices fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) SetAudioDevices(domain.AudioDeviceSelection, domain.AudioDeviceSelection) error {
 	return n.notRunning()
 }
+
+// RefreshAudioDevices fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) RefreshAudioDevices() error { return n.notRunning() }
 
 // Shutdown is a no-op.

@@ -17,26 +17,31 @@ func AllStoredTransports() []StoredTransport {
 	return []StoredTransport{StoredUDP, StoredTCP, StoredTLS}
 }
 
-// Transport is the core transport of this choice.
+// IsValid reports whether t is one of the three choices. Rust's closed enum cannot hold anything else; in Go an
+// out-of-range integer can come from a corrupt file or an uninitialised conversion.
+func (t StoredTransport) IsValid() bool { return t >= StoredUDP && t <= StoredTLS }
+
+// Transport is the core transport of this choice. An out-of-range value FAILS CLOSED to the strictest transport
+// (TLS), never to unencrypted UDP.
 func (t StoredTransport) Transport() Transport {
 	switch t {
+	case StoredUDP:
+		return TransportUDP
 	case StoredTCP:
 		return TransportTCP
-	case StoredTLS:
-		return TransportTLS
 	}
-	return TransportUDP
+	return TransportTLS
 }
 
-// Label is "UDP", "TCP" or "TLS".
+// Label is "UDP", "TCP" or "TLS". An out-of-range value shows what Transport uses: "TLS".
 func (t StoredTransport) Label() string {
 	switch t {
+	case StoredUDP:
+		return "UDP"
 	case StoredTCP:
 		return "TCP"
-	case StoredTLS:
-		return "TLS"
 	}
-	return "UDP"
+	return "TLS"
 }
 
 // StoredSrtp is how the media of an account is protected.
@@ -54,37 +59,45 @@ func AllStoredSrtp() []StoredSrtp {
 	return []StoredSrtp{StoredSrtpDisabled, StoredSrtpOptional, StoredSrtpMandatory}
 }
 
-// Mode is the core SRTP mode of this choice.
+// IsValid reports whether s is one of the three choices (see StoredTransport.IsValid).
+func (s StoredSrtp) IsValid() bool { return s >= StoredSrtpDisabled && s <= StoredSrtpMandatory }
+
+// Mode is the core SRTP mode of this choice. An out-of-range value FAILS CLOSED to Mandatory (as
+// StoredAccountFromSaved does for an unknown core mode), never to Disabled.
 func (s StoredSrtp) Mode() SrtpMode {
 	switch s {
+	case StoredSrtpDisabled:
+		return SrtpDisabled
 	case StoredSrtpOptional:
 		return SrtpOptional
-	case StoredSrtpMandatory:
-		return SrtpMandatory
 	}
-	return SrtpDisabled
+	return SrtpMandatory
 }
 
-// IDStr is the stable, untranslated id (element ids, tests): "off", "optional", "mandatory".
+// IDStr is the stable, untranslated id (element ids, tests): "off", "optional", "mandatory"; "invalid" for an
+// out-of-range value (never "off").
 func (s StoredSrtp) IDStr() string {
 	switch s {
+	case StoredSrtpDisabled:
+		return "off"
 	case StoredSrtpOptional:
 		return "optional"
 	case StoredSrtpMandatory:
 		return "mandatory"
 	}
-	return "off"
+	return "invalid"
 }
 
-// Label is the label translated by loc (Rust uses the process language; see the i18n package documentation).
+// Label is the label translated by loc (Rust uses the process language; see the i18n package documentation). An
+// out-of-range value shows the label of the mode it enforces (Mandatory), never "off".
 func (s StoredSrtp) Label(loc i18n.Localizer) string {
 	switch s {
+	case StoredSrtpDisabled:
+		return loc.T(i18n.SrtpOff)
 	case StoredSrtpOptional:
 		return loc.T(i18n.SrtpOptional)
-	case StoredSrtpMandatory:
-		return loc.T(i18n.SrtpMandatory)
 	}
-	return loc.T(i18n.SrtpOff)
+	return loc.T(i18n.SrtpMandatory)
 }
 
 // StoredAccount holds the non-secret settings of one account. There is deliberately NO password field anywhere.

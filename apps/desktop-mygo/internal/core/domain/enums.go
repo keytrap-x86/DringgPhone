@@ -5,7 +5,8 @@ import "strconv"
 // Enums whose values originate from the core. Each keeps unknown raw values (Rust `Unknown(i32)`) so a newer core never
 // breaks the app: see the package documentation. FromRaw/Raw are identity conversions kept for parity with Rust.
 
-func unknownName(name string, v int32) string { return "Unknown(" + strconv.Itoa(int(v)) + ")" }
+// unknownName is Rust's `Unknown(n)` display of a raw value this app does not know.
+func unknownName(v int32) string { return "Unknown(" + strconv.Itoa(int(v)) + ")" }
 
 // Transport is the SIP transport.
 type Transport int32
@@ -23,6 +24,7 @@ func TransportFromRaw(raw int32) Transport { return Transport(raw) }
 // Raw is the core's integer.
 func (v Transport) Raw() int32 { return int32(v) }
 
+// String is the name of the value ("Unknown(n)" for a raw value this app does not know).
 func (v Transport) String() string {
 	switch v {
 	case TransportUDP:
@@ -32,7 +34,7 @@ func (v Transport) String() string {
 	case TransportTLS:
 		return "Tls"
 	}
-	return unknownName("Transport", int32(v))
+	return unknownName(int32(v))
 }
 
 // SrtpMode is the media-protection mode of an account.
@@ -51,6 +53,7 @@ func SrtpModeFromRaw(raw int32) SrtpMode { return SrtpMode(raw) }
 // Raw is the core's integer.
 func (v SrtpMode) Raw() int32 { return int32(v) }
 
+// String is the name of the value ("Unknown(n)" for a raw value this app does not know).
 func (v SrtpMode) String() string {
 	switch v {
 	case SrtpDisabled:
@@ -60,7 +63,7 @@ func (v SrtpMode) String() string {
 	case SrtpMandatory:
 		return "Mandatory"
 	}
-	return unknownName("SrtpMode", int32(v))
+	return unknownName(int32(v))
 }
 
 // RegistrationState is the registration state of a live account.
@@ -80,6 +83,7 @@ func RegistrationStateFromRaw(raw int32) RegistrationState { return Registration
 // Raw is the core's integer.
 func (v RegistrationState) Raw() int32 { return int32(v) }
 
+// String is the name of the value ("Unknown(n)" for a raw value this app does not know).
 func (v RegistrationState) String() string {
 	switch v {
 	case RegistrationUnregistered:
@@ -91,7 +95,7 @@ func (v RegistrationState) String() string {
 	case RegistrationFailed:
 		return "Failed"
 	}
-	return unknownName("RegistrationState", int32(v))
+	return unknownName(int32(v))
 }
 
 // CallState is the state of a call.
@@ -114,6 +118,7 @@ func CallStateFromRaw(raw int32) CallState { return CallState(raw) }
 // Raw is the core's integer.
 func (v CallState) Raw() int32 { return int32(v) }
 
+// String is the name of the value ("Unknown(n)" for a raw value this app does not know).
 func (v CallState) String() string {
 	switch v {
 	case CallIdle:
@@ -131,7 +136,7 @@ func (v CallState) String() string {
 	case CallEnded:
 		return "Ended"
 	}
-	return unknownName("CallState", int32(v))
+	return unknownName(int32(v))
 }
 
 // CallDirection is the direction of a call. Note that the zero value is Outgoing; the reducer creates calls with
@@ -153,6 +158,7 @@ func CallDirectionFromRaw(raw int32) CallDirection { return CallDirection(raw) }
 // Raw is the core's integer.
 func (v CallDirection) Raw() int32 { return int32(v) }
 
+// String is the name of the value ("Unknown(n)" for a raw value this app does not know).
 func (v CallDirection) String() string {
 	switch v {
 	case DirectionOutgoing:
@@ -160,7 +166,7 @@ func (v CallDirection) String() string {
 	case DirectionIncoming:
 		return "Incoming"
 	}
-	return unknownName("CallDirection", int32(v))
+	return unknownName(int32(v))
 }
 
 // IsUnknown reports whether the value is not one of the known directions (Rust `Unknown(_)`).
@@ -184,6 +190,7 @@ func MediaStateFromRaw(raw int32) MediaState { return MediaState(raw) }
 // Raw is the core's integer.
 func (v MediaState) Raw() int32 { return int32(v) }
 
+// String is the name of the value ("Unknown(n)" for a raw value this app does not know).
 func (v MediaState) String() string {
 	switch v {
 	case MediaInactive:
@@ -197,7 +204,7 @@ func (v MediaState) String() string {
 	case MediaError:
 		return "Error"
 	}
-	return unknownName("MediaState", int32(v))
+	return unknownName(int32(v))
 }
 
 // TransferState is the progress of a blind transfer (`dg_transfer_state`). Per transfer the states only move forward.
@@ -220,6 +227,7 @@ func TransferStateFromRaw(raw int32) TransferState { return TransferState(raw) }
 // Raw is the core's integer.
 func (v TransferState) Raw() int32 { return int32(v) }
 
+// String is the name of the value ("Unknown(n)" for a raw value this app does not know).
 func (v TransferState) String() string {
 	switch v {
 	case TransferNotATransfer:
@@ -235,7 +243,7 @@ func (v TransferState) String() string {
 	case TransferFailed:
 		return "Failed"
 	}
-	return unknownName("TransferState", int32(v))
+	return unknownName(int32(v))
 }
 
 // AudioState is the state of the sound device (`dg_audio_state`), reported by AudioStateEvent.
@@ -258,6 +266,7 @@ func AudioStateFromRaw(raw int32) AudioState { return AudioState(raw) }
 // Raw is the core's integer.
 func (v AudioState) Raw() int32 { return int32(v) }
 
+// String is the name of the value ("Unknown(n)" for a raw value this app does not know).
 func (v AudioState) String() string {
 	switch v {
 	case AudioNotAnAudioState:
@@ -273,7 +282,7 @@ func (v AudioState) String() string {
 	case AudioWaitingForSession:
 		return "WaitingForSession"
 	}
-	return unknownName("AudioState", int32(v))
+	return unknownName(int32(v))
 }
 
 // Availability is the global own SIP presence and local incoming-call policy, explicitly opted into by the app.
@@ -288,6 +297,7 @@ const (
 	AvailabilityDoNotDisturb
 )
 
+// String is the name of the value ("Unknown(n)" for a raw value this app does not know).
 func (v Availability) String() string {
 	switch v {
 	case AvailabilityAvailable:

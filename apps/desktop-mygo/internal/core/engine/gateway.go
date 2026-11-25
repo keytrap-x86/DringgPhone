@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"sync"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -13,20 +15,31 @@ import (
 // goroutine.
 type RouteValidator func(config domain.AccountConfiguration, password domain.Option[string], proof string) bool
 
-// GatewayRoute is a hosted SIP route of one saved account. It holds a password: formatting it (%v, %+v, %#v, %s)
-// prints a redacted placeholder only. Comparable value type.
+// GatewayRoute is a hosted SIP route of one saved account. It holds a password: formatting it (%v, %+v, %#v, %s),
+// JSON and slog output show a redacted placeholder only. Comparable value type.
 type GatewayRoute struct {
 	Username string
 	Domain   string
-	Password string
+	// Password is a domain.Secret: it never shows in fmt, encoding/json or log/slog output. Build with
+	// domain.NewSecret.
+	Password domain.Secret
 	// Proof is an optional token handed to the RouteValidator.
 	Proof domain.Option[string]
 }
 
-// Format redacts: a route never prints its password.
+// Format redacts: a route never prints its password (nor its other fields).
 func (GatewayRoute) Format(f fmt.State, verb rune) {
 	_, _ = io.WriteString(f, "GatewayRoute{<redacted>}")
 }
+
+// MarshalJSON redacts the whole route.
+func (GatewayRoute) MarshalJSON() ([]byte, error) { return json.Marshal(domain.RedactedText) }
+
+// MarshalText redacts the whole route.
+func (GatewayRoute) MarshalText() ([]byte, error) { return []byte(domain.RedactedText), nil }
+
+// LogValue redacts the whole route (log/slog).
+func (GatewayRoute) LogValue() slog.Value { return slog.StringValue(domain.RedactedText) }
 
 // GatewayEngine is the native-only hosted SIP routing wrapper: saved provider settings and credentials remain
 // unchanged; accounts with a hosted route are registered through the gateway instead. Everything else is forwarded to
@@ -55,6 +68,15 @@ func NewGatewayEngine(inner EngineClient, routes map[domain.UUID]domain.Option[G
 func (g *GatewayEngine) Format(f fmt.State, verb rune) {
 	_, _ = io.WriteString(f, "GatewayEngine{<redacted>}")
 }
+
+// MarshalJSON redacts: the engine holds route passwords.
+func (g *GatewayEngine) MarshalJSON() ([]byte, error) { return json.Marshal(domain.RedactedText) }
+
+// MarshalText redacts.
+func (g *GatewayEngine) MarshalText() ([]byte, error) { return []byte(domain.RedactedText), nil }
+
+// LogValue redacts (log/slog).
+func (g *GatewayEngine) LogValue() slog.Value { return slog.StringValue(domain.RedactedText) }
 
 // SetRouteValidator installs the validator consulted for routes that carry a proof.
 func (g *GatewayEngine) SetRouteValidator(v RouteValidator) {
@@ -122,7 +144,7 @@ func (g *GatewayEngine) AddAccount(c domain.AccountConfiguration, p domain.Optio
 	routed.Transport = domain.TransportTLS
 	routed.Srtp = domain.SrtpMandatory
 	routed.SrtpAllowInsecureSignaling = false
-	id, err := g.inner.AddAccount(routed, domain.Some(r.Password))
+	id, err := g.inner.AddAccount(routed, domain.Some(r.Password.Reveal()))
 	if err != nil {
 		return 0, err
 	}

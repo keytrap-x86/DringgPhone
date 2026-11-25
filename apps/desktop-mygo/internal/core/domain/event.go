@@ -4,7 +4,8 @@ package domain
 // CallMediaEvent ACTIVE may arrive BEFORE CallStateEvent ACTIVE: the reducer tolerates both.
 //
 // The variants are the concrete types below; the interface is sealed to this package. Variants are comparable value
-// types, always passed by value.
+// types, always passed by value (state.Reduce also accepts a non-nil pointer to a variant and treats it as the value, but
+// any other dynamic type panics).
 type Event interface{ isEvent() }
 
 // PresenceEvent reports a remote presence change.
@@ -113,6 +114,7 @@ func PresenceStateFromRaw(raw int32) PresenceState {
 	return PresenceUnknown
 }
 
+// String is the name of the value ("Unknown(n)" for a raw value this app does not know).
 func (p PresenceState) String() string {
 	switch p {
 	case PresenceUnknown:
@@ -128,3 +130,50 @@ func (p PresenceState) String() string {
 	}
 	return "PresenceState(?)"
 }
+
+// Constructors. The core adapter builds events through these: every field that has a hazardous zero value (for example
+// CallDirection, whose zero value is Outgoing) is a required parameter, so a forgotten field cannot silently become a
+// valid-looking value. The structs stay exported for tests and pattern matching.
+
+// NewPresenceEvent builds a PresenceEvent.
+func NewPresenceEvent(subscription PresenceID, account AccountID, state PresenceState, remoteURI string, sipStatus int32, reason string) PresenceEvent {
+	return PresenceEvent{Subscription: subscription, Account: account, State: state, RemoteURI: remoteURI, SipStatus: sipStatus, Reason: reason}
+}
+
+// NewRegistrationEvent builds a RegistrationEvent.
+func NewRegistrationEvent(account AccountID, state RegistrationState, sipStatus int32, reason string) RegistrationEvent {
+	return RegistrationEvent{Account: account, State: state, SipStatus: sipStatus, Reason: reason}
+}
+
+// NewCallStateEvent builds a CallStateEvent. direction is required: pass DirectionUnset (or CallDirectionFromRaw of an
+// unknown raw value) when the core did not report one; the reducer then keeps the known direction.
+func NewCallStateEvent(call CallID, account AccountID, state CallState, direction CallDirection, remoteURI string, sipStatus int32, reason string) CallStateEvent {
+	return CallStateEvent{Call: call, Account: account, State: state, Direction: direction, RemoteURI: remoteURI, SipStatus: sipStatus, Reason: reason}
+}
+
+// NewCallMediaEvent builds a CallMediaEvent.
+func NewCallMediaEvent(call CallID, state MediaState, srtpActive bool, codec string) CallMediaEvent {
+	return CallMediaEvent{Call: call, State: state, SrtpActive: srtpActive, Codec: codec}
+}
+
+// NewDtmfEvent builds a DtmfEvent.
+func NewDtmfEvent(call CallID, digit rune) DtmfEvent { return DtmfEvent{Call: call, Digit: digit} }
+
+// NewAudioDevicesChangedEvent builds an AudioDevicesChangedEvent.
+func NewAudioDevicesChangedEvent() AudioDevicesChangedEvent { return AudioDevicesChangedEvent{} }
+
+// NewCallTransferEvent builds a CallTransferEvent.
+func NewCallTransferEvent(account AccountID, call CallID, state TransferState, sipStatus int32, reason string) CallTransferEvent {
+	return CallTransferEvent{Account: account, Call: call, State: state, SipStatus: sipStatus, Reason: reason}
+}
+
+// NewHistoryChangedEvent builds a HistoryChangedEvent.
+func NewHistoryChangedEvent() HistoryChangedEvent { return HistoryChangedEvent{} }
+
+// NewAudioStateEvent builds an AudioStateEvent.
+func NewAudioStateEvent(state AudioState, reason string) AudioStateEvent {
+	return AudioStateEvent{State: state, Reason: reason}
+}
+
+// NewUnknownEvent builds an UnknownEvent for a core event type this app does not know.
+func NewUnknownEvent(typeID int32) UnknownEvent { return UnknownEvent{TypeID: typeID} }

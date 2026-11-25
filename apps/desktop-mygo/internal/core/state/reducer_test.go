@@ -2,6 +2,7 @@ package state
 
 import (
 	"fmt"
+	"maps"
 	"testing"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -306,7 +307,10 @@ func TestAudioDevicesChangedBumpsRevisionOnly(t *testing.T) {
 
 // Rust: reducer.rs::history_changed_bumps_revision_only
 func TestHistoryChangedBumpsRevisionOnly(t *testing.T) {
-	s0 := NewAppState()
+	s0 := fold(timed{cs(domain.CallActive), 0}, timed{reg(domain.RegistrationRegistered, 200, ""), 0})
+	if len(s0.Calls) == 0 || len(s0.Accounts) == 0 {
+		t.Fatal("the state must hold a call and an account for this test to mean anything")
+	}
 	s1 := Reduce(s0, domain.HistoryChangedEvent{}, t0)
 	if s1.HistoryRevision != 1 {
 		t.Error("first bump")
@@ -314,9 +318,12 @@ func TestHistoryChangedBumpsRevisionOnly(t *testing.T) {
 	if Reduce(s1, domain.HistoryChangedEvent{}, t0).HistoryRevision != 2 {
 		t.Error("second bump")
 	}
-	if len(s1.Calls) != len(s0.Calls) {
-		t.Error("calls")
+	if !maps.Equal(s1.Calls, s0.Calls) || !maps.Equal(s1.Accounts, s0.Accounts) {
+		t.Error("calls or accounts changed")
 	}
+	want := s0.Clone()
+	want.HistoryRevision = 1
+	mustEqual(t, s1, want, "only the revision changes")
 }
 
 // ---- missed calls (From MenuBarTests.MissedCallReducerTests) ----
@@ -611,7 +618,11 @@ func TestIgnoredNonTransferValuesAndUnknownCallCreatesEntry(t *testing.T) {
 // Rust: reducer.rs::audio_state_is_folded_and_is_idempotent
 func TestAudioStateIsFoldedAndIsIdempotent(t *testing.T) {
 	ev := func(s domain.AudioState, r string) domain.Event { return domain.AudioStateEvent{State: s, Reason: r} }
-	s := Reduce(NewAppState(), ev(domain.AudioOpening, ""), t0)
+	base := fold(timed{cs(domain.CallActive), 0})
+	if len(base.Calls) != 1 {
+		t.Fatal("the state must hold a call for this test to mean anything")
+	}
+	s := Reduce(base, ev(domain.AudioOpening, ""), t0)
 	if s.Audio != AudioOpeningStatus() {
 		t.Error("opening")
 	}
@@ -631,7 +642,9 @@ func TestAudioStateIsFoldedAndIsIdempotent(t *testing.T) {
 		t.Error("waiting")
 	}
 	mustEqual(t, Reduce(w, ev(domain.AudioWaitingForSession, ""), t0), w, "waiting twice")
-	if len(f.Calls) != len(s.Calls) {
-		t.Error("the audio state never touches calls")
+	for name, got := range map[string]*AppState{"opening": s, "failed": f, "waiting": w} {
+		if !maps.Equal(got.Calls, base.Calls) {
+			t.Errorf("the audio state never touches calls (%s)", name)
+		}
 	}
 }

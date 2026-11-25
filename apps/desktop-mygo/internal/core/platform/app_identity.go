@@ -1,3 +1,23 @@
+// The new MyGo app uses its own development id `org.dringg.phone.mygo.dev` (MyGoDevAppID) while it is under development;
+// plain builds and tests resolve to a development identity (see identity_resolve.go and ReleaseBuild).
+//
+// DEVIATION FROM RUST (deliberate, protects user data). The Rust AppIdentity (`app_identity.rs`) maps ids that end in
+// '.' or that consist only of dots to folder names ending in '.', for example `org.dringg.phone.desktop.dev.` ->
+// `DringgPhoneDesktop.dev.` and `.` -> `DringgPhoneDesktop..`. Windows strips trailing dots and spaces from path
+// components, so such a folder IS another folder there (`...dev.` is the dev folder). This Go port is STRICTER:
+//   - an id that is empty or only dots after sanitising is the unbundled identity (never production);
+//   - trailing dots of any other id are replaced by '_' (not trimmed: trimming would make `org.dringg.phone.desktop.`
+//     collapse onto the production id and `...dev.` onto the dev id), so no derived name, folder, credential service
+//     or preference key ends with '.' or a space and no distinct id can alias another folder;
+//   - the zero value AppIdentity{} is the unbundled identity, exactly like NewAppIdentity("");
+//   - Windows reserved device names (CON, NUL, COM1, ...) can never be a folder component, because every folder name
+//     starts with the fixed prefix `DringgPhoneDesktop`, so an id suffix of `CON` gives `DringgPhoneDesktop.CON`.
+// Known, accepted limitation inherited from the Rust mapping: an id that starts with `org.dringg.phone.desktop.` maps to
+// the folder of its bare suffix, so `org.dringg.phone.desktop.X` and the id `X` share `DringgPhoneDesktop.X`. Ids come
+// from build configuration, never from user input.
+// Ids that differ only by letter case give folders that are the same on a case-insensitive file system (Windows,
+// default macOS); ids are not case-folded, so choose ids that differ by more than case.
+
 package platform
 
 import (
@@ -22,8 +42,10 @@ const (
 // development build), derived from ONE application id: the data folder, the credential-store service, the log
 // subsystem and the preference keys. A dev build therefore can never read or write production data.
 //
-// Immutable value, comparable, safe for concurrent use. Build it with NewAppIdentity; the zero value has an empty id
-// and is not meaningful.
+// Immutable value, comparable, safe for concurrent use. Build it with NewAppIdentity. The zero value is the unbundled
+// identity (the same as NewAppIdentity of an absent id): every accessor treats an empty stored id as UnbundledAppID, so
+// the zero value can never reach production data. The unbundled identity is always stored as the empty id, so
+// == between two identities of the same id holds.
 type AppIdentity struct {
 	appID string
 }
@@ -31,19 +53,38 @@ type AppIdentity struct {
 // NewAppIdentity: an absent or blank id becomes UnbundledAppID; anything else is trimmed and sanitised to ASCII
 // letters, digits, '.', '-' and '_' (at most 120 characters), so it is safe as a path component, a credential
 // service and a key.
+//
+// An id that is only dots after sanitising becomes UnbundledAppID, and trailing dots of other ids become '_' (see the
+// deviation note at the top of this file).
 func NewAppIdentity(appID domain.Option[string]) AppIdentity {
 	raw := strings.TrimSpace(appID.UnwrapOr(""))
-	id := UnbundledAppID
-	if raw != "" {
-		id = sanitizedAppID(raw)
+	if raw == "" {
+		return AppIdentity{}
 	}
+	id := sanitizedAppID(raw)
+	if strings.Trim(id, ".") == "" || id == UnbundledAppID {
+		return AppIdentity{}
+	}
+	// Windows drops trailing dots (spaces cannot occur: they were replaced by '_'): replace them so the name cannot
+	// alias the same name without the dots.
+	trimmed := strings.TrimRight(id, ".")
+	id = trimmed + strings.Repeat("_", len(id)-len(trimmed))
 	return AppIdentity{appID: id}
+}
+
+// id is the effective application id: the unbundled id for the zero value.
+func (a AppIdentity) id() string {
+	if a.appID == "" {
+		return UnbundledAppID
+	}
+	return a.appID
 }
 
 // ProductionIdentity is the identity of the production app.
 func ProductionIdentity() AppIdentity { return NewAppIdentity(domain.Some(ProductionAppID)) }
 
-// DefaultAppIdentity is the production identity (Rust `Default`).
+// DefaultAppIdentity is the PRODUCTION identity (Rust `Default`). Only the release wiring may use it; everything else
+// uses ResolveIdentity, ResolveIdentityFromEnvironment or DevAppIdentity.
 func DefaultAppIdentity() AppIdentity { return ProductionIdentity() }
 
 func sanitizedAppID(id string) string {
@@ -63,11 +104,11 @@ func sanitizedAppID(id string) string {
 	return b.String()
 }
 
-// AppID is the sanitised application id.
-func (a AppIdentity) AppID() string { return a.appID }
+// AppID is the sanitised application id (UnbundledAppID for the zero value).
+func (a AppIdentity) AppID() string { return a.id() }
 
 // IsProduction reports whether this is the production id.
-func (a AppIdentity) IsProduction() bool { return a.appID == ProductionAppID }
+func (a AppIdentity) IsProduction() bool { return a.id() == ProductionAppID }
 
 // DataFolderName is `DringgPhoneDesktop` for production, otherwise `DringgPhoneDesktop.<suffix>`
 // (`DringgPhoneDesktop.dev`).
@@ -75,20 +116,21 @@ func (a AppIdentity) DataFolderName() string {
 	if a.IsProduction() {
 		return "DringgPhoneDesktop"
 	}
-	if suffix, ok := strings.CutPrefix(a.appID, ProductionAppID+"."); ok && suffix != "" {
+	id := a.id()
+	if suffix, ok := strings.CutPrefix(id, ProductionAppID+"."); ok && suffix != "" {
 		return "DringgPhoneDesktop." + suffix
 	}
-	return "DringgPhoneDesktop." + a.appID
+	return "DringgPhoneDesktop." + id
 }
 
 // CredentialService is the service name for the OS credential store.
-func (a AppIdentity) CredentialService() string { return a.appID + ".sip" }
+func (a AppIdentity) CredentialService() string { return a.id() + ".sip" }
 
 // LogSubsystem is the log subsystem name (the app id).
-func (a AppIdentity) LogSubsystem() string { return a.appID }
+func (a AppIdentity) LogSubsystem() string { return a.id() }
 
 // PrefKey is the namespaced preference key.
-func (a AppIdentity) PrefKey(name string) string { return a.appID + ".pref." + name }
+func (a AppIdentity) PrefKey(name string) string { return a.id() + ".pref." + name }
 
 // DataDirectory is `<base>/<data folder>`.
 func (a AppIdentity) DataDirectory(base string) string {

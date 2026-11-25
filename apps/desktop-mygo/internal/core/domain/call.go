@@ -28,6 +28,7 @@ const (
 	PhaseOutcomeUnknown
 )
 
+// String is the name of the value ("Unknown(n)" for a raw value this app does not know).
 func (p TransferPhase) String() string {
 	switch p {
 	case PhaseRequested:

@@ -10,5 +10,5 @@
 // fake sources call the registered callback WHILE HOLDING their lock, so a callback must not call Start, Stop, Fire,
 // Emit or IsStarted of the same fake (it would deadlock; the same hazard exists in Rust).
 //
-// Secrets: SecretStore deals in passwords. InMemorySecretStore redacts everything it holds when formatted.
+// Secrets: SecretStore deals in passwords as domain.Secret values. InMemorySecretStore redacts everything it holds when formatted.
 package platform

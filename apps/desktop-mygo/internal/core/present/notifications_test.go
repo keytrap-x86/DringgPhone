@@ -204,7 +204,7 @@ func TestRemovalNeverOvertakesPost(t *testing.T) {
 func TestHostileCallerNeverReachesNotificationRaw(t *testing.T) {
 	r := newNRig()
 	r.register()
-	r.feed(nCS(domain.CallIncoming, "\"‮evil\x07\nname\" <sip:x@y>", 0, nCall))
+	r.feed(nCS(domain.CallIncoming, "\"\u202Eevil\x07\nname\" <sip:x@y>", 0, nCall))
 	eq(t, r.center.Posted()[0].Title, "evil name")
 }
 
@@ -214,13 +214,13 @@ func TestHostileAccountTitleIsSanitisedAndEmptyTitleOmitted(t *testing.T) {
 	r.register()
 	before := r.state
 	r.state = state.Reduce(r.state, nCS(domain.CallIncoming, alice, 0, nCall), t0)
-	r.n.Process(en, before, r.state, func(domain.CallInfo) domain.Option[string] { return domain.Some("Wo‮rk\n") }, r.center)
+	r.n.Process(en, before, r.state, func(domain.CallInfo) domain.Option[string] { return domain.Some("Wo\u202Erk\n") }, r.center)
 	eq(t, r.center.Posted()[0].Body, "Incoming call on Work")
 	r2 := newNRig()
 	r2.register()
 	before = r2.state
 	r2.state = state.Reduce(r2.state, nCS(domain.CallIncoming, alice, 0, nCall), t0)
-	r2.n.Process(en, before, r2.state, func(domain.CallInfo) domain.Option[string] { return domain.Some("​") }, r2.center)
+	r2.n.Process(en, before, r2.state, func(domain.CallInfo) domain.Option[string] { return domain.Some("\u200B") }, r2.center)
 	eq(t, r2.center.Posted()[0].Body, "Incoming call")
 }
 
@@ -301,4 +301,13 @@ func TestNilAccountTitleMeansNone(t *testing.T) {
 	cmds := n.StateDidChange(fr, state.NewAppState(), cur, nil)
 	eq(t, len(cmds), 1)
 	eq(t, cmds[0].Content.Body, fr.T(i18n.IncomingCall))
+}
+
+// new: the zero CallNotifier is ready (its maps are created on first use).
+func TestZeroCallNotifierDoesNotPanic(t *testing.T) {
+	var n CallNotifier
+	s := state.Reduce(state.NewAppState(), domain.CallStateEvent{Call: nCall, Account: 1, State: domain.CallIncoming, Direction: domain.DirectionIncoming, RemoteURI: alice}, domain.TimestampFromSecs(1))
+	cmds := n.StateDidChange(i18n.Localizer{}, state.NewAppState(), s, nil)
+	isTrue(t, len(cmds) == 1 && cmds[0].Kind == CommandPost, cmds)
+	eq(t, n.Authorization(), platform.AuthNotDetermined)
 }

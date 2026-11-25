@@ -64,3 +64,30 @@ func (Secret) MarshalText() ([]byte, error) { return []byte(RedactedText), nil }
 
 // LogValue is the log/slog value: RedactedText.
 func (Secret) LogValue() slog.Value { return slog.StringValue(RedactedText) }
+
+// SomeSecret is Some(NewSecret(text)): a present optional secret. An empty text gives a present, empty secret (Rust
+// Some("")); callers that treat empty as absent (Store.SaveAccount) apply that rule themselves.
+func SomeSecret(text string) Option[Secret] { return Some(NewSecret(text)) }
+
+// NoSecret is the absent optional secret (Rust None).
+func NoSecret() Option[Secret] { return None[Secret]() }
+
+// SecretOptionEqual compares two optional secrets by content: both absent, or both present with equal texts. Option[Secret]
+// is comparable with == only by identity of the hidden pointer, so tests and callers use this.
+func SecretOptionEqual(a, b Option[Secret]) bool {
+	as, aok := a.Get()
+	bs, bok := b.Get()
+	if aok != bok {
+		return false
+	}
+	return !aok || as.Equal(bs)
+}
+
+// RevealOr returns the text of an optional secret, or def when absent. Call it only at the point of use (the engine
+// hand-off), like Reveal.
+func RevealOr(o Option[Secret], def string) string {
+	if s, ok := o.Get(); ok {
+		return s.Reveal()
+	}
+	return def
+}

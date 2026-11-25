@@ -13,7 +13,7 @@ import (
 // RouteValidator decides whether a hosted route's proof still holds for an account configuration and password: when it
 // returns false the account is registered directly with its original configuration. It may be called from any
 // goroutine.
-type RouteValidator func(config domain.AccountConfiguration, password domain.Option[string], proof string) bool
+type RouteValidator func(config domain.AccountConfiguration, password domain.Option[domain.Secret], proof string) bool
 
 // GatewayRoute is a hosted SIP route of one saved account. It holds a password: formatting it (%v, %+v, %#v, %s),
 // JSON and slog output show a redacted placeholder only. Comparable value type.
@@ -85,7 +85,7 @@ func (g *GatewayEngine) SetRouteValidator(v RouteValidator) {
 	g.validator.Unlock()
 }
 
-func (g *GatewayEngine) proofRejected(c domain.AccountConfiguration, p domain.Option[string], proof string) bool {
+func (g *GatewayEngine) proofRejected(c domain.AccountConfiguration, p domain.Option[domain.Secret], proof string) bool {
 	g.validator.Lock()
 	defer g.validator.Unlock()
 	return g.validate != nil && !g.validate(c, p, proof)
@@ -115,7 +115,7 @@ func (g *GatewayEngine) SetAvailability(a domain.Availability) error {
 
 // AddAccount registers the account directly, or through its hosted route (see the rewrite below), or refuses it when
 // the route is reserved without a readable secret.
-func (g *GatewayEngine) AddAccount(c domain.AccountConfiguration, p domain.Option[string]) (domain.AccountID, error) {
+func (g *GatewayEngine) AddAccount(c domain.AccountConfiguration, p domain.Option[domain.Secret]) (domain.AccountID, error) {
 	g.RoutesMu.Lock()
 	defer g.RoutesMu.Unlock()
 	var route domain.Option[GatewayRoute]
@@ -144,7 +144,7 @@ func (g *GatewayEngine) AddAccount(c domain.AccountConfiguration, p domain.Optio
 	routed.Transport = domain.TransportTLS
 	routed.Srtp = domain.SrtpMandatory
 	routed.SrtpAllowInsecureSignaling = false
-	id, err := g.inner.AddAccount(routed, domain.Some(r.Password.Reveal()))
+	id, err := g.inner.AddAccount(routed, domain.Some(r.Password))
 	if err != nil {
 		return 0, err
 	}

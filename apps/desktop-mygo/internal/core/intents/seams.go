@@ -1,13 +1,13 @@
 package intents
 
 import (
-	"fmt"
-
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/engine"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/platform"
+	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/core/state"
+	"dringgphone/desktop/internal/core/store"
 )
 
 // This file holds the consumer-owned interfaces and the data-only mirror types through which package intents uses
@@ -38,116 +38,27 @@ type Rules interface {
 	SanitizeDefault(raw string) string
 }
 
-// AccountStorageMode mirrors `storage::AccountStorageMode`: how the account list of this session is stored.
-type AccountStorageMode int
-
-// AccountStorageMode values (the names of package store).
-const (
-	// StorageCore: the core database owns the settings; every change is written to it. (Also the zero value, as the
-	// Rust enum's first variant.)
-	StorageCore AccountStorageMode = iota
-	// StorageSessionOnly: no database: the list lives in memory for this session only.
-	StorageSessionOnly
-)
-
-// AccountStorageIssueKind mirrors `storage::AccountStorageIssueKind`.
-type AccountStorageIssueKind int
-
-// AccountStorageIssueKind values.
-const (
-	IssueDatabaseUnavailable AccountStorageIssueKind = iota
-	IssueLoadFailed
-)
-
-// AccountStorageIssue mirrors `storage::AccountStorageIssue`: a non-blocking problem with the stored accounts.
-type AccountStorageIssue struct {
-	Kind   AccountStorageIssueKind
-	Title  string
-	Detail string
-	// Path is the file the issue is about, for "Show in folder".
-	Path domain.Option[string]
-}
-
-// LoadedAccount mirrors `storage::LoadedAccount`: one saved account with what the secret store said about it. The
-// password is transient (handed to the engine, then dropped). Implementations must make formatting print it redacted.
-type LoadedAccount struct {
-	Settings         domain.StoredAccount
-	Password         domain.Option[string]
-	PasswordRequired bool
-}
-
-// Format redacts the password (Rust's manual Debug prints "<redacted>"): %v, %+v and %#v never show it.
-func (a LoadedAccount) Format(f fmt.State, verb rune) {
-	pw := "None"
-	if a.Password.IsSome() {
-		pw = `Some("<redacted>")`
-	}
-	_, _ = fmt.Fprintf(f, "LoadedAccount{Settings: %+v, Password: %s, PasswordRequired: %t}", a.Settings, pw, a.PasswordRequired)
-}
-
-var _ fmt.Formatter = LoadedAccount{}
-
-// AccountLoad mirrors `storage::AccountLoad`.
-type AccountLoad struct {
-	Accounts []LoadedAccount
-	// Mode is absent when the load could not decide (Rust `None`; the store then uses SessionOnly).
-	Mode   domain.Option[AccountStorageMode]
-	Issues []AccountStorageIssue
-	// Errors to show (credential store failures).
-	Errors []domain.PresentableError
-}
-
 // AccountStorage is what the store consumes from `storage` (account list and password hints). Blocking.
 type AccountStorage interface {
 	// LoadAccounts is `storage::load_accounts(engine, secrets, hints)`: reads the saved accounts and resolves each
 	// one's password. NOTE (suspected defect (a) of the Rust code, kept): when the database is enabled but
 	// `saved_accounts` fails, the real function returns the load with Mode still Core.
-	LoadAccounts(loc i18n.Localizer, eng engine.EngineClient, secrets platform.SecretStore, prefs platform.Preferences, identity platform.AppIdentity) AccountLoad
+	LoadAccounts(loc i18n.Localizer, eng engine.EngineClient, secrets platform.SecretStore, prefs platform.Preferences, identity platform.AppIdentity) store.AccountLoad
 	// SetPasswordHint is `PasswordHints::set(id, has_password)`: remembers (true) or forgets (false) that the account
 	// has a saved password, in the preferences.
 	SetPasswordHint(prefs platform.Preferences, identity platform.AppIdentity, account domain.UUID, hasPassword bool)
 }
 
-// AudioDeviceKey mirrors `presentation::audio::AudioDeviceKey`: a device as the user chose it, by name and driver.
-type AudioDeviceKey struct {
-	Name   string
-	Driver string
-}
-
-// AudioPreference mirrors `presentation::audio::AudioPreference`: the saved choice, absent = "System default".
-type AudioPreference struct {
-	Input  domain.Option[AudioDeviceKey]
-	Output domain.Option[AudioDeviceKey]
-}
-
-// AudioPlan mirrors `presentation::audio::SelectionPlan`: what to ask the core for.
-type AudioPlan struct {
-	Capture  domain.AudioDeviceSelection
-	Playback domain.AudioDeviceSelection
-	// MissingInput and MissingOutput are saved devices that are not in the list now.
-	MissingInput  domain.Option[AudioDeviceKey]
-	MissingOutput domain.Option[AudioDeviceKey]
-}
-
-// AudioChoice mirrors `presentation::audio::AudioChoice`: one entry of a picker.
-type AudioChoice struct {
-	// Key is absent for "System default".
-	Key   domain.Option[AudioDeviceKey]
-	Title string
-	// Connected is false for a saved device that is not connected now.
-	Connected bool
-}
-
 // AudioPolicy is what the audio model consumes from `presentation::audio`.
 type AudioPolicy interface {
 	// LoadPreference is `AudioPreference::load(prefs, identity)`: an unreadable value is "System default".
-	LoadPreference(prefs platform.Preferences, identity platform.AppIdentity) AudioPreference
+	LoadPreference(prefs platform.Preferences, identity platform.AppIdentity) present.AudioPreference
 	// SavePreference is `AudioPreference::save(prefs, identity)`.
-	SavePreference(p AudioPreference, prefs platform.Preferences, identity platform.AppIdentity)
+	SavePreference(p present.AudioPreference, prefs platform.Preferences, identity platform.AppIdentity)
 	// Resolve is `audio::resolve(preference, devices)`.
-	Resolve(p AudioPreference, devices []domain.AudioDevice) AudioPlan
+	Resolve(p present.AudioPreference, devices []domain.AudioDevice) present.SelectionPlan
 	// Notices is `audio::notices(plan)` (visible notices for saved devices that are absent).
-	Notices(loc i18n.Localizer, plan AudioPlan) []string
+	Notices(loc i18n.Localizer, plan present.SelectionPlan) []string
 	// Choices is `AudioChoice::choices(devices, saved, input)`.
-	Choices(loc i18n.Localizer, devices []domain.AudioDevice, saved domain.Option[AudioDeviceKey], input bool) []AudioChoice
+	Choices(loc i18n.Localizer, devices []domain.AudioDevice, saved domain.Option[present.AudioDeviceKey], input bool) []present.AudioChoice
 }

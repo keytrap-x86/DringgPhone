@@ -12,7 +12,7 @@ import (
 
 func presenceReady(t *testing.T) *Rig {
 	r := newRig()
-	assertNoErr(t, r.Store.SaveAccount(domain.NewStoredAccount(uuid(1), "1001", "pbx.example"), domain.Some("secret")), "save")
+	assertNoErr(t, r.Store.SaveAccount(domain.NewStoredAccount(uuid(1), "1001", "pbx.example"), domain.SomeSecret("secret")), "save")
 	r.Send(domain.RegistrationEvent{Account: 1, State: domain.RegistrationRegistered, SipStatus: 200})
 	return r
 }
@@ -60,7 +60,7 @@ func TestEditsFiltersAndAccountChangesRetireOldWatchIds(t *testing.T) {
 	assertEq(t, m.Snapshot()[c.ID], domain.PresenceUnknown, "old id retired")
 	m.Apply(r.Store, presenceEvent(2, 1, domain.PresenceBusy))
 	assertEq(t, m.Snapshot()[c.ID], domain.PresenceBusy, "new id")
-	assertNoErr(t, r.Store.SaveAccount(domain.NewStoredAccount(uuid(2), "1002", "other.example"), domain.Some("secret")), "save 2")
+	assertNoErr(t, r.Store.SaveAccount(domain.NewStoredAccount(uuid(2), "1002", "other.example"), domain.SomeSecret("secret")), "save 2")
 	r.Send(domain.RegistrationEvent{Account: 2, State: domain.RegistrationRegistered, SipStatus: 200})
 	m.Reconcile(r.Store, []contacts.Contact{c}, domain.Some(uuid(2)), true)
 	assertEq(t, m.Snapshot()[c.ID], domain.PresenceUnknown, "account change restarts the watches")

@@ -249,7 +249,7 @@ func (e *env) start() *Client { return start(e.config(), e.d) }
 func (e *env) addAccount(n uint64, user, password string) domain.UUID {
 	e.t.Helper()
 	acc := domain.NewStoredAccount(uid(n), user, "pbx.example.com")
-	if err := e.rig.Store.SaveAccount(acc, domain.Some(password)); err != nil {
+	if err := e.rig.Store.SaveAccount(acc, domain.SomeSecret(password)); err != nil {
 		e.t.Fatalf("save account: %v", err)
 	}
 	for _, p := range e.rig.Store.State().Profiles {
@@ -278,7 +278,7 @@ func (e *env) storedSession() *session {
 	if !ok {
 		return nil
 	}
-	sess, err := decodeSessionDocument(s)
+	sess, err := decodeSessionDocument(s.Reveal())
 	if err != nil {
 		e.t.Fatalf("stored session: %v", err)
 	}

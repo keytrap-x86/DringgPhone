@@ -269,3 +269,34 @@ func TestEventConstructorsAndZeroDirection(t *testing.T) {
 		t.Error("unknown")
 	}
 }
+
+func TestSecretOptionHelpers(t *testing.T) {
+	if !NoSecret().IsNone() || !SomeSecret("x").IsSome() {
+		t.Fatal("presence")
+	}
+	if s := SomeSecret("").Unwrap(); !s.IsEmpty() {
+		t.Fatal("SomeSecret(\"\") must be present but empty")
+	}
+	cases := []struct {
+		a, b Option[Secret]
+		want bool
+	}{
+		{NoSecret(), NoSecret(), true},
+		{NoSecret(), SomeSecret(""), false},
+		{SomeSecret("a"), SomeSecret("a"), true},
+		{SomeSecret("a"), SomeSecret("b"), false},
+		{SomeSecret("a"), NoSecret(), false},
+		{SomeSecret(""), SomeSecret(""), true},
+	}
+	for i, c := range cases {
+		if got := SecretOptionEqual(c.a, c.b); got != c.want {
+			t.Errorf("case %d: got %v want %v", i, got, c.want)
+		}
+	}
+	if RevealOr(SomeSecret("pw"), "d") != "pw" || RevealOr(NoSecret(), "d") != "d" {
+		t.Fatal("RevealOr")
+	}
+	if got := fmt.Sprintf("%v %+v %#v", SomeSecret(secretText), SomeSecret(secretText), SomeSecret(secretText)); strings.Contains(got, secretText) {
+		t.Fatalf("option leaks: %s", got)
+	}
+}

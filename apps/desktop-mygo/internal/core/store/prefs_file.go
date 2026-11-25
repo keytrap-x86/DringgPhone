@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/core/textutil"
 )
 
 // FilePreferences is `platform.Preferences` in a small versioned text file. Port of Rust `prefs_file.rs`.
@@ -100,28 +101,9 @@ func unescapePref(s string) string {
 	return b.String()
 }
 
-// rustLines is Rust `str::lines`: split at LF, a final empty piece is dropped, and a CR directly before a LF is
-// stripped. A CR that is not followed by LF (also at the very end of the text) stays.
-func rustLines(text string) []string {
-	if text == "" {
-		return nil
-	}
-	parts := strings.Split(text, "\n")
-	terminatedLast := parts[len(parts)-1] == ""
-	if terminatedLast {
-		parts = parts[:len(parts)-1]
-	}
-	for i := range parts {
-		if i < len(parts)-1 || terminatedLast {
-			parts[i] = strings.TrimSuffix(parts[i], "\r")
-		}
-	}
-	return parts
-}
-
 // ParsePreferences parses the file text; ok is false for a missing or unknown header (another format or version).
 func ParsePreferences(text string) (m map[string]string, ok bool) {
-	lines := rustLines(text)
+	lines := textutil.RustLines(text)
 	if len(lines) == 0 || lines[0] != PreferencesHeader {
 		return nil, false
 	}

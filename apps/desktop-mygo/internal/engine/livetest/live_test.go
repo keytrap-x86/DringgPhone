@@ -117,7 +117,7 @@ func (e *env) addRegisteredAccount() {
 	e.uuid = uuid
 	cfg := domain.NewAccountConfiguration("1003", e.server)
 	cfg.Srtp, cfg.SrtpAllowInsecureSignaling, cfg.UUID = domain.SrtpMandatory, true, domain.Some(uuid)
-	id, err := e.client.AddAccount(cfg, domain.Some(e.pw))
+	id, err := e.client.AddAccount(cfg, domain.SomeSecret(e.pw))
 	if err != nil {
 		e.t.Fatal(err)
 	}

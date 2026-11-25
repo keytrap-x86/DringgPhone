@@ -18,7 +18,6 @@ package store
 
 import (
 	"errors"
-	"fmt"
 
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/engine"
@@ -27,14 +26,17 @@ import (
 )
 
 // AccountStorageMode is how the account list of this session is stored.
+//
+// The zero value is StorageSessionOnly on purpose (Go-only deviation: the Rust enum's first variant is Core): an
+// unset mode must never mean "write to the database".
 type AccountStorageMode int
 
 const (
-	// StorageCore: the core database owns the settings; every change is written to it.
-	StorageCore AccountStorageMode = iota
 	// StorageSessionOnly: no database (disabled, or it could not be opened): the list lives in memory for this
-	// session only.
-	StorageSessionOnly
+	// session only. The zero value.
+	StorageSessionOnly AccountStorageMode = iota
+	// StorageCore: the core database owns the settings; every change is written to it.
+	StorageCore
 )
 
 func (m AccountStorageMode) String() string {
@@ -98,24 +100,13 @@ func (h PasswordHints) Set(id domain.UUID, hasPassword bool) {
 }
 
 // LoadedAccount is one saved account with what the secret store said about it. The password is transient: it is
-// handed to the engine and dropped. Formatting (%v, %+v, %#v) never prints it.
+// handed to the engine and dropped. It is a domain.Secret, so no form of formatting ever prints it.
 type LoadedAccount struct {
 	Settings domain.StoredAccount
-	Password domain.Option[string]
+	Password domain.Option[domain.Secret]
 	// PasswordRequired: the user must enter the password again.
 	PasswordRequired bool
 }
-
-// Format redacts the password (Rust's manual Debug).
-func (a LoadedAccount) Format(f fmt.State, verb rune) {
-	pw := "None"
-	if a.Password.IsSome() {
-		pw = `Some("<redacted>")`
-	}
-	_, _ = fmt.Fprintf(f, "LoadedAccount{Settings: %+v, Password: %s, PasswordRequired: %t}", a.Settings, pw, a.PasswordRequired)
-}
-
-var _ fmt.Formatter = LoadedAccount{}
 
 // AccountLoad is the result of LoadAccounts.
 type AccountLoad struct {
@@ -156,7 +147,7 @@ func LoadAccounts(loc i18n.Localizer, eng engine.EngineClient, secrets platform.
 	if err != nil {
 		var ee domain.EngineError
 		if !errors.As(err, &ee) {
-			ee = domain.NewEngineError(domain.ErrOther, err.Error())
+			ee = domain.NewEngineError(domain.ErrOther, "") // Go-only fallback: no raw text; the generic localised message shows
 		}
 		load.Issues = append(load.Issues, AccountStorageIssue{
 			Kind:   IssueLoadFailed,
@@ -198,7 +189,8 @@ func secretErrorText(loc i18n.Localizer, err error) string {
 	if errors.As(err, &se) {
 		return se.Localize(loc)
 	}
-	return err.Error()
+	// Go-only fallback (Rust's error type is closed): the raw text of a foreign error never reaches the UI.
+	return loc.T(i18n.ErrEngineGeneric)
 }
 
 // CredentialURL is the item key of the production credential bridge (Rust `CredentialSecretStore::url`):

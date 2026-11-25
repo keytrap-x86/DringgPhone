@@ -37,7 +37,7 @@ func TestCoreShutdownDrainDeliversTheFinalRegistrationEventToASlowSink(t *testin
 	cfg := domain.NewAccountConfiguration("bob", "127.0.0.1:1")
 	cfg.Transport = domain.TransportTCP
 	cfg.RegisterOnAdd = true
-	id, err := client.AddAccount(cfg, domain.None[string]())
+	id, err := client.AddAccount(cfg, domain.NoSecret())
 	if err != nil {
 		t.Fatal(err)
 	}

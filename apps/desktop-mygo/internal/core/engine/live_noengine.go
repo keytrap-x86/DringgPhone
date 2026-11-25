@@ -44,7 +44,7 @@ func (l *LiveNoEngine) SetAvailability(a domain.Availability) error {
 }
 
 // AddAccount fails with the localized "not running" error.
-func (l *LiveNoEngine) AddAccount(c domain.AccountConfiguration, p domain.Option[string]) (domain.AccountID, error) {
+func (l *LiveNoEngine) AddAccount(c domain.AccountConfiguration, p domain.Option[domain.Secret]) (domain.AccountID, error) {
 	return l.cur().AddAccount(c, p)
 }
 

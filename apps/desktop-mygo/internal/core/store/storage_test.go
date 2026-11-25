@@ -25,14 +25,17 @@ func run(eng *engine.FakeEngine, secrets *platform.InMemorySecretStore, prefs *p
 	return LoadAccounts(i18n.Localizer{}, eng, secrets, PasswordHints{Prefs: prefs, Identity: platform.ProductionIdentity()})
 }
 
-func pw(a LoadedAccount) (string, bool) { return a.Password.Get() }
+func pw(a LoadedAccount) (string, bool) {
+	s, ok := a.Password.Get()
+	return s.Reveal(), ok
+}
 
 // Rust: storage/mod.rs::secret_store_is_the_truth_for_passwords
 func TestSecretStoreIsTheTruthForPasswords(t *testing.T) {
 	eng := engine.NewFakeEngine()
 	eng.SeedSaved([]domain.SavedAccount{row(1, "a"), row(2, "b"), row(3, "c")})
 	secrets := platform.NewInMemorySecretStore()
-	if err := secrets.SetPassword("pw-a", uid(1)); err != nil {
+	if err := secrets.SetPassword(domain.NewSecret("pw-a"), uid(1)); err != nil {
 		t.Fatal(err)
 	}
 	prefs := platform.NewInMemoryPreferences()
@@ -122,7 +125,7 @@ func TestRowsWithoutUuidAreSkippedAndDebugHidesThePassword(t *testing.T) {
 	eng := engine.NewFakeEngine()
 	eng.SeedSaved([]domain.SavedAccount{domain.NewSavedAccount("nouuid", "pbx"), row(1, "a")})
 	secrets := platform.NewInMemorySecretStore()
-	if err := secrets.SetPassword("hunter2", uid(1)); err != nil {
+	if err := secrets.SetPassword(domain.NewSecret("hunter2"), uid(1)); err != nil {
 		t.Fatal(err)
 	}
 	l := run(eng, secrets, platform.NewInMemoryPreferences())
@@ -199,7 +202,7 @@ func TestPasswordsNeverReachPreferencesOrTheDatabaseRows(t *testing.T) {
 	eng := engine.NewFakeEngine()
 	eng.SeedSaved([]domain.SavedAccount{row(1, "a"), row(2, "b")})
 	secrets := platform.NewInMemorySecretStore()
-	_ = secrets.SetPassword("top-secret", uid(1))
+	_ = secrets.SetPassword(domain.NewSecret("top-secret"), uid(1))
 	prefs := platform.NewInMemoryPreferences()
 	l := run(eng, secrets, prefs)
 	if !prefs.IsEmpty() {
@@ -251,7 +254,8 @@ func TestLoadFailureKeepsCoreModeAndNonEngineErrorsAreWrapped(t *testing.T) {
 	// An error that is not an EngineError still produces an issue.
 	l = LoadAccounts(i18n.Localizer{}, failingList{engine.NewFakeEngine()}, platform.NewInMemorySecretStore(),
 		PasswordHints{Prefs: platform.NewInMemoryPreferences(), Identity: platform.ProductionIdentity()})
-	if len(l.Issues) != 1 || !strings.Contains(l.Issues[0].Detail, "boom") {
+	// A foreign (non-EngineError) failure shows the generic localised text, never its raw text.
+	if len(l.Issues) != 1 || strings.Contains(l.Issues[0].Detail, "boom") || !strings.Contains(l.Issues[0].Detail, i18n.Localizer{}.T(i18n.ErrEngineGeneric)) {
 		t.Fatalf("issues = %+v", l.Issues)
 	}
 }
@@ -292,5 +296,39 @@ func TestCredentialNaming(t *testing.T) {
 	}
 	if CredentialUsername(u) != "abababab-abab-abab-abab-abababababab" {
 		t.Fatal("lowercase hyphenated")
+	}
+}
+
+type plainSecrets struct{ *platform.InMemorySecretStore }
+
+func (plainSecrets) Password(domain.UUID) (domain.Option[domain.Secret], error) {
+	return domain.NoSecret(), errors.New("raw /secret/path detail")
+}
+
+// new: a foreign secret-store failure shows the generic localised text (EN and FR), never the raw text.
+func TestForeignSecretStoreErrorShowsTheGenericText(t *testing.T) {
+	for _, loc := range []i18n.Localizer{{}, i18n.NewLocalizer(i18n.LanguageFor("fr"))} {
+		eng := engine.NewFakeEngine()
+		eng.SeedSaved([]domain.SavedAccount{row(1, "a")})
+		l := LoadAccounts(loc, eng, plainSecrets{platform.NewInMemorySecretStore()},
+			PasswordHints{Prefs: platform.NewInMemoryPreferences(), Identity: platform.ProductionIdentity()})
+		if len(l.Errors) != 1 || l.Errors[0].Detail != loc.T(i18n.ErrEngineGeneric) || strings.Contains(l.Errors[0].Detail, "raw") {
+			t.Fatalf("errors = %+v", l.Errors)
+		}
+		if !l.Accounts[0].PasswordRequired {
+			t.Fatal("password required")
+		}
+	}
+}
+
+// new: the zero AccountStorageMode is SessionOnly: an unset mode never writes to the database.
+func TestZeroStorageModeIsSessionOnly(t *testing.T) {
+	var m AccountStorageMode
+	if m != StorageSessionOnly || m.String() != "SessionOnly" || StorageCore == m {
+		t.Fatalf("zero mode = %v", m)
+	}
+	var l AccountLoad
+	if l.Mode.UnwrapOr(m) != StorageSessionOnly {
+		t.Fatal("an absent mode is SessionOnly")
 	}
 }

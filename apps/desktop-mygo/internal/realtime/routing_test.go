@@ -36,10 +36,10 @@ func newRoutingRigTLS(t *testing.T, tls domain.TlsStatus) *routingRig {
 	native.SetEventSink(func(e domain.Event) { store.ApplyEvent(e) })
 	store.Start()
 	settings := domain.NewStoredAccount(uid(1), "Alice", "sip.example.com")
-	if err := store.SaveAccount(settings, domain.Some("sëcret")); err != nil {
+	if err := store.SaveAccount(settings, domain.SomeSecret("sëcret")); err != nil {
 		t.Fatal(err)
 	}
-	proof, err := AccountProof(settings, "sëcret")
+	proof, err := AccountProof(settings, domain.NewSecret("sëcret"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestEditedProviderCredentialsNeverUseAnOldGatewayRoute(t *testing.T) {
 	}
 	changed := r.store.State().Profiles[0].Settings
 	changed.Username = "Other"
-	if err := r.store.SaveAccount(changed, domain.Some("new password")); err != nil {
+	if err := r.store.SaveAccount(changed, domain.SomeSecret("new password")); err != nil {
 		t.Fatal(err)
 	}
 	added := r.native.AddedConfigs()
@@ -72,10 +72,10 @@ func TestEditedProviderCredentialsNeverUseAnOldGatewayRoute(t *testing.T) {
 		t.Fatalf("native username = %q", added[len(added)-1].Username)
 	}
 	pws := r.native.Passwords()
-	if pw, _ := pws[len(pws)-1].Get(); pw != "new password" {
+	if pw, _ := pws[len(pws)-1].Get(); pw.Reveal() != "new password" {
 		t.Fatal("the edited account must register with its own password, not the old route")
 	}
-	proof, err := AccountProof(changed, "new password")
+	proof, err := AccountProof(changed, domain.NewSecret("new password"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestEditedProviderCredentialsNeverUseAnOldGatewayRoute(t *testing.T) {
 	if r.routesLen() != 0 {
 		t.Fatal("the old route must be gone")
 	}
-	if pw, _ := r.secrets.Password(changed.ID); pw != domain.Some("new password") {
+	if pw, _ := r.secrets.Password(changed.ID); !domain.SecretOptionEqual(pw, domain.SomeSecret("new password")) {
 		t.Fatal("the saved password must be untouched")
 	}
 }
@@ -128,10 +128,10 @@ func TestFailedMarkerOrNativeHandoffNeverCommitsARouteAndRetryCanRecover(t *test
 		t.Fatal("the retry must re-add the account")
 	}
 	pws := r.native.Passwords()
-	if pw, _ := pws[len(pws)-1].Get(); pw != strings.Repeat("c", 43) {
+	if pw, _ := pws[len(pws)-1].Get(); pw.Reveal() != strings.Repeat("c", 43) {
 		t.Fatal("the gateway password must reach the engine")
 	}
-	if pw, _ := r.secrets.Password(uid(1)); pw != domain.Some("sëcret") {
+	if pw, _ := r.secrets.Password(uid(1)); !domain.SecretOptionEqual(pw, domain.SomeSecret("sëcret")) {
 		t.Fatal("the saved provider password must be untouched")
 	}
 	if r.store.State().Profiles[0].Settings.Domain != "sip.example.com" {

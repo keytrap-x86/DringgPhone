@@ -34,7 +34,7 @@ func TestFrenchPlaceCallDisabledReasons(t *testing.T) {
 	none := domain.None[domain.UUID]()
 	_, err := r.Store.PlaceCall("600", none)
 	assertEq(t, assertErr(t, err, "no account").Detail, fr(t, i18n.AddAccountFirst), "no account")
-	_ = r.Store.SaveAccount(storedAcc(1, "1003"), domain.None[string]())
+	_ = r.Store.SaveAccount(storedAcc(1, "1003"), domain.NoSecret())
 	_, err = r.Store.PlaceCall("600", none)
 	assertEq(t, assertErr(t, err, "not registered").Detail, fr(t, i18n.NoAccountRegistered), "not registered")
 	registered(r, 1)
@@ -54,7 +54,7 @@ func TestFrenchPlaceCallDisabledReasons(t *testing.T) {
 
 	// The dial pad model asks the same rules.
 	r2 := frRig()
-	_ = r2.Store.SaveAccount(storedAcc(1, "1003"), domain.None[string]())
+	_ = r2.Store.SaveAccount(storedAcc(1, "1003"), domain.NoSecret())
 	registered(r2, 1)
 	m := NewDialPadModel(r2.Store)
 	assertEq(t, m.DisabledReason(r2.Store.State()), domain.Some(fr(t, i18n.EnterNumberOrAddress)), "dial pad empty")
@@ -109,8 +109,8 @@ func TestFrenchHistoryCallBackAndRows(t *testing.T) {
 	r.Engine.SetHistory([]domain.HistoryEntry{historyEntry(1)})
 	m := NewHistoryModel()
 	m.Reload(r.Store)
-	_ = r.Store.SaveAccount(storedAcc(1, "work"), domain.None[string]())
-	_ = r.Store.SaveAccount(storedAcc(2, "home"), domain.None[string]())
+	_ = r.Store.SaveAccount(storedAcc(1, "work"), domain.NoSecret())
+	_ = r.Store.SaveAccount(storedAcc(2, "home"), domain.NoSecret())
 	registered(r, 1)
 	entry := historyEntry(1)
 	assertEq(t, m.CallBackDisabledReason(r.Store, entry), domain.None[string](), "callable")
@@ -137,7 +137,7 @@ func TestFrenchHistoryCallBackAndRows(t *testing.T) {
 func TestFrenchAccountSaveErrors(t *testing.T) {
 	r := frRig()
 	r.Engine.FailOp("saveAccount", engineErr(8, "disk I/O error"))
-	e := assertErr(t, r.Store.SaveAccount(storedAcc(1, "u"), domain.None[string]()), "save")
+	e := assertErr(t, r.Store.SaveAccount(storedAcc(1, "u"), domain.NoSecret()), "save")
 	assertEq(t, e.Title, domain.FailedTitle(i18n.NewLocalizer(frLang()), i18n.ActionSaveAccount), "title")
 	assertTrue(t, e.Title != "Save account failed", "French title: "+e.Title)
 	assertTrue(t, strings.Contains(e.Detail, "disk I/O error"), "core detail kept")
@@ -154,7 +154,7 @@ func TestFrenchAccountSaveErrors(t *testing.T) {
 func TestFrenchAudioChoices(t *testing.T) {
 	r := frRig()
 	r.Engine.SetDevices(slicesClone2(devices()))
-	wiring.Audio{}.SavePreference(AudioPreference{Input: headsetKey()}, r.Prefs, r.Store.Identity())
+	wiring.Audio{}.SavePreference(present.AudioPreference{Input: headsetKey()}, r.Prefs, r.Store.Identity())
 	r.Store.Start()
 	m := NewAudioDeviceModel(r.Store, wiring.Audio{})
 	m.EngineStarted(r.Store)

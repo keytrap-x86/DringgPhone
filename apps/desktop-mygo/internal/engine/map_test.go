@@ -146,7 +146,7 @@ func TestAccountConfigCarriesEverythingAndPasswordOnlyWhenGiven(t *testing.T) {
 	c.RegistrationExpirySeconds = 300
 	c.RegisterOnAdd = false
 	c.UUID = domain.Some(domain.UUIDFromUint64(0xABCD))
-	a := accountConfig(c, domain.Some("pw"))
+	a := accountConfig(c, domain.SomeSecret("pw"))
 	if a.Username != "1003" || a.Domain != "127.0.0.1:5060" || a.DisplayName != "Desk" || a.AuthUsername != "auth" || a.OutboundProxy != "sip:proxy" {
 		t.Errorf("strings: %+v", a)
 	}
@@ -162,16 +162,16 @@ func TestAccountConfigCarriesEverythingAndPasswordOnlyWhenGiven(t *testing.T) {
 	if strings.Contains(fmt.Sprintf("%v %+v %#v", a, a, a), "pw\"") || strings.Contains(fmt.Sprintf("%v", a), "Password:\"pw") {
 		t.Error("the binding must redact the password when formatted")
 	}
-	if accountConfig(c, domain.None[string]()).Password != "" {
+	if accountConfig(c, domain.NoSecret()).Password != "" {
 		t.Error("no password was given")
 	}
 	// An unknown transport / srtp value survives the round trip.
 	c.Transport, c.Srtp = domain.TransportFromRaw(9), domain.SrtpModeFromRaw(8)
-	if a := accountConfig(c, domain.None[string]()); a.Transport != 9 || a.SRTP != 8 {
+	if a := accountConfig(c, domain.NoSecret()); a.Transport != 9 || a.SRTP != 8 {
 		t.Errorf("unknown raw values lost: %+v", a)
 	}
 	// Defaults: UUID absent -> "".
-	if accountConfig(domain.NewAccountConfiguration("u", "d"), domain.None[string]()).UUID != "" {
+	if accountConfig(domain.NewAccountConfiguration("u", "d"), domain.NoSecret()).UUID != "" {
 		t.Error("absent uuid must stay empty")
 	}
 }

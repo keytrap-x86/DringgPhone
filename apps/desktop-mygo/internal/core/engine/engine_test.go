@@ -19,14 +19,14 @@ func TestReservedHostedRouteNeverRegistersDirectlyWithoutSecret(t *testing.T) {
 	engine := NewGatewayEngine(fake, map[domain.UUID]domain.Option[GatewayRoute]{u(1): domain.None[GatewayRoute]()})
 	config := domain.NewAccountConfiguration("provider-user", "provider.example")
 	config.UUID = domain.Some(u(1))
-	if _, err := engine.AddAccount(config, domain.Some("provider-secret")); err == nil {
+	if _, err := engine.AddAccount(config, domain.SomeSecret("provider-secret")); err == nil {
 		t.Fatal("expected an error")
 	}
 	if len(fake.Calls()) != 0 {
 		t.Fatalf("calls: %v", fake.Calls())
 	}
 	config.UUID = domain.Some(u(2))
-	if _, err := engine.AddAccount(config, domain.Some("provider-secret")); err != nil {
+	if _, err := engine.AddAccount(config, domain.SomeSecret("provider-secret")); err != nil {
 		t.Fatalf("unrouted account: %v", err)
 	}
 }
@@ -38,7 +38,7 @@ func TestHostedRouteKeepsProviderConfigurationAndBlocksProviderPresence(t *testi
 	engine := NewGatewayEngine(fake, map[domain.UUID]domain.Option[GatewayRoute]{u(1): domain.Some(route)})
 	config := domain.NewAccountConfiguration("provider-user", "provider.example")
 	config.UUID = domain.Some(u(1))
-	id, err := engine.AddAccount(config, domain.Some("provider-secret"))
+	id, err := engine.AddAccount(config, domain.SomeSecret("provider-secret"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestHostedRouteKeepsProviderConfigurationAndBlocksProviderPresence(t *testi
 	if routed.AuthUsername != domain.Some("device") {
 		t.Error("auth")
 	}
-	if !reflect.DeepEqual(fake.Passwords(), []domain.Option[string]{domain.Some("gateway-secret")}) {
+	if !reflect.DeepEqual(fake.Passwords(), []domain.Option[domain.Secret]{domain.SomeSecret("gateway-secret")}) {
 		t.Error("passwords")
 	}
 	if _, err := engine.MakeCall(id, "sip:100@provider.example"); err != nil {
@@ -96,13 +96,13 @@ func TestGatewayMessagesAndRewrite(t *testing.T) {
 	c := domain.NewAccountConfiguration("p", "d")
 	c.UUID = domain.Some(u(1))
 	c.SrtpAllowInsecureSignaling = true
-	_, err := g.AddAccount(c, domain.None[string]())
+	_, err := g.AddAccount(c, domain.NoSecret())
 	var ee domain.EngineError
 	if !errors.As(err, &ee) || ee.Kind != domain.ErrInvalidState || ee.Message != "Hosted credentials unavailable; direct registration is blocked" {
 		t.Errorf("reserved: %v", err)
 	}
 	c.UUID = domain.Some(u(2))
-	id, err := g.AddAccount(c, domain.None[string]())
+	id, err := g.AddAccount(c, domain.NoSecret())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,15 +130,18 @@ func TestGatewayFailedProofFallsBackToDirectRegistration(t *testing.T) {
 	c := domain.NewAccountConfiguration("provider-user", "provider.example")
 	c.UUID = domain.Some(u(1))
 	// No validator installed: the route is used.
-	if _, err := g.AddAccount(c, domain.Some("direct")); err != nil {
+	if _, err := g.AddAccount(c, domain.SomeSecret("direct")); err != nil {
 		t.Fatal(err)
 	}
 	var seen string
-	g.SetRouteValidator(func(cfg domain.AccountConfiguration, p domain.Option[string], proof string) bool {
+	g.SetRouteValidator(func(cfg domain.AccountConfiguration, p domain.Option[domain.Secret], proof string) bool {
+		if !domain.SecretOptionEqual(p, domain.SomeSecret("direct")) {
+			t.Errorf("validator password: %v", p)
+		}
 		seen = proof
 		return false
 	})
-	id, err := g.AddAccount(c, domain.Some("direct"))
+	id, err := g.AddAccount(c, domain.SomeSecret("direct"))
 	if err != nil || seen != "proof-1" {
 		t.Fatalf("%v %q", err, seen)
 	}
@@ -146,14 +149,14 @@ func TestGatewayFailedProofFallsBackToDirectRegistration(t *testing.T) {
 	if added[1].Username != "provider-user" || added[1].Domain != "provider.example" {
 		t.Errorf("not the original configuration: %+v", added[1])
 	}
-	if !reflect.DeepEqual(fake.Passwords()[1], domain.Some("direct")) {
+	if !domain.SecretOptionEqual(fake.Passwords()[1], domain.SomeSecret("direct")) {
 		t.Error("direct password")
 	}
 	if _, err := g.SubscribePresence(id, "x"); err != nil {
 		t.Error("a directly registered account is not hosted")
 	}
-	g.SetRouteValidator(func(domain.AccountConfiguration, domain.Option[string], string) bool { return true })
-	if _, err := g.AddAccount(c, domain.None[string]()); err != nil || fake.AddedConfigs()[2].Username != "dev" {
+	g.SetRouteValidator(func(domain.AccountConfiguration, domain.Option[domain.Secret], string) bool { return true })
+	if _, err := g.AddAccount(c, domain.NoSecret()); err != nil || fake.AddedConfigs()[2].Username != "dev" {
 		t.Error("valid proof uses the route")
 	}
 }
@@ -168,7 +171,7 @@ func TestNoEngineAndTraitDefaults(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	_, err := e.AddAccount(domain.NewAccountConfiguration("a", "b"), domain.None[string]())
+	_, err := e.AddAccount(domain.NewAccountConfiguration("a", "b"), domain.NoSecret())
 	check("AddAccount", err)
 	_, err = e.MakeCall(1, "x")
 	check("MakeCall", err)
@@ -215,8 +218,11 @@ func TestNoEngineAndTraitDefaults(t *testing.T) {
 // new (no Rust test): CORE-083/CORE-084 fake ids, logs, failure injection and persistence gating.
 func TestFakeEngineBasics(t *testing.T) {
 	f := NewFakeEngine()
-	id, _ := f.AddAccount(domain.NewAccountConfiguration("1003", "pbx"), domain.Some("secret"))
-	id2, _ := f.AddAccount(domain.NewAccountConfiguration("1004", "pbx"), domain.None[string]())
+	id, _ := f.AddAccount(domain.NewAccountConfiguration("1003", "pbx"), domain.SomeSecret("secret"))
+	id2, _ := f.AddAccount(domain.NewAccountConfiguration("1004", "pbx"), domain.NoSecret())
+	if pw := f.Passwords(); len(pw) != 2 || !domain.SecretOptionEqual(pw[0], domain.SomeSecret("secret")) || pw[1].IsSome() || domain.RevealOr(pw[0], "") != "secret" {
+		t.Error("recorded passwords")
+	}
 	call, _ := f.MakeCall(id, "600")
 	call2, _ := f.MakeCall(id, "601")
 	pres, _ := f.SubscribePresence(id, "602")

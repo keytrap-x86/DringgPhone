@@ -573,7 +573,7 @@ func TestPublishedViewsAreFreeOfSecrets(t *testing.T) {
 	waitFor(t, "selected", func() bool { s, ok := c.View().Selection.Get(); return ok && !s.Pending })
 	e.halt(c)
 	sess := e.storedSession()
-	proof, _ := AccountProof(domain.NewStoredAccount(id, "alice", "pbx.example.com"), "pw1-SECRET")
+	proof, _ := AccountProof(domain.NewStoredAccount(id, "alice", "pbx.example.com"), domain.NewSecret("pw1-SECRET"))
 	secrets := []string{sess.bearer.Reveal(), sess.key.Reveal(), pwRoute, "pw1-SECRET", proof}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -595,7 +595,7 @@ func TestPublishedViewsAreFreeOfSecrets(t *testing.T) {
 			t.Fatal("a plan shows a secret")
 		}
 	}
-	if raw, _ := e.rig.Secrets.Password(id); raw != domain.Some("pw1-SECRET") {
+	if raw, _ := e.rig.Secrets.Password(id); !domain.SecretOptionEqual(raw, domain.SomeSecret("pw1-SECRET")) {
 		t.Fatal("the saved SIP password must be untouched")
 	}
 	if _, ok := e.rig.Prefs.GetString(e.rig.Store.Identity().PrefKey(HostedProfileIDsPref)).Get(); ok {
@@ -679,19 +679,19 @@ func TestRouteValidator(t *testing.T) {
 	native := engine.NewFakeEngine()
 	settings := domain.NewStoredAccount(uid(1), "Alice", "sip.example.com")
 	settings.AuthUsername = domain.Some("auth")
-	good, _ := AccountProof(settings, "pw")
+	good, _ := AccountProof(settings, domain.NewSecret("pw"))
 	for name, tc := range map[string]struct {
 		proof  string
-		pw     domain.Option[string]
+		pw     domain.Option[domain.Secret]
 		domain string
 		hosted bool
 	}{
-		"matching":       {good, domain.Some("pw"), "sip.example.com:5060", true},
-		"other password": {good, domain.Some("other"), "sip.example.com", false},
-		"no password":    {good, domain.None[string](), "sip.example.com", false},
-		"other proof":    {"0000", domain.Some("pw"), "sip.example.com", false},
-		"other domain":   {good, domain.Some("pw"), "other.example.com", false},
-		"invalid domain": {good, domain.Some("pw"), "a/b", false},
+		"matching":       {good, domain.SomeSecret("pw"), "sip.example.com:5060", true},
+		"other password": {good, domain.SomeSecret("other"), "sip.example.com", false},
+		"no password":    {good, domain.NoSecret(), "sip.example.com", false},
+		"other proof":    {"0000", domain.SomeSecret("pw"), "sip.example.com", false},
+		"other domain":   {good, domain.SomeSecret("pw"), "other.example.com", false},
+		"invalid domain": {good, domain.SomeSecret("pw"), "a/b", false},
 	} {
 		g := engine.NewGatewayEngine(native, map[domain.UUID]domain.Option[engine.GatewayRoute]{
 			uid(1): domain.Some(engine.GatewayRoute{Username: "dgp_x", Domain: gatewayDomain, Password: domain.NewSecret("gw"), Proof: domain.Some(tc.proof)}),
@@ -781,11 +781,11 @@ func TestApplyPlanRules(t *testing.T) {
 		got := g.Routes[uid(1)]
 		g.RoutesMu.Unlock()
 		route, _ := got.Get()
-		if route.Domain != "phone.dringg.com:5061" || route.Username != r.route.Username || route.Password.Reveal() != r.route.Password.Reveal() || route.Proof != domain.Some(r.route.Proof) {
+		if route.Domain != "phone.dringg.com:5061" || route.Username != r.route.Username || !route.Password.Equal(r.route.Password) || route.Proof != domain.Some(r.route.Proof) {
 			t.Fatalf("installed route: %+v", route)
 		}
 		pws := r.native.Passwords()
-		if pw, _ := pws[len(pws)-1].Get(); pw != r.route.Password.Reveal() {
+		if pw, _ := pws[len(pws)-1].Get(); !pw.Equal(r.route.Password) {
 			t.Fatal("the engine registers with the gateway password")
 		}
 		cfgs := r.native.AddedConfigs()
@@ -818,7 +818,7 @@ func TestApplyPlanRules(t *testing.T) {
 			t.Fatalf("reserved %v, want %v", got, want)
 		}
 		// a claim for a reserved account releases the reservation
-		proof, _ := AccountProof(domain.NewStoredAccount(uid(1), "Alice", "sip.example.com"), "sëcret")
+		proof, _ := AccountProof(domain.NewStoredAccount(uid(1), "Alice", "sip.example.com"), domain.NewSecret("sëcret"))
 		r.gateway.RoutesMu.Lock()
 		r.gateway.Routes = map[domain.UUID]domain.Option[engine.GatewayRoute]{uid(1): domain.None[engine.GatewayRoute]()}
 		r.gateway.RoutesMu.Unlock()

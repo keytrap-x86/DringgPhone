@@ -222,7 +222,9 @@ func (m AppearanceMode) Resolve(system ColorScheme) ColorScheme {
 }
 
 // AppPreferences are the window/tray and appearance preferences plus the last settings pane, stored under
-// identity-derived keys. Safe for concurrent use as far as the platform.Preferences is.
+// identity-derived keys. Safe for concurrent use as far as the platform.Preferences is. Build it with
+// [NewAppPreferences]: the zero value (and a nil pointer) has no store behind it, and every method panics with a clear
+// message instead of a nil dereference.
 type AppPreferences struct {
 	prefs    platform.Preferences
 	identity platform.AppIdentity
@@ -241,10 +243,16 @@ func NewAppPreferences(prefs platform.Preferences, identity platform.AppIdentity
 	return &AppPreferences{prefs: prefs, identity: identity}
 }
 
-func (p *AppPreferences) key(k string) string { return p.identity.PrefKey(k) }
+func (p *AppPreferences) key(k string) string {
+	if p == nil || p.prefs == nil {
+		panic("present.AppPreferences: not constructed; use NewAppPreferences")
+	}
+	return p.identity.PrefKey(k)
+}
 
 func (p *AppPreferences) boolDefaultOn(k string) bool {
-	return platform.GetBool(p.prefs, p.key(k)).UnwrapOr(true)
+	key := p.key(k)
+	return platform.GetBool(p.prefs, key).UnwrapOr(true)
 }
 
 // ShowTrayItem: show the tray item. Default on.
@@ -252,7 +260,8 @@ func (p *AppPreferences) ShowTrayItem() bool { return p.boolDefaultOn(PrefShowTr
 
 // SetShowTrayItem stores the choice.
 func (p *AppPreferences) SetShowTrayItem(v bool) {
-	platform.SetBool(p.prefs, p.key(PrefShowTrayItem), v)
+	key := p.key(PrefShowTrayItem)
+	platform.SetBool(p.prefs, key, v)
 }
 
 // KeepRunningInTray: closing the window keeps the app (and its calls and registrations) running. Default on; Quit
@@ -261,31 +270,37 @@ func (p *AppPreferences) KeepRunningInTray() bool { return p.boolDefaultOn(PrefK
 
 // SetKeepRunningInTray stores the choice.
 func (p *AppPreferences) SetKeepRunningInTray(v bool) {
-	platform.SetBool(p.prefs, p.key(PrefKeepRunningInTray), v)
+	key := p.key(PrefKeepRunningInTray)
+	platform.SetBool(p.prefs, key, v)
 }
 
 // Appearance is the stored theme choice (System when unset or unknown).
 func (p *AppPreferences) Appearance() AppearanceMode {
-	return AppearanceModeFromStored(p.prefs.GetString(p.key(PrefAppearance)))
+	key := p.key(PrefAppearance)
+	return AppearanceModeFromStored(p.prefs.GetString(key))
 }
 
 // SetAppearance stores the raw value.
 func (p *AppPreferences) SetAppearance(m AppearanceMode) {
-	p.prefs.SetString(p.key(PrefAppearance), m.ID())
+	key := p.key(PrefAppearance)
+	p.prefs.SetString(key, m.ID())
 }
 
 // SettingsPane is the stored last pane (General when unset or unknown).
 func (p *AppPreferences) SettingsPane() SettingsPane {
-	return SettingsPaneFromStored(p.prefs.GetString(p.key(PrefSettingsPane)))
+	key := p.key(PrefSettingsPane)
+	return SettingsPaneFromStored(p.prefs.GetString(key))
 }
 
 // SetSettingsPane stores the pane.
 func (p *AppPreferences) SetSettingsPane(pane SettingsPane) {
-	p.prefs.SetString(p.key(PrefSettingsPane), pane.ID())
+	key := p.key(PrefSettingsPane)
+	p.prefs.SetString(key, pane.ID())
 }
 
 // SettingsModel is which settings pane is selected (persisted, so the window reopens where it was) and the pending
-// "edit this account". Not safe for concurrent use (UI thread).
+// "edit this account". Not safe for concurrent use (UI thread). The zero value is usable and keeps the selection in
+// memory only (General, nothing persisted); [NewSettingsModel] persists it.
 type SettingsModel struct {
 	prefs    *AppPreferences
 	selected SettingsPane
@@ -299,6 +314,9 @@ type SettingsModel struct {
 
 // NewSettingsModel loads the persisted pane.
 func NewSettingsModel(prefs *AppPreferences) *SettingsModel {
+	if prefs == nil {
+		panic("present.NewSettingsModel: nil AppPreferences")
+	}
 	return &SettingsModel{prefs: prefs, selected: prefs.SettingsPane()}
 }
 
@@ -308,7 +326,9 @@ func (m *SettingsModel) Selected() SettingsPane { return m.selected }
 // Select selects and persists a pane.
 func (m *SettingsModel) Select(p SettingsPane) {
 	m.selected = p
-	m.prefs.SetSettingsPane(p)
+	if m.prefs != nil {
+		m.prefs.SetSettingsPane(p)
+	}
 }
 
 // Show returns the pane to show when the window opens: pane when given (and selected), otherwise the last selected one.

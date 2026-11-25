@@ -48,13 +48,15 @@ const (
 	FormMaxExpirySeconds   = 86_400
 )
 
-// AccountForm is the editable state of the add/edit account form. A plain value: copy it freely; it is comparable with ==
-// ("is the form changed" has no other definition in Rust).
+// AccountForm is the editable state of the add/edit account form. A plain value: copy it freely. Because Password is
+// a [domain.Secret] (it holds a pointer), == on two forms compares the password by identity and is NOT content
+// equality: use [AccountForm.Equal] ("is the form changed" is a content comparison, as in Rust). It still compiles
+// with ==, so mind it: two forms with the same typed text are != unless they share the Secret.
 //
 // Password is the typed password (form input only, never in AppState). Empty on edit means "keep the saved one".
-// Never pre-filled. It lives here, as in Rust, and nowhere else: [AccountForm.Settings] only derives HasPassword
-// from it. The type prints its password redacted under every fmt verb (%v %+v %#v %s %q ...) through [AccountForm.Format];
-// the Password field itself is a plain string, so never print it on its own.
+// Never pre-filled. The UI sets domain.NewSecret(text) on each edit. It lives here, as in Rust, and nowhere else:
+// [AccountForm.Settings] only derives HasPassword from it. The Secret prints, encodes and logs as a placeholder
+// whatever the verb or the nesting, and the type has a redacted summary through [AccountForm.Format].
 type AccountForm struct {
 	DisplayName       string
 	Username          string
@@ -66,7 +68,7 @@ type AccountForm struct {
 	Expiry            string
 	AllowInsecureSRTP bool
 	Enabled           bool
-	Password          string
+	Password          domain.Secret
 	EditingID         domain.Option[domain.UUID]
 	HadPassword       bool
 	TLSAvailable      bool
@@ -74,11 +76,21 @@ type AccountForm struct {
 	TLSUnavailableReason domain.Option[string]
 }
 
-// Format implements fmt.Formatter for every verb: the Rust `Debug` output, in which the password never appears
-// (only "<empty>" or "<redacted>"). Defined on the value, so values and pointers both print redacted.
+// Equal compares two forms by content: every field, the password by its text. Use it instead of == (see AccountForm).
+func (f AccountForm) Equal(o AccountForm) bool {
+	return f.DisplayName == o.DisplayName && f.Username == o.Username && f.Domain == o.Domain &&
+		f.AuthUsername == o.AuthUsername && f.OutboundProxy == o.OutboundProxy && f.Transport == o.Transport &&
+		f.Srtp == o.Srtp && f.Expiry == o.Expiry && f.AllowInsecureSRTP == o.AllowInsecureSRTP && f.Enabled == o.Enabled &&
+		f.Password.Equal(o.Password) && f.EditingID == o.EditingID && f.HadPassword == o.HadPassword &&
+		f.TLSAvailable == o.TLSAvailable && f.TLSUnavailableReason == o.TLSUnavailableReason
+}
+
+// Format implements fmt.Formatter for every verb: a short Rust-style summary (after Rust's `Debug`; the transport and
+// SRTP are printed with their labels, not Rust's variant names), in which the password never appears (only "<empty>"
+// or "<redacted>"). Defined on the value, so values and pointers both print redacted.
 func (f AccountForm) Format(s fmt.State, verb rune) {
 	pw := "<redacted>"
-	if f.Password == "" {
+	if f.Password.IsEmpty() {
 		pw = "<empty>"
 	}
 	_, _ = io.WriteString(s, "AccountForm { username: "+strconv.Quote(f.Username)+", domain: "+strconv.Quote(f.Domain)+
@@ -269,7 +281,7 @@ func (f AccountForm) Settings(newID domain.UUID) domain.StoredAccount {
 		// Only meaningful (and only stored) when SRTP is on without TLS.
 		SrtpAllowInsecureSignaling: f.SRTPNeedsInsecureOptIn() && f.AllowInsecureSRTP,
 		Enabled:                    f.Enabled,
-		HasPassword:                f.HadPassword || f.Password != "",
+		HasPassword:                f.HadPassword || !f.Password.IsEmpty(),
 		SortOrder:                  0,
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/platform"
 	"dringgphone/desktop/internal/core/state"
+	"dringgphone/desktop/internal/core/store"
 )
 
 // secretText is the localised text of a secret-store failure (Rust `e.to_string()`). It never contains a secret.
@@ -16,7 +17,8 @@ func secretText(loc i18n.Localizer, err error) string {
 	if errors.As(err, &se) {
 		return se.Localize(loc)
 	}
-	return err.Error()
+	// Go-only fallback (Rust's error type is closed): the raw text of a foreign error never reaches the UI.
+	return loc.T(i18n.ErrEngineGeneric)
 }
 
 func (s *Store) secretError(action i18n.Msg, err error) error {
@@ -78,7 +80,7 @@ func (s *Store) RefreshAccountRouteIfIdle(id domain.UUID) error {
 
 // AddAccount hands an account to the engine. password is forwarded to the engine only; it is not stored anywhere in
 // the store. Failures also go to the global error banner. Blocks on the engine.
-func (s *Store) AddAccount(config domain.AccountConfiguration, password domain.Option[string]) (domain.AccountID, error) {
+func (s *Store) AddAccount(config domain.AccountConfiguration, password domain.Option[domain.Secret]) (domain.AccountID, error) {
 	var id domain.AccountID
 	if err := s.perform(i18n.ActionAddAccount, func(e engine.EngineClient) (err error) {
 		id, err = e.AddAccount(config, password)
@@ -116,7 +118,7 @@ func (s *Store) persistSave(a domain.StoredAccount) error {
 	s.metaMu.Lock()
 	mode := s.meta.AccountStorageMode
 	s.metaMu.Unlock()
-	if mode != StorageCore {
+	if mode != store.StorageCore {
 		return nil
 	}
 	saved := a.Saved()
@@ -135,7 +137,7 @@ func (s *Store) persistDelete(id domain.UUID) error {
 	s.metaMu.Lock()
 	mode := s.meta.AccountStorageMode
 	s.metaMu.Unlock()
-	if mode != StorageCore {
+	if mode != store.StorageCore {
 		return nil
 	}
 	err := s.performResult(i18n.ActionDeleteAccount, func(e engine.EngineClient) error { return e.DeleteSavedAccount(id) })
@@ -161,8 +163,8 @@ func (s *Store) restoreAccounts() {
 	func() {
 		s.metaMu.Lock()
 		defer s.metaMu.Unlock()
-		s.meta.AccountStorageMode = load.Mode.UnwrapOr(StorageSessionOnly)
-		s.meta.StorageIssues = append([]AccountStorageIssue(nil), load.Issues...)
+		s.meta.AccountStorageMode = load.Mode.UnwrapOr(store.StorageSessionOnly)
+		s.meta.StorageIssues = append([]store.AccountStorageIssue(nil), load.Issues...)
 	}()
 	if n := len(load.Errors); n > 0 {
 		last := load.Errors[n-1]
@@ -200,7 +202,7 @@ func (s *Store) restoreAccounts() {
 }
 
 // restoreOld re-adds the previous version of an edited account after a failure.
-func (s *Store) restoreOld(existing domain.Option[state.AccountProfile], oldPassword domain.Option[string]) {
+func (s *Store) restoreOld(existing domain.Option[state.AccountProfile], oldPassword domain.Option[domain.Secret]) {
 	ex, ok := existing.Get()
 	if !ok {
 		return
@@ -232,7 +234,7 @@ func (s *Store) restoreOld(existing domain.Option[state.AccountProfile], oldPass
 // Order of effects (kept from Rust): engine remove of the old account, state removal, engine add, secret-store write,
 // password hint, state upsert, and only then the database write. When the database write fails the error is returned
 // but the account stays live in the engine and in the state (suspected defect (b)).
-func (s *Store) SaveAccount(settings domain.StoredAccount, password domain.Option[string]) error {
+func (s *Store) SaveAccount(settings domain.StoredAccount, password domain.Option[domain.Secret]) error {
 	if s.State().Engine != state.EngineRunningStatus() {
 		return fail(domain.EngineNotRunning(s.cfg.Loc, i18n.ActionSaveAccount))
 	}
@@ -259,9 +261,9 @@ func (s *Store) SaveAccount(settings domain.StoredAccount, password domain.Optio
 			acc.SortOrder = maxOrder + 1
 		}
 	}
-	var pw domain.Option[string]
-	if p, ok := password.Get(); ok && p != "" {
-		pw = domain.Some(p)
+	var pw domain.Option[domain.Secret]
+	if p, ok := password.Get(); ok && !p.IsEmpty() {
+		pw = password
 	}
 	newPassword := pw.IsSome()
 	exHasPassword := existing.IsSome() && existing.Unwrap().Settings.HasPassword
@@ -279,7 +281,7 @@ func (s *Store) SaveAccount(settings domain.StoredAccount, password domain.Optio
 	acc.HasPassword = pw.IsSome()
 
 	// Remove the old engine account first (keeps user@domain unique in the engine).
-	var oldPassword domain.Option[string]
+	var oldPassword domain.Option[domain.Secret]
 	if ex, ok := existing.Get(); ok {
 		if old, ok := ex.EngineID.Get(); ok {
 			if ex.Settings.HasPassword {

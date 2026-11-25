@@ -137,7 +137,7 @@ func ActionsFor(c domain.CallInfo, audioFocus domain.Option[domain.CallID]) []Ca
 func StateFor(loc i18n.Localizer, c domain.CallInfo, audioFocus domain.Option[domain.CallID]) StatePresentation {
 	if c.State == domain.CallActive && c.Media == domain.MediaActive && audioFocus != domain.Some(c.ID) && !c.IsLocallyHeld() {
 		return NewStatePresentation(
-			ColorStateWarn,
+			colorStateWarn(),
 			StaticIcon(IconSpeakerOff),
 			loc.T(i18n.CallActiveNotOnSpeaker),
 			domain.Some(loc.T(i18n.CallActiveNotOnSpeakerDetail)),

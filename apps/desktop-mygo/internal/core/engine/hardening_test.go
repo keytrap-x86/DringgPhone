@@ -79,7 +79,7 @@ func TestSetEventsBeforeSettersCloneTheirInput(t *testing.T) {
 	in := []domain.Event{domain.HistoryChangedEvent{}}
 	f.SetEventsBeforeMakeCallReturns(in)
 	in[0] = domain.UnknownEvent{TypeID: 9}
-	acc, _ := f.AddAccount(domain.NewAccountConfiguration("u", "d"), domain.None[string]())
+	acc, _ := f.AddAccount(domain.NewAccountConfiguration("u", "d"), domain.NoSecret())
 	if _, err := f.MakeCall(acc, "sip:x@y"); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestLiveNoEngineFollowsLanguageChanges(t *testing.T) {
 	if msg() != fl.T(i18n.ErrEngineNotRunning) {
 		t.Error("language change not followed")
 	}
-	if _, err := l.AddAccount(domain.AccountConfiguration{}, domain.None[string]()); err == nil {
+	if _, err := l.AddAccount(domain.AccountConfiguration{}, domain.NoSecret()); err == nil {
 		t.Error("add")
 	}
 	if (&LiveNoEngine{}).HangUp(1) == nil {

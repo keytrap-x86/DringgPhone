@@ -15,7 +15,7 @@ type EngineClient interface {
 	// unsupported by this engine".
 	SetAvailability(availability domain.Availability) error
 	// AddAccount hands an account to the engine. `password` is forwarded to the engine only; it is never retained.
-	AddAccount(config domain.AccountConfiguration, password domain.Option[string]) (domain.AccountID, error)
+	AddAccount(config domain.AccountConfiguration, password domain.Option[domain.Secret]) (domain.AccountID, error)
 	RemoveAccount(id domain.AccountID) error
 	// RemoveAccountIfIdle removes the account only when it has no live call. Default: InvalidState "Atomic account
 	// handoff unavailable".
@@ -98,7 +98,7 @@ func (n NoEngine) notRunning() error {
 func (n NoEngine) SetAvailability(domain.Availability) error { return n.notRunning() }
 
 // AddAccount fails with InvalidState "The phone engine is not running." in the Loc language.
-func (n NoEngine) AddAccount(domain.AccountConfiguration, domain.Option[string]) (domain.AccountID, error) {
+func (n NoEngine) AddAccount(domain.AccountConfiguration, domain.Option[domain.Secret]) (domain.AccountID, error) {
 	return 0, n.notRunning()
 }
 

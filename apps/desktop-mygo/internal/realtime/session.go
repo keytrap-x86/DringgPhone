@@ -155,7 +155,7 @@ func routesEqual(a, b []Route) bool {
 // save writes the session document to the secret store. Any failure is the STORAGE message.
 func save(secrets platform.SecretStore, s *session) error {
 	doc := encodeSessionDocument(s)
-	if err := secrets.SetPassword(string(doc), SessionKey()); err != nil {
+	if err := secrets.SetPassword(domain.NewSecret(string(doc)), SessionKey()); err != nil {
 		return ErrStorage
 	}
 	return nil
@@ -169,7 +169,7 @@ func loadOrCreate(d *deps, secrets platform.SecretStore) (*session, error) {
 		return nil, ErrStorage
 	}
 	if raw, ok := stored.Get(); ok {
-		s, err := decodeSessionDocument(raw)
+		s, err := decodeSessionDocument(raw.Reveal())
 		if err != nil {
 			return nil, ErrStorage
 		}
@@ -311,7 +311,7 @@ func claims(st *state.AppState, secrets platform.SecretStore) ([]accountClaim, e
 			return nil, ErrStorage
 		}
 		password, ok := pw.Get()
-		if !ok || password == "" {
+		if !ok || password.IsEmpty() {
 			continue
 		}
 		proof, err := AccountProof(profile.Settings, password)

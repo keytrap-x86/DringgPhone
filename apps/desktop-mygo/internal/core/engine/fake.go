@@ -33,7 +33,7 @@ type fakeInner struct {
 	presenceEventsBeforeReturn []domain.Event
 	sink                       func(domain.Event)
 	// passwords handed to AddAccount, in order (so tests can assert they travel to the engine only).
-	passwords           []domain.Option[string]
+	passwords           []domain.Option[domain.Secret]
 	added               []domain.AccountConfiguration
 	saved               []domain.SavedAccount
 	historyRows         []domain.HistoryEntry
@@ -140,7 +140,7 @@ func (e *FakeEngine) DBCalls() []string {
 }
 
 // Passwords returns the passwords handed to AddAccount, in order.
-func (e *FakeEngine) Passwords() []domain.Option[string] {
+func (e *FakeEngine) Passwords() []domain.Option[domain.Secret] {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return slices.Clone(e.inner.passwords)
@@ -291,7 +291,7 @@ func (e *FakeEngine) UnsubscribePresence(id domain.PresenceID) error {
 }
 
 // AddAccount records the configuration and password and returns the next account id.
-func (e *FakeEngine) AddAccount(config domain.AccountConfiguration, password domain.Option[string]) (domain.AccountID, error) {
+func (e *FakeEngine) AddAccount(config domain.AccountConfiguration, password domain.Option[domain.Secret]) (domain.AccountID, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.checkLocked("addAccount"); err != nil {

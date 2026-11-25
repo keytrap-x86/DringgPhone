@@ -33,3 +33,35 @@ func TestSanitisePaste(t *testing.T) {
 		}
 	}
 }
+
+func TestRustLines(t *testing.T) {
+	for in, want := range map[string][]string{
+		"":          nil,
+		"a":         {"a"},
+		"a\n":       {"a"},
+		"a\r\n":     {"a"},
+		"a\r":       {"a\r"},
+		"a\r\nb\r":  {"a", "b\r"},
+		"\n":        {""},
+		"\nabc":     {"", "abc"},
+		"a\n\n":     {"a", ""},
+		"a\r\r\nb":  {"a\r", "b"},
+		"a\rb\nc\n": {"a\rb", "c"},
+	} {
+		got := RustLines(in)
+		if len(got) != len(want) {
+			t.Errorf("RustLines(%q) = %q, want %q", in, got, want)
+			continue
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				t.Errorf("RustLines(%q) = %q, want %q", in, got, want)
+			}
+		}
+	}
+	for in, want := range map[string]string{"": "", "x\r": "x\r", "x\r\ny": "x", "\nx": "", "x\ny": "x"} {
+		if got := RustFirstLine(in); got != want {
+			t.Errorf("RustFirstLine(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

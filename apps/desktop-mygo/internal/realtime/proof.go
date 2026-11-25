@@ -19,9 +19,9 @@ import (
 //
 // where host is the canonical host of settings.Domain (port, case and trailing dot dropped), and the auth username
 // is settings.AuthUsername when non-empty, else settings.Username. The proof binds a hosted account to the exact
-// provider credentials without sending the password. The byte buffer is zeroed afterwards; the password string
-// itself cannot be (Go strings are immutable).
-func AccountProof(settings domain.StoredAccount, password string) (string, error) {
+// provider credentials without sending the password. The byte buffer is zeroed afterwards; the revealed password
+// string itself cannot be (Go strings are immutable).
+func AccountProof(settings domain.StoredAccount, password domain.Secret) (string, error) {
 	d := settings.Domain
 	d = strings.NewReplacer("ß", "ss", "ẞ", "ss", "ς", "σ", "‌", "", "‍", "").Replace(d)
 	host, err := canonicalHost(d)
@@ -33,7 +33,7 @@ func AccountProof(settings domain.StoredAccount, password string) (string, error
 		auth = a
 	}
 	bytes := []byte("DRINGGPHONE-ACCOUNT-V1\n")
-	for _, field := range []string{host, settings.Username, auth, password} {
+	for _, field := range []string{host, settings.Username, auth, password.Reveal()} {
 		bytes = append(bytes, strconv.Itoa(len(field))...)
 		bytes = append(bytes, ':')
 		bytes = append(bytes, field...)

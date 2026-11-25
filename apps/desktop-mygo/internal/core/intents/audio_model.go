@@ -4,6 +4,7 @@ import (
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/engine"
 	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/core/state"
 )
 
@@ -18,7 +19,7 @@ type AudioDeviceModel struct {
 	devices    []domain.AudioDevice
 	capture    domain.AudioDeviceSelection
 	playback   domain.AudioDeviceSelection
-	preference AudioPreference
+	preference present.AudioPreference
 	notices    []string
 	err        domain.Option[domain.PresentableError]
 	started    bool
@@ -47,7 +48,7 @@ func (m *AudioDeviceModel) Capture() domain.AudioDeviceSelection { return m.capt
 func (m *AudioDeviceModel) Playback() domain.AudioDeviceSelection { return m.playback }
 
 // Preference is the saved choice.
-func (m *AudioDeviceModel) Preference() AudioPreference { return m.preference }
+func (m *AudioDeviceModel) Preference() present.AudioPreference { return m.preference }
 
 // Notices are the saved devices that are currently absent (visible notice; the system default is in use).
 func (m *AudioDeviceModel) Notices() []string { return m.notices }
@@ -59,12 +60,12 @@ func (m *AudioDeviceModel) Error() domain.Option[domain.PresentableError] { retu
 func (m *AudioDeviceModel) DismissError() { m.err = domain.None[domain.PresentableError]() }
 
 // InputChoices are the entries of the microphone picker.
-func (m *AudioDeviceModel) InputChoices() []AudioChoice {
+func (m *AudioDeviceModel) InputChoices() []present.AudioChoice {
 	return m.policy.Choices(m.loc, m.devices, m.preference.Input, true)
 }
 
 // OutputChoices are the entries of the speaker picker.
-func (m *AudioDeviceModel) OutputChoices() []AudioChoice {
+func (m *AudioDeviceModel) OutputChoices() []present.AudioChoice {
 	return m.policy.Choices(m.loc, m.devices, m.preference.Output, false)
 }
 
@@ -141,18 +142,18 @@ func (m *AudioDeviceModel) Reload(store *Store, refreshCore bool) {
 }
 
 // SelectInput chooses the microphone (absent = system default).
-func (m *AudioDeviceModel) SelectInput(store *Store, key domain.Option[AudioDeviceKey]) {
-	m.selectPreference(store, AudioPreference{Input: key, Output: m.preference.Output})
+func (m *AudioDeviceModel) SelectInput(store *Store, key domain.Option[present.AudioDeviceKey]) {
+	m.selectPreference(store, present.AudioPreference{Input: key, Output: m.preference.Output})
 }
 
 // SelectOutput chooses the speaker (absent = system default).
-func (m *AudioDeviceModel) SelectOutput(store *Store, key domain.Option[AudioDeviceKey]) {
-	m.selectPreference(store, AudioPreference{Input: m.preference.Input, Output: key})
+func (m *AudioDeviceModel) SelectOutput(store *Store, key domain.Option[present.AudioDeviceKey]) {
+	m.selectPreference(store, present.AudioPreference{Input: m.preference.Input, Output: key})
 }
 
 // selectPreference applies immediately (also mid-call; the core makes a brief gap) and saves only if the core accepted
 // it.
-func (m *AudioDeviceModel) selectPreference(store *Store, p AudioPreference) {
+func (m *AudioDeviceModel) selectPreference(store *Store, p present.AudioPreference) {
 	m.err = domain.None[domain.PresentableError]()
 	plan := m.policy.Resolve(p, m.devices)
 	capture, playback := plan.Capture, plan.Playback

@@ -27,8 +27,9 @@
 //
 // # Secrets
 //
-// A password only ever passes through an argument of Store.AddAccount / Store.SaveAccount to the engine and the secret
-// store. It is never stored in the state or in the meta, never put in an error, never logged.
+// A password is a domain.Secret (an opaque holder that never prints, encodes or logs its text) and only ever passes
+// through an argument of Store.AddAccount / Store.SaveAccount to the engine and the secret store. An empty secret is
+// treated as absent by SaveAccount (as Rust filters empty passwords). It is never stored in the state or in the meta, never put in an error, never logged.
 package intents
 
 import (

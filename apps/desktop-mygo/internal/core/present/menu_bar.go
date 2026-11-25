@@ -125,8 +125,11 @@ func (t TrayState) IconName() string {
 		return "tray-failed"
 	case TrayInCall:
 		return "tray-in-call"
+	case TrayIncoming:
+		return "tray-incoming"
 	}
-	return "tray-incoming"
+	// An out-of-range value (never produced by this package) shows the neutral idle icon, not an alert.
+	return "tray-no-accounts"
 }
 
 // AccessibilityDescription is the tooltip / screen-reader text (the icon is never the only carrier of the state).
@@ -142,8 +145,11 @@ func (t TrayState) AccessibilityDescription(loc i18n.Localizer) string {
 		return loc.T(i18n.TrayAccountNotRegistered)
 	case TrayInCall:
 		return loc.T(i18n.TrayInCall)
+	case TrayIncoming:
+		return loc.T(i18n.TrayIncomingCall)
 	}
-	return loc.T(i18n.TrayIncomingCall)
+	// An out-of-range value shows the neutral idle text, not an alert.
+	return loc.T(i18n.TrayNoAccounts)
 }
 
 // LiveCallCount is the number of calls that are not ended (Rust `QuitPolicy::live_call_count`). Quit asks for

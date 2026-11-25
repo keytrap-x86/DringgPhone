@@ -8,3 +8,6 @@ func (s *Store) MarkAnsweringForTest(id domain.CallID) {
 	s.answering[id] = struct{}{}
 	s.answeringMu.Unlock()
 }
+
+// FirstLine exposes firstLine to the tests.
+var FirstLine = firstLine

@@ -43,7 +43,8 @@ type presenceWatch struct {
 // ContactsPresence is the set of ephemeral presence watches for the filtered contacts list, meant to run on the
 // serial intent queue: not safe for concurrent use (the caller serialises, like Rust's `&mut self`). Events are queued
 // behind subscribe calls so an event delivered before subscribe returns is not lost. Reconcile and Clear block on the
-// engine (subscribe and unsubscribe). The zero value is ready.
+// engine (subscribe and unsubscribe), and so can Apply: when the presence revision changed or watching is no longer
+// allowed it calls Clear. Run all three on the intent queue, never on the UI goroutine. The zero value is ready.
 type ContactsPresence struct {
 	account  domain.Option[domain.AccountID]
 	revision uint64
@@ -135,7 +136,8 @@ func (c *ContactsPresence) Reconcile(store *Store, list []contacts.Contact, sele
 }
 
 // Apply folds a presence event into the watches. When the presence revision changed, or the engine, the network or
-// the account no longer allow watching, everything is cleared instead.
+// the account no longer allow watching, everything is cleared instead. Blocks on the engine in that case (Clear
+// unsubscribes each watch); otherwise it only updates memory.
 func (c *ContactsPresence) Apply(store *Store, event domain.Event) {
 	st := store.State()
 	invalid := false

@@ -93,10 +93,10 @@ func MapEvent(e dgcore.Event) domain.Event {
 
 // accountConfig is the engine account configuration. The password goes into the binding struct only for
 // the duration of AddAccount (the binding zeroes its byte copy afterwards); None gives no password.
-func accountConfig(c domain.AccountConfiguration, password domain.Option[string]) dgcore.AccountConfig {
+func accountConfig(c domain.AccountConfiguration, password domain.Option[domain.Secret]) dgcore.AccountConfig {
 	a := dgcore.AccountConfig{
 		DisplayName: c.DisplayName.UnwrapOr(""), Username: c.Username, Domain: c.Domain, AuthUsername: c.AuthUsername.UnwrapOr(""),
-		Password: password.UnwrapOr(""), OutboundProxy: c.OutboundProxy.UnwrapOr(""),
+		Password: domain.RevealOr(password, ""), OutboundProxy: c.OutboundProxy.UnwrapOr(""),
 		Transport: dgcore.Transport(c.Transport.Raw()), SRTP: dgcore.SRTPMode(c.Srtp.Raw()),
 		SRTPAllowInsecureSignaling: c.SrtpAllowInsecureSignaling, RegExpirySec: c.RegistrationExpirySeconds,
 		RegisterOnAdd: c.RegisterOnAdd,

@@ -14,6 +14,6 @@
 // Concurrency: EngineClient implementations must be safe for concurrent use (Rust `Send + Sync`).
 // Localisation: Rust reads the process language; here [NoEngine] carries an i18n.Localizer (zero value: English).
 //
-// Secrets: passwords are only ever arguments of AddAccount; [FakeEngine] records them (so tests can assert they travel
+// Secrets: passwords are domain.Secret values and only ever arguments of AddAccount; [FakeEngine] records them (so tests can assert they travel
 // to the engine only) and [GatewayRoute] holds a route password; both redact themselves when formatted.
 package engine

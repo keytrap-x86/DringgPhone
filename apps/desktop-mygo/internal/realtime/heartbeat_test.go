@@ -115,7 +115,7 @@ func TestMaintenanceProjectionCannotBindAStaleClaimToAnEditedProfile(t *testing.
 func TestPasswordEditWithReusedNativeSlotInvalidatesTheAcceptedProof(t *testing.T) {
 	rig := wiring.NewRig()
 	settings := domain.NewStoredAccount(uid(1), "a", "example.com")
-	if err := rig.Store.SaveAccount(settings, domain.Some("old password")); err != nil {
+	if err := rig.Store.SaveAccount(settings, domain.SomeSecret("old password")); err != nil {
 		t.Fatal(err)
 	}
 	old := rig.Store.State()
@@ -125,7 +125,7 @@ func TestPasswordEditWithReusedNativeSlotInvalidatesTheAcceptedProof(t *testing.
 	client.heartbeat.c.accounts[profile.ID()] = cacheEntry{profile: profile, gateway: domain.Some(accID('2'))}
 	rig.Store.Subscribe(func(o, n *state.AppState) { client.nativeChanged(o, n) })
 	rig.Engine.ReuseNextAccountID(id)
-	if err := rig.Store.SaveAccount(old.Profiles[0].Settings, domain.Some("new password")); err != nil {
+	if err := rig.Store.SaveAccount(old.Profiles[0].Settings, domain.SomeSecret("new password")); err != nil {
 		t.Fatal(err)
 	}
 	now := rig.Store.State()

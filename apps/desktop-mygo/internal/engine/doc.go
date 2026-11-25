@@ -61,6 +61,6 @@
 //
 // # Secrets
 //
-// The password of AddAccount goes from the argument straight to the C call (dgcore zeroes its byte copy
+// The password of AddAccount (a domain.Secret) is revealed once, when the binding configuration is built (accountConfig), and goes straight to the C call (dgcore zeroes its byte copy
 // afterwards); nothing here stores, logs or formats it. Log lines of the core never contain passwords (header).
 package engine

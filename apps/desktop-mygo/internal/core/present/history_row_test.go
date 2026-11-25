@@ -133,17 +133,17 @@ func TestTitleSubtitleAndAccount(t *testing.T) {
 
 // Rust: history_row.rs::hostile_remote_strings_are_sanitised
 func TestHostileRemoteStringsAreSanitised(t *testing.T) {
-	evil := "‮Admin​\u0007\nRoot " + strings.Repeat("A", 1000)
+	evil := "\u202EAdmin\u200B\u0007\nRoot\u2028" + strings.Repeat("A", 1000)
 	r := row(hmod(entry(1), func(e *domain.HistoryEntry) {
-		e.RemoteURI = "sip:‮x\u0000y\u0007@evil\n.example"
+		e.RemoteURI = "sip:\u202Ex\u0000y\u0007@evil\n.example"
 		e.RemoteDisplay = evil
-		e.AccountLabel = "u‮@d\n"
-		e.EndReason = "r‮"
+		e.AccountLabel = "u\u202E@d\n"
+		e.EndReason = "r\u202E"
 		e.Answered = false
 	}))
 	all := []string{r.Title, r.Subtitle.UnwrapOr(""), r.AccountLabel.UnwrapOr(""), r.CopyText.UnwrapOr(""), r.AccessibilityLabel, r.Note.UnwrapOr("")}
 	for _, s := range all {
-		isTrue(t, !hasAnyRune(s, func(c rune) bool { return c == '‮' || c == '​' || c == ' ' || c < 0x20 }), s)
+		isTrue(t, !hasAnyRune(s, func(c rune) bool { return c == '\u202E' || c == '\u200B' || c == '\u2028' || c < 0x20 }), s)
 	}
 	isTrue(t, utf8.RuneCountInString(r.Title) <= 65)
 	isTrue(t, utf8.RuneCountInString(r.CopyText.UnwrapOr("")) <= CopyLimit+1)
@@ -153,7 +153,7 @@ func TestHostileRemoteStringsAreSanitised(t *testing.T) {
 
 // Rust: history_row.rs::notification_helper_is_reused
 func TestNotificationHelperIsReused(t *testing.T) {
-	uri := "sip:‮bob​@x"
+	uri := "sip:\u202Ebob\u200B@x"
 	eq(t, row(hmod(entry(1), func(e *domain.HistoryEntry) { e.RemoteURI = uri })).Title, CallerNameFromURI(en, uri))
 }
 

@@ -215,7 +215,7 @@ func TestCorruptedStoredSession(t *testing.T) {
 			e := newEnv(t)
 			e.serveHappy()
 			e.addAccount(1, "alice", "pw1")
-			if err := e.rig.Secrets.SetPassword(doc, SessionKey()); err != nil {
+			if err := e.rig.Secrets.SetPassword(domain.NewSecret(doc), SessionKey()); err != nil {
 				t.Fatal(err)
 			}
 			c := e.start()
@@ -226,7 +226,7 @@ func TestCorruptedStoredSession(t *testing.T) {
 			if len(e.svc.all()) != 0 {
 				t.Fatal("nothing may be sent with an unreadable session")
 			}
-			if raw, _ := e.rig.Secrets.Password(SessionKey()); raw != domain.Some(doc) {
+			if raw, _ := e.rig.Secrets.Password(SessionKey()); !domain.SecretOptionEqual(raw, domain.SomeSecret(doc)) {
 				t.Fatal("an unreadable session must not be overwritten")
 			}
 			e.halt(c)
@@ -286,7 +286,7 @@ func TestClaims(t *testing.T) {
 	// a domain the proof refuses fails the claims
 	bad := domain.NewStoredAccount(uid(9), "x", "host/with/path")
 	e2 := newEnv(t)
-	if err := e2.rig.Store.SaveAccount(bad, domain.Some("pw")); err != nil {
+	if err := e2.rig.Store.SaveAccount(bad, domain.SomeSecret("pw")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := claims(e2.rig.Store.State(), e2.rig.Secrets); err == nil || err.Error() != MsgInvalidDomain {
@@ -503,7 +503,7 @@ func TestHostedRouteFlow(t *testing.T) {
 		t.Fatalf("plan = %+v", plan)
 	}
 	r := plan.Routes[0]
-	wantProof, _ := AccountProof(domain.NewStoredAccount(id, "alice", "pbx.example.com"), "pw1")
+	wantProof, _ := AccountProof(domain.NewStoredAccount(id, "alice", "pbx.example.com"), domain.NewSecret("pw1"))
 	if r.LocalID != id.String() || r.RemoteID != link || r.Username != dgpID('b') || r.Password.Reveal() != strings.Repeat("c", 43) || r.Proof != wantProof ||
 		plan.Claims[0].LocalID != id.String() || plan.Claims[0].Proof != wantProof {
 		t.Fatalf("plan route/claim mismatch")

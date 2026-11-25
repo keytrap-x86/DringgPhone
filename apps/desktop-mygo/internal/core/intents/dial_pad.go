@@ -1,6 +1,7 @@
 package intents
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -240,13 +241,9 @@ func GroupTransferContacts(matches, book []contacts.Contact, limit int) []Transf
 	return out
 }
 
-// firstLine is Rust `str::lines().next().unwrap_or("")`.
-func firstLine(s string) string {
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
-	return strings.TrimSuffix(s, "\r")
-}
+// firstLine is Rust `str::lines().next().unwrap_or("")`: a CR is stripped only together with its LF, so a bare
+// trailing CR stays (and is then removed by Sanitize like any control character).
+func firstLine(s string) string { return textutil.RustFirstLine(s) }
 
 // TransferNumberLabel is "602" or "602 · Mobile": the first line of the entry's notes tells two numbers of one person
 // apart.
@@ -307,6 +304,7 @@ func (m *TransferSheetModel) SelectContact(person TransferContact) {
 	if len(person.Numbers) == 0 || (m.SelectedContact != nil && m.SelectedContact.Equal(person)) {
 		return
 	}
+	person.Numbers = slices.Clone(person.Numbers) // do not keep the caller's backing array
 	m.err = domain.None[domain.PresentableError]()
 	if person.NeedsNumberChoice() {
 		m.SelectedNumber = domain.None[contacts.Uuid]()

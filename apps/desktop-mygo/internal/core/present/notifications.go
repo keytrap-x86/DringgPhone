@@ -36,7 +36,7 @@ type NotifierCommand struct {
 }
 
 // CallNotifier tracks which notifications are shown. Not safe for concurrent use (one observer goroutine). Build it
-// with [NewCallNotifier].
+// with [NewCallNotifier]; the zero value is also ready (its maps are created on first use, authorization NotDetermined).
 type CallNotifier struct {
 	authorization platform.NotificationAuthorization
 	// posted are the incoming notifications currently shown.
@@ -51,6 +51,16 @@ func NewCallNotifier() *CallNotifier {
 		authorization:  platform.AuthNotDetermined,
 		posted:         map[domain.CallID]struct{}{},
 		notifiedMissed: map[domain.CallID]struct{}{},
+	}
+}
+
+// lazyInit makes the zero value usable.
+func (n *CallNotifier) lazyInit() {
+	if n.posted == nil {
+		n.posted = map[domain.CallID]struct{}{}
+	}
+	if n.notifiedMissed == nil {
+		n.notifiedMissed = map[domain.CallID]struct{}{}
 	}
 }
 
@@ -80,6 +90,7 @@ func (n *CallNotifier) ensureAuthorization(s *state.AppState, out []NotifierComm
 // display string; it is sanitised here); nil means "no title".
 func (n *CallNotifier) StateDidChange(loc i18n.Localizer, old, new *state.AppState,
 	accountTitle func(domain.CallInfo) domain.Option[string]) []NotifierCommand {
+	n.lazyInit()
 	out := []NotifierCommand{}
 	out = n.ensureAuthorization(new, out)
 

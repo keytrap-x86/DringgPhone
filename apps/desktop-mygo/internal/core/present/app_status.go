@@ -14,15 +14,16 @@ import (
 func EngineStatusPresentation(loc i18n.Localizer, e state.EngineStatus) StatePresentation {
 	switch e.Kind {
 	case state.EngineStarting:
-		return NewStatePresentation(ColorStateWarn, SpinnerIcon(), loc.T(i18n.EngineStarting), noDetail())
+		return NewStatePresentation(colorStateWarn(), SpinnerIcon(), loc.T(i18n.EngineStarting), noDetail())
 	case state.EngineRunning:
-		return NewStatePresentation(ColorStateOK, StaticIcon(IconCheckCircleFilled), loc.T(i18n.EngineReady), noDetail())
+		return NewStatePresentation(colorStateOK(), StaticIcon(IconCheckCircleFilled), loc.T(i18n.EngineReady), noDetail())
 	case state.EngineFailed:
-		return NewStatePresentation(ColorStateError, StaticIcon(IconWarningFilled), loc.T(i18n.EngineFailed),
+		return NewStatePresentation(colorStateError(), StaticIcon(IconWarningFilled), loc.T(i18n.EngineFailed),
 			domain.Some(Sanitize(e.Err.Detail, 300)))
+	case state.EngineStopped:
 	}
-	// state.EngineStopped (the only other kind)
-	return NewStatePresentation(ColorStateEnded, StaticIcon(IconPhoneDownFilled), loc.T(i18n.EngineStopped), noDetail())
+	// Stopped, and any out-of-range kind: the neutral "stopped" line, never "ready" or "failed".
+	return NewStatePresentation(colorStateEnded(), StaticIcon(IconPhoneDownFilled), loc.T(i18n.EngineStopped), noDetail())
 }
 
 // AccountStatus is one saved account in the account status area and in Settings > Accounts.
@@ -44,10 +45,10 @@ func AccountStatuses(loc i18n.Localizer, s *state.AppState) []AccountStatus {
 		var pill StatePresentation
 		notice := domain.None[RegistrationNotice]()
 		if p.PasswordRequired {
-			pill = NewStatePresentation(ColorStateError, StaticIcon(IconWarningFilled), loc.T(i18n.PasswordRequired),
+			pill = NewStatePresentation(colorStateError(), StaticIcon(IconWarningFilled), loc.T(i18n.PasswordRequired),
 				domain.Some(loc.T(i18n.EditAccountEnterPassword)))
 		} else if err, ok := p.EngineError.Get(); ok {
-			pill = NewStatePresentation(ColorStateError, StaticIcon(IconWarningFilled), loc.T(i18n.NotAvailable),
+			pill = NewStatePresentation(colorStateError(), StaticIcon(IconWarningFilled), loc.T(i18n.NotAvailable),
 				domain.Some(Sanitize(err, 200)))
 		} else if a, ok := s.RegistrationOf(p).Get(); ok {
 			pill = RegistrationPresentation(loc, a.Registration, a.LastSipStatus, a.LastReason, s.Network)
@@ -103,8 +104,8 @@ func ringingCallIDs(s *state.AppState) []domain.CallID {
 }
 
 // IncomingAttentionBetween compares the ringing calls of two states (Rust `incoming_attention`).
-func IncomingAttentionBetween(old, new *state.AppState) IncomingAttention {
-	before, after := ringingCallIDs(old), ringingCallIDs(new)
+func IncomingAttentionBetween(before, after *state.AppState) IncomingAttention {
+	was, now := ringingCallIDs(before), ringingCallIDs(after)
 	contains := func(ids []domain.CallID, id domain.CallID) bool {
 		for _, x := range ids {
 			if x == id {
@@ -113,12 +114,12 @@ func IncomingAttentionBetween(old, new *state.AppState) IncomingAttention {
 		}
 		return false
 	}
-	for _, id := range after {
-		if !contains(before, id) {
+	for _, id := range now {
+		if !contains(was, id) {
 			return AttentionRaise
 		}
 	}
-	if len(after) == 0 && len(before) > 0 {
+	if len(now) == 0 && len(was) > 0 {
 		return AttentionRelease
 	}
 	return AttentionUnchanged

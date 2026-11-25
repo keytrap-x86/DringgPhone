@@ -37,7 +37,7 @@ func choiceTitles(cs []AudioChoice) []string {
 // Rust: audio.rs::device_labels_keep_the_entire_name_in_choices_and_notices
 func TestDeviceLabelsKeepTheEntireNameInChoicesAndNotices(t *testing.T) {
 	name := "Microphone – " + strings.Repeat("Écouteurs USB ", 30) + "périphérique distant"
-	raw := name + "‮"
+	raw := name + "\u202E"
 	devices := []domain.AudioDevice{dev(0, raw, "WMME", 1, 0, true, false)}
 	choices := AudioChoices(en, devices, noKey(), true)
 	eq(t, choices[1].Title, name)
@@ -47,7 +47,7 @@ func TestDeviceLabelsKeepTheEntireNameInChoicesAndNotices(t *testing.T) {
 	isTrue(t, strings.Contains(absent[1].Title, name))
 	plan := ResolveAudioSelection(AudioPreference{Input: domain.Some(key)}, nil)
 	isTrue(t, strings.Contains(AudioSelectionNotices(en, plan)[0], name))
-	isTrue(t, !strings.ContainsRune(absent[1].Title, '‮'))
+	isTrue(t, !strings.ContainsRune(absent[1].Title, '\u202E'))
 }
 
 // Rust: audio.rs::resolve_by_name_and_driver_not_index
@@ -72,14 +72,14 @@ func TestResolveByNameAndDriverNotIndex(t *testing.T) {
 
 // Rust: audio.rs::missing_device_falls_back_to_default_with_notice
 func TestMissingDeviceFallsBackToDefaultWithNotice(t *testing.T) {
-	p := AudioPreference{Input: keyOpt("Gone Mic", "WASAPI"), Output: keyOpt("Gone ‮Speaker", "WASAPI")}
+	p := AudioPreference{Input: keyOpt("Gone Mic", "WASAPI"), Output: keyOpt("Gone \u202ESpeaker", "WASAPI")}
 	plan := ResolveAudioSelection(p, testDevices())
 	eq(t, plan.Capture, domain.SystemDefaultSelection())
 	eq(t, plan.Playback, domain.SystemDefaultSelection())
 	n := AudioSelectionNotices(en, plan)
 	eq(t, len(n), 2)
 	isTrue(t, strings.Contains(n[0], "Gone Mic") && strings.Contains(n[0], "not connected"))
-	isTrue(t, strings.Contains(n[1], "Gone Speaker") && !strings.ContainsRune(n[1], '‮'), "device names are untrusted")
+	isTrue(t, strings.Contains(n[1], "Gone Speaker") && !strings.ContainsRune(n[1], '\u202E'), "device names are untrusted")
 	eq(t, len(AudioSelectionNotices(en, ResolveAudioSelection(AudioPreference{}, testDevices()))), 0)
 }
 

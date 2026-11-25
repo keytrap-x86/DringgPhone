@@ -40,7 +40,7 @@ func seedSession(e *env, mutate func(*session)) *session {
 	if mutate != nil {
 		mutate(s)
 	}
-	if err := e.rig.Secrets.SetPassword(string(encodeSessionDocument(s)), SessionKey()); err != nil {
+	if err := e.rig.Secrets.SetPassword(domain.NewSecret(string(encodeSessionDocument(s))), SessionKey()); err != nil {
 		e.t.Fatal(err)
 	}
 	return s

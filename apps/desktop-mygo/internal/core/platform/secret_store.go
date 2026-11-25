@@ -68,8 +68,9 @@ func (e SecretStoreError) Error() string { return e.Localize(i18n.Localizer{}) }
 // concurrent use. Errors are SecretStoreError values (use errors.As).
 type SecretStore interface {
 	// Password returns an absent Option when no item exists.
-	Password(account domain.UUID) (domain.Option[string], error)
-	SetPassword(password string, account domain.UUID) error
+	Password(account domain.UUID) (domain.Option[domain.Secret], error)
+	// SetPassword stores (overwrites) the password; the text is read only by the OS-store adapter.
+	SetPassword(password domain.Secret, account domain.UUID) error
 	// DeletePassword: deleting a missing item is not an error.
 	DeletePassword(account domain.UUID) error
 }
@@ -157,20 +158,20 @@ func (s *InMemorySecretStore) check(op string) error {
 }
 
 // Password returns the stored password, absent when no item exists.
-func (s *InMemorySecretStore) Password(account domain.UUID) (domain.Option[string], error) {
+func (s *InMemorySecretStore) Password(account domain.UUID) (domain.Option[domain.Secret], error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.check("read"); err != nil {
-		return domain.None[string](), err
+		return domain.NoSecret(), err
 	}
 	if v, ok := s.items[account]; ok {
-		return domain.Some(v.Reveal()), nil
+		return domain.Some(v), nil
 	}
-	return domain.None[string](), nil
+	return domain.NoSecret(), nil
 }
 
 // SetPassword stores (overwrites) the password of account.
-func (s *InMemorySecretStore) SetPassword(password string, account domain.UUID) error {
+func (s *InMemorySecretStore) SetPassword(password domain.Secret, account domain.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.check("write"); err != nil {
@@ -179,7 +180,7 @@ func (s *InMemorySecretStore) SetPassword(password string, account domain.UUID) 
 	if s.items == nil {
 		s.items = map[domain.UUID]domain.Secret{}
 	}
-	s.items[account] = domain.NewSecret(password)
+	s.items[account] = password
 	return nil
 }
 

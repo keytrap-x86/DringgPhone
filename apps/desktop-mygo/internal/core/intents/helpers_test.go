@@ -4,6 +4,7 @@ package intents_test
 // package wiring (no stand-ins).
 
 import (
+	"slices"
 	"testing"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -65,4 +66,17 @@ func assertErr(t *testing.T, err error, what string) domain.PresentableError {
 		t.Fatalf("%s: error %v is not an intents.Error", what, err)
 	}
 	return p
+}
+
+// assertSecretOpt compares optional secrets by content (== on a Secret compares identity).
+func assertSecretOpt(t *testing.T, got, want domain.Option[domain.Secret], what string) {
+	t.Helper()
+	if !domain.SecretOptionEqual(got, want) {
+		t.Fatalf("%s: got %v, want %v (compared by content)", what, got, want)
+	}
+}
+
+// passwordsEqual compares the passwords the engine received with want, by content.
+func passwordsEqual(got, want []domain.Option[domain.Secret]) bool {
+	return slices.EqualFunc(got, want, domain.SecretOptionEqual)
 }

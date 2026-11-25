@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/platform"
 	"dringgphone/desktop/internal/core/state"
 )
@@ -124,7 +125,7 @@ func TestMenuModelListsAccountsCallsAndFixedItems(t *testing.T) {
 	eqSlice(t, MenuItems(en, s), want)
 	s.ProfileUpserted(state.AccountProfileWithEngine(storedAcc(1, true), accT))
 	s = state.Reduce(s, regEv(domain.RegistrationRegistered, 200), t0)
-	s = state.Reduce(s, callEv(3, domain.CallActive, domain.DirectionOutgoing, "\"Bob‮\" <sip:bob@x>"), t0)
+	s = state.Reduce(s, callEv(3, domain.CallActive, domain.DirectionOutgoing, "\"Bob\u202E\" <sip:bob@x>"), t0)
 	s = state.Reduce(s, callEv(4, domain.CallIncoming, domain.DirectionIncoming, "sip:600@x"), t0)
 	items := MenuItems(en, s)
 	isTrue(t, slices.Contains(items, MenuItem{Kind: MenuAccount, Title: "1003@pbx", Status: "Registered"}))
@@ -193,4 +194,15 @@ func TestTrayAndQuitCountIdleCallsAsLive(t *testing.T) {
 	s.Calls[1] = domain.CallInfo{ID: 1, State: domain.CallIdle}
 	isTrue(t, QuitNeedsConfirmation(s))
 	eq(t, ComputeTrayState(s), TrayInCall)
+}
+
+// new: an out-of-range TrayState is the neutral idle state, not the incoming-call alert.
+func TestOutOfRangeTrayStateIsIdle(t *testing.T) {
+	bad := TrayState(99)
+	eq(t, bad.IconName(), TrayNoAccounts.IconName())
+	eq(t, bad.AccessibilityDescription(en), TrayNoAccounts.AccessibilityDescription(en))
+	eq(t, TrayState(-1).IconName(), "tray-no-accounts")
+	isTrue(t, bad.IconName() != TrayIncoming.IconName())
+	eq(t, TrayIncoming.IconName(), "tray-incoming")
+	eq(t, TrayIncoming.AccessibilityDescription(fr), fr.T(i18n.TrayIncomingCall))
 }

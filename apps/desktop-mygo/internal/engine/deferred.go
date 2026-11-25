@@ -58,7 +58,7 @@ func (d *DeferredEngine) e() appengine.EngineClient {
 func (d *DeferredEngine) SetAvailability(a domain.Availability) error {
 	return d.e().SetAvailability(a)
 }
-func (d *DeferredEngine) AddAccount(c domain.AccountConfiguration, p domain.Option[string]) (domain.AccountID, error) {
+func (d *DeferredEngine) AddAccount(c domain.AccountConfiguration, p domain.Option[domain.Secret]) (domain.AccountID, error) {
 	return d.e().AddAccount(c, p)
 }
 func (d *DeferredEngine) RemoveAccount(id domain.AccountID) error { return d.e().RemoveAccount(id) }

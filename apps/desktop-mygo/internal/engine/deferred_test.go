@@ -57,7 +57,7 @@ func TestDeferredEngineForwardsEveryMethodAndRefusesNil(t *testing.T) {
 	}
 	// Before Set: every method answers like NoEngine, including the trait defaults.
 	before := func() []error {
-		_, e1 := d.AddAccount(domain.NewAccountConfiguration("u", "d"), domain.None[string]())
+		_, e1 := d.AddAccount(domain.NewAccountConfiguration("u", "d"), domain.NoSecret())
 		_, e2 := d.SubscribePresence(1, "x")
 		_, e3 := d.Statistics(1)
 		_, e4 := d.SaveAccount(domain.NewSavedAccount("u", "d"))

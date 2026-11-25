@@ -232,10 +232,10 @@ type storeHolder struct {
 func TestInMemorySecretStoreNeverShowsPasswords(t *testing.T) {
 	u1, u2 := domain.UUIDFromRandomBytes([16]byte{1}), domain.UUIDFromRandomBytes([16]byte{2})
 	fill := func(s *InMemorySecretStore) *InMemorySecretStore {
-		if err := s.SetPassword(storeSecret, u1); err != nil {
+		if err := s.SetPassword(domain.NewSecret(storeSecret), u1); err != nil {
 			t.Fatal(err)
 		}
-		_ = s.SetPassword(storeSecret+"-2", u2)
+		_ = s.SetPassword(domain.NewSecret(storeSecret+"-2"), u2)
 		return s
 	}
 	h := &storeHolder{}
@@ -273,7 +273,7 @@ func TestInMemorySecretStoreNeverShowsPasswords(t *testing.T) {
 		check("slog", buf.String())
 	}
 	// The functionality is unchanged.
-	if got, _ := h.Ptr.Password(u1); got != domain.Some(storeSecret) {
+	if got, _ := h.Ptr.Password(u1); !domain.SecretOptionEqual(got, domain.SomeSecret(storeSecret)) {
 		t.Error("password round trip")
 	}
 	if !h.Ptr.Contains(u2) || h.Ptr.Count() != 2 {

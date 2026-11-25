@@ -94,3 +94,21 @@ func TestIsConnectionLostRequiresTheExactStatusAndText(t *testing.T) {
 	isTrue(t, !IsConnectionLost(408, "no media"))
 	isTrue(t, !IsConnectionLost(408, "no medi\u0130a after network change"))
 }
+
+// new: the first letter of a retry reason is uppercased with Rust's full mapping (expanding characters included).
+func TestRetryReasonFirstLetterUsesRustFullUppercase(t *testing.T) {
+	for in, want := range map[string]string{
+		"ßa down":           "SSa down",
+		"ŉx":                "ʼNx",
+		"ǰ gone":            "J̌ gone",
+		"ΐx":                "Ϊ́x",
+		"ᾀx":                "ἈΙx",
+		"ևx":                "ԵՒx",
+		"ﬓx":                "ՄՆx",
+		"ﬁnal failure":      "FInal failure",
+		"dns lookup failed": "Dns lookup failed",
+	} {
+		got := MakeRegistrationNotice(en, domain.RegistrationFailed, 0, in, on).Unwrap().Text
+		eq(t, got, want+" — will retry automatically", in)
+	}
+}

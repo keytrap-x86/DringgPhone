@@ -19,6 +19,7 @@ import (
 	"dringgphone/desktop/internal/core/platform"
 	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/core/state"
+	"dringgphone/desktop/internal/core/store"
 	"dringgphone/desktop/internal/core/wiring"
 )
 
@@ -60,7 +61,7 @@ func contains(calls []string, s string) bool { return slices.Contains(calls, s) 
 // Rust: tests.rs::authoritative_master_suppresses_new_incoming_forks_without_preempting_existing_calls
 func TestAuthoritativeMasterSuppressesNewIncomingForksWithoutPreemptingExistingCalls(t *testing.T) {
 	r := newRig()
-	assertNoErr(t, r.Store.SaveAccount(storedAcc(1, "alice"), domain.Some("secret")), "save")
+	assertNoErr(t, r.Store.SaveAccount(storedAcc(1, "alice"), domain.SomeSecret("secret")), "save")
 	var allowed atomic.Bool
 	allowed.Store(true)
 	r.Store.SetIncomingAdmission(func(domain.UUID) bool { return allowed.Load() })
@@ -102,10 +103,10 @@ func TestIntentsMapToEngineCalls(t *testing.T) {
 	assertEq(t, r.Store.State().Engine.Kind, state.EngineRunning, "running")
 	cfg := domain.NewAccountConfiguration("1003", "127.0.0.1")
 	cfg.Srtp = domain.SrtpMandatory
-	acc, err := r.Store.AddAccount(cfg, domain.Some("pw"))
+	acc, err := r.Store.AddAccount(cfg, domain.SomeSecret("pw"))
 	assertNoErr(t, err, "add")
 	assertEq(t, acc, domain.AccountID(1), "account id")
-	assertTrue(t, slices.Equal(r.Engine.Passwords(), []domain.Option[string]{domain.Some("pw")}), "the password reaches the engine")
+	assertTrue(t, passwordsEqual(r.Engine.Passwords(), []domain.Option[domain.Secret]{domain.SomeSecret("pw")}), "the password reaches the engine")
 	assertEq(t, r.Store.State().Accounts[acc].Config.Unwrap().Srtp, domain.SrtpMandatory, "srtp")
 	assertNoErr(t, r.Store.SetRegistered(false, acc), "set_registered")
 	call, err := r.Store.PlaceCallOn(acc, "600")
@@ -127,7 +128,7 @@ func TestIntentsMapToEngineCalls(t *testing.T) {
 // Rust: tests.rs::password_not_retained_in_state
 func TestPasswordNotRetainedInState(t *testing.T) {
 	r := newRig()
-	_, err := r.Store.AddAccount(domain.NewAccountConfiguration("u", "d"), domain.Some("hunter2-secret"))
+	_, err := r.Store.AddAccount(domain.NewAccountConfiguration("u", "d"), domain.SomeSecret("hunter2-secret"))
 	assertNoErr(t, err, "add")
 	for _, f := range []string{"%v", "%+v", "%#v"} {
 		assertTrue(t, !strings.Contains(fmt.Sprintf(f, r.Store.State()), "hunter2-secret"), "state "+f)
@@ -167,7 +168,7 @@ func TestEngineErrorsSurfaceAndFlagsStayUnchanged(t *testing.T) {
 	assertTrue(t, strings.Contains(e.Detail, "no such call"), "detail")
 	r.Store.DismissError()
 	assertTrue(t, r.Store.State().LastError.IsNone(), "dismissed")
-	_, err := r.Store.AddAccount(domain.NewAccountConfiguration("", ""), domain.None[string]())
+	_, err := r.Store.AddAccount(domain.NewAccountConfiguration("", ""), domain.NoSecret())
 	assertErr(t, err, "add")
 	assertEq(t, len(r.Store.State().Accounts), 0, "no account")
 	r.Engine.FailWith(noEngineErr())
@@ -382,7 +383,7 @@ func TestPlaceCallAppliesTheDialRules(t *testing.T) {
 	none := domain.None[domain.UUID]()
 	_, err := r.Store.PlaceCall("600", none)
 	assertEq(t, assertErr(t, err, "no account").Detail, "Add an account first.", "no account")
-	_ = r.Store.SaveAccount(storedAcc(1, "1003"), domain.None[string]())
+	_ = r.Store.SaveAccount(storedAcc(1, "1003"), domain.NoSecret())
 	_, err = r.Store.PlaceCall("600", none)
 	assertEq(t, assertErr(t, err, "not registered").Detail, "No account is registered.", "not registered")
 	registered(r, 1)
@@ -406,8 +407,8 @@ func TestPlaceCallAppliesTheDialRules(t *testing.T) {
 // Rust: tests.rs::place_call_uses_the_selected_account_when_dialable_else_the_first_registered
 func TestPlaceCallUsesTheSelectedAccountWhenDialableElseTheFirstRegistered(t *testing.T) {
 	r := newRig()
-	_ = r.Store.SaveAccount(storedAcc(1, "1003"), domain.None[string]())
-	_ = r.Store.SaveAccount(storedAcc(2, "1004"), domain.None[string]())
+	_ = r.Store.SaveAccount(storedAcc(1, "1003"), domain.NoSecret())
+	_ = r.Store.SaveAccount(storedAcc(2, "1004"), domain.NoSecret())
 	registered(r, 1)
 	registered(r, 2)
 	last := func() string { c := r.Engine.Calls(); return c[len(c)-1] }
@@ -434,12 +435,12 @@ func TestRestoreOnLaunchReadsCoreHandsPasswordToEngineAndUsesSecretStoreAsTruth(
 	open.Domain = "d3"
 	open.Enabled = false
 	r.Engine.SeedSaved([]domain.SavedAccount{ok.Saved(), open.Saved()})
-	assertNoErr(t, r.Secrets.SetPassword("pw-ok", ok.ID), "secret")
+	assertNoErr(t, r.Secrets.SetPassword(domain.NewSecret("pw-ok"), ok.ID), "secret")
 	r.Store.Start()
-	assertEq(t, r.Store.Meta().AccountStorageMode, StorageCore, "mode")
+	assertEq(t, r.Store.Meta().AccountStorageMode, store.StorageCore, "mode")
 	assertStrings(t, r.Engine.Calls(), []string{"addAccount:1001@d1", "addAccount:1003@d3"}, "calls")
 	cfgs := r.Engine.AddedConfigs()
-	assertTrue(t, slices.Equal(r.Engine.Passwords(), []domain.Option[string]{domain.Some("pw-ok"), domain.None[string]()}), "passwords")
+	assertTrue(t, passwordsEqual(r.Engine.Passwords(), []domain.Option[domain.Secret]{domain.SomeSecret("pw-ok"), domain.NoSecret()}), "passwords")
 	assertEq(t, cfgs[0].UUID, domain.Some(ok.ID), "history rows link to the saved account")
 	assertTrue(t, !cfgs[1].RegisterOnAdd, "disabled account is added unregistered")
 	s := r.Store.State()
@@ -496,11 +497,11 @@ func TestSaveNewAccountStoresPasswordInSecretStoreOnlyAndSettingsInCore(t *testi
 	r := newRig()
 	s := storedAcc(1, "1003")
 	s.HasPassword = true
-	assertNoErr(t, r.Store.SaveAccount(s, domain.Some("hunter2")), "save")
+	assertNoErr(t, r.Store.SaveAccount(s, domain.SomeSecret("hunter2")), "save")
 	got, _ := r.Secrets.Password(s.ID)
-	assertEq(t, got, domain.Some("hunter2"), "secret store")
+	assertSecretOpt(t, got, domain.SomeSecret("hunter2"), "secret store")
 	pws := r.Engine.Passwords()
-	assertEq(t, pws[len(pws)-1], domain.Some("hunter2"), "engine password")
+	assertSecretOpt(t, pws[len(pws)-1], domain.SomeSecret("hunter2"), "engine password")
 	cfgs := r.Engine.AddedConfigs()
 	assertEq(t, cfgs[len(cfgs)-1].UUID, domain.Some(s.ID), "uuid in the config")
 	assertTrue(t, r.Store.State().Profiles[0].Settings.HasPassword, "has password")
@@ -519,7 +520,7 @@ func TestCoreValidationErrorIsReturnedInlineAndNothingPersisted(t *testing.T) {
 	r.Engine.FailOp("addAccount", engineErr(1, "SDES keys over non-TLS signalling refused"))
 	s := storedAcc(1, "u")
 	s.Srtp = domain.StoredSrtpMandatory
-	e := assertErr(t, r.Store.SaveAccount(s, domain.Some("pw")), "save")
+	e := assertErr(t, r.Store.SaveAccount(s, domain.SomeSecret("pw")), "save")
 	assertTrue(t, strings.Contains(e.Detail, "SDES keys"), "detail")
 	assertTrue(t, r.Store.State().LastError.IsNone(), "inline, not the global banner")
 	assertEq(t, len(r.Store.State().Profiles), 0, "no profile")
@@ -531,7 +532,7 @@ func TestCoreValidationErrorIsReturnedInlineAndNothingPersisted(t *testing.T) {
 func TestDatabaseWriteFailureIsReported(t *testing.T) {
 	r := newRig()
 	r.Engine.FailOp("saveAccount", engineErr(8, "disk I/O error"))
-	e := assertErr(t, r.Store.SaveAccount(storedAcc(1, "u"), domain.None[string]()), "save")
+	e := assertErr(t, r.Store.SaveAccount(storedAcc(1, "u"), domain.NoSecret()), "save")
 	assertEq(t, e.Title, "Save account failed", "title")
 	assertTrue(t, strings.Contains(e.Detail, "disk I/O error"), "detail")
 }
@@ -540,7 +541,7 @@ func TestDatabaseWriteFailureIsReported(t *testing.T) {
 func TestSecretStoreWriteFailureRollsBackEngineAccount(t *testing.T) {
 	r := newRig()
 	r.Secrets.SetFailingOp("write", "interaction not allowed")
-	e := assertErr(t, r.Store.SaveAccount(storedAcc(1, "u"), domain.Some("pw")), "save")
+	e := assertErr(t, r.Store.SaveAccount(storedAcc(1, "u"), domain.SomeSecret("pw")), "save")
 	assertTrue(t, strings.Contains(e.Detail, "interaction not allowed"), "detail")
 	assertEq(t, len(r.Store.State().Profiles), 0, "no profile")
 	assertTrue(t, contains(r.Engine.Calls(), "removeAccount:1"), "engine account rolled back")
@@ -552,8 +553,8 @@ func TestEditKeepsSavedPasswordWhenBlankReplacesEngineAccountAndKeepsOrder(t *te
 	r := newRig()
 	first := storedAcc(1, "first")
 	s := storedAcc(2, "u")
-	assertNoErr(t, r.Store.SaveAccount(first, domain.None[string]()), "save first")
-	assertNoErr(t, r.Store.SaveAccount(s, domain.Some("pw1")), "save s")
+	assertNoErr(t, r.Store.SaveAccount(first, domain.NoSecret()), "save first")
+	assertNoErr(t, r.Store.SaveAccount(s, domain.SomeSecret("pw1")), "save s")
 	var orders []int32
 	for _, p := range r.Store.State().Profiles {
 		orders = append(orders, p.Settings.SortOrder)
@@ -562,9 +563,9 @@ func TestEditKeepsSavedPasswordWhenBlankReplacesEngineAccountAndKeepsOrder(t *te
 	edited := r.Store.State().Profiles[1].Settings
 	edited.DisplayName = domain.Some("Work")
 	edited.SortOrder = 0
-	assertNoErr(t, r.Store.SaveAccount(edited, domain.Some("")), "edit")
+	assertNoErr(t, r.Store.SaveAccount(edited, domain.SomeSecret("")), "edit")
 	pws := r.Engine.Passwords()
-	assertEq(t, pws[len(pws)-1], domain.Some("pw1"), "saved password re-read from the secret store")
+	assertSecretOpt(t, pws[len(pws)-1], domain.SomeSecret("pw1"), "saved password re-read from the secret store")
 	cfgs := r.Engine.AddedConfigs()
 	assertEq(t, cfgs[len(cfgs)-1].DisplayName, domain.Some("Work"), "display name")
 	assertEq(t, len(r.Store.State().Profiles), 2, "two profiles")
@@ -575,9 +576,9 @@ func TestEditKeepsSavedPasswordWhenBlankReplacesEngineAccountAndKeepsOrder(t *te
 			assertEq(t, row.DisplayName, domain.Some("Work"), "saved display name")
 		}
 	}
-	assertNoErr(t, r.Store.SaveAccount(edited, domain.Some("pw2")), "edit with new password")
+	assertNoErr(t, r.Store.SaveAccount(edited, domain.SomeSecret("pw2")), "edit with new password")
 	got, _ := r.Secrets.Password(s.ID)
-	assertEq(t, got, domain.Some("pw2"), "new password")
+	assertSecretOpt(t, got, domain.SomeSecret("pw2"), "new password")
 }
 
 // Rust: tests.rs::failed_edit_restores_previous_engine_account
@@ -585,18 +586,18 @@ func TestFailedEditRestoresPreviousEngineAccount(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
 	s.HasPassword = true
-	assertNoErr(t, r.Store.SaveAccount(s, domain.Some("pw1")), "save")
+	assertNoErr(t, r.Store.SaveAccount(s, domain.SomeSecret("pw1")), "save")
 	edited := r.Store.State().Profiles[0].Settings
 	edited.DisplayName = domain.Some("Broken")
 	r.Engine.FailNext("addAccount", domain.EngineErrorFromStatus(1, "rejected"), 1) // the edit's add fails, the rollback add succeeds
-	e := assertErr(t, r.Store.SaveAccount(edited, domain.None[string]()), "edit")
+	e := assertErr(t, r.Store.SaveAccount(edited, domain.NoSecret()), "edit")
 	assertTrue(t, strings.Contains(e.Detail, "rejected"), "detail")
 	st := r.Store.State()
 	assertEq(t, len(st.Profiles), 1, "one profile")
 	assertTrue(t, st.Profiles[0].EngineID.IsSome(), "previous account is back in the engine")
 	assertEq(t, st.Profiles[0].Settings.DisplayName, domain.None[string](), "old settings kept")
 	pws := r.Engine.Passwords()
-	assertEq(t, pws[len(pws)-1], domain.Some("pw1"), "rollback re-supplies the old password")
+	assertSecretOpt(t, pws[len(pws)-1], domain.SomeSecret("pw1"), "rollback re-supplies the old password")
 	assertEq(t, r.Engine.Saved()[0].DisplayName, domain.None[string](), "the database still has the old settings")
 }
 
@@ -609,9 +610,9 @@ func TestEditWithMissingSavedPasswordAsksAgain(t *testing.T) {
 	platform.SetBool(r.Prefs, r.Store.Identity().PrefKey("hasPassword."+s.ID.String()), true)
 	r.Store.Start()
 	assertTrue(t, r.Store.State().Profiles[0].PasswordRequired, "password required")
-	e := assertErr(t, r.Store.SaveAccount(s, domain.None[string]()), "save without password")
+	e := assertErr(t, r.Store.SaveAccount(s, domain.NoSecret()), "save without password")
 	assertTrue(t, strings.Contains(e.Detail, "password is missing"), "detail")
-	assertNoErr(t, r.Store.SaveAccount(s, domain.Some("new")), "save with password")
+	assertNoErr(t, r.Store.SaveAccount(s, domain.SomeSecret("new")), "save with password")
 	p := r.Store.State().Profiles[0]
 	assertTrue(t, !p.PasswordRequired && p.EngineID.IsSome(), "restored")
 }
@@ -620,7 +621,7 @@ func TestEditWithMissingSavedPasswordAsksAgain(t *testing.T) {
 func TestEnableDisableRegistersAndPersists(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
-	_ = r.Store.SaveAccount(s, domain.None[string]())
+	_ = r.Store.SaveAccount(s, domain.NoSecret())
 	assertNoErr(t, r.Store.SetAccountEnabled(false, s.ID), "disable")
 	assertTrue(t, contains(r.Engine.Calls(), "setRegistered:1:false"), "unregistered")
 	assertTrue(t, !r.Engine.Saved()[0].Enabled, "persisted disabled")
@@ -634,7 +635,7 @@ func TestEnableDisableRegistersAndPersists(t *testing.T) {
 func TestDeleteRemovesEngineAccountSecretAndSettings(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
-	_ = r.Store.SaveAccount(s, domain.Some("pw"))
+	_ = r.Store.SaveAccount(s, domain.SomeSecret("pw"))
 	assertEq(t, r.Secrets.Count(), 1, "secret saved")
 	assertNoErr(t, r.Store.DeleteAccount(s.ID), "delete")
 	assertEq(t, r.Secrets.Count(), 0, "secret deleted")
@@ -648,7 +649,7 @@ func TestDeleteRemovesEngineAccountSecretAndSettings(t *testing.T) {
 func TestDeleteAbortsWhenSecretDeleteFails(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
-	_ = r.Store.SaveAccount(s, domain.Some("pw"))
+	_ = r.Store.SaveAccount(s, domain.SomeSecret("pw"))
 	r.Secrets.SetFailingOp("delete", "denied")
 	assertErr(t, r.Store.DeleteAccount(s.ID), "delete")
 	assertEq(t, len(r.Store.State().Profiles), 1, "nothing removed when the secret cannot be deleted")
@@ -660,7 +661,7 @@ func TestDeleteAbortsWhenSecretDeleteFails(t *testing.T) {
 func TestDialableProfilesNeedRegistration(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
-	_ = r.Store.SaveAccount(s, domain.None[string]())
+	_ = r.Store.SaveAccount(s, domain.NoSecret())
 	assertEq(t, len(r.Store.State().DialableProfiles()), 0, "not registered")
 	registered(r, 1)
 	d := r.Store.State().DialableProfiles()
@@ -672,8 +673,8 @@ func TestWithoutDatabaseTheListIsSessionOnly(t *testing.T) {
 	r := newUnstartedRig()
 	r.Engine.SetPersistence(domain.PersistenceDisabled())
 	r.Store.Start()
-	assertNoErr(t, r.Store.SaveAccount(storedAcc(1, "u"), domain.None[string]()), "save")
-	assertEq(t, r.Store.Meta().AccountStorageMode, StorageSessionOnly, "mode")
+	assertNoErr(t, r.Store.SaveAccount(storedAcc(1, "u"), domain.NoSecret()), "save")
+	assertEq(t, r.Store.Meta().AccountStorageMode, store.StorageSessionOnly, "mode")
 	assertEq(t, len(r.Store.State().Profiles), 1, "profile")
 	assertEq(t, len(r.Engine.DBCalls()), 0, "nothing is written anywhere")
 }
@@ -682,7 +683,7 @@ func TestWithoutDatabaseTheListIsSessionOnly(t *testing.T) {
 
 func dialRig() (*Rig, *DialPadModel) {
 	r := newRig()
-	_ = r.Store.SaveAccount(storedAcc(1, "1003"), domain.None[string]())
+	_ = r.Store.SaveAccount(storedAcc(1, "1003"), domain.NoSecret())
 	registered(r, 1)
 	return r, NewDialPadModel(r.Store)
 }
@@ -790,7 +791,7 @@ func TestAccountSelectorOnlyWithSeveralRegisteredAccounts(t *testing.T) {
 	r, m := dialRig()
 	assertTrue(t, !m.ShowsAccountSelector(r.Store.State()), "one account")
 	second := storedAcc(2, "1004")
-	_ = r.Store.SaveAccount(second, domain.None[string]())
+	_ = r.Store.SaveAccount(second, domain.NoSecret())
 	assertTrue(t, !m.ShowsAccountSelector(r.Store.State()), "second is not registered yet")
 	registered(r, 2)
 	s := r.Store.State()
@@ -858,7 +859,7 @@ func TestTransferCoreErrorIsShownInlineAndSheetStaysOpen(t *testing.T) {
 // Rust: tests.rs::transfer_paste_is_sanitised_like_the_dial_field
 func TestTransferPasteIsSanitisedLikeTheDialField(t *testing.T) {
 	r := newRig()
-	m := NewTransferSheetModel(r.Store, 10, "6‮00")
+	m := NewTransferSheetModel(r.Store, 10, "6\u202E00")
 	m.DestinationChanged("", "(555) 123-4567\n")
 	assertEq(t, m.Destination, "5551234567", "destination")
 	assertEq(t, m.RemoteName, "600", "the name shown is sanitised")
@@ -1097,8 +1098,8 @@ func withEntry(uri string, acc domain.Option[domain.UUID]) domain.HistoryEntry {
 // Rust: tests.rs::call_back_uses_the_entrys_account_or_the_default
 func TestCallBackUsesTheEntrysAccountOrTheDefault(t *testing.T) {
 	r, m := historyRig(0)
-	_ = r.Store.SaveAccount(storedAcc(1, "work"), domain.None[string]())
-	_ = r.Store.SaveAccount(storedAcc(2, "home"), domain.None[string]())
+	_ = r.Store.SaveAccount(storedAcc(1, "work"), domain.NoSecret())
+	_ = r.Store.SaveAccount(storedAcc(2, "home"), domain.NoSecret())
 	registered(r, 1)
 	registered(r, 2)
 	last := func() string { c := r.Engine.Calls(); return c[len(c)-1] }
@@ -1114,8 +1115,8 @@ func TestCallBackUsesTheEntrysAccountOrTheDefault(t *testing.T) {
 // Rust: tests.rs::call_back_errors_are_shown_not_thrown
 func TestCallBackErrorsAreShownNotThrown(t *testing.T) {
 	r, m := historyRig(0)
-	_ = r.Store.SaveAccount(storedAcc(1, "work"), domain.None[string]())
-	_ = r.Store.SaveAccount(storedAcc(2, "home"), domain.None[string]())
+	_ = r.Store.SaveAccount(storedAcc(1, "work"), domain.NoSecret())
+	_ = r.Store.SaveAccount(storedAcc(2, "home"), domain.NoSecret())
 	registered(r, 1)
 	assertTrue(t, m.CallBack(r.Store, withEntry("sip:alice@pbx.example", domain.Some(uuid(2)))).IsNone(), "not registered")
 	assertTrue(t, strings.Contains(m.Error().Unwrap().Detail, "not registered"), "detail")
@@ -1132,7 +1133,7 @@ func TestCallBackErrorsAreShownNotThrown(t *testing.T) {
 // Rust: tests.rs::call_back_disabled_at_the_call_limit_like_the_dial_view
 func TestCallBackDisabledAtTheCallLimitLikeTheDialView(t *testing.T) {
 	r, m := historyRig(0)
-	_ = r.Store.SaveAccount(storedAcc(1, "work"), domain.None[string]())
+	_ = r.Store.SaveAccount(storedAcc(1, "work"), domain.NoSecret())
 	registered(r, 1)
 	for i := int32(1); i <= 4; i++ {
 		r.Send(callEv(i, domain.CallActive, domain.DirectionOutgoing, "sip:x", 0))
@@ -1163,7 +1164,7 @@ func devices() []domain.AudioDevice {
 	}
 }
 
-func audioRig(devs []domain.AudioDevice, pref AudioPreference) (*Rig, *AudioDeviceModel) {
+func audioRig(devs []domain.AudioDevice, pref present.AudioPreference) (*Rig, *AudioDeviceModel) {
 	r := newUnstartedRig()
 	r.Engine.SetDevices(devs)
 	wiring.Audio{}.SavePreference(pref, r.Prefs, r.Store.Identity())
@@ -1173,13 +1174,13 @@ func audioRig(devs []domain.AudioDevice, pref AudioPreference) (*Rig, *AudioDevi
 	return r, m
 }
 
-func headsetKey() domain.Option[AudioDeviceKey] {
-	return domain.Some(AudioDeviceKey{Name: "USB Headset", Driver: "WASAPI"})
+func headsetKey() domain.Option[present.AudioDeviceKey] {
+	return domain.Some(present.NewAudioDeviceKey("USB Headset", "WASAPI"))
 }
 
 // Rust: tests.rs::launch_applies_saved_preference
 func TestLaunchAppliesSavedPreference(t *testing.T) {
-	r, m := audioRig(devices(), AudioPreference{Input: headsetKey(), Output: headsetKey()})
+	r, m := audioRig(devices(), present.AudioPreference{Input: headsetKey(), Output: headsetKey()})
 	assertEq(t, m.Capture(), domain.DeviceSelection(2), "capture")
 	assertEq(t, m.Playback(), domain.DeviceSelection(2), "playback")
 	assertTrue(t, contains(r.Engine.DBCalls(), "setAudioDevices:2:2"), "applied")
@@ -1190,7 +1191,7 @@ func TestLaunchAppliesSavedPreference(t *testing.T) {
 // Rust: tests.rs::saved_device_absent_uses_default_keeps_preference_and_comes_back
 func TestSavedDeviceAbsentUsesDefaultKeepsPreferenceAndComesBack(t *testing.T) {
 	two := slices.Clone(devices()[:2])
-	r, m := audioRig(two, AudioPreference{Input: headsetKey()})
+	r, m := audioRig(two, present.AudioPreference{Input: headsetKey()})
 	assertTrue(t, len(m.Notices()) > 0, "notice")
 	assertEq(t, m.Capture(), domain.SystemDefaultSelection(), "default in use")
 	assertEq(t, m.Preference().Input, headsetKey(), "preference kept")
@@ -1206,7 +1207,7 @@ func TestSavedDeviceAbsentUsesDefaultKeepsPreferenceAndComesBack(t *testing.T) {
 
 // Rust: tests.rs::unplug_selected_device_falls_back_and_preference_is_reapplied_after_refresh
 func TestUnplugSelectedDeviceFallsBackAndPreferenceIsReappliedAfterRefresh(t *testing.T) {
-	r, m := audioRig(devices(), AudioPreference{Input: headsetKey()})
+	r, m := audioRig(devices(), present.AudioPreference{Input: headsetKey()})
 	assertEq(t, m.Capture(), domain.DeviceSelection(2), "on the headset")
 	r.Engine.SetDevicesAfterRefresh(slices.Clone(devices()[:2])) // the core also clears the vanished selection itself
 	m.HardwareChanged(r.Store)
@@ -1222,7 +1223,7 @@ func TestUnplugSelectedDeviceFallsBackAndPreferenceIsReappliedAfterRefresh(t *te
 
 // Rust: tests.rs::core_event_reloads_list_and_shutdown_stops_following
 func TestCoreEventReloadsListAndShutdownStopsFollowing(t *testing.T) {
-	r, m := audioRig(slices.Clone(devices()[:2]), AudioPreference{})
+	r, m := audioRig(slices.Clone(devices()[:2]), present.AudioPreference{})
 	assertEq(t, len(m.Devices()), 2, "devices")
 	before := r.Store.State()
 	r.Engine.SetDevices(devices())
@@ -1241,34 +1242,34 @@ func TestCoreEventReloadsListAndShutdownStopsFollowing(t *testing.T) {
 
 // Rust: tests.rs::user_selection_applies_persists_and_reflects_core_selection
 func TestUserSelectionAppliesPersistsAndReflectsCoreSelection(t *testing.T) {
-	r, m := audioRig(devices(), AudioPreference{})
+	r, m := audioRig(devices(), present.AudioPreference{})
 	m.SelectOutput(r.Store, headsetKey())
 	assertEq(t, m.Playback(), domain.DeviceSelection(2), "playback")
 	_, playback, err := r.Engine.SelectedAudioDevices()
 	assertNoErr(t, err, "selected")
 	assertEq(t, playback, domain.DeviceSelection(2), "core playback")
 	assertEq(t, wiring.Audio{}.LoadPreference(r.Prefs, r.Store.Identity()).Output, headsetKey(), "persisted")
-	m.SelectOutput(r.Store, domain.None[AudioDeviceKey]())
+	m.SelectOutput(r.Store, domain.None[present.AudioDeviceKey]())
 	assertEq(t, m.Playback(), domain.SystemDefaultSelection(), "default")
-	assertEq(t, wiring.Audio{}.LoadPreference(r.Prefs, r.Store.Identity()).Output, domain.None[AudioDeviceKey](), "persisted default")
+	assertEq(t, wiring.Audio{}.LoadPreference(r.Prefs, r.Store.Identity()).Output, domain.None[present.AudioDeviceKey](), "persisted default")
 }
 
 // Rust: tests.rs::failed_selection_is_not_persisted_and_shows_error
 func TestFailedSelectionIsNotPersistedAndShowsError(t *testing.T) {
-	r, m := audioRig(devices(), AudioPreference{})
+	r, m := audioRig(devices(), present.AudioPreference{})
 	r.Engine.FailOp("setAudioDevices", engineErr(3, "no such device"))
 	m.SelectInput(r.Store, headsetKey())
 	r.Engine.FailOp("setAudioDevices", noEngineErr())
 	assertTrue(t, m.Error().IsSome(), "error shown")
-	assertEq(t, m.Preference().Input, domain.None[AudioDeviceKey](), "preference unchanged")
-	assertEq(t, wiring.Audio{}.LoadPreference(r.Prefs, r.Store.Identity()).Input, domain.None[AudioDeviceKey](), "not persisted")
+	assertEq(t, m.Preference().Input, domain.None[present.AudioDeviceKey](), "preference unchanged")
+	assertEq(t, wiring.Audio{}.LoadPreference(r.Prefs, r.Store.Identity()).Input, domain.None[present.AudioDeviceKey](), "not persisted")
 	m.DismissError()
 	assertTrue(t, m.Error().IsNone(), "dismissed")
 }
 
 // Rust: tests.rs::unreadable_device_list_leaves_the_model_unchanged
 func TestUnreadableDeviceListLeavesTheModelUnchanged(t *testing.T) {
-	r, m := audioRig(devices(), AudioPreference{})
+	r, m := audioRig(devices(), present.AudioPreference{})
 	r.Engine.FailOp("audioDevices", engineErr(2, "x"))
 	m.Reload(r.Store, true)
 	assertEq(t, len(m.Devices()), 3, "devices unchanged")
@@ -1410,4 +1411,25 @@ func TestTransferTypingAfterAPickEndsTheSelectionAndClearReturnsToTyping(t *test
 	assertEq(t, m.Destination, "5551234567", "a typed or pasted number keeps the dial field's rules")
 	assertTrue(t, m.Submit(r.Store), "submit")
 	assertStrings(t, r.Engine.Calls(), []string{"transfer:10:5551234567"}, "calls")
+}
+
+// new: firstLine is Rust `lines().next()`: a bare trailing CR stays, CRLF is stripped.
+func TestFirstLineMatchesRustLines(t *testing.T) {
+	for in, want := range map[string]string{"": "", "x": "x", "x\r": "x\r", "x\r\ny": "x", "x\ny": "x", "\r\n": "", "\nx": "", "a\rb": "a\rb"} {
+		assertEq(t, FirstLine(in), want, in)
+	}
+}
+
+// new: SelectContact keeps its own copy of the caller's numbers.
+func TestSelectContactCopiesTheCallersSlice(t *testing.T) {
+	r := newRig()
+	book := transferBook()
+	person := GroupTransferContacts(book, book, math.MaxInt)[0]
+	m := NewTransferSheetModel(r.Store, 1, "x")
+	m.SelectContact(person)
+	orig := person.Numbers[0].Address
+	person.Numbers[0].Address = "mutated"
+	person.Numbers[1].ID = cuuid(99)
+	assertEq(t, m.SelectedContact.Numbers[0].Address, orig, "the model has its own copy")
+	assertEq(t, m.SelectedContact.Numbers[1].ID, cuuid(2), "ids too")
 }

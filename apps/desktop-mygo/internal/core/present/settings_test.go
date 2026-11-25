@@ -1,6 +1,7 @@
 package present
 
 import (
+	"strings"
 	"testing"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -181,4 +182,25 @@ func TestAppPreferencesSettingsPaneAndMalformedBool(t *testing.T) {
 	eq(t, p.SettingsPane(), SettingsPaneAccounts)
 	m.SetString("org.dringg.phone.desktop.dev.pref.showTrayItem", "False")
 	isTrue(t, p.ShowTrayItem(), "an unreadable bool is the default (on)")
+}
+
+// new: the zero SettingsModel works in memory; a zero or nil AppPreferences fails with a clear message.
+func TestZeroValuesOfSettingsAndPreferences(t *testing.T) {
+	var m SettingsModel
+	eq(t, m.Selected(), SettingsPaneGeneral)
+	eq(t, m.ShowAdding(), SettingsPaneAccounts)
+	isTrue(t, m.TakeAddAccountRequest())
+	eq(t, m.Show(domain.Some(SettingsPaneAudio)), SettingsPaneAudio)
+	mustPanic := func(what string, f func()) {
+		t.Helper()
+		defer func() {
+			r := recover()
+			msg, _ := r.(string)
+			isTrue(t, strings.Contains(msg, "NewAppPreferences") || strings.Contains(msg, "nil AppPreferences"), what, r)
+		}()
+		f()
+	}
+	mustPanic("zero", func() { (&AppPreferences{}).ShowTrayItem() })
+	mustPanic("nil", func() { var p *AppPreferences; p.SetAppearance(AppearanceModeDark) })
+	mustPanic("model", func() { NewSettingsModel(nil) })
 }

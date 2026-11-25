@@ -146,7 +146,7 @@ func TestCoreEngineEndToEndAddAccountEventsReducerRemoveShutdown(t *testing.T) {
 	// Add account -> registration events reach the app sink as domain values -> reducer: failed with 503.
 	cfg := domain.NewAccountConfiguration("bob", "127.0.0.1:1")
 	cfg.Transport = domain.TransportTCP
-	id, err := client.AddAccount(cfg, domain.Some(secret))
+	id, err := client.AddAccount(cfg, domain.SomeSecret(secret))
 	if err != nil || id <= 0 {
 		t.Fatalf("AddAccount: %d %v", id, err)
 	}
@@ -285,7 +285,7 @@ func TestCoreEngineEndToEndAddAccountEventsReducerRemoveShutdown(t *testing.T) {
 	}
 	client.Shutdown() // idempotent
 	// Every call now fails like Rust's shut_down error.
-	_, err = client.AddAccount(cfg, domain.None[string]())
+	_, err = client.AddAccount(cfg, domain.NoSecret())
 	if e := wantKind(t, "add account after shutdown", err, domain.ErrInvalidState); e.Message != ErrorShutDown {
 		t.Errorf("message %q", e.Message)
 	}
@@ -348,7 +348,7 @@ func TestCoreStorageFailureFallsBackWithoutDatabaseAndLeavesTheFileAlone(t *test
 	wantKind(t, "saved accounts", err, domain.ErrInvalidState)
 	_, err = client.HistoryCount()
 	wantKind(t, "history count", err, domain.ErrInvalidState)
-	if id, err := client.AddAccount(domain.NewAccountConfiguration("bob", "127.0.0.1:1"), domain.None[string]()); err != nil || id <= 0 {
+	if id, err := client.AddAccount(domain.NewAccountConfiguration("bob", "127.0.0.1:1"), domain.NoSecret()); err != nil || id <= 0 {
 		t.Errorf("accounts still work: %d %v", id, err)
 	}
 }
@@ -370,7 +370,7 @@ func TestCoreShutdownFromTheSinkDoesNotDeadlock(t *testing.T) {
 	}})
 	cfg := domain.NewAccountConfiguration("bob", "127.0.0.1:1")
 	cfg.Transport = domain.TransportTCP
-	if _, err := client.AddAccount(cfg, domain.None[string]()); err != nil {
+	if _, err := client.AddAccount(cfg, domain.NoSecret()); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -405,7 +405,7 @@ func TestCoreStuckSinkDoesNotBlockShutdownAndJoinIsBounded(t *testing.T) {
 	}})
 	cfg := domain.NewAccountConfiguration("bob", "127.0.0.1:1")
 	cfg.Transport = domain.TransportTCP
-	if _, err := client.AddAccount(cfg, domain.None[string]()); err != nil {
+	if _, err := client.AddAccount(cfg, domain.NoSecret()); err != nil {
 		t.Fatal(err)
 	}
 	<-entered

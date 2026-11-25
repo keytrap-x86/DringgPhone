@@ -1,7 +1,12 @@
 package present
 
 import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -46,7 +51,7 @@ func TestFormTLSUnavailableIsNotSelectableAndBlocksSave(t *testing.T) {
 	isTrue(t, strings.Contains(r.TLSUnavailableExplanation(en), "no system anchors could be loaded"))
 	isTrue(t, strings.Contains(r.TLSUnavailableExplanation(en), "never switched off"))
 	// The reason is the core's text: sanitised.
-	hostile := NewAccountForm(false, domain.Some("bad‮\nreason"))
+	hostile := NewAccountForm(false, domain.Some("bad\u202E\nreason"))
 	isTrue(t, strings.Contains(hostile.TLSUnavailableExplanation(en), "bad reason"))
 }
 
@@ -122,7 +127,7 @@ func TestFormEditDoesNotPrefillPasswordAndKeepsIdentity(t *testing.T) {
 	a.DisplayName = domain.Some("W")
 	a.HasPassword = true
 	f := EditingAccountForm(a, false, noReason())
-	eq(t, f.Password, "")
+	isTrue(t, f.Password.IsEmpty())
 	isTrue(t, strings.Contains(f.PasswordPlaceholder(en), "keep"))
 	eq(t, f.Settings(domain.UUIDFromUint64(999)).ID, a.ID, "an edit keeps its id; the generated one is ignored")
 	isTrue(t, f.Settings(formID).HasPassword)
@@ -131,7 +136,7 @@ func TestFormEditDoesNotPrefillPasswordAndKeepsIdentity(t *testing.T) {
 	eq(t, fresh.Settings(domain.UUIDFromUint64(999)).ID, domain.UUIDFromUint64(999))
 	isTrue(t, !fresh.Settings(formID).HasPassword)
 	typed := validForm(false)
-	typed.Password = "x"
+	typed.Password = domain.NewSecret("x")
 	isTrue(t, typed.Settings(formID).HasPassword)
 }
 
@@ -177,7 +182,7 @@ func TestFormFieldLimitsAreEnforcedInBytes(t *testing.T) {
 // Rust: account_form.rs::debug_output_never_contains_the_password
 func TestFormDebugOutputNeverContainsThePassword(t *testing.T) {
 	f := validForm(false)
-	f.Password = "hunter2"
+	f.Password = domain.NewSecret("hunter2")
 	for _, v := range []any{f, &f, domain.Some(f), struct{ F AccountForm }{f}, []AccountForm{f}} {
 		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d"} {
 			isTrue(t, !strings.Contains(fmt.Sprintf(verb, v), "hunter2"), verb, fmt.Sprintf("%T", v))
@@ -193,7 +198,7 @@ func TestFormDebugOutputNeverContainsThePassword(t *testing.T) {
 // new (no Rust test): CORE-140 defaults of a new form.
 func TestFormNewDefaults(t *testing.T) {
 	f := NewAccountForm(true, domain.Some("r"))
-	eq(t, f.DisplayName+f.Username+f.Domain+f.AuthUsername+f.OutboundProxy+f.Expiry+f.Password, "")
+	eq(t, f.DisplayName+f.Username+f.Domain+f.AuthUsername+f.OutboundProxy+f.Expiry+f.Password.Reveal(), "")
 	eq(t, f.Transport, domain.StoredUDP)
 	eq(t, f.Srtp, domain.StoredSrtpDisabled)
 	isTrue(t, f.Enabled && !f.AllowInsecureSRTP && !f.HadPassword && f.EditingID.IsNone() && f.TLSAvailable)
@@ -293,4 +298,95 @@ func TestFormSettingsEnabledAndSortOrder(t *testing.T) {
 	isTrue(t, !s.Enabled)
 	eq(t, s.SortOrder, 0)
 	eq(t, s.ID, formID)
+}
+
+type formHolder struct {
+	Exported   AccountForm
+	unexported AccountForm
+	Ptr        *AccountForm
+	Slice      []AccountForm
+	slice      []AccountForm
+	Map        map[string]AccountForm
+	mapp       map[string]AccountForm
+	Any        any
+	any        any
+	Opt        domain.Option[AccountForm]
+	nested     struct{ in AccountForm }
+}
+
+func newFormHolder(f AccountForm) formHolder {
+	h := formHolder{Exported: f, unexported: f, Ptr: &f, Slice: []AccountForm{f}, slice: []AccountForm{f},
+		Map: map[string]AccountForm{"k": f}, mapp: map[string]AccountForm{"k": f}, Any: f, any: f, Opt: domain.Some(f)}
+	h.nested.in = f
+	return h
+}
+
+// new: the typed password never shows in any textual form, JSON or log, also deep inside other values.
+func TestFormPasswordIsAbsentFromEveryOutput(t *testing.T) {
+	const secret = "hunter2-Zq9"
+	f := validForm(false)
+	f.Password = domain.NewSecret(secret)
+	h := newFormHolder(f)
+	values := []any{f, &f, h, &h, []any{f, h}, map[string]any{"f": f, "h": h}, struct{ f AccountForm }{f}}
+	for _, v := range values {
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d", "%p", "%T", "%10.3v", "%-8s"} {
+			out := fmt.Sprintf(verb, v)
+			for _, form := range []string{secret, strconv.Quote(secret), hex.EncodeToString([]byte(secret)), strings.ToUpper(hex.EncodeToString([]byte(secret)))} {
+				isTrue(t, !strings.Contains(out, form), verb, fmt.Sprintf("%T", v), out)
+			}
+		}
+	}
+	for _, v := range []any{f, &f, h.Exported, h.Slice, h.Map, h.Any, h.Opt, []any{f}} {
+		raw, err := json.Marshal(v)
+		isTrue(t, err == nil, err)
+		isTrue(t, !strings.Contains(string(raw), secret), string(raw))
+	}
+	isTrue(t, strings.Contains(string(mustJSON(t, f)), `"Password":"\u003credacted\u003e"`))
+	var text, js bytes.Buffer
+	tl := slog.New(slog.NewTextHandler(&text, nil))
+	jl := slog.New(slog.NewJSONHandler(&js, nil))
+	for _, l := range []*slog.Logger{tl, jl} {
+		l.Info("form", "f", f, "p", &f, "h", h.Exported, "s", h.Slice, "m", h.Map, "a", h.Any, "g", slog.GroupValue(slog.Any("in", f)))
+	}
+	isTrue(t, !strings.Contains(text.String(), secret), text.String())
+	isTrue(t, !strings.Contains(js.String(), secret), js.String())
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// new: == compares the Secret by identity; Equal compares the content, field by field.
+func TestFormEqualComparesByContent(t *testing.T) {
+	a, b := validForm(false), validForm(false)
+	a.Password, b.Password = domain.NewSecret("same"), domain.NewSecret("same")
+	isTrue(t, a != b, "== is identity on the password pointer")
+	isTrue(t, a.Equal(b) && b.Equal(a))
+	b.Password = domain.NewSecret("other")
+	isTrue(t, !a.Equal(b))
+	b = a
+	isTrue(t, a == b && a.Equal(b))
+	for name, mut := range map[string]func(*AccountForm){
+		"DisplayName": func(f *AccountForm) { f.DisplayName += "x" }, "Username": func(f *AccountForm) { f.Username += "x" },
+		"Domain": func(f *AccountForm) { f.Domain += "x" }, "AuthUsername": func(f *AccountForm) { f.AuthUsername += "x" },
+		"OutboundProxy": func(f *AccountForm) { f.OutboundProxy += "x" }, "Transport": func(f *AccountForm) { f.Transport = domain.StoredTLS },
+		"Srtp": func(f *AccountForm) { f.Srtp = domain.StoredSrtpMandatory }, "Expiry": func(f *AccountForm) { f.Expiry += "1" },
+		"AllowInsecureSRTP": func(f *AccountForm) { f.AllowInsecureSRTP = !f.AllowInsecureSRTP },
+		"Enabled":           func(f *AccountForm) { f.Enabled = !f.Enabled }, "HadPassword": func(f *AccountForm) { f.HadPassword = !f.HadPassword },
+		"TLSAvailable": func(f *AccountForm) { f.TLSAvailable = !f.TLSAvailable },
+		"EditingID":    func(f *AccountForm) { f.EditingID = domain.Some(domain.UUIDFromUint64(77)) },
+		"Reason":       func(f *AccountForm) { f.TLSUnavailableReason = domain.Some("why") },
+	} {
+		c := a
+		mut(&c)
+		isTrue(t, !a.Equal(c), name)
+	}
+	empty, none := validForm(false), validForm(false)
+	none.Password = domain.Secret{}
+	isTrue(t, empty.Equal(none) && empty.Password.IsEmpty())
 }

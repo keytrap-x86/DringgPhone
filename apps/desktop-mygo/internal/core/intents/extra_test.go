@@ -13,6 +13,7 @@ import (
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/platform"
 	"dringgphone/desktop/internal/core/state"
+	"dringgphone/desktop/internal/core/store"
 )
 
 // Defect (a), kept: a failed read of the saved accounts leaves the storage mode at Core, so later account writes go to
@@ -22,9 +23,9 @@ func TestPinDefectAFailedAccountReadLeavesStorageModeCore(t *testing.T) {
 	r := newUnstartedRig()
 	r.Engine.FailOp("savedAccounts", engineErr(8, "disk I/O error"))
 	r.Store.Start()
-	assertEq(t, r.Store.Meta().AccountStorageMode, StorageCore, "mode stays Core after a failed read")
-	assertEq(t, r.Store.Meta().StorageIssues[0].Kind, IssueLoadFailed, "issue")
-	assertNoErr(t, r.Store.SaveAccount(storedAcc(1, "u"), domain.None[string]()), "save")
+	assertEq(t, r.Store.Meta().AccountStorageMode, store.StorageCore, "mode stays Core after a failed read")
+	assertEq(t, r.Store.Meta().StorageIssues[0].Kind, store.IssueLoadFailed, "issue")
+	assertNoErr(t, r.Store.SaveAccount(storedAcc(1, "u"), domain.NoSecret()), "save")
 	assertEq(t, len(hasPrefix(r.Engine.DBCalls(), "saveAccount:")), 1, "the write guard let the write through")
 }
 
@@ -33,12 +34,12 @@ func TestPinDefectBSaveAccountKeepsAccountLiveWhenTheDatabaseWriteFails(t *testi
 	r := newRig()
 	r.Engine.FailOp("saveAccount", engineErr(8, "disk I/O error"))
 	s := storedAcc(1, "u")
-	assertErr(t, r.Store.SaveAccount(s, domain.Some("pw")), "save")
+	assertErr(t, r.Store.SaveAccount(s, domain.SomeSecret("pw")), "save")
 	st := r.Store.State()
 	assertEq(t, len(st.Profiles), 1, "profile stays")
 	assertTrue(t, st.Profiles[0].EngineID.IsSome(), "engine account stays")
 	got, _ := r.Secrets.Password(s.ID)
-	assertEq(t, got, domain.Some("pw"), "secret stays")
+	assertSecretOpt(t, got, domain.SomeSecret("pw"), "secret stays")
 	assertEq(t, len(r.Engine.Saved()), 0, "but nothing is saved")
 }
 
@@ -46,7 +47,7 @@ func TestPinDefectBSaveAccountKeepsAccountLiveWhenTheDatabaseWriteFails(t *testi
 func TestPinDefectBSetAccountEnabledKeepsNewFlagWhenTheDatabaseWriteFails(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
-	assertNoErr(t, r.Store.SaveAccount(s, domain.None[string]()), "save")
+	assertNoErr(t, r.Store.SaveAccount(s, domain.NoSecret()), "save")
 	r.Engine.FailOp("saveAccount", engineErr(8, "disk I/O error"))
 	assertErr(t, r.Store.SetAccountEnabled(false, s.ID), "disable")
 	assertTrue(t, !r.Store.State().Profiles[0].Settings.Enabled, "state says disabled")
@@ -59,7 +60,7 @@ func TestPinDefectBSetAccountEnabledKeepsNewFlagWhenTheDatabaseWriteFails(t *tes
 func TestPinDefectBDeleteAccountHasRemovedEverythingElseWhenTheDatabaseDeleteFails(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
-	assertNoErr(t, r.Store.SaveAccount(s, domain.Some("pw")), "save")
+	assertNoErr(t, r.Store.SaveAccount(s, domain.SomeSecret("pw")), "save")
 	r.Engine.FailOp("deleteSavedAccount", engineErr(8, "disk I/O error"))
 	e := assertErr(t, r.Store.DeleteAccount(s.ID), "delete")
 	assertTrue(t, strings.Contains(e.Detail, "disk I/O error"), "detail")
@@ -90,21 +91,21 @@ func TestPasswordNeverAppearsInErrorsStateOrMeta(t *testing.T) {
 	}
 	r := newRig()
 	r.Secrets.SetFailingOp("write", "interaction not allowed")
-	check(r, r.Store.SaveAccount(storedAcc(1, "u"), domain.Some(pw)))
+	check(r, r.Store.SaveAccount(storedAcc(1, "u"), domain.SomeSecret(pw)))
 	r = newRig()
 	r.Engine.FailOp("addAccount", engineErr(1, "rejected"))
-	check(r, r.Store.SaveAccount(storedAcc(1, "u"), domain.Some(pw)))
-	_, err := r.Store.AddAccount(domain.NewAccountConfiguration("u", "d"), domain.Some(pw))
+	check(r, r.Store.SaveAccount(storedAcc(1, "u"), domain.SomeSecret(pw)))
+	_, err := r.Store.AddAccount(domain.NewAccountConfiguration("u", "d"), domain.SomeSecret(pw))
 	check(r, err)
 	r = newRig()
 	r.Engine.FailOp("saveAccount", engineErr(8, "disk"))
-	check(r, r.Store.SaveAccount(storedAcc(1, "u"), domain.Some(pw)))
+	check(r, r.Store.SaveAccount(storedAcc(1, "u"), domain.SomeSecret(pw)))
 }
 
 // Concurrent use of the store (events, reads, intents, subscriptions) is race-free.
 func TestStoreIsSafeForConcurrentUse(t *testing.T) {
 	r := newRig()
-	assertNoErr(t, r.Store.SaveAccount(storedAcc(1, "u"), domain.None[string]()), "save")
+	assertNoErr(t, r.Store.SaveAccount(storedAcc(1, "u"), domain.NoSecret()), "save")
 	registered(r, 1)
 	r.Store.Subscribe(func(old, new *state.AppState) { _ = new.LiveCalls() })
 	var wg sync.WaitGroup
@@ -145,12 +146,12 @@ func TestRefreshAccountRouteIfIdle(t *testing.T) {
 	e := assertErr(t, r.Store.RefreshAccountRouteIfIdle(uuid(5)), "unknown")
 	assertEq(t, e.Title, "SIP account unavailable", "title")
 	s := storedAcc(1, "u")
-	assertNoErr(t, r.Store.SaveAccount(s, domain.Some("pw")), "save")
+	assertNoErr(t, r.Store.SaveAccount(s, domain.SomeSecret("pw")), "save")
 	assertNoErr(t, r.Store.RefreshAccountRouteIfIdle(s.ID), "refresh")
 	p := r.Store.State().Profiles[0]
 	assertTrue(t, p.EngineID.IsSome(), "linked again")
 	pws := r.Engine.Passwords()
-	assertEq(t, pws[len(pws)-1], domain.Some("pw"), "the saved password is handed to the engine")
+	assertSecretOpt(t, pws[len(pws)-1], domain.SomeSecret("pw"), "the saved password is handed to the engine")
 }
 
 // A model without a Running engine fails cleanly (no panic, no engine call).
@@ -158,7 +159,7 @@ func TestIntentsWithoutRunningEngineFailCleanly(t *testing.T) {
 	r := newUnstartedRig()
 	_, err := r.Store.PlaceCall("600", domain.None[domain.UUID]())
 	assertErr(t, err, "place call")
-	assertErr(t, r.Store.SaveAccount(storedAcc(1, "u"), domain.None[string]()), "save")
+	assertErr(t, r.Store.SaveAccount(storedAcc(1, "u"), domain.NoSecret()), "save")
 	m := NewHistoryModel()
 	m.Reload(r.Store)
 	assertTrue(t, m.Loaded(), "loaded")
@@ -170,11 +171,11 @@ func TestIntentsWithoutRunningEngineFailCleanly(t *testing.T) {
 func TestPinDefectBEditKeepsNewSettingsLiveWhenTheDatabaseWriteFails(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
-	assertNoErr(t, r.Store.SaveAccount(s, domain.None[string]()), "save")
+	assertNoErr(t, r.Store.SaveAccount(s, domain.NoSecret()), "save")
 	edited := r.Store.State().Profiles[0].Settings
 	edited.DisplayName = domain.Some("Work")
 	r.Engine.FailOp("saveAccount", engineErr(8, "disk I/O error"))
-	assertErr(t, r.Store.SaveAccount(edited, domain.None[string]()), "edit")
+	assertErr(t, r.Store.SaveAccount(edited, domain.NoSecret()), "edit")
 	assertEq(t, r.Store.State().Profiles[0].Settings.DisplayName, domain.Some("Work"), "state has the new settings")
 	cfgs := r.Engine.AddedConfigs()
 	assertEq(t, cfgs[len(cfgs)-1].DisplayName, domain.Some("Work"), "the engine account has the new settings")
@@ -192,20 +193,20 @@ func TestPinRestoreOldRunsForAProfileThatWasNotInTheEngine(t *testing.T) {
 	r.Store.Start()
 	assertTrue(t, r.Store.State().Profiles[0].PasswordRequired, "password required")
 	r.Engine.FailNext("addAccount", domain.EngineErrorFromStatus(1, "rejected"), 1)
-	assertErr(t, r.Store.SaveAccount(s, domain.Some("new")), "edit")
+	assertErr(t, r.Store.SaveAccount(s, domain.SomeSecret("new")), "edit")
 	p := r.Store.State().Profiles[0]
 	assertTrue(t, p.EngineID.IsSome(), "the old account was added to the engine")
 	assertTrue(t, !p.PasswordRequired, "and the password-required flag is gone")
 	pws := r.Engine.Passwords()
-	assertEq(t, pws[len(pws)-1], domain.None[string](), "without a password")
+	assertSecretOpt(t, pws[len(pws)-1], domain.NoSecret(), "without a password")
 }
 
-// A LoadedAccount (and an AccountLoad holding one) never prints its password.
+// A store.LoadedAccount (and an store.AccountLoad holding one) never prints its password.
 func TestLoadedAccountNeverPrintsItsPassword(t *testing.T) {
-	a := LoadedAccount{Settings: storedAcc(1, "u"), Password: domain.Some("hunter2-secret")}
-	load := AccountLoad{Accounts: []LoadedAccount{a}}
+	a := store.LoadedAccount{Settings: storedAcc(1, "u"), Password: domain.SomeSecret("hunter2-secret")}
+	load := store.AccountLoad{Accounts: []store.LoadedAccount{a}}
 	for _, f := range []string{"%v", "%+v", "%#v"} {
-		for _, v := range []any{a, load, &load, []LoadedAccount{a}} {
+		for _, v := range []any{a, load, &load, []store.LoadedAccount{a}} {
 			if strings.Contains(fmt.Sprintf(f, v), "hunter2-secret") {
 				t.Fatalf("password printed with %s", f)
 			}

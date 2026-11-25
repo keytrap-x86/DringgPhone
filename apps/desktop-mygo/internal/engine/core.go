@@ -71,7 +71,7 @@ func (c *CoreEngine) SetAvailability(a domain.Availability) error {
 
 // AddAccount adds a live account (dg_account_add). The password goes from the argument to the C call and is
 // never retained or printed.
-func (c *CoreEngine) AddAccount(config domain.AccountConfiguration, password domain.Option[string]) (domain.AccountID, error) {
+func (c *CoreEngine) AddAccount(config domain.AccountConfiguration, password domain.Option[domain.Secret]) (domain.AccountID, error) {
 	c.assertOffUI()
 	id, err := c.eng.AccountAdd(accountConfig(config, password))
 	if err != nil {

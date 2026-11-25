@@ -223,21 +223,21 @@ func TestResponseStartedBeforeAnAccountEditCannotReplaceInvalidatedState(t *test
 // Rust: lib.rs::proof_canonicalizes_host_only_and_preserves_password_bytes
 func TestProofCanonicalizesHostOnlyAndPreservesPasswordBytes(t *testing.T) {
 	a := domain.NewStoredAccount(uid(1), "Alice", "SIP.Example.com.:5060")
-	first, err := AccountProof(a, "sëcret")
+	first, err := AccountProof(a, domain.NewSecret("sëcret"))
 	if err != nil || first != "4b717a03faac0a89b3d5a4a828af8082818949ce08e0f0a9aa24ef36a798126d" {
 		t.Fatalf("first = %q, %v", first, err)
 	}
 	a.Domain = "sip.example.com:5061"
 	a.Transport = domain.StoredTLS
 	a.AuthUsername = domain.Some("Alice")
-	if got, _ := AccountProof(a, "sëcret"); got != first {
+	if got, _ := AccountProof(a, domain.NewSecret("sëcret")); got != first {
 		t.Fatalf("auth username equal to the username and a different port must not change the proof: %q", got)
 	}
-	if got, _ := AccountProof(a, "Sëcret"); got == first {
+	if got, _ := AccountProof(a, domain.NewSecret("Sëcret")); got == first {
 		t.Fatal("the password is case sensitive")
 	}
 	a.Username = "alice"
-	if got, _ := AccountProof(a, "sëcret"); got == first {
+	if got, _ := AccountProof(a, domain.NewSecret("sëcret")); got == first {
 		t.Fatal("the username is case sensitive")
 	}
 }
@@ -245,16 +245,16 @@ func TestProofCanonicalizesHostOnlyAndPreservesPasswordBytes(t *testing.T) {
 // Rust: lib.rs::proof_canonicalizes_ipv6_and_idna_transitional_names
 func TestProofCanonicalizesIpv6AndIdnaTransitionalNames(t *testing.T) {
 	a := domain.NewStoredAccount(uid(1), "Alice", "[2001:0DB8:0:0:0:0:0:1]:5061")
-	if got, err := AccountProof(a, "sëcret"); err != nil || got != "f01ab41f3e00d29663b3b8e4ccad14e6f04ad29aedeb363acbbf52cd5d54b63d" {
+	if got, err := AccountProof(a, domain.NewSecret("sëcret")); err != nil || got != "f01ab41f3e00d29663b3b8e4ccad14e6f04ad29aedeb363acbbf52cd5d54b63d" {
 		t.Fatalf("ipv6 proof = %q, %v", got, err)
 	}
 	a.Domain = "faß.example"
-	unicode, err := AccountProof(a, "sëcret")
+	unicode, err := AccountProof(a, domain.NewSecret("sëcret"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.Domain = "fass.example"
-	if got, _ := AccountProof(a, "sëcret"); got != unicode {
+	if got, _ := AccountProof(a, domain.NewSecret("sëcret")); got != unicode {
 		t.Fatal("ß must canonicalise to ss")
 	}
 }
@@ -263,12 +263,12 @@ func TestProofCanonicalizesIpv6AndIdnaTransitionalNames(t *testing.T) {
 func TestDelimitersAndUtf8AreUnambiguous(t *testing.T) {
 	a := domain.NewStoredAccount(uid(1), "a:b", "sip.example.com")
 	b := domain.NewStoredAccount(uid(2), "a", "sip.example.com")
-	pa, _ := AccountProof(a, "c")
-	pb, _ := AccountProof(b, "b:c")
+	pa, _ := AccountProof(a, domain.NewSecret("c"))
+	pb, _ := AccountProof(b, domain.NewSecret("b:c"))
 	if pa == pb {
 		t.Fatal("length prefixes must disambiguate")
 	}
-	if _, err := AccountProof(domain.NewStoredAccount(uid(1), "a", "example.com/path"), "p"); err == nil {
+	if _, err := AccountProof(domain.NewStoredAccount(uid(1), "a", "example.com/path"), domain.NewSecret("p")); err == nil {
 		t.Fatal("a path in the domain must be refused")
 	}
 }

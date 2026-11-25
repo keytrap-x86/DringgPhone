@@ -159,7 +159,7 @@ func resolveRoute(remote remoteRoute, link Link, proof string, previous []Route)
 // InstallValidator is install_validator (RT-068): the engine registers an account directly, not through its hosted
 // route, unless the route's proof still matches the account's current configuration and password.
 func InstallValidator(g *engine.GatewayEngine) {
-	g.SetRouteValidator(func(config domain.AccountConfiguration, password domain.Option[string], proof string) bool {
+	g.SetRouteValidator(func(config domain.AccountConfiguration, password domain.Option[domain.Secret], proof string) bool {
 		settings := domain.NewStoredAccount(config.UUID.UnwrapOr(domain.UUID{}), config.Username, config.Domain)
 		settings.AuthUsername = config.AuthUsername
 		p, ok := password.Get()
@@ -240,11 +240,11 @@ func routeMapEqual(a, b map[domain.UUID]domain.Option[engine.GatewayRoute]) bool
 	return true
 }
 
-func savedPassword(secrets platform.SecretStore, id domain.UUID) (string, error) {
+func savedPassword(secrets platform.SecretStore, id domain.UUID) (domain.Secret, error) {
 	pw, err := secrets.Password(id)
 	p, ok := pw.Get()
 	if err != nil || !ok {
-		return "", Error("Saved SIP password unavailable")
+		return domain.Secret{}, Error("Saved SIP password unavailable")
 	}
 	return p, nil
 }

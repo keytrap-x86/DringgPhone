@@ -29,5 +29,7 @@
 // Concurrency. Every type of this package is a plain value without hidden shared state, safe to copy and to read
 // from several goroutines as long as nobody mutates a shared copy.
 //
-// Secrets. No type of this package can hold a password (account configurations carry none by design).
+// Secrets. Account configurations carry no password by design; a password travels as a [Secret], an opaque holder
+// that prints, encodes and logs as a placeholder, optionally wrapped in an Option (see SomeSecret, NoSecret,
+// SecretOptionEqual). Only [Secret.Reveal] reads the text.
 package domain

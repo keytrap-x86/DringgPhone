@@ -10,6 +10,7 @@ import (
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/platform"
 	"dringgphone/desktop/internal/core/state"
+	"dringgphone/desktop/internal/core/store"
 )
 
 // Subscriber is called after every change with the previous and the new state (notifications, tray, badge,
@@ -45,8 +46,8 @@ type StoreConfig struct {
 // Meta is the session facts that are not part of the AppState (the views read them through accessors).
 type Meta struct {
 	Persistence        domain.PersistenceStatus
-	AccountStorageMode AccountStorageMode
-	StorageIssues      []AccountStorageIssue
+	AccountStorageMode store.AccountStorageMode
+	StorageIssues      []store.AccountStorageIssue
 	TLS                domain.TlsStatus
 }
 
@@ -106,7 +107,7 @@ func NewStore(cfg StoreConfig) *Store {
 		st:  state.NewAppState(),
 		meta: Meta{
 			Persistence:        domain.PersistenceUnknown(),
-			AccountStorageMode: StorageSessionOnly,
+			AccountStorageMode: store.StorageSessionOnly,
 			TLS:                domain.TLSUnknown(),
 		},
 		answering:  map[domain.CallID]struct{}{},
@@ -276,11 +277,16 @@ func (s *Store) Start() {
 	if !first {
 		return
 	}
+	// Deliberate deviation from Rust (which holds the meta lock across both engine calls): read both first and take the
+	// lock only to assign, so no engine call ever runs under metaMu (no lock-order hazard with an engine that calls
+	// back). The result is the same.
+	tls := s.cfg.Engine.TLSStatus()
+	persistence := s.cfg.Engine.PersistenceStatus()
 	func() {
 		s.metaMu.Lock()
 		defer s.metaMu.Unlock()
-		s.meta.TLS = s.cfg.Engine.TLSStatus()
-		s.meta.Persistence = s.cfg.Engine.PersistenceStatus()
+		s.meta.TLS = tls
+		s.meta.Persistence = persistence
 	}()
 	s.restoreAccounts()
 }
@@ -310,7 +316,8 @@ func asEngineError(err error) domain.EngineError {
 	if errors.As(err, &ee) {
 		return ee
 	}
-	return domain.NewEngineError(domain.ErrOther, err.Error())
+	// Go-only fallback (Rust's error type is closed): no raw text; the generic localised message shows.
+	return domain.NewEngineError(domain.ErrOther, "")
 }
 
 // performResult runs an engine call and returns its error in presentable form (no global error). No store lock is

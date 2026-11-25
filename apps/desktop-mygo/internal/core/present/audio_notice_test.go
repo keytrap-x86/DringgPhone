@@ -70,7 +70,7 @@ func TestAudioNoticeUnknownAndNoneAudioStatesAreIgnoredAndReasonIsUntrusted(t *t
 	s := foldEvents(ringingOutEv(), audioEv(domain.AudioOpening, ""))
 	isTrue(t, state.Reduce(s, audioEv(domain.AudioNotAnAudioState, ""), t0).Equal(s))
 	isTrue(t, state.Reduce(s, audioEv(domain.AudioStateFromRaw(42), ""), t0).Equal(s))
-	hostile := foldEvents(ringingOutEv(), audioEv(domain.AudioFailed, "bad‮\x07\nreason"))
+	hostile := foldEvents(ringingOutEv(), audioEv(domain.AudioFailed, "bad\u202E\x07\nreason"))
 	eq(t, MakeAudioNotice(en, hostile).Unwrap().Text, "Audio could not be started: bad reason")
 	empty := foldEvents(ringingOutEv(), audioEv(domain.AudioFailed, ""))
 	eq(t, MakeAudioNotice(en, empty).Unwrap().Text, "Audio could not be started")

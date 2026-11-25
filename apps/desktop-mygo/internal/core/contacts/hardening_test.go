@@ -61,19 +61,19 @@ func TestRustToLowerPinnedCodePoints(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"İ", "i̇"}, // İ -> i + combining dot above
 		{"İİ", "i̇i̇"},
-		{"ΑΣ", "ας"},     // final sigma
-		{"ΑΣ.", "ας."},   // followed by case-ignorable punctuation only
-		{"ΑΣΑ", "ασα"},   // medial
-		{"Σ", "σ"},       // alone: not preceded by a cased letter
-		{"ΑΣ Β", "ας β"}, // word boundary
-		{"A­Σ", "a­ς"},   // soft hyphen is case-ignorable
-		{"ΑΣ́", "ας́"},   // combining accent after
-		{"ẞ", "ß"},       // capital sharp s
-		{"Ⅰ", "ⅰ"},       // Roman numeral one
-		{"ϴ", "θ"},       // capital theta symbol
-		{"ǅ", "ǆ"},       // titlecase digraph
-		{"Ᲊ", "ᲊ"},       // Cyrillic tje, Unicode 16
-		{"Ა", "ა"},       // Georgian Mtavruli
+		{"ΑΣ", "ας"},             // final sigma
+		{"ΑΣ.", "ας."},           // followed by case-ignorable punctuation only
+		{"ΑΣΑ", "ασα"},           // medial
+		{"Σ", "σ"},               // alone: not preceded by a cased letter
+		{"ΑΣ Β", "ας β"},         // word boundary
+		{"A\u00ADΣ", "a\u00ADς"}, // soft hyphen is case-ignorable
+		{"ΑΣ́", "ας́"},           // combining accent after
+		{"ẞ", "ß"},               // capital sharp s
+		{"Ⅰ", "ⅰ"},               // Roman numeral one
+		{"ϴ", "θ"},               // capital theta symbol
+		{"ǅ", "ǆ"},               // titlecase digraph
+		{"Ᲊ", "ᲊ"},               // Cyrillic tje, Unicode 16
+		{"Ა", "ა"},               // Georgian Mtavruli
 	}
 	for _, c := range cases {
 		if got := rustToLower(c.in); got != c.want {

@@ -111,7 +111,7 @@ func TestMissingOrHostileIdsNeverFallBackToProduction(t *testing.T) {
 		t.Error("too long")
 	}
 	// Non-ASCII is replaced, never passed through.
-	for _, r := range NewAppIdentity(domain.Some("org.dringg.‮x")).AppID() {
+	for _, r := range NewAppIdentity(domain.Some("org.dringg.\u202Ex")).AppID() {
 		if r >= 0x80 {
 			t.Error("non-ASCII passed through")
 		}
@@ -133,13 +133,13 @@ func TestRoundTripAndErrorsAreSurfaced(t *testing.T) {
 	if got, err := s.Password(a); err != nil || got.IsSome() {
 		t.Fatalf("empty: %v %v", got, err)
 	}
-	if err := s.SetPassword("first", a); err != nil {
+	if err := s.SetPassword(domain.NewSecret("first"), a); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetPassword("second", a); err != nil {
+	if err := s.SetPassword(domain.NewSecret("second"), a); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.Password(a); got != domain.Some("second") {
+	if got, _ := s.Password(a); !domain.SecretOptionEqual(got, domain.SomeSecret("second")) {
 		t.Errorf("got %v", got)
 	}
 	if err := s.DeletePassword(a); err != nil {
@@ -178,14 +178,14 @@ func TestSecretStoreErrorTextAndFailureScopes(t *testing.T) {
 	u := domain.UUIDFromUint64(2)
 	s.SetFailingOp("write", "disk")
 	var se SecretStoreError
-	if err := s.SetPassword("x", u); !errors.As(err, &se) || se.Status != domain.Some(int64(-1)) || se.Message != "disk" {
+	if err := s.SetPassword(domain.NewSecret("x"), u); !errors.As(err, &se) || se.Status != domain.Some(int64(-1)) || se.Message != "disk" {
 		t.Errorf("write failure: %v", err)
 	}
 	if _, err := s.Password(u); err != nil {
 		t.Error("only writes fail")
 	}
 	s.ClearFailingOp()
-	if err := s.SetPassword("x", u); err != nil || !s.Contains(u) || s.Count() != 1 {
+	if err := s.SetPassword(domain.NewSecret("x"), u); err != nil || !s.Contains(u) || s.Count() != 1 {
 		t.Error("after clear")
 	}
 	s.SetFailure(domain.Some(SecretStoreError{Operation: "delete", Message: "all"}))
@@ -196,7 +196,7 @@ func TestSecretStoreErrorTextAndFailureScopes(t *testing.T) {
 	if _, err := s.Password(u); err != nil {
 		t.Error("cleared")
 	}
-	_ = s.SetPassword("hunter2", u)
+	_ = s.SetPassword(domain.NewSecret("hunter2"), u)
 	if got := fmt.Sprintf("%v %+v %#v %s", s, s, s, s); strings.Contains(got, "hunter2") {
 		t.Errorf("store prints its items: %s", got)
 	}

@@ -124,51 +124,51 @@ func CallPresentation(loc i18n.Localizer, i CallPresentationInput) StatePresenta
 	sp := NewStatePresentation
 	switch i.State {
 	case domain.CallIdle:
-		return sp(ColorStateEnded, StaticIcon(IconPhone), loc.T(i18n.CallIdle), noDetail())
+		return sp(colorStateEnded(), StaticIcon(IconPhone), loc.T(i18n.CallIdle), noDetail())
 	case domain.CallDialing:
-		return sp(ColorStateWarn, SpinnerIcon(), loc.T(i18n.CallCalling), noDetail())
+		return sp(colorStateWarn(), SpinnerIcon(), loc.T(i18n.CallCalling), noDetail())
 	case domain.CallRinging:
-		return sp(ColorStateWarn, RingingIcon(IconPhoneFilled), loc.T(i18n.CallRinging), noDetail())
+		return sp(colorStateWarn(), RingingIcon(IconPhoneFilled), loc.T(i18n.CallRinging), noDetail())
 	case domain.CallIncoming:
-		return sp(ColorStateIncoming, RingingIcon(IconPhoneIncoming), loc.T(i18n.IncomingCall), noDetail())
+		return sp(colorStateIncoming(), RingingIcon(IconPhoneIncoming), loc.T(i18n.IncomingCall), noDetail())
 	case domain.CallConnecting:
-		return sp(ColorStateWarn, SpinnerIcon(), loc.T(i18n.CallConnecting), noDetail())
+		return sp(colorStateWarn(), SpinnerIcon(), loc.T(i18n.CallConnecting), noDetail())
 	case domain.CallActive:
 		switch {
 		case i.Media == domain.MediaLocalHold:
-			return sp(ColorStateWarn, StaticIcon(IconPause), loc.T(i18n.CallOnHold), noDetail())
+			return sp(colorStateWarn(), StaticIcon(IconPause), loc.T(i18n.CallOnHold), noDetail())
 		case i.Media == domain.MediaRemoteHold:
-			return sp(ColorStateWarn, StaticIcon(IconPause), loc.T(i18n.CallHeldByRemote), noDetail())
+			return sp(colorStateWarn(), StaticIcon(IconPause), loc.T(i18n.CallHeldByRemote), noDetail())
 		case i.Media == domain.MediaError:
 			r := Sanitize(i.Reason, 120)
 			d := noDetail()
 			if r != "" {
 				d = domain.Some(r)
 			}
-			return sp(ColorStateError, StaticIcon(IconWarningFilled), loc.T(i18n.CallNoAudio), d)
+			return sp(colorStateError(), StaticIcon(IconWarningFilled), loc.T(i18n.CallNoAudio), d)
 		case i.Muted:
-			return sp(ColorStateWarn, StaticIcon(IconMicOff), loc.T(i18n.CallMuted), noDetail())
+			return sp(colorStateWarn(), StaticIcon(IconMicOff), loc.T(i18n.CallMuted), noDetail())
 		default:
-			return sp(ColorStateOK, StaticIcon(IconPhoneFilled), loc.T(i18n.CallConnected), noDetail())
+			return sp(colorStateOK(), StaticIcon(IconPhoneFilled), loc.T(i18n.CallConnected), noDetail())
 		}
 	case domain.CallEnded:
 		if i.Transferred {
-			return sp(ColorStateEnded, StaticIcon(IconPhoneForwarded), loc.T(i18n.CallTransferred), noDetail())
+			return sp(colorStateEnded(), StaticIcon(IconPhoneForwarded), loc.T(i18n.CallTransferred), noDetail())
 		}
 		if !i.WasConnected && i.Direction == domain.DirectionIncoming {
-			return sp(ColorStateError, StaticIcon(IconPhoneIncoming), loc.T(i18n.MissedCall), noDetail())
+			return sp(colorStateError(), StaticIcon(IconPhoneIncoming), loc.T(i18n.MissedCall), noDetail())
 		}
 		if IsConnectionLost(i.SipStatus, i.Reason) {
-			return sp(ColorStateError, StaticIcon(IconWifiWarning), loc.T(i18n.CallEndedConnectionLost), noDetail())
+			return sp(colorStateError(), StaticIcon(IconWifiWarning), loc.T(i18n.CallEndedConnectionLost), noDetail())
 		}
 		switch {
 		case i.SipStatus == 486:
-			return sp(ColorStateEnded, StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallBusy), noDetail())
+			return sp(colorStateEnded(), StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallBusy), noDetail())
 		case i.SipStatus == 600 || i.SipStatus == 603:
-			return sp(ColorStateEnded, StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallDeclined), noDetail())
+			return sp(colorStateEnded(), StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallDeclined), noDetail())
 		case i.SipStatus == 487:
 			// request terminated: the caller cancelled, a normal end
-			return sp(ColorStateEnded, StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallEnded), noDetail())
+			return sp(colorStateEnded(), StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallEnded), noDetail())
 		case i.SipStatus >= 400:
 			reason := Sanitize(i.Reason, 80) // remote text: untrusted
 			var text string
@@ -177,11 +177,11 @@ func CallPresentation(loc i18n.Localizer, i CallPresentationInput) StatePresenta
 			} else {
 				text = loc.Tr(i18n.CallFailedStatusReason, i18n.A("status", i.SipStatus), i18n.A("reason", reason))
 			}
-			return sp(ColorStateError, StaticIcon(IconWarningFilled), text, noDetail())
+			return sp(colorStateError(), StaticIcon(IconWarningFilled), text, noDetail())
 		default:
-			return sp(ColorStateEnded, StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallEnded), noDetail())
+			return sp(colorStateEnded(), StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallEnded), noDetail())
 		}
 	}
 	// Rust CallState::Unknown(_)
-	return sp(ColorStateEnded, StaticIcon(IconQuestionCircle), loc.T(i18n.Unknown), noDetail())
+	return sp(colorStateEnded(), StaticIcon(IconQuestionCircle), loc.T(i18n.Unknown), noDetail())
 }

@@ -13,7 +13,7 @@ import (
 // color of the text, at the element's font size, with stroke width 2 of the
 // 24-unit box, as the Svelte icons do by default. Show one with
 // ui.Icon(c, kit.IconCopy); the Svelte per-use stroke overrides (1.25, 1.65,
-// 2.5 in wails-final:apps/desktop-native/docs/ui-spec.md section 6) come from StrokeIcon.
+// 2.5 in the source design spec, section 6) come from StrokeIcon.
 //
 // The names are the Lucide components the Svelte app imports; the Lucide file
 // name is given in lucideIcon calls (CircleHelp and Trash2 were renamed in

@@ -8,11 +8,6 @@ import (
 	"dringgphone/desktop/internal/prefs"
 )
 
-// StorageKey is the key under which the Manager reads and writes its preference
-// in the prefs.KV it is given. Where and how DringgPhone persists preferences is
-// defined elsewhere; the app passes a KV that maps this key onto it.
-const StorageKey = "dringg.theme.v1"
-
 // Preference is the user's choice. Anything unknown reads as System.
 type Preference string
 
@@ -22,7 +17,8 @@ const (
 	Dark   Preference = "dark"
 )
 
-// Parse maps a stored value to a Preference (theme.ts:7-9, 38-39).
+// Parse maps a stored value to a Preference: "light" and "dark" are themselves,
+// anything else is System.
 func Parse(v string) Preference {
 	switch Preference(v) {
 	case Light, Dark:
@@ -32,14 +28,14 @@ func Parse(v string) Preference {
 }
 
 // Manager owns the preference of the whole app: every window shares one, so a
-// change shows in all of them (the Wails app synced windows through a storage
-// event).
+// change shows in all of them.
 //
 // Concurrency: all methods are safe from any goroutine. Subscribers run on the
 // goroutine that called Set, outside the lock; they must hand work to windows
 // with Window.Update / Invalidate.
 type Manager struct {
 	store     prefs.KV
+	key       string
 	setSource func(string)
 
 	mu   sync.Mutex
@@ -49,6 +45,14 @@ type Manager struct {
 }
 
 // NewManager loads the stored preference (System when absent or invalid).
+//
+// key is the key the preference is read from and written to in store. The
+// caller owns it: the app builds it from its identity (platform.AppIdentity.
+// PrefKey("appearance"), the key and the three values system, light and dark
+// of the existing DringgPhone preferences), so a development build never shares
+// a key with another build. An empty key, or a nil store, means nothing is read
+// or written: the choice then lives in memory only.
+//
 // setSource tells MyGo which appearance the app uses, so native chrome (title
 // bar buttons, dialogs, window background) follows; pass
 //
@@ -56,10 +60,10 @@ type Manager struct {
 //
 // in main, and nil in tests. The theme of the frame never needs it: Apply
 // resolves the preference itself.
-func NewManager(store prefs.KV, setSource func(string)) *Manager {
-	m := &Manager{store: store, setSource: setSource, subs: map[int]func(Preference){}}
-	if store != nil {
-		if v, ok := store.Get(StorageKey); ok {
+func NewManager(store prefs.KV, key string, setSource func(string)) *Manager {
+	m := &Manager{store: store, key: key, setSource: setSource, subs: map[int]func(Preference){}}
+	if store != nil && key != "" {
+		if v, ok := store.Get(key); ok {
 			m.pref = Parse(v)
 		}
 	}
@@ -88,12 +92,12 @@ func (m *Manager) Preference() Preference {
 
 // Set stores p, applies it and notifies subscribers. The preference is
 // applied even when writing the file fails; the error is returned for the UI
-// (theme.ts writes first, then applies).
+// (the store is written first, then the preference is applied).
 func (m *Manager) Set(p Preference) error {
 	p = Parse(string(p))
 	var err error
-	if m.store != nil {
-		err = m.store.Set(StorageKey, string(p))
+	if m.store != nil && m.key != "" {
+		err = m.store.Set(m.key, string(p))
 	}
 	m.mu.Lock()
 	m.pref = p
@@ -110,8 +114,11 @@ func (m *Manager) Set(p Preference) error {
 }
 
 // Subscribe calls fn after every Set. The returned function unsubscribes and
-// is idempotent.
+// is idempotent. A nil fn is ignored (the returned function does nothing).
 func (m *Manager) Subscribe(fn func(Preference)) (off func()) {
+	if fn == nil {
+		return func() {}
+	}
 	m.mu.Lock()
 	id := m.next
 	m.next++
@@ -122,7 +129,7 @@ func (m *Manager) Subscribe(fn func(Preference)) (off func()) {
 }
 
 // ResolveDark returns whether the app draws dark, given what the system
-// reports (theme.ts:73: system resolves through the system appearance).
+// reports (system resolves through the system appearance).
 func (m *Manager) ResolveDark(systemDark bool) bool {
 	switch m.Preference() {
 	case Dark:

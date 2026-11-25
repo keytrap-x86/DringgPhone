@@ -11,8 +11,7 @@ import (
 var ErrExternalURL = errors.New("unsupported link")
 
 // ExternalURL validates a link before it is handed to the system browser
-// (account sign-in verification URL, announcements, the download page;
-// desktop.md section 8). Only absolute https links are allowed, and plain
+// (announcements, the download page, help links). Only absolute https links are allowed, and plain
 // http only for a loopback host (development servers). Anything else (file:,
 // custom schemes, relative or credential-bearing links) is refused, so a
 // server answer can never launch another program.

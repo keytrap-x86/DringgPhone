@@ -51,8 +51,8 @@ const (
 )
 
 // Rule draws a 1 DIP border in the --border color on one edge of e, solid or
-// dashed, as border-top / border-bottom do in the spec (dashed: HostSessions,
-// log entries, UpdateSettings; solid: library rows, blocked computers). Call it
+// dashed, as border-top / border-bottom do in the spec (dashed: log entries and
+// sections; solid: list rows). Call it
 // before adding padding that must sit inside the border.
 func Rule(e ui.Element, env theme.Env, side RuleSide, dashed bool) ui.Element {
 	w := tokens.BorderWidth

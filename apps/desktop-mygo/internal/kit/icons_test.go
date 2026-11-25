@@ -10,7 +10,7 @@ import (
 	"dringgphone/desktop/internal/tokens"
 )
 
-// Every icon the apps use (wails-final:apps/desktop-native/docs/ui-spec.md section 6), by Lucide file name.
+// Every icon the app uses (the source design spec, section 6), by Lucide file name.
 var specIcons = []string{
 	"arrow-right", "arrow-up-right", "chevron-down", "chevron-left", "chevron-right", "chevron-up",
 	"circle-alert", "circle-check", "circle-question-mark", "clock-3", "copy", "download", "expand",

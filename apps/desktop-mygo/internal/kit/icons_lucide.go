@@ -1,9 +1,9 @@
 package kit
 
 // Lucide icon shapes (ISC): the node lists of @lucide/svelte 1.47.0, one per icon the
-// Dringg apps use (wails-final:apps/desktop-native/docs/ui-spec.md section 6). Each value is the children of a 24-unit
+// app uses (the source design spec, section 6). Each value is the children of a 24-unit
 // <svg>; lucideIcon (icons.go) adds the root element. Keys are the Lucide names.
-// Source: wails-final:apps/desktop/node_modules/@lucide/svelte/dist/icons/<name>.svelte (iconData).
+// Source: the iconData of @lucide/svelte 1.47.0. The licence is design/lucide-LICENSE.txt.
 var lucideShapes = map[string]string{
 	// ArrowRight
 	"arrow-right": `<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>`,

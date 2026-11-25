@@ -1,10 +1,8 @@
 package tokens
 
-// High contrast (A-51). The original answers the system setting with CSS
-// forced-colors rules (home.css:112, app.css:23, WindowControls.svelte:65,
-// SlidingTabIndicator.svelte:77, HomeTitlebar.svelte:117): borders and
-// scrollbar thumbs take the text color, accents take the system highlight and
-// the title bar texture is hidden. MyGo reports the setting as
+// High contrast (A-51). The web design answers the system setting with CSS
+// forced-colors rules: borders and scrollbar thumbs take the text color,
+// accents take the system highlight and the title bar texture is hidden. MyGo reports the setting as
 // ui.Preferences.HighContrast but has no system color keywords, so the
 // native app derives a palette from the brand one: the same hues, with every
 // border, secondary text and scrollbar thumb at full text contrast.

@@ -71,9 +71,12 @@ func (g *gallery) view(c *ui.Context) {
 			})
 		}).Width(min(width-40, 420)).Bounds()
 
-		// Tabs.
-		Tabs(c, TabsProps{Key: "tabs", AccessLabel: "Sections", Selected: &g.tab, Width: min(width-40, 420), Tabs: []Tab{
-			{Label: "Keypad"}, {Label: "Recents"}, {Label: "Contacts"}}})
+		// Tabs: wrapped in a column of the card's width, so the strip and its rule span it.
+		ui.Column(c).Width(min(width-40, 420)).Children(func() {
+			res := Tabs(c, TabsProps{Key: "tabs", AccessLabel: "Sections", Selected: &g.tab, Gutter: tokens.TabsPaddingX, Tabs: []Tab{
+				{Label: "Keypad"}, {Label: "Recents"}, {Label: "Contacts"}}})
+			g.bounds["tabs"] = res.Rect
+		})
 
 		// List rows.
 		ui.Column(c).Width(min(width-40, 420)).Children(func() {
@@ -84,7 +87,9 @@ func (g *gallery) view(c *ui.Context) {
 			}{{"Alice", "sip:alice@example.org", PresenceOnline, "Online"}, {"Bob", "sip:bob@example.org", PresenceOffline, "Offline"}} {
 				g.bounds[fmt.Sprintf("row-%d", i)] = ListRow(c, ListRowProps{Icon: IconUserRound, Name: r.name, Meta: r.meta,
 					Presence: r.p, PresenceLabel: r.label, Divider: i > 0, Width: min(width-40, 420), Key: r.name,
-					Actions: func() { Button(c, ButtonProps{Key: "call-" + r.name, Label: "Call", Variant: VariantOutline, Size: SizeSm}) }}).Bounds()
+					Actions: func() {
+						Button(c, ButtonProps{Key: "call-" + r.name, Label: "Call", Variant: VariantOutline, Size: SizeSm})
+					}}).Bounds()
 			}
 		})
 	})
@@ -116,6 +121,10 @@ func TestGallerySnapshots(t *testing.T) {
 					if r.X < 0 || r.X+r.W > float32(w)+0.5 {
 						t.Errorf("%s overflows the %d wide window: %+v", name, w, r)
 					}
+				}
+				// The tab strip spans the card's width (the list is inside the strip's padding).
+				if tabs, card := g.bounds["tabs"], g.bounds["card"]; tabs.W < card.W-2*tokens.TabsPaddingX-2 {
+					t.Errorf("tab list %+v does not span the card %+v", tabs, card)
 				}
 				// Content fits the height too: the last row ends before the bottom edge.
 				if last := g.bounds["row-1"]; last.Y+last.H > galleryH-20 {

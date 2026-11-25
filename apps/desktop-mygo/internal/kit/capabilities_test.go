@@ -11,9 +11,8 @@ import (
 	"dringgphone/desktop/internal/tokens"
 )
 
-// Tests of the capabilities the home window asked of the kit: Bound,
-// Disclosure, Spinner and Button.Busy, BlockedRow.ActionDisabled,
-// ListRow.Meta2, the band label and disabled dismiss, TextArea.MaxLength,
+// Tests of the capabilities the first screens asked of the kit: Bound,
+// Disclosure, Spinner and Button.Busy, ListRow.Meta2, the band label and disabled dismiss, TextArea.MaxLength,
 // Dialog.ScrollbarGutter, the menu entries and StrokeIcon.
 
 func TestBoundAdoptsModelAndReportsEditsOnce(t *testing.T) {
@@ -97,25 +96,6 @@ func TestButtonBusyShowsSpinnerInPlaceOfTheIcon(t *testing.T) {
 	}
 	if only := widthOf(ButtonProps{Label: "Se connecter"}); widthOf(ButtonProps{Label: "Se connecter", Busy: true}) <= only {
 		t.Error("Busy adds the spinner to a button without icons")
-	}
-}
-
-func TestBlockedRowActionDisabled(t *testing.T) {
-	chosen := 0
-	tt := kittest.New(t, func(c *ui.Context) {
-		env := theme.Of(c)
-		ui.Column(c).Fill().Padding(16).Background(env.P.Surface).Children(func() {
-			BlockedRow(c, BlockedRowProps{Name: "Atelier", Sublabel: "Mon compte", ActionLabel: "Débloquer", ActionDisabled: true, OnAction: func() { chosen++ }})
-		})
-	}, kittest.Options{W: 400, H: 120})
-	a, ok := tt.Access("Débloquer")
-	if !ok || !a.Disabled {
-		t.Fatalf("button %+v ok=%v must be disabled", a, ok)
-	}
-	tt.Click("Débloquer")
-	tt.Frame()
-	if chosen != 0 {
-		t.Fatal("a disabled action must not run")
 	}
 }
 
@@ -294,12 +274,12 @@ func TestSpinnerTurnsExceptUnderReducedMotion(t *testing.T) {
 // The connect field keeps its focus while the first characters are typed (the
 // hand-drawn placeholder comes and goes without changing the field's identity)
 // and shows the 13 px placeholder only while empty.
-func TestConnectInputKeepsFocusWhileTyping(t *testing.T) {
+func TestCodeInputKeepsFocusWhileTyping(t *testing.T) {
 	text := ""
 	tt := kittest.New(t, func(c *ui.Context) {
 		env := theme.Of(c)
 		ui.Column(c).Fill().Padding(16).Background(env.P.Surface).Children(func() {
-			Input(c, InputProps{Value: &text, Variant: InputConnect, Placeholder: "ID ou adresse IP", AccessLabel: "Code", Key: "code"})
+			Input(c, InputProps{Value: &text, Variant: InputCode, Placeholder: "ID ou adresse IP", AccessLabel: "Code", Key: "code"})
 		})
 	}, kittest.Options{W: 400, H: 120})
 	if !tt.HasText("ID ou adresse IP") {

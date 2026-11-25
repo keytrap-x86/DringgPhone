@@ -1,7 +1,7 @@
 // Latest and Run are the generation-counted pattern every view uses to run slow
 // work off the UI thread and publish the result back: goroutine +
 // Window.Update + a generation counter that drops results of superseded or
-// cancelled work (copied from the sibling project's internal/async).
+// cancelled work.
 //
 // Ownership: a Latest belongs to one piece of view state (one list, one
 // check). Begin starts a new generation and cancels the previous one's

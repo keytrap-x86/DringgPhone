@@ -12,7 +12,7 @@ type TooltipProps struct {
 	// Text is the tip, already translated. Empty shows nothing.
 	Text string
 	// Rects, when set, receives the tip's rectangle while it shows, so that
-	// the viewer can cut it out of the native video surface. Each anchor gets
+	// a window with a native surface can cut it out of it. Each anchor gets
 	// an entry of its own ("tooltip#n", or RectKey when set) that goes when
 	// the tip hides and when the anchor leaves the view, so many tips can
 	// share one collector.
@@ -32,7 +32,7 @@ type TooltipProps struct {
 // accessible description, since assistive technology does not read tips.
 //
 // The look is the flat card of the app: muted surface, 1 DIP border,
-// 4 DIP radius, 12 px text, the small viewer shadow.
+// 4 DIP radius, 12 px text, the small overlay shadow.
 func Tooltip(c *ui.Context, anchor ui.Element, p TooltipProps) {
 	if p.Text == "" {
 		return
@@ -52,7 +52,7 @@ func Tooltip(c *ui.Context, anchor ui.Element, p TooltipProps) {
 	shown := false
 	tip := ui.TooltipBase(c, anchor, func(tip ui.Element) {
 		shown = true
-		sh := tokens.ShadowViewerSmall
+		sh := tokens.ShadowTooltip
 		tip.Padding(tokens.TooltipPaddingY, tokens.TooltipPaddingX).MaxWidth(tokens.TooltipMaxWidth).
 			Background(env.P.SurfaceMuted).Border(tokens.BorderWidth, env.P.Border).Radius(tokens.Radius).
 			Shadow(sh.X, sh.Y, sh.Blur, sh.Spread, sh.Resolve(env.P)).TextColor(env.P.Text)

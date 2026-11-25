@@ -6,10 +6,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"dringgphone/desktop/design"
 	"dringgphone/desktop/internal/kit/kittest"
 	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/tokens"
-	"dringgphone/desktop/design"
 )
 
 // markBox is the bounding box of the pixels near want inside r.
@@ -88,7 +88,7 @@ func TestCheckboxMarkIs14AndRadius4(t *testing.T) {
 	}
 }
 
-// B-33: the LAN switch: 40x24 box, 18 DIP thumb with 3 DIPs of margin, 16 DIPs
+// B-33: the switch: 40x24 box, 18 DIP thumb with 3 DIPs of margin, 16 DIPs
 // of travel, a 0.15 s slide, 50 % when disabled (TestToggleDisabledRejectsInput).
 func TestToggleThumbTravelAndDuration(t *testing.T) {
 	if tokens.SwitchThumb != 18 || tokens.SwitchTravel != 16 || tokens.SwitchDuration.Milliseconds() != 150 {

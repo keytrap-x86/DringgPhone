@@ -3,8 +3,7 @@
 // window" requests: second launch, dock click, tray) and ExternalURL (the one
 // gate a link passes before it is handed to the system browser).
 //
-// The rest of the source app's shell (launch modes of the host tray, close
-// policy, host-service state and incoming-request attention) is Dringg product
-// logic and was not copied; the integrated title bar lives in the source's
-// home window, not here (see docs/conventions.md).
+// Launch modes, the close policy and tray state are product logic that belongs
+// to the screens; the integrated title bar is not shared code either (see
+// docs/conventions.md).
 package shell

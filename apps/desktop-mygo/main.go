@@ -22,13 +22,21 @@ import (
 func main() { os.Exit(run()) }
 
 func run() int {
+	// First of all: before anything can persist, MyGo is told to keep its user data,
+	// cache and logs under this build's own folders (paths.go). Without it the
+	// default user-data folder would be the production folder of the native app.
+	if err := configureStorage(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	if err := tokens.RegisterFonts(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	// No persistence yet: the format and the location of the user preferences are
-	// defined elsewhere and wired in a later phase, so the choice lives in memory.
-	themes := theme.NewManager(&prefs.Memory{}, func(source string) { mygo.Theme.SetSource(mygo.ThemeSource(source)) })
+	// No persistence yet: the choice lives in memory until the preferences file of the
+	// existing app is wired in. The key and the values (system, light, dark) are the
+	// existing ones: <app id>.pref.appearance.
+	themes := theme.NewManager(&prefs.Memory{}, devIdentity().PrefKey("appearance"), func(source string) { mygo.Theme.SetSource(mygo.ThemeSource(source)) })
 	themes.Start() // before Run: the first window opens in the saved appearance
 	root := &placeholder{themes: themes}
 
@@ -39,7 +47,7 @@ func run() int {
 			Height:          360,
 			MinWidth:        320,
 			MinHeight:       280,
-			BackgroundColor: tokens.HomeWindowBackgroundCSS, // follows the appearance before the first paint
+			BackgroundColor: tokens.WindowBackgroundCSS, // follows the appearance before the first paint
 			Content:         ui.View(root.view),
 		})
 		off := themes.Subscribe(func(theme.Preference) { win.Update(func() {}) })

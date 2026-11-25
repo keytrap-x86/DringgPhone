@@ -155,7 +155,7 @@ func bandOpenButton(c *ui.Context, env theme.Env, p BandProps, look BandColors) 
 type UpdateBannerProps struct {
 	Title  string
 	Detail string
-	// AccessLabel names the banner as a section ("Mise à jour de Dringg");
+	// AccessLabel names the banner as a section ("Update available");
 	// it defaults to Title. Only the text block is a live status region.
 	AccessLabel string
 	// InstallLabel names the button; OnInstall runs on click. Busy disables it.
@@ -205,13 +205,4 @@ func UpdateBanner(c *ui.Context, p UpdateBannerProps) ui.Element {
 			Text(c, p.Error, tokens.FieldError).WidthPercent(100).Role(ui.RoleAlert).TextColor(env.P.Danger)
 		}
 	})
-}
-
-// UpdateSettingsSection is the block of the settings dialog that holds the
-// update controls: 24 DIPs above, 20 DIPs of padding under a dashed top rule.
-func UpdateSettingsSection(c *ui.Context, body func()) ui.Element {
-	env := theme.Of(c)
-	e := ui.Column(c).Margin(tokens.UpdateSettingsMarginTop, 0, 0, 0)
-	e = Rule(e, env, RuleTop, true)
-	return e.Padding(tokens.UpdateSettingsPaddingTop, 0, 0, 0).Children(body)
 }

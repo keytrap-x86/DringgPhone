@@ -8,6 +8,11 @@
 // exist in the ui-spec (shadows, spacing, z-layers, type scale, focus ring,
 // hard-coded colors), each with its section. fonts.go registers Geist.
 //
+// "ui-spec 4.2" and similar in the comments of this module name sections of the
+// design specification of the Dringg design system these values were taken from
+// (the source design spec). It is NOT docs/ui-spec.md, which is the DringgPhone
+// screen specification.
+//
 // Never hand-edit tokens_gen.go: run `go generate ./internal/tokens`.
 package tokens
 

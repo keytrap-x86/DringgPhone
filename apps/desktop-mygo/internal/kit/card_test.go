@@ -37,8 +37,6 @@ func TestCardBoxes(t *testing.T) {
 		{CardDefault, CardBox{PaddingY: 24, Gap: 24, Side: 24, Shadow: true}},
 		{CardSettings, CardBox{PaddingY: 21, Gap: 18, Side: 21}},
 		{CardFlush, CardBox{Side: 24, Clip: true}},
-		{CardControls, CardBox{PaddingY: 20, Side: 24, Shadow: true}},
-		{CardRates, CardBox{PaddingY: 24, Gap: 16, Side: 24, MarginTop: 18, Shadow: true}},
 	}
 	for _, c := range cases {
 		if got := CardBoxOf(c.v); got != c.want {

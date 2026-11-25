@@ -11,10 +11,10 @@ import (
 )
 
 // OverlayRects collects the on-screen rectangles of the overlays of one
-// window (dialogs, menus, tooltips) so that the viewer can cut holes in its
-// native video surface where UI must show above it (ui-spec 4.2 "data-viewer-
-// overlay", wails-final:apps/desktop-native/docs/video-path.md). A window owns one value and passes its
-// pointer to every overlay through the Rects field of the props.
+// window (dialogs, menus, tooltips) so that a window with a native surface
+// (video, a map) can cut holes in it where UI must show above it. A window
+// owns one value and passes its pointer to every overlay through the Rects
+// field of the props.
 //
 // Concurrency: UI thread only, as the rest of the window state.
 //
@@ -93,21 +93,22 @@ func (o *OverlayRects) Get(id string) (ui.Rect, bool) {
 type DialogVariant uint8
 
 const (
-	// DialogGeneric is .support-dialog: min(580, window - 32) wide. Help,
-	// deny and every plain home dialog use it.
+	// DialogGeneric is .support-dialog: min(580, window - 32) wide. It is the
+	// default for a plain dialog.
 	DialogGeneric DialogVariant = iota
 	// DialogSettings is .settings-dialog: clamp(580, 72 % of the window, 1120)
 	// wide and min(960, 84 % of the window) high, with an optional tab strip
 	// and a scrolling body.
 	DialogSettings
-	// DialogPassword is .connect-password-dialog: min(530, window - 32).
-	DialogPassword
+	// DialogNarrow is a narrower form dialog: min(530, window - 32), whose
+	// heading keeps 20 DIPs at the bottom in a compact window.
+	DialogNarrow
 	// DialogAnnouncement is .announcement-dialog: min(540, window - 32), at
 	// most window - 48 high.
 	DialogAnnouncement
-	// DialogLibrary is .library-dialog: min(440, window - 32), 26 padding,
+	// DialogSmall is a small dialog: min(440, window - 32), 26 padding,
 	// no heading band and no corner accent, close button in the corner.
-	DialogLibrary
+	DialogSmall
 )
 
 // DialogBox is the size a dialog takes in a window of a given size.
@@ -142,13 +143,13 @@ func DialogGeometry(v DialogVariant, w, h float32) DialogBox {
 	case DialogSettings:
 		b.Width = min(min(max(tokens.DialogSettingsWidthVW*w, tokens.DialogSettingsMinWidth), tokens.DialogSettingsMaxWidth), edge)
 		b.Height = min(tokens.DialogSettingsMaxHeight, tokens.DialogSettingsHeightVH*h, b.MaxHeight)
-	case DialogPassword:
-		b.Width = min(tokens.DialogPasswordWidth, edge)
+	case DialogNarrow:
+		b.Width = min(tokens.DialogNarrowWidth, edge)
 	case DialogAnnouncement:
 		b.Width = min(tokens.DialogAnnouncementWidth, edge)
 		b.MaxHeight = h - tokens.DialogAnnouncementMaxHeightGap
-	case DialogLibrary:
-		b.Width = min(tokens.DialogLibraryWidth, edge)
+	case DialogSmall:
+		b.Width = min(tokens.DialogSmallWidth, edge)
 	default:
 		b.Width = min(tokens.DialogWidth, edge)
 	}
@@ -181,7 +182,7 @@ type DialogProps struct {
 	// optional; the title also names the dialog for screen readers.
 	Title, Description string
 	// TitleStyle overrides the heading style (the home dialogs use
-	// tokens.DialogTitleHome, 24 / 550 in the brand ink; the support theme's
+	// tokens.DialogTitleLarge, 24 / 550 in the brand ink; the support theme's
 	// 21 / 650 is tokens.DialogTitle).
 	TitleStyle *tokens.TextStyle
 	// CloseLabel names the close button ("Fermer", "Annuler la connexion"...).
@@ -205,11 +206,10 @@ type DialogProps struct {
 	// dialog gives the strip the dialog gutter (25, 21 in a compact window).
 	Tabs *TabsProps
 	// FormBody makes the body a form: padding 0 25 18 (0 21 16 compact) in
-	// place of .dialog-body's 24 / 25, as the password, deny and help forms
-	// do (.password-connect-form).
+	// place of .dialog-body's 24 / 25.
 	FormBody bool
 	// Body builds the content inside the scrolling body, which has the
-	// paddings of .dialog-body. For DialogLibrary it is the whole content
+	// paddings of .dialog-body. For DialogSmall it is the whole content
 	// below the title.
 	Body func()
 	// ScrollbarGutter reserves that many DIPs at the right of the body, outside
@@ -294,9 +294,9 @@ func Dialog(c *ui.Context, p DialogProps) DialogResult {
 		backdrop.Transition(fadeIn)
 		panelRect, backRect = panel.Bounds(), backdrop.Bounds()
 
-		sh := tokens.ShadowDialogHome
-		if p.Variant == DialogLibrary {
-			sh = tokens.ShadowDialogLib
+		sh := tokens.ShadowDialogLarge
+		if p.Variant == DialogSmall {
+			sh = tokens.ShadowDialogSmall
 		}
 		panel.Width(box.Width).MaxHeight(box.MaxHeight).Background(env.P.SurfaceRaised).
 			Border(tokens.BorderWidth, env.P.Border).Radius(tokens.Radius).Clip().
@@ -308,8 +308,8 @@ func Dialog(c *ui.Context, p DialogProps) DialogResult {
 		if p.Description != "" {
 			panel.Description(p.Description)
 		}
-		if p.Variant == DialogLibrary {
-			closeClicked = libraryDialogBody(cc, env, p, panel)
+		if p.Variant == DialogSmall {
+			closeClicked = smallDialogBody(cc, env, p, panel)
 			return
 		}
 		panel.Column().Children(func() {
@@ -329,7 +329,7 @@ func Dialog(c *ui.Context, p DialogProps) DialogResult {
 			dialogBody(cc, env, p, compact, box)
 			dialogFooter(cc, env, p, compact)
 			// The accent bar is absolute and last, so it draws above the heading.
-			if p.Variant != DialogLibrary {
+			if p.Variant != DialogSmall {
 				ui.Box(cc).Absolute().Top(0).Left(0).Width(tokens.DialogAccentBarWidth).
 					Height(tokens.DialogAccentBarHeight).Background(env.P.Accent).IgnoreInput(true)
 			}
@@ -374,13 +374,13 @@ func dialogHeading(c *ui.Context, env theme.Env, p DialogProps, compact bool) (c
 	bottom := tokens.DialogHeadingPaddingBottom
 	if compact {
 		side, top = tokens.DialogCompactPadding, tokens.DialogCompactPadding
-		if p.Variant != DialogPassword {
-			// .dialog-heading,.dialog-body{padding:21px} at <= 680; only
-			// .connect-password-dialog .dialog-heading keeps 20 at the bottom.
+		if p.Variant != DialogNarrow {
+			// .dialog-heading,.dialog-body{padding:21px} at <= 680; only the
+			// narrow dialog's heading keeps 20 at the bottom.
 			bottom = tokens.DialogCompactPadding
 		}
 	}
-	style := tokens.DialogTitleHome
+	style := tokens.DialogTitleLarge
 	if p.TitleStyle != nil {
 		style = *p.TitleStyle
 	}
@@ -405,7 +405,7 @@ func dialogHeading(c *ui.Context, env theme.Env, p DialogProps, compact bool) (c
 
 // dialogClose draws the ghost close button (.dialog-close, 30 x 30, muted, hover
 // --ui-hover) and reports a press on it. size is the box, icon the glyph size.
-func dialogClose(c *ui.Context, env theme.Env, label string, disabled bool, size, icon, outlineOffset float32, library bool) bool {
+func dialogClose(c *ui.Context, env theme.Env, label string, disabled bool, size, icon, outlineOffset float32, small bool) bool {
 	e := ui.ButtonBase(c.Key("dialog-close"))
 	st := stateOf(e, disabled)
 	bg := ui.Transparent
@@ -419,7 +419,7 @@ func dialogClose(c *ui.Context, env theme.Env, label string, disabled bool, size
 	}
 	if st.Focus {
 		e = supportOutline(e, env, outlineOffset)
-		if library {
+		if small {
 			e = e.FocusRingColor(env.P.Accent)
 		}
 	}
@@ -503,18 +503,18 @@ func dialogFooter(c *ui.Context, env theme.Env, p DialogProps, compact bool) {
 	})
 }
 
-// libraryDialogBody builds .library-dialog: padding 26, title 18 / 600,
+// smallDialogBody builds the small dialog: padding 26, title 18 / 600,
 // description 13 / 1.6, the close button absolute in the corner. It reports a
 // press on the close button.
-func libraryDialogBody(c *ui.Context, env theme.Env, p DialogProps, panel ui.Element) (closed bool) {
-	panel.Column().Padding(tokens.DialogLibraryPadding).Children(func() {
+func smallDialogBody(c *ui.Context, env theme.Env, p DialogProps, panel ui.Element) (closed bool) {
+	panel.Column().Padding(tokens.DialogSmallPadding).Children(func() {
 		sc := ui.Scroll(c.Key("dialog-body")).Shrink(1).MinHeight(0)
 		sc.Children(func() {
 			ui.Column(c).Children(func() {
-				Text(c, p.Title, tokens.DialogLibraryTitle).TextColor(env.P.Text).
-					Margin(0, tokens.DialogLibraryTitleMarginEnd, tokens.DialogLibraryTitleMarginBot, 0).Role(ui.RoleHeading).Level(1)
+				Text(c, p.Title, tokens.DialogSmallTitle).TextColor(env.P.Text).
+					Margin(0, tokens.DialogSmallTitleMarginEnd, tokens.DialogSmallTitleMarginBot, 0).Role(ui.RoleHeading).Level(1)
 				if p.Description != "" {
-					Text(c, p.Description, tokens.DialogLibraryDescription).TextColor(env.P.TextMuted)
+					Text(c, p.Description, tokens.DialogSmallDescription).TextColor(env.P.TextMuted)
 				}
 				if p.Body != nil {
 					p.Body()
@@ -525,10 +525,10 @@ func libraryDialogBody(c *ui.Context, env theme.Env, p DialogProps, panel ui.Ele
 		if p.CloseLabel == "" {
 			return // a dialog without a close control (the clear history dialog)
 		}
-		size := tokens.DialogLibraryCloseIcon + 2*tokens.DialogLibraryClosePadding
-		ui.Box(c).Absolute().Top(tokens.DialogLibraryCloseInset).
-			Right(tokens.DialogLibraryCloseInset).Children(func() {
-			closed = dialogClose(c, env, p.CloseLabel, p.CloseDisabled, size, tokens.DialogLibraryCloseIcon, tokens.OutlineOffsetSelect, true)
+		size := tokens.DialogSmallCloseIcon + 2*tokens.DialogSmallClosePadding
+		ui.Box(c).Absolute().Top(tokens.DialogSmallCloseInset).
+			Right(tokens.DialogSmallCloseInset).Children(func() {
+			closed = dialogClose(c, env, p.CloseLabel, p.CloseDisabled, size, tokens.DialogSmallCloseIcon, tokens.OutlineOffsetSelect, true)
 		})
 	})
 	return closed

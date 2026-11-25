@@ -89,8 +89,8 @@ func TestSelectSizes(t *testing.T) {
 		// 1 DIP borders make the real box 38 / 34 (CSS border-box).
 		{"default", SelectProps{AccessLabel: "Codec"}, 38},
 		{"small", SelectProps{AccessLabel: "Codec", Small: true}, 34},
-		{"local address", SelectProps{AccessLabel: "Codec", Height: 34}, 34},
-		{"capture", SelectProps{AccessLabel: "Codec", Height: 40}, 40},
+		{"address", SelectProps{AccessLabel: "Codec", Height: 34}, 34},
+		{"tall", SelectProps{AccessLabel: "Codec", Height: 40}, 40},
 	}
 	for _, c := range cases {
 		h, _ := newSelectHarness(t, c.p, "auto", kittest.Options{})

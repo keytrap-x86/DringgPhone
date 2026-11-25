@@ -24,7 +24,7 @@ type DisclosureProps struct {
 	Style tokens.TextStyle
 	Color ui.Color
 	// SummaryMarginTop and SummaryMarginBottom space the summary from its
-	// neighbours (the library dialog's "Options avancées").
+	// neighbours (an "Advanced options" summary in a dialog).
 	SummaryMarginTop, SummaryMarginBottom float32
 	// Body builds the content below the summary while open.
 	Body func()
@@ -65,7 +65,7 @@ func Disclosure(c *ui.Context, p DisclosureProps) ui.Element {
 
 // DisclosureMarker draws the triangle of a <summary>: pointing right, turned
 // down while open. Disclosure uses it; a summary that lays out its own button
-// (the viewer's statistics) draws the same marker.
+// (a statistics panel) draws the same marker.
 func DisclosureMarker(c *ui.Context, size float32, color ui.Color, open bool) ui.Element {
 	marker := ui.Icon(c, disclosureTriangle).FontSize(size).TextColor(color).Shrink(0)
 	if open {

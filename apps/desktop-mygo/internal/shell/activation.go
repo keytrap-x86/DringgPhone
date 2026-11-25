@@ -4,8 +4,7 @@ import "sync"
 
 // Activation defers requests to show a window until it exists and is ready.
 // The zero value queues requests, including those that arrive before the
-// window is created (second launch, tray, viewer "open home"). It was copied
-// from the former app's activation helper (wails-final:internal/webviewruntime).
+// window is created (second launch, dock click, tray).
 //
 // Safe for concurrent use. Request never blocks on the window: the callback
 // runs on the caller's goroutine, outside the lock.

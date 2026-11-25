@@ -10,20 +10,20 @@ import (
 func TestRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "preferences.json")
 	s := NewStore(path)
-	if _, ok := s.Get("dringg.theme.v1"); ok {
+	if _, ok := s.Get("test.pref.appearance"); ok {
 		t.Fatal("missing file must read as empty")
 	}
-	if err := s.Set("dringg.theme.v1", "dark"); err != nil {
+	if err := s.Set("test.pref.appearance", "dark"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Set("dringg.language.v1", "fr"); err != nil {
+	if err := s.Set("test.pref.language", "fr"); err != nil {
 		t.Fatal(err)
 	}
 	again := NewStore(path)
-	if v, _ := again.Get("dringg.theme.v1"); v != "dark" {
+	if v, _ := again.Get("test.pref.appearance"); v != "dark" {
 		t.Errorf("theme = %q", v)
 	}
-	if v, _ := again.Get("dringg.language.v1"); v != "fr" {
+	if v, _ := again.Get("test.pref.language"); v != "fr" {
 		t.Errorf("language = %q", v)
 	}
 	if runtime.GOOS != "windows" {

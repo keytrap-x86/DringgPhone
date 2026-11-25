@@ -112,12 +112,12 @@ func TestInputLookTable(t *testing.T) {
 	check("app bg", InputLook(light, InputApp, rest, false).Background, ui.Hex("#f5f5f4"))
 	check("app dark bg", InputLook(dark, InputApp, rest, false).Background, ui.Hex("#242424"))
 	check("search bg", InputLook(light, InputSearch, rest, false).Background, ui.Hex("#f5f5f4"))
-	cn := InputLook(light, InputConnect, focus, false)
-	check("connect bg", cn.Background, ui.Hex("#ffffff"))
-	check("connect focus border", cn.Border, ui.Hex("#013dc4"))
-	check("connect halo", cn.Ring, ui.Hex("#a6a09b"))
+	cn := InputLook(light, InputCode, focus, false)
+	check("code bg", cn.Background, ui.Hex("#ffffff"))
+	check("code focus border", cn.Border, ui.Hex("#013dc4"))
+	check("code halo", cn.Ring, ui.Hex("#a6a09b"))
 	if cn.RingWidth != 2 || cn.Shadow {
-		t.Errorf("connect %+v", cn)
+		t.Errorf("code %+v", cn)
 	}
 	lg := InputLook(light, InputLog, rest, false)
 	check("log border", lg.Border, ui.Hex("#e7e5e4"))
@@ -144,7 +144,7 @@ func TestInputSizes(t *testing.T) {
 		{"form", InputProps{Variant: InputForm}, 39},
 		{"form 40", InputProps{Variant: InputForm, Height: 40}, 40},
 		{"app", InputProps{Variant: InputApp}, 38},
-		{"connect", InputProps{Variant: InputConnect}, 44},
+		{"code", InputProps{Variant: InputCode}, 44},
 		{"search", InputProps{Variant: InputSearch, Leading: IconSearch}, 38},
 		{"log", InputProps{Variant: InputLog}, 32},
 	}
@@ -166,18 +166,6 @@ func TestInputSizes(t *testing.T) {
 	kittest.New(t, h2.view, kittest.Options{W: 360})
 	if h2.bounds.H < 140 {
 		t.Errorf("text area override %v", h2.bounds.H)
-	}
-}
-
-func TestViewerPasswordTextBreakpoint(t *testing.T) {
-	if got := ViewerPasswordText(760); got.Size != 16 {
-		t.Errorf("760 wide: %v, want 16", got.Size)
-	}
-	if got := ViewerPasswordText(768); got.Size != 14 {
-		t.Errorf("768 wide: %v, want 14", got.Size)
-	}
-	if got := ViewerPasswordText(1040); got.Size != 14 {
-		t.Errorf("1040 wide: %v, want 14", got.Size)
 	}
 }
 
@@ -280,7 +268,7 @@ func TestInputFillsInBothThemes(t *testing.T) {
 		{InputForm, true, tokens.Dark.SurfaceRaised},
 		{InputApp, false, tokens.Light.SurfaceMuted},
 		{InputApp, true, tokens.Dark.SurfaceMuted},
-		{InputConnect, true, tokens.Dark.Surface},
+		{InputCode, true, tokens.Dark.Surface},
 		{InputLog, true, tokens.Dark.Surface},
 	}
 	for _, c := range cases {
@@ -339,8 +327,8 @@ func TestInputInvalidRing(t *testing.T) {
 	}
 }
 
-func TestConnectInputHalo(t *testing.T) {
-	h, tt := newFieldHarness(t, InputProps{AccessLabel: "Code", Variant: InputConnect}, kittest.Options{})
+func TestCodeInputHalo(t *testing.T) {
+	h, tt := newFieldHarness(t, InputProps{AccessLabel: "Code", Variant: InputCode}, kittest.Options{})
 	kittest.Tab(tt)
 	want := tokens.Light.AccentBorder
 	if got := kittest.Pixel(tt, h.bounds.X-1, h.bounds.Y+h.bounds.H/2); !kittest.Near(got, want, 8) {

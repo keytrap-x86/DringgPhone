@@ -38,7 +38,7 @@ func (h *dialogHarness) view(c *ui.Context) {
 		p.Key = "dlg"
 		p.Rects = &h.rects
 		if p.Variant == DialogSettings && p.Tabs == nil {
-			p.Tabs = &TabsProps{Variant: TabsSettings, Selected: &h.tab, AccessLabel: "Catégories",
+			p.Tabs = &TabsProps{Selected: &h.tab, AccessLabel: "Catégories",
 				Tabs: []Tab{{Label: "Apparence"}, {Label: "Connexion"}, {Label: "Partage"}}}
 		}
 		if p.Body == nil {
@@ -79,12 +79,12 @@ func TestDialogGeometryTable(t *testing.T) {
 	}{
 		{"generic 1040", DialogGeneric, 1040, 680, 580, 0, 640},
 		{"generic 480", DialogGeneric, 480, 480, 448, 0, 440},
-		{"password 1040", DialogPassword, 1040, 680, 530, 0, 640},
-		{"password 480", DialogPassword, 480, 480, 448, 0, 440},
+		{"password 1040", DialogNarrow, 1040, 680, 530, 0, 640},
+		{"password 480", DialogNarrow, 480, 480, 448, 0, 440},
 		{"announcement 1040", DialogAnnouncement, 1040, 680, 540, 0, 632},
 		{"announcement 480", DialogAnnouncement, 480, 480, 448, 0, 432},
-		{"library 1040", DialogLibrary, 1040, 680, 440, 0, 640},
-		{"library 480", DialogLibrary, 480, 480, 440, 0, 440},
+		{"small 1040", DialogSmall, 1040, 680, 440, 0, 640},
+		{"small 480", DialogSmall, 480, 480, 440, 0, 440},
 		// clamp(580, 72vw = 748.8, 1120) and min(960, 84% of 680 = 571.2).
 		{"settings 1040", DialogSettings, 1040, 680, 748.8, 571.2, 640},
 		// 72vw = 345.6 clamps to 580 but max-width window-32 = 448 wins; 84% of 480 = 403.2.
@@ -109,9 +109,9 @@ func TestDialogRenderedSizeAndCenter(t *testing.T) {
 		w, h int
 	}{
 		{DialogGeneric, 1040, 680}, {DialogGeneric, 480, 480},
-		{DialogPassword, 1040, 680}, {DialogPassword, 480, 480},
+		{DialogNarrow, 1040, 680}, {DialogNarrow, 480, 480},
 		{DialogSettings, 1040, 680}, {DialogSettings, 480, 480},
-		{DialogAnnouncement, 1040, 680}, {DialogLibrary, 480, 480},
+		{DialogAnnouncement, 1040, 680}, {DialogSmall, 480, 480},
 	} {
 		h, _ := newDialog(t, DialogProps{Variant: c.v, Title: "Titre", Description: "Description"}, kittest.Options{W: c.w, H: c.h}, true)
 		box := DialogGeometry(c.v, float32(c.w), float32(c.h))
@@ -215,11 +215,11 @@ func TestDialogLooks(t *testing.T) {
 			t.Errorf("dark=%v: bottom border %+v, want near %+v", dark, got, p.Border)
 		}
 	}
-	// The library dialog has no corner accent.
-	h, tt := newDialog(t, DialogProps{Variant: DialogLibrary, Title: "Ajouter", CloseLabel: "Fermer"}, kittest.Options{}, true)
+	// The small dialog has no corner accent.
+	h, tt := newDialog(t, DialogProps{Variant: DialogSmall, Title: "Ajouter", CloseLabel: "Fermer"}, kittest.Options{}, true)
 	r := h.res.Panel
 	if got := kittest.Pixel(tt, r.X+10, r.Y+2); kittest.Near(got, tokens.Light.Accent, 10) {
-		t.Errorf("library dialog shows the accent bar: %+v", got)
+		t.Errorf("small dialog shows the accent bar: %+v", got)
 	}
 }
 
@@ -465,7 +465,7 @@ func TestDialogFormBodyPadding(t *testing.T) {
 		w, h int
 		side float32
 	}{{1040, 680, 25}, {480, 480, 21}} {
-		h, tt := newDialog(t, DialogProps{Variant: DialogPassword, Title: "Mot de passe", FormBody: true,
+		h, tt := newDialog(t, DialogProps{Variant: DialogNarrow, Title: "Mot de passe", FormBody: true,
 			Body: func() { ui.Text(ovCtx, "Formulaire") }}, kittest.Options{W: c.w, H: c.h}, true)
 		f, ok := tt.Find("Formulaire")
 		if !ok || !ovApprox(f.X-h.res.Panel.X, 1+c.side) {
@@ -595,7 +595,7 @@ func TestTooltipsShareOneCollector(t *testing.T) {
 }
 
 // support.css: .dialog-heading,.dialog-body{padding:21px} at <= 680 reaches the
-// heading's bottom edge; only .connect-password-dialog .dialog-heading keeps 20.
+// heading's bottom edge; only the narrow dialog's heading keeps 20.
 func TestDialogCompactHeadingBottomPadding(t *testing.T) {
 	for _, c := range []struct {
 		variant DialogVariant
@@ -603,7 +603,7 @@ func TestDialogCompactHeadingBottomPadding(t *testing.T) {
 		want    float32
 	}{
 		{DialogGeneric, 1040, 680, 20}, {DialogGeneric, 480, 480, 21},
-		{DialogPassword, 1040, 680, 20}, {DialogPassword, 480, 480, 20},
+		{DialogNarrow, 1040, 680, 20}, {DialogNarrow, 480, 480, 20},
 	} {
 		_, tt := newDialog(t, DialogProps{Variant: c.variant, Title: "Titre", FormBody: true,
 			Body: func() { ui.Text(ovCtx, "Formulaire") }}, kittest.Options{W: c.w, H: c.h}, true)

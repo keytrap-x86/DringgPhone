@@ -10,16 +10,16 @@ import (
 	"dringgphone/desktop/internal/tokens"
 )
 
-// B-92: library row: rule + 16 padding, a 20 DIP muted icon, a 10 DIP gap,
+// B-92: list row: rule + 16 padding, a 20 DIP muted icon, a 10 DIP gap,
 // name 14/500, mono 11 metadata, presence line with a 6 DIP dot and 11 DIP text.
-func TestLibraryRowAnatomySpec(t *testing.T) {
+func TestListRowAnatomySpec(t *testing.T) {
 	if tokens.ListRowIconSize != 20 || tokens.ListRowGap != 10 || tokens.ListRowPaddingY != 16 || tokens.ListRowTextGap != 3 || tokens.ListRowActionsGap != 4 {
 		t.Fatal("row tokens differ from ui-spec 5.3.1")
 	}
-	if s := tokens.LibraryRow; s.Size != 14 || s.Weight != 500 {
+	if s := tokens.ListRowName; s.Size != 14 || s.Weight != 500 {
 		t.Errorf("name style %+v", s)
 	}
-	if s := tokens.LibraryMeta; s.Size != 11 || !s.Mono {
+	if s := tokens.ListRowMeta; s.Size != 11 || !s.Mono {
 		t.Errorf("meta style %+v", s)
 	}
 	if tokens.ListRowPresenceText.Size != 11 || tokens.ListRowPresenceDot != 6 || tokens.ListRowPresenceTop != 2 {
@@ -44,7 +44,7 @@ func TestLibraryRowAnatomySpec(t *testing.T) {
 			t.Errorf("dark=%v: icon ink %dx%d, want a muted glyph within 20x20", dark, ix1-ix0, iy1-iy0)
 		}
 		// Name: 14/500, 1 rule + 16 padding from the top, 20 + 10 from the left.
-		nx, ny := textOrigin(t, tt, ui.Rect{X: row.X + 28, Y: row.Y + 2, W: 120, H: 24}, "MMMMM", tokens.LibraryRow, p.Text, p.Surface, dark)
+		nx, ny := textOrigin(t, tt, ui.Rect{X: row.X + 28, Y: row.Y + 2, W: 120, H: 24}, "MMMMM", tokens.ListRowName, p.Text, p.Surface, dark)
 		if d := nx - row.X; !ovApprox(d, 30) {
 			t.Errorf("dark=%v: name %v from the left, want 20 icon + 10 gap", dark, d)
 		}
@@ -88,47 +88,5 @@ func TestLibraryRowAnatomySpec(t *testing.T) {
 			t.Errorf("dark=%v: row rule %+v", dark, got)
 		}
 		_ = iy0
-	}
-}
-
-// B-98: blocked computer row: name and button at the two ends, 12 DIPs of
-// padding, a solid rule above, "Débloquer" an outline small button.
-func TestBlockedRowSpec(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		p := palette(dark)
-		var r ui.Rect
-		tt := bsurface(t, kittest.Options{Dark: dark, W: 480, H: 300}, func(c *ui.Context) {
-			ui.Column(c).Width(400).Children(func() {
-				r = BlockedRow(c, BlockedRowProps{Name: "MMMMM", Sublabel: "Bloqué", ActionLabel: "Débloquer", OnAction: func() {}}).Bounds()
-			})
-		})
-		btn, ok := tt.Access("Débloquer")
-		if !ok || btn.Bounds.H != 32 {
-			t.Fatalf("button %+v", btn.Bounds)
-		}
-		// Outline variant: a 1 DIP standard-border edge (strong in dark: input) around the surface fill.
-		want := p.Border
-		if dark {
-			want = p.BorderStrong
-		}
-		if got := kittest.Pixel(tt, btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+0.5); !kittest.Near(got, want, 12) {
-			t.Errorf("dark=%v: button border %+v, want the outline border %+v", dark, got, want)
-		}
-		if got := kittest.Pixel(tt, r.X+r.W/2, r.Y+0.5); !kittest.Near(got, p.Border, 3) {
-			t.Errorf("dark=%v: rule above the row %+v, want %+v", dark, got, p.Border)
-		}
-		x, y := textOrigin(t, tt, ui.Rect{X: r.X, Y: r.Y + 2, W: 200, H: 28}, "MMMMM", tokens.BlockedName, p.Text, p.Surface, dark)
-		if x != r.X && x-r.X > 1 {
-			t.Errorf("dark=%v: name %v from the left, want 0", dark, x-r.X)
-		}
-		if d := y - r.Y; d < 13-1.5 || d > 13+3 {
-			t.Errorf("dark=%v: name %v below the rule, want 1 + 12", dark, d)
-		}
-		if btn.Bounds.X+btn.Bounds.W != r.X+r.W {
-			t.Errorf("dark=%v: button not at the far end", dark)
-		}
-		if r.H < 67 || r.H > 68 {
-			t.Errorf("dark=%v: row %v high, want 67.5", dark, r.H)
-		}
 	}
 }

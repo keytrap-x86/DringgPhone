@@ -8,8 +8,8 @@ import (
 )
 
 // BarButtonProps describes a title bar or tool bar button: the transparent
-// controls of HomeTitlebar ("Aide", "Paramètres"), WindowControls (minimise,
-// maximise, close) and later the viewer toolbar. They differ from Button: no
+// controls of an integrated title bar (help, settings), the window controls
+// (minimise, maximise, close) and a toolbar. They differ from Button: no
 // shadow, no press scale (they are .ui-color-motion, motion.css:15-17, and sit
 // on native window geometry), the fill is the shared hover color, disabled is
 // 45 %, and keyboard focus is the 2 DIP accent outline inside the box.
@@ -78,7 +78,7 @@ func BarButton(c *ui.Context, p BarButtonProps) ui.Element {
 		e = e.Opacity(tokens.DisabledOpacityBar)
 	}
 	e = e.Background(fade(e, env, "bg", bg)).TextColor(fade(e, env, "fg", fg))
-	// Keyboard focus: outline 2 DIP, accent, offset -2 (HomeTitlebar.svelte:114).
+	// Keyboard focus: outline 2 DIP, accent, offset -2.
 	e = supportOutline(e, env, tokens.OutlineOffsetInset)
 
 	return e.Children(func() {

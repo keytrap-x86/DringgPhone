@@ -14,9 +14,7 @@ import (
 
 // A change to design/theme.css that is not generated fails here.
 func TestGeneratedFileIsCurrent(t *testing.T) {
-	if testing.Short() {
-		t.Skip("runs go run")
-	}
+	// Runs under -short too: `go run ./gen` takes about a second when built.
 	dir := t.TempDir()
 	out := filepath.Join(dir, "tokens_gen.go")
 	cmd := exec.Command("go", "run", "./gen", "-o", out)
@@ -89,17 +87,17 @@ func TestScalars(t *testing.T) {
 	if FontSansStack[0] != "Geist" || FontMonoStack[0] != "Geist Mono" {
 		t.Errorf("font stacks %v %v", FontSansStack, FontMonoStack)
 	}
-	if ZDialog <= ZOverlay || ZOverlay <= ZSelect || ZToast >= ZOverlay {
+	if ZDialog <= ZOverlay || ZOverlay <= ZSelect {
 		t.Error("z layers out of order")
 	}
 }
 
 func TestShadowColors(t *testing.T) {
-	if got := ShadowDialogHome.Resolve(&Light); got != Light.DialogShadow {
+	if got := ShadowDialogLarge.Resolve(&Light); got != Light.DialogShadow {
 		t.Errorf("dialog shadow = %+v", got)
 	}
-	if got := ShadowToast.Resolve(&Dark); got != Dark.ShadowColor {
-		t.Errorf("toast shadow = %+v", got)
+	if got := ShadowMenu.Resolve(&Dark); got != Dark.ShadowColor {
+		t.Errorf("menu shadow = %+v", got)
 	}
 }
 

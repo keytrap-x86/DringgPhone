@@ -1,9 +1,8 @@
 # Conventions for the desktop-mygo app
 
-Adapted from the conventions of the sibling native app (Dringg, `apps/desktop-native`), whose generic packages
-(`tokens`, `theme`, `kit`, `kittest`, `async`, `i18n` mechanism, `prefs` mechanism, `shell` helpers) were copied
-here with only imports, brand and non-compiling parts changed, so later fixes can be compared file by file.
-Read `internal/kit/doc.go` (component rules) and `docs/notes/mygo-digest.md` (MyGo facts and pitfalls) too.
+The generic packages (`tokens`, `theme`, `kit`, `kittest`, `async`, `i18n` mechanism, `prefs` mechanism, `shell`
+helpers) come from a sibling Go/MyGo app and were stripped of everything product specific: only generic
+components, tokens and helpers remain. Read `internal/kit/doc.go` (component rules) and `docs/notes/mygo-digest.md` (MyGo facts and pitfalls) too.
 
 ## Commands
 All commands run from `apps/desktop-mygo` through `./scripts/env.sh` (Go 1.27.4, test temp folder
@@ -14,7 +13,7 @@ All commands run from `apps/desktop-mygo` through `./scripts/env.sh` (Go 1.27.4,
 | `make build` / `make vet` | `go build ./...`, `go vet ./...` |
 | `make test` / `make test-short` / `make test-race` | tests with `CGO_ENABLED=0` (race: cgo on); a missing core library fails them |
 | `make generate` | `go generate ./...`: rewrites `internal/tokens/tokens_gen.go` from `design/` |
-| `make check-no-web` | `scripts/check-no-web.sh`: no webview, Wails, JS or CSS in the app |
+| `make check-no-web` | `scripts/check-no-web.sh` (no Wails, JS or CSS, dependency graph, text scan) then `go test ./internal/noweb` (the alias-proof guard, see "No web" below) |
 | `make cross` | compile-only checks (build, vet, `test -c`) for windows and linux, amd64 and arm64 |
 | `make core` | builds `libdringg` from the repository core (`scripts/build-core.sh`) |
 | `make modcheck` / `make tidy` | offline module checks / `go mod tidy` (the one online target, Go proxy only) |
@@ -24,8 +23,52 @@ All commands run from `apps/desktop-mygo` through `./scripts/env.sh` (Go 1.27.4,
   (`ui.Tester` through `kittest`).
 - MyGo changes fast: use `./scripts/env.sh go doc github.com/egoist/mygo/ui <Symbol>`, never memory.
 - Cross-OS check by hand: `GOOS=windows CGO_ENABLED=0 go build ./...` (same for linux).
-- The identifier of this development app is `org.dringg.phone.mygo.dev`. Never use `org.dringg.phone` or
-  `org.dringg.phone.desktop`: they belong to the production apps and their data and Keychain items.
+- The identifier of this development app is `org.dringg.phone.mygo.dev` (`mygo.json` and `devAppID` in `paths.go`;
+  a test keeps them equal). Never use `org.dringg.phone` or `org.dringg.phone.desktop`: they belong to the
+  production apps and their data and Keychain items.
+
+## Where this app writes (never the production folders)
+MyGo's DEFAULT user-data folder is `<UserConfigDir>/<App.Name()>` and `App.Name()` falls back to the name in
+`mygo.json`, `DringgPhone`: on macOS `~/Library/Application Support/DringgPhone`, the production folder of the native
+app. So `main.go` calls `configureStorage()` (`paths.go`) FIRST, before `App.Run` or any window, which sets
+`mygo.App.SetPath` for `PathUserData`, `PathCache` and `PathLogs` to folders named after the identity
+(`platform.AppIdentity.DataFolderName`: `DringgPhoneDesktop.org.dringg.phone.mygo.dev`) under the OS config, cache and
+log bases (`storageFor`, pure and tested for macOS, Windows and Linux; it refuses the production ids and any result
+that is not in a `DringgPhoneDesktop.<suffix>` folder). Rules:
+- Never use a window `StateKey` or `App.SetLocale` unless `main.go` calls `configureStorage` first
+  (`TestPersistenceNeedsConfiguredStorage` fails otherwise): both write under `PathUserData`.
+- `App.Path` does NOT create an overridden folder (it does create its defaults), and the window-state writer writes
+  `window-state.json.tmp` without `MkdirAll`: a future `StateKey` would silently fail to persist in a missing folder.
+  So `configureStorage` makes the user-data folder (mode 0700; `TestConfigureStorageSetsThePaths` checks that this
+  and nothing else is made). The cache and log folders are made by whoever writes there (`os.MkdirAll`).
+- Never call `os.UserConfigDir`/`UserCacheDir` to put app data yourself: take the folders from the identity
+  (`platform.AppIdentity.DataDirectory`) or from `mygo.App.Path`.
+
+What MyGo v0.10.0 writes, read from its source (`paths.go`, `locale_file.go`, `locale.go`, `window_state.go`, `restore.go`,
+`recent_docs.go`, `document_recovery.go`, `session.go`, `single_instance.go`, `secrets.go`, `ui/devstate.go`,
+`internal/**`), and what covers it:
+
+| File or store | Written by | Location | Covered by `SetPath`? |
+| --- | --- | --- | --- |
+| `window-state.json` (only with a window `StateKey`) | `window_state.go` | `PathUserData` | yes |
+| `locale` file (Windows/Linux, `SetLocale`); it is also READ at start | `locale_file.go` | `PathUserData` | yes |
+| `recent-documents.json`, document recovery folders (document API only) | `recent_docs.go`, `document_recovery.go` | `PathUserData` | yes |
+| `restoration.state` (phones, `mygo dev`) | `restore.go` | `PathUserData` | yes |
+| page sessions (Linux; web views only, refused by `internal/noweb`) | `session.go` | `PathUserData`, `PathCache` | yes |
+| logs | MyGo writes none; the app uses `PathLogs` | `PathLogs` | yes |
+| macOS language (`SetLocale`: `AppleLanguages`) | darwin backend, CFPreferences | defaults domain of the bundle id | no: not a file under a path; the domain is `org.dringg.phone.mygo.dev` (`TestDevIdentityMatchesPackaging` pins `mygo.json`; an unpackaged binary uses its executable name) |
+| single-instance socket and lock (only `RequestSingleInstanceLock`) | `single_instance.go` | temp or `XDG_RUNTIME_DIR`, `mygo-<uid>-<hash of identifier+name>.sock` | no: the name carries the identifier, nothing is written under a data folder |
+| `mygo dev` state | `ui/devstate.go` | `<UserCacheDir>/mygo-dev-state` | no: `mygo dev` only, named after the executable |
+| Windows shader cache | `internal/gpu/d3d11/effectcache.go` | `<UserCacheDir>/MyGo/ShaderCache` | no: shared by all MyGo apps, never named `DringgPhone` |
+| native libraries, Linux font cache, `netimage` cache | `internal/nativelib`, `internal/text`, `ui/netimage` | `<UserCacheDir>/mygo/natives`, `mygo/fonts`, `mygo-netimage` | no: MyGo's own names |
+| Windows WebView2 user data | `internal/windows/webview2_env.go`, started by `window.go` NewWindow only when `!o.Surface` (mygo sets `Surface = Content != nil`, window.go:653), by `webview_embed.go` and by the cookie API | `%LocalAppData%\<App.Name()>\WebView2` = `...\DringgPhone\WebView2` | no, and it would land in a `DringgPhone` folder. Read: a window WITH `Content` never starts it; a window without `Content`, a web view or cookies would. `internal/noweb` refuses all three |
+| Linux cookie jar and content-rule store | `internal/linux/cookies.go:93`, `content_rules.go:84` (`os.UserConfigDir()/<backend name>`) | `~/.config/<App.Name()>/cookies.sqlite`, `.../content-rules` | no, would be `~/.config/DringgPhone`. Read: reached only through WebKitGTK calls (`persistCookies` on the first WebKit use, content rules on use); not verified beyond that, and refused by `internal/noweb` anyway |
+| leftovers of a self-update | `updater.go` `cleanUpdateLeftovers`, run at every `App.Run` (not macOS) | deletes `.*.old-*` files next to the executable | n/a: no user data; read and harmless |
+| login item, URL scheme and file association registrations (only if used) | `login.go`, `deeplink.go` | system registries, named by identifier and `App.Name()` | no: set the identity-derived names if they are ever used |
+| Keychain / credential items of `mygo.Secrets` | `secrets.go` | service = identifier (the app name when unpackaged) | no: use `mygo.Secrets.Service(identity.CredentialService())` when secrets are wired |
+
+`mygo.App.SetName` would also move the default folders (they use `App.Name()`), but it renames the app in menus and
+titles and the single-instance key, so the three `SetPath` calls are used instead.
 
 ## Package layout and naming
 - `design/`: the inputs of the tokens (copied unchanged from the Dringg design system: `theme.css`; the brand
@@ -33,12 +76,20 @@ All commands run from `apps/desktop-mygo` through `./scripts/env.sh` (Go 1.27.4,
   licences, embedded through `design.Assets`. Nobody else keeps a copy of them.
 - `internal/tokens`: design tokens as Go values. `tokens_gen.go` is generated, `spec.go`, `typography.go`,
   `spec_kit.go` hold the spec numbers, `fonts.go` registers Geist and Geist Mono, `contrast.go` the high-contrast palette.
-- `internal/theme`: `Build`, `Of(c)`, `Env`, and `Manager` (preference, `Apply` each frame).
-- `internal/kit`: the component library; `internal/kit/kittest`: test helpers and PNG snapshots.
+- `internal/theme`: `Build`, `Of(c)`, `Env`, and `Manager` (preference, `Apply` each frame). The preference is
+  stored under a key the caller gives (`NewManager(store, key, setSource)`): `main.go` passes
+  `devIdentity().PrefKey("appearance")`, i.e. `<app id>.pref.appearance`, with the values `system`, `light`, `dark`,
+  exactly the existing preference of the other DringgPhone apps. An empty key persists nothing.
+- `internal/kit`: the component library; `internal/kit/kittest`: test helpers and PNG snapshots
+  (`Snapshot` refuses a name with a path separator or `..`).
 - `internal/i18n`: the mechanism only (language preference, detection, `Controller`, `Interpolate`). No strings.
+  The storage key is a parameter too (`NewController(store, key, system, setLocale, translate)`); the existing apps
+  keep no language preference (chosen at launch from `--lang` or the system), so `main.go` persists none. No callback
+  runs under the lock, notifications arrive in commit order, `Subscribe(nil)` is ignored.
+- `internal/noweb`: the guard that keeps every MyGo web surface out of the module (below).
 - `internal/prefs`: the `KV` interface, `Store` (file path given by the caller), `Memory`. No default location.
 - `internal/async`: `Sink` (stream of core events to the UI thread) and `Latest`/`Run` (newest result wins).
-- `internal/shell`: `Activation` and `ExternalURL`. Dringg's launch modes, close policy and host tray were not copied.
+- `internal/shell`: `Activation` and `ExternalURL`. Launch modes, close policy and tray state are not here.
 - `internal/core/**`, `internal/dgcore`, `internal/coretest`: the core bridge and the GUI-independent logic (not
   documented here).
 - A window is a package `internal/<window>`: `window.go` (state struct, Deps, Options, Open/Close), `view.go`
@@ -46,7 +97,9 @@ All commands run from `apps/desktop-mygo` through `./scripts/env.sh` (Go 1.27.4,
 - Views are methods `func (w *Window) name(c *ui.Context, env theme.Env, tr translate)`; kit components are
   functions `kit.Name(c, kit.NameProps{...}) ui.Element`. Props structs have useful zero values.
 - Exported names carry doc comments with ownership, cancellation and concurrency when they matter.
-- Spec numbers live in `internal/tokens`; never write a literal colour or size in a view.
+- Spec numbers live in `internal/tokens`; never write a literal colour or size in a view. "ui-spec 4.2" in the comments of
+  `internal/tokens` and `internal/kit` names sections of the SOURCE design specification of the Dringg design system, not
+  `docs/ui-spec.md`, which is the DringgPhone screen specification.
 
 ## State and updates
 - State is one struct per window, read and written on the UI thread only. The view builds from state, events mutate it.
@@ -116,11 +169,30 @@ reduced motion. Add it to `kit/gallery_test.go`.
 - Fractional weights snap. `LineHeight` is a multiplier, not DIPs. Variable-font weights were verified on Core Text only;
   DirectWrite (Windows) and Pango (Linux) may need static instances.
 - `ui.Hex` accepts `#rrggbbaa`. `Color` has unexported fields: compare with `==` only against `ui.Hex` values.
-- Window background: `BackgroundColor: "light-dark(#ffffff, #121212)"` (`tokens.HomeWindowBackgroundCSS`) follows the
+- Window background: `BackgroundColor: "light-dark(#ffffff, #121212)"` (`tokens.WindowBackgroundCSS`) follows the
   appearance before the first paint.
 - `HideWindowButtons` keeps native resize edges on Windows/Linux; `Frameless` loses the top one on Windows.
 - `mygo build` runs `go` with `CGO_ENABLED=0` unless set; the core is loaded at run time with purego, so no cgo is needed.
-- The integrated title bar is not shared code: in the source app it lives in the home window (brand lockup, version,
-  actions, window controls per OS). The window options it relies on are: macOS `TitleBarHiddenInset` +
+- The integrated title bar is not shared code (brand lockup, version, actions, window controls per OS belong to the
+  main window). The window options it relies on are: macOS `TitleBarHiddenInset` +
   `TrafficLightPosition{13, 9}` (a guess, unverified on a device), Windows/Linux `TitleBarHidden` +
   `HideWindowButtons` with controls drawn by the view. This module's placeholder window uses the system title bar.
+
+## No web
+No window may load a page and no web view may exist. Two checks, both in `make check-no-web` and `make check`:
+`scripts/check-no-web.sh` (files, dependency graph, a text scan) and `go test ./internal/noweb` (go/parser + go/types
+over every Go file of the module, tests and other operating systems included, import aliases and dot imports resolved).
+It refuses: the `WebView` function and type of `mygo` and `mygo/ui` (and `NativeWebView`, `Window.NewWebView`,
+`WebViewOptions`), `WindowOptions.URL` and `.Page` (and the same fields of `FlyoutOptions`), `Window.Page()` and
+everything of `Page` (`LoadURL`, `LoadHTML`, `LoadFile`, `Eval*`, ...), a `NewWindow`/`NewFlyout` call that is not given
+a literal with a `Content` field (MyGo loads a page in a window without `Content`), the bindings and frontend API
+(`Bind`, `BindAs`, `SetFrontend`, `GenerateTypeScript`), cookies, sessions, content rules, custom URL schemes, downloads,
+TLS and auth prompts, developer tools, `ClearBrowsingData`, `SetDMABUFRenderer`, the plugins `maps`, `updater` and
+`automation`, any identifier containing "webview", and `//go:linkname`. `TestAPIIsClassified` compares the table
+(`internal/noweb/api.go`) with the exported API of the MyGo release in `go.mod`: an upgrade that adds a web-looking name
+fails until it is classified. Limits: files of other operating systems (`*_windows.go`, `*_linux.go`, tags) get the syntax layer only, because the type
+layer follows the build constraints of the host that runs the test; the packages of the module that do not compile at
+that moment are checked by the syntax layer only (the test logs them); reflection (a method looked up by a string) and
+generated code are not seen. The native-view
+plugins (`camera`, `glass`, `terminal`, `videoplayer`) are shown with `ui.WebView`, which is refused: they cannot be used
+without changing the guard on purpose.

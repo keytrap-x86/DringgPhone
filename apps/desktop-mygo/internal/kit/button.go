@@ -63,8 +63,8 @@ type ButtonProps struct {
 	// of the tree (a loop, a list row).
 	Key any
 
-	// Overrides for screens whose CSS overrides the component (home.css,
-	// support.css, library row). Zero keeps the size's value.
+	// Overrides for screens whose CSS overrides the component. Zero keeps the
+	// size's value.
 	Height, MinWidth, PaddingX, Gap float32
 	Text                            *tokens.TextStyle
 	// SupportOutline adds the 2 DIP accent outline at offset 3 that

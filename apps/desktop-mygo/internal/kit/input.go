@@ -11,8 +11,8 @@ import (
 )
 
 // InputVariant is the look of an Input: the shadcn Input of ui-spec 4.1 and
-// the overrides the app puts on it (support.css, app.css, home.css, the
-// library and the log console).
+// the overrides the app puts on it (support.css, app.css, a search field and
+// the log console).
 type InputVariant uint8
 
 const (
@@ -24,13 +24,12 @@ const (
 	// border-color beat the focus utilities, which leaves no focus mark
 	// at all; here the border and the 3 DIP ring still show (ui-spec 1.9).
 	InputForm
-	// InputApp is the app.css field of the viewer and the capture window:
-	// 38 high, 12px, muted fill, shadow and ring kept.
+	// InputApp is the app.css field: 38 high, 12px, muted fill, shadow and ring kept.
 	InputApp
-	// InputConnect is the home code field: 44 high, mono 17/500, surface
+	// InputCode is the large code field: 44 high, mono 17/500, surface
 	// fill, no shadow, accent border + 2 DIP accent-border halo on focus.
-	InputConnect
-	// InputSearch is the library search: 38 high, 13px, muted fill, left
+	InputCode
+	// InputSearch is the list search: 38 high, 13px, muted fill, left
 	// padding 34 for the icon given as Leading.
 	InputSearch
 	// InputLog is the log console search: 32 high, 12px, standard border,
@@ -70,8 +69,7 @@ type InputProps struct {
 	AutoFocus     bool
 	// Height overrides the variant's height (the connect row uses 40).
 	Height float32
-	// Text overrides the variant's text style (the viewer password field
-	// uses ViewerPasswordText).
+	// Text overrides the variant's text style.
 	Text *tokens.TextStyle
 	// Leading is an icon drawn inside the field at the start; only the
 	// search variant makes room for it (left 11, 15 DIPs).
@@ -97,15 +95,6 @@ func StepInt(text string, r IntRange, up bool) string {
 		n--
 	}
 	return strconv.Itoa(max(r.Min, min(r.Max, n)))
-}
-
-// ViewerPasswordText is the text style of the viewer password field (4.1,
-// 8.3): 16/24 below 768 DIPs of window width, 14/20 above.
-func ViewerPasswordText(width float32) tokens.TextStyle {
-	if width < tokens.ViewerPasswordBreakpoint {
-		return tokens.InputTextCompactViewport
-	}
-	return tokens.InputText
 }
 
 // FieldLook is what a text field draws in one state.
@@ -158,10 +147,10 @@ func InputLook(env theme.Env, v InputVariant, s State, invalid bool) FieldLook {
 		if focus {
 			l.RingWidth = tokens.RingWidth
 		}
-	case InputConnect:
+	case InputCode:
 		l.Background, l.Shadow = p.Surface, false
 		if focus {
-			l.RingWidth, ring = tokens.ConnectInputHalo, p.AccentBorder
+			l.RingWidth, ring = tokens.CodeInputHalo, p.AccentBorder
 		}
 	case InputLog:
 		l.Background, l.Border, l.Shadow = p.Surface, p.Border, false
@@ -192,8 +181,8 @@ func inputBoxOf(v InputVariant) inputBox {
 		return inputBox{tokens.FieldHeightSupport, tokens.InputPaddingY, tokens.InputPaddingX, 0, tokens.FieldInputSupport}
 	case InputApp:
 		return inputBox{tokens.FieldHeightApp, tokens.InputPaddingY, tokens.InputPaddingX, 0, tokens.FieldInputApp}
-	case InputConnect:
-		return inputBox{tokens.ConnectInputHeight, 0, tokens.InputPaddingX, 0, tokens.ConnectInput}
+	case InputCode:
+		return inputBox{tokens.CodeInputHeight, 0, tokens.InputPaddingX, 0, tokens.CodeInput}
 	case InputSearch:
 		return inputBox{tokens.SearchInputHeight, tokens.InputPaddingY, tokens.InputPaddingX, tokens.SearchInputPadLeft, tokens.FieldInputSearch}
 	case InputLog:
@@ -215,8 +204,8 @@ func Input(c *ui.Context, p InputProps) ui.Element {
 	if p.Key != nil {
 		cc = c.Key(p.Key)
 	}
-	if p.Variant == InputConnect && p.Placeholder != "" {
-		return connectField(cc, env, p)
+	if p.Variant == InputCode && p.Placeholder != "" {
+		return codeField(cc, env, p)
 	}
 	if p.Leading == nil || p.Variant != InputSearch {
 		return inputField(cc, env, p)
@@ -226,7 +215,7 @@ func Input(c *ui.Context, p InputProps) ui.Element {
 	if p.Height > 0 {
 		h = p.Height
 	}
-	// Relative box holding the field and the icon (.library-search).
+	// Relative box holding the field and the icon (.search-field).
 	ui.Box(cc).WidthPercent(100).MinWidth(0).Shrink(1).Children(func() {
 		field = inputField(c, env, p)
 		ui.Icon(c, p.Leading).FontSize(tokens.SearchIconSize).Absolute().
@@ -236,14 +225,14 @@ func Input(c *ui.Context, p InputProps) ui.Element {
 	return field
 }
 
-// connectField is the code field: it always sits in the same box, so typing
+// codeField is the code field: it always sits in the same box, so typing
 // never changes the tree and the focus stays. While it is empty its
 // placeholder is drawn by hand because the source gives it another size than the typed text
 // (`::placeholder` 13 / 400, home.css:19) and MyGo styles both alike. The
 // element's own placeholder stays, transparent, for assistive technology.
-func connectField(c *ui.Context, env theme.Env, p InputProps) ui.Element {
+func codeField(c *ui.Context, env theme.Env, p InputProps) ui.Element {
 	var field ui.Element
-	ui.Box(c.Key("connect-box")).WidthPercent(100).MinWidth(0).Shrink(1).Children(func() {
+	ui.Box(c.Key("code-box")).WidthPercent(100).MinWidth(0).Shrink(1).Children(func() {
 		field = inputField(c, env, p)
 		if p.Value == nil || *p.Value != "" {
 			return
@@ -253,7 +242,7 @@ func connectField(c *ui.Context, env theme.Env, p InputProps) ui.Element {
 			hint = hint.Opacity(tokens.DisabledOpacity) // as the dimmed field
 		}
 		hint.Children(func() {
-			Text(c, p.Placeholder, tokens.ConnectPlaceholder).TextColor(env.P.TextMuted).SingleLine()
+			Text(c, p.Placeholder, tokens.CodePlaceholder).TextColor(env.P.TextMuted).SingleLine()
 		})
 	})
 	return field
@@ -309,8 +298,8 @@ func inputField(c *ui.Context, env theme.Env, p InputProps) ui.Element {
 	}
 	e = Style(e, box.text)
 	placeholder := look.Placeholder
-	if p.Variant == InputConnect && p.Value != nil && *p.Value == "" && p.Placeholder != "" {
-		placeholder = ui.Transparent // connectField draws it
+	if p.Variant == InputCode && p.Value != nil && *p.Value == "" && p.Placeholder != "" {
+		placeholder = ui.Transparent // codeField draws it
 	}
 	e = e.TextColor(look.Foreground).PlaceholderColor(placeholder).SelectionColor(look.Selection).
 		Background(look.Background).Border(tokens.BorderWidth, fade(e, env, "border", look.Border))
@@ -349,7 +338,7 @@ func TextAreaLook(env theme.Env, s State, invalid bool) FieldLook {
 	p := env.P
 	l := FieldLook{Background: p.SurfaceRaised, Foreground: p.Text, Placeholder: p.TextMuted, Border: p.BorderStrong, Selection: p.Accent}
 	if s.Focus && !s.Disabled {
-		l.Border, l.Ring, l.RingWidth = p.Accent, p.AccentBorder, tokens.LanToggleOutline
+		l.Border, l.Ring, l.RingWidth = p.Accent, p.AccentBorder, tokens.RingWidth
 	}
 	if invalid {
 		l.Border = p.Danger // support.css:7: the text area is a .field child

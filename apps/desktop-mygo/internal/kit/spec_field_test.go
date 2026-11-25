@@ -74,9 +74,9 @@ func TestFieldTextStyleAndInset(t *testing.T) {
 		h     float32
 	}{
 		{"B-18 default 14px, padding 12", InputProps{AccessLabel: "x"}, tokens.InputText, 13, 36},
-		{"B-19 join code mono 17/500", InputProps{AccessLabel: "x", Variant: InputConnect}, tokens.ConnectInput, 13, 44},
+		{"B-19 join code mono 17/500", InputProps{AccessLabel: "x", Variant: InputCode}, tokens.CodeInput, 13, 44},
 		{"B-20 support form 13px", InputProps{AccessLabel: "x", Variant: InputForm}, tokens.FieldInputSupport, 13, 39},
-		{"B-21 library search 13px, padding-left 34", InputProps{AccessLabel: "x", Variant: InputSearch, Leading: IconSearch}, tokens.FieldInputSearch, 35, 38},
+		{"B-21 list search 13px, padding-left 34", InputProps{AccessLabel: "x", Variant: InputSearch, Leading: IconSearch}, tokens.FieldInputSearch, 35, 38},
 		{"B-22 log search 12px", InputProps{AccessLabel: "x", Variant: InputLog}, tokens.FieldInputLog, 0, 32},
 	}
 	for _, c := range cases {
@@ -106,9 +106,9 @@ func TestFieldFillBorderShadowPerTheme(t *testing.T) {
 			shadow     bool
 		}{
 			{"B-18 default", InputLook(env, InputDefault, State{}, false), p.Surface, p.BorderStrong, true},
-			{"B-19 join code", InputLook(env, InputConnect, State{}, false), p.Surface, p.BorderStrong, false},
+			{"B-19 join code", InputLook(env, InputCode, State{}, false), p.Surface, p.BorderStrong, false},
 			{"B-20 support form", InputLook(env, InputForm, State{}, false), p.SurfaceRaised, p.BorderStrong, false},
-			{"B-21 library search", InputLook(env, InputSearch, State{}, false), p.SurfaceMuted, p.BorderStrong, true},
+			{"B-21 list search", InputLook(env, InputSearch, State{}, false), p.SurfaceMuted, p.BorderStrong, true},
 			{"B-22 log search", InputLook(env, InputLog, State{}, false), p.Surface, p.Border, false},
 			{"B-25 security textarea", TextAreaLook(env, State{}, false), p.SurfaceRaised, p.BorderStrong, false},
 		} {

@@ -8,7 +8,7 @@ import (
 )
 
 // MenuProps describes one dropdown menu: a trigger button and the popup it
-// opens (ui-spec 4.2, the viewer's .viewer-size-menu).
+// opens (ui-spec 4.2).
 type MenuProps struct {
 	// Open is the application's flag: the menu shows while *Open is true.
 	// The trigger, a press outside, Escape, Tab and a chosen item set it.
@@ -21,14 +21,13 @@ type MenuProps struct {
 	// Disabled disables the trigger (and so the menu).
 	Disabled bool
 	// Trigger styles the trigger button and builds its children. The kit
-	// does not draw the toolbar buttons itself: the viewer toolbar owns them.
+	// does not draw the toolbar buttons itself: the toolbar owns them.
 	Trigger func(t ui.Element)
-	// MinWidth defaults to tokens.MenuMinWidth (276); the options menu uses
-	// tokens.MenuMinWidthOptions (288) and the codec menu MenuMinWidthCodec (210).
+	// MinWidth defaults to tokens.MenuMinWidth (276).
 	MinWidth float32
 
 	// Rects, when set, receives the popup's rectangle under RectKey while it
-	// shows, for the video cut-outs (D-46). The default RectKey is
+	// shows, for the cut-outs of a native surface. The default RectKey is
 	// "menu:<Key>", so menus with distinct Keys never overwrite each other.
 	Rects   *OverlayRects
 	RectKey string
@@ -133,7 +132,7 @@ func Menu(c *ui.Context, p MenuProps, build func(m *MenuBuilder)) MenuResult {
 	m := &MenuBuilder{ctx: func() *ui.Context { return cc }, env: env, parts: func() ui.MenuParts { return parts }}
 	popup = parts.Popup(func(panel ui.Element) {
 		shown = true
-		sh := tokens.ShadowViewerMenu
+		sh := tokens.ShadowMenu
 		tr := ui.ElementTransition{Duration: tokens.MotionDuration, ExitDuration: tokens.MotionExit, Ease: tokens.Ease, Shadows: true,
 			Enter: &ui.Motion{Scale: tokens.MotionDialogScale, Flip: true}, Exit: &ui.Motion{Scale: tokens.MotionDialogScale, Flip: true}}
 		if env.ReduceMotion {
@@ -170,7 +169,7 @@ func Menu(c *ui.Context, p MenuProps, build func(m *MenuBuilder)) MenuResult {
 
 // Heading adds a group heading: 12 / 600 muted, padding 8 / 10.
 func (m *MenuBuilder) Heading(text string) {
-	Text(m.ctx(), text, tokens.ViewerMenuHeading).TextColor(m.env.P.TextMuted).
+	Text(m.ctx(), text, tokens.MenuHeading).TextColor(m.env.P.TextMuted).
 		Padding(tokens.MenuHeadingPadY, tokens.MenuHeadingPadX).Role(ui.RoleHeading)
 }
 
@@ -180,7 +179,7 @@ func (m *MenuBuilder) Separator() {
 		Role(ui.RoleSeparator).Shrink(0)
 }
 
-// Help adds a one-line muted 11 px help row (.viewer-menu-help); an icon may
+// Help adds a one-line muted 11 px help row ; an icon may
 // lead it. It is not an item: keys skip it.
 func (m *MenuBuilder) Help(text string, icon *ui.SVG) {
 	ui.Row(m.ctx()).AlignItems(ui.Center).Gap(tokens.MenuHelpGap).Padding(tokens.MenuHelpPadY, tokens.MenuHelpPadX).
@@ -188,12 +187,12 @@ func (m *MenuBuilder) Help(text string, icon *ui.SVG) {
 		if icon != nil {
 			ui.Icon(m.ctx(), icon).FontSize(tokens.MenuIconSize).Shrink(0).TextColor(m.env.P.TextMuted)
 		}
-		Text(m.ctx(), text, tokens.ViewerMenuHelp).TextColor(m.env.P.TextMuted).SingleLine()
+		Text(m.ctx(), text, tokens.MenuHelp).TextColor(m.env.P.TextMuted).SingleLine()
 	})
 }
 
-// Note adds a wrapped help paragraph under an item (.viewer-action-help:
-// 260 wide at most, 11 / 1.5, padding 0 10 10).
+// Note adds a wrapped help paragraph under an item (260 wide at most,
+// 11 / 1.5, padding 0 10 10).
 func (m *MenuBuilder) Note(text string) {
 	Text(m.ctx(), text, tokens.MenuNoteText).
 		TextColor(m.env.P.TextMuted).MaxWidth(tokens.MenuNoteMaxWidth).Padding(0, tokens.MenuHelpPadX, tokens.MenuHelpPadX, tokens.MenuHelpPadX)
@@ -234,7 +233,7 @@ func (m *MenuBuilder) Radio(p MenuItemProps, selected bool) bool {
 
 // IconCheck adds an entry that keeps its Icon in the leading slot and shows a
 // check mark at the trailing edge while selected (the choice is read from the
-// check mark, as in the viewer's quality and size menus), and reports a choice.
+// check mark, as in a quality or size menu), and reports a choice.
 func (m *MenuBuilder) IconCheck(p MenuItemProps, selected bool) bool {
 	return m.entry(p, m.parts().RadioItem(selected), slotTrailing, selected)
 }
@@ -290,12 +289,12 @@ func (m *MenuBuilder) entry(p MenuItemProps, it ui.Element, slot menuSlot, on bo
 			switch {
 			case p.Detail != "":
 				Text(m.ctx(), p.Label, tokens.MenuItemStrong)
-				Text(m.ctx(), p.Detail, tokens.ViewerShortcut).TextColor(env.P.TextMuted).
+				Text(m.ctx(), p.Detail, tokens.MenuShortcut).TextColor(env.P.TextMuted).
 					Margin(tokens.MenuItemDetailGap, 0, 0, 0)
 			case p.Strong:
 				Text(m.ctx(), p.Label, tokens.MenuItemStrong)
 			default:
-				Text(m.ctx(), p.Label, tokens.ViewerMenuItem)
+				Text(m.ctx(), p.Label, tokens.MenuItemText)
 			}
 		})
 		if slot == slotTrailing && on {

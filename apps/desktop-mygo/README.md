@@ -66,7 +66,13 @@ installer, no store package, no upload. Distribution is a separate, explicitly a
 - Run the app: no `go tool mygo dev`, no `go run .`, no executing the built binary or the `.app` (it opens a window).
   The user checks the visuals.
 - Touch the production apps (`org.dringg.phone`, `org.dringg.phone.desktop`), their data folders or Keychain items.
+  MyGo's default user-data folder is `~/Library/Application Support/DringgPhone` (the name in `mygo.json`), which is the
+  production folder of the native macOS app: `main.go` redirects user data, cache and logs to
+  `DringgPhoneDesktop.org.dringg.phone.mygo.dev` folders (`paths.go`) before anything runs. Never use a window
+  `StateKey` or `App.SetLocale` before that call (a test enforces it), and never pick a data folder with
+  `os.UserConfigDir` yourself.
 - Use distribution signing identities, notarize, publish, upload, deploy or push without explicit authorisation.
 - Write secrets to logs, snapshots, preference files or web storage.
 - Run git commands that change state in a tree with other people's uncommitted work.
-- Add a webview, a web package or a different component library (`make check-no-web` guards it).
+- Add a webview, a web page, a web package or a different component library (`make check-no-web` guards it, including
+  aliased imports, `WindowOptions.URL`/`.Page` and windows without `Content`: `internal/noweb`).

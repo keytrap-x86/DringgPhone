@@ -31,8 +31,8 @@ type SelectProps struct {
 	Small    bool
 	Invalid  bool
 	Disabled bool
-	// Height fixes the trigger height (the local address select is 34, the
-	// log and capture ones 32 and 40); 0 keeps the minimum of 36 or 32.
+	// Height fixes the trigger height (the address select is 34, the
+	// log one 32 and the form one 40); 0 keeps the minimum of 36 or 32.
 	Height float32
 	// MaxWidth caps the trigger (the log level select is 150 wide at most).
 	MaxWidth float32

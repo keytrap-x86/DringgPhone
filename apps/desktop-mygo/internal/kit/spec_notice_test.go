@@ -99,38 +99,6 @@ func TestUpdateBannerIconAndPadding(t *testing.T) {
 	}
 }
 
-// B-84: the update block of the settings has 24 above it, 20 of padding and a
-// dashed top rule of the standard border colour.
-func TestUpdateSettingsDashedRuleAndMargin(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		p := palette(dark)
-		var above, sec ui.Rect
-		tt := bsurface(t, kittest.Options{W: 400, H: 300, Dark: dark}, func(c *ui.Context) {
-			ui.Column(c).Width(300).Children(func() {
-				above = ui.Box(c).Height(10).Bounds()
-				sec = UpdateSettingsSection(c, func() { ui.Box(c).Size(10, 10) }).Bounds()
-			})
-		})
-		if g := sec.Y - (above.Y + above.H); g != 24 {
-			t.Errorf("dark=%v: margin above %v, want 24", dark, g)
-		}
-		// Dashes: along the top row some pixels are the border colour and some are the surface.
-		on, off := 0, 0
-		for x := int(sec.X); x < int(sec.X+sec.W); x++ {
-			got := kittest.Pixel(tt, float32(x)+0.5, sec.Y+0.5)
-			switch {
-			case kittest.Near(got, p.Border, 8):
-				on++
-			case kittest.Near(got, p.Surface, 3):
-				off++
-			}
-		}
-		if on < 40 || off < 40 {
-			t.Errorf("dark=%v: top rule has %d border pixels and %d gaps over 300: not dashed", dark, on, off)
-		}
-	}
-}
-
 // B-85 and B-86: the notice's icon is 18 DIPs after 16 DIPs of padding,
 // the text follows a 10 DIP gap; the box is 4 DIPs rounded; the info and
 // warning variants take their colours (TestNoticeLooks).
@@ -168,17 +136,16 @@ func TestErrorNoticeInsetsAndRadius(t *testing.T) {
 }
 
 // B-87: the technical details: a 12 DIP summary, a mono 11 pre that wraps, 8 DIPs
-// under the summary. The ErrorNotice has no cap of its own (the notice scrolls);
-// the 150 DIP cap of the diagnostic block is a ScrollArea of the same height.
-func TestNoticeDetailsStyleAndDiagnosticCap(t *testing.T) {
+// under the summary. The ErrorNotice has no cap of its own (the notice scrolls).
+func TestNoticeDetailsStyle(t *testing.T) {
 	if s := tokens.NoticeSummaryText; s.Size != 12 {
 		t.Errorf("summary %+v", s)
 	}
 	if s := tokens.NoticePreText; s.Size != 11 || !s.Mono {
 		t.Errorf("pre %+v", s)
 	}
-	if tokens.NoticePreTop != 8 || tokens.DiagnosticErrorMaxHeight != 150 {
-		t.Errorf("pre margin %v, diagnostic cap %v", tokens.NoticePreTop, tokens.DiagnosticErrorMaxHeight)
+	if tokens.NoticePreTop != 8 {
+		t.Errorf("pre margin %v", tokens.NoticePreTop)
 	}
 	open := true
 	var notice ui.Rect
@@ -207,76 +174,6 @@ func TestNoticeDetailsStyleAndDiagnosticCap(t *testing.T) {
 	})
 	if notice.W != 420 || notice.H < 1+12+19+7+17+8+2*13+12 {
 		t.Errorf("notice %+v: a 200 character line must wrap inside it", notice)
-	}
-	// The diagnostic block: a ScrollArea capped at 150 scrolls its long mono text.
-	var area ui.Rect
-	bsurface(t, kittest.Options{W: 480, H: 700}, func(c *ui.Context) {
-		area = ScrollArea(c, ScrollProps{MaxHeight: tokens.DiagnosticErrorMaxHeight}, func() {
-			Text(c, strings.Repeat("ligne\n", 80), tokens.NoticePreText)
-		}).Width(300).Bounds()
-	})
-	if area.H != 150 {
-		t.Errorf("diagnostic scroll area %v high, want 150", area.H)
-	}
-}
-
-// B-88 and B-89: toast and arrival notice: 12/14 and 12/16 of padding, 12 DIPs
-// between the arrival's parts, the arrival (z 100) above the toast (z 90).
-func TestToastAndArrivalInsetsAndStacking(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		p := palette(dark)
-		var toast ui.Rect
-		tt := kittest.New(t, func(c *ui.Context) {
-			env := theme.Of(c)
-			ui.Column(c).Fill().Background(env.P.Surface).Children(func() {
-				toast = ClipboardToast(c, ToastProps{Message: "MMMMM"}).Bounds()
-			})
-		}, kittest.Options{W: 600, H: 300, Dark: dark})
-		tlook := NoticeLook(theme.ForPalette(dark, false), NoticeError)
-		ox, oy := textOrigin(t, tt, ui.Rect{X: toast.X + 2, Y: toast.Y + 2, W: toast.W - 4, H: toast.H - 4}, "MMMMM", tokens.ToastText, tlook.Foreground, tlook.Background, dark)
-		if d := ox - toast.X; !ovApprox(d, 1+14) {
-			t.Errorf("dark=%v: toast text %v from the edge, want 1 + 14", dark, d)
-		}
-		if d := oy - toast.Y; d < 13-1.5 || d > 13+1.5 {
-			t.Errorf("dark=%v: toast text %v from the top, want 1 + 12", dark, d)
-		}
-		if toast.H != 2+24+12*0+0 && toast.H < 2+24 {
-			t.Errorf("dark=%v: toast %v high", dark, toast.H)
-		}
-
-		var arrival ui.Rect
-		var toast2 ui.Rect
-		var gap1, gap2 ui.Rect
-		tt = kittest.New(t, func(c *ui.Context) {
-			env := theme.Of(c)
-			ui.Column(c).Fill().Background(env.P.Surface).Children(func() {
-				// The arrival notice is built first: only its z index can keep it above the toast.
-				arrival = ArrivalNotice(c, ArrivalNoticeProps{Label: "Demande", Body: func() {
-					gap1 = Text(c, "AAAA", tokens.ErrorNoticeBody).Bounds()
-					gap2 = Text(c, "BBBB", tokens.ErrorNoticeBody).Bounds()
-				}}).Bounds()
-				toast2 = ClipboardToast(c, ToastProps{Message: strings.Repeat("Un long message de copie impossible. ", 8)}).Bounds()
-			})
-		}, kittest.Options{W: 600, H: 300, Dark: dark})
-		if d := gap1.X - arrival.X; !ovApprox(d, 1+16) {
-			t.Errorf("dark=%v: arrival text %v from the edge, want 1 + 16", dark, d)
-		}
-		if d := gap2.X - (gap1.X + gap1.W); !ovApprox(d, 12) {
-			t.Errorf("dark=%v: arrival parts %v apart, want 12", dark, d)
-		}
-		if d := gap1.Y - arrival.Y; d < 12.5 || d > 17 {
-			t.Errorf("dark=%v: arrival text %v from the top, want 1 + 12", dark, d)
-		}
-		// Stacking: inside both boxes the arrival's fill (surface) wins over the toast's red.
-		if !(toast2.X < arrival.X && toast2.Y < arrival.Y) {
-			t.Skip("the toast does not surround the arrival notice in this window")
-		}
-		if got := kittest.Pixel(tt, arrival.X+arrival.W-4, arrival.Y+arrival.H-3); !kittest.Near(got, p.Surface, 3) {
-			t.Errorf("dark=%v: inside the arrival notice %+v, want its surface %+v (z 100 over the toast's z 90)", dark, got, p.Surface)
-		}
-	}
-	if tokens.ZToast != 90 || tokens.ZOverlay != 100 {
-		t.Error("z tokens")
 	}
 }
 

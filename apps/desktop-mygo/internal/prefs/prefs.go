@@ -7,9 +7,9 @@
 // What this package deliberately does not do: pick a file location or define
 // the on-disk format of DringgPhone's user preferences. That format is defined
 // elsewhere; the app either gives Store a path it owns or implements KV on top of
-// its own preferences. The source app's default path (<UserConfigDir>/dringg/
-// native-ui/preferences.json) was not carried over, so this module never
-// writes to, or reads from, the user data folders of the production apps.
+// its own preferences. There is no default path, so this package never writes to,
+// or reads from, the user data folders of the production apps: the caller's
+// path decides (see the storage folders in main, paths.go).
 //
 // Concurrency: a Store is safe for concurrent use inside one process. A
 // missing, empty or corrupt file reads as empty; a later Set rewrites it.

@@ -13,8 +13,8 @@ type AlertVariant uint8
 const (
 	AlertDefault     AlertVariant = iota // card surface and text
 	AlertDestructive                     // card surface, #c52c43 title, description at 90 %
-	AlertError                           // .error-alert: destructive text on danger-soft with a danger border
-	AlertWarning                         // .capture-warning: warning text on warning-soft with a warning border
+	AlertError                           // destructive text on danger-soft with a danger border
+	AlertWarning                         // warning text on warning-soft with a warning border
 )
 
 // AlertColors is what a variant draws.
@@ -51,7 +51,7 @@ type AlertProps struct {
 	Description string
 	// Body adds content below the description, in the same column.
 	Body func()
-	// MarginBottom is 20 for the .error-alert and .capture-warning overrides.
+	// MarginBottom is 20 for the error and warning variants.
 	MarginBottom float32
 	Key          any
 }

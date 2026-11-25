@@ -95,7 +95,7 @@ func TestDialogHeadingTypographyAndClose(t *testing.T) {
 	if s := tokens.DialogTitle; s.Size != 21 || s.Weight != 650 || s.LetterSpacingDIP() != -0.4 {
 		t.Errorf("default title %+v", s)
 	}
-	if s := tokens.DialogTitleHome; s.Size != 24 || s.Weight != 550 || s.Spacing != 0 {
+	if s := tokens.DialogTitleLarge; s.Size != 24 || s.Weight != 550 || s.Spacing != 0 {
 		t.Errorf("home title %+v", s)
 	}
 	if s := tokens.DialogDescription; s.Size != 12 || s.LineHeight != 1.6 {
@@ -113,7 +113,7 @@ func TestDialogHeadingTypographyAndClose(t *testing.T) {
 		if !ok {
 			t.Fatal("no title ink")
 		}
-		_, _, rw, rh := referenceInkAgainstPalette(t, "MMMMM", tokens.DialogTitleHome, p.BrandInk, p.SurfaceRaised, dark)
+		_, _, rw, rh := referenceInkAgainstPalette(t, "MMMMM", tokens.DialogTitleLarge, p.BrandInk, p.SurfaceRaised, dark)
 		if !near(x1-x0, rw, 1) || rh == 0 {
 			t.Errorf("dark=%v: title ink %d wide, want %d (24/550)", dark, x1-x0, rw)
 		}
@@ -240,7 +240,7 @@ func TestDialogFooterSpec(t *testing.T) {
 // sideways when they do not fit; a tall announcement scrolls.
 func TestDialogVariantsFormPaddingAndTabScroll(t *testing.T) {
 	// B-73, B-74: form padding 0 / 25 / 18.
-	for _, v := range []DialogVariant{DialogPassword, DialogGeneric} {
+	for _, v := range []DialogVariant{DialogNarrow, DialogGeneric} {
 		h, tt := newDialog(t, DialogProps{Variant: v, Title: "Titre", FormBody: true, Body: func() {
 			ui.Text(ovCtx, "Formulaire")
 			ui.Box(ovCtx).Key("end").Label("end").Height(10).WidthPercent(100)
@@ -278,7 +278,7 @@ func TestDialogVariantsFormPaddingAndTabScroll(t *testing.T) {
 	}
 	sel := 0
 	h2 := &dialogHarness{open: true, props: DialogProps{Variant: DialogSettings, Title: "Paramètres",
-		Tabs: &TabsProps{Variant: TabsSettings, Selected: &sel, AccessLabel: "Catégories", Tabs: tabs}}}
+		Tabs: &TabsProps{Selected: &sel, AccessLabel: "Catégories", Tabs: tabs}}}
 	tt2 := kittest.New(t, h2.view, kittest.Options{W: 480, H: 480})
 	kittest.Settle(tt2)
 	if h2.res.Panel.W != 448 {
@@ -303,16 +303,16 @@ func TestDialogVariantsFormPaddingAndTabScroll(t *testing.T) {
 	}
 }
 
-// B-76: the library dialog: 26 DIPs of padding, title 18/600, description
+// B-76: the small dialog: 26 DIPs of padding, title 18/600, description
 // 13/1.6 under an 8 DIP margin, the close button absolute 14 from top and right.
-func TestLibraryDialogSpec(t *testing.T) {
-	if s := tokens.DialogLibraryTitle; s.Size != 18 || s.Weight != 600 {
+func TestSmallDialogSpec(t *testing.T) {
+	if s := tokens.DialogSmallTitle; s.Size != 18 || s.Weight != 600 {
 		t.Errorf("title %+v", s)
 	}
-	if s := tokens.DialogLibraryDescription; s.Size != 13 || s.LineHeight != 1.6 {
+	if s := tokens.DialogSmallDescription; s.Size != 13 || s.LineHeight != 1.6 {
 		t.Errorf("description %+v", s)
 	}
-	h, tt := newDialog(t, DialogProps{Variant: DialogLibrary, Title: "Ajouter", Description: "Texte de la description", CloseLabel: "Fermer",
+	h, tt := newDialog(t, DialogProps{Variant: DialogSmall, Title: "Ajouter", Description: "Texte de la description", CloseLabel: "Fermer",
 		Body: func() { ui.Box(ovCtx).Key("lib").Label("lib").Height(10).WidthPercent(100) }}, kittest.Options{W: 1040, H: 680}, true)
 	panel := h.res.Panel
 	if panel.W != 440 {

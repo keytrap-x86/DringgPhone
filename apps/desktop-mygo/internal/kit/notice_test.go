@@ -8,7 +8,6 @@ import (
 
 	"dringgphone/desktop/internal/kit/kittest"
 	"dringgphone/desktop/internal/theme"
-	"dringgphone/desktop/internal/tokens"
 )
 
 func TestNoticeLooks(t *testing.T) {
@@ -32,19 +31,7 @@ func TestNoticeLooks(t *testing.T) {
 	}
 }
 
-func TestNoticeWidth(t *testing.T) {
-	cases := []struct{ w, max, margin, want float32 }{
-		{1040, 380, 16, 380},
-		{480, 380, 16, 380},
-		{400, 380, 16, 368},
-		{360, 440, 20, 320},
-		{30, 440, 20, 0},
-	}
-	for _, c := range cases {
-		if got := NoticeWidth(c.w, c.max, c.margin); got != c.want {
-			t.Errorf("NoticeWidth(%v,%v,%v) = %v, want %v", c.w, c.max, c.margin, got, c.want)
-		}
-	}
+func TestNoticeMaxHeight(t *testing.T) {
 	if NoticeMaxHeight(680) != 238 {
 		t.Errorf("35vh of 680 = %v", NoticeMaxHeight(680))
 	}
@@ -141,104 +128,15 @@ func TestErrorNoticeNarrowWindow(t *testing.T) {
 	}
 }
 
-func TestClipboardToastPlacement(t *testing.T) {
-	for _, w := range []int{1040, 480, 320} {
-		var r ui.Rect
-		closed := 0
-		tt := kittest.New(t, func(c *ui.Context) {
-			env := theme.Of(c)
-			c.SetTheme(theme.Build(env.Dark, c.Preferences()))
-			ui.Column(c).Fill().Background(env.P.Surface).Children(func() {
-				r = ClipboardToast(c, ToastProps{Message: "Le texte n'a pas pu être copié. Réessayez dans un instant.", CloseLabel: "Fermer", OnClose: func() { closed++ }}).Bounds()
-			})
-		}, kittest.Options{W: w, H: 300})
-		wf := float32(w)
-		if r.W > 380 || r.W > wf-32 {
-			t.Errorf("w=%d: toast %v wide exceeds min(380, w-32)", w, r.W)
-		}
-		if got := wf - (r.X + r.W); got != 16 {
-			t.Errorf("w=%d: right margin %v, want 16", w, got)
-		}
-		if got := 300 - (r.Y + r.H); got != 16 {
-			t.Errorf("w=%d: bottom margin %v, want 16", w, got)
-		}
-		if err := tt.Click("Fermer"); err != nil {
-			t.Fatal(err)
-		}
-		if closed != 1 {
-			t.Errorf("w=%d: close clicked %d times", w, closed)
-		}
-	}
-}
-
-func TestClipboardToastColorsAndScroll(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		var r ui.Rect
-		tt := kittest.New(t, func(c *ui.Context) {
-			env := theme.Of(c)
-			c.SetTheme(theme.Build(env.Dark, c.Preferences()))
-			ui.Column(c).Fill().Background(env.P.Surface).Children(func() {
-				r = ClipboardToast(c, ToastProps{Message: strings.Repeat("Un message très long. ", 120)}).Bounds()
-			})
-		}, kittest.Options{W: 480, H: 200, Dark: dark})
-		if r.H != 200-32 {
-			t.Errorf("tall toast is %v high, want the window minus its margins", r.H)
-		}
-		look := NoticeLook(theme.ForPalette(dark, false), NoticeError)
-		if got := kittest.Pixel(tt, r.X+3, r.Y+r.H/2); !kittest.Near(got, look.Background, 3) {
-			t.Errorf("dark=%v toast fill %+v, want %+v", dark, got, look.Background)
-		}
-	}
-}
-
-func TestArrivalNotice(t *testing.T) {
-	for _, w := range []int{1040, 360} {
-		var r ui.Rect
-		for _, dark := range []bool{false, true} {
-			tt := kittest.New(t, func(c *ui.Context) {
-				env := theme.Of(c)
-				c.SetTheme(theme.Build(env.Dark, c.Preferences()))
-				ui.Column(c).Fill().Background(env.P.Surface).Children(func() {
-					r = ArrivalNotice(c, ArrivalNoticeProps{Label: "Demande", Body: func() {
-						Text(c, "Quelqu'un veut se connecter à cet ordinateur et attend votre réponse.", tokens.ErrorNoticeBody).Grow(1)
-						Button(c, ButtonProps{Label: "Autoriser", Size: SizeSm})
-					}}).Bounds()
-				})
-			}, kittest.Options{W: w, H: 300, Dark: dark})
-			wf := float32(w)
-			if r.W > 440 || r.W > wf-40 {
-				t.Errorf("w=%d: arrival %v wide exceeds min(440, w-40)", w, r.W)
-			}
-			if got := wf - (r.X + r.W); got != 20 {
-				t.Errorf("w=%d: right margin %v, want 20", w, got)
-			}
-			if got := 300 - (r.Y + r.H); got != 20 {
-				t.Errorf("w=%d: bottom margin %v, want 20", w, got)
-			}
-			if got := kittest.Pixel(tt, r.X+3, r.Y+r.H/2); !kittest.Near(got, palette(dark).Surface, 3) {
-				t.Errorf("w=%d dark=%v: fill %+v", w, dark, got)
-			}
-			if _, ok := tt.Access("Demande"); !ok {
-				t.Error("arrival notice is not named")
-			}
-		}
-	}
-}
-
-// ErrorNotice.svelte:17 (size="icon-sm" = size-8) against home.css
-// .clipboard-error button (24 x 24).
-func TestNoticeCloseSizes(t *testing.T) {
+// ErrorNotice.svelte:17: the dismiss button is size="icon-sm" = size-8.
+func TestNoticeCloseSize(t *testing.T) {
 	tt := bsurface(t, kittest.Options{W: 480, H: 600}, func(c *ui.Context) {
 		ui.Column(c).Width(420).Children(func() {
 			ErrorNotice(c, NoticeProps{Title: "Erreur", Message: "Message.", OnDismiss: func() {}, DismissLabel: "Fermer le message"})
 		})
-		ClipboardToast(c, ToastProps{Message: "Copie impossible.", CloseLabel: "Fermer l’erreur de copie", OnClose: func() {}})
 	})
 	if b, ok := tt.Access("Fermer le message"); !ok || b.Bounds.W != 32 || b.Bounds.H != 32 {
 		t.Errorf("notice close %v %v, want 32x32", b.Bounds, ok)
-	}
-	if b, ok := tt.Access("Fermer l’erreur de copie"); !ok || b.Bounds.W != 24 || b.Bounds.H != 24 {
-		t.Errorf("toast close %v %v, want 24x24", b.Bounds, ok)
 	}
 }
 

@@ -7,8 +7,8 @@ import (
 	"dringgphone/desktop/internal/tokens"
 )
 
-// ToggleProps describes the LAN switch of the host settings (.lan-toggle,
-// ui-spec 4.3): 40x24, a 18 DIP round thumb that slides 16.
+// ToggleProps describes a switch (ui-spec 4.3): 40x24, a 18 DIP round thumb that
+// slides 16.
 type ToggleProps struct {
 	// On is the switch value, owned by the caller.
 	On *bool
@@ -69,9 +69,9 @@ func Toggle(c *ui.Context, p ToggleProps) ui.Element {
 				tokens.ShadowSwitchThumb.Spread, tokens.ShadowSwitchThumb.Resolve(env.P))
 		if look.Ringed {
 			// outline: 3px accent-border at offset 3 (support.css:31); it follows the radius.
-			edge := tokens.SwitchRingGap + tokens.LanToggleOutline
+			edge := tokens.SwitchRingGap + tokens.ToggleOutline
 			ui.Box(c).Absolute().Top(-edge).Right(-edge).Bottom(-edge).Left(-edge).
-				Radius(tokens.Radius+edge).Border(tokens.LanToggleOutline, env.P.AccentBorder).IgnoreInput(true)
+				Radius(tokens.Radius+edge).Border(tokens.ToggleOutline, env.P.AccentBorder).IgnoreInput(true)
 		}
 	})
 }

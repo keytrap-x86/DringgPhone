@@ -1,7 +1,9 @@
 package theme
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -47,10 +49,13 @@ func TestBuildMapsTokens(t *testing.T) {
 	}
 }
 
+// testKey is the key of the tests; the app builds its own from platform.AppIdentity.
+const testKey = "test.pref.appearance"
+
 func TestManagerPersistsAndFallsBack(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "p.json")
 	var sources []string
-	m := NewManager(prefs.NewStore(path), func(s string) { sources = append(sources, s) })
+	m := NewManager(prefs.NewStore(path), testKey, func(s string) { sources = append(sources, s) })
 	if m.Preference() != System {
 		t.Fatal("default must be system")
 	}
@@ -69,14 +74,14 @@ func TestManagerPersistsAndFallsBack(t *testing.T) {
 		t.Error("unsubscribed callback still called")
 	}
 	// A new process reads the file.
-	again := NewManager(prefs.NewStore(path), nil)
+	again := NewManager(prefs.NewStore(path), testKey, nil)
 	if again.Preference() != Light {
 		t.Errorf("reloaded %q", again.Preference())
 	}
 	// Garbage in the file falls back to system.
 	bad := &prefs.Memory{}
-	bad.Set(StorageKey, "purple")
-	if NewManager(bad, nil).Preference() != System {
+	bad.Set(testKey, "purple")
+	if NewManager(bad, testKey, nil).Preference() != System {
 		t.Error("invalid value must read as system")
 	}
 	m.Start()
@@ -86,7 +91,7 @@ func TestManagerPersistsAndFallsBack(t *testing.T) {
 }
 
 func TestApplyFollowsSystemAndOverride(t *testing.T) {
-	m := NewManager(&prefs.Memory{}, nil)
+	m := NewManager(&prefs.Memory{}, testKey, nil)
 	var env Env
 	var dark bool
 	view := func(c *ui.Context) {
@@ -139,7 +144,7 @@ func TestReduceMotion(t *testing.T) {
 // must still carry the tokens, in both themes (ui-spec 2, "portal content").
 func TestPortalContentUsesTokens(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		m := NewManager(&prefs.Memory{}, nil)
+		m := NewManager(&prefs.Memory{}, testKey, nil)
 		open := true
 		var panel ui.Rect
 		view := func(c *ui.Context) {
@@ -197,26 +202,69 @@ func TestHighContrastPalette(t *testing.T) {
 	}
 }
 
-// A-48 and A-50: system, light and dark, stored under the original key and
-// values in the preferences file (not localStorage).
+// The preference is stored under the key the caller gives, as one of the three
+// values system, light, dark: the format of the existing preferences file
+// (<app id>.pref.appearance). Nothing is written under another key.
 func TestPreferenceKeyAndValues(t *testing.T) {
-	if StorageKey != "dringg.theme.v1" {
-		t.Fatalf("storage key %q", StorageKey)
-	}
 	if string(System) != "system" || string(Light) != "light" || string(Dark) != "dark" {
 		t.Errorf("values %q %q %q", System, Light, Dark)
 	}
 	path := filepath.Join(t.TempDir(), "preferences.json")
-	m := NewManager(prefs.NewStore(path), nil)
+	m := NewManager(prefs.NewStore(path), testKey, nil)
 	for _, p := range []Preference{Dark, Light, System} {
 		if err := m.Set(p); err != nil {
 			t.Fatal(err)
 		}
-		if v, ok := prefs.NewStore(path).Get("dringg.theme.v1"); !ok || v != string(p) {
+		if v, ok := prefs.NewStore(path).Get(testKey); !ok || v != string(p) {
 			t.Errorf("file holds %q (%v) after Set(%q)", v, ok, p)
 		}
 	}
-	if NewManager(prefs.NewStore(filepath.Join(t.TempDir(), "none.json")), nil).Preference() != System {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(raw), ":") != 1 {
+		t.Errorf("exactly one key expected in the file:\n%s", raw)
+	}
+	if NewManager(prefs.NewStore(filepath.Join(t.TempDir(), "none.json")), testKey, nil).Preference() != System {
 		t.Error("no file must fall back to system")
 	}
+	for _, v := range []string{"", "Dark", "auto", "dark "} {
+		bad := &prefs.Memory{}
+		bad.Set(testKey, v)
+		if NewManager(bad, testKey, nil).Preference() != System {
+			t.Errorf("stored %q must read as system", v)
+		}
+	}
+}
+
+// The key is a parameter: another key never sees the value, and an empty key
+// persists nothing.
+func TestManagerKeyIsAParameter(t *testing.T) {
+	store := &prefs.Memory{}
+	NewManager(store, "a.pref.appearance", nil).Set(Dark)
+	if v, ok := store.Get("a.pref.appearance"); !ok || v != "dark" {
+		t.Fatalf("stored %q %v", v, ok)
+	}
+	if NewManager(store, "b.pref.appearance", nil).Preference() != System {
+		t.Error("another key must not see the value")
+	}
+	if NewManager(store, "a.pref.appearance", nil).Preference() != Dark {
+		t.Error("same key must reload")
+	}
+	mem := &prefs.Memory{}
+	m := NewManager(mem, "", nil)
+	m.Set(Light)
+	if m.Preference() != Light {
+		t.Error("an empty key keeps the choice in memory")
+	}
+	if _, ok := mem.Get(""); ok {
+		t.Error("an empty key must not be written")
+	}
+	if off := m.Subscribe(nil); off == nil {
+		t.Error("Subscribe(nil) returns a usable off function")
+	} else {
+		off()
+	}
+	m.Set(Dark) // must not panic
 }

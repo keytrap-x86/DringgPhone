@@ -14,9 +14,7 @@ type CardVariant uint8
 const (
 	CardDefault  CardVariant = iota // rounded, 1 DIP border, shadow-sm, py 24, gap 24
 	CardSettings                    // .settings-card: gap 18, py 21, sides 21, no shadow
-	CardFlush                       // .viewer-card, .capture-preview-card: padding 0, gap 0, clipped, no shadow
-	CardControls                    // .capture-controls-card: py 20, gap 0
-	CardRates                       // .capture-rates-card: gap 16, margin-top 18
+	CardFlush                       // padding 0, gap 0, clipped, no shadow (a card around media or a list)
 )
 
 // CardBox is the measured box of a variant, exported for tests of screens.
@@ -33,10 +31,6 @@ func CardBoxOf(v CardVariant) CardBox {
 		b.PaddingY, b.Gap, b.Side, b.Shadow = tokens.CardSettingsPaddingY, tokens.CardSettingsGap, tokens.CardSettingsSide, false
 	case CardFlush:
 		b.PaddingY, b.Gap, b.Shadow, b.Clip = 0, 0, false, true
-	case CardControls:
-		b.PaddingY, b.Gap = tokens.CardCapturePaddingY, 0
-	case CardRates:
-		b.Gap, b.MarginTop = tokens.CardRatesGap, tokens.CardRatesMarginTop
 	}
 	return b
 }

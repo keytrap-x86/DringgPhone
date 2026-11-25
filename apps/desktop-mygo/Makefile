@@ -8,7 +8,8 @@ REQ := env DRINGG_REQUIRE_CORE=1
 build: ; $(ENV) go build ./...
 vet:   ; $(ENV) go vet ./...
 # CGO_ENABLED=0 is the real target (Windows builds without a C toolchain); the engine create/destroy cycle
-# test takes ~100 s because each core create+destroy takes ~1 s. test-short skips only that test.
+# test takes ~100 s because each core create+destroy takes ~1 s. test-short skips only that test;
+# the token staleness test (go run ./gen, about a second) runs under -short too.
 test:  ; $(ENV) $(REQ) CGO_ENABLED=0 go test -count=1 -timeout 20m ./...
 test-short: ; $(ENV) $(REQ) CGO_ENABLED=0 go test -short -count=1 -timeout 20m ./...
 test-cgo:  ; $(ENV) $(REQ) CGO_ENABLED=1 go test -count=1 -timeout 20m ./...
@@ -16,8 +17,13 @@ test-race: ; $(ENV) $(REQ) CGO_ENABLED=1 go test -race -count=1 -timeout 20m ./.
 core:  ; ./scripts/build-core.sh
 # Regenerates internal/tokens/tokens_gen.go from design/ (a test fails when it is stale).
 generate: ; $(ENV) go generate ./...
-# No webview, Wails, JS or CSS in the app (go list -deps on the four targets, file scan, Go sources).
-check-no-web: ; ./scripts/check-no-web.sh
+# No webview, Wails, JS or CSS in the app: the shell script (go list -deps on the four targets,
+# file scan, text scan) and the alias-proof Go guard internal/noweb (go/parser + go/types over
+# every file of the module: WebView, WindowOptions.URL/.Page, Window.Page().Load*, windows without
+# Content, web plugins, ...). Both must pass.
+check-no-web:
+	./scripts/check-no-web.sh
+	$(ENV) go test -count=1 ./internal/noweb/
 # The library is never built silently: check tells you to run `make core`.
 check-core:
 	@$(ENV) sh -c 'if [ ! -f "$$DRINGG_CORE_LIB" ]; then echo "make check: core library not found at $$DRINGG_CORE_LIB" >&2; echo "run: make core   (builds libdringg from the repository core), or set DRINGG_CORE_LIB" >&2; exit 1; fi; echo "core library: $$DRINGG_CORE_LIB"'

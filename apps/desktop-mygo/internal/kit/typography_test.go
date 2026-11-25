@@ -32,14 +32,3 @@ func TestTabularFiguresHaveEqualAdvance(t *testing.T) {
 		t.Skipf("Geist digits are already tabular without tnum (%v): the flag cannot be observed", a)
 	}
 }
-
-// The metric token that carries counters in this module is tabular.
-func TestMetricStylesAreTabular(t *testing.T) {
-	for name, s := range map[string]tokens.TextStyle{
-		"CaptureMetricValue": tokens.CaptureMetricValue,
-	} {
-		if !s.Tabular {
-			t.Errorf("%s is not tabular", name)
-		}
-	}
-}

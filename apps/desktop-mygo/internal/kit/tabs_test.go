@@ -11,14 +11,10 @@ import (
 )
 
 type tabsHarness struct {
-	props TabsProps
-	sel   int
-	res   TabsResult
-	// closed and newN count the close and new presses.
-	closed  []int
-	newN    int
+	props   TabsProps
+	sel     int
+	res     TabsResult
 	changes int
-	rects   OverlayRects
 }
 
 func (h *tabsHarness) view(c *ui.Context) {
@@ -30,12 +26,6 @@ func (h *tabsHarness) view(c *ui.Context) {
 		h.res = Tabs(c, p)
 		if h.res.Changed {
 			h.changes++
-		}
-		if h.res.Closed >= 0 {
-			h.closed = append(h.closed, h.res.Closed)
-		}
-		if h.res.New {
-			h.newN++
 		}
 	})
 }
@@ -51,7 +41,7 @@ func newTabs(t *testing.T, p TabsProps, o kittest.Options) (*tabsHarness, *ui.Te
 }
 
 func settingsTabs() TabsProps {
-	return TabsProps{Variant: TabsSettings, AccessLabel: "Catégorie de paramètres", Tabs: []Tab{
+	return TabsProps{AccessLabel: "Catégorie de paramètres", Tabs: []Tab{
 		{Label: "Apparence"}, {Label: "Connexion"}, {Label: "Partage", Disabled: true}, {Label: "Sécurité"}, {Label: "Diagnostics"}}}
 }
 
@@ -199,138 +189,9 @@ func TestTabsIndicatorSlides(t *testing.T) {
 	}
 }
 
-func TestTabsLibraryVariant(t *testing.T) {
-	p := TabsProps{Variant: TabsLibrary, AccessLabel: "Mes ordinateurs", Tabs: []Tab{
-		{Label: "Enregistrés", Icon: IconCheck}, {Label: "Récents", Icon: IconCheck}, {Label: "Mon compte", Icon: IconCheck, Right: true}}}
-	h, tt := newTabs(t, p, kittest.Options{W: 480, H: 200})
-	for _, n := range []string{"Enregistrés", "Récents", "Mon compte"} {
-		a, ok := tt.AccessByRole(ui.RoleTab, n)
-		if !ok || a.Bounds.H < 32-0.5 {
-			t.Fatalf("%s: %+v %v", n, a, ok)
-		}
-	}
-	// "Mon compte" sits at the far end (margin-left: auto).
-	last, _ := tt.AccessByRole(ui.RoleTab, "Mon compte")
-	l, _ := tt.AccessByRole(ui.RoleTabList, "Mes ordinateurs")
-	if l.Bounds.X+l.Bounds.W-(last.Bounds.X+last.Bounds.W) > 1 {
-		t.Errorf("last tab not at the end: tab %+v list %+v", last.Bounds, l.Bounds)
-	}
-	// ... of the strip, not only of the tabs: the list fills the strip (the
-	// harness pads the 480 DIP window by 24 on each side).
-	if end := last.Bounds.X + last.Bounds.W; end < 480-24-2 {
-		t.Errorf("the right-aligned tab ends at %v, the strip at 456", end)
-	}
-	if first, _ := tt.AccessByRole(ui.RoleTab, "Récents"); first.Bounds.X+first.Bounds.W > last.Bounds.X-20 {
-		t.Errorf("a gap must separate Récents %+v from Mon compte %+v", first.Bounds, last.Bounds)
-	}
-	if err := tt.Click("Récents"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if h.sel != 1 {
-		t.Errorf("sel %d", h.sel)
-	}
-}
-
-func viewerTabs3() TabsProps {
-	return TabsProps{Variant: TabsViewer, AccessLabel: "Sessions", NewLabel: "Nouvelle connexion", Tabs: []Tab{
-		{Label: "123 456 789", Tooltip: "Bureau de Paul", CloseLabel: "Fermer la session 123", Heading: func() { ui.Text(ovCtx, "Direct") }},
-		{Label: "987 654 321", Tooltip: "Salon", CloseLabel: "Fermer la session 987", Dot: tokens.Light.Success},
-		{Label: "000 000 000", CloseLabel: "Fermer la session 000", DotFaded: true},
-	}}
-}
-
-func TestViewerTabsStrip(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		p := &tokens.Light
-		if dark {
-			p = &tokens.Dark
-		}
-		h := &tabsHarness{props: viewerTabs3()}
-		tt := kittest.New(t, func(c *ui.Context) { ovCtx = c; h.view(c) }, kittest.Options{W: 760, H: 120, Dark: dark})
-		kittest.Settle(tt)
-		a, ok := tt.AccessByRole(ui.RoleTab, "123 456 789")
-		if !ok || !a.Selected {
-			t.Fatalf("selected tab %+v %v", a, ok)
-		}
-		if !ovApprox(a.Bounds.H, tokens.ViewerTabHeight) {
-			t.Errorf("tab height %v, want 29", a.Bounds.H)
-		}
-		b, _ := tt.AccessByRole(ui.RoleTab, "987 654 321")
-		if b.Selected || b.Bounds.W > tokens.ViewerTabMaxWidth {
-			t.Errorf("unselected tab %+v", b)
-		}
-		// Selected tab: raised fill and a 2 DIP accent underline below the 29 DIP button.
-		y := a.Bounds.Y + a.Bounds.H + 1
-		if got := kittest.Pixel(tt, a.Bounds.X+a.Bounds.W/2, y); !kittest.Near(got, p.Accent, 3) {
-			t.Errorf("dark=%v: underline %+v, want %+v", dark, got, p.Accent)
-		}
-		if got := kittest.Pixel(tt, b.Bounds.X+b.Bounds.W/2, y); kittest.Near(got, p.Accent, 10) {
-			t.Errorf("dark=%v: underline under an unselected tab", dark)
-		}
-		if got := kittest.Pixel(tt, a.Bounds.X+a.Bounds.W-3, a.Bounds.Y+2); !kittest.Near(got, p.SurfaceRaised, 3) && dark {
-			t.Errorf("dark=%v: selected fill %+v, want %+v", dark, got, p.SurfaceRaised)
-		}
-		// Close buttons: 25 x 27, named per session.
-		cb, ok := tt.AccessByRole(ui.RoleButton, "Fermer la session 123")
-		if !ok || !ovApprox(cb.Bounds.W, 25) || !ovApprox(cb.Bounds.H, 27) {
-			t.Errorf("close button %+v %v", cb.Bounds, ok)
-		}
-		nb, ok := tt.AccessByRole(ui.RoleButton, "Nouvelle connexion")
-		if !ok || !ovApprox(nb.Bounds.W, 29) || !ovApprox(nb.Bounds.H, 28) {
-			t.Errorf("new button %+v %v", nb.Bounds, ok)
-		}
-		// The tooltip text is the tab's description.
-		if a.Description != "Bureau de Paul" {
-			t.Errorf("tab description %q", a.Description)
-		}
-	}
-}
-
-func TestViewerTabsActions(t *testing.T) {
-	h := &tabsHarness{props: viewerTabs3()}
-	tt := kittest.New(t, func(c *ui.Context) { ovCtx = c; h.view(c) }, kittest.Options{W: 760, H: 120})
-	kittest.Settle(tt)
-	if err := tt.Click("Fermer la session 987"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if len(h.closed) != 1 || h.closed[0] != 1 {
-		t.Errorf("closed %v, want [1]", h.closed)
-	}
-	if h.sel != 0 {
-		t.Errorf("closing another tab must not select it: sel=%d", h.sel)
-	}
-	if err := tt.Click("Nouvelle connexion"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if h.newN != 1 {
-		t.Errorf("new presses %d", h.newN)
-	}
-	if err := tt.Click("987 654 321"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if h.sel != 1 {
-		t.Errorf("sel %d", h.sel)
-	}
-	// Arrow keys loop in the viewer strip too (D-09); the click left the focus on the tab.
-	tt.Key(0, ui.KeyEnd)
-	tt.Frame()
-	if h.sel != 2 {
-		t.Errorf("End: %d", h.sel)
-	}
-	tt.Key(0, ui.KeyRight)
-	tt.Frame()
-	if h.sel != 0 {
-		t.Errorf("Right must wrap: %d", h.sel)
-	}
-}
-
 func TestTabsEmptyAndNilAreSafe(t *testing.T) {
-	h, _ := newTabs(t, TabsProps{Variant: TabsSettings}, kittest.Options{})
-	if h.res.Closed != -1 {
+	h, _ := newTabs(t, TabsProps{}, kittest.Options{})
+	if h.res.Pressed != -1 {
 		t.Errorf("empty strip result %+v", h.res)
 	}
 }
@@ -383,185 +244,4 @@ func TestTooltipShowsAfterDelayAndReportsRect(t *testing.T) {
 	}
 	// Empty text is a no-op.
 	Tooltip(nil, ui.Element{}, TooltipProps{})
-}
-
-func TestViewerTabTooltipReportsRect(t *testing.T) {
-	h := &tabsHarness{props: viewerTabs3()}
-	h.props.Rects = &h.rects
-	tt := kittest.New(t, func(c *ui.Context) { ovCtx = c; h.view(c) }, kittest.Options{W: 760, H: 160})
-	kittest.Settle(tt)
-	b, _ := tt.AccessByRole(ui.RoleTab, "987 654 321")
-	kittest.Hover(tt, b.Bounds)
-	if !tt.HasText("Salon") {
-		t.Fatal("tab tooltip not shown")
-	}
-	if len(h.rects.Rects()) != 1 {
-		t.Errorf("tab tooltip rect not reported: %v", h.rects.m)
-	}
-}
-
-// A library container of 460 DIPs or less draws 12 px labels (container query).
-func TestTabsLibraryNarrowContainerShrinksLabels(t *testing.T) {
-	tabs := []Tab{{Label: "Enregistrés", Icon: IconCheck}, {Label: "Récents", Icon: IconCheck}, {Label: "Mon compte", Icon: IconCheck, Right: true}}
-	width := func(w float32) float32 {
-		_, tt := newTabs(t, TabsProps{Variant: TabsLibrary, AccessLabel: "Mes ordinateurs", Width: w, Tabs: tabs}, kittest.Options{W: 900, H: 200})
-		a, _ := tt.AccessByRole(ui.RoleTab, "Enregistrés")
-		return a.Bounds.W
-	}
-	wide, narrow := width(900), width(460)
-	if !(narrow < wide) {
-		t.Errorf("narrow tab %v must be tighter than wide %v", narrow, wide)
-	}
-	if tokens.LibraryTabNarrow.Size != 12 || tokens.LibraryTab.Size != 13 {
-		t.Error("tab sizes")
-	}
-}
-
-// manyViewerTabs overflows a narrow strip.
-func manyViewerTabs(n int) TabsProps {
-	p := TabsProps{Variant: TabsViewer, AccessLabel: "Sessions", NewLabel: "Nouvelle connexion"}
-	for i := 0; i < n; i++ {
-		label := "poste " + string(rune('A'+i))
-		p.Tabs = append(p.Tabs, Tab{Label: label, Tooltip: label, CloseLabel: "Fermer la session " + label, CloseTooltip: "Fermer la session"})
-	}
-	return p
-}
-
-// The strip scrolls the selected tab into view when the application raises
-// ScrollSelected in the frame the selection changed (ViewerWindow.svelte
-// scrollIntoView, block and inline nearest).
-func TestViewerTabsScrollSelectedIntoView(t *testing.T) {
-	h := &tabsHarness{props: manyViewerTabs(12)}
-	tt := kittest.New(t, func(c *ui.Context) { ovCtx = c; h.view(c) }, kittest.Options{W: 480, H: 120})
-	kittest.Settle(tt)
-	last, ok := tt.AccessByRole(ui.RoleTab, "poste L")
-	if !ok {
-		t.Fatal("no last tab")
-	}
-	if last.Bounds.X < 480 {
-		t.Fatalf("the last tab starts at %v: the strip does not overflow a 480 wide window", last.Bounds.X)
-	}
-	h.sel = 11
-	h.props.ScrollSelected = true
-	tt.Frame()
-	h.props.ScrollSelected = false
-	kittest.Settle(tt)
-	last, _ = tt.AccessByRole(ui.RoleTab, "poste L")
-	if last.Bounds.X+last.Bounds.W > 480 || last.Bounds.X < 0 {
-		t.Errorf("selected tab not scrolled into view: %+v", last.Bounds)
-	}
-	// Without the request the strip keeps where the user left it.
-	h.sel = 0
-	tt.Frame()
-	kittest.Settle(tt)
-	first, _ := tt.AccessByRole(ui.RoleTab, "poste A")
-	if first.Bounds.X >= 0 && first.Bounds.X+first.Bounds.W <= 480 {
-		t.Errorf("the strip scrolled without being asked: %+v", first.Bounds)
-	}
-}
-
-// FocusSelected puts the keyboard focus on the selected tab (activateTab and
-// closeTab focus the active tab).
-func TestViewerTabsFocusSelected(t *testing.T) {
-	h := &tabsHarness{props: viewerTabs3()}
-	tt := kittest.New(t, func(c *ui.Context) { ovCtx = c; h.view(c) }, kittest.Options{W: 760, H: 120})
-	kittest.Settle(tt)
-	if tt.Focused("987 654 321") || tt.Focused("123 456 789") {
-		t.Fatal("a tab has the focus before it was asked")
-	}
-	h.sel = 1
-	h.props.FocusSelected = true
-	tt.Frame()
-	h.props.FocusSelected = false
-	tt.Frame()
-	if a, _ := tt.AccessByRole(ui.RoleTab, "987 654 321"); !a.Focused {
-		t.Errorf("selected tab not focused: %+v", a)
-	}
-	if a, _ := tt.AccessByRole(ui.RoleTab, "123 456 789"); a.Focused {
-		t.Error("the old tab keeps the focus")
-	}
-}
-
-// The close button's title tip is its own text, apart from its accessible name.
-func TestViewerTabsCloseTooltip(t *testing.T) {
-	h := &tabsHarness{props: manyViewerTabs(3)}
-	tt := kittest.New(t, func(c *ui.Context) { ovCtx = c; h.view(c) }, kittest.Options{W: 760, H: 120})
-	kittest.Settle(tt)
-	cb, ok := tt.AccessByRole(ui.RoleButton, "Fermer la session poste A")
-	if !ok || cb.Description != "Fermer la session" {
-		t.Fatalf("close button %+v %v", cb, ok)
-	}
-	// A tab without CloseTooltip has no description on its close button.
-	h.props.Tabs[0].CloseTooltip = ""
-	tt.Frame()
-	if cb, _ := tt.AccessByRole(ui.RoleButton, "Fermer la session poste A"); cb.Description != "" {
-		t.Errorf("description %q", cb.Description)
-	}
-}
-
-// The selected tab controls its panel and the panel is named after the tab
-// (aria-controls, tabpanel, aria-labelledby).
-func TestViewerTabsPanelRelations(t *testing.T) {
-	var sel int
-	var reported bool
-	tt := kittest.New(t, func(c *ui.Context) {
-		env := theme.Of(c)
-		var tab ui.Element
-		var hasTab bool
-		c.SetTheme(theme.Build(env.Dark, c.Preferences()))
-		panel := ui.Column(c.Key("panel")).Fill().Background(env.P.Surface).Role(ui.RoleTabPanel)
-		panel.Children(func() {
-			p := viewerTabs3()
-			p.Selected, p.Panel = &sel, func() ui.Element { return panel }
-			p.OnSelectedTab = func(el ui.Element) { tab, hasTab = el, true }
-			Tabs(c, p)
-		})
-		if hasTab {
-			panel = panel.LabelledBy(tab)
-		}
-		reported = hasTab
-	}, kittest.Options{W: 760, H: 160})
-	kittest.Settle(tt)
-	if !reported {
-		t.Fatal("the selected tab was not reported")
-	}
-	panel, ok := tt.AccessByRole(ui.RoleTabPanel, "123 456 789")
-	if !ok {
-		t.Fatalf("no tab panel named after its tab in %q", tt.Texts())
-	}
-	selTab, _ := tt.AccessByRole(ui.RoleTab, "123 456 789")
-	if len(selTab.Controls) != 1 || panel.Bounds.W == 0 {
-		t.Errorf("tab controls %v, panel %+v", selTab.Controls, panel.Bounds)
-	}
-	other, _ := tt.AccessByRole(ui.RoleTab, "987 654 321")
-	if len(other.Controls) != 0 {
-		t.Errorf("an unselected tab controls %v", other.Controls)
-	}
-}
-
-// The strip reports the width of its scrolling area, which the source's
-// ResizeObserver watches (.viewer-tabs): once the tabs overflow it is the room
-// the window leaves, so the live metrics of the selected tab growing do not
-// move it.
-func TestViewerTabsViewWidthIgnoresTheContent(t *testing.T) {
-	extra := 0
-	p := manyViewerTabs(12)
-	p.Tabs[0].Heading = func() {
-		for i := 0; i < extra; i++ {
-			ui.Text(ovCtx, "12.5 Mbit/s")
-		}
-	}
-	h := &tabsHarness{props: p}
-	tt := kittest.New(t, func(c *ui.Context) { ovCtx = c; h.view(c) }, kittest.Options{W: 480, H: 120})
-	kittest.Settle(tt)
-	w0 := h.res.ViewW
-	if w0 <= 0 || w0 > 480 {
-		t.Fatalf("view width %v", w0)
-	}
-	extra = 3
-	tt.Frame()
-	kittest.Settle(tt)
-	if d := h.res.ViewW - w0; d > 0.5 || d < -0.5 || h.res.Rect.W <= 0 {
-		t.Errorf("view width %v after the content grew, was %v", h.res.ViewW, w0)
-	}
 }

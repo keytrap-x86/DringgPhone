@@ -9,22 +9,27 @@
 // (language, key, params). Without a Translator the key itself is shown, with
 // its parameters filled, which is what a view test without a catalogue wants.
 //
-// Concurrency: a Controller is safe from any goroutine. Subscribers run on the
-// goroutine that changed the language, outside the lock.
+// The preference is persisted under a key the CALLER gives (NewController): the
+// app builds it from its identity, so this package knows no key of its own.
+// An empty key or a nil store keeps the choice in memory only.
+//
+// Concurrency: a Controller is safe from any goroutine. No callback (system,
+// setLocale, translate, subscribers) is ever called with the lock held, so a
+// callback may call back into the Controller. Changes are delivered in the
+// order they were committed: each change is queued under the lock, and
+// whichever goroutine finds nothing being delivered drains the queue, so a
+// subscriber never sees an older state after a newer one. A Set or Refresh that
+// arrives while another goroutine delivers may therefore return before its own
+// subscribers ran (they run on the delivering goroutine, in order).
 package i18n
 
 import (
+	"sort"
 	"strings"
 	"sync"
 
 	"dringgphone/desktop/internal/prefs"
 )
-
-// StorageKey is the key under which the Controller reads and writes its
-// preference in the prefs.KV it is given. The format and location of the
-// persisted preferences of DringgPhone are defined elsewhere: the app hands the
-// Controller a KV that maps this key onto them.
-const StorageKey = "dringg.language.v1"
 
 // Language is a resolved UI language.
 type Language string
@@ -80,9 +85,14 @@ type Translator func(lang Language, key string, params Params) string
 // Controller holds the language of the whole app.
 type Controller struct {
 	store     prefs.KV
+	key       string
 	system    func() []string
 	setLocale func(tag string)
 	translate Translator
+
+	// setMu keeps the write to the store and the assignment of one Set together,
+	// so concurrent Sets leave the store and the memory on the same value.
+	setMu sync.Mutex
 
 	mu    sync.Mutex
 	pref  Preference
@@ -90,26 +100,39 @@ type Controller struct {
 	nextI int
 
 	// sysCache holds the OS languages: asking MyGo costs a main-thread round
-	// trip, and the frame asks for the language every time. Refresh clears it.
+	// trip, and the frame asks for the language every time. Refresh clears it
+	// (and bumps sysGen so a read that started before is not stored).
 	sysCache []string
 	sysOK    bool
+	sysGen   uint64
+	// queue holds the changes not yet delivered; delivering is true while one
+	// goroutine drains it.
+	queue      []change
+	delivering bool
 	// lastTag is the tag last given to setLocale; applied tells there was one.
 	lastTag string
 	applied bool
 }
 
-// NewController loads the stored preference. system returns the OS languages
-// in order of preference (mygo.App.PreferredLanguages in main; it is asked once
-// and again after Refresh, not every frame). setLocale, if not nil, is told the
-// language for MyGo's own controls ("" while following the system, else "fr" or
-// "en"; mygo.App.SetLocale in main). It is called by Set, Refresh and
-// ApplyLocale, never by NewController, because MyGo may not be running yet, and
-// never twice in a row with the same tag. translate is the source of the
-// strings (see Translator); nil shows the keys.
-func NewController(store prefs.KV, system func() []string, setLocale func(tag string), translate Translator) *Controller {
-	c := &Controller{store: store, system: system, setLocale: setLocale, translate: translate, pref: System, subs: map[int]func(State){}}
-	if store != nil {
-		if v, ok := store.Get(StorageKey); ok {
+// change is one committed state to hand to MyGo and, if notify, to subscribers.
+type change struct {
+	state  State
+	notify bool
+}
+
+// NewController loads the stored preference from store under key. A nil store
+// or an empty key disables persistence. system returns the OS languages in
+// order of preference (mygo.App.PreferredLanguages in main; it is asked once
+// and again after Refresh, not every frame, and never with the lock held).
+// setLocale, if not nil, is told the language for MyGo's own controls ("" while
+// following the system, else "fr" or "en"; mygo.App.SetLocale in main). It is
+// called by Set, Refresh and ApplyLocale, never by NewController, because MyGo
+// may not be running yet, and never twice in a row with the same tag.
+// translate is the source of the strings (see Translator); nil shows the keys.
+func NewController(store prefs.KV, key string, system func() []string, setLocale func(tag string), translate Translator) *Controller {
+	c := &Controller{store: store, key: key, system: system, setLocale: setLocale, translate: translate, pref: System, subs: map[int]func(State){}}
+	if store != nil && key != "" {
+		if v, ok := store.Get(key); ok {
 			c.pref = ParsePreference(v)
 		}
 	}
@@ -118,23 +141,43 @@ func NewController(store prefs.KV, system func() []string, setLocale func(tag st
 
 // State returns the current preference and resolved language.
 func (c *Controller) State() State {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.stateLocked()
+	return c.commit()
 }
 
-func (c *Controller) stateLocked() State {
-	s := State{Preference: c.pref, Resolved: Language(c.pref)}
-	if c.pref == System {
-		if !c.sysOK {
-			c.sysCache, c.sysOK = nil, true
-			if c.system != nil {
-				c.sysCache = c.system()
+// commit makes sure the system languages are known when they are needed and
+// returns the current state. The system callback runs with NO lock held (not mu,
+// not setMu); a Refresh that happens meanwhile makes the read start again. The
+// enqueued changes are queued in the same critical section that computed the
+// state, which fixes the delivery order: each queued state is a snapshot taken
+// under mu, so the last one delivered is never older than the last preference
+// set.
+func (c *Controller) commit(enqueue ...change) State {
+	for {
+		c.mu.Lock()
+		if c.pref != System || c.sysOK {
+			s := State{Preference: c.pref, Resolved: Language(c.pref)}
+			if c.pref == System {
+				s.Resolved = Detect(c.sysCache)
 			}
+			for _, e := range enqueue {
+				e.state = s
+				c.queue = append(c.queue, e)
+			}
+			c.mu.Unlock()
+			return s
 		}
-		s.Resolved = Detect(c.sysCache)
+		gen := c.sysGen
+		c.mu.Unlock()
+		var langs []string
+		if c.system != nil {
+			langs = c.system()
+		}
+		c.mu.Lock()
+		if c.sysGen == gen {
+			c.sysCache, c.sysOK = langs, true
+		}
+		c.mu.Unlock()
 	}
-	return s
 }
 
 // Language returns the resolved language.
@@ -159,21 +202,19 @@ func (c *Controller) T(key string, params ...Params) string {
 func (c *Controller) Set(p Preference) error {
 	p = ParsePreference(string(p))
 	var err error
-	if c.store != nil {
-		err = c.store.Set(StorageKey, string(p))
+	// setMu only keeps the write to the store and the assignment together, so
+	// concurrent Sets leave the store and the memory on the same value. Nothing
+	// that can call out (the system languages, subscribers, setLocale) runs under it.
+	c.setMu.Lock()
+	if c.store != nil && c.key != "" {
+		err = c.store.Set(c.key, string(p))
 	}
 	c.mu.Lock()
 	c.pref = p
-	state := c.stateLocked()
-	subs := make([]func(State), 0, len(c.subs))
-	for _, fn := range c.subs {
-		subs = append(subs, fn)
-	}
 	c.mu.Unlock()
-	c.applyLocale(state)
-	for _, fn := range subs {
-		fn(state)
-	}
+	c.setMu.Unlock()
+	c.commit(change{notify: true})
+	c.deliver()
 	return err
 }
 
@@ -183,51 +224,86 @@ func (c *Controller) Set(p Preference) error {
 func (c *Controller) Refresh() {
 	c.mu.Lock()
 	c.sysOK = false
-	state := c.stateLocked()
-	pref := c.pref
-	subs := make([]func(State), 0, len(c.subs))
-	for _, fn := range c.subs {
-		subs = append(subs, fn)
-	}
+	c.sysGen++
+	follows := c.pref == System
 	c.mu.Unlock()
-	if pref != System {
+	if !follows {
 		return
 	}
-	c.applyLocale(state)
-	for _, fn := range subs {
-		fn(state)
-	}
+	c.commit(change{notify: true})
+	c.deliver()
 }
 
 // ApplyLocale gives the language to MyGo once (call it from the ready callback).
-func (c *Controller) ApplyLocale() { c.applyLocale(c.State()) }
+func (c *Controller) ApplyLocale() {
+	c.commit(change{})
+	c.deliver()
+}
 
-// applyLocale tells MyGo which language its own controls speak. Following the
-// system is "" (MyGo keeps following the user's languages); an explicit choice
-// is its tag. MyGo persists what SetLocale is given and fires OnLocaleChanged,
-// which main wires to Refresh, so a tag equal to the last one is skipped: that
-// keeps SetLocale -> OnLocaleChanged -> Refresh -> SetLocale from looping.
-func (c *Controller) applyLocale(s State) {
-	if c.setLocale == nil {
-		return
-	}
-	tag := ""
-	if s.Preference != System {
-		tag = string(s.Resolved)
-	}
+// deliver drains the queue unless another goroutine already does. Each change
+// first reaches MyGo (setLocale), then the subscribers, outside the lock.
+func (c *Controller) deliver() {
 	c.mu.Lock()
-	if c.applied && c.lastTag == tag {
+	if c.delivering {
 		c.mu.Unlock()
 		return
 	}
-	c.lastTag, c.applied = tag, true
+	c.delivering = true
+	for len(c.queue) > 0 {
+		ch := c.queue[0]
+		c.queue = c.queue[1:]
+		tag, call := c.localeTag(ch.state)
+		var subs []func(State)
+		if ch.notify {
+			ids := make([]int, 0, len(c.subs))
+			for id := range c.subs {
+				ids = append(ids, id)
+			}
+			sort.Ints(ids)
+			for _, id := range ids {
+				subs = append(subs, c.subs[id])
+			}
+		}
+		c.mu.Unlock()
+		if call && c.setLocale != nil {
+			c.setLocale(tag)
+		}
+		for _, fn := range subs {
+			fn(ch.state)
+		}
+		c.mu.Lock()
+	}
+	c.delivering = false
 	c.mu.Unlock()
-	c.setLocale(tag)
 }
 
-// Subscribe calls fn after every change. The returned function unsubscribes
-// and is idempotent.
+// localeTag tells which tag MyGo's own controls must get for s and whether it
+// differs from the last one. Following the system is "" (MyGo keeps following
+// the user's languages); an explicit choice is its tag. MyGo persists what
+// SetLocale is given and fires OnLocaleChanged, which main wires to Refresh, so
+// a tag equal to the last one is skipped: that keeps SetLocale ->
+// OnLocaleChanged -> Refresh -> SetLocale from looping. Called with c.mu held.
+func (c *Controller) localeTag(s State) (tag string, call bool) {
+	if c.setLocale == nil {
+		return "", false
+	}
+	if s.Preference != System {
+		tag = string(s.Resolved)
+	}
+	if c.applied && c.lastTag == tag {
+		return tag, false
+	}
+	c.lastTag, c.applied = tag, true
+	return tag, true
+}
+
+// Subscribe calls fn after every change, in the order the changes were made.
+// The returned function unsubscribes and is idempotent. A nil fn is ignored:
+// nothing is registered and the returned function does nothing.
 func (c *Controller) Subscribe(fn func(State)) (off func()) {
+	if fn == nil {
+		return func() {}
+	}
 	c.mu.Lock()
 	id := c.nextI
 	c.nextI++

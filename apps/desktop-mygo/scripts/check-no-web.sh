@@ -13,8 +13,12 @@
 #    linux/amd64 and linux/arm64 (all with cgo off, as the app builds). MyGo's own
 #    internal/webview2 package is part of the framework on Windows whether or not an app
 #    shows a page; it is not an app dependency and is allowed;
-# 3. no Go source imports or uses a webview: mygo.WebView, ui.WebView or a
-#    "webview" import path (comment lines are ignored).
+# 3. a quick text scan for mygo.WebView, ui.WebView or a "webview" import path in
+#    Go sources (comment lines and internal/noweb/testdata are ignored). It is only
+#    a first net: aliased imports, WindowOptions.URL / .Page, Window.Page(), a window
+#    without Content and the web plugins are caught by the Go guard,
+#    `go test ./internal/noweb` (go/parser + go/types, alias-proof), which
+#    `make check-no-web` and `make check` run right after this script.
 # DRINGGPHONE_CHECK_PKGS (default ./...) narrows the package list of step 2.
 set -eu
 . "$(dirname "$0")/lib.sh"
@@ -48,7 +52,7 @@ dep_check linux arm64
 # 3. webview in Go sources: a use of mygo.WebView / ui.WebView, or an import path
 # containing "webview" or "webkit". Comments and strings that merely mention WebView are not imports.
 hits=$(grep -rnE --include='*.go' '\b(mygo|ui)\.(New)?WebView[A-Za-z]*\b|^[[:space:]]*([A-Za-z_.]+[[:space:]]+)?"[^"]*(webview|webkit)[^"]*"[[:space:]]*$' . 2>/dev/null \
-  | grep -v '^./build/' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
+  | grep -v '^./build/' | grep -v '^./internal/noweb/testdata/' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)' || true)
 if [ -n "$hits" ]; then bad "webview used in Go sources:"; printf '%s\n' "$hits" >&2
 else echo 'ok   no webview import or use in Go sources'; fi
 

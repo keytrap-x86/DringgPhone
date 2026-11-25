@@ -13,7 +13,7 @@ import (
 // paints the theme surface in both appearances. No window is opened.
 func TestPlaceholderView(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		p := &placeholder{themes: theme.NewManager(&prefs.Memory{}, nil)}
+		p := &placeholder{themes: theme.NewManager(&prefs.Memory{}, devIdentity().PrefKey("appearance"), nil)}
 		tt := kittest.New(t, p.view, kittest.Options{W: 480, H: 360, Dark: dark})
 		if !tt.HasText(appName) || !tt.HasText("Placeholder") {
 			t.Fatalf("dark=%v: texts %v", dark, tt.Texts())

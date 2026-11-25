@@ -9,7 +9,7 @@ import (
 	"dringgphone/desktop/internal/tokens"
 )
 
-// B-48 and B-49: the viewer error alert and the capture warning keep 20 DIPs
+// B-48 and B-49: the error alert and the warning keep 20 DIPs
 // below them, with their own soft fill and border drawn on the box.
 func TestAlertOverridesMarginAndColours(t *testing.T) {
 	for _, dark := range []bool{false, true} {
@@ -20,7 +20,7 @@ func TestAlertOverridesMarginAndColours(t *testing.T) {
 			bg, border ui.Color
 		}{
 			{"B-48 error alert", AlertError, p.DangerSoft, p.DangerBorder},
-			{"B-49 capture warning", AlertWarning, p.WarningSoft, p.WarningBorder},
+			{"B-49 warning", AlertWarning, p.WarningSoft, p.WarningBorder},
 		} {
 			var first, second ui.Rect
 			tt := bsurface(t, kittest.Options{Dark: dark, W: 480, H: 300}, func(ctx *ui.Context) {
@@ -38,34 +38,6 @@ func TestAlertOverridesMarginAndColours(t *testing.T) {
 			}
 		}
 	}
-}
-
-// B-53: the controls card pads 20 top and bottom with no gap; the rates card
-// has a 16 gap between its parts and 18 above it.
-func TestCaptureCardsMeasured(t *testing.T) {
-	var prev, controls, ca, cb, rates, ra, rb ui.Rect
-	bsurface(t, kittest.Options{W: 480, H: 500}, func(c *ui.Context) {
-		prev = ui.Box(c).Height(10).Bounds()
-		controls = Card(c, CardProps{Variant: CardControls, Key: "controls"}, func() {
-			ca = ui.Box(c).Height(30).Bounds()
-			cb = ui.Box(c).Height(30).Bounds()
-		}).Bounds()
-		rates = Card(c, CardProps{Variant: CardRates, Key: "rates"}, func() {
-			ra = ui.Box(c).Height(30).Bounds()
-			rb = ui.Box(c).Height(30).Bounds()
-		}).Bounds()
-	})
-	if ca.Y-controls.Y != 21 || controls.Y+controls.H-(cb.Y+cb.H) != 21 || cb.Y-(ca.Y+ca.H) != 0 {
-		t.Errorf("controls card: first child %v from the top, last %v from the bottom, gap %v; want 20 + 1 border and no gap",
-			ca.Y-controls.Y, controls.Y+controls.H-(cb.Y+cb.H), cb.Y-(ca.Y+ca.H))
-	}
-	if rb.Y-(ra.Y+ra.H) != 16 || ra.Y-rates.Y != 25 {
-		t.Errorf("rates card: gap %v (want 16), first child %v from the top (want 24 + 1)", rb.Y-(ra.Y+ra.H), ra.Y-rates.Y)
-	}
-	if g := rates.Y - (controls.Y + controls.H); g != 18 {
-		t.Errorf("rates card is %v below the controls, want a margin of 18", g)
-	}
-	_ = prev
 }
 
 // B-54: title 14 / 600 on a 14 DIP line, description 14/20 in the muted colour,

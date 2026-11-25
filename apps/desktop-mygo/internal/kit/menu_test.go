@@ -83,8 +83,7 @@ func TestMenuGeometry(t *testing.T) {
 		want     float32
 	}{
 		{"default 1040", 1040, 680, 0, 276},
-		{"options", 1040, 680, tokens.MenuMinWidthOptions, 288},
-		{"codec", 1040, 680, tokens.MenuMinWidthCodec, 210},
+		{"wide", 1040, 680, 288, 288},
 		// 480 - 20 = 460 max width; a 276 min fits.
 		{"default 480", 480, 480, 0, 276},
 	} {

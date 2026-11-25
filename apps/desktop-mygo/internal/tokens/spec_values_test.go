@@ -1,6 +1,7 @@
 package tokens
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -76,12 +77,11 @@ func TestOverlayAndShadowTokens(t *testing.T) {
 		l, d    ui.Color
 		x, y, b float32
 	}{
-		{ShadowDialogHome, Light.DialogShadow, Dark.DialogShadow, 0, 20, 70},
-		{ShadowDialogLib, Light.DialogShadow, Dark.DialogShadow, 0, 20, 60},
+		{ShadowDialogLarge, Light.DialogShadow, Dark.DialogShadow, 0, 20, 70},
+		{ShadowDialogSmall, Light.DialogShadow, Dark.DialogShadow, 0, 20, 60},
 		{ShadowSelect, Light.DialogShadow, Dark.DialogShadow, 0, 4, 12},
-		{ShadowViewerMenu, Light.ShadowColor, Dark.ShadowColor, 0, 8, 28},
-		{ShadowToast, Light.ShadowColor, Dark.ShadowColor, 0, 4, 16},
-		{ShadowViewerSmall, Light.ShadowColor, Dark.ShadowColor, 0, 2, 8},
+		{ShadowMenu, Light.ShadowColor, Dark.ShadowColor, 0, 8, 28},
+		{ShadowTooltip, Light.ShadowColor, Dark.ShadowColor, 0, 2, 8},
 	} {
 		if s.sh.Resolve(&Light) != s.l || s.sh.Resolve(&Dark) != s.d || s.sh.X != s.x || s.sh.Y != s.y || s.sh.Blur != s.b {
 			t.Errorf("shadow %+v", s.sh)
@@ -110,19 +110,15 @@ func TestMacWindowColours(t *testing.T) {
 	}
 }
 
-// A-19 and A-20
-func TestFixedColoursOutsideTheTheme(t *testing.T) {
-	for name, p := range map[string][2]ui.Color{
-		"viewer keyboard focus": {ViewerFocusBlue, ui.Hex("#60a5fa")},
-		"video frame":           {ViewerFrame, ui.Hex("#050709")},
-		"checker A":             {CaptureCheckerA, ui.Hex("#111915")},
-		"checker B":             {CaptureCheckerB, ui.Hex("#141e19")},
-	} {
-		if p[0] != p[1] {
-			t.Errorf("%s: got %+v, want %+v", name, p[0], p[1])
-		}
+// The first-paint window color follows the theme: it equals Surface of each palette.
+func TestWindowBackground(t *testing.T) {
+	want := "light-dark(" + hexOf(Light.Surface) + ", " + hexOf(Dark.Surface) + ")"
+	if WindowBackgroundCSS != want {
+		t.Errorf("WindowBackgroundCSS = %q, want %q", WindowBackgroundCSS, want)
 	}
 }
+
+func hexOf(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 
 // A-24
 func TestFontFallbackStacks(t *testing.T) {
@@ -149,17 +145,18 @@ func TestTypographyTable(t *testing.T) {
 		px     float32 // letter spacing in DIPs when SpacingPx
 	}
 	rows := []want{
-		{"home body", Body, 14, 400, false, 0, 0},
-		{"viewer body", ViewerBody, 13, 400, false, 0, 0},
+		{"body", Body, 14, 400, false, 0, 0},
 		{"log", LogText, 11, 400, true, 0, 0},
-		{"library meta", LibraryMeta, 11, 400, true, 0, 0},
-		{"viewer summary", ViewerSummary, 11, 400, false, 0, 0},
+		{"list row name", ListRowName, 14, 500, false, 0, 0},
+		{"list row meta", ListRowMeta, 11, 400, true, 0, 0},
 		{"titlebar version", TitlebarVersion, 10, 400, true, 0, 0},
-		{"stream metric label", StreamMetricLabel, 10, 400, false, 0, 0},
-		{"home h1/h2", PageTitle, 18, 550, false, -0.025, 0},
+		{"page title", PageTitle, 18, 550, false, -0.025, 0},
 		{"dialog title", DialogTitle, 21, 650, false, 0, -0.4},
-		{"home dialog title", DialogTitleHome, 24, 550, false, 0, 0},
-		{"library title", LibraryTitle, 23, 550, false, -0.025, 0},
+		{"large dialog title", DialogTitleLarge, 24, 550, false, 0, 0},
+		{"menu item", MenuItemText, 13, 400, false, 0, 0},
+		{"menu heading", MenuHeading, 12, 600, false, 0, 0},
+		{"menu help", MenuHelp, 11, 400, false, 0, 0},
+		{"menu shortcut", MenuShortcut, 12, 400, true, 0, 0},
 	}
 	for _, r := range rows {
 		if r.got.Size != r.size || r.got.Weight != r.weight || r.got.Mono != r.mono {
@@ -174,10 +171,7 @@ func TestTypographyTable(t *testing.T) {
 		}
 	}
 	if Body.LineHeight != 1.5 {
-		t.Errorf("home body line height %v, want 1.5", Body.LineHeight)
-	}
-	if got := VerifyCode.LetterSpacingDIP(); got < 2.879 || got > 2.881 {
-		t.Errorf("verification code spacing %v DIPs, want 0.12em of 24", got)
+		t.Errorf("body line height %v, want 1.5", Body.LineHeight)
 	}
 }
 
@@ -190,8 +184,8 @@ func TestSingleRadius(t *testing.T) {
 
 // A-36
 func TestBorderWidths(t *testing.T) {
-	if BorderWidth != 1 || BorderWidthActive != 2 || LanToggleOutline != 3 {
-		t.Errorf("borders %v %v %v", BorderWidth, BorderWidthActive, LanToggleOutline)
+	if BorderWidth != 1 || BorderWidthActive != 2 || ToggleOutline != 3 {
+		t.Errorf("borders %v %v %v", BorderWidth, BorderWidthActive, ToggleOutline)
 	}
 }
 
@@ -207,9 +201,7 @@ func TestSpacingSteps(t *testing.T) {
 func TestZLayers(t *testing.T) {
 	for name, p := range map[string][2]int{
 		"resize handles": {ZResizeHandles, 2147483647}, "dialog": {ZDialog, 101}, "overlay": {ZOverlay, 100},
-		"menu": {ZMenu, 100}, "toast": {ZToast, 90}, "select": {ZSelect, 50}, "notch": {ZViewerNotch, 21},
-		"titlebar": {ZTitlebar, 20}, "toolbar": {ZViewerToolbar, 20}, "notices": {ZViewerNotice, 4},
-		"pause": {ZPausedNotice, 3}, "remote cursor": {ZRemoteCursor, 2},
+		"menu": {ZMenu, 100}, "select": {ZSelect, 50}, "titlebar": {ZTitlebar, 20},
 	} {
 		if p[0] != p[1] {
 			t.Errorf("z %s = %d, want %d", name, p[0], p[1])

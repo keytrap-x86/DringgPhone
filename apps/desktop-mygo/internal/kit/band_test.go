@@ -147,14 +147,3 @@ func TestUpdateBannerBusyDisablesInstall(t *testing.T) {
 		t.Error("a busy update banner must not install again")
 	}
 }
-
-func TestUpdateSettingsSection(t *testing.T) {
-	var r, in ui.Rect
-	bsurface(t, kittest.Options{W: 400, H: 300}, func(c *ui.Context) {
-		r = UpdateSettingsSection(c, func() { in = ui.Box(c).Size(10, 10).Bounds() }).Width(300).Bounds()
-	})
-	// Rule (1) + padding (20) above the content.
-	if in.Y-r.Y != 21 {
-		t.Errorf("content starts %v under the section top, want 21", in.Y-r.Y)
-	}
-}

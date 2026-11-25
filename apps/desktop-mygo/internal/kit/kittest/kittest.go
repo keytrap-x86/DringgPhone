@@ -8,10 +8,12 @@
 package kittest
 
 import (
+	"fmt"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,8 +109,15 @@ const SnapshotEnv = "DRINGGPHONE_SNAPSHOTS"
 // Snapshot writes the last frame of tt to $DRINGGPHONE_SNAPSHOTS/<name>.png
 // for review, and does nothing when the variable is unset. Snapshots are for
 // looking at, never for comparing: tests assert pixels and geometry instead.
+//
+// name is one file name: it must not be empty or contain a path separator
+// ("/" or "\\") or "..", checked even when the variable is unset so a bad name
+// fails every run, not only the ones that write pictures.
 func Snapshot(t testing.TB, tt *ui.Tester, name string) {
 	t.Helper()
+	if err := checkSnapshotName(name); err != nil {
+		t.Fatal(err)
+	}
 	dir := os.Getenv(SnapshotEnv)
 	if dir == "" {
 		return
@@ -132,3 +141,10 @@ func Snapshot(t testing.TB, tt *ui.Tester, name string) {
 // Over composites c (with alpha) over an opaque base, to compute what a
 // translucent token looks like on a surface.
 func Over(c, base ui.Color) ui.Color { return c.Over(base) }
+
+func checkSnapshotName(name string) error {
+	if name == "" || name == "." || strings.ContainsAny(name, `/\`) || strings.Contains(name, "..") || filepath.Base(name) != name {
+		return fmt.Errorf("kittest: snapshot name %q must be a plain file name", name)
+	}
+	return nil
+}

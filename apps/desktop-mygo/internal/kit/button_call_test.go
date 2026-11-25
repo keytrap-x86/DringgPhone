@@ -27,12 +27,12 @@ func TestCallVariantsLookTable(t *testing.T) {
 		check("success bg", s.Background, p.SuccessSolid)
 		check("success fg", s.Foreground, p.OnSuccess)
 		check("success hover", ButtonLook(env, VariantSuccess, State{Hovered: true}).Background, p.SuccessSolid.Alpha(0.9))
-		check("success ring", s.Ring, p.SuccessSolid.Alpha(0.5))
+		check("success ring (full accent, drawn as an outline)", s.Ring, p.Accent)
 		d := ButtonLook(env, VariantDanger, State{})
 		check("danger bg (full strength in both themes)", d.Background, p.DangerSolid)
 		check("danger fg", d.Foreground, p.OnDanger)
 		check("danger hover", ButtonLook(env, VariantDanger, State{Hovered: true}).Background, p.DangerSolid.Alpha(0.9))
-		check("danger ring", d.Ring, p.DangerSolid.Alpha(0.5))
+		check("danger ring (full accent, drawn as an outline)", d.Ring, p.Accent)
 		// A disabled button never shows hover; focus is independent.
 		check("disabled no hover", ButtonLook(env, VariantSuccess, State{Disabled: true, Hovered: true}).Background, p.SuccessSolid)
 		if !s.Shadow || !d.Shadow {
@@ -68,12 +68,30 @@ func TestCallVariantPixels(t *testing.T) {
 			if got := kittest.Pixel(tt, x, y); !kittest.Near(got, want, 3) {
 				t.Errorf("%s dark=%v hover %+v, want %+v", v.name, dark, got, want)
 			}
-			// Keyboard focus: the 3 DIP ring outside the box, the fill at 50 %.
+			// Keyboard focus: a full-strength accent outline 3 DIPs off the box (the old ring,
+			// the fill at 50 %, was 1.7:1 to 2.3:1 on the surface). The 3 DIP gap shows the surface,
+			// so the outline never merges with the fill, and it is 3:1 or more against the surface.
 			h, tt = newHarness(t, props, kittest.Options{Dark: dark})
 			kittest.Tab(tt)
-			ring := v.fill.Alpha(0.5).Over(pal.Surface)
-			if got := kittest.Pixel(tt, h.bounds.X-1.5, h.bounds.Y+h.bounds.H/2); !kittest.Near(got, ring, 8) {
-				t.Errorf("%s dark=%v focus ring %+v, want %+v", v.name, dark, got, ring)
+			midY := h.bounds.Y + h.bounds.H/2
+			if got := kittest.Pixel(tt, h.bounds.X-1.5, midY); !kittest.Near(got, pal.Surface, 3) {
+				t.Errorf("%s dark=%v: the gap between the box and the outline %+v, want the surface %+v", v.name, dark, got, pal.Surface)
+			}
+			outline := kittest.Pixel(tt, h.bounds.X-4, midY)
+			if !kittest.Near(outline, pal.Accent, 12) {
+				t.Errorf("%s dark=%v focus outline %+v, want the accent %+v", v.name, dark, outline, pal.Accent)
+			}
+			if r := wcag(outline, pal.Surface); r < 3 {
+				t.Errorf("%s dark=%v focus outline is %.2f:1 on the surface, want >= 3:1", v.name, dark, r)
+			}
+			if kittest.Near(outline, v.fill, 20) {
+				t.Errorf("%s dark=%v focus outline %+v is the button fill %+v", v.name, dark, outline, v.fill)
+			}
+			// All four sides, and on top as well.
+			for name, pt := range map[string][2]float32{"top": {h.bounds.X + h.bounds.W/2, h.bounds.Y - 4}, "right": {h.bounds.X + h.bounds.W + 4, midY}, "bottom": {h.bounds.X + h.bounds.W/2, h.bounds.Y + h.bounds.H + 4}} {
+				if got := kittest.Pixel(tt, pt[0], pt[1]); !kittest.Near(got, pal.Accent, 14) {
+					t.Errorf("%s dark=%v outline %s %+v", v.name, dark, name, got)
+				}
 			}
 			// Disabled: half opacity.
 			props.Disabled = true

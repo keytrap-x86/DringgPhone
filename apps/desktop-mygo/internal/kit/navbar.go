@@ -36,7 +36,13 @@ type NavItem struct {
 	// Badge is a count drawn over the icon (collapsed) or at the end of the
 	// row (expanded); 0 draws none, above 99 it reads "99+". The badge is
 	// decoration for sighted users: put the count in AccessLabel.
-	Badge    int
+	Badge int
+	// Ringing marks the item as the one a call is coming in on (the Calls
+	// item): a green round badge with a phone glyph and a pulse around it,
+	// drawn in the place of the count (the glyph tells it without colour; the
+	// halo is a still ring under reduced motion). It is decoration: say it in
+	// AccessLabel ("Calls, incoming call").
+	Ringing  bool
 	Disabled bool
 }
 
@@ -169,7 +175,7 @@ func NavBar(c *ui.Context, p NavBarProps) NavBarResult {
 					Background(fade(tab, env, "bg", look.Background)).TextColor(fade(tab, env, "fg", look.Foreground))
 				switch {
 				case bottom:
-					tab = tab.Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).Column().AlignItems(ui.Center).Justify(ui.Center).Gap(tokens.NavBottomLabelGap).Padding(0, 2)
+					tab = tab.Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).Column().AlignItems(ui.Center).Justify(ui.Center).Gap(tokens.NavBottomLabelGap).Padding(0, tokens.NavBottomItemPadX)
 				case p.Variant == NavRail:
 					tab = tab.Height(tokens.NavRailItemHeight).AlignSelf(ui.Stretch).AlignItems(ui.Center).Justify(ui.Center)
 				default:
@@ -209,28 +215,36 @@ func navItemBody(c *ui.Context, env theme.Env, p NavBarProps, it NavItem, look N
 	if look.Indicator != ui.Transparent {
 		bar := ui.Box(c.Key("indicator")).Absolute().Background(look.Indicator).Radius(tokens.Radius).IgnoreInput(true).AccessHidden(true)
 		if bottom {
-			bar.Top(0).Left(0).Right(0).Margin(0, 14).Height(tokens.TabsIndicatorHeight)
+			bar.Top(0).Left(0).Right(0).Margin(0, tokens.NavIndicatorInsetX).Height(tokens.TabsIndicatorHeight)
 		} else {
-			bar.Left(0).Top(8).Bottom(8).Width(tokens.NavSelectedBarWidth)
+			bar.Left(0).Top(tokens.NavIndicatorInsetY).Bottom(tokens.NavIndicatorInsetY).Width(tokens.NavSelectedBarWidth)
 		}
 	}
+	badge := func(place badgePlace) {
+		if it.Ringing {
+			navRingBadge(c, env, place)
+		} else if it.Badge > 0 {
+			navBadge(c, env, it.Badge, place)
+		}
+	}
+	hasBadge := it.Ringing || it.Badge > 0
 	ui.Box(c.Key("icon")).Shrink(0).Center().AccessHidden(true).Children(func() {
 		if it.Icon != nil {
 			ui.Icon(c, it.Icon).FontSize(iconSize).Shrink(0)
 		}
-		if it.Badge > 0 && bottom {
-			navBadge(c, env, it.Badge, badgeCornerMid)
+		if hasBadge && bottom {
+			badge(badgeCornerMid)
 		}
 	})
-	if it.Badge > 0 && !bottom && !labels {
-		navBadge(c, env, it.Badge, badgeCornerEdge)
+	if hasBadge && !bottom && !labels {
+		badge(badgeCornerEdge)
 	}
 	if labels && it.Label != "" {
 		Text(c, it.Label, tokens.NavLabel).SingleLine().Shrink(1).MinWidth(0)
 	}
-	if it.Badge > 0 && !bottom && labels {
+	if hasBadge && !bottom && labels {
 		ui.Box(c.Key("grow")).Grow(1).AccessHidden(true)
-		navBadge(c, env, it.Badge, badgeInline)
+		badge(badgeInline)
 	}
 }
 
@@ -249,9 +263,37 @@ func navBadge(c *ui.Context, env theme.Env, n int, place badgePlace) {
 		Shrink(0).Center().Radius(tokens.NavBadgeHeight / 2).Background(env.P.DangerSolid).TextColor(env.P.OnDanger).IgnoreInput(true).AccessHidden(true)
 	switch place {
 	case badgeCornerMid:
-		b = b.Absolute().Top(-6).Left(tokens.NavIconSize - 6)
+		b = b.Absolute().Top(-tokens.NavBadgeOverhang).Left(tokens.NavIconSize - tokens.NavBadgeOverhang)
 	case badgeCornerEdge:
-		b = b.Absolute().Top(0).Right(1)
+		b = b.Absolute().Top(0).Right(tokens.NavBadgeEdgeRight)
 	}
 	b.Children(func() { Text(c, badgeText(n), tokens.NavBadgeText).SingleLine().Shrink(0).TextColor(env.P.OnDanger) })
+}
+
+// navRingBadge is the ringing badge: a round success-solid pill with a phone
+// glyph in on-success (the colors of the Answer button) and the call pulse
+// around it, a still ring under reduced motion. Same places as the count.
+func navRingBadge(c *ui.Context, env theme.Env, place badgePlace) {
+	size := tokens.NavRingBadgeSize
+	b := ui.Row(c.Key("badge")).Size(size, size).Shrink(0).Center().Radius(size / 2).
+		Background(env.P.SuccessSolid).TextColor(env.P.OnSuccess).IgnoreInput(true).AccessHidden(true)
+	switch place {
+	case badgeCornerMid:
+		b = b.Absolute().Top(-tokens.NavBadgeOverhang).Left(tokens.NavIconSize - tokens.NavBadgeOverhang)
+	case badgeCornerEdge:
+		b = b.Absolute().Top(0).Right(tokens.NavBadgeEdgeRight)
+	}
+	b.Children(func() {
+		ui.Icon(c, IconPhoneIncoming).FontSize(tokens.NavRingBadgeIcon).Shrink(0)
+		col := env.P.SuccessSolid
+		if phase, on := pulsePhase(b, env); on {
+			s := 1 + (tokens.PulseScale-1)*phase
+			ui.Box(c.Key("halo")).Absolute().Left(0).Top(0).Size(size, size).Radius(size/2).
+				Border(tokens.PulseStaticWidth, col.Alpha(tokens.PulseAlpha*(1-phase))).Scale(s, s).IgnoreInput(true).AccessHidden(true)
+			return
+		}
+		gap := tokens.PulseStaticWidth + tokens.PulseStaticGap
+		ui.Box(c.Key("halo")).Absolute().Left(-gap).Top(-gap).Size(size+2*gap, size+2*gap).Radius(size/2+gap).
+			Border(tokens.PulseStaticWidth, col).IgnoreInput(true).AccessHidden(true)
+	})
 }

@@ -1,6 +1,8 @@
 package kit
 
 import (
+	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -100,5 +102,201 @@ func TestAvatarInitialsAndFallbackGlyph(t *testing.T) {
 		if a.Role == ui.RoleImage && a.Name == "" {
 			t.Error("a decorative avatar must be hidden from assistive technology")
 		}
+	}
+}
+
+func TestToneOfIsStableCaseInsensitiveAndNeutralWithoutInitials(t *testing.T) {
+	// Pinned: a tone must not change from one release to the next (the same contact, the same tint).
+	for name, want := range map[string]AvatarTone{
+		"Alice Martin": toneWant["Alice Martin"], "Bob": toneWant["Bob"], "Élodie Durand": toneWant["Élodie Durand"],
+		"山田 太郎": toneWant["山田 太郎"], "Zoé": toneWant["Zoé"],
+	} {
+		if got := ToneOf(name); got != want {
+			t.Errorf("ToneOf(%q) = %d, want %d (pinned)", name, got, want)
+		}
+	}
+	if ToneOf("alice martin") != ToneOf("  Alice Martin ") {
+		t.Error("the tone ignores case and surrounding space")
+	}
+	for _, n := range []string{"", "   ", "+33 1 23 45", "602", "😀"} {
+		if ToneOf(n) != ToneNeutral {
+			t.Errorf("ToneOf(%q) = %d: a name without initials stays neutral", n, ToneOf(n))
+		}
+	}
+	// Spread: 600 distinct names use all six tones, none hoarding more than a third.
+	count := map[AvatarTone]int{}
+	for i := 0; i < 600; i++ {
+		count[ToneOf(fmt.Sprintf("Contact %d Martin", i))]++
+	}
+	for tn := Tone1; tn <= Tone6; tn++ {
+		if count[tn] < 40 || count[tn] > 200 {
+			t.Errorf("tone %d used %d times of 600", tn, count[tn])
+		}
+	}
+	if count[ToneNeutral] != 0 {
+		t.Error("names with initials are never neutral")
+	}
+}
+
+// Pinned values of ToneOf (FNV-1a 32 of the lower-cased, trimmed name, mixed, modulo six).
+var toneWant = map[string]AvatarTone{"Alice Martin": Tone4, "Bob": Tone6, "Élodie Durand": Tone1, "山田 太郎": Tone4, "Zoé": Tone2}
+
+func TestAvatarToneFillsAndInitialsColour(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		pal := &tokens.Light
+		if dark {
+			pal = &tokens.Dark
+		}
+		for tn := Tone1; tn <= Tone6; tn++ {
+			var b ui.Rect
+			tt := phoneView(t, kittest.Options{Dark: dark, W: 120, H: 120}, func(c *ui.Context, env theme.Env) {
+				b = Avatar(c, AvatarProps{Name: "Alice Martin", Size: tokens.AvatarHuge, Tone: tn}).Bounds()
+			})
+			want := tokens.AvatarToneFill(pal, int(tn))
+			if got := kittest.Pixel(tt, b.X+b.W*0.5, b.Y+b.H*0.12); !kittest.Near(got, want, 3) {
+				t.Errorf("dark=%v tone %d fill %+v, want %+v", dark, tn, got, want)
+			}
+			// Subtle: every tint is within a few steps of the track, not a saturated colour.
+			if d := colourDistance(want, pal.SurfaceMuted); d > 90 {
+				t.Errorf("dark=%v tone %d is not subtle: %d from the muted fill", dark, tn, d)
+			}
+		}
+		// ToneAuto resolves through the hash; the zero value stays neutral.
+		var b ui.Rect
+		name := "Alice Martin"
+		tt := phoneView(t, kittest.Options{Dark: dark, W: 120, H: 120}, func(c *ui.Context, env theme.Env) {
+			b = Avatar(c, AvatarProps{Name: name, Size: tokens.AvatarHuge, Tone: ToneAuto}).Bounds()
+		})
+		if got := kittest.Pixel(tt, b.X+b.W*0.5, b.Y+b.H*0.12); !kittest.Near(got, tokens.AvatarToneFill(pal, int(ToneOf(name))), 3) {
+			t.Errorf("dark=%v auto tone %+v", dark, got)
+		}
+	}
+}
+
+func TestAvatarInitialsAreReadableAtTheSmallSize(t *testing.T) {
+	if got := tokens.AvatarInitials(tokens.AvatarSmall).Size; got < 11 {
+		t.Fatalf("initials of the 24 avatar are %v DIPs", got)
+	}
+	// The ink of "AM" in a 24 avatar is at least 7 DIPs high (a 9.6 DIP text gave 6.5) and fits the disc.
+	var b ui.Rect
+	tt := phoneView(t, kittest.Options{W: 80, H: 80}, func(c *ui.Context, env theme.Env) {
+		b = Avatar(c, AvatarProps{Name: "Alice Martin", Size: tokens.AvatarSmall}).Bounds()
+	})
+	img := kittest.ImageOf(tt)
+	minY, maxY, minX, maxX := 1e9, -1.0, 1e9, -1.0
+	for y := int(b.Y) + 3; y < int(b.Y+b.H)-3; y++ {
+		for x := int(b.X) + 3; x < int(b.X+b.W)-3; x++ {
+			if !kittest.Near(kittest.PixelAt(img, float32(x), float32(y)), tokens.Light.SurfaceMuted, 60) {
+				minY, maxY = min(minY, float64(y)), max(maxY, float64(y))
+				minX, maxX = min(minX, float64(x)), max(maxX, float64(x))
+			}
+		}
+	}
+	if h := maxY - minY + 1; h < 7 {
+		t.Errorf("initials ink is %v high at the 24 size", h)
+	}
+	if w := maxX - minX + 1; w > 20 {
+		t.Errorf("initials ink is %v wide: it must fit the 24 disc", w)
+	}
+}
+
+func TestAvatarPresenceCompositionPoint(t *testing.T) {
+	var plain, with ui.Rect
+	tt := phoneView(t, kittest.Options{W: 160, H: 120}, func(c *ui.Context, env theme.Env) {
+		ui.Row(c).Gap(24).Children(func() {
+			plain = Avatar(c, AvatarProps{Name: "Alice Martin", Size: tokens.AvatarLarge, Key: "a", AccessLabel: "Alice Martin"}).Bounds()
+			with = Avatar(c, AvatarProps{Name: "Alice Martin", Size: tokens.AvatarLarge, Key: "b", Presence: StatusAvailable, AccessLabel: "Alice Martin, disponible"}).Bounds()
+		})
+	})
+	if with.W != plain.W || with.H != plain.H {
+		t.Errorf("the presence does not change the avatar's box: %+v vs %+v", with, plain)
+	}
+	if a, ok := tt.AccessByRole(ui.RoleImage, "Alice Martin, disponible"); !ok || a.Bounds.W != tokens.AvatarLarge {
+		t.Errorf("the composition is one image named for the presence: %+v %v", a, ok)
+	}
+	// The glyph sits on the bottom right corner, outside the disc's clip, in the success color.
+	gx, gy := with.X+with.W-tokens.PresenceGlyph/2, with.Y+with.H-tokens.PresenceGlyph/2
+	if got := kittest.Pixel(tt, gx, gy); !kittest.Near(got, tokens.Light.Success, 8) {
+		t.Errorf("presence glyph %+v at (%v,%v), want the success color %+v", got, gx, gy, tokens.Light.Success)
+	}
+	// The same spot of the plain avatar is the disc (muted).
+	if got := kittest.Pixel(tt, plain.X+plain.W-tokens.PresenceGlyph/2, plain.Y+plain.H-tokens.PresenceGlyph/2); kittest.Near(got, tokens.Light.Success, 20) {
+		t.Errorf("no glyph without presence: %+v", got)
+	}
+}
+
+func TestInitialsCacheIsBoundedAndConsistent(t *testing.T) {
+	if Initials("Alice Martin") != "AM" || Initials("Alice Martin") != computeInitials("Alice Martin") {
+		t.Fatal("cached initials differ")
+	}
+	for i := 0; i < 3*initialsCacheMax; i++ {
+		n := fmt.Sprintf("Prénom%d Nom%d", i, i)
+		if got, want := Initials(n), computeInitials(n); got != want {
+			t.Fatalf("%q: %q vs %q", n, got, want)
+		}
+	}
+	for i := 0; i < 3*initialsCacheMax; i++ {
+		n := fmt.Sprintf("Prénom%d Nom%d", i, i)
+		if got, want := ToneOf(n), computeTone(n); got != want {
+			t.Fatalf("%q: tone %d vs %d", n, got, want)
+		}
+	}
+	initialsCache.Lock()
+	size := len(initialsCache.m)
+	initialsCache.Unlock()
+	if size > initialsCacheMax {
+		t.Errorf("the cache holds %d names, bound %d", size, initialsCacheMax)
+	}
+	// Concurrent use is safe (-race).
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 500; i++ {
+				_ = Initials(fmt.Sprintf("Nom %d Test", i%700))
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestAvatarCallerSuppliedInitialsWinAndSkipTheWork(t *testing.T) {
+	var b ui.Rect
+	tt := phoneView(t, kittest.Options{W: 120, H: 120}, func(c *ui.Context, env theme.Env) {
+		b = Avatar(c, AvatarProps{Name: "+33 1 23", Initials: "ZZ", Size: tokens.AvatarHuge}).Bounds()
+	})
+	if ink(tt, ui.Rect{X: b.X + 20, Y: b.Y + 20, W: 32, H: 32}, tokens.Light.SurfaceMuted) == 0 {
+		t.Error("the supplied initials are drawn even though the name has none")
+	}
+}
+
+// Allocations: Initials was recomputed (strings.Fields and the upper-casing) in every frame of every avatar.
+// BenchmarkInitialsUncached is that cost (computeInitials, the old Initials); BenchmarkInitials the cached one.
+func BenchmarkInitialsUncached(b *testing.B) {
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_ = computeInitials("Jean-Pierre de la Fontaine")
+	}
+}
+
+func BenchmarkToneUncached(b *testing.B) {
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_ = computeTone("Jean-Pierre de la Fontaine")
+	}
+}
+
+func BenchmarkToneOf(b *testing.B) {
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_ = ToneOf("Jean-Pierre de la Fontaine")
+	}
+}
+
+func BenchmarkInitials(b *testing.B) {
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_ = Initials("Jean-Pierre de la Fontaine")
 	}
 }

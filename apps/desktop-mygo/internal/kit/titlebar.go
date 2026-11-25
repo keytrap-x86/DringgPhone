@@ -38,36 +38,80 @@ type WindowControlLabels struct {
 // TitleBarProps describes the integrated title bar (docs/ui-spec.md 2.1, 3.2, 8.2).
 //
 // The bar is 32 DIPs high on the surface colour with a 1 DIP bottom border.
-// Left to right: room for the native traffic lights (macOS only), Leading (a
-// brand mark or title, decorative: it is part of the drag region), Status (the
-// StatusChip, interactive), a drag region that takes the room left, Trailing
-// (the right-hand actions: help, settings) and, on Windows and Linux, a rule
-// and the three window controls drawn by the kit. Tab order is the same, so
-// the window controls come last. The kit knows no brand and no string: the
-// slots and every label come from the caller.
+// Left to right: room for the native traffic lights (macOS only), the lockup
+// (Leading, the mark, and Wordmark, the name; both decorative: they are part
+// of the drag region), Status (the StatusChip, interactive), a drag region that
+// takes the room left, Trailing (the right-hand actions: help, settings) and,
+// on Windows and Linux, a rule and the three window controls drawn by the kit.
+// The kit knows no brand and no string: the slots and every label come from the
+// caller.
+//
+// Narrow widths. The bar, not the caller, decides what gives way, from the room
+// each part really has (the window width less what the other parts take):
+//
+//  1. the wordmark text disappears first, whole, never cut (the mark stays);
+//  2. then the status chip's text truncates, while at least tokens.ChipMinText
+//     of it shows;
+//  3. then the chip collapses to its glyph (a 24 DIP square with the text as
+//     its tooltip).
+//
+// The caller therefore passes the chip through Status, which receives the
+// ChipFit to give to StatusChip (StatusChipProps.Fit), and passes the name as
+// Wordmark; it does not switch by window width. The decision uses the width of
+// the previous frame for what only the layout knows (the trailing actions), so
+// the first frame after a change can be one frame late; the bar asks for that
+// frame itself.
+//
+// Keyboard and assistive technology. Tab order is the slots in order. The
+// window controls are NOT tab stops: the native window buttons are not (a
+// user reaches them with the system's keys, Alt+Space or Alt+F4, and the
+// bar must not put three stops in front of every screen's content). They
+// stay in the accessibility tree, named and pressable, so a screen reader or a
+// switch user finds and operates them; focus can still be given to them by
+// assistive technology.
 type TitleBarProps struct {
 	// OS picks the chrome; the zero value is the host system. Tests pass it.
 	OS OS
 	// Label names the bar for assistive technology (a banner); optional.
 	Label string
-	// Leading, Status and Trailing build the slots; any may be nil. Leading is
-	// a drag handle: put no control in it.
-	Leading, Status, Trailing func()
+	// Leading builds the mark of the lockup; it always stays. It is a drag
+	// handle: put no control in it. Wordmark is the name drawn after it
+	// (tokens.TitleBarWordmark), dropped first when the room is short.
+	Leading  func()
+	Wordmark string
+	// Status builds the status area: call StatusChip with Fit as its Fit. The
+	// chip it draws is the only part of the bar that is a stop of Tab before
+	// Trailing. Nil draws none.
+	Status func(fit *ChipFit)
+	// Trailing builds the right-hand actions (help, settings).
+	Trailing func()
 	// Chrome is the native window the controls act on; nil makes them inert.
+	// When it is set the bar asks it, in every frame, whether the window is
+	// maximised or in full screen (a double click on the drag area, Win+Up, a
+	// snap or the green button of macOS change that without the bar's help):
+	// the maximise control turns into "restore" and, on macOS, the room for the
+	// traffic lights goes in full screen.
 	Chrome Chrome
 	// Controls are the names of the window controls (Windows and Linux).
 	Controls WindowControlLabels
-	// Maximized and FullScreen mirror the native window (refresh them from its
-	// events); either turns the maximise control into "restore".
+	// Maximized and FullScreen force the state (tests, or a window without a
+	// Chrome); either turns the maximise control into "restore". With a Chrome
+	// they are ORed with what it reports.
 	Maximized, FullScreen bool
-	// Busy disables the window controls (a caller-side operation in flight).
+	// Busy disables the window controls while the caller runs an operation
+	// that spans frames.
 	Busy bool
 	// OnError receives the error of a failed native window operation.
 	OnError func(WindowAction, error)
 	// Insets overrides c.TitleBar(): the room MyGo reports for the traffic
 	// lights, zero in a headless window and in full screen. Tests inject it.
 	Insets *ui.TitleBar
-	Key    any
+	// Width overrides the width the bar plans for. Zero (the default) is the
+	// bar's own width: the window width, or, for a bar laid out narrower than
+	// the window (beside a rail, in a split), the width it had in the previous
+	// frame, so the narrow-width order follows the room the bar really has.
+	Width float32
+	Key   any
 }
 
 // TitleBarLeftPad is the padding on the left of the bar for an OS, given the
@@ -85,6 +129,61 @@ func TitleBarLeftPad(os OS, insets ui.TitleBar, fullScreen bool) float32 {
 	return tokens.TitleBarMacLightsWidth + tokens.TitleBarMacLightsGap
 }
 
+// windowControlsWidth is the width of the window controls and of the rule that
+// precedes them, 0 on macOS.
+func windowControlsWidth(os OS) float32 {
+	switch os {
+	case Windows:
+		return tokens.TitleBarDividerW + 3*tokens.WindowControlWinW
+	case Linux:
+		return tokens.TitleBarDividerW + 3*tokens.WindowControlLinuxW + 2*tokens.WindowControlLinuxGap + 2*tokens.WindowControlLinuxPadX
+	}
+	return 0
+}
+
+// barMeasure is what the bar remembers between frames: the widths that only a
+// layout tells (the mark, the trailing actions), and the chip's room and
+// natural width.
+type barMeasure struct {
+	mark, trailing, natural, bar float32
+	fit                          ChipFit
+}
+
+// barPlan is what the bar decides for a frame.
+type barPlan struct {
+	showWordmark bool
+	chipAvail    float32 // 0: the bar has no chip
+}
+
+// planTitleBar decides what the bar shows. slots is the width left for the
+// lockup and the chip once everything else, the minimum of the drag region and
+// the gaps included, is counted; mark and word are the widths of the mark and
+// of the wordmark with the gap before it; natural is the chip's width with its
+// whole text (0 unknown), hasChip whether the bar has one. Pure; tested.
+func planTitleBar(slots, mark, word, natural float32, hasChip bool) barPlan {
+	rest := slots - mark
+	var pl barPlan
+	switch {
+	case word == 0:
+	case !hasChip:
+		pl.showWordmark = rest >= word
+	case natural == 0:
+		pl.showWordmark = true // not measured yet: the next frame decides
+	default:
+		pl.showWordmark = rest-word >= natural
+	}
+	if hasChip {
+		pl.chipAvail = rest
+		if pl.showWordmark {
+			pl.chipAvail -= word
+		}
+		if pl.chipAvail < 1 {
+			pl.chipAvail = 1 // known and tiny: the glyph square
+		}
+	}
+	return pl
+}
+
 // TitleBar draws the integrated title bar and returns it.
 func TitleBar(c *ui.Context, p TitleBarProps) ui.Element {
 	env := theme.Of(c)
@@ -97,7 +196,12 @@ func TitleBar(c *ui.Context, p TitleBarProps) ui.Element {
 	if p.Insets != nil {
 		insets = *p.Insets
 	}
-	left, right := TitleBarLeftPad(os, insets, p.FullScreen), float32(0)
+	maximized, fullScreen := p.Maximized, p.FullScreen
+	if p.Chrome != nil {
+		maximized = maximized || p.Chrome.IsMaximized()
+		fullScreen = fullScreen || p.Chrome.IsFullScreen()
+	}
+	left, right := TitleBarLeftPad(os, insets, fullScreen), float32(0)
 	if os == Darwin {
 		right = tokens.TitleBarMacPadRight
 	}
@@ -112,35 +216,121 @@ func TitleBar(c *ui.Context, p TitleBarProps) ui.Element {
 		e = e.Opacity(tokens.TitleBarInactiveAlpha)
 	}
 	busy := ui.Local(e, "window-busy", func() bool { return false })
-	return e.Children(func() {
-		// Leading: the lockup, part of the drag region (a double click zooms the window).
-		ui.Row(c.Key("leading")).AlignSelf(ui.Stretch).AlignItems(ui.Center).Gap(tokens.TitleBarContentGap).
-			MinWidth(0).Shrink(1).DragWindow().Children(func() {
+	ms := ui.Local(e, "measure", func() barMeasure { return barMeasure{} })
+
+	// The plan: from the room, what the wordmark and the chip show.
+	barW := p.Width
+	if barW <= 0 {
+		w, _ := c.Size()
+		barW = w
+		// A bar narrower than the window (previous frame) plans for its own width.
+		if own := e.Bounds().W; own > 0 && own < w-0.5 {
+			barW = own
+		}
+	}
+	children := 2 // leading, drag
+	fixed := left + right + tokens.TitleBarDragMinWidth
+	if p.Status != nil {
+		children++
+	}
+	if p.Trailing != nil {
+		children++
+		fixed += ms.trailing
+	}
+	if os != Darwin {
+		children += 2 // the rule and the controls
+		fixed += windowControlsWidth(os)
+	}
+	slots := barW - fixed - float32(children-1)*tokens.TitleBarContentGap
+	word := float32(0)
+	if p.Wordmark != "" {
+		word = measureLine(c, p.Wordmark, tokens.TitleBarWordmark)
+		if p.Leading != nil {
+			word += tokens.TitleBarLeadingGap
+		}
+	}
+	usedNatural := ms.natural
+	plan := planTitleBar(slots, ms.mark, word, usedNatural, p.Status != nil)
+	ms.fit.avail = plan.chipAvail
+
+	var markEl, trailingEl ui.Element
+	e = e.Children(func() {
+		// The lockup, part of the drag region (a double click zooms the window).
+		ui.Row(c.Key("leading")).AlignSelf(ui.Stretch).AlignItems(ui.Center).Gap(tokens.TitleBarLeadingGap).
+			MinWidth(0).Shrink(0).DragWindow().Children(func() {
 			if p.Leading != nil {
-				p.Leading()
+				markEl = ui.Row(c.Key("mark")).Shrink(0).AlignItems(ui.Center).Children(p.Leading)
+			}
+			if plan.showWordmark {
+				Text(c, p.Wordmark, tokens.TitleBarWordmark).SingleLine().Shrink(0)
 			}
 		})
 		if p.Status != nil {
-			p.Status()
+			p.Status(&ms.fit)
 		}
 		ui.Box(c.Key("drag")).Grow(1).MinWidth(tokens.TitleBarDragMinWidth).AlignSelf(ui.Stretch).DragWindow()
 		if p.Trailing != nil {
-			ui.Row(c.Key("trailing")).Shrink(0).AlignItems(ui.Center).Gap(2).Children(p.Trailing)
+			trailingEl = ui.Row(c.Key("trailing")).Shrink(0).AlignItems(ui.Center).Gap(tokens.TitleBarTrailingGap).Children(p.Trailing)
 		}
 		if os != Darwin {
 			ui.Box(c.Key("divider")).Size(tokens.TitleBarDividerW, tokens.TitleBarDividerH).Shrink(0).Background(env.P.Border).AccessHidden(true)
-			windowControls(c, env, os, p, busy)
+			windowControls(c, env, os, p, busy, maximized, fullScreen)
 		}
 	})
+	// What only the layout knows is read back for the next frame; a change
+	// asks for that frame, so a bar that has just appeared settles by itself.
+	changed := false
+	if markEl.ID() != 0 {
+		if w := markEl.Bounds().W; w > 0 && abs32(w-ms.mark) > 0.5 {
+			ms.mark, changed = w, true
+		}
+	} else if ms.mark != 0 {
+		ms.mark, changed = 0, true
+	}
+	if trailingEl.ID() != 0 {
+		if w := trailingEl.Bounds().W; w > 0 && abs32(w-ms.trailing) > 0.5 {
+			ms.trailing, changed = w, true
+		}
+	}
+	if own := e.Bounds().W; p.Width <= 0 && own > 0 && abs32(own-ms.bar) > 0.5 {
+		// The bar's own width changed (the window was resized, or it sits beside a rail):
+		// plan again from the new one.
+		ms.bar, changed = own, true
+	}
+	if abs32(ms.fit.natural-usedNatural) > 0.5 {
+		ms.natural, changed = ms.fit.natural, true
+	}
+	if changed {
+		c.Invalidate()
+	}
+	return e
+}
+
+func abs32(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 // windowControls draws minimise, maximise or restore, and close
 // (docs/ui-spec.md 2.1): Windows three 46x31 buttons, Linux 32x28 with a gap
 // of 2 and 6 of padding. The close button hovers the danger solid with white.
-// While one operation runs a second is ignored and the three are disabled (the
-// `changing` guard of the sibling product's bar).
-func windowControls(c *ui.Context, env theme.Env, os OS, p TitleBarProps, busy *bool) {
-	restored := p.Maximized || p.FullScreen
+// They are not tab stops (see TitleBarProps) and keep their names for
+// assistive technology. On Windows the maximise control is marked with MyGo's
+// MaximizeButton, so that Windows 11 shows its snap layouts over it as over the
+// system's button; its click still goes through the Chrome like the others.
+//
+// The busy guard: a native call (Minimize, ToggleMaximize, Close) runs
+// synchronously on the UI thread, and the platform may pump events inside it
+// and so build the view again while it runs; busy makes that re-entrant
+// build ignore a second click and disable the controls for the duration.
+// It guarantees nothing across frames (the call has returned, and busy is
+// false again, before the next frame is built): to keep the controls disabled
+// while an operation that spans frames runs, the caller sets
+// TitleBarProps.Busy.
+func windowControls(c *ui.Context, env theme.Env, os OS, p TitleBarProps, busy *bool, maximized, fullScreen bool) {
+	restored := maximized || fullScreen
 	maxLabel, maxIcon, maxSize := p.Controls.Maximize, IconSquare, tokens.WindowControlMaxIcon
 	if restored {
 		maxLabel, maxIcon = p.Controls.Restore, IconCopy
@@ -152,22 +342,23 @@ func windowControls(c *ui.Context, env theme.Env, os OS, p TitleBarProps, busy *
 		row = row.Gap(tokens.WindowControlLinuxGap).Padding(0, tokens.WindowControlLinuxPadX)
 	}
 	row.Height(h).Children(func() {
-		button := func(key, label string, icon *ui.SVG, size float32, danger bool) bool {
+		button := func(key, label string, icon *ui.SVG, size float32, danger, snap bool) bool {
 			return BarButton(c, BarButtonProps{Key: key, AccessLabel: label, Tooltip: label, Icon: icon, IconSize: size,
-				Width: w, Height: h, Danger: danger, DefaultCursor: true, Disabled: p.Busy || *busy}).Clicked()
+				Width: w, Height: h, Danger: danger, DefaultCursor: true, Disabled: p.Busy || *busy,
+				SkipTab: true, MaximizeButton: snap && os == Windows}).Clicked()
 		}
-		if button("min", p.Controls.Minimize, IconMinus, tokens.WindowControlMinIcon, false) && p.Chrome != nil {
+		if button("min", p.Controls.Minimize, IconMinus, tokens.WindowControlMinIcon, false, false) && p.Chrome != nil {
 			runWindowAction(busy, p, ActionMinimize, p.Chrome.Minimize)
 		}
-		if button("max", maxLabel, maxIcon, maxSize, false) && p.Chrome != nil {
+		if button("max", maxLabel, maxIcon, maxSize, false, true) && p.Chrome != nil {
 			runWindowAction(busy, p, ActionResize, func() error {
-				if p.FullScreen {
+				if fullScreen {
 					return p.Chrome.ToggleFullScreen()
 				}
 				return p.Chrome.ToggleMaximize()
 			})
 		}
-		if button("close", p.Controls.Close, IconX, tokens.WindowControlCloseIcon, true) && p.Chrome != nil {
+		if button("close", p.Controls.Close, IconX, tokens.WindowControlCloseIcon, true, false) && p.Chrome != nil {
 			runWindowAction(busy, p, ActionClose, p.Chrome.Close)
 		}
 	})

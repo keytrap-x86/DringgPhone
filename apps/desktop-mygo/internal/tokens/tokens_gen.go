@@ -63,6 +63,12 @@ type Palette struct {
 	CallEnded            ui.Color // --ui-call-ended
 	CallEndedSoft        ui.Color // --ui-call-ended-soft
 	CallEndedBorder      ui.Color // --ui-call-ended-border
+	AvatarTone1          ui.Color // --ui-avatar-tone-1
+	AvatarTone2          ui.Color // --ui-avatar-tone-2
+	AvatarTone3          ui.Color // --ui-avatar-tone-3
+	AvatarTone4          ui.Color // --ui-avatar-tone-4
+	AvatarTone5          ui.Color // --ui-avatar-tone-5
+	AvatarTone6          ui.Color // --ui-avatar-tone-6
 }
 
 // Light is the light palette.
@@ -119,6 +125,12 @@ var Light = Palette{
 	CallEnded:            ui.Hex("#6b645e"),
 	CallEndedSoft:        ui.Hex("#f5f5f4"),
 	CallEndedBorder:      ui.Hex("#e7e5e4"),
+	AvatarTone1:          ui.Hex("#e8eefc"),
+	AvatarTone2:          ui.Hex("#e3f1ea"),
+	AvatarTone3:          ui.Hex("#f8efd9"),
+	AvatarTone4:          ui.Hex("#f8e4e7"),
+	AvatarTone5:          ui.Hex("#eee7f6"),
+	AvatarTone6:          ui.Hex("#e0f0f1"),
 }
 
 // Dark is the dark palette.
@@ -161,8 +173,8 @@ var Dark = Palette{
 	ScrollbarThumb:       ui.Hex("#737373"),
 	ScrollbarThumbHover:  ui.Hex("#8a8a8a"),
 	ScrollbarThumbActive: ui.Hex("#a3a3a3"),
-	SuccessSolid:         ui.Hex("#8dd7ae"),
-	OnSuccess:            ui.Hex("#0f2a1c"),
+	SuccessSolid:         ui.Hex("#23804f"),
+	OnSuccess:            ui.Hex("#ffffff"),
 	CallLive:             ui.Hex("#8dd7ae"),
 	CallLiveSoft:         ui.Hex("#2c4035"),
 	CallLiveBorder:       ui.Hex("#61836c"),
@@ -175,6 +187,12 @@ var Dark = Palette{
 	CallEnded:            ui.Hex("#a3a3a3"),
 	CallEndedSoft:        ui.Hex("#242424"),
 	CallEndedBorder:      ui.Hex("#393939"),
+	AvatarTone1:          ui.Hex("#232c43"),
+	AvatarTone2:          ui.Hex("#22332a"),
+	AvatarTone3:          ui.Hex("#3a3223"),
+	AvatarTone4:          ui.Hex("#3d2b30"),
+	AvatarTone5:          ui.Hex("#2f2a3e"),
+	AvatarTone6:          ui.Hex("#1f3235"),
 }
 
 // Colors that are the same in both themes (theme.css, macOS window dots).

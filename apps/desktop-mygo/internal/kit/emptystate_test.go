@@ -67,9 +67,10 @@ func TestEmptyStateBothThemesAndTitleOnly(t *testing.T) {
 		}
 		// Title ink in the text colour: some pixel is near the primary text colour.
 		found := false
+		img := kittest.ImageOf(tt)
 		for y := int(r.Y); y < int(r.Y+r.H) && !found; y++ {
 			for x := int(r.X); x < int(r.X+r.W); x++ {
-				if kittest.Near(kittest.Pixel(tt, float32(x), float32(y)), pal.Text, 20) {
+				if kittest.Near(kittest.PixelAt(img, float32(x), float32(y)), pal.Text, 20) {
 					found = true
 					break
 				}

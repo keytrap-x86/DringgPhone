@@ -22,6 +22,8 @@ var specIcons = []string{
 	"phone", "phone-call", "phone-incoming", "phone-outgoing", "phone-missed", "phone-off", "phone-forwarded",
 	"mic", "mic-off", "volume-2", "volume-x", "delete", "hash", "grid-3x3", "rotate-ccw-clock", "clock", "users",
 	"user", "user-plus", "arrow-right-left", "lock", "upload", "wifi-off", "ellipsis", "laptop",
+	// Status chip states.
+	"bell-off", "user-round-x",
 }
 
 // TestLucideIconsParse fails when an icon does not parse or uses an SVG
@@ -65,9 +67,10 @@ func TestStrokeWidthsChangeTheInk(t *testing.T) {
 			})
 		}, kittest.Options{W: 80, H: 80})
 		n := 0
+		img := kittest.ImageOf(tt)
 		for y := float32(0); y < 80; y++ {
 			for x := float32(0); x < 80; x++ {
-				n += 255 - int(kittest.Pixel(tt, x, y).R)
+				n += 255 - int(kittest.PixelAt(img, x, y).R)
 			}
 		}
 		return n

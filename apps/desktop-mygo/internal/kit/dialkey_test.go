@@ -28,7 +28,7 @@ func TestDialKeyLookTable(t *testing.T) {
 		if flash != press {
 			t.Errorf("dark=%v: a press and a flash share one look: %+v vs %+v", dark, flash, press)
 		}
-		if flash.Background != p.Accent.Alpha(0.14) || flash.Border != p.Accent || flash.Foreground != p.Accent {
+		if flash.Background != p.Accent.Alpha(tokens.KeyFlashAlpha(dark)) || flash.Border != p.Accent || flash.Foreground != p.Accent {
 			t.Errorf("dark=%v flash %+v", dark, flash)
 		}
 		if DialKeyLook(env, State{Hovered: true, Disabled: true}, false).Background != p.Surface {
@@ -166,9 +166,11 @@ func TestKeypadKeyboard(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	kittest.Tab(tt)
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	kittest.Settle(tt)
 	if !tt.Focused("2, A B C") {
-		t.Error("each key is its own tab stop: Tab goes to 2")
+		t.Error("Right moves the focus to 2")
 	}
 	tt.Key(0, ui.KeySpace)
 	tt.Frame()
@@ -184,6 +186,155 @@ func TestKeypadKeyboard(t *testing.T) {
 	tt.Click("1")
 	if len(h.pressed) != 0 {
 		t.Error("a disabled key reports no press")
+	}
+}
+
+// The pad is ONE tab stop; the arrows move among the keys of the 4x3 grid.
+func TestKeypadIsOneTabStopWithTwoDimensionalArrows(t *testing.T) {
+	// A button after the pad: the second Tab goes there, not to key 2.
+	var after ui.Rect
+	var pressed []string
+	tt := phoneView(t, kittest.Options{W: 360, H: 420}, func(c *ui.Context, env theme.Env) {
+		res := Keypad(c, KeypadProps{Keys: StandardKeys(), AccessLabel: "Clavier"})
+		if res.Pressed {
+			pressed = append(pressed, res.Value)
+		}
+		after = Button(c, ButtonProps{Label: "Après", Key: "after"}).Bounds()
+	})
+	kittest.Settle(tt)
+	_ = after
+	kittest.Tab(tt)
+	if !tt.Focused("1") {
+		t.Fatal("Tab enters the pad at key 1")
+	}
+	kittest.Tab(tt)
+	if !tt.Focused("Après") || tt.Focused("2, A B C") {
+		t.Fatal("the second Tab leaves the pad: it is one tab stop")
+	}
+	// Shift+Tab comes back to the key that held the focus.
+	tt.Key(ui.Shift, ui.KeyTab)
+	tt.Frame()
+	kittest.Settle(tt)
+	if !tt.Focused("1") {
+		t.Fatal("Shift+Tab re-enters the pad at the key that had the focus")
+	}
+	grid := [][]string{{"1", "2, A B C", "3, D E F"}, {"4, G H I", "5, J K L", "6, M N O"}, {"7, P Q R S", "8, T U V", "9, W X Y Z"}, {"*", "0, +", "#"}}
+	move := func(mods ui.Modifiers, k ui.Key) {
+		tt.Key(mods, k)
+		tt.Frame()
+		kittest.Settle(tt)
+	}
+	at := func(r, c int) {
+		t.Helper()
+		if !tt.Focused(grid[r][c]) {
+			t.Fatalf("expected the focus on %q", grid[r][c])
+		}
+	}
+	move(0, ui.KeyDown)
+	at(1, 0)
+	// An arrow move shows keyboard focus on the new key: the accent border and the ring.
+	if !focusShown(t, tt, grid[1][0]) {
+		t.Error("after Down the key that holds the focus shows no focus mark")
+	}
+	if focusShown(t, tt, "1") {
+		t.Error("the key left behind keeps no focus mark")
+	}
+	move(0, ui.KeyRight)
+	at(1, 1)
+	move(0, ui.KeyDown)
+	move(0, ui.KeyDown)
+	at(3, 1) // 0
+	move(0, ui.KeyDown)
+	at(3, 1) // the grid does not wrap
+	move(0, ui.KeyRight)
+	move(0, ui.KeyRight)
+	at(3, 2) // the grid does not wrap sideways either
+	move(0, ui.KeyUp)
+	at(2, 2)
+	move(0, ui.KeyHome)
+	at(2, 0) // start of the row
+	move(0, ui.KeyEnd)
+	at(2, 2)
+	move(ui.Ctrl, ui.KeyHome)
+	at(0, 0)
+	move(ui.Ctrl, ui.KeyEnd)
+	at(3, 2)
+	// The focus ring is the keyboard one: Enter presses the key that holds it.
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if len(pressed) != 1 || pressed[0] != "#" {
+		t.Errorf("Enter on # pressed %v", pressed)
+	}
+	// Leaving and coming back lands on #, the key that had the focus.
+	kittest.Tab(tt)
+	if !tt.Focused("Après") {
+		t.Fatal("Tab leaves the pad")
+	}
+	tt.Key(ui.Shift, ui.KeyTab)
+	tt.Frame()
+	kittest.Settle(tt)
+	if !tt.Focused("#") {
+		t.Error("the pad returns to the key that had the focus")
+	}
+}
+
+// focusShown reports whether the key named name draws its keyboard focus mark: the accent border on its edge.
+func focusShown(t *testing.T, tt *ui.Tester, name string) bool {
+	t.Helper()
+	a, ok := tt.Access(name)
+	if !ok {
+		t.Fatalf("no key %q", name)
+	}
+	edge := kittest.Pixel(tt, a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+0.5)
+	return kittest.Near(edge, tokens.Light.Accent, 40)
+}
+
+func TestKeypadMoveIsPure(t *testing.T) {
+	cases := []struct {
+		cur, n int
+		key    ui.Key
+		ctrl   bool
+		want   int
+	}{
+		{0, 12, ui.KeyLeft, false, 0}, {0, 12, ui.KeyUp, false, 0}, {0, 12, ui.KeyRight, false, 1}, {0, 12, ui.KeyDown, false, 3},
+		{2, 12, ui.KeyRight, false, 2}, {10, 12, ui.KeyDown, false, 10}, {7, 12, ui.KeyDown, false, 10}, {4, 12, ui.KeyHome, false, 3}, {4, 12, ui.KeyEnd, false, 5},
+		{4, 12, ui.KeyHome, true, 0}, {4, 12, ui.KeyEnd, true, 11},
+		// A short last row (5 keys): Down from the 3rd column of row 0 lands on the last key.
+		{2, 5, ui.KeyDown, false, 4}, {4, 5, ui.KeyEnd, false, 4}, {3, 5, ui.KeyEnd, false, 4},
+	}
+	for _, c := range cases {
+		if got := keypadMove(c.cur, c.n, c.key, c.ctrl); got != c.want {
+			t.Errorf("keypadMove(%d, %d, %v, ctrl=%v) = %d, want %d", c.cur, c.n, c.key, c.ctrl, got, c.want)
+		}
+	}
+}
+
+// A click gives the keypad its roving stop: Tab from outside re-enters on the clicked key.
+func TestKeypadClickMovesTheRovingStop(t *testing.T) {
+	h, tt := newKeypad(t, KeypadProps{}, kittest.Options{})
+	if err := tt.Click("5, J K L"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	kittest.Settle(tt)
+	if len(h.pressed) != 1 || h.pressed[0] != "5" {
+		t.Fatalf("pressed %v", h.pressed)
+	}
+	if !tt.Focused("5, J K L") {
+		t.Fatal("a click focuses the key")
+	}
+	if focusShown(t, tt, "5, J K L") {
+		t.Error("a pointer focus shows no keyboard mark")
+	}
+	// The arrow keys then move from the clicked key, with the keyboard mark.
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	kittest.Settle(tt)
+	if !tt.Focused("6, M N O") || !focusShown(t, tt, "6, M N O") {
+		t.Errorf("Right after a click moves to 6 with a visible focus (focused=%v)", tt.Focused("6, M N O"))
+	}
+	if focusShown(t, tt, "5, J K L") {
+		t.Error("the clicked key lost its focus")
 	}
 }
 
@@ -234,10 +385,22 @@ func TestDialKeyPixelsBothThemes(t *testing.T) {
 
 // A click flashes the key for 180 ms; reduced motion keeps the hold and drops the fade.
 func TestDialKeyFlashHoldsFor180msAndHonoursReducedMotion(t *testing.T) {
-	for _, reduce := range []bool{false, true} {
+	for _, dark := range []bool{false, true} {
+		pal := &tokens.Light
+		if dark {
+			pal = &tokens.Dark
+		}
+		for _, reduce := range []bool{false, true} {
+			testDialKeyFlash(t, dark, reduce, pal)
+		}
+	}
+}
+
+func testDialKeyFlash(t *testing.T, dark, reduce bool, pal *tokens.Palette) {
+	{
 		var b ui.Rect
 		var presses int
-		tt := phoneView(t, kittest.Options{W: 200, H: 160, ReduceMotion: reduce}, func(c *ui.Context, env theme.Env) {
+		tt := phoneView(t, kittest.Options{Dark: dark, W: 200, H: 160, ReduceMotion: reduce}, func(c *ui.Context, env theme.Env) {
 			k := DialKey(c, DialKeyProps{Digit: "5", Letters: "JKL"})
 			b = k.Bounds()
 			if k.Clicked() {
@@ -245,8 +408,8 @@ func TestDialKeyFlashHoldsFor180msAndHonoursReducedMotion(t *testing.T) {
 			}
 		})
 		x, y := b.X+4, b.Y+b.H/2
-		flash := tokens.Light.Accent.Alpha(0.14).Over(tokens.Light.Surface)
-		rest := tokens.Light.Surface
+		flash := pal.Accent.Alpha(tokens.KeyFlashAlpha(dark)).Over(pal.Surface)
+		rest := pal.Surface
 		if err := tt.Click("5, J K L"); err != nil {
 			t.Fatal(err)
 		}
@@ -288,7 +451,7 @@ func TestKeypadTypedDigitFlashRestartsAndSurvivesReducedMotion(t *testing.T) {
 	five, _ := tt.Access("5, J K L")
 	six, _ := tt.Access("6, M N O")
 	fill := func(r ui.Rect) ui.Color { return kittest.Pixel(tt, r.X+4, r.Y+r.H/2) }
-	flash := tokens.Light.Accent.Alpha(0.14).Over(tokens.Light.Surface)
+	flash := tokens.Light.Accent.Alpha(tokens.KeyFlashAlpha(false)).Over(tokens.Light.Surface)
 	rest := tokens.Light.Surface
 	step := func(d time.Duration) {
 		tt.Advance(d)
@@ -351,4 +514,58 @@ func TestDialKeyTypography(t *testing.T) {
 	if tokens.KeyLetters.Size != 10 || tokens.KeyLetters.Spacing != 0.1 || tokens.KeyLetters.Mono {
 		t.Errorf("KeyLetters %+v", tokens.KeyLetters)
 	}
+}
+
+// The pressed/flash fill must be clearly neither the rest nor the hover fill, in both themes
+// (in dark the accent is white: 14 % gave #333333 beside the #242424 hover).
+func TestDialKeyFlashFillIsDistinctInBothThemes(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		pal := &tokens.Light
+		if dark {
+			pal = &tokens.Dark
+		}
+		var b ui.Rect
+		mk := func() *ui.Tester {
+			return phoneView(t, kittest.Options{Dark: dark, W: 200, H: 160, ReduceMotion: true}, func(c *ui.Context, env theme.Env) {
+				b = DialKey(c, DialKeyProps{Digit: "5", Letters: "JKL", Flash: true}).Bounds()
+			})
+		}
+		tt := mk()
+		flash := kittest.Pixel(tt, b.X+4, b.Y+b.H/2)
+		rest := pal.Surface
+		hover := pal.SurfaceMuted
+		want := pal.Accent.Alpha(tokens.KeyFlashAlpha(dark)).Over(pal.Surface)
+		if !kittest.Near(flash, want, 3) {
+			t.Errorf("dark=%v flash fill %+v, want %+v", dark, flash, want)
+		}
+		lum := func(c ui.Color) int { return int(c.R) + int(c.G) + int(c.B) }
+		dFlashRest, dFlashHover := abs(lum(flash)-lum(rest)), abs(lum(flash)-lum(hover))
+		// 3 channels: >= 24 per channel (72) from both neighbours.
+		if dFlashRest < 70 || dFlashHover < 60 {
+			t.Errorf("dark=%v: the flash fill %+v is too near the rest %+v (%d) or the hover %+v (%d)", dark, flash, rest, dFlashRest, hover, dFlashHover)
+		}
+		// Border and digit are the accent (the look is not the fill alone).
+		if got := kittest.Pixel(tt, b.X+0.5, b.Y+b.H/2); !kittest.Near(got, pal.Accent, 40) {
+			t.Errorf("dark=%v flash border %+v", dark, got)
+		}
+		// Its digit reads on that fill (accent over the flash fill, 4.5:1).
+		if r := wcag(pal.Accent, flash); r < 4.5 {
+			t.Errorf("dark=%v digit on the flash fill %.2f:1", dark, r)
+		}
+		// Hover and rest are what the look table says (so the three are three).
+		tt = phoneView(t, kittest.Options{Dark: dark, W: 200, H: 160, ReduceMotion: true}, func(c *ui.Context, env theme.Env) {
+			b = DialKey(c, DialKeyProps{Digit: "5", Letters: "JKL"}).Bounds()
+		})
+		kittest.Hover(tt, b)
+		if got := kittest.Pixel(tt, b.X+4, b.Y+b.H/2); !kittest.Near(got, hover, 3) {
+			t.Errorf("dark=%v hover %+v", dark, got)
+		}
+	}
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }

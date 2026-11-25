@@ -9,7 +9,13 @@
 //     struct with a zero value that means "the default look". The returned
 //     element is the control: the caller reads .Clicked() / .Changed() on it.
 //     A component never owns application state; the caller passes pointers
-//     or booleans and handles the events.
+//     or booleans and handles the events. Sanctioned variant: a component
+//     that is a set of controls rather than one (Segmented, NavBar, Keypad)
+//     returns a result struct (SegmentedResult, NavBarResult, KeypadResult:
+//     what the user did in this frame, and the Rect of the whole for
+//     anchoring), because there is no single element to read the event on.
+//     StatusChip returns a struct that embeds its element (so .Clicked() and
+//     .Bounds() read as usual) and adds the Rect to anchor a popover to.
 //  2. Theme. The first line is env := theme.Of(c). Colors, radius, durations
 //     and type come from env.P (a *tokens.Palette) and package tokens, never
 //     from literals and never from c.Theme(). No app-local palette.
@@ -31,7 +37,17 @@
 //     line height and letter spacing come from tokens.TextStyle.
 //  8. Strings are passed in already translated; a component never imports i18n.
 //  9. Accessibility. Icon-only controls need Label (AccessLabel) and a
-//     Tooltip where the original had a title attribute.
+//     Tooltip where the original had a title attribute. A component does not
+//     panic or refuse to render a control that lacks its name (a crash in a
+//     view is worse, and a missing translation must not take the window
+//     down); the omission is caught by the audit instead: every gallery calls
+//     kittest.AssertAllNamed(t, tt), which fails on any pressable or
+//     focusable element without an accessible name. Add the call to the test
+//     of every screen. A control that is not a tab stop on purpose (the window
+//     controls of the title bar, the keys of a Keypad but one) stays named and
+//     focusable by assistive technology (TabStop(false), never AccessHidden).
 //  10. Tests use package kittest: render both themes, hover, press, focus by
 //     Tab, disabled, reduced motion; assert colors with pixels or look().
+//     kittest.Pixel renders the whole image on every call: read a region with
+//     img := kittest.ImageOf(tt) and kittest.PixelAt(img, x, y).
 package kit

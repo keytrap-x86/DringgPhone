@@ -10,6 +10,9 @@ type State struct {
 	Pressed  bool
 	Hovered  bool
 	Focus    bool // focus-visible: the focus came from the keyboard
+	// On is the state of a toggle that is switched on (Button.Pressed true):
+	// not the momentary press, which is Pressed.
+	On bool
 }
 
 // stateOf reads the state of a freshly built ButtonBase-like element. A

@@ -70,6 +70,9 @@ var colorFields = []struct{ css, field string }{
 	{"--ui-call-held", "CallHeld"}, {"--ui-call-held-soft", "CallHeldSoft"}, {"--ui-call-held-border", "CallHeldBorder"},
 	{"--ui-call-ringing", "CallRinging"}, {"--ui-call-ringing-soft", "CallRingingSoft"}, {"--ui-call-ringing-border", "CallRingingBorder"},
 	{"--ui-call-ended", "CallEnded"}, {"--ui-call-ended-soft", "CallEndedSoft"}, {"--ui-call-ended-border", "CallEndedBorder"},
+	// Avatar tones (DringgPhone): six subtle tints for the initials discs.
+	{"--ui-avatar-tone-1", "AvatarTone1"}, {"--ui-avatar-tone-2", "AvatarTone2"}, {"--ui-avatar-tone-3", "AvatarTone3"},
+	{"--ui-avatar-tone-4", "AvatarTone4"}, {"--ui-avatar-tone-5", "AvatarTone5"}, {"--ui-avatar-tone-6", "AvatarTone6"},
 }
 
 // constantColors are the theme-independent colors of theme.css (the macOS

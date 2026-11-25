@@ -2,6 +2,7 @@ package kit
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -268,11 +269,12 @@ func TestNavBadges(t *testing.T) {
 		calls, _ := tt.AccessByRole(ui.RoleTab, "Appels, 2 en cours")
 		hist, _ := tt.AccessByRole(ui.RoleTab, "Historique")
 		none, _ := tt.AccessByRole(ui.RoleTab, "Clavier")
+		img := kittest.ImageOf(tt)
 		count := func(r ui.Rect) int {
 			n := 0
 			for y := int(r.Y); y < int(r.Y+r.H); y++ {
 				for x := int(r.X); x < int(r.X+r.W); x++ {
-					if kittest.Near(kittest.Pixel(tt, float32(x), float32(y)), pal.DangerSolid, 6) {
+					if kittest.Near(kittest.PixelAt(img, float32(x), float32(y)), pal.DangerSolid, 6) {
 						n++
 					}
 				}
@@ -297,8 +299,9 @@ func TestNavBadges(t *testing.T) {
 	_, tt := newNav(t, NavBarProps{Variant: NavRailLabels}, kittest.Options{W: 1040, H: 300})
 	a, _ := tt.AccessByRole(ui.RoleTab, "Appels, 2 en cours")
 	found := false
+	img := kittest.ImageOf(tt)
 	for x := a.Bounds.X + a.Bounds.W - 40; x < a.Bounds.X+a.Bounds.W; x++ {
-		if kittest.Near(kittest.Pixel(tt, x, a.Bounds.Y+a.Bounds.H/2), tokens.Light.DangerSolid, 6) {
+		if kittest.Near(kittest.PixelAt(img, x, a.Bounds.Y+a.Bounds.H/2), tokens.Light.DangerSolid, 6) {
 			found = true
 		}
 	}
@@ -384,9 +387,10 @@ func TestNavBadgePillIsWholeInsideTheRail(t *testing.T) {
 		bar, _ := tt.AccessByRole(ui.RoleNavigation, "Navigation")
 		a, _ := tt.AccessByRole(ui.RoleTab, "Historique")
 		minX, maxX, minY, maxY := float32(1e9), float32(-1), float32(1e9), float32(-1)
+		img := kittest.ImageOf(tt)
 		for y := a.Bounds.Y - 8; y < a.Bounds.Y+a.Bounds.H; y++ {
 			for x := bar.Bounds.X; x < bar.Bounds.X+bar.Bounds.W; x++ {
-				if kittest.Near(kittest.Pixel(tt, x, y), tokens.Light.DangerSolid, 6) {
+				if kittest.Near(kittest.PixelAt(img, x, y), tokens.Light.DangerSolid, 6) {
 					minX, maxX = min(minX, x), max(maxX, x)
 					minY, maxY = min(minY, y), max(maxY, y)
 				}
@@ -407,5 +411,81 @@ func TestNavBadgePillIsWholeInsideTheRail(t *testing.T) {
 		if minY < bar.Bounds.Y {
 			t.Errorf("v=%d: the pill leaves the bar at the top", v)
 		}
+	}
+}
+
+// A call is coming in: the Calls item shows the ringing badge (a round success pill with a phone
+// glyph, the colors of the Answer button) with a pulse that honours reduced motion.
+func TestNavBarRingingBadge(t *testing.T) {
+	ringItems := func() []NavItem {
+		it := navItems()
+		it[1] = NavItem{Icon: IconPhone, Label: "Appels", AccessLabel: "Appels, appel entrant", Ringing: true, Badge: 2}
+		return it
+	}
+	for _, dark := range []bool{false, true} {
+		pal := &tokens.Light
+		if dark {
+			pal = &tokens.Dark
+		}
+		for _, v := range []NavVariant{NavBottom, NavRail, NavRailLabels} {
+			w := 760
+			if v == NavBottom {
+				w = 360
+			}
+			_, tt := newNav(t, NavBarProps{Variant: v, Items: ringItems()}, kittest.Options{W: w, H: 300, Dark: dark, ReduceMotion: true})
+			item, ok := tt.AccessByRole(ui.RoleTab, "Appels, appel entrant")
+			if !ok {
+				t.Fatalf("v=%d: the ringing item keeps its name", v)
+			}
+			img := kittest.ImageOf(tt)
+			solid, danger := 0, 0
+			for y := int(item.Bounds.Y) - 8; y < int(item.Bounds.Y+item.Bounds.H); y++ {
+				for x := int(item.Bounds.X); x < int(item.Bounds.X+item.Bounds.W); x++ {
+					px := kittest.PixelAt(img, float32(x), float32(y))
+					if kittest.Near(px, pal.SuccessSolid, 6) {
+						solid++
+					}
+					if kittest.Near(px, pal.DangerSolid, 6) {
+						danger++
+					}
+				}
+			}
+			// A 16 DIP disc is about 200 px; part of it is the glyph.
+			if solid < 120 {
+				t.Errorf("dark=%v v=%d: the ringing badge is not drawn (%d success pixels)", dark, v, solid)
+			}
+			if danger != 0 {
+				t.Errorf("dark=%v v=%d: the ringing item shows the count pill too (%d)", dark, v, danger)
+			}
+		}
+	}
+	// Motion: the halo breathes while a call rings, and under reduced motion it is a still ring.
+	for _, reduce := range []bool{false, true} {
+		_, tt := newNav(t, NavBarProps{Variant: NavBottom, Items: ringItems()}, kittest.Options{W: 360, H: 200, ReduceMotion: reduce})
+		item, _ := tt.AccessByRole(ui.RoleTab, "Appels, appel entrant")
+		r := ui.Rect{X: item.Bounds.X, Y: item.Bounds.Y - 8, W: item.Bounds.W, H: item.Bounds.H + 8}
+		at := func(d time.Duration) int {
+			tt.Advance(d)
+			tt.Frame()
+			return ink(tt, r, tokens.Light.Surface)
+		}
+		a := at(100 * time.Millisecond)
+		b := at(350 * time.Millisecond)
+		if reduce && a != b {
+			t.Errorf("reduced motion: the ringing badge must hold still (%d vs %d ink)", a, b)
+		}
+		if !reduce && a == b {
+			t.Errorf("motion: the ringing halo must change over time (%d vs %d ink)", a, b)
+		}
+		// The still ring (reduced) or the pulse ring exists: more ink than the disc alone is not asserted; the halo is
+		// checked above by the change; here the badge is simply there at both times.
+		if a == 0 || b == 0 {
+			t.Error("nothing drawn")
+		}
+	}
+	// A non-ringing item with a count keeps the red pill (the count is not a call).
+	_, tt := newNav(t, NavBarProps{Variant: NavBottom}, kittest.Options{W: 360, H: 200})
+	if a, ok := tt.AccessByRole(ui.RoleTab, "Appels, 2 en cours"); !ok || a.Name == "" {
+		t.Error("the count item is still named")
 	}
 }

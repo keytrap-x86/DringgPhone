@@ -19,13 +19,14 @@ const (
 	KeyWide                   // 96x64: the wide layout (>= 1000)
 )
 
-// KeySizeFor picks the key size for a window width: compact below 480,
-// roomy below the wide breakpoint, wide from it (docs/ui-spec.md 3.1).
+// KeySizeFor picks the key size for a window width: compact below
+// tokens.KeyRoomyMinWidth (480), roomy below the wide breakpoint, wide from it
+// (docs/ui-spec.md 3.1).
 func KeySizeFor(windowWidth float32) KeySize {
 	switch {
 	case windowWidth >= tokens.BreakpointWide:
 		return KeyWide
-	case windowWidth >= 480:
+	case windowWidth >= tokens.KeyRoomyMinWidth:
 		return KeyRoomy
 	}
 	return KeyCompact
@@ -123,7 +124,16 @@ type DialKeyProps struct {
 	// flashes the key by itself for tokens.MotionFlash.
 	Flash    bool
 	Disabled bool
-	Key      any
+	// SkipTab takes the key out of the Tab order while it stays focusable by
+	// click, by Focus and by assistive technology: a Keypad gives it to all
+	// keys but the current one (one tab stop, arrows inside).
+	SkipTab bool
+	// FocusMark draws the keyboard focus mark while the key holds the focus even
+	// when MyGo does not report focus-visible: a Keypad sets it after an arrow
+	// key moved the focus with Focus(), which leaves the mode of the last pointer
+	// press (no ring) in place.
+	FocusMark bool
+	Key       any
 }
 
 // DialKeyLookOf is the colors of a dial key in one state.
@@ -133,17 +143,23 @@ type DialKeyLookOf struct {
 }
 
 // DialKeyLook returns what a key draws. Flashing (a click, a typed digit) and
-// pressing share one look: a fill of the accent at 14 % with an accent border
-// and accent digit, which shows in both themes and is not colour alone (the
-// border is drawn too).
+// pressing share one look: a fill of the accent at tokens.KeyFlashAlpha (18 %
+// in light, 30 % in dark, where the white accent over near-black needs more to
+// leave the hover fill behind) with an accent border and accent digit, which
+// shows in both themes and is not colour alone (the border is drawn too).
 func DialKeyLook(env theme.Env, s State, flashing bool) DialKeyLookOf {
 	p := env.P
 	l := DialKeyLookOf{Background: p.Surface, Foreground: p.Text, Letters: p.TextMuted, Border: p.Border, Ring: ringColor(env)}
 	switch {
 	case flashing || s.Pressed:
-		l.Background, l.Foreground, l.Letters, l.Border = p.Accent.Alpha(0.14), p.Accent, p.TextSecondary, p.Accent
+		l.Background, l.Foreground, l.Letters, l.Border = p.Accent.Alpha(tokens.KeyFlashAlpha(env.Dark)), p.Accent, p.TextSecondary, p.Accent
 	case s.Hovered && !s.Disabled:
 		l.Background, l.Border = p.SurfaceMuted, p.BorderStrong
+	}
+	if s.Focus && !s.Disabled {
+		// focus-visible:border-ring. The 3 DIP ring is the accent at 50 %, 2.7:1 on a
+		// light surface; the accent border beside it is 9:1 and carries the focus.
+		l.Border = p.Accent
 	}
 	return l
 }
@@ -162,6 +178,9 @@ func DialKey(c *ui.Context, p DialKeyProps) ui.Element {
 	}
 	e := ui.ButtonBase(cc)
 	st := stateOf(e, p.Disabled)
+	if p.FocusMark && !p.Disabled && e.Focused() {
+		st.Focus = true
+	}
 	until := ui.Local(e, "flash-until", func() time.Time { return time.Time{} })
 	now := c.Now()
 	if !p.Disabled && e.Clicked() {
@@ -184,6 +203,9 @@ func DialKey(c *ui.Context, p DialKeyProps) ui.Element {
 		Border(tokens.BorderWidth, fade(e, env, "border", look.Border))
 	if !p.Disabled {
 		e = e.Cursor(ui.CursorPointer)
+	}
+	if p.SkipTab {
+		e = e.TabStop(false)
 	}
 	e = focusRing(e, st.Focus, look.Ring)
 	if s := pressScale(e, env, st.Pressed); s != 1 {
@@ -222,8 +244,75 @@ type KeypadResult struct {
 	Rect ui.Rect
 }
 
+// keypadNav is the roving state of a keypad: the key that holds the tab stop
+// and the key a keyboard move asks to focus in the next frame (-1 for none).
+type keypadNav struct {
+	cur, want int
+	// kbd: the focus was last moved by an arrow key, not by a pointer press: the focused
+	// key shows the keyboard mark although MyGo's focus-visible says the last press was a pointer's.
+	kbd bool
+}
+
+// keypadMove is the index reached from cur by a navigation key in a grid of n
+// keys, three to a row. Arrows stop at the edges (a grid does not wrap, so
+// Down on the last row stays), Home and End go to the first and last key of
+// the row, Ctrl+Home and Ctrl+End to the first and last of the pad. A move
+// into the empty cells of a short last row lands on the last key.
+func keypadMove(cur, n int, key ui.Key, ctrl bool) int {
+	const cols = 3
+	if n == 0 {
+		return 0
+	}
+	row, col := cur/cols, cur%cols
+	next := cur
+	switch key {
+	case ui.KeyLeft:
+		if col > 0 {
+			next = cur - 1
+		}
+	case ui.KeyRight:
+		if col < cols-1 {
+			next = cur + 1
+		}
+	case ui.KeyUp:
+		if row > 0 {
+			next = cur - cols
+		}
+	case ui.KeyDown:
+		if cur+cols < n {
+			next = cur + cols
+		} else if row < (n-1)/cols {
+			next = n - 1 // a short last row: the nearest key under
+		}
+	case ui.KeyHome:
+		next = row * cols
+		if ctrl {
+			next = 0
+		}
+	case ui.KeyEnd:
+		next = row*cols + cols - 1
+		if ctrl {
+			next = n - 1
+		}
+	}
+	return max(0, min(next, n-1))
+}
+
 // Keypad lays out the keys three per row and reports a press. The caller
 // decides what a key does (tones or digits): the keypad only reports its Value.
+//
+// The pad is ONE tab stop, as a grid is (roving focus): Tab enters it at the
+// key that last had the focus (the first at the start) and leaves it on the
+// next Tab; Left, Right, Up and Down move among the keys without wrapping,
+// Home and End go to the ends of the row and Ctrl+Home and Ctrl+End to the
+// ends of the pad; Enter and Space press the focused key, as on any button.
+// Typed digits are not handled here: the dial field takes them (and flashes the
+// key with Flash). MyGo's FocusGroup is documented (v0.10.0, Element.FocusGroup)
+// as moving among the children in their order, one way per arrow and round from
+// the last to the first, with no grid mode: Down could not jump a row of three,
+// nor stop at the edge, so the roving index is kept here. An arrow move uses
+// Focus(), which does not set focus-visible after a pointer press, so the pad
+// asks its keys for the focus mark itself (DialKeyProps.FocusMark).
 func Keypad(c *ui.Context, p KeypadProps) KeypadResult {
 	var res KeypadResult
 	cc := c
@@ -233,20 +322,43 @@ func Keypad(c *ui.Context, p KeypadProps) KeypadResult {
 	now := c.Now()
 	gap := p.Size.gap()
 	grid := ui.Column(cc).AlignSelf(ui.Start).Shrink(0).Gap(gap).Role(ui.RoleGroup).Label(p.AccessLabel)
+	nav := ui.Local(grid, "nav", func() keypadNav { return keypadNav{want: -1} })
+	n := len(p.Keys)
+	if nav.cur >= n {
+		nav.cur = max(0, n-1)
+	}
+	if !p.Disabled {
+		for _, k := range []ui.Key{ui.KeyLeft, ui.KeyRight, ui.KeyUp, ui.KeyDown, ui.KeyHome, ui.KeyEnd} {
+			grid = grid.OnShortcut(0, k, func() { nav.want, nav.kbd = keypadMove(nav.cur, n, k, false), true })
+		}
+		grid = grid.OnShortcut(ui.Ctrl, ui.KeyHome, func() { nav.want, nav.kbd = keypadMove(nav.cur, n, ui.KeyHome, true), true }).
+			OnShortcut(ui.Ctrl, ui.KeyEnd, func() { nav.want, nav.kbd = keypadMove(nav.cur, n, ui.KeyEnd, true), true })
+	}
 	res.Rect = grid.Bounds()
 	grid.Children(func() {
-		for start := 0; start < len(p.Keys); start += 3 {
-			end := min(start+3, len(p.Keys))
+		for start := 0; start < n; start += 3 {
+			end := min(start+3, n)
 			ui.Row(c.Key(start)).Gap(gap).Shrink(0).Children(func() {
-				for _, k := range p.Keys[start:end] {
+				for i := start; i < end; i++ {
+					k := p.Keys[i]
 					on, left := p.Flash.active(now, k.Value)
 					if on {
 						c.After(left)
 					}
 					key := DialKey(c, DialKeyProps{Key: "key-" + k.Value, Digit: k.Digit, Letters: k.Letters, AccessLabel: k.accessName(),
-						Size: p.Size, Flash: on, Disabled: p.Disabled})
+						Size: p.Size, Flash: on, Disabled: p.Disabled, SkipTab: i != nav.cur, FocusMark: nav.kbd})
+					if key.Pressed() {
+						nav.kbd = false // a pointer press: back to MyGo's own focus-visible
+					}
+					if nav.want == i {
+						key.Focus()
+						nav.cur, nav.want = i, -1
+					} else if key.Focused() {
+						nav.cur = i
+					}
 					if key.Clicked() {
 						res.Value, res.Pressed = k.Value, true
+						nav.cur = i
 					}
 				}
 			})

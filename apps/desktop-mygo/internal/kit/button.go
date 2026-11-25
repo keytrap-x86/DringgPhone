@@ -13,18 +13,25 @@ import (
 type ButtonVariant uint8
 
 const (
-	VariantDefault     ButtonVariant = iota // cobalt fill (white in dark)
-	VariantDestructive                      // #c52c43 fill
-	VariantOutline                          // surface fill, 1 DIP border
-	VariantSecondary                        // muted fill
-	VariantGhost                            // transparent until hovered
-	VariantLink                             // accent text, underline on hover
+	VariantDefault ButtonVariant = iota // cobalt fill (white in dark)
+	// VariantDestructive is the shadcn delete confirmation: #c52c43, dimmed to
+	// 60 % in dark like the original. Use it for the button that confirms a
+	// deletion ("Delete the contact", "Clear the history"). It is NOT the
+	// hang-up colour: a call action (Hang up, Decline) is VariantDanger, which
+	// stays at full strength in both themes. Putting the two side by side would
+	// read as two different intents.
+	VariantDestructive
+	VariantOutline   // surface fill, 1 DIP border
+	VariantSecondary // muted fill
+	VariantGhost     // transparent until hovered
+	VariantLink      // accent text, underline on hover
 	// VariantSuccess is the solid call colour (success-solid fill, on-success
 	// text): the Call and Answer buttons (docs/ui-spec.md 4.1, 4.2).
 	VariantSuccess
 	// VariantDanger is the solid hang-up colour (danger-solid fill at full
-	// strength in both themes, on-danger text): Hang up and Decline. Unlike
-	// VariantDestructive it is not dimmed in dark.
+	// strength in both themes, on-danger text) for the CALL actions: Hang up
+	// and Decline. Unlike VariantDestructive, the delete confirmation, it is
+	// not dimmed in dark. Do not use it to confirm a deletion.
 	VariantDanger
 )
 
@@ -67,8 +74,12 @@ type ButtonProps struct {
 	// motion. Unlike Busy it keeps the icon.
 	SpinIcon bool
 	Disabled bool
-	// Pressed, when set, makes the button a toggle button that reports aria-pressed
-	// (the Pause / Suivre button of the log console); nil is a plain button.
+	// Pressed, when set, makes the button a toggle button that reports
+	// aria-pressed (the Pause / Suivre button of the log console, the mute
+	// button of a call); nil is a plain button. While it is true the button
+	// shows the on look of ButtonLook (State.On): the accent tint with an
+	// accent border and text on the outline, secondary and ghost variants, a
+	// darker fill on the solid ones.
 	Pressed *bool
 	// Key gives a stable identity when several buttons sit in the same place
 	// of the tree (a loop, a list row).
@@ -107,7 +118,11 @@ type Look struct {
 	BorderWidth float32
 	Shadow      bool // shadow-xs under the box
 	Underline   bool
-	Ring        ui.Color // color of the focus ring
+	// Ring is the color of the focus ring: the accent at 50 % for the shadcn
+	// ring of the regular variants, the full accent for the solid call
+	// variants, which draw it as an outline 3 DIPs off the box (callOutline):
+	// their own color at 50 % was 1.7:1 to 2.3:1 on the surface, invisible.
+	Ring ui.Color
 }
 
 // ButtonLook returns what a variant draws in a state. It is a pure function of
@@ -166,22 +181,57 @@ func ButtonLook(env theme.Env, v ButtonVariant, s State) Look {
 		l.Underline = hover
 	case VariantSuccess:
 		l.Background, l.Foreground = p.SuccessSolid, p.OnSuccess
-		l.Ring = p.SuccessSolid.Alpha(tokens.RingAlpha)
+		l.Ring = p.Accent // full-strength accent outline with a gap, see callOutline
 		if hover {
 			l.Background = p.SuccessSolid.Alpha(0.9)
 		}
 	case VariantDanger:
 		l.Background, l.Foreground = p.DangerSolid, p.OnDanger
-		l.Ring = p.DangerSolid.Alpha(tokens.RingAlpha)
+		l.Ring = p.Accent
 		if hover {
 			l.Background = p.DangerSolid.Alpha(0.9)
 		}
+	}
+	if s.On {
+		l = toggledOn(env, v, l, hover)
 	}
 	if s.Focus && !s.Disabled {
 		l.Border = p.Accent // focus-visible:border-ring
 	}
 	return l
 }
+
+// toggledOn turns the look l of a variant into the look of a toggle button
+// that is on (ButtonProps.Pressed true). The tint-based variants (outline,
+// secondary, ghost) fill with the accent at tokens.ToggleOnAlpha over what
+// they rest on, take the accent text and a 1 DIP accent border, so the state is
+// told by more than a fill; the solid variants darken their fill by 10 %
+// (their text only gains contrast). Hover adds a little to either.
+func toggledOn(env theme.Env, v ButtonVariant, l Look, hover bool) Look {
+	p := env.P
+	switch v {
+	case VariantOutline, VariantSecondary, VariantGhost, VariantLink:
+		a := tokens.ToggleOnAlpha(env.Dark)
+		if hover {
+			a += tokens.ToggleOnHoverBoost
+		}
+		base := p.Surface // the on fill replaces the rest fill (the dark outline's 30 % one) rather than stacking on it
+		if v == VariantSecondary {
+			base = p.SurfaceMuted
+		}
+		if v != VariantLink {
+			l.Background = p.Accent.Alpha(a).Over(base)
+			l.BorderWidth, l.Border = tokens.BorderWidth, p.Accent
+		}
+		l.Foreground = p.Accent
+	default:
+		l.Background = tokens.ToggleOnShade.Alpha(tokens.ToggleOnDarken).Over(l.Background.Over(p.Surface))
+	}
+	return l
+}
+
+// callVariant reports the solid call variants (Success, Danger).
+func callVariant(v ButtonVariant) bool { return v == VariantSuccess || v == VariantDanger }
 
 // Button draws a shadcn-style button. Read the result with Clicked():
 //
@@ -198,6 +248,7 @@ func Button(c *ui.Context, p ButtonProps) ui.Element {
 	}
 	e := ui.ButtonBase(cc)
 	st := stateOf(e, p.Disabled)
+	st.On = p.Pressed != nil && *p.Pressed
 	look := ButtonLook(env, p.Variant, st)
 	box := boxes[p.Size]
 	if p.Height > 0 {
@@ -250,9 +301,18 @@ func Button(c *ui.Context, p ButtonProps) ui.Element {
 	if look.Shadow {
 		e = e.Shadow(tokens.ShadowXS.X, tokens.ShadowXS.Y, tokens.ShadowXS.Blur, tokens.ShadowXS.Spread, tokens.ShadowXS.Resolve(env.P))
 	}
-	e = focusRing(e, st.Focus, look.Ring)
-	if p.SupportOutline && st.Focus {
-		e = supportOutline(e, env, tokens.OutlineOffsetSupport)
+	if callVariant(p.Variant) {
+		// A solid fill hides a ring made of its own color: the outline is the
+		// accent at full strength with a 3 DIP gap of surface, 3:1 or more on
+		// the surface in every palette and never merging with the fill.
+		if st.Focus {
+			e = supportOutline(e, env, tokens.OutlineOffsetSupport)
+		}
+	} else {
+		e = focusRing(e, st.Focus, look.Ring)
+		if p.SupportOutline && st.Focus {
+			e = supportOutline(e, env, tokens.OutlineOffsetSupport)
+		}
 	}
 	if s := pressScale(e, env, st.Pressed); s != 1 {
 		e = e.Scale(s, s)

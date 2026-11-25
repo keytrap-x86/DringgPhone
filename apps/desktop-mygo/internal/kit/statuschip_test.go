@@ -2,6 +2,7 @@ package kit
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -10,22 +11,30 @@ import (
 	"dringgphone/desktop/internal/tokens"
 )
 
-var allChipStates = []ChipState{ChipOK, ChipConnecting, ChipWarning, ChipError, ChipOffline}
+var allChipStates = []ChipState{ChipOK, ChipConnecting, ChipWarning, ChipError, ChipOffline, ChipOtherDevice, ChipNoAccount, ChipBusy}
 
 func TestChipLookTableAndContrast(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		env := theme.ForPalette(dark, false)
 		p := env.P
-		wantGlyph := map[ChipState]ui.Color{ChipOK: p.Success, ChipConnecting: p.TextMuted, ChipWarning: p.Warning, ChipError: p.Danger, ChipOffline: p.TextMuted}
+		wantGlyph := map[ChipState]ui.Color{ChipOK: p.Success, ChipConnecting: p.TextMuted, ChipWarning: p.Warning, ChipError: p.Danger, ChipOffline: p.TextMuted,
+			ChipOtherDevice: p.Info, ChipNoAccount: p.TextMuted, ChipBusy: p.Danger}
 		for _, s := range allChipStates {
 			rest := ChipLook(env, s, State{}, false)
-			if rest.Glyph != wantGlyph[s] || rest.Text != p.TextSecondary || rest.Background != ui.Transparent {
+			wantBg := ui.Transparent
+			if s == ChipBusy {
+				wantBg = p.DangerSoft // do not disturb rests on the soft danger tint
+			}
+			if rest.Glyph != wantGlyph[s] || rest.Text != p.TextSecondary || rest.Background != wantBg {
 				t.Errorf("dark=%v state %d rest %+v", dark, s, rest)
 			}
 			hov := ChipLook(env, s, State{Hovered: true}, false)
 			open := ChipLook(env, s, State{}, true)
-			if hov.Background != p.Hover || hov.Text != p.Text || open.Background != p.SurfaceMuted {
+			if s != ChipBusy && (hov.Background != p.Hover || hov.Text != p.Text || open.Background != p.SurfaceMuted) {
 				t.Errorf("dark=%v state %d hover %+v open %+v", dark, s, hov, open)
+			}
+			if s == ChipBusy && (hov.Background == wantBg || open.Background == wantBg || hov.Background == open.Background || hov.Text != p.Text) {
+				t.Errorf("dark=%v busy hover %+v open %+v must differ from rest and each other", dark, hov, open)
 			}
 			// Text AA 4.5:1 and glyph 3:1 on the bar surface and on both fills.
 			for name, l := range map[string]ChipLookOf{"rest": rest, "hover": hov, "open": open} {
@@ -38,7 +47,8 @@ func TestChipLookTableAndContrast(t *testing.T) {
 				}
 			}
 		}
-		if ChipLook(env, ChipOK, State{Hovered: true, Disabled: true}, false).Background != ui.Transparent {
+		if ChipLook(env, ChipOK, State{Hovered: true, Disabled: true}, false).Background != ui.Transparent ||
+			ChipLook(env, ChipBusy, State{Hovered: true, Disabled: true}, false).Background != p.DangerSoft {
 			t.Error("a disabled chip does not hover")
 		}
 	}
@@ -118,6 +128,131 @@ func TestChipTruncatesAndKeepsItsName(t *testing.T) {
 	// The chevron stays inside the chip.
 	if narrow.X+narrow.W > 24+120+0.5 {
 		t.Errorf("narrow chip overflows: %+v", narrow)
+	}
+}
+
+// A chip that is not told it opens a popup does not claim one; one with a chevron or open does.
+func TestChipAdvertisesAPopupOnlyWhenItHasOne(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		p         StatusChipProps
+		wantPopup bool
+	}{{"plain", StatusChipProps{State: ChipOK, Text: "Prêt"}, false},
+		{"chevron", StatusChipProps{State: ChipOK, Text: "Prêt", Chevron: true}, true},
+		{"open", StatusChipProps{State: ChipOK, Text: "Prêt", Open: true}, true}} {
+		tt := phoneView(t, kittest.Options{W: 300, H: 100}, func(c *ui.Context, env theme.Env) { StatusChip(c, tc.p) })
+		a, ok := tt.AccessByRole(ui.RoleButton, "Prêt")
+		if !ok {
+			t.Fatalf("%s: no chip", tc.name)
+		}
+		if got := a.HasPopup != ui.PopupNone; got != tc.wantPopup {
+			t.Errorf("%s: HasPopup=%v want %v", tc.name, a.HasPopup, tc.wantPopup)
+		}
+		if a.Expanded != tc.p.Open {
+			t.Errorf("%s: Expanded=%v", tc.name, a.Expanded)
+		}
+	}
+}
+
+// The result carries the rect to anchor a popover to, as Segmented and NavBar do.
+func TestChipResultExposesItsRect(t *testing.T) {
+	var res StatusChipResult
+	var rect ui.Rect
+	tt := phoneView(t, kittest.Options{W: 300, H: 100}, func(c *ui.Context, env theme.Env) {
+		res = StatusChip(c, StatusChipProps{State: ChipOK, Text: "Prêt", Chevron: true})
+		rect = res.Rect
+	})
+	a, _ := tt.AccessByRole(ui.RoleButton, "Prêt")
+	if rect.W == 0 || !approx(rect.X, a.Bounds.X) || !approx(rect.W, a.Bounds.W) || !approx(rect.Y, a.Bounds.Y) {
+		t.Errorf("Rect %+v, the chip is at %+v", rect, a.Bounds)
+	}
+}
+
+// measureLine agrees with the width the text really takes, which the title bar's plan relies on.
+func TestMeasureLineMatchesTheLayout(t *testing.T) {
+	for _, tc := range []struct {
+		text  string
+		style tokens.TextStyle
+	}{{"Prêt . sonne ici", tokens.ChipText}, {"DringgPhone", tokens.TitleBarWordmark}, {"Échec : 403", tokens.ChipText}, {"Reconnexion…", tokens.ChipText}} {
+		var drawn, measured float32
+		phoneView(t, kittest.Options{W: 400, H: 100}, func(c *ui.Context, env theme.Env) {
+			drawn = Text(c, tc.text, tc.style).SingleLine().Bounds().W
+			measured = measureLine(c, tc.text, tc.style)
+		})
+		kittest.New(t, func(c *ui.Context) {}, kittest.Options{}) // keep fonts registered
+		w, _ := textWidth(t, tc.text, tc.style)
+		if !approx(w, measured) {
+			t.Errorf("%q: measured %v, drawn %v", tc.text, measured, w)
+		}
+		_ = drawn
+	}
+}
+
+func TestChipModeFor(t *testing.T) {
+	p := StatusChipProps{Text: "Prêt", Chevron: true}
+	m := p.metrics(100)
+	if m.natural != 2*8+14+6+100+6+12 || m.floor != 2*8+14+6+tokens.ChipMinText+6+12 {
+		t.Fatalf("metrics %+v", m)
+	}
+	// A text shorter than the minimum is shown whole or not at all.
+	if short := p.metrics(30); short.floor != short.natural || chipModeFor(short.natural-1, short, false) != ChipIconOnly {
+		t.Errorf("short text %+v", short)
+	}
+	for _, tc := range []struct {
+		avail  float32
+		forced bool
+		want   ChipMode
+	}{{0, false, ChipFull}, {500, false, ChipFull}, {m.natural, false, ChipFull}, {m.natural - 1, false, ChipTruncated},
+		{m.floor, false, ChipTruncated}, {m.floor - 1, false, ChipIconOnly}, {1, false, ChipIconOnly}, {500, true, ChipIconOnly}} {
+		if got := chipModeFor(tc.avail, m, tc.forced); got != tc.want {
+			t.Errorf("avail %v forced=%v: mode %v, want %v", tc.avail, tc.forced, got, tc.want)
+		}
+	}
+	// The cap: a very long text is cut at the maximum even with all the room in the world.
+	long := p.metrics(1000)
+	if long.natural != tokens.ChipMaxText || chipModeFor(0, long, false) != ChipTruncated || chipModeFor(900, long, false) != ChipTruncated {
+		t.Errorf("long text %+v", long)
+	}
+}
+
+// The tooltip is there whenever the chip is not telling everything: collapsed, truncated or with a
+// detail; an uncut chip without a detail has none. Read from the tooltip node itself (RoleTooltip),
+// which only a tooltip produces, not from text the chip shows anyway.
+func TestChipTooltipWhenTruncatedOrDetailed(t *testing.T) {
+	long := "Prêt . sonne ici sur le poste de travail du bureau de Paris"
+	tooltips := func(p StatusChipProps, slot float32) []string {
+		tt := phoneView(t, kittest.Options{W: 500, H: 120}, func(c *ui.Context, env theme.Env) {
+			ui.Row(c).Width(slot).Children(func() { StatusChip(c, p) })
+		})
+		a, _ := tt.AccessByRole(ui.RoleButton, p.Text)
+		tt.Move(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+		tt.Frame()
+		kittest.Settle(tt, time.Second)
+		var out []string
+		for _, x := range tt.AccessAll() {
+			if x.Role == ui.RoleTooltip {
+				out = append(out, x.Name)
+			}
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name string
+		p    StatusChipProps
+		slot float32
+		want []string // nil: no tooltip
+	}{
+		{"uncut, no detail: no tooltip (negative control)", StatusChipProps{State: ChipOK, Text: "Prêt"}, 300, nil},
+		{"uncut with a chevron, no detail", StatusChipProps{State: ChipOK, Text: "Prêt", Chevron: true}, 300, nil},
+		{"cut by the cap (240)", StatusChipProps{State: ChipOK, Text: long}, 400, []string{long}},
+		{"cut by a narrow slot", StatusChipProps{State: ChipOK, Text: "Prêt . sonne ici"}, 90, []string{"Prêt . sonne ici"}},
+		{"a detail alone, nothing cut", StatusChipProps{State: ChipOK, Text: "Prêt", Detail: "Bureau : enregistré"}, 300, []string{"Prêt - Bureau : enregistré"}},
+		{"collapsed", StatusChipProps{State: ChipOK, Text: "Prêt", Collapsed: true}, 300, []string{"Prêt"}},
+	} {
+		got := tooltips(tc.p, tc.slot)
+		if len(got) != len(tc.want) || (len(got) == 1 && got[0] != tc.want[0]) {
+			t.Errorf("%s: tooltips %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 

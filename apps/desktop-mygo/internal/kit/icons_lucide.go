@@ -1,9 +1,14 @@
 package kit
 
-// Lucide icon shapes (ISC): the node lists of @lucide/svelte 1.47.0, one per icon the
+// Lucide icon shapes (ISC): the node lists of @lucide/svelte, one per icon the
 // app uses (the source design spec, section 6). Each value is the children of a 24-unit
 // <svg>; lucideIcon (icons.go) adds the root element. Keys are the Lucide names.
-// Source: the iconData of @lucide/svelte 1.47.0 (the later entries: 1.48.0, see the note above them). The licence is design/lucide-LICENSE.txt.
+// Source: the iconData of @lucide/svelte 1.47.0 for the Dringg icons and 1.48.0 for the
+// softphone ones. Every one of the 73 shapes here was compared, by script, with the
+// iconData of 1.61.0 (the copy that apps/tauri installs) and is identical to it, so
+// the 1.47.0 and 1.48.0 entries are identical to each other as well: the version only
+// records where each entry was read. The entries added for the status chip (bell-off,
+// user-round-x) were read from 1.61.0. The licence is design/lucide-LICENSE.txt.
 var lucideShapes = map[string]string{
 	// ArrowRight
 	"arrow-right": `<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>`,
@@ -151,4 +156,9 @@ var lucideShapes = map[string]string{
 	"ellipsis": `<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>`,
 	// Laptop
 	"laptop": `<path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/>`,
+
+	// BellOff (@lucide/svelte 1.61.0)
+	"bell-off": `<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742"/><path d="m2 2 20 20"/><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"/>`,
+	// UserRoundX (@lucide/svelte 1.61.0)
+	"user-round-x": `<path d="m16.5 16.5 5 5"/><path d="M2 21a8 8 0 0 1 11.531-7.18"/><path d="m21.5 16.5-5 5"/><circle cx="10" cy="8" r="5"/>`,
 }

@@ -62,15 +62,20 @@ type SegmentedLook struct {
 	Background, Foreground, Border ui.Color
 }
 
-// SegmentedOptionLook returns what an option draws. The chosen one has a fill,
-// a 1 DIP accent border and accent text (so it never rests on colour alone:
-// the border and the radio state tell it too); a hovered one the hover fill.
+// SegmentedOptionLook returns what an option draws. The chosen one is a raised
+// pill over the track (tokens.SegmentedThumb: the surface in light, a lighter
+// step than the track in dark, with a subtle border and the shadow of
+// Segmented), its text at full strength; it never rests on colour alone (the
+// pill, the border, the weight of the contrast and the radio state tell it).
+// The accent outline is kept for keyboard focus, so selection and focus never
+// look alike. A hovered option takes the hover fill.
 func SegmentedOptionLook(env theme.Env, selected bool, s State) SegmentedLook {
 	p := env.P
 	l := SegmentedLook{Background: ui.Transparent, Foreground: p.TextSecondary, Border: ui.Transparent}
 	switch {
 	case selected:
-		l.Background, l.Foreground, l.Border = p.AccentSoft, p.Accent, p.Accent
+		l.Background, l.Border = tokens.SegmentedThumb(p, env.Dark)
+		l.Foreground = p.Text
 	case s.Hovered && !s.Disabled:
 		l.Background, l.Foreground = p.Hover, p.Text
 	}
@@ -117,12 +122,15 @@ func Segmented(c *ui.Context, p SegmentedProps) SegmentedResult {
 			if name == "" {
 				name = o.Label
 			}
-			seg = seg.Label(name).Radius(tokens.Radius-1).Padding(0, tokens.SegmentedPadX).Gap(6).
+			seg = seg.Label(name).Radius(tokens.Radius-1).Padding(0, tokens.SegmentedPadX).Gap(tokens.SegmentedSegGap).
 				AlignItems(ui.Center).Justify(ui.Center).Shrink(0).FocusRing(false).
 				Border(tokens.BorderWidth, fade(seg, env, "border", look.Border)).
 				Background(fade(seg, env, "bg", look.Background)).TextColor(fade(seg, env, "fg", look.Foreground))
 			if p.Fill {
 				seg = seg.Grow(1).Shrink(1)
+			}
+			if i == sel && !o.Disabled {
+				seg = seg.Shadow(tokens.ShadowXS.X, tokens.ShadowXS.Y, tokens.ShadowXS.Blur, tokens.ShadowXS.Spread, tokens.ShadowXS.Resolve(env.P))
 			}
 			if o.Disabled {
 				seg = seg.Opacity(tokens.DisabledOpacity)

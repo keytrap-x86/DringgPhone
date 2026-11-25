@@ -9,6 +9,7 @@ package kittest
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 	"image/png"
 	"os"
@@ -84,8 +85,19 @@ func Tab(tt *ui.Tester) {
 
 // Pixel returns the color of the last frame at (x, y) in DIPs (the Tester
 // renders at scale 1). It panics outside the image.
-func Pixel(tt *ui.Tester, x, y float32) ui.Color {
-	img := tt.Image()
+//
+// It renders the image on every call: inside a loop use ImageOf and PixelAt.
+func Pixel(tt *ui.Tester, x, y float32) ui.Color { return PixelAt(tt.Image(), x, y) }
+
+// ImageOf renders the last frame of tt once. Read it with PixelAt: Pixel
+// renders the whole image on every call (143 us normally, 3.3 ms under -race),
+// so a loop over a region must take the image first. The image is a snapshot:
+// take a new one after the tester advances or receives input.
+func ImageOf(tt *ui.Tester) *image.RGBA { return tt.Image() }
+
+// PixelAt returns the color of img at (x, y) in DIPs (the Tester renders at
+// scale 1). It panics outside the image.
+func PixelAt(img *image.RGBA, x, y float32) ui.Color {
 	c := color.NRGBAModel.Convert(img.At(int(x), int(y))).(color.NRGBA)
 	return ui.Color{R: c.R, G: c.G, B: c.B, A: c.A}
 }
@@ -147,4 +159,37 @@ func checkSnapshotName(name string) error {
 		return fmt.Errorf("kittest: snapshot name %q must be a plain file name", name)
 	}
 	return nil
+}
+
+// Failer is the part of testing.TB that AssertAllNamed uses, so that a test
+// can hand it a recorder and check that an unnamed control is reported.
+type Failer interface {
+	Helper()
+	Errorf(format string, args ...any)
+}
+
+// AssertAllNamed fails the test for every element of the last frame that a
+// user can press or focus and that assistive technology cannot name: a button,
+// tab, link, check box, switch, radio button, menu item, toggle button, slider
+// or text field with an empty accessible name (an icon-only Button without
+// AccessLabel, a StatusChip without Text). Components keep rendering such a
+// control at run time (a panic in a view is worse than a missing name); this
+// audit is how the omission is caught, so every gallery calls it.
+func AssertAllNamed(t Failer, tt *ui.Tester) {
+	t.Helper()
+	for _, a := range tt.AccessAll() {
+		if a.Name != "" || a.Offscreen {
+			continue
+		}
+		switch a.Role {
+		case ui.RoleButton, ui.RoleToggleButton, ui.RoleTab, ui.RoleLink, ui.RoleCheckBox, ui.RoleSwitch, ui.RoleRadio,
+			ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio, ui.RoleSlider, ui.RoleTextField, ui.RoleComboBox,
+			ui.RolePopUpButton, ui.RoleMenuButton, ui.RoleDisclosure:
+			t.Errorf("kittest: a control (role %d) at %+v has no accessible name (give it an AccessLabel or Label)", a.Role, a.Bounds)
+		default:
+			if a.Focusable {
+				t.Errorf("kittest: a focusable element (role %d) at %+v has no accessible name", a.Role, a.Bounds)
+			}
+		}
+	}
 }

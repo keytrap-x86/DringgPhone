@@ -45,8 +45,28 @@ func TestSegmentedLookTable(t *testing.T) {
 		env := theme.ForPalette(dark, false)
 		p := env.P
 		sel := SegmentedOptionLook(env, true, State{})
-		if sel.Background != p.AccentSoft || sel.Foreground != p.Accent || sel.Border != p.Accent {
+		thumbFill, thumbBorder := tokens.SegmentedThumb(p, dark)
+		if sel.Background != thumbFill || sel.Foreground != p.Text || sel.Border != thumbBorder {
 			t.Errorf("dark=%v selected look %+v", dark, sel)
+		}
+		// The selection is a raised pill: its fill is NOT the track's (AccentSoft == SurfaceMuted
+		// made the selection an outline alone, which looks like a focus ring), and a lift in
+		// the direction of the theme: lighter than the track in dark, the surface in light.
+		track0 := p.SurfaceMuted
+		if sel.Background == track0 || sel.Background.Over(track0) == track0 {
+			t.Errorf("dark=%v: the selected fill %+v is the track %+v", dark, sel.Background, track0)
+		}
+		if d := abs(int(sel.Background.R) - int(track0.R)); d < 8 {
+			t.Errorf("dark=%v: the selected fill is only %d steps from the track", dark, d)
+		}
+		if dark && sel.Background.R <= track0.R {
+			t.Error("dark: the selected pill is a lighter step than the track")
+		}
+		if !dark && sel.Background != p.Surface {
+			t.Error("light: the selected pill is the surface")
+		}
+		if sel.Border == ui.Transparent || sel.Border == p.Accent {
+			t.Errorf("dark=%v: the selected border %+v is the subtle border, never the accent (that is the focus ring)", dark, sel.Border)
 		}
 		rest := SegmentedOptionLook(env, false, State{})
 		if rest.Background != ui.Transparent || rest.Foreground != p.TextSecondary || rest.Border != ui.Transparent {
@@ -166,15 +186,22 @@ func TestSegmentedPixelsAndFocusRing(t *testing.T) {
 		udp, _ := tt.AccessByRole(ui.RoleRadio, "UDP")
 		tcp, _ := tt.AccessByRole(ui.RoleRadio, "TCP")
 		// Selected fill sits left of its label, the other option shows the track.
-		if got := kittest.Pixel(tt, udp.Bounds.X+4, udp.Bounds.Y+udp.Bounds.H/2); !kittest.Near(got, pal.AccentSoft, 3) {
-			t.Errorf("dark=%v selected fill %+v, want %+v", dark, got, pal.AccentSoft)
+		thumbFill, _ := tokens.SegmentedThumb(pal, dark)
+		selFill := kittest.Pixel(tt, udp.Bounds.X+4, udp.Bounds.Y+udp.Bounds.H/2)
+		if !kittest.Near(selFill, thumbFill, 3) {
+			t.Errorf("dark=%v selected fill %+v, want %+v", dark, selFill, thumbFill)
+		}
+		trackFill := kittest.Pixel(tt, tcp.Bounds.X+4, tcp.Bounds.Y+tcp.Bounds.H/2)
+		if kittest.Near(selFill, trackFill, 6) {
+			t.Errorf("dark=%v: the selected segment %+v looks like the track %+v (a vacuous selection)", dark, selFill, trackFill)
 		}
 		if got := kittest.Pixel(tt, tcp.Bounds.X+4, tcp.Bounds.Y+tcp.Bounds.H/2); !kittest.Near(got, pal.SurfaceMuted, 3) {
 			t.Errorf("dark=%v rest fill %+v, want %+v", dark, got, pal.SurfaceMuted)
 		}
-		// The selected option has an accent border (not colour alone).
-		if got := kittest.Pixel(tt, udp.Bounds.X+udp.Bounds.W/2, udp.Bounds.Y+0.5); !kittest.Near(got, pal.Accent, 40) {
-			t.Errorf("dark=%v selected border %+v, want near %+v", dark, got, pal.Accent)
+		// Its edge is the subtle border (not the accent, which is the focus outline).
+		restEdge := kittest.Pixel(tt, udp.Bounds.X+udp.Bounds.W/2, udp.Bounds.Y+1.5)
+		if kittest.Near(restEdge, pal.Accent, 60) {
+			t.Errorf("dark=%v selected edge at rest %+v must not be the accent", dark, restEdge)
 		}
 		// Hover on the other option.
 		kittest.Hover(tt, tcp.Bounds)
@@ -184,11 +211,17 @@ func TestSegmentedPixelsAndFocusRing(t *testing.T) {
 		_ = h
 		// Keyboard focus draws the 2 DIP accent outline; none after a pointer click.
 		_, tt = newSeg(t, transport(), kittest.Options{Dark: dark})
-		before := ink(tt, ui.Rect{X: udp.Bounds.X, Y: udp.Bounds.Y, W: udp.Bounds.W, H: udp.Bounds.H}, pal.AccentSoft)
+		before := ink(tt, udp.Bounds, thumbFill)
+		beforeEdge := kittest.Pixel(tt, udp.Bounds.X+udp.Bounds.W/2, udp.Bounds.Y+1.5)
 		kittest.Tab(tt)
-		after := ink(tt, ui.Rect{X: udp.Bounds.X, Y: udp.Bounds.Y, W: udp.Bounds.W, H: udp.Bounds.H}, pal.AccentSoft)
+		after := ink(tt, udp.Bounds, thumbFill)
+		afterEdge := kittest.Pixel(tt, udp.Bounds.X+udp.Bounds.W/2, udp.Bounds.Y+1.5)
 		if after <= before {
 			t.Errorf("dark=%v: no focus outline on keyboard focus (%d -> %d)", dark, before, after)
+		}
+		// Focus is not the selection: the accent outline replaces the subtle edge.
+		if !kittest.Near(afterEdge, pal.Accent, 40) || kittest.Near(afterEdge, beforeEdge, 40) {
+			t.Errorf("dark=%v: focus edge %+v must be the accent and differ from the selected edge at rest %+v", dark, afterEdge, beforeEdge)
 		}
 	}
 }

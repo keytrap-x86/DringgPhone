@@ -43,6 +43,8 @@ type barHarness struct {
 	clicks  map[string]int
 	errs    []WindowAction
 	leading ui.Rect
+	// chipText overrides the chip's text ("Prêt" by default).
+	chipText string
 }
 
 func (h *barHarness) view(c *ui.Context) {
@@ -56,11 +58,15 @@ func (h *barHarness) view(c *ui.Context) {
 		p.Controls = testControls
 		p.OnError = func(a WindowAction, _ error) { h.errs = append(h.errs, a) }
 		p.Leading = func() {
-			h.leading = ui.Box(c.Key("mark")).Size(16, 16).Background(env.P.BrandInk).Radius(tokens.Radius).Bounds()
-			Text(c, "DringgPhone", tokens.CardTitle).SingleLine()
+			h.leading = ui.Box(c.Key("mark")).Size(16, 16).Background(env.P.BrandInk).Radius(tokens.Radius).AccessHidden(true).Bounds()
 		}
-		p.Status = func() {
-			chip := StatusChip(c, StatusChipProps{State: ChipOK, Text: "Prêt", Chevron: true})
+		p.Wordmark = "DringgPhone"
+		chipText := h.chipText
+		if chipText == "" {
+			chipText = "Prêt"
+		}
+		p.Status = func(fit *ChipFit) {
+			chip := StatusChip(c, StatusChipProps{State: ChipOK, Text: chipText, Chevron: true, Fit: fit})
 			h.status = chip.Bounds()
 			if chip.Clicked() {
 				h.clicks["status"]++
@@ -298,25 +304,51 @@ func TestTitleBarSlotsStayInteractiveAndTabOrder(t *testing.T) {
 	if err := tt.Click("Réglages"); err != nil || h.clicks["Réglages"] != 1 {
 		t.Fatalf("the action takes clicks: %v %v", err, h.clicks)
 	}
-	// Tab order: the chip, the actions, then the window controls.
+	// Tab order: the chip, then the actions; the window controls are NOT tab
+	// stops (the native window buttons are not either) and a sixth Tab leaves the bar.
 	_, tt = newBar(t, TitleBarProps{OS: Windows, Chrome: &fakeChrome{}}, kittest.Options{})
 	var order []string
+	names := []string{"Prêt", "Aide", "Réglages", "Réduire la fenêtre", "Agrandir la fenêtre", "Fermer la fenêtre"}
 	for i := 0; i < 6; i++ {
 		kittest.Tab(tt)
-		for _, n := range []string{"Prêt", "Aide", "Réglages", "Réduire la fenêtre", "Agrandir la fenêtre", "Fermer la fenêtre"} {
+		for _, n := range names {
 			if tt.Focused(n) {
 				order = append(order, n)
 			}
 		}
 	}
-	want := []string{"Prêt", "Aide", "Réglages", "Réduire la fenêtre", "Agrandir la fenêtre", "Fermer la fenêtre"}
-	if len(order) != len(want) {
+	want := []string{"Prêt", "Aide", "Réglages"}
+	if len(order) < len(want) {
 		t.Fatalf("tab order %v", order)
 	}
 	for i := range want {
 		if order[i] != want[i] {
-			t.Errorf("tab order %v, want %v", order, want)
+			t.Errorf("tab order %v, want %v then nothing of the window controls", order, want)
 			break
+		}
+	}
+	for _, n := range order {
+		if n == "Réduire la fenêtre" || n == "Agrandir la fenêtre" || n == "Fermer la fenêtre" {
+			t.Errorf("%q is a tab stop: %v", n, order)
+		}
+	}
+	// They stay named, enabled, focusable by assistive technology and pressable.
+	for _, os := range []OS{Windows, Linux} {
+		fc := &fakeChrome{}
+		_, tt = newBar(t, TitleBarProps{OS: os, Chrome: fc}, kittest.Options{})
+		for _, n := range []string{"Réduire la fenêtre", "Agrandir la fenêtre", "Fermer la fenêtre"} {
+			a, ok := tt.AccessByRole(ui.RoleButton, n)
+			if !ok || a.Disabled || !a.Focusable {
+				t.Errorf("%s %q: %+v %v", os, n, a, ok)
+			}
+		}
+		for _, n := range []string{"Réduire la fenêtre", "Agrandir la fenêtre", "Fermer la fenêtre"} {
+			if err := tt.Click(n); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(fc.calls) != 3 {
+			t.Errorf("%s: window controls pressed: %v", os, fc.calls)
 		}
 	}
 }
@@ -347,16 +379,16 @@ func TestTitleBarPixelsBothThemes(t *testing.T) {
 		if got := kittest.Pixel(tt, min.Bounds.X+3, min.Bounds.Y+3); !kittest.Near(got, pal.Hover, 3) {
 			t.Errorf("dark=%v minimise hover %+v, want %+v", dark, got, pal.Hover)
 		}
-		// Keyboard focus: the 2 DIP accent outline inside the minimise control.
+		// Keyboard focus: the 2 DIP accent outline inside the action.
 		_, tt = newBar(t, TitleBarProps{OS: Windows, Chrome: &fakeChrome{}}, kittest.Options{Dark: dark})
-		for i := 0; i < 4; i++ {
+		for i := 0; i < 2; i++ {
 			kittest.Tab(tt)
 		}
-		if !tt.Focused("Réduire la fenêtre") {
-			t.Fatal("expected the minimise control to hold the focus")
+		if !tt.Focused("Aide") {
+			t.Fatal("expected the help action to hold the focus")
 		}
-		min, _ = tt.AccessByRole(ui.RoleButton, "Réduire la fenêtre")
-		if got := kittest.Pixel(tt, min.Bounds.X+min.Bounds.W/2, min.Bounds.Y+1); !kittest.Near(got, pal.Accent, 40) {
+		aide, _ := tt.AccessByRole(ui.RoleButton, "Aide")
+		if got := kittest.Pixel(tt, aide.Bounds.X+aide.Bounds.W/2, aide.Bounds.Y+1); !kittest.Near(got, pal.Accent, 40) {
 			t.Errorf("dark=%v focus outline %+v", dark, got)
 		}
 	}
@@ -437,5 +469,183 @@ func TestCurrentOS(t *testing.T) {
 	}
 	if OS("").orCurrent() != CurrentOS() || Windows.orCurrent() != Windows {
 		t.Error("orCurrent")
+	}
+}
+
+// The order in which the bar gives way as it narrows, on the three layouts: the wordmark text
+// goes first (whole, never a fragment; the mark stays), then the chip's text truncates (never to a
+// fragment), then the chip collapses to its glyph; nothing overlaps, nothing leaves the window.
+func TestTitleBarGivesWayInOrderAtNarrowWidths(t *testing.T) {
+	ins := ui.TitleBar{Height: 32, Left: 70, Bottom: 20}
+	widths := []int{320, 360, 400, 440, 480, 560, 680}
+	const chipText = "Prêt . sonne ici"
+	for _, os := range []OS{Windows, Linux, Darwin} {
+		prevRank := -1
+		for _, w := range widths {
+			h2 := &barHarness{props: TitleBarProps{OS: os, Insets: &ins, Label: "Barre", Chrome: &fakeChrome{}}, chipText: chipText}
+			tt := kittest.New(t, h2.view, kittest.Options{W: w, H: 60})
+			kittest.Settle(tt)
+			chip, ok := tt.AccessByRole(ui.RoleButton, chipText)
+			if !ok {
+				t.Fatalf("%s %d: the chip keeps its name", os, w)
+			}
+			wm, wordShown := tt.Find("DringgPhone")
+			m := (StatusChipProps{Text: chipText, Chevron: true}).metrics(measureTextForTest(t, chipText, tokens.ChipText))
+			rank := 0
+			switch {
+			case chip.Bounds.W <= tokens.ChipCollapsed+0.5:
+				rank = 0
+			case chip.Bounds.W < m.natural-0.5:
+				rank = 1
+			case !wordShown:
+				rank = 2
+			default:
+				rank = 3
+			}
+			t.Logf("%-7s %3d: wordmark=%-5v chip %5.1f wide (full %.1f, floor %.1f) rank %d", os, w, wordShown, chip.Bounds.W, m.natural, m.floor, rank)
+			if wordShown && rank < 3 {
+				t.Errorf("%s %d: the wordmark shows while the chip is cut (rank %d)", os, w, rank)
+			}
+			if rank == 1 && chip.Bounds.W < m.floor-0.5 {
+				t.Errorf("%s %d: a truncated chip %v wide shows a fragment (floor %v)", os, w, chip.Bounds.W, m.floor)
+			}
+			if rank < prevRank {
+				t.Errorf("%s %d: rank %d after %d at a narrower width: the order is not monotonic", os, w, rank, prevRank)
+			}
+			prevRank = rank
+			if wordShown {
+				// Whole word: the text's box is its natural width.
+				want, _ := textWidth(t, "DringgPhone", tokens.TitleBarWordmark)
+				if !approx(wm.W, want) {
+					t.Errorf("%s %d: the wordmark is %v wide, want %v whole", os, w, wm.W, want)
+				}
+			}
+			// The mark always stays.
+			if h2.leading.W != 16 {
+				t.Errorf("%s %d: the mark %+v", os, w, h2.leading)
+			}
+			// No overlap, nothing outside the window.
+			type item struct {
+				name string
+				r    ui.Rect
+			}
+			items := []item{{"mark", h2.leading}, {"chip", chip.Bounds}}
+			if wordShown {
+				items = append(items, item{"wordmark", wm})
+			}
+			for _, n := range []string{"Aide", "Réglages", "Réduire la fenêtre", "Agrandir la fenêtre", "Fermer la fenêtre"} {
+				if a, ok := tt.AccessByRole(ui.RoleButton, n); ok {
+					items = append(items, item{n, a.Bounds})
+				}
+			}
+			for i, a := range items {
+				if a.r.X < -0.5 || a.r.X+a.r.W > float32(w)+0.5 {
+					t.Errorf("%s %d: %s %+v leaves the window", os, w, a.name, a.r)
+				}
+				for _, b := range items[i+1:] {
+					if a.r.X < b.r.X+b.r.W-0.5 && b.r.X < a.r.X+a.r.W-0.5 {
+						t.Errorf("%s %d: %s %+v overlaps %s %+v", os, w, a.name, a.r, b.name, b.r)
+					}
+				}
+			}
+			// The chip is reachable and its name complete whatever it shows.
+			if chip.Name != chipText {
+				t.Errorf("%s %d: chip name %q", os, w, chip.Name)
+			}
+		}
+		if prevRank != 3 {
+			t.Errorf("%s: at 680 everything shows (rank %d)", os, prevRank)
+		}
+	}
+	// The narrowest Windows bar is the glyph chip with the mark only.
+	h := &barHarness{props: TitleBarProps{OS: Windows, Label: "Barre"}, chipText: chipText}
+	tt := kittest.New(t, h.view, kittest.Options{W: 320, H: 60})
+	kittest.Settle(tt)
+	if _, shown := tt.Find("DringgPhone"); shown {
+		t.Error("Windows at 320: no wordmark")
+	}
+	if h.status.W != tokens.ChipCollapsed {
+		t.Errorf("Windows at 320: chip %v wide, want the %v glyph square", h.status.W, tokens.ChipCollapsed)
+	}
+}
+
+func measureTextForTest(t *testing.T, s string, st tokens.TextStyle) float32 {
+	w, _ := textWidth(t, s, st)
+	return w
+}
+
+// A bar narrower than its window (beside a rail, in a split) plans for the room it really has,
+// without the caller passing a width; Width stays an override.
+func TestTitleBarPlansForItsOwnWidthBesideARail(t *testing.T) {
+	besideARail := func(width float32) (*barHarness, *ui.Tester) {
+		h := &barHarness{props: TitleBarProps{OS: Windows, Label: "Barre", Width: width}, chipText: "Prêt . sonne ici"}
+		tt := kittest.New(t, func(c *ui.Context) {
+			env := theme.Of(c)
+			c.SetTheme(theme.Build(env.Dark, c.Preferences()))
+			ui.Row(c).Fill().Background(env.P.Surface).Children(func() {
+				ui.Box(c.Key("rail")).Width(680).Shrink(0).Background(env.P.SurfaceMuted)
+				ui.Column(c.Key("main")).Grow(1).MinWidth(0).Children(func() { h.view(c) })
+			})
+		}, kittest.Options{W: 1040, H: 60})
+		kittest.Settle(tt)
+		return h, tt
+	}
+	// A 1040 window, the bar 360 wide: no wordmark and a cut chip, as in a 360 window.
+	h, tt := besideARail(0)
+	if _, shown := tt.Find("DringgPhone"); shown {
+		t.Error("a 360 wide bar in a wide window drops the wordmark")
+	}
+	if h.status.W >= 135 {
+		t.Errorf("the chip is %v wide in a 360 wide bar: it should be cut or collapsed", h.status.W)
+	}
+	if h.status.X+h.status.W > 1040 {
+		t.Errorf("the chip %+v leaves the window", h.status)
+	}
+	// The override takes precedence over the measured width.
+	h2, tt2 := besideARail(1000)
+	if _, shown := tt2.Find("DringgPhone"); !shown {
+		t.Errorf("Width 1000 plans for a wide bar (chip %+v)", h2.status)
+	}
+}
+
+// The window state is read from the Chrome in every frame.
+func TestTitleBarReadsTheChromeEachFrame(t *testing.T) {
+	fc := &fakeChrome{}
+	_, tt := newBar(t, TitleBarProps{OS: Windows, Chrome: fc}, kittest.Options{})
+	if _, ok := tt.Access("Agrandir la fenêtre"); !ok {
+		t.Fatal("restored: the control maximises")
+	}
+	fc.max = true // a double click on the drag area, Win+Up or a snap
+	tt.Frame()
+	kittest.Settle(tt)
+	if _, ok := tt.Access("Restaurer la fenêtre"); !ok {
+		t.Error("maximised by the system: the control turns into restore")
+	}
+	if _, ok := tt.Access("Agrandir la fenêtre"); ok {
+		t.Error("the maximise name goes")
+	}
+	fc.max = false
+	tt.Frame()
+	kittest.Settle(tt)
+	if _, ok := tt.Access("Agrandir la fenêtre"); !ok {
+		t.Error("restored again")
+	}
+	// Full screen on macOS drops the traffic light room without the caller passing FullScreen.
+	ins := ui.TitleBar{Height: 32, Left: 70, Bottom: 20}
+	fc2 := &fakeChrome{}
+	h, tt := newBar(t, TitleBarProps{OS: Darwin, Insets: &ins, Chrome: fc2}, kittest.Options{})
+	if !approx(h.leading.X, 82) {
+		t.Fatalf("windowed: brand at %v", h.leading.X)
+	}
+	fc2.full = true
+	tt.Frame()
+	kittest.Settle(tt)
+	if !approx(h.leading.X, 12) {
+		t.Errorf("full screen from the Chrome: brand at %v, want 12", h.leading.X)
+	}
+	// The props stay overrides.
+	_, tt = newBar(t, TitleBarProps{OS: Windows, Chrome: &fakeChrome{}, Maximized: true}, kittest.Options{})
+	if _, ok := tt.Access("Restaurer la fenêtre"); !ok {
+		t.Error("Maximized forces the restore control")
 	}
 }

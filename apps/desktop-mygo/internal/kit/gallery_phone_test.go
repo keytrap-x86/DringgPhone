@@ -21,6 +21,7 @@ import (
 type phoneGallery struct {
 	sel, seg, navSel int
 	flash            KeyFlash
+	ringing          bool
 	bounds           map[string]ui.Rect
 }
 
@@ -47,7 +48,7 @@ func (g *phoneGallery) view(c *ui.Context) {
 	}
 	navItems := []NavItem{
 		{Icon: IconGrid3x3, Label: "Clavier"},
-		{Icon: IconPhone, Label: "Appels", AccessLabel: "Appels, 2 en cours", Badge: 2},
+		{Icon: IconPhone, Label: "Appels", AccessLabel: "Appels, 2 en cours", Badge: 2, Ringing: g.ringing},
 		{Icon: IconHistory, Label: "Historique", Badge: 120},
 		{Icon: IconUsers, Label: "Contacts"},
 	}
@@ -60,14 +61,12 @@ func (g *phoneGallery) view(c *ui.Context) {
 			ins := ui.TitleBar{Height: 32, Left: 70, Bottom: 20}
 			for _, os := range []OS{Windows, Linux, Darwin} {
 				bar := TitleBar(c, TitleBarProps{OS: os, Key: string(os), Label: "Barre de titre " + string(os), Insets: &ins, Controls: testControls,
+					Wordmark: "DringgPhone",
 					Leading: func() {
 						ui.Box(c.Key("mark")).Size(16, 16).Radius(tokens.Radius).Background(env.P.BrandInk).AccessHidden(true)
-						if w >= 480 {
-							Text(c, "DringgPhone", tokens.CardTitle).SingleLine().Shrink(1).MinWidth(0)
-						}
 					},
-					Status: func() {
-						StatusChip(c, StatusChipProps{Key: "bar-chip", State: ChipOK, Text: "Prêt . sonne ici", Chevron: true, WindowWidth: w})
+					Status: func(fit *ChipFit) {
+						StatusChip(c, StatusChipProps{Key: "bar-chip", State: ChipOK, Text: "Prêt . sonne ici", Chevron: true, Fit: fit})
 					},
 					Trailing: func() {
 						BarButton(c, BarButtonProps{Key: "help", AccessLabel: "Aide", Tooltip: "Aide", Icon: IconCircleHelp, IconSize: tokens.TitleBarActionIcon, Width: 28, Height: 28})
@@ -89,7 +88,6 @@ func (g *phoneGallery) view(c *ui.Context) {
 				ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 					Button(c, ButtonProps{Key: "ans", Label: "Répondre", Icon: IconPhone, Variant: VariantSuccess})
 					Button(c, ButtonProps{Key: "dec", Label: "Refuser", Icon: IconPhoneOff, Variant: VariantDanger})
-					Button(c, ButtonProps{Key: "dec2", Label: "Refuser", Variant: VariantDestructive})
 					Button(c, ButtonProps{Key: "dis", Label: "Désactivé", Variant: VariantSuccess, Disabled: true})
 					Button(c, ButtonProps{Key: "mute", Icon: IconMicOff, AccessLabel: "Couper le micro", Variant: VariantOutline, Size: SizeIcon})
 				})
@@ -100,13 +98,14 @@ func (g *phoneGallery) view(c *ui.Context) {
 					for i, s := range []struct {
 						st   ChipState
 						text string
-					}{{ChipOK, "Prêt"}, {ChipConnecting, "Connexion…"}, {ChipWarning, "Reconnexion"}, {ChipError, "Échec : 403"}, {ChipOffline, "Hors ligne"}} {
+					}{{ChipOK, "Prêt"}, {ChipConnecting, "Connexion…"}, {ChipWarning, "Reconnexion"}, {ChipError, "Échec : 403"}, {ChipOffline, "Hors ligne"},
+						{ChipOtherDevice, "Sonne sur Portable"}, {ChipNoAccount, "Aucun compte"}, {ChipBusy, "Ne pas déranger"}} {
 						StatusChip(c, StatusChipProps{Key: i, State: s.st, Text: s.text, Chevron: i == 0})
 					}
 				})
 				ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-					for i, s := range []ChipState{ChipOK, ChipConnecting, ChipWarning, ChipError, ChipOffline} {
-						StatusChip(c, StatusChipProps{Key: fmt.Sprint("c", i), State: s, Text: "État", Collapsed: true})
+					for i, s := range allChipStates {
+						StatusChip(c, StatusChipProps{Key: fmt.Sprint("c", i), State: s, Text: "État " + fmt.Sprint(i), Collapsed: true})
 					}
 					StatusChip(c, StatusChipProps{Key: "long", State: ChipOK, Text: "Prêt . sonne ici sur le poste de travail du bureau", Chevron: true, Open: true})
 				})
@@ -160,12 +159,12 @@ func (g *phoneGallery) view(c *ui.Context) {
 }
 
 func TestPhoneGallerySnapshots(t *testing.T) {
-	heights := map[int]int{360: 1750, 480: 1600, 760: 1250, 1040: 1250}
+	heights := map[int]int{360: 1800, 480: 1650, 760: 1300, 1040: 1320}
 	for _, dark := range []bool{false, true} {
 		for _, w := range []int{360, 480, 760, 1040} {
 			mode := map[bool]string{false: "light", true: "dark"}[dark]
 			t.Run(fmt.Sprintf("%s-%d", mode, w), func(t *testing.T) {
-				g := &phoneGallery{}
+				g := &phoneGallery{ringing: w == 480}
 				h := heights[w]
 				tt := kittest.New(t, g.view, kittest.Options{W: w, H: h, Dark: dark})
 				g.flash.Trigger(tt.Now(), "5")
@@ -173,6 +172,7 @@ func TestPhoneGallerySnapshots(t *testing.T) {
 				tt.Advance(110 * time.Millisecond)
 				tt.Frame()
 				kittest.Snapshot(t, tt, fmt.Sprintf("phone-%s-%d", mode, w))
+				kittest.AssertAllNamed(t, tt)
 
 				pal := &tokens.Light
 				if dark {

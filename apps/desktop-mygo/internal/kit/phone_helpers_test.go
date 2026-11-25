@@ -25,10 +25,11 @@ func phoneView(t testing.TB, o kittest.Options, body func(c *ui.Context, env the
 
 // ink counts how many pixels of r differ from bg by more than 24 in any channel.
 func ink(tt *ui.Tester, r ui.Rect, bg ui.Color) int {
+	img := kittest.ImageOf(tt) // one render for the whole region, not one per pixel
 	n := 0
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
 		for x := int(r.X); x < int(r.X+r.W); x++ {
-			if !kittest.Near(kittest.Pixel(tt, float32(x), float32(y)), bg, 24) {
+			if !kittest.Near(kittest.PixelAt(img, float32(x), float32(y)), bg, 24) {
 				n++
 			}
 		}
@@ -39,10 +40,11 @@ func ink(tt *ui.Tester, r ui.Rect, bg ui.Color) int {
 // inkMask is the set of pixels of r that differ from bg, as a string of 0 and 1
 // per row, to compare the shapes of two glyphs regardless of their colour.
 func inkMask(tt *ui.Tester, r ui.Rect, bg ui.Color) []bool {
-	var m []bool
+	img := kittest.ImageOf(tt)
+	m := make([]bool, 0, int(r.W*r.H))
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
 		for x := int(r.X); x < int(r.X+r.W); x++ {
-			m = append(m, !kittest.Near(kittest.Pixel(tt, float32(x), float32(y)), bg, 24))
+			m = append(m, !kittest.Near(kittest.PixelAt(img, float32(x), float32(y)), bg, 24))
 		}
 	}
 	return m

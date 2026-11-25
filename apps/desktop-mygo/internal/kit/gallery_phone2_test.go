@@ -305,6 +305,7 @@ func TestPhone2GallerySnapshots(t *testing.T) {
 				tt.Advance(300 * time.Millisecond)
 				tt.Frame()
 				kittest.Snapshot(t, tt, fmt.Sprintf("phone2-%s-%d", mode, w))
+				kittest.AssertAllNamed(t, tt)
 
 				if got, want := g.mode, ModeFor(float32(w), ModeUnset); got != want {
 					t.Errorf("mode %v, want %v", got, want)

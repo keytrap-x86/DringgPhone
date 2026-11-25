@@ -31,7 +31,15 @@ type BarButtonProps struct {
 	Disabled bool
 	// DefaultCursor keeps the arrow (window controls: cursor:default).
 	DefaultCursor bool
-	Key           any
+	// SkipTab takes the button out of the Tab order: it stays named, pressable
+	// and focusable by click, by Focus and by assistive technology (the window
+	// controls, which are not tab stops, like the native ones).
+	SkipTab bool
+	// MaximizeButton marks the button as the window's maximise button (MyGo's
+	// Element.MaximizeButton): on Windows 11 the snap layouts show over it. Only
+	// the first such button of a frame counts.
+	MaximizeButton bool
+	Key            any
 }
 
 // BarButtonLook returns background and foreground for a state (pure; tested).
@@ -70,6 +78,12 @@ func BarButton(c *ui.Context, p BarButtonProps) ui.Element {
 	}
 	if p.Tooltip != "" {
 		e = e.Tooltip(p.Tooltip)
+	}
+	if p.SkipTab {
+		e = e.TabStop(false)
+	}
+	if p.MaximizeButton {
+		e = e.MaximizeButton()
 	}
 	if !p.DefaultCursor && !p.Disabled {
 		e = e.Cursor(ui.CursorPointer)

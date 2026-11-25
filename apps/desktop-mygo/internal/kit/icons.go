@@ -8,7 +8,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Icons are Lucide shapes (ISC), the set @lucide/svelte 1.47 ships, parsed
+// Icons are Lucide shapes (ISC), the set @lucide/svelte ships (1.47.0 and 1.48.0
+// give identical shapes for every icon they share; see icons_lucide.go), parsed
 // once from lucideShapes (icons_lucide.go). They are drawn with ui.Icon in the
 // color of the text, at the element's font size, with stroke width 2 of the
 // 24-unit box, as the Svelte icons do by default. Show one with
@@ -94,6 +95,8 @@ var (
 	IconWifiOff        = lucideIcon("wifi-off")
 	IconEllipsis       = lucideIcon("ellipsis")
 	IconLaptop         = lucideIcon("laptop")
+	IconBellOff        = lucideIcon("bell-off")
+	IconUserRoundX     = lucideIcon("user-round-x")
 )
 
 // lucideIcon parses the Lucide icon called name (a key of lucideShapes). It

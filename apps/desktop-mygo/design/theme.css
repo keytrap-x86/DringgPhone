@@ -73,6 +73,13 @@
   --ui-call-ended: var(--ui-text-muted);
   --ui-call-ended-soft: var(--ui-surface-muted);
   --ui-call-ended-border: var(--ui-border);
+  /* Avatar tones (DringgPhone): six subtle tints picked from a stable hash of the name; the initials stay --ui-text. */
+  --ui-avatar-tone-1: #e8eefc;
+  --ui-avatar-tone-2: #e3f1ea;
+  --ui-avatar-tone-3: #f8efd9;
+  --ui-avatar-tone-4: #f8e4e7;
+  --ui-avatar-tone-5: #eee7f6;
+  --ui-avatar-tone-6: #e0f0f1;
 }
 
 :root[data-theme="dark"] {
@@ -118,8 +125,8 @@
   --ui-scrollbar-thumb-hover: #8a8a8a;
   --ui-scrollbar-thumb-active: #a3a3a3;
   /* DringgPhone call tokens (docs/ui-spec.md 9). */
-  --ui-success-solid: #8dd7ae;
-  --ui-on-success: #0f2a1c;
+  --ui-success-solid: #23804f;
+  --ui-on-success: #ffffff;
   --ui-call-live: var(--ui-success);
   --ui-call-live-soft: var(--ui-success-soft);
   --ui-call-live-border: var(--ui-success-border);
@@ -132,6 +139,12 @@
   --ui-call-ended: var(--ui-text-muted);
   --ui-call-ended-soft: var(--ui-surface-muted);
   --ui-call-ended-border: var(--ui-border);
+  --ui-avatar-tone-1: #232c43;
+  --ui-avatar-tone-2: #22332a;
+  --ui-avatar-tone-3: #3a3223;
+  --ui-avatar-tone-4: #3d2b30;
+  --ui-avatar-tone-5: #2f2a3e;
+  --ui-avatar-tone-6: #1f3235;
 }
 
 /* Root aliases also reach dialogs and menus mounted outside the app shell.

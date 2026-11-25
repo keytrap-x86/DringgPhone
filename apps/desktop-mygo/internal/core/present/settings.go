@@ -1,0 +1,348 @@
+package present
+
+import (
+	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/core/platform"
+)
+
+// Settings window panes, main navigation, appearance and window preferences. Ported from `SettingsModel.swift`,
+// `Navigation.swift`, `AppAppearance.swift` and `AppPreferences.swift` (Amendment 2026-11-14: dedicated settings
+// window; panes General/Accounts/Audio; main navigation Dial, Calls, History) through Rust `presentation/settings.rs`.
+
+// SettingsPane is a pane of the settings window, in order. Adding a pane = one case here. No placeholder panes.
+type SettingsPane int
+
+// SettingsPane values.
+const (
+	SettingsPaneGeneral SettingsPane = iota
+	SettingsPaneAccounts
+	SettingsPaneAudio
+)
+
+// AllSettingsPanes lists the panes in display order (Rust `SettingsPane::ALL`).
+func AllSettingsPanes() []SettingsPane {
+	return []SettingsPane{SettingsPaneGeneral, SettingsPaneAccounts, SettingsPaneAudio}
+}
+
+// ID is the stored, untranslated value (Rust `as_str`): "general", "accounts", "audio".
+func (p SettingsPane) ID() string {
+	switch p {
+	case SettingsPaneAccounts:
+		return "accounts"
+	case SettingsPaneAudio:
+		return "audio"
+	}
+	return "general"
+}
+
+// Title is the translated title of the pane.
+func (p SettingsPane) Title(loc i18n.Localizer) string {
+	switch p {
+	case SettingsPaneAccounts:
+		return loc.T(i18n.SettingsAccounts)
+	case SettingsPaneAudio:
+		return loc.T(i18n.SettingsAudio)
+	}
+	return loc.T(i18n.SettingsGeneral)
+}
+
+// SettingsPaneFromStored: an unknown or missing stored value opens General (exact, case-sensitive match).
+func SettingsPaneFromStored(s domain.Option[string]) SettingsPane {
+	if v, ok := s.Get(); ok {
+		for _, p := range AllSettingsPanes() {
+			if p.ID() == v {
+				return p
+			}
+		}
+	}
+	return SettingsPaneGeneral
+}
+
+// AppTab is a section of the main window. Accounts, audio and app preferences live in the settings window.
+type AppTab int
+
+// AppTab values.
+const (
+	AppTabDial AppTab = iota
+	AppTabCalls
+	AppTabHistory
+	AppTabContacts
+)
+
+// AllAppTabs lists the tabs in display order (Rust `AppTab::ALL`).
+func AllAppTabs() []AppTab { return []AppTab{AppTabDial, AppTabCalls, AppTabHistory, AppTabContacts} }
+
+// Title is the translated title of the tab.
+func (t AppTab) Title(loc i18n.Localizer) string {
+	switch t {
+	case AppTabCalls:
+		return loc.T(i18n.TabCalls)
+	case AppTabHistory:
+		return loc.T(i18n.TabHistory)
+	case AppTabContacts:
+		return loc.T(i18n.TabContacts)
+	}
+	return loc.T(i18n.TabDial)
+}
+
+// ShortcutKey is the digit of the shortcut: Mod+1 Dial, Mod+2 Calls, Mod+3 History, Mod+4 Contacts (Mod = Ctrl on
+// Windows/Linux).
+func (t AppTab) ShortcutKey() rune {
+	switch t {
+	case AppTabCalls:
+		return '2'
+	case AppTabHistory:
+		return '3'
+	case AppTabContacts:
+		return '4'
+	}
+	return '1'
+}
+
+// Desktop shortcuts (spec amendment): Mod+, opens settings, Mod+L focuses the dial field.
+const (
+	SettingsShortcutKey  = ','
+	FocusDialShortcutKey = 'l'
+)
+
+// NavigationRequestKind is the kind of a [NavigationRequest].
+type NavigationRequestKind int
+
+// NavigationRequestKind values.
+const (
+	// NavOpenSettings opens the settings window on Pane (absent: the last pane).
+	NavOpenSettings NavigationRequestKind = iota
+	// NavEditAccount opens Settings > Accounts with the editor of Profile.
+	NavEditAccount
+)
+
+// NavigationRequest is what a navigation intent asks the GUI to do. Comparable.
+type NavigationRequest struct {
+	Kind NavigationRequestKind
+	// Pane is only meaningful for NavOpenSettings.
+	Pane domain.Option[SettingsPane]
+	// Profile is only meaningful for NavEditAccount.
+	Profile domain.UUID
+}
+
+// Navigation is which main tab is shown and which side effects navigation intents request. Pure; the zero value is
+// the default (Dial tab, no focus request). Not safe for concurrent use.
+type Navigation struct {
+	Tab AppTab
+	// DialFocusRequest is incremented to ask the dial field to take focus (Mod+L).
+	DialFocusRequest uint64
+}
+
+// FocusDialField selects the Dial tab and asks the dial field to take focus.
+func (n *Navigation) FocusDialField() {
+	n.Tab = AppTabDial
+	n.DialFocusRequest++
+}
+
+// ShowSettings asks to open the settings window (on pane when given).
+func (n *Navigation) ShowSettings(pane domain.Option[SettingsPane]) NavigationRequest {
+	return NavigationRequest{Kind: NavOpenSettings, Pane: pane}
+}
+
+// RequestAddAccount is the "Add account..." intent: settings on the Accounts pane. The main window's tab is untouched.
+func (n *Navigation) RequestAddAccount() NavigationRequest {
+	return NavigationRequest{Kind: NavOpenSettings, Pane: domain.Some(SettingsPaneAccounts)}
+}
+
+// EditAccount asks to edit a saved account.
+func (n *Navigation) EditAccount(profile domain.UUID) NavigationRequest {
+	return NavigationRequest{Kind: NavEditAccount, Profile: profile}
+}
+
+// AppearanceMode is the user's theme choice. System follows the OS. Stored as the raw string; anything unknown reads
+// as System.
+type AppearanceMode int
+
+// AppearanceMode values.
+const (
+	AppearanceModeSystem AppearanceMode = iota
+	AppearanceModeLight
+	AppearanceModeDark
+)
+
+// AllAppearanceModes lists the modes in display order (Rust `AppearanceMode::ALL`).
+func AllAppearanceModes() []AppearanceMode {
+	return []AppearanceMode{AppearanceModeSystem, AppearanceModeLight, AppearanceModeDark}
+}
+
+// ID is the stored, untranslated value (Rust `as_str`): "system", "light", "dark".
+func (m AppearanceMode) ID() string {
+	switch m {
+	case AppearanceModeLight:
+		return "light"
+	case AppearanceModeDark:
+		return "dark"
+	}
+	return "system"
+}
+
+// Title is the translated title of the mode.
+func (m AppearanceMode) Title(loc i18n.Localizer) string {
+	switch m {
+	case AppearanceModeLight:
+		return loc.T(i18n.AppearanceLight)
+	case AppearanceModeDark:
+		return loc.T(i18n.AppearanceDark)
+	}
+	return loc.T(i18n.AppearanceSystem)
+}
+
+// AppearanceModeFromStored reads the stored raw value: exact, case-sensitive; missing or unknown is System.
+func AppearanceModeFromStored(s domain.Option[string]) AppearanceMode {
+	if v, ok := s.Get(); ok {
+		for _, m := range AllAppearanceModes() {
+			if m.ID() == v {
+				return m
+			}
+		}
+	}
+	return AppearanceModeSystem
+}
+
+// ForcedScheme is the scheme to force app-wide; absent lets the OS decide.
+func (m AppearanceMode) ForcedScheme() domain.Option[ColorScheme] {
+	switch m {
+	case AppearanceModeLight:
+		return domain.Some(ColorSchemeLight)
+	case AppearanceModeDark:
+		return domain.Some(ColorSchemeDark)
+	}
+	return domain.None[ColorScheme]()
+}
+
+// Resolve is the scheme to use given what the OS currently prefers.
+func (m AppearanceMode) Resolve(system ColorScheme) ColorScheme {
+	return m.ForcedScheme().UnwrapOr(system)
+}
+
+// AppPreferences are the window/tray and appearance preferences plus the last settings pane, stored under
+// identity-derived keys. Safe for concurrent use as far as the platform.Preferences is.
+type AppPreferences struct {
+	prefs    platform.Preferences
+	identity platform.AppIdentity
+}
+
+// Preference names (before identity namespacing, see platform.AppIdentity.PrefKey).
+const (
+	PrefShowTrayItem      = "showTrayItem"
+	PrefKeepRunningInTray = "keepRunningInTray"
+	PrefAppearance        = "appearance"
+	PrefSettingsPane      = "settingsPane"
+)
+
+// NewAppPreferences binds the preferences store to an identity.
+func NewAppPreferences(prefs platform.Preferences, identity platform.AppIdentity) *AppPreferences {
+	return &AppPreferences{prefs: prefs, identity: identity}
+}
+
+func (p *AppPreferences) key(k string) string { return p.identity.PrefKey(k) }
+
+func (p *AppPreferences) boolDefaultOn(k string) bool {
+	return platform.GetBool(p.prefs, p.key(k)).UnwrapOr(true)
+}
+
+// ShowTrayItem: show the tray item. Default on.
+func (p *AppPreferences) ShowTrayItem() bool { return p.boolDefaultOn(PrefShowTrayItem) }
+
+// SetShowTrayItem stores the choice.
+func (p *AppPreferences) SetShowTrayItem(v bool) {
+	platform.SetBool(p.prefs, p.key(PrefShowTrayItem), v)
+}
+
+// KeepRunningInTray: closing the window keeps the app (and its calls and registrations) running. Default on; Quit
+// still quits.
+func (p *AppPreferences) KeepRunningInTray() bool { return p.boolDefaultOn(PrefKeepRunningInTray) }
+
+// SetKeepRunningInTray stores the choice.
+func (p *AppPreferences) SetKeepRunningInTray(v bool) {
+	platform.SetBool(p.prefs, p.key(PrefKeepRunningInTray), v)
+}
+
+// Appearance is the stored theme choice (System when unset or unknown).
+func (p *AppPreferences) Appearance() AppearanceMode {
+	return AppearanceModeFromStored(p.prefs.GetString(p.key(PrefAppearance)))
+}
+
+// SetAppearance stores the raw value.
+func (p *AppPreferences) SetAppearance(m AppearanceMode) {
+	p.prefs.SetString(p.key(PrefAppearance), m.ID())
+}
+
+// SettingsPane is the stored last pane (General when unset or unknown).
+func (p *AppPreferences) SettingsPane() SettingsPane {
+	return SettingsPaneFromStored(p.prefs.GetString(p.key(PrefSettingsPane)))
+}
+
+// SetSettingsPane stores the pane.
+func (p *AppPreferences) SetSettingsPane(pane SettingsPane) {
+	p.prefs.SetString(p.key(PrefSettingsPane), pane.ID())
+}
+
+// SettingsModel is which settings pane is selected (persisted, so the window reopens where it was) and the pending
+// "edit this account". Not safe for concurrent use (UI thread).
+type SettingsModel struct {
+	prefs    *AppPreferences
+	selected SettingsPane
+	// accountToEdit is set by ShowEditing; the Accounts pane opens the editor for this account and clears it with
+	// TakeAccountToEdit.
+	accountToEdit domain.Option[domain.UUID]
+	// addAccountRequested is set by ShowAdding: the Accounts pane opens an empty "Add account" form and clears it
+	// with TakeAddAccountRequest.
+	addAccountRequested bool
+}
+
+// NewSettingsModel loads the persisted pane.
+func NewSettingsModel(prefs *AppPreferences) *SettingsModel {
+	return &SettingsModel{prefs: prefs, selected: prefs.SettingsPane()}
+}
+
+// Selected is the selected pane.
+func (m *SettingsModel) Selected() SettingsPane { return m.selected }
+
+// Select selects and persists a pane.
+func (m *SettingsModel) Select(p SettingsPane) {
+	m.selected = p
+	m.prefs.SetSettingsPane(p)
+}
+
+// Show returns the pane to show when the window opens: pane when given (and selected), otherwise the last selected one.
+func (m *SettingsModel) Show(pane domain.Option[SettingsPane]) SettingsPane {
+	if p, ok := pane.Get(); ok {
+		m.Select(p)
+	}
+	return m.selected
+}
+
+// ShowEditing opens Settings > Accounts with the editor of the saved account profile.
+func (m *SettingsModel) ShowEditing(profile domain.UUID) SettingsPane {
+	m.Select(SettingsPaneAccounts)
+	m.accountToEdit = domain.Some(profile)
+	return m.selected
+}
+
+// ShowAdding opens Settings > Accounts with an empty "Add account" form (the Dial empty state's "Add account...").
+func (m *SettingsModel) ShowAdding() SettingsPane {
+	m.Select(SettingsPaneAccounts)
+	m.addAccountRequested = true
+	return m.selected
+}
+
+// TakeAddAccountRequest is true once after ShowAdding.
+func (m *SettingsModel) TakeAddAccountRequest() bool {
+	v := m.addAccountRequested
+	m.addAccountRequested = false
+	return v
+}
+
+// TakeAccountToEdit returns the pending account once, then nothing.
+func (m *SettingsModel) TakeAccountToEdit() domain.Option[domain.UUID] {
+	v := m.accountToEdit
+	m.accountToEdit = domain.None[domain.UUID]()
+	return v
+}

@@ -1,0 +1,187 @@
+package present
+
+import (
+	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/core/i18n"
+)
+
+// How a state is shown: colour + icon + text, never colour alone (spec 1.3, 5.2). Ported from
+// `StatePresentation.swift` (call state table of spec section 8) through Rust `presentation/state_view.rs`.
+
+// Icon is a semantic icon name; the GUI maps it to its icon set.
+type Icon int
+
+// Icon values.
+const (
+	IconPhone Icon = iota
+	IconPhoneFilled
+	IconPhoneDown
+	IconPhoneDownFilled
+	IconPhoneIncoming
+	IconPhoneOutgoing
+	IconPhoneForwarded
+	IconCheckCircleFilled
+	IconWarningFilled
+	IconQuestionCircle
+	IconWifiOff
+	IconWifiWarning
+	IconPause
+	IconMicOff
+	IconSpeakerOff
+	IconLock
+)
+
+// StateIconKind is the kind of a [StateIcon].
+type StateIconKind int
+
+// StateIconKind values.
+const (
+	// StateIconStatic is a plain icon, never animated (the zero value).
+	StateIconStatic StateIconKind = iota
+	// StateIconSpinner is the rotating indicator; it carries no icon.
+	StateIconSpinner
+	// StateIconRinging names the icon that carries the ring pulse (static under reduced motion; CORE-654).
+	StateIconRinging
+)
+
+// StateIcon is how a state's icon is drawn. Comparable. Build it with [StaticIcon], [SpinnerIcon] or [RingingIcon].
+type StateIcon struct {
+	Kind StateIconKind
+	// Icon is only meaningful for Static and Ringing.
+	Icon Icon
+}
+
+// StaticIcon is a plain icon.
+func StaticIcon(i Icon) StateIcon { return StateIcon{Kind: StateIconStatic, Icon: i} }
+
+// SpinnerIcon is the spinner.
+func SpinnerIcon() StateIcon { return StateIcon{Kind: StateIconSpinner} }
+
+// RingingIcon is the icon with the ring pulse.
+func RingingIcon(i Icon) StateIcon { return StateIcon{Kind: StateIconRinging, Icon: i} }
+
+// StatePresentation is colour + icon + text (+ tooltip). Comparable.
+type StatePresentation struct {
+	Color ColorToken
+	Icon  StateIcon
+	Text  string
+	// Detail is the tooltip text.
+	Detail domain.Option[string]
+}
+
+// NewStatePresentation builds a presentation.
+func NewStatePresentation(c ColorToken, i StateIcon, text string, detail domain.Option[string]) StatePresentation {
+	return StatePresentation{Color: c, Icon: i, Text: text, Detail: detail}
+}
+
+// CallPresentationInput are the inputs for the call-state table of spec section 8.
+type CallPresentationInput struct {
+	State     domain.CallState
+	Media     domain.MediaState
+	Direction domain.CallDirection
+	Muted     bool
+	SipStatus int32
+	Reason    string
+	// WasConnected is true once the call reached ACTIVE (distinguishes "Missed call" from a normal end).
+	WasConnected bool
+	// Transferred: our blind transfer succeeded: the call ended because it was handed over.
+	Transferred bool
+}
+
+// NewCallPresentationInput is an input with the defaults of Rust `CallPresentationInput::new`: media Inactive,
+// direction Outgoing, not muted, no status, no reason, not connected, not transferred.
+func NewCallPresentationInput(state domain.CallState) CallPresentationInput {
+	return CallPresentationInput{
+		State:     state,
+		Media:     domain.MediaInactive,
+		Direction: domain.DirectionOutgoing,
+	}
+}
+
+// PresentationInput is Rust `CallInfo::presentation_input`: muted <- mute_requested, was_connected <- start_time is
+// set, transferred <- the transfer succeeded. user_handled is not copied.
+func PresentationInput(c domain.CallInfo) CallPresentationInput {
+	transferred := false
+	if t, ok := c.Transfer.Get(); ok {
+		transferred = t.Phase == domain.PhaseSucceeded
+	}
+	return CallPresentationInput{
+		State:        c.State,
+		Media:        c.Media,
+		Direction:    c.Direction,
+		Muted:        c.MuteRequested,
+		SipStatus:    c.SipStatus,
+		Reason:       c.Reason,
+		WasConnected: c.WasConnected(),
+		Transferred:  transferred,
+	}
+}
+
+func noDetail() domain.Option[string] { return domain.None[string]() }
+
+// CallPresentation is the call state table of spec section 8.
+func CallPresentation(loc i18n.Localizer, i CallPresentationInput) StatePresentation {
+	sp := NewStatePresentation
+	switch i.State {
+	case domain.CallIdle:
+		return sp(ColorStateEnded, StaticIcon(IconPhone), loc.T(i18n.CallIdle), noDetail())
+	case domain.CallDialing:
+		return sp(ColorStateWarn, SpinnerIcon(), loc.T(i18n.CallCalling), noDetail())
+	case domain.CallRinging:
+		return sp(ColorStateWarn, RingingIcon(IconPhoneFilled), loc.T(i18n.CallRinging), noDetail())
+	case domain.CallIncoming:
+		return sp(ColorStateIncoming, RingingIcon(IconPhoneIncoming), loc.T(i18n.IncomingCall), noDetail())
+	case domain.CallConnecting:
+		return sp(ColorStateWarn, SpinnerIcon(), loc.T(i18n.CallConnecting), noDetail())
+	case domain.CallActive:
+		switch {
+		case i.Media == domain.MediaLocalHold:
+			return sp(ColorStateWarn, StaticIcon(IconPause), loc.T(i18n.CallOnHold), noDetail())
+		case i.Media == domain.MediaRemoteHold:
+			return sp(ColorStateWarn, StaticIcon(IconPause), loc.T(i18n.CallHeldByRemote), noDetail())
+		case i.Media == domain.MediaError:
+			r := Sanitize(i.Reason, 120)
+			d := noDetail()
+			if r != "" {
+				d = domain.Some(r)
+			}
+			return sp(ColorStateError, StaticIcon(IconWarningFilled), loc.T(i18n.CallNoAudio), d)
+		case i.Muted:
+			return sp(ColorStateWarn, StaticIcon(IconMicOff), loc.T(i18n.CallMuted), noDetail())
+		default:
+			return sp(ColorStateOK, StaticIcon(IconPhoneFilled), loc.T(i18n.CallConnected), noDetail())
+		}
+	case domain.CallEnded:
+		if i.Transferred {
+			return sp(ColorStateEnded, StaticIcon(IconPhoneForwarded), loc.T(i18n.CallTransferred), noDetail())
+		}
+		if !i.WasConnected && i.Direction == domain.DirectionIncoming {
+			return sp(ColorStateError, StaticIcon(IconPhoneIncoming), loc.T(i18n.MissedCall), noDetail())
+		}
+		if IsConnectionLost(i.SipStatus, i.Reason) {
+			return sp(ColorStateError, StaticIcon(IconWifiWarning), loc.T(i18n.CallEndedConnectionLost), noDetail())
+		}
+		switch {
+		case i.SipStatus == 486:
+			return sp(ColorStateEnded, StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallBusy), noDetail())
+		case i.SipStatus == 600 || i.SipStatus == 603:
+			return sp(ColorStateEnded, StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallDeclined), noDetail())
+		case i.SipStatus == 487:
+			// request terminated: the caller cancelled, a normal end
+			return sp(ColorStateEnded, StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallEnded), noDetail())
+		case i.SipStatus >= 400:
+			reason := Sanitize(i.Reason, 80) // remote text: untrusted
+			var text string
+			if reason == "" {
+				text = loc.Tr(i18n.CallFailedStatus, i18n.A("status", i.SipStatus))
+			} else {
+				text = loc.Tr(i18n.CallFailedStatusReason, i18n.A("status", i.SipStatus), i18n.A("reason", reason))
+			}
+			return sp(ColorStateError, StaticIcon(IconWarningFilled), text, noDetail())
+		default:
+			return sp(ColorStateEnded, StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallEnded), noDetail())
+		}
+	}
+	// Rust CallState::Unknown(_)
+	return sp(ColorStateEnded, StaticIcon(IconQuestionCircle), loc.T(i18n.Unknown), noDetail())
+}

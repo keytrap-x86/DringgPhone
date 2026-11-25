@@ -1,0 +1,184 @@
+package present
+
+import (
+	"testing"
+
+	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/core/platform"
+)
+
+func devIdentity() platform.AppIdentity {
+	return platform.NewAppIdentity(domain.Some("org.dringg.phone.desktop.dev"))
+}
+
+func newPrefs() (*platform.InMemoryPreferences, *AppPreferences) {
+	m := platform.NewInMemoryPreferences()
+	return m, NewAppPreferences(m, devIdentity())
+}
+
+func somePane(p SettingsPane) domain.Option[SettingsPane] { return domain.Some(p) }
+
+func nonePane() domain.Option[SettingsPane] { return domain.None[SettingsPane]() }
+
+// Rust: settings.rs::default_is_system_and_nothing_written_until_chosen (From SettingsTests.AppearanceTests.testDefaultIsSystem)
+func TestAppearanceDefaultIsSystemAndNothingWrittenUntilChosen(t *testing.T) {
+	m, p := newPrefs()
+	eq(t, p.Appearance(), AppearanceModeSystem)
+	isTrue(t, m.IsEmpty())
+}
+
+// Rust: settings.rs::appearance_round_trip_under_identity_derived_key
+func TestAppearanceRoundTripUnderIdentityDerivedKey(t *testing.T) {
+	m, p := newPrefs()
+	for _, mode := range AllAppearanceModes() {
+		p.SetAppearance(mode)
+		eq(t, optStr(m.GetString("org.dringg.phone.desktop.dev.pref.appearance")), "Some("+mode.ID()+")")
+		eq(t, NewAppPreferences(m, devIdentity()).Appearance(), mode)
+	}
+	other := NewAppPreferences(m, platform.ProductionIdentity())
+	eq(t, other.Appearance(), AppearanceModeSystem, "other app ids do not share it")
+}
+
+// Rust: settings.rs::unknown_stored_value_is_system
+func TestUnknownStoredValueIsSystem(t *testing.T) {
+	m, p := newPrefs()
+	m.SetString("org.dringg.phone.desktop.dev.pref.appearance", "sepia")
+	eq(t, p.Appearance(), AppearanceModeSystem)
+	m.SetString("org.dringg.phone.desktop.dev.pref.appearance", "3")
+	eq(t, p.Appearance(), AppearanceModeSystem)
+	eq(t, AppearanceModeFromStored(domain.None[string]()), AppearanceModeSystem)
+	eq(t, AppearanceModeFromStored(domain.Some("DARK")), AppearanceModeSystem, "case-sensitive raw values")
+}
+
+// Rust: settings.rs::appearance_mapping
+func TestAppearanceMapping(t *testing.T) {
+	eq(t, AppearanceModeSystem.ForcedScheme(), domain.None[ColorScheme]())
+	eq(t, AppearanceModeLight.ForcedScheme(), domain.Some(ColorSchemeLight))
+	eq(t, AppearanceModeDark.ForcedScheme(), domain.Some(ColorSchemeDark))
+	eq(t, AppearanceModeSystem.Resolve(ColorSchemeDark), ColorSchemeDark)
+	eq(t, AppearanceModeLight.Resolve(ColorSchemeDark), ColorSchemeLight)
+	var titles []string
+	for _, m := range AllAppearanceModes() {
+		titles = append(titles, m.Title(en))
+	}
+	eqSlice(t, titles, []string{"System", "Light", "Dark"})
+}
+
+// Rust: settings.rs::tray_preferences_default_on_and_persist (From MenuBarTests.testDefaultsAreOnAndPersistUnderBundleDerivedKeys / testDifferentBundleIdentifiersDoNotShareValues)
+func TestTrayPreferencesDefaultOnAndPersist(t *testing.T) {
+	m, p := newPrefs()
+	isTrue(t, p.ShowTrayItem() && p.KeepRunningInTray())
+	p.SetShowTrayItem(false)
+	eq(t, platform.GetBool(m, "org.dringg.phone.desktop.dev.pref.showTrayItem"), domain.Some(false))
+	eq(t, optStr(m.GetString("org.dringg.phone.desktop.dev.pref.keepRunningInTray")), "None", "untouched stays unset")
+	again := NewAppPreferences(m, devIdentity())
+	isTrue(t, !again.ShowTrayItem() && again.KeepRunningInTray())
+	again.SetKeepRunningInTray(false)
+	isTrue(t, !NewAppPreferences(m, devIdentity()).KeepRunningInTray())
+	isTrue(t, NewAppPreferences(m, platform.ProductionIdentity()).ShowTrayItem(), "other ids do not share values")
+}
+
+// Rust: settings.rs::pane_list (From SettingsTests.SettingsModelTests)
+func TestSettingsPaneList(t *testing.T) {
+	eqSlice(t, AllSettingsPanes(), []SettingsPane{SettingsPaneGeneral, SettingsPaneAccounts, SettingsPaneAudio})
+	for _, p := range AllSettingsPanes() {
+		isTrue(t, p.Title(en) != "")
+	}
+}
+
+// Rust: settings.rs::defaults_to_general_unknown_falls_back_and_last_pane_persists
+func TestSettingsDefaultsToGeneralUnknownFallsBackAndLastPanePersists(t *testing.T) {
+	m, p := newPrefs()
+	eq(t, NewSettingsModel(p).Selected(), SettingsPaneGeneral)
+	m.SetString("org.dringg.phone.desktop.dev.pref.settingsPane", "history")
+	eq(t, NewSettingsModel(p).Selected(), SettingsPaneGeneral)
+	NewSettingsModel(p).Select(SettingsPaneAudio)
+	eq(t, optStr(m.GetString("org.dringg.phone.desktop.dev.pref.settingsPane")), "Some(audio)")
+	eq(t, NewSettingsModel(p).Selected(), SettingsPaneAudio)
+}
+
+// Rust: settings.rs::show_selects_pane_and_editing_opens_accounts
+func TestSettingsShowSelectsPaneAndEditingOpensAccounts(t *testing.T) {
+	_, p := newPrefs()
+	m := NewSettingsModel(p)
+	m.Select(SettingsPaneAudio)
+	eq(t, m.Show(nonePane()), SettingsPaneAudio, "no pane given keeps the last one")
+	eq(t, m.Show(somePane(SettingsPaneAccounts)), SettingsPaneAccounts)
+	eq(t, m.ShowEditing(domain.UUIDFromUint64(5)), SettingsPaneAccounts)
+	eq(t, m.TakeAccountToEdit(), domain.Some(domain.UUIDFromUint64(5)))
+	eq(t, m.TakeAccountToEdit(), domain.None[domain.UUID]())
+}
+
+// Rust: settings.rs::main_window_has_dial_calls_history_and_contacts (From SettingsTests.NavigationTests)
+func TestMainWindowHasDialCallsHistoryAndContacts(t *testing.T) {
+	eqSlice(t, AllAppTabs(), []AppTab{AppTabDial, AppTabCalls, AppTabHistory, AppTabContacts})
+	var titles []string
+	var keys []rune
+	for _, tab := range AllAppTabs() {
+		titles = append(titles, tab.Title(en))
+		keys = append(keys, tab.ShortcutKey())
+	}
+	eqSlice(t, titles, []string{"Dial", "Calls", "History", "Contacts"})
+	eqSlice(t, keys, []rune{'1', '2', '3', '4'}) // Mod+1 Dial, Mod+2 Calls, Mod+3 History, Mod+4 Contacts
+	eq(t, rune(SettingsShortcutKey), ',')
+	eq(t, rune(FocusDialShortcutKey), 'l')
+}
+
+// Rust: settings.rs::show_adding_selects_accounts_and_requests_the_form_once
+func TestShowAddingSelectsAccountsAndRequestsTheFormOnce(t *testing.T) {
+	_, p := newPrefs()
+	m := NewSettingsModel(p)
+	isTrue(t, !m.TakeAddAccountRequest())
+	eq(t, m.ShowAdding(), SettingsPaneAccounts)
+	eq(t, m.Selected(), SettingsPaneAccounts)
+	isTrue(t, m.TakeAddAccountRequest())
+	isTrue(t, !m.TakeAddAccountRequest(), "taken once")
+	eq(t, m.TakeAccountToEdit(), domain.None[domain.UUID]())
+}
+
+// Rust: settings.rs::add_account_opens_settings_on_accounts_without_touching_the_tab
+func TestAddAccountOpensSettingsOnAccountsWithoutTouchingTheTab(t *testing.T) {
+	nav := Navigation{Tab: AppTabCalls}
+	eq(t, nav.RequestAddAccount(), NavigationRequest{Kind: NavOpenSettings, Pane: somePane(SettingsPaneAccounts)})
+	eq(t, nav.ShowSettings(nonePane()), NavigationRequest{Kind: NavOpenSettings})
+	eq(t, nav.ShowSettings(somePane(SettingsPaneAudio)), NavigationRequest{Kind: NavOpenSettings, Pane: somePane(SettingsPaneAudio)})
+	eq(t, nav.Tab, AppTabCalls, "the main window's tab is untouched")
+	nav.FocusDialField()
+	eq(t, nav.Tab, AppTabDial)
+	eq(t, nav.DialFocusRequest, 1)
+	eq(t, nav.EditAccount(domain.UUIDFromUint64(3)), NavigationRequest{Kind: NavEditAccount, Profile: domain.UUIDFromUint64(3)})
+}
+
+// new (no Rust test): CORE-333 stored ids and titles of the panes, CORE-334 exact matching.
+func TestSettingsPaneIDsAndFromStored(t *testing.T) {
+	var ids []string
+	for _, p := range AllSettingsPanes() {
+		ids = append(ids, p.ID())
+	}
+	eqSlice(t, ids, []string{"general", "accounts", "audio"})
+	eqSlice(t, []string{SettingsPaneGeneral.Title(en), SettingsPaneAccounts.Title(en), SettingsPaneAudio.Title(en)}, []string{"General", "Accounts", "Audio"})
+	eq(t, SettingsPaneFromStored(domain.Some("audio")), SettingsPaneAudio)
+	eq(t, SettingsPaneFromStored(domain.Some("Audio")), SettingsPaneGeneral, "case-sensitive")
+	eq(t, SettingsPaneFromStored(domain.None[string]()), SettingsPaneGeneral)
+	isTrue(t, SettingsPaneAudio.Title(fr) != SettingsPaneAudio.Title(en) || SettingsPaneAccounts.Title(fr) != SettingsPaneAccounts.Title(en))
+}
+
+// new (no Rust test): CORE-338 the zero value of Navigation is the default; CORE-339 each FocusDialField increments.
+func TestNavigationDefaultsAndFocusRequests(t *testing.T) {
+	var nav Navigation
+	eq(t, nav.Tab, AppTabDial)
+	eq(t, nav.DialFocusRequest, 0)
+	nav.FocusDialField()
+	nav.FocusDialField()
+	eq(t, nav.DialFocusRequest, 2)
+}
+
+// new (no Rust test): CORE-351 the settings pane preference; CORE-349 only exactly "true"/"false" are read as bools.
+func TestAppPreferencesSettingsPaneAndMalformedBool(t *testing.T) {
+	m, p := newPrefs()
+	eq(t, p.SettingsPane(), SettingsPaneGeneral)
+	p.SetSettingsPane(SettingsPaneAccounts)
+	eq(t, p.SettingsPane(), SettingsPaneAccounts)
+	m.SetString("org.dringg.phone.desktop.dev.pref.showTrayItem", "False")
+	isTrue(t, p.ShowTrayItem(), "an unreadable bool is the default (on)")
+}

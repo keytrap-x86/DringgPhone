@@ -138,6 +138,11 @@ func TestConfigureStorageSetsThePaths(t *testing.T) {
 	t.Setenv("AppData", filepath.Join(home, "AppData", "Roaming"))
 	t.Setenv("LocalAppData", filepath.Join(home, "AppData", "Local"))
 	t.Setenv("USERPROFILE", home)
+	// the identity and the folders come from the environment: start from the development defaults whatever the shell has
+	for _, k := range []string{"DRINGG_APP_ID", "DRINGG_DATA_DIR"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
 	if err := configureStorage(); err != nil {
 		t.Fatal(err)
 	}
@@ -232,3 +237,25 @@ const (
 	persistA = "State" + "Key"
 	persistB = "Set" + "Locale"
 )
+
+// With DRINGG_DATA_DIR the folders MyGo is told to use are the very folders of the application's data (one source of
+// truth: internal/app), and the identity of the process is the MyGo development one unless DRINGG_APP_ID says otherwise.
+func TestConfigureStorageFollowsTheDataDirOverride(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("DRINGG_APP_ID", "")
+	os.Unsetenv("DRINGG_APP_ID")
+	t.Setenv("DRINGG_DATA_DIR", data)
+	if got := processIdentity().AppID(); got != devAppID {
+		t.Fatalf("identity %q, want %q", got, devAppID)
+	}
+	if err := configureStorage(); err != nil {
+		t.Fatal(err)
+	}
+	p, err := mygo.App.Path(mygo.PathUserData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(data, devFolder); p != want {
+		t.Errorf("user data %s, want %s", p, want)
+	}
+}

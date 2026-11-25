@@ -38,15 +38,15 @@ func stateColor(state present.TrayState) [3]uint8 {
 	var tok present.ColorToken
 	switch state {
 	case present.TrayAllRegistered:
-		tok = present.ColorStateOK
+		tok = present.StateColor(present.StateOK)
 	case present.TrayConnecting:
-		tok = present.ColorStateWarn
+		tok = present.StateColor(present.StateWarn)
 	case present.TraySomeFailed:
-		tok = present.ColorStateError
+		tok = present.StateColor(present.StateError)
 	case present.TrayNoAccounts:
-		tok = present.ColorStateEnded
+		tok = present.StateColor(present.StateEnded)
 	default:
-		tok = present.ColorStateIncoming
+		tok = present.StateColor(present.StateIncoming)
 	}
 	v := tok.Light
 	return [3]uint8{uint8(v >> 16), uint8(v >> 8), uint8(v)}

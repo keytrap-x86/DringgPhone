@@ -1,0 +1,203 @@
+package links
+
+import (
+	"strings"
+	"testing"
+	"unicode"
+)
+
+func ok(t *testing.T, raw string) string {
+	t.Helper()
+	r, err := ParseCallLink(raw)
+	if err != nil {
+		t.Fatalf("%q: %v", raw, err)
+	}
+	return r.Destination
+}
+
+func bad(t *testing.T, raw string) LinkError {
+	t.Helper()
+	_, err := ParseCallLink(raw)
+	if err == nil {
+		t.Fatalf("%q accepted", raw)
+	}
+	return err.(LinkError)
+}
+
+// Rust: links.rs::accepted_links_table
+func TestAcceptedLinksTable(t *testing.T) {
+	rows := [][2]string{
+		{"sip:alice@example.com", "sip:alice@example.com"},
+		{"SIP:alice@example.com", "sip:alice@example.com"},
+		{"sips:alice@example.com:5061", "sips:alice@example.com:5061"},
+		{"sip:600@pbx.local", "sip:600@pbx.local"},
+		{"sip:example.com", "sip:example.com"},
+		{"sip://alice@example.com", "sip:alice@example.com"},
+		{"sip:alice@[2001:db8::1]:5060", "sip:alice@[2001:db8::1]:5060"},
+		{"sip:alice:secret@example.com", "sip:alice@example.com"},
+		{"sip:alice@example.com;transport=tcp", "sip:alice@example.com"},
+		{"sip:alice@example.com?Subject=hi&Priority=urgent", "sip:alice@example.com"},
+		{"sip:%2B4930123@example.com", "sip:+4930123@example.com"},
+		{"sip:+1-555;phone-context=x@example.com", "sip:+1-555;phone-context=x@example.com"}, // PLAT-039
+		{"tel:+1-555-123-4567", "+15551234567"},
+		{"tel:+49 (30) 1234.5678", "+493012345678"},
+		{"tel:%2B4930123", "+4930123"},
+		{"tel:600;phone-context=example.com", "600"},
+		{"tel:*21#", "*21#"},
+		{"  tel:600  ", "600"},
+	}
+	for _, r := range rows {
+		if got := ok(t, r[0]); got != r[1] {
+			t.Errorf("%q: got %q want %q", r[0], got, r[1])
+		}
+	}
+	if r, _ := ParseCallLink("tel:600"); r.Scheme != SchemeTel {
+		t.Error("scheme tel")
+	}
+	if r, _ := ParseCallLink("sips:a@b"); r.Scheme != SchemeSips {
+		t.Error("scheme sips")
+	}
+}
+
+// Rust: links.rs::hostile_links_table
+func TestHostileLinksTable(t *testing.T) {
+	long := "sip:" + strings.Repeat("a", 600) + "@example.com"
+	longResult := "sip:" + strings.Repeat("a", 300) + "@example.com"
+	rows := []struct {
+		raw  string
+		want LinkError
+	}{
+		{"https://example.com", ErrNotACallLink},
+		{"--trace", ErrNotACallLink},
+		{"", ErrNotACallLink},
+		{"sip:alice@example.com\r\nVia: evil", malformed("control characters")},
+		{"sip:alice\u0007@example.com", malformed("control characters")},
+		{"sip:alice%0D%0AVia:%20x@example.com", malformed("encoded control or non-ASCII characters")},
+		{"sip:alice@example.com%0d%0a", malformed("encoded control or non-ASCII characters")},
+		{"sip:alice%00@example.com", malformed("encoded control or non-ASCII characters")},
+		{"sip:al%ZZice@example.com", malformed("bad percent-encoding")},
+		{"sip:alice@example.com%", malformed("bad percent-encoding")},
+		{"sip:älice@example.com", malformed("non-ASCII characters")},
+		{"sip:alice@exämple.com", malformed("non-ASCII characters")},
+		{"sip:alice@‮moc.elpmaxe", malformed("non-ASCII characters")},
+		{"sip:alice@%C3%A4.com", malformed("encoded control or non-ASCII characters")},
+		{"sip:alice@exa mple.com", malformed("invalid host")},
+		{"sip:alice@example.com:0", malformed("invalid host")},
+		{"sip:alice@example.com:99999", malformed("invalid host")},
+		{"sip:alice@[not-v6]", malformed("invalid host")},
+		{"sip:", malformed("invalid host")},
+		{"sip:@example.com", malformed("invalid user part")},
+		{"sip:a<b>@example.com", malformed("invalid user part")},
+		{"tel:1-800-FLOWERS", malformed("letters in a telephone number")},
+		{"tel:abc", malformed("letters in a telephone number")},
+		{"tel:12+34", malformed("'+' only at the start")},
+		{"tel:---", malformed("no digits")},
+		{"tel:600<script>", malformed("letters in a telephone number")},
+		{"tel:600<>&", malformed("invalid characters in a telephone number")},
+		{"tel:%0A600", malformed("encoded control or non-ASCII characters")},
+		{long, ErrTooLong},
+		{longResult, ErrTooLong},
+		{strings.Repeat("x", 1000), ErrNotACallLink},
+	}
+	for _, r := range rows {
+		if got := bad(t, r.raw); got != r.want {
+			t.Errorf("%q: got %+v want %+v", r.raw, got, r.want)
+		}
+	}
+}
+
+// Rust: links.rs::links_are_picked_from_arguments
+func TestLinksArePickedFromArguments(t *testing.T) {
+	args := []string{"--trace", "tel:600", "sip:a@b", "SIPS:c@d", "file.txt", "tel:1", "tel:2"}
+	got := CallLinksIn(args, 3)
+	if strings.Join(got, ",") != "tel:600,sip:a@b,SIPS:c@d" {
+		t.Errorf("got %v", got)
+	}
+	if n := len(CallLinksIn(args, 10)); n != 5 {
+		t.Errorf("got %d", n)
+	}
+}
+
+// Rust: links.rs::results_never_contain_controls_or_spaces
+func TestResultsNeverContainControlsOrSpaces(t *testing.T) {
+	for _, raw := range []string{"tel:+1 555 1234", "sip:%20alice@x", "sip:alice@x?%0d%0a"} {
+		if r, err := ParseCallLink(raw); err == nil {
+			for _, c := range r.Destination {
+				if unicode.IsControl(c) || c == ' ' {
+					t.Errorf("%q -> %q", raw, r.Destination)
+				}
+			}
+		}
+	}
+}
+
+// new (no Rust test): ASCII-only scheme case folding (Go strings.ToLower would accept these).
+func TestSchemeCaseFoldingIsASCIIOnly(t *testing.T) {
+	for _, raw := range []string{"sİp:a@b", "ſip:a@b", "sipK:a@b", "telİ:1"} {
+		if got := bad(t, raw); got != ErrNotACallLink {
+			t.Errorf("%q: %+v", raw, got)
+		}
+		if LooksLikeCallLink(raw) {
+			t.Errorf("%q looks like a link", raw)
+		}
+	}
+}
+
+// new (no Rust test): IPv6 literals; zones are rejected like Rust Ipv6Addr, IPv4 in brackets is not IPv6.
+func TestIPv6LiteralRules(t *testing.T) {
+	for _, raw := range []string{"sip:a@[fe80::1%25eth0]", "sip:a@[1.2.3.4]", "sip:a@[::1", "sip:a@::1", "sip:a@[]"} {
+		if got := bad(t, raw); got != malformed(ReasonHost) {
+			t.Errorf("%q: %+v", raw, got)
+		}
+	}
+	for _, raw := range []string{"sip:a@[::1]", "sip:a@[::ffff:1.2.3.4]:5060"} {
+		ok(t, raw)
+	}
+}
+
+// new (no Rust test): `%+A` (Rust from_str_radix accepts a sign) is still rejected, with the bad-percent text.
+func TestSignedHexEscapeIsRejected(t *testing.T) {
+	for _, raw := range []string{"sip:%+Aa@b", "tel:%+4", "sip:a@b%-1"} {
+		if got := bad(t, raw); got.Kind != KindMalformed {
+			t.Errorf("%q: %+v", raw, got)
+		}
+	}
+	if got := bad(t, "sip:%+Aa@b"); got != malformed(ReasonPercent) {
+		t.Errorf("text %+v", got)
+	}
+}
+
+// new (no Rust test): boundaries of the length limits and of the port range.
+func TestLimitsBoundaries(t *testing.T) {
+	raw := "tel:" + strings.Repeat("1", MaxLinkLen-4)
+	if got := bad(t, raw); got != ErrTooLong { // 508 digits: result > 256
+		t.Errorf("%+v", got)
+	}
+	if got := bad(t, raw+"1"); got != ErrTooLong {
+		t.Errorf("%+v", got)
+	}
+	ok(t, "tel:"+strings.Repeat("1", MaxDialLen-1)) // 255 digits
+	ok(t, "sips:a@b:65535")
+	if got := bad(t, "sips:a@b:65536"); got != malformed(ReasonHost) {
+		t.Errorf("%+v", got)
+	}
+	if got := bad(t, "sip:a@"+strings.Repeat("a", 254)); got != malformed(ReasonHost) {
+		t.Errorf("%+v", got)
+	}
+	if got := bad(t, "sip:a@.example.com"); got != malformed(ReasonHost) {
+		t.Errorf("%+v", got)
+	}
+}
+
+// new (no Rust test): invalid UTF-8 arguments (possible in Go, impossible in Rust &str) are rejected, never panic.
+func TestInvalidUTF8Argument(t *testing.T) {
+	if got := bad(t, "sip:a\xff@b"); got != malformed(ReasonNonASCII) {
+		t.Errorf("%+v", got)
+	}
+	if CallLinksIn([]string{"\xff", "tel:1"}, 5)[0] != "tel:1" {
+		t.Error("picked")
+	}
+	if len(CallLinksIn([]string{"tel:1"}, -1)) != 0 {
+		t.Error("negative max")
+	}
+}

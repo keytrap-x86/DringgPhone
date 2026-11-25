@@ -32,3 +32,12 @@ func pressScale(e ui.Element, env theme.Env, pressed bool) float32 {
 	}
 	return e.AnimateWith("press", target, tokens.MotionFast, tokens.Ease)
 }
+
+// fadeValue is fade for a plain number (an opacity): it eases to target over
+// tokens.MotionFast, or is target at once under reduced motion.
+func fadeValue(e ui.Element, env theme.Env, key string, target float32) float32 {
+	if env.ReduceMotion {
+		return target
+	}
+	return e.AnimateWith(key, target, tokens.MotionFast, tokens.Ease)
+}

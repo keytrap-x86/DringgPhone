@@ -73,7 +73,7 @@ type DialFieldProps struct {
 	// row is 0 when present), owned by the caller; nil keeps it inside. -1 is none.
 	Highlight *int
 	// Width is the room the field gets, to pick the compact text sizes below
-	// 360. Zero uses the window width.
+	// 360. Zero uses the component's own width of the previous frame (the pane's, never the window's).
 	Width     float32
 	Disabled  bool
 	Invalid   bool
@@ -156,7 +156,10 @@ type dialState struct {
 	hover     int // row last highlighted by the pointer
 	// ext is the caller's highlight, written through by the key handler
 	ext *int
-	// snapshot for the key handler
+	// snapshot for the key handler: text is the field's text the rows were built
+	// for; a key that finds another text acts on the typed text, never on the
+	// rows of the old list
+	text    string
 	rows    []Suggestion
 	callRow bool
 	open    bool
@@ -176,7 +179,13 @@ func (st *dialState) key(k ui.TextKey) bool {
 	if st.callRow {
 		off = 1
 	}
+	// The text changed since the list was built (typed ahead of the next frame):
+	// the rows are stale, so the typed text counts, not a row of the old list.
+	stale := k.Text() != st.text
 	total := len(st.rows) + off
+	if stale {
+		total = 0
+	}
 	switch k.Key {
 	case ui.KeyDown, ui.KeyUp:
 		if total == 0 {
@@ -207,14 +216,14 @@ func (st *dialState) key(k ui.TextKey) bool {
 		return true
 	case ui.KeyEnter:
 		switch {
-		case st.open && st.hl >= off && st.hl-off < len(st.rows):
+		case !stale && st.open && st.hl >= off && st.hl-off < len(st.rows):
 			st.accept = st.hl - off
 		default:
 			st.submit = true
 		}
 		return true
 	case ui.KeyTab:
-		if !st.open || len(st.rows) == 0 {
+		if !st.open || len(st.rows) == 0 || stale {
 			return false
 		}
 		i := 0
@@ -224,7 +233,12 @@ func (st *dialState) key(k ui.TextKey) bool {
 		if i >= len(st.rows) {
 			i = 0
 		}
-		k.SetText(st.rows[i].fill())
+		fill := st.rows[i].fill()
+		if fill == k.Text() {
+			// Nothing to fill: Tab leaves the field (the list is not a keyboard trap).
+			return false
+		}
+		k.SetText(fill)
 		st.filled = true
 		return true
 	case ui.KeyEscape:
@@ -260,12 +274,15 @@ func DialField(c *ui.Context, p DialFieldProps) DialFieldResult {
 		cc = c.Key(p.Key)
 	}
 	env := theme.Of(cc)
-	w := p.Width
-	if w == 0 {
-		ww, _ := cc.Size()
-		w = ww
-	}
 	root := ui.Column(cc).AlignSelf(ui.Stretch).MinWidth(0).Shrink(0)
+	w := paneWidth(cc, root, p.Width)
+	if p.Rects != nil {
+		// The popup's rectangle goes with the field: when the field stops being
+		// built (a screen change) its stale rectangle must not keep a hole in the
+		// native surface.
+		rects, key := p.Rects, rectID("dialfield", "", p.Key)
+		root = root.OnUnmount(func() { rects.Remove(key) })
+	}
 	root.Children(func() {
 		dialFieldBody(c, env, &p, w, &res)
 	})
@@ -277,7 +294,7 @@ func dialFieldBody(c *ui.Context, env theme.Env, p *DialFieldProps, w float32, r
 	if maxRows <= 0 {
 		maxRows = tokens.SuggestionMaxRows
 	}
-	maxRows = min(maxRows, 8)
+	maxRows = min(maxRows, tokens.SuggestionMaxRowsLimit)
 
 	box := ui.Box(c.Key("field")).AlignSelf(ui.Stretch).MinWidth(0).Height(tokens.DialFieldHeight)
 	var field ui.Element
@@ -292,6 +309,9 @@ func dialFieldBody(c *ui.Context, env theme.Env, p *DialFieldProps, w float32, r
 		field = Input(c, InputProps{Key: "input", Value: p.Value, Placeholder: p.Placeholder, AccessLabel: p.AccessLabel, Height: tokens.DialFieldHeight,
 			Text: &style, Disabled: p.Disabled, Invalid: p.Invalid, AutoFocus: p.AutoFocus, NoSuggestions: true})
 		field = field.Padding(0, tokens.DialFieldPadX+tokens.DialFieldButton, 0, tokens.DialFieldPadX)
+		if env.HighContrast && field.Focused() {
+			hcInputOutline(c, env) // see SearchField
+		}
 		if *p.Value == "" && p.Placeholder != "" {
 			// The placeholder is drawn by hand at its own size: the field's text is 24 to
 			// 28 DIPs, which "Number, SIP address or name" does not fit at 360; the
@@ -307,7 +327,7 @@ func dialFieldBody(c *ui.Context, env theme.Env, p *DialFieldProps, w float32, r
 			if *p.Value == "" || p.Disabled {
 				return
 			}
-			b := Button(c, ButtonProps{Key: "backspace", AccessLabel: p.BackspaceLabel, Icon: IconDelete, Variant: VariantGhost, Size: SizeIconLg, IconSize: 20})
+			b := Button(c, ButtonProps{Key: "backspace", AccessLabel: p.BackspaceLabel, Icon: IconDelete, Variant: VariantGhost, Size: SizeIconLg, IconSize: tokens.DialBackspaceIcon, StrongFocus: true})
 			Tooltip(c, b, TooltipProps{Text: p.BackspaceLabel})
 			backspace = b.Clicked()
 		})
@@ -324,8 +344,19 @@ func dialFieldBody(c *ui.Context, env theme.Env, p *DialFieldProps, w float32, r
 	if *p.Value != st.last {
 		if p.Sanitise != nil {
 			if fixed := p.Sanitise(st.last, *p.Value); fixed != *p.Value {
+				caret := caretAfterInsertion(st.last, *p.Value, fixed)
 				*p.Value = fixed
+				// The input put its caret after the text as pasted; the sanitised text
+				// is shorter or different, so the caret goes right after the insertion.
+				field = field.SetTextSelection(caret, caret)
 			}
+		}
+		if !field.Focused() {
+			// The text changed while the field had no focus: the application set it (the
+			// keypad appended a digit). The input's caret stayed where it was, so it goes
+			// to the end, where the Backspace button then deletes.
+			n := utf8.RuneCountInString(*p.Value)
+			field = field.SetTextSelection(n, n)
 		}
 		st.last = *p.Value
 		st.hl, st.dismissed, st.hover = -1, false, -1
@@ -352,17 +383,24 @@ func dialFieldBody(c *ui.Context, env theme.Env, p *DialFieldProps, w float32, r
 	focused := field.Focused()
 	open := focused && !st.dismissed && !p.Disabled && (n > 0 || callRow)
 	res.Focused, res.Open = focused, open
-	st.rows, st.callRow, st.open, st.ext = rows, callRow, open, p.Highlight
+	st.rows, st.callRow, st.open, st.ext, st.text = rows, callRow, open, p.Highlight, *p.Value
 	if st.hl >= n+off {
 		st.hl = -1
 	}
 
 	if backspace {
-		*p.Value = trimLastRune(*p.Value)
-		res.Backspace = true
-		field.Focus()
+		text, caret := deleteBeforeCaret(*p.Value, field)
+		*p.Value = text
+		st.last = text // not a typed change: no Sanitise, no highlight reset
+		res.Backspace, res.Changed = true, true
+		field = field.Focus().SetTextSelection(caret, caret)
+		st.text = text
 	}
-	field = field.Expanded(open).HasPopup(ui.PopupListBox).AutoComplete(ui.AutoCompleteList)
+	// A popup is announced only when the field can really have one: the transfer
+	// destination, with no suggestions and no call row, is a plain field.
+	if p.CallLabel != "" || len(p.Suggestions) > 0 {
+		field = field.Role(ui.RoleComboBox).Expanded(open).HasPopup(ui.PopupListBox).AutoComplete(ui.AutoCompleteList)
+	}
 	field = field.OnTextKey(st.key)
 
 	rectKey := rectID("dialfield", "", p.Key)
@@ -428,6 +466,7 @@ func suggestionList(c *ui.Context, env theme.Env, p *DialFieldProps, st *dialSta
 			res.Accept = i - off
 		}
 	}
+	total := len(rows) + off
 	row := func(i int, key any, leading func(bg ui.Color), name, addr, hint, access string) {
 		e := ui.ButtonBase(c.Key(key))
 		bg := ui.Transparent
@@ -438,7 +477,7 @@ func suggestionList(c *ui.Context, env theme.Env, p *DialFieldProps, st *dialSta
 		if e.Hovered() {
 			hoveredNow = i
 		}
-		e = e.Role(ui.RoleOption).Label(access).Checked(hl).AccessSelected(hl).KeepFocus().TabStop(false).FocusRing(false).AlignSelf(ui.Stretch).
+		e = e.Role(ui.RoleOption).PositionInSet(i+1, total).Label(access).Checked(hl).AccessSelected(hl).KeepFocus().TabStop(false).FocusRing(false).AlignSelf(ui.Stretch).
 			MinHeight(tokens.SuggestionRowHeight).AlignItems(ui.Center).Gap(tokens.SuggestionGap).Padding(tokens.SuggestionRowPadY, tokens.SuggestionRowPadX).
 			Radius(tokens.Radius).Cursor(ui.CursorPointer).Background(fade(e, env, "bg", bg))
 		e.Children(func() {
@@ -475,7 +514,7 @@ func suggestionList(c *ui.Context, env theme.Env, p *DialFieldProps, st *dialSta
 	group := ""
 	for j, s := range rows {
 		if s.Group != "" && s.Group != group {
-			Text(c, s.Group, tokens.MenuHeading).TextColor(env.P.TextMuted).Role(ui.RoleHeading).
+			Text(c, s.Group, tokens.MenuHeading).TextColor(env.P.TextMuted).Role(ui.RoleHeading).Level(3).
 				Height(tokens.SuggestionHeadingH).Padding(tokens.SuggestionHeadingTop, tokens.SuggestionRowPadX, 0, tokens.SuggestionRowPadX)
 		}
 		group = s.Group
@@ -487,7 +526,7 @@ func suggestionList(c *ui.Context, env theme.Env, p *DialFieldProps, st *dialSta
 			}
 		}
 		row(j+off, j, func(bg ui.Color) {
-			avatarWithPresence(c, env, s.Name, tokens.AvatarMedium, s.Status, bgOver(env, bg))
+			Avatar(c, AvatarProps{Key: "av", Name: s.Name, Size: tokens.AvatarMedium, Presence: s.Status, PresenceRing: bgOver(env, bg)})
 		}, s.Name, s.Address, s.Hint, access)
 	}
 	// The pointer highlights the row it moves onto, once; a resting pointer
@@ -510,18 +549,99 @@ func bgOver(env theme.Env, bg ui.Color) ui.Color {
 	return bg.Over(env.P.SurfaceRaised)
 }
 
-// trimLastRune removes the last character; a combining mark goes with the
-// letter it modifies.
-func trimLastRune(s string) string {
-	if s == "" {
-		return s
+// caretAfterInsertion returns the caret, in runes, to put in the sanitised
+// text after a change of old into typed (a typed character or a paste): right
+// after the insertion. The insertion is what lies between the common prefix and
+// the common suffix of old and typed; fixed is what the sanitiser made of
+// typed, which keeps the unchanged tail of old, so the caret is where that tail
+// starts in fixed (the end when the tail did not survive).
+func caretAfterInsertion(old, typed, fixed string) int {
+	o, ty, fx := []rune(old), []rune(typed), []rune(fixed)
+	pre := 0
+	for pre < len(o) && pre < len(ty) && o[pre] == ty[pre] {
+		pre++
 	}
-	for len(s) > 0 {
-		r, n := utf8.DecodeLastRuneInString(s)
-		s = s[:len(s)-n]
-		if !unicode.In(r, unicode.Mn, unicode.Me) {
-			break
+	suf := 0
+	for suf < len(o)-pre && suf < len(ty)-pre && o[len(o)-1-suf] == ty[len(ty)-1-suf] {
+		suf++
+	}
+	if suf > len(fx) {
+		suf = 0
+	}
+	for i := 0; i < suf; i++ { // the tail must be intact in fixed
+		if fx[len(fx)-1-i] != o[len(o)-1-i] {
+			return len(fx)
 		}
 	}
-	return s
+	return len(fx) - suf
+}
+
+// deleteBeforeCaret removes what the Backspace button removes: the selection
+// of the input if there is one, else the grapheme cluster before the caret
+// (a ZWJ emoji, a skin tone, a flag, a letter with its accents count as one).
+// It returns the new text and the caret, in runes. With no usable caret
+// at the start of the text it works at the end of the text (see below).
+func deleteBeforeCaret(text string, field ui.Element) (string, int) {
+	r := []rune(text)
+	start, end := field.TextSelection()
+	if start > end {
+		start, end = end, start
+	}
+	start, end = max(0, min(start, len(r))), max(0, min(end, len(r)))
+	if start == end {
+		if end == 0 {
+			// Nothing precedes a caret at 0, so Backspace there would do nothing: the
+			// caret of an input whose text the application set (the keypad) never moved,
+			// and the button then acts at the end.
+			end = len(r)
+		}
+		start = prevGrapheme(r, end)
+	}
+	out := append(append(make([]rune, 0, len(r)), r[:start]...), r[end:]...)
+	return string(out), start
+}
+
+// prevGrapheme returns the start, in runes, of the grapheme cluster that ends
+// at i (an approximation of UAX 29 that covers marks, variation selectors, skin
+// tones, ZWJ sequences, tag sequences and regional-indicator flags).
+func prevGrapheme(r []rune, i int) int {
+	if i <= 0 {
+		return 0
+	}
+	i--
+	for i > 0 {
+		cur, prev := r[i], r[i-1]
+		switch {
+		case isExtend(cur):
+			i--
+			continue
+		case prev == zwj:
+			i--
+			continue
+		case isRegional(cur) && isRegional(prev):
+			n := 0 // regional indicators in the run that ends at i, itself included
+			for j := i; j >= 0 && isRegional(r[j]); j-- {
+				n++
+			}
+			if n%2 == 0 {
+				i--
+			}
+		}
+		break
+	}
+	return i
+}
+
+const zwj = '\u200d'
+
+func isRegional(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
+
+// isExtend reports a rune that attaches to the one before it: marks, the
+// zero width joiner, variation selectors, emoji skin tone modifiers and tags.
+func isExtend(r rune) bool {
+	switch {
+	case r == zwj, r >= 0x1F3FB && r <= 0x1F3FF, r >= 0xE0020 && r <= 0xE007F, r >= 0xFE00 && r <= 0xFE0F:
+		return true
+	}
+	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc)
 }

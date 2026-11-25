@@ -24,9 +24,17 @@
 //     state) returns every color so it can be tested without a window.
 //  4. Focus. MyGo's own ring is switched off (FocusRing(false)) and the
 //     shadcn ring is drawn with focusRing: border and a 3 DIP ring of the
-//     accent at 50 % (ui-spec 1.9). App-level controls that the spec gives a
-//     2 DIP accent outline keep MyGo's ring and set FocusRingOffset and
-//     FocusRingColor instead. Keyboard focus only: FocusVisible(), never Focused().
+//     accent at 50 % (ui-spec 1.9). That ring is under 3:1 against a surface,
+//     so a control that sits beside the call controls, or that has a solid fill
+//     (the call variants: Success, Danger), draws instead the full-accent 2 DIP
+//     outline kept 3 DIPs off its box (supportOutline; ButtonProps.StrongFocus
+//     for the other variants), and a text input in a high-contrast palette adds
+//     hcInputOutline. App-level controls that the spec gives a 2 DIP accent
+//     outline keep MyGo's ring and set FocusRingOffset and FocusRingColor
+//     instead. Keyboard focus only: FocusVisible(), never Focused() (except for
+//     a text input, which has no ring of its own). Every focus stop of the
+//     phone2 gallery is measured on rendered pixels in four palettes
+//     (focus_audit_test.go): at least 3:1 against what it replaces.
 //  5. Motion. Transitions use tokens (MotionFast, Ease) through fade and
 //     pressScale, which honour env.ReduceMotion: under reduced motion colors
 //     jump to their target and scales stay 1. MyGo keeps animating colors under

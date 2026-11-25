@@ -29,7 +29,7 @@ type CallBarProps struct {
 	Count      int
 	CountLabel string
 	// Width is the bar's width; below tokens.CallBarSmallWidth the avatar is 24
-	// and the state text drops, keeping the duration. Zero uses the window width.
+	// and the state text drops, keeping the duration. Zero uses the component's own width of the previous frame (the pane's, never the window's).
 	Width float32
 	Key   any
 }
@@ -44,29 +44,85 @@ type CallBarResult struct {
 	Rect         ui.Rect
 }
 
-// iconToggle draws a square icon button that may be a toggle, with a tooltip;
-// it reports a press. size is the side in DIPs.
-func iconToggle(c *ui.Context, key, label, hint string, icon *ui.SVG, size float32, toggle, on bool, tone CallTone) bool {
+// iconAction draws a square icon button for an action (an ActionProps with an
+// Icon: its Label is the accessible name and the tooltip, Hint the shortcut text),
+// that may be a toggle, with its tooltip; it reports a press. size is the side in DIPs.
+func iconAction(c *ui.Context, key any, a ActionProps, size float32) bool {
 	env := theme.Of(c)
 	e := ui.ButtonBase(c.Key(key))
-	st := stateOf(e, false)
-	bg, fg, border := CallActionLook(env, st, on && toggle, tone)
-	e = e.Label(label).Size(size, size).Shrink(0).Radius(tokens.Radius).FocusRing(false).Center().Cursor(ui.CursorPointer).
-		Background(fade(e, env, "bg", bg)).TextColor(fade(e, env, "fg", fg)).Border(tokens.BorderWidth, fade(e, env, "border", border))
-	if toggle {
-		e = e.Role(ui.RoleToggleButton).Checked(on)
+	st := stateOf(e, a.Disabled)
+	bg, fg, border := CallActionLook(env, st, a.On, a.OnTone)
+	name := a.AccessLabel
+	if name == "" {
+		name = a.Label
 	}
-	e = focusRing(e, st.Focus, ringColor(env))
+	e = e.Label(name).Size(size, size).Shrink(0).Radius(tokens.Radius).FocusRing(false).Center().Disabled(a.Disabled).
+		Background(fade(e, env, "bg", bg)).TextColor(fade(e, env, "fg", fg)).Border(tokens.BorderWidth, fade(e, env, "border", border))
+	if !a.Disabled {
+		e = e.Cursor(ui.CursorPointer)
+	}
+	if a.Toggle {
+		e = e.Role(ui.RoleToggleButton).Checked(a.On)
+	}
+	if st.Focus {
+		e = supportOutline(e, env, tokens.OutlineOffsetSupport)
+	}
 	if s := pressScale(e, env, st.Pressed); s != 1 {
 		e = e.Scale(s, s)
 	}
-	e.Children(func() { ui.Icon(c, icon).FontSize(tokens.CallBarIcon).Shrink(0) })
-	tip := label
-	if hint != "" {
-		tip = hint
+	e.Children(func() { ui.Icon(c, a.Icon).FontSize(tokens.CallBarIcon).Shrink(0) })
+	tip := a.tip()
+	if tip == "" {
+		tip = name
 	}
 	Tooltip(c, e, TooltipProps{Text: tip})
-	return e.Clicked()
+	return e.Clicked() && !a.Disabled
+}
+
+// CallControlRowProps describes the row of the live call's own controls: the
+// Mute and Hold icon buttons and the Hang up button, as the call bar and the
+// consultation panel show them. Mute and Hold are absent when they have neither
+// Label nor Icon; Hang up is always shown.
+//
+// Name state ONE way (ActionProps): a toggle keeps a constant Label and sets
+// Toggle and On; a label that swaps ("Hold", "Resume") sets On for the look only.
+type CallControlRowProps struct {
+	Mute, Hold, HangUp ActionProps
+	// Size is the side of the buttons; zero is tokens.CallBarAction (36).
+	Size float32
+	Key  any
+}
+
+// CallControlRowResult is what the row reports for one frame.
+type CallControlRowResult struct {
+	Mute, Hold, HangUp bool
+	Rect               ui.Rect
+}
+
+// CallControlRow draws the mute, hold and hang up icon buttons in a row (the
+// consultation panel's Controls slot, the call bar's right end).
+func CallControlRow(c *ui.Context, p CallControlRowProps) CallControlRowResult {
+	var res CallControlRowResult
+	cc := c
+	if p.Key != nil {
+		cc = c.Key(p.Key)
+	}
+	size := p.Size
+	if size == 0 {
+		size = tokens.CallBarAction
+	}
+	row := ui.Row(cc).AlignItems(ui.Center).Gap(tokens.CallActionGap).Shrink(0)
+	res.Rect = row.Bounds()
+	row.Children(func() {
+		if p.Mute.present() && p.Mute.Icon != nil {
+			res.Mute = iconAction(c, "mute", p.Mute, size)
+		}
+		if p.Hold.present() && p.Hold.Icon != nil {
+			res.Hold = iconAction(c, "hold", p.Hold, size)
+		}
+		res.HangUp = hangupButton(c, p.HangUp.name(), p.HangUp.Hint, size, p.HangUp.Disabled)
+	})
+	return res
 }
 
 // CallBar draws the bar: avatar, name, state and duration, a count pill when
@@ -80,11 +136,8 @@ func CallBar(c *ui.Context, p CallBarProps) CallBarResult {
 		cc = c.Key(p.Key)
 	}
 	env := theme.Of(cc)
-	w := p.Width
-	if w == 0 {
-		ww, _ := cc.Size()
-		w = ww
-	}
+	e := ui.Row(cc)
+	w := paneWidth(cc, e, p.Width)
 	small := w < tokens.CallBarSmallWidth
 	tone := CallToneColors(env, p.Status.Tone)
 	if p.Status.Tone == ToneNone {
@@ -93,7 +146,6 @@ func CallBar(c *ui.Context, p CallBarProps) CallBarResult {
 	// A plain row; the "open" button is its first child (Tab reaches it first) and
 	// holds the avatar, the texts and the count pill; the mute and hang up buttons
 	// are its siblings, since a button cannot hold other buttons.
-	e := ui.Row(cc)
 	bg := tone.Soft
 	if e.Hovered() || e.FocusWithin() {
 		bg = env.P.Hover.Alpha(tokens.HoverRowAlpha).Over(bg)
@@ -102,8 +154,8 @@ func CallBar(c *ui.Context, p CallBarProps) CallBarResult {
 	if name == "" {
 		name = p.Name
 	}
-	e = e.AlignSelf(ui.Stretch).Height(tokens.CallBarHeight).Shrink(0).AlignItems(ui.Center).Padding(0, tokens.CallBarPadX, 0, 0).
-		Gap(tokens.CallBarGap).TextColor(env.P.Text).
+	e = e.AlignSelf(ui.Stretch).Height(tokens.CallBarHeight).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+		TextColor(env.P.Text).
 		Background(fade(e, env, "bg", bg)).BorderWidth(tokens.BorderWidth, 0, tokens.BorderWidth, 0).BorderColor(tone.Border)
 	res.Rect = e.Bounds()
 	av := tokens.CallBarAvatar
@@ -113,41 +165,63 @@ func CallBar(c *ui.Context, p CallBarProps) CallBarResult {
 	var mute, hang bool
 	var open ui.Element
 	e.Children(func() {
-		open = ui.ButtonBase(c.Key("open"))
-		st := stateOf(open, false)
-		open = open.Label(name).Description(p.DurationLabel).Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).AlignItems(ui.Center).
-			Gap(tokens.CallBarGap).Padding(0, 0, 0, tokens.CallBarPadX).FocusRing(false).Cursor(ui.CursorPointer)
-		if st.Focus {
-			open = supportOutline(open, env, tokens.OutlineOffsetInset)
-		}
-		open.Children(func() {
-			Avatar(c, AvatarProps{Key: "av", Name: p.Name, Size: av})
-			ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(tokens.CallBarTextGap).Children(func() {
-				Text(c, p.Name, tokens.CallRowName).SingleLine()
-				ui.Row(c.Key("state")).AlignItems(ui.Center).Gap(tokens.CallGapNormal).MinWidth(0).Children(func() {
-					if !small {
-						statusLine(c, env, p.Status, tokens.CallRowState, "status")
-					}
-					if p.Duration != "" {
-						Text(c, p.Duration, tokens.CallTimerSmall).SingleLine().Shrink(0).TextColor(env.P.TextSecondary)
-					}
+		// The content is capped (tokens.CallBarContentMax), so that on a very wide
+		// window the name is not a screen away from its buttons.
+		ui.Row(c.Key("content")).Grow(1).MaxWidth(tokens.CallBarContentMax).AlignItems(ui.Center).Padding(0, tokens.CallBarPadX, 0, 0).Gap(tokens.CallBarGap).Children(func() {
+			open = ui.ButtonBase(c.Key("open"))
+			st := stateOf(open, false)
+			open = open.Label(name).Description(p.DurationLabel).Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).AlignItems(ui.Center).
+				Gap(tokens.CallBarGap).Padding(0, 0, 0, tokens.CallBarPadX).FocusRing(false).Cursor(ui.CursorPointer)
+			if st.Focus {
+				open = supportOutline(open, env, tokens.OutlineOffsetInset)
+			}
+			open.Children(func() {
+				Avatar(c, AvatarProps{Key: "av", Name: p.Name, Size: av})
+				ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(tokens.CallBarTextGap).Children(func() {
+					Text(c, p.Name, tokens.CallRowName).SingleLine()
+					ui.Row(c.Key("state")).AlignItems(ui.Center).Gap(tokens.CallGapNormal).MinWidth(0).Children(func() {
+						if !small {
+							statusLineN(c, env, p.Status, tokens.CallRowState, "status", 1)
+						} else {
+							// Below 360 the state text drops but never to colour alone: the glyph stays.
+							barStateGlyph(c, env, p.Status, tone)
+						}
+						if p.Duration != "" {
+							Text(c, p.Duration, tokens.CallTimerSmall).SingleLine().Shrink(0).TextColor(env.P.TextSecondary)
+						}
+					})
 				})
 			})
+			if p.Count > 1 {
+				// Beside the button, not in it: a button's content is not read separately.
+				ui.Row(c.Key("count")).IgnoreInput(true).Role(ui.RoleStatus).Label(p.CountLabel).Height(tokens.CallBarPillHeight).MinWidth(tokens.CallBarPillHeight).
+					Padding(0, tokens.CallBarPillPadX).Shrink(0).Center().Radius(tokens.CallBarPillHeight/2).Background(env.P.AccentSoft).
+					Border(tokens.BorderWidth, env.P.Accent).TextColor(env.P.Accent).Children(func() {
+					Text(c, countText(p.Count), tokens.NavBadgeText).SingleLine().Shrink(0)
+				})
+			}
+			mute = iconAction(c, "mute", ActionProps{Label: p.MuteLabel, Hint: p.MuteHint, Icon: muteIcon(p.MuteOn), Toggle: true, On: p.MuteOn}, tokens.CallBarAction)
+			hang = hangupButton(c, p.HangUpLabel, p.HangUpHint, tokens.CallBarAction, false)
 		})
-		if p.Count > 1 {
-			// Beside the button, not in it: a button's content is not read separately.
-			ui.Row(c.Key("count")).IgnoreInput(true).Role(ui.RoleStatus).Label(p.CountLabel).Height(tokens.CallBarPillHeight).MinWidth(tokens.CallBarPillHeight).
-				Padding(0, tokens.CallBarPillPadX).Shrink(0).Center().Radius(tokens.CallBarPillHeight/2).Background(env.P.AccentSoft).
-				Border(tokens.BorderWidth, env.P.Accent).TextColor(env.P.Accent).Children(func() {
-				Text(c, countText(p.Count), tokens.NavBadgeText).SingleLine().Shrink(0)
-			})
-		}
-		mute = iconToggle(c, "mute", p.MuteLabel, p.MuteHint, muteIcon(p.MuteOn), tokens.CallBarAction, true, p.MuteOn, ToneNone)
-		hang = hangupButton(c, p.HangUpLabel, p.HangUpHint, tokens.CallBarAction)
 	})
 	res.Mute, res.HangUp = mute, hang
 	res.Open = open.Clicked()
 	return res
+}
+
+// barStateGlyph is the state of a bar too narrow for its text: the glyph of the
+// state in the tone's colour (a spinner for a connecting call), named by the
+// state's text for assistive technology, with the detail as its tooltip.
+func barStateGlyph(c *ui.Context, env theme.Env, st CallStatus, tone ToneColors) {
+	switch {
+	case st.Glyph == GlyphSpinner:
+		Spinner(c, tokens.StateIconSize)
+	case st.Icon != nil:
+		ui.Icon(c, st.Icon).FontSize(tokens.StateIconSize).Shrink(0).TextColor(tone.Text)
+	default:
+		// A state with no glyph keeps its word, shortened by the layout, rather than nothing.
+		Text(c, st.Text, tokens.CallRowState).SingleLine().Shrink(1).MinWidth(0).TextColor(tone.Text)
+	}
 }
 
 // muteIcon is the microphone, crossed when muted.
@@ -159,14 +233,14 @@ func muteIcon(on bool) *ui.SVG {
 }
 
 // hangupButton is the square danger icon button with a tooltip.
-func hangupButton(c *ui.Context, label, hint string, size float32) bool {
-	b := Button(c, ButtonProps{Key: "hangup", AccessLabel: label, Icon: IconPhoneOff, Variant: VariantDanger, Size: SizeIconSm, IconSize: tokens.CallBarIcon, Height: size}).Size(size, size)
+func hangupButton(c *ui.Context, label, hint string, size float32, disabled bool) bool {
+	b := Button(c, ButtonProps{Key: "hangup", AccessLabel: label, Icon: IconPhoneOff, Variant: VariantDanger, Size: SizeIconSm, IconSize: tokens.CallBarIcon, Height: size, Disabled: disabled}).Size(size, size)
 	tip := label
 	if hint != "" {
 		tip = hint
 	}
 	Tooltip(c, b, TooltipProps{Text: tip})
-	return b.Clicked()
+	return b.Clicked() && !disabled
 }
 
 // countText formats a call count: strconv.Itoa does not allocate below 100.

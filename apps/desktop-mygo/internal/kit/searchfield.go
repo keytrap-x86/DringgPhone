@@ -69,8 +69,17 @@ func SearchField(c *ui.Context, p SearchFieldProps) SearchFieldResult {
 		field = Input(c, InputProps{Key: "field", Value: p.Value, Variant: InputSearch, Height: tokens.SearchFieldHeight, Placeholder: p.Placeholder,
 			AccessLabel: p.AccessLabel, Disabled: p.Disabled, AutoFocus: p.AutoFocus, NoSuggestions: true})
 		st := ui.Local(field, "search", func() searchState { return searchState{} })
+		// The shortcut hint shows while the field is empty and unfocused, if the
+		// placeholder still fits beside it: at a narrow width the cap goes first.
+		hint := p.Shortcut != "" && *p.Value == ""
+		if hint {
+			room := res.Rect.W - tokens.SearchFieldPadStart - tokens.SearchFieldPadEnd - tokens.SearchFieldHintReserve
+			if res.Rect.W > 0 && measureLine(c, p.Placeholder, tokens.InputText) > room {
+				hint = false
+			}
+		}
 		right := tokens.SearchFieldPadEnd + tokens.SearchFieldClear
-		if p.Shortcut != "" && *p.Value == "" {
+		if hint {
 			right = tokens.SearchFieldPadEnd + tokens.SearchFieldHintReserve // the placeholder stops before the hint
 		}
 		field = field.Padding(tokens.InputPaddingY, right, tokens.InputPaddingY, tokens.SearchFieldPadStart).
@@ -86,8 +95,12 @@ func SearchField(c *ui.Context, p SearchFieldProps) SearchFieldResult {
 				}
 				return true
 			})
+		field = field.Search()
 		if p.ResultsLabel != "" {
 			field = field.Description(p.ResultsLabel)
+		}
+		if env.HighContrast && field.Focused() {
+			hcInputOutline(c, env)
 		}
 		icon := ui.Box(c.Key("icon")).Absolute().Left(tokens.SearchFieldIconLeft).Top((tokens.SearchFieldHeight-tokens.SearchFieldIcon)/2).
 			Size(tokens.SearchFieldIcon, tokens.SearchFieldIcon).IgnoreInput(true).AccessHidden(true).TextColor(env.P.TextMuted)
@@ -103,14 +116,14 @@ func SearchField(c *ui.Context, p SearchFieldProps) SearchFieldResult {
 		slot.Children(func() {
 			switch {
 			case *p.Value != "":
-				cl := BarButton(c, BarButtonProps{Key: "clear", AccessLabel: p.ClearLabel, Tooltip: p.ClearLabel, Icon: IconX, IconSize: 14,
+				cl := BarButton(c, BarButtonProps{Key: "clear", AccessLabel: p.ClearLabel, Tooltip: p.ClearLabel, Icon: IconX, IconSize: tokens.SearchFieldClearIcon,
 					Width: tokens.SearchFieldClear, Height: tokens.SearchFieldClear, Disabled: p.Disabled})
 				if cl.Clicked() {
 					*p.Value = ""
 					st.cleared = true
 					field.Focus()
 				}
-			case p.Shortcut != "" && !field.Focused():
+			case hint && !field.Focused():
 				KeyCaps(c, []string{p.Shortcut}, "hint")
 			}
 		})

@@ -92,6 +92,12 @@ type ButtonProps struct {
 	// SupportOutline adds the 2 DIP accent outline at offset 3 that
 	// .support-theme puts on buttons on top of the ring (ui-spec 1.9 item 380).
 	SupportOutline bool
+	// StrongFocus draws, instead of the 50 % ring, the full-accent 2 DIP outline
+	// kept 3 DIPs off the box that the solid call variants use: 3:1 or more
+	// against the surface in every palette (the ring of a ghost, default or
+	// secondary button is under 3:1 on a surface). The call components of the
+	// kit set it on every button they draw.
+	StrongFocus bool
 }
 
 type buttonBox struct {
@@ -301,7 +307,7 @@ func Button(c *ui.Context, p ButtonProps) ui.Element {
 	if look.Shadow {
 		e = e.Shadow(tokens.ShadowXS.X, tokens.ShadowXS.Y, tokens.ShadowXS.Blur, tokens.ShadowXS.Spread, tokens.ShadowXS.Resolve(env.P))
 	}
-	if callVariant(p.Variant) {
+	if callVariant(p.Variant) || p.StrongFocus {
 		// A solid fill hides a ring made of its own color: the outline is the
 		// accent at full strength with a 3 DIP gap of surface, 3:1 or more on
 		// the surface in every palette and never merging with the fill.

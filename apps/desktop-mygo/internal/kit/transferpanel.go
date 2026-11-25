@@ -33,8 +33,9 @@ type TransferPanelProps struct {
 	CancelLabel, ConfirmLabel string
 	ConfirmDisabled, Busy     bool
 	DisabledReason            string
-	// Width is the panel's width; below 400 the footer buttons share the row
-	// equally. Zero uses the window width.
+	// Width is the panel's width (the pane's, never the window's); below 400
+	// the footer buttons are full width. Zero uses the panel's own width of the
+	// previous frame.
 	Width float32
 	Key   any
 }
@@ -46,7 +47,7 @@ type TransferPanelResult struct {
 }
 
 // panelFrame draws the flat card of a panel and calls body inside it.
-func panelFrame(c *ui.Context, env theme.Env, key any, label string, tone CallTone, body func()) ui.Element {
+func panelFrame(c *ui.Context, env theme.Env, key any, label string, tone CallTone, given float32, body func(w float32)) ui.Element {
 	cc := c
 	if key != nil {
 		cc = c.Key(key)
@@ -58,7 +59,8 @@ func panelFrame(c *ui.Context, env theme.Env, key any, label string, tone CallTo
 	}
 	e := ui.Column(cc).AlignSelf(ui.Stretch).Padding(tokens.TransferPad).Gap(tokens.TransferGap).Radius(tokens.Radius).Role(ui.RoleGroup).Label(label).
 		Background(bg).Border(tokens.BorderWidth, border).TextColor(env.P.Text)
-	e.Children(body)
+	w := paneWidth(cc, e, given)
+	e.Children(func() { body(w) })
 	return e
 }
 
@@ -67,15 +69,10 @@ func panelFrame(c *ui.Context, env theme.Env, key any, label string, tone CallTo
 func TransferPanel(c *ui.Context, p TransferPanelProps) TransferPanelResult {
 	var res TransferPanelResult
 	env := theme.Of(c)
-	w := p.Width
-	if w == 0 {
-		ww, _ := c.Size()
-		w = ww
-	}
-	f := panelFrame(c, env, p.Key, p.Title, ToneNone, func() {
+	f := panelFrame(c, env, p.Key, p.Title, ToneNone, p.Width, func(w float32) {
 		ui.Row(c.Key("head")).AlignItems(ui.Center).Gap(tokens.CallGapNormal).Children(func() {
-			Text(c, p.Title, tokens.CardTitle).Grow(1).Shrink(1).MinWidth(0).MaxLines(2).Role(ui.RoleHeading)
-			if BarButton(c, BarButtonProps{Key: "close", AccessLabel: p.CloseLabel, Tooltip: p.CloseLabel, Icon: IconX, IconSize: 16, Width: 28, Height: 28}).Clicked() {
+			Text(c, p.Title, tokens.CardTitle).Grow(1).Shrink(1).MinWidth(0).MaxLines(2).Role(ui.RoleHeading).Level(2)
+			if BarButton(c, BarButtonProps{Key: "close", AccessLabel: p.CloseLabel, Tooltip: p.CloseLabel, Icon: IconX, IconSize: tokens.TransferCloseIcon, Width: tokens.TransferCloseSize, Height: tokens.TransferCloseSize}).Clicked() {
 				res.Close = true
 			}
 		})
@@ -110,8 +107,8 @@ func TransferPanel(c *ui.Context, p TransferPanelProps) TransferPanelResult {
 			foot = foot.Column().AlignItems(ui.Stretch).Reverse()
 		}
 		foot.Children(func() {
-			cancel := Button(c, ButtonProps{Key: "cancel", Label: p.CancelLabel, Variant: VariantGhost})
-			confirm := Button(c, ButtonProps{Key: "confirm", Label: p.ConfirmLabel, Disabled: p.ConfirmDisabled || p.Busy, Busy: p.Busy})
+			cancel := Button(c, ButtonProps{Key: "cancel", Label: p.CancelLabel, Variant: VariantGhost, StrongFocus: true})
+			confirm := Button(c, ButtonProps{Key: "confirm", Label: p.ConfirmLabel, Disabled: p.ConfirmDisabled || p.Busy, Busy: p.Busy, StrongFocus: true})
 			if p.ConfirmDisabled && p.DisabledReason != "" {
 				confirm.Description(p.DisabledReason)
 			}
@@ -129,13 +126,19 @@ type TransferResultProps struct {
 	// sanitised; AccessLabel defaults to Name.
 	Name, Detail, AccessLabel string
 	Selected                  bool
-	Key                       any
+	// List draws the row as the row of a RowList (the list chooses it: Enter or a
+	// double click, TransferResultRow then reports nothing).
+	List *RowListRow
+	Key  any
 }
 
 // TransferResultRow draws a contact result row and reports a press: an avatar,
 // the name and the mono address, an accent border when selected.
 func TransferResultRow(c *ui.Context, p TransferResultProps) bool {
 	env := theme.Of(c)
+	if p.List != nil {
+		return transferResultInList(c, env, p)
+	}
 	e := ui.ButtonBase(c.Key(p.Key))
 	st := stateOf(e, false)
 	bg, border := env.P.Surface, env.P.Border
@@ -150,7 +153,7 @@ func TransferResultRow(c *ui.Context, p TransferResultProps) bool {
 		name = p.Name
 	}
 	e = e.Label(name).AccessSelected(p.Selected).AlignSelf(ui.Stretch).MinHeight(tokens.TransferResultH).Shrink(0).AlignItems(ui.Center).Gap(tokens.SuggestionGap).
-		Padding(4, tokens.SuggestionRowPadX).Radius(tokens.Radius).FocusRing(false).Cursor(ui.CursorPointer).
+		Padding(tokens.TransferResultPadY, tokens.SuggestionRowPadX).Radius(tokens.Radius).FocusRing(false).Cursor(ui.CursorPointer).
 		Background(fade(e, env, "bg", bg)).Border(tokens.BorderWidth, fade(e, env, "border", border))
 	if st.Focus {
 		e = supportOutline(e, env, tokens.OutlineOffsetInset)
@@ -168,6 +171,35 @@ func TransferResultRow(c *ui.Context, p TransferResultProps) bool {
 		}
 	})
 	return e.Clicked()
+}
+
+// transferResultInList is the result row built inside a RowList.
+func transferResultInList(c *ui.Context, env theme.Env, p TransferResultProps) bool {
+	r := p.List
+	e := ui.Row(c.Key(p.Key))
+	bg, border := env.P.Surface, env.P.Border
+	if r.Current {
+		bg, border = env.P.AccentSoft, env.P.Accent
+	} else if r.Hovered {
+		bg = env.P.Hover
+	}
+	e = e.AlignSelf(ui.Stretch).MinHeight(tokens.TransferResultH).Shrink(0).AlignItems(ui.Center).Gap(tokens.SuggestionGap).
+		Padding(tokens.TransferResultPadY, tokens.SuggestionRowPadX).Radius(tokens.Radius).
+		Background(fade(e, env, "bg", bg)).Border(tokens.BorderWidth, fade(e, env, "border", border))
+	e.Children(func() {
+		rowListDecor(c, env, r)
+		Avatar(c, AvatarProps{Key: "av", Name: p.Name, Size: tokens.AvatarMedium})
+		ui.Column(c.Key("t")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			Text(c, p.Name, tokens.SuggestionName).SingleLine()
+			if p.Detail != "" {
+				Text(c, p.Detail, tokens.SuggestionAddress).TextColor(env.P.TextSecondary).TruncateMiddle().SingleLine()
+			}
+		})
+		if r.Current {
+			ui.Icon(c, IconCheck).FontSize(tokens.ActionIconSize).Shrink(0).TextColor(env.P.Accent)
+		}
+	})
+	return false
 }
 
 // ConsultPanelProps describes the "consulting" variant of the panel
@@ -204,9 +236,9 @@ type ConsultPanelResult struct {
 func ConsultPanel(c *ui.Context, p ConsultPanelProps) ConsultPanelResult {
 	var res ConsultPanelResult
 	env := theme.Of(c)
-	f := panelFrame(c, env, p.Key, p.Title, ToneHeld, func() {
+	f := panelFrame(c, env, p.Key, p.Title, ToneHeld, p.Width, func(w float32) {
 		ui.Row(c.Key("head")).AlignItems(ui.Center).Gap(tokens.CallGapNormal).Children(func() {
-			Text(c, p.Title, tokens.CardTitle).Grow(1).Shrink(1).MinWidth(0).MaxLines(2).Role(ui.RoleHeading)
+			Text(c, p.Title, tokens.CardTitle).Grow(1).Shrink(1).MinWidth(0).MaxLines(2).Role(ui.RoleHeading).Level(2)
 			if p.Duration != "" {
 				t := Text(c, p.Duration, tokens.CallTimerSmall).SingleLine().Shrink(0).Role(ui.RoleTimer)
 				if p.DurationLabel != "" {
@@ -219,8 +251,8 @@ func ConsultPanel(c *ui.Context, p ConsultPanelProps) ConsultPanelResult {
 		}
 		statusLine(c, env, p.Status, tokens.CallState, "status")
 		ui.Column(c.Key("buttons")).AlignSelf(ui.Stretch).Gap(tokens.CallActionGap).Children(func() {
-			done := Button(c, ButtonProps{Key: "complete", Label: p.CompleteLabel, Icon: IconArrowRightLeft, Disabled: p.CompleteDisabled}).AlignSelf(ui.Stretch)
-			back := Button(c, ButtonProps{Key: "return", Label: p.ReturnLabel, Variant: VariantSecondary, Disabled: p.ReturnDisabled}).AlignSelf(ui.Stretch)
+			done := Button(c, ButtonProps{Key: "complete", Label: p.CompleteLabel, Icon: IconArrowRightLeft, Disabled: p.CompleteDisabled, StrongFocus: true}).AlignSelf(ui.Stretch)
+			back := Button(c, ButtonProps{Key: "return", Label: p.ReturnLabel, Variant: VariantSecondary, Disabled: p.ReturnDisabled, StrongFocus: true}).AlignSelf(ui.Stretch)
 			res.Complete = done.Clicked() && !p.CompleteDisabled
 			res.Return = back.Clicked() && !p.ReturnDisabled
 		})

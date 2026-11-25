@@ -27,8 +27,12 @@ func DirectionIcon(d HistoryDirection) *ui.SVG {
 	switch d {
 	case DirIncoming:
 		return IconPhoneIncoming
-	case DirMissed, DirNotAnswered:
+	case DirMissed:
 		return IconPhoneMissed
+	case DirNotAnswered:
+		// A different glyph from a missed call: the call rang and nobody picked up.
+		// Lucide has no handset-down icon; phone-off is the nearest.
+		return IconPhoneOff
 	}
 	return IconPhoneOutgoing
 }
@@ -44,6 +48,10 @@ type rowShell struct {
 	Divider bool
 	// Reveal shows the trailing control all the time (the compact layout has no hover).
 	Reveal bool
+	// List, when set, draws the row as the row of a RowList: the list chooses and
+	// activates it, so there is no select button here; the trailing control is a
+	// tab stop only while the row is the current one.
+	List *RowListRow
 }
 
 // rowLook is the background of a list row.
@@ -58,11 +66,15 @@ func rowLook(env theme.Env, selected, hovered bool) ui.Color {
 }
 
 // run draws the shell: main builds the content of the main button, trailing the
-// trailing control. It reports (selected, activated, trailing visible).
-func (s rowShell) run(c *ui.Context, env theme.Env, minH float32, main, trailing func()) (clicked, activated bool, rect ui.Rect) {
+// trailing control (tab says whether it is a tab stop). It reports (selected,
+// activated, trailing visible).
+func (s rowShell) run(c *ui.Context, env theme.Env, minH float32, main func(), trailing func(tab bool)) (clicked, activated bool, rect ui.Rect) {
 	cc := c
 	if s.Key != nil {
 		cc = c.Key(s.Key)
+	}
+	if s.List != nil {
+		return s.runInList(c, cc, env, minH, main, trailing)
 	}
 	row := ui.Row(cc).AlignSelf(ui.Stretch).MinHeight(minH).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Shrink(0)
 	rect = row.Bounds()
@@ -90,26 +102,56 @@ func (s rowShell) run(c *ui.Context, env theme.Env, minH float32, main, trailing
 		// Tab reaches it with no pointer; opacity shows it on hover, focus or when selected.
 		show := hovered || within || s.Selected || s.Reveal
 		wrap := ui.Row(c.Key("trail")).Shrink(0).Padding(0, tokens.RowPadX/2, 0, 0)
-		if !show {
-			wrap = wrap.Opacity(0)
-		}
-		wrap.Children(trailing)
+		wrap = wrap.Opacity(fadeValue(wrap, env, "reveal", revealTarget(show)))
+		wrap.Children(func() { trailing(true) })
 	})
-	clicked = mainBtn.Clicked()
-	activated = mainBtn.DoubleClicked() || (clicked && c.KeyDown(ui.KeyEnter))
+	// Enter is claimed by the row with a shortcut: MyGo then never turns it into a
+	// click, so activation does not depend on which frame a key and a click land in,
+	// and a held Enter (auto-repeat) activates once. Space still presses (selects).
+	enter := mainBtn.Shortcut(0, ui.KeyEnter)
+	pressed := enter && !c.ShortcutRepeated()
+	clicked = mainBtn.Clicked() || pressed
+	activated = mainBtn.DoubleClicked() || pressed
 	return clicked, activated, rect
+}
+
+// runInList draws the row of a RowList.
+func (s rowShell) runInList(c, cc *ui.Context, env theme.Env, minH float32, main func(), trailing func(tab bool)) (clicked, activated bool, rect ui.Rect) {
+	r := s.List
+	row := ui.Row(cc)
+	row = row.AlignSelf(ui.Stretch).MinHeight(minH).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Shrink(0).
+		Background(fade(row, env, "bg", rowListLook(c, env, r)))
+	if s.Divider {
+		row = Rule(row, env, RuleTop, false)
+	}
+	rect = row.Bounds()
+	row.Children(func() {
+		rowListDecor(c, env, r)
+		ui.Row(c.Key("main")).Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).AlignItems(ui.Center).
+			Gap(tokens.RowGap).Padding(tokens.RowPadY, 0, tokens.RowPadY, tokens.RowPadX).Children(main)
+		show := r.Hovered || r.Current || s.Reveal
+		wrap := ui.Row(c.Key("trail")).Shrink(0).Padding(0, tokens.RowPadX/2, 0, 0)
+		wrap = wrap.Opacity(fadeValue(wrap, env, "reveal", revealTarget(show)))
+		wrap.Children(func() { trailing(r.Current) })
+	})
+	return false, false, rect
 }
 
 // HistoryRowProps describes one history entry (docs/ui-spec.md 4.7).
 type HistoryRowProps struct {
 	Direction HistoryDirection
-	// DirectionLabel is the word that goes with the icon ("Missed", "Outgoing"),
-	// shown under the name in the missed tint and named for assistive technology.
+	// DirectionLabel is the word that goes with the icon ("Missed", "Not
+	// answered"), shown under the name: in the danger colour for a missed call, in
+	// the secondary one for a call not answered (a different word and a different
+	// glyph, so the two are never told by colour alone). It is not shown for an
+	// outgoing or an answered call.
 	DirectionLabel string
-	// Name is the title; Detail the second line already joined by the caller
-	// ("Office . 02:14", the note of a failed call); Time the right-aligned time
-	// in Geist Mono ("14:02", "Yesterday").
-	Name, Detail, Time string
+	// Name is the title; Address the separate secondary line under it (the
+	// "user@host" of the entry, Geist Mono, cut at its end when it does not fit),
+	// empty when it equals the name; Detail the last line already joined by the
+	// caller ("Office . 02:14", the note of a failed call); Time the right-aligned
+	// time in Geist Mono ("14:02", "Yesterday").
+	Name, Address, Detail, Time string
 	// Secure shows the lock before Detail, named SecureLabel ("Encrypted").
 	Secure      bool
 	SecureLabel string
@@ -124,7 +166,9 @@ type HistoryRowProps struct {
 	Reveal        bool
 	// Divider draws the rule above the row.
 	Divider bool
-	Key     any
+	// List draws the row as the row of a RowList (see rowShell.List).
+	List *RowListRow
+	Key  any
 }
 
 // HistoryRowResult is what a history row reports for one frame.
@@ -147,19 +191,23 @@ func HistoryRow(c *ui.Context, p HistoryRowProps) HistoryRowResult {
 		name = p.Name
 	}
 	missed := p.Direction == DirMissed
-	iconCol := env.P.TextMuted
+	showWord := (missed || p.Direction == DirNotAnswered) && p.DirectionLabel != ""
+	iconCol, wordCol := env.P.TextMuted, env.P.TextSecondary
 	if missed {
-		iconCol = env.P.Danger
+		iconCol, wordCol = env.P.Danger, env.P.Danger
 	}
-	sh := rowShell{Selected: p.Selected, AccessName: name, Key: p.Key, Divider: p.Divider, Reveal: p.Reveal}
+	sh := rowShell{Selected: p.Selected, AccessName: name, Key: p.Key, Divider: p.Divider, Reveal: p.Reveal, List: p.List}
 	var back bool
 	res.Select, res.Activate, res.Rect = sh.run(c, env, tokens.RowHeight, func() {
 		ui.Icon(c, DirectionIcon(p.Direction)).FontSize(tokens.RowDirIcon).Shrink(0).TextColor(iconCol).AccessHidden(true)
 		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(tokens.CallGapTight).Children(func() {
 			Text(c, p.Name, tokens.ListRowName).SingleLine().TextColor(env.P.Text)
+			if p.Address != "" {
+				Text(c, p.Address, tokens.ListRowMeta).SingleLine().TextColor(env.P.TextSecondary)
+			}
 			ui.Row(c.Key("detail")).AlignItems(ui.Center).Gap(tokens.CallGapMid).MinWidth(0).Children(func() {
-				if missed && p.DirectionLabel != "" {
-					Text(c, p.DirectionLabel, tokens.CallRowState).SingleLine().Shrink(0).TextColor(env.P.Danger)
+				if showWord {
+					Text(c, p.DirectionLabel, tokens.CallRowState).SingleLine().Shrink(0).TextColor(wordCol)
 				}
 				if p.Secure {
 					ui.Icon(c, IconLock).FontSize(tokens.SecurityIconSize).Shrink(0).TextColor(env.P.TextSecondary).Label(p.SecureLabel)
@@ -170,12 +218,12 @@ func HistoryRow(c *ui.Context, p HistoryRowProps) HistoryRowResult {
 			})
 		})
 		Text(c, p.Time, tokens.HistoryTime).SingleLine().Shrink(0).TextColor(env.P.TextSecondary)
-	}, func() {
+	}, func(tab bool) {
 		if !p.CanCallBack {
 			ui.Box(c.Key("none")).Size(tokens.RowAction, tokens.RowAction).Shrink(0)
 			return
 		}
-		b := Button(c, ButtonProps{Key: "callback", AccessLabel: p.CallBackLabel, Icon: IconPhone, Variant: VariantSuccess, Size: SizeIconSm})
+		b := Button(c, ButtonProps{Key: "callback", AccessLabel: p.CallBackLabel, Icon: IconPhone, Variant: VariantSuccess, Size: SizeIconSm}).TabStop(tab)
 		Tooltip(c, b, TooltipProps{Text: p.CallBackLabel})
 		back = b.Clicked()
 	})
@@ -198,7 +246,9 @@ type ContactRowProps struct {
 	CallLabel string
 	Reveal    bool
 	Divider   bool
-	Key       any
+	// List draws the row as the row of a RowList (see rowShell.List).
+	List *RowListRow
+	Key  any
 }
 
 // ContactRowResult is what a contact row reports for one frame.
@@ -217,10 +267,10 @@ func ContactRow(c *ui.Context, p ContactRowProps) ContactRowResult {
 	if name == "" {
 		name = p.Name
 	}
-	sh := rowShell{Selected: p.Selected, AccessName: name, Key: p.Key, Divider: p.Divider, Reveal: p.Reveal}
+	sh := rowShell{Selected: p.Selected, AccessName: name, Key: p.Key, Divider: p.Divider, Reveal: p.Reveal, List: p.List}
 	var call bool
 	res.Select, res.Activate, res.Rect = sh.run(c, env, tokens.RowHeight, func() {
-		avatarWithPresence(c, env, p.Name, tokens.AvatarMedium, p.Status, rowLook(env, p.Selected, false))
+		Avatar(c, AvatarProps{Key: "av", Name: p.Name, Size: tokens.AvatarMedium, Presence: p.Status, PresenceRing: rowLookIn(env, p.Selected, p.List)})
 		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(tokens.CallGapTight).Children(func() {
 			Text(c, p.Name, tokens.ListRowName).SingleLine().TextColor(env.P.Text)
 			ui.Row(c.Key("detail")).AlignItems(ui.Center).Gap(tokens.CallGapNormal).MinWidth(0).Children(func() {
@@ -232,15 +282,33 @@ func ContactRow(c *ui.Context, p ContactRowProps) ContactRowResult {
 				}
 			})
 		})
-	}, func() {
+	}, func(tab bool) {
 		if !p.CanCall {
 			ui.Box(c.Key("none")).Size(tokens.RowAction, tokens.RowAction).Shrink(0)
 			return
 		}
-		b := Button(c, ButtonProps{Key: "call", AccessLabel: p.CallLabel, Icon: IconPhone, Variant: VariantSuccess, Size: SizeIconSm})
+		b := Button(c, ButtonProps{Key: "call", AccessLabel: p.CallLabel, Icon: IconPhone, Variant: VariantSuccess, Size: SizeIconSm}).TabStop(tab)
 		Tooltip(c, b, TooltipProps{Text: p.CallLabel})
 		call = b.Clicked()
 	})
 	res.Call = call
 	return res
+}
+
+// rowLookIn is the colour a row shows behind its avatar, for the halo of the
+// presence glyph: the selected fill, else the surface.
+func rowLookIn(env theme.Env, selected bool, l *RowListRow) ui.Color {
+	if l != nil {
+		selected = l.Current
+	}
+	return rowLook(env, selected, false)
+}
+
+// revealTarget is the opacity of a trailing control: shown on hover, focus or
+// selection, else 0 (it stays in the tab order).
+func revealTarget(show bool) float32 {
+	if show {
+		return 1
+	}
+	return 0
 }

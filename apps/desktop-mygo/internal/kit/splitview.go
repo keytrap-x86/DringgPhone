@@ -149,7 +149,26 @@ type SplitViewProps struct {
 type SplitViewResult struct {
 	Layout SplitLayout
 	Rect   ui.Rect
+	// Pane is the pane the compact mode builds this frame (PaneList or
+	// PaneDetail; PaneBoth in the medium and wide modes). Swapped is true in the
+	// first frame after the compact mode changed pane (a push or a pop): the pane
+	// that had the focus is no longer built, so the focus is on nothing, and the
+	// application restores it then: Focus() on the row it came from when the list
+	// is back, on the detail's first control when it was pushed.
+	Pane    SplitPane
+	Swapped bool
 }
+
+// SplitPane names what SplitView builds in a frame.
+type SplitPane uint8
+
+const (
+	// PaneBoth: list and detail side by side (medium and wide).
+	PaneBoth SplitPane = iota
+	// PaneList and PaneDetail: the single pane of the compact mode.
+	PaneList
+	PaneDetail
+)
 
 // SplitView lays out [nav][list][detail] by mode and never overflows its
 // width. In the compact mode it shows the list or the detail alone above the
@@ -178,6 +197,13 @@ func SplitView(c *ui.Context, p SplitViewProps) SplitViewResult {
 	if p.Mode != nil {
 		*p.Mode = mode
 	}
+	pane := PaneBoth
+	if mode == ModeCompact {
+		pane = PaneList
+		if p.ShowDetail {
+			pane = PaneDetail
+		}
+	}
 	nav, list, detail := SplitWidths(w, mode)
 	l := SplitLayout{Mode: mode, Width: w, NavWidth: nav, ListWidth: list, DetailWidth: detail, ShowDetail: p.ShowDetail}
 	res.Layout = l
@@ -193,6 +219,10 @@ func SplitView(c *ui.Context, p SplitViewProps) SplitViewResult {
 		root = root.Row()
 	}
 	res.Rect = root.Bounds()
+	res.Pane = pane
+	last := ui.Local(root, "pane", func() SplitPane { return pane })
+	res.Swapped = *last != pane
+	*last = pane
 	root.Children(func() {
 		if mode == ModeCompact {
 			pane := ui.Column(c.Key(p.ShowDetail)).Grow(1).Shrink(1).MinWidth(0).MinHeight(0).Justify(ui.Start).Clip().
@@ -219,11 +249,11 @@ func SplitView(c *ui.Context, p SplitViewProps) SplitViewResult {
 // the side it is on, over MotionSlideDuration; none under reduced motion.
 func slideTransition(env theme.Env, detail bool) ui.ElementTransition {
 	tr := ui.ElementTransition{Duration: tokens.MotionSlideDuration, Ease: ui.CubicBezier(tokens.MotionSlideEase[0], tokens.MotionSlideEase[1], tokens.MotionSlideEase[2], tokens.MotionSlideEase[3])}
-	x := float32(-8)
+	x := -tokens.MotionSlideOffsetPercent
 	if detail {
-		x = 8
+		x = tokens.MotionSlideOffsetPercent
 	}
-	tr.Enter = &ui.Motion{XPercent: x, Opacity: 0.01}
+	tr.Enter = &ui.Motion{XPercent: x, Opacity: tokens.MotionSlideStartOpacity}
 	if env.ReduceMotion {
 		tr.Duration = -1
 	}

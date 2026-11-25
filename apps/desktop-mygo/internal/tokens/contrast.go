@@ -8,7 +8,7 @@ package tokens
 // border, secondary text and scrollbar thumb at full text contrast.
 
 // ContrastPalette returns p with borders, secondary and muted text, the
-// accent border and the scrollbar thumbs at the primary text color. Surfaces,
+// accent border, the call-state borders and the scrollbar thumbs at full strength. Surfaces,
 // accent and status colors keep their value (they already meet contrast).
 func ContrastPalette(p Palette) Palette {
 	p.TextSecondary = p.Text
@@ -19,6 +19,15 @@ func ContrastPalette(p Palette) Palette {
 	p.ScrollbarThumb = p.Text
 	p.ScrollbarThumbHover = p.Text
 	p.ScrollbarThumbActive = p.Text
+	// Call-state outlines (live, held, ringing, ended, failed, the incoming
+	// card's border) are tints in the regular palettes, 1.2:1 to 2:1 against the
+	// surface: in high contrast a card is told by a full-strength outline, in the
+	// colour of its state's text (ended: the primary text).
+	p.CallLiveBorder = p.CallLive
+	p.CallHeldBorder = p.CallHeld
+	p.CallRingingBorder = p.CallRinging
+	p.CallEndedBorder = p.Text
+	p.DangerBorder = p.Danger
 	return p
 }
 

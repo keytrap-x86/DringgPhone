@@ -134,3 +134,53 @@ func TestCallListBuildAllocationBudget(t *testing.T) {
 		t.Errorf("%.0f allocations per build: the hot path regressed", perBuild)
 	}
 }
+
+// TestRingingPulseDoesNotRebuildTheView: the pulse of the incoming card, of
+// the avatar and of the ringing glyph is painted (Painter.AnimationFrame), so a
+// ringing call costs the build count of an idle window, not one per frame.
+func TestRingingPulseDoesNotRebuildTheView(t *testing.T) {
+	count := func(motion bool, body func(c *ui.Context, env theme.Env)) int {
+		builds := 0
+		tt := stretchView(t, kittest.Options{W: 480, H: 800, ReduceMotion: !motion}, func(c *ui.Context, env theme.Env) {
+			builds++
+			body(c, env)
+		})
+		tt.Frame()
+		builds = 0
+		tt.Advance(time.Second) // runs the frames the window asks for: painted ones do not build
+		return builds
+	}
+	card := func(v IncomingVariant) func(c *ui.Context, env theme.Env) {
+		return func(c *ui.Context, env theme.Env) {
+			IncomingCallCard(c, IncomingCallProps{Variant: v, Label: "Appel entrant", Name: "Bob Durand", Address: "+33 4 56 78 90 12",
+				AnswerLabel: "Répondre", DeclineLabel: "Refuser"})
+			CallRow(c, CallRowProps{Name: "Carl", Status: CallStatus{Tone: ToneRinging, Glyph: GlyphRinging, Icon: IconPhoneIncoming, Text: "Appel entrant"}, Width: 400})
+		}
+	}
+	idle := count(false, card(IncomingSurface))
+	for _, v := range []IncomingVariant{IncomingSurface, IncomingBanner, IncomingPopup} {
+		moving := count(true, card(v))
+		t.Logf("variant %d: %d builds in a simulated second with motion, %d without", v, moving, idle)
+		if moving > idle+1 {
+			t.Errorf("variant %d: the pulse rebuilds the view: %d builds a second, idle %d", v, moving, idle)
+		}
+	}
+}
+
+// The measurement above must be able to fail: an element driven by Loop (the old
+// pulse) rebuilds the view on every animation frame under the same measurement.
+func TestPulseMeasurementHasAPositiveControl(t *testing.T) {
+	builds := 0
+	tt := stretchView(t, kittest.Options{W: 200, H: 200}, func(c *ui.Context, env theme.Env) {
+		builds++
+		e := ui.Box(c.Key("loop")).Size(20, 20)
+		e.Opacity(0.5 + 0.5*e.Loop("pulse", time.Second, ui.Linear))
+	})
+	tt.Frame()
+	builds = 0
+	tt.Advance(time.Second)
+	if builds < 20 {
+		t.Errorf("a Loop-driven element built the view %d times in a simulated second: the measurement cannot tell a rebuilding pulse from a painted one", builds)
+	}
+	t.Logf("positive control: %d builds a second for a Loop-driven element", builds)
+}

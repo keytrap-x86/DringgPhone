@@ -62,7 +62,7 @@ func TestCallActionLookTable(t *testing.T) {
 func TestActionButtonKeyboardAndFocusRing(t *testing.T) {
 	pressed := 0
 	tt := stretchView(t, kittest.Options{W: 360, H: 200}, func(c *ui.Context, env theme.Env) {
-		if actionButton(c, ActionProps{Label: "Clavier", Icon: IconGrid3x3, Hint: "Ctrl+Maj+K"}, tokens.CallActionHeight, true, false).Clicked() {
+		if actionButton(c, ActionProps{Label: "Clavier", Icon: IconGrid3x3, Hint: "Ctrl+Maj+K"}, tokens.CallActionHeight, true, false, false).Clicked() {
 			pressed++
 		}
 	})
@@ -71,10 +71,11 @@ func TestActionButtonKeyboardAndFocusRing(t *testing.T) {
 		t.Fatal("Tab does not reach the action")
 	}
 	a, _ := tt.Access("Clavier")
-	// The 3 DIP ring is drawn outside the box, in the accent at 50 %, from the keyboard only.
-	want := tokens.Light.Accent.Alpha(tokens.RingAlpha).Over(tokens.Light.Surface)
-	if got := kittest.Pixel(tt, a.Bounds.X+a.Bounds.W/2, a.Bounds.Y-1.5); !kittest.Near(got, want, 6) {
-		t.Errorf("focus ring %+v, want about %+v", got, want)
+	// The 2 DIP outline is full accent, kept 3 DIPs off the box (like the solid call buttons),
+	// from the keyboard only: its 50 % ring was under 3:1 on the surface.
+	want := tokens.Light.Accent
+	if got := kittest.Pixel(tt, a.Bounds.X+a.Bounds.W/2, a.Bounds.Y-4); !kittest.Near(got, want, 12) {
+		t.Errorf("focus outline %+v, want about %+v", got, want)
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
@@ -83,7 +84,7 @@ func TestActionButtonKeyboardAndFocusRing(t *testing.T) {
 	}
 	// A pointer click shows no ring.
 	tt2 := stretchView(t, kittest.Options{W: 360, H: 200}, func(c *ui.Context, env theme.Env) {
-		actionButton(c, ActionProps{Label: "Clavier", Icon: IconGrid3x3}, tokens.CallActionHeight, true, false)
+		actionButton(c, ActionProps{Label: "Clavier", Icon: IconGrid3x3}, tokens.CallActionHeight, true, false, false)
 	})
 	a2, _ := tt2.Access("Clavier")
 	clickRect(tt2, a2.Bounds)

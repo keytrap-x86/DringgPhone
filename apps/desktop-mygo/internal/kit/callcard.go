@@ -53,14 +53,23 @@ type CallCardProps struct {
 	Held, Ended bool
 	// Notice is the transfer progress line; nil shows none.
 	Notice *CallNotice
-	// Mute, Hold, Keypad and Transfer are the four actions in this order; their
-	// Toggle, On and Disabled/Reason come from the call. HangUp is the full-width
-	// hang up button (its Label and AccessLabel are required); Dismiss is the
-	// button of an ended card.
+	// Actions are the call's actions in display order (present.CallCardPresentation.
+	// Actions, minus HangUp, which is HangUp below): zero to four of them. An
+	// action with neither Label nor Icon is absent. Their Toggle, On and
+	// Disabled/Reason come from the call. The card lays out the ones it is given:
+	// one full-width row up to four wide; below tokens.CallCardCompactWidth one
+	// or two share a row, three or four are a grid of two columns.
+	Actions []ActionProps
+	// Mute, Hold, Keypad and Transfer are the legacy form of Actions (used only
+	// when Actions is empty): the four fixed slots in this order, each absent
+	// when it has neither Label nor Icon. CallCardResult reports them by name.
 	Mute, Hold, Keypad, Transfer ActionProps
-	HangUp, Dismiss              ActionProps
-	// Width is the width the card gets; below tokens.CallCardCompactWidth the
-	// actions are a 2x2 grid. Zero uses the window width.
+	// HangUp is the full-width hang up button (its Label and AccessLabel are
+	// required); Dismiss is the button of an ended card.
+	HangUp, Dismiss ActionProps
+	// Width is the width the card gets (its pane's, never the window's); below
+	// tokens.CallCardCompactWidth the actions are a grid of two columns. Zero uses the
+	// card's own width of the previous frame.
 	Width float32
 	Key   any
 }
@@ -68,6 +77,10 @@ type CallCardProps struct {
 // CallCardResult is what the card reports for one frame: which action was
 // pressed, and the card's rectangle.
 type CallCardResult struct {
+	// ActionPressed is set when action number Action of Actions was pressed.
+	Action        int
+	ActionPressed bool
+	// Mute, Hold, Keypad and Transfer report the legacy slots.
 	Mute, Hold, Keypad, Transfer, HangUp, Dismiss bool
 	// DismissNotice: the dismiss button of the transfer line was pressed.
 	DismissNotice bool
@@ -102,11 +115,6 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 		cc = c.Key(p.Key)
 	}
 	env := theme.Of(cc)
-	w := p.Width
-	if w == 0 {
-		ww, _ := cc.Size()
-		w = ww
-	}
 	name := p.AccessLabel
 	if name == "" {
 		name = p.Name
@@ -119,6 +127,7 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 		t := CallToneColors(env, tint)
 		card = card.Background(t.Soft).Border(tokens.CallTintBorderWidth, t.Border)
 	}
+	w := paneWidth(cc, card, p.Width)
 	res.Rect = card.Bounds()
 	if p.Ended {
 		return endedCard(c, env, card, &p, w, &res)
@@ -130,7 +139,7 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 		if roomy {
 			ns = tokens.CallerNameRoomy
 		}
-		Text(c, p.Name, ns).TextAlign(ui.Center).MaxLines(2).AlignSelf(ui.Stretch).MinWidth(0).Role(ui.RoleHeading)
+		Text(c, p.Name, ns).TextAlign(ui.Center).MaxLines(2).AlignSelf(ui.Stretch).MinWidth(0).Role(ui.RoleHeading).Level(2)
 		if p.Address != "" {
 			Text(c, p.Address, tokens.CallerNumber).TextColor(env.P.TextSecondary).TruncateMiddle().SingleLine().TextAlign(ui.Center).AlignSelf(ui.Stretch).MinWidth(0)
 		}
@@ -150,7 +159,9 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 			}
 		})
 		if n := p.Notice; n != nil {
-			noticeLine(c, env, n, &res)
+			if noticeLine(c, env, n) {
+				res.DismissNotice = true
+			}
 		}
 		actionRows(c, &p, w, &res)
 	})
@@ -169,8 +180,11 @@ func securityLine(c *ui.Context, env theme.Env, k SecurityKind, label string) {
 	})
 }
 
-// noticeLine is the transfer progress line with its dismiss button.
-func noticeLine(c *ui.Context, env theme.Env, n *CallNotice, res *CallCardResult) {
+// noticeLine is the transfer progress line with its dismiss button: the
+// tone's tint and border, the glyph and the text, an alert for a failure, and
+// the dismiss button of a dismissible one. It reports whether that button was
+// pressed. CallRow and the collapsed card draw the same line.
+func noticeLine(c *ui.Context, env theme.Env, n *CallNotice) (dismissed bool) {
 	tone := CallToneColors(env, n.Tone)
 	row := ui.Row(c.Key("notice")).AlignSelf(ui.Stretch).MinHeight(tokens.CallTransferLineHeight).AlignItems(ui.Center).Gap(tokens.CallGapNormal).
 		Padding(tokens.CallGapSmall, tokens.CallGapNormal).Radius(tokens.Radius).Background(tone.Soft).Border(tokens.BorderWidth, tone.Border).TextColor(tone.Text)
@@ -181,34 +195,97 @@ func noticeLine(c *ui.Context, env theme.Env, n *CallNotice, res *CallCardResult
 		line := statusLine(c, env, n.CallStatus, tokens.CallCaption, "line")
 		line.Grow(1)
 		if n.Dismissible {
-			if BarButton(c, BarButtonProps{Key: "dismiss-notice", AccessLabel: n.DismissLabel, Tooltip: n.DismissLabel, Icon: IconX, IconSize: 14, Width: 24, Height: 24}).Clicked() {
-				res.DismissNotice = true
+			if BarButton(c, BarButtonProps{Key: "dismiss-notice", AccessLabel: n.DismissLabel, Tooltip: n.DismissLabel, Icon: IconX, IconSize: tokens.CallNoticeIcon, Width: tokens.CallNoticeButton, Height: tokens.CallNoticeButton}).Clicked() {
+				dismissed = true
 			}
 		}
 	})
+	return dismissed
 }
 
-// actionRows lays out the four actions and the hang up button.
-func actionRows(c *ui.Context, p *CallCardProps, w float32, res *CallCardResult) {
-	h := tokens.CallActionHeight
-	acts := [4]*ActionProps{&p.Mute, &p.Hold, &p.Keypad, &p.Transfer}
-	var hit [4]bool
-	stacked := !CallCardCompact(w)
-	row := func(key string, from, to int) {
-		ui.Row(c.Key(key)).AlignSelf(ui.Stretch).Gap(tokens.CallActionGap).Children(func() {
-			for i := from; i < to; i++ {
-				a := *acts[i]
-				a.Key = i
-				hit[i] = actionButton(c, a, h, true, stacked).Clicked() && !a.Disabled
+// present reports whether an action is drawn: one without a label and an icon is absent.
+func (a ActionProps) present() bool { return a.Label != "" || a.Icon != nil }
+
+// cardActions returns the actions to draw, in order, with the legacy slot of
+// each (-1 for an entry of Actions).
+func cardActions(p *CallCardProps, buf *[4]ActionProps, slot *[4]int8) []ActionProps {
+	if len(p.Actions) > 0 {
+		n := 0
+		for _, a := range p.Actions {
+			if a.present() {
+				n++
 			}
-		})
+		}
+		if n == len(p.Actions) {
+			return p.Actions
+		}
+		out := make([]ActionProps, 0, n)
+		for _, a := range p.Actions {
+			if a.present() {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	n := 0
+	for i, a := range [4]*ActionProps{&p.Mute, &p.Hold, &p.Keypad, &p.Transfer} {
+		if a.present() {
+			buf[n], slot[n] = *a, int8(i)
+			n++
+		}
+	}
+	return buf[:n]
+}
+
+// actionRows lays out the actions and the hang up button.
+func actionRows(c *ui.Context, p *CallCardProps, w float32, res *CallCardResult) {
+	var buf [4]ActionProps
+	var slot [4]int8
+	acts := cardActions(p, &buf, &slot)
+	legacy := len(p.Actions) == 0
+	compact := CallCardCompact(w)
+	// The row split: wide, all in one row; narrow, two per row (one or two actions
+	// are one row, three put the odd one alone, full width, on the second row).
+	perRow := max(len(acts), 1)
+	if compact && len(acts) > 2 {
+		perRow = 2
+	}
+	var reason string
+	reasons := 0
+	for _, a := range acts {
+		if a.Disabled && a.Reason != "" {
+			reason = a.Reason
+			reasons++
+		}
 	}
 	ui.Column(c.Key("actions")).AlignSelf(ui.Stretch).Gap(tokens.CallActionGap).Margin(tokens.CallSectionTop, 0, 0, 0).Children(func() {
-		if CallCardCompact(w) {
-			row("r1", 0, 2)
-			row("r2", 2, 4)
-		} else {
-			row("r1", 0, 4)
+		for from, r := 0, 0; from < len(acts); from, r = from+perRow, r+1 {
+			to := min(from+perRow, len(acts))
+			ui.Row(c.Key(r)).AlignSelf(ui.Stretch).Gap(tokens.CallActionGap).Children(func() {
+				for i := from; i < to; i++ {
+					a := acts[i]
+					a.Key = i
+					if actionButton(c, a, tokens.CallActionHeight, true, true, compact).Clicked() && !a.Disabled {
+						res.Action, res.ActionPressed = i, true
+						if legacy {
+							switch slot[i] {
+							case 0:
+								res.Mute = true
+							case 1:
+								res.Hold = true
+							case 2:
+								res.Keypad = true
+							case 3:
+								res.Transfer = true
+							}
+						}
+					}
+				}
+			})
+		}
+		if compact && reasons == 1 {
+			// The one reason, visible without hover on a narrow card.
+			Text(c, reason, tokens.CallCaption).TextColor(theme.Of(c).P.TextSecondary).MaxLines(2).TextAlign(ui.Center).AlignSelf(ui.Stretch).MinWidth(0)
 		}
 		ui.Row(c.Key("hang")).AlignSelf(ui.Stretch).Children(func() {
 			b := Button(c, ButtonProps{Key: "hangup", Label: p.HangUp.Label, AccessLabel: p.HangUp.AccessLabel, Icon: IconPhoneOff, Variant: VariantDanger, Size: SizeCall, Disabled: p.HangUp.Disabled}).Grow(1)
@@ -220,7 +297,6 @@ func actionRows(c *ui.Context, p *CallCardProps, w float32, res *CallCardResult)
 			}
 		})
 	})
-	res.Mute, res.Hold, res.Keypad, res.Transfer = hit[0], hit[1], hit[2], hit[3]
 }
 
 // endedCard is the collapsed card: state, name and the Dismiss button on one line.
@@ -231,14 +307,16 @@ func endedCard(c *ui.Context, env theme.Env, card ui.Element, p *CallCardProps, 
 			Text(c, p.Name, tokens.CallRowName).SingleLine()
 			statusLine(c, env, p.Status, tokens.CallState, "status")
 			if n := p.Notice; n != nil {
-				Text(c, n.Text, tokens.CallCaption).TextColor(env.P.TextSecondary).SingleLine()
+				if noticeLine(c, env, n) {
+					res.DismissNotice = true
+				}
 			}
 		})
 		if p.Duration != "" {
 			Text(c, p.Duration, tokens.CallTimerSmall).SingleLine().Shrink(0).TextColor(env.P.TextSecondary)
 		}
 		if p.Dismiss.Label != "" {
-			bp := ButtonProps{Key: "dismiss", Label: p.Dismiss.Label, AccessLabel: p.Dismiss.AccessLabel, Icon: IconCircleCheck, Variant: VariantOutline, Size: SizeSm}
+			bp := ButtonProps{Key: "dismiss", Label: p.Dismiss.Label, AccessLabel: p.Dismiss.AccessLabel, Icon: IconCircleCheck, Variant: VariantOutline, Size: SizeSm, StrongFocus: true}
 			if w < tokens.CallCardCompactWidth {
 				// Narrow: the button is its icon, so the state text keeps its room.
 				bp.Label, bp.Size = "", SizeIconSm

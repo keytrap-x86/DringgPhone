@@ -143,8 +143,8 @@ func TestCallCardToggleStatesAreAnnounced(t *testing.T) {
 	if m.Role != ui.RoleToggleButton || !m.Checked {
 		t.Errorf("mute on: role %v checked %v", m.Role, m.Checked)
 	}
-	if hd.Role != ui.RoleToggleButton || hd.Checked {
-		t.Errorf("hold off: role %v checked %v", hd.Role, hd.Checked)
+	if hd.Role != ui.RoleButton {
+		t.Errorf("hold swaps its label, so it is a plain button, got role %v", hd.Role)
 	}
 	tr, _ := tt.Access("Transférer…")
 	if tr.Role != ui.RoleButton {

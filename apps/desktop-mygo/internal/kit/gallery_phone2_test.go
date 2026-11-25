@@ -26,6 +26,7 @@ type gallery2 struct {
 	search   string
 	segSel   int
 	rowOpen  bool
+	rl       RowListState
 	transfer string
 	flags    map[string]bool
 	bounds   map[string]ui.Rect
@@ -49,14 +50,15 @@ func g2Status(tone CallTone, glyph StateGlyph, icon *ui.SVG, text string) CallSt
 }
 
 func g2Actions(held, muted bool) (mute, hold, keypad, transfer, hang ActionProps) {
-	mute = ActionProps{Label: "Couper le micro", Icon: muteIcon(muted), Toggle: true, On: muted, Hint: "Ctrl+Maj+M"}
-	hold = ActionProps{Label: "Mettre en attente", Icon: IconPause, Toggle: true, On: held, OnTone: ToneHeld, Hint: "Ctrl+Maj+H"}
+	mute = ActionProps{Label: "Couper le micro", ShortLabel: "Micro", Icon: muteIcon(muted), Toggle: true, On: muted, Hint: "Ctrl+Maj+M"}
+	// The label swaps, so Hold is not a toggle: the name never contradicts a pressed state.
+	hold = ActionProps{Label: "Mettre en attente", ShortLabel: "Attente", Icon: IconPause, On: held, OnTone: ToneHeld, Hint: "Ctrl+Maj+H"}
 	if held {
-		hold.Label = "Reprendre"
+		hold.Label, hold.ShortLabel = "Reprendre", "Reprendre"
 		hold.Icon = IconPlay
 	}
-	keypad = ActionProps{Label: "Clavier", AccessLabel: "Clavier pour Alice Martin", Icon: IconGrid3x3, Toggle: true, Hint: "Ctrl+Maj+K"}
-	transfer = ActionProps{Label: "Transférer…", Icon: IconArrowRightLeft, Hint: "Ctrl+Maj+T"}
+	keypad = ActionProps{Label: "Clavier", ShortLabel: "Clavier", AccessLabel: "Clavier pour Alice Martin", Icon: IconGrid3x3, Toggle: true, Hint: "Ctrl+Maj+K"}
+	transfer = ActionProps{Label: "Transférer…", ShortLabel: "Transférer", Icon: IconArrowRightLeft, Hint: "Ctrl+Maj+T"}
 	hang = ActionProps{Label: "Raccrocher", AccessLabel: "Raccrocher l'appel avec Alice Martin", Hint: "Ctrl+D"}
 	return
 }
@@ -110,12 +112,12 @@ func (g *gallery2) calls(c *ui.Context, w float32) {
 		{"Alice Martin", g2Status(ToneLive, GlyphStatic, IconPhoneCall, "Connecté"), "02:14", true, RowAction{Label: "Basculer", Icon: IconArrowRightLeft, AccessLabel: "Basculer vers Alice Martin", Disabled: true, Reason: "Appel déjà actif"}, RowAction{Icon: IconPhoneOff, AccessLabel: "Raccrocher Alice Martin", Kind: RowActionDanger}, nil},
 		{longName, g2Status(ToneHeld, GlyphStatic, IconPause, "En attente"), "05:40", false, RowAction{Label: "Basculer", Icon: IconArrowRightLeft, AccessLabel: "Basculer vers " + longName}, RowAction{Icon: IconPhoneOff, AccessLabel: "Raccrocher " + longName, Kind: RowActionDanger}, nil},
 		{"Carl Dupont", g2Status(ToneRinging, GlyphRinging, IconPhoneIncoming, "Appel entrant"), "", false, RowAction{Label: "Répondre", Icon: IconPhone, AccessLabel: "Répondre à Carl Dupont", Kind: RowActionSuccess}, RowAction{Icon: IconPhoneOff, AccessLabel: "Refuser Carl Dupont", Kind: RowActionDanger}, nil},
-		{"+33 6 12 34 56 78", g2Status(ToneDanger, GlyphStatic, IconCircleAlert, "Échec : 486 Occupé"), "00:00", false, RowAction{Icon: IconX, AccessLabel: "Fermer"}, RowAction{}, &CallNotice{CallStatus: CallStatus{Text: "Transfert échoué (486)"}}},
+		{"+33 6 12 34 56 78", g2Status(ToneDanger, GlyphStatic, IconCircleAlert, "Échec : 486 Occupé"), "00:00", false, RowAction{Icon: IconX, AccessLabel: "Fermer"}, RowAction{}, &CallNotice{CallStatus: CallStatus{Tone: ToneDanger, Icon: IconCircleAlert, Text: "Transfert échoué (486)"}, Dismissible: true, DismissLabel: "Fermer le message"}},
 	}
 	ui.Column(c.Key("calls")).AlignSelf(ui.Stretch).Gap(6).MinWidth(0).Children(func() {
 		for i, r := range rows {
 			res := CallRow(c, CallRowProps{Key: i, Name: r.name, AccessLabel: r.name + ", " + r.st.Text, Status: r.st, Duration: r.dur, DurationLabel: "Durée " + r.dur, Selected: r.sel,
-				Primary: r.p1, Secondary: r.p2, Overflow: func(m *MenuBuilder) { m.Item(MenuItemProps{Label: "Transférer…"}) }, OverflowOpen: &g.rowOpen,
+				Actions: []RowAction{r.p1, r.p2}, Overflow: func(m *MenuBuilder) { m.Item(MenuItemProps{Label: "Transférer…"}) }, OverflowOpen: &g.rowOpen,
 				OverflowLabel: "Plus d'actions", Width: w, Notice: r.notice})
 			g.bounds[fmt.Sprint("row", i)] = res.Rect
 		}
@@ -184,6 +186,27 @@ func (g *gallery2) lists(c *ui.Context, env theme.Env, w float32) {
 			HistoryRow(c, HistoryRowProps{Key: 2, Direction: DirOutgoing, Name: "+33 1 23 45 67 89", Detail: "Bureau . Non connecté (486 Occupé)", Time: "Hier", CanCallBack: true, CallBackLabel: "Rappeler", Divider: true})
 		})
 	})
+	g.section(c, env, "RowList (un seul arrêt de tabulation)", func() {
+		hist := []struct {
+			name, label string
+			dir         HistoryDirection
+		}{{"Alice Martin", "", DirIncoming}, {longName, "Manqué", DirMissed}, {"+33 1 23 45 67 89", "Sans réponse", DirNotAnswered}, {"Bob Durand", "", DirOutgoing}}
+		ui.Column(c.Key("rl")).AlignSelf(ui.Stretch).Height(236).Border(tokens.BorderWidth, env.P.Border).Radius(tokens.Radius).Children(func() {
+			RowList(c, RowListProps{State: &g.rl, Count: len(hist), ListLabel: "Historique des appels",
+				Key: func(i int) any { return i }, Label: func(i int) string { return hist[i].name },
+				Row: func(r RowListRow) {
+					h := hist[r.Index]
+					HistoryRow(c, HistoryRowProps{Key: r.Index, Direction: h.dir, DirectionLabel: h.label, Name: h.name, Address: "sip:alice@exemple.fr", Detail: "Bureau . 02:14", Time: "14:02",
+						CanCallBack: true, CallBackLabel: "Rappeler " + h.name, Divider: r.Index > 0, List: &r})
+				}})
+		})
+	})
+	g.section(c, env, "CopyButton", func() {
+		ui.Row(c.Key("copy")).AlignItems(ui.Center).Gap(8).Children(func() {
+			Text(c, "sip:alice.martin@exemple.fr", tokens.CallerNumber).SingleLine().Shrink(1).MinWidth(0)
+			CopyButton(c, CopyButtonProps{Key: "cp", Label: "Copier l'adresse", CopiedLabel: "Adresse copiée"})
+		})
+	})
 	g.section(c, env, "ContactRow", func() {
 		ui.Column(c.Key("contacts")).AlignSelf(ui.Stretch).Children(func() {
 			ContactRow(c, ContactRowProps{Key: 0, Name: "Alice Martin", Address: "602", Status: StatusAvailable, StatusLabel: "Disponible", CanCall: true, CallLabel: "Appeler Alice Martin"})
@@ -233,11 +256,10 @@ func (g *gallery2) detail(c *ui.Context, env theme.Env, w float32) {
 		ConsultPanel(c, ConsultPanelProps{Key: "consult", Title: "Consultation avec Carl Dupont (710)", Subtitle: "Alice Martin en attente", Duration: "02:03", DurationLabel: "Durée 02:03",
 			Status: g2Status(ToneLive, GlyphStatic, IconCircleCheck, "Prêt"), CompleteLabel: "Terminer le transfert", ReturnLabel: "Revenir à Alice Martin",
 			Controls: func() {
-				ui.Row(c.Key("cc")).Gap(8).AlignSelf(ui.Stretch).Children(func() {
-					iconToggle(c, "m", "Couper le micro", "", IconMic, 36, true, false, ToneNone)
-					iconToggle(c, "h", "Mettre en attente", "", IconPause, 36, true, false, ToneHeld)
-					hangupButton(c, "Raccrocher", "", 36)
-				})
+				CallControlRow(c, CallControlRowProps{Key: "cc",
+					Mute:   ActionProps{Label: "Couper le micro", Icon: IconMic, Toggle: true},
+					Hold:   ActionProps{Label: "Mettre en attente", Icon: IconPause, OnTone: ToneHeld},
+					HangUp: ActionProps{Label: "Raccrocher"}})
 			}})
 	})
 }

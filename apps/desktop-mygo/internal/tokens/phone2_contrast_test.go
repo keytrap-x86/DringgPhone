@@ -88,6 +88,10 @@ func TestPhone2Contrast(t *testing.T) {
 			{"danger-solid on surface (hang up glyph, decline)", p.DangerSolid, p.Surface, 3},
 			{"success-solid on surface (answer, call back)", p.SuccessSolid, p.Surface, 3},
 			{"call-live ring on its tint (state glyph)", p.CallLive, p.CallLiveSoft, 3},
+			// The incoming surface's header band (label 16 px, glyph) and the banner's tint.
+			{"call-ringing label on its tint (incoming band)", p.CallRinging, p.CallRingingSoft, 4.5},
+			{"text-secondary account on the ringing band (popup)", p.TextSecondary, p.CallRingingSoft, 4.5},
+			{"call-ringing halo on the ringing tint (banner avatar)", p.CallRinging, p.CallRingingSoft, 3},
 		}
 		for _, c := range pairs {
 			got := contrast(c.fg, c.bg)
@@ -130,5 +134,39 @@ func TestPhone2Metrics(t *testing.T) {
 	}
 	if PulseScale <= 1 || PulseAlpha <= 0 || PulseAlpha > 1 {
 		t.Error("pulse")
+	}
+}
+
+// TestHighContrastCallStateBordersAreFullStrength: in both high-contrast
+// palettes the outlines that tell a card or a row by its state, and the incoming
+// card's border, are at least 3:1 against the surface (they are 1.2:1 to 2:1
+// tints in the regular palettes) and against their own tint.
+func TestHighContrastCallStateBordersAreFullStrength(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		p    *Palette
+	}{{"light-hc", &LightContrast}, {"dark-hc", &DarkContrast}} {
+		p := tc.p
+		for _, b := range []struct {
+			name         string
+			border, tint ui.Color
+		}{
+			{"live", p.CallLiveBorder, p.CallLiveSoft},
+			{"held", p.CallHeldBorder, p.CallHeldSoft},
+			{"ringing (incoming card)", p.CallRingingBorder, p.CallRingingSoft},
+			{"ended", p.CallEndedBorder, p.CallEndedSoft},
+			{"danger", p.DangerBorder, p.DangerSoft},
+		} {
+			if got := contrast(b.border, p.Surface); got < 3 {
+				t.Errorf("%s: %s border on the surface: %.2f:1, want >= 3:1", tc.name, b.name, got)
+			}
+			if got := contrast(b.border, b.tint); got < 3 {
+				t.Errorf("%s: %s border on its tint: %.2f:1, want >= 3:1", tc.name, b.name, got)
+			}
+		}
+	}
+	// The regular palettes keep their tints: only high contrast changes them.
+	if Light.CallLiveBorder == LightContrast.CallLiveBorder {
+		t.Error("the high-contrast live border is the regular tint")
 	}
 }

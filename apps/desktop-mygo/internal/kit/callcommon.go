@@ -85,22 +85,40 @@ func pulsePhase(e ui.Element, env theme.Env) (float32, bool) {
 	return e.Loop("pulse", tokens.MotionPulse, ui.Linear), true
 }
 
+// pulsePainter returns the Draw callback of a painted ring pulse: a stroked
+// circle that grows from `size` to `size*maxScale` while it fades out, once
+// per tokens.MotionPulse. It is painted, not built: AnimationFrameRate asks
+// for repaints at tokens.PulseFrameRate without building the view, so a
+// ringing call costs the idle build count (callbench_test.go measures it).
+// The box it is drawn on is centred on the pulsing circle.
+func pulsePainter(col ui.Color, size, maxScale, startAlpha, width float32) func(p *ui.Painter, r ui.Rect) {
+	return func(p *ui.Painter, r ui.Rect) {
+		p.AnimationFrameRate(tokens.PulseFrameRate)
+		period := int64(tokens.MotionPulse)
+		phase := float32(p.Now().UnixNano()%period) / float32(period)
+		d := size * (1 + (maxScale-1)*phase)
+		cx, cy := r.X+r.W/2, r.Y+r.H/2
+		p.Stroke(ui.Rect{X: cx - d/2, Y: cy - d/2, W: d, H: d}, col.Alpha(startAlpha*(1-phase)), d/2, width)
+	}
+}
+
 // pulseHalo draws the ring pulse around a round parent of the given diameter:
-// a halo that grows to tokens.PulseScale times the size while it fades out; under
-// reduced motion a still tokens.PulseStaticWidth ring of the ringing colour. It
-// must be called inside the parent, which is positioned (a Box). It takes no
-// input and is hidden from assistive technology.
-func pulseHalo(c *ui.Context, env theme.Env, parent ui.Element, size float32) {
+// a halo that grows to tokens.PulseScale times the size while it fades out
+// (painted, see pulsePainter); under reduced motion a still
+// tokens.PulseStaticWidth ring of the ringing colour. It must be called inside
+// the parent, which is positioned (a Box). It takes no input and is hidden
+// from assistive technology.
+func pulseHalo(c *ui.Context, env theme.Env, size float32) {
 	col := env.P.CallRinging
-	if phase, on := pulsePhase(parent, env); on {
-		s := 1 + (tokens.PulseScale-1)*phase
-		ui.Box(c.Key("halo")).Absolute().Left(0).Top(0).Size(size, size).Radius(size/2).
-			Border(tokens.PulseStaticWidth, col.Alpha(tokens.PulseAlpha*(1-phase))).
-			Scale(s, s).IgnoreInput(true).AccessHidden(true)
+	if !env.ReduceMotion {
+		side := size*tokens.PulseScale + 2*tokens.PulseHaloWidth
+		off := (side - size) / 2
+		ui.Box(c.Key("halo")).Absolute().Left(-off).Top(-off).Size(side, side).IgnoreInput(true).AccessHidden(true).
+			Draw(pulsePainter(col, size, tokens.PulseScale, tokens.PulseHaloAlpha, tokens.PulseHaloWidth))
 		return
 	}
-	ui.Box(c.Key("halo")).Absolute().Left(-(tokens.PulseStaticWidth+tokens.PulseStaticGap)).Top(-(tokens.PulseStaticWidth+tokens.PulseStaticGap)).
-		Size(size+2*(tokens.PulseStaticWidth+tokens.PulseStaticGap), size+2*(tokens.PulseStaticWidth+tokens.PulseStaticGap)).Radius(size/2+tokens.PulseStaticWidth+tokens.PulseStaticGap).
+	g := tokens.PulseStaticWidth + tokens.PulseStaticGap
+	ui.Box(c.Key("halo")).Absolute().Left(-g).Top(-g).Size(size+2*g, size+2*g).Radius(size/2+g).
 		Border(tokens.PulseStaticWidth, col).IgnoreInput(true).AccessHidden(true)
 }
 
@@ -110,19 +128,27 @@ func ringingAvatar(c *ui.Context, env theme.Env, name string, size float32) {
 	w := ui.Box(c.Key("ringing-avatar")).Size(size, size).Shrink(0)
 	w.Children(func() {
 		Avatar(c, AvatarProps{Key: "av", Name: name, Size: size})
-		pulseHalo(c, env, w, size)
+		pulseHalo(c, env, size)
 	})
 }
 
 // statusLine draws the state line: glyph, then text in the tone's colour, in
 // the given style. Its accessible role is status; Detail is its description.
 func statusLine(c *ui.Context, env theme.Env, st CallStatus, style tokens.TextStyle, key any) ui.Element {
+	return statusLineN(c, env, st, style, key, 2)
+}
+
+// statusLineN is statusLine with the number of lines the text may take. A
+// failure reads "Échec : 503 Service Unavailable": the text wraps to a second
+// line rather than cut its SIP code with an ellipsis. Detail is also a tooltip,
+// so that a sighted user sees the reason that a screen reader reads.
+func statusLineN(c *ui.Context, env theme.Env, st CallStatus, style tokens.TextStyle, key any, lines int) ui.Element {
 	tone := CallToneColors(env, st.Tone)
 	row := ui.Row(c.Key(key)).AlignItems(ui.Center).Gap(tokens.CallGapMid).Shrink(1).MinWidth(0).Role(ui.RoleStatus).Label(st.Text).TextColor(tone.Text)
 	if st.Detail != "" {
 		row = row.Description(st.Detail)
 	}
-	return row.Children(func() {
+	row = row.Children(func() {
 		switch st.Glyph {
 		case GlyphSpinner:
 			Spinner(c, tokens.StateIconSize)
@@ -131,10 +157,11 @@ func statusLine(c *ui.Context, env theme.Env, st CallStatus, style tokens.TextSt
 				g := ui.Box(c.Key("g")).Size(tokens.StateIconSize, tokens.StateIconSize).Shrink(0).Center()
 				g.Children(func() {
 					ui.Icon(c, st.Icon).FontSize(tokens.StateIconSize).Shrink(0)
-					if phase, on := pulsePhase(g, env); on {
-						s := 1 + (tokens.PulseIconHalo-1)*phase
-						ui.Box(c.Key("h")).Absolute().Left(0).Top(0).Size(tokens.StateIconSize, tokens.StateIconSize).Radius(tokens.StateIconSize/2).
-							Border(tokens.PulseIconHaloBorder, tone.Text.Alpha(tokens.PulseAlpha*(1-phase))).Scale(s, s).IgnoreInput(true).AccessHidden(true)
+					if !env.ReduceMotion {
+						side := tokens.StateIconSize * tokens.PulseIconHalo
+						off := (side - tokens.StateIconSize) / 2
+						ui.Box(c.Key("h")).Absolute().Left(-off).Top(-off).Size(side, side).IgnoreInput(true).AccessHidden(true).
+							Draw(pulsePainter(tone.Text, tokens.StateIconSize, tokens.PulseIconHalo, tokens.PulseAlpha, tokens.PulseIconHaloBorder))
 					}
 				})
 			}
@@ -143,8 +170,12 @@ func statusLine(c *ui.Context, env theme.Env, st CallStatus, style tokens.TextSt
 				ui.Icon(c, st.Icon).FontSize(tokens.StateIconSize).Shrink(0)
 			}
 		}
-		Text(c, st.Text, style).SingleLine().Shrink(1).MinWidth(0)
+		Text(c, st.Text, style).MaxLines(lines).Shrink(1).MinWidth(0)
 	})
+	if st.Detail != "" {
+		Tooltip(c, row, TooltipProps{Text: st.Detail})
+	}
+	return row
 }
 
 // CallActionLook returns the colours of a Mute, Hold, Keypad or Transfer
@@ -183,14 +214,22 @@ func CallActionLook(env theme.Env, s State, on bool, tone CallTone) (bg, fg, bor
 // ActionProps describes one action button of a call card or an incoming card.
 type ActionProps struct {
 	// Label is the visible text; AccessLabel the accessible name ("Keypad for
-	// Alice", defaults to Label). Required: no action is icon-only.
-	Label, AccessLabel string
-	Icon               *ui.SVG
+	// Alice", defaults to Label). An action with neither Label nor Icon is
+	// absent (the card draws no empty button for it). ShortLabel is the visible
+	// text of the compact layout only (a card below tokens.CallCardCompactWidth, where
+	// the actions are a grid of two columns; wider cards show Label): the application supplies it ("Mute", not "Mute the microphone");
+	// the accessible name stays AccessLabel or Label.
+	Label, AccessLabel, ShortLabel string
+	Icon                           *ui.SVG
 	// Hint is the shortcut text in the tooltip and description ("Cmd+Shift+M"),
 	// for the keys the app handles itself.
 	Hint string
 	// Toggle makes the action a toggle button reporting aria-pressed; On is its
-	// state, OnTone the tone it shows when on (ToneNone: accent).
+	// state, OnTone the tone it shows when on (ToneNone: accent). Name a state
+	// ONE way: a toggle keeps a constant Label ("Microphone", pressed or not);
+	// an action whose label swaps ("Mettre en attente", then "Reprendre") sets
+	// On for the look only and leaves Toggle false, so the name never says the
+	// opposite of the pressed state. kit never combines the two.
 	Toggle, On bool
 	OnTone     CallTone
 	// Disabled disables the action; Reason says why in the tooltip and the
@@ -199,6 +238,14 @@ type ActionProps struct {
 	Disabled bool
 	Reason   string
 	Key      any
+}
+
+// name is the accessible name: AccessLabel, else Label.
+func (a ActionProps) name() string {
+	if a.AccessLabel != "" {
+		return a.AccessLabel
+	}
+	return a.Label
 }
 
 // tip is the tooltip text of the action: the reason when disabled, else the
@@ -216,7 +263,7 @@ func (a ActionProps) tip() string {
 // actionButton draws the button of an action; read Clicked() on the result.
 // It is a kit button in every respect (focus ring from the keyboard, press
 // scale, fade) with the colours of CallActionLook.
-func actionButton(c *ui.Context, a ActionProps, height float32, grow, stacked bool) ui.Element {
+func actionButton(c *ui.Context, a ActionProps, height float32, grow, stacked, compact bool) ui.Element {
 	env := theme.Of(c)
 	cc := c
 	if a.Key != nil {
@@ -232,7 +279,7 @@ func actionButton(c *ui.Context, a ActionProps, height float32, grow, stacked bo
 	wrap.Children(func() {
 		btn = ui.ButtonBase(c.Key("btn"))
 		st := stateOf(btn, a.Disabled)
-		bg, fg, border := CallActionLook(env, st, a.On && a.Toggle, a.OnTone)
+		bg, fg, border := CallActionLook(env, st, a.On, a.OnTone)
 		name := a.AccessLabel
 		if name == "" {
 			name = a.Label
@@ -240,7 +287,8 @@ func actionButton(c *ui.Context, a ActionProps, height float32, grow, stacked bo
 		btn = btn.Label(name).Grow(1).MinWidth(tokens.CallActionMinWidth).Padding(0, tokens.CallActionPadX).Gap(tokens.CallActionGap).Radius(tokens.Radius).
 			FocusRing(false).Disabled(a.Disabled).Shrink(1)
 		if stacked {
-			// Icon over label: four of them share a 480 DIP card without breaking words.
+			// Icon over label, one line of 12 DIPs: four of them share a 480 DIP
+			// card and two a 320 one without breaking words.
 			btn = btn.Column().MinHeight(tokens.CallActionHeightStacked).Padding(tokens.CallActionPadStacked).Gap(tokens.CallGapTight).Justify(ui.Center)
 		} else {
 			btn = btn.Height(height)
@@ -259,7 +307,9 @@ func actionButton(c *ui.Context, a ActionProps, height float32, grow, stacked bo
 		} else if a.Hint != "" {
 			btn = btn.Description(a.Hint)
 		}
-		btn = focusRing(btn, st.Focus, ringColor(env))
+		if st.Focus {
+			btn = supportOutline(btn, env, tokens.OutlineOffsetSupport) // full accent, off the box: 3:1 in every palette
+		}
 		if s := pressScale(btn, env, st.Pressed); s != 1 {
 			btn = btn.Scale(s, s)
 		}
@@ -269,10 +319,19 @@ func actionButton(c *ui.Context, a ActionProps, height float32, grow, stacked bo
 			}
 			if a.Label != "" {
 				style := tokens.ButtonText
+				label := a.Label
 				if stacked {
 					style = tokens.CallRowState
+					if compact && a.ShortLabel != "" {
+						label = a.ShortLabel
+					}
 				}
-				Text(c, a.Label, style).MaxLines(2).TextAlign(ui.Center).Shrink(1).MinWidth(0)
+				t := Text(c, label, style).TextAlign(ui.Center).Shrink(1).MinWidth(0)
+				if stacked {
+					t = t.SingleLine()
+				} else {
+					t = t.MaxLines(2)
+				}
 			}
 		})
 	})
@@ -280,4 +339,19 @@ func actionButton(c *ui.Context, a ActionProps, height float32, grow, stacked bo
 		Tooltip(c, wrap, TooltipProps{Text: tip})
 	}
 	return btn
+}
+
+// paneWidth is the width a component lays out for: the one the caller gave
+// (the width of the pane it sits in), else the width its own root had in the
+// previous frame, else the window's in the first frame. A component inside a
+// SplitView pane must never size from the window.
+func paneWidth(c *ui.Context, root ui.Element, given float32) float32 {
+	if given > 0 {
+		return given
+	}
+	if r := root.Bounds(); r.W > 0 {
+		return r.W
+	}
+	w, _ := c.Size()
+	return w
 }

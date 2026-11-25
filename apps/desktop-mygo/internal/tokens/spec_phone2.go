@@ -12,10 +12,18 @@ import "time"
 // PulseScale times it while its alpha falls from PulseAlpha to 0. Under
 // reduced motion the halo is replaced by a still PulseStaticWidth ring.
 const (
-	MotionPulse                 = 1200 * time.Millisecond
-	PulseScale          float32 = 1.4
-	PulseAlpha          float32 = 0.55
-	PulseStaticWidth    float32 = 2
+	MotionPulse              = 1200 * time.Millisecond
+	PulseScale       float32 = 1.4
+	PulseAlpha       float32 = 0.55
+	PulseStaticWidth float32 = 2
+	// PulseFrameRate is the rate of the painted pulse (frames a second): a
+	// painted animation repaints without building the view.
+	PulseFrameRate float32 = 30
+	// PulseHaloAlpha and PulseHaloWidth are the start alpha and the stroke of
+	// the halo of an incoming call's avatar: stronger than the generic pulse,
+	// so that it is clear in the dark theme too.
+	PulseHaloAlpha      float32 = 0.95
+	PulseHaloWidth      float32 = 3
 	PulseIconHalo       float32 = 1.7 // the halo of a state icon, as a multiple of the glyph
 	StateIconSize       float32 = 14
 	StateIconSizeLarge  float32 = 16
@@ -87,6 +95,8 @@ const (
 	CallBarSmallWidth  float32 = 360
 	CallBarAction      float32 = 36
 	CallBarPillHeight  float32 = 18
+	// CallBarContentMax caps the content of the bar on a very wide window.
+	CallBarContentMax float32 = 640
 )
 
 // IncomingCallCard (docs/ui-spec.md 4.2, 6). Surface is the full card, Banner
@@ -113,6 +123,40 @@ const (
 var (
 	IncomingLabel      = TextStyle{Size: 12, LineHeight: 1.3, Weight: WeightSemibold6, Spacing: 0.04}
 	IncomingBannerName = TextStyle{Size: 15, LineHeight: 1.3, Weight: WeightSemibold6}
+	// IncomingSurfaceLabel is the "Incoming call" label of the surface card (16,
+	// the size of a body text, so that it is read first); IncomingPopupLabel the
+	// 14 one of the popup's band; IncomingPopupName the name of the popup, two
+	// lines of which plus the address fit its 148 DIPs.
+	IncomingSurfaceLabel = TextStyle{Size: 16, LineHeight: 1.3, Weight: WeightSemibold6}
+	IncomingPopupLabel   = TextStyle{Size: 14, LineHeight: 1.3, Weight: WeightSemibold6}
+	IncomingPopupName    = TextStyle{Size: 15, LineHeight: 1.25, Weight: WeightSemibold6}
+)
+
+// Incoming card metrics: below IncomingStackWidth the surface's two buttons are
+// stacked, each full width (side by side the longest French label would clip);
+// the band is the ringing-tint header of the surface and the popup;
+// IncomingBannerMinText is the width the banner keeps for its text before it
+// drops the labels of its buttons; IncomingFocusInset the inset of the focus
+// outline of the card itself.
+const (
+	IncomingStackWidth    float32 = 340
+	IncomingBandPadY      float32 = 8
+	IncomingPopupBandPadY float32 = 3
+	IncomingBannerMinText float32 = 150
+	IncomingPopupPadY     float32 = 8
+	IncomingPopupGap      float32 = 8
+	IncomingPopupButtonH  float32 = 40
+	// IncomingButtonPadX is the side padding of a labelled large button (with its icon); IconButtonLg the side of an icon-only one.
+	IncomingButtonPadX float32 = 16
+	// IncomingBandIconSurface and IncomingBandIconPopup are the phone-incoming glyphs of the band.
+	IncomingBandIconSurface float32 = 18
+	IncomingBandIconPopup   float32 = 16
+	IconButtonLg            float32 = 40
+	// CallNoticeButton and CallNoticeIcon are the dismiss button of a notice line and its glyph.
+	CallNoticeButton float32 = 24
+	CallNoticeIcon   float32 = 14
+	// IncomingFocusWidth is the outline of the card while its own focus stop has the focus.
+	IncomingFocusWidth float32 = 3
 )
 
 // DialField and its suggestions (docs/ui-spec.md 4.1, 8.2).
@@ -131,6 +175,9 @@ const (
 	SuggestionMaxRows             = 6 // the default of DialFieldProps.MaxRows (docs/ui-spec.md 4.1)
 	SuggestionPopupOffset float32 = 4
 	PresenceGlyph         float32 = 8
+	// SuggestionMaxRowsLimit is the largest MaxRows; DialBackspaceIcon the glyph of the backspace button.
+	SuggestionMaxRowsLimit         = 8
+	DialBackspaceIcon      float32 = 20
 )
 
 // DialInput is the typed text of a number-like content (Geist Mono 28 with
@@ -160,6 +207,7 @@ const (
 	SearchFieldIconLeft    float32 = 12
 	SearchFieldPadStart    float32 = 36
 	SearchFieldHintReserve float32 = 56 // room kept for the shortcut hint at the end of an empty field
+	SearchFieldClearIcon   float32 = 14
 )
 
 // SplitView (docs/ui-spec.md 3.1): the list pane takes ListPaneFraction of the
@@ -176,12 +224,15 @@ const (
 
 // TransferPanel (docs/ui-spec.md 4.5, 4.6).
 const (
-	TransferPad       float32 = 16
-	TransferGap       float32 = 12
-	TransferResultH   float32 = 48
-	TransferMaxResult         = 8
-	TransferResultGap float32 = 4
-	TransferResultsMH float32 = 4 * TransferResultH // the results list scrolls past four rows
+	TransferPad        float32 = 16
+	TransferGap        float32 = 12
+	TransferResultH    float32 = 48
+	TransferMaxResult          = 8
+	TransferResultGap  float32 = 4
+	TransferResultsMH  float32 = 4 * TransferResultH // the results list scrolls past four rows
+	TransferCloseIcon  float32 = 16
+	TransferCloseSize  float32 = 28
+	TransferResultPadY float32 = 4
 )
 
 // Key caps and the shortcut sheet (docs/ui-spec.md 7.1, 8.2).
@@ -204,6 +255,10 @@ const (
 	RowGap     float32 = 10
 	RowAction  float32 = 32
 	RowDirIcon float32 = 18
+	// RowFocusWidth is the outline of the current row of a list that has the focus.
+	RowFocusWidth float32 = 2
+	// FocusOutlineWidth is the width of the outline drawn by hand around a focused input in high contrast.
+	FocusOutlineWidth float32 = 2
 )
 
 // HistoryTime is the time of a history row: Geist Mono 12 tabular.
@@ -247,7 +302,7 @@ const (
 	CallCardRoomyWidth float32 = 480
 	// IncomingBorderWidth is the 2 DIP border of the incoming card; IncomingSurfaceExtraY
 	// the extra vertical padding of the full surface card.
-	IncomingBorderWidth   float32 = 2
+	IncomingBorderWidth   float32 = 3
 	IncomingSurfaceExtraY float32 = 8
 	// PulseIconHaloBorder is the border of the small halo of a ringing state icon;
 	// PulseStaticGap the gap between the avatar and its still ring.
@@ -297,3 +352,14 @@ const KeyCapEdgeWidth float32 = 2
 // second line for a line of their own (the state text would be squeezed to a
 // word otherwise).
 const CallRowStackedWidth float32 = 320
+
+// Compact pane slide (docs/ui-spec.md 10): the pane comes in from 8 % of its width
+// to the side it is on, from an opacity that is not 0 (a fully transparent element
+// would take no first paint).
+const (
+	MotionSlideOffsetPercent float32 = 8
+	MotionSlideStartOpacity  float32 = 0.01
+)
+
+// CopiedConfirmation is how long a CopyButton shows its confirmation.
+const CopiedConfirmation = 1500 * time.Millisecond

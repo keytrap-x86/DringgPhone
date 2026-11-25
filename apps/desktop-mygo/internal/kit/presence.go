@@ -66,17 +66,3 @@ func PresenceGlyph(c *ui.Context, env theme.Env, s PresenceStatus, size float32,
 		}
 	})
 }
-
-// avatarWithPresence draws an avatar with the glyph at its bottom right corner.
-func avatarWithPresence(c *ui.Context, env theme.Env, name string, size float32, s PresenceStatus, ring ui.Color) {
-	w := ui.Box(c.Key("avwrap")).Size(size, size).Shrink(0)
-	w.Children(func() {
-		Avatar(c, AvatarProps{Key: "av", Name: name, Size: size})
-		if s != StatusNone {
-			g := tokens.PresenceGlyph + 2*tokens.PresenceHaloOffset
-			ui.Box(c.Key("pos")).Absolute().Right(-tokens.PresenceHaloOffset).Bottom(-tokens.PresenceHaloOffset).Size(g, g).Radius(g / 2).Background(ring).Center().Children(func() {
-				PresenceGlyph(c, env, s, tokens.PresenceGlyph, ring)
-			})
-		}
-	})
-}

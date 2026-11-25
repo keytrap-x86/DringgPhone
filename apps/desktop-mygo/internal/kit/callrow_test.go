@@ -35,7 +35,7 @@ func newRowHarness(t testing.TB, p CallRowProps, o kittest.Options) (*rowHarness
 			}
 		}
 		h.res = CallRow(c, pp)
-		for n, on := range map[string]bool{"select": h.res.Select, "primary": h.res.Primary, "secondary": h.res.Secondary} {
+		for n, on := range map[string]bool{"select": h.res.Select, "primary": h.res.Primary, "secondary": h.res.Secondary, "dismissnotice": h.res.DismissNotice} {
 			if on {
 				h.seen[n]++
 			}
@@ -137,8 +137,13 @@ func TestCallRowSelectedAndTints(t *testing.T) {
 		p := frRow()
 		p.Selected = true
 		h, tt := newRowHarness(t, p, kittest.Options{W: 560, H: 300, Dark: dark})
-		if got := kittest.Pixel(tt, h.res.Rect.X+h.res.Rect.W/2, h.res.Rect.Y); !kittest.Near(got, pal.Accent, 40) {
-			t.Errorf("dark=%v selected border %+v, want near the accent %+v", dark, got, pal.Accent)
+		// Selection is the 3 DIP leading bar alone: the border keeps the tone's colour, so a
+		// selected live row is never louder than a ringing one.
+		if got := kittest.Pixel(tt, h.res.Rect.X+h.res.Rect.W/2, h.res.Rect.Y); !kittest.Near(got, pal.CallHeldBorder, 3) {
+			t.Errorf("dark=%v selected border %+v, want the held tone border %+v", dark, got, pal.CallHeldBorder)
+		}
+		if got := kittest.Pixel(tt, h.res.Rect.X+1, h.res.Rect.Y+h.res.Rect.H/2); !kittest.Near(got, pal.Accent, 40) {
+			t.Errorf("dark=%v selected bar %+v, want near the accent %+v", dark, got, pal.Accent)
 		}
 		// The selection is a border and a bar, never a fill (MyGo's Selected would paint the accent over the row).
 		if got := kittest.Pixel(tt, h.res.Rect.X+14, h.res.Rect.Y+h.res.Rect.H-5); !kittest.Near(got, pal.CallHeldSoft, 3) {
@@ -149,10 +154,10 @@ func TestCallRowSelectedAndTints(t *testing.T) {
 			t.Errorf("dark=%v: the selected row is not announced as selected", dark)
 		}
 	}
-	// CallRowLook: hover blends, selection wins the border.
+	// CallRowLook: hover blends, selection leaves the border alone.
 	env := theme.ForPalette(false, false)
 	bg, border := CallRowLook(env, ToneHeld, true, true)
-	if border != tokens.Light.Accent || bg == tokens.Light.CallHeldSoft {
+	if border != tokens.Light.CallHeldBorder || bg == tokens.Light.CallHeldSoft {
 		t.Errorf("look: %+v %+v", bg, border)
 	}
 }

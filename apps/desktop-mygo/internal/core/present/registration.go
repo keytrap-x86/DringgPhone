@@ -8,6 +8,7 @@ import (
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/platform"
+	"dringgphone/desktop/internal/core/textutil"
 )
 
 // Registration pill and the secondary notice under it. Ported from `StatePresentation.swift` (registration part) and
@@ -60,13 +61,7 @@ const MediaLostReason = "no media after network change"
 
 // IsConnectionLost is Rust `CallEndReason::is_connection_lost`.
 func IsConnectionLost(sipStatus int32, reason string) bool {
-	return sipStatus == 408 && rustToLower(strings.TrimSpace(reason)) == MediaLostReason
-}
-
-// rustToLower is str::to_lowercase for what differs from strings.ToLower in a way that can matter: U+0130 lowercases
-// to "i" + U+0307 in Rust (full mapping), to "i" in Go.
-func rustToLower(s string) string {
-	return strings.ToLower(strings.ReplaceAll(s, "\u0130", "i\u0307"))
+	return sipStatus == 408 && textutil.RustToLower(strings.TrimSpace(reason)) == MediaLostReason
 }
 
 // NoticeAction is an action offered by a [RegistrationNotice].

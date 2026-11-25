@@ -1,6 +1,7 @@
-package intents
+package intents_test
 
 import (
+	. "dringgphone/desktop/internal/core/intents"
 	"strconv"
 	"testing"
 
@@ -25,7 +26,7 @@ func presenceEvent(id, account int32, state domain.PresenceState) domain.Event {
 		RemoteURI: "sip:600@pbx.example", SipStatus: 200}
 }
 
-// Rust: contacts_presence.rs::presence_uses_notifications_and_clears_on_disconnect_without_guessing_offline [S]
+// Rust: contacts_presence.rs::presence_uses_notifications_and_clears_on_disconnect_without_guessing_offline
 func TestPresenceUsesNotificationsAndClearsOnDisconnectWithoutGuessingOffline(t *testing.T) {
 	r := presenceReady(t)
 	var m ContactsPresence
@@ -45,7 +46,7 @@ func TestPresenceUsesNotificationsAndClearsOnDisconnectWithoutGuessingOffline(t 
 	assertTrue(t, contains(r.Engine.DBCalls(), "unsubscribePresence:1"), "unsubscribed")
 }
 
-// Rust: contacts_presence.rs::edits_filters_and_account_changes_retire_old_watch_ids [S]
+// Rust: contacts_presence.rs::edits_filters_and_account_changes_retire_old_watch_ids
 func TestEditsFiltersAndAccountChangesRetireOldWatchIds(t *testing.T) {
 	r := presenceReady(t)
 	var m ContactsPresence
@@ -70,7 +71,7 @@ func TestEditsFiltersAndAccountChangesRetireOldWatchIds(t *testing.T) {
 	assertEq(t, len(m.Snapshot()), 0, "late event ignored")
 }
 
-// Rust: contacts_presence.rs::subscriptions_are_bounded_and_failure_does_not_cause_retry_storms [S]
+// Rust: contacts_presence.rs::subscriptions_are_bounded_and_failure_does_not_cause_retry_storms
 func TestSubscriptionsAreBoundedAndFailureDoesNotCauseRetryStorms(t *testing.T) {
 	r := presenceReady(t)
 	var m ContactsPresence

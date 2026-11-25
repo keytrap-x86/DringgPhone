@@ -77,6 +77,8 @@ type Rig struct {
 type RigSeams struct {
 	Rules   Rules
 	Storage AccountStorage
+	// Loc is the language of the store (the zero value is English).
+	Loc i18n.Localizer
 }
 
 // NewUnstartedRig is a store over fakes that is NOT started (engine status Starting). The identity is
@@ -92,6 +94,7 @@ func NewUnstartedRig(seams RigSeams) *Rig {
 		Secrets:  secrets,
 		Prefs:    prefs,
 		Identity: platform.NewAppIdentity(domain.Some("org.dringg.phone.desktop.test")),
+		Loc:      seams.Loc,
 		Rules:    seams.Rules,
 		Storage:  seams.Storage,
 	})

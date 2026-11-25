@@ -2,13 +2,13 @@ package present
 
 import (
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/engine"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/state"
+	"dringgphone/desktop/internal/core/textutil"
 )
 
 // Pure input handling for the dial field and pad. Ported from `DialInput.swift` through Rust
@@ -56,39 +56,9 @@ func AccessibilityLabel(loc i18n.Localizer, digit rune, letters string) string {
 func Destination(text string) string { return strings.TrimSpace(text) }
 
 // SanitisePaste sanitises PASTED text: removes control characters (CR/LF/tab), trims, and strips visual separators
-// from telephone-style numbers ("(555) 123-4567" -> "5551234567"). SIP URIs and anything else are kept as typed.
-func SanitisePaste(s string) string {
-	noControls := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, s)
-	t := strings.TrimSpace(noControls)
-	looksLikeNumber := t != ""
-	anyNumeric := false
-	if looksLikeNumber {
-		for _, r := range t {
-			switch {
-			case '0' <= r && r <= '9', r == '+', r == '*', r == '#', r == '-', r == '(', r == ')', r == '.', r == '\u00A0', r == ' ':
-			default:
-				looksLikeNumber = false
-			}
-			if unicode.IsNumber(r) {
-				anyNumeric = true
-			}
-		}
-	}
-	if !looksLikeNumber || !anyNumeric {
-		return t
-	}
-	return strings.Map(func(r rune) rune {
-		if ('0' <= r && r <= '9') || r == '+' || r == '*' || r == '#' {
-			return r
-		}
-		return -1
-	}, t)
-}
+// from telephone-style numbers ("(555) 123-4567" -> "5551234567"). SIP URIs and anything else are kept as typed. The
+// implementation is shared with package contacts (textutil.SanitisePaste).
+func SanitisePaste(s string) string { return textutil.SanitisePaste(s) }
 
 // SanitiseChange: a text change that inserts several characters at once is a paste (typing adds one at a time).
 func SanitiseChange(old, new string) string {

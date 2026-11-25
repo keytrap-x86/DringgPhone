@@ -1,9 +1,10 @@
-package intents
+package intents_test
 
-// Port of dringg-app-core/src/intents/tests.rs (74 tests). Tests marked [S] depend on a stand-in of standins_test.go.
-// Presentation assertions that Rust makes inside these tests and that are NOT checked here are listed in the report.
+// Port of dringg-app-core/src/intents/tests.rs (74 tests). They run against the real presentation rules and account
+// storage through package wiring, so the presentation assertions Rust makes inside them are checked here too.
 
 import (
+	. "dringgphone/desktop/internal/core/intents"
 	"fmt"
 	"math"
 	"slices"
@@ -16,7 +17,9 @@ import (
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/platform"
+	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/core/state"
+	"dringgphone/desktop/internal/core/wiring"
 )
 
 const acc1 domain.AccountID = 1
@@ -93,7 +96,7 @@ func TestEngineCreationFailureIsVisibleStateAndIntentsDegrade(t *testing.T) {
 	assertTrue(t, r.Store.State().LastError.IsSome(), "answer fills the banner")
 }
 
-// Rust: tests.rs::intents_map_to_engine_calls [S]
+// Rust: tests.rs::intents_map_to_engine_calls
 func TestIntentsMapToEngineCalls(t *testing.T) {
 	r := newRig()
 	assertEq(t, r.Store.State().Engine.Kind, state.EngineRunning, "running")
@@ -194,7 +197,7 @@ func TestShutdownStopsEngineOnceAndStartDoesNotRestart(t *testing.T) {
 	assertEq(t, r.Store.State().Engine.Kind, state.EngineStopped, "no restart after shutdown")
 }
 
-// Rust: tests.rs::successful_retry_after_creation_failure_restores_accounts_once [S]
+// Rust: tests.rs::successful_retry_after_creation_failure_restores_accounts_once
 func TestSuccessfulRetryAfterCreationFailureRestoresAccountsOnce(t *testing.T) {
 	r := newUnstartedRig()
 	account := storedAcc(1, "1001")
@@ -221,14 +224,16 @@ func TestDismissEndedCall(t *testing.T) {
 }
 
 // Rust: tests.rs::tls_status_comes_from_the_engine_and_the_form_follows
-// The AccountForm assertion (is_transport_selectable(TLS) is false) belongs to the presentation package.
 func TestTlsStatusComesFromTheEngineAndTheFormFollows(t *testing.T) {
 	r := newUnstartedRig()
 	r.Engine.SetTLS(domain.TLSUnavailable("no system anchors could be loaded"))
 	r.Store.Start()
 	m := r.Store.Meta()
 	assertEq(t, m.TLSUnavailableReason(r.Store.Localizer()), domain.Some("no system anchors could be loaded"), "reason")
-	assertTrue(t, m.TLS.IsUnavailable(), "the form's input (tls availability) is false")
+	assertTrue(t, m.TLS.IsUnavailable(), "tls unavailable")
+	form := present.NewAccountForm(m.TLS.IsAvailable(), m.TLSUnavailableReason(r.Store.Localizer()))
+	assertTrue(t, !form.IsTransportSelectable(domain.StoredTLS), "the form does not offer TLS")
+	assertTrue(t, present.NewAccountForm(newRig().Store.Meta().TLS.IsAvailable(), domain.None[string]()).IsTransportSelectable(domain.StoredTLS), "the form offers TLS when the engine has anchors")
 	assertEq(t, newRig().Store.Meta().TLSUnavailableReason(r.Store.Localizer()), domain.None[string](), "available engine")
 }
 
@@ -291,9 +296,7 @@ func TestAnswerMarksHandledSkipsCallsThatStoppedRingingAndIsNotReentrant(t *test
 	assertNoErr(t, r.Store.Answer(2), "answer 2")
 	assertStrings(t, r.Engine.Calls(), []string{"answer:1"}, "calls after stopped ringing")
 	// A second concurrent answer for the same call is ignored.
-	r.Store.answeringMu.Lock()
-	r.Store.answering[1] = struct{}{}
-	r.Store.answeringMu.Unlock()
+	r.Store.MarkAnsweringForTest(1)
 	assertNoErr(t, r.Store.Answer(1), "answer 1 again")
 	assertStrings(t, r.Engine.Calls(), []string{"answer:1"}, "calls after re-entry")
 }
@@ -357,7 +360,7 @@ func TestFailedSwitchChangesNothing(t *testing.T) {
 
 // ---- DTMF routing and place_call rules ----
 
-// Rust: tests.rs::dtmf_goes_to_the_focused_connected_call_only [S]
+// Rust: tests.rs::dtmf_goes_to_the_focused_connected_call_only
 func TestDtmfGoesToTheFocusedConnectedCallOnly(t *testing.T) {
 	r := newRig()
 	active(r, 1)
@@ -373,7 +376,7 @@ func TestDtmfGoesToTheFocusedConnectedCallOnly(t *testing.T) {
 	assertErr(t, r.Store.SendDTMF("1a"), "letter")
 }
 
-// Rust: tests.rs::place_call_applies_the_dial_rules [S]
+// Rust: tests.rs::place_call_applies_the_dial_rules
 func TestPlaceCallAppliesTheDialRules(t *testing.T) {
 	r := newRig()
 	none := domain.None[domain.UUID]()
@@ -400,7 +403,7 @@ func TestPlaceCallAppliesTheDialRules(t *testing.T) {
 	assertTrue(t, r.Store.State().LastError.IsNone(), "inline, not the global banner")
 }
 
-// Rust: tests.rs::place_call_uses_the_selected_account_when_dialable_else_the_first_registered [S]
+// Rust: tests.rs::place_call_uses_the_selected_account_when_dialable_else_the_first_registered
 func TestPlaceCallUsesTheSelectedAccountWhenDialableElseTheFirstRegistered(t *testing.T) {
 	r := newRig()
 	_ = r.Store.SaveAccount(storedAcc(1, "1003"), domain.None[string]())
@@ -422,7 +425,7 @@ func TestPlaceCallUsesTheSelectedAccountWhenDialableElseTheFirstRegistered(t *te
 
 // ---- From AccountTests (store level) ----
 
-// Rust: tests.rs::restore_on_launch_reads_core_hands_password_to_engine_and_uses_secret_store_as_truth [S]
+// Rust: tests.rs::restore_on_launch_reads_core_hands_password_to_engine_and_uses_secret_store_as_truth
 func TestRestoreOnLaunchReadsCoreHandsPasswordToEngineAndUsesSecretStoreAsTruth(t *testing.T) {
 	r := newUnstartedRig()
 	ok := storedAcc(1, "1001")
@@ -451,7 +454,7 @@ func TestRestoreOnLaunchReadsCoreHandsPasswordToEngineAndUsesSecretStoreAsTruth(
 	assertTrue(t, !strings.Contains(fmt.Sprintf("%+v", s), "pw-ok"), "no password in the state")
 }
 
-// Rust: tests.rs::restore_password_required_when_hint_says_so_and_unreadable_store_surfaces_error [S]
+// Rust: tests.rs::restore_password_required_when_hint_says_so_and_unreadable_store_surfaces_error
 func TestRestorePasswordRequiredWhenHintSaysSoAndUnreadableStoreSurfacesError(t *testing.T) {
 	r := newUnstartedRig()
 	r.Engine.SeedSaved([]domain.SavedAccount{storedAcc(1, "a").Saved()})
@@ -467,7 +470,7 @@ func TestRestorePasswordRequiredWhenHintSaysSoAndUnreadableStoreSurfacesError(t 
 	assertTrue(t, strings.Contains(r2.Store.State().LastError.Unwrap().Detail, "authorization failed"), "error surfaced")
 }
 
-// Rust: tests.rs::restore_engine_rejection_keeps_account_visible_with_reason [S]
+// Rust: tests.rs::restore_engine_rejection_keeps_account_visible_with_reason
 func TestRestoreEngineRejectionKeepsAccountVisibleWithReason(t *testing.T) {
 	r := newUnstartedRig()
 	r.Engine.SeedSaved([]domain.SavedAccount{storedAcc(1, "1001").Saved()})
@@ -478,7 +481,7 @@ func TestRestoreEngineRejectionKeepsAccountVisibleWithReason(t *testing.T) {
 	assertTrue(t, strings.Contains(p.EngineError.Unwrap(), "bad domain"), "reason")
 }
 
-// Rust: tests.rs::unreadable_database_list_is_reported_not_silent_store [S]
+// Rust: tests.rs::unreadable_database_list_is_reported_not_silent_store
 func TestUnreadableDatabaseListIsReportedNotSilentStore(t *testing.T) {
 	r := newUnstartedRig()
 	r.Engine.FailOp("savedAccounts", engineErr(8, "disk I/O error"))
@@ -488,7 +491,7 @@ func TestUnreadableDatabaseListIsReportedNotSilentStore(t *testing.T) {
 	assertTrue(t, strings.Contains(issues[0].Detail, "disk I/O error"), "issue detail")
 }
 
-// Rust: tests.rs::save_new_account_stores_password_in_secret_store_only_and_settings_in_core [S]
+// Rust: tests.rs::save_new_account_stores_password_in_secret_store_only_and_settings_in_core
 func TestSaveNewAccountStoresPasswordInSecretStoreOnlyAndSettingsInCore(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "1003")
@@ -510,7 +513,7 @@ func TestSaveNewAccountStoresPasswordInSecretStoreOnlyAndSettingsInCore(t *testi
 	assertEq(t, platform.GetBool(r.Prefs, r.Store.Identity().PrefKey("hasPassword."+s.ID.String())), domain.Some(true), "hint")
 }
 
-// Rust: tests.rs::core_validation_error_is_returned_inline_and_nothing_persisted [S]
+// Rust: tests.rs::core_validation_error_is_returned_inline_and_nothing_persisted
 func TestCoreValidationErrorIsReturnedInlineAndNothingPersisted(t *testing.T) {
 	r := newRig()
 	r.Engine.FailOp("addAccount", engineErr(1, "SDES keys over non-TLS signalling refused"))
@@ -524,7 +527,7 @@ func TestCoreValidationErrorIsReturnedInlineAndNothingPersisted(t *testing.T) {
 	assertEq(t, len(r.Engine.Saved()), 0, "nothing persisted")
 }
 
-// Rust: tests.rs::database_write_failure_is_reported [S]
+// Rust: tests.rs::database_write_failure_is_reported
 func TestDatabaseWriteFailureIsReported(t *testing.T) {
 	r := newRig()
 	r.Engine.FailOp("saveAccount", engineErr(8, "disk I/O error"))
@@ -533,7 +536,7 @@ func TestDatabaseWriteFailureIsReported(t *testing.T) {
 	assertTrue(t, strings.Contains(e.Detail, "disk I/O error"), "detail")
 }
 
-// Rust: tests.rs::secret_store_write_failure_rolls_back_engine_account [S]
+// Rust: tests.rs::secret_store_write_failure_rolls_back_engine_account
 func TestSecretStoreWriteFailureRollsBackEngineAccount(t *testing.T) {
 	r := newRig()
 	r.Secrets.SetFailingOp("write", "interaction not allowed")
@@ -544,7 +547,7 @@ func TestSecretStoreWriteFailureRollsBackEngineAccount(t *testing.T) {
 	assertEq(t, len(r.Engine.Saved()), 0, "nothing persisted")
 }
 
-// Rust: tests.rs::edit_keeps_saved_password_when_blank_replaces_engine_account_and_keeps_order [S]
+// Rust: tests.rs::edit_keeps_saved_password_when_blank_replaces_engine_account_and_keeps_order
 func TestEditKeepsSavedPasswordWhenBlankReplacesEngineAccountAndKeepsOrder(t *testing.T) {
 	r := newRig()
 	first := storedAcc(1, "first")
@@ -577,7 +580,7 @@ func TestEditKeepsSavedPasswordWhenBlankReplacesEngineAccountAndKeepsOrder(t *te
 	assertEq(t, got, domain.Some("pw2"), "new password")
 }
 
-// Rust: tests.rs::failed_edit_restores_previous_engine_account [S]
+// Rust: tests.rs::failed_edit_restores_previous_engine_account
 func TestFailedEditRestoresPreviousEngineAccount(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
@@ -597,7 +600,7 @@ func TestFailedEditRestoresPreviousEngineAccount(t *testing.T) {
 	assertEq(t, r.Engine.Saved()[0].DisplayName, domain.None[string](), "the database still has the old settings")
 }
 
-// Rust: tests.rs::edit_with_missing_saved_password_asks_again [S]
+// Rust: tests.rs::edit_with_missing_saved_password_asks_again
 func TestEditWithMissingSavedPasswordAsksAgain(t *testing.T) {
 	r := newUnstartedRig()
 	s := storedAcc(1, "u")
@@ -613,7 +616,7 @@ func TestEditWithMissingSavedPasswordAsksAgain(t *testing.T) {
 	assertTrue(t, !p.PasswordRequired && p.EngineID.IsSome(), "restored")
 }
 
-// Rust: tests.rs::enable_disable_registers_and_persists [S]
+// Rust: tests.rs::enable_disable_registers_and_persists
 func TestEnableDisableRegistersAndPersists(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
@@ -627,7 +630,7 @@ func TestEnableDisableRegistersAndPersists(t *testing.T) {
 	assertErr(t, r.Store.SetAccountEnabled(true, uuid(99)), "unknown account")
 }
 
-// Rust: tests.rs::delete_removes_engine_account_secret_and_settings [S]
+// Rust: tests.rs::delete_removes_engine_account_secret_and_settings
 func TestDeleteRemovesEngineAccountSecretAndSettings(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
@@ -641,7 +644,7 @@ func TestDeleteRemovesEngineAccountSecretAndSettings(t *testing.T) {
 	assertNoErr(t, r.Store.DeleteAccount(s.ID), "deleting an unknown account is a no-op")
 }
 
-// Rust: tests.rs::delete_aborts_when_secret_delete_fails [S]
+// Rust: tests.rs::delete_aborts_when_secret_delete_fails
 func TestDeleteAbortsWhenSecretDeleteFails(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
@@ -653,7 +656,7 @@ func TestDeleteAbortsWhenSecretDeleteFails(t *testing.T) {
 	assertEq(t, len(r.Engine.Saved()), 1, "settings kept")
 }
 
-// Rust: tests.rs::dialable_profiles_need_registration [S]
+// Rust: tests.rs::dialable_profiles_need_registration
 func TestDialableProfilesNeedRegistration(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
@@ -664,7 +667,7 @@ func TestDialableProfilesNeedRegistration(t *testing.T) {
 	assertTrue(t, len(d) == 1 && d[0].ID() == s.ID, "registered")
 }
 
-// Rust: tests.rs::without_database_the_list_is_session_only [S]
+// Rust: tests.rs::without_database_the_list_is_session_only
 func TestWithoutDatabaseTheListIsSessionOnly(t *testing.T) {
 	r := newUnstartedRig()
 	r.Engine.SetPersistence(domain.PersistenceDisabled())
@@ -684,7 +687,7 @@ func dialRig() (*Rig, *DialPadModel) {
 	return r, NewDialPadModel(r.Store)
 }
 
-// Rust: tests.rs::digits_are_appended_and_call_passes_trimmed_destination [S]
+// Rust: tests.rs::digits_are_appended_and_call_passes_trimmed_destination
 func TestDigitsAreAppendedAndCallPassesTrimmedDestination(t *testing.T) {
 	r, m := dialRig()
 	for _, k := range " 600" {
@@ -698,7 +701,7 @@ func TestDigitsAreAppendedAndCallPassesTrimmedDestination(t *testing.T) {
 	assertTrue(t, m.Error().IsNone(), "no error")
 }
 
-// Rust: tests.rs::core_error_shown_inline_and_input_kept [S]
+// Rust: tests.rs::core_error_shown_inline_and_input_kept
 func TestCoreErrorShownInlineAndInputKept(t *testing.T) {
 	r, m := dialRig()
 	m.Text = "bad dest"
@@ -711,7 +714,7 @@ func TestCoreErrorShownInlineAndInputKept(t *testing.T) {
 	assertTrue(t, m.Error().IsNone(), "editing clears the error")
 }
 
-// Rust: tests.rs::pad_sends_dtmf_during_active_call_instead_of_editing_field [S]
+// Rust: tests.rs::pad_sends_dtmf_during_active_call_instead_of_editing_field
 func TestPadSendsDtmfDuringActiveCallInsteadOfEditingField(t *testing.T) {
 	r, m := dialRig()
 	active(r, 10)
@@ -724,7 +727,7 @@ func TestPadSendsDtmfDuringActiveCallInsteadOfEditingField(t *testing.T) {
 	assertEq(t, m.Text, "", "+ is not a DTMF character and is not typed during a call")
 }
 
-// Rust: tests.rs::pad_can_dial_second_call_when_mode_is_dial_and_tones_go_to_focused_call_only [S]
+// Rust: tests.rs::pad_can_dial_second_call_when_mode_is_dial_and_tones_go_to_focused_call_only
 func TestPadCanDialSecondCallWhenModeIsDialAndTonesGoToFocusedCallOnly(t *testing.T) {
 	r, m := dialRig()
 	active(r, 10)
@@ -742,7 +745,7 @@ func TestPadCanDialSecondCallWhenModeIsDialAndTonesGoToFocusedCallOnly(t *testin
 	assertEq(t, m.DisabledReason(r.Store.State()), domain.None[string](), "dial pad stays usable during a call")
 }
 
-// Rust: tests.rs::call_disabled_at_four_calls_with_reason [S]
+// Rust: tests.rs::call_disabled_at_four_calls_with_reason
 func TestCallDisabledAtFourCallsWithReason(t *testing.T) {
 	r, m := dialRig()
 	for i := int32(0); i < 4; i++ {
@@ -754,7 +757,7 @@ func TestCallDisabledAtFourCallsWithReason(t *testing.T) {
 	assertEq(t, m.DisabledReason(r.Store.State()), domain.None[string](), "enabled again")
 }
 
-// Rust: tests.rs::pad_edits_field_when_no_call_and_backspace [S]
+// Rust: tests.rs::pad_edits_field_when_no_call_and_backspace
 func TestPadEditsFieldWhenNoCallAndBackspace(t *testing.T) {
 	r, m := dialRig()
 	m.Press(r.Store, '1')
@@ -768,7 +771,7 @@ func TestPadEditsFieldWhenNoCallAndBackspace(t *testing.T) {
 	assertEq(t, m.Text, "", "empty")
 }
 
-// Rust: tests.rs::long_press_zero_yields_plus_and_suppresses_digit [S]
+// Rust: tests.rs::long_press_zero_yields_plus_and_suppresses_digit
 func TestLongPressZeroYieldsPlusAndSuppressesDigit(t *testing.T) {
 	r, m := dialRig()
 	m.LongPressZero(r.Store)
@@ -782,7 +785,7 @@ func TestLongPressZeroYieldsPlusAndSuppressesDigit(t *testing.T) {
 	assertEq(t, m.Text, "+0+0", "suppression cleared")
 }
 
-// Rust: tests.rs::account_selector_only_with_several_registered_accounts [S]
+// Rust: tests.rs::account_selector_only_with_several_registered_accounts
 func TestAccountSelectorOnlyWithSeveralRegisteredAccounts(t *testing.T) {
 	r, m := dialRig()
 	assertTrue(t, !m.ShowsAccountSelector(r.Store.State()), "one account")
@@ -800,7 +803,7 @@ func TestAccountSelectorOnlyWithSeveralRegisteredAccounts(t *testing.T) {
 	assertTrue(t, contains(r.Engine.Calls(), "makeCall:2:600"), "second account used")
 }
 
-// Rust: tests.rs::call_disabled_without_registered_account_and_call_is_a_no_op [S]
+// Rust: tests.rs::call_disabled_without_registered_account_and_call_is_a_no_op
 func TestCallDisabledWithoutRegisteredAccountAndCallIsANoOp(t *testing.T) {
 	r := newRig()
 	m := NewDialPadModel(r.Store)
@@ -825,7 +828,7 @@ func trEv(st domain.TransferState, status int32, reason string) domain.Event {
 	return domain.CallTransferEvent{Account: acc1, Call: 10, State: st, SipStatus: status, Reason: reason}
 }
 
-// Rust: tests.rs::sheet_validation_and_submit_maps_to_engine_call [S]
+// Rust: tests.rs::sheet_validation_and_submit_maps_to_engine_call
 func TestSheetValidationAndSubmitMapsToEngineCall(t *testing.T) {
 	r := transferRig()
 	m := NewTransferSheetModel(r.Store, 10, "600")
@@ -838,7 +841,7 @@ func TestSheetValidationAndSubmitMapsToEngineCall(t *testing.T) {
 	assertTrue(t, m.Error().IsNone(), "no error")
 }
 
-// Rust: tests.rs::transfer_core_error_is_shown_inline_and_sheet_stays_open [S]
+// Rust: tests.rs::transfer_core_error_is_shown_inline_and_sheet_stays_open
 func TestTransferCoreErrorIsShownInlineAndSheetStaysOpen(t *testing.T) {
 	r := transferRig()
 	m := NewTransferSheetModel(r.Store, 10, "600")
@@ -852,7 +855,7 @@ func TestTransferCoreErrorIsShownInlineAndSheetStaysOpen(t *testing.T) {
 	assertTrue(t, m.Error().IsNone(), "editing clears the error")
 }
 
-// Rust: tests.rs::transfer_paste_is_sanitised_like_the_dial_field [S]
+// Rust: tests.rs::transfer_paste_is_sanitised_like_the_dial_field
 func TestTransferPasteIsSanitisedLikeTheDialField(t *testing.T) {
 	r := newRig()
 	m := NewTransferSheetModel(r.Store, 10, "6‮00")
@@ -861,7 +864,7 @@ func TestTransferPasteIsSanitisedLikeTheDialField(t *testing.T) {
 	assertEq(t, m.RemoteName, "600", "the name shown is sanitised")
 }
 
-// Rust: tests.rs::transfer_disabled_while_one_runs_or_call_ended_and_retry_after_failure [S]
+// Rust: tests.rs::transfer_disabled_while_one_runs_or_call_ended_and_retry_after_failure
 func TestTransferDisabledWhileOneRunsOrCallEndedAndRetryAfterFailure(t *testing.T) {
 	r := transferRig()
 	m := NewTransferSheetModel(r.Store, 10, "600")
@@ -878,8 +881,6 @@ func TestTransferDisabledWhileOneRunsOrCallEndedAndRetryAfterFailure(t *testing.
 }
 
 // Rust: tests.rs::transfer_failure_message_can_be_dismissed_and_call_stays_active
-// The CallCardPresentation texts (failed: "Transfer failed (400 Bad Request)"; dismissed: no transfer line) belong to
-// the presentation package; the state they are made from is asserted here.
 func TestTransferFailureMessageCanBeDismissedAndCallStaysActive(t *testing.T) {
 	r := transferRig()
 	r.Send(trEv(domain.TransferFailed, 400, "Bad Request"))
@@ -887,13 +888,16 @@ func TestTransferFailureMessageCanBeDismissedAndCallStaysActive(t *testing.T) {
 	tp := c.Transfer.Unwrap()
 	assertTrue(t, tp.Phase == domain.PhaseFailed && tp.SipStatus == 400 && tp.Reason == "Bad Request" && !tp.MessageDismissed, "failed progress")
 	assertEq(t, c.State, domain.CallActive, "active")
+	loc := r.Store.Localizer()
+	assertEq(t, present.MakeCallCardPresentation(loc, c, domain.None[string]()).Transfer.Unwrap().Text, "Transfer failed (400 Bad Request)", "card text")
 	r.Store.DismissTransferMessage(10)
 	c = r.Store.State().Calls[10]
 	assertTrue(t, c.Transfer.Unwrap().MessageDismissed, "dismissed")
+	assertTrue(t, present.MakeCallCardPresentation(loc, c, domain.None[string]()).Transfer.IsNone(), "no transfer line after dismiss")
 	assertEq(t, c.State, domain.CallActive, "still active")
 }
 
-// Rust: tests.rs::attended_transfer_requires_distinct_active_same_account_calls_and_no_pending_transfer [S]
+// Rust: tests.rs::attended_transfer_requires_distinct_active_same_account_calls_and_no_pending_transfer
 func TestAttendedTransferRequiresDistinctActiveSameAccountCallsAndNoPendingTransfer(t *testing.T) {
 	r := transferRig()
 	assertErr(t, r.Store.TransferAttended(10, 10), "same call")
@@ -918,7 +922,7 @@ func TestAttendedTransferRequiresDistinctActiveSameAccountCallsAndNoPendingTrans
 	assertErr(t, r.Store.TransferAttended(10, 12), "other account")
 }
 
-// Rust: tests.rs::explicit_dtmf_target_cannot_send_to_another_or_held_call [S]
+// Rust: tests.rs::explicit_dtmf_target_cannot_send_to_another_or_held_call
 func TestExplicitDtmfTargetCannotSendToAnotherOrHeldCall(t *testing.T) {
 	r := transferRig()
 	active(r, 10)
@@ -1023,7 +1027,7 @@ func TestHistoryReadErrorIsSurfaced(t *testing.T) {
 	assertTrue(t, m.Error().IsNone(), "dismissed")
 }
 
-// Rust: tests.rs::no_persistence_means_an_explanation_not_an_error [S]
+// Rust: tests.rs::no_persistence_means_an_explanation_not_an_error
 func TestNoPersistenceMeansAnExplanationNotAnError(t *testing.T) {
 	r := newUnstartedRig()
 	r.Engine.SetPersistence(domain.PersistenceUnavailable("/x/dringg.sqlite", "file is not a database"))
@@ -1057,7 +1061,7 @@ func TestHistoryDeleteAndClearMapToEngineCallsAndReload(t *testing.T) {
 	assertTrue(t, len(m.Entries()) == 0 && m.Total() == 0, "empty")
 }
 
-// Rust: tests.rs::call_back_account_resolution_table [S]
+// Rust: tests.rs::call_back_account_resolution_table
 func TestCallBackAccountResolutionTable(t *testing.T) {
 	loc := newRig().Store.Localizer()
 	w := state.AccountProfileWithEngine(storedAcc(1, "w"), 1)
@@ -1065,7 +1069,7 @@ func TestCallBackAccountResolutionTable(t *testing.T) {
 	home.DisplayName = domain.Some("Home")
 	h := state.AccountProfileWithEngine(home, 2)
 	resolve := func(u domain.Option[domain.UUID], profiles, dialable []state.AccountProfile) domain.Option[domain.UUID] {
-		p, err := AccountForCallBack(loc, testRules{}, u, profiles, dialable)
+		p, err := AccountForCallBack(loc, wiring.Rules{}, u, profiles, dialable)
 		if err != nil {
 			return domain.None[domain.UUID]()
 		}
@@ -1077,7 +1081,7 @@ func TestCallBackAccountResolutionTable(t *testing.T) {
 	assertEq(t, resolve(domain.Some(uuid(99)), both, []state.AccountProfile{w, h}), domain.Some(uuid(1)), "deleted account: default")
 	assertEq(t, resolve(domain.Some(uuid(99)), both, []state.AccountProfile{h}), domain.Some(uuid(2)), "default = first registered")
 	assertEq(t, resolve(domain.Some(uuid(2)), both, []state.AccountProfile{w}), domain.None[domain.UUID](), "the entry's account exists but is not registered: no silent switch")
-	_, err := AccountForCallBack(loc, testRules{}, domain.Some(uuid(2)), both, []state.AccountProfile{w})
+	_, err := AccountForCallBack(loc, wiring.Rules{}, domain.Some(uuid(2)), both, []state.AccountProfile{w})
 	e := assertErr(t, err, "not registered")
 	assertTrue(t, strings.Contains(e.Detail, "not registered") && strings.Contains(e.Detail, "Home"), "detail "+e.Detail)
 	assertEq(t, resolve(domain.None[domain.UUID](), []state.AccountProfile{w}, nil), domain.None[domain.UUID](), "no dialable account")
@@ -1090,7 +1094,7 @@ func withEntry(uri string, acc domain.Option[domain.UUID]) domain.HistoryEntry {
 	return e
 }
 
-// Rust: tests.rs::call_back_uses_the_entrys_account_or_the_default [S]
+// Rust: tests.rs::call_back_uses_the_entrys_account_or_the_default
 func TestCallBackUsesTheEntrysAccountOrTheDefault(t *testing.T) {
 	r, m := historyRig(0)
 	_ = r.Store.SaveAccount(storedAcc(1, "work"), domain.None[string]())
@@ -1107,7 +1111,7 @@ func TestCallBackUsesTheEntrysAccountOrTheDefault(t *testing.T) {
 	assertTrue(t, m.Error().IsNone(), "no error")
 }
 
-// Rust: tests.rs::call_back_errors_are_shown_not_thrown [S]
+// Rust: tests.rs::call_back_errors_are_shown_not_thrown
 func TestCallBackErrorsAreShownNotThrown(t *testing.T) {
 	r, m := historyRig(0)
 	_ = r.Store.SaveAccount(storedAcc(1, "work"), domain.None[string]())
@@ -1125,7 +1129,7 @@ func TestCallBackErrorsAreShownNotThrown(t *testing.T) {
 	assertEq(t, m.Error().Unwrap().Detail, "Enter a number or address.", "empty destination")
 }
 
-// Rust: tests.rs::call_back_disabled_at_the_call_limit_like_the_dial_view [S]
+// Rust: tests.rs::call_back_disabled_at_the_call_limit_like_the_dial_view
 func TestCallBackDisabledAtTheCallLimitLikeTheDialView(t *testing.T) {
 	r, m := historyRig(0)
 	_ = r.Store.SaveAccount(storedAcc(1, "work"), domain.None[string]())
@@ -1162,9 +1166,9 @@ func devices() []domain.AudioDevice {
 func audioRig(devs []domain.AudioDevice, pref AudioPreference) (*Rig, *AudioDeviceModel) {
 	r := newUnstartedRig()
 	r.Engine.SetDevices(devs)
-	testAudio{}.SavePreference(pref, r.Prefs, r.Store.Identity())
+	wiring.Audio{}.SavePreference(pref, r.Prefs, r.Store.Identity())
 	r.Store.Start()
-	m := NewAudioDeviceModel(r.Store, testAudio{})
+	m := NewAudioDeviceModel(r.Store, wiring.Audio{})
 	m.EngineStarted(r.Store)
 	return r, m
 }
@@ -1173,7 +1177,7 @@ func headsetKey() domain.Option[AudioDeviceKey] {
 	return domain.Some(AudioDeviceKey{Name: "USB Headset", Driver: "WASAPI"})
 }
 
-// Rust: tests.rs::launch_applies_saved_preference [S]
+// Rust: tests.rs::launch_applies_saved_preference
 func TestLaunchAppliesSavedPreference(t *testing.T) {
 	r, m := audioRig(devices(), AudioPreference{Input: headsetKey(), Output: headsetKey()})
 	assertEq(t, m.Capture(), domain.DeviceSelection(2), "capture")
@@ -1183,9 +1187,7 @@ func TestLaunchAppliesSavedPreference(t *testing.T) {
 	assertEq(t, len(m.Notices()), 0, "no notices")
 }
 
-// Rust: tests.rs::saved_device_absent_uses_default_keeps_preference_and_comes_back [S]
-// Presentation assertion not checked here (stand-in only): the input picker's last entry is titled
-// "USB Headset (not connected)".
+// Rust: tests.rs::saved_device_absent_uses_default_keeps_preference_and_comes_back
 func TestSavedDeviceAbsentUsesDefaultKeepsPreferenceAndComesBack(t *testing.T) {
 	two := slices.Clone(devices()[:2])
 	r, m := audioRig(two, AudioPreference{Input: headsetKey()})
@@ -1193,7 +1195,7 @@ func TestSavedDeviceAbsentUsesDefaultKeepsPreferenceAndComesBack(t *testing.T) {
 	assertEq(t, m.Capture(), domain.SystemDefaultSelection(), "default in use")
 	assertEq(t, m.Preference().Input, headsetKey(), "preference kept")
 	choices := m.InputChoices()
-	assertEq(t, choices[len(choices)-1].Title, "USB Headset (not connected)", "stand-in title")
+	assertEq(t, choices[len(choices)-1].Title, "USB Headset (not connected)", "the saved device is listed as not connected")
 	// re-plugged (hardware change -> refresh)
 	r.Engine.SetDevicesAfterRefresh(devices())
 	m.HardwareChanged(r.Store)
@@ -1202,7 +1204,7 @@ func TestSavedDeviceAbsentUsesDefaultKeepsPreferenceAndComesBack(t *testing.T) {
 	assertTrue(t, contains(r.Engine.DBCalls(), "refreshAudioDevices"), "refreshed")
 }
 
-// Rust: tests.rs::unplug_selected_device_falls_back_and_preference_is_reapplied_after_refresh [S]
+// Rust: tests.rs::unplug_selected_device_falls_back_and_preference_is_reapplied_after_refresh
 func TestUnplugSelectedDeviceFallsBackAndPreferenceIsReappliedAfterRefresh(t *testing.T) {
 	r, m := audioRig(devices(), AudioPreference{Input: headsetKey()})
 	assertEq(t, m.Capture(), domain.DeviceSelection(2), "on the headset")
@@ -1218,7 +1220,7 @@ func TestUnplugSelectedDeviceFallsBackAndPreferenceIsReappliedAfterRefresh(t *te
 	assertEq(t, m.Capture(), domain.DeviceSelection(1), "re-selected at the new index")
 }
 
-// Rust: tests.rs::core_event_reloads_list_and_shutdown_stops_following [S]
+// Rust: tests.rs::core_event_reloads_list_and_shutdown_stops_following
 func TestCoreEventReloadsListAndShutdownStopsFollowing(t *testing.T) {
 	r, m := audioRig(slices.Clone(devices()[:2]), AudioPreference{})
 	assertEq(t, len(m.Devices()), 2, "devices")
@@ -1237,7 +1239,7 @@ func TestCoreEventReloadsListAndShutdownStopsFollowing(t *testing.T) {
 	assertEq(t, len(m.Devices()), 3, "no work after shutdown")
 }
 
-// Rust: tests.rs::user_selection_applies_persists_and_reflects_core_selection [S]
+// Rust: tests.rs::user_selection_applies_persists_and_reflects_core_selection
 func TestUserSelectionAppliesPersistsAndReflectsCoreSelection(t *testing.T) {
 	r, m := audioRig(devices(), AudioPreference{})
 	m.SelectOutput(r.Store, headsetKey())
@@ -1245,13 +1247,13 @@ func TestUserSelectionAppliesPersistsAndReflectsCoreSelection(t *testing.T) {
 	_, playback, err := r.Engine.SelectedAudioDevices()
 	assertNoErr(t, err, "selected")
 	assertEq(t, playback, domain.DeviceSelection(2), "core playback")
-	assertEq(t, testAudio{}.LoadPreference(r.Prefs, r.Store.Identity()).Output, headsetKey(), "persisted")
+	assertEq(t, wiring.Audio{}.LoadPreference(r.Prefs, r.Store.Identity()).Output, headsetKey(), "persisted")
 	m.SelectOutput(r.Store, domain.None[AudioDeviceKey]())
 	assertEq(t, m.Playback(), domain.SystemDefaultSelection(), "default")
-	assertEq(t, testAudio{}.LoadPreference(r.Prefs, r.Store.Identity()).Output, domain.None[AudioDeviceKey](), "persisted default")
+	assertEq(t, wiring.Audio{}.LoadPreference(r.Prefs, r.Store.Identity()).Output, domain.None[AudioDeviceKey](), "persisted default")
 }
 
-// Rust: tests.rs::failed_selection_is_not_persisted_and_shows_error [S]
+// Rust: tests.rs::failed_selection_is_not_persisted_and_shows_error
 func TestFailedSelectionIsNotPersistedAndShowsError(t *testing.T) {
 	r, m := audioRig(devices(), AudioPreference{})
 	r.Engine.FailOp("setAudioDevices", engineErr(3, "no such device"))
@@ -1259,12 +1261,12 @@ func TestFailedSelectionIsNotPersistedAndShowsError(t *testing.T) {
 	r.Engine.FailOp("setAudioDevices", noEngineErr())
 	assertTrue(t, m.Error().IsSome(), "error shown")
 	assertEq(t, m.Preference().Input, domain.None[AudioDeviceKey](), "preference unchanged")
-	assertEq(t, testAudio{}.LoadPreference(r.Prefs, r.Store.Identity()).Input, domain.None[AudioDeviceKey](), "not persisted")
+	assertEq(t, wiring.Audio{}.LoadPreference(r.Prefs, r.Store.Identity()).Input, domain.None[AudioDeviceKey](), "not persisted")
 	m.DismissError()
 	assertTrue(t, m.Error().IsNone(), "dismissed")
 }
 
-// Rust: tests.rs::unreadable_device_list_leaves_the_model_unchanged [S]
+// Rust: tests.rs::unreadable_device_list_leaves_the_model_unchanged
 func TestUnreadableDeviceListLeavesTheModelUnchanged(t *testing.T) {
 	r, m := audioRig(devices(), AudioPreference{})
 	r.Engine.FailOp("audioDevices", engineErr(2, "x"))
@@ -1289,7 +1291,7 @@ func transferBook() []contacts.Contact {
 	}
 }
 
-// Rust: tests.rs::transfer_contacts_sharing_a_name_are_one_person_with_several_numbers [S]
+// Rust: tests.rs::transfer_contacts_sharing_a_name_are_one_person_with_several_numbers
 func TestTransferContactsSharingANameAreOnePersonWithSeveralNumbers(t *testing.T) {
 	loc := newRig().Store.Localizer()
 	book := transferBook()
@@ -1303,12 +1305,12 @@ func TestTransferContactsSharingANameAreOnePersonWithSeveralNumbers(t *testing.T
 	assertEq(t, people[0].ID, cuuid(1), "id of the first entry")
 	var labels []string
 	for _, n := range people[0].Numbers {
-		labels = append(labels, TransferNumberLabel(testRules{}, n))
+		labels = append(labels, TransferNumberLabel(wiring.Rules{}, n))
 	}
 	assertStrings(t, labels, []string{"602 · Desk", "sip:alice@example.invalid · Mobile"}, "number labels")
-	assertEq(t, people[0].Label(loc, testRules{}), "Alice Martin · 2 numbers", "label")
+	assertEq(t, people[0].Label(loc, wiring.Rules{}), "Alice Martin · 2 numbers", "label")
 	assertTrue(t, !people[1].NeedsNumberChoice(), "bob has one number")
-	assertEq(t, people[1].Label(loc, testRules{}), "Bob · sip:Bob@example.invalid", "bob label")
+	assertEq(t, people[1].Label(loc, wiring.Rules{}), "Bob · sip:Bob@example.invalid", "bob label")
 	// One matching entry lists the person with all their numbers; no match lists nobody.
 	onlyMobile := GroupTransferContacts(book[1:2], book, math.MaxInt)
 	assertEq(t, len(onlyMobile), 1, "one person")
@@ -1323,7 +1325,7 @@ func TestTransferContactsSharingANameAreOnePersonWithSeveralNumbers(t *testing.T
 	assertEq(t, len(capped[0].Numbers), 2, "numbers of the first")
 }
 
-// Rust: tests.rs::transfer_single_number_contact_fills_destination_and_is_sent_unchanged [S]
+// Rust: tests.rs::transfer_single_number_contact_fills_destination_and_is_sent_unchanged
 func TestTransferSingleNumberContactFillsDestinationAndIsSentUnchanged(t *testing.T) {
 	r := transferRig()
 	book := transferBook()
@@ -1341,7 +1343,7 @@ func TestTransferSingleNumberContactFillsDestinationAndIsSentUnchanged(t *testin
 	assertEq(t, calls[len(calls)-1], "transfer:10:sip:Bob@example.invalid", "engine call")
 }
 
-// Rust: tests.rs::transfer_several_numbers_require_a_choice_for_blind_and_supervised [S]
+// Rust: tests.rs::transfer_several_numbers_require_a_choice_for_blind_and_supervised
 func TestTransferSeveralNumbersRequireAChoiceForBlindAndSupervised(t *testing.T) {
 	book := transferBook()
 	alice := GroupTransferContacts(book[:1], book, math.MaxInt)[0]
@@ -1386,7 +1388,7 @@ func TestTransferSeveralNumbersRequireAChoiceForBlindAndSupervised(t *testing.T)
 	assertEq(t, calls[len(calls)-1], "hold:10:false", "source resumed")
 }
 
-// Rust: tests.rs::transfer_typing_after_a_pick_ends_the_selection_and_clear_returns_to_typing [S]
+// Rust: tests.rs::transfer_typing_after_a_pick_ends_the_selection_and_clear_returns_to_typing
 func TestTransferTypingAfterAPickEndsTheSelectionAndClearReturnsToTyping(t *testing.T) {
 	r := transferRig()
 	book := transferBook()

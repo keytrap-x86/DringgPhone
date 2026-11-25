@@ -1,6 +1,7 @@
-package intents
+package intents_test
 
 import (
+	. "dringgphone/desktop/internal/core/intents"
 	"testing"
 
 	"dringgphone/desktop/internal/core/domain"

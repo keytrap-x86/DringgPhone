@@ -1,6 +1,7 @@
-package intents
+package intents_test
 
 import (
+	. "dringgphone/desktop/internal/core/intents"
 	"testing"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -10,7 +11,7 @@ func supCall(r *Rig, id int32, st domain.CallState) {
 	r.Send(domain.CallStateEvent{Call: domain.CallID(id), Account: 7, State: st, Direction: domain.DirectionOutgoing, RemoteURI: "sip:600@pbx.test"})
 }
 
-// Rust: supervised.rs::begin_holds_uses_same_account_and_early_cancel_returns_original [S]
+// Rust: supervised.rs::begin_holds_uses_same_account_and_early_cancel_returns_original
 func TestBeginHoldsUsesSameAccountAndEarlyCancelReturnsOriginal(t *testing.T) {
 	rig := newRig()
 	supCall(rig, 1, domain.CallActive)
@@ -23,7 +24,7 @@ func TestBeginHoldsUsesSameAccountAndEarlyCancelReturnsOriginal(t *testing.T) {
 	assertStrings(t, rig.Engine.Calls(), []string{"hold:1:true", "makeCall:7:601", "hangUp:10", "hold:1:false"}, "calls")
 }
 
-// Rust: supervised.rs::invalid_destination_and_dial_failure_do_not_strand_original_on_hold [S]
+// Rust: supervised.rs::invalid_destination_and_dial_failure_do_not_strand_original_on_hold
 func TestInvalidDestinationAndDialFailureDoNotStrandOriginalOnHold(t *testing.T) {
 	rig := newRig()
 	supCall(rig, 1, domain.CallActive)
@@ -35,7 +36,7 @@ func TestInvalidDestinationAndDialFailureDoNotStrandOriginalOnHold(t *testing.T)
 	assertStrings(t, rig.Engine.Calls(), []string{"hold:1:true", "hold:1:false"}, "calls")
 }
 
-// Rust: supervised.rs::answered_completion_waits_for_outcome_and_success_cleans_consultation [S]
+// Rust: supervised.rs::answered_completion_waits_for_outcome_and_success_cleans_consultation
 func TestAnsweredCompletionWaitsForOutcomeAndSuccessCleansConsultation(t *testing.T) {
 	rig := newRig()
 	supCall(rig, 1, domain.CallActive)
@@ -53,7 +54,7 @@ func TestAnsweredCompletionWaitsForOutcomeAndSuccessCleansConsultation(t *testin
 	assertTrue(t, contains(rig.Engine.Calls(), "hangUp:10"), "consultation hung up")
 }
 
-// Rust: supervised.rs::ended_dismissed_consultation_keeps_return_available_without_invalid_hangup [S]
+// Rust: supervised.rs::ended_dismissed_consultation_keeps_return_available_without_invalid_hangup
 func TestEndedDismissedConsultationKeepsReturnAvailableWithoutInvalidHangup(t *testing.T) {
 	rig := newRig()
 	supCall(rig, 1, domain.CallActive)
@@ -68,7 +69,7 @@ func TestEndedDismissedConsultationKeepsReturnAvailableWithoutInvalidHangup(t *t
 	assertTrue(t, contains(rig.Engine.Calls(), "hold:1:false"), "source resumed")
 }
 
-// Rust: supervised.rs::failed_refer_retains_calls_and_unknown_outcome_does_not_hangup_consultation [S]
+// Rust: supervised.rs::failed_refer_retains_calls_and_unknown_outcome_does_not_hangup_consultation
 func TestFailedReferRetainsCallsAndUnknownOutcomeDoesNotHangupConsultation(t *testing.T) {
 	rig := newRig()
 	supCall(rig, 1, domain.CallActive)

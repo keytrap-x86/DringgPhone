@@ -9,6 +9,7 @@ import (
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/state"
+	"dringgphone/desktop/internal/core/textutil"
 )
 
 // PadMode is what the pad keys do while a call is on the speaker: send tones to it, or build the number of a second
@@ -201,7 +202,7 @@ func (p TransferContact) Equal(o TransferContact) bool {
 // NeedsNumberChoice is true when the person has several numbers.
 func (p TransferContact) NeedsNumberChoice() bool { return len(p.Numbers) > 1 }
 
-func transferKey(name string) string { return rustToLower(strings.TrimSpace(name)) }
+func transferKey(name string) string { return textutil.RustToLower(strings.TrimSpace(name)) }
 
 // GroupTransferContacts groups matches (a search result) by name, keeping at most limit people. A person appears when
 // any of their entries matches, with every number book holds for them, so the choice is never silently narrowed by the
@@ -425,51 +426,4 @@ func isCaseIgnorable(r rune) bool {
 		return true
 	}
 	return false
-}
-
-// rustToLower is Rust's str::to_lowercase: per-character lowercase plus U+0130 and the final sigma rule. It is a copy
-// of the private helper of package contacts (same behaviour); to be replaced by an exported one.
-func rustToLower(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	for i, r := range s {
-		switch r {
-		case 0x130:
-			b.WriteString("i̇")
-		case 0x3A3:
-			if isFinalSigma(s, i) {
-				b.WriteRune(0x3C2)
-			} else {
-				b.WriteRune(0x3C3)
-			}
-		default:
-			b.WriteRune(unicode.ToLower(r))
-		}
-	}
-	return b.String()
-}
-
-func isFinalSigma(s string, at int) bool {
-	before := false
-	for i := at; i > 0; {
-		r, n := utf8.DecodeLastRuneInString(s[:i])
-		i -= n
-		if isCaseIgnorable(r) {
-			continue
-		}
-		before = isCased(r)
-		break
-	}
-	if !before {
-		return false
-	}
-	for i := at + 2; i < len(s); {
-		r, n := utf8.DecodeRuneInString(s[i:])
-		i += n
-		if isCaseIgnorable(r) {
-			continue
-		}
-		return !isCased(r)
-	}
-	return true
 }

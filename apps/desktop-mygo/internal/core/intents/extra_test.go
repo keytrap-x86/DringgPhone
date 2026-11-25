@@ -1,9 +1,10 @@
-package intents
+package intents_test
 
 // Tests that are NOT ports of Rust tests (no `// Rust:` comment): pins of the suspected Rust defects and extra checks
 // of the port's own contracts.
 
 import (
+	. "dringgphone/desktop/internal/core/intents"
 	"fmt"
 	"strings"
 	"sync"

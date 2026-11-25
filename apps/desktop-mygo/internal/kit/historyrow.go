@@ -1,0 +1,246 @@
+package kit
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"dringgphone/desktop/internal/theme"
+	"dringgphone/desktop/internal/tokens"
+)
+
+// HistoryDirection is the kind of a history entry (present.HistoryKind without
+// the import).
+type HistoryDirection uint8
+
+const (
+	// DirOutgoing: an outgoing call.
+	DirOutgoing HistoryDirection = iota
+	// DirIncoming: an answered incoming call.
+	DirIncoming
+	// DirMissed: a missed incoming call; the icon and the label take the danger colour.
+	DirMissed
+	// DirNotAnswered: an incoming call that was not answered and not missed.
+	DirNotAnswered
+)
+
+// DirectionIcon is the glyph of a history direction.
+func DirectionIcon(d HistoryDirection) *ui.SVG {
+	switch d {
+	case DirIncoming:
+		return IconPhoneIncoming
+	case DirMissed, DirNotAnswered:
+		return IconPhoneMissed
+	}
+	return IconPhoneOutgoing
+}
+
+// rowShell is the common frame of a list row (history entry, contact): the
+// row, a main button that selects it, and a trailing button that appears on
+// hover or focus and is always in the tab order (it only hides by opacity).
+type rowShell struct {
+	Selected   bool
+	AccessName string
+	Key        any
+	// Divider draws the 1 DIP rule above the row.
+	Divider bool
+	// Reveal shows the trailing control all the time (the compact layout has no hover).
+	Reveal bool
+}
+
+// rowLook is the background of a list row.
+func rowLook(env theme.Env, selected, hovered bool) ui.Color {
+	switch {
+	case selected:
+		return env.P.AccentSoft
+	case hovered:
+		return env.P.Hover.Alpha(tokens.HoverRowAlpha).Over(env.P.Surface)
+	}
+	return env.P.Surface
+}
+
+// run draws the shell: main builds the content of the main button, trailing the
+// trailing control. It reports (selected, activated, trailing visible).
+func (s rowShell) run(c *ui.Context, env theme.Env, minH float32, main, trailing func()) (clicked, activated bool, rect ui.Rect) {
+	cc := c
+	if s.Key != nil {
+		cc = c.Key(s.Key)
+	}
+	row := ui.Row(cc).AlignSelf(ui.Stretch).MinHeight(minH).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Shrink(0)
+	rect = row.Bounds()
+	hovered := row.Hovered()
+	within := row.FocusWithin()
+	row = row.Background(fade(row, env, "bg", rowLook(env, s.Selected, hovered || within)))
+	if s.Divider {
+		row = Rule(row, env, RuleTop, false)
+	}
+	var mainBtn ui.Element
+	row.Children(func() {
+		if s.Selected {
+			ui.Box(c.Key("bar")).Absolute().Left(0).Top(tokens.SelectionBarInset).Bottom(tokens.SelectionBarInset).Width(tokens.NavSelectedBarWidth).Radius(tokens.Radius).
+				Background(env.P.Accent).IgnoreInput(true).AccessHidden(true)
+		}
+		mainBtn = ui.ButtonBase(c.Key("main"))
+		st := stateOf(mainBtn, false)
+		mainBtn = mainBtn.Label(s.AccessName).AccessSelected(s.Selected).Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).AlignItems(ui.Center).
+			Gap(tokens.RowGap).Padding(tokens.RowPadY, 0, tokens.RowPadY, tokens.RowPadX).FocusRing(false).Cursor(ui.CursorPointer)
+		if st.Focus {
+			mainBtn = supportOutline(mainBtn, env, tokens.OutlineOffsetInset)
+		}
+		mainBtn.Children(main)
+		// The trailing control: in the tree and focusable at all times, so
+		// Tab reaches it with no pointer; opacity shows it on hover, focus or when selected.
+		show := hovered || within || s.Selected || s.Reveal
+		wrap := ui.Row(c.Key("trail")).Shrink(0).Padding(0, tokens.RowPadX/2, 0, 0)
+		if !show {
+			wrap = wrap.Opacity(0)
+		}
+		wrap.Children(trailing)
+	})
+	clicked = mainBtn.Clicked()
+	activated = mainBtn.DoubleClicked() || (clicked && c.KeyDown(ui.KeyEnter))
+	return clicked, activated, rect
+}
+
+// HistoryRowProps describes one history entry (docs/ui-spec.md 4.7).
+type HistoryRowProps struct {
+	Direction HistoryDirection
+	// DirectionLabel is the word that goes with the icon ("Missed", "Outgoing"),
+	// shown under the name in the missed tint and named for assistive technology.
+	DirectionLabel string
+	// Name is the title; Detail the second line already joined by the caller
+	// ("Office . 02:14", the note of a failed call); Time the right-aligned time
+	// in Geist Mono ("14:02", "Yesterday").
+	Name, Detail, Time string
+	// Secure shows the lock before Detail, named SecureLabel ("Encrypted").
+	Secure      bool
+	SecureLabel string
+	// AccessLabel names the row (the core's own label, with "encrypted"); empty uses Name.
+	AccessLabel string
+	Selected    bool
+	// CanCallBack enables the call-back button named CallBackLabel ("Call back
+	// Alice Martin"), a 32 square success icon button shown on hover, focus or when
+	// selected and always reachable by Tab (Reveal keeps it visible, for touch).
+	CanCallBack   bool
+	CallBackLabel string
+	Reveal        bool
+	// Divider draws the rule above the row.
+	Divider bool
+	Key     any
+}
+
+// HistoryRowResult is what a history row reports for one frame.
+type HistoryRowResult struct {
+	// Select: the row was pressed. Activate: it was double-clicked or pressed
+	// with Enter: call back (a pointer click on a row that was reached with Tab is only a selection). CallBack: the
+	// call-back button was pressed.
+	Select, Activate, CallBack bool
+	Rect                       ui.Rect
+}
+
+// HistoryRow draws one entry: the direction icon (missed in the danger
+// colour, with the word), the name, a second line, the time in mono and the
+// call-back button.
+func HistoryRow(c *ui.Context, p HistoryRowProps) HistoryRowResult {
+	var res HistoryRowResult
+	env := theme.Of(c)
+	name := p.AccessLabel
+	if name == "" {
+		name = p.Name
+	}
+	missed := p.Direction == DirMissed
+	iconCol := env.P.TextMuted
+	if missed {
+		iconCol = env.P.Danger
+	}
+	sh := rowShell{Selected: p.Selected, AccessName: name, Key: p.Key, Divider: p.Divider, Reveal: p.Reveal}
+	var back bool
+	res.Select, res.Activate, res.Rect = sh.run(c, env, tokens.RowHeight, func() {
+		ui.Icon(c, DirectionIcon(p.Direction)).FontSize(tokens.RowDirIcon).Shrink(0).TextColor(iconCol).AccessHidden(true)
+		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(tokens.CallGapTight).Children(func() {
+			Text(c, p.Name, tokens.ListRowName).SingleLine().TextColor(env.P.Text)
+			ui.Row(c.Key("detail")).AlignItems(ui.Center).Gap(tokens.CallGapMid).MinWidth(0).Children(func() {
+				if missed && p.DirectionLabel != "" {
+					Text(c, p.DirectionLabel, tokens.CallRowState).SingleLine().Shrink(0).TextColor(env.P.Danger)
+				}
+				if p.Secure {
+					ui.Icon(c, IconLock).FontSize(tokens.SecurityIconSize).Shrink(0).TextColor(env.P.TextSecondary).Label(p.SecureLabel)
+				}
+				if p.Detail != "" {
+					Text(c, p.Detail, tokens.CallCaption).SingleLine().Shrink(1).MinWidth(0).TextColor(env.P.TextSecondary)
+				}
+			})
+		})
+		Text(c, p.Time, tokens.HistoryTime).SingleLine().Shrink(0).TextColor(env.P.TextSecondary)
+	}, func() {
+		if !p.CanCallBack {
+			ui.Box(c.Key("none")).Size(tokens.RowAction, tokens.RowAction).Shrink(0)
+			return
+		}
+		b := Button(c, ButtonProps{Key: "callback", AccessLabel: p.CallBackLabel, Icon: IconPhone, Variant: VariantSuccess, Size: SizeIconSm})
+		Tooltip(c, b, TooltipProps{Text: p.CallBackLabel})
+		back = b.Clicked()
+	})
+	res.CallBack = back
+	return res
+}
+
+// ContactRowProps describes one contact (docs/ui-spec.md 4.8).
+type ContactRowProps struct {
+	Name, Address string
+	// Status is the presence glyph on the avatar; StatusLabel its text ("Available"),
+	// shown after the address and in the accessible name.
+	Status      PresenceStatus
+	StatusLabel string
+	// AccessLabel names the row ("Alice Martin, 602, Available"); empty uses Name.
+	AccessLabel string
+	Selected    bool
+	// CanCall enables the call button named CallLabel ("Call Alice Martin").
+	CanCall   bool
+	CallLabel string
+	Reveal    bool
+	Divider   bool
+	Key       any
+}
+
+// ContactRowResult is what a contact row reports for one frame.
+type ContactRowResult struct {
+	Select, Activate, Call bool
+	Rect                   ui.Rect
+}
+
+// ContactRow draws a contact: avatar with its presence glyph, name, address in
+// mono and status text, and the call button (revealed on hover and focus, always
+// in the tab order).
+func ContactRow(c *ui.Context, p ContactRowProps) ContactRowResult {
+	var res ContactRowResult
+	env := theme.Of(c)
+	name := p.AccessLabel
+	if name == "" {
+		name = p.Name
+	}
+	sh := rowShell{Selected: p.Selected, AccessName: name, Key: p.Key, Divider: p.Divider, Reveal: p.Reveal}
+	var call bool
+	res.Select, res.Activate, res.Rect = sh.run(c, env, tokens.RowHeight, func() {
+		avatarWithPresence(c, env, p.Name, tokens.AvatarMedium, p.Status, rowLook(env, p.Selected, false))
+		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(tokens.CallGapTight).Children(func() {
+			Text(c, p.Name, tokens.ListRowName).SingleLine().TextColor(env.P.Text)
+			ui.Row(c.Key("detail")).AlignItems(ui.Center).Gap(tokens.CallGapNormal).MinWidth(0).Children(func() {
+				if p.Address != "" {
+					Text(c, p.Address, tokens.ListRowMeta).TruncateMiddle().SingleLine().Shrink(1).MinWidth(0).TextColor(env.P.TextSecondary)
+				}
+				if p.StatusLabel != "" {
+					Text(c, p.StatusLabel, tokens.CallRowState).SingleLine().Shrink(0).TextColor(env.P.TextSecondary)
+				}
+			})
+		})
+	}, func() {
+		if !p.CanCall {
+			ui.Box(c.Key("none")).Size(tokens.RowAction, tokens.RowAction).Shrink(0)
+			return
+		}
+		b := Button(c, ButtonProps{Key: "call", AccessLabel: p.CallLabel, Icon: IconPhone, Variant: VariantSuccess, Size: SizeIconSm})
+		Tooltip(c, b, TooltipProps{Text: p.CallLabel})
+		call = b.Clicked()
+	})
+	res.Call = call
+	return res
+}

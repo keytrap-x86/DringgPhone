@@ -1,0 +1,299 @@
+package tokens
+
+import "time"
+
+// Kit lot 2 values: the composed call components. Section numbers name
+// docs/ui-spec.md. No new colour: the call tints, the success and danger
+// solids and the neutral surfaces of the generated palette cover every
+// pair (checked by phone2_contrast_test.go).
+
+// Ring pulse (docs/ui-spec.md 9, 10): MotionPulse is one cycle of the halo
+// around a ringing avatar or icon. The halo grows from the avatar's size to
+// PulseScale times it while its alpha falls from PulseAlpha to 0. Under
+// reduced motion the halo is replaced by a still PulseStaticWidth ring.
+const (
+	MotionPulse                 = 1200 * time.Millisecond
+	PulseScale          float32 = 1.4
+	PulseAlpha          float32 = 0.55
+	PulseStaticWidth    float32 = 2
+	PulseIconHalo       float32 = 1.7 // the halo of a state icon, as a multiple of the glyph
+	StateIconSize       float32 = 14
+	StateIconSizeLarge  float32 = 16
+	SecurityIconSize    float32 = 13
+	CallTintBorderWidth float32 = 1
+)
+
+// CallCard (docs/ui-spec.md 4.3, 3.1): a 72 DIP avatar, then name, address,
+// state line, duration, security and the action row. The card lays out in
+// the compact form (2x2 grid of actions, hang up on its own row) when the
+// width it gets is below CallCardCompactWidth, which is where the four FR
+// labels no longer fit one row at 320 (UI-135, UI-254, UI-255).
+const (
+	CallCardPad            float32 = 16
+	CallCardGap            float32 = 12
+	CallCardCompactWidth   float32 = 480
+	CallActionHeight       float32 = 40
+	CallActionGap          float32 = 8
+	CallActionMinWidth     float32 = 76
+	CallActionHintGap      float32 = 6
+	CallCardAvatar                 = AvatarHuge
+	CallCardMaxWidth       float32 = 560
+	CallTransferLineHeight float32 = 32
+	CallEndedCollapsedH    float32 = 56
+)
+
+// Text styles of the call components (docs/ui-spec.md 9).
+var (
+	// CallerName is the name of a call card: 20 semibold (CallerNameRoomy 24
+	// from 480 wide).
+	CallerName      = TextStyle{Size: 20, LineHeight: 1.25, Weight: WeightSemibold6}
+	CallerNameRoomy = TextStyle{Size: 24, LineHeight: 1.25, Weight: WeightSemibold6}
+	// CallerNumber is an address under a name: Geist Mono 13.
+	CallerNumber = TextStyle{Size: 13, LineHeight: 1.35, Weight: WeightRegular, Mono: true}
+	// CallCaption is the account and codec line, a state detail: 12 secondary.
+	CallCaption = TextStyle{Size: 12, LineHeight: 1.4, Weight: WeightRegular}
+	// CallState is the state text of a card: 13 medium.
+	CallState = TextStyle{Size: 13, LineHeight: 1.3, Weight: WeightMedium}
+	// CallTimer is the duration of a card: Geist Mono 20 with tabular figures;
+	// CallTimerSmall the one of a row or bar: 13.
+	CallTimer      = TextStyle{Size: 20, LineHeight: 1.2, Weight: WeightMedium, Mono: true, Tabular: true}
+	CallTimerSmall = TextStyle{Size: 13, LineHeight: 1.3, Weight: WeightMedium, Mono: true, Tabular: true}
+	// CallRowName is the name of a call row or bar: 14 semibold.
+	CallRowName = TextStyle{Size: 14, LineHeight: 1.3, Weight: WeightSemibold6}
+	// ShortcutHint is the shortcut text under or beside a control: Geist Mono 11.
+	ShortcutHint = TextStyle{Size: 11, LineHeight: 1.3, Weight: WeightRegular, Mono: true}
+)
+
+// CallRow (docs/ui-spec.md 4.4): a secondary call of the list. Compact is
+// two lines (name and duration, then state and actions); wide is one line.
+const (
+	CallRowHeightWide    float32 = 56
+	CallRowHeightCompact float32 = 80
+	CallRowPadX          float32 = 12
+	CallRowGap           float32 = 8
+	CallRowAction        float32 = 32 // icon quick action, 32 square
+	CallRowAvatar                = AvatarMedium
+	CallRowWideWidth     float32 = 360 // a row at least this wide uses the one-line form
+)
+
+// CallBar (docs/ui-spec.md 4.4, 8.2): docked above the bottom bar or under
+// the title bar while a live call exists and another destination shows.
+const (
+	CallBarHeight      float32 = 56
+	CallBarPadX        float32 = 12
+	CallBarGap         float32 = 10
+	CallBarAvatar              = AvatarMedium
+	CallBarAvatarSmall         = AvatarSmall // below CallBarSmallWidth
+	CallBarSmallWidth  float32 = 360
+	CallBarAction      float32 = 36
+	CallBarPillHeight  float32 = 18
+)
+
+// IncomingCallCard (docs/ui-spec.md 4.2, 6). Surface is the full card, Banner
+// the 80 DIP pinned bar above an active call, Popup the 380x148 content of the
+// always-on-top window.
+const (
+	IncomingBannerHeight  float32 = 80
+	IncomingPopupWidth    float32 = 380
+	IncomingPopupHeight   float32 = 148
+	IncomingBannerAvatar          = AvatarLarge
+	IncomingPopupAvatar           = AvatarLarge
+	IncomingSurfaceAvatar         = AvatarHuge
+	IncomingPad           float32 = 16
+	IncomingGap           float32 = 12
+	IncomingButtonMin     float32 = 120
+	// IncomingGuard is the delay after the card appears during which Enter
+	// and Space on a focused Answer or Decline do nothing (docs/ui-spec.md 4.2,
+	// UI-090): a stray key from typing never answers.
+	IncomingGuard = 600 * time.Millisecond
+)
+
+// IncomingName is the caller of a surface card (24 semibold); IncomingLabel
+// the "Incoming call" label above it; IncomingBannerName the banner's name.
+var (
+	IncomingLabel      = TextStyle{Size: 12, LineHeight: 1.3, Weight: WeightSemibold6, Spacing: 0.04}
+	IncomingBannerName = TextStyle{Size: 15, LineHeight: 1.3, Weight: WeightSemibold6}
+)
+
+// DialField and its suggestions (docs/ui-spec.md 4.1, 8.2).
+const (
+	// DialFieldHeight is ControlHeightLg (56): the field is the first thing the
+	// user sees and types into.
+	DialFieldHeight       float32 = ControlHeightLg
+	DialFieldPadX         float32 = 16
+	DialFieldGap          float32 = 4
+	DialFieldButton       float32 = 40 // the backspace button
+	SuggestionRowHeight   float32 = 48
+	SuggestionHeadingH    float32 = 28
+	SuggestionPad         float32 = 4
+	SuggestionRowPadX     float32 = 8
+	SuggestionGap         float32 = 10
+	SuggestionMaxRows             = 6 // the default of DialFieldProps.MaxRows (docs/ui-spec.md 4.1)
+	SuggestionPopupOffset float32 = 4
+	PresenceGlyph         float32 = 8
+)
+
+// DialInput is the typed text of a number-like content (Geist Mono 28 with
+// tabular figures); DialInputSans the same field when the content is a name or
+// an address (Geist 24 medium: mono letters would be too wide).
+var (
+	DialInput     = TextStyle{Size: 28, LineHeight: 1.15, Weight: WeightMedium, Mono: true, Tabular: true}
+	DialInputSans = TextStyle{Size: 24, LineHeight: 1.15, Weight: WeightMedium}
+	// DialInputCompact are the 320 DIP wide variants: 24 mono, 22 sans.
+	DialInputCompact     = TextStyle{Size: 24, LineHeight: 1.15, Weight: WeightMedium, Mono: true, Tabular: true}
+	DialInputSansCompact = TextStyle{Size: 20, LineHeight: 1.15, Weight: WeightMedium}
+	// DialPlaceholder is the hint of an empty field: 16 regular, in the muted colour.
+	DialPlaceholder   = TextStyle{Size: 16, LineHeight: 1.3, Weight: WeightRegular}
+	SuggestionName    = TextStyle{Size: 14, LineHeight: 1.3, Weight: WeightMedium}
+	SuggestionAddress = TextStyle{Size: 12, LineHeight: 1.3, Weight: WeightRegular, Mono: true}
+	SuggestionHint    = TextStyle{Size: 11, LineHeight: 1.3, Weight: WeightMedium}
+)
+
+// SearchField (docs/ui-spec.md 4.7, 4.8, 8.2): the list search; 36 high, the
+// clear button 28 square inside the field's end.
+const (
+	SearchFieldHeight      float32 = 36
+	SearchFieldClear       float32 = 28
+	SearchFieldHintGap     float32 = 6
+	SearchFieldPadEnd      float32 = 6
+	SearchFieldIcon        float32 = 16
+	SearchFieldIconLeft    float32 = 12
+	SearchFieldPadStart    float32 = 36
+	SearchFieldHintReserve float32 = 56 // room kept for the shortcut hint at the end of an empty field
+)
+
+// SplitView (docs/ui-spec.md 3.1): the list pane takes ListPaneFraction of the
+// room beside the rail in the medium mode, clamped to the 280..320 DIPs of the
+// spec; the wide mode fixes it at 320. The detail pane takes the rest. The
+// spec's minimum detail widths (360 medium, 504 wide) cannot always hold at
+// the lowest widths of a mode (680 - 56 - 280 = 344): the panes then shrink
+// the list first and the detail never overflows (SplitView.Widths).
+const (
+	ListPaneMin      float32 = 280
+	ListPaneMax      float32 = 320
+	ListPaneFraction float32 = 0.41
+)
+
+// TransferPanel (docs/ui-spec.md 4.5, 4.6).
+const (
+	TransferPad       float32 = 16
+	TransferGap       float32 = 12
+	TransferResultH   float32 = 48
+	TransferMaxResult         = 8
+	TransferResultGap float32 = 4
+	TransferResultsMH float32 = 4 * TransferResultH // the results list scrolls past four rows
+)
+
+// Key caps and the shortcut sheet (docs/ui-spec.md 7.1, 8.2).
+const (
+	KeyCapHeight   float32 = 24
+	KeyCapMinWidth float32 = 24
+	KeyCapPadX     float32 = 6
+	KeyCapGap      float32 = 4
+	KeyCapRadius   float32 = 4
+	ShortcutRowH   float32 = 32
+)
+
+// KeyCap is the label of a key cap: Geist Mono 12 medium.
+var KeyCap = TextStyle{Size: 12, LineHeight: 1, Weight: WeightMedium, Mono: true}
+
+// History and contact rows (docs/ui-spec.md 4.7, 4.8).
+const (
+	RowHeight  float32 = 56
+	RowPadX    float32 = 12
+	RowGap     float32 = 10
+	RowAction  float32 = 32
+	RowDirIcon float32 = 18
+)
+
+// HistoryTime is the time of a history row: Geist Mono 12 tabular.
+var HistoryTime = TextStyle{Size: 12, LineHeight: 1.3, Weight: WeightRegular, Mono: true, Tabular: true}
+
+// CallRowState is the state text of a call row: 12 medium.
+var CallRowState = TextStyle{Size: 12, LineHeight: 1.3, Weight: WeightMedium}
+
+// CallActionHeightStacked is the least height of an action with its icon over
+// its label (the single-row layout from tokens.CallCardCompactWidth up).
+const CallActionHeightStacked float32 = 56
+
+// IncomingBannerLabelWidth is the banner width from which Decline and Answer
+// carry their labels; below it they are 40 square icon buttons (the name needs the room).
+const IncomingBannerLabelWidth float32 = 500
+
+// Spacing and small metrics of the call components (docs/ui-spec.md 9: 4 DIP
+// grid). They are named once here so that no component writes a literal.
+const (
+	CallGapTight  float32 = 2
+	CallGapSmall  float32 = 4
+	CallGapMid    float32 = 6
+	CallGapNormal float32 = 8
+	// CallSectionTop is the extra space above the state line and the action rows.
+	CallSectionTop float32 = 4
+	// CallActionPadX is the horizontal padding of an action button; CallActionPadStacked
+	// the padding of one with its icon over its label.
+	CallActionPadX       float32 = 12
+	CallActionPadStacked float32 = 6
+	// ActionIconSize is the 16 DIP glyph of an action, a more button and a check;
+	// CallBarIcon the 18 DIP glyph of the bar's icon buttons.
+	ActionIconSize float32 = 16
+	CallBarIcon    float32 = 18
+	// CallRowPadY and CallEndedPadY are the vertical padding of a row and of the
+	// collapsed card; CallBarTextGap the gap between the name and the state of the bar.
+	CallRowPadY     float32 = 8
+	CallEndedPadY   float32 = 8
+	CallBarTextGap  float32 = 1
+	CallBarPillPadX float32 = 6
+	// CallCardRoomyWidth is the card width from which the name is 24 DIPs.
+	CallCardRoomyWidth float32 = 480
+	// IncomingBorderWidth is the 2 DIP border of the incoming card; IncomingSurfaceExtraY
+	// the extra vertical padding of the full surface card.
+	IncomingBorderWidth   float32 = 2
+	IncomingSurfaceExtraY float32 = 8
+	// PulseIconHaloBorder is the border of the small halo of a ringing state icon;
+	// PulseStaticGap the gap between the avatar and its still ring.
+	PulseIconHaloBorder float32 = 1.5
+	PulseStaticGap      float32 = 1
+	// HoverRowAlpha is the alpha of the hover fill laid over a row or a tinted
+	// bar; DarkHoverFillAlpha the alpha of the dark theme's hovered action fill.
+	HoverRowAlpha      float32 = 0.6
+	DarkHoverFillAlpha float32 = 0.5
+	// SelectionBarInset is the space above and below the 3 DIP selection bar of a
+	// row; HighlightBarInset the one of a highlighted suggestion.
+	SelectionBarInset float32 = 6
+	HighlightBarInset float32 = 8
+	// DialFieldButtonInset is the space between the backspace button and the
+	// field's end; DialCompactWidth the width below which the field uses the smaller text.
+	DialFieldButtonInset float32 = 4
+	DialCompactWidth     float32 = 360
+	// SuggestionRowPadY and SuggestionHeadingTop are the vertical padding of a
+	// suggestion row and the space above a group heading.
+	SuggestionRowPadY    float32 = 4
+	SuggestionHeadingTop float32 = 8
+	// Presence glyph shapes: the ring of an away or offline status, the bar of a
+	// busy one, the dot of an away one, and the halo that separates the glyph
+	// from the avatar.
+	PresenceAwayBorder    float32 = 2
+	PresenceOfflineBorder float32 = 1.5
+	PresenceBarInset      float32 = 4
+	PresenceBarHeight     float32 = 2
+	PresenceDotSize       float32 = 2.5
+	PresenceHaloOffset    float32 = 2
+	// RowPadY is the vertical padding of a history or contact row.
+	RowPadY float32 = 6
+	// ShortcutGroupGap is the space between groups of the shortcut sheet;
+	// ShortcutTagPadX and ShortcutTagPadY the padding of the "New" tag.
+	ShortcutGroupGap float32 = 16
+	ShortcutTagPadX  float32 = 5
+	ShortcutTagPadY  float32 = 1
+	// TransferWideWidth is the panel width from which its footer buttons share
+	// one row at the end.
+	TransferWideWidth float32 = 400
+)
+
+// KeyCapEdgeWidth is the thicker bottom edge of a key cap.
+const KeyCapEdgeWidth float32 = 2
+
+// CallRowStackedWidth is the row width below which the quick actions leave the
+// second line for a line of their own (the state text would be squeezed to a
+// word otherwise).
+const CallRowStackedWidth float32 = 320

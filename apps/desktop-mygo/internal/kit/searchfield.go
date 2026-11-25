@@ -1,0 +1,132 @@
+package kit
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"dringgphone/desktop/internal/theme"
+	"dringgphone/desktop/internal/tokens"
+)
+
+// SearchFieldProps describes a list search (docs/ui-spec.md 4.7, 4.8, 8.2).
+type SearchFieldProps struct {
+	// Value is the search text, owned by the caller (required).
+	Value *string
+	// Placeholder shows while empty; AccessLabel names the field (required);
+	// ClearLabel names the clear button ("Clear search", required).
+	Placeholder, AccessLabel, ClearLabel string
+	// Shortcut is the key hint shown at the end while the field is empty and
+	// not focused ("Ctrl+F"); empty shows none.
+	Shortcut string
+	// ResultsLabel is read after the name by assistive technology ("3 results");
+	// empty says nothing.
+	ResultsLabel string
+	// Loading turns the search icon into a spinner (a search under way).
+	Loading   bool
+	Disabled  bool
+	AutoFocus bool
+	Key       any
+}
+
+// SearchFieldResult is what a search field reports for one frame.
+type SearchFieldResult struct {
+	// Changed: the text changed in this frame by typing, paste, the clear
+	// button or Escape.
+	Changed bool
+	// Cleared: the clear button or Escape emptied a non-empty field.
+	Cleared bool
+	// Blurred: Escape was pressed on an empty field, and the focus left it (it
+	// moved to an invisible stop right after the field, so Tab goes on to the
+	// next control; MyGo has no "no focus" call).
+	Blurred bool
+	// Focused: the field has the keyboard focus.
+	Focused bool
+	// Submitted: Enter was pressed in the field.
+	Submitted bool
+	Rect      ui.Rect
+}
+
+// searchState is the plain state shared with OnTextKey, which runs between frames.
+type searchState struct{ cleared, blur bool }
+
+// SearchField is a single-line input with a leading search icon, a clear
+// button that shows while there is text, an optional shortcut hint, and
+// Escape that clears first, then leaves the field. The field keeps its place
+// in the tree whatever the state, so typing never loses the focus.
+func SearchField(c *ui.Context, p SearchFieldProps) SearchFieldResult {
+	var res SearchFieldResult
+	if p.Value == nil {
+		return res
+	}
+	cc := c
+	if p.Key != nil {
+		cc = c.Key(p.Key)
+	}
+	env := theme.Of(cc)
+	box := ui.Box(cc).WidthPercent(100).MinWidth(0).Shrink(1).Height(tokens.SearchFieldHeight)
+	res.Rect = box.Bounds()
+	box.Children(func() {
+		var field ui.Element
+		field = Input(c, InputProps{Key: "field", Value: p.Value, Variant: InputSearch, Height: tokens.SearchFieldHeight, Placeholder: p.Placeholder,
+			AccessLabel: p.AccessLabel, Disabled: p.Disabled, AutoFocus: p.AutoFocus, NoSuggestions: true})
+		st := ui.Local(field, "search", func() searchState { return searchState{} })
+		right := tokens.SearchFieldPadEnd + tokens.SearchFieldClear
+		if p.Shortcut != "" && *p.Value == "" {
+			right = tokens.SearchFieldPadEnd + tokens.SearchFieldHintReserve // the placeholder stops before the hint
+		}
+		field = field.Padding(tokens.InputPaddingY, right, tokens.InputPaddingY, tokens.SearchFieldPadStart).
+			OnTextKey(func(k ui.TextKey) bool {
+				if k.Key != ui.KeyEscape || k.Mods != 0 {
+					return false
+				}
+				if k.Text() != "" {
+					k.SetText("")
+					st.cleared = true
+				} else {
+					st.blur = true
+				}
+				return true
+			})
+		if p.ResultsLabel != "" {
+			field = field.Description(p.ResultsLabel)
+		}
+		icon := ui.Box(c.Key("icon")).Absolute().Left(tokens.SearchFieldIconLeft).Top((tokens.SearchFieldHeight-tokens.SearchFieldIcon)/2).
+			Size(tokens.SearchFieldIcon, tokens.SearchFieldIcon).IgnoreInput(true).AccessHidden(true).TextColor(env.P.TextMuted)
+		icon.Children(func() {
+			if p.Loading {
+				Spinner(c, tokens.SearchFieldIcon)
+			} else {
+				ui.Icon(c, IconSearch).FontSize(tokens.SearchFieldIcon)
+			}
+		})
+		// The trailing slot: the clear button with text, the shortcut hint without.
+		slot := ui.Row(c.Key("end")).Absolute().Right(tokens.SearchFieldPadEnd).Top(0).Bottom(0).AlignItems(ui.Center).Gap(tokens.SearchFieldHintGap)
+		slot.Children(func() {
+			switch {
+			case *p.Value != "":
+				cl := BarButton(c, BarButtonProps{Key: "clear", AccessLabel: p.ClearLabel, Tooltip: p.ClearLabel, Icon: IconX, IconSize: 14,
+					Width: tokens.SearchFieldClear, Height: tokens.SearchFieldClear, Disabled: p.Disabled})
+				if cl.Clicked() {
+					*p.Value = ""
+					st.cleared = true
+					field.Focus()
+				}
+			case p.Shortcut != "" && !field.Focused():
+				KeyCaps(c, []string{p.Shortcut}, "hint")
+			}
+		})
+		sink := ui.Box(c.Key("blur-sink")).Size(0, 0).Focusable().TabStop(false).AccessHidden(true)
+		res.Focused = field.Focused()
+		res.Submitted = field.Submitted()
+		res.Changed = field.Changed()
+		if st.cleared {
+			st.cleared = false
+			res.Changed, res.Cleared = true, true
+		}
+		if st.blur {
+			st.blur = false
+			sink.Focus()
+			res.Blurred = true
+		}
+	})
+	return res
+}

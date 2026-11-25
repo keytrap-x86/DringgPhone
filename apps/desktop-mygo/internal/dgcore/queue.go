@@ -31,6 +31,7 @@ type queue[T any] struct {
 	overflows  uint64 // overflowMark: markers queued so far (episodes)
 	highWater  int
 	closed     bool
+	draining   bool          // closeAfterDrain was called: pop ends once nothing is left to deliver
 	wake       chan struct{} // capacity 1
 }
 
@@ -136,8 +137,25 @@ func (q *queue[T]) pop() (v T, ok bool) {
 			q.mu.Unlock()
 			return v, true
 		}
+		if q.draining {
+			q.mu.Unlock()
+			return v, false
+		}
 		q.mu.Unlock()
 		<-q.wake
+	}
+}
+
+// closeAfterDrain lets the consumer pop everything accepted so far (the overflow marker included, in
+// order), then makes pop report "closed" instead of blocking. Nothing is abandoned: the caller bounds the
+// wait itself and calls close when its deadline passes (Destroy with a drain, ADR 0016).
+func (q *queue[T]) closeAfterDrain() {
+	q.mu.Lock()
+	q.draining = true
+	q.mu.Unlock()
+	select {
+	case q.wake <- struct{}{}:
+	default:
 	}
 }
 

@@ -27,21 +27,37 @@
 // arrive before [Pump.Start] wait in the hand-off channel and in dgcore's queue, as Rust's channel buffers
 // them: create the engine first, start the pump when the consumer exists.
 //
-// # Shutdown (deviation from Rust)
+// # Shutdown and its bounded drain
 //
-// Events the core emits while it destroys the engine are forwarded only if the consumer keeps up; what is
-// still queued in dgcore when destroy returns is discarded. Do not rely on a final Registration None or call
-// Ended event, read what you need before [CoreEngine.Shutdown].
+// Like Rust's pump, [CoreEngine.Shutdown] lets the events that were emitted while the core was destroyed
+// reach the sink: after dg_engine_destroy returned (no callback can fire any more) the events still queued in
+// dgcore are forwarded in order, and the pump's buffer is drained, until everything is delivered or
+// [ShutdownDrainDeadline] (500 ms) has passed; a stuck sink can therefore never hold Shutdown longer. Called
+// from the sink itself, Shutdown skips the drain. What is guaranteed, and what is not (notably: only
+// [Pump.Join] returning true ends delivery), is stated on [CoreEngine.Shutdown].
 //
-// # Resync (deviation from Rust)
+// # Resync
 //
 // dgcore inserts one in-band overflow marker when its queue hit the 100 000 safety cap and events were
 // lost. Rust has no equivalent (its channel is unbounded). The pump never maps the marker to a domain
 // event (domain.Event is sealed and "Unknown(-1)" would hide it): it calls [Sink.Resync] at that position of
-// the stream. What the app can re-read: audio devices, saved accounts, call history. What it cannot: the ABI
-// has no query for live accounts or calls; a [CoreEngine.HandleNetworkChange] makes the core report
-// every registration again (and re-INVITE live calls), and a call whose end event was lost stays visible
-// until the user clears it. See Sink.
+// the stream, and [Pump.Start] refuses a sink without one. The ABI has no query for live accounts or calls,
+// so the policy is: re-read what can be listed (saved accounts, history, devices), call HandleNetworkChange
+// so the core reports every registration again, and treat every tracked call as unverified.
+// [ResyncAfterLoss] performs the adapter's part; the call-tracking part belongs to the wiring layer
+// (see resync.go).
+//
+// # Development guard
+//
+// [Options.AssertOffUI], when set (development builds), runs at the entry of every EngineClient method that
+// talks to the core, so a call from the UI goroutine is found the first time it happens.
+//
+// # Windows
+//
+// The core has no Windows system trust store: Create builds a PEM bundle from the ROOT store (trust.go,
+// trust_windows.go; the filter honours CAPI's enhanced key usage including the store-entry property, as
+// rustls-native-certs does) and DNS servers must be passed in [Options.DNSServers] by the wiring
+// (internal/platform/dns). The Windows files are compile-checked, not executed.
 //
 // # Secrets
 //

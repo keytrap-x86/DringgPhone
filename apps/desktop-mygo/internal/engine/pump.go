@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"bytes"
 	"fmt"
 	"os"
+	"runtime"
 	"runtime/debug"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,9 +27,10 @@ type Sink struct {
 	// Store reference no longer upgrades): the pump ends and later events are dropped.
 	Event func(domain.Event) bool
 	// Resync is called, in order, where events were LOST (dgcore's overflow marker: its queue hit the safety
-	// cap because the sink did not keep up). State derived from events may be stale: re-read what can be
-	// re-read (audio devices, saved accounts, history), call HandleNetworkChange to make the core report every
-	// registration again, and treat call state as unreliable (the ABI cannot list calls). Optional.
+	// cap because the sink did not keep up). REQUIRED: [Pump.Start] panics without it, so that an overflow
+	// can never be consumed silently. State derived from events may be stale: apply the policy of
+	// [ResyncAfterLoss] (re-read saved accounts, history and devices; HandleNetworkChange so the core reports
+	// every registration again; treat every tracked call as unverified, the ABI cannot list calls).
 	Resync func()
 	// Observer sees every mapped event after Event returned (autopilot trace). Optional.
 	Observer func(domain.Event)
@@ -43,11 +47,12 @@ type Pump struct {
 
 	mu       sync.Mutex // guards gate
 	gate     chan struct{}
-	draining atomic.Bool // producers must not wait (shutdown in progress)
+	draining atomic.Bool // producers must not wait: release was called (PERMANENT, see release)
 	gone     atomic.Bool // the sink returned false: events are dropped for good
 	closed   atomic.Bool // in was closed (after a successful Destroy)
 
 	started atomic.Bool
+	goid    atomic.Uint64 // goroutine id of the pump goroutine (0 before Start)
 	onError func(error)
 
 	dropped  atomic.Uint64
@@ -88,8 +93,12 @@ func (p *Pump) put(ev dgcore.Event) {
 	}
 }
 
-// release stops producers from waiting (Shutdown is about to call dg_engine_destroy, which waits for the
-// handler that may be blocked on a full channel; this is the case when the sink itself calls Shutdown).
+// release stops producers from waiting: a put that finds the channel full drops the event instead (counted)
+// and every put that already waits is woken. It is PERMANENT, on purpose: CoreEngine.Shutdown calls it only
+// from dgcore's BeforeJoin hook, i.e. after dg_engine_destroy SUCCEEDED, so the engine is gone for good and
+// nothing may wait for the consumer again. (An earlier design released before destroy and re-armed after a
+// failed one; two concurrent Shutdowns could then re-arm behind the other's release and leave the delivery
+// goroutine waiting on a stuck sink. There is no re-arm any more, so that interleaving does not exist.)
 func (p *Pump) release() {
 	p.draining.Store(true)
 	p.closeGate()
@@ -106,19 +115,10 @@ func (p *Pump) closeGate() {
 	p.mu.Unlock()
 }
 
-// rearm undoes release after a failed destroy (the engine stays usable and keeps delivering).
-func (p *Pump) rearm() {
-	p.mu.Lock()
-	if !p.gone.Load() {
-		p.gate = make(chan struct{})
-	}
-	p.mu.Unlock()
-	p.draining.Store(false)
-}
-
-// finish closes the hand-off after a SUCCESSFUL destroy: no handler runs any more (dgcore joined them), so
-// no send can race the close. The goroutine drains what is buffered, then ends (Rust: a disconnected channel
-// is drained before recv fails).
+// finish closes the hand-off after a SUCCESSFUL destroy. INVARIANT: the channel is closed only after dgcore's
+// delivery goroutine (the only sender, via put) has been joined by DestroyWith, so no send can race the
+// close; finish must never be called while a producer can still run. The pump goroutine drains what is
+// buffered, then ends (Rust: a disconnected channel is drained before recv fails).
 func (p *Pump) finish() {
 	p.stopOnce.Do(func() {
 		p.closed.Store(true)
@@ -126,26 +126,50 @@ func (p *Pump) finish() {
 	})
 }
 
-// Start attaches the sink and starts the pump goroutine. A second call is ignored and returns false. The
-// goroutine ends when the engine was shut down and the buffer drained, or when sink.Event returns false.
+// Start attaches the sink and starts the pump goroutine. A second call is ignored and returns false, as is
+// a sink without Event. A sink without Resync is a programming error and PANICS with a clear message (not an
+// error return: callers that ignore the result would otherwise lose overflow notifications silently, and
+// the app's wiring runs Start at startup where a panic is found at once). The goroutine ends when the engine
+// was shut down and the buffer drained, or when sink.Event returns false.
 func (p *Pump) Start(sink Sink) bool {
-	if sink.Event == nil || !p.started.CompareAndSwap(false, true) {
+	if sink.Event == nil {
+		return false
+	}
+	if sink.Resync == nil {
+		panic("engine: Pump.Start needs Sink.Resync: dgcore's overflow marker (events were lost) must reach the app, see ResyncAfterLoss")
+	}
+	if !p.started.CompareAndSwap(false, true) {
 		return false
 	}
 	go p.run(sink)
 	return true
 }
 
+// onPumpGoroutine reports whether the caller is the pump goroutine (the sink).
+func (p *Pump) onPumpGoroutine() bool {
+	id := p.goid.Load()
+	return id != 0 && id == goroutineID()
+}
+
+// goroutineID parses the id of the calling goroutine out of runtime.Stack (diagnostics and re-entrancy
+// checks only).
+func goroutineID() uint64 {
+	var buf [64]byte
+	b := bytes.TrimPrefix(buf[:runtime.Stack(buf[:], false)], []byte("goroutine "))
+	if i := bytes.IndexByte(b, ' '); i > 0 {
+		b = b[:i]
+	}
+	id, _ := strconv.ParseUint(string(b), 10, 64)
+	return id
+}
+
 func (p *Pump) run(sink Sink) {
 	defer close(p.done)
+	p.goid.Store(goroutineID())
 	for ev := range p.in {
 		if IsOverflow(ev) {
 			p.resyncs.Add(1)
-			p.callSafely("Resync", func() {
-				if sink.Resync != nil {
-					sink.Resync()
-				}
-			})
+			p.callSafely("Resync", sink.Resync)
 			continue
 		}
 		mapped := MapEvent(ev)

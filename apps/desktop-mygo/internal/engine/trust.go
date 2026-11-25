@@ -5,7 +5,7 @@ package engine
 // app reads the Windows ROOT store itself, writes the certificates plus the optional extra CA file as one PEM
 // bundle next to the database and switches the engine to FILE_ONLY trust on that bundle.
 //
-// This file is portable and unit-tested on every OS; only reading the store ([nativeRoots]) is
+// This file is portable and unit-tested on every OS; only reading the store ([nativeRootEntries]) is
 // Windows-only (trust_windows.go, compile-checked from other systems, NOT executed). On other systems
 // configureTrust changes nothing: the core's SYSTEM trust (Keychain, /etc/ssl) is used.
 
@@ -107,36 +107,90 @@ func writeBundle(dir, tmp, dest string, data []byte) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if _, err := os.Stat(dest); err == nil {
-		if err := os.Remove(dest); err != nil {
-			return err
-		}
-	}
-	return os.Rename(tmp, dest)
+	return os.Rename(tmp, dest) // replaces dest atomically (MoveFileEx REPLACE_EXISTING on Windows)
 }
 
-// filterRoots keeps the certificates rustls-native-certs keeps on Windows: time-valid at now and usable for TLS
-// server authentication (no Extended Key Usage extension, or one that lists serverAuth). The Rust loader asks
-// CAPI (CertGetEnhancedKeyUsage), which also honours the "EKU property" an administrator can set on a store entry
-// without touching the certificate; this port reads the certificate's own extension only (no such CAPI wrapper in
-// package syscall), so it can differ for entries whose usage was restricted by property. A certificate that Go's
-// parser rejects is skipped (fewer roots than Rust, never more). Pure: testable on every OS.
-func filterRoots(ders [][]byte, now time.Time) [][]byte {
+// serverAuthOID is id-kp-serverAuth (rustls-native-certs: PKIX_SERVER_AUTH).
+const serverAuthOID = "1.3.6.1.5.5.7.3.1"
+
+// cryptENotFound is CRYPT_E_NOT_FOUND (0x80092004), the last-error value with which CertGetEnhancedKeyUsage
+// reports "this certificate carries no usage restriction at all".
+const cryptENotFound = 0x80092004
+
+// enhancedUsage is the answer of CAPI's CertGetEnhancedKeyUsage (flags 0) for one certificate context: the
+// union of the certificate's own EKU extension AND the EKU property that an administrator can set on the store
+// entry (certmgr: "Enable only the following purposes") to disable a root for server authentication without
+// touching the certificate. It is plain data so that the decision below is testable on every OS; only the
+// Windows wrapper (trust_windows.go) produces it from a real store.
+type enhancedUsage struct {
+	// AllUses: the call succeeded with a zero-length result and last error CRYPT_E_NOT_FOUND: no restriction,
+	// every use is allowed (schannel ValidUses::All).
+	AllUses bool
+	// OIDs is the list of allowed usages (schannel ValidUses::Oids). Empty with AllUses false means the usage
+	// list is empty: NO use is allowed.
+	OIDs []string
+	// Failed: the query itself failed (a call returned FALSE, or a zero-count answer came with a last error
+	// other than CRYPT_E_NOT_FOUND / success). The Rust crate unwraps that error and panics; this port excludes
+	// the certificate (never trust more than Rust would).
+	Failed bool
+}
+
+// classifyUsage is the interpretation of the second CertGetEnhancedKeyUsage call, exactly schannel's
+// CertContext::valid_uses: count is cUsageIdentifier, oids the identifiers, lastError the thread's last error
+// right after the call. With count == 0: CRYPT_E_NOT_FOUND = all uses, success (0) = empty list (none
+// allowed), anything else = failure. With count > 0 the last error is not consulted.
+func classifyUsage(oids []string, lastError uint32) enhancedUsage {
+	if len(oids) == 0 {
+		switch lastError {
+		case cryptENotFound:
+			return enhancedUsage{AllUses: true}
+		case 0:
+			return enhancedUsage{}
+		}
+		return enhancedUsage{Failed: true}
+	}
+	return enhancedUsage{OIDs: oids}
+}
+
+// serverAuthAllowed is rustls-native-certs' usable_for_rustls: all uses allowed, or serverAuth in the list.
+// An empty list allows nothing; a failed query allows nothing.
+func serverAuthAllowed(u enhancedUsage) bool {
+	if u.Failed {
+		return false
+	}
+	if u.AllUses {
+		return true
+	}
+	for _, o := range u.OIDs {
+		if o == serverAuthOID {
+			return true
+		}
+	}
+	return false
+}
+
+// rootEntry is one entry of the ROOT store as the Windows reader returns it.
+type rootEntry struct {
+	DER   []byte
+	Usage enhancedUsage
+}
+
+// filterRoots keeps what rustls-native-certs keeps on Windows (windows.rs): entries whose CAPI enhanced key
+// usage allows server authentication ([serverAuthAllowed]: honours the store-entry EKU property, not only the
+// certificate's extension) and that are time-valid at now (CertVerifyTimeValidity: NotBefore <= now <=
+// NotAfter, both inclusive; here read from the DER). A certificate that Go's parser rejects is skipped (fewer
+// roots than Rust, never more). Pure: testable on every OS.
+func filterRoots(entries []rootEntry, now time.Time) [][]byte {
 	var out [][]byte
-	for _, der := range ders {
-		c, err := x509.ParseCertificate(der)
+	for _, e := range entries {
+		if !serverAuthAllowed(e.Usage) {
+			continue
+		}
+		c, err := x509.ParseCertificate(e.DER)
 		if err != nil || now.Before(c.NotBefore) || now.After(c.NotAfter) {
 			continue
 		}
-		usable := len(c.ExtKeyUsage) == 0 && len(c.UnknownExtKeyUsage) == 0
-		for _, u := range c.ExtKeyUsage {
-			if u == x509.ExtKeyUsageServerAuth {
-				usable = true
-			}
-		}
-		if usable {
-			out = append(out, der)
-		}
+		out = append(out, e.DER)
 	}
 	return out
 }

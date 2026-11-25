@@ -68,7 +68,7 @@ func start(t *testing.T) *env {
 	if !e.client.TLSStatus().IsAvailable() {
 		t.Errorf("TLS with the system trust store is available on macOS: %#v", e.client.TLSStatus())
 	}
-	e.pump.Start(engine.Sink{Event: func(ev domain.Event) bool {
+	e.pump.Start(engine.Sink{Resync: func() { t.Errorf("unexpected resync: dgcore's queue overflowed") }, Event: func(ev domain.Event) bool {
 		e.mu.Lock()
 		e.st = state.Reduce(e.st, ev, domain.Timestamp(time.Now().UnixMilli()))
 		e.mu.Unlock()

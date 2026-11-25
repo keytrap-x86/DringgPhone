@@ -27,7 +27,10 @@ type Options struct {
 	// ExtraCAFile is a CA file to trust in addition to the system store (tests). Never a verification bypass.
 	ExtraCAFile domain.Option[string]
 	// DNSServers are handed to the core as they are (1..4 IP literals). Empty: the core discovers the system
-	// resolvers itself (macOS, Linux). Windows has no discovery in this port: see SystemDNSServers.
+	// resolvers itself (macOS, Linux). ON WINDOWS THE APP WIRING MUST FILL IT (internal/platform/dns provides
+	// the discovery, a port of the Rust app's GetAdaptersAddresses code); NewOptions does not, see
+	// SystemDNSServers. Left empty on Windows, the core falls back to a blocking getaddrinfo on its engine
+	// thread, and SRV lookups do not work.
 	DNSServers []string
 	// LibraryPath is the core shared library ("" = dgcore.DefaultPath: $DRINGG_CORE_LIB, else next to the executable).
 	LibraryPath string
@@ -35,6 +38,12 @@ type Options struct {
 	Loc i18n.Localizer
 	// OnLog receives core log lines (any thread order, never secrets). Optional; Rust does not install one.
 	OnLog func(dgcore.LogLevel, string)
+	// AssertOffUI is a development guard against calling the engine from the UI goroutine. When set, it is
+	// called at the entry of every [appengine.EngineClient] method of the real adapter that talks to the core
+	// (Shutdown included; PersistenceStatus and TLSStatus never block and are exempt) and is expected to
+	// panic or log when it runs on the UI goroutine. The app wiring sets it in development builds; nil
+	// (production) costs one comparison per call.
+	AssertOffUI func()
 	// OnError is told about a panic of a consumer handler (the pump's sink or OnLog). Optional.
 	OnError func(error)
 }
@@ -68,12 +77,11 @@ func (o Options) EngineConfig() dgcore.Config {
 }
 
 // SystemDNSServers are the DNS servers handed to the core by default. macOS and Linux: none, the core reads
-// the system resolvers itself. Windows: none either in this port. The Rust app asks
-// dringg_app_platform::dns (GetAdaptersAddresses, up to 4 servers, filtered) there; the Go port of that
-// platform function does not exist yet and the standard library has no GetAdaptersAddresses, so the Windows
-// app wiring must pass Options.DNSServers itself, otherwise the core falls back to a BLOCKING getaddrinfo on
-// its engine thread (header, dns_servers). Known gap: an explicit list is read once and not refreshed on
-// network change.
+// the system resolvers itself. Windows: none either HERE: the discovery (the Rust app's GetAdaptersAddresses
+// code, up to 4 servers, filtered) is provided by internal/platform/dns, and the Windows app wiring MUST pass
+// its result in Options.DNSServers (this package does not import it, to stay free of platform packages);
+// otherwise the core falls back to a BLOCKING getaddrinfo on its engine thread and cannot resolve SRV records
+// (header, dns_servers). Known gap: an explicit list is read once and not refreshed on network change.
 func SystemDNSServers() []string { return nil }
 
 // prepareDataDir creates the database's folder (mode 0700 outside Windows); errors are ignored. The core

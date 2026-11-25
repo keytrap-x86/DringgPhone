@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // Engine is one dg_engine plus the Go side of its callbacks. At most one exists per process
@@ -20,6 +21,7 @@ type Engine struct {
 
 	handle uintptr
 	events *queue[Event]
+	evDone chan struct{}   // closed when the event delivery goroutine ended
 	logs   *queue[logLine] // nil without OnLog
 
 	onEvent func(Event)
@@ -33,12 +35,13 @@ type Engine struct {
 	goids     [2]atomic.Uint64 // goroutine ids of the delivery goroutines
 	destroyM  sync.Mutex       // serialises Destroy
 	delivered atomic.Uint64
+	drainCut  atomic.Bool // a drain deadline passed before the delivery goroutine finished
 }
 
 // newEngine builds the Go side of an engine (queues, handlers) without touching the core.
 func newEngine(cfg Config) *Engine {
 	e := &Engine{
-		events:  newQueue(eventQueueLimit, overflowMark, Event{Type: EventOverflow}),
+		events: newQueue(eventQueueLimit, overflowMark, Event{Type: EventOverflow}), evDone: make(chan struct{}),
 		onEvent: cfg.OnEvent, onLog: cfg.OnLog, onError: cfg.OnError,
 	}
 	if cfg.OnLog != nil {
@@ -99,6 +102,7 @@ func (e *Engine) startDelivery() {
 	e.wg.Add(1)
 	go func() {
 		defer e.wg.Done()
+		defer close(e.evDone)
 		e.goids[0].Store(goid())
 		for {
 			ev, ok := e.events.pop()
@@ -157,13 +161,33 @@ func (e *Engine) safely(name string, f func()) {
 	f()
 }
 
-// shutdownGo cuts the consumer off and joins the delivery goroutines.
-func (e *Engine) shutdownGo() {
-	e.dead.Store(true)
+// shutdownGo cuts the consumer off at once (queued leftovers are discarded) and joins the delivery
+// goroutines.
+func (e *Engine) shutdownGo() { e.finishDestroy(DestroyOptions{}) }
+
+// finishDestroy is everything after a successful dg_engine_destroy (or the failed Create): no core
+// callback can fire any more, the handle is unregistered, log lines are abandoned, and the event queue is
+// either abandoned (Drain <= 0) or given o.Drain to reach the consumer; then BeforeJoin runs and the
+// delivery goroutines are joined.
+func (e *Engine) finishDestroy(o DestroyOptions) {
 	unregister(e.handle)
-	e.events.close()
 	if e.logs != nil {
 		e.logs.close()
+	}
+	if o.Drain > 0 {
+		e.events.closeAfterDrain()
+		t := time.NewTimer(o.Drain)
+		select {
+		case <-e.evDone:
+		case <-t.C:
+			e.drainCut.Store(true)
+		}
+		t.Stop()
+	}
+	e.dead.Store(true)
+	e.events.close()
+	if o.BeforeJoin != nil {
+		o.BeforeJoin()
 	}
 	e.wg.Wait()
 }
@@ -173,8 +197,35 @@ func (e *Engine) inHandler() bool {
 	return id == e.goids[0].Load() || id == e.goids[1].Load()
 }
 
+// DrainIncomplete reports whether a DestroyWith drain hit its deadline before the delivery goroutine had
+// finished: events may have been discarded (it can be pessimistic when the only thing left was the handler
+// call that was running at the deadline, which still completes).
+func (e *Engine) DrainIncomplete() bool { return e.drainCut.Load() }
+
+// InHandler reports whether the calling goroutine is one of this engine's delivery goroutines (OnEvent /
+// OnLog). Destroy and DestroyWith refuse such a caller with ErrReentrantDestroy; a wrapper can ask first to
+// avoid taking its own locks in that case.
+func (e *Engine) InHandler() bool { return e.inHandler() }
+
+// DestroyOptions tune DestroyWith.
+type DestroyOptions struct {
+	// Drain is how long events that are still queued when dg_engine_destroy has returned may take to reach
+	// OnEvent (in order, the overflow marker included). Zero (Destroy's behaviour) discards them. The wait
+	// ends as soon as the queue is empty and the last handler call returned, so a responsive consumer costs
+	// nothing; when the deadline passes the rest is discarded. Log lines are never drained.
+	Drain time.Duration
+	// AfterCore, if set, runs right after dg_engine_destroy SUCCEEDED (never after a failure), before the
+	// drain starts: the point from which no core callback can fire any more. A wrapper uses it to start its
+	// own deadline.
+	AfterCore func()
+	// BeforeJoin, if set, runs once after the drain (or at once without one) and BEFORE the delivery
+	// goroutines are joined. Use it to unblock an OnEvent that waits for its consumer: the join waits for
+	// the handler that is running right now.
+	BeforeJoin func()
+}
+
 // Destroy stops the engine (hangs up calls, unregisters accounts: bounded wait inside the
-// core). Contract:
+// core). It is DestroyWith(DestroyOptions{}). Contract:
 //   - events already queued, or emitted by the core DURING destroy, may still be delivered
 //     until dg_engine_destroy returns; after Destroy returns nil, no handler is running and none
 //     will start: queued leftovers are discarded and late core callbacks (there are none, the
@@ -188,11 +239,16 @@ func (e *Engine) inHandler() bool {
 //     the error is returned, nothing is torn down, and the engine stays registered and usable:
 //     Destroy can be called again. The header does not say the core can be half-destroyed after
 //     another failure; if it could, a retry reports it.
-func (e *Engine) Destroy() error {
+func (e *Engine) Destroy() error { return e.DestroyWith(DestroyOptions{}) }
+
+// DestroyWith is Destroy with a bounded drain of the queued events (see DestroyOptions). Everything said
+// for Destroy holds; with Drain > 0 the queued events are delivered before it returns, except that a handler
+// that does not return within the drain still blocks the join (BeforeJoin is the place to release it).
+func (e *Engine) DestroyWith(o DestroyOptions) error {
 	if e.inHandler() {
 		return ErrReentrantDestroy
 	}
-	return e.destroyWith(func(ptr uintptr) error {
+	return e.destroyOpts(o, func(ptr uintptr) error {
 		return call("dg_engine_destroy", func() int32 { return api.engineDestroy(ptr) })
 	})
 }
@@ -200,6 +256,10 @@ func (e *Engine) Destroy() error {
 // destroyWith is the decision logic of Destroy with the core call injected (unit-tested with
 // a stub).
 func (e *Engine) destroyWith(coreDestroy func(ptr uintptr) error) error {
+	return e.destroyOpts(DestroyOptions{}, coreDestroy)
+}
+
+func (e *Engine) destroyOpts(o DestroyOptions, coreDestroy func(ptr uintptr) error) error {
 	e.destroyM.Lock()
 	defer e.destroyM.Unlock()
 	e.mu.Lock()
@@ -213,7 +273,10 @@ func (e *Engine) destroyWith(coreDestroy func(ptr uintptr) error) error {
 	}
 	e.destroyed = true
 	e.mu.Unlock() // handlers may call Engine methods again (they get ErrDestroyed)
-	e.shutdownGo()
+	if o.AfterCore != nil {
+		o.AfterCore()
+	}
+	e.finishDestroy(o)
 	return nil
 }
 

@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -405,22 +404,97 @@ func testCert(t *testing.T, cn string, notBefore, notAfter time.Time, eku []x509
 	return der
 }
 
-// The root filter of rustls-native-certs on Windows: time-valid and usable for server authentication.
+// The root filter of rustls-native-certs on Windows: time-valid and usable for server authentication,
+// where "usable" is CAPI's CertGetEnhancedKeyUsage answer (certificate extension AND store-entry property).
 func TestFilterRootsKeepsTimeValidServerAuthRootsOnly(t *testing.T) {
 	now := time.Now()
 	h := time.Hour
-	valid := testCert(t, "valid-serverauth", now.Add(-h), now.Add(h), []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth})
-	noEKU := testCert(t, "valid-no-eku", now.Add(-h), now.Add(h), nil)
-	both := testCert(t, "valid-both", now.Add(-h), now.Add(h), []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth})
-	clientOnly := testCert(t, "client-only", now.Add(-h), now.Add(h), []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth})
-	codeOnly := testCert(t, "code-signing-only", now.Add(-h), now.Add(h), []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning})
-	expired := testCert(t, "expired", now.Add(-3*h), now.Add(-h), []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth})
+	all := enhancedUsage{AllUses: true}
+	srv := enhancedUsage{OIDs: []string{serverAuthOID}}
+	valid := testCert(t, "valid-serverauth", now.Add(-h), now.Add(h), nil)
+	expired := testCert(t, "expired", now.Add(-3*h), now.Add(-h), nil)
 	future := testCert(t, "future", now.Add(h), now.Add(3*h), nil)
-	got := filterRoots([][]byte{valid, clientOnly, noEKU, expired, future, []byte("not a certificate"), codeOnly, both, nil}, now)
-	if len(got) != 3 || !bytes.Equal(got[0], valid) || !bytes.Equal(got[1], noEKU) || !bytes.Equal(got[2], both) {
-		t.Fatalf("kept %d certificates, want the 3 usable ones in order", len(got))
+	atEdge := testCert(t, "just-valid", now.Add(-h), now.Add(h), nil)
+	entries := []rootEntry{
+		{valid, srv},
+		{valid, enhancedUsage{OIDs: []string{"1.3.6.1.5.5.7.3.2"}}}, // client auth only
+		{valid, all}, // no restriction
+		{valid, enhancedUsage{OIDs: []string{"1.3.6.1.5.5.7.3.3", "1.3.6.1.5.5.7.3.1"}}}, // serverAuth among others
+		{valid, enhancedUsage{}},                            // empty list: none
+		{valid, enhancedUsage{Failed: true}},                // query failed
+		{valid, enhancedUsage{AllUses: true, Failed: true}}, // failure wins
+		{expired, srv}, {future, all}, {[]byte("not a certificate"), all}, {nil, all},
+		{atEdge, enhancedUsage{OIDs: []string{"1.3.6.1.5.5.7.3.1.1"}}}, // a longer OID is not serverAuth
+	}
+	got := filterRoots(entries, now)
+	if len(got) != 3 {
+		t.Fatalf("kept %d certificates, want 3 (indexes 0, 2, 3)", len(got))
 	}
 	if len(filterRoots(nil, now)) != 0 {
 		t.Error("nil in, nothing out")
+	}
+}
+
+// The decision of rustls-native-certs / schannel as a table: the usage of an entry whose store property was
+// restricted by an administrator ("Enable only the following purposes") arrives here as a restricted OID list
+// even though the certificate's own extension allows serverAuth, and must be excluded.
+func TestServerAuthAllowedTable(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		u    enhancedUsage
+		want bool
+	}{
+		{"no restriction anywhere (CRYPT_E_NOT_FOUND)", classifyUsage(nil, cryptENotFound), true},
+		{"property disables the root for server auth: only code signing left", classifyUsage([]string{"1.3.6.1.5.5.7.3.3"}, 0), false},
+		{"property leaves serverAuth", classifyUsage([]string{"1.3.6.1.5.5.7.3.1"}, 0), true},
+		{"empty list, success: nothing allowed", classifyUsage(nil, 0), false},
+		{"empty list, another error: query failed", classifyUsage(nil, 5), false},
+		{"count > 0 ignores a stale last error", classifyUsage([]string{serverAuthOID}, cryptENotFound), true},
+		{"count > 0 without serverAuth ignores a stale NOT_FOUND", classifyUsage([]string{"1.2.3"}, cryptENotFound), false},
+		{"anyExtendedKeyUsage is not serverAuth (as in Rust)", classifyUsage([]string{"2.5.29.37.0"}, 0), false},
+		{"zero value", enhancedUsage{}, false},
+	} {
+		if got := serverAuthAllowed(c.u); got != c.want {
+			t.Errorf("%s: %+v -> %v, want %v", c.name, c.u, got, c.want)
+		}
+	}
+	if u := classifyUsage(nil, cryptENotFound); !u.AllUses || u.Failed || len(u.OIDs) != 0 {
+		t.Errorf("%+v", u)
+	}
+	if !classifyUsage(nil, 7).Failed {
+		t.Error("an unexpected last error with no usage is a failure")
+	}
+}
+
+// One rename replaces an existing bundle; the temporary file never survives, also when the rename fails.
+func TestTrustBundleReplacementIsASingleRenameAndFailureCleansUp(t *testing.T) {
+	dir := t.TempDir()
+	dest, tmp := filepath.Join(dir, trustBundleName), filepath.Join(dir, ".tmp-x")
+	if err := os.WriteFile(dest, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeBundle(dir, tmp, dest, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(dest); string(b) != "new" {
+		t.Errorf("bundle %q", b)
+	}
+	if _, err := os.Stat(tmp); !os.IsNotExist(err) {
+		t.Errorf("temporary file still there: %v", err)
+	}
+	// Failure: the destination is a non-empty directory, so the rename fails; configureWith removes the temp file
+	// and keeps the system trust.
+	db := filepath.Join(t.TempDir(), "dringg.sqlite")
+	bad := filepath.Join(filepath.Dir(db), trustBundleName)
+	if err := os.MkdirAll(filepath.Join(bad, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := dgcore.Config{DBPath: db}
+	out := configureWith(cfg, func() [][]byte { return [][]byte{{1, 2, 3}} })
+	if !reflect.DeepEqual(out, cfg) {
+		t.Errorf("config changed on failure: %+v", out)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(db), trustTempPrefix+"*")); len(left) != 0 {
+		t.Errorf("temporary file left after a failed rename: %v", left)
 	}
 }

@@ -364,7 +364,7 @@ func TestCoreShutdownFromTheSinkDoesNotDeadlock(t *testing.T) {
 	t.Cleanup(client.Shutdown)
 	done := make(chan struct{})
 	var once sync.Once
-	pump.Start(Sink{Event: func(e domain.Event) bool {
+	pump.Start(Sink{Resync: noResync, Event: func(e domain.Event) bool {
 		once.Do(func() { client.Shutdown(); close(done) }) // on the pump goroutine
 		return true
 	}})
@@ -395,7 +395,7 @@ func TestCoreStuckSinkDoesNotBlockShutdownAndJoinIsBounded(t *testing.T) {
 	t.Cleanup(client.Shutdown)
 	gate := make(chan struct{})
 	entered := make(chan struct{}, 1)
-	pump.Start(Sink{Event: func(domain.Event) bool {
+	pump.Start(Sink{Resync: noResync, Event: func(domain.Event) bool {
 		select {
 		case entered <- struct{}{}:
 		default:

@@ -83,7 +83,7 @@ func createWith(opts Options, h hooks) (*Created, error) {
 	if err != nil {
 		return fail(err)
 	}
-	return &Created{Client: &CoreEngine{eng: m.engine, pump: pump, tls: m.tls, persistence: m.persistence}, Pump: pump}, nil
+	return &Created{Client: &CoreEngine{eng: m.engine, src: m.engine, offUI: opts.AssertOffUI, pump: pump, tls: m.tls, persistence: m.persistence}, Pump: pump}, nil
 }
 
 // made is one successful creation with the decisions the fallback policy took.

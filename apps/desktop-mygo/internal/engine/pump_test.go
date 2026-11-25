@@ -70,7 +70,7 @@ func TestEventPumpAppliesInOrderAndEndsOnDisconnect(t *testing.T) {
 	pump := NewPump(nil)
 	st := state.NewAppState()
 	var mu sync.Mutex
-	if !pump.Start(Sink{Event: func(e domain.Event) bool {
+	if !pump.Start(Sink{Resync: noResync, Event: func(e domain.Event) bool {
 		mu.Lock()
 		st = state.Reduce(st, e, 0)
 		mu.Unlock()
@@ -149,15 +149,34 @@ func TestOverflowMarkerBecomesAnInOrderResyncNotAnEvent(t *testing.T) {
 	if s := pump.Stats(); s.Resyncs != 2 || s.Mapped != 2 {
 		t.Errorf("%+v", s)
 	}
-	// Without a Resync callback the marker is consumed silently (and counted).
-	p2 := NewPump(nil)
-	p2.Start(Sink{Event: func(domain.Event) bool { return true }})
-	p2.put(dgcore.Event{Type: dgcore.EventOverflow})
-	p2.finish()
-	p2.Join(5 * time.Second)
-	if p2.Stats().Resyncs != 1 {
-		t.Errorf("%+v", p2.Stats())
+}
+
+func noResync() {}
+
+// A sink without Resync is refused loudly: an overflow must never be consumed silently.
+func TestStartPanicsWithoutResyncAndNothingStarts(t *testing.T) {
+	pump := NewPump(nil)
+	func() {
+		defer func() {
+			r, _ := recover().(string)
+			if !contains(r, "Sink.Resync") || !contains(r, "overflow") {
+				t.Errorf("panic value %q must name Sink.Resync and the overflow", r)
+			}
+		}()
+		pump.Start(Sink{Event: func(domain.Event) bool { return true }})
+		t.Error("Start without Resync must panic")
+	}()
+	if pump.started.Load() {
+		t.Error("the refused Start must not start the pump")
 	}
+	if pump.Start(Sink{Resync: noResync}) {
+		t.Error("a sink without Event is refused")
+	}
+	if !pump.Start(Sink{Resync: noResync, Event: func(domain.Event) bool { return true }}) {
+		t.Error("a valid Start after a refused one works")
+	}
+	pump.finish()
+	pump.Join(5 * time.Second)
 }
 
 // Back-pressure and the marker path with a STUB source (the test plays dgcore's delivery goroutine by calling
@@ -217,7 +236,7 @@ func TestStuckSinkBackPressuresAndLosesNothingBelowTheCapThenResyncs(t *testing.
 func TestSinkReturningFalseEndsThePumpAndLaterEventsAreDroppedWithoutBlocking(t *testing.T) {
 	pump := NewPump(nil)
 	n := 0
-	pump.Start(Sink{Event: func(domain.Event) bool { n++; return n < 2 }})
+	pump.Start(Sink{Resync: noResync, Event: func(domain.Event) bool { n++; return n < 2 }})
 	for i := int32(1); i <= 3*pumpBuffer; i++ { // never blocks forever although nobody consumes any more
 		pump.put(reg(i, dgcore.RegFailed, 0, ""))
 	}
@@ -236,7 +255,7 @@ func TestSinkPanicIsRecoveredReportedAndThePumpContinues(t *testing.T) {
 	var errs []error
 	pump := NewPump(func(err error) { errs = append(errs, err) })
 	got := 0
-	pump.Start(Sink{Event: func(e domain.Event) bool {
+	pump.Start(Sink{Resync: noResync, Event: func(e domain.Event) bool {
 		got++
 		if got == 1 {
 			panic("sink bug")
@@ -263,7 +282,7 @@ func contains(s, sub string) bool {
 	return false
 }
 
-func TestReleaseUnblocksAProducerAndRearmRestoresWaiting(t *testing.T) {
+func TestReleaseUnblocksAProducerAndIsPermanent(t *testing.T) {
 	pump := NewPump(nil) // no consumer: the channel fills
 	for i := int32(0); i < pumpBuffer; i++ {
 		pump.put(reg(i, dgcore.RegNone, 0, ""))
@@ -287,18 +306,8 @@ func TestReleaseUnblocksAProducerAndRearmRestoresWaiting(t *testing.T) {
 	pump.release() // idempotent
 	pump.put(reg(1000, dgcore.RegNone, 0, ""))
 	if pump.Stats().Dropped != 2 {
-		t.Errorf("while draining a full channel drops: %d", pump.Stats().Dropped)
+		t.Errorf("after release a full channel drops, for good: %d", pump.Stats().Dropped)
 	}
-	pump.rearm()
-	blocked := make(chan struct{})
-	go func() { pump.put(reg(1001, dgcore.RegNone, 0, "")); close(blocked) }()
-	select {
-	case <-blocked:
-		t.Fatal("after rearm a full channel makes producers wait again")
-	case <-time.After(100 * time.Millisecond):
-	}
-	pump.release() // let the goroutine finish
-	<-blocked
 }
 
 func TestJoinOnANeverStartedPumpAndOnATimeout(t *testing.T) {
@@ -307,7 +316,7 @@ func TestJoinOnANeverStartedPumpAndOnATimeout(t *testing.T) {
 	}
 	pump := NewPump(nil)
 	hold := make(chan struct{})
-	pump.Start(Sink{Event: func(domain.Event) bool { <-hold; return true }})
+	pump.Start(Sink{Resync: noResync, Event: func(domain.Event) bool { <-hold; return true }})
 	pump.put(reg(1, dgcore.RegNone, 0, ""))
 	time.Sleep(50 * time.Millisecond)
 	if pump.Join(50 * time.Millisecond) {
@@ -328,7 +337,7 @@ func TestSinkMayShutDownTheEngineWithoutDeadlockingTheHandOff(t *testing.T) {
 	pump := NewPump(nil)
 	produced := make(chan struct{})
 	var once sync.Once
-	pump.Start(Sink{Event: func(domain.Event) bool {
+	pump.Start(Sink{Resync: noResync, Event: func(domain.Event) bool {
 		once.Do(func() { shutdownFromSink(pump, produced) })
 		return true
 	}})
@@ -354,7 +363,7 @@ func shutdownFromSink(pump *Pump, produced chan struct{}) {
 
 func TestHandlerErrorsAreNotLostWhenOnErrorIsNil(t *testing.T) {
 	pump := NewPump(nil)
-	pump.Start(Sink{Event: func(domain.Event) bool { panic(errors.New("x")) }})
+	pump.Start(Sink{Resync: noResync, Event: func(domain.Event) bool { panic(errors.New("x")) }})
 	pump.put(reg(1, dgcore.RegNone, 0, ""))
 	pump.finish()
 	if !pump.Join(5*time.Second) || pump.Stats().Panics != 1 {

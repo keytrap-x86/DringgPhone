@@ -3,6 +3,7 @@ package dgcore
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -23,6 +24,9 @@ func TestEveryHeaderFunctionIsBound(t *testing.T) {
 	decl := map[string]bool{}
 	for _, d := range regexp.MustCompile(`DG_CALL\s+(dg_[a-z0-9_]+)\s*\(`).FindAllStringSubmatch(h, -1) {
 		decl[d[1]] = true
+	}
+	for _, d := range declarationsWithoutCall(h) {
+		t.Errorf("%s is declared without DG_CALL (the binding cannot see it)", d)
 	}
 	bound := map[string]bool{}
 	for _, b := range bindings() {
@@ -50,8 +54,43 @@ func TestEveryHeaderFunctionIsBound(t *testing.T) {
 	if len(missing) > 0 || len(stale) > 0 {
 		t.Errorf("header functions not bound: %v; bound but not in the header: %v", missing, stale)
 	}
-	if len(decl) != 38 || len(bound) != 38 {
-		t.Logf("header declares %d functions, %d are bound (38 when this test was written)", len(decl), len(bound))
+	// bound == declared is asserted above (no missing, no stale); the count is only logged.
+	t.Logf("header declares %d functions, %d are bound (38 when this test was written)", len(decl), len(bound))
+}
+
+var (
+	declLineRE    = regexp.MustCompile(`(?m)^(?:DG_API\s+)?(?:const\s+)?[A-Za-z_][A-Za-z0-9_]*\s*\*?\s*(?:DG_CALL\s+)?(dg_[a-z0-9_]+)\s*\(`)
+	declAPILineRE = regexp.MustCompile(`(?m)^\s*DG_API[^;{]*?\b(dg_[a-z0-9_]+)\s*\(`)
+	declCallRE    = regexp.MustCompile(`DG_CALL\s+(dg_[a-z0-9_]+)\s*\(`)
+)
+
+// declarationsWithoutCall lists the dg_ functions the header text declares (a line that starts with DG_API,
+// or with a return type and a dg_ name at column 0) WITHOUT the DG_CALL macro: the registration regexp
+// would not see them and they would stay unbound.
+func declarationsWithoutCall(h string) []string {
+	with := map[string]bool{}
+	for _, d := range declCallRE.FindAllStringSubmatch(h, -1) {
+		with[d[1]] = true
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, re := range []*regexp.Regexp{declLineRE, declAPILineRE} {
+		for _, d := range re.FindAllStringSubmatch(h, -1) {
+			if !with[d[1]] && !seen[d[1]] {
+				seen[d[1]] = true
+				out = append(out, d[1])
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func TestDeclarationScanFindsAFunctionWithoutDGCall(t *testing.T) {
+	h := "DG_API int DG_CALL dg_ok(void);\nDG_API int dg_bad1(void);\nint dg_bad2(int x);\nDG_API const char *dg_bad3(void);\n" +
+		"typedef void (DG_CALL *dg_event_cb)(int);\n#define DG_API\n/* dg_in_comment(x) */\n"
+	if got := declarationsWithoutCall(h); !reflect.DeepEqual(got, []string{"dg_bad1", "dg_bad2", "dg_bad3"}) {
+		t.Errorf("got %v", got)
 	}
 }
 
@@ -88,9 +127,37 @@ func TestHeaderEnumsAndLimitsMatchTheGoConstants(t *testing.T) {
 		"DG_AUDIO_SESSION_AUTOMATIC": int64(AudioSessionAutomatic), "DG_AUDIO_SESSION_APP_CONTROLLED": int64(AudioSessionAppControlled),
 		"DG_AVAILABILITY_AVAILABLE": int64(AvailabilityAvailable), "DG_AVAILABILITY_BUSY": int64(AvailabilityBusy),
 		"DG_AVAILABILITY_AWAY": int64(AvailabilityAway), "DG_AVAILABILITY_DO_NOT_DISTURB": int64(AvailabilityDoNotDisturb),
-		"DG_AUDIO_DEVICE_DEFAULT": int64(DeviceDefault),
-		"DG_MAX_CALLS":            MaxCalls, "DG_MAX_PRESENCE_SUBSCRIPTIONS": MaxPresenceSubscription,
+		"DG_AUDIO_DEVICE_DEFAULT": int64(DeviceDefault), "DG_ABI_VERSION": ABIVersion, "DG_INVALID_ID": int64(InvalidID),
+		"DG_CALL_IDLE": int64(CallIdle), "DG_CALL_DIALING": int64(CallDialing), "DG_CALL_INCOMING": int64(CallIncoming),
+		"DG_CALL_RINGING": int64(CallRinging), "DG_CALL_CONNECTING": int64(CallConnecting), "DG_CALL_ACTIVE": int64(CallActive),
+		"DG_CALL_ENDED": int64(CallEnded), "DG_DIR_OUTGOING": int64(DirOutgoing), "DG_DIR_INCOMING": int64(DirIncoming),
+		"DG_MEDIA_NONE": int64(MediaNone), "DG_MEDIA_ACTIVE": int64(MediaActive), "DG_MEDIA_LOCAL_HOLD": int64(MediaLocalHold),
+		"DG_MEDIA_REMOTE_HOLD": int64(MediaRemoteHold), "DG_MEDIA_ERROR": int64(MediaError),
+		"DG_PRESENCE_UNKNOWN": int64(PresenceUnknown), "DG_PRESENCE_AVAILABLE": int64(PresenceAvailable),
+		"DG_PRESENCE_BUSY": int64(PresenceBusy), "DG_PRESENCE_AWAY": int64(PresenceAway), "DG_PRESENCE_OFFLINE": int64(PresenceOffline),
+		"DG_TRANSFER_NONE": int64(TransferNone), "DG_TRANSFER_REQUESTED": int64(TransferRequested),
+		"DG_TRANSFER_ACCEPTED": int64(TransferAccepted), "DG_TRANSFER_PROGRESS": int64(TransferProgress),
+		"DG_TRANSFER_SUCCEEDED": int64(TransferSucceeded), "DG_TRANSFER_FAILED": int64(TransferFailed),
+		"DG_AUDIO_STATE_NONE": int64(AudioStateNone), "DG_AUDIO_STATE_OPENING": int64(AudioStateOpening),
+		"DG_AUDIO_STATE_OPEN": int64(AudioStateOpen), "DG_AUDIO_STATE_FAILED": int64(AudioStateFailed),
+		"DG_AUDIO_STATE_CLOSED": int64(AudioStateClosed), "DG_AUDIO_STATE_WAITING_FOR_SESSION": int64(AudioStateWaitingForSession),
+		"DG_MAX_CALLS": MaxCalls, "DG_MAX_PRESENCE_SUBSCRIPTIONS": MaxPresenceSubscription,
 		"DG_MAX_SAVED_ACCOUNTS": MaxSavedAccounts, "DG_HISTORY_MAX_ROWS": HistoryMaxRows, "DG_UUID_SIZE": UUIDSize,
+	}
+	// The other direction: every enumerator and numeric DG_* define of the header must be mirrored. A new
+	// DG_ERR_*, event type, state or limit fails here until the Go side (and this table) know it.
+	var unmirrored []string
+	for name := range vals {
+		if _, ok := want[name]; !ok {
+			unmirrored = append(unmirrored, name)
+		}
+	}
+	sort.Strings(unmirrored)
+	if len(unmirrored) > 0 {
+		t.Errorf("header constants without a Go mirror in this test: %v", unmirrored)
+	}
+	if len(vals) < 60 {
+		t.Errorf("the header parse found only %d constants: the regexps no longer match", len(vals))
 	}
 	for name, got := range want {
 		hv, ok := vals[name]

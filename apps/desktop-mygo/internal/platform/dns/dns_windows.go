@@ -3,102 +3,57 @@
 package dns
 
 import (
+	"errors"
 	"net/netip"
-	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
-// COMPILE-CHECKED ONLY (never run on Windows by this work). iphlpapi GetAdaptersAddresses through syscall.LazyDLL;
-// the IP_ADAPTER_ADDRESSES_LH layout is declared here up to Ipv6Metric because syscall.IpAdapterAddresses stops at
-// FirstPrefix (no gateways, no metrics). The layout matches amd64/arm64 (natural alignment); 32-bit Windows would need
-// 8-byte alignment of the ULONG64 fields and is not a target.
+// COMPILE-CHECKED ONLY (never run on Windows by this work). GetAdaptersAddresses through
+// golang.org/x/sys/windows (v0.48.0, a direct requirement of the module): its IpAdapterAddresses already declares
+// FirstGatewayAddress, Ipv4Metric and Ipv6Metric, so no struct is hand-declared here any more (the earlier version
+// copied the IP_ADAPTER_ADDRESSES_LH layout by hand; the offsets of the x/sys type are pinned by
+// dns_windows_test.go instead).
 
-const (
-	gaaSkipAnycast   = 0x2
-	gaaSkipMulticast = 0x4
-	gaaIncludeGate   = 0x80
-	ifTypeLoopback   = 24
-	ifOperUp         = 1
-	errBufOverflow   = 111
-)
+// maxAdapterBytes caps the buffer GetAdaptersAddresses may ask for (it is a few KB per adapter).
+const maxAdapterBytes = 4 << 20
 
-type socketAddress struct {
-	sockaddr *byte
-	length   int32
-}
-
-type sockaddrList struct { // IP_ADAPTER_DNS_SERVER_ADDRESS / IP_ADAPTER_GATEWAY_ADDRESS: Length, Reserved, Next, SocketAddress
-	length   uint32
-	reserved uint32
-	next     *sockaddrList
-	address  socketAddress
-}
-
-type adapterAddresses struct {
-	length                uint32
-	ifIndex               uint32
-	next                  *adapterAddresses
-	adapterName           *byte
-	firstUnicast          uintptr
-	firstAnycast          uintptr
-	firstMulticast        uintptr
-	firstDNS              *sockaddrList
-	dnsSuffix             *uint16
-	description           *uint16
-	friendlyName          *uint16
-	physicalAddress       [8]byte
-	physicalAddressLength uint32
-	flags                 uint32
-	mtu                   uint32
-	ifType                uint32
-	operStatus            int32
-	ipv6IfIndex           uint32
-	zoneIndices           [16]uint32
-	firstPrefix           uintptr
-	transmitLinkSpeed     uint64
-	receiveLinkSpeed      uint64
-	firstWins             uintptr
-	firstGateway          *sockaddrList
-	ipv4Metric            uint32
-	ipv6Metric            uint32
-}
-
-var procGetAdaptersAddresses = syscall.NewLazyDLL("iphlpapi.dll").NewProc("GetAdaptersAddresses")
-
-func sockaddrOf(sa socketAddress) (netip.Addr, bool) {
-	if sa.sockaddr == nil || sa.length <= 0 || sa.length > 128 {
+func sockaddrOf(sa windows.SocketAddress) (netip.Addr, bool) {
+	if sa.Sockaddr == nil || sa.SockaddrLength <= 0 || sa.SockaddrLength > 128 {
 		return netip.Addr{}, false
 	}
-	return ParseSockaddr(unsafe.Slice(sa.sockaddr, sa.length))
+	return ParseSockaddr(unsafe.Slice((*byte)(unsafe.Pointer(sa.Sockaddr)), sa.SockaddrLength))
 }
 
 // adapters reads all adapters (nil on failure).
 func adapters() []Adapter {
-	flags := uintptr(gaaIncludeGate | gaaSkipAnycast | gaaSkipMulticast)
+	flags := uint32(windows.GAA_FLAG_INCLUDE_GATEWAYS | windows.GAA_FLAG_SKIP_ANYCAST | windows.GAA_FLAG_SKIP_MULTICAST)
 	size := uint32(16 * 1024)
 	var buf []uint64 // 8-byte aligned storage
 	for range 4 {
 		buf = make([]uint64, (int(size)+7)/8)
-		r, _, _ := procGetAdaptersAddresses.Call(0, flags, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
-		if r == 0 {
+		first := (*windows.IpAdapterAddresses)(unsafe.Pointer(&buf[0]))
+		err := windows.GetAdaptersAddresses(windows.AF_UNSPEC, flags, 0, first, &size)
+		if err == nil {
 			break
 		}
-		if r != errBufOverflow {
+		buf = nil
+		if !errors.Is(err, windows.ERROR_BUFFER_OVERFLOW) || size > maxAdapterBytes {
 			return nil
 		}
-		buf = nil
 	}
 	if buf == nil {
 		return nil
 	}
 	var out []Adapter
-	for p := (*adapterAddresses)(unsafe.Pointer(&buf[0])); p != nil; p = p.next {
-		a := Adapter{Up: p.operStatus == ifOperUp, Loopback: p.ifType == ifTypeLoopback}
-		if p.adapterName != nil {
-			a.Name = cString(p.adapterName)
+	for p := (*windows.IpAdapterAddresses)(unsafe.Pointer(&buf[0])); p != nil; p = p.Next {
+		a := Adapter{Up: p.OperStatus == windows.IfOperStatusUp, Loopback: p.IfType == windows.IF_TYPE_SOFTWARE_LOOPBACK}
+		if p.AdapterName != nil {
+			a.Name = cString(p.AdapterName)
 		}
-		for g := p.firstGateway; g != nil; g = g.next {
-			if ip, ok := sockaddrOf(g.address); ok && !ip.IsUnspecified() {
+		for g := p.FirstGatewayAddress; g != nil; g = g.Next {
+			if ip, ok := sockaddrOf(g.Address); ok && !ip.IsUnspecified() {
 				if ip.Is4() {
 					a.DefaultV4 = true
 				} else {
@@ -106,14 +61,14 @@ func adapters() []Adapter {
 				}
 			}
 		}
-		for d := p.firstDNS; d != nil; d = d.next {
-			if ip, ok := sockaddrOf(d.address); ok {
+		for d := p.FirstDnsServerAddress; d != nil; d = d.Next {
+			if ip, ok := sockaddrOf(d.Address); ok {
 				a.DNS = append(a.DNS, ip)
 			}
 		}
-		a.Metric = p.ipv6Metric
+		a.Metric = p.Ipv6Metric
 		if a.DefaultV4 {
-			a.Metric = p.ipv4Metric
+			a.Metric = p.Ipv4Metric
 		}
 		out = append(out, a)
 	}

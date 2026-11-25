@@ -84,7 +84,10 @@ func TestPollingReportsBaselineThenChangesOnly(t *testing.T) {
 
 // Rust: network/mod.rs::macos_coarse_probe_runs_and_reveals_no_address (adapted: RouteProbe names are interface names)
 func TestRouteProbeRunsAndRevealsNoAddress(t *testing.T) {
-	s := RouteProbe()
+	s, err := RouteProbe()
+	if err != nil {
+		t.Skip("net.Interfaces unavailable here:", err)
+	}
 	for n := range s.InterfaceNames {
 		if strings.ContainsAny(n, ".:") && !strings.ContainsAny(n, " ") && len(strings.Split(n, ".")) == 4 {
 			t.Errorf("address in %q", n)

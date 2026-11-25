@@ -6,6 +6,9 @@
 // (intents.AudioDeviceModel.HardwareChanged, which the core emits only when something changed). Idle: the goroutine
 // sleeps. Nothing is diffed here, so there is no debounce beyond the period.
 //
+// Shutdown: Stop never waits for the goroutine (no MyGo call is made here, so nothing can deadlock against the MyGo
+// main thread; a callback in flight finishes by itself), and it is safe to call twice or from any thread.
+//
 // Goroutines: Start launches one goroutine; the callback runs on it, without the package lock held (it may call
 // SetActive/Stop). The callback must not block for long.
 //

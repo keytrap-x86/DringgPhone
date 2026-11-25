@@ -10,6 +10,9 @@ type FakeSurface struct {
 	mu          sync.Mutex
 	unsupported bool
 	denyNext    bool
+	showErr     error
+	block       chan struct{}
+	entered     chan struct{}
 	log         []string // "show:<id>" / "close:<id>" in order
 	shown       []Request
 	clicks      map[string]func()
@@ -21,15 +24,42 @@ func (f *FakeSurface) SetUnsupported(v bool) { f.mu.Lock(); f.unsupported = v; f
 // DenyNext makes every Show fail with ErrDenied.
 func (f *FakeSurface) DenyNext(v bool) { f.mu.Lock(); f.denyNext = v; f.mu.Unlock() }
 
+// SetShowError makes every Show fail with err (nil: succeed again). ErrDenied is handled like a denial.
+func (f *FakeSurface) SetShowError(err error) { f.mu.Lock(); f.showErr = err; f.mu.Unlock() }
+
+// BlockShows makes every Show wait for a value on ch or for its context (a permission prompt left open). entered
+// (optional, buffered) receives one value per Show that started waiting.
+func (f *FakeSurface) BlockShows(ch, entered chan struct{}) {
+	f.mu.Lock()
+	f.block, f.entered = ch, entered
+	f.mu.Unlock()
+}
+
 // Supported implements Surface.
 func (f *FakeSurface) Supported() bool { f.mu.Lock(); defer f.mu.Unlock(); return !f.unsupported }
 
 // Show implements Surface.
-func (f *FakeSurface) Show(_ context.Context, r Request) error {
+func (f *FakeSurface) Show(ctx context.Context, r Request) error {
+	f.mu.Lock()
+	block, entered := f.block, f.entered
+	f.mu.Unlock()
+	if block != nil {
+		if entered != nil {
+			entered <- struct{}{}
+		}
+		select {
+		case <-block:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.denyNext {
 		return ErrDenied
+	}
+	if f.showErr != nil {
+		return f.showErr
 	}
 	f.log = append(f.log, "show:"+r.ID)
 	f.shown = append(f.shown, r)

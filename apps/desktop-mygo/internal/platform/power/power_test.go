@@ -55,3 +55,57 @@ func TestWakeEventDelivery(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 }
+
+// new: the source selection per OS name, with fakes.
+func TestSelectSource(t *testing.T) {
+	h := &FakeHooks{}
+	yes, no := func() bool { return true }, func() bool { return false }
+	if _, ok := SelectSource("linux", h, no).(*ClockJumpSource); !ok {
+		t.Fatal("Linux without logind must fall back")
+	}
+	if _, ok := SelectSource("linux", h, nil).(*ClockJumpSource); !ok {
+		t.Fatal("unknown logind must fall back")
+	}
+	for _, c := range []struct {
+		os string
+		f  func() bool
+	}{{"linux", yes}, {"darwin", no}, {"windows", no}, {"darwin", nil}} {
+		if _, ok := SelectSource(c.os, h, c.f).(*Source); !ok {
+			t.Fatalf("%s must use MyGo's hook", c.os)
+		}
+	}
+	cj := SelectSource("linux", h, no).(*ClockJumpSource)
+	if cj.Period != 5*time.Second || cj.Threshold != 15*time.Second {
+		t.Fatalf("Rust values: %v %v", cj.Period, cj.Threshold)
+	}
+	// the hook source really registers and delivers
+	got := make(chan struct{}, 1)
+	s := SelectSource("darwin", h, nil)
+	s.Start(func() { got <- struct{}{} })
+	h.Resume()
+	select {
+	case <-got:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no wake")
+	}
+	s.Stop()
+	if h.Registered() != 0 {
+		t.Fatal("still registered")
+	}
+	if SystemSource() == nil {
+		t.Fatal("SystemSource")
+	}
+}
+
+func TestParseGdbusBool(t *testing.T) {
+	for in, want := range map[string]bool{"(true,)\n": true, "(false,)": false} {
+		if got, err := ParseGdbusBool(in); err != nil || got != want {
+			t.Errorf("%q", in)
+		}
+	}
+	for _, in := range []string{"", "Error", "(true, 1)"} {
+		if _, err := ParseGdbusBool(in); err == nil {
+			t.Errorf("accepted %q", in)
+		}
+	}
+}

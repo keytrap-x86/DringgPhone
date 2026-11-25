@@ -7,10 +7,10 @@ type MyGoWindow struct{ W *mygo.Window }
 
 var _ Window = MyGoWindow{}
 
-// Restore, Show, Focus, SetAlwaysOnTop, FlashFrame, IsFocused, IsMinimized forward to the MyGo window.
+// Restore, Show, SetAlwaysOnTop, FlashFrame, IsVisible, IsFocused, IsMinimized forward to the MyGo window.
 func (m MyGoWindow) Restore()              { m.W.Restore() }
 func (m MyGoWindow) Show()                 { m.W.Show() }
-func (m MyGoWindow) Focus()                { m.W.Focus() }
+func (m MyGoWindow) IsVisible() bool       { return m.W.IsVisible() }
 func (m MyGoWindow) SetAlwaysOnTop(v bool) { m.W.SetAlwaysOnTop(v) }
 func (m MyGoWindow) FlashFrame(v bool)     { m.W.FlashFrame(v) }
 func (m MyGoWindow) IsFocused() bool       { return m.W.IsFocused() }

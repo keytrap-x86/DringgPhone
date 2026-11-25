@@ -4,7 +4,9 @@
 // WM_POWERBROADCAST PBT_APMRESUMEAUTOMATIC only, Linux logind PrepareForSleep), so Source uses it. Differences from
 // Rust: Windows does not report PBT_APMRESUMESUSPEND (a user-initiated resume without the automatic one), and macOS
 // and Linux now get a real OS event instead of the Rust clock-jump heuristic. ClockJumpSource (the Rust heuristic) is
-// kept as an optional fallback and for the ported tests.
+// the fallback of SystemSource where the hook cannot work: Linux without logind (SelectSource).
+//
+// Use SystemSource() for the real thing; SelectSource is its pure, tested selection logic.
 //
 // Goroutines: the MyGo OnResume callback runs on the MyGo main thread; Source forwards to the app callback on a fresh
 // goroutine so the UI thread never blocks. ClockJumpSource calls its callback from its own goroutine.

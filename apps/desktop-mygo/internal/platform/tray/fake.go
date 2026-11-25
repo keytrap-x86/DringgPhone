@@ -1,6 +1,10 @@
 package tray
 
-import "sync"
+import (
+	"bytes"
+	"image/png"
+	"sync"
+)
 
 // FakeSurface records what the tray was told. The zero value is ready. Safe for concurrent use.
 type FakeSurface struct {
@@ -13,12 +17,37 @@ type FakeSurface struct {
 	destroys  int
 	last      []Entry
 	onSelect  func(string)
+	iconWidth int
+	// blockCreate, when set, makes Create wait for it (NewTray waiting for app readiness); entered gets a value.
+	blockCreate, entered chan struct{}
 }
+
+// BlockCreate makes Create wait for a value on ch (entered, buffered, is told when Create started waiting).
+func (f *FakeSurface) BlockCreate(ch, entered chan struct{}) {
+	f.mu.Lock()
+	f.blockCreate, f.entered = ch, entered
+	f.mu.Unlock()
+}
+
+// IconWidth is the pixel width of the PNG given to the last Create.
+func (f *FakeSurface) IconWidth() int { f.mu.Lock(); defer f.mu.Unlock(); return f.iconWidth }
 
 // Create implements Surface.
 func (f *FakeSurface) Create(icon []byte, template bool, tooltip string, entries []Entry, onSelect func(string)) (Handle, error) {
 	f.mu.Lock()
+	block, entered := f.blockCreate, f.entered
+	f.mu.Unlock()
+	if block != nil {
+		if entered != nil {
+			entered <- struct{}{}
+		}
+		<-block
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
+	if cfg, err := png.DecodeConfig(bytes.NewReader(icon)); err == nil {
+		f.iconWidth = cfg.Width
+	}
 	if f.CreateErr != nil {
 		return nil, f.CreateErr
 	}

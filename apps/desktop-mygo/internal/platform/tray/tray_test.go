@@ -2,6 +2,7 @@ package tray
 
 import (
 	"bytes"
+	"errors"
 	"image/png"
 	"reflect"
 	"sync/atomic"
@@ -10,6 +11,7 @@ import (
 
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/core/platform"
 	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/core/state"
 )
@@ -156,7 +158,7 @@ func TestPNGIconsDecodeAndTemplateIsMonochrome(t *testing.T) {
 // rebuild the menu; a menu change does not touch the icon.
 func TestMenuRebuildOnlyWhenTheModelChanges(t *testing.T) {
 	surf := &FakeSurface{}
-	c := New(Options{Surface: surf})
+	c := New(Options{Surface: surf, OS: "linux", HostAvailable: func() bool { return true }})
 	defer c.Close()
 	base := View{State: present.TrayAllRegistered, Tooltip: "ok", Entries: []Entry{{Label: "a"}, {ID: "quit", Label: "Quit"}}}
 	c.Update(base)
@@ -190,7 +192,7 @@ func TestMenuRebuildOnlyWhenTheModelChanges(t *testing.T) {
 func TestClicksAreDeliveredAsValues(t *testing.T) {
 	surf := &FakeSurface{}
 	got := make(chan Command, 4)
-	c := New(Options{Surface: surf, Sink: func(c Command) { got <- c }})
+	c := New(Options{Surface: surf, OS: "linux", HostAvailable: func() bool { return true }, Sink: func(c Command) { got <- c }})
 	c.Update(View{State: present.TrayNoAccounts, Entries: []Entry{{ID: "quit", Label: "Quit"}}})
 	c.Flush()
 	surf.Select("call:5:end")
@@ -208,7 +210,9 @@ func TestClicksAreDeliveredAsValues(t *testing.T) {
 		t.Fatalf("unexpected %v", cmd)
 	case <-time.After(30 * time.Millisecond):
 	}
-	c.Close()
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, _, _, d := surf.Counts(); d != 1 {
 		t.Fatal("not destroyed")
 	}
@@ -219,7 +223,7 @@ func TestAvailabilityDetection(t *testing.T) {
 	var reported atomic.Int32
 	var avail atomic.Bool
 	surf := &FakeSurface{}
-	c := New(Options{Surface: surf, HostAvailable: func() bool { return false }, OnAvailability: func(a bool, _ error) { reported.Add(1); avail.Store(a) }})
+	c := New(Options{Surface: surf, OS: "linux", HostAvailable: func() bool { return false }, OnAvailability: func(a bool, _ error) { reported.Add(1); avail.Store(a) }})
 	c.Update(View{})
 	c.Update(View{State: present.TrayIncoming})
 	c.Flush()
@@ -229,5 +233,208 @@ func TestAvailabilityDetection(t *testing.T) {
 	}
 	if cr, _, _, _, _ := surf.Counts(); cr != 0 {
 		t.Fatal("created without host")
+	}
+}
+
+// new: M5 the per-OS click model is explicit.
+func TestClickBehaviorPerOS(t *testing.T) {
+	rows := []struct {
+		os   string
+		want ClickBehavior
+	}{
+		{"windows", ClickBehavior{Left: ClickShowsWindow, Right: ClickOpensMenu, RegisterOnClick: true}},
+		{"darwin", ClickBehavior{Left: ClickOpensMenu, Right: ClickOpensMenu, RegisterOnClick: false}},
+		{"linux", ClickBehavior{Left: ClickOnActivateOnly, Right: ClickOpensMenu, RegisterOnClick: true}},
+		{"freebsd", ClickBehavior{Left: ClickOnActivateOnly, Right: ClickOpensMenu, RegisterOnClick: true}},
+	}
+	for _, r := range rows {
+		if got := ClickBehaviorFor(r.os); got != r.want {
+			t.Errorf("%s: %+v", r.os, got)
+		}
+	}
+}
+
+// new: M5 macOS = menu on click; in the idle menu the first actionable item is Show. (With a live call the core's
+// menu lists the call actions before Show: core order, reported, not changed here.)
+func TestFirstActionableItemIsShow(t *testing.T) {
+	for _, e := range ViewOf(en, state.NewAppState()).Entries {
+		if e.ID != "" {
+			if e.ID != IDShow {
+				t.Fatalf("first actionable entry is %q", e.ID)
+			}
+			return
+		}
+	}
+	t.Fatal("no actionable entry")
+}
+
+// new: M5 '&' is doubled on Windows only (mnemonic marker there).
+func TestAmpersandIsEscapedOnWindowsOnly(t *testing.T) {
+	rows := []struct{ os, in, want string }{
+		{"windows", "Decline: AT&T", "Decline: AT&&T"},
+		{"windows", "a && b", "a &&&& b"},
+		{"windows", "plain", "plain"},
+		{"darwin", "Decline: AT&T", "Decline: AT&T"},
+		{"linux", "Decline: AT&T", "Decline: AT&T"},
+	}
+	for _, r := range rows {
+		if got := LabelFor(r.os, r.in); got != r.want {
+			t.Errorf("%s %q: %q", r.os, r.in, got)
+		}
+	}
+}
+
+// new: M5 icon size per OS from the named table, used by the controller.
+func TestIconSizeTableAndControllerDefault(t *testing.T) {
+	if IconSizeFor("darwin") != 36 || IconSizeFor("windows") != 32 || IconSizeFor("linux") != 48 || IconSizeFor("plan9") != 32 {
+		t.Fatal("table")
+	}
+	for os, want := range map[string]int{"darwin": 36, "windows": 32, "linux": 48} {
+		surf := &FakeSurface{}
+		c := New(Options{Surface: surf, OS: os, HostAvailable: func() bool { return true }})
+		c.Update(View{State: present.TrayNoAccounts})
+		c.Flush()
+		if surf.IconWidth() != want {
+			t.Errorf("%s: icon %d px", os, surf.IconWidth())
+		}
+		c.Close()
+	}
+	surf := &FakeSurface{}
+	c := New(Options{Surface: surf, OS: "darwin", IconSize: 20})
+	defer c.Close()
+	c.Update(View{})
+	c.Flush()
+	if surf.IconWidth() != 20 {
+		t.Fatal("explicit IconSize wins")
+	}
+}
+
+// new: M5 the tray id comes from the identity; production is refused outside a release build.
+func TestTrayIdentityGuard(t *testing.T) {
+	prod := platform.ProductionIdentity()
+	if _, err := newMyGoSurface(prod, "darwin", false); !errors.Is(err, ErrProductionTrayID) {
+		t.Fatal("production id must be refused without the release tag", err)
+	}
+	s, err := newMyGoSurface(prod, "darwin", true)
+	if err != nil || s.ID() != prod.AppID()+TrayIDSuffix {
+		t.Fatal(err, s.ID())
+	}
+	dev, err := newMyGoSurface(platform.DevAppIdentity(), "linux", false)
+	if err != nil || dev.ID() != platform.DevAppIdentity().AppID()+".tray" || dev.ID() == s.ID() {
+		t.Fatal(err, dev.ID())
+	}
+	if !platform.ReleaseBuild {
+		if _, err := NewMyGoSurface(prod, ""); !errors.Is(err, ErrProductionTrayID) {
+			t.Fatal("NewMyGoSurface must use platform.ReleaseBuild", err)
+		}
+		if _, err := NewMyGoSurface(platform.AppIdentity{}, ""); err != nil {
+			t.Fatal("the zero (unbundled) identity is not production", err)
+		}
+	}
+}
+
+// new: M7 pure decision and parsers of the Linux StatusNotifierWatcher check.
+func TestWatcherAvailabilityDecision(t *testing.T) {
+	yes := func() (bool, error) { return true, nil }
+	no := func() (bool, error) { return false, nil }
+	bad := func() (bool, error) { return true, errors.New("timeout") }
+	if !WatcherAvailable(yes) || WatcherAvailable(no) || WatcherAvailable(bad) || WatcherAvailable(nil) {
+		t.Fatal("unknown must mean unavailable")
+	}
+	for in, want := range map[string]bool{"(true,)\n": true, "(false,)": false} {
+		if got, err := ParseGdbusBool(in); err != nil || got != want {
+			t.Errorf("gdbus %q", in)
+		}
+	}
+	for _, in := range []string{"", "Error: x", "(true, false)", "true"} {
+		if _, err := ParseGdbusBool(in); err == nil {
+			t.Errorf("gdbus accepted %q", in)
+		}
+	}
+	reply := "method return time=1.2 sender=org.freedesktop.DBus -> destination=:1.5 serial=3 reply_serial=2\n   boolean "
+	if got, err := ParseDBusSendBool(reply + "true\n"); err != nil || !got {
+		t.Fatal(got, err)
+	}
+	if got, err := ParseDBusSendBool(reply + "false\n"); err != nil || got {
+		t.Fatal(got, err)
+	}
+	if _, err := ParseDBusSendBool("method return\n"); err == nil {
+		t.Fatal("accepted")
+	}
+	if DefaultHostAvailable("windows") != nil || DefaultHostAvailable("darwin") != nil {
+		t.Fatal("only Linux has a host check")
+	}
+}
+
+// new: M7 with no host the controller reports unavailable once and never creates an icon (Linux, injected check).
+func TestLinuxWithoutHostReportsUnavailable(t *testing.T) {
+	var reported atomic.Int32
+	surf := &FakeSurface{}
+	c := New(Options{Surface: surf, OS: "linux", HostAvailable: func() bool { return WatcherAvailable(func() (bool, error) { return false, nil }) },
+		OnAvailability: func(a bool, _ error) {
+			if a {
+				t.Error("must be unavailable")
+			}
+			reported.Add(1)
+		}})
+	defer c.Close()
+	c.Update(View{})
+	c.Flush()
+	if reported.Load() != 1 {
+		t.Fatal("report")
+	}
+}
+
+// new: M3 Close while NewTray still waits for the app: bounded, the late icon is destroyed by the abandoned worker,
+// Close twice and Flush after Close are safe.
+func TestCloseWhileCreateIsStuck(t *testing.T) {
+	old := closeTimeout
+	closeTimeout = 150 * time.Millisecond
+	defer func() { closeTimeout = old }()
+	surf := &FakeSurface{}
+	release, entered := make(chan struct{}), make(chan struct{}, 1)
+	surf.BlockCreate(release, entered)
+	c := New(Options{Surface: surf, OS: "linux", HostAvailable: func() bool { return true }})
+	c.Update(View{State: present.TrayNoAccounts})
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Create not entered")
+	}
+	if c.Flush() {
+		t.Fatal("Flush cannot complete behind a stuck Create")
+	}
+	if err := c.Close(); !errors.Is(err, ErrCloseTimeout) {
+		t.Fatal(err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if c.Flush() {
+		t.Fatal("Flush after Close")
+	}
+	c.Update(View{}) // no panic
+	close(release)   // the app became ready after all
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, _, _, _, d := surf.Counts(); d == 1 {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("the late icon was not destroyed")
+}
+
+// new: Update keeps its own copy of the entries.
+func TestUpdateCopiesTheEntries(t *testing.T) {
+	surf := &FakeSurface{}
+	c := New(Options{Surface: surf, OS: "linux", HostAvailable: func() bool { return true }})
+	defer c.Close()
+	entries := []Entry{{Label: "a"}, {ID: "quit", Label: "Quit"}}
+	c.Update(View{Entries: entries})
+	entries[0].Label = "mutated"
+	c.Flush()
+	if surf.last[0].Label != "a" {
+		t.Fatal("the controller kept the caller's slice")
 	}
 }

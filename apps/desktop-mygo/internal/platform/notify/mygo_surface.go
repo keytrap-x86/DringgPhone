@@ -13,7 +13,9 @@ type MyGoSurface struct{}
 
 var _ Surface = MyGoSurface{}
 
-// Supported is mygo.NotificationsSupported (macOS needs a packaged app).
+// Supported is mygo.NotificationsSupported (macOS needs a packaged app). On Linux it only checks that a session bus
+// can be reached; a missing or broken notification daemon is NOT detected here: Show then fails and the error goes to
+// Options.OnError or the Notifier's DroppedErrors counter. Windows: always true.
 func (MyGoSurface) Supported() bool { return mygo.NotificationsSupported() }
 
 // Show creates and shows a notification; a notification with the same ID replaces the one still shown.

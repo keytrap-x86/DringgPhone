@@ -67,17 +67,12 @@ func (c *Core) sink() engine.Sink {
 	}
 }
 
-// noteEvent verifies a call that the core reported on after an event loss.
+// noteEvent verifies a call that the core reported on after an event loss. ONLY a call-state event does: it refreshes the
+// whole state of the call (state, direction, account). A media, DTMF or transfer event proves that the call existed a moment
+// ago, not that the state held for it (a lost Ended or state change is not repaired by it), so it leaves the call unverified.
 func (c *Core) noteEvent(e domain.Event) {
-	switch ev := e.(type) {
-	case domain.CallStateEvent:
-		c.unv.verify(ev.Call)
-	case domain.CallMediaEvent:
-		c.unv.verify(ev.Call)
-	case domain.DtmfEvent:
-		c.unv.verify(ev.Call)
-	case domain.CallTransferEvent:
-		c.unv.verify(ev.Call)
+	if ev, ok := e.(domain.CallStateEvent); ok && c.unv.verify(ev.Call) {
+		c.signalUI() // the unverified set is part of the publication
 	}
 }
 
@@ -110,10 +105,10 @@ func (c *Core) onResync() {
 	n := c.unv.markAll(c.store.State())
 	c.trace.line("trace", fmt.Sprintf("resync: events were lost; %d tracked calls are unverified", n))
 	c.signalUI()
-	c.queue.Submit(c.resyncJob)
+	c.slow.Submit(c.resyncJob)
 }
 
-// resyncJob runs on the queue worker.
+// resyncJob runs on the slow lane (it owns the history and audio models).
 func (c *Core) resyncJob() {
 	rep, err := engine.ResyncAfterLoss(c.guarded)
 	info := &ResyncInfo{AudioDevices: len(rep.AudioDevices), SavedAccounts: len(rep.SavedAccounts), HistoryCount: rep.HistoryCount, ProfilesShown: len(c.store.State().Profiles)}
@@ -145,5 +140,6 @@ func (c *Core) callGone(call domain.CallID, err error) {
 		}
 	}
 	c.unv.verify(call)
+	c.signalUI()
 	c.store.ApplyEvent(domain.NewCallStateEvent(call, acc, domain.CallEnded, domain.DirectionUnset, "", 0, "no longer known to the engine"))
 }

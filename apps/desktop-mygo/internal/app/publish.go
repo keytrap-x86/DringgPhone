@@ -3,6 +3,7 @@ package app
 import (
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/intents"
@@ -26,6 +27,8 @@ type publisher struct {
 	subs     map[int]func()
 	next     int
 	revision atomic.Uint64
+	// gen moves with every push: a publication built for an older generation is stale.
+	gen atomic.Uint64
 }
 
 func newPublisher() *publisher {
@@ -34,6 +37,7 @@ func newPublisher() *publisher {
 
 // push appends a change (nil pair: a bare wake-up) and kicks the goroutine. Never blocks.
 func (p *publisher) push(ch *change) {
+	p.gen.Add(1)
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
@@ -77,8 +81,10 @@ func (p *publisher) take() ([]change, []func()) {
 	return pairs, subs
 }
 
-// run is the goroutine. react handles one change in order; wake-ups follow once per batch.
-func (p *publisher) run(react func(old, cur *state.AppState)) {
+// run is the goroutine. react handles one change in order; after (optional) publishes once per batch, then the wake-ups
+// follow (unless the publisher was closed meanwhile: a close that gave up waiting for a stuck react never lets a later wake
+// run).
+func (p *publisher) run(react func(old, cur *state.AppState), after func()) {
 	defer close(p.done)
 	for {
 		select {
@@ -86,31 +92,48 @@ func (p *publisher) run(react func(old, cur *state.AppState)) {
 		case <-p.stop:
 			return
 		}
-		pairs, subs := p.take()
+		pairs, _ := p.take()
 		for _, ch := range pairs {
 			react(ch.old, ch.cur)
 		}
-		p.revision.Add(1)
+		if after != nil {
+			after()
+		}
+		p.mu.Lock()
+		if p.closed {
+			p.mu.Unlock()
+			return
+		}
+		subs := make([]func(), 0, len(p.subs))
+		for _, f := range p.subs {
+			subs = append(subs, f)
+		}
+		p.mu.Unlock()
 		for _, f := range subs {
 			safely(f)
 		}
 	}
 }
 
-// close stops the goroutine and waits for it (it never runs a wake-up after close returns). Idempotent.
-func (p *publisher) close() {
+// close stops the goroutine and waits for it at most timeout (a goroutine stuck in a reaction or a subscriber is abandoned:
+// it ends by itself when it returns and never runs another wake-up). Reports whether it ended. Idempotent.
+func (p *publisher) close(timeout time.Duration) bool {
 	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		<-p.done
-		return
+	if !p.closed {
+		p.closed = true
+		p.pairs = nil
+		p.subs = map[int]func(){}
+		close(p.stop)
 	}
-	p.closed = true
-	p.pairs = nil
-	p.subs = map[int]func(){}
 	p.mu.Unlock()
-	close(p.stop)
-	<-p.done
+	t := time.NewTimer(timeout)
+	defer t.Stop()
+	select {
+	case <-p.done:
+		return true
+	case <-t.C:
+		return false
+	}
 }
 
 func safely(f func()) {
@@ -124,7 +147,7 @@ func (c *Core) onStoreChange(old, cur *state.AppState) { c.pub.push(&change{old,
 // onStoreEvent is the store's event subscriber (transient events): presence events go to the presence model on the queue.
 func (c *Core) onStoreEvent(e domain.Event) bool {
 	if _, ok := e.(domain.PresenceEvent); ok {
-		c.queue.Submit(func() { c.env.Presence.Apply(c.store, e) })
+		c.slow.Submit(func() { c.env.Presence.Apply(c.store, e) })
 	}
 	return !c.quitting.Load()
 }
@@ -149,16 +172,25 @@ func (c *Core) react(old, cur *state.AppState) {
 func (c *Core) modelReactions(old, cur *state.AppState) {
 	if cur.Engine == state.EngineRunningStatus() && c.audioArmed.CompareAndSwap(false, true) {
 		c.audioRev.Store(cur.AudioDevicesRevision)
-		c.queue.Submit(func() { c.env.Audio.EngineStarted(c.store) })
+		c.slow.Submit(func() { c.env.Audio.EngineStarted(c.store) })
 	} else if c.audioArmed.Load() && cur.AudioDevicesRevision != c.audioRev.Load() {
 		c.audioRev.Store(cur.AudioDevicesRevision)
-		c.queue.Submit(func() { c.env.Audio.Reload(c.store, false) })
+		c.slow.Submit(func() { c.env.Audio.Reload(c.store, false) })
 	}
 	if len(cur.Calls) > 0 || len(old.Calls) > 0 {
-		c.queue.Submit(func() { _ = c.env.Supervised.Reconcile(c.store) })
+		// coalesced: at most one reconcile is queued; it reads the state when it RUNS, so a pile of state changes behind a
+		// stuck call-lane job becomes one job
+		if c.supPending.CompareAndSwap(false, true) {
+			if !c.calls.Submit(func() {
+				c.supPending.Store(false) // before the read: a change after it queues the next one
+				_ = c.cenv.Supervised.Reconcile(c.store)
+			}) {
+				c.supPending.Store(false)
+			}
+		}
 	}
 	if intents.HistoryNeedsReload(old, cur) {
-		c.queue.Submit(func() {
+		c.slow.Submit(func() {
 			if c.env.History.Loaded() {
 				c.env.History.Reload(c.store)
 			}
@@ -172,7 +204,7 @@ func (c *Core) armAudio() {
 	cur := c.store.State()
 	if cur.Engine == state.EngineRunningStatus() && c.audioArmed.CompareAndSwap(false, true) {
 		c.audioRev.Store(cur.AudioDevicesRevision)
-		c.queue.Submit(func() { c.env.Audio.EngineStarted(c.store) })
+		c.slow.Submit(func() { c.env.Audio.EngineStarted(c.store) })
 	}
 }
 
@@ -196,10 +228,13 @@ func (u *unverifiedSet) markAll(st *state.AppState) int {
 	return len(u.m)
 }
 
-func (u *unverifiedSet) verify(id domain.CallID) {
+// verify forgets the mark of a call; true when there was one.
+func (u *unverifiedSet) verify(id domain.CallID) bool {
 	u.mu.Lock()
+	defer u.mu.Unlock()
+	_, had := u.m[id]
 	delete(u.m, id)
-	u.mu.Unlock()
+	return had
 }
 
 func (u *unverifiedSet) has(id domain.CallID) bool {

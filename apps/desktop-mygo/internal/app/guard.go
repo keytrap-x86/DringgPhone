@@ -1,6 +1,7 @@
 package app
 
 import (
+	"sync"
 	"sync/atomic"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -21,6 +22,9 @@ type guardedEngine struct {
 	onGone func(call domain.CallID, err error)
 	// down is set when Shutdown went through this wrapper (the store shuts the engine down only when it was running).
 	down atomic.Bool
+	// shutMu serialises Shutdown: a second caller waits for the first one and does nothing (the engine is shut down once).
+	shutMu   sync.Mutex
+	shutDone bool
 }
 
 var _ appengine.EngineClient = (*guardedEngine)(nil)
@@ -94,9 +98,24 @@ func (g *guardedEngine) Transfer(c domain.CallID, d string) error {
 	g.off("Transfer")
 	return g.gone(c, g.in.Transfer(c, d))
 }
+
+// TransferAttended: the core answers NotFound when EITHER call is missing, so the NotFound does not say which one is gone.
+// It is never turned into a local end of the first argument. Instead each call is probed (Statistics, a short read-only
+// engine call) and only a call the engine really does not know any more (NotFound) is ended locally, and only if it is
+// unverified (see gone). The call that is still known stays untouched.
 func (g *guardedEngine) TransferAttended(c, k domain.CallID) error {
 	g.off("TransferAttended")
-	return g.gone(c, g.in.TransferAttended(c, k))
+	err := g.in.TransferAttended(c, k)
+	if ee, ok := domain.AsEngineError(err); ok && ee.Kind == domain.ErrNotFound && g.onGone != nil {
+		for _, id := range []domain.CallID{c, k} {
+			if _, perr := g.in.Statistics(id); perr != nil {
+				if pe, ok := domain.AsEngineError(perr); ok && pe.Kind == domain.ErrNotFound {
+					g.onGone(id, perr)
+				}
+			}
+		}
+	}
+	return err
 }
 func (g *guardedEngine) HandleNetworkChange() error {
 	g.off("HandleNetworkChange")
@@ -154,8 +173,14 @@ func (g *guardedEngine) RefreshAudioDevices() error {
 }
 func (g *guardedEngine) Shutdown() {
 	g.off("Shutdown")
+	g.shutMu.Lock()
+	defer g.shutMu.Unlock()
+	if g.shutDone {
+		return
+	}
 	g.down.Store(true)
 	g.in.Shutdown()
+	g.shutDone = true
 }
 
 // guardedSecrets makes every credential-store call announce itself to off() (the OS store can show a prompt and block

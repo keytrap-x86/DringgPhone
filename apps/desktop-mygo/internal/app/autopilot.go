@@ -32,7 +32,9 @@ var DefaultAutopilotTiming = AutopilotTiming{
 // Pass criteria (as Rust): RTP packets both ways > 0, the call ended, the account deleted. The DTMF, hold/resume and history
 // steps are reported ("note") but do not decide the result: a PBX may not echo tones or keep a hold. UI PROBES (clicking
 // the real widgets: add-account, open-settings, field-*, srtp-*, form-save, dial-field, call, hang-up, account-delete-*,
-// confirm-delete) belong to the screens lot. On a failure the script deletes every saved account through the store.
+// confirm-delete) belong to the screens lot. On a failure (and on success) the script hangs up its call and deletes ONLY the account it created
+// (its uuid is tracked): the user's other accounts are never touched. The run also refuses to start unless DRINGG_DATA_DIR
+// names an isolated folder (Parse, exit code 2).
 func RunAutopilot(c *Core, s AutopilotScript, log func(format string, a ...any)) bool {
 	return RunAutopilotWith(c, s, log, DefaultAutopilotTiming)
 }
@@ -52,9 +54,18 @@ func RunAutopilotWith(c *Core, s AutopilotScript, log func(format string, a ...a
 			time.Sleep(t.Poll)
 		}
 	}
+	// created is the account this run saved (the only one it may delete); call is the call it placed, 0 before
+	created := domain.None[domain.UUID]()
+	var call domain.CallID
+	placed := false
 	fail := func(why string) bool {
 		log("%s", why)
-		c.autopilotCleanup(log)
+		if placed {
+			// a live call must not be left behind: hang up first (bounded), then clean up
+			_, _ = WaitCall(c, t.Step, func(e *CallEnv) (struct{}, error) { return struct{}{}, e.Store.HangUp(call) })
+			until(t.Ended, func(st *state.AppState) bool { return len(st.LiveCalls()) == 0 })
+		}
+		c.autopilotCleanup(created, log)
 		return false
 	}
 
@@ -62,6 +73,7 @@ func RunAutopilotWith(c *Core, s AutopilotScript, log func(format string, a ...a
 		return fail("engine did not start")
 	}
 	id := c.deps.IDs.NewUUID()
+	created = domain.Some(id) // set before the save: a save that fails half-way may have left a row
 	settings := domain.NewStoredAccount(id, s.User, s.Server)
 	settings.Srtp = domain.StoredSrtpMandatory
 	settings.SrtpAllowInsecureSignaling = true
@@ -83,12 +95,13 @@ func RunAutopilotWith(c *Core, s AutopilotScript, log func(format string, a ...a
 		return fail("the account did not register")
 	}
 
-	call, err := Wait(c, t.Step, func(e *Env) (domain.CallID, error) {
-		return e.Store.PlaceCall(s.Destination, domain.None[domain.UUID]())
+	call, err := WaitCall(c, t.Step, func(e *CallEnv) (domain.CallID, error) {
+		return c.placeCall(e, s.Destination, domain.Some(id))
 	})
 	if err != nil {
 		return fail("placing the call failed: " + err.Error())
 	}
+	placed = true
 	active := until(t.Active, func(st *state.AppState) bool {
 		for _, ci := range st.Calls {
 			if ci.State == domain.CallActive && ci.Media == domain.MediaActive && ci.SrtpActive {
@@ -102,7 +115,7 @@ func RunAutopilotWith(c *Core, s AutopilotScript, log func(format string, a ...a
 		return fail("the call did not become active with media and SRTP")
 	}
 	time.Sleep(t.RTPSample)
-	stats, _ := Wait(c, t.Step, func(e *Env) (domain.Option[domain.CallStatistics], error) { return e.Store.Statistics(call), nil })
+	stats, _ := WaitCall(c, t.Step, func(e *CallEnv) (domain.Option[domain.CallStatistics], error) { return e.Store.Statistics(call), nil })
 	rtpOK := false
 	if cs, ok := stats.Get(); ok {
 		rtpOK = cs.RxPackets > 0 && cs.TxPackets > 0
@@ -119,16 +132,16 @@ func RunAutopilotWith(c *Core, s AutopilotScript, log func(format string, a ...a
 			log("note: %s ok", step)
 		}
 	}
-	_, err = Wait(c, t.Step, func(e *Env) (struct{}, error) { return struct{}{}, e.Store.SendDTMF("1") })
+	_, err = WaitCall(c, t.Step, func(e *CallEnv) (struct{}, error) { return struct{}{}, e.Store.SendDTMF("1") })
 	note("DTMF", err)
-	_, err = Wait(c, t.Step, func(e *Env) (struct{}, error) { return struct{}{}, e.Store.ToggleHold(call) })
+	_, err = WaitCall(c, t.Step, func(e *CallEnv) (struct{}, error) { return struct{}{}, e.Store.ToggleHold(call) })
 	note("hold", err)
 	if err == nil {
-		_, err = Wait(c, t.Step, func(e *Env) (struct{}, error) { return struct{}{}, e.Store.ToggleHold(call) })
+		_, err = WaitCall(c, t.Step, func(e *CallEnv) (struct{}, error) { return struct{}{}, e.Store.ToggleHold(call) })
 		note("resume", err)
 	}
 
-	if _, err := Wait(c, t.Step, func(e *Env) (struct{}, error) { return struct{}{}, e.Store.HangUp(call) }); err != nil {
+	if _, err := WaitCall(c, t.Step, func(e *CallEnv) (struct{}, error) { return struct{}{}, e.Store.HangUp(call) }); err != nil {
 		log("hang up failed: %v", err)
 	}
 	ended := until(t.Ended, func(st *state.AppState) bool { return len(st.LiveCalls()) == 0 })
@@ -137,20 +150,28 @@ func RunAutopilotWith(c *Core, s AutopilotScript, log func(format string, a ...a
 	total, _ := Wait(c, t.Step, func(e *Env) (int, error) { e.History.Reload(e.Store); return e.History.Total(), nil })
 	log("note: history has %d entries", total)
 
-	cleaned := c.autopilotCleanup(log)
+	placed = false // hung up (or it ended): nothing left to hang up
+	cleaned := c.autopilotCleanup(created, log)
 	return rtpOK && ended && cleaned
 }
 
-// autopilotCleanup deletes every saved account through the store (the same code path as the Delete button) and waits for
-// the list to be empty: the database rows and the credential items are removed.
-func (c *Core) autopilotCleanup(log func(format string, a ...any)) bool {
+// autopilotCleanup deletes the account this run created (and ONLY that one) through the store (the same code path as the
+// Delete button): the database row and the credential item. It reports whether that account is gone.
+func (c *Core) autopilotCleanup(created domain.Option[domain.UUID], log func(format string, a ...any)) bool {
+	id, ok := created.Get()
+	if !ok {
+		log("account deleted=true (none was created)")
+		return true
+	}
+	if _, err := Wait(c, 15*time.Second, func(e *Env) (struct{}, error) { return struct{}{}, e.Store.DeleteAccount(id) }); err != nil {
+		log("deleting the account failed: %v", err)
+	}
+	gone := true
 	for _, p := range c.store.State().Profiles {
-		id := p.ID()
-		if _, err := Wait(c, 15*time.Second, func(e *Env) (struct{}, error) { return struct{}{}, e.Store.DeleteAccount(id) }); err != nil {
-			log("deleting an account failed: %v", err)
+		if p.ID() == id {
+			gone = false
 		}
 	}
-	gone := len(c.store.State().Profiles) == 0
 	log("account deleted=%t", gone)
 	return gone
 }

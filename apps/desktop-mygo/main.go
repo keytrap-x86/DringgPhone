@@ -81,6 +81,16 @@ func run() int {
 	}
 	boot := app.NewBoot(app.SystemDeps(os.Args[1:], host), parsed.Options)
 	if boot.Exit {
+		if boot.Fatal != nil && !app.StderrIsTerminal(os.Stderr) {
+			// Launched from the Dock, the Start menu or a launcher: nobody reads stderr, so the user is told in a native
+			// message box (MyGo offers one without a window; it needs the toolkit to run, hence WhenReady).
+			code, n := boot.Code, boot.Fatal
+			mygo.App.WhenReady(func() {
+				mygo.Dialog.Error(n.Title, n.Message)
+				mygo.App.Exit(code)
+			})
+			_ = mygo.App.Run()
+		}
 		return boot.Code
 	}
 	b := boot.Boot
@@ -94,7 +104,9 @@ func run() int {
 	var core *app.Core
 	exit := func(code int) { mygo.App.Exit(code) }
 
-	openWindow := func() {
+	// The window's life (one window, focus, close) is app.MainUI; this only creates the toolkit window.
+	var mainUI *app.MainUI
+	newWindow := func() app.UIWindow {
 		w := mygo.NewWindow(mygo.WindowOptions{
 			Title:           appName,
 			Width:           480,
@@ -106,14 +118,11 @@ func run() int {
 		})
 		win.set(w)
 		off := themes.Subscribe(func(theme.Preference) { w.Update(func() {}) })
-		w.OnFocus(func() { core.SetMainForeground(true) })
-		w.OnBlur(func() { core.SetMainForeground(false) })
 		w.OnClosed(func() {
 			off()
 			win.set(nil)
-			core.WindowClosed() // keeps running in the tray, or quits: the core decides
 		})
-		core.SetMainForeground(true)
+		return w
 	}
 
 	// Closing the last window must not quit by itself: the core decides (close-to-tray, or the shutdown first).
@@ -128,7 +137,7 @@ func run() int {
 		default:
 		}
 		if e.SessionEnding {
-			core.ShutdownSession(5 * time.Second) // the OS ends the session: synchronous, bounded, engine first, cannot be cancelled
+			core.ShutdownSession(app.SessionShutdownBudget) // the OS ends the session: synchronous, bounded, engine first, cannot be cancelled
 			return
 		}
 		// An OS quit (menu, SIGINT, SIGTERM), or a second one while the shutdown runs: the engine shuts down first, then the
@@ -152,25 +161,11 @@ func run() int {
 		}
 		core = c
 		core.OnExit(exit)
-		core.SetUI(app.UIHooks{
-			Dispatch: func(fn func()) {
-				if w := win.get(); w != nil {
-					w.Update(fn)
-					return
-				}
-				fn()
-			},
-			ShowMain: func() {
-				if w := win.get(); w != nil {
-					w.Show()
-					return
-				}
-				mygo.App.WhenReady(openWindow) // reopened after close-to-tray (on the main thread)
-			},
-		})
+		mainUI = app.NewMainUI(core, app.UIToolkit{Post: mygo.App.WhenReady, NewWindow: newWindow})
+		core.SetUI(mainUI.Hooks())
 		core.Start() // returns at once: the engine is created on the queue worker
 		if !parsed.Options.StartInTray {
-			openWindow()
+			mainUI.Open()
 			core.ApplyStartupLinks()
 			return
 		}
@@ -182,20 +177,13 @@ func run() int {
 				if app.DecideStartHidden(true, core.KeepsRunningAfterClose()) {
 					fmt.Fprintln(os.Stderr, "[dringg] started in the tray (no window)")
 				} else {
-					openWindow()
+					mainUI.Open()
 				}
 				core.ApplyStartupLinks()
 			})
 		}()
 	})
 
-	if err := mygo.App.Run(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		b.Abort()
-		return app.ExitFailed
-	}
-	if core != nil {
-		return core.ExitCode()
-	}
-	return app.ExitOK
+	// Every way out of Run releases what exists: no core (phase 1 pieces), a core (the shutdown, bounded), a toolkit error.
+	return app.FinishRun(b, core, mygo.App.Run(), os.Stderr)
 }

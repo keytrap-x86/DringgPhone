@@ -33,22 +33,24 @@ func TestAutopilotStepRunner(t *testing.T) {
 	}
 	c := h.up("--no-os-integration")
 	h.waitRunning()
+	// the user's own account, saved before the run: it must survive the run (the cleanup deletes only the run's account)
+	mine := h.saveAccount("my-own-account")
 
-	// the scripted peer
+	// the scripted peer: the run's account is the second one the engine is given (engine id 2)
 	go func() {
-		for len(h.fe.AddedConfigs()) == 0 {
+		for len(h.fe.AddedConfigs()) < 2 {
 			time.Sleep(2 * time.Millisecond)
 		}
 		h.fe.SetEventsBeforeMakeCallReturns([]domain.Event{
-			domain.NewCallStateEvent(10, 1, domain.CallActive, domain.DirectionOutgoing, "sip:100@pbx", 200, ""),
+			domain.NewCallStateEvent(10, 2, domain.CallActive, domain.DirectionOutgoing, "sip:100@pbx", 200, ""),
 			domain.NewCallMediaEvent(10, domain.MediaActive, true, "opus"),
 		})
-		h.pump.emit(domain.NewRegistrationEvent(1, domain.RegistrationRegistered, 200, "OK"))
+		h.pump.emit(domain.NewRegistrationEvent(2, domain.RegistrationRegistered, 200, "OK"))
 		// the hang-up ends the call
 		for {
 			for _, s := range h.fe.Calls() {
 				if strings.HasPrefix(s, "hangUp") {
-					h.pump.emit(domain.NewCallStateEvent(10, 1, domain.CallEnded, domain.DirectionOutgoing, "sip:100@pbx", 200, ""))
+					h.pump.emit(domain.NewCallStateEvent(10, 2, domain.CallEnded, domain.DirectionOutgoing, "sip:100@pbx", 200, ""))
 					return
 				}
 			}
@@ -80,12 +82,12 @@ func TestAutopilotStepRunner(t *testing.T) {
 	if strings.Contains(out, pw) {
 		t.Errorf("the password is in the log:\n%s", out)
 	}
-	// the password reached the engine only
-	if p := h.fe.Passwords(); len(p) != 1 || p[0].UnwrapOr(domain.Secret{}).Reveal() != pw {
+	// the password reached the engine only (the first entry is the user's own account)
+	if p := h.fe.Passwords(); len(p) != 2 || p[1].UnwrapOr(domain.Secret{}).Reveal() != pw {
 		t.Error("the password did not reach the engine")
 	}
-	if n := len(c.Snapshot().State.Profiles); n != 0 {
-		t.Errorf("%d accounts left", n)
+	if ps := c.Snapshot().State.Profiles; len(ps) != 1 || ps[0].ID() != mine {
+		t.Errorf("the run must delete only its own account; profiles left: %d", len(ps))
 	}
 	// the order of the engine calls is the script's
 	var kinds []string
@@ -101,19 +103,64 @@ func TestAutopilotStepRunner(t *testing.T) {
 	leakCheck(t, base)
 }
 
-// A run that fails half-way deletes every saved account and reports failure (exit code 1 in the real run).
+// A run that fails half-way deletes ONLY the account it created and reports failure (exit code 1 in the real run): the
+// user's own accounts stay.
 func TestAutopilotFailureCleansUp(t *testing.T) {
 	h := newHarness(t)
 	c := h.up("--no-os-integration")
 	h.waitRunning()
+	mine := h.saveAccount("my-own-account")
 	var log syncBuf
 	script := AutopilotScript{User: "1003", Server: "pbx.invalid", Password: domain.NewSecret("x"), Destination: "100"}
 	ok := RunAutopilotWith(c, script, func(f string, a ...any) { fmt.Fprintf(&log, f+"\n", a...) }, fastTiming) // nobody registers
 	if ok {
 		t.Fatal("a run without registration succeeded")
 	}
-	if !strings.Contains(log.String(), "the account did not register") || len(c.Snapshot().State.Profiles) != 0 {
-		t.Errorf("log:\n%s\nprofiles %d", log.String(), len(c.Snapshot().State.Profiles))
+	ps := c.Snapshot().State.Profiles
+	if !strings.Contains(log.String(), "the account did not register") || len(ps) != 1 || ps[0].ID() != mine {
+		t.Errorf("log:\n%s\nprofiles %d", log.String(), len(ps))
+	}
+	if rows := h.fe.Saved(); len(rows) != 1 || rows[0].UUID != domain.Some(mine) {
+		t.Errorf("the database rows after the run: %d", len(rows))
+	}
+	h.quit()
+}
+
+// A run that fails with a call up hangs it up before it cleans up.
+func TestAutopilotFailureHangsUpTheCallFirst(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	mine := h.saveAccount("my-own-account")
+	go func() {
+		for len(h.fe.AddedConfigs()) < 2 {
+			time.Sleep(2 * time.Millisecond)
+		}
+		// the call comes up, but without media and SRTP: the run fails with a live call
+		h.fe.SetEventsBeforeMakeCallReturns([]domain.Event{domain.NewCallStateEvent(10, 2, domain.CallActive, domain.DirectionOutgoing, "sip:100@pbx", 200, "")})
+		h.pump.emit(domain.NewRegistrationEvent(2, domain.RegistrationRegistered, 200, "OK"))
+		for {
+			for _, s := range h.fe.Calls() {
+				if strings.HasPrefix(s, "hangUp") {
+					h.pump.emit(domain.NewCallStateEvent(10, 2, domain.CallEnded, domain.DirectionOutgoing, "sip:100@pbx", 200, ""))
+					return
+				}
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+	}()
+	var log syncBuf
+	script := AutopilotScript{User: "1003", Server: "pbx.invalid", Password: domain.NewSecret("x"), Destination: "100"}
+	if RunAutopilotWith(c, script, func(f string, a ...any) { fmt.Fprintf(&log, f+"\n", a...) }, fastTiming) {
+		t.Fatal("the run succeeded")
+	}
+	var kinds []string
+	for _, s := range h.fe.Calls() {
+		kinds = append(kinds, strings.SplitN(s, ":", 2)[0])
+	}
+	assertOrder(t, kinds, "makeCall", "hangUp", "removeAccount")
+	if ps := c.Snapshot().State.Profiles; len(ps) != 1 || ps[0].ID() != mine || len(c.Snapshot().State.LiveCalls()) != 0 {
+		t.Errorf("profiles %d, live calls %d\n%s", len(ps), len(c.Snapshot().State.LiveCalls()), log.String())
 	}
 	h.quit()
 }

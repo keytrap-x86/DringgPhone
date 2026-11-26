@@ -117,6 +117,28 @@ func (q *Queue) Close(timeout time.Duration) bool {
 	return false
 }
 
+// Abandon is Close without waiting: no job that is still waiting will run (each is cancelled with ErrQueueClosed) and a job
+// that is running is left to finish by itself, never waited for. It reports how many jobs were cancelled and whether one is
+// running. For the OS-session end, where a stuck job must not delay the engine shutdown. Idempotent.
+func (q *Queue) Abandon() (cancelled int, running bool) {
+	q.mu.Lock()
+	q.closing, q.dropped = true, true
+	rest := q.jobs
+	q.jobs = nil
+	running = q.busy
+	q.mu.Unlock()
+	for _, j := range rest {
+		if j.cancel != nil {
+			j.cancel(ErrQueueClosed)
+		}
+	}
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+	return len(rest), running
+}
+
 // Done is closed when the worker goroutine has ended.
 func (q *Queue) Done() <-chan struct{} { return q.done }
 

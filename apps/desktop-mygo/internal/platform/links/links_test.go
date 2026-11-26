@@ -256,3 +256,59 @@ func TestInvalidUTF8Argument(t *testing.T) {
 		t.Error("negative max")
 	}
 }
+
+// Value-taking flags: the value of such a flag is data of the flag, never a link; a link launch still honours no flag;
+// --help / -h anywhere wins over everything.
+func TestParseInvocationValueFlagsAndHelp(t *testing.T) {
+	const open = OpenLinkFlag
+	vf := []string{"--autopilot", "--watchdog", "--exit-after", "--lang"}
+	rows := []struct {
+		name  string
+		args  []string
+		kind  InvocationKind
+		flags []string
+		link  string
+		help  bool
+	}{
+		{"autopilot destination that looks like a link stays a flag value", []string{"--autopilot", "sip:1001@x"}, InvocationNormal, []string{"--autopilot", "sip:1001@x"}, "", false},
+		{"lang value that looks like a link", []string{"--lang", "sip:x"}, InvocationNormal, []string{"--lang", "sip:x"}, "", false},
+		{"watchdog and exit-after values", []string{"--watchdog", "tel:1", "--exit-after", "sip:2"}, InvocationNormal, []string{"--watchdog", "tel:1", "--exit-after", "sip:2"}, "", false},
+		{"a value flag consumes whatever follows, flags included", []string{"--lang", "--null-audio", "--trace"}, InvocationNormal, []string{"--lang", "--null-audio", "--trace"}, "", false},
+		{"a real link after the value is still a link launch", []string{"--autopilot", "sip:1001@x", "tel:600"}, InvocationLink, nil, "tel:600", false},
+		{"a real link before the flag is a link launch and honours no flag", []string{"tel:600", "--autopilot", "sip:1001@x"}, InvocationLink, nil, "tel:600", false},
+		{"the Windows %1 break-out is a link even after a value flag's value", []string{"--lang", "fr", `sip:a`, "--autopilot", "x"}, InvocationLink, nil, "sip:a", false},
+		{"open-link as the value of a value flag is data", []string{"--lang", open, "tel:1"}, InvocationLink, nil, "tel:1", false},
+		{"open-link as the value of a value flag, no link left", []string{"--lang", open}, InvocationNormal, []string{"--lang", open}, "", false},
+		{"value flag as the last argument has no value", []string{"--null-audio", "--autopilot"}, InvocationNormal, []string{"--null-audio", "--autopilot"}, "", false},
+		{"the value of a value flag that is itself a value flag: the next argument is a link", []string{"--lang", "--autopilot", "sip:z"}, InvocationLink, nil, "sip:z", false},
+		{"the value of a value flag that is itself a value flag, its value consumed", []string{"--lang", "--autopilot", "x", "sip:z"}, InvocationLink, nil, "sip:z", false},
+		{"open-link still wins over earlier flag values", []string{"--autopilot", "sip:1@x", open, "tel:2"}, InvocationLink, nil, "tel:2", false},
+		{"help alone", []string{"--help"}, InvocationNormal, []string{"--help"}, "", true},
+		{"-h alone", []string{"-h"}, InvocationNormal, []string{"-h"}, "", true},
+		{"help with a link", []string{"sip:1@x", "--help"}, InvocationLink, nil, "sip:1@x", true},
+		{"help before a link", []string{"-h", "tel:1"}, InvocationLink, nil, "tel:1", true},
+		{"help after open-link", []string{open, "tel:1", "--help"}, InvocationLink, nil, "tel:1", true},
+		{"help as the value of a value flag still wins", []string{"--lang", "--help"}, InvocationNormal, []string{"--lang", "--help"}, "", true},
+		{"help with an autopilot run", []string{"--autopilot", "x", "--help"}, InvocationNormal, []string{"--autopilot", "x", "--help"}, "", true},
+		{"no help", []string{"--helpx", "-hh"}, InvocationNormal, []string{"--helpx", "-hh"}, "", false},
+	}
+	for _, r := range rows {
+		got := ParseInvocation(r.args, vf...)
+		if got.Kind != r.kind || got.Link != r.link || got.Help != r.help || strings.Join(got.Flags, "\x00") != strings.Join(r.flags, "\x00") || (r.kind == InvocationLink && got.Flags != nil) {
+			t.Errorf("%s: %q -> %+v", r.name, r.args, got)
+		}
+	}
+	// without the set the old behaviour stays: the value is scanned
+	if got := ParseInvocation([]string{"--autopilot", "sip:1001@x"}); got.Kind != InvocationLink {
+		t.Errorf("without value flags the argument is scanned: %+v", got)
+	}
+	if got := CallLinksIn([]string{"--autopilot", "sip:1@x"}, 3, vf...); len(got) != 0 {
+		t.Errorf("CallLinksIn with value flags: %v", got)
+	}
+	// hostile vectors stay refused as links
+	for _, raw := range []string{"sip:a@b\r\nX", "sip:a%0d%0a@b", "tel:abc"} {
+		if _, err := ParseCallLink(raw); err == nil {
+			t.Errorf("%q must stay refused", raw)
+		}
+	}
+}

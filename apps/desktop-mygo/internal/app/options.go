@@ -11,12 +11,15 @@ import (
 )
 
 // Process exit codes (Rust `main.rs`): 0 normal quit or a successful autopilot run, 1 failure (the main window could
-// not be opened, an autopilot run failed, start-up failed), 2 usage or environment error, 3 watchdog.
+// not be opened, an autopilot run failed, start-up failed), 2 usage or environment error, 3 watchdog, 4 (added) another
+// instance is running but does not answer.
 const (
 	ExitOK       = 0
 	ExitFailed   = 1
 	ExitUsage    = 2
 	ExitWatchdog = 3
+	// ExitInstanceUnresponsive: another instance holds the single-instance endpoint but does not answer (BootResult.Fatal).
+	ExitInstanceUnresponsive = 4
 )
 
 // Usage is the usage line of `--help` (Rust text, byte for byte).
@@ -96,6 +99,10 @@ type ParseResult struct {
 	Stdout string
 }
 
+// ValueFlags are the flags that consume the NEXT argument as their value. links.ParseInvocation skips those values in the
+// link scan, so `--autopilot sip:1001@x` is an autopilot run, not a link launch; Parse's own loop reads them identically.
+var ValueFlags = []string{"--autopilot", "--watchdog", "--exit-after", "--lang"}
+
 // Parse reads the command line exactly as Rust `parse_args` does, through links.ParseInvocation (the one entry point
 // of the command line): a launch for a call link honours NO flag. env is the only way the environment is read. Parse
 // does no I/O and touches nothing.
@@ -103,11 +110,14 @@ type ParseResult struct {
 // Semantics and deviations from Rust:
 //   - `--autopilot`, `--watchdog`, `--exit-after`, `--lang` consume the NEXT argument, whatever it is. A missing value
 //     is silently no value; a non-numeric number is silently ignored (Rust `parse().ok()`), a negative one too.
-//   - `--help` / `-h` ends the parse at once: Help is set, nothing else is validated.
+//   - `--help` / `-h` ANYWHERE (a link launch, a flag's value included) ends the parse at once: Help is set, the usage is
+//     printed and the process exits 0; nothing else is validated and nothing is launched.
 //   - An unknown argument is reported on stderr and skipped.
 //   - `--autopilot <dest>` implies null audio, no OS integration and a watchdog of min(value, 15 s) (default 15 s);
-//     it needs DRINGG_IT_SERVER and a password in DRINGG_AUTOPILOT_PASSWORD or EXT1003_PASSWORD (missing: a stderr
-//     message and exit code 2). The user is DRINGG_AUTOPILOT_USER, default "1003".
+//     it needs DRINGG_IT_SERVER, a password in DRINGG_AUTOPILOT_PASSWORD or EXT1003_PASSWORD and, DEVIATION from Rust,
+//     DRINGG_DATA_DIR (a disposable, isolated data folder: the run creates and deletes an account, and without the
+//     override it would run against the user's own development accounts); a missing one is a stderr message and exit
+//     code 2. The user is DRINGG_AUTOPILOT_USER, default "1003".
 //   - DEVIATION from Rust: a launch for a call link (an `--open-link <link>` or any argument that looks like a call
 //     link) honours no flag at all, and keeps ONE link (Rust honoured flags and kept up to MAX_LINKS links). The
 //     environment default DRINGG_NULL_AUDIO still applies (it is not a flag).
@@ -117,7 +127,13 @@ func Parse(args []string, env LookupEnv) ParseResult {
 	if v, ok := env(EnvNullAudio); ok && v == "1" {
 		o.NullAudio = true
 	}
-	inv := links.ParseInvocation(args)
+	inv := links.ParseInvocation(args, ValueFlags...)
+	if inv.Help {
+		o.Help = true
+		r.Stdout = Usage + "\n"
+		r.Exit, r.ExitCode = true, ExitOK
+		return r
+	}
 	if inv.Kind == links.InvocationLink {
 		o.LinkInvocation = true
 		if inv.HasLink() {
@@ -185,6 +201,11 @@ func Parse(args []string, env LookupEnv) ParseResult {
 			w = d
 		}
 		o.Watchdog = domain.Some(w)
+		if dir, ok := env(DataDirEnv); !ok || dir == "" {
+			r.Stderr = append(r.Stderr, "--autopilot needs "+DataDirEnv+" (an isolated, disposable data folder): the run creates and deletes an account and must never touch your own data")
+			r.Exit, r.ExitCode = true, ExitUsage
+			return r
+		}
 		server, ok := env(EnvAutopilotServer)
 		if !ok {
 			r.Stderr = append(r.Stderr, "--autopilot needs "+EnvAutopilotServer)

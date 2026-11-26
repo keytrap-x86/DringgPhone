@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -104,5 +105,93 @@ func TestPinnedStorageRefusesProductionAndRelativeBases(t *testing.T) {
 	n := NormalizeEnv(envOf(map[string]string{DataDirEnv: "relative"}))
 	if v, _ := n(DataDirEnv); !filepath.IsAbs(v) {
 		t.Errorf("not normalised: %s", v)
+	}
+}
+
+// Identity and storage guard: ids AND folder names are compared case-folded against every refused folder.
+func TestRefusedIdentitiesAndMessages(t *testing.T) {
+	rows := []struct {
+		appID, want string
+	}{
+		{platform.ProductionAppID, "owner decision that is still pending"},
+		{"ORG.DRINGG.PHONE.DESKTOP", "owner decision that is still pending"},
+		{NativeMacAppID, "native macOS app"},
+		{"Org.Dringg.Phone", "native macOS app"},
+		{platform.DevAppID, "under the production id"},
+		{"ORG.DRINGG.PHONE.DESKTOP.DEV", "under the production id"},
+		{platform.UnbundledAppID, "under the production id"},
+		{"dev", "Rust desktop development build"},
+		{"DEV", "Rust desktop development build"},
+		{"Dev", "Rust desktop development build"},
+		{"unbundled", "bare (unbundled) run"},
+		{"UNBUNDLED", "bare (unbundled) run"},
+	}
+	for _, r := range rows {
+		err := refuseIdentity(platform.NewAppIdentity(domain.Some(r.appID)))
+		if err == nil || !strings.Contains(err.Error(), r.want) {
+			t.Errorf("id %q: err %v, want mention of %q", r.appID, err, r.want)
+		}
+	}
+	// DRINGG_APP_ID reaches the same guard through ResolveIdentity + PinnedStorage
+	for _, v := range []string{"dev", "DEV", "unbundled", "", platform.ProductionAppID} {
+		env := envOf(map[string]string{AppIDEnv: v, DataDirEnv: "/x"})
+		if _, err := PinnedStorage("linux", BaseDirs{Home: "/h", Config: "/h/c", Cache: "/h/k"}, ResolveIdentity(env, false), env); err == nil {
+			t.Errorf("DRINGG_APP_ID=%q accepted", v)
+		}
+	}
+	// ours and unrelated ids pass
+	for _, ok := range []string{platform.MyGoDevAppID, "org.dringg.phone.mygo.test", "mygo-dev2"} {
+		if err := refuseIdentity(platform.NewAppIdentity(domain.Some(ok))); err != nil {
+			t.Errorf("id %q refused: %v", ok, err)
+		}
+	}
+}
+
+func TestDataDirInsideAnotherBuildsFolderIsRefused(t *testing.T) {
+	b := BaseDirs{Home: "/Users/u", Config: "/Users/u/Library/Application Support", Cache: "/Users/u/Library/Caches"}
+	id := platform.NewAppIdentity(domain.Some("org.dringg.phone.mygo.test"))
+	rows := []struct {
+		dir string
+		ok  bool
+	}{
+		{"/Users/u/Library/Application Support/DringgDesktop/DringgPhoneDesktop", false},
+		{"/Users/u/Library/Application Support/DringgDesktop/DringgPhoneDesktop/sub", false},
+		{"/Users/u/Library/Application Support/DringgDesktop", false},
+		{"/Users/u/Library/Application Support/DringgDesktop/DringgPhoneDesktop.dev", false},
+		{"/Users/u/Library/Application Support/DringgPhone", false},
+		{"/Users/u/Library/Application Support/dringgphone/data", false},
+		{"/Users/u/Library/Application Support/DringgPhoneDesktop", false},
+		{"/Users/u/Library/Application Support/DRINGGPHONEDESKTOP.dev/x", false},
+		{"/Users/u/Library/Caches/DringgPhone", false},
+		{"/Users/u/Library/Logs/DringgPhone/x", false},
+		{"/anywhere/DringgPhoneDesktop.foreign", false},
+		{"/anywhere/DringgPhoneDesktop.foreign/deeper", false},
+		{"/anywhere/DringgPhoneDesktop", false},
+		// allowed: a disposable folder, also under a repository that is itself called DringgPhone
+		{"/tmp/dringg-test", true},
+		{"/Users/u/DEV/DringgPhone/apps/desktop-mygo/.local/test-tmp/T001", true},
+		{"/Users/u/Library/Application Support/Other", true},
+		{"/Users/u/Library/Application Support/DringgPhoneX", true},
+		{"/anywhere/" + id.DataFolderName(), true},
+	}
+	for _, r := range rows {
+		_, err := PinnedStorage("darwin", b, id, envOf(map[string]string{DataDirEnv: r.dir}))
+		if (err == nil) != r.ok {
+			t.Errorf("DRINGG_DATA_DIR=%s: err=%v, want ok=%v", r.dir, err, r.ok)
+		}
+	}
+	// a symbolic link into a refused folder is followed
+	root := t.TempDir()
+	refused := filepath.Join(root, "Library", "Application Support", "DringgPhone")
+	if err := os.MkdirAll(refused, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "innocent")
+	if err := os.Symlink(refused, link); err != nil {
+		t.Skip("no symlinks: ", err)
+	}
+	bb := BaseDirs{Home: root, Config: filepath.Join(root, "Library", "Application Support"), Cache: filepath.Join(root, "Library", "Caches")}
+	if _, err := PinnedStorage("darwin", bb, id, envOf(map[string]string{DataDirEnv: link})); err == nil {
+		t.Error("a link into the native app's folder was accepted")
 	}
 }

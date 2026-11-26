@@ -87,3 +87,32 @@ func TestQueueSurvivesAPanic(t *testing.T) {
 		t.Errorf("%d panics reported", panics.Load())
 	}
 }
+
+func TestQueueAbandonCancelsWaitingJobsAndNeverWaitsForTheRunningOne(t *testing.T) {
+	q := NewQueue(nil)
+	release, started := make(chan struct{}), make(chan struct{})
+	q.Submit(func() { close(started); <-release })
+	<-started
+	var cancelled atomic.Int32
+	for i := 0; i < 3; i++ {
+		q.SubmitOrCancel(func() { t.Error("a waiting job ran after Abandon") }, func(err error) {
+			if err == ErrQueueClosed {
+				cancelled.Add(1)
+			}
+		})
+	}
+	start := time.Now()
+	n, running := q.Abandon()
+	if n != 3 || !running || time.Since(start) > 100*time.Millisecond || cancelled.Load() != 3 {
+		t.Errorf("cancelled %d (callbacks %d), running %v, after %s", n, cancelled.Load(), running, time.Since(start))
+	}
+	if q.Submit(func() {}) {
+		t.Error("a job was accepted after Abandon")
+	}
+	close(release) // the stuck job returns by itself: the worker ends
+	select {
+	case <-q.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("the worker did not end after the running job returned")
+	}
+}

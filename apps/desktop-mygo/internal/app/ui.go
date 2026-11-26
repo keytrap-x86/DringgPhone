@@ -1,0 +1,163 @@
+package app
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"sync"
+	"time"
+)
+
+// This file is everything of the main window's life that does not need the toolkit itself, so that main.go stays thin and
+// the rules are tested with a fake window: one window at most, focus follows the real focus, results are always posted to the
+// UI goroutine, and every way out of the process runs the shutdown.
+
+// UIWindow is what MainUI needs from a window. *mygo.Window satisfies it as it is.
+type UIWindow interface {
+	// Show shows the window and focuses it.
+	Show()
+	IsFocused() bool
+	OnFocus(fn func()) (off func())
+	OnBlur(fn func()) (off func())
+	OnClosed(fn func()) (off func())
+	// Update runs fn on the UI goroutine (asynchronously) and redraws.
+	Update(fn func())
+}
+
+// UIToolkit is what MainUI takes from the toolkit.
+type UIToolkit struct {
+	// Post runs fn on the UI goroutine, ALWAYS asynchronously and never inline on the caller (mygo.App.WhenReady: on a ready
+	// app it is posted to the main thread; before that it waits for the app to be ready). A post after the event loop ended
+	// is dropped by the toolkit.
+	Post func(fn func())
+	// NewWindow creates the main window. Called on the UI goroutine only.
+	NewWindow func() UIWindow
+}
+
+// MainUI owns the main window of the application: it opens it (at most one), keeps the core's foreground mark true to the
+// window's real focus, tells the core when it closes, and provides the UIHooks the core calls from any goroutine.
+type MainUI struct {
+	core *Core
+	tk   UIToolkit
+
+	mu   sync.Mutex
+	win  UIWindow
+	offs []func()
+}
+
+// NewMainUI builds the controller. It opens nothing: call Open (on the UI goroutine) or let the core's ShowMain hook do it.
+func NewMainUI(c *Core, tk UIToolkit) *MainUI { return &MainUI{core: c, tk: tk} }
+
+// Window is the open main window, nil when there is none.
+func (u *MainUI) Window() UIWindow {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.win
+}
+
+// Open shows the main window: IDEMPOTENT. When it exists it is shown and focused (a launch link, a second "Show" from the
+// tray), when it does not (never opened, or closed to the tray) it is created. UI goroutine only.
+//
+// The foreground mark is NOT set here: an app that is launched in the background, or sits in the tray, has a window that is
+// not focused, and an incoming-call notification must not be suppressed then. It follows the window's focus and blur
+// events; if the window is already focused by the time the first frame is posted, it is set then.
+func (u *MainUI) Open() {
+	u.mu.Lock()
+	if w := u.win; w != nil {
+		u.mu.Unlock()
+		w.Show()
+		return
+	}
+	u.mu.Unlock()
+	w := u.tk.NewWindow()
+	u.mu.Lock()
+	if u.win != nil { // another Open won (it cannot on the UI goroutine, but the invariant is cheap)
+		other := u.win
+		u.mu.Unlock()
+		other.Show()
+		return
+	}
+	u.win = w
+	u.mu.Unlock()
+	offs := []func(){
+		w.OnFocus(func() { u.core.SetMainForeground(true) }),
+		w.OnBlur(func() { u.core.SetMainForeground(false) }),
+		w.OnClosed(func() { u.closed(w) }),
+	}
+	u.mu.Lock()
+	u.offs = offs
+	u.mu.Unlock()
+	u.core.WindowOpened()
+	w.Update(func() {
+		if w.IsFocused() {
+			u.core.SetMainForeground(true)
+		}
+	})
+}
+
+// closed is the window's close: the window is forgotten, the foreground mark cleared, and the core decides (keep running in
+// the tray, or quit).
+func (u *MainUI) closed(w UIWindow) {
+	u.mu.Lock()
+	if u.win == w {
+		u.win = nil
+	}
+	offs := u.offs
+	u.offs = nil
+	u.mu.Unlock()
+	for _, off := range offs {
+		if off != nil {
+			off()
+		}
+	}
+	u.core.WindowClosed() // clears SetMainForeground itself
+}
+
+// Hooks are the UIHooks of the core. Dispatch posts to the UI goroutine through the window when there is one and through the
+// toolkit when there is none: never inline on the caller. ShowMain opens or shows the window on the UI goroutine.
+func (u *MainUI) Hooks() UIHooks {
+	return UIHooks{
+		Dispatch: func(fn func()) {
+			if w := u.Window(); w != nil {
+				w.Update(fn)
+				return
+			}
+			u.tk.Post(fn)
+		},
+		ShowMain: func() { u.tk.Post(u.Open) },
+	}
+}
+
+// FinishShutdownBudget is how long FinishRun waits for a shutdown that was not complete when the toolkit returned.
+const FinishShutdownBudget = 10 * time.Second
+
+// FinishRun is what the process does when the toolkit's Run returns, on EVERY path: with no core (it was never built: the
+// instance server, URL watcher and watchdog of phase 1 are released), with a core (the shutdown is run now unless it has
+// finished, bounded), after an error of the toolkit (reported on stderr, exit code 1) or a normal return (the core's exit
+// code). Idempotent.
+func FinishRun(b *Boot, c *Core, runErr error, stderr io.Writer) int {
+	if runErr != nil {
+		fmt.Fprintln(stderr, runErr)
+	}
+	if c == nil {
+		b.Abort()
+		if runErr != nil {
+			return ExitFailed
+		}
+		return ExitOK
+	}
+	if !c.Shutdown(FinishShutdownBudget) {
+		fmt.Fprintln(stderr, "[dringg] the shutdown did not finish in time; exiting")
+	}
+	if runErr != nil {
+		return ExitFailed
+	}
+	return c.ExitCode()
+}
+
+// StderrIsTerminal reports whether f is a terminal: a launch from a terminal reads stderr, a launch from the Dock, the Start
+// menu or a launcher does not, and a failure must then be shown in a message box.
+func StderrIsTerminal(f *os.File) bool {
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}

@@ -70,7 +70,14 @@ type BootResult struct {
 	Boot *Boot
 	Exit bool
 	Code int
+	// Fatal is set when the process ends because of a failure the user must be told about even if nobody reads stderr (the
+	// app was started from the Dock, the Start menu or a launcher): main.go shows it in a native message box when the
+	// toolkit offers one without a window (mygo.Dialog.Error), after printing it on stderr. Code is ExitInstanceUnresponsive.
+	Fatal *FatalNotice
 }
+
+// FatalNotice is a message for the user at the end of a failed start. English: the language is chosen later, in Build.
+type FatalNotice struct{ Title, Message string }
 
 // NewBoot runs phase 1 for the parsed options. It prints the always-on log lines and, for an unresponsive primary
 // instance, an error. Safe to call from the main goroutine before the UI toolkit runs.
@@ -102,7 +109,10 @@ func NewBoot(d Deps, o Options) BootResult {
 		switch r, err := b.acquireInstance(); {
 		case err != nil && errors.Is(err, instance.ErrPrimaryUnresponsive):
 			fmt.Fprintf(d.Stderr, "[dringg] %v\n", err)
-			return BootResult{Exit: true, Code: ExitFailed}
+			return BootResult{Exit: true, Code: ExitInstanceUnresponsive, Fatal: &FatalNotice{
+				Title:   "DringgPhone is already running",
+				Message: "Another DringgPhone is running but does not answer, so this launch was not started. Quit the other DringgPhone (or end its process) and open the app again.",
+			}}
 		case err != nil:
 			b.log.printf("single instance unavailable: %v", err)
 		case r.Role == instance.RoleForwarded:
@@ -121,7 +131,7 @@ func NewBoot(d Deps, o Options) BootResult {
 	if w, ok := o.Watchdog.Get(); ok {
 		b.watchdog = d.AfterFunc(w, func() {
 			fmt.Fprintf(d.Stderr, "watchdog: %d s elapsed, exiting\n", int64(w/time.Second))
-			d.Exit(ExitWatchdog)
+			b.watchdogExit()
 		})
 	}
 	return BootResult{Boot: b}
@@ -188,4 +198,28 @@ func (b *Boot) releaseEarly() {
 	if b.server != nil {
 		_ = b.server.Close()
 	}
+}
+
+// watchdogExit is the end of the watchdog: when the engine was created it is shut down first (bounded to
+// watchdogEngineBound, so the core is not killed in the middle of a database write), never when it was not created. The
+// whole attempt is bounded by a second timer, whatever the engine or the lock does: the process always ends.
+func (b *Boot) watchdogExit() {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		b.mu.Lock()
+		c := b.core
+		b.mu.Unlock()
+		if c != nil {
+			c.emergencyEngineShutdown(watchdogEngineBound)
+		}
+	}()
+	t := time.NewTimer(watchdogEngineBound + 500*time.Millisecond)
+	defer t.Stop()
+	select {
+	case <-done:
+	case <-t.C:
+		fmt.Fprintln(b.deps.Stderr, "watchdog: the engine shutdown did not end in time; exiting anyway")
+	}
+	b.deps.Exit(ExitWatchdog)
 }

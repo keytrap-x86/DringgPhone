@@ -15,7 +15,7 @@ func envOf(m map[string]string) LookupEnv {
 // process environment.
 func TestParseTable(t *testing.T) {
 	const pw = "s3cret-PW-9"
-	ap := map[string]string{EnvAutopilotServer: "pbx.invalid", EnvAutopilotPassword: pw}
+	ap := map[string]string{EnvAutopilotServer: "pbx.invalid", EnvAutopilotPassword: pw, DataDirEnv: "/tmp/dringg-autopilot-data"}
 	cases := []struct {
 		name    string
 		args    []string
@@ -90,7 +90,7 @@ func TestParseTable(t *testing.T) {
 				t.Errorf("%+v", r.Options)
 			}
 		}},
-		{name: "a link invocation honours no flag", args: []string{"--no-os-integration", "--watchdog", "1", "--trace", "--help", "tel:+4915112345"}, check: func(t *testing.T, r ParseResult) {
+		{name: "a link invocation honours no flag", args: []string{"--no-os-integration", "--watchdog", "1", "--trace", "tel:+4915112345"}, check: func(t *testing.T, r ParseResult) {
 			o := r.Options
 			if o.NoOSIntegration || o.Trace || o.Help || o.Autopilot != nil || len(o.Links) != 1 {
 				t.Errorf("a flag was honoured: %+v", o)
@@ -119,8 +119,8 @@ func TestParseTable(t *testing.T) {
 				t.Errorf("%+v", r.Options)
 			}
 		}},
-		{name: "autopilot needs the server", args: []string{"--autopilot", "100"}, stderr: []string{"--autopilot needs " + EnvAutopilotServer}, exit: true, code: ExitUsage},
-		{name: "autopilot needs a password", args: []string{"--autopilot", "100"}, env: map[string]string{EnvAutopilotServer: "pbx.invalid"},
+		{name: "autopilot needs the server", args: []string{"--autopilot", "100"}, env: map[string]string{DataDirEnv: "/d"}, stderr: []string{"--autopilot needs " + EnvAutopilotServer}, exit: true, code: ExitUsage},
+		{name: "autopilot needs a password", args: []string{"--autopilot", "100"}, env: map[string]string{EnvAutopilotServer: "pbx.invalid", DataDirEnv: "/d"},
 			stderr: []string{"--autopilot needs " + EnvAutopilotPassword + " or " + EnvAutopilotPassword2}, exit: true, code: ExitUsage},
 		{name: "autopilot implies null audio, no OS integration and a 15 s watchdog", args: []string{"--autopilot", "100"}, env: ap, check: func(t *testing.T, r ParseResult) {
 			o := r.Options
@@ -144,10 +144,40 @@ func TestParseTable(t *testing.T) {
 				t.Errorf("%v", w)
 			}
 		}},
-		{name: "autopilot password fallback and user", args: []string{"--autopilot", "100"}, env: map[string]string{EnvAutopilotServer: "s", EnvAutopilotPassword2: "p2", EnvAutopilotUser: "2001"}, check: func(t *testing.T, r ParseResult) {
+		{name: "autopilot password fallback and user", args: []string{"--autopilot", "100"}, env: map[string]string{EnvAutopilotServer: "s", EnvAutopilotPassword2: "p2", EnvAutopilotUser: "2001", DataDirEnv: "/d"}, check: func(t *testing.T, r ParseResult) {
 			a := r.Options.Autopilot
 			if a == nil || a.User != "2001" || a.Password.Reveal() != "p2" {
 				t.Errorf("%v", a)
+			}
+		}},
+		{name: "autopilot needs an isolated data folder", args: []string{"--autopilot", "100"}, env: map[string]string{EnvAutopilotServer: "s", EnvAutopilotPassword: "p"},
+			stderr: []string{"--autopilot needs " + DataDirEnv + " (an isolated, disposable data folder): the run creates and deletes an account and must never touch your own data"}, exit: true, code: ExitUsage},
+		{name: "an empty data folder is none", args: []string{"--autopilot", "100"}, env: map[string]string{EnvAutopilotServer: "s", EnvAutopilotPassword: "p", DataDirEnv: ""},
+			stderr: []string{"--autopilot needs " + DataDirEnv + " (an isolated, disposable data folder): the run creates and deletes an account and must never touch your own data"}, exit: true, code: ExitUsage},
+		{name: "an autopilot destination that looks like a link is still an autopilot run", args: []string{"--autopilot", "sip:1001@x"}, env: ap, check: func(t *testing.T, r ParseResult) {
+			o := r.Options
+			if o.LinkInvocation || len(o.Links) != 0 || o.Autopilot == nil || o.Autopilot.Destination != "sip:1001@x" || !o.NoOSIntegration || !o.NullAudio {
+				t.Errorf("%+v", o)
+			}
+		}},
+		{name: "a lang value that looks like a link is the language, not a link launch", args: []string{"--lang", "sip:x", "--trace"}, check: func(t *testing.T, r ParseResult) {
+			o := r.Options
+			if o.LinkInvocation || len(o.Links) != 0 || o.Lang != "sip:x" || !o.Trace {
+				t.Errorf("%+v", o)
+			}
+		}},
+		{name: "watchdog and exit-after values that look like links", args: []string{"--watchdog", "tel:1", "--exit-after", "sip:2"}, check: func(t *testing.T, r ParseResult) {
+			if r.Options.LinkInvocation || len(r.Stderr) != 0 {
+				t.Errorf("%+v %v", r.Options, r.Stderr)
+			}
+		}},
+		{name: "help beats a link", args: []string{"sip:1@x", "--help"}, exit: true, code: 0, wantOut: Usage + "\n"},
+		{name: "help before a link", args: []string{"-h", "tel:1"}, exit: true, code: 0, wantOut: Usage + "\n"},
+		{name: "help after open-link", args: []string{"--open-link", "tel:1", "--help"}, exit: true, code: 0, wantOut: Usage + "\n"},
+		{name: "help as the value of a flag still prints the usage", args: []string{"--lang", "--help"}, exit: true, code: 0, wantOut: Usage + "\n"},
+		{name: "a link with a flag after it honours no flag", args: []string{"tel:1", "--autopilot", "x"}, env: ap, check: func(t *testing.T, r ParseResult) {
+			if !r.Options.LinkInvocation || r.Options.Autopilot != nil || len(r.Options.Links) != 1 {
+				t.Errorf("%+v", r.Options)
 			}
 		}},
 	}
@@ -172,7 +202,7 @@ func TestParseTable(t *testing.T) {
 
 // The password of the autopilot script can never be printed.
 func TestAutopilotScriptNeverPrintsThePassword(t *testing.T) {
-	r := Parse([]string{"--autopilot", "100"}, envOf(map[string]string{EnvAutopilotServer: "s", EnvAutopilotPassword: "hunter2-distinct"}))
+	r := Parse([]string{"--autopilot", "100"}, envOf(map[string]string{EnvAutopilotServer: "s", EnvAutopilotPassword: "hunter2-distinct", DataDirEnv: "/d"}))
 	s := *r.Options.Autopilot
 	for _, v := range []string{fmt.Sprint(s), fmt.Sprintf("%v %+v %#v %s %q", s, s, s, s, s), fmt.Sprintf("%+v", r.Options.Autopilot), fmt.Sprintf("%#v", r.Options)} {
 		if strings.Contains(v, "hunter2-distinct") {

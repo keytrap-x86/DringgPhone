@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -70,13 +71,31 @@ func TestStartPlaceCallQuitInOrder(t *testing.T) {
 	if code := h.quit(); code != 0 {
 		t.Fatalf("exit code %d", code)
 	}
-	steps := c.Steps()
-	assertOrder(t, steps,
+	// The whole recorded sequence, not an order of selected steps: a missing or an extra step fails. First the core's own
+	// log of start-up and shutdown, then what the FAKES saw (the engine, the pump, the sources, the tray, the instance
+	// server, the realtime client); the tray is created on its own goroutine, so only its presence is checked there.
+	wantSteps := []string{
 		"identity", "language", "preferences", "engine-options", "deferred-engine", "trace", "credentials", "gateway", "store", "queue", "realtime", "os-backends",
-		"start", "os: notifications", "os: ringtone, attention", "os: tray", "os: sources", "engine-created", "engine-installed", "pump-started", "store-started")
-	assertOrder(t, steps,
-		"quit requested", "instance closed", "os sources stopped", "ringtone stopped", "tray removed", "realtime stopped", "queue drained", "realtime withdrawn",
-		"notifications withdrawn", "store shutdown", "pump joined", "controllers closed", "publisher stopped", "exit")
+		"start", "os: notifications", "os: ringtone, attention", "os: tray", "os: sources", "engine-created", "engine-installed", "pump-started", "store-started",
+		"quit requested", "instance closed", "os sources stopped", "ringtone stopped", "tray removed", "realtime stopped", "call lane drained", "slow lane drained",
+		"(again) os sources stopped", "(again) ringtone stopped", "(again) tray removed", "realtime withdrawn", "notifications withdrawn",
+		"store shutdown", "pump joined", "controllers closed", "publisher stopped", "exit",
+	}
+	if got := c.Steps(); !slices.Equal(got, wantSteps) {
+		t.Errorf("steps\n got %q\nwant %q", got, wantSteps)
+	}
+	wantFx := []string{
+		"network: start", "wake: start", "audio-hw: start", "engine: create", "pump: start",
+		"instance: close", "network: stop", "wake: stop", "audio-hw: stop", "tray: destroy", "realtime: stop",
+		"network: stop", "wake: stop", "audio-hw: stop", "realtime: withdraw", "engine: shutdown", "pump: join",
+	}
+	gotFx := h.fx.list()
+	if n := len(gotFx) - len(without(gotFx, "tray: create")); n != 1 {
+		t.Errorf("the tray was created %d times", n)
+	}
+	if got := without(gotFx, "tray: create"); !slices.Equal(got, wantFx) {
+		t.Errorf("side effects\n got %q\nwant %q", got, wantFx)
+	}
 	if h.fe.ShutdownCount() != 1 {
 		t.Errorf("engine shutdown %d times, want 1 (the store's, not a second one)", h.fe.ShutdownCount())
 	}
@@ -161,8 +180,12 @@ func TestStartupFailuresLeaveNothingBehind(t *testing.T) {
 		h := newHarness(t)
 		h.mgr = instance.NewFakeManager(0, instance.ErrPrimaryUnresponsive)
 		r := h.bootWith()
-		if !r.Exit || r.Code != ExitFailed || !strings.Contains(h.stderr.String(), "did not answer") {
+		if !r.Exit || r.Code != ExitInstanceUnresponsive || !strings.Contains(h.stderr.String(), "did not answer") {
 			t.Fatalf("%+v %s", r, h.stderr.String())
+		}
+		// the user is told even when nobody reads stderr: a message for a native message box
+		if r.Fatal == nil || !strings.Contains(r.Fatal.Message, "does not answer") || r.Fatal.Title == "" {
+			t.Errorf("no notice for the user: %+v", r.Fatal)
 		}
 	})
 	t.Run("single instance setup failed: run on", func(t *testing.T) {
@@ -390,7 +413,7 @@ func TestTrayCommandsAndWindowClose(t *testing.T) {
 	h.os.tray.Select(tray.IDSettings)
 	waitFor(t, "settings", 2*time.Second, func() bool { h.ui.mu.Lock(); defer h.ui.mu.Unlock(); return h.ui.settings == 1 })
 	// the preference off: closing the window quits
-	c.SetKeepRunningInTray(false)
+	c.SetKeepRunningInTray(false, nil)
 	if a := c.WindowClosed(); a != QuitApp {
 		t.Fatalf("with keep-running off: %v", a)
 	}
@@ -424,8 +447,14 @@ func TestResyncAndUnverifiedCalls(t *testing.T) {
 	if !found {
 		t.Errorf("HandleNetworkChange was not called: %v", h.fe.Calls())
 	}
-	// an event for call 7 verifies it
+	// media, DTMF and transfer events do NOT verify a call (they do not refresh its state) ...
 	h.pump.emit(domain.CallMediaEvent{Call: 7})
+	h.pump.emit(domain.DtmfEvent{Call: 7})
+	if snap = c.Snapshot(); !snap.Unverified[7] || !snap.Unverified[8] {
+		t.Errorf("a media or DTMF event verified a call: %v", snap.Unverified)
+	}
+	// ... a call-state event for call 7 verifies it
+	h.pump.emit(domain.NewCallStateEvent(7, acc, domain.CallActive, domain.DirectionOutgoing, "sip:x@y", 200, ""))
 	if snap = c.Snapshot(); snap.Unverified[7] || !snap.Unverified[8] {
 		t.Errorf("verify: %v", snap.Unverified)
 	}
@@ -795,10 +824,23 @@ func TestSessionEndingShutsTheEngineDownFirst(t *testing.T) {
 	c := h.up()
 	h.waitRunning()
 	c.AwaitTray(2 * time.Second)
-	if !c.ShutdownSession(20 * time.Second) {
+	if !c.ShutdownSession(SessionShutdownBudget) {
 		t.Fatal("no shutdown")
 	}
-	assertOrder(t, c.Steps(), "quit requested", "instance closed", "queue drained", "store shutdown", "pump joined", "os sources stopped", "tray removed", "notifications withdrawn", "exit")
+	wantFx := []string{
+		"network: start", "wake: start", "audio-hw: start", "engine: create", "pump: start",
+		"instance: close", "realtime: stop", "engine: shutdown", "pump: join", // the engine is down before any OS piece
+		"network: stop", "wake: stop", "audio-hw: stop", "tray: destroy", "realtime: withdraw",
+	}
+	if got := without(h.fx.list(), "tray: create"); !slices.Equal(got, wantFx) {
+		t.Errorf("side effects\n got %q\nwant %q", got, wantFx)
+	}
+	wantTail := []string{"quit requested", "instance closed", "realtime stopped", "call lane abandoned", "slow lane abandoned", "store shutdown", "pump joined",
+		"os sources stopped", "ringtone stopped", "tray removed", "realtime withdrawn", "notifications withdrawn", "controllers closed", "publisher stopped", "exit"}
+	steps := c.Steps()
+	if i := stepIndex(steps, "quit requested"); i < 0 || !slices.Equal(steps[i:], wantTail) {
+		t.Errorf("shutdown steps %q, want %q", steps, wantTail)
+	}
 	if h.fe.ShutdownCount() != 1 {
 		t.Errorf("engine shutdown %d times", h.fe.ShutdownCount())
 	}

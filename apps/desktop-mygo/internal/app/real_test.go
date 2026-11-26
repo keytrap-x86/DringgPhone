@@ -8,10 +8,12 @@ import (
 	"time"
 
 	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/core/platform"
 	"dringgphone/desktop/internal/core/state"
 	"dringgphone/desktop/internal/core/store"
 	"dringgphone/desktop/internal/coretest"
 	"dringgphone/desktop/internal/dgcore"
+	"dringgphone/desktop/internal/engine"
 )
 
 // The real core: null audio, no OS integration, every path under t.TempDir(), a test development identity, the only
@@ -19,12 +21,17 @@ import (
 // second proves that a quit leaves nothing behind: the engine of the first is gone, so no AlreadyExists, and the saved
 // account and preferences of the first life are read back).
 //
-// KNOWN LIMIT of this test (gap for internal/engine): engine.Options has no switch to disable TLS and the hook of the
-// adapter's own tests is unexported, so the engine is created with the system trust mode like in production. On macOS
-// the core then reads the system root certificates and the user's trust SETTINGS (SecTrustCopyAnchorCertificates and
-// trust-settings reads); it reads no credential, writes nothing and shows no prompt. The credential store of this test is
-// in memory.
+// TLS: the engine is created with engine.TrustOff (Deps.Trust), i.e. with TLS DISABLED: the core then loads no trust
+// anchor, so it never reads the operating system's trust store (on macOS the root certificates and the user's trust
+// settings). The test asserts the engine reports "TLS unavailable". The credential store of this test is in memory.
+// The test is skipped under -short (it creates and destroys the real engine twice, about a second each).
 func TestRealCoreLifecycle(t *testing.T) {
+	if testing.Short() {
+		t.Skip("short: the real core is created and destroyed twice")
+	}
+	if platform.ReleaseBuild {
+		t.Skip("a release build ignores engine.TrustOff: this test would read the system trust store")
+	}
 	coretest.Require(t, dgcore.DefaultPath, dgcore.Load)
 	base := goroutineBaseline()
 	tmp := t.TempDir()
@@ -38,7 +45,7 @@ func TestRealCoreLifecycle(t *testing.T) {
 	var stderr syncBuf
 
 	life := func(t *testing.T, first bool) {
-		deps := Deps{Env: lookup, GOOS: runtime.GOOS, Stdout: &syncBuf{}, Stderr: &stderr, Identity: &id, Locations: &loc, Engine: RealEngine,
+		deps := Deps{Env: lookup, GOOS: runtime.GOOS, Stdout: &syncBuf{}, Stderr: &stderr, Identity: &id, Locations: &loc, Engine: RealEngine, Trust: engine.TrustOff,
 			IsUIGoroutine: ui.isUI, OnUIViolation: func(string) { violations++ }}
 		p := Parse([]string{"--null-audio", "--no-os-integration"}, lookup)
 		r := NewBoot(deps, p.Options)
@@ -60,6 +67,9 @@ func TestRealCoreLifecycle(t *testing.T) {
 			t.Fatalf("engine status %+v", snap.State.Engine)
 		}
 		t.Logf("engine running after %s", time.Since(started).Round(time.Millisecond))
+		if !snap.Meta.TLS.IsUnavailable() {
+			t.Errorf("TLS must be disabled in this test (no trust store may be read): %#v", snap.Meta.TLS)
+		}
 		if want := testID.DatabasePath(tmp); !snap.Meta.Persistence.IsEnabled() || snap.Meta.Persistence.Path() != want {
 			t.Errorf("persistence %+v, want enabled at %s", snap.Meta.Persistence, want)
 		}
@@ -120,7 +130,7 @@ func TestRealCoreLifecycle(t *testing.T) {
 			t.Fatal("the shutdown of the real engine did not finish")
 		}
 		t.Logf("shutdown took %s", time.Since(quitStart).Round(time.Millisecond))
-		assertOrder(t, c.Steps(), "engine-created", "pump-started", "store-started", "quit requested", "queue drained", "store shutdown", "pump joined", "publisher stopped", "exit")
+		assertOrder(t, c.Steps(), "engine-created", "pump-started", "store-started", "quit requested", "call lane drained", "slow lane drained", "store shutdown", "pump joined", "publisher stopped", "exit")
 		if c.UIViolations() != 0 {
 			t.Errorf("%d blocking calls on the UI goroutine", c.UIViolations())
 		}

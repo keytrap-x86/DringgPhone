@@ -57,17 +57,28 @@ func DecideQuit(s *state.AppState) QuitDecision {
 }
 
 // WindowClosed is the main window's close hook: it decides and, for QuitApp, starts the quit. It returns the decision.
+//
+// It never blocks: the keep-running preference is read from a cached value (SetKeepRunningInTray updates it), not from the
+// preferences file. The main window no longer has the focus nor exists: the foreground mark is cleared (otherwise an
+// incoming-call notification would be suppressed while the app sits in the tray).
 func (c *Core) WindowClosed() CloseAction {
-	a := DecideWindowClosed(c.os != nil, c.TrayStatus().Availability == TrayShown, c.appPrefs.KeepRunningInTray(), c.quitting.Load())
+	c.SetMainForeground(false)
 	c.mainShown.Store(false)
+	a := DecideWindowClosed(c.os != nil, c.TrayStatus().Availability == TrayShown, c.keepRunning.Load(), c.quitting.Load())
 	if a == QuitApp {
 		c.RequestQuit(nil)
 	}
 	return a
 }
 
-// QuitConfirming is the tray / menu quit: with live calls the main window comes forward and asks the user (ConfirmQuit);
-// otherwise it quits at once.
+// QuitConfirming is the tray / menu quit: with live calls the main window comes forward and asks the user; otherwise it
+// quits at once.
+//
+//   - With a ConfirmQuit hook installed, the hook asks (and the screens then call RequestQuit).
+//   - Without one (the screens lot has not wired it) the quit is DEFERRED, not lost and not forced: Snapshot.QuitPending
+//     becomes true (with QuitLive), the window comes forward, and the screens render the confirmation and answer with
+//     ConfirmPendingQuit or CancelQuit. A SECOND quit request while it is pending confirms (the user asked twice).
+//     The pending quit is dropped when the last live call ends.
 func (c *Core) QuitConfirming() {
 	d := DecideQuit(c.store.State())
 	if !d.Confirm {
@@ -79,7 +90,24 @@ func (c *Core) QuitConfirming() {
 		h(d.Live)
 		return
 	}
-	// no screen to ask: a quit that is asked for while a call is live and cannot be confirmed waits for the screens
+	if c.quitPending.Swap(true) {
+		c.RequestQuit(nil)
+		return
+	}
+	c.signalUI()
+}
+
+// ConfirmPendingQuit answers a pending quit confirmation with "quit": it starts the shutdown.
+func (c *Core) ConfirmPendingQuit() {
+	c.quitPending.Store(false)
+	c.RequestQuit(nil)
+}
+
+// CancelQuit answers a pending quit confirmation with "stay".
+func (c *Core) CancelQuit() {
+	if c.quitPending.Swap(false) {
+		c.signalUI()
+	}
 }
 
 // Quitting reports whether a quit has begun.
@@ -89,11 +117,27 @@ func (c *Core) Quitting() bool { return c.quitting.Load() }
 
 // Bounds of the shutdown (each step has its own, the whole has one).
 const (
-	queueDrainBound    = 5 * time.Second
+	// normal quit: the lanes drain in turn, then the engine; the total is the bound of the whole sequence
+	callDrainBound     = 2 * time.Second
+	slowDrainBound     = 3 * time.Second
 	withdrawBound      = 3 * time.Second
 	engineBound        = 8 * time.Second
 	pumpJoinBound      = 3 * time.Second
 	shutdownTotalBound = 25 * time.Second
+
+	// The OS ends the session: no drain at all (the lanes are abandoned, a running job is never waited for), the engine
+	// comes first, every other step has at most sessionStepBound. The real engine shuts down in about 1 s (measured), so
+	// the engine and its pump have 4 s and 1 s (4x margin); the instance and realtime latch steps before them cost at most
+	// sessionStepBound each. Worst case until the engine is down: 2 x 0.75 + 4 + 1 = 6.5 s. SessionShutdownBudget (what
+	// main.go gives ShutdownSession) adds 1.5 s for the OS pieces after it; typical total is about 1.3 s.
+	sessionEngineBound = 4 * time.Second
+	sessionPumpBound   = 1 * time.Second
+	sessionStepBound   = 750 * time.Millisecond
+	// SessionShutdownBudget is how long ShutdownSession (the main thread is blocked) waits.
+	SessionShutdownBudget = 8 * time.Second
+
+	// The watchdog (exit code 3): a bounded engine shutdown before the process ends, never a hang.
+	watchdogEngineBound = 1500 * time.Millisecond
 )
 
 // RequestQuit starts the shutdown on a worker goroutine and returns at once; it is idempotent (a second call only adds its
@@ -107,6 +151,11 @@ func (c *Core) RequestQuit(onDone func(exit int)) {
 	already := c.quitting.Swap(true)
 	finished := c.exited.Load()
 	c.quitMu.Unlock()
+	c.quitPending.Store(false)
+	// what arrived for screens that never attached is dropped: nothing may be delivered after a quit began
+	c.uiMu.Lock()
+	c.pendingShow, c.pendingPrefill = false, ""
+	c.uiMu.Unlock()
 	if finished {
 		if onDone != nil {
 			onDone(c.ExitCode())
@@ -133,20 +182,24 @@ func (c *Core) OnExit(onDone func(exit int)) {
 }
 
 // ShutdownSession is for the one caller that cannot continue: the OS ends the session and the toolkit's main thread is
-// blocked here. The engine is shut down BEFORE the OS pieces (see shutdownSequence). It waits at most timeout.
+// blocked here. No queue is drained (a stuck job would eat the whole budget before the engine is touched): the engine is
+// shut down FIRST, then the OS pieces, every step bounded (see the constants). It waits at most timeout; pass
+// SessionShutdownBudget.
 func (c *Core) ShutdownSession(timeout time.Duration) bool {
 	c.sessionEnding.Store(true)
 	return c.Shutdown(timeout)
 }
 
 // Shutdown is RequestQuit and waiting for its end (at most timeout; false when it is still running). For the one caller that
-// cannot continue (the OS ends the session): never call it from a job of the queue.
+// cannot continue (the OS ends the session): never call it from a job of a lane.
 func (c *Core) Shutdown(timeout time.Duration) bool {
 	c.RequestQuit(nil)
+	t := time.NewTimer(timeout)
+	defer t.Stop()
 	select {
 	case <-c.quitDone:
 		return true
-	case <-time.After(timeout):
+	case <-t.C:
 		return false
 	}
 }
@@ -154,34 +207,34 @@ func (c *Core) Shutdown(timeout time.Duration) bool {
 // Done is closed when the shutdown has finished.
 func (c *Core) Done() <-chan struct{} { return c.quitDone }
 
-// shutdownSequence is Rust `request_quit` + the quit hook of `main`, bounded and idempotent:
+// shutdownSequence is Rust `request_quit` + the quit hook of `main`, bounded and idempotent. NORMAL quit:
 //
 //	instance closed, URL watcher stopped                                      (nothing new arrives; a relaunch finds it free)
 //	os sources stopped, ringtone stopped, tray removed                        (Rust `os::shutdown`, FIRST: a ringing call
 //	                                                                           stops ringing at once; only when the OS
 //	                                                                           integration has started)
 //	realtime stop latch                                                       (Rust `client.stop()`)
-//	queue drained (bounded)                                                   (the jobs that were already submitted: the OS
-//	                                                                           start and the engine start are among them)
-//	the OS teardown AGAIN (every piece is idempotent)                         (it catches what a start job created while
-//	                                                                           the first pass ran)
-//	realtime StopAndWithdraw (bounded)                                        (Rust queue job)
-//	notifications withdrawn                                                   (added: Rust leaves them)
-//	store shutdown -> engine shutdown (bounded)                               (Rust `store.shutdown()`)
-//	engine shut down directly when the store did not (start-up failed half-way)
-//	pump joined (bounded)                                                     (Rust `join_event_thread`, 3 s)
-//	ringtone / attention / credential store closed, publisher stopped
+//	call lane drained (<= 2 s), then slow lane drained (<= 3 s)               (the jobs already submitted; a stuck job is
+//	                                                                           abandoned: the lane is cut off)
+//	the OS teardown AGAIN (every piece is idempotent)
+//	realtime StopAndWithdraw (<= 3 s), notifications withdrawn (<= 5 s)
+//	store shutdown -> engine shutdown (<= 8 s), pump joined (<= 3 s)          (Rust `store.shutdown()`)
+//	controllers closed, publisher stopped (<= 1 s), credential store closed
 //	watchdog and timers stopped, exit callbacks                               (the watchdog stays armed through the whole
 //	                                                                           sequence: a hung quit still exits 3)
 //
-// With sessionEnding (the OS ends the session and the caller is the toolkit's main thread) the engine comes first: the
-// closings of the tray and the notifier wait for that very thread, so the order is instance, realtime latch, queue drain,
-// STORE AND ENGINE SHUTDOWN, pump join, then the OS pieces (bounded, and if the process is gone by then, the data is safe).
+// SESSION END (ShutdownSession): instance, realtime latch, the lanes are closed WITHOUT waiting (a running job is
+// abandoned), STORE AND ENGINE SHUTDOWN (<= 4 s), pump join (<= 1 s), then the OS pieces, each <= 0.75 s. Every step,
+// including the publisher stop and the source, ringtone and watcher stops, is bounded: a step that does not end is
+// reported (Steps shows "<name> (timed out)") and abandoned, never waited for.
+//
+// The engine hand-off with a start job still creating the engine: see Core.engineDownStarted.
 //
 // Every step is announced in Steps(). Safe when start-up failed half-way: each step checks what exists.
 func (c *Core) shutdownSequence() {
 	defer func() {
 		c.timers.stopAll()
+		c.stopTick()
 		if c.watchdog != nil {
 			c.watchdog.Stop() // only now: the sequence is over
 		}
@@ -196,91 +249,104 @@ func (c *Core) shutdownSequence() {
 			f(c.ExitCode())
 		}
 	}()
-	deadline := time.Now().Add(shutdownTotalBound)
-	bounded := func(name string, d time.Duration, f func()) bool {
-		left := time.Until(deadline)
-		if left < 200*time.Millisecond {
-			left = 200 * time.Millisecond
-		}
-		d = min(d, left)
-		done := make(chan struct{})
-		go func() { defer close(done); f() }()
-		t := time.NewTimer(d)
-		defer t.Stop()
-		select {
-		case <-done:
-			c.steps.add(name)
-			return true
-		case <-t.C:
-			c.steps.add(name + " (timed out)")
-			c.log.printf("shutdown: %s did not finish in %s; going on", name, d)
-			return false
-		}
-	}
 	engineFirst := c.sessionEnding.Load()
+	total := shutdownTotalBound
+	if engineFirst {
+		total = SessionShutdownBudget
+	}
+	deadline := time.Now().Add(total)
+	// bounded runs f on its own goroutine and waits at most d (in a session end: at most sessionStepBound, whatever d)
+	bounded := func(name string, d time.Duration, f func()) bool {
+		if engineFirst {
+			d = min(d, sessionStepBound)
+		}
+		return c.boundedStep(name, d, deadline, f)
+	}
 	c.steps.add("quit requested")
 	c.log.printf("quitting")
 
 	// the instance server first: no launch is accepted any more, and a relaunch must find the endpoint free
 	if c.stopWatchers != nil {
-		c.stopWatchers()
+		bounded("url watcher stopped", 2*time.Second, c.stopWatchers)
 	}
 	if c.server != nil {
-		_ = c.server.Close() // BEFORE any relaunch: see PrepareRelaunch
-		c.steps.add("instance closed")
+		bounded("instance closed", 3*time.Second, func() { _ = c.server.Close() }) // BEFORE any relaunch: see PrepareRelaunch
 	}
 	// os::shutdown, first pass (only what a finished start job published: the flag is the happens-before edge)
 	osDown := func(record bool) {
 		if c.os == nil || !c.os.started.Load() {
 			return
 		}
-		c.os.stopSources()
-		if record {
-			c.steps.add("os sources stopped")
+		name := func(n string) string {
+			if record {
+				return n
+			}
+			return "(again) " + n
 		}
-		c.os.stopRingtone()
-		if record {
-			c.steps.add("ringtone stopped")
-		}
-		bounded("tray removed", 3*time.Second, c.os.closeTray)
+		bounded(name("os sources stopped"), 3*time.Second, c.os.stopSources)
+		bounded(name("ringtone stopped"), 3*time.Second, c.os.stopRingtone)
+		bounded(name("tray removed"), 3*time.Second, c.os.closeTray)
 	}
 	if !engineFirst {
 		osDown(true)
 	}
 	// realtime.stop(): the latch (nothing more is published); the withdrawal follows below
 	if c.realtime != nil {
-		c.realtime.Stop()
-		c.steps.add("realtime stopped")
+		bounded("realtime stopped", 2*time.Second, c.realtime.Stop)
 	}
 	c.timers.stopAll() // the exit-after and network-poll timers; the watchdog stays armed
+	c.stopTick()
 
-	// the queue: what was submitted before the quit finishes; nothing new starts
-	if !c.queue.Close(queueDrainBound) {
-		c.steps.add("queue drain (timed out)")
-		c.log.printf("shutdown: the intent queue did not drain in %s; going on", queueDrainBound)
+	// the lanes: what was submitted before the quit finishes (normal quit); nothing new starts. A session end does not wait:
+	// the jobs that wait are cancelled and a running one (possibly stuck for minutes) is abandoned.
+	if engineFirst {
+		for _, l := range []struct {
+			name string
+			q    *Queue
+		}{{"call lane", c.calls}, {"slow lane", c.slow}} {
+			n, running := l.q.Abandon()
+			c.steps.add(l.name + " abandoned")
+			c.log.printf("shutdown: %s abandoned (%d waiting jobs cancelled, a job is running: %t)", l.name, n, running)
+		}
 	} else {
-		c.steps.add("queue drained")
+		if c.calls.Close(callDrainBound) {
+			c.steps.add("call lane drained")
+		} else {
+			c.steps.add("call lane drain (timed out)")
+			c.log.printf("shutdown: the call lane did not drain in %s; going on", callDrainBound)
+		}
+		if c.slow.Close(slowDrainBound) {
+			c.steps.add("slow lane drained")
+		} else {
+			c.steps.add("slow lane drain (timed out)")
+			c.log.printf("shutdown: the slow lane did not drain in %s; going on", slowDrainBound)
+		}
 	}
 
 	engineDown := func() {
-		bounded("store shutdown", engineBound, c.store.Shutdown)
+		storeBound, pumpBound := engineBound, pumpJoinBound
+		if engineFirst {
+			storeBound, pumpBound = sessionEngineBound, sessionPumpBound
+		}
 		c.engMu.Lock()
+		c.engineDownStarted = true // from here on a start job that creates the engine shuts it down itself
 		b := c.bundle
 		c.engMu.Unlock()
+		c.boundedStep("store shutdown", storeBound, deadline, c.store.Shutdown)
 		if b != nil && !c.guarded.down.Load() {
 			// the engine was created but the store never ran it (start-up failed half-way): shut it down directly, or the
 			// next engine of this process fails with AlreadyExists
-			bounded("engine shutdown", engineBound, b.Client.Shutdown)
+			c.boundedStep("engine shutdown", storeBound, deadline, b.Client.Shutdown)
 		}
 		if b != nil {
-			bounded("pump joined", pumpJoinBound, func() { b.Pump.Join(pumpJoinBound) })
+			c.boundedStep("pump joined", pumpBound, deadline, func() { b.Pump.Join(pumpBound) })
 		}
 	}
 	if engineFirst {
 		engineDown()
 		osDown(true)
 	} else {
-		osDown(false) // second pass, silent: idempotent
+		osDown(false) // second pass: idempotent
 	}
 	if c.realtime != nil {
 		bounded("realtime withdrawn", withdrawBound, c.realtime.StopAndWithdraw)
@@ -290,8 +356,12 @@ func (c *Core) shutdownSequence() {
 		engineDown()
 	}
 	bounded("controllers closed", 6*time.Second, c.os.closeControllers)
-	c.pub.close()
-	c.steps.add("publisher stopped")
+	if c.pub.close(sessionStepBound * 2) {
+		c.steps.add("publisher stopped")
+	} else {
+		c.steps.add("publisher stopped (timed out)")
+		c.log.printf("shutdown: the publisher did not end (a reaction or a subscriber is stuck); abandoned")
+	}
 	if c.closeSec != nil {
 		bounded("credential store closed", 3*time.Second, c.closeSec)
 	}
@@ -299,6 +369,57 @@ func (c *Core) shutdownSequence() {
 	b, pumpOn := c.bundle, c.pumpOn
 	c.engMu.Unlock()
 	c.log.printf("quit: engine stopped, event thread joined=%t; exit %d", b == nil || pumpOn, c.ExitCode())
+}
+
+// boundedStep runs f on its own goroutine and waits for it at most d (and not past the sequence's deadline, with a floor of
+// 200 ms). A step that does not end is recorded as "<name> (timed out)" and abandoned.
+func (c *Core) boundedStep(name string, d time.Duration, deadline time.Time, f func()) bool {
+	left := time.Until(deadline)
+	if left < 200*time.Millisecond {
+		left = 200 * time.Millisecond
+	}
+	d = min(d, left)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() {
+			if r := recover(); r != nil {
+				c.log.printf("shutdown: %s panicked: %v", name, r)
+			}
+		}()
+		f()
+	}()
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-done:
+		c.steps.add(name)
+		return true
+	case <-t.C:
+		c.steps.add(name + " (timed out)")
+		c.log.printf("shutdown: %s did not finish in %s; going on", name, d)
+		return false
+	}
+}
+
+// emergencyEngineShutdown is the watchdog's attempt before exit code 3: a bounded shutdown of the engine when one was
+// created (never when it was not), so the core is not killed in the middle of a database write. It never waits longer than
+// bound, whatever the engine does.
+func (c *Core) emergencyEngineShutdown(bound time.Duration) {
+	c.engMu.Lock()
+	c.engineDownStarted = true
+	b := c.bundle
+	c.engMu.Unlock()
+	if b == nil {
+		c.steps.add("watchdog: no engine to shut down")
+		return
+	}
+	c.boundedStep("watchdog: engine shutdown", bound, time.Now().Add(bound), func() {
+		c.store.Shutdown()
+		if !c.guarded.down.Load() {
+			b.Client.Shutdown()
+		}
+	})
 }
 
 // PrepareRelaunch must be called BEFORE the process spawns a replacement of itself (an update, a restart): it closes the

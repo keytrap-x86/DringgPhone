@@ -17,6 +17,7 @@ package links
 
 import (
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -162,6 +163,9 @@ const (
 // Invocation is a command line read once, by ParseInvocation.
 type Invocation struct {
 	Kind InvocationKind
+	// Help is true when "--help" or "-h" appears ANYWHERE in the arguments (as a value of a flag too): help wins over
+	// everything, including a link, and never launches the app. The app prints its usage and exits 0.
+	Help bool
 	// Flags: InvocationNormal only: the raw arguments (the app decides which ones it knows). Always nil for InvocationLink,
 	// so a flag smuggled in through a link can never be honoured.
 	Flags []string
@@ -175,40 +179,63 @@ func (i Invocation) HasLink() bool { return i.Kind == InvocationLink && i.Link !
 
 // ParseInvocation is the ONLY way the app interprets its command line (everything that reads os.Args must go through it).
 //
+// valueFlags are the flags of the application that take the NEXT argument as their value (`--autopilot <destination>`,
+// `--lang <code>`, ...). That value is data of the flag, never a candidate link: without this, `--autopilot sip:1001@x` would
+// turn the whole launch into a link invocation (no flag honoured: an autopilot run silently becomes a normal, interactive
+// launch). The arguments are classified left to right exactly as the application's own flag loop reads them (a value flag
+// consumes the next argument, whatever it is), so the two can never disagree. A launch for a link still honours no flag.
+//
 // A link is untrusted input, and the shell that opens it may split it into several arguments (Windows substitutes `%1`
 // textually: the link `sip:a" --flag x "` becomes extra arguments). So:
 //
-//   - If OpenLinkFlag is among the arguments, or ANY argument looks like a call link (the scheme only: a malformed link is
-//     still a link, it must not turn into a normal launch that honours flags), the result is an InvocationLink: no flag is
-//     honoured and only ONE link is kept.
+//   - "--help" or "-h" anywhere (a value position included) makes Help true, whatever else is present.
+//   - If OpenLinkFlag is among the arguments (and is not the value of a value flag), or ANY other argument looks like a
+//     call link (the scheme only: a malformed link is still a link, it must not turn into a normal launch that honours
+//     flags), the result is an InvocationLink: no flag is honoured and only ONE link is kept.
 //   - With OpenLinkFlag, the link is the argument right AFTER its first occurrence, when that looks like a link; everything
 //     else (a flag-looking value, further arguments, arguments before the flag) is dropped as data.
-//   - Without it, the link is the first argument that looks like a link.
+//   - Without it, the link is the first argument (not the value of a value flag) that looks like a link.
 //   - Otherwise it is a normal invocation and every argument is a flag.
-func ParseInvocation(args []string) Invocation {
+func ParseInvocation(args []string, valueFlags ...string) Invocation {
+	isValueFlag := func(a string) bool { return slices.Contains(valueFlags, a) }
+	// value[i]: args[i] is the value of the flag before it.
+	value := make([]bool, len(args))
+	help := false
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--help" || args[i] == "-h" {
+			help = true
+		}
+		if isValueFlag(args[i]) && i+1 < len(args) {
+			value[i+1] = true
+			i++
+			if args[i] == "--help" || args[i] == "-h" {
+				help = true
+			}
+		}
+	}
 	for i, a := range args {
-		if a != OpenLinkFlag {
+		if a != OpenLinkFlag || value[i] {
 			continue
 		}
-		inv := Invocation{Kind: InvocationLink}
+		inv := Invocation{Kind: InvocationLink, Help: help}
 		if i+1 < len(args) && LooksLikeCallLink(args[i+1]) {
 			inv.Link = args[i+1]
 		}
 		return inv
 	}
-	for _, a := range args {
-		if LooksLikeCallLink(a) {
-			return Invocation{Kind: InvocationLink, Link: a}
+	for i, a := range args {
+		if !value[i] && LooksLikeCallLink(a) {
+			return Invocation{Kind: InvocationLink, Help: help, Link: a}
 		}
 	}
-	return Invocation{Kind: InvocationNormal, Flags: append([]string{}, args...)}
+	return Invocation{Kind: InvocationNormal, Help: help, Flags: append([]string{}, args...)}
 }
 
 // CallLinksIn returns the call link of a launch (raw; at most max, and never more than ONE: see ParseInvocation). Flags
-// and anything else are skipped. A max below 1 returns none.
-func CallLinksIn(args []string, max int) []string {
+// and anything else are skipped. A max below 1 returns none. valueFlags are as in ParseInvocation.
+func CallLinksIn(args []string, max int, valueFlags ...string) []string {
 	out := []string{}
-	if inv := ParseInvocation(args); inv.HasLink() && max >= 1 {
+	if inv := ParseInvocation(args, valueFlags...); inv.HasLink() && max >= 1 {
 		out = append(out, inv.Link)
 	}
 	return out

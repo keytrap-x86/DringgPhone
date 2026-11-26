@@ -64,13 +64,98 @@ func StorageFor(goos string, b BaseDirs, id platform.AppIdentity) (StoragePaths,
 	return p, nil
 }
 
-// refuseIdentity rejects the identities that would reach the data of another build.
+// refusedFolderNames are the data folders of the other builds, compared case-folded (Windows and the default macOS file
+// system do not tell "DringgPhoneDesktop.DEV" from "DringgPhoneDesktop.dev"): the production desktop app, the Rust
+// development build, the unbundled (bare executable) run, and the native macOS app.
+var refusedFolderNames = []struct{ name, owner string }{
+	{"DringgPhoneDesktop", "the production desktop app"},
+	{"DringgPhoneDesktop.dev", "the Rust desktop development build"},
+	{"DringgPhoneDesktop.unbundled", "a bare (unbundled) run of the Rust desktop app"},
+	{"DringgPhone", "the native macOS app"},
+}
+
+// refuseIdentity rejects the identities that would reach the data of another build. The ids are compared case-folded AND the
+// resulting folder name is compared (DRINGG_APP_ID=dev gives the folder of the Rust development build, "unbundled" that of
+// a bare run), so no spelling gets round the guard. The messages name what exactly is refused.
 func refuseIdentity(id platform.AppIdentity) error {
 	appID := id.AppID()
+	lid := strings.ToLower(appID)
+	prod := strings.ToLower(platform.ProductionAppID)
 	switch {
-	case id.IsProduction(), appID == NativeMacAppID, appID == platform.ProductionAppID,
-		strings.HasPrefix(appID, platform.ProductionAppID+"."), appID == "":
-		return fmt.Errorf("storage: the identity %q would use the data of another build of DringgPhone", appID)
+	case lid == prod:
+		// DECISION PENDING (owner): whether the MyGo app may ever use the production data of the Rust desktop app. Until
+		// then even a release build refuses the production identity.
+		return fmt.Errorf("storage: the production identity %q is refused by this build: whether the MyGo app may use the production data of the desktop app is an owner decision that is still pending (use a development identity: DRINGG_APP_ID)", appID)
+	case lid == strings.ToLower(NativeMacAppID):
+		return fmt.Errorf("storage: the identity %q is the id of the native macOS app; its data is never used by this build", appID)
+	case strings.HasPrefix(lid, prod+"."):
+		return fmt.Errorf("storage: the identity %q is under the production id: its folder or credentials would be those of the production desktop app, the Rust development build or a bare run", appID)
+	}
+	folder := id.DataFolderName()
+	for _, r := range refusedFolderNames {
+		if strings.EqualFold(folder, r.name) {
+			return fmt.Errorf("storage: the identity %q maps to the folder %q, which belongs to %s: refused", appID, folder, r.owner)
+		}
+	}
+	return nil
+}
+
+// refusedRoots are the absolute folders of the other builds under the OS bases: nothing this build writes may be one of them
+// or inside one.
+func refusedRoots(b BaseDirs) []string {
+	var bases []string
+	for _, p := range []string{b.Config, b.Cache} {
+		if p != "" {
+			bases = append(bases, p)
+		}
+	}
+	if b.Home != "" {
+		for _, rel := range []string{"Library/Application Support", "Library/Caches", "Library/Logs", ".config", ".cache", ".local/share"} {
+			bases = append(bases, filepath.Join(b.Home, filepath.FromSlash(rel)))
+		}
+		// the namespaced base of the Rust desktop app on macOS (store.MacOSBase) is its own folder as a whole
+		bases = append(bases, filepath.Join(b.Home, "Library", "Application Support", "DringgDesktop"))
+	}
+	var out []string
+	for _, base := range bases {
+		for _, r := range refusedFolderNames {
+			out = append(out, filepath.Join(base, r.name))
+		}
+	}
+	if b.Home != "" {
+		out = append(out, filepath.Join(b.Home, "Library", "Application Support", "DringgDesktop"))
+	}
+	return out
+}
+
+// within reports whether path is root or inside it, case-folded.
+func within(root, path string) bool {
+	rel, err := filepath.Rel(strings.ToLower(filepath.Clean(root)), strings.ToLower(filepath.Clean(path)))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// checkDataDir refuses a DRINGG_DATA_DIR that is, or lies inside, a folder of another build: the absolute folders of the
+// other builds under the OS bases, and any path component named DringgPhoneDesktop or DringgPhoneDesktop.<x> that is not
+// this identity's own folder. (A repository folder that happens to be named DringgPhone is fine: only the folders under
+// the OS bases are the native app's.) Symbolic links are resolved when the folder exists.
+func checkDataDir(dir string, b BaseDirs, id platform.AppIdentity) error {
+	candidates := []string{dir}
+	if r, err := filepath.EvalSymlinks(dir); err == nil && r != dir {
+		candidates = append(candidates, r)
+	}
+	own := id.DataFolderName()
+	for _, p := range candidates {
+		for _, root := range refusedRoots(b) {
+			if within(root, p) {
+				return fmt.Errorf("storage: %s %q is, or is inside, %q, a data folder of another build: refused", DataDirEnv, dir, root)
+			}
+		}
+		for _, comp := range strings.Split(filepath.ToSlash(filepath.Clean(p)), "/") {
+			lc := strings.ToLower(comp)
+			if (lc == "dringgphonedesktop" || strings.HasPrefix(lc, "dringgphonedesktop.")) && !strings.EqualFold(comp, own) {
+				return fmt.Errorf("storage: %s %q lies in a folder named %q, which is (or looks like) the data folder of another build: refused", DataDirEnv, dir, comp)
+			}
+		}
 	}
 	return nil
 }
@@ -115,6 +200,9 @@ func PinnedStorage(goos string, b BaseDirs, id platform.AppIdentity, env LookupE
 		}
 		if !filepath.IsAbs(v) {
 			return StoragePaths{}, fmt.Errorf("storage: %s %q is not an absolute path (use NormalizeEnv)", DataDirEnv, v)
+		}
+		if err := checkDataDir(v, b, id); err != nil {
+			return StoragePaths{}, err
 		}
 		data := id.DataDirectory(v)
 		p := StoragePaths{UserData: data, Cache: filepath.Join(data, "cache"), Logs: filepath.Join(data, "logs")}

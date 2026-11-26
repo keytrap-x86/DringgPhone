@@ -45,8 +45,8 @@ type UIHooks struct {
 // by Subscribe) and run every blocking intent through Run or the named intents of intents.go.
 //
 // Threading, in one place:
-//   - the UI goroutine never calls a blocking method: the store's intents, the models and the engine run on the queue
-//     worker (Queue); results come back through UIHooks.Dispatch;
+//   - the UI goroutine never calls a blocking method: the store's intents, the models and the engine run on the two lane
+//     workers (lanes.go: the call lane and the slow lane); results come back through UIHooks.Dispatch;
 //   - Snapshot, State and Meta are cheap reads (no engine, no queue) and safe from any goroutine;
 //   - Subscribe's wake functions run on the publisher goroutine, outside every lock of the store, and only ever
 //     need to enqueue a redraw.
@@ -71,18 +71,24 @@ type Core struct {
 	guarded   *guardedEngine
 	store     *intents.Store
 	engineOpt engine.Options
-	queue     *Queue
-	env       *Env
-	realtime  RealtimeClient
-	os        *osState
-	trace     *tracer
-	steps     *stepLog
+	// slow and calls are the two lanes (lanes.go); env belongs to the slow lane, cenv to the call lane.
+	slow     *Queue
+	calls    *Queue
+	env      *Env
+	cenv     *CallEnv
+	acct     accountOps
+	realtime RealtimeClient
+	os       *osState
+	trace    *tracer
+	steps    *stepLog
 
-	// engine lifecycle
-	engMu    sync.Mutex
-	bundle   *EngineBundle
-	pumpOn   bool
-	quitting atomic.Bool
+	// engine lifecycle. engineDownStarted is the hand-off between the shutdown and a start job that is still creating the
+	// engine: whichever of the two sees the other's mark under engMu shuts the new engine down (it is never leaked).
+	engMu             sync.Mutex
+	bundle            *EngineBundle
+	pumpOn            bool
+	engineDownStarted bool
+	quitting          atomic.Bool
 
 	pub *publisher
 
@@ -91,6 +97,25 @@ type Core struct {
 	// pendingShow / pendingPrefill: what arrived before the screens attached (launch links).
 	pendingShow    bool
 	pendingPrefill string
+
+	// publication: Snapshot is one consistent publication (State, Meta, Unverified, Tray, OS, ...) with a revision.
+	pubMu   sync.Mutex
+	snap    *Snapshot
+	snapGen uint64
+
+	// the 1 Hz wake while a displayed call duration runs (present.NeedsDurationTicker)
+	tickMu    sync.Mutex
+	tickTimer Timer
+	tickOn    bool
+	tickDone  bool
+
+	// quit confirmation without a screen hook: see QuitConfirming
+	quitPending atomic.Bool
+
+	// keepRunning is the keep-running preference, readable from the UI goroutine without touching the preferences.
+	keepRunning atomic.Bool
+	// supPending coalesces the supervised-transfer reconcile jobs.
+	supPending atomic.Bool
 
 	unv      unverifiedSet
 	resyncs  atomic.Int64
@@ -115,19 +140,18 @@ type Core struct {
 	audioRev      atomic.Uint64
 }
 
-// Env is what a queued job may touch: the store and every model that is NOT safe for concurrent use. Only code running
-// on the queue (Run, Submit, the named intents) may use it.
+// Env is what a job of the SLOW lane may touch: the store and the models that are NOT safe for concurrent use and are owned
+// by the slow lane (see lanes.go; the call lane has CallEnv). Only code running on that lane (Run, Submit, Wait, the named
+// intents) may use it.
 type Env struct {
 	Core     *Core
 	Store    *intents.Store
 	Contacts *contacts.ContactsModel
 	// ContactsRepo is the file of the address book (its Path is protected from CSV export).
 	ContactsRepo contacts.ContactsRepository
-	DialPad      *intents.DialPadModel
 	History      *intents.HistoryModel
 	Audio        *intents.AudioDeviceModel
 	Presence     *intents.ContactsPresence
-	Supervised   *intents.SupervisedTransferModel
 	Network      *intents.NetworkCoordinator
 	// Prefs are the typed app preferences (appearance, tray, settings pane).
 	Prefs    *present.AppPreferences
@@ -195,6 +219,7 @@ func (b *Boot) Build() (*Core, error) {
 	c.engineOpt.NullAudio = o.NullAudio
 	c.engineOpt.Loc = c.locz
 	c.engineOpt.LibraryPath = d.LibraryPath
+	c.engineOpt.Trust = d.Trust
 	c.engineOpt.OnError = func(err error) { c.log.printf("engine: %v", err) }
 	if d.IsUIGoroutine != nil {
 		c.engineOpt.AssertOffUI = func() { c.assertOffUI("engine call") }
@@ -234,18 +259,21 @@ func (b *Boot) Build() (*Core, error) {
 	c.steps.add("store")
 
 	// the queue, the models, the publication of state
-	c.queue = NewQueue(func(r any) { c.log.printf("a queued job panicked: %v", r) })
+	onPanic := func(r any) { c.log.printf("a queued job panicked: %v", r) }
+	c.slow, c.calls = NewQueue(onPanic), NewQueue(onPanic)
 	c.env = &Env{
 		Core: c, Store: c.store, Contacts: contacts.NewContactsModel(repo, d.IDs), ContactsRepo: repo,
-		DialPad: intents.NewDialPadModel(c.store), History: intents.NewHistoryModel(), Audio: wiring.NewAudioDeviceModel(c.store),
-		Presence: &intents.ContactsPresence{}, Supervised: &intents.SupervisedTransferModel{}, Network: intents.NewNetworkCoordinator(1.0),
+		History: intents.NewHistoryModel(), Audio: wiring.NewAudioDeviceModel(c.store),
+		Presence: &intents.ContactsPresence{}, Network: intents.NewNetworkCoordinator(1.0),
 		Prefs: c.appPrefs, Settings: c.settings, Raw: c.prefs, Identity: c.identity,
 	}
+	c.cenv = &CallEnv{Core: c, Store: c.store, DialPad: intents.NewDialPadModel(c.store), Supervised: &intents.SupervisedTransferModel{}}
+	c.keepRunning.Store(c.appPrefs.KeepRunningInTray())
 	c.env.Network.Start()
 	c.pub = newPublisher()
 	c.store.Subscribe(c.onStoreChange)
 	c.store.SubscribeEvents(c.onStoreEvent)
-	go c.pub.run(c.react)
+	go c.pub.run(c.react, c.afterBatch)
 	c.steps.add("queue")
 
 	// realtime client (OS integration only, as Rust)
@@ -291,10 +319,13 @@ func (c *Core) teardownPartial() {
 		c.realtime.Stop()
 	}
 	if c.pub != nil {
-		c.pub.close()
+		c.pub.close(time.Second)
 	}
-	if c.queue != nil {
-		c.queue.Close(time.Second)
+	if c.calls != nil {
+		c.calls.Close(time.Second)
+	}
+	if c.slow != nil {
+		c.slow.Close(time.Second)
 	}
 	if c.closeSec != nil {
 		c.closeSec()
@@ -311,9 +342,9 @@ func (c *Core) Start() {
 	if c.os != nil {
 		// on the queue worker, before the engine: the factory may run a bounded system command and creating the tray
 		// waits for the toolkit; neither belongs on the caller's (the UI) goroutine
-		c.queue.Submit(c.os.start)
+		c.slow.Submit(c.os.start)
 	}
-	c.queue.Submit(c.startEngine)
+	c.slow.Submit(c.startEngine)
 	if c.opts.Autopilot != nil {
 		// The scripted run needs the engine: it waits for it. UI probes of the Rust autopilot (clicking widgets) belong to
 		// the screens lot.
@@ -358,12 +389,16 @@ func (c *Core) startEngine() {
 	}
 	c.steps.add("engine-created")
 	c.engMu.Lock()
-	c.bundle = &bundle
-	c.engMu.Unlock()
-	if c.exited.Load() {
-		bundle.Client.Shutdown() // the shutdown gave up waiting for this job and has passed: do not leak the engine
+	if c.engineDownStarted || c.exited.Load() {
+		// the shutdown gave up waiting for this job (or was told not to wait) and is past the engine: it will not shut this
+		// engine down, so this job does (the mark is read under engMu: exactly one side does it)
+		c.engMu.Unlock()
+		c.steps.add("engine-created after the shutdown: shut down")
+		bundle.Client.Shutdown()
 		return
 	}
+	c.bundle = &bundle
+	c.engMu.Unlock()
 	if !c.deferred.Set(bundle.Client) {
 		c.log.printf("the engine was installed twice")
 	}
@@ -381,6 +416,7 @@ func (c *Core) startEngine() {
 		return // a quit began meanwhile: Shutdown shuts the engine down
 	}
 	c.store.Start()
+	c.signalUI() // Start sets the TLS and persistence facts of the meta without a state change: publish them
 	c.steps.add("store-started")
 	c.armAudio()
 }
@@ -417,7 +453,8 @@ func (c *Core) Language() *i18n.Language { return c.lang }
 // Steps is the ordered record of the start-up and shutdown steps (tests assert the order).
 func (c *Core) Steps() []string { return c.steps.list() }
 
-// Snapshot is everything the screens render from, taken now.
+// Snapshot is everything the screens render from: ONE publication, built in one step, with a revision. Its fields are
+// shared with later readers of the same revision: treat the maps and the state as read-only.
 type Snapshot struct {
 	// Revision increases with every publication.
 	Revision uint64
@@ -425,25 +462,108 @@ type Snapshot struct {
 	Meta     intents.Meta
 	// Realtime is the hosted-presence view (zero without OS integration).
 	Realtime realtime.View
-	// Unverified are the calls whose state may be stale after an event loss (see Resync): keep them hang-up-able.
+	// Unverified are the live calls whose state may be stale after an event loss (see Resync). A call is verified only by
+	// an event that refreshes its state (a call-state event), never by media or DTMF events. Keep every unverified call
+	// hang-up-able: the user may drop it with HangUp / DropUnverified, which tries the engine first (never only a local end).
 	Unverified map[domain.CallID]bool
 	Tray       TrayStatus
 	OS         OSStatus
 	Quitting   bool
+	// QuitPending: a quit was asked for from the tray or the menu while calls are live and no ConfirmQuit hook is installed.
+	// The screens ask "End N calls and quit?" and answer with ConfirmPendingQuit or CancelQuit (a second tray / menu quit
+	// request also confirms). QuitLive is the number of live calls at publication.
+	QuitPending bool
+	QuitLive    int
+	// Ticking: a live call shows a running duration; the core wakes the subscribers once a second while it is true
+	// (present.NeedsDurationTicker), so the views redraw the duration without a timer of their own.
+	Ticking bool
 	// Resyncs counts the event-loss resyncs of this run.
 	Resyncs int64
 }
 
-// Snapshot reads the current state. Cheap; safe from any goroutine.
-func (c *Core) Snapshot() Snapshot {
-	s := Snapshot{
-		Revision: c.pub.revision.Load(), State: c.store.State(), Meta: c.store.Meta(), Unverified: c.unv.copyFor(),
+// Snapshot reads the current publication. Cheap when nothing changed; safe from any goroutine. If something changed since the
+// last publication (a store change, a tray or OS status change, ...) a new one is built first, so a caller that just saw an
+// effect (a step, a done callback) never reads an older state.
+func (c *Core) Snapshot() Snapshot { return *c.publication() }
+
+// publication returns the current publication, building a new one when the publisher's generation moved. The generation is
+// read BEFORE the sources, so a change racing with the build is seen as newer by the next call.
+func (c *Core) publication() *Snapshot {
+	c.pubMu.Lock()
+	defer c.pubMu.Unlock()
+	gen := c.pub.gen.Load()
+	if c.snap != nil && c.snapGen == gen {
+		return c.snap
+	}
+	st := c.store.State()
+	c.unv.prune(st)
+	s := &Snapshot{
+		Revision: c.pub.revision.Add(1), State: st, Meta: c.store.Meta(), Unverified: c.unv.copyFor(),
 		Quitting: c.quitting.Load(), Resyncs: c.resyncs.Load(), Tray: c.TrayStatus(), OS: c.OSStatus(),
+		Ticking: present.NeedsDurationTicker(st),
+	}
+	if c.quitPending.Load() {
+		s.QuitPending, s.QuitLive = true, present.LiveCallCount(st)
 	}
 	if c.realtime != nil {
 		s.Realtime = c.realtime.View()
 	}
+	c.snap, c.snapGen = s, gen
 	return s
+}
+
+// afterBatch runs on the publisher goroutine after every batch of changes, before the wake-ups: it publishes, arms or stops
+// the 1 Hz tick, and drops a pending quit whose calls are gone.
+func (c *Core) afterBatch() {
+	s := c.publication()
+	if s.QuitPending && s.QuitLive == 0 {
+		if c.quitPending.CompareAndSwap(true, false) {
+			c.signalUI()
+		}
+	}
+	c.updateTick(s.Ticking && !c.quitting.Load())
+}
+
+// updateTick arms the single tick timer when a displayed duration runs and stops it when none does. The timer is replaced,
+// never accumulated.
+func (c *Core) updateTick(need bool) {
+	c.tickMu.Lock()
+	defer c.tickMu.Unlock()
+	if c.tickDone {
+		return
+	}
+	if !need {
+		if c.tickTimer != nil {
+			c.tickTimer.Stop()
+			c.tickTimer = nil
+		}
+		c.tickOn = false
+		return
+	}
+	if c.tickOn {
+		return
+	}
+	c.tickOn = true
+	c.tickTimer = c.deps.AfterFunc(time.Second, func() {
+		c.tickMu.Lock()
+		c.tickOn, c.tickTimer = false, nil
+		done := c.tickDone
+		c.tickMu.Unlock()
+		if !done {
+			c.pub.push(nil) // a wake-up: afterBatch publishes again and re-arms the tick while it is still needed
+		}
+	})
+}
+
+// stopTick ends the tick for good (shutdown).
+func (c *Core) stopTick() {
+	c.tickMu.Lock()
+	defer c.tickMu.Unlock()
+	c.tickDone = true
+	if c.tickTimer != nil {
+		c.tickTimer.Stop()
+		c.tickTimer = nil
+	}
 }
 
 // Subscribe registers a wake-up: it is called (on the publisher goroutine, never under a lock of the store) after the
@@ -458,6 +578,9 @@ func (c *Core) SetUI(h UIHooks) {
 	show, prefill := c.pendingShow, c.pendingPrefill
 	c.pendingShow, c.pendingPrefill = false, ""
 	c.uiMu.Unlock()
+	if c.quitting.Load() {
+		return
+	}
 	if show && h.ShowMain != nil {
 		h.ShowMain()
 	}
@@ -472,7 +595,8 @@ func (c *Core) uiHooks() UIHooks {
 	return c.ui
 }
 
-// deliver runs fn on the UI goroutine through the dispatcher, or inline when none is attached.
+// deliver runs fn on the UI goroutine through the dispatcher; headless (no dispatcher attached) it runs on the goroutine
+// that produced the result (a lane worker). main.go always installs a dispatcher that posts to the toolkit's main thread.
 func (c *Core) deliver(fn func()) {
 	if d := c.uiHooks().Dispatch; d != nil {
 		d(fn)

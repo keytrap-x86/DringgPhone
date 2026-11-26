@@ -52,6 +52,14 @@
 // [Options.AssertOffUI], when set (development builds), runs at the entry of every EngineClient method that
 // talks to the core, so a call from the UI goroutine is found the first time it happens.
 //
+// # Trust modes
+//
+// [Options.Trust]: TrustSystem (default; the only production mode) verifies against the operating system's trust
+// store; TrustFileOnly against [Options.ExtraCAFile] alone; TrustOff creates the engine with TLS disabled, so the
+// core loads no trust anchor at all (tests: nothing reads the macOS Keychain trust settings, the Linux bundle or the
+// Windows ROOT store). A release build ignores TrustOff. TLSStatus reports "unavailable" for TrustOff and "available"
+// for the other two. No test of this module creates a real engine with the system trust.
+//
 // # Windows
 //
 // The core has no Windows system trust store: Create builds a PEM bundle from the ROOT store (trust.go,

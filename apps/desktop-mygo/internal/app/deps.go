@@ -166,6 +166,10 @@ type Deps struct {
 	Engine EngineFactory
 	// LibraryPath is engine.Options.LibraryPath ("" = default).
 	LibraryPath string
+	// Trust is engine.Options.Trust: the TLS trust mode (zero: the system trust, the only production mode). Tests that
+	// create the REAL core pass engine.TrustOff, so that the core never reads the operating system's trust store; a
+	// release build ignores TrustOff.
+	Trust engine.TrustMode
 	// Realtime starts the realtime client; nil: realtime.StartChecked.
 	Realtime RealtimeFactory
 	// WatchOpenURLs feeds macOS Apple Event links (MyGo OnOpenURL) into sink and returns the function that stops it. It is

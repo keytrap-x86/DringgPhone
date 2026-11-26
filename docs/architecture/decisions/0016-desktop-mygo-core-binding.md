@@ -233,6 +233,8 @@ unavailable with the reason). Within that, TLS: any error except `AlreadyExists`
 of this process still being destroyed) is retried every 50 ms for 5 s, then reported as a presentable "start engine" error.
 The data directory is created with mode 0700 (not on Windows). Tests drive the real core with TLS off through a hook so that
 no operating-system trust store is read.
+`engine.Options.Trust` selects `TrustSystem` (default, the only production mode), `TrustFileOnly` (only the extra CA file) or `TrustOff` (TLS disabled, so the core loads no trust anchor; ignored by a release build), and `TLSStatus` reports unavailable for `TrustOff`.
+No test of the module creates a real engine with the system trust or reads the operating-system trust store (the app's real-core test passes `TrustOff`; a guard test enforces it, the env-gated live test against a real server being the one deliberate exception).
 
 ### Windows specifics and their status
 

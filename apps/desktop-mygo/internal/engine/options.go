@@ -14,6 +14,38 @@ import (
 // The app wiring can overwrite Options.UserAgent with its own.
 const Version = "0.1.0"
 
+// TrustMode is how the engine verifies TLS servers.
+//
+//   - TrustSystem (the zero value, the default and the only mode of production): TLS on, the operating system's trust store
+//     (macOS: root certificates AND the user's trust settings; Linux: the system bundle; Windows: the ROOT store through a
+//     PEM bundle, see trust.go) plus [Options.ExtraCAFile].
+//   - TrustFileOnly: TLS on, the certificates of [Options.ExtraCAFile] ONLY (required: Create fails without it). Nothing
+//     of the operating system is read. For tests and closed deployments.
+//   - TrustOff: TLS OFF. The core then loads no trust anchor at all (core/src/api_engine.cpp load_trust_anchors returns
+//     at once when enable_tls is 0), TLSStatus is "unavailable: TLS disabled in the configuration", accounts with the TLS
+//     transport cannot connect. For tests that must never read the system trust store. Verification is never switched off
+//     (tls_insecure_skip_verify stays 0). A RELEASE build (platform.ReleaseBuild) ignores TrustOff and uses TrustSystem.
+type TrustMode int
+
+// TrustMode values.
+const (
+	TrustSystem TrustMode = iota
+	TrustFileOnly
+	TrustOff
+)
+
+// Effective is the mode that is really used: TrustOff is ignored by a release build, and an unknown value is the system
+// trust (never less strict than asked for, never a surprise).
+func (m TrustMode) Effective(release bool) TrustMode {
+	switch {
+	case m == TrustFileOnly:
+		return TrustFileOnly
+	case m == TrustOff && !release:
+		return TrustOff
+	}
+	return TrustSystem
+}
+
 // Options is what the app asks for when it creates the engine (Rust `EngineOptions`).
 type Options struct {
 	Identity platform.AppIdentity
@@ -24,8 +56,11 @@ type Options struct {
 	NullAudio bool
 	UserAgent string
 	LogLevel  dgcore.LogLevel
-	// ExtraCAFile is a CA file to trust in addition to the system store (tests). Never a verification bypass.
+	// ExtraCAFile is a CA file to trust in addition to the system store (tests), or the only trust with TrustFileOnly.
+	// Never a verification bypass.
 	ExtraCAFile domain.Option[string]
+	// Trust is the TLS trust mode (default TrustSystem). See [TrustMode].
+	Trust TrustMode
 	// DNSServers are handed to the core as they are (1..4 IP literals). Empty: the core discovers the system
 	// resolvers itself (macOS, Linux). ON WINDOWS THE APP WIRING MUST FILL IT (internal/platform/dns provides
 	// the discovery, a port of the Rust app's GetAdaptersAddresses code); NewOptions does not, see
@@ -65,13 +100,22 @@ func (o Options) DatabasePath() domain.Option[string] {
 	return domain.Some(o.Identity.DatabasePath(b))
 }
 
-// EngineConfig is the binding configuration: TLS on with the system trust, DNS servers, the identity's
-// database. tls_insecure_skip_verify is never set. The callbacks (OnEvent, OnLog) are added by Create.
-func (o Options) EngineConfig() dgcore.Config {
+// EngineConfig is the binding configuration: TLS per Trust (default: on with the system trust), DNS servers, the
+// identity's database. tls_insecure_skip_verify is never set. The callbacks (OnEvent, OnLog) are added by Create.
+func (o Options) EngineConfig() dgcore.Config { return o.engineConfigFor(platform.ReleaseBuild) }
+
+// engineConfigFor is EngineConfig for an explicit release flag (the rule of TrustOff is a pure function, tested both ways).
+func (o Options) engineConfigFor(release bool) dgcore.Config {
 	c := dgcore.Config{
 		UserAgent: o.UserAgent, LogLevel: o.LogLevel, EnableTLS: true, TLSTrustMode: dgcore.TLSTrustSystem,
 		TLSCAFile: o.ExtraCAFile.UnwrapOr(""), TLSInsecureSkipVerify: false,
 		DNSServers: append([]string(nil), o.DNSServers...), DBPath: o.DatabasePath().UnwrapOr(""), NullAudio: o.NullAudio,
+	}
+	switch o.Trust.Effective(release) {
+	case TrustFileOnly:
+		c.TLSTrustMode = dgcore.TLSTrustFileOnly
+	case TrustOff:
+		c.EnableTLS, c.TLSCAFile = false, "" // the core reads no trust anchor with TLS off
 	}
 	return c
 }

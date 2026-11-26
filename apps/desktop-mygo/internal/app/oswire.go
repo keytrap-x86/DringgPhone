@@ -109,10 +109,14 @@ type osState struct {
 	lastErrKind  string
 	lastErr      string
 
-	ctx       context.Context
-	cancel    context.CancelFunc
-	wg        sync.WaitGroup
-	primeOnce sync.Once
+	ctx    context.Context
+	cancel context.CancelFunc
+	// wg counts the notification primer; primeMu makes "closed, then wait" and "add" exclusive (a WaitGroup must not be
+	// Added to concurrently with a Wait that may be at zero).
+	wg          sync.WaitGroup
+	primeMu     sync.Mutex
+	primeClosed bool
+	primeOnce   sync.Once
 
 	dnsAtStart []string
 	dnsLogged  atomic.Bool
@@ -231,11 +235,18 @@ func (o *osState) stateChanged(old, cur *state.AppState) {
 		o.primeOnce.Do(func() {
 			// The OS permission prompt appears now, at a calm moment, not on the first incoming call. It blocks while the
 			// prompt is open: its own goroutine, bounded by the context (cancelled at shutdown).
+			o.primeMu.Lock()
+			if o.primeClosed {
+				o.primeMu.Unlock()
+				return
+			}
 			o.wg.Add(1)
+			o.primeMu.Unlock()
 			go func() {
 				defer o.wg.Done()
 				o.notifier.Prime(o.ctx, o.c.locz.T(i18n.Notifications), o.c.locz.T(i18n.NotificationsOn))
 				o.worker.Refresh()
+				o.c.signalUI() // the notification authorisation may have changed
 			}()
 		})
 	}
@@ -327,14 +338,14 @@ func (o *osState) onTrayCommand(cmd tray.Command) {
 		c.QuitConfirming()
 	case tray.CommandEndCall:
 		call := cmd.Call
-		c.queue.Submit(func() { _ = c.store.HangUp(call) })
+		c.calls.Submit(func() { _ = c.store.HangUp(call) })
 	}
 }
 
 // onNotificationAction handles a click on a notification (its own goroutine).
 func (o *osState) onNotificationAction(a platform.NotificationAction) {
 	c := o.c
-	c.queue.Submit(func() {
+	c.calls.Submit(func() {
 		if c.store.HandleNotificationAction(a) == intents.RouteShowCalls {
 			c.showCalls()
 		}
@@ -345,7 +356,7 @@ func (o *osState) onNotificationAction(a platform.NotificationAction) {
 
 func (o *osState) onPath(s platform.NetworkPathSnapshot) {
 	c := o.c
-	c.queue.Submit(func() {
+	c.slow.Submit(func() {
 		c.env.Network.ReceivePath(c.store, s, c.store.Clock().Now())
 		o.checkDNS()
 	})
@@ -354,20 +365,20 @@ func (o *osState) onPath(s platform.NetworkPathSnapshot) {
 
 func (o *osState) onWake() {
 	c := o.c
-	c.queue.Submit(func() { c.env.Network.ReceiveWake(c.store.Clock().Now()) })
+	c.slow.Submit(func() { c.env.Network.ReceiveWake(c.store.Clock().Now()) })
 	o.armPoll()
 }
 
 func (o *osState) armPoll() {
 	c := o.c
 	c.timers.add(c.deps.AfterFunc(networkPollDelay, func() {
-		c.queue.Submit(func() { c.env.Network.PollAndRun(c.store, c.store.Clock().Now()) })
+		c.slow.Submit(func() { c.env.Network.PollAndRun(c.store, c.store.Clock().Now()) })
 	}))
 }
 
 func (o *osState) onAudioHardware() {
 	c := o.c
-	c.queue.Submit(func() { c.env.Audio.HardwareChanged(c.store) })
+	c.slow.Submit(func() { c.env.Audio.HardwareChanged(c.store) })
 }
 
 // checkDNS (Windows): the engine keeps the DNS servers it was created with (core limitation); say so once when they
@@ -400,12 +411,14 @@ func (o *osState) refreshStatuses() {
 	if o.worker != nil {
 		o.worker.Refresh()
 	}
+	o.c.signalUI()
 }
 
 func (o *osState) setErr(kind, msg string) {
 	o.statusMu.Lock()
 	o.lastErrKind, o.lastErr = kind, msg
 	o.statusMu.Unlock()
+	o.c.signalUI()
 }
 
 // ---- shutdown pieces ----
@@ -476,11 +489,14 @@ func (o *osState) closeControllers() {
 	if o.attn != nil {
 		_ = o.attn.Close()
 	}
+	o.primeMu.Lock()
+	o.primeClosed = true // no primer can be added from now on: the Wait below cannot race an Add
+	o.primeMu.Unlock()
 	done := make(chan struct{})
 	go func() { o.wg.Wait(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(2 * time.Second):
 		o.c.log.printf("the notification primer did not end in time; abandoned")
 	}
 }
@@ -532,17 +548,21 @@ func (c *Core) OSStatus() OSStatus {
 // KeepsRunningAfterClose is Rust `keeps_running_after_close`: the OS integration exists, a tray is actually shown and the
 // keep-running preference is on. Without OS integration closing the window always quits.
 func (c *Core) KeepsRunningAfterClose() bool {
-	return c.os != nil && c.TrayStatus().Availability == TrayShown && c.appPrefs.KeepRunningInTray()
+	return c.os != nil && c.TrayStatus().Availability == TrayShown && c.keepRunning.Load()
 }
 
-// SetMainForeground and SetCallForeground record that the main / call window has the focus: an incoming-call
-// notification is not posted while either does (Rust ORs them).
+// SetMainForeground and SetCallForeground record that the main / call window REALLY has the focus (wire them to the
+// window's focus and blur events, and clear them when the window closes: WindowClosed does): an incoming-call
+// notification is not posted while either does (Rust ORs them). A window that is merely open, or an app that sits in the
+// tray, is not foreground.
 func (c *Core) SetMainForeground(active bool) {
-	c.mainShown.Store(active)
 	if c.os != nil {
 		c.os.fgMain.Store(active)
 	}
 }
+
+// WindowOpened records that the main window exists (a window that is open is not necessarily focused).
+func (c *Core) WindowOpened() { c.mainShown.Store(true) }
 
 // SetCallForeground: see SetMainForeground.
 func (c *Core) SetCallForeground(active bool) {
@@ -594,6 +614,9 @@ func (c *Core) RefreshOSStatus(done func(OSStatus)) {
 // SetShowTrayItem turns the tray icon on or off (the preference is saved; the icon is created or removed).
 func (c *Core) SetShowTrayItem(on bool, done func(TrayStatus)) {
 	if c.os == nil {
+		if done != nil {
+			c.deliver(func() { done(TrayStatus{Availability: TrayNotOffered}) })
+		}
 		return
 	}
 	Run(c, func(*Env) (TrayStatus, error) {
@@ -618,12 +641,12 @@ func (c *Core) SetShowTrayItem(on bool, done func(TrayStatus)) {
 	})
 }
 
-// SetKeepRunningInTray saves the keep-running preference.
-func (c *Core) SetKeepRunningInTray(on bool) { c.appPrefs.SetKeepRunningInTray(on) }
-
 // SetAutostart switches start-at-login (the user's explicit action; never at start-up).
 func (c *Core) SetAutostart(on bool, done func(OSStatus)) {
 	if c.os == nil {
+		if done != nil {
+			c.deliver(func() { done(c.OSStatus()) })
+		}
 		return
 	}
 	Run(c, func(*Env) (OSStatus, error) {
@@ -648,6 +671,9 @@ func (c *Core) SetAutostart(on bool, done func(OSStatus)) {
 // RegisterCallLinkHandler makes the app the handler of sip:, sips: and tel: links (the user's explicit action).
 func (c *Core) RegisterCallLinkHandler(done func(OSStatus)) {
 	if c.os == nil {
+		if done != nil {
+			c.deliver(func() { done(c.OSStatus()) })
+		}
 		return
 	}
 	Run(c, func(*Env) (OSStatus, error) {

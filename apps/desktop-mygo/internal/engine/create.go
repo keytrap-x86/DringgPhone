@@ -6,6 +6,7 @@ import (
 
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/core/platform"
 	"dringgphone/desktop/internal/dgcore"
 )
 
@@ -35,7 +36,9 @@ const (
 	alreadyExistsPoll   = 50 * time.Millisecond
 )
 
-// Create builds the engine as the macOS EngineSetup does: TLS on with the system trust store; when TLS setup
+// Create builds the engine as the macOS EngineSetup does: TLS on with the system trust store (Options.Trust chooses
+// another mode: TrustFileOnly reads only the extra CA file, TrustOff disables TLS so that no trust store is read; see
+// [TrustMode]); when TLS setup
 // fails the engine is created WITHOUT TLS and the reason is kept (TlsStatus unavailable; verification is never
 // switched off); the database lives at Identity.DatabasePath; when it cannot be opened the engine runs without
 // it (PersistenceStatus unavailable). It loads the core library first (dgcore.Load, library path
@@ -46,7 +49,8 @@ const (
 //
 // The returned pump has no sink yet: events wait until Pump.Start.
 func Create(opts Options) (*Created, error) {
-	return createWith(opts, hooks{now: time.Now, sleep: time.Sleep, load: loadLibrary, config: func(c dgcore.Config) dgcore.Config { return c }})
+	return createWith(opts, hooks{now: time.Now, sleep: time.Sleep, load: loadLibrary, config: func(c dgcore.Config) dgcore.Config { return c },
+		create: dgcore.Create, release: platform.ReleaseBuild})
 }
 
 // hooks are the seams of createWith (clock, sleeping, library loading and a final adjustment of the binding
@@ -57,6 +61,11 @@ type hooks struct {
 	sleep  func(time.Duration)
 	load   func(string) error
 	config func(dgcore.Config) dgcore.Config
+	// create makes the core engine from the final configuration (nil: dgcore.Create). A test stub records the
+	// configurations the core would have been given.
+	create func(dgcore.Config) (*dgcore.Engine, error)
+	// release is platform.ReleaseBuild in Create: a release build ignores TrustOff (see TrustMode).
+	release bool
 }
 
 // loadLibrary is dgcore.Load (a seam for tests).
@@ -70,14 +79,28 @@ func createWith(opts Options, h hooks) (*Created, error) {
 	if err := h.load(opts.LibraryPath); err != nil {
 		return fail(err)
 	}
-	cfg := h.config(configureTrust(opts.EngineConfig()))
+	mode := opts.Trust.Effective(h.release)
+	if mode == TrustFileOnly && opts.ExtraCAFile.UnwrapOr("") == "" {
+		return fail(&dgcore.Error{Op: "dg_engine_create", Status: dgcore.ErrInvalidArg, Message: "config.tls_ca_file is required with TrustFileOnly"})
+	}
+	cfg := opts.engineConfigFor(h.release)
+	if mode == TrustSystem {
+		// Only the system trust is ever turned into a bundle (Windows reads the ROOT store there): TrustOff and
+		// TrustFileOnly never read an operating-system store.
+		cfg = configureTrust(cfg)
+	}
+	cfg = h.config(cfg)
+	build := h.create
+	if build == nil {
+		build = dgcore.Create
+	}
 	if cfg.DBPath != "" {
 		prepareDataDir(cfg.DBPath)
 	}
 	pump := NewPump(opts.OnError)
 	mk := func(c dgcore.Config) (*dgcore.Engine, error) {
 		c.OnEvent, c.OnLog, c.OnError = pump.put, opts.OnLog, opts.OnError
-		return dgcore.Create(c)
+		return build(c)
 	}
 	m, err := createRetrying(opts.Loc, cfg, mk, h.now, h.sleep)
 	if err != nil {

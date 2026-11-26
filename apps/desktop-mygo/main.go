@@ -1,7 +1,8 @@
 // Command desktop-mygo is the native desktop DringgPhone (Go, MyGo native UI, no webview). This file is the composition
 // root: it parses the command line, pins the storage, builds the application core (internal/app: identity, preferences,
 // engine, store, command queue, event pump, realtime client, OS integrations, start-up and shutdown ordering), opens the
-// placeholder window (view.go, the screens come later) and connects the quit.
+// main window (view.go: the shell with the Dial and Calls destinations; History, Contacts and Settings are placeholders until
+// their lots) and connects the quit.
 //
 // An agent must never run this binary (docs/conventions.md): it opens a window.
 package main
@@ -16,11 +17,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"dringgphone/desktop/internal/app"
+	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/platform/attention"
 	"dringgphone/desktop/internal/platform/secrets"
 	"dringgphone/desktop/internal/prefs"
 	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/tokens"
+	"dringgphone/desktop/internal/ui/shell"
 	"dringgphone/desktop/resources"
 )
 
@@ -99,27 +102,37 @@ func run() int {
 	// and the values (system, light, dark) are the existing ones: <app id>.pref.appearance.
 	themes := theme.NewManager(&prefs.Memory{}, b.Identity().PrefKey("appearance"), func(source string) { mygo.Theme.SetSource(mygo.ThemeSource(source)) })
 	themes.Start() // before Run: the first window opens in the saved appearance
-	root := &placeholder{themes: themes}
 
 	var core *app.Core
+	var root *shell.Window // built with the core, in WhenReady
 	exit := func(code int) { mygo.App.Exit(code) }
 
 	// The window's life (one window, focus, close) is app.MainUI; this only creates the toolkit window.
 	var mainUI *app.MainUI
 	newWindow := func() app.UIWindow {
+		// The chrome the integrated title bar needs, per OS (kit.TitleBarWindowOptions). The options are copied into the literal
+		// below: the web guard (internal/noweb) wants NewWindow to be given a literal that carries Content.
+		var base mygo.WindowOptions // only the title bar fields of the result are used
+		chrome := kit.TitleBarWindowOptions(kit.CurrentOS(), base)
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title:           appName,
-			Width:           480,
-			Height:          360,
-			MinWidth:        320,
-			MinHeight:       280,
-			BackgroundColor: tokens.WindowBackgroundCSS, // follows the appearance before the first paint
-			Content:         ui.View(root.view),
+			Title:                appName,
+			Width:                960,
+			Height:               640,
+			MinWidth:             320,
+			MinHeight:            480,
+			BackgroundColor:      tokens.WindowBackgroundCSS, // follows the appearance before the first paint
+			TitleBarStyle:        chrome.TitleBarStyle,
+			TrafficLightPosition: chrome.TrafficLightPosition,
+			HideWindowButtons:    chrome.HideWindowButtons,
+			Content:              ui.View(root.View),
 		})
 		win.set(w)
+		root.SetChrome(kit.NativeChrome(w))
+		root.Bind(w)
 		off := themes.Subscribe(func(theme.Preference) { w.Update(func() {}) })
 		w.OnClosed(func() {
 			off()
+			root.Unbind()
 			win.set(nil)
 		})
 		return w
@@ -161,8 +174,12 @@ func run() int {
 		}
 		core = c
 		core.OnExit(exit)
+		root = mount(core, themes, kit.CurrentOS())
 		mainUI = app.NewMainUI(core, app.UIToolkit{Post: mygo.App.WhenReady, NewWindow: newWindow})
-		core.SetUI(mainUI.Hooks())
+		// MainUI provides Dispatch and ShowMain; the shell adds ShowCalls, OpenSettings and PrefillDial (a launch link fills the
+		// dial field and never dials). ConfirmQuit stays unset, so a quit with live calls sets Snapshot.QuitPending and the
+		// window asks.
+		core.SetUI(root.Hooks(mainUI.Hooks()))
 		core.Start() // returns at once: the engine is created on the queue worker
 		if !parsed.Options.StartInTray {
 			mainUI.Open()

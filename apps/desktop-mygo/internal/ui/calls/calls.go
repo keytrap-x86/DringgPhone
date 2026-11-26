@@ -1,0 +1,328 @@
+// Package calls is the Calls destination of the main window: the list of calls (the focused one as a card with its ordered
+// actions, the others as rows), the in-call keypad, the transfer panel (blind and supervised), the consultation panel of a
+// supervised transfer in progress, the transfer notices, the ended calls and their dismissal.
+//
+// Every control that answers, declines or hangs up is the kit's guarded one: it carries the call's id as its CallID and the
+// failure counter of the window as its Rearm, so a key never activates it by accident and a failed attempt re-arms it.
+package calls
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/core/engine"
+	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/core/present"
+	"dringgphone/desktop/internal/kit"
+	"dringgphone/desktop/internal/theme"
+	"dringgphone/desktop/internal/tokens"
+	uistr "dringgphone/desktop/internal/ui"
+	"dringgphone/desktop/internal/ui/shell"
+	"dringgphone/desktop/internal/ui/vm"
+)
+
+// Dest is the Calls destination.
+type Dest struct {
+	svc shell.Services
+
+	// selected is the call the user picked for the card; none lets the core's choice (the call on the speaker) stand.
+	selected domain.Option[domain.CallID]
+	seen     map[domain.CallID]bool
+
+	// keypad is the call whose in-call keypad is open; sent are the tones sent from it.
+	keypad   domain.Option[domain.CallID]
+	sent     string
+	flash    kit.KeyFlash
+	flashKey string
+
+	// transfer is the open transfer panel, nil when none.
+	transfer *transferPanel
+
+	// list is the state of the list of calls of the medium and wide layouts (kit.RowList).
+	list kit.RowListState
+}
+
+// New builds the destination over the window's services.
+func New(svc shell.Services) *Dest {
+	return &Dest{svc: svc, seen: map[domain.CallID]bool{}}
+}
+
+// ID implements shell.Destination.
+func (d *Dest) ID() shell.DestID { return shell.DestCalls }
+
+// Title implements shell.Destination.
+func (d *Dest) Title(loc i18n.Localizer) string { return loc.T(i18n.TabCalls) }
+
+// Entered: the card shows the call the core chose (a call just placed or answered takes it).
+func (d *Dest) Entered(shell.Frame) { d.selected = domain.None[domain.CallID]() }
+
+// Left closes the transfer panel ("leaving the destination closes it", UI-149).
+func (d *Dest) Left() { d.closeTransfer() }
+
+// Observe follows the calls: a new call takes the card, the keypad closes when its call is no longer the one the tones go to,
+// the transfer panel closes with its call.
+func (d *Dest) Observe(f shell.Frame) {
+	s := f.Snap.State
+	for id := range d.seen {
+		if _, ok := s.Calls[id]; !ok {
+			delete(d.seen, id)
+		}
+	}
+	for _, c := range s.CallList() {
+		if !d.seen[c.ID] {
+			d.seen[c.ID] = true
+			if c.State != domain.CallIncoming && !c.IsEnded() {
+				d.selected = domain.None[domain.CallID]()
+			}
+		}
+	}
+	if sel, ok := d.selected.Get(); ok {
+		if _, in := s.Calls[sel]; !in {
+			d.selected = domain.None[domain.CallID]()
+		}
+	}
+	if k, ok := d.keypad.Get(); ok && present.DTMFTarget(s.AudioFocusCall()) != domain.Some(k) {
+		d.keypad, d.sent = domain.None[domain.CallID](), ""
+	}
+	if d.transfer != nil {
+		if c, ok := s.Calls[d.transfer.call]; !ok || c.IsEnded() {
+			d.closeTransfer()
+		}
+	}
+}
+
+// ShowsDetail: the compact layout has one pane.
+func (d *Dest) ShowsDetail() bool { return false }
+
+// Back implements shell.Destination.
+func (d *Dest) Back() bool { return false }
+
+// Escape closes the transfer panel (UI-148).
+func (d *Dest) Escape() bool {
+	if d.transfer != nil {
+		d.closeTransfer()
+		return true
+	}
+	return false
+}
+
+// Typed sends a typed digit as a tone while the in-call keypad is open (UI-110); with the transfer panel open the keys belong to
+// its fields.
+func (d *Dest) Typed(f shell.Frame, r rune) bool {
+	if d.transfer != nil {
+		return true
+	}
+	k, ok := d.keypad.Get()
+	if !ok || r < '0' || r > '9' {
+		return false
+	}
+	d.tone(k, r)
+	return true
+}
+
+func (d *Dest) tone(call domain.CallID, r rune) {
+	if present.IsDTMFCharacter(r) {
+		d.sent += string(r)
+		d.flashKey = string(r)
+		d.svc.SendTones(call, string(r))
+	}
+}
+
+// ---- choosing the call of the card ----
+
+// cardCall is the call the card shows: the user's choice, else the core's (the one on the speaker, or the only call).
+func (d *Dest) cardCall(f shell.Frame) (domain.CallInfo, bool) {
+	s := f.Snap.State
+	if sel, ok := d.selected.Get(); ok {
+		if c, in := s.Calls[sel]; in && c.State != domain.CallIncoming {
+			return c, true
+		}
+	}
+	if id, ok := present.ExpandedCallID(s).Get(); ok {
+		c, in := s.Calls[id]
+		return c, in
+	}
+	return domain.CallInfo{}, false
+}
+
+// rowsOf are the calls shown as rows: every call but the one the incoming banner shows, live ones first, ended ones last.
+func (d *Dest) rowsOf(loc i18n.Localizer, f shell.Frame) []present.CallRowPresentation {
+	all := present.RowsBelowIncomingBanner(loc, f.Snap.State)
+	var live, ended []present.CallRowPresentation
+	for _, r := range all {
+		if f.Snap.State.Calls[r.ID].IsEnded() {
+			ended = append(ended, r)
+		} else {
+			live = append(live, r)
+		}
+	}
+	return append(live, ended...)
+}
+
+// ---- views ----
+
+// List builds the list pane; in the compact layout the whole destination: header, card and panels, rows.
+func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	rows := d.rowsOf(loc, f)
+	if len(f.Snap.State.CallList()) == 0 {
+		d.empty(c, loc)
+		return
+	}
+	if f.Compact() {
+		d.compact(c, env, loc, f, rows)
+		return
+	}
+	ui.Column(c.Key("calls-list")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		d.header(c, env, loc, f, f.Width)
+		ui.Column(c.Key("rowlist")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Padding(0, vm.Pad).Children(func() {
+			d.rowList(c, env, loc, f, rows, f.Width-2*vm.Pad)
+		})
+		ui.Column(c.Key("notes")).AlignItems(ui.Stretch).Padding(vm.GapSmall, vm.Pad, vm.Pad, vm.Pad).Gap(vm.GapSmall).Children(func() {
+			d.notes(c, env, loc, f)
+		})
+	})
+}
+
+// rowList is the list of calls of the medium and wide layouts: ONE tab stop with roving focus (kit.RowList), the choice is the call
+// of the card. Enter on a row only chooses it (or switches to it when it can be switched to): activation never answers, a ringing
+// call is answered by its own guarded button.
+func (d *Dest) rowList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, rows []present.CallRowPresentation, width float32) {
+	cc, hasCard := d.cardCall(f)
+	if hasCard {
+		for i, r := range rows {
+			if r.ID == cc.ID && d.list.Selected() != i {
+				d.list.Choose(i)
+			}
+		}
+	}
+	s := f.Snap.State
+	res := kit.RowList(c, kit.RowListProps{
+		State: &d.list, Count: len(rows), ListLabel: loc.T(i18n.TabCalls),
+		Key: func(i int) any { return rows[i].ID },
+		Label: func(i int) string {
+			call := s.Calls[rows[i].ID]
+			return vm.CallTitle(loc, rows[i].RemoteName, present.StateFor(loc, call, s.AudioFocus).Text)
+		},
+		Row: func(r kit.RowListRow) {
+			row := rows[r.Index]
+			rr := d.svc.CallRow(r.C, env, f, row, shell.RowOptions{Key: row.ID, List: &r, Selected: hasCard && cc.ID == row.ID, Width: width,
+				OnTransfer: func(id domain.CallID) { d.openTransfer(f, loc, id) }})
+			if rr.ActionPressed || rr.Select {
+				d.selected = domain.Some(row.ID) // acting on a call gives it the card
+			}
+		},
+	})
+	if res.Selected >= 0 && res.Selected < len(rows) && res.Changed {
+		d.selected = domain.Some(rows[res.Selected].ID)
+	}
+	if a := res.Activated; a >= 0 && a < len(rows) {
+		row := rows[a]
+		d.selected = domain.Some(row.ID)
+		for _, act := range row.Actions {
+			if act == present.RowSwitchTo {
+				d.svc.SwitchTo(row.ID)
+			}
+		}
+	}
+}
+
+// Detail builds the detail pane of the medium and wide layouts: the call of the card with its panels.
+func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	if f.Compact() {
+		return
+	}
+	if len(f.Snap.State.CallList()) == 0 {
+		return
+	}
+	kit.ScrollArea(c, kit.ScrollProps{}, func() {
+		ui.Column(c.Key("calls-detail")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(min(f.Width, vm.CardMaxWidth+2*vm.Pad)).MaxWidth(f.Width).
+			Padding(vm.Pad).Gap(vm.Gap).Children(func() {
+			inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad) - 2*vm.Pad
+			if !d.cardBlock(c, env, loc, f, inner) {
+				kit.EmptyState(c, kit.EmptyStateProps{Key: "select", Icon: kit.IconPhone, Title: uistr.T(loc, uistr.CallsSelect)})
+			}
+		})
+	}).Grow(1).MinHeight(0)
+}
+
+func (d *Dest) empty(c *ui.Context, loc i18n.Localizer) {
+	kit.EmptyState(c, kit.EmptyStateProps{Key: "calls-empty", Icon: kit.IconPhone, Title: loc.T(i18n.NoCalls), Body: loc.T(i18n.CallsAppearHere), Fill: true,
+		Action: func() {
+			if kit.Button(c, kit.ButtonProps{Key: "dial", Label: loc.T(i18n.DialNewCall), Icon: kit.IconGrid3x3, Variant: kit.VariantOutline}).Clicked() {
+				d.svc.FocusDial()
+			}
+		}})
+}
+
+func (d *Dest) compact(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, rows []present.CallRowPresentation) {
+	inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad) - 2*vm.Pad
+	kit.ScrollArea(c, kit.ScrollProps{}, func() {
+		ui.Column(c.Key("calls")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(inner + 2*vm.Pad).MaxWidth(f.Width).Gap(vm.Gap).Children(func() {
+			d.header(c, env, loc, f, inner+2*vm.Pad)
+			ui.Column(c.Key("body")).AlignItems(ui.Stretch).Padding(0, vm.Pad, vm.Pad, vm.Pad).Gap(vm.Gap).Children(func() {
+				showing := d.cardBlock(c, env, loc, f, inner)
+				var others []present.CallRowPresentation
+				cc, _ := d.cardCall(f)
+				for _, r := range rows {
+					if showing && r.ID == cc.ID {
+						continue
+					}
+					others = append(others, r)
+				}
+				if len(others) > 0 {
+					ui.Column(c.Key("others")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+						d.rows(c, env, loc, f, others, inner)
+					})
+				}
+				d.notes(c, env, loc, f)
+			})
+		})
+	}).Grow(1).MinHeight(0)
+}
+
+// header is "Calls (2)" and the New call button.
+func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, width float32) {
+	ui.Row(c.Key("header")).AlignItems(ui.Center).Gap(vm.GapSmall).Padding(vm.Pad, vm.Pad, vm.GapSmall, vm.Pad).Children(func() {
+		kit.Text(c, present.CallsTabTitle(loc, f.Snap.State), tokens.PageTitle).Grow(1).MinWidth(0).SingleLine()
+		if kit.Button(c, kit.ButtonProps{Key: "new-call", Label: uistr.T(loc, uistr.CallsNew), AccessLabel: loc.T(i18n.DialNewCall), Icon: kit.IconPlus,
+			Variant: kit.VariantOutline, Size: kit.SizeSm}).Clicked() {
+			d.svc.FocusDial()
+		}
+	})
+}
+
+// rows draws the calls as rows; a press on a row gives it the card.
+func (d *Dest) rows(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, rows []present.CallRowPresentation, width float32) {
+	cc, hasCard := d.cardCall(f)
+	for _, r := range rows {
+		res := d.svc.CallRow(c, env, f, r, shell.RowOptions{Key: r.ID, Selected: hasCard && cc.ID == r.ID, Width: width,
+			OnTransfer: func(id domain.CallID) { d.openTransfer(f, loc, id) }})
+		if res.Select {
+			d.selected = domain.Some(r.ID)
+		}
+		if res.ActionPressed {
+			d.selected = domain.Some(r.ID)
+		}
+	}
+}
+
+// notes are the lines under the list: the audio notice, the speaker hint, the limit of calls.
+func (d *Dest) notes(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	s := f.Snap.State
+	if n, ok := present.MakeAudioNotice(loc, s).Get(); ok {
+		sev := kit.NoticeInfo
+		if n.Kind == present.AudioNoticeFailed {
+			sev = kit.NoticeError
+		}
+		kit.ErrorNotice(c, kit.NoticeProps{Key: "audio-notice", Severity: sev, Title: n.Text, Message: n.Detail.UnwrapOr("")})
+	}
+	if h, ok := present.NothingOnSpeakerHint(loc, s).Get(); ok {
+		ui.Row(c.Key("speaker")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
+			ui.Icon(c, kit.IconVolumeX).TextColor(env.P.TextMuted)
+			kit.Text(c, h, tokens.FieldHelp).TextColor(env.P.TextSecondary).Grow(1).MinWidth(0)
+		})
+	}
+	if len(s.LiveCalls()) >= engine.MaxCalls {
+		kit.Text(c, loc.Tr(i18n.MaxCallsNote, i18n.A("max", engine.MaxCalls)), tokens.FieldHelp).TextColor(env.P.TextSecondary)
+	}
+}

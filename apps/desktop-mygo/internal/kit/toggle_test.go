@@ -45,7 +45,7 @@ func newToggleHarness(t *testing.T, p ToggleProps, o kittest.Options) (*toggleHa
 func TestToggleLookTable(t *testing.T) {
 	light, dark := theme.ForPalette(false, false), theme.ForPalette(true, false)
 	l := ToggleSwitchLook(light, false, State{})
-	if l.Track != ui.Hex("#d6d3d1") || l.Thumb != ui.Hex("#ffffff") || l.ThumbX != 0 || l.Ringed {
+	if l.Track != ui.Hex("#8a847f") || l.Thumb != ui.Hex("#ffffff") || l.ThumbX != 0 || l.Ringed {
 		t.Errorf("light off %+v", l)
 	}
 	l = ToggleSwitchLook(light, true, State{})
@@ -55,7 +55,7 @@ func TestToggleLookTable(t *testing.T) {
 	if got := ToggleSwitchLook(dark, false, State{}).Track; got != ui.Hex("#737373") {
 		t.Errorf("dark off track %+v", got)
 	}
-	if got := ToggleSwitchLook(dark, true, State{}).Track; got != ui.Hex("#ffffff") {
+	if got := ToggleSwitchLook(dark, true, State{}).Track; got != ui.Hex("#4272e6") {
 		t.Errorf("dark on track %+v", got)
 	}
 	if !ToggleSwitchLook(light, false, State{Focus: true}).Ringed || ToggleSwitchLook(light, false, State{Focus: true, Disabled: true}).Ringed {
@@ -134,14 +134,14 @@ func TestTogglePixelsBothThemes(t *testing.T) {
 		}
 		tt.Click("x")
 		kittest.Settle(tt)
-		if got := kittest.Pixel(tt, h.bounds.X+2, h.bounds.Y+h.bounds.H/2); !kittest.Near(got, p.Accent, 2) {
-			t.Errorf("dark=%v on track %+v want %+v", dark, got, p.Accent)
+		if got := kittest.Pixel(tt, h.bounds.X+2, h.bounds.Y+h.bounds.H/2); !kittest.Near(got, p.ToggleOn, 2) {
+			t.Errorf("dark=%v on track %+v want %+v", dark, got, p.ToggleOn)
 		}
 		if got := thumbMid(28); !kittest.Near(got, p.ToggleThumb, 2) {
 			t.Errorf("dark=%v thumb after sliding %+v", dark, got)
 		}
 		// The thumb left the start: the track shows 3+3 DIPs from the left edge.
-		if got := thumbMid(6); !kittest.Near(got, p.Accent, 6) {
+		if got := thumbMid(6); !kittest.Near(got, p.ToggleOn, 6) {
 			t.Errorf("dark=%v thumb still at the start: %+v", dark, got)
 		}
 	}
@@ -155,8 +155,8 @@ func TestToggleOutlineOnKeyboardFocus(t *testing.T) {
 	}
 	kittest.Tab(tt)
 	// 3 DIP outline at offset 3: ink from 3 to 6 DIPs outside the box.
-	if got := at(); !kittest.Near(got, tokens.Light.AccentBorder, 10) {
-		t.Errorf("outline %+v, want %+v", got, tokens.Light.AccentBorder)
+	if got := at(); !kittest.Near(got, tokens.Light.Focus, 10) {
+		t.Errorf("outline %+v, want %+v", got, tokens.Light.Focus)
 	}
 	if got := kittest.Pixel(tt, h.bounds.X-1.5, h.bounds.Y+h.bounds.H/2); !kittest.Near(got, tokens.Light.Surface, 4) {
 		t.Errorf("gap between box and outline %+v", got)

@@ -24,10 +24,12 @@ const (
 	DisabledOpacityBar float32 = 0.45
 	// DisabledSolidMinContrast is the contrast the label of a disabled SOLID button (default, destructive, success, danger)
 	// keeps against its own dimmed fill. A disabled control is exempt from WCAG 1.4.3, but its label must stay readable: the
-	// plain 50 % dim of the whole button left 2.4:1 to 2.9:1 in dark (the disabled Call and Transfer buttons). The fill is still
-	// dimmed to DisabledOpacity, so a disabled button never looks enabled; the label is moved away from the fill until it
-	// reaches this ratio (a margin over 3:1 for anti-aliasing).
-	DisabledSolidMinContrast float32 = 3.2
+	// plain 50 % dim of the whole button left 2.4:1 to 2.9:1 in dark (the disabled Call and Transfer buttons), and the first
+	// fix (3.2:1) still left the dark primary button as dark-blue text on grey. It is now the AA text ratio plus a small
+	// margin for anti-aliasing: 4.55, under the 4.58 (the square root of 21) that the better of black or white guarantees
+	// on any fill. The fill is still dimmed to DisabledOpacity, so a disabled button never looks enabled; the label is moved
+	// away from the fill until it reaches this ratio.
+	DisabledSolidMinContrast float32 = 4.55
 )
 
 // Focus ring (ui-spec 1.9). Two systems coexist.
@@ -36,6 +38,10 @@ const (
 	// border becomes the accent and a 3 px ring of the accent at 50 % shows.
 	RingWidth float32 = 3
 	RingAlpha float32 = 0.5
+	// FieldRingAlpha is the strength of the 3 DIP ring of a focused text field, drawn in --ui-focus: stronger than RingAlpha
+	// because the dark focus colour is a mid blue, whose 50 % ring over the near-black surface was under 3:1 (a white ring
+	// was 5:1 but read as a bright box). 70 % keeps the ring above 3:1 on the surface and on the raised surface.
+	FieldRingAlpha float32 = 0.7
 	// OutlineWidth is the app-level 2 px accent outline; the offsets are the
 	// ones the spec lists (titlebar and window buttons -2, select trigger 2,
 	// support theme buttons and links 3).

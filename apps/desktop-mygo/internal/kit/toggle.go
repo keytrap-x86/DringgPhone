@@ -26,12 +26,12 @@ type ToggleLook struct {
 }
 
 // ToggleSwitchLook returns the colors of the switch: track --ui-toggle-track
-// off and the accent on, the white thumb, and the outline on keyboard focus.
+// off and --ui-toggle-on on (the accent in light, a mid blue in dark where the accent is white), the white thumb, and the outline on keyboard focus.
 func ToggleSwitchLook(env theme.Env, on bool, s State) ToggleLook {
 	p := env.P
 	l := ToggleLook{Track: p.ToggleTrack, Thumb: p.ToggleThumb, Ringed: s.Focus && !s.Disabled}
 	if on {
-		l.Track, l.ThumbX = p.Accent, tokens.SwitchTravel
+		l.Track, l.ThumbX = p.ToggleOn, tokens.SwitchTravel
 	}
 	return l
 }
@@ -68,10 +68,10 @@ func Toggle(c *ui.Context, p ToggleProps) ui.Element {
 			Shadow(tokens.ShadowSwitchThumb.X, tokens.ShadowSwitchThumb.Y, tokens.ShadowSwitchThumb.Blur,
 				tokens.ShadowSwitchThumb.Spread, tokens.ShadowSwitchThumb.Resolve(env.P))
 		if look.Ringed {
-			// outline: 3px accent-border at offset 3 (support.css:31); it follows the radius.
+			// outline: 3px at offset 3 (support.css:31) in --ui-focus (the spec's accent-border was 2.6:1 on white); it follows the radius.
 			edge := tokens.SwitchRingGap + tokens.ToggleOutline
 			ui.Box(c).Absolute().Top(-edge).Right(-edge).Bottom(-edge).Left(-edge).
-				Radius(tokens.Radius+edge).Border(tokens.ToggleOutline, env.P.AccentBorder).IgnoreInput(true)
+				Radius(tokens.Radius+edge).Border(tokens.ToggleOutline, env.P.Focus).IgnoreInput(true)
 		}
 	})
 }

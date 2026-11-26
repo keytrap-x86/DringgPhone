@@ -1,6 +1,8 @@
 // Package tokens holds the DringgPhone design tokens as Go values. The visual
 // language is deliberately the one of the Dringg design system: the values of
-// theme.css are copied unchanged.
+// theme.css are the original ones, except the tokens DringgPhone added or corrected for
+// contrast (call tokens, avatar tones, --ui-toggle-track, --ui-toggle-on, --ui-focus and
+// --ui-selection: each is commented in theme.css and asserted by ui_contrast_test.go).
 //
 // tokens_gen.go is generated from design/ (theme.css, brand.css,
 // brand/brand.json): colors per theme, the 4 px radius, motion durations and

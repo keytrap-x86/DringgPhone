@@ -37,6 +37,9 @@ func DirectionIcon(d HistoryDirection) *ui.SVG {
 	return IconPhoneOutgoing
 }
 
+// The space between the main block (name, time) and the revealed trailing button is tokens.RowGap (10), and the button keeps
+// tokens.RowTrailPadEnd from the right edge so that its own focus outline never touches the 2 DIP outline of the selected row.
+//
 // rowShell is the common frame of a list row (history entry, contact): the
 // row, a main button that selects it, and a trailing button that appears on
 // hover or focus and is always in the tab order (it only hides by opacity).
@@ -76,7 +79,7 @@ func (s rowShell) run(c *ui.Context, env theme.Env, minH float32, main func(), t
 	if s.List != nil {
 		return s.runInList(c, cc, env, minH, main, trailing)
 	}
-	row := ui.Row(cc).AlignSelf(ui.Stretch).MinHeight(minH).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Shrink(0)
+	row := ui.Row(cc).AlignSelf(ui.Stretch).MinHeight(minH).AlignItems(ui.Center).Gap(tokens.RowGap).Shrink(0)
 	rect = row.Bounds()
 	hovered := row.Hovered()
 	within := row.FocusWithin()
@@ -101,7 +104,7 @@ func (s rowShell) run(c *ui.Context, env theme.Env, minH float32, main func(), t
 		// The trailing control: in the tree and focusable at all times, so
 		// Tab reaches it with no pointer; opacity shows it on hover, focus or when selected.
 		show := hovered || within || s.Selected || s.Reveal
-		wrap := ui.Row(c.Key("trail")).Shrink(0).Padding(0, tokens.RowPadX/2, 0, 0)
+		wrap := ui.Row(c.Key("trail")).Shrink(0).Padding(0, tokens.RowTrailPadEnd, 0, 0)
 		wrap = wrap.Opacity(fadeValue(wrap, env, "reveal", revealTarget(show)))
 		wrap.Children(func() { trailing(true) })
 	})
@@ -119,7 +122,7 @@ func (s rowShell) run(c *ui.Context, env theme.Env, minH float32, main func(), t
 func (s rowShell) runInList(c, cc *ui.Context, env theme.Env, minH float32, main func(), trailing func(tab bool)) (clicked, activated bool, rect ui.Rect) {
 	r := s.List
 	row := ui.Row(cc)
-	row = row.AlignSelf(ui.Stretch).MinHeight(minH).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Shrink(0).
+	row = row.AlignSelf(ui.Stretch).MinHeight(minH).AlignItems(ui.Center).Gap(tokens.RowGap).Shrink(0).
 		Background(fade(row, env, "bg", rowListLook(c, env, r)))
 	if s.Divider {
 		row = Rule(row, env, RuleTop, false)
@@ -130,7 +133,7 @@ func (s rowShell) runInList(c, cc *ui.Context, env theme.Env, minH float32, main
 		ui.Row(c.Key("main")).Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).AlignItems(ui.Center).
 			Gap(tokens.RowGap).Padding(tokens.RowPadY, 0, tokens.RowPadY, tokens.RowPadX).Children(main)
 		show := r.Hovered || r.Current || s.Reveal
-		wrap := ui.Row(c.Key("trail")).Shrink(0).Padding(0, tokens.RowPadX/2, 0, 0)
+		wrap := ui.Row(c.Key("trail")).Shrink(0).Padding(0, tokens.RowTrailPadEnd, 0, 0)
 		wrap = wrap.Opacity(fadeValue(wrap, env, "reveal", revealTarget(show)))
 		wrap.Children(func() { trailing(r.Current) })
 	})

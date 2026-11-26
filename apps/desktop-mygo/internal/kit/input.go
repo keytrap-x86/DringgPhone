@@ -107,7 +107,7 @@ type FieldLook struct {
 	Ring        ui.Color // color of the ring or halo drawn on focus
 	RingWidth   float32  // 0: no ring; 3 shadcn ring; 2 connect halo
 	Outline     bool     // MyGo's own 2 DIP accent outline at offset 2 (log search)
-	Selection   ui.Color // highlight of selected text (accent, input.svelte selection:bg-primary)
+	Selection   ui.Color // highlight of selected text (--ui-selection: the accent made dark text 2.3:1 in light and light text 1:1 in dark)
 }
 
 // InputLook returns what a variant draws for a state. Focus is true while the
@@ -118,19 +118,15 @@ func InputLook(env theme.Env, v InputVariant, s State, invalid bool) FieldLook {
 	p := env.P
 	l := FieldLook{
 		Background: p.Surface, Foreground: p.Text, Placeholder: p.TextMuted,
-		Border: p.BorderStrong, Shadow: true, Selection: p.Accent,
+		Border: p.BorderStrong, Shadow: true, Selection: p.Selection,
 	}
 	if env.Dark {
 		l.Background = p.BorderStrong.Alpha(tokens.InputDarkFillAlpha).Over(p.Surface)
 	}
-	ring := ringColor(env)
-	if invalid {
-		a := tokens.InvalidRingAlphaLight
-		if env.Dark {
-			a = tokens.InvalidRingAlphaDark
-		}
-		ring = p.DangerSolid.Alpha(a)
-	}
+	// The ring of a focused field is the focus colour whether or not the field is invalid: the invalid state is told by the
+	// destructive border (and the message), the focus by the ring. A ring in the destructive colour at 20 % / 40 % (the shadcn
+	// aria-invalid ring) left a focused invalid field with no focus indicator of 3:1 (focus_audit_test.go).
+	ring := p.Focus.Alpha(tokens.FieldRingAlpha)
 	focus := s.Focus && !s.Disabled
 	switch v {
 	case InputDefault:
@@ -158,7 +154,7 @@ func InputLook(env theme.Env, v InputVariant, s State, invalid bool) FieldLook {
 	}
 	l.Ring = ring
 	if focus {
-		l.Border = p.Accent
+		l.Border = p.Focus // --ui-focus: the accent in light, a mid blue in dark (a white border read as a bright box on the near-black surface)
 	}
 	if invalid {
 		l.Border = p.DangerSolid // aria-invalid:border-destructive
@@ -336,9 +332,9 @@ type TextAreaProps struct {
 // border when invalid.
 func TextAreaLook(env theme.Env, s State, invalid bool) FieldLook {
 	p := env.P
-	l := FieldLook{Background: p.SurfaceRaised, Foreground: p.Text, Placeholder: p.TextMuted, Border: p.BorderStrong, Selection: p.Accent}
+	l := FieldLook{Background: p.SurfaceRaised, Foreground: p.Text, Placeholder: p.TextMuted, Border: p.BorderStrong, Selection: p.Selection}
 	if s.Focus && !s.Disabled {
-		l.Border, l.Ring, l.RingWidth = p.Accent, p.AccentBorder, tokens.RingWidth
+		l.Border, l.Ring, l.RingWidth = p.Focus, p.AccentBorder, tokens.RingWidth
 	}
 	if invalid {
 		l.Border = p.Danger // support.css:7: the text area is a .field child

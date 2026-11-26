@@ -37,6 +37,10 @@ type NavItem struct {
 	// row (expanded); 0 draws none, above 99 it reads "99+". The badge is
 	// decoration for sighted users: put the count in AccessLabel.
 	Badge int
+	// BadgeTone is the colour of the count badge: NavBadgeAlert (the default, danger red: a missed call) or NavBadgeLive
+	// (success green: calls in progress), so two items that both carry a count tell their kind apart. The colour is never the
+	// only signal: the badge is decoration, and what it means goes in AccessLabel ("Calls, 2 active", "History, 3 missed").
+	BadgeTone NavBadgeTone
 	// Ringing marks the item as the one a call is coming in on (the Calls
 	// item): a green round badge with a phone glyph and a pulse around it,
 	// drawn in the place of the count (the glyph tells it without colour; the
@@ -44,6 +48,24 @@ type NavItem struct {
 	// AccessLabel ("Calls, incoming call").
 	Ringing  bool
 	Disabled bool
+}
+
+// NavBadgeTone is the colour family of the count badge of a NavItem.
+type NavBadgeTone uint8
+
+const (
+	// NavBadgeAlert is danger-solid with on-danger text: something that wants attention (missed calls).
+	NavBadgeAlert NavBadgeTone = iota
+	// NavBadgeLive is success-solid with on-success text: something in progress (calls in progress).
+	NavBadgeLive
+)
+
+// NavBadgeColors returns the fill and the text colour of a count badge of the given tone.
+func NavBadgeColors(env theme.Env, t NavBadgeTone) (fill, text ui.Color) {
+	if t == NavBadgeLive {
+		return env.P.SuccessSolid, env.P.OnSuccess
+	}
+	return env.P.DangerSolid, env.P.OnDanger
 }
 
 // NavBarProps describes one NavBar.
@@ -249,7 +271,7 @@ func navItemBody(c *ui.Context, env theme.Env, p NavBarProps, it NavItem, look N
 		if it.Ringing {
 			navRingBadge(c, env, place)
 		} else if it.Badge > 0 {
-			navBadge(c, env, it.Badge, place)
+			navBadge(c, env, it.Badge, it.BadgeTone, place)
 		}
 	}
 	hasBadge := it.Ringing || it.Badge > 0
@@ -282,17 +304,18 @@ const (
 	badgeCornerEdge                   // on the item's top right corner (collapsed rail: laid out against the 40 DIP item, not the 20 DIP icon, so a wide pill is not squeezed)
 )
 
-// navBadge is the count pill: danger-solid with on-danger text, 16 high.
-func navBadge(c *ui.Context, env theme.Env, n int, place badgePlace) {
+// navBadge is the count pill, 16 high: danger-solid with on-danger text (NavBadgeAlert) or success-solid with on-success text (NavBadgeLive).
+func navBadge(c *ui.Context, env theme.Env, n int, tone NavBadgeTone, place badgePlace) {
+	fill, text := NavBadgeColors(env, tone)
 	b := ui.Row(c.Key("badge")).Height(tokens.NavBadgeHeight).MinWidth(tokens.NavBadgeMinWidth).Padding(0, tokens.NavBadgePadX).
-		Shrink(0).Center().Radius(tokens.NavBadgeHeight / 2).Background(env.P.DangerSolid).TextColor(env.P.OnDanger).IgnoreInput(true).AccessHidden(true)
+		Shrink(0).Center().Radius(tokens.NavBadgeHeight / 2).Background(fill).TextColor(text).IgnoreInput(true).AccessHidden(true)
 	switch place {
 	case badgeCornerMid:
 		b = b.Absolute().Top(-tokens.NavBadgeOverhang).Left(tokens.NavIconSize - tokens.NavBadgeOverhang)
 	case badgeCornerEdge:
 		b = b.Absolute().Top(0).Right(tokens.NavBadgeEdgeRight)
 	}
-	b.Children(func() { Text(c, badgeText(n), tokens.NavBadgeText).SingleLine().Shrink(0).TextColor(env.P.OnDanger) })
+	b.Children(func() { Text(c, badgeText(n), tokens.NavBadgeText).SingleLine().Shrink(0).TextColor(text) })
 }
 
 // navRingBadge is the ringing badge: a round success-solid pill with a phone

@@ -1,6 +1,8 @@
 package kit
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"dringgphone/desktop/internal/theme"
@@ -46,6 +48,10 @@ type SegmentedProps struct {
 	// Fill makes the control as wide as its parent, the options sharing the
 	// width; by default it is as wide as its labels.
 	Fill bool
+	// Wrap lets a label that does not fit take a second line, the track growing with it (the default keeps every label on one
+	// line at the size's height, so a screen laid out for that height is never pushed). Without Wrap a label that does not fit
+	// even with tight padding ends with an ellipsis and carries its full text as a tooltip.
+	Wrap bool
 	Key  any
 }
 
@@ -106,13 +112,19 @@ func Segmented(c *ui.Context, p SegmentedProps) SegmentedResult {
 	}
 
 	parts := ui.SegmentedBase(cc, p.Selected, n)
-	track := parts.Track.Label(p.AccessLabel).AlignSelf(ui.Start).Height(height).Shrink(0).
+	track := parts.Track.Label(p.AccessLabel).AlignSelf(ui.Start).Shrink(0).MaxWidthPercent(100).
 		Padding(tokens.SegmentedPad).Gap(tokens.SegmentedGap).Radius(tokens.Radius).
 		Background(env.P.SurfaceMuted).Border(tokens.BorderWidth, env.P.Border)
+	if p.Wrap {
+		track = track.MinHeight(height)
+	} else {
+		track = track.Height(height)
+	}
 	if p.Fill {
 		track = track.AlignSelf(ui.Stretch)
 	}
 	res.Rect = track.Bounds()
+	plan := segmentedPlan(c, &p, res.Rect.W)
 	track.Children(func() {
 		for i, o := range p.Options {
 			seg := parts.Segment(i).Disabled(o.Disabled).DimDisabled(false)
@@ -122,11 +134,18 @@ func Segmented(c *ui.Context, p SegmentedProps) SegmentedResult {
 			if name == "" {
 				name = o.Label
 			}
-			seg = seg.Label(name).Radius(tokens.Radius-1).Padding(0, tokens.SegmentedPadX).Gap(tokens.SegmentedSegGap).
-				AlignItems(ui.Center).Justify(ui.Center).Shrink(0).FocusRing(false).
+			padY := float32(0)
+			if p.Wrap {
+				padY = tokens.SegmentedWrapPadY
+			}
+			seg = seg.Label(name).Radius(tokens.Radius-1).Padding(padY, plan.padX).Gap(tokens.SegmentedSegGap).
+				AlignItems(ui.Center).Justify(ui.Center).Shrink(plan.shrink).MinWidth(0).FocusRing(false).
 				Border(tokens.BorderWidth, fade(seg, env, "border", look.Border)).
 				Background(fade(seg, env, "bg", look.Background)).TextColor(fade(seg, env, "fg", look.Foreground))
-			if p.Fill {
+			switch {
+			case plan.widths != nil:
+				seg = seg.Width(plan.widths[i])
+			case p.Fill:
 				seg = seg.Grow(1).Shrink(1)
 			}
 			if i == sel && !o.Disabled {
@@ -145,11 +164,121 @@ func Segmented(c *ui.Context, p SegmentedProps) SegmentedResult {
 					ui.Icon(c, o.Icon).FontSize(tokens.SegmentedIcon).Shrink(0)
 				}
 				if o.Label != "" {
-					Text(c, o.Label, tokens.SegmentedText).SingleLine().Shrink(0)
+					t := Text(c, o.Label, tokens.SegmentedText).Shrink(plan.shrink).MinWidth(0)
+					if p.Wrap {
+						t = t.MaxLines(tokens.SegmentedWrapLines).TextAlign(ui.Center)
+					} else {
+						t = t.SingleLine()
+						if plan.cut {
+							t = t.Tooltip(o.Label) // the label may end with an ellipsis: its full text is the tooltip
+						}
+					}
 				}
 			})
 		}
 	})
 	res.Changed = track.Changed()
 	return res
+}
+
+// segmentedWordSlack is the room a wrapping option keeps beyond the width of its longest word, so that rounding never breaks it.
+const segmentedWordSlack float32 = 2
+
+// segPlan is how the options of a Segmented control share the room: the horizontal padding of an option, an explicit width for
+// each (nil: the flex layout of the default, equal shares for Fill, content widths otherwise) and the shrink factor of options
+// and labels (0 while every label fits).
+type segPlan struct {
+	padX   float32
+	widths []float32
+	shrink float32
+	// cut: the labels certainly do not fit on one line (a single-line label ends with an ellipsis and a tooltip).
+	cut bool
+}
+
+// segmentedPlan decides, from the width the track had in the previous frame (trackW, 0 while unknown), how the options share
+// it so that labels are not clipped. Stages, in order, taking the first that fits:
+//  1. the default: equal shares (Fill) or content widths, tokens.SegmentedPadX, all labels fit: nothing changes;
+//  2. Fill with equal shares too small for the longest label: each option gets the width its own label needs, the room that is
+//     left shared equally (a long « Transfert supervisé » no longer loses its end to an equal split);
+//  3. the same with tight padding (tokens.SegmentedPadXTight);
+//  4. nothing fits on one line: tight padding, options and labels shrink, a label wraps to two lines (Wrap) or ends with an
+//     ellipsis and a tooltip.
+func segmentedPlan(c *ui.Context, p *SegmentedProps, trackW float32) segPlan {
+	plan := segPlan{padX: tokens.SegmentedPadX}
+	n := len(p.Options)
+	if !p.Fill {
+		plan.shrink = 1 // content widths, shrinking together only if the pane is narrower than the labels
+		return plan
+	}
+	if trackW <= 0 || n == 0 {
+		return plan
+	}
+	inner := trackW - 2*(tokens.SegmentedPad+tokens.BorderWidth) - float32(n-1)*tokens.SegmentedGap
+	need := func(padX float32) []float32 {
+		w := make([]float32, n)
+		for i, o := range p.Options {
+			w[i] = 2*padX + 2*tokens.BorderWidth // the option has a 1 DIP border (transparent unless chosen)
+			if o.Icon != nil {
+				w[i] += tokens.SegmentedIcon
+				if o.Label != "" {
+					w[i] += tokens.SegmentedSegGap
+				}
+			}
+			w[i] += measureLine(c, o.Label, tokens.SegmentedText)
+		}
+		return w
+	}
+	sum := func(w []float32) (t, longest float32) {
+		for _, v := range w {
+			t += v
+			longest = max(longest, v)
+		}
+		return
+	}
+	natural := need(tokens.SegmentedPadX)
+	if _, longest := sum(natural); longest <= inner/float32(n) {
+		return plan // 1
+	}
+	for _, padX := range []float32{tokens.SegmentedPadX, tokens.SegmentedPadXTight} {
+		w := need(padX)
+		if total, _ := sum(w); total <= inner {
+			extra := (inner - total) / float32(n)
+			for i := range w {
+				w[i] += extra
+			}
+			// shrink stays on: the widths come from the previous frame's track, so after a resize the flex layout corrects them at once
+			plan.padX, plan.widths, plan.shrink = padX, w, 1
+			return plan // 2, 3
+		}
+	}
+	// 4: shares of what there is, labels shrink. A wrapping label first gets the width of its longest word (never broken in the
+	// middle of a word), then the rest is shared by what each still needs; without Wrap the shares are proportional.
+	w := need(tokens.SegmentedPadXTight)
+	if p.Wrap {
+		minW := make([]float32, n)
+		var sumMin, sumGap float32
+		for i, o := range p.Options {
+			var word float32
+			for _, f := range strings.Fields(o.Label) {
+				word = max(word, measureLine(c, f, tokens.SegmentedText))
+			}
+			minW[i] = min(w[i], w[i]-measureLine(c, o.Label, tokens.SegmentedText)+word+segmentedWordSlack)
+			sumMin += minW[i]
+			sumGap += w[i] - minW[i]
+		}
+		if sumMin <= inner && sumGap > 0 {
+			k := min(1, (inner-sumMin)/sumGap)
+			for i := range w {
+				w[i] = minW[i] + (w[i]-minW[i])*k
+			}
+			plan.padX, plan.widths, plan.shrink, plan.cut = tokens.SegmentedPadXTight, w, 1, true
+			return plan
+		}
+	}
+	total, _ := sum(w)
+	for i := range w {
+		w[i] = w[i] * inner / total
+	}
+	plan.padX, plan.widths, plan.shrink, plan.cut = tokens.SegmentedPadXTight, w, 1, true
+	return plan
 }

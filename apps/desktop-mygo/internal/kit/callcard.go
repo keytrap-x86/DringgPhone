@@ -74,6 +74,10 @@ type CallCardProps struct {
 	// HangUp is the full-width hang up button (its Label and AccessLabel are
 	// required); Dismiss is the button of an ended card.
 	HangUp, Dismiss ActionProps
+	// NoHangUp draws the card without its own Hang up button: the screen pins a guarded Hang up of its own (HangUpButton) where
+	// the card has no room for one, at a small window height. HangUp is then ignored, CallCardResult.HangUp and Guarded stay
+	// false and the card is shorter by the button and its gap. An Ended card has none either way.
+	NoHangUp bool
 	// Width is the width the card gets (its pane's, never the window's); below
 	// tokens.CallCardCompactWidth the actions are a grid of two columns. Zero uses the
 	// card's own width of the previous frame.
@@ -317,15 +321,13 @@ func actionRows(c *ui.Context, g *callGuard, p *CallCardProps, w float32, res *C
 			// The one reason, visible without hover on a narrow card.
 			Text(c, reason, tokens.CallCaption).TextColor(theme.Of(c).P.TextSecondary).MaxLines(2).TextAlign(ui.Center).AlignSelf(ui.Stretch).MinWidth(0)
 		}
-		ui.Row(c.Key("hang")).AlignSelf(ui.Stretch).Children(func() {
-			b := Button(c, ButtonProps{Key: "hangup", Label: p.HangUp.Label, AccessLabel: p.HangUp.AccessLabel, Icon: IconPhoneOff, Variant: VariantDanger, Size: SizeCall, Disabled: p.HangUp.Disabled}).Grow(1)
-			if p.HangUp.Hint != "" {
-				Tooltip(c, b, TooltipProps{Text: p.HangUp.Hint})
-			}
-			if g.press(c, b, ControlHangUp, p.HangUp.Disabled, &res.Guarded, nil) {
-				res.HangUp = true
-			}
-		})
+		if !p.NoHangUp {
+			ui.Row(c.Key("hang")).AlignSelf(ui.Stretch).Children(func() {
+				if hangUpControl(c, g, p.HangUp.Label, p.HangUp.AccessLabel, p.HangUp.Hint, false, p.HangUp.Disabled, &res.Guarded) {
+					res.HangUp = true
+				}
+			})
+		}
 	})
 }
 

@@ -143,6 +143,30 @@ Copy `kit/button.go`: Props, a pure `Look` function, `stateOf`, `fade`, `focusRi
 Tests copy `kit/button_test.go`: look table, sizes via `Bounds`, pixels at rest/hover/focus/disabled in both themes,
 reduced motion. Add it to `kit/gallery_test.go`.
 
+## Kit API for screens (lot 2)
+What a screen uses in place of a local workaround. Tokens are in `internal/tokens/spec_kit.go`; every item has a test in `internal/kit`.
+- **Contrast.** The dark switch on is `--ui-toggle-on` (mid blue; the dark accent is white), the off track `--ui-toggle-track` is 3:1 on the
+  surfaces in light too, a focused text field draws `--ui-focus` (mid blue in dark) at `tokens.FieldRingAlpha`, selected text sits on `--ui-selection`, the focused switch outline is `--ui-focus`, and a disabled solid button's
+  label reaches `tokens.DisabledSolidMinContrast` (4.55) through a neutral grey. `tokens.TestToggleAndFocusTokenContrast` and
+  `kit.TestUIStateContrastAllPalettes` compute the ratios from the palettes (light, dark, both high contrast); a new colour pair
+  that carries a state goes in one of them.
+- **`kit.Button` `Wrap`**: multi-line centred label, height grows from the size's height, never wider than the parent.
+- **`kit.Select`**: `SelectOption.Suffix` (a status that is never truncated, part of the accessible value) and `SelectProps.Wrap`
+  (value on two lines with the suffix under it, long popup rows wrap at the trigger's width).
+- **`kit.Dialog`**: `Actions func()` (stacked buttons with `tokens.DialogActionsTop`/`DialogActionsGap`: no padding of your own) and
+  `Opener *ui.Handle` (bind the opener with `Element.Bind`; focus returns to it on every close path, also when the opener was rebuilt).
+- **`kit.RowList`**: `RowListState.Focus(row)` (choose, scroll to, and take the keyboard once) and `RowListProps.Header` (built above
+  the list, outside it, first in Tab order).
+- **`kit.NavItem.BadgeTone`** (`NavBadgeAlert` red, `NavBadgeLive` green): say the meaning in `AccessLabel`, never by colour alone.
+- **Incoming card**: a SIP address is cut in the middle (a number is never cut); the popup holds at 320.
+- **Call cards**: `CallCardProps.NoHangUp` and `kit.HangUpButton` (rule 11: Enter and Space claimed, no auto-repeat, 600 ms from focus,
+  once per `CallID`, `Rearm`). The card's own button and the standalone one do not share a latch: keep one of them for the life of a call.
+- **`kit.Segmented`**: with `Fill` the options share the width by what their labels need (equal shares only while every label fits), then with tight
+  padding (`tokens.SegmentedPadXTight`); the default keeps the track's height and ends a label that still does not fit with an ellipsis and a
+  tooltip; `Wrap: true` shows it whole on two lines and the track grows (opt in where the screen can take the height).
+- **Names**: `kit.DefaultAppName` ("Dringg Phone") names the brand badge; `kit.BrandBadgeNamed` takes the caller's own name.
+- **Screen tokens**: `tokens.ListNarrowHistory` (310), `ListNarrowContacts` (340), `NotesFieldMinHeight` (76), `ScrollbarGutter` (8).
+
 ## Tests
 - `kittest.New(t, view, Options{Dark, ReduceMotion, W, H, Locale})` registers fonts and builds two frames.
 - The Tester clock stands still: after hover/press/focus call `kittest.Settle` (or `Hover`, `Tab`) before reading pixels.

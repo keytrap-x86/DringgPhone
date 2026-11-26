@@ -17,6 +17,9 @@ type RowListState struct {
 	// row is the chosen row, -1 for none; set is false until the first build.
 	row int
 	set bool
+	// focusRow is a pending request of Focus: the row to choose and give the keyboard focus to in the next build; -1 for none.
+	focusRow  int
+	focusWant bool
 	// restore memory: the index and the focus the list had in the last frame.
 	lastRow     int
 	lastFocused bool
@@ -44,6 +47,13 @@ func (s *RowListState) Choose(row int) {
 	s.row, s.set = row, true
 	s.list.Choose(row)
 }
+
+// Focus asks the list for the keyboard focus on row (clamped to the rows there are; a negative row keeps the row chosen, or
+// the first one) in the next build: the row is chosen, scrolled into view and the list holds the keyboard, so the arrows,
+// Enter and the typed letters work at once. A screen calls it from an event handler (a search field's Down arrow, a
+// delete that leaves a neighbour, Escape from a detail pane). It is asked for once and forgotten; with no rows in that
+// build the request is dropped, so a stale one never moves the focus later.
+func (s *RowListState) Focus(row int) { s.focusWant, s.focusRow = true, row }
 
 // ScrollIntoView scrolls as little as shows the row; Visible returns the first
 // and last rows in view in the last frame.
@@ -89,6 +99,10 @@ type RowListProps struct {
 	Height float32
 	// Empty is built while there are no rows (an EmptyState).
 	Empty func()
+	// Header builds a block above the rows, outside the list: it does not scroll with them and is not a row of the list's
+	// roving focus (a title with its buttons, a search field). The list takes the room that is left; Height, when set, is
+	// the height of header and list together. Its controls are tab stops BEFORE the list, in tree order.
+	Header func()
 }
 
 // RowListResult is what a RowList reports for one frame.
@@ -135,67 +149,27 @@ func RowList(c *ui.Context, p RowListProps) RowListResult {
 	t := *c.Theme()
 	t.Accent, t.AccentHover, t.AccentPressed, t.InactiveAccent = env.P.AccentSoft, env.P.AccentSoft, env.P.AccentSoft, env.P.AccentSoft
 	t.AccentText = env.P.Text
-	var box ui.Element
-	box = ui.Themed(c, &t).Background(ui.Transparent).AlignSelf(ui.Stretch).MinHeight(0).Grow(1).Shrink(1)
-	if p.Height > 0 {
-		box = box.Height(p.Height).Grow(0)
+	header := p.Header != nil
+	build := func() {
+		var box ui.Element
+		box = ui.Themed(c, &t).Background(ui.Transparent).AlignSelf(ui.Stretch).MinHeight(0).Grow(1).Shrink(1)
+		if p.Height > 0 && !header {
+			box = box.Height(p.Height).Grow(0)
+		}
+		box.Children(func() { rowListRows(c, env, p, st, &res) })
 	}
-	box.Children(func() {
-		st.list.Key = p.Key
-		st.list.Label = p.Label
-		st.list.Selected = &st.row
-		l := ui.List(c.Key("rows"), &st.list, p.Count).Grow(1).FocusRing(false).Label(p.ListLabel).MinHeight(0)
-		l = l.ObserveInput(func(ev ui.InputEvent) {
-			if ev.Kind != ui.InputKeyDown || ev.Mods != 0 {
-				return
-			}
-			switch ev.Key {
-			case ui.KeyEnter:
-				st.sawEnter = true
-				st.freshEnter = st.freshEnter || !ev.Repeat
-			case ui.KeyPageDown:
-				st.page, st.pageFrom = 1, st.row
-			case ui.KeyPageUp:
-				st.page, st.pageFrom = -1, st.row
-			}
+	if header {
+		wrap := ui.Column(c.Key("rowlist-header")).AlignSelf(ui.Stretch).MinHeight(0).Grow(1).Shrink(1)
+		if p.Height > 0 {
+			wrap = wrap.Height(p.Height).Grow(0)
+		}
+		wrap.Children(func() {
+			p.Header()
+			build()
 		})
-		l = l.Rows(func(r ui.ListRow) {
-			if p.Row == nil {
-				return
-			}
-			p.Row(RowListRow{C: r.Context, Index: r.Index, Current: r.Selected(), Hovered: r.Hovered(), ListFocused: r.ListFocused()})
-		})
-		if p.Count == 0 && p.Empty != nil {
-			l.Children(p.Empty)
-		}
-		res.Changed = l.Changed()
-		// Enter submits at every auto-repeat of a held key, which would place a call
-		// again and again: an Enter counts once per press; a double click always counts.
-		if l.Submitted() && (!st.sawEnter || st.freshEnter) {
-			res.Activated = st.row
-		}
-		st.sawEnter, st.freshEnter = false, false
-		// Page Up and Page Down choose a page away on every platform (MyGo's list
-		// only does on Linux and Windows).
-		if pg := st.page; pg != 0 {
-			st.page = 0
-			first, last := st.list.Visible()
-			n := max(last-first, 1)
-			to := max(0, min(max(st.row, 0)+pg*n, p.Count-1))
-			if p.Count > 0 && to != st.row && st.row == st.pageFrom { // MyGo's own paging (Linux, Windows) already moved it otherwise
-				st.list.Choose(to)
-				st.row = to
-				st.list.ScrollIntoView(to)
-				res.Changed = true
-			}
-		}
-		// A list with the focus and no row chosen has no row to show it on: outline the list.
-		if p.Count > 0 && st.row < 0 && st.list.Focused(c) {
-			ui.Box(c.Key("focus")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(tokens.Radius).
-				Border(tokens.RowFocusWidth, env.P.Accent).IgnoreInput(true).AccessHidden(true).ZIndex(2)
-		}
-		res.Rect = l.Bounds()
-	})
+	} else {
+		build()
+	}
 	res.Selected = st.row
 	// The choice vanished with its item (a row removed): choose the neighbour at
 	// the same place and keep the focus in the list, so the keyboard user is not
@@ -214,6 +188,82 @@ func RowList(c *ui.Context, p RowListProps) RowListResult {
 	st.lastRow = res.Selected
 	st.lastFocused = st.list.Focused(c) || st.list.FocusWithin(c)
 	return res
+}
+
+// rowListRows builds the list itself inside the themed box and writes what it reports into res.
+func rowListRows(c *ui.Context, env theme.Env, p RowListProps, st *RowListState, res *RowListResult) {
+	st.list.Key = p.Key
+	st.list.Label = p.Label
+	st.list.Selected = &st.row
+	l := ui.List(c.Key("rows"), &st.list, p.Count).Grow(1).FocusRing(false).Label(p.ListLabel).MinHeight(0)
+	l = l.ObserveInput(func(ev ui.InputEvent) {
+		if ev.Kind != ui.InputKeyDown || ev.Mods != 0 {
+			return
+		}
+		switch ev.Key {
+		case ui.KeyEnter:
+			st.sawEnter = true
+			st.freshEnter = st.freshEnter || !ev.Repeat
+		case ui.KeyPageDown:
+			st.page, st.pageFrom = 1, st.row
+		case ui.KeyPageUp:
+			st.page, st.pageFrom = -1, st.row
+		}
+	})
+	l = l.Rows(func(r ui.ListRow) {
+		if p.Row == nil {
+			return
+		}
+		p.Row(RowListRow{C: r.Context, Index: r.Index, Current: r.Selected(), Hovered: r.Hovered(), ListFocused: r.ListFocused()})
+	})
+	if p.Count == 0 && p.Empty != nil {
+		l.Children(p.Empty)
+	}
+	res.Changed = l.Changed()
+	if st.focusWant {
+		// Focus: choose the row asked for, bring it into view and give the list the keyboard (once).
+		st.focusWant = false
+		if p.Count > 0 {
+			row := st.focusRow
+			if row < 0 {
+				row = max(st.row, 0)
+			}
+			row = min(row, p.Count-1)
+			if row != st.row {
+				res.Changed = true
+			}
+			st.list.Choose(row)
+			st.row = row
+			st.list.ScrollIntoView(row)
+			st.list.Focus(c)
+		}
+	}
+	// Enter submits at every auto-repeat of a held key, which would place a call
+	// again and again: an Enter counts once per press; a double click always counts.
+	if l.Submitted() && (!st.sawEnter || st.freshEnter) {
+		res.Activated = st.row
+	}
+	st.sawEnter, st.freshEnter = false, false
+	// Page Up and Page Down choose a page away on every platform (MyGo's list
+	// only does on Linux and Windows).
+	if pg := st.page; pg != 0 {
+		st.page = 0
+		first, last := st.list.Visible()
+		n := max(last-first, 1)
+		to := max(0, min(max(st.row, 0)+pg*n, p.Count-1))
+		if p.Count > 0 && to != st.row && st.row == st.pageFrom { // MyGo's own paging (Linux, Windows) already moved it otherwise
+			st.list.Choose(to)
+			st.row = to
+			st.list.ScrollIntoView(to)
+			res.Changed = true
+		}
+	}
+	// A list with the focus and no row chosen has no row to show it on: outline the list.
+	if p.Count > 0 && st.row < 0 && st.list.Focused(c) {
+		ui.Box(c.Key("focus")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(tokens.Radius).
+			Border(tokens.RowFocusWidth, env.P.Accent).IgnoreInput(true).AccessHidden(true).ZIndex(2)
+	}
+	res.Rect = l.Bounds()
 }
 
 // rowListLook paints the row of a list: the chosen row's leading bar and the

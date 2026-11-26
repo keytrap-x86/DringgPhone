@@ -52,8 +52,17 @@
   --ui-shadow-color: #0c0a0910;
   --ui-dialog-shadow: #0c0a0924;
   --ui-texture-dot: #79716b26;
-  --ui-toggle-track: #d6d3d1;
+  /* Switch (DringgPhone): the off track is 3:1 or more against white and against the muted surface, the thumb 3:1 or
+     more against both tracks, so on and off are told apart in the thumb position and the track tone, never by hue alone
+     (WCAG 1.4.11; asserted by TestToggleAndFocusTokenContrast). */
+  --ui-toggle-track: #8a847f;
   --ui-toggle-thumb: #ffffff;
+  --ui-toggle-on: var(--ui-accent);
+  /* Colour of the border and ring of a focused text field. Light: the accent. Dark: a mid blue, because the dark accent is
+     white and a white field border read as a bright box on the near-black surface. */
+  --ui-focus: var(--ui-accent);
+  /* Background of selected text in a field: dark text on it is 4.5:1 or more (the accent, cobalt, made black text 2.3:1). */
+  --ui-selection: #b9cdf7;
   --ui-scrollbar-track: #ffffff;
   --ui-scrollbar-thumb: #d6d3d1;
   --ui-scrollbar-thumb-hover: #a6a09b;
@@ -120,6 +129,10 @@
   --ui-texture-dot: #a3a3a326;
   --ui-toggle-track: #737373;
   --ui-toggle-thumb: #ffffff;
+  /* The dark accent is white: a white on-track with a white thumb is unreadable, so the on track is a mid blue. */
+  --ui-toggle-on: #4272e6;
+  --ui-focus: #6e9bff;
+  --ui-selection: #2c4a8f; /* light text on it is 4.5:1 or more (the accent is white: light text on white was unreadable) */
   --ui-scrollbar-track: #121212;
   --ui-scrollbar-thumb: #737373;
   --ui-scrollbar-thumb-hover: #8a8a8a;

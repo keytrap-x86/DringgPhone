@@ -61,7 +61,7 @@ var colorFields = []struct{ css, field string }{
 	{"--ui-danger-solid", "DangerSolid"}, {"--ui-on-danger", "OnDanger"},
 	{"--ui-hover", "Hover"}, {"--ui-overlay", "Overlay"}, {"--ui-shadow-color", "ShadowColor"},
 	{"--ui-dialog-shadow", "DialogShadow"}, {"--ui-texture-dot", "TextureDot"},
-	{"--ui-toggle-track", "ToggleTrack"}, {"--ui-toggle-thumb", "ToggleThumb"},
+	{"--ui-toggle-track", "ToggleTrack"}, {"--ui-toggle-thumb", "ToggleThumb"}, {"--ui-toggle-on", "ToggleOn"}, {"--ui-focus", "Focus"}, {"--ui-selection", "Selection"},
 	{"--ui-scrollbar-track", "ScrollbarTrack"}, {"--ui-scrollbar-thumb", "ScrollbarThumb"},
 	{"--ui-scrollbar-thumb-hover", "ScrollbarThumbHover"}, {"--ui-scrollbar-thumb-active", "ScrollbarThumbActive"},
 	// DringgPhone call tokens (docs/ui-spec.md 9).

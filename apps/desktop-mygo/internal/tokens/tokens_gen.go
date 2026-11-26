@@ -45,6 +45,9 @@ type Palette struct {
 	TextureDot           ui.Color // --ui-texture-dot
 	ToggleTrack          ui.Color // --ui-toggle-track
 	ToggleThumb          ui.Color // --ui-toggle-thumb
+	ToggleOn             ui.Color // --ui-toggle-on
+	Focus                ui.Color // --ui-focus
+	Selection            ui.Color // --ui-selection
 	ScrollbarTrack       ui.Color // --ui-scrollbar-track
 	ScrollbarThumb       ui.Color // --ui-scrollbar-thumb
 	ScrollbarThumbHover  ui.Color // --ui-scrollbar-thumb-hover
@@ -105,8 +108,11 @@ var Light = Palette{
 	ShadowColor:          ui.Hex("#0c0a0910"),
 	DialogShadow:         ui.Hex("#0c0a0924"),
 	TextureDot:           ui.Hex("#79716b26"),
-	ToggleTrack:          ui.Hex("#d6d3d1"),
+	ToggleTrack:          ui.Hex("#8a847f"),
 	ToggleThumb:          ui.Hex("#ffffff"),
+	ToggleOn:             ui.Hex("#013dc4"),
+	Focus:                ui.Hex("#013dc4"),
+	Selection:            ui.Hex("#b9cdf7"),
 	ScrollbarTrack:       ui.Hex("#ffffff"),
 	ScrollbarThumb:       ui.Hex("#d6d3d1"),
 	ScrollbarThumbHover:  ui.Hex("#a6a09b"),
@@ -169,6 +175,9 @@ var Dark = Palette{
 	TextureDot:           ui.Hex("#a3a3a326"),
 	ToggleTrack:          ui.Hex("#737373"),
 	ToggleThumb:          ui.Hex("#ffffff"),
+	ToggleOn:             ui.Hex("#4272e6"),
+	Focus:                ui.Hex("#6e9bff"),
+	Selection:            ui.Hex("#2c4a8f"),
 	ScrollbarTrack:       ui.Hex("#121212"),
 	ScrollbarThumb:       ui.Hex("#737373"),
 	ScrollbarThumbHover:  ui.Hex("#8a8a8a"),

@@ -16,6 +16,9 @@ func ContrastPalette(p Palette) Palette {
 	p.Border = p.Text
 	p.BorderStrong = p.Text
 	p.AccentBorder = p.Text
+	// The focus colour of a text field is the accent at full strength: the dark mid blue is 2.7:1 on the lighter field fill the
+	// high-contrast dark palette has (its strong border is the text colour).
+	p.Focus = p.Accent
 	p.ScrollbarThumb = p.Text
 	p.ScrollbarThumbHover = p.Text
 	p.ScrollbarThumbActive = p.Text

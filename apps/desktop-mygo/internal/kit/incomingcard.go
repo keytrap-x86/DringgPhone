@@ -308,8 +308,9 @@ func incomingSurface(c *ui.Context, env theme.Env, p *IncomingCallProps, st *inc
 // the address wraps onto a second line.
 //
 // The rule for the address, the same as everywhere in the kit: a phone number is never cut (it wraps, two lines at most, after
-// the layout gave it every chance to fit); a SIP address (one with a host, "sip:bob@example.org") may be cut at its END, on one
-// line, with an ellipsis and the whole address in a tooltip, so it never takes more than IncomingBannerMinText from the layout.
+// the layout gave it every chance to fit); a SIP address (one with a host, "sip:bob@example.org") may be cut in its MIDDLE, on one
+// line, with an ellipsis IN THE MIDDLE (the start of the user part and the end of the domain stay visible, which is what tells two
+// addresses apart) and the whole address in a tooltip, so it never takes more than IncomingBannerMinText from the layout.
 func bannerPlan(c *ui.Context, p *IncomingCallProps, w float32) (labelled bool, avatar float32, addrLines int) {
 	btn := func(label string) float32 {
 		return 2*tokens.IncomingButtonPadX + tokens.ActionIconSize + tokens.CallGapNormal + measureLine(c, label, tokens.ButtonText)
@@ -336,7 +337,7 @@ func bannerPlan(c *ui.Context, p *IncomingCallProps, w float32) (labelled bool, 
 }
 
 // addressIsNumber reports whether an address is a phone number (digits and the usual separators and dial characters, at least
-// one digit) rather than a SIP address: a number is never cut, a SIP address may be cut at its end.
+// one digit) rather than a SIP address: a number is never cut, a SIP address may be cut in its middle.
 func addressIsNumber(s string) bool {
 	digits := false
 	for _, r := range s {
@@ -368,7 +369,7 @@ func incomingBannerBody(c *ui.Context, env theme.Env, p *IncomingCallProps, st *
 			if addressIsNumber(p.Address) {
 				t.MaxLines(addrLines) // a number wraps, it is never cut
 			} else {
-				t.SingleLine() // a SIP address ends with an ellipsis, the whole of it is in the tooltip
+				t.TruncateMiddle().SingleLine() // a SIP address is cut in the middle (user start and domain end stay), the whole of it is in the tooltip
 				Tooltip(c, t, TooltipProps{Text: p.Address})
 			}
 		}
@@ -395,7 +396,11 @@ func incomingPopup(c *ui.Context, env theme.Env, p *IncomingCallProps, st *incom
 			ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				Text(c, p.Name, tokens.IncomingPopupName).MaxLines(2)
 				if p.Address != "" {
-					Text(c, p.Address, tokens.CallerNumber).TextColor(env.P.TextSecondary).SingleLine()
+					t := Text(c, p.Address, tokens.CallerNumber).TextColor(env.P.TextSecondary).SingleLine()
+					if !addressIsNumber(p.Address) {
+						t = t.TruncateMiddle() // a SIP address keeps the start of its user part and the end of its domain; a number is never cut
+						Tooltip(c, t, TooltipProps{Text: p.Address})
+					}
 				}
 			})
 		})

@@ -99,6 +99,10 @@ type ButtonProps struct {
 	// secondary button is under 3:1 on a surface). The call components of the
 	// kit set it on every button they draw.
 	StrongFocus bool
+	// Wrap lets the label wrap onto several lines, centred: the button is as wide as its label up to the room its parent
+	// gives it, and as high as the label needs, never less than the size's height (the longest French labels do not fit a
+	// narrow window on one line). The default, one line at a fixed height, is unchanged. Icon-only sizes ignore it.
+	Wrap bool
 }
 
 type buttonBox struct {
@@ -253,7 +257,26 @@ func DisabledSolidLook(env theme.Env, v ButtonVariant) (bg, fg ui.Color, ok bool
 	a := tokens.DisabledOpacity
 	bg = l.Background.Over(surface).Alpha(a).Over(surface)
 	fg = l.Foreground.Over(l.Background.Over(surface)).Alpha(a).Over(surface) // the label of the dimmed button, as MyGo drew it
-	return bg, ensureContrast(fg, bg, float64(tokens.DisabledSolidMinContrast)), true
+	need := float64(tokens.DisabledSolidMinContrast)
+	if contrastRatio(fg, bg) < need {
+		// A label that has to move goes to a NEUTRAL grey first (the dimmed dark-blue on-accent label of the dark primary button
+		// moved to a darker blue on grey, which read as blue on grey), then toward black or white until it reaches the ratio.
+		fg = neutralOf(fg)
+	}
+	return bg, ensureContrast(fg, bg, need), true
+}
+
+// neutralOf is the grey of the same relative luminance as c.
+func neutralOf(c ui.Color) ui.Color {
+	l := luminance(c)
+	var v float64
+	if l <= 0.0031308 {
+		v = 12.92 * l
+	} else {
+		v = 1.055*math.Pow(l, 1/2.4) - 0.055
+	}
+	g := uint8(math.Round(max(0, min(1, v)) * 255))
+	return ui.RGB(g, g, g)
 }
 
 // luminance is the WCAG relative luminance of an opaque color.
@@ -343,8 +366,15 @@ func Button(c *ui.Context, p ButtonProps) ui.Element {
 	if name == "" {
 		name = p.Label
 	}
-	e = e.Label(name).Radius(tokens.Radius).Gap(box.gap).Height(box.height).Padding(0, padX).Shrink(0).
-		FocusRing(false).Disabled(p.Disabled)
+	wrap := p.Wrap && box.width == 0
+	e = e.Label(name).Radius(tokens.Radius).Gap(box.gap).Padding(0, padX).Shrink(0).FocusRing(false).Disabled(p.Disabled)
+	if wrap {
+		// a wrapping label: the box grows with its lines and never exceeds the room its parent gives it
+		e = e.MinHeight(box.height).Padding(tokens.ButtonWrapPadY, padX).MaxWidthPercent(100).Shrink(1).MinWidth(0).
+			AlignItems(ui.Center).Justify(ui.Center)
+	} else {
+		e = e.Height(box.height)
+	}
 	if p.Pressed != nil {
 		e = e.Role(ui.RoleToggleButton).Checked(*p.Pressed)
 	}
@@ -408,7 +438,12 @@ func Button(c *ui.Context, p ButtonProps) ui.Element {
 			}
 		}
 		if p.Label != "" {
-			t := Text(c, p.Label, style).SingleLine().Shrink(0)
+			var t ui.Element
+			if wrap {
+				t = Text(c, p.Label, style).TextAlign(ui.Center).Shrink(1).MinWidth(0)
+			} else {
+				t = Text(c, p.Label, style).SingleLine().Shrink(0)
+			}
 			if look.Underline {
 				t = t.Underline().UnderlineOffset(4)
 			}

@@ -76,16 +76,17 @@ func TestInputLookTable(t *testing.T) {
 	check("default dark border", d.Border, ui.Hex("#737373"))
 	f := InputLook(light, InputDefault, focus, false)
 	check("focus border", f.Border, ui.Hex("#013dc4"))
-	check("focus ring", f.Ring, ui.Hex("#013dc4").Alpha(0.5))
+	check("focus ring", f.Ring, ui.Hex("#013dc4").Alpha(0.7))
 	if f.RingWidth != 3 {
 		t.Errorf("ring width %v", f.RingWidth)
 	}
-	check("focus ring dark", InputLook(dark, InputDefault, focus, false).Ring, ui.Hex("#ffffff").Alpha(0.5))
+	check("focus ring dark", InputLook(dark, InputDefault, focus, false).Ring, ui.Hex("#6e9bff").Alpha(0.7))
+	check("focus border dark (--ui-focus, not the white accent)", InputLook(dark, InputDefault, focus, false).Border, ui.Hex("#6e9bff"))
 	// Invalid: destructive border, ring at 20 % (light) and 40 % (dark).
 	iv := InputLook(light, InputDefault, focus, true)
 	check("invalid border", iv.Border, ui.Hex("#c52c43"))
-	check("invalid ring light", iv.Ring, ui.Hex("#c52c43").Alpha(0.2))
-	check("invalid ring dark", InputLook(dark, InputDefault, focus, true).Ring, ui.Hex("#c52c43").Alpha(0.4))
+	check("invalid ring light (the focus ring, the border says invalid)", iv.Ring, ui.Hex("#013dc4").Alpha(0.7))
+	check("invalid ring dark (the focus ring, the border says invalid)", InputLook(dark, InputDefault, focus, true).Ring, ui.Hex("#6e9bff").Alpha(0.7))
 	check("invalid rest", InputLook(light, InputDefault, rest, true).Border, ui.Hex("#c52c43"))
 	// A disabled field shows no focus.
 	if InputLook(light, InputDefault, State{Disabled: true, Focus: true}, false).RingWidth != 0 {
@@ -106,7 +107,7 @@ func TestInputLookTable(t *testing.T) {
 	check("text area invalid light", TextAreaLook(light, rest, true).Border, ui.Hex("#b22c40"))
 	check("text area invalid dark", TextAreaLook(dark, rest, true).Border, ui.Hex("#ffa1ad"))
 	fb := InputLook(light, InputForm, focus, false)
-	if fb.RingWidth != 3 || fb.Border != ui.Hex("#013dc4") || fb.Ring != ui.Hex("#013dc4").Alpha(0.5) {
+	if fb.RingWidth != 3 || fb.Border != ui.Hex("#013dc4") || fb.Ring != ui.Hex("#013dc4").Alpha(0.7) {
 		t.Errorf("form focus %+v", fb)
 	}
 	check("app bg", InputLook(light, InputApp, rest, false).Background, ui.Hex("#f5f5f4"))
@@ -297,19 +298,19 @@ func TestInputFocusBorderAndRing(t *testing.T) {
 			t.Fatalf("dark=%v: ring visible at rest %+v", dark, got)
 		}
 		kittest.Tab(tt)
-		want := p.Accent.Alpha(0.5).Over(p.Surface)
+		want := p.Focus.Alpha(tokens.FieldRingAlpha).Over(p.Surface)
 		if got := ringAt(); !kittest.Near(got, want, 8) {
 			t.Errorf("dark=%v: ring %+v, want %+v", dark, got, want)
 		}
-		if got := kittest.Pixel(tt, h.bounds.X+h.bounds.W/2, h.bounds.Y); !kittest.Near(got, p.Accent, 8) {
-			t.Errorf("dark=%v: focus border %+v, want accent %+v", dark, got, p.Accent)
+		if got := kittest.Pixel(tt, h.bounds.X+h.bounds.W/2, h.bounds.Y); !kittest.Near(got, p.Focus, 8) {
+			t.Errorf("dark=%v: focus border %+v, want focus %+v", dark, got, p.Focus)
 		}
 	}
 	// A text field shows its focus for a pointer click too.
 	h, tt := newFieldHarness(t, InputProps{AccessLabel: "Nom"}, kittest.Options{})
 	tt.Click("Nom")
 	kittest.Settle(tt)
-	want := tokens.Light.Accent.Alpha(0.5).Over(tokens.Light.Surface)
+	want := tokens.Light.Focus.Alpha(tokens.FieldRingAlpha).Over(tokens.Light.Surface)
 	if got := kittest.Pixel(tt, h.bounds.X-1.5, h.bounds.Y+h.bounds.H/2); !kittest.Near(got, want, 8) {
 		t.Errorf("ring after click %+v, want %+v", got, want)
 	}
@@ -321,7 +322,7 @@ func TestInputInvalidRing(t *testing.T) {
 	if got := kittest.Pixel(tt, h.bounds.X+h.bounds.W/2, h.bounds.Y); !kittest.Near(got, ui.Hex("#c52c43"), 8) {
 		t.Errorf("invalid border %+v", got)
 	}
-	want := ui.Hex("#c52c43").Alpha(0.2).Over(tokens.Light.Surface)
+	want := tokens.Light.Focus.Alpha(tokens.FieldRingAlpha).Over(tokens.Light.Surface) // the focus ring; the border above says invalid
 	if got := kittest.Pixel(tt, h.bounds.X-1.5, h.bounds.Y+h.bounds.H/2); !kittest.Near(got, want, 8) {
 		t.Errorf("invalid ring %+v, want %+v", got, want)
 	}
@@ -405,7 +406,7 @@ func TestTextAreaFocusOutlineAndDisabled(t *testing.T) {
 	}
 }
 
-func TestInputSelectionIsAccent(t *testing.T) {
+func TestInputSelectionIsTheSelectionToken(t *testing.T) {
 	h, tt := newFieldHarness(t, InputProps{AccessLabel: "Nom"}, kittest.Options{})
 	kittest.Tab(tt)
 	tt.Type("WWWW")
@@ -416,20 +417,20 @@ func TestInputSelectionIsAccent(t *testing.T) {
 	for y := int(h.bounds.Y) + 4; y < int(h.bounds.Y+h.bounds.H)-4; y++ {
 		for x := int(h.bounds.X) + 12; x < int(h.bounds.X)+60; x++ {
 			c := img.RGBAAt(x, y)
-			if kittest.Near(ui.Color{R: c.R, G: c.G, B: c.B, A: 255}, tokens.Light.Accent, 12) {
+			if kittest.Near(ui.Color{R: c.R, G: c.G, B: c.B, A: 255}, tokens.Light.Selection, 12) {
 				found = true
 			}
 		}
 	}
 	if !found {
-		t.Error("selected text is not highlighted with the accent")
+		t.Error("selected text is not highlighted with --ui-selection")
 	}
 }
 
 func TestInputFormShowsFocus(t *testing.T) {
 	h, tt := newFieldHarness(t, InputProps{AccessLabel: "Nom", Variant: InputForm}, kittest.Options{})
 	kittest.Tab(tt)
-	want := tokens.Light.Accent.Alpha(0.5).Over(tokens.Light.Surface)
+	want := tokens.Light.Focus.Alpha(tokens.FieldRingAlpha).Over(tokens.Light.Surface)
 	if got := kittest.Pixel(tt, h.bounds.X-1.5, h.bounds.Y+h.bounds.H/2); !kittest.Near(got, want, 8) {
 		t.Errorf("form field ring %+v, want %+v", got, want)
 	}

@@ -12,6 +12,10 @@ import (
 type SelectOption struct {
 	Value, Label string
 	Disabled     bool
+	// Suffix is a short status that follows the label and is never truncated ("(non connecté)", "(par défaut)"): when the
+	// label is too long for the trigger it is the label that is cut, not the suffix. It is part of the accessible value
+	// and of the option's accessible name ("AirPods Pro de Jean-Baptiste (non connecté)").
+	Suffix string
 	// Group, when it changes from the previous option, starts a group and
 	// shows as its heading (12px/16px, muted, padding 6/8).
 	Group string
@@ -44,6 +48,10 @@ type SelectProps struct {
 	// Background overrides the resting fill of the trigger (the settings fields
 	// use the raised surface); hover still fills with --ui-hover.
 	Background *ui.Color
+	// Wrap lets the chosen value take up to two lines in the trigger (with its Suffix under it) and the long rows of the list
+	// wrap to two lines instead of widening the list: the trigger grows in height (Height becomes a minimum). The default is one
+	// line, cut with an ellipsis; a Suffix is kept whole either way.
+	Wrap bool
 	// Scrolls, when set, gives the list the scroll buttons of the original
 	// (select-scroll-up/down-button: 24 high, 4 padding, 16 chevron, raised
 	// surface, muted ink): they show while the list overflows its room in that
@@ -124,13 +132,13 @@ func Select(c *ui.Context, p SelectProps) ui.Element {
 		look.Background = *p.Background
 	}
 
-	chosen, label, ok := "", p.Placeholder, false
+	chosen, label, suffix, ok := "", p.Placeholder, "", false
 	if p.Value != nil {
 		chosen = *p.Value
 	}
 	for _, o := range p.Options {
 		if o.Value == chosen {
-			label, ok = o.Label, true
+			label, suffix, ok = o.Label, o.Suffix, true
 			break
 		}
 	}
@@ -150,10 +158,12 @@ func Select(c *ui.Context, p SelectProps) ui.Element {
 	if p.Small {
 		padY, minH = tokens.SelectPadYSmall, tokens.SelectMinHeightSmall
 	}
-	t = t.Label(p.AccessLabel).Value(label).Row().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(tokens.SelectGap).
+	t = t.Label(p.AccessLabel).Value(joinSuffix(label, suffix)).Row().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(tokens.SelectGap).
 		WidthPercent(100).MinWidth(0).Shrink(1).Radius(tokens.Radius).FocusRing(false).Disabled(p.Disabled).
 		Invalid(p.Invalid)
-	if p.Height > 0 {
+	if p.Height > 0 && p.Wrap {
+		t = t.MinHeight(p.Height).Padding(padY, tokens.SelectPadX)
+	} else if p.Height > 0 {
 		t = t.Height(p.Height).Padding(0, tokens.SelectPadX)
 	} else {
 		t = t.MinHeight(minH).Padding(padY, tokens.SelectPadX)
@@ -172,7 +182,7 @@ func Select(c *ui.Context, p SelectProps) ui.Element {
 		t = supportOutline(t, env, tokens.OutlineOffsetSelect)
 	}
 	t.Children(func() {
-		Text(c, label, text).TextColor(fg).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		selectValue(c, env, label, suffix, text, fg, p.Wrap, !ok)
 		ui.Icon(c, IconChevronDown).FontSize(tokens.SelectChevron).Opacity(tokens.SelectChevronOpacity).Shrink(0)
 	})
 
@@ -183,7 +193,11 @@ func Select(c *ui.Context, p SelectProps) ui.Element {
 			minW = width
 		}
 		panel = panel.Margin(tokens.SelectMenuOffset, 0, 0, 0).Padding(tokens.SelectMenuPadding).
-			Radius(tokens.Radius).MinWidth(minW).
+			Radius(tokens.Radius).MinWidth(minW)
+		if p.Wrap {
+			panel = panel.MaxWidth(minW) // a long row wraps at the width of the trigger instead of widening the list
+		}
+		panel = panel.
 			Background(env.P.SurfaceRaised).Border(tokens.BorderWidth, env.P.Border)
 		panel.Shadow(tokens.ShadowSelect.X, tokens.ShadowSelect.Y, tokens.ShadowSelect.Blur, tokens.ShadowSelect.Spread, tokens.ShadowSelect.Resolve(env.P))
 		st := p.Scrolls.state(scrollKey(p))
@@ -200,7 +214,7 @@ func Select(c *ui.Context, p SelectProps) ui.Element {
 						Padding(tokens.SelectHeadingPadY, tokens.SelectHeadingPadX)
 				}
 				group = o.Group
-				selectItem(c, env, sel, o, o.Value == chosen && ok)
+				selectItem(c, env, sel, o, o.Value == chosen && ok, p.Wrap)
 			}
 		})
 		selectScrollButton(c, env, st, false)
@@ -252,8 +266,47 @@ func selectScrollButton(c *ui.Context, env theme.Env, st *ui.ScrollState, up boo
 	}
 }
 
-func selectItem(c *ui.Context, env theme.Env, sel ui.SelectParts[string], o SelectOption, chosen bool) {
-	item := sel.Item(o.Value).Label(o.Label).Disabled(o.Disabled).Row().AlignItems(ui.Center).Gap(tokens.SelectItemGap).
+// joinSuffix is the text of a label and its suffix, as assistive technology reads it.
+func joinSuffix(label, suffix string) string {
+	if suffix == "" {
+		return label
+	}
+	return label + " " + suffix
+}
+
+// selectValue draws the value of the trigger: the label, cut with an ellipsis when it does not fit, and the suffix beside
+// it that never is. With wrap the label takes up to two lines and the suffix goes under it.
+func selectValue(c *ui.Context, env theme.Env, label, suffix string, style tokens.TextStyle, fg ui.Color, wrap, placeholder bool) {
+	if suffix == "" && !wrap {
+		Text(c, label, style).TextColor(fg).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		return
+	}
+	if wrap {
+		ui.Column(c.Key("value")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			Text(c, label, style).TextColor(fg).MaxLines(tokens.SelectWrapLines).MinWidth(0)
+			if suffix != "" {
+				Text(c, suffix, style).TextColor(selectSuffixColor(env, fg, placeholder)).SingleLine().Shrink(0)
+			}
+		})
+		return
+	}
+	ui.Row(c.Key("value")).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(tokens.SelectSuffixGap).Children(func() {
+		Text(c, label, style).TextColor(fg).SingleLine().Shrink(1).MinWidth(0)
+		Text(c, suffix, style).TextColor(selectSuffixColor(env, fg, placeholder)).SingleLine().Shrink(0)
+	})
+}
+
+// selectSuffixColor is the suffix colour: the secondary text colour (4.5:1 on every surface), or the label's own colour when that
+// is a muted placeholder.
+func selectSuffixColor(env theme.Env, fg ui.Color, placeholder bool) ui.Color {
+	if placeholder {
+		return fg
+	}
+	return env.P.TextSecondary
+}
+
+func selectItem(c *ui.Context, env theme.Env, sel ui.SelectParts[string], o SelectOption, chosen, wrap bool) {
+	item := sel.Item(o.Value).Label(joinSuffix(o.Label, o.Suffix)).Disabled(o.Disabled).Row().AlignItems(ui.Center).Gap(tokens.SelectItemGap).
 		Padding(tokens.SelectItemPadY, tokens.SelectItemPadEnd, tokens.SelectItemPadY, tokens.SelectItemPadStart).
 		Radius(tokens.Radius).Cursor(ui.CursorPointer)
 	bg := ui.Transparent
@@ -262,7 +315,20 @@ func selectItem(c *ui.Context, env theme.Env, sel ui.SelectParts[string], o Sele
 	}
 	item = item.Background(fade(item, env, "bg", bg))
 	item.Children(func() {
-		Text(c, o.Label, tokens.SelectText).TextColor(env.P.Text).SingleLine()
+		switch {
+		case wrap:
+			ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				Text(c, o.Label, tokens.SelectText).TextColor(env.P.Text).MaxLines(tokens.SelectWrapLines).MinWidth(0)
+				if o.Suffix != "" {
+					Text(c, o.Suffix, tokens.SelectText).TextColor(env.P.TextSecondary).SingleLine().Shrink(0)
+				}
+			})
+		case o.Suffix != "":
+			Text(c, o.Label, tokens.SelectText).TextColor(env.P.Text).SingleLine().Shrink(0)
+			Text(c, o.Suffix, tokens.SelectText).TextColor(env.P.TextSecondary).SingleLine().Shrink(0)
+		default:
+			Text(c, o.Label, tokens.SelectText).TextColor(env.P.Text).SingleLine()
+		}
 		if chosen {
 			ui.Icon(c, IconCheck).FontSize(tokens.SelectItemCheck).TextColor(env.P.Accent).Absolute().
 				Right(tokens.SelectItemCheckEnd).Top((SelectItemHeight - tokens.SelectItemCheck) / 2).IgnoreInput(true)

@@ -70,3 +70,27 @@ func TestBadgeInThemes(t *testing.T) {
 		}
 	}
 }
+
+// The badge is named from ONE constant, the spelling the application uses, and from a prop when the caller has its own.
+func TestBrandBadgeName(t *testing.T) {
+	if DefaultAppName != "Dringg Phone" {
+		t.Errorf("DefaultAppName %q: internal/ui passes %q", DefaultAppName, "Dringg Phone")
+	}
+	for name, want := range map[string]string{"": DefaultAppName, "Dringg Phone": "Dringg Phone", "Autre": "Autre"} {
+		tt := kittest.New(t, func(c *ui.Context) {
+			ui.Row(c).Fill().Padding(10).Children(func() { BrandBadgeNamed(c, 38, name) })
+		}, kittest.Options{W: 80, H: 60})
+		if _, ok := tt.Access(want); !ok {
+			t.Errorf("BrandBadgeNamed(%q): no element named %q", name, want)
+		}
+	}
+	tt := kittest.New(t, func(c *ui.Context) {
+		ui.Row(c).Fill().Padding(10).Children(func() { BrandBadge(c, 38) })
+	}, kittest.Options{W: 80, H: 60})
+	if _, ok := tt.Access(DefaultAppName); !ok {
+		t.Error("BrandBadge is not named DefaultAppName")
+	}
+	if _, ok := tt.Access("DringgPhone"); ok {
+		t.Error("the badge is still named with the literal \"DringgPhone\"")
+	}
+}

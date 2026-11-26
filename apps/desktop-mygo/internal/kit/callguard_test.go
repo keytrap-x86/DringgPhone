@@ -70,6 +70,14 @@ func protectedCases() []ctlCase {
 			res := CallCard(c, CallCardProps{Name: "Carl", Status: liveStatus, HangUp: ActionProps{Label: "Raccrocher"}, CallID: h.id, Rearm: h.rearm, Width: 480})
 			h.report(res.HangUp, res.Guarded)
 		}},
+		{name: "standalone hang up", btn: "Raccrocher", draw: func(c *ui.Context, h *ctlHarness) {
+			res := HangUpButton(c, HangUpProps{Label: "Raccrocher", CallID: h.id, Rearm: h.rearm})
+			h.report(res.HangUp, res.Guarded)
+		}},
+		{name: "standalone compact hang up", btn: "Raccrocher", draw: func(c *ui.Context, h *ctlHarness) {
+			res := HangUpButton(c, HangUpProps{Label: "Raccrocher", Compact: true, CallID: h.id, Rearm: h.rearm})
+			h.report(res.HangUp, res.Guarded)
+		}},
 		{name: "call control row hang up", btn: "Raccrocher", draw: func(c *ui.Context, h *ctlHarness) {
 			res := CallControlRow(c, CallControlRowProps{Mute: ActionProps{Label: "Muet", Icon: IconMic}, HangUp: ActionProps{Label: "Raccrocher"}, CallID: h.id, Rearm: h.rearm})
 			h.report(res.HangUp, res.Guarded)

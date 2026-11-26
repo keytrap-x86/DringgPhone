@@ -212,6 +212,16 @@ type DialogProps struct {
 	// paddings of .dialog-body. For DialogSmall it is the whole content
 	// below the title.
 	Body func()
+	// Actions builds the stacked buttons of the dialog (Cancel, then the confirmation) in a column that is stretched, with
+	// tokens.DialogActionsGap between the buttons and tokens.DialogActionsTop between what is above (the description or
+	// Body) and the first button. Use it instead of a column with a margin of your own in Body: the spacing is then the same
+	// in every dialog. For DialogSmall it sits below Body; for the others at the end of the body.
+	Actions func()
+	// Opener, when set, is the handle (ui.Element.Bind) of the control that opened the dialog. The kit gives it the keyboard
+	// focus again in the frame the dialog goes from open to closed, whatever closed it (Escape, the backdrop, the close
+	// button, the application clearing Open). MyGo already returns the focus to the element that had it; Opener covers the
+	// opener that is not the element that had the focus (a menu item that has gone, a control rebuilt under another key).
+	Opener *ui.Handle
 	// ScrollbarGutter reserves that many DIPs at the right of the body, outside
 	// its padding, also when nothing scrolls (scrollbar-gutter: stable). The
 	// settings dialog uses tokens.SettingsBodyGutter.
@@ -350,6 +360,26 @@ func Dialog(c *ui.Context, p DialogProps) DialogResult {
 		}
 	}
 	res.Shown = *p.Open
+	if p.Opener != nil {
+		// A tiny absolute node carries "was open" from frame to frame; it takes no room and is invisible to assistive technology.
+		marker := ui.Box(cc.Key("opener-marker")).Absolute().Size(0, 0).IgnoreInput(true).AccessHidden(true)
+		st := ui.Local(marker, "opener-focus", func() openerFocus { return openerFocus{} })
+		if st.was && !res.Shown {
+			st.pending = openerFocusFrames
+		}
+		st.was = res.Shown
+		if st.pending > 0 && !res.Shown {
+			// asked in the closing frame and once more in the next ones: an opener rebuilt by the application in the frame
+			// that follows is bound again only then, and a request waits for its binding
+			p.Opener.Focus(cc)
+			st.pending--
+			if st.pending > 0 {
+				cc.AnimationFrame()
+			}
+		} else if res.Shown {
+			st.pending = 0
+		}
+	}
 	if res.Shown {
 		p.Rects.Set(rectKey, panelRect)
 		p.Rects.Set(rectKey+".backdrop", backRect)
@@ -359,6 +389,16 @@ func Dialog(c *ui.Context, p DialogProps) DialogResult {
 	}
 	return res
 }
+
+// openerFocus is the memory of Dialog.Opener: whether the dialog was shown in the last frame, and how many more frames
+// the focus is asked for.
+type openerFocus struct {
+	was     bool
+	pending int
+}
+
+// openerFocusFrames is how many frames Dialog.Opener asks for the focus after the dialog closed.
+const openerFocusFrames = 3
 
 // dialogHeading builds .dialog-heading and reports a press on the close
 // button.
@@ -429,7 +469,7 @@ func dialogClose(c *ui.Context, env theme.Env, label string, disabled bool, size
 
 // dialogBody builds the scrolling .dialog-body, with the tab panel fade.
 func dialogBody(c *ui.Context, env theme.Env, p DialogProps, compact bool, box DialogBox) {
-	if p.Body == nil {
+	if p.Body == nil && p.Actions == nil {
 		return
 	}
 	side, vert := tokens.DialogBodySide, tokens.DialogBodyPaddingY
@@ -472,8 +512,22 @@ func dialogBody(c *ui.Context, env theme.Env, p DialogProps, compact bool, box D
 			}
 			panel = panel.Transition(tr)
 		}
-		panel.Children(p.Body)
+		panel.Children(func() {
+			if p.Body != nil {
+				p.Body()
+			}
+			dialogActions(c, p)
+		})
 	})
+}
+
+// dialogActions builds the stacked action buttons of Dialog.Actions.
+func dialogActions(c *ui.Context, p DialogProps) {
+	if p.Actions == nil {
+		return
+	}
+	ui.Column(c.Key("dialog-actions")).AlignItems(ui.Stretch).Gap(tokens.DialogActionsGap).
+		Margin(tokens.DialogActionsTop, 0, 0, 0).Children(p.Actions)
 }
 
 // dialogFooter builds .dialog-footer: note on the left, buttons on the right.
@@ -519,6 +573,7 @@ func smallDialogBody(c *ui.Context, env theme.Env, p DialogProps, panel ui.Eleme
 				if p.Body != nil {
 					p.Body()
 				}
+				dialogActions(c, p)
 			})
 		})
 		// Absolute offsets count from the padding box, as CSS top/right do.

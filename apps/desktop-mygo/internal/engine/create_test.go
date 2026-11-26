@@ -35,6 +35,7 @@ func testOpts() Options { return NewOptions(devIdentity(), domain.Some("/base"))
 type seenCfg struct{ tls, db, skip bool }
 
 // Rust: lib.rs::config_has_tls_with_system_trust_never_skip_verify_and_identity_database
+// Parity: ENG-012, ENG-013, ENG-014, ENG-059.
 func TestConfigHasTlsWithSystemTrustNeverSkipVerifyAndIdentityDatabase(t *testing.T) {
 	c := testOpts().EngineConfig()
 	if !c.EnableTLS || c.TLSInsecureSkipVerify {
@@ -67,6 +68,7 @@ func TestConfigHasTlsWithSystemTrustNeverSkipVerifyAndIdentityDatabase(t *testin
 }
 
 // Rust: lib.rs::tls_failure_falls_back_without_tls_and_keeps_the_reason
+// Parity: ENG-008, ENG-070.
 func TestTlsFailureFallsBackWithoutTlsAndKeepsTheReason(t *testing.T) {
 	var seen []seenCfg
 	mk := func(c dgcore.Config) (struct{}, error) {
@@ -92,6 +94,7 @@ func TestTlsFailureFallsBackWithoutTlsAndKeepsTheReason(t *testing.T) {
 }
 
 // Rust: lib.rs::storage_failure_falls_back_without_database
+// Parity: ENG-007.
 func TestStorageFailureFallsBackWithoutDatabase(t *testing.T) {
 	mk := func(c dgcore.Config) (struct{}, error) {
 		if c.DBPath != "" {
@@ -114,6 +117,7 @@ func TestStorageFailureFallsBackWithoutDatabase(t *testing.T) {
 }
 
 // Rust: lib.rs::already_exists_is_not_masked
+// Parity: ENG-076.
 func TestAlreadyExistsIsNotMasked(t *testing.T) {
 	mk := func(dgcore.Config) (struct{}, error) { return struct{}{}, ce(dgcore.ErrAlreadyExists, "") }
 	_, err := createWithFallbacks(i18n.Localizer{}, testOpts().EngineConfig(), mk)
@@ -122,6 +126,7 @@ func TestAlreadyExistsIsNotMasked(t *testing.T) {
 	}
 }
 
+// Parity: ENG-008, ENG-009, ENG-010, ENG-070.
 func TestFallbackPolicyRowsBeyondTheRustTests(t *testing.T) {
 	cfg := testOpts().EngineConfig()
 	cfg.TLSCAFile = "/extra-ca.pem"
@@ -201,6 +206,7 @@ func TestFallbackPolicyRowsBeyondTheRustTests(t *testing.T) {
 	}
 }
 
+// Parity: ENG-006.
 func TestAlreadyExistsIsRetriedForFiveSecondsThenReported(t *testing.T) {
 	cfg := testOpts().EngineConfig()
 	cfg.DBPath = ""
@@ -242,6 +248,7 @@ func TestAlreadyExistsIsRetriedForFiveSecondsThenReported(t *testing.T) {
 	}
 }
 
+// Parity: ENG-006.
 func TestCreateFailureIsAPresentableStartEngineError(t *testing.T) {
 	opts := testOpts()
 	opts.DataBaseDir = domain.None[string]()
@@ -262,6 +269,7 @@ func TestCreateFailureIsAPresentableStartEngineError(t *testing.T) {
 	}
 }
 
+// Parity: ENG-019.
 func TestPrepareDataDirCreatesTheFolderWithMode0700(t *testing.T) {
 	base := t.TempDir()
 	db := filepath.Join(base, "nested", "dir", "dringg.sqlite")
@@ -281,6 +289,7 @@ func TestPrepareDataDirCreatesTheFolderWithMode0700(t *testing.T) {
 
 // The Windows trust bundle logic (windows_trust.rs) runs on every OS with an injected root source; only
 // reading the Windows store is Windows-only.
+// Parity: ENG-016, ENG-017, ENG-018.
 func TestTrustBundleIsWrittenAndSwitchesToFileOnly(t *testing.T) {
 	dir := t.TempDir()
 	cfg := dgcore.Config{DBPath: filepath.Join(dir, "dringg.sqlite"), EnableTLS: true}
@@ -323,6 +332,7 @@ func TestTrustBundleIsWrittenAndSwitchesToFileOnly(t *testing.T) {
 	}
 }
 
+// Parity: ENG-016, ENG-018.
 func TestTrustBundleLeavesSystemTrustWhenInputsAreUnusable(t *testing.T) {
 	dir := t.TempDir()
 	db := filepath.Join(dir, "dringg.sqlite")
@@ -467,6 +477,7 @@ func TestServerAuthAllowedTable(t *testing.T) {
 }
 
 // One rename replaces an existing bundle; the temporary file never survives, also when the rename fails.
+// Parity: ENG-018.
 func TestTrustBundleReplacementIsASingleRenameAndFailureCleansUp(t *testing.T) {
 	dir := t.TempDir()
 	dest, tmp := filepath.Join(dir, trustBundleName), filepath.Join(dir, ".tmp-x")

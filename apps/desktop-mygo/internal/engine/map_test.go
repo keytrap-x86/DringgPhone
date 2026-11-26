@@ -12,6 +12,7 @@ import (
 )
 
 // Rust: map.rs::every_event_maps_with_raw_values_kept
+// Parity: ENG-057, ENG-058, ENG-060, ENG-061, ENG-062, ENG-063, ENG-064, ENG-065, ENG-066, ENG-067, ENG-068.
 func TestEveryEventMapsWithRawValuesKept(t *testing.T) {
 	cases := []struct {
 		name string
@@ -74,6 +75,7 @@ func TestEveryEventMapsWithRawValuesKept(t *testing.T) {
 }
 
 // Every event type of the header has a case above, and no type of the header falls through to Unknown.
+// Parity: ENG-067.
 func TestEveryCoreEventTypeIsMappedAndNothingIsDropped(t *testing.T) {
 	for typ := dgcore.EventRegState; typ <= dgcore.EventPresence; typ++ {
 		if u, ok := MapEvent(dgcore.Event{Type: typ}).(domain.UnknownEvent); ok {
@@ -92,6 +94,7 @@ func TestEveryCoreEventTypeIsMappedAndNothingIsDropped(t *testing.T) {
 }
 
 // Rust: map.rs::errors_keep_status_and_message
+// Parity: ENG-069.
 func TestErrorsKeepStatusAndMessage(t *testing.T) {
 	cases := []struct {
 		status dgcore.Status
@@ -135,6 +138,7 @@ func TestErrorsKeepStatusAndMessage(t *testing.T) {
 }
 
 // Rust: map.rs::account_config_carries_everything_and_password_only_when_given
+// Parity: ENG-029, ENG-030, ENG-031.
 func TestAccountConfigCarriesEverythingAndPasswordOnlyWhenGiven(t *testing.T) {
 	c := domain.NewAccountConfiguration("1003", "127.0.0.1:5060")
 	c.DisplayName = domain.Some("Desk")
@@ -177,6 +181,7 @@ func TestAccountConfigCarriesEverythingAndPasswordOnlyWhenGiven(t *testing.T) {
 }
 
 // Rust: map.rs::saved_accounts_round_trip
+// Parity: ENG-048, ENG-049.
 func TestSavedAccountsRoundTrip(t *testing.T) {
 	s := domain.NewSavedAccount("1003", "pbx:5061")
 	s.UUID = domain.Some(domain.UUID{0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0x4d, 0xef, 0x81, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef})
@@ -209,6 +214,7 @@ func TestSavedAccountsRoundTrip(t *testing.T) {
 }
 
 // Rust: map.rs::history_devices_selection_and_stats
+// Parity: ENG-027, ENG-045, ENG-051, ENG-053, ENG-054.
 func TestHistoryDevicesSelectionAndStats(t *testing.T) {
 	h := dgcore.HistoryEntry{ID: 9, Direction: 0, Answered: true, SRTP: true, EndSIPStatus: 200,
 		StartedAt: time.UnixMilli(1_000), AnsweredAt: time.UnixMilli(2_000), EndedAt: time.UnixMilli(5_500), Duration: 3500 * time.Millisecond,

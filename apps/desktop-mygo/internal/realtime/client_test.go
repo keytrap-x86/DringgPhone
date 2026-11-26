@@ -42,6 +42,7 @@ func driveClock(t *testing.T, clock *FakeClock, step time.Duration, fn func()) {
 }
 
 // Rust: lib.rs::lease_deadline_is_request_based_and_caps_legacy_wire_grace
+// Parity: RT-023.
 func TestLeaseDeadlineIsRequestBasedAndCapsLegacyWireGrace(t *testing.T) {
 	now := NewFakeClock(time.Time{}).Now()
 	for _, lease := range []uint64{3, 15} {
@@ -61,6 +62,7 @@ func TestLeaseDeadlineIsRequestBasedAndCapsLegacyWireGrace(t *testing.T) {
 }
 
 // Rust: lib.rs::graceful_withdrawal_waits_for_old_transport_and_is_bounded_when_unavailable
+// Parity: RT-028, RT-030, RT-038, RT-041.
 func TestGracefulWithdrawalWaitsForOldTransportAndIsBoundedWhenUnavailable(t *testing.T) {
 	clock := NewFakeClock(time.Time{})
 	c := isolatedClient(View{}, clock)
@@ -108,6 +110,7 @@ func TestGracefulWithdrawalWaitsForOldTransportAndIsBoundedWhenUnavailable(t *te
 }
 
 // Rust: lib.rs::selection_is_queued_without_optimistic_master_and_survives_a_held_sync
+// Parity: RT-056, RT-058, RT-059, RT-060.
 func TestSelectionIsQueuedWithoutOptimisticMasterAndSurvivesAHeldSync(t *testing.T) {
 	clock := NewFakeClock(time.Time{})
 	id, _ := domain.ParseUUID("00000000-0000-4000-8000-000000000001").Get()
@@ -161,6 +164,7 @@ func TestSelectionIsQueuedWithoutOptimisticMasterAndSurvivesAHeldSync(t *testing
 }
 
 // Rust: lib.rs::quit_cannot_be_dropped_when_refresh_queue_is_full
+// Parity: RT-031, RT-032.
 func TestQuitCannotBeDroppedWhenRefreshQueueIsFull(t *testing.T) {
 	c := isolatedClient(View{}, NewFakeClock(time.Time{}))
 	for range queueSize {
@@ -176,6 +180,7 @@ func TestQuitCannotBeDroppedWhenRefreshQueueIsFull(t *testing.T) {
 }
 
 // Rust: lib.rs::paused_hosted_provider_retains_only_the_matching_protected_route
+// Parity: RT-011.
 func TestPausedHostedProviderRetainsOnlyTheMatchingProtectedRoute(t *testing.T) {
 	link := Link{ID: "account", ClientAccountID: "local", Label: "Office", Mode: "gateway"}
 	route := Route{LocalID: "local", RemoteID: "account", Proof: domain.NewSecret("proof"), Username: "device", Password: domain.NewSecret("protected")}
@@ -195,6 +200,7 @@ func TestPausedHostedProviderRetainsOnlyTheMatchingProtectedRoute(t *testing.T) 
 }
 
 // Rust: lib.rs::response_started_before_an_account_edit_cannot_replace_invalidated_state
+// Parity: RT-041.
 func TestResponseStartedBeforeAnAccountEditCannotReplaceInvalidatedState(t *testing.T) {
 	clock := NewFakeClock(time.Time{})
 	c := isolatedClient(View{}, clock)
@@ -221,6 +227,7 @@ func TestResponseStartedBeforeAnAccountEditCannotReplaceInvalidatedState(t *test
 }
 
 // Rust: lib.rs::proof_canonicalizes_host_only_and_preserves_password_bytes
+// Parity: RT-015.
 func TestProofCanonicalizesHostOnlyAndPreservesPasswordBytes(t *testing.T) {
 	a := domain.NewStoredAccount(uid(1), "Alice", "SIP.Example.com.:5060")
 	first, err := AccountProof(a, domain.NewSecret("sëcret"))
@@ -243,6 +250,7 @@ func TestProofCanonicalizesHostOnlyAndPreservesPasswordBytes(t *testing.T) {
 }
 
 // Rust: lib.rs::proof_canonicalizes_ipv6_and_idna_transitional_names
+// Parity: RT-015.
 func TestProofCanonicalizesIpv6AndIdnaTransitionalNames(t *testing.T) {
 	a := domain.NewStoredAccount(uid(1), "Alice", "[2001:0DB8:0:0:0:0:0:1]:5061")
 	if got, err := AccountProof(a, domain.NewSecret("sëcret")); err != nil || got != "f01ab41f3e00d29663b3b8e4ccad14e6f04ad29aedeb363acbbf52cd5d54b63d" {
@@ -260,6 +268,7 @@ func TestProofCanonicalizesIpv6AndIdnaTransitionalNames(t *testing.T) {
 }
 
 // Rust: lib.rs::delimiters_and_utf8_are_unambiguous
+// Parity: RT-015.
 func TestDelimitersAndUtf8AreUnambiguous(t *testing.T) {
 	a := domain.NewStoredAccount(uid(1), "a:b", "sip.example.com")
 	b := domain.NewStoredAccount(uid(2), "a", "sip.example.com")
@@ -274,6 +283,7 @@ func TestDelimitersAndUtf8AreUnambiguous(t *testing.T) {
 }
 
 // Rust: lib.rs::snapshots_have_no_credential_capabilities_and_expire
+// Parity: RT-022, RT-023.
 func TestSnapshotsHaveNoCredentialCapabilitiesAndExpire(t *testing.T) {
 	clock := NewFakeClock(time.Time{})
 	o := Observation{Revision: 1, LeaseSeconds: 15}
@@ -297,6 +307,7 @@ func TestSnapshotsHaveNoCredentialCapabilitiesAndExpire(t *testing.T) {
 }
 
 // Rust: lib.rs::missing_engine_or_network_cannot_claim_master
+// Parity: RT-053.
 func TestMissingEngineOrNetworkCannotClaimMaster(t *testing.T) {
 	st := state.NewAppState()
 	st.Engine = state.EngineRunningStatus()

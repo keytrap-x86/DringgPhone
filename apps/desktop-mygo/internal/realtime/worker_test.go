@@ -295,6 +295,7 @@ func TestClaims(t *testing.T) {
 }
 
 // new (no Rust test): RT-057: a refused selection keeps the original observation and shows the HTTP text.
+// Parity: RT-003, RT-057.
 func TestSelectionFailures(t *testing.T) {
 	for _, tc := range []struct {
 		status int
@@ -674,6 +675,7 @@ func TestStopInEachState(t *testing.T) {
 }
 
 // new (no Rust test): RT-055: the incoming-call admission.
+// Parity: RT-054.
 func TestIncomingAdmission(t *testing.T) {
 	e := newEnv(t)
 	id := e.addAccount(1, "alice", "pw1")
@@ -760,6 +762,7 @@ func TestPublishRejectsOlderObservations(t *testing.T) {
 }
 
 // new (no Rust test): RT-040: any relevant change invalidates; an irrelevant one does not.
+// Parity: RT-042.
 func TestNativeChangedConditions(t *testing.T) {
 	e := newEnv(t)
 	c := isolatedClient(View{Connected: true, Observation: domain.Some(emptyObservation())}, e.clock)

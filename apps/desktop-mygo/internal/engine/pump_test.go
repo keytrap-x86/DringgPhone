@@ -66,6 +66,7 @@ func reg(account int32, st dgcore.RegState, sip int32, reason string) dgcore.Eve
 }
 
 // Rust: lib.rs::event_pump_applies_in_order_and_ends_on_disconnect
+// Parity: ENG-004, ENG-024.
 func TestEventPumpAppliesInOrderAndEndsOnDisconnect(t *testing.T) {
 	pump := NewPump(nil)
 	st := state.NewAppState()
@@ -233,6 +234,7 @@ func TestStuckSinkBackPressuresAndLosesNothingBelowTheCapThenResyncs(t *testing.
 	}
 }
 
+// Parity: ENG-024.
 func TestSinkReturningFalseEndsThePumpAndLaterEventsAreDroppedWithoutBlocking(t *testing.T) {
 	pump := NewPump(nil)
 	n := 0
@@ -310,6 +312,7 @@ func TestReleaseUnblocksAProducerAndIsPermanent(t *testing.T) {
 	}
 }
 
+// Parity: ENG-004.
 func TestJoinOnANeverStartedPumpAndOnATimeout(t *testing.T) {
 	if !NewPump(nil).Join(time.Millisecond) {
 		t.Error("nothing to wait for")

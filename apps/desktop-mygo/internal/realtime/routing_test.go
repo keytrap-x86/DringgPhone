@@ -57,6 +57,7 @@ func (r *routingRig) routesLen() int {
 func okReserve([]string) error { return nil }
 
 // Rust: routing.rs::edited_provider_credentials_never_use_an_old_gateway_route
+// Parity: RT-063.
 func TestEditedProviderCredentialsNeverUseAnOldGatewayRoute(t *testing.T) {
 	r := newRoutingRig(t)
 	if err := ApplyPlan(r.store, r.secrets, r.gateway, okReserve, Plan{Routes: []Route{r.route}}); err != nil {
@@ -91,6 +92,7 @@ func TestEditedProviderCredentialsNeverUseAnOldGatewayRoute(t *testing.T) {
 }
 
 // Rust: routing.rs::failed_marker_or_native_handoff_never_commits_a_route_and_retry_can_recover
+// Parity: RT-066.
 func TestFailedMarkerOrNativeHandoffNeverCommitsARouteAndRetryCanRecover(t *testing.T) {
 	r := newRoutingRig(t)
 	plan := Plan{Routes: []Route{r.route}}

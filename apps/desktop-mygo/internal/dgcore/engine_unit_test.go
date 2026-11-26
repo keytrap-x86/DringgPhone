@@ -71,6 +71,7 @@ func TestHeaderContract(t *testing.T) {
 	t.Logf("%d of %d dg_* functions are named in the binding: %v", len(names), len(decl), names)
 }
 
+// Parity: ENG-030.
 func TestAccountConfigNeverPrintsPassword(t *testing.T) {
 	const secret = "s3cr3t-PASSWORD-value"
 	c := AccountConfig{Username: "bob", Domain: "example.org", Password: secret, RegisterOnAdd: true}

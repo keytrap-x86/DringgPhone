@@ -243,6 +243,7 @@ func TestEnrolmentResponseValidation(t *testing.T) {
 
 // new (no Rust test): RT-005, RT-013, RT-010, RT-026, RT-027, RT-028, RT-072, RT-004 — golden requests of the
 // authenticated endpoints (method, path, headers that are not volatile, exact body bytes).
+// Parity: RT-074.
 func TestAuthenticatedRequestsGolden(t *testing.T) {
 	e := newEnv(t)
 	e.serveHappy()
@@ -484,6 +485,7 @@ func TestRouteLookupStatuses(t *testing.T) {
 }
 
 // new (no Rust test): RT-001 — transport errors, refused connection, timeouts, redirects, https only.
+// Parity: RT-004.
 func TestHTTPTransportFailures(t *testing.T) {
 	e := newEnv(t)
 	e.svc.reply(pathSync, 200, `{}`)

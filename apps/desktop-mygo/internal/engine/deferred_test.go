@@ -11,6 +11,7 @@ import (
 )
 
 // Rust: deferred.rs::behaves_like_no_engine_until_set_then_forwards
+// Parity: ENG-025, ENG-026, ENG-075.
 func TestBehavesLikeNoEngineUntilSetThenForwards(t *testing.T) {
 	d := NewDeferredEngine()
 	if _, err := d.MakeCall(1, "600"); domainKind(err) != domain.ErrInvalidState {

@@ -23,6 +23,7 @@ func heartbeatFixture() (*state.AppState, *cache) {
 }
 
 // Rust: heartbeat.rs::a_registered_direct_alias_cannot_vouch_for_an_unregistered_gateway_alias
+// Parity: RT-050, RT-053.
 func TestARegisteredDirectAliasCannotVouchForAnUnregisteredGatewayAlias(t *testing.T) {
 	st, c := heartbeatFixture()
 	second := state.AccountProfileWithEngine(domain.NewStoredAccount(uid(2), "a", "example.com"), 2)
@@ -50,6 +51,7 @@ func TestARegisteredDirectAliasCannotVouchForAnUnregisteredGatewayAlias(t *testi
 }
 
 // Rust: heartbeat.rs::applied_gateway_identity_cannot_vouch_for_a_reassociated_group_or_direct_mode
+// Parity: RT-049, RT-050.
 func TestAppliedGatewayIdentityCannotVouchForAReassociatedGroupOrDirectMode(t *testing.T) {
 	st, c := heartbeatFixture()
 	remote := c.links[0].ID
@@ -77,6 +79,7 @@ func TestAppliedGatewayIdentityCannotVouchForAReassociatedGroupOrDirectMode(t *t
 }
 
 // Rust: heartbeat.rs::maintenance_projection_cannot_bind_a_stale_claim_to_an_edited_profile
+// Parity: RT-051, RT-054.
 func TestMaintenanceProjectionCannotBindAStaleClaimToAnEditedProfile(t *testing.T) {
 	st, c := heartbeatFixture()
 	st.Profiles = append(st.Profiles, state.AccountProfileWithEngine(domain.NewStoredAccount(uid(2), "edited", "different.example"), 2))
@@ -112,6 +115,7 @@ func TestMaintenanceProjectionCannotBindAStaleClaimToAnEditedProfile(t *testing.
 }
 
 // Rust: heartbeat.rs::password_edit_with_reused_native_slot_invalidates_the_accepted_proof
+// Parity: RT-040, RT-052.
 func TestPasswordEditWithReusedNativeSlotInvalidatesTheAcceptedProof(t *testing.T) {
 	rig := wiring.NewRig()
 	settings := domain.NewStoredAccount(uid(1), "a", "example.com")
@@ -141,6 +145,7 @@ func TestPasswordEditWithReusedNativeSlotInvalidatesTheAcceptedProof(t *testing.
 }
 
 // Rust: heartbeat.rs::unchanged_ready_account_renews_during_maintenance_longer_than_the_lease
+// Parity: RT-047, RT-048, RT-078.
 func TestUnchangedReadyAccountRenewsDuringMaintenanceLongerThanTheLease(t *testing.T) {
 	clock := NewFakeClock(time.Time{})
 	st, c := heartbeatFixture()

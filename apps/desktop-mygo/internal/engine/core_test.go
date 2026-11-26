@@ -102,6 +102,7 @@ func wantKind(t *testing.T, what string, err error, kind domain.ErrorKind) domai
 	return e
 }
 
+// Parity: ENG-009, ENG-020, ENG-022, ENG-027, ENG-028, ENG-046, ENG-047, ENG-050, ENG-051, ENG-052, ENG-053, ENG-054, ENG-055.
 func TestCoreEngineEndToEndAddAccountEventsReducerRemoveShutdown(t *testing.T) {
 	requireCore(t)
 	const secret = "e2e-secret-PASSWORD-123"
@@ -313,6 +314,7 @@ func TestCoreEngineEndToEndAddAccountEventsReducerRemoveShutdown(t *testing.T) {
 	t.Logf("log lines %d, events mapped %d", n, pump.Stats().Mapped)
 }
 
+// Parity: ENG-007.
 func TestCoreStorageFailureFallsBackWithoutDatabaseAndLeavesTheFileAlone(t *testing.T) {
 	requireCore(t)
 	base := t.TempDir()

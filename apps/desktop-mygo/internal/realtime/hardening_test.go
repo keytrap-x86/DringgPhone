@@ -116,6 +116,7 @@ func newDeepHolder() (deepHolder, *worker) {
 	return h, w
 }
 
+// RT-022: no secret appears in any textual form of anything reachable from the client or the worker (see deepHolder).
 func TestSecretsAbsentFromEveryReachableTypeDeeply(t *testing.T) {
 	h, w := newDeepHolder()
 	check := func(what, text string) {
@@ -177,7 +178,7 @@ func TestClaimsEqualComparesProofByContent(t *testing.T) {
 	}
 }
 
-// RT-001: a nil round tripper must never fall back to http.DefaultTransport (proxy from the environment).
+// Hardening (no Rust row): a nil round tripper must never fall back to http.DefaultTransport (proxy from the environment).
 func TestNilRoundTripperIsRefused(t *testing.T) {
 	func() {
 		defer func() {
@@ -198,7 +199,7 @@ func TestNilRoundTripperIsRefused(t *testing.T) {
 	}
 }
 
-// RT-001: a Config without Routing (or Store or Secrets) is an error at construction, not a panic inside the worker.
+// Hardening (no Rust row): a Config without Routing (or Store or Secrets) is an error at construction, not a panic inside the worker.
 func TestConfigWithoutRoutingIsRejected(t *testing.T) {
 	e := newEnv(t)
 	cfg := e.config()
@@ -234,6 +235,7 @@ func TestConfigWithoutRoutingIsRejected(t *testing.T) {
 
 // Config.QuietAfterStop: after Stop a native change is still published to the subscriber (Rust behaviour) unless the
 // opt-in is set; the stored view is updated either way.
+// Parity: RT-042.
 func TestQuietAfterStopSilencesLaterPublishes(t *testing.T) {
 	for _, quiet := range []bool{false, true} {
 		clock := NewFakeClock(time.Time{})

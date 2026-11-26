@@ -366,6 +366,7 @@ func buildConfigForTest(c Config) (cEngineConfig, error) {
 	return cc, err
 }
 
+// Parity: ENG-059.
 func TestEngineConfigMarshalsEveryField(t *testing.T) {
 	cfg := Config{UserAgent: "ua/1", LogLevel: LogWarn, NullAudio: true, DBPath: "/tmp/x.db", UDPPort: 5060, TCPPort: 5061, TLSPort: 5062,
 		EnableTLS: true, TLSCAFile: "/tmp/ca.pem", TLSTrustMode: TLSTrustFileOnly, TLSInsecureSkipVerify: true, StunServer: "stun.example.org:3478",

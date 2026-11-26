@@ -95,6 +95,7 @@ func TestObservationDecoding(t *testing.T) {
 }
 
 // new (no Rust test): RT-024: the shape rules of an observation.
+// Parity: RT-024, RT-074.
 func TestObservationValidation(t *testing.T) {
 	links := []Link{{ID: accID('3'), ClientAccountID: "local", Label: "l", Mode: "direct"}}
 	mkAcc := func(label string, m domain.Option[Master]) Account {
@@ -713,7 +714,8 @@ func TestRouteValidator(t *testing.T) {
 	InstallValidator(g)
 }
 
-// new (no Rust test): RT-062..RT-066: routing apply, beyond the two Rust tests.
+// new (no Rust test): routing apply, beyond the two Rust tests.
+// Parity: RT-061, RT-062, RT-063, RT-064, RT-065, RT-066.
 func TestApplyPlanRules(t *testing.T) {
 	t.Run("claims must match the saved password", func(t *testing.T) {
 		r := newRoutingRig(t)
@@ -843,7 +845,7 @@ func TestApplyPlanRules(t *testing.T) {
 	})
 }
 
-// new (no Rust test): test infrastructure (RT-075 analogue) — the fake clock the tests rely on.
+// new (no Rust test): test infrastructure — the fake clock the tests rely on.
 func TestFakeClock(t *testing.T) {
 	c := NewFakeClock(time.Time{})
 	start := c.Now()

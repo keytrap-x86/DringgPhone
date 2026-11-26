@@ -1,0 +1,80 @@
+id	state	go_package	go_tests	impl	note
+RT-001	tested	internal/realtime	TestHTTPTransportFailures,TestTimeoutConstantsAndProductionTransport	internal/realtime/transport.go:52	
+RT-002	tested	internal/realtime	TestHTTPBodyCap	internal/realtime/transport.go:85	
+RT-003	tested	internal/realtime	TestHTTPErrorClasses,TestSelectionFailures	internal/realtime/transport.go:135	
+RT-004	tested	internal/realtime	TestAuthenticatedRequestsGolden,TestHTTPTransportFailures,TestSelectionMasterRequests	internal/realtime/transport.go:135	
+RT-005	tested	internal/realtime	TestAuthenticatedRequestsGolden,TestEnrolmentRequestsGolden,TestJSONWriter,TestRequestsAreJSONPosts	internal/realtime/transport.go:128	Accept: application/json only on post/post_bearer; route lookup and withdrawal send */* as in Rust (row text says every request)
+RT-006	tested	internal/realtime	TestBase64Strictness,TestEnrolmentRequestsGolden,TestEnrolmentResponseValidation	internal/realtime/session.go:382	
+RT-007	tested	internal/realtime	TestEnrolmentRequestsGolden	internal/realtime/session.go:382	
+RT-008	tested	internal/realtime	TestEnrolmentChallengeReuse	internal/realtime/session.go:382	
+RT-009	tested	internal/realtime	TestEnrolledSessionSkipsEnrolment,TestEnrolmentResponseValidation	internal/realtime/session.go:382	
+RT-010	tested	internal/realtime	TestAuthenticatedRequestsGolden,TestHostedRouteFlow,TestRouteLookupStatuses	internal/realtime/transport.go:183	
+RT-011	tested	internal/realtime	TestHostedRouteFlow,TestPausedHostedProviderRetainsOnlyTheMatchingProtectedRoute	internal/realtime/routing.go:140	
+RT-012	tested	internal/realtime	TestHostedRouteErrors,TestHostedRouteFlow,TestRouteResponseValidation	internal/realtime/routing.go:118	
+RT-013	tested	internal/realtime	TestAuthenticatedRequestsGolden,TestLinkValidation	internal/realtime/wire.go:266	
+RT-014	tested	internal/realtime	TestClaims	internal/realtime/session.go:313	
+RT-015	tested	internal/realtime	TestCanonicalHost,TestCanonicalHostFailClosedPunycodeAndBidi,TestCanonicalHostRealisticHostsUnchanged,TestDelimitersAndUtf8AreUnambiguous,TestProofCanonicalizesHostOnlyAndPreservesPasswordBytes,TestProofCanonicalizesIpv6AndIdnaTransitionalNames	internal/realtime/proof.go:26	
+RT-016	tested	internal/realtime	TestBase64Strictness,TestCorruptedStoredSession,TestSecretStoreFailures,TestSecretsAreRedacted,TestSessionCreationAndRestart,TestSessionDocumentFormat	internal/realtime/session.go:167	
+RT-017	tested	internal/realtime	TestSessionCreationAndRestart	internal/realtime/session.go:167	
+RT-018	tested	internal/realtime	TestDeviceNameAndLabels,TestSessionCreationAndRestart	internal/realtime/session.go:250	
+RT-019	tested	internal/realtime	TestDeviceNameAndLabels	internal/realtime/wire.go:247	
+RT-020	tested	internal/realtime	TestNoAccountsNothingIsSent	internal/realtime/client.go:640	
+RT-021	ported	internal/realtime		internal/realtime/client.go:640	identity set after enrolment and renewal no-op without identity exist; no test covers the absent-installation-id FAILURE
+RT-022	tested	internal/realtime	TestPublishedViewsAreFreeOfSecrets,TestSecretsAbsentFromEveryReachableTypeDeeply,TestSecretsAreRedacted,TestSnapshotsHaveNoCredentialCapabilitiesAndExpire,TestViewJSONAndEquality	internal/realtime/wire.go:383	
+RT-023	tested	internal/realtime	TestLeaseDeadlineIsRequestBasedAndCapsLegacyWireGrace,TestSnapshotsHaveNoCredentialCapabilitiesAndExpire	internal/realtime/wire.go:450	
+RT-024	tested	internal/realtime	TestObservationValidation	internal/realtime/wire.go:286	
+RT-025	tested	internal/realtime	TestObservationDecoding	internal/realtime/wire.go:183	
+RT-026	tested	internal/realtime	TestAuthenticatedRequestsGolden,TestJSONWriter	internal/realtime/client.go:640	
+RT-027	tested	internal/realtime	TestAuthenticatedRequestsGolden	internal/realtime/heartbeat.go:155	
+RT-028	tested	internal/realtime	TestAuthenticatedRequestsGolden,TestGracefulWithdrawalWaitsForOldTransportAndIsBoundedWhenUnavailable	internal/realtime/client.go:322	
+RT-029	tested	internal/realtime	TestWithdrawalIdentityIsSetOnlyAfterEnrolment	internal/realtime/client.go:640	
+RT-030	tested	internal/realtime	TestGracefulWithdrawalWaitsForOldTransportAndIsBoundedWhenUnavailable	internal/realtime/client.go:345	
+RT-031	tested	internal/realtime	TestQuitCannotBeDroppedWhenRefreshQueueIsFull,TestStopInEachState	internal/realtime/client.go:310	row text inaccurate, see report: the first latch check in a pass is after the routing call (enrolment, accounts post, route lookups still run)
+RT-032	tested	internal/realtime	TestQuitCannotBeDroppedWhenRefreshQueueIsFull,TestRequestQueueIsBoundedAndNeverBlocks	internal/realtime/client.go:115	
+RT-033	tested	internal/realtime	TestRefreshAndPeriodicReconciliation	internal/realtime/client.go:492	
+RT-034	tested	internal/realtime	TestRefreshAndPeriodicReconciliation	internal/realtime/client.go:640	refresh and 10 s branches by test; the claims-differ branch only via claimsEqual unit test
+RT-035	tested	internal/realtime	TestHostedRouteErrors,TestHostedRouteFlow	internal/realtime/client.go:753	
+RT-036	tested	internal/realtime	TestHostedRouteFlow,TestRoutingFailureKeepsSyncingWithoutGatewayAdvert	internal/realtime/client.go:640	
+RT-037	tested	internal/realtime	TestHostedRouteFlow,TestRoutingFailureKeepsSyncingWithoutGatewayAdvert	internal/realtime/client.go:640	
+RT-038	tested	internal/realtime	TestGracefulWithdrawalWaitsForOldTransportAndIsBoundedWhenUnavailable,TestRenewalSkipsWhileTheTransportIsBusy	internal/realtime/client.go:345	
+RT-039	tested	internal/realtime	TestAccountChangeDuringASelectionPass,TestAccountChangeDuringHeldSync	internal/realtime/client.go:492	
+RT-040	tested	internal/realtime	TestAccountChangeDuringHeldSync,TestNativeChangedConditions,TestPasswordEditWithReusedNativeSlotInvalidatesTheAcceptedProof	internal/realtime/client.go:238	
+RT-041	tested	internal/realtime	TestGracefulWithdrawalWaitsForOldTransportAndIsBoundedWhenUnavailable,TestPublishRejectsOlderObservations,TestResponseStartedBeforeAnAccountEditCannotReplaceInvalidatedState	internal/realtime/client.go:392	
+RT-042	tested	internal/realtime	TestNativeChangedConditions,TestQuietAfterStopSilencesLaterPublishes	internal/realtime/client.go:377	
+RT-043	tested	internal/realtime	TestMasterChangeForcesRouteDiscovery,TestSelectionErrorStaysUntilThisDeviceIsMaster,TestSuccessCadenceAndBackoffReset	internal/realtime/client.go:587	
+RT-044	tested	internal/realtime	TestBackoffSchedule,TestFailureBeforeTheSyncKeepsTheConnectedView	internal/realtime/client.go:492	
+RT-045	tested	internal/realtime	TestBackoffSchedule,TestStopInEachState	internal/realtime/client.go:492	
+RT-046	ported	internal/realtime		internal/realtime/client.go:640	maintenanceActive/renewUrgent flags are set and cleared in the code; no deterministic test of the flags
+RT-047	tested	internal/realtime	TestUnchangedReadyAccountRenewsDuringMaintenanceLongerThanTheLease	internal/realtime/heartbeat.go:174	
+RT-048	tested	internal/realtime	TestUnchangedReadyAccountRenewsDuringMaintenanceLongerThanTheLease	internal/realtime/heartbeat.go:184	
+RT-049	tested	internal/realtime	TestAppliedGatewayIdentityCannotVouchForAReassociatedGroupOrDirectMode	internal/realtime/heartbeat.go:54	
+RT-050	tested	internal/realtime	TestARegisteredDirectAliasCannotVouchForAnUnregisteredGatewayAlias,TestAppliedGatewayIdentityCannotVouchForAReassociatedGroupOrDirectMode	internal/realtime/heartbeat.go:70	
+RT-051	tested	internal/realtime	TestMaintenanceProjectionCannotBindAStaleClaimToAnEditedProfile	internal/realtime/heartbeat.go:96	
+RT-052	tested	internal/realtime	TestPasswordEditWithReusedNativeSlotInvalidatesTheAcceptedProof	internal/realtime/heartbeat.go:126	
+RT-053	tested	internal/realtime	TestARegisteredDirectAliasCannotVouchForAnUnregisteredGatewayAlias,TestAdvertisementRule,TestMissingEngineOrNetworkCannotClaimMaster	internal/realtime/session.go:338	
+RT-054	tested	internal/realtime	TestIncomingAdmission,TestMaintenanceProjectionCannotBindAStaleClaimToAnEditedProfile	internal/realtime/wire.go:470	
+RT-055	tested	internal/realtime	TestIncomingAdmission	internal/realtime/client.go:225	
+RT-056	tested	internal/realtime	TestSelectRefusals,TestSelectionIsQueuedWithoutOptimisticMasterAndSurvivesAHeldSync	internal/realtime/client.go:274	
+RT-057	tested	internal/realtime	TestSelectionFailures,TestSelectionMasterRequests,TestSelectionWhenSyncFails	internal/realtime/client.go:809	
+RT-058	tested	internal/realtime	TestSelectionIsQueuedWithoutOptimisticMasterAndSurvivesAHeldSync,TestSelectionMasterRequests	internal/realtime/wire.go:330	
+RT-059	tested	internal/realtime	TestSelectionIsQueuedWithoutOptimisticMasterAndSurvivesAHeldSync	internal/realtime/client.go:417	
+RT-060	tested	internal/realtime	TestSelectionErrorStaysUntilThisDeviceIsMaster,TestSelectionIsQueuedWithoutOptimisticMasterAndSurvivesAHeldSync	internal/realtime/client.go:587	
+RT-061	tested	internal/realtime	TestApplyPlanRules	internal/realtime/routing.go:259	
+RT-062	tested	internal/realtime	TestApplyPlanRules	internal/realtime/routing.go:259	
+RT-063	tested	internal/realtime	TestApplyPlanRules,TestEditedProviderCredentialsNeverUseAnOldGatewayRoute	internal/realtime/routing.go:259	
+RT-064	tested	internal/realtime	TestApplyPlanRules	internal/realtime/routing.go:259	
+RT-065	tested	internal/realtime	TestApplyPlanRules	internal/realtime/routing.go:259	
+RT-066	tested	internal/realtime	TestApplyPlanRules,TestFailedMarkerOrNativeHandoffNeverCommitsARouteAndRetryCanRecover	internal/realtime/routing.go:259	
+RT-067	tested	internal/realtime	TestReservations	internal/realtime/routing.go:176	
+RT-068	tested	internal/realtime	TestRouteValidator	internal/realtime/routing.go:161	
+RT-069	tested	internal/realtime	TestSecretsAreRedacted,TestSessionDocumentFormat	internal/realtime/routing.go:70	
+RT-070	ported	internal/realtime		internal/realtime/client.go:203	admission install and store subscription are exercised; no test asserts both goroutines are started
+RT-071	n/a	internal/realtime		internal/realtime/client.go:203	Go http client construction cannot fail; a nil transport is refused by startChecked
+RT-072	tested	internal/realtime	TestAuthenticatedRequestsGolden,TestStopInEachState	internal/realtime/client.go:574	
+RT-073	tested	internal/realtime	TestEnrolmentRequestsGolden	internal/realtime/session.go:382	
+RT-074	tested	internal/realtime	TestAuthenticatedRequestsGolden,TestObservationValidation	internal/realtime/client.go:640	
+RT-075	n/a	internal/realtime		internal/realtime/helpers_test.go:397	test-only helper; Go equivalent isolatedClient in helpers_test.go
+RT-076	n/a	internal/realtime		internal/realtime/client.go:392	Rust test-only wrapper; Go tests call publishCurrentAt directly
+RT-077	n/a	internal/realtime		internal/realtime/helpers_test.go:1	Rust core fakes are replaced by the Go ports in internal/core (wiring.NewRig, engine.FakeEngine, GatewayEngine)
+RT-078	tested	internal/realtime	TestUnchangedReadyAccountRenewsDuringMaintenanceLongerThanTheLease	internal/realtime/heartbeat.go:174	
+RT-079	n/a	internal/realtime		internal/realtime/heartbeat.go:1	Rust use super::* lint note; no Go equivalent

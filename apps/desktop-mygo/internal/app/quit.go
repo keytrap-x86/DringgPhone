@@ -1,6 +1,7 @@
 package app
 
 import (
+	"sync"
 	"time"
 
 	"dringgphone/desktop/internal/core/present"
@@ -101,6 +102,10 @@ const (
 	// NativeQuitNow: no call is live; the toolkit's quit is prevented and the shutdown starts (the process ends with
 	// App.Exit(code), which keeps the exit code).
 	NativeQuitNow
+	// NativeQuitRefused: the registered quit asker (SetQuitAsker) refused for now; the toolkit's quit is prevented, the main window
+	// is brought forward (its guard is there), and nothing quits until the asker calls proceed, which asks the whole question
+	// again.
+	NativeQuitRefused
 )
 
 // Prevent reports whether the toolkit's own quit must be prevented (everything but the two that let it go on).
@@ -144,9 +149,75 @@ func (c *Core) OnNativeQuit(sessionEnding bool) NativeQuit {
 		// button (ConfirmPendingQuit) answers a question raised from here.
 		c.askQuitOnce()
 	case NativeQuitNow:
+		// no call is live: the only thing that can still hold the quit is the screens' own unsaved work
+		if !c.askQuitAsker(func() { c.OnNativeQuit(false) }) {
+			return NativeQuitRefused
+		}
 		c.RequestQuit(nil)
 	}
 	return d
+}
+
+// SetQuitAsker registers the screens' "may I quit?" question for the quits that do NOT pass through the window: the OS menu and
+// Cmd+Q, a signal (OnNativeQuit) and the tray's Quit. It has the shape of the shell's Leaver.CanLeave: ask(proceed) returns true
+// when the app may quit now (proceed must NOT be called); it returns false when it may not: the screen shows its own guard
+// ("Discard the changes?") and, if the user confirms, calls proceed (UI goroutine, later, at most once), which STARTS THE
+// QUIT OVER (the live-call question is asked again, then ask again, which then answers true). If the user cancels, the screen
+// never calls proceed. A newer quit request supersedes an older proceed, which then does nothing.
+//
+// Threads: ask runs on the UI goroutine. OnNativeQuit is already called there (the toolkit's before-quit hook); the tray's click
+// arrives on its own goroutine and is posted through UIHooks.Dispatch first.
+//
+// Not asked: the OS ending the session (it cannot wait; ShutdownSession), a quit started in the window (the shell asks its
+// Leaver itself, then ConfirmPendingQuit), and a quit that needs the live-call confirmation (that question is answered in the
+// window, which asks). With no asker registered nothing changes. nil removes it.
+func (c *Core) SetQuitAsker(ask func(proceed func()) bool) {
+	c.quitAskMu.Lock()
+	c.quitAsker = ask
+	c.quitAskGen++
+	c.quitAskMu.Unlock()
+}
+
+// askQuitAsker asks the registered asker; true when the quit may go on. again re-runs the whole request when the asker later
+// calls proceed. A refusal brings the main window forward, because the guard is drawn in it.
+func (c *Core) askQuitAsker(again func()) bool {
+	c.quitAskMu.Lock()
+	ask := c.quitAsker
+	c.quitAskGen++
+	gen := c.quitAskGen
+	c.quitAskMu.Unlock()
+	if ask == nil {
+		return true
+	}
+	var once sync.Once
+	proceed := func() {
+		once.Do(func() {
+			c.quitAskMu.Lock()
+			stale := gen != c.quitAskGen
+			c.quitAskMu.Unlock()
+			if !stale && !c.quitting.Load() {
+				again()
+			}
+		})
+	}
+	if ask(proceed) {
+		return true
+	}
+	c.showMain()
+	return false
+}
+
+// quitFromOS is the tray's Quit: QuitConfirming with the asker consulted where the app would quit at once. It is called from the
+// tray's goroutine; the question itself runs on the UI goroutine.
+func (c *Core) quitFromOS() {
+	c.quitAskMu.Lock()
+	has := c.quitAsker != nil
+	c.quitAskMu.Unlock()
+	if !has {
+		c.QuitConfirming()
+		return
+	}
+	c.deliver(func() { c.quitConfirming(true) })
 }
 
 // CloseRequested is the main window's close-request hook (MainUI wires it to the toolkit's preventable close event): it
@@ -185,6 +256,7 @@ func (c *Core) askQuitOnce() {
 func (c *Core) WindowClosed() CloseAction {
 	c.SetMainForeground(false)
 	c.mainShown.Store(false)
+	c.MainWindowHidden() // no settings pane is on screen any more
 	a := DecideWindowClosed(c.os != nil, c.TrayStatus().Availability == TrayShown, c.keepRunning.Load(), c.quitting.Load())
 	if a == QuitApp {
 		if !c.sessionEnding.Load() && DecideQuit(c.store.State()).Confirm {
@@ -204,9 +276,16 @@ func (c *Core) WindowClosed() CloseAction {
 //     becomes true (with QuitLive), the window comes forward, and the screens render the confirmation and answer with
 //     ConfirmPendingQuit or CancelQuit. A SECOND quit request while it is pending confirms (the user asked twice).
 //     The pending quit is dropped when the last live call ends.
-func (c *Core) QuitConfirming() {
+func (c *Core) QuitConfirming() { c.quitConfirming(false) }
+
+// quitConfirming is QuitConfirming; asking: consult the quit asker (SetQuitAsker) before the app quits at once, or before a
+// second request confirms a pending quit.
+func (c *Core) quitConfirming(asking bool) {
 	d := DecideQuit(c.store.State())
 	if !d.Confirm {
+		if asking && !c.askQuitAsker(func() { c.quitConfirming(true) }) {
+			return
+		}
 		c.RequestQuit(nil)
 		return
 	}
@@ -216,6 +295,9 @@ func (c *Core) QuitConfirming() {
 		return
 	}
 	if c.quitPending.Swap(true) {
+		if asking && !c.askQuitAsker(func() { c.quitConfirming(true) }) {
+			return
+		}
 		c.RequestQuit(nil)
 		return
 	}

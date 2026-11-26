@@ -147,7 +147,10 @@ func (c *Core) onStoreChange(old, cur *state.AppState) { c.pub.push(&change{old,
 // onStoreEvent is the store's event subscriber (transient events): presence events go to the presence model on the queue.
 func (c *Core) onStoreEvent(e domain.Event) bool {
 	if _, ok := e.(domain.PresenceEvent); ok {
-		c.slow.Submit(func() { c.env.Presence.Apply(c.store, e) })
+		c.slow.Submit(func() {
+			c.env.Presence.Apply(c.store, e)
+			c.presenceApplied()
+		})
 	}
 	return !c.quitting.Load()
 }
@@ -172,10 +175,10 @@ func (c *Core) react(old, cur *state.AppState) {
 func (c *Core) modelReactions(old, cur *state.AppState) {
 	if cur.Engine == state.EngineRunningStatus() && c.audioArmed.CompareAndSwap(false, true) {
 		c.audioRev.Store(cur.AudioDevicesRevision)
-		c.slow.Submit(func() { c.env.Audio.EngineStarted(c.store) })
+		c.slow.Submit(func() { c.reloadingAudio(c.env, func() { c.env.Audio.EngineStarted(c.store) }) })
 	} else if c.audioArmed.Load() && cur.AudioDevicesRevision != c.audioRev.Load() {
 		c.audioRev.Store(cur.AudioDevicesRevision)
-		c.slow.Submit(func() { c.env.Audio.Reload(c.store, false) })
+		c.slow.Submit(func() { c.reloadingAudio(c.env, func() { c.env.Audio.Reload(c.store, false) }) })
 	}
 	if len(cur.Calls) > 0 || len(old.Calls) > 0 {
 		// coalesced: at most one reconcile is queued; it reads the state when it RUNS, so a pile of state changes behind a
@@ -205,7 +208,7 @@ func (c *Core) armAudio() {
 	cur := c.store.State()
 	if cur.Engine == state.EngineRunningStatus() && c.audioArmed.CompareAndSwap(false, true) {
 		c.audioRev.Store(cur.AudioDevicesRevision)
-		c.slow.Submit(func() { c.env.Audio.EngineStarted(c.store) })
+		c.slow.Submit(func() { c.reloadingAudio(c.env, func() { c.env.Audio.EngineStarted(c.store) }) })
 	}
 }
 

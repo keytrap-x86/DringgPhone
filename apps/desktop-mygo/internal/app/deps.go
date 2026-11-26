@@ -12,6 +12,7 @@ import (
 	"dringgphone/desktop/internal/platform/attention"
 	"dringgphone/desktop/internal/platform/autostart"
 	"dringgphone/desktop/internal/platform/instance"
+	"dringgphone/desktop/internal/platform/micaccess"
 	"dringgphone/desktop/internal/platform/notify"
 	"dringgphone/desktop/internal/platform/ringtone"
 	"dringgphone/desktop/internal/platform/tray"
@@ -101,6 +102,9 @@ type Integrations struct {
 	// explicit user action (never at start-up).
 	Autostart  autostart.Autostart
 	URLHandler urlhandler.Registrar
+	// Microphone probes the OS microphone privacy switches (read only, never a prompt); nil: Unknown. The core runs it on
+	// the SLOW lane (at start, when the Audio pane is shown and when the audio devices reload).
+	Microphone micaccess.Probe
 }
 
 // IntegrationContext is what an Integrations factory may need.
@@ -109,6 +113,12 @@ type IntegrationContext struct {
 	GOOS      string
 	Locations store.Locations
 	NullAudio bool
+}
+
+// SecretsHooks are the two notifications of a slow credential-store call (see Deps.SecretsHooks).
+type SecretsHooks struct {
+	OnSlow    func(elapsed time.Duration)
+	OnSlowEnd func()
 }
 
 // Timer is a stoppable one-shot timer (time.AfterFunc).
@@ -158,6 +168,10 @@ type Deps struct {
 	// store also uses it as OnUIGoroutine); onSlow is told when a system dialog may be waiting. closer ends the store
 	// (nil: nothing to close). nil factory: an in-memory store.
 	Secrets func(id platform.AppIdentity, isUI func() bool, onSlow func(time.Duration)) (platform.SecretStore, func(), error)
+	// SecretsHooks is Secrets with both slow-call hooks; when it is set it is used instead of Secrets. OnSlow is told after
+	// a few seconds that a call is still unanswered (a system dialog may be waiting), OnSlowEnd when that call returns.
+	// The core publishes the pair as Snapshot.SlowCall. Neither carries a secret.
+	SecretsHooks func(id platform.AppIdentity, isUI func() bool, h SecretsHooks) (platform.SecretStore, func(), error)
 	// DNS discovers the system DNS servers (Windows; empty elsewhere). It blocks, so the core calls it inside the engine
 	// start job, never before the window. Like Rust's EngineOptions::new it is used with and without OS integration (an
 	// autopilot run on Windows needs SRV resolution as much as the app).

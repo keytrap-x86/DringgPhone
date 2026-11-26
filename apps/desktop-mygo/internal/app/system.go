@@ -14,6 +14,7 @@ import (
 	"dringgphone/desktop/internal/platform/desktopfile"
 	"dringgphone/desktop/internal/platform/dns"
 	"dringgphone/desktop/internal/platform/instance"
+	"dringgphone/desktop/internal/platform/micaccess"
 	"dringgphone/desktop/internal/platform/netstate"
 	"dringgphone/desktop/internal/platform/notify"
 	"dringgphone/desktop/internal/platform/power"
@@ -51,8 +52,8 @@ func SystemDeps(args []string, h SystemHost) Deps {
 		Args: args, Env: os.LookupEnv, GOOS: runtime.GOOS, Release: platform.ReleaseBuild,
 		Stdout: os.Stdout, Stderr: os.Stderr, Exit: os.Exit, Started: time.Now(),
 		IsUIGoroutine: h.IsUIGoroutine, OSLanguages: h.OSLanguages, Engine: RealEngine, DNS: dns.SystemServers,
-		Secrets: func(id platform.AppIdentity, isUI func() bool, onSlow func(time.Duration)) (platform.SecretStore, func(), error) {
-			s, err := secrets.System(id, secrets.Options{OnUIGoroutine: isUI, OnSlowCall: onSlow})
+		SecretsHooks: func(id platform.AppIdentity, isUI func() bool, h SecretsHooks) (platform.SecretStore, func(), error) {
+			s, err := secrets.System(id, secrets.Options{OnUIGoroutine: isUI, OnSlowCall: h.OnSlow, OnSlowCallEnd: h.OnSlowEnd})
 			if err != nil {
 				return nil, nil, err
 			}
@@ -94,6 +95,7 @@ func systemIntegrations(ic IntegrationContext, h SystemHost) Integrations {
 		Wake:            power.SystemSource(),
 		AudioHW:         audiohw.New(0),
 		Ringtone:        &ringtone.MyGoBackend{WAV: h.RingtoneWAV},
+		Microphone:      micaccess.System(ic.GOOS),
 	}
 	if surf, err := tray.NewMyGoSurface(ic.Identity, ic.GOOS); err == nil {
 		ig.TraySurface = surf

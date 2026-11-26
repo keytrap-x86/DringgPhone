@@ -3,6 +3,7 @@ package secrets
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -223,5 +224,52 @@ func TestWarmReportsFailuresTimeoutAndCancellation(t *testing.T) {
 	err := w.Warm(ctx)
 	if err == nil || IsTimeout(err) {
 		t.Fatalf("cancel: %v", err)
+	}
+}
+
+// OnSlowCallEnd comes once per slow call, after OnSlowCall returned and when the call returns; never for a fast call.
+func TestOnSlowCallEndPairsWithTheSlowHook(t *testing.T) {
+	db := &delayBackend{Backend: NewMemoryBackend()}
+	var mu sync.Mutex
+	var seq []string
+	rec := func(s string) { mu.Lock(); seq = append(seq, s); mu.Unlock() }
+	s := NewStore(platform.DevAppIdentity(), db, Options{
+		Timeout: time.Second, SlowCallThreshold: 30 * time.Millisecond,
+		OnSlowCall: func(time.Duration) { rec("slow"); time.Sleep(5 * time.Millisecond) }, OnSlowCallEnd: func() { rec("end") },
+	})
+	defer s.Close()
+	get := func() string { mu.Lock(); defer mu.Unlock(); return strings.Join(seq, ",") }
+
+	if _, err := s.Password(acct1); err != nil { // fast
+		t.Fatal(err)
+	}
+	if get() != "" {
+		t.Fatalf("a fast call fired a hook: %s", get())
+	}
+	db.d.Store(int64(120 * time.Millisecond))
+	if _, err := s.Password(acct1); err != nil {
+		t.Fatal(err)
+	}
+	if get() != "slow,end" {
+		t.Fatalf("hooks: %q, want slow,end (the end is run by the call's own return)", get())
+	}
+}
+
+func TestOnSlowCallEndPanicIsContained(t *testing.T) {
+	db := &delayBackend{Backend: NewMemoryBackend()}
+	db.d.Store(int64(80 * time.Millisecond))
+	ended := make(chan struct{}, 1)
+	s := NewStore(platform.DevAppIdentity(), db, Options{
+		SlowCallThreshold: 10 * time.Millisecond,
+		OnSlowCall:        func(time.Duration) {}, OnSlowCallEnd: func() { ended <- struct{}{}; panic("end hook") },
+	})
+	defer s.Close()
+	if _, err := s.Password(acct1); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	default:
+		t.Fatal("end hook not called")
 	}
 }

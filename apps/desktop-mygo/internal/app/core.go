@@ -141,6 +141,18 @@ type Core struct {
 	audioArmed    atomic.Bool
 	sessionEnding atomic.Bool
 	audioRev      atomic.Uint64
+
+	// published signals (signals.go)
+	slowCall     slowCallTracker
+	settingsPane atomic.Int32
+	audioReloads atomic.Uint64
+	presenceRev  atomic.Uint64
+	nav          navMailbox
+	dialMu       sync.Mutex
+	dialSelected domain.Option[domain.UUID]
+	quitAskMu    sync.Mutex
+	quitAsker    func(proceed func()) bool
+	quitAskGen   uint64
 }
 
 // Env is what a job of the SLOW lane may touch: the store and the models that are NOT safe for concurrent use and are owned
@@ -239,10 +251,26 @@ func (b *Boot) Build() (*Core, error) {
 	// credential store
 	// The OS credential store only with OS integration: under --no-os-integration (and so --autopilot, and the tests) the
 	// passwords live in memory and die with the process.
-	if d.Secrets != nil && !o.NoOSIntegration {
-		raw, closer, err := d.Secrets(c.identity, c.isUIFunc(), func(el time.Duration) {
-			c.log.printf("the credential store is slow (%s): a system dialog may be waiting", el.Round(time.Second))
-		})
+	if (d.Secrets != nil || d.SecretsHooks != nil) && !o.NoOSIntegration {
+		hooks := SecretsHooks{
+			OnSlow: func(el time.Duration) {
+				c.log.printf("the credential store is slow (%s): a system dialog may be waiting", el.Round(time.Second))
+				c.slowCall.begin(SlowCallCredentialStore, d.Now().Add(-el))
+				c.signalUI()
+			},
+			OnSlowEnd: func() {
+				c.slowCall.end()
+				c.signalUI()
+			},
+		}
+		var raw platform.SecretStore
+		var closer func()
+		var err error
+		if d.SecretsHooks != nil {
+			raw, closer, err = d.SecretsHooks(c.identity, c.isUIFunc(), hooks)
+		} else {
+			raw, closer, err = d.Secrets(c.identity, c.isUIFunc(), hooks.OnSlow)
+		}
 		if err != nil {
 			return fail(fmt.Errorf("credential store: %w", err))
 		}
@@ -272,6 +300,7 @@ func (b *Boot) Build() (*Core, error) {
 	}
 	c.cenv = &CallEnv{Core: c, Store: c.store, DialPad: intents.NewDialPadModel(c.store), Supervised: &intents.SupervisedTransferModel{}}
 	c.keepRunning.Store(c.appPrefs.KeepRunningInTray())
+	c.settingsPane.Store(int32(c.appPrefs.SettingsPane()))
 	c.env.Network.Start()
 	c.pub = newPublisher()
 	c.store.Subscribe(c.onStoreChange)
@@ -490,6 +519,26 @@ type Snapshot struct {
 	// involves a call and after every supervised step, and publishes when it changed, so the value is at most one lane job
 	// behind State (the phase is derived from the state the job read). None without a transfer.
 	Consultation domain.Option[intents.Consultation]
+
+	// SlowCall is the credential-store call that has been unanswered for a few seconds (a system dialog may be waiting), set
+	// and cleared by the core; the Settings hint follows it. Never holds a secret or an account name.
+	SlowCall SlowCallStatus
+	// AudioReloads changes whenever the audio-device model was reloaded from outside a screen's own action (the engine
+	// started, the devices changed, a hot-plug poll found a change, AudioReload). A screen that shows the device lists re-reads
+	// them (AudioRead, which does not change it) when it moves. See signals.go.
+	AudioReloads uint64
+	// SettingsPane is the remembered settings pane and KeepRunning the keep-running-in-tray preference, as the core last
+	// knows them (the values the preferences hold, updated at once by SetSettingsPane and SetKeepRunningInTray).
+	SettingsPane present.SettingsPane
+	KeepRunning  bool
+	// PresenceRevision changes whenever a presence event was applied to the contacts' presence model (a contact's availability
+	// changed): the Contacts view re-reads PresenceSnapshot when it moves.
+	PresenceRevision uint64
+	// DialSelected is the account the Dial view says is selected (SetDialAccount; None until the view says), DialEffective the
+	// account a call would use now: the selected one when it is dialable, else the first dialable one (None with none).
+	DialSelected, DialEffective domain.Option[domain.UUID]
+	// NavSeq counts the navigation requests posted with PostNavigation; a screen takes the pending one with TakeNavigation.
+	NavSeq uint64
 }
 
 // Snapshot reads the current publication. Cheap when nothing changed; safe from any goroutine. If something changed since the
@@ -512,7 +561,10 @@ func (c *Core) publication() *Snapshot {
 		Revision: c.pub.revision.Add(1), State: st, Meta: c.store.Meta(), Unverified: c.unv.copyFor(),
 		Quitting: c.quitting.Load(), Resyncs: c.resyncs.Load(), Tray: c.TrayStatus(), OS: c.OSStatus(),
 		Ticking: present.NeedsDurationTicker(st), Now: c.store.Clock().Now(),
+		SlowCall: c.slowCall.status(), AudioReloads: c.audioReloads.Load(), SettingsPane: present.SettingsPane(c.settingsPane.Load()),
+		KeepRunning: c.keepRunning.Load(), PresenceRevision: c.presenceRev.Load(), NavSeq: c.nav.seq(),
 	}
+	s.DialSelected, s.DialEffective = c.dialAccounts(st)
 	c.consultMu.Lock()
 	s.Consultation = c.consult
 	c.consultMu.Unlock()

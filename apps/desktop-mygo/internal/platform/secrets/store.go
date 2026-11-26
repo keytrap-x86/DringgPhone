@@ -97,6 +97,11 @@ type Options struct {
 	// tell the user that a system dialog may be waiting. It must not block for long and must not retain the Store's
 	// lock (it holds none); a panic in it is contained.
 	OnSlowCall func(elapsed time.Duration)
+	// OnSlowCallEnd, when set, is invoked once for every call whose OnSlowCall ran, when that call returns (answer,
+	// timeout, cancel or shutdown), after OnSlowCall has returned: the pair lets the app show "a system dialog may be
+	// waiting" for exactly as long as it is true. It carries no argument and no secret; it must not block for long, and
+	// a panic in it is contained.
+	OnSlowCallEnd func()
 	// OnUIGoroutine, when set and returning true, makes every call fail at once (Rust refuses calls from the UI
 	// thread because they would deadlock). Go cannot identify the UI goroutine itself, so the shell injects this;
 	// MainThreadPredicate is a ready-made one for a UI loop that runs on the locked main thread.
@@ -229,6 +234,7 @@ type Store struct {
 	firstUse  time.Duration
 	slowAfter time.Duration
 	onSlow    func(time.Duration)
+	onSlowEnd func()
 	onUI      func() bool
 
 	mu      sync.Mutex
@@ -270,6 +276,7 @@ func NewStore(identity platform.AppIdentity, backend Backend, opts Options) *Sto
 		firstUse:   f,
 		slowAfter:  sl,
 		onSlow:     opts.OnSlowCall,
+		onSlowEnd:  opts.OnSlowCallEnd,
 		onUI:       opts.OnUIGoroutine,
 		touched:    map[string]struct{}{},
 		wake:       make(chan struct{}, 1),
@@ -459,20 +466,35 @@ func (s *Store) timeoutFor(url string) time.Duration {
 	return s.firstUse
 }
 
-// watchSlow arms the OnSlowCall hook for one call; the returned function disarms it.
+// watchSlow arms the OnSlowCall hook for one call; the returned function disarms it. When the hook ran, the disarm
+// waits for it to return and then runs OnSlowCallEnd, so the two never overlap and the end never comes first.
 func (s *Store) watchSlow(start time.Time) func() {
 	if s.onSlow == nil {
 		return func() {}
 	}
-	var done atomic.Bool
+	var mu sync.Mutex
+	done, fired := false, false
 	t := time.AfterFunc(s.slowAfter, func() {
-		if done.Load() {
+		mu.Lock()
+		defer mu.Unlock()
+		if done {
 			return
 		}
+		fired = true
 		defer func() { _ = recover() }()
 		s.onSlow(time.Since(start))
 	})
-	return func() { done.Store(true); t.Stop() }
+	return func() {
+		t.Stop()
+		mu.Lock()
+		done = true
+		was := fired
+		mu.Unlock()
+		if was && s.onSlowEnd != nil {
+			defer func() { _ = recover() }()
+			s.onSlowEnd()
+		}
+	}
 }
 
 // do queues one request and waits for its answer. value, when not nil, is the plaintext of a write: do owns it from

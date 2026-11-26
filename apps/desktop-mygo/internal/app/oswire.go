@@ -15,6 +15,7 @@ import (
 	"dringgphone/desktop/internal/core/state"
 	"dringgphone/desktop/internal/platform/attention"
 	"dringgphone/desktop/internal/platform/autostart"
+	"dringgphone/desktop/internal/platform/micaccess"
 	"dringgphone/desktop/internal/platform/notify"
 	"dringgphone/desktop/internal/platform/ringtone"
 	"dringgphone/desktop/internal/platform/tray"
@@ -64,6 +65,11 @@ type OSStatus struct {
 	CustomRingtone bool
 	// LastErrorKind ("autostart" or "handler") and LastError are shown under the row that failed.
 	LastErrorKind, LastError string
+	// Microphone is the OS microphone privacy switch as the last probe read it (Windows: registry, read only; elsewhere
+	// Unknown, as Rust). The Audio pane shows the notice and "Open microphone settings…" when Microphone.Denied(), opening
+	// Microphone.SettingsURI with the OS-open intent. Re-probed at start, when the Audio pane is shown and when the audio
+	// devices reload; never prompts. Unknown without OS integration.
+	Microphone micaccess.Status
 }
 
 // disabledNotifier is the stand-in when notifications are not available (Rust UnavailableNotifier).
@@ -108,6 +114,7 @@ type osState struct {
 	handlerState urlhandler.Status
 	lastErrKind  string
 	lastErr      string
+	mic          micaccess.Status
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -197,6 +204,7 @@ func (o *osState) start() {
 		o.dnsAtStart = c.deps.DNS()
 	}
 	o.refreshStatuses()
+	o.refreshMic()
 	o.started.Store(true)
 	// The initial state: the tray shows it, the ringtone and notifications compare against an empty one.
 	o.stateChanged(state.NewAppState(), c.store.State())
@@ -335,7 +343,7 @@ func (o *osState) onTrayCommand(cmd tray.Command) {
 			h()
 		}
 	case tray.CommandQuit:
-		c.QuitConfirming()
+		c.quitFromOS()
 	case tray.CommandEndCall:
 		call := cmd.Call
 		c.calls.Submit(func() { _ = c.store.HangUp(call) })
@@ -378,7 +386,7 @@ func (o *osState) armPoll() {
 
 func (o *osState) onAudioHardware() {
 	c := o.c
-	c.slow.Submit(func() { c.env.Audio.HardwareChanged(c.store) })
+	c.slow.Submit(func() { c.reloadingAudio(c.env, func() { c.env.Audio.HardwareChanged(c.store) }) })
 }
 
 // checkDNS (Windows): the engine keeps the DNS servers it was created with (core limitation); say so once when they
@@ -412,6 +420,21 @@ func (o *osState) refreshStatuses() {
 		o.worker.Refresh()
 	}
 	o.c.signalUI()
+}
+
+// refreshMic runs the microphone probe (slow lane: it reads the registry) and publishes a change.
+func (o *osState) refreshMic() {
+	var st micaccess.Status
+	if o.ig.Microphone != nil {
+		st = o.ig.Microphone()
+	}
+	o.statusMu.Lock()
+	changed := o.mic != st
+	o.mic = st
+	o.statusMu.Unlock()
+	if changed {
+		o.c.signalUI()
+	}
 }
 
 func (o *osState) setErr(kind, msg string) {
@@ -538,7 +561,7 @@ func (c *Core) OSStatus() OSStatus {
 	defer o.statusMu.Unlock()
 	ig := o.integrations()
 	s := OSStatus{Enabled: true, Autostart: o.autoState, Handler: o.handlerState, HasHandler: ig.URLHandler != nil, CustomRingtone: ig.Ringtone != nil,
-		LastErrorKind: o.lastErrKind, LastError: o.lastErr, Notifications: platform.AuthUnavailable}
+		LastErrorKind: o.lastErrKind, LastError: o.lastErr, Notifications: platform.AuthUnavailable, Microphone: o.mic}
 	if o.started.Load() && o.worker != nil {
 		s.Notifications = o.worker.Authorization()
 	}
@@ -591,7 +614,24 @@ func (c *Core) SettingsPaneShown(pane domain.Option[present.SettingsPane]) {
 	if ok && p == present.SettingsPaneGeneral {
 		c.RefreshOSStatus(nil)
 	}
+	if ok && p == present.SettingsPaneAudio {
+		c.refreshMicrophone()
+	}
 }
+
+// refreshMicrophone re-probes the microphone privacy switch on the slow lane (read only; the result is Snapshot.OS.Microphone).
+func (c *Core) refreshMicrophone() {
+	if c.os == nil || !c.os.started.Load() {
+		return
+	}
+	c.slow.Submit(func() { c.os.refreshMic() })
+}
+
+// MainWindowHidden is the main window's hide / close notification for the settings pane: it tells the core that no settings
+// pane is on screen any more (SettingsPaneShown(None): the audio-hardware poll is disarmed unless a call is live). WindowClosed
+// calls it; a screen whose window is hidden rather than closed calls it itself, and calls SettingsPaneShown with the pane again
+// when the window comes back.
+func (c *Core) MainWindowHidden() { c.SettingsPaneShown(domain.None[present.SettingsPane]()) }
 
 // RefreshOSStatus re-reads autostart, call-link registration and notification status from the system (on the queue).
 func (c *Core) RefreshOSStatus(done func(OSStatus)) {

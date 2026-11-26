@@ -1,0 +1,650 @@
+package app
+
+import (
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/core/platform"
+	"dringgphone/desktop/internal/core/present"
+	"dringgphone/desktop/internal/platform/micaccess"
+	"dringgphone/desktop/internal/platform/tray"
+)
+
+// woken counts the wake-ups of a subscription.
+func woken(c *Core) (count func() int64, off func()) {
+	var n atomic.Int64
+	off = c.Subscribe(func() { n.Add(1) })
+	return n.Load, off
+}
+
+// ---- item 1: microphone access ----
+
+type micProbe struct {
+	st    atomic.Pointer[micaccess.Status]
+	calls atomic.Int32
+	onUI  atomic.Int32
+	h     *harness
+}
+
+func (p *micProbe) set(s micaccess.Status) { p.st.Store(&s) }
+func (p *micProbe) probe() micaccess.Status {
+	p.calls.Add(1)
+	if p.h.ui.isUI() {
+		p.onUI.Add(1)
+	}
+	return *p.st.Load()
+}
+
+func (h *harness) withMic(initial micaccess.Status) *micProbe {
+	p := &micProbe{h: h}
+	p.set(initial)
+	inner := h.deps.Integrations
+	h.deps.Integrations = func(ic IntegrationContext) Integrations {
+		ig := inner(ic)
+		ig.Microphone = p.probe
+		return ig
+	}
+	return p
+}
+
+var micDenied = micaccess.Status{State: micaccess.Denied, Reason: micaccess.ReasonDevice, SettingsURI: micaccess.SettingsURIWindows}
+
+// The probe runs at start (off the UI goroutine), is published in OS.Microphone with its settings target, is read again when
+// the Audio pane is shown, and a change wakes the screens.
+func TestMicrophoneAccessIsPublishedAndReprobedOnTheAudioPane(t *testing.T) {
+	h := newHarness(t)
+	p := h.withMic(micDenied)
+	c := h.up()
+	h.waitRunning()
+	waitFor(t, "the first probe", 5*time.Second, func() bool { return c.Snapshot().OS.Microphone == micDenied })
+	if got := c.Snapshot().OS.Microphone; !got.Denied() || got.SettingsURI != "ms-settings:privacy-microphone" {
+		t.Fatalf("%+v", got)
+	}
+	// the user fixes it in Windows settings, then opens the Audio pane
+	n, off := woken(c)
+	defer off()
+	p.set(micaccess.Status{State: micaccess.Granted})
+	before := n()
+	c.SettingsPaneShown(domain.Some(present.SettingsPaneAudio))
+	waitFor(t, "the re-probe", 5*time.Second, func() bool { return c.Snapshot().OS.Microphone.State == micaccess.Granted })
+	if n() == before {
+		t.Error("the change did not wake the screens")
+	}
+	// the General pane does not probe the microphone
+	calls := p.calls.Load()
+	c.SettingsPaneShown(domain.Some(present.SettingsPaneGeneral))
+	if _, err := Wait(c, 5*time.Second, func(*Env) (struct{}, error) { return struct{}{}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if p.calls.Load() != calls {
+		t.Error("the General pane re-probed the microphone")
+	}
+	if p.onUI.Load() != 0 || c.UIViolations() != 0 {
+		t.Fatalf("the probe ran on the UI goroutine (%d)", p.onUI.Load())
+	}
+	h.quit()
+}
+
+// Without OS integration there is no probe at all: Unknown, nothing read.
+func TestMicrophoneAccessUnknownWithoutOSIntegration(t *testing.T) {
+	h := newHarness(t)
+	p := h.withMic(micDenied)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	c.SettingsPaneShown(domain.Some(present.SettingsPaneAudio))
+	if c.Snapshot().OS.Microphone != (micaccess.Status{}) || p.calls.Load() != 0 {
+		t.Fatalf("%+v, %d probes", c.Snapshot().OS.Microphone, p.calls.Load())
+	}
+	h.quit()
+}
+
+// A reload of the audio devices re-probes too (a hot-plug is when the user comes back from the system settings).
+func TestMicrophoneAccessIsReprobedWhenTheDevicesReload(t *testing.T) {
+	h := newHarness(t)
+	p := h.withMic(micDenied)
+	h.fe.SetDevices([]domain.AudioDevice{{ID: 0, Name: "Built-in", Driver: "X", InputChannels: 1, OutputChannels: 2, IsDefaultInput: true, IsDefaultOutput: true}})
+	c := h.up()
+	h.waitRunning()
+	waitFor(t, "the first reload", 5*time.Second, func() bool { return c.Snapshot().AudioReloads >= 1 })
+	p.set(micaccess.Status{State: micaccess.Granted})
+	h.fe.SetDevicesAfterRefresh([]domain.AudioDevice{{ID: 0, Name: "Built-in", Driver: "X", InputChannels: 1, OutputChannels: 2, IsDefaultInput: true, IsDefaultOutput: true},
+		{ID: 1, Name: "Headset", Driver: "X", InputChannels: 1, OutputChannels: 1}})
+	c.AudioReload(true, nil)
+	waitFor(t, "the re-probe", 5*time.Second, func() bool { return c.Snapshot().OS.Microphone.State == micaccess.Granted })
+	h.quit()
+}
+
+// ---- item 2: slow credential-store call ----
+
+func (h *harness) withSecretHooks() *struct {
+	mu    sync.Mutex
+	hooks SecretsHooks
+} {
+	r := &struct {
+		mu    sync.Mutex
+		hooks SecretsHooks
+	}{}
+	h.deps.SecretsHooks = func(_ platform.AppIdentity, _ func() bool, hk SecretsHooks) (platform.SecretStore, func(), error) {
+		r.mu.Lock()
+		r.hooks = hk
+		r.mu.Unlock()
+		return platform.NewInMemorySecretStore(), func() {}, nil
+	}
+	return r
+}
+
+// The slow-call hint is the core's: published when the store reports a slow call, cleared when it returns, with no secret or
+// account in the field or the log.
+func TestSlowCredentialCallIsPublishedAndCleared(t *testing.T) {
+	h := newHarness(t)
+	r := h.withSecretHooks()
+	c := h.up("--trace")
+	h.waitRunning()
+	r.mu.Lock()
+	hk := r.hooks
+	r.mu.Unlock()
+	if hk.OnSlow == nil || hk.OnSlowEnd == nil {
+		t.Fatal("the core gave the store no hooks")
+	}
+	if c.Snapshot().SlowCall != (SlowCallStatus{}) {
+		t.Fatal("a slow call before any")
+	}
+	n, off := woken(c)
+	defer off()
+	hk.OnSlow(4 * time.Second)
+	s := c.Snapshot().SlowCall
+	if !s.Active || s.Kind != SlowCallCredentialStore || time.Since(s.Since) < 3*time.Second || time.Since(s.Since) > 10*time.Second {
+		t.Fatalf("%+v", s)
+	}
+	waitFor(t, "the wake-up", 2*time.Second, func() bool { return n() >= 1 })
+	// a second, older-looking overlapping call keeps it active until both returned, and Since is the oldest
+	hk.OnSlow(9 * time.Second)
+	if s2 := c.Snapshot().SlowCall; !s2.Since.Before(s.Since) {
+		t.Errorf("Since %v is not the oldest (%v)", s2.Since, s.Since)
+	}
+	hk.OnSlowEnd()
+	if !c.Snapshot().SlowCall.Active {
+		t.Error("cleared while a slow call is still pending")
+	}
+	hk.OnSlowEnd()
+	if c.Snapshot().SlowCall != (SlowCallStatus{}) {
+		t.Fatalf("not cleared: %+v", c.Snapshot().SlowCall)
+	}
+	hk.OnSlowEnd() // a stray end never goes negative
+	hk.OnSlow(time.Second)
+	if !c.Snapshot().SlowCall.Active {
+		t.Error("a count gone negative")
+	}
+	hk.OnSlowEnd()
+	h.saveAccount("alice") // a real password goes through the store: it appears nowhere
+	h.quit()
+	if out := h.stderr.String(); strings.Contains(out, "pw") && strings.Contains(out, "password") {
+		t.Errorf("log: %s", out)
+	}
+}
+
+// The older factory shape still works: its single hook starts the slow call, and the call is never left hanging by it.
+func TestSlowCredentialCallWithTheOldFactoryStillLogs(t *testing.T) {
+	h := newHarness(t)
+	var slow func(time.Duration)
+	h.deps.Secrets = func(_ platform.AppIdentity, _ func() bool, onSlow func(time.Duration)) (platform.SecretStore, func(), error) {
+		slow = onSlow
+		return platform.NewInMemorySecretStore(), nil, nil
+	}
+	c := h.up("--trace")
+	h.waitRunning()
+	slow(5 * time.Second)
+	if !c.Snapshot().SlowCall.Active {
+		t.Fatal("not published")
+	}
+	if !strings.Contains(h.stderr.String(), "the credential store is slow") {
+		t.Fatalf("not logged: %s", h.stderr.String())
+	}
+	h.quit()
+}
+
+// ---- item 3: signals ----
+
+// Any reload of the audio model that changes what it shows bumps AudioReloads; an identical reload (the 3 s poll) does not.
+func TestAudioReloadsFollowTheHotplug(t *testing.T) {
+	h := newHarness(t)
+	built := domain.AudioDevice{ID: 0, Name: "Built-in", Driver: "X", InputChannels: 1, OutputChannels: 2, IsDefaultInput: true, IsDefaultOutput: true}
+	h.fe.SetDevices([]domain.AudioDevice{built})
+	c := h.up()
+	h.waitRunning()
+	waitFor(t, "the first load", 5*time.Second, func() bool { return c.Snapshot().AudioReloads >= 1 })
+	n, off := woken(c)
+	defer off()
+	rev := c.Snapshot().AudioReloads
+
+	// the poll fires and nothing changed: no bump, no wake
+	idle := n()
+	h.os.hw.mu.Lock()
+	cb := h.os.hw.cb
+	h.os.hw.mu.Unlock()
+	cb()
+	if _, err := Wait(c, 5*time.Second, func(*Env) (struct{}, error) { return struct{}{}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if c.Snapshot().AudioReloads != rev {
+		t.Fatal("an unchanged reload bumped AudioReloads")
+	}
+	_ = idle
+
+	// a headset is plugged in: the poll finds it
+	h.fe.SetDevicesAfterRefresh([]domain.AudioDevice{built, {ID: 1, Name: "Headset", Driver: "X", InputChannels: 1, OutputChannels: 1}})
+	before := n()
+	cb()
+	waitFor(t, "the bump", 5*time.Second, func() bool { return c.Snapshot().AudioReloads > rev })
+	if n() == before {
+		t.Error("the bump did not wake the screens")
+	}
+	// reading the model (AudioRead) never moves it: a screen that re-reads on a change cannot loop
+	rev = c.Snapshot().AudioReloads
+	done := make(chan AudioData, 1)
+	c.AudioRead(func(d AudioData) { done <- d })
+	if d := <-done; len(d.Devices) != 2 {
+		t.Fatalf("devices: %v", d.Devices)
+	}
+	if c.Snapshot().AudioReloads != rev {
+		t.Fatal("AudioRead moved AudioReloads")
+	}
+	h.quit()
+}
+
+// The remembered settings pane and the keep-running preference are readable from the snapshot and wake the screens when they change.
+func TestSettingsPaneAndKeepRunningAreInTheSnapshot(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	if s := c.Snapshot(); s.SettingsPane != present.SettingsPaneGeneral || !s.KeepRunning {
+		t.Fatalf("defaults: pane=%v keep=%v", s.SettingsPane, s.KeepRunning)
+	}
+	n, off := woken(c)
+	defer off()
+	c.SetSettingsPane(present.SettingsPaneAudio, nil)
+	if s := c.Snapshot(); s.SettingsPane != present.SettingsPaneAudio { // at once, before the file is written
+		t.Fatalf("pane: %v", s.SettingsPane)
+	}
+	c.SetKeepRunningInTray(false, nil)
+	if c.Snapshot().KeepRunning {
+		t.Fatal("keep-running not published at once")
+	}
+	waitFor(t, "wakes", 2*time.Second, func() bool { return n() >= 1 })
+	// what is saved is what a new run reads
+	if _, err := Wait(c, 5*time.Second, func(*Env) (struct{}, error) { return struct{}{}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if c.appPrefs.SettingsPane() != present.SettingsPaneAudio || c.appPrefs.KeepRunningInTray() {
+		t.Fatal("not saved")
+	}
+	h.quit()
+
+	h2 := newHarness(t)
+	h2.deps.Locations = h.deps.Locations
+	c2 := h2.up("--no-os-integration")
+	if s := c2.Snapshot(); s.SettingsPane != present.SettingsPaneAudio || s.KeepRunning {
+		t.Fatalf("the next run: pane=%v keep=%v", s.SettingsPane, s.KeepRunning)
+	}
+	h2.quit()
+}
+
+// A presence event wakes the screens and moves PresenceRevision (Contacts availability changes).
+func TestPresenceApplyWakesTheScreens(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	acc := h.registered("alice")
+	rev := c.Snapshot().PresenceRevision
+	n, off := woken(c)
+	defer off()
+	before := n()
+	h.pump.emit(domain.NewPresenceEvent(7, acc, domain.PresenceState(0), "sip:bob@127.0.0.1", 200, ""))
+	waitFor(t, "the revision", 5*time.Second, func() bool { return c.Snapshot().PresenceRevision > rev })
+	waitFor(t, "the wake-up", 5*time.Second, func() bool { return n() > before })
+	h.quit()
+}
+
+// The main window closing tells the settings machinery: the audio poll disarms.
+func TestMainWindowHiddenDisarmsTheAudioPoll(t *testing.T) {
+	h := newHarness(t)
+	c := h.up()
+	h.waitRunning()
+	c.AwaitTray(2 * time.Second)
+	c.SettingsPaneShown(domain.Some(present.SettingsPaneAudio))
+	if !h.os.hw.lastActive() {
+		t.Fatal("the Audio pane did not arm the poll")
+	}
+	c.MainWindowHidden()
+	if h.os.hw.lastActive() {
+		t.Fatal("MainWindowHidden did not disarm the poll")
+	}
+	// WindowClosed does the same (the tray keeps the app running)
+	c.SettingsPaneShown(domain.Some(present.SettingsPaneAudio))
+	if !h.os.hw.lastActive() {
+		t.Fatal("not armed again")
+	}
+	if a := c.WindowClosed(); a != KeepRunning {
+		t.Fatalf("%v", a)
+	}
+	if h.os.hw.lastActive() {
+		t.Fatal("WindowClosed left the poll armed")
+	}
+	h.quit()
+}
+
+// ---- item 4: navigation requests ----
+
+func TestNavigationMailbox(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	if _, ok := c.TakeNavigation(); ok {
+		t.Fatal("a request out of nothing")
+	}
+	n, off := woken(c)
+	defer off()
+	seq := c.Snapshot().NavSeq
+	// add-account is its own request, not open-settings-on-Accounts
+	add := NavigationRequest{Kind: NavAddAccount}
+	open := FromPresent((&present.Navigation{}).RequestAddAccount())
+	if add == open || open.Kind != NavOpenSettings || open.Pane != domain.Some(present.SettingsPaneAccounts) {
+		t.Fatalf("add %+v, open %+v", add, open)
+	}
+	if _, ok := add.Present(); ok {
+		t.Error("NavAddAccount has no present equivalent")
+	}
+	if back, ok := open.Present(); !ok || back != (&present.Navigation{}).RequestAddAccount() {
+		t.Errorf("round trip: %+v %v", back, ok)
+	}
+	edit := FromPresent((&present.Navigation{}).EditAccount(domain.UUIDFromUint64(9)))
+	if edit.Kind != NavEditAccount || edit.Profile != domain.UUIDFromUint64(9) {
+		t.Fatalf("%+v", edit)
+	}
+
+	// a request posted while Settings is already showing: observable by NavSeq and a wake-up, taken once, newest wins
+	c.PostNavigation(open)
+	c.PostNavigation(add)
+	if s := c.Snapshot(); s.NavSeq != seq+2 {
+		t.Fatalf("NavSeq %d, want %d", s.NavSeq, seq+2)
+	}
+	waitFor(t, "the wake-up", 2*time.Second, func() bool { return n() >= 1 })
+	r, ok := c.TakeNavigation()
+	if !ok || r != add {
+		t.Fatalf("took %+v %v, want the newest (add)", r, ok)
+	}
+	if _, again := c.TakeNavigation(); again {
+		t.Fatal("taken twice")
+	}
+	if c.Snapshot().NavSeq != seq+2 {
+		t.Fatal("taking moved NavSeq")
+	}
+	h.quit()
+}
+
+// ---- item 5: Dial account and history call-back ----
+
+func TestDialAccountIsPublished(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	if s := c.Snapshot(); s.DialSelected.IsSome() || s.DialEffective.IsSome() {
+		t.Fatalf("no account yet: %+v %+v", s.DialSelected, s.DialEffective)
+	}
+	h.registered("alice")
+	h.registered("bobby!")
+	profiles := c.Snapshot().State.DialableProfiles()
+	if len(profiles) != 2 {
+		t.Fatalf("%d dialable", len(profiles))
+	}
+	first, second := profiles[0].ID(), profiles[1].ID()
+	if s := c.Snapshot(); s.DialSelected.IsSome() || s.DialEffective != domain.Some(first) {
+		t.Fatalf("no choice: the first dialable is effective, got %+v / %+v", s.DialSelected, s.DialEffective)
+	}
+	n, off := woken(c)
+	defer off()
+	before := n()
+	c.SetDialAccount(domain.Some(second))
+	waitFor(t, "the wake-up", 2*time.Second, func() bool { return n() > before })
+	if s := c.Snapshot(); s.DialSelected != domain.Some(second) || s.DialEffective != domain.Some(second) {
+		t.Fatalf("%+v / %+v", s.DialSelected, s.DialEffective)
+	}
+	// a selected account that is not dialable (not registered / unknown): the first dialable is effective
+	c.SetDialAccount(domain.Some(domain.UUIDFromUint64(0xdead)))
+	if s := c.Snapshot(); s.DialEffective != domain.Some(first) {
+		t.Fatalf("%+v", s.DialEffective)
+	}
+	// setting the same value again does not wake
+	time.Sleep(100 * time.Millisecond) // let the wake-ups of the changes above settle
+	before = n()
+	c.SetDialAccount(domain.Some(domain.UUIDFromUint64(0xdead)))
+	time.Sleep(50 * time.Millisecond)
+	if n() != before {
+		t.Error("an unchanged selection woke the screens")
+	}
+	h.quit()
+}
+
+// HistoryCallBack is the Rust rule (history_model.rs account_for_call_back): the entry's own account when it is usable; an
+// own account that is not registered is an error (never another account); an entry with no account, or one that was deleted,
+// uses the first dialable account (NOT the Dial view's selection: see the report).
+func TestHistoryCallBackAccountRule(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	h.registered("alice")
+	h.registered("bobby!")
+	h.saveAccount("caroline")
+	var alice, bobby, carol domain.UUID
+	for _, p := range c.Snapshot().State.Profiles {
+		switch p.Settings.Username {
+		case "alice":
+			alice = p.ID()
+		case "bobby!":
+			bobby = p.ID()
+		case "caroline":
+			carol = p.ID()
+		}
+	}
+	dialable := c.Snapshot().State.DialableProfiles()
+	first := dialable[0].ID()
+	other := bobby
+	if first == bobby {
+		other = alice
+	}
+	c.SetDialAccount(domain.Some(other)) // the Dial selection must not decide a call-back
+	engineOf := func(id domain.UUID) domain.AccountID {
+		for _, p := range c.Snapshot().State.Profiles {
+			if p.ID() == id {
+				a, _ := p.EngineID.Get()
+				return a
+			}
+		}
+		return 0
+	}
+	callBack := func(acct domain.Option[domain.UUID]) (domain.Option[domain.CallID], HistoryData) {
+		type res struct {
+			id domain.Option[domain.CallID]
+			d  HistoryData
+		}
+		ch := make(chan res, 1)
+		c.HistoryCallBack(domain.HistoryEntry{ID: 1, RemoteURI: "sip:bob@127.0.0.1", AccountUUID: acct}, func(id domain.Option[domain.CallID], d HistoryData) { ch <- res{id, d} })
+		r := <-ch
+		return r.id, r.d
+	}
+	wantCall := func(a domain.AccountID) string { return "makeCall:" + strconv.Itoa(int(a)) + ":" }
+	hangAll := func() {
+		for id := range c.Snapshot().State.Calls {
+			ch := make(chan error, 1)
+			c.HangUp(id, func(err error) { ch <- err })
+			<-ch
+		}
+	}
+	lastMakeCall := func() string {
+		calls := h.fe.Calls()
+		for i := len(calls) - 1; i >= 0; i-- {
+			if strings.HasPrefix(calls[i], "makeCall") {
+				return calls[i]
+			}
+		}
+		return ""
+	}
+	// 1. the entry's own usable account
+	if id, d := callBack(domain.Some(other)); !id.IsSome() || d.Error.IsSome() {
+		t.Fatalf("own account: %v %v", id, d.Error)
+	}
+	if got := lastMakeCall(); !strings.HasPrefix(got, wantCall(engineOf(other))) {
+		t.Errorf("own account call went elsewhere: %q (want %q)", got, wantCall(engineOf(other)))
+	}
+	hangAll()
+	// 2. the own account exists but is not registered: an error, no call, no other account
+	calls := len(h.fe.Calls())
+	if id, d := callBack(domain.Some(carol)); id.IsSome() || !d.Error.IsSome() {
+		t.Fatalf("an unregistered own account must fail: %v %v", id, d.Error)
+	}
+	if len(h.fe.Calls()) != calls {
+		t.Error("a call was placed on another account")
+	}
+	// 3. a deleted account (unknown id) and 4. no account: the first dialable one
+	for name, acct := range map[string]domain.Option[domain.UUID]{"deleted": domain.Some(domain.UUIDFromUint64(0xbeef)), "none": domain.None[domain.UUID]()} {
+		if id, d := callBack(acct); !id.IsSome() || d.Error.IsSome() {
+			t.Fatalf("%s: %v %v", name, id, d.Error)
+		}
+		if got := lastMakeCall(); !strings.HasPrefix(got, wantCall(engineOf(first))) {
+			t.Errorf("%s: fallback was not the first dialable account: %q", name, got)
+		}
+		hangAll()
+	}
+	h.quit()
+}
+
+// ---- item 7: quit asker ----
+
+type asker struct {
+	mu       sync.Mutex
+	answers  []bool // consumed in order; the last one repeats
+	calls    int
+	onUI     int
+	proceeds []func()
+	h        *harness
+}
+
+func (a *asker) ask(proceed func()) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	if a.h.ui.isUI() {
+		a.onUI++
+	}
+	a.proceeds = append(a.proceeds, proceed)
+	i := a.calls - 1
+	if i >= len(a.answers) {
+		i = len(a.answers) - 1
+	}
+	return a.answers[i]
+}
+func (a *asker) count() int { a.mu.Lock(); defer a.mu.Unlock(); return a.calls }
+func (a *asker) last() func() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.proceeds[len(a.proceeds)-1]
+}
+
+// An OS quit (menu, Cmd+Q, signal) with a registered asker that refuses: nothing quits, the toolkit's quit is prevented, the
+// window comes forward; when the user resolves the guard (proceed) the quit starts over and goes through.
+func TestNativeQuitAsksTheScreens(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	a := &asker{answers: []bool{false, true}, h: h}
+	c.SetQuitAsker(a.ask)
+	shows := func() int { h.ui.mu.Lock(); defer h.ui.mu.Unlock(); return h.ui.showMain }
+	s0 := shows()
+
+	var n NativeQuit
+	h.ui.run(func() { n = c.OnNativeQuit(false) }) // the toolkit's hook runs on the UI goroutine
+	if n != NativeQuitRefused || !n.Prevent() {
+		t.Fatalf("%v", n)
+	}
+	if c.Quitting() {
+		t.Fatal("quit although refused")
+	}
+	waitFor(t, "the window to come forward", 2*time.Second, func() bool { return shows() > s0 })
+	if a.count() != 1 || a.onUI != 1 {
+		t.Fatalf("asked %d times, %d on the UI goroutine", a.count(), a.onUI)
+	}
+	// the user confirms the guard: proceed starts the quit over, the asker says yes now
+	h.ui.run(func() { a.last()() })
+	select {
+	case <-c.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("proceed did not quit")
+	}
+	if a.count() != 2 {
+		t.Errorf("asked %d times, want 2", a.count())
+	}
+}
+
+// proceed is at most once and a newer request supersedes it; a cancelled guard (never proceeds) leaves the app running.
+func TestQuitAskerProceedIsOnceAndSuperseded(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	a := &asker{answers: []bool{false, false, true}, h: h}
+	c.SetQuitAsker(a.ask)
+	h.ui.run(func() { c.OnNativeQuit(false) })
+	first := a.last()
+	h.ui.run(func() { c.OnNativeQuit(false) }) // a second request: the first guard's proceed is stale
+	h.ui.run(first)
+	if a.count() != 2 || c.Quitting() {
+		t.Fatalf("a stale proceed acted: asked %d, quitting %v", a.count(), c.Quitting())
+	}
+	second := a.last()
+	h.ui.run(func() { second(); second() })
+	waitFor(t, "the quit", 10*time.Second, func() bool { return c.Quitting() })
+	if a.count() != 3 {
+		t.Errorf("proceed twice asked %d times, want 3", a.count())
+	}
+	<-c.Done()
+}
+
+// With no asker, and for the session end, nothing changes: the OS ending the session never asks.
+func TestQuitAskerIsNotAskedForTheSessionEnd(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	a := &asker{answers: []bool{false}, h: h}
+	c.SetQuitAsker(a.ask)
+	var n NativeQuit
+	h.ui.run(func() { n = c.OnNativeQuit(true) })
+	if n != NativeQuitSession || a.count() != 0 {
+		t.Fatalf("%v, asked %d", n, a.count())
+	}
+}
+
+// The tray's Quit asks too (its own goroutine: the question still runs on the UI goroutine); with no asker it quits as before.
+func TestTrayQuitAsksTheScreens(t *testing.T) {
+	h := newHarness(t)
+	c := h.up()
+	h.waitRunning()
+	c.AwaitTray(2 * time.Second)
+	waitFor(t, "tray menu", 2*time.Second, func() bool { cr, _, _, _, _ := h.os.tray.Counts(); return cr == 1 })
+	a := &asker{answers: []bool{false, true}, h: h}
+	c.SetQuitAsker(a.ask)
+	h.os.tray.Select(tray.IDQuit)
+	waitFor(t, "the question", 5*time.Second, func() bool { return a.count() == 1 })
+	if c.Quitting() || a.onUI != 1 {
+		t.Fatalf("quitting=%v onUI=%d", c.Quitting(), a.onUI)
+	}
+	h.ui.run(func() { a.last()() })
+	select {
+	case <-c.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("proceed did not quit")
+	}
+}

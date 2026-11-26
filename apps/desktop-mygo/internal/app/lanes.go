@@ -553,7 +553,7 @@ func (c *Core) AudioSelectOutput(key domain.Option[present.AudioDeviceKey], done
 
 // AudioReload re-reads the devices (refreshCore: ask the core to enumerate again).
 func (c *Core) AudioReload(refreshCore bool, done func(AudioData)) {
-	c.audioOp(func(e *Env) { e.Audio.Reload(e.Store, refreshCore) }, done)
+	c.audioOp(func(e *Env) { c.reloadingAudio(e, func() { e.Audio.Reload(e.Store, refreshCore) }) }, done)
 }
 
 // ---- contacts (SLOW lane) ----
@@ -731,6 +731,7 @@ func (c *Core) RealtimeRefresh() {
 // next window close follows the switch); the file is written on the slow lane, done is called afterwards.
 func (c *Core) SetKeepRunningInTray(on bool, done func()) {
 	c.keepRunning.Store(on)
+	c.signalUI() // Snapshot.KeepRunning
 	Run(c, func(e *Env) (struct{}, error) { e.Prefs.SetKeepRunningInTray(on); return struct{}{}, nil },
 		func(struct{}, error) {
 			if done != nil {
@@ -750,6 +751,9 @@ func (c *Core) SetAppearance(m present.AppearanceMode, done func()) {
 
 // SetSettingsPane saves the last selected settings pane.
 func (c *Core) SetSettingsPane(p present.SettingsPane, done func()) {
+	if c.settingsPane.Swap(int32(p)) != int32(p) {
+		c.signalUI() // Snapshot.SettingsPane
+	}
 	Run(c, func(e *Env) (struct{}, error) { e.Prefs.SetSettingsPane(p); return struct{}{}, nil }, func(struct{}, error) {
 		if done != nil {
 			done()

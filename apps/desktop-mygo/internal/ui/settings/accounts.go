@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -10,6 +12,7 @@ import (
 	"dringgphone/desktop/internal/core/state"
 	"dringgphone/desktop/internal/core/store"
 	"dringgphone/desktop/internal/kit"
+	"dringgphone/desktop/internal/realtime"
 	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/tokens"
 	uistr "dringgphone/desktop/internal/ui"
@@ -28,6 +31,13 @@ type accounts struct {
 	delBusy bool
 	// guardOpen is the "discard your changes?" question of a form with unsaved changes.
 	guardOpen bool
+	// pending is the request (add or edit another account) that arrived while a form with changes was open or being saved: it waits
+	// for the answer of the guard (or the end of the save) and runs only if the form is discarded.
+	pending func(shell.Frame)
+	// opener is the control that opened the form; refocus is where the focus goes once the form is closed (consumed by the list).
+	opener, refocus opener
+	// removed is the notice that the account of the form was removed while it was open (dismissed by the user).
+	removed string
 
 	// err is the failure of a list action (enable, try again, delete), until dismissed.
 	err domain.Option[domain.PresentableError]
@@ -35,6 +45,20 @@ type accounts struct {
 	toggles  map[domain.UUID]*enableSwitch
 	retrying map[domain.UUID]bool
 }
+
+// opener names the control that opened an account form.
+type opener struct {
+	kind    openerKind
+	profile domain.UUID
+}
+
+type openerKind uint8
+
+const (
+	openedByNone openerKind = iota
+	openedByAdd
+	openedByEdit
+)
 
 // enableSwitch is the enable switch of one account.
 type enableSwitch struct {
@@ -54,12 +78,22 @@ func (a *accounts) toggle(id domain.UUID) *enableSwitch {
 	return t
 }
 
-// presentable turns an error of the core into what is shown; it never contains typed text.
-func presentable(loc i18n.Localizer, action i18n.Msg, err error) domain.PresentableError {
-	if p, ok := intents.Presentable(err); ok {
-		return domain.NewPresentableError(present.Sanitize(p.Title, 120), present.Sanitize(p.Detail, 300))
+// presentable turns an error of the core into what is shown; it never contains typed text: every occurrence of a secret the caller
+// passes (the password of the save that failed) is replaced by the redaction mark BEFORE the text is cut to its display length (a cut
+// could leave a part of the secret that no longer matches). The empty secret is skipped (replacing "" would corrupt the text).
+func presentable(loc i18n.Localizer, action i18n.Msg, err error, secrets ...domain.Secret) domain.PresentableError {
+	hide := func(s string) string {
+		for _, sec := range secrets {
+			if t := sec.Reveal(); t != "" {
+				s = strings.ReplaceAll(s, t, domain.RedactedText)
+			}
+		}
+		return s
 	}
-	return domain.NewPresentableError(domain.FailedTitle(loc, action), present.Sanitize(err.Error(), 300))
+	if p, ok := intents.Presentable(err); ok {
+		return domain.NewPresentableError(present.Sanitize(hide(p.Title), 120), present.Sanitize(hide(p.Detail), 300))
+	}
+	return domain.NewPresentableError(domain.FailedTitle(loc, action), present.Sanitize(hide(err.Error()), 300))
 }
 
 // observeAccounts follows the profiles: a form of an account that is gone closes, the TLS availability the form shows follows the
@@ -81,7 +115,12 @@ func (d *Dest) observeAccounts(f shell.Frame) {
 	}
 	if fm := d.acc.form; fm != nil {
 		if id, ok := fm.base.EditingID.Get(); ok && !profiles[id] && !fm.saving {
+			// the account is gone (deleted elsewhere): the form cannot be saved any more. It closes, and says why: a form that
+			// vanishes without a word loses what the user typed without an explanation.
+			d.acc.removed = present.Sanitize(fm.title, 120)
 			d.dropForm()
+			d.acc.refocus = opener{}
+			d.runPending(f)
 		} else {
 			fm.syncTLS(f, d.svc.Loc())
 		}
@@ -95,16 +134,53 @@ func (d *Dest) observeAccounts(f shell.Frame) {
 
 func (d *Dest) openNew(f shell.Frame) {
 	fm := newForm(present.NewAccountForm(tlsOf(f, d.svc.Loc())), d.ids.NewUUID(), d.nextGen())
-	d.showForm(fm)
+	d.showForm(fm, opener{kind: openedByAdd})
 }
 
 func (d *Dest) openEdit(f shell.Frame, profile domain.UUID) {
 	for _, p := range f.Snap.State.Profiles {
 		if p.ID() == profile {
 			avail, why := tlsOf(f, d.svc.Loc())
-			d.showForm(newForm(present.EditingAccountForm(p.Settings, avail, why), domain.UUID{}, d.nextGen()))
+			fm := newForm(present.EditingAccountForm(p.Settings, avail, why), domain.UUID{}, d.nextGen())
+			fm.title = p.Settings.Title()
+			d.showForm(fm, opener{kind: openedByEdit, profile: profile})
 			return
 		}
+	}
+}
+
+// requestForm is a request to open the form of an account or an empty one that comes from outside the list (the status popover, the
+// Dial empty state). The form already open for the same thing stays as it is; a form with changes is never dropped without asking:
+// the discard question comes first and the request waits for its answer (or for the end of a save in flight).
+func (d *Dest) requestForm(f shell.Frame, r opener) {
+	open := func(f shell.Frame) {
+		if r.kind == openedByAdd {
+			d.openNew(f)
+		} else {
+			d.openEdit(f, r.profile)
+		}
+	}
+	fm := d.acc.form
+	switch {
+	case fm == nil:
+		open(f)
+	case r.kind == openedByAdd && fm.base.EditingID.IsNone(), r.kind == openedByEdit && fm.base.EditingID == domain.Some(r.profile):
+		// that form is open already
+	case fm.saving:
+		d.acc.pending = open
+	case fm.dirty():
+		d.acc.pending, d.acc.guardOpen = open, true
+	default:
+		d.dropForm()
+		open(f)
+	}
+}
+
+// runPending runs the request that waited for the form to go.
+func (d *Dest) runPending(f shell.Frame) {
+	if p := d.acc.pending; p != nil {
+		d.acc.pending = nil
+		p(f)
 	}
 }
 
@@ -113,20 +189,31 @@ func (d *Dest) nextGen() int {
 	return d.formSeq
 }
 
-func (d *Dest) showForm(fm *accountForm) {
+func (d *Dest) showForm(fm *accountForm, by opener) {
 	d.dropForm()
 	d.acc.delOpen, d.acc.guardOpen = false, false
-	d.acc.form = fm
+	d.acc.form, d.acc.opener, d.acc.refocus = fm, by, opener{}
+	d.acc.removed = ""
 	d.paneSet = true
 	d.inPane = true
 }
 
-// dropForm closes the form at once and empties the password buffer.
+// dropForm closes the form at once and drops the password buffer (see clearPassword for what that guarantees); the focus goes back
+// to the control that opened it.
 func (d *Dest) dropForm() {
 	if fm := d.acc.form; fm != nil {
 		*fm.pw = ""
+		d.acc.refocus = d.acc.opener
 	}
 	d.acc.form, d.acc.guardOpen = nil, false
+}
+
+// leaveForm is what happens to a form that stays while its pane is not shown (another pane, Settings left): the password is dropped
+// and must be typed again, the rest is kept.
+func (d *Dest) leaveForm() {
+	if fm := d.acc.form; fm != nil && !fm.saving {
+		fm.clearPassword()
+	}
 }
 
 // closeForm closes the form; with guard, a form with unsaved changes asks first.
@@ -154,9 +241,21 @@ func (d *Dest) accountsPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 	}
 	facts := vm.Facts{State: f.Snap.State, Realtime: f.Snap.Realtime, Meta: f.Snap.Meta}
 	list := vm.Accounts(loc, facts)
+	// where the focus goes now that the form is closed: the Edit button of its account, else Add account (once)
+	rf := d.acc.refocus
+	d.acc.refocus = opener{}
+	found := false
+	for _, a := range list {
+		found = found || (rf.kind == openedByEdit && rf.profile == a.Profile)
+	}
+	focusAdd := rf.kind == openedByAdd || (rf.kind == openedByEdit && !found)
 	d.scroll(c, f, "accounts-scroll", func(inner float32) {
 		d.header(c, env, loc, f, present.SettingsPaneAccounts.Title(loc))
 		d.storageNotices(c, env, loc, f)
+		if d.acc.removed != "" {
+			kit.ErrorNotice(c, kit.NoticeProps{Key: "removed", Severity: kit.NoticeWarning, Message: tr(loc, kRemoved, i18n.A("name", d.acc.removed)),
+				OnDismiss: func() { d.acc.removed = "" }, DismissLabel: loc.T(i18n.Dismiss)})
+		}
 		if e, ok := d.acc.err.Get(); ok {
 			kit.ErrorNotice(c, kit.NoticeProps{Key: "accounts-error", Severity: kit.NoticeError, Title: e.Title, Message: e.Detail,
 				OnDismiss: func() { d.acc.err = domain.None[domain.PresentableError]() }, DismissLabel: loc.T(i18n.Dismiss)})
@@ -165,16 +264,24 @@ func (d *Dest) accountsPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 			kit.EmptyState(c, kit.EmptyStateProps{Key: "accounts-empty", Icon: kit.IconUserRoundX, Title: uistr.T(loc, uistr.ChipNoAccount),
 				Body: loc.T(i18n.AddSipAccountHint),
 				Action: func() {
-					if kit.Button(c, kit.ButtonProps{Key: "add", Label: loc.T(i18n.AddAccountEllipsis), Icon: kit.IconPlus}).Clicked() {
+					add := kit.Button(c, kit.ButtonProps{Key: "add", Label: loc.T(i18n.AddAccountEllipsis), Icon: kit.IconPlus})
+					if focusAdd {
+						add.Focus()
+					}
+					if add.Clicked() {
 						d.openNew(f)
 					}
 				}})
 		}
 		for _, a := range list {
-			d.accountCard(c, env, loc, f, a)
+			d.accountCard(c, env, loc, f, a, rf.kind == openedByEdit && rf.profile == a.Profile)
 		}
 		if len(list) > 0 {
-			if kit.Button(c, kit.ButtonProps{Key: "add", Label: loc.T(i18n.AddAccountEllipsis), Icon: kit.IconPlus}).AlignSelf(ui.Start).Clicked() {
+			add := kit.Button(c, kit.ButtonProps{Key: "add", Label: loc.T(i18n.AddAccountEllipsis), Icon: kit.IconPlus}).AlignSelf(ui.Start)
+			if focusAdd {
+				add.Focus()
+			}
+			if add.Clicked() {
 				d.openNew(f)
 			}
 		}
@@ -206,7 +313,7 @@ func (d *Dest) storageNotices(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 
 // accountCard is one account: its title and address, the registration pill with its notice, where the calls ring, the enable
 // switch, Edit and Delete.
-func (d *Dest) accountCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, a vm.Account) {
+func (d *Dest) accountCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, a vm.Account, focusEdit bool) {
 	var profile state.AccountProfile
 	for _, p := range f.Snap.State.Profiles {
 		if p.ID() == a.Profile {
@@ -231,6 +338,8 @@ func (d *Dest) accountCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 			if n, ok := a.Notice.Get(); ok {
 				d.registrationNotice(c, env, loc, a, n)
 			}
+			// where the calls ring, always: the master device, "this device", none, or unknown while the link is down (as the Rust list)
+			help(c, env, masterCaption(loc, f.Snap.Realtime, a.Profile))
 			if r := a.Ring; r != nil {
 				text := r.Text
 				if r.Pending {
@@ -241,7 +350,7 @@ func (d *Dest) accountCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 					failure(c, env, r.Error)
 				}
 			}
-			d.accountActions(c, env, loc, f, a, profile)
+			d.accountActions(c, env, loc, f, a, profile, focusEdit)
 		})
 	})
 }
@@ -280,14 +389,14 @@ func (d *Dest) retry(loc i18n.Localizer, id domain.UUID) {
 	})
 }
 
-func (d *Dest) accountActions(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, a vm.Account, p state.AccountProfile) {
+func (d *Dest) accountActions(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, a vm.Account, p state.AccountProfile, focusEdit bool) {
 	ui.Row(c.Key("actions")).AlignItems(ui.Center).Wrap().Gap(vm.GapSmall).Children(func() {
 		sw := d.acc.toggle(a.Profile)
 		on := sw.fl.value(p.Settings.Enabled)
 		sw.on = on
 		ui.Row(c.Key("enable")).AlignItems(ui.Center).Gap(vm.GapSmall).Grow(1).Children(func() {
 			kit.Text(c, tr(loc, kEnabled), tokens.Body)
-			if kit.Toggle(c, kit.ToggleProps{Key: "t", On: &sw.on, AccessLabel: tr(loc, kEnabled) + ": " + a.Title}).Changed() {
+			if kit.Toggle(c, kit.ToggleProps{Key: "t", On: &sw.on, AccessLabel: tr(loc, kEnableNamed, i18n.A("title", a.Title))}).Changed() {
 				sw.fl.set(sw.on)
 				d.core.SetAccountEnabled(sw.on, a.Profile, func(err error) {
 					sw.fl.done()
@@ -297,12 +406,16 @@ func (d *Dest) accountActions(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 				})
 			}
 		})
-		if kit.Button(c, kit.ButtonProps{Key: "edit", Label: loc.T(i18n.EditEllipsis), AccessLabel: loc.Tr(i18n.EditNamed, i18n.A("name", a.Title)),
-			Variant: kit.VariantOutline, Size: kit.SizeSm, Icon: kit.IconPencil}).Clicked() {
+		edit := kit.Button(c, kit.ButtonProps{Key: "edit", Label: loc.T(i18n.EditEllipsis), AccessLabel: loc.Tr(i18n.EditNamed, i18n.A("name", a.Title)),
+			Variant: kit.VariantOutline, Size: kit.SizeSm, Icon: kit.IconPencil})
+		if focusEdit {
+			edit.Focus()
+		}
+		if edit.Clicked() {
 			d.openEdit(f, a.Profile)
 		}
 		if kit.Button(c, kit.ButtonProps{Key: "delete", Label: loc.T(i18n.DeleteEllipsis), AccessLabel: loc.Tr(i18n.DeleteNamed, i18n.A("name", a.Title)),
-			Variant: kit.VariantOutline, Size: kit.SizeSm, Icon: kit.IconTrash2}).Clicked() {
+			Variant: kit.VariantDestructive, Size: kit.SizeSm, Icon: kit.IconTrash2}).Clicked() {
 			d.acc.del, d.acc.delOpen = a.Profile, true
 		}
 	})
@@ -313,7 +426,7 @@ func (d *Dest) accountActions(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 // dialogs builds the confirmations after the content they cover (a Dialog that is not open is built once to notice its closing).
 func (d *Dest) dialogs(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
 	d.deleteDialog(c, loc, f)
-	d.guardDialog(c, loc)
+	d.guardDialog(c, loc, f)
 }
 
 func (d *Dest) deleteDialog(c *ui.Context, loc i18n.Localizer, f shell.Frame) {
@@ -331,12 +444,12 @@ func (d *Dest) deleteDialog(c *ui.Context, loc i18n.Localizer, f shell.Frame) {
 		Open: &d.acc.delOpen, Key: "delete", Variant: kit.DialogSmall, Title: loc.Tr(i18n.DeleteNamedQuestion, i18n.A("name", name)),
 		Description: loc.Tr(i18n.DeleteAccountConfirm, i18n.A("name", name)),
 		Body: func() {
-			ui.Column(c.Key("delete-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+			ui.Column(c.Key("delete-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Margin(vm.GapSmall, 0, 0, 0).Children(func() {
 				if kit.Button(c, kit.ButtonProps{Key: "delete-cancel", Label: loc.T(i18n.Cancel), Variant: kit.VariantOutline, StrongFocus: true, Disabled: d.acc.delBusy}).AutoFocus().Clicked() {
 					d.acc.delOpen = false
 				}
 				if kit.Button(c, kit.ButtonProps{Key: "delete-confirm", Label: loc.T(i18n.Delete), AccessLabel: loc.Tr(i18n.DeleteNamed, i18n.A("name", name)),
-					Variant: kit.VariantDanger, Busy: d.acc.delBusy, Disabled: d.acc.delBusy}).Clicked() {
+					Variant: kit.VariantDestructive, Busy: d.acc.delBusy, Disabled: d.acc.delBusy}).Clicked() {
 					d.confirmDelete(loc)
 				}
 			})
@@ -366,7 +479,7 @@ func (d *Dest) confirmDelete(loc i18n.Localizer) {
 	})
 }
 
-func (d *Dest) guardDialog(c *ui.Context, loc i18n.Localizer) {
+func (d *Dest) guardDialog(c *ui.Context, loc i18n.Localizer, f shell.Frame) {
 	if !d.acc.guardOpen {
 		_ = kit.Dialog(c, kit.DialogProps{Open: &d.acc.guardOpen, Key: "guard"})
 		return
@@ -374,17 +487,53 @@ func (d *Dest) guardDialog(c *ui.Context, loc i18n.Localizer) {
 	r := kit.Dialog(c, kit.DialogProps{
 		Open: &d.acc.guardOpen, Key: "guard", Variant: kit.DialogSmall, Title: tr(loc, kDiscardTitle), Description: tr(loc, kDiscardBody),
 		Body: func() {
-			ui.Column(c.Key("guard-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+			ui.Column(c.Key("guard-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Margin(vm.GapSmall, 0, 0, 0).Children(func() {
 				if kit.Button(c, kit.ButtonProps{Key: "guard-keep", Label: tr(loc, kDiscardKeep), Variant: kit.VariantOutline, StrongFocus: true}).AutoFocus().Clicked() {
-					d.acc.guardOpen = false
+					d.acc.guardOpen, d.acc.pending = false, nil
 				}
-				if kit.Button(c, kit.ButtonProps{Key: "guard-discard", Label: tr(loc, kDiscardConfirm), Variant: kit.VariantDanger}).Clicked() {
+				if kit.Button(c, kit.ButtonProps{Key: "guard-discard", Label: tr(loc, kDiscardConfirm), Variant: kit.VariantDestructive}).Clicked() {
 					d.dropForm()
+					d.runPending(f)
 				}
 			})
 		},
 	})
 	if r.Closed != kit.CloseNone {
-		d.acc.guardOpen = false
+		d.acc.guardOpen, d.acc.pending = false, nil
 	}
+}
+
+// masterCaption is "Master device: {name}": the device that receives the calls of the account, as the Rust list says it. Unknown
+// while the realtime link is down; "No device available" when it is up and no device is chosen; "{name} (this device)" for this one.
+func masterCaption(loc i18n.Localizer, rt realtime.View, profile domain.UUID) string {
+	name := loc.T(i18n.Unknown)
+	if rt.Connected {
+		name = loc.T(i18n.MasterNone)
+		if m, ok := masterOf(rt, profile); ok {
+			name = present.SanitizeDeviceName(m.Name)
+			if own, has := rt.InstallationID.Get(); has && own == m.InstallationID {
+				name = loc.Tr(i18n.MasterThisDevice, i18n.A("name", name))
+			}
+		}
+	}
+	return loc.Tr(i18n.MasterDevice, i18n.A("name", name))
+}
+
+// masterOf is the master of the hosted account linked to the local account, when the observation names one.
+func masterOf(rt realtime.View, profile domain.UUID) (realtime.Master, bool) {
+	o, ok := rt.Observation.Get()
+	if !ok {
+		return realtime.Master{}, false
+	}
+	for _, l := range rt.Links {
+		if l.ClientAccountID != profile.String() {
+			continue
+		}
+		for _, a := range o.Accounts {
+			if a.AccountID == l.ID {
+				return a.Master.Get()
+			}
+		}
+	}
+	return realtime.Master{}, false
 }

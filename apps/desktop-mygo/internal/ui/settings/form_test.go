@@ -59,10 +59,17 @@ func TestEditKeepsTheSavedPasswordWhenTheFieldIsEmpty(t *testing.T) {
 			}
 			h.Lanes()
 			h.Settle()
-			for _, p := range h.Fake.Rig.Engine.Passwords() {
-				if sec, ok := p.Get(); ok && sec.Reveal() != "saved-secret" {
-					t.Fatalf("the engine got %q", "<other>")
-				}
+			// the saved password is still the one in the credential store, and what the engine was given for the edited account
+			// (when the edit re-adds it) is that password: a tail that only looped over an empty list proved nothing
+			if !h.Fake.Rig.Secrets.Contains(id) {
+				t.Fatal("the saved password is gone from the credential store")
+			}
+			pws := h.Fake.Rig.Engine.Passwords()
+			if len(pws) == 0 {
+				t.Fatal("the engine was never given the account again: the check below would be vacuous")
+			}
+			if last, ok := pws[len(pws)-1].Get(); !ok || last.Reveal() != "saved-secret" {
+				t.Fatalf("the engine was given another password than the saved one (present: %v)", ok)
 			}
 		})
 	}

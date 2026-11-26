@@ -237,6 +237,12 @@ type harness struct {
 
 func newHarness(t testing.TB, o uitest.Options) *harness {
 	t.Helper()
+	return newHarnessThemes(t, o, theme.NewManager(&prefs.Memory{}, "", nil))
+}
+
+// newHarnessThemes is newHarness over this theme manager.
+func newHarnessThemes(t testing.TB, o uitest.Options, themes *theme.Manager) *harness {
+	t.Helper()
 	if o.Lang == "" {
 		o.Lang = "en"
 	}
@@ -251,7 +257,6 @@ func newHarness(t testing.TB, o uitest.Options) *harness {
 	}
 	f := uitest.NewFake(t, o.Lang)
 	c := newCore(t, f)
-	themes := theme.NewManager(&prefs.Memory{}, "", nil)
 	h := &harness{Harness: &uitest.Harness{T: t, Fake: f}, Core: c, Themes: themes}
 	h.Win = shell.New(shell.Deps{Core: c, Themes: themes, OS: o.OS, Now: func() domain.Timestamp { return f.Now() }})
 	h.Win.Register(settings.New(h.Win, c, themes, &platform.SequentialIDs{}))
@@ -298,6 +303,9 @@ func (h *harness) asked() []string { return append([]string(nil), h.Core.Log...)
 func (h *harness) field(name string) ui.AccessInfo {
 	h.T.Helper()
 	a, ok := h.TT.AccessByRole(ui.RoleTextField, name)
+	if !ok { // a required field announces "required" after its name
+		a, ok = h.TT.AccessByRole(ui.RoleTextField, settings.RequiredName(h.Fake.Localizer(), name))
+	}
 	if !ok {
 		h.T.Fatalf("no text field %q in %v", name, h.TT.Texts())
 	}
@@ -363,4 +371,16 @@ func (h *harness) pressButton(name string) {
 		}
 	}
 	h.T.Fatalf("no button %q in %s", name, h.screen())
+}
+
+// alertNamed is the alert element with exactly this text: it fails the test when there is none.
+func (h *harness) alertNamed(text string) ui.AccessInfo {
+	h.T.Helper()
+	for _, a := range h.TT.AccessAll() {
+		if a.Role == ui.RoleAlert && a.Name == text {
+			return a
+		}
+	}
+	h.T.Fatalf("no alert %q in %s", text, h.screen())
+	return ui.AccessInfo{}
 }

@@ -19,15 +19,26 @@ import (
 type general struct {
 	// keepRunning is the keep-running preference as the core's preferences hold it (read once, then what the user chose).
 	keepRunning, keepKnown bool
-	appearance             int
+	// appearance is the saved appearance mode as the core's preferences hold it (the single source: read with the keep-running
+	// preference when Settings is first entered, then what the user chose); appKnown tells it was read or chosen. Until then the
+	// theme manager's own value is shown. sel is the index the segmented control edits.
+	appearance present.AppearanceMode
+	appKnown   bool
+	sel        int
+	// err is the failure of the live appearance switch, until dismissed.
+	err domain.Option[domain.PresentableError]
 
 	tray, keep, auto flag
 	// asking marks the call-link registration in flight.
 	asking bool
 }
 
-// appearanceMode is the mode the theme manager holds now.
+// appearanceMode is the mode to show: the saved preference of the core once it is known (it is the single source: the theme manager is
+// only the live switch and holds no copy that outlives the run), the manager's own value before that.
 func (d *Dest) appearanceMode() present.AppearanceMode {
+	if d.gen.appKnown {
+		return d.gen.appearance
+	}
 	return present.AppearanceModeFromStored(domain.Some(string(d.themes.Preference())))
 }
 
@@ -45,16 +56,26 @@ func (d *Dest) generalPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 // appearanceSection is System / Light / Dark: it applies at once through the theme manager and is saved through the core.
 func (d *Dest) appearanceSection(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 	modes := present.AllAppearanceModes()
-	d.gen.appearance = int(d.appearanceMode())
+	d.gen.sel = int(d.appearanceMode())
 	opts := make([]kit.SegmentedOption, len(modes))
 	for i, m := range modes {
 		opts[i] = kit.SegmentedOption{Label: m.Title(loc)}
 	}
 	section(c, "appearance", loc.T(i18n.Appearance), func() {
-		if kit.Segmented(c, kit.SegmentedProps{Key: "appearance", Options: opts, Selected: &d.gen.appearance, AccessLabel: loc.T(i18n.Appearance), Fill: true}).Changed {
-			m := modes[d.gen.appearance]
-			_ = d.themes.Set(theme.Parse(m.ID()))
-			d.core.SetAppearance(m, nil)
+		if kit.Segmented(c, kit.SegmentedProps{Key: "appearance", Options: opts, Selected: &d.gen.sel, AccessLabel: loc.T(i18n.Appearance), Fill: true}).Changed {
+			m := modes[d.gen.sel]
+			d.gen.appearance, d.gen.appKnown = m, true
+			d.core.SetAppearance(m, nil) // the saved choice: the core's preference
+			// the live switch. The manager may also try to write its own copy; that is not the saved choice, and a failure is shown.
+			if err := d.themes.Set(theme.Parse(m.ID())); err != nil {
+				d.gen.err = domain.Some(domain.NewPresentableError(tr(loc, kAppearanceFailed), present.Sanitize(err.Error(), 300)))
+			} else {
+				d.gen.err = domain.None[domain.PresentableError]()
+			}
+		}
+		if e, ok := d.gen.err.Get(); ok {
+			kit.ErrorNotice(c, kit.NoticeProps{Key: "appearance-error", Severity: kit.NoticeWarning, Title: e.Title, Message: e.Detail,
+				OnDismiss: func() { d.gen.err = domain.None[domain.PresentableError]() }, DismissLabel: loc.T(i18n.Dismiss)})
 		}
 		help(c, env, loc.T(i18n.AppearanceSystemNote))
 	})

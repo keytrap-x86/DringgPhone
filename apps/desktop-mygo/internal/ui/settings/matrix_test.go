@@ -1,6 +1,7 @@
 package settings_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -21,7 +22,9 @@ import (
 type scene struct {
 	name      string
 	textHeavy bool
-	setup     func(h *harness)
+	// at320 asks for the captures at the 320 DIP minimum width too (the screens the review looks at).
+	at320 bool
+	setup func(h *harness)
 }
 
 type shot struct {
@@ -54,6 +57,9 @@ func shots(sc scene) []shot {
 	if sc.textHeavy {
 		out = append(out, shot{false, "en", 480})
 	}
+	if sc.at320 {
+		out = append(out, shot{false, "fr", 320}, shot{false, "en", 320})
+	}
 	return out
 }
 
@@ -64,7 +70,7 @@ func fillSaved(h *harness) {
 }
 
 var scenes = []scene{
-	{name: "settings-general", textHeavy: true, setup: func(h *harness) {
+	{name: "settings-general", textHeavy: true, at320: true, setup: func(h *harness) {
 		h.Core.OS.Autostart = autostart.Enabled
 		h.Core.URI = "ms-settings:defaultapps"
 		h.Fake.Publish()
@@ -76,7 +82,7 @@ var scenes = []scene{
 		h.Fake.Publish()
 		h.open()
 	}},
-	{name: "settings-accounts-list", textHeavy: true, setup: func(h *harness) {
+	{name: "settings-accounts-list", textHeavy: true, at320: true, setup: func(h *harness) {
 		a, id := h.Fake.AddAccount("Office", "alice", "sip.example.org")
 		h.Fake.Register(a)
 		b, _ := h.Fake.AddAccount("Home", "bob", "sip.home.example")
@@ -104,7 +110,7 @@ var scenes = []scene{
 		h.tab()
 		h.Type(secretPW)
 	}},
-	{name: "settings-account-form-errors", textHeavy: true, setup: func(h *harness) {
+	{name: "settings-account-form-errors", textHeavy: true, at320: true, setup: func(h *harness) {
 		h.onAccounts()
 		h.Type("")
 		h.tab()
@@ -113,6 +119,13 @@ var scenes = []scene{
 		h.Click(domain.StoredSrtpOptional.Label(loc(h)))
 		h.focus(loc(h).T(i18n.Password))
 		h.Key(0, ui.KeyEnter) // Enter in a field of a form that cannot be saved reveals its problems
+	}},
+	{name: "settings-account-form-retype", textHeavy: true, at320: true, setup: func(h *harness) {
+		h.onAccounts()
+		h.fillNew("alice", "sip.example.org", secretPW)
+		h.Core.SaveErr = errors.New("the engine said no")
+		h.Click(loc(h).T(i18n.Save))
+		h.Lanes()
 	}},
 	{name: "settings-account-form-tls-unavailable", setup: func(h *harness) {
 		h.Core.TLS = domain.Some(domain.TLSUnavailable("no system trust store could be loaded"))
@@ -127,7 +140,7 @@ var scenes = []scene{
 		h.onAccounts()
 		h.Click(loc(h).Tr(i18n.DeleteNamed, i18n.A("name", "Office")))
 	}},
-	{name: "settings-audio", setup: func(h *harness) { h.onAudio() }},
+	{name: "settings-audio", at320: true, setup: func(h *harness) { h.onAudio() }},
 	{name: "settings-audio-missing-device", textHeavy: true, setup: func(h *harness) {
 		h.Fake.Rig.Engine.SetDevices(devices)
 		h.Core.audio.Reload(h.Fake.Rig.Store, false)
@@ -172,7 +185,12 @@ func TestNarrowWindowsDoNotOverflow(t *testing.T) {
 						if b.W <= 0 || b.H <= 0 {
 							continue
 						}
-						if (a.Role == ui.RoleButton || a.Role == ui.RoleTextField) && (b.X < -0.5 || b.X+b.W > float32(w)+0.5) {
+						switch a.Role {
+						case ui.RoleButton, ui.RoleTextField, ui.RolePopUpButton, ui.RoleSwitch, ui.RoleText, ui.RoleCheckBox, ui.RoleStatus, ui.RoleAlert:
+						default:
+							continue
+						}
+						if b.X < -0.5 || b.X+b.W > float32(w)+0.5 {
 							t.Errorf("%q (%v) leaves the %d wide window: %+v", a.Name, a.Role, w, b)
 						}
 					}

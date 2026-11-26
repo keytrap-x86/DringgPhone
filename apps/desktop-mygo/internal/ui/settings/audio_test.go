@@ -1,6 +1,8 @@
 package settings_test
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"slices"
 	"strings"
 	"testing"
@@ -187,5 +189,84 @@ func TestSettingsPaneShownCompact(t *testing.T) {
 	h.Settle()
 	if h.lastShown() != domain.Some(present.SettingsPaneAudio) {
 		t.Fatalf("shown %v", h.Core.Shown)
+	}
+}
+
+// focusPicker puts the keyboard focus on the picker with this name by Tab.
+func (h *harness) focusPicker(name string) {
+	h.T.Helper()
+	for i := 0; i < 60; i++ {
+		if h.TT.Focused(name) {
+			return
+		}
+		h.tab()
+	}
+	h.T.Fatalf("Tab never reached %q", name)
+}
+
+// The audio pickers work with the keyboard alone (UI-207, UI-250): Space or Enter opens, Up and Down move, Enter chooses, Escape
+// closes without changing anything.
+func TestAudioPickersWorkWithTheKeyboard(t *testing.T) {
+	for _, lang := range []string{"en", "fr"} {
+		t.Run(lang, func(t *testing.T) {
+			h := newHarness(t, opts(lang, 1040))
+			l := loc(h)
+			h.onAudio()
+			mic := l.T(i18n.Microphone)
+			choices := h.Core.audio.InputChoices()
+			if len(choices) < 3 {
+				t.Fatalf("the test needs three choices: %v", choices)
+			}
+			titles := func() (open, closed bool) { return h.Has(choices[2].Title), !h.Has(choices[2].Title) }
+			// the entries are not on screen while the list is closed (the picker shows only the chosen one)
+			h.focusPicker(mic)
+			if _, closed := titles(); !closed {
+				t.Fatalf("an entry of the list is shown while it is closed: %s", h.screen())
+			}
+			for _, key := range []ui.Key{ui.KeySpace, ui.KeyEnter} {
+				h.Key(0, key)
+				if open, _ := titles(); !open {
+					t.Fatalf("key %v did not open the list: %s", key, h.screen())
+				}
+				h.Key(0, ui.KeyEscape)
+				if _, closed := titles(); !closed {
+					t.Fatalf("Escape did not close the list: %s", h.screen())
+				}
+				if strings.Contains(strings.Join(h.asked(), ","), "audio-input") {
+					t.Fatalf("Escape changed the choice: %v", h.asked())
+				}
+				if !h.TT.Focused(mic) {
+					t.Fatal("the focus left the picker")
+				}
+			}
+			// Down, Down, Up moves to the second entry, Enter chooses it
+			h.Key(0, ui.KeySpace)
+			h.Key(0, ui.KeyDown)
+			h.Key(0, ui.KeyDown)
+			h.Key(0, ui.KeyUp)
+			h.Key(0, ui.KeyEnter)
+			if _, closed := titles(); !closed {
+				t.Fatal("Enter did not close the list")
+			}
+			h.Lanes()
+			h.Settle()
+			if got := h.Core.audio.Preference().Input; got != choices[1].Key {
+				t.Fatalf("Down, Down, Up, Enter chose %v, want %q (%v)", got, choices[1].Title, choices[1].Key)
+			}
+			if !strings.Contains(strings.Join(h.asked(), ","), "audio-input") {
+				t.Fatalf("the core was not asked: %v", h.asked())
+			}
+			// the speaker works the same way
+			h.focusPicker(l.T(i18n.Speaker))
+			h.Key(0, ui.KeySpace)
+			h.Key(0, ui.KeyDown)
+			h.Key(0, ui.KeyEnter)
+			h.Lanes()
+			h.Settle()
+			if !strings.Contains(strings.Join(h.asked(), ","), "audio-output") {
+				t.Fatalf("the speaker was not chosen with the keyboard: %v", h.asked())
+			}
+			kittest.AssertAllNamed(t, h.TT)
+		})
 	}
 }

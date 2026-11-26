@@ -8,8 +8,8 @@
 // last audio read said); the application state comes from the Frame.
 //
 // The typed password lives in one string of the form, behind a pointer so that no print of a state struct reaches it; it is
-// wrapped in a domain.Secret when the form is validated or submitted, emptied when Save is pressed, and never put in a text, a
-// label, an error or a log.
+// wrapped in a domain.Secret once, when Save is pressed, dropped from the form at that moment (and whenever the form is left, the
+// pane changed or Settings left: the field then says it must be typed again), and never put in a text, a label, an error or a log.
 package settings
 
 import (
@@ -131,6 +131,7 @@ func (d *Dest) Entered(f shell.Frame) {
 		d.loaded = true
 		var (
 			pane present.SettingsPane
+			look present.AppearanceMode
 			keep bool
 			ok   bool
 		)
@@ -139,12 +140,16 @@ func (d *Dest) Entered(f shell.Frame) {
 			if e.Prefs != nil {
 				pane, ok = e.Prefs.SettingsPane(), true
 				keep = e.Prefs.KeepRunningInTray()
+				look = e.Prefs.Appearance()
 			}
 		}, func() {
 			if ok && !d.paneSet {
 				d.pane = pane
 			}
 			d.gen.keepRunning, d.gen.keepKnown = keep, true
+			if ok && !d.gen.appKnown { // a choice made meanwhile is newer than what was read
+				d.gen.appearance, d.gen.appKnown = look, true
+			}
 		})
 	}
 	d.takeRequest(f)
@@ -155,14 +160,14 @@ func (d *Dest) Entered(f shell.Frame) {
 // form, the password buffer. A form with changes is kept: the user comes back to it.
 func (d *Dest) Left() {
 	d.current = false
-	d.acc.delOpen, d.acc.guardOpen = false, false
-	// a form with changes is kept for the user's return (without the password: that buffer is never kept); a clean one is not
-	if fm := d.acc.form; fm != nil && !fm.saving {
-		*fm.pw = ""
-		if !fm.dirty() {
-			d.dropForm()
-		}
+	d.acc.delOpen, d.acc.guardOpen, d.acc.pending = false, false, nil
+	// a form with changes is kept for the user's return, without its password (that buffer is never kept: the form then asks for it
+	// again, see clearPassword); a clean one is not
+	d.leaveForm()
+	if fm := d.acc.form; fm != nil && !fm.saving && !fm.dirty() {
+		d.dropForm()
 	}
+	d.acc.refocus = opener{}
 	d.told, d.toldSet = domain.None[present.SettingsPane](), false
 	d.core.SettingsPaneShown(domain.None[present.SettingsPane]())
 }
@@ -200,7 +205,7 @@ func (d *Dest) Escape() bool {
 		d.acc.delOpen = false
 		return true
 	case d.acc.guardOpen:
-		d.acc.guardOpen = false
+		d.acc.guardOpen, d.acc.pending = false, nil
 		return true
 	case d.acc.form != nil && d.pane == present.SettingsPaneAccounts:
 		d.closeForm(true)
@@ -227,14 +232,14 @@ func (d *Dest) takeRequest(f shell.Frame) {
 	switch req.Kind {
 	case present.NavEditAccount:
 		d.choosePane(present.SettingsPaneAccounts)
-		d.openEdit(f, req.Profile)
+		d.requestForm(f, opener{kind: openedByEdit, profile: req.Profile})
 	default:
 		if p, ok := req.Pane.Get(); ok {
 			d.choosePane(p)
 			// "Add account…" arrives as the Accounts pane with no account of its own to name: both of its sources (the Dial
 			// empty state, the status popover) offer it only while there is none, so the empty form opens.
 			if p == present.SettingsPaneAccounts && len(f.Snap.State.Profiles) == 0 {
-				d.openNew(f)
+				d.requestForm(f, opener{kind: openedByAdd})
 			}
 		}
 	}
@@ -247,6 +252,7 @@ func (d *Dest) choosePane(p present.SettingsPane) {
 	if d.pane == p {
 		return
 	}
+	d.leaveForm() // the form of the Accounts pane stays, its password does not
 	d.pane = p
 	d.core.SetSettingsPane(p, nil)
 }

@@ -8,6 +8,7 @@ import (
 
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/core/intents"
 	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/theme"
@@ -51,10 +52,22 @@ type accountForm struct {
 
 	saving  bool
 	savedAt time.Time
-	// emptied tells that a failed save cleared a password the user had typed.
-	emptied bool
 	err     domain.Option[domain.PresentableError]
+
+	// title is the name of the account being edited (for the notice that says it was removed).
+	title string
+	// retype is the persistent "the password must be typed again" state. It is set whenever a password the user typed is dropped
+	// (a save that was sent, leaving the form, switching pane): the field is then empty although the user believes it is not, and
+	// saving would silently create the account without a password or keep the old one. It blocks Save and submit, is shown on the
+	// password field itself, survives every other edit, and ends only when the user types in the password field again, uses the
+	// visible "keep the saved password" / "continue without a password" action, or the save succeeds (the form closes).
+	retype bool
+	// focus is the field the next frame gives the keyboard focus to, once ("" none): a field id of this file, or "save".
+	focus string
 }
+
+// fieldPassword stands for the password field where an AccountField is expected: the form has no validation problem for it.
+const fieldPassword present.AccountField = -1
 
 func newForm(base present.AccountForm, id domain.UUID, gen int) *accountForm {
 	pw := ""
@@ -68,23 +81,70 @@ func newForm(base present.AccountForm, id domain.UUID, gen int) *accountForm {
 
 // Format prints a summary that holds no typed text.
 func (fm accountForm) Format(s fmt.State, verb rune) {
-	_, _ = fmt.Fprintf(s, "accountForm{editing: %t, saving: %t, password: %t}", fm.base.EditingID.IsSome(), fm.saving, *fm.pw != "")
+	_, _ = fmt.Fprintf(s, "accountForm{editing: %t, saving: %t, password: %t, retype: %t}", fm.base.EditingID.IsSome(), fm.saving, *fm.pw != "", fm.retype)
 }
 
 // String and GoString are the same text.
 func (fm accountForm) String() string   { return fmt.Sprint(fm) }
 func (fm accountForm) GoString() string { return fmt.Sprint(fm) }
 
-// build is the form as typed: the password wrapped in a Secret.
+// build is the form as typed, WITHOUT the password: it runs every frame (validation, dirty) and must not wrap the typed password in
+// a new Secret each time. submit adds the Secret once, when Save is pressed.
 func (fm *accountForm) build() present.AccountForm {
 	f := fm.base
 	f.Username, f.Domain, f.DisplayName, f.AuthUsername, f.OutboundProxy, f.Expiry = fm.user, fm.host, fm.display, fm.auth, fm.proxy, fm.expiry
-	f.Password = domain.NewSecret(*fm.pw)
 	return f
 }
 
-// dirty reports unsaved changes.
-func (fm *accountForm) dirty() bool { return !fm.build().Equal(fm.initial) }
+// dirty reports unsaved changes: a typed password and a password that had to be dropped are changes too.
+func (fm *accountForm) dirty() bool {
+	return fm.retype || *fm.pw != "" || !fm.build().Equal(fm.initial)
+}
+
+// clearPassword drops the typed password from the form and, when there was one, records that it must be typed again. What this
+// guarantees, and what it cannot: Go strings are immutable, so the bytes are not zeroed; the form's only reference to them is
+// replaced by the empty string (the garbage collector frees them when nothing else holds them), no element shows them any more, and
+// the field is empty on the next frame. Copies held elsewhere (the text control's own edit state until the next frame, the Secret the
+// core is using for a save in flight) are not reachable from here.
+func (fm *accountForm) clearPassword() {
+	if *fm.pw != "" {
+		*fm.pw = ""
+		fm.retype = true
+	}
+}
+
+// reasons are what keeps Save disabled, in the order the form shows them: the validation problems, then the password to retype.
+func (fm *accountForm) reasons(cur present.AccountForm, loc i18n.Localizer) []string {
+	var out []string
+	for _, p := range cur.Problems(loc) {
+		out = append(out, p.Message)
+	}
+	if fm.retype {
+		out = append(out, tr(loc, kRetypeReason))
+	}
+	return out
+}
+
+// firstInvalid is the id of the first field, in the order of the screen, that keeps Save from working ("" when none can take the
+// focus: the transport and SRTP choices are not text fields).
+func (fm *accountForm) firstInvalid(cur present.AccountForm, loc i18n.Localizer) string {
+	for _, f := range []struct {
+		id    string
+		field present.AccountField
+	}{{"user", present.FieldUsername}, {"host", present.FieldDomain}, {"password", fieldPassword}, {"display", present.FieldDisplayName},
+		{"auth", present.FieldAuthUsername}, {"proxy", present.FieldOutboundProxy}, {"expiry", present.FieldExpiry}} {
+		if f.field == fieldPassword {
+			if fm.retype {
+				return f.id
+			}
+			continue
+		}
+		if cur.Problem(loc, f.field).IsSome() {
+			return f.id
+		}
+	}
+	return ""
+}
 
 // tlsOf is whether the engine can do TLS and, when it cannot, why.
 func tlsOf(f shell.Frame, loc i18n.Localizer) (bool, domain.Option[string]) {
@@ -124,11 +184,7 @@ func (d *Dest) formPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 			kit.Text(c, title, tokens.PageTitle).SingleLine().Role(ui.RoleHeading).Level(1)
 			d.formActions(c, env, loc, fm, cur)
 			if e, ok := fm.err.Get(); ok {
-				msg := e.Detail
-				if fm.emptied {
-					msg += " " + tr(loc, kPasswordCleared)
-				}
-				kit.ErrorNotice(c, kit.NoticeProps{Key: "form-error", Severity: kit.NoticeError, Title: e.Title, Message: msg})
+				kit.ErrorNotice(c, kit.NoticeProps{Key: "form-error", Severity: kit.NoticeError, Title: e.Title, Message: e.Detail})
 			}
 			d.formIdentity(c, env, loc, fm, cur)
 			d.formTransport(c, env, loc, fm, cur)
@@ -149,7 +205,12 @@ func (d *Dest) formActions(c *ui.Context, env theme.Env, loc i18n.Localizer, fm 
 			if fm.saving {
 				label = loc.T(i18n.Saving)
 			}
-			if kit.Button(c, kit.ButtonProps{Key: "save", Label: label, Icon: kit.IconCheck, Busy: fm.saving, Disabled: fm.saving || !cur.CanSave()}).Clicked() {
+			save := kit.Button(c, kit.ButtonProps{Key: "save", Label: label, Icon: kit.IconCheck, Busy: fm.saving, Disabled: fm.saving || !cur.CanSave() || fm.retype})
+			if fm.focus == "save" {
+				save.Focus()
+				fm.focus = ""
+			}
+			if save.Clicked() {
 				d.submit(c, loc)
 			}
 		})
@@ -160,35 +221,50 @@ func (d *Dest) formActions(c *ui.Context, env theme.Env, loc i18n.Localizer, fm 
 			} else {
 				c.After(slowAfter - el)
 			}
-		case !cur.CanSave():
-			if r, ok := cur.SaveBlockedReason(loc).Get(); ok {
-				status(c, env, tr(loc, kSaveHint, i18n.A("reason", r)))
+		default:
+			if r := fm.reasons(cur, loc); len(r) > 0 {
+				status(c, env, tr(loc, kSaveHint, i18n.A("reason", reasonLine(loc, r))))
 			}
 		}
 	})
 }
 
-// field is a labelled text field with the problem line under it.
+// field is a labelled text field with the problem line under it. The problem is tied to the field (aria-errormessage), so assistive
+// technology reads it with the field.
 func (d *Dest) field(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *accountForm, cur present.AccountForm, id string,
 	label string, required bool, value *string, placeholder string, af present.AccountField, p inputOpts) {
 	problem, bad := fm.shown(cur, loc, af)
+	if af == fieldPassword {
+		problem, bad = tr(loc, kRetype), fm.retype
+	}
 	ui.Column(c.Key(id)).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
-		text := label
+		text, access := label, label
 		if required {
 			text += " *"
+			access = requiredName(loc, label)
 		}
 		kit.Text(c, text, tokens.FieldLabel)
-		in := kit.Input(c, kit.InputProps{Key: "in", Value: value, Placeholder: placeholder, AccessLabel: label, Invalid: bad, Disabled: fm.saving,
+		in := kit.Input(c, kit.InputProps{Key: "in", Value: value, Placeholder: placeholder, AccessLabel: access, Invalid: bad, Disabled: fm.saving,
 			Password: p.password, NoSuggestions: true, AutoFocus: p.focus, MaxLength: p.max})
+		if fm.focus == id {
+			in.Focus()
+			fm.focus = ""
+		}
 		if in.Changed() {
 			fm.touched[af] = true
 			fm.err = domain.None[domain.PresentableError]()
+			if af == fieldPassword && *value != "" {
+				fm.retype = false // typed again: the field is the user's own again
+			}
 		}
 		if in.Submitted() {
 			d.submit(c, loc)
 		}
 		if bad {
-			failure(c, env, problem)
+			in.ErrorMessage(failure(c, env, problem))
+			if p.after != nil {
+				p.after()
+			}
 		}
 	})
 }
@@ -196,13 +272,25 @@ func (d *Dest) field(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *accou
 type inputOpts struct {
 	password, focus bool
 	max             int
+	// after builds what follows the problem line (the action of the retype state).
+	after func()
 }
 
 func (d *Dest) formIdentity(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *accountForm, cur present.AccountForm) {
 	d.field(c, env, loc, fm, cur, "user", loc.T(i18n.UserName), true, &fm.user, loc.T(i18n.ExampleUsername), present.FieldUsername, inputOpts{focus: true})
 	d.field(c, env, loc, fm, cur, "host", loc.T(i18n.ServerDomain), true, &fm.host, serverPlaceholder, present.FieldDomain, inputOpts{})
-	// the password has no field of the form to be problematic: its rules are the placeholder's (saved or optional)
-	d.field(c, env, loc, fm, cur, "password", loc.T(i18n.Password), false, fm.pw, cur.PasswordPlaceholder(loc), -1, inputOpts{password: true})
+	// the password has no validation problem of the form: its only problem is the retype state. The action that ends that state
+	// without typing is visible: keep the saved password (edit) or continue without one (new account).
+	action := tr(loc, kNoPassword)
+	if cur.HadPassword {
+		action = tr(loc, kKeepSaved)
+	}
+	d.field(c, env, loc, fm, cur, "password", loc.T(i18n.Password), false, fm.pw, cur.PasswordPlaceholder(loc), fieldPassword, inputOpts{password: true,
+		after: func() {
+			if kit.Button(c, kit.ButtonProps{Key: "retype-skip", Label: action, Variant: kit.VariantLink, Size: kit.SizeSm, Disabled: fm.saving}).AlignSelf(ui.Start).Clicked() {
+				fm.retype = false
+			}
+		}})
 }
 
 func (d *Dest) formTransport(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *accountForm, cur present.AccountForm) {
@@ -270,7 +358,7 @@ func (d *Dest) formOptional(c *ui.Context, env theme.Env, loc i18n.Localizer, fm
 	if _, bad := fm.shownAny(cur, loc, present.FieldDisplayName, present.FieldAuthUsername, present.FieldOutboundProxy, present.FieldExpiry); bad {
 		fm.optOpen = true
 	}
-	kit.Disclosure(c, kit.DisclosureProps{Key: "optional", Label: loc.T(i18n.Optional), Open: &fm.optOpen, Style: tokens.FieldLabel, Color: env.P.Text, Body: func() {
+	kit.Disclosure(c, kit.DisclosureProps{Key: "optional", Label: tr(loc, kAdvanced), Open: &fm.optOpen, Style: tokens.FieldLabel, Color: env.P.Text, Body: func() {
 		ui.Column(c.Key("optional-fields")).AlignItems(ui.Stretch).Gap(vm.Gap).Padding(vm.GapSmall, 0, 0, 0).Children(func() {
 			d.field(c, env, loc, fm, cur, "display", loc.T(i18n.DisplayName), false, &fm.display, loc.T(i18n.Optional), present.FieldDisplayName, inputOpts{})
 			d.field(c, env, loc, fm, cur, "auth", loc.T(i18n.AuthenticationName), false, &fm.auth, loc.T(i18n.OptionalDefaultsToUserName), present.FieldAuthUsername, inputOpts{})
@@ -291,40 +379,53 @@ func (fm *accountForm) shownAny(cur present.AccountForm, loc i18n.Localizer, fie
 
 // ---- saving ----
 
-// submit saves the form: a form with problems reveals them and does nothing else; otherwise the settings and the password go to
-// the core's SLOW lane, the password buffer is emptied at once, and the form stays (busy) until the core answers.
+// submit saves the form: a form with problems, or one whose password must be typed again, reveals them, takes the focus to the first
+// and does nothing else (Enter in any field comes here, so the rule is enforced here and not only by the disabled button);
+// otherwise the settings and the password go to the core's SLOW lane, the password buffer is dropped at once, and the form stays
+// (busy) until the core answers. The Secret is built here, once, and only the closure of the save holds it: it is what redacts the
+// text of a failure, and goes away with the closure when the core has answered.
 func (d *Dest) submit(c *ui.Context, loc i18n.Localizer) {
 	fm := d.acc.form
 	if fm == nil || fm.saving {
 		return
 	}
 	cur := fm.build()
-	if !cur.CanSave() {
+	if !cur.CanSave() || fm.retype {
 		fm.attempted = true
+		fm.focus = fm.firstInvalid(cur, loc)
 		return
 	}
+	sec := domain.NewSecret(*fm.pw)
+	cur.Password = sec
 	settings := cur.Settings(fm.id)
 	password := domain.None[domain.Secret]()
-	if !cur.Password.IsEmpty() {
-		password = domain.Some(cur.Password)
+	if !sec.IsEmpty() {
+		password = domain.Some(sec)
 	}
-	fm.emptied = !cur.Password.IsEmpty()
-	*fm.pw = ""
+	fm.clearPassword() // the failure case needs it set: a retry must not go without the password the user typed
 	fm.saving, fm.savedAt = true, c.Now()
 	fm.err = domain.None[domain.PresentableError]()
 	d.core.SaveAccount(settings, password, func(err error) {
 		if d.acc.form != fm {
 			// the form is gone (the account was deleted, another one was opened): a failure must still be seen
 			if err != nil {
-				d.svc.ShowError(err)
+				d.svc.ShowError(intents.Error{PresentableError: presentable(loc, i18n.ActionSaveAccount, err, sec)})
 			}
 			return
 		}
 		fm.saving = false
 		if err != nil {
-			fm.err = domain.Some(presentable(loc, i18n.ActionSaveAccount, err))
+			fm.err = domain.Some(presentable(loc, i18n.ActionSaveAccount, err, sec))
+			fm.focus = "save"
+			if fm.retype {
+				fm.focus = "password"
+			}
+			if d.acc.pending != nil {
+				d.acc.guardOpen = true // a request waited for this save: ask what to do with the form that failed
+			}
 			return
 		}
 		d.dropForm()
+		d.runPending(d.svc.Frame())
 	})
 }

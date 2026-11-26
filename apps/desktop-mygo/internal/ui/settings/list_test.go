@@ -12,6 +12,7 @@ import (
 	"dringgphone/desktop/internal/core/store"
 	"dringgphone/desktop/internal/kit/kittest"
 	"dringgphone/desktop/internal/realtime"
+	"dringgphone/desktop/internal/ui/settings"
 	"dringgphone/desktop/internal/ui/shell"
 )
 
@@ -48,7 +49,7 @@ func TestEnableAndDisable(t *testing.T) {
 	l := loc(h)
 	h.office()
 	h.onAccounts()
-	name := "Enabled: Office"
+	name := settings.EnableName(l, "Office")
 	sw, ok := h.TT.Access(name)
 	if !ok || !sw.Checked {
 		t.Fatalf("switch %+v ok=%v", sw, ok)
@@ -75,7 +76,6 @@ func TestEnableAndDisable(t *testing.T) {
 	if !h.Fake.Rig.Store.State().Profiles[0].Settings.Enabled {
 		t.Fatal("not enabled again")
 	}
-	_ = l
 }
 
 func TestTryAgainOnAFailedRegistration(t *testing.T) {
@@ -206,7 +206,8 @@ func TestRequestsOpenThePaneOrTheForm(t *testing.T) {
 	}
 }
 
-// A form with changes is kept when Settings is left and entered again (without its password).
+// A form with changes is kept when Settings is left and entered again, without its password: the field says it has to be typed again
+// and Save waits for that (the password buffer is never kept, and its absence is never sent as a choice).
 func TestAFormWithChangesIsKeptButNotItsPassword(t *testing.T) {
 	h := newHarness(t, opts("en", 1040))
 	l := loc(h)
@@ -222,9 +223,14 @@ func TestAFormWithChangesIsKeptButNotItsPassword(t *testing.T) {
 	if got := h.value(l.T(i18n.UserName)); got != "alice" {
 		t.Fatalf("the form was lost: %q", got)
 	}
-	h.Click(l.T(i18n.Save))
-	if _, ok := h.Core.LastSecret.Get(); ok {
+	if pw := h.field(l.T(i18n.Password)); pw.Value != "" {
 		t.Fatal("the password was kept in a buffer while Settings was closed")
+	}
+	if a, _ := h.control(l.T(i18n.Save)); !a.Disabled {
+		t.Fatal("Save is enabled: it would send no password in silence")
+	}
+	if _, ok := h.Core.LastSecret.Get(); ok {
+		t.Fatal("a password was sent")
 	}
 }
 

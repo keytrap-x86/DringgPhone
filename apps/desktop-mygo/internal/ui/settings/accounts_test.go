@@ -1,6 +1,7 @@
 package settings_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -139,7 +140,7 @@ func TestEveryProblemShowsOnItsField(t *testing.T) {
 					t.Fatal("a valid form cannot be saved")
 				}
 				if p.optional {
-					h.pressButton(l.T(i18n.Optional)) // the disclosure (the SRTP choice has the same name)
+					h.pressButton(settings.AdvancedLabel(l)) // the disclosure (the SRTP choice is called Optional too)
 				}
 				h.focus(l.T(p.label))
 				h.Key(h.Win.Mod(), ui.KeyA)
@@ -149,8 +150,24 @@ func TestEveryProblemShowsOnItsField(t *testing.T) {
 					h.Type(p.text)
 				}
 				msg := p.msg(l)
-				if !h.Has(msg) {
-					t.Fatalf("%q is not on screen: %s", msg, h.screen())
+				// the problem is on the field's own alert: the field is invalid and names it as its error message, and the alert sits
+				// right under the field with no other field between them. (The line under Save repeats the text but is a status, not
+				// an alert, and is not what this checks.)
+				fld := h.field(l.T(p.label))
+				alert := h.alertNamed(msg)
+				if !fld.Invalid {
+					t.Fatalf("the field is not invalid: %+v", fld)
+				}
+				if !slices.Contains(fld.ErrorMessage, msg) {
+					t.Fatalf("the field does not name %q as its error message: %v", msg, fld.ErrorMessage)
+				}
+				if bottom := fld.Bounds.Y + fld.Bounds.H; alert.Bounds.Y < bottom-0.5 || alert.Bounds.Y > bottom+40 {
+					t.Fatalf("the alert is not under its field: field %+v alert %+v", fld.Bounds, alert.Bounds)
+				}
+				for _, other := range h.TT.AccessAll() {
+					if other.Role == ui.RoleTextField && other.Name != fld.Name && other.Bounds.Y > fld.Bounds.Y && other.Bounds.Y < alert.Bounds.Y {
+						t.Fatalf("another field (%q) sits between the field and its alert", other.Name)
+					}
 				}
 				if a, _ := h.control(l.T(i18n.Save)); !a.Disabled {
 					t.Fatal("Save is enabled with a problem in the form")

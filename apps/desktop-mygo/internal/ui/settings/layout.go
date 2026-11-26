@@ -165,7 +165,7 @@ func wrapButton(c *ui.Context, env theme.Env, key, label string, disabled bool) 
 		st = kit.State{Pressed: e.Pressed(), Hovered: e.Hovered(), Focus: e.FocusVisible()}
 	}
 	look := kit.ButtonLook(env, kit.VariantOutline, st)
-	e = e.Label(label).Radius(tokens.Radius).MinHeight(tokens.SelectMinHeight).Padding(tokens.RowPadY/2, tokens.RowPadX).AlignSelf(ui.Start).
+	e = e.Label(label).Radius(tokens.Radius).MinHeight(tokens.SelectMinHeight).Padding(tokens.SelectPadYSmall, tokens.RowPadX).AlignSelf(ui.Start).
 		Disabled(disabled).Background(look.Background).TextColor(look.Foreground).Center().
 		FocusRing(true).FocusRingColor(env.P.Accent).FocusRingOffset(tokens.OutlineOffsetSupport)
 	if look.BorderWidth > 0 {

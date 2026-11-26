@@ -236,7 +236,7 @@ func StatusChip(c *ui.Context, p StatusChipProps) StatusChipResult {
 		Cursor(ui.CursorPointer).FocusRing(false).
 		Background(fade(e, env, "bg", look.Background)).TextColor(fade(e, env, "fg", look.Text))
 	if popup {
-		e = e.HasPopup(ui.PopupMenu).Expanded(p.Open)
+		e = e.HasPopup(ui.PopupDialog).Expanded(p.Open)
 	}
 	if mode == ChipIconOnly {
 		e = e.Width(tokens.ChipCollapsed).Justify(ui.Center).Shrink(0)

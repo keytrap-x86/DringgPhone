@@ -271,18 +271,12 @@ func BarProps(loc i18n.Localizer, s *state.AppState, c domain.CallInfo, n int, n
 	return Bar{Props: p, Call: c.ID}
 }
 
-// CallKey is the identity an incoming card is keyed by: the call and the attempt number. The kit's incoming card has no Rearm
-// counter (a gap reported): a failed Answer or Decline raises Attempt, which changes the identity and so re-arms the latch.
-type CallKey struct {
-	Call    domain.CallID
-	Attempt uint64
-}
-
 // IncomingProps builds an incoming call card for a call of the banner presentation. The variant, Width and TakeFocus are
-// the caller's.
+// the caller's. attempt is the failure counter of the call: it goes to the card's Rearm, which clears the one-report latch only
+// (the guard clock and the focus grab belong to the call, not to the attempt).
 func IncomingProps(loc i18n.Localizer, b present.IncomingBannerPresentation, v kit.IncomingVariant, attempt uint64) kit.IncomingCallProps {
 	p := kit.IncomingCallProps{
-		Variant: v, CallID: CallKey{Call: b.Call, Attempt: attempt},
+		Variant: v, CallID: b.Call, Rearm: attempt,
 		Label: loc.T(i18n.IncomingCall), Name: b.Caller, Address: AddressLine(b.URI, b.Caller),
 		AccessLabel: b.Announcement,
 		AnswerLabel: loc.T(i18n.Answer), DeclineLabel: loc.T(i18n.Decline),

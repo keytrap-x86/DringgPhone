@@ -53,6 +53,10 @@ func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 	})
 	p := card.Props
 	p.Key, p.Width, p.CallID, p.Rearm = call.ID, width, call.ID, d.svc.Rearm(call.ID)
+	if !call.IsEnded() {
+		// the copy affordance sits at the end of the address line
+		p.CopyLabel, p.CopiedLabel = loc.Tr(i18n.CopyNumberOf, i18n.A("name", card.Presentation.RemoteName)), loc.T(i18n.NumberCopied)
+	}
 	ui.Column(c.Key("card")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
 		if f.Snap.Unverified[call.ID] {
 			kit.Alert(c, kit.AlertProps{Key: "unverified", Variant: kit.AlertWarning, Icon: kit.IconTriangleAlert,
@@ -80,13 +84,8 @@ func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 		case res.DismissNotice:
 			d.svc.DismissTransferMessage(call.ID)
 		}
-		if !call.IsEnded() && p.Address != "" {
-			ui.Row(c.Key("copy")).Justify(ui.End).Children(func() {
-				name := card.Presentation.RemoteName
-				if kit.CopyButton(c, kit.CopyButtonProps{Key: "copy-btn", Label: loc.Tr(i18n.CopyNumberOf, i18n.A("name", name)), CopiedLabel: loc.T(i18n.NumberCopied)}) {
-					c.WriteClipboard(copyText(call.RemoteURI))
-				}
-			})
+		if res.Copy {
+			c.WriteClipboard(copyText(call.RemoteURI))
 		}
 	})
 }

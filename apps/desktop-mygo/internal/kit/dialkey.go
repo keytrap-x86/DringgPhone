@@ -62,6 +62,13 @@ type KeyDef struct {
 	// AccessLabel names the key for screen readers ("2, A B C", from the core).
 	// Empty derives it from Digit and Letters.
 	AccessLabel string
+	// LongValue is what holding the key with the pointer for tokens.KeyLongPress
+	// reports instead of Value ("+" on 0, the standard phone gesture); empty
+	// means the key has no long press. A press that reaches it reports LongValue
+	// once, at the moment the time is up (KeypadResult.LongPress is true), and the
+	// release that follows reports nothing; a shorter press reports Value as
+	// usual. Keyboard users type the character in the field directly.
+	LongValue string
 }
 
 // accessName is the accessible name of a key.
@@ -86,7 +93,7 @@ func StandardKeys() []KeyDef {
 		{Value: "1", Digit: "1"}, {Value: "2", Digit: "2", Letters: "ABC"}, {Value: "3", Digit: "3", Letters: "DEF"},
 		{Value: "4", Digit: "4", Letters: "GHI"}, {Value: "5", Digit: "5", Letters: "JKL"}, {Value: "6", Digit: "6", Letters: "MNO"},
 		{Value: "7", Digit: "7", Letters: "PQRS"}, {Value: "8", Digit: "8", Letters: "TUV"}, {Value: "9", Digit: "9", Letters: "WXYZ"},
-		{Value: "*", Digit: "*"}, {Value: "0", Digit: "0", Letters: "+"}, {Value: "#", Digit: "#"},
+		{Value: "*", Digit: "*"}, {Value: "0", Digit: "0", Letters: "+", LongValue: "+"}, {Value: "#", Digit: "#"},
 	}
 }
 
@@ -240,8 +247,19 @@ type KeypadResult struct {
 	// when none was.
 	Value   string
 	Pressed bool
+	// LongPress: Value is the LongValue of a key that was held for
+	// tokens.KeyLongPress (reported while the key is still down).
+	LongPress bool
 	// Rect is the pad's rectangle.
 	Rect ui.Rect
+}
+
+// keypadLong is the long-press state of a keypad: the key held with the pointer, since when, and whether its long value was
+// already reported (the release then reports nothing).
+type keypadLong struct {
+	idx   int
+	since time.Time
+	fired bool
 }
 
 // keypadNav is the roving state of a keypad: the key that holds the tab stop
@@ -323,6 +341,7 @@ func Keypad(c *ui.Context, p KeypadProps) KeypadResult {
 	gap := p.Size.gap()
 	grid := ui.Column(cc).AlignSelf(ui.Start).Shrink(0).Gap(gap).Role(ui.RoleGroup).Label(p.AccessLabel)
 	nav := ui.Local(grid, "nav", func() keypadNav { return keypadNav{want: -1} })
+	long := ui.Local(grid, "long", func() keypadLong { return keypadLong{idx: -1} })
 	n := len(p.Keys)
 	if nav.cur >= n {
 		nav.cur = max(0, n-1)
@@ -345,8 +364,35 @@ func Keypad(c *ui.Context, p KeypadProps) KeypadResult {
 					if on {
 						c.After(left)
 					}
-					key := DialKey(c, DialKeyProps{Key: "key-" + k.Value, Digit: k.Digit, Letters: k.Letters, AccessLabel: k.accessName(),
+					digit := k.Digit
+					if long.idx == i && long.fired {
+						digit = k.LongValue // the long press is armed: the key shows what it will give (instantly: no motion)
+					}
+					key := DialKey(c, DialKeyProps{Key: "key-" + k.Value, Digit: digit, Letters: k.Letters, AccessLabel: k.accessName(),
 						Size: p.Size, Flash: on, Disabled: p.Disabled, SkipTab: i != nav.cur, FocusMark: nav.kbd})
+					suppress := false
+					if k.LongValue != "" && !p.Disabled {
+						switch {
+						case key.Pressed():
+							if long.idx != i {
+								*long = keypadLong{idx: i, since: now}
+							}
+							if !long.fired {
+								if left := tokens.KeyLongPress - now.Sub(long.since); left > 0 {
+									c.After(left)
+								} else {
+									long.fired = true
+									res.Value, res.Pressed, res.LongPress = k.LongValue, true, true
+									nav.cur = i
+									c.Announce(k.LongValue)
+								}
+							}
+						case long.idx == i:
+							// released (or the pointer left): a fired long press owns this release, a short one is a click
+							suppress = long.fired
+							*long = keypadLong{idx: -1}
+						}
+					}
 					if key.Pressed() {
 						nav.kbd = false // a pointer press: back to MyGo's own focus-visible
 					}
@@ -356,7 +402,7 @@ func Keypad(c *ui.Context, p KeypadProps) KeypadResult {
 					} else if key.Focused() {
 						nav.cur = i
 					}
-					if key.Clicked() {
+					if key.Clicked() && !suppress {
 						res.Value, res.Pressed = k.Value, true
 						nav.cur = i
 					}

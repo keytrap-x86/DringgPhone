@@ -345,6 +345,27 @@ func (c *Core) Statistics(call domain.CallID, done func(domain.Option[domain.Cal
 		})
 }
 
+// DismissCall removes an ended call from the list (a live call is kept). CALL lane, so it keeps its order with the call's
+// other operations; it does not touch the engine (a state change only). Reports false when the lane is closed.
+func (c *Core) DismissCall(id domain.CallID) bool {
+	return c.SubmitCall(func(e *CallEnv) { e.Store.DismissCall(id) })
+}
+
+// DismissTransferMessage dismisses the failure or unknown-outcome message of the call's transfer. CALL lane; state only.
+func (c *Core) DismissTransferMessage(id domain.CallID) bool {
+	return c.SubmitCall(func(e *CallEnv) { e.Store.DismissTransferMessage(id) })
+}
+
+// DismissError clears the global error banner. CALL lane; state only.
+func (c *Core) DismissError() bool {
+	return c.SubmitCall(func(e *CallEnv) { e.Store.DismissError() })
+}
+
+// ClearMissedCalls acknowledges the missed calls (the badge clears): the Calls or History view was shown. CALL lane; state only.
+func (c *Core) ClearMissedCalls() bool {
+	return c.SubmitCall(func(e *CallEnv) { e.Store.ClearMissedCalls() })
+}
+
 // NetworkChange tells the core the network changed (best effort). SLOW lane (the coordinator model is owned there).
 func (c *Core) NetworkChange(done func(error)) {
 	c.slowOp(func(s *intents.Store) error { return s.HandleNetworkChange() }, done, nil)
@@ -366,6 +387,27 @@ func (c *Core) DeleteAccount(profile domain.UUID, done func(error)) {
 // SetAccountEnabled enables or disables (unregisters) a saved account.
 func (c *Core) SetAccountEnabled(enabled bool, profile domain.UUID, done func(error)) {
 	c.slowOp(func(s *intents.Store) error { return s.SetAccountEnabled(enabled, profile) }, done, c.acct.begin(&profile))
+}
+
+// RetryRegistration is the "Try again" of an account notice: it asks the engine to register the account again, exactly as
+// the Rust application's notice does (`set_registered(true, engine id)`): the saved Enabled flag and the database are NOT
+// touched (SetAccountEnabled would rewrite them), and an unknown account or one the engine does not have is a silent no-op.
+// A failure comes back in done and is also shown in the global error banner (the store does that). A call placed meanwhile is NOT
+// refused with ErrAccountBusy (unlike SaveAccount, DeleteAccount and SetAccountEnabled, the retry removes and re-adds no engine
+// account; a call on a not yet registered account is the engine's to refuse). SLOW lane (a registration
+// may wait on the network stack and it must stay ordered with the account edits).
+func (c *Core) RetryRegistration(profile domain.UUID, done func(error)) {
+	c.slowOp(func(s *intents.Store) error {
+		for _, p := range s.State().Profiles {
+			if p.ID() == profile {
+				if eid, ok := p.EngineID.Get(); ok {
+					return s.SetRegistered(true, eid)
+				}
+				break
+			}
+		}
+		return nil
+	}, done, nil)
 }
 
 // ---- history (SLOW lane, except the call-back) ----
@@ -651,7 +693,11 @@ func (c *Core) supervised(op func(*CallEnv) error, done func(domain.Option[inten
 	type res struct {
 		s domain.Option[intents.Consultation]
 	}
-	RunCall(c, func(e *CallEnv) (res, error) { err := op(e); return res{e.Supervised.Snapshot(e.Store.State())}, err }, func(r res, err error) {
+	RunCall(c, func(e *CallEnv) (res, error) {
+		err := op(e)
+		c.refreshConsult(e)
+		return res{e.Supervised.Snapshot(e.Store.State())}, err
+	}, func(r res, err error) {
 		if done != nil {
 			done(r.s, err)
 		}

@@ -106,14 +106,14 @@ func (d *Dest) Escape() bool {
 	return false
 }
 
-// Typed sends a typed digit as a tone while the in-call keypad is open (UI-110); with the transfer panel open the keys belong to
+// Typed sends a typed digit, "*" or "#" as a tone while the in-call keypad is open (UI-110); with the transfer panel open the keys belong to
 // its fields.
 func (d *Dest) Typed(f shell.Frame, r rune) bool {
 	if d.transfer != nil {
 		return true
 	}
 	k, ok := d.keypad.Get()
-	if !ok || r < '0' || r > '9' {
+	if !ok || (r < '0' || r > '9') && r != '*' && r != '#' {
 		return false
 	}
 	d.tone(k, r)

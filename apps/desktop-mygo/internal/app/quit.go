@@ -46,9 +46,9 @@ type QuitDecision struct {
 	Live    int
 }
 
-// DecideQuit is the tray quit rule (Rust `quit_confirming_calls`, present.QuitNeedsConfirmation): with live calls the main
-// window comes forward and asks; otherwise the app quits at once. (Mod+Q and the confirmation panel call RequestQuit
-// directly, without confirmation.)
+// DecideQuit is the quit rule (Rust `quit_confirming_calls`, present.QuitNeedsConfirmation), shared by every path: with live calls
+// the main window comes forward and asks; otherwise the app quits at once. (The confirmation panel's own button calls
+// ConfirmPendingQuit.)
 func DecideQuit(s *state.AppState) QuitDecision {
 	if present.QuitNeedsConfirmation(s) {
 		return QuitDecision{Confirm: true, Live: present.LiveCallCount(s)}
@@ -56,16 +56,141 @@ func DecideQuit(s *state.AppState) QuitDecision {
 	return QuitDecision{}
 }
 
-// WindowClosed is the main window's close hook: it decides and, for QuitApp, starts the quit. It returns the decision.
+// CloseRequest is the answer of the close-request rule: the user asked to close the main window.
+type CloseRequest int
+
+const (
+	// CloseAllow: the window may close (the close hook then decides whether the app keeps running or quits).
+	CloseAllow CloseRequest = iota
+	// CloseAsk: the window stays open and the pending-quit confirmation is shown in it (a call is live and closing the
+	// window would end the app).
+	CloseAsk
+)
+
+// DecideCloseRequest is the rule applied BEFORE the window closes (MyGo's preventable close event): when the close would
+// quit the app (see DecideWindowClosed) and a call is live, the window must not vanish with the question unanswered, so the
+// close is refused and the confirmation is asked in the window that is still open. Everything else is allowed: a close
+// that keeps the app running (the call goes on in the tray), a close with no live call (the app quits at once), a close
+// while a quit already runs, and the OS ending the session (it cannot wait).
+func DecideCloseRequest(osIntegration, trayShown, keepRunningPref, quitting, sessionEnding bool, s *state.AppState) CloseRequest {
+	if sessionEnding || quitting {
+		return CloseAllow
+	}
+	if DecideWindowClosed(osIntegration, trayShown, keepRunningPref, quitting) == KeepRunning {
+		return CloseAllow
+	}
+	if DecideQuit(s).Confirm {
+		return CloseAsk
+	}
+	return CloseAllow
+}
+
+// NativeQuit is the answer of the OS quit rule (the macOS menu Quit and Cmd+Q, SIGINT, SIGTERM, any request of the toolkit to
+// quit, and the OS ending the session).
+type NativeQuit int
+
+const (
+	// NativeQuitDone: the shutdown has finished; the toolkit goes on (nothing to prevent).
+	NativeQuitDone NativeQuit = iota
+	// NativeQuitSession: the OS ends the session; the shutdown ran synchronously (nothing may be prevented or asked).
+	NativeQuitSession
+	// NativeQuitRunning: a quit is already running; the toolkit's own quit is prevented (the process ends with App.Exit).
+	NativeQuitRunning
+	// NativeQuitAsk: a call is live; the toolkit's quit is prevented and the confirmation is asked in the main window.
+	NativeQuitAsk
+	// NativeQuitNow: no call is live; the toolkit's quit is prevented and the shutdown starts (the process ends with
+	// App.Exit(code), which keeps the exit code).
+	NativeQuitNow
+)
+
+// Prevent reports whether the toolkit's own quit must be prevented (everything but the two that let it go on).
+func (n NativeQuit) Prevent() bool { return n != NativeQuitDone && n != NativeQuitSession }
+
+// DecideNativeQuit is the OS quit rule, pure. The session end never asks (it cannot wait), a finished or running shutdown
+// never asks again (no loop: after the user confirmed, the quit proceeds once), otherwise a live call asks first.
+func DecideNativeQuit(sessionEnding, done, quitting bool, s *state.AppState) NativeQuit {
+	switch {
+	case done:
+		return NativeQuitDone
+	case sessionEnding:
+		return NativeQuitSession
+	case quitting:
+		return NativeQuitRunning
+	case DecideQuit(s).Confirm:
+		return NativeQuitAsk
+	}
+	return NativeQuitNow
+}
+
+// OnNativeQuit is the toolkit's before-quit hook (main.go calls it and prevents the toolkit's default when Prevent is
+// true). It performs the decision of DecideNativeQuit: the session end runs ShutdownSession (synchronous, bounded, engine
+// first), a live call asks (askQuitOnce: the toolkit's quit is prevented, the app stays, the call is untouched until the user
+// answers: ConfirmPendingQuit quits, CancelQuit stays; a repeated OS quit only brings the window forward again), anything else
+// starts the shutdown.
+func (c *Core) OnNativeQuit(sessionEnding bool) NativeQuit {
+	done := false
+	select {
+	case <-c.quitDone:
+		done = true
+	default:
+	}
+	d := DecideNativeQuit(sessionEnding, done, c.quitting.Load(), c.store.State())
+	switch d {
+	case NativeQuitSession:
+		c.ShutdownSession(SessionShutdownBudget)
+	case NativeQuitAsk:
+		// Never QuitConfirming: its "a second request confirms" would let a repeated or doubly delivered OS quit (a held Cmd+Q,
+		// the menu item and the window shortcut for one press) end the app over the call unanswered. Only the screens' Quit
+		// button (ConfirmPendingQuit) answers a question raised from here.
+		c.askQuitOnce()
+	case NativeQuitNow:
+		c.RequestQuit(nil)
+	}
+	return d
+}
+
+// CloseRequested is the main window's close-request hook (MainUI wires it to the toolkit's preventable close event): it
+// reports whether the close must be prevented. See DecideCloseRequest. When it is, the pending-quit confirmation is raised
+// (QuitConfirming: the hook or Snapshot.QuitPending) and the window is brought forward; a second close request while the
+// question is open only brings it forward again (it never answers it: only the screens' Quit or Stay buttons do, or a second
+// QUIT request from the tray, the menu or Cmd+Q).
+func (c *Core) CloseRequested() (prevent bool) {
+	if c.sessionEnding.Load() {
+		return false
+	}
+	if DecideCloseRequest(c.os != nil, c.TrayStatus().Availability == TrayShown, c.keepRunning.Load(), c.quitting.Load(), false, c.store.State()) != CloseAsk {
+		return false
+	}
+	c.askQuitOnce()
+	return true
+}
+
+// askQuitOnce asks the quit confirmation, or only brings the window forward when the question is already open.
+func (c *Core) askQuitOnce() {
+	if c.quitPending.Load() {
+		c.showMain()
+		return
+	}
+	c.QuitConfirming()
+}
+
+// WindowClosed is the main window's closed hook: it decides and, for QuitApp, starts the quit. It returns the decision.
 //
 // It never blocks: the keep-running preference is read from a cached value (SetKeepRunningInTray updates it), not from the
 // preferences file. The main window no longer has the focus nor exists: the foreground mark is cleared (otherwise an
 // incoming-call notification would be suppressed while the app sits in the tray).
+//
+// A close that reaches here with a call live (the window was not asked first, or a call began after CloseRequested) does
+// not quit over it: the quit is asked (QuitConfirming brings the window back) and the app keeps running (KeepRunning).
 func (c *Core) WindowClosed() CloseAction {
 	c.SetMainForeground(false)
 	c.mainShown.Store(false)
 	a := DecideWindowClosed(c.os != nil, c.TrayStatus().Availability == TrayShown, c.keepRunning.Load(), c.quitting.Load())
 	if a == QuitApp {
+		if !c.sessionEnding.Load() && DecideQuit(c.store.State()).Confirm {
+			c.askQuitOnce()
+			return KeepRunning
+		}
 		c.RequestQuit(nil)
 	}
 	return a

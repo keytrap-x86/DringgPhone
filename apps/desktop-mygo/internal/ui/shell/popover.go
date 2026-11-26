@@ -14,35 +14,57 @@ import (
 	"dringgphone/desktop/internal/ui/vm"
 )
 
-// statusDialog is the panel the status chip opens (kit has no anchored popover: it is a kit Dialog, which traps the focus,
-// closes on Escape and gives the focus back to the chip). It lists the accounts with their registration state and notice
-// (Edit, Try again), where the calls of each ring (this device, another one, with the choice) and the engine's state.
+// statusDialog is the panel the status chip opens: a kit.Popover anchored under the chip (non-modal: the page behind stays usable, Escape
+// or a press outside closes it and the focus returns to the chip), or, in a window narrower than tokens.PopoverMinWindowWidth
+// (kit.PopoverFits), a modal kit.Dialog: at 320 wide a popover would span 304 of the 320 DIPs with no room beside it, so the dialog's
+// backdrop and focus trap serve better there. It lists the accounts with their registration state and notice (Edit, Try again),
+// where the calls of each ring (this device, another one, with the choice) and the engine's state.
 func (w *Window) statusDialog(c *ui.Context, env theme.Env, loc i18n.Localizer) {
+	width, _ := c.Size()
+	if kit.PopoverFits(width) && w.chipEl.Valid() {
+		w.statusPopover(c, env, loc)
+		return
+	}
 	if !w.statusOpen {
 		// a Dialog that is not open still has to be built once to notice its closing; Open is read by it
 		_ = kit.Dialog(c, kit.DialogProps{Open: &w.statusOpen, Key: "status"})
 		return
 	}
-	accounts := vm.Accounts(loc, w.facts())
-	engine := present.EngineStatusPresentation(loc, w.snap.State.Engine)
 	kit.Dialog(c, kit.DialogProps{
 		Open: &w.statusOpen, Key: "status", Variant: kit.DialogGeneric, Title: uistr.T(loc, uistr.StatusTitle), CloseLabel: loc.T(i18n.Dismiss),
+		Body: func() { w.statusBody(c, env, loc) },
+	})
+}
+
+// statusPopover is the status panel as a popover under the chip, start-aligned (the chip sits at the start of the title bar; the
+// popover moves into the window when it would leave it).
+func (w *Window) statusPopover(c *ui.Context, env theme.Env, loc i18n.Localizer) {
+	kit.Popover(c, kit.PopoverProps{
+		Open: &w.statusOpen, Key: "status-popover", Anchor: w.chipEl, AccessLabel: uistr.T(loc, uistr.StatusTitle),
 		Body: func() {
-			ui.Column(c.Key("status-body")).AlignItems(ui.Stretch).Gap(vm.Gap).Children(func() {
-				if len(accounts) == 0 {
-					kit.Text(c, loc.T(i18n.NoAccountsYet), tokens.Body).TextColor(env.P.TextSecondary)
-					if kit.Button(c, kit.ButtonProps{Key: "status-add", Label: loc.T(i18n.AddAccountEllipsis), Icon: kit.IconPlus, Variant: kit.VariantOutline}).Clicked() {
-						w.statusOpen = false
-						w.OpenSettings(newAddAccountRequest())
-					}
-				}
-				for _, a := range accounts {
-					w.accountRow(c, env, loc, a)
-				}
-				kit.Separator(c, kit.SeparatorProps{})
-				kit.Text(c, uistr.T(loc, uistr.StatusEngine, i18n.A("state", engine.Text)), tokens.FieldHelp).TextColor(env.P.TextSecondary)
-			})
+			kit.Text(c, uistr.T(loc, uistr.StatusTitle), tokens.CardTitle).Role(ui.RoleHeading).Level(1)
+			w.statusBody(c, env, loc)
 		},
+	})
+}
+
+// statusBody is the content of the status panel, in the popover and in the dialog.
+func (w *Window) statusBody(c *ui.Context, env theme.Env, loc i18n.Localizer) {
+	accounts := vm.Accounts(loc, w.facts())
+	engine := present.EngineStatusPresentation(loc, w.snap.State.Engine)
+	ui.Column(c.Key("status-body")).AlignItems(ui.Stretch).Gap(vm.Gap).Children(func() {
+		if len(accounts) == 0 {
+			kit.Text(c, loc.T(i18n.NoAccountsYet), tokens.Body).TextColor(env.P.TextSecondary)
+			if kit.Button(c, kit.ButtonProps{Key: "status-add", Label: loc.T(i18n.AddAccountEllipsis), Icon: kit.IconPlus, Variant: kit.VariantOutline}).Clicked() {
+				w.statusOpen = false
+				w.OpenSettings(newAddAccountRequest())
+			}
+		}
+		for _, a := range accounts {
+			w.accountRow(c, env, loc, a)
+		}
+		kit.Separator(c, kit.SeparatorProps{})
+		kit.Text(c, uistr.T(loc, uistr.StatusEngine, i18n.A("state", engine.Text)), tokens.FieldHelp).TextColor(env.P.TextSecondary)
 	})
 }
 
@@ -86,7 +108,7 @@ func (w *Window) accountRow(c *ui.Context, env theme.Env, loc i18n.Localizer, a 
 
 // retryRegistration asks the core to register the account again (SLOW lane); a failure is shown in the error band.
 func (w *Window) retryRegistration(profile domain.UUID) {
-	w.core.SetAccountEnabled(true, profile, func(err error) { w.ShowError(err) })
+	w.core.RetryRegistration(profile, func(err error) { w.ShowError(err) })
 }
 
 // ringBlock says where the calls of an account ring and offers the choice (UI-081..084).

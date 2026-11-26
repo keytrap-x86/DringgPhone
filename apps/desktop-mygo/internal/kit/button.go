@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -236,6 +237,65 @@ func toggledOn(env theme.Env, v ButtonVariant, l Look, hover bool) Look {
 	return l
 }
 
+// DisabledSolidLook is the look of a DISABLED solid button (default, destructive, success, danger), or ok=false for the other
+// variants, whose plain 50 % dim (MyGo's Disabled) is kept. The fill is the variant's fill dimmed to tokens.DisabledOpacity
+// over the surface (exactly what the dim drew), so a disabled button never looks enabled; the label is the dimmed label moved
+// away from that fill until it reaches tokens.DisabledSolidMinContrast, because the plain dim left the label under 3:1 in
+// dark (the disabled Call and Transfer buttons). Button draws it with the dim switched off.
+func DisabledSolidLook(env theme.Env, v ButtonVariant) (bg, fg ui.Color, ok bool) {
+	switch v {
+	case VariantDefault, VariantDestructive, VariantSuccess, VariantDanger:
+	default:
+		return ui.Transparent, ui.Transparent, false
+	}
+	l := ButtonLook(env, v, State{})
+	surface := env.P.Surface
+	a := tokens.DisabledOpacity
+	bg = l.Background.Over(surface).Alpha(a).Over(surface)
+	fg = l.Foreground.Over(l.Background.Over(surface)).Alpha(a).Over(surface) // the label of the dimmed button, as MyGo drew it
+	return bg, ensureContrast(fg, bg, float64(tokens.DisabledSolidMinContrast)), true
+}
+
+// luminance is the WCAG relative luminance of an opaque color.
+func luminance(c ui.Color) float64 {
+	f := func(v uint8) float64 {
+		x := float64(v) / 255
+		if x <= 0.03928 {
+			return x / 12.92
+		}
+		return math.Pow((x+0.055)/1.055, 2.4)
+	}
+	return 0.2126*f(c.R) + 0.7152*f(c.G) + 0.0722*f(c.B)
+}
+
+// contrastRatio is the WCAG contrast ratio of two opaque colors.
+func contrastRatio(a, b ui.Color) float64 {
+	la, lb := luminance(a), luminance(b)
+	if la < lb {
+		la, lb = lb, la
+	}
+	return (la + 0.05) / (lb + 0.05)
+}
+
+// ensureContrast returns fg, or the color on the way from fg to white or black (whichever has the better ratio against bg)
+// that first reaches min against bg; the extreme itself when none does.
+func ensureContrast(fg, bg ui.Color, min float64) ui.Color {
+	if contrastRatio(fg, bg) >= min {
+		return fg
+	}
+	end := ui.RGB(255, 255, 255)
+	if contrastRatio(ui.RGB(0, 0, 0), bg) > contrastRatio(end, bg) {
+		end = ui.RGB(0, 0, 0)
+	}
+	for i := 1; i <= 50; i++ {
+		c := fg.Mix(end, float32(i)/50)
+		if contrastRatio(c, bg) >= min {
+			return c
+		}
+	}
+	return end
+}
+
 // callVariant reports the solid call variants (Success, Danger).
 func callVariant(v ButtonVariant) bool { return v == VariantSuccess || v == VariantDanger }
 
@@ -298,6 +358,13 @@ func Button(c *ui.Context, p ButtonProps) ui.Element {
 		e = e.Cursor(ui.CursorPointer)
 	}
 
+	if p.Disabled {
+		// a disabled solid keeps its label readable: its own dimmed fill and label, the plain dim off (DisabledSolidLook)
+		if dbg, dfg, ok := DisabledSolidLook(env, p.Variant); ok {
+			e = e.DimDisabled(false)
+			look.Background, look.Foreground, look.Shadow = dbg, dfg, false
+		}
+	}
 	bg := fade(e, env, "bg", look.Background)
 	fg := fade(e, env, "fg", look.Foreground)
 	e = e.Background(bg).TextColor(fg)

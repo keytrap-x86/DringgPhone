@@ -24,6 +24,14 @@ type UIWindow interface {
 	Update(fn func())
 }
 
+// CloseRequestWindow is the optional second interface of a UIWindow whose close can be prevented (MyGo's Window.OnClose with
+// CloseEvent.PreventDefault; main.go adapts it, this package imports no toolkit). fn runs on the UI goroutine just before the
+// window closes and returns true to keep it open. MainUI uses it, when the window has it, to refuse a close that would quit
+// the app over a live call and to ask the question in the window that is still open (Core.CloseRequested).
+type CloseRequestWindow interface {
+	OnCloseRequest(fn func() (prevent bool)) (off func())
+}
+
 // UIToolkit is what MainUI takes from the toolkit.
 type UIToolkit struct {
 	// Post runs fn on the UI goroutine, ALWAYS asynchronously and never inline on the caller (mygo.App.WhenReady: on a ready
@@ -83,6 +91,9 @@ func (u *MainUI) Open() {
 		w.OnFocus(func() { u.core.SetMainForeground(true) }),
 		w.OnBlur(func() { u.core.SetMainForeground(false) }),
 		w.OnClosed(func() { u.closed(w) }),
+	}
+	if cw, ok := w.(CloseRequestWindow); ok {
+		offs = append(offs, cw.OnCloseRequest(u.core.CloseRequested))
 	}
 	u.mu.Lock()
 	u.offs = offs

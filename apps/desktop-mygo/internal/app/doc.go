@@ -23,9 +23,16 @@
 //	Run / Submit / Wait     blocking work on the slow lane (RunCall / SubmitCall / WaitCall: the call lane); results come back
 //	                        through UIHooks.Dispatch; the lanes and the owner of every model are described in lanes.go
 //	MainUI / FinishRun      the main window's life (one window, real focus, close) and every way out of the toolkit's Run
-//	named intents           PlaceCall, Answer, HangUp, ... HistoryReload, AudioSelectInput, ContactsLoad, ... (lanes.go)
+//	named intents           PlaceCall, Answer, HangUp, ... DismissCall, DismissTransferMessage, DismissError, ClearMissedCalls
+//	                        (call lane, state only), RetryRegistration (slow lane: the engine's set_registered, as the Rust
+//	                        "Try again"), HistoryReload, AudioSelectInput, ContactsLoad, ... (lanes.go)
 //	UIHooks / SetUI         what the core asks of the screens (show a window, open settings, confirm a quit, prefill)
-//	DecideWindowClosed ...  the close / quit / start-hidden rules as pure functions
+//	DecideWindowClosed ...  the close / quit / start-hidden rules as pure functions. EVERY quit path asks while a call is live:
+//	                        the in-window shortcut and the tray (QuitConfirming), the OS quit (menu Quit, Cmd+Q, signals:
+//	                        OnNativeQuit / DecideNativeQuit), and closing the window with no tray (CloseRequested /
+//	                        DecideCloseRequest refuse the close and ask in the open window). The OS ending the session never
+//	                        asks (ShutdownSession). Snapshot.Now and Snapshot.Consultation carry the clock and the supervised
+//	                        transfer the views read.
 //
 // # Threads
 //

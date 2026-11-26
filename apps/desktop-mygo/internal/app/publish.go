@@ -184,6 +184,7 @@ func (c *Core) modelReactions(old, cur *state.AppState) {
 			if !c.calls.Submit(func() {
 				c.supPending.Store(false) // before the read: a change after it queues the next one
 				_ = c.cenv.Supervised.Reconcile(c.store)
+				c.refreshConsult(c.cenv)
 			}) {
 				c.supPending.Store(false)
 			}
@@ -266,4 +267,17 @@ func (u *unverifiedSet) copyFor() map[domain.CallID]bool {
 		out[id] = true
 	}
 	return out
+}
+
+// refreshConsult re-reads the supervised transfer from its model (CALL lane only: the model belongs to it) and publishes it
+// when it changed. It is cheap (no engine call), so it runs after every reconcile and every supervised step.
+func (c *Core) refreshConsult(e *CallEnv) {
+	cur := e.Supervised.Snapshot(e.Store.State())
+	c.consultMu.Lock()
+	changed := c.consult != cur
+	c.consult = cur
+	c.consultMu.Unlock()
+	if changed {
+		c.signalUI()
+	}
 }

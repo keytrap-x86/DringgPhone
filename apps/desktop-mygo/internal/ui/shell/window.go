@@ -22,7 +22,7 @@ type Deps struct {
 	Themes *theme.Manager
 	// OS picks the chrome and the modifier of the shortcuts (Cmd on macOS, Ctrl elsewhere); the zero value is the host.
 	OS kit.OS
-	// Now is the clock the call durations are read against (tests pass a fixed one).
+	// Now overrides the clock the call durations are read against; nil uses Snapshot.Now (the store's clock at the publication).
 	Now func() domain.Timestamp
 	// Chrome is the native window the title bar's controls act on; nil makes them inert (tests).
 	Chrome kit.Chrome
@@ -56,6 +56,7 @@ type Window struct {
 
 	// popovers and dialogs
 	statusOpen    bool
+	chipEl        ui.Element // the status chip of this frame: the anchor of the status popover (valid for the frame only)
 	shortcutsOpen bool
 	quitOpen      bool
 	quitAsked     bool
@@ -63,11 +64,6 @@ type Window struct {
 	// failures
 	localErr domain.Option[domain.PresentableError]
 	attempts map[domain.CallID]uint64
-
-	// supervised transfer, as the call lane last told
-	consult      domain.Option[intents.Consultation]
-	consultBusy  bool
-	consultAgain bool
 
 	padMode        intents.PadMode
 	settingsReq    present.NavigationRequest
@@ -99,9 +95,6 @@ func New(d Deps) *Window {
 	if w.os == "" {
 		w.os = kit.CurrentOS()
 	}
-	if w.now == nil {
-		w.now = func() domain.Timestamp { return domain.Timestamp(time.Now().UnixMilli()) }
-	}
 	if w.name == "" {
 		w.name = "DringgPhone"
 	}
@@ -111,6 +104,18 @@ func New(d Deps) *Window {
 	w.mode = kit.ModeUnset
 	w.cur, w.lastNav = DestDial, DestDial
 	return w
+}
+
+// clock is the time the call durations are read against: the override of Deps.Now, else the clock of the snapshot (the store's),
+// else the wall clock before the first snapshot.
+func (w *Window) clock() domain.Timestamp {
+	if w.now != nil {
+		return w.now()
+	}
+	if w.snap.Now != 0 {
+		return w.snap.Now
+	}
+	return domain.Timestamp(time.Now().UnixMilli())
 }
 
 // SetChrome gives the title bar the native window its controls act on (a window opened later replaces the former).
@@ -131,8 +136,6 @@ func (w *Window) Dest(id DestID) Destination { return w.dests[id] }
 // Bind attaches a toolkit window: the core's wake-ups redraw it and the snapshot is read inside its update. Unbind (or the
 // window's close) detaches it. Safe to call again for a new window.
 func (w *Window) Bind(uw app.UIWindow) {
-	// a request to the call lane whose answer was dropped while no window was bound must not block the next ones
-	w.consultBusy, w.consultAgain = false, false
 	w.mu.Lock()
 	old := w.off
 	w.uw = uw
@@ -260,9 +263,6 @@ func (w *Window) observe(old app.Snapshot, first bool) {
 		w.quitAsked = s.QuitPending
 		w.quitOpen = s.QuitPending
 	}
-	if w.consult.IsSome() {
-		w.refreshConsult()
-	}
 	w.acknowledgeMissed()
 	w.dests[w.cur].Observe(w.frame())
 }
@@ -272,34 +272,7 @@ func (w *Window) hasLiveCalls() bool { return len(w.snap.State.LiveCalls()) > 0 
 // acknowledgeMissed clears the missed-call badge while Calls or History is the current destination (UI-092).
 func (w *Window) acknowledgeMissed() {
 	if (w.cur == DestCalls || w.cur == DestHistory) && len(w.snap.State.MissedCalls) > 0 {
-		w.core.SubmitCall(func(e *app.CallEnv) { e.Store.ClearMissedCalls() })
-	}
-}
-
-// refreshConsult asks the call lane for the supervised transfer model's state (the model belongs to that lane); one request
-// is in flight at a time, a request made meanwhile runs once more afterwards.
-func (w *Window) refreshConsult() {
-	if w.consultBusy {
-		w.consultAgain = true
-		return
-	}
-	w.consultBusy = true
-	if !w.core.SubmitCall(func(e *app.CallEnv) {
-		c := e.Supervised.Snapshot(e.Store.State())
-		w.Post(func() { w.setConsult(c) })
-	}) {
-		w.consultBusy = false
-	}
-}
-
-func (w *Window) setConsult(c domain.Option[intents.Consultation]) {
-	w.consult = c
-	w.consultBusy = false
-	if w.consultAgain {
-		w.consultAgain = false
-		if w.consult.IsSome() {
-			w.refreshConsult()
-		}
+		w.core.ClearMissedCalls()
 	}
 }
 
@@ -308,7 +281,7 @@ func (w *Window) Frame() Frame { w.ensureSnap(); return w.frame() }
 
 // frame is the Frame of the current destination with the layout of the last frame.
 func (w *Window) frame() Frame {
-	return Frame{Snap: &w.snap, Now: w.now(), Layout: w.layout, Width: w.layout.Width, Svc: w}
+	return Frame{Snap: &w.snap, Now: w.clock(), Layout: w.layout, Width: w.layout.Width, Svc: w}
 }
 
 // ---- Services ----
@@ -413,9 +386,7 @@ func (w *Window) Transfer(call domain.CallID, destination string, done func(erro
 
 // SupervisedBegin starts a consultation call; done receives the error to show inline.
 func (w *Window) SupervisedBegin(source domain.CallID, destination string, done func(error)) {
-	w.core.SupervisedBegin(source, destination, func(c domain.Option[intents.Consultation], err error) {
-		w.setConsult(c)
-		w.refreshConsultSoon()
+	w.core.SupervisedBegin(source, destination, func(_ domain.Option[intents.Consultation], err error) {
 		done(err)
 	})
 }
@@ -423,47 +394,42 @@ func (w *Window) SupervisedBegin(source domain.CallID, destination string, done 
 // SupervisedComplete completes the transfer; a failure is shown by the consultation panel (its phase turns Failed).
 func (w *Window) SupervisedComplete(source domain.CallID) {
 	w.core.SupervisedComplete(source, func(c domain.Option[intents.Consultation], err error) {
-		w.setConsult(c)
 		if err != nil {
-			w.attempts[w.consultCall(source)]++
+			w.attempts[w.consultCall(source, c)]++
 			w.ShowError(err)
 		}
-		w.refreshConsultSoon()
 	})
 }
 
 // SupervisedCancel hangs up the consultation call and resumes the original.
 func (w *Window) SupervisedCancel(source domain.CallID) {
-	w.core.SupervisedCancel(source, func(c domain.Option[intents.Consultation], err error) {
-		w.setConsult(c)
+	w.core.SupervisedCancel(source, func(_ domain.Option[intents.Consultation], err error) {
 		if err != nil {
 			w.ShowError(err)
 		}
-		w.refreshConsultSoon()
 	})
 }
 
-func (w *Window) consultCall(source domain.CallID) domain.CallID {
-	if c, ok := w.consult.Get(); ok && c.Source == source {
+// consultCall is the call whose controls failed when the transfer of source could not be completed: the consultation call
+// (from the result the core gave, which is the model's state after the step), else the source.
+func (w *Window) consultCall(source domain.CallID, after domain.Option[intents.Consultation]) domain.CallID {
+	if c, ok := after.Get(); ok && c.Source == source {
+		return c.Call
+	}
+	if c, ok := w.snap.Consultation.Get(); ok && c.Source == source {
 		return c.Call
 	}
 	return source
 }
 
-func (w *Window) refreshConsultSoon() {
-	if w.consult.IsSome() {
-		w.refreshConsult()
-	}
-}
-
 // DismissCall removes an ended call from the list.
 func (w *Window) DismissCall(id domain.CallID) {
-	w.core.SubmitCall(func(e *app.CallEnv) { e.Store.DismissCall(id) })
+	w.core.DismissCall(id)
 }
 
 // DismissTransferMessage dismisses the failure or unknown-outcome message of a call's transfer.
 func (w *Window) DismissTransferMessage(id domain.CallID) {
-	w.core.SubmitCall(func(e *app.CallEnv) { e.Store.DismissTransferMessage(id) })
+	w.core.DismissTransferMessage(id)
 }
 
 // NewTransferSheet builds the model of the transfer sheet of a call.
@@ -472,7 +438,7 @@ func (w *Window) NewTransferSheet(call domain.CallID, remoteName string) *intent
 }
 
 // Consultation is the supervised transfer in progress.
-func (w *Window) Consultation() domain.Option[intents.Consultation] { return w.consult }
+func (w *Window) Consultation() domain.Option[intents.Consultation] { return w.snap.Consultation }
 
 // Rearm is the failure counter of a call.
 func (w *Window) Rearm(id domain.CallID) uint64 { return w.attempts[id] }
@@ -550,7 +516,7 @@ func (w *Window) ShowError(err error) {
 // dismissError closes the error band: the local error and the store's.
 func (w *Window) dismissError() {
 	w.localErr = domain.None[domain.PresentableError]()
-	w.core.SubmitCall(func(e *app.CallEnv) { e.Store.DismissError() })
+	w.core.DismissError()
 }
 
 // Snapshot is the snapshot of the current frame (a copy).

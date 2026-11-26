@@ -139,3 +139,37 @@ func TestGallerySnapshots(t *testing.T) {
 		}
 	}
 }
+
+// TestPopoverAndDisabledSolidGallery draws the popover (open under its anchor) and the disabled solid buttons in light and dark at
+// 360 and 1040, writes the PNGs when DRINGGPHONE_SNAPSHOTS is set, and checks the popover stays inside the window.
+func TestPopoverAndDisabledSolidGallery(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, w := range []int{360, 1040} {
+			h := &popHarness{x: 16, y: 8}
+			tt := newPop(t, h, kittest.Options{W: w, H: 520, Dark: dark})
+			p := openPop(t, h, tt)
+			if p.X < 0 || p.X+p.W > float32(w) || p.Y+p.H > 520 {
+				t.Errorf("dark=%v w=%d: popover %+v leaves the window", dark, w, p)
+			}
+			name := "gallery-popover-light-"
+			if dark {
+				name = "gallery-popover-dark-"
+			}
+			kittest.Snapshot(t, tt, fmt.Sprintf("%s%d", name, w))
+			kittest.AssertAllNamed(t, tt)
+		}
+		tt := stretchView(t, kittest.Options{W: 360, H: 200, Dark: dark}, func(c *ui.Context, env theme.Env) {
+			ui.Row(c).Wrap().Gap(8).Children(func() {
+				for i, v := range []ButtonVariant{VariantDefault, VariantSuccess, VariantDanger, VariantDestructive} {
+					Button(c, ButtonProps{Key: i, Label: "Disabled", Variant: v, Disabled: true})
+					Button(c, ButtonProps{Key: -i - 1, Label: "Enabled", Variant: v})
+				}
+			})
+		})
+		name := "gallery-disabled-solid-light"
+		if dark {
+			name = "gallery-disabled-solid-dark"
+		}
+		kittest.Snapshot(t, tt, name)
+	}
+}

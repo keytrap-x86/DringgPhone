@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -36,6 +37,13 @@ type IncomingCallProps struct {
 	// a second call (the same Key) never carries the first one's focus time
 	// or answer over. A card that is built without it (nil) is one call.
 	CallID any
+	// Rearm re-arms the card after an Answer or Decline that failed: the
+	// application raises the counter (monotonically) and the latch is cleared,
+	// so the buttons report once more. It clears the latch ONLY: the guard
+	// clock (the 600 ms after a button gains the focus) and TakeFocus are the
+	// call's, not the attempt's, so a failed attempt neither restarts the
+	// guard nor moves the focus again.
+	Rearm uint64
 	// TakeFocus moves the keyboard focus to the card itself (an invisible,
 	// named focus stop that does nothing) in the frame its CallID first
 	// appears, so that a key typed or held in that moment lands on nothing:
@@ -145,7 +153,7 @@ func IncomingCallCard(c *ui.Context, p IncomingCallProps) IncomingCallResult {
 		Background(env.P.Surface).TextColor(env.P.Text).Border(tokens.IncomingBorderWidth, env.P.CallRingingBorder)
 	w := paneWidth(cc, root, p.Width)
 	st := ui.Local(root, "incoming", func() incomingState { return incomingState{} })
-	g, restarted := guardOf(root, p.CallID, 0)
+	g, restarted := guardOf(root, p.CallID, p.Rearm)
 	st.g = g
 	if restarted {
 		st.tried = false
@@ -298,6 +306,10 @@ func incomingSurface(c *ui.Context, env theme.Env, p *IncomingCallProps, st *inc
 // number is never cut in the middle or at its end while there is a way not to):
 // first the labelled buttons, then icon-only ones, then a smaller avatar, last
 // the address wraps onto a second line.
+//
+// The rule for the address, the same as everywhere in the kit: a phone number is never cut (it wraps, two lines at most, after
+// the layout gave it every chance to fit); a SIP address (one with a host, "sip:bob@example.org") may be cut at its END, on one
+// line, with an ellipsis and the whole address in a tooltip, so it never takes more than IncomingBannerMinText from the layout.
 func bannerPlan(c *ui.Context, p *IncomingCallProps, w float32) (labelled bool, avatar float32, addrLines int) {
 	btn := func(label string) float32 {
 		return 2*tokens.IncomingButtonPadX + tokens.ActionIconSize + tokens.CallGapNormal + measureLine(c, label, tokens.ButtonText)
@@ -308,6 +320,9 @@ func bannerPlan(c *ui.Context, p *IncomingCallProps, w float32) (labelled bool, 
 		return 2*tokens.IncomingBorderWidth + 2*tokens.IncomingPad + av + 2*tokens.IncomingGap
 	}
 	addr := measureLine(c, p.Address, tokens.CallerNumber)
+	if !addressIsNumber(p.Address) {
+		addr = min(addr, tokens.IncomingBannerMinText) // it may end-truncate: it asks no more than the minimum
+	}
 	need := max(min(measureLine(c, p.Name, tokens.IncomingBannerName), tokens.IncomingBannerMinText), addr)
 	switch {
 	case w-fixed(tokens.IncomingBannerAvatar)-labelledW >= need:
@@ -318,6 +333,22 @@ func bannerPlan(c *ui.Context, p *IncomingCallProps, w float32) (labelled bool, 
 		return false, tokens.AvatarMedium, 1
 	}
 	return false, tokens.AvatarMedium, 2
+}
+
+// addressIsNumber reports whether an address is a phone number (digits and the usual separators and dial characters, at least
+// one digit) rather than a SIP address: a number is never cut, a SIP address may be cut at its end.
+func addressIsNumber(s string) bool {
+	digits := false
+	for _, r := range s {
+		switch {
+		case r >= '0' && r <= '9':
+			digits = true
+		case strings.ContainsRune("+*#()-. \u00a0\u202f", r):
+		default:
+			return false
+		}
+	}
+	return digits
 }
 
 func incomingBanner(c *ui.Context, env theme.Env, p *IncomingCallProps, st *incomingState, fr *incomingFrame, w float32, now time.Time) {
@@ -333,7 +364,13 @@ func incomingBannerBody(c *ui.Context, env theme.Env, p *IncomingCallProps, st *
 		Text(c, p.Name, tokens.IncomingBannerName).SingleLine()
 		Text(c, p.Label, tokens.CallState).TextColor(env.P.CallRinging).SingleLine()
 		if p.Address != "" {
-			Text(c, p.Address, tokens.CallerNumber).TextColor(env.P.TextSecondary).MaxLines(addrLines)
+			t := Text(c, p.Address, tokens.CallerNumber).TextColor(env.P.TextSecondary)
+			if addressIsNumber(p.Address) {
+				t.MaxLines(addrLines) // a number wraps, it is never cut
+			} else {
+				t.SingleLine() // a SIP address ends with an ellipsis, the whole of it is in the tooltip
+				Tooltip(c, t, TooltipProps{Text: p.Address})
+			}
 		}
 	})
 	iconOnly := !labelled

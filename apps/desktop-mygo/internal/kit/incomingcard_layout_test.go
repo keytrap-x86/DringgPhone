@@ -128,3 +128,50 @@ func TestIncomingPopupFitsItsWindow(t *testing.T) {
 		}
 	}
 }
+
+func TestAddressIsNumber(t *testing.T) {
+	for s, want := range map[string]bool{"+33 4 56 78 90 12": true, "0612345678": true, "(02) 555-0100": true, "*21#": true, "602": true,
+		"sip:bob@example.org": false, "bob@example.org": false, "alice": false, "": false, "+++": false, "sip:602@pbx": false} {
+		if got := addressIsNumber(s); got != want {
+			t.Errorf("addressIsNumber(%q) = %v, want %v", s, got, want)
+		}
+	}
+}
+
+// A long SIP address in the banner ends with an ellipsis on ONE line, keeps the labelled buttons as long as the minimum text
+// width fits, and carries the whole address in its tooltip; a phone number of the same banner is never cut.
+func TestIncomingBannerSIPAddressEndTruncatesWithATooltip(t *testing.T) {
+	const sip = "sip:anne-sophie.de-la-fontaine-beauregard@sip.entreprise-exemple.fr"
+	for _, w := range []int{320, 360, 480, 560, 760} {
+		tt, res := incomingView(t, IncomingBanner, "Bob Durand", sip, w, 200, false)
+		var found bool
+		for _, a := range tt.AccessAll() {
+			if a.Description == sip {
+				found = true
+				if a.Bounds.H > 22 {
+					t.Errorf("w=%d: the SIP address is %v high: it must stay on one line", w, a.Bounds.H)
+				}
+				if a.Bounds.X+a.Bounds.W > res.Rect.X+res.Rect.W {
+					t.Errorf("w=%d: the SIP address overflows the banner: %+v in %+v", w, a.Bounds, res.Rect)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("w=%d: the full address is not in a tooltip", w)
+		}
+		if res.Rect.H != tokens.IncomingBannerHeight {
+			t.Errorf("w=%d: banner %v high", w, res.Rect.H)
+		}
+		a, _ := tt.Access("Répondre à Bob Durand")
+		if w >= 560 && a.Bounds.W <= tokens.IconButtonLg+1 {
+			t.Errorf("w=%d: a long SIP address took the labels away from the buttons", w)
+		}
+	}
+	// a number: no tooltip (it is whole), at least up to its two lines
+	tt, _ := incomingView(t, IncomingBanner, "Bob Durand", "+33 4 56 78 90 12", 360, 200, false)
+	for _, a := range tt.AccessAll() {
+		if a.Description == "+33 4 56 78 90 12" {
+			t.Error("a phone number carries a tooltip")
+		}
+	}
+}

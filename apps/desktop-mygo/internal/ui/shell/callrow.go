@@ -42,7 +42,7 @@ func (w *Window) rowMenu(id domain.CallID) *bool {
 // the kit's result (Select: the row itself was pressed).
 func (w *Window) CallRow(c *ui.Context, env theme.Env, f Frame, r present.CallRowPresentation, o RowOptions) kit.CallRowResult {
 	src := domain.None[domain.CallID]()
-	if cs, ok := w.consult.Get(); ok {
+	if cs, ok := w.snap.Consultation.Get(); ok {
 		src = domain.Some(cs.Source)
 	}
 	row := vm.RowProps(vm.RowInput{Loc: w.loc, State: f.Snap.State, Row: r, Now: f.Now, ConsultSource: src, Selected: o.Selected})

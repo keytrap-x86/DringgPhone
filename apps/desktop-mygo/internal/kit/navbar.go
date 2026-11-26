@@ -48,9 +48,16 @@ type NavItem struct {
 
 // NavBarProps describes one NavBar.
 type NavBarProps struct {
-	Items    []NavItem
+	Items []NavItem
+	// Selected is the chosen item (the bar writes it when the user chooses another).
 	Selected *int
-	Variant  NavVariant
+	// NoSelection draws the bar with no item chosen (the current destination is not one of the items, as Settings is: it is
+	// opened from the title bar): no item has the accent, the selection bar or the selected state for assistive technology.
+	// Selected may then be nil or stale; it is ignored for the look. Tab enters at the first item. An item chosen by the
+	// keyboard (arrows, Home, End) or pressed is reported in Pressed, and Changed is true, and Selected (when set) takes
+	// its index, so the caller can navigate; the next frame it clears NoSelection.
+	NoSelection bool
+	Variant     NavVariant
 	// HideLabels drops the labels of a bottom bar (they become tooltips).
 	// WindowWidth, when set, drops them below tokens.NavBottomLabelsWidth
 	// (360) as the spec asks; pass c.Size()'s width.
@@ -126,8 +133,13 @@ func badgeText(n int) string {
 func NavBar(c *ui.Context, p NavBarProps) NavBarResult {
 	res := NavBarResult{Pressed: -1}
 	n := len(p.Items)
-	if p.Selected == nil || n == 0 {
+	if n == 0 || (p.Selected == nil && !p.NoSelection) {
 		return res
+	}
+	sel := p.Selected
+	var scratch int
+	if p.NoSelection {
+		sel = &scratch // the tab list needs a chosen index: it is the first item, which is not drawn as chosen
 	}
 	key := p.Key
 	if key == nil {
@@ -135,10 +147,10 @@ func NavBar(c *ui.Context, p NavBarProps) NavBarResult {
 	}
 	cc := c.Key(key)
 	env := theme.Of(cc)
-	if *p.Selected < 0 || *p.Selected >= n {
-		*p.Selected = 0
+	if *sel < 0 || *sel >= n {
+		*sel = 0
 	}
-	before := *p.Selected
+	before := *sel
 	bottom := p.Variant == NavBottom
 	labels := p.labelsShown()
 
@@ -154,7 +166,7 @@ func NavBar(c *ui.Context, p NavBarProps) NavBarResult {
 	}
 	res.Rect = outer.Bounds()
 	outer.Children(func() {
-		parts := ui.TabsBase(c, p.Selected, n)
+		parts := ui.TabsBase(c, sel, n)
 		list := parts.List.Label(p.AccessLabel)
 		if bottom {
 			list = list.Fill().Padding(0)
@@ -166,10 +178,14 @@ func NavBar(c *ui.Context, p NavBarProps) NavBarResult {
 			for i, it := range p.Items {
 				tab := parts.Tab(i).Disabled(it.Disabled).DimDisabled(false)
 				st := stateOf(tab, it.Disabled)
-				look := NavItemLook(env, p.Variant, i == *p.Selected, st)
+				chosen := i == *sel && !p.NoSelection
+				look := NavItemLook(env, p.Variant, chosen, st)
 				name := it.AccessLabel
 				if name == "" {
 					name = it.Label
+				}
+				if p.NoSelection {
+					tab = tab.Selected(false).AccessSelected(false)
 				}
 				tab = tab.Label(name).Radius(tokens.Radius).FocusRing(false).Shrink(0).
 					Background(fade(tab, env, "bg", look.Background)).TextColor(fade(tab, env, "fg", look.Foreground))
@@ -201,7 +217,16 @@ func NavBar(c *ui.Context, p NavBarProps) NavBarResult {
 			}
 		})
 	})
-	res.Changed = *p.Selected != before
+	res.Changed = *sel != before
+	if p.NoSelection && res.Changed {
+		// the keyboard moved the (hidden) choice: it is the user's choice now
+		if res.Pressed < 0 {
+			res.Pressed = *sel
+		}
+		if p.Selected != nil {
+			*p.Selected = *sel
+		}
+	}
 	return res
 }
 

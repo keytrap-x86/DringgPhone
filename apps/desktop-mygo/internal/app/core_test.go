@@ -414,9 +414,11 @@ func TestTrayCommandsAndWindowClose(t *testing.T) {
 	waitFor(t, "settings", 2*time.Second, func() bool { h.ui.mu.Lock(); defer h.ui.mu.Unlock(); return h.ui.settings == 1 })
 	// the preference off: closing the window quits
 	c.SetKeepRunningInTray(false, nil)
-	if a := c.WindowClosed(); a != QuitApp {
-		t.Fatalf("with keep-running off: %v", a)
+	// with the call still live the close never quits over it: the question is asked and the app stays
+	if a := c.WindowClosed(); a != KeepRunning || c.Quitting() {
+		t.Fatalf("with keep-running off and a live call: %v quitting=%v", a, c.Quitting())
 	}
+	c.ConfirmPendingQuit()
 	<-c.Done()
 }
 

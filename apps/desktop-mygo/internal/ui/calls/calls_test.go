@@ -130,6 +130,36 @@ func TestAnswerFailureRearms(t *testing.T) {
 	}
 }
 
+// A failed Answer pressed with the keyboard re-arms the latch only: the card does not grab the focus again (it stays on Answer) and
+// the 600 ms guard is not restarted, so the next key press answers at once (it used to be guarded again, and the focus jumped).
+func TestAnswerFailureKeepsFocusAndGuard(t *testing.T) {
+	h, a := newH(t, "en", 480)
+	h.Fake.Incoming(20, a, uitest.Bob)
+	h.Settle()
+	answer, _ := names(h.Fake.Localizer(), "Bob Durand")
+	for i := 0; i < 5 && !h.TT.Focused(answer); i++ {
+		h.Key(0, ui.KeyTab)
+	}
+	if !h.TT.Focused(answer) {
+		t.Fatal("Tab did not reach Answer")
+	}
+	h.Elapse(700)
+	h.Fake.Rig.Engine.FailNext("answer", domain.NewEngineError(domain.ErrSip, "refused"), 1)
+	h.Key(0, ui.KeyEnter)
+	h.Lanes()
+	h.Settle()
+	if n := asked(h, "answer 20"); n != 1 {
+		t.Fatalf("asked %v", h.Fake.Asked())
+	}
+	if !h.TT.Focused(answer) {
+		t.Fatalf("the focus jumped after the failure: %v", h.TT.Texts())
+	}
+	h.Key(0, ui.KeyEnter)
+	if n := asked(h, "answer 20"); n != 2 {
+		t.Fatalf("the second press was guarded or latched: asked %v", h.Fake.Asked())
+	}
+}
+
 // Another call is live: the ringing call is the pinned banner above the Calls content, the active call keeps its card, and
 // Answer sends only the answer (the core holds the active call: the UI adds nothing).
 func TestIncomingOverActiveCallIsABanner(t *testing.T) {

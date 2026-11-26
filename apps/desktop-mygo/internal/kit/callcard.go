@@ -39,6 +39,13 @@ type CallCardProps struct {
 	Name, Address, Caption string
 	// AccessLabel names the card ("Alice Martin, Connected"); empty uses Name.
 	AccessLabel string
+	// CopyLabel and CopiedLabel put the copy affordance at the END of the address
+	// line (a CopyButton: icon only, named CopyLabel, "copied" confirmation
+	// CopiedLabel for tokens.CopiedConfirmation): "Copy number of Alice". Both are
+	// required to show it; empty CopyLabel (or an empty Address, or an Ended card)
+	// shows none. The kit never touches the clipboard: CallCardResult.Copy tells the
+	// application to copy the address.
+	CopyLabel, CopiedLabel string
 	// Status is the state line: icon kind, text, detail, tone.
 	Status CallStatus
 	// Duration is the already formatted time ("02:14"), empty to hide it;
@@ -93,6 +100,8 @@ type CallCardResult struct {
 	Mute, Hold, Keypad, Transfer, HangUp, Dismiss bool
 	// DismissNotice: the dismiss button of the transfer line was pressed.
 	DismissNotice bool
+	// Copy: the copy button at the end of the address line was pressed.
+	Copy bool
 	// Guarded: a key press on Hang up was dropped by the guard in this frame.
 	Guarded bool
 	Rect    ui.Rect
@@ -152,7 +161,16 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 			ns = tokens.CallerNameRoomy
 		}
 		Text(c, p.Name, ns).TextAlign(ui.Center).MaxLines(2).AlignSelf(ui.Stretch).MinWidth(0).Role(ui.RoleHeading).Level(2)
-		if p.Address != "" {
+		switch {
+		case p.Address != "" && p.CopyLabel != "":
+			// the address and its copy button share the line: the text truncates, the button never shrinks
+			ui.Row(c.Key("address")).AlignSelf(ui.Stretch).MinWidth(0).Justify(ui.Center).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Children(func() {
+				Text(c, p.Address, tokens.CallerNumber).TextColor(env.P.TextSecondary).TruncateMiddle().SingleLine().Shrink(1).MinWidth(0)
+				if CopyButton(c, CopyButtonProps{Key: "copy", Label: p.CopyLabel, CopiedLabel: p.CopiedLabel}) {
+					res.Copy = true
+				}
+			})
+		case p.Address != "":
 			Text(c, p.Address, tokens.CallerNumber).TextColor(env.P.TextSecondary).TruncateMiddle().SingleLine().TextAlign(ui.Center).AlignSelf(ui.Stretch).MinWidth(0)
 		}
 		if p.Caption != "" {

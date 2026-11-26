@@ -6,7 +6,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/kit/kittest"
 	"dringgphone/desktop/internal/prefs"
@@ -59,7 +58,7 @@ func New(t testing.TB, o Options) *Harness {
 	f := NewFake(t, o.Lang)
 	h := &Harness{T: t, Fake: f}
 	themes := theme.NewManager(&prefs.Memory{}, "", nil)
-	h.Win = shell.New(shell.Deps{Core: f, Themes: themes, OS: o.OS, Now: func() domain.Timestamp { return f.Now() }})
+	h.Win = shell.New(shell.Deps{Core: f, Themes: themes, OS: o.OS})
 	h.Dial = dial.New(h.Win, shell.NewCoreSuggestions(h.Win))
 	h.Calls = calls.New(h.Win)
 	h.Win.Register(h.Dial, h.Calls)

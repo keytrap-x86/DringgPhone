@@ -47,6 +47,17 @@ func (r *windowRef) set(w *mygo.Window) {
 	r.mu.Unlock()
 }
 
+// closeGuarded adapts a toolkit window to app.CloseRequestWindow: the close event is preventable (CloseEvent.PreventDefault).
+type closeGuarded struct{ *mygo.Window }
+
+func (g closeGuarded) OnCloseRequest(fn func() bool) (off func()) {
+	return g.Window.OnClose(func(e *mygo.CloseEvent) {
+		if fn() {
+			e.PreventDefault()
+		}
+	})
+}
+
 func run() int {
 	// 1. The command line: pure; --help and a usage error end here, before anything is touched.
 	parsed := app.Parse(os.Args[1:], os.LookupEnv)
@@ -135,7 +146,7 @@ func run() int {
 			root.Unbind()
 			win.set(nil)
 		})
-		return w
+		return closeGuarded{w}
 	}
 
 	// Closing the last window must not quit by itself: the core decides (close-to-tray, or the shutdown first).
@@ -144,19 +155,13 @@ func run() int {
 		if core == nil {
 			return
 		}
-		select {
-		case <-core.Done():
-			return // the shutdown has finished: let MyGo go on (App.Exit usually ends the process before this)
-		default:
+		// Every OS quit (the menu, Cmd+Q, SIGINT, SIGTERM) goes through the core's rule (app.DecideNativeQuit): the session end
+		// shuts down synchronously and cannot be cancelled; a live call asks first (the toolkit's quit is prevented, the app
+		// stays); anything else starts the shutdown, and the process ends with App.Exit(code), which keeps the exit code (the
+		// quit's own grace path would exit 0). After the user confirmed, a second pass finds the shutdown running and asks nothing.
+		if core.OnNativeQuit(e.SessionEnding).Prevent() {
+			e.PreventDefault()
 		}
-		if e.SessionEnding {
-			core.ShutdownSession(app.SessionShutdownBudget) // the OS ends the session: synchronous, bounded, engine first, cannot be cancelled
-			return
-		}
-		// An OS quit (menu, SIGINT, SIGTERM), or a second one while the shutdown runs: the engine shuts down first, then the
-		// process ends with App.Exit(code), which keeps the exit code (the quit's own grace path would exit 0).
-		e.PreventDefault()
-		core.RequestQuit(nil)
 	})
 	mygo.App.OnDidBecomeActive(func() {
 		if core != nil {

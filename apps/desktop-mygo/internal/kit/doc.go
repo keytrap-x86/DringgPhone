@@ -71,5 +71,13 @@
 //     for one call is never armed for another that comes to the same place.
 //     Pointer and assistive presses are not guarded but are latched. Other
 //     call actions (Switch, Hold, Mute, Transfer, Return) only ignore
-//     auto-repeat. Enter on a RowList row only activates the row.
+//     auto-repeat. Enter on a RowList row only activates the row. IncomingCallProps
+//     has Rearm too: it clears the latch ONLY (the guard clock and the focus grab
+//     belong to the call, not to the attempt).
+//  12. Anchored panels. A panel that hangs from a control and leaves the page
+//     usable is a Popover (popover.go: non-modal, role dialog with a required name,
+//     below or above with a flip, start or end aligned, focus into it on open and
+//     back to the anchor on Escape, closed by Escape, a press outside or the focus
+//     leaving); a panel that needs the whole window's attention is a Dialog. A
+//     window narrower than tokens.PopoverMinWindowWidth uses the Dialog (PopoverFits).
 package kit

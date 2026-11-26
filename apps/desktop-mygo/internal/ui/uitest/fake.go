@@ -213,7 +213,7 @@ func (f *Fake) Snapshot() app.Snapshot {
 	defer f.mu.Unlock()
 	st := f.Rig.Store.State()
 	s := app.Snapshot{Revision: f.rev, State: st, Meta: f.Rig.Store.Meta(), Realtime: f.Realtime, Unverified: maps(f.Unverified),
-		Ticking: present.NeedsDurationTicker(st)}
+		Ticking: present.NeedsDurationTicker(st), Now: f.Rig.Clock.Now(), Consultation: f.sup.Snapshot(st)}
 	if f.quitPending {
 		s.QuitPending, s.QuitLive = true, present.LiveCallCount(st)
 	}
@@ -352,6 +352,7 @@ func (f *Fake) supervised(op func() error, done func(domain.Option[intents.Consu
 	f.onCall(func() {
 		err := op()
 		c := f.sup.Snapshot(f.Rig.Store.State())
+		f.Publish() // the core publishes Snapshot.Consultation after every supervised step
 		if done != nil {
 			f.post(func() { done(c, err) })
 		}
@@ -386,6 +387,39 @@ func (f *Fake) SubmitCall(work func(*app.CallEnv)) bool {
 func (f *Fake) Submit(work func(*app.Env)) bool {
 	f.onSlow(func() { work(f.slowEnv()) })
 	return true
+}
+
+// DismissCall removes an ended call from the list.
+func (f *Fake) DismissCall(id domain.CallID) bool {
+	f.ask("dismiss %d", id)
+	return f.SubmitCall(func(e *app.CallEnv) { e.Store.DismissCall(id) })
+}
+
+// DismissTransferMessage dismisses the transfer message of a call.
+func (f *Fake) DismissTransferMessage(id domain.CallID) bool {
+	f.ask("dismiss-transfer %d", id)
+	return f.SubmitCall(func(e *app.CallEnv) { e.Store.DismissTransferMessage(id) })
+}
+
+// DismissError clears the error banner.
+func (f *Fake) DismissError() bool {
+	f.ask("dismiss-error")
+	return f.SubmitCall(func(e *app.CallEnv) { e.Store.DismissError() })
+}
+
+// ClearMissedCalls acknowledges the missed calls.
+func (f *Fake) ClearMissedCalls() bool {
+	return f.SubmitCall(func(e *app.CallEnv) { e.Store.ClearMissedCalls() })
+}
+
+// RetryRegistration is the "Try again" of an account notice.
+func (f *Fake) RetryRegistration(profile domain.UUID, done func(error)) {
+	f.ask("retry-registration")
+	f.onSlow(func() {
+		if done != nil {
+			f.post(func() { done(nil) })
+		}
+	})
 }
 
 // SetAccountEnabled is the registration retry.

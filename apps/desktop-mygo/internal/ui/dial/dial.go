@@ -111,10 +111,10 @@ func (d *Dest) FocusField() { d.focusGen++ }
 // Text is the draft in the field.
 func (d *Dest) Text() string { return d.text }
 
-// Typed receives a digit or a letter typed with no text control focused: a digit goes as a tone to the call on the speaker when
+// Typed receives a digit, "*", "#", "+" or a letter typed with no text control focused: a digit, "*" or "#" goes as a tone to the call on the speaker when
 // the pad is in tones mode, anything else is inserted in the field, which takes the focus (UI-079).
 func (d *Dest) Typed(f shell.Frame, r rune) bool {
-	if r >= '0' && r <= '9' && d.svc.PadSendsTones() {
+	if (r >= '0' && r <= '9' || r == '*' || r == '#') && d.svc.PadSendsTones() {
 		d.pressKey(f, r)
 		return true
 	}
@@ -370,7 +370,11 @@ func (d *Dest) pad(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fra
 		}
 		keys := make([]kit.KeyDef, 0, len(present.Keys))
 		for _, k := range present.Keys {
-			keys = append(keys, kit.KeyDef{Value: string(k.Digit), Digit: string(k.Digit), Letters: k.Letters, AccessLabel: present.AccessibilityLabel(loc, k.Digit, k.Letters)})
+			def := kit.KeyDef{Value: string(k.Digit), Digit: string(k.Digit), Letters: k.Letters, AccessLabel: present.AccessibilityLabel(loc, k.Digit, k.Letters)}
+			if k.Digit == '0' {
+				def.LongValue = "+" // the standard phone gesture: hold 0 for + (the keyboard types + in the field)
+			}
+			keys = append(keys, def)
 		}
 		ui.Row(c.Key("keys")).AlignSelf(ui.Center).Children(func() {
 			r := kit.Keypad(c, kit.KeypadProps{Key: "keypad", Keys: keys, Size: kit.KeySizeFor(f.Layout.Width), Flash: &d.flash, AccessLabel: loc.T(i18n.DialPad)})

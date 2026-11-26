@@ -489,3 +489,66 @@ func TestNavBarRingingBadge(t *testing.T) {
 		t.Error("the count item is still named")
 	}
 }
+
+// NoSelection: no item looks chosen (no accent text, no selection bar, not selected for assistive technology), in every
+// variant and both themes; a click or a key still reports the item so the caller can navigate.
+func TestNavNoSelection(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, v := range []NavVariant{NavBottom, NavRail, NavRailLabels} {
+			o := kittest.Options{W: 480, H: 300, Dark: dark}
+			h, tt := newNav(t, NavBarProps{Variant: v, NoSelection: true}, o)
+			h.props.Selected = nil // the caller needs none
+			env := theme.ForPalette(dark, false)
+			for _, a := range tt.AccessAll() {
+				if a.Role == ui.RoleTab && a.Selected {
+					t.Errorf("dark=%v v=%d: %q is selected", dark, v, a.Name)
+				}
+			}
+			// pixels: the first item's selection bar (and the rail's soft fill) are absent
+			img := kittest.ImageOf(tt)
+			first, ok := tt.AccessByRole(ui.RoleTab, "Clavier")
+			if !ok {
+				t.Fatal("no first item")
+			}
+			probe := [2]float32{first.Bounds.X + first.Bounds.W/2, first.Bounds.Y + 1}
+			if v != NavBottom {
+				probe = [2]float32{first.Bounds.X + 1, first.Bounds.Y + first.Bounds.H/2}
+			}
+			if got := kittest.PixelAt(img, probe[0], probe[1]); kittest.Near(got, env.P.Accent, 6) {
+				t.Errorf("dark=%v v=%d: the selection bar is drawn: %v", dark, v, got)
+			}
+			// control: the same probe finds the bar when the first item is chosen
+			_, tc := newNav(t, NavBarProps{Variant: v}, o)
+			if got := kittest.PixelAt(kittest.ImageOf(tc), probe[0], probe[1]); !kittest.Near(got, env.P.Accent, 6) {
+				t.Errorf("dark=%v v=%d: the probe does not see the selection bar of a chosen item: %v", dark, v, got)
+			}
+			if v != NavBottom {
+				mid := kittest.PixelAt(img, first.Bounds.X+first.Bounds.W/2, first.Bounds.Y+3)
+				if kittest.Near(mid, env.P.AccentSoft.Over(env.P.Surface), 3) {
+					t.Errorf("dark=%v v=%d: the soft fill is drawn", dark, v)
+				}
+			}
+			// the whole bar is still a tab list that can be used: Tab enters at the first item
+			kittest.Tab(tt)
+			if !tt.Focused("Clavier") {
+				t.Errorf("dark=%v v=%d: Tab does not enter at the first item: %v", dark, v, focusedNames(tt))
+			}
+			// a click reports the item
+			if err := tt.Click("Contacts"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if len(h.pressed) == 0 || h.pressed[len(h.pressed)-1] != 3 {
+				t.Errorf("dark=%v v=%d: pressed %v", dark, v, h.pressed)
+			}
+		}
+	}
+	// the keyboard: an arrow reports the item it moved to, once
+	h, tt := newNav(t, NavBarProps{Variant: NavRail, NoSelection: true}, kittest.Options{W: 480, H: 300})
+	kittest.Tab(tt)
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	if len(h.pressed) != 1 || h.pressed[0] != 1 || !h.res.Changed && h.changes == 0 {
+		t.Errorf("Down: pressed %v changes %d", h.pressed, h.changes)
+	}
+}

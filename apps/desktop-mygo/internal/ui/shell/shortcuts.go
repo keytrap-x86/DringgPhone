@@ -9,9 +9,8 @@ import (
 	uistr "dringgphone/desktop/internal/ui"
 )
 
-// digitKeys and letterKeys are the keys that type into the dial field with no text control focused. MyGo reports a typed
-// character only to a text input; with none focused there is no event for "*", "#" or "+" (they have no Key): those work once
-// the field has the focus.
+// digitKeys and letterKeys are the keys that type into the dial field with no text control focused (a Key per digit and letter).
+// "*", "#" and "+" have no Key: observeText routes them from MyGo's text events instead.
 var digitKeys = []ui.Key{ui.Key0, ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9}
 
 var letterKeys = []ui.Key{ui.KeyA, ui.KeyB, ui.KeyC, ui.KeyD, ui.KeyE, ui.KeyF, ui.KeyG, ui.KeyH, ui.KeyI, ui.KeyJ, ui.KeyK, ui.KeyL, ui.KeyM,
@@ -67,14 +66,36 @@ func (w *Window) shortcuts(c *ui.Context, loc i18n.Localizer) {
 	}
 }
 
-// typed routes a digit or a letter typed with no text control focused: the current destination first (Dial types it into the
-// field or sends it as a tone, Calls sends it to the keypad call), else a digit goes as a tone to the call on the speaker when
+// observeText routes the characters that have no Key, "*", "#" and "+", typed while the focus is on something that takes no text
+// (a button, a nav item, a pad key): MyGo has no window-level text event, but an element that observes its input (ObserveInput)
+// sees the InputText events that come to the focus inside it, and the root is such an element. Digits and letters keep their per-key
+// shortcuts (shortcuts above) because those work on every OS and layout where a Key exists; these three have no Key to bind (Shift+8
+// is "*" only on some layouts), so the text event is the only way, and no key shortcut can type them twice.
+//
+// What this cannot do, from MyGo's documentation (InputText, ObserveInput) and verifiable only in a real window: on Linux the text
+// comes only while the focus takes text, so there "*", "#" and "+" typed first still need the field to have the focus (a digit or
+// letter typed before gives it the focus); and ObserveInput sees the text only while SOME element holds the focus, so after a click
+// that left nothing focused (an empty area, a control that just went away) these three are not seen until something is focused
+// again, while digits and letters (Shortcut, which needs no focus) still are.
+func (w *Window) observeText(c *ui.Context, ev ui.InputEvent) {
+	if ev.Kind != ui.InputText || w.dialogOpen() || c.FocusTakesText() {
+		return
+	}
+	for _, r := range ev.Text {
+		if r == '*' || r == '#' || r == '+' {
+			w.typed(r)
+		}
+	}
+}
+
+// typed routes a digit, a letter or "*", "#", "+" typed with no text control focused: the current destination first (Dial types it
+// into the field or sends it as a tone, Calls sends it to the keypad call), else a digit, "*" or "#" goes as a tone to the call on the speaker when
 // the pad is in tones mode (UI-079, UI-183).
 func (w *Window) typed(r rune) {
 	if w.dests[w.cur].Typed(w.frame(), r) {
 		return
 	}
-	if r >= '0' && r <= '9' && w.PadSendsTones() {
+	if (r >= '0' && r <= '9' || r == '*' || r == '#') && w.PadSendsTones() {
 		if t, ok := present.DTMFTarget(w.snap.State.AudioFocusCall()).Get(); ok {
 			w.SendTones(t, string(r))
 		}

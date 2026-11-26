@@ -49,10 +49,15 @@ type Core interface {
 	SupervisedBegin(source domain.CallID, destination string, done func(domain.Option[intents.Consultation], error))
 	SupervisedComplete(source domain.CallID, done func(domain.Option[intents.Consultation], error))
 	SupervisedCancel(source domain.CallID, done func(domain.Option[intents.Consultation], error))
+	DismissCall(id domain.CallID) bool
+	DismissTransferMessage(id domain.CallID) bool
+	DismissError() bool
+	ClearMissedCalls() bool
 	SubmitCall(work func(*app.CallEnv)) bool
 
 	// SLOW lane
 	SetAccountEnabled(enabled bool, profile domain.UUID, done func(error))
+	RetryRegistration(profile domain.UUID, done func(error))
 	RealtimeSelect(local domain.UUID, mode realtime.SelectionMode, done func(realtime.View, error))
 	ContactsSearch(query string, done func([]contacts.Contact))
 	HistoryReload(done func(app.HistoryData))
@@ -131,7 +136,9 @@ type Destination interface {
 	Back() bool
 	// Escape closes the topmost layer of the destination (a panel, a form); it reports whether there was one.
 	Escape() bool
-	// Typed receives a digit or a letter typed with no text field focused (a printable key, no Cmd, Ctrl or Alt); it reports
+	// Typed receives a digit, a letter or one of "*", "#", "+" typed with no text field focused (a printable key, no Cmd, Ctrl or Alt; the three
+	// symbols come from the window's text observer, on every destination, so a destination must ignore (return true or false) what it
+	// does not use); it reports
 	// whether it took it.
 	Typed(f Frame, r rune) bool
 	// Shortcuts are the destination's own keyboard shortcuts.

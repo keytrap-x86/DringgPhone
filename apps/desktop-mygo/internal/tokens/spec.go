@@ -22,6 +22,12 @@ const (
 const (
 	DisabledOpacity    float32 = 0.5
 	DisabledOpacityBar float32 = 0.45
+	// DisabledSolidMinContrast is the contrast the label of a disabled SOLID button (default, destructive, success, danger)
+	// keeps against its own dimmed fill. A disabled control is exempt from WCAG 1.4.3, but its label must stay readable: the
+	// plain 50 % dim of the whole button left 2.4:1 to 2.9:1 in dark (the disabled Call and Transfer buttons). The fill is still
+	// dimmed to DisabledOpacity, so a disabled button never looks enabled; the label is moved away from the fill until it
+	// reaches this ratio (a margin over 3:1 for anti-aliasing).
+	DisabledSolidMinContrast float32 = 3.2
 )
 
 // Focus ring (ui-spec 1.9). Two systems coexist.
@@ -410,6 +416,25 @@ var (
 	DialogFooterNote       = TextStyle{Size: 10, LineHeight: 1.6, Weight: WeightRegular}
 	DialogSmallTitle       = TextStyle{Size: 18, Weight: WeightSemibold6}
 	DialogSmallDescription = TextStyle{Size: 13, LineHeight: 1.6, Weight: WeightRegular}
+)
+
+// Popover: the non-modal panel anchored to a control (kit.Popover; the status panel under the status chip).
+const (
+	// PopoverWidth is the width the panel takes in a window with room for it; the window less twice PopoverEdgeGap is the cap.
+	PopoverWidth float32 = 360
+	// PopoverMinWidth is the narrowest a panel that fits its content goes.
+	PopoverMinWidth float32 = 240
+	// PopoverOffset is the gap between the anchor and the panel; PopoverEdgeGap how near the window's edge the panel may come.
+	PopoverOffset  float32 = 6
+	PopoverEdgeGap float32 = 8
+	// PopoverPadding is the padding of the panel; PopoverMinHeight the least height it keeps when the room is short (it scrolls).
+	PopoverPadding float32 = 16
+	// PopoverGap is the space between the blocks of a panel's body (title, rows).
+	PopoverGap       float32 = 12
+	PopoverMinHeight float32 = 120
+	// PopoverMinWindowWidth is the window width from which the status panel is a popover; narrower, a popover would span the
+	// whole window (at 320 it is 304 of 320 wide, with no room beside it to point to its anchor), so a modal Dialog is used.
+	PopoverMinWindowWidth float32 = 360
 )
 
 // Menus (ui-spec 4.2).

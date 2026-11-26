@@ -116,6 +116,9 @@ type Core struct {
 	keepRunning atomic.Bool
 	// supPending coalesces the supervised-transfer reconcile jobs.
 	supPending atomic.Bool
+	// consult is the supervised transfer as the CALL lane last read it (refreshConsult), published in Snapshot.Consultation.
+	consultMu sync.Mutex
+	consult   domain.Option[intents.Consultation]
 
 	unv      unverifiedSet
 	resyncs  atomic.Int64
@@ -479,6 +482,14 @@ type Snapshot struct {
 	Ticking bool
 	// Resyncs counts the event-loss resyncs of this run.
 	Resyncs int64
+	// Now is the store's clock at the publication: the value the call durations of this snapshot are read against, so a
+	// view never reads a second clock. While a duration is displayed the core publishes once a second (Ticking).
+	Now domain.Timestamp
+	// Consultation is the supervised transfer in progress (a consultation call made while the source call is held), a copy
+	// owned by the snapshot. Its model belongs to the CALL lane: that lane re-reads it after every state change that
+	// involves a call and after every supervised step, and publishes when it changed, so the value is at most one lane job
+	// behind State (the phase is derived from the state the job read). None without a transfer.
+	Consultation domain.Option[intents.Consultation]
 }
 
 // Snapshot reads the current publication. Cheap when nothing changed; safe from any goroutine. If something changed since the
@@ -500,8 +511,11 @@ func (c *Core) publication() *Snapshot {
 	s := &Snapshot{
 		Revision: c.pub.revision.Add(1), State: st, Meta: c.store.Meta(), Unverified: c.unv.copyFor(),
 		Quitting: c.quitting.Load(), Resyncs: c.resyncs.Load(), Tray: c.TrayStatus(), OS: c.OSStatus(),
-		Ticking: present.NeedsDurationTicker(st),
+		Ticking: present.NeedsDurationTicker(st), Now: c.store.Clock().Now(),
 	}
+	c.consultMu.Lock()
+	s.Consultation = c.consult
+	c.consultMu.Unlock()
 	if c.quitPending.Load() {
 		s.QuitPending, s.QuitLive = true, present.LiveCallCount(st)
 	}

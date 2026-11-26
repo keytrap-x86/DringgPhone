@@ -75,6 +75,7 @@ type kpHarness struct {
 	props   KeypadProps
 	flash   KeyFlash
 	pressed []string
+	longs   []bool // LongPress of each report
 	res     KeypadResult
 }
 
@@ -84,6 +85,7 @@ func (h *kpHarness) view(c *ui.Context, env theme.Env) {
 	h.res = Keypad(c, p)
 	if h.res.Pressed {
 		h.pressed = append(h.pressed, h.res.Value)
+		h.longs = append(h.longs, h.res.LongPress)
 	}
 }
 
@@ -568,4 +570,68 @@ func abs(v int) int {
 		return -v
 	}
 	return v
+}
+
+// Long press on 0 reports "+" once, at the moment tokens.KeyLongPress is up (the key is still down), and the release reports
+// nothing; a short press reports "0". Both with and without reduced motion, with the Tester clock.
+func TestKeypadLongPressZeroGivesPlus(t *testing.T) {
+	for _, reduce := range []bool{false, true} {
+		h, tt := newKeypad(t, KeypadProps{}, kittest.Options{ReduceMotion: reduce})
+		zero, ok := tt.Access("0, +")
+		if !ok {
+			t.Fatal("no zero key")
+		}
+		x, y := zero.Bounds.X+zero.Bounds.W/2, zero.Bounds.Y+zero.Bounds.H/2
+		// a short press: "0"
+		tt.Press(x, y)
+		tt.Frame()
+		tt.Advance(tokens.KeyLongPress - 100*time.Millisecond)
+		tt.Frame()
+		if len(h.pressed) != 0 {
+			t.Fatalf("reduce=%v: reported before the release or the time: %v", reduce, h.pressed)
+		}
+		tt.Release(x, y)
+		tt.Frame()
+		tt.Frame()
+		if len(h.pressed) != 1 || h.pressed[0] != "0" {
+			t.Fatalf("reduce=%v: a short press: %v, want [0]", reduce, h.pressed)
+		}
+		// a long press: "+" at the time, nothing on release
+		h.pressed, h.longs = nil, nil
+		tt.Press(x, y)
+		tt.Frame()
+		tt.Advance(tokens.KeyLongPress - 50*time.Millisecond)
+		tt.Frame()
+		if len(h.pressed) != 0 {
+			t.Fatalf("reduce=%v: reported 50 ms early: %v", reduce, h.pressed)
+		}
+		tt.Advance(60 * time.Millisecond)
+		tt.Frame()
+		if len(h.pressed) != 1 || h.pressed[0] != "+" || len(h.longs) == 0 || !h.longs[len(h.longs)-1] {
+			t.Fatalf("reduce=%v: after the time: %v long=%v", reduce, h.pressed, h.longs)
+		}
+		// held on: still once
+		tt.Advance(2 * time.Second)
+		tt.Frame()
+		tt.Release(x, y)
+		tt.Frame()
+		tt.Frame()
+		if len(h.pressed) != 1 {
+			t.Errorf("reduce=%v: the release or the hold reported again: %v", reduce, h.pressed)
+		}
+		// a key without a long value does not long-press
+		h.pressed = nil
+		five, _ := tt.Access("5, J K L")
+		fx, fy := five.Bounds.X+five.Bounds.W/2, five.Bounds.Y+five.Bounds.H/2
+		tt.Press(fx, fy)
+		tt.Frame()
+		tt.Advance(2 * time.Second)
+		tt.Frame()
+		tt.Release(fx, fy)
+		tt.Frame()
+		tt.Frame()
+		if len(h.pressed) != 1 || h.pressed[0] != "5" || h.longs[len(h.longs)-1] {
+			t.Errorf("reduce=%v: a held 5: %v", reduce, h.pressed)
+		}
+	}
 }

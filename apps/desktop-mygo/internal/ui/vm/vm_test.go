@@ -203,7 +203,7 @@ func TestBarCallPrefersTheSpeakerAndCountsLiveCalls(t *testing.T) {
 	}
 }
 
-// The incoming card is keyed by the call and the attempt: a failed answer changes the identity and so re-arms the kit's latch.
+// The incoming card is keyed by the call; a failed answer raises Rearm (the identity is unchanged: the guard and focus stay).
 func TestIncomingPropsKey(t *testing.T) {
 	f, a := fake(t, "fr")
 	f.Incoming(20, a, uitest.Bob)
@@ -211,8 +211,8 @@ func TestIncomingPropsKey(t *testing.T) {
 	b := present.IncomingBanner(loc, f.Snapshot().State, intents.AccountTitleIn).Unwrap()
 	p0 := vm.IncomingProps(loc, b, kit.IncomingSurface, 0)
 	p1 := vm.IncomingProps(loc, b, kit.IncomingSurface, 1)
-	if p0.CallID == p1.CallID || p0.CallID != (vm.CallKey{Call: 20}) {
-		t.Errorf("ids %v %v", p0.CallID, p1.CallID)
+	if p0.CallID != p1.CallID || p0.CallID != domain.CallID(20) || p0.Rearm != 0 || p1.Rearm != 1 {
+		t.Errorf("ids %v %v rearm %d %d", p0.CallID, p1.CallID, p0.Rearm, p1.Rearm)
 	}
 	if p0.Name != "Bob Durand" || p0.AnswerLabel != "Répondre" || p0.DeclineLabel != "Refuser" || p0.AnswerHint != "" || p0.DeclineHint != "" {
 		t.Errorf("props %+v", p0)

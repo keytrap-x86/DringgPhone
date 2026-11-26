@@ -143,3 +143,65 @@ func TestCallCardActionPressedReportsIndex(t *testing.T) {
 		t.Errorf("pressed index %d, want 2", idx)
 	}
 }
+
+// The copy button sits at the END of the address line, inline, at every width; it reports Copy, confirms, shows none on an
+// ended card or without a label, and the address text truncates before the button does.
+func TestCallCardCopyIsInlineOnTheAddressLine(t *testing.T) {
+	for _, w := range []int{320, 360, 480, 1040} {
+		p := frCard()
+		p.CopyLabel, p.CopiedLabel = "Copier le numéro d'Anne-Sophie", "Numéro copié"
+		h, tt := newCardHarness(t, p, kittest.Options{W: w, H: 760})
+		_ = h
+		b, ok := tt.Access(p.CopyLabel)
+		if !ok {
+			t.Fatalf("w=%d: no copy button", w)
+		}
+		// the button is inside the card, right of the address text's start and level with it
+		addr := textBounds(t, tt, p.Address)
+		if b.Bounds.X < addr.X || b.Bounds.X+b.Bounds.W > float32(w)+0.01 {
+			t.Errorf("w=%d: button %+v vs address %+v: not at the end of the line", w, b.Bounds, addr)
+		}
+		cy, ay := b.Bounds.Y+b.Bounds.H/2, addr.Y+addr.H/2
+		if cy-ay > 2 || ay-cy > 2 {
+			t.Errorf("w=%d: the button is not level with the address: %v vs %v", w, cy, ay)
+		}
+		if addr.X+addr.W > b.Bounds.X+0.5 {
+			t.Errorf("w=%d: the address %+v runs under the button %+v", w, addr, b.Bounds)
+		}
+		if h.res.Rect.W > 0 && (b.Bounds.X < h.res.Rect.X || b.Bounds.X+b.Bounds.W > h.res.Rect.X+h.res.Rect.W) {
+			t.Errorf("w=%d: the button leaves the card %+v", w, h.res.Rect)
+		}
+		clickRect(tt, b.Bounds)
+		if h.seen["copy"] != 1 {
+			t.Errorf("w=%d: Copy reported %d times", w, h.seen["copy"])
+		}
+		if _, ok := tt.Access(p.CopiedLabel); !ok {
+			t.Errorf("w=%d: no confirmation after the press", w)
+		}
+		kittest.AssertAllNamed(t, tt)
+	}
+	// none when the label is empty, and none on an ended card
+	p := frCard()
+	_, tt := newCardHarness(t, p, kittest.Options{W: 360, H: 760})
+	if _, ok := tt.Access("Copier le numéro d'Anne-Sophie"); ok {
+		t.Error("a copy button without CopyLabel")
+	}
+	p.CopyLabel, p.CopiedLabel, p.Ended = "Copier", "Copié", true
+	p.Status = CallStatus{Tone: ToneNone, Icon: IconPhoneOff, Text: "Terminé"}
+	_, tt = newCardHarness(t, p, kittest.Options{W: 360, H: 760})
+	if _, ok := tt.Access("Copier"); ok {
+		t.Error("a copy button on an ended card")
+	}
+}
+
+// textBounds is the box of the text element with this exact text.
+func textBounds(t *testing.T, tt *ui.Tester, text string) ui.Rect {
+	t.Helper()
+	for _, a := range tt.AccessAll() {
+		if a.Name == text {
+			return a.Bounds
+		}
+	}
+	t.Fatalf("no text %q in %v", text, tt.Texts())
+	return ui.Rect{}
+}

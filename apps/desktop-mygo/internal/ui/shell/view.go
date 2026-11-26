@@ -25,9 +25,10 @@ func (w *Window) View(c *ui.Context) {
 	w.drain()
 	width, _ := c.Size()
 	w.surface = incomingSurface(w.snap.State)
+	w.chipEl = ui.Element{} // set again by the title bar below, before the dialogs
 	w.shortcuts(c, loc)
 	w.autoDismiss(c)
-	ui.Column(c).Fill().Background(env.P.Surface).TextColor(env.P.Text).Children(func() {
+	ui.Column(c).Fill().Background(env.P.Surface).TextColor(env.P.Text).ObserveInput(func(ev ui.InputEvent) { w.observeText(c, ev) }).Children(func() {
 		w.titleBar(c, env, loc)
 		w.bandArea(c, env, loc)
 		if !w.surface {
@@ -69,6 +70,7 @@ func (w *Window) titleBar(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 		Status: func(fit *kit.ChipFit) {
 			r := kit.StatusChip(c, kit.StatusChipProps{Key: "chip", State: chip.State, Text: chip.Text, Detail: chip.Detail,
 				AccessLabel: uistr.T(loc, uistr.ChipOpenLabel) + ": " + chip.Text, Chevron: true, Open: w.statusOpen, Fit: fit})
+			w.chipEl = r.Element
 			if r.Clicked() {
 				w.statusOpen = !w.statusOpen
 			}
@@ -211,23 +213,30 @@ func (w *Window) content(c *ui.Context, env theme.Env, loc i18n.Localizer, width
 }
 
 func (w *Window) paneFrame(l kit.SplitLayout, width float32) Frame {
-	return Frame{Snap: &w.snap, Now: w.now(), Layout: l, Width: width, Svc: w}
+	return Frame{Snap: &w.snap, Now: w.clock(), Layout: l, Width: width, Svc: w}
 }
 
 // ---- navigation ----
 
 func (w *Window) nav(c *ui.Context, loc i18n.Localizer, l kit.SplitLayout) {
 	items := vm.NavItems(loc, w.snap.State)
+	// Settings has no nav item (the gear of the title bar opens it): while it is the current destination no item looks chosen.
+	// Any other destination is on the bar and is the chosen item.
 	w.navSel = 0
+	inBar := false
 	for i, d := range NavDests {
-		if d == w.lastNav {
-			w.navSel = i
+		if d == w.cur {
+			w.navSel, inBar = i, true
 		}
 	}
-	r := kit.NavBar(c, kit.NavBarProps{Key: "nav", Items: items, Selected: &w.navSel, Variant: l.NavVariant(), WindowWidth: l.Width,
+	r := kit.NavBar(c, kit.NavBarProps{Key: "nav", Items: items, Selected: &w.navSel, NoSelection: !inBar, Variant: l.NavVariant(), WindowWidth: l.Width,
 		AccessLabel: uistr.T(loc, uistr.NavLabel)})
-	if r.Pressed >= 0 && r.Pressed < len(NavDests) {
-		w.Go(NavDests[r.Pressed])
+	pressed := r.Pressed
+	if pressed < 0 && r.Changed {
+		pressed = w.navSel // the arrows, Home and End move the choice of the tab list: the destination follows it
+	}
+	if pressed >= 0 && pressed < len(NavDests) {
+		w.Go(NavDests[pressed])
 	}
 }
 
@@ -248,7 +257,7 @@ func (w *Window) callBar(loc i18n.Localizer) (callBarVM, bool) {
 		return callBarVM{}, false
 	}
 	mute, _, _, _ := w.Hints()
-	return callBarVM{vm.BarProps(loc, w.snap.State, call, n, w.now(), vm.Hints{Mute: mute})}, true
+	return callBarVM{vm.BarProps(loc, w.snap.State, call, n, w.clock(), vm.Hints{Mute: mute})}, true
 }
 
 func (w *Window) drawCallBar(c *ui.Context, b callBarVM, width float32) {
@@ -270,12 +279,12 @@ func (w *Window) drawCallBar(c *ui.Context, b callBarVM, width float32) {
 // autoDismiss dismisses the ended calls the core says collapse on their own (an ordinary end, after
 // present.EndedCollapseSeconds); failures, missed calls and unread transfer messages stay until the user dismisses them.
 func (w *Window) autoDismiss(c *ui.Context) {
-	now := w.now()
+	now := w.clock()
 	for _, call := range w.snap.State.CallList() {
 		if call.State != domain.CallEnded || w.dismissing[call.ID] {
 			continue
 		}
-		if cs, ok := w.consult.Get(); ok && cs.Call == call.ID {
+		if cs, ok := w.snap.Consultation.Get(); ok && cs.Call == call.ID {
 			continue // the consultation panel still needs this call: Return is how the user leaves it
 		}
 		pres := present.MakeCallCardPresentation(w.loc, call, domain.None[string]())

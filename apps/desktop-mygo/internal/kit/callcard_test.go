@@ -33,7 +33,7 @@ func newCardHarness(t testing.TB, p CallCardProps, o kittest.Options) (*cardHarn
 		ui.Column(c).Fill().Padding(16).Justify(ui.Start).AlignItems(ui.Stretch).Background(env.P.Surface).TextColor(env.P.Text).Children(func() {
 			h.res = CallCard(c, h.props)
 			r := h.res
-			for n, on := range map[string]bool{"mute": r.Mute, "hold": r.Hold, "keypad": r.Keypad, "transfer": r.Transfer, "hangup": r.HangUp, "dismiss": r.Dismiss, "dismissnotice": r.DismissNotice} {
+			for n, on := range map[string]bool{"mute": r.Mute, "hold": r.Hold, "keypad": r.Keypad, "transfer": r.Transfer, "hangup": r.HangUp, "dismiss": r.Dismiss, "dismissnotice": r.DismissNotice, "copy": r.Copy} {
 				if on {
 					h.seen[n]++
 				}

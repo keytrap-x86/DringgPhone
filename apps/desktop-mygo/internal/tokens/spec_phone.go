@@ -176,6 +176,10 @@ func ToggleOnAlpha(dark bool) float32 {
 // kept under reduced motion (it is feedback, not decoration; only the fade goes).
 const MotionFlash = 180 * time.Millisecond
 
+// KeyLongPress is how long a dial key with a long-press value (0, which gives +) is held before it reports that value: the
+// usual phone gesture, 500 ms. It is not an animation, so reduced motion does not change it.
+const KeyLongPress = 500 * time.Millisecond
+
 // KeyDigit is the digit of a dial key: Geist Mono 22 medium with tabular
 // figures; KeyLetters the letters under it: 10, 0.1em apart.
 var (

@@ -23,6 +23,8 @@ type fakeWindow struct {
 	onFocus []func()
 	onBlur  []func()
 	onClose []func()
+	onAsk   []func() bool
+	closes  int // close requests that were refused
 }
 
 func (w *fakeWindow) Show()            { w.mu.Lock(); w.shows++; w.focused = true; w.mu.Unlock() }
@@ -45,6 +47,36 @@ func (w *fakeWindow) OnClosed(fn func()) func() {
 	w.onClose = append(w.onClose, fn)
 	w.mu.Unlock()
 	return func() {}
+}
+func (w *fakeWindow) OnCloseRequest(fn func() bool) func() {
+	w.mu.Lock()
+	w.onAsk = append(w.onAsk, fn)
+	w.mu.Unlock()
+	return func() {}
+}
+
+// requestClose is the user's click on the close button: the toolkit asks the handlers first (any of them may refuse),
+// and closes the window unless one did. It reports whether the window closed.
+func (w *fakeWindow) requestClose() (closed bool) {
+	w.mu.Lock()
+	l := w.onAsk
+	w.mu.Unlock()
+	prevented := false
+	w.ui.run(func() {
+		for _, f := range l {
+			if f() {
+				prevented = true
+			}
+		}
+	})
+	if prevented {
+		w.mu.Lock()
+		w.closes++
+		w.mu.Unlock()
+		return false
+	}
+	w.close()
+	return true
 }
 func (w *fakeWindow) fire(l []func()) {
 	for _, f := range l {

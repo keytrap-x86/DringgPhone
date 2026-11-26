@@ -330,3 +330,56 @@ func TestIncomingEnterOnAClickFocusedButtonStillGuarded(t *testing.T) {
 }
 
 var _ = theme.Of
+
+// Rearm clears the one-report latch ONLY (a failed Answer): the same call can be answered again, but the guard of the focused
+// button is not restarted (a press right after the failure reports at once) and the card does not take the focus again.
+func TestIncomingRearmClearsTheLatchOnly(t *testing.T) {
+	for _, v := range []IncomingVariant{IncomingSurface, IncomingBanner, IncomingPopup} {
+		h, tt := newIncomingHarness(t, v, kittest.Options{W: 560, H: 600}, func(h *incomingHarness) {
+			h.props.CallID = "A"
+			h.props.TakeFocus = true
+		})
+		tt.Frame()
+		tabTo(t, tt, nmAnswer, 4)
+		tt.Advance(time.Second)
+		tt.Frame()
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		tt.Frame()
+		if h.seen["answer"] != 1 {
+			t.Fatalf("variant %d: first answer: %d", v, h.seen["answer"])
+		}
+		// the answer failed and nothing re-armed yet: a second press is latched out
+		tt.Advance(time.Second)
+		tt.Frame()
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		tt.Frame()
+		if h.seen["answer"] != 1 {
+			t.Fatalf("variant %d: latch did not hold: %d", v, h.seen["answer"])
+		}
+		// Rearm: the identity is the same call
+		resetSeen(h)
+		h.props.Rearm = 1
+		tt.Frame()
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		tt.Frame()
+		if h.seen["answer"] != 1 || h.seen["guarded"] != 0 {
+			t.Errorf("variant %d: after Rearm answered=%d guarded=%d: the latch was not cleared, or the guard restarted", v, h.seen["answer"], h.seen["guarded"])
+		}
+		if !tt.Focused(nmAnswer) {
+			t.Errorf("variant %d: the focus moved after Rearm: %v", v, focusedNames(tt))
+		}
+		// a changed CallID still restarts everything, the focus grab included (Rearm is not a substitute)
+		resetSeen(h)
+		h.props.CallID = "B"
+		tt.Frame()
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		tt.Frame()
+		if h.seen["answer"] != 0 || tt.Focused(nmAnswer) {
+			t.Errorf("variant %d: a new call did not restart the guard and the focus grab (answered=%d)", v, h.seen["answer"])
+		}
+	}
+}

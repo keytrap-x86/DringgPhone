@@ -437,7 +437,7 @@ func TestStatusPanelRetry(t *testing.T) {
 		t.Fatalf("no panel: %v", h.TT.Texts())
 	}
 	h.Click(loc.Tr(i18n.TryAgainRegister, i18n.A("name", "Office")))
-	if got := h.Fake.Asked(); !slices.Equal(got, []string{"enable true"}) {
+	if got := h.Fake.Asked(); !slices.Equal(got, []string{"retry-registration"}) {
 		t.Fatalf("asked %v", got)
 	}
 }

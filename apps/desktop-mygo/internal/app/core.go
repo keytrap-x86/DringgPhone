@@ -254,8 +254,8 @@ func (b *Boot) Build() (*Core, error) {
 	if (d.Secrets != nil || d.SecretsHooks != nil) && !o.NoOSIntegration {
 		hooks := SecretsHooks{
 			OnSlow: func(el time.Duration) {
-				c.log.printf("the credential store is slow (%s): a system dialog may be waiting", el.Round(time.Second))
 				c.slowCall.begin(SlowCallCredentialStore, d.Now().Add(-el))
+				c.log.printf("the credential store is slow (%s): a system dialog may be waiting", el.Round(time.Second))
 				c.signalUI()
 			},
 			OnSlowEnd: func() {
@@ -269,7 +269,10 @@ func (b *Boot) Build() (*Core, error) {
 		if d.SecretsHooks != nil {
 			raw, closer, err = d.SecretsHooks(c.identity, c.isUIFunc(), hooks)
 		} else {
-			raw, closer, err = d.Secrets(c.identity, c.isUIFunc(), hooks.OnSlow)
+			// the legacy factory has no end notification: publishing a begin would leave SlowCall active for good, so it only logs
+			raw, closer, err = d.Secrets(c.identity, c.isUIFunc(), func(el time.Duration) {
+				c.log.printf("the credential store is slow (%s): a system dialog may be waiting", el.Round(time.Second))
+			})
 		}
 		if err != nil {
 			return fail(fmt.Errorf("credential store: %w", err))
@@ -523,9 +526,9 @@ type Snapshot struct {
 	// SlowCall is the credential-store call that has been unanswered for a few seconds (a system dialog may be waiting), set
 	// and cleared by the core; the Settings hint follows it. Never holds a secret or an account name.
 	SlowCall SlowCallStatus
-	// AudioReloads changes whenever the audio-device model was reloaded from outside a screen's own action (the engine
-	// started, the devices changed, a hot-plug poll found a change, AudioReload). A screen that shows the device lists re-reads
-	// them (AudioRead, which does not change it) when it moves. See signals.go.
+	// AudioReloads changes whenever a reload of the audio-device model changed what it shows (the engine started, the devices
+	// changed, a hot-plug poll found a change, or a screen's own AudioReload did; an identical reload does not). A screen
+	// that shows the device lists re-reads them (AudioRead, which never changes it) when it moves. See signals.go.
 	AudioReloads uint64
 	// SettingsPane is the remembered settings pane and KeepRunning the keep-running-in-tray preference, as the core last
 	// knows them (the values the preferences hold, updated at once by SetSettingsPane and SetKeepRunningInTray).

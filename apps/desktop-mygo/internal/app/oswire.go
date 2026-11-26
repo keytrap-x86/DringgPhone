@@ -631,7 +631,13 @@ func (c *Core) refreshMicrophone() {
 // pane is on screen any more (SettingsPaneShown(None): the audio-hardware poll is disarmed unless a call is live). WindowClosed
 // calls it; a screen whose window is hidden rather than closed calls it itself, and calls SettingsPaneShown with the pane again
 // when the window comes back.
-func (c *Core) MainWindowHidden() { c.SettingsPaneShown(domain.None[present.SettingsPane]()) }
+//
+// It also drops a navigation request nobody took (see PostNavigation): a request outlives neither the window it was meant for
+// nor the moment it was taken.
+func (c *Core) MainWindowHidden() {
+	c.nav.take()
+	c.SettingsPaneShown(domain.None[present.SettingsPane]())
+}
 
 // RefreshOSStatus re-reads autostart, call-link registration and notification status from the system (on the queue).
 func (c *Core) RefreshOSStatus(done func(OSStatus)) {

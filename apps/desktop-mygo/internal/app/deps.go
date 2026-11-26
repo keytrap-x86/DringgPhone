@@ -166,7 +166,8 @@ type Deps struct {
 	Instance func(ep instance.Endpoint) instance.Manager
 	// Secrets creates the credential store; the core adds the UI guard around it. isUI is the injected predicate (the real
 	// store also uses it as OnUIGoroutine); onSlow is told when a system dialog may be waiting. closer ends the store
-	// (nil: nothing to close). nil factory: an in-memory store.
+	// (nil: nothing to close). nil factory: an in-memory store. This legacy form has no end notification: a slow call is only
+	// logged and never published in Snapshot.SlowCall (use SecretsHooks for that).
 	Secrets func(id platform.AppIdentity, isUI func() bool, onSlow func(time.Duration)) (platform.SecretStore, func(), error)
 	// SecretsHooks is Secrets with both slow-call hooks; when it is set it is used instead of Secrets. OnSlow is told after
 	// a few seconds that a call is still unanswered (a system dialog may be waiting), OnSlowEnd when that call returns.

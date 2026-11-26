@@ -163,14 +163,33 @@ func (c *Core) OnNativeQuit(sessionEnding bool) NativeQuit {
 // when the app may quit now (proceed must NOT be called); it returns false when it may not: the screen shows its own guard
 // ("Discard the changes?") and, if the user confirms, calls proceed (UI goroutine, later, at most once), which STARTS THE
 // QUIT OVER (the live-call question is asked again, then ask again, which then answers true). If the user cancels, the screen
-// never calls proceed. A newer quit request supersedes an older proceed, which then does nothing.
+// never calls proceed.
+//
+// The contract, for the screen:
+//   - Register ONCE (at mount), not per render or per window: every registration, like every ask, invalidates the proceed of
+//     the guard that is showing.
+//   - On EVERY ask replace the proceed you stored: only the newest one works, an older one does nothing (the user asked again;
+//     a guard that lingers can never quit the app on an old question).
+//   - A screen that no longer exists (unmounted, its window gone for good) must answer true, or unregister with nil: the core
+//     cannot tell, and a refusal nobody can answer would leave the tray's Quit doing nothing. A refusal brings the main window
+//     forward through UIHooks.ShowMain (reopening it when it was closed to the tray), which is the screen's chance to draw the
+//     guard; ShowMain is asynchronous, so the guard may appear a moment after ask returned.
+//   - ask must not panic: if it does, the core logs it (the panic's type only) and lets the quit proceed (fail open; the app is
+//     never unquittable and the graceful shutdown runs).
 //
 // Threads: ask runs on the UI goroutine. OnNativeQuit is already called there (the toolkit's before-quit hook); the tray's click
 // arrives on its own goroutine and is posted through UIHooks.Dispatch first.
 //
 // Not asked: the OS ending the session (it cannot wait; ShutdownSession), a quit started in the window (the shell asks its
 // Leaver itself, then ConfirmPendingQuit), and a quit that needs the live-call confirmation (that question is answered in the
-// window, which asks). With no asker registered nothing changes. nil removes it.
+// window, which asks): with a call live, including one that only rings, the asker is not consulted by the OS or tray quit.
+// With no asker registered nothing changes. nil removes it.
+//
+// LIMITATION, read from MyGo v0.10.0 (events.go, app.go, signal_unix.go): the before-quit event carries only SessionEnding.
+// SIGINT and SIGTERM "quit the application like Quit, cancelable", through the same event, so a termination signal cannot be
+// told from the menu's Quit and the asker is consulted for it too. MyGo ends the process on a second signal, so a refused
+// signal does not make the app unkillable, and a process manager's SIGKILL is not a quit at all. Nothing here guesses a
+// signal from the call's timing.
 func (c *Core) SetQuitAsker(ask func(proceed func()) bool) {
 	c.quitAskMu.Lock()
 	c.quitAsker = ask
@@ -200,11 +219,22 @@ func (c *Core) askQuitAsker(again func()) bool {
 			}
 		})
 	}
-	if ask(proceed) {
+	if c.callAsker(ask, proceed) {
 		return true
 	}
 	c.showMain()
 	return false
+}
+
+// callAsker runs the asker; a panic is logged (its type only: a panic value could carry anything) and the quit may proceed.
+func (c *Core) callAsker(ask func(proceed func()) bool, proceed func()) (ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			c.log.printf("the quit asker panicked (%T): the quit goes on", r)
+			ok = true
+		}
+	}()
+	return ask(proceed)
 }
 
 // quitFromOS is the tray's Quit: QuitConfirming with the asker consulted where the app would quit at once. It is called from the
@@ -217,7 +247,15 @@ func (c *Core) quitFromOS() {
 		c.QuitConfirming()
 		return
 	}
-	c.deliver(func() { c.quitConfirming(true) })
+	c.deliver(func() {
+		defer func() {
+			if r := recover(); r != nil { // whatever failed in the question, the app must stay quittable
+				c.log.printf("the tray quit failed (%T): the quit goes on", r)
+				c.RequestQuit(nil)
+			}
+		}()
+		c.quitConfirming(true)
+	})
 }
 
 // CloseRequested is the main window's close-request hook (MainUI wires it to the toolkit's preventable close event): it

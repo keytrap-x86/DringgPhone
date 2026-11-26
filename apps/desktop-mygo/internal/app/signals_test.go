@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -181,15 +182,32 @@ func TestSlowCredentialCallIsPublishedAndCleared(t *testing.T) {
 		t.Error("a count gone negative")
 	}
 	hk.OnSlowEnd()
-	h.saveAccount("alice") // a real password goes through the store: it appears nowhere
+	// a real account with a distinctive name and password goes through the store while a slow call is published: neither is in
+	// the slow-call field nor in the log
+	const user, pass = "zebra-user-7", "Hunter2-secret-xyz"
+	hk.OnSlow(4 * time.Second)
+	ch := make(chan error, 1)
+	c.SaveAccount(domain.NewStoredAccount(domain.UUIDFromUint64(0x2001), user, "127.0.0.1:1"), domain.Some(domain.NewSecret(pass)), func(err error) { ch <- err })
+	if err := <-ch; err != nil {
+		t.Fatal(err)
+	}
+	field := fmt.Sprintf("%+v %#v", c.Snapshot().SlowCall, c.Snapshot().SlowCall)
+	hk.OnSlowEnd()
 	h.quit()
-	if out := h.stderr.String(); strings.Contains(out, "pw") && strings.Contains(out, "password") {
-		t.Errorf("log: %s", out)
+	logged := h.stderr.String()
+	if !strings.Contains(logged, "the credential store is slow") {
+		t.Fatal("the scenario logged nothing: the assertion below would mean nothing")
+	}
+	for _, leak := range []string{user, pass} {
+		if strings.Contains(field, leak) || strings.Contains(logged, leak) {
+			t.Errorf("%q leaked (field %q)", leak, field)
+		}
 	}
 }
 
-// The older factory shape still works: its single hook starts the slow call, and the call is never left hanging by it.
-func TestSlowCredentialCallWithTheOldFactoryStillLogs(t *testing.T) {
+// The legacy factory has no end notification, so a slow call there is only logged: publishing it would leave SlowCall active for
+// good (the bug this guards).
+func TestSlowCredentialCallWithTheOldFactoryOnlyLogs(t *testing.T) {
 	h := newHarness(t)
 	var slow func(time.Duration)
 	h.deps.Secrets = func(_ platform.AppIdentity, _ func() bool, onSlow func(time.Duration)) (platform.SecretStore, func(), error) {
@@ -199,8 +217,9 @@ func TestSlowCredentialCallWithTheOldFactoryStillLogs(t *testing.T) {
 	c := h.up("--trace")
 	h.waitRunning()
 	slow(5 * time.Second)
-	if !c.Snapshot().SlowCall.Active {
-		t.Fatal("not published")
+	time.Sleep(50 * time.Millisecond)
+	if s := c.Snapshot().SlowCall; s.Active || s != (SlowCallStatus{}) {
+		t.Fatalf("the legacy path left a slow call active: %+v", s)
 	}
 	if !strings.Contains(h.stderr.String(), "the credential store is slow") {
 		t.Fatalf("not logged: %s", h.stderr.String())
@@ -646,5 +665,203 @@ func TestTrayQuitAsksTheScreens(t *testing.T) {
 	case <-c.Done():
 	case <-time.After(10 * time.Second):
 		t.Fatal("proceed did not quit")
+	}
+}
+
+// ---- follow-up: asker robustness ----
+
+func (h *harness) engineShutDown() bool {
+	for _, e := range h.fx.list() {
+		if e == "engine: shutdown" {
+			return true
+		}
+	}
+	return false
+}
+
+// A panicking asker fails open: the quit goes on and the engine is shut down (native quit).
+func TestPanickingAskerFailsOpenOnNativeQuit(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration", "--trace")
+	h.waitRunning()
+	c.SetQuitAsker(func(func()) bool { panic("secret-looking panic text") })
+	var n NativeQuit
+	h.ui.run(func() { n = c.OnNativeQuit(false) })
+	if n != NativeQuitNow {
+		t.Fatalf("%v", n)
+	}
+	select {
+	case <-c.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the app did not quit")
+	}
+	if !h.engineShutDown() {
+		t.Fatalf("the engine was not shut down: %v", h.fx.list())
+	}
+	if out := h.stderr.String(); !strings.Contains(out, "the quit asker panicked") || strings.Contains(out, "secret-looking") {
+		t.Fatalf("log: %s", out)
+	}
+}
+
+// The same for the tray's Quit (the panic is recovered on the UI goroutine's dispatch).
+func TestPanickingAskerFailsOpenOnTrayQuit(t *testing.T) {
+	h := newHarness(t)
+	c := h.up()
+	h.waitRunning()
+	c.AwaitTray(2 * time.Second)
+	waitFor(t, "tray menu", 2*time.Second, func() bool { cr, _, _, _, _ := h.os.tray.Counts(); return cr == 1 })
+	c.SetQuitAsker(func(func()) bool { panic("boom") })
+	h.os.tray.Select(tray.IDQuit)
+	select {
+	case <-c.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the app did not quit")
+	}
+	if !h.engineShutDown() {
+		t.Fatalf("the engine was not shut down: %v", h.fx.list())
+	}
+}
+
+// With a live call the OS and tray quits are answered in the window: the asker is not consulted and the live-call question is
+// asked exactly once; the confirmation then quits (still without the asker: the window's own Leaver ran there).
+func TestAskerIsNotConsultedWhileACallIsLive(t *testing.T) {
+	for _, name := range []string{"native", "tray", "ringing native"} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			c := h.up()
+			h.waitRunning()
+			c.AwaitTray(2 * time.Second)
+			acc := h.registered("alice")
+			if name == "ringing native" {
+				h.incoming(41, acc)
+			} else {
+				h.active(41, acc)
+			}
+			a := &asker{answers: []bool{false}, h: h}
+			c.SetQuitAsker(a.ask)
+			confirms := func() int { h.ui.mu.Lock(); defer h.ui.mu.Unlock(); return len(h.ui.confirms) }
+			if name == "tray" {
+				waitFor(t, "tray menu", 2*time.Second, func() bool { cr, _, _, _, _ := h.os.tray.Counts(); return cr == 1 })
+				h.os.tray.Select(tray.IDQuit)
+				waitFor(t, "the live-call question", 5*time.Second, func() bool { return confirms() == 1 })
+			} else {
+				var n NativeQuit
+				h.ui.run(func() { n = c.OnNativeQuit(false) })
+				if n != NativeQuitAsk {
+					t.Fatalf("%v", n)
+				}
+			}
+			time.Sleep(100 * time.Millisecond)
+			if a.count() != 0 || confirms() != 1 || c.Quitting() {
+				t.Fatalf("asker %d, live-call questions %d, quitting %v", a.count(), confirms(), c.Quitting())
+			}
+			c.ConfirmPendingQuit()
+			select {
+			case <-c.Done():
+			case <-time.After(10 * time.Second):
+				t.Fatal("no quit")
+			}
+			if a.count() != 0 {
+				t.Fatalf("asked %d times", a.count())
+			}
+		})
+	}
+}
+
+// The window was closed to the tray; the tray's Quit is refused by the asker: the main window is asked to come forward (that is
+// where the guard is drawn), and proceed quits.
+func TestTrayQuitWhileTheWindowIsClosed(t *testing.T) {
+	h := newHarness(t)
+	c := h.up()
+	h.waitRunning()
+	c.AwaitTray(2 * time.Second)
+	waitFor(t, "tray menu", 2*time.Second, func() bool { cr, _, _, _, _ := h.os.tray.Counts(); return cr == 1 })
+	c.WindowOpened()
+	if a := c.WindowClosed(); a != KeepRunning {
+		t.Fatalf("%v", a)
+	}
+	a := &asker{answers: []bool{false, true}, h: h}
+	c.SetQuitAsker(a.ask)
+	shows := func() int { h.ui.mu.Lock(); defer h.ui.mu.Unlock(); return h.ui.showMain }
+	s0 := shows()
+	h.os.tray.Select(tray.IDQuit)
+	waitFor(t, "the window to be reopened", 5*time.Second, func() bool { return shows() > s0 && a.count() == 1 })
+	if c.Quitting() {
+		t.Fatal("quit although refused")
+	}
+	h.ui.run(func() { a.last()() })
+	select {
+	case <-c.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("proceed did not quit")
+	}
+}
+
+// A second tray quit while a guard is showing: the newest proceed quits, the older one is inert.
+func TestSecondTrayQuitSupersedesTheFirstGuard(t *testing.T) {
+	h := newHarness(t)
+	c := h.up()
+	h.waitRunning()
+	c.AwaitTray(2 * time.Second)
+	waitFor(t, "tray menu", 2*time.Second, func() bool { cr, _, _, _, _ := h.os.tray.Counts(); return cr == 1 })
+	a := &asker{answers: []bool{false, false, true}, h: h}
+	c.SetQuitAsker(a.ask)
+	h.os.tray.Select(tray.IDQuit)
+	waitFor(t, "first ask", 5*time.Second, func() bool { return a.count() == 1 })
+	older := a.last()
+	h.os.tray.Select(tray.IDQuit)
+	waitFor(t, "second ask", 5*time.Second, func() bool { return a.count() == 2 })
+	newest := a.last()
+	h.ui.run(older)
+	time.Sleep(100 * time.Millisecond)
+	if a.count() != 2 || c.Quitting() {
+		t.Fatalf("the older proceed acted: asked %d, quitting %v", a.count(), c.Quitting())
+	}
+	h.ui.run(newest)
+	select {
+	case <-c.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the newest proceed did not quit")
+	}
+}
+
+// Re-registering the asker invalidates a pending proceed (the documented contract).
+func TestReRegisteringTheAskerInvalidatesAPendingProceed(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	a := &asker{answers: []bool{false, true}, h: h}
+	c.SetQuitAsker(a.ask)
+	h.ui.run(func() { c.OnNativeQuit(false) })
+	pending := a.last()
+	c.SetQuitAsker(a.ask)
+	h.ui.run(pending)
+	if a.count() != 1 || c.Quitting() {
+		t.Fatalf("a proceed survived the re-registration: asked %d", a.count())
+	}
+}
+
+// A navigation request nobody took does not outlive the window: closing it drops the request; one posted after the close is kept.
+func TestNavigationRequestExpiresWithTheWindow(t *testing.T) {
+	h := newHarness(t)
+	c := h.up()
+	h.waitRunning()
+	c.AwaitTray(2 * time.Second)
+	c.WindowOpened()
+	c.PostNavigation(NavigationRequest{Kind: NavAddAccount})
+	if a := c.WindowClosed(); a != KeepRunning {
+		t.Fatalf("%v", a)
+	}
+	if r, ok := c.TakeNavigation(); ok {
+		t.Fatalf("a request survived the window it was meant for: %+v", r)
+	}
+	c.PostNavigation(NavigationRequest{Kind: NavOpenSettings}) // the tray's Settings with no window: kept for the window that opens
+	if r, ok := c.TakeNavigation(); !ok || r.Kind != NavOpenSettings {
+		t.Fatalf("%+v %v", r, ok)
+	}
+	c.PostNavigation(NavigationRequest{Kind: NavAddAccount})
+	c.MainWindowHidden()
+	if _, ok := c.TakeNavigation(); ok {
+		t.Fatal("MainWindowHidden did not drop the request")
 	}
 }

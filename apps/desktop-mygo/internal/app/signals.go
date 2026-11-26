@@ -194,7 +194,10 @@ func (m *navMailbox) seq() uint64 {
 // PostNavigation posts a request for the Settings screen. THE CONTRACT: the request is kept in one slot (a newer one replaces an
 // older one that was not taken), Snapshot.NavSeq increases and the subscribers are woken, also when Settings is already the
 // current screen. The screen takes the request once, with TakeNavigation, in its Observe: a wake-up with a NavSeq it has not
-// seen means "take now". Safe from any goroutine; never blocks.
+// seen means "take now". EXPIRY, by event and not by time: a request nobody took is dropped when the main window closes or
+// hides (WindowClosed / MainWindowHidden) and is replaced by the next post; taking it consumes it. So a request posted while
+// the window is closed (the tray's Settings) survives until the window the core then opens takes it, and one posted before a
+// close is never applied by surprise to the next window. Safe from any goroutine; never blocks.
 func (c *Core) PostNavigation(r NavigationRequest) {
 	c.nav.post(r)
 	c.signalUI()

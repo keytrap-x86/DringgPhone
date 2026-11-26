@@ -7,3 +7,8 @@ import _ "embed"
 //
 //go:embed sounds/ringtone.wav
 var RingtoneWAV []byte
+
+// AppIconPNG is the application icon (1024 px, RGBA); the tray shows it downscaled on Windows and Linux.
+//
+//go:embed icon.png
+var AppIconPNG []byte

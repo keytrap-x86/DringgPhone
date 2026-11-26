@@ -6,117 +6,271 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"slices"
+	"sync"
 
 	"dringgphone/desktop/internal/core/present"
+	"dringgphone/desktop/resources"
 )
 
-// Tray status glyphs drawn in code, as Rust `tray/icons.rs` did (no image assets: the old app had none, so nothing was
-// copied into resources/tray): a disc or ring in the state colour with a shape that differs per state so colour is
-// never the only carrier. With template=true the glyph is black on transparent (macOS tints it); the white detail of
-// the failed/in-call glyphs becomes a cut-out.
+// Tray icons. The tray shows the app, not an abstract glyph:
+//
+//   - template (macOS menu bar): the handset silhouette of the brand mark as black on transparent (macOS tints it for
+//     light and dark menu bars). The state is a small modifier of the handset, never a colour.
+//   - not template (Windows, Linux): the app icon itself, downscaled; in the normal registered state it is
+//     unmodified, any other state adds a small coloured badge at the bottom-right with a light border (Rust colours of
+//     the old round glyphs, see stateColor).
+//
+// State table (the Rust glyph each replaces; the tooltip carries the state text as before):
+//
+//	state            Rust glyph               template (macOS)                  Windows / Linux
+//	AllRegistered    green disc               plain handset                     app icon, no badge
+//	Connecting       amber ring               handset + hollow ring top-right   amber ring badge
+//	NoAccounts       thin grey ring           handset at reduced alpha          grey thin-ring badge
+//	SomeFailed       red disc, white bar      handset struck by a slash         red disc, white bar badge
+//	InCall           blue disc, white dot     handset + filled dot top-right    blue disc, white dot badge
+//	Incoming         blue disc in blue ring   handset + dot inside a ring       blue dot inside a ring badge
+//
+// Images are rendered once per (state, size, template) and cached; callers get a copy.
 
-func glyph(state present.TrayState, x, y float64) (inside, detail bool) {
-	r := math.Sqrt(x*x + y*y)
-	disc := r <= 0.82
-	ring := func(in, out float64) bool { return r <= out && r >= in }
+// iconKey identifies a rendered icon.
+type iconKey struct {
+	state    present.TrayState
+	size     int
+	template bool
+}
+
+var iconCache sync.Map // iconKey -> []byte (PNG)
+
+// Icon is the PNG of a state's icon for MyGo (TrayOptions.Icon / Tray.SetIcon), size x size pixels.
+func Icon(state present.TrayState, size int, template bool) []byte {
+	if size < 8 {
+		size = 8
+	}
+	k := iconKey{state, size, template}
+	if v, ok := iconCache.Load(k); ok {
+		return append([]byte(nil), v.([]byte)...)
+	}
+	img := Render(state, size, template)
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	v, _ := iconCache.LoadOrStore(k, buf.Bytes())
+	return append([]byte(nil), v.([]byte)...)
+}
+
+// Render draws the icon of a state (see the package table). The result is straight (non-premultiplied) NRGBA.
+func Render(state present.TrayState, size int, template bool) *image.NRGBA {
+	if !slices.Contains(present.AllTrayStates(), state) {
+		state = present.TrayNoAccounts // out of range: the neutral idle icon, as IconName does
+	}
+	if template {
+		return renderTemplate(state, size)
+	}
+	return renderApp(state, size)
+}
+
+// ---- macOS template ----
+
+// Template layout, in units of size/36 (the 36 px image is 18 pt at 2x): the handset fills the square minus a 2 unit
+// padding on each side; badges sit in the empty top-right quarter of the handset.
+const (
+	tplPad     = 2.0
+	tplDotC    = 27.5 // centre of the badge (x = tplDotC, y = 36 - tplDotC)
+	tplSlash   = 1.55 // slash half width
+	tplSlashGp = 1.7  // transparent gap on each side of the slash
+)
+
+func renderTemplate(state present.TrayState, size int) *image.NRGBA {
+	u := float64(size) / 36
+	h := handset()
+	scale := (float64(size) - 2*tplPad*u) / (h.maxX - h.minX)
+	off := pt{float64(size)/2 - scale*(h.minX+h.maxX)/2, float64(size)/2 - scale*(h.minY+h.maxY)/2}
+	m := newMask(size)
+	m.fillPoly(h.pts, scale, off)
+	c := pt{tplDotC * u, (36 - tplDotC) * u}
 	switch state {
 	case present.TrayAllRegistered:
-		return disc, false
 	case present.TrayConnecting:
-		return ring(0.52, 0.82), false
-	case present.TrayNoAccounts:
-		return ring(0.66, 0.82), false
+		m.ring(c, 2.0*u, 4.3*u)
 	case present.TraySomeFailed:
-		return disc, disc && math.Abs(x) <= 0.48 && math.Abs(y) <= 0.13
+		a, b := pt{6 * u, 30 * u}, pt{30 * u, 6 * u}
+		m.cut(a, b, (tplSlash+tplSlashGp)*u)
+		m.addCapsule(a, b, tplSlash*u)
 	case present.TrayInCall:
-		return disc, r <= 0.28
+		m.addDisc(c, 4.3*u)
+	case present.TrayIncoming:
+		m.ring(c, 4.6*u, 6.3*u)
+		m.addDisc(c, 2.8*u)
+	default: // TrayNoAccounts and anything out of range: the idle, faded handset
+		m.scaleAlpha(0.4)
 	}
-	return r <= 0.6 || ring(0.78, 0.98), false // incoming
+	img := image.NewNRGBA(image.Rect(0, 0, size, size))
+	for i, a := range m.a {
+		img.SetNRGBA(i%size, i/size, color.NRGBA{A: uint8(math.Round(a * 255))})
+	}
+	return img
 }
 
-func stateColor(state present.TrayState) [3]uint8 {
-	var tok present.ColorToken
-	switch state {
-	case present.TrayAllRegistered:
-		tok = present.StateColor(present.StateOK)
-	case present.TrayConnecting:
-		tok = present.StateColor(present.StateWarn)
-	case present.TraySomeFailed:
-		tok = present.StateColor(present.StateError)
-	case present.TrayNoAccounts:
-		tok = present.StateColor(present.StateEnded)
-	default:
-		tok = present.StateColor(present.StateIncoming)
-	}
-	v := tok.Light
-	return [3]uint8{uint8(v >> 16), uint8(v >> 8), uint8(v)}
+// ---- Windows / Linux: the app icon ----
+
+var (
+	appOnce sync.Once
+	appImg  image.Image
+)
+
+func appIcon() image.Image {
+	appOnce.Do(func() {
+		img, err := png.Decode(bytes.NewReader(resources.AppIconPNG))
+		if err != nil {
+			panic(err) // a broken embedded asset; the tests catch it
+		}
+		appImg = img
+	})
+	return appImg
 }
 
-func sampleCounts(state present.TrayState, size, px, py int) (cover, white int) {
-	const ss = 4
-	for sy := 0; sy < ss; sy++ {
-		for sx := 0; sx < ss; sx++ {
-			x := (float64(px*ss+sx)+0.5)/float64(size*ss)*2 - 1
-			y := (float64(py*ss+sy)+0.5)/float64(size*ss)*2 - 1
-			if in, det := glyph(state, x, y); in {
-				cover++
-				if det {
-					white++
+// AppIcon is the app icon downscaled to size x size (area averaging in premultiplied alpha: every source pixel
+// counts, no ringing). Exported for the tests; the tray uses it through Render.
+func AppIcon(size int) *image.NRGBA { return downscale(appIcon(), size) }
+
+func downscale(src image.Image, size int) *image.NRGBA {
+	b := src.Bounds()
+	sw, sh := float64(b.Dx()), float64(b.Dy())
+	out := image.NewNRGBA(image.Rect(0, 0, size, size))
+	for dy := 0; dy < size; dy++ {
+		y0, y1 := float64(dy)*sh/float64(size), float64(dy+1)*sh/float64(size)
+		for dx := 0; dx < size; dx++ {
+			x0, x1 := float64(dx)*sw/float64(size), float64(dx+1)*sw/float64(size)
+			var r, g, bl, a, wsum float64
+			for sy := int(y0); float64(sy) < y1 && sy < b.Dy(); sy++ {
+				wy := math.Min(y1, float64(sy+1)) - math.Max(y0, float64(sy))
+				for sx := int(x0); float64(sx) < x1 && sx < b.Dx(); sx++ {
+					w := wy * (math.Min(x1, float64(sx+1)) - math.Max(x0, float64(sx)))
+					pr, pg, pb, pa := src.At(b.Min.X+sx, b.Min.Y+sy).RGBA() // premultiplied, 16 bit
+					r, g, bl, a, wsum = r+w*float64(pr), g+w*float64(pg), bl+w*float64(pb), a+w*float64(pa), wsum+w
 				}
 			}
-		}
-	}
-	return cover, white
-}
-
-// RGBA is the straight (not premultiplied) RGBA glyph, size*size*4 bytes, row-major (4x4 supersampling), as Rust
-// `icons::rgba`.
-func RGBA(state present.TrayState, size int) []byte {
-	c := stateColor(state)
-	out := make([]byte, 0, size*size*4)
-	for py := 0; py < size; py++ {
-		for px := 0; px < size; px++ {
-			cover, white := sampleCounts(state, size, px, py)
-			w := 0.0
-			if cover > 0 {
-				w = float64(white) / float64(cover)
+			if a == 0 || wsum == 0 {
+				continue
 			}
-			mix := func(ch uint8) uint8 { return uint8(math.Round(float64(ch)*(1-w) + 255*w)) }
-			out = append(out, mix(c[0]), mix(c[1]), mix(c[2]), uint8(cover*255/16))
+			to8 := func(v float64) uint8 { return uint8(math.Min(255, math.Round(v/a*255))) } // un-premultiply
+			out.SetNRGBA(dx, dy, color.NRGBA{to8(r), to8(g), to8(bl), uint8(math.Round(a / wsum / 65535 * 255))})
 		}
 	}
 	return out
 }
 
-// Icon is the PNG of a state's glyph for MyGo (TrayOptions.Icon / Tray.SetIcon). With template=true it is black on
-// transparent (macOS tints it) and the white detail is cut out.
-func Icon(state present.TrayState, size int, template bool) []byte {
-	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	if template {
-		for py := 0; py < size; py++ {
-			for px := 0; px < size; px++ {
-				cover, white := sampleCounts(state, size, px, py)
-				img.SetNRGBA(px, py, color.NRGBA{A: uint8((cover - white) * 255 / 16)})
-			}
-		}
-	} else {
-		px := RGBA(state, size)
-		for i := 0; i < size*size; i++ {
-			img.SetNRGBA(i%size, i/size, color.NRGBA{R: px[i*4], G: px[i*4+1], B: px[i*4+2], A: px[i*4+3]})
-		}
+func stateColor(state present.TrayState) color.NRGBA {
+	var tok present.ColorToken
+	switch state {
+	case present.TrayConnecting:
+		tok = present.StateColor(present.StateWarn)
+	case present.TraySomeFailed:
+		tok = present.StateColor(present.StateError)
+	case present.TrayInCall, present.TrayIncoming:
+		tok = present.StateColor(present.StateIncoming)
+	case present.TrayAllRegistered:
+		tok = present.StateColor(present.StateOK)
+	default:
+		tok = present.StateColor(present.StateEnded)
 	}
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return buf.Bytes()
+	v := tok.Light
+	return color.NRGBA{uint8(v >> 16), uint8(v >> 8), uint8(v), 255}
 }
 
-// ARGBBE is the glyph as ARGB32 in network byte order (StatusNotifierItem IconPixmap; Rust `argb_be`). MyGo takes a
-// PNG, so the app does not use it; kept for the ported test and a possible native SNI layer.
-func ARGBBE(state present.TrayState, size int) []byte {
-	p := RGBA(state, size)
-	out := make([]byte, 0, len(p))
-	for i := 0; i < len(p); i += 4 {
-		out = append(out, p[i+3], p[i], p[i+1], p[i+2])
+// badgeBorder is the light 1 px edge that separates a badge from dark and light taskbars alike.
+var badgeBorder = color.NRGBA{250, 250, 250, 255}
+
+// Badge geometry in units of size/32: outer radius (border included) 7, so the badge fills the bottom-right corner
+// touching both edges.
+const badgeOuter = 7.0
+
+// BadgeCentre is the badge centre for an icon of this size (bottom-right; the badge stays inside the image).
+func BadgeCentre(size int) (cx, cy, outer float64) {
+	u := float64(size) / 32
+	return float64(size) - badgeOuter*u, float64(size) - badgeOuter*u, badgeOuter * u
+}
+
+func renderApp(state present.TrayState, size int) *image.NRGBA {
+	img := AppIcon(size)
+	if state == present.TrayAllRegistered {
+		return img // "use the icon directly"
+	}
+	u := float64(size) / 32
+	cx, cy, outer := BadgeCentre(size)
+	col := stateColor(state)
+	light := badgeBorder
+	// paint is the badge colour and coverage at a point (coverage 0 outside the badge).
+	type px = struct {
+		c color.NRGBA
+		a float64
+	}
+	paint := func(x, y float64) px {
+		dx, dy := x-cx, y-cy
+		d := math.Hypot(dx, dy)
+		edge := cover(d - outer)
+		if edge == 0 {
+			return px{}
+		}
+		fill := light
+		inner := 6.0 * u // colour radius inside the 1 unit border
+		switch state {
+		case present.TrayConnecting:
+			if d <= inner && d >= 3.2*u {
+				fill = col
+			}
+		case present.TrayNoAccounts:
+			if d <= inner && d >= 4.2*u {
+				fill = col
+			}
+		case present.TraySomeFailed:
+			fill = col
+			if math.Abs(dx) <= 3.5*u && math.Abs(dy) <= 1.0*u {
+				fill = light
+			}
+			if d > inner {
+				fill = light
+			}
+		case present.TrayInCall:
+			fill = col
+			if d <= 2.1*u || d > inner {
+				fill = light
+			}
+		case present.TrayIncoming:
+			if d <= 2.6*u || (d >= 4.3*u && d <= inner) {
+				fill = col
+			}
+		}
+		return px{fill, edge}
+	}
+	out := image.NewNRGBA(img.Bounds())
+	copy(out.Pix, img.Pix)
+	const ss = 4
+	for py := 0; py < size; py++ {
+		for pxl := 0; pxl < size; pxl++ {
+			if math.Hypot(float64(pxl)+0.5-cx, float64(py)+0.5-cy) > outer+1.5 {
+				continue
+			}
+			var r, g, b, a float64 // supersampled, premultiplied
+			for sy := 0; sy < ss; sy++ {
+				for sx := 0; sx < ss; sx++ {
+					p := paint(float64(pxl)+(float64(sx)+0.5)/ss, float64(py)+(float64(sy)+0.5)/ss)
+					r, g, b, a = r+p.a*float64(p.c.R), g+p.a*float64(p.c.G), b+p.a*float64(p.c.B), a+p.a
+				}
+			}
+			a /= ss * ss
+			r, g, b = r/(ss*ss), g/(ss*ss), b/(ss*ss) // premultiplied badge (colour * coverage)
+			if a == 0 {
+				continue
+			}
+			o := out.NRGBAAt(pxl, py)
+			oa := float64(o.A) / 255
+			ra := a + oa*(1-a)
+			mix := func(badgePremul float64, below uint8) uint8 {
+				return uint8(math.Round((badgePremul + float64(below)*oa*(1-a)) / ra))
+			}
+			out.SetNRGBA(pxl, py, color.NRGBA{mix(r, o.R), mix(g, o.G), mix(b, o.B), uint8(math.Round(ra * 255))})
+		}
 	}
 	return out
 }

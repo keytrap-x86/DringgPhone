@@ -83,53 +83,10 @@ func TestMenuIdsToCommands(t *testing.T) {
 	}
 }
 
-// Rust: tray/icons.rs::every_state_has_a_distinct_icon_with_transparent_corners
-func TestEveryStateHasADistinctIconWithTransparentCorners(t *testing.T) {
-	all := present.AllTrayStates()
-	imgs := make([][]byte, len(all))
-	for i, s := range all {
-		imgs[i] = RGBA(s, 32)
-		img := imgs[i]
-		if len(img) != 32*32*4 || img[3] != 0 {
-			t.Fatal("size or corner")
-		}
-		opaque := false
-		for p := 0; p < len(img); p += 4 {
-			opaque = opaque || img[p+3] == 255
-		}
-		if !opaque {
-			t.Fatal("no opaque pixels")
-		}
-		for _, o := range imgs[:i] {
-			if bytes.Equal(img, o) {
-				t.Fatal("not distinct")
-			}
-		}
-	}
-	alpha := func(s present.TrayState) []byte {
-		p := RGBA(s, 16)
-		a := make([]byte, 0, len(p)/4)
-		for i := 3; i < len(p); i += 4 {
-			a = append(a, p[i])
-		}
-		return a
-	}
-	if bytes.Equal(alpha(present.TrayConnecting), alpha(present.TrayNoAccounts)) || bytes.Equal(alpha(present.TrayAllRegistered), alpha(present.TrayIncoming)) {
-		t.Fatal("shape must differ")
-	}
-}
-
-// Rust: tray/icons.rs::argb_is_rgba_reordered
-func TestArgbIsRgbaReordered(t *testing.T) {
-	a, b := RGBA(present.TrayInCall, 8), ARGBBE(present.TrayInCall, 8)
-	if len(a) != len(b) || !bytes.Equal(b[:4], []byte{a[3], a[0], a[1], a[2]}) {
-		t.Fatal("reorder")
-	}
-}
-
-// new (no Rust test): PLAT tray icon: PNG output decodes; the template icon is black-only and differs per state.
+// new (no Rust test): PLAT tray icon: PNG output decodes at the asked size, the template icon is black-only, and every
+// state differs. (The shape, geometry and badge assertions are in icons_test.go.)
 func TestPNGIconsDecodeAndTemplateIsMonochrome(t *testing.T) {
-	seen := map[string]bool{}
+	seen := map[bool]map[string]bool{false: {}, true: {}}
 	for _, s := range present.AllTrayStates() {
 		for _, tmpl := range []bool{false, true} {
 			img, err := png.Decode(bytes.NewReader(Icon(s, 32, tmpl)))
@@ -145,12 +102,14 @@ func TestPNGIconsDecodeAndTemplateIsMonochrome(t *testing.T) {
 						}
 					}
 				}
-				seen[string(Icon(s, 32, true))] = true
 			}
+			seen[tmpl][string(Icon(s, 32, tmpl))] = true
 		}
 	}
-	if len(seen) != len(present.AllTrayStates()) {
-		t.Fatalf("template icons not distinct: %d", len(seen))
+	for tmpl, m := range seen {
+		if len(m) != len(present.AllTrayStates()) {
+			t.Fatalf("template=%v icons not distinct: %d", tmpl, len(m))
+		}
 	}
 }
 

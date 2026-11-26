@@ -8,7 +8,8 @@
 # 3. embed libdringg.dylib (+ any dependent non-system dylib) in Contents/Frameworks, fix install names and
 #    rpaths (absolute build-tree rpaths removed, @loader_path added), internal/dgcore finds it there first;
 # 4. ad hoc re-sign inside-out (library, then bundle) and verify.
-# It never opens the app. No Developer ID, no notarization, no upload.
+# Re-running replaces dist/macos-<arch> (refused while that bundle's program is running; DRINGG_DIST_SUBDIR=<name> builds
+# into dist/<name> instead). It never opens the app. No Developer ID, no notarization, no upload.
 set -euo pipefail
 # shellcheck source=package-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/package-lib.sh"
@@ -26,6 +27,15 @@ esac
 lib="${!var:-$default_lib}"
 [[ -f "$lib" ]] || core_input_missing "$lib" "$var" "arm64: run scripts/build-core.sh (make core). amd64: the core is not built for x86_64 yet (scripts/build-core.sh wires arm64 only)." "macOS"
 lipo -archs "$lib" | tr ' ' '\n' | grep -qx "$cpu" || die "$lib is not a $cpu library ($(lipo -archs "$lib"))"
+otool -hv -arch "$cpu" "$lib" 2>/dev/null | grep -qw DYLIB || die "$lib is not a Mach-O dynamic library (MH_DYLIB)"
+names="$(mktemp)"; nm -gU -arch "$cpu" "$lib" 2>/dev/null | awk '{print $NF}' | sed 's/^_//' | grep '^dg_' | sort -u > "$names" || true
+require_exports "$lib" "$names"; rm -f "$names"
+
+# Never replace a bundle whose program is running: the owner may have launched it from here.
+exe_path="$DIST_REAL/macos-$goarch/$DEV_NAME.app/Contents/MacOS/DringgPhone"
+if ps -axo command= | awk -v p="$exe_path" 'index($0, p) == 1 { f = 1 } END { exit !f }'; then
+  die "$exe_path is running: quit it first, or build elsewhere with DRINGG_DIST_SUBDIR=<name> (output goes to dist/<name>)" 4
+fi
 
 mygo_stage "darwin/$goarch" "macos-$goarch" -sign -
 built="$(ls -d "$STAGE/macos-$goarch/darwin-$goarch"/*.app 2>/dev/null | head -1 || true)"
@@ -72,5 +82,6 @@ for f in "$fw"/*.dylib; do codesign --force --sign - --timestamp=none "$f"; done
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 
+write_stamp "$outdir/.stamp"
 say "built $app"
 otool -L "$fw/libdringg.dylib" | sed 1d

@@ -7,12 +7,13 @@
 #   DRINGG_CORE_SO_AMD64 / DRINGG_CORE_SO_ARM64    path of that architecture's libdringg.so (required)
 #   DRINGG_CORE_DEPS_DIR_AMD64 / _ARM64            optional folder whose *.so* files are copied into lib/ beside it
 #   DRINGG_CORE_SO / DRINGG_CORE_DEPS_DIR          the same, honoured only when exactly one architecture is asked
-# The library must be an ELF file of the right machine type. Without it the executable is still built (dist/.stage)
+# The library must be an ELF shared object (ET_DYN) of the right machine type exporting every dg_* function internal/dgcore
+# binds; its RUNPATH must not be an absolute path (a build tree). Without it the executable is still built (dist/.stage)
 # and the script stops with status 3; no tarball is produced.
 # Output: dist/linux-<arch>/dringgphone-dev-<version>-linux-<arch>/
 #           dringgphone                       executable (internal/dgcore also looks in ../lib when it sits in bin/)
 #           lib/libdringg.so (+ deps)         found first by internal/dgcore (lib/ beside the executable)
-#           share/applications/org.dringg.phone.mygo.dev.desktop, share/icons/.../org.dringg.phone.mygo.dev.png
+#           share/applications/org.dringg.phone.mygo.dev.desktop, share/icons/hicolor/{256x256,512x512}/apps/org.dringg.phone.mygo.dev.png
 #           DEV-PACKAGE.txt
 #         and dist/dringgphone-dev-<version>-linux-<arch>.tar.gz. No deb/rpm, no signature.
 # mygo itself also writes a tar.gz, deb, rpm and PKGBUILD into dist/.stage; they are NOT part of this package.
@@ -47,11 +48,11 @@ for a in "${archs[@]}"; do
     printf '  the executable is at %s; no tarball was produced for %s.\n' "$exe" "$a" >&2
     missing=1; continue
   fi
-  [[ "$(machine_of_elf "$so")" == "$a" ]] || die "$so is not a $a ELF file (machine type: $(machine_of_elf "$so"))"
+  validate_elf_core "$so" "$a" "$deps"
 
   top="dringgphone-dev-$VERSION-linux-$a"
   outdir="$DIST/linux-$a"; root="$outdir/$top"
-  safe_rm "$outdir"; mkdir -p "$root/lib" "$root/share/applications" "$root/share/icons/hicolor/1024x1024/apps"
+  safe_rm "$outdir"; mkdir -p "$root/lib" "$root/share/applications" "$root/share/icons/hicolor/256x256/apps" "$root/share/icons/hicolor/512x512/apps"
   cp -f "$exe" "$root/dringgphone"; chmod 755 "$root/dringgphone"
   # what mygo ships next to the executable (not read by the app today: the ringtone is embedded)
   cp -f "$(dirname "$exe")/icon.png" "$root/icon.png"; cp -R "$(dirname "$exe")/sounds" "$root/sounds"
@@ -61,15 +62,21 @@ for a in "${archs[@]}"; do
     for d in "$deps"/*.so*; do [[ -f "$d" ]] && cp -f "$d" "$root/lib/"; done
   fi
   sed -e 's|@EXEC@|dringgphone|' -e 's|@WMCLASS@|dringgphone|' "$tmpl" > "$root/share/applications/$DEV_ID.desktop"
-  cp -f "$icon" "$root/share/icons/hicolor/1024x1024/apps/$DEV_ID.png"
+  # the sizes MyGo's own staging renders (256 and 512), not the 1024 source
+  for sz in 256 512; do
+    src="$(dirname "$exe")/dringgphone-${sz}x${sz}.png"
+    [[ -f "$src" ]] || die "mygo did not stage $src"
+    cp -f "$src" "$root/share/icons/hicolor/${sz}x${sz}/apps/$DEV_ID.png"
+  done
   cat > "$root/DEV-PACKAGE.txt" <<TXT
 Dringg Phone Dev $VERSION (linux/$a), development package ($DEV_ID).
 Run in place: ./dringgphone   (the core library is lib/libdringg.so, found by the program beside lib/).
 The desktop entry and icon under share/ are NOT installed by anything. To use the launcher, edit Exec= to the
-absolute path of dringgphone and copy the two files into ~/.local/share yourself. No URL scheme is registered.
+absolute path of dringgphone (double-quote it when the path contains a space or other reserved character) and copy the two files into ~/.local/share yourself. No URL scheme is registered.
 If the core library has dependencies, they belong in lib/ and the library needs RUNPATH \$ORIGIN
 (readelf -d lib/libdringg.so | grep -E 'RPATH|RUNPATH'; patchelf --set-rpath '\$ORIGIN' lib/libdringg.so).
 TXT
+  write_stamp "$outdir/.stamp"
   tgz="$DIST/dringgphone-dev-$VERSION-linux-$a.tar.gz"
   rm -f "$tgz"
   (cd "$outdir" && COPYFILE_DISABLE=1 tar --no-xattrs -czf "$tgz" "$top" 2>/dev/null || COPYFILE_DISABLE=1 tar -czf "$tgz" "$top")

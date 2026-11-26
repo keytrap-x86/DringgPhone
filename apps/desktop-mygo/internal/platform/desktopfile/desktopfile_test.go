@@ -66,7 +66,7 @@ func TestExecQuotingTable(t *testing.T) {
 // Rust: desktop_entry.rs::handler_entry_exact_text
 func TestHandlerEntryExactText(t *testing.T) {
 	eq(t, HandlerEntry(dev(), "/home/u/My Apps/dringg-desktop"),
-		"[Desktop Entry]\nType=Application\nVersion=1.5\nName=Dringg Phone (org.dringg.phone.desktop.dev)\nComment=Open sip:, sips: and tel: links in Dringg Phone\nExec=\"/home/u/My Apps/dringg-desktop\" --open-link %u\nIcon=org.dringg.phone.desktop.dev\nTerminal=false\nCategories=Network;Telephony;\nStartupWMClass=org.dringg.phone.desktop.dev\nMimeType=x-scheme-handler/sip;x-scheme-handler/sips;x-scheme-handler/tel;\nX-Dringg-AppId=org.dringg.phone.desktop.dev\n")
+		"[Desktop Entry]\nType=Application\nVersion=1.5\nName=Dringg Phone (org.dringg.phone.desktop.dev)\nComment=Open sip:, sips: and tel: links in Dringg Phone\nExec=\"/home/u/My Apps/dringg-desktop\" --open-link %u\nIcon=org.dringg.phone.desktop.dev\nTerminal=false\nCategories=Network;Telephony;\nStartupWMClass=dringg-desktop\nMimeType=x-scheme-handler/sip;x-scheme-handler/sips;x-scheme-handler/tel;\nX-Dringg-AppId=org.dringg.phone.desktop.dev\n")
 	eq(t, DesktopFileName(dev()), "org.dringg.phone.desktop.dev.desktop")
 	eq(t, DesktopFileName(platform.ProductionIdentity()), "org.dringg.phone.desktop.desktop")
 	if !strings.Contains(HandlerEntry(platform.ProductionIdentity(), "/x"), "\nName=Dringg Phone\n") {
@@ -151,7 +151,8 @@ func TestInstallsMatchingLauncherAndIconWithoutChangingMimeDefaults(t *testing.T
 	if v, _ := EntryValue(string(b), "Icon"); v != id.AppID() {
 		t.Error(v)
 	}
-	if v, _ := EntryValue(string(b), "StartupWMClass"); v != id.AppID() {
+	// MyGo's WM class is the executable's base name (see HandlerEntry), not the app id.
+	if v, _ := EntryValue(string(b), "StartupWMClass"); v != "dringg-desktop" {
 		t.Error(v)
 	}
 	if got, _ := os.ReadFile(icon); string(got) != string(iconBytes) {
@@ -401,7 +402,7 @@ func TestNamesNeverEqualProductionNames(t *testing.T) {
 		if DesktopFileName(mygo) == DesktopFileName(prod) || DisplayName(mygo) == DisplayName(prod) {
 			t.Errorf("collision with %s", prod.AppID())
 		}
-		for _, k := range []string{"Icon", "StartupWMClass", OwnerKey} {
+		for _, k := range []string{"Icon", OwnerKey} {
 			a, _ := EntryValue(HandlerEntry(mygo, "/x"), k)
 			b, _ := EntryValue(HandlerEntry(prod, "/x"), k)
 			if a == b {

@@ -8,7 +8,8 @@
 #   DRINGG_CORE_DEPS_DIR_AMD64 / _ARM64             optional folder whose *.dll files (OpenSSL, runtime DLLs the
 #                                                   core needs: `dumpbin /dependents dringg.dll`) are copied beside it
 #   DRINGG_CORE_DLL / DRINGG_CORE_DEPS_DIR          the same, honoured only when exactly one architecture is asked
-# The DLL must be a PE file of the right machine type. Without it the executable is still built (in dist/.stage) and the
+# The DLL must be a PE DLL (not an EXE) of the right machine type exporting every dg_* function internal/dgcore binds; every
+# dependent DLL must be a Windows system DLL or sit in the deps folder (vcruntime140*.dll and msvcp140*.dll included). Without it the executable is still built (in dist/.stage) and the
 # script stops with status 3 and the message below; no layout or zip is produced.
 # Output: dist/windows-<arch>/DringgPhoneDev/{DringgPhone.exe, dringg.dll, deps *.dll, DEV-PACKAGE.txt}
 #         and dist/dringgphone-dev-<version>-windows-<arch>.zip. Not signed (no Authenticode), no installer.
@@ -43,7 +44,7 @@ for a in "${archs[@]}"; do
     printf '  the executable is at %s; no layout or zip was produced for %s.\n' "$exe" "$a" >&2
     missing=1; continue
   fi
-  [[ "$(machine_of_pe "$dll")" == "$a" ]] || die "$dll is not a $a PE file (machine type: $(machine_of_pe "$dll"))" 
+  validate_pe_core "$dll" "$a" "$deps" "$dv"
 
   outdir="$DIST/windows-$a"; folder="$outdir/DringgPhoneDev"
   safe_rm "$outdir"; mkdir -p "$folder"
@@ -53,6 +54,7 @@ for a in "${archs[@]}"; do
     [[ -d "$deps" ]] || die "$dv=$deps is not a folder"
     for d in "$deps"/*.dll; do [[ -f "$d" ]] && cp -f "$d" "$folder/"; done
   fi
+  write_stamp "$outdir/.stamp"
   cat > "$folder/DEV-PACKAGE.txt" <<TXT
 Dringg Phone Dev $VERSION (windows/$a), development package ($DEV_ID).
 Not signed, not installed by anything: unzip anywhere and run DringgPhone.exe.

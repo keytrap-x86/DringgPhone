@@ -3,6 +3,8 @@ Type=Application
 Version=1.5
 Name=Dringg Phone Dev
 Comment=Dringg Phone development package (org.dringg.phone.mygo.dev)
+# Exec: replace dringgphone by the absolute path of the program; double-quote the path when it contains a space,
+# " ` $ \ or another reserved character (Desktop Entry Specification, "The Exec key"; a literal % is written %%).
 Exec=@EXEC@
 Icon=org.dringg.phone.mygo.dev
 Terminal=false

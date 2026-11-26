@@ -10,7 +10,7 @@
     "minimumSystemVersion": "14.0",
     "dmgTitle": "DringgPhone",
     "infoPlist": {
-      "CFBundleName": "Dringg Phone Dev",
+      "CFBundleName": "Dringg Dev",
       "CFBundleDisplayName": "Dringg Phone Dev",
       "CFBundleDevelopmentRegion": "en",
       "CFBundleLocalizations": ["en", "fr"],

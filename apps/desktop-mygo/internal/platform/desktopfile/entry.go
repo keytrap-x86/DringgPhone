@@ -2,6 +2,7 @@ package desktopfile
 
 import (
 	"fmt"
+	"path"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -101,13 +102,17 @@ func SchemeMimes() []string {
 // `Exec=<exe> --open-link %u`. Everything after `--open-link` is data: the app reads its command line only through
 // links.ParseInvocation, which honours no flag in a link launch. Affected inventory rows: the desktop-entry Exec line of the
 // launcher / call-link handler (PLAT-047/048 and the exact-text rows that quote it).
+//
+// StartupWMClass is the executable's file name, not the app id (DEVIATION from the Rust app, which set the GTK/winit app id to
+// the id and wrote `StartupWMClass=<id>`): MyGo's GTK window takes its WM_CLASS and Wayland app id from the executable's base
+// name (g_set_prgname(Base(exe))), and the class must equal that for the launcher entry to group the window.
 func HandlerEntry(id platform.AppIdentity, exe string) string {
 	var mimes strings.Builder
 	for _, m := range SchemeMimes() {
 		mimes.WriteString(m + ";")
 	}
 	return fmt.Sprintf("[Desktop Entry]\nType=Application\nVersion=1.5\nName=%s\nComment=Open sip:, sips: and tel: links in Dringg Phone\nExec=%s\nIcon=%s\nTerminal=false\nCategories=Network;Telephony;\nStartupWMClass=%s\nMimeType=%s\n%s=%s\n",
-		oneLine(DisplayName(id)), ExecValue(exe, []string{links.OpenLinkFlag}, "%u"), id.AppID(), id.AppID(), mimes.String(), OwnerKey, id.AppID())
+		oneLine(DisplayName(id)), ExecValue(exe, []string{links.OpenLinkFlag}, "%u"), id.AppID(), oneLine(path.Base(exe)), mimes.String(), OwnerKey, id.AppID())
 }
 
 // AutostartEntry is the autostart entry (XDG Autostart Specification).

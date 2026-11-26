@@ -108,29 +108,71 @@ var (
 	loaded     bool
 )
 
-// DefaultPath resolves the library: $DRINGG_CORE_LIB if set, otherwise the first existing file of
-// candidatePaths for the running executable (the packaging layouts, docs/packaging.md). When none
-// exists the first candidate is returned so that Load reports the place the packaging puts it.
+// DefaultPath resolves the library.
+//
+// DEVELOPMENT builds only: $DRINGG_CORE_LIB, when set, must be an ABSOLUTE path of an existing regular file; a relative
+// or missing value is an error (there is no silent fallback to a search from the working directory). A release build
+// (build tag `release`, the same one as platform.ReleaseBuild) ignores the variable entirely.
+//
+// Otherwise the first existing file of candidatePaths for the running executable, after resolving symbolic links
+// (the packaging layouts, docs/packaging.md). When none exists the first candidate is returned so that Load reports
+// the place the packaging puts it.
 func DefaultPath() (string, error) {
-	if p := os.Getenv(EnvLibPath); p != "" {
-		return p, nil
+	if !releaseBuild {
+		if p := os.Getenv(EnvLibPath); p != "" {
+			return checkOverride(p)
+		}
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		return "", err
 	}
-	return resolveBeside(filepath.Dir(exe), runtime.GOOS, isFile), nil
+	return resolveForExecutable(exe, runtime.GOOS, isFile), nil
+}
+
+// checkOverride validates a DRINGG_CORE_LIB value (development builds).
+func checkOverride(p string) (string, error) {
+	if !filepath.IsAbs(p) {
+		return "", fmt.Errorf("dgcore: %s=%q is not an absolute path (a relative value is refused, never searched from the working directory)", EnvLibPath, p)
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		return "", fmt.Errorf("dgcore: %s: %w", EnvLibPath, err)
+	}
+	if !st.Mode().IsRegular() {
+		return "", fmt.Errorf("dgcore: %s=%q is not a regular file", EnvLibPath, p)
+	}
+	return p, nil
+}
+
+// resolveForExecutable resolves symbolic links of the executable path first, so that a link to the program in another
+// folder finds the library of the real installation (and never one planted beside the link).
+func resolveForExecutable(exe, goos string, exists func(string) bool) string {
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	return resolveBeside(filepath.Dir(exe), goos, exists)
 }
 
 // candidatePaths lists where the packaged library is looked for, most specific first, for an executable in
-// exeDir: macOS bundle Contents/MacOS -> ../Frameworks, then beside the executable; Linux tarball: lib/ beside
-// the executable, ../lib (executable in bin/), then beside it; Windows: dringg.dll beside the executable.
+// exeDir. macOS: ../Frameworks only when exeDir is .../Contents/MacOS (an app bundle), then beside the executable.
+// Linux: lib/ beside the executable, ../lib only when exeDir is named bin, then beside it. Windows: dringg.dll beside
+// the executable.
 func candidatePaths(exeDir, goos string) []string {
+	exeDir = filepath.Clean(exeDir)
 	switch goos {
 	case "darwin":
-		return []string{filepath.Join(exeDir, "..", "Frameworks", libFileName), filepath.Join(exeDir, libFileName)}
+		var c []string
+		if filepath.Base(exeDir) == "MacOS" && filepath.Base(filepath.Dir(exeDir)) == "Contents" {
+			c = append(c, filepath.Join(filepath.Dir(exeDir), "Frameworks", libFileName))
+		}
+		return append(c, filepath.Join(exeDir, libFileName))
 	case "linux":
-		return []string{filepath.Join(exeDir, "lib", libFileName), filepath.Join(exeDir, "..", "lib", libFileName), filepath.Join(exeDir, libFileName)}
+		c := []string{filepath.Join(exeDir, "lib", libFileName)}
+		if filepath.Base(exeDir) == "bin" {
+			c = append(c, filepath.Join(filepath.Dir(exeDir), "lib", libFileName))
+		}
+		return append(c, filepath.Join(exeDir, libFileName))
 	}
 	return []string{filepath.Join(exeDir, libFileName)}
 }
@@ -222,5 +264,3 @@ func cstr(s string) *byte {
 	copy(b, s)
 	return &b[0]
 }
-
-var _ = runtime.GOOS

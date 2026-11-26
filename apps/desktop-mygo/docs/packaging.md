@@ -2,68 +2,86 @@
 
 Status: 2026-11-26. One code base, one script per OS, DEVELOPMENT packages only. Output goes to
 `build/desktop-mygo/dist/` at the repository root (git-ignored through the root `/build/` rule; `git check-ignore` confirms
-it). Run everything from `apps/desktop-mygo`.
+it). Run everything from `apps/desktop-mygo`. `DRINGG_DIST_SUBDIR=<name>` sends every output (stage, layouts, archives) to
+`dist/<name>/` instead, for a verification build next to an existing package (`DRINGG_DIST_SUBDIR=verify make package-macos
+package-check`).
 
 What these scripts never do: launch the app, install into `/Applications`, `~/Applications` or a LaunchAgent, register a URL
-handler (`lsregister`, `xdg-mime`, registry), use a Developer ID or any distribution identity, notarize, sign an installer,
-upload, or reach the network (the Go toolchain works from its module cache, `GOPROXY=off`). Deletions are confined to
-`build/desktop-mygo/dist` (`safe_rm` in `scripts/package-lib.sh`).
+handler (`lsregister`, `xdg-mime`, registry), use a Developer ID or any distribution identity, notarize, sign an installer, or
+upload. Network: the Go toolchain works from its module cache with `GOPROXY=off` (`scripts/env.sh`) unless you opt in with
+`DRINGG_GO_ONLINE=1` (only `make tidy` does); the packaging scripts add no network access of their own. Deletions are
+confined to the output folder (`safe_rm` in `scripts/package-lib.sh`: no `..`, no symbolic link, the resolved path must lie
+strictly inside the resolved output folder). `mygo.json`'s `version` must match `^[0-9A-Za-z.+-]+$` before it is used in a path.
 
 | Target | Script | Produces | Status on this Mac (2026-11-26) |
 |---|---|---|---|
 | `make package-macos` | `scripts/package-macos.sh [arm64\|amd64]` | `dist/macos-arm64/Dringg Phone Dev.app` | built, signature and linkage verified, **never launched** |
 | `make package-windows` | `scripts/package-windows.sh [amd64\|arm64 ...]` | exe in `dist/.stage`, then `dist/windows-<arch>/DringgPhoneDev/` + zip | exe **compiled, not executed**; layout needs the DLL (input) |
 | `make package-linux` | `scripts/package-linux.sh [amd64\|arm64 ...]` | executable in `dist/.stage`, then `dist/linux-<arch>/dringgphone-dev-<v>-linux-<arch>/` + tar.gz | executable **compiled, not executed**; layout needs the `.so` (input) |
-| `make package-check` | `scripts/package-check.sh` | nothing (static verification) | macOS bundle verified; Windows/Linux executables inspected statically |
-
-The Windows and Linux scripts exit with status 3 when the core library input is missing (make shows it as `Error 3`, exit status 2).
+| `make package-check` | `scripts/package-check.sh` | nothing (read-only static verification) | macOS bundle verified; Windows/Linux executables inspected statically |
 
 `make package-macos ARCH=amd64`, `make package-windows WINARCH=amd64` and `make package-linux LINUXARCH=arm64` select one
-architecture; without them macOS builds arm64, Windows and Linux both architectures.
+architecture; without them macOS builds arm64, Windows and Linux both. The Windows and Linux scripts exit with status 3 when
+the core library input is missing (make shows `Error 3`, exit status 2).
+
+**Re-running replaces the bundle.** `package-macos` deletes and recreates `dist/macos-<arch>` (the Windows/Linux scripts do
+the same for their layout, even when the input is missing, so no old layout survives a failed run). It refuses to do so while
+that bundle's program is running (`ps` on the exact executable path; exit status 4 with a message): quit the app first, or
+build elsewhere with `DRINGG_DIST_SUBDIR`.
 
 ## Identity and names (one source: `mygo.json`)
 
 * Bundle / app id `org.dringg.phone.mygo.dev` (`platform.MyGoDevAppID`; a test pins it to `mygo.json` `identifier`). Never
   `org.dringg.phone` (native macOS app) or `org.dringg.phone.desktop` (old desktop app). `package-check` fails on either.
-* Display name "Dringg Phone Dev" (macOS `CFBundleName`/`CFBundleDisplayName` through `macos.infoPlist`, Windows
-  `windows.displayName`, Linux `.desktop` `Name=`). The `mygo.json` `name` stays `DringgPhone` (it is the executable and
-  slug). MyGo's `App.Name()`: on macOS it reads the bundle's `CFBundleDisplayName`, then `CFBundleName` (MyGo
-  `internal/darwin/app.go`), i.e. "Dringg Phone Dev"; on Windows and Linux it is the `name` linked in by `mygo build`
-  (`packageName`), i.e. "DringgPhone", so a string that comes from `App.Name()` says "DringgPhone" there (the window
-  title and the app's own texts use the `appName` constant; the Windows version info and the `.desktop` file use the
-  display name). The data folders are pinned by `paths.go` regardless. The macOS bundle is renamed to
-  `Dringg Phone Dev.app` when it is copied out of the MyGo staging folder. The older
-  `scripts/build-{macos,windows,linux}.sh` are now thin wrappers around the `package-*.sh` scripts.
-* No URL scheme: `mygo.json` has no `urlSchemes` (macOS `CFBundleURLTypes`, Linux `MimeType`) and the Linux `.desktop`
-  has no `MimeType`. A release build adds `urlSchemes` (`sip`, `sips`, `tel` as decided) and the release identity.
-  `package-check` fails if `urlSchemes` appears in `mygo.json` or `CFBundleURLTypes` in the bundle.
-* Data (read from `internal/app/storage.go` and `AppIdentity.DataFolderName`, not run): macOS
-  `~/Library/Application Support/DringgPhoneDesktop.mygo.dev`, `~/Library/Caches/DringgPhoneDesktop.mygo.dev`,
-  `~/Library/Logs/DringgPhoneDesktop.mygo.dev`; credential service `org.dringg.phone.mygo.dev.sip`; never the production
-  folders (the code refuses them). `DRINGG_DATA_DIR` redirects them.
+* Display name "Dringg Phone Dev": macOS `CFBundleDisplayName`, Windows `windows.displayName`, Linux `.desktop` `Name=`. The macOS
+  `CFBundleName` is the shorter "Dringg Dev" (10 characters; the menu bar truncates a bundle name beyond 15; MyGo's
+  `macos.infoPlist` lets the two differ). The `mygo.json` `name` stays `DringgPhone` (executable and slug). MyGo's `App.Name()`:
+  macOS reads `CFBundleDisplayName`, then `CFBundleName` (MyGo `internal/darwin/app.go`), i.e. "Dringg Phone Dev"; Windows and
+  Linux use the `name` linked in by `mygo build` (`packageName`), i.e. "DringgPhone". The window title and the app's own
+  texts use `kit.DefaultAppName` ("Dringg Phone"), so they do not say "Dev". The macOS bundle is renamed to
+  `Dringg Phone Dev.app` when copied out of the MyGo staging folder. The older `scripts/build-{macos,windows,linux}.sh` are thin
+  wrappers around the `package-*.sh` scripts.
+* No URL scheme: `mygo.json` has no `urlSchemes` (macOS `CFBundleURLTypes`, Linux `MimeType`) and the Linux `.desktop` has no
+  `MimeType`. `package-check` fails if `urlSchemes` appears in `mygo.json` or `CFBundleURLTypes` in the bundle.
+* Data (read from `internal/app/storage.go`, `AppIdentity.DataFolderName`, `paths_test.go`, `hardening_test.go`; not run), folder
+  `F` = `DringgPhoneDesktop.org.dringg.phone.mygo.dev`: macOS `~/Library/Application Support/F`, `~/Library/Caches/F`,
+  `~/Library/Logs/F`; credential service `org.dringg.phone.mygo.dev.sip`; the code refuses the production folders.
+  `DRINGG_DATA_DIR` redirects them (the folders then live below it, in `F`).
 
 ## Run-time library lookup (`internal/dgcore`, `DefaultPath`)
 
-The core is loaded without cgo through purego (ADR 0016). `DRINGG_CORE_LIB` wins when set; otherwise the first existing file of:
+The core is loaded without cgo through purego (ADR 0016). Resolution order:
 
-| OS | Candidates (relative to the executable's folder) |
+1. **`DRINGG_CORE_LIB` is a development-only override.** In a development build it must be an absolute path of an existing regular
+   file; a relative, missing or non-file value is an error (no silent fallback to a search from the working directory). A release
+   build (build tag `release`, the same tag as `platform.ReleaseBuild`, via `internal/dgcore/release_{on,off}.go`) ignores it.
+   `scripts/env.sh` exports it (the host core of `make core`) for `go test`; the app, once packaged, does not need it.
+2. Otherwise the executable path is resolved through symbolic links, and the first existing file of:
+
+| OS | Candidates (relative to the real executable's folder) |
 |---|---|
-| macOS | `../Frameworks/libdringg.dylib` (inside the `.app`), then `libdringg.dylib` beside the executable |
-| Linux | `lib/libdringg.so`, `../lib/libdringg.so` (executable in `bin/`), then `libdringg.so` beside it |
+| macOS | `../Frameworks/libdringg.dylib` only when the folder is `.../Contents/MacOS`; then `libdringg.dylib` beside the executable |
+| Linux | `lib/libdringg.so`; `../lib/libdringg.so` only when the folder is named `bin`; then `libdringg.so` beside it |
 | Windows | `dringg.dll` beside the executable |
 
-When none exists the first candidate is the one `Load` reports. Tests: `internal/dgcore/path_test.go` (pure, loads nothing).
-Libraries the core itself needs are resolved by the OS loader from the library's own location: macOS `@rpath` names
-inside `Contents/Frameworks` (the script gives the library the rpath `@loader_path` and removes the build-tree rpath),
-Linux `RUNPATH` `$ORIGIN` of the `.so`, Windows the folder of the DLL (the standard DLL search starts at the application
-folder, which is where `dringg.dll` and its DLLs sit).
+When none exists the first candidate is the one `Load` reports. Tests: `internal/dgcore/path_test.go` (pure; a symlinked executable
+finds the real installation's library, a bare binary ignores a sibling `Frameworks`), run with and without `-tags release`.
+
+Dependencies of the core library: macOS `@rpath` names inside `Contents/Frameworks` (the script gives the library the rpath
+`@loader_path` and removes the build-tree rpath); Linux `RUNPATH $ORIGIN` of the `.so`; **Windows: the core is loaded with
+`LoadLibraryEx(absolute path, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)`**, so its dependent DLLs resolve
+only from the DLL's own folder and System32, never the current directory or `PATH`. Every dependent that is not an OS DLL must
+therefore sit beside `dringg.dll`, including the Visual C++ runtime (`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`,
+and any other `*140*.dll` that `dumpbin /dependents` lists). (Windows loader: compiled for amd64/arm64 and vetted only.)
 
 ## macOS (arm64 executed here; x86_64 not attempted)
 
 Input: `build/desktop-mygo/core-macos-aarch64/libdringg.dylib` (or `DRINGG_CORE_LIB`), built by `make core`
-(`scripts/build-core.sh`, which needs the pinned PJSIP/OpenSSL/Opus install under `third_party/install/macos-arm64`).
-`amd64` expects `build/desktop-mygo/core-macos-x86_64/libdringg.dylib` (or `DRINGG_CORE_LIB_AMD64`); `build-core.sh` only
-wires arm64, so that path stops with "core library missing" (status 3).
+(`scripts/build-core.sh`, which needs the pinned PJSIP/OpenSSL/Opus install under `third_party/install/macos-arm64`). `amd64`
+expects `build/desktop-mygo/core-macos-x86_64/libdringg.dylib` (or `DRINGG_CORE_LIB_AMD64`); `build-core.sh` only wires arm64, so
+that path stops with "core library missing" (status 3). The script validates the library before using it: Mach-O `MH_DYLIB`,
+the architecture, and that it exports every `dg_*` function `internal/dgcore` binds (the list is read from the registration
+table in `lib.go`, 38 today, `dg_abi_version` included).
 
 ```sh
 cd apps/desktop-mygo
@@ -72,18 +90,18 @@ make package-macos     # arm64
 make package-check     # static verification, exit 0 expected
 ```
 
-What `package-macos.sh` does: `mygo build -platform darwin/arm64 -sign - -skip-dmg -skip-notarize` (cgo off, ad hoc) into
-`dist/.stage`; copies the bundle to `dist/macos-arm64/Dringg Phone Dev.app`; copies the core into `Contents/Frameworks` with
-install name `@rpath/libdringg.dylib`, deletes absolute rpaths, adds `@loader_path`, and would copy and rewrite any
-non-system dependency (the current core has none: `otool -L` lists only `/usr/lib` and `/System` libraries; OpenSSL, Opus and
-PJSIP are linked statically); signs the library then the bundle ad hoc (`codesign --sign - --force`, no hardened runtime, no
-entitlements: a non-sandboxed, non-hardened app needs none to ask for the microphone, only the
-`NSMicrophoneUsageDescription` text below); verifies with `codesign --verify --deep --strict`.
+`package-macos.sh`: `mygo build -platform darwin/arm64 -sign - -skip-dmg -skip-notarize` (cgo off, ad hoc) into `dist/.stage`;
+copies the bundle to `dist/macos-arm64/Dringg Phone Dev.app`; copies the core into `Contents/Frameworks` with install name
+`@rpath/libdringg.dylib`, deletes absolute rpaths, adds `@loader_path`, and would copy and rewrite any non-system dependency (the
+current core has none: PJSIP, OpenSSL and Opus are linked statically); signs the library then the bundle ad hoc
+(`codesign --sign - --force`, no hardened runtime, **no entitlements**: a non-sandboxed, non-hardened app needs none to ask for the
+microphone, only the `NSMicrophoneUsageDescription` text); verifies with `codesign --verify --deep --strict`; writes a build stamp
+(`dist/macos-<arch>/.stamp`: version, commit, state of `apps/desktop-mygo`).
 
-Info.plist (from `mygo.json` `macos.infoPlist`, plus MyGo's own keys): `CFBundleIdentifier`, `CFBundleName`,
-`CFBundleDisplayName`, `LSMinimumSystemVersion` 14.0, `NSMicrophoneUsageDescription`, `CFBundleDevelopmentRegion` en,
-`CFBundleLocalizations` en/fr. `resources/darwin/{en,fr}.lproj/InfoPlist.strings` (copied by MyGo into
-`Contents/Resources`) hold the English and French microphone text and display name.
+Info.plist (from `mygo.json` `macos.infoPlist` plus MyGo's own keys): `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`,
+`LSMinimumSystemVersion` 14.0, `NSMicrophoneUsageDescription`, `CFBundleDevelopmentRegion` en, `CFBundleLocalizations` en/fr.
+`resources/darwin/{en,fr}.lproj/InfoPlist.strings` (copied by MyGo into `Contents/Resources`) hold the English and French
+microphone text and names.
 
 The owner launches it (the scripts never do):
 
@@ -91,58 +109,77 @@ The owner launches it (the scripts never do):
 open "build/desktop-mygo/dist/macos-arm64/Dringg Phone Dev.app"
 ```
 
-A first launch of an ad hoc signed app from the Mac that built it is normally not blocked; if Gatekeeper blocks it,
-right-click, Open, once. Checklist, six things to look at:
+A first launch of an ad hoc signed app from the Mac that built it is normally not blocked; if Gatekeeper blocks it, right-click,
+Open, once. Checklist, six things to look at:
 
-1. The microphone prompt (first call or audio test) shows the text "Dringg Phone Dev uses the microphone ..." (French
-   when the system language is French) and names "Dringg Phone Dev".
-2. The menu bar and the Dock show "Dringg Phone Dev" (not "Dringg Phone" or "DringgPhone"); the window title is the app's
-   own `appName` text and may not say "Dev".
-3. Data appears in `~/Library/Application Support/DringgPhoneDesktop.mygo.dev` (and the matching Caches/Logs folders), and
-   any keychain entry is named `org.dringg.phone.mygo.dev.sip` (expected from the code, not verified).
-4. Nothing changes in `~/Library/Application Support/DringgPhone*` or in the production apps' keychain items.
-5. `codesign -dv "<bundle>"` reports `Signature=adhoc`; `open` does not register `sip:`/`tel:` links (System Settings
-   shows no new default handler).
-6. Quitting leaves no process behind (Activity Monitor: no "DringgPhone").
+1. The microphone prompt (first call or audio test) shows the text "Dringg Phone Dev uses the microphone ..." (French when the
+   system language is French).
+2. The menu bar and Dock: "Dringg Dev" or "Dringg Phone Dev" (the bundle names; which one MyGo's menu uses is unconfirmed), never
+   "Dringg Phone" alone; the window title is `kit.DefaultAppName` and says "Dringg Phone".
+3. Data appears in `~/Library/Application Support/DringgPhoneDesktop.org.dringg.phone.mygo.dev` (and the matching Caches and Logs
+   folders); a keychain entry, if any, is named `org.dringg.phone.mygo.dev.sip` (from the code, not verified).
+4. Nothing changes in `~/Library/Application Support/DringgPhone*` other than that folder, nor in the production apps' keychain items.
+5. `codesign -dv "<bundle>"` reports `Signature=adhoc`; no `sip:`/`tel:` handler appears (System Settings).
+6. Quitting leaves no process behind (Activity Monitor).
 
 ## Windows (compiled, not executed)
 
 ```sh
 DRINGG_CORE_DLL_AMD64=/path/to/amd64/dringg.dll \
 DRINGG_CORE_DLL_ARM64=/path/to/arm64/dringg.dll \
-DRINGG_CORE_DEPS_DIR_AMD64=/path/to/folder/with/dependent/dlls \   # optional
+DRINGG_CORE_DEPS_DIR_AMD64=/path/to/folder/with/dependent/dlls \   # every non-OS dependent, vcruntime140*.dll, msvcp140*.dll
   make package-windows
 ```
 
-`mygo build -platform windows/<arch>` (cgo off) produces `DringgPhone.exe` with the GUI subsystem (`-H=windowsgui`: no
-console window; verified in the PE header by the script) and the icon, version info and manifest embedded by MyGo from
-`mygo.json` (`icon`, `version`, `windows.displayName`); MyGo writes `mygo_windows_<arch>.syso` into the module
-folder while it builds (git-ignored). Then the script checks that the DLL is a PE of the same machine type, and lays out:
+`mygo build -platform windows/<arch>` (cgo off) produces `DringgPhone.exe` with the GUI subsystem (`-H=windowsgui`: no console
+window; verified in the PE header) and the icon, version info and manifest embedded by MyGo from `mygo.json`; MyGo writes
+`mygo_windows_<arch>.syso` into the module folder while it builds (git-ignored). The script then validates the DLL: PE machine
+type, `IMAGE_FILE_DLL` set (an EXE is refused), every `dg_*` function in the export table, and each dependent DLL is a Windows
+system DLL or sits in the deps folder (otherwise status 3 naming it). The layout:
 
 ```
 dist/windows-<arch>/DringgPhoneDev/{DringgPhone.exe, dringg.dll, <dependent *.dll>, icon.png, sounds/, .mygo-files, DEV-PACKAGE.txt}
-dist/dringgphone-dev-<version>-windows-<arch>.zip
+dist/dringgphone-dev-<version>-windows-<arch>.zip      (zip -y: links stay links)
 ```
 
-Without the DLL the executable is still built (`dist/.stage/windows-<arch>/windows-<arch>/DringgPhone.exe`) and the script
-exits 3 with "core library missing: dringg.dll ...". No installer (`-skip-installer`), no Authenticode signature: Windows
-SmartScreen warns on the unsigned exe. This was tested here with deliberately fake DLL files (a wrong machine type and a
-non-PE file are refused; a PE stub produced a layout and zip, which were then deleted): a stub is not a package.
+Without the DLL the executable is still built (`dist/.stage/windows-<arch>/windows-<arch>/DringgPhone.exe`) and the script exits 3
+with "core library missing: dringg.dll ...". No installer, no Authenticode signature (SmartScreen warns). The DLL validation was
+exercised only with deliberately fake files (EXE as DLL, wrong machine type, DLL without exports are refused); the positive
+path, the export parsing of a real DLL and the dependents list are **unexecuted** (no DLL exists on this Mac).
 
-Building the DLL on the Windows PC (ADR 0016, "Windows checklist"): from a clone of the repository, with Visual Studio
-(MSVC), CMake and Ninja, and OpenSSL, Opus and PJSIP built for the same architecture with `/MD`:
+### Building the DLL on the Windows PC (ADR 0016, "Windows checklist")
+
+The repository already scripts the x64 dependencies and presets (`scripts/build-deps-windows.ps1`: OpenSSL, Opus, SQLite, PJSIP as
+static libraries with `/MD` into `third_party\install\windows-x64`, perl and NASM fetched portably; `CMakePresets.json`
+`windows-release`). Requirements: Visual Studio 2022 or Build Tools 2022 ("Desktop development with C++", MSVC v143, a Windows
+10/11 SDK), **CMake 3.25 or newer** (the root `CMakeLists.txt` requires 3.25; the export list needs `$<LINK_LIBRARY:WHOLE_ARCHIVE,...>`,
+CMake 3.24+; Visual Studio's bundled CMake is new enough), Ninja. Open the **x64 Native Tools Command Prompt for VS 2022** for
+amd64, the **x64_arm64 Cross Tools** prompt (or **ARM64 Native Tools** on an ARM PC) for arm64:
 
 ```bat
-cmake -S . -B build\core-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DDRINGG_BUILD_TESTS=OFF ^
-      -DDRINGG_BUILD_DESKTOP_SHARED=ON -DDRINGG_PJSIP_PREFIX=<pjsip prefix>
-cmake --build build\core-win --target dringg_desktop_shared
-dumpbin /exports build\core-win\core\dringg.dll      REM the 38 dg_* functions
-dumpbin /dependents build\core-win\core\dringg.dll   REM every DLL must resolve on a clean machine
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-deps-windows.ps1
+cmake --preset windows-release -DDRINGG_BUILD_DESKTOP_SHARED=ON
+cmake --build --preset windows-release --target dringg_desktop_shared
+dumpbin /exports   build\windows-release\core\dringg.dll
+dumpbin /dependents build\windows-release\core\dringg.dll
 ```
 
-(`build-core.sh` does not build Windows; the OpenSSL/Opus/PJSIP Windows builds are not scripted in this repository. Copy
-what `dumpbin /dependents` names that is not a system DLL into `DRINGG_CORE_DEPS_DIR_<ARCH>`.) Then copy the DLL to the Mac,
-or build the package on the PC with Git Bash and Go. Nothing of the Windows checklist is executed yet.
+The deps script and presets are x64 (`windows-x64`); an arm64 build needs OpenSSL/Opus/SQLite/PJSIP built for arm64 and
+`OPENSSL_ROOT_DIR` / `OPUS_ROOT_DIR` (environment, read by `core/CMakeLists.txt`) and `DRINGG_PJSIP_PREFIX` pointing at that arm64
+prefix: this is **not scripted** and unverified. `scripts/build-core.sh` is macOS only. Copy every DLL `dumpbin /dependents` lists
+that is not an OS DLL (with `/MD`: `vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`; the Universal CRT is part of Windows 10+
+but older systems need the redistributable) into the deps folder. Then run the ADR 0016 checklist on the PC, with
+`DRINGG_REQUIRE_CORE=1` and `DRINGG_CORE_LIB=<absolute path of dringg.dll>`:
+
+```bat
+set CGO_ENABLED=0
+go test -count=1 ./internal/dgcore ./internal/engine ./internal/spike        REM checklist 3 (and 5: run again from another folder)
+REM checklist 4: the 100-cycle create/destroy test is part of the dgcore run above (about 100 s); watch handles and threads in Process Explorer meanwhile
+```
+
+Checklist items 1, 2 (`dumpbin`, on a machine without dev tools), 6 to 11 (exit with and without `Destroy`, a real window, trust
+bundle from the store, a root disabled for server authentication, DNS servers, SRV lookup) are interactive or need the app and are
+listed with their expected results in ADR 0016. Nothing of the checklist is executed yet.
 
 ## Linux (compiled, not executed)
 
@@ -153,72 +190,85 @@ DRINGG_CORE_DEPS_DIR_AMD64=/path/to/folder/with/dependent/so/files \   # optiona
   make package-linux
 ```
 
-Layout (`dist/linux-<arch>/dringgphone-dev-<version>-linux-<arch>/`, plus `dist/dringgphone-dev-<version>-linux-<arch>.tar.gz`):
+The library is validated: ELF `ET_DYN`, machine type, every `dg_*` function in the dynamic symbol table, NEEDED and RUNPATH are
+reported, and an absolute RUNPATH/RPATH (a build tree) is a failure; the layout
+(`dist/linux-<arch>/dringgphone-dev-<version>-linux-<arch>/`, plus `dist/dringgphone-dev-<version>-linux-<arch>.tar.gz`):
 
 ```
 dringgphone                                   executable (Go, cgo off; only libc, libdl, libpthread are NEEDED)
 lib/libdringg.so (+ dependent *.so*)          found first by internal/dgcore
 share/applications/org.dringg.phone.mygo.dev.desktop     from packaging/linux/*.desktop.in, no MimeType
-share/icons/hicolor/1024x1024/apps/org.dringg.phone.mygo.dev.png
+share/icons/hicolor/{256x256,512x512}/apps/org.dringg.phone.mygo.dev.png     (the sizes MyGo's staging renders)
 icon.png, sounds/, DEV-PACKAGE.txt
 ```
 
-The `.desktop` file carries the development id (`X-Dringg-AppId`, the key `internal/platform/desktopfile` uses to own its
-entries) and `StartupWMClass=dringgphone` (MyGo's GTK window class is the executable's file name, per MyGo's own entry
-writer; `desktopfile.HandlerEntry` uses the app id there instead, a difference to settle on Linux). Other deviations from
-`desktopfile.HandlerEntry`: `Name=Dringg Phone Dev` (it writes `Dringg Phone (<id>)`), no `MimeType`, `Exec` without `--open-link %u`. It is not installed by anything: edit `Exec=` to the absolute path and copy it, with the icon, into
-`~/.local/share` yourself. `lib/libdringg.so` must carry `RUNPATH $ORIGIN` if it has dependencies in `lib/`
-(`readelf -d`; `patchelf --set-rpath '$ORIGIN'`). The Linux `.so` target is not built yet (ADR 0016: PJSIP must be built
-`-fPIC`; `build-core.sh` refuses Linux), so this input does not exist today. mygo also writes a tar.gz, deb, rpm and
-PKGBUILD into `dist/.stage/linux-<arch>/`; they are not part of this package and are unsigned.
+The `.desktop` file carries the development id (`X-Dringg-AppId`, the key `internal/platform/desktopfile` uses to own its entries)
+and `StartupWMClass=dringgphone`: MyGo's GTK window class and Wayland app id are the executable's base name (MyGo's own entry
+writer; confirmed by review from MyGo's sources). It is not installed by anything: replace `Exec=dringgphone` by the absolute path
+(double-quoted when it contains a space or another reserved character, as the template's comment says) and copy the file and
+icons into `~/.local/share` yourself. `lib/libdringg.so` needs `RUNPATH $ORIGIN` if it has dependencies in `lib/`
+(`readelf -d`; `patchelf --set-rpath '$ORIGIN'`). The Linux `.so` target is not built yet (ADR 0016: PJSIP must be built `-fPIC`;
+`build-core.sh` refuses Linux). mygo also writes a tar.gz, deb, rpm and PKGBUILD into `dist/.stage/linux-<arch>/`; they are not
+part of this package and are unsigned.
 
-## What `make package-check` verifies
+Deviations from `desktopfile.HandlerEntry`: `Name=Dringg Phone Dev` (it writes `Dringg Phone (<id>)`), no `MimeType`, `Exec` without
+`--open-link %u`. `HandlerEntry` now writes `StartupWMClass=<executable base name>` (it wrote the app id, as the Rust app did, which
+matched a GTK/winit app id the Rust app set to its id; MyGo's class is the executable's name, so the entry would not have grouped
+MyGo windows). Parity impact: the exact-text test row ("Rust: handler_entry_exact_text") and the Install test now expect the base
+name; the Rust app's file is unchanged and the MyGo difference is intentional.
 
-macOS bundle: valid `Info.plist`; `CFBundleIdentifier` is `org.dringg.phone.mygo.dev` and neither production id; display
-name; `NSMicrophoneUsageDescription` and the EN/FR strings; `LSMinimumSystemVersion`; no `CFBundleURLTypes`; `codesign -dv`
-shows `Signature=adhoc`, identifier = dev id, no Authority/Team; `codesign --verify --deep --strict`; `otool -L` and
-`LC_RPATH` of the executable and every embedded library (system or `@rpath` names that exist in `Contents/Frameworks`;
-no absolute, Homebrew or build-tree path; no web view framework); no home-directory path or key material in the bundle.
-Windows and Linux (executables in `.stage`, or layouts): machine type, GUI subsystem, imported/NEEDED libraries (no
-WebView2/WebKit), the core library beside the executable, desktop entry without `MimeType`. Always:
-`scripts/check-no-web.sh` (sources and dependency graph).
+## What `make package-check` verifies (read-only; `DRINGG_CHECK_APP=<bundle>` checks one bundle elsewhere)
 
-The binary linkage check is weak evidence, stated plainly: these are no-cgo (purego) binaries, so they import almost nothing
-(`kernel32.dll` on Windows; libc/libdl/libpthread on Linux; four system libraries on macOS) and an import table could not show a
-web view anyway. MyGo loads WebKitGTK (Linux, `internal/linux/ffi.go` `webKit()`: "the first time a window shows a web page") and
-WebView2 (`WebView2Loader.dll`, `internal/webview2`; not read in detail) lazily, by name, and the binaries contain those names as
-strings (compiled-in framework code, unused by this app). The real guards are `scripts/check-no-web.sh` and `internal/noweb`
-(no window without native `Content`, no web view API), which `package-check` and `make check` run.
+macOS bundle: valid `Info.plist`; `CFBundleIdentifier` is the dev id and neither production id; `CFBundleDisplayName`,
+`CFBundleName` (at most 15 characters); `NSMicrophoneUsageDescription` non-empty and containing the display name (also in the EN/FR
+strings); `LSMinimumSystemVersion`; no `CFBundleURLTypes`; `codesign -dv`: `Signature=adhoc`, identifier = dev id, no Authority/Team;
+`codesign --verify --deep --strict`; for the app and every Mach-O file: **no hardened-runtime flag and no entitlements** (especially
+`disable-library-validation`); for **every Mach-O file in the bundle**: each dependency and rpath resolved (`@rpath`,
+`@loader_path`, `@executable_path`), no `..`, no absolute path, existing and inside `Contents/Frameworks`, no web view framework,
+and `minos` not above `LSMinimumSystemVersion`; no `/Users/x`, `/home/x`, `C:\Users\` path or PEM private key / cloud key in any file,
+binaries included (`grep -a`); the quarantine attribute warns. Windows and Linux (executables in `.stage`, or layouts): machine
+type, GUI subsystem, imported/NEEDED libraries, the core library beside the executable, desktop entry and icons; a missing file is
+a FAILED line and later checks still run. Build stamps (version, commit, state of the folder) written at build time warn when a
+bundle or staged executable is older than the tree. Always: `scripts/check-no-web.sh`.
 
-Known warning: the core library embeds compile-time absolute paths of the build tree (source file names in assertions and
-OpenSSL's `OPENSSLDIR`/`ENGINESDIR`/`MODULESDIR`, 12 strings containing the user's home directory). They are not secrets,
-but they leak the builder's user name and OpenSSL would look for its configuration there. Fix in the core build (`-ffile-prefix-map`,
-`--openssldir`), which is outside this lot; `DRINGG_CHECK_STRICT_PATHS=1 make package-check` turns the warning into a failure.
+The binary linkage check is weak evidence on its own: these are no-cgo (purego) binaries, so they import almost nothing. MyGo loads
+WebKitGTK (Linux, `internal/linux/ffi.go` `webKit()`, "the first time a window shows a web page") and WebView2 lazily by name, and the
+binaries contain those names as strings (compiled-in framework code, unused by this app; the WebView2 loading code was not read in
+detail). The real guards are `scripts/check-no-web.sh` and `internal/noweb`, which `package-check` and `make check` run.
 
-## Owner decision: user paths inside the core library
+## Owner decision: paths inside the core library
 
-`package-check` passes with 1 warning and fails with `DRINGG_CHECK_STRICT_PATHS=1`: the embedded `libdringg.dylib` holds 12
-strings with the builder's home directory (compile-time source paths and OpenSSL's built-in directories from the prebuilt
-OpenSSL under `third_party/install`). Reaching zero needs a core/OpenSSL rebuild with path mapping, outside this lot and not done.
+`package-check` passes with 1 warning and fails with `DRINGG_CHECK_STRICT_PATHS=1`: the embedded `libdringg.dylib` holds strings with
+the builder's home directory (4 source-file paths from `__FILE__`, and 8 OpenSSL strings: `OPENSSLDIR`, `ENGINESDIR`, `MODULESDIR`
+and the derived `ssl/certs`, `ssl/cert.pem` paths). They are not secrets. The OpenSSL ones are harmless today (the core builds with
+no module/DSO loading and those directories do not exist), but a distribution build should (outside this lot, e.g.
+`scripts/build-deps-apple.sh`) configure OpenSSL with a neutral `--prefix` / `--openssldir` and `no-autoload-config`, and compile the
+core with `-ffile-prefix-map=<repo>=.` for the four `__FILE__` strings.
 
-## What a release build would additionally need (not done; the release build refuses to start)
+## What a release build would additionally need (not done; the release build currently refuses to start and this lot does not change that)
 
-* The release identity decision (`platform.ReleaseBuild`, build tag `release`; a release build currently refuses to start and this lot does not change that).
-* `mygo.json` for release: final `identifier` and `name`, `urlSchemes` (`sip`, `sips`, `tel`), no development display name.
-* Distribution signing with the same identity for the app and the core library (hardened runtime, library validation,
-  entitlements `com.apple.security.device.audio-input`), notarization and stapling, DMG; Windows Authenticode and an installer;
-  Linux packages and signatures. None of these identities is used or available to these scripts.
-* A core built with prefix-mapped paths, and for Windows/Linux the real DLL/`.so` with their dependency set.
+Every place that carries the development name or id and must change for a release identity:
+
+* `mygo.json`: `identifier`, `macos.infoPlist` (`CFBundleName`, `CFBundleDisplayName`, `NSMicrophoneUsageDescription` text),
+  `windows.displayName`, `urlSchemes` (`sip`, `sips`, `tel` as decided), possibly `name`/`slug`/`linux.command`.
+* `resources/darwin/{en,fr}.lproj/InfoPlist.strings` (names and microphone text).
+* `packaging/linux/org.dringg.phone.mygo.dev.desktop.in` (file name, `Name`, `Comment`, `Icon`, `X-Dringg-AppId`, `MimeType`) and the
+  icon file names in `scripts/package-linux.sh`.
+* `scripts/package-lib.sh` (`DEV_ID`, `DEV_NAME`, `BUNDLE_SHORT_NAME`), `package-check.sh` expectations, `platform.MyGoDevAppID`.
+* Distribution signing with the same identity for the app and the core library (hardened runtime, library validation, entitlement
+  `com.apple.security.device.audio-input`), notarization and stapling, DMG; Windows Authenticode and an installer; Linux packages
+  and signatures. None of these identities is used or available to these scripts. A core built with prefix-mapped paths.
 
 ## Unverified
 
-* The macOS bundle was built and statically checked but **never launched**: the microphone prompt, the menu-bar name, the
-  Dock name, first-launch Gatekeeper behaviour, that `dlopen` finds `Contents/Frameworks/libdringg.dylib` in the packaged
-  layout, and the data/keychain folders are unconfirmed until the owner runs it.
-* `App.Name()`/menu-bar title from `CFBundleDisplayName` is read in MyGo's source, not observed; whether the French
-  `InfoPlist.strings` override is chosen by the system language is unconfirmed at run time.
+* The macOS bundle was built and statically checked but **never launched** by this lot: the microphone prompt, the menu-bar and Dock
+  names, Gatekeeper behaviour, that `dlopen` finds `Contents/Frameworks/libdringg.dylib` in the packaged layout, the data/keychain
+  folders are unconfirmed until observed.
+* `App.Name()` from `CFBundleDisplayName` is read in MyGo's source, not observed; which of `CFBundleName` / `CFBundleDisplayName`
+  MyGo's menu bar shows is unconfirmed; the French `InfoPlist.strings` override by system language is unconfirmed.
 * x86_64 macOS: no core library exists for it.
-* Windows (amd64, arm64) and Linux (amd64, arm64): executables cross-compiled and inspected only; no DLL/`.so` exists,
-  nothing executed; the embedded icon/version/manifest were not inspected on Windows; `StartupWMClass` and the tray/window
-  class on Linux are unconfirmed.
-* `shellcheck` is not installed here: the scripts are `bash -n` clean and `set -euo pipefail`, not shellcheck-verified.
+* Windows (amd64, arm64) and Linux (amd64, arm64): executables cross-compiled and inspected only; no DLL/`.so` exists; the DLL/`.so`
+  validators and the Windows `LoadLibraryEx` loader were never run against real files or on Windows; the embedded
+  icon/version/manifest were not inspected.
+* `shellcheck` is not installed here: the scripts are `bash -n` clean and `set -euo pipefail` (the checker turns `-e` off on purpose
+  to report every failure), not shellcheck-verified.

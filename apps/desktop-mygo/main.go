@@ -1,8 +1,7 @@
 // Command desktop-mygo is the native desktop DringgPhone (Go, MyGo native UI, no webview). This file is the composition
 // root: it parses the command line, pins the storage, builds the application core (internal/app: identity, preferences,
 // engine, store, command queue, event pump, realtime client, OS integrations, start-up and shutdown ordering), opens the
-// main window (view.go: the shell with the Dial and Calls destinations; History, Contacts and Settings are placeholders until
-// their lots) and connects the quit.
+// main window (view.go: the shell with its five destinations) and connects the quit.
 //
 // An agent must never run this binary (docs/conventions.md): it opens a window.
 package main
@@ -109,10 +108,11 @@ func run() int {
 	}
 	b := boot.Boot
 
-	// No persistence yet in the theme: the choice lives in memory until the screens lot wires the preferences in. The key
-	// and the values (system, light, dark) are the existing ones: <app id>.pref.appearance.
-	themes := theme.NewManager(&prefs.Memory{}, b.Identity().PrefKey("appearance"), func(source string) { mygo.Theme.SetSource(mygo.ThemeSource(source)) })
-	themes.Start() // before Run: the first window opens in the saved appearance
+	// The theme manager persists nothing of its own (a memory store): the saved appearance is the core's preference
+	// (<app id>.pref.appearance, values system, light, dark), which Settings writes and seedAppearance reads once the core exists,
+	// before the first window opens.
+	themes := theme.NewManager(&prefs.Memory{}, "", func(source string) { mygo.Theme.SetSource(mygo.ThemeSource(source)) })
+	themes.Start() // before Run: until the saved appearance is read, the system's
 
 	var core *app.Core
 	var root *shell.Window // built with the core, in WhenReady
@@ -186,27 +186,34 @@ func run() int {
 		// dial field and never dials). ConfirmQuit stays unset, so a quit with live calls sets Snapshot.QuitPending and the
 		// window asks.
 		core.SetUI(root.Hooks(mainUI.Hooks()))
+		// The saved appearance is read on the SLOW lane BEFORE Start queues the engine behind it, and the window opens once it is
+		// applied: it never opens in the wrong appearance, and no file is read on the UI goroutine.
+		seedAppearance(core, themes, mygo.App.WhenReady, func() { openWindow(core, mainUI, parsed.Options.StartInTray) })
 		core.Start() // returns at once: the engine is created on the queue worker
-		if !parsed.Options.StartInTray {
-			mainUI.Open()
-			core.ApplyStartupLinks()
-			return
-		}
-		// --start-in-tray: the tray appears once the toolkit is ready, and it needs the main thread to be free, so the
-		// decision is made off it and the window opened back on it.
-		go func() {
-			core.AwaitTray(3 * time.Second)
-			mygo.App.WhenReady(func() {
-				if app.DecideStartHidden(true, core.KeepsRunningAfterClose()) {
-					fmt.Fprintln(os.Stderr, "[dringg] started in the tray (no window)")
-				} else {
-					mainUI.Open()
-				}
-				core.ApplyStartupLinks()
-			})
-		}()
 	})
 
 	// Every way out of Run releases what exists: no core (phase 1 pieces), a core (the shutdown, bounded), a toolkit error.
 	return app.FinishRun(b, core, mygo.App.Run(), os.Stderr)
+}
+
+// openWindow shows the main window (or starts in the tray) once the saved appearance is applied.
+func openWindow(core *app.Core, mainUI *app.MainUI, startInTray bool) {
+	if !startInTray {
+		mainUI.Open()
+		core.ApplyStartupLinks()
+		return
+	}
+	// --start-in-tray: the tray appears once the toolkit is ready, and it needs the main thread to be free, so the
+	// decision is made off it and the window opened back on it.
+	go func() {
+		core.AwaitTray(3 * time.Second)
+		mygo.App.WhenReady(func() {
+			if app.DecideStartHidden(true, core.KeepsRunningAfterClose()) {
+				fmt.Fprintln(os.Stderr, "[dringg] started in the tray (no window)")
+			} else {
+				mainUI.Open()
+			}
+			core.ApplyStartupLinks()
+		})
+	}()
 }

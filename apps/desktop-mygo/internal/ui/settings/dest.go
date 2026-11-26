@@ -84,6 +84,9 @@ type Dest struct {
 	gen general
 	acc accounts
 	aud audio
+
+	// ringSeen are the ringing calls already noticed (see noticeRinging).
+	ringSeen map[domain.CallID]bool
 }
 
 // New builds the destination over the window's services, the application core, the theme manager (the appearance applies at once
@@ -157,11 +160,12 @@ func (d *Dest) Entered(f shell.Frame) {
 }
 
 // Left tells the core that no settings pane is on screen any more and drops what is not worth keeping: a confirmation, a clean
-// form, the password buffer. A form with changes is kept: the user comes back to it.
+// form, the password buffer. The window asks before it leaves a form with changes (CanLeave): a form that is still here when Left is called
+// is kept for the user's return, without its password (a move that does not ask, a form being saved).
 func (d *Dest) Left() {
 	d.current = false
 	d.acc.delOpen, d.acc.guardOpen, d.acc.pending = false, false, nil
-	// a form with changes is kept for the user's return, without its password (that buffer is never kept: the form then asks for it
+	// a form that outlives the visit is kept for the user's return, without its password (that buffer is never kept: the form then asks for it
 	// again, see clearPassword); a clean one is not
 	d.leaveForm()
 	if fm := d.acc.form; fm != nil && !fm.saving && !fm.dirty() {
@@ -175,10 +179,56 @@ func (d *Dest) Left() {
 // Observe follows the application state: a request that arrived while Settings is current ("Edit…" of the status popover does
 // not enter it again), the form of an account that is gone, the TLS availability, the audio devices that changed.
 func (d *Dest) Observe(f shell.Frame) {
+	d.noticeRinging(f)
 	d.takeRequest(f)
 	d.observeAccounts(f)
 	d.observeAudio(f)
 	d.syncShown(f)
+}
+
+// CanLeave implements shell.Leaver: an account form with unsaved changes is never dropped by a move of the window. The discard
+// question is asked and the move goes on (proceed) only if the user discards. A form that is being saved holds the move until the
+// core answers: a saved form lets it go, a failed one asks. The move is the pending request of the form (acc.pending), which every
+// other way out of the question already clears.
+func (d *Dest) CanLeave(proceed func()) bool {
+	fm := d.acc.form
+	if fm == nil || (!fm.saving && !fm.dirty()) {
+		return true
+	}
+	d.acc.pending = func(shell.Frame) { proceed() } // the newer move replaces a request that waited
+	if !fm.saving {
+		d.acc.guardOpen = true
+	}
+	return false
+}
+
+// ringing reports whether a call rings in the frame's state.
+func ringing(f shell.Frame) bool {
+	for _, c := range f.Snap.State.LiveCalls() {
+		if c.State == domain.CallIncoming {
+			return true
+		}
+	}
+	return false
+}
+
+// noticeRinging answers a call that has just started to ring: its card must never be hidden behind a question of this destination,
+// so the questions close and take their safe answer (the account is kept, the changes are kept, a move that waited is forgotten).
+// Edge triggered: a ringing call that was not ringing in the previous snapshot.
+func (d *Dest) noticeRinging(f shell.Frame) {
+	now := map[domain.CallID]bool{}
+	fresh := false
+	for _, c := range f.Snap.State.LiveCalls() {
+		if c.State != domain.CallIncoming {
+			continue
+		}
+		now[c.ID] = true
+		fresh = fresh || !d.ringSeen[c.ID]
+	}
+	d.ringSeen = now
+	if fresh {
+		d.acc.delOpen, d.acc.guardOpen, d.acc.pending = false, false, nil
+	}
 }
 
 // ShowsDetail is the top of the compact stack.
@@ -284,6 +334,11 @@ func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 	d.takeRequest(f)
 	d.syncShown(f)
 	d.paneList(c, env, loc, f)
+	if f.Compact() {
+		// the stack shows the list of panes alone: a question about a form kept behind it (the pane was changed, Back was pressed)
+		// is still asked, here (the detail that builds the dialogs otherwise is not built)
+		d.dialogs(c, env, loc, f)
+	}
 }
 
 // Detail builds the selected pane, with its confirmations.
@@ -301,4 +356,7 @@ func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 	d.dialogs(c, env, loc, f)
 }
 
-var _ shell.Destination = (*Dest)(nil)
+var (
+	_ shell.Destination = (*Dest)(nil)
+	_ shell.Leaver      = (*Dest)(nil)
+)

@@ -46,3 +46,17 @@ func (s *Suggestions) Query(text string, limit int, done func(string, []shell.Su
 }
 
 var _ shell.SuggestionSource = (*Suggestions)(nil)
+
+// Recents implements shell.RecentSource when the source it wraps does (the dial list pane shows the recent calls through this
+// wrapper): the wrapper adds nothing to them. Without it the wrapped source's recents would be hidden behind the wrapper and the
+// pane would always say "no recent calls". A wrapped source that has none answers an empty list, through the window's Post, never
+// inline.
+func (s *Suggestions) Recents(limit int, done func([]shell.Recent)) {
+	if rs, ok := s.inner.(shell.RecentSource); ok {
+		rs.Recents(limit, done)
+		return
+	}
+	s.d.svc.Post(func() { done(nil) })
+}
+
+var _ shell.RecentSource = (*Suggestions)(nil)

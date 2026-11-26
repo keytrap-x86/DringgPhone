@@ -39,6 +39,8 @@ type Harness struct {
 	Dial *dial.Dest
 	// Calls is the Calls destination the harness registered.
 	Calls *calls.Dest
+	// M is what only a mounted window (NewMounted) has: the five destinations, the full core and the theme manager. Nil otherwise.
+	M *Mounted
 }
 
 // New builds the main window with the Dial and Calls destinations over a fresh fake core. The

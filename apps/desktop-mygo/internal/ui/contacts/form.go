@@ -37,6 +37,9 @@ type form struct {
 	saveErr error
 	// discard: the dialog that asks before changes are thrown away
 	discard bool
+	// leave is the move of the window that waits for the answer of the question (shell.Leaver): called once when the changes are
+	// discarded; it lives and dies with the form, so no other way the form goes can leave it behind.
+	leave func()
 	// focus is the generation that makes the first field take the keyboard when the form opens
 	focus int
 }
@@ -183,8 +186,17 @@ func (d *Dest) closeForm() {
 	d.form = nil
 }
 
-// discardForm throws the changes away.
-func (d *Dest) discardForm() { d.form = nil }
+// discardForm throws the changes away and goes on with the move that waited for the answer (a navigation of the window), once.
+func (d *Dest) discardForm() {
+	var l func()
+	if d.form != nil {
+		l = d.form.leave
+	}
+	d.form = nil
+	if l != nil {
+		l()
+	}
+}
 
 // save validates and writes the draft: Create or Update on the book (slow lane). A duplicate or a book that went away stays in the
 // form; success closes it, says so and chooses the saved contact.

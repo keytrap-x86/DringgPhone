@@ -384,3 +384,14 @@ func (h *harness) alertNamed(text string) ui.AccessInfo {
 	h.T.Fatalf("no alert %q in %s", text, h.screen())
 	return ui.AccessInfo{}
 }
+
+// leaveUnasked is Settings being left and shown again with no question asked: what the destination does with a form that outlives
+// the visit (its password goes, the rest stays). The window never leaves a form with changes without asking (shell.Leaver, see
+// leave_test.go), so this is the destination's own rule, kept as a defence for the moves that do not ask.
+func (h *harness) leaveUnasked() {
+	h.T.Helper()
+	d := h.Win.Dest(shell.DestSettings)
+	d.Left()
+	d.Entered(h.Win.Frame())
+	h.Settle()
+}

@@ -40,6 +40,9 @@ func (s shot) name(state string) string {
 // mandatory is the subset the screens lot must always draw: every state in French, light, at 360 and 1040, dark at 760, and the
 // text-heavy states in English at 480.
 func mandatory(s State) []shot {
+	if s.Mounted {
+		return windowShots()
+	}
 	out := []shot{{false, "fr", 360, 0}, {false, "fr", 1040, 0}, {true, "fr", 760, 0}}
 	if s.TextHeavy {
 		out = append(out, shot{false, "en", 480, 0})
@@ -48,6 +51,33 @@ func mandatory(s State) []shot {
 		out = append(out, shot{false, "fr", e[0], e[1]})
 	}
 	return out
+}
+
+// windowShots are the shots of a mounted-window state: both themes, both languages, the widths of the three layouts.
+func windowShots() []shot {
+	var out []shot
+	for _, dark := range []bool{false, true} {
+		for _, lang := range []string{"fr", "en"} {
+			for _, w := range []int{360, 760, 1040} {
+				out = append(out, shot{dark, lang, w, 0})
+			}
+		}
+	}
+	return out
+}
+
+// newFor builds the harness a state is drawn in.
+func newFor(t testing.TB, st State, sh shot) *Harness {
+	o := Options{W: sh.width, H: sh.h(), Lang: sh.lang, Dark: sh.dark}
+	if st.Mounted {
+		return NewMounted(t, o)
+	}
+	return New(t, o)
+}
+
+// allStates is every state of the matrix.
+func allStates() []State {
+	return append(append(append([]State{}, States...), MoreStates...), WindowStates...)
 }
 
 // full is every combination: both themes, both languages, the four reference widths.
@@ -68,14 +98,14 @@ func full() []shot {
 // also audited for unnamed controls.
 func TestScreenshotMatrix(t *testing.T) {
 	all := os.Getenv("DRINGGPHONE_SNAPSHOTS_FULL") != ""
-	for _, st := range append(append([]State{}, States...), MoreStates...) {
+	for _, st := range allStates() {
 		shots := mandatory(st)
 		if all {
 			shots = full()
 		}
 		for _, sh := range shots {
 			t.Run(sh.name(st.Name), func(t *testing.T) {
-				h := New(t, Options{W: sh.width, H: sh.h(), Lang: sh.lang, Dark: sh.dark})
+				h := newFor(t, st, sh)
 				st.Apply(h)
 				kittest.Snapshot(t, h.TT, sh.name(st.Name))
 				kittest.AssertAllNamed(t, h.TT)
@@ -96,11 +126,11 @@ func overlap(a, b ui.Rect) float32 {
 // TestNarrowWindowsDoNotOverflowOrOverlap draws every state at the minimum width and at 360 in both languages: no named control
 // leaves the window to the right and no two buttons cover each other (UI-254..256: the French labels fit at 320).
 func TestNarrowWindowsDoNotOverflowOrOverlap(t *testing.T) {
-	for _, st := range append(append([]State{}, States...), MoreStates...) {
+	for _, st := range allStates() {
 		for _, lang := range []string{"fr", "en"} {
 			for _, w := range []int{320, 360} {
 				t.Run(fmt.Sprintf("%s-%s-%d", st.Name, lang, w), func(t *testing.T) {
-					h := New(t, Options{W: w, H: 700, Lang: lang})
+					h := newFor(t, st, shot{lang: lang, width: w, height: 700})
 					st.Apply(h)
 					var buttons []ui.AccessInfo
 					for _, a := range h.TT.AccessAll() {

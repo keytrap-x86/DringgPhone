@@ -142,6 +142,8 @@ type Dest struct {
 	form       *form
 	delOpen    bool
 	delTarget  ccontacts.Contact
+	// ringSeen are the ringing calls already noticed (see noticeRinging).
+	ringSeen map[domain.CallID]bool
 
 	// keyboard
 	focusSearch bool
@@ -205,8 +207,8 @@ func (d *Dest) Entered(f shell.Frame) {
 	d.syncPresence()
 }
 
-// Left drops every presence watch: availability is only watched while Contacts is shown (UI-170). A form that is open stays as it
-// is for when the user comes back.
+// Left drops every presence watch: availability is only watched while Contacts is shown (UI-170). A form with changes is never left
+// behind a move of the window (CanLeave asks first); one that is open and clean stays as it is for when the user comes back.
 func (d *Dest) Left() {
 	d.active = false
 	d.presSeq++
@@ -226,6 +228,7 @@ func (d *Dest) Left() {
 // changed.
 func (d *Dest) Observe(f shell.Frame) {
 	d.st = f.Snap.State
+	d.noticeRinging(f.Snap.State)
 	d.syncPresence()
 }
 
@@ -251,7 +254,7 @@ func (d *Dest) Back() bool {
 func (d *Dest) Escape() bool {
 	switch {
 	case d.form != nil && d.form.discard:
-		d.form.discard = false
+		d.keepEditing()
 		return true
 	case d.delOpen:
 		d.delOpen = false
@@ -467,7 +470,7 @@ func (d *Dest) call(f shell.Frame, c ccontacts.Contact) {
 // ---- delete ----
 
 func (d *Dest) askDelete(c ccontacts.Contact) {
-	if d.busy {
+	if d.busy || d.ringing() { // a ringing call's card is never covered by the question
 		return
 	}
 	d.delTarget, d.delOpen = c, true
@@ -589,24 +592,79 @@ func (d *Dest) Shortcuts(os kit.OS, loc i18n.Localizer) []shell.Shortcut {
 		del = ui.KeyBackspace // the Delete key of a Mac keyboard deletes backwards
 	}
 	return []shell.Shortcut{
-		{Mods: mod, Key: ui.KeyF, Caps: []string{modName, "F"}, Label: tr(loc, strShortcutSearch), New: true, Run: d.FocusSearch},
-		{Mods: mod, Key: ui.KeyN, Caps: []string{modName, "N"}, Label: tr(loc, strShortcutNew), New: true, Run: d.AddContact},
+		{Mods: mod, Key: ui.KeyF, Caps: []string{modName, "F"}, Label: tr(loc, strShortcutSearch), New: true, Run: func() { d.FocusSearch() }},
+		{Mods: mod, Key: ui.KeyN, Caps: []string{modName, "N"}, Label: tr(loc, strShortcutNew), New: true, Run: func() { d.AddContact() }},
 		{Mods: 0, Key: del, Caps: []string{delCap}, Label: tr(loc, strShortcutDelete), New: true, Run: d.deleteSelected},
 		{Mods: mod, Key: ui.KeyC, Caps: []string{modName, "C"}, Label: tr(loc, strShortcutCopy), New: true, Run: d.copySelected},
 	}
 }
 
 // FocusSearch moves the keyboard to the search field (Mod+F). Behind a form there is no field: it does nothing.
-func (d *Dest) FocusSearch() {
+func (d *Dest) FocusSearch() bool {
 	if d.svc.Frame().Compact() && d.ShowsDetail() {
-		return // the field is not on screen
+		return false // the field is not on screen
 	}
 	d.focusSearch = true
 	d.searchGen++
+	return true
 }
 
-// AddContact opens the empty form (Mod+N, the Add button): not while the book is busy, not loaded or a file is being chosen.
-func (d *Dest) AddContact() { d.openForm(domain.None[ccontacts.Contact]()) }
+// AddContact opens the empty form (Mod+N, the Add button): not while the book is busy, not loaded or a file is being chosen. It
+// reports whether the form is open now.
+func (d *Dest) AddContact() bool {
+	d.openForm(domain.None[ccontacts.Contact]())
+	return d.form != nil
+}
+
+// New is AddContact for the window's Mod+N (shell.Newer).
+func (d *Dest) New() bool { return d.AddContact() }
+
+// CanLeave implements shell.Leaver: a form with changes is never dropped by a move of the window. It asks the discard question and
+// goes on (proceed) only if the user discards.
+func (d *Dest) CanLeave(proceed func()) bool {
+	if d.form == nil || !d.form.dirty() {
+		return true
+	}
+	d.form.leave, d.form.discard = proceed, true
+	return false
+}
+
+// keepEditing closes the discard question and keeps the form; a move that waited for it is forgotten.
+func (d *Dest) keepEditing() {
+	if d.form != nil {
+		d.form.discard, d.form.leave = false, nil
+	}
+}
+
+// noticeRinging answers a call that has just started to ring: its card must never be hidden behind a question of this destination,
+// so the questions close and take their safe answer (the contact is kept, the changes are kept). Edge triggered: a ringing call that
+// was not ringing in the previous snapshot.
+func (d *Dest) noticeRinging(st *state.AppState) {
+	now := map[domain.CallID]bool{}
+	fresh := false
+	for _, c := range st.LiveCalls() {
+		if c.State != domain.CallIncoming {
+			continue
+		}
+		now[c.ID] = true
+		fresh = fresh || !d.ringSeen[c.ID]
+	}
+	d.ringSeen = now
+	if fresh {
+		d.delOpen = false
+		d.keepEditing()
+	}
+}
+
+// ringing reports whether a call rings in the frame's state.
+func (d *Dest) ringing() bool {
+	for _, c := range d.svc.Frame().Snap.State.LiveCalls() {
+		if c.State == domain.CallIncoming {
+			return true
+		}
+	}
+	return false
+}
 
 func (d *Dest) selectedContact() (ccontacts.Contact, bool) {
 	id, ok := d.sel.Get()
@@ -669,4 +727,9 @@ func (d *Dest) headings() []string {
 // Rows is the number of rows the view built since the destination was made (for tests).
 func (d *Dest) Rows() int { return d.built }
 
-var _ shell.Destination = (*Dest)(nil)
+var (
+	_ shell.Destination   = (*Dest)(nil)
+	_ shell.Leaver        = (*Dest)(nil)
+	_ shell.SearchFocuser = (*Dest)(nil)
+	_ shell.Newer         = (*Dest)(nil)
+)

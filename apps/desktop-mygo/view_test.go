@@ -11,18 +11,19 @@ import (
 	"dringgphone/desktop/internal/prefs"
 	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/tokens"
-	"dringgphone/desktop/internal/ui/shell"
 	"dringgphone/desktop/internal/ui/uitest"
 )
 
-// *app.Core is what the shell runs on: this is the compile-time proof that the narrow interface is satisfied by the real core.
-var _ shell.Core = (*app.Core)(nil)
+// *app.Core is what the window runs on: shell.Core and settings.Core (view.go's appCore). Compile-time proof that the real core
+// satisfies both; mount refuses anything else, so no destination can be left without its core.
+var _ appCore = (*app.Core)(nil)
 
 // The root view mounts through mount (as main.go does), shows the app name, paints the theme surface in both appearances and
 // names every control. No window is opened.
 func TestMountedRoot(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		fake := uitest.NewFake(t, "en")
+		f := uitest.NewFake(t, "en")
+		fake := uitest.NewFullCore(t, f)
 		a, _ := fake.AddAccount("Office", "alice", "sip.example.org")
 		fake.Register(a)
 		w := mount(fake, theme.NewManager(&prefs.Memory{}, devIdentity().PrefKey("appearance"), nil), kit.Darwin)

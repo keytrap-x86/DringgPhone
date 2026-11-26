@@ -217,9 +217,7 @@ func TestAFormWithChangesIsKeptButNotItsPassword(t *testing.T) {
 	h.Type("sip.example.org")
 	h.tab()
 	h.Type(secretPW)
-	h.Win.Go(shell.DestDial)
-	h.Settle()
-	h.open()
+	h.leaveUnasked() // the window asks first (leave_test.go); what Left does without the question is the defence in depth
 	if got := h.value(l.T(i18n.UserName)); got != "alice" {
 		t.Fatalf("the form was lost: %q", got)
 	}

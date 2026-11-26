@@ -22,6 +22,9 @@ type State struct {
 	Act   func(h *Harness)
 	// Text heavy: also drawn in English at 480 (the matrix asks for the six most text-heavy states).
 	TextHeavy bool
+	// Mounted draws the state in the main window with all five destinations (NewMounted: Setup and Act reach them through h.M), and
+	// asks for every theme and language at 360, 760 and 1040 (windowShots) instead of the mandatory subset.
+	Mounted bool
 	// Extra are further sizes (width, height) the state is drawn at, in French and light, besides the mandatory subset: the
 	// minimum window (320 x 480), the short phone sizes, the extremes (760, 1040 and 1600 wide).
 	Extra [][2]int

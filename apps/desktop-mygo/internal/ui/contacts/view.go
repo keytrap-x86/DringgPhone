@@ -333,12 +333,14 @@ func (d *Dest) dialogs(c *ui.Context, loc i18n.Localizer) {
 		},
 	})
 	if d.form != nil {
-		kit.Dialog(c, kit.DialogProps{
-			Open: &d.form.discard, Key: "contact-discard", Variant: kit.DialogSmall, Title: tr(loc, strDiscardTitle), Description: tr(loc, strDiscardBody),
+		// while a call rings the question is held back (its card is never covered); it shows when the call is answered or over
+		open := d.form.discard && !d.ringing()
+		r := kit.Dialog(c, kit.DialogProps{
+			Open: &open, Key: "contact-discard", Variant: kit.DialogSmall, Title: tr(loc, strDiscardTitle), Description: tr(loc, strDiscardBody),
 			Body: func() {
 				ui.Column(c.Key("discard-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(vm.Pad, 0, 0, 0).Children(func() {
 					if kit.Button(c, kit.ButtonProps{Key: "discard-keep", Label: tr(loc, strKeepEditing), Variant: kit.VariantOutline, StrongFocus: true}).AutoFocus().Clicked() {
-						d.form.discard = false
+						d.keepEditing()
 					}
 					if kit.Button(c, kit.ButtonProps{Key: "discard-confirm", Label: tr(loc, strDiscard), Variant: kit.VariantDanger}).Clicked() {
 						d.discardForm()
@@ -346,6 +348,9 @@ func (d *Dest) dialogs(c *ui.Context, loc i18n.Localizer) {
 				})
 			},
 		})
+		if r.Closed != kit.CloseNone && d.form != nil && d.form.discard && !d.ringing() {
+			d.keepEditing() // Escape or a press outside: the form stays
+		}
 	}
 }
 

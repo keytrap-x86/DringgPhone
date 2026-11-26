@@ -11,7 +11,6 @@ import (
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/ui/settings"
-	"dringgphone/desktop/internal/ui/shell"
 )
 
 // typeInto replaces the text of the field with this name.
@@ -202,9 +201,7 @@ func TestSwitchingPaneOrLeavingSettingsDropsThePasswordVisibly(t *testing.T) {
 				h.Click(present.SettingsPaneGeneral.Title(l))
 				h.Click(present.SettingsPaneAccounts.Title(l))
 			default:
-				h.Win.Go(shell.DestDial)
-				h.Settle()
-				h.open()
+				h.leaveUnasked()
 			}
 			if got := h.value(l.T(i18n.UserName)); got != "alice" {
 				t.Fatalf("the form was lost: %q", got)
@@ -228,9 +225,7 @@ func TestSwitchingPaneOrLeavingSettingsDropsThePasswordVisibly(t *testing.T) {
 	l := loc(h)
 	h.onAccounts()
 	h.typeInto(l.T(i18n.Password), secretPW)
-	h.Win.Go(shell.DestDial)
-	h.Settle()
-	h.open()
+	h.leaveUnasked()
 	h.alertNamed(settings.RetypeMessage(l))
 }
 

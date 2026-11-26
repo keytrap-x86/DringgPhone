@@ -415,7 +415,7 @@ func (d *Dest) accountActions(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 			d.openEdit(f, a.Profile)
 		}
 		if kit.Button(c, kit.ButtonProps{Key: "delete", Label: loc.T(i18n.DeleteEllipsis), AccessLabel: loc.Tr(i18n.DeleteNamed, i18n.A("name", a.Title)),
-			Variant: kit.VariantDestructive, Size: kit.SizeSm, Icon: kit.IconTrash2}).Clicked() {
+			Variant: kit.VariantDestructive, Size: kit.SizeSm, Icon: kit.IconTrash2}).Clicked() && !ringing(f) { // a ringing call's card is never covered
 			d.acc.del, d.acc.delOpen = a.Profile, true
 		}
 	})
@@ -480,12 +480,10 @@ func (d *Dest) confirmDelete(loc i18n.Localizer) {
 }
 
 func (d *Dest) guardDialog(c *ui.Context, loc i18n.Localizer, f shell.Frame) {
-	if !d.acc.guardOpen {
-		_ = kit.Dialog(c, kit.DialogProps{Open: &d.acc.guardOpen, Key: "guard"})
-		return
-	}
+	// while a call rings the question is held back (its card is never covered); it shows when the call is answered or over
+	open := d.acc.guardOpen && !ringing(f)
 	r := kit.Dialog(c, kit.DialogProps{
-		Open: &d.acc.guardOpen, Key: "guard", Variant: kit.DialogSmall, Title: tr(loc, kDiscardTitle), Description: tr(loc, kDiscardBody),
+		Open: &open, Key: "guard", Variant: kit.DialogSmall, Title: tr(loc, kDiscardTitle), Description: tr(loc, kDiscardBody),
 		Body: func() {
 			ui.Column(c.Key("guard-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Margin(vm.GapSmall, 0, 0, 0).Children(func() {
 				if kit.Button(c, kit.ButtonProps{Key: "guard-keep", Label: tr(loc, kDiscardKeep), Variant: kit.VariantOutline, StrongFocus: true}).AutoFocus().Clicked() {
@@ -498,7 +496,7 @@ func (d *Dest) guardDialog(c *ui.Context, loc i18n.Localizer, f shell.Frame) {
 			})
 		},
 	})
-	if r.Closed != kit.CloseNone {
+	if r.Closed != kit.CloseNone && d.acc.guardOpen && !ringing(f) {
 		d.acc.guardOpen, d.acc.pending = false, nil
 	}
 }

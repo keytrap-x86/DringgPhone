@@ -127,6 +127,8 @@ type Dest struct {
 
 	// textFocus: a text field had the keyboard in the last frame.
 	textFocus bool
+	// ringSeen are the ringing calls already noticed (see noticeRinging).
+	ringSeen map[domain.CallID]bool
 	// held: an Enter or Space key came as the auto-repeat of a held key since the last frame (the buttons of the detail do not take it).
 	held bool
 	// ctx is the window's context, kept to ask a shortcut whether its key is an auto-repeat (ui.Context.ShortcutRepeated);
@@ -175,6 +177,7 @@ func (d *Dest) Left() {
 // Observe re-reads the list when the core reported a change of the history (UI-152) or of the database.
 func (d *Dest) Observe(f shell.Frame) {
 	st := f.Snap.State
+	d.noticeRinging(st)
 	if d.last != nil && (intents.HistoryNeedsReload(d.last, st) || d.lastPersist != f.Snap.Meta.Persistence) {
 		d.reload()
 	}
@@ -210,6 +213,35 @@ func (d *Dest) Escape() bool {
 // field has the keyboard is the field's: "*", "#" and "+" reach the window through an input observer that cannot ask the toolkit
 // whether the focus takes text, so the destination, which does know (the last frame), says so, and no tone goes to a live call.
 func (d *Dest) Typed(shell.Frame, rune) bool { return d.textFocus }
+
+// ringing reports whether a call rings in this state.
+func ringing(st *state.AppState) bool {
+	for _, c := range st.LiveCalls() {
+		if c.State == domain.CallIncoming {
+			return true
+		}
+	}
+	return false
+}
+
+// noticeRinging answers a call that has just started to ring: the card of that call must never be hidden behind a question of this
+// destination, so the question is closed and takes its safe answer (the history is kept). Edge triggered: a ringing call that was
+// not ringing in the previous snapshot.
+func (d *Dest) noticeRinging(st *state.AppState) {
+	now := map[domain.CallID]bool{}
+	fresh := false
+	for _, c := range st.LiveCalls() {
+		if c.State != domain.CallIncoming {
+			continue
+		}
+		now[c.ID] = true
+		fresh = fresh || !d.ringSeen[c.ID]
+	}
+	d.ringSeen = now
+	if fresh {
+		d.confirm = false
+	}
+}
 
 // ---- the slow lane ----
 
@@ -456,19 +488,21 @@ func (d *Dest) Shortcuts(os kit.OS, loc i18n.Localizer) []shell.Shortcut {
 		del = ui.KeyBackspace
 	}
 	return []shell.Shortcut{
-		{Mods: mod, Key: ui.KeyF, Caps: []string{modName, "F"}, Label: tr(loc, strShortcutSearch), New: true, Run: d.FocusSearch},
+		{Mods: mod, Key: ui.KeyF, Caps: []string{modName, "F"}, Label: tr(loc, strShortcutSearch), New: true, Run: func() { d.FocusSearch() }},
 		{Mods: 0, Key: del, Caps: []string{delCap}, Label: tr(loc, strShortcutDelete), New: true, Run: d.deleteByKey},
 		{Mods: mod, Key: ui.KeyC, Caps: []string{modName, "C"}, Label: tr(loc, strShortcutCopy), New: true, Run: d.copySelected},
 	}
 }
 
-// FocusSearch moves the keyboard to the search field (Mod+F).
-func (d *Dest) FocusSearch() {
+// FocusSearch moves the keyboard to the search field (Mod+F). It reports whether there was a field to focus: in the compact layout
+// the detail of a call covers it.
+func (d *Dest) FocusSearch() bool {
 	if d.svc.Frame().Compact() && d.ShowsDetail() {
-		return // the field is not on screen
+		return false // the field is not on screen
 	}
 	d.focusSearch = true
 	d.searchGen++
+	return true
 }
 
 func (d *Dest) selectedItem() (item, bool) {
@@ -496,4 +530,7 @@ func (d *Dest) copySelected() {
 // Rows is the number of rows the view built since the destination was made (for tests).
 func (d *Dest) Rows() int { return d.built }
 
-var _ shell.Destination = (*Dest)(nil)
+var (
+	_ shell.Destination   = (*Dest)(nil)
+	_ shell.SearchFocuser = (*Dest)(nil)
+)

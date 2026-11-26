@@ -8,7 +8,7 @@ import (
 	"dringgphone/desktop/internal/ui/shell"
 )
 
-const appName = "DringgPhone"
+const appName = "Dringg Phone"
 
 // mount builds the root of the main window over the application core: the shell (title bar, status chip, navigation, bands,
 // incoming card, call bar, dialogs) with the Dial and Calls destinations registered. History, Contacts and Settings are the

@@ -11,6 +11,7 @@ package uitest
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -26,6 +27,19 @@ import (
 	"dringgphone/desktop/internal/realtime"
 )
 
+// What the fake does NOT reproduce of *app.Core (so a green test here is not a proof about the real core): the lanes are explicit
+// queues the test drains, not goroutines (no real concurrency, no ordering between the CALL lane and the SLOW lane, no timeouts or
+// bounded queues, no "a job that never returns"); every intent succeeds unless the engine fake refuses (the real core also refuses
+// while an account change is in flight, after a quit began, or with a full queue); the quit rules are the plain ones (the real core
+// confirms on a second request and drops the pending quit when the last call ends); RetryRegistration, SetAccountEnabled and
+// RealtimeSelect only record the request; Snapshot.Ticking is computed but nothing ticks by itself (Advance does it); there is no
+// publisher goroutine (Publish is synchronous and wakes subscribers inline, the real one wakes them after the store's lock is
+// released, coalesced); the OS integrations, the tray, the single-instance server and the shutdown do not exist.
+//
+// UI-goroutine guard: OnUI runs a piece of UI work (a frame, a click, a key, typing) and fails the test when it reached the engine,
+// changed the store's state or meta (a mutator called through Store() directly instead of through a lane), or ran a lane job. The
+// harness wraps every input with it.
+//
 // Fake is the scriptable application core. The zero value is not usable: build it with NewFake.
 type Fake struct {
 	t   testing.TB
@@ -52,6 +66,8 @@ type Fake struct {
 	Busy bool
 
 	quitPending bool
+	// uiDepth > 0 while UI work runs (OnUI); lane jobs fail the test then.
+	uiDepth int
 	// Quit counts what the quit confirmation led to.
 	Quit struct{ Asked, Confirmed, Cancelled int }
 }
@@ -67,6 +83,41 @@ func NewFake(t testing.TB, lang string) *Fake {
 	f.window = &Window{f: f}
 	_ = f.book.Load()
 	return f
+}
+
+// OnUI runs f as work of the UI goroutine and fails the test when f blocks the way the core forbids: it called the engine, changed
+// the store (state or meta) or ran a lane job. Nested calls are one phase.
+func (f *Fake) OnUI(what string, fn func()) {
+	f.t.Helper()
+	f.mu.Lock()
+	outer := f.uiDepth == 0
+	f.uiDepth++
+	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		f.uiDepth--
+		f.mu.Unlock()
+	}()
+	if !outer {
+		fn()
+		return
+	}
+	engine := len(f.EngineCalls())
+	state, meta := f.Rig.Store.State(), f.Rig.Store.Meta()
+	fn()
+	if after := f.EngineCalls(); len(after) != engine {
+		f.t.Fatalf("%s reached the engine on the UI goroutine: %v", what, after[engine:])
+	}
+	if !state.Equal(f.Rig.Store.State()) || !reflect.DeepEqual(meta, f.Rig.Store.Meta()) {
+		f.t.Fatalf("%s changed the store on the UI goroutine (a mutator reached through Store() instead of a lane)", what)
+	}
+}
+
+// inUI reports whether UI work is running.
+func (f *Fake) inUI() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.uiDepth > 0
 }
 
 // EngineCalls is the log of what reached the engine, in order.
@@ -116,6 +167,9 @@ func (f *Fake) RunLanes() {
 		f.mu.Unlock()
 		if job == nil {
 			return
+		}
+		if f.inUI() {
+			f.t.Fatal("a lane job ran on the UI goroutine")
 		}
 		before := f.Rig.Store.State()
 		job()

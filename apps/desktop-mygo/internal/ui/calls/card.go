@@ -31,7 +31,10 @@ func (d *Dest) cardBlock(c *ui.Context, env theme.Env, loc i18n.Localizer, f she
 	}
 	// an open transfer panel takes the place of the card (the panel is the call surface while it is open)
 	if t := d.transfer; t != nil && t.call == call.ID {
-		d.transferView(c, env, loc, f, width)
+		ui.Column(c.Key("transfer-block")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+			d.callSummary(c, env, loc, f, call, false)
+			d.transferView(c, env, loc, f, width)
+		})
 		return true
 	}
 	// with the keypad open the card gives way to a summary line, so that the keys and the controls fit above the fold
@@ -39,11 +42,16 @@ func (d *Dest) cardBlock(c *ui.Context, env theme.Env, loc i18n.Localizer, f she
 		d.keypadScreen(c, env, loc, f, call, width)
 		return true
 	}
+	if _, ok := d.pinned(f); ok {
+		d.compactSurface(c, env, loc, f, call, width)
+		return true
+	}
 	d.callCard(c, env, loc, f, call, width)
 	return true
 }
 
-func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, call domain.CallInfo, width float32) {
+// cardProps are the props and the actions of the card of a call.
+func (d *Dest) cardProps(loc i18n.Localizer, f shell.Frame, call domain.CallInfo) vm.Card {
 	s := f.Snap.State
 	mute, hold, keypad, transfer := d.svc.Hints()
 	card := vm.CardProps(vm.CardInput{
@@ -51,13 +59,22 @@ func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 		KeypadOpen: d.keypad == domain.Some(call.ID), ConsultBlocksTransfer: d.svc.Consultation().IsSome(),
 		Hints: vm.Hints{Mute: mute, Hold: hold, Keypad: keypad, Transfer: transfer},
 	})
+	return card
+}
+
+func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, call domain.CallInfo, width float32) {
+	card := d.cardProps(loc, f, call)
 	p := card.Props
 	p.Key, p.Width, p.CallID, p.Rearm = call.ID, width, call.ID, d.svc.Rearm(call.ID)
 	if !call.IsEnded() {
 		// the copy affordance sits at the end of the address line
 		p.CopyLabel, p.CopiedLabel = loc.Tr(i18n.CopyNumberOf, i18n.A("name", card.Presentation.RemoteName)), loc.T(i18n.NumberCopied)
 	}
-	ui.Column(c.Key("card")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+	col := ui.Column(c.Key("card")).AlignItems(ui.Stretch).Gap(vm.GapSmall)
+	if h := col.Bounds().H; h > 0 && f.Compact() {
+		d.need = cardNeed{call: call.ID, width: width, sig: needSig(f, call), h: h}
+	}
+	col.Children(func() {
 		if f.Snap.Unverified[call.ID] {
 			kit.Alert(c, kit.AlertProps{Key: "unverified", Variant: kit.AlertWarning, Icon: kit.IconTriangleAlert,
 				Title: uistr.T(loc, uistr.UnverifiedTitle), Description: uistr.T(loc, uistr.UnverifiedDetail)})
@@ -65,18 +82,7 @@ func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 		res := kit.CallCard(c, p)
 		switch {
 		case res.ActionPressed && res.Action >= 0 && res.Action < len(card.Actions):
-			switch card.Actions[res.Action] {
-			case present.CardMute:
-				d.svc.ToggleMute(call.ID)
-			case present.CardHold:
-				// the core lists a held call as a row; the user who just held (or resumed) it from the card stays on it
-				d.selected = domain.Some(call.ID)
-				d.svc.ToggleHold(call.ID)
-			case present.CardKeypad:
-				d.toggleKeypad(call.ID)
-			case present.CardTransfer:
-				d.openTransfer(f, loc, call.ID)
-			}
+			d.act(f, loc, call, card.Actions[res.Action])
 		case res.HangUp:
 			d.svc.HangUp(call.ID)
 		case res.Dismiss:
@@ -103,31 +109,18 @@ func (d *Dest) toggleKeypad(id domain.CallID) {
 	d.keypad, d.sent = domain.Some(id), ""
 }
 
-// keypadScreen is the call surface while the in-call keypad is open: who and for how long, the keypad, the call's own controls and
-// the button that closes the keypad.
+// keypadScreen is the call surface while the in-call keypad is open: the call's summary with its Hang up (and Mute and Hold) at the
+// top, so the call can be ended however short the window is, then the keypad and the button that closes it.
 func (d *Dest) keypadScreen(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, call domain.CallInfo, width float32) {
-	s := f.Snap.State
 	name := present.Sanitize(present.RemotePartyName(loc, call.RemoteURI), present.RemoteNameLimit)
-	status := vm.StatusOf(call, vm.OnSpeaker(s, call), present.StateFor(loc, call, s.AudioFocus))
-	dur, _ := vm.DurationOf(loc, call, f.Now, true)
-	ui.Column(c.Key("keypad-screen")).AlignItems(ui.Stretch).Gap(vm.Gap).Children(func() {
-		ui.Row(c.Key("who")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
-			kit.Avatar(c, kit.AvatarProps{Key: "av", Name: name, Size: tokens.AvatarLarge, Tone: kit.ToneAuto})
-			ui.Column(c.Key("who-text")).Grow(1).MinWidth(0).Children(func() {
-				kit.Text(c, name, tokens.CallRowName).SingleLine()
-				kit.Text(c, status.Text+" · "+dur, tokens.CallState).TextColor(env.P.TextSecondary).SingleLine()
-			})
-		})
+	ui.Column(c.Key("keypad-screen")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+		d.callSummary(c, env, loc, f, call, true)
 		d.keypadView(c, env, loc, f, call, width)
-		ui.Row(c.Key("keypad-controls")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
-			d.consultControls(c, loc, call, name)
-			ui.Box(c.Key("grow")).Grow(1)
-			on := true
-			if kit.Button(c, kit.ButtonProps{Key: "hide-keypad", Label: loc.T(i18n.Keypad), AccessLabel: uistr.T(loc, uistr.DTMFHeading, i18n.A("name", name)),
-				Icon: kit.IconGrid3x3, Variant: kit.VariantOutline, Size: kit.SizeSm, Pressed: &on}).Clicked() {
-				d.toggleKeypad(call.ID)
-			}
-		})
+		on := true
+		if kit.Button(c, kit.ButtonProps{Key: "hide-keypad", Label: loc.T(i18n.Keypad), AccessLabel: uistr.T(loc, uistr.DTMFHeading, i18n.A("name", name)),
+			Icon: kit.IconGrid3x3, Variant: kit.VariantOutline, Size: kit.SizeSm, Pressed: &on}).AlignSelf(ui.End).Clicked() {
+			d.toggleKeypad(call.ID)
+		}
 	})
 }
 

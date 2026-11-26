@@ -2,6 +2,9 @@ package shell
 
 import (
 	"strings"
+	"time"
+
+	"dringgphone/desktop/internal/kit"
 
 	"dringgphone/desktop/internal/app"
 	"dringgphone/desktop/internal/core/i18n"
@@ -64,4 +67,55 @@ func collect(e *app.Env, loc i18n.Localizer, text string, limit int) []Suggestio
 		out = append(out, Suggestion{Kind: SuggestRecent, Name: row.Title, Address: addr})
 	}
 	return out
+}
+
+// Recent is one recent call of the list pane of Dial: already sanitised and translated.
+type Recent struct {
+	Name, Address string
+	// Label is the direction word ("Missed", "Outgoing"), Time the time text.
+	Label, Time string
+	Direction   kit.HistoryDirection
+}
+
+// RecentSource is the OPTIONAL second interface of a SuggestionSource: the last calls of the history, for the list pane of Dial. A
+// source that does not have it leaves the pane with its empty text. done is called on the UI goroutine, never inline.
+type RecentSource interface {
+	Recents(limit int, done func([]Recent))
+}
+
+// Recents implements RecentSource: the newest history entries that have an address, read on the SLOW lane (the history is read once
+// when it has not been loaded).
+func (s *CoreSuggestions) Recents(limit int, done func([]Recent)) {
+	if limit <= 0 {
+		limit = 10
+	}
+	loc := s.svc.Loc()
+	_, off := time.Now().Zone()
+	ctx := present.TimeContext{Now: s.svc.Frame().Now, UTCOffsetMinutes: int32(off / 60)}
+	var out []Recent
+	s.svc.SlowJob(func(e *app.Env) {
+		if !e.History.Loaded() {
+			e.History.Reload(e.Store)
+		}
+		for _, h := range e.History.Entries() {
+			if len(out) >= limit {
+				break
+			}
+			row := present.MakeHistoryRow(loc, h, ctx)
+			addr, ok := row.CopyText.Get()
+			if !ok {
+				continue
+			}
+			dir := kit.DirOutgoing
+			switch row.Kind {
+			case present.HistoryMissed:
+				dir = kit.DirMissed
+			case present.HistoryNotAnswered:
+				dir = kit.DirNotAnswered
+			case present.HistoryIncoming:
+				dir = kit.DirIncoming
+			}
+			out = append(out, Recent{Name: row.Title, Address: addr, Label: row.Label, Time: row.TimeText, Direction: dir})
+		}
+	}, func() { done(out) })
 }

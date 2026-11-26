@@ -6,6 +6,7 @@ import (
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/present"
+	"dringgphone/desktop/internal/core/state"
 	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/realtime"
 	"dringgphone/desktop/internal/theme"
@@ -48,11 +49,28 @@ func (w *Window) statusPopover(c *ui.Context, env theme.Env, loc i18n.Localizer)
 	})
 }
 
-// statusBody is the content of the status panel, in the popover and in the dialog.
+// statusBody is the content of the status panel, in the popover and in the dialog: every current problem (vm.Issues: the last error,
+// the engine, storage, TLS, the network; the failed accounts show in their own rows below with their actions), the accounts, and
+// the engine's state. The band's "n more" leads here, so nothing it counted is missing.
 func (w *Window) statusBody(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 	accounts := vm.Accounts(loc, w.facts())
 	engine := present.EngineStatusPresentation(loc, w.snap.State.Engine)
+	var issues []vm.Band
+	for _, b := range vm.Issues(loc, w.facts(), w.localErr) {
+		if b.Kind != vm.BandRegistration {
+			issues = append(issues, b)
+		}
+	}
 	ui.Column(c.Key("status-body")).AlignItems(ui.Stretch).Gap(vm.Gap).Children(func() {
+		if len(issues) > 0 {
+			ui.Column(c.Key("issues")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+				kit.Text(c, uistr.T(loc, uistr.StatusIssues), tokens.FieldLabel)
+				for i, b := range issues {
+					w.issueRow(c, env, loc, i, b)
+				}
+			})
+			kit.Separator(c, kit.SeparatorProps{})
+		}
 		if len(accounts) == 0 {
 			kit.Text(c, loc.T(i18n.NoAccountsYet), tokens.Body).TextColor(env.P.TextSecondary)
 			if kit.Button(c, kit.ButtonProps{Key: "status-add", Label: loc.T(i18n.AddAccountEllipsis), Icon: kit.IconPlus, Variant: kit.VariantOutline}).Clicked() {
@@ -64,7 +82,40 @@ func (w *Window) statusBody(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 			w.accountRow(c, env, loc, a)
 		}
 		kit.Separator(c, kit.SeparatorProps{})
-		kit.Text(c, uistr.T(loc, uistr.StatusEngine, i18n.A("state", engine.Text)), tokens.FieldHelp).TextColor(env.P.TextSecondary)
+		kit.Text(c, uistr.T(loc, uistr.StatusEngine, i18n.A("state", w.engineState(loc, engine))), tokens.FieldHelp).TextColor(env.P.TextSecondary)
+	})
+}
+
+// engineState is the state word of the engine line ("ready", "starting…"): the line already names the engine.
+func (w *Window) engineState(loc i18n.Localizer, _ present.StatePresentation) string {
+	switch w.snap.State.Engine.Kind {
+	case state.EngineRunning:
+		return uistr.T(loc, uistr.EngineStateReady)
+	case state.EngineStarting:
+		return uistr.T(loc, uistr.EngineStateStarting)
+	case state.EngineFailed:
+		return uistr.T(loc, uistr.EngineStateFailed)
+	}
+	return uistr.T(loc, uistr.EngineStateStopped)
+}
+
+// issueRow is one problem of the panel: its icon, its message and detail, and Dismiss for the last error.
+func (w *Window) issueRow(c *ui.Context, env theme.Env, loc i18n.Localizer, i int, b vm.Band) {
+	col := env.P.Warning
+	if b.Severity == kit.BandDanger {
+		col = env.P.Danger
+	}
+	ui.Row(c.Key(i)).AlignItems(ui.Start).Gap(vm.GapSmall).Children(func() {
+		ui.Icon(c, b.Icon).FontSize(tokens.StateIconSize).Shrink(0).TextColor(col).AccessHidden(true)
+		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			kit.Text(c, b.Message, tokens.Body).Role(ui.RoleStatus)
+			if b.Detail != "" {
+				kit.Text(c, b.Detail, tokens.FieldHelp).TextColor(env.P.TextSecondary)
+			}
+		})
+		if b.Dismissible && kit.Button(c, kit.ButtonProps{Key: "dismiss", Label: loc.T(i18n.Dismiss), Variant: kit.VariantOutline, Size: kit.SizeSm}).Clicked() {
+			w.dismissError()
+		}
 	})
 }
 

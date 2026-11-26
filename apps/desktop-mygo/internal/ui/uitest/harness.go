@@ -25,6 +25,8 @@ type Options struct {
 	// OS is the chrome (default macOS).
 	OS           kit.OS
 	ReduceMotion bool
+	// HighContrast draws with the high-contrast palettes (the system setting).
+	HighContrast bool
 }
 
 // Harness is the main window of the screens over the fake core, rendered headlessly.
@@ -63,7 +65,7 @@ func New(t testing.TB, o Options) *Harness {
 	h.Calls = calls.New(h.Win)
 	h.Win.Register(h.Dial, h.Calls)
 	h.Win.Bind(f.Window())
-	h.TT = kittest.New(t, h.Win.View, kittest.Options{W: o.W, H: o.H, Dark: o.Dark, ReduceMotion: o.ReduceMotion, Locale: o.Lang})
+	h.TT = kittest.New(t, h.Win.View, kittest.Options{W: o.W, H: o.H, Dark: o.Dark, ReduceMotion: o.ReduceMotion, HighContrast: o.HighContrast, Locale: o.Lang})
 	h.TT.SetTitleBar(ui.TitleBar{Height: 32, Left: 70})
 	h.Step()
 	return h
@@ -72,10 +74,12 @@ func New(t testing.TB, o Options) *Harness {
 // Step lets the UI goroutine's queue run and draws the frames: a posted update and the redraw it asks for.
 func (h *Harness) Step() {
 	h.T.Helper()
-	for i := 0; i < 3; i++ {
-		h.Fake.PumpUI()
-		h.TT.Frame()
-	}
+	h.Fake.OnUI("a frame", func() {
+		for i := 0; i < 3; i++ {
+			h.Fake.PumpUI()
+			h.TT.Frame()
+		}
+	})
 }
 
 // Lanes runs what the UI submitted to the two lanes, then lets the results come back and draws them.
@@ -97,16 +101,11 @@ func (h *Harness) Settle() {
 	h.TT.Frame()
 }
 
-// noEngine runs an input and fails the test when it reached the engine: every view and every handler runs on the UI goroutine,
-// which must never block on the core; an engine call that is not the work of a lane job is exactly that. The engine's log moves
-// only when RunLanes (Lanes, Settle) runs what the UI submitted.
+// noEngine runs an input as UI-goroutine work (Fake.OnUI): it fails the test when the input reached the engine, changed the
+// store, or ran a lane job. Every view and every handler runs on the UI goroutine, which must never block on the core.
 func (h *Harness) noEngine(what string, f func()) {
 	h.T.Helper()
-	before := len(h.Fake.EngineCalls())
-	f()
-	if after := h.Fake.EngineCalls(); len(after) != before {
-		h.T.Fatalf("%s reached the engine on the UI goroutine: %v", what, after[before:])
-	}
+	h.Fake.OnUI(what, f)
 }
 
 // Click presses the control with this accessible name or text, then lets the UI settle.

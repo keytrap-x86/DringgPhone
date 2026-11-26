@@ -1,6 +1,8 @@
 package vm
 
 import (
+	"slices"
+
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/present"
@@ -141,8 +143,8 @@ type Row struct {
 	Actions []present.CallRowAction
 }
 
-// RowProps builds the row of a call. The inline buttons are the first two actions: the prominent one (Answer, or Switch when
-// nothing is on the speaker) first, then Decline or Hang up; Hold, Transfer and the rest go to the overflow menu.
+// RowProps builds the row of a call. The inline buttons are the first two actions: the prominent one (Switch when nothing is on the
+// speaker) first, then Hang up; a ringing call has Decline first and Answer second, as the incoming card does; Hold, Transfer and the rest go to the overflow menu.
 func RowProps(in RowInput) Row {
 	loc, r := in.Loc, in.Row
 	c := in.State.Calls[r.ID]
@@ -155,8 +157,10 @@ func RowProps(in RowInput) Row {
 		OverflowLabel: uistr.T(loc, uistr.CallsMoreActions), Notice: NoticeOf(loc, r.Transfer),
 	}
 	row := Row{}
+	ringing := slices.Contains(r.Actions, present.RowAnswer) && slices.Contains(r.Actions, present.RowDecline)
 	for _, a := range rowOrder(r.Actions, r.Prominent) {
-		ra := kit.RowAction{Prominent: r.Prominent == domain.Some(a)}
+		// the kit draws the Prominent action first: a ringing row keeps Decline first, Answer second (its green says what it is)
+		ra := kit.RowAction{Prominent: r.Prominent == domain.Some(a) && !ringing}
 		switch a {
 		case present.RowAnswer:
 			ra.Label, ra.AccessLabel, ra.Icon, ra.Kind, ra.Control = loc.T(i18n.Answer), loc.Tr(i18n.AnswerCallFrom, i18n.A("name", name)), kit.IconPhone, kit.RowActionSuccess, kit.ControlAnswer
@@ -208,7 +212,11 @@ func rowOrder(in []present.CallRowAction, prominent domain.Option[present.CallRo
 	ends := func(a present.CallRowAction) bool {
 		return a == present.RowDecline || a == present.RowHangUp || a == present.RowDismiss
 	}
-	if a, ok := prominent.Get(); ok && has(a) {
+	if has(present.RowAnswer) && has(present.RowDecline) {
+		// a ringing call: Decline first (left, first in the tab order), Answer second, as the incoming card has them
+		add(present.RowDecline)
+		add(present.RowAnswer)
+	} else if a, ok := prominent.Get(); ok && has(a) {
 		add(a)
 	} else if len(in) > 0 && !ends(in[0]) {
 		add(in[0])
@@ -282,9 +290,25 @@ func IncomingProps(loc i18n.Localizer, b present.IncomingBannerPresentation, v k
 		AnswerLabel: loc.T(i18n.Answer), DeclineLabel: loc.T(i18n.Decline),
 		AnswerAccess: loc.Tr(i18n.AnswerCallFrom, i18n.A("name", b.Caller)), DeclineAccess: loc.Tr(i18n.DeclineCallFrom, i18n.A("name", b.Caller)),
 	}
+	// The accessible name carries the whole address, whatever the card has to cut or wrap to draw it: the domain is the part that
+	// tells a caller from a look-alike.
+	if p.Address != "" {
+		p.AccessLabel = b.Announcement + ", " + p.Address
+	}
 	if a, ok := b.Account.Get(); ok {
 		p.Account = loc.Tr(i18n.ToAccount, i18n.A("account", a))
-		p.AccessLabel = b.Announcement + ", " + p.Account
+		p.AccessLabel += ", " + p.Account
 	}
 	return p
+}
+
+// OtherRinging is how many ringing calls there are besides the one the incoming card shows.
+func OtherRinging(s *state.AppState, shown domain.CallID) int {
+	n := 0
+	for _, c := range s.LiveCalls() {
+		if c.State == domain.CallIncoming && c.ID != shown {
+			n++
+		}
+	}
+	return n
 }

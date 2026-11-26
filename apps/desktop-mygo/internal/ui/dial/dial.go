@@ -10,7 +10,9 @@
 package dial
 
 import (
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 
@@ -26,6 +28,9 @@ import (
 	"dringgphone/desktop/internal/ui/shell"
 	"dringgphone/desktop/internal/ui/vm"
 )
+
+// placeholderMin is the field width from which the full placeholder fits.
+const placeholderMin = 340
 
 // maxSuggestions is how many suggestions are asked for (the Call row is one more of the field's rows).
 const maxSuggestions = tokens.SuggestionMaxRows - 1
@@ -59,6 +64,32 @@ type Dest struct {
 	asked    string
 	due      time.Time
 	typedAt  string
+	// the recent calls of the list pane (medium and wide layouts): the answer of the source, whether one came yet
+	recents      []shell.Recent
+	recentsReady bool
+	// recentsAsked: the first request was made (Observe does it for the destination that is current at launch, which is never
+	// Entered); endedSeen is how many ended calls the last snapshot had, a new one refreshes the recents
+	recentsAsked bool
+	endedSeen    int
+}
+
+// maxDraft is the longest draft, in characters: the field, the pad and the typed keys all pass through accept.
+const maxDraft = 256
+
+// accept is what every way of changing the draft goes through: a change that inserts several characters is a paste and is
+// sanitised, then the draft is capped at maxDraft characters.
+func accept(old, new string) string {
+	out := present.SanitiseChange(old, new)
+	out = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, out)
+	if r := []rune(out); len(r) > maxDraft {
+		out = string(r[:maxDraft])
+	}
+	return out
 }
 
 // New builds the destination over the window's services and a suggestion source.
@@ -72,17 +103,48 @@ func (d *Dest) ID() shell.DestID { return shell.DestDial }
 // Title implements shell.Destination.
 func (d *Dest) Title(loc i18n.Localizer) string { return loc.T(i18n.TabDial) }
 
-// Entered asks the field for the focus (docs/ui-spec.md 7.2: the field is the focus stop of the destination).
-func (d *Dest) Entered(shell.Frame) { d.focusGen++ }
+// Entered asks the field for the focus (docs/ui-spec.md 7.2: the field is the focus stop of the destination) and refreshes the recent
+// calls of the list pane.
+func (d *Dest) Entered(shell.Frame) {
+	d.focusGen++
+	d.loadRecents()
+}
+
+// loadRecents asks the source for the last calls, when it has them (shell.RecentSource); the answer arrives on the UI goroutine.
+func (d *Dest) loadRecents() {
+	d.recentsAsked = true
+	rs, ok := d.src.(shell.RecentSource)
+	if !ok {
+		d.recentsReady = true // nothing will come: the pane says so
+		return
+	}
+	rs.Recents(recentRows, func(items []shell.Recent) {
+		d.recents, d.recentsReady = items, true
+	})
+}
+
+// recentRows is how many recent calls the list pane shows.
+const recentRows = 12
 
 // Left implements shell.Destination.
 func (d *Dest) Left() {}
 
-// Observe forgets the tones sent when no call is on the speaker any more.
+// Observe forgets the tones sent when no call is on the speaker any more, asks for the recent calls the first time (Dial is the
+// destination of the launch: Entered is never called for it) and again when a call has ended (it is in the history now).
 func (d *Dest) Observe(f shell.Frame) {
 	if !d.svc.PadSendsTones() {
 		d.sent = ""
 	}
+	ended := 0
+	for _, c := range f.Snap.State.CallList() {
+		if c.IsEnded() {
+			ended++
+		}
+	}
+	if !d.recentsAsked || ended > d.endedSeen {
+		d.loadRecents()
+	}
+	d.endedSeen = ended
 }
 
 // ShowsDetail: the compact layout has one pane, which holds everything.
@@ -118,7 +180,7 @@ func (d *Dest) Typed(f shell.Frame, r rune) bool {
 		d.pressKey(f, r)
 		return true
 	}
-	d.text += string(r)
+	d.text = accept(d.text, d.text+string(r))
 	d.err = domain.None[domain.PresentableError]()
 	d.focusGen++
 	d.flashKey = string(r)
@@ -130,12 +192,13 @@ func (d *Dest) pressKey(f shell.Frame, r rune) {
 	if d.svc.PadSendsTones() {
 		if t, ok := present.DTMFTarget(f.Snap.State.AudioFocusCall()).Get(); ok && present.IsDTMFCharacter(r) {
 			d.sent += string(r)
+			d.flashKey = string(r)
 			d.svc.SendTones(t, string(r))
 		}
 		return
 	}
 	d.sent = ""
-	d.text += string(r)
+	d.text = accept(d.text, d.text+string(r))
 	d.err = domain.None[domain.PresentableError]()
 }
 
@@ -145,13 +208,16 @@ func (d *Dest) reason(f shell.Frame, loc i18n.Localizer, text string) domain.Opt
 	return present.CallDisabledReason(loc, s.Engine, len(s.Profiles) > 0, len(s.DialableProfiles()) > 0, text, d.placing, len(s.LiveCalls()))
 }
 
-// place places a call to dest, once (a second press while one is being placed does nothing), through the CALL lane.
+// place places a call to dest, once (a second press while one is being placed does nothing), through the CALL lane. When the core
+// accepted: the draft is cleared only if it is still what was submitted (what the user typed after pressing Call is theirs), and Calls
+// comes forward only if Dial is still the screen (a user who moved on is not pulled back).
 func (d *Dest) place(f shell.Frame, loc i18n.Localizer, dest string) {
 	if d.placing || d.reason(f, loc, dest).IsSome() {
 		return
 	}
 	d.placing = true
 	d.err = domain.None[domain.PresentableError]()
+	submitted := d.text
 	d.svc.PlaceCall(present.Destination(dest), d.account, func(_ domain.CallID, err error) {
 		d.placing = false
 		if err != nil {
@@ -162,8 +228,13 @@ func (d *Dest) place(f shell.Frame, loc i18n.Localizer, dest string) {
 			d.err = domain.Some(p)
 			return
 		}
-		d.text, d.items, d.itemsFor, d.asked, d.sent = "", nil, "", "", ""
-		d.svc.Go(shell.DestCalls)
+		if d.text == submitted {
+			d.text, d.items, d.itemsFor, d.asked, d.sent = "", nil, "", "", ""
+		}
+		d.loadRecents()
+		if d.svc.Current() == shell.DestDial {
+			d.svc.Go(shell.DestCalls)
+		}
 	})
 }
 
@@ -173,39 +244,40 @@ func noAccount(f shell.Frame) bool {
 	return len(s.Profiles) == 0 && (s.Engine.Kind == state.EngineStarting || s.Engine.Kind == state.EngineRunning)
 }
 
-// List builds the list pane: in the compact layout the whole destination, otherwise the field and its suggestions.
+// FullWidth: with no account the first-launch screen takes the whole content area (shell.FullWidther).
+func (d *Dest) FullWidth(f shell.Frame) bool { return noAccount(f) }
+
+// List builds the list pane: in the compact layout the whole destination; in the medium and wide layouts the recent calls (the
+// dial column is the detail pane).
 func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	if f.Compact() {
+		if noAccount(f) {
+			d.emptyState(c, loc)
+			return
+		}
+		d.compact(c, env, loc, f)
+		return
+	}
+	d.recentList(c, env, loc, f)
+}
+
+// Detail builds the detail pane of the medium and wide layouts: ONE centred column with the account, the dial field and its
+// suggestions, the keypad, the Call button and its reason, as wide as the card.
+func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	if f.Compact() {
+		return
+	}
 	if noAccount(f) {
 		d.emptyState(c, loc)
 		return
 	}
-	if f.Compact() {
-		d.compact(c, env, loc, f)
-		return
-	}
 	d.scroll(c, f, func(w float32) {
+		d.selector(c, env, loc, f)
+		d.callError(c, loc)
+		// the suggestions float over the keypad (kit.DialField, not Inline): nothing moves when the list closes under a press
 		d.field(c, env, loc, f, w)
-	})
-}
-
-// Detail builds the detail pane of the medium and wide layouts: the account, the keypad and the Call button.
-func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
-	if f.Compact() || noAccount(f) {
-		return
-	}
-	d.scroll(c, f, func(w float32) {
-		// the column is as wide as the keypad: the Call button lines up with it
-		kw, _ := kit.KeySizeFor(f.Layout.Width).Dimensions()
-		gap := tokens.KeyGap
-		if kit.KeySizeFor(f.Layout.Width) == kit.KeyWide {
-			gap = tokens.KeyGapWide
-		}
-		pad := 3*kw + 2*gap
-		ui.Column(c.Key("pad-column")).AlignSelf(ui.Center).Width(min(w, pad)).AlignItems(ui.Stretch).Gap(vm.Gap).Children(func() {
-			d.selector(c, env, loc, f)
-			d.pad(c, env, loc, f, w)
-			d.callArea(c, env, loc, f)
-		})
+		d.pad(c, env, loc, f, w)
+		d.callButton(c, env, loc, f)
 	})
 }
 
@@ -219,14 +291,52 @@ func (d *Dest) scroll(c *ui.Context, f shell.Frame, body func(width float32)) {
 	}).Grow(1).MinHeight(0)
 }
 
+// compact is the whole destination in the compact layout: the account, the field, the keypad in a body that scrolls, and the Call
+// button with its reason pinned under it, outside the scroll area, so it is visible at every window size.
 func (d *Dest) compact(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
-	d.scroll(c, f, func(w float32) {
-		d.selector(c, env, loc, f)
-		open := d.field(c, env, loc, f, w)
-		if !open {
-			d.pad(c, env, loc, f, w)
+	ui.Column(c.Key("dial-compact")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		d.scroll(c, f, func(w float32) {
+			d.selector(c, env, loc, f)
+			// the refusal of a call sits above the field: the suggestions closing under a press on its Dismiss must not move it
+			d.callError(c, loc)
+			if open := d.field(c, env, loc, f, w); !open {
+				d.pad(c, env, loc, f, w)
+			}
+		})
+		inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad)
+		ui.Column(c.Key("call-footer")).AlignSelf(ui.Center).Width(inner).MaxWidth(f.Width).AlignItems(ui.Stretch).Shrink(0).
+			Padding(vm.GapSmall, vm.Pad, vm.Pad, vm.Pad).Children(func() {
+			d.callButton(c, env, loc, f)
+		})
+	})
+}
+
+// recentList is the list pane of the medium and wide layouts: the last calls, each one gesture from a call back (the history
+// rows with their call-back button always visible). Without a source or without calls it says so.
+func (d *Dest) recentList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	ui.Column(c.Key("recents")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		ui.Row(c.Key("recents-head")).AlignItems(ui.Center).Padding(vm.Pad, vm.Pad, vm.GapSmall, vm.Pad).Children(func() {
+			kit.Text(c, uistr.T(loc, uistr.RecentsTitle), tokens.PageTitle).Grow(1).MinWidth(0).SingleLine().Role(ui.RoleHeading).Level(1)
+		})
+		if len(d.recents) == 0 {
+			if !d.recentsReady {
+				return // the answer has not come yet: no "no recent calls" before it does
+			}
+			kit.EmptyState(c, kit.EmptyStateProps{Key: "recents-empty", Icon: kit.IconHistory, Title: uistr.T(loc, uistr.RecentsEmpty), Fill: true})
+			return
 		}
-		d.callArea(c, env, loc, f)
+		kit.ScrollArea(c, kit.ScrollProps{Label: uistr.T(loc, uistr.RecentsTitle)}, func() {
+			ui.Column(c.Key("recents-rows")).AlignItems(ui.Stretch).Children(func() {
+				for i, r := range d.recents {
+					res := kit.HistoryRow(c, kit.HistoryRowProps{Key: i, Direction: r.Direction, DirectionLabel: r.Label, Name: r.Name, Address: r.Address, Time: r.Time,
+						AccessLabel: r.Name + ", " + r.Label + ", " + r.Time, CanCallBack: r.Address != "", CallBackLabel: uistr.T(loc, uistr.RecentsCall, i18n.A("name", r.Name)),
+						Reveal: true, Divider: i > 0})
+					if res.CallBack || res.Activate {
+						d.place(f, loc, r.Address)
+					}
+				}
+			})
+		}).Grow(1).MinHeight(0)
 	})
 }
 
@@ -255,10 +365,15 @@ func (d *Dest) field(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 			sug = append(sug, kit.Suggestion{Group: group, Name: it.Name, Address: it.Address, Status: it.Presence, Hint: it.Hint, Fill: it.Address})
 		}
 	}
+	// the long placeholder needs about 300 DIPs with the field's icons; a narrower field says "Number or name" rather than cut the hint
+	ph := uistr.T(loc, uistr.DialPlaceholder)
+	if width < placeholderMin {
+		ph = uistr.T(loc, uistr.DialPlaceholderShort)
+	}
 	p := kit.DialFieldProps{
-		Key: d.focusGen, Value: &d.text, Placeholder: uistr.T(loc, uistr.DialPlaceholder), AccessLabel: uistr.T(loc, uistr.DialPlaceholder),
-		BackspaceLabel: loc.T(i18n.DeleteLastCharacter), Sanitise: present.SanitiseChange, Suggestions: sug, ListLabel: uistr.T(loc, uistr.DialSuggestionsLabel),
-		Inline: true, Highlight: &d.hi, Width: width, AutoFocus: true, Invalid: d.err.IsSome(),
+		Key: d.focusGen, Value: &d.text, Placeholder: ph, AccessLabel: uistr.T(loc, uistr.DialPlaceholder),
+		BackspaceLabel: loc.T(i18n.DeleteLastCharacter), Sanitise: accept, Suggestions: sug, ListLabel: uistr.T(loc, uistr.DialSuggestionsLabel),
+		Inline: f.Compact(), Highlight: &d.hi, Width: width, AutoFocus: true, Invalid: d.err.IsSome(),
 	}
 	if d.text != "" {
 		p.CallLabel = uistr.T(loc, uistr.DialSuggestCall, i18n.A("text", d.text))
@@ -387,8 +502,8 @@ func (d *Dest) pad(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fra
 	})
 }
 
-// callArea is the Call button, the reason it is disabled and the inline error of a refused call.
-func (d *Dest) callArea(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+// callButton is the Call button and the reason it is disabled.
+func (d *Dest) callButton(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
 	reason := d.reason(f, loc, d.text)
 	ui.Column(c.Key("call-area")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
 		b := kit.Button(c, kit.ButtonProps{Key: "call", Label: loc.T(i18n.Call), Icon: kit.IconPhone, Variant: kit.VariantSuccess, Size: kit.SizeCall,
@@ -399,11 +514,16 @@ func (d *Dest) callArea(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 		if r, ok := reason.Get(); ok {
 			kit.Text(c, r, tokens.FieldHelp).TextColor(env.P.TextSecondary).Role(ui.RoleStatus)
 		}
-		if e, ok := d.err.Get(); ok {
-			kit.ErrorNotice(c, kit.NoticeProps{Key: "dial-error", Severity: kit.NoticeError, Title: present.Sanitize(e.Title, 120), Message: present.Sanitize(e.Detail, 300),
-				OnDismiss: func() { d.err = domain.None[domain.PresentableError]() }, DismissLabel: loc.T(i18n.Dismiss)})
-		}
 	})
 }
 
+// callError is the inline error of a refused call.
+func (d *Dest) callError(c *ui.Context, loc i18n.Localizer) {
+	if e, ok := d.err.Get(); ok {
+		kit.ErrorNotice(c, kit.NoticeProps{Key: "dial-error", Severity: kit.NoticeError, Title: present.Sanitize(e.Title, 120), Message: present.Sanitize(e.Detail, 300),
+			OnDismiss: func() { d.err = domain.None[domain.PresentableError]() }, DismissLabel: loc.T(i18n.Dismiss)})
+	}
+}
+
 var _ shell.Destination = (*Dest)(nil)
+var _ shell.FullWidther = (*Dest)(nil)

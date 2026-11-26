@@ -34,6 +34,11 @@ func withCall(h *uitest.Harness, a domain.AccountID) {
 
 func tr(h *uitest.Harness) i18n.Localizer { return h.Fake.Localizer() }
 
+// bobCard is the accessible name of the incoming card of Bob Durand: the announcement, the WHOLE address and the account.
+func bobCard(loc i18n.Localizer) string {
+	return loc.Tr(i18n.IncomingCallFrom, i18n.A("name", "Bob Durand")) + ", +33456789012@sip.example.org, " + loc.Tr(i18n.ToAccount, i18n.A("account", "Office"))
+}
+
 // Every quit path asks while a call is live; Cancel is the default button, Escape cancels, and the confirmation ends the app.
 func TestQuitConfirmation(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
@@ -274,6 +279,8 @@ func TestCallBar(t *testing.T) {
 // With no other call the ringing call fills the content; with another live it is a banner; a text field keeps the focus.
 func TestIncomingPlacementAndFocus(t *testing.T) {
 	h, a := newH(t, uitest.Options{W: 1040, H: 800})
+	h.Fake.Connect(19, a, uitest.Alice, domain.DirectionOutgoing) // another call is live: the ringing one is a banner, the field stays
+	h.Settle()
 	h.Type("60") // the dial field has the focus (a text input)
 	h.Fake.Incoming(20, a, uitest.Bob)
 	h.Settle()
@@ -490,7 +497,7 @@ func TestIncomingSurfaceVersusBanner(t *testing.T) {
 		loc := tr(h)
 		h.Fake.Incoming(20, a, uitest.Bob)
 		h.Settle()
-		name := loc.Tr(i18n.IncomingCallFrom, i18n.A("name", "Bob Durand")) + ", " + loc.Tr(i18n.ToAccount, i18n.A("account", "Office"))
+		name := bobCard(loc)
 		card, ok := h.TT.AccessByRole(ui.RoleAlert, name)
 		if !ok {
 			t.Fatalf("%d: no incoming alert %q: %v", w, name, h.TT.Texts())
@@ -521,7 +528,7 @@ func TestIncomingFocusRule(t *testing.T) {
 	h.Win.Go(shell.DestCalls)
 	h.Settle()
 	h.Click("Mute")
-	name := loc.Tr(i18n.IncomingCallFrom, i18n.A("name", "Bob Durand")) + ", " + loc.Tr(i18n.ToAccount, i18n.A("account", "Office"))
+	name := bobCard(loc)
 	h.Fake.Incoming(21, a, uitest.Bob)
 	h.Settle()
 	h.Settle()
@@ -537,6 +544,8 @@ func TestIncomingFocusRule(t *testing.T) {
 	// 2. the text field is being typed in: it keeps the focus, typing goes on
 	h, a = newH(t, uitest.Options{W: 1040, H: 800})
 	loc = tr(h)
+	h.Fake.Connect(19, a, uitest.Alice, domain.DirectionOutgoing)
+	h.Settle()
 	h.Type("60")
 	h.Fake.Incoming(20, a, uitest.Bob)
 	h.Settle()

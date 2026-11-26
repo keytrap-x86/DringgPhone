@@ -40,6 +40,9 @@ type Dest struct {
 
 	// list is the state of the list of calls of the medium and wide layouts (kit.RowList).
 	list kit.RowListState
+
+	// need is the measured height of the kit card block (see short).
+	need cardNeed
 }
 
 // New builds the destination over the window's services.
@@ -256,29 +259,63 @@ func (d *Dest) empty(c *ui.Context, loc i18n.Localizer) {
 
 func (d *Dest) compact(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, rows []present.CallRowPresentation) {
 	inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad) - 2*vm.Pad
-	kit.ScrollArea(c, kit.ScrollProps{}, func() {
-		ui.Column(c.Key("calls")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(inner + 2*vm.Pad).MaxWidth(f.Width).Gap(vm.Gap).Children(func() {
-			d.header(c, env, loc, f, inner+2*vm.Pad)
-			ui.Column(c.Key("body")).AlignItems(ui.Stretch).Padding(0, vm.Pad, vm.Pad, vm.Pad).Gap(vm.Gap).Children(func() {
-				showing := d.cardBlock(c, env, loc, f, inner)
-				var others []present.CallRowPresentation
-				cc, _ := d.cardCall(f)
-				for _, r := range rows {
-					if showing && r.ID == cc.ID {
-						continue
+	pin, pinned := d.pinned(f)
+	ui.Column(c.Key("calls-compact")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		kit.ScrollArea(c, kit.ScrollProps{}, func() {
+			ui.Column(c.Key("calls")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(inner + 2*vm.Pad).MaxWidth(f.Width).Gap(vm.Gap).Children(func() {
+				// a short window has no room for the title line: the navigation already says "Calls (n)"
+				if !d.short(f) {
+					d.header(c, env, loc, f, inner+2*vm.Pad)
+				}
+				ui.Column(c.Key("body")).AlignItems(ui.Stretch).Padding(vm.Pad*d.headPad(f), vm.Pad, vm.Pad, vm.Pad).Gap(vm.Gap).Children(func() {
+					showing := d.cardBlock(c, env, loc, f, inner)
+					var others []present.CallRowPresentation
+					cc, _ := d.cardCall(f)
+					for _, r := range rows {
+						if showing && r.ID == cc.ID {
+							continue
+						}
+						others = append(others, r)
 					}
-					others = append(others, r)
-				}
-				if len(others) > 0 {
-					ui.Column(c.Key("others")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
-						d.rows(c, env, loc, f, others, inner)
-					})
-				}
-				d.notes(c, env, loc, f)
+					if len(others) > 0 {
+						ui.Column(c.Key("others")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+							d.rows(c, env, loc, f, others, inner)
+						})
+					}
+					d.notes(c, env, loc, f)
+				})
 			})
-		})
-	}).Grow(1).MinHeight(0)
+		}).Grow(1).MinHeight(0)
+		if pinned {
+			d.footer(c, loc, f, pin)
+		}
+	})
 }
+
+// headPad is 1 when the header is not drawn above the body (the body then keeps its own top padding), else 0.
+func (d *Dest) headPad(f shell.Frame) float32 {
+	if d.short(f) {
+		return 1
+	}
+	return 0
+}
+
+// FocusedCall is the call the card shows (shell.CallControls).
+func (d *Dest) FocusedCall(f shell.Frame) (domain.CallID, bool) {
+	if c, ok := d.cardCall(f); ok {
+		return c.ID, true
+	}
+	return 0, false
+}
+
+// ToggleKeypad opens or closes the in-call keypad of a call (shell.CallControls).
+func (d *Dest) ToggleKeypad(id domain.CallID) { d.toggleKeypad(id) }
+
+// OpenTransfer opens the transfer panel of a call (shell.CallControls).
+func (d *Dest) OpenTransfer(id domain.CallID) { d.openTransfer(d.svc.Frame(), d.svc.Loc(), id) }
+
+// Cycle gives the card to the next (+1) or the previous (-1) live call (shell.CallControls).
+func (d *Dest) Cycle(step int) { d.cycle(d.svc.Loc(), step) }
 
 // header is "Calls (2)" and the New call button.
 func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, width float32) {
@@ -326,3 +363,5 @@ func (d *Dest) notes(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 		kit.Text(c, loc.Tr(i18n.MaxCallsNote, i18n.A("max", engine.MaxCalls)), tokens.FieldHelp).TextColor(env.P.TextSecondary)
 	}
 }
+
+var _ shell.CallControls = (*Dest)(nil)

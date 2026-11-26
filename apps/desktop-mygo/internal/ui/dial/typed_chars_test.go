@@ -27,6 +27,7 @@ func TestTypeToDialSymbols(t *testing.T) {
 	if got := field(h); got != "5*#" {
 		t.Fatalf("typed # into the field: %q", got)
 	}
+	h.Key(0, ui.KeyTab) // the suggestions close, the keypad is back
 	h.Click("2")
 	h.TT.Type("+")
 	h.Step()
@@ -35,6 +36,7 @@ func TestTypeToDialSymbols(t *testing.T) {
 		t.Fatalf("typed +: field %q", got)
 	}
 	// a digit keeps the one route
+	h.Key(0, ui.KeyTab)
 	h.Click("3")
 	h.Key(0, ui.Key7)
 	if got := field(h); got != "5*#2+37" {

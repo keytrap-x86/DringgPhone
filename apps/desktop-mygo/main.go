@@ -127,6 +127,7 @@ func run() int {
 		chrome := kit.TitleBarWindowOptions(kit.CurrentOS(), base)
 		w := mygo.NewWindow(mygo.WindowOptions{
 			Title:                appName,
+			StateKey:             "main", // the window remembers its place and size; the folder is the development identity's (configureStorage ran first)
 			Width:                960,
 			Height:               640,
 			MinWidth:             320,

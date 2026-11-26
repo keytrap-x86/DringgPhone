@@ -248,7 +248,8 @@ func ringOf(loc i18n.Localizer, f Facts, local domain.UUID, dialable bool) *Ring
 	return r
 }
 
-// BandKind names what a band is about; it is the priority order, most urgent first.
+// BandKind names what a band (or one problem of the status panel) is about. The order is the priority of the status problems,
+// most urgent first; the last error of an intent is not part of it (see Issues: it is always shown first).
 type BandKind int
 
 // BandKind values, in priority order (docs/ui-spec.md 5).
@@ -258,9 +259,10 @@ const (
 	BandOffline
 	BandLastError
 	BandStorage
+	BandTLS
 )
 
-// Band is the one band shown under the title bar.
+// Band is one band shown under the title bar, and one problem of the status panel.
 type Band struct {
 	Kind     BandKind
 	Severity kit.BandSeverity
@@ -268,7 +270,7 @@ type Band struct {
 	Message  string
 	// Detail is the line under the message.
 	Detail string
-	// More is how many other problems wait behind this one.
+	// More is how many other problems wait behind the bands that are shown (set on the last band of Bands).
 	More int
 	// Dismissible: the band can be closed (the last error).
 	Dismissible bool
@@ -276,12 +278,24 @@ type Band struct {
 	Account domain.Option[domain.UUID]
 }
 
-// BandOf is the band to show, ok false when everything is quiet. Priority: engine failure, registration failure, offline, the
-// last error, a storage issue; the others are counted in More. lastError is the error of an intent the UI keeps until the user
-// dismisses it (the store's own LastError is used when it has one).
-func BandOf(loc i18n.Localizer, f Facts, lastError domain.Option[domain.PresentableError]) (Band, bool) {
+// Issues is EVERY current problem, in the order they are shown: the last error of an intent first (the user did something and it
+// failed: it is the one thing they can act on, and it is dismissible), then the engine, each failed account (one issue each, not
+// only the first), the network, storage, TLS. lastError is the error the UI keeps until the user dismisses it (the store's own
+// LastError wins when it has one). The band's "n more" and the status panel both read this one list, so they cannot disagree.
+func Issues(loc i18n.Localizer, f Facts, lastError domain.Option[domain.PresentableError]) []Band {
 	var all []Band
 	s := f.State
+	if e, ok := s.LastError.Get(); ok {
+		lastError = domain.Some(e)
+	}
+	if e, ok := lastError.Get(); ok {
+		title := e.Title
+		if title == "" {
+			title = uistr.T(loc, uistr.ErrorTitleFallback)
+		}
+		all = append(all, Band{Kind: BandLastError, Severity: kit.BandDanger, Icon: kit.IconCircleAlert, Message: present.Sanitize(title, 120),
+			Detail: present.Sanitize(e.Detail, 300), Dismissible: true})
+	}
 	if s.Engine.Kind == state.EngineFailed {
 		p := present.EngineStatusPresentation(loc, s.Engine)
 		all = append(all, Band{Kind: BandEngine, Severity: kit.BandDanger, Icon: kit.IconCircleAlert, Message: p.Text, Detail: p.Detail.UnwrapOr("")})
@@ -297,29 +311,45 @@ func BandOf(loc i18n.Localizer, f Facts, lastError domain.Option[domain.Presenta
 		all = append(all, Band{Kind: BandRegistration, Severity: kit.BandDanger, Icon: kit.IconCircleAlert,
 			Message: uistr.T(loc, uistr.BandRegistrationFailed, i18n.A("account", st.Title), i18n.A("text", text)),
 			Detail:  st.Pill.Detail.UnwrapOr(""), Account: domain.Some(st.Profile)})
-		break
 	}
 	if s.Network == platform.NetworkOffline && hasEnabled(s) {
 		all = append(all, Band{Kind: BandOffline, Severity: kit.BandWarning, Icon: kit.IconWifiOff, Message: present.OfflineNoticeText(loc)})
 	}
-	if e, ok := s.LastError.Get(); ok {
-		lastError = domain.Some(e)
-	}
-	if e, ok := lastError.Get(); ok {
-		title := e.Title
-		if title == "" {
-			title = uistr.T(loc, uistr.ErrorTitleFallback)
-		}
-		all = append(all, Band{Kind: BandLastError, Severity: kit.BandDanger, Icon: kit.IconCircleAlert, Message: present.Sanitize(title, 120),
-			Detail: present.Sanitize(e.Detail, 300), Dismissible: true})
-	}
 	if iss := f.Meta.StorageIssues; len(iss) > 0 {
-		all = append(all, Band{Kind: BandStorage, Severity: kit.BandWarning, Icon: kit.IconTriangleAlert,
-			Message: uistr.T(loc, uistr.BandStorageIssue, i18n.A("title", present.Sanitize(iss[0].Title, 120))), Detail: present.Sanitize(iss[0].Detail, 300)})
+		for _, is := range iss {
+			all = append(all, Band{Kind: BandStorage, Severity: kit.BandWarning, Icon: kit.IconTriangleAlert,
+				Message: uistr.T(loc, uistr.BandStorageIssue, i18n.A("title", present.Sanitize(is.Title, 120))), Detail: present.Sanitize(is.Detail, 300)})
+		}
 	} else if f.Meta.Persistence.IsUnavailable() {
 		all = append(all, Band{Kind: BandStorage, Severity: kit.BandWarning, Icon: kit.IconTriangleAlert, Message: loc.T(i18n.DatabaseNotOpened),
 			Detail: loc.T(i18n.DatabaseNotOpenedDetail)})
 	}
+	if f.Meta.TLS.IsUnavailable() {
+		all = append(all, Band{Kind: BandTLS, Severity: kit.BandWarning, Icon: kit.IconTriangleAlert, Message: loc.Tr(i18n.TlsUnavailable, i18n.A("why", present.Sanitize(f.Meta.TLS.Reason(), 200)))})
+	}
+	return all
+}
+
+// Bands are the bands to show: at most two. The last error leads (it is what the user can act on) and the most urgent status
+// problem follows; with no error the most urgent problem is alone. The last band carries More: how many problems are not shown,
+// each failed account counting for one; the status panel lists them all.
+func Bands(loc i18n.Localizer, f Facts, lastError domain.Option[domain.PresentableError]) []Band {
+	all := Issues(loc, f, lastError)
+	if len(all) == 0 {
+		return nil
+	}
+	shown := all[:1]
+	if all[0].Kind == BandLastError && len(all) > 1 {
+		shown = all[:2]
+	}
+	out := append([]Band(nil), shown...)
+	out[len(out)-1].More = len(all) - len(shown)
+	return out
+}
+
+// BandOf is the first band of Bands (the one that matters most), ok false when everything is quiet.
+func BandOf(loc i18n.Localizer, f Facts, lastError domain.Option[domain.PresentableError]) (Band, bool) {
+	all := Issues(loc, f, lastError)
 	if len(all) == 0 {
 		return Band{}, false
 	}

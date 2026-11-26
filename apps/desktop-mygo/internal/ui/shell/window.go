@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/theme"
+	"dringgphone/desktop/internal/tokens"
 	uistr "dringgphone/desktop/internal/ui"
 )
 
@@ -60,6 +62,23 @@ type Window struct {
 	shortcutsOpen bool
 	quitOpen      bool
 	quitAsked     bool
+	// ringSeen are the ringing calls already noticed: a ringing call that is not in it is NEW and closes the overlays that would
+	// cover its card.
+	ringSeen map[domain.CallID]bool
+	// surfNeed: the height of the full incoming card, measured (surfaceView decides the short form from it)
+	surfNeed surfaceNeed
+
+	// geometry: the window's height and the content area's (measured the frame before), for Frame.Height
+	winH, contentH float32
+	// textFocus: a control that takes text had the focus when the frame was built
+	textFocus bool
+	// navigation guard: the generation of the latest request to leave a destination (leave.go)
+	leaveGen uint64
+	// DTMF confirmation line (typed digits sent while the focus is on a control that takes no text)
+	tone   string
+	toneAt time.Time
+	// afterEnd: a hang up or decline succeeded for this call; once it is over the focus goes to a defined place (observe)
+	afterEnd map[domain.CallID]bool
 
 	// failures
 	localErr domain.Option[domain.PresentableError]
@@ -90,13 +109,13 @@ func New(d Deps) *Window {
 	w := &Window{
 		core: d.Core, loc: d.Core.Localizer(), themes: d.Themes, os: d.OS, now: d.Now, chrome: d.Chrome, name: d.AppName,
 		attempts: map[domain.CallID]uint64{}, endedSeen: map[domain.CallID]domain.Timestamp{}, dismissing: map[domain.CallID]bool{},
-		rowMenus: map[domain.CallID]*bool{},
+		rowMenus: map[domain.CallID]*bool{}, ringSeen: map[domain.CallID]bool{}, afterEnd: map[domain.CallID]bool{},
 	}
 	if w.os == "" {
 		w.os = kit.CurrentOS()
 	}
 	if w.name == "" {
-		w.name = "DringgPhone"
+		w.name = "Dringg Phone"
 	}
 	for _, id := range []DestID{DestDial, DestCalls, DestHistory, DestContacts, DestSettings} {
 		w.dests[id] = newPlaceholder(id)
@@ -212,11 +231,13 @@ func (w *Window) drain() {
 		w.OpenSettings(present.NavigationRequest{Kind: present.NavOpenSettings})
 	}
 	if hasPrefill {
-		w.Go(DestDial)
-		if p, ok := w.dests[DestDial].(interface{ Prefill(string) }); ok {
-			p.Prefill(prefill)
-		}
-		w.FocusDial()
+		// the draft is put in the field only when the move to Dial happened: a destination with unsaved work may refuse the leave
+		w.goThen(DestDial, func() {
+			if p, ok := w.dests[DestDial].(interface{ Prefill(string) }); ok {
+				p.Prefill(prefill)
+			}
+			w.FocusDial()
+		})
 	}
 }
 
@@ -263,6 +284,8 @@ func (w *Window) observe(old app.Snapshot, first bool) {
 		w.quitAsked = s.QuitPending
 		w.quitOpen = s.QuitPending
 	}
+	w.noticeRinging()
+	w.noticeEnded()
 	w.acknowledgeMissed()
 	w.dests[w.cur].Observe(w.frame())
 }
@@ -281,7 +304,21 @@ func (w *Window) Frame() Frame { w.ensureSnap(); return w.frame() }
 
 // frame is the Frame of the current destination with the layout of the last frame.
 func (w *Window) frame() Frame {
-	return Frame{Snap: &w.snap, Now: w.clock(), Layout: w.layout, Width: w.layout.Width, Svc: w}
+	return Frame{Snap: &w.snap, Now: w.clock(), Layout: w.layout, Width: w.layout.Width, Height: w.paneHeight(w.layout), Svc: w}
+}
+
+// paneHeight is the height a pane of the layout has: the content area measured in the previous frame (the window's less what is
+// above it, before the first measure), less the bottom bar in the compact layout. It lets a destination decide by height (a
+// 320 x 480 window has no room for what a 360 x 800 one has).
+func (w *Window) paneHeight(l kit.SplitLayout) float32 {
+	h := w.contentH
+	if h <= 0 {
+		h = w.winH - tokens.TitlebarHeight
+	}
+	if l.Mode == kit.ModeCompact {
+		h -= tokens.NavBottomHeight
+	}
+	return max(h, 0)
 }
 
 // ---- Services ----
@@ -300,18 +337,23 @@ func (w *Window) Mod() ui.Modifiers {
 	return ui.Ctrl
 }
 
-// ModName is the name of that modifier as the sheet and the hints write it.
+// ModName is the key cap of that modifier as the sheet and the hints write it ("Cmd", "Ctrl"), from the table.
 func (w *Window) ModName() string {
 	if w.os == kit.Darwin {
-		return "Cmd"
+		return uistr.T(w.loc, uistr.KeyCapCmd)
 	}
-	return "Ctrl"
+	return uistr.T(w.loc, uistr.KeyCapCtrl)
+}
+
+// Caps joins key caps the way a shortcut hint writes them ("Cmd+Shift+M").
+func (w *Window) Caps(caps ...string) string {
+	return strings.Join(caps, uistr.T(w.loc, uistr.KeyCapJoin))
 }
 
 // Hints are the shortcut texts of the call actions.
 func (w *Window) Hints() (mute, hold, keypad, transfer string) {
-	m := w.ModName() + "+" + uistr.T(w.loc, uistr.KeyCapShift) + "+"
-	return m + "M", m + "H", m + "K", m + "T"
+	m, sh := w.ModName(), uistr.T(w.loc, uistr.KeyCapShift)
+	return w.Caps(m, sh, "M"), w.Caps(m, sh, "H"), w.Caps(m, sh, "K"), w.Caps(m, sh, "T")
 }
 
 // Post runs fn on the UI goroutine later; before a window exists, or after it closed, it is dropped.
@@ -351,18 +393,26 @@ func (w *Window) Answer(id domain.CallID) {
 	w.core.Answer(id, func(err error) {
 		re(err)
 		if err == nil {
-			w.Go(DestCalls) // the answered call's controls are the Calls destination's
+			w.Go(DestCalls) // the answered call's controls are the Calls destination's (a destination with unsaved work is asked first)
 		}
 	})
 }
 
 // HangUp hangs up or declines a call; a call whose state may be stale (after an event loss) is dropped the safe way.
 func (w *Window) HangUp(id domain.CallID) {
+	re := w.rearmOnFailure(id)
+	done := func(err error) {
+		re(err)
+		if err == nil {
+			w.afterEnd[id] = true
+			w.noticeEnded() // the call may already be over in the snapshot the UI has
+		}
+	}
 	if w.snap.Unverified[id] {
-		w.core.DropUnverified(id, w.rearmOnFailure(id))
+		w.core.DropUnverified(id, done)
 		return
 	}
-	w.core.HangUp(id, w.rearmOnFailure(id))
+	w.core.HangUp(id, done)
 }
 
 // ToggleHold holds or resumes a call.
@@ -458,12 +508,33 @@ func (w *Window) SetPadMode(m intents.PadMode) { w.padMode = m }
 // Current is the current destination.
 func (w *Window) Current() DestID { return w.cur }
 
-// Go makes a destination current.
-func (w *Window) Go(d DestID) {
+// Go makes a destination current, after the current one agreed to be left (see Leaver: a destination with unsaved work shows its
+// own guard and the move happens when the user confirms).
+func (w *Window) Go(d DestID) { w.goThen(d, nil) }
+
+// goThen is Go with what follows the move (a prefill, the focus of a field): it runs only when the move happened, or at once when
+// the destination is already the current one.
+func (w *Window) goThen(d DestID, then func()) {
 	if d >= numDests {
 		return
 	}
 	if d == w.cur {
+		if then != nil {
+			then()
+		}
+		return
+	}
+	w.leave(func() {
+		w.goNow(d)
+		if then != nil {
+			then()
+		}
+	})
+}
+
+// goNow makes a destination current without asking.
+func (w *Window) goNow(d DestID) {
+	if d >= numDests || d == w.cur {
 		return
 	}
 	w.dests[w.cur].Left()
@@ -482,16 +553,23 @@ func (w *Window) Go(d DestID) {
 
 // FocusDial shows the Dial destination and asks its field to take the focus.
 func (w *Window) FocusDial() {
-	w.Go(DestDial)
-	if f, ok := w.dests[DestDial].(interface{ FocusField() }); ok {
-		f.FocusField()
-	}
+	w.goThen(DestDial, func() {
+		if f, ok := w.dests[DestDial].(interface{ FocusField() }); ok {
+			f.FocusField()
+		}
+	})
 }
 
 // OpenSettings shows Settings; the request (a pane, an account to edit) is kept for the Settings destination to take.
 func (w *Window) OpenSettings(req present.NavigationRequest) {
-	w.settingsReq, w.hasSettingsReq = req, true
-	w.Go(DestSettings)
+	if w.cur == DestSettings {
+		w.settingsReq, w.hasSettingsReq = req, true
+		return
+	}
+	w.leave(func() {
+		w.settingsReq, w.hasSettingsReq = req, true
+		w.goNow(DestSettings)
+	})
 }
 
 // TakeSettingsRequest returns the pending request once.

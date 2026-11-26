@@ -163,10 +163,11 @@ func TestRowActions(t *testing.T) {
 		rows[r.ID] = r
 	}
 	in := vm.RowProps(vm.RowInput{Loc: loc, State: s, Row: rows[22], Now: f.Now()})
-	if len(in.Actions) != 2 || in.Actions[0] != present.RowAnswer || in.Actions[1] != present.RowDecline {
+	// Decline first (left, first in the tab order), Answer second: the order of the incoming card
+	if len(in.Actions) != 2 || in.Actions[0] != present.RowDecline || in.Actions[1] != present.RowAnswer {
 		t.Fatalf("incoming row %v", in.Actions)
 	}
-	if in.Props.Actions[0].Control != kit.ControlAnswer || in.Props.Actions[1].Control != kit.ControlDecline {
+	if in.Props.Actions[0].Control != kit.ControlDecline || in.Props.Actions[1].Control != kit.ControlAnswer {
 		t.Errorf("incoming controls %+v", in.Props.Actions)
 	}
 	held := vm.RowProps(vm.RowInput{Loc: loc, State: s, Row: rows[20], Now: f.Now(), ConsultSource: domain.Some(domain.CallID(20))})
@@ -287,19 +288,52 @@ func TestBandPriority(t *testing.T) {
 	if !ok || b.Kind != vm.BandLastError || !b.Dismissible || b.Message != "Hold failed" {
 		t.Fatalf("last error: %+v", b)
 	}
+	// the last error is what the user can act on: it leads, the most urgent status problem follows, and "n more" counts the rest
 	f.Rig.Store.SetNetwork(platform.NetworkOffline)
 	f.Publish()
 	b, _ = vm.BandOf(loc, facts(f), e)
-	if b.Kind != vm.BandOffline || b.More != 1 {
-		t.Fatalf("offline over the last error: %+v", b)
+	if b.Kind != vm.BandLastError || b.More != 1 {
+		t.Fatalf("the last error leads: %+v", b)
+	}
+	bands := vm.Bands(loc, facts(f), e)
+	if len(bands) != 2 || bands[0].Kind != vm.BandLastError || bands[1].Kind != vm.BandOffline || bands[1].More != 0 {
+		t.Fatalf("error + status: %+v", bands)
 	}
 	f.Rig.Store.SetNetwork(platform.NetworkOnline)
 	f.RegistrationFailed(a, 403, "Forbidden")
 	f.Rig.Store.SetNetwork(platform.NetworkOffline)
 	f.Publish()
-	b, _ = vm.BandOf(loc, facts(f), e)
-	if b.Kind != vm.BandRegistration || b.More != 2 || !b.Account.IsSome() {
-		t.Fatalf("registration first: %+v", b)
+	bands = vm.Bands(loc, facts(f), e)
+	if len(bands) != 2 || bands[1].Kind != vm.BandRegistration || bands[1].More != 1 || !bands[1].Account.IsSome() {
+		t.Fatalf("registration after the error, offline counted: %+v", bands)
+	}
+	// without an error the most urgent problem is alone
+	bands = vm.Bands(loc, facts(f), domain.None[domain.PresentableError]())
+	if len(bands) != 1 || bands[0].Kind != vm.BandRegistration || bands[0].More != 1 {
+		t.Fatalf("no error: %+v", bands)
+	}
+}
+
+// Every failed account is one issue (not only the first), and the list is what the band counts and the panel shows.
+func TestIssuesCountEveryFailedAccount(t *testing.T) {
+	f, a := fake(t, "en")
+	loc := f.Localizer()
+	b2, _ := f.AddAccount("Home", "bob", "sip.example.org")
+	f.RegistrationFailed(a, 403, "Forbidden")
+	f.RegistrationFailed(b2, 401, "Unauthorized")
+	e := domain.Some(domain.NewPresentableError("Hang up failed", "no"))
+	all := vm.Issues(loc, facts(f), e)
+	var kinds []vm.BandKind
+	for _, x := range all {
+		kinds = append(kinds, x.Kind)
+	}
+	want := []vm.BandKind{vm.BandLastError, vm.BandRegistration, vm.BandRegistration}
+	if len(kinds) != 3 || kinds[0] != want[0] || kinds[1] != want[1] || kinds[2] != want[2] {
+		t.Fatalf("issues %v", kinds)
+	}
+	bands := vm.Bands(loc, facts(f), e)
+	if len(bands) != 2 || bands[1].More != 1 {
+		t.Fatalf("bands %+v", bands)
 	}
 }
 

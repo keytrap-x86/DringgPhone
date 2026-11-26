@@ -65,7 +65,7 @@ func TestTypeAndEnterPlaceOneCall(t *testing.T) {
 // A digit typed while no text control has the focus goes to the field and gives it the focus (type-to-dial); with no account
 // the keys do nothing visible and no call is placed.
 func TestTypeToDialFocusRule(t *testing.T) {
-	h := registered(t, uitest.Options{W: 1040, H: 800}) // wide: the keypad stays while the suggestions are open
+	h := registered(t, uitest.Options{W: 1040, H: 800}) // wide: one column; the keypad gives way while the suggestions are open
 	// the focus leaves the field: a pad key takes it
 	h.Click("5")
 	if got := field(h); got != "5" {
@@ -79,8 +79,9 @@ func TestTypeToDialFocusRule(t *testing.T) {
 	if got := field(h); got != "571" {
 		t.Fatalf("typing after type-to-dial: field %q", got)
 	}
-	h.Click("2")      // the focus is on a pad key again
-	h.Key(0, ui.KeyA) // a letter starts a name search
+	h.Key(0, ui.KeyTab) // the focus leaves the field: the suggestions close and the keypad is back
+	h.Click("2")        // the focus is on a pad key again
+	h.Key(0, ui.KeyA)   // a letter starts a name search
 	h.Settle()
 	if got := field(h); got != "5712a" {
 		t.Fatalf("letter: field %q", got)

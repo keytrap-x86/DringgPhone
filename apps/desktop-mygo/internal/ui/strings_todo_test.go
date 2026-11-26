@@ -49,3 +49,40 @@ func TestLookupFollowsTheLanguage(t *testing.T) {
 		t.Errorf("zero: %q", got)
 	}
 }
+
+// French typography (M8): a non-breaking space (U+00A0) before ":", ";", "!" and "?" and inside « », never an ASCII space there,
+// and the curly apostrophe. The check reads every French text of the table, plural singular forms included.
+func TestFrenchTypography(t *testing.T) {
+	for _, s := range uistr.FrenchTexts() {
+		for _, bad := range []string{" :", " ;", " !", " ?", "« ", " »", "'"} {
+			if strings.Contains(s, bad) {
+				t.Errorf("%q: contains %q (use U+00A0 before : ; ! ? and inside « », and ’ for the apostrophe)", s, bad)
+			}
+		}
+	}
+	// the control: a string that breaks the rule is caught
+	for _, bad := range []string{"a : b", "a ? b", "« a »", "l'a"} {
+		hit := false
+		for _, b := range []string{" :", " ;", " !", " ?", "« ", " »", "'"} {
+			hit = hit || strings.Contains(bad, b)
+		}
+		if !hit {
+			t.Errorf("the check misses %q", bad)
+		}
+	}
+}
+
+// The engine line names the state only: "Phone engine: ready", never "Engine: Engine ready".
+func TestEngineLineNamesTheStateOnly(t *testing.T) {
+	en := i18n.NewLocalizer(i18n.LanguageFor("en"))
+	fr := i18n.NewLocalizer(i18n.LanguageFor("fr"))
+	if got := uistr.T(en, uistr.StatusEngine, i18n.A("state", uistr.T(en, uistr.ChipReady))); got != "Phone engine: Ready" {
+		t.Errorf("en: %q", got)
+	}
+	if got := uistr.T(fr, uistr.StatusEngine, i18n.A("state", uistr.T(fr, uistr.ChipReady))); got != "Moteur téléphonique : Prêt" {
+		t.Errorf("fr: %q", got)
+	}
+	if got := uistr.Tn(fr, uistr.NavHistoryMissed, 2, i18n.A("title", "Historique")); got != "Historique, 2 appels manqués" {
+		t.Errorf("fr plural: %q", got)
+	}
+}

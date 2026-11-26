@@ -1,7 +1,6 @@
 package calls
 
 import (
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -149,7 +148,7 @@ func (d *Dest) results(c *ui.Context, env theme.Env, loc i18n.Localizer, t *tran
 			for i, p := range t.results {
 				detail := ""
 				if p.NeedsNumberChoice() {
-					detail = strings.TrimPrefix(loc.Tn(i18n.TransferContactNumbers, uint64(len(p.Numbers)), i18n.A("name", "")), " · ")
+					detail = uistr.Tn(loc, uistr.TransferNumbers, len(p.Numbers))
 				} else {
 					detail = intents.TransferNumberLabel(rules, p.Numbers[0])
 				}

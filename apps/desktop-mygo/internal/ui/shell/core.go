@@ -95,6 +95,9 @@ type Frame struct {
 	Layout kit.SplitLayout
 	// Width is the width of the pane being built.
 	Width float32
+	// Height is the height of the pane being built (the content area less the bottom bar in the compact layout), measured the
+	// frame before; a destination uses it to drop what a short window has no room for. Zero is "unknown".
+	Height float32
 	// Svc is the window.
 	Svc Services
 }

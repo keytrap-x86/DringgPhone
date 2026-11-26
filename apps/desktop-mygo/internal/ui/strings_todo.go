@@ -26,7 +26,6 @@ const (
 	ShortcutsTitle
 	ShortcutsNew
 	ShortcutsGroupNavigation
-	ShortcutsGroupDial
 	ShortcutSettings
 	ShortcutFocusDial
 	ShortcutQuit
@@ -42,9 +41,14 @@ const (
 	ShortcutNextCall
 	ShortcutPreviousCall
 	ShortcutTab
+	ShortcutFind
+	ShortcutNew
 	KeyCapEnter
 	KeyCapEscape
 	KeyCapShift
+	KeyCapCmd
+	KeyCapCtrl
+	KeyCapJoin
 	NavLabel
 	NavCallsIncoming
 	NavHistoryMissed
@@ -56,6 +60,12 @@ const (
 	ChipOpenLabel
 	StatusTitle
 	StatusEngine
+	EngineStateReady
+	EngineStateStarting
+	EngineStateFailed
+	EngineStateStopped
+	StatusIssues
+	ChipAccessLabel
 	BandDetails
 	BandMore
 	BandStorageIssue
@@ -84,6 +94,15 @@ const (
 	CallStateAndName
 	PlaceholderBody
 	CallsSelect
+	IncomingOthers
+	IncomingOthersOpen
+	RecentsTitle
+	RecentsEmpty
+	RecentsCall
+	DialPlaceholderShort
+	ToneSent
+	ShortcutsGroupCalls
+	TransferNumbers
 	numKeys
 )
 
@@ -99,14 +118,14 @@ var table = map[Key]entry{
 	ShortcutsTitle:           {"Keyboard shortcuts", "Raccourcis clavier", "", ""},
 	ShortcutsNew:             {"New", "Nouveau", "", ""},
 	ShortcutsGroupNavigation: {"Navigation", "Navigation", "", ""},
-	ShortcutsGroupDial:       {"Dial", "Composer", "", ""},
+	ShortcutsGroupCalls:      {"Calls", "Appels", "", ""},
 	ShortcutSettings:         {"Open settings", "Ouvrir les paramètres", "", ""},
-	ShortcutFocusDial:        {"Dial: focus the number field", "Composer : aller au champ du numéro", "", ""},
+	ShortcutFocusDial:        {"Go to the number field", "Aller au champ du numéro", "", ""},
 	ShortcutQuit:             {"Quit", "Quitter", "", ""},
 	ShortcutSheet:            {"Show this list", "Afficher cette liste", "", ""},
 	ShortcutStatus:           {"Open the account status", "Ouvrir l’état des comptes", "", ""},
-	ShortcutEscape:           {"Close the open panel, list or dialog", "Fermer le panneau, la liste ou la boîte ouverte", "", ""},
-	ShortcutType:             {"Type a digit or a letter: it goes to the number field", "Taper un chiffre ou une lettre : elle va dans le champ du numéro", "", ""},
+	ShortcutEscape:           {"Close the open panel, list or dialog", "Fermer le panneau, la liste ou la boîte de dialogue ouverte", "", ""},
+	ShortcutType:             {"Digits and letters you type go to the number field", "Les chiffres et lettres tapés vont dans le champ du numéro", "", ""},
 	ShortcutEnterCall:        {"Call the typed number", "Appeler le numéro saisi", "", ""},
 	ShortcutMute:             {"Mute or unmute the current call", "Couper ou réactiver le micro de l’appel en cours", "", ""},
 	ShortcutHold:             {"Hold or resume the current call", "Mettre en attente ou reprendre l’appel en cours", "", ""},
@@ -115,32 +134,47 @@ var table = map[Key]entry{
 	ShortcutNextCall:         {"Next call", "Appel suivant", "", ""},
 	ShortcutPreviousCall:     {"Previous call", "Appel précédent", "", ""},
 	ShortcutTab:              {"Move between controls", "Passer d’un contrôle à l’autre", "", ""},
+	ShortcutFind:             {"Search in the current screen", "Chercher dans l’écran courant", "", ""},
+	ShortcutNew:              {"New item in the current screen", "Nouvel élément dans l’écran courant", "", ""},
 	KeyCapEnter:              {"Enter", "Entrée", "", ""},
 	KeyCapEscape:             {"Esc", "Échap", "", ""},
 	KeyCapShift:              {"Shift", "Maj", "", ""},
+	KeyCapCmd:                {"Cmd", "Cmd", "", ""},
+	KeyCapCtrl:               {"Ctrl", "Ctrl", "", ""},
+	KeyCapJoin:               {"+", "+", "", ""},
 	NavLabel:                 {"Main navigation", "Navigation principale", "", ""},
 	NavCallsIncoming:         {"{title}, incoming call", "{title}, appel entrant", "", ""},
-	NavHistoryMissed:         {"{title}, {n} missed", "{title}, {n} manqués", "{title}, {n} missed", "{title}, {n} manqué"},
+	NavHistoryMissed:         {"{title}, {n} missed", "{title}, {n} appels manqués", "{title}, {n} missed", "{title}, {n} appel manqué"},
 	ChipReady:                {"Ready", "Prêt", "", ""},
 	ChipRingsHere:            {"Ready · rings here", "Prêt · sonne ici", "", ""},
 	ChipRingsOn:              {"Rings on {name}", "Sonne sur {name}", "", ""},
 	ChipNoAccount:            {"No account", "Aucun compte", "", ""},
-	ChipDetailAccount:        {"{account}: {status}", "{account} : {status}", "", ""},
+	ChipDetailAccount:        {"{account}: {status}", "{account}\u00a0: {status}", "", ""},
 	ChipOpenLabel:            {"Account status", "État des comptes", "", ""},
+	ChipAccessLabel:          {"Account status: {state}", "État des comptes\u00a0: {state}", "", ""},
 	StatusTitle:              {"Accounts and call reception", "Comptes et réception des appels", "", ""},
-	StatusEngine:             {"Engine: {state}", "Moteur : {state}", "", ""},
+	StatusEngine:             {"Phone engine: {state}", "Moteur téléphonique\u00a0: {state}", "", ""},
+	EngineStateReady:         {"ready", "prêt", "", ""},
+	EngineStateStarting:      {"starting…", "démarrage…", "", ""},
+	EngineStateFailed:        {"failed", "en échec", "", ""},
+	EngineStateStopped:       {"stopped", "arrêté", "", ""},
+	StatusIssues:             {"Problems", "Problèmes", "", ""},
 	BandDetails:              {"Details", "Détails", "", ""},
 	BandMore:                 {"{n} more", "{n} autres", "{n} more", "{n} autre"},
-	BandStorageIssue:         {"Storage: {title}", "Stockage : {title}", "", ""},
-	BandRegistrationFailed:   {"{account}: {text}", "{account} : {text}", "", ""},
+	BandStorageIssue:         {"Storage: {title}", "Stockage\u00a0: {title}", "", ""},
+	BandRegistrationFailed:   {"{account}: {text}", "{account}\u00a0: {text}", "", ""},
 	ErrorTitleFallback:       {"Something went wrong", "Un problème est survenu", "", ""},
 	QuitCancelHint:           {"Cancel keeps the calls running.", "Annuler laisse les appels en cours.", "", ""},
 	UnverifiedTitle:          {"This call may no longer be accurate", "Cet appel n’est peut-être plus à jour", "", ""},
 	UnverifiedDetail:         {"Its state could not be confirmed after a gap in the phone engine's events. You can still hang up.", "Son état n’a pas pu être confirmé après une interruption des événements du moteur. Vous pouvez toujours raccrocher.", "", ""},
 	DialPlaceholder:          {"Number, SIP address or name", "Numéro, adresse SIP ou nom", "", ""},
+	DialPlaceholderShort:     {"Number or name", "Numéro ou nom", "", ""},
 	DialSuggestionsLabel:     {"Suggestions", "Suggestions", "", ""},
-	DialSuggestCall:          {"Call “{text}”", "Appeler « {text} »", "", ""},
+	DialSuggestCall:          {"Call “{text}”", "Appeler «\u00a0{text}\u00a0»", "", ""},
 	DialSuggestRecent:        {"Recent", "Récents", "", ""},
+	RecentsTitle:             {"Recent calls", "Appels récents", "", ""},
+	RecentsEmpty:             {"No recent calls", "Aucun appel récent", "", ""},
+	RecentsCall:              {"Call {name}", "Appeler {name}", "", ""},
 	CallsNew:                 {"New call", "Nouvel appel", "", ""},
 	CallsMoreActions:         {"More actions", "Plus d’actions", "", ""},
 	CallsOnSpeaker:           {"On speaker", "Sur le haut-parleur", "", ""},
@@ -155,8 +189,12 @@ var table = map[Key]entry{
 	ConsultReturnTo:          {"Return to {name}", "Revenir à {name}", "", ""},
 	DTMFHeading:              {"Keypad for {name}", "Clavier pour {name}", "", ""},
 	CallStateAndName:         {"{name}, {state}", "{name}, {state}", "", ""},
-	CallsSelect:              {"Select a call to see its controls", "Choisissez un appel pour voir ses commandes", "", ""},
 	PlaceholderBody:          {"This screen is not available yet.", "Cet écran n’est pas encore disponible.", "", ""},
+	CallsSelect:              {"Select a call to see its controls", "Choisissez un appel pour voir ses commandes", "", ""},
+	IncomingOthers:           {"{n} other incoming calls", "{n} autres appels entrants", "1 other incoming call", "1 autre appel entrant"},
+	IncomingOthersOpen:       {"Show the incoming calls", "Afficher les appels entrants", "", ""},
+	TransferNumbers:          {"{n} numbers", "{n} numéros", "{n} number", "{n} numéro"},
+	ToneSent:                 {"Tone sent: {tone}", "Tonalité envoyée\u00a0: {tone}", "", ""},
 }
 
 // Tn is the text of a plural key for n: the singular form for 1 (and, in French, for 0), the other form otherwise.
@@ -256,6 +294,19 @@ func Table() map[Key][2]string {
 	out := make(map[Key][2]string, len(table))
 	for k, e := range table {
 		out[k] = [2]string{e.en, e.fr}
+	}
+	return out
+}
+
+// FrenchTexts lists every French text of the table, the singular forms of the plural messages included (the typography test
+// reads them: a non-breaking space before ":", ";", "!", "?" and inside « », the curly apostrophe).
+func FrenchTexts() []string {
+	var out []string
+	for _, e := range table {
+		out = append(out, e.fr)
+		if e.frOne != "" {
+			out = append(out, e.frOne)
+		}
 	}
 	return out
 }

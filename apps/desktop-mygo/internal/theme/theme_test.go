@@ -268,3 +268,17 @@ func TestManagerKeyIsAParameter(t *testing.T) {
 	}
 	m.Set(Dark) // must not panic
 }
+
+// The toolkit's default focus ring (what a control that keeps MyGo's own ring draws) is the Focus token in every palette, never
+// the plain accent, which is white in dark.
+func TestBuildSetsTheToolkitFocusToTheFocusToken(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, hc := range []bool{false, true} {
+			p := tokens.PaletteFor(dark, hc)
+			th := Build(dark, ui.Preferences{HighContrast: hc})
+			if th.Focus != p.Focus {
+				t.Errorf("dark=%v hc=%v: theme focus %+v, want the Focus token %+v", dark, hc, th.Focus, p.Focus)
+			}
+		}
+	}
+}

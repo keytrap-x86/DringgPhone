@@ -92,7 +92,11 @@ func (w *Window) sheetItems(loc i18n.Localizer) []sheetItem {
 	add(dialGroup, []string{name, "L"}, uistr.T(loc, uistr.ShortcutFocusDial), mod, ui.KeyL, w.FocusDial)
 	tones := w.digitsAreTones()
 	if w.cur == DestDial { // typing belongs to the number field only on Dial (letters too); the digit and Enter rows are Dial's
-		add(dialGroup, []string{"0-9"}, uistr.T(loc, uistr.ShortcutType), 0, ui.KeyUnknown, nil)
+		// only the digit row that is true now: where the digits are sent as tones (a call holds the speaker, Tones mode) the Calls group
+		// says so, and the number-field row would say the opposite; in "dial a new call" mode the digits go to the field
+		if !tones {
+			add(dialGroup, []string{"0-9"}, uistr.T(loc, uistr.ShortcutType), 0, ui.KeyUnknown, nil)
+		}
 		add(dialGroup, []string{enter}, uistr.T(loc, uistr.ShortcutEnterCall), 0, ui.KeyUnknown, nil)
 	}
 	if w.hasLiveCalls() {
@@ -310,7 +314,7 @@ func (w *Window) shortcutDialog(c *ui.Context, loc i18n.Localizer) {
 	kit.Dialog(c, kit.DialogProps{
 		Open: &w.shortcutsOpen, Key: "shortcuts", Variant: kit.DialogGeneric, Title: uistr.T(loc, uistr.ShortcutsTitle), CloseLabel: loc.T(i18n.Dismiss),
 		Body: func() {
-			kit.ShortcutSheet(c, kit.ShortcutSheetProps{Key: "sheet", Groups: groups})
+			kit.ShortcutSheet(c, kit.ShortcutSheetProps{Key: "sheet", Groups: groups, AccessLabel: uistr.T(loc, uistr.ShortcutsTitle)})
 		},
 	})
 }

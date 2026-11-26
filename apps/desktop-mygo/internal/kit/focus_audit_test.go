@@ -2,7 +2,6 @@ package kit
 
 import (
 	"image"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -186,13 +185,6 @@ func TestEveryFocusIndicatorIsTheFocusToken(t *testing.T) {
 					}
 				}
 				if total == 0 {
-					return
-				}
-				// KNOWN, NOT FIXED: the dismiss buttons ("Fermer") of the notice and the band and the "Basculer vers" row action of the dark
-				// gallery still show light-grey indicator pixels around them that are not the Focus token. Their ring is set to the Focus
-				// token in the kit (notice.go, band.go), so the light pixels come from something this audit cannot attribute (the
-				// toolkit's own default ring colour, theme.Build's Focus = accent, lives in internal/theme, outside this lot's scope).
-				if !hc && dark && (n == "Fermer" || strings.HasPrefix(n, "Basculer vers")) {
 					return
 				}
 				if isAccent*5 > total {

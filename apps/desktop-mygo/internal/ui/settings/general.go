@@ -84,7 +84,7 @@ func (d *Dest) appearanceSection(c *ui.Context, env theme.Env, loc i18n.Localize
 func (d *Dest) osSections(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
 	os := f.Snap.OS
 	if !os.Enabled {
-		section(c, "integration", loc.T(i18n.SystemIntegration), func() { status(c, env, loc.T(i18n.OsIntegrationOff)) })
+		section(c, "integration", loc.T(i18n.SystemIntegration), func() { status(c, env, d.tr(loc, i18n.OsIntegrationOff)) })
 		return
 	}
 	d.traySection(c, env, loc, f)
@@ -100,14 +100,14 @@ func (d *Dest) traySection(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 	}
 	shown := t.Availability == app.TrayShown || t.Availability == app.TrayPending
 	unavailable := t.Availability == app.TrayNoHost || t.Availability == app.TrayFailed
-	section(c, "tray", loc.T(i18n.Tray), func() {
+	section(c, "tray", d.tr(loc, i18n.Tray), func() {
 		show := d.gen.tray.value(shown)
-		if toggleRow(c, "tray-show", loc.T(i18n.ShowTrayIcon), &show, unavailable || t.Availability == app.TrayPending) {
+		if toggleRow(c, "tray-show", d.tr(loc, i18n.ShowTrayIcon), &show, unavailable || t.Availability == app.TrayPending) {
 			d.gen.tray.set(show)
 			d.core.SetShowTrayItem(show, func(app.TrayStatus) { d.gen.tray.done() })
 		}
 		keep := d.gen.keep.value(f.Snap.KeepRunning) && (show && !unavailable)
-		if toggleRow(c, "tray-keep", loc.T(i18n.KeepRunningInTray), &keep, !show || unavailable) {
+		if toggleRow(c, "tray-keep", d.tr(loc, i18n.KeepRunningInTray), &keep, !show || unavailable) {
 			d.gen.keep.set(keep)
 			d.core.SetKeepRunningInTray(keep, func() { d.gen.keep.done() })
 		}
@@ -115,15 +115,15 @@ func (d *Dest) traySection(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 		case unavailable:
 			why := t.Detail
 			if why == "" {
-				why = loc.T(i18n.TrayNoHost)
+				why = d.tr(loc, i18n.TrayNoHost)
 			}
-			msg := loc.Tr(i18n.TrayUnavailable, i18n.A("why", why))
+			msg := d.tr(loc, i18n.TrayUnavailable, i18n.A("why", why))
 			if d.svc.OS() == kit.Linux {
-				msg = loc.Tr(i18n.TrayUnavailableGnome, i18n.A("why", why))
+				msg = d.tr(loc, i18n.TrayUnavailableGnome, i18n.A("why", why))
 			}
 			status(c, env, msg)
 		case !show:
-			status(c, env, loc.T(i18n.NoTrayIconQuits))
+			status(c, env, d.tr(loc, i18n.NoTrayIconQuits))
 		}
 	})
 }
@@ -139,6 +139,9 @@ func (d *Dest) autostartSection(c *ui.Context, env theme.Env, loc i18n.Localizer
 			d.core.SetAutostart(on, func(app.OSStatus) { d.gen.auto.done() })
 		}
 		if cap, ok := os.Autostart.Caption(loc); ok {
+			if cap == loc.T(i18n.AutostartCaption) {
+				cap = d.tr(loc, i18n.AutostartCaption) // the platform's wording of the same sentence (menu bar on macOS)
+			}
 			status(c, env, cap)
 		}
 		if os.LastErrorKind == "autostart" && os.LastError != "" {
@@ -187,4 +190,10 @@ func (d *Dest) notificationsSection(c *ui.Context, env theme.Env, loc i18n.Local
 		return // unavailable: no row, as the old app
 	}
 	section(c, "notifications", loc.T(i18n.Notifications), func() { status(c, env, text) })
+}
+
+// tr is the text of a message in the wording of the platform the window runs on: the tray of Windows and Linux is the menu bar on macOS.
+// This is the one place the Settings pane picks it (the OS its services report, never runtime.GOOS).
+func (d *Dest) tr(loc i18n.Localizer, msg i18n.Msg, args ...i18n.Arg) string {
+	return loc.TrOn(i18n.Platform(d.svc.OS()), msg, args...)
 }

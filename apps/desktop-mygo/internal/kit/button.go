@@ -210,7 +210,7 @@ func ButtonLook(env theme.Env, v ButtonVariant, s State) Look {
 		l = toggledOn(env, v, l, hover)
 	}
 	if s.Focus && !s.Disabled {
-		l.Border = p.Accent // focus-visible:border-ring
+		l.Border = p.Focus // focus-visible:border-ring: the Focus token, never the plain accent (white in dark)
 	}
 	return l
 }

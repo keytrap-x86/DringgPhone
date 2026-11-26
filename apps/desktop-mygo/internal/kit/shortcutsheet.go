@@ -34,7 +34,10 @@ type ShortcutSheetProps struct {
 	// NewLabel is the small tag of a new shortcut ("New"); required when any
 	// item is New.
 	NewLabel string
-	Key      any
+	// AccessLabel names the list as a region that takes the keyboard focus (Tab), so that the arrows, Page Up, Page Down, Home and
+	// End scroll the dialog body it is in: without it a long sheet could be read to its end by the pointer only.
+	AccessLabel string
+	Key         any
 }
 
 // KeyCapLook is the colours of a key cap: the muted surface with a border and
@@ -69,7 +72,11 @@ func ShortcutSheet(c *ui.Context, p ShortcutSheetProps) ui.Element {
 	if p.Key != nil {
 		cc = c.Key(p.Key)
 	}
-	return ui.Column(cc).AlignSelf(ui.Stretch).Gap(tokens.ShortcutGroupGap).Children(func() {
+	list := ui.Column(cc).AlignSelf(ui.Stretch).Gap(tokens.ShortcutGroupGap)
+	if p.AccessLabel != "" {
+		list = list.Role(ui.RoleGroup).Label(p.AccessLabel).Focusable().Radius(tokens.Radius)
+	}
+	return list.Children(func() {
 		for gi, g := range p.Groups {
 			ui.Column(c.Key(gi)).AlignSelf(ui.Stretch).Role(ui.RoleGroup).Label(g.Title).Children(func() {
 				Text(c, g.Title, tokens.MenuHeading).TextColor(env.P.TextMuted).Role(ui.RoleHeading).Level(3).Margin(0, 0, tokens.CallGapSmall, 0)

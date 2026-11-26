@@ -289,14 +289,7 @@ func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 		d.emptyState(c, loc)
 		return
 	}
-	d.scroll(c, f, func(w float32) {
-		d.selector(c, env, loc, f)
-		d.callError(c, loc)
-		// the suggestions float over the keypad (kit.DialField, not Inline): nothing moves when the list closes under a press
-		d.field(c, env, loc, f, w)
-		d.pad(c, env, loc, f, w)
-		d.callButton(c, env, loc, f)
-	})
+	d.column(c, env, loc, f)
 }
 
 // scroll is the scrolling column of a pane, padded and centred at the card width.
@@ -314,15 +307,23 @@ func (d *Dest) scroll(c *ui.Context, f shell.Frame, body func(width float32)) {
 	}
 }
 
-// compact is the whole destination in the compact layout: the account, the field, the keypad in a body that scrolls, and the Call
-// button with its reason pinned under it, outside the scroll area, so it is visible at every window size.
+// compact is the whole destination in the compact layout.
 func (d *Dest) compact(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	d.column(c, env, loc, f)
+}
+
+// column is the dial column of every layout: the account, the field and the keypad in a body that scrolls, and the Call button with its
+// reason pinned under it, outside the scroll area, so it is fully visible at every window size and layout, a docked call bar included
+// (the pane ends where the bar begins). Where the keys do not fit the body they give way to a toggle pinned with Call (keysHidden).
+// In the compact layout the suggestions are inline and push the keys away; in the medium and wide ones they float over the keypad
+// (kit.DialField, not Inline): nothing moves when the list closes under a press.
+func (d *Dest) column(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
 	ui.Column(c.Key("dial-compact")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		d.scroll(c, f, func(w float32) {
 			d.selector(c, env, loc, f)
 			// the refusal of a call sits above the field: the suggestions closing under a press on its Dismiss must not move it
 			d.callError(c, loc)
-			if open := d.field(c, env, loc, f, w); !open {
+			if open := d.field(c, env, loc, f, w); !open || !f.Compact() {
 				d.pad(c, env, loc, f, w)
 			}
 		})
@@ -574,7 +575,7 @@ func (d *Dest) pad(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fra
 				}
 			})
 		}
-		if f.Compact() && d.keysHidden(f) {
+		if d.keysHidden(f) {
 			// nothing is drawn where the keys go but a marker that tells where they would begin (slotAt)
 			d.slotAt(ui.Box(c.Key("keys-slot")).Height(0))
 			return

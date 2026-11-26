@@ -178,3 +178,73 @@ func TestDialPadFollowsTheWindowHeight(t *testing.T) {
 		t.Fatalf("back to a tall pane the keypad must be shown again, with no toggle: %+v", s)
 	}
 }
+
+// The Call button is pinned: fully inside the pane that is visible, with no scrolling, in every layout (compact, medium, wide), with
+// and without a live call (whose bar docks under the content) and with 0, 1 or 2 bands above. Where the keys do not fit they hide
+// behind the toggle, which sits with Call.
+func TestCallButtonIsAlwaysFullyVisible(t *testing.T) {
+	sizes := [][2]int{{760, 600}, {760, 800}, {1040, 640}, {1600, 900}, {360, 640}, {320, 480}}
+	for _, sz := range sizes {
+		for _, live := range []bool{false, true} {
+			for bands := 0; bands <= 2; bands++ {
+				for _, lang := range []string{"en", "fr"} {
+					name := fmt.Sprintf("%dx%d-live=%v-bands=%d-%s", sz[0], sz[1], live, bands, lang)
+					t.Run(name, func(t *testing.T) {
+						w := newWin(t, uitest.Options{W: sz[0], H: sz[1], Lang: lang})
+						a := w.office()
+						switch bands {
+						case 2:
+							w.twoBands()
+						case 1:
+							w.Win.ShowError(errors.New("something failed"))
+						}
+						if live {
+							w.Fake.Connect(20, a, uitest.Alice, domain.DirectionOutgoing)
+						}
+						w.Settle()
+						w.Win.FocusDial()
+						w.Settle()
+						for i := 0; i < 6; i++ {
+							w.Step()
+						}
+						s := w.padState()
+						call := s.call
+						if call.W <= 0 || call.H <= 0 {
+							t.Fatalf("no Call button: %v", w.TT.Texts())
+						}
+						if call.X < 0 || call.X+call.W > float32(sz[0])+0.5 || call.Y < 0 || call.Y+call.H > float32(sz[1])+0.5 {
+							t.Errorf("Call %v is not inside the %dx%d window", call, sz[0], sz[1])
+						}
+						// the docked call bar: none of its controls overlaps Call, and Call ends above them
+						barTop := float32(sz[1])
+						for _, x := range w.TT.AccessAll() {
+							if x.Role != ui.RoleButton && x.Role != ui.RoleToggleButton || x.Bounds.W <= 0 {
+								continue
+							}
+							if strings.HasPrefix(x.Name, "Call with") || strings.HasPrefix(x.Name, "Hang up") || x.Name == "Mute" || strings.HasPrefix(x.Name, "Appel avec") || strings.HasPrefix(x.Name, "Raccrocher") || x.Name == "Couper le micro" {
+								barTop = min(barTop, x.Bounds.Y)
+								b := x.Bounds
+								if b.X < call.X+call.W && call.X < b.X+b.W && b.Y < call.Y+call.H && call.Y < b.Y+b.H {
+									t.Errorf("the call bar's %q %v overlaps Call %v", x.Name, b, call)
+								}
+							}
+						}
+						if live && barTop == float32(sz[1]) {
+							t.Fatalf("no call bar found: %v", w.TT.Texts())
+						}
+						if call.Y+call.H > barTop+0.5 {
+							t.Errorf("Call %v ends below the top of the call bar (%.1f)", call, barTop)
+						}
+						// the keys are drawn only when they fit above Call, else the toggle is there
+						if s.keys && !s.pressed && s.keysR.Y+s.keysR.H > call.Y+0.5 && sz[0] >= 600 {
+							t.Errorf("the keypad %v runs under Call %v", s.keysR, call)
+						}
+						if !s.keys && !s.toggle {
+							t.Errorf("neither keys nor toggle")
+						}
+					})
+				}
+			}
+		}
+	}
+}

@@ -62,71 +62,79 @@ type osCase struct {
 	tray   app.TrayStatus
 	uri    string
 	// has and not are texts that must be on and off the screen
-	has, not func(l i18n.Localizer) []string
+	has, not func(l i18n.Localizer, os kit.OS) []string
 }
 
-func lits(s ...string) func(i18n.Localizer) []string {
-	return func(i18n.Localizer) []string { return s }
+func lits(s ...string) func(i18n.Localizer, kit.OS) []string {
+	return func(i18n.Localizer, kit.OS) []string { return s }
 }
 
 func TestGeneralRowsPerOSStatus(t *testing.T) {
 	cases := []osCase{
 		{name: "everything", os: kit.Windows, tray: app.TrayStatus{Availability: app.TrayShown}, uri: "ms-settings:defaultapps",
 			status: func(s *app.OSStatus) { s.Autostart = autostart.Enabled },
-			has: func(l i18n.Localizer) []string {
-				return []string{l.T(i18n.ShowTrayIcon), l.T(i18n.KeepRunningInTray), l.T(i18n.StartWhenSignIn), l.T(i18n.MakeHandlerForCallLinks),
-					l.T(i18n.WindowsKeepsChosenApp), l.T(i18n.OpenDefaultApps), l.T(i18n.NotificationsOn), l.T(i18n.AutostartCaption)}
+			has: func(l i18n.Localizer, os kit.OS) []string {
+				return []string{l.TOn(i18n.Platform(os), i18n.ShowTrayIcon), l.TOn(i18n.Platform(os), i18n.KeepRunningInTray), l.T(i18n.StartWhenSignIn), l.T(i18n.MakeHandlerForCallLinks),
+					l.T(i18n.WindowsKeepsChosenApp), l.T(i18n.OpenDefaultApps), l.T(i18n.NotificationsOn), l.TOn(i18n.Platform(os), i18n.AutostartCaption)}
 			}},
 		{name: "macos", os: kit.Darwin, tray: app.TrayStatus{Availability: app.TrayShown},
 			status: func(s *app.OSStatus) { s.Autostart = autostart.Unsupported },
-			has: func(l i18n.Localizer) []string {
-				return []string{l.T(i18n.ShowTrayIcon), l.T(i18n.MakeHandlerForCallLinks), l.T(i18n.LinkOnlyFillsNumber)}
+			has: func(l i18n.Localizer, os kit.OS) []string {
+				return []string{l.TOn(i18n.Platform(os), i18n.ShowTrayIcon), l.T(i18n.MakeHandlerForCallLinks), l.T(i18n.LinkOnlyFillsNumber)}
 			},
-			not: func(l i18n.Localizer) []string {
+			not: func(l i18n.Localizer, os kit.OS) []string {
 				return []string{l.T(i18n.StartWhenSignIn), l.T(i18n.StartAtLogin), l.T(i18n.OpenDefaultApps)}
 			}},
 		{name: "integration-off", os: kit.Linux, tray: app.TrayStatus{Availability: app.TrayShown},
 			status: func(s *app.OSStatus) {
 				*s = app.OSStatus{Autostart: autostart.Unsupported, Notifications: platform.AuthUnavailable}
 			},
-			has: func(l i18n.Localizer) []string { return []string{l.T(i18n.OsIntegrationOff)} },
-			not: func(l i18n.Localizer) []string {
-				return []string{l.T(i18n.ShowTrayIcon), l.T(i18n.MakeHandlerForCallLinks), l.T(i18n.Notifications) + "x"}
+			has: func(l i18n.Localizer, os kit.OS) []string {
+				return []string{l.TOn(i18n.Platform(os), i18n.OsIntegrationOff)}
+			},
+			not: func(l i18n.Localizer, os kit.OS) []string {
+				return []string{l.TOn(i18n.Platform(os), i18n.ShowTrayIcon), l.T(i18n.MakeHandlerForCallLinks), l.T(i18n.Notifications) + "x"}
 			}},
 		{name: "no-tray-offered", os: kit.Darwin, tray: app.TrayStatus{Availability: app.TrayNotOffered},
-			has: lits(), not: func(l i18n.Localizer) []string { return []string{l.T(i18n.ShowTrayIcon), l.T(i18n.KeepRunningInTray)} }},
+			has: lits(), not: func(l i18n.Localizer, os kit.OS) []string {
+				return []string{l.TOn(i18n.Platform(os), i18n.ShowTrayIcon), l.TOn(i18n.Platform(os), i18n.KeepRunningInTray)}
+			}},
 		{name: "tray-hidden", os: kit.Darwin, tray: app.TrayStatus{Availability: app.TrayHidden},
-			has: func(l i18n.Localizer) []string { return []string{l.T(i18n.ShowTrayIcon), l.T(i18n.NoTrayIconQuits)} }},
+			has: func(l i18n.Localizer, os kit.OS) []string {
+				return []string{l.TOn(i18n.Platform(os), i18n.ShowTrayIcon), l.TOn(i18n.Platform(os), i18n.NoTrayIconQuits)}
+			}},
 		{name: "tray-no-host-gnome", os: kit.Linux, tray: app.TrayStatus{Availability: app.TrayNoHost, Detail: "no StatusNotifierWatcher"},
-			has: func(l i18n.Localizer) []string {
-				return []string{l.Tr(i18n.TrayUnavailableGnome, i18n.A("why", "no StatusNotifierWatcher"))}
+			has: func(l i18n.Localizer, os kit.OS) []string {
+				return []string{l.TrOn(i18n.Platform(os), i18n.TrayUnavailableGnome, i18n.A("why", "no StatusNotifierWatcher"))}
 			}},
 		{name: "tray-failed-windows", os: kit.Windows, tray: app.TrayStatus{Availability: app.TrayFailed, Detail: "boom"},
-			has: func(l i18n.Localizer) []string { return []string{l.Tr(i18n.TrayUnavailable, i18n.A("why", "boom"))} },
-			not: func(l i18n.Localizer) []string {
-				return []string{l.Tr(i18n.TrayUnavailableGnome, i18n.A("why", "boom"))}
+			has: func(l i18n.Localizer, os kit.OS) []string {
+				return []string{l.TrOn(i18n.Platform(os), i18n.TrayUnavailable, i18n.A("why", "boom"))}
+			},
+			not: func(l i18n.Localizer, os kit.OS) []string {
+				return []string{l.TrOn(i18n.Platform(os), i18n.TrayUnavailableGnome, i18n.A("why", "boom"))}
 			}},
 		{name: "autostart-disabled-by-the-system", os: kit.Windows, tray: app.TrayStatus{Availability: app.TrayShown},
 			status: func(s *app.OSStatus) { s.Autostart = autostart.DisabledInSystemSettings },
-			has: func(l i18n.Localizer) []string {
+			has: func(l i18n.Localizer, os kit.OS) []string {
 				return []string{l.T(i18n.StartWhenSignIn), l.T(i18n.AutostartDisabledInSystem)}
 			}},
 		{name: "handler-registered", os: kit.Linux, tray: app.TrayStatus{Availability: app.TrayShown}, uri: "x",
 			status: func(s *app.OSStatus) { s.Handler = urlhandler.Status{Kind: urlhandler.Registered} },
-			has:    func(l i18n.Localizer) []string { return []string{l.T(i18n.LinksOpenHere)} },
-			not: func(l i18n.Localizer) []string {
+			has:    func(l i18n.Localizer, os kit.OS) []string { return []string{l.T(i18n.LinksOpenHere)} },
+			not: func(l i18n.Localizer, os kit.OS) []string {
 				return []string{l.T(i18n.WindowsKeepsChosenApp), l.T(i18n.OpenDefaultApps)}
 			}},
 		{name: "handler-another-app", os: kit.Windows, tray: app.TrayStatus{Availability: app.TrayShown}, uri: "ms-settings:defaultapps",
 			status: func(s *app.OSStatus) {
 				s.Handler = urlhandler.Status{Kind: urlhandler.Partly, OtherApp: []links.Scheme{links.SchemeSip, links.SchemeTel}, Unset: []links.Scheme{links.SchemeSips}}
 			},
-			has: func(l i18n.Localizer) []string {
+			has: func(l i18n.Localizer, os kit.OS) []string {
 				return []string{l.Tr(i18n.LinksOtherAppAndNoApp, i18n.A("other", "sip:, tel:"), i18n.A("unset", "sips:")), l.T(i18n.OpenDefaultApps)}
 			}},
 		{name: "handler-unsupported", os: kit.Darwin, tray: app.TrayStatus{Availability: app.TrayShown},
 			status: func(s *app.OSStatus) { s.HasHandler = false },
-			not: func(l i18n.Localizer) []string {
+			not: func(l i18n.Localizer, os kit.OS) []string {
 				return []string{l.T(i18n.CallLinks), l.T(i18n.MakeHandlerForCallLinks)}
 			}},
 		{name: "handler-refused-with-an-explanation", os: kit.Darwin, tray: app.TrayStatus{Availability: app.TrayShown},
@@ -136,14 +144,14 @@ func TestGeneralRowsPerOSStatus(t *testing.T) {
 			has: lits("The development build never becomes the system handler.")},
 		{name: "notifications-denied", os: kit.Darwin, tray: app.TrayStatus{Availability: app.TrayShown},
 			status: func(s *app.OSStatus) { s.Notifications = platform.AuthDenied },
-			has:    func(l i18n.Localizer) []string { return []string{l.T(i18n.NotificationsOff)} },
-			not:    func(l i18n.Localizer) []string { return []string{l.T(i18n.NotificationsOn)} }},
+			has:    func(l i18n.Localizer, os kit.OS) []string { return []string{l.T(i18n.NotificationsOff)} },
+			not:    func(l i18n.Localizer, os kit.OS) []string { return []string{l.T(i18n.NotificationsOn)} }},
 		{name: "notifications-unknown", os: kit.Darwin, tray: app.TrayStatus{Availability: app.TrayShown},
 			status: func(s *app.OSStatus) { s.Notifications = platform.AuthNotDetermined },
-			has:    func(l i18n.Localizer) []string { return []string{l.T(i18n.Checking)} }},
+			has:    func(l i18n.Localizer, os kit.OS) []string { return []string{l.T(i18n.Checking)} }},
 		{name: "notifications-unavailable", os: kit.Darwin, tray: app.TrayStatus{Availability: app.TrayShown},
 			status: func(s *app.OSStatus) { s.Notifications = platform.AuthUnavailable },
-			not: func(l i18n.Localizer) []string {
+			not: func(l i18n.Localizer, os kit.OS) []string {
 				return []string{l.T(i18n.NotificationsOn), l.T(i18n.NotificationsOff), l.T(i18n.Checking)}
 			}},
 	}
@@ -159,14 +167,14 @@ func TestGeneralRowsPerOSStatus(t *testing.T) {
 				h.Fake.Publish()
 				h.open()
 				if tc.has != nil {
-					for _, want := range tc.has(l) {
+					for _, want := range tc.has(l, tc.os) {
 						if !h.Has(want) {
 							t.Errorf("%q missing: %s", want, h.screen())
 						}
 					}
 				}
 				if tc.not != nil {
-					for _, bad := range tc.not(l) {
+					for _, bad := range tc.not(l, tc.os) {
 						if h.Has(bad) {
 							t.Errorf("%q is shown: %s", bad, h.screen())
 						}
@@ -186,7 +194,7 @@ func TestGeneralSwitchesSendIntents(t *testing.T) {
 	h.Fake.Publish()
 	h.open()
 	has := func(s string) bool { return strings.Contains(strings.Join(h.asked(), ","), s) }
-	h.press(l.T(i18n.KeepRunningInTray))
+	h.press(l.TOn(i18n.Platform(kit.Windows), i18n.KeepRunningInTray))
 	h.press(l.T(i18n.StartWhenSignIn))
 	h.Click(l.T(i18n.MakeHandlerForCallLinks))
 	h.Click(l.T(i18n.OpenDefaultApps))
@@ -198,16 +206,16 @@ func TestGeneralSwitchesSendIntents(t *testing.T) {
 			t.Errorf("%q not asked: %v", want, h.asked())
 		}
 	}
-	h.press(l.T(i18n.ShowTrayIcon))
+	h.press(l.TOn(i18n.Platform(kit.Windows), i18n.ShowTrayIcon))
 	if !has("tray false") {
 		t.Fatalf("asked %v", h.asked())
 	}
 	h.Lanes()
 	h.Settle()
-	if keep, ok := h.control(l.T(i18n.KeepRunningInTray)); !ok || !keep.Disabled {
+	if keep, ok := h.control(l.TOn(i18n.Platform(kit.Windows), i18n.KeepRunningInTray)); !ok || !keep.Disabled {
 		t.Fatal("keep running stays enabled without the tray")
 	}
-	if !h.Has(l.T(i18n.NoTrayIconQuits)) {
+	if !h.Has(l.TOn(i18n.Platform(kit.Windows), i18n.NoTrayIconQuits)) {
 		t.Fatalf("no explanation: %s", h.screen())
 	}
 	if !h.Core.OS.Autostart.IsOn() {
@@ -216,5 +224,57 @@ func TestGeneralSwitchesSendIntents(t *testing.T) {
 	// opening General re-reads the system statuses
 	if !has("refresh-os") && len(h.Core.Shown) == 0 {
 		t.Fatalf("no refresh: %v", h.asked())
+	}
+}
+
+// macOS has no tray: no string the General pane shows on it says "tray", "notification area" or « zone de notification » (the menu bar
+// is the word), in every state of the tray section, and Windows and Linux keep the catalogue's wording.
+func TestGeneralPaneSaysMenuBarOnMacOSOnly(t *testing.T) {
+	states := map[string]func(c *core){
+		"shown": func(c *core) {
+			c.Tray = app.TrayStatus{Availability: app.TrayShown}
+			c.OS.Autostart = autostart.Enabled
+		},
+		"hidden": func(c *core) {
+			c.Tray = app.TrayStatus{Availability: app.TrayHidden}
+			c.OS.Autostart = autostart.Disabled
+		},
+		"no-host":      func(c *core) { c.Tray = app.TrayStatus{Availability: app.TrayNoHost} },
+		"failed":       func(c *core) { c.Tray = app.TrayStatus{Availability: app.TrayFailed} },
+		"integration":  func(c *core) { c.OS = app.OSStatus{} },
+		"autostart-on": func(c *core) { c.OS.Autostart = autostart.Enabled },
+	}
+	banned := []string{"zone de notification", "notification area", "tray", "systray", "barre des tâches"}
+	for name, set := range states {
+		for _, lang := range []string{"en", "fr"} {
+			for _, os := range []kit.OS{kit.Darwin, kit.Windows, kit.Linux} {
+				t.Run(name+"-"+lang+"-"+string(os), func(t *testing.T) {
+					h := newHarness(t, uitest.Options{Lang: lang, W: 1040, H: 1100, OS: os})
+					set(h.Core)
+					h.Fake.Publish()
+					h.open()
+					var all []string
+					for _, s := range h.TT.Texts() {
+						all = append(all, strings.ToLower(s))
+					}
+					text := strings.Join(all, " | ")
+					if os == kit.Darwin {
+						for _, b := range banned {
+							if strings.Contains(text, b) {
+								t.Errorf("macOS shows %q: %s", b, text)
+							}
+						}
+						return
+					}
+					// Windows and Linux: the Rust catalogue's words, unchanged
+					l := loc(h)
+					for _, m := range []i18n.Msg{i18n.Tray} {
+						if name != "integration" && !h.Has(l.T(m)) {
+							t.Errorf("%v: %q missing: %s", os, l.T(m), text)
+						}
+					}
+				})
+			}
+		}
 	}
 }

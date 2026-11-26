@@ -99,7 +99,7 @@ func TestKeepRunningAndPaneComeFromTheSnapshot(t *testing.T) {
 	reads := func() int { return strings.Count(strings.Join(h.asked(), ","), "refresh-os") }
 	_ = reads
 	keep := func() bool {
-		a, ok := h.control(l.T(i18n.KeepRunningInTray))
+		a, ok := h.control(l.TOn(i18n.PlatformMacOS, i18n.KeepRunningInTray))
 		if !ok {
 			t.Fatalf("no keep-running switch: %s", h.screen())
 		}

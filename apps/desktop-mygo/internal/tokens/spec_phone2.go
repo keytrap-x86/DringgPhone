@@ -156,7 +156,7 @@ const (
 	CallNoticeButton float32 = 24
 	CallNoticeIcon   float32 = 14
 	// IncomingFocusWidth is the outline of the card while its own focus stop has the focus.
-	IncomingFocusWidth float32 = 3
+	IncomingFocusWidth float32 = OutlineWidth
 )
 
 // DialField and its suggestions (docs/ui-spec.md 4.1, 8.2).

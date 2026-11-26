@@ -45,6 +45,13 @@ func TestFocusGallerySnapshots(t *testing.T) {
 				kittest.Tab(tt)
 			}
 			kittest.Snapshot(t, tt, fmt.Sprintf("focus-gallery-%s-stop%d", name, stop))
+			if stop == 4 {
+				// the focused AND selected row: Down chooses the first row, which carries the selection bar and the row outline
+				tt.Key(0, ui.KeyDown)
+				tt.Frame()
+				kittest.Settle(tt)
+				kittest.Snapshot(t, tt, fmt.Sprintf("focus-gallery-%s-stop5", name))
+			}
 		}
 	}
 }

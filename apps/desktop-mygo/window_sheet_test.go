@@ -99,7 +99,8 @@ func TestSheetListsExactlyWhatIsBound(t *testing.T) {
 					}
 					// the digits row: only where a digit does what the row says
 					typeRow := hasRow(rows, uistr.T(loc, uistr.ShortcutType))
-					if typeRow != (d == shell.DestDial) {
+					if typeRow != (d == shell.DestDial && !live) { // with a call in Tones mode the digits are tones: that row says so instead
+
 						t.Errorf("the 0-9 row of the number field is listed=%v on dest %d", typeRow, d)
 					}
 					// what a digit really does, with no text control focused (a click on empty space takes the focus off the field)
@@ -148,7 +149,7 @@ func TestSheetTonesRowFollowsTheRule(t *testing.T) {
 		if hasRow(rows, tones) != want {
 			t.Errorf("dest %d with a call in Tones mode: tones row=%v, want %v", d, hasRow(rows, tones), want)
 		}
-		if hasRow(rows, field) != (d == shell.DestDial) {
+		if hasRow(rows, field) {
 			t.Errorf("dest %d: the number-field row is listed=%v", d, hasRow(rows, field))
 		}
 	}

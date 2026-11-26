@@ -46,7 +46,7 @@ func TestToggleOnLookTable(t *testing.T) {
 			}
 		}
 		// Focus is independent of on.
-		if got := ButtonLook(env, VariantOutline, State{On: true, Focus: true}).Border; got != p.Accent {
+		if got := ButtonLook(env, VariantOutline, State{On: true, Focus: true}).Border; got != p.Focus {
 			t.Errorf("focus border %+v", got)
 		}
 	}

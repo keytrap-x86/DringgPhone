@@ -4,7 +4,7 @@ ENV := ./scripts/env.sh
 # make test / check must not pass by skipping: a missing core library is a failure.
 REQ := env DRINGG_REQUIRE_CORE=1
 
-.PHONY: build vet test test-short test-cgo test-race check check-core core tidy cross modcheck generate check-no-web
+.PHONY: build vet test test-short test-cgo test-race check check-core core tidy cross modcheck generate check-no-web package-macos package-windows package-linux package-check
 build: ; $(ENV) go build ./...
 vet:   ; $(ENV) go vet ./...
 # CGO_ENABLED=0 is the real target (Windows builds without a C toolchain); the dgcore create/destroy cycle
@@ -48,4 +48,13 @@ cross:
 	    $(ENV) env GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go test -c -o .local/cross-test.bin $$p; \
 	  done; \
 	done
+# Development packages into ../../build/desktop-mygo/dist (docs/packaging.md). Ad hoc signature only; nothing is
+# launched, installed, notarized or uploaded. package-macos: arm64 (ARCH=amd64 needs an x86_64 core, not built yet).
+# package-windows / package-linux need the core library of each architecture as input (DRINGG_CORE_DLL_AMD64,
+# DRINGG_CORE_SO_AMD64, ...); without it they build the executable and stop with status 3 and a message.
+ARCH ?= arm64
+package-macos:   ; ./scripts/package-macos.sh $(ARCH)
+package-windows: ; ./scripts/package-windows.sh $(WINARCH)
+package-linux:   ; ./scripts/package-linux.sh $(LINUXARCH)
+package-check:   ; ./scripts/package-check.sh
 check: check-core build vet modcheck check-no-web test cross

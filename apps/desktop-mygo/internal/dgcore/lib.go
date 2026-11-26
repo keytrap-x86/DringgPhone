@@ -108,8 +108,9 @@ var (
 	loaded     bool
 )
 
-// DefaultPath resolves the library: $DRINGG_CORE_LIB if set, otherwise the file next to the
-// running executable (the packaging layout: libdringg.dylib / libdringg.so / dringg.dll).
+// DefaultPath resolves the library: $DRINGG_CORE_LIB if set, otherwise the first existing file of
+// candidatePaths for the running executable (the packaging layouts, docs/packaging.md). When none
+// exists the first candidate is returned so that Load reports the place the packaging puts it.
 func DefaultPath() (string, error) {
 	if p := os.Getenv(EnvLibPath); p != "" {
 		return p, nil
@@ -118,7 +119,36 @@ func DefaultPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(filepath.Dir(exe), libFileName), nil
+	return resolveBeside(filepath.Dir(exe), runtime.GOOS, isFile), nil
+}
+
+// candidatePaths lists where the packaged library is looked for, most specific first, for an executable in
+// exeDir: macOS bundle Contents/MacOS -> ../Frameworks, then beside the executable; Linux tarball: lib/ beside
+// the executable, ../lib (executable in bin/), then beside it; Windows: dringg.dll beside the executable.
+func candidatePaths(exeDir, goos string) []string {
+	switch goos {
+	case "darwin":
+		return []string{filepath.Join(exeDir, "..", "Frameworks", libFileName), filepath.Join(exeDir, libFileName)}
+	case "linux":
+		return []string{filepath.Join(exeDir, "lib", libFileName), filepath.Join(exeDir, "..", "lib", libFileName), filepath.Join(exeDir, libFileName)}
+	}
+	return []string{filepath.Join(exeDir, libFileName)}
+}
+
+// resolveBeside returns the first candidate for which exists is true, else the first candidate.
+func resolveBeside(exeDir, goos string, exists func(string) bool) string {
+	c := candidatePaths(exeDir, goos)
+	for _, p := range c {
+		if exists(p) {
+			return p
+		}
+	}
+	return c[0]
+}
+
+func isFile(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.Mode().IsRegular()
 }
 
 // Load opens the shared library at path ("" = DefaultPath), binds every function and checks

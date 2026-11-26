@@ -8,10 +8,17 @@
   "macos": {
     "icon": "packaging/macos/app-icon.icns",
     "minimumSystemVersion": "14.0",
-    "dmgTitle": "DringgPhone"
+    "dmgTitle": "DringgPhone",
+    "infoPlist": {
+      "CFBundleName": "Dringg Phone Dev",
+      "CFBundleDisplayName": "Dringg Phone Dev",
+      "CFBundleDevelopmentRegion": "en",
+      "CFBundleLocalizations": ["en", "fr"],
+      "NSMicrophoneUsageDescription": "Dringg Phone Dev uses the microphone so the person you call can hear you during a call."
+    }
   },
   "windows": {
-    "displayName": "DringgPhone"
+    "displayName": "Dringg Phone Dev"
   },
   "linux": {
     "webview": false,

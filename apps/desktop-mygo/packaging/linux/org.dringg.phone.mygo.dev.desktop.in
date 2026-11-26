@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Dringg Phone Dev
+Comment=Dringg Phone development package (org.dringg.phone.mygo.dev)
+Exec=@EXEC@
+Icon=org.dringg.phone.mygo.dev
+Terminal=false
+Categories=Network;Telephony;
+StartupWMClass=@WMCLASS@
+X-Dringg-AppId=org.dringg.phone.mygo.dev

@@ -13,6 +13,7 @@ import (
 )
 
 // Rust: platform/app_identity.rs::production_identity_names
+// Parity: CORE-086, CORE-087, CORE-089.
 func TestProductionIdentityNames(t *testing.T) {
 	id := ProductionIdentity()
 	if !id.IsProduction() {
@@ -43,6 +44,7 @@ func TestProductionIdentityNames(t *testing.T) {
 }
 
 // Rust: platform/app_identity.rs::dev_identity_is_disjoint_from_production
+// Parity: CORE-086, CORE-089.
 func TestDevIdentityIsDisjointFromProduction(t *testing.T) {
 	prod := ProductionIdentity()
 	dev := NewAppIdentity(domain.Some("org.dringg.phone.desktop.dev"))
@@ -70,6 +72,7 @@ func TestDevIdentityIsDisjointFromProduction(t *testing.T) {
 }
 
 // Rust: platform/app_identity.rs::macos_app_id_is_not_the_desktop_production_id
+// Parity: CORE-086.
 func TestMacosAppIdIsNotTheDesktopProductionId(t *testing.T) {
 	mac := NewAppIdentity(domain.Some("org.dringg.phone"))
 	if mac.IsProduction() {
@@ -84,6 +87,7 @@ func TestMacosAppIdIsNotTheDesktopProductionId(t *testing.T) {
 }
 
 // Rust: platform/app_identity.rs::missing_or_hostile_ids_never_fall_back_to_production
+// Parity: CORE-085.
 func TestMissingOrHostileIdsNeverFallBackToProduction(t *testing.T) {
 	if NewAppIdentity(domain.None[string]()).AppID() != UnbundledAppID {
 		t.Error("none")
@@ -119,6 +123,7 @@ func TestMissingOrHostileIdsNeverFallBackToProduction(t *testing.T) {
 }
 
 // Rust: platform/app_identity.rs::preference_keys_are_namespaced
+// Parity: CORE-088.
 func TestPreferenceKeysAreNamespaced(t *testing.T) {
 	dev := NewAppIdentity(domain.Some("org.dringg.phone.desktop.dev"))
 	if dev.PrefKey("appearance") != "org.dringg.phone.desktop.dev.pref.appearance" {
@@ -127,6 +132,7 @@ func TestPreferenceKeysAreNamespaced(t *testing.T) {
 }
 
 // Rust: platform/secret_store.rs::round_trip_and_errors_are_surfaced
+// Parity: CORE-092, CORE-093.
 func TestRoundTripAndErrorsAreSurfaced(t *testing.T) {
 	s := NewInMemorySecretStore()
 	a := domain.UUIDFromUint64(1)
@@ -314,7 +320,7 @@ func TestSequentialIDsAndClocks(t *testing.T) {
 	}
 }
 
-// new (no Rust test): CORE-095/CORE-096/CORE-097/CORE-098 notifier.
+// new (no Rust test): CORE-095/CORE-097/CORE-098 notifier.
 func TestFakeNotifier(t *testing.T) {
 	if IncomingID(7) != "incoming.7" || MissedID(7) != "missed.7" {
 		t.Error("ids")

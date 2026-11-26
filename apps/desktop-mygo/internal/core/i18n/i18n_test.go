@@ -12,6 +12,7 @@ import (
 func fr() *Language { return LanguageFor("fr") }
 
 // Rust: i18n/mod.rs::negotiation_picks_first_supported_primary_subtag
+// Parity: CORE-128, CORE-129.
 func TestNegotiationPicksFirstSupportedPrimarySubtag(t *testing.T) {
 	cases := []struct {
 		in   []string
@@ -39,6 +40,7 @@ func TestNegotiationPicksFirstSupportedPrimarySubtag(t *testing.T) {
 }
 
 // Rust: i18n/mod.rs::override_wins_when_supported_and_is_ignored_otherwise
+// Parity: CORE-130.
 func TestOverrideWinsWhenSupportedAndIsIgnoredOtherwise(t *testing.T) {
 	cases := []struct {
 		override string
@@ -59,6 +61,7 @@ func TestOverrideWinsWhenSupportedAndIsIgnoredOtherwise(t *testing.T) {
 }
 
 // Rust: i18n/mod.rs::plural_rules_differ_per_language
+// Parity: CORE-133, CORE-645.
 func TestPluralRulesDifferPerLanguage(t *testing.T) {
 	en, fr := English(), fr()
 	if got := [3]PluralCategory{en.PluralOf(0), en.PluralOf(1), en.PluralOf(2)}; got != [3]PluralCategory{PluralOther, PluralOne, PluralOther} {
@@ -70,6 +73,7 @@ func TestPluralRulesDifferPerLanguage(t *testing.T) {
 }
 
 // Rust: i18n/mod.rs::substitution_handles_names_missing_arguments_and_stray_braces
+// Parity: CORE-132.
 func TestSubstitutionHandlesNamesMissingArgumentsAndStrayBraces(t *testing.T) {
 	if got := substitute("a {x} b {x} {y}", []Arg{A("x", 3)}); got != "a 3 b 3 {y}" {
 		t.Errorf("got %q", got)
@@ -84,6 +88,7 @@ func TestSubstitutionHandlesNamesMissingArgumentsAndStrayBraces(t *testing.T) {
 
 // Rust: i18n/mod.rs::plural_lookup_uses_the_active_language
 // The thread-local with_language override is replaced by an explicit Localizer.
+// Parity: CORE-135.
 func TestPluralLookupUsesTheActiveLanguage(t *testing.T) {
 	en := NewLocalizer(nil)
 	if got := en.Tn(QuitConfirmation, 0); got != "Quit Dringg Phone? 0 calls will be ended." {
@@ -135,6 +140,7 @@ func TestPresentationTextsFollowTheActiveLanguage(t *testing.T) {
 }
 
 // Rust: i18n/mod.rs::english_is_first_and_the_default
+// Parity: CORE-127.
 func TestEnglishIsFirstAndTheDefault(t *testing.T) {
 	if Languages()[0].Code != "en" || English().Code != "en" || (Localizer{}).Language().Code != "en" {
 		t.Error("English must be first and the default")
@@ -142,6 +148,7 @@ func TestEnglishIsFirstAndTheDefault(t *testing.T) {
 }
 
 // Rust: i18n/mod.rs::named_arguments
+// Parity: CORE-138.
 func TestNamedArguments(t *testing.T) {
 	if got := NewLocalizer(nil).Tr(AnswerCallFrom, A("name", "Alice")); got != "Answer call from Alice" {
 		t.Errorf("got %q", got)
@@ -159,6 +166,7 @@ func forms(e Entry) []string {
 }
 
 // Rust: i18n/mod.rs::every_language_has_the_same_placeholders_and_plural_shape_as_english
+// Parity: CORE-137.
 func TestEveryLanguageHasTheSamePlaceholdersAndPluralShapeAsEnglish(t *testing.T) {
 	for _, lang := range Languages()[1:] {
 		for _, m := range AllMessages() {
@@ -198,6 +206,7 @@ func without(v []string, drop string) []string {
 }
 
 // Rust: i18n/mod.rs::french_typography
+// Parity: CORE-137, CORE-646.
 func TestFrenchTypography(t *testing.T) {
 	for _, m := range AllMessages() {
 		for _, s := range forms(fr().Lookup(m)) {
@@ -214,6 +223,7 @@ func TestFrenchTypography(t *testing.T) {
 }
 
 // new (no Rust test): the Go tables are complete, names are unique, EN and FR have the same shape and placeholders.
+// Parity: CORE-127, CORE-644.
 func TestTablesAreCompleteAndConsistent(t *testing.T) {
 	const rustMessageCount = 450 // Msg::ALL.len() in messages.rs
 	if MsgCount != rustMessageCount || len(AllMessages()) != rustMessageCount {
@@ -259,6 +269,7 @@ func TestTablesAreCompleteAndConsistent(t *testing.T) {
 }
 
 // new (no Rust test): plural handling and French "0 is singular" through the public API.
+// Parity: CORE-133, CORE-134, CORE-138, CORE-139.
 func TestPluralFormsAndPlaceholderEdgeCases(t *testing.T) {
 	cases := []struct {
 		lang *Language
@@ -294,6 +305,7 @@ func TestPluralFormsAndPlaceholderEdgeCases(t *testing.T) {
 }
 
 // new (no Rust test): language tags.
+// Parity: CORE-128.
 func TestLanguageForTags(t *testing.T) {
 	for tag, want := range map[string]string{"fr": "fr", " FR-ca ": "fr", "fr.UTF-8": "fr", "EN_us": "en", "": "", "f": "", "ﬁ": ""} {
 		l := LanguageFor(tag)

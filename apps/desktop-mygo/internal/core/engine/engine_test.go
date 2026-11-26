@@ -14,6 +14,7 @@ import (
 func u(n uint64) domain.UUID { return domain.UUIDFromUint64(n) }
 
 // Rust: engine/gateway.rs::reserved_hosted_route_never_registers_directly_without_secret
+// Parity: CORE-079.
 func TestReservedHostedRouteNeverRegistersDirectlyWithoutSecret(t *testing.T) {
 	fake := NewFakeEngine()
 	engine := NewGatewayEngine(fake, map[domain.UUID]domain.Option[GatewayRoute]{u(1): domain.None[GatewayRoute]()})
@@ -32,6 +33,7 @@ func TestReservedHostedRouteNeverRegistersDirectlyWithoutSecret(t *testing.T) {
 }
 
 // Rust: engine/gateway.rs::hosted_route_keeps_provider_configuration_and_blocks_provider_presence
+// Parity: CORE-081, CORE-082.
 func TestHostedRouteKeepsProviderConfigurationAndBlocksProviderPresence(t *testing.T) {
 	fake := NewFakeEngine()
 	route := GatewayRoute{Username: "device", Domain: "phone.dringg.com:5061", Proof: domain.None[string](), Password: domain.NewSecret("gateway-secret")}
@@ -162,6 +164,7 @@ func TestGatewayFailedProofFallsBackToDirectRegistration(t *testing.T) {
 }
 
 // new (no Rust test): CORE-077/CORE-078 NoEngine and the trait defaults.
+// Parity: CORE-076.
 func TestNoEngineAndTraitDefaults(t *testing.T) {
 	var e EngineClient = NoEngine{}
 	check := func(name string, err error) {

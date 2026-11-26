@@ -9,6 +9,7 @@ import (
 )
 
 // Rust: dial.rs::destination_only_trims
+// CORE-252 CORE-529
 func TestDestinationOnlyTrims(t *testing.T) {
 	eq(t, Destination("  600 \n"), "600")
 	eq(t, Destination("sip:a b@x"), "sip:a b@x", "inner content untouched: the core validates")
@@ -16,6 +17,7 @@ func TestDestinationOnlyTrims(t *testing.T) {
 }
 
 // Rust: dial.rs::paste_sanitising
+// CORE-253
 func TestPasteSanitising(t *testing.T) {
 	eq(t, SanitisePaste(" (555) 123-4567\n"), "5551234567")
 	eq(t, SanitisePaste("+49 30 1234.5678"), "+493012345678")
@@ -27,6 +29,7 @@ func TestPasteSanitising(t *testing.T) {
 }
 
 // Rust: dial.rs::only_multi_character_changes_are_sanitised
+// CORE-254
 func TestOnlyMultiCharacterChangesAreSanitised(t *testing.T) {
 	eq(t, SanitiseChange("55", "555"), "555")
 	eq(t, SanitiseChange("", "(555) 1"), "5551")
@@ -34,6 +37,7 @@ func TestOnlyMultiCharacterChangesAreSanitised(t *testing.T) {
 }
 
 // Rust: dial.rs::keys_and_labels
+// CORE-250 CORE-251
 func TestKeysAndLabels(t *testing.T) {
 	var digits strings.Builder
 	for _, k := range Keys {
@@ -49,6 +53,7 @@ func TestKeysAndLabels(t *testing.T) {
 }
 
 // Rust: dial.rs::dtmf_target_only_for_connected_unheld_call
+// CORE-255 CORE-436
 func TestDtmfTargetOnlyForConnectedUnheldCall(t *testing.T) {
 	a := func(st domain.CallState, m domain.MediaState) domain.CallInfo {
 		return with(call(st), func(c *domain.CallInfo) { c.Media = m })

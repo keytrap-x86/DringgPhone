@@ -31,6 +31,7 @@ func pw(a LoadedAccount) (string, bool) {
 }
 
 // Rust: storage/mod.rs::secret_store_is_the_truth_for_passwords
+// Parity: CORE-620, CORE-624, CORE-625, CORE-626.
 func TestSecretStoreIsTheTruthForPasswords(t *testing.T) {
 	eng := engine.NewFakeEngine()
 	eng.SeedSaved([]domain.SavedAccount{row(1, "a"), row(2, "b"), row(3, "c")})
@@ -63,6 +64,7 @@ func TestSecretStoreIsTheTruthForPasswords(t *testing.T) {
 }
 
 // Rust: storage/mod.rs::unreadable_secret_store_surfaces_error_and_requires_password
+// Parity: CORE-627.
 func TestUnreadableSecretStoreSurfacesErrorAndRequiresPassword(t *testing.T) {
 	eng := engine.NewFakeEngine()
 	eng.SeedSaved([]domain.SavedAccount{row(1, "a")})
@@ -81,6 +83,7 @@ func TestUnreadableSecretStoreSurfacesErrorAndRequiresPassword(t *testing.T) {
 }
 
 // Rust: storage/mod.rs::unreadable_database_list_is_reported_not_silent
+// Parity: CORE-621, CORE-630.
 func TestUnreadableDatabaseListIsReportedNotSilent(t *testing.T) {
 	eng := engine.NewFakeEngine()
 	eng.FailOp("savedAccounts", domain.Some(domain.EngineErrorFromStatus(8, "disk I/O error")))
@@ -97,6 +100,7 @@ func TestUnreadableDatabaseListIsReportedNotSilent(t *testing.T) {
 }
 
 // Rust: storage/mod.rs::without_database_the_list_is_session_only
+// Parity: CORE-620, CORE-630.
 func TestWithoutDatabaseTheListIsSessionOnly(t *testing.T) {
 	eng := engine.NewFakeEngine()
 	eng.SetPersistence(domain.PersistenceDisabled())
@@ -121,6 +125,7 @@ func TestWithoutDatabaseTheListIsSessionOnly(t *testing.T) {
 }
 
 // Rust: storage/mod.rs::rows_without_uuid_are_skipped_and_debug_hides_the_password
+// Parity: CORE-622, CORE-628.
 func TestRowsWithoutUuidAreSkippedAndDebugHidesThePassword(t *testing.T) {
 	eng := engine.NewFakeEngine()
 	eng.SeedSaved([]domain.SavedAccount{domain.NewSavedAccount("nouuid", "pbx"), row(1, "a")})
@@ -146,6 +151,7 @@ func TestRowsWithoutUuidAreSkippedAndDebugHidesThePassword(t *testing.T) {
 }
 
 // Rust: storage/mod.rs::password_hints_round_trip_per_identity
+// Parity: CORE-623.
 func TestPasswordHintsRoundTripPerIdentity(t *testing.T) {
 	prefs := platform.NewInMemoryPreferences()
 	prod := platform.ProductionIdentity()
@@ -177,6 +183,7 @@ func TestBridgeRoundTripsAndKeysByIdentity(t *testing.T) {
 }
 
 // new (no Rust test)
+// Parity: CORE-623.
 func TestHintKeyFormatAndStrictness(t *testing.T) {
 	prefs := platform.NewInMemoryPreferences()
 	id := platform.ProductionIdentity()
@@ -218,6 +225,7 @@ func TestPasswordsNeverReachPreferencesOrTheDatabaseRows(t *testing.T) {
 }
 
 // new (no Rust test)
+// Parity: CORE-620, CORE-622.
 func TestRowOrderFollowsTheEngineAndUnknownPersistenceIsSessionOnly(t *testing.T) {
 	eng := engine.NewFakeEngine()
 	eng.SeedSaved([]domain.SavedAccount{row(3, "c"), row(1, "a"), row(2, "b")})
@@ -237,6 +245,7 @@ func TestRowOrderFollowsTheEngineAndUnknownPersistenceIsSessionOnly(t *testing.T
 }
 
 // new (no Rust test)
+// Parity: CORE-621.
 func TestLoadFailureKeepsCoreModeAndNonEngineErrorsAreWrapped(t *testing.T) {
 	eng := engine.NewFakeEngine()
 	eng.FailOp("savedAccounts", domain.Some(domain.EngineErrorFromStatus(8, "disk I/O error")))
@@ -322,6 +331,7 @@ func TestForeignSecretStoreErrorShowsTheGenericText(t *testing.T) {
 }
 
 // new: the zero AccountStorageMode is SessionOnly: an unset mode never writes to the database.
+// Parity: CORE-628, CORE-629.
 func TestZeroStorageModeIsSessionOnly(t *testing.T) {
 	var m AccountStorageMode
 	if m != StorageSessionOnly || m.String() != "SessionOnly" || StorageCore == m {

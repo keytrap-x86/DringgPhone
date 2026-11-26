@@ -8,6 +8,7 @@ import (
 )
 
 // Rust: text.rs::sanitisation_table
+// CORE-378, CORE-379, CORE-382, CORE-383, CORE-385
 func TestSanitisationTable(t *testing.T) {
 	rows := []struct{ name, input, expected string }{
 		{"plain", "Alice", "Alice"},
@@ -32,6 +33,7 @@ func TestSanitisationTable(t *testing.T) {
 }
 
 // Rust: text.rs::noncharacters_and_nbsp_and_nel
+// CORE-379, CORE-380
 func TestNoncharactersAndNbspAndNel(t *testing.T) {
 	eq(t, SanitizeDefault("A\uFFFFB\uFDD0C"), "ABC")
 	eq(t, SanitizeDefault("A\u00A0\u3000B"), "A B", "space separators collapse to one space")
@@ -39,6 +41,7 @@ func TestNoncharactersAndNbspAndNel(t *testing.T) {
 }
 
 // Rust: text.rs::combining_mark_flood_is_limited
+// CORE-381
 func TestCombiningMarkFloodIsLimited(t *testing.T) {
 	zalgo := "a" + strings.Repeat("\u0301", 100) + "b"
 	out := SanitizeDefault(zalgo)
@@ -47,6 +50,7 @@ func TestCombiningMarkFloodIsLimited(t *testing.T) {
 }
 
 // Rust: text.rs::pathologically_long_input_is_bounded
+// CORE-384
 func TestPathologicallyLongInputIsBounded(t *testing.T) {
 	huge := strings.Repeat("x", 5_000_000)
 	isTrue(t, utf8.RuneCountInString(SanitizeDefault(huge)) <= MaxCharacters+1)
@@ -54,6 +58,7 @@ func TestPathologicallyLongInputIsBounded(t *testing.T) {
 }
 
 // Rust: text.rs::caller_name_from_uris
+// CORE-388, CORE-389
 func TestCallerNameFromUris(t *testing.T) {
 	eq(t, CallerNameFromURI(en, "\"Alice\" <sip:alice@example.com>"), "Alice")
 	eq(t, CallerNameFromURI(en, "sip:600@pbx;tag=1"), "600@pbx")
@@ -64,6 +69,7 @@ func TestCallerNameFromUris(t *testing.T) {
 }
 
 // Rust: text.rs::duration_format
+// CORE-394
 func TestDurationFormat(t *testing.T) {
 	cases := []struct {
 		in   float64
@@ -89,6 +95,7 @@ func TestAccentedNamesAreIntact(t *testing.T) {
 }
 
 // Rust: text.rs::remote_party_names
+// CORE-392
 func TestRemotePartyNames(t *testing.T) {
 	eq(t, RemotePartyName(en, "sip:600@pbx"), "600@pbx")
 	eq(t, RemotePartyName(en, "\"Alice\" <sip:1001@pbx>"), "Alice")
@@ -100,6 +107,7 @@ func TestRemotePartyNames(t *testing.T) {
 }
 
 // Rust: text.rs::remote_addresses_are_clean_display_text
+// CORE-391
 func TestRemoteAddressesAreCleanDisplayText(t *testing.T) {
 	eq(t, RemotePartyAddress("\"BALL Eug\u00E8ne\" <sip:2024-visionic@217.169.242.153>;tag=123"), "2024-visionic@217.169.242.153")
 	eq(t, RemotePartyAddress("\"Desk <West>\" <sips:desk@example.com;transport=tls?subject=hello>"), "desk@example.com")
@@ -113,6 +121,7 @@ func TestRemoteAddressesAreCleanDisplayText(t *testing.T) {
 }
 
 // Rust: text.rs::damaged_display_names_fall_back_to_the_address_without_guessing
+// CORE-393, CORE-392
 func TestDamagedDisplayNamesFallBackToTheAddressWithoutGuessing(t *testing.T) {
 	eq(t, RemotePartyName(en, "\"BALL Eug\u00E8ne\" <sip:2024-visionic@pbx>"), "BALL Eug\u00E8ne")
 	eq(t, RemotePartyName(en, "\"BALL Eug\uFFFDne\" <sip:2024-visionic@pbx>"), "2024-visionic@pbx")

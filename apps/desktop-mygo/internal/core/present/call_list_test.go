@@ -46,6 +46,7 @@ func rowIDs(rs []CallRowPresentation) []domain.CallID {
 }
 
 // Rust: call_list.rs::focus_table
+// CORE-236 CORE-243
 func TestFocusTable(t *testing.T) {
 	d, a := domain.CallDialing, domain.CallActive
 	type row struct {
@@ -114,6 +115,7 @@ func TestFocusTable(t *testing.T) {
 }
 
 // Rust: call_list.rs::focused_call_ended_then_held_calls_list_switch_prominent
+// CORE-222 CORE-240
 func TestFocusedCallEndedThenHeldCallsListSwitchProminent(t *testing.T) {
 	s := foldEvents(csOut(cA, domain.CallActive), media(cA, domain.MediaActive), csOut(cB, domain.CallActive), media(cB, domain.MediaActive), media(cA, domain.MediaLocalHold), csOut(cB, domain.CallEnded))
 	isTrue(t, s.AudioFocus.IsNone())
@@ -128,6 +130,7 @@ func TestFocusedCallEndedThenHeldCallsListSwitchProminent(t *testing.T) {
 }
 
 // Rust: call_list.rs::row_action_mapping
+// CORE-225 CORE-226 CORE-227 CORE-228 CORE-229 CORE-230 CORE-231 CORE-234
 func TestRowActionMapping(t *testing.T) {
 	info := func(st domain.CallState, m domain.MediaState) domain.CallInfo {
 		c := foldEvents(csOut(cA, st), media(cA, m)).Calls[cA]
@@ -170,6 +173,7 @@ func TestRowActionMapping(t *testing.T) {
 }
 
 // Rust: call_list.rs::incoming_row_is_answer_decline_and_answer_prominent
+// CORE-222 CORE-223 CORE-240
 func TestIncomingRowIsAnswerDeclineAndAnswerProminent(t *testing.T) {
 	s := foldEvents(csOut(cA, domain.CallActive), media(cA, domain.MediaActive), csIn(cB, domain.CallIncoming))
 	r := Rows(en, s)
@@ -184,6 +188,7 @@ func TestIncomingRowIsAnswerDeclineAndAnswerProminent(t *testing.T) {
 }
 
 // Rust: call_list.rs::banner_call_has_no_duplicate_row_but_other_calls_remain
+// CORE-224
 func TestBannerCallHasNoDuplicateRowButOtherCallsRemain(t *testing.T) {
 	onlyIncoming := foldEvents(csIn(cB, domain.CallIncoming))
 	isTrue(t, len(RowsBelowIncomingBanner(en, onlyIncoming)) == 0)
@@ -213,6 +218,7 @@ func TestBannerCallHasNoDuplicateRowButOtherCallsRemain(t *testing.T) {
 }
 
 // Rust: call_list.rs::unfocused_active_badge_is_truthful
+// CORE-235
 func TestUnfocusedActiveBadgeIsTruthful(t *testing.T) {
 	s := foldEvents(csOut(cA, domain.CallActive), media(cA, domain.MediaActive), csOut(cB, domain.CallActive), media(cB, domain.MediaActive))
 	ra := rowOf(Rows(en, s), cA)
@@ -233,6 +239,7 @@ func indexOf(s, sub string) int {
 }
 
 // Rust: call_list.rs::dtmf_target_is_focused_call_only
+// CORE-255
 func TestDtmfTargetIsFocusedCallOnly(t *testing.T) {
 	s := foldEvents(csOut(cA, domain.CallActive), media(cA, domain.MediaActive), csOut(cB, domain.CallActive), media(cB, domain.MediaActive))
 	eq(t, DTMFTarget(s.AudioFocusCall()), domain.Some(cB))
@@ -243,6 +250,7 @@ func TestDtmfTargetIsFocusedCallOnly(t *testing.T) {
 }
 
 // Rust: call_list.rs::four_call_limit_in_state
+// CORE-221 CORE-244
 func TestFourCallLimitInState(t *testing.T) {
 	s := state.NewAppState()
 	for i := 1; i <= 4; i++ {
@@ -256,6 +264,7 @@ func TestFourCallLimitInState(t *testing.T) {
 }
 
 // Rust: call_list.rs::hint_texts_and_row_flags_for_unknown_values
+// CORE-238 CORE-239 CORE-245
 func TestHintTextsAndRowFlagsForUnknownValues(t *testing.T) {
 	one := foldEvents(csOut(cA, domain.CallActive), media(cA, domain.MediaLocalHold))
 	eq(t, optStr(NothingOnSpeakerHint(en, one)), "Some(This call is not on the speaker. Switch to it to talk.)")
@@ -267,6 +276,7 @@ func TestHintTextsAndRowFlagsForUnknownValues(t *testing.T) {
 }
 
 // Rust: call_list.rs::remote_name_of_a_row_is_sanitised
+// CORE-223
 func TestRemoteNameOfARowIsSanitised(t *testing.T) {
 	s := foldEvents(domain.CallStateEvent{Call: cA, Account: 1, State: domain.CallActive, Direction: domain.DirectionOutgoing, RemoteURI: "\"Bo\u202Eb\u0007\" <sip:2@pbx>"})
 	eq(t, Rows(en, s)[0].RemoteName, "Bob")

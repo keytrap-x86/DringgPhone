@@ -42,6 +42,7 @@ func TestCallStateTable(t *testing.T) {
 }
 
 // Rust: state_view.rs::remote_reasons_are_sanitised
+// CORE-363, CORE-372
 func TestRemoteReasonsAreSanitised(t *testing.T) {
 	i := inp(domain.CallEnded)
 	i.SipStatus, i.Reason = 500, "Bad\u202E\u0007\nthing"
@@ -74,6 +75,7 @@ func TestRemainingStatesAndUnknownValues(t *testing.T) {
 }
 
 // Rust: state_view.rs::media_guard_end_is_connection_lost
+// CORE-368, CORE-374
 func TestMediaGuardEndIsConnectionLost(t *testing.T) {
 	lost := inp(domain.CallEnded)
 	lost.SipStatus, lost.Reason, lost.WasConnected = 408, "no media after network change", true

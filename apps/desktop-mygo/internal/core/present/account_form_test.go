@@ -27,6 +27,7 @@ func validForm(tls bool) AccountForm {
 func problemText(f AccountForm, field AccountField) string { return f.Problem(en, field).UnwrapOr("") }
 
 // Rust: account_form.rs::required_fields
+// CORE-148 CORE-155 CORE-158
 func TestFormRequiredFields(t *testing.T) {
 	f := NewAccountForm(false, noReason())
 	isTrue(t, !f.CanSave())
@@ -38,6 +39,7 @@ func TestFormRequiredFields(t *testing.T) {
 }
 
 // Rust: account_form.rs::tls_unavailable_is_not_selectable_and_blocks_save
+// CORE-145
 func TestFormTLSUnavailableIsNotSelectableAndBlocksSave(t *testing.T) {
 	f := validForm(false)
 	isTrue(t, !f.IsTransportSelectable(domain.StoredTLS))
@@ -56,6 +58,7 @@ func TestFormTLSUnavailableIsNotSelectableAndBlocksSave(t *testing.T) {
 }
 
 // Rust: account_form.rs::tls_account_saves_without_insecure_opt_in_even_with_srtp
+// CORE-160 CORE-162
 func TestFormTLSAccountSavesWithoutInsecureOptInEvenWithSRTP(t *testing.T) {
 	f := validForm(true)
 	f.Transport = domain.StoredTLS
@@ -71,6 +74,7 @@ func TestFormTLSAccountSavesWithoutInsecureOptInEvenWithSRTP(t *testing.T) {
 }
 
 // Rust: account_form.rs::signalling_security_is_about_signalling_only
+// CORE-165 CORE-166
 func TestSignallingSecurityIsAboutSignallingOnly(t *testing.T) {
 	tls := MakeSignallingSecurity(en, domain.StoredTLS)
 	isTrue(t, tls.IsEncrypted)
@@ -87,6 +91,7 @@ func TestSignallingSecurityIsAboutSignallingOnly(t *testing.T) {
 }
 
 // Rust: account_form.rs::srtp_without_tls_needs_explicit_opt_in
+// CORE-146 CORE-157 CORE-160
 func TestFormSRTPWithoutTLSNeedsExplicitOptIn(t *testing.T) {
 	f := validForm(false)
 	isTrue(t, !f.SRTPNeedsInsecureOptIn(), "SRTP off: no opt-in")
@@ -108,6 +113,7 @@ func TestFormSRTPWithoutTLSNeedsExplicitOptIn(t *testing.T) {
 }
 
 // Rust: account_form.rs::expiry_parsing
+// CORE-147 CORE-157
 func TestFormExpiryParsing(t *testing.T) {
 	f := validForm(false)
 	eq(t, f.Settings(formID).RegistrationExpirySeconds, 0)
@@ -122,6 +128,7 @@ func TestFormExpiryParsing(t *testing.T) {
 }
 
 // Rust: account_form.rs::edit_does_not_prefill_password_and_keeps_identity
+// CORE-161
 func TestFormEditDoesNotPrefillPasswordAndKeepsIdentity(t *testing.T) {
 	a := domain.NewStoredAccount(domain.UUIDFromUint64(5), "u", "d")
 	a.DisplayName = domain.Some("W")
@@ -141,6 +148,7 @@ func TestFormEditDoesNotPrefillPasswordAndKeepsIdentity(t *testing.T) {
 }
 
 // Rust: account_form.rs::optional_fields_become_none_when_blank
+// CORE-158
 func TestFormOptionalFieldsBecomeNoneWhenBlank(t *testing.T) {
 	f := validForm(false)
 	f.DisplayName = "  "
@@ -153,6 +161,7 @@ func TestFormOptionalFieldsBecomeNoneWhenBlank(t *testing.T) {
 }
 
 // Rust: account_form.rs::stored_tls_account_is_flagged_when_tls_unavailable
+// CORE-163
 func TestFormStoredTLSAccountIsFlaggedWhenTLSUnavailable(t *testing.T) {
 	a := domain.NewStoredAccount(domain.UUIDFromUint64(1), "u", "d")
 	a.Transport = domain.StoredTLS
@@ -161,6 +170,7 @@ func TestFormStoredTLSAccountIsFlaggedWhenTLSUnavailable(t *testing.T) {
 }
 
 // Rust: account_form.rs::field_limits_are_enforced_in_bytes
+// CORE-148 CORE-152
 func TestFormFieldLimitsAreEnforcedInBytes(t *testing.T) {
 	f := validForm(false)
 	f.Username = strings.Repeat("a", 127)
@@ -180,6 +190,7 @@ func TestFormFieldLimitsAreEnforcedInBytes(t *testing.T) {
 }
 
 // Rust: account_form.rs::debug_output_never_contains_the_password
+// CORE-143
 func TestFormDebugOutputNeverContainsThePassword(t *testing.T) {
 	f := validForm(false)
 	f.Password = domain.NewSecret("hunter2")
@@ -276,6 +287,7 @@ func TestFormSaveBlockedReasonAndProblemOrder(t *testing.T) {
 }
 
 // new (no Rust test): CORE-147 Rust u32 parsing accepts one leading '+' and leading zeros; whitespace is trimmed.
+// CORE-159
 func TestFormExpiryAcceptsPlusSign(t *testing.T) {
 	f := validForm(false)
 	for in, want := range map[string]uint32{"+300": 300, "007": 7, " 12 ": 12, "+0": 0, "0": 0} {

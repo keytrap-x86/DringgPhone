@@ -52,6 +52,7 @@ func mustEqual(t *testing.T, got, want *AppState, msg string, args ...any) {
 // ---- registration (From ReducerTests) ----
 
 // Rust: reducer.rs::registration_creates_account_from_event_before_add_returns
+// Parity: CORE-006.
 func TestRegistrationCreatesAccountFromEventBeforeAddReturns(t *testing.T) {
 	s := Reduce(NewAppState(), reg(domain.RegistrationInProgress, 0, ""), t0)
 	if s.Accounts[acc].Registration != domain.RegistrationInProgress {
@@ -70,6 +71,7 @@ func TestRegistrationCreatesAccountFromEventBeforeAddReturns(t *testing.T) {
 }
 
 // Rust: reducer.rs::registration_transitions_and_duplicates
+// Parity: CORE-003, CORE-004.
 func TestRegistrationTransitionsAndDuplicates(t *testing.T) {
 	r := reg(domain.RegistrationRegistered, 200, "OK")
 	once := fold(timed{r, 0})
@@ -83,6 +85,7 @@ func TestRegistrationTransitionsAndDuplicates(t *testing.T) {
 }
 
 // Rust: reducer.rs::unknown_registration_state_is_stored
+// Parity: CORE-005.
 func TestUnknownRegistrationStateIsStored(t *testing.T) {
 	s := Reduce(NewAppState(), reg(domain.RegistrationStateFromRaw(42), 0, ""), t0)
 	if s.Accounts[acc].Registration != domain.RegistrationStateFromRaw(42) {
@@ -91,6 +94,7 @@ func TestUnknownRegistrationStateIsStored(t *testing.T) {
 }
 
 // Rust: reducer.rs::late_registration_event_for_removed_account_ignored
+// Parity: CORE-003.
 func TestLateRegistrationEventForRemovedAccountIgnored(t *testing.T) {
 	s := fold(timed{reg(domain.RegistrationRegistered, 200, ""), 0})
 	s.AccountRemoved(acc)
@@ -111,6 +115,7 @@ func TestLateRegistrationEventForRemovedAccountIgnored(t *testing.T) {
 // ---- calls ----
 
 // Rust: reducer.rs::outgoing_lifecycle_and_start_time
+// Parity: CORE-010, CORE-018.
 func TestOutgoingLifecycleAndStartTime(t *testing.T) {
 	s := fold(
 		timed{cs(domain.CallDialing), 0}, timed{cs(domain.CallRinging), 1}, timed{cs(domain.CallConnecting), 2}, timed{cs(domain.CallActive), 3},
@@ -133,6 +138,7 @@ func TestOutgoingLifecycleAndStartTime(t *testing.T) {
 }
 
 // Rust: reducer.rs::media_event_before_call_state_creates_entry
+// Parity: CORE-008, CORE-020.
 func TestMediaEventBeforeCallStateCreatesEntry(t *testing.T) {
 	s := Reduce(NewAppState(), domain.CallMediaEvent{Call: call, State: domain.MediaActive, SrtpActive: true, Codec: "PCMU"}, t0)
 	if s.Calls[call].Codec != "PCMU" || s.Calls[call].State != domain.CallIdle || s.Calls[call].Direction != domain.CallDirectionFromRaw(-1) {
@@ -152,6 +158,7 @@ func TestMediaEventBeforeCallStateCreatesEntry(t *testing.T) {
 }
 
 // Rust: reducer.rs::events_after_ended_are_ignored
+// Parity: CORE-007, CORE-011, CORE-018, CORE-025.
 func TestEventsAfterEndedAreIgnored(t *testing.T) {
 	ended := fold(timed{cs(domain.CallActive), 0}, timed{csFull(call, domain.CallEnded, domain.DirectionOutgoing, "sip:600@x", 200, ""), 5})
 	if ended.Calls[call].EndTime != domain.Some(at(5)) {
@@ -185,6 +192,7 @@ func TestDuplicateEventsAreIdempotent(t *testing.T) {
 }
 
 // Rust: reducer.rs::unknown_enums_and_event_types
+// Parity: CORE-002, CORE-009, CORE-017, CORE-021, CORE-035.
 func TestUnknownEnumsAndEventTypes(t *testing.T) {
 	s := Reduce(NewAppState(), csFull(call, domain.CallStateFromRaw(99), domain.CallDirectionFromRaw(5), "sip:600@x", 0, ""), t0)
 	if s.Calls[call].State != domain.CallStateFromRaw(99) {
@@ -206,6 +214,7 @@ func TestUnknownEnumsAndEventTypes(t *testing.T) {
 }
 
 // Rust: reducer.rs::dtmf_for_unknown_call_does_not_create_entry
+// Parity: CORE-036.
 func TestDtmfForUnknownCallDoesNotCreateEntry(t *testing.T) {
 	if len(Reduce(NewAppState(), domain.DtmfEvent{Call: call, Digit: '1'}, t0).Calls) != 0 {
 		t.Error("created an entry")
@@ -213,6 +222,7 @@ func TestDtmfForUnknownCallDoesNotCreateEntry(t *testing.T) {
 }
 
 // Rust: reducer.rs::call_that_ends_without_being_seen_is_recorded_as_ended
+// Parity: CORE-009, CORE-037.
 func TestCallThatEndsWithoutBeingSeenIsRecordedAsEnded(t *testing.T) {
 	s := Reduce(NewAppState(), csFull(call, domain.CallEnded, domain.DirectionOutgoing, "sip:600@x", 486, "Busy Here"), t0)
 	c := s.Calls[call]
@@ -222,6 +232,7 @@ func TestCallThatEndsWithoutBeingSeenIsRecordedAsEnded(t *testing.T) {
 }
 
 // Rust: reducer.rs::media_local_hold_mirrors_into_hold_flag
+// Parity: CORE-019.
 func TestMediaLocalHoldMirrorsIntoHoldFlag(t *testing.T) {
 	s := fold(timed{cs(domain.CallActive), 0}, timed{media(domain.MediaLocalHold), 1})
 	if !s.Calls[call].IsLocallyHeld() {
@@ -236,6 +247,7 @@ func TestMediaLocalHoldMirrorsIntoHoldFlag(t *testing.T) {
 // ---- focused call ----
 
 // Rust: reducer.rs::focused_call_priority
+// Parity: CORE-038, CORE-040, CORE-540.
 func TestFocusedCallPriority(t *testing.T) {
 	a, b, c := domain.CallID(1), domain.CallID(2), domain.CallID(3)
 	ev := func(id domain.CallID, st domain.CallState, dir domain.CallDirection) domain.Event {
@@ -281,6 +293,7 @@ func TestFocusedCallPriority(t *testing.T) {
 }
 
 // Rust: reducer.rs::call_list_is_in_creation_order
+// Parity: CORE-008, CORE-039.
 func TestCallListIsInCreationOrder(t *testing.T) {
 	ids := []domain.CallID{5, 3, 9}
 	s := NewAppState()
@@ -297,6 +310,7 @@ func TestCallListIsInCreationOrder(t *testing.T) {
 }
 
 // Rust: reducer.rs::audio_devices_changed_bumps_revision_only
+// Parity: CORE-022.
 func TestAudioDevicesChangedBumpsRevisionOnly(t *testing.T) {
 	s := fold(timed{cs(domain.CallActive), 0}, timed{media(domain.MediaActive), 0})
 	n := Reduce(s, domain.AudioDevicesChangedEvent{}, t0)
@@ -306,6 +320,7 @@ func TestAudioDevicesChangedBumpsRevisionOnly(t *testing.T) {
 }
 
 // Rust: reducer.rs::history_changed_bumps_revision_only
+// Parity: CORE-023.
 func TestHistoryChangedBumpsRevisionOnly(t *testing.T) {
 	s0 := fold(timed{cs(domain.CallActive), 0}, timed{reg(domain.RegistrationRegistered, 200, ""), 0})
 	if len(s0.Calls) == 0 || len(s0.Accounts) == 0 {
@@ -341,6 +356,7 @@ func foldm(events []domain.Event, from *AppState) *AppState {
 const in = domain.DirectionIncoming
 
 // Rust: reducer.rs::ringing_then_ended_is_missed
+// Parity: CORE-013.
 func TestRingingThenEndedIsMissed(t *testing.T) {
 	s := foldm([]domain.Event{mc(1, domain.CallIncoming, in), mc(1, domain.CallEnded, in)}, NewAppState())
 	if len(s.MissedCalls) != 1 || s.MissedCalls[0].ID != 1 {
@@ -352,6 +368,7 @@ func TestRingingThenEndedIsMissed(t *testing.T) {
 }
 
 // Rust: reducer.rs::answered_or_outgoing_or_handled_or_unseen_is_not_missed
+// Parity: CORE-015.
 func TestAnsweredOrOutgoingOrHandledOrUnseenIsNotMissed(t *testing.T) {
 	none := func(evs []domain.Event, from *AppState) bool { return len(foldm(evs, from).MissedCalls) == 0 }
 	if !none([]domain.Event{mc(1, domain.CallIncoming, in), mc(1, domain.CallConnecting, in), mc(1, domain.CallActive, in), mc(1, domain.CallEnded, in)}, NewAppState()) {
@@ -375,6 +392,7 @@ func TestAnsweredOrOutgoingOrHandledOrUnseenIsNotMissed(t *testing.T) {
 }
 
 // Rust: reducer.rs::duplicate_ended_events_count_once_and_cap_keeps_newest
+// Parity: CORE-014, CORE-016.
 func TestDuplicateEndedEventsCountOnceAndCapKeepsNewest(t *testing.T) {
 	if n := len(foldm([]domain.Event{mc(1, domain.CallIncoming, in), mc(1, domain.CallEnded, in), mc(1, domain.CallEnded, in)}, NewAppState()).MissedCalls); n != 1 {
 		t.Errorf("duplicates counted %d times", n)
@@ -436,6 +454,7 @@ const (
 )
 
 // Rust: reducer.rs::transfer_forward_progression_and_status_follows_the_latest_event
+// Parity: CORE-026, CORE-027.
 func TestTransferForwardProgressionAndStatusFollowsTheLatestEvent(t *testing.T) {
 	base := []domain.Event{cs(domain.CallActive)}
 	with := func(extra ...domain.Event) []domain.Event { return cat(base, extra...) }
@@ -463,6 +482,7 @@ func TestTransferForwardProgressionAndStatusFollowsTheLatestEvent(t *testing.T) 
 }
 
 // Rust: reducer.rs::transfer_accepted_may_be_skipped_and_states_never_move_backwards
+// Parity: CORE-026, CORE-027.
 func TestTransferAcceptedMayBeSkippedAndStatesNeverMoveBackwards(t *testing.T) {
 	a := cs(domain.CallActive)
 	check := func(want domain.TransferPhase, msg string, events ...domain.Event) {
@@ -484,6 +504,7 @@ func TestTransferAcceptedMayBeSkippedAndStatesNeverMoveBackwards(t *testing.T) {
 }
 
 // Rust: reducer.rs::transfer_succeeded_is_final
+// Parity: CORE-026, CORE-028.
 func TestTransferSucceededIsFinal(t *testing.T) {
 	base := []domain.Event{cs(domain.CallActive), tr(reqd, 0, ""), tr(succd, 200, "")}
 	for _, later := range []domain.Event{tr(fail, 603, ""), tr(prog, 180, ""), tr(reqd, 0, ""), tr(accd, 0, "")} {
@@ -494,6 +515,7 @@ func TestTransferSucceededIsFinal(t *testing.T) {
 }
 
 // Rust: reducer.rs::transfer_failed_is_final_until_a_new_transfer_starts
+// Parity: CORE-026, CORE-029, CORE-051.
 func TestTransferFailedIsFinalUntilANewTransferStarts(t *testing.T) {
 	failed := []domain.Event{cs(domain.CallActive), tr(reqd, 0, ""), tr(accd, 202, ""), tr(fail, 486, "Busy Here")}
 	f := tfold(failed...).Unwrap()
@@ -531,6 +553,7 @@ func TestTransferFailedIsFinalUntilANewTransferStarts(t *testing.T) {
 // Core: "our call ends before a final status: FAILED with sip_status 0 right before ENDED".
 //
 // Rust: reducer.rs::transfer_failed_right_before_ended_and_nothing_after_ended
+// Parity: CORE-025, CORE-032.
 func TestTransferFailedRightBeforeEndedAndNothingAfterEnded(t *testing.T) {
 	ended := tfold(cs(domain.CallActive), tr(reqd, 0, ""), tr(fail, 0, "call ended"), cs(domain.CallEnded)).Unwrap()
 	tp := ended.Transfer.Unwrap()
@@ -549,6 +572,7 @@ func TestTransferFailedRightBeforeEndedAndNothingAfterEnded(t *testing.T) {
 // The Rust test also renders the call card (presentation::call_card::CallCardPresentation: "Call ended", transfer
 // text without "fail"/"Transferring"). state cannot import presentation (which imports state): those assertions
 // belong to the presentation lot's test of the same name; the state assertions are ported here in full.
+// Parity: CORE-012.
 func TestTransferOutcomeUnknownWhenTheCallEndsAfterAcceptedOrProgress(t *testing.T) {
 	mids := [][]domain.Event{
 		{tr(reqd, 0, ""), tr(accd, 202, "Accepted")},
@@ -601,6 +625,7 @@ func TestSuccessThenEndedGivesTransferredPresentation(t *testing.T) {
 }
 
 // Rust: reducer.rs::ignored_non_transfer_values_and_unknown_call_creates_entry
+// Parity: CORE-024, CORE-031.
 func TestIgnoredNonTransferValuesAndUnknownCallCreatesEntry(t *testing.T) {
 	if tfold(cs(domain.CallActive), tr(domain.TransferNotATransfer, 0, "")).Unwrap().Transfer.IsSome() {
 		t.Error("NotATransfer")
@@ -616,6 +641,7 @@ func TestIgnoredNonTransferValuesAndUnknownCallCreatesEntry(t *testing.T) {
 // ---- audio state (NEW) ----
 
 // Rust: reducer.rs::audio_state_is_folded_and_is_idempotent
+// Parity: CORE-034.
 func TestAudioStateIsFoldedAndIsIdempotent(t *testing.T) {
 	ev := func(s domain.AudioState, r string) domain.Event { return domain.AudioStateEvent{State: s, Reason: r} }
 	base := fold(timed{cs(domain.CallActive), 0})

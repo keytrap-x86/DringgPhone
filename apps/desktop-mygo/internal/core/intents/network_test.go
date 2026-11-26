@@ -38,6 +38,7 @@ func wifiV6() platform.NetworkPathSnapshot {
 }
 
 // Rust: network.rs::classifier_table
+// Pins CORE-594, CORE-599.
 func TestClassifierTable(t *testing.T) {
 	rows := []struct {
 		name     string
@@ -84,6 +85,7 @@ func filterEq(calls []string, s string) []string {
 }
 
 // Rust: network.rs::first_report_never_triggers
+// Pins CORE-597.
 func TestFirstReportNeverTriggers(t *testing.T) {
 	r, c := netMake()
 	c.ReceivePath(r.Store, wifi(), t0)
@@ -98,6 +100,7 @@ func TestFirstReportNeverTriggers(t *testing.T) {
 }
 
 // Rust: network.rs::identical_updates_do_not_trigger
+// Pins CORE-598, CORE-603.
 func TestIdenticalUpdatesDoNotTrigger(t *testing.T) {
 	r, c := netMake()
 	for i := 0; i < 3; i++ {
@@ -109,6 +112,7 @@ func TestIdenticalUpdatesDoNotTrigger(t *testing.T) {
 }
 
 // Rust: network.rs::offline_then_online_sets_state_and_triggers_once
+// Pins CORE-560, CORE-600, CORE-604.
 func TestOfflineThenOnlineSetsStateAndTriggersOnce(t *testing.T) {
 	r, c := netMake()
 	c.ReceivePath(r.Store, wifi(), t0)
@@ -126,6 +130,7 @@ func TestOfflineThenOnlineSetsStateAndTriggersOnce(t *testing.T) {
 }
 
 // Rust: network.rs::burst_is_coalesced_into_one_call
+// Pins CORE-598, CORE-602, CORE-603, CORE-606.
 func TestBurstIsCoalescedIntoOneCall(t *testing.T) {
 	r, c := netMake()
 	c.ReceivePath(r.Store, wifi(), t0)
@@ -144,6 +149,7 @@ func TestBurstIsCoalescedIntoOneCall(t *testing.T) {
 }
 
 // Rust: network.rs::wake_calls_once_is_skipped_offline_and_stop_stops
+// Pins CORE-595, CORE-596, CORE-601, CORE-604.
 func TestWakeCallsOnceIsSkippedOfflineAndStopStops(t *testing.T) {
 	r, c := netMake()
 	c.ReceivePath(r.Store, wifi(), t0)
@@ -166,6 +172,7 @@ func TestWakeCallsOnceIsSkippedOfflineAndStopStops(t *testing.T) {
 }
 
 // Rust: network.rs::network_change_without_engine_is_harmless
+// Pins CORE-560, CORE-605.
 func TestNetworkChangeWithoutEngineIsHarmless(t *testing.T) {
 	r := newUnstartedRig()
 	c := NewNetworkCoordinator(1.0)

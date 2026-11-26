@@ -17,6 +17,7 @@ func audioEv(st domain.AudioState, reason string) domain.Event {
 }
 
 // Rust: audio_notice.rs::opening_failed_open_closed_transitions
+// CORE-198 CORE-201
 func TestAudioNoticeOpeningFailedOpenClosedTransitions(t *testing.T) {
 	s := foldEvents(ringingOutEv(), audioEv(domain.AudioOpening, ""))
 	eq(t, s.Audio, state.AudioOpeningStatus())
@@ -41,6 +42,7 @@ func TestAudioNoticeOpeningFailedOpenClosedTransitions(t *testing.T) {
 }
 
 // Rust: audio_notice.rs::waiting_for_session_shows_connecting_only_while_a_call_is_live
+// CORE-199
 func TestAudioNoticeWaitingForSessionShowsConnectingOnlyWhileACallIsLive(t *testing.T) {
 	s := foldEvents(ringingOutEv(), audioEv(domain.AudioWaitingForSession, ""))
 	eq(t, s.Audio, state.AudioWaitingForSessionStatus())
@@ -54,6 +56,7 @@ func TestAudioNoticeWaitingForSessionShowsConnectingOnlyWhileACallIsLive(t *test
 }
 
 // Rust: audio_notice.rs::no_notice_without_a_live_call_and_calls_are_untouched
+// CORE-197
 func TestAudioNoticeNoNoticeWithoutALiveCallAndCallsAreUntouched(t *testing.T) {
 	s := foldEvents(audioEv(domain.AudioFailed, "x"))
 	isTrue(t, MakeAudioNotice(en, s).IsNone(), "no call: nothing to say")
@@ -66,6 +69,7 @@ func TestAudioNoticeNoNoticeWithoutALiveCallAndCallsAreUntouched(t *testing.T) {
 }
 
 // Rust: audio_notice.rs::unknown_and_none_audio_states_are_ignored_and_reason_is_untrusted
+// CORE-200 CORE-201
 func TestAudioNoticeUnknownAndNoneAudioStatesAreIgnoredAndReasonIsUntrusted(t *testing.T) {
 	s := foldEvents(ringingOutEv(), audioEv(domain.AudioOpening, ""))
 	isTrue(t, state.Reduce(s, audioEv(domain.AudioNotAnAudioState, ""), t0).Equal(s))

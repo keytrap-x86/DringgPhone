@@ -59,6 +59,7 @@ func contains(calls []string, s string) bool { return slices.Contains(calls, s) 
 // ---- From StoreTests ----
 
 // Rust: tests.rs::authoritative_master_suppresses_new_incoming_forks_without_preempting_existing_calls
+// Pins CORE-541, CORE-542, CORE-545, CORE-565.
 func TestAuthoritativeMasterSuppressesNewIncomingForksWithoutPreemptingExistingCalls(t *testing.T) {
 	r := newRig()
 	assertNoErr(t, r.Store.SaveAccount(storedAcc(1, "alice"), domain.SomeSecret("secret")), "save")
@@ -81,6 +82,7 @@ func TestAuthoritativeMasterSuppressesNewIncomingForksWithoutPreemptingExistingC
 }
 
 // Rust: tests.rs::engine_creation_failure_is_visible_state_and_intents_degrade
+// Pins CORE-437, CORE-509, CORE-554, CORE-556.
 func TestEngineCreationFailureIsVisibleStateAndIntentsDegrade(t *testing.T) {
 	r := newUnstartedRig()
 	assertEq(t, r.Store.State().Engine.Kind, state.EngineStarting, "starting")
@@ -98,6 +100,7 @@ func TestEngineCreationFailureIsVisibleStateAndIntentsDegrade(t *testing.T) {
 }
 
 // Rust: tests.rs::intents_map_to_engine_calls
+// Pins CORE-408, CORE-409, CORE-410, CORE-423, CORE-438, CORE-505, CORE-510, CORE-567.
 func TestIntentsMapToEngineCalls(t *testing.T) {
 	r := newRig()
 	assertEq(t, r.Store.State().Engine.Kind, state.EngineRunning, "running")
@@ -126,6 +129,7 @@ func TestIntentsMapToEngineCalls(t *testing.T) {
 }
 
 // Rust: tests.rs::password_not_retained_in_state
+// Pins CORE-408, CORE-550.
 func TestPasswordNotRetainedInState(t *testing.T) {
 	r := newRig()
 	_, err := r.Store.AddAccount(domain.NewAccountConfiguration("u", "d"), domain.SomeSecret("hunter2-secret"))
@@ -137,6 +141,7 @@ func TestPasswordNotRetainedInState(t *testing.T) {
 }
 
 // Rust: tests.rs::hold_and_mute_toggle_track_requested_flags
+// Pins CORE-439, CORE-442, CORE-511, CORE-514.
 func TestHoldAndMuteToggleTrackRequestedFlags(t *testing.T) {
 	r := newRig()
 	call := domain.CallID(10)
@@ -155,6 +160,7 @@ func TestHoldAndMuteToggleTrackRequestedFlags(t *testing.T) {
 }
 
 // Rust: tests.rs::engine_errors_surface_and_flags_stay_unchanged
+// Pins CORE-442, CORE-514, CORE-558, CORE-559, CORE-568.
 func TestEngineErrorsSurfaceAndFlagsStayUnchanged(t *testing.T) {
 	r := newRig()
 	call := domain.CallID(10)
@@ -175,6 +181,7 @@ func TestEngineErrorsSurfaceAndFlagsStayUnchanged(t *testing.T) {
 }
 
 // Rust: tests.rs::events_before_call_returns_create_entry_once
+// Pins CORE-505, CORE-506.
 func TestEventsBeforeCallReturnsCreateEntryOnce(t *testing.T) {
 	r := newRig()
 	r.Engine.SetEventsBeforeMakeCallReturns([]domain.Event{callEv(10, domain.CallDialing, domain.DirectionOutgoing, "sip:600@x", 0)})
@@ -187,6 +194,7 @@ func TestEventsBeforeCallReturnsCreateEntryOnce(t *testing.T) {
 }
 
 // Rust: tests.rs::shutdown_stops_engine_once_and_start_does_not_restart
+// Pins CORE-552.
 func TestShutdownStopsEngineOnceAndStartDoesNotRestart(t *testing.T) {
 	r := newRig()
 	r.Store.Shutdown()
@@ -199,6 +207,7 @@ func TestShutdownStopsEngineOnceAndStartDoesNotRestart(t *testing.T) {
 }
 
 // Rust: tests.rs::successful_retry_after_creation_failure_restores_accounts_once
+// Pins CORE-552, CORE-553.
 func TestSuccessfulRetryAfterCreationFailureRestoresAccountsOnce(t *testing.T) {
 	r := newUnstartedRig()
 	account := storedAcc(1, "1001")
@@ -214,6 +223,7 @@ func TestSuccessfulRetryAfterCreationFailureRestoresAccountsOnce(t *testing.T) {
 }
 
 // Rust: tests.rs::dismiss_ended_call
+// Pins CORE-539.
 func TestDismissEndedCall(t *testing.T) {
 	r := newRig()
 	r.Send(callEv(10, domain.CallActive, domain.DirectionOutgoing, "sip:x", 0))
@@ -225,6 +235,7 @@ func TestDismissEndedCall(t *testing.T) {
 }
 
 // Rust: tests.rs::tls_status_comes_from_the_engine_and_the_form_follows
+// Pins CORE-552, CORE-562, CORE-563.
 func TestTlsStatusComesFromTheEngineAndTheFormFollows(t *testing.T) {
 	r := newUnstartedRig()
 	r.Engine.SetTLS(domain.TLSUnavailable("no system anchors could be loaded"))
@@ -241,6 +252,7 @@ func TestTlsStatusComesFromTheEngineAndTheFormFollows(t *testing.T) {
 // ---- store plumbing ----
 
 // Rust: tests.rs::subscribers_see_ordered_changes_and_not_no_ops
+// Pins CORE-546, CORE-547, CORE-548, CORE-549.
 func TestSubscribersSeeOrderedChangesAndNotNoOps(t *testing.T) {
 	r := newRig()
 	var mu sync.Mutex
@@ -264,6 +276,7 @@ func TestSubscribersSeeOrderedChangesAndNotNoOps(t *testing.T) {
 }
 
 // Rust: tests.rs::missed_calls_are_cleared_once_with_one_notification
+// Pins CORE-438, CORE-538.
 func TestMissedCallsAreClearedOnceWithOneNotification(t *testing.T) {
 	r := newRig()
 	var n atomic.Int32
@@ -285,6 +298,7 @@ func TestMissedCallsAreClearedOnceWithOneNotification(t *testing.T) {
 }
 
 // Rust: tests.rs::answer_marks_handled_skips_calls_that_stopped_ringing_and_is_not_reentrant
+// Pins CORE-437, CORE-509.
 func TestAnswerMarksHandledSkipsCallsThatStoppedRingingAndIsNotReentrant(t *testing.T) {
 	r := newRig()
 	r.Send(callEv(1, domain.CallIncoming, domain.DirectionIncoming, "sip:a@b", 0))
@@ -303,6 +317,7 @@ func TestAnswerMarksHandledSkipsCallsThatStoppedRingingAndIsNotReentrant(t *test
 }
 
 // Rust: tests.rs::notification_actions_are_routed
+// Pins CORE-446, CORE-537.
 func TestNotificationActionsAreRouted(t *testing.T) {
 	r := newRig()
 	r.Send(callEv(1, domain.CallIncoming, domain.DirectionIncoming, "sip:a@b", 0))
@@ -316,6 +331,7 @@ func TestNotificationActionsAreRouted(t *testing.T) {
 // ---- From MultiCallTests.MultiCallStoreTests ----
 
 // Rust: tests.rs::switch_sends_resume_and_moves_focus_answer_does_not_hold_first
+// Pins CORE-440, CORE-441, CORE-512, CORE-513.
 func TestSwitchSendsResumeAndMovesFocusAnswerDoesNotHoldFirst(t *testing.T) {
 	r := newRig()
 	a, b := domain.CallID(1), domain.CallID(2)
@@ -340,6 +356,7 @@ func TestSwitchSendsResumeAndMovesFocusAnswerDoesNotHoldFirst(t *testing.T) {
 }
 
 // Rust: tests.rs::switch_on_unfocused_active_call_moves_focus_without_event
+// Pins CORE-441, CORE-513.
 func TestSwitchOnUnfocusedActiveCallMovesFocusWithoutEvent(t *testing.T) {
 	r := newRig()
 	active(r, 1)
@@ -350,6 +367,7 @@ func TestSwitchOnUnfocusedActiveCallMovesFocusWithoutEvent(t *testing.T) {
 }
 
 // Rust: tests.rs::failed_switch_changes_nothing
+// Pins CORE-441, CORE-513.
 func TestFailedSwitchChangesNothing(t *testing.T) {
 	r := newRig()
 	active(r, 1)
@@ -362,6 +380,7 @@ func TestFailedSwitchChangesNothing(t *testing.T) {
 // ---- DTMF routing and place_call rules ----
 
 // Rust: tests.rs::dtmf_goes_to_the_focused_connected_call_only
+// Pins CORE-434, CORE-515, CORE-516.
 func TestDtmfGoesToTheFocusedConnectedCallOnly(t *testing.T) {
 	r := newRig()
 	active(r, 1)
@@ -378,6 +397,7 @@ func TestDtmfGoesToTheFocusedConnectedCallOnly(t *testing.T) {
 }
 
 // Rust: tests.rs::place_call_applies_the_dial_rules
+// Pins CORE-424, CORE-507.
 func TestPlaceCallAppliesTheDialRules(t *testing.T) {
 	r := newRig()
 	none := domain.None[domain.UUID]()
@@ -405,6 +425,7 @@ func TestPlaceCallAppliesTheDialRules(t *testing.T) {
 }
 
 // Rust: tests.rs::place_call_uses_the_selected_account_when_dialable_else_the_first_registered
+// Pins CORE-424, CORE-508.
 func TestPlaceCallUsesTheSelectedAccountWhenDialableElseTheFirstRegistered(t *testing.T) {
 	r := newRig()
 	_ = r.Store.SaveAccount(storedAcc(1, "1003"), domain.NoSecret())
@@ -427,6 +448,7 @@ func TestPlaceCallUsesTheSelectedAccountWhenDialableElseTheFirstRegistered(t *te
 // ---- From AccountTests (store level) ----
 
 // Rust: tests.rs::restore_on_launch_reads_core_hands_password_to_engine_and_uses_secret_store_as_truth
+// Pins CORE-413, CORE-569, CORE-585.
 func TestRestoreOnLaunchReadsCoreHandsPasswordToEngineAndUsesSecretStoreAsTruth(t *testing.T) {
 	r := newUnstartedRig()
 	ok := storedAcc(1, "1001")
@@ -456,6 +478,7 @@ func TestRestoreOnLaunchReadsCoreHandsPasswordToEngineAndUsesSecretStoreAsTruth(
 }
 
 // Rust: tests.rs::restore_password_required_when_hint_says_so_and_unreadable_store_surfaces_error
+// Pins CORE-413, CORE-570, CORE-571.
 func TestRestorePasswordRequiredWhenHintSaysSoAndUnreadableStoreSurfacesError(t *testing.T) {
 	r := newUnstartedRig()
 	r.Engine.SeedSaved([]domain.SavedAccount{storedAcc(1, "a").Saved()})
@@ -472,6 +495,7 @@ func TestRestorePasswordRequiredWhenHintSaysSoAndUnreadableStoreSurfacesError(t 
 }
 
 // Rust: tests.rs::restore_engine_rejection_keeps_account_visible_with_reason
+// Pins CORE-413, CORE-572.
 func TestRestoreEngineRejectionKeepsAccountVisibleWithReason(t *testing.T) {
 	r := newUnstartedRig()
 	r.Engine.SeedSaved([]domain.SavedAccount{storedAcc(1, "1001").Saved()})
@@ -483,6 +507,7 @@ func TestRestoreEngineRejectionKeepsAccountVisibleWithReason(t *testing.T) {
 }
 
 // Rust: tests.rs::unreadable_database_list_is_reported_not_silent_store
+// Pins CORE-413, CORE-573.
 func TestUnreadableDatabaseListIsReportedNotSilentStore(t *testing.T) {
 	r := newUnstartedRig()
 	r.Engine.FailOp("savedAccounts", engineErr(8, "disk I/O error"))
@@ -493,6 +518,7 @@ func TestUnreadableDatabaseListIsReportedNotSilentStore(t *testing.T) {
 }
 
 // Rust: tests.rs::save_new_account_stores_password_in_secret_store_only_and_settings_in_core
+// Pins CORE-420, CORE-574.
 func TestSaveNewAccountStoresPasswordInSecretStoreOnlyAndSettingsInCore(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "1003")
@@ -515,6 +541,7 @@ func TestSaveNewAccountStoresPasswordInSecretStoreOnlyAndSettingsInCore(t *testi
 }
 
 // Rust: tests.rs::core_validation_error_is_returned_inline_and_nothing_persisted
+// Pins CORE-575.
 func TestCoreValidationErrorIsReturnedInlineAndNothingPersisted(t *testing.T) {
 	r := newRig()
 	r.Engine.FailOp("addAccount", engineErr(1, "SDES keys over non-TLS signalling refused"))
@@ -529,6 +556,7 @@ func TestCoreValidationErrorIsReturnedInlineAndNothingPersisted(t *testing.T) {
 }
 
 // Rust: tests.rs::database_write_failure_is_reported
+// Pins CORE-411, CORE-576.
 func TestDatabaseWriteFailureIsReported(t *testing.T) {
 	r := newRig()
 	r.Engine.FailOp("saveAccount", engineErr(8, "disk I/O error"))
@@ -538,6 +566,7 @@ func TestDatabaseWriteFailureIsReported(t *testing.T) {
 }
 
 // Rust: tests.rs::secret_store_write_failure_rolls_back_engine_account
+// Pins CORE-419, CORE-577.
 func TestSecretStoreWriteFailureRollsBackEngineAccount(t *testing.T) {
 	r := newRig()
 	r.Secrets.SetFailingOp("write", "interaction not allowed")
@@ -549,6 +578,7 @@ func TestSecretStoreWriteFailureRollsBackEngineAccount(t *testing.T) {
 }
 
 // Rust: tests.rs::edit_keeps_saved_password_when_blank_replaces_engine_account_and_keeps_order
+// Pins CORE-416, CORE-417, CORE-578.
 func TestEditKeepsSavedPasswordWhenBlankReplacesEngineAccountAndKeepsOrder(t *testing.T) {
 	r := newRig()
 	first := storedAcc(1, "first")
@@ -582,6 +612,7 @@ func TestEditKeepsSavedPasswordWhenBlankReplacesEngineAccountAndKeepsOrder(t *te
 }
 
 // Rust: tests.rs::failed_edit_restores_previous_engine_account
+// Pins CORE-418, CORE-579.
 func TestFailedEditRestoresPreviousEngineAccount(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
@@ -602,6 +633,7 @@ func TestFailedEditRestoresPreviousEngineAccount(t *testing.T) {
 }
 
 // Rust: tests.rs::edit_with_missing_saved_password_asks_again
+// Pins CORE-417, CORE-580.
 func TestEditWithMissingSavedPasswordAsksAgain(t *testing.T) {
 	r := newUnstartedRig()
 	s := storedAcc(1, "u")
@@ -618,6 +650,7 @@ func TestEditWithMissingSavedPasswordAsksAgain(t *testing.T) {
 }
 
 // Rust: tests.rs::enable_disable_registers_and_persists
+// Pins CORE-421, CORE-581.
 func TestEnableDisableRegistersAndPersists(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
@@ -632,6 +665,7 @@ func TestEnableDisableRegistersAndPersists(t *testing.T) {
 }
 
 // Rust: tests.rs::delete_removes_engine_account_secret_and_settings
+// Pins CORE-422, CORE-582.
 func TestDeleteRemovesEngineAccountSecretAndSettings(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
@@ -646,6 +680,7 @@ func TestDeleteRemovesEngineAccountSecretAndSettings(t *testing.T) {
 }
 
 // Rust: tests.rs::delete_aborts_when_secret_delete_fails
+// Pins CORE-422, CORE-582.
 func TestDeleteAbortsWhenSecretDeleteFails(t *testing.T) {
 	r := newRig()
 	s := storedAcc(1, "u")
@@ -669,6 +704,7 @@ func TestDialableProfilesNeedRegistration(t *testing.T) {
 }
 
 // Rust: tests.rs::without_database_the_list_is_session_only
+// Pins CORE-411, CORE-584.
 func TestWithoutDatabaseTheListIsSessionOnly(t *testing.T) {
 	r := newUnstartedRig()
 	r.Engine.SetPersistence(domain.PersistenceDisabled())
@@ -689,6 +725,7 @@ func dialRig() (*Rig, *DialPadModel) {
 }
 
 // Rust: tests.rs::digits_are_appended_and_call_passes_trimmed_destination
+// Pins CORE-426, CORE-530.
 func TestDigitsAreAppendedAndCallPassesTrimmedDestination(t *testing.T) {
 	r, m := dialRig()
 	for _, k := range " 600" {
@@ -703,6 +740,7 @@ func TestDigitsAreAppendedAndCallPassesTrimmedDestination(t *testing.T) {
 }
 
 // Rust: tests.rs::core_error_shown_inline_and_input_kept
+// Pins CORE-426, CORE-427, CORE-530.
 func TestCoreErrorShownInlineAndInputKept(t *testing.T) {
 	r, m := dialRig()
 	m.Text = "bad dest"
@@ -716,6 +754,7 @@ func TestCoreErrorShownInlineAndInputKept(t *testing.T) {
 }
 
 // Rust: tests.rs::pad_sends_dtmf_during_active_call_instead_of_editing_field
+// Pins CORE-431, CORE-432, CORE-518.
 func TestPadSendsDtmfDuringActiveCallInsteadOfEditingField(t *testing.T) {
 	r, m := dialRig()
 	active(r, 10)
@@ -729,6 +768,7 @@ func TestPadSendsDtmfDuringActiveCallInsteadOfEditingField(t *testing.T) {
 }
 
 // Rust: tests.rs::pad_can_dial_second_call_when_mode_is_dial_and_tones_go_to_focused_call_only
+// Pins CORE-431, CORE-433, CORE-536.
 func TestPadCanDialSecondCallWhenModeIsDialAndTonesGoToFocusedCallOnly(t *testing.T) {
 	r, m := dialRig()
 	active(r, 10)
@@ -759,6 +799,7 @@ func TestCallDisabledAtFourCallsWithReason(t *testing.T) {
 }
 
 // Rust: tests.rs::pad_edits_field_when_no_call_and_backspace
+// Pins CORE-429, CORE-532.
 func TestPadEditsFieldWhenNoCallAndBackspace(t *testing.T) {
 	r, m := dialRig()
 	m.Press(r.Store, '1')
@@ -773,6 +814,7 @@ func TestPadEditsFieldWhenNoCallAndBackspace(t *testing.T) {
 }
 
 // Rust: tests.rs::long_press_zero_yields_plus_and_suppresses_digit
+// Pins CORE-432, CORE-533.
 func TestLongPressZeroYieldsPlusAndSuppressesDigit(t *testing.T) {
 	r, m := dialRig()
 	m.LongPressZero(r.Store)
@@ -787,6 +829,7 @@ func TestLongPressZeroYieldsPlusAndSuppressesDigit(t *testing.T) {
 }
 
 // Rust: tests.rs::account_selector_only_with_several_registered_accounts
+// Pins CORE-428, CORE-535.
 func TestAccountSelectorOnlyWithSeveralRegisteredAccounts(t *testing.T) {
 	r, m := dialRig()
 	assertTrue(t, !m.ShowsAccountSelector(r.Store.State()), "one account")
@@ -805,6 +848,7 @@ func TestAccountSelectorOnlyWithSeveralRegisteredAccounts(t *testing.T) {
 }
 
 // Rust: tests.rs::call_disabled_without_registered_account_and_call_is_a_no_op
+// Pins CORE-427.
 func TestCallDisabledWithoutRegisteredAccountAndCallIsANoOp(t *testing.T) {
 	r := newRig()
 	m := NewDialPadModel(r.Store)
@@ -830,6 +874,7 @@ func trEv(st domain.TransferState, status int32, reason string) domain.Event {
 }
 
 // Rust: tests.rs::sheet_validation_and_submit_maps_to_engine_call
+// Pins CORE-451, CORE-453, CORE-519, CORE-521.
 func TestSheetValidationAndSubmitMapsToEngineCall(t *testing.T) {
 	r := transferRig()
 	m := NewTransferSheetModel(r.Store, 10, "600")
@@ -843,6 +888,7 @@ func TestSheetValidationAndSubmitMapsToEngineCall(t *testing.T) {
 }
 
 // Rust: tests.rs::transfer_core_error_is_shown_inline_and_sheet_stays_open
+// Pins CORE-453.
 func TestTransferCoreErrorIsShownInlineAndSheetStaysOpen(t *testing.T) {
 	r := transferRig()
 	m := NewTransferSheetModel(r.Store, 10, "600")
@@ -857,6 +903,7 @@ func TestTransferCoreErrorIsShownInlineAndSheetStaysOpen(t *testing.T) {
 }
 
 // Rust: tests.rs::transfer_paste_is_sanitised_like_the_dial_field
+// Pins CORE-528.
 func TestTransferPasteIsSanitisedLikeTheDialField(t *testing.T) {
 	r := newRig()
 	m := NewTransferSheetModel(r.Store, 10, "6\u202E00")
@@ -866,6 +913,7 @@ func TestTransferPasteIsSanitisedLikeTheDialField(t *testing.T) {
 }
 
 // Rust: tests.rs::transfer_disabled_while_one_runs_or_call_ended_and_retry_after_failure
+// Pins CORE-443, CORE-451, CORE-519, CORE-521.
 func TestTransferDisabledWhileOneRunsOrCallEndedAndRetryAfterFailure(t *testing.T) {
 	r := transferRig()
 	m := NewTransferSheetModel(r.Store, 10, "600")
@@ -882,6 +930,7 @@ func TestTransferDisabledWhileOneRunsOrCallEndedAndRetryAfterFailure(t *testing.
 }
 
 // Rust: tests.rs::transfer_failure_message_can_be_dismissed_and_call_stays_active
+// Pins CORE-522.
 func TestTransferFailureMessageCanBeDismissedAndCallStaysActive(t *testing.T) {
 	r := transferRig()
 	r.Send(trEv(domain.TransferFailed, 400, "Bad Request"))
@@ -899,6 +948,7 @@ func TestTransferFailureMessageCanBeDismissedAndCallStaysActive(t *testing.T) {
 }
 
 // Rust: tests.rs::attended_transfer_requires_distinct_active_same_account_calls_and_no_pending_transfer
+// Pins CORE-444, CORE-523.
 func TestAttendedTransferRequiresDistinctActiveSameAccountCallsAndNoPendingTransfer(t *testing.T) {
 	r := transferRig()
 	assertErr(t, r.Store.TransferAttended(10, 10), "same call")
@@ -924,6 +974,7 @@ func TestAttendedTransferRequiresDistinctActiveSameAccountCallsAndNoPendingTrans
 }
 
 // Rust: tests.rs::explicit_dtmf_target_cannot_send_to_another_or_held_call
+// Pins CORE-435, CORE-515, CORE-517.
 func TestExplicitDtmfTargetCannotSendToAnotherOrHeldCall(t *testing.T) {
 	r := transferRig()
 	active(r, 10)
@@ -965,6 +1016,7 @@ func historyRig(n int) (*Rig, *HistoryModel) {
 func historyReads(r *Rig) []string { return hasPrefix(r.Engine.DBCalls(), "history:") }
 
 // Rust: tests.rs::history_first_page_then_paging_on_scroll
+// Pins CORE-475, CORE-476, CORE-483, CORE-485, CORE-486.
 func TestHistoryFirstPageThenPagingOnScroll(t *testing.T) {
 	r, m := historyRig(120)
 	m.Reload(r.Store)
@@ -991,6 +1043,7 @@ func TestHistoryFirstPageThenPagingOnScroll(t *testing.T) {
 }
 
 // Rust: tests.rs::history_empty_and_reload_follows_revision
+// Pins CORE-477, CORE-481, CORE-483.
 func TestHistoryEmptyAndReloadFollowsRevision(t *testing.T) {
 	r, m := historyRig(0)
 	m.Reload(r.Store)
@@ -1018,6 +1071,7 @@ func TestHistoryEmptyAndReloadFollowsRevision(t *testing.T) {
 }
 
 // Rust: tests.rs::history_read_error_is_surfaced
+// Pins CORE-484, CORE-492, CORE-493.
 func TestHistoryReadErrorIsSurfaced(t *testing.T) {
 	r, m := historyRig(0)
 	r.Engine.FailOp("history", engineErr(8, "disk I/O error"))
@@ -1029,6 +1083,7 @@ func TestHistoryReadErrorIsSurfaced(t *testing.T) {
 }
 
 // Rust: tests.rs::no_persistence_means_an_explanation_not_an_error
+// Pins CORE-479, CORE-480, CORE-482.
 func TestNoPersistenceMeansAnExplanationNotAnError(t *testing.T) {
 	r := newUnstartedRig()
 	r.Engine.SetPersistence(domain.PersistenceUnavailable("/x/dringg.sqlite", "file is not a database"))
@@ -1045,6 +1100,7 @@ func TestNoPersistenceMeansAnExplanationNotAnError(t *testing.T) {
 }
 
 // Rust: tests.rs::history_delete_and_clear_map_to_engine_calls_and_reload
+// Pins CORE-490, CORE-491.
 func TestHistoryDeleteAndClearMapToEngineCallsAndReload(t *testing.T) {
 	r, m := historyRig(3)
 	m.Reload(r.Store)
@@ -1063,6 +1119,7 @@ func TestHistoryDeleteAndClearMapToEngineCallsAndReload(t *testing.T) {
 }
 
 // Rust: tests.rs::call_back_account_resolution_table
+// Pins CORE-498, CORE-501, CORE-502, CORE-503, CORE-504.
 func TestCallBackAccountResolutionTable(t *testing.T) {
 	loc := newRig().Store.Localizer()
 	w := state.AccountProfileWithEngine(storedAcc(1, "w"), 1)
@@ -1096,6 +1153,7 @@ func withEntry(uri string, acc domain.Option[domain.UUID]) domain.HistoryEntry {
 }
 
 // Rust: tests.rs::call_back_uses_the_entrys_account_or_the_default
+// Pins CORE-500, CORE-503.
 func TestCallBackUsesTheEntrysAccountOrTheDefault(t *testing.T) {
 	r, m := historyRig(0)
 	_ = r.Store.SaveAccount(storedAcc(1, "work"), domain.NoSecret())
@@ -1113,6 +1171,7 @@ func TestCallBackUsesTheEntrysAccountOrTheDefault(t *testing.T) {
 }
 
 // Rust: tests.rs::call_back_errors_are_shown_not_thrown
+// Pins CORE-497, CORE-498, CORE-500.
 func TestCallBackErrorsAreShownNotThrown(t *testing.T) {
 	r, m := historyRig(0)
 	_ = r.Store.SaveAccount(storedAcc(1, "work"), domain.NoSecret())
@@ -1131,6 +1190,7 @@ func TestCallBackErrorsAreShownNotThrown(t *testing.T) {
 }
 
 // Rust: tests.rs::call_back_disabled_at_the_call_limit_like_the_dial_view
+// Pins CORE-496.
 func TestCallBackDisabledAtTheCallLimitLikeTheDialView(t *testing.T) {
 	r, m := historyRig(0)
 	_ = r.Store.SaveAccount(storedAcc(1, "work"), domain.NoSecret())
@@ -1142,6 +1202,7 @@ func TestCallBackDisabledAtTheCallLimitLikeTheDialView(t *testing.T) {
 }
 
 // Rust: tests.rs::history_is_a_read_through_not_mirrored_into_app_state
+// Pins CORE-494.
 func TestHistoryIsAReadThroughNotMirroredIntoAppState(t *testing.T) {
 	r, m := historyRig(5)
 	m.Reload(r.Store)
@@ -1179,6 +1240,7 @@ func headsetKey() domain.Option[present.AudioDeviceKey] {
 }
 
 // Rust: tests.rs::launch_applies_saved_preference
+// Pins CORE-465, CORE-586.
 func TestLaunchAppliesSavedPreference(t *testing.T) {
 	r, m := audioRig(devices(), present.AudioPreference{Input: headsetKey(), Output: headsetKey()})
 	assertEq(t, m.Capture(), domain.DeviceSelection(2), "capture")
@@ -1189,6 +1251,7 @@ func TestLaunchAppliesSavedPreference(t *testing.T) {
 }
 
 // Rust: tests.rs::saved_device_absent_uses_default_keeps_preference_and_comes_back
+// Pins CORE-464, CORE-587.
 func TestSavedDeviceAbsentUsesDefaultKeepsPreferenceAndComesBack(t *testing.T) {
 	two := slices.Clone(devices()[:2])
 	r, m := audioRig(two, present.AudioPreference{Input: headsetKey()})
@@ -1206,6 +1269,7 @@ func TestSavedDeviceAbsentUsesDefaultKeepsPreferenceAndComesBack(t *testing.T) {
 }
 
 // Rust: tests.rs::unplug_selected_device_falls_back_and_preference_is_reapplied_after_refresh
+// Pins CORE-465, CORE-588.
 func TestUnplugSelectedDeviceFallsBackAndPreferenceIsReappliedAfterRefresh(t *testing.T) {
 	r, m := audioRig(devices(), present.AudioPreference{Input: headsetKey()})
 	assertEq(t, m.Capture(), domain.DeviceSelection(2), "on the headset")
@@ -1222,6 +1286,7 @@ func TestUnplugSelectedDeviceFallsBackAndPreferenceIsReappliedAfterRefresh(t *te
 }
 
 // Rust: tests.rs::core_event_reloads_list_and_shutdown_stops_following
+// Pins CORE-463, CORE-464, CORE-589.
 func TestCoreEventReloadsListAndShutdownStopsFollowing(t *testing.T) {
 	r, m := audioRig(slices.Clone(devices()[:2]), present.AudioPreference{})
 	assertEq(t, len(m.Devices()), 2, "devices")
@@ -1241,6 +1306,7 @@ func TestCoreEventReloadsListAndShutdownStopsFollowing(t *testing.T) {
 }
 
 // Rust: tests.rs::user_selection_applies_persists_and_reflects_core_selection
+// Pins CORE-466, CORE-467, CORE-590.
 func TestUserSelectionAppliesPersistsAndReflectsCoreSelection(t *testing.T) {
 	r, m := audioRig(devices(), present.AudioPreference{})
 	m.SelectOutput(r.Store, headsetKey())
@@ -1255,6 +1321,7 @@ func TestUserSelectionAppliesPersistsAndReflectsCoreSelection(t *testing.T) {
 }
 
 // Rust: tests.rs::failed_selection_is_not_persisted_and_shows_error
+// Pins CORE-467, CORE-471, CORE-473, CORE-591.
 func TestFailedSelectionIsNotPersistedAndShowsError(t *testing.T) {
 	r, m := audioRig(devices(), present.AudioPreference{})
 	r.Engine.FailOp("setAudioDevices", engineErr(3, "no such device"))
@@ -1268,6 +1335,7 @@ func TestFailedSelectionIsNotPersistedAndShowsError(t *testing.T) {
 }
 
 // Rust: tests.rs::unreadable_device_list_leaves_the_model_unchanged
+// Pins CORE-465, CORE-592.
 func TestUnreadableDeviceListLeavesTheModelUnchanged(t *testing.T) {
 	r, m := audioRig(devices(), present.AudioPreference{})
 	r.Engine.FailOp("audioDevices", engineErr(2, "x"))
@@ -1293,6 +1361,7 @@ func transferBook() []contacts.Contact {
 }
 
 // Rust: tests.rs::transfer_contacts_sharing_a_name_are_one_person_with_several_numbers
+// Pins CORE-454, CORE-455, CORE-456, CORE-524.
 func TestTransferContactsSharingANameAreOnePersonWithSeveralNumbers(t *testing.T) {
 	loc := newRig().Store.Localizer()
 	book := transferBook()
@@ -1327,6 +1396,7 @@ func TestTransferContactsSharingANameAreOnePersonWithSeveralNumbers(t *testing.T
 }
 
 // Rust: tests.rs::transfer_single_number_contact_fills_destination_and_is_sent_unchanged
+// Pins CORE-448, CORE-452, CORE-525.
 func TestTransferSingleNumberContactFillsDestinationAndIsSentUnchanged(t *testing.T) {
 	r := transferRig()
 	book := transferBook()
@@ -1345,6 +1415,7 @@ func TestTransferSingleNumberContactFillsDestinationAndIsSentUnchanged(t *testin
 }
 
 // Rust: tests.rs::transfer_several_numbers_require_a_choice_for_blind_and_supervised
+// Pins CORE-448, CORE-449, CORE-451, CORE-521, CORE-526.
 func TestTransferSeveralNumbersRequireAChoiceForBlindAndSupervised(t *testing.T) {
 	book := transferBook()
 	alice := GroupTransferContacts(book[:1], book, math.MaxInt)[0]
@@ -1390,6 +1461,7 @@ func TestTransferSeveralNumbersRequireAChoiceForBlindAndSupervised(t *testing.T)
 }
 
 // Rust: tests.rs::transfer_typing_after_a_pick_ends_the_selection_and_clear_returns_to_typing
+// Pins CORE-450, CORE-452, CORE-527.
 func TestTransferTypingAfterAPickEndsTheSelectionAndClearReturnsToTyping(t *testing.T) {
 	r := transferRig()
 	book := transferBook()

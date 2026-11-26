@@ -22,6 +22,7 @@ func somePane(p SettingsPane) domain.Option[SettingsPane] { return domain.Some(p
 func nonePane() domain.Option[SettingsPane] { return domain.None[SettingsPane]() }
 
 // Rust: settings.rs::default_is_system_and_nothing_written_until_chosen (From SettingsTests.AppearanceTests.testDefaultIsSystem)
+// CORE-347
 func TestAppearanceDefaultIsSystemAndNothingWrittenUntilChosen(t *testing.T) {
 	m, p := newPrefs()
 	eq(t, p.Appearance(), AppearanceModeSystem)
@@ -29,6 +30,7 @@ func TestAppearanceDefaultIsSystemAndNothingWrittenUntilChosen(t *testing.T) {
 }
 
 // Rust: settings.rs::appearance_round_trip_under_identity_derived_key
+// CORE-343, CORE-348, CORE-350
 func TestAppearanceRoundTripUnderIdentityDerivedKey(t *testing.T) {
 	m, p := newPrefs()
 	for _, mode := range AllAppearanceModes() {
@@ -41,6 +43,7 @@ func TestAppearanceRoundTripUnderIdentityDerivedKey(t *testing.T) {
 }
 
 // Rust: settings.rs::unknown_stored_value_is_system
+// CORE-344
 func TestUnknownStoredValueIsSystem(t *testing.T) {
 	m, p := newPrefs()
 	m.SetString("org.dringg.phone.desktop.dev.pref.appearance", "sepia")
@@ -52,6 +55,7 @@ func TestUnknownStoredValueIsSystem(t *testing.T) {
 }
 
 // Rust: settings.rs::appearance_mapping
+// CORE-343, CORE-345, CORE-346
 func TestAppearanceMapping(t *testing.T) {
 	eq(t, AppearanceModeSystem.ForcedScheme(), domain.None[ColorScheme]())
 	eq(t, AppearanceModeLight.ForcedScheme(), domain.Some(ColorSchemeLight))
@@ -66,6 +70,7 @@ func TestAppearanceMapping(t *testing.T) {
 }
 
 // Rust: settings.rs::tray_preferences_default_on_and_persist (From MenuBarTests.testDefaultsAreOnAndPersistUnderBundleDerivedKeys / testDifferentBundleIdentifiersDoNotShareValues)
+// CORE-349, CORE-350
 func TestTrayPreferencesDefaultOnAndPersist(t *testing.T) {
 	m, p := newPrefs()
 	isTrue(t, p.ShowTrayItem() && p.KeepRunningInTray())
@@ -80,6 +85,7 @@ func TestTrayPreferencesDefaultOnAndPersist(t *testing.T) {
 }
 
 // Rust: settings.rs::pane_list (From SettingsTests.SettingsModelTests)
+// CORE-333
 func TestSettingsPaneList(t *testing.T) {
 	eqSlice(t, AllSettingsPanes(), []SettingsPane{SettingsPaneGeneral, SettingsPaneAccounts, SettingsPaneAudio})
 	for _, p := range AllSettingsPanes() {
@@ -88,6 +94,7 @@ func TestSettingsPaneList(t *testing.T) {
 }
 
 // Rust: settings.rs::defaults_to_general_unknown_falls_back_and_last_pane_persists
+// CORE-334, CORE-351, CORE-352
 func TestSettingsDefaultsToGeneralUnknownFallsBackAndLastPanePersists(t *testing.T) {
 	m, p := newPrefs()
 	eq(t, NewSettingsModel(p).Selected(), SettingsPaneGeneral)
@@ -99,6 +106,7 @@ func TestSettingsDefaultsToGeneralUnknownFallsBackAndLastPanePersists(t *testing
 }
 
 // Rust: settings.rs::show_selects_pane_and_editing_opens_accounts
+// CORE-353, CORE-354
 func TestSettingsShowSelectsPaneAndEditingOpensAccounts(t *testing.T) {
 	_, p := newPrefs()
 	m := NewSettingsModel(p)
@@ -111,6 +119,7 @@ func TestSettingsShowSelectsPaneAndEditingOpensAccounts(t *testing.T) {
 }
 
 // Rust: settings.rs::main_window_has_dial_calls_history_and_contacts (From SettingsTests.NavigationTests)
+// CORE-335, CORE-336, CORE-337
 func TestMainWindowHasDialCallsHistoryAndContacts(t *testing.T) {
 	eqSlice(t, AllAppTabs(), []AppTab{AppTabDial, AppTabCalls, AppTabHistory, AppTabContacts})
 	var titles []string
@@ -126,6 +135,7 @@ func TestMainWindowHasDialCallsHistoryAndContacts(t *testing.T) {
 }
 
 // Rust: settings.rs::show_adding_selects_accounts_and_requests_the_form_once
+// CORE-355
 func TestShowAddingSelectsAccountsAndRequestsTheFormOnce(t *testing.T) {
 	_, p := newPrefs()
 	m := NewSettingsModel(p)
@@ -138,6 +148,7 @@ func TestShowAddingSelectsAccountsAndRequestsTheFormOnce(t *testing.T) {
 }
 
 // Rust: settings.rs::add_account_opens_settings_on_accounts_without_touching_the_tab
+// CORE-339, CORE-340, CORE-341, CORE-342
 func TestAddAccountOpensSettingsOnAccountsWithoutTouchingTheTab(t *testing.T) {
 	nav := Navigation{Tab: AppTabCalls}
 	eq(t, nav.RequestAddAccount(), NavigationRequest{Kind: NavOpenSettings, Pane: somePane(SettingsPaneAccounts)})

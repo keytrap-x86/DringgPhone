@@ -14,6 +14,7 @@ const (
 )
 
 // Rust: registration.rs::registration_pill
+// CORE-315
 func TestRegistrationPill(t *testing.T) {
 	f := RegistrationPresentation(en, domain.RegistrationFailed, 403, "Forbidden", on)
 	eq(t, f.Text, "Failed: 403")
@@ -26,6 +27,7 @@ func TestRegistrationPill(t *testing.T) {
 }
 
 // Rust: registration.rs::pill_while_offline
+// CORE-313
 func TestPillWhileOffline(t *testing.T) {
 	for _, s := range []domain.RegistrationState{domain.RegistrationRegistered, domain.RegistrationInProgress, domain.RegistrationFailed, domain.RegistrationState(9)} {
 		p := RegistrationPresentation(en, s, 403, "x", off)
@@ -36,6 +38,7 @@ func TestPillWhileOffline(t *testing.T) {
 }
 
 // Rust: registration.rs::auth_rejections_are_not_promised_a_retry
+// CORE-323, CORE-324, CORE-327, CORE-657
 func TestAuthRejectionsAreNotPromisedARetry(t *testing.T) {
 	for _, st := range []int32{401, 403, 407} {
 		n := MakeRegistrationNotice(en, domain.RegistrationFailed, st, "Forbidden", on).Unwrap()
@@ -47,6 +50,7 @@ func TestAuthRejectionsAreNotPromisedARetry(t *testing.T) {
 }
 
 // Rust: registration.rs::other_failures_retry_automatically
+// CORE-328, CORE-329, CORE-657
 func TestOtherFailuresRetryAutomatically(t *testing.T) {
 	n := MakeRegistrationNotice(en, domain.RegistrationFailed, 503, "Service Unavailable", on).Unwrap()
 	eq(t, n.Kind, NoticeWillRetry)
@@ -58,6 +62,7 @@ func TestOtherFailuresRetryAutomatically(t *testing.T) {
 }
 
 // Rust: registration.rs::offline_takes_precedence_and_healthy_has_no_notice
+// CORE-322, CORE-325, CORE-326, CORE-657
 func TestOfflineTakesPrecedenceAndHealthyHasNoNotice(t *testing.T) {
 	for _, st := range []domain.RegistrationState{domain.RegistrationFailed, domain.RegistrationRegistered, domain.RegistrationInProgress} {
 		n := MakeRegistrationNotice(en, st, 403, "", off).Unwrap()
@@ -74,6 +79,7 @@ func TestOfflineTakesPrecedenceAndHealthyHasNoNotice(t *testing.T) {
 }
 
 // Rust: registration.rs::hostile_reason_is_sanitised
+// CORE-330
 func TestHostileReasonIsSanitised(t *testing.T) {
 	n := MakeRegistrationNotice(en, domain.RegistrationFailed, 500, "bad\u202E\nthing", on).Unwrap()
 	eq(t, n.Text, "SIP 500 bad thing \u2014 will retry automatically")
@@ -87,7 +93,7 @@ func TestRegistrationPillSanitisesTheReasonTo120Characters(t *testing.T) {
 	isTrue(t, !strings.Contains(d, "\u202E"))
 }
 
-// new (no Rust test) CORE-176
+// new (no Rust test) CORE-321, CORE-658
 func TestIsConnectionLostRequiresTheExactStatusAndText(t *testing.T) {
 	isTrue(t, IsConnectionLost(408, "  No Media After Network Change \n"))
 	isTrue(t, !IsConnectionLost(480, MediaLostReason))

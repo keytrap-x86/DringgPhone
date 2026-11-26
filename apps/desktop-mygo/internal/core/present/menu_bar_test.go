@@ -35,6 +35,7 @@ func accountStatuses(items []MenuItem) []string {
 }
 
 // Rust: menu_bar.rs::aggregate_table (From MenuBarTests.MenuBarStateTests.testAggregateTable)
+// CORE-281
 func TestTrayAggregateTable(t *testing.T) {
 	rows := []struct {
 		name     string
@@ -76,6 +77,7 @@ func TestEveryStateHasADistinctIconAndADescription(t *testing.T) {
 }
 
 // Rust: menu_bar.rs::from_state_uses_profiles_and_ignores_disabled
+// CORE-282
 func TestTrayFromStateUsesProfilesAndIgnoresDisabled(t *testing.T) {
 	s := state.NewAppState()
 	s.ProfileUpserted(state.AccountProfileWithEngine(storedAcc(1, true), accT))
@@ -89,6 +91,7 @@ func TestTrayFromStateUsesProfilesAndIgnoresDisabled(t *testing.T) {
 }
 
 // Rust: menu_bar.rs::from_state_without_profiles_uses_engine_accounts
+// CORE-286, CORE-285
 func TestTrayFromStateWithoutProfilesUsesEngineAccounts(t *testing.T) {
 	s := state.Reduce(state.NewAppState(), regEv(domain.RegistrationFailed, 403), t0)
 	eq(t, ComputeTrayState(s), TraySomeFailed)
@@ -99,6 +102,7 @@ func TestTrayFromStateWithoutProfilesUsesEngineAccounts(t *testing.T) {
 }
 
 // Rust: menu_bar.rs::quit_policy
+// CORE-289, CORE-290
 func TestQuitPolicy(t *testing.T) {
 	s := state.NewAppState()
 	isTrue(t, !QuitNeedsConfirmation(s))
@@ -115,6 +119,7 @@ func TestQuitPolicy(t *testing.T) {
 }
 
 // Rust: menu_bar.rs::menu_model_lists_accounts_calls_and_fixed_items
+// CORE-291, CORE-292, CORE-294, CORE-295, CORE-296, CORE-297
 func TestMenuModelListsAccountsCallsAndFixedItems(t *testing.T) {
 	s := state.NewAppState()
 	eq(t, len(MenuItems(en, s)), 6)
@@ -135,6 +140,7 @@ func TestMenuModelListsAccountsCallsAndFixedItems(t *testing.T) {
 }
 
 // Rust: menu_bar.rs::menu_status_of_profiles_and_offline (From NetworkTests.testMenuBarStatusWhileOffline)
+// CORE-298, CORE-299
 func TestMenuStatusOfProfilesAndOffline(t *testing.T) {
 	s := state.NewAppState()
 	s.ProfileUpserted(state.NewAccountProfile(storedAcc(1, false)))
@@ -154,6 +160,7 @@ func TestMenuStatusOfProfilesAndOffline(t *testing.T) {
 }
 
 // Rust: menu_bar.rs::badge
+// CORE-300
 func TestBadge(t *testing.T) {
 	eq(t, optStr(BadgeLabel(0)), "None")
 	eq(t, optStr(BadgeLabel(3)), "Some(3)")

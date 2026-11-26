@@ -8,6 +8,7 @@ import (
 )
 
 // new (no Rust test): CORE-048 defaults (also for the zero value) and Clone independence.
+// Parity: CORE-002.
 func TestDefaultStateAndCloneIndependence(t *testing.T) {
 	for _, s := range []*AppState{NewAppState(), {}} {
 		if len(s.Accounts) != 0 || len(s.Calls) != 0 || s.Engine != EngineStartingStatus() || s.LastError.IsSome() ||
@@ -115,6 +116,7 @@ func TestProfilesUpsertRemoveAndDialable(t *testing.T) {
 }
 
 // new (no Rust test): CORE-041/CORE-042/CORE-043/CORE-039 audio focus helpers and the call limit.
+// Parity: CORE-011.
 func TestAudioFocusHelpersAndCallLimit(t *testing.T) {
 	s := NewAppState()
 	for i := domain.CallID(1); i <= 4; i++ {
@@ -151,6 +153,7 @@ func TestAudioFocusHelpersAndCallLimit(t *testing.T) {
 }
 
 // new (no Rust test): CORE-050 flags apply to existing calls only; CORE-051 dismiss_transfer_message only for Failed/OutcomeUnknown.
+// Parity: CORE-040.
 func TestUserFlagsAndDismissTransferMessage(t *testing.T) {
 	s := fold(timed{cs(domain.CallActive), 0})
 	s.SetHoldRequested(call, true)

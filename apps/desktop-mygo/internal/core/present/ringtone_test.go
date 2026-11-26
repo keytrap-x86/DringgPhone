@@ -18,6 +18,7 @@ func ringCall(s *state.AppState, id domain.CallID, next domain.CallState) *state
 }
 
 // Rust: ringtone.rs::rings_until_the_last_incoming_call_leaves_incoming_state
+// CORE-331, CORE-332
 func TestRingsUntilTheLastIncomingCallLeavesIncomingState(t *testing.T) {
 	s := state.NewAppState()
 	s.Engine = state.EngineRunningStatus()

@@ -8,6 +8,7 @@ import (
 )
 
 // Rust: call_window.rs::pops_once_per_new_live_call_then_closes_only_after_last_card_is_dismissed
+// CORE-246 CORE-247 CORE-248
 func TestPopsOncePerNewLiveCallThenClosesOnlyAfterLastCardIsDismissed(t *testing.T) {
 	s := state.NewAppState()
 	var policy CallWindowPolicy

@@ -51,6 +51,7 @@ func hmod(e domain.HistoryEntry, f func(*domain.HistoryEntry)) domain.HistoryEnt
 }
 
 // Rust: history_row.rs::kind_table
+// CORE-259 CORE-261
 func TestKindTable(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -78,6 +79,7 @@ func TestKindTable(t *testing.T) {
 }
 
 // Rust: history_row.rs::no_detail_is_invented_for_the_heuristic_rows
+// CORE-259 CORE-267
 func TestNoDetailIsInventedForTheHeuristicRows(t *testing.T) {
 	declined := hmod(incomingEntry(5, false, false, 603), func(e *domain.HistoryEntry) { e.EndReason = "Decline" })
 	r := row(declined)
@@ -88,6 +90,7 @@ func TestNoDetailIsInventedForTheHeuristicRows(t *testing.T) {
 }
 
 // Rust: history_row.rs::outgoing_that_did_not_connect_states_only_what_the_core_recorded
+// CORE-266
 func TestOutgoingThatDidNotConnectStatesOnlyWhatTheCoreRecorded(t *testing.T) {
 	u := func(status int32, reason string) domain.Option[string] {
 		return row(hmod(unanswered(1), func(e *domain.HistoryEntry) { e.EndSipStatus, e.EndReason = status, reason })).Note
@@ -99,6 +102,7 @@ func TestOutgoingThatDidNotConnectStatesOnlyWhatTheCoreRecorded(t *testing.T) {
 }
 
 // Rust: history_row.rs::duration_only_for_answered_calls
+// CORE-268
 func TestDurationOnlyForAnsweredCalls(t *testing.T) {
 	eq(t, optStr(row(hmod(entry(1), func(e *domain.HistoryEntry) { e.DurationSecs = 75.0 })).DurationText), "Some(01:15)")
 	eq(t, optStr(row(hmod(entry(1), func(e *domain.HistoryEntry) { e.DurationSecs = 3725.0 })).DurationText), "Some(1:02:05)")
@@ -106,6 +110,7 @@ func TestDurationOnlyForAnsweredCalls(t *testing.T) {
 }
 
 // Rust: history_row.rs::srtp_lock_only_when_the_entry_says_so
+// CORE-274
 func TestSrtpLockOnlyWhenTheEntrySaysSo(t *testing.T) {
 	on := row(hmod(entry(1), func(e *domain.HistoryEntry) { e.Srtp = true }))
 	isTrue(t, on.Srtp && strings.Contains(on.AccessibilityLabel, "encrypted"))
@@ -114,6 +119,7 @@ func TestSrtpLockOnlyWhenTheEntrySaysSo(t *testing.T) {
 }
 
 // Rust: history_row.rs::title_subtitle_and_account
+// CORE-262 CORE-263 CORE-264 CORE-265 CORE-275
 func TestTitleSubtitleAndAccount(t *testing.T) {
 	r := row(hmod(entry(1), func(e *domain.HistoryEntry) {
 		e.RemoteURI, e.RemoteDisplay = "sip:alice@pbx.example;transport=tls", "Alice"
@@ -132,6 +138,7 @@ func TestTitleSubtitleAndAccount(t *testing.T) {
 }
 
 // Rust: history_row.rs::hostile_remote_strings_are_sanitised
+// CORE-277 CORE-278
 func TestHostileRemoteStringsAreSanitised(t *testing.T) {
 	evil := "\u202EAdmin\u200B\u0007\nRoot\u2028" + strings.Repeat("A", 1000)
 	r := row(hmod(entry(1), func(e *domain.HistoryEntry) {
@@ -152,12 +159,14 @@ func TestHostileRemoteStringsAreSanitised(t *testing.T) {
 }
 
 // Rust: history_row.rs::notification_helper_is_reused
+// CORE-262 CORE-279
 func TestNotificationHelperIsReused(t *testing.T) {
 	uri := "sip:\u202Ebob\u200B@x"
 	eq(t, row(hmod(entry(1), func(e *domain.HistoryEntry) { e.RemoteURI = uri })).Title, CallerNameFromURI(en, uri))
 }
 
 // Rust: history_row.rs::time_text_today_yesterday_and_older
+// CORE-269 CORE-270 CORE-272 CORE-273
 func TestTimeTextTodayYesterdayAndOlder(t *testing.T) {
 	// NOW = 2020-09-14 16:13:20 UTC; 1_600_000_000 = 2020-09-13 12:26:40 UTC.
 	ctx := hctx()
@@ -183,6 +192,7 @@ func TestTimeTextTodayYesterdayAndOlder(t *testing.T) {
 }
 
 // new (no Rust test)
+// CORE-271
 func TestTimeTextBeforeTheEpochUsesFloorDivision(t *testing.T) {
 	ctx := TimeContext{Now: domain.TimestampFromSecs(0)}
 	eq(t, TimeText(en, domain.Some(domain.Timestamp(-1)), ctx), "Yesterday at 23:59", "-1 ms is the previous day")

@@ -57,6 +57,7 @@ func postedIDs(c *platform.FakeNotifier) []string {
 }
 
 // Rust: notifications.rs::authorization_not_requested_until_first_registered_account
+// CORE-301
 func TestAuthorizationNotRequestedUntilFirstRegisteredAccount(t *testing.T) {
 	r := newNRig()
 	r.feed(domain.RegistrationEvent{Account: accT, State: domain.RegistrationInProgress})
@@ -69,6 +70,7 @@ func TestAuthorizationNotRequestedUntilFirstRegisteredAccount(t *testing.T) {
 }
 
 // Rust: notifications.rs::denial_is_recorded_not_nagged_and_nothing_posted
+// CORE-301
 func TestDenialIsRecordedNotNaggedAndNothingPosted(t *testing.T) {
 	r := newNRig()
 	r.center.SetGrant(platform.AuthDenied)
@@ -81,6 +83,7 @@ func TestDenialIsRecordedNotNaggedAndNothingPosted(t *testing.T) {
 }
 
 // Rust: notifications.rs::posts_on_incoming_with_actions_category_and_default_sound
+// CORE-303
 func TestPostsOnIncomingWithActionsCategoryAndDefaultSound(t *testing.T) {
 	r := newNRig()
 	r.register()
@@ -99,6 +102,7 @@ func TestPostsOnIncomingWithActionsCategoryAndDefaultSound(t *testing.T) {
 }
 
 // Rust: notifications.rs::incoming_posted_only_once_per_call
+// CORE-303
 func TestIncomingPostedOnlyOncePerCall(t *testing.T) {
 	r := newNRig()
 	r.register()
@@ -109,6 +113,7 @@ func TestIncomingPostedOnlyOncePerCall(t *testing.T) {
 }
 
 // Rust: notifications.rs::removed_when_answered
+// CORE-305
 func TestNotificationRemovedWhenAnswered(t *testing.T) {
 	r := newNRig()
 	r.register()
@@ -132,6 +137,7 @@ func TestNotificationRemovedWhenDeclinedLocally(t *testing.T) {
 }
 
 // Rust: notifications.rs::removed_when_caller_cancels_and_missed_posted
+// CORE-306
 func TestNotificationRemovedWhenCallerCancelsAndMissedPosted(t *testing.T) {
 	r := newNRig()
 	r.register()
@@ -172,6 +178,7 @@ func TestNotificationsTwoCallsIndependent(t *testing.T) {
 }
 
 // Rust: notifications.rs::missed_notification_cleared_when_calls_view_shown
+// CORE-307
 func TestMissedNotificationClearedWhenCallsViewShown(t *testing.T) {
 	r := newNRig()
 	r.register()
@@ -185,6 +192,7 @@ func TestMissedNotificationClearedWhenCallsViewShown(t *testing.T) {
 
 // Rust: notifications.rs::removal_never_overtakes_post (From testRemovalNeverOvertakesPost: both in one burst,
 // executed in order)
+// CORE-308
 func TestRemovalNeverOvertakesPost(t *testing.T) {
 	r := newNRig()
 	r.register()
@@ -201,6 +209,7 @@ func TestRemovalNeverOvertakesPost(t *testing.T) {
 }
 
 // Rust: notifications.rs::hostile_caller_never_reaches_notification_raw
+// CORE-312
 func TestHostileCallerNeverReachesNotificationRaw(t *testing.T) {
 	r := newNRig()
 	r.register()
@@ -209,6 +218,7 @@ func TestHostileCallerNeverReachesNotificationRaw(t *testing.T) {
 }
 
 // Rust: notifications.rs::hostile_account_title_is_sanitised_and_empty_title_omitted
+// CORE-304
 func TestHostileAccountTitleIsSanitisedAndEmptyTitleOmitted(t *testing.T) {
 	r := newNRig()
 	r.register()
@@ -225,6 +235,7 @@ func TestHostileAccountTitleIsSanitisedAndEmptyTitleOmitted(t *testing.T) {
 }
 
 // Rust: notifications.rs::incoming_suppressed_only_when_frontmost_and_key (From NotificationPresentationTests)
+// CORE-311
 func TestIncomingSuppressedOnlyWhenFrontmostAndKey(t *testing.T) {
 	in, missed := platform.NotificationIncomingCall, platform.NotificationMissedCall
 	eq(t, DecidePresentation(in, true, true), Suppress)

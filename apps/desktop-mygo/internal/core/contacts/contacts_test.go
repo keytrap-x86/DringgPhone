@@ -79,6 +79,7 @@ func eqContacts(t *testing.T, got, want []Contact) {
 }
 
 // Rust: contacts.rs::crud_normalizes_and_persists_stable_identities
+// Parity: CORE-108, CORE-109, CORE-110, CORE-112.
 func TestCrudNormalizesAndPersistsStableIdentities(t *testing.T) {
 	model, repository := newModel(t)
 	z := must(model.Create(draft(" Zoe ", "+33 (1) 23-45")))
@@ -106,6 +107,7 @@ func TestCrudNormalizesAndPersistsStableIdentities(t *testing.T) {
 }
 
 // Rust: contacts.rs::search_is_case_insensitive_and_matches_formatted_numbers
+// Parity: CORE-113.
 func TestSearchIsCaseInsensitiveAndMatchesFormattedNumbers(t *testing.T) {
 	model, _ := newModel(t)
 	d := draft("Élodie", "+33 1 23")
@@ -123,6 +125,7 @@ func TestSearchIsCaseInsensitiveAndMatchesFormattedNumbers(t *testing.T) {
 }
 
 // Rust: contacts.rs::duplicate_destinations_normalize_phone_but_preserve_sip_user_case
+// Parity: CORE-107, CORE-109.
 func TestDuplicateDestinationsNormalizePhoneButPreserveSipUserCase(t *testing.T) {
 	model, _ := newModel(t)
 	original := must(model.Create(draft("Alice", "SIP:Alice@EXAMPLE.org")))
@@ -138,6 +141,7 @@ func TestDuplicateDestinationsNormalizePhoneButPreserveSipUserCase(t *testing.T)
 }
 
 // Rust: contacts.rs::csv_round_trip_keeps_unicode_commas_quotes_and_multiline_notes
+// Parity: CORE-120.
 func TestCsvRoundTripKeepsUnicodeCommasQuotesAndMultilineNotes(t *testing.T) {
 	source, _ := newModel(t)
 	d := draft("Élodie, \"Support\"", "sip:Élodie@example.org")
@@ -173,6 +177,7 @@ func TestCsvRoundTripKeepsUnicodeCommasQuotesAndMultilineNotes(t *testing.T) {
 }
 
 // Rust: contacts.rs::import_accepts_aliases_reordered_columns_and_ignores_unknown_columns
+// Parity: CORE-115.
 func TestImportAcceptsAliasesReorderedColumnsAndIgnoresUnknownColumns(t *testing.T) {
 	model, _ := newModel(t)
 	summary := must(model.ImportCSV("\xef\xbb\xbfnotes,Phone,Name,Company\r\n\"two\nlines\",(555) 123,Alice,Work\r\n,sip:b@example.org,Bob,Else\r\n"))
@@ -188,6 +193,7 @@ func TestImportAcceptsAliasesReorderedColumnsAndIgnoresUnknownColumns(t *testing
 }
 
 // Rust: contacts.rs::malformed_import_never_partially_saves
+// Parity: CORE-116, CORE-119.
 func TestMalformedImportNeverPartiallySaves(t *testing.T) {
 	model, repository := newModel(t)
 	must(model.Create(draft("Existing", "600")))
@@ -208,6 +214,7 @@ func TestMalformedImportNeverPartiallySaves(t *testing.T) {
 }
 
 // Rust: contacts.rs::importing_duplicates_counts_existing_and_same_file_rows
+// Parity: CORE-117.
 func TestImportingDuplicatesCountsExistingAndSameFileRows(t *testing.T) {
 	model, _ := newModel(t)
 	must(model.Create(draft("Keep this name", "600")))
@@ -227,6 +234,7 @@ func TestImportingDuplicatesCountsExistingAndSameFileRows(t *testing.T) {
 }
 
 // Rust: contacts.rs::failed_persistence_rolls_back_create_update_delete_and_import
+// Parity: CORE-108, CORE-123.
 func TestFailedPersistenceRollsBackCreateUpdateDeleteAndImport(t *testing.T) {
 	model, repository := newModel(t)
 	existing := must(model.Create(draft("Existing", "600")))
@@ -248,6 +256,7 @@ func TestFailedPersistenceRollsBackCreateUpdateDeleteAndImport(t *testing.T) {
 }
 
 // Rust: contacts.rs::unreadable_or_invalid_repository_blocks_writes_until_recovered
+// Parity: CORE-108, CORE-111.
 func TestUnreadableOrInvalidRepositoryBlocksWritesUntilRecovered(t *testing.T) {
 	model, repository := newModel(t)
 	existing := must(model.Create(draft("Existing", "600")))
@@ -285,6 +294,7 @@ func TestUnreadableOrInvalidRepositoryBlocksWritesUntilRecovered(t *testing.T) {
 }
 
 // Rust: contacts.rs::invalid_saved_files_are_never_read_as_an_empty_address_book
+// Parity: CORE-114, CORE-121.
 func TestInvalidSavedFilesAreNeverReadAsAnEmptyAddressBook(t *testing.T) {
 	model, _ := newModel(t)
 	must(model.Create(draft("Alice", "600")))
@@ -309,6 +319,7 @@ func TestInvalidSavedFilesAreNeverReadAsAnEmptyAddressBook(t *testing.T) {
 }
 
 // Rust: contacts.rs::rejects_invalid_fields_and_limits_before_saving
+// Parity: CORE-103, CORE-104, CORE-105, CORE-118.
 func TestRejectsInvalidFieldsAndLimitsBeforeSaving(t *testing.T) {
 	model, _ := newModel(t)
 	check := func(d ContactDraft, kind ErrorKind) {
@@ -338,6 +349,7 @@ func TestRejectsInvalidFieldsAndLimitsBeforeSaving(t *testing.T) {
 }
 
 // Rust: contacts.rs::restarted_id_generator_does_not_reuse_saved_identity
+// Parity: CORE-124.
 func TestRestartedIdGeneratorDoesNotReuseSavedIdentity(t *testing.T) {
 	initial, repository := newModel(t)
 	first := must(initial.Create(draft("First", "600")))
@@ -355,6 +367,7 @@ func fixture(t *testing.T, name string) string {
 }
 
 // Rust: contacts.rs::portable_fixture_matches_mobile_interchange_contract
+// Parity: CORE-126.
 func TestPortableFixtureMatchesMobileInterchangeContract(t *testing.T) {
 	model, _ := newModel(t)
 	csv := fixture(t, "portable.csv")

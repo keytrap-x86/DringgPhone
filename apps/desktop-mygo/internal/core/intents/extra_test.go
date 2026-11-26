@@ -30,6 +30,7 @@ func TestPinDefectAFailedAccountReadLeavesStorageModeCore(t *testing.T) {
 }
 
 // Defect (b), kept: SaveAccount returns the database write error but the account stays live (engine, state, secret).
+// Pins CORE-420.
 func TestPinDefectBSaveAccountKeepsAccountLiveWhenTheDatabaseWriteFails(t *testing.T) {
 	r := newRig()
 	r.Engine.FailOp("saveAccount", engineErr(8, "disk I/O error"))
@@ -128,6 +129,7 @@ func TestStoreIsSafeForConcurrentUse(t *testing.T) {
 
 // Subscribers are told about the change that includes the presence-revision bump, and see old and new states that are
 // independent copies of the live one.
+// Pins CORE-546, CORE-550.
 func TestSubscribersGetCopiesAndPresenceRevisionBump(t *testing.T) {
 	r := newRig()
 	var olds, news []*state.AppState

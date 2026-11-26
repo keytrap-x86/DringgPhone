@@ -35,6 +35,7 @@ func choiceTitles(cs []AudioChoice) []string {
 }
 
 // Rust: audio.rs::device_labels_keep_the_entire_name_in_choices_and_notices
+// CORE-193
 func TestDeviceLabelsKeepTheEntireNameInChoicesAndNotices(t *testing.T) {
 	name := "Microphone – " + strings.Repeat("Écouteurs USB ", 30) + "périphérique distant"
 	raw := name + "\u202E"
@@ -51,6 +52,7 @@ func TestDeviceLabelsKeepTheEntireNameInChoicesAndNotices(t *testing.T) {
 }
 
 // Rust: audio.rs::resolve_by_name_and_driver_not_index
+// CORE-189 CORE-468
 func TestResolveByNameAndDriverNotIndex(t *testing.T) {
 	p := AudioPreference{Input: keyOpt("USB Headset", "WASAPI"), Output: keyOpt("USB Headset", "WASAPI")}
 	plan := ResolveAudioSelection(p, testDevices())
@@ -71,6 +73,7 @@ func TestResolveByNameAndDriverNotIndex(t *testing.T) {
 }
 
 // Rust: audio.rs::missing_device_falls_back_to_default_with_notice
+// CORE-190 CORE-196
 func TestMissingDeviceFallsBackToDefaultWithNotice(t *testing.T) {
 	p := AudioPreference{Input: keyOpt("Gone Mic", "WASAPI"), Output: keyOpt("Gone \u202ESpeaker", "WASAPI")}
 	plan := ResolveAudioSelection(p, testDevices())
@@ -84,6 +87,7 @@ func TestMissingDeviceFallsBackToDefaultWithNotice(t *testing.T) {
 }
 
 // Rust: audio.rs::direction_is_respected
+// CORE-188
 func TestAudioDirectionIsRespected(t *testing.T) {
 	speakerAsInput := AudioPreference{Input: keyOpt("Built-in Speakers", "WASAPI")}
 	plan := ResolveAudioSelection(speakerAsInput, testDevices())
@@ -92,6 +96,7 @@ func TestAudioDirectionIsRespected(t *testing.T) {
 }
 
 // Rust: audio.rs::choices_list_default_first_and_strikes_missing
+// CORE-191 CORE-192 CORE-470
 func TestChoicesListDefaultFirstAndStrikesMissing(t *testing.T) {
 	c := AudioChoices(en, testDevices(), noKey(), true)
 	eqSlice(t, choiceTitles(c), []string{"System default (Built-in Mic)", "Built-in Mic", "USB Headset"}) // only input-capable devices
@@ -110,6 +115,7 @@ func TestChoicesListDefaultFirstAndStrikesMissing(t *testing.T) {
 }
 
 // Rust: audio.rs::preference_persistence_uses_identity_derived_keys
+// CORE-186 CORE-187 CORE-472
 func TestAudioPreferencePersistenceUsesIdentityDerivedKeys(t *testing.T) {
 	m := platform.NewInMemoryPreferences()
 	devID := platform.NewAppIdentity(domain.Some("org.dringg.phone.desktop.dev"))
@@ -127,6 +133,7 @@ func TestAudioPreferencePersistenceUsesIdentityDerivedKeys(t *testing.T) {
 
 // new (no Rust test): CORE-185 the stored encoding is "driver<US>name"; decode splits at the FIRST separator,
 // accepts an empty driver and rejects an empty name.
+// CORE-472 CORE-186
 func TestAudioDeviceKeyEncoding(t *testing.T) {
 	m := platform.NewInMemoryPreferences()
 	id := platform.NewAppIdentity(domain.Some("org.dringg.phone.desktop.dev"))
@@ -143,6 +150,7 @@ func TestAudioDeviceKeyEncoding(t *testing.T) {
 
 // new (no Rust test): CORE-184 matching is exact and case-sensitive; CORE-188 the first usable match wins; CORE-194 a
 // saved device present only in the other direction is appended as not connected.
+// CORE-468
 func TestAudioResolveFirstMatchAndOtherDirection(t *testing.T) {
 	isTrue(t, !NewAudioDeviceKey("usb headset", "WASAPI").Matches(testDevices()[2]), "case-sensitive")
 	dup := []domain.AudioDevice{dev(3, "X", "A", 0, 2, false, false), dev(4, "X", "A", 1, 0, false, false), dev(5, "X", "A", 1, 0, false, false)}

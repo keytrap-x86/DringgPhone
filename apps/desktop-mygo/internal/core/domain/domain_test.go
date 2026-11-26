@@ -11,6 +11,7 @@ import (
 )
 
 // Rust: domain/ids.rs::uuid_round_trip_and_version_bits
+// Parity: CORE-057, CORE-058, CORE-059.
 func TestUuidRoundTripAndVersionBits(t *testing.T) {
 	var ff [16]byte
 	for i := range ff {
@@ -44,6 +45,7 @@ func TestUuidRoundTripAndVersionBits(t *testing.T) {
 }
 
 // Rust: domain/enums.rs::raw_round_trip_keeps_unknown_values
+// Parity: CORE-052.
 func TestRawRoundTripKeepsUnknownValues(t *testing.T) {
 	for r := int32(-3); r < 12; r++ {
 		if CallStateFromRaw(r).Raw() != r || MediaStateFromRaw(r).Raw() != r || TransferStateFromRaw(r).Raw() != r ||
@@ -66,6 +68,7 @@ func TestRawRoundTripKeepsUnknownValues(t *testing.T) {
 }
 
 // Rust: domain/error.rs::presentable_error_mapping
+// Parity: CORE-066, CORE-067, CORE-557.
 func TestPresentableErrorMapping(t *testing.T) {
 	loc := i18n.Localizer{}
 	e := PresentableErrorFromEngine(loc, NewEngineError(ErrOther, "boom"), i18n.ActionAnswer)
@@ -92,6 +95,7 @@ func TestPresentableErrorMapping(t *testing.T) {
 }
 
 // Rust: domain/stored.rs::round_trip_keeps_everything_and_has_no_password_field
+// Parity: CORE-074.
 func TestRoundTripKeepsEverythingAndHasNoPasswordField(t *testing.T) {
 	a := NewStoredAccount(UUIDFromUint64(5), "1003", "pbx.example:5060")
 	a.DisplayName = Some("Home")
@@ -123,6 +127,7 @@ func TestRoundTripKeepsEverythingAndHasNoPasswordField(t *testing.T) {
 }
 
 // Rust: domain/stored.rs::unknown_values_fail_closed
+// Parity: CORE-075.
 func TestUnknownValuesFailClosed(t *testing.T) {
 	s := NewSavedAccount("u", "d")
 	s.UUID = Some(UUIDFromUint64(1))
@@ -142,6 +147,7 @@ func TestUnknownValuesFailClosed(t *testing.T) {
 }
 
 // Rust: domain/stored.rs::configuration_links_history_by_uuid_and_register_follows_enabled
+// Parity: CORE-072, CORE-073.
 func TestConfigurationLinksHistoryByUuidAndRegisterFollowsEnabled(t *testing.T) {
 	a := NewStoredAccount(UUIDFromUint64(9), "u", "d")
 	a.Transport = StoredTCP
@@ -168,7 +174,7 @@ func TestConfigurationLinksHistoryByUuidAndRegisterFollowsEnabled(t *testing.T) 
 	}
 }
 
-// new (no Rust test): CORE-052/CORE-053/CORE-054/CORE-055/CORE-056 raw values and defaults.
+// new (no Rust test): CORE-052/CORE-055/CORE-056 raw values and defaults.
 func TestRawValuesAndDefaults(t *testing.T) {
 	if TransportUDP != 0 || TransportTCP != 1 || TransportTLS != 2 || SrtpMandatory != 2 {
 		t.Error("transport/srtp raw")

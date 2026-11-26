@@ -96,6 +96,7 @@ func TestRigMatchesTheRustRig(t *testing.T) {
 }
 
 // Rust: app_status.rs::statuses_follow_registration_and_show_notice_actions
+// CORE-174 CORE-175 CORE-176
 func TestStatusesFollowRegistrationAndShowNoticeActions(t *testing.T) {
 	r := wiring.NewRig()
 	eq(t, len(AccountStatuses(en, r.Store.State())), 0)
@@ -117,6 +118,7 @@ func TestStatusesFollowRegistrationAndShowNoticeActions(t *testing.T) {
 }
 
 // Rust: app_status.rs::incoming_attention_raises_per_new_ringing_call_and_releases_when_none_rings
+// CORE-178
 func TestIncomingAttentionRaisesPerNewRingingCallAndReleasesWhenNoneRings(t *testing.T) {
 	r := wiring.NewRig()
 	s0 := r.Store.State()
@@ -138,6 +140,7 @@ func TestIncomingAttentionRaisesPerNewRingingCallAndReleasesWhenNoneRings(t *tes
 }
 
 // Rust: app_status.rs::account_title_is_sanitised
+// CORE-171
 func TestAccountTitleIsSanitised(t *testing.T) {
 	r := wiring.NewRig()
 	a := domain.NewStoredAccount(domain.UUIDFromUint64(8), "10\u202E03", "pbx")
@@ -148,6 +151,7 @@ func TestAccountTitleIsSanitised(t *testing.T) {
 }
 
 // Rust: app_status.rs::calls_tab_title_banner_and_ticker
+// CORE-177 CORE-179 CORE-180 CORE-183
 func TestCallsTabTitleBannerAndTicker(t *testing.T) {
 	r := wiring.NewRig()
 	eq(t, CallsTabTitle(en, r.Store.State()), "Calls")
@@ -170,6 +174,7 @@ func TestCallsTabTitleBannerAndTicker(t *testing.T) {
 }
 
 // Rust: app_status.rs::banner_text_is_sanitised
+// CORE-181
 func TestBannerTextIsSanitised(t *testing.T) {
 	r := wiring.NewRig()
 	r.Send(incomingEv(5, "\"Ev\u202Eil\x07\" <sip:200@pbx>"))

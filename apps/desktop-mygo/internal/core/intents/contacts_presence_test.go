@@ -27,6 +27,7 @@ func presenceEvent(id, account int32, state domain.PresenceState) domain.Event {
 }
 
 // Rust: contacts_presence.rs::presence_uses_notifications_and_clears_on_disconnect_without_guessing_offline
+// Pins CORE-459, CORE-460, CORE-461.
 func TestPresenceUsesNotificationsAndClearsOnDisconnectWithoutGuessingOffline(t *testing.T) {
 	r := presenceReady(t)
 	var m ContactsPresence
@@ -47,6 +48,7 @@ func TestPresenceUsesNotificationsAndClearsOnDisconnectWithoutGuessingOffline(t 
 }
 
 // Rust: contacts_presence.rs::edits_filters_and_account_changes_retire_old_watch_ids
+// Pins CORE-458, CORE-565.
 func TestEditsFiltersAndAccountChangesRetireOldWatchIds(t *testing.T) {
 	r := presenceReady(t)
 	var m ContactsPresence
@@ -72,6 +74,7 @@ func TestEditsFiltersAndAccountChangesRetireOldWatchIds(t *testing.T) {
 }
 
 // Rust: contacts_presence.rs::subscriptions_are_bounded_and_failure_does_not_cause_retry_storms
+// Pins CORE-458.
 func TestSubscriptionsAreBoundedAndFailureDoesNotCauseRetryStorms(t *testing.T) {
 	r := presenceReady(t)
 	var m ContactsPresence

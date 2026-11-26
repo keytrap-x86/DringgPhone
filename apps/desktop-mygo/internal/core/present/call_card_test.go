@@ -17,6 +17,7 @@ func cardOf(c domain.CallInfo) CallCardPresentation {
 func hasCardAction(a []CardAction, x CardAction) bool { return containsCardAction(a, x) }
 
 // Rust: call_card.rs::state_table
+// CORE-202 CORE-203 CORE-204 CORE-205 CORE-206 CORE-207 CORE-208 CORE-214
 func TestStateTable(t *testing.T) {
 	dialing := cardOf(call(domain.CallDialing))
 	eqSlice(t, dialing.Actions, []CardAction{CardHangUp})
@@ -65,6 +66,7 @@ func TestStateTable(t *testing.T) {
 }
 
 // Rust: call_card.rs::remote_name_is_sanitised_and_limited
+// CORE-215 CORE-220
 func TestRemoteNameIsSanitisedAndLimited(t *testing.T) {
 	hostile := with(call(domain.CallActive), func(c *domain.CallInfo) {
 		c.RemoteURI = "\"Al\u202Eice\u0007\n" + strings.Repeat("x", 300) + "\" <sip:1@pbx>"
@@ -77,6 +79,7 @@ func TestRemoteNameIsSanitisedAndLimited(t *testing.T) {
 }
 
 // Rust: call_card.rs::caller_name_is_formatted_without_changing_the_call_target
+// CORE-215
 func TestCallerNameIsFormattedWithoutChangingTheCallTarget(t *testing.T) {
 	uri := "\"BALL Eug\u00E8ne\" <sip:2024-visionic@pbx;transport=tls>"
 	card := cardOf(with(call(domain.CallActive), func(c *domain.CallInfo) { c.RemoteURI = uri }))
@@ -85,6 +88,7 @@ func TestCallerNameIsFormattedWithoutChangingTheCallTarget(t *testing.T) {
 }
 
 // Rust: call_card.rs::security_indicator_never_implies_security_without_srtp
+// CORE-206 CORE-219
 func TestSecurityIndicatorNeverImpliesSecurityWithoutSrtp(t *testing.T) {
 	sec := func(c domain.CallInfo) Security { return cardOf(c).Security }
 	a := func(m domain.MediaState, srtp bool) domain.CallInfo {
@@ -103,6 +107,7 @@ func TestSecurityIndicatorNeverImpliesSecurityWithoutSrtp(t *testing.T) {
 }
 
 // Rust: call_card.rs::ended_cards_and_collapse_timing
+// CORE-209 CORE-210 CORE-211 CORE-213
 func TestEndedCardsAndCollapseTiming(t *testing.T) {
 	ended := func(status int32, reason string) domain.CallInfo {
 		return with(call(domain.CallEnded), func(c *domain.CallInfo) { c.SipStatus, c.Reason = status, reason })
@@ -129,12 +134,14 @@ func TestEndedCardsAndCollapseTiming(t *testing.T) {
 }
 
 // Rust: call_card.rs::hold_label_follows_requested_flag_immediately
+// CORE-216
 func TestHoldLabelFollowsRequestedFlagImmediately(t *testing.T) {
 	c := with(call(domain.CallActive), func(c *domain.CallInfo) { c.Media, c.HoldRequested = domain.MediaActive, true })
 	isTrue(t, cardOf(c).HoldIsResume)
 }
 
 // Rust: call_card.rs::card_carries_the_transfer_state
+// CORE-217
 func TestCardCarriesTheTransferState(t *testing.T) {
 	a := func(tr domain.Option[domain.TransferProgress]) domain.CallInfo {
 		return with(call(domain.CallActive), func(c *domain.CallInfo) { c.Media, c.SrtpActive, c.Transfer = domain.MediaActive, true, tr })
@@ -149,6 +156,7 @@ func TestCardCarriesTheTransferState(t *testing.T) {
 }
 
 // Rust: call_card.rs::ended_card_with_unknown_transfer_outcome_says_so_and_stays
+// CORE-212 CORE-218
 func TestEndedCardWithUnknownTransferOutcomeSaysSoAndStays(t *testing.T) {
 	c := with(call(domain.CallEnded), func(c *domain.CallInfo) {
 		c.SipStatus = 200
@@ -242,6 +250,7 @@ func TestTransferOutcomeUnknownWhenTheCallEndsAfterAcceptedOrProgressCard(t *tes
 }
 
 // Rust: reducer.rs::success_then_ended_gives_transferred_presentation
+// Parity: CORE-033.
 func TestSuccessThenEndedGivesTransferredPresentationCard(t *testing.T) {
 	c := tfold(csT(domain.CallActive), trEvent(reqd, 0, ""), trEvent(succd, 200, ""),
 		csEvent(cardCallID, domain.CallEnded, domain.DirectionOutgoing, "sip:600@x", 200, "Normal call clearing")).Unwrap()

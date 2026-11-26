@@ -17,6 +17,7 @@ func tText(phase domain.TransferPhase, status int32) string {
 }
 
 // Rust: transfer.rs::state_mapping
+// CORE-395, CORE-396, CORE-397, CORE-398, CORE-399, CORE-400, CORE-401, CORE-402
 func TestStateMapping(t *testing.T) {
 	isTrue(t, MakeTransferPresentation(en, domain.None[domain.TransferProgress]()).IsNone())
 	eq(t, tText(domain.PhaseRequested, 0), "Transfer requested\u2026")
@@ -35,6 +36,7 @@ func TestStateMapping(t *testing.T) {
 }
 
 // Rust: transfer.rs::failure_message_has_status_and_reason_and_is_dismissible
+// CORE-403, CORE-404, CORE-406
 func TestFailureMessageHasStatusAndReasonAndIsDismissible(t *testing.T) {
 	f := tp(domain.PhaseFailed, 400, "Bad Request", false).Unwrap()
 	eq(t, f.Text, "Transfer failed (400 Bad Request)")
@@ -47,6 +49,7 @@ func TestFailureMessageHasStatusAndReasonAndIsDismissible(t *testing.T) {
 }
 
 // Rust: transfer.rs::failure_reason_from_the_network_is_sanitised
+// CORE-404
 func TestFailureReasonFromTheNetworkIsSanitised(t *testing.T) {
 	hostile := "Busy\u202E\u0007\nHere" + strings.Repeat("x", 500)
 	text := tp(domain.PhaseFailed, 486, hostile, false).Unwrap().Text
@@ -56,6 +59,7 @@ func TestFailureReasonFromTheNetworkIsSanitised(t *testing.T) {
 }
 
 // Rust: transfer.rs::second_transfer_disabled_while_one_is_in_flight
+// CORE-407, CORE-445, CORE-520
 func TestSecondTransferDisabledWhileOneIsInFlight(t *testing.T) {
 	isTrue(t, CanStartTransfer(domain.None[domain.TransferProgress]()))
 	for _, ph := range []domain.TransferPhase{domain.PhaseRequested, domain.PhaseAccepted, domain.PhaseProgress} {
@@ -67,6 +71,7 @@ func TestSecondTransferDisabledWhileOneIsInFlight(t *testing.T) {
 }
 
 // Rust: transfer.rs::outcome_unknown_is_never_a_failure
+// CORE-405, CORE-406
 func TestOutcomeUnknownIsNeverAFailure(t *testing.T) {
 	u := tp(domain.PhaseOutcomeUnknown, 202, "Accepted", false).Unwrap()
 	eq(t, u.Kind, TransferKindOutcomeUnknown)

@@ -12,6 +12,7 @@ func supCall(r *Rig, id int32, st domain.CallState) {
 }
 
 // Rust: supervised.rs::begin_holds_uses_same_account_and_early_cancel_returns_original
+// Pins CORE-607, CORE-610, CORE-612, CORE-615.
 func TestBeginHoldsUsesSameAccountAndEarlyCancelReturnsOriginal(t *testing.T) {
 	rig := newRig()
 	supCall(rig, 1, domain.CallActive)
@@ -25,6 +26,7 @@ func TestBeginHoldsUsesSameAccountAndEarlyCancelReturnsOriginal(t *testing.T) {
 }
 
 // Rust: supervised.rs::invalid_destination_and_dial_failure_do_not_strand_original_on_hold
+// Pins CORE-608, CORE-613.
 func TestInvalidDestinationAndDialFailureDoNotStrandOriginalOnHold(t *testing.T) {
 	rig := newRig()
 	supCall(rig, 1, domain.CallActive)
@@ -37,6 +39,7 @@ func TestInvalidDestinationAndDialFailureDoNotStrandOriginalOnHold(t *testing.T)
 }
 
 // Rust: supervised.rs::answered_completion_waits_for_outcome_and_success_cleans_consultation
+// Pins CORE-607, CORE-614, CORE-616.
 func TestAnsweredCompletionWaitsForOutcomeAndSuccessCleansConsultation(t *testing.T) {
 	rig := newRig()
 	supCall(rig, 1, domain.CallActive)
@@ -55,6 +58,7 @@ func TestAnsweredCompletionWaitsForOutcomeAndSuccessCleansConsultation(t *testin
 }
 
 // Rust: supervised.rs::ended_dismissed_consultation_keeps_return_available_without_invalid_hangup
+// Pins CORE-607, CORE-618.
 func TestEndedDismissedConsultationKeepsReturnAvailableWithoutInvalidHangup(t *testing.T) {
 	rig := newRig()
 	supCall(rig, 1, domain.CallActive)
@@ -70,6 +74,7 @@ func TestEndedDismissedConsultationKeepsReturnAvailableWithoutInvalidHangup(t *t
 }
 
 // Rust: supervised.rs::failed_refer_retains_calls_and_unknown_outcome_does_not_hangup_consultation
+// Pins CORE-616, CORE-617.
 func TestFailedReferRetainsCallsAndUnknownOutcomeDoesNotHangupConsultation(t *testing.T) {
 	rig := newRig()
 	supCall(rig, 1, domain.CallActive)

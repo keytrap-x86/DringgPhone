@@ -11,6 +11,7 @@ import (
 // validate_draft, address_key) and dial.rs (sanitise_paste); there is no Rust test for them.
 
 // new (no Rust test): nasty inputs for the strict CSV parser.
+// Parity: CORE-119.
 func TestNastyCsvParser(t *testing.T) {
 	type want struct {
 		rows   [][]string
@@ -83,6 +84,7 @@ func TestNastyCsvParser(t *testing.T) {
 func bigName(n int) string { return strings.Repeat("n", n) }
 
 // new (no Rust test): nasty inputs for ImportCSV; every failure leaves the book untouched.
+// Parity: CORE-103, CORE-104, CORE-106, CORE-115, CORE-118.
 func TestNastyImportCsv(t *testing.T) {
 	const invalidName = "Enter a name of at most 256 UTF-8 bytes without control characters."
 	const invalidAddress = "Enter a phone number or SIP address of at most 1024 UTF-8 bytes without whitespace or control characters."
@@ -178,6 +180,7 @@ func TestNastyImportCsv(t *testing.T) {
 }
 
 // new (no Rust test): nasty inputs for DecodeStorage.
+// Parity: CORE-114, CORE-121, CORE-122.
 func TestNastyDecodeStorage(t *testing.T) {
 	const h = "# dringg-contacts 1\n"
 	const cols = "id,name,address,email,notes\r\n"
@@ -246,6 +249,7 @@ func TestNastyDecodeStorage(t *testing.T) {
 }
 
 // new (no Rust test): exact bytes written for storage and interchange (header, quoting, CRLF, ids unquoted).
+// Parity: CORE-102, CORE-120.
 func TestExactStorageAndInterchangeBytes(t *testing.T) {
 	id := Uuid{15: 1}
 	c := Contact{ID: id, Name: `a"b`, Address: "600", Email: "e@x", Notes: "l1\nl2\r\n"}
@@ -265,6 +269,7 @@ func TestExactStorageAndInterchangeBytes(t *testing.T) {
 }
 
 // new (no Rust test): address_key.
+// Parity: CORE-107.
 func TestAddressKeyTable(t *testing.T) {
 	for in, want := range map[string]string{
 		"sip:Alice@EXAMPLE.org":           "sip:Alice@example.org",
@@ -338,6 +343,7 @@ func TestRustToLower(t *testing.T) {
 }
 
 // new (no Rust test): sorting is by lower-cased name, then address, then identity, and search covers every field.
+// Parity: CORE-112, CORE-113.
 func TestSortOrderAndSearchFields(t *testing.T) {
 	model, _ := newModel(t)
 	for _, d := range []ContactDraft{

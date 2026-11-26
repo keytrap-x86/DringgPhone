@@ -113,31 +113,46 @@ func TestAudioMissingDeviceNotice(t *testing.T) {
 	}
 }
 
-// A device that appears while the pane is shown updates the pickers: through the core's change report, and through the poll.
+// A device that appears while the pane is shown updates the pickers when the core says its audio model changed
+// (Snapshot.AudioReloads). The pane has no poll of its own: the core's hardware poll runs while it is shown.
 func TestAudioHotPlug(t *testing.T) {
 	h := newHarness(t, opts("en", 1040))
 	l := loc(h)
 	h.onAudio()
-	before := strings.Count(strings.Join(h.asked(), ","), "audio-read")
+	reads := func() int { return strings.Count(strings.Join(h.asked(), ","), "audio-read") }
+	before := reads()
 	more := append(slices.Clone(devices), domain.AudioDevice{ID: 4, Name: "Conference Puck", Driver: "CoreAudio", InputChannels: 1, OutputChannels: 2})
 	h.Fake.Rig.Engine.SetDevices(more)
-	h.Core.audio.Reload(h.Fake.Rig.Store, false) // what the core does when it reports the change
-	h.Fake.Send(domain.NewAudioDevicesChangedEvent())
+	h.Core.audio.Reload(h.Fake.Rig.Store, false) // what the core's reload does
 	h.Settle()
-	if after := strings.Count(strings.Join(h.asked(), ","), "audio-read"); after <= before {
-		t.Fatalf("the change report did not re-read the devices (%d reads)", after)
+	if reads() != before {
+		t.Fatal("a change the core did not report was read (the pane polls)")
+	}
+	h.Fake.BumpAudioReloads() // ... and what it then reports
+	h.Settle()
+	if reads() <= before {
+		t.Fatalf("the report of the core did not re-read the devices (%d reads)", reads())
 	}
 	h.press(l.T(i18n.Microphone))
 	if !h.Has("Conference Puck") {
 		t.Fatalf("the new device is not offered: %s", h.screen())
 	}
-	// the safety net: a change nobody reported is seen within the poll period
-	h.Key(0, 27) // close the popup
-	n := strings.Count(strings.Join(h.asked(), ","), "audio-read")
-	h.Elapse(3200)
+	h.Key(0, ui.KeyEscape) // close the popup
+	// no poll: a long time with no report asks nothing
+	n := reads()
+	h.Elapse(10000)
 	h.Settle()
-	if strings.Count(strings.Join(h.asked(), ","), "audio-read") <= n {
-		t.Fatal("the pane does not poll while it is shown")
+	if reads() != n {
+		t.Fatalf("the pane polls while it is shown (%d reads after 10 s)", reads()-n)
+	}
+	// a report while another pane is shown reads nothing; coming back reads once
+	h.Click(present.SettingsPaneGeneral.Title(l))
+	h.Settle()
+	n = reads()
+	h.Fake.BumpAudioReloads()
+	h.Settle()
+	if reads() != n {
+		t.Fatal("the Audio pane read while it was not shown")
 	}
 }
 

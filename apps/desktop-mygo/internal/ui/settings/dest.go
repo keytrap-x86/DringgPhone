@@ -95,7 +95,7 @@ func New(svc shell.Services, core Core, themes *theme.Manager, ids platform.IDGe
 	if ids == nil {
 		ids = randomIDs{}
 	}
-	return &Dest{svc: svc, core: core, themes: themes, ids: ids, pane: present.SettingsPaneGeneral, gen: general{keepRunning: true}}
+	return &Dest{svc: svc, core: core, themes: themes, ids: ids, pane: present.SettingsPaneGeneral}
 }
 
 type randomIDs struct{}
@@ -125,31 +125,25 @@ func (d *Dest) ID() shell.DestID { return shell.DestSettings }
 // Title implements shell.Destination.
 func (d *Dest) Title(loc i18n.Localizer) string { return loc.T(i18n.Settings) }
 
-// Entered shows the remembered pane (in the compact layout too: its Back button leads to the list of panes), takes the request
-// that opened Settings, and reads what the core keeps on the SLOW lane (the remembered pane, the keep-running preference).
+// Entered shows the remembered pane (in the compact layout too: its Back button leads to the list of panes) and takes the request
+// that opened Settings. The remembered pane and the keep-running preference are the core's own published values
+// (Snapshot.SettingsPane, Snapshot.KeepRunning): nothing is read on the SLOW lane for them. The saved appearance is not published
+// by the core yet, so it is still read once on the SLOW lane.
 func (d *Dest) Entered(f shell.Frame) {
 	d.current = true
 	d.inPane = true
 	if !d.loaded {
 		d.loaded = true
-		var (
-			pane present.SettingsPane
-			look present.AppearanceMode
-			keep bool
-			ok   bool
-		)
+		if !d.paneSet {
+			d.pane = f.Snap.SettingsPane
+		}
+		var look present.AppearanceMode
+		var ok bool
 		d.svc.SlowJob(func(e *app.Env) {
-			keep = true
 			if e.Prefs != nil {
-				pane, ok = e.Prefs.SettingsPane(), true
-				keep = e.Prefs.KeepRunningInTray()
-				look = e.Prefs.Appearance()
+				look, ok = e.Prefs.Appearance(), true
 			}
 		}, func() {
-			if ok && !d.paneSet {
-				d.pane = pane
-			}
-			d.gen.keepRunning, d.gen.keepKnown = keep, true
 			if ok && !d.gen.appKnown { // a choice made meanwhile is newer than what was read
 				d.gen.appearance, d.gen.appKnown = look, true
 			}
@@ -165,6 +159,7 @@ func (d *Dest) Entered(f shell.Frame) {
 func (d *Dest) Left() {
 	d.current = false
 	d.acc.delOpen, d.acc.guardOpen, d.acc.pending = false, false, nil
+	d.acc.delWas, d.acc.hasRefocus = false, false
 	// a form that outlives the visit is kept for the user's return, without its password (that buffer is never kept: the form then asks for it
 	// again, see clearPassword); a clean one is not
 	d.leaveForm()
@@ -228,6 +223,7 @@ func (d *Dest) noticeRinging(f shell.Frame) {
 	d.ringSeen = now
 	if fresh {
 		d.acc.delOpen, d.acc.guardOpen, d.acc.pending = false, false, nil
+		d.acc.delWas, d.acc.hasRefocus = false, false
 	}
 }
 
@@ -264,30 +260,35 @@ func (d *Dest) Escape() bool {
 	return false
 }
 
-// Typed takes every key typed with no text control focused: nothing here is a number field, and a digit must not leave for the
-// tones of a live call while a confirmation is open.
-func (d *Dest) Typed(shell.Frame, rune) bool { return true }
+// Typed: a digit typed with no text control focused is a tone only in the one case the window decides (a call on the speaker in Tones
+// mode), as on History. It is never a tone while a question of this screen is open (a confirmation must not leave for a live call).
+func (d *Dest) Typed(shell.Frame, rune) bool { return d.acc.delOpen || d.acc.guardOpen }
 
 // Shortcuts: Mod+, is the window's (it does nothing while Settings is open, UI-193); Escape is Escape above.
 func (d *Dest) Shortcuts(kit.OS, i18n.Localizer) []shell.Shortcut { return nil }
 
 // ---- requests ----
 
-// takeRequest takes the pending request to open a pane, to add an account or to edit one, once.
+// takeRequest takes the pending request to open a pane, to add an account or to edit one, once. The request comes from the core's
+// mailbox (PostNavigation): a post while Settings is current wakes the window with a new snapshot, and the Observe of that snapshot
+// takes it, with no polling.
 func (d *Dest) takeRequest(f shell.Frame) {
 	req, ok := d.svc.TakeSettingsRequest()
 	if !ok {
 		return
 	}
 	switch req.Kind {
-	case present.NavEditAccount:
+	case app.NavEditAccount:
 		d.choosePane(present.SettingsPaneAccounts)
 		d.requestForm(f, opener{kind: openedByEdit, profile: req.Profile})
+	case app.NavAddAccount:
+		// the EMPTY form, whether or not an account exists (a form with changes asks before it is replaced)
+		d.choosePane(present.SettingsPaneAccounts)
+		d.requestForm(f, opener{kind: openedByAdd})
 	default:
 		if p, ok := req.Pane.Get(); ok {
 			d.choosePane(p)
-			// "Add account…" arrives as the Accounts pane with no account of its own to name: both of its sources (the Dial
-			// empty state, the status popover) offer it only while there is none, so the empty form opens.
+			// a plain "open Accounts" request opens the empty form only when no account exists yet
 			if p == present.SettingsPaneAccounts && len(f.Snap.State.Profiles) == 0 {
 				d.requestForm(f, opener{kind: openedByAdd})
 			}
@@ -331,7 +332,6 @@ func (d *Dest) syncShown(f shell.Frame) {
 
 // List builds the list pane: the panes (in the compact layout the stack's root).
 func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
-	d.takeRequest(f)
 	d.syncShown(f)
 	d.paneList(c, env, loc, f)
 	if f.Compact() {
@@ -343,7 +343,6 @@ func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 
 // Detail builds the selected pane, with its confirmations.
 func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
-	d.takeRequest(f)
 	d.syncShown(f)
 	switch d.pane {
 	case present.SettingsPaneAccounts:

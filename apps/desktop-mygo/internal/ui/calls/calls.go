@@ -43,6 +43,10 @@ type Dest struct {
 
 	// need is the measured height of the kit card block (see short).
 	need cardNeed
+
+	// hung is the failure counter (Rearm) at which a hang up of a call was reported to the core: the hang up controls of the card,
+	// of the compact surface, of the summary and of the consultation do not share a latch, so the screen keeps it (hangUp).
+	hung map[domain.CallID]uint64
 }
 
 // New builds the destination over the window's services.
@@ -69,6 +73,11 @@ func (d *Dest) Observe(f shell.Frame) {
 	for id := range d.seen {
 		if _, ok := s.Calls[id]; !ok {
 			delete(d.seen, id)
+		}
+	}
+	for id := range d.hung {
+		if _, ok := s.Calls[id]; !ok {
+			delete(d.hung, id)
 		}
 	}
 	for _, c := range s.CallList() {

@@ -34,9 +34,6 @@ import (
 )
 
 const (
-	// pollEvery is how often the availability read on the slow lane is looked at again while contacts are watched: the core
-	// does not wake the screens for a presence event (it only folds it into the watches), so the view asks.
-	pollEvery = 2 * time.Second
 	// noticeLife is how long a confirmation stays.
 	noticeLife = 6 * time.Second
 	// exportName is the name proposed for the export file.
@@ -71,15 +68,6 @@ func WithPresence(fn func(*app.Env) *intents.ContactsPresence) Option {
 // WithRowObserver has fn called with the index of every row the view builds (tests count what a frame builds).
 func WithRowObserver(fn func(index int)) Option { return func(d *Dest) { d.rowSeen = fn } }
 
-// WithPollInterval sets how often the availability is read while contacts are watched.
-func WithPollInterval(every time.Duration) Option {
-	return func(d *Dest) {
-		if every > 0 {
-			d.pollEvery = every
-		}
-	}
-}
-
 // book is the copy of the address book the view reads.
 type book struct {
 	rows   []ccontacts.Contact
@@ -108,10 +96,9 @@ type presenceKey struct {
 
 // Dest is the Contacts destination.
 type Dest struct {
-	svc       shell.Services
-	picker    Picker
-	presence  func(*app.Env) *intents.ContactsPresence
-	pollEvery time.Duration
+	svc      shell.Services
+	picker   Picker
+	presence func(*app.Env) *intents.ContactsPresence
 
 	// the book, as the slow lane last showed it. byAddress is replaced as a whole and never changed in place, so a reader that took
 	// it may keep it.
@@ -141,7 +128,15 @@ type Dest struct {
 	detailOpen bool
 	form       *form
 	delOpen    bool
-	delTarget  ccontacts.Contact
+	// delByButton: the question was asked with the Delete button of the detail (not the Delete key of the list); delOpener is bound
+	// to that button.
+	delByButton bool
+	delWasOpen  bool
+	// refocusDelete: the question asked with the Delete button was cancelled: the button takes the keyboard when it is built next.
+	refocusDelete bool
+	// wantListFocus: the keyboard goes to the list when it is built next.
+	wantListFocus bool
+	delTarget     ccontacts.Contact
 	// ringSeen are the ringing calls already noticed (see noticeRinging).
 	ringSeen map[domain.CallID]bool
 
@@ -163,11 +158,16 @@ type Dest struct {
 	presSeq   uint64
 	avail     intents.PresenceSnapshot
 	watching  bool
-	// polling: a read of the availability is on the slow lane; pollSeq names the read that set it, so that the answer of a read
-	// started before the user left (or before the watches were made again) never clears the flag of a newer one.
-	polling bool
-	pollSeq uint64
-	pollDue time.Time
+	// reading: a read of the availability is on the slow lane; readSeq names the read that set it, so that the answer of a read
+	// started before the user left (or before the watches were made again) never clears the flag of a newer one. rereads: the core
+	// published another presence revision while a read ran, so one more read follows it. seenRev is the Snapshot.PresenceRevision
+	// the view has read for: the core bumps it whenever a presence event was applied to the watches and wakes the screens, so the
+	// view never polls.
+	reading  bool
+	rereads  bool
+	readSeq  uint64
+	seenRev  uint64
+	wantRead bool // a revision was published that no read has answered yet (kept while the watches are being made)
 
 	// groups cache
 	groups    []string
@@ -179,7 +179,7 @@ type Dest struct {
 
 // New builds the destination over the window's services.
 func New(svc shell.Services, opts ...Option) *Dest {
-	d := &Dest{svc: svc, picker: nativePicker{svc: svc}, pollEvery: pollEvery, visible: pageSize,
+	d := &Dest{svc: svc, picker: nativePicker{svc: svc}, visible: pageSize,
 		presence: func(e *app.Env) *intents.ContactsPresence { return e.Presence }}
 	for _, o := range opts {
 		o(d)
@@ -212,10 +212,10 @@ func (d *Dest) Entered(f shell.Frame) {
 func (d *Dest) Left() {
 	d.active = false
 	d.presSeq++
-	d.avail, d.watching, d.polling, d.presKeyOK = nil, false, false, false
-	d.pollSeq++ // a read still on the lane belongs to the visit that ended
+	d.avail, d.watching, d.reading, d.rereads, d.presKeyOK = nil, false, false, false, false
+	d.readSeq++ // a read still on the lane belongs to the visit that ended
 	d.callErr, d.callRefusal = domain.None[domain.PresentableError](), ""
-	d.delOpen = false
+	d.delOpen, d.delWasOpen, d.refocusDelete, d.wantListFocus = false, false, false, false
 	pf := d.presence
 	d.svc.SlowJob(func(e *app.Env) {
 		if p := pf(e); p != nil {
@@ -230,6 +230,10 @@ func (d *Dest) Observe(f shell.Frame) {
 	d.st = f.Snap.State
 	d.noticeRinging(f.Snap.State)
 	d.syncPresence()
+	if f.Snap.PresenceRevision != d.seenRev {
+		d.seenRev, d.wantRead = f.Snap.PresenceRevision, true
+	}
+	d.readAvailability()
 }
 
 // ShowsDetail: in the compact layout the form, or the detail of a contact, is the top of the stack.
@@ -371,41 +375,45 @@ func (d *Dest) syncPresence() {
 	}, func() {
 		if seq == d.presSeq {
 			d.avail, d.watching = out, len(out) > 0
+			d.readAvailability() // a revision that came while the watches were being made
 		}
 	})
 }
 
-// poll reads the availability the lane holds, at most one read at a time and one per interval (events are folded into the watches
-// on the lane without waking the screens).
-func (d *Dest) poll(c *ui.Context) {
-	if !d.active || !d.watching {
+// readAvailability reads the availability the lane holds, at most one read at a time (a revision that arrives during a read asks
+// for one more). The core folds a presence event into the watches on the lane and then publishes Snapshot.PresenceRevision.
+func (d *Dest) readAvailability() {
+	if !d.wantRead || !d.active || !d.watching {
 		return
 	}
-	now := c.Now()
-	if !d.polling && !now.Before(d.pollDue) {
-		d.polling = true
-		d.pollDue = now.Add(d.pollEvery)
-		d.pollSeq++
-		poll, seq := d.pollSeq, d.presSeq
-		pf := d.presence
-		var out intents.PresenceSnapshot
-		d.svc.SlowJob(func(e *app.Env) {
-			if p := pf(e); p != nil {
-				out = p.Snapshot()
-			}
-		}, func() {
-			if poll != d.pollSeq {
-				return // the visit that asked is over: the flag, and the answer, are not its to touch
-			}
-			d.polling = false
-			if seq == d.presSeq && d.active {
-				d.avail = out
-			}
-		})
+	if d.reading {
+		d.rereads = true
+		return
 	}
-	if wait := d.pollDue.Sub(now); wait > 0 {
-		c.After(wait)
-	}
+	d.wantRead = false
+	d.reading = true
+	d.readSeq++
+	read, seq := d.readSeq, d.presSeq
+	pf := d.presence
+	var out intents.PresenceSnapshot
+	d.svc.SlowJob(func(e *app.Env) {
+		if p := pf(e); p != nil {
+			out = p.Snapshot()
+		}
+	}, func() {
+		if read != d.readSeq {
+			return // the visit that asked is over: the flag, and the answer, are not its to touch
+		}
+		d.reading = false
+		if seq == d.presSeq && d.active {
+			d.avail = out
+		}
+		if d.rereads {
+			d.rereads = false
+			d.wantRead = true
+			d.readAvailability()
+		}
+	})
 }
 
 // status is the availability of a contact as the glyph and the word the views show (none for Unknown: nothing is claimed).
@@ -469,11 +477,11 @@ func (d *Dest) call(f shell.Frame, c ccontacts.Contact) {
 
 // ---- delete ----
 
-func (d *Dest) askDelete(c ccontacts.Contact) {
+func (d *Dest) askDelete(c ccontacts.Contact, byButton bool) {
 	if d.busy || d.ringing() { // a ringing call's card is never covered by the question
 		return
 	}
-	d.delTarget, d.delOpen = c, true
+	d.delTarget, d.delOpen, d.delByButton = c, true, byButton
 	d.err, d.notice = nil, ""
 }
 
@@ -481,7 +489,7 @@ func (d *Dest) askDelete(c ccontacts.Contact) {
 // Delete button is disabled then, and this is the guard behind it): a confirmation that closes the dialog and does nothing would
 // tell the user the contact is gone.
 func (d *Dest) confirmDelete(loc i18n.Localizer) {
-	id := d.delTarget.ID
+	id, byButton := d.delTarget.ID, d.delByButton
 	if d.busy {
 		return
 	}
@@ -494,6 +502,10 @@ func (d *Dest) confirmDelete(loc i18n.Localizer) {
 		d.noticeUntil = time.Time{}
 		if d.sel == domain.Some(id) {
 			d.sel, d.detailOpen = domain.None[ccontacts.Uuid](), false
+		}
+		if byButton {
+			// the Delete button of the detail is gone with the contact: the keyboard goes to the row now at its index
+			d.wantListFocus = true // asked of the list in the frame that builds it
 		}
 	})
 	d.delOpen = false
@@ -651,7 +663,7 @@ func (d *Dest) noticeRinging(st *state.AppState) {
 	}
 	d.ringSeen = now
 	if fresh {
-		d.delOpen = false
+		d.delOpen, d.delWasOpen, d.refocusDelete, d.wantListFocus = false, false, false, false
 		d.keepEditing()
 	}
 }
@@ -684,7 +696,7 @@ func (d *Dest) deleteSelected() {
 		return
 	}
 	if c, ok := d.selectedContact(); ok {
-		d.askDelete(c)
+		d.askDelete(c, false)
 	}
 }
 

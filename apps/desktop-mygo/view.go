@@ -16,7 +16,7 @@ import (
 	"dringgphone/desktop/internal/ui/shell"
 )
 
-const appName = "Dringg Phone"
+const appName = kit.DefaultAppName
 
 // appCore is what the window runs on: the shell's narrow interface and Settings' (the account, audio and preference intents). The
 // real core, *app.Core, satisfies both as it is; asking for the type here, instead of asserting it where it is used, is what makes a

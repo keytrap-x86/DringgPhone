@@ -36,9 +36,7 @@ func (e *env) watched() {
 		}
 	})
 	h.Fake.RunLanes()
-	h.Elapse(600)
-	h.Lanes()
-	h.Elapse(600)
+	h.Fake.BumpPresence() // the core publishes Snapshot.PresenceRevision after it folded the event into the watches
 	h.Settle()
 }
 

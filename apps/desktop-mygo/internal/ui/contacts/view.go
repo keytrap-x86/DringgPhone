@@ -38,7 +38,6 @@ func (d *Dest) frame(c *ui.Context, loc i18n.Localizer) {
 			c.After(d.noticeUntil.Sub(now))
 		}
 	}
-	d.poll(c)
 }
 
 // detailVisible: the lines of a call are drawn where the user is looking: in the detail when there is one.
@@ -61,9 +60,13 @@ func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 	d.frame(c, loc)
 	d.listFocus = false
 	ui.Column(c.Key("contacts")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		d.header(c, env, loc, f)
-		d.listFeedback(c, env, loc, f)
-		d.body(c, env, loc, f)
+		// the title, the controls and the lines of feedback are above the rows, inside the list when there is one
+		// (kit.RowListProps.Header: first in the Tab order, not scrolled), at the pane's own padding otherwise
+		head := func(padX float32) {
+			d.header(c, env, loc, f, padX)
+			d.listFeedback(c, env, loc, f, padX)
+		}
+		d.body(c, env, loc, f, head)
 	})
 	d.focusSearch = false // asked while there was no field to take it: not for a later frame
 	if !f.Compact() || !d.ShowsDetail() {
@@ -71,22 +74,10 @@ func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 	}
 }
 
-// scrollGutter is the width of the scroll bar that the list lays over its rows (8 DIPs, kit.ScrollbarStyleOf); tokens.SettingsBodyGutter
-// is that same gutter.
-const scrollGutter = tokens.SettingsBodyGutter
-
-// filesLabelWidth is the list width under which the import and export buttons are their icons only.
-// TOKEN NEEDED: no token names this width.
-const filesLabelWidth = 340
-
-// notesMinHeight is the least height of the Notes field of the form: three lines, where tokens.TextAreaMinHeight (100) is the security
-// field's. TOKEN NEEDED: a contact-form field height.
-const notesMinHeight = 76
-
 // header is the title with the Add button, the import and export buttons and the search field.
-func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, padX float32) {
 	idle := d.loaded && !d.busy && !d.picking
-	ui.Column(c.Key("header")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(vm.Pad, vm.Pad, vm.GapSmall, vm.Pad).Children(func() {
+	ui.Column(c.Key("header")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(vm.Pad, padX, vm.GapSmall, padX).Children(func() {
 		ui.Row(c.Key("title")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
 			kit.Text(c, loc.T(i18n.TabContacts), tokens.PageTitle).Grow(1).MinWidth(0).SingleLine()
 			if kit.Button(c, kit.ButtonProps{Key: "add", Label: loc.T(i18n.ContactAdd), AccessLabel: loc.T(i18n.ContactAdd), Icon: kit.IconPlus, Size: kit.SizeSm,
@@ -94,7 +85,7 @@ func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 				d.AddContact()
 			}
 		})
-		narrow := f.Width < filesLabelWidth
+		narrow := f.Width < tokens.ListNarrowContacts
 		files := func() {
 			// a narrow list keeps the two file buttons to their icons (same names, with a tip) and puts them by the search field
 			for _, b := range []struct {
@@ -141,12 +132,12 @@ func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 }
 
 // listFeedback: the failure of the book, the confirmation of the last operation and, when no detail shows them, the lines of a call.
-func (d *Dest) listFeedback(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+func (d *Dest) listFeedback(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, padX float32) {
 	here := !d.detailVisible(f)
 	if d.err == nil && d.notice == "" && !(here && d.hasCallLine()) {
 		return
 	}
-	ui.Column(c.Key("feedback")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(0, vm.Pad, vm.GapSmall, vm.Pad).Children(func() {
+	ui.Column(c.Key("feedback")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(0, padX, vm.GapSmall, padX).Children(func() {
 		if d.err != nil {
 			kit.ErrorNotice(c, kit.NoticeProps{Key: "contacts-error", Severity: kit.NoticeError, Title: errText(loc, d.err),
 				OnDismiss: func() { d.err = nil }, DismissLabel: loc.T(i18n.Dismiss)})
@@ -176,7 +167,10 @@ func (d *Dest) callLines(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 }
 
 // body is the list, or why there is none.
-func (d *Dest) body(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+func (d *Dest) body(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, head func(padX float32)) {
+	if !(d.loaded && d.total > 0) {
+		head(vm.Pad)
+	}
 	switch {
 	case !d.loaded && d.busy:
 		ui.Column(c.Key("loading")).Padding(vm.Pad).Children(func() {
@@ -191,20 +185,20 @@ func (d *Dest) body(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 			}})
 	case d.total == 0:
 		kit.EmptyState(c, kit.EmptyStateProps{Key: "empty", Icon: kit.IconUsers, Title: loc.T(i18n.ContactsEmpty), Body: loc.T(i18n.ContactsCsvHint), Fill: true})
-	case len(d.rows) == 0:
-		kit.EmptyState(c, kit.EmptyStateProps{Key: "no-match", Icon: kit.IconSearch, Title: loc.T(i18n.ContactsNoMatches), Fill: true})
 	default:
-		d.rowList(c, env, loc, f)
+		d.rowList(c, env, loc, f, head)
 	}
 }
 
-func (d *Dest) rowList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
-	ui.Column(c.Key("count")).AlignItems(ui.Stretch).Gap(tokens.CallGapTight).Padding(0, vm.Pad, vm.GapSmall, vm.Pad).Children(func() {
-		kit.Text(c, loc.Tn(i18n.ContactsCount, uint64(len(d.rows))), tokens.FieldHelp).TextColor(env.P.TextSecondary).SingleLine().Role(ui.RoleStatus)
-		if len(d.rows) > intents.MaxContactPresence && d.watching {
-			kit.Text(c, loc.T(i18n.ContactsPresenceLimit), tokens.FieldHelp).TextColor(env.P.TextSecondary)
-		}
-	})
+func (d *Dest) rowList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, head func(padX float32)) {
+	count := func() {
+		ui.Column(c.Key("count")).AlignItems(ui.Stretch).Gap(tokens.CallGapTight).Padding(0, 0, vm.GapSmall, 0).Children(func() {
+			kit.Text(c, loc.Tn(i18n.ContactsCount, uint64(len(d.rows))), tokens.FieldHelp).TextColor(env.P.TextSecondary).SingleLine().Role(ui.RoleStatus)
+			if len(d.rows) > intents.MaxContactPresence && d.watching {
+				kit.Text(c, loc.T(i18n.ContactsPresenceLimit), tokens.FieldHelp).TextColor(env.P.TextSecondary)
+			}
+		})
+	}
 	heads := d.headings()
 	if id, ok := d.wantSel.Get(); ok {
 		d.wantSel = domain.None[ccontacts.Uuid]()
@@ -217,6 +211,10 @@ func (d *Dest) rowList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 		}
 	}
 	rows := d.rows[:min(len(d.rows), d.visible)]
+	if d.wantListFocus { // only in a frame where the list is built: a request made while it is not would leak
+		d.wantListFocus = false
+		d.list.Focus(-1)
+	}
 	var pressed struct {
 		ok bool
 		c  ccontacts.Contact
@@ -229,7 +227,18 @@ func (d *Dest) rowList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 			}
 		}).Children(func() {
 		res := kit.RowList(c, kit.RowListProps{
-			State: &d.list, Count: len(rows), ListLabel: loc.T(i18n.TabContacts),
+			State: &d.list, Count: len(rows), ListLabel: loc.T(i18n.TabContacts), Empty: func() { // a search with no match keeps the list (and so the search field above it) where it is
+				kit.EmptyState(c, kit.EmptyStateProps{Key: "no-match", Icon: kit.IconSearch, Title: loc.T(i18n.ContactsNoMatches), Fill: true})
+			},
+			Header: func() { // the rows' column pads the sides
+				// ONE keyed block, so that lines that come and go (a notice) do not shift the list that follows it in the tree
+				ui.Column(c.Key("list-head")).AlignItems(ui.Stretch).Children(func() {
+					head(0)
+					if len(rows) > 0 {
+						count()
+					}
+				})
+			},
 			Key:   func(i int) any { return rows[i].ID },
 			Label: func(i int) string { return rowName(loc, rows[i], d.statusText(loc, rows[i].ID)) },
 			Row: func(r kit.RowListRow) {
@@ -300,7 +309,7 @@ func (d *Dest) contactRow(r kit.RowListRow, env theme.Env, loc i18n.Localizer, f
 	name := present.Sanitize(ct.Name, present.RemoteNameLimit)
 	addr := present.Sanitize(ct.Address, 160)
 	// the list draws its scroll bar over the right edge of the rows: the row keeps out of that gutter, so its call button is not under it
-	ui.Column(r.C.Key("group")).AlignItems(ui.Stretch).Padding(0, scrollGutter, 0, 0).Children(func() {
+	ui.Column(r.C.Key("group")).AlignItems(ui.Stretch).Padding(0, tokens.ScrollbarGutter, 0, 0).Children(func() {
 		if heading != "" {
 			kit.Text(r.C, heading, tokens.FieldLabel).TextColor(env.P.TextSecondary).SingleLine().Padding(vm.GapSmall, tokens.RowPadX, 0, tokens.RowPadX)
 		}
@@ -318,34 +327,41 @@ func (d *Dest) contactRow(r kit.RowListRow, env theme.Env, loc i18n.Localizer, f
 // dialogs: the confirmation of a deletion and the question asked before changes of the form are thrown away.
 func (d *Dest) dialogs(c *ui.Context, loc i18n.Localizer) {
 	name := present.Sanitize(d.delTarget.Name, present.RemoteNameLimit)
+	delWas := d.delWasOpen
 	kit.Dialog(c, kit.DialogProps{
 		Open: &d.delOpen, Key: "contact-delete", Variant: kit.DialogSmall, Title: loc.Tr(i18n.ContactDeleteConfirm, i18n.A("name", name)),
 		Description: present.Sanitize(d.delTarget.Address, 160),
-		Body: func() {
-			ui.Column(c.Key("delete-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(vm.Pad, 0, 0, 0).Children(func() {
-				if kit.Button(c, kit.ButtonProps{Key: "delete-cancel", Label: loc.T(i18n.Cancel), Variant: kit.VariantOutline, StrongFocus: true}).AutoFocus().Clicked() {
-					d.delOpen = false
-				}
-				if kit.Button(c, kit.ButtonProps{Key: "delete-confirm", Label: loc.T(i18n.Delete), Variant: kit.VariantDanger, Disabled: d.busy}).Clicked() {
-					d.confirmDelete(loc)
-				}
-			})
+		Actions: func() {
+			if kit.Button(c, kit.ButtonProps{Key: "delete-cancel", Label: loc.T(i18n.Cancel), Variant: kit.VariantOutline, StrongFocus: true}).AutoFocus().Clicked() {
+				d.delOpen = false
+			}
+			if kit.Button(c, kit.ButtonProps{Key: "delete-confirm", Label: loc.T(i18n.Delete), Variant: kit.VariantDanger, Disabled: d.busy}).Clicked() {
+				d.confirmDelete(loc)
+			}
 		},
 	})
+	if delWas && !d.delOpen {
+		// the question closed: with the Delete key the keyboard goes back to the list it came from, on the row that is chosen; with
+		// the Delete button it goes back to that button when the contact is still there (otherwise confirmDelete asked for the list)
+		if !d.delByButton {
+			d.wantListFocus = true
+		} else if d.selectedKnown() {
+			d.refocusDelete = true
+		}
+	}
+	d.delWasOpen = d.delOpen
 	if d.form != nil {
 		// while a call rings the question is held back (its card is never covered); it shows when the call is answered or over
 		open := d.form.discard && !d.ringing()
 		r := kit.Dialog(c, kit.DialogProps{
 			Open: &open, Key: "contact-discard", Variant: kit.DialogSmall, Title: tr(loc, strDiscardTitle), Description: tr(loc, strDiscardBody),
-			Body: func() {
-				ui.Column(c.Key("discard-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(vm.Pad, 0, 0, 0).Children(func() {
-					if kit.Button(c, kit.ButtonProps{Key: "discard-keep", Label: tr(loc, strKeepEditing), Variant: kit.VariantOutline, StrongFocus: true}).AutoFocus().Clicked() {
-						d.keepEditing()
-					}
-					if kit.Button(c, kit.ButtonProps{Key: "discard-confirm", Label: tr(loc, strDiscard), Variant: kit.VariantDanger}).Clicked() {
-						d.discardForm()
-					}
-				})
+			Actions: func() {
+				if kit.Button(c, kit.ButtonProps{Key: "discard-keep", Label: tr(loc, strKeepEditing), Variant: kit.VariantOutline, StrongFocus: true}).AutoFocus().Clicked() {
+					d.keepEditing()
+				}
+				if kit.Button(c, kit.ButtonProps{Key: "discard-confirm", Label: tr(loc, strDiscard), Variant: kit.VariantDanger}).Clicked() {
+					d.discardForm()
+				}
 			},
 		})
 		if r.Closed != kit.CloseNone && d.form != nil && d.form.discard && !d.ringing() {
@@ -440,9 +456,14 @@ func (d *Dest) detailView(c *ui.Context, env theme.Env, loc i18n.Localizer, f sh
 						Variant: kit.VariantOutline, Disabled: d.busy}).Clicked() {
 						d.openForm(domain.Some(ct))
 					}
-					if kit.Button(c, kit.ButtonProps{Key: "delete", Label: loc.T(i18n.Delete), AccessLabel: loc.Tr(i18n.ContactDeleteNamed, i18n.A("name", name)), Icon: kit.IconTrash2,
-						Variant: kit.VariantDestructive, Disabled: d.busy}).Clicked() {
-						d.askDelete(ct)
+					del := kit.Button(c, kit.ButtonProps{Key: "delete", Label: loc.T(i18n.Delete), AccessLabel: loc.Tr(i18n.ContactDeleteNamed, i18n.A("name", name)), Icon: kit.IconTrash2,
+						Variant: kit.VariantDestructive, Disabled: d.busy})
+					if d.refocusDelete { // built in this frame: the button certainly exists
+						d.refocusDelete = false
+						del.Focus()
+					}
+					if del.Clicked() {
+						d.askDelete(ct, true)
 					}
 				})
 				if r, ok := reason.Get(); ok {
@@ -526,7 +547,7 @@ func (d *Dest) field(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *form,
 		kit.Text(c, shown, tokens.FieldLabel).TextColor(env.P.Text)
 		var el ui.Element
 		if multi {
-			el = kit.TextArea(c, kit.TextAreaProps{Key: "input", Value: val, AccessLabel: label, Invalid: err != nil, MinHeight: notesMinHeight})
+			el = kit.TextArea(c, kit.TextAreaProps{Key: "input", Value: val, AccessLabel: label, Invalid: err != nil, MinHeight: tokens.NotesFieldMinHeight})
 		} else {
 			el = kit.Input(c, kit.InputProps{Key: "input", Value: val, AccessLabel: label, Invalid: err != nil, AutoFocus: auto, NoSuggestions: true})
 			submitted = el.Submitted()

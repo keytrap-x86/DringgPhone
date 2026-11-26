@@ -67,6 +67,16 @@ type Core interface {
 	QuitConfirming()
 	ConfirmPendingQuit()
 	CancelQuit()
+	// SetQuitAsker registers the "may I quit?" question of the quits that do not pass through the window (OS menu, signal, tray); see
+	// app.Core.SetQuitAsker for the contract. The window registers once, when it is built.
+	SetQuitAsker(ask func(proceed func()) bool)
+	// MainWindowHidden tells the core that the main window no longer shows a settings pane (see app.Core.MainWindowHidden).
+	MainWindowHidden()
+
+	// The small published signals (see internal/app/signals.go): the navigation mailbox for Settings and the Dial account selection.
+	PostNavigation(r app.NavigationRequest)
+	TakeNavigation() (app.NavigationRequest, bool)
+	SetDialAccount(id domain.Option[domain.UUID])
 }
 
 // DestID names a destination of the main window.
@@ -193,6 +203,8 @@ type Services interface {
 	Consultation() domain.Option[intents.Consultation]
 	// Rearm is the counter that re-arms the call controls of a call after a failed attempt (kit CallID/Rearm).
 	Rearm(id domain.CallID) uint64
+	// Latch is the ONE report latch of the window, passed to every call control wherever it is hosted (rule 11).
+	Latch() *kit.CallLatch
 	// PadSendsTones reports the DTMF routing: true when pad keys send tones to the call on the speaker. PadMode is the user's
 	// choice (tones by default) and SetPadMode changes it.
 	PadSendsTones() bool
@@ -204,8 +216,14 @@ type Services interface {
 	Go(d DestID)
 	FocusDial()
 	OpenSettings(req present.NavigationRequest)
-	// TakeSettingsRequest returns the pending request to open Settings on a pane or an account, once.
-	TakeSettingsRequest() (present.NavigationRequest, bool)
+	// OpenSettingsRequest is OpenSettings with the application core's own request (it can ask for the EMPTY account form,
+	// app.NavAddAccount, whether or not an account exists).
+	OpenSettingsRequest(req app.NavigationRequest)
+	// TakeSettingsRequest returns the pending request to open Settings on a pane or an account, once: it is the core's mailbox
+	// (TakeNavigation), so a request posted while Settings is current is seen in the next Observe, with the wake-up of its post.
+	TakeSettingsRequest() (app.NavigationRequest, bool)
+	// SetDialAccount tells the core which account the Dial view selected (cheap; the core publishes it).
+	SetDialAccount(id domain.Option[domain.UUID])
 	// ShowError keeps an error the user must see until dismissed (a failure that no inline line shows).
 	ShowError(err error)
 }

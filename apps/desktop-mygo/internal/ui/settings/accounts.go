@@ -28,7 +28,12 @@ type accounts struct {
 	// del is the account the delete confirmation asks about; delBusy while the deletion runs.
 	del     domain.UUID
 	delOpen bool
-	delBusy bool
+	// delWas: the question was open in the last frame; refocusDel: it closed without deleting, the Delete button of that account takes
+	// the keyboard when it is built next (the screen's own focus, so no request outlives a button that is gone).
+	delWas     bool
+	refocusDel domain.UUID
+	hasRefocus bool
+	delBusy    bool
 	// guardOpen is the "discard your changes?" question of a form with unsaved changes.
 	guardOpen bool
 	// pending is the request (add or edit another account) that arrived while a form with changes was open or being saved: it waits
@@ -342,10 +347,20 @@ func (d *Dest) accountCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 			help(c, env, masterCaption(loc, f.Snap.Realtime, a.Profile))
 			if r := a.Ring; r != nil {
 				text := r.Text
-				if r.Pending {
-					text += " · " + loc.T(i18n.SwitchingDevices)
+				// "Calls ring here" repeats the caption above when it already says "(this device)": it stays only when it adds
+				// something (the device is being switched, or the switch failed)
+				if text == loc.T(i18n.CallsRingHere) && masterIsThisDevice(f.Snap.Realtime, a.Profile) {
+					text = ""
 				}
-				status(c, env, text)
+				if r.Pending {
+					if text != "" {
+						text += " · "
+					}
+					text += loc.T(i18n.SwitchingDevices)
+				}
+				if text != "" {
+					status(c, env, text)
+				}
 				if r.Error != "" {
 					failure(c, env, r.Error)
 				}
@@ -414,8 +429,13 @@ func (d *Dest) accountActions(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 		if edit.Clicked() {
 			d.openEdit(f, a.Profile)
 		}
-		if kit.Button(c, kit.ButtonProps{Key: "delete", Label: loc.T(i18n.DeleteEllipsis), AccessLabel: loc.Tr(i18n.DeleteNamed, i18n.A("name", a.Title)),
-			Variant: kit.VariantDestructive, Size: kit.SizeSm, Icon: kit.IconTrash2}).Clicked() && !ringing(f) { // a ringing call's card is never covered
+		del := kit.Button(c, kit.ButtonProps{Key: "delete", Label: loc.T(i18n.DeleteEllipsis), AccessLabel: loc.Tr(i18n.DeleteNamed, i18n.A("name", a.Title)),
+			Variant: kit.VariantDestructive, Size: kit.SizeSm, Icon: kit.IconTrash2})
+		if d.acc.hasRefocus && d.acc.refocusDel == a.Profile {
+			d.acc.hasRefocus = false
+			del.Focus()
+		}
+		if del.Clicked() && !ringing(f) { // a ringing call's card is never covered
 			d.acc.del, d.acc.delOpen = a.Profile, true
 		}
 	})
@@ -430,10 +450,17 @@ func (d *Dest) dialogs(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 }
 
 func (d *Dest) deleteDialog(c *ui.Context, loc i18n.Localizer, f shell.Frame) {
+	// No Opener: after a confirmed delete the Delete button is gone with its account, and MyGo returns the keyboard to the button
+	// that had it when the question is cancelled.
 	if !d.acc.delOpen {
 		_ = kit.Dialog(c, kit.DialogProps{Open: &d.acc.delOpen, Key: "delete"})
+		if d.acc.delWas && !d.acc.delBusy {
+			d.acc.refocusDel, d.acc.hasRefocus = d.acc.del, true
+		}
+		d.acc.delWas = false
 		return
 	}
+	d.acc.delWas = true
 	name := ""
 	for _, p := range f.Snap.State.Profiles {
 		if p.ID() == d.acc.del {
@@ -443,16 +470,14 @@ func (d *Dest) deleteDialog(c *ui.Context, loc i18n.Localizer, f shell.Frame) {
 	r := kit.Dialog(c, kit.DialogProps{
 		Open: &d.acc.delOpen, Key: "delete", Variant: kit.DialogSmall, Title: loc.Tr(i18n.DeleteNamedQuestion, i18n.A("name", name)),
 		Description: loc.Tr(i18n.DeleteAccountConfirm, i18n.A("name", name)),
-		Body: func() {
-			ui.Column(c.Key("delete-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Margin(vm.GapSmall, 0, 0, 0).Children(func() {
-				if kit.Button(c, kit.ButtonProps{Key: "delete-cancel", Label: loc.T(i18n.Cancel), Variant: kit.VariantOutline, StrongFocus: true, Disabled: d.acc.delBusy}).AutoFocus().Clicked() {
-					d.acc.delOpen = false
-				}
-				if kit.Button(c, kit.ButtonProps{Key: "delete-confirm", Label: loc.T(i18n.Delete), AccessLabel: loc.Tr(i18n.DeleteNamed, i18n.A("name", name)),
-					Variant: kit.VariantDestructive, Busy: d.acc.delBusy, Disabled: d.acc.delBusy}).Clicked() {
-					d.confirmDelete(loc)
-				}
-			})
+		Actions: func() {
+			if kit.Button(c, kit.ButtonProps{Key: "delete-cancel", Label: loc.T(i18n.Cancel), Variant: kit.VariantOutline, StrongFocus: true, Disabled: d.acc.delBusy}).AutoFocus().Clicked() {
+				d.acc.delOpen = false
+			}
+			if kit.Button(c, kit.ButtonProps{Key: "delete-confirm", Label: loc.T(i18n.Delete), AccessLabel: loc.Tr(i18n.DeleteNamed, i18n.A("name", name)),
+				Variant: kit.VariantDestructive, Busy: d.acc.delBusy, Disabled: d.acc.delBusy}).Clicked() {
+				d.confirmDelete(loc)
+			}
 		},
 	})
 	if r.Closed != kit.CloseNone {
@@ -480,20 +505,20 @@ func (d *Dest) confirmDelete(loc i18n.Localizer) {
 }
 
 func (d *Dest) guardDialog(c *ui.Context, loc i18n.Localizer, f shell.Frame) {
-	// while a call rings the question is held back (its card is never covered); it shows when the call is answered or over
+	// while a call rings the question is held back (its card is never covered); it shows when the call is answered or over.
+	// No Opener: the screen moves the focus itself when the question closes (dropForm hands it to the control that opened the form,
+	// Keep editing leaves it where MyGo restores it).
 	open := d.acc.guardOpen && !ringing(f)
 	r := kit.Dialog(c, kit.DialogProps{
 		Open: &open, Key: "guard", Variant: kit.DialogSmall, Title: tr(loc, kDiscardTitle), Description: tr(loc, kDiscardBody),
-		Body: func() {
-			ui.Column(c.Key("guard-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Margin(vm.GapSmall, 0, 0, 0).Children(func() {
-				if kit.Button(c, kit.ButtonProps{Key: "guard-keep", Label: tr(loc, kDiscardKeep), Variant: kit.VariantOutline, StrongFocus: true}).AutoFocus().Clicked() {
-					d.acc.guardOpen, d.acc.pending = false, nil
-				}
-				if kit.Button(c, kit.ButtonProps{Key: "guard-discard", Label: tr(loc, kDiscardConfirm), Variant: kit.VariantDestructive}).Clicked() {
-					d.dropForm()
-					d.runPending(f)
-				}
-			})
+		Actions: func() {
+			if kit.Button(c, kit.ButtonProps{Key: "guard-keep", Label: tr(loc, kDiscardKeep), Variant: kit.VariantOutline, StrongFocus: true}).AutoFocus().Clicked() {
+				d.acc.guardOpen, d.acc.pending = false, nil
+			}
+			if kit.Button(c, kit.ButtonProps{Key: "guard-discard", Label: tr(loc, kDiscardConfirm), Variant: kit.VariantDestructive}).Clicked() {
+				d.dropForm()
+				d.runPending(f)
+			}
 		},
 	})
 	if r.Closed != kit.CloseNone && d.acc.guardOpen && !ringing(f) {
@@ -515,6 +540,19 @@ func masterCaption(loc i18n.Localizer, rt realtime.View, profile domain.UUID) st
 		}
 	}
 	return loc.Tr(i18n.MasterDevice, i18n.A("name", name))
+}
+
+// masterIsThisDevice reports whether the master caption of the account names this device.
+func masterIsThisDevice(rt realtime.View, profile domain.UUID) bool {
+	if !rt.Connected {
+		return false
+	}
+	m, ok := masterOf(rt, profile)
+	if !ok {
+		return false
+	}
+	own, has := rt.InstallationID.Get()
+	return has && own == m.InstallationID
 }
 
 // masterOf is the master of the hosted account linked to the local account, when the observation names one.

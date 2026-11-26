@@ -66,10 +66,12 @@ type Fake struct {
 	Busy bool
 
 	quitPending bool
+	// signals are the small published signals of the core (slow call, audio reloads, presence, navigation, Dial account, quit asker).
+	signals signals
 	// uiDepth > 0 while UI work runs (OnUI); lane jobs fail the test then.
 	uiDepth int
 	// Quit counts what the quit confirmation led to.
-	Quit struct{ Asked, Confirmed, Cancelled int }
+	Quit struct{ Asked, Confirmed, Cancelled, Started int }
 }
 
 // NewFake builds the fake over a started store in the given language ("en" or "fr").
@@ -81,6 +83,7 @@ func NewFake(t testing.TB, lang string) *Fake {
 	f.book = contacts.NewContactsModel(&contacts.MemoryContactsRepository{}, &platform.SequentialIDs{})
 	f.hist = intents.NewHistoryModel()
 	f.window = &Window{f: f}
+	f.signals.keepRunning = true
 	_ = f.book.Load()
 	return f
 }
@@ -268,6 +271,7 @@ func (f *Fake) Snapshot() app.Snapshot {
 	st := f.Rig.Store.State()
 	s := app.Snapshot{Revision: f.rev, State: st, Meta: f.Rig.Store.Meta(), Realtime: f.Realtime, Unverified: maps(f.Unverified),
 		Ticking: present.NeedsDurationTicker(st), Now: f.Rig.Clock.Now(), Consultation: f.sup.Snapshot(st)}
+	f.signals.fill(&s, st)
 	if f.quitPending {
 		s.QuitPending, s.QuitLive = true, present.LiveCallCount(st)
 	}

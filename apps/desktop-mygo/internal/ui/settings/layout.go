@@ -154,26 +154,3 @@ func (f *flag) value(state bool) bool {
 // set records a choice; done ends it.
 func (f *flag) set(v bool) { f.pending, f.v = true, v }
 func (f *flag) done()      { f.pending = false }
-
-// wrapButton is an outline button whose label may wrap: kit.Button keeps its label on one line, and the longest French label of
-// this screen ("Utiliser Dringg Phone pour les liens d'appel") does not fit the 256 to 296 DIP of a narrow window. It draws with the
-// kit's own look (ButtonLook) and the accent focus outline the other app-level controls use.
-func wrapButton(c *ui.Context, env theme.Env, key, label string, disabled bool) (clicked bool) {
-	e := ui.ButtonBase(c.Key(key))
-	st := kit.State{Disabled: disabled}
-	if !disabled {
-		st = kit.State{Pressed: e.Pressed(), Hovered: e.Hovered(), Focus: e.FocusVisible()}
-	}
-	look := kit.ButtonLook(env, kit.VariantOutline, st)
-	e = e.Label(label).Radius(tokens.Radius).MinHeight(tokens.SelectMinHeight).Padding(tokens.SelectPadYSmall, tokens.RowPadX).AlignSelf(ui.Start).
-		Disabled(disabled).Background(look.Background).TextColor(look.Foreground).Center().
-		FocusRing(true).FocusRingColor(env.P.Accent).FocusRingOffset(tokens.OutlineOffsetSupport)
-	if look.BorderWidth > 0 {
-		e = e.Border(look.BorderWidth, look.Border)
-	}
-	if !disabled {
-		e = e.Cursor(ui.CursorPointer)
-	}
-	e.Children(func() { kit.Text(c, label, tokens.ButtonText).TextAlign(ui.Center) })
-	return e.Clicked()
-}

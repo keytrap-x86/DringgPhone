@@ -2,7 +2,7 @@ package settings
 
 import (
 	"strconv"
-	"time"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -17,10 +17,6 @@ import (
 	"dringgphone/desktop/internal/ui/shell"
 )
 
-// audioPoll is how often the pane asks the core for the devices again while it is on screen: the core also tells when the list
-// changed (AudioDevicesRevision), this is the safety net for a hardware change it did not report.
-const audioPoll = 3 * time.Second
-
 // audio is the view state of the Audio pane. The devices are read on the SLOW lane (never on the UI goroutine) and kept here.
 type audio struct {
 	data   app.AudioData
@@ -31,36 +27,36 @@ type audio struct {
 	reading       bool
 	again         bool
 
-	rev     uint64
-	revSet  bool
-	running bool
+	// reloads is the Snapshot.AudioReloads the pane has read for: the core bumps it whenever a reload (the engine started, a
+	// hot-plug poll or an AudioDevicesChanged report found a change) altered what the model shows, and the core's own hardware poll
+	// runs while this pane is shown (SettingsPaneShown), so the pane never polls.
+	reloads  uint64
+	readOnce bool
+	running  bool
 
 	// pickers: the value each Select shows; a choice the user just made stays until the core has answered.
 	mic, spk         string
 	micBusy, spkBusy bool
-
-	next    time.Time
-	nextSet bool
 }
 
 // invalidate asks for a read at the next opportunity (the pane just appeared).
-func (a *audio) invalidate() { a.revSet, a.nextSet = false, false }
+func (a *audio) invalidate() { a.readOnce = false }
 
 // visible reports whether the Audio pane is on screen now.
 func (d *Dest) audioVisible() bool {
 	return d.current && d.told == domain.Some(present.SettingsPaneAudio)
 }
 
-// observeAudio re-reads the devices when the core says they changed or the engine started, while the pane is shown.
+// observeAudio re-reads the devices when the pane appeared, when the core says its audio model changed (Snapshot.AudioReloads)
+// or when the engine started or stopped, while the pane is shown.
 func (d *Dest) observeAudio(f shell.Frame) {
 	a := &d.aud
 	if !d.audioVisible() {
 		return
 	}
-	s := f.Snap.State
-	running := s.Engine.Kind == state.EngineRunning
-	if !a.revSet || s.AudioDevicesRevision != a.rev || running != a.running {
-		a.rev, a.revSet, a.running = s.AudioDevicesRevision, true, running
+	running := f.Snap.State.Engine.Kind == state.EngineRunning
+	if !a.readOnce || f.Snap.AudioReloads != a.reloads || running != a.running {
+		a.reloads, a.readOnce, a.running = f.Snap.AudioReloads, true, running
 		d.readAudio()
 	}
 }
@@ -111,29 +107,45 @@ func choiceValue(choices []present.AudioChoice, saved domain.Option[present.Audi
 	return "default"
 }
 
-func selectOptions(choices []present.AudioChoice, selected string) []kit.SelectOption {
+// selectOptions are the entries of a picker. A saved device that is not connected keeps its name as the label and its status
+// ("(not connected)") as the Suffix, which the picker never cuts, so nothing of it is lost in a narrow window.
+func selectOptions(loc i18n.Localizer, choices []present.AudioChoice, selected string) []kit.SelectOption {
 	opts := make([]kit.SelectOption, len(choices))
 	for i, ch := range choices {
 		// a device that is not connected cannot be chosen, but the saved one stays listed (and selected)
-		opts[i] = kit.SelectOption{Value: ch.ID(), Label: ch.Title, Disabled: !ch.Connected && ch.ID() != selected}
+		o := kit.SelectOption{Value: ch.ID(), Label: ch.Title, Disabled: !ch.Connected && ch.ID() != selected}
+		if k, ok := ch.Key.Get(); ok && !ch.Connected {
+			name := present.SanitizeDeviceName(k.Name)
+			if suffix := strings.TrimSpace(loc.Tr(i18n.DeviceNotConnected, i18n.A("name", ""))); suffix != "" && ch.Title == loc.Tr(i18n.DeviceNotConnected, i18n.A("name", name)) {
+				o.Label, o.Suffix = name, suffix
+			}
+		}
+		opts[i] = o
 	}
 	return opts
+}
+
+// microphoneNotice is UI-211: the OS privacy switch of the microphone is off (Windows, read by the core's probe). The notice says
+// which switch and a button opens the system page that turns it on; nothing is shown while access is granted or unknown.
+func (d *Dest) microphoneNotice(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	m := f.Snap.OS.Microphone
+	if !m.Denied() {
+		return
+	}
+	kit.ErrorNotice(c, kit.NoticeProps{Key: "microphone-access", Severity: kit.NoticeWarning, Title: m.Title(loc), Message: m.Detail(loc)})
+	if uri := m.SettingsURI; uri != "" {
+		if kit.Button(c, kit.ButtonProps{Key: "microphone-settings", Label: loc.T(i18n.OpenMicrophoneSettings), Variant: kit.VariantOutline, Wrap: true}).AlignSelf(ui.Start).Clicked() {
+			c.OpenURL(uri) // the core's own settings page (ms-settings:), not a link from the network
+		}
+	}
 }
 
 func (d *Dest) audioPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
 	a := &d.aud
 	d.observeAudio(f)
-	// the safety net: while the pane is on screen the devices are read now and then
-	if d.audioVisible() {
-		now := c.Now()
-		if !a.nextSet || !now.Before(a.next) {
-			a.next, a.nextSet = now.Add(audioPoll), true
-			d.readAudio()
-		}
-		c.After(a.next.Sub(now))
-	}
 	d.scroll(c, f, "audio-scroll", func(inner float32) {
 		d.header(c, env, loc, f, present.SettingsPaneAudio.Title(loc))
+		d.microphoneNotice(c, env, loc, f)
 		if !a.loaded || f.Snap.State.Engine.Kind != state.EngineRunning {
 			status(c, env, loc.T(i18n.AudioDevicesAppear))
 			return
@@ -169,7 +181,7 @@ func (d *Dest) picker(c *ui.Context, env theme.Env, loc i18n.Localizer, key, lab
 	}
 	ui.Column(c.Key(key)).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
 		kit.Text(c, label, tokens.FieldLabel)
-		if kit.Select(c, kit.SelectProps{Key: "select", Value: value, Options: selectOptions(choices, *value), AccessLabel: label}).AlignSelf(ui.Stretch).Changed() {
+		if kit.Select(c, kit.SelectProps{Key: "select", Value: value, Options: selectOptions(loc, choices, *value), AccessLabel: label, Wrap: true}).AlignSelf(ui.Stretch).Changed() {
 			for _, ch := range choices {
 				if ch.ID() == *value {
 					*busy = true

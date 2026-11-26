@@ -16,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"dringgphone/desktop/internal/app"
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/intents"
@@ -71,6 +72,23 @@ type Dest struct {
 	// Entered); endedSeen is how many ended calls the last snapshot had, a new one refreshes the recents
 	recentsAsked bool
 	endedSeen    int
+	// told is the account the core was last told the view selected (SetDialAccount), edge-triggered; toldSet is false before the first.
+	told domain.Option[domain.UUID]
+	// padShown: the user asked for the keypad in a pane too short for it (padMinHeight)
+	padShown bool
+	toldSet  bool
+}
+
+// padMinHeight is the compact pane height below which the keypad is hidden behind a button: the keypad is four rows of keys and
+// cannot be drawn whole in less.
+const padMinHeight = 330
+
+// padMinHeightFor adds the room of the "what do the keys do" switch and its hint (a call is on the speaker), which sit above the keys.
+func padMinHeightFor(f shell.Frame) float32 {
+	if present.DTMFTarget(f.Snap.State.AudioFocusCall()).IsSome() {
+		return padMinHeight + 230
+	}
+	return padMinHeight
 }
 
 // maxDraft is the longest draft, in characters: the field, the pad and the typed keys all pass through accept.
@@ -132,6 +150,7 @@ func (d *Dest) Left() {}
 // Observe forgets the tones sent when no call is on the speaker any more, asks for the recent calls the first time (Dial is the
 // destination of the launch: Entered is never called for it) and again when a call has ended (it is in the history now).
 func (d *Dest) Observe(f shell.Frame) {
+	d.tellAccount(f)
 	if !d.svc.PadSendsTones() {
 		d.sent = ""
 	}
@@ -300,7 +319,14 @@ func (d *Dest) compact(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 			// the refusal of a call sits above the field: the suggestions closing under a press on its Dismiss must not move it
 			d.callError(c, loc)
 			if open := d.field(c, env, loc, f, w); !open {
-				d.pad(c, env, loc, f, w)
+				if f.Height > 0 && f.Height < padMinHeightFor(f) && !d.padShown {
+					// no room for the whole pad: it is hidden (never clipped mid-glyph under what sits below) and one button reveals it
+					if kit.Button(c, kit.ButtonProps{Key: "show-pad", Label: loc.T(i18n.DialPad), Icon: kit.IconGrid3x3, Variant: kit.VariantOutline}).AlignSelf(ui.Start).Clicked() {
+						d.padShown = true
+					}
+				} else {
+					d.pad(c, env, loc, f, w)
+				}
 			}
 		})
 		inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad)
@@ -345,8 +371,7 @@ func (d *Dest) emptyState(c *ui.Context, loc i18n.Localizer) {
 		Key: "dial-empty", Icon: kit.IconUserRoundX, Title: uistr.T(loc, uistr.ChipNoAccount), Body: loc.T(i18n.AddSipAccountHint), Fill: true,
 		Action: func() {
 			if kit.Button(c, kit.ButtonProps{Key: "add-account", Label: loc.T(i18n.AddAccountEllipsis), Icon: kit.IconPlus}).Clicked() {
-				var n present.Navigation
-				d.svc.OpenSettings(n.RequestAddAccount())
+				d.svc.OpenSettingsRequest(app.NavigationRequest{Kind: app.NavAddAccount})
 			}
 		},
 	})
@@ -416,6 +441,31 @@ func (d *Dest) query(c *ui.Context, f shell.Frame) {
 	})
 }
 
+// effectiveAccount is the account the view shows as selected: its own choice while that account can still dial, else the first
+// dialable one (none when no account can dial): the rule of the core's Snapshot.DialEffective.
+func (d *Dest) effectiveAccount(f shell.Frame) domain.Option[domain.UUID] {
+	dialable := f.Snap.State.DialableProfiles()
+	for _, p := range dialable {
+		if d.account == domain.Some(p.ID()) {
+			return d.account
+		}
+	}
+	if len(dialable) > 0 {
+		return domain.Some(dialable[0].ID())
+	}
+	return domain.None[domain.UUID]()
+}
+
+// tellAccount tells the core which account the view selects, the first time and whenever it changes (cheap: the core publishes it).
+func (d *Dest) tellAccount(f shell.Frame) {
+	now := d.effectiveAccount(f)
+	if d.toldSet && d.told == now {
+		return
+	}
+	d.told, d.toldSet = now, true
+	d.svc.SetDialAccount(now)
+}
+
 // selector is the account the call leaves from: a caption with one account, a choice with several.
 func (d *Dest) selector(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
 	dialable := f.Snap.State.DialableProfiles()
@@ -439,6 +489,7 @@ func (d *Dest) selector(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 				}
 				if kit.Segmented(c, kit.SegmentedProps{Key: "from", Options: opts, Selected: &d.acctSel, AccessLabel: loc.T(i18n.CallFromAccount), Fill: true}).Changed {
 					d.account = domain.Some(dialable[d.acctSel].ID())
+					d.tellAccount(f)
 				}
 				return
 			}
@@ -453,6 +504,7 @@ func (d *Dest) selector(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 						d.account = domain.Some(p.ID())
 					}
 				}
+				d.tellAccount(f)
 			}
 		})
 	}
@@ -470,7 +522,7 @@ func (d *Dest) pad(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fra
 			d.modeSel = int(d.svc.PadMode())
 			ui.Column(c.Key("mode")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
 				kit.Text(c, loc.T(i18n.PadKeysDo), tokens.FieldLabel)
-				if kit.Segmented(c, kit.SegmentedProps{Key: "padmode", Selected: &d.modeSel, AccessLabel: loc.T(i18n.PadKeysDo), Fill: true,
+				if kit.Segmented(c, kit.SegmentedProps{Key: "padmode", Selected: &d.modeSel, AccessLabel: loc.T(i18n.PadKeysDo), Fill: true, Wrap: true,
 					Options: []kit.SegmentedOption{{Label: loc.T(i18n.SendTones)}, {Label: loc.T(i18n.DialNewCall)}}}).Changed {
 					d.svc.SetPadMode(intents.PadMode(d.modeSel))
 				}

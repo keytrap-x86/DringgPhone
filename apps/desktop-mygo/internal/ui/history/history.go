@@ -120,6 +120,10 @@ type Dest struct {
 	searchGen   int
 	// pendingCopy is a number to put on the clipboard at the next frame (a shortcut has no context to do it with)
 	pendingCopy string
+	// clearOpener is bound to the Clear button: the confirmation returns the keyboard to it when it closes.
+	clearOpener ui.Handle
+	// wantListFocus: the keyboard goes to the list when it is built next (a detail button deleted the call it showed).
+	wantListFocus bool
 	// listFocus: the list had the keyboard focus in the last frame (Delete and Mod+C act on the row only then)
 	listFocus bool
 	// pointer: a pointer press reached the list since the last frame (compact: a tap opens the call)
@@ -171,6 +175,7 @@ func (d *Dest) Entered(f shell.Frame) {
 func (d *Dest) Left() {
 	d.confirm = false
 	d.showDetail = false
+	d.wantListFocus = false // a request for the list does not outlive the visit
 	d.callErr, d.callRefusal, d.notice = domain.None[domain.PresentableError](), "", ""
 }
 
@@ -282,12 +287,20 @@ func (d *Dest) loadMore() {
 }
 
 // deleteOne deletes one call; a second delete does not start before the first one's result is shown.
-func (d *Dest) deleteOne(id int64) {
+// deleteOne deletes a call. toList: the delete came from the detail button of the compact layout, where the list is not built behind
+// the detail; once it is done the keyboard goes back to the list, on the row now at the index of the deleted call (the list chooses
+// the neighbour, RowListState.Focus gives it the keyboard when the list is built again).
+func (d *Dest) deleteOne(id int64, toList bool) {
 	if d.deleting {
 		return
 	}
 	d.deleting = true
-	d.job(func(e *app.Env) { e.History.Delete(e.Store, id) }, func() { d.deleting = false })
+	d.job(func(e *app.Env) { e.History.Delete(e.Store, id) }, func() {
+		d.deleting = false
+		if toList {
+			d.wantListFocus = true // asked of the list in the frame that builds it (RowListState.Focus)
+		}
+	})
 }
 
 // deleteByKey is the Delete key: one call per PRESS. A held key repeats, and after every delete the list chooses the
@@ -301,7 +314,7 @@ func (d *Dest) deleteByKey() {
 		return
 	}
 	if it, ok := d.selectedItem(); ok {
-		d.deleteOne(it.e.ID)
+		d.deleteOne(it.e.ID, false)
 	}
 }
 

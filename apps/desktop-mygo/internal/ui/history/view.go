@@ -70,14 +70,6 @@ func (d *Dest) detailVisible(f shell.Frame) bool {
 	return d.hasSel
 }
 
-// scrollGutter is the width of the scroll bar that the list lays over its rows (8 DIPs, kit.ScrollbarStyleOf); tokens.SettingsBodyGutter
-// is that same gutter.
-const scrollGutter = tokens.SettingsBodyGutter
-
-// clearLabelWidth is the list width under which the Clear button is only its icon.
-// TOKEN NEEDED: no token names this width (the nearest, tokens.DialCompactWidth, is 360 and would change the look at 360).
-const clearLabelWidth = 310
-
 // unavailableText is why the calls are not recorded, as the user reads it. When the database could not be opened the core's own
 // sentence carries the file's path; the path is for the logs, not for the screen: the sentence is written here without it and the
 // reason has it taken out.
@@ -103,8 +95,15 @@ func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 	isUnavailable = isUnavailable && engineRunning(f)
 	ui.Column(c.Key("history")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		showControls := d.data.loaded && !isUnavailable && len(d.data.entries) > 0
-		d.header(c, env, loc, f, showControls)
-		d.listFeedback(c, env, loc, f)
+		// the title, the controls and the lines of feedback: above the rows, inside the list when there is one (kit.RowListProps.Header:
+		// first in the Tab order, not scrolled), at the pane's own padding otherwise
+		head := func(padX float32) {
+			d.header(c, env, loc, f, showControls, padX)
+			d.listFeedback(c, env, loc, f, padX)
+		}
+		if !(d.data.loaded && !isUnavailable && len(d.data.entries) > 0) {
+			head(vm.Pad)
+		}
 		switch {
 		case isUnavailable:
 			kit.EmptyState(c, kit.EmptyStateProps{Key: "unavailable", Icon: kit.IconTriangleAlert, Title: loc.T(i18n.CallsNotRecorded), Body: d.unavailableText(loc, f, unavailable), Fill: true})
@@ -119,7 +118,7 @@ func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 		case len(d.data.entries) == 0:
 			kit.EmptyState(c, kit.EmptyStateProps{Key: "empty", Icon: kit.IconPhone, Title: loc.T(i18n.NoCallsYet), Body: loc.T(i18n.NoCallsYetDetail), Fill: true})
 		default:
-			d.rows(c, env, loc, f)
+			d.rows(c, env, loc, f, head)
 		}
 	})
 	d.focusSearch = false // asked while there was no field to take it: not for a later frame
@@ -127,18 +126,18 @@ func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 }
 
 // header is the title with the Clear button, the search field and the All / Missed filter.
-func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, controls bool) {
-	ui.Column(c.Key("header")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(vm.Pad, vm.Pad, vm.GapSmall, vm.Pad).Children(func() {
+func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, controls bool, padX float32) {
+	ui.Column(c.Key("header")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(vm.Pad, padX, vm.GapSmall, padX).Children(func() {
 		ui.Row(c.Key("title")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
 			kit.Text(c, loc.T(i18n.TabHistory), tokens.PageTitle).Grow(1).MinWidth(0).SingleLine()
 			// Clear history is always on screen and disabled while there is nothing to clear (UI-162): a control that comes and
 			// goes with the data moves the title and tells the user nothing.
 			// A narrow list keeps the title whole: the button is its icon then, with the same name and a tip.
 			bp := kit.ButtonProps{Key: "clear", Label: loc.T(i18n.ClearHistoryEllipsis), Icon: kit.IconTrash2, Variant: kit.VariantOutline, Size: kit.SizeSm, Disabled: !controls}
-			if f.Width < clearLabelWidth {
+			if f.Width < tokens.ListNarrowHistory {
 				bp.Label, bp.AccessLabel, bp.Size = "", loc.T(i18n.ClearHistoryEllipsis), kit.SizeIconSm
 			}
-			b := kit.Button(c, bp)
+			b := kit.Button(c, bp).Bind(&d.clearOpener)
 			if bp.Label == "" {
 				kit.Tooltip(c, b, kit.TooltipProps{Text: bp.AccessLabel})
 			}
@@ -167,13 +166,13 @@ func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 }
 
 // listFeedback: the model's own error with its dismissal, and the confirmations and call-back lines when no detail shows them.
-func (d *Dest) listFeedback(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+func (d *Dest) listFeedback(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, padX float32) {
 	e, hasErr := d.data.err.Get()
 	showHere := !d.detailVisible(f)
 	if !hasErr && !(showHere && d.hasFeedback()) {
 		return
 	}
-	ui.Column(c.Key("feedback")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(0, vm.Pad, vm.GapSmall, vm.Pad).Children(func() {
+	ui.Column(c.Key("feedback")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(0, padX, vm.GapSmall, padX).Children(func() {
 		if hasErr {
 			kit.ErrorNotice(c, kit.NoticeProps{Key: "history-error", Severity: kit.NoticeError, Title: present.Sanitize(e.Title, 120), Message: present.Sanitize(e.Detail, 300),
 				OnDismiss: d.dismissError, DismissLabel: loc.T(i18n.Dismiss)})
@@ -204,16 +203,15 @@ func (d *Dest) feedback(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 }
 
 // rows is the list of calls and, under it, the button that reads the older ones.
-func (d *Dest) rows(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+func (d *Dest) rows(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, head func(padX float32)) {
 	items := d.items(loc, f)
-	if len(items) == 0 {
-		msg := tr(loc, strNoMatches)
-		if strings.TrimSpace(d.query) == "" {
-			msg = tr(loc, strNoMissed)
-		}
-		kit.EmptyState(c, kit.EmptyStateProps{Key: "no-match", Icon: kit.IconSearch, Title: msg, Fill: true})
-		d.more(c, env, loc, f, items)
-		return
+	noMatch := tr(loc, strNoMatches)
+	if strings.TrimSpace(d.query) == "" {
+		noMatch = tr(loc, strNoMissed)
+	}
+	if d.wantListFocus && len(items) > 0 { // only in a frame where the list is built: a request made while it is not would leak
+		d.wantListFocus = false
+		d.list.Focus(-1)
 	}
 	var cb struct {
 		pressed bool
@@ -228,6 +226,14 @@ func (d *Dest) rows(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 		}).Children(func() {
 		res := kit.RowList(c, kit.RowListProps{
 			State: &d.list, Count: len(items), ListLabel: loc.T(i18n.CallHistory),
+			// a search with no match keeps the list (and so the search field above it) where it is
+			Empty: func() {
+				kit.EmptyState(c, kit.EmptyStateProps{Key: "no-match", Icon: kit.IconSearch, Title: noMatch, Fill: true})
+			},
+			Header: func() { // the rows' column pads the sides
+				// ONE keyed block, so that lines that come and go (a notice) do not shift the list that follows it in the tree
+				ui.Column(c.Key("list-head")).AlignItems(ui.Stretch).Children(func() { head(0) })
+			},
 			Key:   func(i int) any { return items[i].e.ID },
 			Label: func(i int) string { return items[i].p.AccessibilityLabel },
 			Row: func(r kit.RowListRow) {
@@ -280,7 +286,7 @@ func (d *Dest) rowRow(r kit.RowListRow, env theme.Env, loc i18n.Localizer, f she
 	// the duration comes first: the line is cut at its end when the row is narrow, and the account address is what gives way
 	detail := join(p.DurationText.UnwrapOr(""), p.Note.UnwrapOr(""), p.AccountLabel.UnwrapOr(""))
 	// the list draws its scroll bar over the right edge of the rows: the row keeps out of that gutter, so its call button is not under it
-	ui.Column(r.C.Key("group")).AlignItems(ui.Stretch).Padding(0, scrollGutter, 0, 0).Children(func() {
+	ui.Column(r.C.Key("group")).AlignItems(ui.Stretch).Padding(0, tokens.ScrollbarGutter, 0, 0).Children(func() {
 		if it.heading != "" {
 			kit.Text(r.C, it.heading, tokens.FieldLabel).TextColor(env.P.TextSecondary).SingleLine().Padding(vm.GapSmall, tokens.RowPadX, 0, tokens.RowPadX)
 		}
@@ -319,15 +325,15 @@ func (d *Dest) more(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 func (d *Dest) clearDialog(c *ui.Context, loc i18n.Localizer) {
 	kit.Dialog(c, kit.DialogProps{
 		Open: &d.confirm, Key: "history-clear", Variant: kit.DialogSmall, Title: loc.T(i18n.ClearCallHistoryQuestion), Description: loc.T(i18n.ClearHistoryConfirmText),
-		Body: func() {
-			ui.Column(c.Key("clear-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(vm.Pad, 0, 0, 0).Children(func() {
-				if kit.Button(c, kit.ButtonProps{Key: "clear-cancel", Label: loc.T(i18n.Cancel), Variant: kit.VariantOutline, StrongFocus: true}).AutoFocus().Clicked() {
-					d.confirm = false
-				}
-				if kit.Button(c, kit.ButtonProps{Key: "clear-confirm", Label: loc.T(i18n.ClearHistory), Variant: kit.VariantDanger}).Clicked() {
-					d.clearAll()
-				}
-			})
+		// the Clear button gets the keyboard back when the question closes (Cancel, Escape); after a confirmed clear it is disabled
+		Opener: &d.clearOpener,
+		Actions: func() {
+			if kit.Button(c, kit.ButtonProps{Key: "clear-cancel", Label: loc.T(i18n.Cancel), Variant: kit.VariantOutline, StrongFocus: true}).AutoFocus().Clicked() {
+				d.confirm = false
+			}
+			if kit.Button(c, kit.ButtonProps{Key: "clear-confirm", Label: loc.T(i18n.ClearHistory), Variant: kit.VariantDanger}).Clicked() {
+				d.clearAll()
+			}
 		},
 	})
 }
@@ -485,7 +491,7 @@ func (d *Dest) actions(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 			}
 			if kit.Button(c, kit.ButtonProps{Key: "delete", Label: loc.T(i18n.Delete), AccessLabel: loc.Tr(i18n.DeleteCallFromHistory, i18n.A("name", p.Title)), Icon: kit.IconTrash2,
 				Variant: kit.VariantDestructive}).Clicked() && !repeat && !d.deleting {
-				d.deleteOne(it.e.ID)
+				d.deleteOne(it.e.ID, f.Compact())
 			}
 		})
 		switch {

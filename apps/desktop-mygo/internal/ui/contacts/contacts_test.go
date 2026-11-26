@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -93,7 +92,7 @@ func openWith(t *testing.T, lang string, w, hh int, dark bool, extra []contacts.
 	a := uitest.Office(h)
 	e := &env{h: h, a: a, loc: h.Fake.Localizer(), pres: &intents.ContactsPresence{}}
 	e.pick = &fakePicker{svc: h.Win}
-	e.d = contacts.New(h.Win, append([]contacts.Option{contacts.WithPicker(e.pick), contacts.WithPollInterval(500 * time.Millisecond),
+	e.d = contacts.New(h.Win, append([]contacts.Option{contacts.WithPicker(e.pick),
 		contacts.WithPresence(func(*app.Env) *intents.ContactsPresence { return e.pres })}, extra...)...)
 	h.Win.Register(e.d)
 	h.Fake.SetContacts(list...)
@@ -667,9 +666,7 @@ func TestPresenceFollowsTheListAndTheEvents(t *testing.T) {
 		e.pres.Apply(en.Store, domain.NewPresenceEvent(2, e.a, domain.PresenceBusy, "sip:710@sip.example.org", 200, ""))
 	})
 	h.Fake.RunLanes()
-	h.Elapse(600)
-	h.Lanes()
-	h.Elapse(600)
+	h.Fake.BumpPresence() // the core publishes Snapshot.PresenceRevision after it folded the event into the watches
 	h.Settle()
 	e.has("Alice Martin, 602, Available", "Alina Roy, 710, Busy")
 	// a narrower list watches fewer contacts
@@ -698,8 +695,7 @@ func TestSuggestionsCarryTheAvailability(t *testing.T) {
 		e.pres.Apply(en.Store, domain.NewPresenceEvent(1, e.a, domain.PresenceAvailable, "sip:602@sip.example.org", 200, ""))
 	})
 	h.Fake.RunLanes()
-	h.Elapse(600)
-	h.Lanes()
+	h.Fake.BumpPresence()
 	h.Settle()
 	inner := &stubSource{svc: h.Win, items: []shell.Suggestion{{Kind: shell.SuggestContact, Name: "Alice Martin", Address: "602"}, {Kind: shell.SuggestRecent, Name: "Zed", Address: "602"}, {Kind: shell.SuggestContact, Name: "Nobody", Address: "000"}}}
 	src := contacts.NewSuggestions(inner, e.d)

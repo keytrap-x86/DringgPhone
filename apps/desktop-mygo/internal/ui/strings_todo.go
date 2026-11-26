@@ -51,6 +51,7 @@ const (
 	KeyCapJoin
 	NavLabel
 	NavCallsIncoming
+	NavCallsLive
 	NavHistoryMissed
 	ChipReady
 	ChipRingsHere
@@ -144,6 +145,7 @@ var table = map[Key]entry{
 	KeyCapJoin:               {"+", "+", "", ""},
 	NavLabel:                 {"Main navigation", "Navigation principale", "", ""},
 	NavCallsIncoming:         {"{title}, incoming call", "{title}, appel entrant", "", ""},
+	NavCallsLive:             {"{title}, in progress", "{title}, en cours", "", ""},
 	NavHistoryMissed:         {"{title}, {n} missed", "{title}, {n} appels manqués", "{title}, {n} missed", "{title}, {n} appel manqué"},
 	ChipReady:                {"Ready", "Prêt", "", ""},
 	ChipRingsHere:            {"Ready · rings here", "Prêt · sonne ici", "", ""},

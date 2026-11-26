@@ -32,6 +32,17 @@ type Deps struct {
 	AppName string
 }
 
+// flight names an intent in flight: a call and what was asked of it.
+type flight struct {
+	id   domain.CallID
+	kind uint8
+}
+
+const (
+	flightAnswer uint8 = iota
+	flightHangUp
+)
+
 // Window is the main window's state: it lives as long as the application, the toolkit windows come and go (Bind, Unbind).
 // Everything below is read and written on the UI goroutine only, except the mailbox and the toolkit window (mu).
 type Window struct {
@@ -80,13 +91,22 @@ type Window struct {
 	// afterEnd: a hang up or decline succeeded for this call; once it is over the focus goes to a defined place (observe)
 	afterEnd map[domain.CallID]bool
 
+	// inflight are the Answer and Hang up (also Decline) intents sent and not yet over, by call: every host of these controls (the
+	// surface card, the pinned bar, the docked bar, the card in the quit dialog) has a latch of its own, so the window is the one place
+	// that knows an intent is on its way; a second request for the same call and kind is ignored until the intent failed (re-arm) or
+	// the call left the state.
+	inflight map[flight]bool
+	// latch is the kit's shared report latch: every call control of the window (banner, surface, short form, hosted card, call bar,
+	// pinned bar, call card, rows, consultation panel) gets it, and it keeps only the calls presented (observe).
+	latch kit.CallLatch
+
 	// failures
 	localErr domain.Option[domain.PresentableError]
 	attempts map[domain.CallID]uint64
 
-	padMode        intents.PadMode
-	settingsReq    present.NavigationRequest
-	hasSettingsReq bool
+	padMode intents.PadMode
+	// quitGen numbers the quit questions asked through the registered asker: only the newest proceed counts.
+	quitGen uint64
 
 	// ended calls: when each was first seen over, and which are being dismissed
 	endedSeen  map[domain.CallID]domain.Timestamp
@@ -109,19 +129,23 @@ func New(d Deps) *Window {
 	w := &Window{
 		core: d.Core, loc: d.Core.Localizer(), themes: d.Themes, os: d.OS, now: d.Now, chrome: d.Chrome, name: d.AppName,
 		attempts: map[domain.CallID]uint64{}, endedSeen: map[domain.CallID]domain.Timestamp{}, dismissing: map[domain.CallID]bool{},
-		rowMenus: map[domain.CallID]*bool{}, ringSeen: map[domain.CallID]bool{}, afterEnd: map[domain.CallID]bool{},
+		inflight: map[flight]bool{}, rowMenus: map[domain.CallID]*bool{}, ringSeen: map[domain.CallID]bool{}, afterEnd: map[domain.CallID]bool{},
 	}
 	if w.os == "" {
 		w.os = kit.CurrentOS()
 	}
 	if w.name == "" {
-		w.name = "Dringg Phone"
+		w.name = kit.DefaultAppName
 	}
 	for _, id := range []DestID{DestDial, DestCalls, DestHistory, DestContacts, DestSettings} {
 		w.dests[id] = newPlaceholder(id)
 	}
 	w.mode = kit.ModeUnset
 	w.cur, w.lastNav = DestDial, DestDial
+	// Registered ONCE, here, never per render or per window (every registration invalidates the proceed of the question that is
+	// showing). While no toolkit window is bound the asker answers true: a refusal nobody can answer would leave the tray's Quit
+	// doing nothing (app.Core.SetQuitAsker).
+	w.core.SetQuitAsker(w.askQuit)
 	return w
 }
 
@@ -269,6 +293,16 @@ func (w *Window) observe(old app.Snapshot, first bool) {
 			delete(w.attempts, id)
 		}
 	}
+	live := make([]any, 0, len(s.State.Calls))
+	for id := range s.State.Calls {
+		live = append(live, id)
+	}
+	w.latch.Retain(live...)
+	for k := range w.inflight {
+		if _, ok := s.State.Calls[k.id]; !ok {
+			delete(w.inflight, k)
+		}
+	}
 	for id := range w.rowMenus {
 		if _, ok := s.State.Calls[id]; !ok {
 			delete(w.rowMenus, id)
@@ -389,9 +423,17 @@ func (w *Window) rearmOnFailure(id domain.CallID) func(error) {
 
 // Answer answers a ringing call.
 func (w *Window) Answer(id domain.CallID) {
+	k := flight{id, flightAnswer}
+	if w.inflight[k] {
+		return
+	}
+	w.inflight[k] = true
 	re := w.rearmOnFailure(id)
 	w.core.Answer(id, func(err error) {
 		re(err)
+		if err != nil {
+			delete(w.inflight, k) // failed: the control is armed again
+		}
 		if err == nil {
 			w.Go(DestCalls) // the answered call's controls are the Calls destination's (a destination with unsaved work is asked first)
 		}
@@ -400,9 +442,17 @@ func (w *Window) Answer(id domain.CallID) {
 
 // HangUp hangs up or declines a call; a call whose state may be stale (after an event loss) is dropped the safe way.
 func (w *Window) HangUp(id domain.CallID) {
+	k := flight{id, flightHangUp}
+	if w.inflight[k] {
+		return
+	}
+	w.inflight[k] = true
 	re := w.rearmOnFailure(id)
 	done := func(err error) {
 		re(err)
+		if err != nil {
+			delete(w.inflight, k)
+		}
 		if err == nil {
 			w.afterEnd[id] = true
 			w.noticeEnded() // the call may already be over in the snapshot the UI has
@@ -490,6 +540,9 @@ func (w *Window) NewTransferSheet(call domain.CallID, remoteName string) *intent
 // Consultation is the supervised transfer in progress.
 func (w *Window) Consultation() domain.Option[intents.Consultation] { return w.snap.Consultation }
 
+// Latch is the window's shared call-control latch.
+func (w *Window) Latch() *kit.CallLatch { return &w.latch }
+
 // Rearm is the failure counter of a call.
 func (w *Window) Rearm(id domain.CallID) uint64 { return w.attempts[id] }
 
@@ -560,23 +613,65 @@ func (w *Window) FocusDial() {
 	})
 }
 
-// OpenSettings shows Settings; the request (a pane, an account to edit) is kept for the Settings destination to take.
+// OpenSettings shows Settings; the request (a pane, an account to edit) goes through the core's mailbox for the Settings
+// destination to take.
 func (w *Window) OpenSettings(req present.NavigationRequest) {
+	w.OpenSettingsRequest(app.FromPresent(req))
+}
+
+// OpenSettingsRequest is OpenSettings with the core's own request. The request is posted to the core (PostNavigation: one slot, the
+// newest wins, the post wakes the window), and only when the move can happen: Settings already current takes it in its next Observe
+// (which asks its own question before it replaces a form with changes); another destination is asked first (Leaver) and Settings
+// takes the request when it is entered.
+func (w *Window) OpenSettingsRequest(req app.NavigationRequest) {
 	if w.cur == DestSettings {
-		w.settingsReq, w.hasSettingsReq = req, true
+		w.core.PostNavigation(req)
 		return
 	}
 	w.leave(func() {
-		w.settingsReq, w.hasSettingsReq = req, true
+		w.core.PostNavigation(req)
 		w.goNow(DestSettings)
 	})
 }
 
-// TakeSettingsRequest returns the pending request once.
-func (w *Window) TakeSettingsRequest() (present.NavigationRequest, bool) {
-	r, ok := w.settingsReq, w.hasSettingsReq
-	w.settingsReq, w.hasSettingsReq = present.NavigationRequest{}, false
-	return r, ok
+// TakeSettingsRequest returns the core's pending navigation request once.
+func (w *Window) TakeSettingsRequest() (app.NavigationRequest, bool) { return w.core.TakeNavigation() }
+
+// SetDialAccount tells the core which account the Dial view selected.
+func (w *Window) SetDialAccount(id domain.Option[domain.UUID]) { w.core.SetDialAccount(id) }
+
+// bound reports whether a toolkit window is attached.
+func (w *Window) bound() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.uw != nil
+}
+
+// askQuit is the quit asker registered with the core (app.Core.SetQuitAsker): it bridges to the current destination's Leaver. It
+// answers true when nothing is dirty (proceed is then NOT called) and when no window is bound (closed to the tray: there is no guard
+// to draw, and the tray's Quit must never be held). On a refusal the destination shows its discard question and, if the user
+// discards, calls the proceed given here, which starts the quit over. Every ask replaces what it stored: only the newest proceed
+// quits, an older one (the user quit again meanwhile) does nothing, and so does a navigation question that was waiting.
+func (w *Window) askQuit(proceed func()) bool {
+	if !w.bound() {
+		return true
+	}
+	w.quitGen++
+	gen := w.quitGen
+	w.leaveGen++
+	l, ok := w.dests[w.cur].(Leaver)
+	if !ok {
+		return true
+	}
+	if l.CanLeave(func() {
+		if gen == w.quitGen {
+			proceed()
+		}
+	}) {
+		return true
+	}
+	w.wake() // draw the question now
+	return false
 }
 
 // ShowError keeps an error until the user dismisses it.

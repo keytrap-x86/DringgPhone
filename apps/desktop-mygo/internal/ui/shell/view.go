@@ -186,6 +186,7 @@ func (w *Window) incomingCard(c *ui.Context, loc i18n.Localizer, b present.Incom
 	// the user is typing in it. MyGo reports FocusTakesText false for a window without the keyboard: a call that rings in the
 	// background therefore takes the focus too, which is the safe side (the card's own stop does nothing).
 	p.TakeFocus = !c.FocusTakesText()
+	p.Latch = &w.latch
 	r := kit.IncomingCallCard(c, p)
 	if v == kit.IncomingSurface && form == formPlain && r.Rect.H > 0 {
 		w.surfNeed = surfaceNeed{call: b.Call, width: width, h: r.Rect.H}
@@ -432,7 +433,7 @@ func (w *Window) callBar(loc i18n.Localizer) (callBarVM, bool) {
 
 func (w *Window) drawCallBar(c *ui.Context, b callBarVM, width float32) {
 	p := b.Props
-	p.Key, p.Width, p.Rearm = "callbar", width, w.Rearm(b.Call)
+	p.Key, p.Width, p.Rearm, p.Latch = "callbar", width, w.Rearm(b.Call), &w.latch
 	r := kit.CallBar(c, p)
 	switch {
 	case r.HangUp:

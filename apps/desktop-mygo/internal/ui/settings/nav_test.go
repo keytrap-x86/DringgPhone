@@ -63,13 +63,18 @@ func TestCompactPushNavigation(t *testing.T) {
 	}
 }
 
-// Typed digits and letters are taken: they must not leave for the tones of a live call.
-func TestTypedKeysAreTaken(t *testing.T) {
+// Typed keys are taken only while a question of the screen is open (otherwise the window decides, as on History).
+func TestTypedKeysAreTakenOnlyUnderAQuestion(t *testing.T) {
 	h := newHarness(t, opts("en", 480))
-	h.open()
+	h.office()
+	h.onAccounts()
 	d := h.Win.Dest(shell.DestSettings)
+	if d.Typed(h.Win.Frame(), '5') {
+		t.Fatal("a digit is swallowed with no question open")
+	}
+	h.Click(loc(h).Tr(i18n.DeleteNamed, i18n.A("name", "Office")))
 	if !d.Typed(h.Win.Frame(), '5') {
-		t.Fatal("a digit typed in Settings is not taken")
+		t.Fatal("a digit is not taken under the delete question")
 	}
 }
 
@@ -98,10 +103,23 @@ func TestSlowSaveHint(t *testing.T) {
 			if a, _ := h.control(l.T(i18n.Saving)); !a.Disabled {
 				t.Fatalf("Save is not disabled while saving: %+v", a)
 			}
-			h.Elapse(2500)
-			if !hint() {
-				t.Fatalf("no hint after a long wait: %s", h.screen())
+			// the screen has no timer of its own: time passing says nothing, the core's Snapshot.SlowCall does
+			h.Elapse(8000)
+			if hint() {
+				t.Fatalf("the hint came from a UI timer: %s", h.screen())
 			}
+			h.Fake.SetSlowCall(true)
+			h.Step()
+			if !hint() {
+				t.Fatalf("no hint while the core reports a slow credential-store call: %s", h.screen())
+			}
+			h.Fake.SetSlowCall(false)
+			h.Step()
+			if hint() {
+				t.Fatal("the hint stays after the slow call ended")
+			}
+			h.Fake.SetSlowCall(true)
+			h.Step()
 			// inputs are disabled while saving; a second press does nothing
 			n := len(h.Core.Log)
 			h.Key(0, ui.KeyEnter)

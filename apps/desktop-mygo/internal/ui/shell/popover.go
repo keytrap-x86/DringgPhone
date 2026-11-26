@@ -3,6 +3,7 @@ package shell
 import (
 	"github.com/egoist/mygo/ui"
 
+	"dringgphone/desktop/internal/app"
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/present"
@@ -75,7 +76,7 @@ func (w *Window) statusBody(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 			kit.Text(c, loc.T(i18n.NoAccountsYet), tokens.Body).TextColor(env.P.TextSecondary)
 			if kit.Button(c, kit.ButtonProps{Key: "status-add", Label: loc.T(i18n.AddAccountEllipsis), Icon: kit.IconPlus, Variant: kit.VariantOutline}).Clicked() {
 				w.statusOpen = false
-				w.OpenSettings(newAddAccountRequest())
+				w.OpenSettingsRequest(app.NavigationRequest{Kind: app.NavAddAccount})
 			}
 		}
 		for _, a := range accounts {
@@ -117,11 +118,6 @@ func (w *Window) issueRow(c *ui.Context, env theme.Env, loc i18n.Localizer, i in
 			w.dismissError()
 		}
 	})
-}
-
-func newAddAccountRequest() present.NavigationRequest {
-	var n present.Navigation
-	return n.RequestAddAccount()
 }
 
 func (w *Window) accountRow(c *ui.Context, env theme.Env, loc i18n.Localizer, a vm.Account) {

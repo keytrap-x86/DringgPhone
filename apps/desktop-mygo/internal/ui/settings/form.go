@@ -2,10 +2,10 @@ package settings
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"dringgphone/desktop/internal/app"
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/intents"
@@ -16,10 +16,6 @@ import (
 	"dringgphone/desktop/internal/ui/shell"
 	"dringgphone/desktop/internal/ui/vm"
 )
-
-// slowAfter is how long a save may take before the screen says the system may be waiting for the user (the credential store can
-// show a dialog of its own).
-const slowAfter = 2 * time.Second
 
 // serverPlaceholder is an example of the server field, not a text to translate.
 const serverPlaceholder = "sip.example.com[:port]"
@@ -50,9 +46,8 @@ type accountForm struct {
 
 	transportSel, srtpSel int
 
-	saving  bool
-	savedAt time.Time
-	err     domain.Option[domain.PresentableError]
+	saving bool
+	err    domain.Option[domain.PresentableError]
 
 	// title is the name of the account being edited (for the notice that says it was removed).
 	title string
@@ -182,7 +177,7 @@ func (d *Dest) formPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 	d.scroll(c, f, "form-scroll", func(inner float32) {
 		ui.Column(c.Key(formKey{fm.gen})).AlignItems(ui.Stretch).Gap(vm.Gap).Role(ui.RoleGroup).Label(title).Children(func() {
 			kit.Text(c, title, tokens.PageTitle).SingleLine().Role(ui.RoleHeading).Level(1)
-			d.formActions(c, env, loc, fm, cur)
+			d.formActions(c, env, loc, f, fm, cur)
 			if e, ok := fm.err.Get(); ok {
 				kit.ErrorNotice(c, kit.NoticeProps{Key: "form-error", Severity: kit.NoticeError, Title: e.Title, Message: e.Detail})
 			}
@@ -195,7 +190,7 @@ func (d *Dest) formPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 }
 
 // formActions are Cancel and Save, at the top so that Save never scrolls away; the reason Save is disabled sits under them.
-func (d *Dest) formActions(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *accountForm, cur present.AccountForm) {
+func (d *Dest) formActions(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, fm *accountForm, cur present.AccountForm) {
 	ui.Column(c.Key("actions")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
 		ui.Row(c.Key("buttons")).AlignItems(ui.Center).Wrap().Gap(vm.GapSmall).Children(func() {
 			if kit.Button(c, kit.ButtonProps{Key: "cancel", Label: loc.T(i18n.Cancel), Variant: kit.VariantOutline, Disabled: fm.saving}).Clicked() {
@@ -216,10 +211,10 @@ func (d *Dest) formActions(c *ui.Context, env theme.Env, loc i18n.Localizer, fm 
 		})
 		switch {
 		case fm.saving:
-			if el := c.Now().Sub(fm.savedAt); el >= slowAfter {
+			// the core says when the credential store has not answered for a few seconds (Snapshot.SlowCall): the screen has no
+			// timer of its own
+			if sc := f.Snap.SlowCall; sc.Active && sc.Kind == app.SlowCallCredentialStore {
 				status(c, env, tr(loc, kSavingSlow))
-			} else {
-				c.After(slowAfter - el)
 			}
 		default:
 			if r := fm.reasons(cur, loc); len(r) > 0 {
@@ -334,7 +329,7 @@ func (d *Dest) formSRTP(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *ac
 	problem, bad := fm.shown(cur, loc, present.FieldSrtp)
 	ui.Column(c.Key("srtp")).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
 		kit.Text(c, loc.T(i18n.MediaEncryptionSrtp), tokens.FieldLabel)
-		if kit.Segmented(c, kit.SegmentedProps{Key: "srtp", Options: opts, Selected: &fm.srtpSel, AccessLabel: loc.T(i18n.MediaEncryptionSrtp), Fill: true}).Changed {
+		if kit.Segmented(c, kit.SegmentedProps{Key: "srtp", Options: opts, Selected: &fm.srtpSel, AccessLabel: loc.T(i18n.MediaEncryptionSrtp), Fill: true, Wrap: true}).Changed {
 			fm.base.Srtp = all[fm.srtpSel]
 			fm.touched[present.FieldSrtp] = true
 			fm.err = domain.None[domain.PresentableError]()
@@ -403,7 +398,7 @@ func (d *Dest) submit(c *ui.Context, loc i18n.Localizer) {
 		password = domain.Some(sec)
 	}
 	fm.clearPassword() // the failure case needs it set: a retry must not go without the password the user typed
-	fm.saving, fm.savedAt = true, c.Now()
+	fm.saving = true
 	fm.err = domain.None[domain.PresentableError]()
 	d.core.SaveAccount(settings, password, func(err error) {
 		if d.acc.form != fm {

@@ -14,6 +14,7 @@ import (
 	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/kit/kittest"
 	"dringgphone/desktop/internal/platform/autostart"
+	"dringgphone/desktop/internal/platform/micaccess"
 	"dringgphone/desktop/internal/realtime"
 	"dringgphone/desktop/internal/ui/settings"
 	"dringgphone/desktop/internal/ui/uitest"
@@ -141,7 +142,12 @@ var scenes = []scene{
 		h.Click(loc(h).Tr(i18n.DeleteNamed, i18n.A("name", "Office")))
 	}},
 	{name: "settings-audio", at320: true, setup: func(h *harness) { h.onAudio() }},
-	{name: "settings-audio-missing-device", textHeavy: true, setup: func(h *harness) {
+	{name: "settings-audio-mic-denied", textHeavy: true, at320: true, setup: func(h *harness) {
+		h.Core.OS.Microphone = micaccess.Status{State: micaccess.Denied, Reason: micaccess.ReasonDesktopApps, SettingsURI: micaccess.SettingsURIWindows}
+		h.Fake.Publish()
+		h.onAudio()
+	}},
+	{name: "settings-audio-missing-device", textHeavy: true, at320: true, setup: func(h *harness) {
 		h.Fake.Rig.Engine.SetDevices(devices)
 		h.Core.audio.Reload(h.Fake.Rig.Store, false)
 		h.Core.audio.SelectInput(h.Fake.Rig.Store, domain.Some(present.NewAudioDeviceKey("Jabra Speak 510 USB", "CoreAudio")))

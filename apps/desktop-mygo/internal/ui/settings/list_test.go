@@ -36,7 +36,8 @@ func TestListShowsTheAccountWithItsStateAndActions(t *testing.T) {
 					Master: domain.Some(realtime.Master{InstallationID: "mine", Name: "This computer", Kind: "desktop"})}}})}
 			h.Fake.Publish()
 			h.Settle()
-			if !h.Has(l.T(i18n.CallsRingHere)) {
+			// the caption says "(this device)": "Calls ring here" would repeat it (B7)
+			if !h.Has(l.Tr(i18n.MasterDevice, i18n.A("name", l.Tr(i18n.MasterThisDevice, i18n.A("name", "This computer"))))) {
 				t.Fatalf("no realtime line: %s", h.screen())
 			}
 			kittest.AssertAllNamed(t, h.TT)
@@ -239,6 +240,8 @@ func TestTheRememberedPaneIsRestored(t *testing.T) {
 			h := newHarness(t, opts(lang, 1040))
 			l := loc(h)
 			h.Core.prefs.SetSettingsPane(present.SettingsPaneAudio)
+			h.Fake.SetRememberedPane(present.SettingsPaneAudio) // Snapshot.SettingsPane: what the core publishes
+			h.Settle()
 			h.open()
 			if !h.Has(l.T(i18n.AudioChangeAppliesImmediately)) && !h.Has(l.T(i18n.AudioDevicesAppear)) {
 				t.Fatalf("not on Audio: %s", h.screen())

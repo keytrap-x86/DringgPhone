@@ -17,8 +17,6 @@ import (
 
 // general is the view state of the General pane.
 type general struct {
-	// keepRunning is the keep-running preference as the core's preferences hold it (read once, then what the user chose).
-	keepRunning, keepKnown bool
 	// appearance is the saved appearance mode as the core's preferences hold it (the single source: read with the keep-running
 	// preference when Settings is first entered, then what the user chose); appKnown tells it was read or chosen. Until then the
 	// theme manager's own value is shown. sel is the index the segmented control edits.
@@ -62,7 +60,7 @@ func (d *Dest) appearanceSection(c *ui.Context, env theme.Env, loc i18n.Localize
 		opts[i] = kit.SegmentedOption{Label: m.Title(loc)}
 	}
 	section(c, "appearance", loc.T(i18n.Appearance), func() {
-		if kit.Segmented(c, kit.SegmentedProps{Key: "appearance", Options: opts, Selected: &d.gen.sel, AccessLabel: loc.T(i18n.Appearance), Fill: true}).Changed {
+		if kit.Segmented(c, kit.SegmentedProps{Key: "appearance", Options: opts, Selected: &d.gen.sel, AccessLabel: loc.T(i18n.Appearance), Fill: true, Wrap: true}).Changed {
 			m := modes[d.gen.sel]
 			d.gen.appearance, d.gen.appKnown = m, true
 			d.core.SetAppearance(m, nil) // the saved choice: the core's preference
@@ -108,10 +106,9 @@ func (d *Dest) traySection(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 			d.gen.tray.set(show)
 			d.core.SetShowTrayItem(show, func(app.TrayStatus) { d.gen.tray.done() })
 		}
-		keep := d.gen.keep.value(d.gen.keepRunning) && (show && !unavailable)
+		keep := d.gen.keep.value(f.Snap.KeepRunning) && (show && !unavailable)
 		if toggleRow(c, "tray-keep", loc.T(i18n.KeepRunningInTray), &keep, !show || unavailable) {
 			d.gen.keep.set(keep)
-			d.gen.keepRunning, d.gen.keepKnown = keep, true
 			d.core.SetKeepRunningInTray(keep, func() { d.gen.keep.done() })
 		}
 		switch {
@@ -159,7 +156,8 @@ func (d *Dest) linksSection(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 			status(c, env, text)
 		}
 		registered := os.Handler.Kind == urlhandler.Registered
-		if wrapButton(c, env, "register", loc.T(i18n.MakeHandlerForCallLinks), registered || d.gen.asking) && !d.gen.asking {
+		if kit.Button(c, kit.ButtonProps{Key: "register", Label: loc.T(i18n.MakeHandlerForCallLinks), Variant: kit.VariantOutline, Wrap: true,
+			Disabled: registered || d.gen.asking}).AlignSelf(ui.Start).Clicked() && !d.gen.asking {
 			d.gen.asking = true
 			d.core.RegisterCallLinkHandler(func(app.OSStatus) { d.gen.asking = false })
 		}

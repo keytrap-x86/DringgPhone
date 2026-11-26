@@ -1,6 +1,7 @@
 package settings_test
 
 import (
+	"dringgphone/desktop/internal/app"
 	"errors"
 	"strings"
 	"testing"
@@ -300,50 +301,50 @@ func dtmfAsked(h *harness) bool {
 	return false
 }
 
-// A digit, "*" or "#" typed while Settings is shown during a live call reaches no tone request, with or without a confirmation open;
-// the same key on a destination that does not take it does send a tone (so the check can fail).
-func TestTypedKeysDoNotReachTheCallFromSettings(t *testing.T) {
-	h := newHarness(t, opts("en", 1040))
-	l := loc(h)
-	h.Win.Register(stubDest{id: shell.DestHistory})
-	a, _ := h.Fake.AddAccount("Office", "alice", "sip.example.org")
-	h.Fake.Register(a)
-	h.Fake.Connect(1, a, uitest.Alice, domain.DirectionOutgoing)
-	h.Settle()
-	// positive control: a destination that does not take the digit sends the tone
-	h.Win.Go(shell.DestHistory)
-	h.Settle()
-	h.Key(0, ui.Key5)
-	h.Lanes()
+// A digit typed in Settings during a live call (Tones mode) is a tone only when no text field has the keyboard and no question of
+// the screen is open (the same rule as History); never from a field, never under a confirmation.
+func TestTypedKeysReachTheCallFromSettingsOnlyInThePreciseCase(t *testing.T) {
+	setup := func() *harness {
+		h := newHarness(t, opts("en", 1040))
+		a, _ := h.Fake.AddAccount("Office", "alice", "sip.example.org")
+		h.Fake.Register(a)
+		h.Fake.Connect(1, a, uitest.Alice, domain.DirectionOutgoing)
+		h.Settle()
+		return h
+	}
+	press := func(h *harness) {
+		h.Key(0, ui.Key5)
+		h.Key(0, ui.Key0)
+		h.TT.Type("*")
+		h.TT.Type("#")
+		h.Step()
+		h.Lanes()
+	}
+	// no field, no question: the tones are sent
+	h := setup()
+	h.open()
+	press(h)
 	if !dtmfAsked(h) {
-		t.Fatalf("the control did not send a tone: %v: the test below would prove nothing", h.Fake.Asked())
+		t.Fatalf("no tone from Settings with a call on the speaker: %v", h.Fake.Asked())
 	}
-	h2 := newHarness(t, opts("en", 1040))
-	a, _ = h2.Fake.AddAccount("Office", "alice", "sip.example.org")
-	h2.Fake.Register(a)
-	h2.Fake.Connect(1, a, uitest.Alice, domain.DirectionOutgoing)
-	h2.Settle()
-	h2.open()
-	press := func() {
-		h2.Key(0, ui.Key5)
-		h2.Key(0, ui.Key0)
-		h2.TT.Type("*")
-		h2.TT.Type("#")
-		h2.Step()
-		h2.Lanes()
-	}
-	press()
-	// and with the delete confirmation open
+	// a text field has the keyboard: the digits are the field's
+	h2 := setup()
 	h2.onAccounts()
-	h2.Click(l.Tr(i18n.DeleteNamed, i18n.A("name", "Office")))
-	press()
+	h2.Win.OpenSettingsRequest(app.NavigationRequest{Kind: app.NavAddAccount})
+	h2.Settle()
+	h2.focus(loc(h2).T(i18n.UserName))
+	press(h2)
 	if dtmfAsked(h2) {
-		t.Fatalf("a typed key reached the call: %v", h2.Fake.Asked())
+		t.Fatalf("a digit typed in a field was sent as a tone: %v", h2.Fake.Asked())
 	}
-	for _, c := range h2.Fake.EngineCalls() {
-		if strings.Contains(c, "dtmf") || strings.Contains(c, "tone") {
-			t.Fatalf("the engine was asked for a tone: %v", h2.Fake.EngineCalls())
-		}
+	// a confirmation is open
+	h3 := setup()
+	h3.office()
+	h3.onAccounts()
+	h3.Click(loc(h3).Tr(i18n.DeleteNamed, i18n.A("name", "Office")))
+	press(h3)
+	if dtmfAsked(h3) {
+		t.Fatalf("a typed key reached the call under a dialog: %v", h3.Fake.Asked())
 	}
 }
 
@@ -472,7 +473,8 @@ func TestTheSlowSaveHintIsNeutralOnEveryOS(t *testing.T) {
 				h.onAccounts()
 				h.fillNew("alice", "sip.example.org", "")
 				h.Click(l.T(i18n.Save))
-				h.Elapse(2500)
+				h.Fake.SetSlowCall(true)
+				h.Step()
 				hint := settings.SavingSlow(l)
 				if !h.Has(hint) {
 					t.Fatalf("no hint: %s", h.screen())

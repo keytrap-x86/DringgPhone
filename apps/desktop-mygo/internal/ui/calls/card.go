@@ -65,7 +65,7 @@ func (d *Dest) cardProps(loc i18n.Localizer, f shell.Frame, call domain.CallInfo
 func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, call domain.CallInfo, width float32) {
 	card := d.cardProps(loc, f, call)
 	p := card.Props
-	p.Key, p.Width, p.CallID, p.Rearm = call.ID, width, call.ID, d.svc.Rearm(call.ID)
+	p.Key, p.Width, p.CallID, p.Rearm, p.Latch = call.ID, width, call.ID, d.svc.Rearm(call.ID), d.svc.Latch()
 	if !call.IsEnded() {
 		// the copy affordance sits at the end of the address line
 		p.CopyLabel, p.CopiedLabel = loc.Tr(i18n.CopyNumberOf, i18n.A("name", card.Presentation.RemoteName)), loc.T(i18n.NumberCopied)
@@ -84,7 +84,7 @@ func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 		case res.ActionPressed && res.Action >= 0 && res.Action < len(card.Actions):
 			d.act(f, loc, call, card.Actions[res.Action])
 		case res.HangUp:
-			d.svc.HangUp(call.ID)
+			d.hangUp(call.ID)
 		case res.Dismiss:
 			d.svc.DismissCall(call.ID)
 		case res.DismissNotice:
@@ -191,7 +191,7 @@ func (d *Dest) consultPanel(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 		Duration: dur, DurationLabel: durLabel, Status: status,
 		CompleteLabel: loc.T(i18n.CompleteTransfer), ReturnLabel: uistr.T(loc, uistr.ConsultReturnTo, i18n.A("name", source)),
 		CompleteDisabled: cs.Phase != intents.ConsultReady, ReturnDisabled: cs.Phase == intents.ConsultCompleting,
-		CallID: cs.Call, Rearm: d.svc.Rearm(cs.Call), Width: width,
+		CallID: cs.Call, Rearm: d.svc.Rearm(cs.Call), Width: width, Latch: d.svc.Latch(),
 	}
 	if live && !call.IsEnded() {
 		p.Controls = func() { d.consultControls(c, loc, call, other) }
@@ -222,11 +222,11 @@ func (d *Dest) consultControls(c *ui.Context, loc i18n.Localizer, call domain.Ca
 	r := kit.CallControlRow(c, kit.CallControlRowProps{
 		Key: "consult-controls", Mute: mute, Hold: hold,
 		HangUp: kit.ActionProps{Label: loc.T(i18n.HangUp), AccessLabel: loc.Tr(i18n.HangUpCallWith, i18n.A("name", name)), Icon: kit.IconPhoneOff},
-		CallID: call.ID, Rearm: d.svc.Rearm(call.ID),
+		CallID: call.ID, Rearm: d.svc.Rearm(call.ID), Latch: d.svc.Latch(),
 	})
 	switch {
 	case r.HangUp:
-		d.svc.HangUp(call.ID)
+		d.hangUp(call.ID)
 	case r.Mute:
 		d.svc.ToggleMute(call.ID)
 	case r.Hold:

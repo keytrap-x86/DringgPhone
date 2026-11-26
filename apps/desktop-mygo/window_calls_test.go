@@ -338,16 +338,21 @@ func TestTypedDigitsDuringALiveCall(t *testing.T) {
 	t.Run("settings", func(t *testing.T) {
 		w := setup(t)
 		w.at(shell.DestSettings)
+		// no field has the keyboard and no question is open: as on History, a digit is a tone (the one precise case)
 		w.Key(0, ui.Key5)
+		if got := w.tones(); !slices.Equal(got, []string{"dtmf 20 5"}) {
+			t.Fatalf("no tone from Settings with no field focused: %v", got)
+		}
 		w.Key(0, ui.KeyTab)
 		w.Type("#")
 		w.Win.OpenSettings(present.NavigationRequest{Kind: present.NavOpenSettings, Pane: domain.Some(present.SettingsPaneAccounts)})
 		w.Settle()
 		w.Click(w.loc.T(i18n.AddAccountEllipsis))
+		before := len(w.tones())
 		w.Type("5#*")
 		w.Key(0, ui.Key7)
-		if got := w.tones(); len(got) != 0 {
-			t.Fatalf("tones on Settings: %v", got)
+		if got := w.tones(); len(got) != before {
+			t.Fatalf("tones from a field of Settings: %v", got)
 		}
 	})
 }

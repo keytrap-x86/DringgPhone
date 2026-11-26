@@ -459,7 +459,7 @@ func TestSettingsRequestsAreTakenOnce(t *testing.T) {
 		t.Fatalf("current %v", h.Win.Current())
 	}
 	req, ok := h.Win.TakeSettingsRequest()
-	if !ok || req.Kind != 0 || req.Pane.UnwrapOr(99) != 1 {
+	if !ok || req.Kind != app.NavAddAccount { // the empty form, whether or not an account exists
 		t.Fatalf("request %+v %v", req, ok)
 	}
 	if _, again := h.Win.TakeSettingsRequest(); again {

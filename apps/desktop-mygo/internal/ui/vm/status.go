@@ -377,11 +377,15 @@ func NavItems(loc i18n.Localizer, s *state.AppState) []kit.NavItem {
 			ringing = true
 		}
 	}
-	calls := kit.NavItem{Icon: kit.IconPhone, Label: loc.T(i18n.TabCalls), AccessLabel: present.CallsTabTitle(loc, s), Badge: live, Ringing: ringing}
-	if ringing {
+	// the count of live calls is green (in progress) and says so in the accessible name; the missed count is red (needs a look)
+	calls := kit.NavItem{Icon: kit.IconPhone, Label: loc.T(i18n.TabCalls), AccessLabel: present.CallsTabTitle(loc, s), Badge: live, BadgeTone: kit.NavBadgeLive, Ringing: ringing}
+	switch {
+	case ringing:
 		calls.AccessLabel = uistr.T(loc, uistr.NavCallsIncoming, i18n.A("title", present.CallsTabTitle(loc, s)))
+	case live > 0:
+		calls.AccessLabel = uistr.T(loc, uistr.NavCallsLive, i18n.A("title", present.CallsTabTitle(loc, s)))
 	}
-	history := kit.NavItem{Icon: kit.IconHistory, Label: loc.T(i18n.TabHistory), Badge: len(s.MissedCalls)}
+	history := kit.NavItem{Icon: kit.IconHistory, Label: loc.T(i18n.TabHistory), Badge: len(s.MissedCalls), BadgeTone: kit.NavBadgeAlert}
 	if n := len(s.MissedCalls); n > 0 {
 		history.AccessLabel = uistr.Tn(loc, uistr.NavHistoryMissed, n, i18n.A("title", loc.T(i18n.TabHistory)))
 	}

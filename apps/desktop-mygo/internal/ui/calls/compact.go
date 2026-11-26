@@ -16,8 +16,9 @@ import (
 
 // tallPane is the height of a compact pane from which the kit's call card (with the Hang up button at its foot) fits without
 // scrolling. Below it the live call is drawn as the compact surface: a scrolling body and, outside the scroll area, the call's
-// bar (name, state, time, Mute and Hang up), so the call can always be ended without scrolling. The kit card always draws its own
-// Hang up and offers no way to leave it out, hence the local composition (reported as a kit gap).
+// bar (name, state, time, Mute and Hang up), so the call can always be ended without scrolling. (CallCardProps.NoHangUp with the
+// standalone kit.HangUpButton was tried and not adopted: see footer.) What was reported for a call is kept by the window
+// (Window.Answer / Window.HangUp keep an in-flight set), so the switch between the two hosts never reports twice.
 const tallPane = 560
 
 // cardChrome is what the compact pane holds besides the card's block: the title line and the paddings.
@@ -86,24 +87,43 @@ func (d *Dest) pinned(f shell.Frame) (domain.CallInfo, bool) {
 }
 
 // footer is the pinned bar of the call of the compact surface: the same kit bar the shell docks on the other destinations, with
-// the call's id and the failure counter, so Hang up keeps the guard of the kit's call controls.
+// the call's id and the failure counter, so Hang up keeps the guard of the kit's call controls. (The kit's standalone HangUpButton
+// with CallCardProps.NoHangUp was tried here: its full-width button pushes the 320 x 480 and four-calls layouts into overlaps the
+// layout tests refuse, and it would lose the bar's state, time and Mute. Not adopted; hangUp below is what carries the latch.)
 func (d *Dest) footer(c *ui.Context, loc i18n.Localizer, f shell.Frame, call domain.CallInfo) {
 	mute, _, _, _ := d.svc.Hints()
 	n := len(f.Snap.State.LiveCalls())
 	bar := vm.BarProps(loc, f.Snap.State, call, n, f.Now, vm.Hints{Mute: mute})
 	p := bar.Props
-	p.Key, p.Width, p.CallID, p.Rearm = "pinned-bar", f.Width, call.ID, d.svc.Rearm(call.ID)
+	p.Key, p.Width, p.CallID, p.Rearm, p.Latch = "pinned-bar", f.Width, call.ID, d.svc.Rearm(call.ID), d.svc.Latch()
 	switch r := kit.CallBar(c, p); {
 	case r.HangUp:
-		d.svc.HangUp(call.ID)
+		d.hangUp(call.ID)
 	case r.Mute:
 		d.svc.ToggleMute(call.ID)
 	}
 }
 
+// hangUp reports a hang up of a call to the core, once per attempt: the card's own Hang up, the standalone one of the compact
+// surface, the summary's and the consultation's are different controls with a latch each, so a call whose hang up this screen has
+// already reported is not reported again by whichever control the layout shows next (a resize across tallPane, a panel that opens),
+// until the failure counter says the attempt failed (Rearm).
+func (d *Dest) hangUp(id domain.CallID) {
+	rearm := d.svc.Rearm(id)
+	if r, ok := d.hung[id]; ok && r == rearm {
+		return
+	}
+	if d.hung == nil {
+		d.hung = map[domain.CallID]uint64{}
+	}
+	d.hung[id] = rearm
+	d.svc.HangUp(id)
+}
+
 // compactSurface is the live call in a short compact pane: who (avatar sized by the height, name, address with its copy button, the
-// account and codec line, the encryption indicator, the transfer notice) and the actions, in a body that scrolls. The state, the time,
-// Mute and Hang up are the pinned bar's. Hold, Keypad and Transfer keep their guards against auto-repeat (a held key presses once).
+// account and codec line, the encryption indicator, the transfer notice) and the actions, in a body that
+// scrolls. The state, the time, Mute and Hang up are the pinned bar's (footer). Hold, Keypad and Transfer keep their guards against auto-repeat (a held key
+// presses once).
 func (d *Dest) compactSurface(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, call domain.CallInfo, width float32) {
 	card := d.cardProps(loc, f, call)
 	in := card
@@ -156,11 +176,11 @@ func (d *Dest) compactSurface(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 	})
 }
 
-// compactActions are the in-call actions of the compact surface: two columns of outline buttons (Mute is the bar's).
+// compactActions are the in-call actions of the compact surface: two columns of outline buttons.
 func (d *Dest) compactActions(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, call domain.CallInfo, card vm.Card) {
 	var idx []int
 	for i, a := range card.Actions {
-		if a != present.CardMute {
+		if a != present.CardMute { // Mute is the bar's
 			idx = append(idx, i)
 		}
 	}
@@ -249,7 +269,7 @@ func (d *Dest) callSummary(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 		})
 		props := kit.CallControlRowProps{Key: "summary-controls",
 			HangUp: kit.ActionProps{Label: loc.T(i18n.HangUp), AccessLabel: loc.Tr(i18n.HangUpCallWith, i18n.A("name", name)), Icon: kit.IconPhoneOff},
-			CallID: call.ID, Rearm: d.svc.Rearm(call.ID)}
+			CallID: call.ID, Rearm: d.svc.Rearm(call.ID), Latch: d.svc.Latch()}
 		if full { // Mute and Hold beside Hang up (the keypad screen, where the call itself is the subject)
 			pres := present.MakeCallCardPresentation(loc, call, domain.None[string]())
 			props.Hold = kit.ActionProps{Label: loc.T(i18n.Hold), AccessLabel: loc.Tr(i18n.HoldCallWith, i18n.A("name", name)), Icon: kit.IconPause, On: pres.HoldIsResume, OnTone: kit.ToneHeld}
@@ -264,7 +284,7 @@ func (d *Dest) callSummary(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 		r := kit.CallControlRow(c, props)
 		switch {
 		case r.HangUp:
-			d.svc.HangUp(call.ID)
+			d.hangUp(call.ID)
 		case r.Mute:
 			d.svc.ToggleMute(call.ID)
 		case r.Hold:

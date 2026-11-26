@@ -176,6 +176,7 @@ func (c *FullCore) SetShowTrayItem(on bool, done func(app.TrayStatus)) {
 // SetKeepRunningInTray saves the preference.
 func (c *FullCore) SetKeepRunningInTray(on bool, done func()) {
 	c.logf("keep-running %t", on)
+	c.Fake.SetKeepRunning(on) // the core publishes the preference at once (Snapshot.KeepRunning)
 	c.slow(func(e *app.Env) func() { e.Prefs.SetKeepRunningInTray(on); return done })
 }
 
@@ -189,6 +190,7 @@ func (c *FullCore) SetAppearance(m present.AppearanceMode, done func()) {
 // SetSettingsPane saves the remembered pane.
 func (c *FullCore) SetSettingsPane(p present.SettingsPane, done func()) {
 	c.logf("pane %s", p.ID())
+	c.Fake.SetRememberedPane(p) // the core publishes the remembered pane at once (Snapshot.SettingsPane)
 	c.slow(func(e *app.Env) func() { e.Prefs.SetSettingsPane(p); return done })
 }
 

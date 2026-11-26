@@ -160,8 +160,8 @@ func TestDeleteOneThenTheSelectionMoves(t *testing.T) {
 			t.Errorf("the focus is not on the row now at the index")
 		}
 	})
-	// The keyboard is not on the list when the delete is a tap on the detail's button (nothing of the list is built behind the
-	// detail), so the list does not take it back: kit.RowListState has no way to ask for the focus. The choice still moves.
+	// The keyboard is not on the list when the delete is a press on the detail's button (nothing of the list is built behind the
+	// detail): the screen asks for it back (RowListState.Focus), on the row now at the index.
 	t.Run("compact, detail button", func(t *testing.T) {
 		e := open(t, "en", 360, 800, false, people())
 		h := e.h
@@ -181,6 +181,31 @@ func TestDeleteOneThenTheSelectionMoves(t *testing.T) {
 			t.Error("the compact detail stays on a call that is gone")
 		}
 		check(t, e, "settled")
+		if !h.TT.Focused(aliceRow) {
+			t.Error("the keyboard did not go back to the row now at the index")
+		}
+	})
+	t.Run("compact, detail button, keyboard", func(t *testing.T) {
+		e := open(t, "en", 360, 800, false, people())
+		h := e.h
+		h.Click(bobRow)
+		for i := 0; i < 12 && !h.TT.Focused("Delete call with Bob Durand from history"); i++ {
+			kittest.Tab(h.TT)
+		}
+		if !h.TT.Focused("Delete call with Bob Durand from history") {
+			t.Fatal("Tab never reached the Delete button")
+		}
+		h.Key(0, ui.KeyEnter)
+		h.Lanes()
+		h.Settle()
+		check(t, e, "settled")
+		if !h.TT.Focused(aliceRow) {
+			t.Error("the keyboard did not go back to the row now at the index")
+		}
+		h.Key(0, ui.KeyDown) // and the arrows work from there
+		if selectedRow(h) == aliceRow {
+			t.Error("the arrows do not move the choice after the delete")
+		}
 	})
 	t.Run("the last call", func(t *testing.T) {
 		e := open(t, "en", 1040, 800, false, people())
@@ -217,6 +242,40 @@ func TestDeleteOneThenTheSelectionMoves(t *testing.T) {
 			t.Errorf("a row is chosen in an empty list: %q", selectedRow(h))
 		}
 	})
+}
+
+// The Clear button gets the keyboard back when its question closes without clearing (Escape, Cancel).
+func TestClearDialogReturnsTheKeyboardToTheClearButton(t *testing.T) {
+	for _, closeWith := range []string{"Escape", "Cancel"} {
+		t.Run(closeWith, func(t *testing.T) {
+			e := open(t, "en", 1040, 800, false, people())
+			h := e.h
+			for i := 0; i < 20 && !h.TT.Focused("Clear history…"); i++ {
+				kittest.Tab(h.TT)
+			}
+			if !h.TT.Focused("Clear history…") {
+				t.Fatal("Tab never reached the Clear button")
+			}
+			h.Key(0, ui.KeyEnter)
+			h.Elapse(300)
+			if !h.Has("Clear call history?") {
+				t.Fatal("no question")
+			}
+			if closeWith == "Escape" {
+				h.Key(0, ui.KeyEscape)
+			} else {
+				h.Click("Cancel")
+			}
+			h.Elapse(300)
+			h.Settle()
+			if h.Has("Clear call history?") {
+				t.Fatal("the question stays")
+			}
+			if !h.TT.Focused("Clear history…") {
+				t.Errorf("the keyboard is not on the Clear button: %v", h.TT.Texts())
+			}
+		})
+	}
 }
 
 // openClearDialog opens the clear dialog; settle says whether the motion is let finish first (false: the key comes in the very
@@ -505,5 +564,28 @@ func TestRevealedCallButtonClearsTheScrollBar(t *testing.T) {
 		if gap := list.X + list.W - (btn.X + btn.W); gap < 8+4 {
 			t.Errorf("%d: the call button ends %.1f DIPs from the list's edge: the scroll bar (8) is on it or touches it", w, gap)
 		}
+	}
+}
+
+func TestSearchKeepsTheKeyboardAcrossNoMatchesAndMatches(t *testing.T) {
+	e := open(t, "en", 1040, 800, false, people())
+	h := e.h
+	h.Click("Search history")
+	h.Type("zzz")
+	h.Settle()
+	h.Type("z")
+	h.Settle()
+	a, ok := h.TT.AccessByRole(ui.RoleTextField, "Search history")
+	if !ok || a.Value != "zzzz" || !h.TT.Focused("Search history") {
+		t.Fatalf("the field lost the keyboard or the typed text: %+v ok=%v", a, ok)
+	}
+	for i := 0; i < 4; i++ {
+		h.Key(0, ui.KeyBackspace)
+	}
+	h.Type("al")
+	h.Settle()
+	a, _ = h.TT.AccessByRole(ui.RoleTextField, "Search history")
+	if a.Value != "al" || !h.TT.Focused("Search history") {
+		t.Fatalf("after the list came back: %+v", a)
 	}
 }

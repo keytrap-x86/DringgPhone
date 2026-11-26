@@ -1,0 +1,298 @@
+// Package settings is the Settings destination of the main window: the panes General, Accounts (the list and the add/edit form)
+// and Audio, in the layout the frame gives (the list of panes beside the pane in the medium and wide layouts; in the compact one
+// the panes are a stack: the pane, then the account form, with a Back button).
+//
+// Everything that can block goes to the application core's named SLOW-lane intents through the Core interface below, which
+// *app.Core satisfies as it is; the UI goroutine never calls anything else. Results come back through done callbacks on the UI
+// goroutine. The destination keeps view state only (the selected pane, the form being typed, a pending confirmation, what the
+// last audio read said); the application state comes from the Frame.
+//
+// The typed password lives in one string of the form, behind a pointer so that no print of a state struct reaches it; it is
+// wrapped in a domain.Secret when the form is validated or submitted, emptied when Save is pressed, and never put in a text, a
+// label, an error or a log.
+package settings
+
+import (
+	"crypto/rand"
+	"fmt"
+
+	"dringgphone/desktop/internal/app"
+	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/core/platform"
+	"dringgphone/desktop/internal/core/present"
+	"dringgphone/desktop/internal/kit"
+	"dringgphone/desktop/internal/theme"
+	"dringgphone/desktop/internal/ui/shell"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// Core is what Settings uses of the application core: named intents of the SLOW lane (each returns at once; its done runs on the
+// UI goroutine) and three cheap calls. *app.Core satisfies it as it is. It is narrower than shell.Core, which has none of the
+// account and audio intents.
+type Core interface {
+	// SaveAccount adds or updates an account (an empty password keeps the saved one). It may wait for a system dialog of the
+	// credential store.
+	SaveAccount(settings domain.StoredAccount, password domain.Option[domain.Secret], done func(error))
+	DeleteAccount(profile domain.UUID, done func(error))
+	SetAccountEnabled(enabled bool, profile domain.UUID, done func(error))
+
+	AudioRead(done func(app.AudioData))
+	AudioSelectInput(key domain.Option[present.AudioDeviceKey], done func(app.AudioData))
+	AudioSelectOutput(key domain.Option[present.AudioDeviceKey], done func(app.AudioData))
+	AudioReload(refreshCore bool, done func(app.AudioData))
+
+	RefreshOSStatus(done func(app.OSStatus))
+	SetShowTrayItem(on bool, done func(app.TrayStatus))
+	SetKeepRunningInTray(on bool, done func())
+	SetAppearance(m present.AppearanceMode, done func())
+	SetSettingsPane(p present.SettingsPane, done func())
+	SetAutostart(on bool, done func(app.OSStatus))
+	RegisterCallLinkHandler(done func(app.OSStatus))
+
+	// CallLinkSettingsURI is the system settings page where the user confirms the default handler ("" when none). Cheap.
+	CallLinkSettingsURI() string
+	// SettingsPaneShown tells which pane is on screen (None: none). Cheap, never blocks.
+	SettingsPaneShown(pane domain.Option[present.SettingsPane])
+}
+
+var _ Core = (*app.Core)(nil)
+
+// Dest is the Settings destination.
+type Dest struct {
+	svc    shell.Services
+	core   Core
+	themes *theme.Manager
+	ids    platform.IDGenerator
+
+	// the selected pane (remembered through the core), and the compact stack: inPane shows the pane over the list of panes.
+	pane    present.SettingsPane
+	paneSet bool
+	inPane  bool
+	current bool
+	loaded  bool
+	// told is the pane the core was last told is on screen (edge-triggered).
+	told    domain.Option[present.SettingsPane]
+	toldSet bool
+
+	// formSeq numbers the forms opened, so that each starts with fresh inputs.
+	formSeq int
+	// panes is the state of the list of panes.
+	panes kit.RowListState
+
+	gen general
+	acc accounts
+	aud audio
+}
+
+// New builds the destination over the window's services, the application core, the theme manager (the appearance applies at once
+// through it and is saved through the core) and the source of new account ids (nil: random).
+func New(svc shell.Services, core Core, themes *theme.Manager, ids platform.IDGenerator) shell.Destination {
+	if ids == nil {
+		ids = randomIDs{}
+	}
+	return &Dest{svc: svc, core: core, themes: themes, ids: ids, pane: present.SettingsPaneGeneral, gen: general{keepRunning: true}}
+}
+
+type randomIDs struct{}
+
+func (randomIDs) NewUUID() domain.UUID {
+	var u domain.UUID
+	if _, err := rand.Read(u[:]); err != nil {
+		panic("settings: no randomness: " + err.Error())
+	}
+	u[6] = u[6]&0x0f | 0x40
+	u[8] = u[8]&0x3f | 0x80
+	return u
+}
+
+// Format keeps every print of the destination (and so of the form it holds) free of the typed text: it prints the shape only.
+func (d Dest) Format(s fmt.State, verb rune) {
+	_, _ = fmt.Fprintf(s, "settings.Dest{pane: %s, inPane: %t, form: %t}", d.pane.ID(), d.inPane, d.acc.form != nil)
+}
+
+// String and GoString are the same redacted text.
+func (d Dest) String() string   { return fmt.Sprint(d) }
+func (d Dest) GoString() string { return fmt.Sprint(d) }
+
+// ID implements shell.Destination.
+func (d *Dest) ID() shell.DestID { return shell.DestSettings }
+
+// Title implements shell.Destination.
+func (d *Dest) Title(loc i18n.Localizer) string { return loc.T(i18n.Settings) }
+
+// Entered shows the remembered pane (in the compact layout too: its Back button leads to the list of panes), takes the request
+// that opened Settings, and reads what the core keeps on the SLOW lane (the remembered pane, the keep-running preference).
+func (d *Dest) Entered(f shell.Frame) {
+	d.current = true
+	d.inPane = true
+	if !d.loaded {
+		d.loaded = true
+		var (
+			pane present.SettingsPane
+			keep bool
+			ok   bool
+		)
+		d.svc.SlowJob(func(e *app.Env) {
+			keep = true
+			if e.Prefs != nil {
+				pane, ok = e.Prefs.SettingsPane(), true
+				keep = e.Prefs.KeepRunningInTray()
+			}
+		}, func() {
+			if ok && !d.paneSet {
+				d.pane = pane
+			}
+			d.gen.keepRunning, d.gen.keepKnown = keep, true
+		})
+	}
+	d.takeRequest(f)
+	d.syncShown(f)
+}
+
+// Left tells the core that no settings pane is on screen any more and drops what is not worth keeping: a confirmation, a clean
+// form, the password buffer. A form with changes is kept: the user comes back to it.
+func (d *Dest) Left() {
+	d.current = false
+	d.acc.delOpen, d.acc.guardOpen = false, false
+	// a form with changes is kept for the user's return (without the password: that buffer is never kept); a clean one is not
+	if fm := d.acc.form; fm != nil && !fm.saving {
+		*fm.pw = ""
+		if !fm.dirty() {
+			d.dropForm()
+		}
+	}
+	d.told, d.toldSet = domain.None[present.SettingsPane](), false
+	d.core.SettingsPaneShown(domain.None[present.SettingsPane]())
+}
+
+// Observe follows the application state: a request that arrived while Settings is current ("Edit…" of the status popover does
+// not enter it again), the form of an account that is gone, the TLS availability, the audio devices that changed.
+func (d *Dest) Observe(f shell.Frame) {
+	d.takeRequest(f)
+	d.observeAccounts(f)
+	d.observeAudio(f)
+	d.syncShown(f)
+}
+
+// ShowsDetail is the top of the compact stack.
+func (d *Dest) ShowsDetail() bool { return d.inPane }
+
+// Back pops the compact stack: the account form to the list (asking when it has unsaved changes), the pane to the panes.
+func (d *Dest) Back() bool {
+	if d.acc.form != nil && d.pane == present.SettingsPaneAccounts {
+		d.closeForm(true)
+		return true
+	}
+	if d.inPane {
+		d.inPane = false
+		return true
+	}
+	return false
+}
+
+// Escape closes the topmost layer: a confirmation, then the account form (UI-194). In the compact layout with nothing open it does
+// nothing: the Back button is the way to the list of panes.
+func (d *Dest) Escape() bool {
+	switch {
+	case d.acc.delOpen:
+		d.acc.delOpen = false
+		return true
+	case d.acc.guardOpen:
+		d.acc.guardOpen = false
+		return true
+	case d.acc.form != nil && d.pane == present.SettingsPaneAccounts:
+		d.closeForm(true)
+		return true
+	}
+	return false
+}
+
+// Typed takes every key typed with no text control focused: nothing here is a number field, and a digit must not leave for the
+// tones of a live call while a confirmation is open.
+func (d *Dest) Typed(shell.Frame, rune) bool { return true }
+
+// Shortcuts: Mod+, is the window's (it does nothing while Settings is open, UI-193); Escape is Escape above.
+func (d *Dest) Shortcuts(kit.OS, i18n.Localizer) []shell.Shortcut { return nil }
+
+// ---- requests ----
+
+// takeRequest takes the pending request to open a pane, to add an account or to edit one, once.
+func (d *Dest) takeRequest(f shell.Frame) {
+	req, ok := d.svc.TakeSettingsRequest()
+	if !ok {
+		return
+	}
+	switch req.Kind {
+	case present.NavEditAccount:
+		d.choosePane(present.SettingsPaneAccounts)
+		d.openEdit(f, req.Profile)
+	default:
+		if p, ok := req.Pane.Get(); ok {
+			d.choosePane(p)
+			// "Add account…" arrives as the Accounts pane with no account of its own to name: both of its sources (the Dial
+			// empty state, the status popover) offer it only while there is none, so the empty form opens.
+			if p == present.SettingsPaneAccounts && len(f.Snap.State.Profiles) == 0 {
+				d.openNew(f)
+			}
+		}
+	}
+	d.inPane = true
+}
+
+// choosePane selects a pane and remembers it (SLOW lane).
+func (d *Dest) choosePane(p present.SettingsPane) {
+	d.paneSet = true
+	if d.pane == p {
+		return
+	}
+	d.pane = p
+	d.core.SetSettingsPane(p, nil)
+}
+
+// syncShown tells the core which pane is on screen, when that changed: the audio hardware poll runs only while Audio is shown,
+// the General pane re-reads the system statuses.
+func (d *Dest) syncShown(f shell.Frame) {
+	if !d.current {
+		return
+	}
+	var now domain.Option[present.SettingsPane]
+	if f.Layout.Mode != kit.ModeCompact || d.inPane {
+		now = domain.Some(d.pane)
+	}
+	if d.toldSet && d.told == now {
+		return
+	}
+	d.told, d.toldSet = now, true
+	d.core.SettingsPaneShown(now)
+	if now == domain.Some(present.SettingsPaneAudio) {
+		d.aud.invalidate()
+	}
+}
+
+// ---- views ----
+
+// List builds the list pane: the panes (in the compact layout the stack's root).
+func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	d.takeRequest(f)
+	d.syncShown(f)
+	d.paneList(c, env, loc, f)
+}
+
+// Detail builds the selected pane, with its confirmations.
+func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	d.takeRequest(f)
+	d.syncShown(f)
+	switch d.pane {
+	case present.SettingsPaneAccounts:
+		d.accountsPane(c, env, loc, f)
+	case present.SettingsPaneAudio:
+		d.audioPane(c, env, loc, f)
+	default:
+		d.generalPane(c, env, loc, f)
+	}
+	d.dialogs(c, env, loc, f)
+}
+
+var _ shell.Destination = (*Dest)(nil)

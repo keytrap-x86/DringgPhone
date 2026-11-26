@@ -1,0 +1,191 @@
+package settings_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/core/present"
+	"dringgphone/desktop/internal/kit/kittest"
+	"dringgphone/desktop/internal/ui/settings"
+	"dringgphone/desktop/internal/ui/shell"
+)
+
+var devices = []domain.AudioDevice{
+	{ID: 0, Name: "Built-in Mic", Driver: "CoreAudio", InputChannels: 1, IsDefaultInput: true},
+	{ID: 1, Name: "USB Mic", Driver: "CoreAudio", InputChannels: 1},
+	{ID: 2, Name: "Built-in Speakers", Driver: "CoreAudio", OutputChannels: 2, IsDefaultOutput: true},
+	{ID: 3, Name: "Headset", Driver: "CoreAudio", InputChannels: 1, OutputChannels: 2},
+}
+
+// onAudio opens Settings on the Audio pane with the devices loaded.
+func (h *harness) onAudio() {
+	h.T.Helper()
+	h.Fake.Rig.Engine.SetDevices(devices)
+	h.Core.audio.Reload(h.Fake.Rig.Store, false)
+	h.openOn(present.NavigationRequest{Kind: present.NavOpenSettings, Pane: domain.Some(present.SettingsPaneAudio)})
+}
+
+func (h *harness) lastShown() domain.Option[present.SettingsPane] {
+	h.T.Helper()
+	if len(h.Core.Shown) == 0 {
+		h.T.Fatal("the core was never told which pane is shown")
+	}
+	return h.Core.Shown[len(h.Core.Shown)-1]
+}
+
+// choose opens the picker and chooses an entry with the mouse.
+func (h *harness) choose(picker, entry string) {
+	h.T.Helper()
+	h.press(picker)
+	h.Click(entry)
+}
+
+func TestAudioPickersAndSelection(t *testing.T) {
+	for _, lang := range []string{"en", "fr"} {
+		t.Run(lang, func(t *testing.T) {
+			h := newHarness(t, opts(lang, 1040))
+			l := loc(h)
+			h.onAudio()
+			for _, want := range []string{l.T(i18n.Microphone), l.T(i18n.Speaker), l.T(i18n.AudioChangeAppliesImmediately),
+				l.Tr(i18n.SystemDefaultNamed, i18n.A("name", "Built-in Mic")), l.Tr(i18n.SystemDefaultNamed, i18n.A("name", "Built-in Speakers"))} {
+				if !h.Has(want) {
+					t.Fatalf("%q missing: %s", want, h.screen())
+				}
+			}
+			h.choose(l.T(i18n.Microphone), "USB Mic")
+			if got := h.asked(); !strings.Contains(got[len(got)-1], "audio-input") {
+				t.Fatalf("asked %v", got)
+			}
+			h.Lanes()
+			h.Settle()
+			if got := h.Fake.Rig.Engine.DBCalls(); !slices.Contains(got, "setAudioDevices:1:default") {
+				t.Fatalf("engine calls %v", got)
+			}
+			if h.Core.audio.Preference().Input != domain.Some(present.NewAudioDeviceKey("USB Mic", "CoreAudio")) {
+				t.Fatalf("preference %+v", h.Core.audio.Preference())
+			}
+			if m, _ := h.control(l.T(i18n.Microphone)); m.Value != "USB Mic" {
+				t.Fatalf("the picker shows %q", m.Value)
+			}
+			// the speaker, and back to the system default
+			h.choose(l.T(i18n.Speaker), "Headset")
+			h.Lanes()
+			h.Settle()
+			if got := h.Fake.Rig.Engine.DBCalls(); !slices.Contains(got, "setAudioDevices:1:3") {
+				t.Fatalf("engine calls %v", got)
+			}
+			h.choose(l.T(i18n.Microphone), l.Tr(i18n.SystemDefaultNamed, i18n.A("name", "Built-in Mic")))
+			h.Lanes()
+			h.Settle()
+			if h.Core.audio.Preference().Input.IsSome() {
+				t.Fatal("the system default did not clear the saved microphone")
+			}
+			kittest.AssertAllNamed(t, h.TT)
+		})
+	}
+}
+
+// A saved device that is not connected stays listed as such, with a notice; the system default is in use meanwhile.
+func TestAudioMissingDeviceNotice(t *testing.T) {
+	for _, lang := range []string{"en", "fr"} {
+		t.Run(lang, func(t *testing.T) {
+			h := newHarness(t, opts(lang, 480))
+			l := loc(h)
+			h.Fake.Rig.Engine.SetDevices(devices)
+			h.Core.audio.Reload(h.Fake.Rig.Store, false)
+			h.Core.audio.SelectInput(h.Fake.Rig.Store, domain.Some(present.NewAudioDeviceKey("Old Conference Mic", "CoreAudio")))
+			h.openOn(present.NavigationRequest{Kind: present.NavOpenSettings, Pane: domain.Some(present.SettingsPaneAudio)})
+			notice := l.Tr(i18n.MicrophoneNotConnected, i18n.A("name", "Old Conference Mic"))
+			if !h.Has(notice) {
+				t.Fatalf("no notice %q: %s", notice, h.screen())
+			}
+			entry := l.Tr(i18n.DeviceNotConnected, i18n.A("name", "Old Conference Mic"))
+			if m, _ := h.control(l.T(i18n.Microphone)); m.Value != entry {
+				t.Fatalf("the picker shows %q, want the saved device %q", m.Value, entry)
+			}
+			kittest.AssertAllNamed(t, h.TT)
+		})
+	}
+}
+
+// A device that appears while the pane is shown updates the pickers: through the core's change report, and through the poll.
+func TestAudioHotPlug(t *testing.T) {
+	h := newHarness(t, opts("en", 1040))
+	l := loc(h)
+	h.onAudio()
+	before := strings.Count(strings.Join(h.asked(), ","), "audio-read")
+	more := append(slices.Clone(devices), domain.AudioDevice{ID: 4, Name: "Conference Puck", Driver: "CoreAudio", InputChannels: 1, OutputChannels: 2})
+	h.Fake.Rig.Engine.SetDevices(more)
+	h.Core.audio.Reload(h.Fake.Rig.Store, false) // what the core does when it reports the change
+	h.Fake.Send(domain.NewAudioDevicesChangedEvent())
+	h.Settle()
+	if after := strings.Count(strings.Join(h.asked(), ","), "audio-read"); after <= before {
+		t.Fatalf("the change report did not re-read the devices (%d reads)", after)
+	}
+	h.press(l.T(i18n.Microphone))
+	if !h.Has("Conference Puck") {
+		t.Fatalf("the new device is not offered: %s", h.screen())
+	}
+	// the safety net: a change nobody reported is seen within the poll period
+	h.Key(0, 27) // close the popup
+	n := strings.Count(strings.Join(h.asked(), ","), "audio-read")
+	h.Elapse(3200)
+	h.Settle()
+	if strings.Count(strings.Join(h.asked(), ","), "audio-read") <= n {
+		t.Fatal("the pane does not poll while it is shown")
+	}
+}
+
+// SettingsPaneShown is edge-triggered on the pane really on screen.
+func TestSettingsPaneShownEdges(t *testing.T) {
+	h := newHarness(t, opts("en", 1040))
+	l := loc(h)
+	h.open()
+	if h.lastShown() != domain.Some(present.SettingsPaneGeneral) {
+		t.Fatalf("shown %v", h.Core.Shown)
+	}
+	n := len(h.Core.Shown)
+	h.Settle()
+	h.Settle()
+	if len(h.Core.Shown) != n {
+		t.Fatalf("the core is told again and again: %v", h.Core.Shown)
+	}
+	h.Click(present.SettingsPaneAudio.Title(l))
+	h.Settle()
+	if h.lastShown() != domain.Some(present.SettingsPaneAudio) {
+		t.Fatalf("shown %v", h.Core.Shown)
+	}
+	h.Click(present.SettingsPaneAccounts.Title(l))
+	h.Settle()
+	if h.lastShown() != domain.Some(present.SettingsPaneAccounts) {
+		t.Fatalf("shown %v", h.Core.Shown)
+	}
+	h.Click(present.SettingsPaneAudio.Title(l))
+	h.Win.Go(shell.DestDial)
+	h.Settle()
+	if h.lastShown() != domain.None[present.SettingsPane]() {
+		t.Fatalf("leaving Settings: shown %v", h.Core.Shown)
+	}
+}
+
+func TestSettingsPaneShownCompact(t *testing.T) {
+	h := newHarness(t, opts("en", 360))
+	l := loc(h)
+	h.open() // the remembered pane first
+	if h.lastShown() != domain.Some(present.SettingsPaneGeneral) {
+		t.Fatalf("shown %v", h.Core.Shown)
+	}
+	h.Click(settings.BackLabel(l))
+	h.Settle()
+	if h.lastShown() != domain.None[present.SettingsPane]() {
+		t.Fatalf("on the list of panes nothing is shown: %v", h.Core.Shown)
+	}
+	h.Click(present.SettingsPaneAudio.Title(l))
+	h.Settle()
+	if h.lastShown() != domain.Some(present.SettingsPaneAudio) {
+		t.Fatalf("shown %v", h.Core.Shown)
+	}
+}

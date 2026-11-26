@@ -1,0 +1,231 @@
+package settings_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/core/present"
+	"dringgphone/desktop/internal/kit/kittest"
+	"dringgphone/desktop/internal/ui/settings"
+	"dringgphone/desktop/internal/ui/uitest"
+)
+
+// An edit leaves the saved password alone when its field stays empty: the form says so, and nothing is sent.
+func TestEditKeepsTheSavedPasswordWhenTheFieldIsEmpty(t *testing.T) {
+	for _, lang := range []string{"en", "fr"} {
+		t.Run(lang, func(t *testing.T) {
+			h := newHarness(t, opts(lang, 1040))
+			l := loc(h)
+			id := domain.UUID{0xB0, 7}
+			st := domain.NewStoredAccount(id, "alice", "sip.example.org")
+			st.DisplayName = domain.Some("Office")
+			if err := h.Fake.Rig.Store.SaveAccount(st, domain.Some(domain.NewSecret("saved-secret"))); err != nil {
+				t.Fatal(err)
+			}
+			h.Fake.Publish()
+			h.Settle()
+			h.openOn(present.NavigationRequest{Kind: present.NavEditAccount, Profile: id})
+			if pw := h.field(l.T(i18n.Password)); pw.Value != "" || !strings.Contains(h.screen(), l.T(i18n.EditAccount)) {
+				t.Fatalf("the password is not empty or the form is not the edit form: %q / %s", pw.Value, h.screen())
+			}
+			if got := h.value(l.T(i18n.UserName)); got != "alice" {
+				t.Fatalf("user %q", got)
+			}
+			// the placeholder is the "keep" rule of the form
+			found := false
+			for _, a := range h.TT.AccessAll() {
+				if a.Placeholder == l.T(i18n.PasswordKeepPlaceholder) {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("no field shows the keep-the-saved-password placeholder")
+			}
+			// Save is enabled with nothing changed; the optional section is open when a value is in it
+			h.focus(l.T(i18n.DisplayName))
+			h.Key(h.Win.Mod(), ui.KeyA)
+			h.Type("Bureau")
+			h.Click(l.T(i18n.Save))
+			if _, ok := h.Core.LastSecret.Get(); ok {
+				t.Fatal("an empty password field sent a password: the saved one would be replaced")
+			}
+			s := h.Core.LastSettings
+			if s.ID != id || !s.HasPassword || s.DisplayName != domain.Some("Bureau") {
+				t.Fatalf("settings %+v", s)
+			}
+			h.Lanes()
+			h.Settle()
+			for _, p := range h.Fake.Rig.Engine.Passwords() {
+				if sec, ok := p.Get(); ok && sec.Reveal() != "saved-secret" {
+					t.Fatalf("the engine got %q", "<other>")
+				}
+			}
+		})
+	}
+}
+
+// TLS that the engine cannot do cannot be chosen, and the form says why; nothing is switched off as a workaround.
+func TestTLSUnavailableDisablesTLSWithTheExplanation(t *testing.T) {
+	for _, lang := range []string{"en", "fr"} {
+		t.Run(lang, func(t *testing.T) {
+			h := newHarness(t, opts(lang, 480))
+			l := loc(h)
+			h.Core.TLS = domain.Some(domain.TLSUnavailable("no trust store"))
+			h.Fake.Publish()
+			h.onAccounts()
+			form := present.NewAccountForm(false, domain.Some("no trust store"))
+			want := form.TLSUnavailableExplanation(l)
+			if !h.Has(want) {
+				t.Fatalf("no explanation %q in %s", want, h.screen())
+			}
+			tls, ok := h.TT.Access("TLS")
+			if !ok || !tls.Disabled {
+				t.Fatalf("TLS option %+v ok=%v", tls, ok)
+			}
+			_ = h.TT.Click("TLS")
+			h.Step()
+			if h.Has(l.T(i18n.SignallingTls)) {
+				t.Fatal("a disabled TLS option was chosen")
+			}
+			if udp, _ := h.TT.Access("UDP"); !udp.Checked && !udp.Selected {
+				t.Fatalf("UDP is not the choice: %+v", udp)
+			}
+			// the engine starts: TLS becomes selectable while the form is open
+			h.Core.TLS = domain.Some(domain.TLSAvailable())
+			h.Fake.Publish()
+			h.Settle()
+			if tls, _ := h.TT.Access("TLS"); tls.Disabled {
+				t.Fatal("TLS stays disabled after the engine reports it available")
+			}
+			if h.Has(want) {
+				t.Fatal("the explanation stays")
+			}
+		})
+	}
+}
+
+// SRTP without TLS needs the explicit opt-in; with TLS there is none; Save follows the rule.
+func TestSRTPInsecureOptInRule(t *testing.T) {
+	h := newHarness(t, opts("en", 480))
+	l := loc(h)
+	h.onAccounts()
+	h.Type("alice")
+	h.tab()
+	h.Type("sip.example.org")
+	saveDisabled := func() bool { a, _ := h.TT.Access(l.T(i18n.Save)); return a.Disabled }
+	if saveDisabled() {
+		t.Fatal("a valid form cannot be saved")
+	}
+	optin := l.T(i18n.AllowInsecureSrtp)
+	if _, ok := h.TT.Access(optin); ok {
+		t.Fatal("the opt-in is offered with SRTP off")
+	}
+	h.Click(domain.StoredSrtpMandatory.Label(l))
+	if _, ok := h.TT.Access(optin); !ok || !saveDisabled() {
+		t.Fatalf("SRTP on UDP: opt-in shown=%v, Save disabled=%v", ok, saveDisabled())
+	}
+	if !h.Has(l.Tr(i18n.SrtpNeedsOptIn, i18n.A("option", optin), i18n.A("off", l.T(i18n.SrtpOff)))) {
+		t.Fatalf("no reason: %s", h.screen())
+	}
+	h.Click(optin)
+	if saveDisabled() {
+		t.Fatal("Save stays disabled after the opt-in")
+	}
+	h.Click("TLS")
+	if _, ok := h.TT.Access(optin); ok {
+		t.Fatal("the opt-in is offered on TLS: the keys travel inside the encrypted signalling")
+	}
+	h.Click(l.T(i18n.Save))
+	s := h.Core.LastSettings
+	if s.Transport != domain.StoredTLS || s.Srtp != domain.StoredSrtpMandatory || s.SrtpAllowInsecureSignaling {
+		t.Fatalf("settings %+v", s)
+	}
+	// back to UDP: the choice of the opt-in was kept but the form asks again? it must be saved only when needed
+	h.Lanes()
+	h.Settle()
+	kittest.AssertAllNamed(t, h.TT)
+}
+
+// The form is completed and saved with the keyboard alone: type, Tab, type, Tab, type, Enter.
+func TestFormCompletedAndSavedWithTheKeyboardOnly(t *testing.T) {
+	h := newHarness(t, opts("en", 480))
+	h.onAccounts()
+	h.Type("1003")
+	h.Key(0, ui.KeyTab)
+	h.Type("sip.example.org")
+	h.Key(0, ui.KeyTab)
+	h.Type(secretPW)
+	h.Key(0, ui.KeyEnter)
+	if got := h.Core.Log; len(got) == 0 || got[len(got)-1] != "save 1003@sip.example.org" {
+		t.Fatalf("Enter in the password field did not save: %v", got)
+	}
+	h.Lanes()
+	h.Settle()
+	if !h.Has("1003@sip.example.org") {
+		t.Fatalf("not in the list: %s", h.screen())
+	}
+}
+
+// Escape closes the topmost layer: the delete confirmation, the discard question, then the form; a form with nothing typed closes
+// at once, one with changes asks first.
+func TestEscapeOrder(t *testing.T) {
+	h := newHarness(t, opts("en", 1040))
+	l := loc(h)
+	h.office()
+	h.onAccounts()
+	// an untouched form closes at once
+	h.Click(l.T(i18n.AddAccountEllipsis))
+	if _, ok := h.TT.Access(l.T(i18n.Save)); !ok {
+		t.Fatal("no form")
+	}
+	h.Key(0, ui.KeyEscape)
+	if _, ok := h.TT.Access(l.T(i18n.Save)); ok {
+		t.Fatal("Escape did not close an untouched form")
+	}
+	// a form with changes asks
+	h.Click(l.T(i18n.AddAccountEllipsis))
+	h.Type("bob")
+	h.Key(0, ui.KeyEscape)
+	if !h.Has(tr(t, l, "discard")) {
+		t.Fatalf("no discard question: %s", h.screen())
+	}
+	h.Key(0, ui.KeyEscape) // closes the question, keeps the form
+	if h.Has(tr(t, l, "discard")) {
+		t.Fatal("the question stays")
+	}
+	if got := h.value(l.T(i18n.UserName)); got != "bob" {
+		t.Fatalf("the form lost its text: %q", got)
+	}
+	h.Key(0, ui.KeyEscape)
+	h.Click("Discard")
+	if _, ok := h.TT.Access(l.T(i18n.Save)); ok {
+		t.Fatal("Discard did not close the form")
+	}
+	// the delete confirmation closes first, with the form untouched behind it
+	h.Click(l.Tr(i18n.DeleteNamed, i18n.A("name", "Office")))
+	if !h.Has(l.Tr(i18n.DeleteNamedQuestion, i18n.A("name", "Office"))) {
+		t.Fatalf("no confirmation: %s", h.screen())
+	}
+	h.Key(0, ui.KeyEscape)
+	if h.Has(l.Tr(i18n.DeleteNamedQuestion, i18n.A("name", "Office"))) {
+		t.Fatal("Escape did not close the confirmation")
+	}
+	if got := h.asked(); strings.Contains(strings.Join(got, ","), "delete") {
+		t.Fatalf("the account was deleted: %v", got)
+	}
+}
+
+// tr reads the texts of this package through the public table of the test (they are exported for the report only).
+func tr(t *testing.T, l i18n.Localizer, what string) string {
+	t.Helper()
+	if what != "discard" {
+		t.Fatalf("unknown text %q", what)
+	}
+	return settings.DiscardTitle(l)
+}
+
+var _ = uitest.Options{}

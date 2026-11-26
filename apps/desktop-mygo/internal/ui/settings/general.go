@@ -1,0 +1,171 @@
+package settings
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"dringgphone/desktop/internal/app"
+	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/core/platform"
+	"dringgphone/desktop/internal/core/present"
+	"dringgphone/desktop/internal/kit"
+	"dringgphone/desktop/internal/platform/autostart"
+	"dringgphone/desktop/internal/platform/urlhandler"
+	"dringgphone/desktop/internal/theme"
+	"dringgphone/desktop/internal/ui/shell"
+)
+
+// general is the view state of the General pane.
+type general struct {
+	// keepRunning is the keep-running preference as the core's preferences hold it (read once, then what the user chose).
+	keepRunning, keepKnown bool
+	appearance             int
+
+	tray, keep, auto flag
+	// asking marks the call-link registration in flight.
+	asking bool
+}
+
+// appearanceMode is the mode the theme manager holds now.
+func (d *Dest) appearanceMode() present.AppearanceMode {
+	return present.AppearanceModeFromStored(domain.Some(string(d.themes.Preference())))
+}
+
+// generalPane is Settings > General: the appearance, then the rows of the system integration this run and this OS offer.
+func (d *Dest) generalPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	ui.Column(c.Key("general")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		d.scroll(c, f, "general-scroll", func(inner float32) {
+			d.header(c, env, loc, f, present.SettingsPaneGeneral.Title(loc))
+			d.appearanceSection(c, env, loc)
+			d.osSections(c, env, loc, f)
+		})
+	})
+}
+
+// appearanceSection is System / Light / Dark: it applies at once through the theme manager and is saved through the core.
+func (d *Dest) appearanceSection(c *ui.Context, env theme.Env, loc i18n.Localizer) {
+	modes := present.AllAppearanceModes()
+	d.gen.appearance = int(d.appearanceMode())
+	opts := make([]kit.SegmentedOption, len(modes))
+	for i, m := range modes {
+		opts[i] = kit.SegmentedOption{Label: m.Title(loc)}
+	}
+	section(c, "appearance", loc.T(i18n.Appearance), func() {
+		if kit.Segmented(c, kit.SegmentedProps{Key: "appearance", Options: opts, Selected: &d.gen.appearance, AccessLabel: loc.T(i18n.Appearance), Fill: true}).Changed {
+			m := modes[d.gen.appearance]
+			_ = d.themes.Set(theme.Parse(m.ID()))
+			d.core.SetAppearance(m, nil)
+		}
+		help(c, env, loc.T(i18n.AppearanceSystemNote))
+	})
+}
+
+// osSections are the tray, start-at-login, call-link and notification rows, each only where the OS and this run offer it
+// (Snapshot.OS and Snapshot.Tray; a run without system integration says so instead).
+func (d *Dest) osSections(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	os := f.Snap.OS
+	if !os.Enabled {
+		section(c, "integration", loc.T(i18n.SystemIntegration), func() { status(c, env, loc.T(i18n.OsIntegrationOff)) })
+		return
+	}
+	d.traySection(c, env, loc, f)
+	d.autostartSection(c, env, loc, os)
+	d.linksSection(c, env, loc, f, os)
+	d.notificationsSection(c, env, loc, os)
+}
+
+func (d *Dest) traySection(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	t := f.Snap.Tray
+	if t.Availability == app.TrayNotOffered {
+		return
+	}
+	shown := t.Availability == app.TrayShown || t.Availability == app.TrayPending
+	unavailable := t.Availability == app.TrayNoHost || t.Availability == app.TrayFailed
+	section(c, "tray", loc.T(i18n.Tray), func() {
+		show := d.gen.tray.value(shown)
+		if toggleRow(c, "tray-show", loc.T(i18n.ShowTrayIcon), &show, unavailable || t.Availability == app.TrayPending) {
+			d.gen.tray.set(show)
+			d.core.SetShowTrayItem(show, func(app.TrayStatus) { d.gen.tray.done() })
+		}
+		keep := d.gen.keep.value(d.gen.keepRunning) && (show && !unavailable)
+		if toggleRow(c, "tray-keep", loc.T(i18n.KeepRunningInTray), &keep, !show || unavailable) {
+			d.gen.keep.set(keep)
+			d.gen.keepRunning, d.gen.keepKnown = keep, true
+			d.core.SetKeepRunningInTray(keep, func() { d.gen.keep.done() })
+		}
+		switch {
+		case unavailable:
+			why := t.Detail
+			if why == "" {
+				why = loc.T(i18n.TrayNoHost)
+			}
+			msg := loc.Tr(i18n.TrayUnavailable, i18n.A("why", why))
+			if d.svc.OS() == kit.Linux {
+				msg = loc.Tr(i18n.TrayUnavailableGnome, i18n.A("why", why))
+			}
+			status(c, env, msg)
+		case !show:
+			status(c, env, loc.T(i18n.NoTrayIconQuits))
+		}
+	})
+}
+
+func (d *Dest) autostartSection(c *ui.Context, env theme.Env, loc i18n.Localizer, os app.OSStatus) {
+	if os.Autostart == autostart.Unsupported || os.Autostart == 0 {
+		return
+	}
+	section(c, "autostart", loc.T(i18n.StartAtLogin), func() {
+		on := d.gen.auto.value(os.Autostart.IsOn())
+		if toggleRow(c, "autostart", loc.T(i18n.StartWhenSignIn), &on, false) {
+			d.gen.auto.set(on)
+			d.core.SetAutostart(on, func(app.OSStatus) { d.gen.auto.done() })
+		}
+		if cap, ok := os.Autostart.Caption(loc); ok {
+			status(c, env, cap)
+		}
+		if os.LastErrorKind == "autostart" && os.LastError != "" {
+			failure(c, env, present.Sanitize(os.LastError, 300))
+		}
+	})
+}
+
+func (d *Dest) linksSection(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, os app.OSStatus) {
+	if !os.HasHandler || os.Handler.Kind == urlhandler.Unsupported || os.Handler.Kind == 0 {
+		return
+	}
+	section(c, "links", loc.T(i18n.CallLinks), func() {
+		if text, ok := os.Handler.Text(loc); ok {
+			status(c, env, text)
+		}
+		registered := os.Handler.Kind == urlhandler.Registered
+		if wrapButton(c, env, "register", loc.T(i18n.MakeHandlerForCallLinks), registered || d.gen.asking) && !d.gen.asking {
+			d.gen.asking = true
+			d.core.RegisterCallLinkHandler(func(app.OSStatus) { d.gen.asking = false })
+		}
+		if uri := d.core.CallLinkSettingsURI(); !registered && uri != "" {
+			status(c, env, loc.T(i18n.WindowsKeepsChosenApp))
+			if kit.Button(c, kit.ButtonProps{Key: "system", Label: loc.T(i18n.OpenDefaultApps), Variant: kit.VariantLink, Icon: kit.IconArrowUpRight}).AlignSelf(ui.Start).Clicked() {
+				c.OpenURL(uri) // the core's own settings page, not a link from the network (shell.ExternalURL is for those)
+			}
+		}
+		help(c, env, loc.T(i18n.LinkOnlyFillsNumber))
+		if os.LastErrorKind == "handler" && os.LastError != "" {
+			failure(c, env, present.Sanitize(os.LastError, 300))
+		}
+	})
+}
+
+func (d *Dest) notificationsSection(c *ui.Context, env theme.Env, loc i18n.Localizer, os app.OSStatus) {
+	var text string
+	switch os.Notifications {
+	case platform.AuthAuthorized:
+		text = loc.T(i18n.NotificationsOn)
+	case platform.AuthDenied:
+		text = loc.T(i18n.NotificationsOff)
+	case platform.AuthNotDetermined:
+		text = loc.T(i18n.Checking)
+	default:
+		return // unavailable: no row, as the old app
+	}
+	section(c, "notifications", loc.T(i18n.Notifications), func() { status(c, env, text) })
+}

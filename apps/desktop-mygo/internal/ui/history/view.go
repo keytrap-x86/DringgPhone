@@ -19,6 +19,8 @@ import (
 // frame does what a frame owes to the keyboard and to the clock: it puts a number on the clipboard when a shortcut asked for it
 // and lets a confirmation go after its time.
 func (d *Dest) frame(c *ui.Context, loc i18n.Localizer) {
+	d.ctx = c
+	d.textFocus = c.FocusTakesText()
 	now := c.Now()
 	if d.pendingCopy != "" {
 		c.WriteClipboard(d.pendingCopy)
@@ -68,8 +70,28 @@ func (d *Dest) detailVisible(f shell.Frame) bool {
 	return d.hasSel
 }
 
+// scrollGutter is the width of the scroll bar that the list lays over its rows (8 DIPs, kit.ScrollbarStyleOf); tokens.SettingsBodyGutter
+// is that same gutter.
+const scrollGutter = tokens.SettingsBodyGutter
+
 // clearLabelWidth is the list width under which the Clear button is only its icon.
+// TOKEN NEEDED: no token names this width (the nearest, tokens.DialCompactWidth, is 360 and would change the look at 360).
 const clearLabelWidth = 310
+
+// unavailableText is why the calls are not recorded, as the user reads it. When the database could not be opened the core's own
+// sentence carries the file's path; the path is for the logs, not for the screen: the sentence is written here without it and the
+// reason has it taken out.
+func (d *Dest) unavailableText(loc i18n.Localizer, f shell.Frame, core string) string {
+	p := f.Snap.Meta.Persistence
+	if !p.IsUnavailable() {
+		return present.Sanitize(core, 300)
+	}
+	reason := p.Reason()
+	if path := p.Path(); path != "" {
+		reason = strings.ReplaceAll(reason, path, "…")
+	}
+	return tr(loc, strDatabaseOff, i18n.A("reason", present.Sanitize(reason, 200)))
+}
 
 // ---- the list pane ----
 
@@ -85,7 +107,7 @@ func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 		d.listFeedback(c, env, loc, f)
 		switch {
 		case isUnavailable:
-			kit.EmptyState(c, kit.EmptyStateProps{Key: "unavailable", Icon: kit.IconTriangleAlert, Title: loc.T(i18n.CallsNotRecorded), Body: present.Sanitize(unavailable, 300), Fill: true})
+			kit.EmptyState(c, kit.EmptyStateProps{Key: "unavailable", Icon: kit.IconTriangleAlert, Title: loc.T(i18n.CallsNotRecorded), Body: d.unavailableText(loc, f, unavailable), Fill: true})
 		case !d.data.loaded:
 			msg := loc.T(i18n.HistoryAvailableOnceEngineStarted)
 			if engineRunning(f) {
@@ -109,19 +131,19 @@ func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 	ui.Column(c.Key("header")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(vm.Pad, vm.Pad, vm.GapSmall, vm.Pad).Children(func() {
 		ui.Row(c.Key("title")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
 			kit.Text(c, loc.T(i18n.TabHistory), tokens.PageTitle).Grow(1).MinWidth(0).SingleLine()
-			if controls {
-				// a narrow list keeps the title whole: the button is its icon then, with the same name and a tip
-				bp := kit.ButtonProps{Key: "clear", Label: loc.T(i18n.ClearHistoryEllipsis), Icon: kit.IconTrash2, Variant: kit.VariantOutline, Size: kit.SizeSm}
-				if f.Width < clearLabelWidth {
-					bp.Label, bp.AccessLabel, bp.Size = "", loc.T(i18n.ClearHistoryEllipsis), kit.SizeIconSm
-				}
-				b := kit.Button(c, bp)
-				if bp.Label == "" {
-					kit.Tooltip(c, b, kit.TooltipProps{Text: bp.AccessLabel})
-				}
-				if b.Clicked() {
-					d.confirm = true
-				}
+			// Clear history is always on screen and disabled while there is nothing to clear (UI-162): a control that comes and
+			// goes with the data moves the title and tells the user nothing.
+			// A narrow list keeps the title whole: the button is its icon then, with the same name and a tip.
+			bp := kit.ButtonProps{Key: "clear", Label: loc.T(i18n.ClearHistoryEllipsis), Icon: kit.IconTrash2, Variant: kit.VariantOutline, Size: kit.SizeSm, Disabled: !controls}
+			if f.Width < clearLabelWidth {
+				bp.Label, bp.AccessLabel, bp.Size = "", loc.T(i18n.ClearHistoryEllipsis), kit.SizeIconSm
+			}
+			b := kit.Button(c, bp)
+			if bp.Label == "" {
+				kit.Tooltip(c, b, kit.TooltipProps{Text: bp.AccessLabel})
+			}
+			if b.Clicked() && controls {
+				d.confirm = true
 			}
 		})
 		if !controls {
@@ -255,8 +277,10 @@ func (d *Dest) rowRow(r kit.RowListRow, env theme.Env, loc i18n.Localizer, f she
 	if s, ok := p.Subtitle.Get(); ok {
 		address = s
 	}
-	detail := join(p.Note.UnwrapOr(""), p.AccountLabel.UnwrapOr(""), p.DurationText.UnwrapOr(""))
-	ui.Column(r.C.Key("group")).AlignItems(ui.Stretch).Children(func() {
+	// the duration comes first: the line is cut at its end when the row is narrow, and the account address is what gives way
+	detail := join(p.DurationText.UnwrapOr(""), p.Note.UnwrapOr(""), p.AccountLabel.UnwrapOr(""))
+	// the list draws its scroll bar over the right edge of the rows: the row keeps out of that gutter, so its call button is not under it
+	ui.Column(r.C.Key("group")).AlignItems(ui.Stretch).Padding(0, scrollGutter, 0, 0).Children(func() {
 		if it.heading != "" {
 			kit.Text(r.C, it.heading, tokens.FieldLabel).TextColor(env.P.TextSecondary).SingleLine().Padding(vm.GapSmall, tokens.RowPadX, 0, tokens.RowPadX)
 		}
@@ -277,7 +301,7 @@ func (d *Dest) more(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 		return
 	}
 	shown := tr(loc, strShownOf, i18n.A("shown", len(d.data.entries)), i18n.A("total", d.data.total))
-	ui.Column(c.Key("more")).AlignItems(ui.Center).Gap(2).Padding(vm.GapSmall, vm.Pad, vm.Pad, vm.Pad).Children(func() {
+	ui.Column(c.Key("more")).AlignItems(ui.Center).Gap(tokens.CallGapTight).Padding(vm.GapSmall, vm.Pad, vm.Pad, vm.Pad).Children(func() {
 		if d.loadingMore {
 			kit.Text(c, tr(loc, strLoadingMore), tokens.FieldHelp).TextColor(env.P.TextSecondary).Role(ui.RoleStatus)
 			return
@@ -296,7 +320,7 @@ func (d *Dest) clearDialog(c *ui.Context, loc i18n.Localizer) {
 	kit.Dialog(c, kit.DialogProps{
 		Open: &d.confirm, Key: "history-clear", Variant: kit.DialogSmall, Title: loc.T(i18n.ClearCallHistoryQuestion), Description: loc.T(i18n.ClearHistoryConfirmText),
 		Body: func() {
-			ui.Column(c.Key("clear-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+			ui.Column(c.Key("clear-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(vm.Pad, 0, 0, 0).Children(func() {
 				if kit.Button(c, kit.ButtonProps{Key: "clear-cancel", Label: loc.T(i18n.Cancel), Variant: kit.VariantOutline, StrongFocus: true}).AutoFocus().Clicked() {
 					d.confirm = false
 				}
@@ -361,9 +385,9 @@ func (d *Dest) detailHead(c *ui.Context, env theme.Env, loc i18n.Localizer, it i
 	}
 	ui.Row(c.Key("head")).AlignItems(ui.Center).Gap(vm.Gap).Children(func() {
 		kit.Avatar(c, kit.AvatarProps{Key: "avatar", Name: p.Title, Size: tokens.AvatarLarge, Tone: kit.ToneAuto})
-		ui.Column(c.Key("who")).Grow(1).MinWidth(0).Gap(2).Children(func() {
+		ui.Column(c.Key("who")).Grow(1).MinWidth(0).Gap(tokens.CallGapTight).Children(func() {
 			kit.Text(c, p.Title, tokens.CallerName).SingleLine().TextColor(env.P.Text)
-			ui.Row(c.Key("kind")).AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Row(c.Key("kind")).AlignItems(ui.Center).Gap(tokens.CallGapMid).Children(func() {
 				ui.Icon(c, kit.DirectionIcon(kindOf(p.Kind))).FontSize(tokens.RowDirIcon).Shrink(0).TextColor(col).AccessHidden(true)
 				kit.Text(c, p.Label, tokens.CallState).TextColor(col).SingleLine()
 			})
@@ -373,7 +397,7 @@ func (d *Dest) detailHead(c *ui.Context, env theme.Env, loc i18n.Localizer, it i
 
 // fact is one labelled line of the detail.
 func fact(c *ui.Context, env theme.Env, key, label string, value func()) {
-	ui.Column(c.Key(key)).AlignItems(ui.Stretch).Gap(2).Children(func() {
+	ui.Column(c.Key(key)).AlignItems(ui.Stretch).Gap(tokens.CallGapTight).Children(func() {
 		kit.Text(c, label, tokens.FieldHelp).TextColor(env.P.TextSecondary)
 		value()
 	})
@@ -408,7 +432,7 @@ func (d *Dest) facts(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 		})
 		if it.e.Answered {
 			fact(c, env, "media", tr(loc, strDetailSecurity), func() {
-				ui.Row(c.Key("media-row")).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Row(c.Key("media-row")).AlignItems(ui.Center).Gap(tokens.CallGapMid).Children(func() {
 					msg := loc.T(i18n.NotEncrypted)
 					if p.Srtp {
 						ui.Icon(c, kit.IconLock).FontSize(tokens.SecurityIconSize).Shrink(0).TextColor(env.P.TextSecondary).AccessHidden(true)
@@ -438,11 +462,19 @@ func (d *Dest) actions(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 	p := it.p
 	reason := d.reason(f, loc, it.e)
 	canCall := p.CanCallBack && reason.IsNone()
+	// A held Enter or Space presses the focused button again at every repeat. After a delete the detail shows the next call with
+	// the same button under the same focus, so a held key would delete call after call with no confirmation: a press counts once.
+	repeat := d.held
+	d.held = false
 	ui.Column(c.Key("actions")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
-		ui.Row(c.Key("buttons")).Wrap().Gap(vm.GapSmall).Children(func() {
+		ui.Row(c.Key("buttons")).Wrap().Gap(vm.GapSmall).ObserveInput(func(ev ui.InputEvent) {
+			if ev.Kind == ui.InputKeyDown && ev.Repeat && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) {
+				d.held = true
+			}
+		}).Children(func() {
 			b := kit.Button(c, kit.ButtonProps{Key: "callback", Label: loc.T(i18n.CallBack), AccessLabel: loc.Tr(i18n.CallBackNamed, i18n.A("name", p.Title)), Icon: kit.IconPhone,
 				Variant: kit.VariantSuccess, Disabled: !canCall})
-			if b.Clicked() {
+			if b.Clicked() && !repeat {
 				d.callBack(f, it.e)
 			}
 			if t, ok := p.CopyText.Get(); ok {
@@ -452,8 +484,8 @@ func (d *Dest) actions(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 				}
 			}
 			if kit.Button(c, kit.ButtonProps{Key: "delete", Label: loc.T(i18n.Delete), AccessLabel: loc.Tr(i18n.DeleteCallFromHistory, i18n.A("name", p.Title)), Icon: kit.IconTrash2,
-				Variant: kit.VariantDestructive}).Clicked() {
-				d.deleteEntry(it.e.ID)
+				Variant: kit.VariantDestructive}).Clicked() && !repeat && !d.deleting {
+				d.deleteOne(it.e.ID)
 			}
 		})
 		switch {

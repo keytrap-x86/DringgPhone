@@ -63,7 +63,13 @@ func open(t *testing.T, lang string, w, hh int, dark bool, rows []domain.History
 
 func openWith(t *testing.T, lang string, w, hh int, dark bool, rows []domain.HistoryEntry, opts ...history.Option) *env {
 	t.Helper()
-	h := uitest.New(t, uitest.Options{Lang: lang, W: w, H: hh, Dark: dark})
+	return openUI(t, uitest.Options{Lang: lang, W: w, H: hh, Dark: dark}, rows, opts...)
+}
+
+// openUI is openWith with every option of the harness (the OS of the chrome, for one).
+func openUI(t *testing.T, o uitest.Options, rows []domain.HistoryEntry, opts ...history.Option) *env {
+	t.Helper()
+	h := uitest.New(t, o)
 	a := uitest.Office(h)
 	h.Fake.Advance(noon - 1000)
 	d := history.New(h.Win, append([]history.Option{history.WithUTCOffset(utc)}, opts...)...)
@@ -95,9 +101,9 @@ func TestRowsGroupsAndWords(t *testing.T) {
 	if !e.h.Has("09:00") || !e.h.Has("08:00") {
 		t.Errorf("times missing: %v", e.h.TT.Texts())
 	}
-	// the call without a name is read from its number
+	// the call without a name is read from its number (a row's own text, not only its accessible name)
 	if !e.h.Has("+33 1 23 45 67 89") && !e.h.Has("+33123456789") {
-		t.Logf("texts %v", e.h.TT.Texts())
+		t.Errorf("the call without a name is not listed under its number: %v", e.h.TT.Texts())
 	}
 	kittest.AssertAllNamed(t, e.h.TT)
 }
@@ -217,9 +223,18 @@ func TestThousandRowsBuildTheVisibleOnes(t *testing.T) {
 	h.TT.Frame()
 	distinct("idle")
 	for _, dy := range []float32{100, 4000, 20000, -50000} {
-		h.TT.Scroll(150, 400, 0, dy)
+		h.TT.Scroll(330, 400, 0, dy)
 		clear(seen)
 		h.TT.Frame()
+		if dy == 20000 { // the scroll really moved the list: rows far from the top are built
+			far := false
+			for i := range seen {
+				far = far || i > 100
+			}
+			if !far {
+				t.Fatalf("scrolling %v built only the rows near the top: %v", dy, seen)
+			}
+		}
 		distinct(fmt.Sprintf("scrolling %v", dy))
 		h.Elapse(800)
 		clear(seen)
@@ -231,7 +246,7 @@ func TestThousandRowsBuildTheVisibleOnes(t *testing.T) {
 
 func TestCallBackPlacesOneCallOnTheEntrysAccount(t *testing.T) {
 	h := uitest.New(t, uitest.Options{Lang: "en", W: 1040, H: 800})
-	office := uitest.Office(h)
+	uitest.Office(h)
 	home, homeUUID := h.Fake.AddAccount("Home", "bob", "home.example.org")
 	h.Fake.Register(home)
 	h.Fake.Advance(noon - 1000)
@@ -242,7 +257,6 @@ func TestCallBackPlacesOneCallOnTheEntrysAccount(t *testing.T) {
 	h.Fake.Rig.Engine.SetHistory(rows)
 	h.Win.Go(shell.DestHistory)
 	h.Settle()
-	_ = office
 
 	h.Click("Call back Bob Durand")
 	h.Click("Call back Bob Durand")
@@ -310,26 +324,6 @@ func TestCallBackReasonWhenItCannot(t *testing.T) {
 	}
 	if _, ok := h.TT.AccessByRole(ui.RoleAlert, reason); !ok {
 		t.Fatalf("the refusal is not an alert: %v", h.TT.Texts())
-	}
-}
-
-func e0(h *uitest.Harness) i18n.Localizer { return h.Fake.Localizer() }
-
-func TestDeleteOneThenTheSelectionMoves(t *testing.T) {
-	e := open(t, "en", 1040, 800, false, people())
-	h := e.h
-	h.Click("Missed, Bob Durand, account alice@sip.example.org, Today at 09:00")
-	if !h.Has("Bob Durand") {
-		t.Fatal("no detail")
-	}
-	h.Click("Delete call with Bob Durand from history")
-	h.Lanes()
-	h.Settle()
-	if !slices.Contains(h.Fake.Rig.Engine.DBCalls(), "deleteHistoryEntry:9") {
-		t.Fatalf("the core was not asked: %v", h.Fake.Rig.Engine.DBCalls())
-	}
-	if h.Has("Bob Durand") {
-		t.Fatalf("still listed: %v", h.TT.Texts())
 	}
 }
 
@@ -440,8 +434,8 @@ func TestKeysActOnTheListNotOnTheField(t *testing.T) {
 	}
 	h.Key(0, ui.KeyDown)
 	h.Key(ui.Super, ui.KeyC)
-	if got := h.TT.Clipboard(); got != "+33456789012@sip.example.org" && !strings.Contains(got, "33456789012") {
-		t.Fatalf("clipboard %q", got)
+	if got := h.TT.Clipboard(); got != "+33456789012@sip.example.org" {
+		t.Fatalf("clipboard %q, want the number of the first call", got)
 	}
 	h.Key(0, ui.KeyBackspace) // the Delete key of a Mac
 	h.Lanes()
@@ -512,13 +506,13 @@ func TestDetailShowsWhoWhenAndAccount(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, people())
 	h := e.h
 	h.Click("Outgoing, Alice Martin, account alice@sip.example.org, Today at 08:00, duration 02:14, encrypted")
-	for _, want := range []string{"Select"[:0], "Address", "Account", "Date and time", "Duration", "02:14", "Today at 08:00", "Encrypted (SRTP)", "Call back", "Copy number", "Delete"} {
+	for _, want := range []string{"Address", "Account", "Date and time", "Duration", "02:14", "Today at 08:00", "Encrypted (SRTP)", "Call back", "Copy number", "Delete"} {
 		if !h.Has(want) {
 			t.Errorf("detail lacks %q: %v", want, h.TT.Texts())
 		}
 	}
 	h.Click("Copy number")
-	if got := h.TT.Clipboard(); got != "602@sip.example.org" && got != "sip:602@sip.example.org" {
+	if got := h.TT.Clipboard(); got != "602@sip.example.org" {
 		t.Fatalf("copied %q", got)
 	}
 }

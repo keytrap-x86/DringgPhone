@@ -59,13 +59,12 @@ func (p *fakePicker) Save(title, name, filter string, done func(string, error)) 
 }
 
 type env struct {
-	h      *uitest.Harness
-	d      *contacts.Dest
-	a      domain.AccountID
-	pick   *fakePicker
-	pres   *intents.ContactsPresence
-	loc    i18n.Localizer
-	events int
+	h    *uitest.Harness
+	d    *contacts.Dest
+	a    domain.AccountID
+	pick *fakePicker
+	pres *intents.ContactsPresence
+	loc  i18n.Localizer
 }
 
 func alice() ccontacts.ContactDraft {
@@ -791,9 +790,18 @@ func TestThousandContactsBuildTheVisibleRows(t *testing.T) {
 	h.TT.Frame()
 	distinct("idle")
 	for _, dy := range []float32{100, 20000, -50000} {
-		h.TT.Scroll(150, 400, 0, dy)
+		h.TT.Scroll(330, 400, 0, dy)
 		clear(seen)
 		h.TT.Frame()
+		if dy == 20000 { // the scroll really moved the list: rows far from the top are built
+			far := false
+			for i := range seen {
+				far = far || i > 30
+			}
+			if !far {
+				t.Fatalf("scrolling %v built only the rows near the top: %v", dy, seen)
+			}
+		}
 		distinct(fmt.Sprintf("scrolling %v", dy))
 		h.Elapse(800)
 		clear(seen)
@@ -926,13 +934,12 @@ func (s svcWithRepo) SlowJob(work func(*app.Env), apply func()) {
 // An export onto the path of the book's own file is refused, even before that file exists (the model's protected-path check).
 func TestExportRefusesTheProtectedPath(t *testing.T) {
 	h := uitest.New(t, uitest.Options{Lang: "en", W: 1040, H: 800})
-	a := uitest.Office(h)
+	uitest.Office(h)
 	own := filepath.Join(t.TempDir(), "contacts.dat")
 	repo := ccontacts.NewFileContactsRepository(own)
 	pick := &fakePicker{svc: h.Win, savePath: own}
 	d := contacts.New(svcWithRepo{Services: h.Win, repo: repo}, contacts.WithPicker(pick),
 		contacts.WithPresence(func(*app.Env) *intents.ContactsPresence { return &intents.ContactsPresence{} }))
-	_ = a
 	h.Win.Register(d)
 	h.Fake.SetContacts(book()...)
 	h.Win.Go(shell.DestContacts)

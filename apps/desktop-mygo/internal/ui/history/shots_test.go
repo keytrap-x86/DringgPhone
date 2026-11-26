@@ -64,18 +64,22 @@ var shotStates = []shotState{
 		e.h.Click(name)
 		return e
 	}},
+	{name: "history-selected", setup: func(t *testing.T, lang string, w int, dark bool) *env {
+		rows := busyDay()
+		for i := range rows { // a long account address: it is what gives way when a row is narrow (the duration stays)
+			rows[i].AccountLabel = "alice.martin.reception@sip.example-company.org"
+		}
+		e := open(t, lang, w, 800, dark, rows)
+		name := "Outgoing, Alice Martin, account alice.martin.reception@sip.example-company.org, Today at 08:00, duration 02:14, encrypted"
+		if lang == "fr" {
+			name = "Sortant, Alice Martin, compte alice.martin.reception@sip.example-company.org, Aujourd’hui à 08:00, durée 02:14, chiffré"
+		}
+		e.h.Click(name)
+		return e
+	}},
 	{name: "history-empty", setup: func(t *testing.T, lang string, w int, dark bool) *env { return open(t, lang, w, 800, dark, nil) }},
 	{name: "history-unavailable", setup: func(t *testing.T, lang string, w int, dark bool) *env {
-		h := uitest.New(t, uitest.Options{Lang: lang, W: w, H: 800, Dark: dark})
-		h.Fake.Rig = wiring.NewUnstartedRigIn(h.Fake.Localizer())
-		h.Fake.Rig.Engine.SetPersistence(domain.PersistenceUnavailable("/data/dringg.sqlite", "disk is full"))
-		h.Fake.Rig.Store.Start()
-		a := uitest.Office(h)
-		d := history.New(h.Win, history.WithUTCOffset(utc))
-		h.Win.Register(d)
-		h.Win.Go(shell.DestHistory)
-		h.Settle()
-		return &env{h: h, d: d, a: a}
+		return unavailableUI(t, uitest.Options{Lang: lang, W: w, H: 800, Dark: dark})
 	}},
 	{name: "history-clear-confirm", heavy: true, setup: func(t *testing.T, lang string, w int, dark bool) *env {
 		e := listState(t, lang, w, dark)
@@ -124,4 +128,23 @@ func TestScreenshots(t *testing.T) {
 			})
 		}
 	}
+}
+
+func unavailable(t *testing.T, lang string, w int) *env {
+	return unavailableUI(t, uitest.Options{Lang: lang, W: w, H: 800})
+}
+
+// unavailableUI is History on a database that could not be opened; its path must never reach the screen.
+func unavailableUI(t *testing.T, o uitest.Options) *env {
+	t.Helper()
+	h := uitest.New(t, o)
+	h.Fake.Rig = wiring.NewUnstartedRigIn(h.Fake.Localizer())
+	h.Fake.Rig.Engine.SetPersistence(domain.PersistenceUnavailable("/data/dringg.sqlite", "disk is full"))
+	h.Fake.Rig.Store.Start()
+	a := uitest.Office(h)
+	d := history.New(h.Win, history.WithUTCOffset(utc))
+	h.Win.Register(d)
+	h.Win.Go(shell.DestHistory)
+	h.Settle()
+	return &env{h: h, d: d, a: a}
 }

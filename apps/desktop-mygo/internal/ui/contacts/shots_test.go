@@ -102,6 +102,19 @@ var shotStates = []shotState{
 		e.h.Settle()
 		return e
 	}},
+	{name: "contacts-selected", setup: func(t *testing.T, lang string, w int, dark bool) *env {
+		e := open(t, lang, w, 800, dark, bigBook()...)
+		e.watched()
+		_, _, _, _, _, _, row := texts(lang)
+		e.h.Click(row)
+		return e
+	}},
+	{name: "contacts-show-more", setup: func(t *testing.T, lang string, w int, dark bool) *env {
+		e := open(t, lang, w, 800, dark, many(120)...)
+		e.h.TT.Scroll(float32(min(w/2, 250)), 400, 0, 100000) // the end of the first page, with the button under it
+		e.h.Elapse(800)
+		return e
+	}},
 	{name: "contacts-empty", setup: func(t *testing.T, lang string, w int, dark bool) *env { return open(t, lang, w, 800, dark) }},
 }
 

@@ -37,6 +37,7 @@ const (
 	strCallBackDisabled
 	strLoadingMore
 	strShownOf
+	strDatabaseOff
 	numStrings
 )
 
@@ -69,6 +70,7 @@ var table = [numStrings]entry{
 	strCallBackDisabled:  {"This call cannot be called back.", "Cet appel ne peut pas être rappelé."},
 	strLoadingMore:       {"Loading older calls…", "Chargement des appels plus anciens…"},
 	strShownOf:           {"{shown} of {total} calls shown", "{shown} sur {total} appels affichés"},
+	strDatabaseOff:       {"Call history is off because the database could not be opened: {reason}", "L’historique des appels est désactivé, car la base de données n’a pas pu être ouverte\u00a0: {reason}"},
 }
 
 func isFrench(loc i18n.Localizer) bool {

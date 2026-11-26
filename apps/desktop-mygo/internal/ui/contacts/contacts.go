@@ -41,6 +41,9 @@ const (
 	noticeLife = 6 * time.Second
 	// exportName is the name proposed for the export file.
 	exportName = "contacts-export.csv"
+	// pageSize is how many contacts the list shows to begin with and how many more "Show more" adds (UI-186). Search puts the
+	// count back to it.
+	pageSize = 50
 )
 
 // Option configures New.
@@ -82,10 +85,18 @@ type book struct {
 	rows   []ccontacts.Contact
 	total  int
 	loaded bool
+	// byAddress is every contact of the WHOLE book by its address as the screens write it (sanitised), whatever the search shows:
+	// the Dial screen's suggestions find the availability of a contact through it.
+	byAddress map[string]ccontacts.Uuid
 }
 
 func snap(e *app.Env, query string) book {
-	return book{rows: e.Contacts.Search(query), total: len(e.Contacts.Contacts()), loaded: e.Contacts.Loaded()}
+	all := e.Contacts.Contacts()
+	idx := make(map[string]ccontacts.Uuid, len(all))
+	for _, c := range all {
+		idx[present.Sanitize(c.Address, 160)] = c.ID
+	}
+	return book{rows: e.Contacts.Search(query), total: len(all), loaded: e.Contacts.Loaded(), byAddress: idx}
 }
 
 type presenceKey struct {
@@ -102,10 +113,14 @@ type Dest struct {
 	presence  func(*app.Env) *intents.ContactsPresence
 	pollEvery time.Duration
 
-	// the book, as the slow lane last showed it
-	rows   []ccontacts.Contact
-	total  int
-	loaded bool
+	// the book, as the slow lane last showed it. byAddress is replaced as a whole and never changed in place, so a reader that took
+	// it may keep it.
+	rows      []ccontacts.Contact
+	total     int
+	loaded    bool
+	byAddress map[string]ccontacts.Uuid
+	// visible is how many of the rows the list shows: pageSize, and pageSize more at each "Show more".
+	visible int
 	// state of the work
 	query     string
 	searchSeq uint64
@@ -134,6 +149,9 @@ type Dest struct {
 	pendingCopy string
 	listFocus   bool
 	pointer     bool
+	// ctx is the window's context, kept to ask a shortcut whether its key is an auto-repeat; it answers only while a frame runs,
+	// which is when shortcut actions run.
+	ctx *ui.Context
 
 	// availability
 	active    bool
@@ -143,8 +161,11 @@ type Dest struct {
 	presSeq   uint64
 	avail     intents.PresenceSnapshot
 	watching  bool
-	polling   bool
-	pollDue   time.Time
+	// polling: a read of the availability is on the slow lane; pollSeq names the read that set it, so that the answer of a read
+	// started before the user left (or before the watches were made again) never clears the flag of a newer one.
+	polling bool
+	pollSeq uint64
+	pollDue time.Time
 
 	// groups cache
 	groups    []string
@@ -156,7 +177,7 @@ type Dest struct {
 
 // New builds the destination over the window's services.
 func New(svc shell.Services, opts ...Option) *Dest {
-	d := &Dest{svc: svc, picker: nativePicker{svc: svc}, pollEvery: pollEvery,
+	d := &Dest{svc: svc, picker: nativePicker{svc: svc}, pollEvery: pollEvery, visible: pageSize,
 		presence: func(e *app.Env) *intents.ContactsPresence { return e.Presence }}
 	for _, o := range opts {
 		o(d)
@@ -190,6 +211,7 @@ func (d *Dest) Left() {
 	d.active = false
 	d.presSeq++
 	d.avail, d.watching, d.polling, d.presKeyOK = nil, false, false, false
+	d.pollSeq++ // a read still on the lane belongs to the visit that ended
 	d.callErr, d.callRefusal = domain.None[domain.PresentableError](), ""
 	d.delOpen = false
 	pf := d.presence
@@ -269,6 +291,7 @@ func (d *Dest) write(op func(*app.Env) error, after func(error)) bool {
 // show applies a copy of the book; the rows only when no newer search was asked for meanwhile.
 func (d *Dest) show(b book, seq uint64) {
 	d.total, d.loaded = b.total, b.loaded
+	d.byAddress = b.byAddress
 	if seq == d.searchSeq {
 		d.rows = b.rows
 		d.rowsVer++
@@ -359,7 +382,8 @@ func (d *Dest) poll(c *ui.Context) {
 	if !d.polling && !now.Before(d.pollDue) {
 		d.polling = true
 		d.pollDue = now.Add(d.pollEvery)
-		seq := d.presSeq
+		d.pollSeq++
+		poll, seq := d.pollSeq, d.presSeq
 		pf := d.presence
 		var out intents.PresenceSnapshot
 		d.svc.SlowJob(func(e *app.Env) {
@@ -367,6 +391,9 @@ func (d *Dest) poll(c *ui.Context) {
 				out = p.Snapshot()
 			}
 		}, func() {
+			if poll != d.pollSeq {
+				return // the visit that asked is over: the flag, and the answer, are not its to touch
+			}
 			d.polling = false
 			if seq == d.presSeq && d.active {
 				d.avail = out
@@ -380,7 +407,12 @@ func (d *Dest) poll(c *ui.Context) {
 
 // status is the availability of a contact as the glyph and the word the views show (none for Unknown: nothing is claimed).
 func (d *Dest) status(loc i18n.Localizer, id ccontacts.Uuid) (kit.PresenceStatus, string) {
-	s, ok := d.avail[id]
+	return statusIn(loc, d.avail, id)
+}
+
+// statusIn is status over an availability snapshot (it reads no state of the screen).
+func statusIn(loc i18n.Localizer, avail intents.PresenceSnapshot, id ccontacts.Uuid) (kit.PresenceStatus, string) {
+	s, ok := avail[id]
 	if !ok {
 		return kit.StatusNone, ""
 	}
@@ -442,9 +474,14 @@ func (d *Dest) askDelete(c ccontacts.Contact) {
 	d.err, d.notice = nil, ""
 }
 
+// confirmDelete deletes the contact the dialog names. While the book is busy with something else the dialog stays open (the
+// Delete button is disabled then, and this is the guard behind it): a confirmation that closes the dialog and does nothing would
+// tell the user the contact is gone.
 func (d *Dest) confirmDelete(loc i18n.Localizer) {
 	id := d.delTarget.ID
-	d.delOpen = false
+	if d.busy {
+		return
+	}
 	d.write(func(e *app.Env) error { return e.Contacts.Delete(id) }, func(err error) {
 		if err != nil {
 			d.err = err
@@ -456,6 +493,7 @@ func (d *Dest) confirmDelete(loc i18n.Localizer) {
 			d.sel, d.detailOpen = domain.None[ccontacts.Uuid](), false
 		}
 	})
+	d.delOpen = false
 }
 
 // ---- import and export ----
@@ -578,7 +616,12 @@ func (d *Dest) selectedContact() (ccontacts.Contact, bool) {
 	return d.contact(id).Get()
 }
 
+// deleteSelected is the Delete key: it asks first, once per PRESS (a held key repeats, and would ask again as soon as a dialog
+// was answered).
 func (d *Dest) deleteSelected() {
+	if d.ctx != nil && d.ctx.ShortcutRepeated() {
+		return
+	}
 	if !d.listFocus || d.form != nil || d.delOpen {
 		return
 	}

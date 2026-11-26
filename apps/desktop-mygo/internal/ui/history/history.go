@@ -83,6 +83,8 @@ type cacheKey struct {
 	query   string
 	today   string
 	offset  int32
+	// lang is the language of the texts in the rows and the headings: a change of language rebuilds them at once.
+	lang string
 }
 
 // Dest is the History destination.
@@ -122,6 +124,16 @@ type Dest struct {
 	listFocus bool
 	// pointer: a pointer press reached the list since the last frame (compact: a tap opens the call)
 	pointer bool
+
+	// textFocus: a text field had the keyboard in the last frame.
+	textFocus bool
+	// held: an Enter or Space key came as the auto-repeat of a held key since the last frame (the buttons of the detail do not take it).
+	held bool
+	// ctx is the window's context, kept to ask a shortcut whether its key is an auto-repeat (ui.Context.ShortcutRepeated);
+	// the context is stable and answers only while a frame runs, which is when shortcut actions run.
+	ctx *ui.Context
+	// deleting: a delete asked by the keyboard is on the slow lane; no second one starts before its result is shown.
+	deleting bool
 
 	cache    []item
 	cacheKey cacheKey
@@ -194,8 +206,10 @@ func (d *Dest) Escape() bool {
 	return false
 }
 
-// Typed: History takes no typed key (the list's own type-to-select works inside the list).
-func (d *Dest) Typed(shell.Frame, rune) bool { return false }
+// Typed: History takes no typed key (the list's own type-to-select works inside the list), except that a key typed while a text
+// field has the keyboard is the field's: "*", "#" and "+" reach the window through an input observer that cannot ask the toolkit
+// whether the focus takes text, so the destination, which does know (the last frame), says so, and no tone goes to a live call.
+func (d *Dest) Typed(shell.Frame, rune) bool { return d.textFocus }
 
 // ---- the slow lane ----
 
@@ -235,8 +249,28 @@ func (d *Dest) loadMore() {
 	d.job(func(e *app.Env) { e.History.LoadMore(e.Store) }, nil)
 }
 
-func (d *Dest) deleteEntry(id int64) {
-	d.job(func(e *app.Env) { e.History.Delete(e.Store, id) }, nil)
+// deleteOne deletes one call; a second delete does not start before the first one's result is shown.
+func (d *Dest) deleteOne(id int64) {
+	if d.deleting {
+		return
+	}
+	d.deleting = true
+	d.job(func(e *app.Env) { e.History.Delete(e.Store, id) }, func() { d.deleting = false })
+}
+
+// deleteByKey is the Delete key: one call per PRESS. A held key repeats, and after every delete the list chooses the
+// neighbour, so a repeat would delete call after call with no confirmation. A repeat is ignored, and so is a press while the
+// previous delete is still being done.
+func (d *Dest) deleteByKey() {
+	if d.ctx != nil && d.ctx.ShortcutRepeated() {
+		return
+	}
+	if !d.listFocus || d.confirm {
+		return
+	}
+	if it, ok := d.selectedItem(); ok {
+		d.deleteOne(it.e.ID)
+	}
 }
 
 func (d *Dest) clearAll() {
@@ -309,7 +343,7 @@ func matches(it item, q, qc string) bool {
 func (d *Dest) items(loc i18n.Localizer, f shell.Frame) []item {
 	todayDate, _ := d.stamp(loc, domain.Some(f.Now))
 	off := d.offset(f.Now)
-	key := cacheKey{d.version, d.filter, strings.TrimSpace(d.query), todayDate, off}
+	key := cacheKey{d.version, d.filter, strings.TrimSpace(d.query), todayDate, off, loc.Language().Code}
 	if d.cacheOK && key == d.cacheKey {
 		return d.cache
 	}
@@ -423,7 +457,7 @@ func (d *Dest) Shortcuts(os kit.OS, loc i18n.Localizer) []shell.Shortcut {
 	}
 	return []shell.Shortcut{
 		{Mods: mod, Key: ui.KeyF, Caps: []string{modName, "F"}, Label: tr(loc, strShortcutSearch), New: true, Run: d.FocusSearch},
-		{Mods: 0, Key: del, Caps: []string{delCap}, Label: tr(loc, strShortcutDelete), New: true, Run: d.deleteSelected},
+		{Mods: 0, Key: del, Caps: []string{delCap}, Label: tr(loc, strShortcutDelete), New: true, Run: d.deleteByKey},
 		{Mods: mod, Key: ui.KeyC, Caps: []string{modName, "C"}, Label: tr(loc, strShortcutCopy), New: true, Run: d.copySelected},
 	}
 }
@@ -446,15 +480,6 @@ func (d *Dest) selectedItem() (item, bool) {
 		return items[i], true
 	}
 	return item{}, false
-}
-
-func (d *Dest) deleteSelected() {
-	if !d.listFocus || d.confirm {
-		return
-	}
-	if it, ok := d.selectedItem(); ok {
-		d.deleteEntry(it.e.ID)
-	}
 }
 
 func (d *Dest) copySelected() {

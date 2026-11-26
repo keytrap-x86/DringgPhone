@@ -31,6 +31,7 @@ func (h *harness) micStatus(s micaccess.Status) {
 	h.Fake.Publish()
 }
 
+// Parity rows: UI-211.
 func TestMicrophoneNoticeForEachReason(t *testing.T) {
 	reasons := []micaccess.Reason{micaccess.ReasonDevice, micaccess.ReasonAccount, micaccess.ReasonDesktopApps}
 	for _, lang := range []string{"en", "fr"} {

@@ -27,6 +27,7 @@ func (h *harness) onAccounts() {
 	h.openOn(present.NavigationRequest{Kind: present.NavOpenSettings, Pane: domain.Some(present.SettingsPaneAccounts)})
 }
 
+// Parity rows: UI-217.
 func TestAddAccountEndToEnd(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {
@@ -184,6 +185,7 @@ func TestEveryProblemShowsOnItsField(t *testing.T) {
 }
 
 // A TLS account whose engine cannot do TLS says why it cannot be saved, as soon as its form opens.
+// Parity rows: UI-219.
 func TestTLSAccountOnAnEngineWithoutTLSCannotBeSaved(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {

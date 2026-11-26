@@ -10,7 +10,6 @@ import (
 
 // Parity tests for the PLAT rows: Exec quoting of every reserved character, a failed atomic rename, and Install not
 // rewriting an unchanged launcher.
-// Parity rows: PLAT-051.
 func TestExecArgQuotesEverySpecialCharacter(t *testing.T) {
 	for _, c := range "\"'\\><~|&;$*?#()` \t" {
 		if got := ExecArg("a" + string(c) + "b"); !strings.HasPrefix(got, "\"") || !strings.HasSuffix(got, "\"") {
@@ -25,7 +24,6 @@ func TestExecArgQuotesEverySpecialCharacter(t *testing.T) {
 	}
 }
 
-// Parity rows: PLAT-204.
 func TestAtomicWriteFailedRenameLeavesNoTempFile(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target")
@@ -41,7 +39,6 @@ func TestAtomicWriteFailedRenameLeavesNoTempFile(t *testing.T) {
 	}
 }
 
-// Parity rows: PLAT-207.
 func TestInstallLeavesAnUnchangedDesktopFileAlone(t *testing.T) {
 	dir := t.TempDir()
 	id := ident("org.dringg.phone.desktop.icon-test")

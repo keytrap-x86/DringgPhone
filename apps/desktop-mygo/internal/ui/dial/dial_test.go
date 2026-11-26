@@ -30,6 +30,7 @@ func field(h *uitest.Harness) string {
 
 // Typing into the focused field and Enter place exactly one call: a second Enter before the lane ran is ignored, and nothing
 // reaches the engine until the CALL lane runs (nothing blocks on the UI goroutine).
+// Parity rows: UI-067, UI-073, UI-074, UI-243.
 func TestTypeAndEnterPlaceOneCall(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		h := registered(t, uitest.Options{Lang: lang, W: 480, H: 800})
@@ -64,6 +65,7 @@ func TestTypeAndEnterPlaceOneCall(t *testing.T) {
 
 // A digit typed while no text control has the focus goes to the field and gives it the focus (type-to-dial); with no account
 // the keys do nothing visible and no call is placed.
+// Parity rows: UI-069, UI-079.
 func TestTypeToDialFocusRule(t *testing.T) {
 	h := registered(t, uitest.Options{W: 1040, H: 800}) // wide: one column; the keypad gives way while the suggestions are open
 	// the focus leaves the field: a pad key takes it
@@ -92,6 +94,7 @@ func TestTypeToDialFocusRule(t *testing.T) {
 }
 
 // A call link fills the field, takes the Dial destination and the focus, and never dials.
+// Parity rows: UI-271.
 func TestPrefillFromLinkNeverDials(t *testing.T) {
 	h := registered(t, uitest.Options{W: 480, H: 800})
 	h.Click(h.Fake.Localizer().T(i18n.TabCalls))
@@ -160,6 +163,7 @@ func TestSuggestionsDebouncedAndStaleDropped(t *testing.T) {
 
 // While a call is on the speaker the pad sends tones to it (and the field stays as it is), unless the user chose to dial a new
 // number; a typed digit follows the same rule on every destination.
+// Parity rows: UI-076, UI-077, UI-078, UI-079, UI-245.
 func TestPadSendsTonesOrDials(t *testing.T) {
 	h := registered(t, uitest.Options{W: 1040, H: 900})
 	a := h.Fake.Rig.Store.State().Profiles[0].EngineID.Unwrap()
@@ -177,7 +181,7 @@ func TestPadSendsTonesOrDials(t *testing.T) {
 	if !h.Has(loc.Tr(i18n.KeysSentAsTonesList, i18n.A("tones", "5#"))) {
 		t.Fatalf("no tones line: %v", h.TT.Texts())
 	}
-	// a typed digit on another destination is a tone too (UI-079), and Contacts ignores it (UI-080)
+	// a typed digit on another destination is a tone too (UI-079), and Contacts ignores it
 	h.Click(loc.T(i18n.TabHistory))
 	h.Key(0, ui.Key7)
 	h.Click(loc.T(i18n.TabContacts))
@@ -198,6 +202,7 @@ func TestPadSendsTonesOrDials(t *testing.T) {
 }
 
 // Choosing a suggestion calls its address; a refused call keeps the field and says why, inline, and can be dismissed.
+// Parity rows: UI-073, UI-075.
 func TestSuggestionCallsItsAddressAndErrorsStayInline(t *testing.T) {
 	h := registered(t, uitest.Options{W: 1040, H: 800})
 	h.Fake.SetContacts(contacts.ContactDraft{Name: "Alice Martin", Address: "602"})
@@ -238,6 +243,7 @@ func TestSuggestionCallsItsAddressAndErrorsStayInline(t *testing.T) {
 }
 
 // No account: the destination says so with a way to add one, and no call can be placed.
+// Parity rows: UI-063.
 func TestNoAccountEmptyState(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		h := uitest.New(t, uitest.Options{Lang: lang, W: 480, H: 800})
@@ -256,6 +262,7 @@ func TestNoAccountEmptyState(t *testing.T) {
 }
 
 // The engine not running disables Call with the core's reason.
+// Parity rows: UI-072.
 func TestCallDisabledReasonFromTheCore(t *testing.T) {
 	h := registered(t, uitest.Options{W: 480, H: 800})
 	h.Type("602")

@@ -112,6 +112,7 @@ func shownRows(t *testing.T, e *env, seen map[int]bool) (max int) {
 
 // Show more (UI-186): 50 contacts to begin with, 50 more at each press (or when the keys reach the last row), back to 50 when the
 // search changes.
+// Parity rows: UI-168.
 func TestShowMoreAddsFiftyRowsAndSearchResetsThem(t *testing.T) {
 	seen := map[int]bool{}
 	e := openWith(t, "en", 1040, 800, false, []contacts.Option{contacts.WithRowObserver(func(i int) { seen[i] = true })}, many(120)...)

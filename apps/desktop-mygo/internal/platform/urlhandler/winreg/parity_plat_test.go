@@ -7,7 +7,6 @@ import (
 )
 
 // Parity tests for the PLAT rows: every capabilities value of the registered application.
-// Parity rows: PLAT-061.
 func TestCapabilitiesValuesExact(t *testing.T) {
 	id := platform.ProductionIdentity()
 	vals := ProgIDValues(id, `C:\x.exe`)

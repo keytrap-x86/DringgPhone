@@ -110,6 +110,7 @@ func TestNavItemLookTable(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-254.
 func TestBottomBarGeometryAndLabels(t *testing.T) {
 	for _, w := range []int{320, 360, 480} {
 		h, tt := newNav(t, NavBarProps{Variant: NavBottom, WindowWidth: float32(w)}, kittest.Options{W: w, H: 200})

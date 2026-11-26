@@ -59,6 +59,7 @@ func assertNoSecret(t *testing.T, h *harness, where string) {
 // THE PASSWORD NEVER LEAKS: not in a name, value, description or placeholder, not in a text, an alert, an announcement, the
 // clipboard, an error, nor in the print of a state struct (value or pointer, every verb) - while typing, while saving, after a
 // failure, after a success.
+// Parity rows: UI-222.
 func TestThePasswordNeverLeaks(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {

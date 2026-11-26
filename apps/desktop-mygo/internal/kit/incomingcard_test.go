@@ -129,6 +129,7 @@ func TestIncomingVariantsHaveTheirSizes(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-086, UI-252.
 func TestIncomingButtonsAreAlertWithNamedButtons(t *testing.T) {
 	_, tt := newIncomingHarness(t, IncomingSurface, kittest.Options{W: 480, H: 600})
 	if _, ok := tt.AccessByRole(ui.RoleAlert, "Appel entrant de Bob Durand"); !ok {

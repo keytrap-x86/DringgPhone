@@ -14,6 +14,7 @@ import (
 
 // B5: the Dial view tells the core which account it selects, at once for the effective (first) account and again at every change;
 // the core publishes it (Snapshot.DialSelected).
+// Parity rows: UI-065.
 func TestTheDialAccountIsToldToTheCore(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {
@@ -60,6 +61,7 @@ func TestTheDialAccountIsToldToTheCore(t *testing.T) {
 }
 
 // The empty state's "Add account" asks for the EMPTY form through the core's mailbox.
+// Parity rows: UI-063.
 func TestAddAccountRequestIsTheCoresEmptyForm(t *testing.T) {
 	h := uitest.New(t, uitest.Options{Lang: "en", W: 480, H: 800})
 	h.Click(h.Fake.Localizer().T(i18n.AddAccountEllipsis))

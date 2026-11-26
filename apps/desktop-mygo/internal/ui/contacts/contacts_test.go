@@ -142,12 +142,14 @@ func TestFrenchTexts(t *testing.T) {
 	e.has("5 contacts", "Ajouter", "Importer un CSV…", "Exporter un CSV…", "Choisissez un contact pour voir ses détails")
 }
 
+// Parity rows: UI-187.
 func TestEmptyBookSaysSo(t *testing.T) {
 	e := open(t, "en", 1040, 800, false)
 	e.has("No contacts yet. Add a contact or import a CSV file.", "CSV columns: name, address, email, notes. Email and notes are optional. Existing numbers are skipped during import.")
 	e.hasNot("0 contacts")
 }
 
+// Parity rows: UI-168, UI-187.
 func TestSearchFiltersAndSaysWhenNothingMatches(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	h := e.h
@@ -175,6 +177,7 @@ func TestSearchFiltersAndSaysWhenNothingMatches(t *testing.T) {
 }
 
 // Only the last search is shown: an answer to an older text does not replace a newer one.
+// Parity rows: UI-168.
 func TestStaleSearchAnswersAreDropped(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	h := e.h
@@ -187,6 +190,7 @@ func TestStaleSearchAnswersAreDropped(t *testing.T) {
 	e.hasNot("Alice Martin")
 }
 
+// Parity rows: UI-178.
 func TestDetailShowsTheContact(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	e.h.Click("Alice Martin, 602")
@@ -200,6 +204,7 @@ func TestDetailShowsTheContact(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-172, UI-173, UI-175.
 func TestCreateValidatesAndSaves(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	h := e.h
@@ -290,6 +295,7 @@ func TestDuplicateAddressIsTheBooksAnswer(t *testing.T) {
 	e.hasNot("A contact already uses this number or SIP address.")
 }
 
+// Parity rows: UI-176.
 func TestEditKeepsTheIDAndUpdates(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	h := e.h
@@ -306,6 +312,7 @@ func TestEditKeepsTheIDAndUpdates(t *testing.T) {
 	e.hasNot("Alice Martin")
 }
 
+// Parity rows: UI-173.
 func TestUnsavedChangesAreGuarded(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	h := e.h
@@ -343,6 +350,7 @@ func TestUnsavedChangesAreGuarded(t *testing.T) {
 	e.has("5 contacts")
 }
 
+// Parity rows: UI-177, UI-242.
 func TestDeleteAsksFirst(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	h := e.h
@@ -440,6 +448,7 @@ func TestModFFocusesSearch(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-183.
 func TestTypedKeysAreSwallowed(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	f := e.h.Win.Frame()
@@ -450,6 +459,7 @@ func TestTypedKeysAreSwallowed(t *testing.T) {
 
 // ---- calls ----
 
+// Parity rows: UI-181.
 func TestCallFromARowPlacesOneCall(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	h := e.h
@@ -511,6 +521,7 @@ func TestCallWithoutAccountExplainsAndStaysOnContacts(t *testing.T) {
 }
 
 // An engine that refuses the call: the failure stays on Contacts as a line, the button works again.
+// Parity rows: UI-182.
 func TestCallRefusedByTheEngineIsInlineAndCanBeRetried(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	h := e.h
@@ -543,6 +554,7 @@ func fixture(t *testing.T, name string) string {
 	return p
 }
 
+// Parity rows: UI-184.
 func TestImportPortableFile(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	h := e.h
@@ -559,6 +571,7 @@ func TestImportPortableFile(t *testing.T) {
 	e.has("Imported 0 contacts; skipped 3 duplicates.", "8 contacts")
 }
 
+// Parity rows: UI-184.
 func TestMalformedImportChangesNothing(t *testing.T) {
 	e := open(t, "fr", 1040, 800, false, book()...)
 	h := e.h
@@ -580,6 +593,7 @@ func TestMalformedImportChangesNothing(t *testing.T) {
 	kittest.AssertAllNamed(t, h.TT)
 }
 
+// Parity rows: UI-184.
 func TestImportCancelledAndPickerFailure(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	h := e.h
@@ -595,6 +609,7 @@ func TestImportCancelledAndPickerFailure(t *testing.T) {
 	e.has("Contacts could not be read or saved: no dialog available")
 }
 
+// Parity rows: UI-185.
 func TestExportWritesTheCSV(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	h := e.h
@@ -616,6 +631,7 @@ func TestExportWritesTheCSV(t *testing.T) {
 	e.has("Contacts exported.")
 }
 
+// Parity rows: UI-185.
 func TestExportRefusesTheBooksOwnFile(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	h := e.h
@@ -651,6 +667,7 @@ func TestNoSecondPickerWhileOneIsOpen(t *testing.T) {
 
 // ---- presence ----
 
+// Parity rows: UI-169, UI-170.
 func TestPresenceFollowsTheListAndTheEvents(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	h := e.h
@@ -928,6 +945,7 @@ func (s svcWithRepo) SlowJob(work func(*app.Env), apply func()) {
 }
 
 // An export onto the path of the book's own file is refused, even before that file exists (the model's protected-path check).
+// Parity rows: UI-185.
 func TestExportRefusesTheProtectedPath(t *testing.T) {
 	h := uitest.New(t, uitest.Options{Lang: "en", W: 1040, H: 800})
 	uitest.Office(h)

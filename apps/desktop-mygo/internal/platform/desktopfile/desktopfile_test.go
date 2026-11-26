@@ -25,7 +25,6 @@ func eq(t *testing.T, got, want string) {
 }
 
 // Rust: fsutil.rs::atomic_write_replaces_and_leaves_no_temp_file
-// Parity rows: PLAT-204.
 func TestAtomicWriteReplacesAndLeavesNoTempFile(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "a", "b.txt")
@@ -48,7 +47,6 @@ func TestAtomicWriteReplacesAndLeavesNoTempFile(t *testing.T) {
 }
 
 // Rust: desktop_entry.rs::exec_quoting_table
-// Parity rows: PLAT-051.
 func TestExecQuotingTable(t *testing.T) {
 	rows := [][2]string{
 		{"/usr/bin/dringg-desktop", "/usr/bin/dringg-desktop"},
@@ -77,7 +75,6 @@ func TestHandlerEntryExactText(t *testing.T) {
 }
 
 // Rust: desktop_entry.rs::autostart_entry_exact_text_and_state
-// Parity rows: PLAT-069.
 func TestAutostartEntryExactTextAndState(t *testing.T) {
 	txt := AutostartEntry(platform.ProductionIdentity(), "/usr/bin/dringg-desktop")
 	eq(t, txt, "[Desktop Entry]\nType=Application\nVersion=1.5\nName=Dringg Phone\nComment=Start Dringg Phone in the tray when you sign in\nExec=/usr/bin/dringg-desktop --start-in-tray\nIcon=org.dringg.phone.desktop\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\nX-Dringg-AppId=org.dringg.phone.desktop\n")
@@ -99,7 +96,6 @@ func TestAutostartEntryExactTextAndState(t *testing.T) {
 }
 
 // Rust: desktop_entry.rs::mimeapps_editing
-// Parity rows: PLAT-047, PLAT-053, PLAT-054.
 func TestMimeappsEditing(t *testing.T) {
 	mimes := SchemeMimes()
 	eq(t, MimeappsWithDefaults("", mimes, "a.desktop"), "[Default Applications]\nx-scheme-handler/sip=a.desktop;\nx-scheme-handler/sips=a.desktop;\nx-scheme-handler/tel=a.desktop;\n")
@@ -122,7 +118,6 @@ func TestMimeappsEditing(t *testing.T) {
 }
 
 // Rust: desktop_entry.rs::control_characters_never_reach_the_file
-// Parity rows: PLAT-052.
 func TestControlCharactersNeverReachTheFile(t *testing.T) {
 	evil := ident("x\ny")
 	if strings.Contains(HandlerEntry(evil, "/x"), "x\ny") {
@@ -134,7 +129,6 @@ func TestControlCharactersNeverReachTheFile(t *testing.T) {
 }
 
 // Rust: linux_desktop.rs::installs_matching_launcher_and_icon_without_changing_mime_defaults
-// Parity rows: PLAT-203, PLAT-206, PLAT-208, PLAT-209.
 func TestInstallsMatchingLauncherAndIconWithoutChangingMimeDefaults(t *testing.T) {
 	dir := t.TempDir()
 	id := ident("org.dringg.phone.desktop.icon-test")
@@ -226,7 +220,6 @@ func TestRegisterNeverOverwritesAForeignDesktopFile(t *testing.T) {
 }
 
 // Rust: url_handler.rs::linux_registration_round_trip (registration part; the status part is in urlhandler)
-// Parity rows: PLAT-048, PLAT-203.
 func TestLinuxRegistrationRoundTrip(t *testing.T) {
 	base := t.TempDir()
 	data, config := filepath.Join(base, "data"), filepath.Join(base, "config")
@@ -306,7 +299,6 @@ func TestUnregisterRemovesOnlyOurDefaults(t *testing.T) {
 
 // new (no Rust test): mimeapps.list edge cases: missing file, other default, comments, CRLF, order, duplicates, a
 // symlinked file stays a symlink, an unreadable file is an error (Rust: treated as empty).
-// Parity rows: PLAT-053, PLAT-054.
 func TestMimeappsEdgeCases(t *testing.T) {
 	m := SchemeMimes()
 	// comments and blank lines and other groups keep their place
@@ -349,7 +341,6 @@ func TestMimeappsEdgeCases(t *testing.T) {
 }
 
 // new (no Rust test): XDG rules: relative and empty values are rejected (fsutil.rs), HOME fallback, absent HOME.
-// Parity rows: PLAT-201, PLAT-202.
 func TestXDGFolderRules(t *testing.T) {
 	env := func(m map[string]string) func(string) (string, bool) {
 		return func(k string) (string, bool) { v, ok := m[k]; return v, ok }

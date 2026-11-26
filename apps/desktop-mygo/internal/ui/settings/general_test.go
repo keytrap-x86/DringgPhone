@@ -18,6 +18,7 @@ import (
 )
 
 // The appearance applies at once, through the theme manager, and is saved through the core.
+// Parity rows: UI-195.
 func TestAppearanceAppliesLiveAndPersists(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {
@@ -69,6 +70,7 @@ func lits(s ...string) func(i18n.Localizer, kit.OS) []string {
 	return func(i18n.Localizer, kit.OS) []string { return s }
 }
 
+// Parity rows: UI-196, UI-197, UI-198, UI-199, UI-200.
 func TestGeneralRowsPerOSStatus(t *testing.T) {
 	cases := []osCase{
 		{name: "everything", os: kit.Windows, tray: app.TrayStatus{Availability: app.TrayShown}, uri: "ms-settings:defaultapps",
@@ -187,6 +189,7 @@ func TestGeneralRowsPerOSStatus(t *testing.T) {
 }
 
 // The switches send the right intents (SLOW lane), and the keep-running switch is disabled while the tray is off.
+// Parity rows: UI-196, UI-198, UI-199.
 func TestGeneralSwitchesSendIntents(t *testing.T) {
 	h := newHarness(t, uitest.Options{Lang: "en", W: 1040, H: 1100, OS: kit.Windows})
 	l := loc(h)

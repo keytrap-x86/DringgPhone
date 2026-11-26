@@ -363,6 +363,7 @@ func (h *harness) appearanceShows(m present.AppearanceMode) bool {
 
 // The saved mode of the core's preferences is what the control shows, also when the theme manager of this run does not hold it (a
 // restart whose manager was not seeded): the core preference is the single source.
+// Parity rows: UI-195.
 func TestTheSavedAppearanceIsShownAfterARestart(t *testing.T) {
 	for _, m := range []present.AppearanceMode{present.AppearanceModeDark, present.AppearanceModeLight} {
 		t.Run(m.ID(), func(t *testing.T) {

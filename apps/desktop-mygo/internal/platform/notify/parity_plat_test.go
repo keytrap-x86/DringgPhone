@@ -8,7 +8,6 @@ import (
 )
 
 // Parity tests for the PLAT rows: the Settings row text per authorisation.
-// Parity rows: PLAT-095.
 func TestStatusKeyTable(t *testing.T) {
 	for a, want := range map[platform.NotificationAuthorization]i18n.Msg{
 		platform.AuthAuthorized: i18n.NotificationsOn, platform.AuthDenied: i18n.NotificationsOff, platform.AuthNotDetermined: i18n.Checking,

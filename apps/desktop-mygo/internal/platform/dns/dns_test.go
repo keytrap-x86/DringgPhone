@@ -16,7 +16,6 @@ func ips(list ...string) []netip.Addr {
 }
 
 // Rust: dns.rs::filtering_and_formatting_table
-// Parity rows: PLAT-191.
 func TestFilteringAndFormattingTable(t *testing.T) {
 	rows := []struct{ in, want []string }{
 		{[]string{"192.168.1.1", "8.8.8.8"}, []string{"192.168.1.1", "8.8.8.8"}},
@@ -37,7 +36,6 @@ func TestFilteringAndFormattingTable(t *testing.T) {
 }
 
 // Rust: dns.rs::output_is_what_the_core_parser_accepts
-// Parity rows: PLAT-192.
 func TestOutputIsWhatTheCoreParserAccepts(t *testing.T) {
 	out := SelectServers(ips("2001:db8:ffff:ffff:ffff:ffff:ffff:fffe", "2001:db8::1", "10.0.0.1", "10.0.0.2"))
 	if len(out) != 4 {
@@ -55,7 +53,6 @@ func TestOutputIsWhatTheCoreParserAccepts(t *testing.T) {
 }
 
 // Rust: dns.rs::non_windows_lets_the_core_discover
-// Parity rows: PLAT-193.
 func TestNonWindowsLetsTheCoreDiscover(t *testing.T) {
 	if isWindows {
 		t.Skip("Windows discovers servers")
@@ -67,7 +64,6 @@ func TestNonWindowsLetsTheCoreDiscover(t *testing.T) {
 
 // new (no Rust test): PLAT Windows DNS: scope ids are dropped, link-local with a scope id is filtered, mapped IPv4
 // is unwrapped, loopback servers are kept.
-// Parity rows: PLAT-192.
 func TestScopeIdsAndMappedAddresses(t *testing.T) {
 	got := SelectServers(ips("fe80::1%eth0", "2001:db8::53%12", "::ffff:10.1.1.1", "::1"))
 	want := []string{"2001:db8::53", "10.1.1.1", "::1"}
@@ -77,7 +73,6 @@ func TestScopeIdsAndMappedAddresses(t *testing.T) {
 }
 
 // new (no Rust test): PLAT Windows DNS: gateway adapters first by metric, down and loopback adapters skipped.
-// Parity rows: PLAT-189.
 func TestCandidatesOrdering(t *testing.T) {
 	a := []Adapter{
 		{Name: "vpn", Up: true, DNS: ips("10.9.9.9")},

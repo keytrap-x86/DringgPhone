@@ -9,7 +9,6 @@ import (
 
 // Parity tests for the PLAT rows (env read and wire encoding rules). The row IDs they check are listed in the doc
 // comment block of each test and in docs/parity-status/PLAT.tsv.
-// Parity rows: PLAT-002, PLAT-007.
 func TestEnvFromProcessLinuxAndMacOS(t *testing.T) {
 	id := ident(platform.MyGoDevAppID)
 	env := map[string]string{"XDG_RUNTIME_DIR": "", "USER": "joe", "USERNAME": "ann"}
@@ -35,7 +34,6 @@ func TestEnvFromProcessLinuxAndMacOS(t *testing.T) {
 	}
 }
 
-// Parity rows: PLAT-006.
 func TestEnvFromProcessUserFallback(t *testing.T) {
 	id := ident(platform.MyGoDevAppID)
 	only := map[string]string{"USER": "joe"}
@@ -48,7 +46,6 @@ func TestEnvFromProcessUserFallback(t *testing.T) {
 	}
 }
 
-// Parity rows: PLAT-028, PLAT-030.
 func TestEncodePercentRulesAndSuffix(t *testing.T) {
 	wire, err := Encode(Forwarded{Links: []string{"tel:5%\x7f \xc3\xa9~"}})
 	if err != nil {

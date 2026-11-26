@@ -10,7 +10,6 @@ import (
 )
 
 // Parity tests for the PLAT rows: the NotRegistered text and the registration never writing UserChoice.
-// Parity rows: PLAT-057.
 func TestStatusTextNotRegistered(t *testing.T) {
 	txt, ok := (Status{Kind: NotRegistered}).Text(en)
 	if !ok || txt == "" || txt != en.T(i18n.LinksNotOpenedYet) {
@@ -18,7 +17,6 @@ func TestStatusTextNotRegistered(t *testing.T) {
 	}
 }
 
-// Parity rows: PLAT-065.
 func TestRegisterNeverWritesUserChoice(t *testing.T) {
 	reg := &winreg.Memory{}
 	if _, err := New(winCfg(platform.ProductionIdentity(), reg)).Register(); err != nil {

@@ -1,0 +1,278 @@
+id	state	go_package	go_tests	impl	note
+UI-001	ported	internal/app		internal/app/options.go:124	null audio flag -> engine options (core.go:236) and ringtone removed (oswire.go:162); internal/app/core_test.go TestNullAudioRemovesTheRingtone exists but is outside the write scope (cannot cite)
+UI-002	tested	.	TestParseCLIParity	internal/app/options.go:124	
+UI-003	ported	internal/app		internal/app/options.go:124	no OS integration: boot.go:100/oswire.go; Settings row checked in the settings section
+UI-004	tested	.	TestStartInTrayKeepsTheWindowClosedUntilAShow,TestStartInTrayWithoutATrayOpensTheWindow	main.go:285	decision app.DecideStartHidden (internal/app/quit.go:39); Go also prints "[dringg] started in the tray (no window)" in the hidden case only
+UI-005	proposed-gap	internal/app		internal/app/options.go:196	autopilot additionally REQUIRES DRINGG_DATA_DIR (exit 2 without it); Rust needed only DRINGG_IT_SERVER and the password
+UI-006	ported	internal/app		internal/app/boot.go:130	parse in options.go:177; watchdog timer prints the Rust line and exits 3 (boot.go:206); internal/app tests not citable
+UI-007	divergence	internal/app		internal/app/core.go:403	the --exit-after log line is "--exit-after: window visible=V; quitting" without the render count R of Rust; the quit itself is the normal quit
+UI-008	ported	internal/app		internal/app/deps.go:200	trace sink to stderr; the UI-side AppModel::trace field has no Go equivalent (it had no caller in Rust)
+UI-009	proposed-gap	internal/app		internal/app/core.go:205	the Go app also reads env DRINGG_LANG as a second language source; the Rust crate named it in a doc comment but never read it
+UI-010	tested	.	TestParseCLIParity	internal/app/options.go:44	
+UI-011	tested	.	TestParseCLIParity	internal/app/options.go:204	
+UI-012	proposed-gap	internal/app		internal/app/options.go:124	a call-link launch honours NO flag and keeps ONE link (Rust honoured flags and kept up to MAX_LINKS links); documented DEVIATION in options.go
+UI-013	proposed-gap	internal/app		internal/app/boot.go:99	extra outcome: a primary that does not answer ends the launch with exit 4 and a native message (Rust: Unavailable continues without single instance); forwarded launch exits 0 as in Rust
+UI-014	proposed-gap	internal/app		internal/app/boot.go:84	order differs: phase 1 (identity, single instance, watchdog) before the toolkit runs, language/preferences/engine options in phase 2 (core.go:188), window opened after the saved appearance is read (main.go windowGate); documented DEVIATION
+UI-015	ported	internal/app		internal/app/core.go:377	window opens first (gated on the saved appearance only), engine created on the queue (core.go:412); views show Starting states
+UI-016	ported	internal/app		internal/app/core.go:412	set, pump, store.Start; failure -> store.FailStart
+UI-017	todo	.		main.go:127	nothing reports "the main window could not be opened" or exits 1 for it: the window is created in main.go newWindow with no error result (grep of internal/app, main.go, view.go, internal/ui/shell finds no such string); only a toolkit Run error is mapped (app.FinishRun, internal/app/ui.go:149)
+UI-018	proposed-gap	internal/app		internal/app/identity.go:15	DRINGG_APP_ID override and production id as Rust, but a debug build uses the MyGo dev id org.dringg.phone.mygo.dev (never the Rust dev id): deliberate, protects the other app's data (parity-gaps D1 is about aliasing only)
+UI-019	ported	internal/core/store		internal/core/store/dirs.go:138	DRINGG_DATA_DIR handled by store.ResolveLocations; core tests are outside this section
+UI-020	ported	internal/core/store		internal/core/store/dirs.go:16	per-OS bases as Rust (macOS DringgDesktop folder, XDG, LOCALAPPDATA/APPDATA)
+UI-021	ported	internal/app		internal/app/core.go:218	file preferences in the identity config folder, in-memory when no config base
+UI-022	divergence	internal/app		internal/app/boot.go:100	Go logs "app id", "language", "data folder" and a quit line, but never "main window opened" nor "first render" (grep -rE 'first render|main window opened' internal/app main.go view.go internal/ui/shell finds nothing)
+UI-023	ported	internal/app		internal/app/quit.go:434	RequestQuit idempotent, shutdownSequence quit.go:522 (realtime, withdraw, engine); internal/app tests not citable
+UI-024	ported	internal/app		internal/app/quit.go:135	OnNativeQuit (session end shuts down synchronously); exit through App.Exit(code) in main.go
+UI-025	gap	internal/ui/shell		internal/ui/shell/overlay.go:103	accepted: confirm quit on all paths (Mod+Q asks while a call is live; PDN-1, ui-spec 13)
+UI-026	ported	internal/app		internal/app/quit.go:360	tray Quit -> QuitConfirming -> window asks with the live count (shell/window.go:338); tray path tests are in internal/app (not citable)
+UI-027	tested	internal/ui/shell	TestQuitConfirmation	internal/ui/shell/overlay.go:132	Cancel default-focused, Escape cancels, confirm quits
+UI-028	ported	internal/app		internal/app/core.go:707	exit code store, ExitOK/ExitFailed/ExitUsage/ExitWatchdog in options.go:14
+UI-029	ported	internal/app		internal/app/quit.go:332	WindowClosed decides keep-running or quit (rule tested at UI-030)
+UI-030	tested	.	TestWindowCloseDecision	internal/app/quit.go:26	KeepsRunningAfterClose in oswire.go:573
+UI-031	ported	internal/app		internal/app/ui.go:72	MainUI.Open idempotent: shows the existing window or creates one; internal/app TestOpenWindowIsIdempotent not citable
+UI-032	gap	internal/ui/shell		internal/ui/shell/window.go:140	accepted: no separate call window, calls are a destination of the main window (PDN-2)
+UI-033	ported	internal/app		internal/app/oswire.go:610	SettingsPaneShown(None) when Settings is left (in-app settings)
+UI-034	tested	.	TestStartInTrayWithoutATrayOpensTheWindow	main.go:285	same rule as UI-004
+UI-035	ported	internal/app		internal/app/sink.go:16	engine events pumped to the store sink
+UI-036	ported	internal/app		internal/app/core.go:643	Subscribe/publication coalescing replaces the ping channel
+UI-037	ported	internal/app		internal/app/core.go:588	afterBatch publishes one snapshot
+UI-038	ported	internal/app		internal/app/core.go:600	updateTick only while a duration is displayed; internal/app test not citable
+UI-039	ported	internal/app		internal/app/core.go:580	realtime view is part of every snapshot instead of a 100 ms poll
+UI-040	ported	internal/app		internal/app/queue.go:16	FIFO lanes (SLOW and CALL); UI never blocks (guarded by uitest TestUIGoroutineGuard); order tests are in internal/app (not citable)
+UI-041	n/a	internal/app		internal/app/lanes.go:209	GPUI Arc<Mutex> models; replaced by lane jobs and immutable snapshots
+UI-042	ported	internal/app		internal/app/oswire.go:216	stateChanged drives ringtone, notification worker, attention, tray, audio poll
+UI-043	ported	internal/ui/contacts		internal/ui/contacts/contacts.go:344	presence follows Snapshot.PresenceRevision (see contacts section)
+UI-044	ported	internal/app		internal/app/oswire.go:332	OS callbacks run on their own goroutines and post to the core
+UI-045	ported	internal/app		internal/app/oswire.go:335	Show: main window without live calls, calls surface with live calls; tests in internal/app not citable
+UI-046	ported	internal/app		internal/app/oswire.go:341	tray Settings opens the in-app Settings page
+UI-047	ported	internal/app		internal/app/oswire.go:346	tray Quit -> quitFromOS
+UI-048	ported	internal/app		internal/app/oswire.go:348	EndCall hangs up on the call lane
+UI-049	ported	internal/app		internal/app/oswire.go:290	tray created only when ShowTrayItem; availability Shown/Hidden/NoHost/Failed/NotOffered
+UI-050	ported	internal/app		internal/app/oswire.go:235	tray.ViewOf pushed on every state change
+UI-051	ported	internal/ui/settings		internal/app/oswire.go:664	see the settings section
+UI-052	ported	internal/ui/settings		internal/app/lanes.go:732	see the settings section
+UI-053	proposed-gap	internal/platform/notify		internal/app/system.go:97	macOS gets notifications and a ringtone in Go (PDN-7 extension; Rust: none on macOS) and the Windows/Linux notifiers are MyGo ones without Answer/Decline buttons (framework limit PLAT-084)
+UI-054	ported	internal/app		internal/app/oswire.go:177	notify.NewGated drops incoming notifications while the window is focused
+UI-055	gap	internal/platform/notify		internal/app/oswire.go:221	the notification and its incoming.<id> identifier exist, but the platform buttons (Answer/Decline) cannot exist on MyGo v0.10.0: framework limit PLAT-084/PLAT-085/PLAT-087 (parity-gaps section 2), PDN-3
+UI-056	gap	internal/app		internal/app/oswire.go:354	a click on the notification opens Calls (HandleNotificationAction -> RouteShowCalls) but no Answer action can be delivered (parity-gaps section 2: PLAT-084/085, PDN-3)
+UI-057	ported	internal/platform/notify		internal/app/oswire.go:221	worker removes the notification when the call becomes active
+UI-058	ported	internal/platform/notify		internal/app/oswire.go:221	missed-call notification by the worker
+UI-059	n/a	internal/platform/notify		internal/platform/notify/notify.go:209	GPUI system notification ops; replaced by the MyGo notifier (parity-gaps section 5)
+UI-060	ported	internal/ui/settings		internal/ui/settings/general.go:180	see the settings section
+UI-061	proposed-gap	internal/platform/attention		internal/app/oswire.go:222	raising is the main window's (attention.Update; PDN-4: only when visible, flash otherwise); the always-on-top incoming popup that PDN-3 puts in place of the call window is not built (todo)
+UI-062	ported	internal/app		internal/app/oswire.go:181	ringtone controller follows should_ring; plays on macOS too (see UI-053); playback not verified (parity-gaps section 3)
+UI-063	tested	internal/ui/dial	TestNoAccountEmptyState,TestAddAccountRequestIsTheCoresEmptyForm	internal/ui/dial/dial.go:380	Add account asks the core for the empty form in Settings
+UI-064	ported	internal/ui/dial		internal/ui/dial/dial.go:260	noAccount: empty state only when the engine is Starting/Running with no profile
+UI-065	tested	internal/ui/dial	TestTheDialAccountIsToldToTheCore	internal/ui/dial/dial.go:481	segmented/select over several accounts, caption for one; first dialable by default
+UI-066	tested	internal/ui/dial	TestPasteRuleAndBackspaceButton,internal/kit:TestDialFieldSanitisesEveryChange	internal/ui/dial/dial.go:98	
+UI-067	tested	internal/ui/dial	TestTypeAndEnterPlaceOneCall	internal/ui/dial/dial.go:611	
+UI-068	tested	internal/ui/dial	TestPasteRuleAndBackspaceButton,internal/kit:TestDialFieldBackspaceAndDisabled	internal/ui/dial/dial.go:411	
+UI-069	tested	internal/ui/dial	TestTypeToDialFocusRule	internal/ui/dial/dial.go:600	pad key click appends; the accessible key labels are in kit (dialkey)
+UI-070	tested	internal/ui/dial	internal/kit:TestDialKeyFlashHoldsFor180msAndHonoursReducedMotion,internal/kit:TestKeypadTypedDigitFlashRestartsAndSurvivesReducedMotion	internal/ui/dial/dial.go:556	flash is a kit component behaviour used by the Dial pad
+UI-071	tested	internal/ui/dial	TestCallDoesNothingWhileDisabled,internal/kit:TestCallSizeIs56High	internal/ui/dial/dial.go:611	
+UI-072	tested	internal/ui/dial	TestCallDisabledReasonFromTheCore,TestCallDoesNothingWhileDisabled	internal/ui/dial/dial.go:224	reason from present.CallDisabledReason
+UI-073	tested	internal/ui/dial	TestTypeAndEnterPlaceOneCall,TestSuggestionCallsItsAddressAndErrorsStayInline	internal/ui/dial/dial.go:232	success shows Calls (only if Dial is still the screen); failure inline
+UI-074	tested	internal/ui/dial	TestTypeAndEnterPlaceOneCall	internal/ui/dial/dial.go:249	cleared only if the draft is still what was submitted (TestDraftTypedAfterTheSubmitIsKept, not cited)
+UI-075	tested	internal/ui/dial	TestSuggestionCallsItsAddressAndErrorsStayInline	internal/ui/dial/dial.go:626	inline error with title/detail (the 300-character cut is not asserted); Go adds a Dismiss
+UI-076	tested	internal/ui/dial	TestPadModeOnlyWhileACallHoldsTheSpeaker,TestPadSendsTonesOrDials	internal/ui/dial/dial.go:564	
+UI-077	tested	internal/ui/dial	TestPadModeOnlyWhileACallHoldsTheSpeaker,TestPadSendsTonesOrDials	internal/ui/dial/dial.go:570	
+UI-078	tested	internal/ui/dial	TestPadSendsTonesOrDials	internal/ui/dial/dial.go:209	
+UI-079	tested	internal/ui/dial	TestTypeToDialFocusRule,TestPadSendsTonesOrDials	internal/ui/dial/dial.go:196	typed digits on Dial append and focus the field; on another destination they are tones only while the pad sends tones
+UI-080	ported	internal/ui/contacts		internal/ui/shell/shortcuts.go:225	Contacts side asserted at UI-183; "keys ignored while the transfer panel is open" is not asserted by a test that cites this row
+UI-081	tested	internal/ui/shell	TestStatusChipAndRealtimeChoice	internal/ui/shell/popover.go:162	shown in the status chip popover
+UI-082	tested	internal/ui/shell	TestStatusChipAndRealtimeChoice	internal/ui/shell/popover.go:175	Receive calls here -> realtime this_device; selection errors shown via ShowError
+UI-083	ported	internal/ui/shell		internal/ui/shell/popover.go:180	Automatic button in the status popover; no test clicks it
+UI-084	proposed-gap	internal/ui/shell		internal/ui/shell/popover.go:162	the fixed master-notice row (min height CONTROL_HEIGHT, <= 32 px at 320/344) does not exist: the notice is a block of the status popover (a dialog below 360)
+UI-085	divergence	internal/ui/contacts		internal/ui/contacts/contacts.go:467	a contact call passes domain.None as the account (contacts.go:467 -> shell/window.go:437 -> app/lanes.go:251 chosenProfile picks the first dialable), so the account selected on Dial is ignored (Snapshot.DialSelected, core.go:572, is published but never read by Contacts). Evidence: a probe (Home selected on Dial, call from Contacts) went out on the first account
+UI-086	tested	internal/ui/shell	TestIncomingFocusRule,internal/kit:TestIncomingButtonsAreAlertWithNamedButtons	internal/ui/shell/window.go:308	incoming card is an Alert named by the announcement; focus moves to the card
+UI-087	ported	internal/kit		internal/kit/incomingcard.go:107	name, label, address and account lines in the incoming card
+UI-088	tested	internal/ui/calls	TestIncomingCard	internal/ui/shell/window.go:450	accessible name "Answer call from <name>"; intent sent once
+UI-089	tested	internal/ui/calls	TestDeclineSendsHangUpForTheCall	internal/ui/shell/window.go:474	
+UI-090	tested	internal/ui/calls	TestIncomingCard	internal/kit/callguard.go:14	stray keys and focus alone never answer (guarded buttons)
+UI-091	ported	internal/ui/shell		internal/ui/calls/calls.go:363	second ringing call is a row and counted on the banner (shell TestSecondRingingCallHasAnAffordanceOutsideCalls); the rows below banner rule not asserted
+UI-092	tested	internal/ui/calls	TestShowingCallsClearsTheMissedCalls	internal/ui/shell/window.go:352	also cleared when History is shown (Go extension of the same rule)
+UI-093	ported	internal/ui/calls		internal/ui/calls/card.go:65	expanded card for the focused call, others as rows
+UI-094	ported	internal/ui/vm		internal/ui/vm/call.go:124	state pill text from core presentation
+UI-095	ported	internal/ui/vm		internal/ui/vm/props.go:94	transfer offered only where the core offers it
+UI-096	tested	internal/ui/vm	TestDurationOnlyWhenConnected	internal/ui/vm/call.go:136	the one-second tick is in internal/app (not citable)
+UI-097	ported	internal/kit		internal/kit/callcard.go:120	
+UI-098	ported	internal/ui/vm		internal/ui/vm/props.go:54	account/codec caption
+UI-099	ported	internal/ui/vm		internal/ui/vm/props.go:54	codec in the caption
+UI-100	ported	internal/ui/vm		internal/ui/vm/call.go:150	security indicator from core presentation (kit callcard)
+UI-101	ported	internal/ui/vm		internal/ui/vm/props.go:117	action order Mute, Hold, Keypad, Transfer with Hang up / Dismiss as own buttons (ui-spec 4.3), Answer/Decline on the incoming card: layout of the redesign
+UI-102	tested	internal/ui/calls	TestInCallControlsSendTheRightIntents	internal/ui/vm/props.go:60	toggle label/aria states are covered by vm TestCardActionsOrderAndLabels (not cited)
+UI-103	tested	internal/ui/calls	TestInCallControlsSendTheRightIntents	internal/ui/vm/props.go:60	Hold then Resume intents
+UI-104	tested	internal/ui/calls	TestIncomingCard,TestDeclineSendsHangUpForTheCall	internal/ui/shell/window.go:450	Answer runs answer, Decline hangs up the call
+UI-105	tested	internal/ui/calls	TestPinnedHangUpIsGuarded	internal/ui/calls/compact.go:111	hang up once after the guard; pointer never guarded
+UI-106	tested	internal/ui/calls	TestDismissRemovesAnEndedCard	internal/ui/shell/window.go:556	
+UI-107	tested	internal/ui/calls	TestEndedCallsAutoDismissAndFailuresStay	internal/ui/calls/calls.go:71	
+UI-108	ported	internal/ui/vm		internal/ui/vm/props.go:87	keypad disabled with a reason when the call does not hold the speaker; auto-close not asserted
+UI-109	tested	internal/ui/calls	TestInCallControlsSendTheRightIntents	internal/ui/calls/calls.go:147	keypad tones dtmf 5, #, 9 to the call
+UI-110	tested	internal/ui/calls	TestTypedSymbolsWithTheKeypadOpen	internal/ui/calls/calls.go:123	the call window is merged into Calls (PDN-2): the same rule on the Calls surface; the exclusion while the transfer panel is open is not asserted
+UI-111	tested	internal/ui/calls	TestBlindTransferFlow,internal/ui/vm:TestKeypadAndTransferDisabledReasons	internal/ui/vm/props.go:94	Transfer disabled while a consultation exists
+UI-112	ported	internal/ui/vm		internal/ui/vm/props.go:44	accessible names carry the same information (AnswerCallFrom, HoldCallWith, TransferCallWith, ...)
+UI-113	ported	internal/ui/calls		internal/ui/calls/calls.go:380	present.MakeAudioNotice
+UI-114	ported	internal/ui/calls		internal/ui/calls/calls.go:387	present.NothingOnSpeakerHint
+UI-115	ported	internal/ui/vm		internal/kit/callrow.go:142	row with state pill, duration, transfer status and actions (overflow menu for the extra actions)
+UI-116	ported	internal/ui/vm		internal/ui/vm/props.go:151	Switch action; Enter on a held row switches (calls TestEnterOnARowNeverAnswers, not cited: not the button)
+UI-117	ported	internal/ui/vm		internal/ui/vm/props.go:151	
+UI-118	ported	internal/ui/vm		internal/ui/vm/props.go:184	
+UI-119	ported	internal/ui/vm		internal/kit/callrow.go:142	styles: Answer success, Decline/Hang up danger (kit button variants)
+UI-120	ported	internal/ui/calls		internal/ui/calls/calls.go:273	calls-empty state
+UI-121	ported	internal/ui/calls		internal/ui/calls/calls.go:393	MaxCallsNote
+UI-122	ported	internal/ui/calls		internal/ui/calls/card.go:177	transfer status lines (kit CallNotice)
+UI-123	ported	internal/ui/calls		internal/ui/calls/card.go:177	dismissible failed/unknown lines; kit TestCallCardTransferNoticeDismiss covers the component only
+UI-124	ported	internal/ui/calls		internal/ui/calls/card.go:177	
+UI-125	ported	internal/ui/calls		internal/ui/vm/props.go:94	
+UI-126	ported	internal/ui/calls		internal/ui/calls/card.go:177	
+UI-127	tested	internal/ui/calls	TestAttendedTransferCompleteAndReturn	internal/ui/calls/card.go:192	panel "Consultation with <name>" with Complete and Return
+UI-128	tested	internal/ui/calls	TestAttendedTransferCompleteAndReturn	internal/ui/calls/card.go:192	engine transferAttended after Complete
+UI-129	ported	internal/ui/calls		internal/ui/calls/card.go:192	Return hangs up the second call (asserted by TestAttendedTransferCompleteAndReturn, not cited); the resume (hold:orig:false) is not asserted
+UI-130	ported	internal/ui/calls		internal/ui/calls/card.go:157	consultation panel independent of the card selection; uitest TestRemoteHangsUpDuringTheConsultation covers a related case
+UI-131	ported	internal/app		internal/app/lanes.go:678	supervision is a core job, not owned by a window
+UI-132	ported	internal/app		internal/app/lanes.go:692	core supervision cleanup
+UI-133	gap	internal/ui/calls		internal/ui/calls/calls.go:189	accepted: no dedicated call window (PDN-2); the Calls destination lists every call with the banner call as the pinned incoming card
+UI-134	ported	internal/ui/calls		internal/ui/calls/card.go:71	copy address button on the card (not only in a dedicated window)
+UI-135	tested	internal/kit	TestCallCardCompactGridAt320InFrench	internal/kit/callcard.go:120	2x2 grid at 320, hang up on its own full-width row, buttons >= 36 high
+UI-136	proposed-gap	internal/ui/calls		internal/ui/calls/transfer.go:44	opening focuses the contact search (AutoFocus) instead of the destination field of Rust; the panel sits under the card instead of replacing the content area (opening itself is exercised by TestBlindTransferFlow)
+UI-137	tested	internal/ui/calls	TestAttendedTransferCompleteAndReturn	internal/ui/calls/transfer.go:76	blind/supervised segmented; confirm label CallToConsult in supervised mode
+UI-138	tested	internal/ui/calls	TestBlindTransferFlow	internal/ui/calls/transfer.go:116	contact search with grouped results; the load-failure line is not asserted
+UI-139	ported	internal/ui/calls		internal/ui/calls/transfer.go:138	core GroupTransferContacts and labels
+UI-140	ported	internal/ui/calls		internal/ui/calls/transfer.go:161	number chooser for a contact with several numbers
+UI-141	tested	internal/ui/calls	TestTransferDestinationPasteRuleAndEnter	internal/ui/calls/transfer.go:96	
+UI-142	tested	internal/ui/calls	TestTransferDestinationPasteRuleAndEnter	internal/ui/calls/transfer.go:105	
+UI-143	ported	internal/ui/calls		internal/ui/calls/transfer.go:56	label Transfer/CallToConsult, Cancel and the disabled-while-submitting rule: the Transfer and Cancel presses are exercised (TestBlindTransferFlow, TestTransferPanelCancelSendsNothing) but the disabled state while submitting is not asserted
+UI-144	tested	internal/ui/calls	TestBlindTransferFlow	internal/ui/calls/transfer.go:58	the reason under the button (the model's rule); the submitting and consultation reasons are not asserted
+UI-145	tested	internal/ui/calls	TestBlindTransferFlow	internal/ui/calls/transfer.go:179	blind submit on the call lane, closes when accepted; the refusal-keeps-open path is not asserted
+UI-146	proposed-gap	internal/ui/vm		internal/ui/vm/props.go:94	no refused blind submit with FinishConsultationFirst: the card's Transfer action is disabled while a consultation exists, and the panel's blind confirm is not guarded (calls/transfer.go:179 only guards supervised mode)
+UI-147	tested	internal/ui/calls	TestAttendedTransferCompleteAndReturn	internal/ui/calls/transfer.go:177	SupervisedBegin
+UI-148	tested	internal/ui/calls	TestTransferPanelCancelSendsNothing,TestTransferPanelClosesWithEscapeAndWhenLeaving	internal/ui/calls/transfer.go:53	focus restoration not asserted
+UI-149	tested	internal/ui/calls	TestTransferPanelClosesWithEscapeAndWhenLeaving	internal/ui/calls/calls.go:67	
+UI-150	proposed-gap	internal/ui/calls		internal/ui/calls/calls.go:99	Observe closes the transfer panel when its call ends (calls.go:99-101): no "The call is no longer active." reason and no Cancel left; Rust keeps the sheet with Transfer disabled. Probe: ending the call under an open panel removed the panel
+UI-151	tested	internal/ui/calls	TestBlindTransferFlow,TestTransferDestinationPasteRuleAndEnter	internal/ui/calls/transfer.go:179	saved contact and typed destination both send transfer:<call>:<dest>
+UI-152	tested	internal/ui/history	TestReloadOnRevisionChange,TestPagingAndShowOlder	internal/ui/history/history.go:279	
+UI-153	tested	internal/ui/history	TestPagingAndShowOlder,TestHomeEndAndTheNextPageOnEnd	internal/ui/history/history.go:281	button with "shown of total"; End reads the next page; the 120 px scroll trigger is not asserted
+UI-154	tested	internal/ui/history	TestRowsGroupsAndWords	internal/ui/history/view.go:206	
+UI-155	tested	internal/ui/history	TestDetailShowsWhoWhenAndAccount	internal/ui/history/view.go:467	Call back on the row, Call back/Copy number/Delete in the detail
+UI-156	tested	internal/ui/history	TestCallBackPlacesOneCallOnTheEntrysAccount,TestCallBackReasonWhenItCannot	internal/ui/history/history.go:454	
+UI-157	ported	internal/kit		internal/kit/historyrow.go:117	DoubleClicked activates the row; no test double-clicks
+UI-158	tested	internal/ui/history	TestEnterOnARowCallsBack,TestHomeEndAndTheNextPageOnEnd	internal/ui/history/view.go:206	
+UI-159	n/a	internal/kit		internal/kit/focus.go:12	GPUI per-row focus handles; replaced by the kit list's roving focus (one tab stop, arrows)
+UI-160	ported	internal/ui/history		internal/ui/history/history.go:532	copy writes the number to the clipboard (asserted by TestDetailShowsWhoWhenAndAccount, not cited); the "Number copied" notice is not asserted
+UI-161	tested	internal/ui/history	TestDeleteOneThenTheSelectionMoves	internal/ui/history/history.go:293	
+UI-162	tested	internal/ui/history	TestClearAllAsksFirst,TestClearHistoryIsDisabledWhenThereIsNothingToClear	internal/ui/history/view.go:136	
+UI-163	tested	internal/ui/history	TestNotRecordedWithoutDatabase,TestUnavailableStateShowsNoPath	internal/ui/history/view.go:109	
+UI-164	ported	internal/ui/history		internal/ui/history/view.go:111	
+UI-165	tested	internal/ui/history	TestEmptyState	internal/ui/history/view.go:91	
+UI-166	ported	internal/ui/history		internal/ui/history/view.go:91	list is its own scroll area (builds visible rows only, TestThousandRowsBuildTheVisibleOnes not cited)
+UI-167	ported	internal/ui/contacts		internal/ui/contacts/contacts.go:321	load failure with retry and disabled writes not asserted
+UI-168	tested	internal/ui/contacts	TestSearchFiltersAndSaysWhenNothingMatches,TestStaleSearchAnswersAreDropped,TestShowMoreAddsFiftyRowsAndSearchResetsThem	internal/ui/contacts/contacts.go:313	
+UI-169	tested	internal/ui/contacts	TestPresenceFollowsTheListAndTheEvents	internal/ui/contacts/view.go:193	row label "name, address, status"
+UI-170	tested	internal/ui/contacts	TestPresenceFollowsTheListAndTheEvents	internal/ui/contacts/contacts.go:344	
+UI-171	ported	internal/ui/contacts		internal/ui/contacts/contacts.go:423	Unknown without server information (asserted by TestPresenceFollowsTheListAndTheEvents, not cited); callability is not asserted
+UI-172	tested	internal/ui/contacts	TestCreateValidatesAndSaves	internal/ui/contacts/form.go:157	
+UI-173	tested	internal/ui/contacts	TestCreateValidatesAndSaves,TestUnsavedChangesAreGuarded	internal/ui/contacts/form.go:53	Escape asks when there are changes (accepted guard, parity-gaps/ui-spec)
+UI-174	proposed-gap	internal/ui/contacts		internal/ui/contacts/form.go:86	Save is disabled with a reason while name/address are missing (canSave), so a "failed save" of a required-field problem does not exist; engine/book errors (duplicate) still show after Save (TestDuplicateAddressIsTheBooksAnswer)
+UI-175	tested	internal/ui/contacts	TestCreateValidatesAndSaves	internal/ui/contacts/form.go:203	
+UI-176	tested	internal/ui/contacts	TestEditKeepsTheIDAndUpdates	internal/ui/contacts/form.go:157	
+UI-177	tested	internal/ui/contacts	TestDeleteAsksFirst	internal/ui/contacts/contacts.go:504	confirmation is a dialog (accepted)
+UI-178	tested	internal/ui/contacts	TestDetailShowsTheContact	internal/ui/contacts/contacts.go:709	clipboard asserted
+UI-179	divergence	internal/ui/contacts		internal/ui/contacts/contacts.go:467	same cause as UI-085: Rust calls DialView::call_destination on the selected account (fallback registered default); Go passes no account (window.go:437, lanes.go:251)
+UI-180	tested	internal/ui/contacts	TestContactCallKeepsTheDialDraft	internal/ui/contacts/contacts.go:467	tones: see UI-183
+UI-181	tested	internal/ui/contacts	TestCallFromARowPlacesOneCall	internal/ui/contacts/contacts.go:467	
+UI-182	tested	internal/ui/contacts	TestCallRefusedByTheEngineIsInlineAndCanBeRetried	internal/ui/contacts/contacts.go:467	
+UI-183	tested	internal/ui/contacts	TestTypedKeysAreSwallowed,.:TestTypedDigitsDuringALiveCall	internal/ui/contacts/contacts.go:271	
+UI-184	tested	internal/ui/contacts	TestImportPortableFile,TestMalformedImportChangesNothing,TestImportCancelledAndPickerFailure	internal/ui/contacts/contacts.go:550	
+UI-185	tested	internal/ui/contacts	TestExportWritesTheCSV,TestExportRefusesTheBooksOwnFile,TestExportRefusesTheProtectedPath	internal/ui/contacts/contacts.go:40	
+UI-186	tested	internal/ui/contacts	TestShowMoreAddsFiftyRowsAndSearchResetsThem	internal/ui/contacts/view.go:285	
+UI-187	tested	internal/ui/contacts	TestEmptyBookSaysSo,TestSearchFiltersAndSaysWhenNothingMatches	internal/ui/contacts/view.go:193	
+UI-188	ported	internal/ui/contacts		internal/app/lanes.go:580	the book is core-owned and the window state survives a close to the tray; no test reopens the window
+UI-189	ported	internal/core/contacts		internal/core/contacts/filestore.go:1	core crate (covered in the CORE section)
+UI-190	ported	internal/core/contacts		internal/core/contacts/filestore.go:1	core crate (covered in the CORE section)
+UI-191	gap	internal/ui/settings		internal/ui/settings/dest.go:312	accepted: Settings is an in-app destination, not a separate window (PDN-5)
+UI-192	tested	internal/ui/settings	TestTheRememberedPaneIsRestored	internal/ui/settings/dest.go:49	
+UI-193	tested	internal/ui/shell	TestNavigationShortcutsPerOS	internal/ui/shell/shortcuts.go:77	
+UI-194	tested	internal/ui/settings	TestEscapeOrder	internal/ui/settings/dest.go:259	
+UI-195	tested	internal/ui/settings	TestAppearanceAppliesLiveAndPersists,TestTheSavedAppearanceIsShownAfterARestart	internal/ui/settings/general.go:78	
+UI-196	tested	internal/ui/settings	TestGeneralRowsPerOSStatus,TestGeneralSwitchesSendIntents	internal/ui/settings/general.go:105	macOS wording is "menu bar" (accepted)
+UI-197	tested	internal/ui/settings	TestGeneralRowsPerOSStatus	internal/ui/settings/general.go:105	
+UI-198	tested	internal/ui/settings	TestGeneralRowsPerOSStatus,TestGeneralSwitchesSendIntents	internal/ui/settings/general.go:137	
+UI-199	tested	internal/ui/settings	TestGeneralRowsPerOSStatus,TestGeneralSwitchesSendIntents	internal/ui/settings/general.go:162	Go also offers the handler row on macOS (see UI-267)
+UI-200	tested	internal/ui/settings	TestGeneralRowsPerOSStatus	internal/ui/settings/general.go:180	
+UI-201	ported	internal/ui/settings		internal/ui/settings/general.go:180	opening General re-reads the statuses; the only assertion (TestGeneralSwitchesSendIntents) passes whenever the pane was shown
+UI-202	tested	internal/ui/settings	TestSettingsPaneShownEdges	internal/ui/settings/dest.go:324	the pane reports itself to the core, which arms the 3 s poll (internal/app/oswire.go:272)
+UI-203	ported	internal/ui/settings		internal/ui/settings/audio.go:145	
+UI-204	tested	internal/ui/settings	TestAudioPickersAndSelection,TestAudioMissingDeviceNotice	internal/ui/settings/audio.go:45	
+UI-205	tested	internal/ui/settings	TestAudioPickersAndSelection	internal/ui/settings/audio.go:45	
+UI-206	ported	internal/ui/settings		internal/ui/settings/audio.go:45	unavailable options disabled; not asserted
+UI-207	tested	internal/ui/settings	TestAudioPickersWorkWithTheKeyboard	internal/ui/settings/audio.go:45	wrap-around and skipping of unavailable options are not asserted
+UI-208	tested	.	TestWrapAdoptionShowsLabelsWholeAt320	internal/ui/settings/audio.go:45	long device names wrap whole
+UI-209	ported	internal/ui/settings		internal/ui/settings/audio.go:45	the list is reloaded on the core's report (TestAudioHotPlug, not cited); that an OPEN dropdown stays open is not asserted
+UI-210	ported	internal/ui/settings		internal/ui/settings/audio.go:171	
+UI-211	tested	internal/ui/settings	TestMicrophoneNoticeForEachReason	internal/ui/settings/audio.go:139	
+UI-212	tested	internal/ui/settings	TestListShowsTheAccountWithItsStateAndActions	internal/ui/settings/accounts.go:321	
+UI-213	tested	internal/ui/settings	TestEnableAndDisable	internal/ui/settings/accounts.go:407	
+UI-214	tested	internal/ui/settings	TestDeleteNeedsConfirmation	internal/ui/settings/accounts.go:471	confirmation is a dialog (accepted)
+UI-215	tested	internal/ui/settings	TestEditKeepsTheSavedPasswordWhenTheFieldIsEmpty,TestRequestsOpenThePaneOrTheForm	internal/ui/settings/accounts.go:140	
+UI-216	ported	internal/ui/settings		internal/ui/settings/accounts.go:294	NoDatabaseSessionOnly asserted by TestStorageNotices (not cited); the realtime captions are not
+UI-217	tested	internal/ui/settings	TestAddAccountEndToEnd	internal/ui/settings/form.go:239	
+UI-218	gap	internal/ui/settings		internal/ui/settings/form.go:112	accepted: Save is disabled with the reason shown, instead of problems revealed after a Save attempt
+UI-219	tested	internal/ui/settings	TestTLSUnavailableDisablesTLSWithTheExplanation,TestTLSAccountOnAnEngineWithoutTLSCannotBeSaved	internal/ui/settings/form.go:146	
+UI-220	tested	internal/ui/settings	TestSRTPInsecureOptInRule	internal/ui/settings/form.go:349	
+UI-221	gap	internal/ui/settings		internal/ui/settings/form.go:392	accepted: Save disabled with the reason shown (the save itself, failure inline and password handling are tested by TestAddAccountEndToEnd and TestSaveFailureStaysInTheForm)
+UI-222	tested	internal/ui/settings	TestThePasswordNeverLeaks,TestEditKeepsTheSavedPasswordWhenTheFieldIsEmpty	internal/ui/settings/form.go:88	core/prefs/engine-state checks are in the CORE section
+UI-223	tested	internal/ui/settings	TestEscapeOrder	internal/ui/settings/accounts.go:225	a form with changes asks first (accepted guard)
+UI-224	ported	internal/ui/settings		internal/ui/settings/form.go:168	
+UI-225	tested	internal/ui/settings	TestListShowsTheAccountWithItsStateAndActions,internal/ui/shell:TestStatusPanelRetry	internal/ui/shell/popover.go:123	failure notice with Try again in the status popover (the Edit link is not asserted)
+UI-226	tested	internal/ui/settings	TestTryAgainOnAFailedRegistration,internal/ui/shell:TestStatusPanelRetry	internal/ui/shell/popover.go:157	
+UI-227	n/a	internal/theme		internal/theme/theme.go:105	GPUI themes; replaced by tokens (internal/tokens) and internal/theme (parity-gaps section 5)
+UI-228	tested	internal/theme	TestApplyFollowsSystemAndOverride	internal/theme/manager.go:146	
+UI-229	ported	internal/theme		internal/theme/theme.go:105	colours come from tokens/palettes
+UI-230	tested	internal/kit	TestCallVariantsLookTable	internal/kit/button.go:340	success and danger slots in both themes
+UI-231	proposed-gap	internal/tokens		internal/tokens/doc.go:1	Go has no per-OS +1 px body text, dense/tight control rules; typography is the redesigned token set (visual design); not on the accepted list
+UI-232	ported	internal/i18n		internal/ui/strings_todo.go:1	core i18n plus a local table for the new surfaces (both languages, TestEveryKeyHasBothLanguages not cited); language chosen in internal/app/core.go:204
+UI-233	n/a	internal/ui		internal/ui/strings_todo.go:1	GPUI element ids; Go addresses controls by localised accessible name
+UI-234	ported	internal/ui/vm		internal/ui/vm/props.go:54	present.Sanitize with RemoteNameLimit and the field limits
+UI-235	tested	internal/ui/shell	TestNavigationShortcutsPerOS	internal/ui/shell/shortcuts.go:77	
+UI-236	gap	internal/ui/shell		internal/ui/shell/shortcuts.go:77	Mod+2 shows the Calls destination; the second call window it also opens in Rust does not exist (PDN-2)
+UI-237	tested	internal/ui/shell	TestNavigationShortcutsPerOS	internal/ui/shell/shortcuts.go:77	
+UI-238	tested	internal/ui/shell	TestNavigationShortcutsPerOS	internal/ui/shell/shortcuts.go:77	
+UI-239	tested	internal/ui/shell	TestNavigationShortcutsPerOS	internal/ui/shell/shortcuts.go:77	
+UI-240	ported	internal/ui/shell		internal/ui/shell/shortcuts.go:20	Mod+L switches to Dial (asserted) and focuses the field; the focus is not asserted
+UI-241	gap	internal/ui/shell		internal/ui/shell/shortcuts.go:21	accepted: Mod+Q asks while a call is live (PDN-1)
+UI-242	tested	internal/ui/shell	TestQuitConfirmation,internal/ui/calls:TestTransferPanelClosesWithEscapeAndWhenLeaving,internal/ui/contacts:TestDeleteAsksFirst,internal/ui/history:TestClearAllAsksFirst,internal/ui/settings:TestEscapeOrder	internal/ui/shell/window.go:310	each layer's Escape is asserted in its own test; the precedence between layers is not
+UI-243	tested	internal/ui/dial	TestTypeAndEnterPlaceOneCall	internal/ui/dial/dial.go:611	
+UI-244	tested	internal/ui/calls	TestTransferDestinationPasteRuleAndEnter	internal/ui/calls/transfer.go:105	
+UI-245	tested	internal/ui/dial	TestPadSendsTonesOrDials,internal/ui/calls:TestTypedSymbolsWithTheKeypadOpen	internal/ui/shell/shortcuts.go:225	
+UI-246	ported	internal/ui/shell		internal/ui/shell/shortcuts.go:209	modifier rule in the text observer; not asserted
+UI-247	tested	internal/ui/history	TestEnterOnARowCallsBack,TestHomeEndAndTheNextPageOnEnd	internal/ui/history/history.go:454	double-click not asserted
+UI-248	proposed-gap	internal/kit		internal/kit/focus.go:12	focus order follows the redesigned screens (ui-spec 7.2), not the Rust order (dial field, backspace, keys, Call, tabs, Settings)
+UI-249	ported	internal/kit		internal/kit/tabs.go:52	tabs and segmented choices use roving arrows; Enter/Space activation not asserted
+UI-250	tested	internal/ui/settings	TestAudioPickersWorkWithTheKeyboard	internal/ui/settings/audio.go:45	
+UI-251	tested	internal/ui/shell	TestEveryStateIsFullyNamed,internal/ui/uitest:TestScreenshotMatrix	internal/kit/kittest/kittest.go:178	every named control in every state, both languages; roles per kit
+UI-252	tested	internal/kit	TestIncomingButtonsAreAlertWithNamedButtons	internal/kit/incomingcard.go:107	
+UI-253	tested	internal/theme	TestBuildSetsTheToolkitFocusToTheFocusToken	internal/theme/theme.go:105	kit TestFocusGallerySnapshots draws the Focus token (not cited)
+UI-254	tested	internal/kit	TestBottomBarGeometryAndLabels,internal/ui/uitest:TestNarrowWindowsDoNotOverflowOrOverlap	internal/kit/navbar.go:155	Settings is a title bar button in Go
+UI-255	tested	internal/kit	TestCallCardCompactGridAt320InFrench,internal/ui/uitest:TestNarrowWindowsDoNotOverflowOrOverlap	internal/kit/callcard.go:120	
+UI-256	ported	internal/ui/shell		internal/ui/shell/popover.go:162	the notice lives in the status popover/dialog; the popover at 360 is audited by TestStatusPopoverSnapshots (not cited) and uitest TestNarrowWindowsDoNotOverflowOrOverlap draws states at 320
+UI-257	todo	internal/app		internal/app/autopilot.go:20	widget probes (painted bounds of add-account, field-*, srtp-*, ...) are not built: autopilot.go says the UI probes "belong to the screens lot"
+UI-258	divergence	internal/app		internal/app/autopilot.go:20	the Go autopilot runs against the core API with no window; the Rust one clicks and types through the real UI ("UI probes belong to the screens lot", autopilot.go:20-27). No headless UI autopilot exists
+UI-259	ported	internal/app		internal/app/autopilot.go:43	RTP both ways, call ended, account deleted; cleanup deletes only the account it created
+UI-260	todo	internal/app		internal/app/autopilot.go:20	no click/type mechanism into the real widgets exists (see UI-258)
+UI-261	ported	internal/app		internal/app/autopilot.go:80	step logs with the password <redacted>
+UI-262	ported	internal/app		internal/app/autopilot.go:13	DefaultAutopilotTiming (frame pause not needed)
+UI-263	ported	internal/app		internal/app/boot.go:130	watchdog exit 3 (also min 15 s for autopilot, options.go)
+UI-264	ported	internal/app		internal/app/autopilot.go:30	the password reaches the engine and the credential store only
+UI-265	ported	internal/app		internal/app/deps.go:200	trace sink to stderr
+UI-266	proposed-gap	internal/ui/uitest		internal/ui/uitest/matrix_test.go:99	examples/call_preview.rs (two fake calls, --dark/--width/--height) has no Go counterpart; replaced by the screenshot matrix (ui-spec 12) and the run is forbidden to agents; needs an owner decision
+UI-267	proposed-gap	internal/app		internal/app/system.go:97	macOS gets notifications, ringtone and the call-link handler in Go (PDN-7 extension); Rust offered autostart, handler and ringtone only on Windows/Linux and no notifier on macOS
+UI-268	ported	internal/app		internal/app/oswire.go:27	network/wake coordinator after 1.1 s; Windows DNS note once (oswire.go:394)
+UI-269	n/a	internal/app		internal/app/ui.go:149	GPUI never quits on its own when the last window closes; MyGo OnWindowAllClosed is a no-op and the core decides (main.go:143)
+UI-270	ported	internal/app		internal/app/oswire.go:150	main/call foreground flags ORed
+UI-271	tested	internal/ui/dial	TestPrefillFromLinkNeverDials	internal/ui/dial/dial.go:182	hostile text never reaches the field; link parsing is in internal/platform/links; the window coming forward is the shell's
+UI-272	todo	internal/ui/shell		internal/ui/shell/window.go:232	call window merged into Calls (PDN-2, accepted); the incoming popup window that takes over its ringing role (PDN-3) is not built, so a ringing call is only the in-window card, tray and notification
+UI-273	todo	internal/ui/calls		internal/ui/calls/calls.go:123	keypad, typed tones, mute, hold exist on the Calls surface; the inline audio pickers (microphone/speaker toggle) of the call window do not (Settings > Audio only)
+UI-274	ported	internal/ui/calls		internal/ui/calls/calls.go:352	the Calls destination has its own "Dial a new call" button; the call window it belonged to is merged (PDN-2)
+UI-275	ported	internal/ui/contacts		internal/app/lanes.go:580	contacts are core-owned
+UI-276	tested	internal/ui/history	TestDeleteOneThenTheSelectionMoves	internal/ui/history/history.go:293	
+UI-277	n/a	internal/app		internal/app/oswire.go:222	call window title used by the OS raise helper; the Go attention helper works on MyGo window handles (ui-spec 2.4)

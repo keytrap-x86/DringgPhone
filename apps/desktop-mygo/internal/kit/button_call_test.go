@@ -13,6 +13,7 @@ import (
 // The solid call variants (docs/ui-spec.md 4.1, 4.2): look table, sizes and
 // pixels at rest, hover, focus and disabled in both themes.
 
+// Parity rows: UI-230.
 func TestCallVariantsLookTable(t *testing.T) {
 	check := func(name string, got, want ui.Color) {
 		t.Helper()
@@ -105,6 +106,7 @@ func TestCallVariantPixels(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-071.
 func TestCallSizeIs56High(t *testing.T) {
 	h, _ := newHarness(t, ButtonProps{Label: "Appeler", Size: SizeCall, Variant: VariantSuccess, Icon: IconPhone}, kittest.Options{W: 320, H: 120})
 	if h.bounds.H != 56 || tokens.ControlHeightLg != 56 {

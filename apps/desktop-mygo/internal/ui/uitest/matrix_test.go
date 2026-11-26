@@ -96,6 +96,7 @@ func full() []shot {
 // TestScreenshotMatrix draws the states and writes the PNGs when DRINGGPHONE_SNAPSHOTS is set (screen-<state>-<theme>-<lang>-
 // <width>.png). With DRINGGPHONE_SNAPSHOTS_FULL=1 every combination is drawn, otherwise the mandatory subset. Every image is
 // also audited for unnamed controls.
+// Parity rows: UI-251.
 func TestScreenshotMatrix(t *testing.T) {
 	all := os.Getenv("DRINGGPHONE_SNAPSHOTS_FULL") != ""
 	for _, st := range allStates() {
@@ -124,7 +125,7 @@ func overlap(a, b ui.Rect) float32 {
 }
 
 // TestNarrowWindowsDoNotOverflowOrOverlap draws every state at the minimum width and at 360 in both languages: no named control
-// leaves the window to the right and no two buttons cover each other (UI-254..256: the French labels fit at 320).
+// leaves the window to the right and no two buttons cover each other (UI-254, UI-255: the French labels fit at 320).
 func TestNarrowWindowsDoNotOverflowOrOverlap(t *testing.T) {
 	for _, st := range allStates() {
 		for _, lang := range []string{"fr", "en"} {

@@ -49,6 +49,7 @@ func TestDeclineComesBeforeAnswerInRows(t *testing.T) {
 
 // The compact surface's pinned Hang up keeps the guard of the kit's call controls: a key within 600 ms of the focus is ignored, a
 // key after it hangs up once; a pointer press is never guarded.
+// Parity rows: UI-105.
 func TestPinnedHangUpIsGuarded(t *testing.T) {
 	h := uitest.New(t, uitest.Options{W: 320, H: 480})
 	st := uitest.States[5] // one-active

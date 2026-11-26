@@ -89,6 +89,7 @@ func TestDeletePressedTwiceBeforeTheLaneAnswersDeletesOnce(t *testing.T) {
 
 // After a delete the list chooses the call now at the index and keeps the keyboard; the detail pane follows in the same frame:
 // never the deleted call, never the "select a call" placeholder while calls are listed.
+// Parity rows: UI-161, UI-276.
 func TestDeleteOneThenTheSelectionMoves(t *testing.T) {
 	const bobRow = "Missed, Bob Durand, account alice@sip.example.org, Today at 09:00"
 	const aliceRow = "Outgoing, Alice Martin, account alice@sip.example.org, Today at 08:00, duration 02:14, encrypted"
@@ -474,6 +475,7 @@ func TestClearDialogKeepsItsButtonsApartFromTheText(t *testing.T) {
 }
 
 // The unavailable state keeps the message and shows no file path.
+// Parity rows: UI-163.
 func TestUnavailableStateShowsNoPath(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		e := unavailable(t, lang, 1040)

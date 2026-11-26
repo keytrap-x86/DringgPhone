@@ -386,6 +386,7 @@ func TestDialKeyPixelsBothThemes(t *testing.T) {
 }
 
 // A click flashes the key for 180 ms; reduced motion keeps the hold and drops the fade.
+// Parity rows: UI-070.
 func TestDialKeyFlashHoldsFor180msAndHonoursReducedMotion(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		pal := &tokens.Light
@@ -448,6 +449,7 @@ func testDialKeyFlash(t *testing.T, dark, reduce bool, pal *tokens.Palette) {
 	}
 }
 
+// Parity rows: UI-070.
 func TestKeypadTypedDigitFlashRestartsAndSurvivesReducedMotion(t *testing.T) {
 	h, tt := newKeypad(t, KeypadProps{}, kittest.Options{ReduceMotion: true})
 	five, _ := tt.Access("5, J K L")

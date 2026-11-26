@@ -243,6 +243,7 @@ func TestDialFieldEscapeClosesThenClears(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-066.
 func TestDialFieldSanitisesEveryChange(t *testing.T) {
 	var calls []string
 	keepDigits := func(old, new string) string {
@@ -422,6 +423,7 @@ func TestDialFieldPopupFloatsInlineMovesTheFlow(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-068.
 func TestDialFieldBackspaceAndDisabled(t *testing.T) {
 	h, tt := newDialHarness(t, DialFieldProps{}, kittest.Options{})
 	if _, ok := tt.Access("Effacer le dernier caractère"); ok {

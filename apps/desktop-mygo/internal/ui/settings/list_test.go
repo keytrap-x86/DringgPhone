@@ -16,6 +16,7 @@ import (
 	"dringgphone/desktop/internal/ui/shell"
 )
 
+// Parity rows: UI-212, UI-225.
 func TestListShowsTheAccountWithItsStateAndActions(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {
@@ -45,6 +46,7 @@ func TestListShowsTheAccountWithItsStateAndActions(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-213.
 func TestEnableAndDisable(t *testing.T) {
 	h := newHarness(t, opts("en", 1040))
 	l := loc(h)
@@ -79,6 +81,7 @@ func TestEnableAndDisable(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-226.
 func TestTryAgainOnAFailedRegistration(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {
@@ -107,6 +110,7 @@ func TestTryAgainOnAFailedRegistration(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-214.
 func TestDeleteNeedsConfirmation(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {
@@ -173,6 +177,7 @@ func TestStorageNotices(t *testing.T) {
 }
 
 // Requests that arrive through TakeSettingsRequest open the right pane or form, also while Settings is already open.
+// Parity rows: UI-215.
 func TestRequestsOpenThePaneOrTheForm(t *testing.T) {
 	h := newHarness(t, opts("en", 1040))
 	l := loc(h)
@@ -234,6 +239,7 @@ func TestAFormWithChangesIsKeptButNotItsPassword(t *testing.T) {
 }
 
 // The pane the user left Settings on is the one it opens on (the core remembers it).
+// Parity rows: UI-192.
 func TestTheRememberedPaneIsRestored(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {

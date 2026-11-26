@@ -91,6 +91,7 @@ func count(calls []string, prefix string) (n int) {
 	return n
 }
 
+// Parity rows: UI-154.
 func TestRowsGroupsAndWords(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, people())
 	for _, want := range []string{"History", "Today", "Yesterday", "2025-03-05", "Bob Durand", "Alice Martin", "Carl Dupont", "Missed", "Not answered", "Dave Noel"} {
@@ -168,6 +169,7 @@ func many(n int) []domain.HistoryEntry {
 	return out
 }
 
+// Parity rows: UI-152, UI-153.
 func TestPagingAndShowOlder(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, many(120))
 	h := e.h
@@ -244,6 +246,7 @@ func TestThousandRowsBuildTheVisibleOnes(t *testing.T) {
 	kittest.AssertAllNamed(t, h.TT)
 }
 
+// Parity rows: UI-156.
 func TestCallBackPlacesOneCallOnTheEntrysAccount(t *testing.T) {
 	h := uitest.New(t, uitest.Options{Lang: "en", W: 1040, H: 800})
 	uitest.Office(h)
@@ -278,6 +281,7 @@ func TestCallBackPlacesOneCallOnTheEntrysAccount(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-158, UI-247.
 func TestEnterOnARowCallsBack(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, people())
 	h := e.h
@@ -299,6 +303,7 @@ func TestEnterOnARowCallsBack(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-156.
 func TestCallBackReasonWhenItCannot(t *testing.T) {
 	h := uitest.New(t, uitest.Options{Lang: "en", W: 1040, H: 800})
 	h.Fake.AddAccount("Office", "alice", "sip.example.org") // saved, never registered
@@ -327,6 +332,7 @@ func TestCallBackReasonWhenItCannot(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-162, UI-242.
 func TestClearAllAsksFirst(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, people())
 	h := e.h
@@ -358,6 +364,7 @@ func TestClearAllAsksFirst(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-152.
 func TestReloadOnRevisionChange(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, people())
 	h := e.h
@@ -374,6 +381,7 @@ func TestReloadOnRevisionChange(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-163.
 func TestNotRecordedWithoutDatabase(t *testing.T) {
 	h := uitest.New(t, uitest.Options{Lang: "en", W: 1040, H: 800})
 	h.Fake.Rig = wiring.NewUnstartedRigIn(h.Fake.Localizer()) // a database that is not configured, known from the start
@@ -394,6 +402,7 @@ func TestNotRecordedWithoutDatabase(t *testing.T) {
 	kittest.AssertAllNamed(t, h.TT)
 }
 
+// Parity rows: UI-165.
 func TestEmptyState(t *testing.T) {
 	e := open(t, "fr", 1040, 800, false, nil)
 	if !e.h.Has("Aucun appel pour le moment") {
@@ -502,6 +511,7 @@ func TestCompactCallBackButtonDoesNotOpenTheDetail(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-155.
 func TestDetailShowsWhoWhenAndAccount(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, people())
 	h := e.h
@@ -543,6 +553,7 @@ func TestWindowAndMacShortcutsAreListed(t *testing.T) {
 
 // Home and End move the choice to the first and the last row; Enter on them calls them back. End on the last loaded row reads
 // the next page.
+// Parity rows: UI-153, UI-158, UI-247.
 func TestHomeEndAndTheNextPageOnEnd(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, people())
 	h := e.h

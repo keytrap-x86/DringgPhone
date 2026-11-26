@@ -15,6 +15,7 @@ import (
 )
 
 // An edit leaves the saved password alone when its field stays empty: the form says so, and nothing is sent.
+// Parity rows: UI-215, UI-222.
 func TestEditKeepsTheSavedPasswordWhenTheFieldIsEmpty(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {
@@ -76,6 +77,7 @@ func TestEditKeepsTheSavedPasswordWhenTheFieldIsEmpty(t *testing.T) {
 }
 
 // TLS that the engine cannot do cannot be chosen, and the form says why; nothing is switched off as a workaround.
+// Parity rows: UI-219.
 func TestTLSUnavailableDisablesTLSWithTheExplanation(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {
@@ -116,6 +118,7 @@ func TestTLSUnavailableDisablesTLSWithTheExplanation(t *testing.T) {
 }
 
 // SRTP without TLS needs the explicit opt-in; with TLS there is none; Save follows the rule.
+// Parity rows: UI-220.
 func TestSRTPInsecureOptInRule(t *testing.T) {
 	h := newHarness(t, opts("en", 480))
 	l := loc(h)
@@ -179,6 +182,7 @@ func TestFormCompletedAndSavedWithTheKeyboardOnly(t *testing.T) {
 
 // Escape closes the topmost layer: the delete confirmation, the discard question, then the form; a form with nothing typed closes
 // at once, one with changes asks first.
+// Parity rows: UI-194, UI-223, UI-242.
 func TestEscapeOrder(t *testing.T) {
 	h := newHarness(t, opts("en", 1040))
 	l := loc(h)

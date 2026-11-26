@@ -40,6 +40,7 @@ func bobCard(loc i18n.Localizer) string {
 }
 
 // Every quit path asks while a call is live; Cancel is the default button, Escape cancels, and the confirmation ends the app.
+// Parity rows: UI-027, UI-242.
 func TestQuitConfirmation(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {
@@ -88,6 +89,7 @@ func TestQuitConfirmation(t *testing.T) {
 }
 
 // Mod+1..4, Mod+, and Mod+L, with Cmd on macOS and Ctrl elsewhere (and not the other one).
+// Parity rows: UI-193, UI-235, UI-237, UI-238, UI-239.
 func TestNavigationShortcutsPerOS(t *testing.T) {
 	for _, tc := range []struct {
 		os    kit.OS
@@ -315,6 +317,7 @@ func TestHooksBeforeAWindowExists(t *testing.T) {
 }
 
 // The status chip says where the calls ring, the panel offers the choice and the choice goes to the core.
+// Parity rows: UI-081, UI-082.
 func TestStatusChipAndRealtimeChoice(t *testing.T) {
 	h, a := newH(t, uitest.Options{W: 1040, H: 800})
 	loc := tr(h)
@@ -347,6 +350,7 @@ func TestStatusChipAndRealtimeChoice(t *testing.T) {
 }
 
 // Every state names every control, in both languages and both themes.
+// Parity rows: UI-251.
 func TestEveryStateIsFullyNamed(t *testing.T) {
 	for _, s := range uitest.States {
 		for _, lang := range []string{"en", "fr"} {
@@ -428,6 +432,7 @@ func TestShortcutSheet(t *testing.T) {
 }
 
 // The status panel opens from the chip and with its shortcut, lists the accounts and retries a failed registration.
+// Parity rows: UI-225, UI-226.
 func TestStatusPanelRetry(t *testing.T) {
 	h := uitest.New(t, uitest.Options{W: 1040, H: 800})
 	a, _ := h.Fake.AddAccount("Office", "alice", "sip.example.org")
@@ -520,6 +525,7 @@ func TestIncomingSurfaceVersusBanner(t *testing.T) {
 
 // Focus on a control that takes no text moves to the card when a call arrives, so a key held or typed then does nothing; a text
 // field being typed in keeps the focus; the guarded press after the card has it asks nothing.
+// Parity rows: UI-086.
 func TestIncomingFocusRule(t *testing.T) {
 	// 1. focus on a button of the active call: the card takes it, Space asks nothing more
 	h, a := newH(t, uitest.Options{W: 480, H: 800})

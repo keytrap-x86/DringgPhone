@@ -12,7 +12,6 @@ import (
 func ident(id string) platform.AppIdentity { return platform.NewAppIdentity(domain.Some(id)) }
 
 // Rust: registry_model.rs::quoting_table
-// Parity rows: PLAT-066.
 func TestQuotingTable(t *testing.T) {
 	rows := [][2]string{
 		{`C:\Program Files\Dringg\dringg-desktop.exe`, `"C:\Program Files\Dringg\dringg-desktop.exe"`},
@@ -32,7 +31,6 @@ func TestQuotingTable(t *testing.T) {
 }
 
 // Rust: registry_model.rs::autostart_value_exact
-// Parity rows: PLAT-075.
 func TestAutostartValueExact(t *testing.T) {
 	exe := `C:\Program Files\Dringg Phone\dringg-desktop.exe`
 	want := Value{`Software\Microsoft\Windows\CurrentVersion\Run`, "Dringg Phone", `"C:\Program Files\Dringg Phone\dringg-desktop.exe" "--start-in-tray"`}
@@ -54,7 +52,6 @@ func TestAutostartValueExact(t *testing.T) {
 }
 
 // Rust: registry_model.rs::url_handler_values_exact
-// Parity rows: PLAT-067.
 func TestURLHandlerValuesExact(t *testing.T) {
 	exe := `C:\Program Files\Dringg Phone\dringg-desktop.exe`
 	vals := URLHandlerValues(platform.ProductionIdentity(), exe)
@@ -155,7 +152,6 @@ func TestMemoryKeyExists(t *testing.T) {
 }
 
 // new (no Rust test): no registry name of the MyGo development identity equals a production name.
-// Parity rows: PLAT-067.
 func TestDevNamesNeverEqualProductionNames(t *testing.T) {
 	exe := `C:\x.exe`
 	mygo := ident(platform.MyGoDevAppID)

@@ -203,7 +203,6 @@ func TestSourceBaselineAfterAFailedFirstProbe(t *testing.T) {
 
 // Concurrent Start leaked goroutines: afterwards exactly one worker runs, and Stop ends all of them; subscriptions
 // stay balanced.
-// Parity rows: PLAT-172.
 func TestConcurrentStartLeaksNothing(t *testing.T) {
 	var probes, subs, offs atomic.Int32
 	src := NewSource(Options{

@@ -168,6 +168,7 @@ func TestNoWindowOpensAfterTheShutdownBegan(t *testing.T) {
 }
 
 // --start-in-tray: with the tray kept the window stays closed; a show asked meanwhile (the tray's Show) opens it after the gate.
+// Parity rows: UI-004.
 func TestStartInTrayKeepsTheWindowClosedUntilAShow(t *testing.T) {
 	f := &fakeStart{keeps: true}
 	g := newGate(f)

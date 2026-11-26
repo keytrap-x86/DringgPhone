@@ -25,7 +25,6 @@ func bad(t *testing.T, raw string) LinkError {
 }
 
 // Rust: links.rs::accepted_links_table
-// Parity rows: PLAT-032, PLAT-037, PLAT-038, PLAT-039, PLAT-042, PLAT-043.
 func TestAcceptedLinksTable(t *testing.T) {
 	rows := [][2]string{
 		{"sip:alice@example.com", "sip:alice@example.com"},
@@ -61,7 +60,6 @@ func TestAcceptedLinksTable(t *testing.T) {
 }
 
 // Rust: links.rs::hostile_links_table
-// Parity rows: PLAT-032, PLAT-034, PLAT-035, PLAT-036, PLAT-037, PLAT-038, PLAT-040, PLAT-041, PLAT-043, PLAT-044.
 func TestHostileLinksTable(t *testing.T) {
 	long := "sip:" + strings.Repeat("a", 600) + "@example.com"
 	longResult := "sip:" + strings.Repeat("a", 300) + "@example.com"
@@ -189,7 +187,6 @@ func TestResultsNeverContainControlsOrSpaces(t *testing.T) {
 }
 
 // new (no Rust test): ASCII-only scheme case folding (Go strings.ToLower would accept these).
-// Parity rows: PLAT-032.
 func TestSchemeCaseFoldingIsASCIIOnly(t *testing.T) {
 	for _, raw := range []string{"sİp:a@b", "ſip:a@b", "sipK:a@b", "telİ:1"} {
 		if got := bad(t, raw); got != ErrNotACallLink {
@@ -202,7 +199,6 @@ func TestSchemeCaseFoldingIsASCIIOnly(t *testing.T) {
 }
 
 // new (no Rust test): IPv6 literals; zones are rejected like Rust Ipv6Addr, IPv4 in brackets is not IPv6.
-// Parity rows: PLAT-040.
 func TestIPv6LiteralRules(t *testing.T) {
 	for _, raw := range []string{"sip:a@[fe80::1%25eth0]", "sip:a@[1.2.3.4]", "sip:a@[::1", "sip:a@::1", "sip:a@[]"} {
 		if got := bad(t, raw); got != malformed(ReasonHost) {
@@ -215,7 +211,6 @@ func TestIPv6LiteralRules(t *testing.T) {
 }
 
 // new (no Rust test): `%+A` (Rust from_str_radix accepts a sign) is still rejected, with the bad-percent text.
-// Parity rows: PLAT-044.
 func TestSignedHexEscapeIsRejected(t *testing.T) {
 	for _, raw := range []string{"sip:%+Aa@b", "tel:%+4", "sip:a@b%-1"} {
 		if got := bad(t, raw); got.Kind != KindMalformed {
@@ -228,7 +223,6 @@ func TestSignedHexEscapeIsRejected(t *testing.T) {
 }
 
 // new (no Rust test): boundaries of the length limits and of the port range.
-// Parity rows: PLAT-034, PLAT-040, PLAT-041.
 func TestLimitsBoundaries(t *testing.T) {
 	raw := "tel:" + strings.Repeat("1", MaxLinkLen-4)
 	if got := bad(t, raw); got != ErrTooLong { // 508 digits: result > 256
@@ -251,7 +245,6 @@ func TestLimitsBoundaries(t *testing.T) {
 }
 
 // new (no Rust test): invalid UTF-8 arguments (possible in Go, impossible in Rust &str) are rejected, never panic.
-// Parity rows: PLAT-036.
 func TestInvalidUTF8Argument(t *testing.T) {
 	if got := bad(t, "sip:a\xff@b"); got != malformed(ReasonNonASCII) {
 		t.Errorf("%+v", got)

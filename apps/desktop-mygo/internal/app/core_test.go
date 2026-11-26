@@ -273,7 +273,6 @@ func TestStartupFailuresLeaveNothingBehind(t *testing.T) {
 }
 
 // Link prefill never dials.
-// Parity rows: PLAT-031, PLAT-046.
 func TestLinksOnlyPrefillTheDialField(t *testing.T) {
 	h := newHarness(t)
 	c := h.up("sip:100@example.com")

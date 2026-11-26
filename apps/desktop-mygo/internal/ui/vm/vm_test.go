@@ -122,6 +122,7 @@ func TestCardActionsOrderAndLabels(t *testing.T) {
 }
 
 // A keypad of a call that does not hold the speaker is disabled with the reason, a transfer while a consultation exists too.
+// Parity rows: UI-111.
 func TestKeypadAndTransferDisabledReasons(t *testing.T) {
 	f, a := fake(t, "en")
 	f.Connect(20, a, uitest.Alice, domain.DirectionOutgoing)
@@ -223,6 +224,7 @@ func TestIncomingPropsKey(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-096.
 func TestDurationOnlyWhenConnected(t *testing.T) {
 	f, a := fake(t, "en")
 	f.Outgoing(20, a, uitest.Alice, domain.CallRinging)

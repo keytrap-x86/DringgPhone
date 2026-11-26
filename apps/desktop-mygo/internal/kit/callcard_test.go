@@ -43,6 +43,7 @@ func newCardHarness(t testing.TB, p CallCardProps, o kittest.Options) (*cardHarn
 	return h, tt
 }
 
+// Parity rows: UI-135, UI-255.
 func TestCallCardCompactGridAt320InFrench(t *testing.T) {
 	h, tt := newCardHarness(t, frCard(), kittest.Options{W: 320, H: 700})
 	names := []string{"Couper le micro", "Mettre en attente", "Clavier pour Alice Martin", "Transférer…"}
@@ -54,7 +55,7 @@ func TestCallCardCompactGridAt320InFrench(t *testing.T) {
 		}
 		rs[i] = a.Bounds
 		if a.Bounds.H < 36 {
-			t.Errorf("%q is %v high, want >= 36 (UI-254)", n, a.Bounds.H)
+			t.Errorf("%q is %v high, want >= 36 (UI-255)", n, a.Bounds.H)
 		}
 	}
 	hang, ok := tt.Access("Raccrocher l'appel avec Alice Martin")

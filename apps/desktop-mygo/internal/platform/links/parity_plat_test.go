@@ -6,7 +6,6 @@ import (
 )
 
 // Parity tests for the PLAT rows: host, port and user edge cases of sip: and sips: links.
-// Parity rows: PLAT-037, PLAT-040, PLAT-041.
 func TestSipHostAndUserEdgeCases(t *testing.T) {
 	// the host part is what follows the LAST '@'; an '@' left in the user part is not a user character
 	if got := bad(t, "sip:a@b@example.com"); got != malformed(ReasonUser) {

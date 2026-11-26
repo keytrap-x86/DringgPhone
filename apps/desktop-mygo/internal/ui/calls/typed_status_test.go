@@ -25,6 +25,7 @@ func tonesAsked(h *uitest.Harness) (out []string) {
 
 // With the in-call keypad open, "*" and "#" typed on the keyboard (a text event, no Key) go as tones like a digit; "+" is no tone and
 // does nothing; and neither reaches the dial field.
+// Parity rows: UI-110, UI-245.
 func TestTypedSymbolsWithTheKeypadOpen(t *testing.T) {
 	h, a := newH(t, "en", 1040)
 	h.Fake.Connect(20, a, uitest.Alice, domain.DirectionOutgoing)

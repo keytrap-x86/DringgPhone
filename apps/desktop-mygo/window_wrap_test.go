@@ -48,6 +48,7 @@ func (w *win) whole(label string, style tokens.TextStyle) string {
 // The screens that opted into Wrap (the General appearance and the account form's SRTP segmented controls, the pad mode of Dial, the
 // handler and microphone buttons, the audio pickers with a long device name) show their labels whole at the narrowest window, in both
 // languages.
+// Parity rows: UI-208.
 func TestWrapAdoptionShowsLabelsWholeAt320(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {

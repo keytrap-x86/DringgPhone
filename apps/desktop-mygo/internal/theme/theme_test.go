@@ -90,6 +90,7 @@ func TestManagerPersistsAndFallsBack(t *testing.T) {
 	}
 }
 
+// Parity rows: UI-228.
 func TestApplyFollowsSystemAndOverride(t *testing.T) {
 	m := NewManager(&prefs.Memory{}, testKey, nil)
 	var env Env
@@ -271,6 +272,7 @@ func TestManagerKeyIsAParameter(t *testing.T) {
 
 // The toolkit's default focus ring (what a control that keeps MyGo's own ring draws) is the Focus token in every palette, never
 // the plain accent, which is white in dark.
+// Parity rows: UI-253.
 func TestBuildSetsTheToolkitFocusToTheFocusToken(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, hc := range []bool{false, true} {

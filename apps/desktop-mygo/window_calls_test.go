@@ -265,7 +265,7 @@ func (w *win) tones() (out []string) {
 }
 
 // Typed digits on each destination during a live call (the call holds the speaker, keys in Tones mode):
-//   - Contacts never sends a tone (UI-080, UI-183), neither with the list focused nor from a field;
+//   - Contacts never sends a tone (UI-183), neither with the list focused nor from a field;
 //   - History sends the tone when no field has the keyboard (spec 7.1 row 11: "elsewhere"), never from its search field and not
 //     while its "Clear history" question is open;
 //   - Settings sends none (its Typed swallows every key by design: a digit must not leave for a call while a confirmation is open;

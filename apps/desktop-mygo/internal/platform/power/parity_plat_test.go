@@ -6,7 +6,6 @@ import (
 )
 
 // Parity tests for the PLAT rows: the wake decision is strictly "more than the threshold" and never fires backwards.
-// Parity rows: PLAT-198.
 func TestWallJumpIsStrictlyMoreThanTheThreshold(t *testing.T) {
 	s := time.Second
 	if IsWakeJump(20*s, 5*s, 15*s) {

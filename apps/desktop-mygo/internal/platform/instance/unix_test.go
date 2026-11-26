@@ -71,7 +71,6 @@ func recv(t *testing.T, c *collector) Forwarded {
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
 // Rust: instance/unix.rs::primary_then_forward_then_cleanup
-// Parity rows: PLAT-008, PLAT-010, PLAT-018.
 func TestPrimaryThenForwardThenCleanup(t *testing.T) {
 	path := inTemp(t)
 	r, err := NewManager(ep(path)).Acquire(Forwarded{})
@@ -110,7 +109,6 @@ func TestPrimaryThenForwardThenCleanup(t *testing.T) {
 }
 
 // Rust: instance/unix.rs::drop_does_not_hang_when_the_socket_file_was_removed
-// Parity rows: PLAT-018.
 func TestCloseDoesNotHangWhenTheSocketFileWasRemoved(t *testing.T) {
 	path := inTemp(t)
 	srv, _ := acquirePrimary(t, path)
@@ -125,7 +123,6 @@ func TestCloseDoesNotHangWhenTheSocketFileWasRemoved(t *testing.T) {
 }
 
 // Rust: instance/unix.rs::stale_socket_is_taken_over
-// Parity rows: PLAT-011.
 func TestStaleSocketIsTakenOver(t *testing.T) {
 	path := inTemp(t)
 	// a socket file whose listener is gone (as after a crash): bind, then close without unlinking
@@ -147,7 +144,6 @@ func TestStaleSocketIsTakenOver(t *testing.T) {
 
 // new (F1): a primary that is KILLED leaves its socket file and its lock FILE behind, but the kernel released the lock: the
 // next launch becomes the primary at once (not after a timeout), takes over the socket, and the one after forwards to it.
-// Parity rows: PLAT-011.
 func TestStaleSocketAndLockFileLeftByAKilledProcess(t *testing.T) {
 	path := inTemp(t)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestChildHoldPrimary$", "-test.count=1")
@@ -209,7 +205,6 @@ func TestChildHoldPrimary(t *testing.T) {
 }
 
 // Rust: instance/unix.rs::regular_file_is_never_deleted
-// Parity rows: PLAT-012.
 func TestRegularFileIsNeverDeleted(t *testing.T) {
 	path := inTemp(t)
 	os.WriteFile(path, []byte("not a socket"), 0o644)
@@ -254,7 +249,6 @@ func tryLockFile(t *testing.T, path string) (bool, *os.File) {
 }
 
 // Rust: instance/unix.rs::garbage_and_oversized_clients_are_ignored_and_the_server_keeps_working
-// Parity rows: PLAT-016.
 func TestGarbageAndOversizedClientsAreIgnoredAndTheServerKeepsWorking(t *testing.T) {
 	path := inTemp(t)
 	_, c := acquirePrimary(t, path)
@@ -285,7 +279,6 @@ func TestGarbageAndOversizedClientsAreIgnoredAndTheServerKeepsWorking(t *testing
 }
 
 // Rust: tests/instance_processes.rs::second_process_forwards_its_links_and_a_later_one_takes_over (+ child_second_launch)
-// Parity rows: PLAT-010.
 func TestSecondProcessForwardsItsLinksAndALaterOneTakesOver(t *testing.T) {
 	path := inTemp(t)
 	srv, c := acquirePrimary(t, path)

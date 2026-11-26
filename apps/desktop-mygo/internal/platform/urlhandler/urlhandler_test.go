@@ -19,7 +19,6 @@ func ident(id string) platform.AppIdentity { return platform.NewAppIdentity(doma
 var en = i18n.NewLocalizer(nil)
 
 // Rust: url_handler.rs::status_from_owners
-// Parity rows: PLAT-056, PLAT-057.
 func TestStatusFromOwners(t *testing.T) {
 	S, P, T := links.SchemeSip, links.SchemeSips, links.SchemeTel
 	if s := StatusFromOwners([]SchemeOwner{{S, OwnerUs}, {P, OwnerUs}, {T, OwnerUs}}); s.Kind != Registered {
@@ -44,7 +43,6 @@ func TestStatusFromOwners(t *testing.T) {
 }
 
 // Rust: url_handler.rs::linux_registration_round_trip
-// Parity rows: PLAT-048, PLAT-055.
 func TestLinuxRegistrationRoundTrip(t *testing.T) {
 	base := t.TempDir()
 	data, config := filepath.Join(base, "data"), filepath.Join(base, "config")
@@ -76,7 +74,6 @@ func TestLinuxRegistrationRoundTrip(t *testing.T) {
 }
 
 // new (no Rust test): our default without our desktop file is not "Us"; a foreign launcher is never overwritten.
-// Parity rows: PLAT-055.
 func TestLinuxStatusNeedsTheDesktopFile(t *testing.T) {
 	base := t.TempDir()
 	cfg := Config{GOOS: "linux", Identity: ident(platform.MyGoDevAppID), Exe: "/usr/bin/x", DataHome: filepath.Join(base, "d"), ConfigHome: filepath.Join(base, "c")}
@@ -106,7 +103,6 @@ func winCfg(id platform.AppIdentity, reg winreg.Registry) Config {
 }
 
 // new (no Rust test): Windows status and registration over the in-memory registry.
-// Parity rows: PLAT-063, PLAT-065.
 func TestWindowsRegistrationAndStatus(t *testing.T) {
 	reg := &winreg.Memory{}
 	prod := New(winCfg(platform.ProductionIdentity(), reg))
@@ -202,7 +198,6 @@ func TestWindowsForeignClassWithoutCommandIsNotOverwritten(t *testing.T) {
 
 // new (F10): a previous self-install at ANOTHER executable path is ours (by marker) and is updated; a marker of another
 // identity or a foreign command is not.
-// Parity rows: PLAT-063.
 func TestWindowsPreviousSelfInstallIsRecognisedAndUpdated(t *testing.T) {
 	reg := &winreg.Memory{}
 	old := `C:\Old\dringg.exe`

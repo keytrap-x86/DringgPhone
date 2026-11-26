@@ -6,7 +6,6 @@ import (
 )
 
 // Parity tests for the PLAT rows: IsActive is armed AND a callback is set.
-// Parity rows: PLAT-154.
 func TestIsActiveNeedsArmedAndCallback(t *testing.T) {
 	s := New(time.Hour)
 	s.SetActive(true)

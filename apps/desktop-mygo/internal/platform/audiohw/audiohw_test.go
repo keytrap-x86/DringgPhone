@@ -7,7 +7,6 @@ import (
 )
 
 // Rust: audio.rs::polls_only_while_active
-// Parity rows: PLAT-153, PLAT-154.
 func TestPollsOnlyWhileActive(t *testing.T) {
 	src := New(10 * time.Millisecond)
 	var n atomic.Int32
@@ -39,7 +38,6 @@ func TestPollsOnlyWhileActive(t *testing.T) {
 
 // new (no Rust test): PLAT audio hot-plug: Stop silences, a restart works, the callback may disarm itself
 // (no deadlock), Stop twice is harmless.
-// Parity rows: PLAT-155.
 func TestRestartAndSelfDisarm(t *testing.T) {
 	src := New(5 * time.Millisecond)
 	var n atomic.Int32

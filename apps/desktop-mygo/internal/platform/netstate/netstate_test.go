@@ -20,7 +20,6 @@ func prim(s platform.NetworkPathSnapshot) platform.InterfaceKind {
 }
 
 // Rust: network/mod.rs::classifier_glue_table
-// Parity rows: PLAT-170.
 func TestClassifierGlueTable(t *testing.T) {
 	lo := f("lo", platform.InterfaceLoopback, true, false, false, 0)
 	none := SnapshotFrom([]InterfaceFacts{lo})
@@ -57,7 +56,6 @@ func TestClassifierGlueTable(t *testing.T) {
 }
 
 // Rust: network/mod.rs::polling_reports_baseline_then_changes_only
-// Parity rows: PLAT-171.
 func TestPollingReportsBaselineThenChangesOnly(t *testing.T) {
 	var n atomic.Int32
 	src := NewSource(Options{Interval: 5 * time.Millisecond, Probe: func() platform.NetworkPathSnapshot {
@@ -98,7 +96,6 @@ func TestRouteProbeRunsAndRevealsNoAddress(t *testing.T) {
 }
 
 // Rust: network/linux.rs::proc_route_parsing
-// Parity rows: PLAT-176.
 func TestProcRouteParsing(t *testing.T) {
 	txt := "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n" +
 		"eth0\t00000000\t0100A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n" +
@@ -119,7 +116,6 @@ func TestProcRouteParsing(t *testing.T) {
 }
 
 // Rust: network/linux.rs::ipv6_route_parsing
-// Parity rows: PLAT-177.
 func TestIPv6RouteParsing(t *testing.T) {
 	txt := "00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe800000000000000000000000000001 00000400 00000001 00000000 00000003 eth0\n" +
 		"fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001 eth0\n" +
@@ -131,7 +127,6 @@ func TestIPv6RouteParsing(t *testing.T) {
 }
 
 // Rust: network/linux.rs::interface_kinds
-// Parity rows: PLAT-175.
 func TestInterfaceKinds(t *testing.T) {
 	s := func(v string) *string { return &v }
 	type row struct {

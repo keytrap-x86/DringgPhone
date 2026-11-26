@@ -20,7 +20,6 @@ func linuxAutostart(dir string, id platform.AppIdentity) Autostart {
 }
 
 // Rust: autostart.rs::linux_autostart_file_round_trip
-// Parity rows: PLAT-069, PLAT-083, PLAT-203.
 func TestLinuxAutostartFileRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	a := linuxAutostart(dir, ident("org.dringg.phone.desktop.dev"))
@@ -87,7 +86,6 @@ func TestLinuxForeignFileIsNeverReadAsOursOverwrittenOrRemoved(t *testing.T) {
 }
 
 // new (no Rust test): idempotent enable/disable, our own Hidden=true file is re-enabled, missing config home, bad exe.
-// Parity rows: PLAT-073.
 func TestLinuxIdempotenceAndErrors(t *testing.T) {
 	dir := t.TempDir()
 	a := linuxAutostart(dir, ident(platform.MyGoDevAppID))
@@ -137,7 +135,6 @@ func winAutostart(reg winreg.Registry, id platform.AppIdentity) Autostart {
 }
 
 // new (no Rust test): Windows state machine over the in-memory registry. The real registry is compile-checked only.
-// Parity rows: PLAT-074, PLAT-075, PLAT-076, PLAT-077, PLAT-083.
 func TestWindowsAutostartStateMachine(t *testing.T) {
 	reg := &winreg.Memory{}
 	a := winAutostart(reg, ident(platform.MyGoDevAppID))
@@ -212,7 +209,6 @@ func TestWindowsDevIdentityLeavesProductionValueAlone(t *testing.T) {
 }
 
 // new (no Rust test): macOS and other systems are Unsupported and never touch anything.
-// Parity rows: PLAT-080.
 func TestMacOSIsUnsupported(t *testing.T) {
 	for _, goos := range []string{"darwin", "freebsd"} {
 		a := New(Config{GOOS: goos, Identity: ident(platform.MyGoDevAppID), Exe: "/x", ConfigHome: t.TempDir(), Registry: &winreg.Memory{}})
@@ -226,7 +222,6 @@ func TestMacOSIsUnsupported(t *testing.T) {
 }
 
 // new (no Rust test): fake and captions.
-// Parity rows: PLAT-081, PLAT-082.
 func TestFakeAndCaptions(t *testing.T) {
 	f := NewFake(Disabled)
 	f.SetEnabled(true)

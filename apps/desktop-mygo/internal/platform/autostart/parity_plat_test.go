@@ -9,7 +9,6 @@ import (
 )
 
 // Parity tests for the PLAT rows: the Run value's target is never compared, and the caption of Disabled.
-// Parity rows: PLAT-078.
 func TestWindowsStateIgnoresWhereTheRunValuePoints(t *testing.T) {
 	reg := &winreg.Memory{}
 	reg.WriteString(winreg.RunKey, "Dringg Phone (org.dringg.phone.mygo.dev)", `"D:\elsewhere\other.exe" "--start-in-tray"`)
@@ -18,7 +17,6 @@ func TestWindowsStateIgnoresWhereTheRunValuePoints(t *testing.T) {
 	}
 }
 
-// Parity rows: PLAT-082.
 func TestDisabledCaptionEqualsEnabledCaption(t *testing.T) {
 	en := i18n.NewLocalizer(nil)
 	a, ok1 := Enabled.Caption(en)

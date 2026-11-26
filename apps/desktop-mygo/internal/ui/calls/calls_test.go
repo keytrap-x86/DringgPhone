@@ -48,6 +48,7 @@ func names(loc i18n.Localizer, who string) (answer, decline string) {
 
 // A ringing call shows its card; a stray Enter or Space does nothing (focus alone never answers); Answer and Decline send the
 // right intent for the right call, exactly once, and a failed attempt re-arms the control.
+// Parity rows: UI-088, UI-090, UI-104.
 func TestIncomingCard(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		for _, width := range []int{480, 1040} {
@@ -89,6 +90,7 @@ func TestIncomingCard(t *testing.T) {
 
 func kittestTab(h *uitest.Harness) { h.Key(0, ui.KeyTab) }
 
+// Parity rows: UI-089, UI-104.
 func TestDeclineSendsHangUpForTheCall(t *testing.T) {
 	h, a := newH(t, "en", 480)
 	h.Fake.Incoming(20, a, uitest.Bob)
@@ -180,6 +182,7 @@ func TestIncomingOverActiveCallIsABanner(t *testing.T) {
 }
 
 // Hold, mute and the keypad send the intent of the focused call, in order.
+// Parity rows: UI-102, UI-103, UI-109.
 func TestInCallControlsSendTheRightIntents(t *testing.T) {
 	h, a := newH(t, "en", 1040)
 	h.Fake.Connect(20, a, uitest.Alice, domain.DirectionOutgoing)
@@ -220,6 +223,7 @@ func TestInCallControlsSendTheRightIntents(t *testing.T) {
 }
 
 // A blind transfer: the panel's destination goes to the core's Transfer intent, and an accepted request closes the panel.
+// Parity rows: UI-111, UI-138, UI-144, UI-145, UI-151.
 func TestBlindTransferFlow(t *testing.T) {
 	h, a := newH(t, "en", 1040)
 	h.Fake.SetContacts(contacts.ContactDraft{Name: "Carl Dupont", Address: "710"})
@@ -250,6 +254,7 @@ func TestBlindTransferFlow(t *testing.T) {
 }
 
 // Escape closes the transfer panel and leaving the destination does too.
+// Parity rows: UI-148, UI-149, UI-242.
 func TestTransferPanelClosesWithEscapeAndWhenLeaving(t *testing.T) {
 	h, a := newH(t, "en", 1040)
 	h.Fake.Connect(20, a, uitest.Alice, domain.DirectionOutgoing)
@@ -274,6 +279,7 @@ func TestTransferPanelClosesWithEscapeAndWhenLeaving(t *testing.T) {
 }
 
 // An attended transfer: the consultation call, then Complete transfer, or Return to the caller.
+// Parity rows: UI-127, UI-128, UI-137, UI-147.
 func TestAttendedTransferCompleteAndReturn(t *testing.T) {
 	for _, path := range []string{"complete", "return"} {
 		t.Run(path, func(t *testing.T) {
@@ -323,6 +329,7 @@ func TestAttendedTransferCompleteAndReturn(t *testing.T) {
 }
 
 // The ended call collapses on its own after the core's delay, a failure stays until dismissed.
+// Parity rows: UI-107.
 func TestEndedCallsAutoDismissAndFailuresStay(t *testing.T) {
 	h, a := newH(t, "en", 1040)
 	h.Fake.Connect(20, a, uitest.Alice, domain.DirectionOutgoing)

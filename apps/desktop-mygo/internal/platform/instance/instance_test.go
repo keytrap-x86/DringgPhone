@@ -16,7 +16,6 @@ import (
 func ident(id string) platform.AppIdentity { return platform.NewAppIdentity(domain.Some(id)) }
 
 // Rust: instance/mod.rs::round_trip
-// Parity rows: PLAT-026.
 func TestRoundTrip(t *testing.T) {
 	m := Forwarded{Links: []string{"sip:a@b", "tel:+1 555", "sip:x%y@z\r\n"}}
 	wire, err := Encode(m)
@@ -46,7 +45,6 @@ func TestRoundTrip(t *testing.T) {
 }
 
 // Rust: instance/mod.rs::encode_limits (Encode now reports what it left out)
-// Parity rows: PLAT-027.
 func TestEncodeLimits(t *testing.T) {
 	var many Forwarded
 	for i := 0; i < 20; i++ {
@@ -164,7 +162,6 @@ func TestGarbageAndOversizedMessagesAreRejected(t *testing.T) {
 }
 
 // Rust: instance/mod.rs::endpoints_are_keyed_by_identity
-// Parity rows: PLAT-001, PLAT-003.
 func TestEndpointsAreKeyedByIdentity(t *testing.T) {
 	dev, prod := ident("org.dringg.phone.desktop.dev"), platform.ProductionIdentity()
 	data := "/data/x"
@@ -185,7 +182,6 @@ func TestEndpointsAreKeyedByIdentity(t *testing.T) {
 }
 
 // Rust: instance/mod.rs::linux_prefers_the_runtime_dir
-// Parity rows: PLAT-002, PLAT-003.
 func TestLinuxPrefersTheRuntimeDir(t *testing.T) {
 	dev := ident("org.dringg.phone.desktop.dev")
 	tmp := "/run/user/1000"
@@ -247,7 +243,6 @@ func TestEndpointDoesNotDependOnTMPDIR(t *testing.T) {
 }
 
 // new (no Rust test): Windows pipe user part; environment read.
-// Parity rows: PLAT-005, PLAT-006.
 func TestWindowsUserAndEnvironment(t *testing.T) {
 	id := ident(platform.MyGoDevAppID)
 	e, _ := EndpointFor(Env{GOOS: "windows", Identity: id, User: "Ann Lee\\é" + strings.Repeat("x", 100)})
@@ -340,7 +335,6 @@ func TestSocketPathLengthLimits(t *testing.T) {
 }
 
 // new (no Rust test): the rule of this app: no generated endpoint equals a production endpoint.
-// Parity rows: PLAT-001.
 func TestDevEndpointsNeverEqualProductionEndpoints(t *testing.T) {
 	dev := ident(platform.MyGoDevAppID)
 	for _, prod := range []platform.AppIdentity{platform.ProductionIdentity(), ident("org.dringg.phone"), ident("org.dringg.phone.desktop.dev")} {

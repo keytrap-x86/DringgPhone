@@ -45,6 +45,7 @@ func (h *harness) choose(picker, entry string) {
 	h.Click(entry)
 }
 
+// Parity rows: UI-204, UI-205.
 func TestAudioPickersAndSelection(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {
@@ -91,6 +92,7 @@ func TestAudioPickersAndSelection(t *testing.T) {
 }
 
 // A saved device that is not connected stays listed as such, with a notice; the system default is in use meanwhile.
+// Parity rows: UI-204.
 func TestAudioMissingDeviceNotice(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {
@@ -157,6 +159,7 @@ func TestAudioHotPlug(t *testing.T) {
 }
 
 // SettingsPaneShown is edge-triggered on the pane really on screen.
+// Parity rows: UI-202.
 func TestSettingsPaneShownEdges(t *testing.T) {
 	h := newHarness(t, opts("en", 1040))
 	l := loc(h)

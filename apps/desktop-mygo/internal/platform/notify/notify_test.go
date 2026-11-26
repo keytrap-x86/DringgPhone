@@ -18,7 +18,6 @@ import (
 func str(s string) *string { return &s }
 
 // Rust: notify/mod.rs::response_routing_table
-// Parity rows: PLAT-086.
 func TestResponseRoutingTable(t *testing.T) {
 	rows := []struct {
 		id     string
@@ -53,7 +52,6 @@ func content(kind platform.NotificationKind) platform.NotificationContent {
 }
 
 // Rust: notify/mod.rs::gate_suppresses_incoming_while_focused_and_quiets_missed
-// Parity rows: PLAT-088, PLAT-089, PLAT-090.
 func TestGateSuppressesIncomingWhileFocusedAndQuietsMissed(t *testing.T) {
 	fake := platform.NewFakeNotifier()
 	fg := true
@@ -78,7 +76,6 @@ func TestGateSuppressesIncomingWhileFocusedAndQuietsMissed(t *testing.T) {
 }
 
 // Rust: notify/mod.rs::custom_ringtone_disables_duplicate_notification_sound
-// Parity rows: PLAT-089, PLAT-090.
 func TestCustomRingtoneDisablesDuplicateNotificationSound(t *testing.T) {
 	fake := platform.NewFakeNotifier()
 	g := NewGated(fake, func() bool { return false }, true)
@@ -89,7 +86,6 @@ func TestCustomRingtoneDisablesDuplicateNotificationSound(t *testing.T) {
 }
 
 // Rust: notify/mod.rs::worker_posts_and_removes_through_a_fake_backend
-// Parity rows: PLAT-092, PLAT-101, PLAT-103.
 func TestWorkerPostsAndRemovesThroughAFakeBackend(t *testing.T) {
 	surf := &FakeSurface{}
 	n := New(Options{Surface: surf, OS: "linux"})
@@ -343,7 +339,6 @@ func TestWorkerRecheckRefreshesTheCachedDenial(t *testing.T) {
 }
 
 // new: m1 StateChanged/Refresh after Stop and a double Stop are no-ops (no panic).
-// Parity rows: PLAT-094.
 func TestWorkerCallsAfterStopAreNoOps(t *testing.T) {
 	w := StartWorker(i18n.Localizer{}, platform.NewFakeNotifier())
 	if err := w.Stop(); err != nil {
@@ -360,7 +355,6 @@ func TestWorkerCallsAfterStopAreNoOps(t *testing.T) {
 }
 
 // new: the worker keeps its own copy of the states it was handed.
-// Parity rows: PLAT-094.
 func TestStateChangedDoesNotRetainTheCallersStates(t *testing.T) {
 	fake := platform.NewFakeNotifier()
 	fake.SetStatus(platform.AuthAuthorized)

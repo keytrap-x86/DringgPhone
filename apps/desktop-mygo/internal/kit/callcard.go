@@ -71,6 +71,15 @@ type CallCardProps struct {
 	// tokens.CallCardCompactWidth the actions are a grid of two columns. Zero uses the
 	// card's own width of the previous frame.
 	Width float32
+	// CallID identifies the call the card shows (the application passes the
+	// call's id). It must be comparable. The guard of the Hang up button and
+	// its one-report latch are kept per CallID and start over when it changes,
+	// so a card that comes to show another call never carries an armed button
+	// over to it. nil is one call.
+	CallID any
+	// Rearm re-arms Hang up after a hang up that failed: the application raises
+	// the counter (monotonically) and the button reports once more.
+	Rearm uint64
 	Key   any
 }
 
@@ -84,7 +93,9 @@ type CallCardResult struct {
 	Mute, Hold, Keypad, Transfer, HangUp, Dismiss bool
 	// DismissNotice: the dismiss button of the transfer line was pressed.
 	DismissNotice bool
-	Rect          ui.Rect
+	// Guarded: a key press on Hang up was dropped by the guard in this frame.
+	Guarded bool
+	Rect    ui.Rect
 }
 
 // CallCardCompact reports whether a card of width w lays its actions out as a
@@ -128,9 +139,10 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 		card = card.Background(t.Soft).Border(tokens.CallTintBorderWidth, t.Border)
 	}
 	w := paneWidth(cc, card, p.Width)
+	g, _ := guardOf(card, p.CallID, p.Rearm)
 	res.Rect = card.Bounds()
 	if p.Ended {
-		return endedCard(c, env, card, &p, w, &res)
+		return endedCard(c, env, g, card, &p, w, &res)
 	}
 	card.AlignItems(ui.Center).Children(func() {
 		Avatar(c, AvatarProps{Key: "avatar", Name: p.Name, Size: tokens.CallCardAvatar})
@@ -163,7 +175,7 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 				res.DismissNotice = true
 			}
 		}
-		actionRows(c, &p, w, &res)
+		actionRows(c, g, &p, w, &res)
 	})
 	return res
 }
@@ -238,7 +250,7 @@ func cardActions(p *CallCardProps, buf *[4]ActionProps, slot *[4]int8) []ActionP
 }
 
 // actionRows lays out the actions and the hang up button.
-func actionRows(c *ui.Context, p *CallCardProps, w float32, res *CallCardResult) {
+func actionRows(c *ui.Context, g *callGuard, p *CallCardProps, w float32, res *CallCardResult) {
 	var buf [4]ActionProps
 	var slot [4]int8
 	acts := cardActions(p, &buf, &slot)
@@ -265,7 +277,7 @@ func actionRows(c *ui.Context, p *CallCardProps, w float32, res *CallCardResult)
 				for i := from; i < to; i++ {
 					a := acts[i]
 					a.Key = i
-					if actionButton(c, a, tokens.CallActionHeight, true, true, compact).Clicked() && !a.Disabled {
+					if g.press(c, actionButton(c, a, tokens.CallActionHeight, true, true, compact), ControlNone, a.Disabled, nil, nil) {
 						res.Action, res.ActionPressed = i, true
 						if legacy {
 							switch slot[i] {
@@ -292,7 +304,7 @@ func actionRows(c *ui.Context, p *CallCardProps, w float32, res *CallCardResult)
 			if p.HangUp.Hint != "" {
 				Tooltip(c, b, TooltipProps{Text: p.HangUp.Hint})
 			}
-			if b.Clicked() {
+			if g.press(c, b, ControlHangUp, p.HangUp.Disabled, &res.Guarded, nil) {
 				res.HangUp = true
 			}
 		})
@@ -300,7 +312,7 @@ func actionRows(c *ui.Context, p *CallCardProps, w float32, res *CallCardResult)
 }
 
 // endedCard is the collapsed card: state, name and the Dismiss button on one line.
-func endedCard(c *ui.Context, env theme.Env, card ui.Element, p *CallCardProps, w float32, res *CallCardResult) CallCardResult {
+func endedCard(c *ui.Context, env theme.Env, g *callGuard, card ui.Element, p *CallCardProps, w float32, res *CallCardResult) CallCardResult {
 	card.Row().AlignItems(ui.Center).Gap(tokens.CallCardGap).MinHeight(tokens.CallEndedCollapsedH).Padding(tokens.CallEndedPadY, tokens.CallCardPad).Children(func() {
 		Avatar(c, AvatarProps{Key: "avatar", Name: p.Name, Size: tokens.AvatarMedium})
 		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(tokens.CallGapTight).Children(func() {
@@ -328,7 +340,7 @@ func endedCard(c *ui.Context, env theme.Env, card ui.Element, p *CallCardProps, 
 			if bp.Label == "" {
 				Tooltip(c, b, TooltipProps{Text: bp.AccessLabel})
 			}
-			if b.Clicked() {
+			if g.press(c, b, ControlNone, false, nil, nil) {
 				res.Dismiss = true
 			}
 		}

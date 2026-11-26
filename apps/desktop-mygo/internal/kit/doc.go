@@ -58,4 +58,18 @@
 //     Tab, disabled, reduced motion; assert colors with pixels or look().
 //     kittest.Pixel renders the whole image on every call: read a region with
 //     img := kittest.ImageOf(tt) and kittest.PixelAt(img, x, y).
+//  11. Call controls (callguard.go). Every control that answers, declines,
+//     hangs up or completes a transfer, wherever it is drawn (IncomingCallCard,
+//     CallRow actions, CallBar, CallCard, CallControlRow, ConsultPanel), goes
+//     through ONE mechanism: it claims Enter and Space as element shortcuts (so
+//     a key is never a click), ignores key auto-repeat, accepts a key only
+//     600 ms after it gained the focus, and reports at most once per CallID (one
+//     latch for Answer and Decline, one for Hang up, one for Complete) until the
+//     application changes CallID or raises Rearm after a failed attempt. The
+//     guard and the latch are keyed by the call identity the application passes
+//     (CallID, comparable: the call's id, never a position), so a button armed
+//     for one call is never armed for another that comes to the same place.
+//     Pointer and assistive presses are not guarded but are latched. Other
+//     call actions (Switch, Hold, Mute, Transfer, Return) only ignore
+//     auto-repeat. Enter on a RowList row only activates the row.
 package kit

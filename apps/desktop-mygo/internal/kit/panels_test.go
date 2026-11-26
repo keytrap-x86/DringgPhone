@@ -133,7 +133,9 @@ func TestConsultPanel(t *testing.T) {
 		Status: CallStatus{Tone: ToneLive, Icon: IconCircleCheck, Text: "Prêt"}, CompleteLabel: "Terminer le transfert", ReturnLabel: "Revenir à Alice Martin"}
 	tt := stretchView(t, kittest.Options{W: 360, H: 500}, func(c *ui.Context, env theme.Env) {
 		pp := p
-		pp.Controls = func() { hangupButton(c, "Raccrocher Carl", "", 36, false) }
+		pp.Controls = func() {
+			CallControlRow(c, CallControlRowProps{HangUp: ActionProps{Label: "Raccrocher Carl"}, Size: 36})
+		}
 		res = ConsultPanel(c, pp)
 		if res.Complete {
 			seen["complete"]++

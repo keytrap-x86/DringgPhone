@@ -94,16 +94,12 @@ func IncomingGuardActive(now, since time.Time) bool {
 }
 
 // incomingState is kept on the card, not on its buttons, so that it is the
-// call's: the guard clock of each button, whether the call's one report was
-// made, and whether the card has tried to take the focus.
+// call's: the shared guard (callguard.go: the guard clock of each button and
+// the one-report latch, both keyed by CallID) and whether the card has tried to
+// take the focus.
 type incomingState struct {
-	inited  bool
-	id      any
-	latched bool
-	tried   bool
-	// focused and focusAt are indexed by buttonDecline and buttonAnswer.
-	focused [2]bool
-	focusAt [2]time.Time
+	g     *callGuard
+	tried bool
 }
 
 const (
@@ -114,6 +110,7 @@ const (
 // incomingFrame is what the buttons saw in one build.
 type incomingFrame struct {
 	fire    [2]bool
+	raw     [2]bool
 	guarded bool
 }
 
@@ -148,15 +145,12 @@ func IncomingCallCard(c *ui.Context, p IncomingCallProps) IncomingCallResult {
 		Background(env.P.Surface).TextColor(env.P.Text).Border(tokens.IncomingBorderWidth, env.P.CallRingingBorder)
 	w := paneWidth(cc, root, p.Width)
 	st := ui.Local(root, "incoming", func() incomingState { return incomingState{} })
-	now := c.Now()
-	if !st.inited || st.id != p.CallID {
-		*st = incomingState{inited: true, id: p.CallID}
-		for i, f := range st.focused {
-			_ = f
-			st.focusAt[i] = time.Time{}
-		}
-		st.focused = [2]bool{}
+	g, restarted := guardOf(root, p.CallID, 0)
+	st.g = g
+	if restarted {
+		st.tried = false
 	}
+	now := c.Now()
 	var fr incomingFrame
 	switch p.Variant {
 	case IncomingBanner:
@@ -193,15 +187,9 @@ func IncomingCallCard(c *ui.Context, p IncomingCallProps) IncomingCallResult {
 		}
 	})
 	res.Guarded = fr.guarded
-	switch {
-	case st.latched:
-	case fr.fire[buttonDecline]:
-		st.latched, res.Decline = true, true
-	case fr.fire[buttonAnswer]:
-		st.latched, res.Answer = true, true
-	}
+	res.Decline, res.Answer = fr.fire[buttonDecline], fr.fire[buttonAnswer]
 	if p.Variant != IncomingSurface {
-		res.Open = root.Clicked() && !fr.fire[0] && !fr.fire[1] && !fr.guarded
+		res.Open = root.Clicked() && !fr.raw[0] && !fr.raw[1] && !fr.guarded
 	}
 	return res
 }
@@ -245,24 +233,12 @@ func answerDecline(c *ui.Context, p *IncomingCallProps, st *incomingState, fr *i
 		}
 		Tooltip(c, b, TooltipProps{Text: tip})
 	}
-	// The guard clock: when this button gained the focus.
-	foc := b.Focused()
-	if foc && !st.focused[idx] {
-		st.focusAt[idx] = now
+	kind := ControlDecline
+	if isAnswer {
+		kind = ControlAnswer
 	}
-	if !foc {
-		st.focusAt[idx] = time.Time{}
-	}
-	st.focused[idx] = foc
-	if keyActivation(c, b) {
-		if IncomingGuardActive(now, st.focusAt[idx]) {
-			fr.guarded = true // a key too soon after the focus arrived: ignored
-		} else {
-			fr.fire[idx] = true
-		}
-	}
-	if b.Clicked() {
-		fr.fire[idx] = true // a pointer or assistive press: never guarded
+	if st.g.press(c, b, kind, false, &fr.guarded, &fr.raw[idx]) {
+		fr.fire[idx] = true
 	}
 }
 

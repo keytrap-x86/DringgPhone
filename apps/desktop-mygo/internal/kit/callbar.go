@@ -28,6 +28,15 @@ type CallBarProps struct {
 	// one shows none. CountLabel is its accessible name ("2 calls").
 	Count      int
 	CountLabel string
+	// CallID identifies the call the bar shows (the application passes the
+	// call's id). It must be comparable. The guard of the Hang up button and
+	// its one-report latch are kept per CallID and start over when it changes,
+	// so a bar that comes to show another call never carries an armed button
+	// over to it. nil is one call.
+	CallID any
+	// Rearm re-arms Hang up after a hang up that failed: the application raises
+	// the counter (monotonically) and the button reports once more.
+	Rearm uint64
 	// Width is the bar's width; below tokens.CallBarSmallWidth the avatar is 24
 	// and the state text drops, keeping the duration. Zero uses the component's own width of the previous frame (the pane's, never the window's).
 	Width float32
@@ -41,13 +50,15 @@ type CallBarResult struct {
 	Open bool
 	// Mute and HangUp: the buttons were pressed.
 	Mute, HangUp bool
-	Rect         ui.Rect
+	// Guarded: a key press on Hang up was dropped by the guard in this frame.
+	Guarded bool
+	Rect    ui.Rect
 }
 
 // iconAction draws a square icon button for an action (an ActionProps with an
 // Icon: its Label is the accessible name and the tooltip, Hint the shortcut text),
 // that may be a toggle, with its tooltip; it reports a press. size is the side in DIPs.
-func iconAction(c *ui.Context, key any, a ActionProps, size float32) bool {
+func iconAction(c *ui.Context, g *callGuard, key any, a ActionProps, size float32) bool {
 	env := theme.Of(c)
 	e := ui.ButtonBase(c.Key(key))
 	st := stateOf(e, a.Disabled)
@@ -76,7 +87,7 @@ func iconAction(c *ui.Context, key any, a ActionProps, size float32) bool {
 		tip = name
 	}
 	Tooltip(c, e, TooltipProps{Text: tip})
-	return e.Clicked() && !a.Disabled
+	return g.press(c, e, ControlNone, a.Disabled, nil, nil) // keys claimed, auto-repeat ignored
 }
 
 // CallControlRowProps describes the row of the live call's own controls: the
@@ -90,13 +101,19 @@ type CallControlRowProps struct {
 	Mute, Hold, HangUp ActionProps
 	// Size is the side of the buttons; zero is tokens.CallBarAction (36).
 	Size float32
-	Key  any
+	// CallID and Rearm: see CallBarProps. They key the guard and the latch of
+	// Hang up (Mute and Hold only ignore key auto-repeat).
+	CallID any
+	Rearm  uint64
+	Key    any
 }
 
 // CallControlRowResult is what the row reports for one frame.
 type CallControlRowResult struct {
 	Mute, Hold, HangUp bool
-	Rect               ui.Rect
+	// Guarded: a key press on Hang up was dropped by the guard in this frame.
+	Guarded bool
+	Rect    ui.Rect
 }
 
 // CallControlRow draws the mute, hold and hang up icon buttons in a row (the
@@ -112,15 +129,16 @@ func CallControlRow(c *ui.Context, p CallControlRowProps) CallControlRowResult {
 		size = tokens.CallBarAction
 	}
 	row := ui.Row(cc).AlignItems(ui.Center).Gap(tokens.CallActionGap).Shrink(0)
+	g, _ := guardOf(row, p.CallID, p.Rearm)
 	res.Rect = row.Bounds()
 	row.Children(func() {
 		if p.Mute.present() && p.Mute.Icon != nil {
-			res.Mute = iconAction(c, "mute", p.Mute, size)
+			res.Mute = iconAction(c, g, "mute", p.Mute, size)
 		}
 		if p.Hold.present() && p.Hold.Icon != nil {
-			res.Hold = iconAction(c, "hold", p.Hold, size)
+			res.Hold = iconAction(c, g, "hold", p.Hold, size)
 		}
-		res.HangUp = hangupButton(c, p.HangUp.name(), p.HangUp.Hint, size, p.HangUp.Disabled)
+		res.HangUp = hangupButton(c, g, p.HangUp.name(), p.HangUp.Hint, size, p.HangUp.Disabled, &res.Guarded)
 	})
 	return res
 }
@@ -137,6 +155,7 @@ func CallBar(c *ui.Context, p CallBarProps) CallBarResult {
 	}
 	env := theme.Of(cc)
 	e := ui.Row(cc)
+	g, _ := guardOf(e, p.CallID, p.Rearm)
 	w := paneWidth(cc, e, p.Width)
 	small := w < tokens.CallBarSmallWidth
 	tone := CallToneColors(env, p.Status.Tone)
@@ -200,8 +219,8 @@ func CallBar(c *ui.Context, p CallBarProps) CallBarResult {
 					Text(c, countText(p.Count), tokens.NavBadgeText).SingleLine().Shrink(0)
 				})
 			}
-			mute = iconAction(c, "mute", ActionProps{Label: p.MuteLabel, Hint: p.MuteHint, Icon: muteIcon(p.MuteOn), Toggle: true, On: p.MuteOn}, tokens.CallBarAction)
-			hang = hangupButton(c, p.HangUpLabel, p.HangUpHint, tokens.CallBarAction, false)
+			mute = iconAction(c, g, "mute", ActionProps{Label: p.MuteLabel, Hint: p.MuteHint, Icon: muteIcon(p.MuteOn), Toggle: true, On: p.MuteOn}, tokens.CallBarAction)
+			hang = hangupButton(c, g, p.HangUpLabel, p.HangUpHint, tokens.CallBarAction, false, &res.Guarded)
 		})
 	})
 	res.Mute, res.HangUp = mute, hang
@@ -233,14 +252,14 @@ func muteIcon(on bool) *ui.SVG {
 }
 
 // hangupButton is the square danger icon button with a tooltip.
-func hangupButton(c *ui.Context, label, hint string, size float32, disabled bool) bool {
+func hangupButton(c *ui.Context, g *callGuard, label, hint string, size float32, disabled bool, guarded *bool) bool {
 	b := Button(c, ButtonProps{Key: "hangup", AccessLabel: label, Icon: IconPhoneOff, Variant: VariantDanger, Size: SizeIconSm, IconSize: tokens.CallBarIcon, Height: size, Disabled: disabled}).Size(size, size)
 	tip := label
 	if hint != "" {
 		tip = hint
 	}
 	Tooltip(c, b, TooltipProps{Text: tip})
-	return b.Clicked() && !disabled
+	return g.press(c, b, ControlHangUp, disabled, guarded, nil)
 }
 
 // countText formats a call count: strconv.Itoa does not allocate below 100.

@@ -32,6 +32,32 @@ type RowAction struct {
 	// Prominent marks the action to emphasise (present.CallRowPresentation.
 	// Prominent): it is drawn first of the inline ones.
 	Prominent bool
+	// Control says what the action does to the call: ControlAnswer,
+	// ControlDecline or ControlHangUp make it a protected call control (key
+	// only on a fresh press, 600 ms after it gained the focus, one report per
+	// CallID: callguard.go); the others, ControlNone included, only ignore key
+	// auto-repeat. An action left at ControlNone with Kind RowActionSuccess is
+	// treated as Answer, and one with Kind RowActionDanger as Decline on a
+	// ringing row and as Hang up on any other, so that a forgotten flag never
+	// leaves an answer, decline or hang up unprotected.
+	Control ControlKind
+}
+
+// control is the effective kind of the action on a row of the given status tone.
+func (a RowAction) control(tone CallTone) ControlKind {
+	if a.Control != ControlNone {
+		return a.Control
+	}
+	switch a.Kind {
+	case RowActionSuccess:
+		return ControlAnswer
+	case RowActionDanger:
+		if tone == ToneRinging {
+			return ControlDecline
+		}
+		return ControlHangUp
+	}
+	return ControlNone
 }
 
 // CallRowProps describes one secondary call of the list (docs/ui-spec.md 4.4).
@@ -44,6 +70,19 @@ type CallRowProps struct {
 	Duration, DurationLabel string
 	// Selected marks the call the card shows.
 	Selected bool
+	// CallID identifies the call the row shows (the application passes the
+	// call's id, never the row's position). It must be comparable. The guard of
+	// the row's call controls and their one-report latch are kept per CallID
+	// and start over when it changes, so a row that comes to show another call
+	// (a list reordered, a call replaced under the same Key) never carries an
+	// armed Answer, Decline or Hang up over to it. Give the list rows a Key that
+	// is the call id as well. nil is one call.
+	CallID any
+	// Rearm re-arms the latch of the row's call controls after an attempt that
+	// failed (a hang up the core refused): the application raises this counter
+	// (monotonically) and the controls report once more. The guard clock is not
+	// touched.
+	Rearm uint64
 	// Actions are the call's actions in display order (present.CallRowPresentation.
 	// Actions): the first two, the Prominent one first, are quick buttons on the
 	// row; the others go to the overflow menu (named like the buttons, in order),
@@ -89,7 +128,10 @@ type CallRowResult struct {
 	Primary, Secondary bool
 	// DismissNotice: the dismiss button of the notice was pressed.
 	DismissNotice bool
-	Rect          ui.Rect
+	// Guarded: a key press on a call control of the row (Answer, Decline, Hang
+	// up) was dropped by the guard in this frame (the app may flash a hint).
+	Guarded bool
+	Rect    ui.Rect
 }
 
 // CallRowCompact reports whether a row of width w uses the two-line layout; below
@@ -125,8 +167,9 @@ func (a RowAction) name() string {
 	return a.Label
 }
 
-// rowActionButton draws a quick action and reports whether it was pressed.
-func rowActionButton(c *ui.Context, a RowAction, key int, iconOnly, tab bool) bool {
+// rowActionButton draws a quick action and reports whether it was pressed
+// (see RowAction.Control and callGuard for what counts).
+func rowActionButton(c *ui.Context, g *callGuard, tone CallTone, a RowAction, key int, iconOnly, tab bool, guarded *bool) bool {
 	v := VariantOutline
 	switch a.Kind {
 	case RowActionDanger:
@@ -148,7 +191,7 @@ func rowActionButton(c *ui.Context, a RowAction, key int, iconOnly, tab bool) bo
 	if iconOnly || a.Label == "" || (a.Disabled && a.Reason != "") {
 		Tooltip(c, b, TooltipProps{Text: tip})
 	}
-	return b.Clicked() && !a.Disabled
+	return g.press(c, b, a.control(tone), a.Disabled, guarded, nil)
 }
 
 // rowPlan is how the actions of a row are split: the (up to two) quick buttons
@@ -216,6 +259,7 @@ func CallRow(c *ui.Context, p CallRowProps) CallRowResult {
 	}
 	env := theme.Of(cc)
 	box := ui.Column(cc)
+	g, _ := guardOf(box, p.CallID, p.Rearm)
 	w := paneWidth(cc, box, p.Width)
 	compact := CallRowCompact(w)
 	var buf [2]RowAction
@@ -299,16 +343,16 @@ func CallRow(c *ui.Context, p CallRowProps) CallRowResult {
 			switch {
 			case stacked:
 				ui.Row(c.Key("actions")).Justify(ui.End).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Padding(0, tokens.CallRowPadX, tokens.CallRowPadY, tokens.CallRowPadX).Children(func() {
-					rowActions(c, env, &p, &pl, &res, true)
+					rowActions(c, env, &p, &pl, g, &res, true)
 				})
 			case compact:
 				// Absolute: after the select button in Tab order, above it for the pointer.
 				ui.Row(c.Key("actions")).Absolute().Right(tokens.CallRowPadX).Bottom(tokens.CallRowPadY).AlignItems(ui.Center).Gap(tokens.CallGapSmall).ZIndex(1).Children(func() {
-					rowActions(c, env, &p, &pl, &res, true)
+					rowActions(c, env, &p, &pl, g, &res, true)
 				})
 			default:
 				ui.Row(c.Key("actions")).Shrink(0).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Padding(0, tokens.CallRowPadX, 0, 0).Children(func() {
-					rowActions(c, env, &p, &pl, &res, false)
+					rowActions(c, env, &p, &pl, g, &res, false)
 				})
 			}
 		})
@@ -361,11 +405,11 @@ func rowName(c *ui.Context, env theme.Env, p *CallRowProps, grow bool) {
 	})
 }
 
-func rowActions(c *ui.Context, env theme.Env, p *CallRowProps, pl *rowPlan, res *CallRowResult, iconOnly bool) {
+func rowActions(c *ui.Context, env theme.Env, p *CallRowProps, pl *rowPlan, g *callGuard, res *CallRowResult, iconOnly bool) {
 	tab := p.List == nil || p.List.Current // in a RowList only the current row's actions are tab stops
 	for k := 0; k < pl.nQuick; k++ {
 		i := pl.quick[k]
-		if rowActionButton(c, pl.acts[i], k, iconOnly, tab) {
+		if rowActionButton(c, g, p.Status.Tone, pl.acts[i], k, iconOnly, tab, &res.Guarded) {
 			res.Action, res.ActionPressed = i, true
 			if k == 0 {
 				res.Primary = true
@@ -380,7 +424,9 @@ func rowActions(c *ui.Context, env theme.Env, p *CallRowProps, pl *rowPlan, res 
 		}}, func(m *MenuBuilder) {
 			for _, i := range pl.overflow {
 				a := pl.acts[i]
-				if m.Item(MenuItemProps{Label: a.name(), Icon: a.Icon, Disabled: a.Disabled, Detail: a.Reason}) {
+				// A call control in the menu has no key guard (the menu is the user's own
+				// two-step choice) but keeps the one-report latch of its call.
+				if m.Item(MenuItemProps{Label: a.name(), Icon: a.Icon, Disabled: a.Disabled, Detail: a.Reason}) && g.allow(a.control(p.Status.Tone)) {
 					res.Action, res.ActionPressed = i, true
 				}
 			}

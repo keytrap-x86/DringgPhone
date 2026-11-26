@@ -217,6 +217,16 @@ type ConsultPanelProps struct {
 	// while busy; ReturnDisabled while completing.
 	CompleteLabel, ReturnLabel       string
 	CompleteDisabled, ReturnDisabled bool
+	// CallID identifies the consultation call (the application passes its
+	// id). It must be comparable. The guard of Complete transfer and its
+	// one-report latch are kept per CallID and start over when it changes;
+	// Rearm re-arms the button after a completion that failed (a counter the
+	// application raises monotonically). Complete follows the call-control
+	// rules of callguard.go: key only on a fresh press, 600 ms after it gained
+	// the focus; Return only ignores key auto-repeat. The Hang up in Controls
+	// is the app's CallControlRow, with its own CallID.
+	CallID any
+	Rearm  uint64
 	// Controls builds the consultation call's own row (CallRow or the Mute,
 	// Hold, Hang up buttons); nil shows none.
 	Controls func()
@@ -227,7 +237,9 @@ type ConsultPanelProps struct {
 // ConsultPanelResult is what the consulting panel reports.
 type ConsultPanelResult struct {
 	Complete, Return bool
-	Rect             ui.Rect
+	// Guarded: a key press on Complete was dropped by the guard in this frame.
+	Guarded bool
+	Rect    ui.Rect
 }
 
 // ConsultPanel draws the consulting panel: title and time, subtitle, status
@@ -250,11 +262,13 @@ func ConsultPanel(c *ui.Context, p ConsultPanelProps) ConsultPanelResult {
 			Text(c, p.Subtitle, tokens.CallCaption).TextColor(env.P.TextSecondary).Margin(-tokens.CallGapMid, 0, 0, 0)
 		}
 		statusLine(c, env, p.Status, tokens.CallState, "status")
-		ui.Column(c.Key("buttons")).AlignSelf(ui.Stretch).Gap(tokens.CallActionGap).Children(func() {
+		btns := ui.Column(c.Key("buttons")).AlignSelf(ui.Stretch).Gap(tokens.CallActionGap)
+		g, _ := guardOf(btns, p.CallID, p.Rearm)
+		btns.Children(func() {
 			done := Button(c, ButtonProps{Key: "complete", Label: p.CompleteLabel, Icon: IconArrowRightLeft, Disabled: p.CompleteDisabled, StrongFocus: true}).AlignSelf(ui.Stretch)
 			back := Button(c, ButtonProps{Key: "return", Label: p.ReturnLabel, Variant: VariantSecondary, Disabled: p.ReturnDisabled, StrongFocus: true}).AlignSelf(ui.Stretch)
-			res.Complete = done.Clicked() && !p.CompleteDisabled
-			res.Return = back.Clicked() && !p.ReturnDisabled
+			res.Complete = g.press(c, done, ControlComplete, p.CompleteDisabled, &res.Guarded, nil)
+			res.Return = g.press(c, back, ControlNone, p.ReturnDisabled, nil, nil)
 		})
 		if p.Controls != nil {
 			ui.Column(c.Key("controls")).AlignSelf(ui.Stretch).Gap(tokens.CallGapSmall).Children(p.Controls)

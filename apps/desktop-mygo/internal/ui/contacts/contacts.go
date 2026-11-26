@@ -1,0 +1,629 @@
+// Package contacts is the Contacts destination of the main window: the address book as a list (search, count, alphabetical
+// groups, availability of the first contacts), the detail of a contact, the form that adds or edits one with its live validation
+// and its guard against losing changes, the deletion with its confirmation, the import and the export of CSV files, and the
+// call of a contact. It also holds the suggestion source that adds the availability to the Dial screen's suggestions.
+//
+// The address book belongs to the SLOW lane of the application core: the UI goroutine never touches the model. Every read and
+// write is a job (Services.SlowJob) that runs one method of the model and hands back a copy of what it left (the contacts the
+// search shows, how many the book holds, whether it is loaded) together with the error of the method; the view reads the copy.
+// The presence watches belong to the same lane (intents.ContactsPresence) and follow the destination: they start when Contacts
+// is shown and the list is loaded, are reconciled whenever the list or the account state changes, and are dropped when the user
+// leaves.
+//
+// A call is the CALL lane's: Services.PlaceCall, once per press, the failure inline.
+package contacts
+
+import (
+	"hash/fnv"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/egoist/mygo/ui"
+
+	"dringgphone/desktop/internal/app"
+	ccontacts "dringgphone/desktop/internal/core/contacts"
+	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/core/intents"
+	"dringgphone/desktop/internal/core/present"
+	"dringgphone/desktop/internal/core/state"
+	"dringgphone/desktop/internal/kit"
+	"dringgphone/desktop/internal/ui/shell"
+)
+
+const (
+	// pollEvery is how often the availability read on the slow lane is looked at again while contacts are watched: the core
+	// does not wake the screens for a presence event (it only folds it into the watches), so the view asks.
+	pollEvery = 2 * time.Second
+	// noticeLife is how long a confirmation stays.
+	noticeLife = 6 * time.Second
+	// exportName is the name proposed for the export file.
+	exportName = "contacts-export.csv"
+)
+
+// Option configures New.
+type Option func(*Dest)
+
+// WithPicker replaces the system's file dialogs (tests).
+func WithPicker(p Picker) Option {
+	return func(d *Dest) {
+		if p != nil {
+			d.picker = p
+		}
+	}
+}
+
+// WithPresence says where the presence watches of a job are found. The default is the Env of the lane; a headless run whose Env has
+// none gives its own.
+func WithPresence(fn func(*app.Env) *intents.ContactsPresence) Option {
+	return func(d *Dest) {
+		if fn != nil {
+			d.presence = fn
+		}
+	}
+}
+
+// WithRowObserver has fn called with the index of every row the view builds (tests count what a frame builds).
+func WithRowObserver(fn func(index int)) Option { return func(d *Dest) { d.rowSeen = fn } }
+
+// WithPollInterval sets how often the availability is read while contacts are watched.
+func WithPollInterval(every time.Duration) Option {
+	return func(d *Dest) {
+		if every > 0 {
+			d.pollEvery = every
+		}
+	}
+}
+
+// book is the copy of the address book the view reads.
+type book struct {
+	rows   []ccontacts.Contact
+	total  int
+	loaded bool
+}
+
+func snap(e *app.Env, query string) book {
+	return book{rows: e.Contacts.Search(query), total: len(e.Contacts.Contacts()), loaded: e.Contacts.Loaded()}
+}
+
+type presenceKey struct {
+	account domain.Option[domain.AccountID]
+	rev     uint64
+	n       int
+	hash    uint64
+}
+
+// Dest is the Contacts destination.
+type Dest struct {
+	svc       shell.Services
+	picker    Picker
+	presence  func(*app.Env) *intents.ContactsPresence
+	pollEvery time.Duration
+
+	// the book, as the slow lane last showed it
+	rows   []ccontacts.Contact
+	total  int
+	loaded bool
+	// state of the work
+	query     string
+	searchSeq uint64
+	busy      bool
+	picking   bool
+	placing   bool
+	// feedback
+	err         error
+	notice      string
+	noticeUntil time.Time
+	callErr     domain.Option[domain.PresentableError]
+	callRefusal string
+
+	// the choice and what is open
+	list       kit.RowListState
+	sel        domain.Option[ccontacts.Uuid]
+	wantSel    domain.Option[ccontacts.Uuid]
+	detailOpen bool
+	form       *form
+	delOpen    bool
+	delTarget  ccontacts.Contact
+
+	// keyboard
+	focusSearch bool
+	searchGen   int
+	pendingCopy string
+	listFocus   bool
+	pointer     bool
+
+	// availability
+	active    bool
+	st        *state.AppState
+	presKey   presenceKey
+	presKeyOK bool
+	presSeq   uint64
+	avail     intents.PresenceSnapshot
+	watching  bool
+	polling   bool
+	pollDue   time.Time
+
+	// groups cache
+	groups    []string
+	groupsFor uint64
+	rowsVer   uint64
+	rowSeen   func(int)
+	built     int
+}
+
+// New builds the destination over the window's services.
+func New(svc shell.Services, opts ...Option) *Dest {
+	d := &Dest{svc: svc, picker: nativePicker{svc: svc}, pollEvery: pollEvery,
+		presence: func(e *app.Env) *intents.ContactsPresence { return e.Presence }}
+	for _, o := range opts {
+		o(d)
+	}
+	return d
+}
+
+// ID implements shell.Destination.
+func (d *Dest) ID() shell.DestID { return shell.DestContacts }
+
+// Title implements shell.Destination.
+func (d *Dest) Title(loc i18n.Localizer) string { return loc.T(i18n.TabContacts) }
+
+// Entered loads the book once (a book that failed to load is loaded again), refreshes the list and starts the availability.
+func (d *Dest) Entered(f shell.Frame) {
+	d.active = true
+	d.st = f.Snap.State
+	d.detailOpen = false
+	d.presKeyOK = false
+	if !d.loaded {
+		d.load(false)
+	} else {
+		d.search()
+	}
+	d.syncPresence()
+}
+
+// Left drops every presence watch: availability is only watched while Contacts is shown (UI-170). A form that is open stays as it
+// is for when the user comes back.
+func (d *Dest) Left() {
+	d.active = false
+	d.presSeq++
+	d.avail, d.watching, d.polling, d.presKeyOK = nil, false, false, false
+	d.callErr, d.callRefusal = domain.None[domain.PresentableError](), ""
+	d.delOpen = false
+	pf := d.presence
+	d.svc.SlowJob(func(e *app.Env) {
+		if p := pf(e); p != nil {
+			p.Clear(e.Store)
+		}
+	}, func() {})
+}
+
+// Observe follows the account state: the watches are made again when the account, the registration or the presence revision
+// changed.
+func (d *Dest) Observe(f shell.Frame) {
+	d.st = f.Snap.State
+	d.syncPresence()
+}
+
+// ShowsDetail: in the compact layout the form, or the detail of a contact, is the top of the stack.
+func (d *Dest) ShowsDetail() bool {
+	return d.form != nil || (d.detailOpen && d.sel.IsSome() && d.contact(d.sel.UnwrapOr(ccontacts.Uuid{})).IsSome())
+}
+
+// Back pops the compact stack: the form (asking first when it holds changes), then the detail.
+func (d *Dest) Back() bool {
+	switch {
+	case d.form != nil:
+		d.closeForm()
+		return true
+	case d.detailOpen:
+		d.detailOpen = false
+		return true
+	}
+	return false
+}
+
+// Escape closes the topmost layer: a confirmation, the form (asking first when it holds changes), the compact detail.
+func (d *Dest) Escape() bool {
+	switch {
+	case d.form != nil && d.form.discard:
+		d.form.discard = false
+		return true
+	case d.delOpen:
+		d.delOpen = false
+		return true
+	}
+	return d.Back()
+}
+
+// Typed: a typed digit or letter is never a tone here and never dials (UI-183).
+func (d *Dest) Typed(shell.Frame, rune) bool { return true }
+
+// ---- the slow lane ----
+
+// write runs op on the address book, then shows the book it left; one at a time (a second press while one runs does nothing).
+// after gets the error of op.
+func (d *Dest) write(op func(*app.Env) error, after func(error)) bool {
+	if d.busy {
+		return false
+	}
+	d.busy = true
+	d.err, d.notice = nil, ""
+	d.searchSeq++
+	seq, q := d.searchSeq, d.query
+	var b book
+	var err error
+	d.svc.SlowJob(func(e *app.Env) {
+		err = op(e)
+		b = snap(e, q)
+	}, func() {
+		d.busy = false
+		d.show(b, seq)
+		after(err)
+	})
+	return true
+}
+
+// show applies a copy of the book; the rows only when no newer search was asked for meanwhile.
+func (d *Dest) show(b book, seq uint64) {
+	d.total, d.loaded = b.total, b.loaded
+	if seq == d.searchSeq {
+		d.rows = b.rows
+		d.rowsVer++
+	}
+	d.syncPresence()
+}
+
+// search asks the model for the contacts matching the query (the last asked wins: an older answer is dropped).
+func (d *Dest) search() {
+	d.searchSeq++
+	seq, q := d.searchSeq, d.query
+	var b book
+	d.svc.SlowJob(func(e *app.Env) { b = snap(e, q) }, func() { d.show(b, seq) })
+}
+
+// load reads the book from its file when it is not loaded (force: again).
+func (d *Dest) load(force bool) {
+	d.write(func(e *app.Env) error {
+		if force || !e.Contacts.Loaded() {
+			return e.Contacts.Load()
+		}
+		return nil
+	}, func(err error) { d.err = err })
+}
+
+func (d *Dest) contact(id ccontacts.Uuid) domain.Option[ccontacts.Contact] {
+	for _, c := range d.rows {
+		if c.ID == id {
+			return domain.Some(c)
+		}
+	}
+	return domain.None[ccontacts.Contact]()
+}
+
+// ---- availability ----
+
+// syncPresence makes the presence watches match the list (UI-168, 170): only while Contacts is shown and the book is loaded,
+// for the first MaxContactPresence contacts, on the account the calls leave from. A request equal to the last one is not sent
+// again.
+func (d *Dest) syncPresence() {
+	if d.st == nil {
+		return
+	}
+	active := d.active && d.loaded
+	account := domain.None[domain.AccountID]()
+	if active {
+		account = intents.PresenceAccount(d.st, domain.None[domain.UUID]())
+	}
+	var list []ccontacts.Contact
+	if account.IsSome() {
+		list = slices.Clone(d.rows[:min(len(d.rows), intents.MaxContactPresence)])
+	}
+	h := fnv.New64a()
+	for _, c := range list {
+		h.Write(c.ID[:])
+		h.Write([]byte(c.Address))
+		h.Write([]byte{0})
+	}
+	key := presenceKey{account: account, rev: d.st.PresenceRevision, n: len(list), hash: h.Sum64()}
+	if d.presKeyOK && key == d.presKey {
+		return
+	}
+	d.presKey, d.presKeyOK = key, true
+	d.presSeq++
+	seq := d.presSeq
+	d.avail, d.watching = nil, false
+	pf := d.presence
+	var out intents.PresenceSnapshot
+	d.svc.SlowJob(func(e *app.Env) {
+		if p := pf(e); p != nil {
+			p.Reconcile(e.Store, list, domain.None[domain.UUID](), active)
+			out = p.Snapshot()
+		}
+	}, func() {
+		if seq == d.presSeq {
+			d.avail, d.watching = out, len(out) > 0
+		}
+	})
+}
+
+// poll reads the availability the lane holds, at most one read at a time and one per interval (events are folded into the watches
+// on the lane without waking the screens).
+func (d *Dest) poll(c *ui.Context) {
+	if !d.active || !d.watching {
+		return
+	}
+	now := c.Now()
+	if !d.polling && !now.Before(d.pollDue) {
+		d.polling = true
+		d.pollDue = now.Add(d.pollEvery)
+		seq := d.presSeq
+		pf := d.presence
+		var out intents.PresenceSnapshot
+		d.svc.SlowJob(func(e *app.Env) {
+			if p := pf(e); p != nil {
+				out = p.Snapshot()
+			}
+		}, func() {
+			d.polling = false
+			if seq == d.presSeq && d.active {
+				d.avail = out
+			}
+		})
+	}
+	if wait := d.pollDue.Sub(now); wait > 0 {
+		c.After(wait)
+	}
+}
+
+// status is the availability of a contact as the glyph and the word the views show (none for Unknown: nothing is claimed).
+func (d *Dest) status(loc i18n.Localizer, id ccontacts.Uuid) (kit.PresenceStatus, string) {
+	s, ok := d.avail[id]
+	if !ok {
+		return kit.StatusNone, ""
+	}
+	switch s {
+	case domain.PresenceAvailable:
+		return kit.StatusAvailable, loc.T(i18n.ContactAvailable)
+	case domain.PresenceBusy:
+		return kit.StatusBusy, loc.T(i18n.ContactBusy)
+	case domain.PresenceAway:
+		return kit.StatusAway, loc.T(i18n.ContactAway)
+	case domain.PresenceOffline:
+		return kit.StatusOffline, loc.T(i18n.ContactOffline)
+	}
+	return kit.StatusNone, ""
+}
+
+// ---- call ----
+
+// reason is why a contact cannot be called now, the same rule as the Dial screen's Call button.
+func (d *Dest) reason(f shell.Frame, loc i18n.Localizer, address string) domain.Option[string] {
+	s := f.Snap.State
+	return present.CallDisabledReason(loc, s.Engine, len(s.Profiles) > 0, len(s.DialableProfiles()) > 0, address, d.placing, len(s.LiveCalls()))
+}
+
+// call places the call once, on the account the dial rules choose; the dial draft is not touched and no tone is sent. A refusal
+// or a failure stays here as a line; success shows Calls.
+func (d *Dest) call(f shell.Frame, c ccontacts.Contact) {
+	if d.placing || d.busy {
+		return
+	}
+	loc := d.svc.Loc()
+	d.callErr, d.callRefusal, d.notice = domain.None[domain.PresentableError](), "", ""
+	if r, ok := d.reason(f, loc, c.Address).Get(); ok {
+		d.callRefusal = r
+		return
+	}
+	d.placing = true
+	d.svc.PlaceCall(present.Destination(c.Address), domain.None[domain.UUID](), func(_ domain.CallID, err error) {
+		d.placing = false
+		if err != nil {
+			p, ok := intents.Presentable(err)
+			if !ok {
+				p = domain.NewPresentableError(loc.T(i18n.ActionPlaceCall), err.Error())
+			}
+			d.callErr = domain.Some(p)
+			return
+		}
+		d.svc.Go(shell.DestCalls)
+	})
+}
+
+// ---- delete ----
+
+func (d *Dest) askDelete(c ccontacts.Contact) {
+	if d.busy {
+		return
+	}
+	d.delTarget, d.delOpen = c, true
+	d.err, d.notice = nil, ""
+}
+
+func (d *Dest) confirmDelete(loc i18n.Localizer) {
+	id := d.delTarget.ID
+	d.delOpen = false
+	d.write(func(e *app.Env) error { return e.Contacts.Delete(id) }, func(err error) {
+		if err != nil {
+			d.err = err
+			return
+		}
+		d.notice = loc.T(i18n.ContactDeleted)
+		d.noticeUntil = time.Time{}
+		if d.sel == domain.Some(id) {
+			d.sel, d.detailOpen = domain.None[ccontacts.Uuid](), false
+		}
+	})
+}
+
+// ---- import and export ----
+
+func (d *Dest) startImport(loc i18n.Localizer) {
+	if d.picking || d.busy || !d.loaded {
+		return
+	}
+	d.picking = true
+	d.picker.Open(tr(loc, strImportTitle), tr(loc, strCsvFilter), func(path string, err error) {
+		d.picking = false
+		switch {
+		case err != nil:
+			d.err = ccontacts.ContactsError{Kind: ccontacts.KindStorage, Detail: err.Error()}
+		case path != "":
+			d.importPath(loc, path)
+		}
+	})
+}
+
+// importPath reads the file (bounded) and imports it atomically: the whole file is checked before the book changes.
+func (d *Dest) importPath(loc i18n.Localizer, path string) {
+	var sum ccontacts.ImportSummary
+	d.write(func(e *app.Env) error {
+		text, err := ccontacts.ReadCSV(path)
+		if err != nil {
+			return err
+		}
+		sum, err = e.Contacts.ImportCSV(text)
+		return err
+	}, func(err error) {
+		if err != nil {
+			d.err = err
+			return
+		}
+		d.notice = loc.Tr(i18n.ContactsImported, i18n.A("imported", sum.Imported), i18n.A("skipped", sum.Skipped))
+		d.noticeUntil = time.Time{}
+	})
+}
+
+func (d *Dest) startExport(loc i18n.Localizer) {
+	if d.picking || d.busy || !d.loaded {
+		return
+	}
+	d.picking = true
+	d.picker.Save(tr(loc, strExportTitle), exportName, tr(loc, strCsvFilter), func(path string, err error) {
+		d.picking = false
+		switch {
+		case err != nil:
+			d.err = ccontacts.ContactsError{Kind: ccontacts.KindStorage, Detail: err.Error()}
+		case path != "":
+			d.exportPath(loc, path)
+		}
+	})
+}
+
+// exportPath writes the book as CSV; the file of the app's own book is refused (the model's own check).
+func (d *Dest) exportPath(loc i18n.Localizer, path string) {
+	d.write(func(e *app.Env) error {
+		text, err := e.Contacts.ExportCSV()
+		if err != nil {
+			return err
+		}
+		var protected *string
+		if r, ok := e.ContactsRepo.(interface{ Path() (string, error) }); ok {
+			if p, err := r.Path(); err == nil {
+				protected = &p
+			}
+		}
+		return ccontacts.WriteCSV(path, text, protected)
+	}, func(err error) {
+		if err != nil {
+			d.err = err
+			return
+		}
+		d.notice = loc.T(i18n.ContactsExported)
+		d.noticeUntil = time.Time{}
+	})
+}
+
+// ---- keyboard ----
+
+// Shortcuts are the keyboard shortcuts of Contacts: Mod+F searches, Mod+N adds a contact, Delete asks to delete the contact of the
+// row and Mod+C copies its number, both only while the list has the keyboard focus (a Delete typed in a field is the field's).
+// Enter on a row calls and needs no shortcut (the list's own).
+func (d *Dest) Shortcuts(os kit.OS, loc i18n.Localizer) []shell.Shortcut {
+	mod, modName := ui.Ctrl, "Ctrl"
+	if os == kit.Darwin {
+		mod, modName = ui.Super, "Cmd"
+	}
+	del, delCap := ui.KeyDelete, tr(loc, strKeyCapDelete)
+	if os == kit.Darwin {
+		del = ui.KeyBackspace // the Delete key of a Mac keyboard deletes backwards
+	}
+	return []shell.Shortcut{
+		{Mods: mod, Key: ui.KeyF, Caps: []string{modName, "F"}, Label: tr(loc, strShortcutSearch), New: true, Run: d.FocusSearch},
+		{Mods: mod, Key: ui.KeyN, Caps: []string{modName, "N"}, Label: tr(loc, strShortcutNew), New: true, Run: d.AddContact},
+		{Mods: 0, Key: del, Caps: []string{delCap}, Label: tr(loc, strShortcutDelete), New: true, Run: d.deleteSelected},
+		{Mods: mod, Key: ui.KeyC, Caps: []string{modName, "C"}, Label: tr(loc, strShortcutCopy), New: true, Run: d.copySelected},
+	}
+}
+
+// FocusSearch moves the keyboard to the search field (Mod+F). Behind a form there is no field: it does nothing.
+func (d *Dest) FocusSearch() {
+	if d.svc.Frame().Compact() && d.ShowsDetail() {
+		return // the field is not on screen
+	}
+	d.focusSearch = true
+	d.searchGen++
+}
+
+// AddContact opens the empty form (Mod+N, the Add button): not while the book is busy, not loaded or a file is being chosen.
+func (d *Dest) AddContact() { d.openForm(domain.None[ccontacts.Contact]()) }
+
+func (d *Dest) selectedContact() (ccontacts.Contact, bool) {
+	id, ok := d.sel.Get()
+	if !ok {
+		return ccontacts.Contact{}, false
+	}
+	return d.contact(id).Get()
+}
+
+func (d *Dest) deleteSelected() {
+	if !d.listFocus || d.form != nil || d.delOpen {
+		return
+	}
+	if c, ok := d.selectedContact(); ok {
+		d.askDelete(c)
+	}
+}
+
+func (d *Dest) copySelected() {
+	if !d.listFocus || d.form != nil || d.delOpen {
+		return
+	}
+	if c, ok := d.selectedContact(); ok {
+		d.pendingCopy = c.Address
+	}
+}
+
+// groupOf is the heading letter of a contact (an initial that is not a letter falls under "#").
+func groupOf(c ccontacts.Contact) string {
+	for _, r := range strings.TrimSpace(c.Name) {
+		if unicode.IsLetter(r) {
+			return string(unicode.ToUpper(r))
+		}
+		break
+	}
+	return "#"
+}
+
+// headings returns the heading of the group every row opens ("" for a row in the group of the one above), cached for the rows.
+func (d *Dest) headings() []string {
+	if d.groups != nil && d.groupsFor == d.rowsVer && len(d.groups) == len(d.rows) {
+		return d.groups
+	}
+	out := make([]string, len(d.rows))
+	prev := ""
+	for i, c := range d.rows {
+		if g := groupOf(c); g != prev {
+			out[i], prev = g, g
+		}
+	}
+	d.groups, d.groupsFor = out, d.rowsVer
+	return out
+}
+
+// Rows is the number of rows the view built since the destination was made (for tests).
+func (d *Dest) Rows() int { return d.built }
+
+var _ shell.Destination = (*Dest)(nil)

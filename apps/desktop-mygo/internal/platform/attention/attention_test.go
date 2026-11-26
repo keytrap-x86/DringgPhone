@@ -24,6 +24,7 @@ func TestOtherPlatformsDoNothing(t *testing.T) {
 }
 
 // Rust: foreground.rs::unknown_title_is_not_found (adapted: no window)
+// Parity rows: PLAT-162.
 func TestUnknownTitleIsNotFound(t *testing.T) {
 	o := Options{Window: func() Window { return nil }}
 	if Raise(o, false) != NotFound {
@@ -35,6 +36,7 @@ func TestUnknownTitleIsNotFound(t *testing.T) {
 // new (no Rust test): PLAT foreground: raise sequence, restore of a minimised window, flash when focus is refused.
 // Spec policy: a minimised window is only flashed; AlwaysRaise reproduces the old app (restore, top, show; Show
 // focuses, there is no separate Focus call).
+// Parity rows: PLAT-149, PLAT-151, PLAT-152, PLAT-162.
 func TestRaiseSequence(t *testing.T) {
 	w := &FakeWindow{Focusable: true, Minimized: true}
 	o := Options{Window: func() Window { return w }, Policy: PolicyAlwaysRaise}

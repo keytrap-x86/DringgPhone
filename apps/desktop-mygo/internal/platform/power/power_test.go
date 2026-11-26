@@ -7,6 +7,7 @@ import (
 )
 
 // Rust: wake.rs::jump_decision
+// Parity rows: PLAT-198.
 func TestJumpDecision(t *testing.T) {
 	s := func(n int) time.Duration { return time.Duration(n) * time.Second }
 	if IsWakeJump(s(5), s(5), s(15)) || IsWakeJump(s(6), s(5), s(15)) || IsWakeJump(s(0), s(5), s(15)) {

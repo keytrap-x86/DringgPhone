@@ -34,6 +34,7 @@ func reg(device, user, desktop string) *fakeReg {
 }
 
 // Rust: audio.rs::windows_microphone_decision_table
+// Parity rows: PLAT-158, PLAT-160.
 func TestWindowsDecisionTable(t *testing.T) {
 	cases := []struct {
 		name                  string
@@ -58,6 +59,7 @@ func TestWindowsDecisionTable(t *testing.T) {
 }
 
 // The three reads are exactly the Rust ones, and the probe only reads.
+// Parity rows: PLAT-157.
 func TestWindowsReadsTheThreeValues(t *testing.T) {
 	f := reg("", "", "")
 	Check("windows", f)
@@ -71,6 +73,7 @@ func TestWindowsReadsTheThreeValues(t *testing.T) {
 }
 
 // macOS and Linux: Rust reports NotApplicable; the registry is never touched, even when a reader is given.
+// Parity rows: PLAT-161.
 func TestOtherOSesAreUnknownAndNeverRead(t *testing.T) {
 	for _, goos := range []string{"darwin", "linux", "freebsd", ""} {
 		f := reg("Deny", "Deny", "Deny")
@@ -86,6 +89,7 @@ func TestOtherOSesAreUnknownAndNeverRead(t *testing.T) {
 	}
 }
 
+// Parity rows: PLAT-159.
 func TestTextsFollowTheReason(t *testing.T) {
 	loc := i18n.NewLocalizer(i18n.ChooseLanguage("en", nil))
 	st := Check("windows", reg("", "Deny", ""))
@@ -106,6 +110,7 @@ func TestTextsFollowTheReason(t *testing.T) {
 	}
 }
 
+// Parity rows: PLAT-161.
 func TestSystemProbeOnThisOS(t *testing.T) {
 	p := System("darwin")
 	if p() != (Status{}) {

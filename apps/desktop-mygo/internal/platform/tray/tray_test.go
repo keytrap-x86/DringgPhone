@@ -27,6 +27,7 @@ func callEv(id domain.CallID, st domain.CallState, uri string) domain.Event {
 }
 
 // Rust: tray/mod.rs::menu_model_to_tray_entries
+// Parity rows: PLAT-108, PLAT-109.
 func TestMenuModelToTrayEntries(t *testing.T) {
 	s := state.NewAppState()
 	v := ViewOf(en, s)
@@ -66,6 +67,7 @@ func TestMenuModelToTrayEntries(t *testing.T) {
 }
 
 // Rust: tray/mod.rs::menu_ids_to_commands
+// Parity rows: PLAT-110, PLAT-111.
 func TestMenuIdsToCommands(t *testing.T) {
 	ok := map[string]Command{
 		"show": {Kind: CommandShowWindow}, "settings": {Kind: CommandSettings}, "quit": {Kind: CommandQuit},
@@ -115,6 +117,7 @@ func TestPNGIconsDecodeAndTemplateIsMonochrome(t *testing.T) {
 
 // new (no Rust test): PLAT tray menu diffing: identical views make no MyGo call; a tooltip/icon change does not
 // rebuild the menu; a menu change does not touch the icon.
+// Parity rows: PLAT-123, PLAT-127.
 func TestMenuRebuildOnlyWhenTheModelChanges(t *testing.T) {
 	surf := &FakeSurface{}
 	c := New(Options{Surface: surf, OS: "linux", HostAvailable: func() bool { return true }})
@@ -148,6 +151,7 @@ func TestMenuRebuildOnlyWhenTheModelChanges(t *testing.T) {
 }
 
 // new (no Rust test): PLAT tray: clicks reach the sink as values; unknown ids are dropped; Close destroys the icon.
+// Parity rows: PLAT-124.
 func TestClicksAreDeliveredAsValues(t *testing.T) {
 	surf := &FakeSurface{}
 	got := make(chan Command, 4)
@@ -326,6 +330,7 @@ func TestWatcherAvailabilityDecision(t *testing.T) {
 }
 
 // new: M7 with no host the controller reports unavailable once and never creates an icon (Linux, injected check).
+// Parity rows: PLAT-131.
 func TestLinuxWithoutHostReportsUnavailable(t *testing.T) {
 	var reported atomic.Int32
 	surf := &FakeSurface{}

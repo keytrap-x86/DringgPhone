@@ -64,3 +64,6 @@ const (
 	// SegmentedPadXTight is the side padding of an option when the labels do not fit with SegmentedPadX.
 	SegmentedPadXTight float32 = 4
 )
+
+// IncomingBannerHostMin is the room the banner keeps for the host of "sip:<number>@host" beside the whole number.
+const IncomingBannerHostMin float32 = 40

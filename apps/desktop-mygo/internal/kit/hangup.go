@@ -22,6 +22,10 @@ type HangUpProps struct {
 	// Rearm re-arms the button after a hang up that failed: the application raises the counter (monotonically) and the
 	// button reports once more. It clears the latch only; the guard clock belongs to the call.
 	Rearm uint64
+
+	// Latch is the screen's shared report latch (see CallLatch): set it when this control can be swapped for, or shown beside,
+	// another one of the same call. Nil keeps the control's own.
+	Latch *CallLatch
 	Key   any
 }
 
@@ -40,8 +44,9 @@ type HangUpResult struct {
 // is never a click; a key activates only if it is a fresh press (not an auto-repeat) and 600 ms have passed since the button
 // gained the keyboard focus; a pointer or assistive press is never guarded; the button reports once per CallID, and again
 // after Rearm is raised (a hang up that failed). The guard and the latch live in this control, keyed by CallID: build it
-// with the same Key and CallID for the whole life of the call. A screen that shows the card's own Hang up at some heights
-// and this one at others keeps what it has reported in its own state, since the two controls do not share a latch.
+// with the same Key and CallID for the whole life of the call. A screen that shows the card's own Hang up at some heights and
+// this one at others, or that hides this one for a frame, MUST pass one shared CallLatch as Latch to both, or the swap or the
+// remount reports the hang up twice.
 //
 //	if kit.HangUpButton(c, kit.HangUpProps{Label: tr("Raccrocher"), CallID: call.ID, Rearm: call.HangUpRetries}).HangUp { hangUp(call.ID) }
 func HangUpButton(c *ui.Context, p HangUpProps) HangUpResult {
@@ -51,7 +56,7 @@ func HangUpButton(c *ui.Context, p HangUpProps) HangUpResult {
 		key = "hangup-bar"
 	}
 	root := ui.Row(c.Key(key)).AlignSelf(ui.Stretch).MinWidth(0).Shrink(0)
-	g, _ := guardOf(root, p.CallID, p.Rearm)
+	g, _ := guardOfL(root, p.CallID, p.Rearm, p.Latch)
 	res.Rect = root.Bounds()
 	root.Children(func() {
 		res.HangUp = hangUpControl(c, g, p.Label, p.AccessLabel, p.Hint, p.Compact, p.Disabled, &res.Guarded)

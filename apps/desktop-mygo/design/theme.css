@@ -53,8 +53,8 @@
   --ui-dialog-shadow: #0c0a0924;
   --ui-texture-dot: #79716b26;
   /* Switch (DringgPhone): the off track is 3:1 or more against white and against the muted surface, the thumb 3:1 or
-     more against both tracks, so on and off are told apart in the thumb position and the track tone, never by hue alone
-     (WCAG 1.4.11; asserted by TestToggleAndFocusTokenContrast). */
+     more against both tracks. On and off are told apart by the thumb position and by hue (grey track off, blue on), not by
+     luminance: both tracks are mid-tone (WCAG 1.4.11; asserted by TestToggleAndFocusTokenContrast). */
   --ui-toggle-track: #8a847f;
   --ui-toggle-thumb: #ffffff;
   --ui-toggle-on: var(--ui-accent);

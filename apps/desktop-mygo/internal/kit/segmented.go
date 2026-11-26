@@ -144,7 +144,8 @@ func Segmented(c *ui.Context, p SegmentedProps) SegmentedResult {
 				Background(fade(seg, env, "bg", look.Background)).TextColor(fade(seg, env, "fg", look.Foreground))
 			switch {
 			case plan.widths != nil:
-				seg = seg.Width(plan.widths[i])
+				// Grow keeps the options filling the track in the frame after the pane grew (the widths come from the previous frame)
+				seg = seg.Grow(1).Basis(plan.widths[i])
 			case p.Fill:
 				seg = seg.Grow(1).Shrink(1)
 			}
@@ -169,8 +170,10 @@ func Segmented(c *ui.Context, p SegmentedProps) SegmentedResult {
 						t = t.MaxLines(tokens.SegmentedWrapLines).TextAlign(ui.Center)
 					} else {
 						t = t.SingleLine()
-						if plan.cut {
-							t = t.Tooltip(o.Label) // the label may end with an ellipsis: its full text is the tooltip
+						// a label that ends with an ellipsis (decided from the previous frame's width of the text, or by the plan)
+						// carries its full text as a tooltip, with or without Fill
+						if plan.cut || t.Bounds().W+0.5 < measureLine(c, o.Label, tokens.SegmentedText) {
+							t = t.Tooltip(o.Label)
 						}
 					}
 				}

@@ -3,6 +3,7 @@ package kit
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -103,5 +104,81 @@ func TestRowListHeaderSlot(t *testing.T) {
 	kittest.Settle(tt)
 	if st.Selected() < 0 && !tt.Focused("Historique") {
 		t.Error("the second Tab stop is not the list")
+	}
+}
+
+// Reviewer scenario: Focus requested while the list is not built (another tab) must expire, not steal the focus when the list is
+// built much later; and a request for a list that IS built next frame still lands and really holds the keyboard.
+func TestRowListStateFocusExpires(t *testing.T) {
+	now := time.Unix(1000, 0)
+	rowListNow = func() time.Time { return now }
+	defer func() { rowListNow = time.Now }()
+	var st RowListState
+	showList := true
+	tt := stretchView(t, kittest.Options{W: 360, H: 400, ReduceMotion: true}, func(c *ui.Context, env theme.Env) {
+		ui.Column(c.Key("page")).Grow(1).AlignSelf(ui.Stretch).Children(func() {
+			Button(c, ButtonProps{Key: "b", Label: "Champ"})
+			if showList {
+				RowList(c, RowListProps{State: &st, Count: 20, ListLabel: "Historique",
+					Label: func(i int) string { return fmt.Sprintf("Contact %d", i) },
+					Row: func(r RowListRow) {
+						HistoryRow(c, HistoryRowProps{Key: r.Index, Name: fmt.Sprintf("Contact %d", r.Index), Time: "14:02", List: &r})
+					}})
+			}
+		})
+	})
+	kittest.Settle(tt)
+	showList = false
+	tt.Frame()
+	st.Focus(3)
+	tt.Frame()
+	tt.Frame()
+	now = now.Add(2 * time.Second) // the user is elsewhere for a while
+	kittest.Tab(tt)
+	showList = true
+	tt.Frame()
+	kittest.Settle(tt)
+	if st.Selected() == 3 {
+		t.Error("a request made while the list was not built stole the focus when it was built later")
+	}
+	// a fresh request for a built list lands and the list holds the keyboard: an arrow key moves from that row
+	st.Focus(3)
+	tt.Frame()
+	kittest.Settle(tt)
+	if st.Selected() != 3 {
+		t.Fatalf("Focus(3) chose %d", st.Selected())
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	kittest.Settle(tt)
+	if st.Selected() != 4 {
+		t.Errorf("Down after Focus(3) chose %d: the list does not hold the keyboard", st.Selected())
+	}
+}
+
+// RowListProps.Height gives the list that height (header and list together with a Header); it used to leave the list zero high.
+func TestRowListHeightIsHonoured(t *testing.T) {
+	for _, hdr := range []bool{false, true} {
+		var st RowListState
+		var res RowListResult
+		tt := stretchView(t, kittest.Options{W: 360, H: 700, ReduceMotion: true}, func(c *ui.Context, env theme.Env) {
+			p := RowListProps{State: &st, Count: 1000, ListLabel: "Historique", Height: 300,
+				Label: func(i int) string { return fmt.Sprintf("Contact %d", i) },
+				Row: func(r RowListRow) {
+					HistoryRow(c, HistoryRowProps{Key: r.Index, Name: fmt.Sprintf("Contact %d", r.Index), Time: "14:02", List: &r})
+				}}
+			if hdr {
+				p.Header = func() { Text(c, "Titre", tokens.PageTitle) }
+			}
+			res = RowList(c, p)
+		})
+		kittest.Settle(tt)
+		first, last := st.Visible()
+		if res.Rect.H < 200 || res.Rect.H > 300.5 || last < 3 || first != 0 {
+			t.Errorf("header=%v: list %+v showing rows %d..%d with Height 300", hdr, res.Rect, first, last)
+		}
+		if !hdr && (res.Rect.H < 299.5) {
+			t.Errorf("without a header the list is exactly Height: %.1f", res.Rect.H)
+		}
 	}
 }

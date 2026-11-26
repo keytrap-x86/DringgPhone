@@ -37,7 +37,10 @@ type CallBarProps struct {
 	// Rearm re-arms Hang up after a hang up that failed: the application raises
 	// the counter (monotonically) and the button reports once more.
 	Rearm uint64
-	// Width is the bar's width; below tokens.CallBarSmallWidth the avatar is 24
+
+	// Latch is the screen's shared report latch (see CallLatch): set it when this control can be swapped for, or shown beside,
+	// another one of the same call. Nil keeps the control's own.
+	Latch *CallLatch // Width is the bar's width; below tokens.CallBarSmallWidth the avatar is 24
 	// and the state text drops, keeping the duration. Zero uses the component's own width of the previous frame (the pane's, never the window's).
 	Width float32
 	Key   any
@@ -105,6 +108,7 @@ type CallControlRowProps struct {
 	// Hang up (Mute and Hold only ignore key auto-repeat).
 	CallID any
 	Rearm  uint64
+	Latch  *CallLatch
 	Key    any
 }
 
@@ -129,7 +133,7 @@ func CallControlRow(c *ui.Context, p CallControlRowProps) CallControlRowResult {
 		size = tokens.CallBarAction
 	}
 	row := ui.Row(cc).AlignItems(ui.Center).Gap(tokens.CallActionGap).Shrink(0)
-	g, _ := guardOf(row, p.CallID, p.Rearm)
+	g, _ := guardOfL(row, p.CallID, p.Rearm, p.Latch)
 	res.Rect = row.Bounds()
 	row.Children(func() {
 		if p.Mute.present() && p.Mute.Icon != nil {
@@ -155,7 +159,7 @@ func CallBar(c *ui.Context, p CallBarProps) CallBarResult {
 	}
 	env := theme.Of(cc)
 	e := ui.Row(cc)
-	g, _ := guardOf(e, p.CallID, p.Rearm)
+	g, _ := guardOfL(e, p.CallID, p.Rearm, p.Latch)
 	w := paneWidth(cc, e, p.Width)
 	small := w < tokens.CallBarSmallWidth
 	tone := CallToneColors(env, p.Status.Tone)

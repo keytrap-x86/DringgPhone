@@ -66,7 +66,8 @@
 //     600 ms after it gained the focus, and reports at most once per CallID (one
 //     latch for Answer and Decline, one for Hang up, one for Complete) until the
 //     application changes CallID or raises Rearm after a failed attempt. HangUpButton is the standalone
-//     Hang up (a screen's pinned bar; CallCardProps.NoHangUp drops the card's own button). The
+//     Hang up; a screen that can show a call action in more than one place shares one CallLatch (the latch a widget keeps itself is lost when the
+//     widget is swapped or remounted) (a screen's pinned bar; CallCardProps.NoHangUp drops the card's own button). The
 //     guard and the latch are keyed by the call identity the application passes
 //     (CallID, comparable: the call's id, never a position), so a button armed
 //     for one call is never armed for another that comes to the same place.

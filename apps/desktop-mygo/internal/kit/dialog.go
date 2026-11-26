@@ -3,6 +3,7 @@ package kit
 import (
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -217,10 +218,12 @@ type DialogProps struct {
 	// Body) and the first button. Use it instead of a column with a margin of your own in Body: the spacing is then the same
 	// in every dialog. For DialogSmall it sits below Body; for the others at the end of the body.
 	Actions func()
-	// Opener, when set, is the handle (ui.Element.Bind) of the control that opened the dialog. The kit gives it the keyboard
-	// focus again in the frame the dialog goes from open to closed, whatever closed it (Escape, the backdrop, the close
-	// button, the application clearing Open). MyGo already returns the focus to the element that had it; Opener covers the
-	// opener that is not the element that had the focus (a menu item that has gone, a control rebuilt under another key).
+	// Opener, when set, is the handle (ui.Element.Bind) of the control that opened the dialog. MyGo already returns the focus to
+	// the element that had it; Opener covers an opener that is not that element (a control rebuilt under another key). After the
+	// dialog closes, whatever closed it, the kit watches for a few frames (at most half a second): if NOTHING has the keyboard
+	// focus it asks once for the opener, and it never takes the focus from anything else (a field the screen focuses in the
+	// closing frame, what the user clicks). It cancels its own request when the watch ends, so an opener that is absent never
+	// gets focus later, when it comes back.
 	Opener *ui.Handle
 	// ScrollbarGutter reserves that many DIPs at the right of the body, outside
 	// its padding, also when nothing scrolls (scrollbar-gutter: stable). The
@@ -364,20 +367,35 @@ func Dialog(c *ui.Context, p DialogProps) DialogResult {
 		// A tiny absolute node carries "was open" from frame to frame; it takes no room and is invisible to assistive technology.
 		marker := ui.Box(cc.Key("opener-marker")).Absolute().Size(0, 0).IgnoreInput(true).AccessHidden(true)
 		st := ui.Local(marker, "opener-focus", func() openerFocus { return openerFocus{} })
+		now := cc.Now()
 		if st.was && !res.Shown {
-			st.pending = openerFocusFrames
+			st.frames, st.until, st.requested = openerFocusFrames, now.Add(openerFocusWindow), false
 		}
 		st.was = res.Shown
-		if st.pending > 0 && !res.Shown {
-			// asked in the closing frame and once more in the next ones: an opener rebuilt by the application in the frame
-			// that follows is bound again only then, and a request waits for its binding
-			p.Opener.Focus(cc)
-			st.pending--
-			if st.pending > 0 {
+		switch {
+		case res.Shown:
+			st.frames = 0
+		case st.frames > 0:
+			st.frames--
+			over := st.frames == 0 || now.After(st.until)
+			switch {
+			case p.Opener.Focused(cc):
+				over = true // MyGo (or an earlier request) already put it back
+			case cc.Root().FocusWithin():
+				// something has the focus: the screen's own request, the user, or the dialog still leaving. Never take it.
+			case !st.requested:
+				// nothing has the focus: the focus MyGo restores did not land (the opener was rebuilt). Ask once.
+				p.Opener.Focus(cc)
+				st.requested = true
+			}
+			if over {
+				if st.requested {
+					p.Opener.CancelFocus(cc) // never leave a request armed: it would fire when the opener comes back much later
+				}
+				st.frames = 0
+			} else {
 				cc.AnimationFrame()
 			}
-		} else if res.Shown {
-			st.pending = 0
 		}
 	}
 	if res.Shown {
@@ -393,12 +411,18 @@ func Dialog(c *ui.Context, p DialogProps) DialogResult {
 // openerFocus is the memory of Dialog.Opener: whether the dialog was shown in the last frame, and how many more frames
 // the focus is asked for.
 type openerFocus struct {
-	was     bool
-	pending int
+	was       bool
+	frames    int
+	until     time.Time
+	requested bool
 }
 
-// openerFocusFrames is how many frames Dialog.Opener asks for the focus after the dialog closed.
-const openerFocusFrames = 3
+// openerFocusFrames and openerFocusWindow bound how long Dialog.Opener watches after the dialog closed (frames or time, whichever
+// ends first); it asks at most once, only while nothing has the focus, and cancels its own request when the window ends.
+const (
+	openerFocusFrames = 8
+	openerFocusWindow = 500 * time.Millisecond
+)
 
 // dialogHeading builds .dialog-heading and reports a press on the close
 // button.

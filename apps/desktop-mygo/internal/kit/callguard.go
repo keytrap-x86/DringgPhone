@@ -65,6 +65,8 @@ const numLatches = 3
 //   - Each latch reports at most once per CallID, whatever the input, until
 //     the caller changes CallID or raises Rearm (a hang up that failed).
 type callGuard struct {
+	// latch, when set, replaces latched: the report latch is the caller's, shared by every control of the call.
+	latch   *CallLatch
 	inited  bool
 	id      any
 	rearm   uint64
@@ -81,8 +83,15 @@ type controlSlot struct {
 // and the caller's Rearm counter; restarted is true when the identity changed
 // (or the guard is new).
 func guardOf(root ui.Element, id any, rearm uint64) (g *callGuard, restarted bool) {
+	return guardOfL(root, id, rearm, nil)
+}
+
+// guardOfL is guardOf with the caller's shared latch (nil: the control keeps its own).
+func guardOfL(root ui.Element, id any, rearm uint64, latch *CallLatch) (g *callGuard, restarted bool) {
 	g = ui.Local(root, "callguard", func() callGuard { return callGuard{} })
-	return g, g.sync(id, rearm)
+	restarted = g.sync(id, rearm)
+	g.latch = latch
+	return g, restarted
 }
 
 func (g *callGuard) sync(id any, rearm uint64) (restarted bool) {
@@ -145,6 +154,9 @@ func (g *callGuard) press(c *ui.Context, b ui.Element, kind ControlKind, disable
 // take claims the latch of kind: true once per call.
 func (g *callGuard) take(kind ControlKind) bool {
 	l := kind.latch()
+	if g.latch != nil {
+		return g.latch.take(g.id, l, g.rearm)
+	}
 	if g.latched[l] {
 		return false
 	}
@@ -159,4 +171,77 @@ func (g *callGuard) allow(kind ControlKind) bool {
 		return true
 	}
 	return g.take(kind)
+}
+
+// CallLatch is the report latch of the call controls, owned by the screen instead of by each control. Rule 11 says a call is
+// answered, declined, hung up or completed ONCE per CallID; a latch kept inside a widget is lost when the widget is swapped
+// for another that shows the same action (the call card's own Hang up for a pinned HangUpButton when the window gets short,
+// an incoming banner for the hosted card) or hidden for a frame (a resize across a threshold). A screen that can show a call
+// action in more than one place MUST therefore keep one CallLatch for the window and pass it as Latch to every call control
+// it builds (IncomingCallCard, CallCard, HangUpButton, CallBar, CallControlRow, CallRow, ConsultPanel). The latch is keyed by
+// (CallID, group), the groups being those of rule 11 (Answer and Decline together, Hang up, Complete); a raised Rearm counter
+// re-enables a group once. Call Retain each frame (or whenever the calls change) with the ids of the calls the screen still
+// presents, so the entries of ended calls are dropped. The zero value is ready. Nil Latch keeps each control's own latch.
+//
+// Concurrency: UI thread only, like all state of a window. The CallIDs must be comparable.
+type CallLatch struct {
+	m map[latchKey]latchEntry
+}
+
+type latchKey struct {
+	call  any
+	group int
+}
+
+type latchEntry struct {
+	taken bool
+	rearm uint64
+}
+
+// callLatchCap bounds the entries of a latch whose screen never calls Retain.
+const callLatchCap = 1024
+
+// take claims group of call once: true the first time, false after, until rearm is raised above the value the entry has.
+func (l *CallLatch) take(call any, group int, rearm uint64) bool {
+	if l.m == nil || len(l.m) >= callLatchCap {
+		l.m = map[latchKey]latchEntry{}
+	}
+	k := latchKey{call, group}
+	e, ok := l.m[k]
+	if !ok {
+		e = latchEntry{rearm: rearm}
+	} else if rearm > e.rearm {
+		e = latchEntry{rearm: rearm}
+	}
+	if e.taken {
+		l.m[k] = e
+		return false
+	}
+	e.taken = true
+	l.m[k] = e
+	return true
+}
+
+// Retain forgets the entries of every call that is not in calls. Call it with the ids of the calls the screen presents.
+func (l *CallLatch) Retain(calls ...any) {
+	if l == nil || len(l.m) == 0 {
+		return
+	}
+	keep := make(map[any]bool, len(calls))
+	for _, c := range calls {
+		keep[c] = true
+	}
+	for k := range l.m {
+		if !keep[k.call] {
+			delete(l.m, k)
+		}
+	}
+}
+
+// Len is the number of entries (for tests and diagnostics).
+func (l *CallLatch) Len() int {
+	if l == nil {
+		return 0
+	}
+	return len(l.m)
 }

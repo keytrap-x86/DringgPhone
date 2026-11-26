@@ -154,13 +154,16 @@ What a screen uses in place of a local workaround. Tokens are in `internal/token
 - **`kit.Select`**: `SelectOption.Suffix` (a status that is never truncated, part of the accessible value) and `SelectProps.Wrap`
   (value on two lines with the suffix under it, long popup rows wrap at the trigger's width).
 - **`kit.Dialog`**: `Actions func()` (stacked buttons with `tokens.DialogActionsTop`/`DialogActionsGap`: no padding of your own) and
-  `Opener *ui.Handle` (bind the opener with `Element.Bind`; focus returns to it on every close path, also when the opener was rebuilt).
-- **`kit.RowList`**: `RowListState.Focus(row)` (choose, scroll to, and take the keyboard once) and `RowListProps.Header` (built above
+  `Opener *ui.Handle` (bind the opener with `Element.Bind`; after the close the kit asks once for the opener only while nothing has the focus, never takes it from anything else, and cancels its own request after at most half a second).
+- **`kit.RowList`**: `RowListState.Focus(row)` (choose, scroll to, and take the keyboard once; a request not consumed within 250 ms expires) and `RowListProps.Header` (built above
   the list, outside it, first in Tab order).
 - **`kit.NavItem.BadgeTone`** (`NavBadgeAlert` red, `NavBadgeLive` green): say the meaning in `AccessLabel`, never by colour alone.
 - **Incoming card**: a SIP address is cut in the middle (a number is never cut); the popup holds at 320.
 - **Call cards**: `CallCardProps.NoHangUp` and `kit.HangUpButton` (rule 11: Enter and Space claimed, no auto-repeat, 600 ms from focus,
-  once per `CallID`, `Rearm`). The card's own button and the standalone one do not share a latch: keep one of them for the life of a call.
+  once per `CallID`, `Rearm`). **A screen that can show a call action in more than one place (the card's Hang up or a pinned
+  `HangUpButton`, an incoming banner or the hosted card, a `CallBar`) MUST share one `kit.CallLatch`** (kept in the window state, passed as
+  `Latch` to every call control, `Retain(ids...)` called with the calls it presents): without it each control has its own latch and a swap or a
+  remount reports the same hang up, answer or complete twice. The 600 ms guard is per control and a remount only restarts it.
 - **`kit.Segmented`**: with `Fill` the options share the width by what their labels need (equal shares only while every label fits), then with tight
   padding (`tokens.SegmentedPadXTight`); the default keeps the track's height and ends a label that still does not fit with an ellipsis and a
   tooltip; `Wrap: true` shows it whole on two lines and the track grows (opt in where the screen can take the height).

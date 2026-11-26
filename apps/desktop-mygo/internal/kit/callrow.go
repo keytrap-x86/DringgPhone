@@ -83,7 +83,10 @@ type CallRowProps struct {
 	// (monotonically) and the controls report once more. The guard clock is not
 	// touched.
 	Rearm uint64
-	// Actions are the call's actions in display order (present.CallRowPresentation.
+
+	// Latch is the screen's shared report latch (see CallLatch): set it when this control can be swapped for, or shown beside,
+	// another one of the same call. Nil keeps the control's own.
+	Latch *CallLatch // Actions are the call's actions in display order (present.CallRowPresentation.
 	// Actions): the first two, the Prominent one first, are quick buttons on the
 	// row; the others go to the overflow menu (named like the buttons, in order),
 	// before the entries of Overflow. An action with neither Icon nor Label is
@@ -259,7 +262,7 @@ func CallRow(c *ui.Context, p CallRowProps) CallRowResult {
 	}
 	env := theme.Of(cc)
 	box := ui.Column(cc)
-	g, _ := guardOf(box, p.CallID, p.Rearm)
+	g, _ := guardOfL(box, p.CallID, p.Rearm, p.Latch)
 	w := paneWidth(cc, box, p.Width)
 	compact := CallRowCompact(w)
 	var buf [2]RowAction

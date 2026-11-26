@@ -3,6 +3,8 @@ package kit
 import (
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/tokens"
 )
@@ -70,6 +72,74 @@ func TestUIStateContrastAllPalettes(t *testing.T) {
 						t.Errorf("%s field %s: focus ring on surface %.2f:1", name, vn, r)
 					}
 				}
+			}
+		}
+	}
+}
+
+// A disabled solid label keeps 4.5:1 on its fill whatever the button sits on (page, raised or muted surface, via
+// DisabledSolidLookOn), and a label that had to move is a NEUTRAL grey (not the dimmed navy or green of the variant).
+func TestDisabledSolidOnEverySurfaceAndNeutralLabel(t *testing.T) {
+	grey := func(c ui.Color) bool {
+		d := func(a, b uint8) int {
+			if a > b {
+				return int(a - b)
+			}
+			return int(b - a)
+		}
+		return d(c.R, c.G) <= 1 && d(c.G, c.B) <= 1
+	}
+	for _, hc := range []bool{false, true} {
+		for _, dark := range []bool{false, true} {
+			p := tokens.PaletteFor(dark, hc)
+			env := theme.Env{Dark: dark, P: p}
+			for sn, s := range map[string]ui.Color{"surface": p.Surface, "raised": p.SurfaceRaised, "muted": p.SurfaceMuted} {
+				for vn, v := range map[string]ButtonVariant{"default": VariantDefault, "destructive": VariantDestructive, "success": VariantSuccess, "danger": VariantDanger} {
+					bg, fg, ok := DisabledSolidLookOn(env, v, s)
+					if !ok {
+						t.Fatal("no disabled look")
+					}
+					if r := contrastRatio(fg, bg); r < 4.5 {
+						t.Errorf("dark=%v hc=%v %s on %s: label %.2f:1 on its fill", dark, hc, vn, sn, r)
+					}
+					// the plain dim, as MyGo drew it before the fix
+					l := ButtonLook(env, v, State{})
+					fill := l.Background.Over(s)
+					plainBG := fill.Alpha(tokens.DisabledOpacity).Over(s)
+					plainFG := l.Foreground.Over(fill).Alpha(tokens.DisabledOpacity).Over(s)
+					if contrastRatio(plainFG, plainBG) < float64(tokens.DisabledSolidMinContrast) && !grey(fg) {
+						t.Errorf("dark=%v hc=%v %s on %s: the label that had to move is %+v, not a neutral grey", dark, hc, vn, sn, fg)
+					}
+					if bg != plainBG {
+						t.Errorf("dark=%v hc=%v %s on %s: the fill %+v is not the variant's fill dimmed over that surface (%+v)", dark, hc, vn, sn, bg, plainBG)
+					}
+				}
+			}
+		}
+	}
+}
+
+// The switch on the raised and muted surfaces too, and the code input's focus halo (accent-border ring: the border carries the
+// 3:1, the halo is decoration and is asserted only against the surface it replaces).
+func TestSwitchOnEverySurfaceAndCodeInputFocus(t *testing.T) {
+	for _, hc := range []bool{false, true} {
+		for _, dark := range []bool{false, true} {
+			p := tokens.PaletteFor(dark, hc)
+			env := theme.Env{Dark: dark, P: p}
+			for sn, s := range map[string]ui.Color{"surface": p.Surface, "raised": p.SurfaceRaised, "muted": p.SurfaceMuted} {
+				for _, on := range []bool{false, true} {
+					l := ToggleSwitchLook(env, on, State{})
+					if r := contrastRatio(l.Track, s); r < 3 {
+						t.Errorf("dark=%v hc=%v on=%v: track on %s %.2f:1", dark, hc, on, sn, r)
+					}
+				}
+			}
+			code := InputLook(env, InputCode, State{Focus: true}, false)
+			if r := contrastRatio(code.Border, p.Surface); r < 3 {
+				t.Errorf("dark=%v hc=%v: the code input's focus border is %.2f:1 on the surface", dark, hc, r)
+			}
+			if r := contrastRatio(code.Ring.Over(p.Surface), p.Surface); r < 1.5 {
+				t.Errorf("dark=%v hc=%v: the code input's halo %.2f:1 on the surface: invisible", dark, hc, r)
 			}
 		}
 	}

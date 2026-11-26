@@ -227,7 +227,10 @@ type ConsultPanelProps struct {
 	// is the app's CallControlRow, with its own CallID.
 	CallID any
 	Rearm  uint64
-	// Controls builds the consultation call's own row (CallRow or the Mute,
+
+	// Latch is the screen's shared report latch (see CallLatch): set it when this control can be swapped for, or shown beside,
+	// another one of the same call. Nil keeps the control's own.
+	Latch *CallLatch // Controls builds the consultation call's own row (CallRow or the Mute,
 	// Hold, Hang up buttons); nil shows none.
 	Controls func()
 	Width    float32
@@ -263,7 +266,7 @@ func ConsultPanel(c *ui.Context, p ConsultPanelProps) ConsultPanelResult {
 		}
 		statusLine(c, env, p.Status, tokens.CallState, "status")
 		btns := ui.Column(c.Key("buttons")).AlignSelf(ui.Stretch).Gap(tokens.CallActionGap)
-		g, _ := guardOf(btns, p.CallID, p.Rearm)
+		g, _ := guardOfL(btns, p.CallID, p.Rearm, p.Latch)
 		btns.Children(func() {
 			done := Button(c, ButtonProps{Key: "complete", Label: p.CompleteLabel, Icon: IconArrowRightLeft, Disabled: p.CompleteDisabled, StrongFocus: true}).AlignSelf(ui.Stretch)
 			back := Button(c, ButtonProps{Key: "return", Label: p.ReturnLabel, Variant: VariantSecondary, Disabled: p.ReturnDisabled, StrongFocus: true}).AlignSelf(ui.Stretch)

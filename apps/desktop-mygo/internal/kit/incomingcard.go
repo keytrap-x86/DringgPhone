@@ -44,7 +44,10 @@ type IncomingCallProps struct {
 	// call's, not the attempt's, so a failed attempt neither restarts the
 	// guard nor moves the focus again.
 	Rearm uint64
-	// TakeFocus moves the keyboard focus to the card itself (an invisible,
+
+	// Latch is the screen's shared report latch (see CallLatch): set it when this control can be swapped for, or shown beside,
+	// another one of the same call. Nil keeps the control's own.
+	Latch *CallLatch // TakeFocus moves the keyboard focus to the card itself (an invisible,
 	// named focus stop that does nothing) in the frame its CallID first
 	// appears, so that a key typed or held in that moment lands on nothing:
 	// not on the Hang up of the active call that had the focus, not on a
@@ -153,7 +156,7 @@ func IncomingCallCard(c *ui.Context, p IncomingCallProps) IncomingCallResult {
 		Background(env.P.Surface).TextColor(env.P.Text).Border(tokens.IncomingBorderWidth, env.P.CallRingingBorder)
 	w := paneWidth(cc, root, p.Width)
 	st := ui.Local(root, "incoming", func() incomingState { return incomingState{} })
-	g, restarted := guardOf(root, p.CallID, p.Rearm)
+	g, restarted := guardOfL(root, p.CallID, p.Rearm, p.Latch)
 	st.g = g
 	if restarted {
 		st.tried = false
@@ -321,8 +324,11 @@ func bannerPlan(c *ui.Context, p *IncomingCallProps, w float32) (labelled bool, 
 		return 2*tokens.IncomingBorderWidth + 2*tokens.IncomingPad + av + 2*tokens.IncomingGap
 	}
 	addr := measureLine(c, p.Address, tokens.CallerNumber)
-	if !addressIsNumber(p.Address) {
-		addr = min(addr, tokens.IncomingBannerMinText) // it may end-truncate: it asks no more than the minimum
+	switch kind, keep, _ := splitAddress(p.Address); kind {
+	case addrSIP:
+		addr = min(addr, tokens.IncomingBannerMinText) // it may be cut in the middle: it asks no more than the minimum
+	case addrNumberAtHost:
+		addr = min(addr, max(tokens.IncomingBannerMinText, measureLine(c, keep, tokens.CallerNumber)+tokens.IncomingBannerHostMin)) // the number whole, the host as it fits
 	}
 	need := max(min(measureLine(c, p.Name, tokens.IncomingBannerName), tokens.IncomingBannerMinText), addr)
 	switch {
@@ -336,9 +342,20 @@ func bannerPlan(c *ui.Context, p *IncomingCallProps, w float32) (labelled bool, 
 	return false, tokens.AvatarMedium, 2
 }
 
-// addressIsNumber reports whether an address is a phone number (digits and the usual separators and dial characters, at least
-// one digit) rather than a SIP address: a number is never cut, a SIP address may be cut in its middle.
-func addressIsNumber(s string) bool {
+// addressKind classifies an address for display.
+type addressKind uint8
+
+const (
+	// addrSIP: a SIP or other address with a name: it may be cut in its middle.
+	addrSIP addressKind = iota
+	// addrNumber: a phone number, bare ("+33 6 12 34 56 78") or "tel:": never cut.
+	addrNumber
+	// addrNumberAtHost: "sip:0612345678@host": a number with a host. The number is never cut; the host may be.
+	addrNumberAtHost
+)
+
+// isDialChars reports whether s is digits and the usual separators and dial characters, with at least one digit.
+func isDialChars(s string) bool {
 	digits := false
 	for _, r := range s {
 		switch {
@@ -350,6 +367,65 @@ func addressIsNumber(s string) bool {
 		}
 	}
 	return digits
+}
+
+// splitAddress classifies an address and returns the part that must never be cut (the number, with its scheme: "sip:0612345678")
+// and the rest ("@host;transport=tls"), empty for a number. Schemes tel:, sip: and sips: are read in any case; URI parameters
+// (";transport=tls", ";phone-context=...") after the user part or the number are not part of it.
+func splitAddress(addr string) (kind addressKind, keep, rest string) {
+	t := strings.TrimSpace(addr)
+	lower := strings.ToLower(t)
+	scheme := ""
+	for _, sc := range []string{"tel:", "sips:", "sip:"} {
+		if strings.HasPrefix(lower, sc) {
+			scheme = t[:len(sc)]
+			t = t[len(sc):]
+			break
+		}
+	}
+	user, host := t, ""
+	if i := strings.IndexByte(t, '@'); i >= 0 {
+		user, host = t[:i], t[i:]
+	}
+	if i := strings.IndexByte(user, ';'); i >= 0 { // ";phone-context=..." of a tel: URI or user parameters
+		user, host = user[:i], user[i:]+host
+	}
+	switch {
+	case !isDialChars(user):
+		return addrSIP, addr, ""
+	case host == "" || strings.HasPrefix(lower, "tel:"):
+		return addrNumber, addr, ""
+	}
+	return addrNumberAtHost, scheme + user, host
+}
+
+// addressIsNumber reports whether an address is a phone number (bare, or a tel: URI, digits and the usual separators and dial
+// characters, at least one digit) rather than a SIP address: a number is never cut, a SIP address may be cut in its middle.
+func addressIsNumber(s string) bool {
+	k, _, _ := splitAddress(s)
+	return k == addrNumber
+}
+
+// addressText draws an address in the style of the incoming cards, on the lines it is allowed. A number is never cut (it wraps
+// up to lines lines); "sip:<number>@host" keeps its whole number and cuts the host; any other address is cut in its middle on one
+// line, with the whole of it in a tooltip.
+func addressText(c *ui.Context, env theme.Env, addr string, lines int) {
+	kind, keep, rest := splitAddress(addr)
+	col := env.P.TextSecondary
+	switch kind {
+	case addrNumber:
+		Text(c, addr, tokens.CallerNumber).TextColor(col).MaxLines(lines)
+	case addrNumberAtHost:
+		row := ui.Row(c.Key("addr-nh")).AlignItems(ui.Center).MinWidth(0).Shrink(1)
+		row.Children(func() {
+			Text(c, keep, tokens.CallerNumber).TextColor(col).SingleLine().Shrink(0)
+			t := Text(c, rest, tokens.CallerNumber).TextColor(col).TruncateMiddle().SingleLine().Shrink(1).MinWidth(0)
+			Tooltip(c, t, TooltipProps{Text: addr})
+		})
+	default:
+		t := Text(c, addr, tokens.CallerNumber).TextColor(col).TruncateMiddle().SingleLine()
+		Tooltip(c, t, TooltipProps{Text: addr})
+	}
 }
 
 func incomingBanner(c *ui.Context, env theme.Env, p *IncomingCallProps, st *incomingState, fr *incomingFrame, w float32, now time.Time) {
@@ -365,13 +441,7 @@ func incomingBannerBody(c *ui.Context, env theme.Env, p *IncomingCallProps, st *
 		Text(c, p.Name, tokens.IncomingBannerName).SingleLine()
 		Text(c, p.Label, tokens.CallState).TextColor(env.P.CallRinging).SingleLine()
 		if p.Address != "" {
-			t := Text(c, p.Address, tokens.CallerNumber).TextColor(env.P.TextSecondary)
-			if addressIsNumber(p.Address) {
-				t.MaxLines(addrLines) // a number wraps, it is never cut
-			} else {
-				t.TruncateMiddle().SingleLine() // a SIP address is cut in the middle (user start and domain end stay), the whole of it is in the tooltip
-				Tooltip(c, t, TooltipProps{Text: p.Address})
-			}
+			addressText(c, env, p.Address, addrLines)
 		}
 	})
 	iconOnly := !labelled
@@ -396,11 +466,7 @@ func incomingPopup(c *ui.Context, env theme.Env, p *IncomingCallProps, st *incom
 			ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				Text(c, p.Name, tokens.IncomingPopupName).MaxLines(2)
 				if p.Address != "" {
-					t := Text(c, p.Address, tokens.CallerNumber).TextColor(env.P.TextSecondary).SingleLine()
-					if !addressIsNumber(p.Address) {
-						t = t.TruncateMiddle() // a SIP address keeps the start of its user part and the end of its domain; a number is never cut
-						Tooltip(c, t, TooltipProps{Text: p.Address})
-					}
+					addressText(c, env, p.Address, 1)
 				}
 			})
 		})

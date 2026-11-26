@@ -99,6 +99,9 @@ type ButtonProps struct {
 	// secondary button is under 3:1 on a surface). The call components of the
 	// kit set it on every button they draw.
 	StrongFocus bool
+	// Surface is the colour the button sits on when it is not the page surface (a raised card, a muted band): only a disabled
+	// solid button reads it, to dim its fill over the right colour (DisabledSolidLookOn). Nil: the page surface.
+	Surface *ui.Color
 	// Wrap lets the label wrap onto several lines, centred: the button is as wide as its label up to the room its parent
 	// gives it, and as high as the label needs, never less than the size's height (the longest French labels do not fit a
 	// narrow window on one line). The default, one line at a fixed height, is unchanged. Icon-only sizes ignore it.
@@ -247,13 +250,18 @@ func toggledOn(env theme.Env, v ButtonVariant, l Look, hover bool) Look {
 // away from that fill until it reaches tokens.DisabledSolidMinContrast, because the plain dim left the label under 3:1 in
 // dark (the disabled Call and Transfer buttons). Button draws it with the dim switched off.
 func DisabledSolidLook(env theme.Env, v ButtonVariant) (bg, fg ui.Color, ok bool) {
+	return DisabledSolidLookOn(env, v, env.P.Surface)
+}
+
+// DisabledSolidLookOn is DisabledSolidLook for a button that sits on surface (a card, a dialog body, a muted band) instead of the
+// page surface: the fill is the variant's fill dimmed over THAT colour, and the label reaches the ratio against that fill.
+func DisabledSolidLookOn(env theme.Env, v ButtonVariant, surface ui.Color) (bg, fg ui.Color, ok bool) {
 	switch v {
 	case VariantDefault, VariantDestructive, VariantSuccess, VariantDanger:
 	default:
 		return ui.Transparent, ui.Transparent, false
 	}
 	l := ButtonLook(env, v, State{})
-	surface := env.P.Surface
 	a := tokens.DisabledOpacity
 	bg = l.Background.Over(surface).Alpha(a).Over(surface)
 	fg = l.Foreground.Over(l.Background.Over(surface)).Alpha(a).Over(surface) // the label of the dimmed button, as MyGo drew it
@@ -390,7 +398,11 @@ func Button(c *ui.Context, p ButtonProps) ui.Element {
 
 	if p.Disabled {
 		// a disabled solid keeps its label readable: its own dimmed fill and label, the plain dim off (DisabledSolidLook)
-		if dbg, dfg, ok := DisabledSolidLook(env, p.Variant); ok {
+		surface := env.P.Surface
+		if p.Surface != nil {
+			surface = *p.Surface
+		}
+		if dbg, dfg, ok := DisabledSolidLookOn(env, p.Variant, surface); ok {
 			e = e.DimDisabled(false)
 			look.Background, look.Foreground, look.Shadow = dbg, dfg, false
 		}

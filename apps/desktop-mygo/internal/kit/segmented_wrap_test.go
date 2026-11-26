@@ -2,6 +2,7 @@ package kit
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -217,5 +218,97 @@ func TestSegmentedResizeIsCorrectInTheNextFrame(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// After the pane GROWS the options fill the track in the very next frame (they used to stay short of it until another frame), and
+// after it shrinks they never overflow.
+func TestSegmentedFillsTheTrackTheFrameAfterAResize(t *testing.T) {
+	labels := []string{"Transfert direct", "Transfert supervisé", "Désactivé"}
+	for _, pr := range [][2]float32{{240, 500}, {288, 500}, {260, 400}, {500, 240}, {500, 288}, {400, 260}} {
+		paneW := pr[0]
+		sel := 1
+		opts := []SegmentedOption{{Label: labels[0]}, {Label: labels[1]}, {Label: labels[2]}}
+		tt := kittest.New(t, func(c *ui.Context) {
+			ui.Column(c).Fill().Padding(16).AlignItems(ui.Start).Children(func() {
+				ui.Column(c.Key("pane")).Width(paneW).Children(func() {
+					Segmented(c, SegmentedProps{Key: "mode", AccessLabel: "Mode", Selected: &sel, Fill: true, Options: opts})
+				})
+			})
+		}, kittest.Options{W: 560, H: 200, ReduceMotion: true})
+		kittest.Settle(tt)
+		paneW = pr[1]
+		tt.Frame()
+		track, _ := tt.Access("Mode")
+		var right float32
+		for _, l := range labels {
+			seg, _ := tt.Access(l)
+			right = max(right, seg.Bounds.X+seg.Bounds.W)
+		}
+		end := track.Bounds.X + track.Bounds.W - 3 // track border and padding
+		if right > end+0.5 {
+			t.Errorf("pane %v -> %v: the options end at %.1f, past the track's inside (%.1f)", pr[0], pr[1], right, end)
+		}
+		if pr[1] > pr[0] && end-right > 1 {
+			t.Errorf("pane %v -> %v: the options stop %.1f short of the track one frame after it grew", pr[0], pr[1], end-right)
+		}
+	}
+}
+
+// Every label that ends with an ellipsis carries its full text as a tooltip, with Fill or without: hovering it shows the tooltip.
+func TestSegmentedCutLabelHasATooltip(t *testing.T) {
+	labels := []string{"Transfert direct", "Transfert supervisé", "Désactivé temporairement"}
+	for _, fill := range []bool{false, true} {
+		sc := segCase{labels: labels, fill: fill, w: 280}
+		tt, _ := drawSeg(t, sc)
+		cut := ""
+		for _, l := range labels {
+			if txt, _ := tt.Find(l); txt.W < labelWidth(t, l)-0.5 {
+				cut = l
+				break
+			}
+		}
+		if cut == "" {
+			t.Fatalf("fill=%v: no label is cut at 280: the test no longer exercises the tooltip", fill)
+		}
+		a, _ := tt.Access(cut)
+		kittest.Hover(tt, a.Bounds)
+		tt.Advance(2 * time.Second)
+		tt.Frame()
+		n := 0
+		for _, b := range tt.AccessAll() {
+			if b.Name == cut && b.Role != ui.RoleRadio && b.Bounds.Y > a.Bounds.Y+a.Bounds.H {
+				n++ // the tooltip is drawn below the option
+			}
+		}
+		if n == 0 {
+			t.Errorf("fill=%v: hovering the cut label %q shows no tooltip", fill, cut)
+		}
+	}
+}
+
+// The tight padding stage: when the labels do not fit with the normal padding but do with the tight one, the plan takes the tight
+// padding and gives each option the width its label needs; when they fit at the normal padding it keeps it.
+func TestSegmentedPlanStages(t *testing.T) {
+	var plans = map[float32]segPlan{}
+	for _, w := range []float32{400, 288, 256, 200, 120} {
+		w := w
+		tt := kittest.New(t, func(c *ui.Context) {
+			p := SegmentedProps{Fill: true, Options: []SegmentedOption{{Label: "Transfert direct"}, {Label: "Transfert supervisé"}}}
+			plans[w] = segmentedPlan(c, &p, w)
+		}, kittest.Options{W: 400, H: 100})
+		kittest.Settle(tt)
+	}
+	if p := plans[400]; p.padX != tokens.SegmentedPadX || p.widths != nil || p.cut {
+		t.Errorf("400: %+v, want the default", p)
+	}
+	if p := plans[288]; p.padX != tokens.SegmentedPadX || p.widths == nil {
+		t.Errorf("288: %+v, want normal padding with explicit widths (equal shares are too small for the long label)", p)
+	}
+	if p := plans[256]; p.padX != tokens.SegmentedPadXTight || p.widths == nil || p.cut {
+		t.Errorf("256: %+v, want the tight padding with every label whole", p)
+	}
+	if p := plans[120]; p.padX != tokens.SegmentedPadXTight || !p.cut {
+		t.Errorf("120: %+v, want tight padding and cut labels", p)
 	}
 }

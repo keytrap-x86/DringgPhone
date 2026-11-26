@@ -91,6 +91,10 @@ type CallCardProps struct {
 	// Rearm re-arms Hang up after a hang up that failed: the application raises
 	// the counter (monotonically) and the button reports once more.
 	Rearm uint64
+
+	// Latch is the screen's shared report latch (see CallLatch): set it when this control can be swapped for, or shown beside,
+	// another one of the same call. Nil keeps the control's own.
+	Latch *CallLatch
 	Key   any
 }
 
@@ -152,7 +156,7 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 		card = card.Background(t.Soft).Border(tokens.CallTintBorderWidth, t.Border)
 	}
 	w := paneWidth(cc, card, p.Width)
-	g, _ := guardOf(card, p.CallID, p.Rearm)
+	g, _ := guardOfL(card, p.CallID, p.Rearm, p.Latch)
 	res.Rect = card.Bounds()
 	if p.Ended {
 		return endedCard(c, env, g, card, &p, w, &res)

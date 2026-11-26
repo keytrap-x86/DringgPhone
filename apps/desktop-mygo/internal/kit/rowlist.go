@@ -1,6 +1,8 @@
 package kit
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 
 	"dringgphone/desktop/internal/theme"
@@ -20,6 +22,7 @@ type RowListState struct {
 	// focusRow is a pending request of Focus: the row to choose and give the keyboard focus to in the next build; -1 for none.
 	focusRow  int
 	focusWant bool
+	focusAt   time.Time
 	// restore memory: the index and the focus the list had in the last frame.
 	lastRow     int
 	lastFocused bool
@@ -52,8 +55,18 @@ func (s *RowListState) Choose(row int) {
 // the first one) in the next build: the row is chosen, scrolled into view and the list holds the keyboard, so the arrows,
 // Enter and the typed letters work at once. A screen calls it from an event handler (a search field's Down arrow, a
 // delete that leaves a neighbour, Escape from a detail pane). It is asked for once and forgotten; with no rows in that
-// build the request is dropped, so a stale one never moves the focus later.
-func (s *RowListState) Focus(row int) { s.focusWant, s.focusRow = true, row }
+// build the request is dropped, and a request not consumed within rowListFocusTTL (250 ms: the list was not built, as on another
+// tab) expires, so a stale one never moves the focus later.
+func (s *RowListState) Focus(row int) {
+	s.focusWant, s.focusRow, s.focusAt = true, row, rowListNow()
+}
+
+// rowListNow is the clock of Focus requests (a variable for tests).
+var rowListNow = time.Now
+
+// rowListFocusTTL is how long a Focus request waits for the list to be built: a request is for the next frame, so one made while
+// the list is not on screen (another tab) expires instead of stealing the focus when the list comes back much later.
+const rowListFocusTTL = 250 * time.Millisecond
 
 // ScrollIntoView scrolls as little as shows the row; Visible returns the first
 // and last rows in view in the last frame.
@@ -153,22 +166,23 @@ func RowList(c *ui.Context, p RowListProps) RowListResult {
 	build := func() {
 		var box ui.Element
 		box = ui.Themed(c, &t).Background(ui.Transparent).AlignSelf(ui.Stretch).MinHeight(0).Grow(1).Shrink(1)
-		if p.Height > 0 && !header {
-			box = box.Height(p.Height).Grow(0)
-		}
 		box.Children(func() { rowListRows(c, env, p, st, &res) })
 	}
+	content := build
 	if header {
-		wrap := ui.Column(c.Key("rowlist-header")).AlignSelf(ui.Stretch).MinHeight(0).Grow(1).Shrink(1)
-		if p.Height > 0 {
-			wrap = wrap.Height(p.Height).Grow(0)
+		content = func() {
+			ui.Column(c.Key("rowlist-header")).AlignSelf(ui.Stretch).MinHeight(0).Grow(1).Shrink(1).Children(func() {
+				p.Header()
+				build()
+			})
 		}
-		wrap.Children(func() {
-			p.Header()
-			build()
-		})
+	}
+	if p.Height > 0 {
+		// A fixed height (header and list together) is a column of that height holding the rest; setting Height on the list itself
+		// or on the themed box left the list with no height at all.
+		ui.Column(c.Key("rowlist-fixed")).AlignSelf(ui.Stretch).Height(p.Height).Shrink(0).Children(content)
 	} else {
-		build()
+		content()
 	}
 	res.Selected = st.row
 	// The choice vanished with its item (a row removed): choose the neighbour at
@@ -220,6 +234,9 @@ func rowListRows(c *ui.Context, env theme.Env, p RowListProps, st *RowListState,
 		l.Children(p.Empty)
 	}
 	res.Changed = l.Changed()
+	if st.focusWant && rowListNow().Sub(st.focusAt) > rowListFocusTTL {
+		st.focusWant = false // stale: made while the list was not built
+	}
 	if st.focusWant {
 		// Focus: choose the row asked for, bring it into view and give the list the keyboard (once).
 		st.focusWant = false

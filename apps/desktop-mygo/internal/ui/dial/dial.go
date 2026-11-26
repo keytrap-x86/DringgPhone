@@ -53,10 +53,12 @@ type Dest struct {
 	// view state of the controls
 	acctSel   int
 	acctValue string
-	modeSel   int
-	hi        int
-	flash     kit.KeyFlash
-	flashKey  string
+	// acctOpen is the open flag of the account list (a ringing call shuts it: see the select below).
+	acctOpen bool
+	modeSel  int
+	hi       int
+	flash    kit.KeyFlash
+	flashKey string
 	// the field takes the focus when it is built again (a new generation remounts it, AutoFocus then focuses it)
 	focusGen int
 	// the suggestions: the answer for itemsFor, the text asked, when the next query may start
@@ -74,21 +76,18 @@ type Dest struct {
 	endedSeen    int
 	// told is the account the core was last told the view selected (SetDialAccount), edge-triggered; toldSet is false before the first.
 	told domain.Option[domain.UUID]
-	// padShown: the user asked for the keypad in a pane too short for it (padMinHeight)
+	// padShown: the user asked for the keypad in a pane too short for it (see keysHidden)
 	padShown bool
 	toldSet  bool
-}
 
-// padMinHeight is the compact pane height below which the keypad is hidden behind a button: the keypad is four rows of keys and
-// cannot be drawn whole in less.
-const padMinHeight = 330
-
-// padMinHeightFor adds the room of the "what do the keys do" switch and its hint (a call is on the speaker), which sit above the keys.
-func padMinHeightFor(f shell.Frame) float32 {
-	if present.DTMFTarget(f.Snap.State.AudioFocusCall()).IsSome() {
-		return padMinHeight + 230
-	}
-	return padMinHeight
+	// what the last frames measured (the compact pane decides whether the keys fit from these): the height of the scrolling body's
+	// viewport, the top of its content, how far below that top the keys (or the button that stands for them) begin, and the height of
+	// the keys by size class, kept while they are hidden. The distance is the same whichever of the two is drawn: it is read from the
+	// element that is there, in one layout, so it needs no care about which frame laid out what.
+	viewH, colY, above float32
+	keysH              map[kit.KeySize]float32
+	// noFit: the keys do not fit the body, so the footer carries the toggle.
+	noFit bool
 }
 
 // maxDraft is the longest draft, in characters: the field, the pad and the typed keys all pass through accept.
@@ -303,11 +302,16 @@ func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 // scroll is the scrolling column of a pane, padded and centred at the card width.
 func (d *Dest) scroll(c *ui.Context, f shell.Frame, body func(width float32)) {
 	inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad) - 2*vm.Pad
-	kit.ScrollArea(c, kit.ScrollProps{}, func() {
-		ui.Column(c.Key("dial")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(inner + 2*vm.Pad).MaxWidth(f.Width).Padding(vm.Pad).Gap(vm.Gap).Children(func() {
+	sa := kit.ScrollArea(c, kit.ScrollProps{}, func() {
+		col := ui.Column(c.Key("dial")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(inner + 2*vm.Pad).MaxWidth(f.Width).Padding(vm.Pad).Gap(vm.Gap)
+		d.colY = col.Bounds().Y // the top of the whole body, as the last layout has it (scrolled or not)
+		col.Children(func() {
 			body(inner)
 		})
 	}).Grow(1).MinHeight(0)
+	if h := sa.Bounds().H; h > 0 {
+		d.viewH = h // what of it can be seen: the pane less what is pinned under it
+	}
 }
 
 // compact is the whole destination in the compact layout: the account, the field, the keypad in a body that scrolls, and the Call
@@ -319,20 +323,26 @@ func (d *Dest) compact(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 			// the refusal of a call sits above the field: the suggestions closing under a press on its Dismiss must not move it
 			d.callError(c, loc)
 			if open := d.field(c, env, loc, f, w); !open {
-				if f.Height > 0 && f.Height < padMinHeightFor(f) && !d.padShown {
-					// no room for the whole pad: it is hidden (never clipped mid-glyph under what sits below) and one button reveals it
-					if kit.Button(c, kit.ButtonProps{Key: "show-pad", Label: loc.T(i18n.DialPad), Icon: kit.IconGrid3x3, Variant: kit.VariantOutline}).AlignSelf(ui.Start).Clicked() {
-						d.padShown = true
-					}
-				} else {
-					d.pad(c, env, loc, f, w)
-				}
+				d.pad(c, env, loc, f, w)
 			}
 		})
 		inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad)
 		ui.Column(c.Key("call-footer")).AlignSelf(ui.Center).Width(inner).MaxWidth(f.Width).AlignItems(ui.Stretch).Shrink(0).
 			Padding(vm.GapSmall, vm.Pad, vm.Pad, vm.Pad).Children(func() {
-			d.callButton(c, env, loc, f)
+			ui.Row(c.Key("call-row")).AlignItems(ui.Start).Gap(vm.GapSmall).Children(func() {
+				if d.noFit {
+					// the keys do not fit the room: this shows them (the body scrolls) and hides them again; it is pinned with Call, so it is
+					// never cut by it and always within reach
+					on := d.padShown
+					if kit.Button(c, kit.ButtonProps{Key: "pad-toggle", AccessLabel: loc.T(i18n.DialPad), Icon: kit.IconGrid3x3, Variant: kit.VariantOutline,
+						Size: kit.SizeCall, Pressed: &on}).Shrink(0).Clicked() {
+						d.padShown = !d.padShown
+					}
+				}
+				ui.Column(c.Key("call-col")).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
+					d.callButton(c, env, loc, f)
+				})
+			})
 		})
 	})
 }
@@ -498,7 +508,10 @@ func (d *Dest) selector(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 				opts = append(opts, kit.SelectOption{Value: p.ID().String(), Label: present.Sanitize(p.Settings.Title(), present.RemoteNameLimit)})
 			}
 			d.acctValue = dialable[d.acctSel].ID().String()
-			if kit.Select(c, kit.SelectProps{Key: "from", Value: &d.acctValue, Options: opts, AccessLabel: loc.T(i18n.CallFromAccount)}).Changed() {
+			if ringing(f) {
+				d.acctOpen = false // a popup takes the first press outside it: never one over the card of a ringing call
+			}
+			if kit.Select(c, kit.SelectProps{Key: "from", Value: &d.acctValue, Options: opts, AccessLabel: loc.T(i18n.CallFromAccount), Open: &d.acctOpen}).Changed() {
 				for _, p := range dialable {
 					if p.ID().String() == d.acctValue {
 						d.account = domain.Some(p.ID())
@@ -510,7 +523,33 @@ func (d *Dest) selector(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 	}
 }
 
-// pad is the keypad, with the choice of what its keys do while a call is on the speaker (UI-076..078).
+// keysHidden decides, from what the last frames measured, whether the keys of the keypad give way: they do when what sits above them,
+// the keys themselves and the padding below are taller than the viewport (the keys would be cut by the Call button under them, or
+// reached only by scrolling), and only then. The Call footer then carries a toggle that shows them anyway (scrolling) and hides them
+// again; it is there while they do not fit (d.noFit), never in the scrolling body, where it could end up half under the footer. The
+// keys' height is kept per size class while they are hidden, so the decision is the same in every frame: no measure means no hiding,
+// which draws them once and measures them.
+func (d *Dest) keysHidden(f shell.Frame) bool {
+	need, ok := d.keysH[kit.KeySizeFor(f.Layout.Width)]
+	if !ok || d.viewH <= 0 || d.above <= 0 {
+		return false
+	}
+	d.noFit = d.above+need+vm.Pad > d.viewH+1
+	if !d.noFit {
+		d.padShown = false
+	}
+	return d.noFit && !d.padShown
+}
+
+// slotAt records how far below the top of the body the keys (or their button) begin.
+func (d *Dest) slotAt(e ui.Element) {
+	if y := e.Bounds().Y; y > 0 && d.colY > 0 && y > d.colY {
+		d.above = y - d.colY
+	}
+}
+
+// pad is the keypad, with the choice of what its keys do while a call is on the speaker (UI-076..078). In the compact layout the keys
+// give way to a button where they do not fit (keysHidden); the choice of what they do never does: it is still there during a call.
 func (d *Dest) pad(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, width float32) {
 	onSpeaker := present.DTMFTarget(f.Snap.State.AudioFocusCall()).IsSome()
 	if d.flashKey != "" {
@@ -535,6 +574,11 @@ func (d *Dest) pad(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fra
 				}
 			})
 		}
+		if f.Compact() && d.keysHidden(f) {
+			// nothing is drawn where the keys go but a marker that tells where they would begin (slotAt)
+			d.slotAt(ui.Box(c.Key("keys-slot")).Height(0))
+			return
+		}
 		keys := make([]kit.KeyDef, 0, len(present.Keys))
 		for _, k := range present.Keys {
 			def := kit.KeyDef{Value: string(k.Digit), Digit: string(k.Digit), Letters: k.Letters, AccessLabel: present.AccessibilityLabel(loc, k.Digit, k.Letters)}
@@ -543,7 +587,15 @@ func (d *Dest) pad(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fra
 			}
 			keys = append(keys, def)
 		}
-		ui.Row(c.Key("keys")).AlignSelf(ui.Center).Children(func() {
+		kr := ui.Row(c.Key("keys")).AlignSelf(ui.Center)
+		if h := kr.Bounds().H; h > 0 {
+			if d.keysH == nil {
+				d.keysH = map[kit.KeySize]float32{}
+			}
+			d.keysH[kit.KeySizeFor(f.Layout.Width)] = h
+		}
+		d.slotAt(kr)
+		kr.Children(func() {
 			r := kit.Keypad(c, kit.KeypadProps{Key: "keypad", Keys: keys, Size: kit.KeySizeFor(f.Layout.Width), Flash: &d.flash, AccessLabel: loc.T(i18n.DialPad)})
 			if r.Pressed {
 				for _, ch := range r.Value {
@@ -579,3 +631,13 @@ func (d *Dest) callError(c *ui.Context, loc i18n.Localizer) {
 
 var _ shell.Destination = (*Dest)(nil)
 var _ shell.FullWidther = (*Dest)(nil)
+
+// ringing reports whether a call rings in the frame's state.
+func ringing(f shell.Frame) bool {
+	for _, c := range f.Snap.State.LiveCalls() {
+		if c.State == domain.CallIncoming {
+			return true
+		}
+	}
+	return false
+}

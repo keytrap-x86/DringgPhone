@@ -484,7 +484,7 @@ func dialogClose(c *ui.Context, env theme.Env, label string, disabled bool, size
 	if st.Focus {
 		e = supportOutline(e, env, outlineOffset)
 		if small {
-			e = e.FocusRingColor(env.P.Accent)
+			e = e.FocusRingColor(env.P.Focus)
 		}
 	}
 	e.Children(func() { ui.Icon(c, IconX).FontSize(icon).Shrink(0) })

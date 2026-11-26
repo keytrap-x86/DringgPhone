@@ -27,12 +27,12 @@ func TestCallVariantsLookTable(t *testing.T) {
 		check("success bg", s.Background, p.SuccessSolid)
 		check("success fg", s.Foreground, p.OnSuccess)
 		check("success hover", ButtonLook(env, VariantSuccess, State{Hovered: true}).Background, p.SuccessSolid.Alpha(0.9))
-		check("success ring (full accent, drawn as an outline)", s.Ring, p.Accent)
+		check("success ring (the Focus token, drawn as an outline)", s.Ring, p.Focus)
 		d := ButtonLook(env, VariantDanger, State{})
 		check("danger bg (full strength in both themes)", d.Background, p.DangerSolid)
 		check("danger fg", d.Foreground, p.OnDanger)
 		check("danger hover", ButtonLook(env, VariantDanger, State{Hovered: true}).Background, p.DangerSolid.Alpha(0.9))
-		check("danger ring (full accent, drawn as an outline)", d.Ring, p.Accent)
+		check("danger ring (the Focus token, drawn as an outline)", d.Ring, p.Focus)
 		// A disabled button never shows hover; focus is independent.
 		check("disabled no hover", ButtonLook(env, VariantSuccess, State{Disabled: true, Hovered: true}).Background, p.SuccessSolid)
 		if !s.Shadow || !d.Shadow {
@@ -78,8 +78,8 @@ func TestCallVariantPixels(t *testing.T) {
 				t.Errorf("%s dark=%v: the gap between the box and the outline %+v, want the surface %+v", v.name, dark, got, pal.Surface)
 			}
 			outline := kittest.Pixel(tt, h.bounds.X-4, midY)
-			if !kittest.Near(outline, pal.Accent, 12) {
-				t.Errorf("%s dark=%v focus outline %+v, want the accent %+v", v.name, dark, outline, pal.Accent)
+			if !kittest.Near(outline, pal.Focus, 12) {
+				t.Errorf("%s dark=%v focus outline %+v, want the Focus token %+v", v.name, dark, outline, pal.Focus)
 			}
 			if r := wcag(outline, pal.Surface); r < 3 {
 				t.Errorf("%s dark=%v focus outline is %.2f:1 on the surface, want >= 3:1", v.name, dark, r)
@@ -89,7 +89,7 @@ func TestCallVariantPixels(t *testing.T) {
 			}
 			// All four sides, and on top as well.
 			for name, pt := range map[string][2]float32{"top": {h.bounds.X + h.bounds.W/2, h.bounds.Y - 4}, "right": {h.bounds.X + h.bounds.W + 4, midY}, "bottom": {h.bounds.X + h.bounds.W/2, h.bounds.Y + h.bounds.H + 4}} {
-				if got := kittest.Pixel(tt, pt[0], pt[1]); !kittest.Near(got, pal.Accent, 14) {
+				if got := kittest.Pixel(tt, pt[0], pt[1]); !kittest.Near(got, pal.Focus, 14) {
 					t.Errorf("%s dark=%v outline %s %+v", v.name, dark, name, got)
 				}
 			}

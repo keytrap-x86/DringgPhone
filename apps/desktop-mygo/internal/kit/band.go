@@ -117,7 +117,7 @@ func AnnouncementBand(c *ui.Context, p BandProps) ui.Element {
 				if p.OnDismiss != nil {
 					if inlineClose(c, env, inlineCloseProps{
 						Label: p.DismissLabel, Size: tokens.BandButtonMinHeight, Width: tokens.BandDismissWidth,
-						IconSize: tokens.BandIconSize, Color: look.Text, OutlineColor: look.Text,
+						IconSize: tokens.BandIconSize, Color: look.Text, OutlineColor: env.P.Focus,
 						OutlineOffset: tokens.BandFocusOffset, Key: "dismiss", Disabled: p.DismissDisabled,
 					}).Clicked() {
 						p.OnDismiss()
@@ -145,7 +145,7 @@ func bandOpenButton(c *ui.Context, env theme.Env, p BandProps, look BandColors) 
 	e = e.Label(p.ActionLabel).MinHeight(tokens.BandButtonMinHeight).Padding(tokens.BandOpenPaddingY, tokens.BandOpenPaddingX).
 		Radius(tokens.Radius).Border(tokens.BorderWidth, look.Border).Background(fade(e, env, "bg", bg)).
 		TextColor(look.Text).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
-		FocusRing(true).FocusRingColor(look.Text).FocusRingOffset(tokens.BandFocusOffset)
+		FocusRing(true).FocusRingColor(env.P.Focus).FocusRingOffset(tokens.BandFocusOffset)
 	return e.Children(func() {
 		Text(c, p.ActionLabel, tokens.BandOpenText).SingleLine().TextColor(look.Text)
 	})

@@ -37,6 +37,9 @@ type FullCore struct {
 	Log         []string
 	Appearances []present.AppearanceMode
 	SaveErr     error
+
+	// closeAsked: CloseRequested already had a yes from the quit asker for the close in progress (closemodel.go).
+	closeAsked bool
 }
 
 var (

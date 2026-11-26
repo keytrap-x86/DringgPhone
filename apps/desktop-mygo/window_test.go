@@ -31,6 +31,7 @@ type win struct {
 	core   *uitest.FullCore
 	themes *theme.Manager
 	loc    i18n.Localizer
+	opts   uitest.Options
 }
 
 func newWin(t testing.TB, o uitest.Options) *win {
@@ -61,7 +62,7 @@ func newWinThemes(t testing.TB, o uitest.Options, themes *theme.Manager, setup f
 	h.TT = kittest.New(t, w.View, kittest.Options{W: o.W, H: o.H, Dark: o.Dark, Locale: o.Lang})
 	h.TT.SetTitleBar(ui.TitleBar{Height: 32, Left: 70})
 	h.Settle()
-	return &win{Harness: h, core: core, themes: themes, loc: f.Localizer()}
+	return &win{Harness: h, core: core, themes: themes, loc: f.Localizer(), opts: o}
 }
 
 func (w *win) office() domain.AccountID {

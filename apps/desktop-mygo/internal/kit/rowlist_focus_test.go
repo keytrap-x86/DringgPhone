@@ -182,3 +182,99 @@ func TestRowListHeightIsHonoured(t *testing.T) {
 		}
 	}
 }
+
+// The Header of a RowList draws unkeyed children (a title and, when it wraps or a notice appears, a second line) directly above the
+// list in the same column: the list's own identity must not be its place after them, or the frame the header gains a line it is a new
+// list and has lost the keyboard. (The screens kept a keyed header block as a workaround.)
+func TestRowListKeepsTheFocusWhenItsHeaderChangesItsLines(t *testing.T) {
+	var st RowListState
+	lines := 1
+	tt := stretchView(t, kittest.Options{W: 360, H: 480, ReduceMotion: true}, func(c *ui.Context, env theme.Env) {
+		ui.Column(c.Key("page")).Grow(1).AlignSelf(ui.Stretch).Gap(8).Children(func() {
+			RowList(c, RowListProps{State: &st, Count: 20, ListLabel: "Historique",
+				Label: func(i int) string { return fmt.Sprintf("Contact %d", i) },
+				Header: func() {
+					for i := 0; i < lines; i++ {
+						Text(c, fmt.Sprintf("line %d", i), tokens.Body) // unkeyed, as a screen writes them
+					}
+				},
+				Row: func(r RowListRow) {
+					ContactRow(c, ContactRowProps{Key: r.Index, Name: fmt.Sprintf("Contact %d", r.Index), Address: "602", Status: StatusAvailable, StatusLabel: "Disponible", List: &r})
+				}})
+		})
+	})
+	kittest.Settle(tt)
+	st.Focus(3)
+	tt.Frame()
+	kittest.Settle(tt)
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	if got := st.Selected(); got != 4 {
+		t.Fatalf("setup: the list does not hold the keyboard (row %d)", got)
+	}
+	for _, n := range []int{2, 3, 1} {
+		lines = n // the header gains, then loses, lines
+		tt.Frame()
+		kittest.Settle(tt)
+		before := st.Selected()
+		tt.Key(0, ui.KeyDown)
+		tt.Frame()
+		kittest.Settle(tt)
+		if got := st.Selected(); got != before+1 {
+			t.Errorf("with %d header lines Down chose row %d, want %d: the list lost the keyboard when the header changed", n, got, before+1)
+		}
+	}
+}
+
+// The focus outline of the chosen row is the Focus token and shows for KEYBOARD focus only (focus-visible): a row that is merely
+// chosen by a click shows the selected style, the bar, and no outline.
+func TestRowListFocusOutlineIsFocusVisibleAndTheFocusToken(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		h, tt := newRowListHarness(t, "history", 20, kittest.Options{W: 360, H: 480, Dark: dark, ReduceMotion: true})
+		kittest.Settle(tt)
+		pal := tokens.PaletteFor(dark, false)
+		row, ok := tt.Access("Contact 2, Manqué, Bureau, 14:02")
+		if !ok {
+			for _, a := range tt.AccessAll() {
+				if a.Role == ui.RoleListItem || a.Role == ui.RoleRow {
+					row, ok = a, true
+					break
+				}
+			}
+		}
+		if !ok {
+			t.Fatalf("no row: %v", tt.Texts())
+		}
+		edge := func() ui.Color { return kittest.Pixel(tt, row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+0.5) }
+		tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		kittest.Settle(tt)
+		if h.st.Selected() < 0 {
+			t.Fatalf("dark=%v: the click chose no row", dark)
+		}
+		if kittest.Near(edge(), pal.Focus, 30) {
+			t.Errorf("dark=%v: a row chosen by a click draws the focus outline %+v", dark, edge())
+		}
+		kittest.Tab(tt) // the keyboard takes the focus off the list and back to it
+		kittest.Tab(tt)
+		tt.Key(0, ui.KeyDown)
+		kittest.Settle(tt)
+		h.st.Focus(2)
+		tt.Frame()
+		kittest.Settle(tt)
+		tt.Key(0, ui.KeyDown)
+		kittest.Settle(tt)
+		sel := h.st.Selected()
+		var cur ui.Rect
+		for _, a := range tt.AccessAll() {
+			if a.Selected && a.Bounds.W > 0 && a.Bounds.Y >= 0 && (a.Role == ui.RoleListItem || a.Role == ui.RoleRow) {
+				cur = a.Bounds
+			}
+		}
+		if cur.W == 0 {
+			t.Skipf("dark=%v: the chosen row %d is not found in the access tree", dark, sel)
+		}
+		if got := kittest.Pixel(tt, cur.X+cur.W/2, cur.Y+0.5); !kittest.Near(got, pal.Focus, 30) {
+			t.Errorf("dark=%v: the keyboard-focused row draws %+v on its top edge, want the Focus token %+v", dark, got, pal.Focus)
+		}
+	}
+}

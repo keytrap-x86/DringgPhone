@@ -28,6 +28,7 @@ func (w *Window) View(c *ui.Context) {
 	w.textFocus = c.FocusTakesText() // for observeText, whose callback runs outside a frame
 	w.surface = incomingSurface(w.snap.State)
 	w.chipEl = ui.Element{} // set again by the title bar below, before the dialogs
+	w.cardBuilds = 0
 	w.shortcuts(c, loc)
 	w.autoDismiss(c)
 	ui.Column(c).Fill().Background(env.P.Surface).TextColor(env.P.Text).ObserveInput(func(ev ui.InputEvent) { w.observeText(c, ev) }).Children(func() {
@@ -39,6 +40,7 @@ func (w *Window) View(c *ui.Context) {
 		w.content(c, env, loc, width)
 	})
 	w.dialogs(c, env, loc)
+	w.cardBuildsLast = w.cardBuilds
 }
 
 // incomingSurface: a call rings and no other call is live, so the full-surface card takes the content.
@@ -168,6 +170,7 @@ const (
 
 // incomingCard draws a ringing call's card and sends Answer or Decline: only on the kit's guarded press, with the call's id.
 func (w *Window) incomingCard(c *ui.Context, loc i18n.Localizer, b present.IncomingBannerPresentation, v kit.IncomingVariant, width float32, form cardForm) {
+	w.cardBuilds++
 	p := vm.IncomingProps(loc, b, v, w.Rearm(b.Call))
 	p.Key, p.Width = v, width
 	switch form {
@@ -176,7 +179,9 @@ func (w *Window) incomingCard(c *ui.Context, loc i18n.Localizer, b present.Incom
 		// its end: the whole address is drawn under it instead (callerBlock); the accessible name already carries it
 		p.Variant, p.Key, p.Address = kit.IncomingPopup, "hosted", ""
 		if ww, _ := c.Size(); ww < hostedPopupMin {
-			p.Variant = kit.IncomingBanner // the popup's two labelled buttons need about 330 DIPs: narrower, the banner's icon buttons
+			// the popup's two labelled buttons need about 330 DIPs: narrower, the banner's icon buttons, with no text of their own (cut
+			// to "Appel…" and "Bob…" in a dialog this narrow): the caller is written whole under the card (callerBlock)
+			p.Variant, p.NoText = kit.IncomingBanner, true
 		}
 	case formShort:
 		p.Key, p.Address = "short", ""
@@ -263,6 +268,10 @@ func (w *Window) surfaceShort(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 // callerBlock writes who is calling in full where the card had to cut it: the name (two lines at most, when the card's own is cut)
 // and the whole address wrapped on up to three lines: the domain is what tells a caller from a look-alike.
 func (w *Window) callerBlock(c *ui.Context, env theme.Env, b present.IncomingBannerPresentation, name, account bool) {
+	if name && !account {
+		// the hosted card without text: the label that says it is a ringing call comes with the name
+		kit.Text(c, w.loc.T(i18n.IncomingCall), tokens.CallState).TextColor(env.P.CallRinging).TextAlign(ui.Center).AlignSelf(ui.Stretch).MinWidth(0).AccessHidden(true)
+	}
 	if name {
 		kit.Text(c, b.Caller, tokens.CallerName).TextAlign(ui.Center).MaxLines(2).AlignSelf(ui.Stretch).MinWidth(0).AccessHidden(true)
 	}
@@ -285,6 +294,7 @@ func (w *Window) content(c *ui.Context, env theme.Env, loc i18n.Localizer, width
 	}
 	col.Children(func() {
 		w.toneLine(c, env, loc)
+		w.heldNoticeLine(c, env, loc)
 		if w.fullWidth(c, env, loc, dest, width) {
 			if hasBar {
 				w.drawCallBar(c, bar, width)
@@ -374,6 +384,25 @@ func (w *Window) toneLine(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 		return
 	}
 	w.tone = ""
+}
+
+// heldNoticeLine is the short notice that a move was not made because a call rings ("Finish or decline the call first."): the move
+// is dropped, the user asks again when the call is done. It goes away by itself (tokens.MoveNoticeDuration), and with the call's end.
+func (w *Window) heldNoticeLine(c *ui.Context, env theme.Env, loc i18n.Localizer) {
+	if !w.noticeHeld {
+		return
+	}
+	if w.noticeAt.IsZero() {
+		w.noticeAt = c.Now()
+	}
+	if left := tokens.MoveNoticeDuration - c.Now().Sub(w.noticeAt); left > 0 {
+		c.After(left)
+		ui.Row(c.Key("held-notice")).AlignSelf(ui.Stretch).Justify(ui.Center).Padding(vm.GapSmall, vm.Pad).Background(env.P.CallRingingSoft).Children(func() {
+			kit.Text(c, uistr.T(loc, uistr.MoveHeldCall), tokens.FieldHelp).TextColor(env.P.Text).Role(ui.RoleStatus).TextAlign(ui.Center)
+		})
+		return
+	}
+	w.noticeHeld = false
 }
 
 // ---- navigation ----

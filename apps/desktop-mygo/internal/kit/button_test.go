@@ -120,7 +120,7 @@ func TestLookTable(t *testing.T) {
 	}
 	check("focus border", ButtonLook(light, VariantOutline, focus).Border, ui.Hex("#013dc4"))
 	check("ring light", ButtonLook(light, VariantDefault, rest).Ring, ui.Hex("#013dc4").Alpha(0.5))
-	check("ring dark", ButtonLook(dark, VariantDefault, rest).Ring, ui.Hex("#ffffff").Alpha(0.5))
+	check("ring dark", ButtonLook(dark, VariantDefault, rest).Ring, dark.P.Focus.Alpha(0.5))
 	// A disabled button never shows hover.
 	if ButtonLook(light, VariantDefault, State{Disabled: true, Hovered: true}).Background != ui.Hex("#013dc4") {
 		t.Error("disabled button must not hover")

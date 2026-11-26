@@ -206,7 +206,7 @@ func CallActionLook(env theme.Env, s State, on bool, tone CallTone) (bg, fg, bor
 		border = fg
 	}
 	if s.Focus && !s.Disabled {
-		border = p.Accent
+		border = p.Focus
 	}
 	return bg, fg, border
 }
@@ -308,7 +308,7 @@ func actionButton(c *ui.Context, a ActionProps, height float32, grow, stacked, c
 			btn = btn.Description(a.Hint)
 		}
 		if st.Focus {
-			btn = supportOutline(btn, env, tokens.OutlineOffsetSupport) // full accent, off the box: 3:1 in every palette
+			btn = supportOutline(btn, env, tokens.OutlineOffsetSupport) // the Focus token, off the box: 3:1 in every palette
 		}
 		if s := pressScale(btn, env, st.Pressed); s != 1 {
 			btn = btn.Scale(s, s)

@@ -59,7 +59,12 @@ type SelectProps struct {
 	// one SelectScrolls for all its selects; nil leaves the list to the wheel,
 	// the keys and the scroll bar.
 	Scrolls *SelectScrolls
-	Key     any
+	// Open, when set, is the flag of the open list, owned by the caller (ui.SelectBaseOpen): the select sets it as it opens and
+	// closes, and the caller may close it from outside (a screen that must never keep a popup over something more urgent sets it
+	// false before it builds the select, so the list never shows and never takes a press meant for what is under it). nil keeps
+	// the flag inside the toolkit, as before.
+	Open *bool
+	Key  any
 }
 
 // SelectScrolls keeps the scroll position of the open list of each select of
@@ -124,7 +129,12 @@ func Select(c *ui.Context, p SelectProps) ui.Element {
 	if p.Key != nil {
 		cc = c.Key(p.Key)
 	}
-	sel := ui.SelectBase(cc, p.Value)
+	var sel ui.SelectParts[string]
+	if p.Open != nil {
+		sel = ui.SelectBaseOpen(cc, p.Value, p.Open)
+	} else {
+		sel = ui.SelectBase(cc, p.Value)
+	}
 	t := sel.Trigger
 	st := stateOf(t, p.Disabled)
 	look := SelectTriggerLook(env, st, p.Invalid)

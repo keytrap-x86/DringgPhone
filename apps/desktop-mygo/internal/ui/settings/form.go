@@ -211,6 +211,16 @@ func (d *Dest) formActions(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 		})
 		switch {
 		case fm.saving:
+			// a move waits for the save: say so, and let the user take it back
+			if name, ok := d.svc.PendingMove(); ok && d.acc.pending != nil {
+				ui.Row(c.Key("move-waits")).AlignItems(ui.Center).Wrap().Gap(vm.GapSmall).Children(func() {
+					status(c, env, tr(loc, kSavingThen, i18n.A("destination", name)))
+					if kit.Button(c, kit.ButtonProps{Key: "move-cancel", Label: loc.T(i18n.Cancel), AccessLabel: tr(loc, kCancelMove, i18n.A("destination", name)),
+						Variant: kit.VariantGhost, Size: kit.SizeSm}).Clicked() {
+						d.svc.CancelPendingMove()
+					}
+				})
+			}
 			// the core says when the credential store has not answered for a few seconds (Snapshot.SlowCall): the screen has no
 			// timer of its own
 			if sc := f.Snap.SlowCall; sc.Active && sc.Kind == app.SlowCallCredentialStore {

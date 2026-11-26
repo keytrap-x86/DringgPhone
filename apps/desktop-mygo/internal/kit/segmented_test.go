@@ -220,7 +220,7 @@ func TestSegmentedPixelsAndFocusRing(t *testing.T) {
 			t.Errorf("dark=%v: no focus outline on keyboard focus (%d -> %d)", dark, before, after)
 		}
 		// Focus is not the selection: the accent outline replaces the subtle edge.
-		if !kittest.Near(afterEdge, pal.Accent, 40) || kittest.Near(afterEdge, beforeEdge, 40) {
+		if !kittest.Near(afterEdge, pal.Focus, 40) || kittest.Near(afterEdge, beforeEdge, 40) {
 			t.Errorf("dark=%v: focus edge %+v must be the accent and differ from the selected edge at rest %+v", dark, afterEdge, beforeEdge)
 		}
 	}

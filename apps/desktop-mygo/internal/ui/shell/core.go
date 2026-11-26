@@ -222,6 +222,11 @@ type Services interface {
 	// TakeSettingsRequest returns the pending request to open Settings on a pane or an account, once: it is the core's mailbox
 	// (TakeNavigation), so a request posted while Settings is current is seen in the next Observe, with the wake-up of its post.
 	TakeSettingsRequest() (app.NavigationRequest, bool)
+	// PendingMove is the move (a destination, or the quit) that waits for this destination to let go of what it holds (a save in
+	// flight): name says where it leads, in the words of the language ("History", "quit"). CancelPendingMove drops it for good: nothing
+	// happens when the save ends, and the destination is told (MoveForgetter).
+	PendingMove() (name string, ok bool)
+	CancelPendingMove()
 	// SetDialAccount tells the core which account the Dial view selected (cheap; the core publishes it).
 	SetDialAccount(id domain.Option[domain.UUID])
 	// ShowError keeps an error the user must see until dismissed (a failure that no inline line shows).

@@ -50,6 +50,9 @@ func (w *Window) CallRow(c *ui.Context, env theme.Env, f Frame, r present.CallRo
 	p.Key, p.Width, p.List, p.Rearm = o.Key, o.Width, o.List, w.Rearm(r.ID)
 	p.Latch = &w.latch
 	p.OverflowOpen = w.rowMenu(r.ID)
+	if w.ringing() {
+		*p.OverflowOpen = false // a popup takes the first press outside it: never one over the card of a ringing call
+	}
 	res := kit.CallRow(c, p)
 	if res.ActionPressed && res.Action >= 0 && res.Action < len(row.Actions) {
 		switch row.Actions[res.Action] {

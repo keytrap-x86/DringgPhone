@@ -47,6 +47,9 @@ func (w *Window) noticeRinging() {
 		}
 	}
 	w.ringSeen = now
+	if len(now) == 0 {
+		w.noticeHeld = false // "finish or decline the call first" has nothing left to say
+	}
 	if fresh {
 		w.statusOpen, w.shortcutsOpen = false, false
 	}
@@ -102,7 +105,7 @@ func (w *Window) quit() {
 		w.core.QuitConfirming()
 		return
 	}
-	w.leave(w.core.QuitConfirming)
+	w.leave(uistr.T(w.loc, uistr.MoveQuit), w.core.QuitConfirming)
 }
 
 // confirmQuit answers "quit" in the confirmation: the destination is asked next. When it lets go the quit goes on. When it refuses,
@@ -111,7 +114,7 @@ func (w *Window) quit() {
 func (w *Window) confirmQuit() {
 	w.quitOpen = false
 	now := true
-	refused := !w.leave(func() {
+	refused := !w.leave(uistr.T(w.loc, uistr.MoveQuit), func() {
 		if now {
 			w.core.ConfirmPendingQuit()
 			return
@@ -146,7 +149,7 @@ func (w *Window) quitDialog(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 					if b, ok := present.IncomingBanner(loc, w.snap.State, intents.AccountTitleIn).Get(); ok {
 						w.incomingCard(c, loc, b, kit.IncomingBanner, 0, formHosted)
 						ww, _ := c.Size()
-						w.callerBlock(c, env, b, ww < hostedPopupMin, false) // the narrow card has no room for the name: written in full under it
+						w.callerBlock(c, env, b, ww < hostedPopupMin, false) // the narrow card has no text: the caller is written in full under it
 						w.moreRinging(c, env, loc, b.Call, false)
 					}
 				}

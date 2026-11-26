@@ -276,7 +276,7 @@ func TestChipStates(t *testing.T) {
 	}
 }
 
-// Priority of the band: engine, registration, offline, last error, storage; the others are counted.
+// Priority of the band: the last error leads, then engine, registration, offline, storage; the others are counted.
 func TestBandPriority(t *testing.T) {
 	f, a := fake(t, "en")
 	loc := f.Localizer()
@@ -354,5 +354,32 @@ func TestNavBadges(t *testing.T) {
 	items = vm.NavItems(loc, f.Snapshot().State)
 	if items[2].Badge != 1 {
 		t.Fatalf("a missed call must badge History: %+v", items[2])
+	}
+}
+
+// The values of BandKind are the order of Issues: the last error, the engine, each failed account, the network, storage, TLS.
+func TestIssuesAreListedInTheOrderOfBandKind(t *testing.T) {
+	f, a := fake(t, "en")
+	loc := f.Localizer()
+	b2, _ := f.AddAccount("Home", "bob", "sip.example.org")
+	f.RegistrationFailed(a, 403, "Forbidden")
+	f.RegistrationFailed(b2, 401, "Unauthorized")
+	f.Rig.Store.SetNetwork(platform.NetworkOffline)
+	f.Publish()
+	all := vm.Issues(loc, facts(f), domain.Some(domain.NewPresentableError("Hang up failed", "no")))
+	want := []vm.BandKind{vm.BandLastError, vm.BandRegistration, vm.BandRegistration, vm.BandOffline}
+	if len(all) != len(want) {
+		t.Fatalf("issues %+v", all)
+	}
+	for i, b := range all {
+		if b.Kind != want[i] {
+			t.Errorf("issue %d is kind %d, want %d", i, b.Kind, want[i])
+		}
+		if i > 0 && b.Kind < all[i-1].Kind {
+			t.Errorf("issue %d (kind %d) comes after kind %d: Issues is not in the order of BandKind", i, b.Kind, all[i-1].Kind)
+		}
+	}
+	if !(vm.BandLastError < vm.BandEngine && vm.BandEngine < vm.BandRegistration && vm.BandRegistration < vm.BandOffline && vm.BandOffline < vm.BandStorage && vm.BandStorage < vm.BandTLS) {
+		t.Errorf("the BandKind values are not in the order of Issues")
 	}
 }

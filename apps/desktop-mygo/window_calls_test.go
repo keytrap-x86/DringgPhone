@@ -12,6 +12,7 @@ import (
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/present"
+	uistr "dringgphone/desktop/internal/ui"
 	"dringgphone/desktop/internal/ui/shell"
 	"dringgphone/desktop/internal/ui/uitest"
 )
@@ -171,7 +172,8 @@ func TestIncomingCallIsNeverHiddenByADestinationQuestion(t *testing.T) {
 }
 
 // With a call ringing no question of these destinations is opened (it would cover the card); the one a navigation asks of a form
-// with unsaved changes waits, and is asked once the call is answered or over.
+// with unsaved changes is dropped with a notice (it used to wait and pop up out of context once the call was over; changed on
+// purpose, see window_move_test.go), and asked afresh when the user asks again.
 func TestQuestionsAreHeldBackWhileACallRings(t *testing.T) {
 	t.Run("clear history", func(t *testing.T) {
 		w := newWin(t, uitest.Options{W: 1040, H: 800})
@@ -230,11 +232,17 @@ func TestQuestionsAreHeldBackWhileACallRings(t *testing.T) {
 			if len(w.buttons(answer)) != 1 || len(w.buttons(decline)) != 1 {
 				t.Fatalf("Answer/Decline: %v", w.TT.Texts())
 			}
-			// the call is over: the question comes, and Keep editing still keeps the form
+			// the call is over: the move was dropped when it was asked (a notice said why), so the question does NOT come up out of
+			// context now; the form is intact and the user asks again (TestMoveAskedWhileACallRingsIsDroppedWithANotice)
 			w.Fake.End(21, a, uitest.Bob, domain.DirectionIncoming, 487, "Request Terminated")
 			w.Settle()
+			if len(w.buttons(k.discard(w.loc))) != 0 || w.Win.Current() != k.dest || !k.has(w) {
+				t.Fatalf("after the call: question %d, at %v, text kept %v: %v", len(w.buttons(k.discard(w.loc))), w.Win.Current(), k.has(w), w.TT.Texts())
+			}
+			w.Click(w.loc.T(i18n.TabHistory)) // asked again, the question is now asked at once, and Keep editing keeps the form
+			w.Settle()
 			if len(w.buttons(k.discard(w.loc))) != 1 {
-				t.Fatalf("the question was lost: %v", w.TT.Texts())
+				t.Fatalf("no question when asked again: %v", w.TT.Texts())
 			}
 			w.Click(k.keep(w.loc))
 			w.Settle()
@@ -342,6 +350,15 @@ func TestTypedDigitsDuringALiveCall(t *testing.T) {
 		w.Key(0, ui.Key5)
 		if got := w.tones(); !slices.Equal(got, []string{"dtmf 20 5"}) {
 			t.Fatalf("no tone from Settings with no field focused: %v", got)
+		}
+		// the line that says it is VISIBLE (by its box: the accessibility tree also holds labels that are not drawn)
+		sent := uistr.T(w.loc, uistr.ToneSent, i18n.A("tone", "5"))
+		if r, ok := w.TT.Find(sent); !ok || r.W <= 0 || r.H <= 0 || r.Y < 0 || r.Y+r.H > 800 {
+			t.Fatalf("the %q line is not on screen after a tone from Settings: %v %v", sent, r, w.TT.Texts())
+		}
+		w.Elapse(2000) // tokens.CopiedConfirmation later it is gone
+		if r, ok := w.TT.Find(sent); ok && r.W > 0 {
+			t.Fatalf("the tone line never goes away")
 		}
 		w.Key(0, ui.KeyTab)
 		w.Type("#")

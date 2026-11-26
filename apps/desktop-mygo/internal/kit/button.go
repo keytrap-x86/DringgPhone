@@ -195,13 +195,13 @@ func ButtonLook(env theme.Env, v ButtonVariant, s State) Look {
 		l.Underline = hover
 	case VariantSuccess:
 		l.Background, l.Foreground = p.SuccessSolid, p.OnSuccess
-		l.Ring = p.Accent // full-strength accent outline with a gap, see callOutline
+		l.Ring = p.Focus // full-strength Focus outline with a gap, see callOutline
 		if hover {
 			l.Background = p.SuccessSolid.Alpha(0.9)
 		}
 	case VariantDanger:
 		l.Background, l.Foreground = p.DangerSolid, p.OnDanger
-		l.Ring = p.Accent
+		l.Ring = p.Focus
 		if hover {
 			l.Background = p.DangerSolid.Alpha(0.9)
 		}

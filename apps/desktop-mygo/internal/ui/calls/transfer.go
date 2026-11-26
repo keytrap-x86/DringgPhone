@@ -75,7 +75,7 @@ func (d *Dest) transferView(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 		CancelLabel: loc.T(i18n.Cancel), ConfirmLabel: confirm, ConfirmDisabled: reason.IsSome(), DisabledReason: reason.UnwrapOr(""), Busy: t.busy,
 		Error: t.err, ResultsLabel: loc.T(i18n.TabContacts), Width: width,
 		Mode: func() {
-			if kit.Segmented(c, kit.SegmentedProps{Key: "tmode", Selected: &t.mode, AccessLabel: loc.T(i18n.TransferMode), Fill: true,
+			if kit.Segmented(c, kit.SegmentedProps{Key: "tmode", Selected: &t.mode, AccessLabel: loc.T(i18n.TransferMode), Fill: true, Wrap: true,
 				Options: []kit.SegmentedOption{{Label: loc.T(i18n.BlindTransfer)}, {Label: loc.T(i18n.SupervisedTransfer)}}}).Changed {
 				t.err = ""
 			}

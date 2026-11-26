@@ -55,7 +55,7 @@ func (d *Dest) paneList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 								Width(tokens.NavSelectedBarWidth).Radius(tokens.Radius).Background(env.P.Accent).IgnoreInput(true).AccessHidden(true)
 							if r.ListFocused {
 								ui.Box(r.C.Key("focus")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(tokens.Radius).
-									Border(tokens.RowFocusWidth, env.P.Accent).IgnoreInput(true).AccessHidden(true).ZIndex(2)
+									Border(tokens.RowFocusWidth, env.P.Focus).IgnoreInput(true).AccessHidden(true).ZIndex(2)
 							}
 						}
 						ui.Icon(r.C, paneIcon(p)).FontSize(tokens.ListRowIconSize).Shrink(0).TextColor(env.P.TextMuted)

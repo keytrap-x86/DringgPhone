@@ -363,3 +363,6 @@ const (
 
 // CopiedConfirmation is how long a CopyButton shows its confirmation.
 const CopiedConfirmation = 1500 * time.Millisecond
+
+// MoveNoticeDuration is how long the window's short notice about a move it did not make stays ("finish or decline the call first").
+const MoveNoticeDuration = 5 * time.Second

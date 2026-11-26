@@ -388,7 +388,7 @@ func TestTitleBarPixelsBothThemes(t *testing.T) {
 			t.Fatal("expected the help action to hold the focus")
 		}
 		aide, _ := tt.AccessByRole(ui.RoleButton, "Aide")
-		if got := kittest.Pixel(tt, aide.Bounds.X+aide.Bounds.W/2, aide.Bounds.Y+1); !kittest.Near(got, pal.Accent, 40) {
+		if got := kittest.Pixel(tt, aide.Bounds.X+aide.Bounds.W/2, aide.Bounds.Y+1); !kittest.Near(got, pal.Focus, 40) {
 			t.Errorf("dark=%v focus outline %+v", dark, got)
 		}
 	}

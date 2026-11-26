@@ -144,8 +144,8 @@ func TestBarButtonInsetFocusOutline(t *testing.T) {
 		kittest.Tab(tt)
 		cy := b.Y + b.H/2
 		for _, dx := range []float32{0.5, 1.5} {
-			if got := kittest.Pixel(tt, b.X+dx, cy); !kittest.Near(got, p.Accent, 10) {
-				t.Errorf("dark=%v: %v DIPs inside the left edge %+v, want the accent outline", dark, dx, got)
+			if got := kittest.Pixel(tt, b.X+dx, cy); !kittest.Near(got, p.Focus, 10) {
+				t.Errorf("dark=%v: %v DIPs inside the left edge %+v, want the Focus outline", dark, dx, got)
 			}
 		}
 		if got := kittest.Pixel(tt, b.X+2.5, cy); kittest.Near(got, p.Accent, 10) {

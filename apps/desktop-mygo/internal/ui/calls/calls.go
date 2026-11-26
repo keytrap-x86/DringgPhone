@@ -132,6 +132,18 @@ func (d *Dest) Typed(f shell.Frame, r rune) bool {
 	return true
 }
 
+// TypedAsTones implements shell.TonesTyper: with the transfer panel open the keys are its fields', with the in-call keypad open they are
+// tones, otherwise they follow the window's pad.
+func (d *Dest) TypedAsTones(_ shell.Frame, pad bool) bool {
+	if d.transfer != nil {
+		return false
+	}
+	if _, ok := d.keypad.Get(); ok {
+		return true
+	}
+	return pad
+}
+
 func (d *Dest) tone(call domain.CallID, r rune) {
 	if present.IsDTMFCharacter(r) {
 		d.sent += string(r)
@@ -327,9 +339,19 @@ func (d *Dest) OpenTransfer(id domain.CallID) { d.openTransfer(d.svc.Frame(), d.
 func (d *Dest) Cycle(step int) { d.cycle(d.svc.Loc(), step) }
 
 // header is "Calls (2)" and the New call button.
+// title is "Calls (n)" with n the calls the page lists (the rows, the card, the ringing one the banner shows: every call of the list,
+// the ended ones that wait to be dismissed too), so the count and what is below it agree. The navigation's own "Calls (n), in progress"
+// counts the live ones.
+func (d *Dest) title(loc i18n.Localizer, f shell.Frame) string {
+	if n := len(f.Snap.State.CallList()); n > 0 {
+		return loc.Tr(i18n.TabCallsCount, i18n.A("n", n))
+	}
+	return loc.T(i18n.TabCalls)
+}
+
 func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, width float32) {
 	ui.Row(c.Key("header")).AlignItems(ui.Center).Gap(vm.GapSmall).Padding(vm.Pad, vm.Pad, vm.GapSmall, vm.Pad).Children(func() {
-		kit.Text(c, present.CallsTabTitle(loc, f.Snap.State), tokens.PageTitle).Grow(1).MinWidth(0).SingleLine()
+		kit.Text(c, d.title(loc, f), tokens.PageTitle).Grow(1).MinWidth(0).SingleLine()
 		if kit.Button(c, kit.ButtonProps{Key: "new-call", Label: uistr.T(loc, uistr.CallsNew), AccessLabel: loc.T(i18n.DialNewCall), Icon: kit.IconPlus,
 			Variant: kit.VariantOutline, Size: kit.SizeSm}).Clicked() {
 			d.svc.FocusDial()

@@ -270,6 +270,9 @@ func (d *Dest) Escape() bool {
 // Typed: a typed digit or letter is never a tone here and never dials (UI-183).
 func (d *Dest) Typed(shell.Frame, rune) bool { return true }
 
+// TypedAsTones implements shell.TonesTyper: never here.
+func (d *Dest) TypedAsTones(shell.Frame, bool) bool { return false }
+
 // ---- the slow lane ----
 
 // write runs op on the address book, then shows the book it left; one at a time (a second press while one runs does nothing).
@@ -640,6 +643,9 @@ func (d *Dest) CanLeave(proceed func()) bool {
 	d.form.leave, d.form.discard = proceed, true
 	return false
 }
+
+// ForgetMove implements shell.MoveForgetter: the question closes unanswered and the move that waited for it never runs.
+func (d *Dest) ForgetMove() { d.keepEditing() }
 
 // keepEditing closes the discard question and keeps the form; a move that waited for it is forgotten.
 func (d *Dest) keepEditing() {

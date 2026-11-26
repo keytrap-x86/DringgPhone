@@ -69,7 +69,8 @@ func TestAddAccountRequestIsTheCoresEmptyForm(t *testing.T) {
 	}
 }
 
-// R3: a pane too short for the keypad hides it behind a button instead of clipping it; the button reveals it.
+// R3: a pane too short for the keypad hides it behind a button instead of clipping it; the button reveals it. The button is the toggle
+// the Call footer carries (never in the scrolling body, where it could end up half under the footer).
 func TestAShortPaneHidesTheKeypadBehindAButton(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		t.Run(lang, func(t *testing.T) {
@@ -77,7 +78,7 @@ func TestAShortPaneHidesTheKeypadBehindAButton(t *testing.T) {
 			uitest.Office(h)
 			h.Settle()
 			l := h.Fake.Localizer()
-			if _, ok := h.TT.AccessByRole(ui.RoleButton, l.T(i18n.DialPad)); !ok {
+			if _, ok := h.TT.AccessByRole(ui.RoleToggleButton, l.T(i18n.DialPad)); !ok {
 				t.Fatalf("no reveal button: %v", h.TT.Texts())
 			}
 			if hasKey5(h) {

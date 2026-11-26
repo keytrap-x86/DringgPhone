@@ -227,8 +227,8 @@ func TestSelectPixelsHoverFocusInvalid(t *testing.T) {
 		kittest.Settle(tt)
 		kittest.Tab(tt)
 		// 2 DIP accent outline at offset 2: 3 DIPs out of the left edge.
-		if got := kittest.Pixel(tt, h.bounds.X-3, h.bounds.Y+h.bounds.H/2); !kittest.Near(got, p.Accent, 12) {
-			t.Errorf("dark=%v focus outline %+v want %+v", dark, got, p.Accent)
+		if got := kittest.Pixel(tt, h.bounds.X-3, h.bounds.Y+h.bounds.H/2); !kittest.Near(got, p.Focus, 12) {
+			t.Errorf("dark=%v focus outline %+v want %+v", dark, got, p.Focus)
 		}
 	}
 	h, tt := newSelectHarness(t, SelectProps{AccessLabel: "Codec", Invalid: true}, "auto", kittest.Options{})
@@ -349,5 +349,60 @@ func TestSelectScrollButtons(t *testing.T) {
 	}
 	if u, d := selectScrollVisible(nil); u || d {
 		t.Error("no state, no button")
+	}
+}
+
+// A caller-owned Open flag opens the list, follows its closing (the choice, Escape) and lets the caller close it from outside: the
+// list is gone in the next frame and a press on what was under it is the first press, not the one that dismisses the list.
+func TestSelectControlledOpenCanBeClosedFromOutside(t *testing.T) {
+	open := false
+	h, tt := newSelectHarness(t, SelectProps{AccessLabel: "Codec", Open: &open}, "auto", kittest.Options{})
+	options := func() int {
+		n := 0
+		for _, a := range tt.AccessAll() {
+			if a.Role == ui.RoleOption && a.Bounds.W > 0 {
+				n++
+			}
+		}
+		return n
+	}
+	kittest.Settle(tt)
+	if options() != 0 {
+		t.Fatal("options while closed")
+	}
+	if err := tt.Click("Codec"); err != nil {
+		t.Fatal(err)
+	}
+	kittest.Settle(tt)
+	if !open || options() == 0 {
+		t.Fatalf("a click did not open the list: open=%v options=%d", open, options())
+	}
+	open = false // the caller closes it
+	tt.Frame()
+	kittest.Settle(tt)
+	if options() != 0 {
+		t.Errorf("the list is still shown after the caller closed it (%d options)", options())
+	}
+	// Escape closes it and clears the flag
+	if err := tt.Click("Codec"); err != nil {
+		t.Fatal(err)
+	}
+	kittest.Settle(tt)
+	tt.Key(0, ui.KeyEscape)
+	kittest.Settle(tt)
+	if open || options() != 0 {
+		t.Errorf("Escape left the list open: flag=%v options=%d", open, options())
+	}
+	// a choice closes it and reports the change
+	if err := tt.Click("Codec"); err != nil {
+		t.Fatal(err)
+	}
+	kittest.Settle(tt)
+	if err := tt.Click("VP9"); err != nil {
+		t.Fatal(err)
+	}
+	kittest.Settle(tt)
+	if open || h.value != "vp9" || h.changed != 1 {
+		t.Errorf("after a choice: open=%v value=%q changed=%d", open, h.value, h.changed)
 	}
 }

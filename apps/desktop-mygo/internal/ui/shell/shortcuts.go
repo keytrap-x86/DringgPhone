@@ -26,25 +26,85 @@ var navKeys = []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4}
 // dialogOpen: a dialog holds the keyboard (kit.Dialog keeps the window's shortcuts waiting), so the typed-key routing waits too.
 func (w *Window) dialogOpen() bool { return w.quitOpen || w.statusOpen || w.shortcutsOpen }
 
-// shortcuts registers the window's keyboard shortcuts for this frame: the ones of the previous app (Mod+1..4, Mod+, Mod+L,
-// Mod+Q, Escape, typed digits), the sheet and status keys, then the current destination's own. Keys never reach the guarded
-// call controls: Answer, Decline and Hang up have no shortcut (kit/doc.go rule 11).
-func (w *Window) shortcuts(c *ui.Context, loc i18n.Localizer) {
-	mod := w.Mod()
+// Chord is a key with its modifiers: what a shortcut is registered on.
+type Chord struct {
+	Mods ui.Modifiers
+	Key  ui.Key
+}
+
+// SheetRow is one row of the shortcut sheet: the key caps, what they do, and the chord that is registered for them (nil for a row that
+// only describes what the keyboard does: Tab, the digits that go to a field or are sent as tones).
+type SheetRow struct {
+	Group string
+	Keys  []string
+	Label string
+	Chord *Chord
+	// Plain: a character key, bound only while no text control has the focus (it types into the field otherwise).
+	Plain bool
+}
+
+// sheetItem is a row with what runs on its chord. The table of the window (sheetItems) is the ONE place that says what is bound: the
+// shortcuts are registered from it each frame and the sheet is drawn from it, so the sheet lists exactly what is bound now.
+type sheetItem struct {
+	SheetRow
+	run func()
+	// plain: registered as a plain key shortcut (c.Shortcut) that waits while a dialog is open or a text control has the focus; the
+	// others are window shortcuts that always work (a dialog keeps them waiting itself).
+	plain bool
+}
+
+func (it *sheetItem) chord(mods ui.Modifiers, key ui.Key) { it.Chord = &Chord{mods, key} }
+
+// sheetItems are the shortcuts bound now, in the order of the sheet: the window's, the typing of the current destination, the call
+// shortcuts (only while a call is live) and the current destination's own. Nothing of a destination that is not current is listed.
+func (w *Window) sheetItems(loc i18n.Localizer) []sheetItem {
+	mod, name := w.Mod(), w.ModName()
+	shift := uistr.T(loc, uistr.KeyCapShift)
+	enter, esc := uistr.T(loc, uistr.KeyCapEnter), uistr.T(loc, uistr.KeyCapEscape)
+	nav := uistr.T(loc, uistr.ShortcutsGroupNavigation)
+	var out []sheetItem
+	add := func(group string, keys []string, label string, mods ui.Modifiers, key ui.Key, run func()) {
+		it := sheetItem{SheetRow: SheetRow{Group: group, Keys: keys, Label: label}, run: run}
+		if key != ui.KeyUnknown {
+			it.chord(mods, key)
+		}
+		out = append(out, it)
+	}
 	for i, d := range NavDests {
 		d := d
-		c.OnWindowShortcut(mod, navKeys[i], func() { w.Go(d) })
+		add(nav, []string{name, string(rune('1' + i))}, w.dests[d].Title(loc), mod, navKeys[i], func() { w.Go(d) })
 	}
-	c.OnWindowShortcut(mod, ui.KeyComma, func() {
+	add(nav, []string{name, ","}, uistr.T(loc, uistr.ShortcutSettings), mod, ui.KeyComma, func() {
 		if w.cur != DestSettings {
 			w.OpenSettings(present.NavigationRequest{Kind: present.NavOpenSettings})
 		}
 	})
-	c.OnWindowShortcut(mod, ui.KeyL, w.FocusDial)
-	c.OnWindowShortcut(mod, ui.KeyQ, w.quit)
-	c.OnWindowShortcut(mod, ui.KeySlash, w.openShortcuts)
-	c.OnWindowShortcut(mod|ui.Shift, ui.KeyS, w.toggleStatus)
-	c.OnWindowShortcut(0, ui.KeyEscape, func() { w.dests[w.cur].Escape() })
+	add(nav, []string{name, shift, "S"}, uistr.T(loc, uistr.ShortcutStatus), mod|ui.Shift, ui.KeyS, w.toggleStatus)
+	add(nav, []string{name, "/"}, uistr.T(loc, uistr.ShortcutSheet), mod, ui.KeySlash, w.openShortcuts)
+	add(nav, []string{"?"}, uistr.T(loc, uistr.ShortcutSheet), ui.Shift, ui.KeySlash, w.openShortcuts)
+	out[len(out)-1].plain = true // "?" is a character: it types into a field instead
+	out[len(out)-1].Plain = true
+	add(nav, []string{esc}, uistr.T(loc, uistr.ShortcutEscape), 0, ui.KeyEscape, func() { w.dests[w.cur].Escape() })
+	add(nav, []string{"Tab"}, uistr.T(loc, uistr.ShortcutTab), 0, ui.KeyUnknown, nil)
+	add(nav, []string{name, "Q"}, uistr.T(loc, uistr.ShortcutQuit), mod, ui.KeyQ, w.quit)
+
+	dialGroup := loc.T(i18n.TabDial) // the group is named like the navigation tab that holds the pad
+	add(dialGroup, []string{name, "L"}, uistr.T(loc, uistr.ShortcutFocusDial), mod, ui.KeyL, w.FocusDial)
+	tones := w.digitsAreTones()
+	if w.cur == DestDial { // typing belongs to the number field only on Dial (letters too); the digit and Enter rows are Dial's
+		add(dialGroup, []string{"0-9"}, uistr.T(loc, uistr.ShortcutType), 0, ui.KeyUnknown, nil)
+		add(dialGroup, []string{enter}, uistr.T(loc, uistr.ShortcutEnterCall), 0, ui.KeyUnknown, nil)
+	}
+	if w.hasLiveCalls() {
+		calls := uistr.T(loc, uistr.ShortcutsGroupCalls)
+		for _, s := range w.callShortcuts(loc) {
+			add(calls, s.Caps, s.Label, s.Mods, s.Key, s.Run)
+		}
+		// a digit typed outside a text field is a tone only in the one case the window decides (digitsAreTones)
+		if tones {
+			add(calls, []string{"0-9", "*", "#"}, uistr.T(loc, uistr.ShortcutTones), 0, ui.KeyUnknown, nil)
+		}
+	}
 	own := w.dests[w.cur].Shortcuts(w.os, loc)
 	has := func(m ui.Modifiers, k ui.Key) bool {
 		for _, s := range own {
@@ -54,29 +114,68 @@ func (w *Window) shortcuts(c *ui.Context, loc i18n.Localizer) {
 		}
 		return false
 	}
+	title := w.dests[w.cur].Title(loc)
 	for _, s := range own {
-		if s.Run != nil {
-			c.OnWindowShortcut(s.Mods, s.Key, s.Run)
-		}
+		add(title, s.Caps, s.Label, s.Mods, s.Key, s.Run)
 	}
 	// Mod+F and Mod+N reach the optional interfaces of the destination (unless it binds them itself)
 	if f, ok := w.dests[w.cur].(SearchFocuser); ok && !has(mod, ui.KeyF) {
-		c.OnWindowShortcut(mod, ui.KeyF, func() { f.FocusSearch() })
+		add(title, []string{name, "F"}, uistr.T(loc, uistr.ShortcutFind), mod, ui.KeyF, func() { f.FocusSearch() })
 	}
 	if n, ok := w.dests[w.cur].(Newer); ok && !has(mod, ui.KeyN) {
-		c.OnWindowShortcut(mod, ui.KeyN, func() { n.New() })
+		add(title, []string{name, "N"}, uistr.T(loc, uistr.ShortcutNew), mod, ui.KeyN, func() { n.New() })
 	}
-	// the call controls act on a live call from every destination
-	if w.hasLiveCalls() {
-		for _, s := range w.callShortcuts(loc) {
-			c.OnWindowShortcut(s.Mods, s.Key, s.Run)
+	return out
+}
+
+// digitsAreTones: a digit, "*" or "#" typed with no text control focused is sent as a tone here and now: a call holds the speaker, the
+// pad is in tones mode, and the current destination does not keep the key for itself (TonesTyper).
+func (w *Window) digitsAreTones() bool {
+	w.ensureSnap()
+	pad := w.PadSendsTones()
+	if t, ok := w.dests[w.cur].(TonesTyper); ok {
+		return t.TypedAsTones(w.frame(), pad)
+	}
+	return pad
+}
+
+// SheetRows are the rows of the shortcut sheet as it would be drawn now (the current destination, the live calls, the pad mode).
+func (w *Window) SheetRows() []SheetRow {
+	w.ensureSnap()
+	var out []SheetRow
+	for _, it := range w.sheetItems(w.loc) {
+		out = append(out, it.SheetRow)
+	}
+	return out
+}
+
+// Registered are the chords the last frame registered (window shortcuts and plain keys, not the typed digits and letters).
+func (w *Window) Registered() []Chord { return append([]Chord(nil), w.chords...) }
+
+// shortcuts registers the window's keyboard shortcuts for this frame from the table the sheet shows (sheetItems), then the typed-key
+// routing. Keys never reach the guarded call controls: Answer, Decline and Hang up have no shortcut (kit/doc.go rule 11).
+func (w *Window) shortcuts(c *ui.Context, loc i18n.Localizer) {
+	w.chords = w.chords[:0]
+	items := w.sheetItems(loc)
+	typing := !(w.dialogOpen() || c.FocusTakesText())
+	for _, it := range items {
+		if it.Chord == nil || it.run == nil {
+			continue
 		}
+		if it.plain {
+			if typing && c.Shortcut(it.Chord.Mods, it.Chord.Key) {
+				it.run()
+			}
+			if typing {
+				w.chords = append(w.chords, *it.Chord)
+			}
+			continue
+		}
+		c.OnWindowShortcut(it.Chord.Mods, it.Chord.Key, it.run)
+		w.chords = append(w.chords, *it.Chord)
 	}
-	if w.dialogOpen() || c.FocusTakesText() {
+	if !typing {
 		return
-	}
-	if c.Shortcut(ui.Shift, ui.KeySlash) {
-		w.openShortcuts()
 	}
 	for i, k := range digitKeys {
 		if c.Shortcut(0, k) {
@@ -105,6 +204,7 @@ func (w *Window) shortcuts(c *ui.Context, loc i18n.Localizer) {
 // again, while digits and letters (Shortcut, which needs no focus) still are.
 func (w *Window) observeText(c *ui.Context, ev ui.InputEvent) {
 	// c.FocusTakesText() answers false outside a frame, which is where this callback runs: the value recorded by the frame is used
+	w.observeInteraction(ev)
 	if ev.Kind != ui.InputText || w.dialogOpen() || w.textFocus {
 		return
 	}
@@ -199,47 +299,18 @@ func (w *Window) shortcutDialog(c *ui.Context, loc i18n.Localizer) {
 		_ = kit.Dialog(c, kit.DialogProps{Open: &w.shortcutsOpen, Key: "shortcuts"})
 		return
 	}
-	mod, shift := w.ModName(), uistr.T(loc, uistr.KeyCapShift)
-	enter, esc := uistr.T(loc, uistr.KeyCapEnter), uistr.T(loc, uistr.KeyCapEscape)
-	groups := []kit.ShortcutGroup{
-		{Title: uistr.T(loc, uistr.ShortcutsGroupNavigation), Items: []kit.Shortcut{
-			{Keys: []string{mod, "1"}, Label: loc.T(i18n.TabDial)},
-			{Keys: []string{mod, "2"}, Label: loc.T(i18n.TabCalls)},
-			{Keys: []string{mod, "3"}, Label: loc.T(i18n.TabHistory)},
-			{Keys: []string{mod, "4"}, Label: loc.T(i18n.TabContacts)},
-			{Keys: []string{mod, ","}, Label: uistr.T(loc, uistr.ShortcutSettings)},
-			{Keys: []string{mod, shift, "S"}, Label: uistr.T(loc, uistr.ShortcutStatus), New: true},
-			{Keys: []string{mod, "/"}, Label: uistr.T(loc, uistr.ShortcutSheet), New: true},
-			{Keys: []string{esc}, Label: uistr.T(loc, uistr.ShortcutEscape)},
-			{Keys: []string{"Tab"}, Label: uistr.T(loc, uistr.ShortcutTab)},
-			{Keys: []string{mod, "Q"}, Label: uistr.T(loc, uistr.ShortcutQuit)},
-		}},
-		// the group is named like the navigation tab that holds the pad
-		{Title: loc.T(i18n.TabDial), Items: []kit.Shortcut{
-			{Keys: []string{mod, "L"}, Label: uistr.T(loc, uistr.ShortcutFocusDial)},
-			{Keys: []string{"0-9"}, Label: uistr.T(loc, uistr.ShortcutType)},
-			{Keys: []string{enter}, Label: uistr.T(loc, uistr.ShortcutEnterCall)},
-		}},
-	}
-	var calls []kit.Shortcut
-	for _, s := range w.callShortcuts(loc) {
-		calls = append(calls, kit.Shortcut{Keys: s.Caps, Label: s.Label, New: s.New})
-	}
-	groups = append(groups, kit.ShortcutGroup{Title: uistr.T(loc, uistr.ShortcutsGroupCalls), Items: calls})
-	// each destination's own shortcuts, under its own name
-	for _, d := range NavDests {
-		var own []kit.Shortcut
-		for _, s := range w.dests[d].Shortcuts(w.os, loc) {
-			own = append(own, kit.Shortcut{Keys: s.Caps, Label: s.Label, New: s.New})
+	var groups []kit.ShortcutGroup
+	for _, it := range w.sheetItems(loc) {
+		if n := len(groups); n == 0 || groups[n-1].Title != it.Group {
+			groups = append(groups, kit.ShortcutGroup{Title: it.Group})
 		}
-		if len(own) > 0 {
-			groups = append(groups, kit.ShortcutGroup{Title: w.dests[d].Title(loc), Items: own})
-		}
+		g := &groups[len(groups)-1]
+		g.Items = append(g.Items, kit.Shortcut{Keys: it.Keys, Label: it.Label})
 	}
 	kit.Dialog(c, kit.DialogProps{
 		Open: &w.shortcutsOpen, Key: "shortcuts", Variant: kit.DialogGeneric, Title: uistr.T(loc, uistr.ShortcutsTitle), CloseLabel: loc.T(i18n.Dismiss),
 		Body: func() {
-			kit.ShortcutSheet(c, kit.ShortcutSheetProps{Key: "sheet", Groups: groups, NewLabel: uistr.T(loc, uistr.ShortcutsNew)})
+			kit.ShortcutSheet(c, kit.ShortcutSheetProps{Key: "sheet", Groups: groups})
 		},
 	})
 }

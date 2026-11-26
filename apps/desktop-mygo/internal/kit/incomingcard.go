@@ -70,6 +70,10 @@ type IncomingCallProps struct {
 	AnswerLabel, DeclineLabel   string
 	AnswerAccess, DeclineAccess string
 	AnswerHint, DeclineHint     string
+	// NoText leaves the name, the label and the address out of the banner form (the avatar and the two buttons remain): a host that
+	// is too narrow for the text, and writes the caller whole beside the card, uses it instead of letting the card cut it to "Bob…".
+	// The accessible name still carries all of it. Banner form only.
+	NoText bool
 	// Width is the width the card gets: pass the width of the pane or window
 	// region the card sits in. Zero uses the card's own width of the previous
 	// frame, and the window's in the first frame. Below tokens.IncomingStackWidth
@@ -186,7 +190,7 @@ func IncomingCallCard(c *ui.Context, p IncomingCallProps) IncomingCallResult {
 		}
 		if sink.FocusVisible() {
 			ui.Box(c.Key("focus-ring")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(tokens.Radius).
-				Border(tokens.IncomingFocusWidth, env.P.Accent).IgnoreInput(true).AccessHidden(true).ZIndex(2)
+				Border(tokens.IncomingFocusWidth, env.P.Focus).IgnoreInput(true).AccessHidden(true).ZIndex(2)
 		}
 		switch p.Variant {
 		case IncomingBanner:
@@ -437,13 +441,17 @@ func incomingBanner(c *ui.Context, env theme.Env, p *IncomingCallProps, st *inco
 func incomingBannerBody(c *ui.Context, env theme.Env, p *IncomingCallProps, st *incomingState, fr *incomingFrame, w float32, now time.Time) {
 	labelled, avatar, addrLines := bannerPlan(c, p, w)
 	ringingAvatar(c, env, p.Name, avatar)
-	ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(tokens.CallBarTextGap).Children(func() {
-		Text(c, p.Name, tokens.IncomingBannerName).SingleLine()
-		Text(c, p.Label, tokens.CallState).TextColor(env.P.CallRinging).SingleLine()
-		if p.Address != "" {
-			addressText(c, env, p.Address, addrLines)
-		}
-	})
+	if p.NoText {
+		ui.Box(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).AccessHidden(true)
+	} else {
+		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(tokens.CallBarTextGap).Children(func() {
+			Text(c, p.Name, tokens.IncomingBannerName).SingleLine()
+			Text(c, p.Label, tokens.CallState).TextColor(env.P.CallRinging).SingleLine()
+			if p.Address != "" {
+				addressText(c, env, p.Address, addrLines)
+			}
+		})
+	}
 	iconOnly := !labelled
 	ui.Row(c.Key("buttons")).Shrink(0).Gap(tokens.CallActionGap).Children(func() {
 		answerDecline(c, p, st, fr, now, SizeLg, iconOnly, false, "decline", false)

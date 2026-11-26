@@ -45,7 +45,7 @@ func Disclosure(c *ui.Context, p DisclosureProps) ui.Element {
 	open := p.Open != nil && *p.Open
 	return ui.Column(c).Key("disclosure:" + p.Key).Children(func() {
 		head := ui.ButtonBase(c.Key("summary")).Label(p.Label).Expanded(open).AlignSelf(ui.Start).Row().AlignItems(ui.Center).
-			Gap(tokens.DisclosureGap).Cursor(ui.CursorPointer).FocusRing(true).FocusRingColor(env.P.Accent).
+			Gap(tokens.DisclosureGap).Cursor(ui.CursorPointer).FocusRing(true).FocusRingColor(env.P.Focus).
 			FocusRingOffset(tokens.OutlineOffsetSupport).Radius(tokens.Radius).Margin(p.SummaryMarginTop, 0, p.SummaryMarginBottom, 0)
 		head.Children(func() {
 			marker := ui.Icon(c, disclosureTriangle).FontSize(tokens.DisclosureMarker).TextColor(color).Shrink(0)

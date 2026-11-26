@@ -104,6 +104,9 @@ const (
 	ToneSent
 	ShortcutsGroupCalls
 	TransferNumbers
+	MoveHeldCall
+	ShortcutTones
+	MoveQuit
 	numKeys
 )
 
@@ -196,6 +199,9 @@ var table = map[Key]entry{
 	IncomingOthers:           {"{n} other incoming calls", "{n} autres appels entrants", "1 other incoming call", "1 autre appel entrant"},
 	IncomingOthersOpen:       {"Show the incoming calls", "Afficher les appels entrants", "", ""},
 	TransferNumbers:          {"{n} numbers", "{n} numéros", "{n} number", "{n} numéro"},
+	ShortcutTones:            {"Digits, * and # you type outside a text field are sent as tones to the current call", "Les chiffres, * et # tapés hors d’un champ de texte sont envoyés comme tonalités à l’appel en cours", "", ""},
+	MoveHeldCall:             {"Finish or decline the call first.", "Terminez ou refusez d’abord l’appel.", "", ""},
+	MoveQuit:                 {"quit", "quitter", "", ""},
 	ToneSent:                 {"Tone sent: {tone}", "Tonalité envoyée\u00a0: {tone}", "", ""},
 }
 

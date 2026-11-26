@@ -50,6 +50,9 @@ const (
 	kSaveHint
 	// kDevices names the group of the two audio pickers.
 	kDevices
+	// kSavingThen is the line that says a move waits for the save ("Saving… then History"); kCancelMove names its Cancel.
+	kSavingThen
+	kCancelMove
 	numKeys
 )
 
@@ -76,6 +79,8 @@ var table = map[key]entry{
 	kRingtoneNote:     {"The ringtone uses the system default output.", "La sonnerie utilise la sortie système par défaut."},
 	kSaveHint:         {"Complete the form to save: {reason}", "Complétez le formulaire pour enregistrer\u00a0: {reason}"},
 	kDevices:          {"Audio devices", "Périphériques audio"},
+	kSavingThen:       {"Saving… then {destination}", "Enregistrement… puis {destination}"},
+	kCancelMove:       {"Cancel the move to {destination}", "Annuler le passage à {destination}"},
 }
 
 func isFrench(loc i18n.Localizer) bool {

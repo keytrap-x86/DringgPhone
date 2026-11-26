@@ -83,8 +83,15 @@ type Window struct {
 	winH, contentH float32
 	// textFocus: a control that takes text had the focus when the frame was built
 	textFocus bool
-	// navigation guard: the generation of the latest request to leave a destination (leave.go)
+	// navigation guard: the generation of the latest request to leave a destination (optional.go: leave)
 	leaveGen uint64
+	// answering: the move being asked is the one that follows the answer of a call (leave does not drop it for the call that rings).
+	answering bool
+	// pend is the move the current destination refused and may still allow (a save in flight): the line that says so reads it.
+	pend pendingMove
+	// noticeHeld: the notice that a move was not made because a call rings is showing (since noticeAt, zero until drawn).
+	noticeHeld bool
+	noticeAt   time.Time
 	// DTMF confirmation line (typed digits sent while the focus is on a control that takes no text)
 	tone   string
 	toneAt time.Time
@@ -105,6 +112,11 @@ type Window struct {
 	attempts map[domain.CallID]uint64
 
 	padMode intents.PadMode
+	// chords are the shortcuts the last frame registered (Registered).
+	chords []Chord
+	// cardBuilds counts the incoming cards built in the frame being built, and cardBuildsLast in the last frame that ended (a test hook:
+	// the card of a ringing call must exist once, behind a dialog too, or its buttons would be there twice).
+	cardBuilds, cardBuildsLast int
 	// quitGen numbers the quit questions asked through the registered asker: only the newest proceed counts.
 	quitGen uint64
 
@@ -196,11 +208,20 @@ func (w *Window) Bind(uw app.UIWindow) {
 // Unbind detaches the toolkit window (idempotent).
 func (w *Window) Unbind() {
 	w.mu.Lock()
-	off := w.off
+	off, had := w.off, w.uw != nil
 	w.off, w.uw = nil, nil
 	w.mu.Unlock()
 	if off != nil {
 		off()
+	}
+	if had {
+		// the window is gone: what a destination must not keep while nothing shows it goes now (Hider), on the UI goroutine this is
+		// called from (the toolkit window's closed event)
+		for _, d := range w.dests {
+			if h, ok := d.(Hider); ok {
+				h.Hidden()
+			}
+		}
 	}
 }
 
@@ -333,6 +354,10 @@ func (w *Window) acknowledgeMissed() {
 	}
 }
 
+// IncomingCardBuilds is how many incoming cards (the surface, the banner, the short form, the one a dialog hosts) the last frame built.
+// It is 1 while a call rings, wherever the card is, and 0 otherwise.
+func (w *Window) IncomingCardBuilds() int { return w.cardBuildsLast }
+
 // Frame is the Frame of the current destination with the layout of the last frame.
 func (w *Window) Frame() Frame { w.ensureSnap(); return w.frame() }
 
@@ -435,7 +460,12 @@ func (w *Window) Answer(id domain.CallID) {
 			delete(w.inflight, k) // failed: the control is armed again
 		}
 		if err == nil {
-			w.Go(DestCalls) // the answered call's controls are the Calls destination's (a destination with unsaved work is asked first)
+			// the answered call's controls are the Calls destination's (a destination with unsaved work is asked first). The call
+			// can still ring in the snapshot (its event is on the way): this move is the user's answer, not a move asked over the
+			// card, so it is not dropped for the ringing call (leave).
+			w.answering = true
+			w.Go(DestCalls)
+			w.answering = false
 		}
 	})
 }
@@ -577,7 +607,7 @@ func (w *Window) goThen(d DestID, then func()) {
 		}
 		return
 	}
-	w.leave(func() {
+	w.leave(w.dests[d].Title(w.loc), func() {
 		w.goNow(d)
 		if then != nil {
 			then()
@@ -628,7 +658,7 @@ func (w *Window) OpenSettingsRequest(req app.NavigationRequest) {
 		w.core.PostNavigation(req)
 		return
 	}
-	w.leave(func() {
+	w.leave(w.dests[DestSettings].Title(w.loc), func() {
 		w.core.PostNavigation(req)
 		w.goNow(DestSettings)
 	})

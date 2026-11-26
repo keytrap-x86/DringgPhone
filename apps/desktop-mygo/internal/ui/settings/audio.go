@@ -37,6 +37,8 @@ type audio struct {
 	// pickers: the value each Select shows; a choice the user just made stays until the core has answered.
 	mic, spk         string
 	micBusy, spkBusy bool
+	// micOpen and spkOpen are the open flags of the two lists (owned here so that a ringing call closes them: see picker).
+	micOpen, spkOpen bool
 }
 
 // invalidate asks for a read at the next opportunity (the pane just appeared).
@@ -151,11 +153,11 @@ func (d *Dest) audioPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f she
 			return
 		}
 		section(c, "devices", tr(loc, kDevices), func() {
-			d.picker(c, env, loc, "mic", loc.T(i18n.Microphone), a.data.InputChoices, a.data.Preference.Input, &a.mic, &a.micBusy,
+			d.picker(c, env, loc, f, "mic", loc.T(i18n.Microphone), a.data.InputChoices, a.data.Preference.Input, &a.mic, &a.micBusy, &a.micOpen,
 				func(k domain.Option[present.AudioDeviceKey], then func()) {
 					d.request(func(done func(app.AudioData)) { d.core.AudioSelectInput(k, done) }, then)
 				})
-			d.picker(c, env, loc, "speaker", loc.T(i18n.Speaker), a.data.OutputChoices, a.data.Preference.Output, &a.spk, &a.spkBusy,
+			d.picker(c, env, loc, f, "speaker", loc.T(i18n.Speaker), a.data.OutputChoices, a.data.Preference.Output, &a.spk, &a.spkBusy, &a.spkOpen,
 				func(k domain.Option[present.AudioDeviceKey], then func()) {
 					d.request(func(done func(app.AudioData)) { d.core.AudioSelectOutput(k, done) }, then)
 				})
@@ -173,15 +175,19 @@ func (d *Dest) audioPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f she
 	})
 }
 
-// picker is a labelled Select of the entries of one direction.
-func (d *Dest) picker(c *ui.Context, env theme.Env, loc i18n.Localizer, key, label string, choices []present.AudioChoice, saved domain.Option[present.AudioDeviceKey],
-	value *string, busy *bool, choose func(domain.Option[present.AudioDeviceKey], func())) {
+// picker is a labelled Select of the entries of one direction. While a call rings its list is shut (and cannot be opened): a popup
+// takes the first press that lands outside it to close itself, which would turn the first press on Answer or Decline into a no-op.
+func (d *Dest) picker(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, key, label string, choices []present.AudioChoice, saved domain.Option[present.AudioDeviceKey],
+	value *string, busy, open *bool, choose func(domain.Option[present.AudioDeviceKey], func())) {
 	if !*busy {
 		*value = choiceValue(choices, saved)
 	}
+	if ringing(f) {
+		*open = false
+	}
 	ui.Column(c.Key(key)).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
 		kit.Text(c, label, tokens.FieldLabel)
-		if kit.Select(c, kit.SelectProps{Key: "select", Value: value, Options: selectOptions(loc, choices, *value), AccessLabel: label, Wrap: true}).AlignSelf(ui.Stretch).Changed() {
+		if kit.Select(c, kit.SelectProps{Key: "select", Value: value, Options: selectOptions(loc, choices, *value), AccessLabel: label, Wrap: true, Open: open}).AlignSelf(ui.Stretch).Changed() {
 			for _, ch := range choices {
 				if ch.ID() == *value {
 					*busy = true

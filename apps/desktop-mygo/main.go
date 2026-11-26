@@ -115,6 +115,7 @@ func run() int {
 	themes.Start() // before Run: until the saved appearance is read, the system's
 
 	var core *app.Core
+	gate := &windowGate{}
 	var root *shell.Window // built with the core, in WhenReady
 	exit := func(code int) { mygo.App.Exit(code) }
 
@@ -185,10 +186,21 @@ func run() int {
 		// MainUI provides Dispatch and ShowMain; the shell adds ShowCalls, OpenSettings and PrefillDial (a launch link fills the
 		// dial field and never dials). ConfirmQuit stays unset, so a quit with live calls sets Snapshot.QuitPending and the
 		// window asks.
-		core.SetUI(root.Hooks(mainUI.Hooks()))
+		//
+		// EVERY way the window opens goes through one gate (windowGate): the first window of the start (openWindow), and every
+		// ShowMain of the core (a second launch, a launch link, the tray's Show, a quit guard to draw, a show that arrived before
+		// the screens attached: Core.SetUI delivers it just below) wait for the saved appearance or its fallback, and none opens
+		// once the shutdown began.
+		gate.quitting = core.Quitting
+		hooks := mainUI.Hooks()
+		gate.show = hooks.ShowMain
+		hooks.ShowMain = gate.Show
+		core.SetUI(root.Hooks(hooks))
 		// The saved appearance is read on the SLOW lane BEFORE Start queues the engine behind it, and the window opens once it is
 		// applied: it never opens in the wrong appearance, and no file is read on the UI goroutine.
-		seedAppearance(core, themes, mygo.App.WhenReady, func() { openWindow(core, mainUI, parsed.Options.StartInTray) })
+		seedAppearance(core, themes, mygo.App.WhenReady, func() {
+			gate.Release(func() { openWindow(core, mainUI, mygo.App.WhenReady, parsed.Options.StartInTray) })
+		})
 		core.Start() // returns at once: the engine is created on the queue worker
 	})
 
@@ -196,8 +208,75 @@ func run() int {
 	return app.FinishRun(b, core, mygo.App.Run(), os.Stderr)
 }
 
-// openWindow shows the main window (or starts in the tray) once the saved appearance is applied.
-func openWindow(core *app.Core, mainUI *app.MainUI, startInTray bool) {
+// windowGate is the one gate every opening of the main window passes: the first window of the start and every later show request of
+// the core. Until Release (the saved appearance was applied, or its fallback ran out) a show is only remembered, so that no window ever
+// opens in the wrong appearance, whichever way it was asked for; Release then opens the first window and, if a show was asked
+// meanwhile, shows it. Nothing opens once the shutdown began (quitting). Show may be called from any goroutine; Release runs on the UI
+// goroutine.
+type windowGate struct {
+	mu       sync.Mutex
+	released bool
+	queued   bool
+	// show opens or shows the window (the hook MainUI provides); quitting reports that the shutdown began. Both are set before the
+	// first Show or Release.
+	show     func()
+	quitting func() bool
+}
+
+func (g *windowGate) isQuitting() bool { return g.quitting != nil && g.quitting() }
+
+// Show is the ShowMain hook: shows the window, or remembers to once the gate is released.
+func (g *windowGate) Show() {
+	g.mu.Lock()
+	if !g.released {
+		g.queued = true
+		g.mu.Unlock()
+		return
+	}
+	g.mu.Unlock()
+	if g.isQuitting() || g.show == nil {
+		return
+	}
+	g.show()
+}
+
+// Release opens the gate: first opens (or deliberately does not open) the first window; a show asked before follows it. Idempotent.
+func (g *windowGate) Release(first func()) {
+	g.mu.Lock()
+	if g.released {
+		g.mu.Unlock()
+		return
+	}
+	g.released = true
+	queued := g.queued
+	g.queued = false
+	g.mu.Unlock()
+	if g.isQuitting() {
+		return
+	}
+	first()
+	if queued && !g.isQuitting() && g.show != nil {
+		g.show()
+	}
+}
+
+// startCore is what openWindow needs of the application core.
+type startCore interface {
+	ApplyStartupLinks()
+	AwaitTray(timeout time.Duration) app.TrayStatus
+	KeepsRunningAfterClose() bool
+	Quitting() bool
+}
+
+// windowOpener is the main window's controller (app.MainUI).
+type windowOpener interface{ Open() }
+
+// openWindow shows the first main window (or starts in the tray) once the gate was released. It never opens a window after the
+// shutdown began: the check is repeated where the start in the tray waits for the tray, off the UI goroutine.
+func openWindow(core startCore, mainUI windowOpener, post func(func()), startInTray bool) {
+	if core.Quitting() {
+		return
+	}
 	if !startInTray {
 		mainUI.Open()
 		core.ApplyStartupLinks()
@@ -207,7 +286,10 @@ func openWindow(core *app.Core, mainUI *app.MainUI, startInTray bool) {
 	// decision is made off it and the window opened back on it.
 	go func() {
 		core.AwaitTray(3 * time.Second)
-		mygo.App.WhenReady(func() {
+		post(func() {
+			if core.Quitting() {
+				return
+			}
 			if app.DecideStartHidden(true, core.KeepsRunningAfterClose()) {
 				fmt.Fprintln(os.Stderr, "[dringg] started in the tray (no window)")
 			} else {

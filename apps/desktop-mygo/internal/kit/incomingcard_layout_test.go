@@ -175,3 +175,36 @@ func TestIncomingBannerSIPAddressEndTruncatesWithATooltip(t *testing.T) {
 		}
 	}
 }
+
+// NoText: the banner form draws the avatar and the two buttons only; the name, the label and the address are left to the host, and the
+// accessible name still carries them.
+func TestIncomingBannerNoTextDrawsOnlyAvatarAndButtons(t *testing.T) {
+	res := &IncomingCallResult{}
+	tt := kittest.New(t, func(c *ui.Context) {
+		env := theme.Of(c)
+		c.SetTheme(theme.Build(env.Dark, c.Preferences()))
+		ui.Column(c).Fill().Background(env.P.Surface).AlignItems(ui.Stretch).Children(func() {
+			*res = IncomingCallCard(c, IncomingCallProps{Variant: IncomingBanner, NoText: true, Label: "Appel entrant", Name: "Bob Durand", Address: "+33456789012",
+				AccessLabel: "Appel entrant de Bob Durand, +33456789012", AnswerLabel: "Répondre", DeclineLabel: "Refuser",
+				AnswerAccess: "Répondre à Bob Durand", DeclineAccess: "Refuser Bob Durand", Width: 272})
+		})
+	}, kittest.Options{W: 272, H: 200})
+	for _, s := range []string{"Appel entrant", "+33456789012"} {
+		if r, ok := tt.Find(s); ok && r.W > 0 {
+			t.Errorf("%q is drawn by a card that has no text (%v)", s, r)
+		}
+	}
+	if _, ok := tt.Find("Bob Durand"); ok {
+		// the avatar's initials are "BD", never the name
+		t.Errorf("the name is drawn by a card that has no text")
+	}
+	for _, n := range []string{"Répondre à Bob Durand", "Refuser Bob Durand"} {
+		a, ok := tt.Access(n)
+		if !ok || a.Bounds.X < res.Rect.X || a.Bounds.X+a.Bounds.W > res.Rect.X+res.Rect.W+0.5 {
+			t.Errorf("%q: %v inside the card %v: %v", n, a.Bounds, res.Rect, ok)
+		}
+	}
+	if _, ok := tt.Access("Appel entrant de Bob Durand, +33456789012"); !ok {
+		t.Errorf("the accessible name lost the caller")
+	}
+}

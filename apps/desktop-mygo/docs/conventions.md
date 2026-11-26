@@ -153,9 +153,15 @@ What a screen uses in place of a local workaround. Tokens are in `internal/token
 - **`kit.Button` `Wrap`**: multi-line centred label, height grows from the size's height, never wider than the parent.
 - **`kit.Select`**: `SelectOption.Suffix` (a status that is never truncated, part of the accessible value) and `SelectProps.Wrap`
   (value on two lines with the suffix under it, long popup rows wrap at the trigger's width).
+- **`kit.SelectProps.Open`**: a caller-owned open flag (`ui.SelectBaseOpen`). A screen that must never keep a popup over something more urgent (a ringing
+  call: a popup takes the first press outside it to close itself, so the first press on Answer or Decline would be lost) sets the flag false before it builds
+  the select, in the frame it sees the call ring; the list is gone in that frame and cannot be opened while the call rings (Settings audio pickers, the Dial account select).
+- **`kit.IncomingCallProps.NoText`** (banner form): the avatar and the two buttons only; a narrow host writes the caller whole beside the card instead of letting the
+  card cut it to « Appel… » (the quit dialog under 400 DIPs). The accessible name still carries everything.
 - **`kit.Dialog`**: `Actions func()` (stacked buttons with `tokens.DialogActionsTop`/`DialogActionsGap`: no padding of your own) and
   `Opener *ui.Handle` (bind the opener with `Element.Bind`; after the close the kit asks once for the opener only while nothing has the focus, never takes it from anything else, and cancels its own request after at most half a second).
-- **`kit.RowList`**: `RowListState.Focus(row)` (choose, scroll to, and take the keyboard once; a request not consumed within 250 ms expires) and `RowListProps.Header` (built above
+- **`kit.RowList`** keeps its identity under its own key (`rowlist-box`): a `Header` that draws unkeyed children and gains or loses a line leaves the list and its
+  keyboard focus alone (kit test `TestRowListKeepsTheFocusWhenItsHeaderChangesItsLines`; the screens' keyed header block was a workaround and is no longer needed). `RowListState.Focus(row)` (choose, scroll to, and take the keyboard once; a request not consumed within 250 ms expires) and `RowListProps.Header` (built above
   the list, outside it, first in Tab order).
 - **`kit.NavItem.BadgeTone`** (`NavBadgeAlert` red, `NavBadgeLive` green): say the meaning in `AccessLabel`, never by colour alone.
 - **Incoming card**: a SIP address is cut in the middle (a number is never cut); the popup holds at 320.

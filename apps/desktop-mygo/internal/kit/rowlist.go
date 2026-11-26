@@ -165,7 +165,9 @@ func RowList(c *ui.Context, p RowListProps) RowListResult {
 	header := p.Header != nil
 	build := func() {
 		var box ui.Element
-		box = ui.Themed(c, &t).Background(ui.Transparent).AlignSelf(ui.Stretch).MinHeight(0).Grow(1).Shrink(1)
+		// keyed: the list is not "the child after the header's last one", so a header that gains or loses a line (children it draws
+		// unkeyed) leaves the list, and the keyboard it holds, where it is
+		box = ui.Themed(c.Key("rowlist-box"), &t).Background(ui.Transparent).AlignSelf(ui.Stretch).MinHeight(0).Grow(1).Shrink(1)
 		box.Children(func() { rowListRows(c, env, p, st, &res) })
 	}
 	content := build
@@ -210,6 +212,7 @@ func rowListRows(c *ui.Context, env theme.Env, p RowListProps, st *RowListState,
 	st.list.Label = p.Label
 	st.list.Selected = &st.row
 	l := ui.List(c.Key("rows"), &st.list, p.Count).Grow(1).FocusRing(false).Label(p.ListLabel).MinHeight(0)
+	fv := l.FocusVisible() // the keyboard brought the focus here: after a click the row is only selected, it shows no focus outline
 	l = l.ObserveInput(func(ev ui.InputEvent) {
 		if ev.Kind != ui.InputKeyDown || ev.Mods != 0 {
 			return
@@ -228,7 +231,7 @@ func rowListRows(c *ui.Context, env theme.Env, p RowListProps, st *RowListState,
 		if p.Row == nil {
 			return
 		}
-		p.Row(RowListRow{C: r.Context, Index: r.Index, Current: r.Selected(), Hovered: r.Hovered(), ListFocused: r.ListFocused()})
+		p.Row(RowListRow{C: r.Context, Index: r.Index, Current: r.Selected(), Hovered: r.Hovered(), ListFocused: r.ListFocused() && fv})
 	})
 	if p.Count == 0 && p.Empty != nil {
 		l.Children(p.Empty)
@@ -276,9 +279,9 @@ func rowListRows(c *ui.Context, env theme.Env, p RowListProps, st *RowListState,
 		}
 	}
 	// A list with the focus and no row chosen has no row to show it on: outline the list.
-	if p.Count > 0 && st.row < 0 && st.list.Focused(c) {
+	if p.Count > 0 && st.row < 0 && st.list.Focused(c) && l.FocusVisible() {
 		ui.Box(c.Key("focus")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(tokens.Radius).
-			Border(tokens.RowFocusWidth, env.P.Accent).IgnoreInput(true).AccessHidden(true).ZIndex(2)
+			Border(tokens.RowFocusWidth, env.P.Focus).IgnoreInput(true).AccessHidden(true).ZIndex(2)
 	}
 	res.Rect = l.Bounds()
 }
@@ -302,7 +305,7 @@ func rowListDecor(c *ui.Context, env theme.Env, r *RowListRow) {
 			Background(env.P.Accent).IgnoreInput(true).AccessHidden(true)
 		if r.ListFocused {
 			ui.Box(c.Key("focus")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(tokens.Radius).
-				Border(tokens.RowFocusWidth, env.P.Accent).IgnoreInput(true).AccessHidden(true).ZIndex(2)
+				Border(tokens.RowFocusWidth, env.P.Focus).IgnoreInput(true).AccessHidden(true).ZIndex(2)
 		}
 	}
 }

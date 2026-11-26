@@ -248,16 +248,17 @@ func ringOf(loc i18n.Localizer, f Facts, local domain.UUID, dialable bool) *Ring
 	return r
 }
 
-// BandKind names what a band (or one problem of the status panel) is about. The order is the priority of the status problems,
-// most urgent first; the last error of an intent is not part of it (see Issues: it is always shown first).
+// BandKind names what a band (or one problem of the status panel) is about. The order of the values is the order Issues lists them in:
+// the last error of an intent first (the user did something and it failed: it is always shown first, and it is dismissible), then the
+// status problems, most urgent first (docs/ui-spec.md 5). TestIssuesAreListedInTheOrderOfBandKind keeps the two in step.
 type BandKind int
 
-// BandKind values, in priority order (docs/ui-spec.md 5).
+// BandKind values, in the order of Issues.
 const (
-	BandEngine BandKind = iota
+	BandLastError BandKind = iota
+	BandEngine
 	BandRegistration
 	BandOffline
-	BandLastError
 	BandStorage
 	BandTLS
 )

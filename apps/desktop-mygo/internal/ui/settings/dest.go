@@ -197,6 +197,17 @@ func (d *Dest) CanLeave(proceed func()) bool {
 	return false
 }
 
+// Hidden implements shell.Hider: the window closed (to the tray). The form stays for the user's return, without its password, which
+// is dropped now like when the form is left, not kept in memory while nothing shows it.
+func (d *Dest) Hidden() { d.leaveForm() }
+
+// WaitingOnSave implements shell.SaveWaiter: the move that was just refused waits for the save in flight.
+func (d *Dest) WaitingOnSave() bool { return d.acc.form != nil && d.acc.form.saving }
+
+// ForgetMove implements shell.MoveForgetter: the question closes unanswered and the move that waited for it, or for the save in
+// flight, never runs. The form itself stays as it is.
+func (d *Dest) ForgetMove() { d.acc.guardOpen, d.acc.pending = false, nil }
+
 // ringing reports whether a call rings in the frame's state.
 func ringing(f shell.Frame) bool {
 	for _, c := range f.Snap.State.LiveCalls() {
@@ -356,6 +367,9 @@ func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 }
 
 var (
-	_ shell.Destination = (*Dest)(nil)
-	_ shell.Leaver      = (*Dest)(nil)
+	_ shell.Destination   = (*Dest)(nil)
+	_ shell.Leaver        = (*Dest)(nil)
+	_ shell.MoveForgetter = (*Dest)(nil)
+	_ shell.Hider         = (*Dest)(nil)
+	_ shell.SaveWaiter    = (*Dest)(nil)
 )

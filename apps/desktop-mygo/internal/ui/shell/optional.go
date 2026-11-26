@@ -1,6 +1,10 @@
 package shell
 
 import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
 	"dringgphone/desktop/internal/app"
 	"dringgphone/desktop/internal/core/domain"
 )
@@ -29,6 +33,36 @@ import (
 // pass through the window (the OS menu, a signal, the tray) is the application core's and does not ask the destination.
 type Leaver interface {
 	CanLeave(proceed func()) bool
+}
+
+// MoveForgetter is implemented by a Leaver that keeps a question or a request for the move it refused: ForgetMove drops both (the
+// question closes without any answer, the request never runs). The shell calls it when it drops a move itself: a call rings (the
+// question would cover its card, and asked later it would be out of context), the user cancelled the move, or touched the screen
+// the move was waiting on.
+type MoveForgetter interface {
+	ForgetMove()
+}
+
+// TonesTyper tells the shortcut sheet what a digit, "*" or "#" typed with no text control focused does in this destination: it is sent
+// as a tone to the call on the speaker (true) or it is not (false: the destination keeps the key for itself, or ignores it, as Contacts
+// and a transfer panel do). pad says that the window's pad is in tones mode with a call on the speaker, which is what a destination that
+// does not implement this follows.
+type TonesTyper interface {
+	TypedAsTones(f Frame, pad bool) bool
+}
+
+// SaveWaiter is implemented by a Leaver whose refusal can be a save in flight (not a question the user answers): the shell then
+// keeps the move as pending (PendingMove: the destination shows "saving… then History" with a Cancel) and drops it if the user touches
+// the window before the save ends.
+type SaveWaiter interface {
+	WaitingOnSave() bool
+}
+
+// Hider is implemented by a destination that holds something the window must not keep while it is closed (the typed password of the
+// account form): Hidden is called when the toolkit window goes (Unbind), the destination's state otherwise lives on for the window
+// the tray opens next. UI goroutine.
+type Hider interface {
+	Hidden()
 }
 
 // Badger gives a destination a count on its navigation item (the shell's own badges, Calls and History, stay). Badge is read
@@ -71,10 +105,22 @@ type CallControls interface {
 	Cycle(step int)
 }
 
+// pendingMove is the move the current destination refused for the moment and may still allow (a save in flight, a question).
+type pendingMove struct {
+	on   bool
+	name string
+	gen  uint64
+}
+
 // leave asks the current destination whether it can be left and runs then when it can (now, or when it calls proceed). It
-// reports whether then ran now; false means the destination refused for the moment (it may call proceed later).
-func (w *Window) leave(then func()) bool {
+// reports whether then ran now; false means the destination refused for the moment (it may call proceed later). name says where the
+// move leads (the destination's title, "quit") for the line a save in flight shows.
+//
+// While a call rings the move is not kept: a destination that refuses would show its question over the card, or later, when the call
+// is over, out of context. The refusal is dropped (MoveForgetter), a notice says why, and the user asks again when the call is done.
+func (w *Window) leave(name string, then func()) bool {
 	w.leaveGen++
+	w.pend = pendingMove{}
 	l, ok := w.dests[w.cur].(Leaver)
 	if !ok {
 		then()
@@ -86,6 +132,7 @@ func (w *Window) leave(then func()) bool {
 			return
 		}
 		ran = true
+		w.pend = pendingMove{}
 		then()
 	}
 	if l.CanLeave(proceed) {
@@ -93,5 +140,67 @@ func (w *Window) leave(then func()) bool {
 		then()
 		return true
 	}
+	if !w.answering && w.ringingNow() {
+		w.leaveGen++
+		if f, ok := l.(MoveForgetter); ok {
+			f.ForgetMove()
+		}
+		w.noticeHeld = true
+		w.noticeAt = time.Time{}
+		return false
+	}
+	if sw, ok := l.(SaveWaiter); ok && sw.WaitingOnSave() {
+		w.pend = pendingMove{on: true, name: name, gen: gen}
+	}
 	return false
+}
+
+// ringingNow reads the core's latest snapshot, not the one the last frame drew: the answer of a call asks for the move to Calls in
+// the callback that follows the answer, which can come before the frame that shows the call as answered.
+func (w *Window) ringingNow() bool {
+	for _, c := range w.core.Snapshot().State.LiveCalls() {
+		if c.State == domain.CallIncoming {
+			return true
+		}
+	}
+	return false
+}
+
+// PendingMove implements Services.
+func (w *Window) PendingMove() (string, bool) {
+	if w.pend.on && w.pend.gen == w.leaveGen {
+		return w.pend.name, true
+	}
+	return "", false
+}
+
+// CancelPendingMove implements Services.
+func (w *Window) CancelPendingMove() {
+	if !w.pend.on {
+		return
+	}
+	w.pend = pendingMove{}
+	w.leaveGen++ // the proceed the destination holds is stale now
+	if f, ok := w.dests[w.cur].(MoveForgetter); ok {
+		f.ForgetMove()
+	}
+}
+
+// observeInteraction drops the move that waits for a save when the user touches the window after asking for it: a press of the pointer
+// or a key that is not part of a chord. The release of the gesture that asked (a click's, a key's) is no press, and a chord (Mod+3)
+// is the way the move was asked in the first place.
+func (w *Window) observeInteraction(ev ui.InputEvent) {
+	if !w.pend.on {
+		return
+	}
+	switch ev.Kind {
+	case ui.InputPointerDown:
+	case ui.InputKeyDown:
+		if ev.Repeat || ev.Mods&(ui.Super|ui.Ctrl|ui.Alt) != 0 {
+			return
+		}
+	default:
+		return
+	}
+	w.CancelPendingMove()
 }

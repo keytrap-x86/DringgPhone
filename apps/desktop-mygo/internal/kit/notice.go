@@ -143,7 +143,7 @@ type inlineCloseProps struct {
 	MinHeight     float32
 	IconSize      float32
 	Color         ui.Color
-	OutlineColor  ui.Color // keyboard focus outline; zero uses the accent
+	OutlineColor  ui.Color // keyboard focus outline; zero uses the Focus token
 	OutlineOffset float32
 	Key           string
 	// Disabled dims the button and reports no click.
@@ -173,7 +173,7 @@ func inlineClose(c *ui.Context, env theme.Env, p inlineCloseProps) ui.Element {
 	if p.Disabled {
 		e = e.Disabled(true).Cursor(ui.CursorNotAllowed)
 	}
-	e = e.FocusRing(true).FocusRingColor(env.P.Accent).FocusRingOffset(p.OutlineOffset)
+	e = e.FocusRing(true).FocusRingColor(env.P.Focus).FocusRingOffset(p.OutlineOffset)
 	if p.OutlineColor != (ui.Color{}) {
 		e = e.FocusRingColor(p.OutlineColor)
 	}

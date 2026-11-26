@@ -865,3 +865,163 @@ func TestNavigationRequestExpiresWithTheWindow(t *testing.T) {
 		t.Fatal("MainWindowHidden did not drop the request")
 	}
 }
+
+// ---- close of the main window and the asker ----
+
+func (h *harness) shows() int { h.ui.mu.Lock(); defer h.ui.mu.Unlock(); return h.ui.showMain }
+
+// No tray: a close that would quit asks the asker; a refusal prevents the close and brings the window forward; proceed quits.
+func TestCloseWithoutATrayAsksTheAsker(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	a := &asker{answers: []bool{false, true}, h: h}
+	c.SetQuitAsker(a.ask)
+	s0 := h.shows()
+	var prevent bool
+	h.ui.run(func() { prevent = c.CloseRequested() })
+	if !prevent || c.Quitting() || a.count() != 1 {
+		t.Fatalf("prevent=%v quitting=%v asked=%d", prevent, c.Quitting(), a.count())
+	}
+	waitFor(t, "the window to come forward", 2*time.Second, func() bool { return h.shows() > s0 })
+	h.ui.run(func() { a.last()() })
+	select {
+	case <-c.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("proceed did not quit")
+	}
+	if !h.engineShutDown() || a.count() != 2 {
+		t.Fatalf("shutdown=%v asked=%d", h.engineShutDown(), a.count())
+	}
+}
+
+// A yes lets the close go on, and the WindowClosed that follows quits WITHOUT asking again.
+func TestCloseYesQuitsAndAsksOnce(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	a := &asker{answers: []bool{true}, h: h}
+	c.SetQuitAsker(a.ask)
+	var prevent bool
+	h.ui.run(func() { prevent = c.CloseRequested() })
+	if prevent {
+		t.Fatal("a yes prevented the close")
+	}
+	if act := c.WindowClosed(); act != QuitApp {
+		t.Fatalf("%v", act)
+	}
+	<-c.Done()
+	if a.count() != 1 {
+		t.Fatalf("asked %d times, want 1", a.count())
+	}
+}
+
+// With a tray (keep-running on) the close only hides: the asker is not consulted, by the request or by the close.
+func TestCloseToTrayDoesNotAsk(t *testing.T) {
+	h := newHarness(t)
+	c := h.up()
+	h.waitRunning()
+	c.AwaitTray(2 * time.Second)
+	a := &asker{answers: []bool{false}, h: h}
+	c.SetQuitAsker(a.ask)
+	var prevent bool
+	h.ui.run(func() { prevent = c.CloseRequested() })
+	if prevent || c.WindowClosed() != KeepRunning || a.count() != 0 || c.Quitting() {
+		t.Fatalf("prevent=%v asked=%d quitting=%v", prevent, a.count(), c.Quitting())
+	}
+}
+
+// A window whose close cannot be prevented (no CloseRequested) is asked in WindowClosed: a refusal keeps the app running and
+// reopens the window; proceed quits.
+func TestUnpreventableCloseIsAskedInWindowClosed(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	a := &asker{answers: []bool{false, true}, h: h}
+	c.SetQuitAsker(a.ask)
+	s0 := h.shows()
+	if act := c.WindowClosed(); act != KeepRunning || c.Quitting() || a.count() != 1 {
+		t.Fatalf("%v quitting=%v asked=%d", act, c.Quitting(), a.count())
+	}
+	waitFor(t, "the window to be reopened", 2*time.Second, func() bool { return h.shows() > s0 })
+	h.ui.run(func() { a.last()() })
+	<-c.Done()
+}
+
+// A live call: the live-call question comes once and the asker is not consulted; after the call ended the asker is asked per
+// contract; a proceed that finds a call live asks the live-call question, not the asker.
+func TestCloseWithALiveCallAndAnAsker(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	acc := h.registered("alice")
+	h.active(51, acc)
+	a := &asker{answers: []bool{false, false, true}, h: h}
+	c.SetQuitAsker(a.ask)
+	confirms := func() int { h.ui.mu.Lock(); defer h.ui.mu.Unlock(); return len(h.ui.confirms) }
+	var prevent bool
+	h.ui.run(func() { prevent = c.CloseRequested() })
+	if !prevent || confirms() != 1 || a.count() != 0 {
+		t.Fatalf("prevent=%v live-call questions=%d asked=%d", prevent, confirms(), a.count())
+	}
+	c.CancelQuit()
+	// the call ends; the close now asks the asker, which refuses
+	h.pump.emit(domain.NewCallStateEvent(51, acc, domain.CallEnded, domain.DirectionOutgoing, "sip:bob@127.0.0.1", 200, ""))
+	waitFor(t, "no live call", 5*time.Second, func() bool { return len(c.Snapshot().State.LiveCalls()) == 0 })
+	h.ui.run(func() { prevent = c.CloseRequested() })
+	if !prevent || a.count() != 1 || confirms() != 1 {
+		t.Fatalf("prevent=%v asked=%d live-call questions=%d", prevent, a.count(), confirms())
+	}
+	// a call goes live before the user resolves the guard: proceed asks the live-call question, never the asker
+	pending := a.last()
+	h.active(52, acc)
+	h.ui.run(pending)
+	if a.count() != 1 || confirms() != 2 || c.Quitting() {
+		t.Fatalf("asked=%d live-call questions=%d quitting=%v", a.count(), confirms(), c.Quitting())
+	}
+}
+
+// A panicking asker on a close fails open: the close goes on and the graceful shutdown runs.
+func TestPanickingAskerFailsOpenOnClose(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	c.SetQuitAsker(func(func()) bool { panic("boom") })
+	var prevent bool
+	h.ui.run(func() { prevent = c.CloseRequested() })
+	if prevent {
+		t.Fatal("a panicking asker refused the close")
+	}
+	c.WindowClosed()
+	<-c.Done()
+	if !h.engineShutDown() {
+		t.Fatalf("no engine shutdown: %v", h.fx.list())
+	}
+}
+
+// A stale proceed of an older close request is inert; the session end never asks.
+func TestCloseStaleProceedAndSessionEnd(t *testing.T) {
+	h := newHarness(t)
+	c := h.up("--no-os-integration")
+	h.waitRunning()
+	a := &asker{answers: []bool{false, false, true}, h: h}
+	c.SetQuitAsker(a.ask)
+	h.ui.run(func() { c.CloseRequested() })
+	older := a.last()
+	h.ui.run(func() { c.CloseRequested() })
+	h.ui.run(older)
+	if a.count() != 2 || c.Quitting() {
+		t.Fatalf("a stale proceed acted: asked=%d", a.count())
+	}
+	c.sessionEnding.Store(true)
+	var prevent bool
+	h.ui.run(func() { prevent = c.CloseRequested() })
+	if prevent || a.count() != 2 {
+		t.Fatalf("the session end asked: prevent=%v asked=%d", prevent, a.count())
+	}
+	c.WindowClosed()
+	<-c.Done()
+	if a.count() != 2 {
+		t.Fatalf("WindowClosed asked during the session end: %d", a.count())
+	}
+}

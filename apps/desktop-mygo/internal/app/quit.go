@@ -263,15 +263,53 @@ func (c *Core) quitFromOS() {
 // (QuitConfirming: the hook or Snapshot.QuitPending) and the window is brought forward; a second close request while the
 // question is open only brings it forward again (it never answers it: only the screens' Quit or Stay buttons do, or a second
 // QUIT request from the tray, the menu or Cmd+Q).
+//
+// With no call live, a close that WOULD quit (no tray shown, or keep-running off) asks the quit asker (SetQuitAsker, same contract
+// as the OS quit): yes lets the close go on (and WindowClosed does not ask again); no returns true (the close is prevented, the
+// main window is brought forward and the screen shows its guard), and the screen's later proceed starts the close-quit decision
+// over (closeQuitAgain: live-call question first, then the asker). A close that only hides to the tray never asks: the window is
+// closed, not hidden, but the shell Window (main.go's root, which only unbinds) keeps its destinations, so an unsaved form is still
+// there when the tray reopens the window. The return value and its meaning for the toolkit are unchanged: true prevents the close.
 func (c *Core) CloseRequested() (prevent bool) {
 	if c.sessionEnding.Load() {
 		return false
 	}
-	if DecideCloseRequest(c.os != nil, c.TrayStatus().Availability == TrayShown, c.keepRunning.Load(), c.quitting.Load(), false, c.store.State()) != CloseAsk {
-		return false
+	if DecideCloseRequest(c.os != nil, c.TrayStatus().Availability == TrayShown, c.keepRunning.Load(), c.quitting.Load(), false, c.store.State()) == CloseAsk {
+		c.askQuitOnce() // the live-call question, answered in the window (whose Quit button asks the screen's own Leaver)
+		return true
 	}
-	c.askQuitOnce()
-	return true
+	if !c.closeWouldQuit() {
+		return false // a close to the tray (or a quit already running): the window goes, the screens' state stays
+	}
+	// The close quits and no call is live: the screens may still hold unsaved work, so the quit asker is asked (SetQuitAsker).
+	if !c.askQuitAsker(c.closeQuitAgain) {
+		return true
+	}
+	c.closeAsked.Store(true) // WindowClosed, which follows, does not ask a second time
+	return false
+}
+
+// closeWouldQuit: closing the main window now would end the app (no tray shown or keep-running off, and no quit already running).
+func (c *Core) closeWouldQuit() bool {
+	return DecideWindowClosed(c.os != nil, c.TrayStatus().Availability == TrayShown, c.keepRunning.Load(), c.quitting.Load()) == QuitApp
+}
+
+// closeQuitAgain is the proceed of a refused close: the close-quit decision starts over from the top. A live call asks the
+// live-call question (once; the window's Quit button then asks the screen's Leaver itself); otherwise the asker is asked
+// again, and when it agrees the app quits. If the app would meanwhile keep running after a close (the tray appeared, or the
+// preference was turned on) nothing quits: the window is still open and the user closes it again.
+func (c *Core) closeQuitAgain() {
+	if c.sessionEnding.Load() || !c.closeWouldQuit() {
+		return
+	}
+	if DecideQuit(c.store.State()).Confirm {
+		c.askQuitOnce()
+		return
+	}
+	if !c.askQuitAsker(c.closeQuitAgain) {
+		return
+	}
+	c.RequestQuit(nil)
 }
 
 // askQuitOnce asks the quit confirmation, or only brings the window forward when the question is already open.
@@ -299,6 +337,11 @@ func (c *Core) WindowClosed() CloseAction {
 	if a == QuitApp {
 		if !c.sessionEnding.Load() && DecideQuit(c.store.State()).Confirm {
 			c.askQuitOnce()
+			return KeepRunning
+		}
+		// The close already got its yes from the asker in CloseRequested; a window that could not be asked first (its close is
+		// not preventable) is asked now: a refusal reopens the window (the guard is drawn there) and the app keeps running.
+		if !c.sessionEnding.Load() && !c.closeAsked.Swap(false) && !c.askQuitAsker(c.closeQuitAgain) {
 			return KeepRunning
 		}
 		c.RequestQuit(nil)

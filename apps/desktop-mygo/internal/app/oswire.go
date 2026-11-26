@@ -585,7 +585,10 @@ func (c *Core) SetMainForeground(active bool) {
 }
 
 // WindowOpened records that the main window exists (a window that is open is not necessarily focused).
-func (c *Core) WindowOpened() { c.mainShown.Store(true) }
+func (c *Core) WindowOpened() {
+	c.mainShown.Store(true)
+	c.closeAsked.Store(false) // a yes given to an earlier close (one another handler then prevented) is not this window's
+}
 
 // SetCallForeground: see SetMainForeground.
 func (c *Core) SetCallForeground(active bool) {

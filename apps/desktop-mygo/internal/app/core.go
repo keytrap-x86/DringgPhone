@@ -153,6 +153,8 @@ type Core struct {
 	quitAskMu    sync.Mutex
 	quitAsker    func(proceed func()) bool
 	quitAskGen   uint64
+	// closeAsked: CloseRequested already had a yes from the quit asker for the close in progress (WindowClosed must not ask again).
+	closeAsked atomic.Bool
 }
 
 // Env is what a job of the SLOW lane may touch: the store and the models that are NOT safe for concurrent use and are owned

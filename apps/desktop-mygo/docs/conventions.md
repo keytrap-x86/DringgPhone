@@ -24,18 +24,29 @@ All commands run from `apps/desktop-mygo` through `./scripts/env.sh` (Go 1.27.4,
   (`ui.Tester` through `kittest`).
 - MyGo changes fast: use `./scripts/env.sh go doc github.com/egoist/mygo/ui <Symbol>`, never memory.
 - Cross-OS check by hand: `GOOS=windows CGO_ENABLED=0 go build ./...` (same for linux).
-- The identifier of this development app is `org.dringg.phone.mygo.dev` (`mygo.json` and `devAppID` in `paths.go`;
-  a test keeps them equal). Never use `org.dringg.phone` or `org.dringg.phone.desktop`: they belong to the
-  production apps and their data and Keychain items.
+- The default development identifier is `org.dringg.phone.mygo.dev` (`mygo.json` / `devAppID`); the production
+  release identifier is `org.dringg.phone.mygo` (`mygo.release.json`, `release` build tag). Release ignores
+  `DRINGG_APP_ID`; the existing development environment-override policy remains separate. Never use legacy
+  `org.dringg.phone` or `org.dringg.phone.desktop`, their data or Keychain items. Agents must not access real
+  production data/credential stores, including the new MyGo production namespace.
 
-## Where this app writes (never the production folders)
+## Where each build writes
+
+Production profile/identity tests run with pure/fake or temporary resources. The final packaged-core fixtures run seven
+tests per CPU through non-release harness executables with exact signed production libraries, null audio and TLS off;
+they are not permission to launch the production app or inspect its real folders/credential service. Final package
+identity/signing and headless limits are in the [production report](../../../build/desktop-mygo/dist/production-0.1.0-20261127/RELEASE-REPORT.json).
+
 MyGo's DEFAULT user-data folder is `<UserConfigDir>/<App.Name()>` and `App.Name()` falls back to the name in
 `mygo.json`, `DringgPhone`: on macOS `~/Library/Application Support/DringgPhone`, the production folder of the native
 app. So `main.go` calls `configureStorage()` (`paths.go`) FIRST, before `App.Run` or any window, which sets
 `mygo.App.SetPath` for `PathUserData`, `PathCache` and `PathLogs` to folders named after the identity
-(`platform.AppIdentity.DataFolderName`: `DringgPhoneDesktop.org.dringg.phone.mygo.dev`) under the OS config, cache and
-log bases (`storageFor`, pure and tested for macOS, Windows and Linux; it refuses the production ids and any result
-that is not in a `DringgPhoneDesktop.<suffix>` folder). Rules:
+(`platform.AppIdentity.DataFolderName`: `DringgPhoneDesktop.org.dringg.phone.mygo.dev` for default Dev,
+`DringgPhoneDesktop.org.dringg.phone.mygo` for production) under the OS config, cache and log bases. Credential
+services are respectively `org.dringg.phone.mygo.dev.sip` and `org.dringg.phone.mygo.sip`; preferences and instance
+endpoints derive from the selected identity too. `storageFor` is pure/tested and rejects protected legacy identities,
+legacy folders and results outside `DringgPhoneDesktop.<suffix>`. `DRINGG_DATA_DIR` can relocate the base while retaining
+the selected namespace. No automatic Dev/legacy import or account/credential read is implemented. Rules:
 - Never use a window `StateKey` or `App.SetLocale` unless `main.go` calls `configureStorage` first
   (`TestPersistenceNeedsConfiguredStorage` fails otherwise): both write under `PathUserData`.
 - `App.Path` does NOT create an overridden folder (it does create its defaults), and the window-state writer writes
@@ -57,7 +68,7 @@ What MyGo v0.10.0 writes, read from its source (`paths.go`, `locale_file.go`, `l
 | `restoration.state` (phones, `mygo dev`) | `restore.go` | `PathUserData` | yes |
 | page sessions (Linux; web views only, refused by `internal/noweb`) | `session.go` | `PathUserData`, `PathCache` | yes |
 | logs | MyGo writes none; the app uses `PathLogs` | `PathLogs` | yes |
-| macOS language (`SetLocale`: `AppleLanguages`) | darwin backend, CFPreferences | defaults domain of the bundle id | no: not a file under a path; the domain is `org.dringg.phone.mygo.dev` (`TestDevIdentityMatchesPackaging` pins `mygo.json`; an unpackaged binary uses its executable name) |
+| macOS language (`SetLocale`: `AppleLanguages`) | darwin backend, CFPreferences | defaults domain of the bundle id | no: not a file under a path; Dev uses `org.dringg.phone.mygo.dev`, production uses `org.dringg.phone.mygo` (profile tests pin both; an unpackaged binary uses its executable name) |
 | single-instance socket and lock (only `RequestSingleInstanceLock`) | `single_instance.go` | temp or `XDG_RUNTIME_DIR`, `mygo-<uid>-<hash of identifier+name>.sock` | no: the name carries the identifier, nothing is written under a data folder |
 | `mygo dev` state | `ui/devstate.go` | `<UserCacheDir>/mygo-dev-state` | no: `mygo dev` only, named after the executable |
 | Windows shader cache | `internal/gpu/d3d11/effectcache.go` | `<UserCacheDir>/MyGo/ShaderCache` | no: shared by all MyGo apps, never named `DringgPhone` |

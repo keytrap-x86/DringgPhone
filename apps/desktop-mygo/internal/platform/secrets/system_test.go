@@ -18,6 +18,8 @@ func TestSystemRefusesProductionInADevelopmentBuild(t *testing.T) {
 		platform.ProductionAppID,
 		"Org.Dringg.Phone.Desktop",
 		"ORG.DRINGG.PHONE.DESKTOP",
+		platform.MyGoProductionAppID,
+		"ORG.DRINGG.PHONE.MYGO",
 	} {
 		ident := platform.NewAppIdentity(domain.Some(id))
 		if _, err := systemWith(ident, false, Options{}, factory); !errors.Is(err, ErrProductionIdentity) {
@@ -56,21 +58,25 @@ func TestSystemAcceptsDevelopmentIdentities(t *testing.T) {
 }
 
 func TestSystemReleaseBuildAllowsProduction(t *testing.T) {
-	// A release build may use production. Only a fake backend is ever built here.
-	mem := NewMemoryBackend()
-	s, err := systemWith(platform.ProductionIdentity(), true, Options{}, func() Backend { return mem })
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if err := s.SetPassword(domain.NewSecret("p"), acct1); err != nil {
-		t.Fatal(err)
-	}
-	if got := s.URL(acct1); got != "org.dringg.phone.desktop.sip/00000000-0000-0000-0000-000000000abc" {
-		t.Fatalf("%q", got)
-	}
-	if mem.Count() != 1 {
-		t.Fatal("not stored")
+	// Only fake backends are built: verify separate production service names.
+	for _, id := range []platform.AppIdentity{platform.ProductionIdentity(), platform.MyGoProductionIdentity()} {
+		t.Run(id.AppID(), func(t *testing.T) {
+			mem := NewMemoryBackend()
+			s, err := systemWith(id, true, Options{}, func() Backend { return mem })
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if err := s.SetPassword(domain.NewSecret("p"), acct1); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.URL(acct1); got != id.CredentialService()+"/00000000-0000-0000-0000-000000000abc" {
+				t.Fatalf("%q", got)
+			}
+			if mem.Count() != 1 {
+				t.Fatal("not stored")
+			}
+		})
 	}
 }
 

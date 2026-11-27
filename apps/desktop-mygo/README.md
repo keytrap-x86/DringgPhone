@@ -7,8 +7,8 @@ framework (GPU rendering, no webview, no JavaScript). It talks to the SIP core, 
 
 Status (2026-11-27): core wiring, five main destinations, platform integrations, incoming panel and inline call audio are implemented. `make check` passes on macOS arm64; Windows/Linux amd64/arm64 are compiled only. Intel packaging and seven signed-core lifecycle tests under Rosetta are recorded below; no physical Intel or GUI execution is claimed. The generated [parity table](docs/parity.md) and [gaps/decisions](docs/parity-gaps.md) are the source of truth: shared Dial/Contacts protection, transfer focus/Dialog semantics and the native widget autopilot are implemented and tested. Pending parity decisions and platform execution remain documented. Real-window and provider/media validation are separate gates.
 
-- Development identifier: `org.dringg.phone.mygo.dev`. It is never `org.dringg.phone` or
-  `org.dringg.phone.desktop`: those are the production apps, and this app must not touch their data or Keychain items.
+- Production MyGo identifier: `org.dringg.phone.mygo`; development identifier: `org.dringg.phone.mygo.dev`.
+  Neither uses native `org.dringg.phone` or Rust `org.dringg.phone.desktop`; their data/Keychain items stay protected.
 - Visual language: the one of the Dringg design system (`design/theme.css` copied unchanged); name, handset icon and
   strings are DringgPhone's own.
 
@@ -20,7 +20,24 @@ unresolved reachability limit. Ordinary direct recovery uses HTTPS coordination.
 The [backend deployment receipt](../../build/releases/direct-recovery-gateway-20261127.json) separates successful
 cutover/HTTPS coordination from the unresolved public gateway SIP 5061 check.
 
-## Current signed macOS field packages (2026-11-27)
+## Current production MyGo macOS release (2026-11-27)
+
+Current production ZIPs, both macOS 14+: [ARM64](../../build/desktop-mygo/dist/production-0.1.0-20261127/dringgphone-mygo-0.1.0-macos-arm64-release.zip), **13,221,030 bytes**, SHA256 `bf7f275d626376c94a1dd31abf8d2eb2c7ef8be6a2904df98085c740c54d9a11`; [Intel x86_64](../../build/desktop-mygo/dist/production-0.1.0-20261127/dringgphone-mygo-0.1.0-macos-x86_64-release.zip), **13,941,976 bytes**, SHA256 `aa0967c34ff06b136ec67cc2d079a2fa4d0690d5e30b647ee634683580dbe72c`. Developer ID signature, accepted notarization/stapled ticket, strict codesign and Gatekeeper assessment pass for the canonical and extracted apps; extracted bytes/modes match. [Production release report](../../build/desktop-mygo/dist/production-0.1.0-20261127/RELEASE-REPORT.json).
+
+Seven mandatory headless tests per CPU passed with the exact production cores: **14 total, no skips**. These harness executables were built **without the release tag**, using null audio, TLS disabled, temporary persistence/in-memory credentials and refused loopback only; Intel ran under Rosetta on Apple Silicon. They do not execute the production app, normal production trust, real stores, GUI or physical Intel hardware. [ARM64 core fixture receipt](../../build/desktop-mygo/dist/production-0.1.0-20261127/headless-validation-arm64/PACKAGED-CORE-VALIDATION.json), [Intel core fixture receipt](../../build/desktop-mygo/dist/production-0.1.0-20261127/headless-validation-amd64/PACKAGED-CORE-VALIDATION.json).
+
+Production 0.1.0 is `Dringg Phone.app`, identifier `org.dringg.phone.mygo`, macOS 14+ for separate ARM64 and Intel builds.
+Release builds ignore `DRINGG_APP_ID` and keep their own `DringgPhoneDesktop.org.dringg.phone.mygo` data/cache/log folders
+and `org.dringg.phone.mygo.sip` credential service. Dev and legacy native/Rust accounts are not automatically imported
+or read. Keep the existing apps/data intact; the production MyGo app starts in its own namespace.
+
+`mygo.release.json`, `packaging/macos/release-locales` and the production packaging/finalization targets build a frozen
+private source copy with actual release tags and production SDK metadata. They preserve `mygo.json` and the Dev locales.
+Identity/storage/release fake tests, race, release vet/no-web and independent SDK-section matching passed. No GUI,
+real stores, provider or physical Intel execution is claimed. See [packaging](docs/packaging.md) and the
+[root validation report](../../docs/TEST_REPORT.md). Android production 0.1.7 and backend scope remain unchanged.
+
+## Historical signed Dev macOS field packages (2026-11-27)
 
 Both packages require macOS 14+, keep the Dev identity `org.dringg.phone.mygo.dev`, and include direct recovery plus the startup/Dock/incoming-window fixes. Choose the architecture for the Mac and keep only one active Dev copy.
 
@@ -103,10 +120,11 @@ identity. This instruction does not authorize publishing or deployment.
 
 - Run the app: no `go tool mygo dev`, no `go run .`, no executing the built binary or the `.app` (it opens a window).
   The user checks the visuals.
-- Touch the production apps (`org.dringg.phone`, `org.dringg.phone.desktop`), their data folders or Keychain items.
+- Touch real production data/credential stores, including MyGo `org.dringg.phone.mygo` and legacy apps
+  `org.dringg.phone`, `org.dringg.phone.desktop`.
   MyGo's default user-data folder is `~/Library/Application Support/DringgPhone` (the name in `mygo.json`), which is the
   production folder of the native macOS app: `main.go` redirects user data, cache and logs to
-  `DringgPhoneDesktop.org.dringg.phone.mygo.dev` folders (`paths.go`) before anything runs. Never use a window
+  the selected build's `DringgPhoneDesktop.org.dringg.phone.mygo[.dev]` folders (`paths.go`) before anything runs. Never use a window
   `StateKey` or `App.SetLocale` before that call (a test enforces it), and never pick a data folder with
   `os.UserConfigDir` yourself.
 - Use distribution signing identities, notarize, publish, upload, deploy or push without explicit authorisation.

@@ -4,7 +4,7 @@ ENV := ./scripts/env.sh
 # make test / check must not pass by skipping: a missing core library is a failure.
 REQ := env DRINGG_REQUIRE_CORE=1
 
-.PHONY: build vet test test-short test-cgo test-race bridge-test bridge-race check check-core core tidy cross modcheck generate check-no-web package-macos package-windows package-linux package-check
+.PHONY: build vet test test-short test-cgo test-race bridge-test bridge-race check check-core core tidy cross modcheck generate check-no-web package-macos package-macos-release finalize-macos-release package-windows package-linux package-check
 build:
 	$(ENV) go build ./...
 	$(ENV) go -C internal/nativeautomationbridge build ./...
@@ -71,6 +71,8 @@ cross:
 # DRINGG_CORE_SO_AMD64, ...); without it they build the executable and stop with status 3 and a message.
 ARCH ?= arm64
 package-macos:   ; ./scripts/package-macos.sh $(ARCH)
+package-macos-release: ; ./scripts/package-macos-release.sh $(ARCH)
+finalize-macos-release: ; ./scripts/finalize-macos-release.sh $(ARCH)
 package-windows: ; ./scripts/package-windows.sh $(WINARCH)
 package-linux:   ; ./scripts/package-linux.sh $(LINUXARCH)
 package-check:   ; ./scripts/package-check.sh

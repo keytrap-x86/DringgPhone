@@ -1,0 +1,4 @@
+/* Paquet Go/MyGo de production (org.dringg.phone.mygo). */
+"CFBundleDisplayName" = "Dringg Phone";
+"CFBundleName" = "Dringg Phone";
+"NSMicrophoneUsageDescription" = "Dringg Phone utilise le microphone pour que votre correspondant vous entende pendant un appel.";

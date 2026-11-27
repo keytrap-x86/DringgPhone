@@ -1,5 +1,5 @@
-// The new MyGo app uses its own development id `org.dringg.phone.mygo.dev` (MyGoDevAppID) while it is under development;
-// plain builds and tests resolve to a development identity (see identity_resolve.go and ReleaseBuild).
+// MyGo uses separate production and development ids (MyGoProductionAppID and MyGoDevAppID).
+// Plain builds and tests resolve to a development identity (see identity_resolve.go and ReleaseBuild).
 //
 // DEVIATION FROM RUST (deliberate, protects user data). The Rust AppIdentity (`app_identity.rs`) maps ids that end in
 // '.' or that consist only of dots to folder names ending in '.', for example `org.dringg.phone.desktop.dev.` ->
@@ -107,13 +107,16 @@ func sanitizedAppID(id string) string {
 // AppID is the sanitised application id (UnbundledAppID for the zero value).
 func (a AppIdentity) AppID() string { return a.id() }
 
-// IsProduction reports whether this is the production id.
-func (a AppIdentity) IsProduction() bool { return a.id() == ProductionAppID }
+// IsProduction reports whether this is a known production identity. The legacy
+// Rust and MyGo applications have distinct data and credential namespaces.
+func (a AppIdentity) IsProduction() bool {
+	return a.id() == ProductionAppID || a.id() == MyGoProductionAppID
+}
 
-// DataFolderName is `DringgPhoneDesktop` for production, otherwise `DringgPhoneDesktop.<suffix>`
-// (`DringgPhoneDesktop.dev`).
+// DataFolderName is `DringgPhoneDesktop` for the legacy Rust production id,
+// otherwise `DringgPhoneDesktop.<suffix>` (MyGo always retains its full id).
 func (a AppIdentity) DataFolderName() string {
-	if a.IsProduction() {
+	if a.id() == ProductionAppID {
 		return "DringgPhoneDesktop"
 	}
 	id := a.id()

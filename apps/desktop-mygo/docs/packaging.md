@@ -1,15 +1,15 @@
 # Packaging the development build
 
-Status: 2026-11-27. One code base, one script per OS, DEVELOPMENT packages only. Output goes to
+Status: 2026-11-27. Separate production and development profiles; the macOS production workflow is described below. Output goes to
 `build/desktop-mygo/dist/` at the repository root (git-ignored through the root `/build/` rule; `git check-ignore` confirms
 it). Run everything from `apps/desktop-mygo`. `DRINGG_DIST_SUBDIR=<name>` sends every output (stage, layouts, archives) to
 `dist/<name>/` instead, for a verification build next to an existing package (`DRINGG_DIST_SUBDIR=verify make package-macos
 package-check`).
 
-What these scripts never do: launch the app, install into `/Applications`, `~/Applications` or a LaunchAgent, register a URL
+What the development scripts never do: launch the app, install into `/Applications`, `~/Applications` or a LaunchAgent, register a URL
 handler (`lsregister`, `xdg-mime`, registry), use a Developer ID or any distribution identity, notarize, sign an installer, or
 upload. Network: the Go toolchain works from its module cache with `GOPROXY=off` (`scripts/env.sh`) unless you opt in with
-`DRINGG_GO_ONLINE=1` (only `make tidy` does); the packaging scripts add no network access of their own. Deletions are
+`DRINGG_GO_ONLINE=1` (only `make tidy` does); production signing additionally uses the authorized Apple notarization service. Deletions are
 confined to the output folder (`safe_rm` in `scripts/package-lib.sh`: no `..`, no symbolic link, the resolved path must lie
 strictly inside the resolved output folder). `mygo.json`'s `version` must match `^[0-9A-Za-z.+-]+$` before it is used in a path.
 
@@ -29,7 +29,33 @@ the same for their layout, even when the input is missing, so no old layout surv
 that bundle's program is running (`ps` on the exact executable path; exit status 4 with a message): quit the app first, or
 build elsewhere with `DRINGG_DIST_SUBDIR`.
 
-## Identity and names (one source: `mygo.json`)
+## Production macOS profile (2026-11-27)
+
+Current production ZIPs, both macOS 14+: [ARM64](../../../build/desktop-mygo/dist/production-0.1.0-20261127/dringgphone-mygo-0.1.0-macos-arm64-release.zip), **13,221,030 bytes**, SHA256 `bf7f275d626376c94a1dd31abf8d2eb2c7ef8be6a2904df98085c740c54d9a11`; [Intel x86_64](../../../build/desktop-mygo/dist/production-0.1.0-20261127/dringgphone-mygo-0.1.0-macos-x86_64-release.zip), **13,941,976 bytes**, SHA256 `aa0967c34ff06b136ec67cc2d079a2fa4d0690d5e30b647ee634683580dbe72c`. Developer ID signature, accepted notarization/stapled ticket, strict codesign and Gatekeeper assessment pass for the canonical and extracted apps; extracted bytes/modes match. [Production release report](../../../build/desktop-mygo/dist/production-0.1.0-20261127/RELEASE-REPORT.json).
+
+Seven mandatory headless tests per CPU passed with the exact production cores: **14 total, no skips**. These harness executables were built **without the release tag**, using null audio, TLS disabled, temporary persistence/in-memory credentials and refused loopback only; Intel ran under Rosetta on Apple Silicon. They do not execute the production app, normal production trust, real stores, GUI or physical Intel hardware. [ARM64 core fixture receipt](../../../build/desktop-mygo/dist/production-0.1.0-20261127/headless-validation-arm64/PACKAGED-CORE-VALIDATION.json), [Intel core fixture receipt](../../../build/desktop-mygo/dist/production-0.1.0-20261127/headless-validation-amd64/PACKAGED-CORE-VALIDATION.json).
+
+`mygo.release.json` defines production 0.1.0: `org.dringg.phone.mygo`, `Dringg Phone.app`, both bundle names
+`Dringg Phone`, macOS 14+, production microphone text and `sip`/`sips`/`tel` declarations. Dev `mygo.json` remains
+`org.dringg.phone.mygo.dev`; legacy native `org.dringg.phone` and Rust `org.dringg.phone.desktop` are protected.
+Release builds ignore `DRINGG_APP_ID`, use `DringgPhoneDesktop.org.dringg.phone.mygo` for data/cache/logs and
+`org.dringg.phone.mygo.sip` for credentials. No automatic Dev/legacy import or data read is implemented.
+
+`make package-macos-release ARCH=arm64` (or `ARCH=amd64`) requires the explicitly configured
+`DRINGG_MACOS_SIGN_IDENTITY`, `DRINGG_NOTARY_PROFILE` and a fresh `DRINGG_RELEASE_SUBDIR`; the core inputs are
+`DRINGG_CORE_LIB` / `DRINGG_CORE_LIB_AMD64`. The script builds a frozen private project copy under the output folder,
+replacing only that copy's config/locales with `mygo.release.json` and `packaging/macos/release-locales`. It invokes
+the real release CLI profile with `release,mygo_nodownload,mygo_noinspector`, CGO off and production SDK metadata;
+it is not a renamed Dev binary. Nested code is signed before the main app and submitted for notarization.
+
+`make finalize-macos-release ARCH=arm64` (or `amd64`) uses the same output subdirectory and notary profile. A pending
+verdict exits 75 for a later retry. Accepted builds are stapled, strictly verified and assessed by Gatekeeper,
+then archived/extracted for byte/mode/ticket/signature checks. No app launch, installation, default handler assignment
+or publication is performed. URL schemes are declared in production metadata; actual OS dispatch is unexecuted.
+Independent relinking proves all 13 file-backed executable sections per CPU match the expected production SDK metadata;
+BuildInfo confirms tags/CGO rather than exposing linker flags. The ordinary Dev packaging/checker stays separate.
+
+## Development identity and names (`mygo.json`)
 
 * Bundle / app id `org.dringg.phone.mygo.dev` (`platform.MyGoDevAppID`; a test pins it to `mygo.json` `identifier`). Never
   `org.dringg.phone` (native macOS app) or `org.dringg.phone.desktop` (old desktop app). `package-check` fails on either.
@@ -74,9 +100,9 @@ only from the DLL's own folder and System32, never the current directory or `PAT
 therefore sit beside `dringg.dll`, including the Visual C++ runtime (`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`,
 and any other `*140*.dll` that `dumpbin /dependents` lists). (Windows loader: compiled for amd64/arm64 and vetted only.)
 
-## Signed macOS field packages (2026-11-27)
+## Historical signed Dev macOS field packages (2026-11-27)
 
-Current packages, both macOS 14+ and `org.dringg.phone.mygo.dev`:
+Historical Dev packages, both macOS 14+ and `org.dringg.phone.mygo.dev`; the production workflow above uses its own identity:
 
 | Architecture | ZIP | Bytes | SHA256 |
 | --- | --- | ---: | --- |
@@ -278,19 +304,12 @@ no module/DSO loading and those directories do not exist), but a distribution bu
 `scripts/build-deps-apple.sh`) configure OpenSSL with a neutral `--prefix` / `--openssldir` and `no-autoload-config`, and compile the
 core with `-ffile-prefix-map=<repo>=.` for the four `__FILE__` strings.
 
-## What a release build would additionally need (not done; the release build currently refuses to start and this lot does not change that)
+## Remaining production packaging scope
 
-Every place that carries the development name or id and must change for a release identity:
-
-* `mygo.json`: `identifier`, `macos.infoPlist` (`CFBundleName`, `CFBundleDisplayName`, `NSMicrophoneUsageDescription` text),
-  `windows.displayName`, `urlSchemes` (`sip`, `sips`, `tel` as decided), possibly `name`/`slug`/`linux.command`.
-* `resources/darwin/{en,fr}.lproj/InfoPlist.strings` (names and microphone text).
-* `packaging/linux/org.dringg.phone.mygo.dev.desktop.in` (file name, `Name`, `Comment`, `Icon`, `X-Dringg-AppId`, `MimeType`) and the
-  icon file names in `scripts/package-linux.sh`.
-* `scripts/package-lib.sh` (`DEV_ID`, `DEV_NAME`, `BUNDLE_SHORT_NAME`), `package-check.sh` expectations, `platform.MyGoDevAppID`.
-* Distribution signing with the same identity for the app and the core library (hardened runtime, library validation, entitlement
-  `com.apple.security.device.audio-input`), notarization and stapling, DMG; Windows Authenticode and an installer; Linux packages
-  and signatures. None of these identities is used or available to these scripts. A core built with prefix-mapped paths.
+The macOS production identity/profile and explicit Developer ID/notarization workflow are implemented above; release
+identity no longer blocks startup. Dev configuration is preserved instead of rewritten. Windows/Linux production
+metadata, installers/signatures and runtime verification remain separate work. Core compile-time path cleanup remains
+documented independently; a production profile does not certify GUI, microphone, provider or OS-handler execution.
 
 ## Unverified
 

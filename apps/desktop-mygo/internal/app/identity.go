@@ -7,18 +7,18 @@ import (
 
 // ResolveIdentity decides which identity the process runs as (Rust `app/identity.rs`, adapted to this app):
 //
-//   - DRINGG_APP_ID set (even empty: the unbundled id, never production) wins: platform.ResolveIdentityFromEnvironment.
-//   - otherwise a release build is the production identity,
+//   - a release build is pinned to the MyGo production identity; DRINGG_APP_ID cannot redirect it,
+//   - in development, DRINGG_APP_ID set (even empty: the unbundled id) wins: platform.ResolveIdentityFromEnvironment,
 //   - otherwise (go build, go test, mygo dev) the MyGo DEVELOPMENT identity platform.MyGoDevAppID. Never the Rust
 //     development id (platform.DevAppID: that is the other app's data) and never production.
 //
 // Every data folder, preference key and credential item derives from this one identity.
 func ResolveIdentity(env LookupEnv, release bool) platform.AppIdentity {
+	if release {
+		return platform.MyGoProductionIdentity()
+	}
 	if _, set := env(AppIDEnv); set {
 		return platform.ResolveIdentityFromEnvironment(env, release)
-	}
-	if release {
-		return platform.ProductionIdentity()
 	}
 	return platform.MyGoDevIdentity()
 }

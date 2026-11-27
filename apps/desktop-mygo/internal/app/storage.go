@@ -25,14 +25,14 @@ type StoragePaths struct{ UserData, Cache, Logs string }
 
 // StorageFor computes the user-data, cache and log folders of the app with the given identity, for an operating system
 // (runtime.GOOS values) and its base folders. It is pure: it touches no file. The folder of an identity is
-// platform.AppIdentity.DataFolderName ("DringgPhoneDesktop.<id>" for a non-production id), so the data of a development
-// build sits next to, never in, the production folder.
+// platform.AppIdentity.DataFolderName ("DringgPhoneDesktop.<id>" for either MyGo identity), so MyGo data remains
+// separate from the legacy production folders.
 //
 //	darwin:  <Application Support>/F   <Caches>/F            <Home>/Library/Logs/F
 //	windows: <AppData>/F               <LocalAppData cache>/F  <AppData>/F/logs
 //	linux:   <XDG config>/F            <XDG cache>/F         <XDG config>/F/logs
 //
-// where F is the identity's folder. It fails for an identity that would reach production data (the production id, the
+// where F is the identity's folder. It fails for an identity that would reach legacy data (the Rust production id, the
 // native app's id, any id under the production id such as org.dringg.phone.desktop.dev or the unbundled one) and for a
 // result that is not strictly under a "DringgPhoneDesktop.<suffix>" folder of its base.
 func StorageFor(goos string, b BaseDirs, id platform.AppIdentity) (StoragePaths, error) {
@@ -82,10 +82,10 @@ func refuseIdentity(id platform.AppIdentity) error {
 	lid := strings.ToLower(appID)
 	prod := strings.ToLower(platform.ProductionAppID)
 	switch {
+	case lid == strings.ToLower(platform.MyGoProductionAppID) && !platform.ReleaseBuild:
+		return fmt.Errorf("storage: the MyGo production identity %q requires a release build", appID)
 	case lid == prod:
-		// DECISION PENDING (owner): whether the MyGo app may ever use the production data of the Rust desktop app. Until
-		// then even a release build refuses the production identity.
-		return fmt.Errorf("storage: the production identity %q is refused by this build: whether the MyGo app may use the production data of the desktop app is an owner decision that is still pending (use a development identity: DRINGG_APP_ID)", appID)
+		return fmt.Errorf("storage: the identity %q belongs to the legacy Rust desktop app; its data is never used by MyGo", appID)
 	case lid == strings.ToLower(NativeMacAppID):
 		return fmt.Errorf("storage: the identity %q is the id of the native macOS app; its data is never used by this build", appID)
 	case strings.HasPrefix(lid, prod+"."):

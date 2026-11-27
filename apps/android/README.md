@@ -5,6 +5,26 @@ target/compile SDK 37. Package `org.dringg.phone`; debug builds `org.dringg.phon
 No DI framework or analytics. Default builds use AndroidX/Kotlin; optional `-Pdringg.fcm=true` builds add Firebase
 Messaging for hosted incoming calls, with collection/auto-init disabled until explicit opt-in.
 
+## Current production field build (2026-11-27)
+
+Production **0.1.7 / version code 8**, `org.dringg.phone`, is available as the
+[universal release APK](../../build/releases/android-direct-recovery-0.1.7-20261127/DringgPhone-0.1.7-direct-recovery-universal-release.apk):
+**26,767,758 bytes**, SHA256 `a905feddbe4b08f3ee602a5b7e554fb29c2fd01ab5892050166f10d7743b3802`.
+It requires Android 8/API 26+, targets 37, and contains ARM64/x86_64 native SIP, real audio, FCM and the direct-registration
+recovery fix. R8/resource shrinking, non-debug/non-demo settings, signature and 16-KiB native/ZIP checks pass.
+The certificate SHA256 `c7ccb01fdd71959a3a1d5c88ad3554b0d0af4613315dba4166508a9150d90e2a` matches the preserved
+production release: this is the production update identity, while `.dev` and `.smoke` retain separate data/signatures.
+The actual installed device version/signature was not inspected; preserve data by updating the matching production app.
+
+[Build receipt](../../build/releases/android-direct-recovery-0.1.7-20261127/BUILD-RECEIPT.json) and
+[independent final-APK audit](../../build/releases/android-direct-recovery-0.1.7-20261127/INDEPENDENT-APK-VALIDATION.json)
+confirm the R8 recovery/header, strict epoch parsing and guarded JNI registration chain. JVM evidence contains
+224 rerun tests (27 binding + 197 app) plus 223 unchanged reused core results: 447 passing results, not 447 fresh executions.
+Binding/app used DebugUnitTest tasks; no release-JVM variant execution is claimed. Release lint has zero errors and two known
+ChromeOsAbiSupport warnings. No installation, device/provider call, push delivery or hardware audio was tested.
+The [field guide](../../build/field-tests/2026-11-26-direct-recovery/TEST-MAC-ANDROID.txt) selects this production APK;
+the earlier Dev APK is retained historically. Signed Mac packages and backend scope remain unchanged.
+
 ## Hosted master devices
 
 Saved SIP accounts identify their devices automatically in normal Firebase and no-Firebase builds. A native
@@ -41,7 +61,9 @@ and shared provider accounts stay enabled. Android may start a bare process for 
 callbacks cannot restart calling while the exit gate is set. This is application exit, not Android's privileged
 system Force stop operation.
 
-The staged production release is **0.1.6 (version code 7)** at
+The staged production release is now **0.1.7 (version code 8)**; its current artifact and validation are recorded above.
+
+Historical production validation: **0.1.6 (version code 7)** at
 `build/releases/DringgPhone-0.1.6-arm64-v8a-release.apk`. It uses the same production signing certificate as 0.1.1,
 the verified current native SIP core, Firebase, real audio and release shrinking. Release lint and all 185 app JVM tests in both Firebase flavors passed. APK/ELF
 16 KB alignment, package/version and certificate continuity are verified. The final 0.1.6 development-signed `.smoke`
@@ -78,9 +100,10 @@ release packages use the same artwork. The shared vector source is `assets/icons
 
 ## Build, test, run (exact commands)
 
-Current phone update: Android 0.1.6/code 7. The production APK is
-`build/releases/DringgPhone-0.1.6-arm64-v8a-release.apk`; its package and signing certificate match earlier
-production releases so it can be installed in place. Historic APKs are preserved. The `.dev`/`.smoke` packages are separate test identities.
+Current phone update: Android 0.1.7/code 8. The production APK is
+`build/releases/android-direct-recovery-0.1.7-20261127/DringgPhone-0.1.7-direct-recovery-universal-release.apk`;
+its production package/certificate match the preserved 0.1.6/code 7 baseline for an in-place update. Installed device state
+was not inspected. Historic APKs are preserved; `.dev`/`.smoke` packages are separate test identities.
 
 From the repository root (pnpm entries in `scripts/run.mjs`; `JAVA_HOME` defaults to Android Studio's JBR when unset; Gradle
 runs `--offline`; extra arguments go to Gradle):

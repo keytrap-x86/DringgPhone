@@ -5,9 +5,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/platform"
+	"dringgphone/desktop/internal/core/present"
+	"dringgphone/desktop/internal/core/store"
+	"dringgphone/desktop/internal/platform/instance"
 )
 
 func TestResolveIdentity(t *testing.T) {
@@ -19,10 +23,11 @@ func TestResolveIdentity(t *testing.T) {
 		prod    bool
 	}{
 		{"development default is the MyGo id, never the Rust one", nil, false, platform.MyGoDevAppID, false},
-		{"release default is production", nil, true, platform.ProductionAppID, true},
+		{"release default is MyGo production", nil, true, platform.MyGoProductionAppID, true},
 		{"an override wins in a development build", map[string]string{AppIDEnv: "org.example.x"}, false, "org.example.x", false},
-		{"an override wins in a release build", map[string]string{AppIDEnv: "org.example.x"}, true, "org.example.x", false},
-		{"an empty override is the unbundled id, never production", map[string]string{AppIDEnv: ""}, true, platform.UnbundledAppID, false},
+		{"release ignores a foreign override", map[string]string{AppIDEnv: "org.example.x"}, true, platform.MyGoProductionAppID, true},
+		{"release ignores an empty override", map[string]string{AppIDEnv: ""}, true, platform.MyGoProductionAppID, true},
+		{"development empty override remains unbundled", map[string]string{AppIDEnv: ""}, false, platform.UnbundledAppID, false},
 		{"the Rust dev id is only reachable by an explicit override", map[string]string{AppIDEnv: platform.DevAppID}, false, platform.DevAppID, false},
 	}
 	for _, c := range cases {
@@ -113,8 +118,8 @@ func TestRefusedIdentitiesAndMessages(t *testing.T) {
 	rows := []struct {
 		appID, want string
 	}{
-		{platform.ProductionAppID, "owner decision that is still pending"},
-		{"ORG.DRINGG.PHONE.DESKTOP", "owner decision that is still pending"},
+		{platform.ProductionAppID, "legacy Rust desktop app"},
+		{"ORG.DRINGG.PHONE.DESKTOP", "legacy Rust desktop app"},
 		{NativeMacAppID, "native macOS app"},
 		{"Org.Dringg.Phone", "native macOS app"},
 		{platform.DevAppID, "under the production id"},
@@ -144,6 +149,128 @@ func TestRefusedIdentitiesAndMessages(t *testing.T) {
 		if err := refuseIdentity(platform.NewAppIdentity(domain.Some(ok))); err != nil {
 			t.Errorf("id %q refused: %v", ok, err)
 		}
+	}
+}
+
+func TestReleaseIdentityCannotBeRedirectedByTheEnvironment(t *testing.T) {
+	for _, override := range []string{"", " ", platform.MyGoDevAppID, platform.DevAppID, platform.ProductionAppID, NativeMacAppID, platform.UnbundledAppID, "org.example.other", "ORG.DRINGG.PHONE.MYGO", "../../elsewhere"} {
+		t.Run(override, func(t *testing.T) {
+			id := ResolveIdentity(envOf(map[string]string{AppIDEnv: override}), true)
+			if id != platform.MyGoProductionIdentity() {
+				t.Fatalf("release override %q selected %q", override, id.AppID())
+			}
+		})
+	}
+	// No lookup is needed for release identity, including an invalid environment provider.
+	if got := ResolveIdentity(func(string) (string, bool) { t.Fatal("release read identity override"); return "", false }, true); got != platform.MyGoProductionIdentity() {
+		t.Fatal(got.AppID())
+	}
+}
+
+func TestMyGoProductionStorageIsReleaseOnlyAndIsolated(t *testing.T) {
+	prod := platform.MyGoProductionIdentity()
+	for _, goos := range []string{"darwin", "windows", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			home := t.TempDir()
+			b := BaseDirs{Home: home, Config: filepath.Join(home, "config"), Cache: filepath.Join(home, "cache")}
+			for _, env := range []LookupEnv{envOf(nil), envOf(map[string]string{DataDirEnv: filepath.Join(home, "temporary")})} {
+				p, err := PinnedStorage(goos, b, prod, env)
+				if !platform.ReleaseBuild {
+					if err == nil || !strings.Contains(err.Error(), "requires a release build") {
+						t.Fatalf("development build accepted production storage: %+v, %v", p, err)
+					}
+					continue
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, path := range []string{p.UserData, p.Cache, p.Logs} {
+					if !strings.Contains(path, prod.DataFolderName()) || strings.Contains(path, platform.MyGoDevAppID) {
+						t.Fatalf("production path not isolated: %s", path)
+					}
+				}
+				if value, _ := env(DataDirEnv); value != "" {
+					loc := Locations(prod, goos, env)
+					if p.UserData != loc.DataDirectory || p.UserData != loc.ConfigDirectory {
+						t.Fatalf("toolkit and application disagree: %+v, %+v", p, loc)
+					}
+				}
+			}
+			// No identity may redirect its folders into MyGo Dev or legacy data.
+			for _, foreign := range []string{platform.MyGoDevIdentity().DataFolderName(), "DringgPhoneDesktop", "DringgPhone"} {
+				env := envOf(map[string]string{DataDirEnv: filepath.Join(b.Config, foreign)})
+				if _, err := PinnedStorage(goos, b, prod, env); err == nil {
+					t.Fatalf("accepted foreign data root %s", foreign)
+				}
+			}
+		})
+	}
+	if !platform.ReleaseBuild {
+		for _, raw := range []string{platform.MyGoProductionAppID, strings.ToUpper(platform.MyGoProductionAppID)} {
+			if err := refuseIdentity(platform.NewAppIdentity(domain.Some(raw))); err == nil {
+				t.Fatalf("development override accepted production identity %q", raw)
+			}
+		}
+	}
+}
+
+// Release wiring exercised with only temporary files and fake engine/OS/secret/instance services.
+func TestReleaseBootUsesOneMyGoIdentityEverywhere(t *testing.T) {
+	h := newHarness(t)
+	h.deps.Release, h.deps.Identity, h.deps.Locations = true, nil, nil
+	h.deps.Env = envOf(map[string]string{AppIDEnv: platform.MyGoDevAppID, DataDirEnv: h.tmp, "HOME": h.tmp, "XDG_RUNTIME_DIR": "/tmp"})
+	prod := platform.MyGoProductionIdentity()
+	var endpoint instance.Endpoint
+	instanceFactory := h.deps.Instance
+	h.deps.Instance = func(ep instance.Endpoint) instance.Manager { endpoint = ep; return instanceFactory(ep) }
+	var secretIdentity platform.AppIdentity
+	h.deps.Secrets = func(id platform.AppIdentity, _ func() bool, _ func(time.Duration)) (platform.SecretStore, func(), error) {
+		secretIdentity = id
+		return platform.NewInMemorySecretStore(), nil, nil
+	}
+	integrationIDs := make(chan platform.AppIdentity, 1)
+	integrations := h.deps.Integrations
+	h.deps.Integrations = func(ic IntegrationContext) Integrations { integrationIDs <- ic.Identity; return integrations(ic) }
+	c := h.up("--null-audio")
+	t.Cleanup(func() { h.quit() })
+	h.waitRunning()
+	if h.boot.Identity() != prod || c.identity != prod || c.env.Identity != prod || secretIdentity != prod {
+		t.Fatal("boot, core, models or secrets use different identities")
+	}
+	select {
+	case id := <-integrationIDs:
+		if id != prod {
+			t.Fatalf("OS integration identity: %s", id.AppID())
+		}
+	case <-time.After(time.Second):
+		t.Fatal("OS integrations were not constructed")
+	}
+	if !strings.Contains(endpoint.Address, prod.AppID()) {
+		t.Fatalf("single instance did not use production id: %+v", endpoint)
+	}
+	wantDir := prod.DataDirectory(h.tmp)
+	if c.loc.DataDirectory != wantDir || c.loc.ConfigDirectory != wantDir {
+		t.Fatalf("locations %+v, want %s", c.loc, wantDir)
+	}
+	if prefs, ok := c.prefs.(*store.FilePreferences); !ok || filepath.Dir(prefs.Path()) != wantDir {
+		t.Fatal("preferences outside production identity directory")
+	}
+	repo, ok := c.env.ContactsRepo.(interface{ Path() (string, error) })
+	if !ok {
+		t.Fatal("contacts repository has no file path")
+	}
+	if path, err := repo.Path(); err != nil || filepath.Dir(path) != wantDir {
+		t.Fatalf("contacts outside production directory: %s, %v", path, err)
+	}
+	h.optsMu.Lock()
+	options := h.opts[0]
+	h.optsMu.Unlock()
+	if options.Identity != prod || options.DatabasePath().UnwrapOr("") != prod.DatabasePath(h.tmp) {
+		t.Fatal("engine identity/database differs from application identity")
+	}
+	c.appPrefs.SetKeepRunningInTray(false)
+	if c.prefs.GetString(prod.PrefKey(present.PrefKeepRunningInTray)).IsNone() || c.prefs.GetString(platform.MyGoDevIdentity().PrefKey(present.PrefKeepRunningInTray)).IsSome() {
+		t.Fatal("preferences did not use only the production namespace")
 	}
 }
 

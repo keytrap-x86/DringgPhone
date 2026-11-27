@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"dringgphone/desktop/internal/app"
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/platform"
 )
@@ -129,6 +130,41 @@ func TestDevIdentityMatchesPackaging(t *testing.T) {
 	}
 }
 
+func TestProductionIdentityMatchesPackaging(t *testing.T) {
+	data, err := os.ReadFile("mygo.release.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Identifier, Name, Version string
+		MacOS                     struct {
+			MinimumSystemVersion string
+			InfoPlist            struct {
+				Name    string `json:"CFBundleName"`
+				Display string `json:"CFBundleDisplayName"`
+			}
+		}
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Identifier != platform.MyGoProductionAppID || cfg.Name != "DringgPhone" || cfg.Version != "0.1.0" || cfg.MacOS.MinimumSystemVersion != "14.0" || cfg.MacOS.InfoPlist.Name != "Dringg Phone" || cfg.MacOS.InfoPlist.Display != "Dringg Phone" {
+		t.Fatalf("incorrect production profile: %+v", cfg)
+	}
+	for _, override := range []string{platform.MyGoDevAppID, platform.ProductionAppID, nativeMacAppID, ""} {
+		lookup := func(key string) (string, bool) { return override, key == app.AppIDEnv }
+		if id := app.ResolveIdentity(lookup, true); id.AppID() != cfg.Identifier || !id.IsProduction() {
+			t.Fatalf("profile/runtime mismatch with override %q: %s", override, id.AppID())
+		}
+	}
+	if platform.ReleaseBuild {
+		t.Setenv(app.AppIDEnv, platform.MyGoDevAppID)
+		if id := processIdentity(); id.AppID() != cfg.Identifier {
+			t.Fatalf("release process is %s, bundle is %s", id.AppID(), cfg.Identifier)
+		}
+	}
+}
+
 // configureStorage gives MyGo the three folders and makes the user-data one (and only that).
 func TestConfigureStorageSetsThePaths(t *testing.T) {
 	home := t.TempDir()
@@ -138,7 +174,7 @@ func TestConfigureStorageSetsThePaths(t *testing.T) {
 	t.Setenv("AppData", filepath.Join(home, "AppData", "Roaming"))
 	t.Setenv("LocalAppData", filepath.Join(home, "AppData", "Local"))
 	t.Setenv("USERPROFILE", home)
-	// the identity and the folders come from the environment: start from the development defaults whatever the shell has
+	// The default identity follows the build, regardless of the caller's shell.
 	for _, k := range []string{"DRINGG_APP_ID", "DRINGG_DATA_DIR"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
@@ -146,13 +182,17 @@ func TestConfigureStorageSetsThePaths(t *testing.T) {
 	if err := configureStorage(); err != nil {
 		t.Fatal(err)
 	}
+	wantFolder := devFolder
+	if platform.ReleaseBuild {
+		wantFolder = platform.MyGoProductionIdentity().DataFolderName()
+	}
 	for _, name := range []mygo.PathName{mygo.PathUserData, mygo.PathCache, mygo.PathLogs} {
 		p, err := mygo.App.Path(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !inside(home, p) || !strings.Contains(p, devFolder) {
-			t.Errorf("%s = %s: not in the dev folder under the test home", name, p)
+		if !inside(home, p) || !strings.Contains(p, wantFolder) {
+			t.Errorf("%s = %s: not in the build's identity folder under the test home", name, p)
 		}
 		_, err = os.Stat(p)
 		if want := name == mygo.PathUserData; (err == nil) != want {

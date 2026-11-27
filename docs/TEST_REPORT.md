@@ -1,5 +1,77 @@
 # Tauri validation report
 
+## Fully static MyGo Windows release (2026-11-27)
+
+The user explicitly required one fully static production release EXE with no runtime extraction. The delivered artifact is
+`releases/DringgPhone-MyGo-0.1.0-windows-x64.exe`, 29,423,104 bytes (28.1 MiB), SHA256
+`188ca14bb178a88ee1ba19a4afe0453a9ff14613b15ba4932bf76ee81c8e74a6`.
+This supersedes the earlier DLL-bearing Dev ZIP for delivery.
+
+Executed on Windows x64 with MSVC 14.44.35207, Go 1.27.4 and checksum-verified portable LLVM 21.1.8:
+
+- `pnpm release:desktop:mygo`: passed, including the nested native automation module and mandatory headless static-core
+  gate before EXE promotion. Separate `/MT` OpenSSL, Opus, SQLite, PJSIP and native core archives leave `/MD` inputs intact.
+  The first Opus static attempt correctly failed its CRT check; explicitly enabling upstream `OPUS_STATIC_RUNTIME`
+  resolved its override of `CMAKE_MSVC_RUNTIME_LIBRARY`. Explicit GUI subsystem/C startup linker options resolved
+  Clang's MSVC target ignoring Go's `-mwindows` switch.
+- PE inspection: x64 GUI EXE, 38/38 bound native exports, production VERSIONINFO `Dringg Phone`/0.1.0 and tags
+  `release,mygo_static,mygo_noinspector,mygo_nodownload`. Imports are only `advapi32`, `crypt32`, `kernel32`,
+  `ole32`, `user32`, `winmm` and `ws2_32`; no application, MSVC or UCRT DLL imports. Native functions resolve from
+  the process image, with no native library extraction/loading. Icon, fonts and ringtone are already embedded.
+- Eight linked-core tests passed with zero skips: the three `TestStatic*` tests, `TestLoadAndVersion`,
+  `TestEngineEventsLogsAudioErrorsDestroy`, `TestDestroyFromHandlerIsRefused`,
+  `TestCoreSavedAccountsRoundTripAndEmptyHistory`, and `TestCoreWithoutDatabaseRefusesPersistenceCalls`.
+  An explicit verbose run completed in 9.351 seconds; the final release's mandatory gate passed in 9.372 seconds.
+  These exercised all bindings, ABI, C++ initialization, engine creation/destruction, native callbacks/error text,
+  temporary SQLite persistence and rejected foreign-image/environment overrides. Null audio and TLS disabled;
+  the only socket destination was refused loopback `127.0.0.1:1`. No GUI, microphone, provider or real credentials.
+- Focused identity/profile/storage/branding/credential/tray guards: 11/11 passed with no skips under default tags,
+  and 11/11 under `release,mygo_noinspector`. Full pure Windows registry-model suite: 10/10 passed, zero skipped.
+  Public labels remain plain while distinct registry owner names preserve the existing applications' registrations.
+- `node --test scripts/stage-releases.test.mjs`: 7/7 passed, including refusing missing/mismatched production receipts,
+  modified hashes, extraction/shared-DLL/development profiles and fallback to Dev ZIPs.
+- `pnpm release:collect --kind desktop-mygo-release --platform windows/amd64`: passed; the final EXE hash matches its
+  verification receipt. All current production Go sources match the staged release project; tracked development
+  `mygo.json` remains unchanged. Go formatting, Node syntax, PowerShell parsing and normal `git diff --check` passed.
+
+Evidence: `build/mygo-static-release.log`, `build/mygo-static-headless.log`,
+`build/desktop-mygo/RELEASE-BUILD-RECEIPT.json` and the adjacent distribution verification JSON.
+
+A broader `internal/platform/desktopfile` run also failed five unrelated Windows-incompatible Unix/XDG/filesystem
+assertions: `TestAtomicWriteReplacesAndLeavesNoTempFile`, `TestXDGFolderRules`,
+`TestRegisterWritesNothingWhenMimeappsIsUnreadable`, `TestMimeappsKeepsModeAndLineEnds`, and
+`TestMimeappsSymlinks`. Relevant pure branding/entry/ownership tests passed; the full application suite is not claimed green.
+
+The EXE is not Authenticode signed. No application GUI was launched and no production store or credential backend
+was opened. Headless native-core execution is separate from GUI/provider/media/platform parity or release readiness;
+existing acceptance gates remain open. No publishing, deployment or other-OS release build was performed.
+
+## MyGo pnpm build and Windows package (2026-11-27)
+
+Host: Windows x64, Visual Studio 2022/MSVC 14.44.35207, pinned Go 1.27.4/MyGo 0.10.0.
+Executed build tooling only; no app binary, live SIP/provider flow, GUI or production data/credentials were opened.
+
+- `pnpm build:desktop:mygo`: passed with the default offline module policy after populating the pinned app/bridge
+  module cache through `scripts/env.ps1` with an explicit online bootstrap. The command built the nested automation
+  bridge, the native GUI-subsystem x64 app and the separate CMake `dringg_desktop_shared` target.
+- PE checks passed: x64 GUI executable (20,442,112 bytes), x64 `dringg.dll` (8,671,232 bytes), all 38 C ABI
+  symbols bound by `internal/dgcore`, and the recursive import dependency closure. The package includes
+  `MSVCP140.dll`, `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`, icon and sound resources.
+- `pnpm release:collect --kind desktop-mygo --platform windows/amd64`: passed. Root ZIP:
+  `releases/DringgPhone-MyGo-0.1.0-windows-x64.zip`, 14,458,318 bytes, SHA256
+  `6c380a11d14598cf927eb2a85d4deb2a6d90af834cda7201f069ffac56456ca5`. All 10 ZIP file streams matched
+  SHA256 of their validated layout sources; the release manifest matched the archive hash.
+- `node --test scripts/stage-releases.test.mjs`: 5/5 passed, covering complete-package selection, exact version/architecture,
+  isolated output selection, excluding historical builds, and invalid platform/path input.
+- An invalid caller-supplied core DLL was rejected before replacing outputs; the staged ZIP hash remained unchanged.
+  A Windows PowerShell 5.1 regression check preserved all three inherited empty environment entries across MSVC import.
+- Node syntax, all changed PowerShell parsing, Bash syntax for `release-macos.sh`, CLI help/unsupported-target rejection,
+  and `git diff --check` passed. Build log: `build/desktop-mygo-build.log`; negative-case log: `build/mygo-invalid-core.log`.
+
+The Windows package is unsigned and requires keeping its files together. This proves native build/package structure,
+not DLL loading, GUI behavior, calls, audio, credentials or platform parity. The new macOS signing/notarization wrapper
+and existing Linux/other cross targets were not executed on this host. Existing release gates and parity totals remain unchanged.
+
 ## Signed MyGo macOS field builds (2026-11-27)
 
 The following signed/notarized packages are the current macOS field artifacts. They retain the direct-registration recovery and startup/Dock/incoming fixes. Earlier ad hoc artifacts below remain preserved historical evidence.

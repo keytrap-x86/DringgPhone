@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, lstatSync, readlinkSync, cpSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, readdirSync, lstatSync, readlinkSync, cpSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +17,92 @@ const targetInfo = (target) => ({
   os: target ? target.includes('windows') ? 'windows' : target.includes('apple') ? 'macos' : 'linux' : process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux',
   arch: target ? target.startsWith('aarch64') ? 'arm64' : target.startsWith('x86_64') ? 'x64' : target.split('-')[0] : process.arch,
 });
+
+// MyGo packages include the shared SIP core and its runtime files; a bare executable is not distributable.
+export function mygoReleaseEntries(root, args = [], env = {}, collectAll = false) {
+  const appVersion = JSON.parse(readFileSync(join(root, 'apps/desktop-mygo/mygo.json'), 'utf8')).version;
+  if (typeof appVersion !== 'string' || !/^[0-9A-Za-z.+-]+$/.test(appVersion) || appVersion.includes('..')) throw new Error('Invalid MyGo release version');
+  const subdir = env.DRINGG_DIST_SUBDIR || '';
+  if (subdir && (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(subdir) || subdir.includes('..'))) throw new Error('DRINGG_DIST_SUBDIR must be a plain folder name');
+  const dist = join(root, 'build/desktop-mygo/dist', subdir);
+  const supported = ['darwin/amd64', 'darwin/arm64', 'windows/amd64', 'windows/arm64', 'linux/amd64', 'linux/arm64'];
+  const host = `${process.platform === 'win32' ? 'windows' : process.platform}/${process.arch === 'x64' ? 'amd64' : process.arch}`;
+  const platforms = collectAll ? supported : [option(args, '--platform') || host];
+  const entries = [];
+  for (const platform of platforms) {
+    if (!supported.includes(platform)) throw new Error(`Unsupported MyGo platform: ${platform}`);
+    const [os, arch] = platform.split('/');
+    const labelOS = os === 'darwin' ? 'macos' : os;
+    const labelArch = arch === 'amd64' ? 'x64' : arch;
+    const source = join(dist, `dringgphone-dev-${appVersion}-${labelOS}-${arch}.${os === 'linux' ? 'tar.gz' : 'zip'}`);
+    if (!existsSync(source)) {
+      if (collectAll) continue;
+      throw new Error(`MyGo package missing: ${source}. Run pnpm build:desktop:mygo --platform ${platform}`);
+    }
+    entries.push({ source, name: `DringgPhone-MyGo-${appVersion}-${labelOS}-${labelArch}.${os === 'linux' ? 'tar.gz' : 'zip'}` });
+  }
+  return entries;
+}
+
+export function mygoStandaloneEntries(root, args = [], env = {}, collectAll = false) {
+  const profile = JSON.parse(readFileSync(join(root, 'apps/desktop-mygo/mygo.release.json'), 'utf8'));
+  const platform = option(args, '--platform') || 'windows/amd64';
+  if (platform !== 'windows/amd64') throw new Error('The standalone MyGo release currently supports windows/amd64');
+  if (profile.identifier !== 'org.dringg.phone.mygo' || typeof profile.version !== 'string' || !/^[0-9A-Za-z.+-]+$/.test(profile.version) || profile.version.includes('..')) throw new Error('Invalid MyGo release profile');
+  const subdir = env.DRINGG_DIST_SUBDIR || '';
+  if (subdir && (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(subdir) || subdir.includes('..'))) throw new Error('DRINGG_DIST_SUBDIR must be a plain folder name');
+  const basename = `dringgphone-${profile.version}-windows-amd64`;
+  const source = join(root, 'build/desktop-mygo/dist', subdir, `${basename}.exe`);
+  const verification = join(root, 'build/desktop-mygo/dist', subdir, `${basename}.verification.json`);
+  if (!existsSync(source) || !existsSync(verification)) {
+    if (collectAll) return [];
+    throw new Error('Verified standalone MyGo executable missing; run pnpm release:desktop:mygo');
+  }
+  const report = JSON.parse(readFileSync(verification, 'utf8'));
+  const bytes = readFileSync(source);
+  if (report.identity !== profile.identifier || report.nativeLibrariesAndCrtStatic !== true ||
+      report.runtimeExtraction !== false || report.development !== false ||
+      report.headlessLinkedCoreVerified !== true ||
+      !Array.isArray(report.nonSystemDllImports) || report.nonSystemDllImports.length ||
+      !Array.isArray(report.tags) || !['release', 'mygo_static', 'mygo_noinspector', 'mygo_nodownload'].every((tag) => report.tags.includes(tag)) ||
+      report.bytes !== bytes.length || report.sha256 !== createHash('sha256').update(bytes).digest('hex')) {
+    throw new Error('MyGo standalone verification does not match the release executable');
+  }
+  return [{ source, name: `DringgPhone-MyGo-${profile.version}-windows-x64.exe` }];
+}
+
+function verifyMygoMacPackage(archive) {
+  if (process.platform !== 'darwin') throw new Error('MyGo macOS delivery packages must be verified and staged on macOS');
+  const verificationRoot = join(ROOT, 'build/desktop-mygo');
+  mkdirSync(verificationRoot, { recursive: true });
+  const temporary = mkdtempSync(join(verificationRoot, '.delivery-verify-'));
+  const resolvedRoot = realpathSync(verificationRoot);
+  const resolvedTemporary = realpathSync(temporary);
+  if (dirname(resolvedTemporary) !== resolvedRoot || !basename(resolvedTemporary).startsWith('.delivery-verify-')) throw new Error('Unsafe MyGo verification directory');
+  const app = join(temporary, 'Dringg Phone Dev.app');
+  try {
+    const checks = [
+      ['ditto', ['-x', '-k', archive, temporary]],
+      ['codesign', ['--verify', '--deep', '--strict', app]],
+      ['codesign', ['--display', '--verbose=4', app]],
+      ['xcrun', ['stapler', 'validate', app]],
+      ['spctl', ['--assess', '--type', 'execute', app]],
+    ];
+    for (const [cmd, args] of checks) {
+      const result = spawnSync(cmd, args, { encoding: 'utf8', timeout: 30000 });
+      if (result.error || result.status !== 0) throw new Error(`MyGo macOS delivery verification failed (${cmd}); sign, notarize and staple the requested package before staging`);
+      if (cmd === 'codesign' && args.includes('--display')) {
+        const details = `${result.stdout || ''}\n${result.stderr || ''}`;
+        if (!details.includes('Authority=Developer ID Application: Eugene BALL (5547MCNU8G)') || !details.includes('TeamIdentifier=5547MCNU8G')) {
+          throw new Error('MyGo macOS delivery requires the configured Developer ID Application identity (5547MCNU8G)');
+        }
+      }
+    }
+  } finally {
+    if (realpathSync(temporary) !== resolvedTemporary || dirname(resolvedTemporary) !== resolvedRoot) throw new Error('Unsafe MyGo verification cleanup');
+    rmSync(resolvedTemporary, { recursive: true });
+  }
+}
 
 function digest(path) {
   const hash = createHash('sha256');
@@ -142,6 +228,22 @@ export function stageBuild(kind, args = [], env = process.env) {
     const name = kind === 'macos' && env.DRINGG_BUNDLE_ID && env.DRINGG_BUNDLE_ID !== 'org.dringg.phone' ? 'DringgPhone-dev.app' : 'DringgPhone.app';
     add(join(folder, 'DringgPhone.app'), name);
   }
+  if (kind === 'desktop-mygo' || kind === 'all') {
+    for (const entry of mygoReleaseEntries(ROOT, args, env, kind === 'all')) {
+      if (entry.name.includes('-macos-')) {
+        try { verifyMygoMacPackage(entry.source); }
+        catch (error) {
+          if (kind !== 'all') throw error;
+          console.warn(`Skipping ${entry.name}: ${error.message}`);
+          continue;
+        }
+      }
+      entries.push(entry);
+    }
+  }
+  if (kind === 'desktop-mygo-release' || kind === 'all') {
+    entries.push(...mygoStandaloneEntries(ROOT, args, env, kind === 'all'));
+  }
   for (const app of kind === 'all' ? ['desktop', 'tauri'] : [kind]) {
     if (!['desktop', 'tauri'].includes(app)) continue;
     const base = app === 'desktop' ? 'apps/desktop' : 'apps/tauri/src-tauri';
@@ -172,6 +274,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     const args = process.argv.slice(2);
     if (args.includes('--file')) stageFiles([{ source: option(args, '--file'), name: option(args, '--name') }]);
-    else stageBuild(option(args, '--kind') || 'all');
+    else {
+      const kind = option(args, '--kind') || 'all';
+      stageBuild(kind, kind === 'desktop-mygo' || kind === 'desktop-mygo-release' ? args : []);
+    }
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

@@ -27,9 +27,10 @@ func systemWith(identity platform.AppIdentity, release bool, opts Options, facto
 	return NewStore(identity, factory(), opts), nil
 }
 
-// isProductionLike is true for the production id compared case-insensitively. Precaution: credential stores commonly
+// isProductionLike recognizes both release ids case-insensitively. Precaution: credential stores commonly
 // match target names / server strings without regard to case (not verified here), so a differently-cased production id
 // might address the production items; AppIdentity itself does not case-fold ids.
 func isProductionLike(identity platform.AppIdentity) bool {
-	return identity.IsProduction() || strings.EqualFold(identity.AppID(), platform.ProductionAppID)
+	return identity.IsProduction() || strings.EqualFold(identity.AppID(), platform.ProductionAppID) ||
+		strings.EqualFold(identity.AppID(), platform.MyGoReleaseAppID)
 }

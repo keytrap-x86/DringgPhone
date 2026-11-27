@@ -318,6 +318,44 @@ const tasks = {
     run("cargo", ["clippy", "--locked", "--all-targets", "--", "-D", "warnings"], { cwd: "apps/tauri/src-tauri" });
   },
 
+  // ---- native Go/MyGo desktop (separate app and shared SIP library) ----
+  "release:desktop:mygo"() {
+    const releaseArgs = args[0] === "--" ? args.slice(1) : args;
+    const usage = "usage: pnpm release:desktop:mygo [--platform windows/amd64]";
+    if (releaseArgs.includes("--help")) { console.log(usage); return; }
+    if (releaseArgs.length && !(releaseArgs.length === 2 && releaseArgs[0] === "--platform" && releaseArgs[1] === "windows/amd64") &&
+        !(releaseArgs.length === 1 && releaseArgs[0] === "--platform=windows/amd64")) {
+      console.error(usage); process.exit(2);
+    }
+    windowsOnly("the fully static MyGo release currently builds natively on Windows x64");
+    ps("apps/desktop-mygo/scripts/release-windows.ps1");
+    stageBuild("desktop-mygo-release", ["--platform", "windows/amd64"], env);
+  },
+
+  "build:desktop:mygo"() {
+    const buildArgs = args[0] === "--" ? args.slice(1) : args;
+    const usage = "usage: pnpm build:desktop:mygo [--platform windows/amd64|windows/arm64|darwin/amd64|darwin/arm64|linux/amd64|linux/arm64]";
+    if (buildArgs.includes("--help")) { console.log(usage); return; }
+    let platform = `${isWin ? "windows" : process.platform}/${process.arch === "x64" ? "amd64" : process.arch}`;
+    if (buildArgs.length === 2 && buildArgs[0] === "--platform") platform = buildArgs[1];
+    else if (buildArgs.length === 1 && buildArgs[0].startsWith("--platform=")) platform = buildArgs[0].slice("--platform=".length);
+    else if (buildArgs.length) { console.error(usage); process.exit(2); }
+    if (!/^(windows|darwin|linux)\/(amd64|arm64)$/.test(platform)) { console.error(usage); process.exit(2); }
+    const [os, arch] = platform.split("/");
+    if ((isWin && platform !== "windows/amd64") || (os === "darwin" && !isMac)) {
+      console.error("Native Windows builds support windows/amd64; macOS packages require a Mac. Other cross-builds use the existing MyGo scripts on macOS/Linux.");
+      process.exit(2);
+    }
+    if (isWin) ps("apps/desktop-mygo/scripts/build-windows.ps1");
+    else {
+      const cwd = "apps/desktop-mygo";
+      sh("scripts/env.sh", ["go", "-C", "internal/nativeautomationbridge", "build", "./..."], { cwd });
+      const script = os === "darwin" ? "release-macos.sh" : `package-${os}.sh`;
+      sh(`scripts/${script}`, [arch], { cwd });
+    }
+    stageBuild("desktop-mygo", ["--platform", platform], env);
+  },
+
   // ---- desktop app (Rust + GPUI): Windows and Linux; also runs on macOS for development ----
   // These need the core static library first (DRINGG_CORE_LIB_DIR; see apps/desktop/README.md).
   "dev:desktop"() {

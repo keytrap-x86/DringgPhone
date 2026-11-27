@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"dringgphone/desktop/internal/app"
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/platform"
 )
@@ -126,6 +127,41 @@ func TestDevIdentityMatchesPackaging(t *testing.T) {
 	}
 	if got := devIdentity().DataFolderName(); got != devFolder {
 		t.Errorf("folder %q, want %q", got, devFolder)
+	}
+}
+
+func TestReleaseIdentityMatchesPackagingAndKeepsDevelopmentSeparate(t *testing.T) {
+	var profile struct {
+		Identifier string
+		Version    string
+		Windows    struct{ DisplayName string }
+	}
+	data, err := os.ReadFile("mygo.release.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &profile); err != nil {
+		t.Fatal(err)
+	}
+	if profile.Identifier != platform.MyGoReleaseAppID || profile.Windows.DisplayName != "Dringg Phone" {
+		t.Errorf("unexpected release profile: %+v", profile)
+	}
+	var development struct{ Identifier, Version string }
+	data, err = os.ReadFile("mygo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &development); err != nil {
+		t.Fatal(err)
+	}
+	if development.Identifier != devAppID || development.Identifier == profile.Identifier {
+		t.Fatal("release profile changed or shares the development identity")
+	}
+	if profile.Version == "" || profile.Version != development.Version {
+		t.Fatal("release and development metadata disagree on version")
+	}
+	if got := app.ResolveIdentity(func(string) (string, bool) { return "", false }, true).AppID(); got != profile.Identifier {
+		t.Errorf("runtime release identity %q differs from packaging %q", got, profile.Identifier)
 	}
 }
 

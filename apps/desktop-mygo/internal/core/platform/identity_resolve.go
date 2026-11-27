@@ -12,6 +12,9 @@ const (
 	// MyGoDevAppID is the development id of the new MyGo app while it is under development: its data, credentials and
 	// preferences are disjoint from production and from DevAppID.
 	MyGoDevAppID = "org.dringg.phone.mygo.dev"
+	// MyGoReleaseAppID is the standalone MyGo release identity. It does not share data or credentials
+	// with either the MyGo development build or the existing Swift and Rust production apps.
+	MyGoReleaseAppID = "org.dringg.phone.mygo"
 )
 
 // DevAppIdentity is the identity of the Rust desktop development build (DevAppID).
@@ -19,6 +22,9 @@ func DevAppIdentity() AppIdentity { return NewAppIdentity(domain.Some(DevAppID))
 
 // MyGoDevIdentity is the identity of the MyGo app under development (MyGoDevAppID).
 func MyGoDevIdentity() AppIdentity { return NewAppIdentity(domain.Some(MyGoDevAppID)) }
+
+// MyGoReleaseIdentity is the identity of the MyGo release, separate from the legacy desktop production identity.
+func MyGoReleaseIdentity() AppIdentity { return NewAppIdentity(domain.Some(MyGoReleaseAppID)) }
 
 // ResolveIdentity decides which identity the process runs as. A present override (even empty, which becomes the
 // unbundled id) wins; without one a non-release build uses DevAppID and only a release build uses production.

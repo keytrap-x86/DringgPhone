@@ -99,9 +99,17 @@ function Enter-VsDevEnvironment {
         $text = $p.StandardOutput.ReadToEnd()
         $p.WaitForExit()
         if ($p.ExitCode -ne 0) { throw "VsDevCmd.bat failed (exit $($p.ExitCode))" }
+        $previousEnvironment = [Environment]::GetEnvironmentVariables('Process')
         foreach ($line in $text -split "`r?`n") {
             $i = $line.IndexOf('=')
-            if ($i -gt 0) { Set-Item -Path ("env:" + $line.Substring(0, $i)) -Value $line.Substring($i + 1) }
+            if ($i -gt 0) {
+                $name = $line.Substring(0, $i)
+                $value = $line.Substring($i + 1)
+                # Windows PowerShell 5.1 deletes an environment entry when assigned ''. Leave
+                # inherited empty values intact (Git's numbered config overrides require them).
+                if ($value -eq '' -and $previousEnvironment.Contains($name) -and $previousEnvironment[$name] -eq '') { continue }
+                Set-Item -Path ("env:" + $name) -Value $value
+            }
         }
     }
     foreach ($tool in 'cl.exe', 'link.exe', 'lib.exe', 'cmake.exe', 'ninja.exe', 'msbuild.exe') {
@@ -125,5 +133,16 @@ function Assert-DynamicCrt([string]$Lib) {
     $debug = @($directives | Select-String -Pattern '/DEFAULTLIB:"?MSVCRTD(\.lib)?"?')
     if ($static.Count -gt 0 -or $debug.Count -gt 0) {
         throw "$Lib contains objects built with a static or debug CRT (/MT or /MDd); every library must use /MD"
+    }
+}
+
+# The standalone Windows release selects /MT throughout its isolated dependency tree.
+function Assert-StaticCrt([string]$Lib) {
+    $directives = & dumpbin.exe /nologo /directives $Lib
+    if ($LASTEXITCODE -ne 0) { throw "dumpbin failed on $Lib" }
+    $dynamic = @($directives | Select-String -Pattern '/DEFAULTLIB:"?(MSVCRT|MSVCPRT)D?(\.lib)?"?|RuntimeLibrary=MD_')
+    $debug = @($directives | Select-String -Pattern '/DEFAULTLIB:"?(LIBCMTD|LIBCPMTD)(\.lib)?"?|RuntimeLibrary=MTd_')
+    if ($dynamic.Count -gt 0 -or $debug.Count -gt 0) {
+        throw "$Lib contains objects built with a dynamic or debug CRT (/MD, /MDd or /MTd); static release libraries must use /MT"
     }
 }

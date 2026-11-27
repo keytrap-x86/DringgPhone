@@ -1,5 +1,30 @@
 # Tauri desktop architecture
 
+## MyGo root build entrypoint (2026-11-27)
+
+`pnpm release:desktop:mygo` builds the Windows x64 MyGo release as one executable. The separate
+`mygo.release.json` profile uses `org.dringg.phone.mygo` and release branding in a generated project, preserving
+the Dev config and all legacy data namespaces. Native dependencies and the core compile with `/MT` into isolated
+`windows-x64-static`/`build-windows-static` trees. Go's external linker uses portable pinned LLVM 21.1.8 with the
+MSVC ABI to include those archives and C/C++ runtimes in the stripped GUI EXE.
+
+The `mygo_static` dgcore variant resolves the existing 38-function purego table from the process image through
+`GetModuleHandleEx`; it never searches for or extracts a core DLL. The `release` tag disables core-path overrides,
+and `mygo_noinspector,mygo_nodownload` remove development inspection/downloading paths. Resources are embedded.
+The release gate requires all bound exports, Windows system-library imports only and a matching SHA256 receipt
+before staging `releases/DringgPhone-MyGo-<version>-windows-x64.exe`. It remains unsigned; headless/native, GUI,
+provider and hardware evidence are recorded separately in `TEST_REPORT.md`.
+
+`pnpm build:desktop:mygo [--platform os/arch]` builds the separate Go/MyGo app; `build:desktop` continues to target GPUI.
+Native Windows x64 uses PowerShell with pinned Go 1.27.4/offline modules, builds the nested automation module and
+the shared C ABI core in a separate MyGo CMake directory, then validates exports and packages the transitive runtime
+DLL closure. macOS delivery wraps existing packaging with the standing Developer ID/notarization configuration;
+Linux and Windows cross-packages retain matching core-library inputs. Complete versioned ZIP/tar packages are
+collected in `releases/` with SHA256 metadata. This Dev workflow remains available; its DLL-bearing ZIP is superseded
+by the standalone EXE for the requested Windows release delivery. A missing requested package fails rather than
+substituting a different build.
+Execution evidence and platform limits remain in `TEST_REPORT.md`.
+
 ## Signed MyGo macOS field builds (2026-11-27)
 
 The same Go/MyGo source and native SIP boundary now ship as separate Intel and Apple Silicon Dev packages, retaining system TLS and the recovery/window fixes. The Intel core was built separately from current C++ sources and pinned x86_64 dependencies; the ordinary build-core wrapper remains ARM64-only.

@@ -5,8 +5,19 @@ helpers) come from a sibling Go/MyGo app and were stripped of everything product
 components, tokens and helpers remain. Read `internal/kit/doc.go` (component rules) and `docs/notes/mygo-digest.md` (MyGo facts and pitfalls) too.
 
 ## Commands
-All commands run from `apps/desktop-mygo` through `./scripts/env.sh` (Go 1.27.4, test temp folder
-`.local/test-tmp`, `DRINGG_CORE_LIB`). The Makefile does it for you.
+Unix commands run from `apps/desktop-mygo` through `./scripts/env.sh` (Go 1.27.4, test temp folder
+`.local/test-tmp`, `DRINGG_CORE_LIB`). The Makefile does it for you. Native Windows packaging uses the matching
+`scripts/env.ps1` environment through `scripts/build-windows.ps1`; it does not require WSL or Make.
+From the repository root, `pnpm build:desktop:mygo [--platform os/arch]` builds/packages this app, including the nested
+automation module, and collects the complete archive in `releases/`. Native Windows supports `windows/amd64`;
+cross-packaging keeps the matching core-library input requirements in [packaging.md](packaging.md).
+The macOS root task uses the standing authorized signing/notarization workflow; raw `make package-macos` stays ad hoc.
+
+`pnpm release:desktop:mygo` is the native Windows x64 standalone release command. It uses `mygo.release.json` in an
+isolated project, the `release,mygo_static,mygo_noinspector,mygo_nodownload` tags and statically linked `/MT` native
+archives. The resulting EXE resolves the core from its own image and extracts no runtime files. Its release identity
+is `org.dringg.phone.mygo`; the Dev configuration and existing applications keep their identities. Collection through
+`pnpm release:collect --kind desktop-mygo-release` requires the matching verification receipt and EXE hash.
 
 | Command | What it does |
 | --- | --- |
@@ -27,13 +38,17 @@ All commands run from `apps/desktop-mygo` through `./scripts/env.sh` (Go 1.27.4,
 - The identifier of this development app is `org.dringg.phone.mygo.dev` (`mygo.json` and `devAppID` in `paths.go`;
   a test keeps them equal). Never use `org.dringg.phone` or `org.dringg.phone.desktop`: they belong to the
   production apps and their data and Keychain items.
+- The standalone release defaults to `org.dringg.phone.mygo` (`mygo.release.json` and `platform.MyGoReleaseAppID`).
+  Its storage, credential and preference namespaces must remain distinct from Dev and legacy apps. Development
+  builds reject the MyGo release identity at the storage/credential/tray boundary; release-profile tests remain headless.
 
 ## Where this app writes (never the production folders)
 MyGo's DEFAULT user-data folder is `<UserConfigDir>/<App.Name()>` and `App.Name()` falls back to the name in
 `mygo.json`, `DringgPhone`: on macOS `~/Library/Application Support/DringgPhone`, the production folder of the native
 app. So `main.go` calls `configureStorage()` (`paths.go`) FIRST, before `App.Run` or any window, which sets
 `mygo.App.SetPath` for `PathUserData`, `PathCache` and `PathLogs` to folders named after the identity
-(`platform.AppIdentity.DataFolderName`: `DringgPhoneDesktop.org.dringg.phone.mygo.dev`) under the OS config, cache and
+(`platform.AppIdentity.DataFolderName`: `DringgPhoneDesktop.org.dringg.phone.mygo.dev` for Dev, or
+`DringgPhoneDesktop.org.dringg.phone.mygo` for the standalone release) under the OS config, cache and
 log bases (`storageFor`, pure and tested for macOS, Windows and Linux; it refuses the production ids and any result
 that is not in a `DringgPhoneDesktop.<suffix>` folder). Rules:
 - Never use a window `StateKey` or `App.SetLocale` unless `main.go` calls `configureStorage` first

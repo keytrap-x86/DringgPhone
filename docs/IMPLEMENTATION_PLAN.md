@@ -1,5 +1,23 @@
 # Tauri migration implementation plan
 
+## MyGo root build integration (2026-11-27)
+
+The requested Windows release delivery is one fully static EXE with no runtime extraction, built through
+`pnpm release:desktop:mygo`. Use the separate `org.dringg.phone.mygo` release profile, stripped optimized build,
+`release,mygo_static,mygo_noinspector,mygo_nodownload` tags, and isolated `/MT` dependency/core archives.
+Accept the artifact only after verifying all 38 core exports, Windows system-only imports, release identity/metadata,
+matching staging receipt/hash, and headless linked-core/callback/lifetime checks. The unsigned standalone EXE is
+`releases/DringgPhone-MyGo-<version>-windows-x64.exe`; GUI/provider/hardware release gates remain separate.
+No build success or platform verification is inferred from this plan; executed evidence belongs in `TEST_REPORT.md`.
+
+Add the explicit `pnpm build:desktop:mygo` task while preserving GPUI/Tauri commands. Native Windows x64 packaging
+builds the shared core, validates exports/runtime dependencies and collects a complete ZIP in `releases/`.
+That Dev ZIP remains supported but is superseded for the requested release delivery.
+Acceptance includes the actual root command, complete-package/hash inspection, release collection and clear failure
+for unsupported targets or missing requested packages. macOS uses standing authorized signing/notarization; Linux
+and Windows cross-builds retain supplied-core prerequisites. Record executed checks in `TEST_REPORT.md`; GUI/provider,
+hardware and other-platform validation remain separate gates.
+
 ## Signed MyGo macOS field builds (2026-11-27)
 
 Completed the authorized Intel build plus Developer ID signing, notarization and stapling of both macOS architecture packages. Startup/reopen/incoming fixes and direct recovery are included. Physical Intel execution, GUI behavior, microphone/TCC and real WeAccess recovery remain field gates.

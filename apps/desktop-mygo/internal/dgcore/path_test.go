@@ -99,13 +99,18 @@ func TestDefaultPathEnvOverride(t *testing.T) {
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if releaseBuild {
+	if releaseBuild || staticallyLinkedCore {
 		t.Setenv(EnvLibPath, "relative/lib")
 		p, err := DefaultPath()
 		if err != nil {
 			t.Fatalf("a release build must ignore %s, got error %v", EnvLibPath, err)
 		}
-		if filepath.Base(p) != libFileName {
+		if staticallyLinkedCore {
+			executable, err := os.Executable()
+			if err != nil || p != executable {
+				t.Errorf("a static build must resolve its own executable, got %q (executable %q, error %v)", p, executable, err)
+			}
+		} else if filepath.Base(p) != libFileName {
 			t.Errorf("a release build must resolve the packaged name, got %q", p)
 		}
 		t.Setenv(EnvLibPath, file)

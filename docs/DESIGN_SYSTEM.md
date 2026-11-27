@@ -1,5 +1,10 @@
 # DringgPhone design system
 
+MyGo release/build integration (2026-11-27): `mygo.release.json` supplies the `Dringg Phone` release display name and
+`org.dringg.phone.mygo` identity, while `mygo.json` retains Dev branding. `pnpm release:desktop:mygo` embeds the same
+visual resources in the fully static Windows EXE; the Dev ZIP workflow remains available. Controls, tokens, strings
+and interaction behavior are unchanged; build/package checks add no visual or accessibility evidence.
+
 ## Signed MyGo macOS field builds (2026-11-27)
 
 Intel and Apple Silicon field packages retain the existing UI, incoming card and draft-preserving foreground behavior. Both use the same Dev identity and visual resources. Signing/notarization changes package trust; it adds no rendered, accessibility, focus or hardware-audio validation.

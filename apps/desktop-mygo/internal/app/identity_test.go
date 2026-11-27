@@ -19,11 +19,13 @@ func TestResolveIdentity(t *testing.T) {
 		prod    bool
 	}{
 		{"development default is the MyGo id, never the Rust one", nil, false, platform.MyGoDevAppID, false},
-		{"release default is production", nil, true, platform.ProductionAppID, true},
+		{"release default is the isolated MyGo release", nil, true, platform.MyGoReleaseAppID, false},
 		{"an override wins in a development build", map[string]string{AppIDEnv: "org.example.x"}, false, "org.example.x", false},
 		{"an override wins in a release build", map[string]string{AppIDEnv: "org.example.x"}, true, "org.example.x", false},
 		{"an empty override is the unbundled id, never production", map[string]string{AppIDEnv: ""}, true, platform.UnbundledAppID, false},
 		{"the Rust dev id is only reachable by an explicit override", map[string]string{AppIDEnv: platform.DevAppID}, false, platform.DevAppID, false},
+		{"development refuses the MyGo release id", map[string]string{AppIDEnv: platform.MyGoReleaseAppID}, false, platform.UnbundledAppID, false},
+		{"release permits its explicit id", map[string]string{AppIDEnv: platform.MyGoReleaseAppID}, true, platform.MyGoReleaseAppID, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -35,6 +37,53 @@ func TestResolveIdentity(t *testing.T) {
 	}
 	if id := ResolveIdentity(envOf(nil), false); id.AppID() == platform.DevAppID || id.IsProduction() {
 		t.Error("the default development identity is the Rust dev id or production")
+	}
+}
+
+func TestDevelopmentOverrideCannotSelectMyGoReleaseStorage(t *testing.T) {
+	base := t.TempDir()
+	bases := BaseDirs{Home: base, Config: filepath.Join(base, "config"), Cache: filepath.Join(base, "cache")}
+	for _, raw := range []string{platform.MyGoReleaseAppID, "ORG.DRINGG.PHONE.MYGO", " Org.Dringg.Phone.MyGo "} {
+		env := envOf(map[string]string{AppIDEnv: raw})
+		identity := ResolveIdentity(env, false)
+		if identity != (platform.AppIdentity{}) {
+			t.Errorf("development accepted release override %q", raw)
+		}
+		if _, err := PinnedStorage("windows", bases, identity, env); err == nil {
+			t.Errorf("development accepted release storage for override %q", raw)
+		}
+	}
+}
+
+func TestMyGoReleaseStorageDoesNotReachOtherBuilds(t *testing.T) {
+	id := ResolveIdentity(envOf(nil), true)
+	for _, goos := range []string{"windows", "darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			base := t.TempDir()
+			bases := BaseDirs{Home: base, Config: filepath.Join(base, "config"), Cache: filepath.Join(base, "cache")}
+			paths, err := PinnedStorage(goos, bases, id, envOf(nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			development, err := PinnedStorage(goos, bases, platform.MyGoDevIdentity(), envOf(nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if paths == development {
+				t.Fatal("release shares development storage")
+			}
+			for _, path := range []string{paths.UserData, paths.Cache, paths.Logs} {
+				if !strings.Contains(path, "DringgPhoneDesktop."+platform.MyGoReleaseAppID) ||
+					strings.Contains(path, platform.MyGoDevAppID) {
+					t.Errorf("release storage is not isolated: %s", path)
+				}
+			}
+			for _, legacy := range []string{platform.ProductionAppID, NativeMacAppID, platform.DevAppID, platform.UnbundledAppID} {
+				if _, err := PinnedStorage(goos, bases, platform.NewAppIdentity(domain.Some(legacy)), envOf(nil)); err == nil {
+					t.Errorf("release storage guard accepted legacy identity %s", legacy)
+				}
+			}
+		})
 	}
 }
 

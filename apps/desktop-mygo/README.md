@@ -1,14 +1,17 @@
 # DringgPhone desktop (MyGo)
 
 The desktop DringgPhone SIP softphone written in Go with the [MyGo](https://github.com/egoist/mygo) native UI
-framework (GPU rendering, no webview, no JavaScript). It talks to the SIP core, a C++ shared library
-(`libdringg.dylib` / `libdringg.so` / `dringg.dll`), through `internal/dgcore` (purego, no cgo). The native macOS app
+framework (GPU rendering, no webview, no JavaScript). `internal/dgcore` binds the SIP C ABI through purego.
+Development/platform packages load a C++ shared library (`libdringg.dylib` / `libdringg.so` / `dringg.dll`);
+the Windows single-file release links the core and C/C++ runtimes into its EXE. The native macOS app
 (`apps/macos`) remains the functional reference; this app does not replace any existing application.
 
 Status (2026-11-27): core wiring, five main destinations, platform integrations, incoming panel and inline call audio are implemented. `make check` passes on macOS arm64; Windows/Linux amd64/arm64 are compiled only. Intel packaging and seven signed-core lifecycle tests under Rosetta are recorded below; no physical Intel or GUI execution is claimed. The generated [parity table](docs/parity.md) and [gaps/decisions](docs/parity-gaps.md) are the source of truth: shared Dial/Contacts protection, transfer focus/Dialog semantics and the native widget autopilot are implemented and tested. Pending parity decisions and platform execution remain documented. Real-window and provider/media validation are separate gates.
 
 - Development identifier: `org.dringg.phone.mygo.dev`. It is never `org.dringg.phone` or
   `org.dringg.phone.desktop`: those are the production apps, and this app must not touch their data or Keychain items.
+- MyGo release identifier: `org.dringg.phone.mygo`, with separate data, preferences and credential services from
+  both the Dev build and existing native/GPUI apps. `mygo.release.json` supplies release names without the Dev suffix.
 - Visual language: the one of the Dringg design system (`design/theme.css` copied unchanged); name, handset icon and
   strings are DringgPhone's own.
 
@@ -48,14 +51,66 @@ and [artifact receipt](../../build/field-tests/2026-11-26-direct-recovery/FIELD-
 | --- | --- |
 | `main.go`, `view.go`, `incoming_window.go` | composition root, main shell and inactive incoming panel/native creation boundary |
 | `mygo.json` | MyGo app configuration (name, slug, identifier, icon, out dir `build/out`); no signing, no updates |
+| `mygo.release.json` | Release identity/branding profile, copied into an isolated build project; the Dev config is preserved |
 | `design/` | token inputs, handset mark, Geist and Geist Mono fonts with their licences |
 | `internal/tokens`, `theme`, `kit`, `kit/kittest` | tokens (generated + spec), theme, components, test helpers |
 | `internal/i18n`, `prefs`, `async`, `shell` | mechanisms (no strings, no storage location) |
 | `internal/core/**`, `internal/dgcore`, `internal/coretest` | core bridge and GUI-independent logic |
 | `internal/app`, `internal/ui/**` | lifecycle, independent slow/call lanes, snapshots; Dial, Calls, History, Contacts, Settings and popup |
 | `internal/engine`, `internal/realtime`, `internal/platform/**` | core adapter, realtime client and OS integration seams |
-| `scripts/` | `env.sh`, `build-core.sh`, `check-no-web.sh`, `build-{macos,windows,linux}.sh` |
+| `scripts/` | `env.sh` / `env.ps1`, core/build/package helpers, `build-windows.ps1`, `release-windows.ps1`, `release-macos.sh`, `check-no-web.sh` |
 | `docs/` | `conventions.md` (read it), parity, UI spec, MyGo digest |
+
+## Windows single-file release
+
+```sh
+pnpm release:desktop:mygo
+pnpm release:collect --kind desktop-mygo-release
+```
+
+The native Windows x64 release is `releases/DringgPhone-MyGo-<version>-windows-x64.exe`. The SIP core, OpenSSL, Opus,
+PJSIP, SQLite and C/C++ runtimes are linked statically, with the icon, ringtone and fonts already embedded. No DLLs
+or resources are unpacked at runtime. The `mygo_static` binding resolves the 38 C ABI functions from the running
+EXE itself; `release` disables `DRINGG_CORE_LIB`, and the build forces `mygo_noinspector` and `mygo_nodownload`.
+
+The release script rebuilds native dependencies under `third_party/install/windows-x64-static` with `/MT`, leaving
+the development `/MD` prefix intact. It uses Go 1.27.4, Visual Studio 2022/Build Tools with x64 C++, Windows SDK,
+CMake/Ninja, 7-Zip and the checksum-pinned LLVM 21.1.8 compiler cached in `.deps/`. Go's cgo-enabled external linker
+joins the native archives to the Go executable; API calls still use the existing purego table.
+The resulting GUI PE must export all bound core functions and import only Windows system libraries before collection.
+The companion verification JSON binds that result to the EXE's SHA256; the standalone file is the delivered artifact.
+`DRINGG_DIST_SUBDIR=<name>` isolates its build outputs and collection source.
+
+The executable is unsigned. Build, headless native checks and GUI/provider/hardware validation retain separate
+scopes in [`TEST_REPORT.md`](../../docs/TEST_REPORT.md); the build command never launches the app.
+
+## Development build from the repository root
+
+```sh
+pnpm build:desktop:mygo                         # host platform; native Windows currently supports x64
+pnpm build:desktop:mygo --platform windows/amd64 # matching DLL input required when cross-building from macOS/Linux
+pnpm release:collect --kind desktop-mygo --platform windows/amd64
+```
+
+This Dev package remains available separately from the single-file release and `pnpm build:desktop`, which builds GPUI.
+The command builds the nested native automation
+module too and never launches the app. Native Windows packaging uses `scripts/build-windows.ps1` and `env.ps1`,
+without WSL or Make: Go 1.27.4, Visual Studio 2022/Build Tools with x64 C++, Windows SDK, CMake and Ninja are required.
+It reuses the pinned dependency build, compiles `dringg.dll` in an isolated MyGo CMake directory, validates exports
+and the transitive DLL dependencies, and copies the required Visual C++ runtime files beside the app.
+`DRINGG_CORE_DLL_AMD64` / `DRINGG_CORE_DLL` and the corresponding `DRINGG_CORE_DEPS_DIR` can supply a custom core.
+
+Complete packages are written under `build/desktop-mygo/dist/` (`DRINGG_DIST_SUBDIR=<name>` selects a sibling
+verification folder) and collected in root `releases/`, including `DringgPhone-MyGo-<version>-windows-x64.zip`.
+The ZIP includes the executable, core DLL, runtime files and resources; the executable alone is not collected.
+`--platform` accepts `windows`, `darwin` or `linux` with `amd64` or `arm64`. Native Windows currently accepts only
+`windows/amd64`; other Windows/Linux targets use the existing cross-packaging scripts and matching supplied core
+libraries. macOS requires a Mac and a matching core, then `release-macos.sh` signs with the standing Developer ID
+identity, notarizes with `dringg-notary`, staples and verifies the extracted ZIP before collection.
+Go builds use the offline module cache by default. For first-time toolchain/module downloads, opt in with
+`DRINGG_GO_ONLINE=1` (PowerShell: `$env:DRINGG_GO_ONLINE = '1'`) before building; clear it afterward to return to offline builds.
+Executed build results are recorded in
+[`TEST_REPORT.md`](../../docs/TEST_REPORT.md); package creation does not establish GUI, SIP-provider or hardware parity.
 
 ## Build the core
 
@@ -67,7 +122,8 @@ make core        # scripts/build-core.sh: libdringg.dylib into ../../build/deskt
 `scripts/build-deps-apple.sh` and `scripts/build-pjsip-apple.sh`. The Intel core was separately built with explicit
 x86_64 CMake/dependency inputs: [core build receipt](../../build/desktop-mygo/core-macos-x86_64-direct-recovery-20261126T2322Z/BUILD-RECEIPT.json).
 Pass its absolute path through `DRINGG_CORE_LIB_AMD64` to `make package-macos ARCH=amd64`; see
-[packaging](docs/packaging.md). Linux and Windows core libraries are not built by this wrapper yet (ADR 0016).
+[packaging](docs/packaging.md). Linux and Windows core libraries are not built by this shell wrapper (ADR 0016);
+the root pnpm task now has a separate native Windows x64 DLL build.
 `internal/dgcore` uses its development override or the platform's packaged-library lookup.
 
 ## Check
@@ -79,16 +135,17 @@ make generate     # regenerate internal/tokens/tokens_gen.go from design/
 make check-no-web
 ```
 
-All commands go through `./scripts/env.sh` (Go 1.27.4, offline module cache; `make tidy` is the one online target).
+Unix commands go through `./scripts/env.sh`; native Windows packaging mirrors its Go 1.27.4, app-local temp and offline
+module-cache settings through `scripts/env.ps1`. `make tidy` is the explicitly online module target.
 Tests are headless. In a filesystem sandbox, use a writable `GOCACHE` such as `$PWD/.local/go-build`; native core tests may require execution outside the sandbox because PJSIP still initializes the audio subsystem with null audio. Visual review: run the snapshot test (see `docs/conventions.md`, "Tests") and open the PNGs in
 `.local/snapshots/`.
 
 ## Local builds (not distribution)
 
 ```sh
-scripts/build-macos.sh      # build/out/darwin-arm64/DringgPhone.app with libdringg.dylib in Contents/MacOS, ad hoc signed
-scripts/build-windows.sh    # build/out/windows-amd64/ executable; dringg.dll must be provided (DRINGG_CORE_DLL)
-scripts/build-linux.sh      # mygo build for linux/<arch>; libdringg.so is not buildable yet
+scripts/build-macos.sh      # raw ad hoc app in dist/macos-arm64, core in Contents/Frameworks
+scripts/build-windows.sh    # Bash cross-package; matching dringg.dll must be supplied
+scripts/build-linux.sh      # Bash cross-package; matching libdringg.so must be supplied
 ```
 
 These scripts make unsigned (ad hoc) local artifacts only: no distribution signing, no notarization, no DMG or

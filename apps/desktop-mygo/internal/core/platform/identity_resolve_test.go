@@ -110,3 +110,27 @@ func TestMyGoDevIdentityIsDisjoint(t *testing.T) {
 		t.Error("production")
 	}
 }
+
+func TestMyGoReleaseIdentityIsDisjoint(t *testing.T) {
+	release := MyGoReleaseIdentity()
+	if release.AppID() != MyGoReleaseAppID {
+		t.Fatal(release.AppID())
+	}
+	for name, other := range map[string]AppIdentity{
+		"MyGo development": MyGoDevIdentity(),
+		"Rust production":  ProductionIdentity(),
+		"Rust development": DevAppIdentity(),
+		"native macOS":     NewAppIdentity(domain.Some("org.dringg.phone")),
+		"unbundled":        {},
+	} {
+		if winNorm(release.DataFolderName()) == winNorm(other.DataFolderName()) {
+			t.Errorf("%s: release shares storage", name)
+		}
+		if strings.EqualFold(release.CredentialService(), other.CredentialService()) {
+			t.Errorf("%s: release shares credential service", name)
+		}
+		if strings.EqualFold(release.PrefKey("appearance"), other.PrefKey("appearance")) {
+			t.Errorf("%s: release shares preference key", name)
+		}
+	}
+}

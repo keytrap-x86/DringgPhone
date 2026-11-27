@@ -21,9 +21,9 @@ const OwnerKey = "X-Dringg-AppId"
 // `org.dringg.phone.desktop.desktop` for the production Rust app.
 func DesktopFileName(id platform.AppIdentity) string { return id.AppID() + ".desktop" }
 
-// DisplayName is "Dringg Phone", or "Dringg Phone (<id>)" for any non-production id.
+// DisplayName is "Dringg Phone" for either release app, or "Dringg Phone (<id>)" for development/custom ids.
 func DisplayName(id platform.AppIdentity) string {
-	if id.IsProduction() {
+	if id.IsProduction() || strings.EqualFold(id.AppID(), platform.MyGoReleaseAppID) {
 		return "Dringg Phone"
 	}
 	return "Dringg Phone (" + id.AppID() + ")"

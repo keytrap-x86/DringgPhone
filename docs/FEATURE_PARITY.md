@@ -1,5 +1,12 @@
 # Feature parity matrix
 
+MyGo release/build integration (2026-11-27): `pnpm release:desktop:mygo` selects the isolated `org.dringg.phone.mygo`
+release profile and builds one static Windows x64 EXE with core/runtimes/resources linked or embedded, with no
+runtime extraction. Export/import/hash checks gate collection as `releases/DringgPhone-MyGo-<version>-windows-x64.exe`.
+The shared-core Dev ZIP remains available through `pnpm build:desktop:mygo`; GPUI remains separate.
+No parity row, Windows runtime or hardware behavior is promoted by this build orchestration change; executed results
+are recorded in `TEST_REPORT.md`.
+
 ## Signed MyGo macOS field builds (2026-11-27)
 
 Intel and Apple Silicon Go/MyGo field packages now include the same direct-registration recovery, explicit startup/reopen and once-per-new-incoming-call behavior. Signing/notarization adds package-trust evidence; no feature or parity row is promoted.

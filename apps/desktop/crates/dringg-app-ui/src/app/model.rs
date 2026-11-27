@@ -8,7 +8,8 @@
 
 use super::intents;
 use dringg_app_core::domain::{PresentableError, Timestamp};
-use dringg_app_core::intents::{AudioDeviceModel, Meta, Store};
+use dringg_app_core::intents::{AudioDeviceModel, Consultation, Meta, Store, SupervisedTransferModel};
+use dringg_app_core::presentation::call_window::CallWindowPolicy;
 use dringg_app_core::presentation::audio::{AudioChoice, AudioPreference};
 use dringg_app_core::presentation::history_row::TimeContext;
 use dringg_app_core::state::{AppState, EngineStatus};
@@ -44,9 +45,19 @@ impl AudioSnapshot {
 
 /// A UI-thread trace sink.
 pub type UiTrace = std::rc::Rc<dyn Fn(&str)>;
+type SupervisionJob = Box<dyn FnOnce(&mut SupervisedTransferModel, &Store) -> Result<(), PresentableError> + Send>;
 
 pub struct AppModel {
+    pub realtime: dringg_app_realtime::View,
+    pub realtime_client: Option<dringg_app_realtime::Client>,
     pub store: Arc<Store>,
+    pub supervision: Arc<Mutex<SupervisedTransferModel>>,
+    pub consultation: Option<Consultation>,
+    pub consultation_error: Option<PresentableError>,
+    supervision_pending: usize,
+    pub supervision_busy: bool,
+    supervision_dirty: bool,
+    call_window: CallWindowPolicy,
     pub state: AppState,
     pub meta: Meta,
     /// Bumped every second while a call shows a running duration (views re-render the duration text).
@@ -78,6 +89,15 @@ impl AppModel {
         .detach();
         let audio_model = Arc::new(Mutex::new(AudioDeviceModel::new(&store)));
         let mut m = AppModel {
+            realtime: dringg_app_realtime::View::default(),
+            realtime_client: None,
+            supervision: Arc::new(Mutex::new(SupervisedTransferModel::default())),
+            consultation: None,
+            consultation_error: None,
+            supervision_pending: 0,
+            supervision_busy: false,
+            supervision_dirty: false,
+            call_window: CallWindowPolicy::default(),
             state: store.state(),
             meta: store.meta(),
             store,
@@ -96,6 +116,16 @@ impl AppModel {
     pub fn now(&self) -> Timestamp {
         self.store.clock().now()
     }
+    pub fn attach_realtime(&mut self, client: dringg_app_realtime::Client, cx: &mut Context<Self>) {
+        self.realtime_client = Some(client.clone());
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(100)).await;
+            let view = client.view();
+            if this.update(cx, |m, cx| {
+                if m.realtime != view { m.realtime = view; cx.notify(); }
+            }).is_err() { client.stop(); break; }
+        }).detach();
+    }
 
     /// "Now" and the local zone offset, for history times ("Today at 14:32").
     pub fn time_context(&self) -> TimeContext {
@@ -108,6 +138,11 @@ impl AppModel {
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.state = self.store.state();
         self.meta = self.store.meta();
+        let change = self.call_window.observe(&self.state);
+        if change.show { cx.defer(super::show_call_window); }
+        else if change.close { cx.defer(super::close_call_window); }
+        if self.supervision_pending > 0 { self.supervision_dirty = true; }
+        else { self.reconcile_supervision(cx); }
         if self.state.engine == EngineStatus::Running && !self.audio_started {
             self.audio_started = true;
             self.last_audio_revision = self.state.audio_devices_revision;
@@ -120,6 +155,37 @@ impl AppModel {
             self.start_ticker(cx);
         }
         cx.notify();
+    }
+
+    pub fn supervision_job(&mut self, cx: &mut Context<Self>, work: impl FnOnce(&mut SupervisedTransferModel, &Store) -> Result<(), PresentableError> + Send + 'static) {
+        if self.supervision_busy { return; }
+        self.supervision_busy = true;
+        self.consultation_error = None;
+        self.supervision_job_boxed(cx, Box::new(work), true);
+        cx.notify();
+    }
+
+    fn reconcile_supervision(&mut self, cx: &mut Context<Self>) {
+        self.supervision_job_boxed(cx, Box::new(|model, store| model.reconcile(store)), false);
+    }
+
+    fn supervision_job_boxed(&mut self, cx: &mut Context<Self>, work: SupervisionJob, user: bool) {
+        let model = self.supervision.clone();
+        self.supervision_pending += 1;
+        intents::run(cx, move |store| {
+            let mut model = model.lock().unwrap_or_else(|p| p.into_inner());
+            let result = work(&mut model, store);
+            (model.snapshot(&store.state()), result.err())
+        }, move |this: &mut AppModel, (session, error), cx| {
+            this.consultation = session;
+            if user || error.is_some() { this.consultation_error = error; }
+            this.supervision_pending -= 1;
+            if user { this.supervision_busy = false; }
+            if this.supervision_pending == 0 && std::mem::take(&mut this.supervision_dirty) {
+                this.reconcile_supervision(cx);
+            }
+            cx.notify();
+        });
     }
 
     /// Runs `f` on the audio model on the intent queue, then publishes a snapshot.

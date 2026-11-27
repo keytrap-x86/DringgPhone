@@ -96,6 +96,46 @@ class RegistryTest(unittest.TestCase):
         self.assertTrue(self.registry.account_status(principal, account["id"])["desired_enabled"])
         self.assertEqual(account["gateway"], self.registry.get_account(principal, account["id"])["gateway"])
 
+    def test_schema_five_upgrade_preserves_credentials_routing_and_metadata_and_is_idempotent(self):
+        principal, credentials, _ = self.enroll()
+        account = self.registry.create_account(principal, self.configuration())
+        self.registry.register_token(principal, "MigrationCaseSensitiveToken")
+        self.registry.activate_account(account["id"], 1, verified_endpoint=account["gateway"]["username"])
+        generation = self.registry.configuration_generation()
+        self.registry.mark_configuration_applied(generation)
+        self.assertTrue(self.registry.set_account_status(account["id"], "registered", expected_revision=1, observed=True))
+        before = self.registry.get_account(principal, account["id"])
+        # Reconstruct the last deployed schema5 layout from this fully populated synthetic encrypted database.
+        self.registry.close()
+        connection = sqlite3.connect(self.path)
+        for table in ("realtime_enabled", "realtime_intent", "realtime_ready", "realtime_devices", "pairing_redemptions", "presence_aliases", "presence_members", "presence_accounts"):
+            connection.execute("DROP TABLE " + table)
+        connection.execute("DELETE FROM metadata WHERE key='realtime_revision'")
+        connection.execute("PRAGMA user_version=5")
+        connection.commit()
+        connection.close()
+        # A mistaken key must fail without promoting the schema marker, allowing a correct-key retry.
+        with self.assertRaises(ValueError):
+            Registry(self.path, os.urandom(32), sip_host="gateway.example.com", validator=self.validator)
+        connection = sqlite3.connect(self.path)
+        self.assertEqual(5, connection.execute("PRAGMA user_version").fetchone()[0])
+        connection.close()
+        self.registry = Registry(self.path, self.key, sip_host="gateway.example.com", validator=self.validator, clock=lambda: self.now)
+        self.assertEqual(9, self.registry._db.execute("PRAGMA user_version").fetchone()[0])
+        self.assertEqual(principal, self.registry.authenticate(credentials["bearer"]))
+        self.assertEqual(before, self.registry.get_account(principal, account["id"]))
+        self.assertEqual(generation, self.registry.configuration_generation())
+        self.assertTrue(self.registry.configuration_applied(generation))
+        self.assertEqual("MigrationCaseSensitiveToken", self.registry.push_targets(account["id"])[0]["token"])
+        self.assertEqual(account["gateway"]["username"], self.registry.master_endpoint(account["id"]), "Legacy mobile push fallback survives migration")
+        other = Registry(self.path, self.key, sip_host="gateway.example.com", validator=self.validator, clock=lambda: self.now)
+        try:
+            self.assertEqual(before, other.get_account(principal, account["id"]))
+            self.assertEqual(generation, other.configuration_generation())
+            self.assertEqual([], other._db.execute("PRAGMA foreign_key_check").fetchall())
+        finally:
+            other.close()
+
     def test_native_configuration_ack_is_shared_monotonic_and_explicitly_invalidated_at_boot(self):
         principal, _, _ = self.enroll()
         account = self.registry.create_account(principal, self.configuration())
@@ -286,8 +326,8 @@ class RegistryTest(unittest.TestCase):
     def test_account_limits_and_token_ownership_prevent_resource_or_device_takeover(self):
         owner, _, _ = self.enroll()
         outsider, _, _ = self.enroll()
-        for _ in range(3):
-            self.registry.create_account(owner, self.configuration())
+        for index in range(3):
+            self.registry.create_account(owner, self.configuration(username="limit" + str(index)))
         with self.assertRaises(GatewayError) as limit:
             self.registry.create_account(owner, self.configuration())
         self.assertEqual("account_limit", limit.exception.code)
@@ -343,7 +383,7 @@ class RegistryTest(unittest.TestCase):
         owner, _, _ = self.enroll()
         other, _, _ = self.enroll()
         account = self.registry.create_account(owner, self.configuration())
-        outside = self.registry.create_account(other, self.configuration())
+        outside = self.registry.create_account(other, self.configuration(password="different-account-credential"))
         generation = self.registry.render_snapshot()["generation"]
         self.assertFalse(self.registry.activate_account(account["id"], 1, verified_endpoint=outside["gateway"]["username"]))
         self.assertFalse(self.registry.activate_account(account["id"], 2, verified_endpoint=account["gateway"]["username"]))

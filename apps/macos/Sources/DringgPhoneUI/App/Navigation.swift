@@ -25,6 +25,7 @@ public final class AppNavigation {
 
     /// Opens Settings > Accounts with the editor for this saved account (profile id) showing. Wired by `AppServices`.
     @ObservationIgnored public var accountEditor: @MainActor (UUID) -> Void = { _ in }
+    @ObservationIgnored public var callsOpener: @MainActor () -> Void = {}
 
     public init(settingsOpener: @escaping @MainActor (SettingsPane?) -> Void = { _ in }) { self.settingsOpener = settingsOpener }
     public func focusDialField() { tab = .dial; dialFocusRequest += 1 }
@@ -32,4 +33,5 @@ public final class AppNavigation {
     /// The "Add account…" intent: Settings on the Accounts pane.
     public func editAccount(_ profileID: UUID) { accountEditor(profileID) }
     public func requestAddAccount() { settingsOpener(.accounts) }
+    public func showCalls() { tab = .calls; callsOpener() }
 }

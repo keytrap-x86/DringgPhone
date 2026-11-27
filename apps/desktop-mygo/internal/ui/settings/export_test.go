@@ -1,0 +1,62 @@
+package settings
+
+import (
+	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/ui/shell"
+)
+
+// BackLabel is the name of the Back button of the compact layout.
+func BackLabel(loc i18n.Localizer) string { return tr(loc, kBack) }
+
+// DiscardTitle is the question of the unsaved-changes guard.
+func DiscardTitle(loc i18n.Localizer) string { return tr(loc, kDiscardTitle) }
+
+// DiscardKeep and DiscardConfirm are the two buttons of the guard.
+func DiscardKeep(loc i18n.Localizer) string    { return tr(loc, kDiscardKeep) }
+func DiscardConfirm(loc i18n.Localizer) string { return tr(loc, kDiscardConfirm) }
+
+// RequiredName is the accessible name of a required field.
+func RequiredName(loc i18n.Localizer, label string) string { return requiredName(loc, label) }
+
+// AdvancedLabel is the summary of the optional fields.
+func AdvancedLabel(loc i18n.Localizer) string { return tr(loc, kAdvanced) }
+
+// EnableName is the accessible name of the enable switch of an account.
+func EnableName(loc i18n.Localizer, title string) string {
+	return tr(loc, kEnableNamed, i18n.A("title", title))
+}
+
+// RetypeMessage is the problem shown on the password field; RetypeReason the one shown under Save; KeepSaved and NoPassword the
+// two actions that end the state without typing.
+func RetypeMessage(loc i18n.Localizer) string { return tr(loc, kRetype) }
+func RetypeReason(loc i18n.Localizer) string  { return tr(loc, kRetypeReason) }
+func KeepSaved(loc i18n.Localizer) string     { return tr(loc, kKeepSaved) }
+func NoPassword(loc i18n.Localizer) string    { return tr(loc, kNoPassword) }
+
+// Removed is the notice of a form whose account was removed.
+func Removed(loc i18n.Localizer, name string) string { return tr(loc, kRemoved, i18n.A("name", name)) }
+
+// SavingSlow is the hint of a save that takes long.
+func SavingSlow(loc i18n.Localizer) string { return tr(loc, kSavingSlow) }
+
+// States are the state structs of a destination, for the tests that print them: the destination itself, the form it holds and the
+// state of each pane, as values and as pointers.
+func States(d shell.Destination) []any {
+	x := d.(*Dest)
+	out := []any{x, *x, &x.acc, x.acc, &x.gen, x.gen, &x.aud, x.aud}
+	if x.acc.form != nil {
+		out = append(out, x.acc.form, *x.acc.form)
+	}
+	return out
+}
+
+// SaveHint is the line under a disabled Save for these reasons (the first, then "(+N)").
+func SaveHint(loc i18n.Localizer, reasons ...string) string {
+	return tr(loc, kSaveHint, i18n.A("reason", reasonLine(loc, reasons)))
+}
+
+// ReasonLine is what follows the colon of that line.
+func ReasonLine(loc i18n.Localizer, reasons ...string) string { return reasonLine(loc, reasons) }
+
+// AppearanceFailed is the title of the failure of the live appearance switch.
+func AppearanceFailed(loc i18n.Localizer) string { return tr(loc, kAppearanceFailed) }

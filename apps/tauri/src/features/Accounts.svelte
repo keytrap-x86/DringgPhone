@@ -2,6 +2,7 @@
   import { Plus, Pencil, Trash2, ShieldCheck, Server, RefreshCw } from '@lucide/svelte';
   import { Button } from '@ui-sdk/svelte/button';
   import Modal from '../lib/ui/Modal.svelte';
+  import HostedDevices from './HostedDevices.svelte';
   import TextField from '../lib/ui/TextField.svelte';
   import SelectField from '../lib/ui/SelectField.svelte';
   import SwitchField from '../lib/ui/SwitchField.svelte';
@@ -55,6 +56,7 @@
   });
 </script>
 
+<HostedDevices />
 <div class="section-heading">
   <div>
     <h2>{t('SIP accounts')}</h2>
@@ -76,6 +78,7 @@
           <div class="muted truncate">
             {account.username}@{account.domain} · {account.transport.toUpperCase()}
           </div>
+
           {#if account.error}<p class="error-text">{account.error}</p>{/if}
         </div>
         <span class="badge"

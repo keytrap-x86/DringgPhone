@@ -19,7 +19,7 @@ class AsteriskControl:
         if command not in {"module reload res_pjsip.so", "module reload res_pjsip_outbound_registration.so",
                            "dialplan reload", "pjsip show registrations", "pjsip show endpoints",
                            "database show registrar/contact", "core show uptime"} and not re.fullmatch(
-                               r"pjsip send unregister dgr_[0-9a-f]{32}_r[1-9][0-9]{0,18}", command):
+                               r"pjsip send (?:unregister|register) dgr_[0-9a-f]{32}_r[1-9][0-9]{0,18}", command):
             raise ValueError("Unsupported Asterisk control operation")
         result = self.run(["asterisk", "-C", self.configuration, "-rx", command],
                           capture_output=True, text=True, timeout=5, check=False)
@@ -40,6 +40,12 @@ class AsteriskControl:
                 type(revision) is not int or not 1 <= revision <= 9223372036854775807):
             raise ValueError("Invalid generated registration identifier")
         self.command("pjsip send unregister dgr_" + account_id[4:] + "_r" + str(revision))
+
+    def refresh_registration(self, account_id, revision):
+        if (not isinstance(account_id, str) or not re.fullmatch(r"acc_[0-9a-f]{32}", account_id) or
+                type(revision) is not int or not 1 <= revision <= 9223372036854775807):
+            raise ValueError("Invalid generated registration identifier")
+        self.command("pjsip send register dgr_" + account_id[4:] + "_r" + str(revision))
 
     def verify_endpoints(self, snapshot):
         # One fixed query for the whole bounded beta registry. Never query an auth object or print native output.
@@ -140,6 +146,19 @@ class ConfigurationWorker:
                     activated |= self.registry.activate_account(account["id"], expected_revision=account["revision"], verified_endpoint=endpoint)
             if activated:
                 return
+        # A direct desktop can have replaced a single-contact PBX binding before switching to its generated route.
+        # Restore the gateway Contact only AFTER independent native TLS registration evidence for the desktop.
+        # One fixed five-second command per step bounds handoff work; failed commands retain their durable receipt.
+        refreshes = self.registry.pending_upstream_refreshes()
+        if refreshes:
+            contacts = self.control.tls_contacts()
+            for receipt in refreshes:
+                if ((receipt["account"], receipt["revision"]) in statuses and receipt["endpoint"] in contacts
+                        and self.registry.upstream_refresh_allowed(receipt)):
+                    self.control.refresh_registration(receipt["account"], receipt["revision"])
+                    self.registry.acknowledge_upstream_refresh(receipt)
+                    statuses[(receipt["account"], receipt["revision"])] = "pending"
+                    break
         for account in snapshot["accounts"]:
             revision = account["revision"]
             if not account.get("desired_enabled", True):

@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -76,6 +78,7 @@ import org.dringg.phone.ui.components.StatePill
 import org.dringg.phone.ui.theme.DringgIcons
 import org.dringg.phone.ui.theme.TabularDisplay
 import org.dringg.phone.ui.theme.color
+import org.dringg.phone.push.HostedGatewayUiState
 
 /** Callbacks of the Keypad screen (the ViewModel's intents, wrapped with the microphone gate where needed). */
 class KeypadActions(
@@ -91,10 +94,13 @@ class KeypadActions(
     val addAccount: () -> Unit,
     val editAccount: (org.dringg.app.core.domain.Uuid) -> Unit,
     val retryRegistration: (org.dringg.app.core.domain.Uuid) -> Unit,
+    val receiveCallsHere: (org.dringg.app.core.domain.Uuid) -> Unit = {},
+    val automaticRinging: (org.dringg.app.core.domain.Uuid) -> Unit = {},
 )
 
 @Composable
-fun KeypadScreen(state: AppState, dial: DialUi, padSendsTones: Boolean, actions: KeypadActions, modifier: Modifier = Modifier) {
+fun KeypadScreen(state: AppState, dial: DialUi, padSendsTones: Boolean, actions: KeypadActions, modifier: Modifier = Modifier,
+    hostedState: HostedGatewayUiState? = null) {
     val statuses = AppStatus.accountStatuses(state)
     val disabledReason = Dial.callDisabledReason(
         state.engine, state.profiles.isNotEmpty(), state.dialableProfiles.isNotEmpty(), dial.text, dial.placing, state.liveCalls.size,
@@ -102,7 +108,7 @@ fun KeypadScreen(state: AppState, dial: DialUi, padSendsTones: Boolean, actions:
     BoxWithConstraints(modifier.fillMaxSize()) {
         val landscape = maxWidth > maxHeight && maxWidth >= 560.dp
         val top: @Composable () -> Unit = {
-            AccountHeader(statuses, actions)
+            AccountHeader(statuses, actions, hostedState, state)
             if (state.profiles.isEmpty()) {
                 Surface(shape = RoundedCornerShape(20.dp), color = Colors.SURFACE.color(), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Column(Modifier.padding(16.dp)) {
@@ -114,7 +120,7 @@ fun KeypadScreen(state: AppState, dial: DialUi, padSendsTones: Boolean, actions:
                         Spacer(Modifier.size(12.dp))
                         PillButton(
                             stringResource(R.string.action_add_account), actions.addAccount, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),
-                            icon = DringgIcons.Add, minHeight = 48,
+                            icon = DringgIcons.Add, minHeight = 48, modifier = Modifier.testTag("keypadAddAccount"),
                         )
                     }
                 }
@@ -122,12 +128,17 @@ fun KeypadScreen(state: AppState, dial: DialUi, padSendsTones: Boolean, actions:
             if (padSendsTones || state.liveCalls.isNotEmpty()) ToneModeBar(padSendsTones, dial, actions)
             dial.error?.let { ErrorBanner(it, actions.dismissError, Modifier.padding(top = 8.dp)) }
         }
-        // One-handed use (owner feedback 2026-11-15): the number, the keys and the call button sit at the BOTTOM of the
-        // screen and the keys are as large as the screen allows (72-92 dp, limited by width and by height).
-        val gap = 20.dp
-        val byWidth = (maxWidth - MobileSize.GUTTER.dp * 2 - gap * 2) / 3
-        val byHeight = (maxHeight - 250.dp) / 4.6f
-        val keySize = minOf(byWidth, byHeight).coerceIn(60.dp, 92.dp)
+        val contentWidth = maxWidth - MobileSize.GUTTER.dp * 2
+        val padWidth = if (landscape) (contentWidth - 24.dp) / 2 else contentWidth
+        val gap = if (padWidth < 360.dp) 12.dp else 20.dp
+        val byWidth = (padWidth - gap * 2) / 3
+        val byHeight = (maxHeight - if (state.profiles.isEmpty()) 330.dp else 250.dp) / 4.6f
+        val density = LocalDensity.current
+        val textMeasurer = rememberTextMeasurer()
+        val lettersWidth = with(density) {
+            textMeasurer.measure("WXYZ", MaterialTheme.typography.bodySmall).size.width.toDp()
+        }
+        val keySize = minOf(byWidth, maxOf(byHeight.coerceIn(60.dp, 92.dp), lettersWidth + 8.dp))
         val pad: @Composable () -> Unit = {
             NumberField(dial, actions)
             AccountSelector(state, dial, actions)
@@ -141,11 +152,12 @@ fun KeypadScreen(state: AppState, dial: DialUi, padSendsTones: Boolean, actions:
             }
         } else {
             Column(
-                Modifier.fillMaxSize().padding(horizontal = MobileSize.GUTTER.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight).padding(horizontal = MobileSize.GUTTER.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom,
             ) {
-                // Status and notices take what is left above and scroll by themselves when they do not fit.
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) { top() }
+                top()
                 pad()
                 Spacer(Modifier.size(12.dp))
             }
@@ -155,7 +167,7 @@ fun KeypadScreen(state: AppState, dial: DialUi, padSendsTones: Boolean, actions:
 
 /** One row per saved account: initials badge, name, tinted state pill, and the notice with its actions (refresh header). */
 @Composable
-private fun AccountHeader(statuses: List<AccountStatus>, actions: KeypadActions) {
+private fun AccountHeader(statuses: List<AccountStatus>, actions: KeypadActions, hosted: HostedGatewayUiState?, app: AppState) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (s in statuses) {
             Surface(shape = RoundedCornerShape(20.dp), color = Colors.SURFACE.color(), modifier = Modifier.fillMaxWidth()) {
@@ -172,6 +184,16 @@ private fun AccountHeader(statuses: List<AccountStatus>, actions: KeypadActions)
                         )
                         Spacer(Modifier.width(8.dp))
                         StatePill(s.pill)
+                    }
+                    if (hosted != null) {
+                        val profile = app.profiles.find { it.id == s.profile }
+                        val ready = app.engine == org.dringg.app.core.state.EngineStatus.Running &&
+                            profile?.settings?.enabled == true &&
+                            app.registrationOf(profile)?.registration == org.dringg.app.core.domain.RegistrationState.Registered &&
+                            hosted.desiredEnabled[s.profile] != false && s.profile !in hosted.pendingAvailability &&
+                            s.profile !in hosted.awaitingReconfiguration
+                        CallRingingNotice(s.profile, hosted, ready,
+                            receiveHere = { actions.receiveCallsHere(s.profile) }, automatic = { actions.automaticRinging(s.profile) })
                     }
                     s.notice?.let { n ->
                         RegistrationNoticeRow(
@@ -269,13 +291,16 @@ private fun AccountSelector(state: AppState, dial: DialUi, actions: KeypadAction
     }
 }
 
-/** 3 x 4 grid of round keys of [keySize] (spec 7 + refresh): digit in title, letters in caption, pressed feedback. */
+/** 3 x 4 grid: keys grow vertically with accessibility text sizes. */
 @Composable
 private fun Keypad(actions: KeypadActions, keySize: androidx.compose.ui.unit.Dp, gap: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    val minimumHeight = with(LocalDensity.current) {
+        MaterialTheme.typography.headlineSmall.lineHeight.toDp() + MaterialTheme.typography.bodySmall.lineHeight.toDp()
+    } + 16.dp
     Column(modifier, verticalArrangement = Arrangement.spacedBy(gap * 0.6f)) {
         for (row in Dial.KEYS.chunked(3)) {
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                for ((digit, letters) in row) DialKey(digit, letters, keySize, actions)
+                for ((digit, letters) in row) DialKey(digit, letters, keySize, maxOf(keySize, minimumHeight), actions)
             }
         }
     }
@@ -283,7 +308,7 @@ private fun Keypad(actions: KeypadActions, keySize: androidx.compose.ui.unit.Dp,
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DialKey(digit: Char, letters: String, keySize: androidx.compose.ui.unit.Dp, actions: KeypadActions) {
+private fun DialKey(digit: Char, letters: String, keySize: androidx.compose.ui.unit.Dp, keyHeight: androidx.compose.ui.unit.Dp, actions: KeypadActions) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val haptic = LocalHapticFeedback.current
@@ -292,7 +317,8 @@ private fun DialKey(digit: Char, letters: String, keySize: androidx.compose.ui.u
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(keySize)
+            .width(keySize)
+            .heightIn(min = keyHeight)
             .scale(if (pressed) 0.94f else 1f)
             .clip(CircleShape)
             .background(if (pressed) Colors.ACCENT_SUBTLE.color() else Colors.SURFACE.color())
@@ -316,7 +342,7 @@ private fun DialKey(digit: Char, letters: String, keySize: androidx.compose.ui.u
                 if (digit == '0') onLongClick(label = typePlus) { actions.longPressZero(); true }
             },
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 digit.toString(),
                 style = if (keySize >= 76.dp) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
@@ -341,8 +367,6 @@ private fun CallRow(disabledReason: String?, dial: DialUi, actions: KeypadAction
         modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
         horizontalArrangement = Arrangement.Center,
     ) {
-        Spacer(Modifier.size(MobileSize.TOUCH_TARGET.dp))
-        Spacer(Modifier.width(16.dp))
         PillButton(
             text = stringResource(if (dial.placing) R.string.button_calling else R.string.button_call),
             onClick = actions.call,
@@ -359,8 +383,8 @@ private fun CallRow(disabledReason: String?, dial: DialUi, actions: KeypadAction
                     if (disabledReason != null) stateDescription = disabledReason
                 },
         )
-        Spacer(Modifier.width(16.dp))
         if (dial.text.isNotEmpty()) {
+            Spacer(Modifier.width(8.dp))
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -376,8 +400,6 @@ private fun CallRow(disabledReason: String?, dial: DialUi, actions: KeypadAction
             ) {
                 Icon(DringgIcons.Backspace, null, tint = Colors.TEXT_SECONDARY.color())
             }
-        } else {
-            Spacer(Modifier.size(MobileSize.TOUCH_TARGET.dp))
         }
     }
     if (disabledReason != null && !padSendsTones) {

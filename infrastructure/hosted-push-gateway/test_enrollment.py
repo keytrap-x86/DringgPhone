@@ -179,27 +179,19 @@ class EnrollmentTest(unittest.TestCase):
         enrollment.begin(self.identity()[2], peer="203.0.113.12")
         self.assertEqual(1, self.count("enrollment_challenges"))
 
-    def test_daily_creation_and_tenant_caps_are_persistent_across_connections(self):
-        limits = replace(EnrollmentLimits(), creations_per_peer=1)
-        self.enroll(enrollment=DeviceEnrollment(self.registry, limits=limits))
-        other = self.open_registry()
+    def test_total_tenant_capacity_is_persistent_across_connections(self):
+        self.enroll()
+        other = self.open_registry(limits=Limits(tenants=1))
         try:
-            second = DeviceEnrollment(other, limits=limits)
-            self.error(429, lambda: self.enroll(enrollment=second))
+            self.error(503, lambda: self.enroll(enrollment=DeviceEnrollment(other)))
         finally:
             other.close()
-        self.registry.limits = Limits(tenants=1)
-        self.error(503, lambda: self.enroll(peer="203.0.113.11"))
         self.assertEqual(1, self.count("installations"))
 
-    def test_global_daily_creation_cap_applies_across_different_peers(self):
-        enrollment = DeviceEnrollment(self.registry, limits=replace(EnrollmentLimits(), creations_global=1))
-        self.enroll(enrollment=enrollment)
-        self.error(429, lambda: self.enroll(peer="203.0.113.11", enrollment=enrollment))
-        self.assertEqual(1, self.count("installations"))
-        self.now += 86400
-        self.enroll(peer="203.0.113.11", enrollment=enrollment)
-        self.assertEqual(2, self.count("installations"))
+    def test_distinct_peer_enrollments_have_no_daily_creation_budget(self):
+        for index in range(11):
+            self.enroll(peer=f"203.0.113.{index + 1}")
+        self.assertEqual(11, self.count("installations"))
 
     def test_automatically_enrolled_bearer_uses_normal_owner_scoped_account_and_push_apis(self):
         self.registry.validator = ProviderValidator(resolver=lambda host, port: ["8.8.8.8"])

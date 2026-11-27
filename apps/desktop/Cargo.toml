@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/dringg-app-core", "crates/dringg-app-engine", "crates/dringg-app-platform", "crates/dringg-app-ui"]
+members = ["crates/dringg-app-core", "crates/dringg-app-engine", "crates/dringg-app-platform", "crates/dringg-app-ui", "crates/dringg-app-realtime"]
 resolver = "2"
 
 [workspace.package]

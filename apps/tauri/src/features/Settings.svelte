@@ -190,8 +190,9 @@
       </div>
     </section>
     <Button
-      class="button ghost compact-only"
-      onclick={() => window.dispatchEvent(new CustomEvent('dringg:quit'))}>{t('Quit')}</Button
+      class="button secondary"
+      onclick={() => window.dispatchEvent(new CustomEvent('dringg:quit'))}
+      >{t('Quit Dringg Phone')}</Button
     >
   </TabsPanel>
   <TabsPanel value="accounts" class="page-content settings-content"

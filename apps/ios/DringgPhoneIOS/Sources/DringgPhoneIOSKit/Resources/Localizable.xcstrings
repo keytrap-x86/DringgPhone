@@ -1,2107 +1,2253 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    "%@ · SRTP %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · SRTP %2$@"
+  "sourceLanguage": "en",
+  "strings": {
+    "%@ · SRTP %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · SRTP %2$@"
           }
         }
       }
     },
-    "About" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "À propos"
+    "About": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À propos"
           }
         }
       }
     },
-    "About incoming calls" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "À propos des appels entrants"
+    "About incoming calls": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À propos des appels entrants"
           }
         }
       }
     },
-    "Access is restricted on this iPhone (for example by Screen Time or a profile)." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’accès est restreint sur cet iPhone (par exemple par Temps d’écran ou un profil)."
+    "Access is restricted on this iPhone (for example by Screen Time or a profile).": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’accès est restreint sur cet iPhone (par exemple par Temps d’écran ou un profil)."
           }
         }
       }
     },
-    "Accounts" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comptes"
+    "Accounts": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comptes"
           }
         }
       }
     },
-    "Add Account" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajouter un compte"
+    "Actions": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions"
           }
         }
       }
     },
-    "Add Account…" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajouter un compte…"
+    "Add Account": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter un compte"
           }
         }
       }
     },
-    "Add an account to make calls." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajoutez un compte pour passer des appels."
+    "Add Account…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter un compte…"
           }
         }
       }
     },
-    "Add Call" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajouter un appel"
+    "Add Call": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter un appel"
           }
         }
       }
     },
-    "Allow microphone access for Dringg Phone in Settings." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Autorisez l’accès au micro pour Dringg Phone dans Réglages."
+    "Add a SIP account to see its current master device.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajoutez un compte SIP pour voir son appareil maître actuel."
           }
         }
       }
     },
-    "Allow SRTP keys over unencrypted signalling" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Autoriser les clés SRTP via une signalisation non chiffrée"
+    "Add an account to make calls.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajoutez un compte pour passer des appels."
           }
         }
       }
     },
-    "Answer" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Répondre"
+    "Allow SRTP keys over unencrypted signalling": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser les clés SRTP via une signalisation non chiffrée"
           }
         }
       }
     },
-    "Answer failed" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Échec de la réponse"
+    "Allow microphone access for Dringg Phone in Settings.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez l’accès au micro pour Dringg Phone dans Réglages."
           }
         }
       }
     },
-    "Appearance" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apparence"
+    "Answer": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Répondre"
           }
         }
       }
     },
-    "Audio" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Audio"
+    "Answer failed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de la réponse"
           }
         }
       }
     },
-    "Audio output" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sortie audio"
+    "Appearance": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apparence"
           }
         }
       }
     },
-    "Availability depends on your provider and the contact’s privacy settings. Unknown means no status has been shared." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La disponibilité dépend de votre opérateur et des réglages de confidentialité du contact. Inconnu signifie qu’aucun statut n’a été partagé."
+    "Audio": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio"
           }
         }
       }
     },
-    "Availability is monitored for the first 64 matches. Narrow your search to check other contacts." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La disponibilité est suivie pour les 64 premiers résultats. Précisez votre recherche pour consulter celle des autres contacts."
+    "Audio output": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sortie audio"
           }
         }
       }
     },
-    "Authentication name" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nom d’authentification"
+    "Authentication name": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nom d’authentification"
           }
         }
       }
     },
-    "Background calls" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appels en arrière-plan"
+    "Availability depends on your provider and the contact’s privacy settings. Unknown means no status has been shared.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La disponibilité dépend de votre opérateur et des réglages de confidentialité du contact. Inconnu signifie qu’aucun statut n’a été partagé."
           }
         }
       }
     },
-    "Background calls are turned off and the gateway password is removed from this iPhone." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les appels en arrière-plan sont désactivés et le mot de passe de la passerelle est supprimé de cet iPhone."
+    "Availability is monitored for the first 64 matches. Narrow your search to check other contacts.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La disponibilité est suivie pour les 64 premiers résultats. Précisez votre recherche pour consulter celle des autres contacts."
           }
         }
       }
     },
-    "Background calls let this iPhone ring while Dringg Phone is closed. Your own push gateway (see the project's infrastructure/push-gateway) stays registered at your SIP provider and wakes the phone with a push for every call. This adds ONE account, “Background calls (gateway)”, that signs in to the gateway over TLS with mandatory SRTP and sends it this iPhone's push token. It does not replace or turn off any other account: turn off a direct account to the same provider yourself if it should not ring twice." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les appels en arrière-plan permettent à cet iPhone de sonner même quand Dringg Phone est fermé. Votre propre passerelle push (voir infrastructure/push-gateway du projet) reste enregistrée chez votre fournisseur SIP et réveille le téléphone par une notification push à chaque appel. Cela ajoute UN compte, « Appels en arrière-plan (passerelle) », qui se connecte à la passerelle via TLS avec SRTP obligatoire et lui envoie le jeton push de cet iPhone. Cela ne remplace ni ne désactive aucun autre compte : désactivez vous-même un compte direct chez le même fournisseur s’il ne doit pas sonner deux fois."
+    "Background calls": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appels en arrière-plan"
           }
         }
       }
     },
-    "Blind transfer: %@ is asked to call this number, and you leave the call. Hold the call first if they should not hear the hand-over." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transfert à l’aveugle : %@ est invité à appeler ce numéro et vous quittez l’appel. Mettez d’abord l’appel en attente si votre interlocuteur ne doit pas entendre le transfert."
+    "Background calls are turned off and the gateway password is removed from this iPhone.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les appels en arrière-plan sont désactivés et le mot de passe de la passerelle est supprimé de cet iPhone."
           }
         }
       }
     },
-    "CA certificate" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Certificat d’AC"
+    "Background calls let this iPhone ring while Dringg Phone is closed. Your own push gateway (see the project's infrastructure/push-gateway) stays registered at your SIP provider and wakes the phone with a push for every call. This adds ONE account, “Background calls (gateway)”, that signs in to the gateway over TLS with mandatory SRTP and sends it this iPhone's push token. It does not replace or turn off any other account: turn off a direct account to the same provider yourself if it should not ring twice.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les appels en arrière-plan permettent à cet iPhone de sonner même quand Dringg Phone est fermé. Votre propre passerelle push (voir infrastructure/push-gateway du projet) reste enregistrée chez votre fournisseur SIP et réveille le téléphone par une notification push à chaque appel. Cela ajoute UN compte, « Appels en arrière-plan (passerelle) », qui se connecte à la passerelle via TLS avec SRTP obligatoire et lui envoie le jeton push de cet iPhone. Cela ne remplace ni ne désactive aucun autre compte : désactivez vous-même un compte direct chez le même fournisseur s’il ne doit pas sonner deux fois."
           }
         }
       }
     },
-    "Call" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appeler"
+    "Blind transfer: %@ is asked to call this number, and you leave the call. Hold the call first if they should not hear the hand-over.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfert à l’aveugle : %@ est invité à appeler ce numéro et vous quittez l’appel. Mettez d’abord l’appel en attente si votre interlocuteur ne doit pas entendre le transfert."
           }
         }
       }
     },
-    "Call Back" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rappeler"
+    "CA certificate": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificat d’AC"
           }
         }
       }
     },
-    "Call back failed" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Échec du rappel"
+    "Call": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appeler"
           }
         }
       }
     },
-    "Call from" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appeler depuis"
+    "Call Back": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rappeler"
           }
         }
       }
     },
-    "Call history is off: %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’historique des appels est désactivé : %@"
+    "Call back failed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec du rappel"
           }
         }
       }
     },
-    "Calling from %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appel depuis %@"
+    "Call from": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appeler depuis"
           }
         }
       }
     },
-    "Calls back." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rappelle."
+    "Call history is off: %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’historique des appels est désactivé : %@"
           }
         }
       }
     },
-    "Cancel" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Annuler"
+    "Call routing options": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Options de réception"
           }
         }
       }
     },
-    "Certificate not installed" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Certificat non installé"
+    "Calling from %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appel depuis %@"
           }
         }
       }
     },
-    "Check the server address and that this iPhone can reach it. For a server on your local network, allow Local Network access for Dringg Phone in Settings." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vérifiez l’adresse du serveur et que cet iPhone peut l’atteindre. Pour un serveur de votre réseau local, autorisez l’accès au réseau local pour Dringg Phone dans Réglages."
+    "Calls back.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rappelle."
           }
         }
       }
     },
-    "Chooses the account for the call." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisit le compte pour l’appel."
+    "Calls on %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appels sur %@"
           }
         }
       }
     },
-    "Clear" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Effacer"
+    "Calls on this iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appels sur cet iPhone"
           }
         }
       }
     },
-    "Clear All" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tout effacer"
+    "Cancel": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler"
           }
         }
       }
     },
-    "Clear all recent calls?" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Effacer tous les appels récents ?"
+    "Certificate not installed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificat non installé"
           }
         }
       }
     },
-    "Copy diagnostics" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copier le diagnostic"
+    "Check the server address and that this iPhone can reach it. For a server on your local network, allow Local Network access for Dringg Phone in Settings.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez l’adresse du serveur et que cet iPhone peut l’atteindre. Pour un serveur de votre réseau local, autorisez l’accès au réseau local pour Dringg Phone dans Réglages."
           }
         }
       }
     },
-    "Copy Number or Address" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copier le numéro ou l’adresse"
+    "Chooses the account for the call.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisit le compte pour l’appel."
           }
         }
       }
     },
-    "Could not be started: %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impossible de démarrer : %@"
+    "Clear": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer"
           }
         }
       }
     },
-    "Debug" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Debug"
+    "Clear All": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout effacer"
           }
         }
       }
     },
-    "Decline" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Refuser"
+    "Clear all recent calls?": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer tous les appels récents ?"
           }
         }
       }
     },
-    "Default" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Par défaut"
+    "Contact actions": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions sur les contacts"
           }
         }
       }
     },
-    "Delete" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer"
+    "Contact details": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Détails du contact"
           }
         }
       }
     },
-    "Delete “%@”?" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer « %@ » ?"
+    "Contacts": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contacts"
           }
         }
       }
     },
-    "Delete Account" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer le compte"
+    "Copy Number or Address": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier le numéro ou l’adresse"
           }
         }
       }
     },
-    "Diagnostics" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diagnostic"
+    "Copy diagnostics": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier le diagnostic"
           }
         }
       }
     },
-    "Diagnostics copied" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diagnostic copié"
+    "Could not be started: %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de démarrer : %@"
           }
         }
       }
     },
-    "Dismiss" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fermer"
+    "Could not delete contact": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de supprimer le contact"
           }
         }
       }
     },
-    "Done" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OK"
+    "Could not save contact": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’enregistrer le contact"
           }
         }
       }
     },
-    "Duration %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Durée %@"
+    "Current master: unknown (reconnecting)": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appareil maître actuel : inconnu (reconnexion)"
           }
         }
       }
     },
-    "Edit" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modifier"
+    "Debug": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Debug"
           }
         }
       }
     },
-    "Edit Account" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modifier le compte"
+    "Decline": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refuser"
           }
         }
       }
     },
-    "Edits the account." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modifie le compte."
+    "Default": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Par défaut"
           }
         }
       }
     },
-    "End" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Raccrocher"
+    "Delete": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer"
           }
         }
       }
     },
-    "Engine log" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Journal du moteur"
+    "Delete Account": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer le compte"
           }
         }
       }
     },
-    "Engine log level" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Niveau du journal du moteur"
+    "Delete contact": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer le contact"
           }
         }
       }
     },
-    "Engine log level from the next launch" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Niveau du journal du moteur à partir du prochain lancement"
+    "Delete contact?": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer le contact ?"
           }
         }
       }
     },
-    "Enter the gateway address as host or host:port." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saisissez l’adresse de la passerelle sous la forme hôte ou hôte:port."
+    "Delete “%@”?": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer « %@ » ?"
           }
         }
       }
     },
-    "Enter the gateway password." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saisissez le mot de passe de la passerelle."
+    "Devices using the same SIP account connect automatically. An online computer receives incoming calls before a phone.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les appareils utilisant le même compte SIP se connectent automatiquement. Un ordinateur en ligne reçoit les appels avant un téléphone."
           }
         }
       }
     },
-    "Failed to start" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Échec du démarrage"
+    "Diagnostics": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostic"
           }
         }
       }
     },
-    "For example 1003" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Par exemple 1003"
+    "Diagnostics copied": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostic copié"
           }
         }
       }
     },
-    "From: %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De : %@"
+    "Dismiss": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer"
           }
         }
       }
     },
-    "Gateway address (host:port)" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adresse de la passerelle (hôte:port)"
+    "Done": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
           }
         }
       }
     },
-    "Gateway password" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mot de passe de la passerelle"
+    "Duration %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durée %@"
           }
         }
       }
     },
-    "Gateway username" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nom d’utilisateur de la passerelle"
+    "Edit": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier"
           }
         }
       }
     },
-    "Hang up failed" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Échec du raccrochage"
+    "Edit Account": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier le compte"
           }
         }
       }
     },
-    "Hide call screen" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masquer l’écran d’appel"
+    "Edit contact": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifier le contact"
           }
         }
       }
     },
-    "Hide Keypad" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masquer le clavier"
+    "Edits the account.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifie le compte."
           }
         }
       }
     },
-    "Hide password" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masquer le mot de passe"
+    "Email (optional)": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E-mail (facultatif)"
           }
         }
       }
     },
-    "Hold" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mettre en attente"
+    "End": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raccrocher"
           }
         }
       }
     },
-    "Hold failed" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Échec de la mise en attente"
+    "Engine log": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Journal du moteur"
           }
         }
       }
     },
-    "Import ca.crt…" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importer ca.crt…"
+    "Engine log level": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niveau du journal du moteur"
           }
         }
       }
     },
-    "Info" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Info"
+    "Engine log level from the next launch": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niveau du journal du moteur à partir du prochain lancement"
           }
         }
       }
     },
-    "Install" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Installer"
+    "Enter the gateway address as host or host:port.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez l’adresse de la passerelle sous la forme hôte ou hôte:port."
           }
         }
       }
     },
-    "Installed" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Installé"
+    "Enter the gateway password.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez le mot de passe de la passerelle."
           }
         }
       }
     },
-    "iPhone stops apps shortly after they leave the screen. Waking the app for a call needs a push: set up your own push gateway under Background calls. Otherwise calls ring while Dringg Phone is open, and when you return to the app it signs in again at once." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’iPhone arrête les apps peu après qu’elles ont quitté l’écran. Réveiller l’app pour un appel nécessite un push : configurez votre propre passerelle push sous Appels en arrière-plan. Sinon, les appels sonnent tant que Dringg Phone est ouvert, et quand vous revenez dans l’app, elle se reconnecte aussitôt."
+    "Export CSV…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exporter un CSV…"
           }
         }
       }
     },
-    "Kept in memory only (last 1000 lines). Passwords are never logged, but the log shows server and local network addresses: share it only with people you trust." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conservé en mémoire uniquement (1 000 dernières lignes). Les mots de passe ne sont jamais journalisés, mais le journal montre les adresses du serveur et du réseau local : ne le partagez qu’avec des personnes de confiance."
+    "Failed to start": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec du démarrage"
           }
         }
       }
     },
-    "Keypad" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clavier"
+    "For example 1003": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Par exemple 1003"
           }
         }
       }
     },
-    "Leave empty to keep the saved password." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Laissez vide pour conserver le mot de passe enregistré."
+    "From: %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De : %@"
           }
         }
       }
     },
-    "Maximum of %lld calls reached." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Maximum de %lld appels atteint."
+    "Gateway address (host:port)": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adresse de la passerelle (hôte:port)"
           }
         }
       }
     },
-    "Mute" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couper le micro"
+    "Gateway password": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mot de passe de la passerelle"
           }
         }
       }
     },
-    "Mute failed" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Échec de la coupure du micro"
+    "Gateway username": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nom d’utilisateur de la passerelle"
           }
         }
       }
     },
-    "Name" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nom"
+    "Hang up failed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec du raccrochage"
           }
         }
       }
     },
-    "Network" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réseau"
+    "Hide Keypad": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masquer le clavier"
           }
         }
       }
     },
-    "Network: checking…" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réseau : vérification…"
+    "Hide call screen": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masquer l’écran d’appel"
           }
         }
       }
     },
-    "No accounts." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun compte."
+    "Hide password": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masquer le mot de passe"
           }
         }
       }
     },
-    "No calls yet.\nCalls you make and receive appear here." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun appel pour l’instant.\nLes appels que vous passez et recevez s’affichent ici."
+    "Hold": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre en attente"
           }
         }
       }
     },
-    "No engine log lines yet." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucune ligne de journal du moteur pour l’instant."
+    "Hold failed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de la mise en attente"
           }
         }
       }
     },
-    "No response from the server — will retry automatically" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pas de réponse du serveur — nouvelle tentative automatique"
+    "Hosted devices": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appareils hébergés"
           }
         }
       }
     },
-    "Not available with the test audio device." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Indisponible avec le périphérique audio de test."
+    "Import CSV…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importer un CSV…"
           }
         }
       }
     },
-    "Not installed" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Non installé"
+    "Import ca.crt…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importer ca.crt…"
           }
         }
       }
     },
-    "Number or address" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Numéro ou adresse"
+    "Import complete": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import terminé"
           }
         }
       }
     },
-    "Number or SIP address" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Numéro ou adresse SIP"
+    "Imported: %lld. Duplicates skipped: %lld.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importés : %lld. Doublons ignorés : %lld."
           }
         }
       }
     },
-    "Off" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Désactivé"
+    "Info": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Info"
           }
         }
       }
     },
-    "OK" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OK"
+    "Install": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installer"
           }
         }
       }
     },
-    "On" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activé"
+    "Installed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installé"
           }
         }
       }
     },
-    "on speaker" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "sur le haut-parleur"
+    "Kept in memory only (last 1000 lines). Passwords are never logged, but the log shows server and local network addresses: share it only with people you trust.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conservé en mémoire uniquement (1 000 dernières lignes). Les mots de passe ne sont jamais journalisés, mais le journal montre les adresses du serveur et du réseau local : ne le partagez qu’avec des personnes de confiance."
           }
         }
       }
     },
-    "On speaker" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sur le haut-parleur"
+    "Keypad": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clavier"
           }
         }
       }
     },
-    "Open Settings" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvrir Réglages"
+    "Leave empty to keep the saved password.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laissez vide pour conserver le mot de passe enregistré."
           }
         }
       }
     },
-    "Optional" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Facultatif"
+    "Loading contacts…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chargement des contacts…"
           }
         }
       }
     },
-    "Optional, if different from the user name" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Facultatif, si différent du nom d’utilisateur"
+    "Maximum of %lld calls reached.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maximum de %lld appels atteint."
           }
         }
       }
     },
-    "Outbound proxy" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Proxy sortant"
+    "More": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus"
           }
         }
       }
     },
-    "Password" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mot de passe"
+    "Mute": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couper le micro"
           }
         }
       }
     },
-    "Password required — enter it again to sign in" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mot de passe requis — saisissez-le à nouveau pour vous connecter"
+    "Mute failed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de la coupure du micro"
           }
         }
       }
     },
-    "Passwords are kept in the iPhone Keychain, only on this device." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les mots de passe sont conservés dans le trousseau de l’iPhone, uniquement sur cet appareil."
+    "Name": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nom"
           }
         }
       }
     },
-    "Paste PEM…" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coller un PEM…"
+    "Name and phone number or SIP address are required. Contacts stay on this device until you export them.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le nom et le numéro de téléphone ou l’adresse SIP sont obligatoires. Les contacts restent sur cet appareil jusqu’à leur exportation."
           }
         }
       }
     },
-    "Paste the CA certificate" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coller le certificat d’AC"
+    "Network": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réseau"
           }
         }
       }
     },
-    "Paste the whole text from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Collez tout le texte de -----BEGIN CERTIFICATE----- à -----END CERTIFICATE-----."
+    "Network: checking…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réseau : vérification…"
           }
         }
       }
     },
-    "Phone engine" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Moteur téléphonique"
+    "New contact": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveau contact"
           }
         }
       }
     },
-    "Place call failed" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Échec de l’appel"
+    "No accounts.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun compte."
           }
         }
       }
     },
-    "Push" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Push"
+    "No calls yet.\nCalls you make and receive appear here.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun appel pour l’instant.\nLes appels que vous passez et recevez s’affichent ici."
           }
         }
       }
     },
-    "Recents" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Récents"
+    "No contacts yet. Add a contact or import a CSV file.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun contact pour le moment. Ajoutez un contact ou importez un fichier CSV."
           }
         }
       }
     },
-    "Registration interval (seconds)" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Intervalle d’enregistrement (secondes)"
+    "No device available": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun appareil disponible"
           }
         }
       }
     },
-    "Remove" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retirer"
+    "No engine log lines yet.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune ligne de journal du moteur pour l’instant."
           }
         }
       }
     },
-    "Remove gateway account" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retirer le compte de la passerelle"
+    "No matching contacts.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun contact correspondant."
           }
         }
       }
     },
-    "Remove the gateway account?" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retirer le compte de la passerelle ?"
+    "No response from the server — will retry automatically": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de réponse du serveur — nouvelle tentative automatique"
           }
         }
       }
     },
-    "Resume" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reprendre"
+    "Not available with the test audio device.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indisponible avec le périphérique audio de test."
           }
         }
       }
     },
-    "Resume failed" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Échec de la reprise"
+    "Not installed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non installé"
           }
         }
       }
     },
-    "Return to call · %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retour à l’appel · %@"
+    "Notes (optional)": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes (facultatives)"
           }
         }
       }
     },
-    "Return to call · %@ · %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retour à l’appel · %1$@ · %2$@"
+    "Number copied": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numéro copié"
           }
         }
       }
     },
-    "Return to call with %@, %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retour à l’appel avec %1$@, %2$@"
+    "Number or SIP address": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numéro ou adresse SIP"
           }
         }
       }
     },
-    "Returns to the keypad to place another call." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Revient au clavier pour passer un autre appel."
+    "Number or address": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numéro ou adresse"
           }
         }
       }
     },
-    "Rings while the app is closed, through your own push gateway. Adds one gateway account; other accounts are unchanged." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sonne même quand l’app est fermée, via votre propre passerelle push. Ajoute un compte de passerelle ; les autres comptes ne changent pas."
+    "OK": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
           }
         }
       }
     },
-    "Running" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En marche"
+    "Off": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactivé"
           }
         }
       }
     },
-    "Save" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enregistrer"
+    "On": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activé"
           }
         }
       }
     },
-    "Save disabled" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enregistrement impossible"
+    "On speaker": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sur le haut-parleur"
           }
         }
       }
     },
-    "Saving…" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enregistrement…"
+    "Open Settings": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir Réglages"
           }
         }
       }
     },
-    "Send tone failed" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Échec de l’envoi de la tonalité"
+    "Opens contact details and actions.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvre les détails et les actions du contact."
           }
         }
       }
     },
-    "Server" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Serveur"
+    "Optional": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Facultatif"
           }
         }
       }
     },
-    "Sets up ringing through your push gateway while the app is closed." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Configure la sonnerie via votre passerelle push quand l’app est fermée."
+    "Optional, if different from the user name": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Facultatif, si différent du nom d’utilisateur"
           }
         }
       }
     },
-    "Settings" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réglages"
+    "Outbound proxy": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy sortant"
           }
         }
       }
     },
-    "Share diagnostics" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Partager le diagnostic"
+    "Password": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mot de passe"
           }
         }
       }
     },
-    "Show password" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Afficher le mot de passe"
+    "Password required — enter it again to sign in": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mot de passe requis — saisissez-le à nouveau pour vous connecter"
           }
         }
       }
     },
-    "Shows the call screen" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Affiche l’écran d’appel"
+    "Passwords are kept in the iPhone Keychain, only on this device.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les mots de passe sont conservés dans le trousseau de l’iPhone, uniquement sur cet appareil."
           }
         }
       }
     },
-    "Shows the engine log, network and registration details to share." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Affiche le journal du moteur et les détails du réseau et de l’enregistrement, à partager."
+    "Paste PEM…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coller un PEM…"
           }
         }
       }
     },
-    "Sign in with this account" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se connecter avec ce compte"
+    "Paste the CA certificate": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coller le certificat d’AC"
           }
         }
       }
     },
-    "sip.example.com or host:port" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "sip.exemple.com ou hôte:port"
+    "Paste the whole text from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collez tout le texte de -----BEGIN CERTIFICATE----- à -----END CERTIFICATE-----."
           }
         }
       }
     },
-    "Speaker" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Haut-parleur"
+    "Phone engine": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moteur téléphonique"
           }
         }
       }
     },
-    "SRTP (encrypted audio)" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SRTP (audio chiffré)"
+    "Phone number or SIP address": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numéro de téléphone ou adresse SIP"
           }
         }
       }
     },
-    "Starting…" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Démarrage…"
+    "Place call failed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de l’appel"
           }
         }
       }
     },
-    "Status" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "État"
+    "Push": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Push"
           }
         }
       }
     },
-    "Stopped" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arrêté"
+    "Receive calls here": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recevoir les appels ici"
           }
         }
       }
     },
-    "Storage" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stockage"
+    "Receive here": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recevoir ici"
           }
         }
       }
     },
-    "Stored in the iPhone Keychain." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stocké dans le trousseau de l’iPhone."
+    "Recents": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récents"
           }
         }
       }
     },
-    "Switch" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Passer"
+    "Reconnecting…": {
+      "extractionState": "manual",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnexion…"
           }
         }
       }
     },
-    "Switches between the receiver and the loudspeaker." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bascule entre l’écouteur et le haut-parleur."
+    "Registration interval (seconds)": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intervalle d’enregistrement (secondes)"
           }
         }
       }
     },
-    "The account and its saved password are removed from this iPhone." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le compte et son mot de passe enregistré sont supprimés de cet iPhone."
+    "Reload contacts": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recharger les contacts"
           }
         }
       }
     },
-    "The account is not known to the phone engine." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le compte n’est pas connu du moteur téléphonique."
+    "Remove": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer"
           }
         }
       }
     },
-    "The call continues, but you cannot hear or be heard until the audio works." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’appel continue, mais vous ne pouvez ni entendre ni être entendu tant que l’audio ne fonctionne pas."
+    "Remove gateway account": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer le compte de la passerelle"
           }
         }
       }
     },
-    "The call could not be answered." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’appel n’a pas pu être décroché."
+    "Remove the gateway account?": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer le compte de la passerelle ?"
           }
         }
       }
     },
-    "The call could not be ended." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’appel n’a pas pu être terminé."
+    "Resume": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reprendre"
           }
         }
       }
     },
-    "The call did not accept the request." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’appel n’a pas accepté la demande."
+    "Resume failed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de la reprise"
           }
         }
       }
     },
-    "The call did not accept the tone." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’appel n’a pas accepté la tonalité."
+    "Return to call with %@, %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retour à l’appel avec %1$@, %2$@"
           }
         }
       }
     },
-    "the gateway CA certificate could not be used: %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "le certificat d’AC de la passerelle n’a pas pu être utilisé : %@"
+    "Return to call · %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retour à l’appel · %@"
           }
         }
       }
     },
-    "The gateway's own CA (infrastructure/push-gateway/certs/ca/ca.crt). It is the only certificate authority the phone engine trusts for TLS; it takes effect the next time Dringg Phone starts." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’AC propre à la passerelle (infrastructure/push-gateway/certs/ca/ca.crt). C’est la seule autorité de certification à laquelle le moteur téléphonique fait confiance pour TLS ; elle prend effet au prochain démarrage de Dringg Phone."
+    "Return to call · %@ · %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retour à l’appel · %1$@ · %2$@"
           }
         }
       }
     },
-    "The gateway's PUBLIC_ADDRESS and PUBLIC_TLS_PORT (default 5061)." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "PUBLIC_ADDRESS et PUBLIC_TLS_PORT de la passerelle (5061 par défaut)."
+    "Returns to the keypad to place another call.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revient au clavier pour passer un autre appel."
           }
         }
       }
     },
-    "The keys travel inside the encrypted signalling." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les clés circulent dans la signalisation chiffrée."
+    "Rings while the app is closed, through your own push gateway. Adds one gateway account; other accounts are unchanged.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonne même quand l’app est fermée, via votre propre passerelle push. Ajoute un compte de passerelle ; les autres comptes ne changent pas."
           }
         }
       }
     },
-    "The system reset its call list." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le système a réinitialisé sa liste d’appels."
+    "Running": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En marche"
           }
         }
       }
     },
-    "This launch: %@. The level applies from the next launch of Dringg Phone." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce lancement : %@. Le niveau s’applique à partir du prochain lancement de Dringg Phone."
+    "SRTP (encrypted audio)": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SRTP (audio chiffré)"
           }
         }
       }
     },
-    "This launch: %@. The level applies from the next launch of Dringg Phone. Trace is very verbose and temporary: it is used for one launch, then the level returns to Info." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce lancement : %@. Le niveau s’applique à partir du prochain lancement de Dringg Phone. Trace est très détaillé et temporaire : il sert pour un seul lancement, puis le niveau revient à Info."
+    "Save": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer"
           }
         }
       }
     },
-    "This removes the whole call history from this iPhone." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cela supprime tout l’historique des appels de cet iPhone."
+    "Save disabled": {
+      "extractionState": "stale",
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrement impossible"
           }
         }
       }
     },
-    "this version cannot verify server certificates on iPhone yet (the phone engine has no access to the system certificate store)." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "cette version ne peut pas encore vérifier les certificats des serveurs sur iPhone (le moteur téléphonique n’a pas accès au magasin de certificats du système)."
+    "Saving…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrement…"
           }
         }
       }
     },
-    "Contacts" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Contacts"
+    "Search contacts": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher des contacts"
           }
         }
       }
     },
-    "Search contacts" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rechercher des contacts"
+    "See which device receives calls for each SIP account.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consultez l’appareil qui reçoit les appels pour chaque compte SIP."
           }
         }
       }
     },
-    "New contact" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nouveau contact"
+    "Send tone failed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de l’envoi de la tonalité"
           }
         }
       }
     },
-    "Loading contacts…" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chargement des contacts…"
+    "Server": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serveur"
           }
         }
       }
     },
-    "No contacts yet. Add a contact or import a CSV file." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun contact pour le moment. Ajoutez un contact ou importez un fichier CSV."
+    "Sets up ringing through your push gateway while the app is closed.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure la sonnerie via votre passerelle push quand l’app est fermée."
           }
         }
       }
     },
-    "No matching contacts." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun contact correspondant."
+    "Settings": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglages"
           }
         }
       }
     },
-    "Import CSV…" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importer un CSV…"
+    "Share diagnostics": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partager le diagnostic"
           }
         }
       }
     },
-    "Export CSV…" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exporter un CSV…"
+    "Show password": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher le mot de passe"
           }
         }
       }
     },
-    "Reload contacts" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recharger les contacts"
+    "Shows the call screen": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affiche l’écran d’appel"
           }
         }
       }
     },
-    "More" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plus"
+    "Shows the engine log, network and registration details to share.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affiche le journal du moteur et les détails du réseau et de l’enregistrement, à partager."
           }
         }
       }
     },
-    "Contact actions" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Actions sur les contacts"
+    "Sign in with this account": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se connecter avec ce compte"
           }
         }
       }
     },
-    "Opens contact details and actions." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvre les détails et les actions du contact."
+    "Speaker": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haut-parleur"
           }
         }
       }
     },
-    "Import complete" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import terminé"
+    "Starting…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Démarrage…"
           }
         }
       }
     },
-    "Imported: %lld. Duplicates skipped: %lld." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importés : %lld. Doublons ignorés : %lld."
+    "Status": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "État"
           }
         }
       }
     },
-    "Edit contact" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modifier le contact"
+    "Stopped": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêté"
           }
         }
       }
     },
-    "Phone number or SIP address" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Numéro de téléphone ou adresse SIP"
+    "Storage": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stockage"
           }
         }
       }
     },
-    "Email (optional)" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "E-mail (facultatif)"
+    "Stored in the iPhone Keychain.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stocké dans le trousseau de l’iPhone."
           }
         }
       }
     },
-    "Notes (optional)" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notes (facultatives)"
+    "Switch": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passer"
           }
         }
       }
     },
-    "Name and phone number or SIP address are required. Contacts stay on this device until you export them." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le nom et le numéro de téléphone ou l’adresse SIP sont obligatoires. Les contacts restent sur cet appareil jusqu’à leur exportation."
+    "Switches between the receiver and the loudspeaker.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bascule entre l’écouteur et le haut-parleur."
           }
         }
       }
     },
-    "Delete contact" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer le contact"
+    "TLS needs the push gateway's CA certificate (Settings > Background calls); the phone engine cannot use the iPhone's system certificates yet.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TLS nécessite le certificat d’AC de la passerelle push (Réglages > Appels en arrière-plan) ; le moteur téléphonique ne peut pas encore utiliser les certificats système de l’iPhone."
           }
         }
       }
     },
-    "Contact details" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Détails du contact"
+    "The account and its saved password are removed from this iPhone.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le compte et son mot de passe enregistré sont supprimés de cet iPhone."
           }
         }
       }
     },
-    "Actions" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Actions"
+    "The account is not known to the phone engine.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le compte n’est pas connu du moteur téléphonique."
           }
         }
       }
     },
-    "Number copied" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Numéro copié"
+    "The call continues, but you cannot hear or be heard until the audio works.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’appel continue, mais vous ne pouvez ni entendre ni être entendu tant que l’audio ne fonctionne pas."
           }
         }
       }
     },
-    "Delete contact?" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer le contact ?"
+    "The call could not be answered.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’appel n’a pas pu être décroché."
           }
         }
       }
     },
-    "This removes the contact from this device." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cette action supprime le contact de cet appareil."
+    "The call could not be ended.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’appel n’a pas pu être terminé."
           }
         }
       }
     },
-    "Could not save contact" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impossible d’enregistrer le contact"
+    "The call did not accept the request.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’appel n’a pas accepté la demande."
           }
         }
       }
     },
-    "Could not delete contact" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impossible de supprimer le contact"
+    "The call did not accept the tone.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’appel n’a pas accepté la tonalité."
           }
         }
       }
     },
-    "TLS needs the push gateway's CA certificate (Settings > Background calls); the phone engine cannot use the iPhone's system certificates yet." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TLS nécessite le certificat d’AC de la passerelle push (Réglages > Appels en arrière-plan) ; le moteur téléphonique ne peut pas encore utiliser les certificats système de l’iPhone."
+    "The gateway's PUBLIC_ADDRESS and PUBLIC_TLS_PORT (default 5061).": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PUBLIC_ADDRESS et PUBLIC_TLS_PORT de la passerelle (5061 par défaut)."
           }
         }
       }
     },
-    "To save: %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pour enregistrer : %@"
+    "The gateway's own CA (infrastructure/push-gateway/certs/ca/ca.crt). It is the only certificate authority the phone engine trusts for TLS; it takes effect the next time Dringg Phone starts.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’AC propre à la passerelle (infrastructure/push-gateway/certs/ca/ca.crt). C’est la seule autorité de certification à laquelle le moteur téléphonique fait confiance pour TLS ; elle prend effet au prochain démarrage de Dringg Phone."
           }
         }
       }
     },
-    "Tones sent" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tonalités envoyées"
+    "The keys travel inside the encrypted signalling.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les clés circulent dans la signalisation chiffrée."
           }
         }
       }
     },
-    "Touch and hold to clear the number." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Maintenez pour effacer le numéro."
+    "The system reset its call list.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le système a réinitialisé sa liste d’appels."
           }
         }
       }
     },
-    "Trace" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trace"
+    "This launch: %@. The level applies from the next launch of Dringg Phone.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce lancement : %@. Le niveau s’applique à partir du prochain lancement de Dringg Phone."
           }
         }
       }
     },
-    "Transfer" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transférer"
+    "This launch: %@. The level applies from the next launch of Dringg Phone. Trace is very verbose and temporary: it is used for one launch, then the level returns to Info.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce lancement : %@. Le niveau s’applique à partir du prochain lancement de Dringg Phone. Trace est très détaillé et temporaire : il sert pour un seul lancement, puis le niveau revient à Info."
           }
         }
       }
     },
-    "Transfer %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transférer %@"
+    "This removes the contact from this device.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette action supprime le contact de cet appareil."
           }
         }
       }
     },
-    "Transfer to" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transférer à"
+    "This removes the whole call history from this iPhone.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cela supprime tout l’historique des appels de cet iPhone."
           }
         }
       }
     },
-    "Transport" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transport"
+    "To save: %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour enregistrer : %@"
           }
         }
       }
     },
-    "Try Again" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réessayer"
+    "Tones sent": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tonalités envoyées"
           }
         }
       }
     },
-    "Turn Off" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Désactiver"
+    "Touch and hold to clear the number.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maintenez pour effacer le numéro."
           }
         }
       }
     },
-    "Turn On" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activer"
+    "Trace": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trace"
           }
         }
       }
     },
-    "Turned off" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Désactivé"
+    "Transfer": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transférer"
           }
         }
       }
     },
-    "Unmute failed" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Échec de la réactivation du micro"
+    "Transfer %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transférer %@"
           }
         }
       }
     },
-    "Use the push gateway" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Utiliser la passerelle push"
+    "Transfer to": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transférer à"
           }
         }
       }
     },
-    "User name" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nom d’utilisateur"
+    "Transport": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transport"
           }
         }
       }
     },
-    "Username" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nom d’utilisateur"
+    "Try Again": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réessayer"
           }
         }
       }
     },
-    "Version" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Version"
+    "Turn Off": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactiver"
           }
         }
       }
     },
-    "Without Background calls, calls are received only while Dringg Phone is open." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sans les appels en arrière-plan, les appels ne sont reçus que lorsque Dringg Phone est ouvert."
+    "Turn On": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activer"
+          }
+        }
+      }
+    },
+    "Turned off": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désactivé"
+          }
+        }
+      }
+    },
+    "Unmute failed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de la réactivation du micro"
+          }
+        }
+      }
+    },
+    "Updating master device…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changement de l’appareil maître…"
+          }
+        }
+      }
+    },
+    "Use automatic selection": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélection automatique"
+          }
+        }
+      }
+    },
+    "Use the push gateway": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser la passerelle push"
+          }
+        }
+      }
+    },
+    "User name": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nom d’utilisateur"
+          }
+        }
+      }
+    },
+    "Username": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nom d’utilisateur"
+          }
+        }
+      }
+    },
+    "Version": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
+        }
+      }
+    },
+    "Without Background calls, calls are received only while Dringg Phone is open.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sans les appels en arrière-plan, les appels ne sont reçus que lorsque Dringg Phone est ouvert."
+          }
+        }
+      }
+    },
+    "iPhone stops apps shortly after they leave the screen. Waking the app for a call needs a push: set up your own push gateway under Background calls. Otherwise calls ring while Dringg Phone is open, and when you return to the app it signs in again at once.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’iPhone arrête les apps peu après qu’elles ont quitté l’écran. Réveiller l’app pour un appel nécessite un push : configurez votre propre passerelle push sous Appels en arrière-plan. Sinon, les appels sonnent tant que Dringg Phone est ouvert, et quand vous revenez dans l’app, elle se reconnecte aussitôt."
+          }
+        }
+      }
+    },
+    "on speaker": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sur le haut-parleur"
+          }
+        }
+      }
+    },
+    "sip.example.com or host:port": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sip.exemple.com ou hôte:port"
+          }
+        }
+      }
+    },
+    "the gateway CA certificate could not be used: %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "le certificat d’AC de la passerelle n’a pas pu être utilisé : %@"
+          }
+        }
+      }
+    },
+    "this version cannot verify server certificates on iPhone yet (the phone engine has no access to the system certificate store).": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cette version ne peut pas encore vérifier les certificats des serveurs sur iPhone (le moteur téléphonique n’a pas accès au magasin de certificats du système)."
           }
         }
       }
     }
   },
-  "version" : "1.0"
+  "version": "1.0"
 }

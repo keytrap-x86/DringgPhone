@@ -1,0 +1,29 @@
+{
+  "name": "DringgPhone",
+  "slug": "dringgphone",
+  "identifier": "org.dringg.phone.mygo.dev",
+  "version": "0.1.0",
+  "icon": "resources/icon.png",
+  "out": "build/out",
+  "macos": {
+    "icon": "packaging/macos/app-icon.icns",
+    "minimumSystemVersion": "14.0",
+    "dmgTitle": "DringgPhone",
+    "infoPlist": {
+      "CFBundleName": "Dringg Dev",
+      "CFBundleDisplayName": "Dringg Phone Dev",
+      "CFBundleDevelopmentRegion": "en",
+      "CFBundleLocalizations": ["en", "fr"],
+      "NSMicrophoneUsageDescription": "Dringg Phone Dev uses the microphone so the person you call can hear you during a call."
+    }
+  },
+  "windows": {
+    "displayName": "Dringg Phone Dev"
+  },
+  "linux": {
+    "webview": false,
+    "comment": "SIP softphone",
+    "categories": ["Network", "Telephony"],
+    "command": "dringgphone"
+  }
+}

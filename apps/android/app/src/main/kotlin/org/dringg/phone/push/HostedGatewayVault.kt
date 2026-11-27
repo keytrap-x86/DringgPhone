@@ -11,6 +11,7 @@ import org.json.JSONObject
 
 /** All gateway metadata and credentials are encrypted together in atomic, app-private no-backup records. */
 class HostedGatewayVault(private val directory: File, private val sessions: SecretStore, private val accounts: SecretStore) : HostedGatewayStorage {
+    override fun removeDeprecatedDeviceSetup() = write { sessions.deletePassword(Uuid.of(2)) }
     override fun session(): HostedGatewaySession? = sessions.password(SESSION)?.let { raw -> read {
         val json = JSONObject(raw)
         if (json.getInt("version") != 1 || json.getString("kind") != "session") fail()
@@ -29,7 +30,7 @@ class HostedGatewayVault(private val directory: File, private val sessions: Secr
             val id = Uuid.parse(file.name.removeSuffix(".pw")) ?: fail()
             val json = routeJson(id) ?: fail()
             id to HostedRouteMetadata(id, json.getString("remote"), json.getInt("revision"), json.getString("username"), json.getString("domain"),
-                json.optBoolean("desired_enabled", true), json.optBoolean("pending_availability", false))
+                json.optBoolean("desired_enabled", true), json.optBoolean("pending_availability", false), json.optBoolean("local_availability_only", false))
         }
     }
 
@@ -37,11 +38,11 @@ class HostedGatewayVault(private val directory: File, private val sessions: Secr
         val route = created.route
         accounts.setPassword(JSONObject().put("version", 1).put("kind", "route").put("remote", created.remoteId)
             .put("revision", created.revision).put("username", route.username).put("domain", route.domain)
-            .put("password", route.password).toString(), account)
+            .put("password", route.password).put("local_availability_only", created.localAvailabilityOnly).toString(), account)
     }
 
     override fun route(account: Uuid): GatewayRoute? = routeJson(account)?.let { json -> read {
-        GatewayRoute(json.getString("username"), json.getString("domain"), json.getString("password"), json.optBoolean("desired_enabled", true))
+        GatewayRoute(json.getString("username"), json.getString("domain"), json.getString("password"), json.optBoolean("desired_enabled", true), json.getString("remote"))
     } }
 
     override fun saveAvailability(account: Uuid, enabled: Boolean, pending: Boolean, revision: Int?) = write {

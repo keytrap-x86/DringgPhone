@@ -13,13 +13,17 @@ val demoMode: Boolean = providers.gradleProperty("dringg.demo").map { it.trim() 
 // Debug builds only: the engine uses the null sound device (headless emulators). Never the default, never in release;
 // instrumented tests pass nullAudio explicitly instead.
 val nullAudio: Boolean = providers.gradleProperty("dringg.nullAudio").map { it.trim() == "true" }.getOrElse(false)
+// Exercise release shrinking on the development identity without accessing a distribution signing key.
+val localRelease = providers.gradleProperty("dringg.localRelease").map { it.trim() == "true" }.getOrElse(false)
+val releaseSmoke = providers.gradleProperty("dringg.releaseSmoke").map { it.trim() == "true" }.getOrElse(false)
+require(!releaseSmoke || localRelease) { "dringg.releaseSmoke requires dringg.localRelease=true" }
 // FCM is an explicit build option; ordinary builds contain no Google runtime dependency.
 val fcmEnabled = providers.gradleProperty("dringg.fcm").map { it.trim() == "true" }.getOrElse(false)
 // Match the binding's native ABIs so dependency libraries cannot advertise unsupported architectures.
 val dringgAbis = (providers.gradleProperty("dringg.abis").orNull ?: "arm64-v8a")
     .split(',').map { it.trim() }.filter { it.isNotEmpty() }
-val pushGatewayDomain = providers.gradleProperty("dringg.pushGatewayDomain").orElse(if (fcmEnabled) "phone.dringg.com:5061" else "").get()
-val pushGatewayApiUrl = providers.gradleProperty("dringg.pushGatewayUrl").orElse(if (fcmEnabled) "https://phone.dringg.com" else "").get()
+val pushGatewayDomain = providers.gradleProperty("dringg.pushGatewayDomain").orElse("phone.dringg.com:5061").get()
+val pushGatewayApiUrl = providers.gradleProperty("dringg.pushGatewayUrl").orElse("https://phone.dringg.com").get()
 require(pushGatewayApiUrl.isEmpty() || pushGatewayApiUrl.matches(Regex("https://[A-Za-z0-9.-]+(:[0-9]{1,5})?"))) {
     "dringg.pushGatewayUrl must be an HTTPS origin without credentials, paths or query parameters"
 }
@@ -53,7 +57,7 @@ fun firebaseResources(packageName: String): Map<String, String> {
 // Release signing: read from the git-ignored apps/android/keystore.properties (storeFile, storePassword, keyAlias,
 // keyPassword; storeFile relative to apps/android). Without that file the release APK is built UNSIGNED and cannot be
 // installed. The keystore and this file are the owner's: every update must be signed with the same key.
-val keystoreProps: Properties? = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f ->
+val keystoreProps: Properties? = rootProject.file("keystore.properties").takeIf { !localRelease && it.exists() }?.let { f ->
     val p = Properties()
     f.inputStream().use { stream -> p.load(stream) }
     p
@@ -67,8 +71,8 @@ android {
         applicationId = "org.dringg.phone"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 8
+        versionName = "0.1.7"
         ndk { abiFilters += dringgAbis }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "FCM_ENABLED", fcmEnabled.toString())
@@ -101,9 +105,15 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             buildConfigField("boolean", "DEMO_MODE", "false")
             buildConfigField("boolean", "NULL_AUDIO", "false")
-            firebaseResources("org.dringg.phone").forEach { (name, value) -> resValue("string", name, value) }
-            signingConfig = signingConfigs.findByName("release")
-            if (keystoreProps == null) logger.warn("dringg: no apps/android/keystore.properties, the release APK will be UNSIGNED")
+            firebaseResources(if (localRelease) "org.dringg.phone.dev" else "org.dringg.phone").forEach { (name, value) -> resValue("string", name, value) }
+            if (localRelease) {
+                applicationIdSuffix = if (releaseSmoke) ".smoke" else ".dev"
+                versionNameSuffix = "-local"
+                signingConfig = signingConfigs.getByName("debug")
+            } else {
+                signingConfig = signingConfigs.findByName("release")
+                if (keystoreProps == null) logger.warn("dringg: no apps/android/keystore.properties, the release APK will be UNSIGNED")
+            }
         }
     }
 
@@ -173,6 +183,8 @@ dependencies {
 
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.coroutines.test)
+    // Exercise the actual strict hosted HTTP JSON parser on the JVM, where android.jar supplies stubs only.
+    testImplementation(libs.json.test)
 
     androidTestImplementation(libs.junit4)
     androidTestImplementation(libs.androidx.test.core)

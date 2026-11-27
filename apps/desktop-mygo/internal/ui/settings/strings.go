@@ -1,0 +1,140 @@
+package settings
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+
+	"dringgphone/desktop/internal/core/i18n"
+)
+
+// The texts of the Settings screens that internal/core/i18n does not have a key for (the old apps did not show them or showed them
+// without a visible text). Each one is a message to add to internal/core/i18n when that catalogue is next extended; the table is
+// this package's own so that neither internal/ui/strings_todo.go nor the catalogue is touched. French and English only: the
+// language is the one of the Localizer the application chose at launch. Placeholders are {name}.
+
+type key int
+
+const (
+	// kEnabled labels the enable switch of an account row.
+	kEnabled key = iota
+	// kBack names the back button of the compact layout.
+	kBack
+	// kSections names the list of panes.
+	kSections
+	// kDiscardTitle, kDiscardBody, kDiscardConfirm and kDiscardKeep are the guard of a form with unsaved changes.
+	kDiscardTitle
+	kDiscardBody
+	kDiscardConfirm
+	kDiscardKeep
+	// kSavingSlow is the calm hint while saving takes long (the credential store may wait for a system dialog).
+	kSavingSlow
+	// kRetype, kRetypeReason, kKeepSaved and kNoPassword are the "the password was cleared, type it again" state of the form.
+	kRetype
+	kRetypeReason
+	kKeepSaved
+	kNoPassword
+	// kRequired is the word announced after the name of a required field.
+	kRequired
+	// kEnableNamed names the enable switch of an account.
+	kEnableNamed
+	// kAdvanced is the disclosure of the optional fields of the form.
+	kAdvanced
+	// kRemoved is the notice that the account of a form was removed while it was open.
+	kRemoved
+	// kAppearanceFailed is the title of the failure of the live appearance switch.
+	kAppearanceFailed
+	// kRingtoneNote says where the ringtone plays.
+	kRingtoneNote
+	// kSaveHint is the line under a disabled Save: why it is disabled.
+	kSaveHint
+	// kDevices names the group of the two audio pickers.
+	kDevices
+	// kSavingThen is the line that says a move waits for the save ("Saving… then History"); kCancelMove names its Cancel.
+	kSavingThen
+	kCancelMove
+	numKeys
+)
+
+type entry struct{ en, fr string }
+
+var table = map[key]entry{
+	kEnabled:          {"Enabled", "Activé"},
+	kBack:             {"Back to settings", "Retour aux paramètres"},
+	kSections:         {"Settings sections", "Sections des paramètres"},
+	kDiscardTitle:     {"Discard your changes?", "Abandonner les modifications\u00a0?"},
+	kDiscardBody:      {"The account has not been saved. What you typed will be lost.", "Le compte n’a pas été enregistré. Ce que vous avez saisi sera perdu."},
+	kDiscardConfirm:   {"Discard", "Abandonner"},
+	kDiscardKeep:      {"Keep editing", "Continuer la saisie"},
+	kSavingSlow:       {"Still saving. The system credential store may be asking for access: answer its dialog if one appeared.", "Enregistrement en cours. Le gestionnaire d’identifiants du système demande peut-être un accès\u00a0: répondez à sa fenêtre si elle est apparue."},
+	kRetype:           {"Password cleared for your security. Type it again to save.", "Mot de passe effacé par sécurité. Saisissez-le à nouveau pour enregistrer."},
+	kRetypeReason:     {"Type the password again.", "Saisissez à nouveau le mot de passe."},
+	kKeepSaved:        {"Keep the saved password", "Conserver le mot de passe enregistré"},
+	kNoPassword:       {"Continue without a password", "Continuer sans mot de passe"},
+	kRequired:         {"required", "obligatoire"},
+	kEnableNamed:      {"Enable {title}", "Activer {title}"},
+	kAdvanced:         {"Advanced options", "Options avancées"},
+	kRemoved:          {"The account “{name}” was removed, so its form was closed and anything not saved was dropped.", "Le compte «\u00a0{name}\u00a0» a été supprimé\u00a0: son formulaire a été fermé et ce qui n’était pas enregistré a été abandonné."},
+	kAppearanceFailed: {"The appearance changed, but one copy of the setting could not be written.", "L’apparence a changé, mais une copie du réglage n’a pas pu être écrite."},
+	kRingtoneNote:     {"The ringtone uses the system default output.", "La sonnerie utilise la sortie système par défaut."},
+	kSaveHint:         {"Complete the form to save: {reason}", "Complétez le formulaire pour enregistrer\u00a0: {reason}"},
+	kDevices:          {"Audio devices", "Périphériques audio"},
+	kSavingThen:       {"Saving… then {destination}", "Enregistrement… puis {destination}"},
+	kCancelMove:       {"Cancel the move to {destination}", "Annuler le passage à {destination}"},
+}
+
+func isFrench(loc i18n.Localizer) bool {
+	lang := loc.Language()
+	return lang != nil && strings.HasPrefix(strings.ToLower(lang.Code), "fr")
+}
+
+// tr returns the text of k in the language of loc, with {name} placeholders filled from args.
+func tr(loc i18n.Localizer, k key, args ...i18n.Arg) string {
+	e, ok := table[k]
+	if !ok {
+		return "?"
+	}
+	s := e.en
+	if isFrench(loc) {
+		s = e.fr
+	}
+	for _, a := range args {
+		s = strings.ReplaceAll(s, "{"+a.Key+"}", fmt.Sprint(a.Value))
+	}
+	return s
+}
+
+// Keys lists every text of the table with both languages, for the report and the tests.
+func Keys() map[int][2]string {
+	out := make(map[int][2]string, len(table))
+	for k, e := range table {
+		out[int(k)] = [2]string{e.en, e.fr}
+	}
+	return out
+}
+
+// requiredName is the accessible name of a required field: the label, then "required" in the language of loc.
+func requiredName(loc i18n.Localizer, label string) string { return label + ", " + tr(loc, kRequired) }
+
+// reasonLine is what follows the colon of the hint under a disabled Save: the first problem and, when there are more, how many (+N).
+// A French reason starts in lower case after the colon (an acronym such as TLS or SRTP keeps its capitals); the final full stop of a
+// reason is dropped when the count follows it.
+func reasonLine(loc i18n.Localizer, reasons []string) string {
+	if len(reasons) == 0 {
+		return ""
+	}
+	first := strings.TrimSpace(reasons[0])
+	if len(reasons) > 1 {
+		first = strings.TrimSuffix(first, ".")
+	}
+	if isFrench(loc) {
+		if rs := []rune(first); len(rs) > 1 && unicode.IsUpper(rs[0]) && unicode.IsLower(rs[1]) {
+			rs[0] = unicode.ToLower(rs[0])
+			first = string(rs)
+		}
+	}
+	if n := len(reasons) - 1; n > 0 {
+		first += fmt.Sprintf(" (+%d)", n)
+	}
+	return first
+}

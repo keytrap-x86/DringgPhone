@@ -215,6 +215,47 @@ TEST_CASE("transfer: dg_call_transfer argument and state errors without a peer")
     CHECK(log.transfers.empty());
 }
 
+TEST_CASE("attended transfer: dialog identifiers are escaped and cannot inject URI headers") {
+    using dringg::attended_transfer_uri;
+    CHECK(attended_transfer_uri("sip:200@pbx.test;transport=tls", "call@host", "remote+tag", "local/tag") ==
+          "sip:200@pbx.test;transport=tls?Require=replaces&Replaces=call%40host%3Bto-tag%3Dremote%2Btag%3Bfrom-tag%3Dlocal%2Ftag");
+    for (const auto uri : {"sip:200@pbx.test?Route=evil", "sip:200@pbx.test\r\nRoute:evil", "tel:200", "<sip:200@pbx.test>"}) {
+        CHECK_FALSE(attended_transfer_uri(uri, "call", "remote", "local"));
+    }
+    CHECK_FALSE(attended_transfer_uri("sip:200@pbx.test", "call;to-tag=other", "remote", "local"));
+    CHECK_FALSE(attended_transfer_uri("sip:200@pbx.test", "call", "remote\r\n", "local"));
+    CHECK_FALSE(attended_transfer_uri("sip:200@pbx.test", "call", "", "local"));
+    CHECK_FALSE(attended_transfer_uri("sip:200@pbx.test", std::string(1025, 'x'), "remote", "local"));
+}
+
+TEST_CASE("attended transfer: distinct established calls are required") {
+    dg_engine_config c = dgtest::base_config();
+    dg_engine* h = nullptr;
+    REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+    CHECK(dg_call_transfer_attended(nullptr, 1, 2) == DG_ERR_INVALID_ARG);
+    CHECK(dg_call_transfer_attended(h, 1, 1) == DG_ERR_INVALID_ARG);
+    CHECK(dg_call_transfer_attended(h, 1, 2) == DG_ERR_NOT_FOUND);
+    dg_account_config a = dgtest::account_config("tester", "127.0.0.1:1");
+    a.transport = DG_TRANSPORT_UDP;
+    a.register_on_add = 0;
+    dg_account_id acc = 0;
+    REQUIRE(dg_account_add(h, &a, &acc) == DG_OK);
+    dg_call_id source = 0, consultation = 0;
+    REQUIRE(dg_call_make(h, acc, "100", &source) == DG_OK);
+    REQUIRE(dg_call_make(h, acc, "200", &consultation) == DG_OK);
+    CHECK(dg_call_transfer_attended(h, source, consultation) == DG_ERR_INVALID_STATE);
+    a.username = "other";
+    dg_account_id other_account = 0;
+    dg_call_id other_call = 0;
+    REQUIRE(dg_account_add(h, &a, &other_account) == DG_OK);
+    REQUIRE(dg_call_make(h, other_account, "300", &other_call) == DG_OK);
+    CHECK(dg_call_transfer_attended(h, source, other_call) == DG_ERR_INVALID_ARG);
+    CHECK(dg_call_hangup(h, other_call, 0) == DG_OK);
+    CHECK(dg_call_hangup(h, consultation, 0) == DG_OK);
+    CHECK(dg_call_transfer_attended(h, source, consultation) == DG_ERR_NOT_FOUND);
+    REQUIRE(dg_engine_destroy(h) == DG_OK);
+}
+
 // ---- FIX-004 (REVIEW-002 S1, S3, BYE after 202): the record logic driven
 // directly through CallTransfers' PJSIP callbacks on the engine thread. The
 // subscriptions are opaque keys (never dereferenced); each test ends them with

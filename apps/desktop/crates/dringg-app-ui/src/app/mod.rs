@@ -10,6 +10,7 @@ pub mod intents;
 pub mod model;
 
 use crate::main_window::MainWindow;
+use crate::call_window::CallWindow;
 use crate::settings::SettingsWindow;
 use dringg_app_core::contacts::{ContactsModel, ContactsRepository};
 use dringg_app_core::design::size;
@@ -69,6 +70,9 @@ pub struct DringgApp {
     pub settings: Rc<RefCell<SettingsModel>>,
     pub main_window: Option<(AnyWindowHandle, WeakEntity<MainWindow>)>,
     pub settings_window: Option<(AnyWindowHandle, Entity<SettingsWindow>)>,
+    pub call_window: Option<(AnyWindowHandle, WeakEntity<CallWindow>)>,
+    pub main_active: bool,
+    pub call_active: bool,
     pub quitting: bool,
 }
 
@@ -97,6 +101,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(mod_key!("q"), Quit, None),
         KeyBinding::new("escape", CloseSheet, Some(crate::settings::KEY_CONTEXT)),
         KeyBinding::new("escape", CloseSheet, Some(crate::main_window::KEY_CONTEXT)),
+        KeyBinding::new("escape", CloseSheet, Some(crate::call_window::KEY_CONTEXT)),
     ]
 }
 
@@ -118,6 +123,9 @@ pub fn init(services: AppServices, cx: &mut App) -> Entity<AppModel> {
         settings,
         main_window: None,
         settings_window: None,
+        call_window: None,
+        main_active: false,
+        call_active: false,
         quitting: false,
     });
     cx.bind_keys(key_bindings());
@@ -125,26 +133,31 @@ pub fn init(services: AppServices, cx: &mut App) -> Entity<AppModel> {
     // Mod+1 / Mod+2 / Mod+L are handled by the main window's root (they act on that window); from the settings
     // window they bring the main window forward with the tab selected.
     cx.on_action(|_: &ShowDial, cx| with_main(cx, |m, window, cx| m.show_tab(AppTab::Dial, window, cx)));
-    cx.on_action(|_: &ShowCalls, cx| with_main(cx, |m, window, cx| m.show_tab(AppTab::Calls, window, cx)));
+    cx.on_action(|_: &ShowCalls, cx| show_call_window(cx));
     cx.on_action(|_: &ShowHistory, cx| with_main(cx, |m, window, cx| m.show_tab(AppTab::History, window, cx)));
     cx.on_action(|_: &ShowContacts, cx| with_main(cx, |m, window, cx| m.show_tab(AppTab::Contacts, window, cx)));
     cx.on_action(|_: &FocusDialField, cx| with_main(cx, |m, window, cx| m.focus_dial_field(window, cx)));
     cx.on_action(|_: &Quit, cx| request_quit(cx));
     cx.on_window_closed(|cx, id| {
-        let (main_closed, settings_closed) = {
+        let (main_closed, settings_closed, call_closed) = {
             let app = cx.global::<DringgApp>();
             (
                 app.main_window.as_ref().map(|(h, _)| h.window_id() == id).unwrap_or(false),
                 app.settings_window.as_ref().map(|(h, _)| h.window_id() == id).unwrap_or(false),
+                app.call_window.as_ref().map(|(h, _)| h.window_id() == id).unwrap_or(false),
             )
         };
+        if call_closed {
+            cx.global_mut::<DringgApp>().call_window = None;
+            set_call_foreground(false, cx);
+        }
         if settings_closed {
             cx.global_mut::<DringgApp>().settings_window = None;
             crate::os::settings_pane_shown(None, cx);
         }
         if main_closed {
             cx.global_mut::<DringgApp>().main_window = None;
-            crate::os::set_foreground(false, cx);
+            set_main_foreground(false, cx);
             // Close-to-tray: the window is CLOSED (not hidden: GPUI's Windows vsync thread runs while any window exists,
             // ADR 0011 addendum) and reopened from the tray; the engine, registrations and calls keep running.
             if !crate::os::keeps_running_after_close(cx) {
@@ -197,6 +210,47 @@ pub fn show_main_window(cx: &mut App) {
     match open_main_window(cx) {
         Ok(_) => cx.activate(true),
         Err(e) => eprintln!("[dringg] the main window could not be opened: {e}"),
+    }
+}
+
+pub fn set_main_foreground(active: bool, cx: &mut App) {
+    cx.global_mut::<DringgApp>().main_active = active;
+    let app = cx.global::<DringgApp>();
+    crate::os::set_foreground(app.main_active || app.call_active, cx);
+}
+
+pub fn set_call_foreground(active: bool, cx: &mut App) {
+    cx.global_mut::<DringgApp>().call_active = active;
+    let app = cx.global::<DringgApp>();
+    crate::os::set_foreground(app.main_active || app.call_active, cx);
+}
+
+pub fn show_call_window(cx: &mut App) {
+    if let Some((handle, _)) = cx.global::<DringgApp>().call_window.clone() {
+        if handle.update(cx, |_, window, _| window.activate_window()).is_ok() {
+            cx.activate(true);
+            return;
+        }
+    }
+    let options = WindowOptions {
+        app_id: Some(cx.global::<DringgApp>().identity.app_id().to_string()),
+        window_bounds: Some(WindowBounds::centered(gpui_kit::size(px(380.), px(660.)), cx)),
+        window_min_size: Some(gpui_kit::size(px(320.), px(480.))),
+        titlebar: Some(TitlebarOptions { title: Some(crate::call_window::CALL_WINDOW_TITLE.into()), ..Default::default() }),
+        ..Default::default()
+    };
+    match gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| CallWindow::new(window, cx))) {
+        Ok((handle, view)) => {
+            cx.global_mut::<DringgApp>().call_window = Some((handle, view.downgrade()));
+            cx.activate(true);
+        }
+        Err(error) => eprintln!("[dringg] call window could not be opened: {error}"),
+    }
+}
+
+pub fn close_call_window(cx: &mut App) {
+    if let Some((handle, _)) = cx.global::<DringgApp>().call_window.clone() {
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
     }
 }
 
@@ -261,8 +315,11 @@ pub fn request_quit(cx: &mut App) {
     crate::os::shutdown(cx);
     let store = cx.global::<DringgApp>().store.clone();
     let queue = cx.global::<IntentContext>().queue.clone();
+    let realtime = cx.global::<DringgApp>().model.read(cx).realtime_client.clone();
+    if let Some(client) = &realtime { client.stop(); }
     let (tx, rx) = futures::channel::oneshot::channel::<()>();
     queue.submit(move || {
+        if let Some(client) = realtime { client.stop_and_withdraw(); }
         store.shutdown();
         let _ = tx.send(());
     });

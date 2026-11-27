@@ -31,6 +31,27 @@ fn stored(n: u128, user: &str) -> StoredAccount {
 // ---- From StoreTests ----
 
 #[test]
+fn authoritative_master_suppresses_new_incoming_forks_without_preempting_existing_calls() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let r = Rig::new();
+    assert!(r.store.save_account(&stored(1, "alice"), Some("secret")).is_none());
+    let allowed = Arc::new(AtomicBool::new(true));
+    let policy = allowed.clone();
+    r.store.set_incoming_admission(Arc::new(move |_| policy.load(Ordering::SeqCst)));
+    r.send(call_ev(10, CallState::Incoming, CallDirection::Incoming, "sip:first@x", 0));
+    allowed.store(false, Ordering::SeqCst);
+    r.send(call_ev(10, CallState::Active, CallDirection::Incoming, "sip:first@x", 200));
+    assert_eq!(r.store.state().calls[&CallId(10)].state, CallState::Active);
+    r.send(call_ev(11, CallState::Incoming, CallDirection::Incoming, "sip:second@x", 0));
+    r.send(Event::CallMedia { call: CallId(11), state: MediaState::Active, srtp_active: false, codec: "PCMU".into() });
+    r.send(call_ev(11, CallState::Ended, CallDirection::Incoming, "sip:second@x", 486));
+    assert!(!r.store.state().calls.contains_key(&CallId(11)));
+    allowed.store(true, Ordering::SeqCst);
+    r.send(call_ev(12, CallState::Incoming, CallDirection::Incoming, "sip:third@x", 0));
+    assert!(r.store.state().calls.contains_key(&CallId(12)));
+}
+
+#[test]
 fn engine_creation_failure_is_visible_state_and_intents_degrade() {
     let r = Rig::unstarted();
     assert_eq!(r.store.state().engine, EngineStatus::Starting);
@@ -791,6 +812,47 @@ fn transfer_failure_message_can_be_dismissed_and_call_stays_active() {
     assert_eq!(c.state, CallState::Active);
 }
 
+#[test]
+fn attended_transfer_requires_distinct_active_same_account_calls_and_no_pending_transfer() {
+    let r = transfer_rig();
+    assert!(r.store.transfer_attended(CallId(10), CallId(10)).is_err());
+    assert!(r.store.transfer_attended(CallId(10), CallId(11)).is_err());
+    r.send(call_ev(11, CallState::Ringing, CallDirection::Outgoing, "sip:602@x", 180));
+    assert!(r.store.transfer_attended(CallId(10), CallId(11)).is_err());
+    r.send(call_ev(11, CallState::Active, CallDirection::Outgoing, "sip:602@x", 200));
+    assert!(r.store.transfer_attended(CallId(10), CallId(11)).is_ok());
+    assert_eq!(r.engine.calls().last().unwrap(), "transferAttended:10:11");
+    assert_eq!(r.store.state().calls[&CallId(10)].transfer.as_ref().unwrap().phase, TransferPhase::Requested);
+    r.send(tr_ev(TransferState::Requested, 0, ""));
+    assert!(r.store.transfer_attended(CallId(10), CallId(11)).is_err());
+    r.send(tr_ev(TransferState::Failed, 486, "Busy"));
+    let previous = r.store.state().calls[&CallId(10)].transfer.clone();
+    r.engine.fail_with(Some(EngineError::from_status(1, "cannot send REFER")));
+    assert!(r.store.transfer_attended(CallId(10), CallId(11)).is_err());
+    assert_eq!(r.store.state().calls[&CallId(10)].transfer, previous);
+    r.engine.fail_with(None);
+    assert!(r.store.transfer_attended(CallId(10), CallId(11)).is_ok());
+    r.send(Event::CallState { call: CallId(12), account: AccountId(2), state: CallState::Active,
+        direction: CallDirection::Outgoing, remote_uri: "sip:603@x".into(), sip_status: 200, reason: String::new() });
+    assert!(r.store.transfer_attended(CallId(10), CallId(12)).is_err());
+}
+
+#[test]
+fn explicit_dtmf_target_cannot_send_to_another_or_held_call() {
+    let r = transfer_rig();
+    active(&r, 10);
+    r.store.switch_to(CallId(10)).unwrap();
+    let before = r.engine.calls();
+    assert!(r.store.send_dtmf_to(CallId(11), "1").is_err());
+    assert!(r.store.send_dtmf_to(CallId(10), &"1".repeat(33)).is_err());
+    assert!(r.store.send_dtmf_to(CallId(10), "1\r\n").is_err());
+    assert_eq!(r.engine.calls(), before);
+    assert!(r.store.send_dtmf_to(CallId(10), "12*#").is_ok());
+    assert_eq!(r.engine.calls().last().unwrap(), "dtmf:10:12*#");
+    r.send(Event::CallMedia { call: CallId(10), state: MediaState::LocalHold, srtp_active: true, codec: "opus".into() });
+    assert!(r.store.send_dtmf_to(CallId(10), "1").is_err());
+}
+
 // ---- From HistoryTests.HistoryModelTests ----
 
 fn history_rig(n: usize) -> (Rig, HistoryModel) {
@@ -1074,4 +1136,124 @@ fn unreadable_device_list_leaves_the_model_unchanged() {
     r.engine.fail_op("audioDevices", Some(EngineError::from_status(2, "x")));
     m.reload(&r.store, true);
     assert_eq!(m.devices().len(), 3);
+}
+
+// ---- Transfer sheet: contact picker (same rules as TransferContactTests.swift) ----
+
+fn book_entry(id: u128, name: &str, address: &str, notes: &str) -> crate::contacts::Contact {
+    crate::contacts::Contact { id: Uuid(id), name: name.into(), address: address.into(), email: String::new(), notes: notes.into() }
+}
+fn transfer_book() -> Vec<crate::contacts::Contact> {
+    vec![
+        book_entry(1, "Alice Martin", "602", "Desk\nsecond line"),
+        book_entry(2, "alice martin", "sip:alice@example.invalid", "Mobile"),
+        book_entry(3, "Bob", "sip:Bob@example.invalid", ""),
+        book_entry(4, "Carol", "+33123456789", ""),
+    ]
+}
+
+#[test]
+fn transfer_contacts_sharing_a_name_are_one_person_with_several_numbers() {
+    let book = transfer_book();
+    let people = TransferContact::group(&book, &book, usize::MAX);
+    assert_eq!(people.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Alice Martin", "Bob", "Carol"]);
+    assert!(people[0].needs_number_choice());
+    assert_eq!(people[0].id, Uuid(1));
+    assert_eq!(people[0].numbers.iter().map(TransferContact::number_label).collect::<Vec<_>>(), ["602 \u{00B7} Desk", "sip:alice@example.invalid \u{00B7} Mobile"]);
+    assert_eq!(people[0].label(), "Alice Martin \u{00B7} 2 numbers");
+    assert!(!people[1].needs_number_choice());
+    assert_eq!(people[1].label(), "Bob \u{00B7} sip:Bob@example.invalid");
+    // One matching entry lists the person with all their numbers; no match lists nobody.
+    let only_mobile = TransferContact::group(&book[1..2], &book, usize::MAX);
+    assert_eq!(only_mobile.len(), 1);
+    assert_eq!(only_mobile[0].numbers.len(), 2);
+    assert!(TransferContact::group(&[], &book, usize::MAX).is_empty());
+    let capped = TransferContact::group(&book, &book, 2);
+    assert_eq!(capped.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Alice Martin", "Bob"], "the limit counts people, not entries");
+    assert_eq!(capped[0].numbers.len(), 2);
+}
+
+#[test]
+fn transfer_single_number_contact_fills_destination_and_is_sent_unchanged() {
+    let r = transfer_rig();
+    let book = transfer_book();
+    let bob = TransferContact::group(&book[2..3], &book, usize::MAX).remove(0);
+    let mut m = TransferSheetModel::new(CallId(10), "600");
+    m.select_contact(bob.clone());
+    // The field reports the programmatic change: a saved address is not a paste to sanitise.
+    m.destination_changed("", "sip:Bob@example.invalid");
+    assert_eq!(m.selected_contact.as_ref(), Some(&bob));
+    assert_eq!(m.selected_number, Some(Uuid(3)));
+    assert_eq!(m.destination, "sip:Bob@example.invalid");
+    assert_eq!(m.disabled_reason(&r.store.state()), None);
+    assert!(m.submit(&r.store));
+    assert_eq!(r.engine.calls().last().unwrap(), "transfer:10:sip:Bob@example.invalid");
+}
+
+#[test]
+fn transfer_several_numbers_require_a_choice_for_blind_and_supervised() {
+    let book = transfer_book();
+    let alice = TransferContact::group(&book[..1], &book, usize::MAX).remove(0);
+    // Blind.
+    let r = transfer_rig();
+    let mut m = TransferSheetModel::new(CallId(10), "600");
+    m.select_contact(alice.clone());
+    assert_eq!(m.destination, "");
+    assert_eq!(m.selected_number, None);
+    assert_eq!(m.disabled_reason(&r.store.state()).as_deref(), Some("Choose which number to use."));
+    assert!(!m.submit(&r.store));
+    assert!(r.engine.calls().is_empty(), "nothing reaches the core without a chosen number");
+    m.select_number(Uuid(3));
+    assert_eq!(m.selected_number, None, "an entry of another person is ignored");
+    m.select_number(Uuid(2));
+    m.destination_changed("", "sip:alice@example.invalid");
+    assert_eq!(m.destination, "sip:alice@example.invalid");
+    assert!(m.selected_contact.is_some());
+    m.select_number(Uuid(1));
+    assert_eq!(m.destination, "602", "the choice can be changed");
+    assert_eq!(m.disabled_reason(&r.store.state()), None);
+    assert!(m.submit(&r.store));
+    assert_eq!(r.engine.calls(), ["transfer:10:602"]);
+
+    // Supervised: the same chosen number is called for the consultation, then completed or cancelled.
+    let r = transfer_rig();
+    let mut m = TransferSheetModel::new(CallId(10), "600");
+    m.select_contact(alice);
+    let mut supervisor = SupervisedTransferModel::default();
+    assert!(supervisor.begin(&r.store, m.call, &m.destination).is_err(), "no number chosen: no consultation");
+    assert!(r.engine.calls().is_empty());
+    m.select_number(Uuid(2));
+    supervisor.begin(&r.store, m.call, &m.destination).unwrap();
+    let calls = r.engine.calls();
+    assert_eq!(calls[0], "hold:10:true");
+    assert!(calls[1].starts_with("makeCall:") && calls[1].ends_with(":sip:alice@example.invalid"), "{calls:?}");
+    assert!(calls.iter().all(|c| !c.starts_with("transfer:")), "supervised never falls back to blind");
+    assert!(supervisor.complete(&r.store, m.call).is_err(), "not answered yet");
+    supervisor.cancel(&r.store, m.call).unwrap();
+    assert!(supervisor.snapshot(&r.store.state()).is_none());
+    assert_eq!(r.engine.calls().last().unwrap(), "hold:10:false");
+}
+
+#[test]
+fn transfer_typing_after_a_pick_ends_the_selection_and_clear_returns_to_typing() {
+    let r = transfer_rig();
+    let book = transfer_book();
+    let mut people = TransferContact::group(&book, &book, usize::MAX);
+    let bob = people.remove(1);
+    let alice = people.remove(0);
+    let mut m = TransferSheetModel::new(CallId(10), "600");
+    m.select_contact(bob);
+    m.destination_changed("sip:Bob@example.invalid", "sip:Bob@example.invalidx");
+    assert_eq!(m.selected_contact, None);
+    assert_eq!(m.selected_number, None);
+    assert_eq!(m.destination, "sip:Bob@example.invalidx", "the edited text is kept");
+    m.select_contact(alice);
+    assert_eq!(m.destination, "", "switching to a person with several numbers clears the old number");
+    m.clear_contact();
+    assert_eq!(m.selected_contact, None);
+    assert_eq!(m.disabled_reason(&r.store.state()).as_deref(), Some("Enter a number or address."));
+    m.destination_changed("", "(555) 123-4567");
+    assert_eq!(m.destination, "5551234567", "a typed or pasted number keeps the dial field's rules");
+    assert!(m.submit(&r.store));
+    assert_eq!(r.engine.calls(), ["transfer:10:5551234567"]);
 }

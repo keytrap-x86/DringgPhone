@@ -43,16 +43,18 @@ public final class AppServices {
         var route: (@MainActor (NotificationAction) -> Void)?
         notifier = CallNotifier(center: center, incomingSound: false) { route?($0) }
         route = { [unowned self] in self.route($0) }
+        windows.configureCalls(store: store, audio: audio, contacts: contacts, navigation: navigation)
+        navigation.callsOpener = { [windows] in windows.showCallWindow() }
     }
 
     private func route(_ action: NotificationAction) {
         switch action {
-        case .answer(let id): Task { await store.answer(id) }
+        case .answer(let id):
+            windows.showCallWindow()
+            Task { await store.answer(id) }
         case .decline(let id): Task { await store.hangUp(id) }
         case .open:
-            navigation.tab = .calls
-            store.clearMissedCalls()
-            windows.showMainWindow()
+            windows.showCallWindow()
         }
     }
 
@@ -92,6 +94,7 @@ public final class AppServices {
         store.onMicrophonePrompted = { [audio] in audio.refreshMicrophone() }
         if store.state.engine == .running { audio.engineStarted() }   // the engine won the race with this setup
         ringtone.update(store.state)
+        if !store.state.liveCalls.isEmpty { windows.showCallWindow() }
         contactPresence.updateContext(store.state, selectedProfile: dial.selectedProfile)
         notifier.refreshAuthorization()
         applyDockBadge(store.state)
@@ -105,6 +108,8 @@ public final class AppServices {
     }
 
     private func stateDidChange(_ old: AppState, _ new: AppState) {
+        if CallWindowPolicy.shouldPresent(previous: old, current: new) { windows.showCallWindow() }
+        if new.calls.isEmpty { windows.hideCallWindow() }
         // Observe every event, including registration loss followed immediately by recovery.
         contactPresence.updateContext(new, selectedProfile: dial.selectedProfile)
         ringtone.update(new)

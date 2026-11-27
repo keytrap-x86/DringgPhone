@@ -38,6 +38,10 @@ struct GeneralPane: View {
                         .accessibilityLabel(L("Open notification settings in System Settings"))
                 }
             }
+            Section {
+                // Use the app delegate's normal quit path: confirm live calls, then await engine shutdown.
+                Button(L("Quit Dringg Phone")) { NSApp.terminate(nil) }
+            }
         }
         .formStyle(.grouped)
         .scrollDisabled(true)

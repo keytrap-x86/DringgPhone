@@ -500,6 +500,9 @@ impl Engine {
     pub fn remove_account(&self, id: AccountId) -> Result<()> {
         self.with(|h| check(unsafe { dg_account_remove(h, id.0) }))
     }
+    pub fn remove_account_if_idle(&self, id: AccountId) -> Result<()> {
+        self.with(|h| check(unsafe { dg_account_remove_if_idle(h, id.0) }))
+    }
 
     /// Observes SIP presence through the configured account (bounded by MAX_PRESENCE_SUBSCRIPTIONS).
     /// Status arrives as Event::Presence; an initial Unknown event may arrive before this returns.
@@ -618,6 +621,10 @@ impl Engine {
     pub fn transfer(&self, call: CallId, destination: &str) -> Result<()> {
         let d = cstring(destination, "destination")?;
         self.with(|h| check(unsafe { dg_call_transfer(h, call.0, d.as_ptr()) }))
+    }
+
+    pub fn transfer_attended(&self, call: CallId, consultation: CallId) -> Result<()> {
+        self.with(|h| check(unsafe { dg_call_transfer_attended(h, call.0, consultation.0) }))
     }
 }
 

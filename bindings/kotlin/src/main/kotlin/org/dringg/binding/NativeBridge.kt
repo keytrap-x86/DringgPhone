@@ -42,6 +42,7 @@ internal interface NativeBridge {
         pushProvider: ByteArray?, pushParam: ByteArray?, pushPrid: ByteArray?, outId: IntArray,
     ): Int
     fun accountRemove(handle: Long, id: Int): Int
+    fun accountRemoveIfIdle(handle: Long, id: Int): Int
     fun accountSetRegistered(handle: Long, id: Int, registered: Boolean): Int
     fun presenceSubscribe(handle: Long, account: Int, destination: ByteArray, outId: IntArray): Int
     fun presenceUnsubscribe(handle: Long, id: Int): Int

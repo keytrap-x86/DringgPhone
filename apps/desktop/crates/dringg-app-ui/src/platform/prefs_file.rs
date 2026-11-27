@@ -122,6 +122,12 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 impl Preferences for FilePreferences {
+    fn try_set_string(&self, key:&str,value:&str)->Result<(),String> {
+        let mut current=self.map.lock().map_err(|_|"Preferences unavailable")?;
+        let mut next=current.clone();next.insert(key.into(),value.into());
+        write_atomically(&self.path,serialize(&next).as_bytes()).map_err(|_|"Hosted routing could not be saved")?;
+        *current=next;Ok(())
+    }
     fn get_string(&self, key: &str) -> Option<String> {
         self.map.lock().ok()?.get(key).cloned()
     }

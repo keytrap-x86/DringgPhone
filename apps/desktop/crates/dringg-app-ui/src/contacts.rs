@@ -590,7 +590,7 @@ impl Render for ContactsView {
     }
 }
 
-fn error_text(error: &ContactsError) -> String {
+pub(crate) fn error_text(error: &ContactsError) -> String {
     match error {
         ContactsError::NotLoaded => t(Msg::ContactsNotLoaded),
         ContactsError::InvalidName => t(Msg::ContactInvalidName),

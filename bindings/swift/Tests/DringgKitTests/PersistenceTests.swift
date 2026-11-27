@@ -330,6 +330,17 @@ final class PersistenceTests: XCTestCase {
         }
     }
 
+    func testAttendedTransferRejectsUnknownAndIdenticalCalls() throws {
+        let engine = try makeEngine()
+        defer { engine.shutdown() }
+        XCTAssertThrowsError(try engine.transferAttended(CallID(rawValue: 4242), consultation: CallID(rawValue: 4243))) {
+            XCTAssertEqual(code($0), .notFound)
+        }
+        XCTAssertThrowsError(try engine.transferAttended(CallID(rawValue: 4242), consultation: CallID(rawValue: 4242))) {
+            XCTAssertEqual(code($0), .invalidArgument)
+        }
+    }
+
     func testTransferHostileDestinationOnLiveCallIsInvalidArgument() async throws {
         let (server, pw) = try liveEnvironment()
         let e = try makeEngine(); defer { e.shutdown() }

@@ -12,7 +12,7 @@ final class LocalizationTests: XCTestCase {
 
     func testEveryKeyUsedInCodeIsInTheCatalogAndNothingIsDead() throws {
         // `action:` of `PresentableError` and the store's `perform` calls take a literal that is looked up like `L`.
-        try checks.assertKeysMatchCode(prefixes: ["L(", "perform(", "performResult(", "action: ", "keychainError("])
+        try checks.assertKeysMatchCode(prefixes: ["L(", "perform(", "performResult(", "action: ", "keychainError(", "supervisedError("])
     }
 
     func testResourceBundleCarriesEnglishAndFrench() {

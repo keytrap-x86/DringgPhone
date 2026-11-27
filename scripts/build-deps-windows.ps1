@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Builds the pinned third-party dependencies of the DringgPhone core for Windows x64 with MSVC, as static
-  libraries linked against the DLL C runtime (/MD, the CRT Rust's x86_64-pc-windows-msvc target uses):
+  libraries linked against the DLL C runtime by default (/MD, used by Rust), or the static runtime (/MT):
 
     OpenSSL 3.6.5  (third_party/openssl.{version,sha256})  -> third_party\install\windows-x64\{include\openssl, lib\libssl.lib, lib\libcrypto.lib}
     Opus 1.6.1     (third_party/opus.{version,sha256})     -> third_party\install\windows-x64\{include\opus, lib\opus.lib}
@@ -20,13 +20,17 @@
   a Windows 10/11 SDK; VS's bundled CMake and Ninja are used), Windows PowerShell 5.1 or later.
 
 .PARAMETER Clean
-  Removes the install tree third_party\install\windows-x64 and the build trees first (downloads are kept).
+  Removes the selected runtime's install/build trees first (downloads are kept).
+
+.PARAMETER Runtime
+  Dynamic (default) preserves windows-x64 and build-windows (/MD). Static uses the isolated
+  windows-x64-static install prefix and build-windows-static build tree (/MT).
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-deps-windows.ps1
 #>
 [CmdletBinding()]
-param([switch]$Clean)
+param([switch]$Clean, [ValidateSet('Dynamic', 'Static')][string]$Runtime = 'Dynamic')
 
 . (Join-Path $PSScriptRoot 'windows-common.ps1')
 
@@ -34,10 +38,44 @@ $Root = $script:RepoRoot
 $Deps = if ($env:DRINGG_DEPS_DIR) { $env:DRINGG_DEPS_DIR } else { Join-Path $Root '.deps' }
 $Downloads = Join-Path $Deps 'downloads'
 $Tools = Join-Path $Deps 'tools'
-$Build = Join-Path $Deps 'build-windows'
+$staticRuntime = $Runtime -eq 'Static'
+$crtName = if ($staticRuntime) { 'MT' } else { 'MD' }
+$cmakeRuntime = if ($staticRuntime) { 'MultiThreaded' } else { 'MultiThreadedDLL' }
+$pjConfiguration = if ($staticRuntime) { 'Release-Static' } else { 'Release-Dynamic' }
+$buildFolder = if ($staticRuntime) { 'build-windows-static' } else { 'build-windows' }
+$installFolder = if ($staticRuntime) { 'windows-x64-static' } else { 'windows-x64' }
+$Build = Join-Path $Deps $buildFolder
 $Logs = Join-Path $Build 'logs'
-$Prefix = Join-Path $Root 'third_party\install\windows-x64'
+$Prefix = Join-Path (Join-Path $Root 'third_party\install') $installFolder
 $PjPrefix = Join-Path $Prefix 'pjsip'
+
+# Recursive cleanup is confined to this runtime's two selected trees, with no junction traversal.
+function Remove-DependencyPath([string[]]$Paths) {
+    foreach ($path in $Paths) {
+        $absolute = [IO.Path]::GetFullPath($path)
+        $allowed = $false
+        foreach ($base in @($Build, $Prefix)) {
+            $basePath = [IO.Path]::GetFullPath($base).TrimEnd('\')
+            if ($absolute -eq $basePath -or $absolute.StartsWith($basePath + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                $allowed = $true
+                break
+            }
+        }
+        if (-not $allowed) { throw "Refusing to remove dependency path outside the selected $Runtime trees: $absolute" }
+        $probe = $absolute
+        while ($probe) {
+            if ((Test-Path -LiteralPath $probe) -and
+                ((Get-Item -LiteralPath $probe -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Refusing to remove dependency path through a symbolic link or junction: $probe"
+            }
+            $probe = [IO.Path]::GetDirectoryName($probe)
+        }
+        if (Test-Path -LiteralPath $absolute) { Remove-Item -LiteralPath $absolute -Recurse -Force }
+    }
+}
+function Assert-SelectedCrt([string]$Library) {
+    if ($staticRuntime) { Assert-StaticCrt $Library } else { Assert-DynamicCrt $Library }
+}
 
 # ---- pinned build tools (portable, not installed) ------------------------------------------------------
 # Strawberry Perl: SHA-256 published by the project on its GitHub release (asset digest).
@@ -58,7 +96,7 @@ $pin = { param($name) (Get-Content -LiteralPath (Join-Path $Root "third_party\$n
 
 if ($Clean) {
     Write-Step "clean: removing $Prefix and $Build"
-    foreach ($d in $Prefix, $Build) { if (Test-Path $d) { Remove-Item -Recurse -Force $d } }
+    Remove-DependencyPath @($Prefix, $Build)
 }
 New-Item -ItemType Directory -Force -Path $Downloads, $Tools, $Build, $Logs, $Prefix | Out-Null
 
@@ -101,24 +139,24 @@ Add-ToPath @((Join-Path $PerlDir 'perl\bin'), $NasmDir)
 $summary = New-Object System.Collections.Generic.List[string]
 
 # ---- OpenSSL -------------------------------------------------------------------------------------------
-$sslWant = "openssl=$($ssl.OPENSSL_VERSION) target=VC-WIN64A-dringg(crt=MD,no-pdb) cl=$clVersion"
+$sslWant = "openssl=$($ssl.OPENSSL_VERSION) target=VC-WIN64A-dringg(crt=$crtName,no-pdb) cl=$clVersion"
 $sslStamp = Join-Path $Prefix '.openssl-stamp'
 $sslLibs = @((Join-Path $Prefix 'lib\libssl.lib'), (Join-Path $Prefix 'lib\libcrypto.lib'))
 if (Test-Stamp $sslStamp $sslWant $sslLibs) {
     Write-Step "OpenSSL $($ssl.OPENSSL_VERSION): up to date"
 } else {
-    Write-Step "OpenSSL $($ssl.OPENSSL_VERSION): building (VC-WIN64A, static, /MD, no PDB; takes a while with nmake)"
+    Write-Step "OpenSSL $($ssl.OPENSSL_VERSION): building (VC-WIN64A, static, /$crtName, no PDB; takes a while with nmake)"
     $tar = Join-Path $Downloads "openssl-$($ssl.OPENSSL_VERSION).tar.gz"
     Get-VerifiedDownload $ssl.OPENSSL_URL $tar (& $pin 'openssl')
     $src = Join-Path $Build "openssl-$($ssl.OPENSSL_VERSION)"
-    if (Test-Path $src) { Remove-Item -Recurse -Force $src }
+    Remove-DependencyPath @($src)
     Expand-Source $tar $Build
     $log = Join-Path $Logs 'openssl.log'; Set-Content -LiteralPath $log -Value "OpenSSL build"
     # no-shared: static libs. For them VC-WIN64A compiles with "/Zi /Fdossl_static.pdb /MT /Zl": a separate
     # PDB that consumers never find (thousands of LNK4099 warnings when linking DringgCore.lib) and the
     # static CRT. The target VC-WIN64A-dringg (a --config file, OpenSSL's supported way to adjust a target)
-    # inherits everything from VC-WIN64A but sets the library flags to "/Zl" only; -MD on the command line
-    # then selects the DLL CRT, so the objects match the /MD consumers exactly (dllimport'ed CRT, no PDB).
+    # inherits everything from VC-WIN64A but sets library flags to "/Zl" only. The explicit -MD or -MT
+    # below selects the matching CRT without adding a separate PDB dependency.
     # --openssldir is left at OpenSSL's Windows default (under "C:\Program Files\Common Files\SSL", writable
     # by administrators only): the libraries look for openssl.cnf there at initialisation, so it must not
     # point at a user-writable build directory. Engines, modules and DSO loading are disabled anyway.
@@ -127,7 +165,7 @@ if (Test-Stamp $sslStamp $sslWant $sslLibs) {
         'my %targets = (',
         '    "VC-WIN64A-dringg" => { inherit_from => [ "VC-WIN64A" ], lib_cflags => "/Zl" },',
         ');')
-    $configure = '"' + (Join-Path $PerlDir 'perl\bin\perl.exe') + '" Configure --config="' + $sslConf + '" VC-WIN64A-dringg -MD ' +
+    $configure = '"' + (Join-Path $PerlDir 'perl\bin\perl.exe') + '" Configure --config="' + $sslConf + '" VC-WIN64A-dringg -' + $crtName + ' ' +
         'no-shared no-tests no-apps no-docs no-module no-legacy no-dso --prefix="' + $Prefix + '"'
     Invoke-Logged $log $src $configure
     # Guard: the flags really are what the comment above says.
@@ -137,43 +175,46 @@ if (Test-Stamp $sslStamp $sslWant $sslLibs) {
     # Installed by hand: "nmake install_dev" also copies ossl_static.pdb, which this configuration does not
     # produce. Headers (public + generated; in-tree build) and the two static libraries are all the core needs.
     $sslInc = Join-Path $Prefix 'include\openssl'
-    if (Test-Path $sslInc) { Remove-Item -Recurse -Force $sslInc }
+    Remove-DependencyPath @($sslInc)
     New-Item -ItemType Directory -Force -Path $sslInc, (Join-Path $Prefix 'lib') | Out-Null
     Get-ChildItem (Join-Path $src 'include\openssl') -Filter *.h | Where-Object { $_.Name -notlike '__DECC_*' } |
         Copy-Item -Destination $sslInc
     Copy-Item (Join-Path $src 'libssl.lib'), (Join-Path $src 'libcrypto.lib') (Join-Path $Prefix 'lib')
     foreach ($l in $sslLibs) { if (-not (Test-Path $l)) { throw "OpenSSL build produced no $l" } }
-    foreach ($l in $sslLibs) { Assert-DynamicCrt $l }
+    foreach ($l in $sslLibs) { Assert-SelectedCrt $l }
     Set-Content -LiteralPath $sslStamp -Value $sslWant
-    Remove-Item -Recurse -Force $src   # ~1 GB of objects; the install tree is all that is needed
+    Remove-DependencyPath @($src)   # ~1 GB of objects; the install tree is all that is needed
 }
 $summary.Add("OpenSSL $($ssl.OPENSSL_VERSION): $($sslLibs -join ', ')")
 
 # ---- Opus ----------------------------------------------------------------------------------------------
-$opusWant = "opus=$($opus.OPUS_VERSION) crt=MD cl=$clVersion"
+$opusWant = "opus=$($opus.OPUS_VERSION) crt=$crtName cl=$clVersion"
+# Opus overrides CMAKE_MSVC_RUNTIME_LIBRARY from this upstream option; its default is /MD.
+$opusRuntimeOption = if ($staticRuntime) { '-DOPUS_STATIC_RUNTIME=ON ' } else { '' }
+if ($staticRuntime) { $opusWant += ' static-runtime=ON' }
 $opusStamp = Join-Path $Prefix '.opus-stamp'
 $opusLib = Join-Path $Prefix 'lib\opus.lib'
 if (Test-Stamp $opusStamp $opusWant @($opusLib)) {
     Write-Step "Opus $($opus.OPUS_VERSION): up to date"
 } else {
-    Write-Step "Opus $($opus.OPUS_VERSION): building (CMake + Ninja, static, /MD)"
+    Write-Step "Opus $($opus.OPUS_VERSION): building (CMake + Ninja, static, /$crtName)"
     $tar = Join-Path $Downloads "opus-$($opus.OPUS_VERSION).tar.gz"
     Get-VerifiedDownload $opus.OPUS_URL $tar (& $pin 'opus')
     $src = Join-Path $Build "opus-$($opus.OPUS_VERSION)"
     $bld = Join-Path $Build 'opus-build'
-    foreach ($d in $src, $bld) { if (Test-Path $d) { Remove-Item -Recurse -Force $d } }
+    Remove-DependencyPath @($src, $bld)
     Expand-Source $tar $Build
     $log = Join-Path $Logs 'opus.log'; Set-Content -LiteralPath $log -Value "Opus build"
     Invoke-Logged $log $Build ('cmake -S "' + $src + '" -B "' + $bld + '" -G Ninja -DCMAKE_BUILD_TYPE=Release ' +
-        '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL -DBUILD_SHARED_LIBS=OFF -DOPUS_BUILD_SHARED_LIBRARY=OFF ' +
+        '-DCMAKE_MSVC_RUNTIME_LIBRARY=' + $cmakeRuntime + ' ' + $opusRuntimeOption + '-DBUILD_SHARED_LIBS=OFF -DOPUS_BUILD_SHARED_LIBRARY=OFF ' +
         '-DOPUS_BUILD_TESTING=OFF -DOPUS_BUILD_PROGRAMS=OFF -DOPUS_INSTALL_PKG_CONFIG_MODULE=OFF ' +
         '-DOPUS_INSTALL_CMAKE_CONFIG_MODULE=OFF -DCMAKE_INSTALL_PREFIX="' + $Prefix + '"')
     Invoke-Logged $log $Build ('cmake --build "' + $bld + '"')
     Invoke-Logged $log $Build ('cmake --install "' + $bld + '"')
     if (-not (Test-Path $opusLib)) { throw "Opus build produced no $opusLib" }
-    Assert-DynamicCrt $opusLib
+    Assert-SelectedCrt $opusLib
     Set-Content -LiteralPath $opusStamp -Value $opusWant
-    Remove-Item -Recurse -Force $src, $bld
+    Remove-DependencyPath @($src, $bld)
 }
 $summary.Add("Opus $($opus.OPUS_VERSION): $opusLib")
 
@@ -181,27 +222,27 @@ $summary.Add("Opus $($opus.OPUS_VERSION): $opusLib")
 # Default amalgamation options plus SQLITE_OMIT_LOAD_EXTENSION (the core never loads extensions; less attack
 # surface). Everything the core uses is in the default build: WAL, secure_delete, SQLITE_DBCONFIG_DEFENSIVE,
 # SQLITE_DBCONFIG_TRUSTED_SCHEMA, sqlite3_wal_checkpoint_v2, SQLITE_OPEN_FULLMUTEX (SQLITE_THREADSAFE=1).
-$sqliteFlags = '/nologo /c /O2 /MD /W3 /DSQLITE_THREADSAFE=1 /DSQLITE_OMIT_LOAD_EXTENSION'
+$sqliteFlags = '/nologo /c /O2 /' + $crtName + ' /W3 /DSQLITE_THREADSAFE=1 /DSQLITE_OMIT_LOAD_EXTENSION'
 $sqliteWant = "sqlite=$($sqlite.SQLITE_VERSION) flags=$sqliteFlags cl=$clVersion"
 $sqliteStamp = Join-Path $Prefix '.sqlite-stamp'
 $sqliteLib = Join-Path $Prefix 'lib\sqlite3.lib'
 if (Test-Stamp $sqliteStamp $sqliteWant @($sqliteLib, (Join-Path $Prefix 'include\sqlite3.h'))) {
     Write-Step "SQLite $($sqlite.SQLITE_VERSION): up to date"
 } else {
-    Write-Step "SQLite $($sqlite.SQLITE_VERSION): building the amalgamation (static, /MD)"
+    Write-Step "SQLite $($sqlite.SQLITE_VERSION): building the amalgamation (static, /$crtName)"
     $zip = Join-Path $Downloads "$($sqlite.SQLITE_AMALGAMATION).zip"
     Get-VerifiedDownload $sqlite.SQLITE_URL $zip (& $pin 'sqlite')
     $src = Join-Path $Build $sqlite.SQLITE_AMALGAMATION
-    if (Test-Path $src) { Remove-Item -Recurse -Force $src }
+    Remove-DependencyPath @($src)
     Expand-Source $zip $Build
     $log = Join-Path $Logs 'sqlite.log'; Set-Content -LiteralPath $log -Value "SQLite build"
     Invoke-Logged $log $src "cl $sqliteFlags sqlite3.c"
     New-Item -ItemType Directory -Force -Path (Join-Path $Prefix 'lib'), (Join-Path $Prefix 'include') | Out-Null
     Invoke-Logged $log $src ('lib /nologo /OUT:"' + $sqliteLib + '" sqlite3.obj')
     Copy-Item (Join-Path $src 'sqlite3.h'), (Join-Path $src 'sqlite3ext.h') (Join-Path $Prefix 'include')
-    Assert-DynamicCrt $sqliteLib
+    Assert-SelectedCrt $sqliteLib
     Set-Content -LiteralPath $sqliteStamp -Value $sqliteWant
-    Remove-Item -Recurse -Force $src
+    Remove-DependencyPath @($src)
 }
 $summary.Add("SQLite $($sqlite.SQLITE_VERSION): $sqliteLib")
 
@@ -215,17 +256,17 @@ $summary.Add("SQLite $($sqlite.SQLITE_VERSION): $sqliteLib")
 # OpenSSL and Opus headers come from INCLUDE (/p:UseEnv=true makes the projects honour INCLUDE/LIB).
 $cfgHash = Get-TextHash (Join-Path $Root 'third_party\config_site.h')
 $wmmePatchHash = Get-TextHash (Join-Path $Root 'scripts\patch-pjsip-wmme.ps1')
-$pjWant = "pjsip=$($pj.PJSIP_VERSION) config_site=$cfgHash wmme_names=$wmmePatchHash cfg=Release-Dynamic|x64,no-pdb,no-autolink2 cl=$clVersion deps=[$sslWant][$opusWant]"
+$pjWant = "pjsip=$($pj.PJSIP_VERSION) config_site=$cfgHash wmme_names=$wmmePatchHash cfg=$pjConfiguration|x64,no-pdb,no-autolink2 cl=$clVersion deps=[$sslWant][$opusWant]"
 $pjStamp = Join-Path $PjPrefix '.pjsip-stamp'
 $pjLib = Join-Path $PjPrefix 'lib\pjproject.lib'
 if (Test-Stamp $pjStamp $pjWant @($pjLib, (Join-Path $PjPrefix 'include\pjsua2.hpp'))) {
     Write-Step "PJSIP $($pj.PJSIP_VERSION): up to date"
 } else {
-    Write-Step "PJSIP $($pj.PJSIP_VERSION): building (msbuild pjproject-vs14.sln, Release-Dynamic|x64, toolset v143)"
+    Write-Step "PJSIP $($pj.PJSIP_VERSION): building (msbuild pjproject-vs14.sln, $pjConfiguration|x64, toolset v143)"
     $tar = Join-Path $Downloads "pjproject-$($pj.PJSIP_VERSION).tar.gz"
     Get-VerifiedDownload $pj.PJSIP_URL $tar (& $pin 'pjsip')
     $src = Join-Path $Build "pjproject-$($pj.PJSIP_VERSION)"
-    if (Test-Path $src) { Remove-Item -Recurse -Force $src }
+    Remove-DependencyPath @($src)
     Expand-Source $tar $Build
     Copy-Item (Join-Path $Root 'third_party\config_site.h') (Join-Path $src 'pjlib\include\pj\config_site.h')
     & (Join-Path $Root 'scripts\patch-pjsip-wmme.ps1') -SourceRoot $src
@@ -263,25 +304,25 @@ if (Test-Stamp $pjStamp $pjWant @($pjLib, (Join-Path $PjPrefix 'include\pjsua2.h
     $env:INCLUDE = (Join-Path $Prefix 'include') + ';' + $env:INCLUDE
     try {
         Invoke-Logged $log $src ('msbuild pjproject-vs14.sln /nologo /m /v:minimal /t:libpjproject ' +
-            '/p:Configuration=Release-Dynamic /p:Platform=x64 /p:PlatformToolset=v143 /p:UseEnv=true ' +
+            '/p:Configuration=' + $pjConfiguration + ' /p:Platform=x64 /p:PlatformToolset=v143 /p:UseEnv=true ' +
             '/p:ForceImportBeforeCppTargets="' + $noPdb + '"')
     } finally { $env:INCLUDE = $savedInclude }
-    $built = Get-ChildItem (Join-Path $src 'lib') -Filter 'libpjproject-*-Release-Dynamic.lib' | Select-Object -First 1
-    if (-not $built) { throw "PJSIP build produced no lib\libpjproject-*-Release-Dynamic.lib" }
-    if (Test-Path $PjPrefix) { Remove-Item -Recurse -Force $PjPrefix }
+    $built = Get-ChildItem (Join-Path $src 'lib') -Filter "libpjproject-*-$pjConfiguration.lib" | Select-Object -First 1
+    if (-not $built) { throw "PJSIP build produced no lib\libpjproject-*-$pjConfiguration.lib" }
+    Remove-DependencyPath @($PjPrefix)
     New-Item -ItemType Directory -Force -Path (Join-Path $PjPrefix 'lib'), (Join-Path $PjPrefix 'include') | Out-Null
     Copy-Item $built.FullName $pjLib
     # Same header layout as PJSIP's "make install": the five include trees merged into one.
     foreach ($part in 'pjlib', 'pjlib-util', 'pjnath', 'pjmedia', 'pjsip') {
         Copy-Item -Recurse -Force (Join-Path $src "$part\include\*") (Join-Path $PjPrefix 'include')
     }
-    Assert-DynamicCrt $pjLib
+    Assert-SelectedCrt $pjLib
     Set-Content -LiteralPath $pjStamp -Value $pjWant
-    Remove-Item -Recurse -Force $src
+    Remove-DependencyPath @($src)
 }
 $summary.Add("PJSIP $($pj.PJSIP_VERSION): $pjLib")
 
-Write-Step "done: dependencies for windows-x64 in $Prefix"
+Write-Step "done: dependencies for $installFolder (/$crtName) in $Prefix"
 foreach ($s in $summary) { Write-Host "    $s" }
 Get-ChildItem (Join-Path $Prefix 'lib'), (Join-Path $PjPrefix 'lib') -Filter *.lib |
     ForEach-Object { Write-Host ("    {0,-60} {1,8:N1} MB" -f $_.FullName.Substring($Root.Length + 1), ($_.Length / 1MB)) }

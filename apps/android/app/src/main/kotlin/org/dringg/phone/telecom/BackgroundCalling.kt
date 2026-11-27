@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import org.dringg.phone.ManualExit
 
 /** Explicit user preference, independent of Activity and engine lifetimes. No boot or alarm restart. */
 object BackgroundCalling {
@@ -15,6 +16,7 @@ object BackgroundCalling {
     fun isEnabled(context: Context): Boolean = preferences(context).getBoolean(ENABLED, false)
 
     fun setEnabled(context: Context, enabled: Boolean): Boolean {
+        if (ManualExit.blocked(context)) return false
         if (!enabled) {
             preferences(context).edit { putBoolean(ENABLED, false) }
             if (BackgroundCallingService.running) {
@@ -33,6 +35,7 @@ object BackgroundCalling {
 
     /** Only called from the resumed Activity; never attempts a prohibited background launch. */
     fun resume(context: Context) {
+        if (ManualExit.blocked(context)) return
         if (!isEnabled(context)) return
         if (notificationsAllowed(context)) start(context)
         else if (BackgroundCallingService.running) {
@@ -43,6 +46,7 @@ object BackgroundCalling {
 
     /** A validated high-priority FCM callback supplies Android's temporary background-start exemption. */
     fun wakeForPush(context: Context): Boolean {
+        if (ManualExit.blocked(context)) return false
         if (!notificationsAllowed(context)) return false
         return start(context, BackgroundCallingService.PUSH_WAKE)
     }
@@ -59,6 +63,7 @@ object BackgroundCalling {
     private fun preferences(context: Context) = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
     private fun start(context: Context, action: String? = null): Boolean = try {
+        if (ManualExit.blocked(context)) return false
         ContextCompat.startForegroundService(context, Intent(context, BackgroundCallingService::class.java).setAction(action))
         true
     } catch (_: IllegalStateException) {

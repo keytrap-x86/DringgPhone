@@ -61,6 +61,8 @@ def main():
     }
     (output / "verification.json").write_text(json.dumps(report, indent=2) + "\n")
     (output / "SHA256SUMS.txt").write_text(digest + "  " + destination.name + "\n")
+    subprocess.run(["node", str(ROOT / "scripts/stage-releases.mjs"), "--file", str(destination),
+                    "--name", f"DringgPhone-Tauri-{version}-windows-x64.exe"], check=True, stdout=subprocess.DEVNULL)
     print(json.dumps(report, indent=2))
 
 

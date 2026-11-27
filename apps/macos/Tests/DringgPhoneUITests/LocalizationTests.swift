@@ -3,6 +3,7 @@ import XCTest
 @testable import DringgPhoneUI
 
 /// The catalog of DringgPhoneUI (`Sources/DringgPhoneUI/Resources/Localizable.xcstrings`) and the macOS-specific wiring.
+@MainActor
 final class UILocalizationTests: XCTestCase {
     private let checks = CatalogChecks(target: "DringgPhoneUI")
 
@@ -50,6 +51,8 @@ final class UILocalizationTests: XCTestCase {
             XCTAssertEqual(L("Open System Settings"), "Ouvrir Réglages Système")
             let name = "Alice"
             XCTAssertEqual(L("Answer call from \(name)"), "Répondre à l’appel de Alice")
+            let numbers = 2
+            XCTAssertEqual(L("\(name) · \(numbers) numbers"), "Alice · 2 numéros", "two-argument key of the transfer sheet")
         }
     }
 

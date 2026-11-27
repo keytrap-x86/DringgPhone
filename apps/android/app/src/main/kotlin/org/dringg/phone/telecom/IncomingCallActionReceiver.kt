@@ -8,11 +8,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.dringg.app.core.domain.CallId
 import org.dringg.app.core.domain.CallState
 import org.dringg.phone.DringgApplication
+import org.dringg.phone.ManualExit
 import java.util.UUID
 
 /** Only explicit immutable notification PendingIntents can reach this non-exported receiver. */
 class IncomingCallActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (ManualExit.blocked(context)) return
         // Call IDs can be reused after process restart. Never let an old action decline an unrelated new call.
         if (intent.action != DECLINE || intent.getStringExtra(SESSION) != session || !intent.hasExtra(CALL)) return
         val call = CallId(intent.getIntExtra(CALL, -1))

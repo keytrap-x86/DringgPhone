@@ -9,6 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.dringg.app.core.domain.EngineException
@@ -34,6 +36,8 @@ import org.dringg.binding.LogLevel
 import org.dringg.phone.demo.DemoSupport
 import org.dringg.phone.engine.EngineHolder
 import org.dringg.phone.engine.NativeEngine
+import org.dringg.phone.engine.StartupFailure
+import org.dringg.phone.engine.StartupStage
 import org.dringg.phone.platform.AndroidClock
 import org.dringg.phone.platform.AndroidNetworkMonitor
 import org.dringg.phone.platform.SharedPreferencesStore
@@ -73,6 +77,7 @@ class AppContainer(
     val ids: IdGenerator = IdGenerator { randomUuid() },
     val callIntegration: CallIntegration = NoCallIntegration,
     val contactsRepository: org.dringg.app.core.contacts.ContactsRepository = org.dringg.app.core.contacts.MemoryContactsRepository(),
+    private val startupAllowed: () -> Boolean = { true },
 ) {
     val holder = EngineHolder()
     val store = Store(StoreConfig(holder, clock, secrets, prefs, identity))
@@ -85,6 +90,10 @@ class AppContainer(
     private val incomingAvailability = IncomingAvailabilityGuard(
         state = { store.state },
         hostedEnabled = { id -> HostedGatewaySupport.controllerFor(this)?.desiredEnabled(id) },
+        masterAllows = { id -> HostedGatewaySupport.controllerFor(this)?.acceptsIncoming(id) != false },
+        rejectBranch = { call -> queue.submit {
+            try { (holder.target as? NativeEngine)?.declineIncoming(call) } catch (_: EngineException) { }
+        }; Unit },
         reject = { call -> queue.submit {
             try { holder.hangUp(call) } catch (_: EngineException) {
                 // It may already have ended. Never log a caller, native exception or provider response here.
@@ -124,19 +133,30 @@ class AppContainer(
     @Volatile private var lastDnsWarning: List<String>? = null
     private var pollJob: Job? = null
     @Volatile private var started = false
+    @Volatile private var manuallyExiting = false
+    private val lifecycleLock = Any()
+    private var shutdownRequest: Deferred<Unit>? = null
+    @Volatile internal var startupFailure: StartupFailure? = null
+        private set
 
     /** Creates the engine and starts the store. Idempotent; returns at once. */
     fun start() {
-        if (started) return
-        started = true
+        synchronized(lifecycleLock) {
+            if (started || manuallyExiting || !startupAllowed()) return
+            started = true
+        }
         scope.launch(Dispatchers.IO) {
-            tlsTrust?.invoke()?.let { (summary, path) ->
-                tlsTrustSummary = summary
-                tlsBundlePath = path
-            }
-            engineDnsServers = network?.readNow()?.dnsServers
+            var stage = StartupStage.TlsTrust
             val engine = try {
+                tlsTrust?.invoke()?.let { (summary, path) ->
+                    tlsTrustSummary = summary
+                    tlsBundlePath = path
+                }
+                stage = StartupStage.NetworkSnapshot
+                engineDnsServers = network?.readNow()?.dnsServers
+                stage = StartupStage.EngineCreation
                 engineFactory({ event ->
+                    if (manuallyExiting || !startupAllowed()) return@engineFactory
                     try { if (incomingAvailability.shouldProject(event)) store.applyEvent(event) } finally {
                         when (event) {
                             is Event.CallStateChanged -> CallEvidenceProbe.record(1, 2, event.account.raw, event.call.raw,
@@ -147,24 +167,51 @@ class AppContainer(
                         }
                     }
                 }) { level, message -> logs.append(level, message, clock.now()) }
-            } catch (e: EngineException) {
-                store.failStart(PresentableError.fromEngine(e, L10n.s.action(Action.StartEngine)))
-                return@launch
             } catch (e: Throwable) {
-                store.failStart(PresentableError(L10n.s.actionFailed(L10n.s.action(Action.StartEngine)), e.message ?: e.javaClass.simpleName))
+                val failure = StartupFailure.capture(stage, e)
+                startupFailure = failure
+                logs.append(org.dringg.app.core.presentation.LogSeverity.Error, "[app] startup failed: ${failure.text}", clock.now())
+                store.failStart(if (e is EngineException) PresentableError.fromEngine(e, L10n.s.action(Action.StartEngine)) else
+                    PresentableError(L10n.s.actionFailed(L10n.s.action(Action.StartEngine)), failure.text))
                 return@launch
             }
-            holder.target = engine
+            val accepted = synchronized(lifecycleLock) {
+                if (manuallyExiting || !startupAllowed()) false else {
+                    holder.target = engine
+                    queue.submit { if (!manuallyExiting && startupAllowed()) store.start() else engine.shutdown() }
+                    true
+                }
+            }
+            if (!accepted) { engine.shutdown(); return@launch }
             CallEvidenceProbe.engineReady(engine)
-            queue.submit { store.start() }
-            startNetwork()
+            if (!manuallyExiting && startupAllowed()) startNetwork()
         }
     }
 
+    /** Closes all native intent entry immediately; blocking shutdown stays on the serial IO queue. */
+    fun beginManualExit() {
+        synchronized(lifecycleLock) {
+            if (manuallyExiting) return
+            manuallyExiting = true
+            shutdownRequest = queue.submit { store.shutdown() }
+            queue.close()
+        }
+        pollJob?.cancel()
+        network?.stop()
+        callIntegration.shutdown()
+    }
+
+    suspend fun shutdownForManualExit() {
+        beginManualExit()
+        try { shutdownRequest?.await() } finally { scope.cancel() }
+    }
+
     private fun startNetwork() {
+        if (manuallyExiting || !startupAllowed()) return
         val n = network ?: return
         coordinator.start()
         n.start { reading ->
+            if (manuallyExiting || !startupAllowed()) return@start
             networkSummary = reading.summary
             noteDnsChange(reading.dnsServers)
             coordinator.receivePath(store, reading.snapshot, clock.now())
@@ -192,17 +239,18 @@ class AppContainer(
 
     /** The app returned to the foreground: re-register (coalesced like a wake on the desktop). */
     fun onForeground() {
-        if (!started) return
+        if (!started || manuallyExiting || !startupAllowed()) return
         coordinator.receiveWake(clock.now())
         schedulePoll()
     }
 
     private fun schedulePoll() {
+        if (manuallyExiting || !startupAllowed()) return
         val deadline = coordinator.nextDeadline ?: return
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
             delay((deadline.millis - clock.now().millis).coerceAtLeast(0))
-            queue.submit { coordinator.pollAndRun(store, clock.now()) }
+            queue.submit { if (!manuallyExiting && startupAllowed()) coordinator.pollAndRun(store, clock.now()) }
         }
     }
 
@@ -314,6 +362,7 @@ class AppContainer(
                 tlsTrust = if (demo) null else prepareTrust,
                 callIntegration = if (nullAudio || demo) NoCallIntegration else AndroidRingtone.integration(context),
                 contactsRepository = org.dringg.app.core.contacts.FileContactsRepository(File(File(databasePath).absoluteFile.parentFile, "contacts.csv")),
+                startupAllowed = { !ManualExit.blocked(context.applicationContext) },
             )
             if (!demo && !nullAudio) {
                 CallEvidenceProbe.initialize(context.applicationContext,

@@ -19,6 +19,7 @@ class RingtoneCallIntegration(
     private var notificationOwned = false
     private var latestState: AppState? = null
     private var playing = false // dispatcher confined
+    private var shuttingDown = false
 
     @Synchronized
     override fun stateChanged(old: AppState, new: AppState) { latestState = new; update(new) }
@@ -30,8 +31,14 @@ class RingtoneCallIntegration(
         update(latestState ?: current)
     }
 
+    @Synchronized override fun shutdown() {
+        shuttingDown = true
+        requested = false
+        dispatch { playing = false; playback.stop() }
+    }
+
     private fun update(new: AppState) {
-        val wanted = !notificationOwned && new.engine == EngineStatus.Running &&
+        val wanted = !shuttingDown && !notificationOwned && new.engine == EngineStatus.Running &&
             new.calls.values.any { it.state == CallState.Incoming && !it.userHandled }
         if (wanted == requested) return
         requested = wanted

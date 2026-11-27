@@ -3,6 +3,7 @@ mod clock;
 #[allow(dead_code)]
 mod contacts_file;
 mod dto;
+mod hosted;
 #[allow(dead_code)]
 mod ids;
 #[cfg(target_os = "macos")]
@@ -190,9 +191,30 @@ fn show_window(app: &tauri::AppHandle) {
         let _ = w.set_focus();
     }
 }
+#[tauri::command]
+fn show_main_window(app: tauri::AppHandle, route: String) -> Result<(), String> {
+    if !["dial", "calls", "history", "contacts", "settings"].contains(&route.as_str()) {
+        return Err("Unknown phone view".into());
+    }
+    show_window(&app);
+    app.emit_to("main", "dringg://navigate", route)
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn show_call_window(app: tauri::AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("call")
+        .ok_or("Call window unavailable")?;
+    window.show().map_err(|e| e.to_string())?;
+    window.unminimize().map_err(|e| e.to_string())?;
+    window.set_focus().map_err(|e| e.to_string())
+}
 pub(crate) fn show(app: &tauri::AppHandle, route: &str) {
-    show_window(app);
-    let _ = app.emit("dringg://navigate", route);
+    if route == "calls" {
+        let _ = show_call_window(app.clone());
+    } else {
+        let _ = show_main_window(app.clone(), route.into());
+    }
 }
 pub(crate) fn request_quit(app: &tauri::AppHandle) {
     if QUITTING.swap(true, Ordering::SeqCst) {
@@ -450,6 +472,10 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
+                if window.label() == "call" {
+                    let _ = window.hide();
+                    return;
+                }
                 let app = window.app_handle();
                 let backend = app.state::<Backend>();
                 if backend
@@ -472,7 +498,12 @@ pub fn run() {
             import_macos,
             reveal_database,
             open_system_settings,
-            copy_address
+            copy_address,
+            show_call_window,
+            show_main_window,
+            hosted::hosted_state,
+            hosted::hosted_refresh,
+            hosted::hosted_select_master
         ])
         .build(tauri::generate_context!())
         .expect("build Dringg Phone")

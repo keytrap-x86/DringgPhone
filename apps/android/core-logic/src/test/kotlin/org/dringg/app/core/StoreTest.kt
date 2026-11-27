@@ -50,6 +50,22 @@ import org.junit.Test
 
 /** Port of intents/tests.rs and storage/mod.rs tests (store and intent models against the fake engine). */
 class StoreTest {
+    @Test fun idleOnlyRefreshPreservesAccountWhenNativeCallArrivesBeforeUiEvent() {
+        val r = Rig.started()
+        val settings = stored(1, "alice")
+        assertNull(r.store.saveAccount(settings, "fixture-password"))
+        val original = r.store.state.profiles.single()
+        val added = r.engine.addedConfigs().size
+        r.engine.failNext("removeAccountIfIdle", EngineException.fromStatus(2, "Native account has a live call"), 1)
+        assertNotNull(r.store.saveAccount(original.settings, null, onlyIfIdle = true))
+        assertEquals(original, r.store.state.profiles.single())
+        assertEquals(added, r.engine.addedConfigs().size)
+        assertFalse(r.engine.calls().any { it.startsWith("removeAccount:") || it.startsWith("hangUp:") })
+        assertEquals("fixture-password", r.secrets.password(settings.id))
+        assertNull(r.store.saveAccount(original.settings, null, onlyIfIdle = true))
+        assertTrue(r.engine.calls().contains("removeAccountIfIdle:${original.engineId!!.raw}"))
+        assertTrue(r.store.state.profiles.single().engineId != original.engineId)
+    }
     private fun hintKey(r: Rig, id: Uuid) = r.store.identity.prefKey("hasPassword.$id")
 
     // ---- From StoreTests ----

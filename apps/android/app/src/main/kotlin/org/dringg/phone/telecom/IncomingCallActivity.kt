@@ -49,6 +49,7 @@ import org.dringg.phone.AppContainer
 import org.dringg.phone.DringgApplication
 import org.dringg.phone.MainActivity
 import org.dringg.phone.R
+import org.dringg.phone.ManualExit
 import org.dringg.phone.syncLanguage
 import org.dringg.phone.ui.AppViewModel
 import org.dringg.phone.ui.rememberIncomingAnswer
@@ -71,6 +72,7 @@ class IncomingCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         syncLanguage(this)
         super.onCreate(savedInstanceState)
+        if (ManualExit.blocked(this)) { finish(); return }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         @Suppress("DEPRECATION")
         if (Build.VERSION.SDK_INT < 27) window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
@@ -137,6 +139,7 @@ class IncomingCallActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); accept(intent) }
 
     private fun accept(intent: Intent?) {
+        if (ManualExit.blocked(this)) { finish(); return }
         val candidate = IncomingCallIntents.request(intent)
         if (candidate == null || candidate.session != IncomingCallActionReceiver.session || !candidate.isViewable(IncomingCallActionReceiver.session, container.store.state)) { finish(); return }
         request = candidate

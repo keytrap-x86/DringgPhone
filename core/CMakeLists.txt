@@ -167,6 +167,71 @@ if(ANDROID)
     "-Wl,--version-script=${_dg_so_map}" "-Wl,-z,max-page-size=16384" "-Wl,--no-undefined")
 endif()
 
+# Desktop shared library (ADR 0016): libdringg.dylib / libdringg.so / dringg.dll, the whole dringg_core archive
+# plus PJSIP, OpenSSL and Opus in ONE library that exports only the C ABI (dg_*), so a host without a C toolchain
+# (Go with purego / syscall.LoadLibrary, no cgo) can load it at run time. Additive: OFF by default, the static
+# target above is unchanged. The exported names are read from the public header (every DG_API ... dg_*( ... )),
+# so a new function is exported without touching this file.
+option(DRINGG_BUILD_DESKTOP_SHARED "Build the desktop shared library of the core (target dringg_desktop_shared)" OFF)
+if(DRINGG_BUILD_DESKTOP_SHARED AND NOT ANDROID AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  # The header is a configure dependency: a new dg_* declaration re-runs configure and regenerates the export list.
+  set(_dg_header "${CMAKE_CURRENT_SOURCE_DIR}/include/dringg/dringg.h")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_dg_header}")
+  file(STRINGS "${_dg_header}" _dg_decls REGEX "DG_CALL +dg_[a-z0-9_]+ *\\(")
+  set(_dg_exports "")
+  foreach(_dg_line IN LISTS _dg_decls)
+    if(_dg_line MATCHES "DG_CALL +(dg_[a-z0-9_]+) *\\(")
+      list(APPEND _dg_exports "${CMAKE_MATCH_1}")
+    endif()
+  endforeach()
+  list(REMOVE_DUPLICATES _dg_exports)
+  list(LENGTH _dg_exports _dg_export_count)
+  if(_dg_export_count LESS 20)
+    message(FATAL_ERROR "desktop shared library: found only ${_dg_export_count} dg_* declarations in dringg.h")
+  endif()
+  message(STATUS "desktop shared library exports ${_dg_export_count} dg_* functions")
+
+  set(_dg_dsk_src "${CMAKE_CURRENT_BINARY_DIR}/dringg_desktop_so.c")
+  file(WRITE "${_dg_dsk_src}" "/* libdringg: dringg_core is linked in whole (core/CMakeLists.txt). */\n")
+  add_library(dringg_desktop_shared SHARED "${_dg_dsk_src}")
+  set_target_properties(dringg_desktop_shared PROPERTIES OUTPUT_NAME dringg LINKER_LANGUAGE CXX)
+  target_link_libraries(dringg_desktop_shared PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,dringg_core>")
+
+  if(APPLE)
+    # One symbol per line, with the leading underscore of Mach-O.
+    set(_dg_dsk_list "${CMAKE_CURRENT_BINARY_DIR}/libdringg.exports")
+    set(_dg_text "")
+    foreach(_dg_name IN LISTS _dg_exports)
+      string(APPEND _dg_text "_${_dg_name}\n")
+    endforeach()
+    file(WRITE "${_dg_dsk_list}" "${_dg_text}")
+    set_target_properties(dringg_desktop_shared PROPERTIES LINK_DEPENDS "${_dg_dsk_list}" MACOSX_RPATH ON)
+    target_link_options(dringg_desktop_shared PRIVATE "-Wl,-exported_symbols_list,${_dg_dsk_list}" "-Wl,-dead_strip")
+  elseif(WIN32)
+    # MSVC: the module-definition file is the export list (DG_API is not dllexport in the static objects);
+    # /WHOLEARCHIVE comes from the WHOLE_ARCHIVE link feature above. NOT built or run on this host.
+    set(_dg_dsk_def "${CMAKE_CURRENT_BINARY_DIR}/dringg.def")
+    set(_dg_text "LIBRARY dringg\nEXPORTS\n")
+    foreach(_dg_name IN LISTS _dg_exports)
+      string(APPEND _dg_text "    ${_dg_name}\n")
+    endforeach()
+    file(WRITE "${_dg_dsk_def}" "${_dg_text}")
+    set_target_properties(dringg_desktop_shared PROPERTIES LINK_DEPENDS "${_dg_dsk_def}")
+    target_link_options(dringg_desktop_shared PRIVATE "/DEF:${_dg_dsk_def}")
+  else()
+    # Linux: a version script; everything else stays local to the library.
+    set(_dg_dsk_map "${CMAKE_CURRENT_BINARY_DIR}/libdringg.map")
+    set(_dg_text "{\n  global:\n")
+    foreach(_dg_name IN LISTS _dg_exports)
+      string(APPEND _dg_text "    ${_dg_name};\n")
+    endforeach()
+    string(APPEND _dg_text "  local:\n    *;\n};\n")
+    file(WRITE "${_dg_dsk_map}" "${_dg_text}")
+    set_target_properties(dringg_desktop_shared PROPERTIES LINK_DEPENDS "${_dg_dsk_map}")
+    target_link_options(dringg_desktop_shared PRIVATE "-Wl,--version-script=${_dg_dsk_map}" "-Wl,--no-undefined")
+  endif()
+endif()
+
 if(DRINGG_BUILD_TESTS)
   add_subdirectory(tests)
 endif()

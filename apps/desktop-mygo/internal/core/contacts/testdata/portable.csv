@@ -1,0 +1,5 @@
+name,address,email,notes
+"Élodie, support","+33 (1) 23-45-67-89","elodie@example.com","First line
+Second line with ""quotes"""
+"Alice","sip:Alice@EXAMPLE.com","","SIP user names keep their case"
+"Bob","1002","bob@example.com","Extension"

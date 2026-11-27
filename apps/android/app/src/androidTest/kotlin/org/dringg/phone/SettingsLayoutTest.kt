@@ -97,7 +97,6 @@ class SettingsLayoutTest {
     private inner class Api : HostedGatewayApi {
         val mutations = AtomicInteger()
         val observations = AtomicInteger()
-        override fun enroll(invite: String): HostedGatewaySession = error("No enrollment in a layout fixture")
         override fun createAccount(session: HostedGatewaySession, id: Uuid, label: String, provider: HostedProviderUpload): HostedCreatedAccount =
             error("No provider upload in a layout fixture")
         override fun accountStatus(session: HostedGatewaySession, remoteId: String): HostedAccountStatus {

@@ -1,5 +1,5 @@
 //! Calls tab: the focused call as an expanded card (remote party, state badge, live duration, SRTP lock only when
-//! active, codec, Mute / Hold / Transfer… / Keypad / Hang up, blind-transfer progress), other calls as rows (Switch /
+//! active, codec, Mute / Hold / Transfer… / Keypad / Hang up, transfer progress), other calls as rows (Switch /
 //! Hold / Transfer… / Hang up), hints, ended-call reason then dismissal (`CallCardPresentation::auto_dismiss_after_secs`).
 //! The audio notice ("Connecting audio…" / failure) is shown at the top of the tab exactly while a call is live
 //! (`AudioNotice::make` returns `None` otherwise). Transfer… asks the shell to open the transfer sheet
@@ -28,8 +28,6 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 pub enum CallsEvent {
-    /// The card's Keypad button: show the Dial tab (its pad sends tones to this call).
-    ShowKeypad,
     /// Transfer… on the card or a row: the shell opens the transfer sheet for `call`.
     Transfer { call: CallId, name: String },
 }
@@ -38,6 +36,8 @@ pub struct CallsView {
     model: Entity<AppModel>,
     /// Ended calls whose dismissal timer is running.
     dismissing: HashSet<CallId>,
+    pub keypad_call: Option<CallId>,
+    dedicated: bool,
     _sub: Subscription,
 }
 
@@ -50,7 +50,13 @@ impl CallsView {
             this.schedule_dismissals(cx);
             cx.notify();
         });
-        CallsView { model, dismissing: HashSet::new(), _sub: sub }
+        CallsView { model, dismissing: HashSet::new(), keypad_call: None, dedicated: false, _sub: sub }
+    }
+
+    pub fn new_window(cx: &mut Context<Self>) -> Self {
+        let mut view = Self::new(cx);
+        view.dedicated = true;
+        view
     }
 
     /// Ended calls whose card says "collapse after N s" are dismissed after N s (failures and missed calls stay).
@@ -78,14 +84,19 @@ impl CallsView {
         }
     }
 
-    fn act(id: CallId, name: &str, a: CardAction, cx: &mut Context<Self>) {
+    fn act(&mut self, id: CallId, name: &str, a: CardAction, cx: &mut Context<Self>) {
         match a {
             CardAction::Answer => intents::submit(cx, move |s| { let _ = s.answer(id); }),
             CardAction::Decline | CardAction::HangUp => intents::submit(cx, move |s| { let _ = s.hang_up(id); }),
             CardAction::Mute => intents::submit(cx, move |s| { let _ = s.toggle_mute(id); }),
-            CardAction::Hold => intents::submit(cx, move |s| { let _ = s.toggle_hold(id); }),
+            CardAction::Hold => {
+                let supervision = self.model.read(cx).supervision.clone();
+                intents::submit(cx, move |s| {
+                    if !supervision.lock().unwrap_or_else(|p| p.into_inner()).snapshot(&s.state()).is_some_and(|session| session.source == id) { let _ = s.toggle_hold(id); }
+                });
+            },
             CardAction::Dismiss => intents::submit(cx, move |s| s.dismiss_call(id)),
-            CardAction::Keypad => cx.emit(CallsEvent::ShowKeypad),
+            CardAction::Keypad => { self.keypad_call = if self.keypad_call == Some(id) { None } else { Some(id) }; cx.notify(); },
             CardAction::Transfer => cx.emit(CallsEvent::Transfer { call: id, name: name.to_string() }),
         }
     }
@@ -129,7 +140,7 @@ impl CallsView {
                 .rounded(px(radius::MD))
                 .secondary()
                 .accessibility_label(aria)
-                .on_click(cx.listener(move |_, _, _, cx| Self::act(id, &n, a, cx)));
+                .on_click(cx.listener(move |this, _, _, cx| this.act(id, &n, a, cx)));
             if terminal {
                 b = b.label(label).icon(icon);
             } else {
@@ -141,8 +152,10 @@ impl CallsView {
             }
             if a == CardAction::Transfer {
                 // A second transfer is disabled while one is in progress (the core refuses it as well).
-                b = b.disabled(!p.transfer_enabled);
+                b = b.disabled(!p.transfer_enabled || m.consultation.is_some());
             }
+            if a == CardAction::Hold { b = b.disabled(m.consultation.as_ref().is_some_and(|session| session.source == id)); }
+            if a == CardAction::Keypad { b = b.disabled(dringg_app_core::presentation::dial::dtmf_target(m.state.audio_focus_call()) != Some(id)); }
             b = match a {
                 CardAction::HangUp | CardAction::Decline => b.danger(),
                 CardAction::Answer => b.success(),
@@ -217,10 +230,25 @@ impl CallsView {
             card = card.child(caption(tr!(Msg::ToAccount, account = sanitize(a, 120)), cx).overflow_hidden().text_ellipsis());
         }
         card = card.child(info_row);
+        if self.dedicated {
+            let address = c.remote_uri.clone();
+            card = card.child(caption(sanitize(&c.remote_uri, 256), cx))
+                .child(Button::new("card-copy-address").label(t(Msg::CopyNumber)).accessibility_label(t(Msg::CopyNumber)).ghost().on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(address.clone()))));
+        }
         if let Some(t) = &p.transfer {
             card = card.child(transfer_status("transfer", t, id, cx));
         }
-        card.child(actions.test_support()).children(end_action).test_support().into_any_element()
+        let mut card = card.child(actions.test_support()).children(end_action);
+        if self.keypad_call == Some(id) && dringg_app_core::presentation::dial::dtmf_target(m.state.audio_focus_call()) == Some(id) {
+            let mut pad = div().id("in-call-keypad").role(Role::Group).aria_label(t(Msg::Keypad)).grid().grid_cols(3).gap(px(space::S2));
+            for digit in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"] {
+                pad = pad.child(Button::new(format!("call-tone-{digit}")).label(digit).accessibility_label(digit).secondary().h(px(42.)).on_click(move |_, _, cx| {
+                    intents::submit(cx, move |store| { let _ = store.send_dtmf_to(id, digit); });
+                }));
+            }
+            card = card.child(caption(t(Msg::CallKeypadHint), cx)).child(pad.test_support());
+        }
+        card.test_support().into_any_element()
     }
 
     fn row(&self, r: &CallRowPresentation, c: &CallInfo, idx: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -242,17 +270,23 @@ impl CallsView {
             };
             let bid = format!("row-{idx}-{slug}");
             let n = name.clone();
+            let supervision = m.supervision.clone();
             let mut b = Button::new(ElementId::Name(bid.into())).label(label).dense().w_full().min_w_0().h(px(36.)).rounded(px(radius::MD)).secondary().accessibility_label(aria).on_click(cx.listener(move |_, _, _, cx| match a {
                 CallRowAction::Answer => intents::submit(cx, move |s| { let _ = s.answer(id); }),
                 CallRowAction::Decline | CallRowAction::HangUp => intents::submit(cx, move |s| { let _ = s.hang_up(id); }),
-                CallRowAction::SwitchTo => intents::submit(cx, move |s| { let _ = s.switch_to(id); }),
-                CallRowAction::Hold => intents::submit(cx, move |s| { let _ = s.hold(id); }),
+                CallRowAction::SwitchTo => { let supervision = supervision.clone(); intents::submit(cx, move |s| {
+                    if !supervision.lock().unwrap_or_else(|p| p.into_inner()).snapshot(&s.state()).is_some_and(|session| session.source == id) { let _ = s.switch_to(id); }
+                }); },
+                CallRowAction::Hold => { let supervision = supervision.clone(); intents::submit(cx, move |s| {
+                    if !supervision.lock().unwrap_or_else(|p| p.into_inner()).snapshot(&s.state()).is_some_and(|session| session.source == id) { let _ = s.hold(id); }
+                }); },
                 CallRowAction::Dismiss => intents::submit(cx, move |s| s.dismiss_call(id)),
                 CallRowAction::Transfer => cx.emit(CallsEvent::Transfer { call: id, name: n.clone() }),
             }));
             if a == CallRowAction::Transfer {
-                b = b.disabled(!r.transfer_enabled);
+                b = b.disabled(!r.transfer_enabled || m.consultation.is_some());
             }
+            if matches!(a, CallRowAction::Hold | CallRowAction::SwitchTo) { b = b.disabled(m.consultation.as_ref().is_some_and(|session| session.source == id)); }
             b = match a {
                 CallRowAction::HangUp | CallRowAction::Decline => b.danger(),
                 CallRowAction::Answer => b.success(),
@@ -296,7 +330,8 @@ impl CallsView {
 impl Render for CallsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = self.model.read(cx).state.clone();
-        let rows = call_list::rows_below_incoming_banner(&s);
+        let rows = if self.dedicated { call_list::rows(&s) } else { call_list::rows_below_incoming_banner(&s) };
+        if self.keypad_call.is_some_and(|id| dringg_app_core::presentation::dial::dtmf_target(s.audio_focus_call()) != Some(id)) { self.keypad_call = None; }
         if s.calls.is_empty() {
             return div()
                 .id("calls-empty")
@@ -316,6 +351,28 @@ impl Render for CallsView {
         }
         let expanded = call_list::expanded_call_id(&s);
         let mut col = div().id("calls-view").flex().flex_col().gap(px(space::S2)).p(px(space::S3));
+        if let Some(session) = self.model.read(cx).consultation.clone() {
+            use dringg_app_core::intents::ConsultationPhase;
+            let source = session.source;
+            let message = match session.phase {
+                ConsultationPhase::Calling => Msg::ConsultationCalling,
+                ConsultationPhase::Ready => Msg::ConsultationReady,
+                ConsultationPhase::Completing => Msg::Transferring,
+                ConsultationPhase::Failed => Msg::ConsultationFailed,
+            };
+            let model = self.model.clone();
+            let return_model = model.clone();
+            col = col.child(div().id("call-consultation").role(Role::Group).aria_label(t(Msg::SupervisedTransfer)).flex().flex_col().gap(px(space::S2)).p(px(space::S3)).bg(tokens(color::SURFACE, cx))
+                .child(text(typography::TITLE, t(Msg::SupervisedTransfer)))
+                .child(caption(sanitize(&session.destination, 256), cx))
+                .child(widgets::status_line("consultation-status", t(message), caption(t(message), cx)))
+                .child(Button::new("consultation-complete").label(t(Msg::CompleteTransfer)).primary().disabled(session.phase != ConsultationPhase::Ready || self.model.read(cx).supervision_busy).on_click(move |_, _, cx| {
+                    model.update(cx, |m, cx| m.supervision_job(cx, move |model, store| model.complete(store, source)));
+                }))
+                .child(Button::new("consultation-return").label(t(Msg::ReturnToCaller)).secondary().disabled(session.phase == ConsultationPhase::Completing || self.model.read(cx).supervision_busy).on_click(move |_, _, cx| {
+                    return_model.update(cx, |m, cx| m.supervision_job(cx, move |model, store| model.cancel(store, source)));
+                })).test_support());
+        }
         if let Some(n) = AudioNotice::make(&s) {
             col = col.child(audio_notice(&n, cx));
         }

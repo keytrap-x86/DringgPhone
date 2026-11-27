@@ -11,6 +11,26 @@ fn secret_error(action: Msg, e: &crate::platform::SecretStoreError) -> Presentab
 }
 
 impl Store {
+    pub fn refresh_account_route_if_idle(&self, id: Uuid) -> IntentResult {
+        let profile = self.state().profiles.iter().find(|p|p.id()==id).cloned().ok_or_else(||PresentableError::new("SIP account unavailable","Account changed during connection"))?;
+        let password = self.cfg.secrets.password(id).map_err(|e|secret_error(Msg::ActionReadSavedPassword,&e))?;
+        if let Some(old)=profile.engine_id {
+            if let Err(error)=self.cfg.engine.remove_account_if_idle(old) {
+                if error.kind != ErrorKind::NotFound { return Err(PresentableError::from_engine(&error,Msg::ActionUpdateAccount)); }
+            }
+            self.update(|s| {
+                s.account_removed(old);
+                if let Some(p)=s.profiles.iter_mut().find(|p|p.id()==id) { p.engine_id=None; }
+            });
+        }
+        let config=profile.settings.configuration();
+        let new=self.perform(Msg::ActionAddAccount,|e|e.add_account(&config,password.as_deref()))?;
+        self.update(|s| {
+            s.account_added(new,AccountSummary::from_config(&config));
+            s.profile_upserted(AccountProfile::with_engine(profile.settings,new));
+        });
+        Ok(())
+    }
     fn hints(&self) -> PasswordHints<'_> {
         PasswordHints { prefs: self.cfg.prefs.as_ref(), identity: &self.cfg.identity }
     }

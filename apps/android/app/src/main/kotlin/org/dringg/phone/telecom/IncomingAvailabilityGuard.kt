@@ -14,6 +14,9 @@ internal class IncomingAvailabilityGuard(
     private val hostedEnabled: (Uuid) -> Boolean?,
     /** Schedules a real native rejection off the event thread. */
     private val reject: (CallId) -> Unit,
+    private val masterAllows: (Uuid) -> Boolean = { true },
+    /** Explicit 486/480 only. With no such adapter, withhold UI without issuing a global decline. */
+    private val rejectBranch: (CallId) -> Unit = {},
 ) {
     private val rejected = LinkedHashSet<CallId>()
 
@@ -35,11 +38,12 @@ internal class IncomingAvailabilityGuard(
         val profile = snapshot.profiles.firstOrNull { it.engineId == event.account }
         val offline = snapshot.wasAccountRemoved(event.account) ||
             profile?.let { !it.settings.enabled || hostedEnabled(it.id) == false } == true
-        if (!offline) return true
+        val anotherMaster = profile?.let { !masterAllows(it.id) } == true
+        if (!offline && !anotherMaster) return true
         rejected += call
         // Native ids are monotonic; retaining recent rejected ids also filters terminal/duplicate callbacks.
         if (rejected.size > 128) rejected.remove(rejected.first())
-        reject(call)
+        if (offline) reject(call) else rejectBranch(call)
         return false
     }
 }

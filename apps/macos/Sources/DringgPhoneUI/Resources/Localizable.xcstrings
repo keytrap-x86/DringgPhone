@@ -141,6 +141,22 @@
         }
       }
     },
+    "%@ · %lld numbers" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$lld numbers"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$lld numéros"
+          }
+        }
+      }
+    },
     "A transfer of this call is in progress" : {
       "localizations" : {
         "fr" : {
@@ -187,6 +203,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Comptes…"
+          }
+        }
+      }
+    },
+    "Add a SIP account to see its current master device." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoutez un compte SIP pour voir son appareil maître actuel."
           }
         }
       }
@@ -331,12 +357,44 @@
         }
       }
     },
+    "Audio devices" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio devices"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Périphériques audio"
+          }
+        }
+      }
+    },
     "Auth user name (optional)" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nom d’utilisateur d’authentification (facultatif)"
+          }
+        }
+      }
+    },
+    "Blind transfer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blind transfer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfert direct"
           }
         }
       }
@@ -401,6 +459,33 @@
         }
       }
     },
+    "Call routing options" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Options de réception"
+          }
+        }
+      }
+    },
+    "Call to consult" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Call to consult"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appeler pour consulter"
+          }
+        }
+      }
+    },
     "Call with %@, %@" : {
       "localizations" : {
         "fr" : {
@@ -417,6 +502,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Appel depuis %@"
+          }
+        }
+      }
+    },
+    "Calling your contact. Your caller is on hold." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calling your contact. Your caller is on hold."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appel du contact. Votre appelant est en attente."
           }
         }
       }
@@ -451,6 +552,28 @@
         }
       }
     },
+    "Calls on %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appels sur %@"
+          }
+        }
+      }
+    },
+    "Calls on this Mac" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appels sur ce Mac"
+          }
+        }
+      }
+    },
     "Calls you make and receive appear here." : {
       "localizations" : {
         "fr" : {
@@ -467,6 +590,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Annuler"
+          }
+        }
+      }
+    },
+    "Choose a number" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a number"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir un numéro"
           }
         }
       }
@@ -511,6 +650,70 @@
         }
       }
     },
+    "Complete transfer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Complete transfer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminer le transfert"
+          }
+        }
+      }
+    },
+    "Completing transfer…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completing transfer…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfert en cours…"
+          }
+        }
+      }
+    },
+    "Contact" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contact"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contact"
+          }
+        }
+      }
+    },
+    "Copy address" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy address"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier l’adresse"
+          }
+        }
+      }
+    },
     "Copy Remote URI" : {
       "localizations" : {
         "fr" : {
@@ -537,6 +740,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Impossible de l’ouvrir"
+          }
+        }
+      }
+    },
+    "Current master: unknown (reconnecting)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appareil maître actuel : inconnu (reconnexion)"
           }
         }
       }
@@ -641,6 +854,16 @@
         }
       }
     },
+    "Devices using the same SIP account connect automatically. An online computer receives incoming calls before a phone." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les appareils utilisant le même compte SIP se connectent automatiquement. Un ordinateur en ligne reçoit les appels avant un téléphone."
+          }
+        }
+      }
+    },
     "Dial" : {
       "localizations" : {
         "fr" : {
@@ -697,6 +920,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nom affiché (facultatif)"
+          }
+        }
+      }
+    },
+    "Done" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminé"
           }
         }
       }
@@ -951,6 +1184,26 @@
         }
       }
     },
+    "Hosted devices" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appareils hébergés"
+          }
+        }
+      }
+    },
+    "Hosted devices…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appareils hébergés…"
+          }
+        }
+      }
+    },
     "Incoming call from %@" : {
       "localizations" : {
         "fr" : {
@@ -1101,6 +1354,22 @@
         }
       }
     },
+    "New call" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New call"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvel appel"
+          }
+        }
+      }
+    },
     "No accounts" : {
       "localizations" : {
         "fr" : {
@@ -1127,6 +1396,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucun appel pour l’instant"
+          }
+        }
+      }
+    },
+    "No device available" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun appareil disponible"
           }
         }
       }
@@ -1177,6 +1457,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Les notifications sont désactivées pour Dringg Phone. Les appels entrants s’affichent toujours dans la fenêtre. Activez-les dans Réglages Système > Notifications."
+          }
+        }
+      }
+    },
+    "Number" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Number"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numéro"
           }
         }
       }
@@ -1361,6 +1657,38 @@
         }
       }
     },
+    "Receive calls here" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recevoir les appels ici"
+          }
+        }
+      }
+    },
+    "Receive here" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recevoir ici"
+          }
+        }
+      }
+    },
+    "Reconnecting…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnexion…"
+          }
+        }
+      }
+    },
     "Register this account" : {
       "localizations" : {
         "fr" : {
@@ -1421,6 +1749,22 @@
         }
       }
     },
+    "Return to caller" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Return to caller"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revenir à l’appelant"
+          }
+        }
+      }
+    },
     "Reveal %@ in Finder" : {
       "localizations" : {
         "fr" : {
@@ -1437,6 +1781,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Afficher dans le Finder"
+          }
+        }
+      }
+    },
+    "Send your caller directly to the destination." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send your caller directly to the destination."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transférez directement votre appelant vers le destinataire."
+          }
+        }
+      }
+    },
+    "Showing the first 64 contacts. Refine your search." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Showing the first 64 contacts. Refine your search."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les 64 premiers contacts sont affichés. Affinez votre recherche."
+          }
+        }
+      }
+    },
+    "Speak privately before connecting your caller." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speak privately before connecting your caller."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parlez en privé avant de passer votre appelant."
+          }
+        }
+      }
+    },
+    "Speak privately, then complete the transfer." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speak privately, then complete the transfer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parlez en privé, puis terminez le transfert."
           }
         }
       }
@@ -1611,6 +2019,22 @@
         }
       }
     },
+    "Supervised transfer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supervised transfer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfert supervisé"
+          }
+        }
+      }
+    },
     "Switch to call with %@" : {
       "localizations" : {
         "fr" : {
@@ -1681,16 +2105,6 @@
         }
       }
     },
-    "Transfer %@ to another number or SIP address. You are disconnected once it goes through." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transférez %@ vers un autre numéro ou une autre adresse SIP. Vous êtes déconnecté dès que le transfert aboutit."
-          }
-        }
-      }
-    },
     "Transfer call" : {
       "localizations" : {
         "fr" : {
@@ -1711,6 +2125,22 @@
         }
       }
     },
+    "Transfer could not be completed. Return to your caller." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfer could not be completed. Return to your caller."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le transfert n’a pas abouti. Revenez à l’appelant."
+          }
+        }
+      }
+    },
     "Transfer destination" : {
       "localizations" : {
         "fr" : {
@@ -1727,6 +2157,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Transférer cet appel vers un autre numéro"
+          }
+        }
+      }
+    },
+    "Transfer type" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfer type"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type de transfert"
           }
         }
       }
@@ -1791,12 +2237,48 @@
         }
       }
     },
+    "Type a number" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type a number"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisir un numéro"
+          }
+        }
+      }
+    },
     "Unmute" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Réactiver le micro"
+          }
+        }
+      }
+    },
+    "Updating master device…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changement de l’appareil maître…"
+          }
+        }
+      }
+    },
+    "Use automatic selection" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sélection automatique"
           }
         }
       }
@@ -1870,8 +2352,7 @@
           }
         }
       }
-    }
-,
+    },
     "Contacts" : {
       "localizations" : {
         "fr" : {

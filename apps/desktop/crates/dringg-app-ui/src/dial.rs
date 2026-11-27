@@ -10,7 +10,7 @@ use crate::app::{self, intents, AppModel};
 use gpui_kit::component::Sizable as _;
 use crate::theme::tokens;
 use crate::widgets::{self, caption, choice_group, probed, text, Choice, IconName};
-use dringg_app_core::design::{color, space, typography};
+use dringg_app_core::design::{color, size, space, typography};
 use dringg_app_core::i18n::{t, Msg};
 use dringg_app_core::tr;
 use dringg_app_core::domain::{CallId, PresentableError, Uuid};
@@ -19,7 +19,8 @@ use dringg_app_core::presentation::dial;
 use dringg_app_core::state::EngineStatus;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme, Disableable};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::{ActiveTheme, Disableable, Icon};
 use gpui_kit::*;
 use std::sync::{Arc, Mutex};
 
@@ -361,6 +362,68 @@ impl Render for DialView {
             }));
         } else if let Some((_, t)) = &effective {
             col = col.child(caption(tr!(Msg::CallingFrom, account = t), cx));
+        }
+
+        let realtime = self.model.read(cx).realtime.clone();
+        let notice_id = effective.as_ref().map(|e| e.0).or_else(|| s.profiles.first().map(|p| p.id()));
+        if let Some((id, link)) = notice_id.and_then(|id| realtime.links.iter().find(|l| l.client_account_id == id.to_string()).map(|l| (id, l))) {
+            let account = realtime.observation.as_ref().and_then(|o| o.accounts.iter().find(|a| a.account_id == link.id));
+            let known = realtime.connected && account.is_some();
+            let master = account.and_then(|a| a.master.as_ref());
+            let here = known && master.is_some_and(|m| Some(&m.installation_id) == realtime.installation_id.as_ref());
+            let busy = realtime.selection.as_ref().is_some_and(|s| s.pending);
+            let pending = realtime.selection.as_ref().is_some_and(|s| s.pending && s.local_account_id == id.to_string());
+            let title = if !known { t(Msg::RealtimeReconnecting) } else if here { t(Msg::CallsRingHere) } else if let Some(master) = master {
+                tr!(Msg::CallsRingOn, name = dringg_app_core::presentation::text::sanitize(&master.name, 120))
+            } else { t(Msg::MasterNone) };
+            let accessible_title = if known { title.clone() } else { t(Msg::RealtimeDisconnected) };
+            let status = if pending { format!("{accessible_title} · {}", t(Msg::SwitchingDevices)) } else { accessible_title };
+            let mut row = div().id("master-notice-row").w_full().min_w_0().flex().flex_row().items_center().gap(px(space::S1)).min_h(px(size::CONTROL_HEIGHT))
+                .child(Icon::new(if pending { IconName::LoaderCircle } else if !known { IconName::WifiOff } else { IconName::PhoneIncoming })
+                    .size(px(14.)).text_color(tokens(color::TEXT_SECONDARY, cx)))
+                .child(div().flex_1().min_w_0().overflow_hidden().child(widgets::status_line("master-device-status", status,
+                    caption(title, cx).w_full().overflow_hidden().text_ellipsis().whitespace_nowrap())));
+            if known && !here && !busy && dialable.iter().any(|(profile, _)| *profile == id) {
+                let model = self.model.clone();
+                row = row.child(Button::new("receive-calls-here").label(t(Msg::ReceiveCallsHereShort))
+                    .accessibility_label(t(Msg::ReceiveCallsHere)).tooltip(t(Msg::ReceiveCallsHere)).ghost().small().h(px(size::CONTROL_HEIGHT))
+                    .on_click(move |_, _, cx| model.update(cx, |m, cx| {
+                        let mode = dringg_app_realtime::SelectionMode::ThisDevice;
+                        if let Some(client) = &m.realtime_client {
+                            match client.select(id, mode) {
+                                Ok(view) => m.realtime = view,
+                                Err(error) => m.realtime.selection = Some(dringg_app_realtime::Selection { local_account_id: id.to_string(), pending: false, error: Some(error), mode }),
+                            }
+                        }
+                        cx.notify();
+                    })));
+            }
+            if known && !busy {
+                let model = self.model.clone();
+                row = row.child(Button::new("automatic-master").label("⋯")
+                    .accessibility_label(t(Msg::CallReceptionOptions)).tooltip(t(Msg::CallReceptionOptions)).ghost().small()
+                    .w(px(size::CONTROL_HEIGHT)).h(px(size::CONTROL_HEIGHT))
+                    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                        let model = model.clone();
+                        menu.item(PopupMenuItem::new(t(Msg::AutomaticSelection)).on_click(move |_, _, cx| model.update(cx, |m, cx| {
+                            let mode = dringg_app_realtime::SelectionMode::Automatic;
+                            if let Some(client) = &m.realtime_client {
+                                match client.select(id, mode) {
+                                    Ok(view) => m.realtime = view,
+                                    Err(error) => m.realtime.selection = Some(dringg_app_realtime::Selection { local_account_id: id.to_string(), pending: false, error: Some(error), mode }),
+                                }
+                            }
+                            cx.notify();
+                        })))
+                    }));
+            }
+            let mut notice = div().id("master-notice").w_full().min_w_0().flex().flex_col().gap(px(space::S1)).child(row.test_support());
+            if known && !pending && realtime.selection.as_ref().is_some_and(|s| s.local_account_id == id.to_string() && s.error.is_some()) {
+                let error = t(Msg::DeviceSelectionFailed);
+                notice = notice.child(div().id("master-selection-error").role(Role::Alert).aria_label(error.clone())
+                    .child(caption(error, cx).text_color(tokens(color::STATE_ERROR, cx))).test_support());
+            }
+            col = col.child(notice.test_support());
         }
 
         let field = Input::new(&self.input).id("dial-field").aria_label(t(Msg::NumberOrSipAddress)).appearance(false).bordered(false).with_size(gpui_kit::component::Size::Large);

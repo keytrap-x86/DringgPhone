@@ -12,13 +12,15 @@ mod dial_pad;
 mod history_model;
 mod network;
 mod store;
+mod supervised;
 #[cfg(test)]
 mod tests;
 
 pub use audio_model::AudioDeviceModel;
 pub use calls::NotificationRoute;
+pub use supervised::{Consultation, ConsultationPhase, SupervisedTransferModel};
 pub use contacts_presence::{presence_account, ContactsPresence, PresenceSnapshot, MAX_CONTACT_PRESENCE};
-pub use dial_pad::{DialPadModel, PadMode, TransferSheetModel};
+pub use dial_pad::{DialPadModel, PadMode, TransferContact, TransferSheetModel};
 pub use history_model::{account_for_call_back, HistoryModel};
 pub use network::{NetworkCoordinator, PathChangePolicy};
 pub use store::{account_title_in, Meta, Store, StoreConfig, Subscriber};

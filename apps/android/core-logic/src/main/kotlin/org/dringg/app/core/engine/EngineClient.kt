@@ -31,6 +31,10 @@ interface EngineClient {
     /** `password` is forwarded to the engine only; it is never retained. */
     fun addAccount(config: AccountConfiguration, password: String?): AccountId
     fun removeAccount(id: AccountId)
+    fun removeAccountIfIdle(id: AccountId)
+    /** Nonblocking configuration observation for this native account lifetime, never inferred from saved routes. */
+    fun isGatewayRoutedAccount(id: AccountId): Boolean = false
+    fun accountIdentity(id: AccountId): NativeAccountIdentity? = null
     fun setRegistered(id: AccountId, registered: Boolean)
     fun subscribePresence(account: AccountId, destination: String): PresenceId
     fun unsubscribePresence(id: PresenceId)
@@ -71,6 +75,7 @@ object NoEngine : EngineClient {
     private fun err(): Nothing = throw EngineException.of(ErrorKind.InvalidState, L10n.s.engineNotRunning)
     override fun addAccount(config: AccountConfiguration, password: String?): AccountId = err()
     override fun removeAccount(id: AccountId) = err()
+    override fun removeAccountIfIdle(id: AccountId) = err()
     override fun setRegistered(id: AccountId, registered: Boolean) = err()
     override fun subscribePresence(account: AccountId, destination: String): PresenceId = err()
     override fun unsubscribePresence(id: PresenceId) = err()

@@ -117,6 +117,7 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
     }
 
     override fun accountRemove(handle: Long, id: Int) = fail("accountRemove") ?: ok("accountRemove:$id")
+    override fun accountRemoveIfIdle(handle: Long, id: Int) = fail("accountRemoveIfIdle") ?: ok("accountRemoveIfIdle:$id")
     override fun accountSetRegistered(handle: Long, id: Int, registered: Boolean) =
         fail("accountSetRegistered") ?: ok("setRegistered:$id:$registered")
 

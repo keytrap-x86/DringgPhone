@@ -16,7 +16,7 @@ apps/desktop/
                               instance, call links, autostart, URL handlers, tray, notifications, network/wake
                               sources, Windows DNS discovery, audio polling, microphone probe; third-party: windows-sys,
                               tray-icon (Windows/macOS), ksni + notify-rust (Linux)
-  crates/dringg-app-ui/       GPUI views (main window, settings window), theme from design tokens, `os` (wires the
+  crates/dringg-app-ui/       GPUI views (main, call and settings windows), theme from design tokens, `os` (wires the
                               platform crate in), binary `dringg-desktop`; third-party: GPUI Kit 0.9.1, futures, chrono
 ```
 
@@ -74,9 +74,10 @@ for t in x86_64-pc-windows-msvc x86_64-unknown-linux-gnu aarch64-unknown-linux-g
 done
 ```
 
-`dringg-app-ui` cannot be cross-checked from macOS: GPUI's build script needs `llvm-rc` (Windows) and
-`wayland-backend` a target C compiler (Linux). It is built natively instead: on Windows (BUILD-020, see "Windows";
-its Windows-only lines in `src/os/mod.rs` compile and pass clippy) and on Linux in the container.
+The GPUI UI requires platform build tools beyond the portable checks above: Windows resources and a genuine HLSL
+shader compiler for Windows, and a target C compiler plus Wayland development inputs for Linux. The baseline native
+Windows build is BUILD-020 (see "Windows"); Linux builds use the documented container. Current Windows cross-build
+provenance and executable evidence are tracked in the later release section and `../../docs/TEST_REPORT.md`.
 
 | Setting | Effect |
 |---|---|
@@ -115,8 +116,8 @@ Decline), "not on speaker" hint, ended reason then 3 s dismissal (failures and u
 destination field with the dial field's input rules, Transfer / Cancel / Escape, the core's validation error inline (the
 sheet stays open); on success it closes and the card/row shows "Transfer requested… / accepted… / Transferring… /
 Transferred", "Transfer failed (400 Bad Request)" (dismissible, retry possible) or, when the call ended after the peer
-accepted, the neutral "Transfer outcome unknown"; Transfer… is disabled while a transfer is in progress. No attended
-transfer. **History** (Mod+3): newest first, 50 per page (more on scroll near the end, when focus reaches the last rows,
+accepted, the neutral "Transfer outcome unknown"; Transfer… is disabled while a transfer is in progress. The later
+desktop call-window extension below adds supervised transfer and contact selection. **History** (Mod+3): newest first, 50 per page (more on scroll near the end, when focus reaches the last rows,
 or "Show older calls"), reload on the core's history-changed event; rows: direction/missed icon + word, sanitised name and
 address, account, "Today at 14:32", talk time, SRTP lock; double-click or Enter = call back (the entry's own account; an
 unregistered one shows the inline error), buttons Call back / Copy number / Delete, "Clear history…" with confirmation,
@@ -241,8 +242,8 @@ detector instead.
 ## Deferred (later tasks; nothing of it is shown in the UI)
 
 Toasts with COM activation / `incomingCall` scenario (own WinRT code), removing the call-link registration from the UI,
-logind sleep signal, rtnetlink, `IMMNotificationClient`, packaging/signing, long-press 0 for "+" on the pad (type "+" instead), window size/position memory, attended transfer (the core has
-none), focus trapping for the transfer sheet (it replaces the content area instead; GPUI 0.3.12 has no modal host),
+logind sleep signal, rtnetlink, `IMMNotificationClient`, packaging/signing, long-press 0 for "+" on the pad (type "+" instead), window size/position memory,
+focus trapping for the transfer sheet (it replaces the content area instead; GPUI 0.3.12 has no modal host),
 history search/filter, multi-select delete, a context menu on history rows (buttons are used), live-region announcements
 (GPUI 0.3.12 has no live-region API: alerts are `Role::Alert` only).
 
@@ -333,8 +334,9 @@ puts `fxc.exe` (GPUI's release shader compiler) on `PATH`; no Developer prompt a
 - **DNS servers**: the core does not discover them on Windows (by design); `dringg_app_engine::dns` passes the adapters'
   servers (`dringg_app_platform::dns`, `GetAdaptersAddresses`). Known gap: an explicit list is never refreshed by the
   core; a change is logged and needs a restart.
-- **TLS**: the core has no Windows system trust store: `TlsTrustMode::System` fails, the app then runs without TLS and
-  shows the reason (needs `FileOnly` + a CA file until the core loads the Windows store).
+- **TLS**: the desktop adapter exports native Windows trust roots to a bounded PEM file in its own data directory and
+  passes it to the SIP core with `FileOnly`. Verification remains enabled. This bridge is cross-compiled; current
+  Windows runtime trust-store and SIP behavior remain unverified.
 - **Database**: one engine per database file is enforced with `LockFileEx`; the file inherits the ACL of
   `%LOCALAPPDATA%\<identity folder>` (no mode bits on Windows). Single instance additionally prevents a second process per
   identity and user session.
@@ -486,3 +488,88 @@ production id deliberately differs from the macOS Swift app's `org.dringg.phone`
 | Persistence/TLS status types | `domain::{PersistenceStatus, TlsStatus}` | ported |
 | `CoreDatabaseTests`, `LiveTests` | `dringg-app-engine/tests/live.rs` | live store + core tests (account 1003, SRTP, hold, DTMF, history, saved account; blind transfer to 602 fails with "Transfer failed (400 Bad Request)", call stays active, History model shows the row) |
 | `HistoryView`, `HistoryRowView`, `TransferSheet`, `CallCardView` transfer parts | `dringg-app-ui` `history.rs`, `transfer.rs`, `calls.rs` | ported (GPUI-006c) |
+
+
+## Dedicated call window and supervised transfer (2026-11-17)
+
+The GPUI application now opens a separate 380×660 call window (320×480 minimum) for each new live incoming or
+outgoing call without replacing the main workspace. Calls navigation reopens it; closing the call window leaves
+the underlying calls running. Incoming OS attention targets this surface, and notification suppression tracks
+both main and call-window foreground state.
+
+The window keeps incoming answer/decline, hangup, mute, hold/resume/switch, call-specific keypad, audio choices and
+call metadata together. Transfer provides blind/supervised choices, local-contact search and an editable typed
+number/SIP address. Supervision holds the original, dials on its account, enables Complete transfer after answer,
+and offers Return to caller. Its panel remains visible when consultation becomes the expanded call. Failed and
+unknown outcomes preserve recoverable calls; stale keypad and conflicting source actions are refused.
+
+`dringg-app-core::intents::SupervisedTransferModel` and `presentation::call_window::CallWindowPolicy` contain the
+GUI-independent rules. The existing serial intent queue performs engine/contact work; GPUI renders snapshots and
+keeps keypad input separate from editing and popup focus. The SIP core's attended API supplies genuine REFER/Replaces.
+
+See `../../docs/TEST_REPORT.md` for executed tests and artifact paths. The macOS development build is the executable
+`build/desktop/release/dringg-desktop`; it is not a native macOS `.app` distribution. Source/build checks on macOS do
+not verify current Windows/Linux runtime, physical audio or real-provider transfer/media.
+
+
+Current local receipt: `pnpm build:desktop` passed and produced the optimized arm64 executable above
+(36,567,088 bytes); `codesign --verify --strict` passed with a linker ad hoc signature and no TeamIdentifier.
+`cargo test -p dringg-app-core --lib --quiet` passed 282/282 and `cargo test -p dringg-app-ui --test ui --quiet`
+passed 65/65. The final shifted-`#` KeyDownEvent regression passed separately after the full suite; strict core/UI
+all-target Clippy passed again. These test-platform fixtures did not launch the normal app, read saved accounts or
+exercise Windows/Linux desktop or real-provider media behavior.
+
+## Windows x64 call-control release build (2026-11-17)
+
+The current portable release is `build/releases/windows-x64/gpui/DringgPhone-GPUI-0.1.0-x64.exe`
+(38,641,152 bytes). It includes the dedicated call window and blind/supervised transfers to contacts or typed
+numbers. The executable is unsigned and embeds the SIP/media/storage libraries, C/C++ runtimes and all sixteen
+genuine FXC shader blobs. Its PE import table contains only 30 Windows system DLLs; no application or Visual C++
+runtime DLLs must be copied beside it.
+
+Modern Windows OS components remain required, including Direct3D, DirectWrite, GDI+, UI Automation and ICU
+(`icuuc.dll`). [Microsoft supplies ICU beginning with Windows 10 Creators Update 1703](https://learn.microsoft.com/en-us/windows/win32/intl/international-components-for-unicode--icu-);
+that is an OS-dependency fact, not a tested minimum-version or graphics-driver compatibility result.
+
+With the cached SDK/CRT, LLVM/LLD, Rust Windows target, `cargo-xwin` and Docker available, run from the repository root:
+
+```sh
+python3 scripts/build-core-windows-cross.py
+python3 scripts/build-gpui-windows-shaders.py
+python3 scripts/build-gpui-windows-cross.py
+```
+
+The shader helper uses pinned Microsoft FXC and its native compiler DLL in isolated Wine to compile the exact
+pinned GPUI HLSL sources; it never substitutes shader placeholders. The application helper validates crate/source
+checksums and every DXBC stage/profile, snapshots the current desktop/binding/header sources, then applies only a
+build-script override in an ignored private workspace. The installed Cargo cache and repository lockfile are
+preserved; no dependency version changes are needed. `verification.json`, `SHA256SUMS.txt` and `pe-inspection.txt`
+are staged beside the EXE; source/compiler/shader provenance is under `build/windows-cross`.
+
+See `../../docs/TEST_REPORT.md` for exact build/hash evidence. These are cross-builds from macOS. No Windows
+application execution, provider transfer/media, physical audio, accessibility or Authenticode signing is claimed.
+The native Windows BUILD-020 receipt above remains a separate historical checkpoint.
+
+## Automatic account coordination (2026-11-17)
+
+`dringg-app-realtime` is shared with Tauri and owns native P256 enrollment, protected session credentials, account-scoped
+credential proofs, bounded HTTPS long polls and generated gateway routing. Same-account devices connect automatically;
+Settings → Accounts shows the current master and connection state. A registered desktop takes priority. Direct-only
+accounts retain their provider route; a desktop matching an enabled hosted account automatically adopts its own gateway
+TLS/SRTP route while preserving original settings/passwords. Account handoff uses `dg_account_remove_if_idle`, so a
+newly arrived call cannot be ended by a routing update. Authoritative fresh master status declines competing new forks
+with SIP486. Profile edits invalidate old observations immediately. No code association UI is used.
+
+The current Windows GPUI executable is 42,241,024 bytes, SHA256
+`b6e8ec20f7ac37faba350b98e91cae0530d3847e23fb540ec3110b6f32640cc3`. It is cross-built with genuine FXC shaders
+and static application/native runtimes; the import verifier passes. Current Windows execution remains unverified.
+The macOS GPUI release executable is under `build/releases/macos-arm64`; native Swift macOS remains the functional
+reference. See `docs/TEST_REPORT.md` for current build receipts and retained physical-device/media gates.
+
+**Transfer contact picker (2026-11-25).** The transfer sheet lists saved contacts as people: address-book entries with
+the same name (ignoring case and surrounding spaces) are one row ("Alice · 2 numbers"), and picking such a person shows
+a Number radio group; Transfer / Call to consult is disabled with "Choose which number to use." until one is chosen.
+This works for blind and supervised transfer, and typing a number or SIP address still works (editing the field ends
+the contact selection). The rule is `TransferContact` / `TransferSheetModel` in `dringg-app-core`, the same as the
+native macOS app; the address-book format is unchanged (one number per entry). Core and headless UI tests cover it;
+the binary was not launched, so layout and real transfers are unverified.

@@ -55,6 +55,7 @@ class NativeEngine private constructor(
 ) : EngineClient {
     private val appliedPush = AppliedPushRegistrations()
     private val presenceRoutes = PresenceRoutePolicy()
+    private val identities = java.util.concurrent.ConcurrentHashMap<AccountId, org.dringg.app.core.engine.NativeAccountIdentity>()
 
     private inline fun <T> mapped(block: () -> T): T = try {
         block()
@@ -82,14 +83,25 @@ class NativeEngine private constructor(
         )
         config.uuid?.let { appliedPush.recorded(it, id, push) }
         presenceRoutes.recorded(id, route != null)
+        identities[id] = org.dringg.app.core.engine.NativeAccountIdentity(org.dringg.app.core.engine.NativeAccountInstances.nextId(),
+            route?.remoteId?.let { org.dringg.app.core.engine.AppliedGatewayIdentity(it, route.username, route.domain) })
         id
     }
 
     override fun removeAccount(id: AccountId) = mapped {
         engine.removeAccount(org.dringg.binding.AccountId(id.raw))
+        identities.remove(id)
         appliedPush.removed(id)
         presenceRoutes.removed(id)
     }
+    override fun removeAccountIfIdle(id: AccountId) = mapped {
+        engine.removeAccountIfIdle(org.dringg.binding.AccountId(id.raw))
+        identities.remove(id)
+        appliedPush.removed(id)
+        presenceRoutes.removed(id)
+    }
+    override fun isGatewayRoutedAccount(id: AccountId): Boolean = presenceRoutes.isHosted(id)
+    override fun accountIdentity(id: AccountId) = identities[id]
     override fun subscribePresence(account: AccountId, destination: String): PresenceId = presenceRoutes.subscribe(account) {
         mapped { PresenceId(engine.subscribePresence(org.dringg.binding.AccountId(account.raw), destination).raw) }
     }
@@ -100,6 +112,8 @@ class NativeEngine private constructor(
         mapped { CallId(engine.makeCall(org.dringg.binding.AccountId(account.raw), destination).raw) }
     override fun answer(call: CallId) = mapped { engine.answer(org.dringg.binding.CallId(call.raw)) }
     override fun hangUp(call: CallId) = mapped { engine.hangUp(org.dringg.binding.CallId(call.raw)) }
+    /** A branch-local response leaves another device's provider fork ringing. */
+    fun declineIncoming(call: CallId) = mapped { engine.hangUp(org.dringg.binding.CallId(call.raw), 486) }
     override fun setHold(call: CallId, hold: Boolean) = mapped { engine.setHold(hold, org.dringg.binding.CallId(call.raw)) }
     override fun setMute(call: CallId, mute: Boolean) = mapped { engine.setMute(mute, org.dringg.binding.CallId(call.raw)) }
     override fun sendDtmf(call: CallId, digits: String) = mapped { engine.sendDtmf(digits, org.dringg.binding.CallId(call.raw)) }
@@ -200,6 +214,7 @@ class NativeEngine private constructor(
         engine.close()
         appliedPush.clear()
         presenceRoutes.clear()
+        identities.clear()
     }
 
     private fun toApp(s: BSelection) = when (s) {
@@ -351,10 +366,19 @@ class NativeEngine private constructor(
  * event sink is the store), and until [target] is set every call fails like [NoEngine].
  */
 class EngineHolder : EngineClient {
+    private val _identityChanges = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val identityChanges: kotlinx.coroutines.flow.StateFlow<Long> = _identityChanges
     @Volatile var target: EngineClient = NoEngine
+        set(value) { field = value; identityChanged() }
+    private fun identityChanged() {
+        do { val previous = _identityChanges.value; if (_identityChanges.compareAndSet(previous, previous + 1)) return } while (true)
+    }
 
-    override fun addAccount(config: AccountConfiguration, password: String?) = target.addAccount(config, password)
-    override fun removeAccount(id: AccountId) = target.removeAccount(id)
+    override fun addAccount(config: AccountConfiguration, password: String?) = target.addAccount(config, password).also { identityChanged() }
+    override fun removeAccount(id: AccountId) { try { target.removeAccount(id) } finally { identityChanged() } }
+    override fun removeAccountIfIdle(id: AccountId) { try { target.removeAccountIfIdle(id) } finally { identityChanged() } }
+    override fun isGatewayRoutedAccount(id: AccountId): Boolean = target.isGatewayRoutedAccount(id)
+    override fun accountIdentity(id: AccountId) = target.accountIdentity(id)
     override fun setRegistered(id: AccountId, registered: Boolean) = target.setRegistered(id, registered)
     override fun subscribePresence(account: AccountId, destination: String) = target.subscribePresence(account, destination)
     override fun unsubscribePresence(id: PresenceId) = target.unsubscribePresence(id)
@@ -380,5 +404,5 @@ class EngineHolder : EngineClient {
     override fun selectedAudioDevices() = target.selectedAudioDevices()
     override fun setAudioDevices(capture: AudioDeviceSelection, playback: AudioDeviceSelection) = target.setAudioDevices(capture, playback)
     override fun refreshAudioDevices() = target.refreshAudioDevices()
-    override fun shutdown() = target.shutdown()
+    override fun shutdown() { try { target.shutdown() } finally { identityChanged() } }
 }

@@ -7,6 +7,9 @@ pub trait Preferences: Send + Sync {
     fn get_string(&self, key: &str) -> Option<String>;
     fn set_string(&self, key: &str, value: &str);
     fn remove(&self, key: &str);
+    fn try_set_string(&self, _key: &str, _value: &str) -> Result<(), String> {
+        Err("Durable preferences unavailable".into())
+    }
 
     fn get_bool(&self, key: &str) -> Option<bool> {
         match self.get_string(key)?.as_str() {

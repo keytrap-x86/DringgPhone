@@ -40,6 +40,12 @@ class Registry:
     def account_call_enabled(self, account):
         return self.enabled
 
+    def master_endpoint(self, account):
+        return self.endpoints[0] if self.enabled and self.endpoints else None
+
+    def master_mode(self, account):
+        return "gateway"
+
     def push_target_allowed(self, account, installation, endpoint, token):
         return self.enabled and any(target["installation_id"] == installation and
                                     target["gateway_username"] == endpoint and target["token"] == token
@@ -126,6 +132,9 @@ class Channel:
     def hangup(self):
         self.hangups += 1
 
+    def decline_direct_master(self):
+        self.hangups += 1
+
 
 class WorkerTests(unittest.TestCase):
     def setup_worker(self, frames=None, outcomes=None, cancel_at=None, results=None):
@@ -136,26 +145,26 @@ class WorkerTests(unittest.TestCase):
         worker = IncomingCallWorker(registry, sender, channel, monotonic=clock.now)
         return worker, registry, sender, channel, clock
 
-    def test_persists_then_fans_out_all_devices_and_dials_generated_endpoints_in_parallel(self):
+    def test_persists_then_announces_and_dials_only_master(self):
         contacts = [Contact(ENDPOINT_B, "v2"), Contact(ENDPOINT_A, "v1")]
         worker, registry, sender, channel, _ = self.setup_worker([contacts])
         fanout = threading.Event()
         send, dial = sender.send, channel.dial
         def observed_send(*args):
             result = send(*args)
-            if len(sender.sent) == 2:
+            if len(sender.sent) == 1:
                 fanout.set()
             return result
         def ringing_dial(*args):
-            self.assertTrue(fanout.wait(1), "Both devices get the announcement while the call is pending")
+            self.assertTrue(fanout.wait(1), "The master gets the announcement while the call is pending")
             return dial(*args)
         sender.send, channel.dial = observed_send, ringing_dial
         result = worker.run(ACCOUNT, "Alice", "+33123")
         self.assertEqual("answered", result.state)
         self.assertEqual("answered", registry.calls[CALL]["state"])
-        self.assertEqual({"SyntheticToken_A", "SyntheticToken_B"}, {sent[0] for sent in sender.sent})
+        self.assertEqual({"SyntheticToken_A"}, {sent[0] for sent in sender.sent})
         self.assertTrue(all(sent[1] == CALL and sent[4] == 1000 for sent in sender.sent))
-        self.assertEqual([([ENDPOINT_A, ENDPOINT_B], CALL, 45)], channel.dials)
+        self.assertEqual([([ENDPOINT_A], CALL, 45)], channel.dials)
         self.assertEqual(0, channel.hangups)
         self.assertNotIn(CALL, repr(result))
 
@@ -205,6 +214,55 @@ class WorkerTests(unittest.TestCase):
         channel.tls_contacts = revoked_lookup
         self.assertEqual("answered", worker.run(ACCOUNT, "A", "1").state)
         self.assertEqual([([ENDPOINT_B], CALL, 45)], channel.dials)
+
+    def test_desktop_appearing_during_phone_wake_prevents_phone_dial(self):
+        worker, registry, _, channel, _ = self.setup_worker([[Contact(ENDPOINT_A, "v1")], [Contact(ENDPOINT_B, "v1")]])
+        winner = [ENDPOINT_A]
+        registry.master_endpoint = lambda account: winner[0]
+        lookup = channel.tls_contacts
+        def pc_connected(*args, **kwargs):
+            result = lookup(*args, **kwargs)
+            winner[0] = ENDPOINT_B
+            return result
+        channel.tls_contacts = pc_connected
+        self.assertEqual("answered", worker.run(ACCOUNT, "A", "1").state)
+        self.assertEqual([([ENDPOINT_B], CALL, 45)], channel.dials)
+
+    def test_desktop_master_suppresses_phone_push_even_with_phone_contact(self):
+        worker, registry, sender, channel, _ = self.setup_worker([[Contact(ENDPOINT_A, "v1"), Contact(ENDPOINT_B, "v1")]])
+        registry.master_endpoint = lambda account: ENDPOINT_B
+        sent = threading.Event()
+        send, dial = sender.send, channel.dial
+        def observed_send(*args):
+            result = send(*args)
+            sent.set()
+            return result
+        def ringing_dial(*args):
+            self.assertTrue(sent.wait(1))
+            return dial(*args)
+        sender.send, channel.dial = observed_send, ringing_dial
+        self.assertEqual("answered", worker.run(ACCOUNT, "A", "1").state)
+        self.assertEqual(["SyntheticToken_B"], [item[0] for item in sender.sent])
+        self.assertEqual([([ENDPOINT_B], CALL, 45)], channel.dials)
+
+    def test_queued_phone_push_is_discarded_after_computer_becomes_master(self):
+        worker, registry, sender, _, _ = self.setup_worker()
+        call = registry.create_call(ACCOUNT, "A", "1")
+        registry.master_endpoint = lambda account: ENDPOINT_B
+        worker._push(dict(registry.targets[0]), call)
+        self.assertEqual([], sender.sent)
+
+    def test_direct_computer_appearing_while_waking_stops_hosted_leg(self):
+        worker, registry, _, channel, _ = self.setup_worker([[Contact(ENDPOINT_A, "v1")]])
+        direct = [False]
+        registry.master_mode = lambda account: "direct" if direct[0] else "gateway"
+        lookup = channel.tls_contacts
+        def pc_registered(*args, **kwargs):
+            direct[0] = True
+            return lookup(*args, **kwargs)
+        channel.tls_contacts = pc_registered
+        self.assertEqual("ended", worker.run(ACCOUNT, "A", "1").state)
+        self.assertEqual([], channel.dials)
 
     def test_cancellation_during_wait_clears_pending_and_never_dials(self):
         worker, registry, _, channel, clock = self.setup_worker(cancel_at=0.5)
@@ -319,6 +377,11 @@ class AgiTests(unittest.TestCase):
         self.addCleanup(os.close, read_fd)
         output = io.StringIO()
         return AgiChannel(input_fd=read_fd, output=output), output
+
+    def test_direct_master_releases_only_gateway_branch_with_no_answer_cause(self):
+        channel, output = self.channel("200 result=-1\n")
+        channel.decline_direct_master()
+        self.assertEqual('EXEC Hangup "19"\n', output.getvalue())
 
     def test_contact_is_only_a_tls_eligibility_check_never_a_dial_argument(self):
         # Commas/options inside a registered Contact must never reach EXEC Dial.

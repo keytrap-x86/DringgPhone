@@ -9,6 +9,8 @@ interface CallIntegration {
 
     /** A foreground service delegates its incoming ringtone to Android NotificationManager. */
     fun setNotificationRingtoneOwned(owned: Boolean, current: AppState) = Unit
+    /** Permanently silence this process while its native engine is shutting down. */
+    fun shutdown() = Unit
 }
 
 /** Silent test/demo/null-audio implementation. */

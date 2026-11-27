@@ -354,6 +354,7 @@ extern "C" {
         out_id: *mut dg_account_id,
     ) -> dg_status;
     pub fn dg_account_remove(engine: *mut dg_engine, id: dg_account_id) -> dg_status;
+    pub fn dg_account_remove_if_idle(engine: *mut dg_engine, id: dg_account_id) -> dg_status;
     pub fn dg_presence_subscribe(engine: *mut dg_engine, account: dg_account_id, destination: *const c_char, out_id: *mut dg_presence_id) -> dg_status;
     pub fn dg_presence_unsubscribe(engine: *mut dg_engine, subscription: dg_presence_id) -> dg_status;
     pub fn dg_account_set_registered(engine: *mut dg_engine, id: dg_account_id, registered: i32) -> dg_status;
@@ -372,6 +373,7 @@ extern "C" {
     pub fn dg_call_send_dtmf(engine: *mut dg_engine, call: dg_call_id, digits: *const c_char) -> dg_status;
     pub fn dg_call_get_stats(engine: *mut dg_engine, call: dg_call_id, out_stats: *mut dg_call_stats) -> dg_status;
     pub fn dg_call_transfer(engine: *mut dg_engine, call: dg_call_id, destination: *const c_char) -> dg_status;
+    pub fn dg_call_transfer_attended(engine: *mut dg_engine, call: dg_call_id, consultation: dg_call_id) -> dg_status;
 
     // audio devices
     pub fn dg_audio_device_count(engine: *mut dg_engine, out_count: *mut u32) -> dg_status;

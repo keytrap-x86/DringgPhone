@@ -278,6 +278,8 @@ class DringgEngine private constructor(
     }
 
     fun removeAccount(id: AccountId) = checked { bridge.accountRemove(it, id.raw) }
+    /** Atomic native guard: live ringing, dialling, active or held calls leave the account untouched. */
+    fun removeAccountIfIdle(id: AccountId) = checked { bridge.accountRemoveIfIdle(it, id.raw) }
 
     fun setRegistered(registered: Boolean, id: AccountId) = checked { bridge.accountSetRegistered(it, id.raw, registered) }
 

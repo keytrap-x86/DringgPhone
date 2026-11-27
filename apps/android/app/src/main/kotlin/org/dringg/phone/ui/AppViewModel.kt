@@ -415,7 +415,8 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
         DiagnosticsReport.make(
             app = "Dringg Phone ${container.appVersion}".trim(),
             system = AppContainer.systemDescription,
-            engine = "${AppStatus.engineStatus(store.state.engine).text}; $engineDescription",
+            engine = "${AppStatus.engineStatus(store.state.engine).text}; $engineDescription" +
+                (container.startupFailure?.let { "; startup failure: ${it.text}" } ?: ""),
             logLevel = container.logLevelThisLaunch.title,
             network = container.currentNetworkSummary(),
             accounts = DiagnosticsReport.accounts(store.state),

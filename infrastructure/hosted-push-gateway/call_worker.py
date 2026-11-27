@@ -53,6 +53,8 @@ class CallResult:
 
 
 class CallRegistry(Protocol):
+    def master_endpoint(self, account_id: str) -> str | None: ...
+    def master_mode(self, account_id: str) -> str | None: ...
     def account_call_enabled(self, account_id: str) -> bool: ...
     def push_target_allowed(self, account_id: str, installation_id: str, endpoint: str, expected_token: str) -> bool: ...
     def push_targets(self, account_id: str) -> list[dict]: ...
@@ -70,6 +72,7 @@ class CallChannel(Protocol):
     def wait(self, seconds: float) -> None: ...
     def dial(self, endpoints: list[str], call_token: str, ring_seconds: int) -> str: ...
     def hangup(self) -> None: ...
+    def decline_direct_master(self) -> None: ...
 
 
 def checked_endpoints(values: list[str]) -> list[str]:
@@ -133,8 +136,9 @@ class IncomingCallWorker:
             return
         try:
             pending = self.registry.get_call(call["call_token"])
-            if pending is None or pending["state"] != "pending" or not self.registry.push_target_allowed(
-                    call["account_id"], target["installation_id"], target["gateway_username"], target["token"]):
+            if (pending is None or pending["state"] != "pending" or
+                    self.registry.master_endpoint(call["account_id"]) != target["gateway_username"] or not self.registry.push_target_allowed(
+                    call["account_id"], target["installation_id"], target["gateway_username"], target["token"])):
                 return
             result = self.sender.send(target["token"], call["call_token"], call["caller_name"], call["caller_number"], call["created_at"])
             if result.status == DeliveryStatus.UNREGISTERED:
@@ -149,6 +153,10 @@ class IncomingCallWorker:
         if not self.registry.account_call_enabled(account_id):
             self.channel.hangup()
             return CallResult("disabled", call_token or "")
+        if self.registry.master_mode(account_id) == "direct":
+            # Its SIP provider handles the direct registered device. Never wake or dial a hosted phone instead.
+            self.channel.decline_direct_master()
+            return CallResult("direct-master", call_token or "")
         if call_token is not None:
             canonical_call_token(call_token)
             old = self.registry.get_call(call_token)
@@ -166,6 +174,7 @@ class IncomingCallWorker:
         call = self.registry.create_call(account_id, clean_caller(caller_name), clean_caller(caller_number), ttl_seconds=60, call_token=call_token)
         token = canonical_call_token(call["call_token"])
         state = "failed"
+        direct_master = False
         try:
             if self.channel.cancelled():
                 state = "cancelled"
@@ -173,11 +182,11 @@ class IncomingCallWorker:
             self.channel.indicate_ringing()
             deadline = self.monotonic() + WAKE_SECONDS
             attempted: set[tuple[tuple[str, str], ...]] = set()
-            # All devices get their own bounded send concurrently; no single slow device serialises fanout.
-            pool = ThreadPoolExecutor(max_workers=max(1, min(MAX_DEVICES, len(targets))), thread_name_prefix="call-push")
+            # Exactly one current master gets a push/dial. Selection is refreshed while waiting for a wake-up,
+            # so a computer connecting during that wait supersedes the sleeping phone before a SIP leg starts.
+            pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="call-push")
             try:
-                for target in targets:
-                    pool.submit(self._push, target, call)
+                pushed = set()
                 while self.monotonic() < deadline:
                     if self.channel.cancelled():
                         state = "cancelled"
@@ -185,26 +194,42 @@ class IncomingCallWorker:
                     if not self.registry.account_call_enabled(account_id):
                         state = "cancelled"
                         break
+                    if self.registry.master_mode(account_id) == "direct":
+                        state = "ended"
+                        direct_master = True
+                        break
                     pending = self.registry.get_call(token)
                     if pending is None or pending["state"] != "pending":
                         state = "expired" if pending is None else pending["state"]
                         break
-                    contacts = self.channel.tls_contacts(endpoints, timeout=min(5.0, deadline - self.monotonic()))
+                    winner = self.registry.master_endpoint(account_id)
+                    eligible = set(checked_endpoints(self.registry.account_device_endpoints(account_id)))
+                    selected = [winner] if winner in eligible else []
+                    for target in self.registry.push_targets(account_id):
+                        if target.get("gateway_username") in selected and target.get("installation_id") not in pushed:
+                            pushed.add(target["installation_id"])
+                            pool.submit(self._push, target, call)
+                    contacts = self.channel.tls_contacts(selected, timeout=min(5.0, deadline - self.monotonic())) if selected else []
                     # Never accept an adapter result outside the account's immutable generated endpoint set.
-                    if any(contact.endpoint not in endpoints for contact in contacts):
+                    if any(contact.endpoint not in eligible for contact in contacts):
                         raise AgiError("Unexpected device endpoint")
                     signature = tuple(sorted((contact.endpoint, contact.revision) for contact in contacts))
                     if contacts and signature not in attempted:
                         # A pause/revocation can commit while native TLS contact discovery is in flight.
                         eligible = set(checked_endpoints(self.registry.account_device_endpoints(account_id)))
-                        contacts = [contact for contact in contacts if contact.endpoint in eligible]
+                        winner = self.registry.master_endpoint(account_id)
+                        contacts = [contact for contact in contacts if contact.endpoint in eligible and contact.endpoint == winner]
                         if not self.registry.account_call_enabled(account_id):
                             state = "cancelled"
+                            break
+                        if self.registry.master_mode(account_id) == "direct":
+                            state = "ended"
+                            direct_master = True
                             break
                         if not contacts:
                             self.channel.wait(min(0.25, max(0.0, deadline - self.monotonic())))
                             continue
-                        attempted.add(signature)
+                        attempted.add(tuple(sorted((contact.endpoint, contact.revision) for contact in contacts)))
                         outcome = self.channel.dial(sorted({contact.endpoint for contact in contacts}), token, RING_SECONDS)
                         if outcome not in ("CHANUNAVAIL", "CONGESTION"):
                             state = "answered" if outcome == "ANSWER" else "cancelled" if outcome == "CANCEL" else "ended"
@@ -226,7 +251,10 @@ class IncomingCallWorker:
             self.registry.end_call(token, state)
             if state not in ("answered", "cancelled"):
                 try:
-                    self.channel.hangup()
+                    if direct_master:
+                        self.channel.decline_direct_master()
+                    else:
+                        self.channel.hangup()
                 except (CallerCancelled, AgiError):
                     pass
         return CallResult(state, token)
@@ -379,6 +407,14 @@ class AgiChannel:
 
     def hangup(self) -> None:
         self._command("HANGUP")
+
+    def decline_direct_master(self) -> None:
+        # Cause19 maps to SIP480, a branch-local refusal, rather than a global6xx that may cancel a provider's fork.
+        # https://docs.asterisk.org/Configuration/Miscellaneous/Hangup-Cause-Mappings/
+        try:
+            self._command('EXEC Hangup "19"')
+        except CallerCancelled:
+            pass  # Successful Hangup ends AGI with result=-1/EOF.
 
 
 def main(argv: list[str] | None = None) -> int:

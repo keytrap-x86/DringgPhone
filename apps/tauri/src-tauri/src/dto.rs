@@ -85,6 +85,7 @@ pub struct Call {
     pub remote: String,
     pub account: String,
     pub state: String,
+    pub status: String,
     pub incoming: bool,
     pub active: bool,
     pub ended: bool,
@@ -96,6 +97,19 @@ pub struct Call {
     pub reason: String,
     pub transfer: Option<String>,
     pub focused: bool,
+    pub can_mute: bool,
+    pub can_hold: bool,
+    pub can_transfer: bool,
+    pub can_dtmf: bool,
+    pub transfer_pending: bool,
+    pub consultation: Option<Consultation>,
+}
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Consultation {
+    pub call_id: i32,
+    pub phase: String,
+    pub destination: String,
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -207,7 +221,22 @@ pub enum Action {
         destination: String,
     },
     Dtmf {
+        #[serde(rename = "callId")]
+        call_id: Option<i32>,
         digits: String,
+    },
+    BeginSupervisedTransfer {
+        #[serde(rename = "callId")]
+        call_id: i32,
+        destination: String,
+    },
+    CompleteSupervisedTransfer {
+        #[serde(rename = "callId")]
+        call_id: i32,
+    },
+    CancelSupervisedTransfer {
+        #[serde(rename = "callId")]
+        call_id: i32,
     },
     SaveAccount {
         account: AccountInput,
@@ -274,6 +303,10 @@ mod tests {
             r#"{"type":"dismiss_transfer","callId":1}"#,
             r#"{"type":"transfer","callId":1,"destination":"601"}"#,
             r#"{"type":"dtmf","digits":"1#"}"#,
+            r#"{"type":"dtmf","callId":1,"digits":"1#"}"#,
+            r#"{"type":"begin_supervised_transfer","callId":1,"destination":"601"}"#,
+            r#"{"type":"complete_supervised_transfer","callId":1}"#,
+            r#"{"type":"cancel_supervised_transfer","callId":1}"#,
             r#"{"type":"save_account","account":{"id":null,"username":"1001","domain":"pbx.example","displayName":"Alice","authUsername":"auth","outboundProxy":"proxy.example","transport":"tls","srtp":"mandatory","expiry":"300","allowInsecureSrtp":false,"enabled":true,"password":"input-only"}}"#,
             r#"{"type":"delete_account","id":"a"}"#,
             r#"{"type":"enable_account","id":"a","enabled":true}"#,

@@ -14,5 +14,8 @@ class DringgApplication : Application() {
 
     private val defaultContainer: AppContainer by lazy { AppContainer.forApp(this) }
 
-    val container: AppContainer get() = containerOverride ?: defaultContainer
+    val container: AppContainer get() {
+        check(!ManualExit.blocked(this)) { "Calling is stopped until the app is reopened" }
+        return containerOverride ?: defaultContainer
+    }
 }

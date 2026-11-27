@@ -31,18 +31,25 @@ if(WIN32)
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "The Windows build supports MSVC x64 only (run from a VS x64 developer environment).")
 endif()
-if(NOT CMAKE_MSVC_RUNTIME_LIBRARY STREQUAL "MultiThreadedDLL")
-  # The dependencies (and Rust's x86_64-pc-windows-msvc target) use the release DLL CRT; a debug or static
-  # CRT here fails at link time with LNK2038 (RuntimeLibrary / _ITERATOR_DEBUG_LEVEL mismatch).
-  message(FATAL_ERROR "Configure with -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL (/MD), as the "
-                      "windows-dev / windows-release presets do.")
+option(DRINGG_WINDOWS_STATIC_CRT "Use the isolated /MT dependency prefix for standalone Windows releases" OFF)
+if(DRINGG_WINDOWS_STATIC_CRT)
+  set(_dg_expected_crt "MultiThreaded")
+  set(_dg_default_windows_deps "windows-x64-static")
+else()
+  set(_dg_expected_crt "MultiThreadedDLL")
+  set(_dg_default_windows_deps "windows-x64")
+endif()
+if(NOT CMAKE_MSVC_RUNTIME_LIBRARY STREQUAL "${_dg_expected_crt}")
+  # All native objects must match the selected release CRT. Existing Rust builds keep /MD;
+  # the standalone MyGo executable opts into a separate /MT dependency prefix.
+  message(FATAL_ERROR "Configure with -DCMAKE_MSVC_RUNTIME_LIBRARY=${_dg_expected_crt} and dependencies built for that CRT.")
 endif()
 # /utf-8: sources are UTF-8; without it MSVC reads them in the system code page (e.g. 1252) and re-encodes
 # non-ASCII string literals. NOMINMAX / WIN32_LEAN_AND_MEAN: <windows.h> (PJSIP's headers, secure_zero.hpp)
 # must neither define min/max macros nor pull in the old <winsock.h>, which clashes with <winsock2.h>.
 add_compile_options(/utf-8)
 add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
-set(DRINGG_WINDOWS_DEPS_PREFIX "${PROJECT_SOURCE_DIR}/third_party/install/windows-x64"
+set(DRINGG_WINDOWS_DEPS_PREFIX "${PROJECT_SOURCE_DIR}/third_party/install/${_dg_default_windows_deps}"
     CACHE PATH "Install prefix of OpenSSL, Opus and SQLite built by scripts/build-deps-windows.ps1")
 set(DRINGG_PJSIP_PREFIX "${DRINGG_WINDOWS_DEPS_PREFIX}/pjsip"
     CACHE PATH "Install prefix of the pinned PJSIP build")

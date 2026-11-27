@@ -95,7 +95,8 @@ public final class AppEnvironment {
                                                         trustFile: caActive ? caFile.path : nil)
         let secrets = KeychainSecretStore()
         store = AppStore(factory: IOSEngineSetup.factory(engineConfig, box: engineBox, logBuffer: engineLog),
-                         secrets: secrets, legacy: nil, microphone: permission)
+                         secrets: secrets, legacy: nil, microphone: permission,
+                         hostedCryptography: HostedInstallationCrypto(), hostedDeviceName: UIDevice.current.name)
         backgroundCalls = BackgroundCallsController(store: store, settingsStore: UserDefaultsGatewaySettingsStore(), secrets: secrets,
                                                     caFile: caFile, caActiveThisLaunch: caActive,
                                                     teamID: BackgroundCallsController.teamIDFromBundle(),
@@ -157,6 +158,7 @@ public final class AppEnvironment {
             MainActor.assumeIsolated {
                 self?.microphone.refresh()
                 self?.contactPresence.setSuspended(false)
+                self?.store.hostedGateway.setSuspended(false)
             }
         }
         nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -177,6 +179,7 @@ public final class AppEnvironment {
     /// calls (PUSH-002) the gateway keeps the device token and wakes the app with a VoIP push for each call.
     private func didEnterBackground() {
         contactPresence.setSuspended(true)
+        store.hostedGateway.setSuspended(true)
         let live = store.state.liveCalls.count
         Self.log.info("entered background with \(live, privacy: .public) live call(s); registration lapses once iOS suspends the app")
     }

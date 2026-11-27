@@ -63,7 +63,6 @@ impl MainWindow {
                 DialEvent::CallPlaced => this.show_tab(AppTab::Calls, window, cx),
             }),
             cx.subscribe_in(&calls, window, |this: &mut Self, _, e: &CallsEvent, window, cx| match e {
-                CallsEvent::ShowKeypad => this.show_tab(AppTab::Dial, window, cx),
                 CallsEvent::Transfer { call, name } => this.open_transfer(*call, name, window, cx),
             }),
             cx.subscribe_in(&history, window, |this: &mut Self, _, e: &HistoryEvent, window, cx| match e {
@@ -81,7 +80,7 @@ impl MainWindow {
         ];
         subs.push(crate::theme::follow_system(window, cx, |cx| cx.global::<app::DringgApp>().prefs.appearance()));
         // Incoming-call notifications are suppressed while this window is focused (the banner shows the call).
-        subs.push(cx.observe_window_activation(window, |_, window, cx| crate::os::set_foreground(window.is_window_active(), cx)));
+        subs.push(cx.observe_window_activation(window, |_, window, cx| app::set_main_foreground(window.is_window_active(), cx)));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         MainWindow {
@@ -131,6 +130,7 @@ impl MainWindow {
         self.tab_focus[ix].focus(window, cx);
         if tab == AppTab::Calls {
             intents::submit(cx, |s| s.clear_missed_calls());
+            cx.defer(app::show_call_window);
         }
         cx.notify();
     }

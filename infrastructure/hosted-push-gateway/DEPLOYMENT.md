@@ -1,5 +1,80 @@
 # Hosted gateway deployment
 
+## Daily device-enrollment quotas removed in this source revision
+
+This revision removes both per-peer and global daily new-installation quotas, plus their obsolete environment
+setting. It ignores retained legacy daily counters without deleting or resetting them. P-256 possession proofs,
+bearer authentication, idempotent enrollment, revocation, short-term request limits, pending-challenge limits and
+registry resource caps are preserved. This is removal of daily enrollment restrictions, not a claim of unlimited
+storage or simultaneous connections: association remains eight devices per SIP credential group, observations
+remain bounded to 24 devices, and the HTTP service retains eight held polls/12 handlers.
+
+The executed local suite passes 220 tests. Clock-controlled loopback HTTP tests enroll twelve same-peer devices
+in one UTC day with both legacy daily counters exhausted, preserving those rows and idempotent proof recovery;
+the tests respect the unchanged short-term request limits. Existing proof, revocation, isolation, three-second
+election, route-handoff and resource-bound regressions also pass. No live public enrollment is used for this test.
+
+The rollout uses the existing schema8 format, a private stopped-writer SQLite backup, exact runtime-source hashes,
+an isolated candidate test run and the established direct French SFTP workflow. Existing public identities and
+unexpired counters must be preserved; synthetic live checks use trusted private enrollment rather than consuming
+public bootstrap requests. Deployment results belong in the new release receipts; earlier dated checkpoints below
+are historical evidence and do not describe this source revision's policy.
+
+## Current automatic account rollout (2026-11-17)
+
+Schema7 image `bf6c3442ada442fb0ccca44c956679721ecd7c42a4093045873a5dfd57850316` is deployed on the French
+`phone.dringg.com` gateway. Source manifest `e3ae0a4e903fe9400c1202fa179d168695aac0649e6f8a0408a2c9871709e5a8`
+contains 58 files; source archive SHA256 `bdfada5754a2fcca02f0d25b66fc6cc33447af35a9edfdaea52e4d4260688042`.
+The local 190-test suite, read-only candidate suite (189 passes/1 Docker-CLI skip), installed-runtime hashes and private
+6→7 migration rehearsal passed. A consistent stopped-writer schema 6 backup remains mode0600 in the release directory.
+The schema 6 image is retained as `rollback-pre-automatic-20261117`; prior schema 5 recovery material is preserved.
+
+Fifteen live synthetic account-matching/route/election/expiry/isolation checks passed with complete cleanup and no
+provider activation, SIP call or push send. Eight held relay polls passed with health 389 ms, sampled 75/96 tasks and
+109,441,024/402,653,184 memory bytes. Public health 200, anonymous accounts/realtime/claims/route401 and trusted
+hostname SIP TLS 5061 passed independently from the Mac. Original records, all 26 other containers, environment,
+mounts, network, DNS, CPU/memory/PID budgets and security settings are preserved. Gateway/firewall/timer active;
+zero channels. Source-only relay and eight own French temporary runner files were removed; private backups and
+release evidence stay in France. No SSH credential was created.
+
+Receipt: `build/releases/gateway-automatic-devices-20261117.json`. Real provider delivery/media, physical phones,
+full concurrent-call/API capacity and renewal/reboot remain field gates. Earlier deployment sections are historical.
+
+## Realtime/master schema6 rollout (2026-11-17)
+
+At the user's explicit build/deploy request, the French service now runs image
+`sha256:23be4d303541367bda15ecb1967635262972341ff3ff5ac28a0555be58fed244`, derived from the exact prior native image
+`10dad163…edc430`. The source manifest is `91fcfc39fd5b0a43942aa10606404b7c862520584a1b95f101bea9011f92181f`;
+all 57 explicit staged-file hashes and installed runtime Python hashes were verified. No secret/env/database was in the
+source transfer. Local 168 tests pass; candidate-image discovery runs 168 with 167 passing and one Docker-CLI-dependent
+Compose test skipped. Host Compose config validation separately passes.
+
+Read-only preflight found 1 tenant/1 installation, zero accounts/devices/tokens/calls and zero native channels. Those
+original records, enrollment/revocation data and all 26 other container IDs/states remain intact after deployment and
+fixture cleanup. An SQLite backup API snapshot was taken after stopping the old writer, privately retained mode0600
+at `releases/realtime-91fcfc39fd5b/registry-before-schema6-1794912598.sqlite`; the preceding image is retained as
+`dringgphone-hosted-gateway:rollback-pre-realtime-20261117`. A private-copy migration and actual schema6 integrity/FK
+checks pass. Keys/DB backups stayed on the French host. An old-image rollback needs compatible state and must not
+blindly restore this snapshot after newer account/Offline/revocation writes.
+
+HTTP bounds are 12 handlers/eight held syncs, preserving PID 96/384 MiB/0.75 CPU and the 16-child relay. UID/read-only/cap-drop,
+no-new-privileges, volumes, environment values, static 172.30.84.2 network/firewall/ports/DNS and native runtime remain
+unchanged. Docker reordered environment entries only. Gateway and renewal timer are active; public health 200,
+anonymous accounts/realtime 401 and system-trusted hostname-TLS 5061 pass from both server and Mac, DNS remains the
+user's French 82.66.253.245 target. No Caddy/DNS/firewall edit was required.
+
+The live ephemeral HTTP smoke passes 10 checks: phone master, pairing/private-bearer retry, shared account with distinct
+device credentials, held observation reacting to computer master, actual desktop lease expiry and sleeping-phone
+fallback, local phone opt-out, credential-free responses and no upstream activation. No native SIP registration,
+INVITE, media or FCM send occurs. All fixture records were removed and original rows/counts restored. Eight separate
+held polls through the actual 8081 relay pass alongside 216 ms health; highest sampled PID use 75/96 and memory 106,110,976
+of 402,653,184 bytes. Full maximum-call plus maximum-API traffic is not a verified capacity claim.
+
+Only the existing Termius DEV authentication was used; no SSH credential was created. Temporary Mac/old-host static
+file listeners, relay uploads and French runner temp files were removed. Release evidence is
+`build/releases/gateway-realtime-20261117.json` in the local repository. Android 0.1.2/code 3 was separately built and
+signed; APK installation, real paired-device calls/media and FCM/Doze/exit delivery remain field checks.
+
 This is a separate DringgPhone service. It does not use or replace the other Dringg app's signaling containers.
 The source and local fixtures are not evidence of production readiness. Executed host and Firebase evidence is
 recorded below, with its limits.
@@ -35,7 +110,7 @@ Before deployment:
    `POST /v1/enrollment/complete` bootstrap routes with trusted-proxy peer attribution. Android enrolls its installation
    automatically after explicit per-account SIP-credential consent; there is no extra email/user signup or invitation
    input. Verify the shared persistent enrollment budgets before accepting traffic: 120-second challenges, two live
-   challenges per peer, 128 total, at most three new installations per peer/day and ten globally/day. Registry caps
+   challenges per peer and 128 total. This source has no daily new-installation quota. Registry caps
    remain 50 tenants, three accounts and three installations per tenant. These are beta bounds, not app attestation.
    Legacy short-lived operator invitations remain available through `admin.py invite --output <private-file>` for
    controlled internal fixtures; they are not the normal user setup path.
@@ -470,3 +545,50 @@ Rollout evidence: `/private/tmp/dringgphone-caller-release/build-result-1fb3076d
 Release context SHA256: `1fb3076dcf8f869ec2d7b00e5220263d85839dd6887dd33769eed3efd83cfc28`. Existing Termius/SFTP access was used; no new SSH key was granted.
 
 Temporary private upload/archive/SFTP proof copies were removed; private release/proof records were retained, no new SSH credential was created, and final status remains Registered/zero channels with gateway/renewal timer active. Consolidated evidence: `/private/tmp/dringgphone-caller-release/caller-encoding-completion-evidence.json` (mode 0600).
+
+## Direct SIP registration recovery update (2026-11-27)
+
+The user authorized this backend update and Go/MyGo/Android development builds for the direct WeAccess peer-withdrawal
+issue. The French `srv-dev` host (`100.100.200.2`, public `82.66.253.245`) now runs schema9 image
+`sha256:28db36d9b43784647676813ee8cd197a34701f5cd484c9e5b4a49bdb67c0deb2`, replacing the exact schema8 image
+`sha256:229fe3d7fe47dd40e2bc1be86e5784cb0191b244c3e7304dfd6445e8c907cac9`.
+Only `registry.py` and `server.py` changed in the runtime overlay; all other runtime bytes, including 15 explicitly
+pinned inherited AppleDouble metadata files, were preserved. Existing Termius/SFTP authentication was used; no new
+SSH credential was created or exported.
+
+| Gate | Executed result and scope |
+|---|---|
+| Target and transport | Raw machine-ID digest, hostname/Tailscale profile, old image and complete runtime hashes matched. V4 transport SHA256 `f015c1db2597100d19e115f7bc64f599cb918e76b2487764ed4da04bcfbec683`; manifest SHA256 `177eb03e80cb9a41efa5279807539da7bac92171b20cf0042319ea0f3e49cb71`. |
+| Candidate tests | 233 tests reported in 43.534s: 232 passed, one Docker Compose CLI expansion probe skipped because the CLI is absent. The candidate ran network-none/read-only under UID 100, 96-PID/384-MiB/0.75-CPU limits. The local frozen run passed 233 with zero skips. Runtime checks passed. Local deployment helper tests passed 26/26, independently repeated. |
+| Migration and rollback rehearsal | Private copy 8→9→8, exact old-image schema8 open and copy 8→9 again passed, preserving all old tables/schema/rows. The active database was never opened by candidate Registry during staging. |
+| Cutover | Writers stopped, definitive private backup `registry-before-schema9-1795734744.sqlite` taken, image-only configuration switched and candidate started. Cutover receipt reports schema9, integrity/FK passed, service active and prior renewal timer active. |
+| Preservation | Original stable-record hashes remained present; secret/database mounts, environment, isolation/network settings and other container IDs/states matched the captured baseline. Provider configuration and client Enabled flags were preserved. |
+| HTTP and TLS | Public GET `/healthz` returned 200 and anonymous GET `/v1/accounts` returned 401. Hostname-trusted SIP TLS 1.2 passed through internal `172.30.84.2:5061` and Tailscale `100.100.200.2:5061`; Asterisk's phone TLS transport and Docker's published 5061 mapping were present. Mac GET/TLS checks sent no SIP messages or credentials. |
+| Remaining public SIP limit | The full `verify` phase reports `ConnectionRefusedError` at public-health-and-TLS. Public hostname/public-IP TCP 5061 was refused from the server and tested Mac route. The Mac may share the French LAN; hairpin behavior is possible but unproven. A third-party diagnostic API returned 403 without an external TCP result. No independent WAN-readiness success or network/firewall change is claimed. |
+| Production fixture | `smoke` passed deployment invariants and explicitly skipped fixture writes (`fixture_writes:false`). Invite/revocation APIs perform global GC, so no synthetic tenant/account was created in production. Negotiated epoch behavior is covered by candidate/model/isolated-loopback tests. |
+
+The first two V3 stage attempts failed before cutover because root read-only inspection of a WAL-mode backup left
+root-owned `-wal`/`-shm` files beside the UID100 copy. The attempts and private copies were retained. V4 fixes only
+deployment tooling: new offline copies are checkpointed into DELETE mode before inspection; root SQLite connections
+pin private file identities and restore ownership only on newly created exact root-owned sidecars after closing.
+Read-only-created WAL must be empty; stopped rollback DDL may preserve nonempty committed WAL. Preexisting foreign
+ownership, symlinks, nonprivate files and inode replacement fail closed. No live journal PRAGMA, immutable read,
+blanket ownership repair or stale backup restore is used. V4 staging then passed all copy rehearsals. No rollback was
+performed; the retained rollback path requires explicit latest-data-preserving 9→8 confirmation.
+
+Sanitized phase receipts are `preflight.json`, `stage.json`, `cutover.json`, `smoke.json` and `verify.json` under
+`/docker_services/dringgphone/releases/direct-recovery-61ed8b998881/`; database/inspect/backup records remain private.
+Downloaded sanitized copies, exact test summary and Mac GET/TLS evidence are under
+`build/field-tests/2026-11-26-direct-recovery/Backend/remote-20261127/`; the consolidated
+[deployment receipt](../../build/releases/direct-recovery-gateway-20261127.json) records their hashes and limits.
+Additional production POST checks were not executed after automatic approval review rejected them, and were not
+repeated through the UI; the separate Mac validation used GET requests and TLS handshakes only.
+The local bundle, immutable source/test evidence and manifest are under
+`build/field-tests/2026-11-26-direct-recovery/Backend/`. The unchanged source archive contains 63 files and its SHA256 is
+`be4dcde6410e20ae9f332648bd2a57ba64f1231cc3ccd20f7d319ec423508063`.
+
+Go/MyGo macOS arm64 and Android arm64-v8a/x86_64 Dev artifacts are recorded separately in
+`build/field-tests/2026-11-26-direct-recovery/FIELD-TEST-RECEIPT.json` and the associated guide. No production client
+signing identity, installation, real WeAccess recovery/call, answered media, FCM delivery or hardware test
+was used to validate this update. Direct peer recovery uses authenticated HTTPS coordination; the public gateway
+SIP 5061 limit is recorded separately and must not be represented as a fully passed gateway readiness check.

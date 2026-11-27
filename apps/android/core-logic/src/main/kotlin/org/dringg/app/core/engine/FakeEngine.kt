@@ -47,6 +47,15 @@ open class FakeEngine : EngineClient {
     private var persistence: PersistenceStatus? = null
     private var tls: TlsStatus? = null
     private var shutdownCalls = 0
+    private val gatewayAccounts = java.util.concurrent.ConcurrentHashMap.newKeySet<AccountId>()
+    var gatewayRouteOnAdd: ((AccountConfiguration) -> Boolean)? = null
+    var gatewayIdentityOnAdd: ((AccountConfiguration) -> AppliedGatewayIdentity?)? = null
+    private val identities = java.util.concurrent.ConcurrentHashMap<AccountId, NativeAccountIdentity>()
+    fun reuseNextAccountId(id: AccountId) = synchronized(lock) { nextAccount = id.raw }
+    fun markGatewayIdentity(id: AccountId, gateway: AppliedGatewayIdentity) { identities.computeIfPresent(id) { _, identity -> identity.copy(gateway = gateway) } }
+    override fun accountIdentity(id: AccountId) = identities[id]
+    fun markGatewayRouted(id: AccountId, value: Boolean) { if (value) gatewayAccounts += id else gatewayAccounts -= id }
+    override fun isGatewayRoutedAccount(id: AccountId): Boolean = id in gatewayAccounts
 
     /** Every engine operation fails with `e` until cleared with null. */
     fun failWith(e: EngineException?) = synchronized(lock) { failAll = e }
@@ -108,11 +117,14 @@ open class FakeEngine : EngineClient {
             calls += "addAccount:${config.username}@${config.domain}"
             passwords += password
             added += config
+            if (gatewayRouteOnAdd?.invoke(config) == true) gatewayAccounts += AccountId(id)
+            identities[AccountId(id)] = NativeAccountIdentity(NativeAccountInstances.nextId(), gatewayIdentityOnAdd?.invoke(config))
             AccountId(id)
         }
     }
 
-    override fun removeAccount(id: AccountId) { check("removeAccount"); log("removeAccount:${id.raw}") }
+    override fun removeAccount(id: AccountId) { check("removeAccount"); identities.remove(id); gatewayAccounts -= id; log("removeAccount:${id.raw}") }
+    override fun removeAccountIfIdle(id: AccountId) { check("removeAccountIfIdle"); identities.remove(id); gatewayAccounts -= id; log("removeAccountIfIdle:${id.raw}") }
     override fun setRegistered(id: AccountId, registered: Boolean) { check("setRegistered"); log("setRegistered:${id.raw}:$registered") }
 
     override fun makeCall(account: AccountId, destination: String): CallId {
@@ -244,5 +256,5 @@ open class FakeEngine : EngineClient {
         }
     }
 
-    override fun shutdown() = synchronized(lock) { shutdownCalls++; Unit }
+    override fun shutdown() = synchronized(lock) { identities.clear(); gatewayAccounts.clear(); shutdownCalls++; Unit }
 }

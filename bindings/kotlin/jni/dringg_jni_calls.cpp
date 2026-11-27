@@ -62,6 +62,13 @@ DGJNI_FN(nAccountSetRegistered)(JNIEnv*, jclass, jlong handle, jint id, jboolean
     });
 }
 
+DGJNI_FN(nAccountRemoveIfIdle)(JNIEnv*, jclass, jlong handle, jint id) {
+    return guarded([&]() -> jint {
+        DGJNI_ENGINE(e, handle);
+        return dg_account_remove_if_idle(e, id);
+    });
+}
+
 DGJNI_FN(nCallMake)(JNIEnv* env, jclass, jlong handle, jint account, jbyteArray destination, jintArray out_id) {
     return guarded([&]() -> jint {
         DGJNI_ENGINE(e, handle);

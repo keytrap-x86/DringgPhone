@@ -10,7 +10,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.dringg.app.core.domain.AccountConfiguration
@@ -18,6 +25,9 @@ import org.dringg.app.core.domain.AccountId
 import org.dringg.app.core.domain.EngineException
 import org.dringg.app.core.domain.Uuid
 import org.dringg.app.core.state.EngineStatus
+import org.dringg.app.core.domain.RegistrationState
+import org.dringg.app.core.intents.Subscriber
+import org.dringg.app.core.platform.NetworkStatus
 import org.dringg.phone.AppContainer
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.CountDownLatch
@@ -37,6 +47,14 @@ data class HostedGatewayUiState(
     val accountStatuses: Map<Uuid, HostedAccountStatus> = emptyMap(),
     val cleanupPending: Boolean = false,
     val setupPending: Set<Uuid> = emptySet(),
+    val realtimeConnected: Boolean = false,
+    val masterDevices: Map<Uuid, HostedMasterDevice?> = emptyMap(),
+    val presenceAccounts: Set<Uuid> = emptySet(),
+    val installationId: String? = null,
+    val readyAccounts: Set<Uuid> = emptySet(),
+    val pendingMasterChanges: Set<Uuid> = emptySet(),
+    val masterChangeProblems: Map<Uuid, HostedGatewayProblem> = emptyMap(),
+    val localAvailabilityOnly: Set<Uuid> = emptySet(),
     val problem: HostedGatewayProblem? = null,
 )
 
@@ -53,8 +71,13 @@ class HostedGatewayController(
     private val clearEnrollmentIdentity: () -> Unit = {},
     private val statusClockSeconds: () -> Long = { System.currentTimeMillis() / 1000 },
     private val visibleRefreshMillis: Long = 15_000,
+    val pushHostingAvailable: Boolean = true,
+    private val realtimeClockMillis: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
     private val operationLock = Mutex()
+    private val realtimeTransportLock = Mutex()
+    private val realtimeAuthorityLock = Any()
+    @Volatile private var realtimeSession: HostedGatewaySession? = null
     private val statusJobs = mutableMapOf<Uuid, Job>()
     private val statusReceivedAt = mutableMapOf<Uuid, Long>()
     private val visibilityLock = Any()
@@ -64,15 +87,60 @@ class HostedGatewayController(
     private var visibleStatusJob: Job? = null
     private class VisibleStatusRequest(val account: Uuid, val route: HostedRouteMetadata,
         val session: HostedGatewaySession, val generation: Long)
-    private data class ConsentedSetup(val settings: org.dringg.app.core.domain.StoredAccount, val nativeId: AccountId?, val expires: Long)
+    private data class ConsentedSetup(val settings: org.dringg.app.core.domain.StoredAccount, val nativeId: AccountId?,
+        val nativeIdentity: org.dringg.app.core.engine.NativeAccountIdentity?, val expires: Long)
     private val pendingSetups = mutableMapOf<Uuid, ConsentedSetup>()
     private val setupExpiry = mutableMapOf<Uuid, Job>()
     private val _state = MutableStateFlow(HostedGatewayUiState())
     val state: StateFlow<HostedGatewayUiState> = _state.asStateFlow()
-    private data class RefreshRequest(val revision: Long, val expectedNative: AccountId?)
+    private data class RefreshRequest(val revision: Long, val expectedNative: AccountId?,
+        val expectedIdentity: org.dringg.app.core.engine.NativeAccountIdentity?, val onlyIfIdle: Boolean = false)
     private val pendingRefresh = MutableStateFlow<Map<Uuid, RefreshRequest>>(emptyMap())
     private val revision = AtomicLong()
     private val startupReady = CountDownLatch(1)
+    private var realtimeJob: Job? = null
+    private var realtimeExpiry: Job? = null
+    private val realtimeExpiresAt = AtomicLong()
+    private val realtimeObservedAt = AtomicLong()
+    private val realtimeHeartbeatDeadline = AtomicLong()
+    private data class IncomingAuthority(val observed: Long, val deadline: Long, val installation: String,
+        val masters: Map<Uuid, HostedMasterDevice?>, val groups: Map<Uuid, String>)
+    @Volatile private var incomingAuthority: IncomingAuthority? = null
+    private val realtimeGeneration = AtomicLong()
+    @Volatile private var adoptingRoutes: Set<Uuid> = emptySet()
+    private val realtimeInputGeneration = AtomicLong()
+    private val realtimeInputLock = Any()
+    private var observedRealtimeInputs: RealtimeInputs? = null
+    private val realtimeWake = Channel<Unit>(Channel.CONFLATED)
+    private val presenceWake = Channel<Unit>(Channel.CONFLATED)
+    private val directRecoveryWake = Channel<Unit>(Channel.CONFLATED)
+    private data class RealtimeInputs(val engine: EngineStatus, val network: NetworkStatus,
+        val profiles: List<PresenceInput>, val registration: List<Pair<Uuid, RegistrationState?>>,
+        val routes: Set<Uuid>, val desired: Map<Uuid, Boolean>, val pending: Set<Uuid>, val refreshing: Set<Uuid>)
+    private var acceptedRealtimeRevision = -1L // realtimeAuthorityLock protects held-poll/mutation ordering
+    private var acceptedRealtimeRequestStarted = -1L
+    private var acceptedRealtimeInputGeneration = -1L
+    private val masterRequestLock = Any()
+    @Volatile private var latestMasterModes: Map<Uuid, Boolean> = emptyMap()
+    @Volatile private var ownInstallation: String? = null
+    @Volatile private var presenceBindings: Map<Uuid, HostedPresenceAccount> = emptyMap()
+    private data class PresenceInput(val settings: org.dringg.app.core.domain.StoredAccount, val nativeId: AccountId?,
+        val nativeIdentity: org.dringg.app.core.engine.NativeAccountIdentity?)
+    private fun presenceInput(profile: org.dringg.app.core.state.AccountProfile) =
+        PresenceInput(profile.settings, profile.engineId, profile.engineId?.let(container.holder::accountIdentity))
+    private data class DirectRecoveryIdentity(val installation: String, val tenant: String, val remote: String,
+        val input: PresenceInput, val profileGeneration: Long)
+    private val directRecoveryProfileVersions = java.util.concurrent.ConcurrentHashMap<Uuid, AtomicLong>()
+    private data class DirectRecovery(val identity: DirectRecoveryIdentity, val epoch: Long, val pending: Long? = null,
+        val routingGeneration: Long = 0)
+    // Protected by realtimeAuthorityLock. No secret, password or proof is retained.
+    private val directRecoveries = mutableMapOf<Uuid, DirectRecovery>()
+    private val directRecoveryRoutingGeneration = AtomicLong()
+    @Volatile private var appliedPresenceRoutingGeneration = -1L
+    @Volatile private var lastPresenceInput: List<PresenceInput>? = null // metadata only; proofs/passwords are never retained here
+    @Volatile private var claimedInputs: Map<Uuid, PresenceInput> = emptyMap()
+    @Volatile private var manualExitRequested = false
+    @Volatile private var realtimeName = "Android"
     @Volatile private var initializationFailed = false
     @Volatile private var routes: Map<Uuid, HostedRouteMetadata> = emptyMap()
     @Volatile private var desiredToken: String? = null
@@ -81,13 +149,29 @@ class HostedGatewayController(
     private val preexistingNativeProfiles = container.store.state.profiles.mapNotNull { profile ->
         profile.engineId?.let { profile.id to it }
     }.toMap()
+    private val preexistingNativeIdentities = preexistingNativeProfiles.mapValues { container.holder.accountIdentity(it.value) }
 
     init {
         require(visibleRefreshMillis > 0)
+        // StateFlow may conflate a rapid disable/re-enable back to identical settings.
+        // Record every profile mutation synchronously; the observer never waits or invokes native work.
+        val stopRecoveryObservation = container.store.observe(Subscriber { old, new ->
+            val before = old.profiles.associateBy { it.id }
+            val after = new.profiles.associateBy { it.id }
+            for (id in before.keys + after.keys) {
+                if (before[id]?.settings != after[id]?.settings || before[id]?.engineId != after[id]?.engineId) {
+                    directRecoveryProfileVersions.computeIfAbsent(id) { AtomicLong() }.incrementAndGet()
+                    directRecoveryWake.trySend(Unit)
+                }
+            }
+        })
+        container.scope.coroutineContext[Job]?.invokeOnCompletion { stopRecoveryObservation() }
         container.scope.launch(Dispatchers.IO) {
             operationLock.withLock {
                 try {
-                    val enrolled = storage.session() != null
+                    storage.removeDeprecatedDeviceSetup()
+                    val savedSession = storage.session()
+                    val enrolled = savedSession != null
                     _state.update { it.copy(enrolled = enrolled) }
                     val storedRoutes = storage.routes()
                     if (storedRoutes.values.any { !it.domain.equals(gatewayDomain, ignoreCase = true) }) {
@@ -95,12 +179,18 @@ class HostedGatewayController(
                     }
                     if (storedRoutes.isNotEmpty() && !enrolled) throw HostedGatewayFailure(HostedGatewayProblem.Storage)
                     routes = storedRoutes
+                    publishRealtimeSession(savedSession)
+                    for (id in routes.keys.intersect(preexistingNativeProfiles.keys)) {
+                        requestRefresh(setOf(id), preexistingNativeProfiles, onlyIfIdle = routes[id]?.localAvailabilityOnly == true,
+                            expectedIdentities = preexistingNativeIdentities)
+                    }
                     _state.value = HostedGatewayUiState(loaded = true, enrolled = enrolled,
                         pushEnabled = pushEnabled(), routed = routes.keys,
                         desiredEnabled = routes.mapValues { it.value.desiredEnabled },
                         pendingAvailability = routes.filterValues { it.pendingAvailability }.keys,
+                        localAvailabilityOnly = routes.filterValues { it.localAvailabilityOnly }.keys,
+                        awaitingReconfiguration = pendingRefresh.value.keys,
                         cleanupPending = storage.pendingTokenRemoval())
-                    requestRefresh(routes.keys.intersect(preexistingNativeProfiles.keys), preexistingNativeProfiles)
                 } catch (error: HostedGatewayFailure) {
                     initializationFailed = true
                     _state.update { it.copy(loaded = true, problem = error.problem) }
@@ -140,13 +230,32 @@ class HostedGatewayController(
             }
         }
         container.scope.launch {
+            combine(container.store.stateFlow, _state, container.holder.identityChanges) { app, hosted, _ ->
+                RealtimeInputs(app.engine, app.network, app.profiles.map(::presenceInput),
+                    app.profiles.map { it.id to app.registrationOf(it)?.registration }, hosted.routed, hosted.desiredEnabled,
+                    hosted.pendingAvailability, hosted.awaitingReconfiguration)
+            }.distinctUntilChanged().collect { refreshRealtimeInputs(); directRecoveryWake.trySend(Unit) }
+        }
+        container.scope.launch {
             var hadLiveCalls = false
             container.store.stateFlow.collect { state ->
+                if (state.network == NetworkStatus.Offline) clearRealtime()
                 val hasLiveCalls = state.liveCalls.isNotEmpty()
                 if (hadLiveCalls && !hasLiveCalls) operation(showBusy = false) {
                     if (_state.value.pushRegistered) resumePendingSetups()
                 }
                 hadLiveCalls = hasLiveCalls
+                directRecoveryWake.trySend(Unit)
+            }
+        }
+        container.scope.launch {
+            // Snapshot/heartbeat handling only wakes this worker. Native calls stay on the existing serial queue.
+            for (ignored in directRecoveryWake) {
+                try {
+                    val pending = synchronized(realtimeAuthorityLock) { directRecoveries.filterValues { it.pending != null }.toMap() }
+                    for ((id, request) in pending) container.queue.submit { attemptDirectRecovery(id, request) }.await()
+                } catch (error: CancellationException) { throw error }
+                catch (_: Exception) { /* Queue shutdown or a failed attempt never creates an automatic retry loop. */ }
             }
         }
         container.scope.launch {
@@ -161,25 +270,599 @@ class HostedGatewayController(
                             if (pendingRefresh.value[id] != pending[id]) return@filter false
                             latest.profiles.find { it.id == id }?.let { profile ->
                                 val expected = pending[id]?.expectedNative
-                                if (expected != null && profile.engineId != expected) true
-                                else container.store.saveAccount(profile.settings, null) == null
+                                if (expected != null && (profile.engineId != expected ||
+                                        container.holder.accountIdentity(expected) != pending[id]?.expectedIdentity)) true
+                                else container.store.saveAccount(profile.settings, null, onlyIfIdle = pending[id]?.onlyIfIdle == true) == null
                             } ?: true
                         }.toSet()
                     }.await()
                     if (completed.isNotEmpty()) pendingRefresh.update { latest ->
                         latest.filterNot { (id, version) -> id in completed && pending[id] == version }
                     }
-                    _state.update { it.copy(awaitingReconfiguration = pendingRefresh.value.keys) }
+                    publishReconfiguration()
                 }
         }
     }
 
     fun isRouted(id: Uuid): Boolean = routes.containsKey(id)
+
+    /** Runs only while the process is scheduled. Suspended phones remain eligible for the gateway's push fallback.
+     * One-second held HTTPS requests keep connection work off the native queue and never need a foreground service.
+     */
+    @Synchronized
+    fun startRealtime(deviceName: String): Job {
+        realtimeJob?.takeIf { it.isActive }?.let { return it }
+        val name = boundedLabel(deviceName).ifBlank { "Android" }
+        realtimeName = name
+        return container.scope.launch(Dispatchers.IO) {
+            if (manualExitRequested) return@launch
+            val maintenance = launch(Dispatchers.IO) { maintainPresenceAccounts() }
+            var after: Long? = null
+            var currentInstallation: String? = null
+            var offlineWithdrawn: String? = null
+            var retryMillis = 250L
+            try {
+                while (true) {
+                    coroutineContext.ensureActive()
+                    while (realtimeWake.tryReceive().isSuccess) { /* coalesce native/profile changes */ }
+                    var requestGeneration = realtimeInputGeneration.get()
+                    try {
+                        // Heartbeats never wait behind provider/token/route RPCs or secure-presence maintenance.
+                        val session = realtimeSession.takeIf { _state.value.loaded && !initializationFailed }
+                        if (session == null) {
+                            after = null; currentInstallation = null
+                            clearRealtime()
+                            awaitRealtimeWake(500)
+                            continue
+                        }
+                        if (container.store.state.network == NetworkStatus.Offline) {
+                            clearRealtime()
+                            after = null
+                            if (offlineWithdrawn != session.installationId) {
+                                offlineWithdrawn = session.installationId
+                                // Keep enabled intent/token for suspended-phone push fallback; only readiness is withdrawn.
+                                runCatching { synchronizeRealtime(session, name, emptySet(), null, ringingReadiness().second) }
+                            }
+                            awaitRealtimeWake(500)
+                            continue
+                        }
+                        offlineWithdrawn = null
+                        if (session.installationId != currentInstallation) {
+                            after = null; currentInstallation = session.installationId
+                        }
+                        refreshRealtimeInputs()
+                        requestGeneration = realtimeInputGeneration.get()
+                        val (ready, enabled) = ringingReadiness()
+                        val observation = synchronizeRealtime(session, name, ready, after, enabled)
+                        coroutineContext.ensureActive()
+                        refreshRealtimeInputs()
+                        val accepted = requestGeneration == realtimeInputGeneration.get() && acceptRealtimeSnapshot(session, observation)
+                        if (!accepted) { after = null; continue }
+                        after = observation.snapshot.revision
+                        retryMillis = 250
+                        // Avoid a tight loop with immediate snapshots and synthetic/test transports.
+                        awaitRealtimeWake(50)
+                    } catch (error: CancellationException) { throw error }
+                    catch (error: Exception) {
+                        after = null
+                        if (error is HostedGatewayFailure && error.problem == HostedGatewayProblem.Busy) continue
+                        if (requestGeneration != realtimeInputGeneration.get()) { retryMillis = 250; continue }
+                        expireRealtimeOnResume()
+                        awaitRealtimeWake(retryMillis)
+                        retryMillis = (retryMillis * 2).coerceAtMost(1_000)
+                    }
+                }
+            } finally { maintenance.cancel() }
+        }.also { realtimeJob = it }
+    }
+
+    private suspend fun maintainPresenceAccounts() {
+        var retryMillis = 500L
+        while (true) {
+            coroutineContext.ensureActive()
+            while (presenceWake.tryReceive().isSuccess) { /* one authoritative account replacement */ }
+            try {
+                val cached = realtimeSession.takeIf { _state.value.loaded && !initializationFailed &&
+                    container.store.state.network != NetworkStatus.Offline && !manualExitRequested }
+                val session = cached ?: operationLock.withLock {
+                    val app = container.store.state
+                    if (!_state.value.loaded || initializationFailed || app.network == NetworkStatus.Offline || manualExitRequested) null
+                    else {
+                        if (!_state.value.enrolled && app.engine == EngineStatus.Running && app.profiles.isNotEmpty()) ensureEnrollment()
+                        realtimeSession
+                    }
+                }
+                if (session != null) reconcilePresenceAccounts(session)
+                retryMillis = 500
+                withTimeoutOrNull(500) { presenceWake.receive() }
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) {
+                withTimeoutOrNull(retryMillis) { presenceWake.receive() }
+                retryMillis = (retryMillis * 2).coerceAtMost(2_000)
+            }
+        }
+    }
+
+    private fun publishRealtimeSession(session: HostedGatewaySession?) = synchronized(realtimeAuthorityLock) {
+        if (realtimeSession?.installationId != session?.installationId) {
+            clearRealtime()
+            acceptedRealtimeRevision = -1
+            acceptedRealtimeRequestStarted = -1
+            acceptedRealtimeInputGeneration = -1
+            presenceBindings = emptyMap(); claimedInputs = emptyMap(); lastPresenceInput = null
+            directRecoveries.clear()
+            directRecoveryRoutingGeneration.set(0); appliedPresenceRoutingGeneration = -1
+        }
+        realtimeSession = session
+        ownInstallation = session?.installationId
+        requestRealtimeRefresh()
+    }
+
+    private fun requestRealtimeRefresh() {
+        realtimeInputGeneration.incrementAndGet()
+        realtimeWake.trySend(Unit)
+        presenceWake.trySend(Unit)
+    }
+
+    private fun refreshRealtimeInputs() = synchronized(realtimeInputLock) {
+        val app = container.store.state
+        val hosted = _state.value
+        val latest = RealtimeInputs(app.engine, app.network, app.profiles.map(::presenceInput),
+            app.profiles.map { it.id to app.registrationOf(it)?.registration }, hosted.routed, hosted.desiredEnabled,
+            hosted.pendingAvailability, hosted.awaitingReconfiguration)
+        if (latest != observedRealtimeInputs) {
+            observedRealtimeInputs = latest
+            requestRealtimeRefresh()
+            pruneRealtimeProjection()
+        }
+    }
+
+    private suspend fun awaitRealtimeWake(millis: Long) { withTimeoutOrNull(millis) { realtimeWake.receive() } }
+    private data class RealtimeObservation(val snapshot: HostedRealtimeSnapshot, val started: Long, val received: Long, val renewsLease: Boolean)
+    private suspend fun synchronizeRealtime(session: HostedGatewaySession, name: String, ready: Set<String>, after: Long?, enabled: Set<String>) =
+        realtimeTransportLock.withLock {
+            refreshRealtimeInputs()
+            if (!manualExitRequested && ringingReadiness() != (ready to enabled))
+                throw HostedGatewayFailure(HostedGatewayProblem.Busy)
+            val started = realtimeClockMillis()
+            val snapshot = api.realtimeSync(session, name, ready, after, enabled, gatewayReadiness(ready))
+            RealtimeObservation(snapshot, started, realtimeClockMillis(), true)
+        }
+
+    private fun requestMasterPreference(session: HostedGatewaySession, remote: String, receiveHere: Boolean): RealtimeObservation {
+        val started = realtimeClockMillis()
+        val snapshot = api.setMasterPreference(session, remote, receiveHere)
+        return RealtimeObservation(snapshot, started, realtimeClockMillis(), false)
+    }
+
+    private fun gatewayReadiness(ready: Set<String>): Set<String> {
+        val app = container.store.state
+        return app.profiles.filter { profile ->
+            profile.settings.enabled && app.registrationOf(profile)?.registration == RegistrationState.Registered
+        }.mapNotNull { verifiedNativeRoute(it)?.remoteId }.filter { it in ready }.toSet()
+    }
+
+    private fun verifiedNativeRoute(profile: org.dringg.app.core.state.AccountProfile): HostedRouteMetadata? {
+        val route = routes[profile.id] ?: return null
+        val binding = currentProofBinding(profile)
+        if (binding != null && binding.remoteId != route.remoteId) return null
+        val applied = presenceInput(profile).nativeIdentity?.gateway ?: return null
+        return route.takeIf { applied.accountId == route.remoteId && applied.username == route.username && applied.domain.equals(route.domain, true) }
+    }
+
+    private fun acceptedGroup(profile: org.dringg.app.core.state.AccountProfile): String? {
+        if (profile.id in routes) return verifiedNativeRoute(profile)?.remoteId
+        return currentProofBinding(profile)?.remoteId
+    }
+
+    private fun currentProofBinding(profile: org.dringg.app.core.state.AccountProfile): HostedPresenceAccount? =
+        presenceBindings[profile.id]?.takeIf { claimedInputs[profile.id] == presenceInput(profile) }
+
+    private fun desiredGroup(profile: org.dringg.app.core.state.AccountProfile): String? {
+        val route = routes[profile.id] ?: return acceptedGroup(profile)
+        val binding = currentProofBinding(profile)
+        return route.remoteId.takeIf { binding == null || binding.remoteId == route.remoteId }
+    }
+
+    private fun authorityGroups(): Map<Uuid, String> = container.store.state.profiles.mapNotNull { profile -> acceptedGroup(profile)?.let { profile.id to it } }.toMap()
+
+    private fun pruneRealtimeProjection() = synchronized(realtimeAuthorityLock) {
+        pruneDirectRecoveryIdentities()
+        val authority = incomingAuthority ?: return@synchronized
+        val groups = authorityGroups()
+        val retained = authority.groups.filter { (id, remote) -> groups[id] == remote }
+        if (retained == authority.groups) return@synchronized
+        val masters = authority.masters.filterKeys { it in retained }
+        incomingAuthority = authority.copy(masters = masters, groups = retained)
+        _state.update { it.copy(masterDevices = masters, readyAccounts = it.readyAccounts.intersect(retained.keys)) }
+    }
+
+    private fun clearRealtime() = synchronized(realtimeAuthorityLock) {
+        realtimeGeneration.incrementAndGet()
+        incomingAuthority = null
+        realtimeExpiresAt.set(0)
+        realtimeHeartbeatDeadline.set(0)
+        _state.update { it.copy(realtimeConnected = false, masterDevices = emptyMap(), readyAccounts = emptySet()) }
+    }
+
+    private fun ringingReadiness(): Pair<Set<String>, Set<String>> {
+        val app = container.store.state
+        val groups = authorityGroups()
+        val enabledProfiles = app.profiles.filter { profile ->
+            profile.settings.enabled && routes[profile.id]?.desiredEnabled != false
+        }
+        // Stored hosted intent retains push fallback while its native engine is asleep; it never proves readiness.
+        val enabled = enabledProfiles.mapNotNull(::desiredGroup).toSet()
+        val withheld = (pendingRefresh.value.keys + adoptingRoutes).flatMap { id -> listOfNotNull(routes[id]?.remoteId, presenceBindings[id]?.remoteId) }.toSet()
+        val ready = if (app.engine != EngineStatus.Running || app.network == NetworkStatus.Offline) emptySet()
+        else enabledProfiles.filter { profile ->
+            routes[profile.id]?.pendingAvailability != true && profile.id !in _state.value.awaitingReconfiguration &&
+                presenceInput(profile).nativeIdentity != null &&
+                app.registrationOf(profile)?.registration == RegistrationState.Registered
+        }.mapNotNull { groups[it.id] }.filterNot { it in withheld }.toSet()
+        return ready to enabled
+    }
+
+    /** Never waits for maintenance. Mutation revisions and request ages fence delayed held responses. */
+    private fun acceptRealtimeSnapshot(session: HostedGatewaySession, observation: RealtimeObservation): Boolean = synchronized(realtimeAuthorityLock) {
+        val snapshot = observation.snapshot
+        if (manualExitRequested || realtimeSession?.installationId != session.installationId || !_state.value.enrolled ||
+            container.store.state.network == NetworkStatus.Offline || snapshot.revision < acceptedRealtimeRevision) return@synchronized false
+        val now = realtimeClockMillis()
+        if (observation.started < 0 || observation.received < observation.started || now < observation.received || snapshot.leaseSeconds !in 1..60)
+            return@synchronized false
+        val groups = authorityGroups()
+        val masters = groups.mapValues { (_, remote) -> snapshot.accounts.find { it.accountId == remote }?.master }
+        if (snapshot.revision == acceptedRealtimeRevision && observation.started < acceptedRealtimeRequestStarted) {
+            // A newer heartbeat may already confirm this exact mutation. Acknowledge it without moving any deadline.
+            val current = incomingAuthority
+            return@synchronized current != null && current.groups == groups && current.masters == masters &&
+                RealtimeLeasePolicy.isFresh(now, current.observed, current.deadline)
+        }
+        val deadline = RealtimeLeasePolicy.deadline(observation.started, observation.received, snapshot.leaseSeconds)
+            ?.let { if (observation.renewsLease) it else minOf(it, realtimeHeartbeatDeadline.get()) }
+        if (deadline == null || !RealtimeLeasePolicy.isFresh(now, observation.received, deadline)) {
+            if (!RealtimeLeasePolicy.isFresh(now, realtimeObservedAt.get(), realtimeExpiresAt.get())) clearRealtime()
+            return@synchronized false
+        }
+        acceptedRealtimeRevision = snapshot.revision
+        acceptedRealtimeRequestStarted = observation.started
+        acceptedRealtimeInputGeneration = realtimeInputGeneration.get()
+        realtimeObservedAt.set(observation.received)
+        realtimeExpiresAt.set(deadline)
+        if (observation.renewsLease) realtimeHeartbeatDeadline.set(deadline)
+        val generation = realtimeGeneration.incrementAndGet()
+        realtimeExpiry?.cancel()
+        realtimeExpiry = container.scope.launch {
+            delay((deadline - now).coerceAtLeast(1))
+            synchronized(realtimeAuthorityLock) {
+                if (realtimeGeneration.get() == generation &&
+                    !RealtimeLeasePolicy.isFresh(realtimeClockMillis(), realtimeObservedAt.get(), realtimeExpiresAt.get())) clearRealtime()
+            }
+        }
+        val ready = ringingReadiness().first
+        incomingAuthority = IncomingAuthority(observation.received, deadline, session.installationId, masters, groups)
+        _state.update { ui -> ui.copy(realtimeConnected = true, presenceAccounts = presenceBindings.keys,
+            installationId = session.installationId, readyAccounts = groups.filterValues { it in ready }.keys,
+            masterDevices = masters,
+            masterChangeProblems = ui.masterChangeProblems.filterNot { (id, _) ->
+                latestMasterModes[id] == true && id !in ui.pendingMasterChanges && masters[id]?.installationId == session.installationId
+            }) }
+        observeDirectRecovery(session, snapshot, groups)
+        directRecoveryWake.trySend(Unit)
+        true
+    }
+
+    /** Only proof-bound, enabled provider accounts with the same applied native lifetime qualify. */
+    private fun directRecoveryIdentity(id: Uuid, session: HostedGatewaySession): DirectRecoveryIdentity? {
+        val profile = container.store.state.profiles.find { it.id == id } ?: return null
+        if (!profile.settings.enabled || id in routes) return null
+        val input = presenceInput(profile)
+        val native = input.nativeId ?: return null
+        if (input.nativeIdentity == null || input.nativeIdentity.gateway != null || container.holder.isGatewayRoutedAccount(native)) return null
+        val binding = currentProofBinding(profile)?.takeUnless { it.gateway } ?: return null
+        return DirectRecoveryIdentity(session.installationId, session.tenantId, binding.remoteId, input,
+            directRecoveryProfileVersions[id]?.get() ?: 0)
+    }
+
+    private fun pruneDirectRecoveryIdentities() {
+        val session = realtimeSession
+        directRecoveries.entries.removeAll { (id, request) ->
+            session == null || directRecoveryIdentity(id, session) != request.identity
+        }
+    }
+
+    // First observation, even nonzero, is a baseline. Only a later increase can
+    // request a repair; missing/decreased epochs or identity changes rebaseline.
+    private fun observeDirectRecovery(session: HostedGatewaySession, snapshot: HostedRealtimeSnapshot, groups: Map<Uuid, String>) {
+        pruneDirectRecoveryIdentities()
+        for (id in groups.keys + directRecoveries.keys.toSet()) {
+            val identity = directRecoveryIdentity(id, session)
+            val account = snapshot.accounts.find { it.accountId == groups[id] }
+            val epoch = account?.directRegistrationEpoch
+            if (identity == null || groups[id] != identity.remote || epoch == null || epoch < 0) {
+                directRecoveries.remove(id); continue
+            }
+            val previous = directRecoveries[id]
+            val ownMaster = account.master?.installationId == session.installationId
+            directRecoveries[id] = when {
+                previous == null || previous.identity != identity || epoch < previous.epoch -> DirectRecovery(identity, epoch)
+                epoch > previous.epoch && ownMaster -> {
+                    // A withdrawal may accompany a routing-plan change. Refresh the proof-bound group mode before repairing.
+                    val routingGeneration = directRecoveryRoutingGeneration.incrementAndGet()
+                    requestRealtimeRefresh()
+                    DirectRecovery(identity, epoch, epoch, routingGeneration)
+                }
+                epoch > previous.epoch -> DirectRecovery(identity, epoch)
+                !ownMaster -> previous.copy(pending = null)
+                else -> previous
+            }
+        }
+    }
+
+    /** Executes on container.queue; no save, removal, flag edit or global network recovery is permitted here. */
+    private fun attemptDirectRecovery(id: Uuid, request: DirectRecovery) {
+        // Refresh outside authorityLock: the input collector takes inputLock before authorityLock.
+        refreshRealtimeInputs()
+        val native = synchronized(realtimeAuthorityLock) {
+            val current = directRecoveries[id]
+            val session = realtimeSession
+            if (!container.scope.isActive || manualExitRequested || session == null || current != request || current.pending == null) return@synchronized null
+            if (directRecoveryIdentity(id, session) != request.identity) { directRecoveries.remove(id); return@synchronized null }
+            val app = container.store.state
+            val ui = _state.value
+            val authority = incomingAuthority ?: return@synchronized null
+            if (app.engine != EngineStatus.Running || app.network != NetworkStatus.Online || app.liveCalls.isNotEmpty() ||
+                ui.busy || id in ui.pendingMasterChanges || id in ui.setupPending || id in ui.pendingAvailability ||
+                id in ui.awaitingReconfiguration || id in adoptingRoutes || !ui.realtimeConnected || !ui.enrolled ||
+                acceptedRealtimeInputGeneration != realtimeInputGeneration.get() || authority.installation != session.installationId ||
+                appliedPresenceRoutingGeneration < request.routingGeneration ||
+                authority.groups[id] != request.identity.remote || authority.masters[id]?.installationId != session.installationId ||
+                !RealtimeLeasePolicy.isFresh(realtimeClockMillis(), authority.observed, authority.deadline)) return@synchronized null
+            val profile = app.profiles.find { it.id == id } ?: return@synchronized null
+            if (app.registrationOf(profile)?.registration == RegistrationState.InProgress) return@synchronized null
+            // Consume before synchronous registration callbacks can wake the collector again.
+            directRecoveries[id] = current.copy(pending = null)
+            request.identity.input.nativeId
+        } ?: return
+        container.store.setRegistered(true, native)
+    }
+
+    fun receiveCallsHere(id: Uuid): Job = changeMasterPreference(id, true)
+    fun useAutomaticRinging(id: Uuid): Job = changeMasterPreference(id, false)
+
+    private fun changeMasterPreference(id: Uuid, receiveHere: Boolean): Job = synchronized(masterRequestLock) {
+        if (id in _state.value.pendingMasterChanges) return@synchronized Job().apply { complete() }
+        latestMasterModes = latestMasterModes + (id to receiveHere)
+        _state.update { it.copy(pendingMasterChanges = it.pendingMasterChanges + id,
+            masterChangeProblems = it.masterChangeProblems - id) }
+        container.scope.launch(Dispatchers.IO) {
+            try {
+                var adoption: MasterRouteAdoption? = null
+                operationLock.withLock {
+                    if (manualExitRequested) return@withLock
+                    val now = realtimeClockMillis()
+                    if (!_state.value.realtimeConnected || !RealtimeLeasePolicy.isFresh(now, realtimeObservedAt.get(), realtimeExpiresAt.get()))
+                        throw HostedGatewayFailure(HostedGatewayProblem.Network)
+                    val session = requireSession()
+                    val inputs = masterMutationInputs(id)
+                    val remote = inputs.remote
+                    val ready = inputs.ready
+                    val enabled = inputs.enabled
+                    if (receiveHere && remote !in ready) throw HostedGatewayFailure(HostedGatewayProblem.DeviceNotReady)
+                    // Renew this device's exact current readiness before requesting a persistent preference.
+                    val heartbeat = synchronizeRealtime(session, realtimeName, ready, null, enabled)
+                    verifyMasterMutationInputs(id, inputs)
+                    if (!acceptRealtimeSnapshot(session, heartbeat)) throw HostedGatewayFailure(HostedGatewayProblem.Network)
+                    if (receiveHere && remote !in ringingReadiness().first) throw HostedGatewayFailure(HostedGatewayProblem.DeviceNotReady)
+                    val snapshot = try { requestMasterPreference(session, remote, receiveHere) }
+                    catch (error: HostedGatewayFailure) {
+                        verifyMasterMutationInputs(id, inputs)
+                        if (!receiveHere || error.problem != HostedGatewayProblem.GatewayRouteRequired || id in routes) throw error
+                        adoption = MasterRouteAdoption(session, remote, adoptExistingRouteForRinging(id, remote, session))
+                        null
+                    }
+                    if (snapshot != null) {
+                        verifyMasterMutationInputs(id, inputs)
+                        acceptMasterPreferenceResponse(session, snapshot, remote, receiveHere)
+                    }
+                }
+                adoption?.let { request ->
+                    // Waiting for calls/REGISTER must not block heartbeat observations or another device's new master.
+                    awaitExistingRouteRegistration(id, request.original)
+                    operationLock.withLock {
+                        if (manualExitRequested || storage.session()?.installationId != request.session.installationId ||
+                            routes[id]?.remoteId != request.remote || container.store.state.profiles.find { it.id == id }?.settings != request.original.settings)
+                            throw HostedGatewayFailure(HostedGatewayProblem.Conflict)
+                        val inputs = masterMutationInputs(id)
+                        if (request.remote !in inputs.ready) throw HostedGatewayFailure(HostedGatewayProblem.DeviceNotReady)
+                        val heartbeat = synchronizeRealtime(request.session, realtimeName, inputs.ready, null, inputs.enabled)
+                        verifyMasterMutationInputs(id, inputs)
+                        if (!acceptRealtimeSnapshot(request.session, heartbeat))
+                            throw HostedGatewayFailure(HostedGatewayProblem.Network)
+                        val snapshot = requestMasterPreference(request.session, request.remote, true)
+                        verifyMasterMutationInputs(id, inputs)
+                        acceptMasterPreferenceResponse(request.session, snapshot, request.remote, true)
+                    }
+                }
+            } catch (error: CancellationException) { throw error }
+            catch (error: HostedGatewayFailure) {
+                if (error.problem == HostedGatewayProblem.Unauthorized) clearRealtime()
+                else if (error.problem == HostedGatewayProblem.Network) expireRealtimeOnResume()
+                _state.update { it.copy(masterChangeProblems = it.masterChangeProblems + (id to error.problem)) }
+            }
+            catch (_: Exception) { expireRealtimeOnResume(); _state.update { it.copy(masterChangeProblems = it.masterChangeProblems + (id to HostedGatewayProblem.Network)) } }
+            finally { _state.update { it.copy(pendingMasterChanges = it.pendingMasterChanges - id) } }
+        }
+    }
+
+    private class MasterRouteAdoption(val session: HostedGatewaySession, val remote: String,
+        val original: PresenceInput)
+
+    private data class MasterMutationInputs(val profile: PresenceInput, val registration: RegistrationState?, val remote: String,
+        val route: HostedRouteMetadata?, val binding: Pair<Uuid, String>, val engine: EngineStatus, val network: NetworkStatus,
+        val ready: Set<String>, val enabled: Set<String>, val gatewayReady: Set<String>, val generation: Long)
+
+    private fun masterMutationInputs(id: Uuid): MasterMutationInputs {
+        // Account events can arrive before the flow collector resumes. Record their generation synchronously too.
+        refreshRealtimeInputs()
+        val app = container.store.state
+        val profile = app.profiles.find { it.id == id } ?: throw HostedGatewayFailure(HostedGatewayProblem.DeviceNotReady)
+        val remote = acceptedGroup(profile) ?: throw HostedGatewayFailure(HostedGatewayProblem.DeviceNotReady)
+        val readiness = ringingReadiness()
+        return MasterMutationInputs(presenceInput(profile), app.registrationOf(profile)?.registration,
+            remote, routes[id], id to remote, app.engine, app.network,
+            readiness.first, readiness.second, gatewayReadiness(readiness.first), realtimeInputGeneration.get())
+    }
+
+    private fun verifyMasterMutationInputs(id: Uuid, expected: MasterMutationInputs) {
+        if (manualExitRequested) throw CancellationException("Calling is stopping")
+        if (runCatching { masterMutationInputs(id) }.getOrNull() != expected) {
+            synchronized(realtimeAuthorityLock) {
+                if (acceptedRealtimeInputGeneration != realtimeInputGeneration.get() ||
+                    !RealtimeLeasePolicy.isFresh(realtimeClockMillis(), realtimeObservedAt.get(), realtimeExpiresAt.get())) clearRealtime()
+            }
+            realtimeWake.trySend(Unit)
+            presenceWake.trySend(Unit)
+            throw HostedGatewayFailure(HostedGatewayProblem.Conflict)
+        }
+    }
+
+    private fun acceptMasterPreferenceResponse(session: HostedGatewaySession, observation: RealtimeObservation, remote: String, receiveHere: Boolean) {
+        if (!acceptRealtimeSnapshot(session, observation)) throw HostedGatewayFailure(HostedGatewayProblem.Conflict)
+        if (receiveHere && observation.snapshot.accounts.find { it.accountId == remote }?.master?.installationId != session.installationId)
+            throw HostedGatewayFailure(HostedGatewayProblem.DeviceNotReady)
+    }
+
+    /** Explicit Receive-here only: attach this member's generated credentials without uploading/enabling a provider. */
+    private suspend fun adoptExistingRouteForRinging(id: Uuid, remote: String, session: HostedGatewaySession): PresenceInput {
+        val original = container.store.state.profiles.find { it.id == id }
+            ?: throw HostedGatewayFailure(HostedGatewayProblem.DeviceNotReady)
+        val originalInput = presenceInput(original)
+        adoptingRoutes = adoptingRoutes + id
+        publishReconfiguration()
+        try {
+            val withdrawn = ringingReadiness()
+            if (!acceptRealtimeSnapshot(session, synchronizeRealtime(session, realtimeName, withdrawn.first, null, withdrawn.second)))
+                throw HostedGatewayFailure(HostedGatewayProblem.Network)
+            val response = api.existingAccountRoute(session, remote)
+            val created = HostedCreatedAccount(response.remoteId, response.revision, response.route, localAvailabilityOnly = true)
+            if (created.remoteId != remote || !created.route.desiredEnabled || !created.route.domain.equals(gatewayDomain, ignoreCase = true))
+                throw HostedGatewayFailure(HostedGatewayProblem.Response)
+            container.queue.submit {
+                if (manualExitRequested || container.store.state.profiles.find { it.id == id }?.let(::presenceInput) != originalInput)
+                    throw HostedGatewayFailure(HostedGatewayProblem.Conflict)
+                storage.saveRoute(id, created)
+                storage.saveAvailability(id, true, false)
+                routes = routes + (id to HostedRouteMetadata(id, remote, created.revision, created.route.username, created.route.domain, localAvailabilityOnly = true))
+                publishRoutes()
+            }.await()
+            requestRefresh(setOf(id), originalInput.nativeId?.let { mapOf(id to it) }.orEmpty(), onlyIfIdle = true,
+                expectedIdentities = mapOf(id to originalInput.nativeIdentity))
+        } finally { adoptingRoutes = adoptingRoutes - id; publishReconfiguration() }
+        return originalInput
+    }
+
+    private suspend fun awaitExistingRouteRegistration(id: Uuid, original: PresenceInput) {
+        val registered = withTimeoutOrNull(30_000) {
+            combine(container.store.stateFlow, pendingRefresh, container.holder.identityChanges) { _, _, _ ->
+                container.store.state to pendingRefresh.value
+            }
+                .first { (app, pending) ->
+                    val profile = app.profiles.find { it.id == id }
+                    manualExitRequested || app.network == NetworkStatus.Offline || profile == null ||
+                        profile.settings != original.settings ||
+                        (id !in pending && presenceInput(profile).nativeIdentity != null && presenceInput(profile) != original &&
+                            app.registrationOf(profile)?.registration == RegistrationState.Registered)
+                }.first
+        }
+        if (manualExitRequested) throw CancellationException("Calling is stopping")
+        val profile = registered?.profiles?.find { it.id == id }
+        if (registered == null || profile == null || profile.settings != original.settings || registered.network == NetworkStatus.Offline ||
+            presenceInput(profile) == original || verifiedNativeRoute(profile) == null || registered.registrationOf(profile)?.registration != RegistrationState.Registered) {
+            throw HostedGatewayFailure(if (container.store.state.liveCalls.isNotEmpty()) HostedGatewayProblem.CallInProgress else HostedGatewayProblem.DeviceNotReady)
+        }
+    }
+
+    /** Only a fresh authoritative decision can silence a newly arriving provider fork. Existing calls are preserved. */
+    fun acceptsIncoming(id: Uuid): Boolean {
+        val authority = incomingAuthority ?: return true
+        val now = realtimeClockMillis()
+        if (!RealtimeLeasePolicy.isFresh(now, authority.observed, authority.deadline)) return true
+        val master = authority.masters[id] ?: return true
+        val profile = container.store.state.profiles.find { it.id == id } ?: return true
+        if (authority.groups[id] != acceptedGroup(profile)) return true
+        return master.installationId == authority.installation
+    }
+
+    /** Automatically identifies saved accounts; it never changes their native route or uploads provider credentials. */
+    private suspend fun reconcilePresenceAccounts(session: HostedGatewaySession) {
+        val input = container.store.state.profiles.map(::presenceInput)
+        val routingGeneration = directRecoveryRoutingGeneration.get()
+        if (input == lastPresenceInput && appliedPresenceRoutingGeneration == routingGeneration) return
+        val claims = container.queue.submit {
+            if (manualExitRequested) throw CancellationException("Calling is stopping")
+            val current = container.store.state.profiles.map(::presenceInput)
+            if (current != input) throw HostedGatewayFailure(HostedGatewayProblem.Busy)
+            val identified = current.filter { it.settings.hasPassword }
+            if (identified.size > 3) throw HostedGatewayFailure(HostedGatewayProblem.UnsupportedSettings)
+            identified.map { account ->
+                val password = container.secrets.password(account.settings.id)
+                    ?: throw HostedGatewayFailure(HostedGatewayProblem.PasswordRequired)
+                HostedPresenceClaim(account.settings.id, boundedLabel(account.settings.title), AccountPresenceProof.derive(account.settings, password))
+            }
+        }.await()
+        val linked = api.replacePresenceAccounts(session, claims)
+        coroutineContext.ensureActive()
+        synchronized(realtimeAuthorityLock) {
+            if (manualExitRequested || realtimeSession?.installationId != session.installationId ||
+                container.store.state.profiles.map(::presenceInput) != input) {
+                throw HostedGatewayFailure(HostedGatewayProblem.Busy)
+            }
+            val previousGroups = authorityGroups()
+            presenceBindings = linked.associateBy { it.account }
+            claimedInputs = input.associateBy { it.settings.id }
+            lastPresenceInput = input
+            // Generation zero is ordinary legacy reconciliation; keep its existing master-request semantics.
+            val routingChanged = routingGeneration > 0 && appliedPresenceRoutingGeneration != routingGeneration
+            appliedPresenceRoutingGeneration = routingGeneration
+            _state.update { it.copy(presenceAccounts = presenceBindings.keys) }
+            pruneRealtimeProjection()
+            if (routingChanged || previousGroups != authorityGroups()) requestRealtimeRefresh()
+            else realtimeWake.trySend(Unit)
+        }
+    }
+
+    fun beginManualExit() {
+        manualExitRequested = true
+        realtimeJob?.cancel()
+        realtimeExpiry?.cancel()
+        clearRealtime()
+        val cancel = api.pendingRealtimeWaitCancellation()
+        if (cancel != null) container.scope.launch(Dispatchers.IO) { runCatching { cancel() } }
+    }
+
+    /** Only this device relinquishes ringing and wake delivery. Never pause or delete the shared account. */
+    suspend fun releaseForManualExit() {
+        beginManualExit()
+        val session = realtimeSession ?: return
+        coroutineScope {
+            launch(Dispatchers.IO) { runCatching { synchronizeRealtime(session, realtimeName, emptySet(), null, emptySet()) } }
+            launch(Dispatchers.IO) { runCatching { api.deleteToken(session) } }
+        }
+    }
+
+    /** Android can suspend both the HTTP loop and its watchdog; check the lease before showing resumed UI. */
+    fun expireRealtimeOnResume() {
+        if (!RealtimeLeasePolicy.isFresh(realtimeClockMillis(), realtimeObservedAt.get(), realtimeExpiresAt.get())) clearRealtime()
+    }
+
     fun desiredEnabled(id: Uuid): Boolean? = routes[id]?.desiredEnabled
     fun requiresHostedCleanup(id: Uuid): Boolean = !_state.value.loaded || initializationFailed || isRouted(id) || id in _state.value.setupPending
 
     /** The native adapter calls this on its serial IO path; an unreadable routed secret never silently falls back. */
     fun route(config: AccountConfiguration): GatewayRoute? {
+        if (manualExitRequested) throw EngineException.fromStatus(2, "Calling is stopped until the app is reopened")
         val id = config.uuid ?: return null
         val ready = try { startupReady.await(5, TimeUnit.SECONDS) } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -195,20 +878,8 @@ class HostedGatewayController(
         }
     }
 
-    fun enroll(invite: String) = operation {
-        if (storage.session() != null) return@operation
-        val session = api.enroll(invite.trim())
-        try { storage.saveSession(session) } catch (error: Exception) {
-            try { api.revokeInstallation(session) } catch (_: Exception) {
-                throw HostedGatewayFailure(HostedGatewayProblem.Cleanup)
-            }
-            throw error
-        }
-        lastUploadedToken = null
-        desiredToken = null
-        _state.update { it.copy(enrolled = true, pushRegistered = false) }
-        startPushNow()
-    }
+    /** Native automatic setup seam; normal callers are the saved-account realtime loop. */
+    fun connectRealtime() = operation { ensureEnrollment() }
 
     fun startPush() = operation {
         startPushNow()
@@ -228,7 +899,7 @@ class HostedGatewayController(
         if (isRouted(id) || id in pendingSetups) return@operation
         val profile = container.store.state.profiles.find { it.id == id }
             ?: throw HostedGatewayFailure(HostedGatewayProblem.Rejected)
-        pendingSetups[id] = ConsentedSetup(profile.settings, profile.engineId, System.nanoTime() + 120_000_000_000L)
+        pendingSetups[id] = ConsentedSetup(profile.settings, profile.engineId, presenceInput(profile).nativeIdentity, System.nanoTime() + 120_000_000_000L)
         _state.update { it.copy(setupPending = pendingSetups.keys.toSet()) }
         setupExpiry[id] = container.scope.launch(Dispatchers.IO) {
             delay(120_000)
@@ -241,7 +912,7 @@ class HostedGatewayController(
         val consent = pendingSetups[id] ?: return
         val profile = container.store.state.profiles.find { it.id == id }
             ?: throw HostedGatewayFailure(HostedGatewayProblem.Rejected)
-        if (profile.settings != consent.settings || profile.engineId != consent.nativeId || System.nanoTime() >= consent.expires) {
+        if (profile.settings != consent.settings || profile.engineId != consent.nativeId || presenceInput(profile).nativeIdentity != consent.nativeIdentity || System.nanoTime() >= consent.expires) {
             throw HostedGatewayFailure(HostedGatewayProblem.Conflict)
         }
         val original = profile.settings
@@ -256,7 +927,7 @@ class HostedGatewayController(
         if (container.store.state.liveCalls.isNotEmpty()) return
         val password = container.queue.submit {
             val latest = container.store.state.profiles.find { it.id == id }
-            if (latest?.settings != consent.settings || latest.engineId != consent.nativeId || System.nanoTime() >= consent.expires) {
+            if (latest?.settings != consent.settings || latest.engineId != consent.nativeId || presenceInput(latest).nativeIdentity != consent.nativeIdentity || System.nanoTime() >= consent.expires) {
                 throw HostedGatewayFailure(HostedGatewayProblem.Conflict)
             }
             container.secrets.password(id) ?: throw HostedGatewayFailure(HostedGatewayProblem.PasswordRequired)
@@ -266,7 +937,7 @@ class HostedGatewayController(
         if (!created.route.domain.equals(gatewayDomain, ignoreCase = true)) throw HostedGatewayFailure(HostedGatewayProblem.Response)
         container.queue.submit {
             val latest = container.store.state.profiles.find { it.id == id }
-            if (latest?.settings != consent.settings || latest.engineId != consent.nativeId || System.nanoTime() >= consent.expires) {
+            if (latest?.settings != consent.settings || latest.engineId != consent.nativeId || presenceInput(latest).nativeIdentity != consent.nativeIdentity || System.nanoTime() >= consent.expires) {
                 // The request already left the phone. Never attach stale credentials or auto-delete a possibly shared remote account.
                 throw HostedGatewayFailure(HostedGatewayProblem.Cleanup)
             }
@@ -324,14 +995,14 @@ class HostedGatewayController(
         publishRoutes()
         _state.update { it.copy(accountStatuses = it.accountStatuses - id) }
         statusReceivedAt.remove(id)
-        requestRefresh(setOf(id))
+        requestRefresh(setOf(id), onlyIfIdle = record.localAvailabilityOnly)
         if (routes.isEmpty()) cleanupPushIfUnused()
     }
 
     /** Availability is independent of routing. Retain the route on all errors; never fall back to direct SIP. */
     fun setAccountEnabled(id: Uuid, enabled: Boolean) = operation {
         requireNoLiveCalls()
-        if (enabled) {
+        if (enabled && routes[id]?.localAvailabilityOnly != true) {
             if (!enablePush()) throw HostedGatewayFailure(HostedGatewayProblem.NotificationsRequired)
             _state.update { it.copy(pushEnabled = true) }
             if (!uploadToken()) throw HostedGatewayFailure(HostedGatewayProblem.PushRegistrationPending)
@@ -354,6 +1025,12 @@ class HostedGatewayController(
         publishRoutes()
         applyLocalAvailability(id, enabled, forceRefresh = enabled && !record.desiredEnabled)
         requireNoLiveCalls()
+        if (record.localAvailabilityOnly) {
+            storage.saveAvailability(id, enabled, false)
+            routes = routes + (id to record.copy(desiredEnabled = enabled, pendingAvailability = false))
+            publishRoutes()
+            return
+        }
         val response = api.setAccountEnabled(requireSession(), record.remoteId, enabled)
         if (response.remoteId != record.remoteId || response.desiredEnabled != enabled || response.revision < record.revision) {
             throw HostedGatewayFailure(HostedGatewayProblem.Response)
@@ -373,7 +1050,7 @@ class HostedGatewayController(
             when {
                 // Paused native accounts intentionally contain no push token; rebuild before resuming registration.
                 enabled && (forceRefresh || !profile.settings.enabled || profile.engineId == null) ->
-                    container.store.saveAccount(profile.settings.copy(enabled = true), null)
+                    container.store.saveAccount(profile.settings.copy(enabled = true), null, onlyIfIdle = routes[id]?.localAvailabilityOnly == true)
                 profile.settings.enabled == enabled -> null
                 else -> container.store.setAccountEnabled(enabled, id)
             }
@@ -401,7 +1078,10 @@ class HostedGatewayController(
         clearEnrollmentIdentity()
         storage.clearRoutes()
         storage.removeSession()
+        publishRealtimeSession(null)
+        storage.removeDeprecatedDeviceSetup()
         routes = emptyMap()
+        presenceBindings = emptyMap(); claimedInputs = emptyMap(); lastPresenceInput = null; ownInstallation = null
         initializationFailed = false
         statusJobs.values.forEach { it.cancel() }; statusJobs.clear()
         statusReceivedAt.clear()
@@ -409,7 +1089,9 @@ class HostedGatewayController(
         desiredToken = null
         lastUploadedToken = null
         _state.update { it.copy(enrolled = false, pushEnabled = false, pushRegistered = false, routed = emptySet(),
-            desiredEnabled = emptyMap(), pendingAvailability = emptySet(), accountStatuses = emptyMap(), cleanupPending = false) }
+            desiredEnabled = emptyMap(), pendingAvailability = emptySet(), accountStatuses = emptyMap(), cleanupPending = false,
+            realtimeConnected = false, masterDevices = emptyMap(), presenceAccounts = emptySet(), installationId = null,
+            readyAccounts = emptySet(), masterChangeProblems = emptyMap(), localAvailabilityOnly = emptySet()) }
         requestRefresh(ids)
     }
 
@@ -540,15 +1222,20 @@ class HostedGatewayController(
 
     private fun publishRoutes() {
         _state.update { it.copy(routed = routes.keys, desiredEnabled = routes.mapValues { entry -> entry.value.desiredEnabled },
-            pendingAvailability = routes.filterValues { entry -> entry.pendingAvailability }.keys) }
+            pendingAvailability = routes.filterValues { entry -> entry.pendingAvailability }.keys,
+            localAvailabilityOnly = routes.filterValues { entry -> entry.localAvailabilityOnly }.keys) }
     }
 
     private fun ensureEnrollment() {
-        if (storage.session() != null) return
+        storage.session()?.let { existing ->
+            if (realtimeSession?.installationId != existing.installationId) publishRealtimeSession(existing)
+            return
+        }
         val session = automaticEnrollment?.invoke() ?: throw HostedGatewayFailure(HostedGatewayProblem.Unauthorized)
         storage.saveSession(session)
         lastUploadedToken = null; desiredToken = null
         _state.update { it.copy(enrolled = true, pushRegistered = false) }
+        publishRealtimeSession(session)
     }
 
     /** Called after secure token persistence, also on initial token load. No network request occurs without enrollment. */
@@ -572,13 +1259,17 @@ class HostedGatewayController(
     }
     fun dismissProblem() { _state.update { it.copy(problem = null) } }
 
-    private fun requestRefresh(ids: Set<Uuid>, expectedNative: Map<Uuid, AccountId> = emptyMap()) {
+    private fun requestRefresh(ids: Set<Uuid>, expectedNative: Map<Uuid, AccountId> = emptyMap(), onlyIfIdle: Boolean = false,
+        expectedIdentities: Map<Uuid, org.dringg.app.core.engine.NativeAccountIdentity?> = expectedNative.mapValues { container.holder.accountIdentity(it.value) }) {
         if (ids.isEmpty()) return
-        pendingRefresh.update { it + ids.associateWith { id -> RefreshRequest(revision.incrementAndGet(), expectedNative[id]) } }
-        _state.update { it.copy(awaitingReconfiguration = pendingRefresh.value.keys) }
+        pendingRefresh.update { it + ids.associateWith { id -> RefreshRequest(revision.incrementAndGet(), expectedNative[id], expectedIdentities[id], onlyIfIdle) } }
+        publishReconfiguration()
     }
 
+    private fun publishReconfiguration() { _state.update { it.copy(awaitingReconfiguration = pendingRefresh.value.keys + adoptingRoutes) } }
+
     private fun uploadToken(): Boolean {
+        if (manualExitRequested) throw CancellationException("Calling is stopping")
         val token = desiredToken ?: currentToken()
         if (token == null || !pushEnabled()) {
             _state.update { it.copy(pushRegistered = false) }
@@ -587,6 +1278,7 @@ class HostedGatewayController(
         if (token == lastUploadedToken) return _state.value.pushRegistered
         _state.update { it.copy(pushRegistered = false) }
         api.registerToken(requireSession(), token)
+        if (manualExitRequested) throw CancellationException("Calling is stopping")
         lastUploadedToken = token
         val current = token == (desiredToken ?: currentToken()) && pushEnabled() && _state.value.enrolled
         _state.update { it.copy(pushRegistered = current,
@@ -608,8 +1300,10 @@ class HostedGatewayController(
 
     private fun operation(showBusy: Boolean = true, block: suspend () -> Unit) = container.scope.launch(Dispatchers.IO) {
         operationLock.withLock {
+            if (manualExitRequested) return@withLock
             if (showBusy) _state.update { it.copy(busy = true, problem = null) }
             try { block() }
+            catch (error: CancellationException) { throw error }
             catch (error: HostedGatewayFailure) { _state.update { it.copy(problem = error.problem) } }
             catch (_: Exception) { _state.update { it.copy(problem = HostedGatewayProblem.Storage) } }
             finally { if (showBusy) _state.update { it.copy(busy = false) } }
@@ -630,4 +1324,5 @@ class HostedGatewayController(
         }
         return out.toString()
     }
+
 }

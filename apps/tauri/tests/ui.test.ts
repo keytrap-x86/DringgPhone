@@ -226,3 +226,19 @@ test('audio controls retain device selection, refresh and microphone-settings na
   await user.click(screen.getByRole('button', { name: 'Open System Settings', exact: true }));
   expect(invoke).toHaveBeenCalledWith('open_system_settings', { section: 'microphone' });
 });
+
+test('settings quit is agent discoverable and invokes the guarded application quit flow', async () => {
+  render(Settings);
+  await tick();
+  const requested = vi.fn();
+  window.addEventListener('dringg:quit', requested);
+  try {
+    expect(agent.snapshot().map((entry) => entry.label)).toContain('Quit Dringg Phone');
+    const result = await agent.act({ steps: [{ ref: 'Quit Dringg Phone', action: 'press' }] });
+    expect(result.ok, result.error?.message).toBe(true);
+    expect(requested).toHaveBeenCalledTimes(1);
+    expect(invoke).not.toHaveBeenCalledWith('dispatch', { action: { type: 'quit' } });
+  } finally {
+    window.removeEventListener('dringg:quit', requested);
+  }
+});

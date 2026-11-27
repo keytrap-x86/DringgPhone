@@ -19,6 +19,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RingtoneCallIntegrationTest {
+    @Test fun manualShutdownCannotRestartRingtoneFromLateStateOrServiceOwnershipChanges() {
+        val operations = mutableListOf<String>()
+        val integration = RingtoneCallIntegration(object : RingtonePlayback {
+            override fun start() { operations += "start" }
+            override fun stop() { operations += "stop" }
+        }) { it() }
+        val ringing = state(incoming(1))
+        integration.stateChanged(state(), ringing)
+        integration.shutdown()
+        integration.setNotificationRingtoneOwned(false, ringing)
+        integration.stateChanged(ringing, state(incoming(2)))
+        assertEquals(listOf("start", "stop"), operations)
+    }
+
     private class Playback : RingtonePlayback {
         val operations = mutableListOf<String>()
         override fun start() { operations += "start" }

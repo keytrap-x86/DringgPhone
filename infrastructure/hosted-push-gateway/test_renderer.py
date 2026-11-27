@@ -127,7 +127,7 @@ class RendererTest(unittest.TestCase):
         for transport in ("udp", "tcp", "tls"):
             port = 5061 if transport == "tls" else 5060
             account = self.registry.create_account(principal, {"provider": {
-                "host": "sip.example.com", "port": port, "transport": transport, "username": "alice", "password": "secret",
+                "host": "sip.example.com", "port": port, "transport": transport, "username": "alice" + transport, "password": "secret",
                 "outbound_proxy": {"host": "proxy.example.com", "port": port, "transport": transport},
             }})
             self.registry.activate_account(account["id"], 1, verified_endpoint=account["gateway"]["username"])

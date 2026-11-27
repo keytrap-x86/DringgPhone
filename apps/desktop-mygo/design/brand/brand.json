@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "color": "#013dc4",
+  "white": "#ffffff",
+  "badge": {
+    "referenceSize": 96,
+    "cornerRadius": 4
+  }
+}

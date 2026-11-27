@@ -25,11 +25,61 @@ class ControlTests(unittest.TestCase):
             control.command("dialplan add extension malicious")
         control.unregister("acc_" + "a" * 32, 2)
         self.assertEqual("pjsip send unregister dgr_" + "a" * 32 + "_r2", seen[-1][0][-1])
+        control.refresh_registration("acc_" + "a" * 32, 2)
+        self.assertEqual("pjsip send register dgr_" + "a" * 32 + "_r2", seen[-1][0][-1])
         for account, revision in (("acc_" + "a" * 32 + ";quit", 2), ("acc_" + "a" * 32, True), ("acc_" + "a" * 32, -1)):
             with self.assertRaises(ValueError):
                 control.unregister(account, revision)
+            with self.assertRaises(ValueError):
+                control.refresh_registration(account, revision)
         with self.assertRaises(ValueError):
             control.command("pjsip send unregister dgr_" + "a" * 32 + "_r1;core stop now")
+        with self.assertRaises(ValueError):
+            control.command("pjsip send register dgr_" + "a" * 32 + "_r1;core stop now")
+
+    def test_desktop_handoff_refresh_waits_for_observed_gateway_tls_and_retries_only_until_ack(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            from registry import credential_proof
+            import uuid
+            root = Path(temporary)
+            registry = Registry(str(root / "registry.sqlite"), os.urandom(32), sip_host="gateway.example.com",
+                                validator=ProviderValidator(resolver=lambda host, port: ["8.8.8.8"]))
+            phone = registry.authenticate(registry.enroll(registry.create_invite())["bearer"])
+            pc = registry.authenticate(registry.enroll(registry.create_invite())["bearer"])
+            account = registry.create_account(phone, {"provider": {"host": "sip.example.com", "username": "alice", "password": "synthetic"}})
+            registry.register_token(phone, "RefreshNativeFixtureToken")
+            registry.activate_account(account["id"], 1, verified_endpoint=account["gateway"]["username"])
+            registry.associate_presence(pc, {"accounts": [{"client_account_id": str(uuid.uuid4()), "label": "PC", "proof": credential_proof("sip.example.com", "alice", "alice", "synthetic")}]})
+            registry.attach_presence_route(pc, {"account_id": account["id"]})
+            endpoint = registry.get_account(pc, account["id"])["gateway"]["username"]
+            registry.realtime_sync(pc, {"kind": "desktop", "name": "PC", "ready_accounts": [account["id"]], "enabled_accounts": [account["id"]]})
+            class Native:
+                contacts = set()
+                refreshes = 0
+                fail = False
+                def reload(self): pass
+                def verify_endpoints(self, snapshot): pass
+                def registrations(self): return {(account["id"], 1): "registered"}
+                def tls_contacts(self): return self.contacts
+                def refresh_registration(self, account_id, revision):
+                    if self.fail: raise RuntimeError("Fixed synthetic native failure")
+                    self.refreshes += 1
+            native = Native()
+            worker = ConfigurationWorker(registry, root / "generated", native, require_tmpfs=False)
+            try:
+                worker.apply_once(); worker.apply_once()
+                self.assertEqual(0, native.refreshes, "Client-reported readiness alone must not replace the provider Contact")
+                self.assertEqual(1, len(registry.pending_upstream_refreshes()))
+                native.contacts = {endpoint}; native.fail = True
+                with self.assertRaises(RuntimeError): worker.apply_once()
+                self.assertEqual(1, len(registry.pending_upstream_refreshes()))
+                native.fail = False
+                worker.apply_once()
+                self.assertEqual(1, native.refreshes)
+                self.assertEqual([], registry.pending_upstream_refreshes())
+                worker.apply_once()
+                self.assertEqual(1, native.refreshes)
+            finally: registry.close()
 
     def test_only_reachable_tls_contacts_can_activate_accounts(self):
         first, second, third = ["dgp_" + value * 32 for value in "abc"]

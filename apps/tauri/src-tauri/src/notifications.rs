@@ -48,10 +48,11 @@ impl Notifier for NativeNotifier {
             return;
         }
         if c.kind == NotificationKind::IncomingCall
-            && self
-                .app
-                .get_webview_window("main")
-                .is_some_and(|w| w.is_focused().unwrap_or(false))
+            && ["main", "call"].iter().any(|label| {
+                self.app
+                    .get_webview_window(label)
+                    .is_some_and(|window| window.is_focused().unwrap_or(false))
+            })
         {
             return;
         }

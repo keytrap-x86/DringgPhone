@@ -7,6 +7,7 @@ pub mod audio;
 pub mod audio_notice;
 pub mod call_card;
 pub mod call_list;
+pub mod call_window;
 pub mod dial;
 pub mod history_row;
 pub mod menu_bar;

@@ -30,7 +30,9 @@ internal fun HostedAccountConnectionStatus(id: Uuid, hosted: HostedGatewayUiStat
         HostedPhoneConnection.Failed -> R.string.hosted_phone_failed
     }), style = MaterialTheme.typography.bodyLarge)
     val status = hosted.accountStatuses[id]
-    val provider = HostedAccountPresentation.provider(enabled, id in hosted.pendingAvailability, status)
+    val localOnly = id in hosted.localAvailabilityOnly
+    val provider = HostedAccountPresentation.provider(if (localOnly) status?.desiredEnabled ?: true else enabled,
+        !localOnly && id in hosted.pendingAvailability, status)
     val color = when (provider) {
         HostedProviderDisplay.Registered -> Colors.STATE_OK
         HostedProviderDisplay.Failed -> Colors.STATE_ERROR
@@ -45,6 +47,7 @@ internal fun HostedAccountConnectionStatus(id: Uuid, hosted: HostedGatewayUiStat
         HostedProviderDisplay.Connecting -> R.string.hosted_provider_connecting
         HostedProviderDisplay.Unknown -> R.string.hosted_provider_unknown
     }), style = MaterialTheme.typography.bodyLarge, color = color.color())
+    HostedMasterStatus(id, hosted)
     if (details) status?.observedAt?.let { timestamp ->
         Text(stringResource(R.string.hosted_observed_at, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(timestamp * 1000))),
             style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color())

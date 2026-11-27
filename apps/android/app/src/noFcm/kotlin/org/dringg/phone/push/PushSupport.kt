@@ -11,4 +11,5 @@ object PushSupport {
     fun isEnabled(context: Context): Boolean = false
     fun setEnabled(context: Context, enabled: Boolean): Boolean = !enabled
     fun tokenForEnrollment(context: Context): String? = null
+    fun stopForManualExit(context: Context) = Unit
 }

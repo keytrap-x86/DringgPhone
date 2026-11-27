@@ -13,5 +13,9 @@ dringg.workspace = true
 dringg-app-core.workspace = true
 dringg-app-platform.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+rustls-native-certs = "0.8.5"
+base64 = "0.22.1"
+
 [dev-dependencies]
 dringg-app-core = { workspace = true, features = ["test-util"] }

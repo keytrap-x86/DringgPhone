@@ -14,6 +14,8 @@
 
 pub mod deferred;
 pub mod map;
+#[cfg(windows)]
+mod windows_trust;
 
 pub use deferred::DeferredEngine;
 
@@ -58,6 +60,9 @@ impl EngineClient for CoreEngine {
     fn remove_account(&self, id: AccountId) -> EngineResult<()> {
         map::result(self.engine.remove_account(dringg::AccountId(id.0)))
     }
+    fn remove_account_if_idle(&self, id: AccountId) -> EngineResult<()> {
+        map::result(self.engine.remove_account_if_idle(dringg::AccountId(id.0)))
+    }
     fn set_registered(&self, id: AccountId, registered: bool) -> EngineResult<()> {
         map::result(self.engine.set_registered(dringg::AccountId(id.0), registered))
     }
@@ -77,6 +82,9 @@ impl EngineClient for CoreEngine {
         // 0 = the core's default (BYE / CANCEL / 603 for a ringing incoming call).
         map::result(self.engine.hang_up(dringg::CallId(call.0), 0))
     }
+    fn decline_incoming(&self, call: CallId) -> EngineResult<()> {
+        map::result(self.engine.hang_up(dringg::CallId(call.0), 486))
+    }
     fn set_hold(&self, call: CallId, hold: bool) -> EngineResult<()> {
         map::result(self.engine.set_hold(dringg::CallId(call.0), hold))
     }
@@ -88,6 +96,9 @@ impl EngineClient for CoreEngine {
     }
     fn transfer(&self, call: CallId, destination: &str) -> EngineResult<()> {
         map::result(self.engine.transfer(dringg::CallId(call.0), destination))
+    }
+    fn transfer_attended(&self, call: CallId, consultation: CallId) -> EngineResult<()> {
+        map::result(self.engine.transfer_attended(dringg::CallId(call.0), dringg::CallId(consultation.0)))
     }
     fn handle_network_change(&self) -> EngineResult<()> {
         map::result(self.engine.handle_network_change())
@@ -219,6 +230,8 @@ fn reason(e: &dringg::Error) -> String {
 /// right after a previous engine was dropped is retried for up to 5 s (the binding documents a deferred destroy).
 pub fn create_engine(opts: &EngineOptions) -> Result<CreatedEngine, PresentableError> {
     let config = opts.engine_config();
+    #[cfg(windows)]
+    let config = windows_trust::configure(config);
     if let Some(path) = &config.db_path {
         prepare_data_dir(path);
     }

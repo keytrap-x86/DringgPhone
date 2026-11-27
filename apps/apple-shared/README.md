@@ -5,7 +5,7 @@ A SwiftPM package (swift-tools 6.0, Swift 6 mode, macOS 14, iOS 17) with two lib
 | Target | Purpose | May import |
 |---|---|---|
 | `DringgAppCore` | Pure logic: store, reducer, models, presentation, tokens, preferences. | `Foundation`, `Observation`, `os`, `DringgKit` only |
-| `DringgAppleServices` | Implementations on Apple frameworks that exist on macOS AND iOS. | Core + `Security`, `UserNotifications`, `AVFoundation`, `Network`; never AppKit, UIKit, SwiftUI |
+| `DringgAppleServices` | Implementations on Apple frameworks that exist on macOS AND iOS. | Core + `Security`, `UserNotifications`, `AVFoundation`, `Network`, `CryptoKit`; never AppKit, UIKit, SwiftUI |
 
 iOS 17 is the floor because the store and the models use `@Observable` (Observation: iOS 17, macOS 14). The binding package
 (`bindings/swift`, `DringgKit`) declares iOS 16, which is lower and therefore compatible.
@@ -30,6 +30,55 @@ target's sources and fails on a violation; `DringgAppleServices` is checked for 
   `PushPayload`/`PushCallCommand`/`PushDiagnostics`; `GatewaySettings` + `UserDefaultsGatewaySettingsStore`, `VoIPPushIdentity`
   (Team ID from `AppIdentifierPrefix`, token hex, push parameters), `GatewayCertificate` (CA import), `BackgroundCallsStatus`).
   `AppStore.setPushParameters(_:for:)` attaches RFC 8599 push parameters to one saved account and re-adds it when they change.
+
+`Push/HostedGateway.swift` connects saved SIP accounts automatically to the hosted realtime service. Native Apple
+cryptography provides P-256 installation enrollment; the private key and bearer are saved in Keychain before the first
+request so a lost response reuses the same identity. Account membership uses the shared credential-derived SHA-256 proof
+and never uploads a provider password for presence. Host identity uses RFC 5952 compressed IPv6 hex and transitional
+IDNA mapping compatible with Android and the gateway; canonicalization performs no DNS lookup. Devices with the same SIP credentials see one desktop-first master;
+account membership remains separate from tenant-wide access. Original provider settings and credentials stay native. Presence-only groups retain direct SIP routes. If that account
+was already enabled for hosted calling, the gateway returns a generated per-device TLS/SRTP route automatically. The
+client withdraws readiness, commits the route and fail-closed marker in native storage, then replaces only an idle
+registration through the atomic `dg_account_remove_if_idle` command. It advertises readiness after the new registration
+actually succeeds. Provider edits immediately use their new original credentials while matching runs; an older account
+route is never reused for the edited identity. Existing protected routes remain fail closed if the vault is unreadable.
+Route refreshes, account edits, enable/delete actions and push-parameter updates share an account-scoped async queue;
+automatic work reads the latest profile after entering the queue, preserving the user's newer settings.
+
+The model publishes credential-free observations, renews a three-second lease through an independent one-second HTTPS heartbeat
+with at most one second of held polling, and reports only enabled, actually registered accounts as ready. A fresh observation of another master suppresses
+only a new incoming provider fork before notification/ringtone/CallKit projection; the native core sends branch-local 486.
+Missing or expired observations retain normal provider fallback and never preempt an existing call. iOS suspends the
+connection in the background; automatic presence does not add hosted APNs delivery. Automatic gateway SIP routing on
+iOS retains its existing requirement for verified TLS trust from the installed gateway CA. Existing private APNs wiring remains
+separate. Product app constructors inject `HostedInstallationCrypto`; shared store fixtures default to no automatic network
+bootstrap. Settings displays master devices directly without association codes.
+
+The main macOS window and iOS Keypad show a compact receiving-calls row below the account header. It uses neutral
+styling and a single-line destination; long device names truncate visually while remaining available to accessibility.
+The eligible **Receive here** action is shown only for another destination, and **Use automatic selection** lives in
+the adjacent options menu. Unknown state is one quiet reconnecting row. The account title appears only when several
+accounts make its scope ambiguous. Both actions call the account-scoped `/v1/realtime/master` endpoint. The displayed destination
+changes only after an authoritative observation arrives; pending, rejection and unknown/offline states remain explicit.
+A preference applies to future incoming calls and never issues native call/account commands or interrupts an existing call.
+Older held observations cannot replace a newer acknowledged selection.
+
+Native registration, account availability and network changes invalidate stale readiness and wake retry backoff immediately.
+Held polls wait at most one second; heartbeat attempts start at one-second intervals, with a 2.5-second realtime request
+deadline. Slow route acknowledgements and native Keychain reads run outside the heartbeat. Sync, master commands and
+shutdown withdrawal share a cancellable serial gate. Maintenance retries remain bounded to three seconds. A changed authoritative master
+or local readiness signal prompts an existing-route probe for the affected unrouted account, with signals coalesced and a
+two-second per-account cooldown; the thirty-second maintenance check is retained. These latency bounds exclude network,
+server configuration and SIP registration delays.
+The lease opt-in and generated-route readiness are sent in headers, retaining the existing JSON protocol. A ready
+account is marked gateway-ready only after its accepted generated route is actually registered in the native engine;
+a delayed route response cannot relabel a direct registration. Both three-second and legacy fifteen-second response
+bodies are accepted, but local authority always expires three seconds after request start, using a monotonic clock.
+A scheduled expiry updates the main notice even without another model event. Brief transport jitter keeps an existing
+observation only through that original deadline.
+
+An actual app shutdown withdraws ready/enabled eligibility using the cached session, with a two-second deadline;
+iOS background suspension retains mobile push eligibility. Abrupt loss still relies on the server lease expiry.
 
 `DringgAppleServices/`: `KeychainSecretStore`, `SystemNotificationCenter` + `makeDefaultNotificationCenter()`,
 `SystemMicrophonePermission`, `SystemPathSource` (`NWPathMonitor`) and the `NWPath` initialiser of `NetworkPathSnapshot`.

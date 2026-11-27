@@ -56,6 +56,7 @@ internal object JniBridge : NativeBridge {
     }
 
     override fun accountRemove(handle: Long, id: Int): Int = guarded { nAccountRemove(handle, id) }
+    override fun accountRemoveIfIdle(handle: Long, id: Int): Int = guarded { nAccountRemoveIfIdle(handle, id) }
     override fun accountSetRegistered(handle: Long, id: Int, registered: Boolean): Int =
         guarded { nAccountSetRegistered(handle, id, registered) }
 
@@ -133,6 +134,7 @@ internal object JniBridge : NativeBridge {
         pushProvider: ByteArray?, pushParam: ByteArray?, pushPrid: ByteArray?, outId: IntArray,
     ): Int
     @JvmStatic private external fun nAccountRemove(handle: Long, id: Int): Int
+    @JvmStatic private external fun nAccountRemoveIfIdle(handle: Long, id: Int): Int
     @JvmStatic private external fun nAccountSetRegistered(handle: Long, id: Int, registered: Boolean): Int
 
     @JvmStatic private external fun nCallMake(handle: Long, account: Int, destination: ByteArray, outId: IntArray): Int

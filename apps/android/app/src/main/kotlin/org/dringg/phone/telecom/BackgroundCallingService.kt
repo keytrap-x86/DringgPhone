@@ -38,6 +38,7 @@ import org.dringg.phone.AppContainer
 import org.dringg.phone.DringgApplication
 import org.dringg.phone.MainActivity
 import org.dringg.phone.R
+import org.dringg.phone.ManualExit
 
 /**
  * User-enabled SIP registration waiting for calls from providers without push. Promote before engine startup, which
@@ -62,6 +63,7 @@ class BackgroundCallingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        if (ManualExit.blocked(this)) { stopSelf(); return }
         notifications = getSystemService(NotificationManager::class.java)
         // A killed process can leave its last notification behind; none of its call IDs survive engine restart.
         notifications.cancel(CALL_ID)
@@ -88,6 +90,7 @@ class BackgroundCallingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (ManualExit.blocked(this)) { stopSelf(); return START_NOT_STICKY }
         if (intent?.action == PUSH_WAKE) {
             pushDeadline = SystemClock.elapsedRealtime() + PUSH_WAIT_MILLIS
             pushTimeout?.cancel()
@@ -109,6 +112,7 @@ class BackgroundCallingService : Service() {
         if (recoverExistingEngine) container.onForeground()
         if (observeJob == null) observeJob = scope.launch {
             container.store.stateFlow.collect { state ->
+                if (ManualExit.blocked(this@BackgroundCallingService)) { stopSelf(); return@collect }
                 maintainMicrophone(state)
                 updateRingtoneOwner()
                 val status = statusText(state)
@@ -221,7 +225,7 @@ class BackgroundCallingService : Service() {
         .build()
 
     private fun updateRingtoneOwner() {
-        val wanted = BackgroundCalling.notificationsAllowed(this)
+        val wanted = !ManualExit.blocked(this) && BackgroundCalling.notificationsAllowed(this)
         if (wanted == ownsSystemRingtone) return
         if (!wanted) { notifications.cancel(CALL_ID); lastNotice = null }
         ownsSystemRingtone = wanted

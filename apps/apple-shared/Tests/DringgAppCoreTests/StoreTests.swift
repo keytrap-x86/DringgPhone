@@ -10,6 +10,11 @@ final class FakeEngine: EngineClient, @unchecked Sendable {
     private var _calls: [String] = []
     private var _lastConfig: AccountConfiguration?
     var failWith: DringgError?
+    var failMakeCall: DringgError?
+    var failAttendedTransfer: DringgError?
+    var makeCallGate: DispatchSemaphore?
+    private var _mainThreadCalls = 0
+    var mainThreadCalls: Int { lock.lock(); defer { lock.unlock() }; return _mainThreadCalls }
     var nextAccount = AccountID(rawValue: 1)
     var nextCall = CallID(rawValue: 10)
     var eventsBeforeReturn: [Event] = []
@@ -27,7 +32,7 @@ final class FakeEngine: EngineClient, @unchecked Sendable {
     var calls: [String] { lock.lock(); defer { lock.unlock() }; return _calls }
     var lastConfig: AccountConfiguration? { lock.lock(); defer { lock.unlock() }; return _lastConfig }
     func send(_ e: Event) { continuation.yield(e) }
-    private func rec(_ s: String) throws { lock.lock(); _calls.append(s); lock.unlock(); if let f = failWith { throw f } }
+    private func rec(_ s: String) throws { lock.lock(); _calls.append(s); if Thread.isMainThread { _mainThreadCalls += 1 }; lock.unlock(); if let f = failWith { throw f } }
 
     func addAccount(_ c: AccountConfiguration) throws -> AccountID {
         lock.lock(); _lastConfig = c; _configs.append(c); lock.unlock()
@@ -44,14 +49,26 @@ final class FakeEngine: EngineClient, @unchecked Sendable {
         return id
     }
     func removeAccount(_ id: AccountID) throws { try rec("removeAccount:\(id.rawValue)") }
+    func removeAccountIfIdle(_ id: AccountID) throws { try rec("removeAccountIfIdle:\(id.rawValue)") }
     func setRegistered(_ r: Bool, for id: AccountID) throws { try rec("setRegistered:\(id.rawValue):\(r)") }
-    func makeCall(account: AccountID, to d: String) throws -> CallID { try rec("makeCall:\(account.rawValue):\(d)"); eventsBeforeReturn.forEach(send); return nextCall }
+    func makeCall(account: AccountID, to d: String) throws -> CallID {
+        try rec("makeCall:\(account.rawValue):\(d)")
+        makeCallGate?.wait()
+        if let error = failMakeCall { throw error }
+        eventsBeforeReturn.forEach(send)
+        return nextCall
+    }
     func answer(_ c: CallID) throws { try rec("answer:\(c.rawValue)") }
     func hangUp(_ c: CallID) throws { try rec("hangUp:\(c.rawValue)") }
+    func declineIncomingFork(_ c: CallID) throws { try rec("declineFork:\(c.rawValue)") }
     func setHold(_ h: Bool, for c: CallID) throws { try rec("hold:\(c.rawValue):\(h)") }
     func setMute(_ m: Bool, for c: CallID) throws { try rec("mute:\(c.rawValue):\(m)") }
     func sendDTMF(_ d: String, for c: CallID) throws { try rec("dtmf:\(c.rawValue):\(d)") }
     func transfer(_ c: CallID, to d: String) throws { try rec("transfer:\(c.rawValue):\(d)") }
+    func transferAttended(_ c: CallID, consultation: CallID) throws {
+        try rec("attended:\(c.rawValue):\(consultation.rawValue)")
+        if let error = failAttendedTransfer { throw error }
+    }
     func handleNetworkChange() throws { try rec("networkChange") }
     func statistics(for c: CallID) throws -> CallStatistics {
         CallStatistics(durationMs: 0, rxPackets: 0, txPackets: 0, rxLost: 0, rxJitterMicroseconds: 0, rttMicroseconds: 0)
@@ -200,7 +217,12 @@ final class StoreTests: XCTestCase {
         await store.setRegistered(false, for: acc!)
         let call = await store.call(account: acc!, to: "600")
         XCTAssertEqual(call, CallID(rawValue: 10))
-        await store.answer(call!); await store.sendDTMF("12#", for: call!); await store.hangUp(call!)
+        await store.answer(call!)
+        store.apply(.callState(callID: call!, accountID: acc!, state: .active, direction: .outgoing,
+                               remoteURI: "sip:600@example.invalid", sipStatus: 200, reason: ""))
+        store.apply(.callMedia(callID: call!, state: .active, srtpActive: true, codec: "opus"))
+        await store.sendDTMF("12#", for: call!)
+        await store.hangUp(call!)
         await store.removeAccount(acc!)
         XCTAssertEqual(fake.calls, ["addAccount:1003@127.0.0.1", "setRegistered:1:false", "makeCall:1:600", "answer:10",
                                     "dtmf:10:12#", "hangUp:10", "removeAccount:1"])

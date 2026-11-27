@@ -6,7 +6,7 @@ import UIKit
 /// incoming calls, storage problems, version.
 @MainActor
 final class SettingsViewController: UITableViewController {
-    private enum Section: Int, CaseIterable { case accounts, appearance, incoming, background, storage, about }
+    private enum Section: Int, CaseIterable { case accounts, hosted, appearance, incoming, background, storage, about }
     private let env: AppEnvironment
     private var observation: ObservationLoop?
     private var profiles: [AccountProfile] = []
@@ -36,7 +36,7 @@ final class SettingsViewController: UITableViewController {
         _ = env.store.storageIssues
         _ = env.store.persistence
         // Rebuild when anything shown changed (accounts, registration, network, appearance, storage).
-        let key = "\(s.profiles)\(s.accounts)\(s.network)\(env.preferences.appearance)\(env.store.storageIssues)\(env.store.persistence)\(s.engine)\(env.backgroundCalls.settings.enabled)"
+        let key = "\(s.profiles)\(s.accounts)\(s.network)\(env.preferences.appearance)\(env.store.storageIssues)\(env.store.persistence)\(s.engine)\(env.backgroundCalls.settings.enabled)\(String(describing: env.store.hostedGateway.snapshot))\(String(describing: env.store.hostedGateway.problem))"
         if key != snapshotKey { snapshotKey = key; tableView.reloadData() }
         let nav = env.navigation
         if let id = nav.accountToEdit {
@@ -67,6 +67,7 @@ final class SettingsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch Section(rawValue: section)! {
         case .accounts: profiles.count + 1
+        case .hosted: 1
         case .appearance: 1
         case .incoming: 1
         case .background: 1
@@ -78,6 +79,7 @@ final class SettingsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch Section(rawValue: section)! {
         case .accounts: L("Accounts")
+        case .hosted: L("Hosted devices")
         case .appearance: L("Appearance")
         case .incoming: L("About incoming calls")
         case .background: L("Background calls")
@@ -106,6 +108,13 @@ final class SettingsViewController: UITableViewController {
             c.image = UIImage(systemName: "plus.circle.fill")
             cell.contentConfiguration = c
             cell.accessibilityTraits = .button
+        case .hosted:
+            var c = UIListContentConfiguration.subtitleCell()
+            c.text = L("Hosted devices")
+            c.secondaryText = L("See which device receives calls for each SIP account.")
+            c.image = UIImage(systemName: "desktopcomputer")
+            cell.contentConfiguration = c
+            cell.accessoryType = .disclosureIndicator
         case .appearance:
             let seg = UISegmentedControl(items: AppearanceMode.allCases.map(\.title))
             seg.selectedSegmentIndex = AppearanceMode.allCases.firstIndex(of: env.preferences.appearance) ?? 0
@@ -200,6 +209,11 @@ final class SettingsViewController: UITableViewController {
         stack.axis = .vertical
         stack.spacing = DGSpace.s1
         stack.alignment = .leading
+        if let master = env.store.hostedGateway.masterText(for: p.id) {
+            let label = UILabel.dg(.caption, color: DGColor.textSecondary)
+            label.text = master
+            stack.addArrangedSubview(label)
+        }
         if let n = AccountStatusPanel.notice(for: p, reg: reg, network: state.network) {
             let note = UILabel.dg(.caption, color: n.isError ? DGColor.stateError : DGColor.stateWarn)
             note.text = n.text
@@ -234,6 +248,10 @@ final class SettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        if Section(rawValue: indexPath.section) == .hosted {
+            navigationController?.pushViewController(HostedDevicesViewController(env: env), animated: true)
+            return
+        }
         if Section(rawValue: indexPath.section) == .background {
             navigationController?.pushViewController(BackgroundCallsViewController(env: env), animated: true)
             return

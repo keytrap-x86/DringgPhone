@@ -1,0 +1,201 @@
+@import "./fonts.css";
+@import "./motion.css";
+@import "./brand.css";
+
+/* Dringg shared foundations, inspired by better-auth.com/brand.
+   Keep app surfaces, portal content and future apps on these tokens. */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ui-font: "Geist", "Segoe UI", system-ui, sans-serif;
+  --ui-display-font: var(--ui-font);
+  --ui-mono-font: "Geist Mono", Consolas, monospace;
+  --radius: 0.25rem;
+  --ui-motion-fast: 100ms;
+  --ui-motion-duration: 140ms;
+  --ui-motion-exit: 100ms;
+  --ui-motion-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ui-motion-slide-duration: 240ms;
+  --ui-motion-slide-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --ui-motion-press-scale: 0.985;
+  --ui-motion-dialog-scale: 0.985;
+  --ui-grid-size: 32px;
+  --ui-brand-ink: #1c1917;
+  --ui-on-brand-ink: #ffffff;
+  --ui-surface: #ffffff;
+  --ui-surface-raised: #ffffff;
+  --ui-surface-muted: #f5f5f4;
+  --ui-text: #0c0a09;
+  --ui-text-secondary: #57534e;
+  --ui-text-muted: #6b645e;
+  --ui-border: #e7e5e4;
+  --ui-border-strong: #a6a09b;
+  --ui-accent: #013dc4;
+  --ui-accent-hover: #0032a5;
+  --ui-accent-soft: #f5f5f4;
+  --ui-accent-border: #a6a09b;
+  --ui-on-accent: #ffffff;
+  --ui-info: #013dc4;
+  --ui-success: #236e4e;
+  --ui-success-soft: #eff8f2;
+  --ui-success-border: #c9e3d3;
+  --ui-warning: #8a601b;
+  --ui-warning-soft: #fff8e9;
+  --ui-warning-border: #ead8b0;
+  --ui-danger: #b22c40;
+  --ui-danger-soft: #fff3f4;
+  --ui-danger-border: #edcbd1;
+  --ui-danger-solid: #c52c43;
+  --ui-on-danger: #ffffff;
+  --ui-hover: #f5f5f4;
+  --ui-overlay: #0c0a0960;
+  --ui-shadow-color: #0c0a0910;
+  --ui-dialog-shadow: #0c0a0924;
+  --ui-texture-dot: #79716b26;
+  /* Switch (DringgPhone): the off track is 3:1 or more against white and against the muted surface, the thumb 3:1 or
+     more against both tracks. On and off are told apart by the thumb position and by hue (grey track off, blue on), not by
+     luminance: both tracks are mid-tone (WCAG 1.4.11; asserted by TestToggleAndFocusTokenContrast). */
+  --ui-toggle-track: #8a847f;
+  --ui-toggle-thumb: #ffffff;
+  --ui-toggle-on: var(--ui-accent);
+  /* Colour of the border and ring of a focused text field. Light: the accent. Dark: a mid blue, because the dark accent is
+     white and a white field border read as a bright box on the near-black surface. */
+  --ui-focus: var(--ui-accent);
+  /* Background of selected text in a field: dark text on it is 4.5:1 or more (the accent, cobalt, made black text 2.3:1). */
+  --ui-selection: #b9cdf7;
+  --ui-scrollbar-track: #ffffff;
+  --ui-scrollbar-thumb: #d6d3d1;
+  --ui-scrollbar-thumb-hover: #a6a09b;
+  --ui-scrollbar-thumb-active: #79716b;
+  /* DringgPhone call tokens (docs/ui-spec.md 9). Not in the Dringg original: the block ends at the next rule. */
+  --ui-success-solid: #236e4e;
+  --ui-on-success: #ffffff;
+  --ui-call-live: var(--ui-success);
+  --ui-call-live-soft: var(--ui-success-soft);
+  --ui-call-live-border: var(--ui-success-border);
+  --ui-call-held: var(--ui-warning);
+  --ui-call-held-soft: var(--ui-warning-soft);
+  --ui-call-held-border: var(--ui-warning-border);
+  --ui-call-ringing: var(--ui-accent);
+  --ui-call-ringing-soft: #eef3ff;
+  --ui-call-ringing-border: #7491d6;
+  --ui-call-ended: var(--ui-text-muted);
+  --ui-call-ended-soft: var(--ui-surface-muted);
+  --ui-call-ended-border: var(--ui-border);
+  /* Avatar tones (DringgPhone): six subtle tints picked from a stable hash of the name; the initials stay --ui-text. */
+  --ui-avatar-tone-1: #e8eefc;
+  --ui-avatar-tone-2: #e3f1ea;
+  --ui-avatar-tone-3: #f8efd9;
+  --ui-avatar-tone-4: #f8e4e7;
+  --ui-avatar-tone-5: #eee7f6;
+  --ui-avatar-tone-6: #e0f0f1;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ui-brand-ink: #f5f5f5;
+  --ui-on-brand-ink: #171717;
+  /* Near-black neutral layers distinguish controls without a grey cast. */
+  --ui-surface: #121212;
+  --ui-surface-raised: #1a1a1a;
+  --ui-surface-muted: #242424;
+  --ui-text: #f5f5f5;
+  --ui-text-secondary: #d4d4d4;
+  --ui-text-muted: #a3a3a3;
+  --ui-border: #393939;
+  --ui-border-strong: #737373;
+  /* Reverse the cobalt/white pair for readable actions on near-black. */
+  --ui-accent: #ffffff;
+  --ui-accent-hover: #e5e5e5;
+  --ui-accent-soft: #242424;
+  --ui-accent-border: #737373;
+  --ui-on-accent: #013dc4;
+  --ui-info: #8db4ff;
+  --ui-success: #8dd7ae;
+  --ui-success-soft: #2c4035;
+  --ui-success-border: #61836c;
+  --ui-warning: #eac17c;
+  --ui-warning-soft: #463b29;
+  --ui-warning-border: #92784e;
+  --ui-danger: #ffa1ad;
+  --ui-danger-soft: #493139;
+  --ui-danger-border: #a16a76;
+  --ui-danger-solid: #c52c43;
+  --ui-on-danger: #ffffff;
+  --ui-hover: #2a2a2a;
+  --ui-overlay: #00000080;
+  --ui-shadow-color: #00000033;
+  --ui-dialog-shadow: #00000052;
+  --ui-texture-dot: #a3a3a326;
+  --ui-toggle-track: #737373;
+  --ui-toggle-thumb: #ffffff;
+  /* The dark accent is white: a white on-track with a white thumb is unreadable, so the on track is a mid blue. */
+  --ui-toggle-on: #4272e6;
+  --ui-focus: #6e9bff;
+  --ui-selection: #2c4a8f; /* light text on it is 4.5:1 or more (the accent is white: light text on white was unreadable) */
+  --ui-scrollbar-track: #121212;
+  --ui-scrollbar-thumb: #737373;
+  --ui-scrollbar-thumb-hover: #8a8a8a;
+  --ui-scrollbar-thumb-active: #a3a3a3;
+  /* DringgPhone call tokens (docs/ui-spec.md 9). */
+  --ui-success-solid: #23804f;
+  --ui-on-success: #ffffff;
+  --ui-call-live: var(--ui-success);
+  --ui-call-live-soft: var(--ui-success-soft);
+  --ui-call-live-border: var(--ui-success-border);
+  --ui-call-held: var(--ui-warning);
+  --ui-call-held-soft: var(--ui-warning-soft);
+  --ui-call-held-border: var(--ui-warning-border);
+  --ui-call-ringing: var(--ui-info);
+  --ui-call-ringing-soft: #1e2a44;
+  --ui-call-ringing-border: #4a6aa8;
+  --ui-call-ended: var(--ui-text-muted);
+  --ui-call-ended-soft: var(--ui-surface-muted);
+  --ui-call-ended-border: var(--ui-border);
+  --ui-avatar-tone-1: #232c43;
+  --ui-avatar-tone-2: #22332a;
+  --ui-avatar-tone-3: #3a3223;
+  --ui-avatar-tone-4: #3d2b30;
+  --ui-avatar-tone-5: #2f2a3e;
+  --ui-avatar-tone-6: #1f3235;
+}
+
+/* Root aliases also reach dialogs and menus mounted outside the app shell.
+   Use shared colors, never filters: captured video keeps its original colors. */
+:root,
+:root[data-theme] {
+  /* Familiar macOS window affordances stay constant in either appearance. */
+  --ui-window-close: #ff5f57;
+  --ui-window-minimise: #febc2e;
+  --ui-window-fullscreen: #28c840;
+  --ui-window-symbol: #000000a6;
+  --ui-window-border: #0000001a;
+  --background: var(--ui-surface);
+  --foreground: var(--ui-text);
+  --card: var(--ui-surface-raised);
+  --card-foreground: var(--ui-text);
+  --popover: var(--ui-surface-raised);
+  --popover-foreground: var(--ui-text);
+  --primary: var(--ui-accent);
+  --primary-foreground: var(--ui-on-accent);
+  --secondary: var(--ui-surface-muted);
+  --secondary-foreground: var(--ui-text-secondary);
+  --muted: var(--ui-surface-muted);
+  --muted-foreground: var(--ui-text-muted);
+  --accent: var(--ui-accent-soft);
+  --accent-foreground: var(--ui-accent);
+  --destructive: var(--ui-danger-solid);
+  --border: var(--ui-border);
+  --input: var(--ui-border-strong);
+  --ring: var(--ui-accent);
+  --scrollbar-track: var(--ui-scrollbar-track);
+  --scrollbar-thumb: var(--ui-scrollbar-thumb);
+  --scrollbar-thumb-hover: var(--ui-scrollbar-thumb-hover);
+  --scrollbar-thumb-active: var(--ui-scrollbar-thumb-active);
+}
+
+/* Display type stays out of body copy, controls, metadata and remote video. */
+:where(h1, h2, h3, h4, h5, h6, .dialog-title, [data-slot="dialog-title"], [data-slot="card-title"]) {
+  font-family: var(--ui-display-font);
+  font-synthesis: none;
+}

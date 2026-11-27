@@ -132,6 +132,39 @@ void check_ended_last(SippEngine& e, dg_call_id id) {
 
 } // namespace
 
+TEST_CASE("sipp attended transfer: REFER carries Replaces and preserves the consultation until confirmed outcome") {
+    if (!sipp_available()) return;
+    for (const bool success : {false, true}) {
+        CAPTURE(success);
+        const uint16_t peer = dgtest::reserve_udp_port();
+        const uint16_t target = dgtest::reserve_udp_port();
+        dgtest::Sipp source(scenario("uas_xfer_attended.xml"), peer,
+                           {{"final_status", success ? "200 OK" : "486 Busy Here"}});
+        Sipp consultation(scenario("uas_focus.xml"), target);
+        SippEngine e;
+        set_transfer_timing(e.h, 10000ms, 500ms);
+        const dg_account_id acc = e.account(peer);
+        const dg_call_id call = e.call_uas(acc, peer);
+        REQUIRE(e.log.wait_call_state(call, DG_CALL_ACTIVE));
+        REQUIRE(e.log.wait_media(call, DG_MEDIA_ACTIVE));
+        const dg_call_id consult = e.call_uas(acc, target);
+        REQUIRE(e.log.wait_call_state(consult, DG_CALL_ACTIVE));
+        REQUIRE(e.log.wait_media(consult, DG_MEDIA_ACTIVE));
+        REQUIRE(e.log.wait_media(call, DG_MEDIA_LOCAL_HOLD));
+        REQUIRE(dg_call_transfer_attended(e.h, call, consult) == DG_OK);
+        REQUIRE(e.log.wait_transfer(call, success ? DG_TRANSFER_SUCCEEDED : DG_TRANSFER_FAILED));
+        CHECK(e.count_ended(consult) == 0);
+        if (success) REQUIRE(e.log.wait_call_state(call, DG_CALL_ENDED));
+        else {
+            CHECK(e.count_ended(call) == 0);
+            hang_up(e, call);
+        }
+        hang_up(e, consult);
+        CHECK_SIPP_PASSED(source);
+        CHECK_SIPP_PASSED(consultation);
+    }
+}
+
 // ---- S1: REFER challenged with 401/407 ---------------------------------------------
 
 TEST_CASE("sipp transfer fix S1: REFER 407, authenticated REFER 202, NOTIFY 100 + 200 -> SUCCEEDED, never FAILED") {

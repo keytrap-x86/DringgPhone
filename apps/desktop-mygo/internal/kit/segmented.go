@@ -11,6 +11,8 @@ import (
 
 // SegmentedOption is one choice of a Segmented control.
 type SegmentedOption struct {
+	// Probe is an optional development automation name for this actual option.
+	Probe string
 	// Label is the visible text, already translated; it is also the accessible
 	// name unless AccessLabel is set. At least one of Label and Icon is needed.
 	Label string
@@ -36,6 +38,8 @@ const (
 // Roles, arrows and Tab behaviour differ, so it is its own widget over
 // ui.SegmentedBase, as Tabs is over ui.TabsBase.
 type SegmentedProps struct {
+	// Probe names the whole group; individual choices have their own option Probe names.
+	Probe string
 	// Options are the 2 to 4 choices (more work, but the spec keeps to 4;
 	// above that use Select).
 	Options []SegmentedOption
@@ -123,11 +127,13 @@ func Segmented(c *ui.Context, p SegmentedProps) SegmentedResult {
 	if p.Fill {
 		track = track.AlignSelf(ui.Stretch)
 	}
+	track = Probe(c, p.Probe, track)
 	res.Rect = track.Bounds()
 	plan := segmentedPlan(c, &p, res.Rect.W)
 	track.Children(func() {
 		for i, o := range p.Options {
 			seg := parts.Segment(i).Disabled(o.Disabled).DimDisabled(false)
+			seg = Probe(c, o.Probe, seg)
 			st := stateOf(seg, o.Disabled)
 			look := SegmentedOptionLook(env, i == sel, st)
 			name := o.AccessLabel

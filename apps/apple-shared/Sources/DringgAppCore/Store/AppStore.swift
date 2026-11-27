@@ -11,6 +11,9 @@ import os
 @Observable
 public final class AppStore: ContactPresenceClient {
     public private(set) var state = AppState()
+    public private(set) var supervisedTransfer: SupervisedTransfer?
+    /// Hosted installation credentials stay in Keychain; this model exposes only safe realtime observations.
+    public let hostedGateway: HostedGatewayModel
 
     private let factory: EngineFactory
     private let clock: @Sendable () -> Date
@@ -37,6 +40,9 @@ public final class AppStore: ContactPresenceClient {
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var micPrompt: Task<Void, Never>?
     @ObservationIgnored private var answering: Set<CallID> = []
+    @ObservationIgnored private var suppressedIncoming: Set<CallID> = []
+    @ObservationIgnored private var accountMutations: Set<UUID> = []
+    @ObservationIgnored private var accountMutationWaiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
     /// RFC 8599 push parameters per saved account (PUSH-002), attached whenever that account is handed to the engine.
     /// Set by the platform's push wiring (iOS: the PushKit token for the gateway account); never persisted here.
     @ObservationIgnored public private(set) var pushParameters: [UUID: PushParameters] = [:]
@@ -48,12 +54,16 @@ public final class AppStore: ContactPresenceClient {
     /// access before the first call; the default never asks (tests); the app passes `SystemMicrophonePermission`.
     public init(factory: @escaping EngineFactory, clock: @escaping @Sendable () -> Date = { Date() },
                 secrets: any SecretStore = InMemorySecretStore(), legacy: LegacyMigration? = nil,
-                microphone: any MicrophonePermissionChecking = NoMicrophonePrompt()) {
+                microphone: any MicrophonePermissionChecking = NoMicrophonePrompt(),
+                hostedTransport: any HostedGatewayTransport = HostedGatewayHTTP(), hostedDefaults: UserDefaults = .standard,
+                hostedCryptography: (any HostedInstallationCryptography)? = nil, hostedDeviceName: String = "Apple device") {
         self.factory = factory
         self.clock = clock
         self.secrets = secrets
         self.legacy = legacy
         self.microphone = microphone
+        hostedGateway = HostedGatewayModel(secrets: secrets, transport: hostedTransport, cryptography: hostedCryptography,
+                                          deviceName: hostedDeviceName, defaults: hostedDefaults)
     }
 
     // MARK: derived state for views
@@ -93,7 +103,9 @@ public final class AppStore: ContactPresenceClient {
                     self.apply(event)
                 }
             }
+            await hostedGateway.restore()
             await restoreAccounts()
+            hostedGateway.start(store: self)
         } catch {
             let p = PresentableError(error, action: "Start phone engine")
             state.engine = .failed(p)
@@ -105,19 +117,42 @@ public final class AppStore: ContactPresenceClient {
     public func shutdown() async {
         guard !shutDown else { return }
         shutDown = true
+        supervisedTransfer = nil
+        hostedGateway.stop()
+        async let withdrawal: Void = hostedGateway.withdrawForShutdown()
         onWillShutdown?()
         let c = client
         client = nil
         if let c { await Task.detached { c.shutdown() }.value }   // finishes `events`
         await eventTask?.value
+        await withdrawal
         eventTask = nil
         state.engine = .stopped
     }
 
     func apply(_ event: Event) {
+        if case .callState(let callID, let accountID, let callState, let direction, _, _, _, _) = event {
+            if suppressedIncoming.contains(callID) {
+                if callState == .ended { suppressedIncoming.remove(callID) }
+                return
+            }
+            if callState == .incoming, direction == .incoming, state.calls[callID] == nil,
+               let profile = state.profiles.first(where: { $0.engineID == accountID }),
+               hostedGateway.shouldSuppressIncoming(for: profile.id) {
+                suppressedIncoming.insert(callID)
+                // Discard this new provider fork before notifications, ringtone or CallKit observe it.
+                // Existing calls are never re-evaluated when the elected master changes.
+                Task { _ = await performResult("Decline call", { try $0.declineIncomingFork(callID) }) }
+                return
+            }
+        }
+        if case .callMedia(let callID, _, _, _) = event, suppressedIncoming.contains(callID) { return }
         if case .presence(let update) = event { onPresence?(update) }
         let old = state
         state = reduce(state, event, now: clock())
+        if case .registration(let id, _, _, _) = event,
+           old.accounts[id]?.registration != state.accounts[id]?.registration { hostedGateway.availabilityChanged() }
+        reconcileSupervisedTransfer()
         onStateChange?(old, state)
     }
 
@@ -149,6 +184,7 @@ public final class AppStore: ContactPresenceClient {
         guard state.network != status else { return }
         let old = state
         state.setNetwork(status)
+        hostedGateway.availabilityChanged()
         onStateChange?(old, state)
     }
 
@@ -169,7 +205,10 @@ public final class AppStore: ContactPresenceClient {
         guard let c = client else { return nil }
         return try? await Task.detached { try c.statistics(for: call) }.value
     }
-    public func dismissCall(_ id: CallID) { state.dismissCall(id) }
+    public func dismissCall(_ id: CallID) {
+        state.dismissCall(id)
+        reconcileSupervisedTransfer()
+    }
 
     public func subscribePresence(account: AccountID, to destination: String) async -> PresenceID? {
         guard state.engine == .running, let c = client else { return nil }
@@ -264,7 +303,14 @@ public final class AppStore: ContactPresenceClient {
     /// Starts a blind transfer of `call` to `destination`. The core validates the destination; its error is returned
     /// for inline display. Progress arrives as `Event.callTransfer` and is folded into `CallInfo.transfer`.
     public func transfer(_ call: CallID, to destination: String) async -> Result<Void, PresentableError> {
-        await performResult("Transfer", { try $0.transfer(call, to: destination) })
+        guard supervisedTransfer == nil else { return .failure(supervisedError("Finish or cancel the supervised transfer first.")) }
+        guard let source = state.calls[call], source.state == .active else { return .failure(supervisedError("The call is no longer active.")) }
+        guard TransferPresentation.canStart(source.transfer) else { return .failure(supervisedError("A transfer of this call is already in progress.")) }
+        let requested = TransferProgress(phase: .requested)
+        state.calls[call]?.transfer = requested
+        let result = await performResult("Transfer", { try $0.transfer(call, to: destination) })
+        if case .failure = result, state.calls[call]?.transfer == requested { state.calls[call]?.transfer = source.transfer }
+        return result
     }
 
     public func dismissTransferFailure(_ id: CallID) { state.dismissTransferFailure(id) }
@@ -287,6 +333,7 @@ public final class AppStore: ContactPresenceClient {
 
     /// Puts an ACTIVE call on local hold. Nothing else is resumed (the core never does).
     public func hold(_ id: CallID) async {
+        guard permitsSourceControl(id) else { return }
         if await perform("Hold", { try $0.setHold(true, for: id) }) != nil { state.setHoldRequested(id, true) }
     }
 
@@ -294,6 +341,7 @@ public final class AppStore: ContactPresenceClient {
     /// ACTIVE calls on hold. The reducer follows the resulting media events; the focus is also moved here because
     /// resuming a call whose media is already ACTIVE (automatic hold refused) may not produce an event.
     public func switchTo(_ id: CallID) async {
+        guard permitsSourceControl(id) else { return }
         if await perform("Switch call", { try $0.setHold(false, for: id) }) != nil {
             state.setHoldRequested(id, false)
             state.setAudioFocus(id)
@@ -308,20 +356,178 @@ public final class AppStore: ContactPresenceClient {
     }
 
     public func sendDTMF(_ digits: String, for id: CallID) async {
+        guard dtmfTarget == id, !digits.isEmpty, digits.count <= 32, digits.allSatisfy({ DialInput.dtmfCharacters.contains($0) }) else { return }
         _ = await perform("Send tone", { try $0.sendDTMF(digits, for: id) })
+    }
+
+    private func supervisedError(_ message: String.LocalizationValue) -> PresentableError {
+        PresentableError(title: PresentableError.failedTitle("Transfer"), detail: L(message))
+    }
+
+    private func permitsSourceControl(_ id: CallID) -> Bool {
+        guard supervisedTransfer?.sourceID == id else { return true }
+        state.lastError = supervisedError("Finish or cancel the supervised transfer first.")
+        return false
+    }
+
+    public func beginSupervisedTransfer(_ call: CallID, to destination: String) async -> Result<Void, PresentableError> {
+        guard supervisedTransfer == nil else { return .failure(supervisedError("Finish or cancel the supervised transfer first.")) }
+        let destination = DialInput.destination(from: destination)
+        guard !destination.isEmpty, destination.utf8.count <= 4096,
+              !destination.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+            return .failure(supervisedError("Enter a valid number or SIP address."))
+        }
+        guard let source = state.calls[call], source.state == .active, let account = source.accountID else {
+            return .failure(supervisedError("The call is no longer active."))
+        }
+        guard TransferPresentation.canStart(source.transfer) else { return .failure(supervisedError("A transfer of this call is already in progress.")) }
+        guard state.canPlaceCall else { return .failure(supervisedError("End another call before starting a consultation.")) }
+        let session = SupervisedTransfer(source: call, destination: destination)
+        supervisedTransfer = session
+        if !source.isLocallyHeld {
+            switch await performResult("Hold", { try $0.setHold(true, for: call) }) {
+            case .failure(let error):
+                if supervisedTransfer?.id == session.id { supervisedTransfer = nil }
+                return .failure(error)
+            case .success: state.setHoldRequested(call, true)
+            }
+        }
+        guard supervisedTransfer?.id == session.id, state.calls[call]?.state == .active, !Task.isCancelled else {
+            if supervisedTransfer?.id == session.id { supervisedTransfer = nil }
+            if !source.isLocallyHeld, state.calls[call]?.state == .active { await switchTo(call) }
+            return .failure(supervisedError("The call is no longer active."))
+        }
+        let result = await performResult("Place call", { try $0.makeCall(account: account, to: destination) })
+        guard supervisedTransfer?.id == session.id else {
+            if case .success(let consultation) = result { _ = await perform("Hang up", { try $0.hangUp(consultation) }) }
+            return .failure(supervisedError("The call is no longer active."))
+        }
+        switch result {
+        case .failure(let error):
+            supervisedTransfer = nil
+            if !source.isLocallyHeld, state.calls[call]?.state == .active { await switchTo(call) }
+            return .failure(error)
+        case .success(let consultation):
+            supervisedTransfer?.consultationID = consultation
+            supervisedTransfer?.isBusy = false
+            if state.calls[call]?.state != .active || Task.isCancelled {
+                supervisedTransfer?.isBusy = true
+                _ = await perform("Hang up", { try $0.hangUp(consultation) })
+                if supervisedTransfer?.id == session.id { supervisedTransfer = nil }
+                if !source.isLocallyHeld, state.calls[call]?.state == .active { await switchTo(call) }
+                return .failure(supervisedError("The call is no longer active."))
+            }
+            reconcileSupervisedTransfer()
+            return .success(())
+        }
+    }
+
+    public func completeSupervisedTransfer(_ call: CallID) async -> Result<Void, PresentableError> {
+        guard let session = supervisedTransfer, session.sourceID == call, session.canComplete,
+              let consultation = session.consultationID,
+              let source = state.calls[call], source.state == .active,
+              let target = state.calls[consultation], target.state == .active,
+              source.accountID != nil, source.accountID == target.accountID else {
+            return .failure(supervisedError("Wait for the consultation call to answer before completing the transfer."))
+        }
+        guard TransferPresentation.canStart(source.transfer), TransferPresentation.canStart(target.transfer) else {
+            return .failure(supervisedError("A transfer of this call is already in progress."))
+        }
+        supervisedTransfer?.phase = .transferring
+        supervisedTransfer?.isBusy = true
+        let requested = TransferProgress(phase: .requested)
+        state.calls[call]?.transfer = requested
+        let result = await performResult("Transfer", { try $0.transferAttended(call, consultation: consultation) })
+        guard supervisedTransfer?.id == session.id else { return result }
+        supervisedTransfer?.isBusy = false
+        if case .failure = result {
+            if state.calls[call]?.transfer == requested { state.calls[call]?.transfer = source.transfer }
+            supervisedTransfer?.phase = .failed
+        }
+        reconcileSupervisedTransfer()
+        return result
+    }
+
+    public func cancelSupervisedTransfer(_ call: CallID) async -> Result<Void, PresentableError> {
+        guard let session = supervisedTransfer, session.sourceID == call, session.canCancel else {
+            return .failure(supervisedError("The transfer has been sent. Wait for its outcome."))
+        }
+        supervisedTransfer?.isBusy = true
+        if let consultation = session.consultationID,
+           !state.isRetired(consultation), state.calls[consultation]?.isEnded != true {
+            if case .failure(let error) = await performResult("Hang up", { try $0.hangUp(consultation) }) {
+                if supervisedTransfer?.id == session.id { supervisedTransfer?.isBusy = false }
+                return .failure(error)
+            }
+        }
+        guard supervisedTransfer?.id == session.id else { return .success(()) }
+        if state.calls[call]?.state == .active {
+            if case .failure(let error) = await performResult("Switch call", { try $0.setHold(false, for: call) }) {
+                supervisedTransfer?.isBusy = false
+                supervisedTransfer?.phase = .failed
+                return .failure(error)
+            }
+            state.setHoldRequested(call, false)
+            state.setAudioFocus(call)
+        }
+        supervisedTransfer = nil
+        return .success(())
+    }
+
+    private func reconcileSupervisedTransfer() {
+        guard let session = supervisedTransfer, !session.isBusy else { return }
+        let source = state.calls[session.sourceID]
+        let succeeded = source?.transfer?.phase == .succeeded
+        if succeeded || source == nil || source?.isEnded == true {
+            let shouldEndConsultation = succeeded || session.phase != .transferring
+            if shouldEndConsultation, let consultation = session.consultationID,
+               !state.isRetired(consultation), state.calls[consultation]?.isEnded != true {
+                supervisedTransfer?.isBusy = true
+                Task { [weak self] in
+                    guard let self else { return }
+                    _ = await self.perform("Hang up", { try $0.hangUp(consultation) })
+                    if self.supervisedTransfer?.id == session.id { self.supervisedTransfer = nil }
+                }
+            } else { supervisedTransfer = nil }
+            return
+        }
+        if session.phase == .transferring {
+            if source?.transfer?.phase == .failed { supervisedTransfer?.phase = .failed }
+            return
+        }
+        guard let consultation = session.consultationID else { return }
+        if state.isRetired(consultation) || state.calls[consultation]?.isEnded == true {
+            supervisedTransfer?.phase = .failed
+        } else if session.phase != .failed {
+            supervisedTransfer?.phase = state.calls[consultation]?.state == .active ? .ready : .dialing
+        }
     }
 }
 
 // MARK: saved accounts (MAC-004, core database since MAC-010)
 
 extension AppStore {
+    /// User edits and automatic route replacement share one per-account queue across native/Keychain awaits.
+    /// The next operation reads the latest profile only after the preceding mutation is complete.
+    private func beginAccountMutation(_ id: UUID) async {
+        if accountMutations.insert(id).inserted { return }
+        await withCheckedContinuation { accountMutationWaiters[id, default: []].append($0) }
+    }
+    private func endAccountMutation(_ id: UUID) {
+        if var waiters = accountMutationWaiters[id], !waiters.isEmpty {
+            let next = waiters.removeFirst()
+            accountMutationWaiters[id] = waiters.isEmpty ? nil : waiters
+            next.resume()
+        } else { accountMutations.remove(id) }
+    }
+
     private func offMain<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async -> Result<T, Error> {
         await Task.detached(priority: .userInitiated) { Result { try work() } }.value
     }
 
     /// The engine configuration of a saved account: its settings, the transient password and its push parameters.
     func engineConfiguration(_ s: StoredAccount, password: String?) -> AccountConfiguration {
-        var c = s.configuration(password: password)
+        var c = hostedGateway.configuration(s, password: password)
         c.push = pushParameters[s.id]
         return c
     }
@@ -333,8 +539,10 @@ extension AppStore {
     public func setPushParameters(_ params: PushParameters?, for accountID: UUID) async -> PresentableError? {
         guard pushParameters[accountID] != params else { return nil }
         pushParameters[accountID] = params
+        await beginAccountMutation(accountID)
+        defer { endAccountMutation(accountID) }
         guard client != nil, let p = state.profiles.first(where: { $0.id == accountID }), p.engineID != nil else { return nil }
-        return await saveAccount(p.settings, password: nil)
+        return await saveAccountLocked(p.settings, password: nil)
     }
 
     private func engineAdd(_ cfg: AccountConfiguration) async -> Result<AccountID, PresentableError> {
@@ -422,6 +630,13 @@ extension AppStore {
     /// nil or empty keeps the saved password (edit). Returns the error to show inline, nil on success.
     /// The engine has no "update account", so an edit removes and re-adds the engine account.
     public func saveAccount(_ settings: StoredAccount, password: String?) async -> PresentableError? {
+        await beginAccountMutation(settings.id)
+        defer { endAccountMutation(settings.id) }
+        return await saveAccountLocked(settings, password: password)
+    }
+
+    /// Caller owns the account mutation gate, including automatic push refreshes which use the latest profile.
+    private func saveAccountLocked(_ settings: StoredAccount, password: String?) async -> PresentableError? {
         guard client != nil else { return PresentableError(title: L("Save account failed"), detail: L("The phone engine is not running.")) }
         guard accountStorageMode != .legacyReadOnly else { return Self.readOnlyError }
         let existing = state.profiles.first { $0.id == settings.id }
@@ -439,7 +654,7 @@ extension AppStore {
             case .failure(let e): return keychainError("Read saved password", e)
             }
         }
-        s.hasPassword = pw != nil
+        s.hasPassword = pw != nil || (hostedGateway.isHosted(id) && existing?.settings.hasPassword == true)
 
         // Remove the old engine account first (keeps user@domain unique in the engine).
         var oldPassword: String?
@@ -476,11 +691,15 @@ extension AppStore {
         }
         state.accountAdded(newID, config: AccountSummary(s.configuration(password: nil)))
         state.profileUpserted(AccountProfile(settings: s, engineID: newID))
-        return await persistSave(s)
+        let error = await persistSave(s)
+        if error == nil { hostedGateway.accountsChanged() }
+        return error
     }
 
     /// Enable = register, disable = unregister. Persists the flag.
     public func setAccountEnabled(_ enabled: Bool, for profileID: UUID) async -> PresentableError? {
+        await beginAccountMutation(profileID)
+        defer { endAccountMutation(profileID) }
         guard let p = state.profiles.first(where: { $0.id == profileID }), let eid = p.engineID else {
             return PresentableError(title: L("Account unavailable"), detail: L("The account is not known to the phone engine."))
         }
@@ -490,12 +709,50 @@ extension AppStore {
         }
         var np = p; np.settings.enabled = enabled
         state.profileUpserted(np)
+        hostedGateway.availabilityChanged()
         return await persistSave(np.settings)   // session-only (no write) when the database is unavailable
+    }
+
+    /// Replaces only an idle account after its protected hosted route has been committed. The native check and
+    /// removal are atomic, so an INVITE arriving while Keychain was read cannot end an existing conversation.
+    func refreshHostedConfiguration(_ profileID: UUID) async -> Bool {
+        await beginAccountMutation(profileID)
+        defer { endAccountMutation(profileID) }
+        guard !Task.isCancelled, state.liveCalls.isEmpty, client != nil,
+              var profile = state.profiles.first(where: { $0.id == profileID }) else { return false }
+        let secrets = secrets
+        let password: String?
+        switch await offMain({ try secrets.password(for: profileID) }) {
+        case .success(let value): password = value
+        case .failure: return false
+        }
+        guard !Task.isCancelled, state.liveCalls.isEmpty, client != nil else { return false }
+        if let engineID = profile.engineID {
+            if case .failure = await performResult("Update account", { try $0.removeAccountIfIdle(engineID) }) { return false }
+            state.accountRemoved(engineID)
+            profile.engineID = nil
+            state.profileUpserted(profile)
+        }
+        guard client != nil else { return false }
+        profile.settings.hasPassword = password != nil
+        switch await engineAdd(engineConfiguration(profile.settings, password: password)) {
+        case .success(let id):
+            state.accountAdded(id, config: AccountSummary(profile.settings.configuration(password: nil)))
+            profile.engineID = id; profile.engineError = nil; profile.passwordRequired = false
+            state.profileUpserted(profile)
+            return true
+        case .failure(let error):
+            profile.engineID = nil; profile.engineError = error.detail
+            state.profileUpserted(profile)
+            return false
+        }
     }
 
     /// Deletes the account, its engine account and its secret-store item. Aborts without changes if the secret
     /// cannot be deleted, so no orphaned password is left behind unnoticed.
     public func deleteAccount(_ profileID: UUID) async -> PresentableError? {
+        await beginAccountMutation(profileID)
+        defer { endAccountMutation(profileID) }
         guard let p = state.profiles.first(where: { $0.id == profileID }) else { return nil }
         guard accountStorageMode != .legacyReadOnly else { return Self.readOnlyError }
         let secrets = self.secrets
@@ -510,7 +767,9 @@ extension AppStore {
             state.accountRemoved(eid)
         }
         state.profileRemoved(profileID)
-        return await persistDelete(profileID)
+        let error = await persistDelete(profileID)
+        if error == nil { hostedGateway.accountsChanged() }
+        return error
     }
 }
 

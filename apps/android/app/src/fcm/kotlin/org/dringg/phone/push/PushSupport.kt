@@ -19,6 +19,7 @@ import org.dringg.app.core.state.EngineStatus
 import org.dringg.phone.AppContainer
 import org.dringg.phone.BuildConfig
 import org.dringg.phone.DringgApplication
+import org.dringg.phone.ManualExit
 import org.dringg.phone.telecom.BackgroundCalling
 import org.dringg.phone.R
 import org.dringg.phone.engine.NativeEngine
@@ -44,6 +45,7 @@ object PushSupport {
 
     @Synchronized
     fun initialize(context: Context, container: AppContainer) {
+        if (ManualExit.blocked(context)) return
         val appContext = context.applicationContext as Application
         if (this.container === container) return
         this.application = appContext
@@ -73,11 +75,12 @@ object PushSupport {
         }
     }
 
-    fun isEnabled(context: Context): Boolean = preferences(context).getBoolean(ENABLED, false)
+    fun isEnabled(context: Context): Boolean = !ManualExit.blocked(context) && preferences(context).getBoolean(ENABLED, false)
     fun tokenForEnrollment(context: Context): String? = token.takeIf { isEnabled(context) }
 
     /** Called only after explicit gateway opt-in; it never sends SIP credentials or enrolls an account. */
     fun setEnabled(context: Context, enabled: Boolean): Boolean {
+        if (ManualExit.blocked(context)) return false
         val appContext = context.applicationContext
         if (enabled && (!BackgroundCalling.notificationsAllowed(appContext) ||
                 BuildConfig.PUSH_GATEWAY_SIP_DOMAIN.isBlank())) return false
@@ -147,6 +150,7 @@ object PushSupport {
 
     @Suppress("DEPRECATION") // Gateway's RFC 8599 pn-prid contract uses the classic FCM registration token.
     private fun requestToken(context: Context, messaging: FirebaseMessaging) {
+        if (ManualExit.blocked(context)) return
         messaging.isAutoInitEnabled = true
         messaging.token.addOnCompleteListener { result ->
             if (result.isSuccessful) result.result?.let { newToken(context, it) }
@@ -176,6 +180,7 @@ object PushSupport {
             val retrySignal = MutableStateFlow(0L)
             combine(appContainer.store.stateFlow, generation, retrySignal) { state, revision, _ -> state to revision }
                 .collect { (state, revision) ->
+                    if (ManualExit.blocked(context)) return@collect
                     if (revision == applied || state.engine != EngineStatus.Running || state.liveCalls.isNotEmpty()) return@collect
                     if (isEnabled(context) && (token == null || sender == null)) return@collect
                     if (!retryBudget.permits(revision)) return@collect
@@ -214,6 +219,12 @@ object PushSupport {
                     }
                 }
         }
+    }
+
+    fun stopForManualExit(context: Context) {
+        refreshJob?.cancel()
+        // Preserve user opt-in and the encrypted token; normal launch uploads it again after clearing the exit gate.
+        runCatching { FirebaseMessaging.getInstance().isAutoInitEnabled = false }
     }
 
     private fun preferences(context: Context) = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)

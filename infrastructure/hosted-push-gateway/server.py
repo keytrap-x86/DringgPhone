@@ -3,6 +3,7 @@
 import collections
 import ipaddress
 import json
+import math
 import os
 import socket
 import sqlite3
@@ -16,9 +17,13 @@ from crypto import load_key
 from enrollment import DeviceEnrollment, MAX_BODY as ENROLLMENT_MAX_BODY
 from errors import GatewayError, require
 from registry import Registry
-from validation import object_keys
+from validation import ACCOUNT_ID, object_keys
 
 MAX_BODY = 16 * 1024
+# Each HTTP handler has one deadline timer thread, and the private relay has at most 16 child processes.
+# Keep held polls below the total cap so health/mutations retain four slots within the 96-task deployment budget.
+MAX_HTTP_HANDLERS = 12
+MAX_REALTIME_SYNCS = 8
 
 
 class RateLimiter:
@@ -36,9 +41,12 @@ class RateLimiter:
                     events.popleft()
                 if not events:
                     del self._entries[old]
-            require(key in self._entries or len(self._entries) < 4096, "rate_limited", 429)
+            if key not in self._entries and len(self._entries) >= 4096:
+                earliest = min(events[0] for events in self._entries.values())
+                raise GatewayError(429, "rate_limited", retry_after=max(1, math.ceil(earliest + window - now)))
             events = self._entries.setdefault(key, collections.deque())
-            require(len(events) < limit, "rate_limited", 429)
+            if len(events) >= limit:
+                raise GatewayError(429, "rate_limited", retry_after=max(1, math.ceil(events[0] + window - now)))
             events.append(now)
 
 
@@ -49,6 +57,9 @@ class Api:
         self.rates = RateLimiter()
         self.configuration_waiter = configuration_waiter or registry.wait_for_configuration
         self.clock = clock
+        self._realtime_lock = threading.Lock()
+        self._realtime_active = set()
+        self._realtime_slots = threading.BoundedSemaphore(MAX_REALTIME_SYNCS)
 
     def _account_response(self, principal, account, started):
         # Keep the whole operation below the Android client's five-second response timeout, including provider DNS.
@@ -62,9 +73,9 @@ class Api:
             # Re-read ownership, credentials and generation after waiting. Concurrent mutation/revocation must not
             # return an old credential response, and unrelated unapplied changes conservatively share the deadline.
 
-    def dispatch(self, method: str, path: str, bearer: str, body: dict, peer="local"):
+    def dispatch(self, method: str, path: str, bearer: str, body: dict, peer="local", *, legacy_realtime=False, gateway_ready=None, direct_recovery=False):
         started = self.clock()
-        self.rates.check("peer:" + peer, 120)
+        self.rates.check("peer:" + peer, 1024)
         if path == "/healthz" and method == "GET":
             return 200, {"status": "source-foundation"}
         if path == "/v1/enrollment/begin" and method == "POST":
@@ -74,14 +85,44 @@ class Api:
         if path == "/v1/enroll" and method == "POST":
             self.rates.check("enroll:" + peer, 10)
             self.rates.check("enroll:global", 60)
-            object_keys(body, {"invite", "installation_name"}, {"invite"})
-            return 201, self.registry.enroll(body["invite"], body.get("installation_name", "Android"))
+            object_keys(body, {"invite", "installation_name", "installation_bearer"}, {"invite"})
+            require("installation_bearer" not in body or isinstance(body["installation_bearer"], str), "invalid_bearer")
+            return 201, self.registry.enroll(body["invite"], body.get("installation_name", "Android"),
+                                            installation_bearer=body.get("installation_bearer"))
         if path == "/v1/installation" and method == "DELETE":
             self.registry.revoke_bearer(bearer)
             self._wait_for_cleanup(started)
             return 204, None
         principal = self.registry.authenticate(bearer)
         self.rates.check("installation:" + principal.installation_id, 120)
+        if path == "/v1/presence/accounts" and method == "POST":
+            self.rates.check("presence-claims:" + principal.installation_id, 20)
+            return 200, self.registry.associate_presence(principal, body)
+        if path == "/v1/presence/route" and method == "POST":
+            self.rates.check("presence-route:" + principal.installation_id, 30)
+            account = self.registry.attach_presence_route(principal, body)
+            return 200, self._account_response(principal, account, started)
+        if path == "/v1/pairing-invites" and method == "POST":
+            object_keys(body, set(), set())
+            self.rates.check("pairing:" + principal.installation_id, 3)
+            return 201, self.registry.pairing_invite(principal)
+        if path == "/v1/realtime/sync" and method == "POST":
+            with self._realtime_lock:
+                require(principal.installation_id not in self._realtime_active, "realtime_busy", 429)
+                require(self._realtime_slots.acquire(blocking=False), "realtime_busy", 429)
+                self._realtime_active.add(principal.installation_id)
+            try:
+                snapshot = self.registry.realtime_sync(principal, body, gateway_ready=None if legacy_realtime else gateway_ready,
+                                                       direct_recovery=direct_recovery)
+                return 200, dict(snapshot, lease_seconds=15) if legacy_realtime else snapshot
+            finally:
+                with self._realtime_lock:
+                    self._realtime_active.remove(principal.installation_id)
+                    self._realtime_slots.release()
+        if path == "/v1/realtime/master" and method == "POST":
+            self.rates.check("master-selection:" + principal.installation_id, 20)
+            snapshot = self.registry.select_master(principal, body, direct_recovery=direct_recovery)
+            return 200, dict(snapshot, lease_seconds=15) if legacy_realtime else snapshot
         if path == "/v1/accounts":
             if method == "GET":
                 return 200, {"accounts": self._account_response(principal, None, started)}
@@ -176,6 +217,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle(self):
         self.close_connection = True
+        retry_after = None
         try:
             require(self.command in ("GET", "POST", "PATCH", "DELETE"), "method_not_allowed", 405)
             parts = urlsplit(self.path)
@@ -184,15 +226,29 @@ class Handler(BaseHTTPRequestHandler):
             require(len(authorization) <= 1, "unauthorized", 401)
             header = authorization[0] if authorization else ""
             bearer = header[len("Bearer "):] if header.startswith("Bearer ") else ""
+            lease_headers = self.headers.get_all("X-Dringg-Realtime-Lease", [])
+            require(len(lease_headers) <= 1 and (not lease_headers or lease_headers[0] == "3"), "invalid_realtime_lease")
+            recovery_headers = self.headers.get_all("X-Dringg-Realtime-Direct-Recovery", [])
+            require(len(recovery_headers) <= 1 and (not recovery_headers or recovery_headers[0] == "1"), "invalid_direct_recovery")
+            gateway_headers = self.headers.get_all("X-Dringg-Realtime-Gateway-Ready", [])
+            require(len(gateway_headers) <= 1, "invalid_gateway_ready")
+            gateway_header = gateway_headers[0] if gateway_headers else ""
+            require(len(gateway_header) <= 110, "invalid_gateway_ready")
+            gateway_accounts = gateway_header.split(",") if gateway_header else []
+            require(len(gateway_accounts) <= 3 and len(gateway_accounts) == len(set(gateway_accounts)) and
+                    all(ACCOUNT_ID.fullmatch(account) for account in gateway_accounts), "invalid_gateway_ready")
             peer = self.client_address[0]
             if self.server.trust_proxy and self.headers.get("X-Real-IP"):
                 try:
                     peer = str(ipaddress.ip_address(self.headers["X-Real-IP"]))
                 except ValueError:
                     raise GatewayError(400, "invalid_proxy_header") from None
-            status, result = self.server.api.dispatch(self.command, parts.path, bearer, self._body(), peer)
+            status, result = self.server.api.dispatch(self.command, parts.path, bearer, self._body(), peer,
+                                                     legacy_realtime=not lease_headers, gateway_ready=set(gateway_accounts),
+                                                     direct_recovery=bool(recovery_headers))
         except GatewayError as error:
             status, result = error.status, {"error": error.code}
+            retry_after = error.retry_after
         except (socket.timeout, TimeoutError):
             status, result = 408, {"error": "request_timeout"}
         except sqlite3.OperationalError:
@@ -206,6 +262,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(encoded)))
             self.send_header("Cache-Control", "no-store")
+            if status == 429:
+                self.send_header("Retry-After", str(max(1, min(86400, retry_after or 1))))
+            if isinstance(result, dict) and "lease_seconds" in result:
+                self.send_header("X-Dringg-Realtime-Lease", "3")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Connection", "close")
             self.end_headers()
@@ -225,7 +285,7 @@ class GatewayServer(ThreadingHTTPServer):
         require(0 < request_deadline <= 15, "invalid_request_deadline")
         self.api = Api(registry, configuration_waiter=configuration_waiter)
         self.trust_proxy = trust_proxy
-        self._slots = threading.BoundedSemaphore(16)
+        self._slots = threading.BoundedSemaphore(MAX_HTTP_HANDLERS)
         self._deadlines = {}
         self._deadline_lock = threading.Lock()
         self.request_deadline = request_deadline
@@ -287,6 +347,7 @@ class GatewayServer(ThreadingHTTPServer):
 def main():
     registry = Registry(os.environ["DG_GATEWAY_DATABASE"], load_key(os.environ["DG_GATEWAY_KEY_FILE"]),
                         sip_host=os.environ["DG_GATEWAY_SIP_HOST"], sip_port=int(os.environ.get("DG_GATEWAY_SIP_PORT", "5061")))
+    registry.reset_realtime()
     server = GatewayServer((os.environ.get("DG_GATEWAY_API_BIND", "127.0.0.1"), int(os.environ.get("DG_GATEWAY_API_PORT", "8080"))), registry,
                            trust_proxy=os.environ.get("DG_GATEWAY_TRUST_PROXY", "0") == "1")
     try:

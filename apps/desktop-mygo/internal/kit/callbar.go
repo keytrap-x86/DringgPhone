@@ -12,7 +12,9 @@ import (
 // CallBarProps describes the docked bar of the live call, shown when the user
 // is on another destination (docs/ui-spec.md 4.4, 8.2).
 type CallBarProps struct {
-	Name string
+	// HangUpProbe names the actual guarded button for development automation.
+	HangUpProbe string
+	Name        string
 	// AccessLabel names the bar ("Current call with Alice Martin").
 	AccessLabel string
 	Status      CallStatus
@@ -24,6 +26,8 @@ type CallBarProps struct {
 	MuteLabel, HangUpLabel string
 	MuteHint, HangUpHint   string
 	MuteOn                 bool
+	// NoMute omits the mute control when the call has no active media (for example while held).
+	NoMute bool
 	// Count is the number of calls when more than one (a pill shows it); zero or
 	// one shows none. CountLabel is its accessible name ("2 calls").
 	Count      int
@@ -101,6 +105,8 @@ func iconAction(c *ui.Context, g *callGuard, key any, a ActionProps, size float3
 // Name state ONE way (ActionProps): a toggle keeps a constant Label and sets
 // Toggle and On; a label that swaps ("Hold", "Resume") sets On for the look only.
 type CallControlRowProps struct {
+	// HangUpProbe names the actual guarded button for development automation.
+	HangUpProbe        string
 	Mute, Hold, HangUp ActionProps
 	// Size is the side of the buttons; zero is tokens.CallBarAction (36).
 	Size float32
@@ -142,7 +148,7 @@ func CallControlRow(c *ui.Context, p CallControlRowProps) CallControlRowResult {
 		if p.Hold.present() && p.Hold.Icon != nil {
 			res.Hold = iconAction(c, g, "hold", p.Hold, size)
 		}
-		res.HangUp = hangupButton(c, g, p.HangUp.name(), p.HangUp.Hint, size, p.HangUp.Disabled, &res.Guarded)
+		res.HangUp = hangupButton(c, g, p.HangUp.name(), p.HangUp.Hint, size, p.HangUp.Disabled, &res.Guarded, p.HangUpProbe)
 	})
 	return res
 }
@@ -223,8 +229,10 @@ func CallBar(c *ui.Context, p CallBarProps) CallBarResult {
 					Text(c, countText(p.Count), tokens.NavBadgeText).SingleLine().Shrink(0)
 				})
 			}
-			mute = iconAction(c, g, "mute", ActionProps{Label: p.MuteLabel, Hint: p.MuteHint, Icon: muteIcon(p.MuteOn), Toggle: true, On: p.MuteOn}, tokens.CallBarAction)
-			hang = hangupButton(c, g, p.HangUpLabel, p.HangUpHint, tokens.CallBarAction, false, &res.Guarded)
+			if !p.NoMute {
+				mute = iconAction(c, g, "mute", ActionProps{Label: p.MuteLabel, Hint: p.MuteHint, Icon: muteIcon(p.MuteOn), Toggle: true, On: p.MuteOn}, tokens.CallBarAction)
+			}
+			hang = hangupButton(c, g, p.HangUpLabel, p.HangUpHint, tokens.CallBarAction, false, &res.Guarded, p.HangUpProbe)
 		})
 	})
 	res.Mute, res.HangUp = mute, hang
@@ -256,8 +264,9 @@ func muteIcon(on bool) *ui.SVG {
 }
 
 // hangupButton is the square danger icon button with a tooltip.
-func hangupButton(c *ui.Context, g *callGuard, label, hint string, size float32, disabled bool, guarded *bool) bool {
+func hangupButton(c *ui.Context, g *callGuard, label, hint string, size float32, disabled bool, guarded *bool, probe string) bool {
 	b := Button(c, ButtonProps{Key: "hangup", AccessLabel: label, Icon: IconPhoneOff, Variant: VariantDanger, Size: SizeIconSm, IconSize: tokens.CallBarIcon, Height: size, Disabled: disabled}).Size(size, size)
+	b = Probe(c, probe, b)
 	tip := label
 	if hint != "" {
 		tip = hint

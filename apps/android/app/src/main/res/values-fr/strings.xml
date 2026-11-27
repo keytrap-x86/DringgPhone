@@ -1,6 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Traduction française.   = espace insécable avant : ? ! et dans « ». Vouvoiement, casse de phrase. -->
 <resources>
+    <string name="ringing_receiving_calls">Réception des appels</string>
+    <string name="ringing_this_device">Cet appareil</string>
+    <string name="ringing_no_device">Aucun appareil disponible</string>
+    <string name="ringing_reconnecting">Reconnexion…</string>
+    <string name="ringing_updating">Mise à jour…</string>
+    <string name="ringing_options">Options de réception des appels</string>
+    <string name="ringing_realtime_connected">Temps réel connecté</string>
+    <string name="ringing_realtime_unavailable">Temps réel indisponible — reconnexion…</string>
+    <string name="ringing_device_not_ready">Cet appareil n’est pas prêt à recevoir les appels.</string>
+    <string name="ringing_receive_here">Recevoir les appels ici</string>
+    <string name="ringing_receive_here_short">Recevoir ici</string>
+    <string name="ringing_switch_failed">Impossible de modifier la destination des appels. Vérifiez la connexion et réessayez.</string>
+    <string name="ringing_automatic">Utiliser la sélection automatique</string>
+    <string name="ringing_shared_device_availability">Désactiver cet appareil laisse vos autres appareils disponibles.</string>
+    <string name="ringing_finish_calls">La connexion sera rétablie à la fin des appels en cours. Réessayez ensuite de recevoir les appels ici.</string>
+    <string name="ringing_route_required">Ce compte doit être connecté à la passerelle pour sonner ici. Vérifiez les appels hébergés dans les réglages.</string>
+    <string name="settings_exit_title">Quitter l’application</string>
+    <string name="settings_exiting">Fermeture…</string>
+    <string name="settings_exit_description">Arrêter les appels et l’activité en arrière-plan jusqu’à la prochaine ouverture. Les comptes et préférences sont conservés.</string>
+    <string name="settings_exit_calls_warning">Quitter mettra fin aux appels en cours et empêchera de recevoir des appels jusqu’à la prochaine ouverture de l’application.</string>
+    <string name="settings_exit_failed">Impossible d’enregistrer la préférence de fermeture. Veuillez réessayer.</string>
+    <string name="hosted_master_connecting">Appareil maître : reconnexion…</string>
+    <string name="hosted_master_none">Appareil maître : aucun appareil prêt</string>
+    <string name="hosted_master_name">Appareil maître : %1$s</string>
     <!-- Common -->
     <string name="action_edit">Modifier</string>
     <string name="action_try_again">Réessayer</string>
@@ -20,8 +44,8 @@
 
     <!-- Navigation -->
     <string name="tab_keypad">Clavier</string>
-    <string name="tab_history">Historique</string>
-    <string name="tab_settings">Paramètres</string>
+    <string name="tab_history">Récents</string>
+    <string name="tab_settings">Réglages</string>
     <plurals name="tab_calls_missed">
         <item quantity="one">%1$s, %2$d manqué</item>
         <item quantity="many">%1$s, %2$d manqués</item>

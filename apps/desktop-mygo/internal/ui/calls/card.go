@@ -19,6 +19,18 @@ import (
 // when a supervised transfer is in progress. It reports whether something was drawn.
 func (d *Dest) cardBlock(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, width float32) bool {
 	s := f.Snap.State
+	// an open transfer panel takes the place of the card, whatever else is going on (the panel is the call surface while it is open,
+	// as Rust's sheet replaces the content area): a panel the user opened never disappears under a consultation panel, it says why
+	// Transfer is disabled instead (UI-146) and Cancel brings the rest back
+	if t := d.transfer; t != nil {
+		if tc, in := s.Calls[t.call]; in {
+			ui.Column(c.Key("transfer-block")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+				d.callSummary(c, env, loc, f, tc, false)
+				d.transferView(c, env, loc, f, width)
+			})
+			return true
+		}
+	}
 	if cs, ok := d.svc.Consultation().Get(); ok {
 		if _, in := s.Calls[cs.Source]; in {
 			d.consultPanel(c, env, loc, f, cs, width)
@@ -29,14 +41,6 @@ func (d *Dest) cardBlock(c *ui.Context, env theme.Env, loc i18n.Localizer, f she
 	if !ok {
 		return false
 	}
-	// an open transfer panel takes the place of the card (the panel is the call surface while it is open)
-	if t := d.transfer; t != nil && t.call == call.ID {
-		ui.Column(c.Key("transfer-block")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
-			d.callSummary(c, env, loc, f, call, false)
-			d.transferView(c, env, loc, f, width)
-		})
-		return true
-	}
 	// with the keypad open the card gives way to a summary line, so that the keys and the controls fit above the fold
 	if k, ok := d.keypad.Get(); ok && k == call.ID {
 		d.keypadScreen(c, env, loc, f, call, width)
@@ -44,9 +48,9 @@ func (d *Dest) cardBlock(c *ui.Context, env theme.Env, loc i18n.Localizer, f she
 	}
 	if _, ok := d.pinned(f); ok {
 		d.compactSurface(c, env, loc, f, call, width)
-		return true
+	} else {
+		d.callCard(c, env, loc, f, call, width)
 	}
-	d.callCard(c, env, loc, f, call, width)
 	return true
 }
 
@@ -65,6 +69,12 @@ func (d *Dest) cardProps(loc i18n.Localizer, f shell.Frame, call domain.CallInfo
 func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, call domain.CallInfo, width float32) {
 	card := d.cardProps(loc, f, call)
 	p := card.Props
+	p.HangUpProbe = hangUpProbe(call.ID)
+	for i, action := range card.Actions {
+		if action == present.CardTransfer {
+			p.Actions[i].Handle = d.transferOpener(call.ID, anchorCard)
+		}
+	}
 	p.Key, p.Width, p.CallID, p.Rearm, p.Latch = call.ID, width, call.ID, d.svc.Rearm(call.ID), d.svc.Latch()
 	if !call.IsEnded() {
 		// the copy affordance sits at the end of the address line
@@ -82,7 +92,7 @@ func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 		res := kit.CallCard(c, p)
 		switch {
 		case res.ActionPressed && res.Action >= 0 && res.Action < len(card.Actions):
-			d.act(f, loc, call, card.Actions[res.Action])
+			d.act(f, loc, call, card.Actions[res.Action], p.Actions[res.Action].Handle)
 		case res.HangUp:
 			d.hangUp(call.ID)
 		case res.Dismiss:
@@ -220,7 +230,8 @@ func (d *Dest) consultControls(c *ui.Context, loc i18n.Localizer, call domain.Ca
 		mute.Icon = kit.IconMicOff
 	}
 	r := kit.CallControlRow(c, kit.CallControlRowProps{
-		Key: "consult-controls", Mute: mute, Hold: hold,
+		HangUpProbe: hangUpProbe(call.ID),
+		Key:         "consult-controls", Mute: mute, Hold: hold,
 		HangUp: kit.ActionProps{Label: loc.T(i18n.HangUp), AccessLabel: loc.Tr(i18n.HangUpCallWith, i18n.A("name", name)), Icon: kit.IconPhoneOff},
 		CallID: call.ID, Rearm: d.svc.Rearm(call.ID), Latch: d.svc.Latch(),
 	})

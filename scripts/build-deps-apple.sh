@@ -3,6 +3,7 @@
 # sources (third_party/openssl.{version,sha256}, third_party/opus.{version,sha256})
 # for the Apple slices the xcframework needs:
 #   macos-arm64          min macOS 14.0
+#   macos-x86_64         min macOS 14.0 (Intel Macs; lipo'd with macos-arm64 into one universal macOS slice)
 #   ios-arm64            min iOS 16.0 (device)
 #   ios-arm64-simulator  min iOS 16.0 (simulator)
 # Output: third_party/install/<slice>/{include,lib}  (git-ignored).
@@ -25,13 +26,13 @@ BUILD="$DEPS/build-apple"
 JOBS="$(sysctl -n hw.ncpu)"
 MIN_MACOS=14.0
 MIN_IOS=16.0
-ALL_SLICES=(macos-arm64 ios-arm64 ios-arm64-simulator)
+ALL_SLICES=(macos-arm64 macos-x86_64 ios-arm64 ios-arm64-simulator)
 
 CLEAN=0; SLICES=()
 for a in "$@"; do
   case "$a" in
     --clean) CLEAN=1 ;;
-    macos-arm64|ios-arm64|ios-arm64-simulator) SLICES+=("$a") ;;
+    macos-arm64|macos-x86_64|ios-arm64|ios-arm64-simulator) SLICES+=("$a") ;;
     *) echo "usage: $0 [--clean] [${ALL_SLICES[*]}]" >&2; exit 2 ;;
   esac
 done
@@ -41,6 +42,7 @@ done
 slice_env() {
   case "$1" in
     macos-arm64)         SDK=macosx;          TARGET="arm64-apple-macos$MIN_MACOS";            SSL_TARGET=darwin64-arm64-cc;          HOST=aarch64-apple-darwin ;;
+    macos-x86_64)        SDK=macosx;          TARGET="x86_64-apple-macos$MIN_MACOS";           SSL_TARGET=darwin64-x86_64-cc;         HOST=x86_64-apple-darwin ;;
     ios-arm64)           SDK=iphoneos;        TARGET="arm64-apple-ios$MIN_IOS";                SSL_TARGET=ios64-xcrun;                HOST=aarch64-apple-darwin ;;
     ios-arm64-simulator) SDK=iphonesimulator; TARGET="arm64-apple-ios$MIN_IOS-simulator";      SSL_TARGET=iossimulator-arm64-xcrun;   HOST=aarch64-apple-darwin ;;
   esac
@@ -84,7 +86,7 @@ for slice in "${SLICES[@]}"; do
   (
     cd "$BUILD/$slice/openssl-$OPENSSL_VERSION"
     case "$slice" in
-      macos-arm64)         MINFLAG="-mmacosx-version-min=$MIN_MACOS" ;;
+      macos-arm64|macos-x86_64) MINFLAG="-mmacosx-version-min=$MIN_MACOS" ;;
       ios-arm64)           MINFLAG="-miphoneos-version-min=$MIN_IOS" ;;
       ios-arm64-simulator) MINFLAG="-mios-simulator-version-min=$MIN_IOS" ;;
     esac

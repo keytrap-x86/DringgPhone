@@ -61,6 +61,7 @@ func TestAnswerAndHangUpCompleteWhileASlowJobIsBlocked(t *testing.T) {
 
 // Each lane is strictly FIFO with one worker, and the two run concurrently (a job of one lane never runs on the other's
 // goroutine).
+// UI-040: pin Go FIFO per lane; unlike Rust there is no cross-lane global FIFO.
 func TestLanesAreFIFOAndSeparate(t *testing.T) {
 	h := newHarness(t)
 	c := h.up("--no-os-integration")

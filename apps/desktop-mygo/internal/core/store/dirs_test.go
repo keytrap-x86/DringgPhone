@@ -35,7 +35,7 @@ type baseCase struct {
 	dataOK, cfgOK bool
 }
 
-// new (no Rust test)
+// UI-020: injected environments cover every OS base rule without reading the host.
 func TestBaseDirectoryRulesPerOS(t *testing.T) {
 	const mac = "/Users/u/Library/Application Support/DringgDesktop"
 	for _, c := range []baseCase{
@@ -71,7 +71,7 @@ func TestBaseDirectoryRulesPerOS(t *testing.T) {
 	}
 }
 
-// new (no Rust test)
+// UI-019: the explicit override moves both bases, including when OS bases are absent.
 func TestDataDirEnvOverridesBothOnEveryOS(t *testing.T) {
 	for _, goos := range []string{"darwin", "linux", "windows", "freebsd"} {
 		env := fakeEnv(map[string]string{

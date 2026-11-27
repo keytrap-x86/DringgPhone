@@ -41,6 +41,8 @@ func (s Suggestion) fill() string {
 // DialFieldProps describes the single dial input (docs/ui-spec.md 4.1): it takes
 // a number, a SIP address or a name, and lists suggestions under it.
 type DialFieldProps struct {
+	// Probe is an optional development automation name for the editing element, rather than its wrapper.
+	Probe string
 	// Value is the field's text, owned by the caller (required).
 	Value *string
 	// Placeholder and AccessLabel ("Number, SIP address or name"); BackspaceLabel
@@ -308,6 +310,7 @@ func dialFieldBody(c *ui.Context, env theme.Env, p *DialFieldProps, w float32, r
 		// The input first and always at the same place of the box.
 		field = Input(c, InputProps{Key: "input", Value: p.Value, Placeholder: p.Placeholder, AccessLabel: p.AccessLabel, Height: tokens.DialFieldHeight,
 			Text: &style, Disabled: p.Disabled, Invalid: p.Invalid, AutoFocus: p.AutoFocus, NoSuggestions: true})
+		field = Probe(c, p.Probe, field)
 		field = field.Padding(0, tokens.DialFieldPadX+tokens.DialFieldButton, 0, tokens.DialFieldPadX)
 		if env.HighContrast && field.Focused() {
 			hcInputOutline(c, env) // see SearchField

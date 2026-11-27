@@ -96,6 +96,7 @@ final class KeypadViewController: UIViewController {
     private let accountPanel: AccountStatusPanel
     private let micNotice = NoticeView()
     private let fromButton = UIButton(type: .system)
+    private let masterNotice = MasterDeviceNoticeView()
     private let field = UITextField()
     private let backspace = UIButton(type: .system)
     private let errorLabel = UILabel.dg(.caption, color: DGColor.stateError)
@@ -191,7 +192,7 @@ final class KeypadViewController: UIViewController {
         flexible.setContentHuggingPriority(.init(1), for: .vertical)
         flexible.setContentCompressionResistancePriority(.init(1), for: .vertical)
 
-        let content = UIStackView(arrangedSubviews: [accountPanel, micNotice, fromButton, flexible, fieldRow, errorLabel, padWrap, callButton, reasonLabel])
+        let content = UIStackView(arrangedSubviews: [accountPanel, micNotice, fromButton, masterNotice, flexible, fieldRow, errorLabel, padWrap, callButton, reasonLabel])
         content.axis = .vertical
         content.spacing = DGSpace.s3
         content.alignment = .fill
@@ -249,6 +250,18 @@ final class KeypadViewController: UIViewController {
                 }
             })
         }
+        if let profile = dial.effectiveProfile ?? env.store.state.profiles.first {
+            masterNotice.isHidden = false
+            masterNotice.apply(accountTitle: env.store.state.profiles.count > 1 ? profile.settings.title : nil, notice: env.store.hostedGateway.masterNotice(for: profile.id))
+            masterNotice.onReceiveHere = { [weak self] in
+                guard let self else { return }
+                Task { await self.env.store.hostedGateway.setMasterPreference(.thisDevice, for: profile.id) }
+            }
+            masterNotice.onAutomatic = { [weak self] in
+                guard let self else { return }
+                Task { await self.env.store.hostedGateway.setMasterPreference(.automatic, for: profile.id) }
+            }
+        } else { masterNotice.isHidden = true }
         if field.text != dial.text { field.text = dial.text }
         backspace.isHidden = dial.text.isEmpty
         let shownError = callError ?? dial.error

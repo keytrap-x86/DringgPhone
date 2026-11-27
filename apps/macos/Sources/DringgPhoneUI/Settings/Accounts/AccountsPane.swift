@@ -1,3 +1,4 @@
+import AppKit
 import DringgAppCore
 import DringgKit
 import SwiftUI
@@ -11,6 +12,7 @@ struct AccountsPane: View {
     @State private var editor: EditorTarget?
     @State private var pendingDelete: AccountProfile?
     @State private var rowError: PresentableError?
+    @State private var hostedDevices = false
 
     enum EditorTarget: Identifiable {
         case add, edit(StoredAccount)
@@ -35,26 +37,35 @@ struct AccountsPane: View {
             } else {
                 List(selection: $selection) {
                     ForEach(store.state.profiles) { p in
-                        AccountRow(profile: p, runtime: store.state.registration(of: p), network: store.state.network,
-                                   onToggle: { on in toggle(p, on) }, onEdit: { editor = .edit(p.settings) },
+                        AccountRow(profile: p, runtime: store.state.registration(of: p), network: store.state.network, isSelected: selection == p.id,
+                                   masterText: store.hostedGateway.masterText(for: p.id),
+                                   onToggle: { on in toggle(p, on) }, onSelect: { selection = p.id }, onEdit: { edit(p) },
                                    onTryAgain: { if let id = p.engineID { Task { await store.setRegistered(true, for: id) } } })
                             .tag(p.id)
                             .contentShape(Rectangle())
-                            .onTapGesture(count: 2) { editor = .edit(p.settings) }
-                            .accessibilityAction(named: L("Edit")) { editor = .edit(p.settings) }
+                            .accessibilityAction(named: L("Edit")) { edit(p) }
                     }
                 }
                 .listStyle(.bordered(alternatesRowBackgrounds: true))
-                .accessibilityLabel(L("Accounts"))
+                .contextMenu(forSelectionType: UUID.self) { ids in
+                    if let profile = store.state.profiles.first(where: { ids.contains($0.id) }) {
+                        Button(L("Edit…")) { selection = profile.id; edit(profile) }
+                        Button(L("Remove account"), role: .destructive) { selection = profile.id; pendingDelete = profile }
+                    }
+                } primaryAction: { ids in
+                    if let profile = store.state.profiles.first(where: { ids.contains($0.id) }) { selection = profile.id; edit(profile) }
+                }
+                .accessibilityLabel(L("Accounts")).accessibilityIdentifier("accounts-list")
             }
             HStack(spacing: DGSpace.s2) {
                 Button { editor = .add } label: { Image(systemName: "plus") }
                     .accessibilityLabel(L("Add account")).help(L("Add account"))
                 Button { pendingDelete = selectedProfile } label: { Image(systemName: "minus") }
-                    .disabled(selectedProfile == nil).accessibilityLabel(L("Remove account")).help(L("Remove the selected account"))
+                    .disabled(selectedProfile == nil).accessibilityIdentifier("accounts-remove").accessibilityLabel(L("Remove account")).help(L("Remove the selected account"))
                 Spacer(minLength: 0)
-                Button(L("Edit\u{2026}")) { if let p = selectedProfile { editor = .edit(p.settings) } }
-                    .disabled(selectedProfile == nil).accessibilityLabel(L("Edit account"))
+                Button(L("Hosted devices\u{2026}")) { hostedDevices = true }
+                Button(L("Edit\u{2026}")) { if let p = selectedProfile { edit(p) } }
+                    .disabled(selectedProfile == nil).accessibilityIdentifier("accounts-edit").accessibilityLabel(L("Edit account"))
             }
         }
         .padding(DGSpace.s4)
@@ -64,6 +75,7 @@ struct AccountsPane: View {
         .sheet(item: $editor) { target in
             AccountSheet(store: store, form: form(for: target)) { editor = nil }
         }
+        .sheet(isPresented: $hostedDevices) { HostedDevicesSheet(store: store) }
         .confirmationDialog(L("Delete this account?"), isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             presenting: pendingDelete) { p in
             Button(L("Delete \u{201C}\(p.settings.title)\u{201D}"), role: .destructive) { delete(p) }
@@ -79,7 +91,11 @@ struct AccountsPane: View {
         editRequest = nil
         guard let p = store.state.profiles.first(where: { $0.id == id }) else { return }
         selection = id
-        editor = .edit(p.settings)
+        edit(p)
+    }
+
+    private func edit(_ profile: AccountProfile) {
+        editor = .edit(profile.settings)
     }
 
     private func form(for t: EditorTarget) -> AccountForm {
@@ -101,9 +117,18 @@ struct AccountRow: View {
     let profile: AccountProfile
     let runtime: AccountState?
     var network: NetworkStatus = .online
+    var isSelected = false
+    @Environment(\.controlActiveState) private var controlActiveState
+    var masterText: String? = nil
     let onToggle: @MainActor @Sendable (Bool) -> Void
+    var onSelect: () -> Void = {}
     var onEdit: () -> Void = {}
     var onTryAgain: () -> Void = {}
+
+    private var selectionForeground: Color {
+        Color(nsColor: controlActiveState == .inactive ? .unemphasizedSelectedTextColor : .alternateSelectedControlTextColor)
+    }
+    private var secondaryForeground: Color { isSelected ? selectionForeground.opacity(0.9) : Color.dg.textSecondary }
 
     var body: some View {
         let s = profile.settings
@@ -111,19 +136,24 @@ struct AccountRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.title).dgText(.title).lineLimit(1)
                 Text("\(s.username)@\(s.domain) \u{00B7} \(s.transport.label)").dgText(.caption)
-                    .foregroundStyle(Color.dg.textSecondary).lineLimit(1)
+                    .foregroundStyle(secondaryForeground).lineLimit(1)
                 let sec = SignallingSecurity.make(s.transport)
                 Label(sec.text, systemImage: sec.symbol).dgText(.caption)
-                    .foregroundStyle(sec.isEncrypted ? Color.dg.textSecondary : Color.dg.stateWarn)
+                    .foregroundStyle(isSelected ? selectionForeground : sec.isEncrypted ? Color.dg.textSecondary : Color.dg.stateWarn)
                     .help(sec.detail).accessibilityLabel(sec.detail)
                 statusView
+                if let masterText { Text(masterText).dgText(.caption).foregroundStyle(secondaryForeground) }
             }
-            Spacer(minLength: DGSpace.s2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            // Selecting account content is explicit; the availability switch remains outside this gesture.
+            .simultaneousGesture(TapGesture().onEnded(onSelect))
             Toggle(L("Enabled"), isOn: Binding(get: { s.enabled }, set: onToggle))
                 .toggleStyle(.switch).labelsHidden().disabled(profile.engineID == nil)
                 .accessibilityLabel(L("Enable \(s.title)"))
                 .help(s.enabled ? L("Registered with the server. Turn off to unregister.") : L("Turn on to register."))
         }
+        .foregroundStyle(isSelected ? selectionForeground : Color.dg.text)
         .padding(.vertical, DGSpace.s1)
         .accessibilityElement(children: .contain)
     }
@@ -131,17 +161,17 @@ struct AccountRow: View {
     @ViewBuilder private var statusView: some View {
         if profile.passwordRequired {
             VStack(alignment: .leading, spacing: 2) {
-                Label(L("Password required"), systemImage: "key.fill").dgText(.label).foregroundStyle(Color.dg.stateWarn)
+                Label(L("Password required"), systemImage: "key.fill").dgText(.label).foregroundStyle(isSelected ? selectionForeground : Color.dg.stateWarn)
                 Text(L("The saved password is missing. Edit the account and enter it again.")).dgText(.caption)
-                    .foregroundStyle(Color.dg.textSecondary)
+                    .foregroundStyle(secondaryForeground)
             }
         } else if let err = profile.engineError {
             VStack(alignment: .leading, spacing: 2) {
-                Label(L("Not started"), systemImage: "exclamationmark.triangle.fill").dgText(.label).foregroundStyle(Color.dg.stateError)
-                Text(err).dgText(.caption).foregroundStyle(Color.dg.textSecondary)
+                Label(L("Not started"), systemImage: "exclamationmark.triangle.fill").dgText(.label).foregroundStyle(isSelected ? selectionForeground : Color.dg.stateError)
+                Text(err).dgText(.caption).foregroundStyle(secondaryForeground)
             }
         } else if !profile.settings.enabled {
-            Label(L("Disabled"), systemImage: "phone.down.fill").dgText(.label).foregroundStyle(Color.dg.stateEnded)
+            Label(L("Disabled"), systemImage: "phone.down.fill").dgText(.label).foregroundStyle(isSelected ? selectionForeground : Color.dg.stateEnded)
         } else {
             AccountStatusPill(state: runtime?.registration ?? .none, sipStatus: runtime?.lastSIPStatus ?? 0,
                               reason: runtime?.lastReason ?? "", network: network)

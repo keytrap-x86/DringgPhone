@@ -5,6 +5,7 @@
 //! block briefly on the core thread, so a GUI calls intents off its UI thread.
 
 use crate::domain::*;
+pub mod gateway;
 
 #[cfg(any(test, feature = "test-util"))]
 mod fake;
@@ -21,17 +22,24 @@ pub trait EngineClient: Send + Sync {
     /// `password` is forwarded to the engine only; it is never retained.
     fn add_account(&self, config: &AccountConfiguration, password: Option<&str>) -> EngineResult<AccountId>;
     fn remove_account(&self, id: AccountId) -> EngineResult<()>;
+    fn remove_account_if_idle(&self, _id: AccountId) -> EngineResult<()> {
+        Err(EngineError::new(ErrorKind::InvalidState, "Atomic account handoff unavailable"))
+    }
     fn set_registered(&self, id: AccountId, registered: bool) -> EngineResult<()>;
     fn make_call(&self, account: AccountId, destination: &str) -> EngineResult<CallId>;
     fn subscribe_presence(&self, account: AccountId, destination: &str) -> EngineResult<PresenceId>;
     fn unsubscribe_presence(&self, id: PresenceId) -> EngineResult<()>;
     fn answer(&self, call: CallId) -> EngineResult<()>;
     fn hang_up(&self, call: CallId) -> EngineResult<()>;
+    fn decline_incoming(&self, _call: CallId) -> EngineResult<()> {
+        Err(EngineError::new(ErrorKind::InvalidState, "Branch-local rejection is unavailable"))
+    }
     fn set_hold(&self, call: CallId, hold: bool) -> EngineResult<()>;
     fn set_mute(&self, call: CallId, mute: bool) -> EngineResult<()>;
     fn send_dtmf(&self, call: CallId, digits: &str) -> EngineResult<()>;
     /// Blind transfer (REFER). Progress arrives as `Event::CallTransfer`.
     fn transfer(&self, call: CallId, destination: &str) -> EngineResult<()>;
+    fn transfer_attended(&self, call: CallId, consultation: CallId) -> EngineResult<()>;
     /// The network changed (or the machine woke up): the core re-registers and re-INVITEs live calls.
     fn handle_network_change(&self) -> EngineResult<()>;
     fn statistics(&self, call: CallId) -> EngineResult<CallStatistics>;
@@ -79,6 +87,7 @@ impl EngineClient for NoEngine {
     fn set_mute(&self, _: CallId, _: bool) -> EngineResult<()> { Self::err() }
     fn send_dtmf(&self, _: CallId, _: &str) -> EngineResult<()> { Self::err() }
     fn transfer(&self, _: CallId, _: &str) -> EngineResult<()> { Self::err() }
+    fn transfer_attended(&self, _: CallId, _: CallId) -> EngineResult<()> { Self::err() }
     fn handle_network_change(&self) -> EngineResult<()> { Self::err() }
     fn statistics(&self, _: CallId) -> EngineResult<CallStatistics> { Self::err() }
     fn save_account(&self, _: &SavedAccount) -> EngineResult<Uuid> { Self::err() }

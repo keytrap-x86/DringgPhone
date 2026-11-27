@@ -19,11 +19,11 @@ RT-017	tested	internal/realtime	TestSessionCreationAndRestart	internal/realtime/
 RT-018	tested	internal/realtime	TestDeviceNameAndLabels,TestSessionCreationAndRestart	internal/realtime/session.go:250	
 RT-019	tested	internal/realtime	TestDeviceNameAndLabels	internal/realtime/wire.go:247	
 RT-020	tested	internal/realtime	TestNoAccountsNothingIsSent	internal/realtime/client.go:640	
-RT-021	ported	internal/realtime		internal/realtime/client.go:640	identity set after enrolment and renewal no-op without identity exist; no test covers the absent-installation-id FAILURE
+RT-021	tested	internal/realtime	TestMissingEnrollmentInstallationNeverEnablesHeartbeat,TestWithdrawalIdentityIsSetOnlyAfterEnrolment	internal/realtime/client.go:640	Actual worker over loopback service receives enrollment success HTTP without installation ID, reports FAILURE and publishes no heartbeat identity; identity-less renewal sender is never called. Successful enrollment identity flow also covered. The post-enroll defensive None branch is unreachable after the current enroll decoder succeeds; omission is rejected earlier with the same result.
 RT-022	tested	internal/realtime	TestPublishedViewsAreFreeOfSecrets,TestSecretsAbsentFromEveryReachableTypeDeeply,TestSecretsAreRedacted,TestSnapshotsHaveNoCredentialCapabilitiesAndExpire,TestViewJSONAndEquality	internal/realtime/wire.go:383	
 RT-023	tested	internal/realtime	TestLeaseDeadlineIsRequestBasedAndCapsLegacyWireGrace,TestSnapshotsHaveNoCredentialCapabilitiesAndExpire	internal/realtime/wire.go:450	
 RT-024	tested	internal/realtime	TestObservationValidation	internal/realtime/wire.go:286	
-RT-025	tested	internal/realtime	TestObservationDecoding	internal/realtime/wire.go:183	
+RT-025	tested	internal/realtime	TestObservationDecoding,TestDirectRegistrationEpochIsOptionalStrictAndBounded	internal/realtime/wire.go	Original fields and unknown-field rejection tested. User-requested direct-SIP recovery extends Account with optional negotiated direct_registration_epoch (integer0..MaxInt64); absent old-server field accepted, malformed/null/fractional/string/out-of-range rejected. This is a documented recovery extension beyond Rust, not a newly accepted pre-existing proposal.
 RT-026	tested	internal/realtime	TestAuthenticatedRequestsGolden,TestJSONWriter	internal/realtime/client.go:640	
 RT-027	tested	internal/realtime	TestAuthenticatedRequestsGolden	internal/realtime/heartbeat.go:155	
 RT-028	tested	internal/realtime	TestAuthenticatedRequestsGolden,TestGracefulWithdrawalWaitsForOldTransportAndIsBoundedWhenUnavailable	internal/realtime/client.go:322	
@@ -44,7 +44,7 @@ RT-042	tested	internal/realtime	TestNativeChangedConditions,TestQuietAfterStopSi
 RT-043	tested	internal/realtime	TestMasterChangeForcesRouteDiscovery,TestSelectionErrorStaysUntilThisDeviceIsMaster,TestSuccessCadenceAndBackoffReset	internal/realtime/client.go:587	
 RT-044	tested	internal/realtime	TestBackoffSchedule,TestFailureBeforeTheSyncKeepsTheConnectedView	internal/realtime/client.go:492	
 RT-045	tested	internal/realtime	TestBackoffSchedule,TestStopInEachState	internal/realtime/client.go:492	
-RT-046	ported	internal/realtime		internal/realtime/client.go:640	maintenanceActive/renewUrgent flags are set and cleared in the code; no deterministic test of the flags
+RT-046	tested	internal/realtime	TestMaintenanceFlagsBracketHeldSyncAndRecoverOnError	internal/realtime/client.go:640	Deterministic account-reconciliation and held-sync gates assert maintenance true before sync, maintenance/urgent false at sync dispatch, and true on next failure pass.
 RT-047	tested	internal/realtime	TestUnchangedReadyAccountRenewsDuringMaintenanceLongerThanTheLease	internal/realtime/heartbeat.go:174	
 RT-048	tested	internal/realtime	TestUnchangedReadyAccountRenewsDuringMaintenanceLongerThanTheLease	internal/realtime/heartbeat.go:184	
 RT-049	tested	internal/realtime	TestAppliedGatewayIdentityCannotVouchForAReassociatedGroupOrDirectMode	internal/realtime/heartbeat.go:54	
@@ -68,7 +68,7 @@ RT-066	tested	internal/realtime	TestApplyPlanRules,TestFailedMarkerOrNativeHando
 RT-067	tested	internal/realtime	TestReservations	internal/realtime/routing.go:176	
 RT-068	tested	internal/realtime	TestRouteValidator	internal/realtime/routing.go:161	
 RT-069	tested	internal/realtime	TestSecretsAreRedacted,TestSessionDocumentFormat	internal/realtime/routing.go:70	
-RT-070	ported	internal/realtime		internal/realtime/client.go:203	admission install and store subscription are exercised; no test asserts both goroutines are started
+RT-070	tested	internal/realtime	TestClientStartRunsBothWorkerAndRenewalLoops,TestIncomingAdmission,TestNativeChangedConditions	internal/realtime/client.go:203	Production startChecked creates worker and renewal HTTP paths independently; fake-clock two-loop timers and joined Done are observed. Existing started-client admission and native-change tests cover installed hooks. Loopback-only TLS test double, fake engine/store and clock; no hosted service or SIP.
 RT-071	n/a	internal/realtime		internal/realtime/client.go:203	Go http client construction cannot fail; a nil transport is refused by startChecked
 RT-072	tested	internal/realtime	TestAuthenticatedRequestsGolden,TestStopInEachState	internal/realtime/client.go:574	
 RT-073	tested	internal/realtime	TestEnrolmentRequestsGolden	internal/realtime/session.go:382	

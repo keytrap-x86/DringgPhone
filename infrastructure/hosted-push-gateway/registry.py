@@ -6,6 +6,8 @@ never public routes. The registry is not an indication that an upstream SIP regi
 
 import contextlib
 import hashlib
+import hmac
+import ipaddress
 import os
 import re
 import secrets
@@ -20,6 +22,21 @@ from pathlib import Path
 from crypto import Vault
 from errors import GatewayError, require
 from validation import ACCOUNT_ID, FCM_TOKEN, ProviderValidator, object_keys, public_provider, text
+
+REALTIME_LEASE_SECONDS = 3
+MAX_ACCOUNT_MEMBERS = 8
+MAX_DIRECT_REGISTRATION_EPOCH = 2**63 - 1
+
+
+def credential_proof(host: str, username: str, auth_username: str, password: str) -> str:
+    """Password-equivalent proof; never persist, return, log, or use as an unkeyed database verifier."""
+    try:
+        canonical = str(ipaddress.ip_address(host))
+    except ValueError:
+        canonical = host.encode("idna").decode("ascii").lower().rstrip(".")
+    encoded = [value.encode("utf-8") for value in (canonical, username, auth_username or username, password)]
+    message = b"DRINGGPHONE-ACCOUNT-V1\n" + b"".join(str(len(value)).encode("ascii") + b":" + value for value in encoded)
+    return hashlib.sha256(message).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -53,6 +70,7 @@ class Registry:
         self.validator = validator or ProviderValidator()
         self.clock, self.limits = clock, limits
         self.vault = Vault(key)
+        self._presence_key = hmac.new(key, b"dringg-presence-account-index-v1", hashlib.sha256).digest()
         self._lock = threading.RLock()
         path = Path(database)
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -68,7 +86,7 @@ class Registry:
         self._db.execute("PRAGMA foreign_keys=ON")
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=FULL")
-        if self._db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1, 2, 3, 4, 5):
+        if self._db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9):
             self._db.close()
             raise ValueError("unsupported registry schema version")
         self._db.executescript("""
@@ -77,6 +95,8 @@ class Registry:
                 expires INTEGER NOT NULL, consumed INTEGER);
             CREATE TABLE IF NOT EXISTS installations(id TEXT PRIMARY KEY, tenant TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
                 bearer_hash BLOB NOT NULL UNIQUE, name TEXT NOT NULL, created INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS pairing_redemptions(invite_hash BLOB PRIMARY KEY,
+                installation TEXT NOT NULL UNIQUE REFERENCES installations(id) ON DELETE CASCADE);
             CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, tenant TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
                 label TEXT NOT NULL, revision INTEGER NOT NULL, config BLOB NOT NULL, status TEXT NOT NULL DEFAULT 'pending', client_account_id TEXT,
                 activated INTEGER NOT NULL DEFAULT 0 CHECK(activated IN (0,1)),
@@ -91,8 +111,28 @@ class Registry:
             CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS vault_check(id INTEGER PRIMARY KEY CHECK(id=1), value BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS revocations(bearer_hash BLOB PRIMARY KEY, expires INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS presence_accounts(id TEXT PRIMARY KEY, identity_hash BLOB NOT NULL UNIQUE);
+            CREATE TABLE IF NOT EXISTS presence_members(account TEXT NOT NULL REFERENCES presence_accounts(id) ON DELETE CASCADE,
+                installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,
+                client_account_id TEXT NOT NULL,label TEXT NOT NULL,mode TEXT NOT NULL CHECK(mode IN ('direct','gateway')),
+                PRIMARY KEY(account,installation),UNIQUE(installation,client_account_id));
+            CREATE TABLE IF NOT EXISTS presence_aliases(installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,
+                client_account_id TEXT NOT NULL,account TEXT NOT NULL REFERENCES presence_accounts(id) ON DELETE CASCADE,label TEXT NOT NULL,
+                PRIMARY KEY(installation,client_account_id));
+            CREATE TABLE IF NOT EXISTS upstream_refresh_requests(account TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+                revision INTEGER NOT NULL,endpoint TEXT NOT NULL,request TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS master_preferences(account TEXT PRIMARY KEY REFERENCES presence_accounts(id) ON DELETE CASCADE,
+                installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE);
+            CREATE TABLE IF NOT EXISTS realtime_devices(installation TEXT PRIMARY KEY REFERENCES installations(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL CHECK(kind IN ('desktop','mobile')), name TEXT NOT NULL, expires REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS realtime_ready(installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,
+                account TEXT NOT NULL REFERENCES presence_accounts(id) ON DELETE CASCADE, PRIMARY KEY(installation,account));
+            CREATE TABLE IF NOT EXISTS realtime_intent(installation TEXT PRIMARY KEY REFERENCES installations(id) ON DELETE CASCADE);
+            CREATE TABLE IF NOT EXISTS realtime_enabled(installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,
+                account TEXT NOT NULL REFERENCES presence_accounts(id) ON DELETE CASCADE, PRIMARY KEY(installation,account));
             INSERT OR IGNORE INTO metadata(key,value) VALUES('generation',0);
             INSERT OR IGNORE INTO metadata(key,value) VALUES('applied_generation',-1);
+            INSERT OR IGNORE INTO metadata(key,value) VALUES('realtime_revision',0);
         """)
         if "client_account_id" not in {row[1] for row in self._db.execute("PRAGMA table_info(accounts)")}:
             self._db.execute("ALTER TABLE accounts ADD COLUMN client_account_id TEXT")
@@ -103,7 +143,6 @@ class Registry:
         if "observed_at" not in {row[1] for row in self._db.execute("PRAGMA table_info(accounts)")}:
             self._db.execute("ALTER TABLE accounts ADD COLUMN observed_at INTEGER")
         self._db.execute("CREATE UNIQUE INDEX IF NOT EXISTS accounts_client_key ON accounts(tenant,client_account_id)")
-        self._db.execute("PRAGMA user_version=5")
         try:
             with self._transaction():
                 check = self._db.execute("SELECT value FROM vault_check WHERE id=1").fetchone()
@@ -112,6 +151,13 @@ class Registry:
                     self._db.execute("INSERT INTO vault_check VALUES(1,?)", (encrypted,))
                 else:
                     require(self.vault.open(check[0], "system", "vault", "key-check", 1) == {"format": 1}, "invalid_storage_key", 503)
+                # This schema9 addition must not mutate an existing database on a wrong-key open.
+                self._db.execute("CREATE TABLE IF NOT EXISTS direct_registration_epochs("
+                    "account TEXT PRIMARY KEY REFERENCES presence_accounts(id) ON DELETE CASCADE,"
+                    "epoch INTEGER NOT NULL CHECK(typeof(epoch)='integer' AND epoch>=0 AND epoch<=9223372036854775807))")
+                self._migrate_presence()
+                # Never advance the durable schema marker when the supplied storage key cannot open this database.
+                self._db.execute("PRAGMA user_version=9")
         except Exception:
             self._db.close()
             raise ValueError("registry cannot be opened with this storage key") from None
@@ -119,6 +165,139 @@ class Registry:
     def close(self):
         with self._lock:
             self._db.close()
+
+    def _proof_index(self, proof: str) -> bytes:
+        require(isinstance(proof, str) and re.fullmatch(r"[0-9a-f]{64}", proof) is not None)
+        return hmac.new(self._presence_key, bytes.fromhex(proof), hashlib.sha256).digest()
+
+    def _provider_index(self, provider: dict) -> bytes:
+        return self._proof_index(credential_proof(provider["host"], provider["username"],
+                                                provider["auth_username"], provider["password"]))
+
+    def _migrate_presence(self):
+        for account in self._db.execute("SELECT * FROM accounts ORDER BY id").fetchall():
+            if self._db.execute("SELECT 1 FROM presence_accounts WHERE id=?", (account["id"],)).fetchone() is None:
+                identity = self._provider_index(self._provider(account))
+                # Never silently merge legacy upstream registrations or invalidate cached generated device secrets.
+                require(self._db.execute("SELECT 1 FROM presence_accounts WHERE identity_hash=?", (identity,)).fetchone() is None,
+                        "legacy_account_identity_conflict", 503)
+                self._db.execute("INSERT INTO presence_accounts VALUES(?,?)", (account["id"], identity))
+            for device in self._db.execute("SELECT installation FROM devices WHERE account=?", (account["id"],)).fetchall():
+                local = account["client_account_id"] or str(uuid.UUID(account["id"][4:]))
+                self._db.execute("INSERT OR IGNORE INTO presence_members VALUES(?,?,?,?, 'gateway')",
+                                 (account["id"], device["installation"], local, account["label"]))
+        self._db.execute("INSERT OR IGNORE INTO presence_aliases SELECT installation,client_account_id,account,label FROM presence_members")
+        for name in ("realtime_ready", "realtime_enabled"):
+            if any(row[2] == "accounts" for row in self._db.execute("PRAGMA foreign_key_list(" + name + ")")):
+                self._db.execute("CREATE TABLE " + name + "_v7(installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,"
+                                 "account TEXT NOT NULL REFERENCES presence_accounts(id) ON DELETE CASCADE,PRIMARY KEY(installation,account))")
+                self._db.execute("INSERT INTO " + name + "_v7 SELECT installation,account FROM " + name)
+                self._db.execute("DROP TABLE " + name)
+                self._db.execute("ALTER TABLE " + name + "_v7 RENAME TO " + name)
+
+    @staticmethod
+    def _client_key(value):
+        require(isinstance(value, str) and len(value) == 36)
+        try:
+            normalized = str(uuid.UUID(value))
+        except ValueError:
+            raise GatewayError(400, "invalid_client_account_id") from None
+        require(normalized == value.lower(), "invalid_client_account_id")
+        return normalized
+
+    def _membership(self, principal: Principal, account: str):
+        self._principal(principal)
+        require(isinstance(account, str) and ACCOUNT_ID.fullmatch(account) is not None, "not_found", 404)
+        row = self._db.execute("SELECT * FROM presence_members WHERE account=? AND installation=?",
+                               (account, principal.installation_id)).fetchone()
+        require(row is not None, "not_found", 404)
+        return row
+
+    def _forget_unused_account(self, account: str):
+        if self._db.execute("SELECT 1 FROM devices WHERE account=?", (account,)).fetchone() is None:
+            self._db.execute("DELETE FROM accounts WHERE id=?", (account,))
+        if self._db.execute("SELECT 1 FROM presence_members WHERE account=?", (account,)).fetchone() is None:
+            self._db.execute("DELETE FROM presence_accounts WHERE id=?", (account,))
+
+    def _direct_registration_withdrawn(self, installation: str, accounts=None):
+        """Transaction-only: explicit enabled direct-member withdrawal, never a readiness/lease change.
+
+        The account-scoped monotonic token contains no device identity or credential. Saturation cannot
+        wrap/reuse a token; an exhausted token remains at its signed SQLite integer maximum.
+        """
+        for row in self._db.execute("SELECT m.account FROM presence_members m JOIN realtime_enabled e "
+                "ON e.account=m.account AND e.installation=m.installation "
+                "WHERE m.installation=? AND m.mode='direct'", (installation,)).fetchall():
+            if accounts is None or row["account"] in accounts:
+                self._db.execute("INSERT INTO direct_registration_epochs VALUES(?,1) ON CONFLICT(account) DO UPDATE SET "
+                    "epoch=MIN(epoch+CASE WHEN epoch<? THEN 1 ELSE 0 END,?)",
+                    (row["account"], MAX_DIRECT_REGISTRATION_EPOCH, MAX_DIRECT_REGISTRATION_EPOCH))
+
+    def associate_presence(self, principal: Principal, raw: dict) -> dict:
+        object_keys(raw, {"accounts"}, {"accounts"})
+        require(isinstance(raw["accounts"], list) and len(raw["accounts"]) <= self.limits.accounts_per_tenant)
+        claims = []
+        for item in raw["accounts"]:
+            object_keys(item, {"client_account_id", "label", "proof"}, {"client_account_id", "label", "proof"})
+            claims.append((self._client_key(item["client_account_id"]), text(item["label"], 80, empty=True), self._proof_index(item["proof"])))
+        require(len({item[0] for item in claims}) == len(claims))
+        with self._transaction():
+            self._principal(principal)
+            previous = {row["account"]: dict(row) for row in self._db.execute("SELECT * FROM presence_members WHERE installation=?",
+                                                                            (principal.installation_id,)).fetchall()}
+            wanted = []
+            aliases = []
+            modes = {}
+            for local, label, identity in claims:
+                row = self._db.execute("SELECT id FROM presence_accounts WHERE identity_hash=?", (identity,)).fetchone()
+                account = row[0] if row is not None else _id("acc_")
+                if row is None:
+                    self._db.execute("INSERT INTO presence_accounts VALUES(?,?)", (account, identity))
+                count = self._db.execute("SELECT COUNT(*) FROM presence_members WHERE account=? AND installation!=?",
+                                         (account, principal.installation_id)).fetchone()[0]
+                require(count < MAX_ACCOUNT_MEMBERS, "device_limit", 409)
+                gateway = self._db.execute("SELECT 1 FROM devices WHERE account=? AND installation=?", (account, principal.installation_id)).fetchone()
+                mode = "gateway" if gateway else "direct"
+                if account not in modes:
+                    wanted.append((account, principal.installation_id, local, label, mode))
+                    modes[account] = mode
+                aliases.append((principal.installation_id, local, account, label))
+            keep = {item[0] for item in wanted}
+            changed = False
+            self._direct_registration_withdrawn(principal.installation_id, previous.keys() - keep)
+            for account in previous.keys() - keep:
+                self._db.execute("DELETE FROM devices WHERE account=? AND installation=?", (account, principal.installation_id))
+                for table in ("presence_members", "realtime_ready", "realtime_enabled"):
+                    self._db.execute("DELETE FROM " + table + " WHERE account=? AND installation=?", (account, principal.installation_id))
+                self._forget_unused_account(account)
+                changed = True
+            # Delete/upsert memberships as a batch so swapping two local UUID bindings is atomic and conflict-free.
+            self._db.execute("DELETE FROM presence_members WHERE installation=?", (principal.installation_id,))
+            self._db.executemany("INSERT INTO presence_members VALUES(?,?,?,?,?)", wanted)
+            old_aliases = [tuple(row) for row in self._db.execute("SELECT installation,client_account_id,account,label FROM presence_aliases WHERE installation=? ORDER BY client_account_id", (principal.installation_id,))]
+            self._db.execute("DELETE FROM presence_aliases WHERE installation=?", (principal.installation_id,))
+            self._db.executemany("INSERT INTO presence_aliases VALUES(?,?,?,?)", aliases)
+            changed = changed or any(previous.get(item[0]) != dict(zip(("account", "installation", "client_account_id", "label", "mode"), item)) for item in wanted)
+            changed = changed or sorted(aliases) != old_aliases
+            if changed:
+                self._changed()
+            return {"accounts": [{"id": item[2], "client_account_id": item[1], "label": item[3], "mode": modes[item[2]]} for item in aliases]}
+
+    def attach_presence_route(self, principal: Principal, raw: dict) -> str:
+        """Reuse an already-consented hosted provider for this proved account only; never upload provider credentials."""
+        object_keys(raw, {"account_id"}, {"account_id"})
+        account = raw["account_id"]
+        with self._transaction():
+            self._membership(principal, account)
+            row = self._db.execute("SELECT * FROM accounts WHERE id=?", (account,)).fetchone()
+            require(row is not None, "not_found", 404)
+            require(bool(row["desired_enabled"]), "account_disabled", 409)
+            if self._db.execute("SELECT 1 FROM devices WHERE account=? AND installation=?", (account, principal.installation_id)).fetchone() is None:
+                # Stop treating an old direct registration as ready during the generated-route handoff.
+                self._db.execute("DELETE FROM realtime_ready WHERE account=? AND installation=?", (account, principal.installation_id))
+                self._device(account, principal.installation_id, row["tenant"])
+                self._changed()
+            return account
 
     @contextlib.contextmanager
     def _transaction(self):
@@ -133,6 +312,216 @@ class Registry:
 
     def _changed(self):
         self._db.execute("UPDATE metadata SET value=value+1 WHERE key='generation'")
+        self._realtime_changed()
+
+    def _realtime_changed(self):
+        self._db.execute("UPDATE metadata SET value=value+1 WHERE key='realtime_revision'")
+
+    def reset_realtime(self):
+        """HTTP-service startup only; other API/worker Registry opens must preserve live leases."""
+        with self._transaction():
+            self._db.execute("UPDATE realtime_devices SET expires=0")
+            self._realtime_changed()
+
+    def pairing_invite(self, principal: Principal) -> dict:
+        with self._transaction():
+            self._principal(principal)
+            now = int(self.clock())
+            self._db.execute("DELETE FROM invites WHERE expires<=? OR consumed IS NOT NULL", (now,))
+            require(self._db.execute("SELECT COUNT(*) FROM installations WHERE tenant=?", (principal.tenant_id,)).fetchone()[0]
+                    < self.limits.devices_per_tenant, "device_limit", 409)
+            require(self._db.execute("SELECT COUNT(*) FROM invites WHERE tenant=? AND consumed IS NULL AND expires>?",
+                                     (principal.tenant_id, now)).fetchone()[0] < 3, "pairing_limit", 429)
+            invite = "dgi_" + secrets.token_urlsafe(32)
+            expires = now + 300
+            self._db.execute("INSERT INTO invites VALUES(?,?,?,NULL)", (_hash(invite), principal.tenant_id, expires))
+            return {"invite": invite, "expires_at": expires}
+
+    def _expire_realtime(self):
+        if self._db.execute("UPDATE realtime_devices SET expires=0 WHERE expires>0 AND expires<=?", (self.clock(),)).rowcount:
+            self._realtime_changed()
+
+    def _master(self, account_id: str, *, installation_id=None):
+        # A suspended mobile remains reachable through push. A desktop must hold an unexpired lease AND
+        # declare this account registered. Stable installation IDs break ties without heartbeat flapping.
+        parameters = [account_id, self.clock()]
+        self_only = ""
+        if installation_id is not None:
+            self_only = "AND i.id=? "
+            parameters.append(installation_id)
+        parameters.append(self.clock())
+        return self._db.execute("SELECT i.id AS installation_id,COALESCE(r.name,i.name) AS name,"
+            "COALESCE(r.kind,'mobile') AS kind,d.endpoint,m.mode FROM presence_members m "
+            "JOIN installations i ON i.id=m.installation LEFT JOIN accounts a ON a.id=m.account "
+            "LEFT JOIN devices d ON d.account=m.account AND d.installation=i.id LEFT JOIN realtime_devices r ON r.installation=i.id "
+            "LEFT JOIN realtime_ready q ON q.installation=i.id AND q.account=m.account "
+            "LEFT JOIN realtime_intent n ON n.installation=i.id LEFT JOIN realtime_enabled e ON e.installation=i.id AND e.account=m.account "
+            "LEFT JOIN master_preferences preferred ON preferred.account=m.account AND preferred.installation=i.id "
+            "LEFT JOIN tokens t ON t.installation=i.id WHERE m.account=? AND "
+            "((m.mode='direct' AND (a.id IS NULL OR a.desired_enabled=0)) OR (m.mode='gateway' AND a.desired_enabled=1)) AND "
+            "(n.installation IS NULL OR e.account IS NOT NULL) AND "
+            "((r.expires>? AND q.account IS NOT NULL) OR (m.mode='gateway' AND d.endpoint IS NOT NULL AND COALESCE(r.kind,'mobile')='mobile' AND t.installation IS NOT NULL)) "
+            + self_only + "ORDER BY CASE WHEN preferred.installation IS NOT NULL THEN 0 ELSE 1 END,"
+            "CASE WHEN r.kind='desktop' THEN 0 WHEN r.expires>? AND q.account IS NOT NULL THEN 1 ELSE 2 END,i.id LIMIT 1",
+            parameters).fetchone()
+
+    def select_master(self, principal: Principal, raw: dict, *, direct_recovery=False) -> dict:
+        """Account-scoped user preference. It changes only subsequent routing decisions, never a live call."""
+        object_keys(raw, {"account_id", "mode"}, {"account_id", "mode"})
+        require(raw["mode"] in ("this_device", "automatic"))
+        account = raw["account_id"]
+        with self._transaction():
+            member = self._membership(principal, account)
+            previous = self._db.execute("SELECT installation FROM master_preferences WHERE account=?", (account,)).fetchone()
+            if raw["mode"] == "this_device":
+                hosted = self._db.execute("SELECT desired_enabled FROM accounts WHERE id=?", (account,)).fetchone()
+                require(not (member["mode"] == "direct" and hosted is not None and hosted[0]), "gateway_route_required", 409)
+                require(self._master(account, installation_id=principal.installation_id) is not None, "device_not_ready", 409)
+                if previous is None or previous[0] != principal.installation_id:
+                    self._db.execute("INSERT INTO master_preferences VALUES(?,?) ON CONFLICT(account) DO UPDATE SET installation=excluded.installation",
+                                     (account, principal.installation_id))
+                    self._realtime_changed()
+            elif previous is not None:
+                self._db.execute("DELETE FROM master_preferences WHERE account=?", (account,))
+                self._realtime_changed()
+            return self._realtime_snapshot(principal, direct_recovery=direct_recovery)
+
+    def master_endpoint(self, account_id: str) -> str | None:
+        """Trusted call-worker selection, recomputed for every push/contact/dial attempt."""
+        with self._lock:
+            row = self._master(account_id)
+            return row["endpoint"] if row is not None else None
+
+    def master_mode(self, account_id: str) -> str | None:
+        with self._lock:
+            row = self._master(account_id)
+            return row["mode"] if row is not None else None
+
+    def _realtime_snapshot(self, principal: Principal, *, direct_recovery=False) -> dict:
+        self._principal(principal)
+        self._expire_realtime()
+        accounts = []
+        for account in self._db.execute("SELECT account,label FROM presence_members WHERE installation=? ORDER BY account", (principal.installation_id,)).fetchall():
+            master = self._master(account["account"])
+            accounts.append({"account_id": account["account"], "label": account["label"],
+                "master": {key: master[key] for key in ("installation_id", "name", "kind")} if master is not None else None})
+            if direct_recovery:
+                epoch = self._db.execute("SELECT epoch FROM direct_registration_epochs WHERE account=?", (account["account"],)).fetchone()
+                accounts[-1]["direct_registration_epoch"] = epoch[0] if epoch is not None else 0
+        devices = [{"installation_id": row["id"], "name": row["name"], "kind": row["kind"], "online": row["expires"] > self.clock()}
+            for row in self._db.execute("SELECT i.id,COALESCE(r.name,i.name) AS name,COALESCE(r.kind,'mobile') AS kind,"
+                "COALESCE(r.expires,0) AS expires FROM installations i LEFT JOIN realtime_devices r ON r.installation=i.id "
+                "WHERE i.id=? OR EXISTS(SELECT 1 FROM presence_members theirs JOIN presence_members mine ON mine.account=theirs.account "
+                "WHERE mine.installation=? AND theirs.installation=i.id) ORDER BY i.id", (principal.installation_id, principal.installation_id)).fetchall()]
+        return {"revision": self._db.execute("SELECT value FROM metadata WHERE key='realtime_revision'").fetchone()[0],
+                "lease_seconds": REALTIME_LEASE_SECONDS, "accounts": accounts, "devices": devices}
+
+    def realtime_sync(self, principal: Principal, raw: dict, *, gateway_ready: set[str] | None = None, direct_recovery=False) -> dict:
+        object_keys(raw, {"kind", "name", "ready_accounts", "enabled_accounts", "after_revision", "wait_seconds"}, {"kind", "name", "ready_accounts"})
+        require(raw["kind"] in ("desktop", "mobile"))
+        name = text(raw["name"], 80)
+        ready = raw["ready_accounts"]
+        require(isinstance(ready, list) and len(ready) <= self.limits.accounts_per_tenant and
+                all(isinstance(account, str) and ACCOUNT_ID.fullmatch(account) for account in ready) and len(ready) == len(set(ready)))
+        if gateway_ready is not None:
+            require(isinstance(gateway_ready, (set, frozenset)) and len(gateway_ready) <= self.limits.accounts_per_tenant and
+                    all(isinstance(account, str) and ACCOUNT_ID.fullmatch(account) for account in gateway_ready) and
+                    gateway_ready <= set(ready), "invalid_gateway_ready")
+        enabled = raw.get("enabled_accounts")
+        require(enabled is None or isinstance(enabled, list) and len(enabled) <= self.limits.accounts_per_tenant and
+                all(isinstance(account, str) and ACCOUNT_ID.fullmatch(account) for account in enabled) and len(enabled) == len(set(enabled)))
+        after = raw.get("after_revision")
+        require(after is None or type(after) is int and 0 <= after <= 2**63 - 1)
+        wait = raw.get("wait_seconds", 0)
+        require(type(wait) in (int, float) and 0 <= wait <= 4)
+        # Accept older clients' four-second request, but return before their three-second
+        # readiness lease can expire. Only a new authenticated sync renews readiness.
+        wait = min(wait, 1)
+        with self._transaction():
+            self._principal(principal)
+            self._expire_realtime()
+            # Missing field keeps legacy clients enabled for all owned accounts. An explicit empty list is a
+            # durable local opt-out, distinct from an enabled phone whose SIP or realtime connection is suspended.
+            if enabled is None:
+                enabled = [row[0] for row in self._db.execute("SELECT account FROM presence_members WHERE installation=?", (principal.installation_id,))]
+            if gateway_ready is not None:
+                for account in gateway_ready:
+                    require(self._db.execute("SELECT 1 FROM presence_members WHERE account=? AND installation=?",
+                                             (account, principal.installation_id)).fetchone() is not None, "invalid_gateway_ready")
+            members = {account: self._membership(principal, account) for account in set(ready) | set(enabled)}
+            require(set(ready) <= set(enabled))
+            if gateway_ready is not None:
+                # A concurrent route request changes membership and clears readiness before configuration ACK.
+                # A cached direct heartbeat must not revive that new, still-unregistered generated endpoint.
+                ready = [account for account in ready if (members[account]["mode"] == "gateway") == (account in gateway_ready)]
+            previous = self._db.execute("SELECT * FROM realtime_devices WHERE installation=?", (principal.installation_id,)).fetchone()
+            old_ready = {row[0] for row in self._db.execute("SELECT account FROM realtime_ready WHERE installation=?", (principal.installation_id,))}
+            old_enabled = {row[0] for row in self._db.execute("SELECT account FROM realtime_enabled WHERE installation=?", (principal.installation_id,))}
+            self._direct_registration_withdrawn(principal.installation_id, old_enabled - set(enabled))
+            if (previous is None or previous["kind"] != raw["kind"] or previous["name"] != name or
+                    previous["expires"] <= self.clock() or old_ready != set(ready) or old_enabled != set(enabled)):
+                self._realtime_changed()
+            self._db.execute("INSERT INTO realtime_devices VALUES(?,?,?,?) ON CONFLICT(installation) DO UPDATE SET "
+                "kind=excluded.kind,name=excluded.name,expires=excluded.expires",
+                (principal.installation_id, raw["kind"], name, self.clock() + REALTIME_LEASE_SECONDS))
+            self._db.execute("DELETE FROM realtime_ready WHERE installation=?", (principal.installation_id,))
+            self._db.executemany("INSERT INTO realtime_ready VALUES(?,?)", [(principal.installation_id, account) for account in ready])
+            self._db.execute("INSERT OR IGNORE INTO realtime_intent VALUES(?)", (principal.installation_id,))
+            self._db.execute("DELETE FROM realtime_enabled WHERE installation=?", (principal.installation_id,))
+            self._db.executemany("INSERT INTO realtime_enabled VALUES(?,?)", [(principal.installation_id, account) for account in enabled])
+            if raw["kind"] == "desktop":
+                was_online = previous is not None and previous["kind"] == "desktop" and previous["expires"] > self.clock()
+                for account in ready:
+                    if was_online and account in old_ready:
+                        continue
+                    row = self._db.execute("SELECT a.revision,d.endpoint FROM accounts a JOIN devices d ON d.account=a.id "
+                        "JOIN presence_members m ON m.account=a.id AND m.installation=d.installation "
+                        "WHERE a.id=? AND d.installation=? AND m.mode='gateway' AND a.activated=1 AND a.desired_enabled=1",
+                        (account, principal.installation_id)).fetchone()
+                    if row is not None:
+                        self._db.execute("INSERT INTO upstream_refresh_requests VALUES(?,?,?,?) ON CONFLICT(account) DO UPDATE SET "
+                            "revision=excluded.revision,endpoint=excluded.endpoint,request=excluded.request",
+                            (account, row["revision"], row["endpoint"], secrets.token_hex(16)))
+            result = self._realtime_snapshot(principal, direct_recovery=direct_recovery)
+        # SQLite polling observes changes committed by other API and AGI processes; never hold its lock while waiting.
+        deadline = time.monotonic() + wait
+        while after == result["revision"] and time.monotonic() < deadline:
+            time.sleep(min(0.1, max(0, deadline - time.monotonic())))
+            with self._transaction():
+                result = self._realtime_snapshot(principal, direct_recovery=direct_recovery)
+        return result
+
+    def pending_upstream_refreshes(self) -> list[dict]:
+        """Trusted worker only. Discard stale/departed handoffs; never accept an installation-selected command."""
+        with self._transaction():
+            rows = self._db.execute("SELECT * FROM upstream_refresh_requests ORDER BY account").fetchall()
+            pending = []
+            for row in rows:
+                if self._upstream_refresh_allowed(row):
+                    pending.append(dict(row))
+                else:
+                    self._db.execute("DELETE FROM upstream_refresh_requests WHERE account=? AND request=?", (row["account"], row["request"]))
+            return pending
+
+    def _upstream_refresh_allowed(self, receipt: dict) -> bool:
+        return self._db.execute("SELECT 1 FROM accounts a JOIN devices d ON d.account=a.id "
+            "JOIN presence_members m ON m.account=a.id AND m.installation=d.installation "
+            "JOIN realtime_devices r ON r.installation=d.installation JOIN realtime_ready q ON q.installation=d.installation AND q.account=a.id "
+            "JOIN realtime_enabled e ON e.installation=d.installation AND e.account=a.id "
+            "WHERE a.id=? AND a.revision=? AND a.activated=1 AND a.desired_enabled=1 AND d.endpoint=? "
+            "AND m.mode='gateway' AND r.kind='desktop' AND r.expires>?",
+            (receipt["account"], receipt["revision"], receipt["endpoint"], self.clock())).fetchone() is not None
+
+    def upstream_refresh_allowed(self, receipt: dict) -> bool:
+        with self._lock:
+            row = self._db.execute("SELECT 1 FROM upstream_refresh_requests WHERE account=? AND revision=? AND endpoint=? AND request=?",
+                (receipt["account"], receipt["revision"], receipt["endpoint"], receipt["request"])).fetchone()
+            return row is not None and self._upstream_refresh_allowed(receipt)
+
+    def acknowledge_upstream_refresh(self, receipt: dict):
+        with self._transaction():
+            self._db.execute("DELETE FROM upstream_refresh_requests WHERE account=? AND revision=? AND endpoint=? AND request=?",
+                (receipt["account"], receipt["revision"], receipt["endpoint"], receipt["request"]))
 
     def reset_configuration_applied(self):
         """Supervisor-only boot invalidation, before starting Asterisk or exposing the HTTP API.
@@ -209,29 +598,51 @@ class Registry:
         endpoint = _id("dgp_")
         secret = self.vault.seal({"password": secrets.token_urlsafe(32)}, tenant, account + "/" + installation, "device-sip", 1)
         self._db.execute("INSERT INTO devices VALUES(?,?,?,?,?)", (account, installation, endpoint, 1, secret))
+        row = self._db.execute("SELECT * FROM accounts WHERE id=?", (account,)).fetchone()
+        if self._db.execute("SELECT 1 FROM presence_accounts WHERE id=?", (account,)).fetchone() is None:
+            self._db.execute("INSERT INTO presence_accounts VALUES(?,?)", (account, self._provider_index(self._provider(row))))
+        member = self._db.execute("SELECT client_account_id,label FROM presence_members WHERE account=? AND installation=?", (account, installation)).fetchone()
+        local = member["client_account_id"] if member else row["client_account_id"] or str(uuid.UUID(account[4:]))
+        label = member["label"] if member else row["label"]
+        self._db.execute("INSERT INTO presence_members VALUES(?,?,?,?, 'gateway') ON CONFLICT(account,installation) DO UPDATE SET mode='gateway'", (account, installation, local, label))
+        self._db.execute("INSERT OR IGNORE INTO presence_aliases VALUES(?,?,?,?)", (installation, local, account, label))
 
-    def enroll(self, invite: str, installation_name: str = "Android") -> dict:
+    def enroll(self, invite: str, installation_name: str = "Android", *, installation_bearer: str | None = None) -> dict:
         require(isinstance(invite, str) and re.fullmatch(r"dgi_[A-Za-z0-9_-]{43}", invite) is not None, "invalid_invite", 401)
         text(installation_name, 80)
+        require(installation_bearer is None or isinstance(installation_bearer, str) and
+                re.fullmatch(r"dpi_[A-Za-z0-9_-]{43}", installation_bearer) is not None, "invalid_bearer")
         with self._transaction():
             now = int(self.clock())
-            row = self._db.execute("SELECT tenant FROM invites WHERE hash=? AND consumed IS NULL AND expires>?", (_hash(invite), now)).fetchone()
+            invite_hash = _hash(invite)
+            if installation_bearer is not None:
+                bearer_hash = _hash(installation_bearer)
+                # The client persists both private values before the first request. This receipt stores only hashes;
+                # exact retries recover the existing device even when the one-use invitation has since expired.
+                existing = self._db.execute("SELECT i.id,i.tenant FROM pairing_redemptions r JOIN installations i ON i.id=r.installation "
+                                            "WHERE r.invite_hash=? AND i.bearer_hash=?", (invite_hash, bearer_hash)).fetchone()
+                if existing is not None:
+                    return {"installation_id": existing["id"], "tenant_id": existing["tenant"], "bearer": installation_bearer}
+                require(self._db.execute("SELECT 1 FROM installations WHERE bearer_hash=?", (bearer_hash,)).fetchone() is None
+                        and self._db.execute("SELECT 1 FROM revocations WHERE bearer_hash=?", (bearer_hash,)).fetchone() is None,
+                        "bearer_conflict", 409)
+            row = self._db.execute("SELECT tenant FROM invites WHERE hash=? AND consumed IS NULL AND expires>?", (invite_hash, now)).fetchone()
             require(row is not None, "invalid_invite", 401)
             tenant = row["tenant"]
             count = self._db.execute("SELECT COUNT(*) FROM installations WHERE tenant=?", (tenant,)).fetchone()[0]
             require(count < self.limits.devices_per_tenant, "device_limit", 409)
-            installation, bearer = _id("ins_"), "dpi_" + secrets.token_urlsafe(32)
+            installation, bearer = _id("ins_"), installation_bearer or "dpi_" + secrets.token_urlsafe(32)
             self._db.execute("INSERT INTO installations VALUES(?,?,?,?,?)", (installation, tenant, _hash(bearer), installation_name, now))
-            self._db.execute("UPDATE invites SET consumed=? WHERE hash=?", (now, _hash(invite)))
+            self._db.execute("UPDATE invites SET consumed=? WHERE hash=?", (now, invite_hash))
+            self._db.execute("INSERT INTO pairing_redemptions VALUES(?,?)", (invite_hash, installation))
             for account in self._db.execute("SELECT id FROM accounts WHERE tenant=?", (tenant,)).fetchall():
                 self._device(account["id"], installation, tenant)
             self._changed()
             return {"installation_id": installation, "tenant_id": tenant, "bearer": bearer}
 
     def _account(self, principal: Principal, account: str):
-        self._principal(principal)
-        require(isinstance(account, str) and ACCOUNT_ID.fullmatch(account) is not None, "not_found", 404)
-        row = self._db.execute("SELECT * FROM accounts WHERE id=? AND tenant=?", (account, principal.tenant_id)).fetchone()
+        self._membership(principal, account)
+        row = self._db.execute("SELECT * FROM accounts WHERE id=?", (account,)).fetchone()
         require(row is not None, "not_found", 404)
         return row
 
@@ -242,7 +653,8 @@ class Registry:
         device = self._db.execute("SELECT * FROM devices WHERE account=? AND installation=?", (row["id"], installation)).fetchone()
         require(device is not None, "not_found", 404)
         secret = self.vault.open(device["secret"], row["tenant"], row["id"] + "/" + installation, "device-sip", device["revision"])
-        return {"id": row["id"], "client_account_id": row["client_account_id"], "revision": row["revision"], "label": row["label"],
+        member = self._db.execute("SELECT client_account_id,label FROM presence_members WHERE account=? AND installation=?", (row["id"], installation)).fetchone()
+        return {"id": row["id"], "client_account_id": member["client_account_id"], "revision": row["revision"], "label": member["label"],
                 "provider": public_provider(self._provider(row)), "status": row["status"],
                 "gateway": {"host": self.sip_host, "port": self.sip_port, "transport": "tls", "srtp": "mandatory",
                             "username": device["endpoint"], "password": secret["password"]}}
@@ -257,13 +669,7 @@ class Registry:
         object_keys(raw, {"label", "provider", "client_account_id"}, {"provider"})
         client_key = raw.get("client_account_id")
         if client_key is not None:
-            require(isinstance(client_key, str) and len(client_key) == 36)
-            try:
-                normalized = str(uuid.UUID(client_key))
-            except ValueError:
-                raise GatewayError(400, "invalid_client_account_id") from None
-            require(normalized == client_key.lower(), "invalid_client_account_id")
-            client_key = normalized
+            client_key = self._client_key(client_key)
         # Reject unauthenticated/stale principals before DNS or other potentially costly work.
         with self._lock:
             self._principal(principal)
@@ -271,27 +677,43 @@ class Registry:
         label = text(raw.get("label", ""), 80, empty=True)
         with self._transaction():
             self._principal(principal)
+            identity = self._provider_index(provider)
             if client_key is not None:
-                existing = self._db.execute("SELECT * FROM accounts WHERE tenant=? AND client_account_id=?", (principal.tenant_id, client_key)).fetchone()
+                existing = self._db.execute("SELECT p.identity_hash FROM presence_aliases m JOIN presence_accounts p ON p.id=m.account WHERE m.installation=? AND m.client_account_id=?", (principal.installation_id, client_key)).fetchone()
                 if existing is not None:
-                    require(self._provider_identity(self._provider(existing)) == self._provider_identity(provider), "idempotency_conflict", 409)
-                    result = self._public_account(existing, principal.installation_id)
-                    return (result, False) if with_created else result
-            count = self._db.execute("SELECT COUNT(*) FROM accounts WHERE tenant=?", (principal.tenant_id,)).fetchone()[0]
-            require(count < self.limits.accounts_per_tenant, "account_limit", 409)
-            account = _id("acc_")
-            secret = self.vault.seal(provider, principal.tenant_id, account, "provider", 1)
-            self._db.execute("INSERT INTO accounts(id,tenant,label,revision,config,status,client_account_id) VALUES(?,?,?,?,?,'pending',?)", (account, principal.tenant_id, label, 1, secret, client_key))
-            for installation in self._db.execute("SELECT id FROM installations WHERE tenant=?", (principal.tenant_id,)).fetchall():
-                self._device(account, installation["id"], principal.tenant_id)
-            self._changed()
+                    require(existing["identity_hash"] == identity, "idempotency_conflict", 409)
+            group = self._db.execute("SELECT id FROM presence_accounts WHERE identity_hash=?", (identity,)).fetchone()
+            account = group[0] if group else _id("acc_")
+            if group is None:
+                self._db.execute("INSERT INTO presence_accounts VALUES(?,?)", (account, identity))
+            existing = self._db.execute("SELECT * FROM accounts WHERE id=?", (account,)).fetchone()
+            created = existing is None
+            current_member = self._db.execute("SELECT * FROM presence_members WHERE account=? AND installation=?", (account, principal.installation_id)).fetchone()
+            if current_member is None:
+                require(self._db.execute("SELECT COUNT(*) FROM presence_members WHERE installation=?", (principal.installation_id,)).fetchone()[0] < self.limits.accounts_per_tenant, "account_limit", 409)
+                require(self._db.execute("SELECT COUNT(*) FROM presence_members WHERE account=?", (account,)).fetchone()[0] < MAX_ACCOUNT_MEMBERS, "device_limit", 409)
+            if created:
+                secret = self.vault.seal(provider, principal.tenant_id, account, "provider", 1)
+                self._db.execute("INSERT INTO accounts(id,tenant,label,revision,config,status,client_account_id) VALUES(?,?,?,?,?,'pending',?)", (account, principal.tenant_id, label, 1, secret, client_key))
+            else:
+                require(self._provider_identity(self._provider(existing)) == self._provider_identity(provider), "configuration_conflict", 409)
+            row = self._db.execute("SELECT * FROM accounts WHERE id=?", (account,)).fetchone()
+            device = self._db.execute("SELECT 1 FROM devices WHERE account=? AND installation=?", (account, principal.installation_id)).fetchone()
+            if device is None:
+                self._device(account, principal.installation_id, row["tenant"])
+            local = client_key or (current_member["client_account_id"] if current_member else str(uuid.UUID(account[4:])))
+            own_label = current_member["label"] if current_member else label
+            self._db.execute("UPDATE presence_members SET client_account_id=?,label=?,mode='gateway' WHERE account=? AND installation=?", (local, own_label, account, principal.installation_id))
+            self._db.execute("INSERT INTO presence_aliases VALUES(?,?,?,?) ON CONFLICT(installation,client_account_id) DO UPDATE SET account=excluded.account,label=excluded.label", (principal.installation_id, local, account, own_label))
+            if created or device is None:
+                self._changed()
             result = self._public_account(self._account(principal, account), principal.installation_id)
-            return (result, True) if with_created else result
+            return (result, created) if with_created else result
 
     def list_accounts(self, principal: Principal) -> list:
         with self._lock:
             self._principal(principal)
-            rows = self._db.execute("SELECT * FROM accounts WHERE tenant=? ORDER BY id", (principal.tenant_id,)).fetchall()
+            rows = self._db.execute("SELECT a.* FROM accounts a JOIN devices d ON d.account=a.id WHERE d.installation=? ORDER BY a.id", (principal.installation_id,)).fetchall()
             return [self._public_account(row, principal.installation_id) for row in rows]
 
     def get_account(self, principal: Principal, account: str) -> dict:
@@ -302,15 +724,28 @@ class Registry:
         object_keys(raw, {"label", "provider"}, {"provider"})
         with self._lock:
             self._account(principal, account)
+            require(self._db.execute("SELECT 1 FROM devices WHERE account=? AND installation=?", (account, principal.installation_id)).fetchone() is not None, "not_found", 404)
         provider = self.validator.provider(raw["provider"])
         if "label" in raw:
             text(raw["label"], 80, empty=True)
         with self._transaction():
             row = self._account(principal, account)
+            identity = self._provider_index(provider)
+            other = self._db.execute("SELECT id FROM presence_accounts WHERE identity_hash=?", (identity,)).fetchone()
+            require(other is None or other[0] == account, "account_identity_conflict", 409)
+            old_identity = self._db.execute("SELECT identity_hash FROM presence_accounts WHERE id=?", (account,)).fetchone()[0]
+            if old_identity != identity:
+                # Old credential knowledge must not keep access after the provider password/identity changes.
+                for table in ("devices", "presence_members", "presence_aliases", "realtime_ready", "realtime_enabled"):
+                    self._db.execute("DELETE FROM " + table + " WHERE account=? AND installation!=?", (account, principal.installation_id))
+                self._db.execute("UPDATE presence_accounts SET identity_hash=? WHERE id=?", (identity, account))
             revision = row["revision"] + 1
-            secret = self.vault.seal(provider, principal.tenant_id, account, "provider", revision)
-            self._db.execute("UPDATE accounts SET revision=?,config=?,label=?,status='pending',activated=0,observed_at=NULL WHERE id=? AND tenant=?",
-                             (revision, secret, raw.get("label", row["label"]), account, principal.tenant_id))
+            secret = self.vault.seal(provider, row["tenant"], account, "provider", revision)
+            self._db.execute("UPDATE accounts SET revision=?,config=?,label=?,status='pending',activated=0,observed_at=NULL WHERE id=?",
+                             (revision, secret, raw.get("label", row["label"]), account))
+            if "label" in raw:
+                self._db.execute("UPDATE presence_members SET label=? WHERE account=? AND installation=?", (raw["label"], account, principal.installation_id))
+                self._db.execute("UPDATE presence_aliases SET label=? WHERE account=? AND installation=?", (raw["label"], account, principal.installation_id))
             self._changed()
             return self._public_account(self._account(principal, account), principal.installation_id)
 
@@ -331,13 +766,14 @@ class Registry:
         require(type(enabled) is bool)
         with self._transaction():
             row = self._account(principal, account)
+            require(self._db.execute("SELECT 1 FROM devices WHERE account=? AND installation=?", (account, principal.installation_id)).fetchone() is not None, "not_found", 404)
             if bool(row["desired_enabled"]) != enabled:
                 revision = row["revision"] + 1
                 # Provider encryption authenticates the revision. A state-only revision still needs a new seal.
-                secret = self.vault.seal(self._provider(row), principal.tenant_id, account, "provider", revision)
+                secret = self.vault.seal(self._provider(row), row["tenant"], account, "provider", revision)
                 self._db.execute("UPDATE accounts SET desired_enabled=?,revision=?,config=?,status='pending',"
-                                 "activated=0,observed_at=NULL WHERE id=? AND tenant=?",
-                                 (int(enabled), revision, secret, account, principal.tenant_id))
+                                 "activated=0,observed_at=NULL WHERE id=?",
+                                 (int(enabled), revision, secret, account))
                 if not enabled:
                     self._db.execute("UPDATE calls SET state='cancelled' WHERE account=? AND state='pending'", (account,))
                 self._changed()
@@ -346,8 +782,22 @@ class Registry:
     def delete_account(self, principal: Principal, account: str):
         with self._transaction():
             self._account(principal, account)
-            self._db.execute("DELETE FROM accounts WHERE id=? AND tenant=?", (account, principal.tenant_id))
+            require(self._db.execute("DELETE FROM devices WHERE account=? AND installation=?", (account, principal.installation_id)).rowcount == 1, "not_found", 404)
+            self._db.execute("UPDATE presence_members SET mode='direct' WHERE account=? AND installation=?", (account, principal.installation_id))
+            self._db.execute("DELETE FROM realtime_ready WHERE account=? AND installation=?", (account, principal.installation_id))
+            self._forget_unused_account(account)
             self._changed()
+
+    def _rehome_account(self, account, tenant):
+        row = self._db.execute("SELECT * FROM accounts WHERE id=?", (account,)).fetchone()
+        if row is None or row["tenant"] == tenant:
+            return
+        secret = self.vault.seal(self._provider(row), tenant, account, "provider", row["revision"])
+        for device in self._db.execute("SELECT * FROM devices WHERE account=?", (account,)).fetchall():
+            plaintext = self.vault.open(device["secret"], row["tenant"], account + "/" + device["installation"], "device-sip", device["revision"])
+            encrypted = self.vault.seal(plaintext, tenant, account + "/" + device["installation"], "device-sip", device["revision"])
+            self._db.execute("UPDATE devices SET secret=? WHERE account=? AND installation=?", (encrypted, account, device["installation"]))
+        self._db.execute("UPDATE accounts SET tenant=?,client_account_id=NULL,config=? WHERE id=?", (tenant, secret, account))
 
     def register_token(self, principal: Principal, token: str):
         require(isinstance(token, str) and FCM_TOKEN.fullmatch(token) is not None)
@@ -359,6 +809,7 @@ class Registry:
             try:
                 self._db.execute("INSERT INTO tokens VALUES(?,?,?,?) ON CONFLICT(installation) DO UPDATE SET hash=excluded.hash,revision=excluded.revision,secret=excluded.secret",
                                  (principal.installation_id, _hash(token), revision, encrypted))
+                self._realtime_changed()
             except sqlite3.IntegrityError:
                 raise GatewayError(409, "token_already_registered") from None
 
@@ -366,6 +817,7 @@ class Registry:
         with self._transaction():
             self._principal(principal)
             self._db.execute("DELETE FROM tokens WHERE installation=?", (principal.installation_id,))
+            self._realtime_changed()
 
     def revoke_installation(self, principal: Principal):
         with self._transaction():
@@ -382,9 +834,16 @@ class Registry:
         if count >= 16384:
             self._db.execute("DELETE FROM revocations WHERE bearer_hash IN (SELECT bearer_hash FROM revocations ORDER BY expires LIMIT ?)", (count - 16383,))
         self._db.execute("INSERT INTO revocations VALUES(?,?)", (row["bearer_hash"], now + 30 * 86400))
+        self._direct_registration_withdrawn(principal.installation_id)
         self._db.execute("DELETE FROM installations WHERE id=? AND tenant=?", (principal.installation_id, principal.tenant_id))
         if not self._db.execute("SELECT 1 FROM installations WHERE tenant=?", (principal.tenant_id,)).fetchone():
+            for account in self._db.execute("SELECT id FROM accounts WHERE tenant=?", (principal.tenant_id,)).fetchall():
+                survivor = self._db.execute("SELECT i.tenant FROM devices d JOIN installations i ON i.id=d.installation WHERE d.account=? ORDER BY i.id LIMIT 1", (account["id"],)).fetchone()
+                if survivor is not None:
+                    self._rehome_account(account["id"], survivor[0])
             self._db.execute("DELETE FROM tenants WHERE id=?", (principal.tenant_id,))
+        for account in self._db.execute("SELECT id FROM presence_accounts").fetchall():
+            self._forget_unused_account(account[0])
         self._changed()
 
     def revoke_bearer(self, bearer: str):
@@ -415,7 +874,10 @@ class Registry:
 
     def remove_push_token(self, installation_id: str, expected_token: str) -> bool:
         with self._transaction():
-            return self._db.execute("DELETE FROM tokens WHERE installation=? AND hash=?", (installation_id, _hash(expected_token))).rowcount == 1
+            changed = self._db.execute("DELETE FROM tokens WHERE installation=? AND hash=?", (installation_id, _hash(expected_token))).rowcount == 1
+            if changed:
+                self._realtime_changed()
+            return changed
 
     def account_device_endpoints(self, account_id: str) -> list:
         with self._lock:
@@ -428,7 +890,7 @@ class Registry:
     def push_target_allowed(self, account_id: str, installation_id: str, endpoint: str, expected_token: str) -> bool:
         """Recheck queued fanout against current account/device/token ownership immediately before sending."""
         with self._lock:
-            return self._db.execute("SELECT 1 FROM accounts a JOIN devices d ON d.account=a.id "
+            return self.master_endpoint(account_id) == endpoint and self._db.execute("SELECT 1 FROM accounts a JOIN devices d ON d.account=a.id "
                                     "JOIN installations i ON i.id=d.installation JOIN tokens t ON t.installation=i.id "
                                     "WHERE a.id=? AND a.desired_enabled=1 AND i.id=? AND d.endpoint=? AND t.hash=?",
                                     (account_id, installation_id, endpoint, _hash(expected_token))).fetchone() is not None
@@ -462,8 +924,8 @@ class Registry:
         require(type(expected_revision) is int and expected_revision >= 1)
         require(isinstance(verified_endpoint, str) and re.fullmatch(r"dgp_[0-9a-f]{32}", verified_endpoint) is not None)
         with self._transaction():
-            changed = self._db.execute("UPDATE accounts SET activated=1,status='pending',observed_at=NULL WHERE id=? AND revision=? AND desired_enabled=1 AND activated=0 AND EXISTS(SELECT 1 FROM devices d JOIN tokens t ON t.installation=d.installation WHERE d.account=accounts.id AND d.endpoint=?)",
-                                       (account_id, expected_revision, verified_endpoint)).rowcount == 1
+            changed = self._db.execute("UPDATE accounts SET activated=1,status='pending',observed_at=NULL WHERE id=? AND revision=? AND desired_enabled=1 AND activated=0 AND EXISTS(SELECT 1 FROM devices d LEFT JOIN tokens t ON t.installation=d.installation LEFT JOIN realtime_devices r ON r.installation=d.installation LEFT JOIN realtime_ready q ON q.installation=d.installation AND q.account=d.account LEFT JOIN realtime_intent n ON n.installation=d.installation LEFT JOIN realtime_enabled e ON e.installation=d.installation AND e.account=d.account WHERE d.account=accounts.id AND d.endpoint=? AND (n.installation IS NULL OR e.account IS NOT NULL) AND (t.installation IS NOT NULL OR (r.kind='desktop' AND r.expires>? AND q.account IS NOT NULL)))",
+                                       (account_id, expected_revision, verified_endpoint, self.clock())).rowcount == 1
             if changed:
                 self._changed()
             return changed

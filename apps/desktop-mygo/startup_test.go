@@ -55,6 +55,101 @@ func newGate(f *fakeStart) *windowGate {
 
 func immediately(fn func()) { fn() }
 
+type activationRecorder struct{ activate func(bool) }
+
+func (h *activationRecorder) OnActivate(fn func(bool)) func() {
+	h.activate = fn
+	return func() { h.activate = nil }
+}
+
+func TestExplicitDockReopenUsesTheAppearanceGateAndHonorsShutdown(t *testing.T) {
+	f := &fakeStart{}
+	g := newGate(f)
+	host := &activationRecorder{}
+	bindMainActivation(host, g.Show) // the same registration seam used with mygo.App
+	if host.activate == nil {
+		t.Fatal("no native reopen callback was registered")
+	}
+	// Finder/Dock can reopen an already-running process without a new process
+	// launch. Before the initial theme, remember the explicit request only.
+	host.activate(false)
+	if f.opened() != 0 {
+		t.Fatal("native reopen bypassed the appearance gate")
+	}
+	g.Release(func() {}) // initial --start-in-tray must not open by itself
+	if f.opened() != 1 {
+		t.Fatal("explicit reopen did not open the tray-only app")
+	}
+	// macOS may report a minimized main as visible; this still requests Open,
+	// whose restore-before-show contract is covered by the MainUI tests.
+	host.activate(true)
+	if f.opened() != 2 {
+		t.Fatal("visible/minimized reopen was ignored")
+	}
+	f.quitting.Store(true)
+	host.activate(false)
+	host.activate(true)
+	if f.opened() != 2 {
+		t.Fatal("native reopen opened a window during shutdown")
+	}
+
+	// Merely binding the host at startup does not undo --start-in-tray.
+	tray := &fakeStart{}
+	trayGate := newGate(tray)
+	bindMainActivation(&activationRecorder{}, trayGate.Show)
+	trayGate.Release(func() {})
+	if tray.opened() != 0 {
+		t.Fatal("activation registration opened the tray-only app")
+	}
+}
+
+// An incoming call before the saved appearance is ready must wait for the same
+// gate as launch, then revalidate ringing. One pending presentation suffices.
+func TestIncomingPresentationWaitsForAppearanceAndRechecksObsoleteRequests(t *testing.T) {
+	for _, outcome := range []string{"ringing", "ended", "quitting"} {
+		t.Run(outcome, func(t *testing.T) {
+			f := &fakeStart{}
+			g := newGate(f)
+			ringing := true
+			g.AfterRelease(func() { t.Fatal("an earlier pending presentation was retained") })
+			g.AfterRelease(func() {
+				if ringing {
+					f.Open()
+				}
+			})
+			if f.opened() != 0 {
+				t.Fatal("incoming presentation bypassed appearance")
+			}
+			if outcome == "ended" {
+				ringing = false
+			}
+			if outcome == "quitting" {
+				f.quitting.Store(true)
+			}
+			g.Release(func() {}) // --start-in-tray can deliberately leave no main window
+			want := 0
+			if outcome == "ringing" {
+				want = 1
+			}
+			if f.opened() != want {
+				t.Fatalf("opened=%d, want %d", f.opened(), want)
+			}
+			g.Release(func() { t.Fatal("released twice") })
+			g.AfterRelease(func() {
+				if ringing {
+					f.Open()
+				}
+			})
+			if outcome == "ringing" {
+				want++
+			}
+			if f.opened() != want {
+				t.Fatalf("after release opened=%d, want %d", f.opened(), want)
+			}
+		})
+	}
+}
+
 // Every show request before the release is only remembered: ONE window opens, after the appearance, whichever way it was asked for.
 func TestEveryOpenPathWaitsForTheAppearance(t *testing.T) {
 	paths := map[string]func(g *windowGate){

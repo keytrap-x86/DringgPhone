@@ -44,10 +44,11 @@ import org.dringg.phone.push.HostedGatewayProblem
 import org.dringg.phone.ui.components.NoticeRow
 import org.dringg.phone.ui.theme.DringgIcons
 
-/** Normal saved SIP accounts are the setup entry point. No invitation, password or device bearer is held in Compose. */
+/** Saved SIP accounts are the only setup entry point. */
 @Composable
 fun HostedPushSettings(controller: HostedGatewayController, app: AppState, openAppSettings: () -> Unit) {
     val state by controller.state.collectAsStateWithLifecycle()
+    if (!controller.pushHostingAvailable && state.routed.isEmpty()) return
     val context = LocalContext.current
     var notificationsBlocked by remember { mutableStateOf(false) }
     var confirmAccount by remember { mutableStateOf<Uuid?>(null) }
@@ -84,7 +85,7 @@ fun HostedPushSettings(controller: HostedGatewayController, app: AppState, openA
     ) {
         if (state.loaded) {
             if (app.profiles.isEmpty()) Text(stringResource(R.string.hosted_add_account_first), modifier = Modifier.padding(top = 8.dp))
-            if (state.enrolled && !state.pushEnabled) OutlinedButton(onClick = { authorize() }, enabled = !state.busy) {
+            if (controller.pushHostingAvailable && state.enrolled && !state.pushEnabled) OutlinedButton(onClick = { authorize() }, enabled = !state.busy) {
                 Text(stringResource(R.string.hosted_enable_notifications))
             }
             if (state.pushEnabled && !state.pushRegistered) Text(stringResource(R.string.hosted_registering_push), style = MaterialTheme.typography.bodyLarge)
@@ -97,12 +98,13 @@ fun HostedPushSettings(controller: HostedGatewayController, app: AppState, openA
                         Column(Modifier.weight(1f)) {
                             Text(profile.settings.title, style = MaterialTheme.typography.titleMedium)
                             Text(stringResource(if (routed) R.string.hosted_routing_hosted else R.string.hosted_direct), style = MaterialTheme.typography.bodyMedium)
+                            if (id in state.localAvailabilityOnly) Text(stringResource(R.string.ringing_shared_device_availability), style = MaterialTheme.typography.bodyMedium)
                         }
                         if (routed) {
                             val description = stringResource(R.string.settings_a11y_use_account, profile.settings.title)
                             Switch(checked = state.desiredEnabled[id] == true,
                                 enabled = !state.busy && app.liveCalls.isEmpty(),
-                                onCheckedChange = { if (it) controller.setAccountEnabled(id, true) else confirmOff = id },
+                                onCheckedChange = { if (it || id in state.localAvailabilityOnly) controller.setAccountEnabled(id, it) else confirmOff = id },
                                 modifier = Modifier.testTag("hostedAvailability_$id").semantics { contentDescription = description })
                         }
                     }
@@ -123,7 +125,7 @@ fun HostedPushSettings(controller: HostedGatewayController, app: AppState, openA
                             enabled = !state.busy && app.liveCalls.isEmpty(), modifier = Modifier.testTag("hostedAccount_$id")) {
                             Text(stringResource(R.string.hosted_stop_account))
                         }
-                    } else {
+                    } else if (controller.pushHostingAvailable) {
                         OutlinedButton(onClick = { confirmAccount = id; confirmRemove = false },
                             enabled = !state.busy && app.liveCalls.isEmpty() && id !in state.setupPending,
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("hostedAccount_$id")) {
@@ -194,6 +196,7 @@ fun HostedPushSettings(controller: HostedGatewayController, app: AppState, openA
         confirmButton = { TextButton(enabled = app.liveCalls.isEmpty() && !state.busy, onClick = { confirmDisconnect = false; controller.disconnect() }) { Text(stringResource(R.string.action_continue)) } },
         dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text(stringResource(R.string.action_cancel)) } },
     )
+
 }
 
 @Composable

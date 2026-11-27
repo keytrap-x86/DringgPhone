@@ -25,7 +25,8 @@ public struct DringgPhoneApp: App {
         let store = AppStore(factory: EngineSetup.factory(configuration),
                              secrets: KeychainSecretStore(),
                              legacy: legacy,
-                             microphone: SystemMicrophonePermission())
+                             microphone: SystemMicrophonePermission(),
+                             hostedCryptography: HostedInstallationCrypto(), hostedDeviceName: ProcessInfo.processInfo.hostName)
         let navigation = AppNavigation()
         let settings = SettingsModel(opener: SettingsModel.openSystemWindow)
         let preferences = AppPreferences()
@@ -122,7 +123,8 @@ struct PhoneCommands: Commands {
         }
         CommandMenu(L("Go")) {
             ForEach(AppTab.allCases) { tab in
-                Button(tab.title) { navigation.tab = tab }.keyboardShortcut(KeyEquivalent(tab.shortcut), modifiers: .command)
+                Button(tab.title) { if tab == .calls { navigation.showCalls() } else { navigation.tab = tab } }
+                    .keyboardShortcut(KeyEquivalent(tab.shortcut), modifiers: .command)
             }
         }
         // "Settings…" (Cmd+,) is supplied by the Settings scene; this adds the direct route to the Accounts pane.

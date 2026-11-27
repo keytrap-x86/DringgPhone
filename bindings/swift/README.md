@@ -4,7 +4,7 @@ Thin Swift 6 wrapper over the native core C ABI (`core/include/dringg/dringg.h`)
 
 ## Build
 ```
-scripts/build-core-apple.sh          # -> build/apple/DringgCore.xcframework (macos-arm64, ios-arm64, ios-arm64-simulator)
+scripts/build-core-apple.sh          # -> build/apple/DringgCore.xcframework (macos-arm64_x86_64, ios-arm64, ios-arm64-simulator)
 cd bindings/swift
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # if xcode-select points at CLT
 swift build && swift test
@@ -15,7 +15,8 @@ The core stores saved accounts and call history with SQLite, so the package link
 link `DringgKit` through SwiftPM get it automatically; Xcode projects that link `libDringgCore.a`
 directly must add `-lsqlite3`.
 The script builds the core, and (via `scripts/build-deps-apple.sh` + `scripts/build-pjsip-apple.sh`, run
-automatically) the pinned OpenSSL, Opus and PJSIP, for macOS 14.0 and iOS 16.0 (device and simulator), so
+automatically) the pinned OpenSSL, Opus and PJSIP, for macOS 14.0 (arm64 and x86_64, merged with `lipo` into one
+universal macOS library so the app also runs on Intel Macs) and iOS 16.0 (device and simulator), so
 linking produces no "built for newer macOS" warnings. `DRINGG_APPLE_DEPS=homebrew scripts/build-core-apple.sh
 macos-arm64` is the fallback that uses the host PJSIP build and Homebrew's OpenSSL/Opus (it brings the
 warnings back). The package links `Security`/`CoreFoundation`/`AudioToolbox` everywhere, the macOS audio

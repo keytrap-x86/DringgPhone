@@ -1,6 +1,6 @@
 # Packaging the development build
 
-Status: 2026-11-26. One code base, one script per OS, DEVELOPMENT packages only. Output goes to
+Status: 2026-11-27. One code base, one script per OS, DEVELOPMENT packages only. Output goes to
 `build/desktop-mygo/dist/` at the repository root (git-ignored through the root `/build/` rule; `git check-ignore` confirms
 it). Run everything from `apps/desktop-mygo`. `DRINGG_DIST_SUBDIR=<name>` sends every output (stage, layouts, archives) to
 `dist/<name>/` instead, for a verification build next to an existing package (`DRINGG_DIST_SUBDIR=verify make package-macos
@@ -13,9 +13,9 @@ upload. Network: the Go toolchain works from its module cache with `GOPROXY=off`
 confined to the output folder (`safe_rm` in `scripts/package-lib.sh`: no `..`, no symbolic link, the resolved path must lie
 strictly inside the resolved output folder). `mygo.json`'s `version` must match `^[0-9A-Za-z.+-]+$` before it is used in a path.
 
-| Target | Script | Produces | Status on this Mac (2026-11-26) |
+| Target | Script | Produces | Status on this Mac (2026-11-27) |
 |---|---|---|---|
-| `make package-macos` | `scripts/package-macos.sh [arm64\|amd64]` | `dist/macos-arm64/Dringg Phone Dev.app` | built, signature and linkage verified, **never launched** |
+| `make package-macos` | `scripts/package-macos.sh [arm64\|amd64]` | `dist/macos-<arch>/Dringg Phone Dev.app` | ARM64 and Intel packages built/checked; app GUI **never launched**; final authorized signing below |
 | `make package-windows` | `scripts/package-windows.sh [amd64\|arm64 ...]` | exe in `dist/.stage`, then `dist/windows-<arch>/DringgPhoneDev/` + zip | exe **compiled, not executed**; layout needs the DLL (input) |
 | `make package-linux` | `scripts/package-linux.sh [amd64\|arm64 ...]` | executable in `dist/.stage`, then `dist/linux-<arch>/dringgphone-dev-<v>-linux-<arch>/` + tar.gz | executable **compiled, not executed**; layout needs the `.so` (input) |
 | `make package-check` | `scripts/package-check.sh` | nothing (read-only static verification) | macOS bundle verified; Windows/Linux executables inspected statically |
@@ -74,12 +74,40 @@ only from the DLL's own folder and System32, never the current directory or `PAT
 therefore sit beside `dringg.dll`, including the Visual C++ runtime (`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`,
 and any other `*140*.dll` that `dumpbin /dependents` lists). (Windows loader: compiled for amd64/arm64 and vetted only.)
 
-## macOS (arm64 executed here; x86_64 not attempted)
+## Signed macOS field packages (2026-11-27)
+
+Current packages, both macOS 14+ and `org.dringg.phone.mygo.dev`:
+
+| Architecture | ZIP | Bytes | SHA256 |
+| --- | --- | ---: | --- |
+| Intel x86_64 | [Notarized Intel ZIP](../../../build/desktop-mygo/dist/direct-recovery-window-intel-developerid-20261126T2322Z/dringgphone-mygo-dev-0.1.0-direct-recovery-window-20261126T2322Z-macos-intel-notarized.zip) | 13,942,112 | `729d06b56fe32b16fcb192b58d4a9753de66c36c79ff13791691bcfd4e6aa169` |
+| Apple Silicon arm64 | [Notarized ARM64 ZIP](../../../build/desktop-mygo/dist/direct-recovery-window-arm64-developerid-20261126T2322Z/dringgphone-mygo-dev-0.1.0-direct-recovery-window-20261126T2322Z-macos-arm64-notarized.zip) | 13,221,155 | `0d7a2c39ccab4c9ff1ac66d0e0656dcdca3b2d43b3379a331b02497a777748f0` |
+
+Both retain the same direct-recovery/startup/reopen/incoming fixes and normal system TLS. Developer ID signatures
+(team `5547MCNU8G`), hardened runtime, secure timestamps, main-app audio-input entitlement only, accepted notarization
+and stapled tickets are verified. The extracted ZIP trees preserve bytes/modes and pass strict codesign, stapler
+validation and Gatekeeper assessment on the build Mac. [Intel receipt](../../../build/desktop-mygo/dist/direct-recovery-window-intel-developerid-20261126T2322Z/BUILD-REPORT.json),
+[ARM64 receipt](../../../build/desktop-mygo/dist/direct-recovery-window-arm64-developerid-20261126T2322Z/BUILD-REPORT.json).
+Seven headless tests using the exact signed Intel core passed under Rosetta on Apple Silicon, without skips.
+ARM64 reuses prior lifecycle evidence with unchanged Mach-O sections/payload after signing; those tests were not rerun.
+Physical Intel, app GUI, TCC/microphone, hardware audio and actual provider recovery remain unverified.
+
+The standing user instruction requires Apple artifacts delivered for requested builds to use the configured
+Developer ID identity and accepted notarization/stapling. The raw scripts described below retain ad hoc defaults
+for local packaging/smoke work; signed delivery is an explicit post-packaging step, never an automatic identity pick.
+This instruction does not authorize publication or deployment. Earlier ad hoc artifacts/receipts are preserved.
+`package-check.sh` intentionally validates the raw ad hoc output; the final Developer ID copies use the separate
+strict signature, entitlement, notarization, stapler and Gatekeeper checks recorded in their build receipts.
+
+## macOS (ARM64 and Intel built; app GUI unexecuted)
 
 Input: `build/desktop-mygo/core-macos-aarch64/libdringg.dylib` (or `DRINGG_CORE_LIB`), built by `make core`
 (`scripts/build-core.sh`, which needs the pinned PJSIP/OpenSSL/Opus install under `third_party/install/macos-arm64`). `amd64`
-expects `build/desktop-mygo/core-macos-x86_64/libdringg.dylib` (or `DRINGG_CORE_LIB_AMD64`); `build-core.sh` only wires arm64, so
-that path stops with "core library missing" (status 3). The script validates the library before using it: Mach-O `MH_DYLIB`,
+expects `build/desktop-mygo/core-macos-x86_64/libdringg.dylib` (or `DRINGG_CORE_LIB_AMD64`). `build-core.sh` still wires only arm64.
+The current Intel core was separately built with explicit x86_64/macOS 14 CMake settings and pinned PJSIP/OpenSSL/Opus;
+see its [core receipt](../../../build/desktop-mygo/core-macos-x86_64-direct-recovery-20261126T2322Z/BUILD-RECEIPT.json).
+Use the dated Intel input explicitly; an absent default/override still reports "core library missing" (status 3).
+The script validates the library before using it: Mach-O `MH_DYLIB`,
 the architecture, and that it exports every `dg_*` function `internal/dgcore` binds (the list is read from the registration
 table in `lib.go`, 38 today, `dg_abi_version` included).
 
@@ -88,10 +116,15 @@ cd apps/desktop-mygo
 make core              # only when libdringg.dylib is missing
 make package-macos     # arm64
 make package-check     # static verification, exit 0 expected
+
+# Intel raw ad hoc package into a separate scratch folder; delivery also needs signing/notarization above.
+DRINGG_DIST_SUBDIR=verify-intel \
+DRINGG_CORE_LIB_AMD64="$PWD/../../build/desktop-mygo/core-macos-x86_64-direct-recovery-20261126T2322Z/libdringg.dylib" \
+make package-macos ARCH=amd64
 ```
 
-`package-macos.sh`: `mygo build -platform darwin/arm64 -sign - -skip-dmg -skip-notarize` (cgo off, ad hoc) into `dist/.stage`;
-copies the bundle to `dist/macos-arm64/Dringg Phone Dev.app`; copies the core into `Contents/Frameworks` with install name
+`package-macos.sh`: `mygo build -platform darwin/<arch> -sign - -skip-dmg -skip-notarize` (cgo off, ad hoc) into `dist/.stage`;
+copies the bundle to `dist/macos-<arch>/Dringg Phone Dev.app`; copies the core into `Contents/Frameworks` with install name
 `@rpath/libdringg.dylib`, deletes absolute rpaths, adds `@loader_path`, and would copy and rewrite any non-system dependency (the
 current core has none: PJSIP, OpenSSL and Opus are linked statically); signs the library then the bundle ad hoc
 (`codesign --sign - --force`, no hardened runtime, **no entitlements**: a non-sandboxed, non-hardened app needs none to ask for the
@@ -261,12 +294,14 @@ Every place that carries the development name or id and must change for a releas
 
 ## Unverified
 
-* The macOS bundle was built and statically checked but **never launched** by this lot: the microphone prompt, the menu-bar and Dock
-  names, Gatekeeper behaviour, that `dlopen` finds `Contents/Frameworks/libdringg.dylib` in the packaged layout, the data/keychain
-  folders are unconfirmed until observed.
+* The macOS app GUI was **never launched** by this lot: microphone/TCC behavior, menu-bar/Dock names, ordinary application
+  library lookup and data/keychain paths remain unobserved. Gatekeeper assessment/tickets passed on the build Mac;
+  opening a quarantined copy on another Mac remains a separate check.
 * `App.Name()` from `CFBundleDisplayName` is read in MyGo's source, not observed; which of `CFBundleName` / `CFBundleDisplayName`
   MyGo's menu bar shows is unconfirmed; the French `InfoPlist.strings` override by system language is unconfirmed.
-* x86_64 macOS: no core library exists for it.
+* x86_64 macOS: core/app were cross-built on Apple Silicon and seven exact signed-core headless tests passed under Rosetta.
+  No physical Intel Mac or hardened GUI/microphone run was executed. ARM64 and Intel notarization/Gatekeeper checks are
+  recorded above; acceptance on the build Mac is separate from opening a quarantined copy on another Mac.
 * Windows (amd64, arm64) and Linux (amd64, arm64): executables cross-compiled and inspected only; no DLL/`.so` exists; the DLL/`.so`
   validators and the Windows `LoadLibraryEx` loader were never run against real files or on Windows; the embedded
   icon/version/manifest were not inspected.

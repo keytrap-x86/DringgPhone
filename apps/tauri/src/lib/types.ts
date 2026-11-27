@@ -24,6 +24,7 @@ export interface Call {
   remote: string;
   account: string;
   state: string;
+  status?: string;
   incoming: boolean;
   active: boolean;
   ended: boolean;
@@ -35,6 +36,16 @@ export interface Call {
   reason: string;
   transfer: string | null;
   focused: boolean;
+  canMute?: boolean;
+  canHold?: boolean;
+  canTransfer?: boolean;
+  canDtmf?: boolean;
+  transferPending?: boolean;
+  consultation?: {
+    callId: number;
+    phase: 'dialing' | 'ready' | 'transferring' | 'failed';
+    destination: string;
+  } | null;
 }
 export interface HistoryEntry {
   displayName?: string;
@@ -102,11 +113,20 @@ export type Action =
   | { type: 'view'; view: string; query: string; active: boolean; accountId: string | null }
   | { type: 'call'; destination: string; accountId: string | null }
   | {
-      type: 'answer' | 'hangup' | 'hold' | 'mute' | 'focus' | 'dismiss_call' | 'dismiss_transfer';
+      type:
+        | 'answer'
+        | 'hangup'
+        | 'hold'
+        | 'mute'
+        | 'focus'
+        | 'dismiss_call'
+        | 'dismiss_transfer'
+        | 'complete_supervised_transfer'
+        | 'cancel_supervised_transfer';
       callId: number;
     }
-  | { type: 'transfer'; callId: number; destination: string }
-  | { type: 'dtmf'; digits: string }
+  | { type: 'transfer' | 'begin_supervised_transfer'; callId: number; destination: string }
+  | { type: 'dtmf'; digits: string; callId?: number }
   | { type: 'save_account'; account: AccountInput }
   | { type: 'delete_account'; id: string }
   | { type: 'enable_account'; id: string; enabled: boolean }
@@ -126,3 +146,29 @@ export type Action =
   | { type: 'delete_contact'; id: string }
   | { type: 'contacts_import'; csv: string }
   | { type: 'quit' };
+
+export interface HostedMaster {
+  installation_id: string;
+  name: string;
+  kind: 'desktop' | 'mobile';
+}
+export interface HostedView {
+  validForMs?: number;
+  selection?: { localAccountId: string; pending: boolean; error: string | null } | null;
+  enrolled: boolean;
+  connected: boolean;
+  installationId: string | null;
+  observation: {
+    revision: number;
+    lease_seconds: number;
+    accounts: { account_id: string; label: string; master: HostedMaster | null }[];
+    devices: {
+      installation_id: string;
+      name: string;
+      kind: 'desktop' | 'mobile';
+      online: boolean;
+    }[];
+  } | null;
+  error: string | null;
+  links: { id: string; client_account_id: string; label: string; mode: 'direct' | 'gateway' }[];
+}

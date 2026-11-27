@@ -350,6 +350,15 @@ impl AccountsPane {
                         .child(state_pill(ElementId::Name(format!("accounts-pill-{i}").into()), &a.pill, cx)),
                 )
                 .child(row_actions);
+            let master = s.realtime.links.iter().find(|l| l.client_account_id == profile.to_string())
+                .and_then(|l| s.realtime.observation.as_ref().and_then(|o| o.accounts.iter().find(|a| a.account_id == l.id)))
+                .and_then(|a| a.master.as_ref());
+            let master_name = if s.realtime.connected {
+                master.map(|m| if Some(&m.installation_id) == s.realtime.installation_id.as_ref() {
+                    tr!(Msg::MasterThisDevice, name = m.name)
+                } else { m.name.clone() }).unwrap_or_else(|| t(Msg::MasterNone))
+            } else { t(Msg::Unknown) };
+            row = row.child(caption(tr!(Msg::MasterDevice, name = master_name), cx));
             if self.confirm_delete == Some(profile) {
                 row = row.child(
                     div()
@@ -384,6 +393,8 @@ impl AccountsPane {
         }
         let add = Button::new("accounts-add").label(t(Msg::AddAccountEllipsis)).primary().on_click(cx.listener(|this, _, window, cx| this.add(window, cx)));
         let mut out = div().flex().flex_col().gap(px(space::S2)).child(col.test_support()).child(probed("accounts-add", add, window, cx));
+        out = out.child(caption(t(Msg::RealtimeAutomatic), cx))
+            .child(caption(t(if s.realtime.connected { Msg::RealtimeConnected } else { Msg::RealtimeDisconnected }), cx));
         if session_only {
             out = out.child(caption(t(Msg::NoDatabaseSessionOnly), cx));
         }

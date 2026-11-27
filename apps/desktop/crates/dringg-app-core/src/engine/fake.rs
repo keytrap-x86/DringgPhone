@@ -47,6 +47,8 @@ impl FakeEngine {
     pub fn new() -> FakeEngine {
         FakeEngine { inner: Mutex::new(Inner { next_account: 1, next_call: 1, ..Inner::default() }) }
     }
+    /// Models the native SIP stack reusing a removed account slot in integration fixtures.
+    pub fn reuse_next_account_id(&self, id: AccountId) { self.g().next_account = id.0; }
     fn g(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -181,6 +183,11 @@ impl EngineClient for FakeEngine {
         self.log(format!("removeAccount:{}", id.0));
         Ok(())
     }
+    fn remove_account_if_idle(&self, id: AccountId) -> EngineResult<()> {
+        self.check("removeAccountIfIdle")?;
+        self.log(format!("removeAccountIfIdle:{}",id.0));
+        Ok(())
+    }
     fn set_registered(&self, id: AccountId, registered: bool) -> EngineResult<()> {
         self.check("setRegistered")?;
         self.log(format!("setRegistered:{}:{registered}", id.0));
@@ -229,6 +236,11 @@ impl EngineClient for FakeEngine {
     fn transfer(&self, call: CallId, destination: &str) -> EngineResult<()> {
         self.check("transfer")?;
         self.log(format!("transfer:{}:{destination}", call.0));
+        Ok(())
+    }
+    fn transfer_attended(&self, call: CallId, consultation: CallId) -> EngineResult<()> {
+        self.check("transferAttended")?;
+        self.log(format!("transferAttended:{}:{}", call.0, consultation.0));
         Ok(())
     }
     fn handle_network_change(&self) -> EngineResult<()> {

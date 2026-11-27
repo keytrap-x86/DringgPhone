@@ -66,6 +66,9 @@ var (
 	windowConstructors = setOf("NewWindow", "NewFlyout")
 	// Packages of MyGo that show or drive a web page.
 	webPlugins = setOf("maps", "updater", "automation")
+	// The local compatibility module can import the native internal seam. Its
+	// access must never become a way around the public web-surface checks.
+	internalSurfaceForbidden = setOf("NewWindow", "NewWebView", "PlaceWebViews", "SurfaceWebView", "Page", "Eval", "Capture", "CapturePage", "LoadURL", "LoadHTML", "LoadFile")
 )
 
 func setOf(names ...string) map[string]bool {

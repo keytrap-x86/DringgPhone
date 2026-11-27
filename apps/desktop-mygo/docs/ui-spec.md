@@ -3,6 +3,8 @@
 Status: design spec, 2026-11-25. No code. Sources: `docs/parity-parts/ui.md` (UI-001..277, shortcuts, strings), `docs/parity.md`, `docs/parity-parts/app-core.md` (presentation rows), `docs/notes/mygo-digest.md` (MyGo v0.10.0 facts), and the sibling product Dringg (read-only: `AGENTS.md` "Design direction", `packages/design`, `apps/desktop-native/internal/{kit,tokens,shell}`).
 Conventions: `Mod` = Cmd on macOS, Ctrl on Windows/Linux. Labels are `EN / FR`; the FR text is the i18n key (Dringg convention) and, where a GPUI message key exists (`ui.md`), the key name is quoted. FR/EN strings here are proposals: the authoritative text stays the core catalogue. "Row" = UI-xxx parity row. Everything marked NEW is not in the GPUI app. `PDN-n` = PRODUCT DECISION NEEDED (collected in section 13).
 
+2026-11-27 foreground follow-up, explicitly requested by the user: an ordinary launch shows the main window; an explicit Dock/Finder reopen shows/restores it even when the process already runs in the tray. Every new ringing call also shows/restores the main window once, including when closed, hidden or minimized. Existing incoming controls remain visible above the current destination, preserving editor drafts. This supersedes the earlier PDN-4 recommendation to flash hidden windows only. Headless tests establish the controller contract; actual native foreground behavior remains unverified.
+
 ---
 
 ## 1. Principles and what deliberately changes
@@ -45,7 +47,7 @@ Platform window chrome: window background `light-dark(surface)`; `HideWindowButt
 | `Mod+Q`, macOS Quit, tray Quit | Quit | Quit | Confirm dialog "End {n} call(s) and quit?" (PDN-1; recommended: all paths confirm; GPUI asked only on tray Quit, UI-025/026) |
 | OS logout / shutdown | Quit without asking (cannot ask) | same | calls ended by engine shutdown (UI-024) |
 | Tray left click / Show | Show main window; with live calls, show it on Calls (UI-045) | n/a | n/a |
-| macOS Dock click (`OnActivate`) | Show main window | same | n/a |
+| macOS Dock/Finder reopen (`OnActivate`) | Restore and show main window, creating it if closed; passes the saved-appearance gate | same | n/a |
 | Second launch or `sip:`/`sips:`/`tel:` link | Forward to running instance, show window, prefill dial field, never dial (UI-012, UI-013, UI-271) | same | same |
 | `--start-in-tray` | Window created hidden; if there is no tray the window opens (UI-004, UI-034) | opens | n/a |
 
@@ -57,7 +59,11 @@ Icon states (`Tray.SetIcon`, `SetToolTip`, monochrome template on macOS): idle/r
 
 ### 2.4 Foreground and attention
 
-`window.Focus()` + `Show()` to bring forward; `FlashFrame(true)` (taskbar flash / Dock bounce, verify macOS) while ringing; released on answer/decline/end (UI-061, UI-270). No window is raised by title lookup (UI-277 replaced by MyGo window handles).
+Explicit main-window requests call `Restore()` when minimized, then `Show()` (which focuses in MyGo); the first newly-created window is explicitly shown after handlers are installed. Saved appearance or its bounded fallback gates startup and early incoming/reopen requests. `OnActivate` handles explicit OS reopen; `OnDidBecomeActive` only refreshes notification authorization and never opens a window by itself. `--start-in-tray` still leaves the window closed until a user reopen or incoming call.
+
+Each new ringing ID requests main-window presentation once. The ID is remembered before focus callbacks can reenter; registration/presence redraws and later blur do not steal focus again. A delayed request rechecks current ringing and shutdown before opening. The inactive popup remains a fallback while the main lacks focus. The platform attention helper retains its state-dependent flash/topmost policy and releases it when ringing ends (UI-061, UI-270); the application presenter now handles hidden/minimized/absent main windows independently. No window is raised by title lookup (UI-277 replaced by MyGo window handles).
+
+Executed headless regressions: root `TestExplicitDockReopenUsesTheAppearanceGateAndHonorsShutdown`, `TestIncomingPresentationWaitsForAppearanceAndRechecksObsoleteRequests`; app `TestMainWindowExplicitlyShowsFirstWindowAndRestoresExisting`, `TestIncomingPresentationShowsMainOncePerNewRingingCall`, `TestIncomingPresentationIsReentrantAndOnlyNewRingingIDsRaise`, `TestDeferredIncomingPresentationChecksCurrentCallAndShutdown`. OS activation restrictions, actual Dock/Finder behavior and physical incoming calls remain owner-run checks.
 
 ---
 
@@ -527,8 +533,8 @@ Band area rule: at most one band is visible, by priority engine failure > regist
 | Situation | Behaviour |
 |---|---|
 | Call arrives, main window visible and focused | Incoming card appears at the top of the content in every destination (slide 240 ms, instant under reduced motion); alert announced; ringtone starts; `Calls` nav badge pulses; focus goes to the card container only if no text field has focus; no OS notification (suppressed while focused, UI-054, UI-270) |
-| Visible but not focused (other app in front) | Main window brought to front and focused (`Show()+Focus()`, parity UI-061); `FlashFrame(true)`; OS notification posted (below); ringtone |
-| Hidden, minimised, in tray | Window is NOT raised (PDN-4); popup window shown inactive (top-right, always on top); `FlashFrame(true)`; OS notification; tray icon ringing; ringtone. Click on popup body or notification restores and focuses the main window on the incoming card |
+| Visible but not focused (other app in front) | Each newly ringing ID brings the main window forward once (`Show()`, which focuses); ordinary redraws never re-raise. Platform attention/notification and ringtone retain their own policies |
+| Hidden, minimised, in tray | Each newly ringing ID restores/shows the main window, recreating it if closed, with the incoming card above the current destination. A request delayed by startup rechecks ringing/quitting. The inactive popup remains while the main lacks focus; tray, notification and ringtone policies remain independent. Later blur or registration updates do not steal focus again |
 | Another call already active | Card is the 80-tall pinned variant above the active call; "Answer" holds the active call (PDN-13: confirm engine behaviour in `app-core` rows, else offer "Answer and hold"/"End and answer" split menu); ringtone plays at the same volume; active call audio is unaffected |
 | Two or more ring | Card shows the first (UI-086); others appear as rows with Answer/Decline; when the first ends the next moves into the card (UI-091) |
 | Call answered/ended elsewhere | Card, popup, notification and flash removed (UI-057); missed call -> notification `missed.<id>`, History badge, missed counter cleared when Calls or History is opened (UI-058, 092) |
@@ -732,7 +738,7 @@ UI-001, 002, 003, 005, 006, 007, 008, 009, 010, 011, 014, 015, 016, 017, 018, 01
 | PDN-1 | `Mod+Q` ends live calls without asking while tray Quit asks (UI-025 vs UI-026); closing the last window without a tray also quits silently (UI-029) | Every user-initiated quit path (Mod+Q, macOS Quit, tray Quit, close-without-tray) asks when a call is live: "End {n} call(s) and quit?" with default focus on Cancel. OS logout cannot ask | Keep parity: Mod+Q immediate, only tray asks |
 | PDN-2 | Selecting Calls or placing a call also opens a dedicated call window in GPUI (UI-073, 236, 272) | No second window: Calls destination + CallBar in the main window; call placement shows the call surface. Pop-out mini window deferred to v1.1 | Optional pop-out in v1; or keep GPUI behaviour behind a setting |
 | PDN-3 | MyGo v0.10.0 notifications cannot carry Answer/Decline buttons | Always-on-top inactive incoming popup window (Answer/Decline), click-only notification, taskbar flash, optional global shortcuts while ringing | Notification + raise window only; or native module/FFI notification with actions (experimental) |
-| PDN-4 | GPUI always raises the call window on incoming (UI-061) | Raise main window only when it is visible; otherwise popup + flash without stealing focus | Always raise (parity), or never raise |
+| PDN-4 | GPUI always raises the call window on incoming (UI-061) | Superseded by explicit user request 2026-11-27: present main once per new ringing ID, including hidden/minimized/closed; recheck delayed work, preserve drafts and avoid repeat-publication focus stealing | Actual OS foreground execution remains unverified; other proposals are unaffected |
 | PDN-5 | Settings as a separate 460x600 window (UI-191) | In-app destination | Separate window (single instance) |
 | PDN-6 | Default window size (core `DEFAULT_WINDOW` unknown; docs say 360x600/min 320x480) | 960x640 first launch, min 320x480, geometry remembered | 360x600 phone-like default |
 | PDN-7 | macOS has no notifications, ringtone, autostart or call-link handler in GPUI (dev only, UI-053, 267) | Enable all four on packaged macOS builds; tray/menu-bar item on all OS | Keep macOS reduced as GPUI |

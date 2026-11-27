@@ -24,6 +24,11 @@ func TestNoTestCreatesARealEngineWithTheSystemTrust(t *testing.T) {
 	}
 	creators := []string{"engine.Create(", "RealEngine", "createWith(", "dgcore.Create(", "engine.RealEngine"}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		// Build caches, test temp folders and snapshots are not module source;
+		// concurrent Go commands may remove their entries while this guard walks.
+		if err == nil && d.IsDir() && path == filepath.Join(root, ".local") {
+			return fs.SkipDir
+		}
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, "_test.go") {
 			return err
 		}

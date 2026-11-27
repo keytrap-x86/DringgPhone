@@ -59,6 +59,7 @@ func (ft *fakeTimers) total(d time.Duration) int {
 }
 
 // The 1 Hz tick: core-driven, only while a displayed call duration runs, one timer at a time, stopped when not needed.
+// UI-038, UI-037: one timer publishes duration ticks and stops after the final duration ends.
 func TestDurationTickRunsOnlyWhileADurationIsDisplayed(t *testing.T) {
 	h := newHarness(t)
 	ft := &fakeTimers{}
@@ -103,6 +104,7 @@ func TestDurationTickRunsOnlyWhileADurationIsDisplayed(t *testing.T) {
 
 // Snapshot is one consistent publication: the State, Meta, Unverified, Tray of ONE revision; a store change, a meta change
 // and the unverified set all show up in the very next Snapshot.
+// UI-037: State, Meta and Unverified are copied as one immutable revision.
 func TestSnapshotIsOnePublicationWithARevision(t *testing.T) {
 	h := newHarness(t)
 	c := h.up()
@@ -134,6 +136,7 @@ func TestSnapshotIsOnePublicationWithARevision(t *testing.T) {
 }
 
 // Supervised.Reconcile submissions coalesce behind a stuck call-lane job.
+// UI-037: a blocked reconciliation coalesces dirty-state work.
 func TestSupervisedReconcileJobsCoalesceBehindAStuckJob(t *testing.T) {
 	h := newHarness(t)
 	c := h.up("--no-os-integration")

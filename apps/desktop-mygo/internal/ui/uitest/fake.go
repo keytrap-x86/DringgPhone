@@ -352,6 +352,10 @@ func (f *Fake) PlaceCall(destination string, account domain.Option[domain.UUID],
 		if f.Busy {
 			err = busyError{intents.Error{PresentableError: domain.NewPresentableError(domain.FailedTitle(f.loc, i18n.ActionPlaceCall), "An account change is in progress. Try again in a moment.")}}
 		} else {
+			if !account.IsSome() {
+				// the core's rule (app.Core.placeCall): no account named = the Dial view's selection when dialable, else the first one
+				account = f.Snapshot().DialEffective
+			}
 			id, err = f.Rig.Store.PlaceCall(destination, account)
 		}
 		f.post(func() { done(id, err) })

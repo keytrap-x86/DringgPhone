@@ -46,6 +46,10 @@ func (d *Dest) paneList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 					p := panes[r.Index]
 					row := ui.Row(r.C.Key(p)).AlignSelf(ui.Stretch).MinHeight(tokens.RowHeight).AlignItems(ui.Center).Gap(tokens.RowGap).
 						Padding(tokens.RowPadY, tokens.RowPadX).Radius(tokens.Radius)
+					if p == present.SettingsPaneAccounts {
+						// This is the specific list row's content: native pointer input bubbles to the list's actionable row.
+						row = kit.Probe(c, "settings-accounts", row)
+					}
 					if r.Hovered && !r.Current {
 						row = row.Background(env.P.Hover.Alpha(tokens.HoverRowAlpha))
 					}

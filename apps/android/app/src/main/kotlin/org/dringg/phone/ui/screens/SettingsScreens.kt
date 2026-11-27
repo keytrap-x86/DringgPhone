@@ -105,6 +105,7 @@ class SettingsActions(
     val setAppearance: (AppearanceMode) -> Unit,
     val openDiagnostics: () -> Unit,
     val openMicrophoneSettings: () -> Unit,
+    val exitApp: () -> Boolean = { false },
 )
 
 @Composable
@@ -124,6 +125,17 @@ fun SettingsScreen(
     }
     val hostedState = hostedGateway?.state?.collectAsStateWithLifecycle()?.value
     var confirmHostedOff by remember { mutableStateOf<Uuid?>(null) }
+    var confirmExit by remember { mutableStateOf(false) }
+    var exitFailed by remember { mutableStateOf(false) }
+    var exiting by remember { mutableStateOf(false) }
+    fun performExit() { exiting = actions.exitApp(); exitFailed = !exiting }
+    if (confirmExit) AlertDialog(
+        onDismissRequest = { confirmExit = false },
+        title = { Text(stringResource(R.string.settings_exit_title)) },
+        text = { Text(stringResource(R.string.settings_exit_calls_warning)) },
+        confirmButton = { TextButton(onClick = { confirmExit = false; performExit() }) { Text(stringResource(R.string.settings_exit_title)) } },
+        dismissButton = { TextButton(onClick = { confirmExit = false }) { Text(stringResource(R.string.action_cancel)) } },
+    )
     confirmHostedOff?.let { id -> HostedOfflineDialog(
         enabled = state.liveCalls.isEmpty() && hostedState?.busy != true,
         onDismiss = { confirmHostedOff = null },
@@ -153,7 +165,10 @@ fun SettingsScreen(
                                 Column(Modifier.weight(1f)) {
                                     Text(s.title, style = MaterialTheme.typography.titleMedium)
                                     if (hostedState != null && s.profile in hostedState.routed) HostedAccountConnectionStatus(s.profile, hostedState, state)
-                                    else StatePill(s.pill, Modifier.padding(top = 4.dp))
+                                    else {
+                                        StatePill(s.pill, Modifier.padding(top = 4.dp))
+                                        if (hostedState != null) HostedMasterStatus(s.profile, hostedState)
+                                    }
                                 }
                             }
                             Switch(
@@ -161,7 +176,7 @@ fun SettingsScreen(
                                 enabled = hostedState == null || s.profile !in hostedState.setupPending &&
                                     (s.profile !in hostedState.routed || !hostedState.busy && state.liveCalls.isEmpty()),
                                 onCheckedChange = { enabled ->
-                                    if (!enabled && hostedState != null && s.profile in hostedState.routed) confirmHostedOff = s.profile
+                                    if (!enabled && hostedState != null && s.profile in hostedState.routed && s.profile !in hostedState.localAvailabilityOnly) confirmHostedOff = s.profile
                                     else actions.setEnabled(s.profile, enabled)
                                 },
                                 modifier = Modifier.testTag("accountAvailability_${s.profile}").semantics { contentDescription = useAccountDescription },
@@ -203,6 +218,13 @@ fun SettingsScreen(
             Text(stringResource(R.string.settings_free_software), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             SettingsActionRow(stringResource(R.string.settings_diagnostics), actions.openDiagnostics, Modifier.testTag("diagnostics"))
         }
+        OutlinedButton(onClick = { if (state.liveCalls.isNotEmpty()) confirmExit = true else performExit() },
+            enabled = !exiting, modifier = Modifier.fillMaxWidth().padding(top = 16.dp).testTag("settingsExitApp")) {
+            Text(stringResource(if (exiting) R.string.settings_exiting else R.string.settings_exit_title))
+        }
+        Text(stringResource(R.string.settings_exit_description), style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 8.dp))
+        if (exitFailed) NoticeRow(stringResource(R.string.settings_exit_failed), isError = true)
         Spacer(Modifier.size(24.dp))
     }
 }

@@ -12,6 +12,7 @@ compose-material3 = "1.4.0"
 # The Material icons library was frozen at 1.7.x upstream; only the small core set is used (the rest are hand-made vectors).
 compose-material-icons = "1.7.8"
 junit4 = "4.13.2"
+json-test = "20240303"
 androidx-test-core = "1.7.0"
 androidx-test-runner = "1.7.0"
 androidx-test-rules = "1.7.0"
@@ -35,6 +36,7 @@ compose-material-icons-core = { module = "androidx.compose.material:material-ico
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4", version.ref = "compose" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest", version.ref = "compose" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
+json-test = { module = "org.json:json", version.ref = "json-test" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidx-test-core" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidx-test-runner" }
 androidx-test-rules = { module = "androidx.test:rules", version.ref = "androidx-test-rules" }

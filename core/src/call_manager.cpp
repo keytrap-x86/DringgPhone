@@ -482,6 +482,20 @@ public:
         return transfers.start(id_, account_id_, own_slot_, uri);
     }
 
+    dg_status do_transfer_attended(CallTransfers& transfers, const SipCall& consultation) {
+        if (ended_ || last_state_ != DG_CALL_ACTIVE || consultation.ended_ || consultation.last_state_ != DG_CALL_ACTIVE) {
+            return fail(DG_ERR_INVALID_STATE, "both transfer calls must be active");
+        }
+        const SipCall* participants[] = {this, &consultation};
+        for (const SipCall* call : participants) {
+            if (call->own_slot_ == PJSUA_INVALID_ID ||
+                pjsua_call_get_user_data(call->own_slot_) != static_cast<const pj::Call*>(call)) {
+                return fail(DG_ERR_INVALID_STATE, "transfer call has no SIP dialog");
+            }
+        }
+        return transfers.start_attended(id_, account_id_, own_slot_, consultation.id_, consultation.own_slot_);
+    }
+
     dg_status do_get_stats(dg_call_stats& out) {
         if (audio_idx_ < 0 || media_state_ == DG_MEDIA_NONE || media_state_ == DG_MEDIA_ERROR || !hasMedia()) {
             return fail(DG_ERR_INVALID_STATE, "call has no media yet");
@@ -947,6 +961,18 @@ dg_status CallManager::transfer(dg_call_id id, const char* destination) {
     return call->do_transfer(transfers_, uri);
 }
 
+dg_status CallManager::transfer_attended(dg_call_id id, dg_call_id consultation_id) {
+    DG_ASSERT_ENGINE_THREAD();
+    if (id == consultation_id) return fail(DG_ERR_INVALID_ARG, "transfer requires two distinct calls");
+    SipCall* call = find(id);
+    SipCall* consultation = find(consultation_id);
+    if (!call || !consultation) return fail(DG_ERR_NOT_FOUND, "unknown transfer call id");
+    if (call->account_id() != consultation->account_id()) {
+        return fail(DG_ERR_INVALID_ARG, "transfer calls must belong to the same account");
+    }
+    return call->do_transfer_attended(transfers_, *consultation);
+}
+
 void CallManager::set_transfer_timing(const CallTransfers::Timing& timing) {
     DG_ASSERT_ENGINE_THREAD();
     transfers_.set_timing(timing);
@@ -1026,6 +1052,14 @@ void CallManager::on_incoming(dg_account_id account, int pjsua_call_id, const st
         log::warn("call " + std::to_string(id) + ": sending 180 Ringing failed: " + message);
         terminate(call, PJSIP_SC_INTERNAL_SERVER_ERROR);
     }
+}
+
+bool CallManager::has_calls(dg_account_id account) const {
+    DG_ASSERT_ENGINE_THREAD();
+    for (const auto& [id, call] : live_) {
+        if (call->account_id() == account) return true;
+    }
+    return false;
 }
 
 void CallManager::on_account_removed(dg_account_id account) noexcept {

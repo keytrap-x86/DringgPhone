@@ -49,6 +49,9 @@ type Config struct {
 	// the goroutine that produced the view, serialised, with no client lock held other than the publication mutex: it
 	// may call View and Select but must not mutate the store (that re-enters publication). It must not block.
 	Publish func(View)
+	// DirectRecovery observes fresh negotiated recovery epochs and native-state
+	// invalidations. It must only enqueue; no blocking work or Store mutations.
+	DirectRecovery func(DirectRecoveryObservation)
 	// QuietAfterStop is an opt-in of this port (default false = the Rust behaviour). In Rust the subscriber can still
 	// receive views after Stop: the worker's own publication is gated by the stop latch (publish_current_at,
 	// lib.rs:794), but native_changed publishes through Client::publish (lib.rs:770-774), which has no gate, so a
@@ -116,12 +119,16 @@ const queueSize = 4
 
 // Client is the realtime presence of this device.
 type Client struct {
-	d       *deps
-	store   Store
-	secrets platform.SecretStore
-	routing Apply
-	publish func(View)
-	quiet   bool
+	d                     *deps
+	store                 Store
+	secrets               platform.SecretStore
+	routing               Apply
+	publish               func(View)
+	directRecovery        func(DirectRecoveryObservation)
+	directEpochs          map[string]uint64 // publication mutex
+	directRouteGeneration atomic.Uint64
+	directRoutingReady    atomic.Uint64
+	quiet                 bool
 
 	// viewMu guards view and viewAt (Rust Mutex<(View, Instant)>).
 	viewMu sync.Mutex
@@ -164,11 +171,12 @@ type withdrawalIdentity struct {
 
 func newClient(d *deps, cfg Config) *Client {
 	c := &Client{
-		d: d, store: cfg.Store, secrets: cfg.Secrets, routing: cfg.Routing, publish: cfg.Publish, quiet: cfg.QuietAfterStop,
+		d: d, store: cfg.Store, secrets: cfg.Secrets, routing: cfg.Routing, publish: cfg.Publish, directRecovery: cfg.DirectRecovery, quiet: cfg.QuietAfterStop,
 		requests: make(chan request, queueSize), done: make(chan struct{}),
 		lastSync: d.clock.Now(),
 	}
 	c.acceptedRevision.Store(^uint64(0))
+	c.directRouteGeneration.Store(1)
 	c.maintenanceActive.Store(true)
 	c.heartbeat.c.accounts = map[domain.UUID]cacheEntry{}
 	c.viewAt = d.clock.Now()
@@ -241,6 +249,8 @@ func (c *Client) nativeChanged(old, now *state.AppState) {
 		return
 	}
 	c.epoch.Add(1)
+	c.directRouteGeneration.Add(1)
+	c.directRoutingReady.Store(0)
 	c.heartbeat.mu.Lock()
 	c.heartbeat.c.invalidateChanged(old, now)
 	c.heartbeat.mu.Unlock()
@@ -383,6 +393,9 @@ func (c *Client) publishUnconditional(v View) {
 	if c.quiet && c.stopping.Load() {
 		return
 	}
+	if c.directRecovery != nil {
+		c.directRecovery(DirectRecoveryObservation{View: v.Clone(), NativeRevision: ^uint64(0)})
+	}
 	c.publish(v.Clone())
 }
 
@@ -410,6 +423,10 @@ func (c *Client) publishCurrentAt(v View, epoch, revision uint64, started time.T
 	v = freshView(v, started, c.d.clock.Now())
 	c.view, c.viewAt = v.Clone(), started
 	c.viewMu.Unlock()
+	c.observeDirectEpochs(v)
+	if c.directRecovery != nil {
+		c.directRecovery(DirectRecoveryObservation{View: v.Clone(), NativeRevision: revision, RoutingReady: c.directRoutingReady.Load() == c.directRouteGeneration.Load()})
+	}
 	c.publish(v.Clone())
 	return true
 }
@@ -639,6 +656,7 @@ func masterID(a Account) domain.Option[string] {
 // sent; observedAt is the time that request starts.
 func (w *worker) pass(hasSelection bool, epoch, nativeRevision uint64, observedAt *time.Time, attempted *bool) (Observation, error) {
 	c := w.c
+	routeGeneration := c.directRouteGeneration.Load()
 	clock := c.d.clock
 	st := c.store.State()
 	if w.session == nil {
@@ -679,6 +697,11 @@ func (w *worker) pass(hasSelection bool, epoch, nativeRevision uint64, observedA
 		plan.Claims = append(plan.Claims, Claim{LocalID: cl.ClientAccountID, Proof: cl.Proof})
 	}
 	pendingRoute := c.routing(plan) != nil
+	if !pendingRoute && c.epoch.Load() == epoch && c.store.State().PresenceRevision == nativeRevision && c.directRouteGeneration.Load() == routeGeneration {
+		c.directRoutingReady.Store(routeGeneration)
+	} else {
+		c.directRoutingReady.Store(0)
+	}
 	if c.stopping.Load() {
 		return Observation{}, Error(MsgStopped)
 	}

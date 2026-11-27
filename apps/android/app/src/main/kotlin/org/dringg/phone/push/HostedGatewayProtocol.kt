@@ -11,12 +11,13 @@ import org.dringg.app.core.domain.Uuid
 enum class HostedGatewayProblem {
     Storage, Network, Unauthorized, Rejected, Conflict, Response, PasswordRequired, UnsupportedSettings,
     NotificationsRequired, PushRegistrationPending, SetupInProgress, DisableBeforeEdit, AccountDisabled, CallInProgress, Busy, Cleanup,
+    DeviceNotReady, GatewayRouteRequired,
 }
 
 class HostedGatewayFailure(val problem: HostedGatewayProblem) : Exception("Hosted calling: ${problem.name}")
 
 /** Transient native credentials. Deliberately not a data class and never included in UI state. */
-class GatewayRoute(val username: String, val domain: String, val password: String, val desiredEnabled: Boolean = true) {
+class GatewayRoute(val username: String, val domain: String, val password: String, val desiredEnabled: Boolean = true, val remoteId: String? = null) {
     override fun toString(): String = "GatewayRoute(<redacted>)"
 }
 
@@ -27,6 +28,7 @@ class HostedGatewaySession(val installationId: String, val tenantId: String, val
 data class HostedRouteMetadata(
     val account: Uuid, val remoteId: String, val revision: Int, val username: String, val domain: String,
     val desiredEnabled: Boolean = true, val pendingAvailability: Boolean = false,
+    val localAvailabilityOnly: Boolean = false,
 )
 
 enum class HostedProviderStatus { Pending, Registered, Failed, Disabled, Unknown }
@@ -36,6 +38,24 @@ data class HostedAccountStatus(
     val remoteId: String, val revision: Int, val desiredEnabled: Boolean,
     val providerStatus: HostedProviderStatus, val observedAt: Long?, val configurationReady: Boolean,
 )
+
+enum class HostedDeviceKind { Desktop, Mobile }
+data class HostedMasterDevice(val installationId: String, val name: String, val kind: HostedDeviceKind)
+data class HostedRealtimeAccount(val accountId: String, val label: String, val master: HostedMasterDevice?,
+    /** Negotiated explicit peer-withdrawal epoch. Absent on older servers. Never inferred from the global revision. */
+    val directRegistrationEpoch: Long? = null)
+data class HostedRealtimeDevice(val installationId: String, val name: String, val kind: HostedDeviceKind, val online: Boolean)
+/** Safe, session-only routing observation. A failed or expired sync must discard this snapshot. */
+data class HostedRealtimeSnapshot(
+    val revision: Long, val leaseSeconds: Int, val accounts: List<HostedRealtimeAccount>, val devices: List<HostedRealtimeDevice>,
+)
+
+/** Sensitive, transient account claim. Never include the proof in UI state or diagnostics. */
+class HostedPresenceClaim(val account: Uuid, val label: String, val proof: String) {
+    override fun toString(): String = "HostedPresenceClaim(<redacted>)"
+}
+
+data class HostedPresenceAccount(val remoteId: String, val account: Uuid, val label: String, val gateway: Boolean)
 
 enum class HostedPhoneConnection { Off, Connected, Connecting, Disconnecting, Failed }
 enum class HostedProviderDisplay { PausePending, Disabled, Registered, Failed, Connecting, Unknown }
@@ -60,7 +80,7 @@ object HostedAccountPresentation {
     }
 }
 
-class HostedCreatedAccount(val remoteId: String, val revision: Int, val route: GatewayRoute) {
+class HostedCreatedAccount(val remoteId: String, val revision: Int, val route: GatewayRoute, val localAvailabilityOnly: Boolean = false) {
     override fun toString(): String = "HostedCreatedAccount(<redacted>)"
 }
 
@@ -162,7 +182,16 @@ object HostedProviderParser {
 }
 
 interface HostedGatewayApi {
-    fun enroll(invite: String): HostedGatewaySession
+    /** Best effort cancellation of a held observation only; never cancels an explicit mutation/renewal. */
+    fun pendingRealtimeWaitCancellation(): (() -> Unit)? = null
+    fun existingAccountRoute(session: HostedGatewaySession, remoteId: String): HostedCreatedAccount =
+        throw HostedGatewayFailure(HostedGatewayProblem.Response)
+    fun setMasterPreference(session: HostedGatewaySession, remoteId: String, receiveHere: Boolean): HostedRealtimeSnapshot =
+        throw HostedGatewayFailure(HostedGatewayProblem.Response)
+    fun realtimeSync(session: HostedGatewaySession, name: String, readyAccounts: Set<String>, afterRevision: Long?, enabledAccounts: Set<String> = readyAccounts, gatewayReadyAccounts: Set<String> = emptySet()): HostedRealtimeSnapshot =
+        throw HostedGatewayFailure(HostedGatewayProblem.Response)
+    fun replacePresenceAccounts(session: HostedGatewaySession, accounts: List<HostedPresenceClaim>): List<HostedPresenceAccount> =
+        throw HostedGatewayFailure(HostedGatewayProblem.Response)
     fun createAccount(session: HostedGatewaySession, id: Uuid, label: String, provider: HostedProviderUpload): HostedCreatedAccount
     fun setAccountEnabled(session: HostedGatewaySession, remoteId: String, enabled: Boolean): HostedAccountStatus
     fun accountStatus(session: HostedGatewaySession, remoteId: String): HostedAccountStatus
@@ -173,6 +202,8 @@ interface HostedGatewayApi {
 }
 
 interface HostedGatewayStorage {
+    /** Remove an obsolete encrypted setup capability; existing sessions and routes stay intact. */
+    fun removeDeprecatedDeviceSetup() {}
     fun session(): HostedGatewaySession?
     fun saveSession(session: HostedGatewaySession)
     fun routes(): Map<Uuid, HostedRouteMetadata>

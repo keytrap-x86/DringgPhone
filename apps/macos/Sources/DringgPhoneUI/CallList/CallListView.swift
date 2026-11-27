@@ -8,6 +8,7 @@ struct CallRowView: View {
     let row: CallRowPresentation
     let accountTitle: String?
     let store: AppStore
+    var contacts: ContactsModel? = nil
     @State private var transferSheet: TransferSheetModel?
 
     var body: some View {
@@ -24,8 +25,10 @@ struct CallRowView: View {
             if let t = row.transfer {
                 TransferStatusLine(transfer: t) { store.dismissTransferFailure(call.id) }
             }
-            HStack(spacing: DGSpace.s2) {
-                Spacer(minLength: 0)
+            if let session = store.supervisedTransfer, session.sourceID == call.id {
+                SupervisedTransferPanel(store: store, session: session)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: DGSpace.s2)], spacing: DGSpace.s2) {
                 ForEach(row.actions, id: \.self) { a in button(a) }
             }
         }
@@ -51,16 +54,18 @@ struct CallRowView: View {
         case .switchTo:
             Button { Task { await store.switchTo(call.id) } } label: { Label(L("Switch to this call"), systemImage: "arrow.left.arrow.right") }
                 .buttonStyle(.dg(row.prominent == .switchTo ? .primary : .secondary))
+                .disabled(store.supervisedTransfer?.sourceID == call.id)
                 .accessibilityLabel(L("Switch to call with \(name)"))
                 .help(L("Moves your speaker and microphone to this call. The call that is on the speaker is put on hold."))
         case .hold:
             Button(L("Hold")) { Task { await store.hold(call.id) } }
-                .buttonStyle(.dg(.secondary)).accessibilityLabel(L("Hold call with \(name)"))
+                .buttonStyle(.dg(.secondary)).disabled(store.supervisedTransfer?.sourceID == call.id)
+                .accessibilityLabel(L("Hold call with \(name)"))
         case .transfer:
             Button(L("Transfer\u{2026}")) {
-                transferSheet = TransferSheetModel(store: store, callID: call.id, remoteName: name)
+                transferSheet = TransferSheetModel(store: store, callID: call.id, remoteName: name, contacts: contacts)
             }
-            .buttonStyle(.dg(.secondary)).disabled(!row.transferEnabled)
+            .buttonStyle(.dg(.secondary)).disabled(!row.transferEnabled || store.supervisedTransfer != nil)
             .accessibilityLabel(L("Transfer call with \(name)"))
             .help(row.transferEnabled ? L("Transfer this call to another number") : L("A transfer of this call is in progress"))
         case .hangUp:
@@ -78,6 +83,7 @@ struct CallRowView: View {
 struct CallsView: View {
     let store: AppStore
     let audio: AudioDeviceModel
+    var contacts: ContactsModel? = nil
 
     var body: some View {
         let s = store.state
@@ -95,6 +101,7 @@ struct CallsView: View {
             ScrollView {
                 VStack(spacing: DGSpace.s2) {
                     if !s.liveCalls.isEmpty { MicrophoneAccessNotice(model: audio) }
+                    if !s.liveCalls.isEmpty { CallAudioControls(audio: audio) }
                     if let notice = AudioNotice.make(s) {
                         // "Connecting audio..." / "Audio could not be started: ..." while a call is live (the call goes on).
                         VStack(alignment: .leading, spacing: 2) {
@@ -111,9 +118,9 @@ struct CallsView: View {
                     ForEach(rows) { row in
                         if let c = s.calls[row.id] {
                             if row.id == expanded {
-                                CallCardView(call: c, accountTitle: store.accountTitle(for: c), store: store)
+                                CallCardView(call: c, accountTitle: store.accountTitle(for: c), store: store, contacts: contacts)
                             } else {
-                                CallRowView(call: c, row: row, accountTitle: store.accountTitle(for: c), store: store)
+                                CallRowView(call: c, row: row, accountTitle: store.accountTitle(for: c), store: store, contacts: contacts)
                             }
                         }
                     }

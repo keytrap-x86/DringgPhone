@@ -8,6 +8,7 @@
 pub mod app;
 pub mod autopilot;
 pub mod calls;
+pub mod call_window;
 pub mod contacts;
 pub mod dial;
 pub mod history;

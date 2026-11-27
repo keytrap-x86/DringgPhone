@@ -308,6 +308,18 @@ class DringgEngineTest {
 
     // ---- saved accounts ---------------------------------------------------------------------------------------
 
+    @Test fun atomicIdleRemovalMapsNativeBusyWithoutFallingBackToDestructiveRemoval() {
+        val bridge = FakeNativeBridge()
+        val engine = engine(bridge)
+        val account = engine.addAccount(AccountConfiguration("alice", "example.test"))
+        bridge.failNext["accountRemoveIfIdle"] = 2 to "Account has a live call"
+        expectStatus(StatusCode.InvalidState) { engine.removeAccountIfIdle(account) }
+        assertFalse(bridge.log.any { it.startsWith("accountRemove:") })
+        engine.removeAccountIfIdle(account)
+        assertTrue(bridge.log.contains("accountRemoveIfIdle:${account.raw}"))
+        engine.close()
+    }
+
     @Test
     fun savedAccountsRoundTripWithoutTruncation() {
         val b = FakeNativeBridge()

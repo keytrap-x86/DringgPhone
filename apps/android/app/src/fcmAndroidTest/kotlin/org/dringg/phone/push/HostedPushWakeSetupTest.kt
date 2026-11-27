@@ -24,7 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Explicit live fixture only. A private host-supplied invite enables this test; ordinary test runs skip it.
+ * Explicit live fixture only. A private host-supplied marker enables this test; ordinary test runs skip it.
  * Success deliberately preserves encrypted enrollment and opt-in so the host can kill the ordinary process,
  * send real FCM from the private server, and observe automatic wake without launching an Activity.
  * No provider account, SIP engine, microphone, or incoming call is created during setup.
@@ -38,7 +38,7 @@ class HostedPushWakeSetupTest {
     @Test fun prepareDedicatedInstallationForRealFcmProcessDeathWake() = runBlocking {
         val application = ApplicationProvider.getApplicationContext<DringgApplication>()
         val directory = File(application.noBackupFilesDir, "hosted-push-wake")
-        val input = File(directory, "invite")
+        val input = File(directory, "enabled")
         assumeTrue("Private live hosted-push fixture is absent; no public-service test was requested", input.isFile)
         assertTrue("Live fixture requires the dedicated debug package", application.packageName == "org.dringg.phone.dev")
         assertTrue("Live fixture requires Firebase support", BuildConfig.FCM_ENABLED)
@@ -49,14 +49,8 @@ class HostedPushWakeSetupTest {
 
         val vault = HostedGatewayVault.open(application)
         assertTrue("Live fixture requires a fresh enrollment", vault.session() == null && vault.routes().isEmpty())
-        val invite = try {
-            assertTrue("Private live invitation has an invalid size", input.length() in 47L..96L)
-            input.readText(Charsets.UTF_8).trim().also {
-                assertTrue("Private live invitation has an invalid format", it.matches(Regex("dgi_[A-Za-z0-9_-]{43}")))
-            }
-        } finally {
-            assertTrue("Private invitation must be removed immediately after reading", input.delete())
-        }
+        assertTrue("Explicit live setup marker is invalid", input.length() == 1L && input.readText() == "1")
+        assertTrue("Live setup marker must be consumed", input.delete())
 
         val container = application.container
         val controller = HostedGatewaySupport.controllerFor(container)
@@ -69,7 +63,8 @@ class HostedPushWakeSetupTest {
             try {
                 withTimeout(60_000) {
                     while (!controller.state.value.loaded) delay(50)
-                    controller.enroll(invite).join()
+                    controller.connectRealtime().join()
+                    controller.startPush().join()
                     vault.session()?.let { writeResult(directory, it.installationId, ready = false) }
                     while (!controller.state.value.pushRegistered) {
                         assertTrue("Live hosted enrollment failed", controller.state.value.problem == null)

@@ -17,7 +17,7 @@ func dirEntries(t *testing.T, dir string) int {
 	return len(must(os.ReadDir(dir)))
 }
 
-// Rust: platform/contacts_file.rs::create_edit_delete_survive_restart_with_stable_identity
+// UI-190. Rust: platform/contacts_file.rs::create_edit_delete_survive_restart_with_stable_identity
 func TestCreateEditDeleteSurviveRestartWithStableIdentity(t *testing.T) {
 	dir := t.TempDir()
 	repo := NewFileContactsRepository(filepath.Join(dir, FileName))
@@ -25,6 +25,11 @@ func TestCreateEditDeleteSurviveRestartWithStableIdentity(t *testing.T) {
 	model := NewContactsModel(repo, ids)
 	ok(t, model.Load())
 	contact := must(model.Create(fileDraft("Alice")))
+	created := NewContactsModel(repo, ids)
+	ok(t, created.Load())
+	if got := created.Contacts(); len(got) != 1 || got[0].ID != contact.ID || got[0].Name != "Alice" {
+		t.Fatalf("create did not survive restart: %+v", got)
+	}
 	must(model.Update(contact.ID, fileDraft("Alice Martin")))
 	reopened := NewContactsModel(repo, ids)
 	ok(t, reopened.Load())
@@ -38,12 +43,17 @@ func TestCreateEditDeleteSurviveRestartWithStableIdentity(t *testing.T) {
 	if len(must(repo.Load())) != 0 {
 		t.Error("book should be empty")
 	}
+	deleted := NewContactsModel(repo, ids)
+	ok(t, deleted.Load())
+	if len(deleted.Contacts()) != 0 {
+		t.Fatal("delete did not survive restart")
+	}
 	if n := dirEntries(t, dir); n != 1 {
 		t.Errorf("%d entries, want 1", n)
 	}
 }
 
-// Rust: platform/contacts_file.rs::corrupt_data_is_not_silently_overwritten
+// UI-189. Rust: platform/contacts_file.rs::corrupt_data_is_not_silently_overwritten
 func TestCorruptDataIsNotSilentlyOverwritten(t *testing.T) {
 	path := filepath.Join(t.TempDir(), FileName)
 	ok(t, os.WriteFile(path, []byte("corrupted address book"), 0o600))
@@ -100,7 +110,7 @@ func TestExportCannotReplaceEvenAMissingOrCorruptPrivateBook(t *testing.T) {
 	}
 }
 
-// Rust: platform/contacts_file.rs::bounded_reads_and_failed_replace_do_not_leave_temporary_files
+// UI-189. Rust: platform/contacts_file.rs::bounded_reads_and_failed_replace_do_not_leave_temporary_files
 func TestBoundedReadsAndFailedReplaceDoNotLeaveTemporaryFiles(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "large.csv")
@@ -118,7 +128,7 @@ func TestBoundedReadsAndFailedReplaceDoNotLeaveTemporaryFiles(t *testing.T) {
 	}
 }
 
-// Rust: platform/contacts_file.rs::missing_data_directory_reports_failure
+// UI-189. Rust: platform/contacts_file.rs::missing_data_directory_reports_failure
 func TestMissingDataDirectoryReportsFailure(t *testing.T) {
 	repo := NewUnavailableFileContactsRepository()
 	if _, err := repo.Load(); err == nil {

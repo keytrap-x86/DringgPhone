@@ -201,6 +201,7 @@ func (d *Dest) formActions(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 				label = loc.T(i18n.Saving)
 			}
 			save := kit.Button(c, kit.ButtonProps{Key: "save", Label: label, Icon: kit.IconCheck, Busy: fm.saving, Disabled: fm.saving || !cur.CanSave() || fm.retype})
+			save = kit.Probe(c, "form-save", save)
 			if fm.focus == "save" {
 				save.Focus()
 				fm.focus = ""
@@ -251,6 +252,14 @@ func (d *Dest) field(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *accou
 		kit.Text(c, text, tokens.FieldLabel)
 		in := kit.Input(c, kit.InputProps{Key: "in", Value: value, Placeholder: placeholder, AccessLabel: access, Invalid: bad, Disabled: fm.saving,
 			Password: p.password, NoSuggestions: true, AutoFocus: p.focus, MaxLength: p.max})
+		switch id {
+		case "user":
+			in = kit.Probe(c, "field-username", in)
+		case "host":
+			in = kit.Probe(c, "field-domain", in)
+		case "password":
+			in = kit.Probe(c, "field-password", in)
+		}
 		if fm.focus == id {
 			in.Focus()
 			fm.focus = ""
@@ -335,6 +344,9 @@ func (d *Dest) formSRTP(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *ac
 	opts := make([]kit.SegmentedOption, len(all))
 	for i, s := range all {
 		opts[i] = kit.SegmentedOption{Label: s.Label(loc), Disabled: fm.saving}
+		if s == domain.StoredSrtpMandatory {
+			opts[i].Probe = "srtp-mandatory"
+		}
 	}
 	problem, bad := fm.shown(cur, loc, present.FieldSrtp)
 	ui.Column(c.Key("srtp")).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
@@ -346,7 +358,7 @@ func (d *Dest) formSRTP(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *ac
 		}
 		if cur.SRTPNeedsInsecureOptIn() {
 			allow := fm.base.AllowInsecureSRTP
-			if kit.Checkbox(c, kit.CheckboxProps{Key: "optin", Checked: &allow, Label: loc.T(i18n.AllowInsecureSrtp), Disabled: fm.saving, Invalid: bad}).Changed() {
+			if kit.Probe(c, "srtp-optin", kit.Checkbox(c, kit.CheckboxProps{Key: "optin", Checked: &allow, Label: loc.T(i18n.AllowInsecureSrtp), Disabled: fm.saving, Invalid: bad})).Changed() {
 				fm.base.AllowInsecureSRTP = allow
 				fm.touched[present.FieldSrtp] = true
 				fm.err = domain.None[domain.PresentableError]()

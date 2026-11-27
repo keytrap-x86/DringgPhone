@@ -220,6 +220,39 @@ bool is_sipfrag_content_type(std::string_view type, std::string_view subtype) {
     return iequals(type, "message") && iequals(subtype, "sipfrag");
 }
 
+std::optional<std::string> attended_transfer_uri(std::string_view target_uri, std::string_view call_id,
+                                               std::string_view remote_tag, std::string_view local_tag) {
+    if (target_uri.empty() || target_uri.size() > PJSIP_MAX_URL_SIZE || call_id.empty() ||
+        remote_tag.empty() || local_tag.empty() || call_id.size() > 1024 || remote_tag.size() > 256 || local_tag.size() > 256) {
+        return std::nullopt;
+    }
+    if (!target_uri.starts_with("sip:") && !target_uri.starts_with("sips:")) return std::nullopt;
+    for (unsigned char c : target_uri) {
+        if (is_ctl(c) || c == ' ' || c == '<' || c == '>' || c == '"' || c == '?') return std::nullopt;
+    }
+    for (const auto field : {call_id, remote_tag, local_tag}) {
+        for (unsigned char c : field) {
+            if (is_ctl(c) || c == ' ' || c == ';' || c == '=') return std::nullopt;
+        }
+    }
+    std::string replaces = std::string(call_id) + ";to-tag=" + std::string(remote_tag) + ";from-tag=" + std::string(local_tag);
+    std::string result = std::string(target_uri) + "?Require=replaces&Replaces=";
+    constexpr char hex[] = "0123456789ABCDEF";
+    for (unsigned char c : replaces) {
+        if (is_ctl(c)) return std::nullopt;
+        const bool unreserved = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                                (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~';
+        if (unreserved) result += static_cast<char>(c);
+        else {
+            result += '%';
+            result += hex[c >> 4];
+            result += hex[c & 15];
+        }
+    }
+    if (result.size() >= PJSIP_MAX_URL_SIZE * 2) return std::nullopt;
+    return result;
+}
+
 // ---- CallTransfers ----------------------------------------------------------------
 
 CallTransfers::CallTransfers(Engine& engine) : engine_(engine) {
@@ -370,8 +403,8 @@ dg_status CallTransfers::start(dg_call_id call, dg_account_id account, int slot,
     r.dlg_local_tag = std::string(view(dlg->local.info->tag));
     r.dlg_remote_tag = std::string(view(dlg->remote.info->tag));
 
-    // Angle brackets: URI parameters stay URI parameters (not Refer-To header
-    // parameters). The URI holds no '<', '>', '"', '?' or whitespace (validated).
+    // Angle brackets keep URI parameters inside the URI. Only the attended
+    // builder may add URI headers, with dialog identifiers percent-escaped.
     std::string refer_to = "<" + target_uri + ">";
     const pj_str_t dest = {refer_to.data(), static_cast<pj_ssize_t>(refer_to.size())};
     pjsip_tx_data* tdata = nullptr;
@@ -405,6 +438,35 @@ dg_status CallTransfers::start(dg_call_id call, dg_account_id account, int slot,
     for (Event& ev : std::exchange(rec.pending, {})) engine_.post_event(std::move(ev));
     log::info("call " + std::to_string(call) + ": transfer requested (REFER sent)");
     return DG_OK;
+}
+
+dg_status CallTransfers::start_attended(dg_call_id call, dg_account_id account, int slot, dg_call_id consultation,
+                                       int consultation_slot) {
+    DG_ASSERT_ENGINE_THREAD();
+    if (slot == consultation_slot || consultation_slot < 0 ||
+        static_cast<unsigned>(consultation_slot) >= pjsua_call_get_max_count()) {
+        return fail(DG_ERR_INVALID_STATE, "consultation has no SIP dialog");
+    }
+    if (const auto it = records_.find(consultation); it != records_.end() &&
+        (!is_final(it->second.state) || it->second.state == DG_TRANSFER_SUCCEEDED)) {
+        return fail(DG_ERR_INVALID_STATE, "consultation is already being transferred");
+    }
+    pjsip_inv_session* inv = pjsua_get_var()->calls[consultation_slot].inv;
+    if (!inv || !inv->dlg || inv->state != PJSIP_INV_STATE_CONFIRMED) {
+        return fail(DG_ERR_INVALID_STATE, "consultation dialog is not confirmed");
+    }
+    pjsip_dialog* dlg = inv->dlg;
+    pjsip_dlg_inc_lock(dlg);
+    char target[PJSIP_MAX_URL_SIZE];
+    auto* uri = static_cast<pjsip_uri*>(pjsip_uri_get_uri(dlg->remote.info->uri));
+    const int size = pjsip_uri_print(PJSIP_URI_IN_REQ_URI, uri, target, sizeof(target));
+    const auto destination = size > 0
+        ? attended_transfer_uri(std::string_view(target, static_cast<std::size_t>(size)), view(dlg->call_id->id),
+                                view(dlg->remote.info->tag), view(dlg->local.info->tag))
+        : std::nullopt;
+    pjsip_dlg_dec_lock(dlg);
+    if (!destination) return fail(DG_ERR_INVALID_STATE, "consultation dialog cannot be used for transfer");
+    return start(call, account, slot, *destination);
 }
 
 void CallTransfers::on_evsub_state(pjsip_evsub* sub, int evsub_state, const std::string& reason) {

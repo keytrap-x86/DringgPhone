@@ -193,6 +193,35 @@ func TestFourCallsAndTheExtremeWidths(t *testing.T) {
 	}
 }
 
+// The scroll viewport of a four-call compact surface ends above its pinned call bar, including when the audio action adds a row.
+func TestFourCallsCompactScreenshot(t *testing.T) {
+	h := New(t, Options{W: 360, H: 700, Lang: "fr"})
+	stateByName("four-calls").Apply(h)
+	kittest.Snapshot(t, h.TT, "four-calls-compact-audio-360x700")
+	v, bar := h.Calls.CompactScrollViewport(), h.Calls.CompactPinnedBarBounds()
+	if v.H == 0 || bar.H == 0 || v.Y+v.H > bar.Y+0.5 {
+		t.Fatalf("scroll viewport %+v and pinned bar %+v overlap", v, bar)
+	}
+	// The clipped part of Carl's row geometrically extends beneath the pinned Mute button. Input must hit Bob's visible Mute.
+	mute, ok := h.TT.AccessByRole(ui.RoleToggleButton, h.Fake.Localizer().T(i18n.Mute))
+	if !ok {
+		t.Fatal("no pinned Mute")
+	}
+	h.TT.ClickAt(mute.Bounds.X+mute.Bounds.W/2, mute.Bounds.Y+mute.Bounds.H/2)
+	h.Step()
+	if got := h.Fake.Asked(); len(got) != 1 || got[0] != "mute 22" {
+		t.Fatalf("the clipped row intercepted the pinned control: %v", got)
+	}
+	h.TT.Scroll(v.X+v.W/2, v.Y+v.H/2, 0, 1000)
+	h.Settle()
+	for _, a := range h.TT.AccessAll() {
+		if a.Role == ui.RoleButton && strings.HasPrefix(a.Name, "Carl Dupont,") && a.Bounds.Y >= v.Y && a.Bounds.Y+a.Bounds.H <= v.Y+v.H+0.5 {
+			return
+		}
+	}
+	t.Fatal("scrolling did not reveal Carl's complete row above the pinned bar")
+}
+
 // The high-contrast palettes: every state renders and is fully named.
 func TestHighContrastSmoke(t *testing.T) {
 	for _, dark := range []bool{false, true} {

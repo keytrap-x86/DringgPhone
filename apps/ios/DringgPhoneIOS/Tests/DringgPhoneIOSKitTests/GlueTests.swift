@@ -76,6 +76,8 @@ final class StoreCallIntentsTests: XCTestCase {
         XCTAssertFalse(resumed, "a new lastError means the engine refused")
         XCTAssertNotNil(store.lastError)
         engine.failing = []
+        let resumedSuccessfully = await intents.setHeld(id, false)
+        XCTAssertTrue(resumedSuccessfully)
         let muted = await intents.setMuted(id, true)
         XCTAssertTrue(muted)
         let again = await intents.setMuted(id, true)

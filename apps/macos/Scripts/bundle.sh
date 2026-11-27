@@ -3,6 +3,9 @@
 # Usage: apps/macos/Scripts/bundle.sh [output-dir]
 #   output-dir   default: <repo>/build/macos-app   (env DRINGG_BUNDLE_OUT is the same thing)
 #   DRINGG_BUNDLE_CONFIG  SwiftPM configuration, default release (debug is for checking the bundle when the optimiser is the problem)
+#   DRINGG_MACOS_ARCHS    architectures of the executable, default "arm64 x86_64" (universal: Apple silicon and Intel
+#                         Macs). Each is built separately and merged with lipo; the core xcframework's macOS library
+#                         must contain every one (scripts/build-core-apple.sh builds both by default).
 #   DRINGG_BUNDLE_ID   bundle identifier, default org.dringg.phone. The app derives its Application Support folder,
 #                      Keychain service, log subsystem and preference keys from it, so a development copy such as
 #                      DRINGG_BUNDLE_ID=org.dringg.phone.dev with output build/macos-app-dev cannot touch the
@@ -28,22 +31,67 @@ APP="$OUT/DringgPhone.app"
 VERSION="${DRINGG_APP_VERSION:-0.1.0}"
 MIN_OS="14.0"   # keep in sync with platforms in Package.swift
 
-if [ ! -d "$ROOT/build/apple/DringgCore.xcframework" ]; then
+XCF="$ROOT/build/apple/DringgCore.xcframework"
+if [ ! -d "$XCF" ]; then
   echo "DringgCore.xcframework missing: run scripts/build-core-apple.sh first" >&2
+  exit 1
+fi
+ARCHS="${DRINGG_MACOS_ARCHS:-arm64 x86_64}"
+CORE_LIB="$(ls "$XCF"/macos-*/libDringgCore.a 2>/dev/null | head -1)"
+[ -n "$CORE_LIB" ] || { echo "no macOS library in $XCF: run scripts/build-core-apple.sh" >&2; exit 1; }
+for a in $ARCHS; do
+  case "$a" in arm64|x86_64) ;; *) echo "unsupported architecture in DRINGG_MACOS_ARCHS: $a" >&2; exit 1;; esac
+  lipo "$CORE_LIB" -verify_arch "$a" || {
+    echo "the core's macOS library has no $a slice ($(lipo -archs "$CORE_LIB")): run scripts/build-core-apple.sh, or set DRINGG_MACOS_ARCHS" >&2
+    exit 1
+  }
+done
+
+# Signing identity, resolved before the build so a wrong combination fails at once (the variables are described at
+# the signing step below).
+IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+SIGN_ID="${DRINGG_SIGN_IDENTITY:-}"
+if [ -z "$SIGN_ID" ]; then
+  SIGN_ID="$(printf '%s\n' "$IDENTITIES" | awk '/^ *[0-9]+\)/ && !/"Developer ID / {print $2; exit}')"
+  [ -n "$SIGN_ID" ] || SIGN_ID="-"
+fi
+NOTARY_PROFILE="${DRINGG_NOTARY_PROFILE:-}"
+DEVELOPER_ID=0
+if [ "$SIGN_ID" != "-" ]; then
+  # The identity may be given as a SHA-1 (any case) or as (part of) its name.
+  DEVELOPER_ID="$(printf '%s\n' "$IDENTITIES" | SIGN_ID="$SIGN_ID" awk '
+    BEGIN { want = tolower(ENVIRON["SIGN_ID"]) }
+    /^ *[0-9]+\)/ && index(tolower($0), want) && /"Developer ID Application: / { found = 1 }
+    END { print found + 0 }')"
+fi
+if [ -n "$NOTARY_PROFILE" ] && [ "$DEVELOPER_ID" != 1 ]; then
+  echo "DRINGG_NOTARY_PROFILE needs DRINGG_SIGN_IDENTITY set to a \"Developer ID Application\" identity in the keychain (Apple notarises nothing else)" >&2
   exit 1
 fi
 
 cd "$PKG"
 CONFIG="${DRINGG_BUNDLE_CONFIG:-release}"
-swift build -c "$CONFIG" --product DringgPhone
-BIN="$(swift build -c "$CONFIG" --product DringgPhone --show-bin-path)/DringgPhone"
-[ -x "$BIN" ] || { echo "built executable not found at $BIN" >&2; exit 1; }
-
-BIN_DIR="$(dirname "$BIN")"
+ARCH_BINS=()
+BIN_DIR=""
+# Newer SwiftPM (swift-build) writes every --arch into the same Products/<Config> folder, so each executable is copied
+# aside before the next architecture overwrites it.
+ARCH_TMP="$(mktemp -d)"
+trap 'rm -rf "$ARCH_TMP"' EXIT
+for a in $ARCHS; do
+  swift build -c "$CONFIG" --product DringgPhone --arch "$a"
+  dir="$(swift build -c "$CONFIG" --product DringgPhone --arch "$a" --show-bin-path)"
+  [ -x "$dir/DringgPhone" ] || { echo "built executable not found at $dir/DringgPhone" >&2; exit 1; }
+  lipo "$dir/DringgPhone" -verify_arch "$a" || { echo "$dir/DringgPhone is not a $a executable" >&2; exit 1; }
+  cp "$dir/DringgPhone" "$ARCH_TMP/DringgPhone-$a"
+  ARCH_BINS+=("$ARCH_TMP/DringgPhone-$a")
+  # Resource bundles hold no code, so any architecture's copies serve the universal app.
+  BIN_DIR="$dir"
+done
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/DringgPhone"
+lipo -create "${ARCH_BINS[@]}" -output "$APP/Contents/MacOS/DringgPhone"
+echo "executable: $(lipo -archs "$APP/Contents/MacOS/DringgPhone")" >&2
 cp "$ROOT/assets/icons/app-icon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 # Resource bundles of the SwiftPM targets (DringgPhone_DringgPhoneUI.bundle, DringgAppShared_DringgAppCore.bundle, ...): the
@@ -98,16 +146,46 @@ plutil -lint "$APP/Contents/Info.plist" >/dev/null
 # item stays readable across rebuilds (at most one "Always Allow" for items stored by an older build).
 #   DRINGG_SIGN_IDENTITY=<sha1 or name>  use this identity
 #   DRINGG_SIGN_IDENTITY=-               force ad-hoc
-#   unset                                first valid code-signing identity in the keychain, else ad-hoc
-# Developer ID distribution signing, hardened runtime and notarisation belong to the REL tasks.
-SIGN_ID="${DRINGG_SIGN_IDENTITY:-}"
-if [ -z "$SIGN_ID" ]; then
-  SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk '/^ *1\)/ {print $2; exit}')"
-  [ -n "$SIGN_ID" ] || SIGN_ID="-"
+#   unset                                first valid development identity in the keychain, else ad-hoc.
+#                                        A "Developer ID Application" identity is never picked automatically:
+#                                        distribution signing happens only when it is named here.
+# Distribution (the app opens on other Macs without a Gatekeeper workaround):
+#   DRINGG_SIGN_IDENTITY="Developer ID Application: ..."  signs with the hardened runtime, a secure timestamp and
+#                                        Resources/DringgPhone.entitlements (microphone).
+#   DRINGG_NOTARY_PROFILE=<name>         then uploads the app to Apple's notary service, waits for the verdict and
+#                                        staples the ticket. <name> is a keychain profile created once with
+#                                        `xcrun notarytool store-credentials <name> --apple-id ... --team-id ...`.
+#                                        Requires a Developer ID identity.
+#   DRINGG_HARDENED_RUNTIME=1            hardened runtime + entitlements with any real identity (to try the
+#                                        distribution configuration locally without a Developer ID certificate).
+SIGN_ARGS=(--force --sign "$SIGN_ID" --identifier "$BUNDLE_ID")
+if [ "$DEVELOPER_ID" = 1 ] || { [ "${DRINGG_HARDENED_RUNTIME:-0}" = 1 ] && [ "$SIGN_ID" != "-" ]; }; then
+  SIGN_ARGS+=(--options runtime --entitlements "$PKG/Resources/DringgPhone.entitlements")
+  [ "$DEVELOPER_ID" = 1 ] && SIGN_ARGS+=(--timestamp)
+  echo "signature: hardened runtime, identity $SIGN_ID" >&2
 fi
 if [ "$SIGN_ID" = "-" ]; then
-  echo "note: ad-hoc signature - the Keychain will ask for your login password after every rebuild" >&2
+  echo "note: ad-hoc signature - the Keychain will ask for your login password after every rebuild, and other Macs refuse to open the app" >&2
 fi
-codesign --force --sign "$SIGN_ID" --identifier "$BUNDLE_ID" "$APP"
+codesign "${SIGN_ARGS[@]}" "$APP"
 codesign --verify --strict "$APP"
+
+if [ -n "$NOTARY_PROFILE" ]; then
+  NOTARY_ZIP="$ARCH_TMP/DringgPhone-notarize.zip"
+  ditto -c -k --keepParent "$APP" "$NOTARY_ZIP"
+  echo "notarization: uploading to Apple (keychain profile $NOTARY_PROFILE)" >&2
+  # The verdict is read from the output: an "Invalid" submission must stop here with the way to read Apple's log.
+  NOTARY_LOG="$ARCH_TMP/notarytool.log"
+  xcrun notarytool submit "$NOTARY_ZIP" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1 | tee "$NOTARY_LOG" >&2 || true
+  if ! grep -q 'status: Accepted' "$NOTARY_LOG"; then
+    NOTARY_SUBMISSION="$(awk '$1 == "id:" {print $2; exit}' "$NOTARY_LOG")"
+    echo "notarization was not accepted; details: xcrun notarytool log ${NOTARY_SUBMISSION:-<submission id>} --keychain-profile $NOTARY_PROFILE" >&2
+    exit 1
+  fi
+  xcrun stapler staple "$APP" >&2
+  xcrun stapler validate "$APP" >&2
+  spctl --assess --type execute -vv "$APP" >&2
+elif [ "$DEVELOPER_ID" = 1 ]; then
+  echo "note: signed with Developer ID but not notarized - other Macs still refuse it; set DRINGG_NOTARY_PROFILE" >&2
+fi
 echo "$APP"

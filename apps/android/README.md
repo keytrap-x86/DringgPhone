@@ -5,6 +5,51 @@ target/compile SDK 37. Package `org.dringg.phone`; debug builds `org.dringg.phon
 No DI framework or analytics. Default builds use AndroidX/Kotlin; optional `-Pdringg.fcm=true` builds add Firebase
 Messaging for hosted incoming calls, with collection/auto-init disabled until explicit opt-in.
 
+## Hosted master devices
+
+Saved SIP accounts identify their devices automatically in normal Firebase and no-Firebase builds. A native
+Keystore P256 identity enrolls the installation, and a credential-derived account proof joins only matching SIP
+accounts to the same realtime group. Presence setup preserves the original SIP settings, password and direct route.
+Provider credentials upload only after explicit hosted-calling consent. “Receive calls here” can attach this device’s
+generated route for an already-enabled shared gateway account without uploading or enabling the provider again.
+
+The bounded authenticated realtime connection advertises readiness only when accounts are enabled and natively registered.
+Computers take priority in automatic mode. Each keypad account shows a compact neutral receiving-calls row, an ellipsized destination with its full accessible
+name, a short eligible “Receive here” action and automatic selection in a native overflow menu. The row uses 48 dp
+touch targets and 8 dp top spacing; large text adapts naturally. Unknown observations show only “Reconnecting…”. Manual changes remain pending until a fresh server
+observation confirms the selection; existing calls continue. Existing shared routes reconnect only after atomic native
+idle removal and actual gateway registration. Their On/Off switch controls this device without pausing other devices.
+One-second held polls and conflated native-state signals bound healthy readiness refreshes without overlapping requests.
+The three-second authority deadline starts when each request starts, uses a sleep-aware monotonic clock and caps legacy
+15-second replies. Independent heartbeats continue during slower presence, route or push maintenance; transient failures
+retain authority only until its existing deadline, and known lost connectivity clears it immediately. Native instance
+identities and exact applied gateway routes fence cached proofs, readiness headers and displayed masters after edits. A
+fresh decision for another device suppresses newly arriving provider forks with branch-local 486; existing calls
+continue. Suspended hosted phones use push fallback; no permanent foreground network service is added. The beta
+accepts three saved-account claims per installation and eight members per shared account. Proofs and passwords
+never enter UI state, logs or web storage. Live phone/computer ringing and physical-device background behavior
+remain separate verification work.
+
+## Exit app
+
+Settings → Exit app stops calling until an explicit launcher open. Active calls require confirmation; saved accounts,
+passwords and background-call preferences are preserved. A durable manual-exit gate suppresses FCM, service, incoming
+notification and native startup/network entry points. Only opening the main app from its launcher clears that gate.
+Native shutdown and own-device gateway release/token removal run off the UI thread. An independent three-second
+watchdog terminates this application's process even if cleanup stalls; unreachable gateway cleanup is best effort
+and shared provider accounts stay enabled. Android may start a bare process for system/Firebase callbacks, but those
+callbacks cannot restart calling while the exit gate is set. This is application exit, not Android's privileged
+system Force stop operation.
+
+The staged production release is **0.1.6 (version code 7)** at
+`build/releases/DringgPhone-0.1.6-arm64-v8a-release.apk`. It uses the same production signing certificate as 0.1.1,
+the verified current native SIP core, Firebase, real audio and release shrinking. Release lint and all 185 app JVM tests in both Firebase flavors passed. APK/ELF
+16 KB alignment, package/version and certificate continuity are verified. The final 0.1.6 development-signed `.smoke`
+build passed two native engine cold starts with TLS verification configured, plus Exit/notification-entry-block/launcher-reopen
+checks on the isolated Android 17 arm64 16 KB emulator. Eight device tests cover six compact UI layouts
+(320/360 dp French light/dark, English and 2× text), route metadata and native identity lifecycle. The production package was not installed, and live provider calls, real FCM delivery
+after Exit and multi-device ringing remain separate checks. Sanitized release and smoke evidence is beside the APKs.
+
 ## Launcher icon
 
 The adaptive launcher icon uses the shared white Dringg handset on a blue gradient. Its native vector layers stay
@@ -28,10 +73,15 @@ release packages use the same artwork. The shared vector source is `assets/icons
 - `ui/`: `AppViewModel`, `DringgApp` (scaffold, bottom navigation Keypad/Calls/History/Contacts/Settings, incoming banner, microphone gate), `ContactsController` (contacts state and queued file operations), `theme/` (tokens -> Material 3 colour scheme, typography, shapes; icons), `components/`, `screens/` (Keypad, Calls + transfer sheet, History, Contacts, Settings + account form + Diagnostics).
 - `telecom/CallIntegration.kt`: the SEAM for core-telecom (not implemented; TODO list there).
 - `telecom/BackgroundCalling.kt`, `BackgroundCallingService.kt`: user opt-in, persistent SIP registration service and status/incoming notifications. `IncomingCallNotice.kt` selects and sanitizes the displayed caller; `IncomingCallActionReceiver.kt` queues notification declines.
-- `push/HostedGateway*.kt`: automatic installation enrollment after explicit saved-account consent, provider upload, bounded HTTPS, encrypted gateway credentials, fail-closed native routing and safe UI projection. Optional `src/fcm/.../push` contains Firebase/token handling; `src/noFcm` keeps ordinary builds independent of Firebase.
+- `push/HostedGateway*.kt` and `AccountPresenceProof.kt`: automatic installation enrollment and account-scoped realtime; explicit hosted provider upload; bounded HTTPS, encrypted gateway credentials, fail-closed native routing and safe UI projection. Optional `src/fcm/.../push` contains Firebase/token handling; `src/noFcm` keeps ordinary builds independent of Firebase.
 - `src/debug/.../demo/DemoSupport.kt`: the scripted demo engine; `src/release/...` a stub (release builds contain no demo).
 
 ## Build, test, run (exact commands)
+
+Current phone update: Android 0.1.6/code 7. The production APK is
+`build/releases/DringgPhone-0.1.6-arm64-v8a-release.apk`; its package and signing certificate match earlier
+production releases so it can be installed in place. Historic APKs are preserved. The `.dev`/`.smoke` packages are separate test identities.
+
 From the repository root (pnpm entries in `scripts/run.mjs`; `JAVA_HOME` defaults to Android Studio's JBR when unset; Gradle
 runs `--offline`; extra arguments go to Gradle):
 ```
@@ -71,6 +121,31 @@ Without `-Pdringg.native=true` and without `-Pdringg.demo=true` the app starts a
 library is not part of this build" (truthful; nothing is faked). Demo mode shows a "Demo mode" line on every screen; in
 it, domains containing `timeout` show the "No answer from the server" notice, `reject` a 403, destination `busy` a 486;
 Settings > Diagnostics has "Simulate incoming call".
+
+### Minified startup regression
+
+Use `-Pdringg.localRelease=true` to exercise release shrinking with the local debug key and `.dev` identity.
+This mode does not read `keystore.properties`. Add `-Pdringg.releaseSmoke=true` for the disposable
+`org.dringg.phone.smoke` identity, preserving installed production/debug data:
+
+```sh
+pnpm release:android -Pdringg.localRelease=true -Pdringg.releaseSmoke=true
+"$HOME/Library/Android/sdk/platform-tools/adb" install -r apps/android/app/build/outputs/apk/release/app-release.apk
+python3 scripts/test-android-release-startup.py
+```
+
+The black-box test performs two cold launches, opens Diagnostics through the real UI, and requires engine ready,
+verified TLS and zero saved accounts. It prints only a small result object, never the report. Use `--serial` when
+multiple devices are connected. Do not add real accounts to the disposable smoke app. The test does not erase data,
+request microphone access, place calls or enroll hosted calling. With optional `-Pdringg.fcm=true`, smoke builds reuse
+the development Firebase resources; the smoke identity is not a registered Firebase client, so this is SIP startup
+evidence only. Normal `.dev`/production builds retain their matching Firebase client resources.
+
+The November 17 correction removes synchronized presence-set updates that R8 inlined into the native account
+wrapper with invalid monitor exception handlers. ART rejected the entire wrapper class after the SIP core had
+started, producing the contradictory “engine failed” diagnostics. Concurrent set operations preserve thread safety
+without those monitor handlers. Startup preparation/factory failures now expose bounded stage/class/status/code
+locations in Diagnostics, excluding exception messages, causes and source paths.
 
 ## Contacts (2026-11-16)
 
@@ -185,7 +260,7 @@ The separate Firebase project `dringgphone` has Android clients for production a
 configuration is `app/google-services.json`; FCM builds require it (or `-Pdringg.firebaseConfig=/path/to/config`).
 Use `-Pdringg.fcm=true` to include Messaging 26.0.2. Ordinary builds have no Google runtime dependency.
 
-FCM builds add **Hosted incoming calls** at `https://phone.dringg.com` with TLS SIP gateway `phone.dringg.com:5061`. Choose an existing saved SIP account and confirm its provider-credential upload. The current source then enrolls this installation automatically using its Keystore P256 key; no extra user signup or invitation input is needed. A ready, server-acknowledged FCM token still gates reading/uploading the saved provider password. A bounded in-memory consent request completes after an asynchronous token arrives, rejects account edits and is cancelled on process death. Device identity and generated gateway credentials stay encrypted in no-backup storage.
+FCM builds add **Hosted incoming calls** at `https://phone.dringg.com` with TLS SIP gateway `phone.dringg.com:5061`. Choose an existing saved SIP account and confirm its provider-credential upload. Installation enrollment and matching-account realtime already happen automatically using the Keystore P256 identity and credential-derived proof, while provider upload remains a separate consented action. A ready, server-acknowledged FCM token still gates reading/uploading the saved provider password. A bounded in-memory consent request completes after an asynchronous token arrives, rejects account edits and is cancelled on process death. Device identity and generated gateway credentials stay encrypted in no-backup storage.
 
 Hosted routing and On/Off availability are separate. Off unregisters/persists locally before requesting an upstream pause, keeps its route on network failure and shows pending remote state. Use direct SIP instead preserves the existing On/Off choice. Disconnect hosted calling and go offline turns hosted profiles off before remote revocation; it does not restore online direct registration. The UI separately shows Phone → Dringg and the gateway’s timestamped Provider observation.
 
@@ -198,9 +273,8 @@ Gateway source is in `infrastructure/hosted-push-gateway`. The authorized beta i
 network isolation and real server-to-Firebase-to-cold-Android wake have executed evidence. The bounded endpoint-readiness
 image is deployed and the fixed debug APK is built. Final SIPv8 passed cold-process incoming, caller cancellation,
 notice retraction and bounded lease expiry with one phone leg. External-provider call forwarding, audible ringing,
-media and physical Doze behavior remain open gates. One explicitly approved single-use 24-hour invitation was issued
-for manual emulator enrollment, stored in private files outside the repository. No automatic enrollment or provider
-credential upload was performed by that historical invitation handoff. No distribution-signed APK was published. See
+media and physical Doze behavior remain open gates. Earlier beta records used operator-managed fixture setup;
+current saved-account realtime setup runs automatically. Distribution-signed releases are built locally; no APK was published. See
 [the Android record](../../docs/ANDROID_BACKGROUND_CALLS.md) and the gateway deployment guide.
 
 ## TLS trust (system certificate authorities)
@@ -347,3 +421,26 @@ SHA256 `aa6db40e8dc7b7a19e9a81b14436fbcd25d21fbd64555a722cab01e322ebc313`; backe
 revocation smoke checks passed with exact cleanup. The final APK was installed with `-r` on emulator-5554 with
 unchanged UID and preserved data, then launched. Real-provider hosted routing/media and physical-hardware behavior
 remain unverified; provider credentials still require the user’s explicit account enable/test.
+
+## Direct SIP peer-withdrawal recovery (2026-11-26)
+
+The client negotiates an account-scoped withdrawal epoch, then uses the existing serial engine queue for one guarded
+registration refresh on the remaining enabled direct master. Identity/routing/authority checks and live-call deferral
+preserve account settings and active calls. 447 JVM tests, compilation and lint pass. The schema9 coordination backend
+is deployed in France (2026-11-27), with public HTTPS health passed; real-device/provider recovery remains unverified.
+Its public SIP 5061 reachability check has a separate unresolved limit; ordinary direct recovery uses HTTPS coordination.
+See [ADR 0018](../../docs/architecture/decisions/0018-direct-sip-registration-recovery.md) and [TEST_REPORT.md](../../docs/TEST_REPORT.md).
+The [backend deployment receipt](../../build/releases/direct-recovery-gateway-20261127.json) records successful
+schema9 cutover/HTTPS coordination and the separate unresolved public gateway SIP 5061 check.
+
+The prepared field-test APK is
+`build/field-tests/2026-11-26-direct-recovery/Android/20261126T221809Z/DringgPhone-0.1.6-dev-direct-recovery-universal.apk`
+(SHA256 `ed88836c977e551e936eeabc204ac1e23fb4b98ca1150eb5754012c1c98ad7f5`). It uses the separate
+`org.dringg.phone.dev` identity, version `0.1.6-dev`/code 7 and the existing local development certificate; it requires
+Android 8/API 26+ and contains current-source arm64-v8a and x86_64 native cores. The APK includes native SIP and FCM,
+with demo and null audio disabled. Assembly, lint, signature, native-library alignment and packaged recovery/header
+checks passed. No install, device/emulator launch, live registration/call, FCM delivery or WeAccess recovery was executed
+for this artifact. The existing production APK/signing identity is unchanged. Use an ordinary direct account for the
+test; account-scoped coordination does not require uploading provider credentials for hosted calling. See the
+[field-test guide](../../build/field-tests/2026-11-26-direct-recovery/TEST-MAC-ANDROID.txt) and
+[build receipt](../../build/field-tests/2026-11-26-direct-recovery/Android/20261126T221809Z/BUILD-RECEIPT.json).

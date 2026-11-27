@@ -31,13 +31,15 @@ class MainActivity : ComponentActivity() {
         syncLanguage(this)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (!ManualExit.acceptActivityEntry(this, intent)) { finishAndRemoveTask(); return }
         container.start()
         showRequestedCall(intent)
-        setContent { DringgApp(vm) }
+        setContent { DringgApp(vm, exitApp = { ManualExit.exit(this, container) }) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (!ManualExit.acceptActivityEntry(this, intent)) { finishAndRemoveTask(); return }
         setIntent(intent)
         showRequestedCall(intent)
     }
@@ -48,6 +50,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (ManualExit.blocked(this)) { finishAndRemoveTask(); return }
         BackgroundCalling.resume(this)
         vm.setMicrophoneGranted(
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,

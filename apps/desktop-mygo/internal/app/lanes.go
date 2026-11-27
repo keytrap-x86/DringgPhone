@@ -249,6 +249,13 @@ func (c *Core) chosenProfile(selected domain.Option[domain.UUID]) (domain.UUID, 
 }
 
 func (c *Core) placeCall(e *CallEnv, destination string, account domain.Option[domain.UUID]) (domain.CallID, error) {
+	// No account named (a call from Contacts, or any "call this number" entry outside Dial): the account the Dial view has selected
+	// when it is dialable, else the first dialable one (Rust `DialView::call_destination` -> `store.place_call(destination,
+	// selected_profile)`; Snapshot.DialEffective is the same rule). History's call-back names its own account and never gets here
+	// with None. Resolved before the busy checks, so they look at the account the call will really use.
+	if !account.IsSome() {
+		_, account = c.dialAccounts(c.store.State())
+	}
 	// The chosen account is busy; so is the selected one even while it is not dialable (a save removes it from the engine
 	// before it re-adds it); and with no dialable account at all an account change in flight is the likely reason.
 	if sel, ok := account.Get(); ok && c.acct.busy(sel) {
@@ -264,7 +271,18 @@ func (c *Core) placeCall(e *CallEnv, destination string, account domain.Option[d
 // PlaceCall places a call with the dial rules (store.PlaceCall). The error is shown inline. It is refused with
 // ErrAccountBusy while an account mutation for the chosen account is in flight on the slow lane.
 func (c *Core) PlaceCall(destination string, account domain.Option[domain.UUID], done func(domain.CallID, error)) {
-	RunCall(c, func(e *CallEnv) (domain.CallID, error) { return c.placeCall(e, destination, account) }, done)
+	expected := c.autopilotCallProfile()
+	if expected.IsSome() && account.IsNone() {
+		// Pin the UI's resolved account at submission, before another
+		// registration can change its ordinary fallback while this job waits.
+		_, account = c.dialAccounts(c.store.State())
+	}
+	RunCall(c, func(e *CallEnv) (domain.CallID, error) {
+		if profile, constrained := expected.Get(); constrained {
+			return c.placeAutopilotCall(e, destination, account, profile)
+		}
+		return c.placeCall(e, destination, account)
+	}, done)
 }
 
 // callOp runs a store intent that returns only an error, on the call lane.

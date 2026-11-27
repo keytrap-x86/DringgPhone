@@ -135,6 +135,9 @@ std::optional<SipfragStatus> parse_sipfrag_status(std::string_view body);
 // "message" / "sipfrag", case-insensitive.
 bool is_sipfrag_content_type(std::string_view type, std::string_view subtype);
 
+std::optional<std::string> attended_transfer_uri(std::string_view target_uri, std::string_view call_id,
+                                               std::string_view remote_tag, std::string_view local_tag);
+
 class CallTransfers {
 public:
     using Clock = std::chrono::steady_clock;
@@ -155,6 +158,7 @@ public:
     // transfer of `call` is in progress or succeeded, or the dialog is not
     // confirmed; DG_ERR_SIP if PJSIP refuses (nothing is reported then).
     dg_status start(dg_call_id call, dg_account_id account, int slot, const std::string& target_uri);
+    dg_status start_attended(dg_call_id call, dg_account_id account, int slot, dg_call_id consultation, int consultation_slot);
 
     // `call` is about to report ENDED: a transfer whose REFER was not accepted
     // yet is reported FAILED now (so the event precedes ENDED); an accepted one

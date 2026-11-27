@@ -93,7 +93,7 @@ CORE-092	tested	internal/core/platform	TestRoundTripAndErrorsAreSurfaced	interna
 CORE-093	tested	internal/core/platform	TestSecretStoreErrorTextAndFailureScopes,TestRoundTripAndErrorsAreSurfaced	internal/core/platform/secret_store.go:64	
 CORE-094	tested	internal/core/platform	TestSecretStoreErrorTextAndFailureScopes	internal/core/platform/secret_store.go:119	
 CORE-095	tested	internal/core/platform	TestFakeNotifier	internal/core/platform/notifier.go:18	
-CORE-096	ported	internal/core/platform		internal/core/platform/notifier.go:28	TestFakeNotifier checks authorization statuses but not that incoming notifications carry Answer and Decline actions (asserted in present notifications tests)
+CORE-096	tested	internal/core/platform	TestFakeNotifier,internal/platform/notify:TestIncomingActionsAndPassiveMissedKind,internal/core/present:TestPostsOnIncomingWithActionsCategoryAndDefaultSound,internal/core/present:TestNotificationRemovedWhenCallerCancelsAndMissedPosted	internal/core/platform/notifier.go:28	All authorization states, incoming Answer/Decline action identifiers and call identity, passive missed kind and notification presentation are asserted. Core/model contract only. Actual OS action buttons remain accepted gap PLAT-085.
 CORE-097	tested	internal/core/platform	TestFakeNotifier	internal/core/platform/notifier.go:18	
 CORE-098	tested	internal/core/platform	TestFakeNotifier	internal/core/platform/notifier.go:18	
 CORE-099	tested	internal/core/platform	TestNetworkPathSnapshotDefaults	internal/core/platform/network.go:58	
@@ -471,7 +471,7 @@ CORE-470	tested	internal/core/present	TestChoicesListDefaultFirstAndStrikesMissi
 CORE-471	tested	internal/core/intents	TestFailedSelectionIsNotPersistedAndShowsError,TestParityDAudioModelDefaultsAndErrorSurvivesReload	internal/core/intents/audio_model.go:60	
 CORE-472	tested	internal/core/present	TestAudioDeviceKeyEncoding,TestAudioPreferencePersistenceUsesIdentityDerivedKeys	internal/core/present/audio.go:43	
 CORE-473	tested	internal/core/intents	TestFailedSelectionIsNotPersistedAndShowsError	internal/core/intents/audio_model.go:156	
-CORE-474	ported	internal/core/intents		internal/core/intents/store.go:158	design contract (blocking intents, injected Clock); no behaviour to assert; Go Store.Clock seam
+CORE-474	tested	internal/core/intents	TestIntentsBlockUntilEngineReturnsAndUseInjectedClock	internal/core/intents/store.go:158	Representative intent blocks until injected engine acknowledgement and event state uses injected clock. Rust intents/mod.rs:1-5 and Go intents/mod.go source review confirm executor-agnostic layer. Absence of package-owned goroutines/timers is architectural source review, not an exhaustive dynamic proof of every method.
 CORE-475	tested	internal/core/intents	TestHistoryFirstPageThenPagingOnScroll	internal/core/intents/history_model.go:11	
 CORE-476	tested	internal/core/intents	TestHistoryFirstPageThenPagingOnScroll	internal/core/intents/history_model.go:47	
 CORE-477	tested	internal/core/intents	TestHistoryEmptyAndReloadFollowsRevision	internal/core/intents/history_model.go:70	
@@ -496,7 +496,7 @@ CORE-495	tested	internal/core/intents	TestParityDHistoryRowsMapEveryEntry	intern
 CORE-496	tested	internal/core/intents	TestCallBackDisabledAtTheCallLimitLikeTheDialView	internal/core/intents/history_model.go:195	
 CORE-497	tested	internal/core/intents	TestParityDHistoryErrorsAndCallBackTitles,TestCallBackErrorsAreShownNotThrown	internal/core/intents/history_model.go:202	
 CORE-498	tested	internal/core/intents	TestCallBackAccountResolutionTable,TestCallBackErrorsAreShownNotThrown	internal/core/intents/history_model.go:202	
-CORE-499	ported	internal/core/intents		internal/core/intents/history_model.go:210	unreachable without a dialable profile lacking an engine id; no test
+CORE-499	ported	internal/core/intents	internal/core/state:TestProfilesUpsertRemoveAndDialable	internal/core/intents/history_model.go:210	partial: Defensive EngineID None return matches Rust history_model.rs:163. AppState.DialableProfiles/RegistrationOf exclude every profile without engine ID, so the branch is unreachable with coherent store state. Do not invent malformed internal state to manufacture coverage. Candidate n/a for unreachable defensive branch requires parent classification.
 CORE-500	tested	internal/core/intents	TestCallBackUsesTheEntrysAccountOrTheDefault,TestCallBackErrorsAreShownNotThrown	internal/core/intents/history_model.go:202	
 CORE-501	tested	internal/core/intents	TestCallBackAccountResolutionTable	internal/core/intents/history_model.go:232	
 CORE-502	tested	internal/core/intents	TestCallBackAccountResolutionTable	internal/core/intents/history_model.go:232	
@@ -540,7 +540,7 @@ CORE-539	tested	internal/core/intents	TestDismissEndedCall	internal/core/intents
 CORE-540	tested	internal/core/state	TestFocusedCallPriority	internal/core/state/state.go:390	
 CORE-541	tested	internal/core/intents	TestAuthoritativeMasterSuppressesNewIncomingForksWithoutPreemptingExistingCalls	internal/core/intents/store.go:211	
 CORE-542	tested	internal/core/intents	TestAuthoritativeMasterSuppressesNewIncomingForksWithoutPreemptingExistingCalls	internal/core/intents/store.go:211	
-CORE-543	ported	internal/core/intents		internal/core/intents/store.go:211	partial: suppressed-id removal on Ended not asserted
+CORE-543	tested	internal/core/intents	TestSuppressedCallDropsEveryEventAndEndedReleasesItsID	internal/core/intents/store.go:211	All four event kinds and Ended remain absent from state and event subscribers while suppressed; reusing the same ID after Ended is admitted, proving suppression retirement.
 CORE-544	tested	internal/core/intents	TestParityDAdmissionNotConsultedWithoutMatchingProfile	internal/core/intents/store.go:211	
 CORE-545	tested	internal/core/intents	TestAuthoritativeMasterSuppressesNewIncomingForksWithoutPreemptingExistingCalls	internal/core/intents/store.go:211	
 CORE-546	tested	internal/core/intents	TestSubscribersSeeOrderedChangesAndNotNoOps,TestSubscribersGetCopiesAndPresenceRevisionBump	internal/core/intents/store.go:181	
@@ -552,7 +552,7 @@ CORE-551	tested	internal/core/intents	TestParityDStoreDefaultsAndTLSUnknownReaso
 CORE-552	tested	internal/core/intents	TestSuccessfulRetryAfterCreationFailureRestoresAccountsOnce,TestShutdownStopsEngineOnceAndStartDoesNotRestart,TestTlsStatusComesFromTheEngineAndTheFormFollows	internal/core/intents/store.go:269	
 CORE-553	tested	internal/core/intents	TestSuccessfulRetryAfterCreationFailureRestoresAccountsOnce	internal/core/intents/store.go:269	
 CORE-554	tested	internal/core/intents	TestEngineCreationFailureIsVisibleStateAndIntentsDegrade	internal/core/intents/store.go:295	
-CORE-555	ported	internal/core/intents		internal/core/intents/store.go:301	partial: shutdown from Starting/Failed (no engine call) not asserted
+CORE-555	tested	internal/core/intents	TestShutdownFromStartingOrFailedDoesNotTouchEngine,TestShutdownStopsEngineOnceAndStartDoesNotRestart	internal/core/intents/store.go:301	Starting and Failed shutdown set Stopped without any engine call; Running shuts down exactly once, repeated shutdown/start remain inert.
 CORE-556	tested	internal/core/intents	TestParityDTransferAndNotRunningTexts,TestEngineCreationFailureIsVisibleStateAndIntentsDegrade	internal/core/intents/store.go:325	
 CORE-557	tested	internal/core/domain	TestParityAPresentableErrorHints,TestPresentableErrorMapping	internal/core/domain/error.go:132	
 CORE-558	tested	internal/core/intents	TestEngineErrorsSurfaceAndFlagsStayUnchanged	internal/core/intents/store.go:339	
@@ -608,7 +608,7 @@ CORE-607	tested	internal/core/intents	TestAnsweredCompletionWaitsForOutcomeAndSu
 CORE-608	tested	internal/core/intents	TestParityDSupervisedErrorTexts,TestInvalidDestinationAndDialFailureDoNotStrandOriginalOnHold	internal/core/intents/supervised.go:73	
 CORE-609	tested	internal/core/intents	TestParityDSupervisedErrorTexts	internal/core/intents/supervised.go:73	
 CORE-610	tested	internal/core/intents	TestBeginHoldsUsesSameAccountAndEarlyCancelReturnsOriginal	internal/core/intents/supervised.go:73	
-CORE-611	ported	internal/core/intents		internal/core/intents/supervised.go:100	no test: needs the source call to change between the hold and the dial
+CORE-611	tested	internal/core/intents	TestSupervisedBeginRechecksSourceAfterHold	internal/core/intents/supervised.go:100	Injected hold callback ends, changes account, or dismisses source before second read; exact CallNoLongerActive, no consultation, no dial or hold rollback are asserted.
 CORE-612	tested	internal/core/intents	TestBeginHoldsUsesSameAccountAndEarlyCancelReturnsOriginal	internal/core/intents/supervised.go:73	
 CORE-613	tested	internal/core/intents	TestInvalidDestinationAndDialFailureDoNotStrandOriginalOnHold	internal/core/intents/supervised.go:73	
 CORE-614	tested	internal/core/intents	TestParityDSupervisedErrorTexts,TestAnsweredCompletionWaitsForOutcomeAndSuccessCleansConsultation	internal/core/intents/supervised.go:120	
@@ -628,19 +628,19 @@ CORE-627	tested	internal/core/store	TestUnreadableSecretStoreSurfacesErrorAndReq
 CORE-628	tested	internal/core/store	TestRowsWithoutUuidAreSkippedAndDebugHidesThePassword,TestZeroStorageModeIsSessionOnly	internal/core/store/storage.go:104	
 CORE-629	tested	internal/core/store	TestZeroStorageModeIsSessionOnly	internal/core/store/storage.go:32	
 CORE-630	tested	internal/core/store	TestWithoutDatabaseTheListIsSessionOnly,TestUnreadableDatabaseListIsReportedNotSilent	internal/core/store/storage.go:53	
-CORE-631	gap				proposed-gap: the Go app uses the design-token system of internal/tokens (docs/parity-gaps.md UI-227); the Rust GPUI design module values are not reproduced in internal/core. No test; tokens package is outside this write scope
-CORE-632	gap				proposed-gap: the Go app uses the design-token system of internal/tokens (docs/parity-gaps.md UI-227); the Rust GPUI design module values are not reproduced in internal/core. No test; tokens package is outside this write scope
-CORE-633	gap				proposed-gap: the Go app uses the design-token system of internal/tokens (docs/parity-gaps.md UI-227); the Rust GPUI design module values are not reproduced in internal/core. No test; tokens package is outside this write scope
-CORE-634	gap				proposed-gap: the Go app uses the design-token system of internal/tokens (docs/parity-gaps.md UI-227); the Rust GPUI design module values are not reproduced in internal/core. No test; tokens package is outside this write scope
-CORE-635	gap				proposed-gap: the Go app uses the design-token system of internal/tokens (docs/parity-gaps.md UI-227); the Rust GPUI design module values are not reproduced in internal/core. No test; tokens package is outside this write scope
-CORE-636	gap				proposed-gap: the Go app uses the design-token system of internal/tokens (docs/parity-gaps.md UI-227); the Rust GPUI design module values are not reproduced in internal/core. No test; tokens package is outside this write scope
-CORE-637	gap				proposed-gap: the Go app uses the design-token system of internal/tokens (docs/parity-gaps.md UI-227); the Rust GPUI design module values are not reproduced in internal/core. No test; tokens package is outside this write scope
-CORE-638	gap				proposed-gap: the Go app uses the design-token system of internal/tokens (docs/parity-gaps.md UI-227); the Rust GPUI design module values are not reproduced in internal/core. No test; tokens package is outside this write scope
-CORE-639	ported	internal/core/present		internal/core/present/design.go:37	only the 5 call-state colour tokens are kept (present/design.go); TestStateColourTokens in present checks them but cites no ID and covers state rows only; the other tokens use internal/tokens. proposed-gap for the remaining 15 tokens
-CORE-640	gap				proposed-gap: the Go app uses the design-token system of internal/tokens (docs/parity-gaps.md UI-227); the Rust GPUI design module values are not reproduced in internal/core. No test; tokens package is outside this write scope
-CORE-641	gap				proposed-gap: the Go app uses the design-token system of internal/tokens (docs/parity-gaps.md UI-227); the Rust GPUI design module values are not reproduced in internal/core. No test; tokens package is outside this write scope
-CORE-642	gap				proposed-gap: the Go app uses the design-token system of internal/tokens (docs/parity-gaps.md UI-227); the Rust GPUI design module values are not reproduced in internal/core. No test; tokens package is outside this write scope
-CORE-643	gap				proposed-gap: the Go app uses the design-token system of internal/tokens (docs/parity-gaps.md UI-227); the Rust GPUI design module values are not reproduced in internal/core. No test; tokens package is outside this write scope
+CORE-631	gap				Accepted design-system replacement (A3, parity-gaps.md): internal/tokens replaces the Rust GPUI design-module values. This is an accepted gap, not tested Rust token parity.
+CORE-632	gap				Accepted design-system replacement (A3, parity-gaps.md): internal/tokens replaces the Rust GPUI design-module values. This is an accepted gap, not tested Rust token parity.
+CORE-633	gap				Accepted design-system replacement (A3, parity-gaps.md): internal/tokens replaces the Rust GPUI design-module values. This is an accepted gap, not tested Rust token parity.
+CORE-634	gap				Accepted design-system replacement (A3, parity-gaps.md): internal/tokens replaces the Rust GPUI design-module values. This is an accepted gap, not tested Rust token parity.
+CORE-635	gap				Accepted design-system replacement (A3, parity-gaps.md): internal/tokens replaces the Rust GPUI design-module values. This is an accepted gap, not tested Rust token parity.
+CORE-636	gap				Accepted design-system replacement (A3, parity-gaps.md): internal/tokens replaces the Rust GPUI design-module values. This is an accepted gap, not tested Rust token parity.
+CORE-637	gap				Accepted design-system replacement (A3, parity-gaps.md): internal/tokens replaces the Rust GPUI design-module values. This is an accepted gap, not tested Rust token parity.
+CORE-638	gap				Accepted design-system replacement (A3, parity-gaps.md): internal/tokens replaces the Rust GPUI design-module values. This is an accepted gap, not tested Rust token parity.
+CORE-639	gap	internal/core/present		internal/core/present/design.go:37	Accepted design-system replacement (A3, parity-gaps.md): internal/tokens replaces the Rust GPUI design module; the 5 call-state colours remain in internal/core/present/design.go, the other 15 tokens use the new system. Not a full token-parity test.
+CORE-640	gap				Accepted design-system replacement (A3, parity-gaps.md): internal/tokens replaces the Rust GPUI design-module values. This is an accepted gap, not tested Rust token parity.
+CORE-641	gap				Accepted design-system replacement (A3, parity-gaps.md): internal/tokens replaces the Rust GPUI design-module values. This is an accepted gap, not tested Rust token parity.
+CORE-642	gap				Accepted design-system replacement (A3, parity-gaps.md): internal/tokens replaces the Rust GPUI design-module values. This is an accepted gap, not tested Rust token parity.
+CORE-643	gap				Accepted design-system replacement (A3, parity-gaps.md): internal/tokens replaces the Rust GPUI design-module values. This is an accepted gap, not tested Rust token parity.
 CORE-644	tested	internal/core/i18n	TestParityAPluralMessagesAreTheThreeKnownOnes,TestTablesAreCompleteAndConsistent	internal/core/i18n/table_fr.go:5	
 CORE-645	tested	internal/core/i18n	TestPluralRulesDifferPerLanguage	internal/core/i18n/i18n.go:83	
 CORE-646	tested	internal/core/i18n	TestFrenchTypography	internal/core/i18n/table_fr.go:5	
@@ -657,4 +657,4 @@ CORE-656	tested	internal/core/present	TestParityCCallPresentationPrecedence	inte
 CORE-657	tested	internal/core/present	TestAuthRejectionsAreNotPromisedARetry,TestOfflineTakesPrecedenceAndHealthyHasNoNotice,TestOtherFailuresRetryAutomatically	internal/core/present/registration.go:106	
 CORE-658	tested	internal/core/present	TestIsConnectionLostRequiresTheExactStatusAndText	internal/core/present/registration.go:61	
 CORE-659	tested	internal/core/present	TestParityCTransferDetails	internal/core/present/transfer.go:54	
-CORE-660	ported	internal/core/present		internal/core/present/state_view.go:123	state_view never emits Lock/PhoneDown/PhoneOutgoing/SpeakerOff in Go either (read from state_view.go), but no test asserts it and the history_row/call_list half belongs to another module
+CORE-660	tested	internal/core/present	TestStateViewKeepsContextSpecificIconsOutOfItsTable	internal/core/present/state_view.go:123	Full known/unknown state/media/direction/status/flag product rejects context-specific state-view icons. History and call-list own contexts are asserted; AST scans all production core Go files and finds IconLock only at its enum declaration.

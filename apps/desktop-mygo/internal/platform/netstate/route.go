@@ -143,7 +143,11 @@ func routeFactsFrom(ifs []ifaceInfo, v4, v6 net.IP) []InterfaceFacts {
 // RouteProbe every 5 s. subscribe is the MyGo trigger (MyGoTrigger in production, nil in tests); onError (optional)
 // receives probe errors.
 func SystemSource(subscribe func(nudge func()) (off func()), onError func(error)) *Source {
-	if runtime.GOOS == "linux" {
+	return systemSourceForOS(runtime.GOOS, subscribe, onError)
+}
+
+func systemSourceForOS(goos string, subscribe func(nudge func()) (off func()), onError func(error)) *Source {
+	if goos == "linux" {
 		return NewSource(Options{Probe: LinuxProbe, Interval: 3 * time.Second, Debounce: 500 * time.Millisecond, Subscribe: subscribe, OnError: onError})
 	}
 	return NewSource(Options{ProbeE: RouteProbe, Interval: 5 * time.Second, Debounce: 500 * time.Millisecond, Subscribe: subscribe, OnError: onError})

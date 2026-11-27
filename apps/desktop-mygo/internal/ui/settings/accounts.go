@@ -270,6 +270,7 @@ func (d *Dest) accountsPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 				Body: loc.T(i18n.AddSipAccountHint),
 				Action: func() {
 					add := kit.Button(c, kit.ButtonProps{Key: "add", Label: loc.T(i18n.AddAccountEllipsis), Icon: kit.IconPlus})
+					add = kit.Probe(c, "add-account", add)
 					if focusAdd {
 						add.Focus()
 					}
@@ -278,11 +279,15 @@ func (d *Dest) accountsPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 					}
 				}})
 		}
-		for _, a := range list {
+		for index, a := range list {
 			d.accountCard(c, env, loc, f, a, rf.kind == openedByEdit && rf.profile == a.Profile)
+			if index == 0 {
+				kit.AliasProbe(c, "account-delete-0", "account-delete-"+a.Profile.String())
+			}
 		}
 		if len(list) > 0 {
 			add := kit.Button(c, kit.ButtonProps{Key: "add", Label: loc.T(i18n.AddAccountEllipsis), Icon: kit.IconPlus}).AlignSelf(ui.Start)
+			add = kit.Probe(c, "add-account", add)
 			if focusAdd {
 				add.Focus()
 			}
@@ -431,6 +436,7 @@ func (d *Dest) accountActions(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 		}
 		del := kit.Button(c, kit.ButtonProps{Key: "delete", Label: loc.T(i18n.DeleteEllipsis), AccessLabel: loc.Tr(i18n.DeleteNamed, i18n.A("name", a.Title)),
 			Variant: kit.VariantDestructive, Size: kit.SizeSm, Icon: kit.IconTrash2})
+		del = kit.Probe(c, "account-delete-"+a.Profile.String(), del)
 		if d.acc.hasRefocus && d.acc.refocusDel == a.Profile {
 			d.acc.hasRefocus = false
 			del.Focus()
@@ -474,8 +480,8 @@ func (d *Dest) deleteDialog(c *ui.Context, loc i18n.Localizer, f shell.Frame) {
 			if kit.Button(c, kit.ButtonProps{Key: "delete-cancel", Label: loc.T(i18n.Cancel), Variant: kit.VariantOutline, StrongFocus: true, Disabled: d.acc.delBusy}).AutoFocus().Clicked() {
 				d.acc.delOpen = false
 			}
-			if kit.Button(c, kit.ButtonProps{Key: "delete-confirm", Label: loc.T(i18n.Delete), AccessLabel: loc.Tr(i18n.DeleteNamed, i18n.A("name", name)),
-				Variant: kit.VariantDestructive, Busy: d.acc.delBusy, Disabled: d.acc.delBusy}).Clicked() {
+			if kit.Probe(c, "confirm-delete", kit.Button(c, kit.ButtonProps{Key: "delete-confirm", Label: loc.T(i18n.Delete), AccessLabel: loc.Tr(i18n.DeleteNamed, i18n.A("name", name)),
+				Variant: kit.VariantDestructive, Busy: d.acc.delBusy, Disabled: d.acc.delBusy})).Clicked() {
 				d.confirmDelete(loc)
 			}
 		},

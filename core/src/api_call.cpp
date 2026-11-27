@@ -78,4 +78,10 @@ DG_API dg_status DG_CALL dg_call_transfer(dg_engine* engine, dg_call_id call, co
     });
 }
 
+DG_API dg_status DG_CALL dg_call_transfer_attended(dg_engine* engine, dg_call_id call, dg_call_id consultation) {
+    return engine_call(engine, [&](Engine& eng) -> dg_status {
+        return calls_of(eng).transfer_attended(call, consultation);
+    });
+}
+
 } // extern "C"

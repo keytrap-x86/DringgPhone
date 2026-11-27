@@ -16,8 +16,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from enrollment import MAX_BODY as ENROLLMENT_MAX_BODY, signing_payload
 from errors import GatewayError
-from registry import Registry
-from server import Api, GatewayServer, MAX_BODY, RateLimiter
+from registry import Registry, credential_proof
+from server import Api, GatewayServer, MAX_BODY, MAX_HTTP_HANDLERS, MAX_REALTIME_SYNCS, RateLimiter
 from validation import ProviderValidator
 
 
@@ -42,9 +42,24 @@ class ApiTest(unittest.TestCase):
         self.registry.close()
         self.directory.cleanup()
 
-    def request(self, method, path, body=None, bearer=None, raw=None):
+    def request(self, method, path, body=None, bearer=None, raw=None, *, lease_header="3", gateway_ready="auto", direct_recovery=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         headers = {"Content-Type": "application/json"}
+        if lease_header is not None:
+            headers["X-Dringg-Realtime-Lease"] = lease_header
+        if direct_recovery is not None:
+            headers["X-Dringg-Realtime-Direct-Recovery"] = direct_recovery
+        if gateway_ready == "auto":
+            # Existing unit fixtures model successful native registration in their current route mode.
+            # Race tests override this with an explicit cached-direct empty set.
+            gateway_ready = []
+            if method == "POST" and path == "/v1/realtime/sync" and isinstance(body, dict) and isinstance(body.get("ready_accounts"), list) and isinstance(bearer, str):
+                with self.registry._lock:
+                    gateway_ready = [account for account in body["ready_accounts"] if isinstance(account, str) and self.registry._db.execute(
+                        "SELECT 1 FROM presence_members m JOIN installations i ON i.id=m.installation WHERE i.bearer_hash=? AND m.account=? AND m.mode='gateway'",
+                        (hashlib.sha256(bearer.encode()).digest(), account)).fetchone() is not None]
+        if gateway_ready is not None:
+            headers["X-Dringg-Realtime-Gateway-Ready"] = gateway_ready if isinstance(gateway_ready, str) else ",".join(gateway_ready)
         if bearer is not None:
             headers["Authorization"] = "Bearer " + bearer
         encoded = raw if raw is not None else json.dumps(body).encode() if body is not None else None
@@ -53,7 +68,10 @@ class ApiTest(unittest.TestCase):
             response = connection.getresponse()
             data = response.read()
             self.assertEqual("no-store", response.getheader("Cache-Control"))
-            return response.status, json.loads(data) if data else None
+            parsed = json.loads(data) if data else None
+            if isinstance(parsed, dict) and "lease_seconds" in parsed:
+                self.assertEqual("3", response.getheader("X-Dringg-Realtime-Lease"))
+            return response.status, parsed
         finally:
             connection.close()
 
@@ -61,6 +79,135 @@ class ApiTest(unittest.TestCase):
         status, result = self.request("POST", "/v1/enroll", {"invite": self.registry.create_invite()})
         self.assertEqual(201, status)
         return result["bearer"]
+
+    def test_realtime_pairing_and_master_handoff_through_http(self):
+        phone = self.enroll()
+        _, account = self.request("POST", "/v1/accounts", {"label": "Office", "provider": {
+            "host": "sip.example.com", "username": "Synthetic", "password": "SyntheticPassword"}}, phone)
+        self.request("POST", "/v1/push/token", {"token": "SyntheticPhoneToken"}, phone)
+        mobile = {"kind": "mobile", "name": "Phone", "ready_accounts": [account["id"]]}
+        status, first = self.request("POST", "/v1/realtime/sync", mobile, phone)
+        self.assertEqual(200, status)
+        self.assertEqual(3, first["lease_seconds"])
+        status, invite = self.request("POST", "/v1/pairing-invites", {}, phone)
+        self.assertEqual(201, status)
+        pairing = {"invite": invite["invite"], "installation_name": "Computer", "installation_bearer": "dpi_" + "d" * 43}
+        status, pc = self.request("POST", "/v1/enroll", pairing)
+        self.assertEqual(201, status)
+        self.assertEqual((201, pc), self.request("POST", "/v1/enroll", pairing))
+        _, adopted = self.request("GET", "/v1/accounts", bearer=pc["bearer"])
+        self.assertEqual(account["id"], adopted["accounts"][0]["id"])
+        status, winner = self.request("POST", "/v1/realtime/sync", {
+            "kind": "desktop", "name": "Computer", "ready_accounts": [account["id"]]}, pc["bearer"])
+        self.assertEqual(200, status)
+        self.assertEqual(pc["installation_id"], winner["accounts"][0]["master"]["installation_id"])
+        _, on_phone = self.request("POST", "/v1/realtime/sync", mobile, phone)
+        self.assertEqual(winner["accounts"], on_phone["accounts"])
+        self.assertEqual(401, self.request("POST", "/v1/realtime/sync", mobile)[0])
+        self.assertEqual(400, self.request("POST", "/v1/pairing-invites", {"tenant_id": pc["tenant_id"]}, phone)[0])
+
+    def test_realtime_same_installation_concurrency_is_bounded(self):
+        bearer = self.enroll()
+        principal = self.registry.authenticate(bearer)
+        self.server.api._realtime_active.add(principal.installation_id)
+        try:
+            self.assertEqual(429, self.request("POST", "/v1/realtime/sync", {
+                "kind": "mobile", "name": "Phone", "ready_accounts": []}, bearer)[0])
+        finally:
+            self.server.api._realtime_active.remove(principal.installation_id)
+
+    def test_automatic_presence_association_is_authenticated_account_scoped_http(self):
+        first, second = self.enroll(), self.enroll()
+        proof = credential_proof("sip.example.com", "Alice", "Alice", "sëcret")
+        a = {"accounts": [{"client_account_id": "11111111-1111-4111-8111-111111111111", "label": "Phone account", "proof": proof}]}
+        b = {"accounts": [{"client_account_id": "22222222-2222-4222-8222-222222222222", "label": "PC account", "proof": proof}]}
+        self.assertEqual(401, self.request("POST", "/v1/presence/accounts", a)[0])
+        status, phone = self.request("POST", "/v1/presence/accounts", a, first)
+        self.assertEqual(200, status)
+        status, pc = self.request("POST", "/v1/presence/accounts", b, second)
+        self.assertEqual(200, status)
+        group = phone["accounts"][0]["id"]
+        self.assertEqual(group, pc["accounts"][0]["id"])
+        self.assertEqual("direct", pc["accounts"][0]["mode"])
+        self.assertEqual((200, {"accounts": []}), self.request("GET", "/v1/accounts", bearer=second))
+        self.assertEqual(200, self.request("POST", "/v1/realtime/sync", {"kind": "desktop", "name": "PC", "ready_accounts": [group], "enabled_accounts": [group]}, second)[0])
+
+    def test_master_selection_http_self_only_and_reset_return_compatible_observation(self):
+        phone, pc = self.enroll(), self.enroll()
+        local = "11111111-1111-4111-8111-111111111111"
+        _, hosted = self.request("POST", "/v1/accounts", {"client_account_id": local, "provider": {
+            "host": "sip.example.com", "username": "alice", "password": "master-http-synthetic"}}, phone)
+        account = hosted["id"]
+        proof = credential_proof("sip.example.com", "alice", "alice", "master-http-synthetic")
+        self.assertEqual(200, self.request("POST", "/v1/presence/accounts", {"accounts": [{"client_account_id": local, "label": "PC", "proof": proof}]}, pc)[0])
+        self.assertEqual(200, self.request("POST", "/v1/presence/route", {"account_id": account}, pc)[0])
+        for bearer, kind in ((phone, "mobile"), (pc, "desktop")):
+            self.assertEqual(200, self.request("POST", "/v1/realtime/sync", {"kind": kind, "name": kind, "ready_accounts": [account], "enabled_accounts": [account]}, bearer)[0])
+        status, selected = self.request("POST", "/v1/realtime/master", {"account_id": account, "mode": "this_device"}, phone)
+        self.assertEqual(200, status)
+        self.assertEqual({"revision", "lease_seconds", "accounts", "devices"}, set(selected))
+        self.assertEqual(self.registry.authenticate(phone).installation_id, selected["accounts"][0]["master"]["installation_id"])
+        self.assertEqual(400, self.request("POST", "/v1/realtime/master", {"account_id": account, "mode": "this_device", "installation_id": self.registry.authenticate(pc).installation_id}, phone)[0])
+        status, automatic = self.request("POST", "/v1/realtime/master", {"account_id": account, "mode": "automatic"}, phone)
+        self.assertEqual(200, status)
+        self.assertEqual(self.registry.authenticate(pc).installation_id, automatic["accounts"][0]["master"]["installation_id"])
+        self.assertGreater(automatic["revision"], selected["revision"])
+        outsider = self.enroll()
+        self.assertEqual((404, {"error": "not_found"}), self.request("POST", "/v1/realtime/master", {"account_id": account, "mode": "this_device"}, outsider))
+
+    def test_master_selection_http_fixed_auth_and_readiness_errors(self):
+        self.assertEqual((401, {"error": "unauthorized"}), self.request("POST", "/v1/realtime/master", {}))
+        phone, pc = self.enroll(), self.enroll()
+        _, hosted = self.request("POST", "/v1/accounts", {"provider": {"host": "sip.example.com", "username": "alice", "password": "master-error-synthetic"}}, phone)
+        account = hosted["id"]
+        self.assertEqual((409, {"error": "device_not_ready"}), self.request("POST", "/v1/realtime/master", {"account_id": account, "mode": "this_device"}, phone))
+        proof = credential_proof("sip.example.com", "alice", "alice", "master-error-synthetic")
+        self.request("POST", "/v1/presence/accounts", {"accounts": [{"client_account_id": "22222222-2222-4222-8222-222222222222", "label": "PC", "proof": proof}]}, pc)
+        self.assertEqual((409, {"error": "gateway_route_required"}), self.request("POST", "/v1/realtime/master", {"account_id": account, "mode": "this_device"}, pc))
+
+    def test_shared_peer_budget_supports_eight_fast_pollers_but_own_and_route_budgets_remain_bounded(self):
+        credentials = [self.registry.enroll(self.registry.create_invite())["bearer"] for _ in range(8)]
+        api = self.server.api
+        peer = "eight-fast-devices"
+        for bearer in credentials:
+            for _ in range(119):
+                self.assertEqual(200, api.dispatch("GET", "/v1/accounts", bearer, {}, peer=peer)[0])
+        self.assertEqual(200, api.dispatch("GET", "/v1/accounts", credentials[0], {}, peer=peer)[0])
+        with self.assertRaises(GatewayError) as own:
+            api.dispatch("GET", "/v1/accounts", credentials[0], {}, peer=peer)
+        self.assertEqual((429, "rate_limited"), (own.exception.status, own.exception.code))
+        # 952 allowed device requests + the 120th + rejected 121st consume 954 peer requests.
+        for _ in range(70):
+            self.assertEqual(200, api.dispatch("GET", "/healthz", "", {}, peer=peer)[0])
+        with self.assertRaises(GatewayError) as shared:
+            api.dispatch("GET", "/healthz", "", {}, peer=peer)
+        self.assertEqual(429, shared.exception.status)
+        route_bearer = self.registry.enroll(self.registry.create_invite())["bearer"]
+        for _ in range(30):
+            with self.assertRaises(GatewayError) as missing:
+                api.dispatch("POST", "/v1/presence/route", route_bearer, {"account_id": "acc_" + "0" * 32}, peer="route-budget")
+            self.assertEqual(404, missing.exception.status)
+        with self.assertRaises(GatewayError) as route:
+            api.dispatch("POST", "/v1/presence/route", route_bearer, {"account_id": "acc_" + "0" * 32}, peer="route-budget")
+        self.assertEqual((429, "rate_limited"), (route.exception.status, route.exception.code))
+
+    def test_realtime_budget_preserves_four_short_request_slots_within_existing_task_limit(self):
+        self.assertEqual((12, 8), (MAX_HTTP_HANDLERS, MAX_REALTIME_SYNCS))
+        self.assertGreaterEqual(MAX_HTTP_HANDLERS - MAX_REALTIME_SYNCS, 4)
+        acquired = 0
+        try:
+            for _ in range(MAX_REALTIME_SYNCS):
+                self.assertTrue(self.server.api._realtime_slots.acquire(blocking=False))
+                acquired += 1
+            self.assertFalse(self.server.api._realtime_slots.acquire(blocking=False))
+            bearer = self.enroll()
+            self.assertEqual(429, self.request("POST", "/v1/realtime/sync", {
+                "kind": "mobile", "name": "Phone", "ready_accounts": []}, bearer)[0])
+            self.assertEqual(200, self.request("GET", "/healthz")[0])
+            self.assertEqual(200, self.request("GET", "/v1/accounts", bearer=bearer)[0])
+        finally:
+            for _ in range(acquired):
+                self.server.api._realtime_slots.release()
 
     def test_enroll_provision_refresh_token_and_revoke_through_http(self):
         captured = io.StringIO()

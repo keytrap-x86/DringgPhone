@@ -267,6 +267,11 @@ public final class Engine: Sendable {
         try core.withHandle { dg_account_remove($0, id.rawValue) }
     }
 
+    /// Atomically refuses automatic route replacement while any call on this account is live.
+    public func removeAccountIfIdle(_ id: AccountID) throws {
+        try core.withHandle { dg_account_remove_if_idle($0, id.rawValue) }
+    }
+
     public func setRegistered(_ registered: Bool, for id: AccountID) throws {
         try core.withHandle { dg_account_set_registered($0, id.rawValue, registered ? 1 : 0) }
     }
@@ -359,6 +364,10 @@ public final class Engine: Sendable {
         try withCStrings([destination]) { s in
             try core.withHandle { dg_call_transfer($0, call.rawValue, s[0]) }
         }
+    }
+
+    public func transferAttended(_ call: CallID, consultation: CallID) throws {
+        try core.withHandle { dg_call_transfer_attended($0, call.rawValue, consultation.rawValue) }
     }
 
     // MARK: saved accounts

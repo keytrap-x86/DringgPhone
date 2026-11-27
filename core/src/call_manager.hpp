@@ -150,6 +150,9 @@ public:
     dg_status send_dtmf(dg_call_id id, const char* digits);
     dg_status get_stats(dg_call_id id, dg_call_stats& out);
     dg_status transfer(dg_call_id id, const char* destination);
+    dg_status transfer_attended(dg_call_id id, dg_call_id consultation);
+    // Engine-thread-only guard for automatic account route replacement.
+    bool has_calls(dg_account_id account) const;
 
     // Slot sweep (see above), then deletes graveyard calls whose own PJSUA
     // slot is idle, then lets the sound device (CORE-038) take its worker's

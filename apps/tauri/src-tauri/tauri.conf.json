@@ -20,6 +20,18 @@
         "minHeight": 480,
         "decorations": false,
         "center": true
+      },
+      {
+        "label": "call",
+        "title": "Dringg Phone · Call",
+        "url": "index.html?window=call",
+        "width": 380,
+        "height": 660,
+        "minWidth": 320,
+        "minHeight": 480,
+        "decorations": false,
+        "visible": false,
+        "center": true
       }
     ],
     "security": {

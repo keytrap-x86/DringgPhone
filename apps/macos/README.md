@@ -8,7 +8,10 @@ SwiftUI app as a SwiftPM package (ADR 0010). Depends on `bindings/swift` (`Dring
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # xcode-select points at CLT here
 cd apps/macos
 swift build && swift test
-Scripts/bundle.sh                       # -> build/macos-app/DringgPhone.app (release, ad-hoc signed)
+Scripts/bundle.sh                       # -> build/macos-app/DringgPhone.app (release, universal arm64 + x86_64, signed for this Mac only)
+DRINGG_MACOS_ARCHS=arm64 Scripts/bundle.sh   # faster Apple-silicon-only build
+# distribution build that other Macs open without a Gatekeeper workaround (Developer ID + hardened runtime + notarization):
+DRINGG_SIGN_IDENTITY="Developer ID Application: NAME (TEAMID)" DRINGG_NOTARY_PROFILE=dringg-notary Scripts/bundle.sh
 # development copy that cannot touch the production app's data (own bundle id, folder, Keychain service, log subsystem):
 DRINGG_BUNDLE_ID=org.dringg.phone.dev Scripts/bundle.sh ../../build/macos-app-dev
 open -n ../../build/macos-app/DringgPhone.app
@@ -99,8 +102,8 @@ nothing is resumed automatically; 4 calls at most. The app therefore never holds
   ACTIVE calls), Hold (focused ACTIVE call), Hang up; Answer/Decline for call waiting (the in-window banner is shown on the
   other tabs). When the focused call ends the held calls stay held and Switch is emphasised.
 - Dial tab: stays usable during a call (the pad has "Send tones / Dial a new call"); disabled with a reason at 4 calls. Keypad
-  tones go to the focused call only. Conference/merge, attended transfer and "transfer to another call" do not exist in the
-  core and are not offered; blind transfer is (see below).
+  tones go to the focused call only. Conference/merge and "transfer to another call" do not exist in the core and are not
+  offered; blind and supervised (attended) transfer are (see below).
 
 ## Audio devices (MAC-009)
 Microphone and Speaker pickers in Settings > Audio (the core has no
@@ -176,7 +179,8 @@ production identifier yields exactly the pre-existing names, so nothing migrates
   The account row shows "Signalling: TLS" or "Signalling: unencrypted" (signalling only; the media lock on a call still means
   `srtpActive`). There is no insecure-TLS option and no custom-CA setting.
 - Unsigned/ad-hoc builds: the Keychain item's access list is tied to the code signature, so a rebuilt app may trigger a
-  Keychain permission prompt for existing items until Developer ID signing (REL).
+  Keychain permission prompt for existing items. A stable identity (development or Developer ID) avoids this; the first
+  build signed with a different identity asks once ("Always Allow").
 - Manual check: `security find-generic-password -s org.dringg.phone.sip` lists items (add `-w` only on your own machine).
 
 ## History (MAC-010)
@@ -261,7 +265,7 @@ is still Requested/Accepted/in progress (no final state: the peer may well have 
 the transfer was confirmed. The other party may have completed it."), never "failed" or "Transferring...", and the ended card
 does not auto-collapse until that message is dismissed. A FAILED delivered right before ENDED and a SUCCEEDED stay as they are. On success the core ends our leg and the
 card ends with "Transferred". The core does not hold the call first; use Hold beforehand if the peer should not hear the
-hand-over. No attended transfer or transfer to another call (not in the core).
+hand-over. The later desktop call-window extension adds supervised transfer through the core's attended-transfer API.
 
 ## Network changes and sleep (MAC-014)
 
@@ -297,8 +301,8 @@ Manual check for the owner (needs a real network change, not covered by the test
 5. Check Console.app (subsystem of the app, category `network`) for "network path changed, re-registering" / "woke from sleep".
 
 ## Not handled yet
-"Call back"/"Retry" on ended cards, call-quality hint from call statistics, level meters, conference and attended transfer (not in
-the core), a history toggle in Settings.
+"Call back"/"Retry" on ended cards, call-quality hint from call statistics, level meters, conference and a history toggle in
+Settings.
 
 ## Notes
 - Deployment target is macOS 14: the lowest that provides Observation (`@Observable`). The prebuilt core is compiled
@@ -311,7 +315,14 @@ the core), a history toggle in Settings.
   test CA through an app-internal `EngineSetup.configuration(testTrustFile:)` only.
 - The store keeps no passwords. Non-secret settings and call history are persisted by the core (see Accounts and secrets).
 - The app is not sandboxed yet; the ad-hoc signed bundle asks for microphone access on first audio use
-  (`NSMicrophoneUsageDescription`). Entitlements, sandbox, Developer ID signing and notarisation are REL work.
+  (`NSMicrophoneUsageDescription`). The sandbox is REL work.
+- Distribution signing: an ad-hoc or Apple Development signature only opens on the Mac that built it; another Mac
+  quarantines the copy and Gatekeeper refuses it. `Scripts/bundle.sh` signs for distribution only when
+  `DRINGG_SIGN_IDENTITY` names a "Developer ID Application" identity (never picked automatically): hardened runtime,
+  secure timestamp and `Resources/DringgPhone.entitlements` (microphone only). With `DRINGG_NOTARY_PROFILE=<name>` it
+  also uploads the app to Apple's notary service, waits, staples the ticket and runs `spctl`. Create the profile once:
+  `xcrun notarytool store-credentials <name> --apple-id <id> --team-id <team>`. `DRINGG_HARDENED_RUNTIME=1` applies the
+  hardened runtime and entitlements with a development identity, to try that configuration locally.
 - Engine log lines go to the unified log as private (subsystem = bundle identifier, `org.dringg.phone` for the production app).
   View with `/usr/bin/log show --last 5m --info --predicate 'subsystem == "org.dringg.phone"'`.
 
@@ -326,3 +337,60 @@ SwiftUI literals read `Bundle.main` and stay English. `Scripts/bundle.sh` copies
 Xcode may reorder the catalogs or mark an entry `stale` when it builds (it does not see `L(...)` call sites): expected and
 harmless, see the "Languages" section of `apps/apple-shared/README.md`. Entries of `InfoPlist.xcstrings` with
 `"shouldTranslate" : false` (the brand name) are not translated.
+
+
+## Dedicated call window and supervised transfer (2026-11-17)
+
+A new incoming or outgoing call reveals a separate 380×660 call window (320×480 minimum), preserving the main
+workspace. Closing hides it without hanging up; the Calls tab/Go menu and notification routes reopen it. New call
+returns to the main dialer. Missed-call acknowledgement requires the visible key call window.
+
+Calls retain answer/decline/hangup, mute, hold/resume/switch, call state/duration/codec/security, in-call keypad and
+inline microphone/speaker selection. Tone requests carry the explicit focused eligible call ID; typing in a field
+or transfer sheet does not send tones. Existing normal ended-card dismissal timing remains, with missed/failure/
+unread transfer outcomes retained.
+
+Transfer now offers blind or supervised mode, a searchable local-contact picker and an editable number/SIP field.
+Supervised mode holds the original and calls the recipient on that account. Complete transfer is enabled only
+after answer and uses the Swift binding's genuine attended REFER/Replaces API. Return to caller ends consultation
+and resumes the original; source resume/switch is guarded until completion or cancellation. The panel is available
+on original rows as well as cards while the consultation is selected. Errors stay visible and the model handles
+failed dialing, declined consultation, stale/duplicate work and unknown outcomes without declaring success.
+
+See `../../docs/TEST_REPORT.md` for current tests/builds and native-window fixture scope. Real provider replacement,
+physical audio and full bundled incoming/focus/accessibility checks remain separate gates. The shared Apple store
+and binding additions do not add supervised-transfer UI to iOS.
+
+## Transfer to a contact, with a number choice (2026-11-25)
+
+The transfer sheet keeps one layout for both modes: the Blind / Supervised segmented control, then (when the address
+book has entries) a contact search field and a Contact menu, then the number/SIP field, which always stays editable.
+The contacts are the app's own address book (`ContactsModel`, the same instance as the Contacts tab; the sheet loads
+it on demand if that tab was never opened). No second contacts source was added.
+
+- The contact state moved out of the SwiftUI view into `TransferSheetModel` (`DringgAppCore`, shared with iOS):
+  `contactQuery`, `contactChoices`, `selectContact`, `selectNumber`, `selectedContact`, `selectedNumberID`.
+- **Several numbers.** The address book stores one number per entry and keeps addresses unique, and its CSV format is
+  shared with the desktop and Android apps, so it was not changed. Entries with the same name (ignoring case and
+  surrounding spaces) are shown as one person, "Alice · 2 numbers"; picking that person shows a second **Number** menu
+  and Transfer / Call to consult stays disabled with "Choose which number to use." until one is chosen. Each number is
+  labelled with the first line of its entry's notes when there is one ("602 · Desk"). A real multi-number contact
+  record would need a schema change on every platform and is not part of this work.
+- A person with one number fills the field at once. A picked address is passed to the core exactly as saved; editing
+  the field afterwards returns to "Type a number". Searching lists a person when any of their entries matches, always
+  with all their numbers; at most 64 people are listed.
+- Both modes work for a typed number and for a picked contact: blind sends `transfer`, supervised holds the caller,
+  calls the target, then **Complete transfer** or **Return to caller** in the call's supervised panel (unchanged).
+
+Covered by `TransferContactTests` (11 tests, model only). **Not verified, needs your eyes:** the sheet's layout with
+the two menus (light/dark, French, the 280-420 pt width), the Contact and Number menus themselves, and a real blind
+and a real supervised transfer against a SIP provider. Nothing was launched; see `../../docs/TEST_REPORT.md`.
+
+These changes are in the notarized build staged in `releases/` on 2026-11-25 (still not launched or visually checked).
+
+
+Current local macOS receipt: `DRINGG_SIGN_IDENTITY=- pnpm build:macos` produced the arm64 release bundle at
+`build/macos-app/DringgPhone.app` (`org.dringg.phone`); deep strict ad hoc signature verification passed. Native tests
+passed 33 XCTest cases and four Swift Testing functions/five parameterized executions, including the isolated
+real-AppKit singleton/hide/reopen fixture. Shared Apple tests passed 370 cases with seven live checks skipped.
+These receipts do not include launching the normal bundle with saved accounts or making a real provider call.

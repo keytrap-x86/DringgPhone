@@ -96,6 +96,28 @@ func TestCallBarCountPillAndMuteState(t *testing.T) {
 	}
 }
 
+func TestCallBarCanOmitMuteForAHeldCall(t *testing.T) {
+	p := frBar()
+	p.NoMute = true
+	h, tt := newCallBarHarness(t, p, kittest.Options{W: 320, H: 200})
+	if _, ok := tt.Access(p.MuteLabel); ok {
+		t.Fatal("the held call still offers Mute")
+	}
+	hang, ok := tt.Access(p.HangUpLabel)
+	if !ok || hang.Disabled {
+		t.Fatal("Hang up disappeared with Mute")
+	}
+	clickRect(tt, hang.Bounds)
+	if h.seen["hangup"] != 1 || h.seen["mute"] != 0 {
+		t.Fatalf("control reports %v", h.seen)
+	}
+	h.props.NoMute = false
+	tt.Frame()
+	if _, ok := tt.Access(p.MuteLabel); !ok {
+		t.Fatal("Mute did not return when media became active")
+	}
+}
+
 func TestCallBarTintInBothThemes(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		pal := &tokens.Light

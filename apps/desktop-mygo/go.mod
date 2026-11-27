@@ -7,10 +7,13 @@ tool github.com/egoist/mygo/cmd/mygo
 require (
 	github.com/ebitengine/purego v0.11.1
 	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo/dringg-native-automation v0.0.0
 	golang.org/x/net v0.59.0
 	golang.org/x/sys v0.48.0
 	golang.org/x/text v0.43.0
 )
+
+replace github.com/egoist/mygo/dringg-native-automation => ./internal/nativeautomationbridge
 
 require (
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect

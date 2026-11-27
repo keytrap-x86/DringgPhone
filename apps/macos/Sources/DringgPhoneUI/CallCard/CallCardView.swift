@@ -113,6 +113,7 @@ struct CallCardView: View {
     let call: CallInfo
     let accountTitle: String?
     let store: AppStore
+    var contacts: ContactsModel? = nil
     @State private var showKeypad = false
     @State private var transferSheet: TransferSheetModel?
 
@@ -143,6 +144,14 @@ struct CallCardView: View {
             }
             .dgText(.caption).foregroundStyle(Color.dg.textSecondary)
 
+            if !p.remoteURI.isEmpty {
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(p.remoteURI, forType: .string)
+                } label: { Label(L("Copy address"), systemImage: "doc.on.doc") }
+                    .buttonStyle(.dg(.tertiary)).accessibilityLabel(L("Copy address"))
+            }
+
             if p.showsDuration {
                 CallDuration(call: call, style: .display)
                     .foregroundStyle(call.isLocallyHeld ? Color.dg.textSecondary : Color.dg.text)
@@ -151,6 +160,9 @@ struct CallCardView: View {
 
             if let t = p.transfer {
                 TransferStatusLine(transfer: t) { store.dismissTransferFailure(call.id) }
+            }
+            if let session = store.supervisedTransfer, session.sourceID == call.id {
+                SupervisedTransferPanel(store: store, session: session)
             }
 
             if showKeypad && p.actions.contains(.keypad) {
@@ -162,8 +174,7 @@ struct CallCardView: View {
                 Button(L("Dismiss")) { store.dismissCall(call.id) }.buttonStyle(.dg(.secondary))
                     .accessibilityLabel(L("Dismiss"))
             } else {
-                // Order per spec: mute, hold, transfer, dial pad, (add call: not in the core), hang up last.
-                HStack(spacing: DGSpace.s3) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: DGSpace.s2)], spacing: DGSpace.s3) {
                     CallActionButton(symbol: p.muted ? "mic.slash.fill" : "mic.fill", title: p.muted ? L("Unmute") : L("Mute"), active: p.muted) {
                         Task { await store.toggleMute(call.id) }
                     }
@@ -171,15 +182,15 @@ struct CallCardView: View {
                     CallActionButton(symbol: p.holdIsResume ? "play.fill" : "pause.fill", title: p.holdIsResume ? L("Resume") : L("Hold"), active: p.holdIsResume) {
                         Task { await store.toggleHold(call.id) }
                     }
-                    .disabled(!p.actions.contains(.hold))
+                    .disabled(!p.actions.contains(.hold) || store.supervisedTransfer?.sourceID == call.id)
                     CallActionButton(symbol: "phone.arrow.right", title: L("Transfer\u{2026}")) {
-                        transferSheet = TransferSheetModel(store: store, callID: call.id, remoteName: p.remoteName)
+                        transferSheet = TransferSheetModel(store: store, callID: call.id, remoteName: p.remoteName, contacts: contacts)
                     }
-                    .disabled(!p.transferEnabled)
+                    .disabled(!p.transferEnabled || store.supervisedTransfer != nil)
                     .help(p.transferEnabled ? L("Transfer this call to another number") : L("A transfer of this call is in progress"))
                     CallActionButton(symbol: "circle.grid.3x3.fill", title: L("Keypad"), active: showKeypad) { showKeypad.toggle() }
-                        .disabled(!p.actions.contains(.keypad)).accessibilityValue(showKeypad ? L("shown") : L("hidden"))
-                    Spacer(minLength: 0)
+                        .disabled(!p.actions.contains(.keypad) || store.dtmfTarget != call.id)
+                        .accessibilityValue(showKeypad ? L("shown") : L("hidden"))
                     CallActionButton(symbol: "phone.down.fill", title: L("Hang up"), destructive: true) {
                         Task { await store.hangUp(call.id) }
                     }

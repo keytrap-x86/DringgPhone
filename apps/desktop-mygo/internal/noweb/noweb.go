@@ -170,9 +170,21 @@ func (c *Checker) CheckDir(dir string) error {
 		return nil
 	}
 	if !c.opt.TypesOnly {
+		// Native internal types can be declared in one file and used from
+		// another, including an OS variant. Propagate that capability only
+		// within the exact package; an external _test package is independent.
+		internalSurfacePackages := map[string]bool{}
+		for _, f := range files {
+			for _, spec := range f.Imports {
+				p, _ := strconv.Unquote(spec.Path.Value)
+				if p == mygoPath+"/internal/surface" || p == mygoPath+"/internal/platform" {
+					internalSurfacePackages[f.Name.Name] = true
+				}
+			}
+		}
 		for _, f := range files {
 			c.res.Files++
-			c.checkSyntax(f)
+			c.checkSyntax(f, internalSurfacePackages[f.Name.Name])
 		}
 	}
 	if !c.opt.SyntaxOnly {

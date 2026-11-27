@@ -25,6 +25,8 @@ const (
 
 // NavItem is one destination of a NavBar.
 type NavItem struct {
+	// Probe is an optional development automation name for the actual tab.
+	Probe string
 	// Icon is the 20 DIP glyph.
 	Icon *ui.SVG
 	// Label is the visible text (bottom bar, expanded rail) and the tooltip
@@ -199,6 +201,7 @@ func NavBar(c *ui.Context, p NavBarProps) NavBarResult {
 		list.Children(func() {
 			for i, it := range p.Items {
 				tab := parts.Tab(i).Disabled(it.Disabled).DimDisabled(false)
+				tab = Probe(c, it.Probe, tab)
 				st := stateOf(tab, it.Disabled)
 				chosen := i == *sel && !p.NoSelection
 				look := NavItemLook(env, p.Variant, chosen, st)

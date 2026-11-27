@@ -12,7 +12,7 @@
 use crate::app::{self, intents, DringgApp, IntentContext};
 use dringg_app_core::intents::{NetworkCoordinator, NotificationRoute};
 use dringg_app_core::platform::{AppIdentity, NetworkPathSnapshot, NetworkPathSource, NotificationAction, NotificationAuthorization, Notifier, WakeSource};
-use dringg_app_core::presentation::settings::{AppTab, SettingsPane};
+use dringg_app_core::presentation::settings::SettingsPane;
 use dringg_app_core::state::AppState;
 use dringg_app_platform::audio::{MicrophoneAccess, PollingAudioHardwareSource};
 use dringg_app_platform::autostart::{Autostart, AutostartState};
@@ -383,11 +383,11 @@ fn state_changed(state: AppState, cx: &mut App) {
     // because this may run inside a window update.
     match dringg_app_core::presentation::app_status::incoming_attention(&os.last_state, &state) {
         dringg_app_core::presentation::app_status::IncomingAttention::Raise => cx.defer(|cx| {
-            app::show_main_window(cx);
-            let _ = dringg_app_platform::foreground::raise(app::MAIN_WINDOW_TITLE, true);
+            app::show_call_window(cx);
+            let _ = dringg_app_platform::foreground::raise(crate::call_window::CALL_WINDOW_TITLE, true);
         }),
         dringg_app_core::presentation::app_status::IncomingAttention::Release => {
-            cx.defer(|_| dringg_app_platform::foreground::release(app::MAIN_WINDOW_TITLE))
+            cx.defer(|_| dringg_app_platform::foreground::release(crate::call_window::CALL_WINDOW_TITLE))
         }
         dringg_app_core::presentation::app_status::IncomingAttention::Unchanged => {}
     }
@@ -419,7 +419,10 @@ fn schedule_network_poll(cx: &mut App) {
 /// Handles one OS event on the UI thread (public for tests that inject events).
 pub fn handle(ev: OsEvent, cx: &mut App) {
     match ev {
-        OsEvent::Tray(TrayCommand::ShowWindow) => app::show_main_window(cx),
+        OsEvent::Tray(TrayCommand::ShowWindow) => {
+            if cx.global::<DringgApp>().model.read(cx).state.live_calls().is_empty() { app::show_main_window(cx); }
+            else { app::show_call_window(cx); }
+        },
         OsEvent::Tray(TrayCommand::Settings) => app::open_settings(None, cx),
         OsEvent::Tray(TrayCommand::Quit) => app::quit_confirming_calls(cx),
         OsEvent::Tray(TrayCommand::EndCall(id)) => intents::submit(cx, move |s| {
@@ -437,8 +440,7 @@ pub fn handle(ev: OsEvent, cx: &mut App) {
             cx.spawn(async move |cx| {
                 if let Ok(NotificationRoute::ShowCalls) = orx.await {
                     cx.update(|cx| {
-                        app::show_main_window(cx);
-                        app::with_main(cx, |m, window, cx| m.show_tab(AppTab::Calls, window, cx));
+                        app::show_call_window(cx);
                     });
                 }
             })

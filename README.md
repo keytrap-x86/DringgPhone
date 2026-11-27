@@ -1,5 +1,12 @@
 # DringgPhone
 
+## Build downloads
+
+All distributable builds are collected directly in the git-ignored root [`releases/`](releases/) folder, including
+standalone Windows executables, Android APKs and macOS `.app` bundles. Release build commands stage their outputs
+there automatically. Run `pnpm release:collect` to collect existing outputs; [`releases/README.md`](releases/README.md)
+and `releases/manifest.json` list the files and checksums.
+
 An open-source, native, cross-platform SIP softphone: one shared C++20 core (PJSIP/PJSUA2 behind a
 stable C ABI) and a native app per platform (WinUI 3, SwiftUI, Jetpack Compose, Qt 6). Works with
 standard SIP servers and providers; no proprietary cloud, no mandatory account.

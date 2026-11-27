@@ -8,6 +8,8 @@ import (
 // when the call card has no room for its own (CallCardProps.NoHangUp). It is the same control as the card's own button
 // and follows the same rule (kit/doc.go, rule 11).
 type HangUpProps struct {
+	// Probe names the actual guarded button for development automation.
+	Probe string
 	// Label is the visible text ("Raccrocher"); AccessLabel the accessible name ("Raccrocher l'appel avec Alice"), which
 	// defaults to Label. Hint is the shortcut text of the tooltip ("Cmd+Maj+H"). One of Label and AccessLabel is required.
 	Label, AccessLabel, Hint string
@@ -59,19 +61,20 @@ func HangUpButton(c *ui.Context, p HangUpProps) HangUpResult {
 	g, _ := guardOfL(root, p.CallID, p.Rearm, p.Latch)
 	res.Rect = root.Bounds()
 	root.Children(func() {
-		res.HangUp = hangUpControl(c, g, p.Label, p.AccessLabel, p.Hint, p.Compact, p.Disabled, &res.Guarded)
+		res.HangUp = hangUpControl(c, g, p.Label, p.AccessLabel, p.Hint, p.Compact, p.Disabled, &res.Guarded, p.Probe)
 	})
 	return res
 }
 
 // hangUpControl draws the Hang up button of a card or a bar and reads it through guard g (ControlHangUp). It is the one
 // implementation behind CallCard's own button and HangUpButton.
-func hangUpControl(c *ui.Context, g *callGuard, label, access, hint string, compact, disabled bool, guarded *bool) bool {
+func hangUpControl(c *ui.Context, g *callGuard, label, access, hint string, compact, disabled bool, guarded *bool, probe string) bool {
 	size := SizeCall
 	if compact {
 		size = SizeLg
 	}
 	b := Button(c, ButtonProps{Key: "hangup", Label: label, AccessLabel: access, Icon: IconPhoneOff, Variant: VariantDanger, Size: size, Disabled: disabled}).Grow(1)
+	b = Probe(c, probe, b)
 	if hint != "" {
 		Tooltip(c, b, TooltipProps{Text: hint})
 	}

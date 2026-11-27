@@ -18,7 +18,8 @@ import (
 // shut down". Methods that never call the core (PersistenceStatus, TLSStatus, Pump, Core) are non-blocking.
 type CoreEngine struct {
 	eng         *dgcore.Engine
-	src         coreSource // eng, or a stub in tests of Shutdown
+	calls       bindingCalls // nil in production: binding() uses eng; injectable command boundary in tests
+	src         coreSource   // eng, or a stub in tests of Shutdown
 	pump        *Pump
 	tls         domain.TlsStatus
 	persistence domain.PersistenceStatus
@@ -66,14 +67,14 @@ func (c *CoreEngine) SetAvailability(a domain.Availability) error {
 	default:
 		return domain.NewEngineError(domain.ErrInvalidArgument, "unknown availability "+a.String())
 	}
-	return result(c.eng.SetAvailability(availability(a)))
+	return result(c.binding().SetAvailability(availability(a)))
 }
 
 // AddAccount adds a live account (dg_account_add). The password goes from the argument to the C call and is
 // never retained or printed.
 func (c *CoreEngine) AddAccount(config domain.AccountConfiguration, password domain.Option[domain.Secret]) (domain.AccountID, error) {
 	c.assertOffUI()
-	id, err := c.eng.AccountAdd(accountConfig(config, password))
+	id, err := c.binding().AccountAdd(accountConfig(config, password))
 	if err != nil {
 		return 0, MapError(err)
 	}
@@ -83,25 +84,25 @@ func (c *CoreEngine) AddAccount(config domain.AccountConfiguration, password dom
 // RemoveAccount is dg_account_remove (unregisters best effort; the account's calls end).
 func (c *CoreEngine) RemoveAccount(id domain.AccountID) error {
 	c.assertOffUI()
-	return result(c.eng.AccountRemove(int32(id)))
+	return result(c.binding().AccountRemove(int32(id)))
 }
 
 // RemoveAccountIfIdle is dg_account_remove_if_idle (InvalidState while the account has a live call).
 func (c *CoreEngine) RemoveAccountIfIdle(id domain.AccountID) error {
 	c.assertOffUI()
-	return result(c.eng.AccountRemoveIfIdle(int32(id)))
+	return result(c.binding().AccountRemoveIfIdle(int32(id)))
 }
 
 // SetRegistered is dg_account_set_registered.
 func (c *CoreEngine) SetRegistered(id domain.AccountID, registered bool) error {
 	c.assertOffUI()
-	return result(c.eng.AccountSetRegistered(int32(id), registered))
+	return result(c.binding().AccountSetRegistered(int32(id), registered))
 }
 
 // MakeCall is dg_call_make.
 func (c *CoreEngine) MakeCall(account domain.AccountID, destination string) (domain.CallID, error) {
 	c.assertOffUI()
-	id, err := c.eng.CallMake(int32(account), destination)
+	id, err := c.binding().CallMake(int32(account), destination)
 	if err != nil {
 		return 0, MapError(err)
 	}
@@ -111,7 +112,7 @@ func (c *CoreEngine) MakeCall(account domain.AccountID, destination string) (dom
 // SubscribePresence is dg_presence_subscribe.
 func (c *CoreEngine) SubscribePresence(account domain.AccountID, destination string) (domain.PresenceID, error) {
 	c.assertOffUI()
-	id, err := c.eng.PresenceSubscribe(int32(account), destination)
+	id, err := c.binding().PresenceSubscribe(int32(account), destination)
 	if err != nil {
 		return 0, MapError(err)
 	}
@@ -121,67 +122,67 @@ func (c *CoreEngine) SubscribePresence(account domain.AccountID, destination str
 // UnsubscribePresence is dg_presence_unsubscribe.
 func (c *CoreEngine) UnsubscribePresence(id domain.PresenceID) error {
 	c.assertOffUI()
-	return result(c.eng.PresenceUnsubscribe(int32(id)))
+	return result(c.binding().PresenceUnsubscribe(int32(id)))
 }
 
 // Answer is dg_call_answer.
 func (c *CoreEngine) Answer(call domain.CallID) error {
 	c.assertOffUI()
-	return result(c.eng.CallAnswer(int32(call)))
+	return result(c.binding().CallAnswer(int32(call)))
 }
 
 // HangUp is dg_call_hangup with status 0: the core's default (BYE / CANCEL / 603 for a ringing incoming call).
 func (c *CoreEngine) HangUp(call domain.CallID) error {
 	c.assertOffUI()
-	return result(c.eng.CallHangup(int32(call), 0))
+	return result(c.binding().CallHangup(int32(call), 0))
 }
 
 // DeclineIncoming is dg_call_hangup with status 486 (Busy Here).
 func (c *CoreEngine) DeclineIncoming(call domain.CallID) error {
 	c.assertOffUI()
-	return result(c.eng.CallHangup(int32(call), 486))
+	return result(c.binding().CallHangup(int32(call), 486))
 }
 
 // SetHold is dg_call_set_hold.
 func (c *CoreEngine) SetHold(call domain.CallID, hold bool) error {
 	c.assertOffUI()
-	return result(c.eng.CallSetHold(int32(call), hold))
+	return result(c.binding().CallSetHold(int32(call), hold))
 }
 
 // SetMute is dg_call_set_mute.
 func (c *CoreEngine) SetMute(call domain.CallID, mute bool) error {
 	c.assertOffUI()
-	return result(c.eng.CallSetMute(int32(call), mute))
+	return result(c.binding().CallSetMute(int32(call), mute))
 }
 
 // SendDtmf is dg_call_send_dtmf.
 func (c *CoreEngine) SendDtmf(call domain.CallID, digits string) error {
 	c.assertOffUI()
-	return result(c.eng.CallSendDTMF(int32(call), digits))
+	return result(c.binding().CallSendDTMF(int32(call), digits))
 }
 
 // Transfer is dg_call_transfer (blind, RFC 3515 REFER); progress arrives as CallTransferEvent.
 func (c *CoreEngine) Transfer(call domain.CallID, destination string) error {
 	c.assertOffUI()
-	return result(c.eng.CallTransfer(int32(call), destination))
+	return result(c.binding().CallTransfer(int32(call), destination))
 }
 
 // TransferAttended is dg_call_transfer_attended.
 func (c *CoreEngine) TransferAttended(call, consultation domain.CallID) error {
 	c.assertOffUI()
-	return result(c.eng.CallTransferAttended(int32(call), int32(consultation)))
+	return result(c.binding().CallTransferAttended(int32(call), int32(consultation)))
 }
 
 // HandleNetworkChange is dg_engine_handle_network_change; it returns at once, the recovery runs 500 ms later.
 func (c *CoreEngine) HandleNetworkChange() error {
 	c.assertOffUI()
-	return result(c.eng.NetworkChange())
+	return result(c.binding().NetworkChange())
 }
 
 // Statistics is dg_call_get_stats.
 func (c *CoreEngine) Statistics(call domain.CallID) (domain.CallStatistics, error) {
 	c.assertOffUI()
-	s, err := c.eng.CallStats(int32(call))
+	s, err := c.binding().CallStats(int32(call))
 	if err != nil {
 		return domain.CallStatistics{}, MapError(err)
 	}
@@ -191,7 +192,7 @@ func (c *CoreEngine) Statistics(call domain.CallID) (domain.CallStatistics, erro
 // SaveAccount is dg_saved_account_put; the returned uuid must parse (else Internal).
 func (c *CoreEngine) SaveAccount(account domain.SavedAccount) (domain.UUID, error) {
 	c.assertOffUI()
-	s, err := c.eng.SavedAccountPut(savedToBinding(account))
+	s, err := c.binding().SavedAccountPut(savedToBinding(account))
 	if err != nil {
 		return domain.UUID{}, MapError(err)
 	}
@@ -205,7 +206,7 @@ func (c *CoreEngine) SaveAccount(account domain.SavedAccount) (domain.UUID, erro
 // SavedAccounts lists the saved accounts (dg_saved_account_count + dg_saved_account_get per row).
 func (c *CoreEngine) SavedAccounts() ([]domain.SavedAccount, error) {
 	c.assertOffUI()
-	l, err := c.eng.SavedAccounts()
+	l, err := c.binding().SavedAccounts()
 	if err != nil {
 		return nil, MapError(err)
 	}
@@ -219,13 +220,13 @@ func (c *CoreEngine) SavedAccounts() ([]domain.SavedAccount, error) {
 // DeleteSavedAccount is dg_saved_account_delete.
 func (c *CoreEngine) DeleteSavedAccount(uuid domain.UUID) error {
 	c.assertOffUI()
-	return result(c.eng.SavedAccountDelete(uuid.String()))
+	return result(c.binding().SavedAccountDelete(uuid.String()))
 }
 
 // History reads up to limit rows from offset (newest first); one dg_history_get per row.
 func (c *CoreEngine) History(offset, limit int) ([]domain.HistoryEntry, error) {
 	c.assertOffUI()
-	l, err := c.eng.History(offset, limit)
+	l, err := c.binding().History(offset, limit)
 	if err != nil {
 		return nil, MapError(err)
 	}
@@ -239,7 +240,7 @@ func (c *CoreEngine) History(offset, limit int) ([]domain.HistoryEntry, error) {
 // HistoryCount is dg_history_count.
 func (c *CoreEngine) HistoryCount() (int, error) {
 	c.assertOffUI()
-	n, err := c.eng.HistoryCount()
+	n, err := c.binding().HistoryCount()
 	if err != nil {
 		return 0, MapError(err)
 	}
@@ -249,13 +250,13 @@ func (c *CoreEngine) HistoryCount() (int, error) {
 // DeleteHistoryEntry is dg_history_delete.
 func (c *CoreEngine) DeleteHistoryEntry(id int64) error {
 	c.assertOffUI()
-	return result(c.eng.HistoryDelete(id))
+	return result(c.binding().HistoryDelete(id))
 }
 
 // ClearHistory is dg_history_clear.
 func (c *CoreEngine) ClearHistory() error {
 	c.assertOffUI()
-	return result(c.eng.HistoryClear())
+	return result(c.binding().HistoryClear())
 }
 
 // PersistenceStatus is what Create decided; it never calls the core.
@@ -267,7 +268,7 @@ func (c *CoreEngine) TLSStatus() domain.TlsStatus { return c.tls }
 // AudioDevices lists the cached device list (dg_audio_device_count + dg_audio_device_get_full per device).
 func (c *CoreEngine) AudioDevices() ([]domain.AudioDevice, error) {
 	c.assertOffUI()
-	l, err := c.eng.AudioDevices()
+	l, err := c.binding().AudioDevices()
 	if err != nil {
 		return nil, MapError(err)
 	}
@@ -281,7 +282,7 @@ func (c *CoreEngine) AudioDevices() ([]domain.AudioDevice, error) {
 // SelectedAudioDevices is dg_audio_get_devices.
 func (c *CoreEngine) SelectedAudioDevices() (domain.AudioDeviceSelection, domain.AudioDeviceSelection, error) {
 	c.assertOffUI()
-	cap, play, err := c.eng.AudioGetDevices()
+	cap, play, err := c.binding().AudioGetDevices()
 	if err != nil {
 		return domain.AudioDeviceSelection{}, domain.AudioDeviceSelection{}, MapError(err)
 	}
@@ -291,13 +292,13 @@ func (c *CoreEngine) SelectedAudioDevices() (domain.AudioDeviceSelection, domain
 // SetAudioDevices is dg_audio_set_devices.
 func (c *CoreEngine) SetAudioDevices(capture, playback domain.AudioDeviceSelection) error {
 	c.assertOffUI()
-	return result(c.eng.AudioSetDevices(selectionToBinding(capture), selectionToBinding(playback)))
+	return result(c.binding().AudioSetDevices(selectionToBinding(capture), selectionToBinding(playback)))
 }
 
 // RefreshAudioDevices is dg_audio_refresh_devices.
 func (c *CoreEngine) RefreshAudioDevices() error {
 	c.assertOffUI()
-	return result(c.eng.RefreshAudioDevices())
+	return result(c.binding().RefreshAudioDevices())
 }
 
 // ShutdownDrainDeadline bounds the drain of Shutdown (see Shutdown): events that dgcore still queues when

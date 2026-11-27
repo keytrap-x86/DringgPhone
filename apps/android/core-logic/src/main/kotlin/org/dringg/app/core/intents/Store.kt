@@ -297,7 +297,7 @@ class Store(internal val cfg: StoreConfig) {
      * empty keeps the saved password (edit). Returns the error to show inline, null on success. The engine has no
      * "update account", so an edit removes and re-adds the engine account.
      */
-    fun saveAccount(settings: StoredAccount, password: String?): PresentableError? {
+    fun saveAccount(settings: StoredAccount, password: String?, onlyIfIdle: Boolean = false): PresentableError? {
         if (state.engine != EngineStatus.Running) return failure(Action.SaveAccount, L10n.s.engineNotRunning)
         val st = state
         val existing = st.profiles.find { it.id == settings.id }
@@ -324,7 +324,7 @@ class Store(internal val cfg: StoreConfig) {
             if (existing.settings.hasPassword) {
                 oldPassword = if (newPassword) runCatching { cfg.secrets.password(id) }.getOrNull() else pw
             }
-            val r = performResult(Action.UpdateAccount) { it.removeAccount(old) }
+            val r = performResult(Action.UpdateAccount) { if (onlyIfIdle) it.removeAccountIfIdle(old) else it.removeAccount(old) }
             if (r is IntentResult.Err) return r.error
             update { it.accountRemoved(old) }
         }

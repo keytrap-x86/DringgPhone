@@ -31,6 +31,13 @@ struct RootView: View {
         let incoming = store.state.callList.filter { $0.state == .incoming }
         VStack(spacing: 0) {
             AccountStatusArea(store: store, navigation: navigation)
+            if let profile = dialModel.effectiveProfile ?? store.state.profiles.first {
+                MasterDeviceNoticeView(accountTitle: store.state.profiles.count > 1 ? profile.settings.title : nil, notice: store.hostedGateway.masterNotice(for: profile.id),
+                                       receiveHere: { Task { await store.hostedGateway.setMasterPreference(.thisDevice, for: profile.id) } },
+                                       useAutomatic: { Task { await store.hostedGateway.setMasterPreference(.automatic, for: profile.id) } })
+                    .padding(.horizontal, DGSpace.s4)
+                    .background(Color.dg.surface)
+            }
             Divider().overlay(Color.dg.borderSubtle)
             if let error = store.lastError { ErrorBanner(error: error) { store.dismissError() } }
             // The Calls tab lists incoming (call-waiting) calls itself, with Answer and Decline.
@@ -41,7 +48,7 @@ struct RootView: View {
             Group {
                 switch navigation.tab {
                 case .dial: DialView(store: store, model: dialModel, navigation: navigation)
-                case .calls: CallsView(store: store, audio: audio)
+                case .calls: CallsView(store: store, audio: audio, contacts: contacts)
                 case .history: HistoryView(store: store, model: history)
                 case .contacts: ContactsView(store: store, model: contacts, presence: contactPresence,
                                              dial: dialModel, navigation: navigation, storageURL: contactsURL)
@@ -58,12 +65,11 @@ struct RootView: View {
         // Digits, * and # send DTMF to the focused call when no text field has focus (spec section 11).
         .focusable().focusEffectDisabled()
         .onKeyPress(characters: CharacterSet(charactersIn: "0123456789*#")) { press in
-            guard navigation.tab != .contacts, let call = store.dtmfTarget,
+            guard CallToneKeyInput.permitsTones(press.modifiers), navigation.tab != .contacts, let call = store.dtmfTarget,
                   !(navigation.tab == .dial && dialModel.padMode == .dial) else { return .ignored }
             Task { await store.sendDTMF(press.characters, for: call) }
             return .handled
         }
-        .onChange(of: connectedCount) { old, new in if new > old { navigation.tab = .calls } }
         .onChange(of: incoming.map(\.id)) { old, new in
             guard new.count > old.count, let c = incoming.last else { return }
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
@@ -90,14 +96,11 @@ struct RootView: View {
 
     /// Missed calls count as seen once the Calls tab is on screen in the active window (clears the dock badge).
     private func acknowledgeMissedCalls() {
-        guard navigation.tab == .calls, NSApp.isActive, NSApp.keyWindow != nil else { return }
+        guard navigation.tab == .calls, NSApp.isActive,
+              let window = windows?.mainWindow, window.isVisible, window.isKeyWindow else { return }
         store.clearMissedCalls()
     }
 
-    /// Calls that are dialing or connected (not incoming, not ended).
-    private var connectedCount: Int {
-        store.state.calls.values.filter { $0.state != .incoming && $0.state != .ended && $0.state != .idle }.count
-    }
 }
 
 struct BottomNavigation: View {
@@ -108,7 +111,7 @@ struct BottomNavigation: View {
         HStack(spacing: 0) {
             ForEach(Array(AppTab.allCases.enumerated()), id: \.element) { _, tab in
                 let selected = navigation.tab == tab
-                Button { navigation.tab = tab } label: {
+                Button { if tab == .calls { navigation.showCalls() } else { navigation.tab = tab } } label: {
                     VStack(spacing: 2) {
                         Image(systemName: tab.symbol).font(.system(size: 15))
                         Text(tab == .calls && liveCalls > 0 ? L("Calls (\(liveCalls))") : tab.title).dgText(.caption)

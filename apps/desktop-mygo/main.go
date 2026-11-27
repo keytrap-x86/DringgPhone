@@ -9,6 +9,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"dringgphone/desktop/internal/app"
+	"dringgphone/desktop/internal/automation"
 	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/platform/attention"
 	"dringgphone/desktop/internal/platform/secrets"
@@ -80,6 +82,7 @@ func run() int {
 
 	// 3. Phase 1 of the start-up (identity, single instance, watchdog): a second launch ends here.
 	win := &windowRef{}
+	var core *app.Core
 	host := app.SystemHost{
 		IsUIGoroutine: secrets.MainThreadPredicate(),
 		OSLanguages:   mygo.App.PreferredLanguages, // called once MyGo runs (inside WhenReady)
@@ -92,7 +95,37 @@ func run() int {
 			return nil
 		},
 	}
-	boot := app.NewBoot(app.SystemDeps(os.Args[1:], host), parsed.Options)
+	deps := app.SystemDeps(os.Args[1:], host)
+	var nativePilot *automation.Driver
+	if parsed.Options.Autopilot != nil {
+		var err error
+		nativePilot, err = automation.New(automation.Options{
+			Post: mygo.App.WhenReady,
+			WindowID: func() int {
+				if w := win.get(); w != nil {
+					return w.ID()
+				}
+				return 0
+			},
+			Validate: func(name string) bool {
+				if !strings.HasPrefix(name, "call-") {
+					return true
+				}
+				if core == nil {
+					return false
+				}
+				id, ok := core.Snapshot().DialEffective.Get()
+				return ok && id.String() == strings.TrimPrefix(name, "call-")
+			},
+		})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "[dringg] native UI autopilot is unavailable in this build")
+			return app.ExitFailed
+		}
+		defer nativePilot.Close()
+		deps.AutopilotUI = nativePilot
+	}
+	boot := app.NewBoot(deps, parsed.Options)
 	if boot.Exit {
 		if boot.Fatal != nil && !app.StderrIsTerminal(os.Stderr) {
 			// Launched from the Dock, the Start menu or a launcher: nobody reads stderr, so the user is told in a native
@@ -114,31 +147,46 @@ func run() int {
 	themes := theme.NewManager(&prefs.Memory{}, "", func(source string) { mygo.Theme.SetSource(mygo.ThemeSource(source)) })
 	themes.Start() // before Run: until the saved appearance is read, the system's
 
-	var core *app.Core
+	var incoming *app.IncomingUI
 	gate := &windowGate{}
 	var root *shell.Window // built with the core, in WhenReady
-	exit := func(code int) { mygo.App.Exit(code) }
+	exit := func(code int) {
+		mygo.App.WhenReady(func() {
+			if nativePilot != nil {
+				nativePilot.Close()
+			}
+			if incoming != nil {
+				incoming.Stop()
+			}
+			mygo.App.Exit(code)
+		})
+	}
 
 	// The window's life (one window, focus, close) is app.MainUI; this only creates the toolkit window.
 	var mainUI *app.MainUI
-	newWindow := func() app.UIWindow {
+	newWindow := func() (app.UIWindow, error) {
 		// The chrome the integrated title bar needs, per OS (kit.TitleBarWindowOptions). The options are copied into the literal
 		// below: the web guard (internal/noweb) wants NewWindow to be given a literal that carries Content.
 		var base mygo.WindowOptions // only the title bar fields of the result are used
 		chrome := kit.TitleBarWindowOptions(kit.CurrentOS(), base)
-		w := mygo.NewWindow(mygo.WindowOptions{
-			Title:                appName,
-			StateKey:             "main", // the window remembers its place and size; the folder is the development identity's (configureStorage ran first)
-			Width:                960,
-			Height:               640,
-			MinWidth:             320,
-			MinHeight:            480,
-			BackgroundColor:      tokens.WindowBackgroundCSS, // follows the appearance before the first paint
-			TitleBarStyle:        chrome.TitleBarStyle,
-			TrafficLightPosition: chrome.TrafficLightPosition,
-			HideWindowButtons:    chrome.HideWindowButtons,
-			Content:              ui.View(root.View),
+		w, err := tryCreateWindow(func() *mygo.Window {
+			return mygo.NewWindow(mygo.WindowOptions{
+				Title:                appName,
+				StateKey:             "main", // the window remembers its place and size; the folder is the development identity's (configureStorage ran first)
+				Width:                960,
+				Height:               640,
+				MinWidth:             320,
+				MinHeight:            480,
+				BackgroundColor:      tokens.WindowBackgroundCSS, // follows the appearance before the first paint
+				TitleBarStyle:        chrome.TitleBarStyle,
+				TrafficLightPosition: chrome.TrafficLightPosition,
+				HideWindowButtons:    chrome.HideWindowButtons,
+				Content:              ui.View(root.View),
+			})
 		})
+		if err != nil {
+			return nil, err
+		}
 		win.set(w)
 		root.SetChrome(kit.NativeChrome(w))
 		root.Bind(w)
@@ -148,7 +196,7 @@ func run() int {
 			root.Unbind()
 			win.set(nil)
 		})
-		return closeGuarded{w}
+		return closeGuarded{w}, nil
 	}
 
 	// Closing the last window must not quit by itself: the core decides (close-to-tray, or the shutdown first).
@@ -170,6 +218,7 @@ func run() int {
 			core.AppActivated()
 		}
 	})
+	bindMainActivation(mygo.App, gate.Show)
 
 	mygo.App.WhenReady(func() {
 		// 4. Phase 2: the core. It needs the running toolkit (the OS language), so it is built here.
@@ -182,7 +231,48 @@ func run() int {
 		core = c
 		core.OnExit(exit)
 		root = mount(core, themes, kit.CurrentOS())
-		mainUI = app.NewMainUI(core, app.UIToolkit{Post: mygo.App.WhenReady, NewWindow: newWindow})
+		if nativePilot != nil {
+			root.SetProbes(nativePilot.Probes())
+		}
+		var showCalls func()
+		incoming = app.NewIncomingUI(core, app.IncomingToolkit{
+			Post:       mygo.App.WhenReady,
+			Foreground: func() bool { w := mainUI.Window(); return w != nil && w.IsFocused() },
+			Present:    func() { gate.AfterRelease(mainUI.OpenIncoming) },
+			NewWindow: func() app.IncomingWindow {
+				x, y := incomingPosition(mygo.Screen.PrimaryDisplay().WorkArea)
+				w, err := tryCreateWindow(func() *mygo.Window {
+					return mygo.NewWindow(mygo.WindowOptions{
+						Title: appName, Width: int(tokens.IncomingPopupWidth), Height: int(tokens.IncomingPopupHeight),
+						X: x, Y: y, Hidden: true, Frameless: true, Panel: true,
+						AlwaysOnTop: true, SkipTaskbar: true, DisableResize: true, DisableClose: true,
+						BackgroundColor: tokens.WindowBackgroundCSS,
+						Content: ui.View(func(c *ui.Context) {
+							root.PopupView(c, func() {
+								if showCalls != nil {
+									showCalls()
+								}
+							})
+						}),
+					})
+				})
+				if err != nil {
+					fmt.Fprintln(os.Stderr, "[dringg] the incoming-call panel could not be opened")
+					return nil
+				}
+				off := themes.Subscribe(func(theme.Preference) { w.Update(func() {}) })
+				w.OnClosed(off)
+				return w
+			},
+		})
+		mainUI = app.NewMainUI(core, app.UIToolkit{
+			Post: mygo.App.WhenReady, NewWindow: newWindow, Changed: incoming.Refresh,
+			OpenFailed: func(message string) {
+				if !app.StderrIsTerminal(os.Stderr) {
+					mygo.Dialog.Error(appName, message)
+				}
+			},
+		})
 		// MainUI provides Dispatch and ShowMain; the shell adds ShowCalls, OpenSettings and PrefillDial (a launch link fills the
 		// dial field and never dials). ConfirmQuit stays unset, so a quit with live calls sets Snapshot.QuitPending and the
 		// window asks.
@@ -195,7 +285,10 @@ func run() int {
 		hooks := mainUI.Hooks()
 		gate.show = hooks.ShowMain
 		hooks.ShowMain = gate.Show
-		core.SetUI(root.Hooks(hooks))
+		hooks = root.Hooks(hooks)
+		showCalls = hooks.ShowCalls
+		core.SetUI(hooks)
+		incoming.Start()
 		// The saved appearance is read on the SLOW lane BEFORE Start queues the engine behind it, and the window opens once it is
 		// applied: it never opens in the wrong appearance, and no file is read on the UI goroutine.
 		seedAppearance(core, themes, mygo.App.WhenReady, func() {
@@ -208,6 +301,18 @@ func run() int {
 	return app.FinishRun(b, core, mygo.App.Run(), os.Stderr)
 }
 
+type activationHost interface {
+	OnActivate(func(hasVisibleWindows bool)) func()
+}
+
+// OnActivate is the explicit Dock/Finder reopen request, distinct from merely
+// becoming active (which only rechecks notification permission above). Always
+// honor that user request, including a minimized window counted as visible.
+// The gate queues a reopen received before core/theme setup and drops it on quit.
+func bindMainActivation(host activationHost, show func()) {
+	host.OnActivate(func(bool) { show() })
+}
+
 // windowGate is the one gate every opening of the main window passes: the first window of the start and every later show request of
 // the core. Until Release (the saved appearance was applied, or its fallback ran out) a show is only remembered, so that no window ever
 // opens in the wrong appearance, whichever way it was asked for; Release then opens the first window and, if a show was asked
@@ -217,6 +322,9 @@ type windowGate struct {
 	mu       sync.Mutex
 	released bool
 	queued   bool
+	// A ringing request before appearance is ready needs only one guarded
+	// presentation, regardless of how many incoming calls arrive meanwhile.
+	afterRelease func()
 	// show opens or shows the window (the hook MainUI provides); quitting reports that the shutdown began. Both are set before the
 	// first Show or Release.
 	show     func()
@@ -240,6 +348,22 @@ func (g *windowGate) Show() {
 	g.show()
 }
 
+// AfterRelease defers the incoming presentation until the initial appearance is
+// applied. Both callers and Release run on the UI goroutine. Unlike Show's plain
+// activation request, fn rechecks current ringing before touching a window.
+func (g *windowGate) AfterRelease(fn func()) {
+	g.mu.Lock()
+	if !g.released {
+		g.afterRelease = fn
+		g.mu.Unlock()
+		return
+	}
+	g.mu.Unlock()
+	if !g.isQuitting() {
+		fn()
+	}
+}
+
 // Release opens the gate: first opens (or deliberately does not open) the first window; a show asked before follows it. Idempotent.
 func (g *windowGate) Release(first func()) {
 	g.mu.Lock()
@@ -249,7 +373,9 @@ func (g *windowGate) Release(first func()) {
 	}
 	g.released = true
 	queued := g.queued
+	after := g.afterRelease
 	g.queued = false
+	g.afterRelease = nil
 	g.mu.Unlock()
 	if g.isQuitting() {
 		return
@@ -257,6 +383,9 @@ func (g *windowGate) Release(first func()) {
 	first()
 	if queued && !g.isQuitting() && g.show != nil {
 		g.show()
+	}
+	if after != nil && !g.isQuitting() {
+		after()
 	}
 }
 

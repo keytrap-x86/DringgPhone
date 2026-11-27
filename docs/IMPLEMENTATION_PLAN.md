@@ -1,8 +1,182 @@
 # Tauri migration implementation plan
 
+## Signed MyGo macOS field builds (2026-11-27)
+
+Completed the authorized Intel build plus Developer ID signing, notarization and stapling of both macOS architecture packages. Startup/reopen/incoming fixes and direct recovery are included. Physical Intel execution, GUI behavior, microphone/TCC and real WeAccess recovery remain field gates.
+
+Current archives: [Intel x86_64](../build/desktop-mygo/dist/direct-recovery-window-intel-developerid-20261126T2322Z/dringgphone-mygo-dev-0.1.0-direct-recovery-window-20261126T2322Z-macos-intel-notarized.zip), **13,942,112 bytes**, SHA256 `729d06b56fe32b16fcb192b58d4a9753de66c36c79ff13791691bcfd4e6aa169`; [Apple Silicon arm64](../build/desktop-mygo/dist/direct-recovery-window-arm64-developerid-20261126T2322Z/dringgphone-mygo-dev-0.1.0-direct-recovery-window-20261126T2322Z-macos-arm64-notarized.zip), **13,221,155 bytes**, SHA256 `0d7a2c39ccab4c9ff1ac66d0e0656dcdca3b2d43b3379a331b02497a777748f0`. Both require macOS 14+ and keep `org.dringg.phone.mygo.dev`.
+
+Both packages have Developer ID signatures (team `5547MCNU8G`), hardened runtime, secure timestamps, main-app audio-input entitlement only, accepted notarization and stapled tickets. Strict signature, ticket and Gatekeeper assessment pass on the build Mac, including the extracted archives. Seven tests using the exact signed Intel core passed under Rosetta with no skips; ARM64 reuses prior lifecycle evidence with unchanged Mach-O sections/payload after signing. No app GUI, physical Intel Mac, microphone or provider recovery was executed. [Intel receipt](../build/desktop-mygo/dist/direct-recovery-window-intel-developerid-20261126T2322Z/BUILD-REPORT.json), [ARM64 receipt](../build/desktop-mygo/dist/direct-recovery-window-arm64-developerid-20261126T2322Z/BUILD-REPORT.json) and [field guide](../build/field-tests/2026-11-26-direct-recovery/TEST-MAC-ANDROID.txt) record exact scope. Android and deployed backend/HTTPS status below are unchanged; public gateway SIP 5061 verification remains incomplete. Parity totals and the 24 remaining proposals are unchanged.
+
+## Startup, reopen and incoming field build (2026-11-27)
+
+Historical ad hoc package checkpoint: its Mac ZIP is superseded by the [signed Intel/ARM64 packages](#signed-mygo-macos-field-builds-2026-11-27). Its source tests and backend/Android scope remain applicable as recorded.
+
+Completed and independently reviewed the missing explicit Dock/Finder reopen handler, first-window show/minimized restoration, and once-per-new-ringing-call presentation with stale/shutdown guards. The current destination/drafts survive. Real-window startup/reopen/incoming foreground, permissions, physical audio and live WeAccess recovery remain field gates.
+
+Current [Mac arm64 Dev ZIP](../build/desktop-mygo/dist/direct-recovery-window-20261126T2306Z/dringgphone-mygo-dev-0.1.0-direct-recovery-window-20261126T2306Z-macos-arm64.zip): **13,208,913 bytes**, SHA256 `3f49e0bf253848b0c9b4b234ff06baf5d95caa37734d87706d614001488643fa`; [build receipt](../build/desktop-mygo/dist/direct-recovery-window-20261126T2306Z/BUILD-REPORT.json). Android's universal Dev APK is unchanged: SHA256 `ed88836c977e551e936eeabc204ac1e23fb4b98ca1150eb5754012c1c98ad7f5`; [Android receipt](../build/field-tests/2026-11-26-direct-recovery/Android/20261126T221809Z/BUILD-RECEIPT.json). The [aggregate receipt](../build/field-tests/2026-11-26-direct-recovery/FIELD-TEST-RECEIPT.json) and [updated field guide](../build/field-tests/2026-11-26-direct-recovery/TEST-MAC-ANDROID.txt) identify the current packages and safe Dev installation.
+
+Affected headless suites passed; the final reopen delta passed three repetitions, targeted race, vet and no-web checks, with independent review. Mac signature/extracted-tree checks pass, and the packaged core matches the exact library already covered by seven lifecycle tests. No GUI/device/provider execution is inferred. Current parity remains **1,101 tested, 90 ported, 75 gaps, 48 n/a, 0 todo**, including 48 unaccepted divergences and **24 proposals**.
+
+Backend deployment **succeeded**: schema 9 is active with service/timer running, image `sha256:28db36d9b43784647676813ee8cd197a34701f5cd484c9e5b4a49bdb67c0deb2`; see the [deployment receipt](../build/releases/direct-recovery-gateway-20261127.json) and [actual cutover record](../build/field-tests/2026-11-26-direct-recovery/Backend/remote-20261127/cutover.json). Public HTTPS coordination is healthy (health 200, protected accounts 401), and hostname-verified Tailscale TLS 1.2 passed. Public gateway SIP port 5061 refused connections from Mac/server; a possible shared-LAN hairpin remains unproven, so full public SIP verification is incomplete. The fixture smoke was explicitly skipped without writes. The direct WeAccess field test uses the provider's own SIP route plus HTTPS coordination and may proceed; actual provider recovery, GUI/device behavior and audio remain unverified.
+
+## Local direct-recovery build checkpoint (2026-11-26)
+
+Historical checkpoint: its Mac ZIP is superseded by the [2026-11-27 field build](#startup-reopen-and-incoming-field-build-2026-11-27); Android is unchanged. Backend status below describes that earlier checkpoint.
+
+Complete locally: Go/MyGo macOS arm64 Dev ZIP packaging/signature verification plus seven headless tests against its packaged SIP core; Android universal ARM64/x86_64 Dev APK with freshly rebuilt native SIP, real audio, FCM and compiled recovery checks. Open gates are backend deployment and reciprocal WeAccess field execution, including GUI startup, permissions and physical audio. Confirm deployment before interpreting field-test recovery results.
+
+Artifact SHA256 identities are Mac `1b207089f107a2d77cfe03560aba0ba2445511d3b89aa8a6f8aea9e6bada9e13` and Android `ed88836c977e551e936eeabc204ac1e23fb4b98ca1150eb5754012c1c98ad7f5`. Receipts: [Mac build](../build/desktop-mygo/dist/direct-recovery-20261126T2220Z/BUILD-REPORT.json), [packaged-core lifecycle](../build/desktop-mygo/dist/direct-recovery-20261126T2220Z/PACKAGED-CORE-VALIDATION.json), [Android build](../build/field-tests/2026-11-26-direct-recovery/Android/20261126T221809Z/BUILD-RECEIPT.json). The [field guide](../build/field-tests/2026-11-26-direct-recovery/TEST-MAC-ANDROID.txt) and [aggregate receipt](../build/field-tests/2026-11-26-direct-recovery/FIELD-TEST-RECEIPT.json) preserve identities, installation cautions and exact paths.
+
+Backend status at this checkpoint: **not deployed**. The v2 bundle was uploaded through Termius to the verified root session on `srv-dev100.100.200.2`; preflight stopped on 15 inherited AppleDouble metadata entries missing from the manifest. Actual runtime files match, and read-only schema8 integrity/foreign-key checks pass; a strict manifest correction is being prepared. No service cutover or successful direct-provider recovery is claimed. Earlier dated deployment and release records below remain historical.
+
+## Full release rebuild (2026-11-18)
+
+Completed fresh application builds for every existing target: native macOS plus iOS device/simulator, production signed Android ARM64, GPUI/Tauri macOS, Windows x64 and Linux ARM64. Source and versions remain unchanged. Frozen C++ archives and cached dependencies were reused; actual application compilation and fresh signature/native/archive checks are recorded separately from reused functional tests.
+
+Root collection is complete with 14 current artifacts and six preserved historical APKs. Windows installer payload matches the portable executable; Android production certificate/38-export/16-KiB checks, Apple signing/ZIP trees, macOS Mach-O/assets and Linux source/ELF/assets checks pass. New runtime checks are bounded isolated GPUI render/clean shutdown on macOS/Linux and Linux Tauri eight-second survival only. No Apple/Android/Windows production runtime or provider ringing/media/push test was added.
+
+Current hashes and verification limits are in [TEST_REPORT.md](TEST_REPORT.md). Closure evidence: [Apple](../build/releases/rebuild-apple-20261118.json), [Android](../build/releases/rebuild-android-20261118.json), [Windows](../build/releases/rebuild-windows-20261118.json), [macOS Rust](../build/releases/rebuild-macos-rust-20261118.json), [Linux](../build/releases/rebuild-linux-20261118.json) and [final aggregate](../build/releases/rebuild-final-20261118.json). Historical source-pinned functional suites and main-screen recovery remain reused evidence. The deployed no-daily-quota gateway is unchanged; no server cutover, source change or version bump was part of this work.
+
+## Main-screen master observation (2026-11-17)
+
+Completed: unconditional observable snapshot read before `freshAccount()` guards, retaining network, claim-generation and three-second authority validation. Shared 371 XCTest including seven live skips plus 39 Swift Testing functions / 63 executions; macOS 33 XCTest plus eight functions / ten executions; iOS 90 passed and one existing package-host skip. The mounted actual RootView regression reproduces three old-order failures and passes all five update/expiry/recovery states without Settings/native events. Three Apple Release products are rebuilt and staged.
+
+Live verification is complete in the rebuilt root macOS app: cold launch, asynchronous restoration of one existing profile, SIP 200 and main notice `Appels sur ce Mac` with routing options, without opening Settings. No real edit/delete/switch/call was performed. Current artifact hashes are in [TEST_REPORT.md](TEST_REPORT.md); closure evidence is [before proof](../build/releases/master-observation-before-20261117.json), [Apple build/test receipt](../build/releases/master-observation-apple-20261117.json), [live main-screen proof](../build/releases/master-observation-live-20261117.json) and [final aggregate](../build/releases/master-observation-final-20261117.json). The no-daily-quota gateway and non-Apple source/artifacts are unchanged and retain their earlier evidence. No startup timing, continuous stability or physical ringing/media/push result is inferred.
+
+## Daily enrollment quota removal (2026-11-17)
+
+Completed server change: both per-IP/global daily enrollment quotas and the obsolete environment setting are removed. Frozen source `fa3fec41c261eb4fac227c9b40c1c8adeac2f2c8ef3025a877ecc3b59d8873aa` (62 files) is deployed as `sha256:229fe3d7fe47dd40e2bc1be86e5784cb0191b244c3e7304dfd6445e8c907cac9`, taken from the [authoritative gateway receipt](../build/releases/quota-removal-gateway-20261117.json). Existing identities/keys and authentication/proof/request/pending/resource bounds remain.
+
+Validation is complete: local 220/220 in 10.234 seconds; candidate 219 passed/one Docker-CLI-only skip; runtime hashes and schema-8 integrity/foreign keys; all five deployment phases and 23 live checks. Silent-disconnect handoff measured 3.066 seconds. Six added held streams plus two reserved live-client slots passed five load rounds without PID-limit events. Original records, three unexpired monotonic rate counters, 26 other containers, isolation and service/TLS checks were preserved; eight runners were archived and removed.
+
+No client source/build change was needed: the 14 current binaries and their hashes/evidence are reused, with earlier native UI proof at its original scope. Closure: [final aggregate](../build/releases/quota-removal-final-20261117.json) and [local test receipt](../build/releases/quota-removal-local-tests-20261117.json). Prior daily-cap deployments below are historical; no new physical/provider ringing, media or push test is claimed.
+
+## Native hosted enrollment recovery (2026-11-17)
+
+Confirmed live cause: native macOS enrollment begin 201 then completion 429, alongside SIP registration 200. A fourth new identity behind one IP exceeded the former daily per-IP cap of three; global creations were five of ten. Current proof attempts were zero, and offline native CryptoKit-to-OpenSSL interoperability passed.
+
+Completed implementation/build work:
+
+- Backend rate policy: per-IP default ten per day, bounded 1–10 override, unchanged global ten-per-day cap and authentication/proof/begin/pending restrictions; precise 429 Retry-After with the existing JSON body. Source `20d8460febe1699f9b9ada7eab754c407a3da766c94316a8d7454ced78f61f55`, image `sha256:29346672a3105b7e364d21889b5d4eaf6f6b97562fd2ad466d741d90736b01fc`, is deployed and healthy. Original records, 26 other containers and security/resource caps are preserved; candidate validation discovered 219 tests with one Docker-CLI-only skip.
+- Apple rate handling: explicit localized error, bounded independent cooldowns, stable key/bearer, persisted pending nonce/challenge/DER proof, exact pre-expiry reuse and nonce-only renewal after expiry. Cancellation/Keychain and near-expiry idempotency regressions are covered.
+- Shared Apple 371 XCTest including seven live skips plus 38 Swift Testing functions / 62 executions; native macOS 33 XCTest plus seven functions / nine executions; iOS 90 passed and one existing package-host skip. All three Release products rebuilt and staged. See the schema-6 [Apple rate-recovery build receipt](../build/releases/apple-rate-limit-recovery-20261117.json).
+
+Final verification completed: all 23 live gateway functional checks passed, silent-disconnect handoff measured 3.084 seconds, and a six-added-stream load check reserved two live-client slots without PID-limit events. The actual rebuilt root macOS app restored one existing profile, registered SIP with 200, showed this Mac as master and enabled Edit/Remove on ordinary row selection with legible selected text. No real Save/Delete/switch or call was performed. Current source/artifact hashes are recorded in [TEST_REPORT.md](TEST_REPORT.md); closure evidence is [live macOS recovery](../build/releases/macos-enrollment-live-recovery-20261117.json), [gateway verification](../build/releases/enrollment-gateway-20261117.json) and [final aggregate](../build/releases/enrollment-recovery-final-20261117.json). Counters and existing identities are preserved, with no manual key grant or diagnostic SIP credential read/log/upload. Prior Rust/Android outputs remain valid for unchanged source. Physical ringing/media, production push and Windows execution retain their unverified scope; earlier checkpoints below are historical.
+
+## Compact master notices and three-second failover (2026-11-17)
+
+This checkpoint supersedes the prior card layout, fifteen-second timing and release checklist below.
+
+Completed implementation and executed checks:
+
+- Compact neutral call-reception rows on native Apple, Android, GPUI and Tauri; duplicate Apple master summary removed; eligible inline Receive and secondary Automatic controls preserve account scope and accessibility.
+- Actual three-second server readiness, one-second held polls, exact native gateway-mode declarations, independent maintenance/renewal and request-start expiry with legacy metadata compatibility.
+- Native-instance, password-only same-ID replacement, stale binding and applied gateway-group guards; bounded graceful withdrawal and separate mobile background push intent.
+- Production gateway cutover and 23 synthetic live HTTP checks, including a measured 3.088-second silent-device handoff; resource/isolation, original-record preservation, cleanup, HTTPS authorization and trusted SIP TLS checks.
+- Desktop 455 reported Rust checks including subprocesses, one ignored; GPUI UI 67 and localization 10; Clippy passed. Tauri frontend 44, strict Svelte zero errors/warnings, full browser 53 plus final focused 12. Native Tauri's 36 tests are retained from the unchanged three-second native source.
+- Android 0.1.6/code 7 production-signed APK, fresh 185 app tests in each FCM flavor, eight device cases, final minified cold-start/Exit checks and compact UI review. Core-logic 223, binding 27 and native 295 evidence is explicitly reused from unchanged 0.1.5 sources.
+- Linux ARM64 releases rebuilt from 398 matching source files with two non-Linux generated schemas excluded; Tauri production assets are embedded. GPUI clean-shutdown smoke and Tauri bounded-survival scope are recorded separately.
+- Native macOS Accounts interaction verified through real pointer actions in a bundled fake-account fixture: selection, correct-account Edit/Remove confirmations, independent switches, native context menu, double-click and selected-text contrast. The final native suite passed 33 XCTest plus seven Swift Testing functions / nine executions; its direct table/keyboard tests have narrower event scope than the bundled click check.
+
+Release builds and root recollection are complete, including the final native macOS interaction source. The 14 current artifact sizes/hashes are recorded in [TEST_REPORT.md](TEST_REPORT.md) from the collected manifest, with the aggregate receipt at [releases/verification.json](../releases/verification.json) and archival [compact-master-three-second-final-20261117.json](../build/releases/compact-master-three-second-final-20261117.json). The original bundled baseline also worked, so no reproduced gesture root cause is claimed; ignored unbundled SwiftPM events are excluded as product evidence. Windows runtime and real provider/media/push field checks remain unexecuted, rather than blocking these authorized builds.
+
+## Compact receiving-call notice (2026-11-17)
+
+In progress after the main-window UI review: replace the framed master panels with a neutral compact destination row, remove duplicate Apple header text, keep one eligible Receive here action, and move Automatic into an accessible options menu. Unknown authority shows a quiet reconnecting row without disabled action stacks. Native Apple and web renders are being checked at narrow widths in French/light/dark; final platform rebuilds and artifact collection will supersede the three-second checkpoint below. No gateway or realtime-policy change is part of this UI correction.
+
+## Three-second disconnect failover (2026-11-17)
+
+Completed: three-second server eligibility, backward-compatible metadata negotiation, exact native gateway readiness guard, independent heartbeat/maintenance scheduling, monotonic client deadlines and native identity/generation fences. The production cutover passed 23 live functional checks with a 3.088-second silent-disconnect handoff. Synthetic load, original-record preservation, cleanup, HTTPS protection and trusted SIP TLS checks passed.
+
+Desktop validation reports 454 passing Rust checks including subprocesses (one ignored), 43 frontend tests, 36 native Tauri tests, 49 browser checks, strict Svelte and Clippy. Gateway local suite: 212 passed; production candidate: 212 discovered, one Docker-CLI-only skip. Apple builds and tests are complete. Remaining release work: finish Android signed packaging, prove Linux Tauri frontend embedding, collect final artifacts, and audit the root manifest/checksums.
+
+
+## Manual master selection and faster real time (2026-11-17)
+
+Completed: authoritative manual selection and automatic reset; prominent main-screen controls on every client; faster readiness publication/recovery; safe existing-hosted-route adoption; stale-response and concurrent-intent fences; bounded graceful shutdown withdrawal; Android signed release, Windows standalone applications/installer, native/Tauri macOS, unsigned iOS device/simulator and Linux ARM64 rebuilds.
+
+Gateway schema 8 is deployed: 204 local tests, candidate tests/migration, 20 live functional checks, live polling/resource verification, public HTTPS/auth/TLS verification and scoped cleanup. Final artifacts and hashes are in the root git-ignored `releases/` folder. Field verification of physical incoming calls/media and Windows execution remains outstanding; it is not implied by successful builds. See `TEST_REPORT.md` for evidence.
+
+## Root release folder (2026-11-17)
+
+Distributable artifacts are collected directly in the root `releases/` directory, ignored by `/releases/`.
+This includes standalone executables, production APKs, macOS `.app` bundles and platform archives. Standard
+release build commands stage their outputs there; `pnpm release:collect` collects existing builds.
+See `releases/README.md` and `releases/manifest.json` for downloads, source paths and hashes.
+
+## Current automatic coordination completion (2026-11-17)
+
+Implemented automatic per-installation P256 enrollment and account-scoped credential matching across devices, removed
+application code association, and retained original provider settings and explicit mobile hosted-upload consent.
+Desktop gateway adoption uses protected per-device credentials and atomic idle-only native reconfiguration. Actual
+gateway registration controls readiness; a verified-contact upstream refresh covers single-contact providers.
+Credential changes invalidate stale replies; paused routes remain protected; quitting survives a full refresh queue.
+
+Deployed the schema 7 server after a private schema 6 migration rehearsal and stopped-writer backup. Candidate/runtime
+hashes, existing records, all 26 other containers, public health/auth/TLS, 15 live functional checks, eight held relay
+polls and temporary-runner cleanup passed. The earlier schema 6 image and both private migration backups remain on
+France; do not restore an old database over newer writes.
+
+Rebuilt the signed release APK, both Windows desktop applications and installer, native/Tauri macOS plus GPUI, and
+unsigned iOS device/simulator products. Both Linux ARM64 releases built offline; GPUI passed headless startup and Tauri survived its bounded Xvfb check. Review exact signatures,
+hashes and checks in `TEST_REPORT.md` and the artifact receipts. Remaining acceptance is user installation and actual
+provider/device ringing, media, FCM under physical Doze/after exit, iOS APNs, Windows runtime, full call-plus-API load
+and renewal/reboot checks. Earlier plans below are historical checkpoints.
+
+## Authorized build/deploy completion (2026-11-17)
+
+Completed the requested server build/deployment and Android release build. Gateway schema5→6 migration was tested on
+a private copy, then applied after a consistent stopped-writer backup. The prior image and schema5 backup remain on
+the French host. Public readiness/auth/TLS, original-record/runtime isolation preservation, live ephemeral realtime
+handoff/cleanup and eight-held-connection checks pass. Temporary transfer listeners/uploads and remote runner files
+were removed, with no new SSH credentials. Do not restore schema5 after new writes without reconciling newer state.
+
+Android 0.1.2/code 3 is signed with the existing production key and staged under `build/releases`; its earlier APK
+remains intact. Unit/lint/signature/alignment and isolated minified native startup/Exit/reopen checks pass. Remaining
+acceptance: user installation, real hosted incoming/outgoing calls/media, physical multi-device handoff, FCM under
+screen-off/Doze and after manual exit, full concurrent-call-plus-API load, renewal/reboot, Windows/Linux runtime and
+hosted iOS APNs wake. The rollout does not imply those unexecuted gates are complete.
+
+## Explicit Settings exit (2026-11-17)
+
+Implement a durable Android manual-exit policy, gate all headless/call entry points, stop sources, run bounded local
+and own-device gateway cleanup, and terminate tasks/process without deleting saved configuration or globally pausing
+paired devices. Confirm active-call loss and preserve launcher-only reopen semantics. Expose full quit from General
+settings on Tauri and native macOS through their established quit pathways. Record unit, compile and browser checks
+in `TEST_REPORT.md`. Physical-device exit, delayed FCM receipt and subsequent explicit reopen remain acceptance gates
+unless separately executed; no distribution signing or release upload is part of this change.
+
+## Hosted realtime/master work package (2026-11-17)
+
+Source implementation adds tenant-owned pairing/account adoption, protected idempotent enrollment retries, bounded
+live device leases, deterministic computer priority, mobile push fallback and per-device master labels. The gateway
+checks one winner before push/Dial and during wake; explicit local opt-out is distinct from OS suspension. Tauri,
+Android and native Apple clients preserve existing provider accounts and fail closed when hosted secrets are missing.
+
+Acceptance completed in source: backend election/security/expiry/race tests; Tauri shared/native/UI checks and compact
+browser coverage; platform-specific Android/Swift evidence listed in `TEST_REPORT.md`. No push, deployment, publishing
+or distribution signing was performed for this work package. Release acceptance still needs a separately authorized
+gateway rollout with private database backup/schema migration and rollback review, upgraded paired device builds,
+real incoming/outgoing/media calls, computer disconnect/sleep/network-loss transitions, Android FCM wake and local
+opt-out verification. Hosted iOS APNs wake is additional implementation work; foreground realtime is not proof of
+background incoming-call delivery. Windows/Linux runtime remains unverified.
+
 The native macOS apps remain the functional reference. This plan records work packages against the current repository and evidence. Implementation and compile success are not the same as release verification. User production data, physical hardware, OS permission flows, and untested platforms remain explicit release gates.
 
 ## Work packages and status
+
+User-requested Android update: version 0.1.1/code 2 uses the existing production package and signing identity so it
+can replace 0.1.0/code 1 in place. Gate handoff on APK package/version/certificate comparison and alignment checks;
+actual installation on the user's phone remains their next step. No new functional test scope is claimed from a
+version-only change.
+
+Android startup/responsiveness follow-up (2026-11-17): replace the synchronized presence membership cache that
+caused invalid minified monitor handlers; preserve IO startup and expose safe preparation/factory failure evidence.
+Use whole-screen dialer scrolling and adaptive navigation for compact/large-text layouts. Validate the real JNI
+container and the final minified APK independently, since instrumentation can change R8 optimization. Executed
+results are in `TEST_REPORT.md`; repeat physical Android 11/other-version startup and provider/audio/keyboard/TalkBack
+checks before claiming those field gates. Only local development signing is used for this follow-up.
 
 | ID | Work / ownership | Status and evidence | Remaining acceptance gate |
 |---|---|---|---|
@@ -128,3 +302,67 @@ and Tauri validation remains unchanged, and no new physical-device result is cla
 ## Hosted caller-name encoding correction (2026-11-16)
 
 Complete in source: narrowly conditional raw-From legacy display recovery before the forwarded phone leg, with privacy/mismatch/length/protocol guards. The full backend suite passed 150/150 tests. Four isolated network-none Asterisk 20.6 cases under the 96-PID/384 MiB/0.75-CPU limits reproduced the pre-fix loss and verified repaired Latin-1/CP1252 smart quotes plus unchanged valid UTF-8 on the actual TLS phone From header; cancellation left zero channels. Android/JNI/notification code and APK `82035297…414c37`/native core `f0777527…8053c` are unchanged. Binary/source provenance confirms the existing native legacy fallback and byte-array UTF-8 bridge; no Android rebuild is needed. The worker-only French image `10dad1631db620ac10adfbcf4d9de714fde0362da961edca43871ca51aedc430` is deployed. Remote 4/4 image validation passed under the same limits; public health 200, anonymous-account 401 and hostname-trusted SIP TLS 5061 passed. Provider registration is Registered with zero channels, and the gateway/renewal timer are active. Database/secret mounts, runtime isolation, DNS/network and all 26 other containers were preserved. Real-provider repeat calls, Android notification display after this fix and answered media remain separate field checks.
+
+## Dedicated call window and full controls — Tauri phase (2026-11-17)
+
+- Complete: hidden singleton call webview, pop-on-new-call transition, safe close/hide and bounded reopen commands;
+  preserve main navigation and keep one native worker authoritative across both windows.
+- Complete: answer/decline/hangup, mute, hold/resume/switch, call-ID keypad, audio selection and metadata/copy.
+- Complete: blind transfer to contact/typed destination; supervised consultation with hold, answer-gated completion,
+  cancellation/return, native recovery and genuine same-account REFER/Replaces through the additive core API.
+- Executed: 40 frontend tests, 45 browser tests (six call-specific), 41 native Tauri tests, 276 shared tests and local SIPp
+  attended success/failure plus existing blind-transfer/NOTIFY regressions. Typecheck/build and strict native
+  Clippy pass. Exact commands and transfer counts are in `TEST_REPORT.md`.
+- Complete for local build scope: final normal arm64 macOS development app rebuilt with the isolated Tauri dev
+  identity and verified ad hoc signature; temporary QA bundle/configuration removed. Native UI discovery stalled
+  before an observed call, so this package does not close the OS popup or provider-media gates.
+- Open: observe real OS popup/focus/close/reopen, exercise provider-supported replacement and media through the
+  packaged UI, and verify physical audio and Windows/Linux runtime. No push, deployment, publication or distribution
+  signing was part of this Tauri phase. Native interfaces remained unchanged until the desktop extension below.
+
+
+## Native macOS and GPUI desktop extension (2026-11-17)
+
+- Implemented: native macOS singleton AppKit call window and GPUI call window, new-live-call policy, safe close,
+  Calls reopening and main-workspace preservation.
+- Implemented: in-window keypad, answer/decline/hangup, mute, hold/resume/switch and audio selection, with native
+  state/capability rules and explicit call-ID tone validation.
+- Implemented: contact/typed blind and supervised transfer, original-call hold, answer-gated attended completion,
+  cancellation/return and failure/unknown-outcome recovery through shared SIP-core APIs.
+- Built: native macOS release `.app`, optimized GPUI executable and Tauri release `.app`; arm64 artifacts and local
+  ad hoc signatures verified. Exact paths are in `TEST_REPORT.md`.
+- Validation: see the executed Swift, GPUI, Tauri and packaging receipts in `TEST_REPORT.md`. Build and test success
+  remain distinct from a real-provider transfer/media workflow and Windows/Linux desktop execution.
+- Remaining field gates: incoming-call popup/focus in the full packaged applications, provider-supported
+  replacement/media, physical audio and complete assistive-technology coverage. No push, deployment, publication
+  or distribution signing is included.
+
+## Windows x64 release follow-up (2026-11-17)
+
+- Complete: rebuild/audit the static Windows native core from current source, including the attended-transfer ABI.
+- Complete: Tauri Windows all-target check and strict Clippy, production frontend check/build, portable release
+  link and system-only DLL-import verification.
+- Complete: unsigned Tauri NSIS installer, extracted application payload matching the audited portable executable;
+  staged artifacts, SHA256 checksums and verification JSON are in `build/releases/windows-x64`.
+- Complete: GPUI Windows optimized executable using sixteen genuine FXC-compiled HLSL shaders and the current
+  static native core; final x64 GUI/import/hash audit verifies all bytecode blobs embedded. The cross-build uses
+  a private source snapshot/build-script override and preserves the repository lockfile and installed crate cache.
+- Open: execute the Windows applications and verify popup/focus/close, transfer/provider/media, hardware and
+  accessibility behavior. The native SwiftUI app has no Windows target. No distribution signing or publication
+  is authorized by this local build request.
+
+## MyGo continuation checkpoint (2026-11-26)
+
+Completed the requested sequence: shared Dial/Contacts placement guard; transfer Dialog semantics and focus restoration; native widget autopilot. Each lot received independent review. Native input uses a locally authored compatibility module pinned to MyGo v0.10.0, with bounded app-local events and hidden-frame preparation. `Core.Start` requires this driver; the legacy core-only regression helper is not a user-facing fallback.
+
+The full account/call/cleanup scenario passes on the production five-screen mount through actual native windowHost dispatch with a memory OS surface and fake SIP engine. Existing accounts are preserved. Read-only startup/cleanup queue fences and a captured strict profile constraint prevent late work from targeting another account. The successful path deletes its account through widgets; emergency cleanup touches only tracked IDs.
+
+`make check` and targeted race checks passed; root/nested-module validation and four cross-compilation targets are included. There are no inventory rows left `todo`. Remaining work is evidence for ported rows, owner decisions and field validation: real-window focus/accessibility, physical audio, live provider workflows and Windows/Linux execution. Distribution identity, Linux credential-store dependency, ringtone licence, inherited defects and core build paths remain owner gates. See ADR 0017 and `TEST_REPORT.md`.
+
+## Remaining-row evidence checkpoint (2026-11-26)
+
+Completed the headless audit of all 196 prior ported rows. 106 now have whole-row executed evidence; 90 remain ported (42 ordinary partial/unverified obligations, 48 unaccepted divergences). The merge and flagged-row checks reconcile all 1,314 rows. Review of command adapters preserves the distinction between a tested native-call boundary and unexecuted SIP/media effects. Further parity work is listed row by row in `../apps/desktop-mygo/docs/parity-remaining.md`; runtime and owner gates remain unchanged.
+
+## Direct-account recovery follow-up (2026-11-26)
+
+Implemented the additional reported peer-disable recovery in local server, Go/MyGo and Android source. Negotiated per-account epochs avoid global-revision registration loops and cover an unchanged master. Review hardened stale ownership, native-incarnation and routing-generation fences. Existing serial queues deliver only `SetRegistered(true)` on the current enabled direct account. Final local checks are recorded in `TEST_REPORT.md`; no deployment/release or live-provider validation is included. A backend and updated client rollout is required to exercise the new protocol in installed applications.

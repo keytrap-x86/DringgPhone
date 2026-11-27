@@ -16,6 +16,7 @@ pub type Subscriber = Arc<dyn Fn(&AppState, &AppState) + Send + Sync>;
 
 /// Enqueues transient events for a model. Must not block or call back into Store. False removes a closed consumer.
 pub type EventSubscriber = Arc<dyn Fn(&Event) -> bool + Send + Sync>;
+pub type IncomingAdmission = Arc<dyn Fn(Uuid) -> bool + Send + Sync>;
 
 pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -63,6 +64,8 @@ pub struct Store {
     /// Serialises change notifications so subscribers see changes in order.
     notify: Mutex<()>,
     pub(super) answering: Mutex<HashSet<CallId>>,
+    incoming_admission: Mutex<Option<IncomingAdmission>>,
+    suppressed_incoming: Mutex<HashSet<CallId>>,
 }
 
 impl Store {
@@ -80,6 +83,8 @@ impl Store {
             subs: Mutex::new(Vec::new()),
             notify: Mutex::new(()),
             answering: Mutex::new(HashSet::new()),
+            incoming_admission: Mutex::new(None),
+            suppressed_incoming: Mutex::new(HashSet::new()),
         }
     }
 
@@ -97,6 +102,9 @@ impl Store {
     }
     pub fn subscribe_events(&self, s: EventSubscriber) {
         lock(&self.event_subs).push(s);
+    }
+    pub fn set_incoming_admission(&self, admission: IncomingAdmission) {
+        *lock(&self.incoming_admission) = Some(admission);
     }
 
     pub(crate) fn subscribe_presence(&self, account: AccountId, destination: &str) -> EngineResult<PresenceId> {
@@ -119,7 +127,7 @@ impl Store {
             let mut g = lock(&self.state);
             let old = g.clone();
             let r = f(&mut g);
-            if old.engine != g.engine || old.network != g.network || old.dialable_profiles() != g.dialable_profiles() {
+            if old.engine != g.engine || old.network != g.network || old.profiles != g.profiles || old.dialable_profiles() != g.dialable_profiles() || old.native_account_identities_changed(&g) {
                 g.presence_revision = old.presence_revision.wrapping_add(1);
             }
             (old, g.clone(), r)
@@ -135,6 +143,25 @@ impl Store {
 
     /// Folds one core event into the state. Call from the adapter's event thread, in order.
     pub fn apply_event(&self, event: &Event) {
+        if let Event::CallState { call, account, state, direction: CallDirection::Incoming, .. } = event {
+            let already_live = self.state().calls.get(call).is_some_and(|c| !matches!(c.state, CallState::Idle | CallState::Ended | CallState::Unknown(_)));
+            let profile = self.state().profiles.iter().find(|p| p.engine_id == Some(*account)).map(|p| p.id());
+            let admission = lock(&self.incoming_admission).clone();
+            if !already_live && matches!(state, CallState::Incoming | CallState::Ringing) && profile.is_some_and(|id| admission.is_some_and(|f| !f(id))) {
+                lock(&self.suppressed_incoming).insert(*call);
+                let _ = self.cfg.engine.decline_incoming(*call);
+            }
+        }
+        let call = match event {
+            Event::CallState { call, .. } | Event::CallMedia { call, .. } | Event::Dtmf { call, .. } | Event::CallTransfer { call, .. } => Some(*call),
+            _ => None,
+        };
+        if call.is_some_and(|id| lock(&self.suppressed_incoming).contains(&id)) {
+            if let Event::CallState { call, state: CallState::Ended, .. } = event {
+                lock(&self.suppressed_incoming).remove(call);
+            }
+            return;
+        }
         let now = self.cfg.clock.now();
         self.update(|s| *s = reduce(s, event, now));
         lock(&self.event_subs).retain(|subscriber| subscriber(event));

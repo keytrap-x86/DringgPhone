@@ -156,8 +156,28 @@ fn main() {
         gpui_kit::init(cx);
         cx.set_global(Probes { enabled: script.is_some(), ..Default::default() });
         let secrets: Arc<dyn SecretStore> = Arc::new(CredentialSecretStore::install(&identity, cx));
-        let store = Arc::new(Store::new(StoreConfig { engine: deferred.clone(), clock: Arc::new(LocalClock), secrets, prefs: prefs.clone(), identity: identity.clone() }));
-        let model = app::init(AppServices { store: store.clone(), contacts, raw_prefs: prefs, identity: identity.clone(), ids: Arc::new(RandomIds::new()) }, cx);
+        let gateway=Arc::new(dringg_app_core::engine::gateway::GatewayEngine::new(deferred.clone(),dringg_app_realtime::routing::reservations(prefs.get_string(&identity.pref_key("hostedProfileIDs")))));
+        dringg_app_realtime::routing::install_validator(&gateway);
+        let store = Arc::new(Store::new(StoreConfig { engine: gateway.clone(), clock: Arc::new(LocalClock), secrets: secrets.clone(), prefs: prefs.clone(), identity: identity.clone() }));
+        let model = app::init(AppServices { store: store.clone(), contacts, raw_prefs: prefs.clone(), identity: identity.clone(), ids: Arc::new(RandomIds::new()) }, cx);
+        if !args.no_os_integration {
+            let queue=cx.global::<app::IntentContext>().queue.clone();
+            let routing_store=store.clone();let routing_secrets=secrets.clone();let routing_key=identity.pref_key("hostedProfileIDs");
+            let apply=Arc::new(move|routes| {
+                let (tx,rx)=std::sync::mpsc::sync_channel(1);
+                let store=routing_store.clone();let secrets=routing_secrets.clone();let prefs=prefs.clone();let gateway=gateway.clone();let key=routing_key.clone();
+                queue.submit(move|| {
+                    let result=dringg_app_realtime::routing::apply(&store,secrets.as_ref(),&gateway,|ids| {
+                        let raw=serde_json::to_string(ids).map_err(|_|"Hosted routing could not be saved")?;
+                        prefs.try_set_string(&key,&raw)
+                    },routes);
+                    let _=tx.send(result);
+                });
+                rx.recv_timeout(std::time::Duration::from_secs(28)).map_err(|_|"Native routing unavailable".to_string())?
+            });
+            let realtime = dringg_app_realtime::Client::start(store.clone(), secrets, apply, Arc::new(|_| {}));
+            model.update(cx, |m, cx| m.attach_realtime(realtime, cx));
+        }
         if args.no_os_integration {
             cx.set_global(os::OsIntegrationDisabled);
         } else {
@@ -190,19 +210,20 @@ fn main() {
         startup::start_engine(deferred.clone(), opts.clone(), trace.clone(), cx);
 
         // A quit from the OS (menu, logout) while the engine runs: the normal path (`app::request_quit`) shuts it down
-        // on the intent queue first; this is the last resort and blocks the UI thread for about a second.
+        // on the intent queue first; the last resort also keeps native shutdown off the event thread.
         cx.on_app_quit(move |cx| {
+            let realtime = if cx.global::<DringgApp>().quitting { None } else { cx.global::<DringgApp>().model.read(cx).realtime_client.clone() };
+            if let Some(client) = &realtime { client.stop(); }
             os::shutdown(cx);
             let store = cx.global::<DringgApp>().store.clone();
-            if store.state().engine == dringg_app_core::state::EngineStatus::Running {
-                store.shutdown();
-            }
-            let joined = startup::join_event_thread();
-            let code = EXIT_CODE.load(Ordering::SeqCst);
-            eprintln!("[{:>6.3}s dringg] quit: engine stopped, event thread joined={joined}; exit {code}", started.elapsed().as_secs_f64());
-            std::process::exit(code);
-            #[allow(unreachable_code)]
-            async {}
+            cx.background_executor().spawn(async move {
+                if let Some(client) = realtime { client.stop_and_withdraw(); }
+                if store.state().engine == dringg_app_core::state::EngineStatus::Running { store.shutdown(); }
+                let joined = startup::join_event_thread();
+                let code = EXIT_CODE.load(Ordering::SeqCst);
+                eprintln!("[{:>6.3}s dringg] quit: engine stopped, event thread joined={joined}; exit {code}", started.elapsed().as_secs_f64());
+                std::process::exit(code);
+            })
         })
         .detach();
 

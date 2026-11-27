@@ -64,7 +64,7 @@ func (c *Checker) readImports(f *ast.File) imports {
 
 // checkSyntax applies the by-name rules to one parsed file, whatever its build
 // constraints say.
-func (c *Checker) checkSyntax(f *ast.File) {
+func (c *Checker) checkSyntax(f *ast.File, internalSurfacePackage bool) {
 	im := c.readImports(f)
 
 	for _, cg := range f.Comments {
@@ -112,6 +112,9 @@ func (c *Checker) checkSyntax(f *ast.File) {
 				c.add(n.Pos(), "syntax", "api", "MyGo/ui web API "+n.Name+" (dot import)")
 			}
 		case *ast.SelectorExpr:
+			if internalSurfacePackage && internalSurfaceForbidden[n.Sel.Name] {
+				c.add(n.Sel.Pos(), "syntax", "internal-web", "native bridge must not use page/capture surface member "+n.Sel.Name)
+			}
 			if p, name, ok := pkgSel(n); ok {
 				if _, isId := n.X.(*ast.Ident); isId {
 					if p == mygoPath && rootForbidden[name] || p == uiPath && uiForbidden[name] {

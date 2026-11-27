@@ -13,6 +13,7 @@ func envOf(m map[string]string) LookupEnv {
 
 // NOTE: the autopilot cases put test values into an INJECTED lookup only; no test ever sets DRINGG_IT_SERVER in the
 // process environment.
+// UI-001, UI-006, UI-263: exact defaults, ignored malformed seconds and bounded autopilot watchdog.
 func TestParseTable(t *testing.T) {
 	const pw = "s3cret-PW-9"
 	ap := map[string]string{EnvAutopilotServer: "pbx.invalid", EnvAutopilotPassword: pw, DataDirEnv: "/tmp/dringg-autopilot-data"}

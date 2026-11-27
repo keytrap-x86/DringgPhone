@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Build the DringgPhone core for Apple platforms and package ONE DringgCore.xcframework
-# with the slices macos-arm64 (min macOS 14.0), ios-arm64 (device) and ios-arm64-simulator
-# (min iOS 16.0), each with the header, the module map `CDringg` and one merged static
-# archive (core + PJSIP + OpenSSL + Opus).
+# with a universal macOS library (macos-arm64 + macos-x86_64, min macOS 14.0, xcframework
+# identifier macos-arm64_x86_64), ios-arm64 (device) and ios-arm64-simulator (min iOS 16.0),
+# each with the header, the module map `CDringg` and one merged static archive
+# (core + PJSIP + OpenSSL + Opus).
 #
-# Usage: scripts/build-core-apple.sh [slice...]      (default: all three slices)
+# Usage: scripts/build-core-apple.sh [slice...]      (default: all four slices)
+#   When both macOS slices are built they are lipo'd into build/apple/stage-macos-universal;
+#   a single macOS slice goes into the xcframework on its own (that app then runs on one arch).
 #   Output: build/apple/DringgCore.xcframework (printed on stdout), plus the per-slice
 #   staging dirs build/apple/stage-<slice>/ (libDringgCore.a + Headers/).
 #
@@ -26,21 +29,25 @@ XCF="$OUT/DringgCore.xcframework"
 HEADER="$ROOT/core/include/dringg/dringg.h"
 MIN_MACOS=14.0
 MIN_IOS=16.0
-ALL_SLICES=(macos-arm64 ios-arm64 ios-arm64-simulator)
+ALL_SLICES=(macos-arm64 macos-x86_64 ios-arm64 ios-arm64-simulator)
 DEPS_MODE="${DRINGG_APPLE_DEPS:-pinned}"
 
 SLICES=("$@")
 [[ ${#SLICES[@]} -gt 0 ]] || SLICES=("${ALL_SLICES[@]}")
 for s in "${SLICES[@]}"; do
-  case "$s" in macos-arm64|ios-arm64|ios-arm64-simulator) ;; *) echo "unknown slice '$s' (${ALL_SLICES[*]})" >&2; exit 2 ;; esac
+  case "$s" in macos-arm64|macos-x86_64|ios-arm64|ios-arm64-simulator) ;; *) echo "unknown slice '$s' (${ALL_SLICES[*]})" >&2; exit 2 ;; esac
 done
 
 # Prints the path of the staged slice dir (contains libDringgCore.a + Headers/).
 build_slice() {
   local slice="$1" bdir="$OUT/$1" stage="$OUT/stage-$1"
   local pjroot pjlib deproot ssl_lib crypto_lib opus_lib
-  local cmake_args=(-DCMAKE_BUILD_TYPE=Release -DDRINGG_BUILD_TESTS=OFF -DCMAKE_OSX_ARCHITECTURES=arm64)
+  local arch=arm64; [[ "$slice" == macos-x86_64 ]] && arch=x86_64
+  local cmake_args=(-DCMAKE_BUILD_TYPE=Release -DDRINGG_BUILD_TESTS=OFF -DCMAKE_OSX_ARCHITECTURES=$arch)
 
+  if [[ "$slice" == macos-x86_64 && "$DEPS_MODE" == homebrew ]]; then
+    echo "DRINGG_APPLE_DEPS=homebrew supports macos-arm64 only; build macos-x86_64 from the pinned sources" >&2; exit 2
+  fi
   if [[ "$slice" == macos-arm64 && "$DEPS_MODE" == homebrew ]]; then
     pjroot="$ROOT/third_party/install/darwin-arm64"
     deproot=""
@@ -57,7 +64,7 @@ build_slice() {
     export OPENSSL_ROOT_DIR="$deproot" OPUS_ROOT_DIR="$deproot"
     cmake_args+=(-DDRINGG_PJSIP_PREFIX="$pjroot")
     case "$slice" in
-      macos-arm64) cmake_args+=(-DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_MACOS) ;;
+      macos-arm64|macos-x86_64) cmake_args+=(-DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_MACOS) ;;
       ios-arm64|ios-arm64-simulator)
         local sdk=iphoneos; [[ "$slice" == ios-arm64-simulator ]] && sdk=iphonesimulator
         local sysroot; sysroot="$(xcrun --sdk "$sdk" --show-sdk-path)"
@@ -79,7 +86,11 @@ build_slice() {
   local libs=("$bdir/core/libdringg_core.a")
   while IFS= read -r f; do libs+=("$f"); done < <(ls "$pjroot"/lib/lib*.a | sort)
   libs+=("$ssl_lib" "$crypto_lib" "$opus_lib")
-  for f in "${libs[@]}"; do [[ -f "$f" ]] || { echo "missing $f" >&2; exit 1; }; done
+  for f in "${libs[@]}"; do
+    [[ -f "$f" ]] || { echo "missing $f" >&2; exit 1; }
+    # A stale or wrong-arch dependency would otherwise only surface as undefined symbols in the app link.
+    lipo "$f" -verify_arch "$arch" || { echo "$f is not built for $arch" >&2; exit 1; }
+  done
 
   rm -rf "$stage"; mkdir -p "$stage/Headers"
   libtool -static -o "$stage/libDringgCore.a" "${libs[@]}" 2>/dev/null
@@ -95,8 +106,22 @@ MM
 
 main() {
   mkdir -p "$OUT"
-  local STAGES=() s
-  for s in "${SLICES[@]}"; do STAGES+=("$(build_slice "$s")"); done
+  local STAGES=() MAC_STAGES=() s st
+  for s in "${SLICES[@]}"; do
+    st="$(build_slice "$s")"
+    case "$s" in macos-*) MAC_STAGES+=("$st") ;; *) STAGES+=("$st") ;; esac
+  done
+  # An xcframework allows one library per platform variant, so the two macOS archs become one fat archive.
+  if [[ ${#MAC_STAGES[@]} -gt 1 ]]; then
+    local uni="$OUT/stage-macos-universal"
+    rm -rf "$uni"; mkdir -p "$uni"
+    lipo -create "${MAC_STAGES[@]/%//libDringgCore.a}" -output "$uni/libDringgCore.a"
+    cp -R "${MAC_STAGES[0]}/Headers" "$uni/Headers"
+    lipo -info "$uni/libDringgCore.a" >&2
+    STAGES=("$uni" ${STAGES[@]+"${STAGES[@]}"})
+  elif [[ ${#MAC_STAGES[@]} -eq 1 ]]; then
+    STAGES=("${MAC_STAGES[0]}" ${STAGES[@]+"${STAGES[@]}"})
+  fi
 
   rm -rf "$XCF"
   local args=()

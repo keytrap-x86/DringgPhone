@@ -21,7 +21,7 @@ wrap it in `intents::run`/`submit`. Pure store mutations (dismiss) also go throu
 
 ## Views
 
-- One module per feature: `main_window.rs` (shell: header, banner, nav, status bar), `dial.rs`, `calls.rs`, `history.rs`,
+- One module per feature: `main_window.rs` (shell: header, banner, nav, status bar), `call_window.rs` (dedicated call host), `dial.rs`, `calls.rs`, `history.rs`,
   `transfer.rs`, `settings/{mod,general,accounts,audio}.rs`; shared pieces in `widgets.rs`. A new feature = a new module
   + an entry in the shell (a `widgets::tab` in `MainWindow::nav_bar`, the content arm in `render`, `show_tab`, an action
   + key binding in `app/mod.rs`).
@@ -47,11 +47,32 @@ wrap it in `intents::run`/`submit`. Pure store mutations (dismiss) also go throu
   instead of the tab content, so nothing underneath can be reached with Tab or the mouse; the tab bar stays, selecting a
   tab cancels it). A sheet is its own entity with its own model behind a mutex (like the dial view), reports
   `Closed` as a GPUI event, the shell remembers the focus before opening and restores it on close. Escape is the
-  `CloseSheet` action bound in the window's key context (`DringgMain`, `DringgSettings`).
+  `CloseSheet` action bound in the window's key context (`DringgMain`, `DringgCall`, `DringgSettings`).
   A key handler on the shell (digits -> tones) must return early while a sheet with a text field is open.
-- Windows: `app::open_main_window`, settings via `app::open_settings` (one instance; the `DringgApp` global keeps the
+- Windows: `app::open_main_window`, calls via `app::show_call_window`, settings via `app::open_settings` (one instance each; the `DringgApp` global keeps the
   handle). Anything acting on "the current window" from a global action must be a view `on_action` (a window that is
   dispatching cannot be updated again from a global handler).
+
+### Dedicated calls and supervised transfer
+
+`CallWindowPolicy` in the core crate compares live call identities. `AppModel::refresh` defers showing the call
+window for a new incoming/outgoing call and closes its presentation when no cards remain. Routine state ticks do
+not steal focus, and call arrival does not change the main workspace. Closing this window removes only its GPUI
+presentation; `DringgApp` keeps the Store/engine running and Calls can create it again.
+
+`CallWindow` hosts a standalone `CallsView`, its call-ID keypad, audio choices and transfer sheet. The original
+caller’s consultation panel is outside the expanded-card selection, so focusing the consultation leaves Complete
+transfer and Return to caller reachable. `SupervisedTransferModel` lives behind `Arc<Mutex<_>>` touched only on
+the serial intent queue; begin/complete/cancel/reconcile return copied consultation state to `AppModel`. The
+GUI-independent model holds the original, dials on its account and uses `Store::transfer_attended` after answer.
+Conflicting source actions, stale tones and duplicate requests are guarded; errors and unknown outcomes remain
+recoverable. Contact load/search is queued too. Contact rows are `TransferContact` (core crate): address-book entries
+sharing a name are one row, and when the picked person has several numbers a `transfer-number` radio group chooses one
+(`TransferSheetModel::select_contact` / `select_number`; Transfer stays disabled until then). Shell tone handling excludes editing/popup focus and transfer sheets.
+
+Foreground flags are tracked separately for main and call windows, then ORed for notification suppression. Incoming
+OS attention targets `CALL_WINDOW_TITLE`; the call host acknowledges missed calls only while active. Test-platform
+window/model evidence and macOS compilation do not establish real Windows/Linux or provider-media behavior.
 
 ## Theme
 
@@ -87,9 +108,15 @@ host with `cargo check --target …`). This crate only wires it in, in ONE modul
 | Off switch | `--no-os-integration` (and `--autopilot`): `install` is not called, `OsIntegrationDisabled` is set; headless tests never install it unless the test does. Every `os::*` helper is a no-op without the global |
 | OS → UI | every OS callback (tray click, notification action, forwarded launch, network path, wake, audio poll, GPUI notifier op) only sends an `os::OsEvent` into ONE futures channel; a `cx.spawn` task drains it and calls `os::handle(ev, cx)` on the UI thread. Store intents still go through the intent queue (`intents::submit`) |
 | Store → OS | `cx.observe(&model)` → `state_changed`: the notification worker (`dringg_app_platform::notify::NotificationWorker`, its own thread, runs the core's `CallNotifier`), the tray view (`tray::tray_view` from `presentation::menu_bar`), audio polling armed while a call is live |
-| Views → OS | `os::set_foreground` (main window activation observer), `os::settings_pane_shown` (Audio pane arms polling; General re-reads statuses), `os::keeps_running_after_close` (window-closed handler), settings rows call `os::set_show_tray / set_keep_running / set_autostart / register_handler` |
+| Views → OS | `app::set_main_foreground` / `set_call_foreground` combine activation for `os::set_foreground`, `os::settings_pane_shown` (Audio pane arms polling; General re-reads statuses), `os::keeps_running_after_close` (main-window close), settings rows call `os::set_show_tray / set_keep_running / set_autostart / register_handler` |
 | Call links | `os::open_call_links`: `links::parse_call_link` (platform crate, hostile-input table tested) → `MainWindow::prefill_dial` → `DialView::prefill` (the dial model's paste rules). Never dials |
 
 Rules: no OS API call in a view; a new integration = a module in `dringg-app-platform` (with its verification header) +
 a field in `OsBackends` + an `OsEvent` variant if it calls back. Close-to-tray CLOSES the main window (GPUI's Windows
 vsync thread runs while any window exists, ADR 0011 addendum); `app::show_main_window` reopens it.
+
+
+The 2026-11-17 call-window checkpoint passes 282 shared-core tests, 65 headless UI cases and the final synthetic
+shifted-key regression, plus strict core/UI Clippy. The optimized arm64 macOS development executable builds and its
+linker ad hoc signature verifies. See `../../../../docs/TEST_REPORT.md` for exact commands, artifacts and runtime
+boundaries; these receipts do not establish real-provider media or current Windows/Linux execution.

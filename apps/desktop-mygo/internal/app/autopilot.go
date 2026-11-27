@@ -20,7 +20,8 @@ var DefaultAutopilotTiming = AutopilotTiming{
 	Ended: 4 * time.Second, Deleted: 3 * time.Second, Poll: 40 * time.Millisecond, Step: 15 * time.Second,
 }
 
-// RunAutopilot is the scripted live run (`--autopilot <destination>`), against the core API and NO window. It runs on its
+// RunCoreAutopilot is the legacy API-only regression scenario, with NO window.
+// The --autopilot entrypoint uses RunUIAutopilot instead. This helper runs on its
 // own goroutine (it waits), NEVER from the UI goroutine. It needs DRINGG_IT_SERVER (a real SIP server): nothing in the
 // repository's tests runs it against one; the unit tests drive it with the fake engine.
 //
@@ -30,17 +31,16 @@ var DefaultAutopilotTiming = AutopilotTiming{
 //	credential item) -> done.
 //
 // Pass criteria (as Rust): RTP packets both ways > 0, the call ended, the account deleted. The DTMF, hold/resume and history
-// steps are reported ("note") but do not decide the result: a PBX may not echo tones or keep a hold. UI PROBES (clicking
-// the real widgets: add-account, open-settings, field-*, srtp-*, form-save, dial-field, call, hang-up, account-delete-*,
-// confirm-delete) belong to the screens lot. On a failure (and on success) the script hangs up its call and deletes ONLY the account it created
+// steps are reported ("note") but do not decide the result: a PBX may not echo tones or keep a hold.
+// On a failure (and on success) the helper hangs up its call and deletes ONLY the account it created
 // (its uuid is tracked): the user's other accounts are never touched. The run also refuses to start unless DRINGG_DATA_DIR
 // names an isolated folder (Parse, exit code 2).
-func RunAutopilot(c *Core, s AutopilotScript, log func(format string, a ...any)) bool {
-	return RunAutopilotWith(c, s, log, DefaultAutopilotTiming)
+func RunCoreAutopilot(c *Core, s AutopilotScript, log func(format string, a ...any)) bool {
+	return RunCoreAutopilotWith(c, s, log, DefaultAutopilotTiming)
 }
 
-// RunAutopilotWith is RunAutopilot with explicit waits.
-func RunAutopilotWith(c *Core, s AutopilotScript, log func(format string, a ...any), t AutopilotTiming) bool {
+// RunCoreAutopilotWith is RunCoreAutopilot with explicit waits (tests).
+func RunCoreAutopilotWith(c *Core, s AutopilotScript, log func(format string, a ...any), t AutopilotTiming) bool {
 	log("start %v", s) // AutopilotScript.Format never prints the password
 	until := func(max time.Duration, pred func(*state.AppState) bool) bool {
 		deadline := time.Now().Add(max)

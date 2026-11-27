@@ -54,11 +54,8 @@ class EnrollmentLimits:
     begin_global: int = 60
     complete_per_peer: int = 20
     complete_global: int = 240
-    creations_per_peer: int = 3
-    creations_global: int = 10
     rate_buckets: int = 4096
     proof_attempts: int = 5
-
 
 class DeviceEnrollment:
     def __init__(self, registry, *, limits=EnrollmentLimits()):
@@ -103,10 +100,12 @@ class DeviceEnrollment:
         start = now // window * window
         bucket = hashlib.sha256(label.encode() + peer + str(start).encode()).digest()
         row = self.registry._db.execute("SELECT count FROM enrollment_rates WHERE bucket=?", (bucket,)).fetchone()
-        require(row is None or row[0] < limit, "rate_limited", 429)
+        if row is not None and row[0] >= limit:
+            raise GatewayError(429, "rate_limited", retry_after=max(1, start + window - now))
         if row is None:
-            require(self.registry._db.execute("SELECT COUNT(*) FROM enrollment_rates").fetchone()[0] < self.limits.rate_buckets,
-                    "rate_limited", 429)
+            if self.registry._db.execute("SELECT COUNT(*) FROM enrollment_rates").fetchone()[0] >= self.limits.rate_buckets:
+                earliest = self.registry._db.execute("SELECT MIN(expires) FROM enrollment_rates").fetchone()[0]
+                raise GatewayError(429, "rate_limited", retry_after=max(1, earliest - now))
             self.registry._db.execute("INSERT INTO enrollment_rates VALUES(?,1,?)", (bucket, start + window))
         else:
             self.registry._db.execute("UPDATE enrollment_rates SET count=count+1 WHERE bucket=?", (bucket,))
@@ -141,8 +140,9 @@ class DeviceEnrollment:
                 return {"challenge_id": old["id"], "nonce": old["nonce"], "expires_at": old["expires"]}
             require(db.execute("SELECT COUNT(*) FROM enrollment_challenges").fetchone()[0] < self.limits.challenges,
                     "enrollment_capacity", 503)
-            require(db.execute("SELECT COUNT(*) FROM enrollment_challenges WHERE peer=? AND completed IS NULL", (peer_hash,)).fetchone()[0]
-                    < self.limits.challenges_per_peer, "rate_limited", 429)
+            if db.execute("SELECT COUNT(*) FROM enrollment_challenges WHERE peer=? AND completed IS NULL", (peer_hash,)).fetchone()[0] >= self.limits.challenges_per_peer:
+                earliest = db.execute("SELECT MIN(expires) FROM enrollment_challenges WHERE peer=? AND completed IS NULL", (peer_hash,)).fetchone()[0]
+                raise GatewayError(429, "rate_limited", retry_after=max(1, earliest - now))
             challenge, nonce = _id("dge_"), _encode(secrets.token_bytes(32))
             expires = now + self.limits.ttl
             db.execute("""INSERT INTO enrollment_challenges
@@ -197,8 +197,6 @@ class DeviceEnrollment:
                                 "enrollment_conflict", 409)
                         require(db.execute("SELECT COUNT(*) FROM tenants").fetchone()[0] < self.registry.limits.tenants,
                                 "enrollment_capacity", 503)
-                        self._rate("create-peer", peer_hash, self.limits.creations_per_peer, 86400, now)
-                        self._rate("create-global", b"", self.limits.creations_global, 86400, now)
                         tenant, installation = _id("ten_"), _id("ins_")
                         db.execute("INSERT INTO tenants VALUES(?,?)", (tenant, now))
                         db.execute("INSERT INTO installations VALUES(?,?,?,?,?)", (installation, tenant, row["bearer_hash"], row["name"], now))

@@ -16,7 +16,8 @@ All commands run from `apps/desktop-mygo` through `./scripts/env.sh` (Go 1.27.4,
 | `make check-no-web` | `scripts/check-no-web.sh` (no Wails, JS or CSS, dependency graph, text scan) then `go test ./internal/noweb` (the alias-proof guard, see "No web" below) |
 | `make cross` | compile-only checks (build, vet, `test -c`) for windows and linux, amd64 and arm64 |
 | `make core` | builds `libdringg` from the repository core (`scripts/build-core.sh`) |
-| `make modcheck` / `make tidy` | offline module checks / `go mod tidy` (the one online target, Go proxy only) |
+| `make modcheck` / `make tidy` | offline root/bridge module checks / root `go mod tidy` (the online target, Go proxy only) |
+| `make bridge-test` / `make bridge-race` | nested native bridge tests (default and no-inspector) / race tests |
 | `make check` | check-core, build, vet, modcheck, check-no-web, test, cross |
 
 - Never run a GUI from an agent: no `go tool mygo dev`, no app binary, no `.app`. Tests are headless
@@ -229,3 +230,11 @@ that moment are checked by the syntax layer only (the test logs them); reflectio
 generated code are not seen. The native-view
 plugins (`camera`, `glass`, `terminal`, `videoplayer`) are shown with `ui.WebView`, which is refused: they cannot be used
 without changing the guard on purpose.
+
+## Native widget automation
+
+Only explicit `--autopilot` creates a native driver. `internal/nativeautomationbridge` is a locally authored nested module under the MyGo module prefix, pinned to v0.10.0 to use its native surface hook. Keep its local replace and provenance clear; never modify the installed SDK cache or import the general web-capable automation plugin. Root build/vet/modcheck/test/cross targets cover the nested module, and the no-web guard scans its source across files and OS variants.
+
+Probes record constant names (or account/call IDs), current painted geometry, clipping/disabled state and element IDs. Store no input values or Context beyond its view call. Text input must validate the exact current native focus; posts and text loops honor cancellation. Window/driver close revokes targets. Keep UI business actions on normal widget handlers; only stats/state reads and tracked-resource emergency cleanup may use core APIs in the scenario. Do not relax strict queued profile ownership or remove the startup/cleanup lane fences.
+
+The full proof is `autopilot_native_test.go`: production mount/core, actual windowHost events, memory surface and fake SIP. It is safe for agents and does not execute a platform window. Real `--autopilot` runs remain owner-operated. SDK-stripped builds report unavailable explicitly; no API-only fallback is allowed.

@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, copyFileSync, readFileSync } from "node:fs";
 import { dirname, join, delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stageBuild } from "./stage-releases.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const [task, ...args] = process.argv.slice(2);
@@ -255,6 +256,7 @@ const tasks = {
   "release:android"() {
     needAndroidCore();
     gradle([":app:assembleRelease", ":app:lintRelease", "-Pdringg.native=true", ...args]);
+    stageBuild("android", args, env);
   },
   // JVM unit tests (no device, no native library).
   "test:android"() { gradle([":core-logic:test", ":dringg:testDebugUnitTest", ":app:testDebugUnitTest", ...args]); },
@@ -280,7 +282,7 @@ const tasks = {
   },
 
   // ---- macOS app (Swift) ----
-  "build:macos"() { macOnly("the SwiftUI app builds on macOS only"); sh("apps/macos/Scripts/bundle.sh", args); },
+  "build:macos"() { macOnly("the SwiftUI app builds on macOS only"); sh("apps/macos/Scripts/bundle.sh", args); stageBuild("macos", args, env); },
   "dev:macos"() {
     macOnly("the SwiftUI app builds on macOS only");
     // development copy: its own bundle id and data, ad-hoc signed; never touches the real app
@@ -309,7 +311,7 @@ const tasks = {
 
   // ---- Tauri v2 desktop (shares the existing SIP core, independent frontend/native workspace) ----
   "dev:tauri"() { cargoPrep(); run("pnpm", ["--dir", "apps/tauri", "desktop:dev", ...args]); },
-  "build:tauri"() { cargoPrep(); run("pnpm", ["--dir", "apps/tauri", "desktop:build", ...args]); },
+  "build:tauri"() { cargoPrep(); run("pnpm", ["--dir", "apps/tauri", "desktop:build", ...args]); stageBuild("tauri", args, env); },
   "test:tauri:native"() {
     cargoPrep();
     run("cargo", ["test", "--locked", ...args], { cwd: "apps/tauri/src-tauri" });
@@ -322,7 +324,7 @@ const tasks = {
     cargoPrep();
     run("cargo", ["run", "-p", "dringg-app-ui", "--bin", "dringg-desktop", "--", ...args], { cwd: "apps/desktop" });
   },
-  "build:desktop"() { cargoPrep(); run("cargo", ["build", "--release", ...args], { cwd: "apps/desktop" }); },
+  "build:desktop"() { cargoPrep(); run("cargo", ["build", "--release", ...args], { cwd: "apps/desktop" }); stageBuild("desktop", args, env); },
   "start:desktop"() {
     if (!existsSync(desktopBin)) { console.error("not built yet: run 'pnpm build:desktop' first"); process.exit(2); }
     run(desktopBin, args);

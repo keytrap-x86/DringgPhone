@@ -4,26 +4,116 @@ import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.HttpsURLConnection
 import org.dringg.app.core.domain.Uuid
 import org.json.JSONObject
+import org.json.JSONArray
 
 /** Fixed HTTPS origin, platform TLS verification, no redirects/cookies/logging, bounded bytes and connection time. */
-class HostedGatewayHttpClient(apiUrl: String, private val gatewayDomain: String) : HostedGatewayApi, HostedEnrollmentApi {
+class HostedGatewayHttpClient internal constructor(apiUrl: String, private val gatewayDomain: String,
+    private val openConnection: (URI) -> HttpsURLConnection) : HostedGatewayApi, HostedEnrollmentApi {
+    constructor(apiUrl: String, gatewayDomain: String) : this(apiUrl, gatewayDomain,
+        { uri -> uri.toURL().openConnection() as HttpsURLConnection })
+    private val heldRealtime = AtomicReference<HttpsURLConnection?>()
+    override fun pendingRealtimeWaitCancellation(): (() -> Unit)? = heldRealtime.get()?.let { connection ->
+        { heldRealtime.compareAndSet(connection, null); connection.disconnect() }
+    }
     private val origin = URI(apiUrl).also {
         require(it.scheme == "https" && !it.host.isNullOrEmpty() && it.userInfo == null && it.query == null &&
             it.fragment == null && it.path.orEmpty() in setOf("", "/") && it.port in setOf(-1, 443)) { "Invalid hosted gateway URL" }
     }.toString().removeSuffix("/")
 
-    override fun enroll(invite: String): HostedGatewaySession {
-        if (!invite.matches(Regex("dgi_[A-Za-z0-9_-]{43}"))) throw HostedGatewayFailure(HostedGatewayProblem.Unauthorized)
-        val json = request("POST", "/v1/enroll", null, JSONObject().put("invite", invite).put("installation_name", "Android"))
-        return parse {
-            val installation = json.getString("installation_id").checked("ins_[0-9a-f]{32}")
-            val tenant = json.getString("tenant_id").checked("ten_[0-9a-f]{32}")
-            val bearer = json.getString("bearer").checked("dpi_[A-Za-z0-9_-]{43}")
-            HostedGatewaySession(installation, tenant, bearer)
+    override fun realtimeSync(session: HostedGatewaySession, name: String, readyAccounts: Set<String>, afterRevision: Long?, enabledAccounts: Set<String>, gatewayReadyAccounts: Set<String>): HostedRealtimeSnapshot {
+        if (readyAccounts.size > 3 || enabledAccounts.size > 3 || !enabledAccounts.containsAll(readyAccounts) || !readyAccounts.containsAll(gatewayReadyAccounts)) invalidResponse()
+        val body = JSONObject().put("kind", "mobile").put("name", name)
+            .put("ready_accounts", JSONArray(readyAccounts.sorted().map { it.checked("acc_[0-9a-f]{32}") }))
+            .put("enabled_accounts", JSONArray(enabledAccounts.sorted().map { it.checked("acc_[0-9a-f]{32}") }))
+            .put("wait_seconds", if (afterRevision == null) 0 else 1)
+        afterRevision?.let { if (it < 0) invalidResponse(); body.put("after_revision", it) }
+        return realtimeSnapshot(request("POST", "/v1/realtime/sync", session, body, heldObservation = afterRevision != null, realtimeRequest = true,
+            gatewayReadyHeader = gatewayReadyAccounts.sorted().joinToString(",") { it.checked("acc_[0-9a-f]{32}") }), session)
+    }
+
+    override fun setMasterPreference(session: HostedGatewaySession, remoteId: String, receiveHere: Boolean): HostedRealtimeSnapshot =
+        realtimeSnapshot(request("POST", "/v1/realtime/master", session,
+            JSONObject().put("account_id", remoteId.checked("acc_[0-9a-f]{32}"))
+                .put("mode", if (receiveHere) "this_device" else "automatic"), masterPreference = true, realtimeRequest = true), session)
+
+    override fun existingAccountRoute(session: HostedGatewaySession, remoteId: String): HostedCreatedAccount = parse {
+        val value = createdAccount(request("POST", "/v1/presence/route", session,
+            JSONObject().put("account_id", remoteId.checked("acc_[0-9a-f]{32}"))))
+        if (value.remoteId != remoteId) invalidResponse()
+        value
+    }
+
+    private fun realtimeSnapshot(json: JSONObject, session: HostedGatewaySession): HostedRealtimeSnapshot = parse {
+            requireKeys(json, setOf("revision", "lease_seconds", "accounts", "devices"))
+            val revision = json.getLong("revision").takeIf { it >= 0 } ?: invalidResponse()
+            val lease = json.getInt("lease_seconds").takeIf { it in 1..60 } ?: invalidResponse()
+            fun kind(value: String): HostedDeviceKind = when (value) {
+                "desktop" -> HostedDeviceKind.Desktop; "mobile" -> HostedDeviceKind.Mobile; else -> invalidResponse()
+            }
+            fun name(value: String): String = value.takeIf {
+                it.isNotBlank() && it.codePointCount(0, it.length) <= 80 && it.none { c -> c.code < 32 || c.code == 127 }
+            } ?: invalidResponse()
+            val deviceJson = json.getJSONArray("devices")
+            if (deviceJson.length() > 24) invalidResponse()
+            val devices = (0 until deviceJson.length()).map { index ->
+                val device = deviceJson.getJSONObject(index)
+                requireKeys(device, setOf("installation_id", "name", "kind", "online"))
+                if (device.get("online") !is Boolean) invalidResponse()
+                HostedRealtimeDevice(device.getString("installation_id").checked("ins_[0-9a-f]{32}"),
+                    name(device.getString("name")), kind(device.getString("kind")), device.getBoolean("online"))
+            }
+            if (devices.map { it.installationId }.toSet().size != devices.size || devices.none { it.installationId == session.installationId }) invalidResponse()
+            val accountJson = json.getJSONArray("accounts")
+            if (accountJson.length() > 3) invalidResponse()
+            val accounts = (0 until accountJson.length()).map { index ->
+                val account = accountJson.getJSONObject(index)
+                val epoch = if (account.has("direct_registration_epoch")) {
+                    requireKeys(account, setOf("account_id", "label", "master", "direct_registration_epoch"))
+                    // getLong also coerces strings/floats and can overflow; the wire contract permits integers only.
+                    when (val raw = account.get("direct_registration_epoch")) {
+                        is Int -> raw.toLong().takeIf { it >= 0 } ?: invalidResponse()
+                        is Long -> raw.takeIf { it >= 0 } ?: invalidResponse()
+                        else -> invalidResponse()
+                    }
+                } else { requireKeys(account, setOf("account_id", "label", "master")); null }
+                val master = if (account.isNull("master")) null else account.getJSONObject("master").let { device ->
+                    requireKeys(device, setOf("installation_id", "name", "kind"))
+                    val selected = HostedMasterDevice(device.getString("installation_id").checked("ins_[0-9a-f]{32}"),
+                        name(device.getString("name")), kind(device.getString("kind")))
+                    if (devices.none { it.installationId == selected.installationId && it.name == selected.name && it.kind == selected.kind }) invalidResponse()
+                    selected
+                }
+                HostedRealtimeAccount(account.getString("account_id").checked("acc_[0-9a-f]{32}"), account.getString("label"), master, epoch)
+            }
+            if (accounts.map { it.accountId }.toSet().size != accounts.size) invalidResponse()
+            HostedRealtimeSnapshot(revision, lease, accounts, devices)
+    }
+
+    override fun replacePresenceAccounts(session: HostedGatewaySession, accounts: List<HostedPresenceClaim>): List<HostedPresenceAccount> = parse {
+        if (accounts.size > 3 || accounts.map { it.account }.toSet().size != accounts.size) invalidResponse()
+        val claims = JSONArray(accounts.map { claim ->
+            JSONObject().put("client_account_id", claim.account.toString()).put("label", claim.label)
+                .put("proof", claim.proof.checked("[0-9a-f]{64}"))
+        })
+        val json = request("POST", "/v1/presence/accounts", session, JSONObject().put("accounts", claims))
+        requireKeys(json, setOf("accounts"))
+        val items = json.getJSONArray("accounts")
+        if (items.length() != accounts.size) invalidResponse()
+        val result = (0 until items.length()).map { index ->
+            val item = items.getJSONObject(index)
+            requireKeys(item, setOf("id", "client_account_id", "label", "mode"))
+            val id = Uuid.parse(item.getString("client_account_id")) ?: invalidResponse()
+            if (accounts.none { it.account == id }) invalidResponse()
+            val mode = item.getString("mode")
+            if (mode !in setOf("direct", "gateway")) invalidResponse()
+            HostedPresenceAccount(item.getString("id").checked("acc_[0-9a-f]{32}"), id, item.getString("label"), mode == "gateway")
         }
+        if (result.map { it.account }.toSet().size != result.size) invalidResponse()
+        result
     }
 
     override fun createAccount(session: HostedGatewaySession, id: Uuid, label: String, provider: HostedProviderUpload): HostedCreatedAccount {
@@ -33,19 +123,22 @@ class HostedGatewayHttpClient(apiUrl: String, private val gatewayDomain: String)
         provider.outboundProxy?.let { config.put("outbound_proxy", serverJson(it)) }
         val body = JSONObject().put("client_account_id", id.toString()).put("label", label).put("provider", config)
         val json = request("POST", "/v1/accounts", session, body)
-        return parse {
-            val remoteId = json.getString("id").checked("acc_[0-9a-f]{32}")
-            val revision = json.getInt("revision").takeIf { it > 0 } ?: invalidResponse()
-            if (json.getString("status") !in setOf("pending", "registered", "failed", "disabled")) invalidResponse()
-            val gateway = json.getJSONObject("gateway")
-            if (gateway.getString("transport") != "tls" || gateway.getString("srtp") != "mandatory") invalidResponse()
-            val host = gateway.getString("host")
-            val port = gateway.getInt("port")
-            if (!"$host:$port".equals(gatewayDomain, ignoreCase = true)) invalidResponse()
-            val username = gateway.getString("username").checked("dgp_[0-9a-f]{32}")
-            val password = gateway.getString("password").checked("[A-Za-z0-9_-]{43}")
-            HostedCreatedAccount(remoteId, revision, GatewayRoute(username, gatewayDomain, password))
-        }
+        return parse { createdAccount(json) }
+    }
+
+    private fun createdAccount(json: JSONObject): HostedCreatedAccount {
+        val remoteId = json.getString("id").checked("acc_[0-9a-f]{32}")
+        val revision = json.getInt("revision").takeIf { it > 0 } ?: invalidResponse()
+        if (json.getString("status") !in setOf("pending", "registered", "failed", "disabled")) invalidResponse()
+        val gateway = json.getJSONObject("gateway")
+        requireKeys(gateway, setOf("host", "port", "transport", "srtp", "username", "password"))
+        if (gateway.getString("transport") != "tls" || gateway.getString("srtp") != "mandatory") invalidResponse()
+        val host = gateway.getString("host")
+        val port = gateway.getInt("port")
+        if (!"$host:$port".equals(gatewayDomain, ignoreCase = true)) invalidResponse()
+        val username = gateway.getString("username").checked("dgp_[0-9a-f]{32}")
+        val password = gateway.getString("password").checked("[A-Za-z0-9_-]{43}")
+        return HostedCreatedAccount(remoteId, revision, GatewayRoute(username, gatewayDomain, password, remoteId = remoteId))
     }
 
     override fun beginEnrollment(request: HostedEnrollmentRequest): HostedEnrollmentChallenge {
@@ -117,16 +210,22 @@ class HostedGatewayHttpClient(apiUrl: String, private val gatewayDomain: String)
 
     private fun serverJson(server: HostedServer) = JSONObject().put("host", server.host).put("port", server.port).put("transport", server.transport)
 
-    private fun request(method: String, path: String, session: HostedGatewaySession?, body: JSONObject? = null, allowNotFound: Boolean = false, requiredStatus: Int? = null): JSONObject {
-        val connection = URI(origin + path).toURL().openConnection() as HttpsURLConnection
-        val deadline = deadlines.schedule({ connection.disconnect() }, 12, TimeUnit.SECONDS)
+    private fun request(method: String, path: String, session: HostedGatewaySession?, body: JSONObject? = null, allowNotFound: Boolean = false, requiredStatus: Int? = null, masterPreference: Boolean = false, heldObservation: Boolean = false, realtimeRequest: Boolean = false, gatewayReadyHeader: String? = null): JSONObject {
+        val connection = openConnection(URI(origin + path))
+        if (heldObservation) heldRealtime.set(connection)
+        val deadline = deadlines.schedule({ connection.disconnect() }, if (realtimeRequest) 2_750 else 12_000, TimeUnit.MILLISECONDS)
         try {
             connection.instanceFollowRedirects = false
-            connection.connectTimeout = 5_000
-            connection.readTimeout = 5_000
+            connection.connectTimeout = if (realtimeRequest) 1_250 else 5_000
+            connection.readTimeout = if (realtimeRequest) 1_750 else 5_000
             connection.useCaches = false
             connection.requestMethod = method
             connection.setRequestProperty("Accept", "application/json")
+            if (realtimeRequest) {
+                connection.setRequestProperty("X-Dringg-Realtime-Lease", "3")
+                connection.setRequestProperty("X-Dringg-Realtime-Direct-Recovery", "1")
+            }
+            gatewayReadyHeader?.let { connection.setRequestProperty("X-Dringg-Realtime-Gateway-Ready", it) }
             session?.let { connection.setRequestProperty("Authorization", "Bearer ${it.bearer.checked("dpi_[A-Za-z0-9_-]{43}")}") }
             if (body != null) {
                 val bytes = body.toString().encodeToByteArray()
@@ -138,6 +237,28 @@ class HostedGatewayHttpClient(apiUrl: String, private val gatewayDomain: String)
             }
             val status = connection.responseCode
             if (allowNotFound && status == 404) return JSONObject()
+            if (status == 409 && masterPreference) {
+                val error = runCatching {
+                    connection.errorStream?.use { input ->
+                        val bytes = ByteArray(1025)
+                        var used = 0
+                        while (used < bytes.size) {
+                            val count = input.read(bytes, used, bytes.size - used)
+                            if (count < 0) break
+                            used += count
+                        }
+                        if (used > 1024) invalidResponse()
+                        val json = JSONObject(String(bytes, 0, used, Charsets.UTF_8))
+                        requireKeys(json, setOf("error"))
+                        json.getString("error")
+                    }
+                }.getOrNull()
+                throw HostedGatewayFailure(when (error) {
+                    "device_not_ready" -> HostedGatewayProblem.DeviceNotReady
+                    "gateway_route_required" -> HostedGatewayProblem.GatewayRouteRequired
+                    else -> HostedGatewayProblem.Conflict
+                })
+            }
             if (status !in 200..299) throw HostedGatewayFailure(when (status) {
                 401, 403 -> HostedGatewayProblem.Unauthorized
                 409 -> HostedGatewayProblem.Conflict
@@ -163,6 +284,7 @@ class HostedGatewayHttpClient(apiUrl: String, private val gatewayDomain: String)
         } catch (_: Exception) {
             throw HostedGatewayFailure(HostedGatewayProblem.Network)
         } finally {
+            if (heldObservation) heldRealtime.compareAndSet(connection, null)
             deadline.cancel(false)
             connection.disconnect()
         }

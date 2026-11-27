@@ -100,6 +100,18 @@ impl FilePreferences {
         &self.path
     }
 
+    pub fn try_set_string(&self, key: &str, value: &str) -> std::io::Result<()> {
+        let mut current = self
+            .map
+            .lock()
+            .map_err(|_| std::io::Error::other("preferences unavailable"))?;
+        let mut next = current.clone();
+        next.insert(key.to_string(), value.to_string());
+        write_atomically(&self.path, serialize(&next).as_bytes())?;
+        *current = next;
+        Ok(())
+    }
+
     fn persist(&self, m: &BTreeMap<String, String>) {
         if let Err(e) = write_atomically(&self.path, serialize(m).as_bytes()) {
             eprintln!(
@@ -168,6 +180,18 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn hosted_reservation_write_failure_is_reported_without_in_memory_commit() {
+        let dir = tmp("hosted-failure");
+        std::fs::create_dir_all(&dir).unwrap();
+        let blocker = dir.join("not-a-directory");
+        std::fs::write(&blocker, b"occupied").unwrap();
+        let p = FilePreferences::open(&blocker);
+        assert!(p.try_set_string("hostedProfileIDs", "reserved").is_err());
+        assert_eq!(p.get_string("hostedProfileIDs"), None);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

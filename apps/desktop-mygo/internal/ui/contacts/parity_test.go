@@ -6,8 +6,8 @@ import (
 	"dringgphone/desktop/internal/ui/shell"
 )
 
-// A call from Contacts places one call and leaves the Dial draft alone (UI-180). (The account it uses is not the one selected on Dial:
-// contacts.go passes no account: see the divergence rows of docs/parity-status/UI.tsv.)
+// A call from Contacts places one call and leaves the Dial draft alone (UI-180). Contacts passes no explicit account; the application
+// resolves that to the Dial selection (UI-085, UI-179), as checked by the application and mounted-window account tests.
 func TestContactCallKeepsTheDialDraft(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, book()...)
 	h := e.h

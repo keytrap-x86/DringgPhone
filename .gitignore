@@ -1,4 +1,5 @@
 /build/
+/releases/
 /build-*/
 /.deps/
 /third_party/install/

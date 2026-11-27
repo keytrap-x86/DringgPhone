@@ -133,10 +133,13 @@ func TestNarrowWindowsDoNotOverflowOrOverlap(t *testing.T) {
 				t.Run(fmt.Sprintf("%s-%s-%d", st.Name, lang, w), func(t *testing.T) {
 					h := newFor(t, st, shot{lang: lang, width: w, height: 700})
 					st.Apply(h)
+					if v, bar := h.Calls.CompactScrollViewport(), h.Calls.CompactPinnedBarBounds(); v.H > 0 && bar.H > 0 && v.Y+v.H > bar.Y+0.5 {
+						t.Errorf("the scrolling body overlaps its pinned bar: viewport %+v, bar %+v", v, bar)
+					}
 					var buttons []ui.AccessInfo
 					for _, a := range h.TT.AccessAll() {
 						b := a.Bounds
-						if b.W <= 0 || b.H <= 0 {
+						if b.W <= 0 || b.H <= 0 || a.Offscreen {
 							continue
 						}
 						if b.X < -0.5 || b.X+b.W > float32(w)+0.5 {
@@ -146,6 +149,12 @@ func TestNarrowWindowsDoNotOverflowOrOverlap(t *testing.T) {
 							}
 						}
 						if a.Role == ui.RoleButton && a.Focusable && !a.Disabled {
+							// AccessInfo.Bounds in MyGo v0.10.0 is the transformed element box (transform.go:accessBounds),
+							// without its scroll ancestor's clipping. A row crossing the compact viewport's bottom is painted
+							// only above the pinned call bar; compare that painted part, while auditing the fixed bar unchanged.
+							if v := h.Calls.CompactScrollViewport(); v.W > 0 && b.Y >= v.Y-0.5 && b.Y < v.Y+v.H-0.5 && b.Y+b.H > v.Y+v.H {
+								a.Bounds.H = v.Y + v.H - b.Y
+							}
 							buttons = append(buttons, a)
 						}
 					}

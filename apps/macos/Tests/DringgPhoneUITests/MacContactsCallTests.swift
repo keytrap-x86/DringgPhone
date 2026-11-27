@@ -146,7 +146,7 @@ final class MacContactsCallTests: XCTestCase {
     }
 }
 
-private final class ContactsTestEngine: EngineClient, @unchecked Sendable {
+final class ContactsTestEngine: EngineClient, @unchecked Sendable {
     let events: AsyncStream<Event>
     private let continuation: AsyncStream<Event>.Continuation
     private let lock = NSLock()
@@ -174,7 +174,7 @@ private final class ContactsTestEngine: EngineClient, @unchecked Sendable {
     func removeAccount(_ id: AccountID) throws {}
     func setRegistered(_ registered: Bool, for id: AccountID) throws {}
     func answer(_ call: CallID) throws {}
-    func hangUp(_ call: CallID) throws {}
+    func hangUp(_ call: CallID) throws { lock.withLock { callLog.append("hangUp:\(call.rawValue)") } }
     func setHold(_ hold: Bool, for call: CallID) throws {}
     func setMute(_ mute: Bool, for call: CallID) throws {}
     func sendDTMF(_ digits: String, for call: CallID) throws {}

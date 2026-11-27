@@ -10,7 +10,7 @@
 // is shown and the list is loaded, are reconciled whenever the list or the account state changes, and are dropped when the user
 // leaves.
 //
-// A call is the CALL lane's: Services.PlaceCall, once per press, the failure inline.
+// A call is the CALL lane's: Services.PlaceDialCall shares Dial's placement guard, once per press, the failure inline.
 package contacts
 
 import (
@@ -464,7 +464,7 @@ func (d *Dest) call(f shell.Frame, c ccontacts.Contact) {
 		return
 	}
 	d.placing = true
-	d.svc.PlaceCall(present.Destination(c.Address), domain.None[domain.UUID](), func(_ domain.CallID, err error) {
+	d.svc.PlaceDialCall(present.Destination(c.Address), domain.None[domain.UUID](), func(_ domain.CallID, err error) {
 		d.placing = false
 		if err != nil {
 			p, ok := intents.Presentable(err)

@@ -18,6 +18,7 @@ import (
 
 // A full life with the fake engine and fake integrations: start, a call through the queue, state published, quit; the
 // order of every start and stop step is asserted against the recorded trace.
+// UI-016, UI-023, UI-042: ordered fake-engine startup/shutdown and real store fan-out.
 func TestStartPlaceCallQuitInOrder(t *testing.T) {
 	base := goroutineBaseline()
 	h := newHarness(t)
@@ -122,6 +123,7 @@ func TestStartPlaceCallQuitInOrder(t *testing.T) {
 }
 
 // The engine options the core builds: null audio, the injected localizer, DNS servers discovered in the start job.
+// UI-001: null-audio is passed to the deferred engine configuration.
 func TestEngineOptions(t *testing.T) {
 	h := newHarness(t)
 	c := h.up("--null-audio")
@@ -140,6 +142,7 @@ func TestEngineOptions(t *testing.T) {
 }
 
 // --null-audio also removes the ringtone (Rust).
+// UI-001: null-audio also removes the OS ringtone player.
 func TestNullAudioRemovesTheRingtone(t *testing.T) {
 	h := newHarness(t)
 	c := h.up("--null-audio")
@@ -158,6 +161,7 @@ func TestNullAudioRemovesTheRingtone(t *testing.T) {
 }
 
 // Start-up failures at each step leave no goroutine and shut down cleanly.
+// UI-016: engine/pump failures publish failure and release acquired resources.
 func TestStartupFailuresLeaveNothingBehind(t *testing.T) {
 	t.Run("another instance: the launch is forwarded", func(t *testing.T) {
 		base := goroutineBaseline()
@@ -648,6 +652,7 @@ func TestStartLogsIdentityAndFolder(t *testing.T) {
 }
 
 // The watchdog exits 3 through the injected exit and is stopped by a normal quit; exit-after quits normally.
+// UI-006, UI-028, UI-263: injected watchdog expiry logs its bound and exits 3.
 func TestWatchdogAndExitAfter(t *testing.T) {
 	h := newHarness(t)
 	fired := make(chan func(), 4)
@@ -799,6 +804,7 @@ func TestCredentialStoreOnlyWithOSIntegration(t *testing.T) {
 
 // The watchdog stays armed through the whole shutdown (a hung quit still ends the process with 3) and is stopped only at
 // its very end.
+// UI-263: a stuck shutdown does not disarm the process watchdog.
 func TestWatchdogStaysArmedThroughTheShutdown(t *testing.T) {
 	h := newHarness(t)
 	var stoppedAt []string
@@ -821,6 +827,7 @@ func TestWatchdogStaysArmedThroughTheShutdown(t *testing.T) {
 }
 
 // The session-ending path shuts the engine down BEFORE the pieces that wait for the toolkit's main thread.
+// UI-024: pin the Go engine-first session-end ordering; literal Rust order differs.
 func TestSessionEndingShutsTheEngineDownFirst(t *testing.T) {
 	h := newHarness(t)
 	c := h.up()

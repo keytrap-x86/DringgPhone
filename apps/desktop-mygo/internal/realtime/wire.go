@@ -91,6 +91,9 @@ type Account struct {
 	AccountID string
 	Label     string
 	Master    domain.Option[Master]
+	// DirectRegistrationEpoch is negotiated by the direct-recovery header.
+	// Absence means an older backend; zero is a valid initial baseline.
+	DirectRegistrationEpoch domain.Option[uint64]
 }
 
 // Device is a device of an observation.
@@ -147,6 +150,13 @@ func decodeObservationAccount(r json.RawMessage) (Account, error) {
 		return Account{}, err
 	}
 	a := Account{AccountID: o.str("account_id"), Label: o.str("label")}
+	if _, present := o.fields["direct_registration_epoch"]; present {
+		epoch := o.u64("direct_registration_epoch")
+		if epoch > maxDirectRegistrationEpoch {
+			o.fail()
+		}
+		a.DirectRegistrationEpoch = domain.Some(epoch)
+	}
 	if sub, ok := o.optObject("master", true); ok {
 		m := Master{InstallationID: sub.str("installation_id"), Name: sub.str("name"), Kind: sub.str("kind")}
 		sub.denyUnknown()
@@ -425,6 +435,9 @@ func observationJSON(o Observation) []byte {
 			accounts = append(accounts, ',')
 		}
 		w := newWriter().str("account_id", a.AccountID).str("label", a.Label)
+		if epoch, ok := a.DirectRegistrationEpoch.Get(); ok {
+			w.u64("direct_registration_epoch", epoch)
+		}
 		if m, ok := a.Master.Get(); ok {
 			w.raw("master", masterJSON(m))
 		} else {

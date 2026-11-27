@@ -74,11 +74,15 @@ test('focused-call keypad and typed digits send tones without placing another ca
   render(Dial);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '5', exact: true }));
-  expect(invoke).toHaveBeenCalledWith('dispatch', { action: { type: 'dtmf', digits: '5' } });
+  expect(invoke).toHaveBeenCalledWith('dispatch', {
+    action: { type: 'dtmf', callId: 42, digits: '5' },
+  });
   await user.click(screen.getByRole('textbox', { name: 'Number or SIP address' }));
   await user.keyboard('9');
   await waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith('dispatch', { action: { type: 'dtmf', digits: '9' } }),
+    expect(invoke).toHaveBeenCalledWith('dispatch', {
+      action: { type: 'dtmf', callId: 42, digits: '9' },
+    }),
   );
   expect(
     vi

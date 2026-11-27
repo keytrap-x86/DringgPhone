@@ -23,6 +23,28 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class IncomingAvailabilityGuardTest {
+    @Test fun anotherMasterSilencesOnlyTheNewProviderForkWithBranchLocalRejection() {
+        val branchRejected = mutableListOf<CallId>()
+        val availabilityRejected = mutableListOf<CallId>()
+        val guard = IncomingAvailabilityGuard({ state }, { true }, availabilityRejected::add,
+            masterAllows = { false }, rejectBranch = branchRejected::add)
+        assertFalse(guard.shouldProject(incoming()))
+        assertEquals(listOf(call), branchRejected)
+        assertTrue(availabilityRejected.isEmpty())
+        assertFalse(guard.shouldProject(Event.CallMedia(call, MediaState.Active, false, "")))
+        assertTrue(guard.shouldProject(incoming().copy(state = CallState.Ended)))
+    }
+
+    @Test fun newlySelectedMasterNeverPreemptsAnAlreadyPresentedOrConnectedCall() {
+        val branchRejected = mutableListOf<CallId>()
+        val guard = IncomingAvailabilityGuard({ state }, { true }, {}, masterAllows = { false }, rejectBranch = branchRejected::add)
+        for (prior in listOf(CallState.Incoming, CallState.Connecting, CallState.Active)) {
+            state = state.copy(calls = mapOf(call to CallInfo(call, account, state = prior)))
+            assertTrue(guard.shouldProject(incoming()))
+        }
+        assertTrue(branchRejected.isEmpty())
+    }
+
     private val account = AccountId(1)
     private val id = Uuid.of(9)
     private val call = CallId(7)

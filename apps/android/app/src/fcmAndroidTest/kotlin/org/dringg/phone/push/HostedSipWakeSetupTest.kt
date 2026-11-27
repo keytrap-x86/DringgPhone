@@ -43,7 +43,7 @@ class HostedSipWakeSetupTest {
     @Test fun prepareSyntheticAccountForRealSipIncomingAfterProcessDeath() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<DringgApplication>()
         val directory = File(app.noBackupFilesDir, "hosted-sip-wake")
-        val input = File(directory, "invite")
+        val input = File(directory, "enabled")
         assumeTrue("Private live SIP fixture is absent; no live test was requested", input.isFile)
         assertTrue("SIP fixture requires the dedicated disposable debug package", app.packageName == "org.dringg.phone.dev")
         assertTrue("SIP fixture requires real Firebase/native wiring", BuildConfig.FCM_ENABLED && !BuildConfig.DEMO_MODE && !BuildConfig.NULL_AUDIO)
@@ -59,12 +59,8 @@ class HostedSipWakeSetupTest {
         assertTrue("SIP fixture requires the dedicated Firebase project", firebase?.options?.projectId == "dringgphone")
         val vault = HostedGatewayVault.open(app)
         assertTrue("SIP fixture requires a fresh enrollment", withContext(Dispatchers.IO) { vault.session() == null && vault.routes().isEmpty() })
-        val invite = try {
-            assertTrue("Private invitation has an invalid size", input.length() in 47L..96L)
-            input.readText(Charsets.UTF_8).trim().also {
-                assertTrue("Private invitation has an invalid format", it.matches(Regex("dgi_[A-Za-z0-9_-]{43}")))
-            }
-        } finally { assertTrue("Private invitation must be removed after reading", input.delete()) }
+        assertTrue("Explicit live setup marker is invalid", input.length() == 1L && input.readText() == "1")
+        assertTrue("Live setup marker must be consumed", input.delete())
 
         val id = Uuid.parse(UUID.randomUUID().toString()) ?: throw AssertionError("Fixture identity unavailable")
         val username = "dg_sip_fixture_" + id.toString().replace("-", "").take(16)
@@ -77,7 +73,7 @@ class HostedSipWakeSetupTest {
                 // Deliberately before app.container: no native adapter can resolve this saved UUID as direct SIP.
                 withContext(Dispatchers.IO) {
                     val api = HostedGatewayHttpClient(BuildConfig.PUSH_GATEWAY_API_URL, BuildConfig.PUSH_GATEWAY_SIP_DOMAIN)
-                    val session = api.enroll(invite)
+                    val session = HostedDeviceEnrollment.open(app).enroll(api)
                     vault.saveSession(session)
                     installation = session.installationId
                     writeResult(directory, session.installationId, id, null, ready = false)

@@ -13,7 +13,7 @@ use dringg_app_ui::app::{self, AppServices, DringgApp};
 use dringg_app_ui::main_window::MainWindow;
 use dringg_app_ui::widgets::Probes;
 use gpui_kit::component::ActiveTheme;
-use gpui_kit::test::TestWindowExt;
+use gpui_kit::test::{TestQueryExt, TestWindowExt};
 use gpui_kit::{AnyWindowHandle, AppContext, Entity, Role, TestAppContext};
 use std::sync::Arc;
 
@@ -217,6 +217,102 @@ fn registered_account(cx: &mut TestAppContext) -> H {
     add_account_via_ui(&h, cx, "1003", "pw");
     send(&h, cx, reg(1, RegistrationState::Registered, 200, "OK"));
     h
+}
+
+#[gpui_kit::test]
+fn main_master_notice_is_compact_and_hides_stale_actions(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    let id = h.rig.store.state().profiles[0].id();
+    let model = cx.update(|cx| cx.global::<DringgApp>().model.clone());
+    cx.update(|cx| model.update(cx, |m, cx| {
+        m.realtime = dringg_app_realtime::View {
+            connected: true, installation_id: Some("here".into()),
+            links: vec![dringg_app_realtime::Link { id: "office".into(), client_account_id: id.to_string(), label: "Office".into(), mode: "gateway".into() }],
+            observation: Some(dringg_app_realtime::Observation { revision: 1, lease_seconds: 15, devices: vec![], accounts: vec![dringg_app_realtime::Account { account_id: "office".into(), label: "Office".into(), master: Some(dringg_app_realtime::Master { installation_id: "other".into(), name: "Studio computer".into(), kind: "desktop".into() }) }] }),
+            ..Default::default()
+        };
+        cx.notify();
+    }));
+    cx.run_until_parked();
+    assert_eq!(label(cx, h.main, "master-device-status"), "Calls ring on Studio computer");
+    assert!(exists(cx, h.main, "receive-calls-here"));
+    assert_eq!(label(cx, h.main, "receive-calls-here"), "Receive calls here");
+    cx.update_window(h.main, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("master-notice").bounds().size.height <= gpui_kit::px(32.));
+        assert!(window.find("receive-calls-here").bounds().size.height >= gpui_kit::px(28.));
+    }).unwrap();
+    click(cx, h.main, "automatic-master");
+    cx.update_window(h.main, |_, window, cx| {
+        window.render_frame(cx);
+        let item = window.find_by_label("Automatic selection");
+        assert_eq!(item.role(), Some(Role::MenuItem));
+    }).unwrap();
+    press(cx, h.main, "escape");
+    cx.update(|cx| model.update(cx, |m, cx| { m.realtime.connected = false; m.realtime.observation = None; cx.notify(); }));
+    cx.run_until_parked();
+    assert_eq!(label(cx, h.main, "master-device-status"), "Real time disconnected · master unknown");
+    assert!(!exists(cx, h.main, "receive-calls-here"));
+    assert!(!exists(cx, h.main, "automatic-master"));
+}
+
+#[gpui_kit::test]
+fn compact_master_notice_preserves_long_names_and_automatic_reset_at_narrow_widths(cx: &mut TestAppContext) {
+    dringg_app_core::i18n::with_language(dringg_app_core::i18n::language_for("fr").unwrap(), || {
+        let h = registered_account(cx);
+        let id = h.rig.store.state().profiles[0].id();
+        let model = cx.update(|cx| cx.global::<DringgApp>().model.clone());
+        let name = format!("Ordinateur du bureau principal — {}", "A".repeat(36));
+        cx.update(|cx| model.update(cx, |m, cx| {
+            m.realtime = dringg_app_realtime::View {
+                connected: true, installation_id: Some("here".into()),
+                links: vec![dringg_app_realtime::Link { id: "office".into(), client_account_id: id.to_string(), label: "Office".into(), mode: "gateway".into() }],
+                observation: Some(dringg_app_realtime::Observation { revision: 1, lease_seconds: 3, devices: vec![], accounts: vec![dringg_app_realtime::Account { account_id: "office".into(), label: "Office".into(), master: Some(dringg_app_realtime::Master { installation_id: "other".into(), name: name.clone(), kind: "desktop".into() }) }] }),
+                ..Default::default()
+            };
+            cx.notify();
+        }));
+        for width in [320., 344.] {
+            cx.simulate_window_resize(h.main, gpui_kit::size(gpui_kit::px(width), gpui_kit::px(680.)));
+            cx.run_until_parked();
+            cx.update_window(h.main, |_, window, cx| {
+                window.render_frame(cx);
+                assert_eq!(window.find("master-device-status").label(), Some(format!("Les appels sonnent sur {name}").as_str()));
+                assert_eq!(window.find("receive-calls-here").label(), Some("Recevoir les appels ici"));
+                assert_eq!(window.find("automatic-master").label(), Some("Options de réception des appels"));
+                assert!(window.find("master-notice").bounds().size.height <= gpui_kit::px(32.));
+                for target in ["master-notice", "master-device-status", "receive-calls-here", "automatic-master"] {
+                    let bounds = window.find(target).bounds();
+                    assert!(bounds.origin.x >= gpui_kit::px(0.) && bounds.right() <= gpui_kit::px(width), "{target} must fit at {width}px");
+                }
+                assert!(window.find("master-device-status").bounds().size.width > gpui_kit::px(40.));
+                assert!(window.find("automatic-master").bounds().size.width >= gpui_kit::px(28.));
+            }).unwrap();
+        }
+        cx.update(|cx| model.update(cx, |m, cx| {
+            m.realtime.observation.as_mut().unwrap().accounts[0].master.as_mut().unwrap().installation_id = "here".into(); cx.notify();
+        }));
+        cx.run_until_parked();
+        assert_eq!(label(cx, h.main, "master-device-status"), "Les appels sonnent ici");
+        assert!(!exists(cx, h.main, "receive-calls-here"));
+        assert!(exists(cx, h.main, "automatic-master"));
+        send(&h, cx, reg(1, RegistrationState::Unregistered, 200, "Off"));
+        assert!(exists(cx, h.main, "automatic-master"), "automatic reset remains available without local registration");
+        cx.update(|cx| model.update(cx, |m, cx| {
+            m.realtime.selection = Some(dringg_app_realtime::Selection { local_account_id: id.to_string(), pending: true, error: None, mode: dringg_app_realtime::SelectionMode::Automatic }); cx.notify();
+        }));
+        cx.run_until_parked();
+        assert!(label(cx, h.main, "master-device-status").contains("Changement en cours…"));
+        assert!(!exists(cx, h.main, "receive-calls-here"));
+        assert!(!exists(cx, h.main, "automatic-master"));
+        cx.update(|cx| model.update(cx, |m, cx| {
+            m.realtime.selection = None;
+            m.realtime.observation.as_mut().unwrap().accounts.clear(); cx.notify();
+        }));
+        cx.run_until_parked();
+        assert_eq!(label(cx, h.main, "master-device-status"), "Temps réel déconnecté · appareil maître inconnu", "an omitted account is unknown, not an observed absent master");
+        assert!(!exists(cx, h.main, "automatic-master"));
+    });
 }
 
 fn connected_call(h: &H, cx: &mut TestAppContext) {
@@ -538,7 +634,10 @@ fn dtmf_mode_sends_tones_or_dials(cx: &mut TestAppContext) {
     let h = registered_account(cx);
     connected_call(&h, cx);
     click(cx, h.main, "card-keypad");
-    assert_eq!(tab(&h, cx), AppTab::Dial);
+    assert_eq!(tab(&h, cx), AppTab::Calls, "the keypad stays in the call surface");
+    click(cx, h.main, "call-tone-5");
+    assert!(h.rig.engine.calls().contains(&"dtmf:10:5".to_string()));
+    click(cx, h.main, "tab-dial");
     cx.update_window(h.main, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(window.find("pad-tones").checked(), Some(true));
@@ -560,7 +659,7 @@ fn dtmf_mode_sends_tones_or_dials(cx: &mut TestAppContext) {
     click(cx, h.main, "pad-dial");
     click(cx, h.main, "key-5");
     cx.update_window(h.main, |_, window, _| assert_eq!(window.find("dial-field").value(), Some("5"))).unwrap();
-    assert_eq!(h.rig.engine.calls().iter().filter(|c| c.starts_with("dtmf")).count(), 2);
+    assert_eq!(h.rig.engine.calls().iter().filter(|c| c.starts_with("dtmf")).count(), 3);
 }
 
 #[gpui_kit::test]
@@ -1787,4 +1886,184 @@ fn ringtone_follows_incoming_calls_independent_of_focus_and_stops_on_quit(cx: &m
     assert_eq!(*f.ringtone.lock().unwrap(), ["start", "stop", "start", "stop", "start", "stop"]);
     send(&h, cx, call_ev(24, CallState::Incoming, CallDirection::Incoming, "sip:late@example.com"));
     assert_eq!(f.ringtone.lock().unwrap().len(), 6, "shutdown cannot restart playback from late events");
+}
+
+fn call_window(cx: &mut TestAppContext) -> AnyWindowHandle {
+    cx.update(|cx| cx.global::<DringgApp>().call_window.as_ref().expect("dedicated call window").0)
+}
+
+#[gpui_kit::test]
+fn dedicated_call_window_pops_once_preserves_workspace_and_closes_without_hangup(cx: &mut TestAppContext) {
+    let h = registered_account(cx);
+    click(cx, h.main, "tab-contacts");
+    send(&h, cx, call_ev(42, CallState::Incoming, CallDirection::Incoming, "sip:602@pbx.example"));
+    let calls = call_window(cx);
+    assert_eq!(tab(&h, cx), AppTab::Contacts);
+    assert!(exists(cx, calls, "row-0-answer"));
+    send(&h, cx, call_ev(42, CallState::Incoming, CallDirection::Incoming, "sip:602@pbx.example"));
+    assert_eq!(call_window(cx), calls);
+    cx.update_window(calls, |_, window, _| window.remove_window()).unwrap();
+    cx.run_until_parked();
+    assert!(!h.rig.engine.calls().iter().any(|call| call.starts_with("hangUp")));
+    cx.update(app::show_call_window); cx.run_until_parked();
+    let reopened = call_window(cx);
+    assert_ne!(reopened, calls);
+    click(cx, reopened, "row-0-answer");
+    assert!(h.rig.engine.calls().contains(&"answer:42".to_string()));
+}
+
+#[gpui_kit::test]
+fn dedicated_call_controls_keep_tones_and_audio_in_the_call_window(cx: &mut TestAppContext) {
+    let h = registered_account(cx); connected_call(&h, cx);
+    let calls = call_window(cx);
+    click(cx, calls, "card-keypad");
+    for digit in ["1", "*", "#"] { click(cx, calls, &format!("call-tone-{digit}")); }
+    press(cx, calls, "9");
+    cx.update_window(calls, |_, window, cx| {
+        window.dispatch_event(gpui_kit::PlatformInput::KeyDown(gpui_kit::KeyDownEvent {
+            keystroke: gpui_kit::Keystroke { modifiers: gpui_kit::Modifiers { shift: true, ..Default::default() }, key: "3".into(), key_char: Some("#".into()) }, is_held: false, prefer_character_input: false,
+        }), cx);
+    }).unwrap();
+    cx.run_until_parked();
+    for digit in ["1", "*", "#", "9"] { assert!(h.rig.engine.calls().contains(&format!("dtmf:10:{digit}"))); }
+    assert_eq!(h.rig.engine.calls().iter().filter(|call| call.as_str() == "dtmf:10:#").count(), 2);
+    click(cx, calls, "card-mute");
+    assert!(h.rig.engine.calls().contains(&"mute:10:true".to_string()));
+    click(cx, calls, "call-audio-toggle");
+    assert!(exists(cx, calls, "microphone")); assert!(exists(cx, calls, "speaker"));
+    click(cx, calls, "call-audio-toggle");
+    click(cx, calls, "card-hold");
+    send(&h, cx, media(10, MediaState::LocalHold, true));
+    assert!(!exists(cx, calls, "in-call-keypad"));
+    assert!(!exists(cx, calls, "card-mute"));
+}
+
+#[gpui_kit::test]
+fn dedicated_transfer_accepts_saved_contact_or_typed_destination(cx: &mut TestAppContext) {
+    let contacts = Arc::new(MemoryContactsRepository::default());
+    contacts.save(&[Contact { id: Uuid(7), name: "Alice".into(), address: "sip:602@pbx.example".into(), email: String::new(), notes: String::new() }]).unwrap();
+    let h = launch_with_contacts(cx, Rig::new(), contacts);
+    send(&h, cx, call_ev(42, CallState::Active, CallDirection::Outgoing, "sip:600@pbx.example")); send(&h, cx, media(42, MediaState::Active, true));
+    let calls = call_window(cx);
+    click(cx, calls, "card-transfer");
+    assert!(exists(cx, calls, "transfer-contact-0"));
+    click(cx, calls, "transfer-contact-0");
+    click(cx, calls, "transfer-confirm");
+    assert!(h.rig.engine.calls().contains(&"transfer:42:sip:602@pbx.example".to_string()));
+    click(cx, calls, "card-transfer");
+    type_into(cx, calls, "transfer-destination", "603"); click(cx, calls, "transfer-confirm");
+    assert!(h.rig.engine.calls().contains(&"transfer:42:603".to_string()));
+    click(cx, calls, "card-transfer"); click(cx, calls, "transfer-supervised");
+    click(cx, calls, "transfer-contact-0"); click(cx, calls, "transfer-confirm");
+    assert!(h.rig.engine.calls().contains(&"makeCall:1:sip:602@pbx.example".to_string()));
+    click(cx, calls, "consultation-return");
+}
+
+#[gpui_kit::test]
+fn transfer_contact_with_several_numbers_asks_which_one_for_blind_and_supervised(cx: &mut TestAppContext) {
+    let contacts = Arc::new(MemoryContactsRepository::default());
+    let entry = |id, name: &str, address: &str, notes: &str| Contact { id: Uuid(id), name: name.into(), address: address.into(), email: String::new(), notes: notes.into() };
+    contacts.save(&[entry(7, "Alice", "602", "Desk"), entry(8, "alice", "sip:alice@pbx.example", "Mobile"), entry(9, "Bob", "603", "")]).unwrap();
+    let h = launch_with_contacts(cx, Rig::new(), contacts);
+    send(&h, cx, call_ev(42, CallState::Active, CallDirection::Outgoing, "sip:600@pbx.example")); send(&h, cx, media(42, MediaState::Active, true));
+    let calls = call_window(cx);
+    click(cx, calls, "card-transfer");
+    assert_eq!(label(cx, calls, "transfer-contact-0"), "Alice \u{00B7} 2 numbers");
+    assert_eq!(label(cx, calls, "transfer-contact-1"), "Bob \u{00B7} 603");
+    assert!(!exists(cx, calls, "transfer-contact-2"), "the two Alice entries are one row");
+    assert!(!exists(cx, calls, "transfer-number"), "no number choice before a contact is picked");
+    click(cx, calls, "transfer-contact-0");
+    assert_eq!(role_of(cx, calls, "transfer-number"), Some(Role::RadioGroup));
+    assert_eq!(label(cx, calls, "transfer-number"), "Number");
+    assert_eq!(label(cx, calls, "transfer-number-0"), "602 \u{00B7} Desk");
+    assert_eq!(label(cx, calls, "transfer-number-1"), "sip:alice@pbx.example \u{00B7} Mobile");
+    assert!(disabled(cx, calls, "transfer-confirm"));
+    assert_eq!(label(cx, calls, "transfer-disabled-reason"), "Choose which number to use.");
+    click(cx, calls, "transfer-number-1");
+    assert!(!disabled(cx, calls, "transfer-confirm"));
+    assert!(exists(cx, calls, "transfer-number"), "the saved SIP address in the field keeps the contact selected");
+    click(cx, calls, "transfer-confirm");
+    assert!(h.rig.engine.calls().contains(&"transfer:42:sip:alice@pbx.example".to_string()), "{:?}", h.rig.engine.calls());
+    // A single-number contact needs no choice; typing afterwards returns to a typed destination.
+    send(&h, cx, Event::CallTransfer { call: CallId(42), account: AccountId(1), state: TransferState::Failed, sip_status: 486, reason: "Busy".into() });
+    click(cx, calls, "card-transfer");
+    click(cx, calls, "transfer-contact-1");
+    assert!(!exists(cx, calls, "transfer-number"));
+    assert!(!disabled(cx, calls, "transfer-confirm"));
+    // Supervised with the other number of the same person.
+    click(cx, calls, "transfer-supervised");
+    click(cx, calls, "transfer-contact-0");
+    assert!(disabled(cx, calls, "transfer-confirm"));
+    click(cx, calls, "transfer-number-0");
+    click(cx, calls, "transfer-confirm");
+    assert!(h.rig.engine.calls().contains(&"makeCall:1:602".to_string()), "{:?}", h.rig.engine.calls());
+    assert_eq!(h.rig.engine.calls().iter().filter(|c| c.starts_with("transfer:")).count(), 1, "supervised never sends a blind transfer");
+    assert!(exists(cx, calls, "consultation-return"));
+    click(cx, calls, "consultation-return");
+}
+
+#[gpui_kit::test]
+fn supervised_controls_survive_focus_switch_and_support_return_then_complete(cx: &mut TestAppContext) {
+    let h = registered_account(cx); connected_call(&h, cx); let calls = call_window(cx);
+    click(cx, calls, "card-transfer"); click(cx, calls, "transfer-supervised");
+    type_into(cx, calls, "transfer-destination", "602"); click(cx, calls, "transfer-confirm");
+    assert!(exists(cx, calls, "call-consultation"));
+    assert!(h.rig.engine.calls().contains(&"hold:10:true".to_string()));
+    assert!(h.rig.engine.calls().contains(&"makeCall:1:602".to_string()));
+    click(cx, calls, "consultation-return");
+    assert!(h.rig.engine.calls().contains(&"hangUp:11".to_string()));
+    assert!(h.rig.engine.calls().contains(&"hold:10:false".to_string()));
+    click(cx, calls, "card-transfer"); click(cx, calls, "transfer-supervised");
+    type_into(cx, calls, "transfer-destination", "603"); click(cx, calls, "transfer-confirm");
+    send(&h, cx, call_ev(12, CallState::Active, CallDirection::Outgoing, "sip:603@pbx.example"));
+    send(&h, cx, media(12, MediaState::Active, false)); send(&h, cx, media(10, MediaState::LocalHold, true));
+    assert!(exists(cx, calls, "consultation-complete"), "controls remain visible when consultation becomes the expanded call");
+    cx.update_window(calls, |_, window, cx| {
+        window.render_frame(cx); window.click("consultation-complete", cx); window.render_frame(cx);
+        assert_eq!(window.find("consultation-complete").disabled(), Some(true));
+        assert_eq!(window.find("consultation-return").disabled(), Some(true));
+    }).unwrap();
+    cx.run_until_parked();
+    assert!(h.rig.engine.calls().contains(&"transferAttended:10:12".to_string()));
+    send(&h, cx, Event::CallTransfer { call: CallId(10), account: AccountId(1), state: TransferState::Succeeded, sip_status: 200, reason: String::new() });
+    assert!(h.rig.engine.calls().contains(&"hangUp:12".to_string()));
+    assert!(!exists(cx, calls, "call-consultation"));
+}
+
+#[gpui_kit::test]
+fn supervised_begin_survives_closing_its_originating_window_before_completion(cx: &mut TestAppContext) {
+    let h = launch(cx);
+    send(&h, cx, call_ev(42, CallState::Active, CallDirection::Outgoing, "sip:600@pbx.example"));
+    send(&h, cx, media(42, MediaState::Active, true));
+    let calls = call_window(cx);
+    click(cx, calls, "card-transfer"); click(cx, calls, "transfer-supervised");
+    type_into(cx, calls, "transfer-destination", "602");
+    cx.update_window(calls, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("transfer-confirm", cx);
+        window.remove_window();
+    }).unwrap();
+    cx.run_until_parked();
+    assert!(cx.update(|cx| cx.global::<DringgApp>().model.read(cx).consultation.is_some()), "long-lived app model publishes even when the originating window closes");
+    cx.update(app::show_call_window); cx.run_until_parked();
+    let reopened = call_window(cx);
+    assert!(exists(cx, reopened, "consultation-return"));
+    click(cx, reopened, "consultation-return");
+    assert!(h.rig.engine.calls().contains(&"hangUp:10".to_string()));
+    assert!(h.rig.engine.calls().contains(&"hold:42:false".to_string()));
+}
+
+#[gpui_kit::test]
+fn supervised_begin_cleans_consultation_when_original_ends_during_make_call(cx: &mut TestAppContext) {
+    let h = launch(cx);
+    send(&h, cx, call_ev(42, CallState::Active, CallDirection::Outgoing, "sip:600@pbx.example"));
+    send(&h, cx, media(42, MediaState::Active, true));
+    let calls = call_window(cx);
+    click(cx, calls, "card-transfer"); click(cx, calls, "transfer-supervised");
+    type_into(cx, calls, "transfer-destination", "602");
+    h.rig.engine.set_events_before_make_call_returns(vec![call_ev(42, CallState::Ended, CallDirection::Outgoing, "sip:600@pbx.example")]);
+    click(cx, calls, "transfer-confirm");
+    assert!(h.rig.engine.calls().contains(&"hangUp:10".to_string()));
+    assert!(!exists(cx, calls, "call-consultation"));
+    assert!(cx.update(|cx| cx.global::<DringgApp>().model.read(cx).consultation.is_none()));
 }

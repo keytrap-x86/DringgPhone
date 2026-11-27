@@ -37,12 +37,24 @@ type Dest struct {
 
 	// transfer is the open transfer panel, nil when none.
 	transfer *transferPanel
+	// Focus handles belong to this destination, not to a transient card widget.
+	transferOpeners map[transferAnchor]*ui.Handle
+	transferRestore *transferFocus
+	focusFallback   ui.Handle
 
 	// list is the state of the list of calls of the medium and wide layouts (kit.RowList).
 	list kit.RowListState
 
+	// aud is the inline audio devices of the live call (UI-273).
+	aud             callAudio
+	audioGeneration uint64
+
 	// need is the measured height of the kit card block (see short).
 	need cardNeed
+
+	// viewport is the compact body's scroll box from the last laid-out frame (headless layout audits).
+	viewport  ui.Rect
+	pinnedBar ui.Rect
 
 	// hung is the failure counter (Rearm) at which a hang up of a call was reported to the core: the hang up controls of the card,
 	// of the compact surface, of the summary and of the consultation do not share a latch, so the screen keeps it (hangUp).
@@ -64,12 +76,43 @@ func (d *Dest) Title(loc i18n.Localizer) string { return loc.T(i18n.TabCalls) }
 func (d *Dest) Entered(shell.Frame) { d.selected = domain.None[domain.CallID]() }
 
 // Left closes the transfer panel ("leaving the destination closes it", UI-149).
-func (d *Dest) Left() { d.closeTransfer() }
+func (d *Dest) Left() {
+	d.closeTransfer()
+	d.cancelTransferFocus()
+	d.viewport, d.pinnedBar = ui.Rect{}, ui.Rect{}
+}
+
+// Hidden releases the audio controls when their toolkit window closes to the tray. A queued lane callback can be dropped while
+// no window is bound, or delivered after another window is bound; neither may keep or overwrite the next window's busy state.
+func (d *Dest) Hidden() {
+	d.cancelTransferFocus()
+	for _, handle := range d.transferOpeners {
+		handle.CancelFocus()
+	}
+	d.transferOpeners = nil // handles must not retain the previous toolkit window's Context
+	d.focusFallback.CancelFocus()
+	d.focusFallback = ui.Handle{}
+	if d.transfer != nil {
+		d.transfer.restore = false // an old window's opener must never focus its replacement
+		d.transfer.opener = nil
+		d.transfer.handle = ui.Handle{}
+	}
+	d.audioGeneration++
+	d.aud = callAudio{}
+	d.viewport, d.pinnedBar = ui.Rect{}, ui.Rect{}
+}
 
 // Observe follows the calls: a new call takes the card, the keypad closes when its call is no longer the one the tones go to,
-// the transfer panel closes with its call.
+// the transfer panel closes when its call has left the list (an ended call keeps it, UI-150).
 func (d *Dest) Observe(f shell.Frame) {
 	s := f.Snap.State
+	for key, handle := range d.transferOpeners {
+		if _, exists := s.Calls[key.call]; !exists {
+			handle.CancelFocus()
+			delete(d.transferOpeners, key)
+		}
+	}
+	d.observeAudio(f)
 	for id := range d.seen {
 		if _, ok := s.Calls[id]; !ok {
 			delete(d.seen, id)
@@ -96,8 +139,10 @@ func (d *Dest) Observe(f shell.Frame) {
 	if k, ok := d.keypad.Get(); ok && present.DTMFTarget(s.AudioFocusCall()) != domain.Some(k) {
 		d.keypad, d.sent = domain.None[domain.CallID](), ""
 	}
+	// The sheet outlives the end of its call: Transfer is then disabled with "The call is no longer active." and Cancel still works
+	// (UI-150). It closes only when the call has left the list altogether (dismissed), where there is nothing left to host it.
 	if d.transfer != nil {
-		if c, ok := s.Calls[d.transfer.call]; !ok || c.IsEnded() {
+		if _, ok := s.Calls[d.transfer.call]; !ok {
 			d.closeTransfer()
 		}
 	}
@@ -187,16 +232,19 @@ func (d *Dest) rowsOf(loc i18n.Localizer, f shell.Frame) []present.CallRowPresen
 
 // List builds the list pane; in the compact layout the whole destination: header, card and panels, rows.
 func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	defer d.restoreTransferFocus(c, f)
+	d.viewport = ui.Rect{}
+	d.pinnedBar = ui.Rect{}
 	rows := d.rowsOf(loc, f)
 	if len(f.Snap.State.CallList()) == 0 {
-		d.empty(c, loc)
+		ui.Column(c.Key("calls-empty-focus")).Fill().Role(ui.RoleGroup).Label(loc.T(i18n.TabCalls)).Focusable().TabStop(false).Bind(&d.focusFallback).Children(func() { d.empty(c, loc) })
 		return
 	}
 	if f.Compact() {
 		d.compact(c, env, loc, f, rows)
 		return
 	}
-	ui.Column(c.Key("calls-list")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+	ui.Column(c.Key("calls-list")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Role(ui.RoleGroup).Label(loc.T(i18n.TabCalls)).Focusable().TabStop(false).Bind(&d.focusFallback).Children(func() {
 		d.header(c, env, loc, f, f.Width)
 		ui.Column(c.Key("rowlist")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Padding(0, vm.Pad).Children(func() {
 			d.rowList(c, env, loc, f, rows, f.Width-2*vm.Pad)
@@ -229,8 +277,9 @@ func (d *Dest) rowList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 		},
 		Row: func(r kit.RowListRow) {
 			row := rows[r.Index]
-			rr := d.svc.CallRow(r.C, env, f, row, shell.RowOptions{Key: row.ID, List: &r, Selected: hasCard && cc.ID == row.ID, Width: width,
-				OnTransfer: func(id domain.CallID) { d.openTransfer(f, loc, id) }})
+			opener := d.transferOpener(row.ID, anchorRow)
+			rr := d.svc.CallRow(r.C, env, f, row, shell.RowOptions{Key: row.ID, List: &r, Selected: hasCard && cc.ID == row.ID, Width: width, TransferOpener: opener,
+				OnTransfer: func(id domain.CallID) { d.openTransfer(f, loc, id, opener) }})
 			if rr.ActionPressed || rr.Select {
 				d.selected = domain.Some(row.ID) // acting on a call gives it the card
 			}
@@ -265,6 +314,9 @@ func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 			if !d.cardBlock(c, env, loc, f, inner) {
 				kit.EmptyState(c, kit.EmptyStateProps{Key: "select", Icon: kit.IconPhone, Title: uistr.T(loc, uistr.CallsSelect)})
 			}
+			if d.transfer == nil {
+				d.audioSection(c, env, loc, f)
+			}
 		})
 	}).Grow(1).MinHeight(0)
 }
@@ -275,14 +327,14 @@ func (d *Dest) empty(c *ui.Context, loc i18n.Localizer) {
 			if kit.Button(c, kit.ButtonProps{Key: "dial", Label: loc.T(i18n.DialNewCall), Icon: kit.IconGrid3x3, Variant: kit.VariantOutline}).Clicked() {
 				d.svc.FocusDial()
 			}
-		}})
+		}}).Role(ui.RoleStatus)
 }
 
 func (d *Dest) compact(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, rows []present.CallRowPresentation) {
 	inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad) - 2*vm.Pad
 	pin, pinned := d.pinned(f)
-	ui.Column(c.Key("calls-compact")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		kit.ScrollArea(c, kit.ScrollProps{}, func() {
+	ui.Column(c.Key("calls-compact")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Role(ui.RoleGroup).Label(loc.T(i18n.TabCalls)).Focusable().TabStop(false).Bind(&d.focusFallback).Children(func() {
+		scroll := kit.ScrollArea(c, kit.ScrollProps{}, func() {
 			ui.Column(c.Key("calls")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(inner + 2*vm.Pad).MaxWidth(f.Width).Gap(vm.Gap).Children(func() {
 				// a short window has no room for the title line: the navigation already says "Calls (n)"
 				if !d.short(f) {
@@ -290,8 +342,18 @@ func (d *Dest) compact(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 				}
 				ui.Column(c.Key("body")).AlignItems(ui.Stretch).Padding(vm.Pad*d.headPad(f), vm.Pad, vm.Pad, vm.Pad).Gap(vm.Gap).Children(func() {
 					showing := d.cardBlock(c, env, loc, f, inner)
+					if d.transfer == nil {
+						d.audioSection(c, env, loc, f)
+					}
 					var others []present.CallRowPresentation
 					cc, _ := d.cardCall(f)
+					if t := d.transfer; t != nil {
+						// The open panel keeps its source even when another call takes audio focus. Exclude the source the panel
+						// actually shows, so the newly focused call keeps its row and its controls.
+						if source, ok := f.Snap.State.Calls[t.call]; ok {
+							cc = source
+						}
+					}
 					for _, r := range rows {
 						if showing && r.ID == cc.ID {
 							continue
@@ -307,11 +369,20 @@ func (d *Dest) compact(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 				})
 			})
 		}).Grow(1).MinHeight(0)
+		d.viewport = scroll.Bounds()
 		if pinned {
 			d.footer(c, loc, f, pin)
 		}
 	})
 }
+
+// CompactScrollViewport returns the last laid-out scroll viewport, or an empty rectangle outside the compact Calls surface.
+// MyGo's accessibility bounds include the complete transformed box of a partially clipped element. Headless audits intersect
+// scrolling controls with this viewport before comparing them with the pinned controls outside it.
+func (d *Dest) CompactScrollViewport() ui.Rect { return d.viewport }
+
+// CompactPinnedBarBounds returns the compact call bar's last laid-out box, or an empty rectangle when it is not shown.
+func (d *Dest) CompactPinnedBarBounds() ui.Rect { return d.pinnedBar }
 
 // headPad is 1 when the header is not drawn above the body (the body then keeps its own top padding), else 0.
 func (d *Dest) headPad(f shell.Frame) float32 {
@@ -333,7 +404,7 @@ func (d *Dest) FocusedCall(f shell.Frame) (domain.CallID, bool) {
 func (d *Dest) ToggleKeypad(id domain.CallID) { d.toggleKeypad(id) }
 
 // OpenTransfer opens the transfer panel of a call (shell.CallControls).
-func (d *Dest) OpenTransfer(id domain.CallID) { d.openTransfer(d.svc.Frame(), d.svc.Loc(), id) }
+func (d *Dest) OpenTransfer(id domain.CallID) { d.openTransfer(d.svc.Frame(), d.svc.Loc(), id, nil) }
 
 // Cycle gives the card to the next (+1) or the previous (-1) live call (shell.CallControls).
 func (d *Dest) Cycle(step int) { d.cycle(d.svc.Loc(), step) }
@@ -363,8 +434,9 @@ func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 func (d *Dest) rows(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, rows []present.CallRowPresentation, width float32) {
 	cc, hasCard := d.cardCall(f)
 	for _, r := range rows {
-		res := d.svc.CallRow(c, env, f, r, shell.RowOptions{Key: r.ID, Selected: hasCard && cc.ID == r.ID, Width: width,
-			OnTransfer: func(id domain.CallID) { d.openTransfer(f, loc, id) }})
+		opener := d.transferOpener(r.ID, anchorRow)
+		res := d.svc.CallRow(c, env, f, r, shell.RowOptions{Key: r.ID, Selected: hasCard && cc.ID == r.ID, Width: width, TransferOpener: opener,
+			OnTransfer: func(id domain.CallID) { d.openTransfer(f, loc, id, opener) }})
 		if res.Select {
 			d.selected = domain.Some(r.ID)
 		}
@@ -385,7 +457,7 @@ func (d *Dest) notes(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 		kit.ErrorNotice(c, kit.NoticeProps{Key: "audio-notice", Severity: sev, Title: n.Text, Message: n.Detail.UnwrapOr("")})
 	}
 	if h, ok := present.NothingOnSpeakerHint(loc, s).Get(); ok {
-		ui.Row(c.Key("speaker")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
+		ui.Row(c.Key("speaker")).AlignItems(ui.Center).Gap(vm.GapSmall).Role(ui.RoleStatus).Label(h).Children(func() {
 			ui.Icon(c, kit.IconVolumeX).TextColor(env.P.TextMuted)
 			kit.Text(c, h, tokens.FieldHelp).TextColor(env.P.TextSecondary).Grow(1).MinWidth(0)
 		})

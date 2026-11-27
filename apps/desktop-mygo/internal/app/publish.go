@@ -142,7 +142,10 @@ func safely(f func()) {
 }
 
 // onStoreChange is the store subscriber: enqueue, nothing else (it runs under the store's notification lock).
-func (c *Core) onStoreChange(old, cur *state.AppState) { c.pub.push(&change{old, cur}) }
+func (c *Core) onStoreChange(old, cur *state.AppState) {
+	c.invalidateDirectRecoveryIdentity(old, cur)
+	c.pub.push(&change{old, cur})
+}
 
 // onStoreEvent is the store's event subscriber (transient events): presence events go to the presence model on the queue.
 func (c *Core) onStoreEvent(e domain.Event) bool {

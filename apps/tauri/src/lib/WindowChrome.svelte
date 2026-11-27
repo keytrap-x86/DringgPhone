@@ -3,6 +3,10 @@
   import { isTauri } from '@tauri-apps/api/core';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import Button from './ui/Button.svelte';
+  interface Props {
+    title?: string;
+  }
+  let { title = 'DringgPhone' }: Props = $props();
   let mac = $state(typeof navigator !== 'undefined' && /Mac/.test(navigator.platform));
   let focused = $state(true);
   let error = $state('');
@@ -69,7 +73,7 @@
     data-tauri-drag-region
     ondblclick={() => act('maximize')}
   >
-    <span data-tauri-drag-region>DringgPhone</span>
+    <span data-tauri-drag-region>{title}</span>
   </div>
   {#if !mac}<div class="window-controls">
       <Button

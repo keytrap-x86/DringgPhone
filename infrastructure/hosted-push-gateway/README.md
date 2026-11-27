@@ -1,11 +1,14 @@
 # Hosted push gateway beta source
 
 This is the source for the separate DringgPhone-hosted SIP push gateway at `phone.dringg.com`. It keeps the
-single-phone APNs trial in `../push-gateway` intact. The bounded schema5 saved-account automatic device-enrollment and Offline beta is deployed; current HTTPS smoke
-and earlier SIP/FCM checkpoints are recorded separately. Executed
-host/Firebase evidence and exact limits are in [DEPLOYMENT.md](DEPLOYMENT.md); source alone is not production signoff.
-Migration to the user’s French server is complete for encrypted data, public readiness and provider registration.
-The current source passed 150/150 tests; post-migration calls/media/wake and reboot remain unverified.
+single-phone APNs trial in `../push-gateway` intact. The French server now runs the schema9 negotiated direct-registration
+recovery update (2026-11-27), with the 233-test candidate suite and copy migration/rollback rehearsals successful. Schema5–8 and
+earlier SIP/FCM checkpoints remain historical. Public HTTPS health and internal/Tailscale hostname-trusted SIP TLS
+passed; public SIP 5061 was refused from the tested server/Mac paths, with hairpin behavior still unproven. Executed
+host/Firebase evidence and exact limits are in [DEPLOYMENT.md](DEPLOYMENT.md). Real WeAccess recovery, calls/media/wake
+and reboot after this update remain unverified.
+The [deployment receipt](../../build/releases/direct-recovery-gateway-20261127.json) records the downloaded phase evidence,
+232 candidate tests passed/one Docker CLI probe skipped, and the failed public SIP 5061 check.
 
 The gateway holds each explicitly consented saved account’s upstream SIP credentials, registers to their provider, and sends an FCM call
 wake-up to their Android installations. The phone registers to the gateway using separate, generated SIP credentials.
@@ -42,31 +45,41 @@ SHA256/ECDSA ASN.1-DER signature and returns only installation/tenant IDs. No SI
 the public bootstrap. Account/token routes continue to require the installation bearer and tenant ownership.
 
 Default persistent limits are 120-second challenges (two live per peer, 128 total), five begins per peer/10 minutes,
-60 globally/minute, 20 completes per peer/10 minutes and 240 globally/minute. Creation is capped at three new
-installations per peer/day and ten globally/day, with registry caps of 50 tenants and three accounts/installations
-per tenant. Proofs have five attempts and exact successful-proof retries last 300 seconds. Key possession is not
+60 globally/minute, 20 completes per peer/10 minutes and 240 globally/minute. There is no per-peer or global daily
+device-enrollment quota. Registry resource caps remain 50 tenants and three accounts/installations per tenant;
+independent automatic installations each own a tenant. Account association still supports eight installations per
+SIP credential group and three saved accounts per installation, bounding observations to 24 peer devices. Proofs have
+five attempts and exact successful-proof retries last 300 seconds. Key possession is not
 app attestation, a verified person identity, SIP-provider ownership or account recovery; the beta retains one
 shared Asterisk trust boundary and requires operational abuse/resource limits.
+
+Legacy daily creation counters are ignored and need no reset. Existing identities are preserved; obsolete daily
+configuration no longer controls enrollment. HTTP429 keeps the fixed `rate_limited` JSON code and adds a positive
+integer `Retry-After` in seconds: persistent begin/complete buckets reset at their aligned ten-minute boundary,
+and a pending-challenge-slot limit at the earliest pending expiry. Request-rate buckets report their next available
+sliding-window slot. Clients retain the same private identity and wait until that deadline, reusing an unexpired
+pending proof; after its 120-second challenge expires, they obtain a fresh challenge with the same key and bearer.
 
 Same-key/same-bearer-hash retries recover the same installation. An active key with a different hash conflicts;
 revoked bearers cannot re-enroll. Confirmed installation deletion cascades its key mapping, permitting a fresh bearer
 with the same non-exportable key. Legacy offline administrator invitations remain random, expiring and single-use,
 and may explicitly pair another installation into a tenant for controlled internal use.
 
-The public Android beta uses **one installation per tenant**. Administrative pairing and backend token fanout are
-experimental infrastructure capabilities. The Android client does not yet adopt an existing tenant account into a
-different local account UUID; configuring the same provider independently on a paired phone can create another
-upstream registration. Do not issue paired invitations to public-beta clients until account adoption is implemented
-and tested. The pairing option remains available for isolated backend/integration fixtures.
+The earlier Android beta used **one installation per tenant**. Schema7 source associates independently enrolled devices
+by exact saved SIP credential proof, per account, without code association or tenant-wide sharing. It deduplicates a
+matching hosted provider registration and supplies a separate generated gateway route only to authorized members.
+The prior schema6 deployment checkpoint remains historical; schema7 execution/deployment evidence is recorded separately.
 
 IDs are opaque strings: `ten_<32 hex>`, `ins_<32 hex>`, `acc_<32 hex>` and generated SIP device usernames
 `dgp_<32 hex>`. They are not UUIDs. The optional `client_account_id` is the original app account UUID and is unique
-within a tenant. Bearers use `dpi_<43 base64url characters>`; invitations use `dgi_<43 base64url characters>`.
+within an installation's local aliases. Bearers use `dpi_<43 base64url characters>`; legacy administrative invitations
+use `dgi_<43 base64url characters>`.
 
-Every public account and call operation resolves the authenticated installation's tenant and checks ownership in the
+Every public account and call operation authenticates the installation and checks its account membership in the
 database. The client cannot select another installation when registering an FCM token. A token is unique to one active
-installation; pairing maintains separate tokens and SIP credentials. Revoking one installation removes its bearer,
-token and SIP device records. Revoking the last installation also deletes the tenant's upstream accounts. Generated
+installation. Revoking one installation removes its bearer, memberships, token and SIP device records. A surviving
+authorized gateway member retains its provider and generated credentials; encrypted ownership is rehomed before an
+empty original tenant is deleted. A provider with no gateway devices is removed, while direct presence members remain. Generated
 configuration is removed on the next reconciliation; upstream unregister completion must still be verified against
 the running Asterisk instance.
 
@@ -86,7 +99,7 @@ values, database failures, provider credentials and cryptographic details are ne
 All authenticated requests use `Authorization: Bearer <installation bearer>`. POST and PATCH require an object JSON
 body with `Content-Type: application/json`. Unknown/duplicate fields, non-finite JSON numbers, invalid UTF-8, transfer
 encoding and bodies above 16 KiB are rejected. Request processing has a 10-second total socket deadline, a five-second
-socket timeout and at most 16 handlers; the proxy must additionally enforce header/body/time limits. The API ignores
+socket timeout and at most 12 handlers; the proxy must additionally enforce header/body/time limits. The API ignores
 forwarded IP headers unless `DG_GATEWAY_TRUST_PROXY=1`. When enabled, the proxy must overwrite `X-Real-IP` with the
 actual client address rather than preserving an inbound user-supplied value.
 
@@ -94,13 +107,16 @@ actual client address rather than preserving an inbound user-supplied value.
 |---|---|---|
 | `POST /v1/enrollment/begin` | `public_key` (base64url DER-SPKI), `client_nonce` (32 bytes/base64url), `bearer_hash` (SHA256 hex), optional `installation_name` | 201: `challenge_id`, `nonce`, `expires_at`; body limit 2KiB |
 | `POST /v1/enrollment/complete` | `challenge_id`, base64url ASN.1-DER `signature` | 201: `installation_id`, `tenant_id`; never a bearer |
-| `POST /v1/enroll` | `{"invite":"…","installation_name":"Android"}` | 201: `installation_id`, `tenant_id`, `bearer` |
-| `GET /v1/accounts` | None | 200: `{"accounts":[…]}` |
+| `POST /v1/enroll` | `{"invite":"…","installation_name":"Android"}`, optional private `installation_bearer` | 201: `installation_id`, `tenant_id`, `bearer`; exact private-bearer retry recovers the same device |
+| `GET /v1/accounts` | None | 200: `{"accounts":[…]}`; existing tenant accounts with this installation's generated SIP credentials |
+| `POST /v1/presence/accounts` | Saved native account UUID, label and credential proof list | Account-scoped automatic memberships; no provider upload |
+| `POST /v1/presence/route` | `account_id` | Own generated route for an existing enabled hosted provider |
+| `POST /v1/realtime/sync` | Device heartbeat and bounded long-poll object below | 200: credential-free master/device snapshot |
 | `POST /v1/accounts` | Account creation object below | 201 on creation; 200 for an identical idempotent retry |
 | `GET /v1/accounts/{id}` | None | 200: sensitive account object |
 | `GET /v1/accounts/{id}/status` | None | 200: credential-free status below |
 | `PATCH /v1/accounts/{id}` | Complete `provider` replacement, optional `label`, **or only** `desired_enabled:boolean` | 200: sensitive account object for provider replacement; safe status for availability |
-| `DELETE /v1/accounts/{id}` | None | 204; removes the account for all paired installations |
+| `DELETE /v1/accounts/{id}` | None | 204; owner deletion detaches devices on that hosted account |
 | `POST /v1/push/token` | `{"token":"case-preserved FCM registration token"}` | 204; replaces only this installation's token |
 | `DELETE /v1/push/token` | None | 204; removes only this installation's token |
 | `GET /v1/calls/{uuid}` | None | 200: owned call announcement lease, or 404 |
@@ -168,6 +184,128 @@ credentials and generation, so concurrent revocation or provider changes cannot 
 
 ## Availability and credential-free observations
 
+### Automatic account association and master routing (schema7 source)
+
+Every active hosted client sends `POST /v1/realtime/sync` with its installation bearer and:
+
+```json
+{"kind":"desktop","name":"Office PC","ready_accounts":["acc_00000000000000000000000000000000"],"enabled_accounts":["acc_00000000000000000000000000000000"],"after_revision":42,"wait_seconds":4}
+```
+
+`kind` is `desktop` or `mobile`; `name` is nonempty, control-free and at most 80 UTF-8 bytes. Only this installation's claimed
+account IDs are accepted, without duplicates. `ready_accounts` must contain only accounts that the device's native
+SIP engine has registered using the current effective direct or generated gateway route. An empty array withdraws readiness. A
+request may also provide `enabled_accounts`, the durable local intent for this installation, independently of current
+SIP registration. Ready accounts must be a subset. An explicit empty enabled array excludes this device even if its
+push token remains stored; an enabled mobile with no ready accounts remains the sleeping-phone fallback. Omitting
+the field preserves all-owned-account eligibility for legacy clients. Per-device intent survives lease expiry and
+restart, cascades on device/account deletion, and does not change another device's or the upstream account's On/Off.
+The first request can omit `after_revision`; subsequent requests use the last received nonnegative integer revision and
+`wait_seconds:4`. The maximum wait is four seconds, inside existing socket/operation deadlines. This is authenticated
+HTTP long polling: changes wake observations within the 100ms database polling interval, without a separate public
+WebSocket server. Clients must reconnect with bounded backoff and clear stale master displays after transport failure.
+
+The exact response is `revision`, `lease_seconds:3`, `accounts:[{account_id,label,master}]` and
+`devices:[{installation_id,name,kind,online}]`. A master is `null` or `{installation_id,name,kind}`. These views contain no
+provider credentials, generated SIP password, bearer or push token. Revision is persisted and monotonic across process
+opens and service restarts. Only HTTP-service startup explicitly invalidates previous live leases; opening an AGI or
+configuration-worker registry does not disconnect devices. Presence is separate from SIP contact availability and
+from provider registration evidence.
+
+Clients send `X-Dringg-Realtime-Lease: 3` on sync and master-selection requests and renew presence about once per
+second. Every authoritative server lease is three seconds. For deployed clients that strictly require the old
+response, an omitted header retains the historical wire value `lease_seconds:15` solely for parser compatibility;
+it does not grant fifteen seconds of server eligibility. The response header always states the actual
+`X-Dringg-Realtime-Lease: 3`. Accepted `wait_seconds` values remain 0–4, but the server caps an actual hold at one
+second so a healthy held request cannot expire its own lease. New clients must bound local master authority to
+three seconds even when reading the legacy wire response.
+
+Fast syncs also send `X-Dringg-Realtime-Gateway-Ready`, a comma-separated subset of `ready_accounts` (at most three
+account IDs) whose accepted generated gateway route has actually completed native REGISTER. Missing/empty means no
+gateway registrations. Within the heartbeat transaction, direct readiness is accepted only without that account in
+the header, and gateway readiness only with it. This prevents an independent cached direct heartbeat from restoring
+readiness after route allocation clears it but before configuration acknowledgement and gateway REGISTER. Enabled
+intent remains unchanged; repeated direct 404 route probes do not withdraw readiness. Invalid, duplicate, non-ready
+or unowned header IDs return HTTP400 `invalid_gateway_ready`. Clients without the fast lease opt-in retain the legacy
+sequential readiness contract.
+
+### Direct registration recovery token (schema9, deployed 2026-11-27)
+
+Clients can negotiate `X-Dringg-Realtime-Direct-Recovery: 1` on sync and master-selection requests. Only negotiated
+responses add `direct_registration_epoch` to each account, initially integer zero. Requests without the header retain
+the existing exact response shape, including accounts with only `account_id`, `label` and `master`. Unsupported or
+repeated capability headers return HTTP400 `invalid_direct_recovery`; the request body cannot supply an epoch.
+
+An authenticated installation explicitly withdrawing an enabled **direct** account increments only that account's
+durable epoch, even if the elected master stays unchanged. Removing the enabled direct membership or revoking its
+installation also counts once. An identical repeated withdrawal, a ready-only drop during REGISTER, lease expiry,
+renewal, master preference, or hosted gateway-member withdrawal never increments it. The schema9 addition is a separate
+account-keyed table; upgrading existing databases starts tokens at zero and preserves memberships and credentials.
+Tokens saturate at SQLite's signed 64-bit maximum; exhaustion cannot wrap or reset a token, but cannot signal further
+withdrawals after that bound.
+
+The signal lets an eligible remaining direct client request a bounded, deduplicated native REGISTER after revalidating
+its own account and route. It does not command the SIP engine or gateway, prove the provider's Contact behavior, or
+change another installation's enabled flag. Local temporary-database and loopback HTTP tests cover the signal and
+legacy compatibility. The French schema9 deployment passed the 233-test candidate suite, copy migration/downgrade/legacy-open
+rehearsals and post-cutover data/runtime checks; [DEPLOYMENT.md](DEPLOYMENT.md) records the public SIP 5061 limit.
+No real-provider recovery test is implied.
+
+Election runs per enabled account. A desktop with an unexpired 3-second lease and that account in `ready_accounts`
+outranks every phone. Live ready phones follow; otherwise one enrolled mobile with a push token is the sleeping-phone
+fallback. Stable installation IDs resolve ties in the same class, so heartbeats do not move the master. Legacy devices
+that have never synced are treated as mobile. A desktop needs no FCM token: the worker can activate its account only
+after independently observing its authenticated TLS contact, validating account/revision ownership, and checking its
+live readiness lease. Expired desktop leases can never satisfy that gate.
+
+Mobile operating systems may suspend network connections in the background; the gateway retains the mobile push
+fallback without claiming its realtime connection is online. An unreachable desktop loses priority after at most its
+3-second lease. The trusted incoming-call worker sends a push and starts a SIP leg only for the current master,
+rechecks selection immediately before each push and after contact lookup, and refreshes election during the wake wait.
+A computer connecting during the phone's wake wait therefore prevents a phone SIP leg. Already started ringing/answered
+legs remain governed by SIP; this change does not transfer an established call or preempt a blocking native Dial.
+
+Devices enroll automatically using native P256 key possession. Authenticated `POST /v1/presence/accounts`
+replaces only that installation’s saved-account aliases. Accounts match a length-prefixed SHA-256 proof of the
+canonical SIP host, username, effective auth username and original password. The proof is a password-equivalent
+capability sent only over HTTPS; the registry stores only a domain-separated server-key HMAC. Matching never merges
+tenants or grants access to unrelated accounts.
+
+The proof preimage is UTF-8 `DRINGGPHONE-ACCOUNT-V1\n` followed by four UTF-8 fields, each prefixed by its decimal byte
+length and `:`: canonical registrar host, case-preserved SIP username, effective authentication username, and original
+password bytes. Host normalization removes port/brackets/trailing dot and lowercases the IDNA hostname; transport,
+port, SRTP and registration expiry do not split the account identity. Claims accept up to three local aliases; duplicate
+proofs with distinct local UUIDs return the same shared account ID. Each account admits at most eight devices, while
+the credential-free device snapshot may include up to 24 relevant peers across the installation's accounts.
+
+Direct accounts keep native SIP routing. A desktop matching an already-enabled hosted account automatically calls
+`POST /v1/presence/route` and receives only its own generated TLS/SRTP route. This reuses the provider configuration
+already uploaded with hosted consent. It does not upload the desktop’s original SIP password. The desktop saves the
+route in native protected storage, reserves its profile before registration, and atomically replaces only an idle
+native account. It advertises readiness after gateway REGISTER succeeds. An enabled hosted account excludes direct
+registrations from master election, so single-contact providers cannot lose calls during the handoff. Legacy admin
+invitation endpoints remain for compatibility; current applications have no invitation or code association flow.
+
+A desktop's prior direct REGISTER can have displaced the gateway on a single-contact registrar. The first live
+gateway-ready transition therefore queues a durable account/revision/endpoint refresh receipt, only for an already
+activated, enabled provider. The trusted configuration worker independently observes an authenticated TLS contact
+for that generated desktop endpoint and the exact existing upstream registration object before sending the fixed
+`pjsip send register dgr_<account>_r<revision>` command. Each step runs at most one such five-second native command.
+Successful dispatch compare-deletes only its receipt; failures retry, stale/disabled/revoked requests are discarded,
+and ordinary heartbeats do not repeat provider registrations. Dispatch is not provider acceptance: actual matching
+Asterisk registration observations remain authoritative. Unactivated synthetic smoke accounts never queue a refresh.
+
+Resource bounds remain explicit: at most one pending sync per installation, eight long polls globally and 12 total HTTP
+handlers. Saturation returns 429 instead of creating unbounded worker threads. Production PID/memory headroom and
+expected concurrent-device load must be checked before rollout; the existing deployment has not been load-verified
+at the full configured simultaneous call/request limits. The local full synthetic suite, including HTTP pairing, tenant isolation,
+cross-connection election, automatic proof association, alias isolation, generated-route handoff, upstream refresh,
+lease expiry/restart and single-master call-routing races, is recorded with this change. Request limits are 1024/minute
+per peer, 120/minute per installation, 20 claim batches/minute and 30 generated-route requests/minute per installation;
+the independent persistent public enrollment/abuse budgets remain unchanged.
+
+### Account availability
+
 Routing and On/Off are separate. `PATCH {"desired_enabled":false}` persists the pause, cancels pending call work,
 suppresses new push/Dial and removes upstream registration configuration without deleting saved provider credentials.
 Resume preserves generated phone credentials and requires the existing TLS-contact/current-token activation gate.
@@ -223,7 +361,7 @@ so a delayed failure cannot remove a freshly rotated token.
 
 The AGI worker receives only a generated immutable account ID on its command line. Caller data arrives through AGI
 stdin and is sanitized/bounded. The worker persists an announcement, sends to authorized device tokens concurrently,
-waits at most 15 seconds for TLS contacts, and rings eligible generated device endpoints in parallel for at most
+waits at most 15 seconds for TLS contacts, and rings only the elected master's generated endpoint for at most
 45 seconds. It never inserts a raw Contact URI into a Dial command. The pre-dial subroutine sets the validated
 `X-Dringg-Call-Token`. Caller cancellation clears the pending lease before waiting for bounded push tasks. Disable
 SIP/AGI debugging in deployment because protocol traces can expose tokens and credentials.

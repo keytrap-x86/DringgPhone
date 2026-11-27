@@ -23,6 +23,9 @@ const (
 // button, without one a 32 square icon button named by AccessLabel (and its
 // tooltip). At narrow widths a labelled action also shows as an icon.
 type RowAction struct {
+	// Handle binds this action's quick button, or the overflow trigger when the
+	// action is a menu item, so its caller can restore the actual opener.
+	Handle             *ui.Handle
 	Label, AccessLabel string
 	Icon               *ui.SVG
 	Kind               RowActionKind
@@ -186,7 +189,7 @@ func rowActionButton(c *ui.Context, g *callGuard, tone CallTone, a RowAction, ke
 	} else {
 		p.Size, p.Label = SizeSm, a.Label
 	}
-	b := Button(c, p).TabStop(tab)
+	b := Button(c, p).TabStop(tab).Bind(a.Handle)
 	tip := a.name()
 	if a.Disabled && a.Reason != "" {
 		tip = a.Reason
@@ -423,6 +426,9 @@ func rowActions(c *ui.Context, env theme.Env, p *CallRowProps, pl *rowPlan, g *c
 	}
 	if pl.hasMenu(p) {
 		Menu(c, MenuProps{Key: "more", Open: p.OverflowOpen, Label: p.OverflowLabel, Trigger: func(t ui.Element) {
+			for _, i := range pl.overflow {
+				t.Bind(pl.acts[i].Handle)
+			}
 			overflowTrigger(c, env, t.TabStop(tab))
 		}}, func(m *MenuBuilder) {
 			for _, i := range pl.overflow {

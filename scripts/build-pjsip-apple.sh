@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the pinned PJSIP release for the Apple slices (macos-arm64 min macOS 14.0,
+# Builds the pinned PJSIP release for the Apple slices (macos-arm64 and macos-x86_64 min macOS 14.0,
 # ios-arm64 and ios-arm64-simulator min iOS 16.0) against the OpenSSL/Opus built by
 # scripts/build-deps-apple.sh, with the shared third_party/config_site.h (video off).
 # Output: third_party/install/<slice>/pjsip/{include,lib}  (git-ignored).
@@ -19,13 +19,13 @@ BUILD="$DEPS/build-apple"
 JOBS="$(sysctl -n hw.ncpu)"
 MIN_MACOS=14.0
 MIN_IOS=16.0
-ALL_SLICES=(macos-arm64 ios-arm64 ios-arm64-simulator)
+ALL_SLICES=(macos-arm64 macos-x86_64 ios-arm64 ios-arm64-simulator)
 
 CLEAN=0; SLICES=()
 for a in "$@"; do
   case "$a" in
     --clean) CLEAN=1 ;;
-    macos-arm64|ios-arm64|ios-arm64-simulator) SLICES+=("$a") ;;
+    macos-arm64|macos-x86_64|ios-arm64|ios-arm64-simulator) SLICES+=("$a") ;;
     *) echo "usage: $0 [--clean] [${ALL_SLICES[*]}]" >&2; exit 2 ;;
   esac
 done
@@ -41,6 +41,7 @@ got="$(shasum -a 256 "$TARBALL" | cut -d' ' -f1)"
 for slice in "${SLICES[@]}"; do
   case "$slice" in
     macos-arm64)         SDK=macosx;          TARGET="arm64-apple-macos$MIN_MACOS" ;;
+    macos-x86_64)        SDK=macosx;          TARGET="x86_64-apple-macos$MIN_MACOS" ;;
     ios-arm64)           SDK=iphoneos;        TARGET="arm64-apple-ios$MIN_IOS" ;;
     ios-arm64-simulator) SDK=iphonesimulator; TARGET="arm64-apple-ios$MIN_IOS-simulator" ;;
   esac
@@ -74,7 +75,11 @@ for slice in "${SLICES[@]}"; do
     export LDFLAGS="-target $TARGET -isysroot $SYSROOT"
     ARGS=(--prefix="$PREFIX" --disable-video --disable-sdl --disable-ffmpeg --disable-v4l2 --disable-openh264
           --disable-libyuv --disable-vpx --with-ssl="$DEPS_PREFIX" --with-opus="$DEPS_PREFIX")
-    if [[ "$slice" != macos-arm64 ]]; then
+    if [[ "$slice" == macos-x86_64 ]]; then
+      # Cross build for Intel Macs from any host: an explicit --host keeps configure from
+      # running test programs and selects the same Darwin/CoreAudio code paths as the native build.
+      ARGS+=(--host=x86_64-apple-darwin)
+    elif [[ "$slice" != macos-arm64 ]]; then
       # Same cross setup as PJSIP's configure-iphone: the "darwin_ios" triple selects the iOS
       # code paths (os_info_iphone.c, AudioUnit RemoteIO, UIKit/AVFoundation frameworks).
       export CFLAGS="$CFLAGS -DPJ_SDK_NAME=\"\\\"$(basename "$SYSROOT")\\\"\""

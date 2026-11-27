@@ -24,6 +24,8 @@ type RowOptions struct {
 	Width float32
 	// OnTransfer is called when the row's Transfer action is chosen.
 	OnTransfer func(id domain.CallID)
+	// TransferOpener binds the Transfer quick button or its overflow trigger.
+	TransferOpener *ui.Handle
 }
 
 func msDuration(ms int64) time.Duration { return time.Duration(ms) * time.Millisecond }
@@ -50,6 +52,11 @@ func (w *Window) CallRow(c *ui.Context, env theme.Env, f Frame, r present.CallRo
 	p.Key, p.Width, p.List, p.Rearm = o.Key, o.Width, o.List, w.Rearm(r.ID)
 	p.Latch = &w.latch
 	p.OverflowOpen = w.rowMenu(r.ID)
+	for i, action := range row.Actions {
+		if action == present.RowTransfer {
+			p.Actions[i].Handle = o.TransferOpener
+		}
+	}
 	if w.ringing() {
 		*p.OverflowOpen = false // a popup takes the first press outside it: never one over the card of a ringing call
 	}

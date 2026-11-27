@@ -33,16 +33,19 @@ impl EngineClient for DeferredEngine {
     fn set_availability(&self, availability: Availability) -> EngineResult<()> { self.e().set_availability(availability) }
     fn add_account(&self, c: &AccountConfiguration, p: Option<&str>) -> EngineResult<AccountId> { self.e().add_account(c, p) }
     fn remove_account(&self, id: AccountId) -> EngineResult<()> { self.e().remove_account(id) }
+    fn remove_account_if_idle(&self, id: AccountId) -> EngineResult<()> { self.e().remove_account_if_idle(id) }
     fn set_registered(&self, id: AccountId, r: bool) -> EngineResult<()> { self.e().set_registered(id, r) }
     fn make_call(&self, a: AccountId, d: &str) -> EngineResult<CallId> { self.e().make_call(a, d) }
     fn subscribe_presence(&self, a: AccountId, d: &str) -> EngineResult<PresenceId> { self.e().subscribe_presence(a, d) }
     fn unsubscribe_presence(&self, id: PresenceId) -> EngineResult<()> { self.e().unsubscribe_presence(id) }
     fn answer(&self, c: CallId) -> EngineResult<()> { self.e().answer(c) }
     fn hang_up(&self, c: CallId) -> EngineResult<()> { self.e().hang_up(c) }
+    fn decline_incoming(&self, c: CallId) -> EngineResult<()> { self.e().decline_incoming(c) }
     fn set_hold(&self, c: CallId, h: bool) -> EngineResult<()> { self.e().set_hold(c, h) }
     fn set_mute(&self, c: CallId, m: bool) -> EngineResult<()> { self.e().set_mute(c, m) }
     fn send_dtmf(&self, c: CallId, d: &str) -> EngineResult<()> { self.e().send_dtmf(c, d) }
     fn transfer(&self, c: CallId, d: &str) -> EngineResult<()> { self.e().transfer(c, d) }
+    fn transfer_attended(&self, c: CallId, d: CallId) -> EngineResult<()> { self.e().transfer_attended(c, d) }
     fn handle_network_change(&self) -> EngineResult<()> { self.e().handle_network_change() }
     fn statistics(&self, c: CallId) -> EngineResult<CallStatistics> { self.e().statistics(c) }
     fn save_account(&self, a: &SavedAccount) -> EngineResult<Uuid> { self.e().save_account(a) }

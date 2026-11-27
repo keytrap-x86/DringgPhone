@@ -10,6 +10,8 @@ import (
 // SelectOption is one choice of a Select. Value is what the caller stores;
 // Label is the visible text, already translated.
 type SelectOption struct {
+	// Probe is an optional development automation name for this actual option.
+	Probe        string
 	Value, Label string
 	Disabled     bool
 	// Suffix is a short status that follows the label and is never truncated ("(non connecté)", "(par défaut)"): when the
@@ -319,6 +321,7 @@ func selectItem(c *ui.Context, env theme.Env, sel ui.SelectParts[string], o Sele
 	item := sel.Item(o.Value).Label(joinSuffix(o.Label, o.Suffix)).Disabled(o.Disabled).Row().AlignItems(ui.Center).Gap(tokens.SelectItemGap).
 		Padding(tokens.SelectItemPadY, tokens.SelectItemPadEnd, tokens.SelectItemPadY, tokens.SelectItemPadStart).
 		Radius(tokens.Radius).Cursor(ui.CursorPointer)
+	item = Probe(c, o.Probe, item)
 	bg := ui.Transparent
 	if item.Highlighted() && !o.Disabled {
 		bg = env.P.Hover

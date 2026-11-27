@@ -97,6 +97,9 @@ func (h *httpClient) exchange(path string, headers []header, bearer domain.Optio
 	for _, hd := range headers {
 		req.Header.Set(hd.name, hd.value)
 	}
+	if path == pathSync || path == pathMaster {
+		req.Header.Set("X-Dringg-Realtime-Direct-Recovery", "1")
+	}
 	if b, ok := bearer.Get(); ok {
 		req.Header.Set("Authorization", "Bearer "+b.Reveal())
 	}

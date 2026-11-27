@@ -20,7 +20,10 @@ use dringg_app_core::{
     },
     platform::{self, Clock, IdGenerator, Preferences as _},
     presentation::{
-        account_form::AccountForm, audio::AudioChoice, ringtone::should_ring,
+        account_form::AccountForm,
+        audio::AudioChoice,
+        call_card::{CallCardPresentation, CardAction},
+        ringtone::should_ring,
         transfer::TransferPresentation,
     },
     state::{AppState, EngineStatus},
@@ -35,6 +38,7 @@ use tauri_plugin_autostart::ManagerExt;
 
 pub type Reply = mpsc::SyncSender<Result<dto::Snapshot, String>>;
 pub enum Message {
+    HostedRoutes(dringg_app_realtime::routing::Plan, mpsc::SyncSender<Result<(),String>>),
     Snapshot(Reply),
     Action(dto::Action, Reply),
     Export(mpsc::SyncSender<Result<String, String>>),
@@ -52,18 +56,21 @@ pub enum Message {
 pub struct Backend {
     pub tx: mpsc::Sender<Message>,
     pub preferences: Arc<Mutex<dto::Preferences>>,
+    pub hosted: crate::hosted::Client,
 }
 impl Backend {
     pub fn start(app: AppHandle) -> Self {
         let (tx, rx) = mpsc::channel();
         let preferences = Arc::new(Mutex::new(dto::Preferences::default()));
+        let (hosted, hosted_start) = crate::hosted::Client::new();
         let backend = Self {
             tx: tx.clone(),
             preferences: preferences.clone(),
+            hosted: hosted.clone(),
         };
         std::thread::Builder::new()
             .name("dringg-intents".into())
-            .spawn(move || run(app, tx, rx, preferences))
+            .spawn(move || run(app, tx, rx, preferences, hosted, hosted_start))
             .expect("start intent worker");
         backend
     }
@@ -76,6 +83,7 @@ struct Session {
     app: AppHandle,
     store: Arc<Store>,
     deferred: Arc<DeferredEngine>,
+    gateway: Arc<dringg_app_core::engine::gateway::GatewayEngine>,
     options: EngineOptions,
     pump: Option<EventPump>,
     prefs_file: Arc<FilePreferences>,
@@ -95,6 +103,39 @@ struct Session {
     native_notifier: Arc<NativeNotifier>,
     ringtone: Ringtone,
     error: Option<String>,
+    consultation: Option<ConsultationSession>,
+}
+#[derive(Clone)]
+struct ConsultationSession {
+    source: CallId,
+    call: CallId,
+    destination: String,
+    completing: bool,
+    failed: bool,
+}
+impl ConsultationSession {
+    fn phase(&self, state: &AppState) -> &'static str {
+        if self.completing {
+            "transferring"
+        } else if self.failed {
+            "failed"
+        } else {
+            match state.calls.get(&self.call) {
+                Some(call) if call.is_ended() => "failed",
+                Some(call) if call.state == CallState::Active => "ready",
+                _ => "dialing",
+            }
+        }
+    }
+}
+fn has_new_live_call(previous: &AppState, next: &AppState) -> bool {
+    next.calls.values().any(|call| {
+        !call.is_ended()
+            && previous
+                .calls
+                .get(&call.id)
+                .is_none_or(|old| old.is_ended())
+    })
 }
 fn error(e: PresentableError) -> String {
     format!("{}: {}", e.title, e.detail)
@@ -138,7 +179,196 @@ fn history_entry(e: &HistoryEntry) -> dto::HistoryEntry {
         sip_status: e.end_sip_status,
     }
 }
+fn begin_consultation(
+    store: &Store,
+    consultation: &mut Option<ConsultationSession>,
+    source: CallId,
+    destination: &str,
+) -> Result<(), String> {
+    if consultation.is_some() {
+        return Err("Finish or cancel the current supervised transfer first".into());
+    }
+    let destination = destination.trim();
+    if destination.is_empty()
+        || destination.len() > 4096
+        || destination.chars().any(char::is_control)
+    {
+        return Err("Enter a valid transfer destination of at most 4096 bytes".into());
+    }
+    let state = store.state();
+    let call = state
+        .calls
+        .get(&source)
+        .ok_or("Call is no longer available")?;
+    if call.state != CallState::Active || !TransferPresentation::can_start(call.transfer.as_ref()) {
+        return Err(
+            "Only a connected call without a transfer in progress can be transferred".into(),
+        );
+    }
+    if state.live_calls().len() >= dringg_app_core::engine::MAX_CALLS {
+        return Err("End another call before starting a consultation".into());
+    }
+    let account = call
+        .account
+        .ok_or("This call has no available SIP account")?;
+    let was_held = call.is_locally_held();
+    if !was_held {
+        store.hold(source).map_err(error)?;
+    }
+    match store.place_call_on(account, destination) {
+        Ok(call) => {
+            *consultation = Some(ConsultationSession {
+                source,
+                call,
+                destination: destination.into(),
+                completing: false,
+                failed: false,
+            });
+            Ok(())
+        }
+        Err(e) => {
+            if !was_held {
+                if let Err(resume) = store.switch_to(source) {
+                    return Err(format!("{}; {}", error(e), error(resume)));
+                }
+            }
+            Err(error(e))
+        }
+    }
+}
+
+fn complete_consultation(
+    store: &Store,
+    consultation: &mut Option<ConsultationSession>,
+    source: CallId,
+) -> Result<(), String> {
+    let session = consultation
+        .as_ref()
+        .filter(|session| session.source == source)
+        .ok_or("No supervised transfer for this call")?;
+    if session.completing || session.phase(&store.state()) != "ready" {
+        return Err(
+            "Wait for the consultation call to answer before completing the transfer".into(),
+        );
+    }
+    store
+        .transfer_attended(session.source, session.call)
+        .map_err(error)?;
+    if let Some(session) = consultation {
+        session.completing = true;
+    }
+    Ok(())
+}
+
+fn cancel_consultation(
+    store: &Store,
+    consultation: &mut Option<ConsultationSession>,
+    source: CallId,
+) -> Result<(), String> {
+    let session = consultation
+        .as_ref()
+        .filter(|session| session.source == source)
+        .ok_or("No supervised transfer for this call")?
+        .clone();
+    if session.completing {
+        return Err("The transfer has been sent; wait for its outcome".into());
+    }
+    let state = store.state();
+    if state
+        .calls
+        .get(&session.call)
+        .map_or(!session.failed, |call| !call.is_ended())
+    {
+        store.hang_up(session.call).map_err(error)?;
+    }
+    if state
+        .calls
+        .get(&source)
+        .is_some_and(|call| call.state == CallState::Active)
+    {
+        store.switch_to(source).map_err(error)?;
+    }
+    *consultation = None;
+    Ok(())
+}
+
+fn reconcile_consultation(
+    store: &Store,
+    consultation: &mut Option<ConsultationSession>,
+) -> Option<String> {
+    let session = consultation.clone()?;
+    let mut failure = None;
+    let state = store.state();
+    let source = state.calls.get(&session.source);
+    let succeeded = source
+        .and_then(|call| call.transfer.as_ref())
+        .is_some_and(|transfer| transfer.phase == TransferPhase::Succeeded);
+    if succeeded || source.is_none_or(CallInfo::is_ended) {
+        // An unknown REFER outcome leaves the consultation available as an ordinary call.
+        if (succeeded || !session.completing)
+            && state
+                .calls
+                .get(&session.call)
+                .map_or(!session.failed, |call| !call.is_ended())
+        {
+            if let Err(e) = store.hang_up(session.call) {
+                failure = Some(error(e));
+            }
+        }
+        *consultation = None;
+    } else if session.completing
+        && source
+            .and_then(|call| call.transfer.as_ref())
+            .is_some_and(|transfer| transfer.phase == TransferPhase::Failed)
+    {
+        if let Some(session) = consultation {
+            session.completing = false;
+            session.failed = true;
+        }
+    } else if !session.completing
+        && state
+            .calls
+            .get(&session.call)
+            .is_some_and(CallInfo::is_ended)
+    {
+        if let Some(session) = consultation {
+            session.failed = true;
+        }
+    }
+    failure
+}
+
 impl Session {
+    fn guard_consultation_source(&self, call: CallId) -> Result<(), String> {
+        if self
+            .consultation
+            .as_ref()
+            .is_some_and(|session| session.source == call)
+        {
+            return Err(
+                "Complete or cancel the supervised transfer before resuming this call".into(),
+            );
+        }
+        Ok(())
+    }
+
+    fn begin_consultation(&mut self, source: CallId, destination: &str) -> Result<(), String> {
+        if !self.options.null_audio {
+            crate::services::prepare_microphone()?;
+        }
+        begin_consultation(&self.store, &mut self.consultation, source, destination)
+    }
+
+    fn cancel_consultation(&mut self, source: CallId) -> Result<(), String> {
+        cancel_consultation(&self.store, &mut self.consultation, source)
+    }
+
+    fn reconcile_consultation(&mut self) {
+        if let Some(failure) = reconcile_consultation(&self.store, &mut self.consultation) {
+            self.error = Some(failure);
+        }
+    }
+
     fn start_engine(&mut self) {
         if self.deferred.is_set() {
             return;
@@ -174,7 +404,17 @@ impl Session {
         }
     }
     fn changed(&mut self) {
+        self.reconcile_consultation();
         let state = self.store.state();
+        if has_new_live_call(&self.previous, &state) {
+            if let Err(e) = crate::show_call_window(self.app.clone()) {
+                self.error = Some(e);
+            }
+        } else if state.calls.is_empty() && !self.previous.calls.is_empty() {
+            if let Some(window) = self.app.get_webview_window("call") {
+                let _ = window.hide();
+            }
+        }
         if HistoryModel::needs_reload(&self.previous, &state) {
             self.history.reload(&self.store);
         }
@@ -291,24 +531,49 @@ impl Session {
                 calls.sort_by_key(|c| c.sequence);
                 calls
                     .into_iter()
-                    .map(|c| dto::Call {
-                        id: c.id.0,
-                        remote: dringg_app_core::presentation::text::sanitize_default(
-                            &c.remote_uri,
-                        ),
-                        account: self.store.account_title(c).unwrap_or_default(),
-                        state: debug_name(c.state),
-                        incoming: c.direction == CallDirection::Incoming,
-                        active: c.state == CallState::Active,
-                        ended: c.is_ended(),
-                        held: c.is_locally_held(),
-                        muted: c.mute_requested,
-                        secure: c.srtp_active,
-                        codec: c.codec.clone(),
-                        duration: c.duration_secs(now).unwrap_or(0.0),
-                        reason: c.reason.clone(),
-                        transfer: TransferPresentation::make(c.transfer.as_ref()).map(|p| p.text),
-                        focused: state.audio_focus == Some(c.id),
+                    .map(|c| {
+                        let card = CallCardPresentation::make(c, self.store.account_title(c));
+                        let source = self.consultation.as_ref().is_some_and(|s| s.source == c.id);
+                        dto::Call {
+                            id: c.id.0,
+                            remote: dringg_app_core::presentation::text::sanitize_default(
+                                &c.remote_uri,
+                            ),
+                            account: self.store.account_title(c).unwrap_or_default(),
+                            state: debug_name(c.state),
+                            status: card.state.text,
+                            incoming: c.direction == CallDirection::Incoming,
+                            active: c.state == CallState::Active,
+                            ended: c.is_ended(),
+                            held: c.is_locally_held(),
+                            muted: c.mute_requested,
+                            secure: c.srtp_active,
+                            codec: c.codec.clone(),
+                            duration: c.duration_secs(now).unwrap_or(0.0),
+                            reason: c.reason.clone(),
+                            transfer: TransferPresentation::make(c.transfer.as_ref())
+                                .map(|p| p.text),
+                            focused: state.audio_focus == Some(c.id),
+                            can_mute: card.actions.contains(&CardAction::Mute),
+                            can_hold: card.actions.contains(&CardAction::Hold) && !source,
+                            can_transfer: card.transfer_enabled && self.consultation.is_none(),
+                            can_dtmf: dringg_app_core::presentation::dial::dtmf_target(
+                                state.audio_focus_call(),
+                            ) == Some(c.id),
+                            transfer_pending: c
+                                .transfer
+                                .as_ref()
+                                .is_some_and(TransferProgress::is_in_progress),
+                            consultation: self
+                                .consultation
+                                .as_ref()
+                                .filter(|s| s.source == c.id)
+                                .map(|s| dto::Consultation {
+                                    call_id: s.call.0,
+                                    phase: s.phase(&state).into(),
+                                    destination: s.destination.clone(),
+                                }),
+                        }
                     })
                     .collect()
             },
@@ -395,21 +660,55 @@ impl Session {
                     crate::services::prepare_microphone()?;
                 }
                 self.store.answer(CallId(call_id)).map_err(error)?;
+                crate::show_call_window(self.app.clone())?;
             }
             Hangup { call_id } => self.store.hang_up(CallId(call_id)).map_err(error)?,
-            Hold { call_id } => self.store.toggle_hold(CallId(call_id)).map_err(error)?,
+            Hold { call_id } => {
+                self.guard_consultation_source(CallId(call_id))?;
+                self.store.toggle_hold(CallId(call_id)).map_err(error)?;
+            }
             Mute { call_id } => self.store.toggle_mute(CallId(call_id)).map_err(error)?,
-            Focus { call_id } => self.store.switch_to(CallId(call_id)).map_err(error)?,
+            Focus { call_id } => {
+                self.guard_consultation_source(CallId(call_id))?;
+                self.store.switch_to(CallId(call_id)).map_err(error)?;
+            }
             DismissCall { call_id } => self.store.dismiss_call(CallId(call_id)),
             DismissTransfer { call_id } => self.store.dismiss_transfer_message(CallId(call_id)),
             Transfer {
                 call_id,
                 destination,
-            } => self
-                .store
-                .transfer(CallId(call_id), &destination)
-                .map_err(error)?,
-            Dtmf { digits } => self.store.send_dtmf(&digits).map_err(error)?,
+            } => {
+                if self.consultation.is_some() {
+                    return Err("Finish or cancel the supervised transfer first".into());
+                }
+                self.store
+                    .transfer(CallId(call_id), &destination)
+                    .map_err(error)?;
+            }
+            Dtmf { call_id, digits } => {
+                if digits.len() > 32 {
+                    return Err("Send at most 32 keypad digits at a time".into());
+                }
+                if let Some(id) = call_id {
+                    self.store
+                        .send_dtmf_to(CallId(id), &digits)
+                        .map_err(error)?;
+                } else {
+                    self.store.send_dtmf(&digits).map_err(error)?;
+                }
+            }
+            BeginSupervisedTransfer {
+                call_id,
+                destination,
+            } => {
+                self.begin_consultation(CallId(call_id), &destination)?;
+            }
+            CompleteSupervisedTransfer { call_id } => {
+                complete_consultation(&self.store, &mut self.consultation, CallId(call_id))?;
+            }
+            CancelSupervisedTransfer { call_id } => {
+                self.cancel_consultation(CallId(call_id))?;
+            }
             SaveAccount { account: a } => {
                 let editing = a.id.as_deref().map(uuid).transpose()?;
                 let state = self.store.state();
@@ -618,6 +917,8 @@ fn run(
     tx: mpsc::Sender<Message>,
     rx: mpsc::Receiver<Message>,
     preferences: Arc<Mutex<dto::Preferences>>,
+    hosted: crate::hosted::Client,
+    hosted_start: crate::hosted::Starter,
 ) {
     let identity = platform::AppIdentity::new(Some(&app.config().identifier));
     // This independent Tauri identity deliberately cannot modify the existing Swift/GPUI data.
@@ -648,8 +949,15 @@ fn run(
     *preferences.lock().unwrap_or_else(|e| e.into_inner()) = prefs;
     let ids = Arc::new(RandomIds::new());
     let deferred = Arc::new(DeferredEngine::new());
+    let hosted_service = format!("{}.hosted", app.config().identifier);
+    let routes = dringg_app_realtime::routing::reservations(prefs_file.get_string(&identity.pref_key("hostedProfileIDs")));
+    let gateway = Arc::new(dringg_app_core::engine::gateway::GatewayEngine::new(
+        deferred.clone(),
+        routes,
+    ));
+    dringg_app_realtime::routing::install_validator(&gateway);
     let store = Arc::new(Store::new(StoreConfig {
-        engine: deferred.clone(),
+        engine: gateway.clone(),
         clock: Arc::new(LocalClock),
         secrets: Arc::new(NativeSecrets {
             service: identity.credential_service(),
@@ -697,9 +1005,11 @@ fn run(
         native_notifier,
         ringtone: Ringtone::new(),
         error: migration_error.or(contact_error),
+        consultation: None,
         options: EngineOptions::new(identity, Some(base)),
         store,
         deferred,
+        gateway,
         prefs_file,
         preferences,
         ids,
@@ -707,6 +1017,12 @@ fn run(
     };
     session.options.null_audio = std::env::var_os("DRINGG_NULL_AUDIO").is_some();
     session.start_engine();
+    hosted_start(
+        app.clone(),
+        hosted_service,
+        session.store.clone(),
+        tx.clone(),
+    );
     #[cfg(not(target_os = "macos"))]
     let paths = dringg_app_platform::network::system_path_source();
     #[cfg(not(target_os = "macos"))]
@@ -748,6 +1064,14 @@ fn run(
     loop {
         let mut emit = false;
         match rx.recv_timeout(Duration::from_millis(250)) {
+            Ok(Message::HostedRoutes(routes, reply)) => {
+                let secrets=NativeSecrets {service:session.store.identity().credential_service()};
+                let result=dringg_app_realtime::routing::apply(&session.store,&secrets,&session.gateway,|ids| {
+                    let value=serde_json::to_string(ids).map_err(|_|"Hosted routing could not be saved")?;
+                    session.prefs_file.try_set_string(&session.store.identity().pref_key("hostedProfileIDs"),&value).map_err(|_|"Hosted routing could not be saved".to_string())
+                },routes);
+                let _=reply.send(result);
+            }
             Ok(Message::Snapshot(reply)) => {
                 session.changed();
                 let _ = reply.send(Ok(session.snapshot()));
@@ -840,6 +1164,7 @@ fn run(
             last_emit = Instant::now();
         }
     }
+    hosted.stop();
     #[cfg(target_os = "macos")]
     {
         sources.stop();
@@ -883,6 +1208,172 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dringg_app_core::intents::testkit::Rig;
+
+    fn call(rig: &Rig, id: i32, state: CallState) {
+        rig.send(Event::CallState {
+            call: CallId(id),
+            account: AccountId(7),
+            state,
+            direction: CallDirection::Outgoing,
+            remote_uri: "sip:600@pbx.example".into(),
+            sip_status: 200,
+            reason: String::new(),
+        });
+    }
+
+    fn transfer(rig: &Rig, state: TransferState) {
+        rig.send(Event::CallTransfer {
+            call: CallId(1),
+            account: AccountId(7),
+            state,
+            sip_status: 200,
+            reason: String::new(),
+        });
+    }
+
+    #[test]
+    fn call_window_pops_for_each_new_live_call_without_refocusing_on_ticks() {
+        let rig = Rig::new();
+        let empty = rig.store.state();
+        call(&rig, 1, CallState::Incoming);
+        let incoming = rig.store.state();
+        assert!(has_new_live_call(&empty, &incoming));
+        assert!(!has_new_live_call(&incoming, &incoming));
+        call(&rig, 1, CallState::Active);
+        let connected = rig.store.state();
+        assert!(!has_new_live_call(&incoming, &connected));
+        call(&rig, 2, CallState::Dialing);
+        assert!(has_new_live_call(&connected, &rig.store.state()));
+        call(&rig, 2, CallState::Ended);
+        assert!(!has_new_live_call(&connected, &rig.store.state()));
+    }
+
+    #[test]
+    fn consultation_holds_original_uses_its_account_and_cancels_before_first_event() {
+        let rig = Rig::new();
+        call(&rig, 1, CallState::Active);
+        let mut session = None;
+        begin_consultation(&rig.store, &mut session, CallId(1), " 601 ").unwrap();
+        assert_eq!(
+            session.as_ref().unwrap().phase(&rig.store.state()),
+            "dialing"
+        );
+        assert!(begin_consultation(&rig.store, &mut session, CallId(1), "602").is_err());
+        cancel_consultation(&rig.store, &mut session, CallId(1)).unwrap();
+        assert!(session.is_none());
+        assert_eq!(
+            rig.engine.calls(),
+            ["hold:1:true", "makeCall:7:601", "hangUp:10", "hold:1:false"]
+        );
+        assert!(!rig.store.state().calls[&CallId(1)].is_locally_held());
+    }
+
+    #[test]
+    fn failed_consultation_dial_restores_original_and_invalid_destinations_do_not_hold() {
+        let rig = Rig::new();
+        call(&rig, 1, CallState::Active);
+        let mut session = None;
+        assert!(begin_consultation(&rig.store, &mut session, CallId(1), "\n").is_err());
+        assert!(rig.engine.calls().is_empty());
+        rig.engine
+            .fail_next("makeCall", EngineError::from_status(6, "dial failed"), 1);
+        assert!(begin_consultation(&rig.store, &mut session, CallId(1), "601").is_err());
+        assert!(session.is_none());
+        assert_eq!(rig.engine.calls(), ["hold:1:true", "hold:1:false"]);
+    }
+
+    #[test]
+    fn dismissing_failed_consultation_keeps_return_to_caller_available() {
+        let rig = Rig::new();
+        call(&rig, 1, CallState::Active);
+        let mut session = None;
+        begin_consultation(&rig.store, &mut session, CallId(1), "601").unwrap();
+        call(&rig, 10, CallState::Ended);
+        reconcile_consultation(&rig.store, &mut session);
+        rig.store.dismiss_call(CallId(10));
+        assert_eq!(
+            session.as_ref().unwrap().phase(&rig.store.state()),
+            "failed"
+        );
+        cancel_consultation(&rig.store, &mut session, CallId(1)).unwrap();
+        assert!(!rig.store.state().calls[&CallId(1)].is_locally_held());
+        assert!(!rig.engine.calls().contains(&"hangUp:10".into()));
+    }
+
+    #[test]
+    fn supervised_completion_requires_answer_and_success_ends_consultation() {
+        let rig = Rig::new();
+        call(&rig, 1, CallState::Active);
+        let mut session = None;
+        begin_consultation(&rig.store, &mut session, CallId(1), "601").unwrap();
+        call(&rig, 10, CallState::Ringing);
+        assert!(complete_consultation(&rig.store, &mut session, CallId(1)).is_err());
+        call(&rig, 10, CallState::Active);
+        assert_eq!(session.as_ref().unwrap().phase(&rig.store.state()), "ready");
+        complete_consultation(&rig.store, &mut session, CallId(1)).unwrap();
+        assert!(complete_consultation(&rig.store, &mut session, CallId(1)).is_err());
+        assert!(cancel_consultation(&rig.store, &mut session, CallId(1)).is_err());
+        assert_eq!(
+            session.as_ref().unwrap().phase(&rig.store.state()),
+            "transferring"
+        );
+        transfer(&rig, TransferState::Requested);
+        transfer(&rig, TransferState::Succeeded);
+        assert!(reconcile_consultation(&rig.store, &mut session).is_none());
+        assert!(session.is_none());
+        assert_eq!(
+            rig.engine.calls(),
+            [
+                "hold:1:true",
+                "makeCall:7:601",
+                "transferAttended:1:10",
+                "hangUp:10"
+            ]
+        );
+    }
+
+    #[test]
+    fn failed_transfer_keeps_both_legs_for_return_and_unknown_outcome_keeps_consultation() {
+        let rig = Rig::new();
+        call(&rig, 1, CallState::Active);
+        let mut session = None;
+        begin_consultation(&rig.store, &mut session, CallId(1), "601").unwrap();
+        call(&rig, 10, CallState::Active);
+        complete_consultation(&rig.store, &mut session, CallId(1)).unwrap();
+        transfer(&rig, TransferState::Requested);
+        transfer(&rig, TransferState::Failed);
+        reconcile_consultation(&rig.store, &mut session);
+        assert_eq!(
+            session.as_ref().unwrap().phase(&rig.store.state()),
+            "failed"
+        );
+        assert!(!rig
+            .engine
+            .calls()
+            .iter()
+            .any(|entry| entry.starts_with("hangUp")));
+        cancel_consultation(&rig.store, &mut session, CallId(1)).unwrap();
+        assert!(session.is_none());
+
+        let rig = Rig::new();
+        call(&rig, 1, CallState::Active);
+        let mut session = None;
+        begin_consultation(&rig.store, &mut session, CallId(1), "601").unwrap();
+        call(&rig, 10, CallState::Active);
+        complete_consultation(&rig.store, &mut session, CallId(1)).unwrap();
+        transfer(&rig, TransferState::Requested);
+        transfer(&rig, TransferState::Accepted);
+        call(&rig, 1, CallState::Ended);
+        reconcile_consultation(&rig.store, &mut session);
+        assert!(session.is_none());
+        assert!(!rig
+            .engine
+            .calls()
+            .iter()
+            .any(|entry| entry.starts_with("hangUp")));
+    }
+
     #[test]
     fn history_preserves_long_copy_uri_and_separates_safe_display_name() {
         let uri = format!("sip:{}@pbx.example;transport=tls", "alice".repeat(20));

@@ -118,21 +118,27 @@ func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 // LinuxFacts reads the facts of every interface (empty off Linux).
 func LinuxFacts() []InterfaceFacts {
+	return linuxFacts("/sys/class/net", "/proc/net/route", "/proc/net/ipv6_route")
+}
+
+// linuxFacts reads the same kernel-file format from explicit paths, so missing
+// or unreadable files and route combinations can be exercised on temp fixtures.
+func linuxFacts(sysfs, procV4, procV6 string) []InterfaceFacts {
 	var v4, v6 map[string]uint32
-	if s := readOpt("/proc/net/route"); s != nil {
+	if s := readOpt(procV4); s != nil {
 		v4 = ParseProcRoute(*s)
 	}
-	if s := readOpt("/proc/net/ipv6_route"); s != nil {
+	if s := readOpt(procV6); s != nil {
 		v6 = ParseIPv6Route(*s)
 	}
-	entries, err := os.ReadDir("/sys/class/net")
+	entries, err := os.ReadDir(sysfs)
 	if err != nil {
 		return nil
 	}
 	var out []InterfaceFacts
 	for _, e := range entries {
 		name := e.Name()
-		base := filepath.Join("/sys/class/net", name)
+		base := filepath.Join(sysfs, name)
 		kind, up := InterfaceFrom(name, readOpt(filepath.Join(base, "flags")), readOpt(filepath.Join(base, "operstate")),
 			readOpt(filepath.Join(base, "type")), exists(filepath.Join(base, "wireless")) || exists(filepath.Join(base, "phy80211")))
 		metric := ^uint32(0)

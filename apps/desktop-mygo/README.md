@@ -5,24 +5,55 @@ framework (GPU rendering, no webview, no JavaScript). It talks to the SIP core, 
 (`libdringg.dylib` / `libdringg.so` / `dringg.dll`), through `internal/dgcore` (purego, no cgo). The native macOS app
 (`apps/macos`) remains the functional reference; this app does not replace any existing application.
 
-Status: UI foundations. The design tokens, theme, component kit, test helpers, language and async mechanisms and a
-placeholder window are in place; the screens and the core wiring come in later phases (see `docs/`).
+Status (2026-11-27): core wiring, five main destinations, platform integrations, incoming panel and inline call audio are implemented. `make check` passes on macOS arm64; Windows/Linux amd64/arm64 are compiled only. Intel packaging and seven signed-core lifecycle tests under Rosetta are recorded below; no physical Intel or GUI execution is claimed. The generated [parity table](docs/parity.md) and [gaps/decisions](docs/parity-gaps.md) are the source of truth: shared Dial/Contacts protection, transfer focus/Dialog semantics and the native widget autopilot are implemented and tested. Pending parity decisions and platform execution remain documented. Real-window and provider/media validation are separate gates.
 
 - Development identifier: `org.dringg.phone.mygo.dev`. It is never `org.dringg.phone` or
   `org.dringg.phone.desktop`: those are the production apps, and this app must not touch their data or Keychain items.
 - Visual language: the one of the Dringg design system (`design/theme.css` copied unchanged); name, handset icon and
   strings are DringgPhone's own.
 
+Direct SIP peer-withdrawal recovery uses a negotiated account-scoped server signal and guarded one-shot REGISTER in
+Go/MyGo and Android. The updated coordination service is deployed on the French backend (2026-11-27); public HTTPS
+health passed. Real WeAccess recovery/calls remain unverified, and the backend's public SIP 5061 check has a separate
+unresolved reachability limit. Ordinary direct recovery uses HTTPS coordination. See
+[ADR 0018](../../docs/architecture/decisions/0018-direct-sip-registration-recovery.md) and the [test report](../../docs/TEST_REPORT.md).
+The [backend deployment receipt](../../build/releases/direct-recovery-gateway-20261127.json) separates successful
+cutover/HTTPS coordination from the unresolved public gateway SIP 5061 check.
+
+## Current signed macOS field packages (2026-11-27)
+
+Both packages require macOS 14+, keep the Dev identity `org.dringg.phone.mygo.dev`, and include direct recovery plus the startup/Dock/incoming-window fixes. Choose the architecture for the Mac and keep only one active Dev copy.
+
+| Architecture | ZIP | Bytes | SHA256 |
+| --- | --- | ---: | --- |
+| Intel x86_64 | [Notarized Intel ZIP](../../build/desktop-mygo/dist/direct-recovery-window-intel-developerid-20261126T2322Z/dringgphone-mygo-dev-0.1.0-direct-recovery-window-20261126T2322Z-macos-intel-notarized.zip) | 13,942,112 | `729d06b56fe32b16fcb192b58d4a9753de66c36c79ff13791691bcfd4e6aa169` |
+| Apple Silicon arm64 | [Notarized ARM64 ZIP](../../build/desktop-mygo/dist/direct-recovery-window-arm64-developerid-20261126T2322Z/dringgphone-mygo-dev-0.1.0-direct-recovery-window-20261126T2322Z-macos-arm64-notarized.zip) | 13,221,155 | `0d7a2c39ccab4c9ff1ac66d0e0656dcdca3b2d43b3379a331b02497a777748f0` |
+
+Explicitly authorized Developer ID signing uses team `5547MCNU8G`, hardened runtime, secure timestamps and the main-app audio-input entitlement only; the core has no entitlements. Both notarizations were accepted and tickets stapled. Strict codesign, ticket and Gatekeeper assessment pass on the build Mac and extracted archives. [Intel receipt](../../build/desktop-mygo/dist/direct-recovery-window-intel-developerid-20261126T2322Z/BUILD-REPORT.json), [ARM64 receipt](../../build/desktop-mygo/dist/direct-recovery-window-arm64-developerid-20261126T2322Z/BUILD-REPORT.json).
+
+Seven tests using the exact signed Intel core passed under Rosetta on Apple Silicon without skips; ARM64 retains prior tested code/payload after signing, without a new post-signing test run. Neither app GUI nor physical Intel hardware, microphone/TCC or real WeAccess recovery was exercised. The [field guide](../../build/field-tests/2026-11-26-direct-recovery/TEST-MAC-ANDROID.txt) and [aggregate receipt](../../build/field-tests/2026-11-26-direct-recovery/FIELD-TEST-RECEIPT.json) retain installation/data-preservation instructions. Android and backend scope are unchanged.
+
+Historical ad hoc Apple Silicon field-test package:
+`build/desktop-mygo/dist/direct-recovery-window-20261126T2306Z/dringgphone-mygo-dev-0.1.0-direct-recovery-window-20261126T2306Z-macos-arm64.zip`
+(SHA256 `3f49e0bf253848b0c9b4b234ff06baf5d95caa37734d87706d614001488643fa`). It requires macOS 14+ and uses
+`org.dringg.phone.mygo.dev` with local ad hoc signing. Besides direct SIP recovery, it includes explicit first-window
+showing, Dock/Finder activation reopening and main-window presentation once per new ringing call, with stale-call and
+shutdown guards. Headless tests and static package/core checks passed; the packaged native window behavior and real
+WeAccess calls still need user execution. The [field-test guide](../../build/field-tests/2026-11-26-direct-recovery/TEST-MAC-ANDROID.txt)
+and [artifact receipt](../../build/field-tests/2026-11-26-direct-recovery/FIELD-TEST-RECEIPT.json) record setup and exact limits.
+
 ## Layout
 
 | Path | Content |
 | --- | --- |
-| `main.go`, `view.go` | placeholder composition root and view (one window, kit button) |
+| `main.go`, `view.go`, `incoming_window.go` | composition root, main shell and inactive incoming panel/native creation boundary |
 | `mygo.json` | MyGo app configuration (name, slug, identifier, icon, out dir `build/out`); no signing, no updates |
 | `design/` | token inputs, handset mark, Geist and Geist Mono fonts with their licences |
 | `internal/tokens`, `theme`, `kit`, `kit/kittest` | tokens (generated + spec), theme, components, test helpers |
 | `internal/i18n`, `prefs`, `async`, `shell` | mechanisms (no strings, no storage location) |
 | `internal/core/**`, `internal/dgcore`, `internal/coretest` | core bridge and GUI-independent logic |
+| `internal/app`, `internal/ui/**` | lifecycle, independent slow/call lanes, snapshots; Dial, Calls, History, Contacts, Settings and popup |
+| `internal/engine`, `internal/realtime`, `internal/platform/**` | core adapter, realtime client and OS integration seams |
 | `scripts/` | `env.sh`, `build-core.sh`, `check-no-web.sh`, `build-{macos,windows,linux}.sh` |
 | `docs/` | `conventions.md` (read it), parity, UI spec, MyGo digest |
 
@@ -32,10 +63,12 @@ placeholder window are in place; the screens and the core wiring come in later p
 make core        # scripts/build-core.sh: libdringg.dylib into ../../build/desktop-mygo/core-macos-aarch64/
 ```
 
-macOS arm64 only for now; it needs the pinned dependencies installed by `scripts/build-deps-apple.sh` and
-`scripts/build-pjsip-apple.sh` (the script says what is missing). Linux and Windows core libraries are not built by
-this script yet (see ADR 0016). `internal/dgcore` looks for the library in `$DRINGG_CORE_LIB`, else next to the
-executable.
+`make core` / `scripts/build-core.sh` still build macOS arm64 only, using the pinned dependencies installed by
+`scripts/build-deps-apple.sh` and `scripts/build-pjsip-apple.sh`. The Intel core was separately built with explicit
+x86_64 CMake/dependency inputs: [core build receipt](../../build/desktop-mygo/core-macos-x86_64-direct-recovery-20261126T2322Z/BUILD-RECEIPT.json).
+Pass its absolute path through `DRINGG_CORE_LIB_AMD64` to `make package-macos ARCH=amd64`; see
+[packaging](docs/packaging.md). Linux and Windows core libraries are not built by this wrapper yet (ADR 0016).
+`internal/dgcore` uses its development override or the platform's packaged-library lookup.
 
 ## Check
 
@@ -47,7 +80,7 @@ make check-no-web
 ```
 
 All commands go through `./scripts/env.sh` (Go 1.27.4, offline module cache; `make tidy` is the one online target).
-Tests are headless. Visual review: run the snapshot test (see `docs/conventions.md`, "Tests") and open the PNGs in
+Tests are headless. In a filesystem sandbox, use a writable `GOCACHE` such as `$PWD/.local/go-build`; native core tests may require execution outside the sandbox because PJSIP still initializes the audio subsystem with null audio. Visual review: run the snapshot test (see `docs/conventions.md`, "Tests") and open the PNGs in
 `.local/snapshots/`.
 
 ## Local builds (not distribution)
@@ -60,6 +93,11 @@ scripts/build-linux.sh      # mygo build for linux/<arch>; libdringg.so is not b
 
 These scripts make unsigned (ad hoc) local artifacts only: no distribution signing, no notarization, no DMG or
 installer, no store package, no upload. Distribution is a separate, explicitly authorised step.
+
+The user's standing instruction requires Apple artifacts delivered for requested builds to use the configured
+Developer ID identity (team `5547MCNU8G`) and accepted notarization/stapling. Raw packaging/smoke scripts retain
+their ad hoc defaults; delivery requires the signing/notarization step. Never automatically choose another
+identity. This instruction does not authorize publishing or deployment.
 
 ## What an agent must never do here
 
@@ -76,3 +114,11 @@ installer, no store package, no upload. Distribution is a separate, explicitly a
 - Run git commands that change state in a tree with other people's uncommitted work.
 - Add a webview, a web page, a web package or a different component library (`make check-no-web` guards it, including
   aliased imports, `WindowOptions.URL`/`.Page` and windows without `Content`: `internal/noweb`).
+
+## Native widget autopilot (development)
+
+`--autopilot <destination>` now drives the real account form, SRTP options, dial/call/hang-up and account-delete widgets. It needs an inspector-enabled development build, `DRINGG_IT_SERVER`, `DRINGG_AUTOPILOT_PASSWORD` (legacy `EXT1003_PASSWORD` also accepted), and an isolated disposable `DRINGG_DATA_DIR`; `DRINGG_AUTOPILOT_USER` optionally overrides the test username. Configure credentials in the local environment; the driver never logs field values.
+
+Build with `./scripts/env.sh go build -o .local/dringgphone-autopilot .`. For an owner-run live check, invoke that binary through `./scripts/env.sh` so the development core-library path is set. Agents must keep using memory-surface/fake-engine tests and must not launch it. Stripped `mygo_noinspector` builds reject this development tool explicitly.
+
+The native-only adapter in `internal/automation` uses a locally authored compatibility module in `internal/nativeautomationbridge`, pinned to existing MyGo v0.10.0 internals (ADR 0017). It opens no listener, records geometry/IDs only and validates focus before text input. Startup/cleanup fences and strict queued account ownership preserve pre-existing data. `make check` includes the nested module; `make bridge-test` and `make bridge-race` run its tests directly. Real desktop/provider verification is distinct from the executed native-windowHost memory proofs.

@@ -10,6 +10,7 @@ import (
 
 // Rust: dial.rs::destination_only_trims
 // CORE-252 CORE-529
+// PLAT-045: the Rust core destination helper used by links only trims whitespace.
 func TestDestinationOnlyTrims(t *testing.T) {
 	eq(t, Destination("  600 \n"), "600")
 	eq(t, Destination("sip:a b@x"), "sip:a b@x", "inner content untouched: the core validates")

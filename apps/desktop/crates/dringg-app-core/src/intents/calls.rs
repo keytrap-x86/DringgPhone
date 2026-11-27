@@ -81,14 +81,21 @@ impl Store {
 
     /// Sends keypad tones to the call that may receive them: the audio-focus call with ACTIVE media, never another call.
     pub fn send_dtmf(&self, digits: &str) -> IntentResult {
-        if digits.is_empty() || !digits.chars().all(dial::is_dtmf_character) {
+        let Some(target) = self.dtmf_target() else {
+            return Err(PresentableError::new(PresentableError::failed_title(Msg::ActionSendTone), t(Msg::NoCallOnSpeaker)));
+        };
+        self.send_dtmf_to(target, digits)
+    }
+
+    pub fn send_dtmf_to(&self, call: CallId, digits: &str) -> IntentResult {
+        if digits.is_empty() || digits.len() > 32 || !digits.chars().all(dial::is_dtmf_character) {
             return Err(PresentableError::new(PresentableError::failed_title(Msg::ActionSendTone), t(Msg::OnlyDtmfCharacters)));
         }
         let s: AppState = self.state();
-        let Some(target) = dial::dtmf_target(s.audio_focus_call()) else {
+        if dial::dtmf_target(s.audio_focus_call()) != Some(call) {
             return Err(PresentableError::new(PresentableError::failed_title(Msg::ActionSendTone), t(Msg::NoCallOnSpeaker)));
-        };
-        self.perform(Msg::ActionSendTone, |e| e.send_dtmf(target, digits))
+        }
+        self.perform(Msg::ActionSendTone, |e| e.send_dtmf(call, digits))
     }
 
     /// The only call keypad tones may go to.
@@ -110,6 +117,37 @@ impl Store {
             _ => return Err(PresentableError::new(PresentableError::failed_title(Msg::ActionTransfer), t(Msg::CallNoLongerActive))),
         }
         self.perform_result(Msg::ActionTransfer, |e| e.transfer(call, &dial::destination(destination)))
+    }
+
+    pub fn transfer_attended(&self, call: CallId, consultation: CallId) -> IntentResult {
+        let s = self.state();
+        let (Some(source), Some(target)) = (s.calls.get(&call), s.calls.get(&consultation)) else {
+            return Err(PresentableError::new(PresentableError::failed_title(Msg::ActionTransfer), t(Msg::CallNoLongerActive)));
+        };
+        if call == consultation || source.account.is_none() || source.account != target.account || source.state != CallState::Active || target.state != CallState::Active {
+            return Err(PresentableError::new(PresentableError::failed_title(Msg::ActionTransfer), t(Msg::CallNoLongerActive)));
+        }
+        if !TransferPresentation::can_start(source.transfer.as_ref()) || !TransferPresentation::can_start(target.transfer.as_ref()) {
+            return Err(PresentableError::new(PresentableError::failed_title(Msg::ActionTransfer), t(Msg::TransferAlreadyInProgress)));
+        }
+        let previous = source.transfer.clone();
+        let requested = crate::domain::TransferProgress::new(crate::domain::TransferPhase::Requested);
+        self.update(|state| {
+            if let Some(source) = state.calls.get_mut(&call) {
+                source.transfer = Some(requested.clone());
+            }
+        });
+        let result = self.perform_result(Msg::ActionTransfer, |e| e.transfer_attended(call, consultation));
+        if result.is_err() {
+            self.update(|state| {
+                if let Some(source) = state.calls.get_mut(&call) {
+                    if source.transfer.as_ref() == Some(&requested) {
+                        source.transfer = previous;
+                    }
+                }
+            });
+        }
+        result
     }
 }
 

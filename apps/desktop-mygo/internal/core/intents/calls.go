@@ -23,6 +23,18 @@ func (s *Store) PlaceCallOn(account domain.AccountID, destination string) (domai
 // calls and a non-empty destination (the reason is the error, inline). The account is selected when it is dialable,
 // else the first registered one. The destination is trimmed; the core validates the rest. Blocks on the engine.
 func (s *Store) PlaceCall(destination string, selected domain.Option[domain.UUID]) (domain.CallID, error) {
+	return s.placeCall(destination, selected, true)
+}
+
+// PlaceCallStrictProfile applies the same dial rules but never falls back from
+// profile to another account. The registration check and account resolution use
+// ONE state snapshot, so a removed/unregistered test profile cannot select a
+// different registered account between a caller's check and the engine call.
+func (s *Store) PlaceCallStrictProfile(destination string, profile domain.UUID) (domain.CallID, error) {
+	return s.placeCall(destination, domain.Some(profile), false)
+}
+
+func (s *Store) placeCall(destination string, selected domain.Option[domain.UUID], fallback bool) (domain.CallID, error) {
 	st := s.State()
 	dialable := st.DialableProfiles()
 	if reason, ok := s.cfg.Rules.CallDisabledReason(s.cfg.Loc, st.Engine, len(st.Profiles) > 0, len(dialable) > 0, destination, false, len(st.LiveCalls())).Get(); ok {
@@ -36,7 +48,7 @@ func (s *Store) PlaceCall(destination string, selected domain.Option[domain.UUID
 			break
 		}
 	}
-	if !chosen && len(dialable) > 0 {
+	if !chosen && fallback && len(dialable) > 0 {
 		account = dialable[0].EngineID
 	}
 	acc, ok := account.Get()

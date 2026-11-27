@@ -196,6 +196,9 @@ type Deps struct {
 
 	// AutopilotTiming overrides the waits of the scripted run (tests; zero: DefaultAutopilotTiming).
 	AutopilotTiming AutopilotTiming
+	// AutopilotUI is the native widget driver used by --autopilot. It must be
+	// installed before Start; nil fails the run, with no API-only fallback.
+	AutopilotUI AutopilotUI
 
 	// Trace is where --trace lines go (default Stderr).
 	Trace io.Writer

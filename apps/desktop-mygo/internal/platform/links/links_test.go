@@ -223,6 +223,7 @@ func TestSignedHexEscapeIsRejected(t *testing.T) {
 }
 
 // new (no Rust test): boundaries of the length limits and of the port range.
+// PLAT-045: the final accepted destination is bounded at256 bytes.
 func TestLimitsBoundaries(t *testing.T) {
 	raw := "tel:" + strings.Repeat("1", MaxLinkLen-4)
 	if got := bad(t, raw); got != ErrTooLong { // 508 digits: result > 256

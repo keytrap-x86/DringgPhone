@@ -63,7 +63,7 @@ func TestAutopilotStepRunner(t *testing.T) {
 	// a goroutine that is NOT the UI goroutine, as in the real run
 	res := make(chan bool, 1)
 	go func() {
-		res <- RunAutopilotWith(c, script, func(f string, a ...any) { fmt.Fprintf(&log, f+"\n", a...) }, fastTiming)
+		res <- RunCoreAutopilotWith(c, script, func(f string, a ...any) { fmt.Fprintf(&log, f+"\n", a...) }, fastTiming)
 	}()
 	select {
 	case ok := <-res:
@@ -112,7 +112,7 @@ func TestAutopilotFailureCleansUp(t *testing.T) {
 	mine := h.saveAccount("my-own-account")
 	var log syncBuf
 	script := AutopilotScript{User: "1003", Server: "pbx.invalid", Password: domain.NewSecret("x"), Destination: "100"}
-	ok := RunAutopilotWith(c, script, func(f string, a ...any) { fmt.Fprintf(&log, f+"\n", a...) }, fastTiming) // nobody registers
+	ok := RunCoreAutopilotWith(c, script, func(f string, a ...any) { fmt.Fprintf(&log, f+"\n", a...) }, fastTiming) // nobody registers
 	if ok {
 		t.Fatal("a run without registration succeeded")
 	}
@@ -151,7 +151,7 @@ func TestAutopilotFailureHangsUpTheCallFirst(t *testing.T) {
 	}()
 	var log syncBuf
 	script := AutopilotScript{User: "1003", Server: "pbx.invalid", Password: domain.NewSecret("x"), Destination: "100"}
-	if RunAutopilotWith(c, script, func(f string, a ...any) { fmt.Fprintf(&log, f+"\n", a...) }, fastTiming) {
+	if RunCoreAutopilotWith(c, script, func(f string, a ...any) { fmt.Fprintf(&log, f+"\n", a...) }, fastTiming) {
 		t.Fatal("the run succeeded")
 	}
 	var kinds []string

@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"strconv"
+
 	"github.com/egoist/mygo/ui"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -20,6 +22,7 @@ import (
 // view: navigation, list, detail, with the call bar docked) and the dialogs.
 func (w *Window) View(c *ui.Context) {
 	env := w.themes.Apply(c)
+	kit.BeginProbes(c, w.probes)
 	loc := w.loc
 	w.ensureSnap()
 	w.drain()
@@ -84,8 +87,8 @@ func (w *Window) titleBar(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 				IconSize: tokens.TitleBarActionIcon, Width: tokens.TitleBarActionSize, Height: tokens.TitleBarActionSize}).Clicked() {
 				w.openShortcuts()
 			}
-			if kit.BarButton(c, kit.BarButtonProps{Key: "gear", AccessLabel: settings, Tooltip: settings, Icon: kit.IconSettings,
-				IconSize: tokens.TitleBarActionIcon, Width: tokens.TitleBarActionSize, Height: tokens.TitleBarActionSize}).Clicked() {
+			if kit.Probe(c, "open-settings", kit.BarButton(c, kit.BarButtonProps{Key: "gear", AccessLabel: settings, Tooltip: settings, Icon: kit.IconSettings,
+				IconSize: tokens.TitleBarActionIcon, Width: tokens.TitleBarActionSize, Height: tokens.TitleBarActionSize})).Clicked() {
 				w.OpenSettings(present.NavigationRequest{Kind: present.NavOpenSettings})
 			}
 		},
@@ -409,6 +412,7 @@ func (w *Window) heldNoticeLine(c *ui.Context, env theme.Env, loc i18n.Localizer
 
 func (w *Window) nav(c *ui.Context, loc i18n.Localizer, l kit.SplitLayout) {
 	items := vm.NavItems(loc, w.snap.State)
+	items[0].Probe = "nav-dial"
 	// a destination may put a count on its own item (Badger); the shell's own badges (live calls, missed calls) stay as they are
 	for i, d := range NavDests {
 		if b, ok := w.dests[d].(Badger); ok && items[i].Badge == 0 && !items[i].Ringing {
@@ -462,6 +466,7 @@ func (w *Window) callBar(loc i18n.Localizer) (callBarVM, bool) {
 
 func (w *Window) drawCallBar(c *ui.Context, b callBarVM, width float32) {
 	p := b.Props
+	p.HangUpProbe = "hang-up-" + strconv.FormatUint(uint64(b.Call), 10)
 	p.Key, p.Width, p.Rearm, p.Latch = "callbar", width, w.Rearm(b.Call), &w.latch
 	r := kit.CallBar(c, p)
 	switch {

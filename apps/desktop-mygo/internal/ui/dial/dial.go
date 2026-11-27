@@ -47,7 +47,6 @@ type Dest struct {
 	// the draft
 	text    string
 	account domain.Option[domain.UUID]
-	placing bool
 	err     domain.Option[domain.PresentableError]
 	sent    string
 	// view state of the controls
@@ -223,21 +222,19 @@ func (d *Dest) pressKey(f shell.Frame, r rune) {
 // reason is why Call is disabled for a destination text, absent when it can be placed.
 func (d *Dest) reason(f shell.Frame, loc i18n.Localizer, text string) domain.Option[string] {
 	s := f.Snap.State
-	return present.CallDisabledReason(loc, s.Engine, len(s.Profiles) > 0, len(s.DialableProfiles()) > 0, text, d.placing, len(s.LiveCalls()))
+	return present.CallDisabledReason(loc, s.Engine, len(s.Profiles) > 0, len(s.DialableProfiles()) > 0, text, d.svc.DialCallPlacing(), len(s.LiveCalls()))
 }
 
 // place places a call to dest, once (a second press while one is being placed does nothing), through the CALL lane. When the core
 // accepted: the draft is cleared only if it is still what was submitted (what the user typed after pressing Call is theirs), and Calls
 // comes forward only if Dial is still the screen (a user who moved on is not pulled back).
 func (d *Dest) place(f shell.Frame, loc i18n.Localizer, dest string) {
-	if d.placing || d.reason(f, loc, dest).IsSome() {
+	if d.reason(f, loc, dest).IsSome() {
 		return
 	}
-	d.placing = true
 	d.err = domain.None[domain.PresentableError]()
 	submitted := d.text
-	d.svc.PlaceCall(present.Destination(dest), d.account, func(_ domain.CallID, err error) {
-		d.placing = false
+	d.svc.PlaceDialCall(present.Destination(dest), d.account, func(_ domain.CallID, err error) {
 		if err != nil {
 			p, ok := intents.Presentable(err)
 			if !ok {
@@ -381,7 +378,7 @@ func (d *Dest) emptyState(c *ui.Context, loc i18n.Localizer) {
 	kit.EmptyState(c, kit.EmptyStateProps{
 		Key: "dial-empty", Icon: kit.IconUserRoundX, Title: uistr.T(loc, uistr.ChipNoAccount), Body: loc.T(i18n.AddSipAccountHint), Fill: true,
 		Action: func() {
-			if kit.Button(c, kit.ButtonProps{Key: "add-account", Label: loc.T(i18n.AddAccountEllipsis), Icon: kit.IconPlus}).Clicked() {
+			if kit.Probe(c, "add-account", kit.Button(c, kit.ButtonProps{Key: "add-account", Label: loc.T(i18n.AddAccountEllipsis), Icon: kit.IconPlus})).Clicked() {
 				d.svc.OpenSettingsRequest(app.NavigationRequest{Kind: app.NavAddAccount})
 			}
 		},
@@ -407,7 +404,8 @@ func (d *Dest) field(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 		ph = uistr.T(loc, uistr.DialPlaceholderShort)
 	}
 	p := kit.DialFieldProps{
-		Key: d.focusGen, Value: &d.text, Placeholder: ph, AccessLabel: uistr.T(loc, uistr.DialPlaceholder),
+		Probe: "dial-field",
+		Key:   d.focusGen, Value: &d.text, Placeholder: ph, AccessLabel: uistr.T(loc, uistr.DialPlaceholder),
 		BackspaceLabel: loc.T(i18n.DeleteLastCharacter), Sanitise: accept, Suggestions: sug, ListLabel: uistr.T(loc, uistr.DialSuggestionsLabel),
 		Inline: f.Compact(), Highlight: &d.hi, Width: width, AutoFocus: true, Invalid: d.err.IsSome(),
 	}
@@ -496,9 +494,9 @@ func (d *Dest) selector(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 			if len(dialable) <= 3 {
 				var opts []kit.SegmentedOption
 				for _, p := range dialable {
-					opts = append(opts, kit.SegmentedOption{Label: present.Sanitize(p.Settings.Title(), 24)})
+					opts = append(opts, kit.SegmentedOption{Label: present.Sanitize(p.Settings.Title(), 24), Probe: "dial-account-" + p.ID().String()})
 				}
-				if kit.Segmented(c, kit.SegmentedProps{Key: "from", Options: opts, Selected: &d.acctSel, AccessLabel: loc.T(i18n.CallFromAccount), Fill: true}).Changed {
+				if kit.Segmented(c, kit.SegmentedProps{Key: "from", Options: opts, Selected: &d.acctSel, AccessLabel: loc.T(i18n.CallFromAccount), Fill: true, Probe: "dial-account"}).Changed {
 					d.account = domain.Some(dialable[d.acctSel].ID())
 					d.tellAccount(f)
 				}
@@ -506,13 +504,13 @@ func (d *Dest) selector(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 			}
 			var opts []kit.SelectOption
 			for _, p := range dialable {
-				opts = append(opts, kit.SelectOption{Value: p.ID().String(), Label: present.Sanitize(p.Settings.Title(), present.RemoteNameLimit)})
+				opts = append(opts, kit.SelectOption{Value: p.ID().String(), Label: present.Sanitize(p.Settings.Title(), present.RemoteNameLimit), Probe: "dial-account-" + p.ID().String()})
 			}
 			d.acctValue = dialable[d.acctSel].ID().String()
 			if ringing(f) {
 				d.acctOpen = false // a popup takes the first press outside it: never one over the card of a ringing call
 			}
-			if kit.Select(c, kit.SelectProps{Key: "from", Value: &d.acctValue, Options: opts, AccessLabel: loc.T(i18n.CallFromAccount), Open: &d.acctOpen}).Changed() {
+			if kit.Probe(c, "dial-account", kit.Select(c, kit.SelectProps{Key: "from", Value: &d.acctValue, Options: opts, AccessLabel: loc.T(i18n.CallFromAccount), Open: &d.acctOpen})).Changed() {
 				for _, p := range dialable {
 					if p.ID().String() == d.acctValue {
 						d.account = domain.Some(p.ID())
@@ -613,6 +611,14 @@ func (d *Dest) callButton(c *ui.Context, env theme.Env, loc i18n.Localizer, f sh
 	ui.Column(c.Key("call-area")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
 		b := kit.Button(c, kit.ButtonProps{Key: "call", Label: loc.T(i18n.Call), Icon: kit.IconPhone, Variant: kit.VariantSuccess, Size: kit.SizeCall,
 			Disabled: reason.IsSome()}).AlignSelf(ui.Stretch)
+		probe := "call"
+		if account, known := d.effectiveAccount(f).Get(); known {
+			probe = "call-" + account.String()
+		}
+		b = kit.Probe(c, probe, b)
+		if probe != "call" {
+			kit.AliasProbe(c, "call", probe)
+		}
 		if b.Clicked() {
 			d.place(f, loc, d.text)
 		}

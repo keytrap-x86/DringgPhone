@@ -230,6 +230,7 @@ func TestSlowCredentialCallWithTheOldFactoryOnlyLogs(t *testing.T) {
 // ---- item 3: signals ----
 
 // Any reload of the audio model that changes what it shows bumps AudioReloads; an identical reload (the 3 s poll) does not.
+// UI-037, UI-042: changed audio revision reloads device state through the app.
 func TestAudioReloadsFollowTheHotplug(t *testing.T) {
 	h := newHarness(t)
 	built := domain.AudioDevice{ID: 0, Name: "Built-in", Driver: "X", InputChannels: 1, OutputChannels: 2, IsDefaultInput: true, IsDefaultOutput: true}
@@ -314,11 +315,35 @@ func TestSettingsPaneAndKeepRunningAreInTheSnapshot(t *testing.T) {
 }
 
 // A presence event wakes the screens and moves PresenceRevision (Contacts availability changes).
+// Parity rows: UI-043 (application event filtering).
 func TestPresenceApplyWakesTheScreens(t *testing.T) {
 	h := newHarness(t)
 	c := h.up("--no-os-integration")
 	h.waitRunning()
 	acc := h.registered("alice")
+	// Emit through the actual pump/store subscriber, then queue a FIFO slow
+	// barrier. If any unrelated event is wrongly sent through presence Apply,
+	// its revision bump must have finished before this assertion runs.
+	nonpresence := []domain.Event{
+		domain.NewDtmfEvent(77, '5'),
+		domain.NewUnknownEvent(99),
+		domain.NewHistoryChangedEvent(),
+		domain.NewAudioStateEvent(domain.AudioOpen, ""),
+		domain.NewCallStateEvent(77, acc, domain.CallActive, domain.DirectionOutgoing, "sip:bob@127.0.0.1", 200, "OK"),
+		domain.NewCallMediaEvent(77, domain.MediaActive, true, "PCMU/8000"),
+	}
+	seen := atomic.Int64{}
+	c.store.SubscribeEvents(func(domain.Event) bool { seen.Add(1); return true })
+	initial := c.Snapshot().PresenceRevision
+	for _, event := range nonpresence {
+		h.pump.emit(event)
+	}
+	if _, err := Wait(c, 5*time.Second, func(*Env) (struct{}, error) { return struct{}{}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if seen.Load() != int64(len(nonpresence)) || c.Snapshot().PresenceRevision != initial {
+		t.Fatalf("nonpresence reached presence model: seen=%d revision %d -> %d", seen.Load(), initial, c.Snapshot().PresenceRevision)
+	}
 	rev := c.Snapshot().PresenceRevision
 	n, off := woken(c)
 	defer off()
@@ -330,6 +355,7 @@ func TestPresenceApplyWakesTheScreens(t *testing.T) {
 }
 
 // The main window closing tells the settings machinery: the audio poll disarms.
+// UI-033: closing the integrated Settings surface clears pane visibility and disarms polling.
 func TestMainWindowHiddenDisarmsTheAudioPoll(t *testing.T) {
 	h := newHarness(t)
 	c := h.up()
@@ -647,6 +673,7 @@ func TestQuitAskerIsNotAskedForTheSessionEnd(t *testing.T) {
 }
 
 // The tray's Quit asks too (its own goroutine: the question still runs on the UI goroutine); with no asker it quits as before.
+// UI-026, UI-047: live tray quit is routed to the mounted-screen guard.
 func TestTrayQuitAsksTheScreens(t *testing.T) {
 	h := newHarness(t)
 	c := h.up()
@@ -917,6 +944,7 @@ func TestCloseYesQuitsAndAsksOnce(t *testing.T) {
 }
 
 // With a tray (keep-running on) the close only hides: the asker is not consulted, by the request or by the close.
+// UI-029: closing with an available tray retains the engine and avoids quit confirmation.
 func TestCloseToTrayDoesNotAsk(t *testing.T) {
 	h := newHarness(t)
 	c := h.up()

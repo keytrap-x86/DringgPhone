@@ -3,6 +3,30 @@
      and StringsParityTest). Sentences the shared logic produces live in core-logic (i18n/Strings.kt), not here.
      Not translated on purpose: the brand name, SIP/TLS/SRTP tokens, the diagnostics report, log text, demo-mode texts. -->
 <resources>
+    <string name="ringing_receiving_calls">Receiving calls</string>
+    <string name="ringing_this_device">This device</string>
+    <string name="ringing_no_device">No device available</string>
+    <string name="ringing_reconnecting">Reconnecting…</string>
+    <string name="ringing_updating">Updating…</string>
+    <string name="ringing_options">Call reception options</string>
+    <string name="ringing_realtime_connected">Realtime connected</string>
+    <string name="ringing_realtime_unavailable">Realtime unavailable — reconnecting…</string>
+    <string name="ringing_device_not_ready">This device is not ready to receive calls.</string>
+    <string name="ringing_receive_here">Receive calls here</string>
+    <string name="ringing_receive_here_short">Receive here</string>
+    <string name="ringing_switch_failed">Could not update the call destination. Check the connection and try again.</string>
+    <string name="ringing_automatic">Use automatic selection</string>
+    <string name="ringing_shared_device_availability">Turning this device off keeps your other devices available.</string>
+    <string name="ringing_finish_calls">The route will reconnect after your current calls end. Then try receiving calls here again.</string>
+    <string name="ringing_route_required">This account needs its hosted connection before it can ring here. Check hosted calling in Settings.</string>
+    <string name="settings_exit_title">Exit app</string>
+    <string name="settings_exiting">Exiting…</string>
+    <string name="settings_exit_description">Stop calls and background activity until you open the app again. Accounts and preferences are kept.</string>
+    <string name="settings_exit_calls_warning">Exiting will end your current calls and stop receiving calls until you open the app again.</string>
+    <string name="settings_exit_failed">Could not save the exit preference. Please try again.</string>
+    <string name="hosted_master_connecting">Master device: reconnecting…</string>
+    <string name="hosted_master_none">Master device: no device ready</string>
+    <string name="hosted_master_name">Master device: %1$s</string>
     <string name="app_name" translatable="false">Dringg Phone</string>
 
     <!-- Common -->

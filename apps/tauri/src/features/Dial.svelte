@@ -1,10 +1,21 @@
 <script lang="ts">
-  import { Phone, Delete, ArrowUpRight, Command, Hash } from '@lucide/svelte';
+  import {
+    Phone,
+    Delete,
+    ArrowUpRight,
+    Command,
+    Hash,
+    Monitor,
+    Smartphone,
+    MoreHorizontal,
+    RefreshCw,
+  } from '@lucide/svelte';
   import { Input } from '@ui-sdk/svelte/input';
   import { Button } from '@ui-sdk/svelte/button';
+  import { Menu, MenuTrigger, MenuContent, MenuItem } from '@ui-sdk/svelte/menu';
   import SelectField from '../lib/ui/SelectField.svelte';
   import { app } from '../lib/app.svelte';
-  import { t } from '../lib/i18n.svelte';
+  import { t, locale } from '../lib/i18n.svelte';
   import { sanitizePaste } from '../lib/format';
   let destination = $state('');
   let accountId = $state('');
@@ -39,6 +50,38 @@
     app.snapshot.calls.find((c) => c.focused && c.active && !c.held && !c.ended),
   );
   const tones = $derived(!!focus && !newCall);
+  const noticeAccountId = $derived(accountId || app.snapshot.accounts[0]?.id || '');
+  const hostedLink = $derived(
+    app.hosted.links.find((link) => link.client_account_id === noticeAccountId),
+  );
+  const hostedAccount = $derived(
+    app.hosted.observation?.accounts.find((a) => a.account_id === hostedLink?.id),
+  );
+  const hostedMaster = $derived(hostedAccount?.master);
+  const masterKnown = $derived(app.hosted.connected && !!hostedAccount);
+  const masterHere = $derived(
+    masterKnown && !!hostedMaster && hostedMaster.installation_id === app.hosted.installationId,
+  );
+  const selecting = $derived(!!app.hosted.selection?.pending);
+  const masterLabel = $derived(
+    !masterKnown
+      ? locale() === 'fr'
+        ? 'Reconnexion…'
+        : 'Reconnecting…'
+      : masterHere
+        ? locale() === 'fr'
+          ? 'Les appels sonnent ici'
+          : 'Calls ring here'
+        : hostedMaster
+          ? `${locale() === 'fr' ? 'Les appels sonnent sur' : 'Calls ring on'} ${hostedMaster.name}`
+          : locale() === 'fr'
+            ? 'Aucun appareil disponible'
+            : 'No device available',
+  );
+  const selectionError = $derived(
+    app.hostedActionError === noticeAccountId ||
+      (app.hosted.selection?.localAccountId === noticeAccountId && !!app.hosted.selection.error),
+  );
   const options = $derived(dialable.map((a) => ({ value: a.id, label: a.title })));
   $effect(() => {
     if (toneCall !== (focus?.id ?? null)) {
@@ -55,7 +98,7 @@
       return;
     }
     if (tones) {
-      if (await app.dispatch({ type: 'dtmf', digits: key }))
+      if (focus && (await app.dispatch({ type: 'dtmf', callId: focus.id, digits: key })))
         sentTones = (sentTones + key).slice(-128);
     } else destination += key;
   }
@@ -126,6 +169,59 @@
             app.view = 'settings';
           }}>{t('Add account')}</Button
         >
+      </div>{/if}
+    {#if hostedLink}<div
+        class="master-notice"
+        class:master-here={masterHere}
+        role="region"
+        aria-label={locale() === 'fr' ? 'Réception des appels' : 'Incoming calls'}
+      >
+        <div class="master-notice-row">
+          {#if !masterKnown}<RefreshCw size={15} aria-hidden="true" />
+          {:else if hostedMaster?.kind === 'mobile'}<Smartphone size={15} aria-hidden="true" />
+          {:else}<Monitor size={15} aria-hidden="true" />{/if}
+          <div class="master-destination" role="status" title={masterLabel}>
+            {#if masterKnown && hostedMaster && !masterHere}
+              <span class="master-destination-label"
+                >{locale() === 'fr' ? 'Appels sur' : 'Calls on'}</span
+              >
+              <span class="master-destination-name">{hostedMaster.name}</span>
+            {:else}<span class="master-destination-name">{masterLabel}</span>{/if}
+          </div>
+          {#if selecting}<span class="master-pending" role="status"
+              >{locale() === 'fr' ? 'Changement…' : 'Switching…'}</span
+            >
+          {:else if masterKnown}
+            {#if !masterHere && dialable.some((a) => a.id === noticeAccountId)}
+              <Button
+                class="button secondary master-receive"
+                aria-label={locale() === 'fr' ? 'Recevoir les appels ici' : 'Receive calls here'}
+                onclick={() => app.selectHostedMaster(noticeAccountId, 'this_device')}
+                >{locale() === 'fr' ? 'Recevoir ici' : 'Receive here'}</Button
+              >
+            {/if}
+            <Menu onAction={() => app.selectHostedMaster(noticeAccountId, 'automatic')}>
+              <MenuTrigger
+                class="icon-button master-options"
+                aria-label={locale() === 'fr'
+                  ? 'Options de réception des appels'
+                  : 'Incoming call options'}
+                ><MoreHorizontal size={16} aria-hidden="true" /></MenuTrigger
+              >
+              <MenuContent class="master-menu" align="end" sideOffset={4} collisionPadding={8}>
+                <MenuItem class="master-menu-item" value="automatic"
+                  >{locale() === 'fr' ? 'Sélection automatique' : 'Automatic selection'}</MenuItem
+                >
+              </MenuContent>
+            </Menu>
+          {/if}
+        </div>
+        {#if selectionError}<small role="alert"
+            >{locale() === 'fr'
+              ? 'Changement impossible. Vérifiez la connexion du compte et réessayez.'
+              : 'Unable to switch. Check the account connection and try again.'}</small
+          >
+        {/if}
       </div>{/if}
     <div class="dial-entry">
       <Input

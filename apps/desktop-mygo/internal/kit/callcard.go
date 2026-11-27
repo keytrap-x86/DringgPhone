@@ -74,6 +74,8 @@ type CallCardProps struct {
 	// HangUp is the full-width hang up button (its Label and AccessLabel are
 	// required); Dismiss is the button of an ended card.
 	HangUp, Dismiss ActionProps
+	// HangUpProbe names the actual guarded button for development automation.
+	HangUpProbe string
 	// NoHangUp draws the card without its own Hang up button: the screen pins a guarded Hang up of its own (HangUpButton) where
 	// the card has no room for one, at a small window height. HangUp is then ignored, CallCardResult.HangUp and Guarded stay
 	// false and the card is shorter by the button and its gap. An Ended card has none either way.
@@ -327,7 +329,7 @@ func actionRows(c *ui.Context, g *callGuard, p *CallCardProps, w float32, res *C
 		}
 		if !p.NoHangUp {
 			ui.Row(c.Key("hang")).AlignSelf(ui.Stretch).Children(func() {
-				if hangUpControl(c, g, p.HangUp.Label, p.HangUp.AccessLabel, p.HangUp.Hint, false, p.HangUp.Disabled, &res.Guarded) {
+				if hangUpControl(c, g, p.HangUp.Label, p.HangUp.AccessLabel, p.HangUp.Hint, false, p.HangUp.Disabled, &res.Guarded, p.HangUpProbe) {
 					res.HangUp = true
 				}
 			})

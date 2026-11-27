@@ -16,20 +16,34 @@ import (
 
 // fakeWindow is a UIWindow whose events the test plays.
 type fakeWindow struct {
-	ui      *fakeUI
-	mu      sync.Mutex
-	shows   int
-	focused bool
-	onFocus []func()
-	onBlur  []func()
-	onClose []func()
-	onAsk   []func() bool
-	closes  int // close requests that were refused
+	ui            *fakeUI
+	mu            sync.Mutex
+	shows         int
+	focused       bool
+	visible       bool
+	minimized     bool
+	restores      int
+	denyShowFocus bool
+	onFocus       []func()
+	onBlur        []func()
+	onClose       []func()
+	onAsk         []func() bool
+	closes        int // close requests that were refused
 }
 
-func (w *fakeWindow) Show()            { w.mu.Lock(); w.shows++; w.focused = true; w.mu.Unlock() }
-func (w *fakeWindow) IsFocused() bool  { w.mu.Lock(); defer w.mu.Unlock(); return w.focused }
-func (w *fakeWindow) Update(fn func()) { w.ui.q <- fn }
+func (w *fakeWindow) Show() {
+	w.mu.Lock()
+	w.shows++
+	w.visible = true
+	if !w.denyShowFocus {
+		w.focused = true
+	}
+	w.mu.Unlock()
+}
+func (w *fakeWindow) IsMinimized() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.minimized }
+func (w *fakeWindow) Restore()          { w.mu.Lock(); w.restores++; w.minimized = false; w.mu.Unlock() }
+func (w *fakeWindow) IsFocused() bool   { w.mu.Lock(); defer w.mu.Unlock(); return w.focused }
+func (w *fakeWindow) Update(fn func())  { w.ui.q <- fn }
 func (w *fakeWindow) OnFocus(fn func()) func() {
 	w.mu.Lock()
 	w.onFocus = append(w.onFocus, fn)
@@ -108,7 +122,8 @@ type uiFixture struct {
 	mu      sync.Mutex
 	windows []*fakeWindow
 	// startFocused: the windows are created already focused
-	startFocused bool
+	startFocused  bool
+	denyShowFocus bool // the OS may reject an activation request
 }
 
 func newUIFixture(t *testing.T, args ...string) *uiFixture {
@@ -117,12 +132,12 @@ func newUIFixture(t *testing.T, args ...string) *uiFixture {
 	f.c = h.up(args...)
 	f.mainUI = NewMainUI(f.c, UIToolkit{
 		Post: func(fn func()) { h.ui.q <- fn },
-		NewWindow: func() UIWindow {
-			w := &fakeWindow{ui: h.ui, focused: f.startFocused}
+		NewWindow: func() (UIWindow, error) {
+			w := &fakeWindow{ui: h.ui, focused: f.startFocused, denyShowFocus: f.denyShowFocus}
 			f.mu.Lock()
 			f.windows = append(f.windows, w)
 			f.mu.Unlock()
-			return w
+			return w, nil
 		},
 	})
 	f.c.SetUI(f.mainUI.Hooks())
@@ -137,9 +152,11 @@ func (f *uiFixture) last() *fakeWindow {
 }
 
 // openWindow is idempotent: a launch link and a double "Show" open ONE window and show the existing one.
+// UI-031: existing window is raised; closed main is recreated without duplicate windows.
 func TestOpenWindowIsIdempotent(t *testing.T) {
 	f := newUIFixture(t)
 	f.h.waitRunning()
+	f.h.waitTray()
 	f.h.ui.run(f.mainUI.Open)
 	f.h.ui.run(f.mainUI.Open)
 	if f.count() != 1 {
@@ -166,6 +183,69 @@ func TestOpenWindowIsIdempotent(t *testing.T) {
 	f.h.ui.run(f.mainUI.Open)
 	if f.count() != 2 {
 		t.Errorf("%d windows after close and Open", f.count())
+	}
+	f.h.quit()
+}
+
+// Parity row UI-017: both an explicit factory error and a nil result produce
+// the same safe diagnostic, bounded shutdown and failure exit status.
+func TestMainWindowCreationFailureShutsDown(t *testing.T) {
+	for _, factory := range []func() (UIWindow, error){
+		func() (UIWindow, error) { return nil, errors.New("a native error with a private path") },
+		func() (UIWindow, error) { return nil, nil },
+	} {
+		f := newUIFixture(t, "--no-os-integration")
+		t.Cleanup(func() { f.h.quit() }) // cleanup also runs if the assertion below fails
+		f.h.waitRunning()
+		f.mainUI.tk.NewWindow = factory
+		exited := make(chan int, 1)
+		f.c.OnExit(func(code int) { exited <- code }) // observes shutdown; never initiates it
+		var notice string
+		f.mainUI.tk.OpenFailed = func(message string) { notice = message }
+		f.h.ui.run(f.mainUI.Open)
+		if notice != "the main window could not be opened" {
+			t.Fatalf("notice %q", notice)
+		}
+		if !f.c.Quitting() {
+			t.Fatal("window creation failure did not initiate shutdown")
+		}
+		select {
+		case code := <-exited:
+			if code != ExitFailed {
+				t.Fatalf("exit=%d", code)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("window creation failure did not finish shutdown")
+		}
+		out := f.h.stderr.String()
+		if !strings.Contains(out, notice) || strings.Contains(out, "private path") {
+			t.Fatalf("diagnostic %q", out)
+		}
+		if f.mainUI.Window() != nil || f.count() != 0 {
+			t.Fatal("failed window was retained")
+		}
+		f.h.ui.run(f.mainUI.Open)
+		if f.count() != 0 {
+			t.Fatal("window opened after shutdown")
+		}
+	}
+}
+
+func TestMainWindowIgnoresOldWindowCallbacks(t *testing.T) {
+	f := newUIFixture(t)
+	f.h.waitRunning()
+	f.h.waitTray()
+	f.h.ui.run(f.mainUI.Open)
+	old := f.last()
+	old.close()
+	f.h.ui.run(f.mainUI.Open)
+	current := f.last()
+	current.focus(false)
+	old.focus(true) // callbacks that were already queued when the first window closed
+	old.close()
+	f.h.ui.run(func() {})
+	if f.mainUI.Window() != current || !f.c.mainShown.Load() || f.c.os.fgMain.Load() {
+		t.Fatal("callbacks from the old window changed the current window or its focus")
 	}
 	f.h.quit()
 }
@@ -205,8 +285,10 @@ func TestDispatchIsNeverInline(t *testing.T) {
 
 // SetMainForeground follows the REAL focus: not set at open (unless the window is focused), cleared on close; incoming-call
 // notifications are not suppressed while the app sits in the tray.
+// UI-029, UI-270: native callback doubles publish focus and clear it on close.
 func TestMainForegroundFollowsTheRealFocus(t *testing.T) {
 	f := newUIFixture(t)
+	f.denyShowFocus = true
 	f.h.waitRunning()
 	c := f.c
 	acc := f.h.registered("alice")
@@ -475,6 +557,7 @@ func (failingSecrets) SetPassword(domain.Secret, domain.UUID) error {
 func (failingSecrets) DeletePassword(domain.UUID) error { return nil }
 
 // FinishRun: every way out of the toolkit's Run releases what exists.
+// UI-024: process-run cleanup covers early, failure and normal exits with fake resources.
 func TestFinishRunOnEveryPath(t *testing.T) {
 	t.Run("no core: the instance server and the watchdog of phase 1 are released", func(t *testing.T) {
 		h := newHarness(t)

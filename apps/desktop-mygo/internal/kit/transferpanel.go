@@ -13,6 +13,8 @@ import (
 // DialField, so the panel owns no state and no behaviour beyond its frame, its
 // error line and its footer.
 type TransferPanelProps struct {
+	// Handle binds the nonmodal dialog container for the caller's focus lifecycle.
+	Handle *ui.Handle
 	// Title is "Transfer Alice Martin"; CloseLabel names the X button (required).
 	Title, CloseLabel string
 	// Mode builds the Blind/Attended Segmented, Search the contact search,
@@ -29,10 +31,13 @@ type TransferPanelProps struct {
 	// or "Call to consult"). ConfirmDisabled disables the confirm button;
 	// DisabledReason is the line that says why ("Finish the consultation
 	// first"), shown as status text and as the tooltip. Busy shows a spinner in
-	// the confirm button ("Transferring...").
+	// the confirm button ("Transferring...") and disables both Cancel controls.
 	CancelLabel, ConfirmLabel string
-	ConfirmDisabled, Busy     bool
-	DisabledReason            string
+	// CancelAccessLabel optionally names the footer independently of its
+	// visible label and the X. Empty uses CancelLabel.
+	CancelAccessLabel     string
+	ConfirmDisabled, Busy bool
+	DisabledReason        string
 	// Width is the panel's width (the pane's, never the window's); below 400
 	// the footer buttons are full width. Zero uses the panel's own width of the
 	// previous frame.
@@ -69,10 +74,22 @@ func panelFrame(c *ui.Context, env theme.Env, key any, label string, tone CallTo
 func TransferPanel(c *ui.Context, p TransferPanelProps) TransferPanelResult {
 	var res TransferPanelResult
 	env := theme.Of(c)
+	// A noninteractive overlay token lets MyGo remember the keyboard focus
+	// that preceded this inline dialog, including keyboard-open from a row or
+	// audio control. It paints nothing and creates no modal scope/backdrop.
+	// On removal MyGo restores that identity only if focus otherwise vanished;
+	// the application's bounded opener handle covers a control rebuilt elsewhere.
+	cc := c
+	if p.Key != nil {
+		cc = c.Key(p.Key)
+	}
+	ui.Overlay(cc.Key("focus-return"), func() {
+		ui.Box(cc.Key("focus-token")).Absolute().Size(0, 0).IgnoreInput(true).AccessHidden(true)
+	})
 	f := panelFrame(c, env, p.Key, p.Title, ToneNone, p.Width, func(w float32) {
 		ui.Row(c.Key("head")).AlignItems(ui.Center).Gap(tokens.CallGapNormal).Children(func() {
 			Text(c, p.Title, tokens.CardTitle).Grow(1).Shrink(1).MinWidth(0).MaxLines(2).Role(ui.RoleHeading).Level(2)
-			if BarButton(c, BarButtonProps{Key: "close", AccessLabel: p.CloseLabel, Tooltip: p.CloseLabel, Icon: IconX, IconSize: tokens.TransferCloseIcon, Width: tokens.TransferCloseSize, Height: tokens.TransferCloseSize}).Clicked() {
+			if BarButton(c, BarButtonProps{Key: "close", AccessLabel: p.CloseLabel, Tooltip: p.CloseLabel, Disabled: p.Busy, Icon: IconX, IconSize: tokens.TransferCloseIcon, Width: tokens.TransferCloseSize, Height: tokens.TransferCloseSize}).Clicked() {
 				res.Close = true
 			}
 		})
@@ -107,15 +124,16 @@ func TransferPanel(c *ui.Context, p TransferPanelProps) TransferPanelResult {
 			foot = foot.Column().AlignItems(ui.Stretch).Reverse()
 		}
 		foot.Children(func() {
-			cancel := Button(c, ButtonProps{Key: "cancel", Label: p.CancelLabel, Variant: VariantGhost, StrongFocus: true})
+			cancel := Button(c, ButtonProps{Key: "cancel", Label: p.CancelLabel, AccessLabel: p.CancelAccessLabel, Disabled: p.Busy, Variant: VariantGhost, StrongFocus: true})
 			confirm := Button(c, ButtonProps{Key: "confirm", Label: p.ConfirmLabel, Disabled: p.ConfirmDisabled || p.Busy, Busy: p.Busy, StrongFocus: true})
 			if p.ConfirmDisabled && p.DisabledReason != "" {
 				confirm.Description(p.DisabledReason)
 			}
-			res.Cancel = cancel.Clicked()
+			res.Cancel = cancel.Clicked() && !p.Busy
 			res.Confirm = confirm.Clicked() && !p.ConfirmDisabled && !p.Busy
 		})
 	})
+	f.Role(ui.RoleDialog).Bind(p.Handle)
 	res.Rect = f.Bounds()
 	return res
 }

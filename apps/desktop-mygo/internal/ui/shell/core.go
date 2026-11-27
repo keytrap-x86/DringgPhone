@@ -178,6 +178,11 @@ type Services interface {
 	// CALL lane intents. A done callback runs on the UI goroutine. A failure of Answer, HangUp, Hold, Mute, Switch and tones is
 	// already in the store's banner; its callback is for re-arming (Rearm).
 	PlaceCall(destination string, account domain.Option[domain.UUID], done func(domain.CallID, error))
+	// PlaceDialCall is the shared Dial/Contacts placement guard (Rust DialView::call and call_destination). A concurrent request
+	// is refused through done with the localized Calling… error. History keeps its independent PlaceCall route and guard.
+	PlaceDialCall(destination string, account domain.Option[domain.UUID], done func(domain.CallID, error))
+	// DialCallPlacing reports that shared in-flight request; Dial uses it as its Call button's disabled reason.
+	DialCallPlacing() bool
 	Answer(id domain.CallID)
 	HangUp(id domain.CallID)
 	ToggleHold(id domain.CallID)

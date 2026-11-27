@@ -213,6 +213,8 @@ func CallActionLook(env theme.Env, s State, on bool, tone CallTone) (bg, fg, bor
 
 // ActionProps describes one action button of a call card or an incoming card.
 type ActionProps struct {
+	// Handle optionally binds the actual action button for focus restoration.
+	Handle *ui.Handle
 	// Label is the visible text; AccessLabel the accessible name ("Keypad for
 	// Alice", defaults to Label). An action with neither Label nor Icon is
 	// absent (the card draws no empty button for it). ShortLabel is the visible
@@ -278,6 +280,7 @@ func actionButton(c *ui.Context, a ActionProps, height float32, grow, stacked, c
 	}
 	wrap.Children(func() {
 		btn = ui.ButtonBase(c.Key("btn"))
+		btn.Bind(a.Handle)
 		st := stateOf(btn, a.Disabled)
 		bg, fg, border := CallActionLook(env, st, a.On, a.OnTone)
 		name := a.AccessLabel

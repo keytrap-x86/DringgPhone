@@ -489,6 +489,11 @@ DG_API dg_status DG_CALL dg_account_add(dg_engine *engine, const dg_account_conf
                                         dg_account_id *out_id);
 /* Unregisters (best effort) and removes. Calls on the account are ended. */
 DG_API dg_status DG_CALL dg_account_remove(dg_engine *engine, dg_account_id id);
+/* Removes only if this account has no live calls (including ringing/dialling/held calls).
+ * The check and removal run atomically on the engine thread. Otherwise returns
+ * DG_ERR_INVALID_STATE without unregistering, ending calls or changing the account.
+ * Intended for automatic route replacement; dg_account_remove retains its existing semantics. */
+DG_API dg_status DG_CALL dg_account_remove_if_idle(dg_engine *engine, dg_account_id id);
 DG_API dg_status DG_CALL dg_account_set_registered(dg_engine *engine, dg_account_id id, int32_t registered);
 
 /* Observe a remote destination using this account's configured server, auth and route set.
@@ -597,6 +602,15 @@ DG_API dg_status DG_CALL dg_call_get_stats(dg_engine *engine, dg_call_id call, d
  *    that omits the Event id after an earlier attempt the peer may have
  *    accepted) is rejected (481) and never reported as this attempt's outcome. */
 DG_API dg_status DG_CALL dg_call_transfer(dg_engine *engine, dg_call_id call, const char *destination);
+
+/* Attended transfer: replace the established consultation dialog with `call`
+ * using REFER with Require=replaces and an escaped Replaces URI header (RFC
+ * 3891). Both calls must be distinct, ACTIVE and belong to the same account;
+ * either may be held. Progress and source-call teardown follow dg_call_transfer.
+ * A rejected/failed transfer leaves both calls available. The application owns
+ * the consultation call and should end it only after a confirmed SUCCEEDED
+ * outcome, or let the target end it. Accepted REFER alone is not success. */
+DG_API dg_status DG_CALL dg_call_transfer_attended(dg_engine *engine, dg_call_id call, dg_call_id consultation);
 
 /* ---- audio devices ----------------------------------------------------- */
 

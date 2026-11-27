@@ -2,8 +2,9 @@
   "name": "dringgphone",
   "private": true,
   "license": "GPL-3.0-or-later",
-  "description": "Task runner only: no JavaScript dependencies. Every script calls scripts/run.mjs (Node, cross-platform).",
+  "description": "Task runner only: no JavaScript dependencies. Distributable builds are staged in the root releases/ folder.",
   "scripts": {
+    "release:collect": "node scripts/stage-releases.mjs",
     "deps": "node scripts/run.mjs deps",
     "build": "node scripts/run.mjs build",
     "build:core": "node scripts/run.mjs build:core",

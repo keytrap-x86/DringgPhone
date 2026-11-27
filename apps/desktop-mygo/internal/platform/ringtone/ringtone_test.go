@@ -30,6 +30,7 @@ func eventually(t *testing.T, cond func() bool) {
 }
 
 // Rust: ringtone.rs::embedded_ringtone_is_nonempty_pcm16
+// PLAT-143: the ringtone is a nonempty embedded PCM16 asset.
 func TestEmbeddedRingtoneIsNonemptyPcm16(t *testing.T) {
 	a, err := ParsePCM16(resources.RingtoneWAV)
 	if err != nil {
@@ -381,6 +382,7 @@ func shortenCloseTimeout(d time.Duration) (restore func()) {
 }
 
 // new: the bundled asset passes the pre-check AND MyGo's real decoder (decode only, nothing is played).
+// PLAT-143: the actual embedded asset decodes without opening an audio device.
 func TestEmbeddedRingtoneDecodesWithMyGo(t *testing.T) {
 	if _, err := ParsePCM16(resources.RingtoneWAV); err != nil {
 		t.Fatal(err)

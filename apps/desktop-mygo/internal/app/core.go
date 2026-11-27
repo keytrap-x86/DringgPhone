@@ -72,15 +72,16 @@ type Core struct {
 	store     *intents.Store
 	engineOpt engine.Options
 	// slow and calls are the two lanes (lanes.go); env belongs to the slow lane, cenv to the call lane.
-	slow     *Queue
-	calls    *Queue
-	env      *Env
-	cenv     *CallEnv
-	acct     accountOps
-	realtime RealtimeClient
-	os       *osState
-	trace    *tracer
-	steps    *stepLog
+	slow           *Queue
+	calls          *Queue
+	env            *Env
+	cenv           *CallEnv
+	acct           accountOps
+	realtime       RealtimeClient
+	directRecovery directRecoveryState
+	os             *osState
+	trace          *tracer
+	steps          *stepLog
 
 	// engine lifecycle. engineDownStarted is the hand-off between the shutdown and a start job that is still creating the
 	// engine: whichever of the two sees the other's mark under engMu shuts the new engine down (it is never leaked).
@@ -89,6 +90,10 @@ type Core struct {
 	pumpOn            bool
 	engineDownStarted bool
 	quitting          atomic.Bool
+	// A native UI autopilot call may use only its own temporary profile. A
+	// queued call captures this constraint before it can be cleared on exit.
+	autopilotMu      sync.Mutex
+	autopilotProfile domain.Option[domain.UUID]
 
 	pub *publisher
 
@@ -322,6 +327,7 @@ func (b *Boot) Build() (*Core, error) {
 		rt, err := factory(realtime.Config{
 			Store: c.store, Secrets: c.secrets, Routing: c.applyRoutes,
 			Publish: func(realtime.View) { c.signalUI() }, QuietAfterStop: true,
+			DirectRecovery: c.observeDirectRecovery,
 		})
 		if err != nil {
 			c.log.printf("realtime unavailable: %v", err)
@@ -383,14 +389,14 @@ func (c *Core) Start() {
 	}
 	c.slow.Submit(c.startEngine)
 	if c.opts.Autopilot != nil {
-		// The scripted run needs the engine: it waits for it. UI probes of the Rust autopilot (clicking widgets) belong to
-		// the screens lot.
+		// The native scripted run drives the same painted widgets as the user.
+		// It waits for the engine/window off the UI goroutine and requires its driver.
 		go func() {
 			timing := c.deps.AutopilotTiming
 			if timing == (AutopilotTiming{}) {
 				timing = DefaultAutopilotTiming
 			}
-			ok := RunAutopilotWith(c, *c.opts.Autopilot, c.autopilotLog, timing)
+			ok := RunUIAutopilotWith(c, *c.opts.Autopilot, c.deps.AutopilotUI, c.autopilotLog, timing)
 			if !ok {
 				c.exitCode.Store(ExitFailed)
 			} else {
@@ -587,6 +593,7 @@ func (c *Core) publication() *Snapshot {
 // the 1 Hz tick, and drops a pending quit whose calls are gone.
 func (c *Core) afterBatch() {
 	s := c.publication()
+	c.kickDirectRecovery()
 	if s.QuitPending && s.QuitLive == 0 {
 		if c.quitPending.CompareAndSwap(true, false) {
 			c.signalUI()

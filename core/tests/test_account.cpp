@@ -158,6 +158,31 @@ TEST_CASE("account validation rejects hostile and malformed input") {
     CHECK(e.rec.events.empty());  // nothing registered, nothing emitted
 }
 
+TEST_CASE("automatic account removal refuses a live call without ending it") {
+    Engine e;
+    dgtest::UdpSink sink;
+    REQUIRE(sink.valid());
+    const std::string domain = "127.0.0.1:" + std::to_string(sink.port);
+    dg_account_config config = dgtest::account_config("idle-guard", domain.c_str());
+    config.register_on_add = 0;
+    dg_account_id account = 0;
+    REQUIRE(dg_account_add(e.h, &config, &account) == DG_OK);
+    dg_call_id call = 0;
+    REQUIRE(dg_call_make(e.h, account, ("sip:callee@" + domain).c_str(), &call) == DG_OK);
+    REQUIRE(sink.wait_datagram(std::chrono::seconds(3)));
+    CHECK(dg_account_remove_if_idle(e.h, account) == DG_ERR_INVALID_STATE);
+    CHECK(dg_account_set_registered(e.h, account, 0) == DG_OK);
+    CHECK(dg_call_hangup(e.h, call, 0) == DG_OK);
+    dg_status removed = DG_ERR_INVALID_STATE;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    do {
+        removed = dg_account_remove_if_idle(e.h, account);
+        if (removed == DG_ERR_INVALID_STATE) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    } while (removed == DG_ERR_INVALID_STATE && std::chrono::steady_clock::now() < deadline);
+    CHECK(removed == DG_OK);
+    CHECK(dg_account_remove_if_idle(e.h, account) == DG_ERR_NOT_FOUND);
+}
+
 TEST_CASE("account ids start at 1, are never reused, unknown ids are NOT_FOUND") {
     Engine e;
     dg_account_config a = dgtest::account_config("bob", "example.com");

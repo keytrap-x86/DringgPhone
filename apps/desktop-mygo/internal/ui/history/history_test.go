@@ -511,7 +511,7 @@ func TestCompactCallBackButtonDoesNotOpenTheDetail(t *testing.T) {
 	}
 }
 
-// Parity rows: UI-155.
+// Parity rows: UI-155, UI-160.
 func TestDetailShowsWhoWhenAndAccount(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, people())
 	h := e.h
@@ -524,6 +524,9 @@ func TestDetailShowsWhoWhenAndAccount(t *testing.T) {
 	h.Click("Copy number")
 	if got := h.TT.Clipboard(); got != "602@sip.example.org" {
 		t.Fatalf("copied %q", got)
+	}
+	if !h.Has(e.loc().T(i18n.NumberCopied)) {
+		t.Fatalf("clipboard confirmation missing: %v", h.TT.Texts())
 	}
 }
 

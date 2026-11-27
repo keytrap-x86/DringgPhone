@@ -190,6 +190,7 @@ func TestGeneralRowsPerOSStatus(t *testing.T) {
 
 // The switches send the right intents (SLOW lane), and the keep-running switch is disabled while the tray is off.
 // Parity rows: UI-196, UI-198, UI-199.
+// Parity rows: UI-051, UI-052 (controls; app tests assert persistence/tray effects).
 func TestGeneralSwitchesSendIntents(t *testing.T) {
 	h := newHarness(t, uitest.Options{Lang: "en", W: 1040, H: 1100, OS: kit.Windows})
 	l := loc(h)

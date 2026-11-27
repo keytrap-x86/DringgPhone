@@ -15,6 +15,7 @@ type tabsHarness struct {
 	sel     int
 	res     TabsResult
 	changes int
+	presses int
 }
 
 func (h *tabsHarness) view(c *ui.Context) {
@@ -26,6 +27,9 @@ func (h *tabsHarness) view(c *ui.Context) {
 		h.res = Tabs(c, p)
 		if h.res.Changed {
 			h.changes++
+		}
+		if h.res.Pressed >= 0 {
+			h.presses++
 		}
 	})
 }

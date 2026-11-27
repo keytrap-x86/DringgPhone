@@ -1,6 +1,8 @@
 package calls
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -77,8 +79,10 @@ func (d *Dest) pinned(f shell.Frame) (domain.CallInfo, bool) {
 	if !ok || call.IsEnded() || call.State == domain.CallIncoming {
 		return domain.CallInfo{}, false
 	}
-	if t := d.transfer; t != nil && t.call == call.ID {
-		return domain.CallInfo{}, false
+	if t := d.transfer; t != nil { // the open panel is the call surface, for whichever call it was opened
+		if _, in := f.Snap.State.Calls[t.call]; in {
+			return domain.CallInfo{}, false
+		}
 	}
 	if k, ok := d.keypad.Get(); ok && k == call.ID {
 		return domain.CallInfo{}, false
@@ -95,8 +99,12 @@ func (d *Dest) footer(c *ui.Context, loc i18n.Localizer, f shell.Frame, call dom
 	n := len(f.Snap.State.LiveCalls())
 	bar := vm.BarProps(loc, f.Snap.State, call, n, f.Now, vm.Hints{Mute: mute})
 	p := bar.Props
+	p.HangUpProbe = hangUpProbe(call.ID)
+	p.NoMute = !slices.Contains(present.MakeCallCardPresentation(loc, call, domain.None[string]()).Actions, present.CardMute)
 	p.Key, p.Width, p.CallID, p.Rearm, p.Latch = "pinned-bar", f.Width, call.ID, d.svc.Rearm(call.ID), d.svc.Latch()
-	switch r := kit.CallBar(c, p); {
+	r := kit.CallBar(c, p)
+	d.pinnedBar = r.Rect
+	switch {
 	case r.HangUp:
 		d.hangUp(call.ID)
 	case r.Mute:
@@ -203,11 +211,16 @@ func (d *Dest) compactActions(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 						bp.Pressed = &on
 					}
 					b := kit.Button(c, bp).Grow(1).Shrink(1).MinWidth(0)
+					var opener *ui.Handle
+					if card.Actions[i] == present.CardTransfer {
+						opener = d.transferOpener(call.ID, anchorCompact)
+						b.Bind(opener)
+					}
 					if a.Disabled && a.Reason != "" {
 						reason = a.Reason
 					}
 					if pressedOnce(c, b, a.Disabled) {
-						d.act(f, loc, call, card.Actions[i])
+						d.act(f, loc, call, card.Actions[i], opener)
 					}
 				}
 			})
@@ -235,7 +248,7 @@ func pressedOnce(c *ui.Context, b ui.Element, disabled bool) bool {
 }
 
 // act does what a card action means for a call.
-func (d *Dest) act(f shell.Frame, loc i18n.Localizer, call domain.CallInfo, a present.CardAction) {
+func (d *Dest) act(f shell.Frame, loc i18n.Localizer, call domain.CallInfo, a present.CardAction, opener *ui.Handle) {
 	switch a {
 	case present.CardMute:
 		d.svc.ToggleMute(call.ID)
@@ -246,7 +259,7 @@ func (d *Dest) act(f shell.Frame, loc i18n.Localizer, call domain.CallInfo, a pr
 	case present.CardKeypad:
 		d.toggleKeypad(call.ID)
 	case present.CardTransfer:
-		d.openTransfer(f, loc, call.ID)
+		d.openTransfer(f, loc, call.ID, opener)
 	}
 }
 
@@ -267,9 +280,13 @@ func (d *Dest) callSummary(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 			kit.Text(c, name, tokens.CallRowName).SingleLine()
 			kit.Text(c, line, tokens.CallState).TextColor(env.P.TextSecondary).SingleLine()
 		})
+		if call.IsEnded() { // nothing left to hang up: the summary only says who and that it ended
+			return
+		}
 		props := kit.CallControlRowProps{Key: "summary-controls",
-			HangUp: kit.ActionProps{Label: loc.T(i18n.HangUp), AccessLabel: loc.Tr(i18n.HangUpCallWith, i18n.A("name", name)), Icon: kit.IconPhoneOff},
-			CallID: call.ID, Rearm: d.svc.Rearm(call.ID), Latch: d.svc.Latch()}
+			HangUpProbe: hangUpProbe(call.ID),
+			HangUp:      kit.ActionProps{Label: loc.T(i18n.HangUp), AccessLabel: loc.Tr(i18n.HangUpCallWith, i18n.A("name", name)), Icon: kit.IconPhoneOff},
+			CallID:      call.ID, Rearm: d.svc.Rearm(call.ID), Latch: d.svc.Latch()}
 		if full { // Mute and Hold beside Hang up (the keypad screen, where the call itself is the subject)
 			pres := present.MakeCallCardPresentation(loc, call, domain.None[string]())
 			props.Hold = kit.ActionProps{Label: loc.T(i18n.Hold), AccessLabel: loc.Tr(i18n.HoldCallWith, i18n.A("name", name)), Icon: kit.IconPause, On: pres.HoldIsResume, OnTone: kit.ToneHeld}

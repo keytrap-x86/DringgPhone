@@ -168,6 +168,12 @@ impl Default for AppState {
 }
 
 impl AppState {
+    /// Registration-state changes keep an identity; removal/replacement must invalidate proof caches.
+    pub fn native_account_identities_changed(&self, other: &Self) -> bool {
+        self.accounts.len() != other.accounts.len() || self.accounts.iter().any(|(id, account)| {
+            other.accounts.get(id).is_none_or(|next| account.config != next.config)
+        })
+    }
     pub const MISSED_CALL_LIMIT: usize = 99;
 
     pub fn new() -> Self {

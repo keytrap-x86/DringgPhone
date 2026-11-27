@@ -100,6 +100,7 @@ fn use_after_shutdown_is_an_error_everywhere() {
     invalid(engine.set_event_handler(|_| {}).unwrap_err());
     invalid(engine.statistics(CallId(1)).unwrap_err());
     invalid(engine.transfer(CallId(1), "602").unwrap_err());
+    invalid(engine.transfer_attended(CallId(1), CallId(2)).unwrap_err());
 }
 
 #[test]
@@ -336,6 +337,8 @@ fn transfer_and_call_errors_without_calls() {
     let _g = serial();
     let (engine, _rx) = Engine::with_channel(&config()).unwrap();
     assert_eq!(engine.transfer(CallId(4242), "602").unwrap_err().code, ErrorCode::NotFound);
+    assert_eq!(engine.transfer_attended(CallId(4242), CallId(4243)).unwrap_err().code, ErrorCode::NotFound);
+    assert_eq!(engine.transfer_attended(CallId(4242), CallId(4242)).unwrap_err().code, ErrorCode::InvalidArgument);
     assert_eq!(engine.transfer(CallId(4242), "sip:\0x").unwrap_err().code, ErrorCode::InvalidArgument);
     // Hostile destinations: for an unknown call the core may answer NotFound or InvalidArgument,
     // but never accept; a destination with a URI header or a space is invalid on a real call (live.rs).

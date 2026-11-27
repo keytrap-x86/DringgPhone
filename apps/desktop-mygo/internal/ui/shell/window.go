@@ -46,6 +46,7 @@ const (
 // Window is the main window's state: it lives as long as the application, the toolkit windows come and go (Bind, Unbind).
 // Everything below is read and written on the UI goroutine only, except the mailbox and the toolkit window (mu).
 type Window struct {
+	probes *kit.Probes
 	core   Core
 	loc    i18n.Localizer
 	themes *theme.Manager
@@ -112,6 +113,10 @@ type Window struct {
 	attempts map[domain.CallID]uint64
 
 	padMode intents.PadMode
+	// Dial and Contacts share Rust's DialView placing flag. It survives toolkit-window changes: core intent completions use the
+	// application's UI dispatcher (with its no-window fallback), not Post, so a close-to-tray never drops the completion.
+	dialPlacing         bool
+	dialPlaceGeneration uint64
 	// chords are the shortcuts the last frame registered (Registered).
 	chords []Chord
 	// cardBuilds counts the incoming cards built in the frame being built, and cardBuildsLast in the last frame that ended (a test hook:
@@ -135,6 +140,9 @@ type Window struct {
 	showCalls  bool
 	openSet    bool
 }
+
+// SetProbes enables the explicit development-only widget recorder. Nil keeps normal windows uninstrumented.
+func (w *Window) SetProbes(p *kit.Probes) { w.probes = p }
 
 // New builds the window state. Destinations are registered with Register; those not registered are placeholders.
 func New(d Deps) *Window {

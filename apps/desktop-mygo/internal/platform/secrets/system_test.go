@@ -57,6 +57,25 @@ func TestSystemAcceptsDevelopmentIdentities(t *testing.T) {
 	}
 }
 
+func TestMyGoReleaseCredentialsRequireReleaseBuild(t *testing.T) {
+	for _, raw := range []string{platform.MyGoReleaseAppID, "ORG.DRINGG.PHONE.MYGO", "Org.Dringg.Phone.MyGo"} {
+		identity := platform.NewAppIdentity(domain.Some(raw))
+		called := false
+		factory := func() Backend { called = true; return NewMemoryBackend() }
+		if _, err := systemWith(identity, false, Options{}, factory); !errors.Is(err, ErrProductionIdentity) {
+			t.Errorf("development accepted release credentials for %q: %v", raw, err)
+		}
+		if called {
+			t.Fatal("development created a credential backend for the release identity")
+		}
+		store, err := systemWith(identity, true, Options{}, factory)
+		if err != nil || store == nil || !called {
+			t.Fatalf("release rejected its own isolated credential identity %q: %v", raw, err)
+		}
+		store.Close()
+	}
+}
+
 func TestSystemReleaseBuildAllowsProduction(t *testing.T) {
 	// Only fake backends are built: verify separate production service names.
 	for _, id := range []platform.AppIdentity{platform.ProductionIdentity(), platform.MyGoProductionIdentity()} {

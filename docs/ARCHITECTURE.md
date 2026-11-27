@@ -20,6 +20,33 @@ Production [universal release APK](../build/releases/android-direct-recovery-0.1
 
 JVM evidence is **447 passing results: 224 tests rerun (27 binding + 197 app), 223 core results reused unchanged**; binding/app used the available DebugUnitTest tasks; no release-JVM-variant execution is claimed. Release lint has zero errors and two known ChromeOsAbiSupport warnings. No APK installation, device launch, real provider recovery/call, push delivery or physical audio was executed. The [field guide](../build/field-tests/2026-11-26-direct-recovery/TEST-MAC-ANDROID.txt) and [aggregate receipt](../build/field-tests/2026-11-26-direct-recovery/FIELD-TEST-RECEIPT.json) now select the production APK. Signed Mac artifacts, deployed backend/HTTPS status, incomplete public gateway SIP 5061 verification and parity totals below are unchanged; earlier Android Dev checkpoints are historical.
 
+## MyGo root build entrypoint (2026-11-27)
+
+`pnpm release:desktop:mygo` builds the Windows x64 MyGo release as one executable. The separate
+`mygo.release.json` profile uses `org.dringg.phone.mygo` and release branding in a generated project, preserving
+the Dev config and all legacy data namespaces. Native dependencies and the core compile with `/MT` into isolated
+`windows-x64-static`/`build-windows-static` trees. Go's external linker uses portable pinned LLVM 21.1.8 with the
+MSVC ABI to include those archives and C/C++ runtimes in the stripped GUI EXE.
+
+The `mygo_static` dgcore variant resolves the existing 38-function purego table from the process image through
+`GetModuleHandleEx`; it never searches for or extracts a core DLL. The `release` tag disables core-path overrides,
+and `mygo_noinspector,mygo_nodownload` remove development inspection/downloading paths. Resources are embedded.
+Merged application wiring pins the release identity to `org.dringg.phone.mygo`, ignoring `DRINGG_APP_ID`;
+`MyGoProductionAppID`/`MyGoProductionIdentity` are canonical and `MyGoRelease*` are compatibility aliases.
+The release gate requires all bound exports, Windows system-library imports only and a matching SHA256 receipt
+before staging `releases/DringgPhone-MyGo-<version>-windows-x64.exe`. It remains unsigned; headless/native, GUI,
+provider and hardware evidence are recorded separately in `TEST_REPORT.md`.
+
+`pnpm build:desktop:mygo [--platform os/arch]` builds the separate Go/MyGo app; `build:desktop` continues to target GPUI.
+Native Windows x64 uses PowerShell with pinned Go 1.27.4/offline modules, builds the nested automation module and
+the shared C ABI core in a separate MyGo CMake directory, then validates exports and packages the transitive runtime
+DLL closure. macOS delivery wraps existing packaging with the standing Developer ID/notarization configuration;
+Linux and Windows cross-packages retain matching core-library inputs. Complete versioned ZIP/tar packages are
+collected in `releases/` with SHA256 metadata. This Dev workflow remains available; its DLL-bearing ZIP is superseded
+by the standalone EXE for the requested Windows release delivery. A missing requested package fails rather than
+substituting a different build.
+Execution evidence and platform limits remain in `TEST_REPORT.md`.
+
 ## Signed MyGo macOS field builds (2026-11-27)
 
 Historical signed **Dev** packages: the [production Go/MyGo profile](#production-gomygo-macos-builds-2026-11-27) above now defines the current MyGo release identity; these Dev artifacts remain preserved separately.

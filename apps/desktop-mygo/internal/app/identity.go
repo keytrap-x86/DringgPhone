@@ -1,6 +1,8 @@
 package app
 
 import (
+	"strings"
+
 	"dringgphone/desktop/internal/core/platform"
 	"dringgphone/desktop/internal/core/store"
 )
@@ -8,7 +10,8 @@ import (
 // ResolveIdentity decides which identity the process runs as (Rust `app/identity.rs`, adapted to this app):
 //
 //   - a release build is pinned to the MyGo production identity; DRINGG_APP_ID cannot redirect it,
-//   - in development, DRINGG_APP_ID set (even empty: the unbundled id) wins: platform.ResolveIdentityFromEnvironment,
+//   - in development, DRINGG_APP_ID set (even empty: the unbundled id) wins, except the MyGo production/release id
+//     resolves to the unbundled identity, which the storage guard rejects,
 //   - otherwise (go build, go test, mygo dev) the MyGo DEVELOPMENT identity platform.MyGoDevAppID. Never the Rust
 //     development id (platform.DevAppID: that is the other app's data) and never production.
 //
@@ -18,7 +21,11 @@ func ResolveIdentity(env LookupEnv, release bool) platform.AppIdentity {
 		return platform.MyGoProductionIdentity()
 	}
 	if _, set := env(AppIDEnv); set {
-		return platform.ResolveIdentityFromEnvironment(env, release)
+		identity := platform.ResolveIdentityFromEnvironment(env, release)
+		if strings.EqualFold(identity.AppID(), platform.MyGoProductionAppID) {
+			return platform.AppIdentity{}
+		}
+		return identity
 	}
 	return platform.MyGoDevIdentity()
 }

@@ -5,8 +5,21 @@ helpers) come from a sibling Go/MyGo app and were stripped of everything product
 components, tokens and helpers remain. Read `internal/kit/doc.go` (component rules) and `docs/notes/mygo-digest.md` (MyGo facts and pitfalls) too.
 
 ## Commands
-All commands run from `apps/desktop-mygo` through `./scripts/env.sh` (Go 1.27.4, test temp folder
-`.local/test-tmp`, `DRINGG_CORE_LIB`). The Makefile does it for you.
+Unix commands run from `apps/desktop-mygo` through `./scripts/env.sh` (Go 1.27.4, test temp folder
+`.local/test-tmp`, `DRINGG_CORE_LIB`). The Makefile does it for you. Native Windows packaging uses the matching
+`scripts/env.ps1` environment through `scripts/build-windows.ps1`; it does not require WSL or Make.
+From the repository root, `pnpm build:desktop:mygo [--platform os/arch]` builds/packages this app, including the nested
+automation module, and collects the complete archive in `releases/`. Native Windows supports `windows/amd64`;
+cross-packaging keeps the matching core-library input requirements in [packaging.md](packaging.md).
+The macOS root Dev task uses `release-macos.sh` for standing authorized signing/notarization; raw `make package-macos`
+stays ad hoc. Actual production Mac builds use `make package-macos-release` / `make finalize-macos-release` with the
+separate production config/locales and release-pinned identity. Signing a Dev app does not change its identity.
+
+`pnpm release:desktop:mygo` is the native Windows x64 standalone release command. It uses `mygo.release.json` in an
+isolated project, the `release,mygo_static,mygo_noinspector,mygo_nodownload` tags and statically linked `/MT` native
+archives. The resulting EXE resolves the core from its own image and extracts no runtime files. Its release identity
+is `org.dringg.phone.mygo`; the Dev configuration and existing applications keep their identities. Collection through
+`pnpm release:collect --kind desktop-mygo-release` requires the matching verification receipt and EXE hash.
 
 | Command | What it does |
 | --- | --- |
@@ -29,6 +42,9 @@ All commands run from `apps/desktop-mygo` through `./scripts/env.sh` (Go 1.27.4,
   `DRINGG_APP_ID`; the existing development environment-override policy remains separate. Never use legacy
   `org.dringg.phone` or `org.dringg.phone.desktop`, their data or Keychain items. Agents must not access real
   production data/credential stores, including the new MyGo production namespace.
+- Canonical `platform.MyGoProductionAppID` / `MyGoProductionIdentity` and compatibility aliases
+  `MyGoReleaseAppID` / `MyGoReleaseIdentity` refer to the same production namespace. Development builds reject
+  that namespace at storage, credential and tray boundaries; the release pin still ignores `DRINGG_APP_ID`.
 
 ## Where each build writes
 

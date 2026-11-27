@@ -165,6 +165,41 @@ func TestProductionIdentityMatchesPackaging(t *testing.T) {
 	}
 }
 
+func TestReleaseIdentityMatchesPackagingAndKeepsDevelopmentSeparate(t *testing.T) {
+	var profile struct {
+		Identifier string
+		Version    string
+		Windows    struct{ DisplayName string }
+	}
+	data, err := os.ReadFile("mygo.release.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &profile); err != nil {
+		t.Fatal(err)
+	}
+	if profile.Identifier != platform.MyGoReleaseAppID || profile.Windows.DisplayName != "Dringg Phone" {
+		t.Errorf("unexpected release profile: %+v", profile)
+	}
+	var development struct{ Identifier, Version string }
+	data, err = os.ReadFile("mygo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &development); err != nil {
+		t.Fatal(err)
+	}
+	if development.Identifier != devAppID || development.Identifier == profile.Identifier {
+		t.Fatal("release profile changed or shares the development identity")
+	}
+	if profile.Version == "" || profile.Version != development.Version {
+		t.Fatal("release and development metadata disagree on version")
+	}
+	if got := app.ResolveIdentity(func(string) (string, bool) { return "", false }, true).AppID(); got != profile.Identifier {
+		t.Errorf("runtime release identity %q differs from packaging %q", got, profile.Identifier)
+	}
+}
+
 // configureStorage gives MyGo the three folders and makes the user-data one (and only that).
 func TestConfigureStorageSetsThePaths(t *testing.T) {
 	home := t.TempDir()
@@ -279,14 +314,18 @@ const (
 )
 
 // With DRINGG_DATA_DIR the folders MyGo is told to use are the very folders of the application's data (one source of
-// truth: internal/app), and the identity of the process is the MyGo development one unless DRINGG_APP_ID says otherwise.
+// truth: internal/app). Relocating the base retains the build's default identity; release remains pinned to production.
 func TestConfigureStorageFollowsTheDataDirOverride(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv("DRINGG_APP_ID", "")
 	os.Unsetenv("DRINGG_APP_ID")
 	t.Setenv("DRINGG_DATA_DIR", data)
-	if got := processIdentity().AppID(); got != devAppID {
-		t.Fatalf("identity %q, want %q", got, devAppID)
+	wantIdentity := platform.MyGoDevIdentity()
+	if platform.ReleaseBuild {
+		wantIdentity = platform.MyGoProductionIdentity()
+	}
+	if got := processIdentity(); got != wantIdentity {
+		t.Fatalf("identity %q, want %q", got.AppID(), wantIdentity.AppID())
 	}
 	if err := configureStorage(); err != nil {
 		t.Fatal(err)
@@ -295,7 +334,7 @@ func TestConfigureStorageFollowsTheDataDirOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(data, devFolder); p != want {
+	if want := wantIdentity.DataDirectory(data); p != want {
 		t.Errorf("user data %s, want %s", p, want)
 	}
 }

@@ -15,6 +15,8 @@ const (
 	// MyGoProductionAppID is the MyGo release identity, separate from the native
 	// macOS and legacy Rust desktop applications and from MyGo development data.
 	MyGoProductionAppID = "org.dringg.phone.mygo"
+	// MyGoReleaseAppID is the cross-platform release name for the same production identity.
+	MyGoReleaseAppID = MyGoProductionAppID
 )
 
 // DevAppIdentity is the identity of the Rust desktop development build (DevAppID).
@@ -25,6 +27,9 @@ func MyGoDevIdentity() AppIdentity { return NewAppIdentity(domain.Some(MyGoDevAp
 
 // MyGoProductionIdentity is the identity pinned by the MyGo release wiring.
 func MyGoProductionIdentity() AppIdentity { return NewAppIdentity(domain.Some(MyGoProductionAppID)) }
+
+// MyGoReleaseIdentity is an alias of MyGoProductionIdentity for release integrations.
+func MyGoReleaseIdentity() AppIdentity { return MyGoProductionIdentity() }
 
 // ResolveIdentity decides which identity the process runs as. A present override (even empty, which becomes the
 // unbundled id) wins; without one a non-release build uses DevAppID and only a release build uses production.

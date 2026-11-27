@@ -4,6 +4,7 @@ import (
 	"errors"
 	"runtime"
 	"strconv"
+	"strings"
 
 	"dringgphone/desktop/internal/core/platform"
 
@@ -36,7 +37,8 @@ func NewMyGoSurface(identity platform.AppIdentity, os string) (MyGoSurface, erro
 }
 
 func newMyGoSurface(identity platform.AppIdentity, os string, release bool) (MyGoSurface, error) {
-	if identity.IsProduction() && !release {
+	if !release && (identity.IsProduction() || strings.EqualFold(identity.AppID(), platform.ProductionAppID) ||
+		strings.EqualFold(identity.AppID(), platform.MyGoReleaseAppID)) {
 		return MyGoSurface{}, ErrProductionTrayID
 	}
 	if os == "" {

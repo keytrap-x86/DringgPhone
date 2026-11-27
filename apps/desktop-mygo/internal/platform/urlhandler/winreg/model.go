@@ -79,8 +79,14 @@ func CommandLine(exe string, args ...string) string {
 	return strings.Join(parts, " ")
 }
 
-// RunValueName is the Run value name: "Dringg Phone", or "Dringg Phone (<id>)" for non-production ids.
-func RunValueName(id platform.AppIdentity) string { return desktopfile.DisplayName(id) }
+// RunValueName is the owned Windows Run/RegisteredApplications value name. The MyGo release keeps a distinct human
+// name so its registrations cannot replace the existing desktop app's "Dringg Phone" values.
+func RunValueName(id platform.AppIdentity) string {
+	if strings.EqualFold(id.AppID(), platform.MyGoReleaseAppID) {
+		return "Dringg Phone MyGo"
+	}
+	return desktopfile.DisplayName(id)
+}
 
 // AutostartValue is the Run value that starts the app in the tray at login.
 func AutostartValue(id platform.AppIdentity, exe string) Value {
@@ -140,7 +146,7 @@ func ProgIDValues(id platform.AppIdentity, exe string) []Value {
 		{Classes + `\` + pid, "URL Protocol", ""},
 		{Classes + `\` + pid + `\DefaultIcon`, "", icon},
 		{Classes + `\` + pid + `\shell\open\command`, "", cmd},
-		{caps, "ApplicationName", name},
+		{caps, "ApplicationName", desktopfile.DisplayName(id)},
 		{caps, "ApplicationDescription", "SIP softphone"},
 	}
 	for _, s := range links.AllSchemes {

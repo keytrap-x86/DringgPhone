@@ -20,6 +20,11 @@ Production [universal release APK](../build/releases/android-direct-recovery-0.1
 
 JVM evidence is **447 passing results: 224 tests rerun (27 binding + 197 app), 223 core results reused unchanged**; binding/app used the available DebugUnitTest tasks; no release-JVM-variant execution is claimed. Release lint has zero errors and two known ChromeOsAbiSupport warnings. No APK installation, device launch, real provider recovery/call, push delivery or physical audio was executed. The [field guide](../build/field-tests/2026-11-26-direct-recovery/TEST-MAC-ANDROID.txt) and [aggregate receipt](../build/field-tests/2026-11-26-direct-recovery/FIELD-TEST-RECEIPT.json) now select the production APK. Signed Mac artifacts, deployed backend/HTTPS status, incomplete public gateway SIP 5061 verification and parity totals below are unchanged; earlier Android Dev checkpoints are historical.
 
+MyGo release/build integration (2026-11-27): `mygo.release.json` supplies the `Dringg Phone` release display name and
+`org.dringg.phone.mygo` identity, while `mygo.json` retains Dev branding. `pnpm release:desktop:mygo` embeds the same
+visual resources in the fully static Windows EXE; the Dev ZIP workflow remains available. Controls, tokens, strings
+and interaction behavior are unchanged; build/package checks add no visual or accessibility evidence.
+
 ## Signed MyGo macOS field builds (2026-11-27)
 
 Historical signed **Dev** packages: the [production Go/MyGo profile](#production-gomygo-macos-builds-2026-11-27) above now defines the current MyGo release identity; these Dev artifacts remain preserved separately.

@@ -23,6 +23,8 @@
     "test:android:device": "node scripts/run.mjs test:android:device",
     "build:macos": "node scripts/run.mjs build:macos",
     "build:desktop": "node scripts/run.mjs build:desktop",
+    "build:desktop:mygo": "node scripts/run.mjs build:desktop:mygo",
+    "release:desktop:mygo": "node scripts/run.mjs release:desktop:mygo",
     "dev:macos": "node scripts/run.mjs dev:macos",
     "dev:desktop": "node scripts/run.mjs dev:desktop",
     "open:macos": "node scripts/run.mjs open:macos",

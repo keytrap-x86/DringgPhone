@@ -20,6 +20,38 @@ Production [universal release APK](../build/releases/android-direct-recovery-0.1
 
 JVM evidence is **447 passing results: 224 tests rerun (27 binding + 197 app), 223 core results reused unchanged**; binding/app used the available DebugUnitTest tasks; no release-JVM-variant execution is claimed. Release lint has zero errors and two known ChromeOsAbiSupport warnings. No APK installation, device launch, real provider recovery/call, push delivery or physical audio was executed. The [field guide](../build/field-tests/2026-11-26-direct-recovery/TEST-MAC-ANDROID.txt) and [aggregate receipt](../build/field-tests/2026-11-26-direct-recovery/FIELD-TEST-RECEIPT.json) now select the production APK. Signed Mac artifacts, deployed backend/HTTPS status, incomplete public gateway SIP 5061 verification and parity totals below are unchanged; earlier Android Dev checkpoints are historical.
 
+## Fully static MyGo Windows release (2026-11-27)
+
+The requested delivery is now one production-profile EXE, with no runtime extraction or bundled DLLs:
+`pnpm release:desktop:mygo` produces `releases/DringgPhone-MyGo-0.1.0-windows-x64.exe`.
+The executable is 29,423,104 bytes (28.1 MiB), SHA256
+`188ca14bb178a88ee1ba19a4afe0453a9ff14613b15ba4932bf76ee81c8e74a6`.
+
+The core, PJSIP, OpenSSL, Opus, SQLite and C/C++ runtimes link statically through an isolated `/MT` build.
+The process binds its own 38 C ABI exports and imports only seven Windows system libraries. Release identity
+`org.dringg.phone.mygo`, plain product branding and release/no-inspector/no-download tags are verified; development
+and existing apps retain their configuration/data/credential/registration namespaces.
+
+The actual root release command and collection passed. Eight headless linked-core/lifetime/callback tests passed
+and are mandatory before promotion. Focused identity/profile/branding tests passed 11/11 under both development
+and release tags; 10 registry-model tests and seven staging tests passed. Exact evidence and the unrelated broader
+desktopfile suite's Windows limitations are in `TEST_REPORT.md`. The EXE is unsigned; GUI, provider and physical
+media behavior were not exercised. The earlier Dev ZIP remains available for development and is superseded as delivery.
+
+## MyGo root build command (2026-11-27)
+
+Added `pnpm build:desktop:mygo` with explicit platform selection and complete-package release collection.
+The native Windows x64 path now builds the shared SIP DLL and pinned MyGo app without WSL or launching a GUI,
+validates the C ABI and runtime dependency closure, and packages required runtime files/resources together.
+Fixed Windows PowerShell 5.1's MSVC import dropping inherited empty environment entries, which broke Go's Git metadata.
+
+The offline Windows build and `pnpm release:collect --kind desktop-mygo --platform windows/amd64` passed.
+Artifact: `releases/DringgPhone-MyGo-0.1.0-windows-x64.zip`, 14,458,318 bytes, SHA256
+`6c380a11d14598cf927eb2a85d4deb2a6d90af834cda7201f069ffac56456ca5`.
+All 10 archived files match the validated package layout; five focused staging tests passed, and a rejected invalid
+core preserved the prior release. macOS delivery signing and Linux/cross packaging are wired but not executed here.
+No GUI, provider, hardware or new feature-parity verification is claimed; see `TEST_REPORT.md` for exact scope.
+
 ## Signed MyGo macOS field builds (2026-11-27)
 
 Historical signed **Dev** packages: the [production Go/MyGo profile](#production-gomygo-macos-builds-2026-11-27) above now defines the current MyGo release identity; these Dev artifacts remain preserved separately.

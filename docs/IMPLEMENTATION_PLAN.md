@@ -20,6 +20,24 @@ Production [universal release APK](../build/releases/android-direct-recovery-0.1
 
 JVM evidence is **447 passing results: 224 tests rerun (27 binding + 197 app), 223 core results reused unchanged**; binding/app used the available DebugUnitTest tasks; no release-JVM-variant execution is claimed. Release lint has zero errors and two known ChromeOsAbiSupport warnings. No APK installation, device launch, real provider recovery/call, push delivery or physical audio was executed. The [field guide](../build/field-tests/2026-11-26-direct-recovery/TEST-MAC-ANDROID.txt) and [aggregate receipt](../build/field-tests/2026-11-26-direct-recovery/FIELD-TEST-RECEIPT.json) now select the production APK. Signed Mac artifacts, deployed backend/HTTPS status, incomplete public gateway SIP 5061 verification and parity totals below are unchanged; earlier Android Dev checkpoints are historical.
 
+## MyGo root build integration (2026-11-27)
+
+The requested Windows release delivery is one fully static EXE with no runtime extraction, built through
+`pnpm release:desktop:mygo`. Use the separate `org.dringg.phone.mygo` release profile, stripped optimized build,
+`release,mygo_static,mygo_noinspector,mygo_nodownload` tags, and isolated `/MT` dependency/core archives.
+Accept the artifact only after verifying all 38 core exports, Windows system-only imports, release identity/metadata,
+matching staging receipt/hash, and headless linked-core/callback/lifetime checks. The unsigned standalone EXE is
+`releases/DringgPhone-MyGo-<version>-windows-x64.exe`; GUI/provider/hardware release gates remain separate.
+No build success or platform verification is inferred from this plan; executed evidence belongs in `TEST_REPORT.md`.
+
+Add the explicit `pnpm build:desktop:mygo` task while preserving GPUI/Tauri commands. Native Windows x64 packaging
+builds the shared core, validates exports/runtime dependencies and collects a complete ZIP in `releases/`.
+That Dev ZIP remains supported but is superseded for the requested release delivery.
+Acceptance includes the actual root command, complete-package/hash inspection, release collection and clear failure
+for unsupported targets or missing requested packages. macOS uses standing authorized signing/notarization; Linux
+and Windows cross-builds retain supplied-core prerequisites. Record executed checks in `TEST_REPORT.md`; GUI/provider,
+hardware and other-platform validation remain separate gates.
+
 ## Signed MyGo macOS field builds (2026-11-27)
 
 Historical signed **Dev** packages: the [production Go/MyGo profile](#production-gomygo-macos-builds-2026-11-27) above now defines the current MyGo release identity; these Dev artifacts remain preserved separately.

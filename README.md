@@ -76,6 +76,8 @@ a Node script that works on macOS, Linux and Windows. Tasks that do not exist on
 |---|---|---|
 | `pnpm dev:desktop` | Build and run the Rust + GPUI desktop app (debug, development app id). Extra flags after `--`, e.g. `pnpm dev:desktop -- --null-audio` | all |
 | `pnpm build:desktop` / `pnpm start:desktop` | Release build of the desktop app / run it | all |
+| `pnpm build:desktop:mygo [--platform os/arch]` | Build/package the separate Go/MyGo Dev app and collect the complete archive in `releases/`; defaults to the host platform | Windows x64; macOS/Linux with platform core inputs |
+| `pnpm release:desktop:mygo` | Build the MyGo release as one fully static EXE, with no runtime library extraction; collect it in `releases/` | Windows x64 |
 | `pnpm test:desktop`, `pnpm test:rust` | Desktop workspace tests + lint; Rust binding tests | all |
 | `pnpm dev:macos` | Build and open a development copy of the macOS app (own bundle id and data) | macOS |
 | `pnpm test:macos` | Unit tests of the shared Apple logic (`apps/apple-shared`) and of the macOS app (`apps/macos`), both | macOS |
@@ -95,6 +97,20 @@ a Node script that works on macOS, Linux and Windows. Tasks that do not exist on
 On Windows the desktop and Rust tasks need `pnpm build:core:windows` first; they set up the MSVC environment
 themselves when `cl.exe` is not on `PATH`. What is verified on Windows and what still needs a person at the machine:
 `apps/desktop/README.md` ("Windows") and `apps/desktop/WINDOWS-CHECKLIST.md`.
+
+`pnpm release:desktop:mygo` produces `releases/DringgPhone-MyGo-<version>-windows-x64.exe`: the optimized MyGo release,
+SIP core and C/C++ runtimes linked into one executable, with embedded resources and no unpacking at startup.
+It uses the separate `org.dringg.phone.mygo` release identity and checks for Windows system-library imports only.
+The build uses Go 1.27.4, MSVC, 7-Zip and a checksum-pinned portable LLVM 21.1.8 compiler in `.deps/`.
+The executable is unsigned; executed build and runtime evidence belongs in `docs/TEST_REPORT.md`.
+
+`pnpm build:desktop:mygo` remains the Dev package workflow. On Windows it uses native PowerShell, Go and MSVC to build
+the x64 shared core, validate/package its runtime dependencies and collect `releases/DringgPhone-MyGo-<version>-windows-x64.zip`.
+Go builds use the offline module cache. macOS delivery builds
+use the standing Developer ID/notarization configuration; Linux and Windows cross-builds require matching core-library
+inputs. `pnpm release:collect --kind desktop-mygo-release` collects a verified standalone release;
+`--kind desktop-mygo --platform windows/amd64` collects an existing complete Dev package.
+See [`apps/desktop-mygo/README.md`](apps/desktop-mygo/README.md) for prerequisites and validation limits.
 
 ## License
 

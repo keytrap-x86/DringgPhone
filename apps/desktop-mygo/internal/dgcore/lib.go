@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -117,7 +118,11 @@ var (
 // Otherwise the first existing file of candidatePaths for the running executable, after resolving symbolic links
 // (the packaging layouts, docs/packaging.md). When none exists the first candidate is returned so that Load reports
 // the place the packaging puts it.
+// A statically linked Windows build returns the current executable without consulting any library override or file.
 func DefaultPath() (string, error) {
+	if staticallyLinkedCore {
+		return os.Executable()
+	}
 	if !releaseBuild {
 		if p := os.Getenv(EnvLibPath); p != "" {
 			return checkOverride(p)
@@ -196,13 +201,18 @@ func isFile(p string) bool {
 // Load opens the shared library at path ("" = DefaultPath), binds every function and checks
 // dg_abi_version. It is idempotent for the same path; the library is never unloaded (a second,
 // different path is an error: one core per process).
+// A statically linked Windows build accepts only the current executable and resolves its own exported functions.
 func Load(path string) error {
 	loadMu.Lock()
 	defer loadMu.Unlock()
-	if path == "" {
+	if path == "" || staticallyLinkedCore {
 		p, err := DefaultPath()
 		if err != nil {
 			return err
+		}
+		if staticallyLinkedCore && path != "" &&
+			(!filepath.IsAbs(path) || !strings.EqualFold(filepath.Clean(path), filepath.Clean(p))) {
+			return errors.New("dgcore: a statically linked build only accepts its own executable")
 		}
 		path = p
 	}

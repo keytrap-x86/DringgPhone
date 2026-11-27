@@ -54,6 +54,8 @@ The custom Svelte titlebar invokes explicit Tauri window permissions. Windows us
 
 The QA report separates executed host checks, fixture-driven browser tests, linked native tests and physical audio/notification/platform checks. A successful build alone is insufficient evidence of parity.
 
+The retained GPUI app's root `pnpm build:desktop` task runs `cargo build --offline --release`. On Windows it first runs the existing incremental `build:core:windows` task so changes to the C ABI cannot leave the default archive stale. CMake and dependency stamps control rebuilding; unchanged input libraries and packaging recipe preserve both archive timestamps. Explicit `DRINGG_CORE_LIB_DIR`/`DRINGG_CORE_LIB_ROOT` overrides still select caller-managed archives.
+
 
 ## Native Android background calling (2026-11-16)
 

@@ -2,6 +2,16 @@
 
 Updated 2026-11-16. This is the resumption checkpoint. Feature detail is in [`FEATURE_PARITY.md`](FEATURE_PARITY.md); release gates and ownership are in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md). The final executed checks and platform boundaries are recorded in [`TEST_REPORT.md`](TEST_REPORT.md).
 
+## Windows desktop build repair (2026-11-27)
+
+Fixed `pnpm build:desktop` failing with unresolved `dg_engine_set_availability`: the existing Windows core archive
+predated the current C ABI. The task now refreshes the default core through the incremental Windows build before
+offline Cargo. Packaging preserves unchanged archive timestamps and validates a temporary archive before replacing
+the previous one. The release build passed on Windows x64/MSVC; the 38,957,056-byte executable is at
+`build/desktop/release/dringg-desktop.exe`. A second build passed with Ninja reporting no work and both archives
+and the executable retaining their lengths and modification times. Syntax/whitespace checks passed. This is GPUI
+build evidence only; no application runtime, hardware, Tauri or other-platform verification was added.
+
 
 ## Android release artifact (2026-11-16)
 

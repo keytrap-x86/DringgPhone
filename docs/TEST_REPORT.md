@@ -2,6 +2,27 @@
 
 Date:2026-11-16. Host:macOS arm64. The application is implemented and builds as an optimized native app. Full feature parity and untested operating systems are not declared verified.
 
+## Windows GPUI desktop build repair (2026-11-27)
+
+Host: Windows x64, Visual Studio 2022/MSVC 14.44.35207. Reproduction through
+`node scripts/run.mjs build:desktop` failed with LNK2019/LNK1120 for `dg_engine_set_availability`:
+the 2026-11-16 default core archive was older than the current header and implementation.
+
+- `pnpm build:desktop`: exit 0 after adding the incremental core refresh before offline Cargo; rebuilt PJSIP,
+  the native core and merged archive, then linked the optimized GPUI executable. Artifact:
+  `build/desktop/release/dringg-desktop.exe`, 38,957,056 bytes.
+- Repeat `pnpm build:desktop`: exit 0; dependencies and merged archive reported up to date, Ninja reported
+  `no work to do`, Cargo finished in 0.56 seconds. Executed before/after comparisons confirmed unchanged lengths
+  and modification times for both desktop/binding core archives and the executable. Log:
+  `build/desktop-build-repeat.log`; native configure/build log: `build/core-windows-release.log`.
+- `node --check scripts/run.mjs`, PowerShell parser validation of `scripts/build-core-windows.ps1`, and
+  `git diff --check`: passed. The successful builds also executed the packaging script with Windows PowerShell 5.1.
+
+The sandbox initially blocked Corepack registry access and stalled MSBuild worker communication; the affected
+build process tree was stopped and the successful builds ran with normal host process/network access.
+No GUI runtime, SIP call, hardware, distribution signing, Tauri build or other operating-system checks were run
+for this repair. Existing feature-parity and release gates remain unchanged.
+
 ## Android release APK (2026-11-16)
 
 Built the owner's signed production APK with `pnpm build:core:android arm64-v8a`, then

@@ -317,12 +317,19 @@ const tasks = {
   },
 
   // ---- desktop app (Rust + GPUI): Windows and Linux; also runs on macOS for development ----
-  // These need the core static library first (DRINGG_CORE_LIB_DIR; see apps/desktop/README.md).
+  // Windows builds refresh the default core archive; other hosts need it built first
+  // (DRINGG_CORE_LIB_DIR; see apps/desktop/README.md).
   "dev:desktop"() {
     cargoPrep();
     run("cargo", ["run", "-p", "dringg-app-ui", "--bin", "dringg-desktop", "--", ...args], { cwd: "apps/desktop" });
   },
-  "build:desktop"() { cargoPrep(); run("cargo", ["build", "--release", ...args], { cwd: "apps/desktop" }); },
+  "build:desktop"() {
+    // An existing archive can predate the Rust binding's API. Let CMake/dependency stamps
+    // refresh it before linking, instead of only checking that the file exists.
+    if (isWin) self("build:core:windows");
+    cargoPrep();
+    run("cargo", ["build", "--offline", "--release", ...args], { cwd: "apps/desktop" });
+  },
   "start:desktop"() {
     if (!existsSync(desktopBin)) { console.error("not built yet: run 'pnpm build:desktop' first"); process.exit(2); }
     run(desktopBin, args);

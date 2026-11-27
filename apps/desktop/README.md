@@ -38,6 +38,11 @@ cargo clippy --offline --all-targets -- -D warnings
 cargo build --offline --release                        # build/desktop/release/dringg-desktop
 ```
 
+From the repository root, `pnpm build:desktop` runs the offline release build. On Windows it first runs
+`build:core:windows` incrementally, refreshing the default native archive after C/C++ or C ABI changes.
+Unchanged input libraries and packaging recipe preserve the desktop and binding archive timestamps.
+If you set `DRINGG_CORE_LIB_DIR` or `DRINGG_CORE_LIB_ROOT`, keep the selected custom archive current yourself.
+
 **Core library.** `dringg` links one archive (`libDringgCore.a`; `DringgCore.lib` with MSVC). `.cargo/config.toml` sets
 `DRINGG_CORE_LIB_ROOT=build/desktop`, and the binding's build script takes `core-<os>-<arch>` below it for the target
 being built: `core-macos-aarch64`, `core-linux-x86_64` / `core-linux-aarch64`, `core-windows-x64` (an already set

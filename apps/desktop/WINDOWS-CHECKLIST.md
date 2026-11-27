@@ -47,6 +47,10 @@ pnpm build:desktop          & rem release build: build\desktop\release\dringg-de
 pnpm dev:desktop -- --null-audio --trace   & rem debug build + run with the development app id
 ```
 
+`build:desktop` first refreshes the default core with the incremental `build:core:windows` task, then runs
+`cargo build --offline --release`. Repeat builds preserve unchanged desktop/binding archive timestamps.
+Custom `DRINGG_CORE_LIB_DIR`/`DRINGG_CORE_LIB_ROOT` selections remain the caller's responsibility.
+
 Report: the test summary lines; `dringg-desktop.exe` size. The two-process single-instance test
 (`tests/instance_processes.rs`) is Unix-only; Windows single instance is checked by hand in step 6.
 

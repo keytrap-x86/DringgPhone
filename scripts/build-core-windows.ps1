@@ -59,12 +59,40 @@ foreach ($i in $inputs) { if (-not (Test-Path $i)) { throw "missing $i" } }
 $outDirs = @((Join-Path $Root 'build\desktop\core-windows-x64'), (Join-Path $Root 'build\rust-binding\core-windows-x64'))
 $merged = Join-Path $outDirs[0] 'DringgCore.lib'
 New-Item -ItemType Directory -Force -Path $outDirs | Out-Null
-Write-Step "merging into $merged"
 # lib.exe takes libraries as input and copies their members; /ignore:4221 (an object that defines no public
 # symbol, e.g. a source compiled out by config_site.h) is noise, as in PJSIP's own projects.
-Invoke-Logged $log $Root ('lib /nologo /ignore:4221 /OUT:"' + $merged + '" "' + ($inputs -join '" "') + '"')
-Assert-DynamicCrt $merged
-Copy-Item -Force $merged (Join-Path $outDirs[1] 'DringgCore.lib')
+# Preserve unchanged archives: dringg-sys watches them and otherwise relinks on every build.
+$mergeNeeded = $Clean -or -not (Test-Path -LiteralPath $merged)
+if (-not $mergeNeeded) {
+    $mergedTime = (Get-Item -LiteralPath $merged).LastWriteTimeUtc
+    foreach ($inputFile in ($inputs + @($PSCommandPath))) {
+        if ((Get-Item -LiteralPath $inputFile).LastWriteTimeUtc -gt $mergedTime) {
+            $mergeNeeded = $true
+            break
+        }
+    }
+}
+if ($mergeNeeded) {
+    Write-Step "merging into $merged"
+    # A failed merge/validation must not leave a new timestamp on the last good archive.
+    $pendingLib = Join-Path $outDirs[0] 'DringgCore.pending.lib'
+    try {
+        Invoke-Logged $log $Root ('lib /nologo /ignore:4221 /OUT:"' + $pendingLib + '" "' + ($inputs -join '" "') + '"')
+        Assert-DynamicCrt $pendingLib
+        Move-Item -LiteralPath $pendingLib -Destination $merged -Force
+    } finally {
+        if (Test-Path -LiteralPath $pendingLib) { Remove-Item -LiteralPath $pendingLib -Force }
+    }
+} else {
+    Write-Step "core archive: up to date"
+}
+$bindingLib = Join-Path $outDirs[1] 'DringgCore.lib'
+$mergedInfo = Get-Item -LiteralPath $merged
+$bindingInfo = Get-Item -LiteralPath $bindingLib -ErrorAction SilentlyContinue
+if (-not $bindingInfo -or $bindingInfo.Length -ne $mergedInfo.Length -or
+    $bindingInfo.LastWriteTimeUtc -ne $mergedInfo.LastWriteTimeUtc) {
+    Copy-Item -LiteralPath $merged -Destination $bindingLib -Force
+}
 
 Write-Step "done"
 foreach ($d in $outDirs) {

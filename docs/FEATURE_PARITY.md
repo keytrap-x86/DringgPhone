@@ -40,6 +40,8 @@ Reference: `apps/macos/Sources/DringgPhoneUI` and `apps/apple-shared/Sources`. T
 
 No row should be promoted to release verified from mock IPC, shared-core tests, compilation, or bundle creation alone. Keep each OS and hardware-dependent result explicit.
 
+Windows GPUI build maintenance (2026-11-27): `pnpm build:desktop` now refreshes the default native core incrementally before the offline Rust release build, addressing stale archives missing `dg_engine_set_availability`. This changes build orchestration only; executed results belong in `TEST_REPORT.md` and do not establish Tauri or Windows runtime parity.
+
 
 ## Native Android background calling (2026-11-16)
 

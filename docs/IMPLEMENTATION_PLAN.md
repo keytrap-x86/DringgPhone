@@ -29,6 +29,8 @@ The native macOS apps remain the functional reference. This plan records work pa
 
 The source-app features that do not exist in the macOS reference—global shortcuts, call URL schemes, updater, and auto-start—are not baseline parity requirements. Optional added behavior must remain clearly identified as an extension.
 
+Windows GPUI build maintenance (2026-11-27): refresh the default core through `build:core:windows` before `build:desktop` invokes offline Cargo. Preserve unchanged archive timestamps to avoid redundant relinking. Acceptance is a successful release build after the stale-core failure and a repeat build with no native rebuild/archive rewrite; record executed evidence in `TEST_REPORT.md`. Explicit custom core paths remain caller-managed, and existing runtime release gates retain their scope.
+
 
 
 ## COMPACT-UI acceptance

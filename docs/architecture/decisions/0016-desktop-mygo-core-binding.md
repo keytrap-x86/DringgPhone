@@ -1,7 +1,6 @@
 # ADR 0016 — Desktop shell in Go + MyGo: binding the C++ core without cgo
 Status: **Draft** (2026-11-25; rewritten to describe the present state of `internal/dgcore` and `internal/engine`).
-Supersedes ADR 0011 for the choice of the desktop UI shell (Rust + GPUI) *if the owner accepts it*; 0011 itself is not
-edited. **Per OS: macOS arm64 executed. Windows (amd64, arm64) and Linux (amd64, arm64): compiled, not executed.**
+Supersedes ADR 0011 (removed with the Rust desktop app) for the choice of the desktop UI shell (Rust + GPUI) *if the owner accepts it*. **Per OS: macOS arm64 executed. Windows (amd64, arm64) and Linux (amd64, arm64): compiled, not executed.**
 
 ## Context
 

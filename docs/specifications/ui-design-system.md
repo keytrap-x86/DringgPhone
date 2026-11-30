@@ -284,25 +284,21 @@ Supersedes the desktop parts of the structure, settings-form and shortcut sectio
 | Shortcuts (desktop) | Mod+1 Dial, Mod+2 Calls, Mod+, Settings. The former "go to Settings/Accounts tab" shortcuts are removed. |
 | Mobile | Unchanged: settings remain a screen reached from the main navigation. |
 
-## Amendment 2026-11-14 (2): platform density on the desktop app
+## Amendment 2026-11-14 (2): platform density
 
-Owner feedback from the first Windows run: controls and text looked undersized. The type scale in section 3 and the
-compact control sizes were drawn for macOS. In the Rust desktop app (Windows, Linux) every text role below `heading`
-is 1 px larger (body 14, title 16, label 13, caption 12; line heights +2) and controls are one size up (standard
-controls medium instead of small, secondary in-row controls small instead of extra small). macOS values are unchanged.
-The choice lives in one place: `apps/desktop/crates/dringg-app-ui/src/widgets.rs` (`COMFORTABLE`, `type_size`,
-`Density::dense` / `Density::compact`); views never name a fixed control size.
+On Windows and Linux every text role below `heading` is 1 px larger than the section 3 scale (body 14, title 16, label 13,
+caption 12; line heights +2) and controls are one size up (standard controls medium instead of small, secondary in-row
+controls small instead of extra small). macOS values are unchanged.
 
-## Amendment 2026-11-14 (3): desktop visual refresh
+## Amendment 2026-11-14 (3): visual refresh
 
-Owner feedback: the Windows app looked like a generic softphone. The Rust desktop app (Windows, Linux) gets its own
-visual identity; the macOS and iOS apps keep the values of sections 2-5 until the owner decides to align them.
-Authoritative values: `apps/desktop/crates/dringg-app-core/src/design/mod.rs` (the token tests pin them and keep the
-contrast rules of 5.3: text roles at least 4.5:1 on bg, surface and sunken surface; on-accent / on-destructive at
-least 4.5:1; strong border at least 3:1).
+Authoritative values live in the `apps/desktop-mygo` tokens and in Android `core-logic` `design/Tokens.kt`; their token
+tests pin them and keep the contrast rules of 5.3 (text roles at least 4.5:1 on bg, surface and sunken surface;
+on-accent / on-destructive at least 4.5:1; strong border at least 3:1). The Apple apps keep the values of sections 2-5
+until the owner decides to align them.
 
 - Palette: violet-tinted neutrals and a violet accent (accent `#5746E0` / `#A69BFF`, bg `#F5F5FA` / `#0E0E14`).
-- Radii 6 / 10 / 14 / 20; default window 380 x 680.
+- Radii 6 / 10 / 14 / 20; default desktop window 380 x 680.
 - Header: one row per account with an initials badge, the account name as title and a tinted state pill (icon + text).
 - Navigation: icon above label, equal widths, the selected section on an accent-tinted pill.
 - Dial pad: large borderless number field in a card, round 64 px keys, pill-shaped call button.

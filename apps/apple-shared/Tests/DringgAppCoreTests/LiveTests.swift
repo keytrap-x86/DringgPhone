@@ -4,7 +4,7 @@ import XCTest
 
 /// Real engine through `AppStore` against the Asterisk test container (nullAudio).
 /// Enabled by DRINGG_IT_SERVER (host, e.g. 127.0.0.1) and DRINGG_IT_PASSWORD_1003
-/// (EXT1003_PASSWORD in infrastructure/sip-test-server/test-accounts.env; account 1003 is reserved for the macOS app).
+/// (EXT1003_PASSWORD in infrastructure/sip-test-server/test-accounts.env; account 1003 is reserved for these tests).
 @MainActor
 final class LiveTests: XCTestCase {
     func testRegisterCallEcho600ThroughStore() async throws {
@@ -134,7 +134,7 @@ final class LiveTests: XCTestCase {
 
     private func testCAPath() throws -> String {
         if let p = ProcessInfo.processInfo.environment["DRINGG_IT_CA_FILE"], !p.isEmpty { return p }
-        // .../apps/macos/Tests/DringgPhoneUITests/LiveTests.swift -> repo root
+        // .../apps/apple-shared/Tests/DringgAppCoreTests/LiveTests.swift -> repo root
         var url = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { url.deleteLastPathComponent() }
         let ca = url.appendingPathComponent("infrastructure/sip-test-server/certs/ca.crt").path

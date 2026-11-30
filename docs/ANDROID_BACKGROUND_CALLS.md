@@ -1,6 +1,6 @@
 # Android incoming calls and hosted push
 
-Updated 2026-11-16. This record covers the native Android app and hosted gateway. The cold-process synthetic SIP/FCM call path passed; external-provider and physical-phone validation remains separate. Tauri verification is unchanged.
+Updated 2026-11-16. This record covers the native Android app and hosted gateway. The cold-process synthetic SIP/FCM call path passed; external-provider and physical-phone validation remains separate.
 
 ## Reported behavior and implementation
 

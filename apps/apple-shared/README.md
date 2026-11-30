@@ -17,7 +17,7 @@ every Apple platform and replacing it would change the app's logging. `ImportRul
 target's sources and fails on a violation; `DringgAppleServices` is checked for UI frameworks.
 
 ## What lives where
-`DringgAppCore/` (folders as in the macOS app)
+`DringgAppCore/`
 - `Store/` `AppStore` (`@MainActor @Observable`), `Models`, pure `reduce`, `EngineClient` (+ the DringgKit-backed client), `AccountStorage`,
   `RegistrationNotice`.
 - `Accounts/` `AccountForm`, `StoredAccount`, `LegacyAccounts`, the `SecretStore` protocol and `InMemorySecretStore`.
@@ -130,7 +130,7 @@ User-facing text is in String Catalogs: `Sources/DringgAppCore/Resources/Localiz
 `Sources/DringgAppleServices/Resources/Localizable.xcstrings` (English is the development language, the key is the English text;
 French is the first translation). Code writes `L("English text")` (see `Strings.swift`, which always reads the target's own
 `Bundle.module`); interpolations become format arguments and plurals are catalog variations. Adding a language = adding its
-translations to the catalogs (here, in `apps/macos`, `apps/ios` and the two `InfoPlist.xcstrings`); `LocalizationTests` fail while
+translations to the catalogs (here, in `apps/ios` and the two `InfoPlist.xcstrings`); `LocalizationTests` fail while
 a key lacks a translation or a key used in code is missing. Tests run in English (`AppLanguage.override`, pinned under XCTest);
 `AppLanguage.with("fr") { ... }` checks another language. Building needs Xcode (`xcstringstool`); the command-line tools alone cannot
 compile catalogs.

@@ -1,6 +1,6 @@
 # 0017 — Native widget autopilot through the pinned MyGo surface connection
 
-Date: 2026-11-26. Status: implemented and validated at native-memory/headless level; executed evidence in TEST_REPORT.md.
+Date: 2026-11-26. Status: implemented and validated at native-memory/headless level; executed evidence in `apps/desktop-mygo` test output.
 
 ## Context
 

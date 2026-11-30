@@ -14,7 +14,7 @@ An updated Go/MyGo or Android client first establishes a baseline, even for a no
 
 Recovery uses the existing serial native-command queue and only `setRegistered(true)` on the captured current account. It does not save/re-add/remove an account, change Enabled, invoke global network recovery or send a call re-INVITE. The epoch is consumed before dispatch so synchronous registration events cannot create a loop. HTTP observation/heartbeat processing remains nonblocking; an expired/disconnected authority cannot authorize a queued effect.
 
-Server model/loopback tests, Go fake-service/app-queue tests and Android fake-client/engine tests cover both changed and unchanged master cases, one-shot behavior, legacy compatibility and stale/disabled/hosted/busy/live-call fences. Executed commands/results are recorded in `../../TEST_REPORT.md`. No provider, real device, production credential store or deployed service is used by these tests.
+Server model/loopback tests, Go fake-service/app-queue tests and Android fake-client/engine tests cover both changed and unchanged master cases, one-shot behavior, legacy compatibility and stale/disabled/hosted/busy/live-call fences. No provider, real device, production credential store or deployed service is used by these tests.
 
 The user authorized the backend deployment and Go/MyGo/Android development builds. The French backend now runs schema9;
 the candidate suite (232 passed, one Docker CLI probe skipped; 43.534s), private copy 8→9→8/legacy-open/9 rehearsals and post-cutover integrity, stable-record and runtime
@@ -28,5 +28,5 @@ results and separate GET/TLS evidence; no independent external-WAN SIP readiness
 Local Dev packages for Go/MyGo macOS arm64 and Android arm64-v8a/x86_64 are prepared with development signing only;
 installation and real WeAccess recovery/calls remain unexecuted. Exact artifacts and limits are in the
 [field-test receipt](../../../build/field-tests/2026-11-26-direct-recovery/FIELD-TEST-RECEIPT.json).
-Existing Swift/Rust/Tauri clients remain compatible with the legacy payload; this change does not claim that those
+Existing Swift clients remain compatible with the legacy payload; this change does not claim that those
 clients implement automatic direct-registration recovery.

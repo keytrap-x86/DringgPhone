@@ -7,7 +7,7 @@ import kotlin.math.pow
 /**
  * Design tokens of docs/specifications/ui-design-system.md with the 2026-11-14 desktop visual refresh, which the Android
  * app shares (violet-tinted palette, large radii, round 64 dp dial keys, pill call button). Authoritative values:
- * apps/desktop/crates/dringg-app-core/src/design/mod.rs; the token tests pin them. The Compose theme is built from these;
+ * the desktop design tokens; the token tests pin them. The Compose theme is built from these;
  * no view hard-codes a colour or size.
  */
 object Space {

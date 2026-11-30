@@ -1,3 +1,0 @@
-# Build outputs never land in the source tree: build/ is git-ignored.
-[build]
-target-dir = "../../build/shell-spike/target"

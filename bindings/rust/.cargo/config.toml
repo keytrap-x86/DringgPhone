@@ -1,4 +1,0 @@
-# Build outputs never land in the source tree: build/ is git-ignored.
-# (CARGO_TARGET_DIR overrides this.)
-[build]
-target-dir = "../../build/rust-binding/target"

@@ -1,4 +1,0 @@
-{ "tasks": [
-  { "id": "WIN-*", "reason": "No Windows build/test environment; CI-only until one is provided", "needs": "owner" },
-  { "id": "REL-publish", "reason": "Publishing a release requires owner approval", "needs": "owner" }
-] }

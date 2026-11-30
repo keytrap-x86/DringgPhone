@@ -91,7 +91,7 @@ done < <(grep -o '{"dg_[a-z0-9_]*"' "$APP_DIR/internal/dgcore/lib.go" | tr -d '{
 
 codesign --force --sign "$DRINGG_MACOS_SIGN_IDENTITY" --options runtime --timestamp "$fw/libdringg.dylib"
 codesign --force --sign "$DRINGG_MACOS_SIGN_IDENTITY" --options runtime --timestamp \
-  --entitlements "$ROOT/apps/macos/Resources/DringgPhone.entitlements" "$app"
+  --entitlements "$APP_DIR/packaging/macos/DringgPhone.entitlements" "$app"
 codesign --verify --deep --strict --verbose=2 "$app" > "$out/codesign-$arch.log" 2>&1
 codesign -dv --verbose=4 "$app" > "$out/signature-$arch.log" 2>&1
 grep -q '^Authority=Developer ID Application:' "$out/signature-$arch.log"

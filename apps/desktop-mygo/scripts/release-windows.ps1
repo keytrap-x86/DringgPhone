@@ -62,6 +62,18 @@ $version = [string]$configuration.version
 if ($configuration.identifier -ne 'org.dringg.phone.mygo') { throw 'Expected the separate MyGo release identity' }
 if ($version -notmatch '^[0-9A-Za-z.+-]+$' -or $version.Contains('..')) { throw 'Invalid release version' }
 if ($configuration.windows.displayName -match '(?i)\bdev\b') { throw 'A release must not use development branding' }
+# Self-update (docs/packaging.md, "Self-update releases"): the release is the per-user installer plus the signed update archive
+# and manifest that installed copies update from. On Windows `mygo build` makes all three itself from the executable it built
+# (nothing changes that executable afterwards), so it is given the update signing key. The key is only checked for here; it is
+# put in the environment just for that one command and is never written to a receipt, a log or the release folder.
+$updates = $configuration.updates
+if ($null -eq $updates -or -not $updates.publicKey -or -not $updates.github) { throw 'mygo.release.json has no updates section (publicKey, github)' }
+if ($null -ne $updates.PSObject.Properties['privateKey']) { throw 'mygo.release.json must not name the update signing key' }
+if ($updates.publicKey -notmatch '^[A-Za-z0-9+/]{43}=$') { throw 'updates.publicKey is not the public key of mygo keygen' }
+if (-not $env:MYGO_UPDATER_PRIVATE_KEY) {
+    if (-not $env:DRINGG_UPDATE_KEY_FILE) { throw 'Set DRINGG_UPDATE_KEY_FILE (the path of mygo-update.key) or MYGO_UPDATER_PRIVATE_KEY' }
+    if (-not (Test-Path -LiteralPath $env:DRINGG_UPDATE_KEY_FILE -PathType Leaf)) { throw 'DRINGG_UPDATE_KEY_FILE does not name a file' }
+}
 
 $distributionDirectory = Join-Path $repositoryDirectory 'build\desktop-mygo\dist'
 if ($env:DRINGG_DIST_SUBDIR) {
@@ -113,11 +125,13 @@ $excluded = @('build', '.local', '.git', '.mygo', 'desktop', 'desktop.exe', 'des
 Get-ChildItem -LiteralPath $applicationDirectory -Force | Where-Object {
     $_.Name -notin $excluded -and $_.Name -notlike 'mygo_windows_*.syso'
 } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $projectDirectory -Recurse -Force }
-# The Windows release has no self-update files yet (docs/packaging.md, "Self-update releases": only the macOS pipeline
-# writes them). Its project copy therefore drops the profile's `updates` section: the executable links no update feed and
-# Settings says the copy does not update itself, instead of checking a feed that has no Windows manifest.
-$windowsConfiguration = $configuration | Select-Object -Property * -ExcludeProperty updates
-if ($null -ne $windowsConfiguration.PSObject.Properties['updates']) { throw 'The Windows project profile still has an updates section' }
+# The Windows project profile is the release profile WITHOUT `urlSchemes`. MyGo's installer would otherwise write
+# HKCU\Software\Classes\sip, sips and tel at install time and delete them at uninstall, whatever another softphone had put
+# there. This app registers call links only on the user's explicit action, under its own ProgID (internal/platform/urlhandler),
+# and on Windows it reads links from its own command line, not through MyGo's scheme list (instance.WatchOpenURLs is macOS only).
+$windowsConfiguration = $configuration | Select-Object -Property * -ExcludeProperty urlSchemes
+if ($null -ne $windowsConfiguration.PSObject.Properties['urlSchemes']) { throw 'The Windows project profile still declares URL schemes' }
+if ($null -eq $windowsConfiguration.PSObject.Properties['updates']) { throw 'The Windows project profile lost its updates section' }
 Write-ReleaseJson (Join-Path $projectDirectory 'mygo.json') $windowsConfiguration
 
 # lld-link's response file keeps native library paths unambiguous, including spaces.
@@ -168,8 +182,16 @@ Push-Location -LiteralPath $projectDirectory
 try {
     Write-Step 'MyGo release: native bridge and optimized static GUI executable'
     Invoke-ReleaseCommand 'go.exe' @('-C', 'internal/nativeautomationbridge', 'build', './...')
-    Invoke-ReleaseCommand 'go.exe' @('tool', 'mygo', 'build', '-platform', 'windows/amd64',
-        '-skip-dmg', '-skip-notarize', '-skip-installer', '-o', $mygoOutputDirectory)
+    # With the installer (NSIS: `mygo build` uses an installed makensis, or downloads the official NSIS once, checked against its
+    # SHA-256) and the update files. The signing key is in the environment for this command only.
+    $keyFromFile = -not $env:MYGO_UPDATER_PRIVATE_KEY
+    if ($keyFromFile) { $env:MYGO_UPDATER_PRIVATE_KEY = (Get-Content -LiteralPath $env:DRINGG_UPDATE_KEY_FILE -Raw).Trim() }
+    try {
+        Invoke-ReleaseCommand 'go.exe' @('tool', 'mygo', 'build', '-platform', 'windows/amd64',
+            '-skip-dmg', '-skip-notarize', '-o', $mygoOutputDirectory)
+    } finally {
+        if ($keyFromFile) { Remove-Item Env:MYGO_UPDATER_PRIVATE_KEY -ErrorAction SilentlyContinue }
+    }
     # These tests load the core from their own linked image, use null audio/temporary storage,
     # and exercise callbacks only against refused loopback. They never open the application UI.
     Write-Step 'MyGo release: headless linked-core and callback verification'
@@ -224,6 +246,81 @@ Assert-ReleaseOutput $pendingExecutable
 Copy-Item -LiteralPath $executable -Destination $pendingExecutable
 try { Move-Item -LiteralPath $pendingExecutable -Destination $finalExecutable -Force }
 finally { if (Test-Path -LiteralPath $pendingExecutable) { Remove-Item -LiteralPath $pendingExecutable -Force } }
+# The installer and the update files, as `mygo build` wrote them beside the executable.
+$stageDirectory = Split-Path -Parent $executable
+$slug = [string]$configuration.slug
+if ($slug -notmatch '^[a-z0-9]+(-[a-z0-9]+)*$') { throw 'The release profile needs a plain slug' }
+$setupName = "$slug-setup-$version-amd64.exe"
+$archiveName = "$slug-$version-windows-amd64.tar.gz"
+$manifestName = 'update-windows-amd64.json'
+foreach ($name in @($setupName, $archiveName, $manifestName, '.mygo-files')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $stageDirectory $name) -PathType Leaf)) {
+        throw "mygo build did not write $name (no NSIS for the installer, or no update signing key)"
+    }
+}
+# The installer is NSIS's own 32-bit stub around the files, so only "a PE executable" is asserted of it (Assert-ReleasePe is the
+# x64 GUI check of the app's executable).
+$setupHead = [IO.File]::ReadAllBytes((Join-Path $stageDirectory $setupName))
+if ($setupHead.Length -lt 4096 -or [BitConverter]::ToUInt16($setupHead, 0) -ne 0x5a4d) { throw 'The installer is not a PE executable' }
+$setupHead = $null
+# What an installed copy will get: the manifest names this version and this archive, the archive is signed with the key of the
+# profile (checked with the PUBLIC key by cmd/updatefiles), and it holds exactly the executable verified above and its file list.
+$manifest = Get-Content -LiteralPath (Join-Path $stageDirectory $manifestName) -Raw | ConvertFrom-Json
+$expectedArchiveUrl = "https://github.com/$($updates.github)/releases/download/v$version/$archiveName"
+if ($manifest.version -ne $version -or $manifest.url -ne $expectedArchiveUrl -or
+    [int64]$manifest.size -ne (Get-Item -LiteralPath (Join-Path $stageDirectory $archiveName)).Length) {
+    throw 'The update manifest does not describe this version and its archive'
+}
+Push-Location -LiteralPath $projectDirectory
+try {
+    Invoke-ReleaseCommand 'go.exe' @('run', './cmd/updatefiles', '-verify', '-profile', (Join-Path $projectDirectory 'mygo.json'),
+        '-target', 'windows-amd64', '-out', $stageDirectory)
+} finally { Pop-Location }
+$extractDirectory = Join-Path $workDirectory 'update-verification'
+New-Item -ItemType Directory -Path $extractDirectory | Out-Null
+Invoke-ReleaseCommand 'tar.exe' @('-xzf', (Join-Path $stageDirectory $archiveName), '-C', $extractDirectory)
+# BEGIN update-archive-check
+# The archive holds exactly what this version installs: the entries its file list names (the executable verified above, and the
+# resources MyGo copies beside it) and the list itself, each file byte for byte the one in the stage.
+$installedList = @(Get-Content -LiteralPath (Join-Path $stageDirectory '.mygo-files') | Where-Object { $_ })
+if ($installedList -notcontains 'DringgPhone.exe') { throw 'The installed-file list does not name the executable' }
+$expectedTop = @($installedList + '.mygo-files' | Sort-Object -Unique)
+$extractedTop = @(Get-ChildItem -LiteralPath $extractDirectory -Force | ForEach-Object { $_.Name } | Sort-Object)
+if (($extractedTop -join '|') -cne ($expectedTop -join '|')) { throw "Unexpected update archive entries: $($extractedTop -join ', ')" }
+$extractedFiles = @(Get-ChildItem -LiteralPath $extractDirectory -Force -Recurse -File)
+$stageFileCount = 0
+foreach ($entry in $expectedTop) {
+    $stageEntry = Join-Path $stageDirectory $entry
+    if (Test-Path -LiteralPath $stageEntry -PathType Container) {
+        $stageFileCount += @(Get-ChildItem -LiteralPath $stageEntry -Force -Recurse -File).Count
+    } else { $stageFileCount += 1 }
+}
+if ($extractedFiles.Count -ne $stageFileCount) { throw 'The update archive and the stage hold different numbers of files' }
+foreach ($file in $extractedFiles) {
+    $relative = $file.FullName.Substring($extractDirectory.Length + 1)
+    $stageFile = Join-Path $stageDirectory $relative
+    if (-not (Test-Path -LiteralPath $stageFile -PathType Leaf) -or (Get-Sha256 $file.FullName) -ne (Get-Sha256 $stageFile)) {
+        throw "The update archive differs from the built files: $relative"
+    }
+}
+if ((Get-Sha256 (Join-Path $extractDirectory 'DringgPhone.exe')) -ne (Get-Sha256 $executable)) { throw 'The update archive holds another executable' }
+# END update-archive-check
+$updateFiles = [ordered]@{}
+foreach ($name in @($setupName, $archiveName, $manifestName)) {
+    $destination = Join-Path $distributionDirectory $name
+    Assert-ReleaseOutput $destination
+    Copy-Item -LiteralPath (Join-Path $stageDirectory $name) -Destination $destination -Force
+    $updateFiles[$name] = [ordered]@{ bytes = (Get-Item -LiteralPath $destination).Length; sha256 = Get-Sha256 $destination }
+}
+$receipt.installer = $setupName
+$receipt.updateArchive = $archiveName
+$receipt.updateManifest = $manifestName
+$receipt.updateArchiveUrl = $expectedArchiveUrl
+$receipt.updateFiles = $updateFiles
+$receipt.updateSignatureVerifiedWithPublicKey = $true
+$receipt.updateArchiveHoldsVerifiedExecutable = $true
+$receipt.urlSchemesRegisteredByInstaller = $false
+$receipt.uploaded = $false
 $receipt.executable = [IO.Path]::GetFileName($finalExecutable)
 $receipt.executablePath = $finalExecutable
 $receipt.bytes = (Get-Item -LiteralPath $finalExecutable).Length
@@ -243,8 +340,11 @@ $verification = [ordered]@{
     nativeLibrariesAndCrtStatic = $true; nonSystemDllImports = @(); imports = $imports
     tags = $releaseTags; runtimeExtraction = $false; development = $false; headlessLinkedCoreVerified = $true
     windowsRuntimeExecuted = $false; authenticodeSigned = $false; cAbiExports = $exportNames
+    installer = $setupName; updateArchive = $archiveName; updateManifest = $manifestName; updateFiles = $updateFiles
+    updateSignatureVerifiedWithPublicKey = $true; installerExecuted = $false; uploaded = $false
 }
 Write-ReleaseJson (Join-Path $distributionDirectory "dringgphone-$version-windows-amd64.verification.json") $verification
 Write-Step "single-file MyGo release: $finalExecutable"
+Write-Step "installer and update files: $setupName, $archiveName, $manifestName (nothing uploaded)"
 Write-Host ("    {0} bytes; SHA256 {1}" -f $receipt.bytes, $receipt.sha256)
 Write-Host ("    {0} bound C ABI exports; system imports: {1}" -f $boundExports.Count, ($imports -join ', '))

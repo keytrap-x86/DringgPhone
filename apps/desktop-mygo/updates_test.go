@@ -185,3 +185,37 @@ func TestRelaunchArgsDropHowTheLaunchWasOpened(t *testing.T) {
 		}
 	}
 }
+
+// On Windows only the installed copy updates itself: the executable's own name is in the file list beside it. A portable
+// executable in any folder, under any name, does not; other systems are not restricted.
+func TestInstalledCopyGatesWindowsUpdates(t *testing.T) {
+	files := map[string]string{
+		`C:\Users\u\AppData\Local\Programs\DringgPhone\.mygo-files`: "DringgPhone.exe\r\n",
+		`C:\Users\u\Downloads\.mygo-files`:                          "DringgPhone.exe\n", // left by something else
+		`D:\Tools\.mygo-files`:                                      "other.exe\nlib\n",
+	}
+	read := func(p string) ([]byte, error) {
+		if s, ok := files[p]; ok {
+			return []byte(s), nil
+		}
+		return nil, errors.New("not found")
+	}
+	for _, tc := range []struct {
+		goos, exe string
+		want      bool
+	}{
+		{"windows", `C:\Users\u\AppData\Local\Programs\DringgPhone\DringgPhone.exe`, true},
+		{"windows", `C:\Users\u\AppData\Local\Programs\DringgPhone\dringgphone.EXE`, true}, // Windows names ignore case
+		{"windows", `C:\Users\u\Downloads\dringgphone-0.2.0-windows-amd64.exe`, false},     // portable, a list of another app's
+		{"windows", `C:\Users\u\Desktop\DringgPhone.exe`, false},                           // no list beside it
+		{"windows", `D:\Tools\DringgPhone.exe`, false},
+		{"windows", `DringgPhone.exe`, false},
+		{"windows", `C:\Users\u\Downloads\`, false},
+		{"darwin", "/Applications/Dringg Phone.app/Contents/MacOS/DringgPhone", true},
+		{"linux", "/home/u/.local/dringgphone.app/dringgphone", true},
+	} {
+		if got := installedCopy(tc.goos, tc.exe, read); got != tc.want {
+			t.Errorf("installedCopy(%s, %s) = %t, want %t", tc.goos, tc.exe, got, tc.want)
+		}
+	}
+}

@@ -15,7 +15,7 @@ The macOS root Dev task uses `release-macos.sh` for standing authorized signing/
 stays ad hoc. Actual production Mac builds use `make package-macos-release` / `make finalize-macos-release` with the
 separate production config/locales and release-pinned identity. Signing a Dev app does not change its identity.
 
-`pnpm release:desktop:mygo` is the native Windows x64 standalone release command. It uses `mygo.release.json` in an
+`pnpm release:desktop:mygo` is the native Windows x64 release command: the standalone EXE, and since 2026-12-01 the per-user installer and the signed update files made from the same executable (it needs the update signing key; `packaging.md`, "Self-update releases"). It uses `mygo.release.json` in an
 isolated project, the `release,mygo_static,mygo_noinspector,mygo_nodownload` tags and statically linked `/MT` native
 archives. The resulting EXE resolves the core from its own image and extracts no runtime files. Its release identity
 is `org.dringg.phone.mygo`; the Dev configuration and existing applications keep their identities. Collection through
@@ -268,7 +268,7 @@ app's own interface: `internal/platform/selfupdate` (the flow, no toolkit import
 
 - The flow checks 10 s after start and then once a day (kept in `updates.json`), and on request. It never installs by itself:
   only the user's button does. It is not created under `--autopilot` or `--no-os-integration`.
-- A build without `updates` in its configuration (every Dev build, the Windows release until it has update files, and every package built before 2026-11-30) reports
+- A build without `updates` in its configuration (every Dev build, every package built before 2026-11-30, and on Windows every copy that is not the installed one: `installedCopy` in `updates.go` requires the executable's own name in the `.mygo-files` list beside it, so the portable EXE never updates) reports
   `Enabled() == false`: the section says the copy does not update itself and nothing reaches the network.
 - Restart: `appUpdates.Restart` refuses while a call is live, a quit runs or nothing is installed; otherwise it marks the
   relaunch and calls `Core.RequestQuit`. When the shutdown has finished with exit code 0, `finishExit` calls

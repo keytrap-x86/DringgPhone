@@ -385,7 +385,7 @@ no module/DSO loading and those directories do not exist), but a distribution bu
 `scripts/build-deps-apple.sh`) configure OpenSSL with a neutral `--prefix` / `--openssldir` and `no-autoload-config`, and compile the
 core with `-ffile-prefix-map=<repo>=.` for the four `__FILE__` strings.
 
-## Self-update releases (macOS configured, no updatable release built yet; 2026-11-30)
+## Self-update releases (macOS published as v0.2.0; Windows script ready, not run; 2026-12-01)
 
 The app side is described in `conventions.md`, "Updates". The feed is configured in `mygo.release.json` (never in `mygo.json`:
 the Dev profile stays without updates):
@@ -445,11 +445,50 @@ key, signature, extraction, modes and links. Re-run it after every MyGo upgrade.
   while the installed Go was 1.26.4 and 1.27.4 came from the module cache ("checksum database disabled"). It passed with the
   cached 1.27.4 toolchain's `bin` first on `PATH`; the 0.2.0 finalize runs on this Mac were made that way.
 
-**Limits.** No delta updates (every update downloads the whole archive, about 13.6 MB for arm64 in the dry run). Windows and
-Linux have no update files step. `release-windows.ps1` therefore writes its project profile WITHOUT the `updates` section:
-the Windows executable links no feed and says it does not update itself (the snippet was run with PowerShell 7 on macOS and
-removes only that section; the script itself was not run on Windows after the change). Executed evidence is a dry run with a throwaway key and ad hoc signing
-(`TEST_REPORT.md`); no Developer ID build with `updates`, no published release and no real update of an installed copy exist.
+**Windows (2026-12-01; script changed, NOT yet run on Windows).** Owner decisions: the updatable Windows form is MyGo's
+per-user installer, and the update files are signed on the Windows PC. `release-windows.ps1` (`pnpm release:desktop:mygo`) now:
+
+- requires the key: `DRINGG_UPDATE_KEY_FILE` (the path of a copy of `mygo-update.key`) or `MYGO_UPDATER_PRIVATE_KEY`. The key
+  is put in the environment for the one `mygo build` command and appears in no receipt. Copying the key to the PC is the
+  owner's action; it then lives on two machines.
+- builds WITH the installer and the update files. On Windows nothing modifies the executable after `mygo build`, so MyGo's own
+  files describe the delivered one. NSIS: an installed `makensis`, else `mygo build` downloads the official NSIS 3.13 once
+  (checked against its SHA-256, kept in `%LOCALAPPDATA%\mygo`).
+- writes the project profile WITHOUT `urlSchemes` (and with `updates`). MyGo's installer would otherwise write
+  `HKCU\Software\Classes\sip`, `sips` and `tel` at install and delete them at uninstall, whatever another softphone had put
+  there; the app registers call links only on the user's action, under its own ProgID, and reads links from its own command
+  line on Windows.
+- verifies before anything is copied out: the manifest names this version and the `v<version>` archive URL; `cmd/updatefiles
+  -verify` checks the signature with the PUBLIC key; the extracted archive holds exactly the entries of `.mygo-files` plus the
+  list, each file byte for byte the built one, and the executable is the one whose imports, exports and metadata were checked.
+- copies to the distribution folder, beside the portable `dringgphone-<version>-windows-amd64.exe` as before:
+  `dringgphone-mygo-setup-<version>-amd64.exe` (the installer: `%LOCALAPPDATA%\Programs`, no administrator rights, Start menu
+  shortcut, uninstaller), `dringgphone-mygo-<version>-windows-amd64.tar.gz` and `update-windows-amd64.json`. The release on
+  GitHub then needs the archive and the manifest too (manifest last); the installer and the portable EXE are for people.
+
+Which copy updates: only the INSTALLED one. `updates.go` (`installedCopy`) lets a Windows copy update only when its own file
+name is in the `.mygo-files` list beside it, which the installer writes. The portable EXE has the feed linked in (it is the
+same executable) but says "This copy of the app does not update itself": MyGo's Windows updater replaces the files of the
+executable's folder and restarts the same file name, which for a portable EXE in Downloads would add a second executable and
+keep restarting the old one.
+
+Executed for Windows, all on macOS: the pure rule's test; a cross-build (`mygo build -platform windows/amd64`, cgo off, a
+throwaway key, no installer) whose archive holds `DringgPhone.exe`, `icon.png`, `sounds/` and `.mygo-files` and whose manifest
+`cmd/updatefiles -verify` accepts; the script's profile snippet and archive-check block run alone with PowerShell 7 against that
+stage (accepts it, refuses a changed file and an extra file). NOT executed: the script on Windows, NSIS and the installer (the
+Mac's Homebrew `makensis` 3.12 aborts with `std::bad_alloc` even on a three-line script, so the tool is broken here, which says
+nothing about MyGo's installer script), an install, an uninstall, an update of an installed copy. The uninstaller
+does not remove the call-link ProgID the app may have registered on the user's request.
+
+What the installer creates (read from MyGo's `cmd/mygo/nsis.go`, not observed): the folder `%LOCALAPPDATA%\Programs\DringgPhone`
+with the app's files, `.mygo-files` and `Uninstall.exe`; the uninstall entry `HKCU\...\Uninstall\org.dringg.phone.mygo`; a Start
+menu shortcut and, if the user keeps the box ticked, a desktop shortcut, both named `Dringg Phone.lnk`. The folder and the
+registry key are this app's own. The shortcut NAME is also what the Tauri Windows installer uses (`productName` "Dringg
+Phone"): on a PC with both installed, one installer replaces the other's shortcut and one uninstaller removes it. Not changed
+here (it would rename the production app on Windows); an owner decision if both are ever installed side by side.
+
+**Limits.** No delta updates for macOS (every update downloads the whole archive, about 13.6 MB for arm64). Windows deltas
+are MyGo's own and start with the second published Windows version. Linux has no update files step.
 
 ## Remaining platform release work
 

@@ -307,7 +307,8 @@ Windows and Linux are compiled only.
 Not done and not verified:
 - The feed is configured (`mygo.release.json`: the owner's public key, GitHub releases of `keytrap-x86/DringgPhone`, public
   since 2026-11-30, plain `v<version>` tags), but no production build has been made with it: the released 0.1.0 packages
-  never update, and the first updatable build must be installed by hand. Windows release builds drop the section.
+  never update. macOS 0.2.0 is published (`v0.2.0`). Windows: the release script now makes MyGo's per-user installer and
+  signed update files, and only the installed copy updates (`installedCopy`); none of it has run on Windows yet.
 - The production macOS pipeline now makes the update files from the delivered bundle (`packaging.md`, "Self-update
   releases": `cmd/updatefiles`, `scripts/update-files-macos-release.sh`, the feed and key added to the metadata proof). It was
   exercised only as a dry run with a throwaway key and ad hoc signing. No delta updates. Windows and Linux have no such step.

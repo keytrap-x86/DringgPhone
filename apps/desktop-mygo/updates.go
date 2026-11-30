@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -20,7 +23,48 @@ import (
 // mygoUpdater adapts mygo.Updater to selfupdate.Backend.
 type mygoUpdater struct{}
 
-func (mygoUpdater) Enabled() bool { return mygo.Updater.Enabled() }
+// Enabled is MyGo's answer, and on Windows also "this is the installed copy": see installedCopy.
+// The installed-copy rule comes first: MyGo's own check creates (and removes) a probe folder beside the executable, which a
+// portable Windows copy must not do in whatever folder the user keeps it.
+func (mygoUpdater) Enabled() bool {
+	exe, err := os.Executable()
+	if err != nil || !installedCopy(runtime.GOOS, exe, os.ReadFile) {
+		return false
+	}
+	return mygo.Updater.Enabled()
+}
+
+// installedFileList is the list MyGo's installer and updater keep beside an installed app: the names of what the version
+// installed, one a line (MyGo internal/update.FileList).
+const installedFileList = ".mygo-files"
+
+// installedCopy reports whether the executable at exe may update itself where it is. Only Windows is restricted: MyGo's
+// Windows updater replaces the files of the executable's folder and restarts the same file name, which is right for the
+// per-user install of the installer (the folder is the app's, its file list names the executable) and wrong for the single
+// portable executable, which runs from any folder under any name: an update would put a second executable beside it, write
+// its file list into the user's folder and keep restarting the old file. So on Windows the executable's own name must be in
+// the file list beside it. Elsewhere MyGo's own rule (Enabled) decides. read is os.ReadFile.
+func installedCopy(goos, exe string, read func(string) ([]byte, error)) bool {
+	if goos != "windows" {
+		return true
+	}
+	// The path is this process's own, in the separator of goos (a test passes Windows paths on any host).
+	cut := strings.LastIndexAny(exe, `\/`)
+	if cut < 0 || cut == len(exe)-1 {
+		return false
+	}
+	dir, name := exe[:cut+1], exe[cut+1:]
+	data, err := read(dir + installedFileList)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.EqualFold(strings.TrimRight(line, "\r"), name) {
+			return true
+		}
+	}
+	return false
+}
 
 func (mygoUpdater) Check(ctx context.Context) (selfupdate.Release, error) {
 	up, err := mygo.Updater.Check(ctx)

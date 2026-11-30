@@ -668,3 +668,5 @@ The owner then generated the update key pair; `mygo.release.json` now carries th
 Production macOS 0.2.0 is built for arm64 and Intel in `build/desktop-mygo/dist/production-0.2.0-20261130/`: Developer ID signed, notarized, stapled, with the signed update archive and manifest of each architecture. It is the first build that reads the update feed. It is not published: the GitHub release `v0.2.0` (both archives, then both manifests) needs the owner's authorization. The Windows 0.2.0 release is not built: it needs the Windows PC. Evidence in `TEST_REPORT.md`.
 
 The owner then had `v0.2.0` published as the repository's latest GitHub release (macOS ZIPs, update archives and manifests; verified from the public URLs). The Windows 0.2.0 build is still to be made on the Windows PC.
+
+Windows updater (2026-12-01): the Windows release script now produces MyGo's per-user installer and signed update files next to the portable EXE, and the app lets only the installed Windows copy update. Decisions by the owner: installer as the updatable form, signing on the Windows PC. Nothing of it has run on Windows yet; the build needs the Windows PC and a copy of the update key there.

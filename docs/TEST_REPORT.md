@@ -1364,3 +1364,19 @@ Requested: the first updatable macOS release and a Windows release. Version set 
 Not executed: the packaged-core headless fixtures and the independent archive validation that accompanied 0.1.0; any launch, install or real update check of 0.2.0; Intel hardware. **Windows release: not built.** `release-windows.ps1` needs a Windows host with MSVC; this session runs on macOS and has no connection to one. The 0.2.0 source it needs is not committed or pushed yet.
 
 On the owner's explicit instruction the release `v0.2.0` was published on 2026-11-30 (https://github.com/keytrap-x86/DringgPhone/releases/tag/v0.2.0, target `945d897`, latest, not a prerelease): created as a draft with the two ZIPs, the two update archives and the two manifests, then published in one step. Verified afterwards without credentials: `releases/latest/download/update-darwin-{arm64,amd64}.json` are identical to the local manifests; the archives downloaded from the manifests' URLs have the local SHA-256 digests; `cmd/updatefiles -verify` accepts the downloaded arm64 pair with the profile's public key. Not executed: an update check from an installed 0.2.0 (owner-operated). No Windows file is in the release.
+
+## MyGo Windows updater: installer and update files (2026-12-01)
+
+Requested: the updater in the Windows release. Owner decisions: MyGo's per-user installer as the updatable form; update files signed on the Windows PC. Changed: `scripts/release-windows.ps1` (key required, installer on, `urlSchemes` left out of the Windows profile, update files verified and copied), `updates.go` (`installedCopy`: on Windows only the installed copy updates).
+
+| Command (macOS arm64, from `apps/desktop-mygo`) | Result |
+| --- | --- |
+| `go test -run 'TestInstalledCopy|TestFinishExit|TestRestart|TestRelaunch' .` | **Passed**. |
+| `GOOS=windows` (amd64, arm64) and `GOOS=linux` `go build .` | **Passed**, compile-only. |
+| Cross dry run in the scratch folder: the release profile without `urlSchemes`, a throwaway key pair, `mygo build -platform windows/amd64 -skip-dmg -skip-notarize -skip-installer` (cgo off, not the static release link) | **Passed**: `DringgPhone.exe`, `.mygo-files` (`DringgPhone.exe`, `icon.png`, `sounds`), `dringgphone-mygo-0.2.0-windows-amd64.tar.gz` (10,600,861 bytes), `update-windows-amd64.json` with URL `.../releases/download/v0.2.0/dringgphone-mygo-0.2.0-windows-amd64.tar.gz`; "No delta updates: no version is published yet". |
+| `go run ./cmd/updatefiles -verify -target windows-amd64` on those files | **Passed**: the repository's verifier accepts MyGo's own Windows archive and manifest. |
+| The script's archive-check block, run alone with PowerShell 7 against that stage (stand-ins for `Get-Sha256`) | **Passed**; a changed file and an extra file are refused. |
+| The script's profile snippet with PowerShell 7 | **Passed**: only `urlSchemes` removed, `updates` kept. Whole script: 0 parse errors. |
+| The same dry run WITH the installer | **Failed locally**: Homebrew `makensis` 3.12 aborts with `std::bad_alloc`. The installer step has therefore never been executed anywhere. |
+
+Not executed: `release-windows.ps1` on Windows (the static link, NSIS, the installer, the copies and receipts); an install, an uninstall or an update on Windows. The throwaway key was deleted. Nothing was built for delivery, signed, uploaded or published.

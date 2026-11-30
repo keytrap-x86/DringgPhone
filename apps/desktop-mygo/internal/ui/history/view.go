@@ -425,7 +425,7 @@ func (d *Dest) facts(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 		if acct := d.accountOf(f, it); acct != "" {
 			fact(c, env, "account", tr(loc, strDetailAccount), func() { kit.Text(c, acct, tokens.Body).TextColor(env.P.Text) })
 		}
-		fact(c, env, "when", tr(loc, strDetailWhen), func() { kit.Text(c, p.TimeText, tokens.Body).TextColor(env.P.Text) })
+		fact(c, env, "when", tr(loc, strDetailWhen), func() { kit.Text(c, it.when, tokens.Body).TextColor(env.P.Text) })
 		fact(c, env, "duration", tr(loc, strDetailDuration), func() {
 			switch {
 			case p.DurationText.IsSome():

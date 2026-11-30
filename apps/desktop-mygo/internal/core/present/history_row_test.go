@@ -198,3 +198,18 @@ func TestTimeTextBeforeTheEpochUsesFloorDivision(t *testing.T) {
 	eq(t, TimeText(en, domain.Some(domain.Timestamp(-1)), ctx), "Yesterday at 23:59", "-1 ms is the previous day")
 	eq(t, TimeText(en, domain.Some(domain.TimestampFromSecs(-2*86_400)), ctx), "1969-12-30 00:00")
 }
+
+func TestMakeShortTime(t *testing.T) {
+	// NOW = 2020-09-14 16:13:20 UTC.
+	ctx := hctx()
+	st := func(l domain.Timestamp) ShortTime { return MakeShortTime(domain.Some(l), ctx) }
+	eq(t, st(now), ShortTime{Kind: ShortToday, Clock: "16:13", Year: 2020, Month: 9, Day: 14, ThisYear: true})
+	eq(t, st(now.PlusSecs(-86_400)).Kind, ShortYesterday)
+	eq(t, st(now.PlusSecs(-2.0*86_400)), ShortTime{Kind: ShortOlder, Clock: "16:13", Year: 2020, Month: 9, Day: 12, ThisYear: true})
+	eq(t, st(now.PlusSecs(3.0*86_400)).Kind, ShortOlder, "clock skew: never today")
+	old := st(domain.TimestampFromSecs(951_782_400))
+	eq(t, old, ShortTime{Kind: ShortOlder, Clock: "00:00", Year: 2000, Month: 2, Day: 29})
+	eq(t, MakeShortTime(domain.None[domain.Timestamp](), ctx), ShortTime{})
+	tokyo := TimeContext{Now: now, UTCOffsetMinutes: 9 * 60}
+	eq(t, MakeShortTime(domain.Some(now), tokyo), ShortTime{Kind: ShortToday, Clock: "01:13", Year: 2020, Month: 9, Day: 15, ThisYear: true})
+}

@@ -239,6 +239,7 @@ func run() int {
 			Post:       mygo.App.WhenReady,
 			Foreground: func() bool { w := mainUI.Window(); return w != nil && w.IsFocused() },
 			Present:    func() { gate.AfterRelease(mainUI.OpenIncoming) },
+			After:      incomingFocusTimer(kit.CurrentOS()),
 			NewWindow: func() app.IncomingWindow {
 				x, y := incomingPosition(mygo.Screen.PrimaryDisplay().WorkArea)
 				w, err := tryCreateWindow(func() *mygo.Window {
@@ -303,6 +304,15 @@ func run() int {
 
 type activationHost interface {
 	OnActivate(func(hasVisibleWindows bool)) func()
+}
+
+// incomingFocusTimer is the timer of the panel's focus grace (app.IncomingFocusGrace). Only Windows gets one: the lost Answer
+// click was observed there. Elsewhere nil keeps the immediate close on main-window focus.
+func incomingFocusTimer(os kit.OS) func(time.Duration, func()) {
+	if os != kit.Windows {
+		return nil
+	}
+	return func(d time.Duration, f func()) { time.AfterFunc(d, func() { mygo.App.WhenReady(f) }) }
 }
 
 // OnActivate is the explicit Dock/Finder reopen request, distinct from merely

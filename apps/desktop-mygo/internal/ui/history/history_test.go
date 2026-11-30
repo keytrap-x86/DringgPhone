@@ -94,7 +94,7 @@ func count(calls []string, prefix string) (n int) {
 // Parity rows: UI-154.
 func TestRowsGroupsAndWords(t *testing.T) {
 	e := open(t, "en", 1040, 800, false, people())
-	for _, want := range []string{"History", "Today", "Yesterday", "2025-03-05", "Bob Durand", "Alice Martin", "Carl Dupont", "Missed", "Not answered", "Dave Noel"} {
+	for _, want := range []string{"History", "Today", "Yesterday", "March 5, 2025", "Bob Durand", "Alice Martin", "Carl Dupont", "Missed", "Not answered", "Dave Noel"} {
 		if !e.h.Has(want) {
 			t.Errorf("missing %q in %v", want, e.h.TT.Texts())
 		}

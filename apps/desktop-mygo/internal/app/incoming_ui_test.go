@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/state"
@@ -177,4 +178,82 @@ func TestIncomingPanelDoesNotOpenOverFocusedMainOrDuringQuit(t *testing.T) {
 		t.Fatal("the panel factory was not called")
 	}
 	u.Stop()
+}
+
+// Pressing a button of the panel can hand the focus to the main window before
+// the release (Windows): the panel must outlive that, or the click is lost.
+func TestIncomingPanelSurvivesFocusPassingThroughMain(t *testing.T) {
+	source := &incomingSource{snap: Snapshot{State: &state.AppState{Calls: map[domain.CallID]domain.CallInfo{7: {ID: 7, State: domain.CallIncoming}}}}}
+	foreground := false
+	var timers []func()
+	var panels []*incomingPanel
+	u := NewIncomingUI(source, IncomingToolkit{
+		Post:       func(f func()) { f() },
+		Foreground: func() bool { return foreground },
+		NewWindow:  func() IncomingWindow { p := &incomingPanel{}; panels = append(panels, p); return p },
+		After: func(d time.Duration, f func()) {
+			if d != IncomingFocusGrace {
+				t.Fatalf("grace %v, want %v", d, IncomingFocusGrace)
+			}
+			timers = append(timers, f)
+		},
+	})
+	fire := func() {
+		q := timers
+		timers = nil
+		for _, f := range q {
+			f()
+		}
+	}
+	u.Start()
+	if len(panels) != 1 {
+		t.Fatal("no panel for the ringing call")
+	}
+	// The press: the main window takes the focus, then the panel takes it back.
+	foreground = true
+	u.Refresh()
+	u.Refresh()
+	if panels[0].closes != 0 || len(timers) != 1 {
+		t.Fatalf("closes=%d timers=%d: main focus must only arm one deferred close", panels[0].closes, len(timers))
+	}
+	foreground = false
+	u.Refresh()
+	fire()
+	if panels[0].closes != 0 || len(panels) != 1 {
+		t.Fatal("the panel closed although the main window lost the focus again")
+	}
+	// A stale timer must not cut a later grace short.
+	foreground = true
+	u.Refresh()
+	stale := timers
+	foreground = false
+	u.Refresh()
+	foreground = true
+	u.Refresh()
+	for _, f := range stale {
+		f()
+	}
+	if panels[0].closes != 0 {
+		t.Fatal("a stale timer closed the panel")
+	}
+	// The main window keeps the focus: the panel closes after the grace.
+	fire()
+	if panels[0].closes != 1 {
+		t.Fatal("the panel stayed over a focused main window")
+	}
+	// The call ending never waits for the grace.
+	foreground = false
+	u.Refresh()
+	foreground = true
+	u.Refresh()
+	source.snap.State.Calls[7] = domain.CallInfo{ID: 7, State: domain.CallActive}
+	u.Refresh()
+	if len(panels) != 2 || panels[1].closes != 1 {
+		t.Fatal("answering waited for the focus grace")
+	}
+	fire()
+	u.Stop()
+	if panels[1].closes != 1 {
+		t.Fatal("a late timer closed twice")
+	}
 }

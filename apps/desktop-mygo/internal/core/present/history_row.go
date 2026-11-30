@@ -243,3 +243,53 @@ func TimeText(loc i18n.Localizer, at domain.Option[domain.Timestamp], ctx TimeCo
 	y, m, d := civilFromDays(day)
 	return zeroPad(y, 4) + "-" + zeroPad(int64(m), 2) + "-" + zeroPad(int64(d), 2) + " " + hm
 }
+
+// ShortDay tells how a ShortTime relates to today.
+type ShortDay int
+
+// ShortDay values.
+const (
+	// ShortUnknown: the entry has no time.
+	ShortUnknown ShortDay = iota
+	ShortToday
+	ShortYesterday
+	// ShortOlder: any other day (a future one too: clock skew never reads as today).
+	ShortOlder
+)
+
+// ShortTime is the parts of the time of a row that has little room (the recent calls beside the dial pad), in local
+// time. The words and the order of a date belong to the language, so the caller writes them (uistr.ShortTime): today is
+// the Clock alone, yesterday a word, another day its date, with the year only when it is not the current one. The whole
+// TimeText stays in the row's accessible name.
+type ShortTime struct {
+	Kind ShortDay
+	// Clock is "14:32" (24-hour).
+	Clock string
+	Year  int64
+	// Month is 1 to 12.
+	Month, Day int
+	// ThisYear: the date is in the current local year.
+	ThisYear bool
+}
+
+// MakeShortTime splits a time for a short row.
+func MakeShortTime(at domain.Option[domain.Timestamp], ctx TimeContext) ShortTime {
+	ts, ok := at.Get()
+	if !ok {
+		return ShortTime{}
+	}
+	off := int64(ctx.UTCOffsetMinutes) * 60
+	local := floorDiv(ts.Millis(), 1000) + off
+	day, sod := floorDiv(local, 86_400), floorMod(local, 86_400)
+	today := floorDiv(floorDiv(ctx.Now.Millis(), 1000)+off, 86_400)
+	y, m, d := civilFromDays(day)
+	ny, _, _ := civilFromDays(today)
+	st := ShortTime{Kind: ShortOlder, Clock: zeroPad(sod/3600, 2) + ":" + zeroPad((sod%3600)/60, 2), Year: y, Month: int(m), Day: int(d), ThisYear: y == ny}
+	switch day {
+	case today:
+		st.Kind = ShortToday
+	case today - 1:
+		st.Kind = ShortYesterday
+	}
+	return st
+}

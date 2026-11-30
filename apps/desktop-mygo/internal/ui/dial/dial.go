@@ -363,7 +363,7 @@ func (d *Dest) recentList(c *ui.Context, env theme.Env, loc i18n.Localizer, f sh
 			ui.Column(c.Key("recents-rows")).AlignItems(ui.Stretch).Children(func() {
 				for i, r := range d.recents {
 					res := kit.HistoryRow(c, kit.HistoryRowProps{Key: i, Direction: r.Direction, DirectionLabel: r.Label, Name: r.Name, Address: r.Address, Time: r.Time,
-						AccessLabel: r.Name + ", " + r.Label + ", " + r.Time, CanCallBack: r.Address != "", CallBackLabel: uistr.T(loc, uistr.RecentsCall, i18n.A("name", r.Name)),
+						AccessLabel: r.Name + ", " + r.Label + ", " + recentTimeName(r), CanCallBack: r.Address != "", CallBackLabel: uistr.T(loc, uistr.RecentsCall, i18n.A("name", r.Name)),
 						Reveal: true, Divider: i > 0})
 					if res.CallBack || res.Activate {
 						d.place(f, loc, r.Address)
@@ -647,4 +647,12 @@ func ringing(f shell.Frame) bool {
 		}
 	}
 	return false
+}
+
+// recentTimeName is the time in a recent call's accessible name: the whole one, the short one when a source gave no other.
+func recentTimeName(r shell.Recent) string {
+	if r.TimeFull != "" {
+		return r.TimeFull
+	}
+	return r.Time
 }

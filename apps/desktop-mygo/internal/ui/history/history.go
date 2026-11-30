@@ -12,6 +12,7 @@
 package history
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	"dringgphone/desktop/internal/core/state"
 	"dringgphone/desktop/internal/core/wiring"
 	"dringgphone/desktop/internal/kit"
+	uistr "dringgphone/desktop/internal/ui"
 	"dringgphone/desktop/internal/ui/shell"
 )
 
@@ -73,6 +75,8 @@ type item struct {
 	e           domain.HistoryEntry
 	p           present.HistoryRowPresentation
 	date, clock string
+	// when is the time the detail shows: the core's "Today at 14:02" / "Yesterday at 14:02", else the date in the language.
+	when string
 	// heading is the day heading drawn above the row when it is the first of its day.
 	heading string
 }
@@ -348,6 +352,20 @@ func (d *Dest) stamp(loc i18n.Localizer, at domain.Option[domain.Timestamp]) (da
 	return s[:10], s[11:]
 }
 
+// splitDate reads the "2024-05-01" of stamp.
+func splitDate(date string) (year int64, month, day int, ok bool) {
+	if len(date) != len("2006-01-02") || date[4] != '-' || date[7] != '-' {
+		return 0, 0, 0, false
+	}
+	y, e1 := strconv.Atoi(date[:4])
+	m, e2 := strconv.Atoi(date[5:7])
+	d, e3 := strconv.Atoi(date[8:])
+	if e1 != nil || e2 != nil || e3 != nil {
+		return 0, 0, 0, false
+	}
+	return int64(y), m, d, true
+}
+
 // compact is a text with the spaces and the separators of a number taken out, so that "33 4 56" finds "+33456...".
 func compact(s string) string {
 	var b strings.Builder
@@ -408,7 +426,11 @@ func (d *Dest) items(loc i18n.Localizer, f shell.Frame) []item {
 			at = e.EndedAt
 		}
 		date, clock := d.stamp(loc, at)
-		it := item{e: e, p: p, date: date, clock: clock}
+		it := item{e: e, p: p, date: date, clock: clock, when: p.TimeText}
+		y, m, day, dated := splitDate(date)
+		if dated && date != todayDate && date != yesterday {
+			it.when = uistr.LongDateAt(loc, y, m, day, clock)
+		}
 		if !matches(it, q, qc) {
 			continue
 		}
@@ -422,6 +444,9 @@ func (d *Dest) items(loc i18n.Localizer, f shell.Frame) []item {
 				it.heading = tr(loc, strGroupYesterday)
 			default:
 				it.heading = date
+				if dated {
+					it.heading = uistr.LongDate(loc, y, m, day)
+				}
 			}
 		}
 		prev, first = date, false

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/core/present"
 )
 
 // Key is a text of this table.
@@ -98,6 +99,12 @@ const (
 	IncomingOthers
 	IncomingOthersOpen
 	RecentsTitle
+	RecentsYesterday
+	RecentsMonths
+	RecentsDate
+	RecentsDateYear
+	DateMonths
+	DateLongAt
 	RecentsEmpty
 	RecentsCall
 	DialPlaceholderShort
@@ -178,6 +185,12 @@ var table = map[Key]entry{
 	DialSuggestCall:          {"Call “{text}”", "Appeler «\u00a0{text}\u00a0»", "", ""},
 	DialSuggestRecent:        {"Recent", "Récents", "", ""},
 	RecentsTitle:             {"Recent calls", "Appels récents", "", ""},
+	RecentsYesterday:         {"Yesterday", "Hier", "", ""},
+	RecentsMonths:            {"Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec", "janv.,févr.,mars,avr.,mai,juin,juil.,août,sept.,oct.,nov.,déc.", "", ""},
+	RecentsDate:              {"{month} {day}", "{day} {month}", "", ""},
+	RecentsDateYear:          {"{month} {day}, {year}", "{day} {month} {year}", "", ""},
+	DateMonths:               {"January,February,March,April,May,June,July,August,September,October,November,December", "janvier,février,mars,avril,mai,juin,juillet,août,septembre,octobre,novembre,décembre", "", ""},
+	DateLongAt:               {"{date} at {time}", "{date} à {time}", "", ""},
 	RecentsEmpty:             {"No recent calls", "Aucun appel récent", "", ""},
 	RecentsCall:              {"Call {name}", "Appeler {name}", "", ""},
 	CallsNew:                 {"New call", "Nouvel appel", "", ""},
@@ -317,4 +330,51 @@ func FrenchTexts() []string {
 		}
 	}
 	return out
+}
+
+// ShortTime writes a present.ShortTime in the language of loc: "14:32" today, "Yesterday" / "Hier", otherwise the date
+// with the month's short name in the language's order ("Sep 12" / "12 sept."), and the year when it is not the current
+// one ("Sep 12, 2019" / "12 sept. 2019"). The first of a French month is "1er".
+func ShortTime(loc i18n.Localizer, st present.ShortTime) string {
+	switch st.Kind {
+	case present.ShortUnknown:
+		return loc.T(i18n.UnknownTime)
+	case present.ShortToday:
+		return st.Clock
+	case present.ShortYesterday:
+		return T(loc, RecentsYesterday)
+	}
+	months := strings.Split(T(loc, RecentsMonths), ",")
+	month := "?"
+	if st.Month >= 1 && st.Month <= len(months) {
+		month = months[st.Month-1]
+	}
+	day := itoa(int64(st.Day))
+	if st.Day == 1 && isFrench(loc) {
+		day = "1er"
+	}
+	if st.ThisYear {
+		return T(loc, RecentsDate, i18n.A("month", month), i18n.A("day", day))
+	}
+	return T(loc, RecentsDateYear, i18n.A("month", month), i18n.A("day", day), i18n.A("year", itoa(st.Year)))
+}
+
+// LongDate writes a whole date in the language of loc: "March 5, 2025" / "5 mars 2025" (the first of a French month is
+// "1er"). A month outside 1 to 12 is "?".
+func LongDate(loc i18n.Localizer, year int64, month, day int) string {
+	months := strings.Split(T(loc, DateMonths), ",")
+	name := "?"
+	if month >= 1 && month <= len(months) {
+		name = months[month-1]
+	}
+	d := itoa(int64(day))
+	if day == 1 && isFrench(loc) {
+		d = "1er"
+	}
+	return T(loc, RecentsDateYear, i18n.A("month", name), i18n.A("day", d), i18n.A("year", itoa(year)))
+}
+
+// LongDateAt is LongDate with the clock: "March 5, 2025 at 14:02" / "5 mars 2025 à 14:02".
+func LongDateAt(loc i18n.Localizer, year int64, month, day int, clock string) string {
+	return T(loc, DateLongAt, i18n.A("date", LongDate(loc, year, month, day)), i18n.A("time", clock))
 }

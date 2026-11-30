@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"dringgphone/desktop/internal/kit"
+	uistr "dringgphone/desktop/internal/ui"
 
 	"dringgphone/desktop/internal/app"
 	"dringgphone/desktop/internal/core/i18n"
@@ -72,9 +73,10 @@ func collect(e *app.Env, loc i18n.Localizer, text string, limit int) []Suggestio
 // Recent is one recent call of the list pane of Dial: already sanitised and translated.
 type Recent struct {
 	Name, Address string
-	// Label is the direction word ("Missed", "Outgoing"), Time the time text.
-	Label, Time string
-	Direction   kit.HistoryDirection
+	// Label is the direction word ("Missed", "Outgoing"); Time the short time the row shows ("14:32", "Yesterday",
+	// "Sep 13"), TimeFull the whole one for the accessible name ("Today at 14:32").
+	Label, Time, TimeFull string
+	Direction             kit.HistoryDirection
 }
 
 // RecentSource is the OPTIONAL second interface of a SuggestionSource: the last calls of the history, for the list pane of Dial. A
@@ -115,7 +117,12 @@ func (s *CoreSuggestions) Recents(limit int, done func([]Recent)) {
 			case present.HistoryIncoming:
 				dir = kit.DirIncoming
 			}
-			out = append(out, Recent{Name: row.Title, Address: addr, Label: row.Label, Time: row.TimeText, Direction: dir})
+			at := h.StartedAt
+			if !at.IsSome() {
+				at = h.EndedAt
+			}
+			short := uistr.ShortTime(loc, present.MakeShortTime(at, ctx))
+			out = append(out, Recent{Name: row.Title, Address: addr, Label: row.Label, Time: short, TimeFull: row.TimeText, Direction: dir})
 		}
 	}, func() { done(out) })
 }

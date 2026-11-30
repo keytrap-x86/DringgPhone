@@ -37,6 +37,21 @@ func DirectionIcon(d HistoryDirection) *ui.SVG {
 	return IconPhoneOutgoing
 }
 
+// DirectionColor is the colour of a direction's glyph: outgoing in the accent, answered incoming in the success colour,
+// missed in the danger colour, not answered in the warning one. The glyphs differ too, and a missed or unanswered call has
+// its word, so the kind is never told by colour alone.
+func DirectionColor(env theme.Env, d HistoryDirection) ui.Color {
+	switch d {
+	case DirIncoming:
+		return env.P.Success
+	case DirMissed:
+		return env.P.Danger
+	case DirNotAnswered:
+		return env.P.Warning
+	}
+	return env.P.Accent
+}
+
 // The space between the main block (name, time) and the revealed trailing button is tokens.RowGap (10), and the button keeps
 // tokens.RowTrailPadEnd from the right edge so that its own focus outline never touches the 2 DIP outline of the selected row.
 //
@@ -183,8 +198,8 @@ type HistoryRowResult struct {
 	Rect                       ui.Rect
 }
 
-// HistoryRow draws one entry: the direction icon (missed in the danger
-// colour, with the word), the name, a second line, the time in mono and the
+// HistoryRow draws one entry: the direction icon in its DirectionColor (a missed
+// call with the word), the name, a second line, the time in mono and the
 // call-back button.
 func HistoryRow(c *ui.Context, p HistoryRowProps) HistoryRowResult {
 	var res HistoryRowResult
@@ -195,9 +210,9 @@ func HistoryRow(c *ui.Context, p HistoryRowProps) HistoryRowResult {
 	}
 	missed := p.Direction == DirMissed
 	showWord := (missed || p.Direction == DirNotAnswered) && p.DirectionLabel != ""
-	iconCol, wordCol := env.P.TextMuted, env.P.TextSecondary
+	iconCol, wordCol := DirectionColor(env, p.Direction), env.P.TextSecondary
 	if missed {
-		iconCol, wordCol = env.P.Danger, env.P.Danger
+		wordCol = env.P.Danger
 	}
 	sh := rowShell{Selected: p.Selected, AccessName: name, Key: p.Key, Divider: p.Divider, Reveal: p.Reveal, List: p.List}
 	var back bool

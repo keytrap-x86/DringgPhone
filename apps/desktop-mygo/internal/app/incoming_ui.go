@@ -2,6 +2,7 @@ package app
 
 import (
 	"sync/atomic"
+	"time"
 
 	"dringgphone/desktop/internal/core/domain"
 )
@@ -25,7 +26,20 @@ type IncomingToolkit struct {
 	// the UI goroutine and must recheck ringing/quitting after any deferred gate.
 	// The existing incoming card is available over every main-window destination.
 	Present func()
+	// After runs f on the UI goroutine once d has passed. It delays the close that
+	// main-window focus asks for (IncomingFocusGrace). Nil closes at once.
+	After func(d time.Duration, f func())
 }
+
+// IncomingFocusGrace is how long the panel outlives the main window gaining the
+// focus while a call still rings. Owner observation (Windows, 2026-11-30): the
+// panel vanished the moment Answer was pressed, the main window came forward and
+// the call was not answered. Presumed cause, not verified natively: the press
+// itself passes the focus through the main window, and closing at once destroyed
+// the panel before the release. The close is therefore rechecked after the grace
+// and happens only if the main window still has the focus then. Answer, decline,
+// end and shutdown close at once.
+const IncomingFocusGrace = 500 * time.Millisecond
 
 type incomingCore interface {
 	Snapshot() Snapshot
@@ -46,6 +60,10 @@ type IncomingUI struct {
 	queued    atomic.Bool
 	stopped   atomic.Bool
 	seen      map[domain.CallID]struct{}
+	// grace counts the deferred focus closes asked for; a later one, or anything
+	// that settles the panel first, makes the earlier ones stale.
+	grace     uint64
+	graceOpen bool
 }
 
 func NewIncomingUI(c incomingCore, tk IncomingToolkit) *IncomingUI {
@@ -97,10 +115,15 @@ func (u *IncomingUI) Refresh() {
 	if newCall && !s.Quitting && !u.core.Quitting() && u.tk.Present != nil {
 		u.tk.Present()
 	}
-	if !ringing || s.Quitting || u.core.Quitting() || u.tk.Foreground() {
+	if !ringing || s.Quitting || u.core.Quitting() {
 		u.close()
 		return
 	}
+	if u.tk.Foreground() {
+		u.closeForFocus()
+		return
+	}
+	u.graceOpen = false // the main window lost the focus again: the panel stays
 	if u.win == nil {
 		u.win = u.tk.NewWindow()
 		if u.win != nil {
@@ -121,7 +144,34 @@ func (u *IncomingUI) Refresh() {
 	u.win.Update(func() {})
 }
 
+// closeForFocus closes the panel because the main window has the focus: at once
+// when there is no timer, else after IncomingFocusGrace if that is still so.
+func (u *IncomingUI) closeForFocus() {
+	if u.win == nil || u.tk.After == nil {
+		u.close()
+		return
+	}
+	if u.graceOpen {
+		return
+	}
+	u.graceOpen = true
+	u.grace++
+	asked := u.grace
+	u.tk.After(IncomingFocusGrace, func() {
+		if u.stopped.Load() || !u.graceOpen || u.grace != asked {
+			return
+		}
+		u.graceOpen = false
+		if u.tk.Foreground() {
+			u.close()
+			return
+		}
+		u.Refresh()
+	})
+}
+
 func (u *IncomingUI) close() {
+	u.graceOpen = false
 	w := u.win
 	u.win = nil
 	if u.closedOff != nil {

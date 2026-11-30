@@ -6,7 +6,7 @@
 
 **A fast, native SIP softphone for macOS, Windows, iOS and Android.**
 
-No browser engine, no account with us: bring your own SIP provider and call.
+No browser engine inside: bring your own SIP provider and call.
 
 [Download](https://github.com/keytrap-x86/DringgPhone/releases/latest) ·
 [Desktop app](apps/desktop-mygo) ·
@@ -24,7 +24,7 @@ No browser engine, no account with us: bring your own SIP provider and call.
 
 Most softphones are either a web page in a wrapper or a decade-old native app. Dringg Phone is one small SIP engine
 written in C++ on top of [PJSIP](https://www.pjsip.org), with a truly native app on each platform. The desktop app is a
-single ~30 MB download that starts instantly and draws its own interface with no webview.
+10 to 15 MB download that draws its own interface, with no webview.
 
 ## Features
 
@@ -36,7 +36,7 @@ single ~30 MB download that starts instantly and draws its own interface with no
   device selection.
 - **Looks right**: light, dark and high-contrast themes; English and French.
 - **Updates itself**: signed updates delivered from this repository's releases.
-- **On your phone too**: incoming calls through CallKit and push on iOS, and through push on Android.
+- **On your phone too**: native iOS (CallKit) and Android apps on the same engine.
 
 <div align="center">
 <img src="docs/images/call-light.png" width="760" alt="An active call in the light theme">

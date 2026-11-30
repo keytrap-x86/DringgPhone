@@ -4,6 +4,7 @@ import (
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/intents"
+	"dringgphone/desktop/internal/core/present"
 )
 
 // DialCallPlacing is the shared Dial/Contacts placement state. Like all destination view state it is read on the UI goroutine.
@@ -25,7 +26,7 @@ func (w *Window) PlaceDialCall(destination string, account domain.Option[domain.
 	w.dialPlacing = true
 	w.dialPlaceGeneration++
 	generation := w.dialPlaceGeneration
-	w.core.PlaceCall(destination, account, func(id domain.CallID, err error) {
+	w.core.PlaceCall(present.DialURI(destination), account, func(id domain.CallID, err error) {
 		// A callback belongs to precisely one request. Even a duplicated stale completion cannot release a later request's guard.
 		if !w.dialPlacing || generation != w.dialPlaceGeneration {
 			return

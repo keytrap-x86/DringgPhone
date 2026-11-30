@@ -146,7 +146,7 @@ func TestWideDialIsOneColumnWithRecents(t *testing.T) {
 				placed = a
 			}
 		}
-		if placed != "place 710@sip.example.org" {
+		if placed != "place sip:710@sip.example.org" { // the entry's own URI: the core refuses a bare "user@host"
 			t.Fatalf("%d: one gesture placed %q (asked %v)", w, placed, h.Fake.Asked())
 		}
 	}

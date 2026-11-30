@@ -76,7 +76,10 @@ type Recent struct {
 	// Label is the direction word ("Missed", "Outgoing"); Time the short time the row shows ("14:32", "Yesterday",
 	// "Sep 13"), TimeFull the whole one for the accessible name ("Today at 14:32").
 	Label, Time, TimeFull string
-	Direction             kit.HistoryDirection
+	// Destination is what a call back dials: the entry's own URI when it is a sip:/sips: one (its scheme is kept), else
+	// empty and Address is dialled.
+	Destination string
+	Direction   kit.HistoryDirection
 }
 
 // RecentSource is the OPTIONAL second interface of a SuggestionSource: the last calls of the history, for the list pane of Dial. A
@@ -122,7 +125,11 @@ func (s *CoreSuggestions) Recents(limit int, done func([]Recent)) {
 				at = h.EndedAt
 			}
 			short := uistr.ShortTime(loc, present.MakeShortTime(at, ctx))
-			out = append(out, Recent{Name: row.Title, Address: addr, Label: row.Label, Time: short, TimeFull: row.TimeText, Direction: dir})
+			dest := ""
+			if uri := present.Destination(h.RemoteURI); present.HasSipScheme(uri) && !strings.ContainsAny(uri, " <>\"") {
+				dest = uri
+			}
+			out = append(out, Recent{Name: row.Title, Address: addr, Label: row.Label, Time: short, TimeFull: row.TimeText, Direction: dir, Destination: dest})
 		}
 	}, func() { done(out) })
 }

@@ -366,7 +366,11 @@ func (d *Dest) recentList(c *ui.Context, env theme.Env, loc i18n.Localizer, f sh
 						AccessLabel: r.Name + ", " + r.Label + ", " + recentTimeName(r), CanCallBack: r.Address != "", CallBackLabel: uistr.T(loc, uistr.RecentsCall, i18n.A("name", r.Name)),
 						Reveal: true, Divider: i > 0})
 					if res.CallBack || res.Activate {
-						d.place(f, loc, r.Address)
+						dest := r.Destination
+						if dest == "" {
+							dest = r.Address
+						}
+						d.place(f, loc, dest)
 					}
 				}
 			})

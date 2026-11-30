@@ -88,3 +88,22 @@ func TestDisabledReasons(t *testing.T) {
 	isTrue(t, CallDisabledReason(en, run, true, true, "6", false, 3).IsNone())
 	eq(t, optStr(CallDisabledReason(en, run, true, true, "6", false, 4)), "Some(Maximum of 4 calls reached. End a call first.)")
 }
+
+// The core refuses "user@host" (owner report, Windows, 2026-11-30: the call-back of a recent call failed): a dial surface
+// gives it the sip: scheme; a URI, a number and a bare user part pass unchanged.
+func TestDialURIAddsTheSchemeToAnAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"2015@centrex.example.org":       "sip:2015@centrex.example.org",
+		"  bob@example.org ":             "sip:bob@example.org",
+		"sip:bob@example.org":            "sip:bob@example.org",
+		"SIPS:bob@example.org":           "SIPS:bob@example.org",
+		"+33123456789":                   "+33123456789",
+		"710":                            "710",
+		"":                               "",
+		"sip:2015@centrex.example.org:5": "sip:2015@centrex.example.org:5",
+	} {
+		if got := DialURI(in); got != want {
+			t.Errorf("DialURI(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

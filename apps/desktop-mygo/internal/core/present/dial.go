@@ -55,6 +55,23 @@ func AccessibilityLabel(loc i18n.Localizer, digit rune, letters string) string {
 // Destination is the destination handed to the core: whitespace trimmed, nothing else changed (the core validates).
 func Destination(text string) string { return strings.TrimSpace(text) }
 
+// HasSipScheme reports whether a destination starts with "sip:" or "sips:" (any case).
+func HasSipScheme(text string) bool {
+	t := strings.ToLower(strings.TrimSpace(text))
+	return strings.HasPrefix(t, "sip:") || strings.HasPrefix(t, "sips:")
+}
+
+// DialURI is the destination a dial surface hands to the core. The core takes a sip:/sips: URI or a bare user part; an
+// address written "user@host" (typed, or the address a history row or a contact shows) is neither, and was refused. It
+// becomes "sip:user@host". Everything else is Destination(text), unchanged: the core still validates.
+func DialURI(text string) string {
+	d := Destination(text)
+	if d == "" || HasSipScheme(d) || !strings.Contains(d, "@") {
+		return d
+	}
+	return "sip:" + d
+}
+
 // SanitisePaste sanitises PASTED text: removes control characters (CR/LF/tab), trims, and strips visual separators
 // from telephone-style numbers ("(555) 123-4567" -> "5551234567"). SIP URIs and anything else are kept as typed. The
 // implementation is shared with package contacts (textutil.SanitisePaste).

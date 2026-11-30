@@ -1380,3 +1380,17 @@ Requested: the updater in the Windows release. Owner decisions: MyGo's per-user 
 | The same dry run WITH the installer | **Failed locally**: Homebrew `makensis` 3.12 aborts with `std::bad_alloc`. The installer step has therefore never been executed anywhere. |
 
 Not executed: `release-windows.ps1` on Windows (the static link, NSIS, the installer, the copies and receipts); an install, an uninstall or an update on Windows. The throwaway key was deleted. Nothing was built for delivery, signed, uploaded or published.
+
+## MyGo Windows 0.2.0 release with installer and update files (2026-12-01)
+
+Requested: run the Windows release build on the owner's PC over SSH. The update key pair had been copied there on the owner's instruction (`%APPDATA%\mygo\update-keys`, outside the checkout, secret key readable by the user only; digests identical to the Mac's). Build: `pnpm release:desktop:mygo` at `91a90f1` on Windows 11, `DRINGG_UPDATE_KEY_FILE` set, `DRINGG_DIST_SUBDIR=updater-0.2.0-20261201` (the earlier 0.2.0 EXE in the default folder was left alone), installed `makensis` v3.11. Log: `apps/desktop-mygo/.local/windows-release-0.2.0.log`.
+
+| Step | Result |
+| --- | --- |
+| `release-windows.ps1`, first run of the reworked script | **Passed, exit 0**: static dependencies up to date, static core, `mygo build` with the installer ("Created dringgphone-mygo-setup-0.2.0-amd64.exe") and the update files ("No delta updates: no version is published yet"), headless linked-core tests (`internal/dgcore` ok), the script's manifest, signature (`cmd/updatefiles -verify`: "verified") and archive checks, copies and receipts. |
+| Files, copied to the Mac (`build/desktop-mygo/dist/windows-updater-0.2.0-20261201/`) | `dringgphone-0.2.0-windows-amd64.exe` 29,696,000 bytes, SHA256 `d66f47de05f1d48f8495b30abaa2e4f146630c2565ca8a35168d99f9803d59a2`; `dringgphone-mygo-setup-0.2.0-amd64.exe` 10,205,531 bytes, SHA256 `2b3e6dcce91c904ecefdb7888f89d6a7f31613e8f47361e6fb5bf1109dda4815`; `dringgphone-mygo-0.2.0-windows-amd64.tar.gz` 14,673,091 bytes, SHA256 `75a339eea36f0ae469924a0dad1631b9b628116d02f225545294b754ec01079c`; `update-windows-amd64.json`. |
+| Independent checks on the Mac | **Passed**: `cmd/updatefiles -verify -target windows-amd64` with the repository's profile; the archive holds `.mygo-files`, `DringgPhone.exe`, `icon.png`, `sounds`, and its executable has the portable EXE's digest; the receipt's digests match the copied files; the manifest URL is the `v0.2.0` release's; neither the receipts nor the build log contain the secret key. |
+
+Not executed: the installer, an install, an uninstall, the app, or an update on Windows (the receipt records `installerExecuted: false`, `windowsRuntimeExecuted: false`); Authenticode signing (none). Nothing was uploaded: the Windows files are not in the `v0.2.0` release.
+
+On the owner's explicit instruction the Windows files were added to the published release `v0.2.0` on 2026-12-01: the installer, the portable EXE and the update archive first; the archive was then downloaded from the manifest's URL and found identical; `update-windows-amd64.json` was uploaded last. Verified afterwards without credentials: `releases/latest/download/update-windows-amd64.json` is identical to the built manifest, `cmd/updatefiles -verify` accepts the downloaded pair with the profile's public key, the installer download is identical, and both macOS manifests are still served. The release notes now describe the Windows files (not code-signed). Not executed: the installer, an install or an update check on Windows.

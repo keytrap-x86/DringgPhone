@@ -670,3 +670,7 @@ Production macOS 0.2.0 is built for arm64 and Intel in `build/desktop-mygo/dist/
 The owner then had `v0.2.0` published as the repository's latest GitHub release (macOS ZIPs, update archives and manifests; verified from the public URLs). The Windows 0.2.0 build is still to be made on the Windows PC.
 
 Windows updater (2026-12-01): the Windows release script now produces MyGo's per-user installer and signed update files next to the portable EXE, and the app lets only the installed Windows copy update. Decisions by the owner: installer as the updatable form, signing on the Windows PC. Nothing of it has run on Windows yet; the build needs the Windows PC and a copy of the update key there.
+
+The Windows 0.2.0 release was then built on the owner's PC (portable EXE, per-user installer, signed update archive and manifest; first run of the reworked script, exit 0) and verified again on the Mac. It is not uploaded to `v0.2.0` yet, and neither the installer nor an update has been run on Windows.
+
+The Windows files are now in the published `v0.2.0` release (installer, portable EXE, update archive, manifest). From here every latest release must carry three manifests: `darwin-arm64`, `darwin-amd64` and `windows-amd64`. Open: a first install and update check on Windows, by the owner.

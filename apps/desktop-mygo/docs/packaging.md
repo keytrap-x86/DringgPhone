@@ -385,7 +385,7 @@ no module/DSO loading and those directories do not exist), but a distribution bu
 `scripts/build-deps-apple.sh`) configure OpenSSL with a neutral `--prefix` / `--openssldir` and `no-autoload-config`, and compile the
 core with `-ffile-prefix-map=<repo>=.` for the four `__FILE__` strings.
 
-## Self-update releases (macOS published as v0.2.0; Windows script ready, not run; 2026-12-01)
+## Self-update releases (macOS and Windows published as v0.2.0; 2026-12-01)
 
 The app side is described in `conventions.md`, "Updates". The feed is configured in `mygo.release.json` (never in `mygo.json`:
 the Dev profile stays without updates):
@@ -437,7 +437,8 @@ key, signature, extraction, modes and links. Re-run it after every MyGo upgrade.
 **What a release must respect.**
 - Installed 0.1.0 copies have no feed linked in: they never update. The first build made with `updates` is installed by hand;
   only a LATER release with a higher version reaches it.
-- Each release carries the archive and the manifest of every shipped target (`darwin-arm64` and `darwin-amd64`): a copy reads
+- Each release carries the archive and the manifest of every shipped target (`darwin-arm64`, `darwin-amd64` and, since
+  the Windows files joined `v0.2.0` on 2026-12-01, `windows-amd64`): a copy reads
   only its own `update-<target>.json` from the latest release, and a missing one fails that platform's checks.
 - A copy can update only where it can write next to its bundle (`/Applications` for an administrator, `~/Applications`). The
   production entitlements (`apps/macos/Resources/DringgPhone.entitlements`: audio input only, no App Sandbox) do not prevent it.
@@ -445,7 +446,7 @@ key, signature, extraction, modes and links. Re-run it after every MyGo upgrade.
   while the installed Go was 1.26.4 and 1.27.4 came from the module cache ("checksum database disabled"). It passed with the
   cached 1.27.4 toolchain's `bin` first on `PATH`; the 0.2.0 finalize runs on this Mac were made that way.
 
-**Windows (2026-12-01; script changed, NOT yet run on Windows).** Owner decisions: the updatable Windows form is MyGo's
+**Windows (2026-12-01; built once on the owner's PC, exit 0, with `makensis` v3.11; the installer and an update have NOT been run).** Owner decisions: the updatable Windows form is MyGo's
 per-user installer, and the update files are signed on the Windows PC. `release-windows.ps1` (`pnpm release:desktop:mygo`) now:
 
 - requires the key: `DRINGG_UPDATE_KEY_FILE` (the path of a copy of `mygo-update.key`) or `MYGO_UPDATER_PRIVATE_KEY`. The key

@@ -401,7 +401,8 @@ the Dev profile stays without updates):
 - The feed repository is `keytrap-x86/DringgPhone`, made public by the owner on 2026-11-30. Installed copies fetch the manifest
   and the archive without credentials, and the feed is linked into every shipped executable, so the repository must stay
   public and keep its name.
-- No production build has been made with this profile yet: the released 0.1.0 packages predate it and never update.
+- The first production build with this profile is 0.2.0 (2026-11-30, `build/desktop-mygo/dist/production-0.2.0-20261130`,
+  macOS arm64 and Intel, with update files). It is not published. The 0.1.0 packages predate the profile and never update.
 
 Owner decision (2026-11-30): plain `v` tags, no `tagPrefix`. The app's releases are tagged `v<version>` and copies read
 `https://github.com/keytrap-x86/DringgPhone/releases/latest/download/update-darwin-<arch>.json`. Consequence to respect: the
@@ -441,7 +442,7 @@ key, signature, extraction, modes and links. Re-run it after every MyGo upgrade.
   production entitlements (`apps/macos/Resources/DringgPhone.entitlements`: audio input only, no App Sandbox) do not prevent it.
 - Observed on 2026-11-30 in the agent's environment: the relink of `verify-production-metadata.py` (`GOSUMDB=off`) was refused
   while the installed Go was 1.26.4 and 1.27.4 came from the module cache ("checksum database disabled"). It passed with the
-  cached 1.27.4 toolchain's `bin` first on `PATH`. Whether the owner's finalize run meets it is not confirmed.
+  cached 1.27.4 toolchain's `bin` first on `PATH`; the 0.2.0 finalize runs on this Mac were made that way.
 
 **Limits.** No delta updates (every update downloads the whole archive, about 13.6 MB for arm64 in the dry run). Windows and
 Linux have no update files step. `release-windows.ps1` therefore writes its project profile WITHOUT the `updates` section:

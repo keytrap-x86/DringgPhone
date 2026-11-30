@@ -662,3 +662,7 @@ The owner then chose GitHub releases as the feed. The macOS release pipeline now
 On 2026-11-30 the owner made `keytrap-x86/DringgPhone` public so that its releases can be the update feed. One owner input remains: the public key of `mygo keygen`. The owner chose plain `v<version>` tags: the repository's latest release must therefore always be a Go/MyGo desktop release.
 
 The owner then generated the update key pair; `mygo.release.json` now carries the public key and the feed (`keytrap-x86/DringgPhone`, plain `v` tags). The Windows release script leaves the section out of its build until Windows update files exist. The next production macOS build is the first that can update; it has not been built.
+
+## Go/MyGo 0.2.0 (2026-11-30)
+
+Production macOS 0.2.0 is built for arm64 and Intel in `build/desktop-mygo/dist/production-0.2.0-20261130/`: Developer ID signed, notarized, stapled, with the signed update archive and manifest of each architecture. It is the first build that reads the update feed. It is not published: the GitHub release `v0.2.0` (both archives, then both manifests) needs the owner's authorization. The Windows 0.2.0 release is not built: it needs the Windows PC. Evidence in `TEST_REPORT.md`.

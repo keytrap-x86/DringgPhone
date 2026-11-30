@@ -402,7 +402,8 @@ the Dev profile stays without updates):
   and the archive without credentials, and the feed is linked into every shipped executable, so the repository must stay
   public and keep its name.
 - The first production build with this profile is 0.2.0 (2026-11-30, `build/desktop-mygo/dist/production-0.2.0-20261130`,
-  macOS arm64 and Intel, with update files). It is not published. The 0.1.0 packages predate the profile and never update.
+  macOS arm64 and Intel, with update files), published on the owner's instruction as the GitHub release `v0.2.0`, the
+  repository's latest release. The 0.1.0 packages predate the profile and never update.
 
 Owner decision (2026-11-30): plain `v` tags, no `tagPrefix`. The app's releases are tagged `v<version>` and copies read
 `https://github.com/keytrap-x86/DringgPhone/releases/latest/download/update-darwin-<arch>.json`. Consequence to respect: the

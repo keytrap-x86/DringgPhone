@@ -1,6 +1,6 @@
 # Packaging MyGo builds
 
-Status: 2026-11-27. Separate production and development profiles. macOS production and the Windows standalone
+Separate production and development profiles. macOS production and the Windows standalone
 release use `org.dringg.phone.mygo`; Dev platform packages retain their separate identity. The fully static Windows
 EXE supersedes the DLL-bearing ZIP for requested release delivery; that ZIP remains a supported Dev artifact. Output goes to
 `build/desktop-mygo/dist/` at the repository root (git-ignored through the root `/build/` rule; `git check-ignore` confirms
@@ -34,7 +34,7 @@ for both building and collection. A missing or mismatched receipt fails; a Dev Z
 
 `mygo.release.json` contains the release display name `Dringg Phone` and identifier `org.dringg.phone.mygo`. The build
 copies it into a generated project instead of replacing the tracked `mygo.json`. Its data folder, credential service
-and preference namespace stay separate from MyGo Dev, the native macOS app and GPUI. The release tags are
+and preference namespace stay separate from MyGo Dev, the other Dringg Phone apps. The release tags are
 `release,mygo_static,mygo_noinspector,mygo_nodownload`; the SDK builds a stripped, optimized, trimpath GUI executable.
 `DRINGG_CORE_LIB` is disabled in this profile, and static loading rejects any image other than the running EXE.
 The merged runtime also pins the release identity and ignores `DRINGG_APP_ID`; canonical production helpers and
@@ -52,7 +52,7 @@ are already embedded. The existing purego function table binds all 38 `dg_*` exp
 `GetModuleHandleEx`; it loads no `dringg.dll`, ships no runtime DLLs and unpacks no native libraries or resources.
 The release gate checks x64 GUI PE metadata, all bound exports and an import table containing Windows system
 libraries only, including rejection of dynamic Visual C++/UCRT dependencies. Headless linked-core lifetime/callback
-checks and exact build results belong in [`TEST_REPORT.md`](../../../docs/TEST_REPORT.md).
+checks are not a statement about GUI, provider or hardware behavior.
 
 The Windows release is unsigned. This workflow creates no installer, launches no app and publishes nothing.
 GUI, provider calls, physical media and operating-system behavior remain separate validation gates.
@@ -82,10 +82,9 @@ After successful packaging, the root task stages the complete archive as
 Linux retains its `.tar.gz` extension; Go's `amd64` is labeled `x64` in root releases.
 `pnpm release:collect --kind desktop-mygo --platform windows/amd64` collects the exact existing package;
 `pnpm release:collect` also includes standard MyGo packages and verified standalone releases. `DRINGG_DIST_SUBDIR=<name>` applies to building and collection.
-A missing explicit package fails; a bare executable is never substituted. Executed build/package checks belong in
-[`TEST_REPORT.md`](../../../docs/TEST_REPORT.md); no app launch or runtime verification follows from collecting a package.
+A missing explicit package fails; a bare executable is never substituted. No app launch or runtime verification follows from collecting a package.
 
-| Target | Script | Produces | Executed scope (2026-11-27) |
+| Target | Script | Produces | Scope |
 |---|---|---|---|
 | `make package-macos` | `scripts/package-macos.sh [arm64\|amd64]` | `dist/macos-<arch>/Dringg Phone Dev.app` | ARM64 and Intel packages built/checked; app GUI **never launched**; final authorized signing below |
 | `make package-windows` | `scripts/package-windows.sh [amd64\|arm64 ...]` | exe in `dist/.stage`, then `dist/windows-<arch>/DringgPhoneDev/` + zip | exe **compiled, not executed**; layout needs the DLL (input) |
@@ -102,15 +101,11 @@ the same for their layout, even when the input is missing, so no old layout surv
 that bundle's program is running (`ps` on the exact executable path; exit status 4 with a message): quit the app first, or
 build elsewhere with `DRINGG_DIST_SUBDIR`.
 
-## Production macOS profile (2026-11-27)
+## Production macOS profile
 
-Current production ZIPs, both macOS 14+: [ARM64](../../../build/desktop-mygo/dist/production-0.1.0-20261127/dringgphone-mygo-0.1.0-macos-arm64-release.zip), **13,221,030 bytes**, SHA256 `bf7f275d626376c94a1dd31abf8d2eb2c7ef8be6a2904df98085c740c54d9a11`; [Intel x86_64](../../../build/desktop-mygo/dist/production-0.1.0-20261127/dringgphone-mygo-0.1.0-macos-x86_64-release.zip), **13,941,976 bytes**, SHA256 `aa0967c34ff06b136ec67cc2d079a2fa4d0690d5e30b647ee634683580dbe72c`. Developer ID signature, accepted notarization/stapled ticket, strict codesign and Gatekeeper assessment pass for the canonical and extracted apps; extracted bytes/modes match. [Production release report](../../../build/desktop-mygo/dist/production-0.1.0-20261127/RELEASE-REPORT.json).
-
-Seven mandatory headless tests per CPU passed with the exact production cores: **14 total, no skips**. These harness executables were built **without the release tag**, using null audio, TLS disabled, temporary persistence/in-memory credentials and refused loopback only; Intel ran under Rosetta on Apple Silicon. They do not execute the production app, normal production trust, real stores, GUI or physical Intel hardware. [ARM64 core fixture receipt](../../../build/desktop-mygo/dist/production-0.1.0-20261127/headless-validation-arm64/PACKAGED-CORE-VALIDATION.json), [Intel core fixture receipt](../../../build/desktop-mygo/dist/production-0.1.0-20261127/headless-validation-amd64/PACKAGED-CORE-VALIDATION.json).
-
-`mygo.release.json` defines production 0.1.0: `org.dringg.phone.mygo`, `Dringg Phone.app`, both bundle names
+`mygo.release.json` defines the production profile: `org.dringg.phone.mygo`, `Dringg Phone.app`, both bundle names
 `Dringg Phone`, macOS 14+, production microphone text and `sip`/`sips`/`tel` declarations. Dev `mygo.json` remains
-`org.dringg.phone.mygo.dev`; legacy native `org.dringg.phone` and Rust `org.dringg.phone.desktop` are protected.
+`org.dringg.phone.mygo.dev`; the identifiers `org.dringg.phone` and `org.dringg.phone.desktop` are protected.
 Release builds ignore `DRINGG_APP_ID`, use `DringgPhoneDesktop.org.dringg.phone.mygo` for data/cache/logs and
 `org.dringg.phone.mygo.sip` for credentials. No automatic Dev/legacy import or data read is implemented.
 
@@ -138,8 +133,7 @@ BuildInfo confirms tags/CGO rather than exposing linker flags. The ordinary Dev 
   macOS reads `CFBundleDisplayName`, then `CFBundleName` (MyGo `internal/darwin/app.go`), i.e. "Dringg Phone Dev"; Windows and
   Linux use the `name` linked in by `mygo build` (`packageName`), i.e. "DringgPhone". The window title and the app's own
   texts use `kit.DefaultAppName` ("Dringg Phone"), so they do not say "Dev". The macOS bundle is renamed to
-  `Dringg Phone Dev.app` when copied out of the MyGo staging folder. The older `scripts/build-{macos,windows,linux}.sh` are thin
-  wrappers around the `package-*.sh` scripts.
+  `Dringg Phone Dev.app` when copied out of the MyGo staging folder.
 * No URL scheme: `mygo.json` has no `urlSchemes` (macOS `CFBundleURLTypes`, Linux `MimeType`) and the Linux `.desktop` has no
   `MimeType`. `package-check` fails if `urlSchemes` appears in `mygo.json` or `CFBundleURLTypes` in the bundle.
 * Data (read from `internal/app/storage.go`, `AppIdentity.DataFolderName`, `paths_test.go`, `hardening_test.go`; not run), folder
@@ -174,40 +168,23 @@ only from the DLL's own folder and System32, never the current directory or `PAT
 therefore sit beside `dringg.dll`, including the Visual C++ runtime (`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`,
 and any other `*140*.dll` that `dumpbin /dependents` lists). (Windows loader: compiled for amd64/arm64 and vetted only.)
 
-## Historical signed Dev macOS field packages (2026-11-27)
-
-Historical Dev packages, both macOS 14+ and `org.dringg.phone.mygo.dev`; the production workflow above uses its own identity:
-
-| Architecture | ZIP | Bytes | SHA256 |
-| --- | --- | ---: | --- |
-| Intel x86_64 | [Notarized Intel ZIP](../../../build/desktop-mygo/dist/direct-recovery-window-intel-developerid-20261126T2322Z/dringgphone-mygo-dev-0.1.0-direct-recovery-window-20261126T2322Z-macos-intel-notarized.zip) | 13,942,112 | `729d06b56fe32b16fcb192b58d4a9753de66c36c79ff13791691bcfd4e6aa169` |
-| Apple Silicon arm64 | [Notarized ARM64 ZIP](../../../build/desktop-mygo/dist/direct-recovery-window-arm64-developerid-20261126T2322Z/dringgphone-mygo-dev-0.1.0-direct-recovery-window-20261126T2322Z-macos-arm64-notarized.zip) | 13,221,155 | `0d7a2c39ccab4c9ff1ac66d0e0656dcdca3b2d43b3379a331b02497a777748f0` |
-
-Both retain the same direct-recovery/startup/reopen/incoming fixes and normal system TLS. Developer ID signatures
-(team `5547MCNU8G`), hardened runtime, secure timestamps, main-app audio-input entitlement only, accepted notarization
-and stapled tickets are verified. The extracted ZIP trees preserve bytes/modes and pass strict codesign, stapler
-validation and Gatekeeper assessment on the build Mac. [Intel receipt](../../../build/desktop-mygo/dist/direct-recovery-window-intel-developerid-20261126T2322Z/BUILD-REPORT.json),
-[ARM64 receipt](../../../build/desktop-mygo/dist/direct-recovery-window-arm64-developerid-20261126T2322Z/BUILD-REPORT.json).
-Seven headless tests using the exact signed Intel core passed under Rosetta on Apple Silicon, without skips.
-ARM64 reuses prior lifecycle evidence with unchanged Mach-O sections/payload after signing; those tests were not rerun.
-Physical Intel, app GUI, TCC/microphone, hardware audio and actual provider recovery remain unverified.
+## Signing delivered macOS artifacts
 
 The standing user instruction requires Apple artifacts delivered for requested builds to use the configured
 Developer ID identity and accepted notarization/stapling. The raw scripts described below retain ad hoc defaults
 for local packaging/smoke work; the root task's `release-macos.sh` performs the explicit authorized post-packaging step
 with the fixed identity and profile, never an automatic identity pick.
-This instruction does not authorize publication or deployment. Earlier ad hoc artifacts/receipts are preserved.
+This instruction does not authorize publication or deployment.
 `package-check.sh` intentionally validates the raw ad hoc output; the final Developer ID copies use the separate
-strict signature, entitlement, notarization, stapler and Gatekeeper checks recorded in their build receipts.
+strict signature, entitlement, notarization, stapler and Gatekeeper checks of the release scripts.
 
-## macOS (ARM64 and Intel built; app GUI unexecuted)
+## macOS Dev package
 
 Input: `build/desktop-mygo/core-macos-aarch64/libdringg.dylib` (or `DRINGG_CORE_LIB`), built by `make core`
 (`scripts/build-core.sh`, which needs the pinned PJSIP/OpenSSL/Opus install under `third_party/install/macos-arm64`). `amd64`
 expects `build/desktop-mygo/core-macos-x86_64/libdringg.dylib` (or `DRINGG_CORE_LIB_AMD64`). `build-core.sh` still wires only arm64.
-The current Intel core was separately built with explicit x86_64/macOS 14 CMake settings and pinned PJSIP/OpenSSL/Opus;
-see its [core receipt](../../../build/desktop-mygo/core-macos-x86_64-direct-recovery-20261126T2322Z/BUILD-RECEIPT.json).
-Use the dated Intel input explicitly; an absent default/override still reports "core library missing" (status 3).
+The Intel core is built separately with explicit x86_64/macOS 14 CMake settings and pinned PJSIP/OpenSSL/Opus.
+An absent default/override reports "core library missing" (status 3).
 The script validates the library before using it: Mach-O `MH_DYLIB`,
 the architecture, and that it exports every `dg_*` function `internal/dgcore` binds (the list is read from the registration
 table in `lib.go`, 38 today, `dg_abi_version` included).
@@ -220,7 +197,7 @@ make package-check     # static verification, exit 0 expected
 
 # Intel raw ad hoc package into a separate scratch folder; delivery also needs signing/notarization above.
 DRINGG_DIST_SUBDIR=verify-intel \
-DRINGG_CORE_LIB_AMD64="$PWD/../../build/desktop-mygo/core-macos-x86_64-direct-recovery-20261126T2322Z/libdringg.dylib" \
+DRINGG_CORE_LIB_AMD64=/path/to/x86_64/libdringg.dylib \
 make package-macos ARCH=amd64
 ```
 
@@ -256,11 +233,10 @@ Open, once. Checklist, six things to look at:
 5. `codesign -dv "<bundle>"` reports `Signature=adhoc`; no `sip:`/`tel:` handler appears (System Settings).
 6. Quitting leaves no process behind (Activity Monitor).
 
-## Windows cross-packaging (compiled, not executed in the earlier macOS lot)
+## Windows cross-packaging
 
 For native x64 Windows packaging use the root pnpm task above. The following Bash workflow remains available for
-cross-packaging with supplied DLLs; its historical macOS execution and validator limits are distinct from the native
-PowerShell wrapper's evidence in `TEST_REPORT.md`.
+cross-packaging with supplied DLLs. Its DLL validators are separate from the native PowerShell wrapper's checks.
 
 ```sh
 DRINGG_CORE_DLL_AMD64=/path/to/amd64/dringg.dll \
@@ -281,9 +257,9 @@ dist/dringgphone-dev-<version>-windows-<arch>.zip      (zip -y: links stay links
 ```
 
 Without the DLL the executable is still built (`dist/.stage/windows-<arch>/windows-<arch>/DringgPhone.exe`) and the script exits 3
-with "core library missing: dringg.dll ...". No installer, no Authenticode signature (SmartScreen warns). The DLL validation was
-exercised only with deliberately fake files (EXE as DLL, wrong machine type, DLL without exports are refused); the positive
-path, the export parsing of a real DLL and the dependents list were **unexecuted in that macOS lot**.
+with "core library missing: dringg.dll ...". No installer, no Authenticode signature (SmartScreen warns). The DLL validation
+refuses an EXE as DLL, a wrong machine type and a DLL without exports; its positive path (export parsing of a real DLL and the
+dependents list) is unexecuted.
 
 ### Building the DLL on the Windows PC (ADR 0016, "Windows checklist")
 
@@ -313,7 +289,7 @@ but older systems need the redistributable) into the deps folder. Then run the A
 
 ```bat
 set CGO_ENABLED=0
-go test -count=1 ./internal/dgcore ./internal/engine ./internal/spike        REM checklist 3 (and 5: run again from another folder)
+go test -count=1 ./internal/dgcore ./internal/engine        REM checklist 3 (and 5: run again from another folder)
 REM checklist 4: the 100-cycle create/destroy test is part of the dgcore run above (about 100 s); watch handles and threads in Process Explorer meanwhile
 ```
 
@@ -321,7 +297,7 @@ Checklist items 1, 2 (`dumpbin`, on a machine without dev tools), 6 to 11 (exit 
 bundle from the store, a root disabled for server authentication, DNS servers, SRV lookup) are interactive or need the app and are
 listed with their expected results in ADR 0016. Nothing of the checklist is executed yet.
 
-## Linux (compiled, not executed)
+## Linux (compiles only)
 
 ```sh
 DRINGG_CORE_SO_AMD64=/path/to/amd64/libdringg.so \
@@ -352,10 +328,8 @@ icons into `~/.local/share` yourself. `lib/libdringg.so` needs `RUNPATH $ORIGIN`
 part of this package and are unsigned.
 
 Deviations from `desktopfile.HandlerEntry`: `Name=Dringg Phone Dev` (it writes `Dringg Phone (<id>)`), no `MimeType`, `Exec` without
-`--open-link %u`. `HandlerEntry` now writes `StartupWMClass=<executable base name>` (it wrote the app id, as the Rust app did, which
-matched a GTK/winit app id the Rust app set to its id; MyGo's class is the executable's name, so the entry would not have grouped
-MyGo windows). Parity impact: the exact-text test row ("Rust: handler_entry_exact_text") and the Install test now expect the base
-name; the Rust app's file is unchanged and the MyGo difference is intentional.
+`--open-link %u`. `HandlerEntry` writes `StartupWMClass=<executable base name>`, because MyGo's GTK window class is the executable's
+name; the difference is intentional.
 
 ## What `make package-check` verifies (read-only; `DRINGG_CHECK_APP=<bundle>` checks one bundle elsewhere)
 
@@ -441,7 +415,7 @@ key, signature, extraction, modes and links. Re-run it after every MyGo upgrade.
   the Windows files joined `v0.2.0` on 2026-12-01, `windows-amd64`): a copy reads
   only its own `update-<target>.json` from the latest release, and a missing one fails that platform's checks.
 - A copy can update only where it can write next to its bundle (`/Applications` for an administrator, `~/Applications`). The
-  production entitlements (`apps/macos/Resources/DringgPhone.entitlements`: audio input only, no App Sandbox) do not prevent it.
+  production entitlements (`packaging/macos/DringgPhone.entitlements`: audio input only, no App Sandbox) do not prevent it.
 - Observed on 2026-11-30 in the agent's environment: the relink of `verify-production-metadata.py` (`GOSUMDB=off`) was refused
   while the installed Go was 1.26.4 and 1.27.4 came from the module cache ("checksum database disabled"). It passed with the
   cached 1.27.4 toolchain's `bin` first on `PATH`; the 0.2.0 finalize runs on this Mac were made that way.
@@ -498,7 +472,7 @@ no longer blocks startup. The standalone Windows release also has its own verifi
 delivery path. Dev configuration is preserved; `release-macos.sh` signs the Dev app and does not replace the separate
 production macOS targets. Linux production metadata/packages/signatures, core prefix-mapped build paths and actual
 platform GUI/provider/hardware verification remain separate work. Windows Authenticode remains open; no installer
-was requested for the portable EXE. Earlier build evidence retains its recorded source and execution scope.
+was requested for the portable EXE. 
 
 ## Unverified
 
@@ -510,8 +484,8 @@ was requested for the portable EXE. Earlier build evidence retains its recorded 
 * x86_64 macOS: core/app were cross-built on Apple Silicon and seven exact signed-core headless tests passed under Rosetta.
   No physical Intel Mac or hardened GUI/microphone run was executed. ARM64 and Intel notarization/Gatekeeper checks are
   recorded above; acceptance on the build Mac is separate from opening a quarantined copy on another Mac.
-* The earlier macOS lot cross-compiled Windows/Linux executables and inspected them only; its Bash DLL/`.so`
-  validators had no real core-library input. Current native Windows packaging evidence belongs in `TEST_REPORT.md`.
+* Windows/Linux executables cross-compiled on a Mac were only inspected; the Bash DLL/`.so`
+  validators have had no real core-library input. 
   Neither cross-compilation nor package inspection proves Windows/Linux GUI, provider, audio or native loader runtime behavior.
 * `shellcheck` is not installed here: the scripts are `bash -n` clean and `set -euo pipefail` (the checker turns `-e` off on purpose
   to report every failure), not shellcheck-verified.

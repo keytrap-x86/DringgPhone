@@ -193,7 +193,7 @@ func TestInstallsMatchingLauncherAndIconWithoutChangingMimeDefaults(t *testing.T
 	}
 }
 
-// new (no Rust test): parity-gaps D7, asymmetry 2: Register has the same owner check as Install.
+// new (no Rust test): asymmetry 2: Register has the same owner check as Install.
 func TestRegisterNeverOverwritesAForeignDesktopFile(t *testing.T) {
 	base := t.TempDir()
 	h := Handler{Identity: dev(), Exe: "/usr/bin/dringg", DataHome: filepath.Join(base, "data"), ConfigHome: filepath.Join(base, "config")}

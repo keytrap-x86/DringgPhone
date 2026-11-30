@@ -136,7 +136,7 @@ func TestWindowsRegistrationAndStatus(t *testing.T) {
 	}
 }
 
-// new (no Rust test): parity-gaps D7 deviation: a development identity never writes the shared scheme classes; production never
+// new (no Rust test): deviation: a development identity never writes the shared scheme classes; production never
 // replaces another app's command.
 func TestWindowsSchemeClassesAreNeverTakenFromAnotherApp(t *testing.T) {
 	reg := &winreg.Memory{}

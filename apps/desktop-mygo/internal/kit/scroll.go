@@ -21,7 +21,7 @@ type ScrollProps struct {
 // of the scrollbar track color holding a 4 DIP pill thumb in the thumb, hover
 // and active colors. Equal to the one theme.Build sets for the whole window,
 // so every scroll area already follows the theme; use it to restate it on a
-// single area (docs/spike-ui.md, scrollbars).
+// single area.
 func ScrollbarStyleOf(env theme.Env) ui.ScrollbarStyle {
 	p := env.P
 	return ui.ScrollbarStyle{

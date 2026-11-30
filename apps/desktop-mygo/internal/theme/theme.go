@@ -11,7 +11,7 @@
 // component only needs the *ui.Context. Tests that build a component without
 // a root can call theme.Of(c) too; it then follows the Tester's appearance.
 //
-// MyGo facts this relies on (verified in docs/spike-ui.md): c.Theme() at the
+// MyGo facts this relies on (verified by experiment): c.Theme() at the
 // start of a frame follows the system (or the source set by SetSource) even
 // when the previous frame called SetTheme, and ReduceMotion comes from
 // c.Preferences().

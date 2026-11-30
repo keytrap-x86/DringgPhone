@@ -51,7 +51,7 @@ func TestNoTestCreatesARealEngineWithTheSystemTrust(t *testing.T) {
 				// the adapter's own tests drive createWith through realHooks, which switch TLS off; checked below
 			case strings.HasPrefix(rel, filepath.Join("internal", "engine")+string(filepath.Separator)) && c == "createWith(":
 				// stub-driven or realHooks-driven tests of the adapter (the create seam or TLS off)
-			case strings.HasPrefix(rel, filepath.Join("internal", "dgcore")+string(filepath.Separator)), strings.HasPrefix(rel, filepath.Join("internal", "spike")+string(filepath.Separator)):
+			case strings.HasPrefix(rel, filepath.Join("internal", "dgcore")+string(filepath.Separator)):
 				// the binding's own tests use dgcore.Config directly: TLS off by default or file-only trust (see below)
 			default:
 				t.Errorf("%s creates an engine (%s): not allowed here", rel, c)

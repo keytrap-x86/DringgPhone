@@ -58,7 +58,7 @@ func TestLinuxAutostartFileRoundTrip(t *testing.T) {
 	}
 }
 
-// new (no Rust test): parity-gaps D7, asymmetry 1: one rule for state, enable and disable; the foreign file is never touched.
+// new (no Rust test): asymmetry 1: one rule for state, enable and disable; the foreign file is never touched.
 func TestLinuxForeignFileIsNeverReadAsOursOverwrittenOrRemoved(t *testing.T) {
 	dir := t.TempDir()
 	a := linuxAutostart(dir, ident(platform.MyGoDevAppID))

@@ -1,6 +1,6 @@
 package realtime
 
-// Ports of the 11 tests of lib.rs (RT-xxx ids from docs/parity-parts/engine-realtime.md). One Go test per Rust test.
+// Ports of the 11 tests of lib.rs. One Go test per Rust test.
 
 import (
 	"strings"

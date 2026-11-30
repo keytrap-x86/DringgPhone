@@ -2,7 +2,7 @@
 
 The generic packages (`tokens`, `theme`, `kit`, `kittest`, `async`, `i18n` mechanism, `prefs` mechanism, `shell`
 helpers) come from a sibling Go/MyGo app and were stripped of everything product specific: only generic
-components, tokens and helpers remain. Read `internal/kit/doc.go` (component rules) and `docs/notes/mygo-digest.md` (MyGo facts and pitfalls) too.
+components, tokens and helpers remain. Read `internal/kit/doc.go` (component rules) too.
 
 ## Commands
 Unix commands run from `apps/desktop-mygo` through `./scripts/env.sh` (Go 1.27.4, test temp folder

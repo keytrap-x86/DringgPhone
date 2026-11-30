@@ -8,7 +8,7 @@ package tokens
 // spec marks every ID, address, code, log and version number as mono.
 
 // Weight names the spec's weights (1.3). MyGo snaps 450 to 500 and 550/650 to
-// 600 on macOS: see docs/spike-ui.md.
+// 600 on macOS.
 const (
 	WeightRegular    = 400
 	WeightBook       = 450
@@ -22,7 +22,7 @@ const (
 // FontSans and FontMono are the family lists handed to Element.Font, the
 // stacks of theme.css as written (FontSansStack, FontMonoStack). MyGo takes
 // the first family that exists and falls through unknown names, generic CSS
-// names included (verified: docs/spike-ui.md).
+// names included (verified by experiment).
 const (
 	FontSans = "Geist, Segoe UI, system-ui, sans-serif"
 	FontMono = "Geist Mono, Consolas, monospace"

@@ -1,7 +1,7 @@
 # DringgPhone desktop (Go + MyGo) - screen specification
 
-Status: design spec, 2026-11-25. No code. Sources: `docs/parity-parts/ui.md` (UI-001..277, shortcuts, strings), `docs/parity.md`, `docs/parity-parts/app-core.md` (presentation rows), `docs/notes/mygo-digest.md` (MyGo v0.10.0 facts), and the sibling product Dringg (read-only: `AGENTS.md` "Design direction", `packages/design`, `apps/desktop-native/internal/{kit,tokens,shell}`).
-Conventions: `Mod` = Cmd on macOS, Ctrl on Windows/Linux. Labels are `EN / FR`; the FR text is the i18n key (Dringg convention) and, where a GPUI message key exists (`ui.md`), the key name is quoted. FR/EN strings here are proposals: the authoritative text stays the core catalogue. "Row" = UI-xxx parity row. Everything marked NEW is not in the GPUI app. `PDN-n` = PRODUCT DECISION NEEDED (collected in section 13).
+Status: design spec. Sources: MyGo v0.10.0 facts and the sibling product Dringg (read-only: `AGENTS.md` "Design direction", `packages/design`, `apps/desktop-native/internal/{kit,tokens,shell}`).
+Conventions: `Mod` = Cmd on macOS, Ctrl on Windows/Linux. Labels are `EN / FR`; the FR text is the i18n key (Dringg convention). FR/EN strings here are proposals: the authoritative text stays the core catalogue. "Row" = a UI-xxx behaviour label (identifiers kept as labels). Everything marked NEW is behaviour added by this app. `PDN-n` = PRODUCT DECISION NEEDED (collected in section 13).
 
 2026-11-27 foreground follow-up, explicitly requested by the user: an ordinary launch shows the main window; an explicit Dock/Finder reopen shows/restores it even when the process already runs in the tray. Every new ringing call also shows/restores the main window once, including when closed, hidden or minimized. Existing incoming controls remain visible above the current destination, preserving editor drafts. This supersedes the earlier PDN-4 recommendation to flash hidden windows only. Headless tests establish the controller contract; actual native foreground behavior remains unverified.
 
@@ -13,14 +13,14 @@ Conventions: `Mod` = Cmd on macOS, Ctrl on Windows/Linux. Labels are `EN / FR`; 
 2. A call is never hidden: a live call is always visible (call card, or the call bar) whatever destination is open.
 3. Keyboard first: one focus target on launch (the dial field), type-to-dial, every action has a key, nothing is mouse-only. Focus alone never answers (UI-086, UI-090).
 4. Quiet when healthy: account and routing state is one chip; loud (band) only when something needs the user.
-5. Same functions, new layout: every UI-xxx behaviour is kept (section 12); the GPUI tab bar, call window and banner are rethought.
+5. Same functions, new layout: every UI-xxx behaviour is kept (section 12); there is no separate tab bar, call window or banner.
 6. Adaptive, not responsive-by-media: one layout tree, three modes (compact, medium, wide) with hysteresis; same components, same keys.
 7. Dringg visual language through kit and tokens only: warm neutrals, cobalt used for focus/selection/primary, 0.25rem radii, thin borders, flat cards, Geist + Geist Mono (tnum) for numbers.
 8. Colour carries a call meaning only with text or icon next to it (never colour alone).
 9. Blocking core calls never run on the UI goroutine (`async.Run`); views read snapshots (constraint C1; covers UI-035..044).
 10. DringgPhone keeps its name and blue-handset icon; the Dringg name and logo never appear.
 
-What changes versus GPUI: (a) the Calls tab and the separate call window are merged into a Calls destination plus a docked call bar; (b) the bottom tab bar becomes a bottom bar (compact) or a left rail (medium/wide); (c) the dial destination field accepts name, number or SIP URI with suggestions; (d) the incoming banner becomes an incoming card plus an optional always-on-top popup; (e) Settings become an in-app destination; (f) account/master state moves from three places (header pills, Dial master row, status bar) to one status chip with a popover; (g) a keyboard-shortcut sheet and a macOS menu bar are added.
+Layout decisions: (a) the Calls tab and the separate call window are merged into a Calls destination plus a docked call bar; (b) the bottom tab bar becomes a bottom bar (compact) or a left rail (medium/wide); (c) the dial destination field accepts name, number or SIP URI with suggestions; (d) the incoming banner becomes an incoming card plus an optional always-on-top popup; (e) Settings become an in-app destination; (f) account/master state moves from three places (header pills, Dial master row, status bar) to one status chip with a popover; (g) a keyboard-shortcut sheet and a macOS menu bar are added.
 
 ---
 
@@ -30,7 +30,7 @@ What changes versus GPUI: (a) the Calls tab and the separate call window are mer
 
 | Window | Kept? | Size (default / min) | Title bar | Notes | Rows |
 |---|---|---|---|---|---|
-| Main | yes | 960x640 / 320x480, geometry remembered (`StateKey`), centred first time | macOS `TitleBarHiddenInset` + native traffic lights (position per spike, verify); Windows/Linux `TitleBarHidden` + `HideWindowButtons`, own min/max/close drawn by kit `TitleBar` (Win 46x31, Linux 32x28); 32 DIP bar; `DragWindow()` on empty area, double-click zooms | The only always-present window. Settings, calls, history, contacts are destinations inside it. PDN-6 | UI-001..034 (shell), UI-135 (320) |
+| Main | yes | 960x640 / 320x480, geometry remembered (`StateKey`), centred first time | macOS `TitleBarHiddenInset` + native traffic lights (position to verify); Windows/Linux `TitleBarHidden` + `HideWindowButtons`, own min/max/close drawn by kit `TitleBar` (Win 46x31, Linux 32x28); 32 DIP bar; `DragWindow()` on empty area, double-click zooms | The only always-present window. Settings, calls, history, contacts are destinations inside it. PDN-6 | UI-001..034 (shell), UI-135 (320) |
 | Call window | merged into Main (PDN-2) | n/a | n/a | Calls destination + `CallBar` replace it. Optional pop-out mini window (always-on-top, 340x420) is v1.1, not specified further | UI-032, UI-133, UI-272..274, UI-277 |
 | Incoming-call popup | NEW | 380x148, frameless, `Panel`, `AlwaysOnTop`, `SkipTaskbar`, `ShowInactive`, top-right of the primary display, no animation | none (own header strip) | Shown only while a call rings AND the main window is hidden, minimised, in the tray or not the foreground app. Closes on answer, decline, end. PDN-3 | UI-055..057, UI-061 |
 | Settings | in-app page (PDN-5) | n/a | n/a | Reached with `Mod+,`, gear in the title bar, status chip "Edit…", "Add account…". One pane remembered (`settingsPane`, UI-192) | UI-191..194 |
@@ -44,7 +44,7 @@ Platform window chrome: window background `light-dark(surface)`; `HideWindowButt
 | Action | Tray shown + keep-running ON | No tray / keep-running OFF | Live call |
 |---|---|---|---|
 | Close button, `Mod+W` | Hide the window (`Hide()`, state kept; engine, registration and calls continue). Calls keep ringing through popup + tray | Quit (UI-029, UI-030) | Closing without a tray: confirm (PDN-1) |
-| `Mod+Q`, macOS Quit, tray Quit | Quit | Quit | Confirm dialog "End {n} call(s) and quit?" (PDN-1; recommended: all paths confirm; GPUI asked only on tray Quit, UI-025/026) |
+| `Mod+Q`, macOS Quit, tray Quit | Quit | Quit | Confirm dialog "End {n} call(s) and quit?" (PDN-1; recommended: all paths confirm, UI-025/026) |
 | OS logout / shutdown | Quit without asking (cannot ask) | same | calls ended by engine shutdown (UI-024) |
 | Tray left click / Show | Show main window; with live calls, show it on Calls (UI-045) | n/a | n/a |
 | macOS Dock/Finder reopen (`OnActivate`) | Restore and show main window, creating it if closed; passes the saved-appearance gate | same | n/a |
@@ -459,7 +459,7 @@ Shell: `Tabs` (pane list on wide/medium left, top pill tabs on compact) General 
 | Control | Kit | Label EN / FR | Action | Enabled | A11y | Rows |
 |---|---|---|---|---|---|---|
 | Appearance | `Segmented` | "System" / "Système", "Light" / "Clair", "Dark" / "Sombre" | `theme.Manager.Set`, immediate in the window | always | "Appearance" | UI-195, 228 |
-| Language | `Select` | "Language" / "Langue": "System", "Français", "English" | `i18n.Controller.Set`, immediate (NEW; GPUI chose at launch only) | always | "Language" | NEW, UI-232 |
+| Language | `Select` | "Language" / "Langue": "System", "Français", "English" | `i18n.Controller.Set`, immediate (NEW; the language is chosen at launch only otherwise) | always | "Language" | NEW, UI-232 |
 | Show tray icon | `Toggle` | "Show tray icon" / "Afficher l'icône de la barre" | create/drop tray | tray offered | "Show tray icon" | UI-196, 051 |
 | Keep running in tray | `Toggle` | "Keep running when the window is closed" / "Continuer en arrière-plan à la fermeture" | preference | only while tray shown; note "Without a tray icon, closing quits" (`NoTrayIconQuits`) | same | UI-052, 196, 197 |
 | Tray unavailable | `Notice` info | reason / GNOME note | none | NoHost/Failed (both toggles disabled) | status | UI-197 |
@@ -551,7 +551,7 @@ Keys: `Mod+Enter` answers the card's call; `Mod+D` declines it; `Enter`/`Space` 
 
 ## 7. Keyboard
 
-### 7.1 Shortcut map (GPUI shortcuts kept, then NEW)
+### 7.1 Shortcut map (base shortcuts, then NEW)
 
 | # | Mac | Win/Linux | Action | Context | Rows |
 |---|---|---|---|---|---|
@@ -585,7 +585,7 @@ NEW shortcuts (mark NEW in help sheet): `Mod+Enter` answer; `Mod+D` decline / ha
 1. Launch focus: dial field (Dial destination). After Mod+1/Mod+L: field. After a destination change by nav click: the destination's first list or field.
 2. Tab order per region: content (visual order), `CallBar`, bottom bar/rail, title bar (status chip, shortcut help, settings gear), window buttons last. Dial: field -> backspace -> account selector -> keys 1..# -> Call (skipped while disabled) -> CallBar -> nav -> chrome (UI-248 order, nav moved after the call button only).
 3. Incoming card is first in the Tab order while present. Suggestions are not tab stops: they use arrow keys with `aria-activedescendant` semantics; Tab accepts.
-4. Lists use one tab stop per row group (rows are tab stops in History as in GPUI UI-159); arrows move inside.
+4. Lists use one tab stop per row group (rows are tab stops in History, UI-159); arrows move inside.
 5. Dialog/popover traps focus and restores it on close (kit `Dialog`); transfer panel and band actions restore the previous focus (UI-136).
 6. Visible focus ring everywhere (kit `focusRing`: 3 DIP accent at 50%, keyboard only, UI-253).
 7. Disabled controls are skipped but expose reasons as text (UI-072, 144, 150).
@@ -695,11 +695,11 @@ Total about 227 images. Mandatory for CI gating: sets A, C, D. Sets B, E, F, G r
 
 ---
 
-## 12. Parity cross-check (UI-xxx -> section)
+## 12. Behaviour cross-check (UI-xxx -> section)
 
 | Rows | Area | Section |
 |---|---|---|
-| UI-001..003, 005..011, 014..022, 028 | CLI flags, startup order, identity, base folders, exit codes | Not a screen: engine/app wiring (see `ARCHITECTURE.md`); only UI-004/034 are placed (2.2). Listed as unplaced in section 12.1 |
+| UI-001..003, 005..011, 014..022, 028 | CLI flags, startup order, identity, base folders, exit codes | Not a screen: engine/app wiring; only UI-004/034 are placed (2.2). Listed as unplaced in section 12.1 |
 | UI-004, 034 | start in tray | 2.2 |
 | UI-012, 013, 271 | call links, single instance | 2.2, 4.1, 6 |
 | UI-023..027, 029..033 | quit, close, window lifecycle | 2.1, 2.2, 7.1 (PDN-1, 2) |
@@ -729,7 +729,7 @@ Total about 227 images. Mandatory for CI gating: sets A, C, D. Sets B, E, F, G r
 
 ### 12.1 Rows not placed in a screen
 
-UI-001, 002, 003, 005, 006, 007, 008, 009, 010, 011, 014, 015, 016, 017, 018, 019, 020, 021, 022, 028, 257, 258, 259, 260, 261, 262, 263, 264, 265: command-line flags, startup order, identity/data folders, exit codes, autopilot, watchdog, trace. They have no visible surface; they belong to the app wiring spec (`docs/ARCHITECTURE.md` of the Go app) and the headless test plan. UI-003 (`--no-os-integration`) has one visible effect kept here: Settings > General shows "System integration: off" instead of tray/login/links rows (4.9). UI-266 is replaced by the screenshot matrix.
+UI-001, 002, 003, 005, 006, 007, 008, 009, 010, 011, 014, 015, 016, 017, 018, 019, 020, 021, 022, 028, 257, 258, 259, 260, 261, 262, 263, 264, 265: command-line flags, startup order, identity/data folders, exit codes, autopilot, watchdog, trace. They have no visible surface; they belong to the app wiring spec (app wiring) and the headless test plan. UI-003 (`--no-os-integration`) has one visible effect kept here: Settings > General shows "System integration: off" instead of tray/login/links rows (4.9). UI-266 is replaced by the screenshot matrix.
 
 ---
 
@@ -737,17 +737,17 @@ UI-001, 002, 003, 005, 006, 007, 008, 009, 010, 011, 014, 015, 016, 017, 018, 01
 
 | # | Decision | Recommended default | Alternative |
 |---|---|---|---|
-| PDN-1 | `Mod+Q` ends live calls without asking while tray Quit asks (UI-025 vs UI-026); closing the last window without a tray also quits silently (UI-029) | Every user-initiated quit path (Mod+Q, macOS Quit, tray Quit, close-without-tray) asks when a call is live: "End {n} call(s) and quit?" with default focus on Cancel. OS logout cannot ask | Keep parity: Mod+Q immediate, only tray asks |
-| PDN-2 | Selecting Calls or placing a call also opens a dedicated call window in GPUI (UI-073, 236, 272) | No second window: Calls destination + CallBar in the main window; call placement shows the call surface. Pop-out mini window deferred to v1.1 | Optional pop-out in v1; or keep GPUI behaviour behind a setting |
+| PDN-1 | `Mod+Q` ends live calls without asking while tray Quit asks (UI-025 vs UI-026); closing the last window without a tray also quits silently (UI-029) | Every user-initiated quit path (Mod+Q, macOS Quit, tray Quit, close-without-tray) asks when a call is live: "End {n} call(s) and quit?" with default focus on Cancel. OS logout cannot ask | Mod+Q immediate, only tray asks |
+| PDN-2 | Selecting Calls or placing a call opened a dedicated call window in the earlier design (UI-073, 236, 272) | No second window: Calls destination + CallBar in the main window; call placement shows the call surface. Pop-out mini window deferred to v1.1 | Optional pop-out in v1; or a dedicated call window behind a setting |
 | PDN-3 | MyGo v0.10.0 notifications cannot carry Answer/Decline buttons | Always-on-top inactive incoming popup window (Answer/Decline), click-only notification, taskbar flash, optional global shortcuts while ringing | Notification + raise window only; or native module/FFI notification with actions (experimental) |
-| PDN-4 | GPUI always raises the call window on incoming (UI-061) | Superseded by explicit user request 2026-11-27: present main once per new ringing ID, including hidden/minimized/closed; recheck delayed work, preserve drafts and avoid repeat-publication focus stealing | Actual OS foreground execution remains unverified; other proposals are unaffected |
+| PDN-4 | The call window was always raised on incoming (UI-061) | Superseded by explicit user request 2026-11-27: present main once per new ringing ID, including hidden/minimized/closed; recheck delayed work, preserve drafts and avoid repeat-publication focus stealing | Actual OS foreground execution remains unverified; other proposals are unaffected |
 | PDN-5 | Settings as a separate 460x600 window (UI-191) | In-app destination | Separate window (single instance) |
 | PDN-6 | Default window size (core `DEFAULT_WINDOW` unknown; docs say 360x600/min 320x480) | 960x640 first launch, min 320x480, geometry remembered | 360x600 phone-like default |
-| PDN-7 | macOS has no notifications, ringtone, autostart or call-link handler in GPUI (dev only, UI-053, 267) | Enable all four on packaged macOS builds; tray/menu-bar item on all OS | Keep macOS reduced as GPUI |
-| PDN-8 | Mic level meter and output test sound need engine APIs absent from parity | Add engine tasks (input level stream >= 10 Hz, test tone to selected output); hide the meter with a note when absent | Ship without meter/test; or test via MyGo `audio` (cannot pick device) |
-| PDN-9 | MyGo cannot choose the output device for the ringtone (digest section 5) | Ringtone on system default output, documented in Settings | Native module / FFI for device-specific ringing |
+| PDN-7 | macOS had no notifications, ringtone, autostart or call-link handler in the earlier design (dev only, UI-053, 267) | Enable all four on packaged macOS builds; tray/menu-bar item on all OS | Keep macOS reduced |
+| PDN-8 | Mic level meter and output test sound need engine APIs that did not exist | Add engine tasks (input level stream >= 10 Hz, test tone to selected output); hide the meter with a note when absent | Ship without meter/test; or test via MyGo `audio` (cannot pick device) |
+| PDN-9 | MyGo cannot choose the output device for the ringtone | Ringtone on system default output, documented in Settings | Native module / FFI for device-specific ringing |
 | PDN-10 | Keep-running and tray-visible defaults are in core (open question 4) | Win/Linux: tray shown and keep-running ON; macOS: window close hides, app stays in Dock | Quit on close everywhere |
-| PDN-11 | Language selector (GPUI: launch-time only, UI-232) | Add System/Français/English in General (runtime switch) | Keep launch-time only |
+| PDN-11 | Language selector (launch-time only before, UI-232) | Add System/Français/English in General (runtime switch) | Keep launch-time only |
 | PDN-12 | Own availability (Available/Busy/Away/DND, CORE-055) has no UI row | Select in the status popover; DND shown in chip | Not exposed in v1 |
 | PDN-13 | Answering while a call is active: held vs end (engine rule not read) | Answer holds the active call | Split button "Answer and hold" / "End and answer" |
 | PDN-14 | Global answer/decline shortcuts (`GlobalShortcut`, Wayland prompts) | Opt-in, off by default, registered only while ringing | Not offered |

@@ -358,7 +358,7 @@ func TestDevEndpointsNeverEqualProductionEndpoints(t *testing.T) {
 	}
 }
 
-// new (no Rust test): parity-gaps D7 asymmetry 3 + F6a: retries are bounded in TOTAL time, the error is returned, never a
+// new (no Rust test): asymmetry 3: retries are bounded in TOTAL time, the error is returned, never a
 // silent "forwarded".
 func TestForwardUntil(t *testing.T) {
 	clock := time.Unix(1000, 0)

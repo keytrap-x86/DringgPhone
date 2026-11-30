@@ -133,7 +133,7 @@ func TestUnavailableHasNoSettingsRow(t *testing.T) {
 	}
 }
 
-// new (no Rust test): body click on the live notification (accepted gap, parity-gaps.md section 2) reaches the sink as Open on its own goroutine.
+// new (no Rust test): body click on the live notification reaches the sink as Open on its own goroutine.
 func TestClickMapsToOpenAction(t *testing.T) {
 	surf := &FakeSurface{}
 	got := make(chan platform.NotificationAction, 1)

@@ -139,8 +139,8 @@ func TestFontsRender(t *testing.T) {
 	if ink(FontSans, 700) <= sans {
 		t.Error("weight 700 is not heavier than 400: the variable axis is not honoured")
 	}
-	// Spec weights that MyGo snaps (see docs/spike-ui.md); the test pins the behaviour so a MyGo update that changes it is noticed.
+	// Spec weights that MyGo snaps; the test pins the behaviour so a MyGo update that changes it is noticed.
 	if ink(FontSans, 450) != ink(FontSans, 500) {
-		t.Log("weight 450 now renders apart from 500: update docs/spike-ui.md")
+		t.Log("weight 450 now renders apart from 500: update the Weight note in typography.go")
 	}
 }

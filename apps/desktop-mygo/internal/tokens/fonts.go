@@ -33,8 +33,8 @@ var (
 // tests that render text.
 //
 // The files are the design system's own embedded copy, never a local one.
-// MyGo picks the weight from the variable axis: see docs/spike-ui.md for how
-// 450, 550 and 650 are rounded.
+// MyGo picks the weight from the variable axis; see Weight in typography.go
+// for how 450, 550 and 650 are rounded.
 func RegisterFonts() error {
 	fontsOnce.Do(func() {
 		for _, f := range fontFiles {

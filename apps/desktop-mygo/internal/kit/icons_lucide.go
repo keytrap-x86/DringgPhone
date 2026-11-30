@@ -5,7 +5,7 @@ package kit
 // <svg>; lucideIcon (icons.go) adds the root element. Keys are the Lucide names.
 // Source: the iconData of @lucide/svelte 1.47.0 for the Dringg icons and 1.48.0 for the
 // softphone ones. Every one of the 73 shapes here was compared, by script, with the
-// iconData of 1.61.0 (the copy that apps/tauri installs) and is identical to it, so
+// iconData of 1.61.0 (the reference copy) and is identical to it, so
 // the 1.47.0 and 1.48.0 entries are identical to each other as well: the version only
 // records where each entry was read. The entries added for the status chip (bell-off,
 // user-round-x) were read from 1.61.0. The licence is design/lucide-LICENSE.txt.

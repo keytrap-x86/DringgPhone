@@ -8,7 +8,7 @@ import (
 )
 
 // Parity tests for the PLAT rows (env read and wire encoding rules). The row IDs they check are listed in the doc
-// comment block of each test and in docs/parity-status/PLAT.tsv.
+// comment block of each test.
 func TestEnvFromProcessLinuxAndMacOS(t *testing.T) {
 	id := ident(platform.MyGoDevAppID)
 	env := map[string]string{"XDG_RUNTIME_DIR": "", "USER": "joe", "USERNAME": "ann"}

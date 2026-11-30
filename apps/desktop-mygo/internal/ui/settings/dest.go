@@ -65,6 +65,8 @@ type Dest struct {
 	core   Core
 	themes *theme.Manager
 	ids    platform.IDGenerator
+	// updates is the application's update flow; nil: the General pane has no Updates section.
+	updates Updates
 
 	// the selected pane (remembered through the core), and the compact stack: inPane shows the pane over the list of panes.
 	pane    present.SettingsPane
@@ -96,6 +98,13 @@ func New(svc shell.Services, core Core, themes *theme.Manager, ids platform.IDGe
 		ids = randomIDs{}
 	}
 	return &Dest{svc: svc, core: core, themes: themes, ids: ids, pane: present.SettingsPaneGeneral}
+}
+
+// NewWithUpdates is New with the application's update flow, which adds the Updates section to the General pane.
+func NewWithUpdates(svc shell.Services, core Core, themes *theme.Manager, ids platform.IDGenerator, updates Updates) shell.Destination {
+	d := New(svc, core, themes, ids).(*Dest)
+	d.updates = updates
+	return d
 }
 
 type randomIDs struct{}

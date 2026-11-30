@@ -294,3 +294,23 @@ After the remaining-row audit, the user reported that disabling a direct `centre
 RT-025 retains strict unknown-field validation and adds the explicitly known optional `direct_registration_epoch` integer. Legacy payloads remain valid; malformed epochs are rejected. The new field is returned only to clients negotiating `X-Dringg-Realtime-Direct-Recovery: 1`, so older strict clients retain their original response shape. Tests of that extension are listed in the TSV alongside the original wire tests. No original row is promoted by provider claims.
 
 ADR 0018 (`../../../docs/architecture/decisions/0018-direct-sip-registration-recovery.md`) describes the source change, identity/route/authority/live-call guards and compatibility. Backend schema9, Go/MyGo and Android updates remain local, not deployed or device/provider verified. No successful live WeAccess recovery or packet-order observation is claimed. See the direct-recovery section of the repository test report for executed evidence.
+
+### G8. Requested self-update extension (2026-11-30)
+
+No row: the Rust/GPUI app has no updater. The owner asked for an auto updater built on MyGo's updater with the app's own
+interface (no update window of the toolkit, no web view). Implemented: `internal/platform/selfupdate`, `updates.go`,
+`internal/ui/settings/updates.go` (see "Updates" in `conventions.md`). State: implemented and headless-tested on macOS arm64
+(`go test ./internal/platform/selfupdate` under `-race`, `TestUpdates*` in `internal/ui/settings` in English and French,
+`TestFinishExitRelaunchesOnlyACleanRestart` and `TestRestartNeverEndsACallAndNeedsAnInstalledUpdate` in the root package);
+Windows and Linux are compiled only.
+
+Not done and not verified:
+- The feed is configured (`mygo.release.json`: the owner's public key, GitHub releases of `keytrap-x86/DringgPhone`, public
+  since 2026-11-30, plain `v<version>` tags), but no production build has been made with it: the released 0.1.0 packages
+  never update, and the first updatable build must be installed by hand. Windows release builds drop the section.
+- The production macOS pipeline now makes the update files from the delivered bundle (`packaging.md`, "Self-update
+  releases": `cmd/updatefiles`, `scripts/update-files-macos-release.sh`, the feed and key added to the metadata proof). It was
+  exercised only as a dry run with a throwaway key and ad hoc signing. No delta updates. Windows and Linux have no such step.
+- No real check, download, signature verification, swap or relaunch was executed; `App.Relaunch` after the core's shutdown is
+  read from the MyGo source, not observed.
+- Not offered: prereleases, automatic installation, a badge outside Settings, rendered Markdown notes.

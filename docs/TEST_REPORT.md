@@ -1308,3 +1308,42 @@ Client tests establish a baseline even for an initial nonzero epoch, allow one e
 The JSON JVM dependency is test-only; production Android still uses platform JSON. No production credential store, GUI executable, physical device, SIP provider or deployed hosted API was used. No successful live WeAccess recovery, provider Contact semantics or UNREGISTER/REGISTER packet ordering is established. Backend schema9 and updated Go/MyGo/Android clients remain local; deployment/client rollout is required. Existing Swift/Rust/Tauri clients retain their original payload and are not claimed to implement this recovery. No push, deployment, publishing or distribution signing was performed.
 
 Parity remains **1,101 tested, 90 ported (48 unaccepted divergences), 75 gaps (25 proposals), 48 n/a, 0 todo**. RT-025 documents the requested wire extension and cites its strictness tests; the 106 promotions from the 196-row baseline are unchanged. `parity-merge.py --check --check-gaps` reconciles all 1,314 rows and every flagged ID.
+
+## MyGo self-update flow (2026-11-30)
+
+Requested: an auto updater in the Go/MyGo app on MyGo's updater with the app's own native interface (no update window of the
+toolkit). Source: `apps/desktop-mygo/internal/platform/selfupdate`, `updates.go`, `internal/ui/settings/updates.go`.
+
+| Command (from `apps/desktop-mygo`, macOS arm64) | Result |
+| --- | --- |
+| `make check` | First run: everything passed up to `test`, where the new string table failed `TestEveryKeyHasBothLanguages` (one label identical in both languages); `cross` did not run. Log `.local/check-updates.log`. The label was fixed. |
+| `./scripts/env.sh env DRINGG_REQUIRE_CORE=1 CGO_ENABLED=0 go test -count=1 ./internal/ui/settings . ./internal/platform/selfupdate` after the fix | **Passed** (the three packages the fix and the feature touch). |
+| `./scripts/env.sh go test -count=20 -race ./internal/platform/selfupdate` | **Passed**. |
+| `make cross` after the fix | **Passed, exit 0**, `.local/cross-updates.log`: Windows/Linux amd64/arm64 build, vet and test binaries, compile-only. |
+| Final `env -u DRINGG_IT_SERVER make check`, re-run on the finished code (restart arguments, notes as lines, width/appearance tests) | **Passed, exit 0**, `.local/check-updates-final.log`: root/nested build, vet, offline module checks, no-web guards, bridge tests, all non-short tests and the Windows/Linux compile-only checks. |
+
+`TestUpdatesSectionAtEveryWidthAndAppearance` rendered five phases at 360, 760 and 1040 DIPs, light and dark, English and French (20 PNGs in `.local/snapshots/updates/`); four were looked at (available en/1040 light, available fr/360 light, installed en/360 dark, failed fr/760 dark): no overflow or clipped control. The other sixteen were asserted by geometry only.
+
+`scripts/parity-merge.py --check` reports `docs/parity.md` out of date with the status TSVs; neither was changed here (the feature has no parity row), so that state predates this change and was left alone.
+
+Not executed: any real update check, download, signature verification, bundle swap or
+relaunch; the packaged app; Windows and Linux. No release configuration, key, signing, publishing or deployment was touched.
+
+## MyGo self-update release files (2026-11-30)
+
+The owner chose GitHub releases. `gh repo view keytrap-x86/DringgPhone --json visibility` reports `PRIVATE`: its releases cannot be the feed of installed copies, so no feed was configured and `mygo.release.json` is unchanged. Added: `internal/updatefiles`, `cmd/updatefiles`, `scripts/update-files-macos-release.sh`, `scripts/check-update-files.sh`; changed: `package-macos-release.sh` (the signing key never reaches `mygo build`), `verify-production-metadata.py` (feed and key in the relink proof).
+
+| Command (from `apps/desktop-mygo`, macOS arm64) | Result |
+| --- | --- |
+| `./scripts/env.sh go test -count=1 ./internal/updatefiles` | **Passed**: archive layout, modes, links, manifest, signature, refusals (wrong key, unsafe links, existing files, invalid profile), no key in errors. Throwaway keys generated in the test. |
+| `make check-update-files` | **Passed**: an unchanged copy of MyGo v0.10.0's `internal/update` source decoded the manifest, verified the signature and extracted the archive of a fake bundle with identical contents, modes and links. A first attempt through `go test -overlay` was refused by Go (no overlay inside the module cache); the copy is compared with the cache byte for byte before the test. |
+| `env -u DRINGG_IT_SERVER make check` | **Passed, exit 0**, `.local/check-updatefiles.log`, including the new `check-update-files` step. Windows/Linux compile-only. |
+| Dry run in the session scratch folder: the first steps of `package-macos-release.sh` by hand with the release profile plus `updates` (a throwaway public key, `example-owner/example-releases`), `mygo build -sign -` without the signing key | **Passed**: built; `mygo build` warned "Not signing an update" and wrote no archive, manifest or delta. |
+| Same dry run: core library added, ad hoc signature, `verify-production-metadata.py` | **Passed** (13 sections identical) with `packageUpdateFeed` = `https://github.com/example-owner/example-releases/releases/latest/download/update-darwin-arm64.json` and the key in the relink, so the feed computed by the script is the one MyGo links. It first failed for a reason unrelated to this change: the script relinks with `GOSUMDB=off`, and the machine's Go is 1.26.4, so the switch to the cached 1.27.4 toolchain was refused ("checksum database disabled"). It passed with the cached 1.27.4 toolchain's `bin` first on `PATH`. The script was not changed for this; a real finalize on this machine will meet the same refusal. |
+| Same dry run: `go run ./cmd/updatefiles` on the assembled bundle with the throwaway key, `-verify`, `tar -xzpf`, tree comparison, `codesign --verify --deep --strict` on the extracted copy | **Passed**: 13,567,917-byte archive, manifest URL `.../releases/download/v0.1.0/dringgphone-mygo-0.1.0-darwin-arm64.tar.gz`, 19 entries identical, ad hoc signature valid after extraction. |
+
+Not executed: `update-files-macos-release.sh` itself (it requires a finalized Developer ID build with `updates` in its frozen profile; only its parts ran in the dry run, without stapler and Gatekeeper); an amd64 dry run; any real key; any upload, release, tag or repository change; an update of an installed copy. The throwaway private key was deleted after the run. No Developer ID signing or notarization was performed.
+
+After the owner's explicit instruction, `gh repo edit keytrap-x86/DringgPhone --visibility public --accept-visibility-change-consequences` was run on 2026-11-30; `gh repo view --json visibility` then reported `PUBLIC`. Before it, a pattern scan of all 190 commits (key and certificate file types, private-key blocks, GitHub/AWS/Google/Slack/Stripe token shapes) found only a test TLS anchor and dummy strings in a Swift test; no dedicated secret scanner was available, so the scan is not exhaustive. Nothing was pushed, tagged or released, and the release profile is still unchanged (no public update key yet).
+
+After the owner ran `go tool mygo keygen` (2026-11-30), only `mygo-update.pub` was read and `updates` (public key, `keytrap-x86/DringgPhone`) was added to `mygo.release.json`; the secret key file was not read. Executed: `update_metadata` of `verify-production-metadata.py` on the real profile gives `https://github.com/keytrap-x86/DringgPhone/releases/latest/download/update-darwin-{arm64,amd64}.json`; `go test -count=1 . ./internal/updatefiles ./internal/app` passed (the root package pins the release profile); the new `release-windows.ps1` snippet, run alone with PowerShell 7 on macOS, wrote a profile equal to the original minus `updates`, same key order, no BOM, and the whole script parses. Not executed: `make check` as a whole after this change, `release-windows.ps1` on Windows, a production build with the configured profile, and `update-files-macos-release.sh`.

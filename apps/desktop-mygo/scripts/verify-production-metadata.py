@@ -71,6 +71,30 @@ def file_backed_sections(path, arch):
     return sections
 
 
+def update_metadata(config, arch):
+    """The two linker values of a profile's `updates` section, as MyGo v0.10.0 computes them; none without the section."""
+    updates = config.get("updates")
+    if updates is None:
+        return {}
+    require(isinstance(updates, dict) and "privateKey" not in updates, "The profile must not name the update signing key")
+    key = updates.get("publicKey", "")
+    require(re.fullmatch(r"[A-Za-z0-9+/]{43}=", key), "updates.publicKey is not the public key of mygo keygen")
+    github, url, prefix = updates.get("github", ""), updates.get("url", ""), updates.get("tagPrefix", "") or "v"
+    require(bool(github) != bool(url), "updates needs either github or url")
+    name = "update-darwin-" + arch + ".json"
+    if github:
+        require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*", github), "updates.github is not owner/name")
+        require(re.fullmatch(r"[A-Za-z0-9._-]+", prefix), "Unsupported updates.tagPrefix")
+        if prefix == "v":
+            feed = "https://github.com/" + github + "/releases/latest/download/" + name
+        else:
+            feed = "https://github.com/" + github + "/releases/download/" + prefix + "{version}/" + name
+    else:
+        require(re.fullmatch(r"https://[A-Za-z0-9._~/-]+", url), "Unsupported updates.url")
+        feed = url.rstrip("/") + "/" + name
+    return {"packageUpdateFeed": feed, "packageUpdateKey": key}
+
+
 def verify(out, arch):
     require(out.is_absolute() and out.resolve() == out and out.is_dir(), "Release output must be an absolute, non-symlinked directory")
     module = Path(__file__).resolve().parents[1]
@@ -89,7 +113,11 @@ def verify(out, arch):
     require(re.fullmatch(r"[0-9A-Za-z.+-]+", config["version"]), "Invalid package version")
     require(config["urlSchemes"] == ["sip", "sips", "tel"], "Unexpected production URL schemes")
     metadata = {"packageName": config["name"], "packageVersion": config["version"],
-                "packageIdentifier": config["identifier"], "packageURLSchemes": ",".join(config["urlSchemes"]), "production": "1"}
+                "packageIdentifier": config["identifier"], "packageURLSchemes": ",".join(config["urlSchemes"])}
+    # A profile with `updates` makes `mygo build` link the update feed and public key too (cmd/mygo/updates.go, updateFlags):
+    # the proof then also establishes which feed and key the delivered executable trusts.
+    metadata.update(update_metadata(config, arch))
+    metadata["production"] = "1"
     expected = out / ("expected-sdk-metadata-" + arch)
     if expected.exists() or expected.is_symlink():
         regular(expected)

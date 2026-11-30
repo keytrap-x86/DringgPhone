@@ -385,6 +385,70 @@ no module/DSO loading and those directories do not exist), but a distribution bu
 `scripts/build-deps-apple.sh`) configure OpenSSL with a neutral `--prefix` / `--openssldir` and `no-autoload-config`, and compile the
 core with `-ffile-prefix-map=<repo>=.` for the four `__FILE__` strings.
 
+## Self-update releases (macOS configured, no updatable release built yet; 2026-11-30)
+
+The app side is described in `conventions.md`, "Updates". The feed is configured in `mygo.release.json` (never in `mygo.json`:
+the Dev profile stays without updates):
+
+```json
+"updates": { "publicKey": "<the owner's mygo-update.pub>", "github": "keytrap-x86/DringgPhone" }
+```
+
+- The key pair is the owner's (`go tool mygo keygen`, 2026-11-30), kept in `mygo/update-keys` of the user configuration
+  folder, outside the repository. Only the public key is in the profile. The secret key (`mygo-update.key`) signs every update:
+  it stays out of the repository, the logs, the receipts and the release folders, and needs a backup (a password manager):
+  copies built with this public key accept no update signed with another key. Never add `updates.privateKey`.
+- The feed repository is `keytrap-x86/DringgPhone`, made public by the owner on 2026-11-30. Installed copies fetch the manifest
+  and the archive without credentials, and the feed is linked into every shipped executable, so the repository must stay
+  public and keep its name.
+- No production build has been made with this profile yet: the released 0.1.0 packages predate it and never update.
+
+Owner decision (2026-11-30): plain `v` tags, no `tagPrefix`. The app's releases are tagged `v<version>` and copies read
+`https://github.com/keytrap-x86/DringgPhone/releases/latest/download/update-darwin-<arch>.json`. Consequence to respect: the
+repository's LATEST release must always be a Go/MyGo desktop release carrying every target's manifest. A release of another
+app of this repository (Android, the native macOS app) must be published as a prerelease or with `--latest=false`, or every
+installed copy's update check fails until the next desktop release. Never add `updates.privateKey`.
+
+**How a macOS release gets its update files.** `mygo build` would archive the bundle it built itself (ad hoc, no core
+library, no ticket), so it is never given the signing key:
+
+1. `make package-macos-release` (unchanged steps). It now runs `mygo build` with `MYGO_UPDATER_PRIVATE_KEY` removed from the
+   environment, refuses a profile with `updates.privateKey`, and refuses a stage in which `mygo build` wrote update files.
+2. `make finalize-macos-release` (unchanged steps). `verify-production-metadata.py` now includes the feed and public key of
+   a profile with `updates` in the relink it compares with the delivered executable: the proof establishes which feed and key
+   that executable trusts.
+3. `make update-files-macos-release` (`scripts/update-files-macos-release.sh`, same `DRINGG_RELEASE_SUBDIR`, the key in
+   `MYGO_UPDATER_PRIVATE_KEY` or the file `DRINGG_UPDATE_KEY_FILE` names, optional `DRINGG_UPDATE_CHANGELOG`). It requires the
+   finalize receipt, the proof of this profile's key and an unchanged, stapled bundle; `cmd/updatefiles` then writes
+   `updates-<arch>/dringgphone-mygo-<version>-darwin-<arch>.tar.gz` and `update-darwin-<arch>.json`. The archive is verified
+   with the public key alone, extracted, compared with the delivered bundle (bytes, modes, links) and the extracted copy passes
+   `codesign`, `stapler validate` and Gatekeeper; `UPDATE-VALIDATION-<arch>.json` records it. Existing files are never replaced.
+4. Publishing is a separate, separately authorized step: a release tagged `v<version>` in the feed repository with the
+   archive, then the manifest LAST (a manifest whose archive is missing breaks every check). Nothing here uploads.
+
+**Format and its guard.** `internal/updatefiles` writes MyGo v0.10.0's format (gzip tar of the single `.app`, Ed25519
+signature of the archive's SHA-256, six-field JSON manifest), read from `cmd/mygo/updates.go` and `internal/update`.
+`make check-update-files` (part of `make check`) gives its output to an unchanged copy of the pinned MyGo reader source in a
+throwaway module (the package cannot be imported, and Go refuses a test overlay inside the module cache): manifest decoding,
+key, signature, extraction, modes and links. Re-run it after every MyGo upgrade.
+
+**What a release must respect.**
+- Installed 0.1.0 copies have no feed linked in: they never update. The first build made with `updates` is installed by hand;
+  only a LATER release with a higher version reaches it.
+- Each release carries the archive and the manifest of every shipped target (`darwin-arm64` and `darwin-amd64`): a copy reads
+  only its own `update-<target>.json` from the latest release, and a missing one fails that platform's checks.
+- A copy can update only where it can write next to its bundle (`/Applications` for an administrator, `~/Applications`). The
+  production entitlements (`apps/macos/Resources/DringgPhone.entitlements`: audio input only, no App Sandbox) do not prevent it.
+- Observed on 2026-11-30 in the agent's environment: the relink of `verify-production-metadata.py` (`GOSUMDB=off`) was refused
+  while the installed Go was 1.26.4 and 1.27.4 came from the module cache ("checksum database disabled"). It passed with the
+  cached 1.27.4 toolchain's `bin` first on `PATH`. Whether the owner's finalize run meets it is not confirmed.
+
+**Limits.** No delta updates (every update downloads the whole archive, about 13.6 MB for arm64 in the dry run). Windows and
+Linux have no update files step. `release-windows.ps1` therefore writes its project profile WITHOUT the `updates` section:
+the Windows executable links no feed and says it does not update itself (the snippet was run with PowerShell 7 on macOS and
+removes only that section; the script itself was not run on Windows after the change). Executed evidence is a dry run with a throwaway key and ad hoc signing
+(`TEST_REPORT.md`); no Developer ID build with `updates`, no published release and no real update of an installed copy exist.
+
 ## Remaining platform release work
 
 The macOS production identity/profile and Developer ID/notarization workflow are implemented above; release identity

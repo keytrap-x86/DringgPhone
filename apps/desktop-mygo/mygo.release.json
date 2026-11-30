@@ -3,6 +3,10 @@
   "slug": "dringgphone-mygo",
   "identifier": "org.dringg.phone.mygo",
   "version": "0.1.0",
+  "updates": {
+    "publicKey": "lPOhQ+vzPqli47rVxcPGZ6R78BLc1RYewzCMLPd6M2k=",
+    "github": "keytrap-x86/DringgPhone"
+  },
   "urlSchemes": [
     "sip",
     "sips",

@@ -1,0 +1,125 @@
+package main
+
+import (
+	"context"
+	"path/filepath"
+	"sync/atomic"
+	"time"
+
+	"github.com/egoist/mygo"
+
+	"dringgphone/desktop/internal/app"
+	"dringgphone/desktop/internal/platform/selfupdate"
+	"dringgphone/desktop/internal/prefs"
+)
+
+// The application's updates: MyGo's signed self-updater (mygo.Updater, the feed and public key that `mygo build` puts in a
+// build whose configuration has `updates`) behind internal/platform/selfupdate, shown by the app's own Settings section. No
+// update window of the toolkit is used (its plugin is a web surface, refused by internal/noweb).
+
+// mygoUpdater adapts mygo.Updater to selfupdate.Backend.
+type mygoUpdater struct{}
+
+func (mygoUpdater) Enabled() bool { return mygo.Updater.Enabled() }
+
+func (mygoUpdater) Check(ctx context.Context) (selfupdate.Release, error) {
+	up, err := mygo.Updater.Check(ctx)
+	if err != nil || up == nil {
+		return nil, err
+	}
+	return mygoRelease{up}, nil
+}
+
+type mygoRelease struct{ up *mygo.Update }
+
+func (r mygoRelease) Version() string { return r.up.Version }
+func (r mygoRelease) Notes() string   { return r.up.Notes }
+func (r mygoRelease) Install(ctx context.Context, progress func(downloaded, total int64)) error {
+	return r.up.Install(ctx, progress)
+}
+
+// updatePrefsFile is the file of the two update preferences, in this build's own user-data folder (configureStorage ran first).
+const updatePrefsFile = "updates.json"
+
+// newUpdates builds the update service of this process. Nothing runs until Start.
+func newUpdates(post func(func())) *selfupdate.Service {
+	var store selfupdate.KV
+	if dir, err := mygo.App.Path(mygo.PathUserData); err == nil && dir != "" {
+		store = prefs.NewStore(filepath.Join(dir, updatePrefsFile)) // touches no file until the service reads it, off the UI goroutine
+	}
+	return selfupdate.New(selfupdate.Options{Backend: mygoUpdater{}, Current: mygo.App.Version(), Store: store, KeyPrefix: "updates.", Post: post})
+}
+
+// restartCore is what a restart needs of the application core.
+type restartCore interface {
+	Quitting() bool
+	Snapshot() app.Snapshot
+	RequestQuit(onDone func(exit int))
+}
+
+// relaunchWait bounds the toolkit's relaunch quit: should a window or a listener hold it, the process still ends (the installed
+// update then runs at the next launch).
+const relaunchWait = 10 * time.Second
+
+// appUpdates is the update flow as Settings sees it (settings.Updates): the service, and the restart into the installed version.
+type appUpdates struct {
+	*selfupdate.Service
+	core restartCore
+	// relaunch is set once a restart began; the exit of main.go then relaunches instead of only exiting.
+	relaunch *atomic.Bool
+}
+
+// Restart quits through the core's normal shutdown (accounts unregistered, engine stopped) and starts the app again, which is
+// then the installed version. UI goroutine. It does nothing while a call is live or a quit already runs: a restart never ends a
+// call, and it never turns somebody else's quit into a relaunch.
+func (u appUpdates) Restart() {
+	if u.core.Quitting() || u.Status().Phase != selfupdate.Ready {
+		return
+	}
+	if s := u.core.Snapshot(); app.DecideQuit(s.State).Confirm {
+		return
+	}
+	u.relaunch.Store(true)
+	u.core.RequestQuit(nil)
+}
+
+// relaunchArgs are the arguments of the instance a restart starts, from those of this launch: the choices that describe the
+// run (--null-audio, --trace, --lang) are kept; how this launch was opened is not (--start-in-tray, the login item's own
+// argument, a call link, --exit-after, --watchdog): the user pressed Restart in a window and gets a window. Never empty (the
+// toolkit replays this launch's arguments when it is given none): app.RelaunchedFlag comes first.
+func relaunchArgs(args []string) []string {
+	out := []string{app.RelaunchedFlag}
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; a {
+		case "--null-audio", "--trace":
+			out = append(out, a)
+		case "--lang":
+			if i+1 < len(args) {
+				out = append(out, a, args[i+1])
+				i++
+			}
+		case "--autopilot", "--watchdog", "--exit-after":
+			i++ // dropped with its value
+		}
+	}
+	return out
+}
+
+// finishExit ends the process once the core's shutdown has finished (UI goroutine): a restart asked by the update flow that
+// shut down cleanly goes through the toolkit's Relaunch (its quit sequence finds the shutdown done and is not prevented; on
+// macOS the staged bundle replaces the app once the process is gone and is opened again), anything else exits with the code.
+func finishExit(code int, relaunch bool, tk exitToolkit) {
+	if !relaunch || code != app.ExitOK {
+		tk.Exit(code)
+		return
+	}
+	tk.AfterFunc(relaunchWait, func() { tk.Exit(code) })
+	tk.Relaunch()
+}
+
+// exitToolkit is what finishExit takes from the toolkit.
+type exitToolkit struct {
+	Exit      func(code int)
+	Relaunch  func()
+	AfterFunc func(d time.Duration, f func())
+}

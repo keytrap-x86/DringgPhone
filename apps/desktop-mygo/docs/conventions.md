@@ -31,7 +31,8 @@ is `org.dringg.phone.mygo`; the Dev configuration and existing applications keep
 | `make core` | builds `libdringg` from the repository core (`scripts/build-core.sh`) |
 | `make modcheck` / `make tidy` | offline root/bridge module checks / root `go mod tidy` (the online target, Go proxy only) |
 | `make bridge-test` / `make bridge-race` | nested native bridge tests (default and no-inspector) / race tests |
-| `make check` | check-core, build, vet, modcheck, check-no-web, test, cross |
+| `make check-update-files` | the update files `internal/updatefiles` writes are read back by an unchanged copy of the pinned MyGo updater's reader (offline, throwaway key) |
+| `make check` | check-core, build, vet, modcheck, check-no-web, check-update-files, test, cross |
 
 - Never run a GUI from an agent: no `go tool mygo dev`, no app binary, no `.app`. Tests are headless
   (`ui.Tester` through `kittest`).
@@ -91,6 +92,7 @@ What MyGo v0.10.0 writes, read from its source (`paths.go`, `locale_file.go`, `l
 | native libraries, Linux font cache, `netimage` cache | `internal/nativelib`, `internal/text`, `ui/netimage` | `<UserCacheDir>/mygo/natives`, `mygo/fonts`, `mygo-netimage` | no: MyGo's own names |
 | Windows WebView2 user data | `internal/windows/webview2_env.go`, started by `window.go` NewWindow only when `!o.Surface` (mygo sets `Surface = Content != nil`, window.go:653), by `webview_embed.go` and by the cookie API | `%LocalAppData%\<App.Name()>\WebView2` = `...\DringgPhone\WebView2` | no, and it would land in a `DringgPhone` folder. Read: a window WITH `Content` never starts it; a window without `Content`, a web view or cookies would. `internal/noweb` refuses all three |
 | Linux cookie jar and content-rule store | `internal/linux/cookies.go:93`, `content_rules.go:84` (`os.UserConfigDir()/<backend name>`) | `~/.config/<App.Name()>/cookies.sqlite`, `.../content-rules` | no, would be `~/.config/DringgPhone`. Read: reached only through WebKitGTK calls (`persistCookies` on the first WebKit use, content rules on use); not verified beyond that, and refused by `internal/noweb` anyway |
+| `updates.json` (the update flow's two preferences: `updates.automatic`, `updates.last-check`) | `updates.go` through `internal/prefs`, read and written on `internal/platform/selfupdate`'s goroutines | `PathUserData` | yes |
 | leftovers of a self-update | `updater.go` `cleanUpdateLeftovers`, run at every `App.Run` (not macOS) | deletes `.*.old-*` files next to the executable | n/a: no user data; read and harmless |
 | login item, URL scheme and file association registrations (only if used) | `login.go`, `deeplink.go` | system registries, named by identifier and `App.Name()` | no: set the identity-derived names if they are ever used |
 | Keychain / credential items of `mygo.Secrets` | `secrets.go` | service = identifier (the app name when unpackaged) | no: use `mygo.Secrets.Service(identity.CredentialService())` when secrets are wired |
@@ -257,6 +259,29 @@ that moment are checked by the syntax layer only (the test logs them); reflectio
 generated code are not seen. The native-view
 plugins (`camera`, `glass`, `terminal`, `videoplayer`) are shown with `ui.WebView`, which is refused: they cannot be used
 without changing the guard on purpose.
+
+## Updates (2026-11-30)
+The app updates itself through MyGo's signed updater, `mygo.Updater` (`Check`, `Update.Install`, `App.Relaunch`), with the
+app's own interface: `internal/platform/selfupdate` (the flow, no toolkit import, tested over a fake backend), `updates.go`
+(the adapter and the restart) and `internal/ui/settings/updates.go` (General > Updates). The toolkit's update window
+(`plugins/updater`, also its `native` variant, which imports the same package) stays refused by `internal/noweb`.
+
+- The flow checks 10 s after start and then once a day (kept in `updates.json`), and on request. It never installs by itself:
+  only the user's button does. It is not created under `--autopilot` or `--no-os-integration`.
+- A build without `updates` in its configuration (every Dev build, the Windows release until it has update files, and every package built before 2026-11-30) reports
+  `Enabled() == false`: the section says the copy does not update itself and nothing reaches the network.
+- Restart: `appUpdates.Restart` refuses while a call is live, a quit runs or nothing is installed; otherwise it marks the
+  relaunch and calls `Core.RequestQuit`. When the shutdown has finished with exit code 0, `finishExit` calls
+  `mygo.App.Relaunch` instead of `App.Exit` (the before-quit rule answers `NativeQuitDone`, so the toolkit's quit is not
+  prevented; `App.Exit` skips the toolkit's relaunch, which is why the exit goes through `Relaunch`). A 10 s fallback exits
+  anyway. On macOS the staged bundle replaces the app once the process is gone, whichever way it exits.
+- The restarted instance gets `relaunchArgs(os.Args[1:])`, never this launch's arguments as they were (MyGo replays them when
+  `Relaunch` is given none): `--relaunched` (`app.RelaunchedFlag`, accepted, no effect) then only `--null-audio`, `--trace` and
+  `--lang`; `--start-in-tray`, the login item's argument and a call link are dropped. `Core.PrepareRelaunch` runs first.
+- Texts of the updater are sanitised and bounded before they are shown: an error to 300 characters, the notes to 8 plain lines
+  of 200 characters (headings lose their marks, list items get a bullet; the Markdown is not rendered).
+- Not executed: a real check, download, signature verification, bundle swap or relaunch (they need a published signed
+  release and a run of the packaged app, both owner-operated).
 
 ## Native widget automation
 

@@ -50,6 +50,9 @@ for raw in paths:
     before[str(rel)] = hashlib.sha256(src.read_bytes()).hexdigest()
 profile = json.loads((app / 'mygo.release.json').read_text())
 assert profile['identifier'] == 'org.dringg.phone.mygo'
+# The update signing key never enters the build: `mygo build` would archive ITS bundle (ad hoc, no core library, no ticket).
+# The update files are made from the delivered bundle by update-files-macos-release.sh.
+assert 'privateKey' not in profile.get('updates', {}), 'mygo.release.json must not name the update signing key'
 assert profile['macos']['infoPlist']['CFBundleDisplayName'] == 'Dringg Phone'
 (project / 'mygo.json').write_text(json.dumps(profile, indent=2) + '\n')
 for locale in ['en', 'fr']:
@@ -59,10 +62,13 @@ effective = {str(f.relative_to(project)): hashlib.sha256(f.read_bytes()).hexdige
 (out / f'effective-build-source-{arch}.json').write_text(json.dumps(effective, indent=2, sort_keys=True) + '\n')
 PY
 
-"$APP_DIR/scripts/env.sh" env CGO_ENABLED=0 GOAMD64=v1 GOWORK=off MYGO_INSPECTOR=0 MYGO_LDFLAGS= \
+"$APP_DIR/scripts/env.sh" env -u MYGO_UPDATER_PRIVATE_KEY CGO_ENABLED=0 GOAMD64=v1 GOWORK=off MYGO_INSPECTOR=0 MYGO_LDFLAGS= \
   GOFLAGS='-mod=readonly -tags=release,mygo_nodownload,mygo_noinspector' \
   go tool mygo build -platform "darwin/$arch" -sign - -skip-dmg -skip-notarize -skip-installer \
   -o "$out/.stage-$arch" "$project"
+if find "$out/.stage-$arch" \( -name 'update-*.json' -o -name '*.tar.gz' -o -name '*.delta' \) -print | grep -q .; then
+  echo 'mygo build wrote update files of the unsigned bundle; refusing' >&2; exit 1
+fi
 mkdir -p "$target"
 app="$target/Dringg Phone.app"
 ditto --norsrc --noextattr "$out/.stage-$arch/darwin-$arch/DringgPhone.app" "$app"

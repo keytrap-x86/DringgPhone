@@ -60,3 +60,25 @@ func ReasonLine(loc i18n.Localizer, reasons ...string) string { return reasonLin
 
 // AppearanceFailed is the title of the failure of the live appearance switch.
 func AppearanceFailed(loc i18n.Localizer) string { return tr(loc, kAppearanceFailed) }
+
+// The texts of the Updates section (updates.go).
+func UpdatesTitle(loc i18n.Localizer) string         { return tr(loc, kUpdates) }
+func UpdatesUnsupported(loc i18n.Localizer) string   { return tr(loc, kUpdUnsupported) }
+func UpdatesAutomatic(loc i18n.Localizer) string     { return tr(loc, kUpdAutomatic) }
+func UpdatesCheck(loc i18n.Localizer) string         { return tr(loc, kUpdCheck) }
+func UpdatesUpToDate(loc i18n.Localizer) string      { return tr(loc, kUpdUpToDate) }
+func UpdatesInstall(loc i18n.Localizer) string       { return tr(loc, kUpdInstall) }
+func UpdatesRestart(loc i18n.Localizer) string       { return tr(loc, kUpdRestart) }
+func UpdatesRestartCalls(loc i18n.Localizer) string  { return tr(loc, kUpdRestartCalls) }
+func UpdatesCheckFailed(loc i18n.Localizer) string   { return tr(loc, kUpdCheckFailed) }
+func UpdatesInstallFailed(loc i18n.Localizer) string { return tr(loc, kUpdInstallFailed) }
+func UpdatesRetry(loc i18n.Localizer) string         { return tr(loc, kUpdRetry) }
+func UpdatesAvailable(loc i18n.Localizer, v string) string {
+	return tr(loc, kUpdAvailable, i18n.A("version", v))
+}
+func UpdatesReady(loc i18n.Localizer, v string) string {
+	return tr(loc, kUpdReady, i18n.A("version", v))
+}
+func UpdatesDownloading(loc i18n.Localizer, v string, pct int) string {
+	return tr(loc, kUpdDownloadingPct, i18n.A("version", v), i18n.A("percent", pct))
+}

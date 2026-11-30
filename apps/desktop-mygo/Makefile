@@ -4,7 +4,7 @@ ENV := ./scripts/env.sh
 # make test / check must not pass by skipping: a missing core library is a failure.
 REQ := env DRINGG_REQUIRE_CORE=1
 
-.PHONY: build vet test test-short test-cgo test-race bridge-test bridge-race check check-core core tidy cross modcheck generate check-no-web package-macos package-macos-release finalize-macos-release package-windows package-linux package-check
+.PHONY: build vet test test-short test-cgo test-race bridge-test bridge-race check check-core core tidy cross modcheck generate check-no-web package-macos package-macos-release finalize-macos-release update-files-macos-release check-update-files package-windows package-linux package-check
 build:
 	$(ENV) go build ./...
 	$(ENV) go -C internal/nativeautomationbridge build ./...
@@ -73,7 +73,11 @@ ARCH ?= arm64
 package-macos:   ; ./scripts/package-macos.sh $(ARCH)
 package-macos-release: ; ./scripts/package-macos-release.sh $(ARCH)
 finalize-macos-release: ; ./scripts/finalize-macos-release.sh $(ARCH)
+# After finalize: the signed self-update archive and manifest of the stapled bundle (uploads nothing).
+update-files-macos-release: ; ./scripts/update-files-macos-release.sh $(ARCH)
+# The update files internal/updatefiles writes are read back by the pinned MyGo updater's own code (offline, throwaway key).
+check-update-files: ; ./scripts/check-update-files.sh
 package-windows: ; ./scripts/package-windows.sh $(WINARCH)
 package-linux:   ; ./scripts/package-linux.sh $(LINUXARCH)
 package-check:   ; ./scripts/package-check.sh
-check: check-core build vet modcheck check-no-web test cross
+check: check-core build vet modcheck check-no-web check-update-files test cross

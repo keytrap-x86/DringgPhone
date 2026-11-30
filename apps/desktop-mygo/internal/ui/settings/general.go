@@ -46,6 +46,7 @@ func (d *Dest) generalPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 		d.scroll(c, f, "general-scroll", func(inner float32) {
 			d.header(c, env, loc, f, present.SettingsPaneGeneral.Title(loc))
 			d.appearanceSection(c, env, loc)
+			d.updatesSection(c, env, loc, f)
 			d.osSections(c, env, loc, f)
 		})
 	})

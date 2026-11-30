@@ -101,6 +101,11 @@ type ParseResult struct {
 
 // ValueFlags are the flags that consume the NEXT argument as their value. links.ParseInvocation skips those values in the
 // link scan, so `--autopilot sip:1001@x` is an autopilot run, not a link launch; Parse's own loop reads them identically.
+// RelaunchedFlag is the argument the app gives the instance it starts in its place after an update was installed. It has no
+// effect; it exists because the toolkit replays the arguments of this launch when a relaunch is given none, and a restart must
+// not start in the tray or fill the dial field again because this launch did.
+const RelaunchedFlag = "--relaunched"
+
 var ValueFlags = []string{"--autopilot", "--watchdog", "--exit-after", "--lang"}
 
 // Parse reads the command line exactly as Rust `parse_args` does, through links.ParseInvocation (the one entry point
@@ -185,6 +190,8 @@ func Parse(args []string, env LookupEnv) ParseResult {
 			o.NoOSIntegration = true
 		case "--start-in-tray":
 			o.StartInTray = true
+		case RelaunchedFlag:
+			// the restart into an installed update (main.go): accepted, no effect
 		case "--help", "-h":
 			o.Help = true
 			r.Stdout = Usage + "\n"

@@ -33,10 +33,15 @@ var _ appCore = (*app.Core)(nil)
 // availability), Calls, History, Contacts and Settings. The window state lives as long as the application; every toolkit window that
 // opens is bound to it (Window.Bind) and renders it through Window.View.
 func mount(core appCore, themes *theme.Manager, os kit.OS) *shell.Window {
+	return mountWith(core, themes, os, nil)
+}
+
+// mountWith is mount with the application's update flow (nil: Settings shows no Updates section).
+func mountWith(core appCore, themes *theme.Manager, os kit.OS, updates settings.Updates) *shell.Window {
 	w := shell.New(shell.Deps{Core: core, Themes: themes, OS: os, AppName: appName})
 	hist := history.New(w)
 	cont := contacts.New(w)
-	w.Register(dial.New(w, contacts.NewSuggestions(shell.NewCoreSuggestions(w), cont)), calls.New(w), hist, cont, settings.New(w, core, themes, nil))
+	w.Register(dial.New(w, contacts.NewSuggestions(shell.NewCoreSuggestions(w), cont)), calls.New(w), hist, cont, settings.NewWithUpdates(w, core, themes, nil, updates))
 	return w
 }
 

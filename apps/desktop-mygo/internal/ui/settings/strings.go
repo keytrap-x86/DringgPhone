@@ -53,6 +53,25 @@ const (
 	// kSavingThen is the line that says a move waits for the save ("Saving… then History"); kCancelMove names its Cancel.
 	kSavingThen
 	kCancelMove
+	// The Updates section of the General pane (updates.go).
+	kUpdates
+	kUpdVersion
+	kUpdUnsupported
+	kUpdAutomatic
+	kUpdCheck
+	kUpdChecking
+	kUpdUpToDate
+	kUpdAvailable
+	kUpdInstall
+	kUpdDownloading
+	kUpdDownloadingPct
+	kUpdReady
+	kUpdRestart
+	kUpdRestartCalls
+	kUpdCheckFailed
+	kUpdInstallFailed
+	kUpdRetry
+	kUpdNotes
 	numKeys
 )
 
@@ -81,6 +100,25 @@ var table = map[key]entry{
 	kDevices:          {"Audio devices", "Périphériques audio"},
 	kSavingThen:       {"Saving… then {destination}", "Enregistrement… puis {destination}"},
 	kCancelMove:       {"Cancel the move to {destination}", "Annuler le passage à {destination}"},
+
+	kUpdates:           {"Updates", "Mises à jour"},
+	kUpdVersion:        {"Installed version: {version}", "Version installée\u00a0: {version}"},
+	kUpdUnsupported:    {"This copy of the app does not update itself.", "Cette copie de l’application ne se met pas à jour elle-même."},
+	kUpdAutomatic:      {"Check for updates automatically", "Rechercher automatiquement les mises à jour"},
+	kUpdCheck:          {"Check for updates", "Rechercher les mises à jour"},
+	kUpdChecking:       {"Checking for updates…", "Recherche de mises à jour…"},
+	kUpdUpToDate:       {"You have the latest version.", "Vous avez la dernière version."},
+	kUpdAvailable:      {"Version {version} is available.", "La version {version} est disponible."},
+	kUpdInstall:        {"Download and install", "Télécharger et installer"},
+	kUpdDownloading:    {"Downloading version {version}…", "Téléchargement de la version {version}…"},
+	kUpdDownloadingPct: {"Downloading version {version}… {percent}\u00a0%", "Téléchargement de la version {version}… {percent}\u00a0%"},
+	kUpdReady:          {"Version {version} is installed. Restart the app to use it.", "La version {version} est installée. Redémarrez l’application pour l’utiliser."},
+	kUpdRestart:        {"Restart now", "Redémarrer maintenant"},
+	kUpdRestartCalls:   {"You can restart once your calls have ended. The update also applies the next time the app starts.", "Vous pourrez redémarrer une fois vos appels terminés. La mise à jour s’applique aussi au prochain démarrage de l’application."},
+	kUpdCheckFailed:    {"The update check failed.", "La recherche de mises à jour a échoué."},
+	kUpdInstallFailed:  {"The update could not be installed.", "La mise à jour n’a pas pu être installée."},
+	kUpdRetry:          {"Try again", "Réessayer"},
+	kUpdNotes:          {"What’s new", "Nouveautés"},
 }
 
 func isFrench(loc i18n.Localizer) bool {

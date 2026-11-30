@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -21,9 +22,11 @@ import (
 	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/platform/attention"
 	"dringgphone/desktop/internal/platform/secrets"
+	"dringgphone/desktop/internal/platform/selfupdate"
 	"dringgphone/desktop/internal/prefs"
 	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/tokens"
+	"dringgphone/desktop/internal/ui/settings"
 	"dringgphone/desktop/internal/ui/shell"
 	"dringgphone/desktop/resources"
 )
@@ -150,6 +153,9 @@ func run() int {
 	var incoming *app.IncomingUI
 	gate := &windowGate{}
 	var root *shell.Window // built with the core, in WhenReady
+	// The update flow (updates.go): built with the core; relaunch is set when its Restart began the quit.
+	var updates *selfupdate.Service
+	var relaunch atomic.Bool
 	exit := func(code int) {
 		mygo.App.WhenReady(func() {
 			if nativePilot != nil {
@@ -158,7 +164,19 @@ func run() int {
 			if incoming != nil {
 				incoming.Stop()
 			}
-			mygo.App.Exit(code)
+			if updates != nil {
+				go updates.Close() // cancels a check or a download in flight; never waited for on the UI goroutine
+			}
+			finishExit(code, relaunch.Load(), exitToolkit{
+				Exit: mygo.App.Exit,
+				Relaunch: func() {
+					if core != nil {
+						core.PrepareRelaunch() // the instance endpoint is free before the replacement starts (idempotent)
+					}
+					mygo.App.Relaunch(relaunchArgs(os.Args[1:])...)
+				},
+				AfterFunc: func(d time.Duration, f func()) { time.AfterFunc(d, f) },
+			})
 		})
 	}
 
@@ -230,7 +248,19 @@ func run() int {
 		}
 		core = c
 		core.OnExit(exit)
-		root = mount(core, themes, kit.CurrentOS())
+		// Updates: none under --autopilot or --no-os-integration (a scripted or isolated run reaches no update feed). A status
+		// change redraws the main window.
+		var flow settings.Updates
+		if parsed.Options.Autopilot == nil && !parsed.Options.NoOSIntegration {
+			updates = newUpdates(mygo.App.WhenReady)
+			updates.Subscribe(func(selfupdate.Status) {
+				if w := win.get(); w != nil {
+					w.Update(func() {})
+				}
+			})
+			flow = appUpdates{Service: updates, core: core, relaunch: &relaunch}
+		}
+		root = mountWith(core, themes, kit.CurrentOS(), flow)
 		if nativePilot != nil {
 			root.SetProbes(nativePilot.Probes())
 		}
@@ -296,6 +326,9 @@ func run() int {
 			gate.Release(func() { openWindow(core, mainUI, mygo.App.WhenReady, parsed.Options.StartInTray) })
 		})
 		core.Start() // returns at once: the engine is created on the queue worker
+		if updates != nil {
+			updates.Start() // returns at once: the probe and the first check run on its own goroutines
+		}
 	})
 
 	// Every way out of Run releases what exists: no core (phase 1 pieces), a core (the shutdown, bounded), a toolkit error.

@@ -113,7 +113,12 @@ $excluded = @('build', '.local', '.git', '.mygo', 'desktop', 'desktop.exe', 'des
 Get-ChildItem -LiteralPath $applicationDirectory -Force | Where-Object {
     $_.Name -notin $excluded -and $_.Name -notlike 'mygo_windows_*.syso'
 } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $projectDirectory -Recurse -Force }
-Copy-Item -LiteralPath $releaseConfigurationPath -Destination (Join-Path $projectDirectory 'mygo.json') -Force
+# The Windows release has no self-update files yet (docs/packaging.md, "Self-update releases": only the macOS pipeline
+# writes them). Its project copy therefore drops the profile's `updates` section: the executable links no update feed and
+# Settings says the copy does not update itself, instead of checking a feed that has no Windows manifest.
+$windowsConfiguration = $configuration | Select-Object -Property * -ExcludeProperty updates
+if ($null -ne $windowsConfiguration.PSObject.Properties['updates']) { throw 'The Windows project profile still has an updates section' }
+Write-ReleaseJson (Join-Path $projectDirectory 'mygo.json') $windowsConfiguration
 
 # lld-link's response file keeps native library paths unambiguous, including spaces.
 $responseFile = Join-Path $workDirectory 'native-link.rsp'

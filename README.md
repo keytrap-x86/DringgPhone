@@ -1,117 +1,92 @@
-# DringgPhone
+<div align="center">
 
-## Build downloads
+<img src="assets/icons/app-icon-256.png" width="96" alt="Dringg Phone icon">
 
-All distributable builds are collected directly in the git-ignored root [`releases/`](releases/) folder, including
-standalone Windows executables, Android APKs and macOS `.app` bundles. Release build commands stage their outputs
-there automatically. Run `pnpm release:collect` to collect existing outputs; [`releases/README.md`](releases/README.md)
-and `releases/manifest.json` list the files and checksums.
+# Dringg Phone
 
-An open-source, native, cross-platform SIP softphone: one shared C++20 core (PJSIP/PJSUA2 behind a
-stable C ABI) and a native app per platform (WinUI 3, SwiftUI, Jetpack Compose, Qt 6). Works with
-standard SIP servers and providers; no proprietary cloud, no mandatory account.
+**A fast, native SIP softphone for macOS, Windows, iOS and Android.**
 
-**Status: early development.** No platform is supported yet. See `docs/planning/milestones.md` and
-`.agent/project-state.json` for what is actually built and tested.
+No browser engine, no account with us: bring your own SIP provider and call.
 
-## Tauri desktop application
+[Download](https://github.com/keytrap-x86/DringgPhone/releases/latest) ·
+[Desktop app](apps/desktop-mygo) ·
+[iOS](apps/ios) ·
+[Android](apps/android) ·
+[License](LICENSE)
 
-The Svelte 5 / Tauri v2 application lives in [`apps/tauri`](apps/tauri/README.md) and reuses the real SIP core and Rust domain logic. Run `pnpm --dir apps/tauri install --frozen-lockfile` and `pnpm dev:tauri` after building the core archive. The existing Swift and GPUI apps are retained. The Tauri development identity keeps their data separate; migration is an explicit in-app action.
+<br>
 
-See [`docs/FEATURE_PARITY.md`](docs/FEATURE_PARITY.md) and [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md) for implemented behavior, executed tests, and outstanding platform/release gates.
+<img src="docs/images/calls-dark.png" width="760" alt="Two calls in the desktop app: one on hold, one connected with SRTP">
 
-## Layout
+</div>
 
-| Path | Contents |
-|---|---|
-| `core/` | Shared native core; public interface is `core/include/dringg/dringg.h` |
-| `bindings/` | Thin language bindings (C#, Swift, Kotlin/JNI, Qt) |
-| `apps/` | Native applications |
-| `tools/` | `dringg-cli`, a headless harness over the C ABI |
-| `tests/`, `infrastructure/` | Integration/interop tests and the containerized SIP servers they run against |
-| `third_party/` | Dependency pins and PJSIP build configuration |
-| `docs/` | Architecture, specifications, planning |
+## Why
 
-## Build the core (macOS / Linux)
+Most softphones are either a web page in a wrapper or a decade-old native app. Dringg Phone is one small SIP engine
+written in C++ on top of [PJSIP](https://www.pjsip.org), with a truly native app on each platform. The desktop app is a
+single ~30 MB download that starts instantly and draws its own interface with no webview.
 
-Prerequisites: CMake ≥ 3.25, Ninja, a C++20 compiler, OpenSSL 3, Opus, pkg-config
-(macOS: `brew install cmake ninja pkg-config openssl@3 opus`).
+## Features
+
+- **Calls that just work**: several calls at once, hold, mute, DTMF keypad, blind and attended transfer.
+- **Encrypted**: SIP over TLS and SRTP media, with the security of each call shown on screen.
+- **Several accounts**: register as many SIP accounts as you need and pick one per call.
+- **History and contacts**: missed-call filter, search, CSV import and export, presence where the server provides it.
+- **Fits the desktop**: incoming-call popup, menu bar or tray icon, start at login, `sip:` and `tel:` links, audio
+  device selection.
+- **Looks right**: light, dark and high-contrast themes; English and French.
+- **Updates itself**: signed updates delivered from this repository's releases.
+- **On your phone too**: incoming calls through CallKit and push on iOS, and through push on Android.
+
+<div align="center">
+<img src="docs/images/call-light.png" width="760" alt="An active call in the light theme">
+</div>
+
+## Download
+
+Grab the latest build from the [releases page](https://github.com/keytrap-x86/DringgPhone/releases/latest).
+
+| Platform | File | Notes |
+| --- | --- | --- |
+| macOS 14+, Apple Silicon | `dringgphone-mygo-<version>-macos-arm64-release.zip` | Signed and notarized. Unzip, move to Applications. |
+| macOS 14+, Intel | `dringgphone-mygo-<version>-macos-x86_64-release.zip` | Signed and notarized. |
+| Windows 10/11 x64 | `dringgphone-mygo-setup-<version>-amd64.exe` | Per-user installer, no administrator rights. Updates itself. |
+| Windows 10/11 x64, portable | `dringgphone-<version>-windows-amd64.exe` | Single file, runs from anywhere. Does not update itself. |
+
+The Windows files are not code-signed yet, so SmartScreen may ask for confirmation. The iOS (17+, iPhone) and Android
+(8.0+) apps are built from source.
+
+## Repository layout
+
+| Path | What it is |
+| --- | --- |
+| [`apps/desktop-mygo`](apps/desktop-mygo) | The desktop app: Go with the [MyGo](https://mygo.run) native UI toolkit. macOS and Windows. |
+| [`apps/ios`](apps/ios) | The iOS app (UIKit, CallKit). Uses the shared Swift package in [`apps/apple-shared`](apps/apple-shared). |
+| [`apps/android`](apps/android) | The Android app (Kotlin, Jetpack Compose). |
+| [`core`](core) | The SIP engine: C++ over PJSIP, exposed through a small C API. |
+| [`bindings`](bindings) | Swift and Kotlin wrappers of the core, used by the mobile apps. |
+| [`infrastructure`](infrastructure) | SIP test server and the push gateways behind mobile incoming calls. |
+| [`docs`](docs) | Architecture notes and decision records. |
+
+## Build from source
+
+The desktop app needs Go, CMake, Ninja and a C++ toolchain (Xcode on macOS). From a fresh clone on an Apple Silicon Mac:
 
 ```sh
-./scripts/build-pjsip.sh          # builds the pinned PJSIP into third_party/install/<triple>
-cmake --preset dev && cmake --build --preset dev && ctest --preset dev
-```
-### Linux (container)
-
-Needs only Docker. Builds the pinned PJSIP for Linux and runs the `dev` and `asan`
-presets (the latter with LeakSanitizer) inside an Ubuntu 24.04 container:
-
-```sh
-./scripts/linux-container-build.sh            # or: ./scripts/linux-container-build.sh dev
+pnpm build:deps:apple            # OpenSSL, Opus and PJSIP, once
+cd apps/desktop-mygo
+make core                        # the SIP engine as a shared library
+make check                       # build, vet, tests, cross-compile checks
 ```
 
-The container's `build/` and `.deps/` are Docker volumes, so host build dirs stay untouched.
+Everything else is in each app's own README: [desktop](apps/desktop-mygo/README.md) (including packaging and
+releases), [iOS](apps/ios/README.md), [Android](apps/android/README.md). `pnpm run` lists the root tasks, which only
+wrap those builds.
 
-## Build the core (Windows, MSVC x64)
+## Contributing
 
-Prerequisites: Visual Studio 2022 or Build Tools 2022 with "Desktop development with C++" (MSVC v143 x64 and a
-Windows SDK; VS's bundled CMake and Ninja are used), Node + pnpm, and Rust `x86_64-pc-windows-msvc` for the desktop
-app. From a plain terminal (the tasks enter the Visual Studio environment themselves, for their own process only):
-
-```bat
-pnpm build:core:windows   & rem pinned OpenSSL, Opus, SQLite, PJSIP + the core -> build\desktop\core-windows-x64\DringgCore.lib
-pnpm test:core            & rem core unit tests (CMake preset windows-dev)
-pnpm dev:desktop          & rem the desktop app (debug, development app id)
-```
-
-The dependency build (`scripts/build-deps-windows.ps1`) fetches checksum-verified pinned sources and two portable
-build tools (Strawberry Perl, NASM) into the git-ignored `.deps/`; nothing is installed system-wide. Details: ADR 0001.
-
-## Everyday commands (pnpm)
-
-`package.json` is only a task runner (no JavaScript dependencies); each script calls `scripts/run.mjs`,
-a Node script that works on macOS, Linux and Windows. Tasks that do not exist on a host say why.
-
-| Command | What it does | Hosts |
-|---|---|---|
-| `pnpm dev:desktop` | Build and run the Rust + GPUI desktop app (debug, development app id). Extra flags after `--`, e.g. `pnpm dev:desktop -- --null-audio` | all |
-| `pnpm build:desktop` / `pnpm start:desktop` | Release build of the desktop app / run it | all |
-| `pnpm build:desktop:mygo [--platform os/arch]` | Build/package the separate Go/MyGo Dev app and collect the complete archive in `releases/`; defaults to the host platform | Windows x64; macOS/Linux with platform core inputs |
-| `pnpm release:desktop:mygo` | Build the MyGo release as one fully static EXE, with no runtime library extraction; collect it in `releases/` | Windows x64 |
-| `pnpm test:desktop`, `pnpm test:rust` | Desktop workspace tests + lint; Rust binding tests | all |
-| `pnpm dev:macos` | Build and open a development copy of the macOS app (own bundle id and data) | macOS |
-| `pnpm test:macos` | Unit tests of the shared Apple logic (`apps/apple-shared`) and of the macOS app (`apps/macos`), both | macOS |
-| `pnpm build:macos` / `pnpm open:macos` | Bundle the macOS app into `build/macos-app` / open it | macOS |
-| `pnpm build:core`, `pnpm test:core` | Core build and tests: unit + live tests (`dev` preset) on macOS/Linux; unit tests (`windows-dev` preset) on Windows | all |
-| `pnpm test:core:all` | Core tests under dev, asan and tsan | macOS, Linux |
-| `pnpm build:deps:apple [--clean] [slice]` | Build pinned OpenSSL, Opus and PJSIP as static libs for macOS 14, iOS 16 device and iOS simulator (`third_party/install/<slice>/`) | macOS |
-| `pnpm build:deps:windows [--clean]` | Build pinned OpenSSL, Opus, SQLite and PJSIP with MSVC x64 (`/MD`) into `third_party/install/windows-x64/` | Windows |
-| `pnpm build:core:windows` | Dependencies (if needed), the core (Release) and ONE static `build/desktop/core-windows-x64/DringgCore.lib` for the desktop app and the Rust binding | Windows |
-| `pnpm build:core:apps` | Repackage the core after core changes: one `DringgCore.xcframework` (macOS, iOS device, iOS simulator) for the Apple apps, plus the macOS static lib for the desktop app; builds the deps first if needed | macOS |
-| `pnpm test:swift:ios` | DringgKit XCTest suite on the iOS simulator (`DRINGG_IT_PASSWORD_1002` set: live echo-call tests too) | macOS |
-| `pnpm test:integration`, `pnpm test:linux` | End-to-end suite against the SIP test server; Linux container build | macOS, Linux |
-| `pnpm server:up` / `pnpm server:down` | Start / stop the Asterisk test server (Docker) | macOS, Linux |
-| `pnpm deps` | Build the pinned PJSIP (Windows: = `build:deps:windows`) | all |
-| `pnpm build`, `pnpm test` | Everything the current host can build / test | all |
-
-On Windows the desktop and Rust tasks need `pnpm build:core:windows` first; they set up the MSVC environment
-themselves when `cl.exe` is not on `PATH`. What is verified on Windows and what still needs a person at the machine:
-`apps/desktop/README.md` ("Windows") and `apps/desktop/WINDOWS-CHECKLIST.md`.
-
-`pnpm release:desktop:mygo` produces `releases/DringgPhone-MyGo-<version>-windows-x64.exe`: the optimized MyGo release,
-SIP core and C/C++ runtimes linked into one executable, with embedded resources and no unpacking at startup.
-It uses the separate `org.dringg.phone.mygo` release identity and checks for Windows system-library imports only.
-The build uses Go 1.27.4, MSVC, 7-Zip and a checksum-pinned portable LLVM 21.1.8 compiler in `.deps/`.
-The executable is unsigned; executed build and runtime evidence belongs in `docs/TEST_REPORT.md`.
-
-`pnpm build:desktop:mygo` remains the Dev package workflow. On Windows it uses native PowerShell, Go and MSVC to build
-the x64 shared core, validate/package its runtime dependencies and collect `releases/DringgPhone-MyGo-<version>-windows-x64.zip`.
-Go builds use the offline module cache. macOS delivery builds
-use the standing Developer ID/notarization configuration; Linux and Windows cross-builds require matching core-library
-inputs. `pnpm release:collect --kind desktop-mygo-release` collects a verified standalone release;
-`--kind desktop-mygo --platform windows/amd64` collects an existing complete Dev package.
-See [`apps/desktop-mygo/README.md`](apps/desktop-mygo/README.md) for prerequisites and validation limits.
+Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## License
 
-GPL-3.0-or-later. See `LICENSE` and `docs/architecture/decisions/0005-license.md`.
+[GPL-3.0-or-later](LICENSE).

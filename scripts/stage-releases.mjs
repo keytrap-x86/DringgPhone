@@ -8,16 +8,10 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUTPUT = join(ROOT, 'releases');
 const MANIFEST = join(OUTPUT, 'manifest.json');
-const version = (file) => JSON.parse(readFileSync(join(ROOT, file), 'utf8')).version;
 const option = (args, key) => {
   const at = args.indexOf(key);
   return at >= 0 ? args[at + 1] : args.find((arg) => arg.startsWith(`${key}=`))?.slice(key.length + 1);
 };
-const targetInfo = (target) => ({
-  os: target ? target.includes('windows') ? 'windows' : target.includes('apple') ? 'macos' : 'linux' : process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux',
-  arch: target ? target.startsWith('aarch64') ? 'arm64' : target.startsWith('x86_64') ? 'x64' : target.split('-')[0] : process.arch,
-});
-
 // MyGo packages include the shared SIP core and its runtime files; a bare executable is not distributable.
 export function mygoReleaseEntries(root, args = [], env = {}, collectAll = false) {
   const appVersion = JSON.parse(readFileSync(join(root, 'apps/desktop-mygo/mygo.json'), 'utf8')).version;
@@ -186,29 +180,13 @@ function stageFilesLocked(entries) {
   };
   write('manifest.json', `${JSON.stringify(manifest, null, 2)}\n`);
   write('SHA256SUMS.txt', manifest.artifacts.filter((a) => a.kind === 'file').map((a) => `${a.sha256}  ${a.name}\n`).join(''));
-  write('README.md', '# Build releases\n\nDistributable builds are collected directly in this git-ignored folder. Run `pnpm release:collect` to collect existing builds; release build commands also stage their outputs here.\n\n' + manifest.artifacts.map((a) => `- [${a.name}](${encodeURI(a.name)})\n`).join('') + '\n`manifest.json` records source paths, sizes and SHA256 hashes. App hashes cover the complete bundle tree; `SHA256SUMS.txt` covers files. Windows binaries are unsigned; iOS archives are unsigned. See `../docs/TEST_REPORT.md` for executed validation and runtime limits.\n');
+  write('README.md', '# Build releases\n\nDistributable builds are collected directly in this git-ignored folder. Run `pnpm release:collect` to collect existing builds; release build commands also stage their outputs here.\n\n' + manifest.artifacts.map((a) => `- [${a.name}](${encodeURI(a.name)})\n`).join('') + '\n`manifest.json` records source paths, sizes and SHA256 hashes. App hashes cover the complete bundle tree; `SHA256SUMS.txt` covers files. Check the signing and notarization status of each artifact before distributing it.\n');
 }
 
 export function stageBuild(kind, args = [], env = process.env) {
+  if (!['all', 'android', 'desktop-mygo', 'desktop-mygo-release'].includes(kind)) throw new Error(`Unknown release kind: ${kind}`);
   const entries = [];
   const add = (source, name) => { if (existsSync(source)) entries.push({ source, name }); };
-  if (kind === 'all') {
-    const legacy = join(ROOT, 'build/releases');
-    function collect(folder) {
-      if (!existsSync(folder)) return;
-      for (const item of readdirSync(folder, { withFileTypes: true })) {
-        const path = join(folder, item.name);
-        if (item.isFile() && /\.(?:apk|exe|zip|tar\.gz|dmg|deb|msi|AppImage)$/.test(item.name)) {
-          let name = item.name;
-          if (/^DringgPhone-[\d.]+\.exe$/.test(name)) name = name.replace('DringgPhone-', 'DringgPhone-Tauri-').replace('.exe', '-windows-x64.exe');
-          if (/^DringgPhone-GPUI-[\d.]+-x64\.exe$/.test(name)) name = name.replace('-x64.exe', '-windows-x64.exe');
-          if (/^DringgPhone-Tauri-[\d.]+-x64-setup\.exe$/.test(name)) name = name.replace('-x64-setup.exe', '-windows-x64-setup.exe');
-          add(path, name);
-        }
-      }
-    }
-    for (const folder of ['', 'windows-x64', 'windows-x64/gpui', 'linux-arm64']) collect(join(legacy, folder));
-  }
   if (kind === 'android' || kind === 'all') {
     const folder = join(ROOT, 'apps/android/app/build/outputs/apk/release');
     const metadata = join(folder, 'output-metadata.json');
@@ -222,11 +200,6 @@ export function stageBuild(kind, args = [], env = process.env) {
         }
       }
     }
-  }
-  if (kind === 'macos' || kind === 'all') {
-    const folder = resolve(ROOT, kind === 'macos' ? args[0] || env.DRINGG_BUNDLE_OUT || 'build/macos-app' : 'build/macos-app');
-    const name = kind === 'macos' && env.DRINGG_BUNDLE_ID && env.DRINGG_BUNDLE_ID !== 'org.dringg.phone' ? 'DringgPhone-dev.app' : 'DringgPhone.app';
-    add(join(folder, 'DringgPhone.app'), name);
   }
   if (kind === 'desktop-mygo' || kind === 'all') {
     for (const entry of mygoReleaseEntries(ROOT, args, env, kind === 'all')) {
@@ -243,29 +216,6 @@ export function stageBuild(kind, args = [], env = process.env) {
   }
   if (kind === 'desktop-mygo-release' || kind === 'all') {
     entries.push(...mygoStandaloneEntries(ROOT, args, env, kind === 'all'));
-  }
-  for (const app of kind === 'all' ? ['desktop', 'tauri'] : [kind]) {
-    if (!['desktop', 'tauri'].includes(app)) continue;
-    const base = app === 'desktop' ? 'apps/desktop' : 'apps/tauri/src-tauri';
-    const target = option(args, '--target');
-    const custom = app === 'desktop' ? option(args, '--target-dir') || env.CARGO_TARGET_DIR : env.CARGO_TARGET_DIR;
-    const build = custom ? resolve(ROOT, base, custom) : join(ROOT, 'build', app === 'desktop' ? 'desktop' : 'tauri');
-    const targets = kind === 'all' ? [undefined, 'x86_64-pc-windows-msvc', 'aarch64-unknown-linux-gnu'] : [target];
-    for (const triple of targets) {
-      const info = targetInfo(triple);
-      const profile = args.includes('--debug') ? 'debug' : 'release';
-      const folder = join(build, triple || '', profile);
-      const label = app === 'desktop' ? 'GPUI' : 'Tauri';
-      const appVersion = app === 'desktop' ? readFileSync(join(ROOT, 'apps/desktop/Cargo.toml'), 'utf8').match(/^version\s*=\s*"([^"]+)"/m)[1] : version('apps/tauri/src-tauri/tauri.conf.json');
-      const suffix = profile === 'debug' ? '-debug' : '';
-      const executable = `${app === 'desktop' ? 'dringg-desktop' : 'dringg-phone-tauri'}${info.os === 'windows' ? '.exe' : ''}`;
-      add(join(folder, executable), `DringgPhone-${label}-${appVersion}-${info.os}-${info.arch}${suffix}${info.os === 'windows' ? '.exe' : ''}`);
-      if (app === 'tauri' && !args.includes('--no-bundle')) {
-        add(join(folder, 'bundle/macos/Dringg Phone.app'), `DringgPhone-Tauri${suffix}.app`);
-        const installers = join(folder, 'bundle/nsis');
-        if (existsSync(installers)) for (const name of readdirSync(installers).filter((name) => name.endsWith('.exe') && name.includes(appVersion))) add(join(installers, name), `DringgPhone-Tauri-${appVersion}-${info.os}-${info.arch}${suffix}-setup.exe`);
-      }
-    }
   }
   stageFiles(entries);
 }

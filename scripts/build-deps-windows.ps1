@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Builds the pinned third-party dependencies of the DringgPhone core for Windows x64 with MSVC, as static
-  libraries linked against the DLL C runtime by default (/MD, used by Rust), or the static runtime (/MT):
+  libraries linked against the DLL C runtime by default (/MD), or the static runtime (/MT):
 
     OpenSSL 3.6.5  (third_party/openssl.{version,sha256})  -> third_party\install\windows-x64\{include\openssl, lib\libssl.lib, lib\libcrypto.lib}
     Opus 1.6.1     (third_party/opus.{version,sha256})     -> third_party\install\windows-x64\{include\opus, lib\opus.lib}
@@ -273,7 +273,7 @@ if (Test-Stamp $pjStamp $pjWant @($pjLib, (Join-Path $PjPrefix 'include\pjsua2.h
     # MSVC auto-linking: PJSIP sources name OpenSSL and Opus libraries in "#pragma comment(lib, ...)"
     # (/DEFAULTLIB directives: ssl_sock_ossl.c, sip_auth_client.c, transport_srtp_sdes.c, opus.c). Inside the
     # merged DringgCore.lib those directives make every consumer's link fail with LNK1104 "cannot open file
-    # 'libcrypto.lib'" although the code is in the library itself (a dependent Rust crate cannot pass
+    # 'libcrypto.lib'" although the code is in the library itself (a dependent project cannot pass
     # /NODEFAULTLIB to the final link). They are commented out here; every consumer links OpenSSL and Opus
     # explicitly (CMakeLists.txt, DringgCore.lib). The edit is exact: all library sources are scanned and the
     # number of directives must be the known 6 (2.17), so an upstream change stops the build instead of

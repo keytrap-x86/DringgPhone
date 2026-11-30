@@ -40,7 +40,7 @@ else()
   set(_dg_default_windows_deps "windows-x64")
 endif()
 if(NOT CMAKE_MSVC_RUNTIME_LIBRARY STREQUAL "${_dg_expected_crt}")
-  # All native objects must match the selected release CRT. Existing Rust builds keep /MD;
+  # All native objects must match the selected release CRT. The default is /MD;
   # the standalone MyGo executable opts into a separate /MT dependency prefix.
   message(FATAL_ERROR "Configure with -DCMAKE_MSVC_RUNTIME_LIBRARY=${_dg_expected_crt} and dependencies built for that CRT.")
 endif()
@@ -80,7 +80,7 @@ target_include_directories(dringg_pjproject SYSTEM INTERFACE "${DRINGG_PJSIP_PRE
 # derive the same from _WIN64, stated here so consumers and library cannot disagree.
 target_compile_definitions(dringg_pjproject INTERFACE PJ_WIN64=1 PJ_M_X86_64=1)
 # Win32 import libraries PJSIP and OpenSSL need: the ones their undefined __imp_ symbols resolve to
-# (dumpbin /symbols, BUILD-020; the same list as bindings/rust/dringg-sys/build.rs, keep them in sync):
+# (dumpbin /symbols, BUILD-020; the complete list the Windows link needs):
 #   ws2_32  sockets (pjlib)                          winmm  WMME audio, timers (pjmedia)
 #   ole32   CoCreateGuid (pjlib)                     crypt32, advapi32  certificate store, CryptoAPI (OpenSSL)
 #   user32  window station probe (OpenSSL)           uuid   GUID data

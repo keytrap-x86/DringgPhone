@@ -70,9 +70,11 @@ type Dest struct {
 	recents      []shell.Recent
 	recentsReady bool
 	// recentsAsked: the first request was made (Observe does it for the destination that is current at launch, which is never
-	// Entered); endedSeen is how many ended calls the last snapshot had, a new one refreshes the recents
+	// Entered); endedSeen is how many ended calls the last snapshot had and historySeen its history revision: a new ended call
+	// or a change of the history (the core wrote the call that ended) refreshes the recents
 	recentsAsked bool
 	endedSeen    int
+	historySeen  uint64
 	// told is the account the core was last told the view selected (SetDialAccount), edge-triggered; toldSet is false before the first.
 	told domain.Option[domain.UUID]
 	// padShown: the user asked for the keypad in a pane too short for it (see keysHidden)
@@ -121,8 +123,9 @@ func (d *Dest) Title(loc i18n.Localizer) string { return loc.T(i18n.TabDial) }
 
 // Entered asks the field for the focus (docs/ui-spec.md 7.2: the field is the focus stop of the destination) and refreshes the recent
 // calls of the list pane.
-func (d *Dest) Entered(shell.Frame) {
+func (d *Dest) Entered(f shell.Frame) {
 	d.focusGen++
+	d.historySeen = f.Snap.State.HistoryRevision
 	d.loadRecents()
 }
 
@@ -146,7 +149,8 @@ const recentRows = 12
 func (d *Dest) Left() {}
 
 // Observe forgets the tones sent when no call is on the speaker any more, asks for the recent calls the first time (Dial is the
-// destination of the launch: Entered is never called for it) and again when a call has ended (it is in the history now).
+// destination of the launch: Entered is never called for it) and again when a call has ended or the history has changed (the
+// call is written to the history a moment after it ends).
 func (d *Dest) Observe(f shell.Frame) {
 	d.tellAccount(f)
 	if !d.svc.PadSendsTones() {
@@ -158,10 +162,11 @@ func (d *Dest) Observe(f shell.Frame) {
 			ended++
 		}
 	}
-	if !d.recentsAsked || ended > d.endedSeen {
+	rev := f.Snap.State.HistoryRevision
+	if !d.recentsAsked || ended > d.endedSeen || rev != d.historySeen {
 		d.loadRecents()
 	}
-	d.endedSeen = ended
+	d.endedSeen, d.historySeen = ended, rev
 }
 
 // ShowsDetail: the compact layout has one pane, which holds everything.

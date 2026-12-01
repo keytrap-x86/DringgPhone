@@ -88,8 +88,9 @@ type RecentSource interface {
 	Recents(limit int, done func([]Recent))
 }
 
-// Recents implements RecentSource: the newest history entries that have an address, read on the SLOW lane (the history is read once
-// when it has not been loaded).
+// Recents implements RecentSource: the newest history entries that have an address, read on the SLOW lane. The history model is
+// re-read every time: the pane asks when a call has just been written to the history, and a model loaded before that would
+// answer without it.
 func (s *CoreSuggestions) Recents(limit int, done func([]Recent)) {
 	if limit <= 0 {
 		limit = 10
@@ -99,9 +100,7 @@ func (s *CoreSuggestions) Recents(limit int, done func([]Recent)) {
 	ctx := present.TimeContext{Now: s.svc.Frame().Now, UTCOffsetMinutes: int32(off / 60)}
 	var out []Recent
 	s.svc.SlowJob(func(e *app.Env) {
-		if !e.History.Loaded() {
-			e.History.Reload(e.Store)
-		}
+		e.History.Reload(e.Store)
 		for _, h := range e.History.Entries() {
 			if len(out) >= limit {
 				break

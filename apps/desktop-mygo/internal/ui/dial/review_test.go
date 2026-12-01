@@ -186,3 +186,30 @@ func navW(w int) float32 {
 	}
 	return 56
 }
+
+// The recents follow the history: a call the core writes while Dial is shown (the history changed) is in the pane at once, with no
+// visit to another destination, even though the history model had already been read.
+func TestRecentsFollowTheHistory(t *testing.T) {
+	h := uitest.New(t, uitest.Options{W: 1040, H: 800, Lang: "en"})
+	uitest.Office(h)
+	at := func(ago int64) domain.Option[domain.Timestamp] {
+		return domain.Some(domain.Timestamp(h.Fake.Now().Millis() - ago))
+	}
+	first := domain.HistoryEntry{ID: 1, Direction: domain.DirectionOutgoing, Answered: true, StartedAt: at(7200000), RemoteURI: "sip:710@sip.example.org", RemoteDisplay: "Carl Dupont"}
+	h.Fake.Rig.Engine.SetHistory([]domain.HistoryEntry{first})
+	h.Settle()
+	loc := h.Fake.Localizer()
+	fresh := uistr.T(loc, uistr.RecentsCall, i18n.A("name", "Alicia Keys"))
+	if _, ok := access(h, ui.RoleButton, fresh); ok {
+		t.Fatal("the new call is there before it was made")
+	}
+	h.Fake.Rig.Engine.SetHistory([]domain.HistoryEntry{
+		{ID: 2, Direction: domain.DirectionOutgoing, Answered: true, StartedAt: at(60000), RemoteURI: "sip:+33123456789@sip.example.org", RemoteDisplay: "Alicia Keys"},
+		first,
+	})
+	h.Fake.Send(domain.NewHistoryChangedEvent())
+	h.Settle()
+	if _, ok := access(h, ui.RoleButton, fresh); !ok {
+		t.Fatalf("the recents did not follow the history: %v", h.TT.Texts())
+	}
+}

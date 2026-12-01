@@ -2,7 +2,7 @@
 # Renders config templates (only the listed env vars are substituted, so
 # dialplan ${EXTEN} etc. are untouched) and runs Asterisk in the foreground.
 set -eu
-VARS='$EXT1001_PASSWORD $EXT1002_PASSWORD $EXT1003_PASSWORD $EXTERNAL_ADDRESS'
+VARS='$EXT1001_PASSWORD $EXT1002_PASSWORD $EXT1003_PASSWORD $EXT1004_PASSWORD $EXT1005_PASSWORD $EXTERNAL_ADDRESS'
 : "${EXTERNAL_ADDRESS:=127.0.0.1}"; export EXTERNAL_ADDRESS
 for f in /opt/asterisk-templates/*.conf; do
   envsubst "$VARS" < "$f" > "/etc/asterisk/$(basename "$f")"

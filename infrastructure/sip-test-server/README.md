@@ -21,6 +21,8 @@ values, not secrets**, and are consumed by the container, `smoke-test.sh` and th
 | 1001 | RTP, SDES-SRTP optional | up to 5 contacts |
 | 1002 | RTP, SDES-SRTP optional | up to 5 contacts |
 | 1003 | SDES-SRTP **required** | plain-RTP offers get 488 |
+| 1004 | RTP, SDES-SRTP optional | target of the call-handoff extensions 650-652; not dialable directly |
+| 1005 | RTP, SDES-SRTP optional | `max_contacts=1`: a second REGISTER replaces the first (single-registration provider) |
 
 Codecs: opus, g722, ulaw, alaw. Opus is pass-through only (no transcoding), so an
 opus-only caller can use Echo (600) but not Playback (601); offer g722/ulaw too.
@@ -35,7 +37,19 @@ opus-only caller can use Echo (600) but not Playback (601); offer g722/ulaw too.
 | 604 | 486 Busy Here |
 | 605 | 180 Ringing for 30 s, never answers (CANCEL tests) |
 | 606 | Answer, send DTMF `1234#` (RFC 4733) to the caller, then Echo |
-| 1001-1003 | Dial the registered endpoint (30 s) |
+| 1001-1003 | Dial the registered endpoint (30 s). Hints `PJSIP/1001`-`1003`: an `Event: presence` SUBSCRIBE reports the extension state as PIDF (note `Ready`, `Ringing`, `On the phone`, `On hold`, `Unavailable`) |
+| 650 | Never answers itself: `Dial(PJSIP/1004,30)`; the caller is answered when 1004 answers (call handoff) |
+| 651 | Same as 650 with a 5 s Dial timeout (no-answer path) |
+| 652 | `Dial(PJSIP/1004&PJSIP/1003,30)`: first answer wins, the other target is cancelled |
+| 700 | Park (stock res_parking lot `default`, first free space 701-720, back to the parker after 45 s) |
+| 701-720 | Retrieve the call parked in that space (empty: answered, `pbx-invalidpark`, hang-up) |
+| 87XX | Park in the chosen space 7XX of lot `default` (custom: `Set(PARKINGEXTEN)` + `Park()`) |
+| 875X | Park in space 75X of lot `short` (6 s, then rings the parker for 6 s) |
+| `**100X` | Directed pickup of the call ringing on PJSIP/100X (`PickupChan`) |
+| `*8` | Group pickup (`features.conf`; `call_group`/`pickup_group` 1 on 1001 and 1003) |
+
+Parked calls hear music on hold (`asterisk-moh-opsound-gsm`). Parking spaces have hints
+(`parkinghints=yes`, not stock), so a presence SUBSCRIBE to 701 shows whether it is occupied.
 
 ## Ports (published on 127.0.0.1)
 5060/udp, 5060/tcp, 5061/tcp (TLS 1.2), 10000-10099/udp (RTP, same range in `rtp.conf`).

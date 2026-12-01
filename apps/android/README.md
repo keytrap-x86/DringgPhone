@@ -136,6 +136,21 @@ checks and live-call deferral preserve account settings and active calls. Ordina
 coordination and does not need hosted credential upload. See
 [ADR 0018](../../docs/architecture/decisions/0018-direct-sip-registration-recovery.md).
 
+## Move to device and call pickup
+
+**Move to device** parks an active call with a blind transfer to the account's parking code (Settings > account, "Move
+calls between devices": code such as `8{slot}` and slot range such as `701-720`) and offers it through the gateway's
+`/v1/handoff/*` endpoints to the account's other devices; the first to take over dials the slot, otherwise this device
+dials it back. The model (port of the desktop's, same phases and timings) is `core-logic/.../handoff/`; it is owned by
+`AppContainer.handoff` and runs on the intent queue; the gateway client is fetched on every sync revision change by
+`HostedGatewayController`. A target shows "Take over call from {device}" in the app, and through the incoming-call
+notification and limited call screen when the background service is running. **Pick up** (contact row, while the contact
+rings) dials the account's "Call pickup code" followed by the extension. Retrieve, takeover and pickup calls show the real
+party (`PartyMemo`); history rows and the engine log come from the core and still show the dialled slot or code.
+
+Limit: a phone whose app process is not running (or is suspended without the background service) is not woken for a
+handoff; the gateway has no push for it yet, so such a phone is only offered calls while Dringg Phone is running.
+
 ## Background incoming calls
 
 Android **Force stop / Stop** terminates the app and its services; users must reopen Dringg Phone to receive calls again.

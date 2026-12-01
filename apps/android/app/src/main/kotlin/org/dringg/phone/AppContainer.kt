@@ -90,7 +90,8 @@ class AppContainer(
     private val incomingAvailability = IncomingAvailabilityGuard(
         state = { store.state },
         hostedEnabled = { id -> HostedGatewaySupport.controllerFor(this)?.desiredEnabled(id) },
-        masterAllows = { id -> HostedGatewaySupport.controllerFor(this)?.acceptsIncoming(id) != false },
+        // The provider's park ring-back of a live "Move to device" handoff stays answerable whichever device is master.
+        masterAllows = { id -> HostedGatewaySupport.controllerFor(this)?.acceptsIncoming(id) != false || handoff.liveSourceProfile() == id },
         rejectBranch = { call -> queue.submit {
             try { (holder.target as? NativeEngine)?.declineIncoming(call) } catch (_: EngineException) { }
         }; Unit },
@@ -101,9 +102,26 @@ class AppContainer(
         }; Unit },
     )
 
+    /**
+     * "Move to device" and the call pickup, owned by the process (not a screen) so the call screen, the limited incoming
+     * screen and the background service share one model. Its model runs on [queue]; the hosted controller attaches the
+     * gateway side when hosted calling is initialised (none: the feature stays unavailable).
+     */
+    val handoff = org.dringg.app.core.handoff.HandoffCoordinator(
+        store,
+        submit = { block -> queue.offer(block) },
+        timer = { delayMillis, action -> val job = scope.launch { delay(delayMillis); action() }; { job.cancel() } },
+        prefs = org.dringg.app.core.handoff.HandoffPrefs(prefs, identity),
+        log = { line -> logs.append(org.dringg.app.core.presentation.LogSeverity.Info, "[app] $line", clock.now()) },
+    )
+
     init {
         // Process lifetime, so changing screens/activities cannot leave a call ringing or duplicate the player.
         store.subscribe(Subscriber { old, new -> callIntegration.stateChanged(old, new) })
+        // An offered handoff rings through the same process-owned ringtone as a ringing call.
+        scope.launch {
+            handoff.snapshot.collect { h -> callIntegration.setHandoffRinging(h.ringing.isNotEmpty(), store.state) }
+        }
     }
 
     /** The engine log level chosen for THIS launch (a stored Trace choice is consumed). */
@@ -198,6 +216,7 @@ class AppContainer(
         }
         pollJob?.cancel()
         network?.stop()
+        handoff.close()
         callIntegration.shutdown()
     }
 

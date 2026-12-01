@@ -83,6 +83,8 @@ object DringgIcons {
         "M18,11l5,-5 -5,-5v3h-4v4h4v3zM20,15.5c-1.25,0 -2.45,-0.2 -3.57,-0.57 -0.35,-0.11 -0.74,-0.03 -1.02,0.24l-2.2,2.2c-2.83,-1.44 -5.15,-3.75 -6.59,-6.59l2.2,-2.21c0.28,-0.26 0.36,-0.65 0.25,-1C8.7,6.45 8.5,5.25 8.5,4c0,-0.55 -0.45,-1 -1,-1L4,3c-0.55,0 -1,0.45 -1,1 0,9.39 7.61,17 17,17 0.55,0 1,-0.45 1,-1v-3.5c0,-0.55 -0.45,-1 -1,-1z",
     )
     val CallMade = vector("CallMade", "M9,5v2h6.59L4,18.59 5.41,20 17,8.41V15h2V5z")
+    /** "Move to device" (a computer and a phone). */
+    val MoveToDevice = vector("MoveToDevice", "M4,6h18V4H4c-1.1,0 -2,0.9 -2,2v11H0v3h14v-3H4V6zM23,8h-6c-0.55,0 -1,0.45 -1,1v10c0,0.55 0.45,1 1,1h6c0.55,0 1,-0.45 1,-1V9c0,-0.55 -0.45,-1 -1,-1zM22,17h-4v-7h4v7z")
     val CallReceived = vector("CallReceived", "M20,5.41L18.59,4 7,15.59V9H5v10h10v-2H8.41z")
     val CallMissed = vector("CallMissed", "M19.59,7L12,14.59 6.41,9H11V7H3v8h2v-4.59l7,7 9,-9z")
     /** Three rows of a list with a cross: "clear all". */

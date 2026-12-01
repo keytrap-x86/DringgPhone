@@ -62,6 +62,9 @@ class IncomingCallActivity : ComponentActivity() {
     private val container: AppContainer get() = (application as DringgApplication).container
     private var request by mutableStateOf<IncomingCallRequest?>(null)
     private var answerIntent by mutableStateOf(false)
+    /** A "Take over" prompt of "Move to device" (handoff id) instead of a SIP call. */
+    private var handoffId by mutableStateOf<String?>(null)
+    private var acceptIntent by mutableStateOf(false)
     private val vm: AppViewModel by viewModels {
         object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -86,6 +89,11 @@ class IncomingCallActivity : ComponentActivity() {
             val microphone = rememberMicrophoneGate(vm)
             val answer = rememberIncomingAnswer(vm, microphone)
             var consumed by rememberSaveable(current?.call?.raw, answerIntent) { mutableStateOf(false) }
+            val takeOver = handoffId
+            if (takeOver != null) {
+                DringgTheme(appearance) { HandoffScreen(takeOver, microphone) }
+                return@setContent
+            }
             LaunchedEffect(current, state.engine, state.calls) {
                 if (current == null || !current.isViewable(IncomingCallActionReceiver.session, state)) finish()
             }
@@ -136,10 +144,86 @@ class IncomingCallActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * The takeover of an offered handoff, on the same restricted screen as an incoming call: the prompt, then "Taking over
+     * the call…", then the taken-over call with Hang up (or the short outcome). Take over goes through the same microphone
+     * gate as Answer; the takeover call itself is an outgoing call placed by the shared model.
+     */
+    @androidx.compose.runtime.Composable
+    private fun HandoffScreen(id: String, microphone: org.dringg.phone.ui.MicrophoneGate) {
+        val snapshot by vm.handoffSnapshot.collectAsStateWithLifecycle()
+        val state by vm.state.collectAsStateWithLifecycle()
+        val now by vm.now.collectAsStateWithLifecycle()
+        val h = snapshot.incoming.firstOrNull { it.id == id }
+        var callId by rememberSaveable(id) { mutableStateOf(-1) }
+        h?.call?.let { if (callId != it.raw) callId = it.raw }
+        val call = state.calls[org.dringg.app.core.domain.CallId(callId)]?.takeIf { callId >= 0 }
+        var accepted by rememberSaveable(id) { mutableStateOf(false) }
+        LaunchedEffect(h == null, call?.isEnded) {
+            if (h == null && (call == null || call.isEnded)) finish()
+        }
+        LaunchedEffect(id, acceptIntent, accepted) {
+            if (acceptIntent && !accepted && h?.phase == org.dringg.app.core.handoff.HandoffTargetPhase.Incoming) {
+                lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                accepted = true
+                microphone.run { vm.acceptHandoff(id) }
+            }
+        }
+        val view = h?.let { org.dringg.app.core.presentation.HandoffPresentation.takeOver(it) }
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize().testTag("handoffScreen")) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(40.dp, Alignment.CenterVertically)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Icon(DringgIcons.Call, null, tint = MaterialTheme.colorScheme.primary)
+                    val name = when {
+                        call != null -> CallText.sanitize(CallText.remotePartyName(call.remoteUri), maxCharacters = 159)
+                        h != null -> org.dringg.app.core.presentation.HandoffPresentation.callerName(h)
+                        else -> ""
+                    }
+                    Text(name, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val line = when {
+                        call != null && call.state == CallState.Active -> stringResource(R.string.incoming_active)
+                        view?.ringing == true -> view.label
+                        view?.busy == true || call != null -> stringResource(R.string.handoff_taking_over)
+                        else -> view?.outcome.orEmpty()
+                    }
+                    Text(line, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    call?.let { c -> AppStatus.callDurationText(c, now)?.let { Text(it, style = MaterialTheme.typography.headlineSmall) } }
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    if (view?.ringing == true) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            OutlinedButton(onClick = { vm.declineHandoff(id) }, modifier = Modifier.weight(1f).heightIn(min = 64.dp).testTag("handoffDecline")) {
+                                Text(stringResource(R.string.handoff_decline))
+                            }
+                            Button(onClick = { microphone.run { vm.acceptHandoff(id) } }, modifier = Modifier.weight(1f).heightIn(min = 64.dp).testTag("handoffTakeOver")) {
+                                Text(stringResource(R.string.handoff_take_over))
+                            }
+                        }
+                    } else if (call != null && !call.isEnded) {
+                        Button(onClick = { vm.hangUp(call.id) }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier.heightIn(min = 64.dp).testTag("handoffHangUp")) { Text(stringResource(R.string.incoming_hang_up)) }
+                    }
+                    TextButton(onClick = ::openApp) { Text(stringResource(R.string.incoming_open_app)) }
+                }
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); accept(intent) }
 
     private fun accept(intent: Intent?) {
         if (ManualExit.blocked(this)) { finish(); return }
+        val handoff = IncomingCallIntents.handoffRequest(intent)
+        if (handoff != null) {
+            // Only a prompt this process still shows; a stale notification of an earlier session never acts.
+            if (container.handoff.snapshot.value.incoming.none { it.id == handoff }) { finish(); return }
+            handoffId = handoff
+            acceptIntent = intent?.action == IncomingCallIntents.ACCEPT_HANDOFF
+            request = null
+            return
+        }
+        handoffId = null
         val candidate = IncomingCallIntents.request(intent)
         if (candidate == null || candidate.session != IncomingCallActionReceiver.session || !candidate.isViewable(IncomingCallActionReceiver.session, container.store.state)) { finish(); return }
         request = candidate

@@ -141,4 +141,21 @@ class RingtoneCallIntegrationTest {
         container.store.shutdown()
         assertEquals(listOf("start", "stop", "start", "stop"), playback.operations)
     }
+
+    @Test fun anOfferedHandoffRingsThroughTheSameLoop() {
+        val playback = Playback()
+        val integration = RingtoneCallIntegration(playback) { it() }
+        integration.stateChanged(state(), state())
+        integration.setHandoffRinging(true, state())
+        assertEquals(listOf("start"), playback.operations)
+        integration.stateChanged(state(), state(incoming(1)))
+        integration.setHandoffRinging(false, state(incoming(1)))
+        assertEquals("a ringing call keeps the loop", listOf("start"), playback.operations)
+        integration.stateChanged(state(incoming(1)), state())
+        assertEquals(listOf("start", "stop"), playback.operations)
+        // The background service owns the alert (Android plays the notification): the process player stays silent.
+        integration.setNotificationRingtoneOwned(true, state())
+        integration.setHandoffRinging(true, state())
+        assertEquals(listOf("start", "stop"), playback.operations)
+    }
 }

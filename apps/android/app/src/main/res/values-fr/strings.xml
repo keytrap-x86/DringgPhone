@@ -204,6 +204,8 @@
     <string name="contacts_presence_busy">Occupé</string>
     <string name="contacts_presence_away">Absent</string>
     <string name="contacts_presence_offline">Hors ligne</string>
+    <string name="contacts_presence_ringing">Sonne</string>
+    <string name="contacts_presence_in_call">En communication</string>
     <string name="contacts_presence_unknown">Inconnu</string>
     <string name="contacts_presence_named">%1$s : %2$s</string>
     <plurals name="contacts_presence_limit">
@@ -211,4 +213,31 @@
         <item quantity="many">Suivi des %1$d premiers contacts correspondants. Affinez votre recherche pour consulter les autres.</item>
         <item quantity="other">Suivi des %1$d premiers contacts correspondants. Affinez votre recherche pour consulter les autres.</item>
     </plurals>
+    <!-- Déplacer vers un appareil (jamais « Transférer ») et interception d’appel -->
+    <string name="control_move">Déplacer</string>
+    <string name="move_call_with_a11y">Déplacer l’appel avec %1$s vers un autre appareil</string>
+    <string name="move_sheet_title">Déplacer l’appel avec %1$s</string>
+    <string name="move_sheet_hint">Choisissez les appareils à faire sonner. L’appel patiente chez votre opérateur jusqu’à ce que l’un d’eux réponde.</string>
+    <string name="move_devices">Appareils à faire sonner</string>
+    <string name="move_ring">Faire sonner</string>
+    <string name="move_no_devices">Aucun autre appareil n’utilise ce compte.</string>
+    <string name="move_cancel_a11y">Annuler le déplacement de l’appel</string>
+    <string name="move_settings_title">Déplacer les appels entre appareils</string>
+    <string name="move_settings_code">Code de parcage</string>
+    <string name="move_settings_code_help">Écrivez {slot} à la place du numéro de place, par exemple 8{slot}.</string>
+    <string name="move_settings_slots">Places de parcage</string>
+    <string name="move_settings_slots_help">La plage de places à utiliser, par exemple 701-720.</string>
+    <string name="move_settings_help">Ces valeurs sont fournies par votre opérateur téléphonique. «\u00a0Déplacer vers un appareil\u00a0» reste masqué tant que les deux ne sont pas renseignées.</string>
+    <string name="pickup_action">Intercepter</string>
+    <string name="pickup_action_named">Intercepter l’appel qui sonne chez %1$s</string>
+    <string name="pickup_settings_label">Code d’interception d’appel</string>
+    <string name="pickup_settings_help">Fourni par votre opérateur téléphonique. L’action «\u00a0Intercepter\u00a0» reste masquée tant qu’il n’est pas renseigné.</string>
+    <string name="handoff_notification_title">Reprendre l’appel de %1$s</string>
+    <string name="handoff_take_over">Reprendre l’appel</string>
+    <string name="handoff_decline">Refuser</string>
+    <string name="handoff_taking_over">Reprise de l’appel…</string>
+    <string name="handoff_channel">Appels à reprendre</string>
+    <string name="settings_exit_handoff_warning">Cet appareil déplace un appel vers un autre appareil. Quitter retire la proposition, et un appel qui patiente encore chez votre opérateur ne pourra plus être récupéré ici une fois l’application quittée.</string>
+    <string name="move_loading">Recherche de vos autres appareils…</string>
+    <string name="move_no_online">Aucun autre appareil de ce compte n’est en ligne.</string>
 </resources>

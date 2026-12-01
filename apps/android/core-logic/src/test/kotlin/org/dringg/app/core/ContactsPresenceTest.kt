@@ -28,7 +28,9 @@ class ContactsPresenceTest {
         }
         p.receive(event(99, ContactAvailability.Available))
         p.receive(event(1, ContactAvailability.Available, 2))
-        assertEquals(ContactAvailability.Offline, p.statuses()[c.id])
+        assertEquals(ContactAvailability.InCall, p.statuses()[c.id])
+        assertEquals(ContactAvailability.Ringing, ContactAvailability.fromRaw(5))
+        assertEquals(ContactAvailability.InCall, ContactAvailability.fromRaw(6))
         assertEquals(ContactAvailability.Unknown, ContactAvailability.fromRaw(100))
     }
 

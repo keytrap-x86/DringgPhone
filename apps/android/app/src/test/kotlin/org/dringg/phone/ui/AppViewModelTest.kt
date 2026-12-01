@@ -342,4 +342,84 @@ class AppViewModelTest {
         assertTrue(text.contains("REGISTER sent"))
         assertFalse(text.contains("pw\n") || text.contains(" pw "))
     }
+
+    @Test fun parkAndPickupSettingsSaveWithoutReRegisteringTheAccount() {
+        addRegisteredAccount()
+        val id = container.store.state.profiles.single().id
+        vm.startEditAccount(id)
+        vm.formChanged(vm.formUi.value!!.form.copy(parkTemplate = "8{slot}", parkSlots = "701-72"))
+        assertFalse("an invalid range keeps Save disabled", vm.formUi.value!!.form.canSave)
+        vm.formChanged(vm.formUi.value!!.form.copy(parkSlots = "701-720", pickupCode = "**"))
+        val before = engine.calls().size
+        vm.saveForm()
+        await("saved") { vm.formUi.value == null }
+        assertEquals("only preferences changed: no engine work", before, engine.calls().size)
+        assertEquals(org.dringg.app.core.handoff.ParkSettings("8{slot}", "701-720"), container.handoff.prefs.park(id))
+        assertEquals("**", container.handoff.prefs.pickupCode(id))
+        vm.startEditAccount(id)
+        assertEquals("the form opens with them", "8{slot}", vm.formUi.value!!.form.parkTemplate)
+        vm.back()
+        // No hosted link on this device: the Move control stays hidden for a call of the account.
+        engine.emit(Event.CallStateChanged(CallId(10), AccountId(1), CallState.Active, CallDirection.Outgoing, "sip:600@pbx.example", 200, ""))
+        await { container.store.state.calls.containsKey(CallId(10)) }
+        assertFalse(vm.moveAction(CallId(10)).shown)
+        // Deleting the account clears its settings.
+        vm.deleteAccount(id)
+        await("deleted") { container.store.state.profiles.isEmpty() }
+        assertEquals("", container.handoff.prefs.pickupCode(id))
+    }
+
+    @Test fun theSheetFetchesTheDevicesAndFollowsThem() {
+        addRegisteredAccount()
+        val id = container.store.state.profiles.single().id
+        container.handoff.prefs.setPark(id, org.dringg.app.core.handoff.ParkSettings("8{slot}", "701-720"))
+        val hosted = "acc_" + "3".repeat(32)
+        val a = "ins_" + "2".repeat(32)
+        val b = "ins_" + "4".repeat(32)
+        fun peer(i: String, online: Boolean) = org.dringg.app.core.handoff.HandoffPeer(org.dringg.app.core.handoff.HandoffDevice(i, i.takeLast(4), "mobile"), online)
+        val peersRef = java.util.concurrent.atomic.AtomicReference(listOf(peer(a, true), peer(b, true)))
+        val fetches = java.util.concurrent.atomic.AtomicInteger()
+        val supported = java.util.concurrent.atomic.AtomicBoolean(true)
+        container.handoff.gateway = object : org.dringg.app.core.handoff.HandoffGateway {
+            override fun offer(offer: org.dringg.app.core.handoff.HandoffOffer, started: () -> Unit, done: (org.dringg.app.core.handoff.HandoffReply) -> Unit) = Unit
+            override fun act(action: org.dringg.app.core.handoff.HandoffAction, handoffId: String, done: (org.dringg.app.core.handoff.HandoffReply) -> Unit) = Unit
+            override fun list(done: (List<org.dringg.app.core.handoff.HandoffRecord>?) -> Unit) = done(null)
+            override fun peers(accountId: String, done: (List<org.dringg.app.core.handoff.HandoffPeer>?) -> Unit) { fetches.incrementAndGet(); done(peersRef.get()) }
+            override fun view() = org.dringg.app.core.handoff.HandoffGatewayView(true, "ins_" + "1".repeat(32), mapOf(id to hosted), supported.get())
+        }
+        engine.emit(Event.CallStateChanged(CallId(10), AccountId(1), CallState.Active, CallDirection.Outgoing, "sip:600@pbx.example", 200, ""))
+        await { container.store.state.calls[CallId(10)]?.state == CallState.Active }
+        // The control does not depend on the devices: enabled before any fetch, and nothing is fetched for it.
+        assertTrue(vm.moveAction(CallId(10), vm.handoffInputs.value).let { it.shown && !it.disabled })
+        assertEquals(0, fetches.get())
+        vm.openMove(CallId(10))
+        await("the sheet fetched the devices") { vm.moveUi.value?.loading == false }
+        assertTrue(fetches.get() >= 1)
+        assertEquals("two online: nothing preselected", emptySet<String>(), vm.moveUi.value!!.selected)
+        vm.toggleMoveTarget(b)
+        assertEquals(setOf(b), vm.moveUi.value!!.selected)
+        // b goes offline (the sheet's next fetch): its row is disabled and it is deselected.
+        peersRef.set(listOf(peer(a, true), peer(b, false)))
+        container.handoff.fetchPeers(CallId(10))
+        await("sheet follows") { vm.moveUi.value!!.choices.first { it.id == b }.online.not() }
+        assertEquals(emptySet<String>(), vm.moveUi.value!!.selected)
+        assertTrue("Ring needs a device again", vm.moveUi.value!!.disabledReason != null)
+        // Nobody online: the sheet says so; the control itself stays enabled.
+        peersRef.set(listOf(peer(a, false), peer(b, false)))
+        container.handoff.fetchPeers(CallId(10))
+        await { vm.moveUi.value!!.choices.none { it.online } }
+        assertEquals(org.dringg.app.core.presentation.HandoffPresentation.refusalText(org.dringg.app.core.handoff.HandoffRefusal.NoDevice), vm.moveUi.value!!.disabledReason)
+        assertFalse(vm.moveAction(CallId(10), vm.handoffInputs.value).disabled)
+        // a comes online: selectable again
+        peersRef.set(listOf(peer(a, true), peer(b, false)))
+        container.handoff.fetchPeers(CallId(10))
+        await { vm.moveUi.value!!.choices.any { it.online } }
+        vm.toggleMoveTarget(a)
+        assertNull(vm.moveUi.value!!.disabledReason)
+        vm.closeMove()
+        // A gateway without handoff support hides the control (no spinner).
+        supported.set(false)
+        container.handoff.refreshInputs()
+        assertFalse(vm.moveAction(CallId(10), vm.handoffInputs.value).shown)
+    }
 }

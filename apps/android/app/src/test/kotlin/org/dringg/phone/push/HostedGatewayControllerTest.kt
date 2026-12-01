@@ -71,6 +71,8 @@ class HostedGatewayControllerTest {
         @Volatile var realtimeMaster: HostedMasterDevice? = HostedMasterDevice("ins_" + "9".repeat(32), "Office computer", HostedDeviceKind.Desktop)
         @Volatile var realtimeRevision = 1L
         @Volatile var directRegistrationEpoch: Long? = null
+        /** Sent on sync answers only, as the gateway does (the master answer never carries it). */
+        @Volatile var handoffRevision: Long? = null
         @Volatile var onRealtimeResponse: ((Long?) -> HostedRealtimeSnapshot?)? = null
         val masterRequests = java.util.concurrent.ConcurrentLinkedQueue<Boolean>()
         @Volatile var onMasterPreference: (() -> Unit)? = null
@@ -89,7 +91,7 @@ class HostedGatewayControllerTest {
             realtimeGatewayReady.add(gatewayReadyAccounts)
             onRealtime?.invoke()
             if (realtimeFails) throw HostedGatewayFailure(HostedGatewayProblem.Network)
-            return onRealtimeResponse?.invoke(afterRevision) ?: snapshot()
+            return onRealtimeResponse?.invoke(afterRevision) ?: snapshot().copy(handoffRevision = handoffRevision)
             } finally { syncInFlight.decrementAndGet() }
         }
         private fun snapshot() = HostedRealtimeSnapshot(realtimeRevision, leaseSeconds,
@@ -833,6 +835,18 @@ class HostedGatewayControllerTest {
                 assertTrue(fixture.controller.state.value.masterDevices.isEmpty())
                 assertFalse(id in fixture.controller.state.value.pendingMasterChanges)
             } finally { release.countDown(); request.cancel(); realtime.cancel() }
+        }
+    }
+
+    @Test fun theMainReceiverAnswerNeverChangesTheHandoffCapability() = runBlocking {
+        Fixture { enrolled = session; values[id] = created }.use { fixture ->
+            fixture.api.handoffRevision = 5
+            val realtime = fixture.readyRealtime()
+            withTimeout(5_000) { while (!fixture.controller.handoffGateway.view().supported) kotlinx.coroutines.delay(10) }
+            realtime.cancel()
+            // The master answer has no handoff_revision (no header on that request): the capability is untouched.
+            fixture.controller.receiveCallsHere(id).join()
+            assertTrue("still supported after the main-receiver answer", fixture.controller.handoffGateway.view().supported)
         }
     }
 

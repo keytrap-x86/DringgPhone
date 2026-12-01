@@ -48,6 +48,8 @@ data class HostedRealtimeDevice(val installationId: String, val name: String, va
 /** Safe, session-only routing observation. A failed or expired sync must discard this snapshot. */
 data class HostedRealtimeSnapshot(
     val revision: Long, val leaseSeconds: Int, val accounts: List<HostedRealtimeAccount>, val devices: List<HostedRealtimeDevice>,
+    /** This installation's handoff revision; null from a gateway without "Move to device" (no handoff request then). */
+    val handoffRevision: Long? = null,
 )
 
 /** Sensitive, transient account claim. Never include the proof in UI state or diagnostics. */
@@ -199,6 +201,17 @@ interface HostedGatewayApi {
     fun registerToken(session: HostedGatewaySession, token: String)
     fun deleteToken(session: HostedGatewaySession)
     fun revokeInstallation(session: HostedGatewaySession)
+
+    // "Move to device" (/v1/handoff/ endpoints). Strict parsing in core-logic HandoffWire; failures never throw: they are null
+    // (peers, list) or HandoffStatus.Unreachable. The defaults keep test doubles and older adapters compiling.
+    fun handoffPeers(session: HostedGatewaySession, accountId: String): org.dringg.app.core.handoff.HandoffFetch<List<org.dringg.app.core.handoff.HandoffPeer>> =
+        org.dringg.app.core.handoff.HandoffFetch.failed()
+    fun handoffList(session: HostedGatewaySession): org.dringg.app.core.handoff.HandoffFetch<List<org.dringg.app.core.handoff.HandoffRecord>> =
+        org.dringg.app.core.handoff.HandoffFetch.failed()
+    fun handoffOffer(session: HostedGatewaySession, offer: org.dringg.app.core.handoff.HandoffOffer): org.dringg.app.core.handoff.HandoffReply =
+        org.dringg.app.core.handoff.HandoffReply(org.dringg.app.core.handoff.HandoffStatus.Unreachable)
+    fun handoffAct(session: HostedGatewaySession, action: org.dringg.app.core.handoff.HandoffAction, handoffId: String): org.dringg.app.core.handoff.HandoffReply =
+        org.dringg.app.core.handoff.HandoffReply(org.dringg.app.core.handoff.HandoffStatus.Unreachable)
 }
 
 interface HostedGatewayStorage {

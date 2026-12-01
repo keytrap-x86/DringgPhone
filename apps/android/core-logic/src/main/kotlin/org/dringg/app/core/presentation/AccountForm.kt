@@ -5,13 +5,17 @@ import org.dringg.app.core.domain.StoredAccount
 import org.dringg.app.core.domain.StoredSrtp
 import org.dringg.app.core.domain.StoredTransport
 import org.dringg.app.core.domain.Uuid
+import org.dringg.app.core.handoff.ParkProblem
+import org.dringg.app.core.handoff.ParkSettings
+import org.dringg.app.core.handoff.Pickup
+import org.dringg.app.core.handoff.PickupProblem
 
 /**
  * Editable state and validation rules of the add/edit account form (port of account_form.rs / AccountForm.swift). An
  * immutable value: the UI copies it on every edit. The core remains the authority on field syntax; only rules the UI
  * must enforce truthfully live here, plus the core's field limits (fixed-size C buffers).
  */
-enum class Field { DisplayName, Username, Domain, AuthUsername, OutboundProxy, Transport, Srtp, Expiry }
+enum class Field { DisplayName, Username, Domain, AuthUsername, OutboundProxy, Transport, Srtp, Expiry, ParkTemplate, ParkSlots, PickupCode }
 
 data class Problem(val field: Field, val message: String)
 
@@ -43,6 +47,11 @@ data class AccountForm(
     val tlsAvailable: Boolean = false,
     /** Why TLS cannot be selected (the engine's or app's reason), when [tlsAvailable] is false. */
     val tlsUnavailableReason: String? = null,
+    /** "Move to device": the park transfer template ("8{slot}") and the slot range ("701-720"); both empty = off. */
+    val parkTemplate: String = "",
+    val parkSlots: String = "",
+    /** The call pickup code ("**"); empty = off. */
+    val pickupCode: String = "",
 ) {
     /** The password never appears in logs or crash reports. */
     override fun toString(): String =
@@ -101,10 +110,21 @@ data class AccountForm(
             if (parsedExpiry == null) {
                 p += Problem(Field.Expiry, L10n.s.expiryInvalid(Limits.MAX_EXPIRY_SECONDS))
             }
+            when (park.check().second) {
+                ParkProblem.TemplateMissing -> p += Problem(Field.ParkTemplate, L10n.s.moveSettingsCodeMissing)
+                ParkProblem.SlotsMissing -> p += Problem(Field.ParkSlots, L10n.s.moveSettingsSlotsMissing)
+                ParkProblem.TemplateInvalid -> p += Problem(Field.ParkTemplate, L10n.s.moveSettingsCodeInvalid)
+                ParkProblem.SlotsInvalid -> p += Problem(Field.ParkSlots, L10n.s.moveSettingsSlotsInvalid)
+                ParkProblem.Ok, ParkProblem.NotConfigured -> Unit
+            }
+            if (Pickup.checkCode(pickupCode).second == PickupProblem.Invalid) p += Problem(Field.PickupCode, L10n.s.pickupSettingsInvalid)
             return p
         }
 
     fun problem(f: Field): String? = problems.firstOrNull { it.field == f }?.message
+
+    /** The "Move to device" settings as typed (validated by [problems]). */
+    val park: ParkSettings get() = ParkSettings(parkTemplate, parkSlots)
     val canSave: Boolean get() = problems.isEmpty()
     /** The first reason Save is disabled, for a hint next to the button. */
     val saveBlockedReason: String? get() = problems.firstOrNull()?.message
@@ -139,7 +159,8 @@ data class AccountForm(
         fun new(tlsAvailable: Boolean, tlsUnavailableReason: String?) =
             AccountForm(tlsAvailable = tlsAvailable, tlsUnavailableReason = tlsUnavailableReason)
 
-        fun editing(a: StoredAccount, tlsAvailable: Boolean, tlsUnavailableReason: String?) = AccountForm(
+        fun editing(a: StoredAccount, tlsAvailable: Boolean, tlsUnavailableReason: String?, park: ParkSettings = ParkSettings(),
+            pickupCode: String = "") = AccountForm(
             displayName = a.displayName ?: "",
             username = a.username,
             domain = a.domain,
@@ -155,6 +176,9 @@ data class AccountForm(
             hadPassword = a.hasPassword,
             tlsAvailable = tlsAvailable,
             tlsUnavailableReason = tlsUnavailableReason,
+            parkTemplate = park.template,
+            parkSlots = park.slots,
+            pickupCode = pickupCode,
         )
     }
 }

@@ -379,6 +379,7 @@ class Store(internal val cfg: StoreConfig) {
             return secretError(Action.DeleteSavedPassword, e)
         }
         hints.set(profile, false)
+        org.dringg.app.core.handoff.HandoffPrefs(cfg.prefs, cfg.identity).clear(profile) // park and pickup settings
         p.engineId?.let { eid ->
             val r = performResult(Action.RemoveAccount) { it.removeAccount(eid) }
             // The engine does not know it anymore: continue, the saved settings must still go.

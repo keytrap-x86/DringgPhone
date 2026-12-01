@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -63,11 +64,14 @@ import org.dringg.app.core.presentation.CallRowPresentation
 import org.dringg.app.core.presentation.CardAction
 import org.dringg.app.core.presentation.Dial
 import org.dringg.app.core.presentation.IncomingBanner
+import org.dringg.app.core.presentation.HandoffPresentation
+import org.dringg.app.core.presentation.MoveAction
 import org.dringg.app.core.presentation.Security
 import org.dringg.app.core.presentation.Text as DgText
 import org.dringg.app.core.presentation.TransferPresentation
 import org.dringg.app.core.engine.MAX_CALLS
 import org.dringg.app.core.state.AppState
+import org.dringg.phone.ui.MoveUi
 import org.dringg.phone.ui.TransferUi
 import org.dringg.phone.ui.components.CallControl
 import org.dringg.phone.ui.components.InitialsBadge
@@ -93,6 +97,9 @@ class CallActions(
     val sendTone: (Char) -> Unit,
     val addCall: () -> Unit,
     val openMicrophoneSettings: () -> Unit,
+    /** "Move to device": the card's control (hidden, enabled, or disabled with the reason) and opening its sheet. */
+    val moveAction: (CallId) -> MoveAction = { MoveAction() },
+    val openMove: (CallId) -> Unit = {},
 )
 
 @Composable
@@ -212,7 +219,10 @@ private fun TransferLine(t: TransferPresentation, onDismiss: () -> Unit) {
     ) { if (t.isDismissible) TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_dismiss)) } }
 }
 
-/** In-call controls in a 3 x 2 grid (spec layout table): Mute, Keypad, Speaker / Hold, Add call, Transfer. */
+/**
+ * In-call controls in a 3 x 2 grid (spec layout table): Mute, Keypad, Speaker / Hold, Add call, Transfer; "Move" (to
+ * another device) follows Transfer on a third row when the account has parking settings, disabled with its reason otherwise.
+ */
 @Composable
 private fun Controls(state: AppState, c: CallInfo, card: CallCardPresentation, actions: CallActions, openKeypad: () -> Unit) {
     val canMute = CardAction.Mute in card.actions
@@ -241,6 +251,21 @@ private fun Controls(state: AppState, c: CallInfo, card: CallCardPresentation, a
                 hint = if (canAdd) stringResource(R.string.hint_add_call) else pluralStringResource(R.plurals.hint_max_calls, MAX_CALLS, MAX_CALLS),
             )
             CallControl(stringResource(R.string.control_transfer), DringgIcons.Forward, { actions.openTransfer(c.id) }, enabled = card.transferEnabled)
+        }
+        val move = actions.moveAction(c.id)
+        if (move.shown) {
+            val name = card.remoteName
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                CallControl(
+                    stringResource(R.string.control_move), DringgIcons.MoveToDevice, { actions.openMove(c.id) },
+                    modifier = Modifier.testTag("moveControl"), enabled = !move.disabled,
+                    hint = stringResource(R.string.move_call_with_a11y, name),
+                )
+                if (move.disabled && move.reason.isNotEmpty()) {
+                    Text(move.reason, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color(),
+                        modifier = Modifier.weight(1f, fill = false).testTag("moveDisabledReason"))
+                }
+            }
         }
     }
 }
@@ -386,3 +411,131 @@ fun TransferSheet(t: TransferUi, onChange: (String) -> Unit, onSubmit: () -> Uni
 }
 
 private fun accountTitle(s: AppState, c: CallInfo): String? = org.dringg.app.core.presentation.accountTitleIn(s, c)
+
+/** "Move to device" sheet (same pattern as the transfer sheet): the account's other devices, online first, then "Ring". */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MoveSheet(m: MoveUi, onToggle: (String) -> Unit, onRing: () -> Unit, onClose: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onClose) {
+        Column(Modifier.padding(horizontal = MobileSize.GUTTER.dp).padding(bottom = 24.dp).testTag("moveSheet"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.move_sheet_title, m.remoteName), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            Text(stringResource(R.string.move_sheet_hint), style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color())
+            if (m.loading) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("moveLoading")) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.move_loading), style = MaterialTheme.typography.bodyMedium)
+                }
+            } else if (m.choices.isEmpty()) {
+                Text(stringResource(R.string.move_no_devices), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                if (m.choices.none { it.online }) Text(stringResource(R.string.move_no_online), style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("moveNoOnline"))
+                Text(stringResource(R.string.move_devices), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+                for (ch in m.choices) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().testTag("moveDevice_${ch.id}")
+                            .toggleable(
+                                value = ch.id in m.selected, enabled = ch.online && !m.submitting,
+                                role = androidx.compose.ui.semantics.Role.Checkbox, onValueChange = { onToggle(ch.id) },
+                            ),
+                    ) {
+                        androidx.compose.material3.Checkbox(checked = ch.id in m.selected, onCheckedChange = null, enabled = ch.online && !m.submitting)
+                        Spacer(Modifier.width(8.dp))
+                        Icon(if (ch.isPhone) DringgIcons.Phone else DringgIcons.MoveToDevice, null, Modifier.size(20.dp),
+                            tint = if (ch.online) Colors.TEXT.color() else Colors.TEXT_TERTIARY.color())
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(ch.label, style = MaterialTheme.typography.bodyLarge, color = if (ch.online) Colors.TEXT.color() else Colors.TEXT_TERTIARY.color())
+                            Text(ch.kind, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
+                        }
+                    }
+                }
+            }
+            m.error?.let { NoticeRow(it, isError = true) }
+            if (m.error == null && m.disabledReason != null && !m.submitting && !m.loading && m.choices.any { it.online }) {
+                Text(m.disabledReason, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_cancel)) }
+                PillButton(
+                    stringResource(R.string.move_ring), onRing, Colors.ACCENT.color(), Colors.ON_ACCENT.color(), Modifier.weight(1f).testTag("moveRing"),
+                    enabled = m.disabledReason == null, minHeight = MobileSize.TOUCH_TARGET.toInt(),
+                )
+            }
+        }
+    }
+}
+
+/** This device's "Move to device" status: it stays after the parked call's card is gone (Cancel while offered). */
+@Composable
+fun HandoffStatusBanner(n: HandoffPresentation.Notice, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    val (token, icon) = when (n.kind) {
+        HandoffPresentation.NoticeKind.Progress, HandoffPresentation.NoticeKind.Neutral -> Colors.ACCENT to DringgIcons.Info
+        HandoffPresentation.NoticeKind.Done -> Colors.STATE_OK to DringgIcons.CheckCircle
+        HandoffPresentation.NoticeKind.Back -> Colors.STATE_WARN to DringgIcons.Call
+        HandoffPresentation.NoticeKind.Failed -> Colors.STATE_ERROR to DringgIcons.Warning
+    }
+    Surface(shape = RoundedCornerShape(14.dp), color = Colors.SURFACE.color(), modifier = modifier.fillMaxWidth().testTag("handoffBanner")) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (n.busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = token.color())
+            else Icon(icon, null, Modifier.size(18.dp), tint = token.color())
+            Spacer(Modifier.width(8.dp))
+            Text(n.title, style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT.color(),
+                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+            if (n.canCancel) {
+                val access = stringResource(R.string.move_cancel_a11y)
+                TextButton(onClick = onCancel, modifier = Modifier.testTag("handoffCancel").semantics { contentDescription = access }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The takeover prompt of an incoming handoff, in the incoming-call banner's place and form: "Take over call from
+ * {device}", the caller, Take over / Decline; then "Taking over the call…" or a short outcome.
+ */
+@Composable
+fun TakeOverBanner(t: HandoffPresentation.TakeOver, onTakeOver: () -> Unit, onDecline: () -> Unit, modifier: Modifier = Modifier) {
+    if (!t.ringing) {
+        val text = if (t.busy) t.text else listOf(t.outcome, t.text).filter { it.isNotEmpty() }.joinToString(" \u00B7 ")
+        if (text.isEmpty()) return
+        NoticeRow(text, isError = false, modifier = modifier.fillMaxWidth().testTag("takeOverStatus"))
+        return
+    }
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = Colors.SURFACE_RAISED.color(),
+        shadowElevation = 8.dp,
+        modifier = modifier.fillMaxWidth().testTag("takeOverBanner").semantics {
+            paneTitle = t.announcement
+            liveRegion = LiveRegionMode.Assertive
+        },
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(t.label, style = MaterialTheme.typography.labelLarge, color = Colors.ACCENT.color())
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp).semantics(mergeDescendants = true) { contentDescription = t.announcement }) {
+                InitialsBadge(DgText.initials(t.name))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(t.name, style = MaterialTheme.typography.titleMedium)
+                    if (t.address.isNotEmpty()) Text(t.address, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color(), maxLines = 1)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 12.dp)) {
+                PillButton(
+                    stringResource(R.string.action_decline), onDecline, Colors.DESTRUCTIVE.color(), Colors.ON_DESTRUCTIVE.color(),
+                    Modifier.weight(1f).testTag("takeOverDecline"), DringgIcons.CallEnd, minHeight = MobileSize.BANNER_BUTTON.toInt(),
+                )
+                PillButton(
+                    t.answerLabel, onTakeOver, Colors.STATE_OK.color(), onStateOk(),
+                    Modifier.weight(1f).testTag("takeOverAccept").semantics { contentDescription = t.answerAccess }, DringgIcons.Call,
+                    minHeight = MobileSize.BANNER_BUTTON.toInt(),
+                )
+            }
+        }
+    }
+}

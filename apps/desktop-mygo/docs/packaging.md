@@ -359,7 +359,7 @@ no module/DSO loading and those directories do not exist), but a distribution bu
 `scripts/build-deps-apple.sh`) configure OpenSSL with a neutral `--prefix` / `--openssldir` and `no-autoload-config`, and compile the
 core with `-ffile-prefix-map=<repo>=.` for the four `__FILE__` strings.
 
-## Self-update releases (latest: v0.3.0, macOS and Windows; 2026-12-01)
+## Self-update releases (latest: v0.3.1, macOS and Windows; 2026-12-01)
 
 The app side is described in `conventions.md`, "Updates". The feed is configured in `mygo.release.json` (never in `mygo.json`:
 the Dev profile stays without updates):
@@ -382,9 +382,15 @@ the Dev profile stays without updates):
   published on the owner's instruction as the GitHub release `v0.3.0`: created as a draft, archives first, the three manifests
   last, then published as latest; each `latest/download/update-<target>.json` was then read back (0.3.0, archive reachable).
   It is the first release that 0.2.0 copies can update to; no update of an installed copy has been observed.
+- 0.3.1 (2026-12-01, `production-0.3.1-20261201` for macOS arm64 and Intel, `release-0.3.1-20261201` on the Windows PC,
+  both from commit `75f76c4`) was published the same way as the GitHub release `v0.3.1`, the repository's latest, and each
+  `latest/download/update-<target>.json` was read back (0.3.1, archive and both Windows deltas reachable with the listed
+  sizes). The core was unchanged since 0.3.0, so both macOS core libraries were reused. The Windows build ran with
+  `DRINGG_GO_ONLINE=1` because 0.3.1 adds the `go-mp3` module, and wrote two deltas (from 0.3.0 and from 0.2.0), both
+  uploaded. No update of an installed copy has been observed.
 - The Windows manifest of a second and later version lists a delta (`deltas[].url`,
   `dringgphone-mygo-<from>-to-<version>-windows-amd64.delta`). `release-windows.ps1` does not copy that file to the
-  distribution folder yet: for 0.3.0 it was taken from MyGo's `release-work/<id>/output/windows-amd64/` and uploaded with the
+  distribution folder yet: for 0.3.0 and 0.3.1 it was taken from MyGo's `release-work/<id>/output/windows-amd64/` and uploaded with the
   archives. MyGo downloads the whole archive when a delta fails. The delta has only MyGo's own checks behind it.
 - The Intel core of 0.3.0 was built with `build-core.sh`'s arguments for the `macos-x86_64` slice
   (`-DCMAKE_OSX_ARCHITECTURES=x86_64`) into `build/desktop-mygo/core-macos-x86_64`, the default `package-macos-release` reads.

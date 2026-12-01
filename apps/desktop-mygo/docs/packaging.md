@@ -359,7 +359,7 @@ no module/DSO loading and those directories do not exist), but a distribution bu
 `scripts/build-deps-apple.sh`) configure OpenSSL with a neutral `--prefix` / `--openssldir` and `no-autoload-config`, and compile the
 core with `-ffile-prefix-map=<repo>=.` for the four `__FILE__` strings.
 
-## Self-update releases (macOS and Windows published as v0.2.0; 2026-12-01)
+## Self-update releases (latest: v0.3.0, macOS and Windows; 2026-12-01)
 
 The app side is described in `conventions.md`, "Updates". The feed is configured in `mygo.release.json` (never in `mygo.json`:
 the Dev profile stays without updates):
@@ -378,6 +378,16 @@ the Dev profile stays without updates):
 - The first production build with this profile is 0.2.0 (2026-11-30, `build/desktop-mygo/dist/production-0.2.0-20261130`,
   macOS arm64 and Intel, with update files), published on the owner's instruction as the GitHub release `v0.2.0`, the
   repository's latest release. The 0.1.0 packages predate the profile and never update.
+- 0.3.0 (2026-12-01, `production-0.3.0-20261201` for macOS arm64 and Intel, `release-0.3.0-20261201` on the Windows PC) was
+  published on the owner's instruction as the GitHub release `v0.3.0`: created as a draft, archives first, the three manifests
+  last, then published as latest; each `latest/download/update-<target>.json` was then read back (0.3.0, archive reachable).
+  It is the first release that 0.2.0 copies can update to; no update of an installed copy has been observed.
+- The Windows manifest of a second and later version lists a delta (`deltas[].url`,
+  `dringgphone-mygo-<from>-to-<version>-windows-amd64.delta`). `release-windows.ps1` does not copy that file to the
+  distribution folder yet: for 0.3.0 it was taken from MyGo's `release-work/<id>/output/windows-amd64/` and uploaded with the
+  archives. MyGo downloads the whole archive when a delta fails. The delta has only MyGo's own checks behind it.
+- The Intel core of 0.3.0 was built with `build-core.sh`'s arguments for the `macos-x86_64` slice
+  (`-DCMAKE_OSX_ARCHITECTURES=x86_64`) into `build/desktop-mygo/core-macos-x86_64`, the default `package-macos-release` reads.
 
 Owner decision (2026-11-30): plain `v` tags, no `tagPrefix`. The app's releases are tagged `v<version>` and copies read
 `https://github.com/keytrap-x86/DringgPhone/releases/latest/download/update-darwin-<arch>.json`. Consequence to respect: the

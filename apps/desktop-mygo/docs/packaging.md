@@ -359,7 +359,7 @@ no module/DSO loading and those directories do not exist), but a distribution bu
 `scripts/build-deps-apple.sh`) configure OpenSSL with a neutral `--prefix` / `--openssldir` and `no-autoload-config`, and compile the
 core with `-ffile-prefix-map=<repo>=.` for the four `__FILE__` strings.
 
-## Self-update releases (latest: v0.3.1, macOS and Windows; 2026-12-01)
+## Self-update releases (latest: v0.4.0, macOS and Windows; 2026-12-01)
 
 The app side is described in `conventions.md`, "Updates". The feed is configured in `mygo.release.json` (never in `mygo.json`:
 the Dev profile stays without updates):
@@ -388,6 +388,12 @@ the Dev profile stays without updates):
   sizes). The core was unchanged since 0.3.0, so both macOS core libraries were reused. The Windows build ran with
   `DRINGG_GO_ONLINE=1` because 0.3.1 adds the `go-mp3` module, and wrote two deltas (from 0.3.0 and from 0.2.0), both
   uploaded. No update of an installed copy has been observed.
+- 0.4.0 (2026-12-01, `production-0.4.0-20261201` for macOS arm64 and Intel, `release-0.4.0-20261201` on the Windows PC,
+  both from commit `e97e3ae` on the branch `feat/move-to-device-and-pickup`, before that branch was merged) was published the
+  same way as the GitHub release `v0.4.0`, the repository's latest, and each `latest/download/update-<target>.json` was read
+  back (0.4.0, archive and the three Windows deltas reachable with the listed sizes). The core changed (contact presence
+  states), so both macOS core libraries and the Windows core were rebuilt. The Windows build wrote three deltas (from 0.3.1,
+  0.3.0 and 0.2.0), all uploaded. No update of an installed copy has been observed.
 - The Windows manifest of a second and later version lists a delta (`deltas[].url`,
   `dringgphone-mygo-<from>-to-<version>-windows-amd64.delta`). `release-windows.ps1` does not copy that file to the
   distribution folder yet: for 0.3.0 and 0.3.1 it was taken from MyGo's `release-work/<id>/output/windows-amd64/` and uploaded with the

@@ -229,6 +229,44 @@ intent remains unchanged; repeated direct 404 route probes do not withdraw readi
 or unowned header IDs return HTTP400 `invalid_gateway_ready`. Clients without the fast lease opt-in retain the legacy
 sequential readiness contract.
 
+### Call handoff between devices of one account
+
+Devices that share a presence account can pass a call parked at the SIP provider to each other. No SIP goes through the
+gateway: it is only the device channel and the arbiter of "first to accept wins". All endpoints are `POST`, need the
+installation bearer, strict JSON bodies (unknown keys are 400) and membership of `account_id` (404 for non-members, and
+404 for a handoff id the caller is neither source nor target of). Handoff changes never touch the global sync `revision`.
+A device that sends `X-Dringg-Realtime-Handoff: 1` on `/v1/realtime/sync` gets one extra field, `"handoff_revision"`: a
+per-installation non-negative integer, persisted (never decreases across restarts), that increases whenever that
+installation's `/v1/handoff/list` would change in any field except `expires_in` (created, state change, `claimed_by`,
+expiry, void, leaving the listing window, or a membership/name change visible in the list). Other installations' activity
+never moves it. It is computed at response time after deadlines were applied, also at the end of a held poll; a held sync
+does not wake early for handoff changes. Without the header the sync response is byte-identical to before; any other header
+value is 400 `invalid_handoff_header`. Clients fetch `/v1/handoff/list` when the value changes.
+Rate limits: all `/v1/handoff/*` requests (including unknown paths) count only in their own 60/min per-installation bucket, never
+in the 120/min bucket of `/v1/realtime/sync`; offer is additionally limited to 10/min and claim/complete/release/decline/cancel
+to 30/min. Every 429 carries `Retry-After` (seconds, at least 1).
+
+| Endpoint | Body | Success / errors |
+|---|---|---|
+| `/v1/handoff/peers` | `account_id` | 200 `{devices:[{installation_id,name,kind,online}]}`: the other members of exactly this account (caller excluded), `online` as in the sync snapshot; 404 non-member |
+| `/v1/handoff/offer` | `account_id`, `targets` (1-7 distinct other members' installation ids), `slot` (1-32 of `0-9*#+`), `caller_name` (0-128 chars), `caller_number` (0-64 chars); characters of Unicode categories Cc, Cf, Zl and Zp are refused | 201 `{handoff_id,expires_in:20}`; 400 invalid/unknown target; 409 `handoff_active` (one live offered/claimed handoff per account and source) |
+| `/v1/handoff/list` | `{}` | 200 `{handoffs:[{handoff_id,account_id,role,state,from,caller_name,caller_number,claimed_by,expires_in}]}`; never the slot; `from`/`claimed_by` are `{installation_id,name,kind}` |
+| `/v1/handoff/claim` | `handoff_id` | target only (403 otherwise); 200 `{slot}` to exactly one winning target, who may repeat the call (same slot, deadline not extended) while `claimed` and before its deadline; every other call 409 `handoff_unavailable` |
+| `/v1/handoff/complete`, `/release` | `handoff_id` | claimer only (403), state `claimed` (409); 200 `{state:"completed"}` / `{state:"failed"}` |
+| `/v1/handoff/decline` | `handoff_id` | target only; 200 `{state}`; idempotent per target; 409 once no longer `offered`; the last decline makes it `declined` |
+| `/v1/handoff/cancel` | `handoff_id` | source only; 200 `{state:"cancelled"}` while `offered`, 409 once `claimed` or finished |
+
+States: `offered` (20 s) -> `claimed` (12 s claim deadline) -> `completed` or `failed`; `offered` -> `declined`, `cancelled`
+or `expired`. Offers with no remaining target in the account (revoked or left) become `declined`. Finished handoffs stay
+listed for 10 s (`expires_in` is then the time until removal). Constants: offer 20 s, claim deadline 12 s, listing window 10 s. The service also runs a 2 s housekeeping thread that calls `maintenance()` (purge and WAL truncate without traffic). Deadlines are applied lazily on every handoff request, every
+sync poll (the held-poll loop re-evaluates each 100 ms; a held poll lasts at most 1 s) and `maintenance()`. The slot is erased when a handoff finishes; caller name/number and ids are deleted when it
+leaves the listing, and SQLite `secure_delete` is on. Request bodies are never logged. Revoking an installation deletes
+its handoffs. Device names in handoff responses have Cc/Cf/Zl/Zp characters removed; if nothing is left the default is `Desktop` for a desktop and `Android` otherwise. A claimer that left the account is shown as `claimed_by:null` and the claim expires to `failed`.
+
+Upgrade and rollback of the handoff tables: they are created on open (`IF NOT EXISTS`, `user_version` stays 9), covered by
+`tests/test_handoff_upgrade.py`. Rollback check (manual, last run 2026-12-01 with the committed code at 563d0c1): the previous
+code opens and syncs a database the new code has already upgraded; it ignores the extra tables.
+
 ### Direct registration recovery token (schema9, deployed 2026-11-27)
 
 Clients can negotiate `X-Dringg-Realtime-Direct-Recovery: 1` on sync and master-selection requests. Only negotiated

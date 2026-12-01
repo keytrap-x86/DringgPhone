@@ -4,6 +4,7 @@ import concurrent.futures
 import ipaddress
 import re
 import socket
+import unicodedata
 import threading
 
 from errors import GatewayError, require
@@ -21,6 +22,13 @@ def text(value, maximum: int, *, empty: bool = False) -> str:
     except UnicodeError:
         raise GatewayError(400, "invalid_unicode") from None
     require(not any(ord(c) < 32 or ord(c) == 127 for c in value))
+    return value
+
+
+def display_text(value, maximum: int, *, empty: bool = False) -> str:
+    """Text shown to other devices: also refuses Unicode control/format characters and line/paragraph separators."""
+    text(value, maximum, empty=empty)
+    require(not any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in value))
     return value
 
 

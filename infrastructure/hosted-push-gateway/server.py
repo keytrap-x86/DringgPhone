@@ -73,7 +73,7 @@ class Api:
             # Re-read ownership, credentials and generation after waiting. Concurrent mutation/revocation must not
             # return an old credential response, and unrelated unapplied changes conservatively share the deadline.
 
-    def dispatch(self, method: str, path: str, bearer: str, body: dict, peer="local", *, legacy_realtime=False, gateway_ready=None, direct_recovery=False):
+    def dispatch(self, method: str, path: str, bearer: str, body: dict, peer="local", *, legacy_realtime=False, gateway_ready=None, direct_recovery=False, handoff=False):
         started = self.clock()
         self.rates.check("peer:" + peer, 1024)
         if path == "/healthz" and method == "GET":
@@ -94,7 +94,11 @@ class Api:
             self._wait_for_cleanup(started)
             return 204, None
         principal = self.registry.authenticate(bearer)
-        self.rates.check("installation:" + principal.installation_id, 120)
+        if path.startswith("/v1/handoff/"):
+            # Handoff traffic (including 404s) has its own bucket and never consumes the realtime sync budget.
+            self.rates.check("handoff-all:" + principal.installation_id, 60)
+        else:
+            self.rates.check("installation:" + principal.installation_id, 120)
         if path == "/v1/presence/accounts" and method == "POST":
             self.rates.check("presence-claims:" + principal.installation_id, 20)
             return 200, self.registry.associate_presence(principal, body)
@@ -113,12 +117,24 @@ class Api:
                 self._realtime_active.add(principal.installation_id)
             try:
                 snapshot = self.registry.realtime_sync(principal, body, gateway_ready=None if legacy_realtime else gateway_ready,
-                                                       direct_recovery=direct_recovery)
+                                                       direct_recovery=direct_recovery, handoff=handoff)
                 return 200, dict(snapshot, lease_seconds=15) if legacy_realtime else snapshot
             finally:
                 with self._realtime_lock:
                     self._realtime_active.remove(principal.installation_id)
                     self._realtime_slots.release()
+        if path.startswith("/v1/handoff/") and method == "POST":
+            action = path[len("/v1/handoff/"):]
+            if action == "list":
+                return 200, self.registry.handoff_list(principal, body)
+            if action == "peers":
+                return 200, self.registry.handoff_peers(principal, body)
+            if action == "offer":
+                self.rates.check("handoff-offer:" + principal.installation_id, 10)
+                return 201, self.registry.handoff_offer(principal, body)
+            if action in ("claim", "complete", "release", "decline", "cancel"):
+                self.rates.check("handoff-action:" + principal.installation_id, 30)
+                return 200, getattr(self.registry, "handoff_" + action)(principal, body)
         if path == "/v1/realtime/master" and method == "POST":
             self.rates.check("master-selection:" + principal.installation_id, 20)
             snapshot = self.registry.select_master(principal, body, direct_recovery=direct_recovery)
@@ -230,6 +246,8 @@ class Handler(BaseHTTPRequestHandler):
             require(len(lease_headers) <= 1 and (not lease_headers or lease_headers[0] == "3"), "invalid_realtime_lease")
             recovery_headers = self.headers.get_all("X-Dringg-Realtime-Direct-Recovery", [])
             require(len(recovery_headers) <= 1 and (not recovery_headers or recovery_headers[0] == "1"), "invalid_direct_recovery")
+            handoff_headers = self.headers.get_all("X-Dringg-Realtime-Handoff", [])
+            require(len(handoff_headers) <= 1 and (not handoff_headers or handoff_headers[0] == "1"), "invalid_handoff_header")
             gateway_headers = self.headers.get_all("X-Dringg-Realtime-Gateway-Ready", [])
             require(len(gateway_headers) <= 1, "invalid_gateway_ready")
             gateway_header = gateway_headers[0] if gateway_headers else ""
@@ -245,7 +263,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise GatewayError(400, "invalid_proxy_header") from None
             status, result = self.server.api.dispatch(self.command, parts.path, bearer, self._body(), peer,
                                                      legacy_realtime=not lease_headers, gateway_ready=set(gateway_accounts),
-                                                     direct_recovery=bool(recovery_headers))
+                                                     direct_recovery=bool(recovery_headers), handoff=bool(handoff_headers))
         except GatewayError as error:
             status, result = error.status, {"error": error.code}
             retry_after = error.retry_after
@@ -350,9 +368,19 @@ def main():
     registry.reset_realtime()
     server = GatewayServer((os.environ.get("DG_GATEWAY_API_BIND", "127.0.0.1"), int(os.environ.get("DG_GATEWAY_API_PORT", "8080"))), registry,
                            trust_proxy=os.environ.get("DG_GATEWAY_TRUST_PROXY", "0") == "1")
+    stop = threading.Event()
+    def housekeeping():
+        # Purges finished handoffs (and truncates the WAL) promptly even when no request arrives.
+        while not stop.wait(2):
+            try:
+                registry.maintenance()
+            except Exception:
+                pass
+    threading.Thread(target=housekeeping, daemon=True).start()
     try:
         server.serve_forever(poll_interval=0.5)
     finally:
+        stop.set()
         server.server_close()
         registry.close()
 

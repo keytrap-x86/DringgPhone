@@ -171,7 +171,7 @@ public struct PresenceID: Sendable, Hashable { public let rawValue: Int32; publi
 
 /// Status reported by a remote SIP presence NOTIFY, never inferred from local registration.
 public enum PresenceState: Sendable, Hashable {
-    case unknown, available, busy, away, offline, unrecognized(Int32)
+    case unknown, available, busy, away, offline, ringing, inCall, unrecognized(Int32)
     init(raw: Int32) {
         switch raw {
         case 0: self = .unknown
@@ -179,6 +179,8 @@ public enum PresenceState: Sendable, Hashable {
         case 2: self = .busy
         case 3: self = .away
         case 4: self = .offline
+        case 5: self = .ringing
+        case 6: self = .inCall
         default: self = .unrecognized(raw)
         }
     }
@@ -189,6 +191,8 @@ public enum PresenceState: Sendable, Hashable {
         case .busy: 2
         case .away: 3
         case .offline: 4
+        case .ringing: 5
+        case .inCall: 6
         case .unrecognized(let value): value
         }
     }

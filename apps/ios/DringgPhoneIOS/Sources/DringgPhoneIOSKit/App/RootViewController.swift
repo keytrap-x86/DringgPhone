@@ -8,6 +8,10 @@ final class RootViewController: UIViewController {
     private let env: AppEnvironment
     private let tabs = UITabBarController()
     private let returnBar = UIButton(type: .system)
+    /// "Move to device": the source's status ("Ringing <devices>…", Cancel, the outcome) outlives the parked call and its
+    /// call screen, so it lives here, above the tabs. The call screen shows the same banner while it is up.
+    private let handoffBanner = HandoffBannerView()
+    private var knownHandoffs: Set<String> = []
     private var returnBarHeight: NSLayoutConstraint!
     private var observation: ObservationLoop?
     private var inCall: InCallViewController?
@@ -15,6 +19,7 @@ final class RootViewController: UIViewController {
     private var shownError: UUID?
     private var settingsNav: UINavigationController!
     private var timer: Timer?
+    private var bannerBox: UIView!
 
     init(env: AppEnvironment) {
         self.env = env
@@ -50,7 +55,18 @@ final class RootViewController: UIViewController {
         returnBar.addAction(UIAction { [weak self] _ in self?.env.navigation.callScreenMinimized = false }, for: .primaryActionTriggered)
         returnBar.accessibilityHint = L("Shows the call screen")
 
-        let stack = UIStackView(arrangedSubviews: [returnBar, tabs.view])
+        handoffBanner.onError = { [weak self] e in self?.showError(e) }
+        let bannerBox = UIView()
+        bannerBox.addSubview(handoffBanner)
+        handoffBanner.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            handoffBanner.leadingAnchor.constraint(equalTo: bannerBox.layoutMarginsGuide.leadingAnchor),
+            handoffBanner.trailingAnchor.constraint(equalTo: bannerBox.layoutMarginsGuide.trailingAnchor),
+            handoffBanner.topAnchor.constraint(equalTo: bannerBox.safeAreaLayoutGuide.topAnchor, constant: DGSpace.s2),
+            handoffBanner.bottomAnchor.constraint(equalTo: bannerBox.bottomAnchor, constant: -DGSpace.s2),
+        ])
+        self.bannerBox = bannerBox
+        let stack = UIStackView(arrangedSubviews: [returnBar, bannerBox, tabs.view])
         stack.axis = .vertical
         view.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -75,11 +91,19 @@ final class RootViewController: UIViewController {
         if nav.tab == .recents, missed > 0 { env.store.clearMissedCalls() }
         if nav.accountToEdit != nil || nav.addAccountRequested, nav.tab != .settings { nav.tab = .settings }
 
-        // A new call (incoming, or placed elsewhere) always brings the call screen back.
+        // A new call (incoming, or placed elsewhere) or a new takeover prompt always brings the call screen back.
         let ids = Set(state.calls.keys.map(\.rawValue))
         if !ids.subtracting(knownCalls).isEmpty, nav.callScreenMinimized { nav.callScreenMinimized = false }
         knownCalls = ids
-        let wantsCallScreen = !state.calls.isEmpty && !nav.callScreenMinimized
+        let handoff = env.store.handoff.snapshot
+        let ringing = Set(handoff.ringing.map(\.id))
+        if !ringing.subtracting(knownHandoffs).isEmpty, nav.callScreenMinimized { nav.callScreenMinimized = false }
+        knownHandoffs = ringing
+        // The takeover prompt stays up from ringing through claiming and connecting (until its call is in the state).
+        let takingOver = handoff.incoming.contains { $0.phase == .incoming || $0.phase == .claiming || $0.phase == .connecting }
+        let wantsCallScreen = (!state.calls.isEmpty || takingOver) && !nav.callScreenMinimized
+        handoffBanner.render(env)
+        bannerBox.isHidden = handoffBanner.isHidden
         if wantsCallScreen, inCall == nil {
             let vc = InCallViewController(env: env)
             vc.modalPresentationStyle = .fullScreen
@@ -114,7 +138,7 @@ final class RootViewController: UIViewController {
     }
 
     private func renderReturnBarTitle() {
-        guard !returnBar.isHidden, let call = env.store.state.focusedCall else { return }
+        guard !returnBar.isHidden, let call = env.displayState.focusedCall else { return }
         let card = CallCardPresentation.make(call, accountTitle: nil)
         var t = L("Return to call \u{00B7} \(card.remoteName)")
         if card.showsDuration, let d = call.duration(at: Date()) { t = L("Return to call \u{00B7} \(card.remoteName) \u{00B7} \(DurationFormat.string(d))") }

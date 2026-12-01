@@ -37,10 +37,14 @@ public struct CallDisplayUpdate: Sendable, Equatable {
     public init(handle: CallHandle, callerName: String?) { self.handle = handle; self.callerName = callerName }
 
     /// From a core call: the sanitised remote address and, when it differs, the display name.
-    public static func make(_ call: CallInfo) -> CallDisplayUpdate {
-        let name = NotificationText.callerName(fromRemoteURI: call.remoteURI)
+    public static func make(_ call: CallInfo) -> CallDisplayUpdate { make(remoteURI: call.remoteURI) }
+
+    /// From a remote URI (a call's, or the party override of a retrieve, takeover or pickup call): the sanitised address
+    /// as the handle and, when it differs, the display name as the caller name.
+    public static func make(remoteURI: String) -> CallDisplayUpdate {
+        let name = NotificationText.callerName(fromRemoteURI: remoteURI)
         // The address only: the part in <...> when the URI carries a display name.
-        var uri = call.remoteURI
+        var uri = remoteURI
         if let lt = uri.firstIndex(of: "<"), let gt = uri.lastIndex(of: ">"), lt < gt { uri = String(uri[uri.index(after: lt)..<gt]) }
         let address = NotificationText.sanitize(RemoteParty.name(from: uri), maxCharacters: 200)
         let handle = CallHandle.make(address)

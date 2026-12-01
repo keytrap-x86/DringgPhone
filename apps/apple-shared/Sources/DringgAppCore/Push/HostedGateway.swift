@@ -72,10 +72,13 @@ public struct HostedRealtimeSnapshot: Codable, Sendable, Equatable {
     public let leaseSeconds: Int
     public let accounts: [HostedRealtimeAccount]
     public let devices: [HostedRealtimeDevice]
-    enum CodingKeys: String, CodingKey { case revision, leaseSeconds = "lease_seconds", accounts, devices }
+    /// "Move to device": a per-installation value that changes only when this installation's /v1/handoff/list would
+    /// change. Sent only by a gateway that supports handoff (and only on sync, asked for by `X-Dringg-Realtime-Handoff`).
+    public let handoffRevision: Int?
+    enum CodingKeys: String, CodingKey { case revision, leaseSeconds = "lease_seconds", accounts, devices, handoffRevision = "handoff_revision" }
 
     func validated() throws -> Self {
-        guard revision >= 0, [3, 15].contains(leaseSeconds), accounts.count <= 8, devices.count <= 24,
+        guard revision >= 0, (handoffRevision ?? 0) >= 0, [3, 15].contains(leaseSeconds), accounts.count <= 8, devices.count <= 24,
               Set(accounts.map(\.accountID)).count == accounts.count,
               Set(devices.map(\.installationID)).count == devices.count,
               accounts.allSatisfy({ hostedID($0.accountID, prefix: "acc_") && $0.label.count <= 80 }),
@@ -113,10 +116,31 @@ public enum HostedGatewayError: Error, Sendable, Equatable {
 public protocol HostedGatewayTransport: Sendable {
     func request(method: String, path: String, bearer: String?, body: Data?) async throws -> Data
     func request(method: String, path: String, bearer: String?, body: Data?, realtimeGatewayReady: [String]) async throws -> Data
+    /// One `/v1/handoff/*` POST ("Move to device"): the HTTP status of ANY answer (the handoff rules tell 409, 400, 403 and
+    /// 404 apart) and the body of a 2xx answer. Throws only on a transport failure.
+    func handoff(path: String, bearer: String, body: Data) async throws -> (status: Int, body: Data)
+    /// The same with the `Retry-After` seconds of a 429 (nil when absent).
+    func handoffResponse(path: String, bearer: String, body: Data) async throws -> HandoffHTTPResponse
+}
+
+/// The answer of one `/v1/handoff/*` POST.
+public struct HandoffHTTPResponse: Sendable {
+    public var status: Int
+    public var body: Data
+    public var retryAfter: Int?
+    public init(status: Int, body: Data, retryAfter: Int? = nil) { self.status = status; self.body = body; self.retryAfter = retryAfter }
 }
 extension HostedGatewayTransport {
     public func request(method: String, path: String, bearer: String?, body: Data?, realtimeGatewayReady: [String]) async throws -> Data {
         try await request(method: method, path: path, bearer: bearer, body: body)
+    }
+    /// Transports that only know `request` (test fixtures): a 2xx answer, anything else is a transport failure.
+    public func handoff(path: String, bearer: String, body: Data) async throws -> (status: Int, body: Data) {
+        (200, try await request(method: "POST", path: path, bearer: bearer, body: body))
+    }
+    public func handoffResponse(path: String, bearer: String, body: Data) async throws -> HandoffHTTPResponse {
+        let r = try await handoff(path: path, bearer: bearer, body: body)
+        return HandoffHTTPResponse(status: r.status, body: r.body)
     }
 }
 
@@ -163,6 +187,8 @@ public struct HostedGatewayHTTP: HostedGatewayTransport {
             request.timeoutInterval = 2.5
         }
         if path == "/v1/realtime/sync" {
+            // Asks a supporting gateway for `handoff_revision` (an older one ignores the header).
+            request.setValue("1", forHTTPHeaderField: "X-Dringg-Realtime-Handoff")
             guard realtimeGatewayReady.count <= 3, realtimeGatewayReady.allSatisfy({ hostedID($0, prefix: "acc_") })
             else { throw HostedGatewayError.invalidResponse }
             request.setValue(Set(realtimeGatewayReady).sorted().joined(separator: ","), forHTTPHeaderField: "X-Dringg-Realtime-Gateway-Ready")
@@ -198,6 +224,44 @@ public struct HostedGatewayHTTP: HostedGatewayTransport {
                 data.append(byte)
             }
             return data
+        } catch let error as HostedGatewayError { throw error }
+        catch is CancellationError { throw CancellationError() }
+        catch { throw HostedGatewayError.unavailable }
+    }
+
+    public func handoff(path: String, bearer: String, body: Data) async throws -> (status: Int, body: Data) {
+        let r = try await handoffResponse(path: path, bearer: bearer, body: body)
+        return (r.status, r.body)
+    }
+
+    public func handoffResponse(path: String, bearer: String, body: Data) async throws -> HandoffHTTPResponse {
+        try Task.checkCancellation()
+        guard path.hasPrefix(HandoffWire.pathBase), !path.contains("?"), !path.contains("#"),
+              let url = URL(string: "https://phone.dringg.com" + path), body.count <= 16_384,
+              bearer.range(of: "^dpi_[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else { throw HostedGatewayError.invalidResponse }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 3
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+        request.httpBody = body
+        do {
+            let (bytes, response) = try await session.bytes(for: request)
+            guard let response = response as? HTTPURLResponse else { throw HostedGatewayError.invalidResponse }
+            guard (200..<300).contains(response.statusCode) else {
+                bytes.task.cancel()
+                let retry = response.statusCode == 429 ? Self.retryAfter(response.value(forHTTPHeaderField: "Retry-After")) : nil
+                return HandoffHTTPResponse(status: response.statusCode, body: Data(), retryAfter: retry)
+            }
+            guard response.expectedContentLength <= 65_536 else { bytes.task.cancel(); throw HostedGatewayError.invalidResponse }
+            var data = Data()
+            for try await byte in bytes {
+                try Task.checkCancellation()
+                guard data.count < 65_536 else { bytes.task.cancel(); throw HostedGatewayError.invalidResponse }
+                data.append(byte)
+            }
+            return HandoffHTTPResponse(status: response.statusCode, body: data)
         } catch let error as HostedGatewayError { throw error }
         catch is CancellationError { throw CancellationError() }
         catch { throw HostedGatewayError.unavailable }
@@ -310,6 +374,31 @@ public final class HostedGatewayModel {
         self.deviceName = validDeviceName(name) ? name : "Apple device"
         markerKey = identity.defaultsKey("hostedGatewayProfiles")
         hostedProfiles = Set((defaults.stringArray(forKey: markerKey) ?? []).compactMap(UUID.init(uuidString:)))
+        handoffClient = HandoffGatewayClient(
+            transport: transport,
+            session: { [weak self] in self?.vault.map { ($0.session.installationID, $0.session.bearer) } },
+            onListing: { [weak self] o in self?.onHandoffListing?(o) },
+            onPeers: { [weak self] in self?.handoffPeersRevision += 1 })
+        // The handoff client never sends anything before a sync shows `handoff_revision`.
+    }
+
+    // MARK: "Move to device" (the /v1/handoff/* endpoints; not part of the realtime gate)
+
+    /// The handoff client: requests, listings on revision changes, per-account peers.
+    @ObservationIgnored private(set) var handoffClient: HandoffGatewayClient!
+    /// Bumped when the per-account device lists change (views re-read the Move availability).
+    public private(set) var handoffPeersRevision = 0
+    /// Receives every handoff listing (the store's coordinator).
+    @ObservationIgnored var onHandoffListing: (@MainActor (HandoffObservation) -> Void)?
+
+    /// App shutdown: queued handoff requests are answered unreachable and nothing more is sent.
+    func stopHandoff() { handoffClient.stop() }
+
+    /// What the handoff decisions need from the realtime client now.
+    public func handoffView() -> HandoffGatewayView {
+        var links: [UUID: String] = [:]
+        for b in bindings { links[b.profileID] = b.accountID }
+        return handoffClient.view(enrolled: vault != nil, installationID: vault?.session.installationID ?? "", links: links)
     }
 
     public func isHosted(_ profile: UUID) -> Bool { hostedProfiles.contains(profile) }
@@ -794,10 +883,11 @@ public final class HostedGatewayModel {
     }
 
     private func applyPendingRoutes() async {
-        guard let store, !routePending.isEmpty, store.state.liveCalls.isEmpty else { return }
+        // A call parked by "Move to device" (or being retrieved or taken over) is a call too, though not a live core call.
+        guard let store, !routePending.isEmpty, store.state.liveCalls.isEmpty, !store.handoff.snapshot.holdsCall else { return }
         routingProblem = nil
         for profile in routePending.sorted(by: { $0.uuidString < $1.uuidString }) {
-            guard store.state.liveCalls.isEmpty else { return }
+            guard store.state.liveCalls.isEmpty, !store.handoff.snapshot.holdsCall else { return }
             guard store.state.profiles.contains(where: { $0.id == profile }) else { routePending.remove(profile); continue }
             if isHosted(profile), !store.tlsAvailable { routingProblem = .tlsUnavailable; continue }
             if await store.refreshHostedConfiguration(profile) { routePending.remove(profile) }
@@ -927,5 +1017,8 @@ public final class HostedGatewayModel {
             }
         }
         publish(next, started: started)
+        // "Move to device" follows its own per-installation revision, only when the gateway sends one (zero extra requests
+        // otherwise, and never on the global revision).
+        handoffClient.observe(handoffRevision: next.handoffRevision, hostedAccounts: Array(Set(bindings.map(\.accountID))).sorted())
     }
 }

@@ -105,6 +105,14 @@ final class AccountFormViewController: UIViewController {
     private let enabledSwitch = UISwitch()
     private var fields: [AccountForm.Field: FormField] = [:]
     private var insecureRow: UIStackView!
+    /// "Move to device" (park template + slot range) and call pickup (code): per-account, validated by the shared
+    /// `HandoffSettingsForm`, saved with the account (app preferences, not the core database).
+    private var handoffForm: HandoffSettingsForm
+    private let parkTemplate = FormTextField(placeholder: L("Optional"))
+    private let parkSlots = FormTextField(placeholder: L("Optional"))
+    private let pickupCode = FormTextField(placeholder: L("Optional"))
+    private var handoffFields: [HandoffSettingsForm.Field: FormField] = [:]
+    private var handoffTouched: Set<HandoffSettingsForm.Field> = []
 
     init(env: AppEnvironment, editing: AccountProfile?) {
         self.env = env
@@ -116,6 +124,8 @@ final class AccountFormViewController: UIViewController {
             form = AccountForm(tlsAvailable: store.tlsAvailable, tlsUnavailableReason: store.tlsUnavailableReason)
         }
         password = FormTextField(placeholder: form.passwordPlaceholder, secure: true)
+        handoffForm = editing.map { HandoffSettingsForm(park: store.handoff.prefs.park($0.id), pickupCode: store.handoff.prefs.pickupCode($0.id)) }
+            ?? HandoffSettingsForm()
         super.init(nibName: nil, bundle: nil)
         title = editing == nil ? L("Add Account") : L("Edit Account")
     }
@@ -186,6 +196,28 @@ final class AccountFormViewController: UIViewController {
         insecureRow = switchRow(L("Allow SRTP keys over unencrypted signalling"), insecureSwitch)
         let enabledRow = switchRow(L("Sign in with this account"), enabledSwitch)
 
+        parkTemplate.text = handoffForm.parkTemplate
+        parkSlots.text = handoffForm.parkSlots
+        pickupCode.text = handoffForm.pickupCode
+        parkSlots.keyboardType = .numbersAndPunctuation
+        pickupCode.keyboardType = .phonePad
+        parkTemplate.keyboardType = .numbersAndPunctuation
+        for (tf, f) in [(parkTemplate, HandoffSettingsForm.Field.parkTemplate), (parkSlots, .parkSlots), (pickupCode, .pickupCode)] {
+            tf.addAction(UIAction { [weak self, weak tf] _ in self?.handoffChanged(f, tf?.text ?? "") }, for: .editingChanged)
+        }
+        let moveTitle = UILabel.dg(.title)
+        moveTitle.text = HandoffSettingsForm.sectionTitle
+        moveTitle.accessibilityTraits = .header
+        let moveHelp = UILabel.dg(.caption, color: DGColor.textSecondary)
+        moveHelp.text = HandoffSettingsForm.sectionHelp
+        let templateField = FormField(title: HandoffSettingsForm.templateLabel, control: parkTemplate)
+        templateField.setHint(HandoffSettingsForm.templateHelp)
+        let slotsField = FormField(title: HandoffSettingsForm.slotsLabel, control: parkSlots)
+        slotsField.setHint(HandoffSettingsForm.slotsHelp)
+        let pickupField = FormField(title: HandoffSettingsForm.pickupLabel, control: pickupCode)
+        pickupField.setHint(HandoffSettingsForm.pickupHelp)
+        handoffFields = [.parkTemplate: templateField, .parkSlots: slotsField, .pickupCode: pickupField]
+
         let content = UIStackView(arrangedSubviews: [
             errorNotice, blockedHint,
             field(L("Name"), .displayName, displayName),
@@ -198,6 +230,7 @@ final class AccountFormViewController: UIViewController {
             field(L("Outbound proxy"), .outboundProxy, outboundProxy),
             field(L("Registration interval (seconds)"), .expiry, expiry),
             enabledRow,
+            moveTitle, moveHelp, templateField, slotsField, pickupField,
         ])
         content.axis = .vertical
         content.spacing = DGSpace.s4
@@ -251,6 +284,17 @@ final class AccountFormViewController: UIViewController {
         render()
     }
 
+    private func handoffChanged(_ field: HandoffSettingsForm.Field, _ text: String) {
+        switch field {
+        case .parkTemplate: handoffForm.parkTemplate = text
+        case .parkSlots: handoffForm.parkSlots = text
+        case .pickupCode: handoffForm.pickupCode = text
+        }
+        handoffTouched.insert(field)
+        saveError = nil
+        render()
+    }
+
     private func transportChanged() {
         form.transport = StoredTransport.allCases[transport.selectedSegmentIndex]
         touched.insert(.transport)
@@ -277,22 +321,25 @@ final class AccountFormViewController: UIViewController {
         } else {
             errorNotice.isHidden = true
         }
-        let reason = saving ? L("Saving\u{2026}") : form.saveBlockedReason
+        for (f, ff) in handoffFields { ff.setError(handoffTouched.contains(f) ? handoffForm.problem(f) : nil) }
+        let reason = saving ? L("Saving\u{2026}") : (form.saveBlockedReason ?? handoffForm.problems.first?.message)
         blockedHint.text = reason.map { L("To save: \($0)") }
         blockedHint.isHidden = reason == nil || saving
-        navigationItem.rightBarButtonItem?.isEnabled = form.canSave && !saving
+        navigationItem.rightBarButtonItem?.isEnabled = form.canSave && handoffForm.canSave && !saving
         navigationItem.rightBarButtonItem?.accessibilityHint = reason
     }
 
     private func save() {
-        guard form.canSave, !saving else { return }
+        guard form.canSave, handoffForm.canSave, !saving else { return }
         saving = true
         render()
         let settings = form.settings()
         let pw = form.password.isEmpty ? nil : form.password
+        let handoffForm = self.handoffForm
         Task {
             let error = await env.store.saveAccount(settings, password: pw)
             saving = false
+            if error == nil { _ = env.store.handoff.saveSettings(handoffForm, for: settings.id) }
             if let error {
                 saveError = error
                 render()

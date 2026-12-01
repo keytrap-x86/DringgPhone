@@ -47,6 +47,9 @@ public final class CallKitCoordinator {
         var awaitingSince = Date.distantPast
         /// The store has shown this call at least once (its events may arrive after `makeCall` returned).
         var seenInStore = false
+        /// What CallKit shows for a call whose dialled string is not its party ("Move to device" retrieve and takeover
+        /// calls dial the park slot, a pickup dials code + extension): the original party. nil: built from the call.
+        var display: CallDisplayUpdate?
     }
 
     private struct PendingStart {
@@ -78,6 +81,9 @@ public final class CallKitCoordinator {
 
     /// Machine-readable trace of what was reported to and performed by CallKit (the autopilot writes it out).
     public var onTrace: ((String) -> Void)?
+    /// The party the app shows for a call instead of its remote URI (the shared `HandoffCoordinator.partyOf`: retrieve,
+    /// takeover and pickup calls). CallKit's handle, caller name and the system Recents entry use it too.
+    public var partyOverride: (@MainActor (CallID) -> String?)?
 
     public init(provider: any CallProviding, controller: any CallControlling, intents: any CallIntentHandling,
                 audio: any CallAudioHandling, makeUUID: @escaping () -> UUID = { UUID() },
@@ -105,15 +111,22 @@ public final class CallKitCoordinator {
     // MARK: requests from the app (UI, autopilot)
 
     /// Places a call through CallKit. Resolves when the start action was performed (or refused).
-    public func startCall(account: AccountID, to destination: String) async -> Result<CallID, PresentableError> {
+    ///
+    /// `party` (a remote URI) is who the call is really with when `destination` is not (a "Move to device" retrieve or
+    /// takeover call dials the park slot, a directed pickup dials code + extension): CallKit's handle (the
+    /// `CXStartCallAction`, so also the system Recents entry) and caller name are the party's, never the dialled string.
+    public func startCall(account: AccountID, to destination: String, party: String? = nil) async -> Result<CallID, PresentableError> {
         let dest = DialInput.destination(from: destination)
         let uuid = makeUUID()
-        entries[uuid] = Entry(uuid: uuid, outgoing: true)
+        var entry = Entry(uuid: uuid, outgoing: true)
+        entry.display = party.map(CallDisplayUpdate.make(remoteURI:))
+        entries[uuid] = entry
+        let handle = entry.display?.handle ?? .make(dest)
         trace("request start")
         return await withCheckedContinuation { (cont: CheckedContinuation<Result<CallID, PresentableError>, Never>) in
             pendingStarts[uuid] = PendingStart(account: account, destination: dest, continuation: cont)
             spawn { [self] in
-                if let err = await controller.request(.start(uuid: uuid, handle: .make(dest))) {
+                if let err = await controller.request(.start(uuid: uuid, handle: handle)) {
                     entries[uuid] = nil
                     trace("request start refused")
                     finishStart(uuid, .failure(PresentableError(title: L("Place call failed"), detail: err)))
@@ -208,6 +221,8 @@ public final class CallKitCoordinator {
                 uuidByCall[id] = uuid
                 finishStart(uuid, .success(id))
                 if e.endedByCallKit { _ = await intents.hangUp(id) }   // CallKit gave up while the call was being placed
+                // The name shows while dialling (a start action carries only the handle).
+                if let d = e.display { provider.reportCallUpdated(uuid: uuid, update: d) }
                 return true
             case .failure(let err):
                 entries[uuid] = nil
@@ -343,7 +358,7 @@ public final class CallKitCoordinator {
                 if c.state == .active, !e.reportedConnected {
                     entries[uuid]?.reportedConnected = true
                     provider.reportOutgoingCallConnected(uuid: uuid)
-                    provider.reportCallUpdated(uuid: uuid, update: .make(c))
+                    provider.reportCallUpdated(uuid: uuid, update: display(for: c, entry: e))
                     trace("report connected")
                 }
             }
@@ -440,6 +455,13 @@ public final class CallKitCoordinator {
         }
     }
 
+    /// What CallKit shows for `c`: the entry's display override, else the app's party override, else the call itself.
+    private func display(for c: CallInfo, entry: Entry?) -> CallDisplayUpdate {
+        if let d = entry?.display { return d }
+        if let party = partyOverride?(c.id) { return .make(remoteURI: party) }
+        return .make(c)
+    }
+
     private func reportIncoming(_ c: CallInfo, uuid: UUID) {
         var e = Entry(uuid: uuid, outgoing: false)
         e.callID = c.id
@@ -447,7 +469,7 @@ public final class CallKitCoordinator {
         entries[uuid] = e
         uuidByCall[c.id] = uuid
         trace("report incoming \(Self.short(uuid))")
-        let update = CallDisplayUpdate.make(c)
+        let update = display(for: c, entry: nil)
         spawn { [self] in
             let err = await provider.reportNewIncomingCall(uuid: uuid, update: update)
             guard entries[uuid] != nil else { return }   // provider reset meanwhile

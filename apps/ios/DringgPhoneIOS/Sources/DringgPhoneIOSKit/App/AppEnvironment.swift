@@ -70,6 +70,10 @@ public final class AppEnvironment {
     private let systemAudio: SystemAudioSession?
     private let provider: SystemCallProvider?
     private var started = false
+    private var inBackground = false
+    /// Held while a "Move to device" source handoff is live (the call is parked at the provider, nothing else keeps the
+    /// app running): the fallback retrieve must still happen if the user leaves the app.
+    private var handoffBackgroundTask: UIBackgroundTaskIdentifier = .invalid
     /// Extra listeners of store state changes (the autopilot).
     public var stateListeners: [@MainActor (AppState, AppState) -> Void] = []
 
@@ -132,7 +136,13 @@ public final class AppEnvironment {
         connectPush()
     }
 
+    /// The state as every screen shows it: retrieve, takeover and pickup calls with their real party (never the dialled
+    /// park slot or pickup code), the call being parked without its transfer progress. Engine and CallKit decisions keep
+    /// reading `store.state`.
+    public var displayState: AppState { store.handoff.display(store.state) }
+
     private func connectPush() {
+        connectHandoff()
         backgroundCalls.connect(callKit)
         callKit.onPushNeedsEngine = { [weak bc = backgroundCalls] in bc?.wakeForPush() }
         pushSource.handler = backgroundCalls
@@ -156,6 +166,7 @@ public final class AppEnvironment {
         let nc = NotificationCenter.default
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.inBackground = false
                 self?.microphone.refresh()
                 self?.contactPresence.setSuspended(false)
                 self?.store.hostedGateway.setSuspended(false)
@@ -178,10 +189,71 @@ public final class AppEnvironment {
     /// arriving meanwhile are not received. Returning to the foreground re-registers (`ForegroundWakeSource`). With Background
     /// calls (PUSH-002) the gateway keeps the device token and wakes the app with a VoIP push for each call.
     private func didEnterBackground() {
+        inBackground = true
+        handoffKeeper?.appDidEnterBackground()
         contactPresence.setSuspended(true)
-        store.hostedGateway.setSuspended(true)
+        // A live "Move to device" handoff keeps the realtime sync (its listings decide whether to retrieve) until it ends.
+        if store.handoff.liveSourceProfile == nil { store.hostedGateway.setSuspended(true) }
         let live = store.state.liveCalls.count
         Self.log.info("entered background with \(live, privacy: .public) live call(s); registration lapses once iOS suspends the app")
+    }
+
+    // MARK: "Move to device" and the call pickup
+
+    /// Retrieve, takeover and pickup calls go through CallKit like every other call (the system call UI, the audio session
+    /// CallKit activates, the system Recents), shown as their real party.
+    private func connectHandoff() {
+        let handoff = store.handoff
+        handoff.placeCall = { [weak self] account, dial, party in
+            guard let self else { return .failure(PresentableError(title: L("Place call failed"), detail: L("The account is not known to the phone engine."))) }
+            let r = await self.callKit.startCall(account: account, to: dial, party: party)
+            if case .success = r { self.navigation.callScreenMinimized = false }
+            return r
+        }
+        handoff.hangUpCall = { [weak self] id in _ = await self?.callKit.end(id) }
+        callKit.partyOverride = { [weak handoff] id in handoff?.partyOf(id) }
+        handoff.onSourceLiveChanged = { [weak self] live in self?.handoffSourceLiveChanged(live) }
+    }
+
+    /// iOS keeps running an app with a call (CallKit + the `audio` mode). Once the call is parked there is none, so the
+    /// source holds a background task assertion for the life of the live handoff (about 25 s until the fallback retrieve,
+    /// whose own CallKit call then keeps the app running). iOS decides how long the assertion lasts: the shared keeper
+    /// withdraws the offer when the remaining time drops to a few seconds, ends the assertion once the cancel is answered
+    /// (bounded), and the expiration handler is only a last resort. The outcome then says the app was stopped.
+    private func handoffSourceLiveChanged(_ live: Bool) {
+        if handoffKeeper == nil { handoffKeeper = makeHandoffKeeper() }
+        handoffKeeper?.sourceLiveChanged(live)
+        if !live, inBackground { store.hostedGateway.setSuspended(true) }
+    }
+
+    private var handoffKeeper: HandoffBackgroundKeeper?
+
+    private func makeHandoffKeeper() -> HandoffBackgroundKeeper {
+        let handoff = store.handoff
+        let keeper = HandoffBackgroundKeeper(platform: .init(
+            begin: { [weak self] expired in
+                guard let self else { return false }
+                self.handoffBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Move to device") {
+                    MainActor.assumeIsolated { expired() }
+                }
+                return self.handoffBackgroundTask != .invalid
+            },
+            end: { [weak self] in
+                guard let self, self.handoffBackgroundTask != .invalid else { return }
+                UIApplication.shared.endBackgroundTask(self.handoffBackgroundTask)
+                self.handoffBackgroundTask = .invalid
+            },
+            remaining: { UIApplication.shared.backgroundTimeRemaining },
+            schedule: { delay, work in
+                let t = Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(delay))
+                    if !Task.isCancelled { work() }
+                }
+                return { t.cancel() }
+            }),
+            withdraw: { [weak handoff] in await handoff?.withdrawForBackground() })
+        keeper.onLog = { Self.log.info("\($0, privacy: .public)") }
+        return keeper
     }
 
     /// Ends the engine within the time iOS gives a terminating app (calls are hung up by the core).

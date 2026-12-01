@@ -923,6 +923,30 @@ struct HostedGatewayTests {
         await store.shutdown()
     }
 
+    /// "Move to device", corrected behaviour 5: while a source handoff of the account is live, the provider's park ring-back
+    /// (an ordinary incoming call) stays answerable even though another device is the elected master.
+    @Test func aLiveMoveToDeviceKeepsTheParkRingBackAnswerable() async throws {
+        let secrets = InMemorySecretStore(), fake = FakeEngine(), api = HostedFixtureTransport(remoteMaster: true)
+        let settings = StoredAccount(username: "alice", domain: "sip.example.com")
+        fake.seedSaved([settings.saved()]); try secrets.setPassword("secret", for: settings.id)
+        let store = makeStore(api: api, secrets: secrets, fake: fake)
+        await store.start(); try await wait { store.hostedGateway.snapshot != nil }
+        store.handoff.gateway = FakeHandoffGateway(links: [settings.id: hoHosted])
+        #expect(store.handoff.saveSettings(HandoffSettingsForm(parkTemplate: "8{slot}", parkSlots: "701-720"), for: settings.id) == nil)
+        let account = AccountID(rawValue: 1)
+        store.apply(.callState(callID: CallID(rawValue: 1), accountID: account, state: .active, direction: .outgoing, remoteURI: "sip:bob@example.com", sipStatus: 200, reason: "OK"))
+        _ = await store.handoff.begin(CallID(rawValue: 1), targets: [hoPeer])
+        store.apply(.callTransfer(accountID: account, callID: CallID(rawValue: 1), state: .succeeded, sipStatus: 200, reason: "OK"))
+        store.apply(.callState(callID: CallID(rawValue: 1), accountID: account, state: .ended, direction: .outgoing, remoteURI: "sip:bob@example.com", sipStatus: 200, reason: "OK"))
+        await store.handoff.settle()
+        #expect(store.handoff.liveSourceProfile == settings.id)
+        #expect(store.hostedGateway.shouldSuppressIncoming(for: settings.id), "another device is master")
+        store.apply(.callState(callID: CallID(rawValue: 40), accountID: account, state: .incoming, direction: .incoming, remoteURI: "sip:bob@example.com", sipStatus: 0, reason: ""))
+        #expect(store.state.calls[CallID(rawValue: 40)]?.state == .incoming)
+        #expect(!fake.calls.contains("declineFork:40"))
+        await store.shutdown()
+    }
+
     @Test func identityCanonicalizationAndFraming() throws {
         let vector = StoredAccount(username: "Alice", domain: "SIP.EXAMPLE.COM.:5061")
         #expect(try HostedAccountIdentity.proof(settings: vector, password: "sëcret", cryptography: HostedFixtureCrypto()) == "4b717a03faac0a89b3d5a4a828af8082818949ce08e0f0a9aa24ef36a798126d")

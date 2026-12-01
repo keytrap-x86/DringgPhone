@@ -178,7 +178,7 @@ authentication and routes are used. `Event.presence(PresenceUpdate)` provides th
 state, SIP response code and reason. Events can arrive before subscribe returns. IDs are never reused within the engine;
 ignore events from removed IDs.
 
-`PresenceState` is `.unknown`, `.available`, `.busy`, `.away`, `.offline`, or `.unrecognized(Int32)` for a newer core's value.
+`PresenceState` is `.unknown`, `.available`, `.busy`, `.away`, `.offline`, `.ringing`, `.inCall`, or `.unrecognized(Int32)` for a newer core's value.
 Only remote presence notifications establish availability. Unsupported or terminated subscriptions become Unknown;
 Offline specifically means the remote contact announced a closed presence. Status depends on the server and sharing
 permissions. It must not be inferred from the subscribing account's registration. `PresenceTests` covers raw decoding,

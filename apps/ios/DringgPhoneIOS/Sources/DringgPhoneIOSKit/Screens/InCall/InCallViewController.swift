@@ -39,6 +39,13 @@ final class InCallViewController: UIViewController {
     private let holdButton = CircleButton(symbol: "pause.fill", title: L("Hold"))
     private let addButton = CircleButton(symbol: "plus", title: L("Add Call"))
     private let transferButton = CircleButton(symbol: "arrow.turn.up.right", title: L("Transfer"))
+    /// "Move to device": shown only when the call's account has valid parking settings and is shared with other devices.
+    private let moveButton = CircleButton(symbol: "iphone.and.arrow.forward", title: HandoffPresentation.shortTitle)
+    private let moveRow = UIStackView()
+    private let moveReasonLabel = UILabel.dg(.caption, color: DGColor.textSecondary)
+    private let handoffBanner = HandoffBannerView()
+    private let takeOver = TakeOverView()
+    private var header: UIStackView!
     private let dtmfPad = DialPadView()
     private let tonesLabel = UILabel.dg(.display, lines: 1)
     private let dtmfBox = UIStackView()
@@ -76,7 +83,7 @@ final class InCallViewController: UIViewController {
         securityRow.alignment = .center
         securityRow.isAccessibilityElement = true
 
-        let header = UIStackView(arrangedSubviews: [accountLabel, nameLabel, uriLabel, badge, durationLabel, securityRow])
+        header = UIStackView(arrangedSubviews: [accountLabel, nameLabel, uriLabel, badge, durationLabel, securityRow])
         header.axis = .vertical
         header.alignment = .center
         header.spacing = DGSpace.s2
@@ -108,6 +115,16 @@ final class InCallViewController: UIViewController {
         grid.spacing = DGSpace.s5
         grid.addArrangedSubview(row1)
         grid.addArrangedSubview(row2)
+        // Move sits under Transfer (its neighbour in the reference apps), with the reason it is disabled below.
+        for v in [UIView(), UIView(), moveButton] { moveRow.addArrangedSubview(v) }
+        moveRow.distribution = .fillEqually
+        moveRow.alignment = .top
+        moveRow.spacing = DGSpace.s3
+        moveReasonLabel.textAlignment = .center
+        let moveBlock = UIStackView(arrangedSubviews: [moveRow, moveReasonLabel])
+        moveBlock.axis = .vertical
+        moveBlock.spacing = DGSpace.s2
+        grid.addArrangedSubview(moveBlock)
 
         var hideCfg = UIButton.Configuration.plain()
         hideCfg.title = L("Hide Keypad")
@@ -139,6 +156,13 @@ final class InCallViewController: UIViewController {
         holdButton.addAction(UIAction { [weak self] _ in self?.act(.hold) }, for: .touchUpInside)
         addButton.addAction(UIAction { [weak self] _ in self?.addCall() }, for: .touchUpInside)
         transferButton.addAction(UIAction { [weak self] _ in self?.openTransfer(self?.primary) }, for: .touchUpInside)
+        moveButton.addAction(UIAction { [weak self] _ in self?.openMove(self?.primary) }, for: .touchUpInside)
+        handoffBanner.onError = { [weak self] e in self?.showError(e) }
+        takeOver.onAccept = { [weak self] id in self?.acceptHandoff(id) }
+        takeOver.onDecline = { [weak self] id in
+            guard let handoff = self?.env.store.handoff else { return }
+            Task { _ = await handoff.decline(id) }
+        }
         declineButton.addAction(UIAction { [weak self] _ in self?.act(.decline) }, for: .touchUpInside)
         answerButton.addAction(UIAction { [weak self] _ in self?.act(.answer) }, for: .touchUpInside)
         endButton.addAction(UIAction { [weak self] _ in self?.act(.hangUp) }, for: .touchUpInside)
@@ -146,7 +170,7 @@ final class InCallViewController: UIViewController {
 
         let spacer = UIView()
         spacer.setContentHuggingPriority(.defaultLow, for: .vertical)
-        let content = UIStackView(arrangedSubviews: [header, audioNotice, micNotice, transferNotice, hintLabel, rowsStack, spacer, grid, dtmfBox, bottomRow])
+        let content = UIStackView(arrangedSubviews: [handoffBanner, takeOver, header, audioNotice, micNotice, transferNotice, hintLabel, rowsStack, spacer, grid, dtmfBox, bottomRow])
         content.axis = .vertical
         content.spacing = DGSpace.s4
         content.setCustomSpacing(DGSpace.s8, after: grid)
@@ -187,17 +211,29 @@ final class InCallViewController: UIViewController {
 
     // MARK: render
 
-    private var currentCall: CallInfo? { primary.flatMap { env.store.state.calls[$0] } }
+    /// The primary call as the screen shows it (retrieve, takeover and pickup calls with their real party).
+    private var currentCall: CallInfo? { primary.flatMap { env.displayState.calls[$0] } }
 
     private func render() {
         guard isViewLoaded else { return }
         let store = env.store
-        let s = store.state
+        // Screens draw the display state (the one party override); engine decisions read the raw state.
+        let s = env.displayState
+        let raw = store.state
         _ = env.audio.route
         let call = CallListPresentation.expandedCallID(s).flatMap { s.calls[$0] } ?? s.focusedCall
         primary = call?.id
         scheduleDismissals(s)
+        handoffBanner.render(env)
+        takeOver.render(store.handoff.snapshot)
+        // Without a call the screen is up only for a takeover prompt: the call parts are hidden.
+        for v in [header, audioNotice, micNotice, transferNotice, hintLabel, rowsStack, grid, dtmfBox, bottomRow] as [UIView] where call == nil {
+            v.isHidden = true
+        }
+        header.isHidden = call == nil
+        minimizeButton.isHidden = s.liveCalls.isEmpty
         guard let call else { return }
+        bottomRow.isHidden = false
         let card = CallCardPresentation.make(call, accountTitle: store.accountTitle(for: call))
 
         minimizeButton.isHidden = s.liveCalls.isEmpty
@@ -284,7 +320,14 @@ final class InCallViewController: UIViewController {
         holdButton.setSymbol(card.holdIsResume ? "play.fill" : "pause.fill")
         addButton.isEnabled = live && s.canPlaceCall
         addButton.accessibilityHint = s.canPlaceCall ? L("Returns to the keypad to place another call.") : L("Maximum of \(Engine.maxCalls) calls reached.")
-        transferButton.isEnabled = card.transferEnabled
+        transferButton.isEnabled = card.transferEnabled && TransferPresentation.canStart(raw.calls[call.id]?.transfer)
+        _ = store.hostedGateway.handoffPeersRevision
+        let move = HandoffPresentation.moveAction(store.handoff.availability(raw, call: call.id), raw)
+        moveRow.isHidden = !move.shown || !live
+        moveReasonLabel.text = move.reason
+        moveReasonLabel.isHidden = !move.shown || !live || move.reason.isEmpty
+        moveButton.isEnabled = move.shown && !move.disabled
+        moveButton.accessibilityHint = move.reason.isEmpty ? HandoffPresentation.moveAccessibility(name: card.remoteName) : move.reason
 
         declineButton.isHidden = !a.contains(.decline)
         answerButton.isHidden = !a.contains(.answer)
@@ -295,7 +338,7 @@ final class InCallViewController: UIViewController {
     }
 
     private func renderDurations() {
-        let s = env.store.state
+        let s = env.displayState
         if let c = currentCall {
             let card = CallCardPresentation.make(c, accountTitle: nil)
             let d = card.showsDuration ? c.duration(at: Date()) : nil
@@ -376,8 +419,29 @@ final class InCallViewController: UIViewController {
         env.navigation.callScreenMinimized = true
     }
 
+    private func openMove(_ id: CallID?) {
+        guard let id, env.store.state.calls[id] != nil else { return }
+        let nav = UINavigationController(rootViewController: MoveViewController(env: env, call: id))
+        if let sheet = nav.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
+            sheet.preferredCornerRadius = DGRadius.xl
+        }
+        present(nav, animated: true)
+    }
+
+    /// Take over: the microphone prompt (first call only) comes before the claim; a refusal is shown.
+    private func acceptHandoff(_ id: String) {
+        let handoff = env.store.handoff
+        Task { [weak self] in
+            if let r = await handoff.accept(id) {
+                self?.showError(PresentableError(title: HandoffPresentation.failedText, detail: HandoffPresentation.refusalText(r)))
+            }
+        }
+    }
+
     private func openTransfer(_ id: CallID?) {
-        guard let id, let c = env.store.state.calls[id] else { return }
+        guard let id, let c = env.displayState.calls[id] else { return }
         let model = TransferSheetModel(store: env.store, callID: id, remoteName: RemoteParty.name(from: c.remoteURI))
         let nav = UINavigationController(rootViewController: TransferViewController(model: model))
         if let sheet = nav.sheetPresentationController {

@@ -1,6 +1,746 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ (offline)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (hors ligne)"
+          }
+        }
+      }
+    },
+    "A call is already being moved." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un appel est déjà en cours de déplacement."
+          }
+        }
+      }
+    },
+    "All lines are in use." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toutes les lignes sont occupées."
+          }
+        }
+      }
+    },
+    "another device" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un autre appareil"
+          }
+        }
+      }
+    },
+    "Answering on %@…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prise de l’appel sur %@…"
+          }
+        }
+      }
+    },
+    "Bringing the call back to this device…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retour de l’appel sur cet appareil…"
+          }
+        }
+      }
+    },
+    "Call moved to %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appel déplacé vers %@"
+          }
+        }
+      }
+    },
+    "Call pickup code" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code d’interception d’appel"
+          }
+        }
+      }
+    },
+    "Call to take over from %@: %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appel à reprendre depuis %1$@ : %2$@"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler"
+          }
+        }
+      }
+    },
+    "Cancel moving the call" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annuler le déplacement de l’appel"
+          }
+        }
+      }
+    },
+    "Cancelled" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annulé"
+          }
+        }
+      }
+    },
+    "Cancelled, the call is back on this device" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annulé, l’appel est revenu sur cet appareil"
+          }
+        }
+      }
+    },
+    "Choose at least one online device." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez au moins un appareil en ligne."
+          }
+        }
+      }
+    },
+    "Choose the devices to ring. The call waits at your provider until one of them answers." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez les appareils à faire sonner. L’appel patiente chez votre opérateur jusqu’à ce que l’un d’eux réponde."
+          }
+        }
+      }
+    },
+    "Computer" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordinateur"
+          }
+        }
+      }
+    },
+    "Declined on your other devices, the call is back on this device" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refusé sur vos autres appareils, l’appel est revenu sur cet appareil"
+          }
+        }
+      }
+    },
+    "Devices to ring" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appareils à faire sonner"
+          }
+        }
+      }
+    },
+    "Enter a range of numbers such as 701-720." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indiquez une plage de numéros comme 701-720."
+          }
+        }
+      }
+    },
+    "Enter the parking code too." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renseignez aussi le code de parcage."
+          }
+        }
+      }
+    },
+    "Enter the parking slots too." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renseignez aussi les places de parcage."
+          }
+        }
+      }
+    },
+    "Looking for your other devices…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche de vos autres appareils…"
+          }
+        }
+      }
+    },
+    "Move" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer"
+          }
+        }
+      }
+    },
+    "Move calls between devices" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer les appels entre appareils"
+          }
+        }
+      }
+    },
+    "Move the call with %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer l’appel avec %@"
+          }
+        }
+      }
+    },
+    "Move the call with %@ to another device" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer l’appel avec %@ vers un autre appareil"
+          }
+        }
+      }
+    },
+    "Move to device" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer vers un appareil"
+          }
+        }
+      }
+    },
+    "Moving calls is not available with this server." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le déplacement des appels n’est pas disponible avec ce serveur."
+          }
+        }
+      }
+    },
+    "Moving call…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacement de l’appel…"
+          }
+        }
+      }
+    },
+    "No free line to bring the call back. It is still waiting at your provider." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune ligne libre pour récupérer l’appel. Il patiente encore chez votre opérateur."
+          }
+        }
+      }
+    },
+    "No longer available" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N’est plus disponible"
+          }
+        }
+      }
+    },
+    "No other device of this account is online." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun autre appareil de ce compte n’est en ligne."
+          }
+        }
+      }
+    },
+    "No other device uses this account." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun autre appareil n’utilise ce compte."
+          }
+        }
+      }
+    },
+    "Nobody answered, the call is back on this device" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personne n’a répondu, l’appel est revenu sur cet appareil"
+          }
+        }
+      }
+    },
+    "Parking code" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code de parcage"
+          }
+        }
+      }
+    },
+    "Parking slots" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Places de parcage"
+          }
+        }
+      }
+    },
+    "Phone" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléphone"
+          }
+        }
+      }
+    },
+    "Pick up" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intercepter"
+          }
+        }
+      }
+    },
+    "Pick up the call ringing for %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intercepter l’appel qui sonne chez %@"
+          }
+        }
+      }
+    },
+    "Picked up from %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intercepté depuis %@"
+          }
+        }
+      }
+    },
+    "Provided by your telephony provider. The pick-up action is hidden until it is set." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fourni par votre opérateur téléphonique. L’action « Intercepter » reste masquée tant qu’il n’est pas renseigné."
+          }
+        }
+      }
+    },
+    "Real time is not connected." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le temps réel n’est pas connecté."
+          }
+        }
+      }
+    },
+    "Ring" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faire sonner"
+          }
+        }
+      }
+    },
+    "Ringing %@…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonnerie sur %@…"
+          }
+        }
+      }
+    },
+    "Set the parking codes of this account in Settings." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renseignez les codes de parcage de ce compte dans les réglages."
+          }
+        }
+      }
+    },
+    "Take over" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reprendre l’appel"
+          }
+        }
+      }
+    },
+    "Take over call from %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reprendre l’appel de %@"
+          }
+        }
+      }
+    },
+    "Take over the call with %@ from %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reprendre l’appel avec %1$@ depuis %2$@"
+          }
+        }
+      }
+    },
+    "Taken on another device" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pris sur un autre appareil"
+          }
+        }
+      }
+    },
+    "Taking over the call…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reprise de l’appel…"
+          }
+        }
+      }
+    },
+    "The call could not be brought back. It may still be waiting at your provider." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appel n’a pas pu être récupéré. Il patiente peut-être encore chez votre opérateur."
+          }
+        }
+      }
+    },
+    "The call could not be moved." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appel n’a pas pu être déplacé."
+          }
+        }
+      }
+    },
+    "The call could not be parked. It continues here." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appel n’a pas pu être mis en attente. Il continue ici."
+          }
+        }
+      }
+    },
+    "The call could not be taken over" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appel n’a pas pu être repris"
+          }
+        }
+      }
+    },
+    "The call ended" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appel s’est terminé"
+          }
+        }
+      }
+    },
+    "The call ended before it could be moved." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appel s’est terminé avant d’être déplacé."
+          }
+        }
+      }
+    },
+    "The call is back on this device" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appel est revenu sur cet appareil"
+          }
+        }
+      }
+    },
+    "The call is not active." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appel n’est pas actif."
+          }
+        }
+      }
+    },
+    "The call was taken on another device or has ended." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appel a été pris sur un autre appareil ou s’est terminé."
+          }
+        }
+      }
+    },
+    "The code must contain {slot}, with no spaces and no other braces (64 characters at most)." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le code doit contenir {slot}, sans espace ni autre accolade (64 caractères au plus)."
+          }
+        }
+      }
+    },
+    "The list of devices is out of date. It is being refreshed; try again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La liste des appareils n’est plus à jour. Elle est en cours d’actualisation ; réessayez."
+          }
+        }
+      }
+    },
+    "The other device could not take the call, it is back on this device" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’autre appareil n’a pas pu prendre l’appel, il est revenu sur cet appareil"
+          }
+        }
+      }
+    },
+    "The other party hung up." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre correspondant a raccroché."
+          }
+        }
+      }
+    },
+    "The range of slots to use, for example 701-720." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La plage de places à utiliser, par exemple 701-720."
+          }
+        }
+      }
+    },
+    "The system stopped this app in the background while the call was being moved; the offer to your other devices was withdrawn if it still could be." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le système a arrêté l’app en arrière-plan pendant le déplacement de l’appel ; la proposition à vos autres appareils a été retirée si c’était encore possible."
+          }
+        }
+      }
+    },
+    "These values come from your telephony provider. Move to device stays hidden until both are set." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ces valeurs sont fournies par votre opérateur téléphonique. « Déplacer vers un appareil » reste masqué tant que les deux ne sont pas renseignées."
+          }
+        }
+      }
+    },
+    "This account is not shared with your other devices." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce compte n’est pas partagé avec vos autres appareils."
+          }
+        }
+      }
+    },
+    "This call is no longer offered." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet appel n’est plus proposé."
+          }
+        }
+      }
+    },
+    "Too late to cancel: another device is answering." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop tard pour annuler : un autre appareil répond."
+          }
+        }
+      }
+    },
+    "Use 1 to 8 characters among 0-9, * and #." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisez de 1 à 8 caractères parmi 0-9, * et #."
+          }
+        }
+      }
+    },
+    "Wait for the transfer in progress to finish." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attendez la fin du transfert en cours."
+          }
+        }
+      }
+    },
+    "Write {slot} where the slot number goes, for example 8{slot}." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écrivez {slot} à la place du numéro de place, par exemple 8{slot}."
+          }
+        }
+      }
+    },
+    "Your other devices could not be listed. Retrying…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos autres appareils n’ont pas pu être listés. Nouvelle tentative…"
+          }
+        }
+      }
+    },
+    "Your other devices could not be reached, the call is back on this device" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos autres appareils sont injoignables, l’appel est revenu sur cet appareil"
+          }
+        }
+      }
+    },
     "“%@” could not be saved: %@ %@" : {
       "localizations" : {
         "fr" : {
@@ -1573,6 +2313,16 @@
         }
       }
     },
+    "On a call" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En communication"
+          }
+        }
+      }
+    },
     "Old account file could not be renamed" : {
       "localizations" : {
         "fr" : {
@@ -1749,6 +2499,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Retirer le compte"
+          }
+        }
+      }
+    },
+    "Ringing" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonne"
           }
         }
       }

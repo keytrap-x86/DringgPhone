@@ -51,6 +51,18 @@ view controllers: they render shared presentations and call intents.
 
 **Contacts** is a tab beside Keypad, Recents and Settings: local contacts (name, phone/SIP address, optional email and notes), search, copy, direct call (the Keypad's selected registered account or its first-registered fallback, through CallKit and the microphone prompt; failures stay visible in Contacts), confirmed delete. Import CSV and Export CSV use the system Files picker; no Contacts permission. UTF-8 CSV `name,address,email,notes` (`phone`/`number` aliases; quoted commas, multiline notes, CRLF, BOM). Import skips duplicate destinations and reports counts; an invalid record rejects the whole import. Limits: 5 MiB, 10,000 contacts, 64 columns. Contacts are stored in the private, file-protected `contacts.csv` beside the database; failed loads disable writes and offer Reload contacts. Exported CSV preserves values as text (import as text columns in spreadsheets). Availability (Available, Busy, Away, Offline, Unknown; English/French/VoiceOver) comes only from the contact's SIP presence notifications for the first 64 filtered contacts while Contacts is visible; it is transient and never saved or exported. Tests: `ContactsTests`, `FileContactsRepositoryTests`, `PresenceTests`, `ContactPresenceTests`, fixtures in `tests/fixtures/contacts`. Rebuild `build/apple/DringgCore.xcframework` with `scripts/build-core-apple.sh` first so it includes the presence ABI.
 
+**Move to device and Pick up** (shared `DringgAppCore/Handoff`, see `apps/apple-shared/README.md`). The call screen's Move
+(under Transfer, shown only when the account has valid parking settings in its account form) parks the call at the provider and
+rings the account's other devices; the status banner sits above the tabs (and on the call screen while it is up) because the
+parked call's screen closes. Retrieve, takeover and pickup calls are CallKit outgoing calls whose handle, caller name and system
+Recents entry are the original party ("Picked up from <name>" for a pickup, "Unknown caller" with a generic handle when the
+gateway gave no name or number), never the slot or the code; the app's own Recents tab (core history) still shows the dialled
+string, and calling back from it dials it, as on desktop. Contacts shows Pick up while a contact rings and the
+subscription account has a pickup code. As a target, iOS only offers a takeover while the app is in the foreground (the realtime
+sync is suspended in the background; no CallKit report, no ringtone). As a source, a background task keeps the sync running for
+the live handoff (about 25 s); when less than 6 s of background time is left the offer is withdrawn first, the task ends once
+the cancel is answered (at most 3.5 s later), and the outcome says the app was stopped.
+
 **Incoming ringtone.** CallKit uses `ringtone.wav` (selected by `SystemCallProvider.configuration()`, also for push-reported calls). CallKit controls repetition, silent mode/Focus and stopping; the app starts no second audio player.
 
 ## CallKit and audio contract

@@ -36,7 +36,7 @@ final class PresenceTests: XCTestCase {
     }
 
     func testPresenceStatesAndCapMatchNativeContract() {
-        let states: [PresenceState] = [.unknown, .available, .busy, .away, .offline]
+        let states: [PresenceState] = [.unknown, .available, .busy, .away, .offline, .ringing, .inCall]
         for (raw, state) in states.enumerated() {
             XCTAssertEqual(PresenceState(raw: Int32(raw)), state)
             XCTAssertEqual(state.rawValue, Int32(raw))

@@ -80,6 +80,26 @@ observation only through that original deadline.
 An actual app shutdown withdraws ready/enabled eligibility using the cached session, with a two-second deadline;
 iOS background suspension retains mobile push eligibility. Abrupt loss still relies on the server lease expiry.
 
+`Handoff/` holds "Move to device" (moving an active call to another device of the same account through provider call
+parking, the gateway's `/v1/handoff/*` endpoints) and the directed call pickup, ported from the Android core-logic (the most
+recent reference) with its corrected behaviours. `HandoffModel` is a pure state machine: unlike Kotlin it never calls the
+engine; it returns effects (gateway requests, place a call, hang one up) and takes their answers back (`parkSent`, `placed`),
+with time passed in. `HandoffCoordinator` (owned by `AppStore`, main actor) runs every input through one serial job queue,
+announces the party of every retrieve/takeover/pickup call before it is placed (`PartyMemo`, the one party override, memory
+only), re-arms one timer at the model's deadline and exposes `display(_:)` for screens. Platforms inject `placeCall`/`hangUpCall`
+(iOS: CallKit). `HandoffGatewayClient` (inside `HostedGatewayModel`) runs the requests one at a time, each bounded to 3 s,
+outside the realtime gate and independent of the iOS suspension. Sync sends `X-Dringg-Realtime-Handoff: 1`; without
+`handoff_revision` in the answer (or with no linked account) no handoff request is ever made and Move is hidden. The listing
+follows `handoff_revision` only (paced to one per 3 s), peers are fetched only while the Move sheet is open (every 5 s at
+most; a move needs a fetch younger than 15 s), failures back off 2..60 s, a 429 waits `Retry-After`, a 404 on the list locks
+handoff requests out for 15 minutes, and at most 30 handoff requests go out per minute (refreshes at most 20; actions run
+on their own queue, never behind a refresh, refused rather than delayed past the total). It decodes strictly (`StrictJSON`: duplicate keys, unknown fields, numbers forms; one bad listing record is dropped alone).
+`HostedGatewayTransport.handoff` returns the raw HTTP status (409/400/403/404 matter). Per-account settings (`HandoffPrefs`):
+defaults keys `park.template.<uuid>`, `park.slots.<uuid>`, `pickup.code.<uuid>`, cleared with the account. The slot and the caller
+fields never reach a log or storage; every type carrying them prints `<redacted>`. Tests: `HandoffModelTests`,
+`HandoffWireTests`, `HandoffPresentationTests`, `HandoffCoordinatorTests`, `HandoffGatewayClientTests` and one
+`HostedGatewayTests` case (the park ring-back stays answerable while another device is master).
+
 `DringgAppleServices/`: `KeychainSecretStore`, `SystemNotificationCenter` + `makeDefaultNotificationCenter()`,
 `SystemMicrophonePermission`, `SystemPathSource` (`NWPathMonitor`) and the `NWPath` initialiser of `NetworkPathSnapshot`.
 

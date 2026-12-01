@@ -24,6 +24,7 @@ type signals struct {
 	pane         present.SettingsPane
 	keepRunning  bool
 	voiceViz     present.VoiceVisualizer
+	ringtone     app.RingtoneStatus
 
 	dialSelected domain.Option[domain.UUID]
 	dialCalls    []domain.Option[domain.UUID]
@@ -46,6 +47,7 @@ func (g *signals) fill(s *app.Snapshot, st *state.AppState) {
 	s.SlowCall, s.AudioReloads, s.PresenceRevision = g.slow, g.audioReloads, g.presenceRev
 	s.SettingsPane, s.KeepRunning, s.NavSeq = g.pane, g.keepRunning, g.navN
 	s.VoiceViz = g.voiceViz
+	s.Ringtone = g.ringtone
 	s.DialSelected = g.dialSelected
 	s.DialEffective = g.dialSelected
 	d := st.DialableProfiles()
@@ -109,6 +111,14 @@ func (f *Fake) SetKeepRunning(on bool) {
 func (f *Fake) SetVoiceViz(v present.VoiceVisualizer) {
 	f.signals.mu.Lock()
 	f.signals.voiceViz = v
+	f.signals.mu.Unlock()
+	f.Publish()
+}
+
+// SetRingtone sets Snapshot.Ringtone (which incoming-call ringtone the core says is in use).
+func (f *Fake) SetRingtone(r app.RingtoneStatus) {
+	f.signals.mu.Lock()
+	f.signals.ringtone = r
 	f.signals.mu.Unlock()
 	f.Publish()
 }

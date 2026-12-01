@@ -243,3 +243,27 @@ func TestVoiceVisualizerDefaultRoundTripAndFallback(t *testing.T) {
 	other := NewAppPreferences(m, platform.ProductionIdentity())
 	eq(t, other.VoiceVisualizer(), VoiceVisualizerBlob, "other app ids do not share it")
 }
+
+// The custom ringtone preference: nothing stored reads as the built-in ringtone; a choice round-trips under the identity's
+// keys with a sanitized, bounded display name; a reset drops both values; a name without a file is ignored.
+func TestRingtonePreferenceRoundTripAndReset(t *testing.T) {
+	m, p := newPrefs()
+	file, name := p.Ringtone()
+	eq(t, file+"|"+name, "|")
+	isTrue(t, m.IsEmpty())
+	if err := p.SetRingtone("ringtone-00.dat", "  My\u202e tune\n.wav "+strings.Repeat("x", 200)); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, optStr(m.GetString("org.dringg.phone.desktop.dev.pref.ringtoneFile")), "Some(ringtone-00.dat)")
+	file, name = NewAppPreferences(m, devIdentity()).Ringtone()
+	eq(t, file, "ringtone-00.dat")
+	isTrue(t, strings.HasPrefix(name, "My tune") && len([]rune(name)) <= RingtoneNameMax+1 && !strings.ContainsAny(name, "\n\u202e"))
+	if err := p.SetRingtone("", "ignored"); err != nil {
+		t.Fatal(err)
+	}
+	file, name = p.Ringtone()
+	eq(t, file+"|"+name, "|")
+	m.SetString("org.dringg.phone.desktop.dev.pref.ringtoneName", "orphan")
+	file, name = p.Ringtone()
+	eq(t, file+"|"+name, "|")
+}

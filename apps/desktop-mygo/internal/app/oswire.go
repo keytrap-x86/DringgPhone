@@ -97,7 +97,9 @@ type osState struct {
 	gated    *notify.Gated
 	worker   *notify.Worker
 	ring     *ringtone.Controller
-	attn     *attention.Controller
+	// ringLib is the ringtone backend's sound library (nil: no ringtone player, or one without a library). Slow lane only.
+	ringLib ringtone.Library
+	attn    *attention.Controller
 
 	trayMu      sync.Mutex
 	tray        *tray.Controller
@@ -180,6 +182,12 @@ func (o *osState) start() {
 
 	if o.ig.Ringtone != nil {
 		o.ring = ringtone.NewController(o.ig.Ringtone, func(err error) { c.log.printf("ringtone unavailable: %v", err) })
+		// Decode the sounds NOW (this job runs before the engine starts, so before any call can ring): a ringing call
+		// then only starts a player of a sound that is already in memory.
+		if lib, ok := o.ig.Ringtone.(ringtone.Library); ok {
+			o.ringLib = lib
+			c.loadRingtone(lib)
+		}
 	}
 	if o.ig.AttentionWindow != nil {
 		o.attn = attention.New(attention.Options{Window: o.ig.AttentionWindow, Policy: o.ig.AttentionPolicy})
@@ -460,6 +468,14 @@ func (o *osState) stopSources() {
 	if o.ig.AudioHW != nil {
 		o.ig.AudioHW.Stop()
 	}
+}
+
+// ringtoneLibrary is the sound library of the ringtone backend, nil when there is none. Slow lane only.
+func (o *osState) ringtoneLibrary() ringtone.Library {
+	if o == nil {
+		return nil
+	}
+	return o.ringLib
 }
 
 // stopRingtone ends the sound at once (the controller is closed later).

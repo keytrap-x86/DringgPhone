@@ -142,6 +142,28 @@ func (d *Dest) microphoneNotice(c *ui.Context, env theme.Env, loc i18n.Localizer
 	}
 }
 
+// deviceSections are the two pickers, the device notices and the line about immediate changes (the devices are loaded and the engine runs).
+func (d *Dest) deviceSections(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	a := &d.aud
+	section(c, "devices", tr(loc, kDevices), func() {
+		d.picker(c, env, loc, f, "mic", loc.T(i18n.Microphone), a.data.InputChoices, a.data.Preference.Input, &a.mic, &a.micBusy, &a.micOpen,
+			func(k domain.Option[present.AudioDeviceKey], then func()) {
+				d.request(func(done func(app.AudioData)) { d.core.AudioSelectInput(k, done) }, then)
+			})
+		d.picker(c, env, loc, f, "speaker", loc.T(i18n.Speaker), a.data.OutputChoices, a.data.Preference.Output, &a.spk, &a.spkBusy, &a.spkOpen,
+			func(k domain.Option[present.AudioDeviceKey], then func()) {
+				d.request(func(done func(app.AudioData)) { d.core.AudioSelectOutput(k, done) }, then)
+			})
+	})
+	for i, n := range a.data.Notices {
+		kit.ErrorNotice(c, kit.NoticeProps{Key: "audio-notice-" + strconv.Itoa(i), Severity: kit.NoticeWarning, Message: n})
+	}
+	if e, ok := a.data.Error.Get(); ok {
+		kit.ErrorNotice(c, kit.NoticeProps{Key: "audio-error", Severity: kit.NoticeError, Title: present.Sanitize(e.Title, 120), Message: present.Sanitize(e.Detail, 300)})
+	}
+	help(c, env, loc.T(i18n.AudioChangeAppliesImmediately))
+}
+
 func (d *Dest) audioPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
 	a := &d.aud
 	d.observeAudio(f)
@@ -150,28 +172,11 @@ func (d *Dest) audioPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f she
 		d.microphoneNotice(c, env, loc, f)
 		if !a.loaded || f.Snap.State.Engine.Kind != state.EngineRunning {
 			status(c, env, loc.T(i18n.AudioDevicesAppear))
-			return
+		} else {
+			d.deviceSections(c, env, loc, f)
 		}
-		section(c, "devices", tr(loc, kDevices), func() {
-			d.picker(c, env, loc, f, "mic", loc.T(i18n.Microphone), a.data.InputChoices, a.data.Preference.Input, &a.mic, &a.micBusy, &a.micOpen,
-				func(k domain.Option[present.AudioDeviceKey], then func()) {
-					d.request(func(done func(app.AudioData)) { d.core.AudioSelectInput(k, done) }, then)
-				})
-			d.picker(c, env, loc, f, "speaker", loc.T(i18n.Speaker), a.data.OutputChoices, a.data.Preference.Output, &a.spk, &a.spkBusy, &a.spkOpen,
-				func(k domain.Option[present.AudioDeviceKey], then func()) {
-					d.request(func(done func(app.AudioData)) { d.core.AudioSelectOutput(k, done) }, then)
-				})
-		})
-		for i, n := range a.data.Notices {
-			kit.ErrorNotice(c, kit.NoticeProps{Key: "audio-notice-" + strconv.Itoa(i), Severity: kit.NoticeWarning, Message: n})
-		}
-		if e, ok := a.data.Error.Get(); ok {
-			kit.ErrorNotice(c, kit.NoticeProps{Key: "audio-error", Severity: kit.NoticeError, Title: present.Sanitize(e.Title, 120), Message: present.Sanitize(e.Detail, 300)})
-		}
-		help(c, env, loc.T(i18n.AudioChangeAppliesImmediately))
-		if f.Snap.OS.CustomRingtone {
-			help(c, env, tr(loc, kRingtoneNote))
-		}
+		// the ringtone does not depend on the SIP engine: it is shown whether or not the devices are
+		d.ringtoneSection(c, env, loc, f)
 	})
 }
 

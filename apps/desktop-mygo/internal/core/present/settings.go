@@ -1,6 +1,8 @@
 package present
 
 import (
+	"errors"
+
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/platform"
@@ -279,6 +281,11 @@ const (
 	PrefAppearance        = "appearance"
 	PrefVoiceVisualizer   = "voiceVisualizer"
 	PrefSettingsPane      = "settingsPane"
+	// PrefRingtoneFile is the name of the stored copy of the user's ringtone inside the app's ringtone folder (a name the
+	// app generated, never a path of the user's); PrefRingtoneName is the name shown for it. Both empty or absent: the
+	// built-in ringtone.
+	PrefRingtoneFile = "ringtoneFile"
+	PrefRingtoneName = "ringtoneName"
 )
 
 // NewAppPreferences binds the preferences store to an identity.
@@ -337,6 +344,42 @@ func (p *AppPreferences) VoiceVisualizer() VoiceVisualizer {
 // SetVoiceVisualizer stores the choice.
 func (p *AppPreferences) SetVoiceVisualizer(v VoiceVisualizer) {
 	p.prefs.SetString(p.key(PrefVoiceVisualizer), v.ID())
+}
+
+// RingtoneNameMax is the longest display name kept for a custom ringtone (characters, before the ellipsis of a cut name).
+const RingtoneNameMax = 80
+
+// Ringtone is the stored custom ringtone: the name of its copy in the app's ringtone folder and the name to show for it.
+// file is "" when the built-in ringtone is chosen (nothing stored, or a reset). The values come from a file the user can
+// edit: the caller must treat file as untrusted (the ringtone store refuses anything but a name it generated); name is
+// sanitized here.
+func (p *AppPreferences) Ringtone() (file, name string) {
+	file = p.prefs.GetString(p.key(PrefRingtoneFile)).UnwrapOr("")
+	if file == "" {
+		return "", ""
+	}
+	return file, Sanitize(p.prefs.GetString(p.key(PrefRingtoneName)).UnwrapOr(""), RingtoneNameMax)
+}
+
+// SetRingtone stores the custom ringtone (file "": back to the built-in one, the name is dropped too) and reports whether
+// it was stored: a caller must not delete the previous file when it was not. The name is written before the file, so a
+// failure between the two leaves the previous file in force. A store without durable backing (in memory) just keeps it.
+func (p *AppPreferences) SetRingtone(file, name string) error {
+	if file == "" {
+		name = ""
+	}
+	set := func(k, v string) error {
+		err := p.prefs.TrySetString(p.key(k), v)
+		if errors.Is(err, platform.ErrDurablePreferencesUnavailable) {
+			p.prefs.SetString(p.key(k), v)
+			return nil
+		}
+		return err
+	}
+	if err := set(PrefRingtoneName, Sanitize(name, RingtoneNameMax)); err != nil {
+		return err
+	}
+	return set(PrefRingtoneFile, file)
 }
 
 // SettingsPane is the stored last pane (General when unset or unknown).

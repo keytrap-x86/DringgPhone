@@ -151,7 +151,9 @@ type Core struct {
 	slowCall     slowCallTracker
 	settingsPane atomic.Int32
 	// voiceViz is the voice visualizer preference (present.VoiceVisualizer), readable from the UI goroutine without touching the preferences.
-	voiceViz     atomic.Int32
+	voiceViz atomic.Int32
+	// ringtone is Snapshot.Ringtone (see ringtone.go); nil: the built-in ringtone.
+	ringtone     atomic.Pointer[RingtoneStatus]
 	audioReloads atomic.Uint64
 	presenceRev  atomic.Uint64
 	nav          navMailbox
@@ -550,6 +552,8 @@ type Snapshot struct {
 	KeepRunning  bool
 	// VoiceViz is the voice visualizer preference as the core last knows it (updated at once by SetVoiceVisualizer).
 	VoiceViz present.VoiceVisualizer
+	// Ringtone is which incoming-call ringtone is in use (the built-in one, or the user's file).
+	Ringtone RingtoneStatus
 	// PresenceRevision changes whenever a presence event was applied to the contacts' presence model (a contact's availability
 	// changed): the Contacts view re-reads PresenceSnapshot when it moves.
 	PresenceRevision uint64
@@ -581,7 +585,7 @@ func (c *Core) publication() *Snapshot {
 		Quitting: c.quitting.Load(), Resyncs: c.resyncs.Load(), Tray: c.TrayStatus(), OS: c.OSStatus(),
 		Ticking: present.NeedsDurationTicker(st), Now: c.store.Clock().Now(),
 		SlowCall: c.slowCall.status(), AudioReloads: c.audioReloads.Load(), SettingsPane: present.SettingsPane(c.settingsPane.Load()),
-		KeepRunning: c.keepRunning.Load(), VoiceViz: present.VoiceVisualizer(c.voiceViz.Load()), PresenceRevision: c.presenceRev.Load(), NavSeq: c.nav.seq(),
+		KeepRunning: c.keepRunning.Load(), VoiceViz: present.VoiceVisualizer(c.voiceViz.Load()), Ringtone: c.ringtoneStatus(), PresenceRevision: c.presenceRev.Load(), NavSeq: c.nav.seq(),
 	}
 	s.DialSelected, s.DialEffective = c.dialAccounts(st)
 	c.consultMu.Lock()

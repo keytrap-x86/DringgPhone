@@ -2,6 +2,7 @@ package uitest
 
 import (
 	"fmt"
+	"path/filepath"
 	"testing"
 
 	"dringgphone/desktop/internal/app"
@@ -37,6 +38,11 @@ type FullCore struct {
 	Log         []string
 	Appearances []present.AppearanceMode
 	SaveErr     error
+	// Imported are the paths ImportRingtone was asked for, Resets the number of ResetRingtone calls, RingtoneAnswer what the next
+	// import answers (the zero value is RingtoneOK).
+	Imported       []string
+	Resets         int
+	RingtoneAnswer app.RingtoneResult
 
 	// closeAsked: CloseRequested already had a yes from the quit asker for the close in progress (closemodel.go).
 	closeAsked bool
@@ -188,6 +194,33 @@ func (c *FullCore) SetVoiceVisualizer(v present.VoiceVisualizer, done func()) {
 	c.logf("voice-visualizer %s", v.ID())
 	c.Fake.SetVoiceViz(v) // the core publishes the preference at once (Snapshot.VoiceViz)
 	c.slow(func(e *app.Env) func() { e.Prefs.SetVoiceVisualizer(v); return done })
+}
+
+// ImportRingtone records the path and answers RingtoneAnswer; on RingtoneOK the custom ringtone is published, named by the base name.
+func (c *FullCore) ImportRingtone(path string, done func(app.RingtoneResult)) {
+	c.logf("ringtone-import %s", path)
+	c.Imported = append(c.Imported, path)
+	res := c.RingtoneAnswer
+	c.slow(func(*app.Env) func() {
+		if res == app.RingtoneOK {
+			c.Fake.SetRingtone(app.RingtoneStatus{Custom: true, Name: filepath.Base(path)})
+		}
+		return func() {
+			if done != nil {
+				done(res)
+			}
+		}
+	})
+}
+
+// ResetRingtone records the call and publishes the built-in ringtone.
+func (c *FullCore) ResetRingtone(done func()) {
+	c.logf("ringtone-reset")
+	c.Resets++
+	c.slow(func(*app.Env) func() {
+		c.Fake.SetRingtone(app.RingtoneStatus{})
+		return done
+	})
 }
 
 // SetAppearance saves the appearance preference.

@@ -337,6 +337,10 @@ type fxRing struct {
 
 func (r fxRing) Stop() { r.fx.add("ringtone: stop"); r.Backend.Stop() }
 
+// The wrapper keeps the sound library of the backend it wraps (the core finds it by a type assertion).
+func (r fxRing) Preload() error                { return r.Backend.(ringtone.Library).Preload() }
+func (r fxRing) SetCustom(d *ringtone.Decoded) { r.Backend.(ringtone.Library).SetCustom(d) }
+
 // ---- fakes of the engine side ----
 
 // fakePump is the pump of the fake engine: the test delivers events through it (the "pump goroutine" is the caller).

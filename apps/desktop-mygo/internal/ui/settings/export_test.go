@@ -90,3 +90,6 @@ func VoiceLabel(loc i18n.Localizer, v present.VoiceVisualizer) string {
 	return tr(loc, map[present.VoiceVisualizer]key{present.VoiceVisualizerBlob: kVoiceBlob, present.VoiceVisualizerRipples: kVoiceRipples,
 		present.VoiceVisualizerHalo: kVoiceHalo, present.VoiceVisualizerOff: kVoiceOff}[v])
 }
+
+// SetPicker replaces the system's file dialog of the ringtone with a fake.
+func SetPicker(d shell.Destination, p Picker) { d.(*Dest).filePicker = p }

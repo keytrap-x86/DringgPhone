@@ -142,6 +142,23 @@ var scenes = []scene{
 		h.Click(loc(h).Tr(i18n.DeleteNamed, i18n.A("name", "Office")))
 	}},
 	{name: "settings-audio", at320: true, setup: func(h *harness) { h.onAudio() }},
+	{name: "settings-audio-ringtone", at320: true, setup: func(h *harness) {
+		h.withRingtone("")
+		h.Fake.SetRingtone(app.RingtoneStatus{Custom: true, Name: strings.Repeat("Marimba-remix-final-v2_", 5) + ".wav"})
+		h.onAudio()
+	}},
+	{name: "settings-audio-ringtone-fallback", textHeavy: true, at320: true, setup: func(h *harness) {
+		h.withRingtone("")
+		h.Fake.SetRingtone(app.RingtoneStatus{Name: "Sonnerie du bureau.wav", Fallback: true})
+		h.openAudio() // the engine is not running: the ringtone is there anyway
+	}},
+	{name: "settings-audio-ringtone-error", textHeavy: true, at320: true, setup: func(h *harness) {
+		h.withRingtone("/tmp/notes.txt")
+		h.Core.RingtoneAnswer = app.RingtoneUnsupported
+		h.onAudio()
+		h.pressButton(map[string]string{"en": "Choose a file…", "fr": "Choisir un fichier…"}[loc(h).Language().Code])
+		h.Lanes()
+	}},
 	{name: "settings-audio-mic-denied", textHeavy: true, at320: true, setup: func(h *harness) {
 		h.Core.OS.Microphone = micaccess.Status{State: micaccess.Denied, Reason: micaccess.ReasonDesktopApps, SettingsURI: micaccess.SettingsURIWindows}
 		h.Fake.Publish()

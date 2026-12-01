@@ -20,25 +20,57 @@ func (p *fakePlayer) counts() (int, int) {
 	return p.plays, p.closes
 }
 
-type fakeSink struct {
-	mu      sync.Mutex
-	players []*fakePlayer
-	newErr  error
-	devErr  error
+// fakeSound hands out fakePlayers; failNew makes player creation fail (a custom sound that cannot play).
+type fakeSound struct {
+	s       *fakeSink
+	name    string
+	failNew bool
 }
 
-func (s *fakeSink) newLoopingPlayer([]byte) (player, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.newErr != nil {
-		return nil, s.newErr
+func (f *fakeSound) newLoopingPlayer() (player, error) {
+	f.s.mu.Lock()
+	defer f.s.mu.Unlock()
+	if f.failNew || f.s.newErr != nil {
+		if f.s.newErr != nil {
+			return nil, f.s.newErr
+		}
+		return nil, errors.New("player")
 	}
 	p := &fakePlayer{}
-	s.players = append(s.players, p)
+	f.s.players = append(f.s.players, p)
+	f.s.names = append(f.s.names, f.name)
 	return p, nil
 }
 
+func (f *fakeSound) duration() time.Duration { return time.Second }
+
+type fakeSink struct {
+	mu      sync.Mutex
+	players []*fakePlayer
+	names   []string // the sound each player was made from
+	decodes int
+	newErr  error
+	devErr  error
+	decGate chan struct{} // when set, decodeBuiltin waits for it to be closed
+}
+
+func (s *fakeSink) decodeBuiltin([]byte) (sound, error) {
+	if s.decGate != nil {
+		<-s.decGate
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.decodes++
+	return &fakeSound{s: s, name: "builtin"}, nil
+}
+
 func (s *fakeSink) deviceErr() error { s.mu.Lock(); defer s.mu.Unlock(); return s.devErr }
+
+func (s *fakeSink) snapshot() (decodes int, names []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.decodes, append([]string(nil), s.names...)
+}
 
 // M1: a stale device error never becomes the Start result; the player exists exactly while Start returned nil.
 func TestBackendStartIgnoresAStaleDeviceError(t *testing.T) {

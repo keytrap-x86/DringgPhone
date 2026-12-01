@@ -10,6 +10,8 @@ type FakeBackend struct {
 	attempts int
 	stops    int
 	overlap  int
+	preloads int
+	customs  []*Decoded
 	FailNext bool
 	// FailAlways makes every Start fail (a broken backend).
 	FailAlways bool
@@ -68,6 +70,38 @@ func (f *FakeBackend) Counts() (starts, stops, overlaps int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.starts, f.stops, f.overlap
+}
+
+var _ Library = (*FakeBackend)(nil)
+
+// Preload implements Library; counts the calls.
+func (f *FakeBackend) Preload() error { f.mu.Lock(); f.preloads++; f.mu.Unlock(); return nil }
+
+// SetCustom implements Library; records every argument, nil included.
+func (f *FakeBackend) SetCustom(d *Decoded) {
+	f.mu.Lock()
+	f.customs = append(f.customs, d)
+	f.mu.Unlock()
+}
+
+// Preloads is the number of Preload calls.
+func (f *FakeBackend) Preloads() int { f.mu.Lock(); defer f.mu.Unlock(); return f.preloads }
+
+// Customs is every SetCustom argument, in call order.
+func (f *FakeBackend) Customs() []*Decoded {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]*Decoded(nil), f.customs...)
+}
+
+// Custom is the current custom sound (the last SetCustom argument, nil if none or cleared).
+func (f *FakeBackend) Custom() *Decoded {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.customs) == 0 {
+		return nil
+	}
+	return f.customs[len(f.customs)-1]
 }
 
 type fakeErr struct{}

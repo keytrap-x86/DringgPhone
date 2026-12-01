@@ -49,6 +49,10 @@ type Core interface {
 	SetAppearance(m present.AppearanceMode, done func())
 	SetVoiceVisualizer(v present.VoiceVisualizer, done func())
 	SetSettingsPane(p present.SettingsPane, done func())
+	// ImportRingtone copies the audio file at path into the app's storage and makes it the ringtone; done gets the outcome (nothing
+	// changed unless RingtoneOK). ResetRingtone goes back to the built-in ringtone.
+	ImportRingtone(path string, done func(app.RingtoneResult))
+	ResetRingtone(done func())
 	SetAutostart(on bool, done func(app.OSStatus))
 	RegisterCallLinkHandler(done func(app.OSStatus))
 
@@ -87,6 +91,9 @@ type Dest struct {
 	gen general
 	acc accounts
 	aud audio
+	rt  ringtoneState
+	// filePicker is the file chooser of the ringtone (the system's own dialog; a test injects a fake).
+	filePicker Picker
 
 	// ringSeen are the ringing calls already noticed (see noticeRinging).
 	ringSeen map[domain.CallID]bool
@@ -98,7 +105,7 @@ func New(svc shell.Services, core Core, themes *theme.Manager, ids platform.IDGe
 	if ids == nil {
 		ids = randomIDs{}
 	}
-	return &Dest{svc: svc, core: core, themes: themes, ids: ids, pane: present.SettingsPaneGeneral}
+	return &Dest{svc: svc, core: core, themes: themes, ids: ids, pane: present.SettingsPaneGeneral, filePicker: nativePicker{svc: svc}}
 }
 
 // NewWithUpdates is New with the application's update flow, which adds the Updates section to the General pane.
@@ -168,6 +175,7 @@ func (d *Dest) Entered(f shell.Frame) {
 // is kept for the user's return, without its password (a move that does not ask, a form being saved).
 func (d *Dest) Left() {
 	d.current = false
+	d.rt.forget()
 	d.acc.delOpen, d.acc.guardOpen, d.acc.pending = false, false, nil
 	d.acc.delWas, d.acc.hasRefocus = false, false
 	// a form that outlives the visit is kept for the user's return, without its password (that buffer is never kept: the form then asks for it

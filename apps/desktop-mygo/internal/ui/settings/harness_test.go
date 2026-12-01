@@ -2,6 +2,7 @@ package settings_test
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -45,14 +46,18 @@ type core struct {
 	settings *present.SettingsModel
 
 	// what the UI asked
-	Log          []string
-	Shown        []domain.Option[present.SettingsPane]
-	Appearances  []present.AppearanceMode
-	Visualizers  []present.VoiceVisualizer
-	Panes        []present.SettingsPane
-	SaveErr      error
-	LastSettings domain.StoredAccount
-	LastSecret   domain.Option[domain.Secret]
+	Log         []string
+	Shown       []domain.Option[present.SettingsPane]
+	Appearances []present.AppearanceMode
+	Visualizers []present.VoiceVisualizer
+	Panes       []present.SettingsPane
+	SaveErr     error
+	// Imported are the paths ImportRingtone was asked for, Resets the ResetRingtone calls, RingtoneAnswer what the next import answers.
+	Imported       []string
+	Resets         int
+	RingtoneAnswer app.RingtoneResult
+	LastSettings   domain.StoredAccount
+	LastSecret     domain.Option[domain.Secret]
 }
 
 // defaultOS is a run with system integration, a tray, start at login, the call-link handler and notifications.
@@ -202,6 +207,27 @@ func (c *core) SetVoiceVisualizer(v present.VoiceVisualizer, done func()) {
 	c.Fake.SetVoiceViz(v) // the core publishes the preference at once (Snapshot.VoiceViz)
 	c.Visualizers = append(c.Visualizers, v)
 	c.slow(func(e *app.Env) func() { e.Prefs.SetVoiceVisualizer(v); return done })
+}
+
+func (c *core) ImportRingtone(path string, done func(app.RingtoneResult)) {
+	c.logf("ringtone-import %s", path)
+	c.Imported = append(c.Imported, path)
+	res := c.RingtoneAnswer
+	c.slow(func(*app.Env) func() {
+		if res == app.RingtoneOK {
+			c.Fake.SetRingtone(app.RingtoneStatus{Custom: true, Name: filepath.Base(path)}) // the core publishes it at once
+		}
+		return func() { done(res) }
+	})
+}
+
+func (c *core) ResetRingtone(done func()) {
+	c.logf("ringtone-reset")
+	c.Resets++
+	c.slow(func(*app.Env) func() {
+		c.Fake.SetRingtone(app.RingtoneStatus{})
+		return done
+	})
 }
 
 func (c *core) SetSettingsPane(p present.SettingsPane, done func()) {

@@ -60,6 +60,24 @@ const (
 	kVoiceHalo
 	kVoiceOff
 	kVoiceNote
+	// The Ringtone section of the Audio pane (ringtone.go).
+	kRingtone
+	kRingDefault
+	kRingCustom
+	kRingChoose
+	kRingReset
+	kRingPickTitle
+	kRingFilter
+	kRingFallbackTitle
+	kRingFallback
+	kRingErrTitle
+	kRingErrUnreadable
+	kRingErrTooLarge
+	kRingErrUnsupported
+	kRingErrSave
+	kRingErrDialog
+	kRingHelp
+	kRingWhileRinging
 	// The Updates section of the General pane (updates.go).
 	kUpdates
 	kUpdVersion
@@ -114,6 +132,24 @@ var table = map[key]entry{
 	kVoiceHalo:    {"Soft halo", "Halo doux"},
 	kVoiceOff:     {"Off", "Désactivé"},
 	kVoiceNote:    {"Behind the other person’s picture during a call, it follows how loudly they speak.", "Derrière la photo de votre interlocuteur pendant un appel, il suit la force de sa voix."},
+
+	kRingtone:           {"Ringtone", "Sonnerie"},
+	kRingDefault:        {"Default ringtone", "Sonnerie par défaut"},
+	kRingCustom:         {"Custom ringtone: {name}", "Sonnerie personnalisée\u00a0: {name}"},
+	kRingChoose:         {"Choose a file…", "Choisir un fichier…"},
+	kRingReset:          {"Use the default ringtone", "Utiliser la sonnerie par défaut"},
+	kRingPickTitle:      {"Choose a ringtone", "Choisir une sonnerie"},
+	kRingFilter:         {"Audio files", "Fichiers audio"},
+	kRingFallbackTitle:  {"Custom ringtone unavailable", "Sonnerie personnalisée indisponible"},
+	kRingFallback:       {"The custom ringtone “{name}” could not be loaded, so the default ringtone plays. Choose another file or go back to the default.", "La sonnerie personnalisée «\u00a0{name}\u00a0» n’a pas pu être chargée, la sonnerie par défaut est donc utilisée. Choisissez un autre fichier ou revenez à la sonnerie par défaut."},
+	kRingErrTitle:       {"The ringtone was not changed", "La sonnerie n’a pas été modifiée"},
+	kRingErrUnreadable:  {"The file could not be read. Check that it still exists and that you may open it.", "Le fichier n’a pas pu être lu. Vérifiez qu’il existe toujours et que vous avez le droit de l’ouvrir."},
+	kRingErrTooLarge:    {"The file is too large or the sound is too long. The limits are 20 MB and 60 seconds.", "Le fichier est trop volumineux ou le son est trop long. Les limites sont de 20\u00a0Mo et de 60 secondes."},
+	kRingErrUnsupported: {"This file is not in a supported audio format, or it is damaged. Accepted formats: {formats}.", "Ce fichier n’est pas dans un format audio pris en charge, ou il est endommagé. Formats acceptés\u00a0: {formats}."},
+	kRingErrSave:        {"The ringtone could not be saved. The previous one is kept.", "La sonnerie n’a pas pu être enregistrée. La précédente est conservée."},
+	kRingErrDialog:      {"The file dialog could not be opened.", "La boîte de dialogue de choix de fichier n’a pas pu s’ouvrir."},
+	kRingHelp:           {"Accepted: {formats} files, up to 20 MB and 60 seconds.", "Formats acceptés\u00a0: fichiers {formats}, de 20\u00a0Mo et 60 secondes au maximum."},
+	kRingWhileRinging:   {"A file cannot be chosen while a call is ringing.", "Il est impossible de choisir un fichier pendant qu’un appel sonne."},
 
 	kUpdates:           {"Updates", "Mises à jour"},
 	kUpdVersion:        {"Installed version: {version}", "Version installée\u00a0: {version}"},

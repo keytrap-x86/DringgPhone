@@ -47,6 +47,7 @@ type Core interface {
 	SetShowTrayItem(on bool, done func(app.TrayStatus))
 	SetKeepRunningInTray(on bool, done func())
 	SetAppearance(m present.AppearanceMode, done func())
+	SetVoiceVisualizer(v present.VoiceVisualizer, done func())
 	SetSettingsPane(p present.SettingsPane, done func())
 	SetAutostart(on bool, done func(app.OSStatus))
 	RegisterCallLinkHandler(done func(app.OSStatus))

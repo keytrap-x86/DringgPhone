@@ -758,6 +758,28 @@ func (c *Core) SetKeepRunningInTray(on bool, done func()) {
 		})
 }
 
+// SetVoiceVisualizer saves the voice visualizer preference. The value the screens read (Snapshot.VoiceViz) changes at once, so a
+// live call follows the choice without a restart; the file is written on the slow lane, done is called afterwards.
+func (c *Core) SetVoiceVisualizer(v present.VoiceVisualizer, done func()) {
+	if c.voiceViz.Swap(int32(v)) != int32(v) {
+		c.signalUI() // Snapshot.VoiceViz
+	}
+	Run(c, func(e *Env) (struct{}, error) { e.Prefs.SetVoiceVisualizer(v); return struct{}{}, nil },
+		func(struct{}, error) {
+			if done != nil {
+				done()
+			}
+		})
+}
+
+// VoiceLevel is the linear 0..1 level of what the remote party of a call sends now (the voice visualizer's poller). It BLOCKS on
+// the engine thread: call it from a goroutine of the poller, never from the UI goroutine, and not through a lane (it must not
+// queue in front of a hang up). ok is false when the engine cannot say; nothing is shown and nothing ends the call.
+func (c *Core) VoiceLevel(call domain.CallID) (level float32, ok bool) {
+	c.assertOffUI("voice level")
+	return c.store.AudioLevel(call)
+}
+
 // SetAppearance saves the appearance preference.
 func (c *Core) SetAppearance(m present.AppearanceMode, done func()) {
 	Run(c, func(e *Env) (struct{}, error) { e.Prefs.SetAppearance(m); return struct{}{}, nil }, func(struct{}, error) {

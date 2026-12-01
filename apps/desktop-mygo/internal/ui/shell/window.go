@@ -512,6 +512,9 @@ func (w *Window) ToggleMute(id domain.CallID) { w.core.ToggleMute(id, w.rearmOnF
 // SwitchTo gives a call the speaker.
 func (w *Window) SwitchTo(id domain.CallID) { w.core.SwitchTo(id, w.rearmOnFailure(id)) }
 
+// VoiceLevel reads the remote level of a call for the voice visualizer's poller (blocking: not on the UI goroutine).
+func (w *Window) VoiceLevel(call domain.CallID) (float32, bool) { return w.core.VoiceLevel(call) }
+
 // SendTones sends keypad tones to a call.
 func (w *Window) SendTones(call domain.CallID, digits string) {
 	w.core.SendDTMFTo(call, digits, func(error) {})

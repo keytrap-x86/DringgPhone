@@ -53,6 +53,13 @@ const (
 	// kSavingThen is the line that says a move waits for the save ("Saving… then History"); kCancelMove names its Cancel.
 	kSavingThen
 	kCancelMove
+	// The Voice visualizer section of the General pane (general.go): its title, the four choices and the line that says what it shows.
+	kVoiceViz
+	kVoiceBlob
+	kVoiceRipples
+	kVoiceHalo
+	kVoiceOff
+	kVoiceNote
 	// The Updates section of the General pane (updates.go).
 	kUpdates
 	kUpdVersion
@@ -100,6 +107,13 @@ var table = map[key]entry{
 	kDevices:          {"Audio devices", "Périphériques audio"},
 	kSavingThen:       {"Saving… then {destination}", "Enregistrement… puis {destination}"},
 	kCancelMove:       {"Cancel the move to {destination}", "Annuler le passage à {destination}"},
+
+	kVoiceViz:     {"Voice visualizer", "Visualiseur de voix"},
+	kVoiceBlob:    {"Living blob", "Blob vivant"},
+	kVoiceRipples: {"Voice ripples", "Ondes de voix"},
+	kVoiceHalo:    {"Soft halo", "Halo doux"},
+	kVoiceOff:     {"Off", "Désactivé"},
+	kVoiceNote:    {"Behind the other person’s picture during a call, it follows how loudly they speak.", "Derrière la photo de votre interlocuteur pendant un appel, il suit la force de sa voix."},
 
 	kUpdates:           {"Updates", "Mises à jour"},
 	kUpdVersion:        {"Installed version: {version}", "Version installée\u00a0: {version}"},

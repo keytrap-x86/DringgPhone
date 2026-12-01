@@ -228,6 +228,11 @@ func (g *GatewayEngine) Statistics(c domain.CallID) (domain.CallStatistics, erro
 	return g.inner.Statistics(c)
 }
 
+// AudioLevel forwards to the inner engine (ReadAudioLevel).
+func (g *GatewayEngine) AudioLevel(c domain.CallID) (float32, float32, error) {
+	return ReadAudioLevel(g.inner, c)
+}
+
 // SaveAccount forwards to the inner engine.
 func (g *GatewayEngine) SaveAccount(a domain.SavedAccount) (domain.UUID, error) {
 	return g.inner.SaveAccount(a)

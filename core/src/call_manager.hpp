@@ -149,6 +149,7 @@ public:
     dg_status set_mute(dg_call_id id, bool mute);
     dg_status send_dtmf(dg_call_id id, const char* digits);
     dg_status get_stats(dg_call_id id, dg_call_stats& out);
+    dg_status get_audio_level(dg_call_id id, float& remote, float& local);
     dg_status transfer(dg_call_id id, const char* destination);
     dg_status transfer_attended(dg_call_id id, dg_call_id consultation);
     // Engine-thread-only guard for automatic account route replacement.

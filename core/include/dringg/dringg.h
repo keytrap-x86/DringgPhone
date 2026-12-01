@@ -566,6 +566,20 @@ DG_API dg_status DG_CALL dg_call_set_mute(dg_engine *engine, dg_call_id call, in
 /* digits: [0-9*#A-D]+, sent as RFC 4733 telephone-events. */
 DG_API dg_status DG_CALL dg_call_send_dtmf(dg_engine *engine, dg_call_id call, const char *digits);
 DG_API dg_status DG_CALL dg_call_get_stats(dg_engine *engine, dg_call_id call, dg_call_stats *out_stats);
+/* Instantaneous audio levels of a call, for a level meter. Both are 0.0..1.0
+ * and logarithmic, not linear: the conference bridge's signal level (the mean
+ * absolute sample of the last frame, mu-law companded, 0..127) / 127. Ordinary
+ * speech reads roughly 0.4 to 0.7 and line hiss below about 0.15:
+ * `out_remote_level` is what the remote party sends us (decoded RTP), and
+ * `out_local_level` is what we send them (after mute and call routing). Either
+ * pointer may be NULL, but not both (DG_ERR_INVALID_ARG). Both are set to 0.0
+ * and DG_OK is returned for a call that exists but has no flowing media (not
+ * answered yet, media not ACTIVE: on hold either way, or in error). Unknown
+ * call id: DG_ERR_NOT_FOUND. Meant to be polled (about 30 Hz is fine): it reads
+ * two counters, allocates nothing and logs nothing, but like every call it runs
+ * on the engine thread, so it waits behind other work queued there. */
+DG_API dg_status DG_CALL dg_call_get_audio_level(dg_engine *engine, dg_call_id call,
+                                                 float *out_remote_level, float *out_local_level);
 
 /* ---- call transfer ------------------------------------------------------ */
 

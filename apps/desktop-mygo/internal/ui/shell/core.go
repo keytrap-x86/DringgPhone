@@ -54,6 +54,9 @@ type Core interface {
 	DismissError() bool
 	ClearMissedCalls() bool
 	SubmitCall(work func(*app.CallEnv)) bool
+	// VoiceLevel is the 0..1 level of the remote party of a call, read by the voice visualizer's poller goroutine. It BLOCKS on the
+	// engine thread: never call it on the UI goroutine (the shell never does; calls.voicePoller owns the goroutine).
+	VoiceLevel(call domain.CallID) (float32, bool)
 
 	// SLOW lane
 	SetAccountEnabled(enabled bool, profile domain.UUID, done func(error))
@@ -189,6 +192,8 @@ type Services interface {
 	ToggleMute(id domain.CallID)
 	SwitchTo(id domain.CallID)
 	SendTones(call domain.CallID, digits string)
+	// VoiceLevel is Core.VoiceLevel: blocking, for a goroutine of the voice visualizer's poller only.
+	VoiceLevel(call domain.CallID) (float32, bool)
 	Transfer(call domain.CallID, destination string, done func(error))
 	SupervisedBegin(source domain.CallID, destination string, done func(error))
 	SupervisedComplete(source domain.CallID)

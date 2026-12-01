@@ -55,7 +55,7 @@ func TestEveryHeaderFunctionIsBound(t *testing.T) {
 		t.Errorf("header functions not bound: %v; bound but not in the header: %v", missing, stale)
 	}
 	// bound == declared is asserted above (no missing, no stale); the count is only logged.
-	t.Logf("header declares %d functions, %d are bound (38 when this test was written)", len(decl), len(bound))
+	t.Logf("header declares %d functions, %d are bound (39 with dg_call_get_audio_level; 38 when this test was written)", len(decl), len(bound))
 }
 
 var (

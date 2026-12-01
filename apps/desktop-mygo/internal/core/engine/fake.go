@@ -43,6 +43,9 @@ type fakeInner struct {
 	persistence         domain.Option[domain.PersistenceStatus]
 	tls                 domain.Option[domain.TlsStatus]
 	shutdownCalls       int
+	// the scripted audio levels and how many times they were read (a read is not logged in calls: a poll would drown the log)
+	levelRemote, levelLocal float32
+	levelReads              int
 }
 
 // FakeEngine records every call and returns scripted results. Ids start at 1 and increase (call ids at 10). It
@@ -433,6 +436,31 @@ func (e *FakeEngine) Statistics(domain.CallID) (domain.CallStatistics, error) {
 		return domain.CallStatistics{}, err
 	}
 	return domain.CallStatistics{}, nil
+}
+
+// AudioLevel returns the scripted levels (SetAudioLevel; 0, 0 by default). Reads are counted (AudioLevelReads), not logged.
+func (e *FakeEngine) AudioLevel(domain.CallID) (float32, float32, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.checkLocked("audioLevel"); err != nil {
+		return 0, 0, err
+	}
+	e.inner.levelReads++
+	return e.inner.levelRemote, e.inner.levelLocal, nil
+}
+
+// SetAudioLevel scripts what AudioLevel returns for every call.
+func (e *FakeEngine) SetAudioLevel(remote, local float32) {
+	e.mu.Lock()
+	e.inner.levelRemote, e.inner.levelLocal = remote, local
+	e.mu.Unlock()
+}
+
+// AudioLevelReads is the number of successful AudioLevel reads so far.
+func (e *FakeEngine) AudioLevelReads() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.inner.levelReads
 }
 
 // SaveAccount inserts or replaces a row; a row without uuid gets 0x1000 + (number of rows).

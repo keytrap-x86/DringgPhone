@@ -514,6 +514,27 @@ public:
         return DG_OK;
     }
 
+    // Bridge signal levels of the call's conference port. The bridge reports
+    // the frame's mean absolute sample, mu-law companded (conference.c:
+    // linear2ulaw(level) ^ 0xff), so the value is logarithmic and tops out at
+    // 127, not 255: 127 maps to 1.0.
+    // "rx" is the signal from the port to the bridge = the remote party;
+    // "tx" is the signal from the bridge to the port = what we send them.
+    dg_status do_get_audio_level(float& remote, float& local) const {
+        remote = 0.0f;
+        local = 0.0f;
+        if (ended_ || media_state_ != DG_MEDIA_ACTIVE) return DG_OK;
+        const int port = conf_port();
+        if (port == PJSUA_INVALID_ID) return DG_OK;
+        constexpr unsigned kMaxSignalLevel = 127;
+        unsigned tx = 0;
+        unsigned rx = 0;
+        if (pjsua_conf_get_signal_level(static_cast<pjsua_conf_port_id>(port), &tx, &rx) != PJ_SUCCESS) return DG_OK;
+        remote = static_cast<float>(rx > kMaxSignalLevel ? kMaxSignalLevel : rx) / static_cast<float>(kMaxSignalLevel);
+        local = static_cast<float>(tx > kMaxSignalLevel ? kMaxSignalLevel : tx) / static_cast<float>(kMaxSignalLevel);
+        return DG_OK;
+    }
+
     // ---- PJSUA2 callbacks (engine thread unless noted) ----------------------
 
     void onCallState(pj::OnCallStateParam&) override {
@@ -947,6 +968,13 @@ dg_status CallManager::get_stats(dg_call_id id, dg_call_stats& out) {
     SipCall* call = find(id);
     if (!call) return fail(DG_ERR_NOT_FOUND, "unknown call id " + std::to_string(id));
     return call->do_get_stats(out);
+}
+
+dg_status CallManager::get_audio_level(dg_call_id id, float& remote, float& local) {
+    DG_ASSERT_ENGINE_THREAD();
+    SipCall* call = find(id);
+    if (!call) return fail(DG_ERR_NOT_FOUND, "unknown call id " + std::to_string(id));
+    return call->do_get_audio_level(remote, local);
 }
 
 dg_status CallManager::transfer(dg_call_id id, const char* destination) {

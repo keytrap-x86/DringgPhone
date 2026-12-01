@@ -19,6 +19,7 @@ type bindingCalls interface {
 	CallSetHold(int32, bool) error
 	CallSetMute(int32, bool) error
 	CallSendDTMF(int32, string) error
+	CallAudioLevel(int32) (float32, float32, error)
 	CallTransfer(int32, string) error
 	CallTransferAttended(int32, int32) error
 	NetworkChange() error

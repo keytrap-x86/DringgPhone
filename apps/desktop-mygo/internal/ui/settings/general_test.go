@@ -14,6 +14,7 @@ import (
 	"dringgphone/desktop/internal/platform/links"
 	"dringgphone/desktop/internal/platform/urlhandler"
 	"dringgphone/desktop/internal/theme"
+	"dringgphone/desktop/internal/ui/settings"
 	"dringgphone/desktop/internal/ui/uitest"
 )
 
@@ -279,6 +280,53 @@ func TestGeneralPaneSaysMenuBarOnMacOSOnly(t *testing.T) {
 					}
 				})
 			}
+		}
+	}
+}
+
+// The voice visualizer: Living blob is selected by default; a choice reaches the core, is published at once (a live call follows it
+// without a restart) and saved on the slow lane; the four choices fit the narrowest layout in both languages.
+func TestVoiceVisualizerChoice(t *testing.T) {
+	for _, lang := range []string{"en", "fr"} {
+		for _, w := range []int{320, 1040} {
+			t.Run(lang, func(t *testing.T) {
+				h := newHarness(t, opts(lang, w))
+				l := loc(h)
+				h.open()
+				if !h.Has(settings.VoiceTitle(l)) {
+					t.Fatalf("no %q section: %v", settings.VoiceTitle(l), h.TT.Texts())
+				}
+				choices := present.AllVoiceVisualizers()
+				for _, v := range choices {
+					a, ok := h.TT.Access(settings.VoiceLabel(l, v))
+					if !ok {
+						t.Fatalf("no choice %q", settings.VoiceLabel(l, v))
+					}
+					if a.Bounds.X < 0 || a.Bounds.X+a.Bounds.W > float32(w) {
+						t.Errorf("%q is outside the %d DIP window: %+v", settings.VoiceLabel(l, v), w, a.Bounds)
+					}
+				}
+				if sel, _ := h.TT.Access(settings.VoiceLabel(l, present.VoiceVisualizerBlob)); !sel.Checked && !sel.Selected {
+					t.Fatalf("the living blob is not the default selection: %+v", sel)
+				}
+				for _, v := range []present.VoiceVisualizer{present.VoiceVisualizerOff, present.VoiceVisualizerHalo, present.VoiceVisualizerRipples, present.VoiceVisualizerBlob} {
+					h.Click(settings.VoiceLabel(l, v))
+					h.Step()
+					if got := h.Core.Visualizers[len(h.Core.Visualizers)-1]; got != v {
+						t.Fatalf("the core was told %v, want %v", got, v)
+					}
+					if got := h.Core.Snapshot().VoiceViz; got != v {
+						t.Fatalf("published %v, want %v", got, v)
+					}
+					if sel, _ := h.TT.Access(settings.VoiceLabel(l, v)); !sel.Checked && !sel.Selected {
+						t.Fatalf("the choice %v is not shown selected: %+v", v, sel)
+					}
+					h.Lanes()
+					if h.Core.prefs.VoiceVisualizer() != v {
+						t.Fatalf("%v not saved", v)
+					}
+				}
+			})
 		}
 	}
 }

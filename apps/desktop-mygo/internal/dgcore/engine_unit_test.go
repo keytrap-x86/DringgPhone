@@ -44,7 +44,7 @@ func TestHeaderContract(t *testing.T) {
 	for _, d := range regexp.MustCompile(`DG_CALL\s+(dg_[a-z0-9_]+)\s*\(`).FindAllStringSubmatch(h, -1) {
 		decl[d[1]] = true
 	}
-	t.Logf("header declares %d dg_* functions (38 when the ADR was written)", len(decl))
+	t.Logf("header declares %d dg_* functions (39 with dg_call_get_audio_level; 38 when the ADR was written)", len(decl))
 	if len(decl) < 20 {
 		t.Errorf("only %d dg_* declarations found: the regexp or the header path is wrong", len(decl))
 	}

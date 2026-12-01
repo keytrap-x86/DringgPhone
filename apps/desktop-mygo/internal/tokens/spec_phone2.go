@@ -31,6 +31,68 @@ const (
 	CallTintBorderWidth float32 = 1
 )
 
+// Voice visualizer (docs/ui-spec.md 10): a painted shape behind the avatar of a call with flowing media that follows how
+// loud the remote party speaks. Painted at PulseFrameRate while there is sound, a slow idle re-check while silent.
+// The core's level (0..1) is already logarithmic (the conference bridge's mu-law companded mean magnitude / 127); it is mapped
+// linearly between VoiceGate and VoiceFull (chosen from the companding maths, not from real audio) and smoothed per painted frame
+// at 30 frames a second (fast attack, slow release, frame-time independent).
+const (
+	// VoiceGate: a raw level up to it counts as silence (the core has no voice activity detection; line hiss, below about 0.15,
+	// must not flicker). VoiceFull is the level that gives the full effect: target = clamp((raw-VoiceGate)/(VoiceFull-VoiceGate), 0, 1).
+	// Ordinary speech reads roughly 0.4 to 0.7. Both numbers come from the companding maths, not from real audio.
+	VoiceGate float32 = 0.16
+	VoiceFull float32 = 0.70
+	// VoiceAttack and VoiceRelease are the smoothing steps of one frame at PulseFrameRate; below VoiceSnapZero the level is 0.
+	VoiceAttack   float32 = 0.5
+	VoiceRelease  float32 = 0.12
+	VoiceSnapZero float32 = 0.004
+	// VoiceIdleCheck is how often a silent visualizer looks for speech again (no 30 fps frames, no view build).
+	VoiceIdleCheck = 100 * time.Millisecond
+	// VoiceHold keeps the still ring of reduced motion for this long after the last speech, so syllables do not blink it.
+	VoiceHold = 250 * time.Millisecond
+	// Soft halo: two discs, radius r + HaloBase + lvl*r*HaloGrow, alpha HaloAlpha.
+	VoiceHaloBase0, VoiceHaloGrow0, VoiceHaloAlpha0 float32 = 2, 0.6, 0.16
+	VoiceHaloBase1, VoiceHaloGrow1, VoiceHaloAlpha1 float32 = 1, 0.32, 0.26
+	// Living blob: two closed paths of VoiceBlobPoints points, radius r + VoiceBlobBase + lvl*r*Grow*(0.6 + 0.4*w).
+	VoiceBlobPoints                  = 64
+	VoiceBlobBase            float32 = 1
+	VoiceBlobGrow0           float32 = 0.52
+	VoiceBlobGrow1           float32 = 0.30
+	VoiceBlobAlpha0          float32 = 0.16
+	VoiceBlobAlpha1          float32 = 0.30
+	VoiceBlobMin, VoiceBlobW float32 = 0.6, 0.4
+	// Voice ripples: VoiceRipples rings, ring k driven by the level VoiceRippleDelay*k frames ago (history of VoiceHistory
+	// frames), radius r + RippleBase + k*r*RippleStep + h*r*RippleGrow, alpha min(1, h*RippleAlphaGain) * (RippleAlpha - k*RippleAlphaFall).
+	VoiceRipples                  = 3
+	VoiceHistory                  = 16
+	VoiceRippleDelay              = 5
+	VoiceRippleMin        float32 = 0.01
+	VoiceRippleBase       float32 = 3
+	VoiceRippleStep       float32 = 0.17
+	VoiceRippleGrow       float32 = 0.2
+	VoiceRippleAlphaGain  float32 = 2.2
+	VoiceRippleAlpha      float32 = 0.8
+	VoiceRippleAlphaFall  float32 = 0.24
+	VoiceRippleWidth      float32 = 2
+	VoiceRippleWidthSmall float32 = 1.5
+	// VoiceSmallAvatar is the diameter below which the ripples use VoiceRippleWidthSmall.
+	VoiceSmallAvatar float32 = 40
+	// VoiceBoxScale and VoiceBoxPad size the painted box for the largest style: side = VoiceBoxScale*diameter + VoiceBoxPad
+	// (the soft halo at level 1 reaches 1.6*diameter + 4).
+	VoiceBoxScale float32 = 1.65
+	VoiceBoxPad   float32 = 4
+	// VoiceReachCard and VoiceReachCompact cap how far the modulation may reach beyond the avatar's edge. The call card reserves
+	// the room for VoiceReachCard (CallCardAvatarAbove and CallCardAvatarBelow, always, so its height never depends on the
+	// visualizer); the compact surface keeps its column gap. The amplitudes of the three styles are scaled so each style's
+	// outermost edge at level 1 lands at the reach, so the shapes never touch text or the card's border.
+	VoiceReachCard float32 = 24
+	// CallCardAvatarAbove and CallCardAvatarBelow are the extra space around the avatar of the focused call card, on top of the
+	// card's padding and gap, that make room for VoiceReachCard (8 above, 12 below).
+	CallCardAvatarAbove = VoiceReachCard - CallCardPad
+	CallCardAvatarBelow = VoiceReachCard - CallCardGap
+	VoiceReachCompact   = CallActionGap
+)
+
 // CallCard (docs/ui-spec.md 4.3, 3.1): a 72 DIP avatar, then name, address,
 // state line, duration, security and the action row. The card lays out in
 // the compact form (2x2 grid of actions, hang up on its own row) when the

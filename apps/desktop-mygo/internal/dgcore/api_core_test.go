@@ -70,6 +70,8 @@ func TestCoreCallPresenceAccountHistoryAndAvailability(t *testing.T) {
 	wantStatus(t, "dtmf", e.CallSendDTMF(unknown, "123#"), ErrNotFound)
 	_, err = e.CallStats(unknown)
 	wantStatus(t, "stats", err, ErrNotFound)
+	_, _, err = e.CallAudioLevel(unknown)
+	wantStatus(t, "audio level", err, ErrNotFound)
 	wantStatus(t, "transfer", e.CallTransfer(unknown, "sip:bob@127.0.0.1"), ErrNotFound)
 	wantStatus(t, "attended transfer", e.CallTransferAttended(unknown, unknown+1), ErrNotFound)
 	_, err = e.CallMake(unknown, "600")

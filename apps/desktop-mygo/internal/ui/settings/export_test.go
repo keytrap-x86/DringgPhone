@@ -2,6 +2,7 @@ package settings
 
 import (
 	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/ui/shell"
 )
 
@@ -81,4 +82,11 @@ func UpdatesReady(loc i18n.Localizer, v string) string {
 }
 func UpdatesDownloading(loc i18n.Localizer, v string, pct int) string {
 	return tr(loc, kUpdDownloadingPct, i18n.A("version", v), i18n.A("percent", pct))
+}
+
+// VoiceTitle is the title of the Voice visualizer section; VoiceLabel the label of one choice.
+func VoiceTitle(loc i18n.Localizer) string { return tr(loc, kVoiceViz) }
+func VoiceLabel(loc i18n.Localizer, v present.VoiceVisualizer) string {
+	return tr(loc, map[present.VoiceVisualizer]key{present.VoiceVisualizerBlob: kVoiceBlob, present.VoiceVisualizerRipples: kVoiceRipples,
+		present.VoiceVisualizerHalo: kVoiceHalo, present.VoiceVisualizerOff: kVoiceOff}[v])
 }

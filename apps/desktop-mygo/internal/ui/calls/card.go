@@ -76,6 +76,7 @@ func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 		}
 	}
 	p.Key, p.Width, p.CallID, p.Rearm, p.Latch = call.ID, width, call.ID, d.svc.Rearm(call.ID), d.svc.Latch()
+	p.Voice = d.voiceViz(f, call, tokens.VoiceReachCard)
 	if !call.IsEnded() {
 		// the copy affordance sits at the end of the address line
 		p.CopyLabel, p.CopiedLabel = loc.Tr(i18n.CopyNumberOf, i18n.A("name", card.Presentation.RemoteName)), loc.T(i18n.NumberCopied)

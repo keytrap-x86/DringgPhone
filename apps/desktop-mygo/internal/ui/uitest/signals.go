@@ -23,6 +23,7 @@ type signals struct {
 	presenceRev  uint64
 	pane         present.SettingsPane
 	keepRunning  bool
+	voiceViz     present.VoiceVisualizer
 
 	dialSelected domain.Option[domain.UUID]
 	dialCalls    []domain.Option[domain.UUID]
@@ -44,6 +45,7 @@ func (g *signals) fill(s *app.Snapshot, st *state.AppState) {
 	defer g.mu.Unlock()
 	s.SlowCall, s.AudioReloads, s.PresenceRevision = g.slow, g.audioReloads, g.presenceRev
 	s.SettingsPane, s.KeepRunning, s.NavSeq = g.pane, g.keepRunning, g.navN
+	s.VoiceViz = g.voiceViz
 	s.DialSelected = g.dialSelected
 	s.DialEffective = g.dialSelected
 	d := st.DialableProfiles()
@@ -102,6 +104,18 @@ func (f *Fake) SetKeepRunning(on bool) {
 	f.signals.mu.Unlock()
 	f.Publish()
 }
+
+// SetVoiceViz sets Snapshot.VoiceViz (the voice visualizer preference the core publishes at once).
+func (f *Fake) SetVoiceViz(v present.VoiceVisualizer) {
+	f.signals.mu.Lock()
+	f.signals.voiceViz = v
+	f.signals.mu.Unlock()
+	f.Publish()
+}
+
+// VoiceLevel reads the level through the real store over the engine fake, as the core does (no lane, no log entry; the fake's
+// UI guard does not see it: it is not on the UI goroutine).
+func (f *Fake) VoiceLevel(call domain.CallID) (float32, bool) { return f.Rig.Store.AudioLevel(call) }
 
 // ---- Dial account ----
 

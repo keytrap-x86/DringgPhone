@@ -145,7 +145,8 @@ func (d *Dest) compactSurface(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 			kit.Alert(c, kit.AlertProps{Key: "unverified", Variant: kit.AlertWarning, Icon: kit.IconTriangleAlert,
 				Title: uistr.T(loc, uistr.UnverifiedTitle), Description: uistr.T(loc, uistr.UnverifiedDetail)})
 		}
-		kit.Avatar(c, kit.AvatarProps{Key: "avatar", Name: p.Name, Size: avatar})
+		reach := tokens.VoiceReachCompact
+		kit.VoiceAvatar(c, env, kit.AvatarProps{Key: "avatar", Name: p.Name, Size: avatar}, d.voiceViz(f, call, reach))
 		kit.Text(c, p.Name, tokens.CallerName).TextAlign(ui.Center).MaxLines(2).AlignSelf(ui.Stretch).MinWidth(0).Role(ui.RoleHeading).Level(2)
 		if p.Address != "" {
 			ui.Row(c.Key("address")).AlignSelf(ui.Stretch).MinWidth(0).Justify(ui.Center).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Children(func() {

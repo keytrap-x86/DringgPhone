@@ -26,6 +26,9 @@ type general struct {
 	// err is the failure of the live appearance switch, until dismissed.
 	err domain.Option[domain.PresentableError]
 
+	// voice is the index the voice visualizer's segmented control edits.
+	voice int
+
 	tray, keep, auto flag
 	// asking marks the call-link registration in flight.
 	asking bool
@@ -46,6 +49,7 @@ func (d *Dest) generalPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 		d.scroll(c, f, "general-scroll", func(inner float32) {
 			d.header(c, env, loc, f, present.SettingsPaneGeneral.Title(loc))
 			d.appearanceSection(c, env, loc)
+			d.voiceSection(c, env, loc, f)
 			d.updatesSection(c, env, loc, f)
 			d.osSections(c, env, loc, f)
 		})
@@ -77,6 +81,25 @@ func (d *Dest) appearanceSection(c *ui.Context, env theme.Env, loc i18n.Localize
 				OnDismiss: func() { d.gen.err = domain.None[domain.PresentableError]() }, DismissLabel: loc.T(i18n.Dismiss)})
 		}
 		help(c, env, loc.T(i18n.AppearanceSystemNote))
+	})
+}
+
+// voiceSection is the voice visualizer behind the avatar of a live call: Living blob (the default), Voice ripples, Soft halo, Off. The
+// choice applies at once (Snapshot.VoiceViz) and is saved through the core.
+func (d *Dest) voiceSection(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	modes := present.AllVoiceVisualizers()
+	labels := [...]string{present.VoiceVisualizerBlob: tr(loc, kVoiceBlob), present.VoiceVisualizerRipples: tr(loc, kVoiceRipples),
+		present.VoiceVisualizerHalo: tr(loc, kVoiceHalo), present.VoiceVisualizerOff: tr(loc, kVoiceOff)}
+	opts := make([]kit.SegmentedOption, len(modes))
+	for i, m := range modes {
+		opts[i] = kit.SegmentedOption{Label: labels[m]}
+	}
+	d.gen.voice = int(f.Snap.VoiceViz)
+	section(c, "voice-visualizer", tr(loc, kVoiceViz), func() {
+		if kit.Segmented(c, kit.SegmentedProps{Key: "voice-visualizer", Options: opts, Selected: &d.gen.voice, AccessLabel: tr(loc, kVoiceViz), Fill: true, Wrap: true}).Changed {
+			d.core.SetVoiceVisualizer(modes[d.gen.voice], nil)
+		}
+		help(c, env, tr(loc, kVoiceNote))
 	})
 }
 

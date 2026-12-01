@@ -150,6 +150,8 @@ type Core struct {
 	// published signals (signals.go)
 	slowCall     slowCallTracker
 	settingsPane atomic.Int32
+	// voiceViz is the voice visualizer preference (present.VoiceVisualizer), readable from the UI goroutine without touching the preferences.
+	voiceViz     atomic.Int32
 	audioReloads atomic.Uint64
 	presenceRev  atomic.Uint64
 	nav          navMailbox
@@ -311,6 +313,7 @@ func (b *Boot) Build() (*Core, error) {
 	c.cenv = &CallEnv{Core: c, Store: c.store, DialPad: intents.NewDialPadModel(c.store), Supervised: &intents.SupervisedTransferModel{}}
 	c.keepRunning.Store(c.appPrefs.KeepRunningInTray())
 	c.settingsPane.Store(int32(c.appPrefs.SettingsPane()))
+	c.voiceViz.Store(int32(c.appPrefs.VoiceVisualizer()))
 	c.env.Network.Start()
 	c.pub = newPublisher()
 	c.store.Subscribe(c.onStoreChange)
@@ -542,6 +545,8 @@ type Snapshot struct {
 	// knows them (the values the preferences hold, updated at once by SetSettingsPane and SetKeepRunningInTray).
 	SettingsPane present.SettingsPane
 	KeepRunning  bool
+	// VoiceViz is the voice visualizer preference as the core last knows it (updated at once by SetVoiceVisualizer).
+	VoiceViz present.VoiceVisualizer
 	// PresenceRevision changes whenever a presence event was applied to the contacts' presence model (a contact's availability
 	// changed): the Contacts view re-reads PresenceSnapshot when it moves.
 	PresenceRevision uint64
@@ -573,7 +578,7 @@ func (c *Core) publication() *Snapshot {
 		Quitting: c.quitting.Load(), Resyncs: c.resyncs.Load(), Tray: c.TrayStatus(), OS: c.OSStatus(),
 		Ticking: present.NeedsDurationTicker(st), Now: c.store.Clock().Now(),
 		SlowCall: c.slowCall.status(), AudioReloads: c.audioReloads.Load(), SettingsPane: present.SettingsPane(c.settingsPane.Load()),
-		KeepRunning: c.keepRunning.Load(), PresenceRevision: c.presenceRev.Load(), NavSeq: c.nav.seq(),
+		KeepRunning: c.keepRunning.Load(), VoiceViz: present.VoiceVisualizer(c.voiceViz.Load()), PresenceRevision: c.presenceRev.Load(), NavSeq: c.nav.seq(),
 	}
 	s.DialSelected, s.DialEffective = c.dialAccounts(st)
 	c.consultMu.Lock()

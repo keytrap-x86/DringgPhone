@@ -243,6 +243,12 @@ func (e *fxEngine) Shutdown() {
 	e.EngineClient.Shutdown()
 }
 
+// AudioLevel forwards the optional level read of the engine behind (the embedded interface would hide it, as a wrapper that
+// forgets it would in production).
+func (e *fxEngine) AudioLevel(c domain.CallID) (float32, float32, error) {
+	return appengine.ReadAudioLevel(e.EngineClient, c)
+}
+
 func (e *fxEngine) Statistics(c domain.CallID) (domain.CallStatistics, error) {
 	if e.fx != nil {
 		e.fx.mu.Lock()

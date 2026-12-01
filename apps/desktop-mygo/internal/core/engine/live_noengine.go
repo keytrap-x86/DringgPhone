@@ -110,6 +110,11 @@ func (l *LiveNoEngine) Statistics(c domain.CallID) (domain.CallStatistics, error
 	return l.cur().Statistics(c)
 }
 
+// AudioLevel fails with the localized "not running" error.
+func (l *LiveNoEngine) AudioLevel(c domain.CallID) (float32, float32, error) {
+	return ReadAudioLevel(l.cur(), c)
+}
+
 // SaveAccount fails with the localized "not running" error.
 func (l *LiveNoEngine) SaveAccount(a domain.SavedAccount) (domain.UUID, error) {
 	return l.cur().SaveAccount(a)

@@ -59,6 +59,9 @@ type Dest struct {
 	// hung is the failure counter (Rearm) at which a hang up of a call was reported to the core: the hang up controls of the card,
 	// of the compact surface, of the summary and of the consultation do not share a latch, so the screen keeps it (hangUp).
 	hung map[domain.CallID]uint64
+
+	// voice is the voice visualizer of the call on screen (voice.go): its meter and its poller, one call at most.
+	voice map[domain.CallID]*voiceEntry
 }
 
 // New builds the destination over the window's services.
@@ -77,6 +80,7 @@ func (d *Dest) Entered(shell.Frame) { d.selected = domain.None[domain.CallID]() 
 
 // Left closes the transfer panel ("leaving the destination closes it", UI-149).
 func (d *Dest) Left() {
+	d.stopVoice()
 	d.closeTransfer()
 	d.cancelTransferFocus()
 	d.viewport, d.pinnedBar = ui.Rect{}, ui.Rect{}
@@ -85,6 +89,7 @@ func (d *Dest) Left() {
 // Hidden releases the audio controls when their toolkit window closes to the tray. A queued lane callback can be dropped while
 // no window is bound, or delivered after another window is bound; neither may keep or overwrite the next window's busy state.
 func (d *Dest) Hidden() {
+	d.stopVoice()
 	d.cancelTransferFocus()
 	for _, handle := range d.transferOpeners {
 		handle.CancelFocus()
@@ -232,6 +237,7 @@ func (d *Dest) rowsOf(loc i18n.Localizer, f shell.Frame) []present.CallRowPresen
 
 // List builds the list pane; in the compact layout the whole destination: header, card and panels, rows.
 func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	d.reconcileVoice(f)
 	defer d.restoreTransferFocus(c, f)
 	d.viewport = ui.Rect{}
 	d.pinnedBar = ui.Rect{}
@@ -301,6 +307,7 @@ func (d *Dest) rowList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 
 // Detail builds the detail pane of the medium and wide layouts: the call of the card with its panels.
 func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	d.reconcileVoice(f)
 	if f.Compact() {
 		return
 	}

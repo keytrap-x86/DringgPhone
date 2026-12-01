@@ -189,6 +189,16 @@ func (c *CoreEngine) Statistics(call domain.CallID) (domain.CallStatistics, erro
 	return statistics(s), nil
 }
 
+// AudioLevel is dg_call_get_audio_level (appengine.AudioLevelReader). It blocks until the core's engine thread answers.
+func (c *CoreEngine) AudioLevel(call domain.CallID) (remote, local float32, err error) {
+	c.assertOffUI()
+	remote, local, err = c.binding().CallAudioLevel(int32(call))
+	if err != nil {
+		return 0, 0, MapError(err)
+	}
+	return remote, local, nil
+}
+
 // SaveAccount is dg_saved_account_put; the returned uuid must parse (else Internal).
 func (c *CoreEngine) SaveAccount(account domain.SavedAccount) (domain.UUID, error) {
 	c.assertOffUI()

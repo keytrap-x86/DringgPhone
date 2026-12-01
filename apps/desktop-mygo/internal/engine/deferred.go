@@ -22,6 +22,8 @@ type DeferredEngine struct {
 }
 
 var _ appengine.EngineClient = (*DeferredEngine)(nil)
+var _ appengine.AudioLevelReader = (*DeferredEngine)(nil)
+var _ appengine.AudioLevelReader = (*CoreEngine)(nil)
 
 // NewDeferredEngine returns an engine that behaves like NoEngine (English text) until Set.
 func NewDeferredEngine() *DeferredEngine { return &DeferredEngine{} }
@@ -92,6 +94,9 @@ func (d *DeferredEngine) TransferAttended(c, consultation domain.CallID) error {
 func (d *DeferredEngine) HandleNetworkChange() error { return d.e().HandleNetworkChange() }
 func (d *DeferredEngine) Statistics(c domain.CallID) (domain.CallStatistics, error) {
 	return d.e().Statistics(c)
+}
+func (d *DeferredEngine) AudioLevel(c domain.CallID) (float32, float32, error) {
+	return appengine.ReadAudioLevel(d.e(), c)
 }
 func (d *DeferredEngine) SaveAccount(a domain.SavedAccount) (domain.UUID, error) {
 	return d.e().SaveAccount(a)

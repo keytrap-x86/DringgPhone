@@ -49,6 +49,7 @@ var api struct {
 	callSetMute          func(e uintptr, call int32, mute int32) int32
 	callSendDTMF         func(e uintptr, call int32, digits *byte) int32
 	callGetStats         func(e uintptr, call int32, out *cCallStats) int32
+	callGetAudioLevel    func(e uintptr, call int32, remote, local *float32) int32
 	callTransfer         func(e uintptr, call int32, destination *byte) int32
 	callTransferAttended func(e uintptr, call int32, consultation int32) int32
 
@@ -77,7 +78,7 @@ type binding struct {
 	fptr any
 }
 
-// bindings is THE table of bound functions (38 = every DG_API function of the header; the header has no
+// bindings is THE table of bound functions (39 = every DG_API function of the header; the header has no
 // "run on engine" function). Load registers exactly these; the header-coverage test reads this table.
 func bindings() []binding {
 	return []binding{
@@ -91,6 +92,7 @@ func bindings() []binding {
 		{"dg_call_make", &api.callMake}, {"dg_call_answer", &api.callAnswer}, {"dg_call_hangup", &api.callHangup},
 		{"dg_call_set_hold", &api.callSetHold}, {"dg_call_set_mute", &api.callSetMute},
 		{"dg_call_send_dtmf", &api.callSendDTMF}, {"dg_call_get_stats", &api.callGetStats},
+		{"dg_call_get_audio_level", &api.callGetAudioLevel},
 		{"dg_call_transfer", &api.callTransfer}, {"dg_call_transfer_attended", &api.callTransferAttended},
 		{"dg_audio_device_count", &api.audioDeviceCount}, {"dg_audio_device_get", &api.audioDeviceGet},
 		{"dg_audio_device_get_full", &api.audioDeviceGetFull}, {"dg_audio_set_devices", &api.audioSetDevices},

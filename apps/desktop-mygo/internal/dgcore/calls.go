@@ -168,6 +168,18 @@ func (e *Engine) CallStats(call int32) (CallStats, error) {
 		RxJitterUsec: s.RxJitterUsec, RttUsec: s.RttUsec}, nil
 }
 
+// CallAudioLevel returns the instantaneous linear levels (0..1) of the audio of a call: what the remote party sends
+// (remote) and what is sent to it (local). 0, 0 and no error for a call without flowing media (not answered, on hold).
+// The core runs it on its engine thread and the call BLOCKS until that thread gets to it: never from the UI thread, never
+// from a painter. Unknown call: ErrNotFound.
+func (e *Engine) CallAudioLevel(call int32) (remote, local float32, err error) {
+	err = e.with("dg_call_get_audio_level", func(p uintptr) int32 { return api.callGetAudioLevel(p, call, &remote, &local) })
+	if err != nil {
+		return 0, 0, err
+	}
+	return remote, local, nil
+}
+
 // CallTransfer is a blind transfer (REFER) of an ACTIVE call to destination (rules of CallMake). Progress
 // arrives as EventCallTransfer events.
 func (e *Engine) CallTransfer(call int32, destination string) error {

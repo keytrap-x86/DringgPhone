@@ -28,6 +28,7 @@ type guardedEngine struct {
 }
 
 var _ appengine.EngineClient = (*guardedEngine)(nil)
+var _ appengine.AudioLevelReader = (*guardedEngine)(nil)
 
 func (g *guardedEngine) gone(call domain.CallID, err error) error {
 	if err != nil && g.onGone != nil {
@@ -124,6 +125,13 @@ func (g *guardedEngine) HandleNetworkChange() error {
 func (g *guardedEngine) Statistics(c domain.CallID) (domain.CallStatistics, error) {
 	g.off("Statistics")
 	return g.in.Statistics(c)
+}
+
+// AudioLevel is the optional level read of the voice visualizer. A NotFound is NOT turned into a local end of the call (gone):
+// the visualizer polls a call the window still shows, and ending it is the job of the operations the user asked for.
+func (g *guardedEngine) AudioLevel(c domain.CallID) (float32, float32, error) {
+	g.off("AudioLevel")
+	return appengine.ReadAudioLevel(g.in, c)
 }
 func (g *guardedEngine) SaveAccount(a domain.SavedAccount) (domain.UUID, error) {
 	g.off("SaveAccount")

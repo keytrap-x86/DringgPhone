@@ -58,6 +58,9 @@ func (b *commandBinding) CallTransferAttended(id, consult int32) error {
 	return b.record("attended", id, consult)
 }
 func (b *commandBinding) NetworkChange() error { return b.record("network") }
+func (b *commandBinding) CallAudioLevel(id int32) (float32, float32, error) {
+	return 0.25, 0.5, b.record("audioLevel", id)
+}
 func (b *commandBinding) CallStats(id int32) (dgcore.CallStats, error) {
 	return dgcore.CallStats{RxPackets: 17, TxPackets: 19}, b.record("stats", id)
 }
@@ -119,6 +122,10 @@ func TestCoreEngineCommandsForwardExactlyOnce(t *testing.T) {
 		{"attended", []any{int32(8), int32(9)}, func(c *CoreEngine) (any, error) { return nil, c.TransferAttended(8, 9) }, nil},
 		{"network", nil, func(c *CoreEngine) (any, error) { return nil, c.HandleNetworkChange() }, nil},
 		{"stats", []any{int32(8)}, func(c *CoreEngine) (any, error) { return c.Statistics(8) }, domain.CallStatistics{RxPackets: 17, TxPackets: 19}},
+		{"audioLevel", []any{int32(8)}, func(c *CoreEngine) (any, error) {
+			r, l, err := c.AudioLevel(8)
+			return [2]float32{r, l}, err
+		}, [2]float32{0.25, 0.5}},
 		{"save", []any{savedToBinding(saved)}, func(c *CoreEngine) (any, error) { return c.SaveAccount(saved) }, id},
 		{"saved", nil, func(c *CoreEngine) (any, error) {
 			return func() (any, error) { v, e := c.SavedAccounts(); return len(v), e }()

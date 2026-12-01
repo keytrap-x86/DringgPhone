@@ -205,6 +205,48 @@ func AppearanceModeFromStored(s domain.Option[string]) AppearanceMode {
 	return AppearanceModeSystem
 }
 
+// VoiceVisualizer is the user's choice of the voice visualizer behind the avatar of a call whose media flows. Stored as the
+// raw string; anything missing or unknown reads as the living blob, the default.
+type VoiceVisualizer int
+
+// VoiceVisualizer values (the order of the zero value is the default: the living blob).
+const (
+	VoiceVisualizerBlob VoiceVisualizer = iota
+	VoiceVisualizerRipples
+	VoiceVisualizerHalo
+	VoiceVisualizerOff
+)
+
+// AllVoiceVisualizers lists the choices in display order.
+func AllVoiceVisualizers() []VoiceVisualizer {
+	return []VoiceVisualizer{VoiceVisualizerBlob, VoiceVisualizerRipples, VoiceVisualizerHalo, VoiceVisualizerOff}
+}
+
+// ID is the stored, untranslated value: "blob", "ripples", "halo", "off".
+func (v VoiceVisualizer) ID() string {
+	switch v {
+	case VoiceVisualizerRipples:
+		return "ripples"
+	case VoiceVisualizerHalo:
+		return "halo"
+	case VoiceVisualizerOff:
+		return "off"
+	}
+	return "blob"
+}
+
+// VoiceVisualizerFromStored reads the stored raw value: exact, case-sensitive; missing or unknown is the living blob.
+func VoiceVisualizerFromStored(s domain.Option[string]) VoiceVisualizer {
+	if raw, ok := s.Get(); ok {
+		for _, v := range AllVoiceVisualizers() {
+			if v.ID() == raw {
+				return v
+			}
+		}
+	}
+	return VoiceVisualizerBlob
+}
+
 // ForcedScheme is the scheme to force app-wide; absent lets the OS decide.
 func (m AppearanceMode) ForcedScheme() domain.Option[ColorScheme] {
 	switch m {
@@ -235,6 +277,7 @@ const (
 	PrefShowTrayItem      = "showTrayItem"
 	PrefKeepRunningInTray = "keepRunningInTray"
 	PrefAppearance        = "appearance"
+	PrefVoiceVisualizer   = "voiceVisualizer"
 	PrefSettingsPane      = "settingsPane"
 )
 
@@ -284,6 +327,16 @@ func (p *AppPreferences) Appearance() AppearanceMode {
 func (p *AppPreferences) SetAppearance(m AppearanceMode) {
 	key := p.key(PrefAppearance)
 	p.prefs.SetString(key, m.ID())
+}
+
+// VoiceVisualizer is the stored voice visualizer style (the living blob when unset or unknown).
+func (p *AppPreferences) VoiceVisualizer() VoiceVisualizer {
+	return VoiceVisualizerFromStored(p.prefs.GetString(p.key(PrefVoiceVisualizer)))
+}
+
+// SetVoiceVisualizer stores the choice.
+func (p *AppPreferences) SetVoiceVisualizer(v VoiceVisualizer) {
+	p.prefs.SetString(p.key(PrefVoiceVisualizer), v.ID())
 }
 
 // SettingsPane is the stored last pane (General when unset or unknown).

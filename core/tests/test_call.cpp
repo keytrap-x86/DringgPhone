@@ -61,6 +61,8 @@ void check_dead(dg_engine* h, dg_call_id id) {
     CHECK(dg_call_send_dtmf(h, id, "1") == DG_ERR_NOT_FOUND);
     dg_call_stats s = sized_stats();
     CHECK(dg_call_get_stats(h, id, &s) == DG_ERR_NOT_FOUND);
+    float level = 0.0f;
+    CHECK(dg_call_get_audio_level(h, id, &level, nullptr) == DG_ERR_NOT_FOUND);
     CHECK(dg_call_transfer(h, id, "100") == DG_ERR_NOT_FOUND);
 }
 
@@ -93,6 +95,32 @@ TEST_CASE("call: NULL engine / out pointers are rejected") {
     dg_call_stats tiny{};
     tiny.struct_size = 0;
     CHECK(dg_call_get_stats(e.h, 1, &tiny) == DG_ERR_INVALID_ARG);
+}
+
+TEST_CASE("call: audio level validation and quiet defaults") {
+    float r = 0.5f, l = 0.5f;
+    CHECK(dg_call_get_audio_level(nullptr, 1, &r, &l) == DG_ERR_INVALID_ARG);
+
+    CallEngine e;
+    const dg_account_id acc = e.add_account(DG_TRANSPORT_UDP);
+    CHECK(dg_call_get_audio_level(e.h, 1, nullptr, nullptr) == DG_ERR_INVALID_ARG);
+    CHECK(dg_call_get_audio_level(e.h, 999, &r, &l) == DG_ERR_NOT_FOUND);
+
+    dg_call_id id = 0;
+    REQUIRE(dg_call_make(e.h, acc, "sip:100@127.0.0.1:1", &id) == DG_OK);
+    CHECK(dg_call_get_audio_level(e.h, id, nullptr, nullptr) == DG_ERR_INVALID_ARG);
+    // No media yet: DG_OK and silence, for either or both pointers.
+    r = l = 0.5f;
+    CHECK(dg_call_get_audio_level(e.h, id, &r, &l) == DG_OK);
+    CHECK(r == 0.0f);
+    CHECK(l == 0.0f);
+    r = 0.5f;
+    CHECK(dg_call_get_audio_level(e.h, id, &r, nullptr) == DG_OK);
+    CHECK(r == 0.0f);
+    l = 0.5f;
+    CHECK(dg_call_get_audio_level(e.h, id, nullptr, &l) == DG_OK);
+    CHECK(l == 0.0f);
+    CHECK(dg_call_hangup(e.h, id, 0) == DG_OK);
 }
 
 TEST_CASE("call: destination validation table") {

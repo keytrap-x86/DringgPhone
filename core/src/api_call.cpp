@@ -72,6 +72,21 @@ DG_API dg_status DG_CALL dg_call_get_stats(dg_engine* engine, dg_call_id call, d
     });
 }
 
+DG_API dg_status DG_CALL dg_call_get_audio_level(dg_engine* engine, dg_call_id call, float* out_remote_level,
+                                                 float* out_local_level) {
+    return engine_call(engine, [&](Engine& eng) -> dg_status {
+        if (!out_remote_level && !out_local_level) return fail(DG_ERR_INVALID_ARG, "both level pointers are NULL");
+        float remote = 0.0f;
+        float local = 0.0f;
+        const dg_status s = calls_of(eng).get_audio_level(call, remote, local);
+        if (s == DG_OK) {
+            if (out_remote_level) *out_remote_level = remote;
+            if (out_local_level) *out_local_level = local;
+        }
+        return s;
+    });
+}
+
 DG_API dg_status DG_CALL dg_call_transfer(dg_engine* engine, dg_call_id call, const char* destination) {
     return engine_call(engine, [&](Engine& eng) -> dg_status {
         return calls_of(eng).transfer(call, destination);  // destination stays borrowed for this call

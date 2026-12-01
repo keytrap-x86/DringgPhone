@@ -183,6 +183,13 @@ func (c *FullCore) SetKeepRunningInTray(on bool, done func()) {
 	c.slow(func(e *app.Env) func() { e.Prefs.SetKeepRunningInTray(on); return done })
 }
 
+// SetVoiceVisualizer saves the voice visualizer preference.
+func (c *FullCore) SetVoiceVisualizer(v present.VoiceVisualizer, done func()) {
+	c.logf("voice-visualizer %s", v.ID())
+	c.Fake.SetVoiceViz(v) // the core publishes the preference at once (Snapshot.VoiceViz)
+	c.slow(func(e *app.Env) func() { e.Prefs.SetVoiceVisualizer(v); return done })
+}
+
 // SetAppearance saves the appearance preference.
 func (c *FullCore) SetAppearance(m present.AppearanceMode, done func()) {
 	c.logf("appearance %s", m.ID())

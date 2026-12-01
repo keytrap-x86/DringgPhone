@@ -94,6 +94,9 @@ type CallCardProps struct {
 	// the counter (monotonically) and the button reports once more.
 	Rearm uint64
 
+	// Voice is the voice visualizer painted behind the avatar of a call whose media flows (nil: none). It changes no layout.
+	Voice *VoiceViz
+
 	// Latch is the screen's shared report latch (see CallLatch): set it when this control can be swapped for, or shown beside,
 	// another one of the same call. Nil keeps the control's own.
 	Latch *CallLatch
@@ -164,7 +167,13 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 		return endedCard(c, env, g, card, &p, w, &res)
 	}
 	card.AlignItems(ui.Center).Children(func() {
-		Avatar(c, AvatarProps{Key: "avatar", Name: p.Name, Size: tokens.CallCardAvatar})
+		// the avatar's slot always reserves the room of the voice visualizer (tokens.VoiceReachCard), whatever the call's state and
+		// the setting: the card's height never changes when the media starts, a call is held or the style is switched
+		slot := ui.Box(c.Key("avatar-slot")).Size(tokens.CallCardAvatar, tokens.CallCardAvatar).Shrink(0).
+			Margin(tokens.CallCardAvatarAbove, 0, tokens.CallCardAvatarBelow, 0)
+		slot.Children(func() {
+			VoiceAvatar(c, env, AvatarProps{Key: "avatar", Name: p.Name, Size: tokens.CallCardAvatar}, p.Voice)
+		})
 		roomy := w >= tokens.CallCardRoomyWidth
 		ns := tokens.CallerName
 		if roomy {

@@ -48,7 +48,7 @@ extracts the portable tools into `.deps/` using 7-Zip, with no system-wide insta
 Windows SDK and CMake/Ninja are still required. Go module downloads retain the explicit `DRINGG_GO_ONLINE=1` opt-in.
 
 The final EXE includes the SIP core, PJSIP, OpenSSL, Opus, SQLite and C/C++ runtimes. Icon, ringtone and font resources
-are already embedded. The existing purego function table binds all 38 `dg_*` exports from the process image through
+are already embedded. The existing purego function table binds all 39 `dg_*` exports from the process image through
 `GetModuleHandleEx`; it loads no `dringg.dll`, ships no runtime DLLs and unpacks no native libraries or resources.
 The release gate checks x64 GUI PE metadata, all bound exports and an import table containing Windows system
 libraries only, including rejection of dynamic Visual C++/UCRT dependencies. Headless linked-core lifetime/callback
@@ -187,7 +187,7 @@ The Intel core is built separately with explicit x86_64/macOS 14 CMake settings 
 An absent default/override reports "core library missing" (status 3).
 The script validates the library before using it: Mach-O `MH_DYLIB`,
 the architecture, and that it exports every `dg_*` function `internal/dgcore` binds (the list is read from the registration
-table in `lib.go`, 38 today, `dg_abi_version` included).
+table in `lib.go`, 39 today, `dg_abi_version` included).
 
 ```sh
 cd apps/desktop-mygo

@@ -215,3 +215,31 @@ func TestZeroValuesOfSettingsAndPreferences(t *testing.T) {
 	mustPanic("nil", func() { var p *AppPreferences; p.SetAppearance(AppearanceModeDark) })
 	mustPanic("model", func() { NewSettingsModel(nil) })
 }
+
+// The voice visualizer preference: the default is the living blob and nothing is written until a choice; every choice round-trips
+// under the identity-derived key; a missing, unknown or differently cased stored value reads as the living blob.
+func TestVoiceVisualizerDefaultRoundTripAndFallback(t *testing.T) {
+	m, p := newPrefs()
+	eq(t, p.VoiceVisualizer(), VoiceVisualizerBlob)
+	isTrue(t, m.IsEmpty())
+	for _, v := range AllVoiceVisualizers() {
+		p.SetVoiceVisualizer(v)
+		eq(t, optStr(m.GetString("org.dringg.phone.desktop.dev.pref.voiceVisualizer")), "Some("+v.ID()+")")
+		eq(t, NewAppPreferences(m, devIdentity()).VoiceVisualizer(), v)
+	}
+	eqSlice(t, func() []string {
+		var ids []string
+		for _, v := range AllVoiceVisualizers() {
+			ids = append(ids, v.ID())
+		}
+		return ids
+	}(), []string{"blob", "ripples", "halo", "off"})
+	for _, bad := range []string{"", "sepia", "OFF", "Blob", "3", "none"} {
+		m.SetString("org.dringg.phone.desktop.dev.pref.voiceVisualizer", bad)
+		eq(t, p.VoiceVisualizer(), VoiceVisualizerBlob, "stored "+bad)
+	}
+	eq(t, VoiceVisualizerFromStored(domain.None[string]()), VoiceVisualizerBlob)
+	eq(t, VoiceVisualizer(0), VoiceVisualizerBlob, "the zero value is the default")
+	other := NewAppPreferences(m, platform.ProductionIdentity())
+	eq(t, other.VoiceVisualizer(), VoiceVisualizerBlob, "other app ids do not share it")
+}

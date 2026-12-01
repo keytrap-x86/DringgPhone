@@ -396,6 +396,24 @@ func (s *Store) Statistics(call domain.CallID) domain.Option[domain.CallStatisti
 	return domain.Some(stats)
 }
 
+// AudioLevel is the linear 0..1 level of what the remote party of a call sends now, for the voice visualizer. ok is false when
+// the engine is not running, does not offer the read, or does not know the call; a failure is never shown (no banner, no
+// presentable error: it is polled about 25 times a second) and never ends the call. Blocks on the engine (its thread):
+// the caller is a poller goroutine, never the UI goroutine.
+func (s *Store) AudioLevel(call domain.CallID) (remote float32, ok bool) {
+	s.stateMu.Lock()
+	running := s.st.Engine == state.EngineRunningStatus()
+	s.stateMu.Unlock()
+	if !running {
+		return 0, false
+	}
+	remote, _, err := engine.ReadAudioLevel(s.cfg.Engine, call)
+	if err != nil {
+		return 0, false
+	}
+	return min(max(remote, 0), 1), true
+}
+
 // AccountTitleIn is the name of the account a call belongs to (the saved profile's title, else the engine account's).
 func AccountTitleIn(st *state.AppState, call domain.CallInfo) domain.Option[string] {
 	aid, ok := call.Account.Get()

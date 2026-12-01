@@ -59,6 +59,35 @@ type EngineClient interface {
 	Shutdown()
 }
 
+// AudioLevelReader is the optional operation of an engine that can say how loud a call is now (the voice visualizer of the
+// call card). It is not part of EngineClient so that an engine without it (a test double) stays valid; the wrappers forward it
+// with ReadAudioLevel. (A core LIBRARY without dg_call_get_audio_level does not load at all: dgcore binds every function, so
+// every library the app ships must be rebuilt.) The call blocks until the engine thread answers: never from the UI goroutine.
+type AudioLevelReader interface {
+	// AudioLevel returns the linear 0..1 levels of what the remote party sends (remote) and of what is sent to it (local);
+	// 0, 0 and no error for a call without flowing media (not answered, on hold).
+	AudioLevel(call domain.CallID) (remote, local float32, err error)
+}
+
+// Every wrapper in the chain from the store to the core forwards AudioLevel; one that forgot would make the visualizer silently
+// dead (ReadAudioLevel answers InvalidState), so each states it at compile time (the other two are in internal/engine and
+// internal/app, and TestVoiceVisualizerPreferencePublishedSavedAndRead reads a level through the whole chain).
+var (
+	_ AudioLevelReader = NoEngine{}
+	_ AudioLevelReader = (*GatewayEngine)(nil)
+	_ AudioLevelReader = (*LiveNoEngine)(nil)
+	_ AudioLevelReader = (*FakeEngine)(nil)
+)
+
+// ReadAudioLevel reads the level of a call through e when it implements AudioLevelReader, else it fails with InvalidState
+// ("The audio level is unsupported by this engine"), never a panic.
+func ReadAudioLevel(e EngineClient, call domain.CallID) (remote, local float32, err error) {
+	if r, ok := e.(AudioLevelReader); ok {
+		return r.AudioLevel(call)
+	}
+	return 0, 0, domain.NewEngineError(domain.ErrInvalidState, "The audio level is unsupported by this engine")
+}
+
 // DefaultOptionalOps provides the Rust trait defaults of the three optional operations. Embed it in an EngineClient
 // implementation that does not support them; a method defined on the outer type wins. The zero value is ready; it is
 // stateless and safe for concurrent use.
@@ -134,6 +163,9 @@ func (n NoEngine) SetHold(domain.CallID, bool) error { return n.notRunning() }
 
 // SetMute fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) SetMute(domain.CallID, bool) error { return n.notRunning() }
+
+// AudioLevel fails with InvalidState "The phone engine is not running." in the Loc language.
+func (n NoEngine) AudioLevel(domain.CallID) (float32, float32, error) { return 0, 0, n.notRunning() }
 
 // SendDtmf fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) SendDtmf(domain.CallID, string) error { return n.notRunning() }

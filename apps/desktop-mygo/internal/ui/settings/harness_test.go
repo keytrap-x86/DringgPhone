@@ -48,6 +48,7 @@ type core struct {
 	Log          []string
 	Shown        []domain.Option[present.SettingsPane]
 	Appearances  []present.AppearanceMode
+	Visualizers  []present.VoiceVisualizer
 	Panes        []present.SettingsPane
 	SaveErr      error
 	LastSettings domain.StoredAccount
@@ -194,6 +195,13 @@ func (c *core) SetAppearance(m present.AppearanceMode, done func()) {
 	c.logf("appearance %s", m.ID())
 	c.Appearances = append(c.Appearances, m)
 	c.slow(func(e *app.Env) func() { e.Prefs.SetAppearance(m); return done })
+}
+
+func (c *core) SetVoiceVisualizer(v present.VoiceVisualizer, done func()) {
+	c.logf("voice-visualizer %s", v.ID())
+	c.Fake.SetVoiceViz(v) // the core publishes the preference at once (Snapshot.VoiceViz)
+	c.Visualizers = append(c.Visualizers, v)
+	c.slow(func(e *app.Env) func() { e.Prefs.SetVoiceVisualizer(v); return done })
 }
 
 func (c *core) SetSettingsPane(p present.SettingsPane, done func()) {

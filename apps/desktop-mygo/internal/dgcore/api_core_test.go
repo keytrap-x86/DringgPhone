@@ -136,6 +136,20 @@ func TestCoreCallPresenceAccountHistoryAndAvailability(t *testing.T) {
 	if err != nil || callID <= 0 {
 		t.Fatalf("CallMake: %d %v", callID, err)
 	}
+	// The level of a call without flowing media: DG_OK and both floats written through the pointers (0 over the
+	// sentinels). The call may already be gone (it ends by itself): then NotFound, and nothing is written.
+	remote, local := float32(0.5), float32(0.5)
+	levelErr := e.with("dg_call_get_audio_level", func(p uintptr) int32 { return api.callGetAudioLevel(p, callID, &remote, &local) })
+	switch {
+	case levelErr == nil:
+		if remote != 0 || local != 0 {
+			t.Errorf("audio level of a dialing call = %v, %v, want 0, 0", remote, local)
+		}
+	case func() bool { var ce *Error; return errors.As(levelErr, &ce) && ce.Status == ErrNotFound }():
+		t.Logf("audio level: the call had already ended (%v); the write through the pointers was not exercised", levelErr)
+	default:
+		t.Errorf("audio level of a dialing call: %v", levelErr)
+	}
 	r.waitFor(t, "call ended + history changed", func(ev []Event) bool {
 		return hasEvent(ev, func(x Event) bool { return x.Type == EventCallState && x.CallID == callID && x.CallState == 6 }) &&
 			hasEvent(ev, func(x Event) bool { return x.Type == EventHistoryChanged })

@@ -71,8 +71,8 @@ android {
         applicationId = "org.dringg.phone"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.1.7"
+        versionCode = 9
+        versionName = "0.2.0"
         ndk { abiFilters += dringgAbis }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "FCM_ENABLED", fcmEnabled.toString())

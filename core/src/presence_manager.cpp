@@ -6,6 +6,7 @@
 #include "log.hpp"
 #include "validate.hpp"
 #include <pjsua2.hpp>
+#include <cstring>
 #include <limits>
 #include <tuple>
 
@@ -21,6 +22,98 @@ dg_presence_state map_presence(const pj::BuddyInfo& info, bool has_notify) {
     return DG_PRESENCE_AVAILABLE;
 }
 
+namespace {
+constexpr size_t kMaxPidfBytes = 64 * 1024;
+
+std::string_view local_name(const pj_str_t& name) {
+    std::string_view full(name.ptr ? name.ptr : "", name.ptr ? static_cast<size_t>(name.slen) : 0);
+    const auto colon = full.rfind(':');
+    return colon == std::string_view::npos ? full : full.substr(colon + 1);
+}
+template <class Fn> void for_each_child(const pj_xml_node* parent, Fn&& fn) {
+    for (auto* n = parent->node_head.next; n != reinterpret_cast<const pj_xml_node*>(&parent->node_head); n = n->next) fn(n);
+}
+const pj_xml_node* child(const pj_xml_node* parent, std::string_view name) {
+    const pj_xml_node* found = nullptr;
+    for_each_child(parent, [&](const pj_xml_node* n) { if (!found && local_name(n->name) == name) found = n; });
+    return found;
+}
+std::string_view trim(std::string_view text) {
+    constexpr std::string_view ws = " \t\r\n";
+    const auto first = text.find_first_not_of(ws);
+    if (first == std::string_view::npos) return {};
+    return text.substr(first, text.find_last_not_of(ws) - first + 1);
+}
+bool iequals(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        const auto x = static_cast<unsigned char>(a[i]), y = static_cast<unsigned char>(b[i]);
+        if ((x >= 'A' && x <= 'Z' ? x + 32 : x) != (y >= 'A' && y <= 'Z' ? y + 32 : y)) return false;
+    }
+    return true;
+}
+} // namespace
+
+PidfFacts read_pidf(pj_pool_t* pool, const char* body, size_t length) {
+    PidfFacts facts;
+    if (!pool || !body || length == 0 || length > kMaxPidfBytes) return facts;
+    // pj_xml_parse scans in place: parse a pool copy, never the received buffer.
+    auto* copy = static_cast<char*>(pj_pool_alloc(pool, length + 1));
+    if (!copy) return facts;
+    std::memcpy(copy, body, length);
+    copy[length] = '\0';
+    const pj_xml_node* root = pj_xml_parse(pool, copy, length);
+    if (!root || local_name(root->name) != "presence") return facts;
+    facts.parsed = true;
+    const pj_xml_node* note = nullptr;
+    // Same note order as PJSIP's pjrpid_get_element, so the note matches the event's reason.
+    if (const auto* person = child(root, "person")) {
+        const auto scan = [&](const pj_xml_node* activities) {
+            if (!activities) return;
+            if (!note) note = child(activities, "note");
+            for_each_child(activities, [&](const pj_xml_node* n) {
+                const auto name = local_name(n->name);
+                if (name == "on-the-phone") facts.on_the_phone = true;
+                if (name == "busy") facts.busy = true;
+            });
+        };
+        scan(child(person, "activities"));                                  // RFC 4480 (res_pjsip)
+        if (const auto* status = child(person, "status")) scan(child(status, "activities")); // chan_sip
+        if (!note) note = child(person, "note");
+    }
+    if (!note) if (const auto* tuple = child(root, "tuple")) note = child(tuple, "note");
+    if (!note) note = child(root, "note");
+    if (note && note->content.ptr) facts.note.assign(note->content.ptr, static_cast<size_t>(note->content.slen));
+    return facts;
+}
+
+bool is_ringing_note(std::string_view note) {
+    // Documented PBX texts only. Asterisk (res_pjsip presence_xml.c and chan_sip) sends "Ringing"
+    // for AST_EXTENSION_RINGING and RINGING|INUSE (call waiting). Never a substring match.
+    return iequals(trim(note), "Ringing");
+}
+
+bool is_in_call_note(std::string_view note) {
+    // Asterisk's texts for AST_EXTENSION_INUSE / BUSY and ONHOLD (res_pjsip and chan_sip).
+    const auto text = trim(note);
+    return iequals(text, "On the phone") || iequals(text, "On hold");
+}
+
+dg_presence_state refine_presence(dg_presence_state base, const PidfFacts& pidf) {
+    if (base != DG_PRESENCE_AVAILABLE && base != DG_PRESENCE_BUSY && base != DG_PRESENCE_AWAY) return base;
+    if (!pidf.parsed) return base;
+    // RFC 4480 on-the-phone: a call for sure; only the documented ringing text makes it RINGING.
+    if (pidf.on_the_phone) return is_ringing_note(pidf.note) ? DG_PRESENCE_RINGING : DG_PRESENCE_IN_CALL;
+    // A generic busy activity (chan_sip's form) is a call only with one of Asterisk's exact texts.
+    if (pidf.busy && is_ringing_note(pidf.note)) return DG_PRESENCE_RINGING;
+    if (pidf.busy && is_in_call_note(pidf.note)) return DG_PRESENCE_IN_CALL;
+    return base;
+}
+
+dg_presence_state map_presence(const pj::BuddyInfo& info, bool has_notify, const PidfFacts& pidf) {
+    return refine_presence(map_presence(info, has_notify), pidf);
+}
+
 class SipBuddy final : public pj::Buddy {
 public:
     SipBuddy(Engine& engine, dg_presence_id id, dg_account_id account, std::string uri)
@@ -29,9 +122,10 @@ public:
         has_notify = true;
         changed();
     }
-    void onBuddyEvSubState(pj::OnBuddyEvSubStateParam&) override {
-        try { if (getInfo().subState != PJSIP_EVSUB_STATE_ACTIVE) has_notify = false; }
-        catch (...) { has_notify = false; }
+    void onBuddyEvSubState(pj::OnBuddyEvSubStateParam& prm) override {
+        capture_pidf(prm.e);
+        try { if (getInfo().subState != PJSIP_EVSUB_STATE_ACTIVE) { has_notify = false; pidf = {}; } }
+        catch (...) { has_notify = false; pidf = {}; }
         changed();
     }
     void emit(dg_presence_state state, int status, const std::string& reason, bool force = false) {
@@ -50,8 +144,29 @@ public:
     std::string uri;
     bool muted = false;
     bool has_notify = false;
+    PidfFacts pidf; // from the latest NOTIFY; reset with has_notify
     std::optional<std::tuple<dg_presence_state, int, std::string>> last;
 private:
+    // Engine thread (PJSIP callbacks run inside libHandleEvents). Each received NOTIFY replaces the
+    // facts of the previous one; anything else (SUBSCRIBE responses, timers) leaves them alone.
+    void capture_pidf(const pj::SipEvent& e) noexcept {
+        if (e.type != PJSIP_EVENT_TSX_STATE || e.body.tsxState.type != PJSIP_EVENT_RX_MSG) return;
+        auto* rdata = static_cast<pjsip_rx_data*>(e.body.tsxState.src.rdata.pjRxData);
+        const pjsip_msg* msg = rdata ? rdata->msg_info.msg : nullptr;
+        if (!msg || msg->type != PJSIP_REQUEST_MSG ||
+            pjsip_method_cmp(&msg->line.req.method, pjsip_get_notify_method()) != 0) return;
+        // PJSIP keeps the previous status for a NOTIFY without a body (pres_on_evsub_rx_notify):
+        // keep the matching facts too. A NOTIFY PJSIP rejected never reaches this callback.
+        const auto* body = msg->body;
+        if (!body) return;
+        pidf = {};
+        static const pj_str_t kApplication = pj_str(const_cast<char*>("application"));
+        static const pj_str_t kPidf = pj_str(const_cast<char*>("pidf+xml"));
+        if (!body->data || pj_stricmp(&body->content_type.type, &kApplication) != 0 ||
+            pj_stricmp(&body->content_type.subtype, &kPidf) != 0) return;
+        try { pidf = read_pidf(rdata->tp_info.pool, static_cast<const char*>(body->data), body->len); }
+        catch (...) { pidf = {}; }
+    }
     void changed() noexcept {
         if (muted) return;
         try {
@@ -137,7 +252,7 @@ void PresenceManager::refresh(dg_presence_id id) {
     auto& buddy = *it->second;
     try {
         const auto info = buddy.getInfo();
-        const auto state = map_presence(info, buddy.has_notify);
+        const auto state = map_presence(info, buddy.has_notify, buddy.pidf);
         const bool active = info.subState == PJSIP_EVSUB_STATE_ACTIVE;
         const int status = active ? 0 : static_cast<int>(info.subTermCode);
         buddy.emit(state, status, active ? info.presStatus.note : info.subTermReason);
@@ -187,6 +302,7 @@ void PresenceManager::invalidate_network() {
     for (auto& [_, buddy] : buddies_) {
         if (buddy->muted) continue;
         buddy->has_notify = false;
+        buddy->pidf = {};
         buddy->emit(DG_PRESENCE_UNKNOWN, 0, "Network changed; waiting for fresh server presence");
     }
 }

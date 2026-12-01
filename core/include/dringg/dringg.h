@@ -131,13 +131,22 @@ typedef enum dg_event_type {
 } dg_event_type;
 
 /* A remote contact's SIP presence; UNKNOWN means no current, supported server information.
- * OFFLINE is only a received PIDF basic=closed, never local registration or a SUBSCRIBE failure. */
+ * OFFLINE is only a received PIDF basic=closed, never local registration or a SUBSCRIBE failure.
+ * RINGING / IN_CALL (appended values; bindings must tolerate values they do not know) come from an
+ * open PIDF whose person carries the RPID activity <on-the-phone/> (RFC 4480): RINGING when the
+ * PIDF note is exactly "Ringing" (case-insensitive, surrounding white space ignored; Asterisk's
+ * text for an extension with an unanswered incoming call, also with call waiting), IN_CALL for
+ * any other note (Asterisk: "On the phone", "On hold"). Asterisk chan_sip's form (a generic <busy/>
+ * activity under <person><status>) gives RINGING / IN_CALL only with exactly those Asterisk notes.
+ * Otherwise the mapping is the one above; the note stays available as the event's reason. */
 typedef enum dg_presence_state {
     DG_PRESENCE_UNKNOWN = 0,
     DG_PRESENCE_AVAILABLE = 1,
     DG_PRESENCE_BUSY = 2,
     DG_PRESENCE_AWAY = 3,
-    DG_PRESENCE_OFFLINE = 4
+    DG_PRESENCE_OFFLINE = 4,
+    DG_PRESENCE_RINGING = 5,   /* an incoming call is ringing there (directed pickup candidate) */
+    DG_PRESENCE_IN_CALL = 6    /* in a call (answered, on hold, or dialling out) */
 } dg_presence_state;
 
 /* Progress of a blind transfer we initiated (dg_call_transfer), reported by
@@ -497,7 +506,8 @@ DG_API dg_status DG_CALL dg_account_remove_if_idle(dg_engine *engine, dg_account
 DG_API dg_status DG_CALL dg_account_set_registered(dg_engine *engine, dg_account_id id, int32_t registered);
 
 /* Observe a remote destination using this account's configured server, auth and route set.
- * Uses standards-based Event: presence SUBSCRIBE / PIDF NOTIFY (RPID busy/away when supplied).
+ * Uses standards-based Event: presence SUBSCRIBE / PIDF NOTIFY (RPID busy/away/on-the-phone when
+ * supplied; see dg_presence_state for RINGING / IN_CALL).
  * Same destination rules as dg_call_make: an extension is completed with the account domain.
  * No presence is fabricated from local registration. Unsupported/denied/failed subscriptions stay
  * UNKNOWN. At most DG_MAX_PRESENCE_SUBSCRIPTIONS per engine; duplicate account+completed URI

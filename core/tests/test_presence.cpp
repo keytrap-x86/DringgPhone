@@ -104,6 +104,174 @@ TEST_CASE("presence mapping requires active NOTIFY and distinguishes RPID from f
     }
 }
 
+namespace {
+// Verbatim NOTIFY bodies from the local Asterisk 20.6 test server (infrastructure/sip-test-server,
+// hint PJSIP/1001), captured 2026-12-01 by a 1003 subscription to 1001.
+#define AST_PIDF_HEAD R"(<?xml version="1.0" encoding="UTF-8"?>
+<presence entity="sip:1001@127.0.0.1:5060" xmlns="urn:ietf:params:xml:ns:pidf" xmlns:dm="urn:ietf:params:xml:ns:pidf:data-model" xmlns:rpid="urn:ietf:params:xml:ns:pidf:rpid">
+)"
+#define AST_PIDF_TUPLE(basic) R"( <tuple id="1001">
+  <status>
+   <basic>)" basic R"(</basic>
+  </status>
+  <contact priority="1">sip:1003@127.0.0.1</contact>
+ </tuple>
+)"
+#define AST_ON_THE_PHONE R"( <dm:person>
+  <rpid:activities>
+   <rpid:on-the-phone />
+  </rpid:activities>
+ </dm:person>
+</presence>
+)"
+constexpr const char* kAsteriskIdle = AST_PIDF_HEAD " <note>Ready</note>\n" AST_PIDF_TUPLE("open") " <dm:person />\n</presence>\n";
+constexpr const char* kAsteriskRinging = AST_PIDF_HEAD " <note>Ringing</note>\n" AST_PIDF_TUPLE("open") AST_ON_THE_PHONE;
+constexpr const char* kAsteriskInCall = AST_PIDF_HEAD " <note>On the phone</note>\n" AST_PIDF_TUPLE("open") AST_ON_THE_PHONE;
+constexpr const char* kAsteriskOnHold = AST_PIDF_HEAD " <note>On hold</note>\n" AST_PIDF_TUPLE("open") AST_ON_THE_PHONE;
+constexpr const char* kAsteriskUnavailable = AST_PIDF_HEAD " <note>Unavailable</note>\n" AST_PIDF_TUPLE("closed") " <dm:person />\n</presence>\n";
+
+// Runs read_pidf on the engine thread with a PJSUA pool (the production call uses the rdata pool).
+std::vector<dringg::PidfFacts> read_all(const std::vector<std::string>& bodies) {
+    Fixture f;
+    std::vector<dringg::PidfFacts> out;
+    REQUIRE(f.engine->impl.run_on_engine([&] {
+        pj_pool_t* pool = pjsua_pool_create("pidf-test", 1024, 1024);
+        if (!pool) return DG_ERR_INTERNAL;
+        for (const auto& body : bodies) out.push_back(dringg::read_pidf(pool, body.data(), body.size()));
+        pj_pool_release(pool);
+        return DG_OK;
+    }) == DG_OK);
+    return out;
+}
+dg_presence_state classify(const dringg::PidfFacts& facts, pjsua_buddy_status status = PJSUA_BUDDY_STATUS_ONLINE) {
+    pj::BuddyInfo info;
+    info.subState = PJSIP_EVSUB_STATE_ACTIVE;
+    info.presStatus.status = status;
+    return dringg::map_presence(info, true, facts);
+}
+}
+
+TEST_CASE("presence classifies captured Asterisk PIDF into ringing and in-call") {
+    const auto facts = read_all({kAsteriskIdle, kAsteriskRinging, kAsteriskInCall, kAsteriskOnHold, kAsteriskUnavailable});
+    REQUIRE(facts.size() == 5);
+    for (const auto& f : facts) CHECK(f.parsed);
+    CHECK(facts[0].note == "Ready");
+    CHECK_FALSE(facts[0].on_the_phone);
+    CHECK(classify(facts[0]) == DG_PRESENCE_AVAILABLE);
+    CHECK(facts[1].note == "Ringing");
+    CHECK(facts[1].on_the_phone);
+    CHECK(classify(facts[1]) == DG_PRESENCE_RINGING);
+    CHECK(facts[2].note == "On the phone");
+    CHECK(classify(facts[2]) == DG_PRESENCE_IN_CALL);
+    CHECK(facts[3].note == "On hold");
+    CHECK(classify(facts[3]) == DG_PRESENCE_IN_CALL);
+    // basic=closed is OFFLINE before any refinement; PJSIP reports it as such.
+    CHECK(classify(facts[4], PJSUA_BUDDY_STATUS_OFFLINE) == DG_PRESENCE_OFFLINE);
+    // Refinement never revives a subscription without a current NOTIFY or an unknown status.
+    pj::BuddyInfo info;
+    info.subState = PJSIP_EVSUB_STATE_ACTIVE;
+    info.presStatus.status = PJSUA_BUDDY_STATUS_ONLINE;
+    CHECK(dringg::map_presence(info, false, facts[1]) == DG_PRESENCE_UNKNOWN);
+    info.subState = PJSIP_EVSUB_STATE_TERMINATED;
+    CHECK(dringg::map_presence(info, true, facts[1]) == DG_PRESENCE_UNKNOWN);
+    CHECK(classify(facts[1], PJSUA_BUDDY_STATUS_UNKNOWN) == DG_PRESENCE_UNKNOWN);
+    // A busy/away RPID status with on-the-phone is still a call.
+    CHECK(dringg::refine_presence(DG_PRESENCE_BUSY, facts[2]) == DG_PRESENCE_IN_CALL);
+    CHECK(dringg::refine_presence(DG_PRESENCE_AWAY, facts[1]) == DG_PRESENCE_RINGING);
+    CHECK(dringg::refine_presence(DG_PRESENCE_OFFLINE, facts[1]) == DG_PRESENCE_OFFLINE);
+}
+
+// Asterisk chan_sip (deprecated, removed in Asterisk 21; still common on hosted PBXs) nests a generic
+// busy activity under <pp:person><status>. NOT a live capture: assembled from the PIDF format
+// strings in the test container's chan_sip.so (Asterisk 20.6) and chan_sip.c's state table.
+static std::string chan_sip_pidf(const char* activity, const char* note, const char* basic = "open") {
+    std::string body = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n"
+        "<presence xmlns=\"urn:ietf:params:xml:ns:pidf\" \nxmlns:pp=\"urn:ietf:params:xml:ns:pidf:person\"\n"
+        "xmlns:es=\"urn:ietf:params:xml:ns:pidf:rpid:status:rpid-status\"\n"
+        "xmlns:ep=\"urn:ietf:params:xml:ns:pidf:rpid:rpid-person\"\nentity=\"sip:1001@pbx.example\">\n"
+        "<pp:person><status>\n";
+    if (activity) body += std::string("<ep:activities><ep:") + activity + "/></ep:activities>\n";
+    body += std::string("</status></pp:person>\n<note>") + note + "</note>\n<tuple id=\"1001\">\n"
+        "<contact priority=\"1\">sip:1001@pbx.example</contact>\n<status><basic>" + basic +
+        "</basic></status>\n</tuple>\n</presence>\n";
+    return body;
+}
+
+TEST_CASE("presence classifies the chan_sip PIDF layout only with Asterisk's exact notes") {
+    const auto facts = read_all({chan_sip_pidf(nullptr, "Ready"), chan_sip_pidf("busy", "Ringing"),
+                                 chan_sip_pidf("busy", "On the phone"), chan_sip_pidf("busy", "On hold"),
+                                 chan_sip_pidf("busy", "In a meeting"), chan_sip_pidf("away", "Ringing")});
+    REQUIRE(facts.size() == 6);
+    for (const auto& f : facts) CHECK(f.parsed);
+    CHECK(classify(facts[0]) == DG_PRESENCE_AVAILABLE);
+    CHECK(facts[1].busy);
+    CHECK_FALSE(facts[1].on_the_phone);
+    CHECK(facts[1].note == "Ringing");
+    // PJSIP does not see the nested activity (base AVAILABLE); a flat RPID busy would be BUSY.
+    CHECK(classify(facts[1]) == DG_PRESENCE_RINGING);
+    CHECK(dringg::refine_presence(DG_PRESENCE_BUSY, facts[1]) == DG_PRESENCE_RINGING);
+    CHECK(classify(facts[2]) == DG_PRESENCE_IN_CALL);
+    CHECK(classify(facts[3]) == DG_PRESENCE_IN_CALL);
+    // Busy with any other text stays what it was; text without busy/on-the-phone never classifies.
+    CHECK(classify(facts[4]) == DG_PRESENCE_AVAILABLE);
+    CHECK(dringg::refine_presence(DG_PRESENCE_BUSY, facts[4]) == DG_PRESENCE_BUSY);
+    CHECK(classify(facts[5]) == DG_PRESENCE_AVAILABLE);
+    CHECK(dringg::is_in_call_note(" on the PHONE "));
+    CHECK_FALSE(dringg::is_in_call_note("On the phone with Bob"));
+}
+
+TEST_CASE("presence ringing note match is narrow and unknown PIDF keeps the existing mapping") {
+    CHECK(dringg::is_ringing_note("Ringing"));
+    CHECK(dringg::is_ringing_note("  RINGING\n"));
+    CHECK(dringg::is_ringing_note("ringing"));
+    CHECK_FALSE(dringg::is_ringing_note("Ringing soon"));
+    CHECK_FALSE(dringg::is_ringing_note("Not ringing"));
+    CHECK_FALSE(dringg::is_ringing_note("On the phone"));
+    CHECK_FALSE(dringg::is_ringing_note("Ring"));
+    CHECK_FALSE(dringg::is_ringing_note(""));
+    const auto facts = read_all({
+        "",                                                         // no body
+        "<presence><tuple><status><basic>open</basic>",              // truncated
+        "not xml at all <rpid:on-the-phone/> Ringing",               // garbage containing the keywords
+        // Note "Ringing" but no on-the-phone activity: text alone never classifies.
+        AST_PIDF_HEAD " <note>Ringing</note>\n" AST_PIDF_TUPLE("open") " <dm:person />\n</presence>\n",
+        // The activity name only inside a note or comment is not an activity.
+        AST_PIDF_HEAD " <note>on-the-phone</note>\n" AST_PIDF_TUPLE("open")
+            " <!-- <rpid:on-the-phone/> --><dm:person><rpid:activities><rpid:busy/></rpid:activities></dm:person>\n</presence>\n",
+        // A different root element (e.g. dialog-info) is not PIDF.
+        R"(<?xml version="1.0"?><dialog-info xmlns="urn:ietf:params:xml:ns:dialog-info"><note>Ringing</note></dialog-info>)",
+        // Another server's prefix and a note on the activities: structured match, ringing note.
+        R"(<?xml version="1.0"?><presence xmlns="urn:ietf:params:xml:ns:pidf" xmlns:r="urn:ietf:params:xml:ns:pidf:rpid"
+           xmlns:p="urn:ietf:params:xml:ns:pidf:data-model"><tuple id="t"><status><basic>open</basic></status></tuple>
+           <p:person><r:activities><r:note>Ringing</r:note><r:on-the-phone/></r:activities></p:person></presence>)",
+        // on-the-phone with an unknown note: in a call, never ringing.
+        R"(<presence xmlns="urn:ietf:params:xml:ns:pidf"><tuple id="t"><status><basic>open</basic></status>
+           <note>Talking to Bob</note></tuple><person><activities><on-the-phone/></activities></person></presence>)",
+    });
+    REQUIRE(facts.size() == 8);
+    CHECK_FALSE(facts[0].parsed);
+    CHECK_FALSE(facts[1].parsed);
+    CHECK_FALSE(facts[2].parsed);
+    CHECK(classify(facts[0]) == DG_PRESENCE_AVAILABLE);
+    CHECK(classify(facts[1]) == DG_PRESENCE_AVAILABLE);
+    CHECK(classify(facts[2]) == DG_PRESENCE_AVAILABLE);
+    CHECK(facts[3].parsed);
+    CHECK_FALSE(facts[3].on_the_phone);
+    CHECK(classify(facts[3]) == DG_PRESENCE_AVAILABLE);
+    CHECK_FALSE(facts[4].on_the_phone); // parsed or not (comment support), never an activity
+    CHECK(classify(facts[4]) == DG_PRESENCE_AVAILABLE);
+    CHECK(dringg::refine_presence(DG_PRESENCE_BUSY, facts[4]) == DG_PRESENCE_BUSY);
+    CHECK_FALSE(facts[5].parsed);
+    CHECK(classify(facts[5]) == DG_PRESENCE_AVAILABLE);
+    CHECK(facts[6].on_the_phone);
+    CHECK(facts[6].note == "Ringing");
+    CHECK(classify(facts[6]) == DG_PRESENCE_RINGING);
+    CHECK(facts[7].on_the_phone);
+    CHECK(facts[7].note == "Talking to Bob");
+    CHECK(classify(facts[7]) == DG_PRESENCE_IN_CALL);
+    CHECK(classify(dringg::PidfFacts{}) == DG_PRESENCE_AVAILABLE);
+}
+
 TEST_CASE("presence subscriptions validate input cap resources and die with their account") {
     Fixture f;
     dgtest::UdpSink sink;

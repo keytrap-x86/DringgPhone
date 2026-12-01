@@ -168,6 +168,9 @@ func (u *MainUI) OpenIncoming() {
 			return
 		}
 	}
+	if u.core.handoff.ring.Load() { // a handoff offered to this device rings like a call (handoff.go)
+		u.Open()
+	}
 }
 
 func (u *MainUI) current(w UIWindow) bool {

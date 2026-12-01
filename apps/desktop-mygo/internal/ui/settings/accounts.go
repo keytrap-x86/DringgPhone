@@ -148,6 +148,10 @@ func (d *Dest) openEdit(f shell.Frame, profile domain.UUID) {
 			avail, why := tlsOf(f, d.svc.Loc())
 			fm := newForm(present.EditingAccountForm(p.Settings, avail, why), domain.UUID{}, d.nextGen())
 			fm.title = p.Settings.Title()
+			park := d.core.ParkSettings(profile)
+			fm.park.code, fm.park.slots, fm.park.initial = park.Template, park.Slots, park
+			fm.pickup.code = d.core.PickupCode(profile)
+			fm.pickup.initial = fm.pickup.code
 			d.showForm(fm, opener{kind: openedByEdit, profile: profile})
 			return
 		}

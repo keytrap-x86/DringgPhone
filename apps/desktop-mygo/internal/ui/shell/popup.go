@@ -22,6 +22,9 @@ func (w *Window) PopupView(c *ui.Context, open func()) {
 	b, ok := present.IncomingBanner(w.loc, s.State, intents.AccountTitleIn).Get()
 	ui.Column(c).Fill().Background(env.P.Surface).TextColor(env.P.Text).Children(func() {
 		if !ok {
+			// no SIP call rings: an incoming handoff takes the panel (a ringing SIP call keeps it first, as the first of two
+			// ringing calls does)
+			w.popupHandoff(c, s, open)
 			return
 		}
 		p := vm.IncomingProps(w.loc, b, kit.IncomingPopup, w.Rearm(b.Call))

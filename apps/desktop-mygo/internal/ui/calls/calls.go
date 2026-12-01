@@ -35,8 +35,12 @@ type Dest struct {
 	flash    kit.KeyFlash
 	flashKey string
 
-	// transfer is the open transfer panel, nil when none.
+	// transfer is the open transfer panel, nil when none; move the open "Move to device" panel (move.go). One at a time.
 	transfer *transferPanel
+	move     *movePanel
+	// moveOpeners are the focus handles of the "Move to device" actions; moveRestore the one to focus after the panel closed.
+	moveOpeners map[transferAnchor]*ui.Handle
+	moveRestore *ui.Handle
 	// Focus handles belong to this destination, not to a transient card widget.
 	transferOpeners map[transferAnchor]*ui.Handle
 	transferRestore *transferFocus
@@ -82,6 +86,8 @@ func (d *Dest) Entered(shell.Frame) { d.selected = domain.None[domain.CallID]() 
 func (d *Dest) Left() {
 	d.stopVoice()
 	d.closeTransfer()
+	d.closeMove()
+	d.moveRestore = nil
 	d.cancelTransferFocus()
 	d.viewport, d.pinnedBar = ui.Rect{}, ui.Rect{}
 }
@@ -95,6 +101,10 @@ func (d *Dest) Hidden() {
 		handle.CancelFocus()
 	}
 	d.transferOpeners = nil // handles must not retain the previous toolkit window's Context
+	d.moveOpeners, d.moveRestore = nil, nil
+	if d.move != nil {
+		d.move.opener, d.move.handle = nil, ui.Handle{}
+	}
 	d.focusFallback.CancelFocus()
 	d.focusFallback = ui.Handle{}
 	if d.transfer != nil {
@@ -151,6 +161,18 @@ func (d *Dest) Observe(f shell.Frame) {
 			d.closeTransfer()
 		}
 	}
+	// the move panel has nothing left to move once its call is over (a parked call ends here: the status notice follows it)
+	if m := d.move; m != nil {
+		if c, ok := s.Calls[m.call]; !ok || c.IsEnded() {
+			d.closeMove()
+		}
+	}
+	for key, handle := range d.moveOpeners {
+		if _, exists := s.Calls[key.call]; !exists {
+			handle.CancelFocus()
+			delete(d.moveOpeners, key)
+		}
+	}
 }
 
 // ShowsDetail: the compact layout has one pane.
@@ -159,8 +181,12 @@ func (d *Dest) ShowsDetail() bool { return false }
 // Back implements shell.Destination.
 func (d *Dest) Back() bool { return false }
 
-// Escape closes the transfer panel (UI-148).
+// Escape closes the transfer panel (UI-148) or the move panel.
 func (d *Dest) Escape() bool {
+	if d.move != nil {
+		d.closeMove()
+		return true
+	}
 	if d.transfer != nil {
 		d.closeTransfer()
 		return true
@@ -171,7 +197,7 @@ func (d *Dest) Escape() bool {
 // Typed sends a typed digit, "*" or "#" as a tone while the in-call keypad is open (UI-110); with the transfer panel open the keys belong to
 // its fields.
 func (d *Dest) Typed(f shell.Frame, r rune) bool {
-	if d.transfer != nil {
+	if d.transfer != nil || d.move != nil {
 		return true
 	}
 	k, ok := d.keypad.Get()
@@ -185,7 +211,7 @@ func (d *Dest) Typed(f shell.Frame, r rune) bool {
 // TypedAsTones implements shell.TonesTyper: with the transfer panel open the keys are its fields', with the in-call keypad open they are
 // tones, otherwise they follow the window's pad.
 func (d *Dest) TypedAsTones(_ shell.Frame, pad bool) bool {
-	if d.transfer != nil {
+	if d.transfer != nil || d.move != nil {
 		return false
 	}
 	if _, ok := d.keypad.Get(); ok {
@@ -239,6 +265,7 @@ func (d *Dest) rowsOf(loc i18n.Localizer, f shell.Frame) []present.CallRowPresen
 func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
 	d.reconcileVoice(f)
 	defer d.restoreTransferFocus(c, f)
+	defer d.restoreMoveFocus(c)
 	d.viewport = ui.Rect{}
 	d.pinnedBar = ui.Rect{}
 	rows := d.rowsOf(loc, f)
@@ -321,7 +348,7 @@ func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 			if !d.cardBlock(c, env, loc, f, inner) {
 				kit.EmptyState(c, kit.EmptyStateProps{Key: "select", Icon: kit.IconPhone, Title: uistr.T(loc, uistr.CallsSelect)})
 			}
-			if d.transfer == nil {
+			if d.transfer == nil && d.move == nil {
 				d.audioSection(c, env, loc, f)
 			}
 		})
@@ -349,7 +376,7 @@ func (d *Dest) compact(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 				}
 				ui.Column(c.Key("body")).AlignItems(ui.Stretch).Padding(vm.Pad*d.headPad(f), vm.Pad, vm.Pad, vm.Pad).Gap(vm.Gap).Children(func() {
 					showing := d.cardBlock(c, env, loc, f, inner)
-					if d.transfer == nil {
+					if d.transfer == nil && d.move == nil {
 						d.audioSection(c, env, loc, f)
 					}
 					var others []present.CallRowPresentation

@@ -55,6 +55,9 @@ func TestEveryEventMapsWithRawValuesKept(t *testing.T) {
 		{"presence available", dgcore.Event{Type: dgcore.EventPresence, PresenceID: 4, AccountID: 1, PresenceState: 1, RemoteURI: "sip:600@h", SIPStatus: 200, Reason: "OK"},
 			domain.PresenceEvent{Subscription: 4, Account: 1, State: domain.PresenceAvailable, RemoteURI: "sip:600@h", SipStatus: 200, Reason: "OK"}},
 		{"presence offline", dgcore.Event{Type: dgcore.EventPresence, PresenceID: 4, PresenceState: 4}, domain.PresenceEvent{Subscription: 4, State: domain.PresenceOffline}},
+		{"presence ringing", dgcore.Event{Type: dgcore.EventPresence, PresenceID: 4, PresenceState: dgcore.PresenceRinging}, domain.PresenceEvent{Subscription: 4, State: domain.PresenceRinging}},
+		{"presence in call", dgcore.Event{Type: dgcore.EventPresence, PresenceID: 4, PresenceState: dgcore.PresenceInCall}, domain.PresenceEvent{Subscription: 4, State: domain.PresenceInCall}},
+		{"presence future value", dgcore.Event{Type: dgcore.EventPresence, PresenceID: 4, PresenceState: 7}, domain.PresenceEvent{Subscription: 4, State: domain.PresenceUnknown}},
 		// domain.PresenceState has no unknown value: the app type collapses what it does not know to Unknown.
 		{"presence unrecognised value", dgcore.Event{Type: dgcore.EventPresence, PresenceID: 4, PresenceState: 12}, domain.PresenceEvent{Subscription: 4, State: domain.PresenceUnknown}},
 		{"unknown type 99", dgcore.Event{Type: 99}, domain.UnknownEvent{TypeID: 99}},

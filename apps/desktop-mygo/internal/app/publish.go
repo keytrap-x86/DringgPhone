@@ -191,6 +191,7 @@ func (c *Core) modelReactions(old, cur *state.AppState) {
 				c.supPending.Store(false) // before the read: a change after it queues the next one
 				_ = c.cenv.Supervised.Reconcile(c.store)
 				c.refreshConsult(c.cenv)
+				c.reconcileHandoff(c.cenv)
 			}) {
 				c.supPending.Store(false)
 			}

@@ -37,3 +37,30 @@ func (w *Window) PlaceDialCall(destination string, account domain.Option[domain.
 		}
 	})
 }
+
+// PlacePartyCall is PlaceDialCall for a call whose displayed party is not what is dialled (the directed pickup dials
+// "<code><extension>"): party is the remote URI every screen shows for the call instead, through the window's one substitution
+// (vm.PartyMemo, applied to every snapshot). The substitution is announced before the call is placed, because the call can reach a
+// snapshot before the placing intent reports its id, and bound to the id when it does; a refusal or failure takes it back.
+func (w *Window) PlacePartyCall(destination string, account domain.Option[domain.UUID], party string, done func(domain.CallID, error)) {
+	dial := present.DialURI(destination)
+	announced := !w.dialPlacing // a refused request (one is in flight) must not touch the announcement of that one
+	if announced {
+		w.parties.Expect(dial, party)
+	}
+	w.PlaceDialCall(destination, account, func(id domain.CallID, err error) {
+		if announced {
+			if err != nil {
+				w.parties.Unexpect(dial)
+			} else {
+				w.parties.Bind(id, dial, party)
+				if w.hasSnap { // the snapshot already taken shows the dialled string until the next publication
+					w.snap.State = w.parties.Apply(w.snap.State, w.snap.Handoff)
+				}
+			}
+		}
+		if done != nil {
+			done(id, err)
+		}
+	})
+}

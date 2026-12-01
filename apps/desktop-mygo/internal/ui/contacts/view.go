@@ -219,6 +219,11 @@ func (d *Dest) rowList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 		ok bool
 		c  ccontacts.Contact
 	}
+	var pickPressed struct {
+		ok bool
+		c  ccontacts.Contact
+		a  vm.PickupAction
+	}
 	hoverCurrent := false
 	ui.Column(c.Key("rows")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Padding(0, vm.Pad).
 		ObserveInput(func(ev ui.InputEvent) {
@@ -251,8 +256,12 @@ func (d *Dest) rowList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 					d.listFocus = r.ListFocused
 					hoverCurrent = hoverCurrent || r.Hovered
 				}
-				if d.contactRow(r, env, loc, f, ct, heads[r.Index]) {
+				call, pick := d.contactRow(r, env, loc, f, ct, heads[r.Index])
+				if call {
 					pressed.ok, pressed.c = true, ct
+				}
+				if pick.Shown {
+					pickPressed.ok, pickPressed.c, pickPressed.a = true, ct, pick
 				}
 			},
 		})
@@ -260,6 +269,8 @@ func (d *Dest) rowList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 			d.sel = domain.Some(rows[res.Selected].ID)
 		}
 		switch {
+		case pickPressed.ok:
+			d.pickup(f, pickPressed.c, pickPressed.a)
 		case pressed.ok:
 			d.call(f, pressed.c)
 		case res.Activated >= 0 && res.Activated < len(rows):
@@ -303,11 +314,14 @@ func rowName(loc i18n.Localizer, c ccontacts.Contact, status string) string {
 	return out
 }
 
-// contactRow draws one contact, under the heading of its letter when it opens the group; it reports a press on the call button.
-func (d *Dest) contactRow(r kit.RowListRow, env theme.Env, loc i18n.Localizer, f shell.Frame, ct ccontacts.Contact, heading string) (call bool) {
+// contactRow draws one contact, under the heading of its letter when it opens the group; it reports a press on the call button, and
+// the pickup action when the user pressed it (a zero action otherwise). A ringing contact whose pickup conditions hold has the
+// "Pick up" button under the row, always visible: it is what the user came for.
+func (d *Dest) contactRow(r kit.RowListRow, env theme.Env, loc i18n.Localizer, f shell.Frame, ct ccontacts.Contact, heading string) (call bool, pick vm.PickupAction) {
 	st, label := d.status(loc, ct.ID)
 	name := present.Sanitize(ct.Name, present.RemoteNameLimit)
 	addr := present.Sanitize(ct.Address, 160)
+	act := d.pickupOf(f, ct)
 	// the list draws its scroll bar over the right edge of the rows: the row keeps out of that gutter, so its call button is not under it
 	ui.Column(r.C.Key("group")).AlignItems(ui.Stretch).Padding(0, tokens.ScrollbarGutter, 0, 0).Children(func() {
 		if heading != "" {
@@ -318,8 +332,18 @@ func (d *Dest) contactRow(r kit.RowListRow, env theme.Env, loc i18n.Localizer, f
 			CanCall: true, CallLabel: loc.Tr(i18n.ContactDialNamed, i18n.A("name", name)), Reveal: f.Compact(), List: &r, Key: "row",
 		})
 		call = cr.Call
+		if act.Shown {
+			// under the name, in line with it (the avatar and the gaps of the row are to its left)
+			ui.Row(r.C.Key("pickup-row")).AlignItems(ui.Center).Padding(0, tokens.RowPadX, vm.GapSmall, tokens.RowPadX+tokens.AvatarMedium+tokens.RowGap).Children(func() {
+				b := kit.Button(r.C, kit.ButtonProps{Key: "pickup", Label: loc.P(i18n.PickupAction), AccessLabel: loc.P(i18n.PickupActionNamed, i18n.A("name", name)),
+					Icon: kit.IconPhoneIncoming, Variant: kit.VariantSuccess, Size: kit.SizeSm, Disabled: d.placing || d.busy}).TabStop(r.Current)
+				if b.Clicked() {
+					pick = act
+				}
+			})
+		}
 	})
-	return call
+	return call, pick
 }
 
 // ---- dialogs ----

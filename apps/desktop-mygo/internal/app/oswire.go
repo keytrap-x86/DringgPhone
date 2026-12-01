@@ -226,7 +226,7 @@ func (o *osState) stateChanged(old, cur *state.AppState) {
 		return
 	}
 	if o.ring != nil {
-		o.ring.Update(cur)
+		o.ring.Set(present.ShouldRing(cur) || o.c.handoff.ring.Load()) // an incoming handoff rings too (handoff.go)
 	}
 	o.worker.StateChanged(old, cur)
 	if o.attn != nil {

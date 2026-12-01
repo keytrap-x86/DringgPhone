@@ -120,7 +120,7 @@ func (u appUpdates) Restart() {
 	if u.core.Quitting() || u.Status().Phase != selfupdate.Ready {
 		return
 	}
-	if s := u.core.Snapshot(); app.DecideQuit(s.State).Confirm {
+	if s := u.core.Snapshot(); app.DecideQuitWith(s.State, s.Handoff.Source.IsSome() && !s.Handoff.Source.Unwrap().Phase.IsFinal()).Confirm {
 		return
 	}
 	u.relaunch.Store(true)

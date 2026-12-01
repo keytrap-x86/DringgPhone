@@ -64,6 +64,14 @@ type Fake struct {
 	Unverified map[domain.CallID]bool
 	// Busy makes PlaceCall fail with the account-busy refusal.
 	Busy bool
+	// HandoffErr is what the handoff intents answer (handoff.go); handoff and handoffIn are published (SetHandoff); park are the
+	// per-account parking settings.
+	HandoffErr error
+	handoff    intents.HandoffSnapshot
+	handoffIn  intents.HandoffInputs
+	park       map[domain.UUID]domain.ParkSettings
+	// pickup are the per-account call pickup codes (pickup.go).
+	pickup map[domain.UUID]string
 
 	quitPending bool
 	// signals are the small published signals of the core (slow call, audio reloads, presence, navigation, Dial account, quit asker).
@@ -270,7 +278,8 @@ func (f *Fake) Snapshot() app.Snapshot {
 	defer f.mu.Unlock()
 	st := f.Rig.Store.State()
 	s := app.Snapshot{Revision: f.rev, State: st, Meta: f.Rig.Store.Meta(), Realtime: f.Realtime, Unverified: maps(f.Unverified),
-		Ticking: present.NeedsDurationTicker(st), Now: f.Rig.Clock.Now(), Consultation: f.sup.Snapshot(st)}
+		Ticking: present.NeedsDurationTicker(st), Now: f.Rig.Clock.Now(), Consultation: f.sup.Snapshot(st),
+		Handoff: f.handoff, HandoffInputs: f.handoffIn, PickupCodes: maps2(f.pickup)}
 	f.signals.fill(&s, st)
 	if f.quitPending {
 		s.QuitPending, s.QuitLive = true, present.LiveCallCount(st)

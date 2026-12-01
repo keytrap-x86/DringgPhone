@@ -16,6 +16,7 @@ import (
 	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/tokens"
 	uistr "dringgphone/desktop/internal/ui"
+	"dringgphone/desktop/internal/ui/vm"
 )
 
 // Deps is what the window is built from.
@@ -57,7 +58,9 @@ type Window struct {
 
 	dests [numDests]Destination
 
-	// snapshot and what follows from it
+	// snapshot and what follows from it; parties shows the retrieve and takeover calls of "Move to device" as their original
+	// party (applied to every snapshot taken, so no screen ever shows the park slot)
+	parties vm.PartyMemo
 	snap    app.Snapshot
 	hasSnap bool
 	layout  kit.SplitLayout
@@ -111,6 +114,10 @@ type Window struct {
 	// failures
 	localErr domain.Option[domain.PresentableError]
 	attempts map[domain.CallID]uint64
+	// handoffAttempts re-arm the takeover card of an incoming handoff after a refused request (handoff.go); handoffSeen are the
+	// ringing handoffs already noticed (a new one closes the overlays, as a ringing call does).
+	handoffAttempts map[string]uint64
+	handoffSeen     map[string]bool
 
 	padMode intents.PadMode
 	// Dial and Contacts share Rust's DialView placing flag. It survives toolkit-window changes: core intent completions use the
@@ -302,6 +309,7 @@ func (w *Window) refresh() {
 	}
 	old := w.snap
 	first := !w.hasSnap
+	s.State = w.parties.Apply(s.State, s.Handoff)
 	w.snap, w.hasSnap = s, true
 	w.observe(old, first)
 }
@@ -326,6 +334,7 @@ func (w *Window) observe(old app.Snapshot, first bool) {
 	for id := range s.State.Calls {
 		live = append(live, id)
 	}
+	live = append(live, w.handoffLatchKeys()...)
 	w.latch.Retain(live...)
 	for k := range w.inflight {
 		if _, ok := s.State.Calls[k.id]; !ok {
@@ -740,3 +749,44 @@ func (w *Window) Snapshot() app.Snapshot { w.ensureSnap(); return w.snap }
 func (w *Window) Layout() kit.SplitLayout { return w.layout }
 
 var _ Services = (*Window)(nil)
+
+// MoveAvailability is the core's availability of "Move to device" for a call of the current snapshot.
+func (w *Window) MoveAvailability(call domain.CallID) intents.HandoffAvailability {
+	w.ensureSnap()
+	return w.core.HandoffAvailability(w.snap, call)
+}
+
+// BeginHandoff parks a call and rings the chosen devices; done gets the refusal or error to show inline.
+func (w *Window) BeginHandoff(call domain.CallID, targets []string, done func(error)) {
+	// the party the screens show (vm.PartyMemo applied to the snapshot): never the slot or code a call of the app dialled
+	party := ""
+	if c, ok := w.snap.State.Calls[call]; ok {
+		party = c.RemoteURI
+	}
+	w.core.BeginHandoff(call, targets, party, done)
+}
+
+// CancelHandoff withdraws this device's offer; a refusal (too late: another device is answering) goes to the error band.
+func (w *Window) CancelHandoff() {
+	w.core.CancelHandoff(func(err error) {
+		if err != nil {
+			w.localErr = domain.Some(domain.NewPresentableError(w.loc.H(i18n.MoveToDevice), vm.MoveErrorText(w.loc, err)))
+		}
+	})
+}
+
+// MovePeers reports whether the devices of the call's account were fetched, and recently enough to ring them.
+func (w *Window) MovePeers(call domain.CallID) (fetched, fresh bool) {
+	w.ensureSnap()
+	a := w.core.HandoffAvailability(w.snap, call)
+	profile, ok := a.Profile.Get()
+	if !ok {
+		return false, false
+	}
+	hosted := w.snap.HandoffInputs.Links[profile]
+	_, fetched = w.snap.HandoffInputs.Peers[hosted]
+	return fetched, fetched && w.snap.HandoffInputs.PeersFresh[hosted]
+}
+
+// MoveFetchPeers asks the core for the devices of the call's account.
+func (w *Window) MoveFetchPeers(call domain.CallID) { w.core.HandoffFetchPeers(call) }

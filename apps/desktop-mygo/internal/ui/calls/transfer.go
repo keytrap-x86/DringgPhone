@@ -47,7 +47,7 @@ type transferPanel struct {
 // openTransfer opens the panel for a call; the destination field takes the focus.
 func (d *Dest) openTransfer(f shell.Frame, loc i18n.Localizer, id domain.CallID, opener *ui.Handle) {
 	call, ok := f.Snap.State.Calls[id]
-	if !ok || d.transfer != nil { // one panel at a time: a second open is ignored (UI-136)
+	if !ok || d.transfer != nil || d.move != nil { // one panel at a time: a second open is ignored (UI-136)
 		return
 	}
 	name := present.Sanitize(present.RemotePartyName(loc, call.RemoteURI), present.RemoteNameLimit)

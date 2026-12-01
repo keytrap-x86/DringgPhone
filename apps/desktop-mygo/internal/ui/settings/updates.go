@@ -145,7 +145,9 @@ func (d *Dest) updateAction(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 	switch {
 	case st.Phase == selfupdate.Ready:
 		// Never over a live call: the restart ends the engine.
-		live := present.QuitNeedsConfirmation(f.Snap.State)
+		// a live source handoff counts as a live call (its call is parked; only this device would retrieve it)
+		src, moving := f.Snap.Handoff.Source.Get()
+		live := present.QuitNeedsConfirmation(f.Snap.State) || moving && !src.Phase.IsFinal()
 		if button("updates-restart", tr(loc, kUpdRestart), kit.VariantDefault, false, live) {
 			d.updates.Restart()
 		}

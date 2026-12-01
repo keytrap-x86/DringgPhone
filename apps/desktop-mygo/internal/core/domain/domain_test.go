@@ -193,7 +193,7 @@ func TestRawValuesAndDefaults(t *testing.T) {
 	if p != PresenceUnknown {
 		t.Error("PresenceState default is Unknown")
 	}
-	for raw, want := range map[int32]PresenceState{0: PresenceUnknown, 1: PresenceAvailable, 2: PresenceBusy, 3: PresenceAway, 4: PresenceOffline, 5: PresenceUnknown, -1: PresenceUnknown} {
+	for raw, want := range map[int32]PresenceState{0: PresenceUnknown, 1: PresenceAvailable, 2: PresenceBusy, 3: PresenceAway, 4: PresenceOffline, 5: PresenceRinging, 6: PresenceInCall, 7: PresenceUnknown, 99: PresenceUnknown, -1: PresenceUnknown} {
 		if got := PresenceStateFromRaw(raw); got != want {
 			t.Errorf("PresenceStateFromRaw(%d)=%v", raw, got)
 		}

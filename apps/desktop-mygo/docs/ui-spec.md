@@ -420,6 +420,31 @@ Consultation survives panel/route changes (it lives in the app model): UI-131, U
 | Confirm | Button default | "Transfer" / "Transférer"; attended: "Call to consult" / "Appeler pour consulter" | blind: `transfer:<call>:<dest>`; attended: hold original and dial second call. Accepted closes panel and shows status line | disabled with reason text: "Transferring…", "Finish the consultation first", model error, or "The call is no longer active." | Enter | same | UI-143..147, 150, 151 |
 | Cancel | Button ghost | "Cancel" / "Annuler" | closes, focus restored; Escape too; leaving the destination closes it | always | Esc | "Cancel transfer" | UI-148, 149 |
 
+### 4.6a Move to device (call handoff to another installation of the same account)
+
+Name: "Move to device" / "Déplacer vers un appareil"; never "Transfer" (that is the SIP transfer). Strings: `i18n.HandoffMsg`
+(`internal/core/i18n/handoff.go`, its own EN/FR table: `Msg` mirrors the Rust catalogue); presentation: `internal/ui/vm/handoff.go`.
+
+| Element | Where | States |
+|---|---|---|
+| Card action "Move…" (access name "Move the call with {name} to another device") | full card after Transfer; compact surface (short label "Move") | hidden when the account has no valid parking settings, no hosted link, the gateway has no handoff (no `handoff_revision` in its sync), or the call is not active; disabled with the reason (real time not connected, transfer in progress, all lines in use, already moving). It never depends on the other devices |
+| Panel "Move the call with {name}" | in place of the card, the transfer panel's frame and rules (4.6: one panel at a time, non-modal, Escape/Cancel close, focus back to the action) | asks for the devices of the call's account when it opens and every 5 s while open: "Looking for your other devices…" (spinner) until they arrive, then one checkbox per device, online first, offline disabled "(offline)", or "No other device of this account is online."; the only online device preselected; "Ring" disabled until one is chosen; devices older than 15 s are refused at Ring ("Checking your devices again…", fetched again); a refusal stays in the panel |
+| Status notice (`kit.Alert`) | above the content of every destination (the parked call's card disappears) | Moving call…, Ringing {devices}… + Cancel while cancellable, Answering on {device}…, Call moved to {device}; back on this device (nobody answered / declined / cancelled / other device failed / unreachable); failures; the neutral "taken on another device or ended"; disappears with the model's 5 s linger |
+| Takeover card | the incoming banner's place (under a SIP banner when both), `kit.IncomingCallCard` banner form, shared latch | "Take over call from {device}", caller name and number, Take over / Decline; "Taking over the call…" while claiming or connecting; a short outcome when lost (taken on another device, cancelled, no longer available, could not be taken over) |
+| Original party | every call surface | retrieve and takeover calls dial the park slot: the window substitutes the original party for the call's whole life (`vm.PartyMemo`); history rows come from the core and still show the slot |
+
+An offered handoff rings like a call, through the call's own paths: ringtone (the app's ringtone controller), window attention,
+the main window brought forward once (`MainUI.OpenIncoming`), the inactive incoming panel (`IncomingUI`, `shell.PopupView`: the
+takeover card in its popup form, same latch, Cmd/Ctrl+Enter and Cmd/Ctrl+D), the system notification ("handoff.<id>", title the
+caller, body "Take over call from {device}", the gated notifier: not over a focused window, silent with the app's ringtone),
+and the overlays, the Dial account popup and the Settings questions close. When the offer's answer is lost, the status stays "Ringing…" while the call
+waits parked: it comes back only once the gateway confirms nobody can take it, or at the latest 37 s after the offer's request started; a listing that shows another device completed it reads
+"Call moved to {device}". All of it goes in the same publication as the
+handoff leaves Incoming. A ringing SIP call keeps the panel (as the first of two ringing calls does); the in-window takeover
+banner then sits under the call's banner. Not reached: the tray (its view is built from the call state in `platform/tray`), and
+a click on the handoff notification (the notifier maps only "incoming."/"missed." identifiers): both need platform code. No keyboard shortcut (none free and consistent in 7.1). Settings > Accounts form: group "Move calls between devices",
+parking code (example `8{slot}`) and parking slots (example `701-720`), validated by `domain.ParkSettings.Check`, saved with the account.
+
 ### 4.7 History
 
 | Control | Kit | Label EN / FR | Action | Enabled | Shortcut | A11y | Rows |
@@ -451,7 +476,21 @@ Consultation survives panel/route changes (it lives in the app model): UI-131, U
 | Show more / count | Button ghost + caption | "Show more", "{n} contacts" | +50 rows | more rows | End | counts | UI-186, 187 |
 | Presence limit | Caption | `ContactsPresenceLimit` | none | list exceeds limit | none | status | UI-170 |
 | Retry | Button | "Try again" | reload | load failed (never an empty book on failure) | none | same | UI-167, 189 |
-| Presence | dot + text: Available (success), Busy (danger), Away (warning), Offline/Unknown (muted) | statuses | subscriptions only while Contacts is shown, <= `MAX_CONTACT...` | n/a | none | text | UI-169, 170 |
+| Presence | dot + text: Available (success), Busy and On a call (danger), Ringing (danger, ring with a dot: `kit.StatusRinging`), Away (warning), Offline/Unknown (muted) | statuses | subscriptions only while Contacts is shown, <= `MAX_CONTACT...` | n/a | none | text | UI-169, 170 |
+
+### 4.8a Pick up (directed call pickup from the contact list)
+
+Strings: `i18n.PickupMsg` (`internal/core/i18n/pickup.go`, its own EN/FR table, like `HandoffMsg`): statuses "Ringing" / "Sonne" and "On a call" /
+"En communication" (core states 5 and 6; any other unknown value shows no status), action "Pick up" / "Intercepter" (access name "Pick up the call
+ringing for {name}"), call label "Picked up from {name}" / "Intercepté depuis {name}". Decisions: `internal/ui/vm/pickup.go` (`PickupActionOf`).
+
+| Element | Where | States |
+|---|---|---|
+| Action "Pick up" (`kit.Button` success, small, phone-incoming icon) | under the name of the ringing contact's row, always visible, in the list pane | absent (never disabled) unless ALL hold: the contact's presence is Ringing; the presence subscription's account (the one `intents.PresenceAccount` watches through) has a pickup code and is registered now; the contact's address has an extension (user part made only of `0-9 * # +`: `602`, `sip:1001@host`, `tel:+331234`); a line is free (fewer than `engine.MaxCalls` live calls). Disabled only while a call is being placed |
+| Placed call | Calls | an ordinary outgoing call on that account to `<code><extension>` through `PlaceDialCall`'s guard (once per press); afterwards Calls is shown, as after Call. The window shows `"Picked up from {name}" <tel:{extension}>` for it through `vm.PartyMemo` (announced before the call is placed, bound to its id when known, kept whatever identity the core reports): no screen of the window shows the dialled string. A call that fails or ends unanswered gets the usual call-failure presentation |
+| Field "Call pickup code" | Settings > Accounts form, after "Move calls between devices" | 1 to 8 characters of `0-9 * #` (example `**`), empty by default, saved with the account as a preference (`pickup.code.<account uuid>`), help line "Provided by your telephony provider. The pick-up action is hidden until it is set."; an invalid value shows its message and keeps Save disabled |
+
+History rows and OS notifications come from the core's own records and still show the dialled string, as for the handoff's calls.
 
 ### 4.9 Settings shell and General
 
@@ -653,7 +692,7 @@ NEW semantic tokens (added to `packages/design`-style source for the phone app; 
 | `call-held` (+soft) | = warning | = warning | held pill |
 | `call-ringing` (+soft) | = accent | = info | ringing pill, incoming card border |
 | `call-ended` | = text-muted | = text-muted | ended pill |
-| `presence-available/busy/away/offline` | success / danger / warning / border-strong | same mapping | contact and chip dots |
+| `presence-available/busy/away/offline` (ringing shares busy's colour) | success / danger / warning / border-strong | same mapping | contact and chip dots |
 | `meter-ok/warn/hot` | success / warning / danger | same | `LevelMeter` segments |
 | `avatar-tone-1..6` | neutral warm tints | neutral dark tints | `Avatar` background |
 | `focus-ring` | accent 50% 3 DIP (existing rule) | same | focus |

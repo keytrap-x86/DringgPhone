@@ -284,6 +284,32 @@ app's own interface: `internal/platform/selfupdate` (the flow, no toolkit import
 - Not executed: a real check, download, signature verification, bundle swap or relaunch (they need a published signed
   release and a run of the packaged app, both owner-operated).
 
+## Call handoff (2026-12-01, logic only)
+Moving an active call to another device of the same account through provider call parking. No UI yet. Flow and phases:
+`intents.HandoffModel` (`internal/core/intents/handoff.go`, CALL lane, `CallEnv.Handoff`); gateway requests and the listing
+(fetched when the handoff revision moves, never on a timer): `internal/realtime/handoff.go` (own goroutine and HTTP client,
+3 s per request; offer 20 s and claim deadline 12 s at the gateway, give-up 25 s, claimed wait 15 s, takeover setup budgeted from the claim (at most 8 s)); glue, intents (`BeginHandoff`, `CancelHandoff`, `AcceptHandoff`, `DeclineHandoff`), availability and the
+per-account settings (`SetParkSettings`; preferences `handoff.parkTemplate.<uuid>` / `handoff.parkSlots.<uuid>`):
+`internal/app/handoff.go`; published as `Snapshot.Handoff` / `Snapshot.HandoffInputs`.
+- The slot, the caller name and number never reach a log, a preference or a file; their types print redacted. Known
+  exceptions outside this code: the core's call history and the opt-in `--trace` event dump record the retrieve/takeover
+  call's remote URI, which contains the slot.
+- Requests: every sync sends `X-Dringg-Realtime-Handoff: 1`; a gateway with handoff answers `handoff_revision`, without it
+  the client sends no `/v1/handoff/*` request at all. The listing is fetched when support is first seen and when
+  `handoff_revision` changes (never for the global revision); peers only for the open Move panel (every 5 s). List and
+  peers back off 2, 4, 8 ... 60 s (Retry-After honoured), a 404 on the listing pauses everything 15 min, and they share a
+  budget of 20 a minute; actions have their own goroutine, are counted but never held. Measured: 0 a minute idle, at most
+  20 a minute with `handoff_revision` changing every second (`TestOneHourOfMovingHandoffRevisionStaysInBudget`).
+- Lost offer reply: the slot is not dialled until a listing shows no live offer of this device, its cancel is confirmed
+  (a 404: gone; a 409 follows the claimed path, capped by the bound; a listing showing it completed: moved, no dial), or
+  37 s after the offer's request exchange STARTED (`HandoffBlindRetrieveAfter` = offer lifetime 20 s + claim deadline
+  12 s + request timeout 3 s + margin 2 s). Cancels are retried 2 s, 4 s, 8 s apart (a 429's Retry-After when longer),
+  about 10 at most; the call stays parked. Actions are never refused or delayed by the request budget.
+- A retrieve/takeover call dials the slot: the main window substitutes the original party in every snapshot it takes
+  (`vm.PartyMemo`, `shell.Window.refresh`), so no screen shows the slot. The history row is written by the core with the
+  dialled URI; no app-side override exists. UI: `docs/ui-spec.md` 4.6a.
+- Not executed: any real gateway, provider parking or SIP call; tests use the fake engine and a loopback service double.
+
 ## Native widget automation
 
 Only explicit `--autopilot` creates a native driver. `internal/nativeautomationbridge` is a locally authored nested module under the MyGo module prefix, pinned to v0.10.0 to use its native surface hook. Keep its local replace and provenance clear; never modify the installed SDK cache or import the general web-capable automation plugin. Root build/vet/modcheck/test/cross targets cover the nested module, and the no-web guard scans its source across files and OS variants.

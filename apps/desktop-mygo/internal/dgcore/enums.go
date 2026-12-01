@@ -38,6 +38,8 @@ const (
 	PresenceBusy      int32 = 2
 	PresenceAway      int32 = 3
 	PresenceOffline   int32 = 4
+	PresenceRinging   int32 = 5
+	PresenceInCall    int32 = 6
 )
 
 // dg_transfer_state (Event.TransferState).

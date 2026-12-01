@@ -217,6 +217,10 @@ func (d *Dest) compactActions(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 						opener = d.transferOpener(call.ID, anchorCompact)
 						b.Bind(opener)
 					}
+					if card.Actions[i] == present.CardMoveToDevice {
+						opener = d.moveOpener(call.ID, anchorCompact)
+						b.Bind(opener)
+					}
 					if a.Disabled && a.Reason != "" {
 						reason = a.Reason
 					}
@@ -261,6 +265,8 @@ func (d *Dest) act(f shell.Frame, loc i18n.Localizer, call domain.CallInfo, a pr
 		d.toggleKeypad(call.ID)
 	case present.CardTransfer:
 		d.openTransfer(f, loc, call.ID, opener)
+	case present.CardMoveToDevice:
+		d.openMove(f, loc, call.ID, opener)
 	}
 }
 

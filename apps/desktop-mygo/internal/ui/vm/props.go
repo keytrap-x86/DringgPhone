@@ -30,6 +30,8 @@ type CardInput struct {
 	// ConsultBlocksTransfer: a supervised transfer exists, so another one cannot start (the reason says so).
 	ConsultBlocksTransfer bool
 	Hints                 Hints
+	// Move is the "Move to device" action (MoveActionOf); the zero value hides it.
+	Move MoveAction
 }
 
 // Card is a call card ready for kit.CallCard: Actions[i] is what the kit's Actions[i] does, in the same order.
@@ -100,6 +102,15 @@ func CardProps(in CardInput) Card {
 		}
 		p.Actions = append(p.Actions, ap)
 		card.Actions = append(card.Actions, a)
+	}
+	if in.Move.Shown && c.State == domain.CallActive {
+		// after Transfer: the two ways a call leaves this device sit together
+		// the wide card has five actions in a row: "Move…" (as "Transfer…": both open a panel) fits where "Move to device" is cut; the
+		// accessible name and the panel's title say the whole thing
+		ap := kit.ActionProps{Label: loc.H(i18n.MoveToDeviceEllipsis), AccessLabel: loc.H(i18n.MoveToDeviceCallWith, i18n.A("name", name)),
+			ShortLabel: loc.H(i18n.MoveToDeviceShort), Icon: kit.IconMonitorUp, Disabled: in.Move.Disabled, Reason: in.Move.Reason}
+		p.Actions = append(p.Actions, ap)
+		card.Actions = append(card.Actions, present.CardMoveToDevice)
 	}
 	for _, a := range pres.Actions {
 		switch a {

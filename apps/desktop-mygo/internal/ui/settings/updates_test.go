@@ -6,6 +6,7 @@ import (
 
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
+	"dringgphone/desktop/internal/core/intents"
 	"dringgphone/desktop/internal/core/platform"
 	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/kit/kittest"
@@ -190,6 +191,26 @@ func TestUpdatesRestartWaitsForCalls(t *testing.T) {
 	}
 	if len(up.log) != 0 {
 		t.Fatalf("asked %v", up.log)
+	}
+}
+
+// A live "Move to device" (this device's call is parked at the provider) counts as a live call: Restart is disabled, with the
+// same reason.
+func TestUpdatesRestartWaitsForALiveHandoff(t *testing.T) {
+	up := &fakeUpdates{st: supported(selfupdate.Ready)}
+	up.st.Version = "1.3.0"
+	h := newUpdatesHarness(t, "en", up)
+	l := loc(h)
+	h.Fake.SetHandoff(intents.HandoffSnapshot{Source: domain.Some(intents.SourceHandoff{Phase: intents.SourceOffering})}, intents.HandoffInputs{})
+	h.open()
+	b, ok := h.control(settings.UpdatesRestart(l))
+	if !ok || !b.Disabled || !h.Has(settings.UpdatesRestartCalls(l)) {
+		t.Fatalf("restart is offered during a live handoff: %+v in %s", b, h.screen())
+	}
+	h.Fake.SetHandoff(intents.HandoffSnapshot{Source: domain.Some(intents.SourceHandoff{Phase: intents.SourceTaken})}, intents.HandoffInputs{})
+	h.Settle()
+	if b, _ := h.control(settings.UpdatesRestart(l)); b.Disabled {
+		t.Fatal("a finished handoff does not hold the restart")
 	}
 }
 

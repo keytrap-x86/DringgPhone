@@ -135,6 +135,7 @@ func TestHeaderEnumsAndLimitsMatchTheGoConstants(t *testing.T) {
 		"DG_MEDIA_REMOTE_HOLD": int64(MediaRemoteHold), "DG_MEDIA_ERROR": int64(MediaError),
 		"DG_PRESENCE_UNKNOWN": int64(PresenceUnknown), "DG_PRESENCE_AVAILABLE": int64(PresenceAvailable),
 		"DG_PRESENCE_BUSY": int64(PresenceBusy), "DG_PRESENCE_AWAY": int64(PresenceAway), "DG_PRESENCE_OFFLINE": int64(PresenceOffline),
+		"DG_PRESENCE_RINGING": int64(PresenceRinging), "DG_PRESENCE_IN_CALL": int64(PresenceInCall),
 		"DG_TRANSFER_NONE": int64(TransferNone), "DG_TRANSFER_REQUESTED": int64(TransferRequested),
 		"DG_TRANSFER_ACCEPTED": int64(TransferAccepted), "DG_TRANSFER_PROGRESS": int64(TransferProgress),
 		"DG_TRANSFER_SUCCEEDED": int64(TransferSucceeded), "DG_TRANSFER_FAILED": int64(TransferFailed),

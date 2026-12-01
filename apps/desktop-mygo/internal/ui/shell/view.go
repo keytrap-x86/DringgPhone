@@ -40,6 +40,7 @@ func (w *Window) View(c *ui.Context) {
 		if !w.surface && !w.hostsIncoming() {
 			w.incomingBanner(c, env, loc, width)
 		}
+		w.takeOver(c, env, loc, width)
 		w.content(c, env, loc, width)
 	})
 	w.dialogs(c, env, loc)
@@ -298,6 +299,7 @@ func (w *Window) content(c *ui.Context, env theme.Env, loc i18n.Localizer, width
 	col.Children(func() {
 		w.toneLine(c, env, loc)
 		w.heldNoticeLine(c, env, loc)
+		w.handoffNotice(c, env, loc)
 		if w.fullWidth(c, env, loc, dest, width) {
 			if hasBar {
 				w.drawCallBar(c, bar, width)

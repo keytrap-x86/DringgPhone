@@ -240,6 +240,9 @@ func (b *Boot) Build() (*Core, error) {
 		dataBase = domain.Some(c.loc.DataBase)
 	}
 	c.engineOpt = engine.NewOptions(c.identity, dataBase)
+	if d.AppVersion != nil {
+		c.engineOpt.UserAgent = engine.UserAgentFor(d.AppVersion())
+	}
 	c.engineOpt.NullAudio = o.NullAudio
 	c.engineOpt.Loc = c.locz
 	c.engineOpt.LibraryPath = d.LibraryPath

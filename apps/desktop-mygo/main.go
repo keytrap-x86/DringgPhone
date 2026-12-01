@@ -90,6 +90,7 @@ func run() int {
 		IsUIGoroutine: secrets.MainThreadPredicate(),
 		OSLanguages:   mygo.App.PreferredLanguages, // called once MyGo runs (inside WhenReady)
 		URLHost:       mygo.App,
+		AppVersion:    mygo.App.Version,
 		RingtoneWAV:   resources.RingtoneWAV,
 		MainWindow: func() attention.Window {
 			if w := win.get(); w != nil {

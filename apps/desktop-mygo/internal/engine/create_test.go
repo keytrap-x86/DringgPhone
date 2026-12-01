@@ -57,7 +57,7 @@ func TestConfigHasTlsWithSystemTrustNeverSkipVerifyAndIdentityDatabase(t *testin
 	}
 	// The rest of NewOptions (ENG-012): user agent, log level Warn, no extra CA, audio on.
 	d := testOpts()
-	if d.UserAgent != "DringgPhone-desktop/"+Version || d.LogLevel != dgcore.LogWarn || d.ExtraCAFile.IsSome() || d.NullAudio {
+	if d.UserAgent != "DringgPhone-desktop/dev" || d.LogLevel != dgcore.LogWarn || d.ExtraCAFile.IsSome() || d.NullAudio {
 		t.Errorf("defaults: %+v", d)
 	}
 	x := testOpts()
@@ -507,5 +507,17 @@ func TestTrustBundleReplacementIsASingleRenameAndFailureCleansUp(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(db), trustTempPrefix+"*")); len(left) != 0 {
 		t.Errorf("temporary file left after a failed rename: %v", left)
+	}
+}
+
+// The User-Agent carries the app's own version; anything that is not a version gives the default.
+func TestUserAgentForCarriesTheAppVersion(t *testing.T) {
+	for in, want := range map[string]string{
+		"0.3.0": "DringgPhone-desktop/0.3.0", "1.2.3-rc.1+build5": "DringgPhone-desktop/1.2.3-rc.1+build5",
+		"": "DringgPhone-desktop/dev", "0.3.0\r\nVia: x": "DringgPhone-desktop/dev", "0.3 0": "DringgPhone-desktop/dev",
+	} {
+		if got := UserAgentFor(in); got != want {
+			t.Errorf("UserAgentFor(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

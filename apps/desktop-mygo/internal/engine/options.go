@@ -10,9 +10,28 @@ import (
 	"dringgphone/desktop/internal/dgcore"
 )
 
-// Version is the version put into the default user agent (Rust: CARGO_PKG_VERSION of the workspace, 0.1.0).
-// The app wiring can overwrite Options.UserAgent with its own.
-const Version = "0.1.0"
+// UserAgentProduct is the product token of the SIP User-Agent header.
+const UserAgentProduct = "DringgPhone-desktop"
+
+// Version is the version of the default user agent when the app does not say its own: a build that knows no version
+// (a test, a bare `go run`). The app wiring passes the real one (mygo.json's version) through UserAgentFor.
+const Version = "dev"
+
+// UserAgentFor is the SIP User-Agent of app version v: "DringgPhone-desktop/<v>". A version that is empty or holds
+// anything but the characters of mygo.json's version rule ([0-9A-Za-z.+-]) gives the default (Version), so that nothing
+// unexpected reaches a SIP header.
+func UserAgentFor(v string) string {
+	if v == "" {
+		return UserAgentProduct + "/" + Version
+	}
+	for _, r := range v {
+		ok := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '.' || r == '+' || r == '-'
+		if !ok {
+			return UserAgentProduct + "/" + Version
+		}
+	}
+	return UserAgentProduct + "/" + v
+}
 
 // TrustMode is how the engine verifies TLS servers.
 //
@@ -86,7 +105,7 @@ type Options struct {
 // NewOptions mirrors `EngineOptions::new`: default user agent, log level Warn, no extra CA, DNS per platform.
 func NewOptions(identity platform.AppIdentity, dataBaseDir domain.Option[string]) Options {
 	return Options{
-		Identity: identity, DataBaseDir: dataBaseDir, UserAgent: "DringgPhone-desktop/" + Version,
+		Identity: identity, DataBaseDir: dataBaseDir, UserAgent: UserAgentFor(""),
 		LogLevel: dgcore.LogWarn, DNSServers: SystemDNSServers(),
 	}
 }

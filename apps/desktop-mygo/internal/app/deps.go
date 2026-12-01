@@ -179,6 +179,9 @@ type Deps struct {
 	DNS func() []string
 	// Engine creates the engine (required).
 	Engine EngineFactory
+	// AppVersion returns the app's version (mygo.App.Version: mygo.json's version, linked into the build) for the SIP
+	// User-Agent; nil or "": the engine's default.
+	AppVersion func() string
 	// LibraryPath is engine.Options.LibraryPath ("" = default).
 	LibraryPath string
 	// Trust is engine.Options.Trust: the TLS trust mode (zero: the system trust, the only production mode). Tests that

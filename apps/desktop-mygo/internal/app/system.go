@@ -41,6 +41,8 @@ type SystemHost struct {
 	}
 	// MainWindow returns the main window for the incoming-call attention policy (nil result: no window).
 	MainWindow func() attention.Window
+	// AppVersion returns the app's version (mygo.App.Version) for the SIP User-Agent.
+	AppVersion func() string
 	// RingtoneWAV is the bundled ringtone (resources.RingtoneWAV).
 	RingtoneWAV []byte
 }
@@ -51,7 +53,7 @@ func SystemDeps(args []string, h SystemHost) Deps {
 	d := Deps{
 		Args: args, Env: os.LookupEnv, GOOS: runtime.GOOS, Release: platform.ReleaseBuild,
 		Stdout: os.Stdout, Stderr: os.Stderr, Exit: os.Exit, Started: time.Now(),
-		IsUIGoroutine: h.IsUIGoroutine, OSLanguages: h.OSLanguages, Engine: RealEngine, DNS: dns.SystemServers,
+		IsUIGoroutine: h.IsUIGoroutine, OSLanguages: h.OSLanguages, AppVersion: h.AppVersion, Engine: RealEngine, DNS: dns.SystemServers,
 		SecretsHooks: func(id platform.AppIdentity, isUI func() bool, h SecretsHooks) (platform.SecretStore, func(), error) {
 			s, err := secrets.System(id, secrets.Options{OnUIGoroutine: isUI, OnSlowCall: h.OnSlow, OnSlowCallEnd: h.OnSlowEnd})
 			if err != nil {

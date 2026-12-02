@@ -6,9 +6,10 @@ DringgPhone is a SIP softphone: one C++ SIP core (`core/`, PJSIP) and three appl
 
 Never mark a feature or operating system verified without executed evidence, and say what was not executed. No secrets in logs, snapshots, receipts or web storage. All blocking core calls run off the UI thread. Do not push, deploy, publish, or use distribution signing identities without explicit authorization. Local ad hoc development signing is part of the authorized build workflow.
 
-No GitHub Actions: the owner removed the hosted workflow on 2026-12-02 because of its cost, and Actions are disabled on the
-repository. Do not add workflows. The checks it ran are local: `cmake --preset dev` / `asan`, build, then `ctest --preset dev` /
-`asan` (`pnpm test:core`); releases are built on this Mac (see "Windows builds from the Mac").
+GitHub Actions: only `.github/workflows/core.yml` (core build and tests, dev and asan presets, on standard `macos-latest` and
+`ubuntu-24.04` runners). It costs nothing while the repository is public; the owner does not want paid runs (2026-12-02). Do not
+add workflows, larger runners or release jobs, and remove the workflow before the repository is ever made private. Releases
+are built on this Mac (see "Windows builds from the Mac").
 
 ## Apple artifact signing
 

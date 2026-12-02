@@ -394,6 +394,14 @@ the Dev profile stays without updates):
   back (0.4.0, archive and the three Windows deltas reachable with the listed sizes). The core changed (contact presence
   states), so both macOS core libraries and the Windows core were rebuilt. The Windows build wrote three deltas (from 0.3.1,
   0.3.0 and 0.2.0), all uploaded. No update of an installed copy has been observed.
+- 0.5.0 (2026-12-02, `production-0.5.0-20261202` for macOS arm64 and Intel, `release-0.5.0-20261202` on the Windows PC,
+  both from commit `49983fe` on the branch `feat/move-to-device-and-pickup`, before that branch was merged) was published the
+  same way as the GitHub release `v0.5.0`, the repository's latest, and each `latest/download/update-<target>.json` was read
+  back (0.5.0, archive and the three Windows deltas reachable with the listed sizes). The core was unchanged since 0.4.0, so
+  both macOS core libraries were reused. The Windows build wrote three deltas (from 0.4.0, 0.3.1 and 0.3.0; none from 0.2.0
+  any more, those copies download the whole archive), all uploaded; the archive and the deltas were also verified on the Mac
+  against the profile's public key. The Windows manifest carries no release notes (`release-windows.ps1` reads no changelog).
+  It is the first release that updates at launch. No update of an installed copy has been observed.
 - The Windows manifest of a second and later version lists a delta (`deltas[].url`,
   `dringgphone-mygo-<from>-to-<version>-windows-amd64.delta`). `release-windows.ps1` does not copy that file to the
   distribution folder yet: for 0.3.0 and 0.3.1 it was taken from MyGo's `release-work/<id>/output/windows-amd64/` and uploaded with the

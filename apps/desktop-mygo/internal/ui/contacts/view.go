@@ -446,8 +446,8 @@ func (d *Dest) detailView(c *ui.Context, env theme.Env, loc i18n.Localizer, f sh
 				ui.Column(c.Key("who")).Grow(1).MinWidth(0).Gap(tokens.CallGapTight).Children(func() {
 					kit.Text(c, name, tokens.CallerName).SingleLine().TextColor(env.P.Text)
 					if label != "" {
-						ui.Row(c.Key("presence")).AlignItems(ui.Center).Gap(tokens.CallGapMid).Children(func() {
-							kit.PresenceGlyph(c, env, st, tokens.PresenceGlyph, env.P.Surface)
+						// The avatar already carries the status dot; the text alone names it here.
+						ui.Row(c.Key("presence")).AlignItems(ui.Center).Children(func() {
 							kit.Text(c, label, tokens.CallState).TextColor(kit.PresenceStatusColor(env, st)).SingleLine()
 						})
 					}

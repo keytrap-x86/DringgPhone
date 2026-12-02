@@ -428,13 +428,9 @@ func (w *Window) nav(c *ui.Context, loc i18n.Localizer, l kit.SplitLayout) {
 	}
 	// Settings has no nav item (the gear of the title bar opens it): while it is the current destination no item looks chosen.
 	// Any other destination is on the bar and is the chosen item.
-	w.navSel = 0
-	inBar := false
-	for i, d := range NavDests {
-		if d == w.cur {
-			w.navSel, inBar = i, true
-		}
-	}
+	// Dial and Calls share the phone item.
+	var inBar bool
+	w.navSel, inBar = NavIndex(w.cur)
 	r := kit.NavBar(c, kit.NavBarProps{Key: "nav", Items: items, Selected: &w.navSel, NoSelection: !inBar, Variant: l.NavVariant(), WindowWidth: l.Width,
 		AccessLabel: uistr.T(loc, uistr.NavLabel)})
 	pressed := r.Pressed
@@ -442,8 +438,17 @@ func (w *Window) nav(c *ui.Context, loc i18n.Localizer, l kit.SplitLayout) {
 		pressed = w.navSel // the arrows, Home and End move the choice of the tab list: the destination follows it
 	}
 	if pressed >= 0 && pressed < len(NavDests) {
-		w.Go(NavDests[pressed])
+		w.Go(w.navTarget(NavDests[pressed]))
 	}
+}
+
+// navTarget is the destination an item of the navigation leads to: its own, and for the phone item the calls or the dialler
+// (phoneDest).
+func (w *Window) navTarget(d DestID) DestID {
+	if d == DestDial {
+		return w.phoneDest()
+	}
+	return d
 }
 
 // ---- call bar ----

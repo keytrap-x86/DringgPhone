@@ -343,19 +343,28 @@ func TestNavBadges(t *testing.T) {
 	f, a := fake(t, "en")
 	loc := f.Localizer()
 	items := vm.NavItems(loc, f.Snapshot().State)
-	if len(items) != 4 || items[1].Badge != 0 || items[1].Ringing {
+	// three items: the phone (the dialler, and the calls while there is one), History, Contacts
+	if len(items) != 3 || items[0].Badge != 0 || items[0].Ringing || items[0].Label != "Phone" || items[0].AccessLabel != "" || items[0].Icon != kit.IconPhone {
 		t.Fatalf("idle %+v", items)
+	}
+	ffr, _ := fake(t, "fr")
+	if fr := vm.NavItems(ffr.Localizer(), ffr.Snapshot().State); fr[0].Label != "Téléphone" || fr[1].Label != "Historique" || fr[2].Label != "Contacts" {
+		t.Fatalf("fr %+v", fr)
 	}
 	f.Connect(20, a, uitest.Alice, domain.DirectionOutgoing)
 	f.Incoming(21, a, uitest.Bob)
 	items = vm.NavItems(loc, f.Snapshot().State)
-	if items[1].Badge != 2 || !items[1].Ringing || items[1].AccessLabel == "" {
-		t.Fatalf("calls %+v", items[1])
+	// the label stays; the badge, the ringing state and the accessible name are those of the calls
+	if items[0].Badge != 2 || !items[0].Ringing || items[0].Label != "Phone" || items[0].AccessLabel != "Calls (2), incoming call" || items[0].BadgeTone != kit.NavBadgeLive {
+		t.Fatalf("calls %+v", items[0])
 	}
 	f.End(21, a, uitest.Bob, domain.DirectionIncoming, 0, "")
 	items = vm.NavItems(loc, f.Snapshot().State)
-	if items[2].Badge != 1 {
-		t.Fatalf("a missed call must badge History: %+v", items[2])
+	if items[0].Badge != 1 || items[0].Ringing || items[0].AccessLabel != "Calls (1), in progress" {
+		t.Fatalf("one call left %+v", items[0])
+	}
+	if items[1].Badge != 1 {
+		t.Fatalf("a missed call must badge History: %+v", items[1])
 	}
 }
 

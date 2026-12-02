@@ -105,8 +105,23 @@ const (
 	numDests
 )
 
-// NavDests are the destinations that have an item in the navigation, in order.
-var NavDests = []DestID{DestDial, DestCalls, DestHistory, DestContacts}
+// NavDests are the destinations that have an item in the navigation, in order. The first item is the phone: it stands for DestDial
+// and for DestCalls (NavIndex), which share it; DestCalls has no item of its own.
+var NavDests = []DestID{DestDial, DestHistory, DestContacts}
+
+// NavIndex is the navigation item that stands for a destination: Calls is shown under the phone item, with Dial. It reports false
+// for a destination with no item (Settings).
+func NavIndex(d DestID) (int, bool) {
+	if d == DestCalls {
+		d = DestDial
+	}
+	for i, n := range NavDests {
+		if n == d {
+			return i, true
+		}
+	}
+	return 0, false
+}
 
 // Frame is what a destination gets with every view call and every observation.
 type Frame struct {

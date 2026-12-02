@@ -475,7 +475,7 @@ func TestCallFromARowPlacesOneCall(t *testing.T) {
 	if got := count(h.Fake.EngineCalls(), "makeCall"); got != 1 {
 		t.Fatalf("engine %v", h.Fake.EngineCalls())
 	}
-	h.Settle()
+	h.CallAppears()
 	if h.Win.Current() != shell.DestCalls {
 		t.Errorf("a placed call shows Calls, on %v", h.Win.Current())
 	}
@@ -537,7 +537,7 @@ func TestCallRefusedByTheEngineIsInlineAndCanBeRetried(t *testing.T) {
 	}
 	h.Click("Call Alina Roy")
 	h.Lanes()
-	h.Settle()
+	h.CallAppears()
 	if h.Win.Current() != shell.DestCalls {
 		t.Fatalf("the retry did not place the call: %v", h.Fake.EngineCalls())
 	}

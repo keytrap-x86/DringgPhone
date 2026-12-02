@@ -189,7 +189,12 @@ func TestInCallAudioIsOfferedOnlyWithALiveCall(t *testing.T) {
 		t.Fatalf("the audio devices stay without a call: %v", h.TT.Texts())
 	}
 	// the next call starts with the pickers put away
+	// (the calls screen gave way to the dialler when its last call was dismissed)
+	if h.Win.Current() != shell.DestDial {
+		t.Fatalf("the calls screen stays with no call: %v", h.Win.Current())
+	}
 	h.Fake.Connect(21, a, uitest.Alice, domain.DirectionOutgoing)
+	h.Win.Go(shell.DestCalls)
 	h.Settle()
 	if !h.Has(toggle) || h.Has(loc.T(i18n.Microphone)) {
 		t.Fatalf("a new call: %v", h.TT.Texts())

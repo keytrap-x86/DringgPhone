@@ -67,9 +67,12 @@ type Window struct {
 
 	cur     DestID
 	lastNav DestID
-	navSel  int
-	mode    kit.LayoutMode
-	surface bool // the incoming card fills the content (no other call is live)
+	// callsWanted is when Calls was asked for while there was no call to show (zero: no such request waits); see wantCalls.
+	callsWanted time.Time
+	callsFrom   DestID // where the user was when that request was made; it is followed only while they are still there
+	navSel      int
+	mode        kit.LayoutMode
+	surface     bool // the incoming card fills the content (no other call is live)
 
 	// popovers and dialogs
 	statusOpen    bool
@@ -285,7 +288,11 @@ func (w *Window) drain() {
 	w.prefill, w.hasPrefill, w.showCalls, w.openSet = "", false, false, false
 	w.mu.Unlock()
 	if showCalls {
-		w.Go(DestCalls)
+		if w.callsShowable() {
+			w.Go(DestCalls)
+		} else {
+			w.Go(DestDial) // the OS asked for the calls and there is none: the phone item shows the dialler
+		}
 	}
 	if openSet {
 		w.OpenSettings(present.NavigationRequest{Kind: present.NavOpenSettings})
@@ -358,6 +365,8 @@ func (w *Window) observe(old app.Snapshot, first bool) {
 	}
 	w.noticeRinging()
 	w.noticeEnded()
+	w.leaveEmptyCalls()
+	w.followCalls()
 	w.acknowledgeMissed()
 	w.dests[w.cur].Observe(w.frame())
 }
@@ -621,6 +630,18 @@ func (w *Window) goThen(d DestID, then func()) {
 	if d >= numDests {
 		return
 	}
+	w.callsWanted = time.Time{} // every navigation request replaces the one that was waiting for a call
+	if d == DestCalls && !w.callsShowable() {
+		// Calls with no call would only say "No calls": the user stays where they are (the dialler when they were on Calls). What was to
+		// follow belonged to the calls screen (a panel of a call), so it is dropped. The request is kept for a moment (wantCalls): a call just placed is not in
+		// the state yet when its callback asks for Calls.
+		if w.cur == DestCalls {
+			w.goThen(DestDial, w.wantCalls)
+		} else {
+			w.wantCalls() // from History or Contacts the user stays there until the call shows, not through the dialler
+		}
+		return
+	}
 	if d == w.cur {
 		if then != nil {
 			then()
@@ -637,21 +658,70 @@ func (w *Window) goThen(d DestID, then func()) {
 
 // goNow makes a destination current without asking.
 func (w *Window) goNow(d DestID) {
+	if d == DestCalls && !w.callsShowable() {
+		d = DestDial
+	}
 	if d >= numDests || d == w.cur {
 		return
 	}
 	w.dests[w.cur].Left()
 	w.cur = d
-	for _, n := range NavDests {
-		if n == d {
-			w.lastNav = d
-		}
+	if _, ok := NavIndex(d); ok {
+		w.lastNav = d
 	}
 	w.ensureSnap()
 	f := w.frame()
 	w.dests[d].Entered(f)
 	w.dests[d].Observe(f)
 	w.acknowledgeMissed()
+}
+
+// callsShowable reports that the Calls destination has something to show: a call in the list, live or ended and not yet dismissed
+// (exactly when it does not draw its empty state). It reads the core's latest snapshot, not the one the last frame drew: the move to
+// Calls is asked in the callback of a placed or answered call, which can come before the frame that shows the call (see ringingNow).
+func (w *Window) callsShowable() bool { return len(w.core.Snapshot().State.CallList()) > 0 }
+
+// phoneDest is where the phone item of the navigation (and Mod+1) leads: the calls when there is one to show and the user is not
+// already looking at them, else the dialler. So the item toggles between the two while a call is there.
+func (w *Window) phoneDest() DestID {
+	if w.cur != DestCalls && w.callsShowable() {
+		return DestCalls
+	}
+	return DestDial
+}
+
+// callsWantedFor is how long a request for Calls that found no call waits for one. The call of a placement that succeeded enters the
+// state with the engine's next event, a moment after the callback that asks for Calls; anything later is not that call.
+const callsWantedFor = 5 * time.Second
+
+// wantCalls keeps a request for Calls that was sent to the dialler because no call was there yet, and follows it at once if the
+// call arrived meanwhile.
+func (w *Window) wantCalls() {
+	w.callsWanted, w.callsFrom = time.Now(), w.cur
+	w.followCalls()
+}
+
+// followCalls honours the waiting request for Calls once there is a call to show, if the user is still where they asked from. Any
+// navigation request in between dropped it (goThen).
+func (w *Window) followCalls() {
+	if w.callsWanted.IsZero() {
+		return
+	}
+	if w.cur != w.callsFrom || time.Since(w.callsWanted) > callsWantedFor {
+		w.callsWanted = time.Time{}
+		return
+	}
+	if w.callsShowable() {
+		w.Go(DestCalls)
+	}
+}
+
+// leaveEmptyCalls shows the dialler when the calls screen has nothing left to show (the last call was dismissed): the phone item
+// never shows "No calls". A call that ended as a failure stays in the list until the user dismisses it, and so does the screen.
+func (w *Window) leaveEmptyCalls() {
+	if w.cur == DestCalls && len(w.snap.State.CallList()) == 0 {
+		w.FocusDial()
+	}
 }
 
 // FocusDial shows the Dial destination and asks its field to take the focus.

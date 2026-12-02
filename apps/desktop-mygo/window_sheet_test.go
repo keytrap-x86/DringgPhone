@@ -57,6 +57,9 @@ func TestSheetListsExactlyWhatIsBound(t *testing.T) {
 	for _, d := range allDests {
 		for _, live := range []bool{false, true} {
 			for _, lang := range []string{"en", "fr"} {
+				if d == shell.DestCalls && !live {
+					continue // Calls with no call is not a screen the user can be on: the window shows the dialler
+				}
 				t.Run(fmt.Sprintf("dest%d-live=%v-%s", d, live, lang), func(t *testing.T) {
 					w := newWin(t, uitest.Options{W: 1040, H: 900, Lang: lang})
 					a := w.office()

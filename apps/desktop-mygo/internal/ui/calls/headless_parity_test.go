@@ -6,6 +6,9 @@ import (
 	callengine "dringgphone/desktop/internal/core/engine"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/present"
+	"dringgphone/desktop/internal/kit/kittest"
+	"dringgphone/desktop/internal/prefs"
+	"dringgphone/desktop/internal/theme"
 	uistr "dringgphone/desktop/internal/ui"
 	"dringgphone/desktop/internal/ui/shell"
 	"dringgphone/desktop/internal/ui/uitest"
@@ -498,20 +501,31 @@ func TestCallAudioNoticeLifecycleAndSpeakerHint(t *testing.T) {
 	}
 }
 
-// Calls' empty surface announces its named status and supporting copy; the
-// action still returns to the actual Dial field in both layouts/languages.
+// The empty state of Calls is a fallback nobody lands on: the window shows the dialler instead of Calls with no call. Asking
+// for Calls with no call lands on the dialler, and the fallback itself, drawn directly, still announces its named status and its
+// action still returns to the Dial field, in both layouts and languages.
 // Parity rows: UI-120.
-func TestCallsEmptyStateIsANamedStatus(t *testing.T) {
+func TestCallsEmptyStateIsAFallbackNobodyLandsOn(t *testing.T) {
 	for _, lang := range []string{"en", "fr"} {
 		for _, w := range []int{320, 1040} {
 			h, _ := newH(t, lang, w)
 			l := h.Fake.Localizer()
 			h.Win.Go(shell.DestCalls)
 			h.Settle()
-			if a, ok := h.TT.AccessByRole(ui.RoleStatus, l.T(i18n.NoCalls)); !ok || a.Bounds.W == 0 || !h.Has(l.T(i18n.CallsAppearHere)) {
-				t.Fatalf("empty state %s/%d: %v", lang, w, h.TT.Texts())
+			if _, shown := h.TT.AccessByRole(ui.RoleStatus, l.T(i18n.NoCalls)); h.Win.Current() != shell.DestDial || shown {
+				t.Fatalf("Calls with no call %s/%d: on %v: %v", lang, w, h.Win.Current(), h.TT.Texts())
 			}
-			h.Click(l.T(i18n.DialNewCall))
+			themes := theme.NewManager(&prefs.Memory{}, "", nil)
+			tt := kittest.New(t, func(c *ui.Context) {
+				h.Calls.List(c, themes.Apply(c), l, h.Win.Frame())
+			}, kittest.Options{W: w, H: 600, Locale: lang})
+			if a, ok := tt.AccessByRole(ui.RoleStatus, l.T(i18n.NoCalls)); !ok || a.Bounds.W == 0 || !tt.HasText(l.T(i18n.CallsAppearHere)) {
+				t.Fatalf("empty state %s/%d: %v", lang, w, tt.Texts())
+			}
+			h.Win.Go(shell.DestHistory)
+			if err := tt.Click(l.T(i18n.DialNewCall)); err != nil {
+				t.Fatal(err)
+			}
 			h.Settle()
 			if h.Win.Current() != shell.DestDial || !h.TT.Focused(uistr.T(l, uistr.DialPlaceholder)) {
 				t.Fatal("empty action did not focus Dial")

@@ -97,9 +97,11 @@ func TestModifiedCharacterKeysNeverSendTones(t *testing.T) {
 			h.Fake.Connect(20, a, uitest.Alice, domain.DirectionOutgoing)
 			h.Win.Go(dest)
 			h.Settle()
-			h.Click(tr(h).T(i18n.TabCalls))
-			if dest == shell.DestDial {
-				h.Click(tr(h).T(i18n.TabDial))
+			// the phone item takes the focus (a control that takes no text); two presses go to the other screen and come back
+			h.Click(h.PhoneItem())
+			h.Click(h.PhoneItem())
+			if h.Win.Current() != dest {
+				t.Fatalf("two presses of the phone item did not come back to %v: %v", dest, h.Win.Current())
 			}
 			h.Key(mod, ui.Key5)
 			h.Key(mod, ui.KeyA)

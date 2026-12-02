@@ -1,15 +1,19 @@
 package uitest
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/kit/kittest"
 	"dringgphone/desktop/internal/prefs"
 	"dringgphone/desktop/internal/theme"
+	uistr "dringgphone/desktop/internal/ui"
 	"dringgphone/desktop/internal/ui/calls"
 	"dringgphone/desktop/internal/ui/dial"
 	"dringgphone/desktop/internal/ui/shell"
@@ -91,6 +95,29 @@ func (h *Harness) Lanes() {
 	h.Step()
 	h.Fake.RunLanes()
 	h.Step()
+}
+
+// PhoneItem is the label of the phone item of the navigation: the dialler, and the calls while there is one.
+func (h *Harness) PhoneItem() string { return uistr.T(h.Fake.Localizer(), uistr.NavPhone) }
+
+// CallAppears sends the event the engine sends for the call it accepted last (the fake engine logs a placement without reporting
+// the call): the call enters the state as an outgoing call being dialled, which is when the window can show Calls.
+func (h *Harness) CallAppears() {
+	h.T.Helper()
+	var n int
+	var account, dest string
+	for _, c := range h.Fake.EngineCalls() {
+		if rest, ok := strings.CutPrefix(c, "makeCall:"); ok {
+			n++
+			account, dest, _ = strings.Cut(rest, ":")
+		}
+	}
+	a, err := strconv.Atoi(account)
+	if n == 0 || err != nil {
+		h.T.Fatalf("no placed call to report: %v", h.Fake.EngineCalls())
+	}
+	h.Fake.Outgoing(domain.CallID(9+n), domain.AccountID(a), dest, domain.CallDialing) // the fake engine's call ids start at 10
+	h.Settle()
 }
 
 // Settle runs the lanes and the UI to quiet, and lets the animations finish.

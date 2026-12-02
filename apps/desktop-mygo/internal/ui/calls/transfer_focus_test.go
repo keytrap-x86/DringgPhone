@@ -320,8 +320,9 @@ func TestTransferRestoreKeepsIncomingFocusAndHandlesDismissedSource(t *testing.T
 		if _, exists := h.Fake.Snapshot().State.Calls[20]; exists {
 			t.Fatal("source was not dismissed")
 		}
-		if !h.TT.Focused(loc.T(i18n.TabCalls)) {
-			t.Fatalf("dismissed source did not use Calls fallback: %v", focusedTransferNames(h))
+		// its last call dismissed, the calls screen gives way to the dialler, whose field takes the focus
+		if h.Win.Current() != shell.DestDial || !h.TT.Focused(uistr.T(loc, uistr.DialPlaceholder)) {
+			t.Fatalf("dismissed last call did not land on the dial field: on %v, %v", h.Win.Current(), focusedTransferNames(h))
 		}
 	})
 }

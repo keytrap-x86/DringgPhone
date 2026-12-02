@@ -122,7 +122,7 @@ func TestDoubleHangUpFromDockedBarAndCard(t *testing.T) { // S3
 		t.Fatal("no Hang up on the docked bar")
 	}
 	w.Click(bar[0])
-	w.Key(ui.Super, ui.Key2)
+	w.Key(ui.Super, ui.Key1) // the phone item: the calls while one is live
 	w.inFlight(20)
 	if w.Win.Current() != shell.DestCalls {
 		t.Fatalf("on %v", w.Win.Current())

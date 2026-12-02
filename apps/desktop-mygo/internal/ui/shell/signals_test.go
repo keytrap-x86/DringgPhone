@@ -81,11 +81,11 @@ func TestNavBadgeTonesAndMeanings(t *testing.T) {
 				}
 			}
 			if !found {
-				t.Fatalf("the Calls item does not say the call is in progress: %v", h.TT.Texts())
+				t.Fatalf("the phone item does not say the call is in progress: %v", h.TT.Texts())
 			}
 			items := vm.NavItems(l, h.Fake.Rig.Store.State())
-			if items[1].BadgeTone != kit.NavBadgeLive || items[2].BadgeTone != kit.NavBadgeAlert {
-				t.Fatalf("tones: calls %v, history %v", items[1].BadgeTone, items[2].BadgeTone)
+			if items[0].BadgeTone != kit.NavBadgeLive || items[1].BadgeTone != kit.NavBadgeAlert {
+				t.Fatalf("tones: calls %v, history %v", items[0].BadgeTone, items[1].BadgeTone)
 			}
 		})
 	}

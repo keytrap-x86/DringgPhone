@@ -6,6 +6,10 @@ DringgPhone is a SIP softphone: one C++ SIP core (`core/`, PJSIP) and three appl
 
 Never mark a feature or operating system verified without executed evidence, and say what was not executed. No secrets in logs, snapshots, receipts or web storage. All blocking core calls run off the UI thread. Do not push, deploy, publish, or use distribution signing identities without explicit authorization. Local ad hoc development signing is part of the authorized build workflow.
 
+No GitHub Actions: the owner removed the hosted workflow on 2026-12-02 because of its cost, and Actions are disabled on the
+repository. Do not add workflows. The checks it ran are local: `cmake --preset dev` / `asan`, build, then `ctest --preset dev` /
+`asan` (`pnpm test:core`); releases are built on this Mac (see "Windows builds from the Mac").
+
 ## Apple artifact signing
 
 Standing user instruction (2026-11-27): sign and notarize Apple release artifacts prepared for delivery in requested builds. For macOS, use the existing `Developer ID Application: Eugene BALL (5547MCNU8G)` identity and the existing `dringg-notary` keychain profile; the downloaded certificate is `~/Downloads/developerID_application.cer`. Use hardened runtime, secure timestamps, and only necessary entitlements; sign nested code first, staple the accepted ticket, and verify signatures, tickets, and Gatekeeper on the final extracted artifact. Keep private keys and notarization secrets in their existing stores and out of logs. This instruction authorizes signing and notarization for requested Apple builds; publishing, pushing, and deployment still need their own authorization. Local intermediate smoke packages may remain ad hoc, but delivered Apple releases must follow this instruction.

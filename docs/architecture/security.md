@@ -80,7 +80,7 @@ Default `srtp` mode for new accounts is not decided (SEC-1).
 
 | Practice | Detail |
 |---|---|
-| Sanitizers | ASan+UBSan and TSan CMake presets (ADR 0008) run in CI |
+| Sanitizers | ASan+UBSan and TSan CMake presets (ADR 0008), run locally (no hosted CI since 2026-12-02) |
 | Fuzzing targets | URI parser, dial-string/destination normaliser, host:port parser, DTMF digit validator, display-string sanitiser (libFuzzer targets with corpus); SDP/SIP parsing is PJSIP's, fuzzed through a harness feeding raw messages (scope open, SEC-5) |
 | Language practice | C++20 core with RAII; no raw owning pointers; bounds-checked containers at boundaries; exceptions never cross the ABI |
 | Compiler hardening | Stack protector, `_FORTIFY_SOURCE`, PIE/ASLR, CFG on Windows, RELRO (flags to be fixed in CMake presets) |
@@ -94,8 +94,8 @@ Default `srtp` mode for new accounts is not decided (SEC-1).
 | PJSIP 2.17 | `third_party/pjsip.version` + sha256 | Track Teluu security advisories/release notes; upgrade by pin change plus interop suite |
 | OpenSSL 3 | build pin | Track OpenSSL advisories; rebuild all platforms |
 | libsrtp, Opus, SQLite | build pins | Track upstream advisories |
-| Platform deps (Qt, .NET, Compose) | package managers | Dependabot-style alerts on GitHub Actions workflow (tooling choice open, SEC-6) |
-| SBOM | Generated in CI (format open, SEC-6) | |
+| Platform deps (Qt, .NET, Compose) | package managers | Dependabot-style alerts (tooling choice open, SEC-6; no GitHub Actions) |
+| SBOM | Generated at release time (format open, SEC-6) | |
 | Reporting | `SECURITY.md` with private disclosure channel (contents open) | |
 
 ## 9. Secure defaults

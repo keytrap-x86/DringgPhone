@@ -17,3 +17,49 @@ The desktop app is the native Go/MyGo application in `apps/desktop-mygo`. Read t
 Run checks from that module through `./scripts/env.sh` or `make check`. Agents must use headless tests/PNG renders only: never launch the app, `mygo dev`, live SIP tests or deployed hosted services. Never access production application data or real credential stores. Development identity: `org.dringg.phone.mygo.dev`. Windows/Linux cross-compilation is not runtime verification. Recommendations remain proposals until accepted.
 
 Native autopilot uses the pinned local module `apps/desktop-mygo/internal/nativeautomationbridge` and actual native windowHost memory tests (`autopilot_native_test.go`). Keep the nested module in build/vet/module/test/cross checks and in no-web source scanning. Do not patch the SDK cache, expose a general automation listener, store field values/Context in probes, bypass native widget handlers or weaken tracked-account ownership/cancellation. Real GUI/provider autopilot runs remain owner-operated.
+
+## Windows builds from the Mac
+
+Windows x64 packages are built from this Mac in the local UTM VM `winbuild-arm` (Windows Server 2025 ARM64; the x64 toolchain
+runs under Windows' x64 emulation and the outputs are x64). The owner ran the 0.5.0 standalone release built this way on a real
+Windows x64 PC on 2026-12-02. Use `~/bin/winbuild`: it starts the VM, waits for SSH (`ssh winbuild`), runs the command in
+`C:\src\DringgPhone`, copies the artifacts back and, with `-s`, shuts the VM down. The script, the SSH entry and the VM belong to
+this Mac, not to the repository; on another machine use a native Windows x64 PC as `docs/packaging.md` describes.
+
+A desktop release means all three shipped targets unless the owner says otherwise. One command builds them from this Mac:
+
+```bash
+pnpm release:desktop            # darwin/arm64, darwin/amd64 and windows/amd64; name targets to build fewer
+```
+
+`scripts/release-desktop.sh` chains the macOS production workflow of `docs/packaging.md` for both architectures (core, Developer
+ID signature, notarization, staple, signed update files) and, meanwhile, `pnpm release:desktop:mygo` in the VM. Everything lands
+in `build/desktop-mygo/dist/production-<version>-<date>/` (Windows files in `windows-amd64/`). It refuses uncommitted tracked
+changes, because the VM only builds commits, and it uploads nothing. Executed end to end on 2026-12-02 (0.5.0, commit `63ae117`,
+folder `script-test-0.5.0-20261202`: both notary verdicts Accepted, Gatekeeper accepted, Windows checks passed).
+
+For a single Windows build by hand: the VM has no GitHub credentials and builds commits only, never uncommitted edits. Send the
+commit first:
+
+```bash
+git bundle create ~/VMs/winbuild/DringgPhone.bundle HEAD
+scp -q ~/VMs/winbuild/DringgPhone.bundle winbuild:C:/winbuild/
+~/bin/winbuild -d 'C:\src\DringgPhone' -- 'git fetch -q C:\winbuild\DringgPhone.bundle HEAD; git checkout -q --detach FETCH_HEAD; git log --oneline -1'
+```
+
+Dev package (no signing key):
+
+```bash
+~/bin/winbuild -s -d 'C:\src\DringgPhone' -a 'build\desktop-mygo\dist\dringgphone-dev-*-windows-amd64.zip' -o <folder> -- '$env:DRINGG_GO_ONLINE = "1"; pnpm build:desktop:mygo'
+```
+
+Standalone release, installer and update files (uses the update signing key stored in the VM; only when the owner asks for a
+Windows release):
+
+```bash
+~/bin/winbuild -s -d 'C:\src\DringgPhone' -a 'build\desktop-mygo\dist\vm-release\*' -o <folder> -- '$env:DRINGG_UPDATE_KEY_FILE = "$env:APPDATA\mygo\update-keys\mygo-update.key"; $env:DRINGG_DIST_SUBDIR = "vm-release"; $env:DRINGG_GO_ONLINE = "1"; pnpm release:desktop:mygo'
+```
+
+A build in the VM is not runtime verification: nothing is launched there, and each release still needs the owner's run on a real
+Windows x64 PC. Building publishes nothing; uploading a release needs its own authorization. Keep the signing key out of logs
+and out of the copied artifacts.

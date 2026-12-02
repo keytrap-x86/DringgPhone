@@ -269,6 +269,15 @@ const tasks = {
   },
 
   // ---- native Go/MyGo desktop (separate app and shared SIP library) ----
+  // Every shipped desktop target from this Mac: macOS arm64 and Intel (signed, notarized, with update files) and
+  // Windows x64 (built in the local Windows VM). Nothing is uploaded.
+  "release:desktop"() {
+    const targets = args[0] === "--" ? args.slice(1) : args;
+    if (targets.includes("--help")) { console.log("usage: pnpm release:desktop [darwin/arm64] [darwin/amd64] [windows/amd64]"); return; }
+    macOnly("chains the macOS release workflow and the Windows VM build; on a Windows PC use release:desktop:mygo");
+    sh("scripts/release-desktop.sh", targets);
+  },
+
   "release:desktop:mygo"() {
     const releaseArgs = args[0] === "--" ? args.slice(1) : args;
     const usage = "usage: pnpm release:desktop:mygo [--platform windows/amd64]";

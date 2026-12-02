@@ -673,6 +673,7 @@ func (c *Core) shutdownSequence() {
 	b, pumpOn := c.bundle, c.pumpOn
 	c.engMu.Unlock()
 	c.log.printf("quit: engine stopped, event thread joined=%t; exit %d", b == nil || pumpOn, c.ExitCode())
+	c.log.j.closeFile(time.Second)
 }
 
 // boundedStep runs f on its own goroutine and waits for it at most d (and not past the sequence's deadline, with a floor of

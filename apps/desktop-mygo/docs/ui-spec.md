@@ -496,7 +496,7 @@ History rows and OS notifications come from the core's own records and still sho
 
 ### 4.9 Settings shell and General
 
-Shell: `Tabs` (pane list on wide/medium left, top pill tabs on compact) General / Accounts / Audio (Settings, User, Volume2 icons); last pane remembered (UI-192). `Mod+,` from inside Settings does nothing (UI-193).
+Shell: `Tabs` (pane list on wide/medium left, top pill tabs on compact) General / Accounts / Audio / Logs (Settings, User, Volume2, Activity icons; Logs is this app's own pane, 4.12); last pane remembered (UI-192). `Mod+,` from inside Settings does nothing (UI-193).
 
 | Control | Kit | Label EN / FR | Action | Enabled | A11y | Rows |
 |---|---|---|---|---|---|---|
@@ -553,7 +553,18 @@ Opening General refreshes autostart, handler and notification statuses (UI-201).
 | Caption | Text | "Changes apply immediately, also during a call." | none | always | none | UI-210 |
 | Error | `Notice` error | audio-error | none | on failure | alert | UI-210 |
 
----
+### 4.12 Settings > Logs (NEW 2026-12-02, no row)
+
+"Logs" / "Journal": what the app did since it started, to diagnose a problem afterwards. Pane id `logs`, last in the list.
+
+| Control | Kit | Label EN / FR | Action | Enabled | A11y |
+|---|---|---|---|---|---|
+| About | `Card`: two help lines | "What the app did since it started, newest first: accounts, network, calls, updates. It holds no call number, no name and no password; folder paths of this computer may appear."; then "Also saved in: {path}" / "Également enregistré dans : {path}", or "Kept in memory only: it is lost when the app quits." | none | always | text |
+| Copy | `Button` outline, Copy icon | "Copy the logs" / "Copier le journal"; then the status "Copied." / "Copié." until a new line arrives | every line the journal holds (up to 500), oldest first, with full date and time, to the clipboard | at least one line | button by label; status |
+| Lines | `Card`: list, mono (`tokens.ListRowMeta`), time `HH:MM:SS` muted then the text, wrapping | the newest 200 lines, newest first; "Nothing yet." / "Rien pour l'instant." when empty; "{n} older lines are not shown; ..." when more exist | none | always | list "Log lines" / "Lignes du journal" |
+
+The lines are English (they are for a diagnosis, like the stderr lines they copy). The window is redrawn for a new line only while
+this pane is shown (`Core.SettingsPaneShown`). What is logged and what never is: `docs/conventions.md`, "The journal".
 
 ## 5. Status area (account state and call-receiving device)
 

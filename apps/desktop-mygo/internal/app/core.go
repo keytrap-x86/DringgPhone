@@ -55,6 +55,8 @@ type Core struct {
 	opts Options
 	boot *Boot
 	log  *logger
+	// logsPane: Settings shows the Logs pane, so a new line redraws the screens.
+	logsPane atomic.Bool
 
 	identity platform.AppIdentity
 	loc      store.Locations
@@ -207,6 +209,18 @@ func (b *Boot) Build() (*Core, error) {
 	d, o := b.deps, b.opts
 	c := &Core{deps: d, opts: o, boot: b, log: b.log, identity: b.identity, loc: b.loc, steps: &stepLog{}, quitDone: make(chan struct{})}
 	c.steps.add("identity")
+	// The journal wakes the screens only while the Logs pane shows it.
+	wake := func() {
+		if c.logsPane.Load() && c.pub != nil {
+			c.signalUI()
+		}
+	}
+	c.log.j.wake.Store(&wake)
+	if d.LogFile != "" {
+		if err := c.log.j.openFile(d.LogFile); err != nil {
+			c.log.printf("the log file is unavailable, the journal stays in memory: %v", err)
+		}
+	}
 	fail := func(err error) (*Core, error) {
 		c.teardownPartial()
 		return nil, err
@@ -335,11 +349,24 @@ func (b *Boot) Build() (*Core, error) {
 		if factory == nil {
 			factory = RealRealtime
 		}
+		// The views arrive serialised. The error of a view is one of the fixed messages of the realtime package: the log says
+		// when it changes, so a link that stays on "Reconnecting…" can be explained (the screens only show the chip).
+		lastRealtimeError := ""
 		rt, err := factory(realtime.Config{
 			Store: c.store, Secrets: c.secrets, Routing: c.applyRoutes,
-			Publish: func(realtime.View) { c.signalUI() }, QuietAfterStop: true,
+			Publish: func(v realtime.View) {
+				if e := v.Error.UnwrapOr(""); e != lastRealtimeError {
+					if lastRealtimeError = e; e == "" {
+						c.log.printf("realtime: recovered")
+					} else {
+						c.log.printf("realtime: %s", e)
+					}
+				}
+				c.signalUI()
+			}, QuietAfterStop: true,
 			DirectRecovery: c.observeDirectRecovery,
 			Handoffs:       c.observeHandoffs,
+			Diagnostics:    func(line string) { c.log.printf("realtime %s", line) },
 		})
 		if err != nil {
 			c.log.printf("realtime unavailable: %v", err)
@@ -371,6 +398,7 @@ func (b *Boot) Build() (*Core, error) {
 
 // teardownPartial releases what a failed Build created, in reverse order. Safe at any point of Build.
 func (c *Core) teardownPartial() {
+	defer c.log.j.closeFile(time.Second)
 	if c.realtime != nil {
 		c.realtime.Stop()
 	}

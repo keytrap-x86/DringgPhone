@@ -55,6 +55,9 @@ type Config struct {
 	// Handoffs receives every successful handoff listing (see handoff.go). It is called on the handoff goroutine and must
 	// only enqueue. Optional.
 	Handoffs func(HandoffObservation)
+	// Diagnostics receives one line when a request to the service starts failing, fails differently or works again
+	// ("/v1/realtime/sync: timeout"). The line holds no secret and no identifier. It must not block. Optional.
+	Diagnostics func(string)
 	// QuietAfterStop is an opt-in of this port (default false = the Rust behaviour). In Rust the subscriber can still
 	// receive views after Stop: the worker's own publication is gated by the stop latch (publish_current_at,
 	// lib.rs:794), but native_changed publishes through Client::publish (lib.rs:770-774), which has no gate, so a
@@ -89,6 +92,7 @@ type deps struct {
 	hostname  func() (string, error)
 	total     time.Duration
 	realtime  time.Duration
+	diag      *diagnostics
 }
 
 func productionDeps() *deps {
@@ -98,7 +102,7 @@ func productionDeps() *deps {
 
 func (d *deps) newHTTP() *httpClient {
 	h := newHTTPClient(d.rt, d.base)
-	h.total, h.realtime = d.total, d.realtime
+	h.total, h.realtime, h.diag = d.total, d.realtime, d.diag
 	return h
 }
 
@@ -224,6 +228,9 @@ func startChecked(cfg Config, d *deps) (*Client, error) {
 	}
 	if d.rt == nil {
 		return nil, errNilTransport
+	}
+	if cfg.Diagnostics != nil {
+		d.diag = newDiagnostics(cfg.Diagnostics)
 	}
 	c := newClient(d, cfg)
 	cfg.Store.SetIncomingAdmission(c.admit)

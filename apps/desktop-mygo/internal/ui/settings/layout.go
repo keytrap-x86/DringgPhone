@@ -19,6 +19,8 @@ func paneIcon(p present.SettingsPane) *ui.SVG {
 		return kit.IconUser
 	case present.SettingsPaneAudio:
 		return kit.IconVolume2
+	case present.SettingsPaneLogs:
+		return kit.IconActivity
 	}
 	return kit.IconSettings
 }

@@ -9,6 +9,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -100,6 +101,12 @@ func run() int {
 		},
 	}
 	deps := app.SystemDeps(os.Args[1:], host)
+	// The journal is also written to the identity's log folder (configureStorage ran first), except in a scripted or isolated run.
+	if parsed.Options.Autopilot == nil && !parsed.Options.NoOSIntegration {
+		if logs, err := mygo.App.Path(mygo.PathLogs); err == nil && logs != "" {
+			deps.LogFile = filepath.Join(logs, app.LogFileName)
+		}
+	}
 	var nativePilot *automation.Driver
 	if parsed.Options.Autopilot != nil {
 		var err error
@@ -260,7 +267,12 @@ func run() int {
 		var flow settings.Updates
 		if parsed.Options.Autopilot == nil && !parsed.Options.NoOSIntegration {
 			updates = newUpdates(mygo.App.WhenReady)
-			updates.Subscribe(func(selfupdate.Status) {
+			var lastPhase atomic.Int32
+			lastPhase.Store(-1)
+			updates.Subscribe(func(st selfupdate.Status) {
+				if st.Known && lastPhase.Swap(int32(st.Phase)) != int32(st.Phase) {
+					core.Logf("updates: %s", updateLogLine(st))
+				}
 				if w := win.get(); w != nil {
 					w.Update(func() {})
 				}

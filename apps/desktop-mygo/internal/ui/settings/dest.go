@@ -68,6 +68,11 @@ type Core interface {
 
 	// CallLinkSettingsURI is the system settings page where the user confirms the default handler ("" when none). Cheap.
 	CallLinkSettingsURI() string
+	// LogLines are the newest lines of the app's journal, oldest first, with their revision; LogRevision moves with every line;
+	// LogFile is the path of the journal's file ("" when it is kept in memory only). Cheap, never block.
+	LogLines() ([]app.LogLine, uint64)
+	LogRevision() uint64
+	LogFile() string
 	// SettingsPaneShown tells which pane is on screen (None: none). Cheap, never blocks.
 	SettingsPaneShown(pane domain.Option[present.SettingsPane])
 }
@@ -98,10 +103,11 @@ type Dest struct {
 	// panes is the state of the list of panes.
 	panes kit.RowListState
 
-	gen general
-	acc accounts
-	aud audio
-	rt  ringtoneState
+	gen  general
+	acc  accounts
+	aud  audio
+	logs logs
+	rt   ringtoneState
 	// filePicker is the file chooser of the ringtone (the system's own dialog; a test injects a fake).
 	filePicker Picker
 
@@ -399,6 +405,8 @@ func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 		d.accountsPane(c, env, loc, f)
 	case present.SettingsPaneAudio:
 		d.audioPane(c, env, loc, f)
+	case present.SettingsPaneLogs:
+		d.logsPane(c, env, loc, f)
 	default:
 		d.generalPane(c, env, loc, f)
 	}

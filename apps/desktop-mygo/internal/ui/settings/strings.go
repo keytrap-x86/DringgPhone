@@ -97,6 +97,15 @@ const (
 	kUpdInstallFailed
 	kUpdRetry
 	kUpdNotes
+	// The Logs pane (logs.go).
+	kLogsHelp
+	kLogsFile
+	kLogsMemory
+	kLogsCopy
+	kLogsCopied
+	kLogsList
+	kLogsEmpty
+	kLogsOlder
 	numKeys
 )
 
@@ -169,6 +178,15 @@ var table = map[key]entry{
 	kUpdInstallFailed:  {"The update could not be installed.", "La mise à jour n’a pas pu être installée."},
 	kUpdRetry:          {"Try again", "Réessayer"},
 	kUpdNotes:          {"What’s new", "Nouveautés"},
+
+	kLogsHelp:   {"What the app did since it started, newest first: accounts, network, calls, updates. It holds no call number, no name and no password; folder paths of this computer may appear.", "Ce que l’application a fait depuis son lancement, du plus récent au plus ancien\u00a0: comptes, réseau, appels, mises à jour. Il ne contient ni numéro d’appel, ni nom, ni mot de passe\u00a0; des chemins de dossiers de cet ordinateur peuvent y figurer."},
+	kLogsFile:   {"Also saved in: {path}", "Également enregistré dans\u00a0: {path}"},
+	kLogsMemory: {"Kept in memory only: it is lost when the app quits.", "Conservé en mémoire seulement\u00a0: il est perdu à la fermeture de l’application."},
+	kLogsCopy:   {"Copy the logs", "Copier le journal"},
+	kLogsCopied: {"Copied.", "Copié."},
+	kLogsList:   {"Log lines", "Lignes du journal"},
+	kLogsEmpty:  {"Nothing yet.", "Rien pour l’instant."},
+	kLogsOlder:  {"{count} older lines are not shown; “Copy the logs” takes them all.", "{count} lignes plus anciennes ne sont pas affichées\u00a0; «\u00a0Copier le journal\u00a0» les prend toutes."},
 }
 
 func isFrench(loc i18n.Localizer) bool {

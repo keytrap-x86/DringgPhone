@@ -37,6 +37,9 @@ type core struct {
 	Tray app.TrayStatus
 	TLS  domain.Option[domain.TlsStatus]
 	URI  string
+	// Logs and LogPath are the journal the Logs pane reads.
+	Logs    []app.LogLine
+	LogPath string
 	// Meta edits the session facts of the snapshot.
 	Meta func(*intents.Meta)
 
@@ -260,6 +263,12 @@ func (c *core) CallLinkSettingsURI() string { return c.URI }
 func (c *core) SettingsPaneShown(p domain.Option[present.SettingsPane]) {
 	c.Shown = append(c.Shown, p)
 }
+
+func (c *core) LogLines() ([]app.LogLine, uint64) {
+	return append([]app.LogLine(nil), c.Logs...), uint64(len(c.Logs))
+}
+func (c *core) LogRevision() uint64 { return uint64(len(c.Logs)) }
+func (c *core) LogFile() string     { return c.LogPath }
 
 var _ shell.Core = (*core)(nil)
 var _ settings.Core = (*core)(nil)

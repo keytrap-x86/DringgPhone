@@ -167,6 +167,7 @@ func (c *Core) react(old, cur *state.AppState) {
 	// the set is pruned against the LATEST state, not the pair's (the pair may be older than the marks): the snapshot
 	// carries it and the wake-up after this batch publishes the change
 	c.unv.prune(c.store.State())
+	c.logTransitions(old, cur)
 	if c.os != nil {
 		c.os.stateChanged(old, cur)
 	}

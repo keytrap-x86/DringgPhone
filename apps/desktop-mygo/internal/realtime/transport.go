@@ -45,6 +45,8 @@ type httpClient struct {
 	base     string
 	total    time.Duration
 	realtime time.Duration
+	// diag is told the outcome of every request (nil: nobody listens).
+	diag *diagnostics
 }
 
 // newProductionTransport is the transport of the shipped client (RT-001): no proxy, 4 s connect (TCP and TLS),
@@ -117,15 +119,22 @@ func (h *httpClient) exchangeCtx(parent context.Context, path string, headers []
 	client := &http.Client{Transport: h.rt, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
+		h.diag.note(path, transportCause(err))
 		return reply{}, ErrFailure
 	}
 	defer resp.Body.Close()
+	h.diag.note(path, statusCause(path, resp.StatusCode))
 	out := reply{status: resp.StatusCode, retryAfter: resp.Header.Get("Retry-After")}
 	if readIf == nil || !readIf(resp.StatusCode) {
 		return out, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil || len(data) > maxBody {
+		if err != nil {
+			h.diag.note(path, transportCause(err))
+		} else {
+			h.diag.note(path, "answer too large")
+		}
 		return reply{}, ErrFailure
 	}
 	out.body = data

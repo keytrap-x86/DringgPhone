@@ -135,6 +135,9 @@ type Deps struct {
 	Release bool
 	Stdout  io.Writer
 	Stderr  io.Writer
+	// LogFile is where the journal is also written (see journal.go); "": in memory only. Production: dringg.log in the log
+	// folder of the identity. The file is opened by Build, so only by the instance that runs.
+	LogFile string
 	// Started is the process start (the "[ 0.123s dringg]" stamps); Now the wall clock.
 	Started time.Time
 	Now     func() time.Time

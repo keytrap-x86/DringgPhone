@@ -624,6 +624,7 @@ func (c *Core) AppActivated() {
 // SettingsPaneShown tells the core which settings pane is open (None: the window closed). The audio-hardware source is armed
 // only while a call is live or the Audio pane is open; the General pane re-reads the OS statuses.
 func (c *Core) SettingsPaneShown(pane domain.Option[present.SettingsPane]) {
+	c.logsPane.Store(pane == domain.Some(present.SettingsPaneLogs))
 	if c.os == nil {
 		return
 	}

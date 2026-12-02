@@ -21,6 +21,7 @@
     "test:android": "node scripts/run.mjs test:android",
     "test:android:device": "node scripts/run.mjs test:android:device",
     "build:desktop:mygo": "node scripts/run.mjs build:desktop:mygo",
+    "release:desktop": "node scripts/run.mjs release:desktop",
     "release:desktop:mygo": "node scripts/run.mjs release:desktop:mygo",
     "test": "node scripts/run.mjs test",
     "test:core": "node scripts/run.mjs test:core",

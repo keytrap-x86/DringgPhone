@@ -17,6 +17,19 @@ the notary service. No workflow launches, installs, publishes or deploys the app
 confined to the output folder (`safe_rm` in `scripts/package-lib.sh`: no `..`, no symbolic link, the resolved path must lie
 strictly inside the resolved output folder). `mygo.json`'s `version` must match `^[0-9A-Za-z.+-]+$` before it is used in a path.
 
+## All desktop targets in one command (macOS)
+
+`pnpm release:desktop [darwin/arm64] [darwin/amd64] [windows/amd64]` (`scripts/release-desktop.sh`, Apple Silicon Mac only;
+default: all three) chains the workflows below without changing them: for each macOS architecture `build-core.sh`,
+`package-macos-release`, `finalize-macos-release` (polled until Apple's verdict) and `update-files-macos-release`; for Windows,
+`pnpm release:desktop:mygo` of the same commit in the local Windows VM through `~/bin/winbuild` (root `AGENTS.md`), run in the
+background while the macOS targets build. Output: `dist/production-<version>-<date>/`, with the Windows executable, installer,
+update archive, manifest and deltas in `windows-amd64/` and the VM's log in `windows-build.log`. Defaults: the Developer ID
+identity and notary profile of the standing signing instruction, and the update key in the user configuration folder
+(`DRINGG_UPDATE_KEY_FILE` overrides it; the VM has its own copy). Uncommitted tracked changes are refused unless
+`DRINGG_RELEASE_ALLOW_DIRTY=1`. Nothing is launched, uploaded or published; a failed target makes the command exit 1 after
+the others finish. Executed on 2026-12-02 for 0.5.0 (`script-test-0.5.0-20261202`, not published).
+
 ## Fully static Windows release
 
 From the repository root:
@@ -182,8 +195,8 @@ strict signature, entitlement, notarization, stapler and Gatekeeper checks of th
 
 Input: `build/desktop-mygo/core-macos-aarch64/libdringg.dylib` (or `DRINGG_CORE_LIB`), built by `make core`
 (`scripts/build-core.sh`, which needs the pinned PJSIP/OpenSSL/Opus install under `third_party/install/macos-arm64`). `amd64`
-expects `build/desktop-mygo/core-macos-x86_64/libdringg.dylib` (or `DRINGG_CORE_LIB_AMD64`). `build-core.sh` still wires only arm64.
-The Intel core is built separately with explicit x86_64/macOS 14 CMake settings and pinned PJSIP/OpenSSL/Opus.
+expects `build/desktop-mygo/core-macos-x86_64/libdringg.dylib` (or `DRINGG_CORE_LIB_AMD64`), built by `scripts/build-core.sh x86_64`
+(cross-built on the arm64 Mac with x86_64/macOS 14 CMake settings and the pinned PJSIP/OpenSSL/Opus of `third_party/install/macos-x86_64`).
 An absent default/override reports "core library missing" (status 3).
 The script validates the library before using it: Mach-O `MH_DYLIB`,
 the architecture, and that it exports every `dg_*` function `internal/dgcore` binds (the list is read from the registration

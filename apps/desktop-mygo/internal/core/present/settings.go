@@ -20,20 +20,24 @@ const (
 	SettingsPaneGeneral SettingsPane = iota
 	SettingsPaneAccounts
 	SettingsPaneAudio
+	// SettingsPaneLogs is the journal of what the app did (desktop-mygo only; no Rust counterpart).
+	SettingsPaneLogs
 )
 
 // AllSettingsPanes lists the panes in display order (Rust `SettingsPane::ALL`).
 func AllSettingsPanes() []SettingsPane {
-	return []SettingsPane{SettingsPaneGeneral, SettingsPaneAccounts, SettingsPaneAudio}
+	return []SettingsPane{SettingsPaneGeneral, SettingsPaneAccounts, SettingsPaneAudio, SettingsPaneLogs}
 }
 
-// ID is the stored, untranslated value (Rust `as_str`): "general", "accounts", "audio".
+// ID is the stored, untranslated value (Rust `as_str`): "general", "accounts", "audio", "logs".
 func (p SettingsPane) ID() string {
 	switch p {
 	case SettingsPaneAccounts:
 		return "accounts"
 	case SettingsPaneAudio:
 		return "audio"
+	case SettingsPaneLogs:
+		return "logs"
 	}
 	return "general"
 }
@@ -45,6 +49,8 @@ func (p SettingsPane) Title(loc i18n.Localizer) string {
 		return loc.T(i18n.SettingsAccounts)
 	case SettingsPaneAudio:
 		return loc.T(i18n.SettingsAudio)
+	case SettingsPaneLogs:
+		return i18n.SettingsLogsTitle(loc.Language())
 	}
 	return loc.T(i18n.SettingsGeneral)
 }

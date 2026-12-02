@@ -22,12 +22,18 @@ type logger struct {
 	now     func() time.Time
 	started time.Time
 	tag     string
+	// j keeps every line for the Logs pane and the log file (nil: stderr only).
+	j *journal
 }
 
 func (l *logger) printf(format string, a ...any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	fmt.Fprintf(l.w, "[%6.3fs %s] %s\n", l.now().Sub(l.started).Seconds(), l.tag, fmt.Sprintf(format, a...))
+	now, msg := l.now(), cleanLogLine(fmt.Sprintf(format, a...))
+	fmt.Fprintf(l.w, "[%6.3fs %s] %s\n", now.Sub(l.started).Seconds(), l.tag, msg)
+	if l.j != nil {
+		l.j.add(now, msg)
+	}
 }
 
 // randomIDs is the production platform.IDGenerator (random UUIDs).
@@ -83,7 +89,7 @@ type FatalNotice struct{ Title, Message string }
 // instance, an error. Safe to call from the main goroutine before the UI toolkit runs.
 func NewBoot(d Deps, o Options) BootResult {
 	d = d.withDefaults()
-	b := &Boot{deps: d, opts: o, log: &logger{w: d.Stderr, now: d.Now, started: d.Started, tag: "dringg"}}
+	b := &Boot{deps: d, opts: o, log: &logger{w: d.Stderr, now: d.Now, started: d.Started, tag: "dringg", j: &journal{}}}
 	env := NormalizeEnv(d.Env)
 	d.Env = env
 	b.deps.Env = env

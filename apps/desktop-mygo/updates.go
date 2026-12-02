@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"dringgphone/desktop/internal/app"
+	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/platform/selfupdate"
 	"dringgphone/desktop/internal/prefs"
 )
@@ -321,4 +322,30 @@ type exitToolkit struct {
 	Exit      func(code int)
 	Relaunch  func()
 	AfterFunc func(d time.Duration, f func())
+}
+
+// updateLogLine is what the journal says when the update flow changes phase: the phase and the version, and the updater's own
+// failure text (sanitised and bounded). Download progress is not logged.
+func updateLogLine(st selfupdate.Status) string {
+	version := present.Sanitize(st.Version, 40)
+	switch st.Phase {
+	case selfupdate.Idle:
+		if !st.Supported {
+			return "this copy does not update itself"
+		}
+		return "idle, running version " + present.Sanitize(st.Current, 40)
+	case selfupdate.Checking:
+		return "checking"
+	case selfupdate.UpToDate:
+		return "up to date"
+	case selfupdate.Available:
+		return "version " + version + " is available"
+	case selfupdate.Downloading:
+		return "downloading version " + version
+	case selfupdate.Ready:
+		return "version " + version + " is installed; it runs after a restart"
+	case selfupdate.Failed:
+		return "failed: " + present.Sanitize(st.Err, 200)
+	}
+	return "unknown phase"
 }

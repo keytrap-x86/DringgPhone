@@ -84,7 +84,7 @@ What MyGo v0.10.0 writes, read from its source (`paths.go`, `locale_file.go`, `l
 | `recent-documents.json`, document recovery folders (document API only) | `recent_docs.go`, `document_recovery.go` | `PathUserData` | yes |
 | `restoration.state` (phones, `mygo dev`) | `restore.go` | `PathUserData` | yes |
 | page sessions (Linux; web views only, refused by `internal/noweb`) | `session.go` | `PathUserData`, `PathCache` | yes |
-| logs | MyGo writes none; the app uses `PathLogs` | `PathLogs` | yes |
+| logs: `dringg.log` and one older file `dringg.log.1` (rotated at 1 MiB; mode 0600, folder 0700) | MyGo writes none; the app's journal (`internal/app/journal.go`), on its own goroutine | `PathLogs` | yes |
 | macOS language (`SetLocale`: `AppleLanguages`) | darwin backend, CFPreferences | defaults domain of the bundle id | no: not a file under a path; Dev uses `org.dringg.phone.mygo.dev`, production uses `org.dringg.phone.mygo` (profile tests pin both; an unpackaged binary uses its executable name) |
 | single-instance socket and lock (only `RequestSingleInstanceLock`) | `single_instance.go` | temp or `XDG_RUNTIME_DIR`, `mygo-<uid>-<hash of identifier+name>.sock` | no: the name carries the identifier, nothing is written under a data folder |
 | `mygo dev` state | `ui/devstate.go` | `<UserCacheDir>/mygo-dev-state` | no: `mygo dev` only, named after the executable |
@@ -142,6 +142,23 @@ titles and the single-instance key, so the three `SetPath` calls are used instea
 - Do not call `mygo.Theme.IsDark`, `App.PreferredLanguages` or anything that needs the running app from
   constructors or `NewTester` code: they panic before `Run`. Use `theme.Of(c)` / `Controller.T` inside views.
 - No secrets in logs, snapshots or preference files.
+
+## The journal (2026-12-02)
+- Every line of the app's logger (`Core.log.printf`, `Core.Logf` for code outside the core) goes to stderr as before, to a ring
+  of the newest 500 lines (Settings > Logs, `docs/ui-spec.md` 4.12) and, in a normal run, to `dringg.log` in the identity's log
+  folder. No file under `--autopilot` or `--no-os-integration`, nor in tests (`Deps.LogFile` is empty). The file is opened by
+  `Build`, so only by the instance that runs; a second launch that hands over writes nothing.
+- Logging never waits for the disk: the file has its own goroutine and a bounded queue; lines that do not fit are dropped and
+  counted in the file. The file is closed at the end of the quit sequence. A Go panic trace goes to stderr only.
+- Logged on change only (`logTransitions`, on the publisher goroutine): the engine, the network, each saved account's
+  registration, each call's states, the update flow's phases (`main.go`), and the realtime link (the failing request and its
+  cause, `internal/realtime/diagnostics.go`).
+- A line names an account by its position ("account 1") and a call by its number in the run; it may carry a SIP status and the
+  reason a server gave, through `present.Sanitize`. It never holds an address, a name, a number, a password or a token. As a
+  second guard every line passes `cleanLogLine` (one line, 400 characters, `sip:`/`sips:`/`tel:` and bare `user@host` addresses
+  replaced) before it
+  reaches stderr, the ring or the file. `TestLogTransitionsSayWhatChangedWithoutAnyAddress` is the canary: extend it with any
+  new kind of line. A line may hold a folder path of this computer (the data folder at start, a file that could not be written).
 
 ## Theme and motion
 - First line of every root view: `env := manager.Apply(c)`. Everywhere else `theme.Of(c)`.

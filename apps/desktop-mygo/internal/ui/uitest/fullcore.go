@@ -28,6 +28,9 @@ type FullCore struct {
 	Tray app.TrayStatus
 	TLS  domain.Option[domain.TlsStatus]
 	URI  string
+	// Logs and LogPath are the journal the Logs pane reads.
+	Logs    []app.LogLine
+	LogPath string
 
 	// the models owned by the SLOW lane
 	Audio    *intents.AudioDeviceModel
@@ -262,3 +265,10 @@ func (c *FullCore) CallLinkSettingsURI() string { return c.URI }
 
 // SettingsPaneShown records nothing.
 func (c *FullCore) SettingsPaneShown(domain.Option[present.SettingsPane]) {}
+
+// LogLines, LogRevision and LogFile are the journal a test injects (Logs, LogPath); the revision is the number of lines.
+func (c *FullCore) LogLines() ([]app.LogLine, uint64) {
+	return append([]app.LogLine(nil), c.Logs...), uint64(len(c.Logs))
+}
+func (c *FullCore) LogRevision() uint64 { return uint64(len(c.Logs)) }
+func (c *FullCore) LogFile() string     { return c.LogPath }

@@ -68,6 +68,8 @@ type Options struct {
 	NoOSIntegration bool
 	// StartInTray: start without a window when a tray is shown and the keep-running preference is on.
 	StartInTray bool
+	// Relaunched: this instance was started by the app in its own place after an update was installed (RelaunchedFlag).
+	Relaunched bool
 	// Trace: one stderr line per core event and per autopilot step.
 	Trace bool
 	// Lang overrides the language ("" = none; the environment DRINGG_LANG is the second source).
@@ -101,9 +103,10 @@ type ParseResult struct {
 
 // ValueFlags are the flags that consume the NEXT argument as their value. links.ParseInvocation skips those values in the
 // link scan, so `--autopilot sip:1001@x` is an autopilot run, not a link launch; Parse's own loop reads them identically.
-// RelaunchedFlag is the argument the app gives the instance it starts in its place after an update was installed. It has no
-// effect; it exists because the toolkit replays the arguments of this launch when a relaunch is given none, and a restart must
-// not start in the tray or fill the dial field again because this launch did.
+// RelaunchedFlag is the argument the app gives the instance it starts in its place after an update was installed
+// (Options.Relaunched). Such an instance never restarts by itself for another update: an update that did not take (a swap that
+// failed, a feed that names a version the archive is not) must not make the app restart in a loop. It also exists because the
+// toolkit replays the arguments of this launch when a relaunch is given none.
 const RelaunchedFlag = "--relaunched"
 
 var ValueFlags = []string{"--autopilot", "--watchdog", "--exit-after", "--lang"}
@@ -124,7 +127,7 @@ var ValueFlags = []string{"--autopilot", "--watchdog", "--exit-after", "--lang"}
 //     override it would run against the user's own development accounts); a missing one is a stderr message and exit
 //     code 2. The user is DRINGG_AUTOPILOT_USER, default "1003".
 //   - DEVIATION from Rust: a launch for a call link (an `--open-link <link>` or any argument that looks like a call
-//     link) honours no flag at all, and keeps ONE link (Rust honoured flags and kept up to MAX_LINKS links). The
+//     link) honours no flag at all (but RelaunchedFlag, the app's own), and keeps ONE link (Rust honoured flags and kept up to MAX_LINKS links). The
 //     environment default DRINGG_NULL_AUDIO still applies (it is not a flag).
 func Parse(args []string, env LookupEnv) ParseResult {
 	var r ParseResult
@@ -143,6 +146,13 @@ func Parse(args []string, env LookupEnv) ParseResult {
 		o.LinkInvocation = true
 		if inv.HasLink() {
 			o.Links = []string{inv.Link}
+		}
+		// The one flag a link launch honours: the app's own mark of a restart after an update (it only keeps the instance
+		// from restarting by itself again; a launch that was opened for a link and updated itself first carries both).
+		for _, a := range args {
+			if a == RelaunchedFlag {
+				o.Relaunched = true
+			}
 		}
 		return r
 	}
@@ -191,7 +201,7 @@ func Parse(args []string, env LookupEnv) ParseResult {
 		case "--start-in-tray":
 			o.StartInTray = true
 		case RelaunchedFlag:
-			// the restart into an installed update (main.go): accepted, no effect
+			o.Relaunched = true // the restart into an installed update (main.go)
 		case "--help", "-h":
 			o.Help = true
 			r.Stdout = Usage + "\n"

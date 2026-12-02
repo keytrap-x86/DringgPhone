@@ -188,6 +188,12 @@ func (r *rig) phase(p Phase) Status {
 	return r.until("the phase", func(st Status) bool { return st.Phase == p })
 }
 
+// manualRig is a rig whose automatic preference is off: nothing is checked or installed unless the test asks.
+func manualRig(t *testing.T) *rig {
+	t.Helper()
+	return newRig(t, true, &memory{m: map[string]string{"updates.automatic": "false"}})
+}
+
 func (r *rig) start() Status {
 	r.t.Helper()
 	r.s.Start()
@@ -212,28 +218,34 @@ func TestUnsupportedBuildNeverChecks(t *testing.T) {
 	}
 }
 
-// The first background check runs after the first delay, an update found is published, and nothing installs by itself.
-func TestBackgroundCheckFindsAnUpdateAndDoesNotInstall(t *testing.T) {
-	r := newRig(t, true, nil)
+// The launch checks at once, whatever the age of the last check, installs what it finds without being asked, and ends Ready:
+// Available is never published in between, and the launch is told to wait, then to restart.
+func TestStartupCheckInstallsTheUpdateFound(t *testing.T) {
+	kv := &memory{m: map[string]string{"updates.last-check": "1799996400"}} // one hour before
+	r := newRig(t, true, kv)
 	rel := &fakeRelease{version: "1.3.0", notes: "notes"}
 	r.b.results = []checkResult{{rel: rel}}
 	st := r.start()
-	if !st.Supported || !st.Automatic || st.Phase != Idle {
+	if !st.Supported || !st.Automatic || st.Phase != Checking || st.StartupStep() != StartupWait {
 		t.Fatalf("status %+v", st)
 	}
-	if r.tm.last() != 10*time.Second {
-		t.Fatalf("first delay %v", r.tm.last())
-	}
-	r.tm.fire()
-	st = r.phase(Available)
-	if st.Version != "1.3.0" || st.Notes != "notes" || st.Manual || st.LastCheck.IsZero() {
+	st = r.until("ready", func(st Status) bool {
+		if st.Phase == Available {
+			t.Errorf("Available was published before the automatic install: %+v", st)
+		}
+		if st.Phase != Ready && st.StartupStep() != StartupWait {
+			t.Errorf("step %v in %+v", st.StartupStep(), st)
+		}
+		return st.Phase == Ready
+	})
+	if st.Version != "1.3.0" || st.Notes != "notes" || st.Manual || st.LastCheck.IsZero() || st.StartupStep() != StartupRestart {
 		t.Fatalf("status %+v", st)
 	}
-	if r.tm.last() != 24*time.Hour {
-		t.Fatalf("next check in %v", r.tm.last())
+	if rel.calls != 1 || r.b.count() != 1 {
+		t.Fatalf("%d installs, %d checks", rel.calls, r.b.count())
 	}
-	if rel.calls != 0 {
-		t.Fatal("the update was installed without being asked")
+	if r.tm.fire() {
+		t.Fatal("something is armed after the update was installed")
 	}
 	// the last check is kept (written after the publication: wait for the service's goroutines)
 	r.s.Close()
@@ -242,37 +254,126 @@ func TestBackgroundCheckFindsAnUpdateAndDoesNotInstall(t *testing.T) {
 	}
 }
 
-// A recent check (kept from the previous run) postpones the background check to the rest of the interval; a manual check runs anyway.
-func TestRecentCheckIsNotRepeatedButManualRuns(t *testing.T) {
-	kv := &memory{m: map[string]string{"updates.last-check": "1799996400"}} // one hour before
-	r := newRig(t, true, kv)
+// A launch that finds nothing goes on; the next check is a day later and is not repeated before.
+func TestStartupCheckUpToDate(t *testing.T) {
+	r := newRig(t, true, nil)
 	r.start()
-	r.tm.fire()
-	if r.b.count() != 0 {
-		t.Fatalf("checked %d times one hour after the last check", r.b.count())
-	}
-	if r.tm.last() != 23*time.Hour {
-		t.Fatalf("postponed by %v", r.tm.last())
-	}
-	r.s.Check()
 	st := r.phase(UpToDate)
-	if !st.Manual || r.b.count() != 1 {
-		t.Fatalf("status %+v, %d checks", st, r.b.count())
+	if st.Manual || st.StartupStep() != StartupProceed || r.tm.last() != 24*time.Hour {
+		t.Fatalf("status %+v, next in %v", st, r.tm.last())
+	}
+	r.tm.advance(time.Hour)
+	r.tm.fire()
+	if r.b.count() != 1 || r.tm.last() != 23*time.Hour {
+		t.Fatalf("%d checks, postponed by %v", r.b.count(), r.tm.last())
+	}
+	r.tm.advance(23 * time.Hour)
+	r.tm.fire()
+	r.phase(Checking)
+	r.phase(UpToDate)
+	if r.b.count() != 2 {
+		t.Fatalf("%d checks after a day", r.b.count())
 	}
 }
 
-// The automatic preference is read, obeyed and kept; turning it off disarms the timer and a manual check still works.
-func TestAutomaticPreference(t *testing.T) {
-	kv := &memory{m: map[string]string{"updates.automatic": "false"}}
+// A launch without network: the check fails quietly, the launch goes on, and the check is tried again (15 s, doubled, at most
+// 10 min) however recent the last completed one, until it completes; the update found then is installed.
+func TestOfflineStartRetriesUntilTheUpdateIsInstalled(t *testing.T) {
+	kv := &memory{m: map[string]string{"updates.last-check": "1799996400"}}
 	r := newRig(t, true, kv)
-	if st := r.start(); st.Automatic {
+	rel := &fakeRelease{version: "1.3.0"}
+	offline := errors.New("offline")
+	for i := 0; i < 8; i++ {
+		r.b.results = append(r.b.results, checkResult{err: offline})
+	}
+	r.b.results = append(r.b.results, checkResult{rel: rel})
+	r.start()
+	want := []time.Duration{15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 10 * time.Minute, 10 * time.Minute}
+	for i, d := range want {
+		st := r.phase(Failed)
+		if st.Manual || st.Err != "offline" || st.StartupStep() != StartupProceed {
+			t.Fatalf("failure %d: %+v", i, st)
+		}
+		if r.tm.last() != d {
+			t.Fatalf("retry %d in %v, want %v", i, r.tm.last(), d)
+		}
+		if !r.tm.fire() {
+			t.Fatalf("no retry armed after failure %d", i)
+		}
+	}
+	if st := r.phase(Ready); st.Version != "1.3.0" || st.Manual || rel.calls != 1 {
+		t.Fatalf("status %+v, %d installs", st, rel.calls)
+	}
+}
+
+// An automatic install that fails stays quiet: the update is Available (the user may install it), and it is tried again.
+func TestAutomaticInstallFailureIsQuietAndRetried(t *testing.T) {
+	r := newRig(t, true, nil)
+	rel := &fakeRelease{version: "1.3.0", err: errors.New("bad signature")}
+	r.b.results = []checkResult{{rel: rel}}
+	r.start()
+	r.phase(Downloading)
+	st := r.phase(Available)
+	if st.Manual || st.Err != "" || st.Version != "1.3.0" || st.StartupStep() != StartupProceed || r.tm.last() != 15*time.Second {
+		t.Fatalf("status %+v, retry in %v", st, r.tm.last())
+	}
+	rel.err = nil
+	if !r.tm.fire() {
+		t.Fatal("no retry armed")
+	}
+	r.phase(Ready)
+	if rel.calls != 2 || r.b.count() != 1 {
+		t.Fatalf("%d installs, %d checks", rel.calls, r.b.count())
+	}
+}
+
+// An update that cannot be installed is tried three times in a row, then only with the daily check: never a download every few
+// minutes.
+func TestAutomaticInstallTriesAreBounded(t *testing.T) {
+	r := newRig(t, true, nil)
+	rel := &fakeRelease{version: "1.3.0", err: errors.New("bad archive")}
+	r.b.results = []checkResult{{rel: rel}, {rel: rel}, {rel: rel}}
+	r.start()
+	for i, d := range []time.Duration{15 * time.Second, 30 * time.Second, 24 * time.Hour} {
+		r.phase(Downloading)
+		r.phase(Available)
+		if r.tm.last() != d {
+			t.Fatalf("after failure %d: next in %v, want %v", i+1, r.tm.last(), d)
+		}
+		if i < 2 {
+			r.tm.fire()
+		}
+	}
+	if rel.calls != 3 || r.b.count() != 1 {
+		t.Fatalf("%d installs, %d checks", rel.calls, r.b.count())
+	}
+	// a day later the feed is asked again; the same release gets one try a day
+	r.tm.advance(24 * time.Hour)
+	r.tm.fire()
+	r.phase(Checking)
+	r.phase(Downloading)
+	r.phase(Available)
+	if rel.calls != 4 || r.b.count() != 2 || r.tm.last() != 24*time.Hour {
+		t.Fatalf("%d installs, %d checks, next in %v", rel.calls, r.b.count(), r.tm.last())
+	}
+}
+
+// With the automatic preference off nothing is checked or installed by itself, and a launch does not wait; the user's check
+// finds the update and leaves the install to the user. Turning the preference on installs the update already known.
+func TestAutomaticPreference(t *testing.T) {
+	r := manualRig(t)
+	rel := &fakeRelease{version: "1.3.0"}
+	r.b.results = []checkResult{{rel: rel}}
+	if st := r.start(); st.Automatic || st.Phase != Idle || st.StartupStep() != StartupProceed {
 		t.Fatalf("status %+v", st)
 	}
-	if r.tm.fire() {
-		t.Fatal("a check is armed although automatic checks are off")
+	if r.tm.fire() || r.b.count() != 0 {
+		t.Fatal("checked or armed although automatic updates are off")
 	}
 	r.s.Check()
-	r.phase(UpToDate)
+	if st := r.phase(Available); !st.Manual || rel.calls != 0 {
+		t.Fatalf("status %+v, %d installs", st, rel.calls)
+	}
 	if r.tm.fire() {
 		t.Fatal("a manual check armed the background checks")
 	}
@@ -284,18 +385,22 @@ func TestAutomaticPreference(t *testing.T) {
 	r.s.SetAutomatic(false)
 	r.until("automatic off", func(st Status) bool { return !st.Automatic })
 	if r.tm.fire() {
-		t.Fatal("still armed after turning automatic checks off")
+		t.Fatal("still armed after turning automatic updates off")
 	}
+	r.s.SetAutomatic(true)
+	r.until("automatic on", func(st Status) bool { return st.Automatic })
+	r.tm.fire()
+	r.phase(Ready)
 	r.s.Close()
-	if v, _ := kv.Get("updates.automatic"); v != "false" {
-		t.Fatalf("kept %q", v)
+	if v, _ := r.kv.Get("updates.automatic"); v != "true" || rel.calls != 1 {
+		t.Fatalf("kept %q, %d installs", v, rel.calls)
 	}
 }
 
-// A failed manual check is Failed with its text; a failed background check keeps the update already found.
-func TestCheckFailures(t *testing.T) {
-	r := newRig(t, true, nil)
-	r.b.results = []checkResult{{err: errors.New("offline")}, {rel: &fakeRelease{version: "1.3.0"}}, {err: errors.New("offline again")}}
+// A failed manual check is Failed with its text.
+func TestManualCheckFailure(t *testing.T) {
+	r := manualRig(t)
+	r.b.results = []checkResult{{err: errors.New("offline")}, {rel: &fakeRelease{version: "1.3.0"}}}
 	r.start()
 	r.s.Check()
 	st := r.phase(Failed)
@@ -303,21 +408,37 @@ func TestCheckFailures(t *testing.T) {
 		t.Fatalf("status %+v", st)
 	}
 	r.s.Check()
-	r.phase(Available)
-	r.tm.advance(25 * time.Hour)
-	if !r.tm.fire() {
-		t.Fatal("no background check armed")
+	if st := r.phase(Available); st.Err != "" || st.Version != "1.3.0" {
+		t.Fatalf("status %+v", st)
 	}
-	r.phase(Checking)
-	st = r.phase(Available)
-	if st.Version != "1.3.0" || st.Err != "" || st.Manual {
-		t.Fatalf("the update found was lost: %+v", st)
+}
+
+// The step of a launch for every status.
+func TestStartupStep(t *testing.T) {
+	for _, tc := range []struct {
+		st   Status
+		want StartupStep
+	}{
+		{Status{}, StartupWait},
+		{Status{Known: true}, StartupProceed},
+		{Status{Known: true, Supported: true}, StartupProceed},
+		{Status{Known: true, Supported: true, Automatic: true}, StartupWait},
+		{Status{Known: true, Supported: true, Automatic: true, Phase: Checking}, StartupWait},
+		{Status{Known: true, Supported: true, Automatic: true, Phase: Downloading}, StartupWait},
+		{Status{Known: true, Supported: true, Automatic: true, Phase: Ready}, StartupRestart},
+		{Status{Known: true, Supported: true, Automatic: true, Phase: UpToDate}, StartupProceed},
+		{Status{Known: true, Supported: true, Automatic: true, Phase: Failed}, StartupProceed},
+		{Status{Known: true, Supported: true, Automatic: true, Phase: Available}, StartupProceed},
+	} {
+		if got := tc.st.StartupStep(); got != tc.want {
+			t.Errorf("%+v: step %v, want %v", tc.st, got, tc.want)
+		}
 	}
 }
 
 // Install downloads on request with bounded progress publications, ends Ready, and then neither checks nor installs again.
 func TestInstallReportsProgressAndEndsReady(t *testing.T) {
-	r := newRig(t, true, nil)
+	r := manualRig(t)
 	rel := &fakeRelease{version: "1.3.0", steps: [][2]int64{{10, 1000}, {11, 1000}, {12, 1000}, {500, 1000}, {1000, 1000}}}
 	r.b.results = []checkResult{{rel: rel}}
 	r.start()
@@ -352,7 +473,7 @@ func TestInstallReportsProgressAndEndsReady(t *testing.T) {
 
 // A failed install keeps the update and can be tried again.
 func TestInstallFailureCanBeRetried(t *testing.T) {
-	r := newRig(t, true, nil)
+	r := manualRig(t)
 	rel := &fakeRelease{version: "1.3.0", err: errors.New("bad signature")}
 	r.b.results = []checkResult{{rel: rel}}
 	r.start()
@@ -373,7 +494,7 @@ func TestInstallFailureCanBeRetried(t *testing.T) {
 
 // Close cancels a download in flight, returns, and publishes nothing afterwards; later calls do nothing.
 func TestCloseCancelsADownload(t *testing.T) {
-	r := newRig(t, true, nil)
+	r := manualRig(t)
 	rel := &fakeRelease{version: "1.3.0", block: true}
 	r.b.results = []checkResult{{rel: rel}}
 	r.start()
@@ -407,7 +528,7 @@ func TestCloseCancelsADownload(t *testing.T) {
 
 // Subscribers get the publications in order, a removed one gets none, and nil is ignored.
 func TestSubscribeOrderAndRemoval(t *testing.T) {
-	r := newRig(t, true, nil)
+	r := manualRig(t)
 	var mu sync.Mutex
 	var got []Phase
 	off := r.s.Subscribe(func(st Status) { mu.Lock(); got = append(got, st.Phase); mu.Unlock() })

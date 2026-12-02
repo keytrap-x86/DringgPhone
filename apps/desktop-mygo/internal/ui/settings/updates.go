@@ -20,7 +20,8 @@ import (
 type Updates interface {
 	// Status is the current status. Cheap, never blocks.
 	Status() selfupdate.Status
-	// Check asks the feed now; Install downloads and installs the update found; SetAutomatic keeps the background-check choice.
+	// Check asks the feed now; Install downloads and installs the update found; SetAutomatic keeps the automatic-update choice
+	// (check at start and daily, install what is found).
 	Check()
 	Install()
 	SetAutomatic(on bool)
@@ -36,7 +37,7 @@ const (
 	updateErrorMax   = 300
 )
 
-// updatesSection is General > Updates: the running version, the background-check switch, and where the update flow stands with
+// updatesSection is General > Updates: the running version, the automatic-update switch, and where the update flow stands with
 // the one action that fits (check, install, restart). Absent without an update flow.
 func (d *Dest) updatesSection(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
 	if d.updates == nil {

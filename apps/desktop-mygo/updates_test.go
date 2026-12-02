@@ -10,6 +10,7 @@ import (
 	"dringgphone/desktop/internal/app"
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/platform/selfupdate"
+	"dringgphone/desktop/internal/prefs"
 	"dringgphone/desktop/internal/ui/uitest"
 )
 
@@ -90,7 +91,10 @@ func (b readyBackend) Check(context.Context) (selfupdate.Release, error) {
 func serviceIn(t *testing.T, want selfupdate.Phase) *selfupdate.Service {
 	t.Helper()
 	ch := make(chan selfupdate.Status, 64)
-	s := selfupdate.New(selfupdate.Options{Backend: readyBackend{}, Current: "1.0.0", FirstDelay: time.Hour})
+	// automatic updates off: the service checks and installs only what the test asks
+	kv := &prefs.Memory{}
+	_ = kv.Set("automatic", "false")
+	s := selfupdate.New(selfupdate.Options{Backend: readyBackend{}, Current: "1.0.0", Store: kv, FirstDelay: time.Hour})
 	t.Cleanup(s.Close)
 	s.Subscribe(func(st selfupdate.Status) { ch <- st })
 	wait := func(ok func(selfupdate.Status) bool) {
@@ -218,4 +222,306 @@ func TestInstalledCopyGatesWindowsUpdates(t *testing.T) {
 			t.Errorf("installedCopy(%s, %s) = %t, want %t", tc.goos, tc.exe, got, tc.want)
 		}
 	}
+}
+
+// holdFake is the update flow and the clock of a launch: the test publishes statuses and fires the timer.
+type holdFake struct {
+	st    selfupdate.Status
+	sub   func(selfupdate.Status)
+	offs  int
+	armed []time.Duration
+	timer func()
+	log   []string
+	hold  startHold
+	stops int
+}
+
+func (f *holdFake) Status() selfupdate.Status { return f.st }
+func (f *holdFake) Subscribe(fn func(selfupdate.Status)) func() {
+	f.sub = fn
+	return func() { f.offs++; f.sub = nil }
+}
+func (f *holdFake) publish(st selfupdate.Status) {
+	f.st = st
+	if f.sub != nil {
+		f.sub(st)
+	}
+}
+
+// fire runs the pending timer as the clock would (a stopped timer does not run).
+func (f *holdFake) fire() {
+	if t := f.timer; t != nil {
+		f.timer = nil
+		t()
+	}
+}
+
+func newHold(relaunched bool) *holdFake {
+	f := &holdFake{}
+	f.hold = startHold{
+		Relaunched: relaunched,
+		After: func(d time.Duration, fn func()) func() {
+			f.armed = append(f.armed, d)
+			f.timer = fn
+			return func() { f.stops++; f.timer = nil }
+		},
+		Proceed:   func() { f.log = append(f.log, "proceed") },
+		Restart:   func() { f.log = append(f.log, "restart") },
+		CheckHold: 5 * time.Second, InstallHold: 30 * time.Second,
+	}
+	return f
+}
+
+func (f *holdFake) is(t *testing.T, want ...string) {
+	t.Helper()
+	if len(f.log) != len(want) {
+		t.Fatalf("got %v, want %v", f.log, want)
+	}
+	for i := range want {
+		if f.log[i] != want[i] {
+			t.Fatalf("got %v, want %v", f.log, want)
+		}
+	}
+}
+
+// The launch waits for the update flow before its engine: it restarts once the update found is installed, goes on when there is
+// nothing to install, and never waits longer than its bounds. Exactly one of the two happens, once, whatever follows.
+func TestHoldStart(t *testing.T) {
+	auto := selfupdate.Status{Known: true, Supported: true, Automatic: true}
+	in := func(p selfupdate.Phase) selfupdate.Status { st := auto; st.Phase = p; return st }
+
+	t.Run("update found: installed, then restart", func(t *testing.T) {
+		f := newHold(false)
+		holdStart(f, f.hold)
+		f.is(t)
+		f.publish(in(selfupdate.Checking))
+		f.publish(in(selfupdate.Downloading))
+		f.publish(in(selfupdate.Downloading)) // progress
+		f.is(t)
+		if len(f.armed) != 2 || f.armed[0] != 5*time.Second || f.armed[1] != 30*time.Second {
+			t.Fatalf("armed %v", f.armed)
+		}
+		f.publish(in(selfupdate.Ready))
+		f.is(t, "restart")
+		if f.offs != 1 || f.timer != nil {
+			t.Fatalf("subscription removed %d times, timer pending %t", f.offs, f.timer != nil)
+		}
+		f.fire()
+		f.is(t, "restart")
+	})
+	t.Run("up to date: proceed", func(t *testing.T) {
+		f := newHold(false)
+		holdStart(f, f.hold)
+		f.publish(in(selfupdate.Checking))
+		f.is(t)
+		f.publish(in(selfupdate.UpToDate))
+		f.is(t, "proceed")
+	})
+	t.Run("no network: proceed at the failure", func(t *testing.T) {
+		f := newHold(false)
+		holdStart(f, f.hold)
+		f.publish(in(selfupdate.Checking))
+		f.publish(in(selfupdate.Failed))
+		f.is(t, "proceed")
+		// the flow tries again behind the running app: what it installs then never restarts the app by itself
+		if f.sub != nil {
+			t.Fatal("still subscribed after the launch went on")
+		}
+	})
+	t.Run("the feed does not answer: proceed after the check bound", func(t *testing.T) {
+		f := newHold(false)
+		holdStart(f, f.hold)
+		f.publish(in(selfupdate.Checking))
+		f.is(t)
+		f.fire()
+		f.is(t, "proceed")
+		if f.offs != 1 {
+			t.Fatalf("subscription removed %d times", f.offs)
+		}
+	})
+	t.Run("the download crawls: proceed after the install bound", func(t *testing.T) {
+		f := newHold(false)
+		holdStart(f, f.hold)
+		f.publish(in(selfupdate.Downloading))
+		f.fire()
+		f.is(t, "proceed")
+	})
+	t.Run("automatic updates off: proceed at once", func(t *testing.T) {
+		f := newHold(false)
+		f.st = selfupdate.Status{Known: true, Supported: true}
+		holdStart(f, f.hold)
+		f.is(t, "proceed")
+		if f.timer != nil || f.offs != 1 {
+			t.Fatalf("timer pending %t, subscription removed %d times", f.timer != nil, f.offs)
+		}
+	})
+	t.Run("a copy that cannot update itself: proceed once probed", func(t *testing.T) {
+		f := newHold(false)
+		holdStart(f, f.hold)
+		f.is(t)
+		f.publish(selfupdate.Status{Known: true})
+		f.is(t, "proceed")
+	})
+	t.Run("started after an update: never waits, never restarts", func(t *testing.T) {
+		f := newHold(true)
+		f.st = in(selfupdate.Ready)
+		holdStart(f, f.hold)
+		f.is(t, "proceed")
+		if f.sub != nil || len(f.armed) != 0 {
+			t.Fatalf("subscribed %t, armed %v", f.sub != nil, f.armed)
+		}
+	})
+}
+
+// The whole launch over the real service and a fake feed: the update is installed and the launch restarts; with a feed that
+// fails the launch goes on.
+func TestHoldStartOverTheService(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		fail bool
+		want string
+	}{{"update", false, "restart"}, {"offline", true, "proceed"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Post is a queue the test drains: the subscriber runs on the test's goroutine, as on the UI goroutine.
+			posts := make(chan func(), 64)
+			s := selfupdate.New(selfupdate.Options{Backend: readyBackend{fail: tc.fail}, Current: "1.0.0", Post: func(f func()) { posts <- f },
+				RetryDelay: time.Hour})
+			t.Cleanup(s.Close)
+			got := make(chan string, 2)
+			holdStart(s, startHold{
+				After:   func(time.Duration, func()) func() { return func() {} },
+				Proceed: func() { got <- "proceed" }, Restart: func() { got <- "restart" },
+				CheckHold: time.Hour, InstallHold: time.Hour,
+			})
+			s.Start()
+			deadline := time.After(5 * time.Second)
+			for {
+				select {
+				case f := <-posts:
+					f()
+				case g := <-got:
+					if g != tc.want {
+						t.Fatalf("got %s, want %s", g, tc.want)
+					}
+					return
+				case <-deadline:
+					t.Fatalf("timed out; status %+v", s.Status())
+				}
+			}
+		})
+	}
+}
+
+// The instance a launch starts after its own update is opened exactly as the launch was, and is marked so that it does not
+// restart by itself again.
+func TestStartupRelaunchArgsKeepHowTheLaunchWasOpened(t *testing.T) {
+	for _, tc := range []struct{ in, want []string }{
+		{nil, []string{"--relaunched"}},
+		{[]string{"--start-in-tray"}, []string{"--relaunched", "--start-in-tray"}},
+		{[]string{"--lang", "fr", "sip:602@sip.example.org"}, []string{"--relaunched", "--lang", "fr", "sip:602@sip.example.org"}},
+		{[]string{"--relaunched", "--trace", "--relaunched"}, []string{"--relaunched", "--trace"}},
+	} {
+		got := startupRelaunchArgs(tc.in)
+		if len(got) != len(tc.want) {
+			t.Fatalf("startupRelaunchArgs(%v) = %v, want %v", tc.in, got, tc.want)
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Fatalf("startupRelaunchArgs(%v) = %v, want %v", tc.in, got, tc.want)
+			}
+		}
+		p := app.Parse(got, func(string) (string, bool) { return "", false })
+		q := app.Parse(tc.in, func(string) (string, bool) { return "", false })
+		if len(p.Stderr) != 0 || p.Exit || !p.Options.Relaunched || p.Options.StartInTray != q.Options.StartInTray || len(p.Options.Links) != len(q.Options.Links) {
+			t.Fatalf("Parse(%v): %+v", got, p)
+		}
+	}
+	// the user's Restart marks its instance too
+	if p := app.Parse(relaunchArgs(nil), func(string) (string, bool) { return "", false }); !p.Options.Relaunched {
+		t.Fatal("the restarted instance is not marked")
+	}
+}
+
+// launchFake is the core of a launch, with what happened in order.
+type launchFake struct {
+	quitting bool
+	log      []string
+}
+
+func (f *launchFake) Quitting() bool        { return f.quitting }
+func (f *launchFake) Start()                { f.log = append(f.log, "start") }
+func (f *launchFake) RequestQuit(func(int)) { f.log = append(f.log, "quit"); f.quitting = true }
+
+func newLaunch() (*launch, *launchFake, *atomic.Bool, *atomic.Bool) {
+	f := &launchFake{}
+	var relaunch, startRelaunch atomic.Bool
+	l := &launch{core: f, relaunch: &relaunch, startRelaunch: &startRelaunch, open: func() { f.log = append(f.log, "open") }}
+	return l, f, &relaunch, &startRelaunch
+}
+
+// The engine starts when the update flow lets it, the window opens once the engine was started AND the appearance is applied,
+// each once; a launch that restarts starts nothing, opens nothing and marks its own relaunch; nothing happens once a quit began.
+func TestLaunchOrder(t *testing.T) {
+	is := func(t *testing.T, f *launchFake, want ...string) {
+		t.Helper()
+		if len(f.log) != len(want) {
+			t.Fatalf("got %v, want %v", f.log, want)
+		}
+		for i := range want {
+			if f.log[i] != want[i] {
+				t.Fatalf("got %v, want %v", f.log, want)
+			}
+		}
+	}
+	t.Run("appearance first", func(t *testing.T) {
+		l, f, relaunch, _ := newLaunch()
+		l.AppearanceReady()
+		is(t, f)
+		l.Start()
+		l.Start()
+		l.AppearanceReady()
+		l.Restart() // too late: the app runs
+		is(t, f, "start", "open")
+		if relaunch.Load() {
+			t.Fatal("a running app was marked for a relaunch")
+		}
+	})
+	t.Run("start first", func(t *testing.T) {
+		l, f, _, _ := newLaunch()
+		l.Start()
+		is(t, f, "start")
+		l.AppearanceReady()
+		is(t, f, "start", "open")
+	})
+	t.Run("restart into the installed update", func(t *testing.T) {
+		l, f, relaunch, startRelaunch := newLaunch()
+		l.AppearanceReady()
+		l.Restart()
+		is(t, f, "quit")
+		if !relaunch.Load() || !startRelaunch.Load() {
+			t.Fatalf("relaunch %t, the launch's own %t", relaunch.Load(), startRelaunch.Load())
+		}
+		l.Start()
+		l.AppearanceReady()
+		is(t, f, "quit")
+	})
+	t.Run("quit during the wait", func(t *testing.T) {
+		l, f, relaunch, startRelaunch := newLaunch()
+		l.AppearanceReady()
+		f.quitting = true // the user quit while the feed was asked
+		l.Restart()       // the update got installed meanwhile: the quit stays a quit
+		l.Start()         // or the wait ran out
+		l.AppearanceReady()
+		is(t, f)
+		if relaunch.Load() || startRelaunch.Load() {
+			t.Fatal("somebody else's quit became a relaunch")
+		}
+	})
+	t.Run("quit between the start and the appearance", func(t *testing.T) {
+		l, f, _, _ := newLaunch()
+		l.Start()
+		f.quitting = true
+		l.AppearanceReady()
+		is(t, f, "start")
+	})
 }

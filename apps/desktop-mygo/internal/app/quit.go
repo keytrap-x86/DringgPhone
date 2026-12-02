@@ -50,9 +50,17 @@ type QuitDecision struct {
 // DecideQuit is the quit rule (Rust `quit_confirming_calls`, present.QuitNeedsConfirmation), shared by every path: with live calls
 // the main window comes forward and asks; otherwise the app quits at once. (The confirmation panel's own button calls
 // ConfirmPendingQuit.)
-func DecideQuit(s *state.AppState) QuitDecision {
-	if present.QuitNeedsConfirmation(s) {
-		return QuitDecision{Confirm: true, Live: present.LiveCallCount(s)}
+func DecideQuit(s *state.AppState) QuitDecision { return DecideQuitWith(s, false) }
+
+// DecideQuitWith is DecideQuit when this device may also be the source of a handoff in progress (handoff): its call is parked
+// at the provider and only this device would retrieve it, so it counts as one live call.
+func DecideQuitWith(s *state.AppState, handoff bool) QuitDecision {
+	live := present.LiveCallCount(s)
+	if handoff {
+		live = max(live, 1)
+	}
+	if live > 0 {
+		return QuitDecision{Confirm: true, Live: live}
 	}
 	return QuitDecision{}
 }
@@ -74,13 +82,17 @@ const (
 // that keeps the app running (the call goes on in the tray), a close with no live call (the app quits at once), a close
 // while a quit already runs, and the OS ending the session (it cannot wait).
 func DecideCloseRequest(osIntegration, trayShown, keepRunningPref, quitting, sessionEnding bool, s *state.AppState) CloseRequest {
+	return decideCloseRequest(osIntegration, trayShown, keepRunningPref, quitting, sessionEnding, DecideQuit(s))
+}
+
+func decideCloseRequest(osIntegration, trayShown, keepRunningPref, quitting, sessionEnding bool, d QuitDecision) CloseRequest {
 	if sessionEnding || quitting {
 		return CloseAllow
 	}
 	if DecideWindowClosed(osIntegration, trayShown, keepRunningPref, quitting) == KeepRunning {
 		return CloseAllow
 	}
-	if DecideQuit(s).Confirm {
+	if d.Confirm {
 		return CloseAsk
 	}
 	return CloseAllow
@@ -114,6 +126,10 @@ func (n NativeQuit) Prevent() bool { return n != NativeQuitDone && n != NativeQu
 // DecideNativeQuit is the OS quit rule, pure. The session end never asks (it cannot wait), a finished or running shutdown
 // never asks again (no loop: after the user confirmed, the quit proceeds once), otherwise a live call asks first.
 func DecideNativeQuit(sessionEnding, done, quitting bool, s *state.AppState) NativeQuit {
+	return decideNativeQuit(sessionEnding, done, quitting, DecideQuit(s))
+}
+
+func decideNativeQuit(sessionEnding, done, quitting bool, d QuitDecision) NativeQuit {
 	switch {
 	case done:
 		return NativeQuitDone
@@ -121,7 +137,7 @@ func DecideNativeQuit(sessionEnding, done, quitting bool, s *state.AppState) Nat
 		return NativeQuitSession
 	case quitting:
 		return NativeQuitRunning
-	case DecideQuit(s).Confirm:
+	case d.Confirm:
 		return NativeQuitAsk
 	}
 	return NativeQuitNow
@@ -139,7 +155,7 @@ func (c *Core) OnNativeQuit(sessionEnding bool) NativeQuit {
 		done = true
 	default:
 	}
-	d := DecideNativeQuit(sessionEnding, done, c.quitting.Load(), c.store.State())
+	d := decideNativeQuit(sessionEnding, done, c.quitting.Load(), c.decideQuit())
 	switch d {
 	case NativeQuitSession:
 		c.ShutdownSession(SessionShutdownBudget)
@@ -274,7 +290,7 @@ func (c *Core) CloseRequested() (prevent bool) {
 	if c.sessionEnding.Load() {
 		return false
 	}
-	if DecideCloseRequest(c.os != nil, c.TrayStatus().Availability == TrayShown, c.keepRunning.Load(), c.quitting.Load(), false, c.store.State()) == CloseAsk {
+	if decideCloseRequest(c.os != nil, c.TrayStatus().Availability == TrayShown, c.keepRunning.Load(), c.quitting.Load(), false, c.decideQuit()) == CloseAsk {
 		c.askQuitOnce() // the live-call question, answered in the window (whose Quit button asks the screen's own Leaver)
 		return true
 	}
@@ -302,7 +318,7 @@ func (c *Core) closeQuitAgain() {
 	if c.sessionEnding.Load() || !c.closeWouldQuit() {
 		return
 	}
-	if DecideQuit(c.store.State()).Confirm {
+	if c.decideQuit().Confirm {
 		c.askQuitOnce()
 		return
 	}
@@ -335,7 +351,7 @@ func (c *Core) WindowClosed() CloseAction {
 	c.MainWindowHidden() // no settings pane is on screen any more
 	a := DecideWindowClosed(c.os != nil, c.TrayStatus().Availability == TrayShown, c.keepRunning.Load(), c.quitting.Load())
 	if a == QuitApp {
-		if !c.sessionEnding.Load() && DecideQuit(c.store.State()).Confirm {
+		if !c.sessionEnding.Load() && c.decideQuit().Confirm {
 			c.askQuitOnce()
 			return KeepRunning
 		}
@@ -362,7 +378,7 @@ func (c *Core) QuitConfirming() { c.quitConfirming(false) }
 // quitConfirming is QuitConfirming; asking: consult the quit asker (SetQuitAsker) before the app quits at once, or before a
 // second request confirms a pending quit.
 func (c *Core) quitConfirming(asking bool) {
-	d := DecideQuit(c.store.State())
+	d := c.decideQuit()
 	if !d.Confirm {
 		if asking && !c.askQuitAsker(func() { c.quitConfirming(true) }) {
 			return

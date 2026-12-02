@@ -79,6 +79,8 @@ type CallEnv struct {
 	// DialPad and Supervised are owned by the call lane.
 	DialPad    *intents.DialPadModel
 	Supervised *intents.SupervisedTransferModel
+	// Handoff is the call handoff (handoff.go), owned by the call lane too.
+	Handoff *intents.HandoffModel
 }
 
 // accountOps counts the account mutations in flight (submitted, not finished), per account and for "every account".
@@ -399,7 +401,14 @@ func (c *Core) SaveAccount(settings domain.StoredAccount, password domain.Option
 
 // DeleteAccount removes an account (engine, database row and credential item).
 func (c *Core) DeleteAccount(profile domain.UUID, done func(error)) {
-	c.slowOp(func(s *intents.Store) error { return s.DeleteAccount(profile) }, done, c.acct.begin(&profile))
+	c.slowOp(func(s *intents.Store) error {
+		err := s.DeleteAccount(profile)
+		if err == nil {
+			c.parkPrefs().Clear(profile) // the handoff settings of the account go with it
+			c.pickupPrefs().Clear(profile)
+		}
+		return err
+	}, done, c.acct.begin(&profile))
 }
 
 // SetAccountEnabled enables or disables (unregisters) a saved account.

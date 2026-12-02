@@ -88,7 +88,7 @@ func TestQuitConfirmation(t *testing.T) {
 	}
 }
 
-// Mod+1..4, Mod+, and Mod+L, with Cmd on macOS and Ctrl elsewhere (and not the other one).
+// Mod+1..3, Mod+, and Mod+L, with Cmd on macOS and Ctrl elsewhere (and not the other one).
 // Parity rows: UI-193, UI-235, UI-237, UI-238, UI-239.
 func TestNavigationShortcutsPerOS(t *testing.T) {
 	for _, tc := range []struct {
@@ -98,8 +98,8 @@ func TestNavigationShortcutsPerOS(t *testing.T) {
 	}{{kit.Darwin, ui.Super, ui.Ctrl}, {kit.Windows, ui.Ctrl, ui.Super}, {kit.Linux, ui.Ctrl, ui.Super}} {
 		t.Run(string(tc.os), func(t *testing.T) {
 			h, _ := newH(t, uitest.Options{W: 1040, H: 800, OS: tc.os})
-			want := []shell.DestID{shell.DestDial, shell.DestCalls, shell.DestHistory, shell.DestContacts}
-			for i, k := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4} {
+			want := []shell.DestID{shell.DestDial, shell.DestHistory, shell.DestContacts}
+			for i, k := range []ui.Key{ui.Key1, ui.Key2, ui.Key3} {
 				h.Key(tc.other, k)
 				if h.Win.Current() == want[i] && want[i] != shell.DestDial {
 					t.Fatalf("the other modifier navigated to %v", want[i])
@@ -108,6 +108,10 @@ func TestNavigationShortcutsPerOS(t *testing.T) {
 				if h.Win.Current() != want[i] {
 					t.Fatalf("mod+%d: current %v, want %v", i+1, h.Win.Current(), want[i])
 				}
+			}
+			h.Key(tc.mod, ui.Key4) // the navigation has three items: Mod+4 is not bound
+			if h.Win.Current() != shell.DestContacts {
+				t.Fatalf("mod+4 navigated to %v", h.Win.Current())
 			}
 			h.Key(tc.mod, ui.KeyComma)
 			if h.Win.Current() != shell.DestSettings {
@@ -172,7 +176,7 @@ func TestNothingBlocksOnTheUIGoroutine(t *testing.T) {
 		h.Click(name)
 	}
 	h.Key(0, ui.Key5)
-	h.Click(loc.T(i18n.TabDial))
+	h.Click(h.PhoneItem()) // from the calls: the dialler
 	h.Type("602")
 	h.Key(0, ui.KeyEnter)
 	h.Click(loc.Tr(i18n.SettingsTooltip, i18n.A("shortcut", "Cmd+,")))

@@ -368,8 +368,8 @@ func hasEnabled(s *state.AppState) bool {
 	return false
 }
 
-// NavItems are the four destinations of the bottom bar and the rail: Dial, Calls (live-call count, or the ringing badge),
-// History (missed calls, cleared when it is opened), Contacts.
+// NavItems are the three items of the bottom bar and the rail: Phone (the dialler, and the calls while there is one: live-call
+// count, or the ringing badge), History (missed calls, cleared when it is opened), Contacts.
 func NavItems(loc i18n.Localizer, s *state.AppState) []kit.NavItem {
 	live := len(s.LiveCalls())
 	ringing := false
@@ -379,20 +379,20 @@ func NavItems(loc i18n.Localizer, s *state.AppState) []kit.NavItem {
 		}
 	}
 	// the count of live calls is green (in progress) and says so in the accessible name; the missed count is red (needs a look)
-	calls := kit.NavItem{Icon: kit.IconPhone, Label: loc.T(i18n.TabCalls), AccessLabel: present.CallsTabTitle(loc, s), Badge: live, BadgeTone: kit.NavBadgeLive, Ringing: ringing}
+	// one stable label; with no call the accessible name is the label, with one it says the calls and their state
+	phone := kit.NavItem{Icon: kit.IconPhone, Label: uistr.T(loc, uistr.NavPhone), Badge: live, BadgeTone: kit.NavBadgeLive, Ringing: ringing}
 	switch {
 	case ringing:
-		calls.AccessLabel = uistr.T(loc, uistr.NavCallsIncoming, i18n.A("title", present.CallsTabTitle(loc, s)))
+		phone.AccessLabel = uistr.T(loc, uistr.NavCallsIncoming, i18n.A("title", present.CallsTabTitle(loc, s)))
 	case live > 0:
-		calls.AccessLabel = uistr.T(loc, uistr.NavCallsLive, i18n.A("title", present.CallsTabTitle(loc, s)))
+		phone.AccessLabel = uistr.T(loc, uistr.NavCallsLive, i18n.A("title", present.CallsTabTitle(loc, s)))
 	}
 	history := kit.NavItem{Icon: kit.IconHistory, Label: loc.T(i18n.TabHistory), Badge: len(s.MissedCalls), BadgeTone: kit.NavBadgeAlert}
 	if n := len(s.MissedCalls); n > 0 {
 		history.AccessLabel = uistr.Tn(loc, uistr.NavHistoryMissed, n, i18n.A("title", loc.T(i18n.TabHistory)))
 	}
 	return []kit.NavItem{
-		{Icon: kit.IconGrid3x3, Label: loc.T(i18n.TabDial)},
-		calls,
+		phone,
 		history,
 		{Icon: kit.IconUsers, Label: loc.T(i18n.TabContacts)},
 	}

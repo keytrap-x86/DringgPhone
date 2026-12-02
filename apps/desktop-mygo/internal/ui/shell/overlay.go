@@ -47,6 +47,20 @@ func (w *Window) noticeRinging() {
 		}
 	}
 	w.ringSeen = now
+	// a handoff offered to this device rings like a call: a new one closes the overlays too
+	seen := map[string]bool{}
+	for _, id := range vm.HandoffRinging(w.snap.Handoff) {
+		seen[id] = true
+		if !w.handoffSeen[id] {
+			fresh = true
+		}
+	}
+	w.handoffSeen = seen
+	for id := range w.handoffAttempts {
+		if !seen[id] {
+			delete(w.handoffAttempts, id)
+		}
+	}
 	if len(now) == 0 {
 		w.noticeHeld = false // "finish or decline the call first" has nothing left to say
 	}

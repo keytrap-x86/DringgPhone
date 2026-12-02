@@ -134,6 +134,11 @@ DG_SIZE(dg_account_config, 112);
 static_assert(DG_AUDIO_STATE_WAITING_FOR_SESSION == 5 && DG_AUDIO_SESSION_AUTOMATIC == 0 &&
                   DG_AUDIO_SESSION_APP_CONTROLLED == 1 && sizeof(dg_audio_session_mode) == 4,
               "CORE-039 enum values changed");
+// Presence states: RINGING / IN_CALL appended after OFFLINE; existing values never renumbered.
+static_assert(DG_PRESENCE_UNKNOWN == 0 && DG_PRESENCE_AVAILABLE == 1 && DG_PRESENCE_BUSY == 2 &&
+                  DG_PRESENCE_AWAY == 3 && DG_PRESENCE_OFFLINE == 4 && DG_PRESENCE_RINGING == 5 &&
+                  DG_PRESENCE_IN_CALL == 6 && sizeof(dg_presence_state) == 4,
+              "dg_presence_state values changed");
 
 // Pointer-free structs: the same on every supported platform.
 DG_FIELD(dg_call_stats, struct_size, 0);

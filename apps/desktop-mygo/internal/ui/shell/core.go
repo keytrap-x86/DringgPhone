@@ -80,6 +80,16 @@ type Core interface {
 	PostNavigation(r app.NavigationRequest)
 	TakeNavigation() (app.NavigationRequest, bool)
 	SetDialAccount(id domain.Option[domain.UUID])
+
+	// Move to device (the call handoff): CALL lane intents (done on the UI goroutine), and the availability of a call (pure,
+	// cheap). See app/handoff.go.
+	BeginHandoff(call domain.CallID, targets []string, party string, done func(error))
+	CancelHandoff(done func(error))
+	AcceptHandoff(handoffID string, done func(error))
+	DeclineHandoff(handoffID string, done func(error))
+	HandoffAvailability(s app.Snapshot, call domain.CallID) intents.HandoffAvailability
+	// HandoffFetchPeers asks for the devices of the call's account (the Move panel); they arrive in the snapshot.
+	HandoffFetchPeers(call domain.CallID)
 }
 
 // DestID names a destination of the main window.
@@ -95,8 +105,23 @@ const (
 	numDests
 )
 
-// NavDests are the destinations that have an item in the navigation, in order.
-var NavDests = []DestID{DestDial, DestCalls, DestHistory, DestContacts}
+// NavDests are the destinations that have an item in the navigation, in order. The first item is the phone: it stands for DestDial
+// and for DestCalls (NavIndex), which share it; DestCalls has no item of its own.
+var NavDests = []DestID{DestDial, DestHistory, DestContacts}
+
+// NavIndex is the navigation item that stands for a destination: Calls is shown under the phone item, with Dial. It reports false
+// for a destination with no item (Settings).
+func NavIndex(d DestID) (int, bool) {
+	if d == DestCalls {
+		d = DestDial
+	}
+	for i, n := range NavDests {
+		if n == d {
+			return i, true
+		}
+	}
+	return 0, false
+}
 
 // Frame is what a destination gets with every view call and every observation.
 type Frame struct {
@@ -184,6 +209,9 @@ type Services interface {
 	// PlaceDialCall is the shared Dial/Contacts placement guard (Rust DialView::call and call_destination). A concurrent request
 	// is refused through done with the localized Calling… error. History keeps its independent PlaceCall route and guard.
 	PlaceDialCall(destination string, account domain.Option[domain.UUID], done func(domain.CallID, error))
+	// PlacePartyCall is PlaceDialCall for a call the screens must present as being with party (a remote URI such as `"Name" <tel:1001>`)
+	// instead of the dialled string (the directed pickup). Same guard, same callback; the substitution is the window's PartyMemo.
+	PlacePartyCall(destination string, account domain.Option[domain.UUID], party string, done func(domain.CallID, error))
 	// DialCallPlacing reports that shared in-flight request; Dial uses it as its Call button's disabled reason.
 	DialCallPlacing() bool
 	Answer(id domain.CallID)
@@ -241,6 +269,16 @@ type Services interface {
 	SetDialAccount(id domain.Option[domain.UUID])
 	// ShowError keeps an error the user must see until dismissed (a failure that no inline line shows).
 	ShowError(err error)
+
+	// MoveAvailability is whether a call can be moved to another device now, and to which (cheap). BeginHandoff parks the call and
+	// rings the targets; done gets the refusal or the error to show inline. CancelHandoff withdraws the offer of this device.
+	MoveAvailability(call domain.CallID) intents.HandoffAvailability
+	// MovePeers is what the Move panel knows of the devices of the call's account: fetched (an answer arrived) and fresh
+	// (within intents.HandoffPeersFresh); MoveFetchPeers asks for them (the panel opened, or every 5 s while it is open).
+	MovePeers(call domain.CallID) (fetched, fresh bool)
+	MoveFetchPeers(call domain.CallID)
+	BeginHandoff(call domain.CallID, targets []string, done func(error))
+	CancelHandoff()
 }
 
 // SuggestionSource is where the dial field gets its suggestions: contacts and recent destinations matching a typed text. The

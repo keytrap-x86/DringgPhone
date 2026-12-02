@@ -592,3 +592,28 @@ Go/MyGo macOS arm64 and Android arm64-v8a/x86_64 Dev artifacts are recorded sepa
 signing identity, installation, real WeAccess recovery/call, answered media, FCM delivery or hardware test
 was used to validate this update. Direct peer recovery uses authenticated HTTPS coordination; the public gateway
 SIP 5061 limit is recorded separately and must not be represented as a fully passed gateway readiness check.
+
+## Handoff channel update (2026-12-01)
+
+Deployed at the owner's explicit request from source commit `2e084b4` (branch `feat/move-to-device-and-pickup`, not yet
+merged), by hand over SSH from the owner's Mac following the method of the 2026-11-27 rollout: a derived image `FROM`
+the running image with only `registry.py`, `server.py` and `validation.py` replaced, built with `--network none`, an
+image-ID switch in `compose.deploy.yml`, and a stopped-writer backup. Schema stays 9; the three handoff tables are created
+on open.
+
+| Step | Evidence |
+|---|---|
+| Target and transport | Hostname, Tailscale address, machine-ID digest, running image `sha256:28db36d9…deb2` and its three runtime hashes matched this record. Archive `dringgphone-gateway-2e084b4.tar.gz` SHA256 `6154200206a888718f20e51cefe84229cd6422c2954cbdcd32abfaa3904cf7ea`, `MANIFEST.sha256` SHA256 `8ff1251a25234d504a210ef30f7694b46618cf97dcc854672bf20b86e34b2af6`, 72 files verified on the server. |
+| Candidate | Image `sha256:94fbe9718947e3312839a64a457d8b31ecc19d8bbbe745d0f04bea121f8c0516` (tag `handoff-8ff1251a2523`); only the three runtime files differ from the previous image. 283 tests in 62.627s under UID 100, read-only, network none, 96 PID, 384 MiB, 0.75 CPU: OK, one skipped (Docker Compose CLI probe). |
+| Copy rehearsals | Backup-API copy of the live database: `9 ok 0`. Candidate opened the copy: schema 9, integrity and foreign keys passed, tables added `handoff_revisions`, `handoff_targets`, `handoffs`, existing rows unchanged. Previous image then opened the upgraded copy: `9 ok 0`, rows unchanged. |
+| Cutover | No active channel, renewal timer stopped. Service stopped 23:33:59 UTC, private backup `registry-before-handoff-1796168043.sqlite` (SHA256 `c99f559cf21b9324607aea987f8596388459796ec074556f3ed3bb8bd44fffb2`), single image line switched, Compose config valid, local `/healthz` 200 at 23:34:08 UTC: 9 seconds. Timer restarted. |
+| Verification | Units active, container running the candidate with 0 restarts and the three new runtime hashes; schema 9, 3 handoff tables, integrity ok. Public `GET /healthz` 200, anonymous `GET /v1/accounts` 401, anonymous `POST /v1/handoff/list` 401, and `POST /v1/realtime/sync` with `X-Dringg-Realtime-Handoff: 2` answered 400 `invalid_handoff_header` (new code), from the server and from the Mac. SIP TLS 1.2 with hostname verification passed on `172.30.84.2:5061` and `100.100.200.2:5061`. 35 PIDs, 72 MiB, no traceback in the logs. |
+
+Rollback is image-only: restore `compose.deploy.before.private.yml` from
+`/docker_services/dringgphone/releases/handoff-8ff1251a2523/` (previous image tagged `rollback-pre-handoff-20261201`) and
+restart; the database is not restored, since the previous code opens the upgraded database (rehearsed above). Handoff rows
+written before a rollback would stay unpurged.
+
+Not executed: no authenticated request, no handoff between real devices, no call through the gateway, no push delivery.
+Upstream registrations were 0 before and after, so the outage was not observed by a registered device. The public
+hostname TCP 5061 limit recorded on 2026-11-27 was not retested.

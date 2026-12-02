@@ -10,13 +10,17 @@ interface RingtonePlayback {
     fun stop()
 }
 
-/** One loop for all unhandled incoming calls, independent of the visible screen or notification permission. */
+/**
+ * One loop for all unhandled incoming calls and offered "Move to device" handoffs, independent of the visible screen or
+ * notification permission. While the background service owns the alert, Android plays it with the call notification.
+ */
 class RingtoneCallIntegration(
     private val playback: RingtonePlayback,
     private val dispatch: (() -> Unit) -> Unit,
 ) : CallIntegration {
     @Volatile private var requested = false
     private var notificationOwned = false
+    private var handoffRinging = false
     private var latestState: AppState? = null
     private var playing = false // dispatcher confined
     private var shuttingDown = false
@@ -31,6 +35,12 @@ class RingtoneCallIntegration(
         update(latestState ?: current)
     }
 
+    @Synchronized
+    override fun setHandoffRinging(ringing: Boolean, current: AppState) {
+        handoffRinging = ringing
+        update(latestState ?: current)
+    }
+
     @Synchronized override fun shutdown() {
         shuttingDown = true
         requested = false
@@ -39,7 +49,7 @@ class RingtoneCallIntegration(
 
     private fun update(new: AppState) {
         val wanted = !shuttingDown && !notificationOwned && new.engine == EngineStatus.Running &&
-            new.calls.values.any { it.state == CallState.Incoming && !it.userHandled }
+            (handoffRinging || new.calls.values.any { it.state == CallState.Incoming && !it.userHandled })
         if (wanted == requested) return
         requested = wanted
         dispatch {

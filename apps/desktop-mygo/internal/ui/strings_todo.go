@@ -51,6 +51,7 @@ const (
 	KeyCapCtrl
 	KeyCapJoin
 	NavLabel
+	NavPhone
 	NavCallsIncoming
 	NavCallsLive
 	NavHistoryMissed
@@ -154,6 +155,7 @@ var table = map[Key]entry{
 	KeyCapCtrl:               {"Ctrl", "Ctrl", "", ""},
 	KeyCapJoin:               {"+", "+", "", ""},
 	NavLabel:                 {"Main navigation", "Navigation principale", "", ""},
+	NavPhone:                 {"Phone", "Téléphone", "", ""},
 	NavCallsIncoming:         {"{title}, incoming call", "{title}, appel entrant", "", ""},
 	NavCallsLive:             {"{title}, in progress", "{title}, en cours", "", ""},
 	NavHistoryMissed:         {"{title}, {n} missed", "{title}, {n} appels manqués", "{title}, {n} missed", "{title}, {n} appel manqué"},

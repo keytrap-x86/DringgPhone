@@ -20,8 +20,8 @@ var digitKeys = []ui.Key{ui.Key0, ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, u
 var letterKeys = []ui.Key{ui.KeyA, ui.KeyB, ui.KeyC, ui.KeyD, ui.KeyE, ui.KeyF, ui.KeyG, ui.KeyH, ui.KeyI, ui.KeyJ, ui.KeyK, ui.KeyL, ui.KeyM,
 	ui.KeyN, ui.KeyO, ui.KeyP, ui.KeyQ, ui.KeyR, ui.KeyS, ui.KeyT, ui.KeyU, ui.KeyV, ui.KeyW, ui.KeyX, ui.KeyY, ui.KeyZ}
 
-// navKeys are the digits of the shortcuts Mod+1..4.
-var navKeys = []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4}
+// navKeys are the digits of the shortcuts Mod+1..3, one per item of the navigation.
+var navKeys = []ui.Key{ui.Key1, ui.Key2, ui.Key3}
 
 // dialogOpen: a dialog holds the keyboard (kit.Dialog keeps the window's shortcuts waiting), so the typed-key routing waits too.
 func (w *Window) dialogOpen() bool { return w.quitOpen || w.statusOpen || w.shortcutsOpen }
@@ -72,7 +72,11 @@ func (w *Window) sheetItems(loc i18n.Localizer) []sheetItem {
 	}
 	for i, d := range NavDests {
 		d := d
-		add(nav, []string{name, string(rune('1' + i))}, w.dests[d].Title(loc), mod, navKeys[i], func() { w.Go(d) })
+		title := w.dests[d].Title(loc)
+		if d == DestDial {
+			title = uistr.T(loc, uistr.NavPhone) // the phone item: the calls while there is one, else the dialler
+		}
+		add(nav, []string{name, string(rune('1' + i))}, title, mod, navKeys[i], func() { w.Go(w.navTarget(d)) })
 	}
 	add(nav, []string{name, ","}, uistr.T(loc, uistr.ShortcutSettings), mod, ui.KeyComma, func() {
 		if w.cur != DestSettings {
@@ -88,7 +92,7 @@ func (w *Window) sheetItems(loc i18n.Localizer) []sheetItem {
 	add(nav, []string{"Tab"}, uistr.T(loc, uistr.ShortcutTab), 0, ui.KeyUnknown, nil)
 	add(nav, []string{name, "Q"}, uistr.T(loc, uistr.ShortcutQuit), mod, ui.KeyQ, w.quit)
 
-	dialGroup := loc.T(i18n.TabDial) // the group is named like the navigation tab that holds the pad
+	dialGroup := loc.T(i18n.TabDial) // the group is named after the dialler (the pad and its field), one of the two screens of the phone item
 	add(dialGroup, []string{name, "L"}, uistr.T(loc, uistr.ShortcutFocusDial), mod, ui.KeyL, w.FocusDial)
 	tones := w.digitsAreTones()
 	if w.cur == DestDial { // typing belongs to the number field only on Dial (letters too); the digit and Enter rows are Dial's

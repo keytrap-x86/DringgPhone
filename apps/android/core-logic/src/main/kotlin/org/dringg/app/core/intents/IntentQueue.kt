@@ -36,6 +36,9 @@ class IntentQueue(scope: CoroutineScope, dispatcher: CoroutineDispatcher) {
         return result
     }
 
+    /** Queues `block` and says whether the queue took it (false: closed; the caller answers at once). Never blocks. */
+    fun offer(block: () -> Unit): Boolean = jobs.trySend { try { block() } catch (_: Throwable) { } }.isSuccess
+
     /** Stops accepting intents; queued ones still run. */
     fun close() {
         jobs.close()

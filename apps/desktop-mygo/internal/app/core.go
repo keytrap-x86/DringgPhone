@@ -124,6 +124,8 @@ type Core struct {
 	// consult is the supervised transfer as the CALL lane last read it (refreshConsult), published in Snapshot.Consultation.
 	consultMu sync.Mutex
 	consult   domain.Option[intents.Consultation]
+	// handoff is the call handoff's glue (handoff.go): gateway, published snapshot, deadline timer.
+	handoff handoffGlue
 
 	unv      unverifiedSet
 	resyncs  atomic.Int64
@@ -315,7 +317,8 @@ func (b *Boot) Build() (*Core, error) {
 		Presence: &intents.ContactsPresence{}, Network: intents.NewNetworkCoordinator(1.0),
 		Prefs: c.appPrefs, Settings: c.settings, Raw: c.prefs, Identity: c.identity,
 	}
-	c.cenv = &CallEnv{Core: c, Store: c.store, DialPad: intents.NewDialPadModel(c.store), Supervised: &intents.SupervisedTransferModel{}}
+	c.cenv = &CallEnv{Core: c, Store: c.store, DialPad: intents.NewDialPadModel(c.store), Supervised: &intents.SupervisedTransferModel{}, Handoff: &intents.HandoffModel{}}
+	c.cenv.Handoff.OnAnnounce = c.announceHandoff
 	c.keepRunning.Store(c.appPrefs.KeepRunningInTray())
 	c.settingsPane.Store(int32(c.appPrefs.SettingsPane()))
 	c.voiceViz.Store(int32(c.appPrefs.VoiceVisualizer()))
@@ -336,12 +339,14 @@ func (b *Boot) Build() (*Core, error) {
 			Store: c.store, Secrets: c.secrets, Routing: c.applyRoutes,
 			Publish: func(realtime.View) { c.signalUI() }, QuietAfterStop: true,
 			DirectRecovery: c.observeDirectRecovery,
+			Handoffs:       c.observeHandoffs,
 		})
 		if err != nil {
 			c.log.printf("realtime unavailable: %v", err)
 		} else {
 			c.realtime = rt
 			c.env.Realtime = rt
+			c.handoff.gw, _ = rt.(HandoffGateway)
 		}
 		c.steps.add("realtime")
 	}
@@ -538,6 +543,12 @@ type Snapshot struct {
 	// involves a call and after every supervised step, and publishes when it changed, so the value is at most one lane job
 	// behind State (the phase is derived from the state the job read). None without a transfer.
 	Consultation domain.Option[intents.Consultation]
+	// Handoff is the call handoff of this device (source and incoming), as the CALL lane last read it; HandoffInputs what
+	// the realtime client and the preferences know now. Use Core.HandoffAvailability for a call.
+	Handoff       intents.HandoffSnapshot
+	HandoffInputs intents.HandoffInputs
+	// PickupCodes are the call pickup codes of the accounts that have one ("Pick up" on a ringing contact), by account.
+	PickupCodes map[domain.UUID]string
 
 	// SlowCall is the credential-store call that has been unanswered for a few seconds (a system dialog may be waiting), set
 	// and cleared by the core; the Settings hint follows it. Never holds a secret or an account name.
@@ -591,8 +602,10 @@ func (c *Core) publication() *Snapshot {
 	c.consultMu.Lock()
 	s.Consultation = c.consult
 	c.consultMu.Unlock()
+	s.Handoff, s.HandoffInputs = c.handoff.published(), c.handoffInputs(st)
+	s.PickupCodes = c.pickupCodes(st)
 	if c.quitPending.Load() {
-		s.QuitPending, s.QuitLive = true, present.LiveCallCount(st)
+		s.QuitPending, s.QuitLive = true, DecideQuitWith(st, c.handoffLive()).Live
 	}
 	if c.realtime != nil {
 		s.Realtime = c.realtime.View()

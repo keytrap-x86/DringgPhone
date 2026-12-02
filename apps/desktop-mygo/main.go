@@ -157,6 +157,8 @@ func run() int {
 	// The update flow (updates.go): built with the core; relaunch is set when its Restart began the quit.
 	var updates *selfupdate.Service
 	var relaunch atomic.Bool
+	// startRelaunch: the relaunch is the launch's own (an update installed before the engine started), not the user's Restart.
+	var startRelaunch atomic.Bool
 	exit := func(code int) {
 		mygo.App.WhenReady(func() {
 			if nativePilot != nil {
@@ -174,7 +176,11 @@ func run() int {
 					if core != nil {
 						core.PrepareRelaunch() // the instance endpoint is free before the replacement starts (idempotent)
 					}
-					mygo.App.Relaunch(relaunchArgs(os.Args[1:])...)
+					args := relaunchArgs(os.Args[1:])
+					if startRelaunch.Load() {
+						args = startupRelaunchArgs(os.Args[1:]) // the launch goes on as it was opened
+					}
+					mygo.App.Relaunch(args...)
 				},
 				AfterFunc: func(d time.Duration, f func()) { time.AfterFunc(d, f) },
 			})
@@ -323,13 +329,30 @@ func run() int {
 		incoming.Start()
 		// The saved appearance is read on the SLOW lane BEFORE Start queues the engine behind it, and the window opens once it is
 		// applied: it never opens in the wrong appearance, and no file is read on the UI goroutine.
-		seedAppearance(core, themes, mygo.App.WhenReady, func() {
+		//
+		// The window also waits for the start itself (below): the engine starts and the window opens only once the update flow
+		// has answered, so a launch that installs an update restarts before anything was shown or registered.
+		first := &launch{core: core, relaunch: &relaunch, startRelaunch: &startRelaunch, open: func() {
 			gate.Release(func() { openWindow(core, mainUI, mygo.App.WhenReady, parsed.Options.StartInTray) })
-		})
-		core.Start() // returns at once: the engine is created on the queue worker
-		if updates != nil {
-			updates.Start() // returns at once: the probe and the first check run on its own goroutines
+		}}
+		seedAppearance(core, themes, mygo.App.WhenReady, first.AppearanceReady)
+		if updates == nil {
+			first.Start()
+			return
 		}
+		// Updates come first (updates.go, holdStart): with automatic updates on, the feed is asked at once and what it has is
+		// installed before the engine starts; the wait is bounded, and a launch without network starts at once (the flow tries
+		// again until the network is there).
+		holdStart(updates, startHold{
+			Relaunched: parsed.Options.Relaunched,
+			After: func(d time.Duration, f func()) func() {
+				t := time.AfterFunc(d, func() { mygo.App.WhenReady(f) })
+				return func() { t.Stop() }
+			},
+			Proceed: first.Start, Restart: first.Restart,
+			CheckHold: startCheckHold, InstallHold: startInstallHold,
+		})
+		updates.Start() // returns at once: the probe and the first check run on its own goroutines
 	})
 
 	// Every way out of Run releases what exists: no core (phase 1 pieces), a core (the shutdown, bounded), a toolkit error.

@@ -1,0 +1,75 @@
+-- Registry created by the gateway code at commit 563d0c1 (before the handoff tables), storage key b'k'*32,
+-- schema user_version 9: one tenant, two installations sharing one presence account, a sync each, a master preference.
+-- account acc_6b6a5caa47d47b33942bd3bafd2a59ce
+-- bearer-a dpi_v_1P8BjOK55Yv-0FF8igqh-hJ0OIKvj1-2P_lg7rLHY
+-- bearer-b dpi_5pq2qdjMqvvb11HVmZ_i-gGMiQbekkqyHWNLmQdFsfo
+CREATE TABLE accounts(id TEXT PRIMARY KEY, tenant TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                label TEXT NOT NULL, revision INTEGER NOT NULL, config BLOB NOT NULL, status TEXT NOT NULL DEFAULT 'pending', client_account_id TEXT,
+                activated INTEGER NOT NULL DEFAULT 0 CHECK(activated IN (0,1)),
+                desired_enabled INTEGER NOT NULL DEFAULT 1 CHECK(desired_enabled IN (0,1)), observed_at INTEGER);
+INSERT INTO "accounts" VALUES('acc_6b6a5caa47d47b33942bd3bafd2a59ce','ten_a2710f731dfa22836e90666233b565a7','Office',1,X'B8B33E1A662559335681BA3AAFBD42608F066A305F9DD465CAB0FAEC55EB6D3200CF9EE905B61DE4E92257713B2E0F6D04B0D82C2CD2C947EA3FC78324DDA18836B075E3CEE4E33B683B023DAE759E7C2A78A75CE071AF65A4092A4A4E2A0A308D461C9CC41B5F5174DC372A45D1C6E5AA234B7F698543EF69BA9F534800CE0727AAA94819102BB59CB231BBCA431EDE5EA2C930144B9CCC7BD60EE30E08019648877F3BE174891D4C9840318217E86306A8BF9C8F9E43CDCBFA6F71E5A8A97F58500018EFF4E7E9E5D1B3E9965A81C5734775125BEE19D023290278A974A79C07E9DF67C31E2D9BD5744AEB572D244B3B7B62B0014D5E307B0B0278F7375FE8BF3EAEC7C557E85A2258','pending',NULL,0,1,NULL);
+CREATE TABLE calls(token TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                state TEXT NOT NULL, caller_name TEXT NOT NULL, caller_number TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE devices(account TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE, endpoint TEXT NOT NULL UNIQUE,
+                revision INTEGER NOT NULL, secret BLOB NOT NULL, PRIMARY KEY(account,installation));
+INSERT INTO "devices" VALUES('acc_6b6a5caa47d47b33942bd3bafd2a59ce','ins_7a6cf7b187f2f6c24f96e0a1cff13521','dgp_aa2e10994d0662a4a44a7f1526bff8e3',1,X'358811AE7061D2CF475010FA4F6081593EAEEABE0E398460246AE91A374D010439C5CE14658F046C4F8C4330BB8EB67EE34D8D182DE37CDAD9192FF55899F2B66F0794E46CFD7D390E9BE94D4E540C24EB183C16907B');
+INSERT INTO "devices" VALUES('acc_6b6a5caa47d47b33942bd3bafd2a59ce','ins_e79a05ab29eceffb1e44a9ca87f4ce52','dgp_2fd234c74d155ddb7d073f99bb55c0a4',1,X'FE666F1A778060953944EF33B9B922F13B072ABC320BF4240A6FC19F2A2907F4B7981075CC0D28F4145BA374BEDAE7E53668F25F7C6A9F27CD8C1BC7EB61AF526F09C43A6ABDB70401071ADF40D89384133E34F4F125');
+CREATE TABLE direct_registration_epochs(account TEXT PRIMARY KEY REFERENCES presence_accounts(id) ON DELETE CASCADE,epoch INTEGER NOT NULL CHECK(typeof(epoch)='integer' AND epoch>=0 AND epoch<=9223372036854775807));
+CREATE TABLE installations(id TEXT PRIMARY KEY, tenant TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                bearer_hash BLOB NOT NULL UNIQUE, name TEXT NOT NULL, created INTEGER NOT NULL);
+INSERT INTO "installations" VALUES('ins_7a6cf7b187f2f6c24f96e0a1cff13521','ten_a2710f731dfa22836e90666233b565a7',X'8EF9AE31C3AC9466E99AA30455314F02FFBDCBAE8A598F8B72C14654249F221A','Phone',1796152491);
+INSERT INTO "installations" VALUES('ins_e79a05ab29eceffb1e44a9ca87f4ce52','ten_a2710f731dfa22836e90666233b565a7',X'804CAF054F7165B7A03C97300A9E896DC5BE69E04201EF6F1F8A14CF2ED6DF3A','Desk',1796152491);
+CREATE TABLE invites(hash BLOB PRIMARY KEY, tenant TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+                expires INTEGER NOT NULL, consumed INTEGER);
+INSERT INTO "invites" VALUES(X'FBE1B075261AE7DE5EF36661BB86DACB3942DD72731DD7A7240DCDF9F02AFCA9','ten_a2710f731dfa22836e90666233b565a7',1796152791,1796152491);
+CREATE TABLE master_preferences(account TEXT PRIMARY KEY REFERENCES presence_accounts(id) ON DELETE CASCADE,
+                installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE);
+INSERT INTO "master_preferences" VALUES('acc_6b6a5caa47d47b33942bd3bafd2a59ce','ins_e79a05ab29eceffb1e44a9ca87f4ce52');
+CREATE TABLE metadata(key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+INSERT INTO "metadata" VALUES('generation',3);
+INSERT INTO "metadata" VALUES('applied_generation',-1);
+INSERT INTO "metadata" VALUES('realtime_revision',6);
+CREATE TABLE pairing_redemptions(invite_hash BLOB PRIMARY KEY,
+                installation TEXT NOT NULL UNIQUE REFERENCES installations(id) ON DELETE CASCADE);
+INSERT INTO "pairing_redemptions" VALUES(X'AE72FC6180988AAC1794902300A2BD1FF60084C95FC11A00BB1C1D4859F0B514','ins_7a6cf7b187f2f6c24f96e0a1cff13521');
+INSERT INTO "pairing_redemptions" VALUES(X'FBE1B075261AE7DE5EF36661BB86DACB3942DD72731DD7A7240DCDF9F02AFCA9','ins_e79a05ab29eceffb1e44a9ca87f4ce52');
+CREATE TABLE presence_accounts(id TEXT PRIMARY KEY, identity_hash BLOB NOT NULL UNIQUE);
+INSERT INTO "presence_accounts" VALUES('acc_6b6a5caa47d47b33942bd3bafd2a59ce',X'870C1E4C0FCC0C45DA73DC4B688651CE3B9226C2961EA6C0F82E6C45CB52C8F0');
+CREATE TABLE presence_aliases(installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,
+                client_account_id TEXT NOT NULL,account TEXT NOT NULL REFERENCES presence_accounts(id) ON DELETE CASCADE,label TEXT NOT NULL,
+                PRIMARY KEY(installation,client_account_id));
+INSERT INTO "presence_aliases" VALUES('ins_7a6cf7b187f2f6c24f96e0a1cff13521','6b6a5caa-47d4-7b33-942b-d3bafd2a59ce','acc_6b6a5caa47d47b33942bd3bafd2a59ce','Office');
+INSERT INTO "presence_aliases" VALUES('ins_e79a05ab29eceffb1e44a9ca87f4ce52','6b6a5caa-47d4-7b33-942b-d3bafd2a59ce','acc_6b6a5caa47d47b33942bd3bafd2a59ce','Office');
+CREATE TABLE presence_members(account TEXT NOT NULL REFERENCES presence_accounts(id) ON DELETE CASCADE,
+                installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,
+                client_account_id TEXT NOT NULL,label TEXT NOT NULL,mode TEXT NOT NULL CHECK(mode IN ('direct','gateway')),
+                PRIMARY KEY(account,installation),UNIQUE(installation,client_account_id));
+INSERT INTO "presence_members" VALUES('acc_6b6a5caa47d47b33942bd3bafd2a59ce','ins_7a6cf7b187f2f6c24f96e0a1cff13521','6b6a5caa-47d4-7b33-942b-d3bafd2a59ce','Office','gateway');
+INSERT INTO "presence_members" VALUES('acc_6b6a5caa47d47b33942bd3bafd2a59ce','ins_e79a05ab29eceffb1e44a9ca87f4ce52','6b6a5caa-47d4-7b33-942b-d3bafd2a59ce','Office','gateway');
+CREATE TABLE realtime_devices(installation TEXT PRIMARY KEY REFERENCES installations(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL CHECK(kind IN ('desktop','mobile')), name TEXT NOT NULL, expires REAL NOT NULL);
+INSERT INTO "realtime_devices" VALUES('ins_7a6cf7b187f2f6c24f96e0a1cff13521','mobile','Phone',1796152494.1478469);
+INSERT INTO "realtime_devices" VALUES('ins_e79a05ab29eceffb1e44a9ca87f4ce52','desktop','Desk PC',1796152494.1482182);
+CREATE TABLE realtime_enabled(installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,
+                account TEXT NOT NULL REFERENCES presence_accounts(id) ON DELETE CASCADE, PRIMARY KEY(installation,account));
+INSERT INTO "realtime_enabled" VALUES('ins_7a6cf7b187f2f6c24f96e0a1cff13521','acc_6b6a5caa47d47b33942bd3bafd2a59ce');
+INSERT INTO "realtime_enabled" VALUES('ins_e79a05ab29eceffb1e44a9ca87f4ce52','acc_6b6a5caa47d47b33942bd3bafd2a59ce');
+CREATE TABLE realtime_intent(installation TEXT PRIMARY KEY REFERENCES installations(id) ON DELETE CASCADE);
+INSERT INTO "realtime_intent" VALUES('ins_7a6cf7b187f2f6c24f96e0a1cff13521');
+INSERT INTO "realtime_intent" VALUES('ins_e79a05ab29eceffb1e44a9ca87f4ce52');
+CREATE TABLE realtime_ready(installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,
+                account TEXT NOT NULL REFERENCES presence_accounts(id) ON DELETE CASCADE, PRIMARY KEY(installation,account));
+INSERT INTO "realtime_ready" VALUES('ins_7a6cf7b187f2f6c24f96e0a1cff13521','acc_6b6a5caa47d47b33942bd3bafd2a59ce');
+INSERT INTO "realtime_ready" VALUES('ins_e79a05ab29eceffb1e44a9ca87f4ce52','acc_6b6a5caa47d47b33942bd3bafd2a59ce');
+CREATE TABLE revocations(bearer_hash BLOB PRIMARY KEY, expires INTEGER NOT NULL);
+CREATE TABLE tenants(id TEXT PRIMARY KEY, created INTEGER NOT NULL);
+INSERT INTO "tenants" VALUES('ten_a2710f731dfa22836e90666233b565a7',1796152491);
+CREATE TABLE tokens(installation TEXT PRIMARY KEY REFERENCES installations(id) ON DELETE CASCADE,
+                hash BLOB NOT NULL UNIQUE, revision INTEGER NOT NULL, secret BLOB NOT NULL);
+CREATE TABLE upstream_refresh_requests(account TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+                revision INTEGER NOT NULL,endpoint TEXT NOT NULL,request TEXT NOT NULL);
+CREATE TABLE vault_check(id INTEGER PRIMARY KEY CHECK(id=1), value BLOB NOT NULL);
+INSERT INTO "vault_check" VALUES(1,X'9F1DBB4F56EE1FE3CBC7E04FDEE6E03CB18EF50246D37E6A92C45ACC8FD154971F9824FA263DD2FB');
+CREATE UNIQUE INDEX accounts_client_key ON accounts(tenant,client_account_id);
+PRAGMA user_version=9;

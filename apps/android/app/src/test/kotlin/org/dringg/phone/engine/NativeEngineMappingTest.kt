@@ -46,7 +46,7 @@ class NativeEngineMappingTest {
     }
 
     @Test fun presenceEventsMapAndFutureAvailabilityStaysUnknown() {
-        for (state in 0..5) {
+        for (state in 0..7) {
             assertEquals(
                 Event.PresenceChanged(org.dringg.app.core.domain.PresenceId(8), AccountId(1), org.dringg.app.core.domain.ContactAvailability.fromRaw(state), "sip:alice@pbx", 200, "OK"),
                 NativeEngine.toAppEvent(B.PresenceChanged(org.dringg.binding.PresenceId(8), acc, org.dringg.binding.PresenceState.fromRaw(state), "sip:alice@pbx", 200, "OK")),

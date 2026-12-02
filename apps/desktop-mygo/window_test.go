@@ -128,7 +128,7 @@ func TestNavigationReachesEveryDestination(t *testing.T) {
 		for _, byKey := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%d-key=%v", width, byKey), func(t *testing.T) {
 				w := newWin(t, uitest.Options{W: width, H: 800})
-				w.office()
+				a := w.office()
 				loc := w.loc
 				placeholder := uistr.T(loc, uistr.PlaceholderBody)
 				go1 := func(d shell.DestID) {
@@ -137,11 +137,12 @@ func TestNavigationReachesEveryDestination(t *testing.T) {
 					case byKey && d == shell.DestSettings:
 						w.Key(ui.Super, ui.KeyComma)
 					case byKey:
-						w.Key(ui.Super, []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4}[d])
+						// three items: Dial and Calls share the phone item (Mod+1)
+						w.Key(ui.Super, map[shell.DestID]ui.Key{shell.DestDial: ui.Key1, shell.DestCalls: ui.Key1, shell.DestHistory: ui.Key2, shell.DestContacts: ui.Key3}[d])
 					case d == shell.DestSettings:
 						w.Click(loc.Tr(i18n.SettingsTooltip, i18n.A("shortcut", w.Win.Caps(w.Win.ModName(), ","))))
 					default:
-						w.Click([]string{loc.T(i18n.TabDial), loc.T(i18n.TabCalls), loc.T(i18n.TabHistory), loc.T(i18n.TabContacts)}[d])
+						w.Click([]string{w.PhoneItem(), w.PhoneItem(), loc.T(i18n.TabHistory), loc.T(i18n.TabContacts)}[d])
 					}
 					w.Settle()
 					if w.Win.Current() != d {
@@ -151,9 +152,13 @@ func TestNavigationReachesEveryDestination(t *testing.T) {
 						t.Errorf("%v shows the placeholder", d)
 					}
 				}
-				for _, d := range []shell.DestID{shell.DestCalls, shell.DestHistory, shell.DestContacts, shell.DestSettings, shell.DestDial, shell.DestContacts, shell.DestHistory} {
+				for _, d := range []shell.DestID{shell.DestHistory, shell.DestContacts, shell.DestSettings, shell.DestDial, shell.DestContacts, shell.DestHistory} {
 					go1(d)
 				}
+				// the phone item shows the calls once there is one
+				w.Fake.Connect(20, a, uitest.Alice, domain.DirectionOutgoing)
+				w.Settle()
+				go1(shell.DestCalls)
 				// each screen is its own: a field only it has
 				go1(shell.DestContacts)
 				if !w.Has(loc.T(i18n.ContactsSearch)) {
@@ -175,7 +180,7 @@ func TestDialRecentsSurviveTheContactsWrapper(t *testing.T) {
 			RemoteURI: "sip:710@sip.example.org", RemoteDisplay: "Carl Dupont"}})
 	})
 	w.office()
-	w.at(shell.DestCalls)
+	w.at(shell.DestHistory)
 	w.at(shell.DestDial)
 	if !w.Has(uistr.T(w.loc, uistr.RecentsTitle)) || w.Has(uistr.T(w.loc, uistr.RecentsEmpty)) {
 		t.Fatalf("no recents on Dial: %v", w.TT.Texts())
@@ -373,10 +378,10 @@ func exits(from shell.DestID) []exit {
 	if from == shell.DestContacts {
 		out = append(out, exit{name: "Mod+,", go_: func(w *win) { w.Key(ui.Super, ui.KeyComma) }, moved: toDest(shell.DestSettings), dest: shell.DestSettings})
 	} else {
-		out = append(out, exit{name: "Mod+4", go_: func(w *win) { w.Key(ui.Super, ui.Key4) }, moved: toDest(shell.DestContacts), dest: shell.DestContacts})
+		out = append(out, exit{name: "Mod+3", go_: func(w *win) { w.Key(ui.Super, ui.Key3) }, moved: toDest(shell.DestContacts), dest: shell.DestContacts})
 	}
 	if from == shell.DestSettings {
-		out = append(out, exit{name: "Mod+3", go_: func(w *win) { w.Key(ui.Super, ui.Key3) }, moved: toDest(shell.DestHistory), dest: shell.DestHistory})
+		out = append(out, exit{name: "Mod+2", go_: func(w *win) { w.Key(ui.Super, ui.Key2) }, moved: toDest(shell.DestHistory), dest: shell.DestHistory})
 	}
 	return out
 }
@@ -573,7 +578,7 @@ func TestCleanDestinationsLetGo(t *testing.T) {
 	w.at(shell.DestContacts)
 	w.Click(w.loc.T(i18n.ContactAdd)) // an empty form is not unsaved work
 	w.Settle()
-	w.Key(ui.Super, ui.Key3)
+	w.Key(ui.Super, ui.Key2)
 	w.Settle()
 	if w.Win.Current() != shell.DestHistory {
 		t.Fatalf("an empty contact form kept the user: %v", w.Win.Current())

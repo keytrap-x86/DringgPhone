@@ -15,6 +15,12 @@ import java.util.UUID
 class IncomingCallActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (ManualExit.blocked(context)) return
+        if (intent.action == DECLINE_HANDOFF) {
+            if (intent.getStringExtra(SESSION) != session) return
+            val id = intent.getStringExtra(IncomingCallIntents.HANDOFF)?.takeIf { org.dringg.app.core.handoff.HandoffWire.opaque(it, "hof_") } ?: return
+            (context.applicationContext as DringgApplication).container.handoff.decline(id) // queued; nothing blocks here
+            return
+        }
         // Call IDs can be reused after process restart. Never let an old action decline an unrelated new call.
         if (intent.action != DECLINE || intent.getStringExtra(SESSION) != session || !intent.hasExtra(CALL)) return
         val call = CallId(intent.getIntExtra(CALL, -1))
@@ -36,6 +42,7 @@ class IncomingCallActionReceiver : BroadcastReceiver() {
 
     companion object {
         internal const val DECLINE = "org.dringg.phone.DECLINE_INCOMING_CALL"
+        internal const val DECLINE_HANDOFF = "org.dringg.phone.DECLINE_HANDOFF"
         internal const val SESSION = "session"
         internal const val CALL = "call"
         internal val session: String = UUID.randomUUID().toString()

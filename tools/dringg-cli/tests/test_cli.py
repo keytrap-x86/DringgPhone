@@ -305,12 +305,82 @@ r = c.cmd("account-add user=u domain=127.0.0.1:1 register=0")
 check(r["status"] == "DG_OK", "account-add for transfer checks: %r" % r)
 r = c.cmd("call %d 100" % r["account_id"])
 check(r["status"] == "DG_OK", "black-hole call: %r" % r)
-r = c.cmd("transfer %d 600" % r["call_id"])
+dialling = r["call_id"]
+r = c.cmd("transfer %d 600" % dialling)
 check(r["status"] == "DG_ERR_INVALID_STATE", "transfer of a dialling call: %r" % r)
+# Attended transfer: same argument rules, two call ids.
+for bad in ("attended", "attended 1", "attended abc 2", "attended 1 -2", "attended 1 2 extra"):
+    r = c.cmd(bad)
+    check(r["status"] == "CLI_ERROR" and r["status_code"] == -1 and "usage: attended" in r["error"],
+          "%r is a usage error: %r" % (bad, r))
+for bad in ("level", "level abc", "level 1 2"):
+    r = c.cmd(bad)
+    check(r["status"] == "CLI_ERROR" and "usage: level" in r["error"], "%r is a usage error: %r" % (bad, r))
+r = c.cmd("level 999")
+check(r["status"] == "DG_ERR_NOT_FOUND", "level of an unknown call: %r" % r)
+r = c.cmd("attended 999 998")
+check(r["status"] == "DG_ERR_NOT_FOUND", "attended transfer of unknown calls: %r" % r)
+r = c.cmd("attended %d %d" % (dialling, dialling))
+check(r["status"] != "DG_OK" and r["status"] != "CLI_ERROR", "attended transfer of a call to itself: %r" % r)
 c.send("quit")
 c.wait(lambda o: o.get("cmd") == "quit")
 check(c.finish() == 0, "exit 0 after transfer checks")
 check(not any('"call_transfer"' in l for l in c.lines), "no transfer event without a transfer")
+
+# Presence: argument errors, the initial/terminal unknown events and the state names. ringing/in_call
+# need a real PIDF NOTIFY (tests/integration/test_presence_states.py); the CLI's name table is checked
+# against the header here so a new dg_presence_state value cannot print as "unknown" unnoticed.
+c = Cli(exe, ["--null-audio"])
+c.q.get(timeout=15)
+for bad in ("presence", "presence 1", "presence abc 600"):
+    r = c.cmd(bad)
+    check(r["status"] == "CLI_ERROR" and "usage: presence" in r["error"], "%r is a usage error: %r" % (bad, r))
+for bad in ("presence-stop", "presence-stop abc"):
+    r = c.cmd(bad)
+    check(r["status"] == "CLI_ERROR" and "usage: presence-stop" in r["error"], "%r is a usage error: %r" % (bad, r))
+r = c.cmd("presence-stop 999")
+check(r["status"] == "DG_ERR_NOT_FOUND", "presence-stop of an unknown id: %r" % r)
+r = c.cmd("account-add user=u domain=127.0.0.1:1 register=0")
+check(r["status"] == "DG_OK", "account-add for presence checks: %r" % r)
+r = c.cmd("presence %d 600" % r["account_id"])
+check(r["status"] == "DG_OK" and r.get("presence_id", 0) > 0, "presence subscribe: %r" % r)
+pid = r.get("presence_id")
+
+
+def presence_events(cli, pred):
+    """Presence events seen so far (they may precede or follow the command's result), bounded wait."""
+    import time
+    end = time.time() + 10
+    while True:
+        found = [o for o in (json.loads(l) for l in list(cli.lines)) if o.get("event") == "presence" and pred(o)]
+        if found or time.time() > end:
+            return found
+        time.sleep(0.05)
+
+
+initial = presence_events(c, lambda o: o.get("reason") == "Waiting for server presence")
+check(initial and initial[0]["presence_id"] == pid and initial[0]["presence_state"] == "unknown" and
+      initial[0]["reason"] == "Waiting for server presence", "initial presence: %r" % initial)
+r = c.cmd("presence-stop %d" % pid)
+check(r["status"] == "DG_OK", "presence-stop: %r" % r)
+stopped = presence_events(c, lambda o: o.get("reason") == "Presence monitoring stopped")
+check(len(stopped) == 1 and stopped[0]["presence_state"] == "unknown" and stopped[0]["presence_id"] == pid,
+      "terminal presence: %r" % stopped)
+c.send("quit")
+c.wait(lambda o: o.get("cmd") == "quit")
+check(c.finish() == 0, "exit 0 after presence checks")
+here = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(here, "..", "..", "..", "core", "include", "dringg", "dringg.h")) as f:
+    header = f.read()
+with open(os.path.join(here, "..", "main.cpp")) as f:
+    main_cpp = f.read()
+import re
+values = sorted((int(v), n) for n, v in re.findall(r"\bDG_PRESENCE_([A-Z_]+) = (\d+)", header))
+names = [n.lower() for _, n in values]
+check([v for v, _ in values] == list(range(len(values))), "dg_presence_state values are dense: %r" % values)
+table = re.search(r"kPresence\[\] = \{([^}]*)\}", main_cpp)
+check(table is not None and re.findall(r'"([a-z_]+)"', table.group(1)) == names,
+      "CLI presence names %r match dg_presence_state %r" % (table and table.group(1), names))
 
 print("FAILED %d" % len(fails) if fails else "all cli checks passed")
 sys.exit(1 if fails else 0)

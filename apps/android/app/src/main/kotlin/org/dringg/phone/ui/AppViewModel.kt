@@ -6,7 +6,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.dringg.app.core.domain.CallId
@@ -62,6 +65,21 @@ data class HistoryUi(
 
 data class TransferUi(val call: CallId, val remoteName: String, val destination: String, val error: PresentableError?, val disabledReason: String?)
 
+/** The "Move to device" sheet: the call's account's other devices, the selection and why "Ring" is disabled. */
+data class MoveUi(
+    val call: CallId,
+    val remoteName: String,
+    val choices: List<org.dringg.app.core.presentation.HandoffPresentation.MoveChoice>,
+    val selected: Set<String>,
+    val error: String? = null,
+    val submitting: Boolean = false,
+    val disabledReason: String? = null,
+    /** The devices are being fetched (the sheet fetches them when it opens, then every 5 s while open). */
+    val loading: Boolean = true,
+) {
+    override fun toString(): String = "MoveUi{${call.raw} ${choices.size} devices}"
+}
+
 data class FormUi(val form: AccountForm, val isNew: Boolean, val saving: Boolean = false, val error: PresentableError? = null)
 
 /**
@@ -77,8 +95,16 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     val contacts = ContactsController(container.queue, container.contactsRepository, container.ids, store)
     val hostedGateway get() = hostedController ?: HostedGatewaySupport.controllerFor(container)
     private var transferModel: TransferSheetModel? = null
+    private val handoff = container.handoff
 
-    val state: StateFlow<AppState> = store.stateFlow
+    /**
+     * The state every screen draws: the core's state with the ONE party override applied (retrieve, takeover and pickup
+     * calls show who they are with, never the dialled slot or code). Engine decisions keep reading `store.state`.
+     */
+    val state: StateFlow<AppState> = combine(store.stateFlow, handoff.snapshot) { st, _ -> handoff.display(st) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, handoff.display(store.state))
+    /** "Move to device" as the screens see it (source banner, takeover prompts). */
+    val handoffSnapshot: StateFlow<org.dringg.app.core.handoff.HandoffSnapshot> = handoff.snapshot
     val meta: StateFlow<Meta> = store.metaFlow
 
     private val _tab = MutableStateFlow(Tab.Keypad)
@@ -93,6 +119,8 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     val historyUi: StateFlow<HistoryUi> = _history.asStateFlow()
     private val _transfer = MutableStateFlow<TransferUi?>(null)
     val transferUi: StateFlow<TransferUi?> = _transfer.asStateFlow()
+    private val _move = MutableStateFlow<MoveUi?>(null)
+    val moveUi: StateFlow<MoveUi?> = _move.asStateFlow()
     private val _form = MutableStateFlow<FormUi?>(null)
     val formUi: StateFlow<FormUi?> = _form.asStateFlow()
     private val _now = MutableStateFlow(container.clock.now())
@@ -120,6 +148,7 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
                 _tab.value = Tab.Calls
             }
             transferModel?.let { publishTransfer(it) }
+            _move.value?.let { m -> _move.value = m.copy(disabledReason = moveDisabledReason(m)) }
         })
         viewModelScope.launch {
             while (true) {
@@ -128,6 +157,8 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
             }
         }
         queue.submit { reloadHistory() }
+        viewModelScope.launch { handoff.inputsFlow.collect { followInputs(it) } }
+        handoff.refreshInputs()
     }
 
     private fun run(block: () -> Unit) {
@@ -148,9 +179,10 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
 
     fun openDiagnostics() { _overlay.value = Overlay.Diagnostics }
 
-    /** Back: closes the transfer sheet, then an overlay. Returns false when there was nothing to close. */
+    /** Back: closes the transfer or move sheet, then an overlay. Returns false when there was nothing to close. */
     fun back(): Boolean {
         if (_transfer.value != null) { closeTransfer(); return true }
+        if (_move.value != null) { closeMove(); return true }
         if (_tab.value == Tab.Contacts && contacts.cancelEdit()) return true
         if (_overlay.value != null) { _overlay.value = null; _form.value = null; return true }
         if (_tab.value != Tab.Keypad) { _tab.value = Tab.Keypad; return true }
@@ -238,7 +270,7 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     }
 
     fun openTransfer(id: CallId) {
-        val c = store.state.calls[id] ?: return
+        val c = state.value.calls[id] ?: return
         val m = TransferSheetModel(id, org.dringg.app.core.presentation.Text.remotePartyName(c.remoteUri))
         transferModel = m
         publishTransfer(m)
@@ -265,6 +297,132 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     fun closeTransfer() {
         transferModel = null
         _transfer.value = null
+    }
+
+    // ---- "Move to device" (the call handoff; the model is the container's, this keeps only the sheet) ----
+
+    /** The handoff inputs (devices, links, parking settings) as a flow: the Move control and the sheet follow it. */
+    val handoffInputs: StateFlow<org.dringg.app.core.handoff.HandoffInputs> = handoff.inputsFlow
+
+    /** The card's "Move" control for `call`: hidden, enabled, or disabled with the reason. Cheap; any thread. */
+    fun moveAction(call: CallId, inputs: org.dringg.app.core.handoff.HandoffInputs = handoff.inputs()): org.dringg.app.core.presentation.MoveAction =
+        org.dringg.app.core.presentation.HandoffPresentation.moveAction(handoff.availability(store.state, call, inputs), store.state)
+
+    /** The open sheet follows the devices: rows change state, a selected device that went offline is deselected. */
+    private fun followInputs(inputs: org.dringg.app.core.handoff.HandoffInputs) {
+        val m = _move.value ?: return
+        if (m.submitting) return
+        handoff.peersFetchedAt(m.call, inputs) ?: return // not fetched yet: still loading
+        val choices = org.dringg.app.core.presentation.HandoffPresentation.moveChoices(handoff.availability(store.state, m.call, inputs))
+        val online = choices.filter { it.online }.map { it.id }.toSet()
+        // The first fetch preselects the only online device; later ones keep the choice, minus devices gone offline.
+        val selected = if (m.loading) org.dringg.app.core.presentation.HandoffPresentation.initialSelection(choices) else m.selected.intersect(online)
+        val next = m.copy(choices = choices, selected = selected, loading = false)
+        _move.value = next.copy(disabledReason = moveDisabledReason(next))
+    }
+
+
+    private var peersJob: kotlinx.coroutines.Job? = null
+
+    /** Opens the sheet: the devices are fetched now and every 5 s while it is open (never in the background). */
+    fun openMove(id: CallId) {
+        val c = state.value.calls[id] ?: return
+        val m = MoveUi(id, org.dringg.app.core.presentation.Text.sanitize(org.dringg.app.core.presentation.Text.remotePartyName(c.remoteUri)),
+            emptyList(), emptySet())
+        _move.value = m.copy(disabledReason = moveDisabledReason(m))
+        peersJob?.cancel()
+        peersJob = viewModelScope.launch {
+            while (_move.value?.call == id) {
+                handoff.fetchPeers(id)
+                delay(org.dringg.app.core.handoff.HandoffGatewayClient.PEERS_MIN_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun moveDisabledReason(m: MoveUi): String? {
+        if (m.submitting) return org.dringg.app.core.i18n.L10n.s.moveStatusParking
+        if (m.loading) return org.dringg.app.core.presentation.HandoffPresentation.refusalText(org.dringg.app.core.handoff.HandoffRefusal.PeersUnknown)
+        if (m.choices.none { it.online }) return org.dringg.app.core.presentation.HandoffPresentation.refusalText(org.dringg.app.core.handoff.HandoffRefusal.NoDevice)
+        val av = handoff.availability(store.state, m.call)
+        if (!av.available) return org.dringg.app.core.presentation.HandoffPresentation.refusalText(av.reason)
+        if (org.dringg.app.core.presentation.HandoffPresentation.targets(m.choices, m.selected).isEmpty()) {
+            return org.dringg.app.core.presentation.HandoffPresentation.refusalText(org.dringg.app.core.handoff.HandoffRefusal.InvalidTargets)
+        }
+        return null
+    }
+
+    fun toggleMoveTarget(id: String) {
+        val m = _move.value ?: return
+        if (m.submitting || m.choices.none { it.id == id && it.online }) return
+        val next = m.copy(selected = if (id in m.selected) m.selected - id else m.selected + id, error = null)
+        _move.value = next.copy(disabledReason = moveDisabledReason(next))
+    }
+
+    /** "Ring": parks the call and offers it to the selected devices; a refusal stays in the sheet. */
+    fun submitMove() {
+        val m = _move.value ?: return
+        if (moveDisabledReason(m) != null) return
+        val targets = org.dringg.app.core.presentation.HandoffPresentation.targets(m.choices, m.selected)
+        _move.value = m.copy(submitting = true, error = null, disabledReason = org.dringg.app.core.i18n.L10n.s.moveStatusParking)
+        handoff.begin(m.call, targets) { out ->
+            val current = _move.value ?: return@begin
+            if (current.call != m.call) return@begin
+            if (out.isOk) {
+                _move.value = null
+            } else {
+                val text = out.error?.detail?.takeIf { it.isNotEmpty() } ?: org.dringg.app.core.presentation.HandoffPresentation.refusalText(out.refusal)
+                val next = current.copy(submitting = false, error = text)
+                _move.value = next.copy(disabledReason = moveDisabledReason(next))
+            }
+        }
+    }
+
+    fun closeMove() { _move.value = null; peersJob?.cancel(); peersJob = null }
+
+    /** Withdraws this device's offer (while it is offered); the call then comes back here. */
+    fun cancelHandoff() = handoff.cancel()
+
+    /** Claims an incoming handoff (after the same microphone gate as Answer); the takeover call follows when it wins. */
+    fun acceptHandoff(id: String) = handoff.accept(id) { out -> if (out.isOk) _tab.value = Tab.Calls else if (out.refusal != null)
+        _inlineError.value = PresentableError(org.dringg.app.core.i18n.L10n.s.takeOverLostFailed,
+            org.dringg.app.core.presentation.HandoffPresentation.refusalText(out.refusal)) }
+
+    fun declineHandoff(id: String) = handoff.decline(id)
+
+    /**
+     * Exit while a handoff of this device is live: the offer is withdrawn first (best effort; a parked call cannot be
+     * brought back once the app has exited, which the confirmation says), then `exit` runs on the main thread, at the
+     * latest after 3.5 s.
+     */
+    fun exitAfterHandoff(exit: () -> Boolean) {
+        val once = java.util.concurrent.atomic.AtomicBoolean(false)
+        // A refused exit resumes the handoff (held results apply; the fallback retrieve still happens).
+        val run = { if (once.compareAndSet(false, true)) viewModelScope.launch { if (!exit()) handoff.exitRefused() } }
+        handoff.prepareExit { run() }
+        viewModelScope.launch { delay(3_500); run() }
+    }
+
+    // ---- call pickup ----
+
+    /** The contact row's "Pick up" action (absent unless every condition holds). */
+    fun pickupAction(address: String, presence: org.dringg.app.core.domain.ContactAvailability,
+        subscription: org.dringg.app.core.domain.AccountId?): org.dringg.app.core.presentation.PickupAction =
+        org.dringg.app.core.presentation.PickupPresentation.action(store.state, handoff.pickupCodes(), subscription, presence, address)
+
+    /** Dials `<code><extension>` on the subscription's account; the call shows "Picked up from <name>". */
+    fun pickUp(name: String, address: String, presence: org.dringg.app.core.domain.ContactAvailability,
+        subscription: org.dringg.app.core.domain.AccountId?) {
+        if (_contactCalling.value) return
+        _contactCalling.value = true
+        _inlineError.value = null
+        handoff.pickUp(name, address, subscription, presence) { r ->
+            _contactCalling.value = false
+            when (r) {
+                is IntentResult.Ok -> { dial.padMode = PadMode.Tones; publishDial(); _tab.value = Tab.Calls }
+                is IntentResult.Err -> _inlineError.value = r.error
+                null -> Unit
+            }
+        }
     }
 
     // ---- history ----
@@ -321,7 +479,8 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
         if (hostedAccountMustBeDisconnected(id)) return
         val p = store.state.profiles.find { it.id == id } ?: return
         val m = store.meta
-        _form.value = FormUi(AccountForm.editing(p.settings, m.tls.isAvailable, m.tlsUnavailableReason), isNew = false)
+        _form.value = FormUi(AccountForm.editing(p.settings, m.tls.isAvailable, m.tlsUnavailableReason,
+            handoff.prefs.park(id), handoff.prefs.pickupCode(id)), isNew = false)
         _overlay.value = Overlay.AccountEdit(id)
     }
 
@@ -336,9 +495,17 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
         _form.value = ui.copy(saving = true, error = null)
         val settings = ui.form.settings(container.ids.newUuid())
         val password = ui.form.password
+        val park = ui.form.park
+        val pickup = ui.form.pickupCode
         queue.submit {
-            val err = store.saveAccount(settings, password)
+            // Only the "Move to device" or pickup settings changed: they are preferences, the account is not re-registered.
+            val existing = store.state.profiles.find { it.id == settings.id }?.settings
+            val onlyPreferences = existing != null && password.isEmpty() && existing == settings.copy(sortOrder = existing.sortOrder)
+            val err = if (onlyPreferences) null else store.saveAccount(settings, password)
             if (err == null) {
+                handoff.prefs.setPark(settings.id, park)
+                handoff.prefs.setPickupCode(settings.id, pickup)
+                handoff.refreshInputs()
                 _form.value = null
                 _overlay.value = null
             } else {

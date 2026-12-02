@@ -271,8 +271,8 @@ func TestTransferPanelClosesWithEscapeAndWhenLeaving(t *testing.T) {
 		t.Fatal("Escape did not close the panel")
 	}
 	h.Click(loc.Tr(i18n.TransferCallWith, i18n.A("name", "Alice Martin")))
-	h.Click(loc.T(i18n.TabDial))
-	h.Click(loc.T(i18n.TabCalls))
+	h.Click(h.PhoneItem()) // to the dialler
+	h.Click(h.PhoneItem()) // and back to the calls
 	if h.Has(open) {
 		t.Fatal("the panel survived a change of destination")
 	}

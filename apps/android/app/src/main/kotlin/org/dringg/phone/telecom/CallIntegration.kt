@@ -9,6 +9,8 @@ interface CallIntegration {
 
     /** A foreground service delegates its incoming ringtone to Android NotificationManager. */
     fun setNotificationRingtoneOwned(owned: Boolean, current: AppState) = Unit
+    /** An offered "Move to device" handoff rings (or stopped ringing): it uses the same alert as a ringing call. */
+    fun setHandoffRinging(ringing: Boolean, current: AppState) = Unit
     /** Permanently silence this process while its native engine is shutting down. */
     fun shutdown() = Unit
 }

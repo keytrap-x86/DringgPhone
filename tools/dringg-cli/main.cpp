@@ -159,6 +159,18 @@ void DG_CALL on_event(const dg_event* e, void*) {
                  std::to_string(e->sip_status) + ",\"reason\":" + jstr(e->reason);
             break;
         }
+        case DG_EVENT_PRESENCE: {
+            // presence_id/presence_state are appended fields: read them only if the core's struct has them.
+            const bool has = e->struct_size >= offsetof(dg_event, presence_state) + sizeof(e->presence_state);
+            static const char* const kPresence[] = {"unknown", "available", "busy", "away", "offline", "ringing", "in_call"};
+            constexpr int kPresenceCount = static_cast<int>(sizeof(kPresence) / sizeof(kPresence[0]));
+            const int st = has ? e->presence_state : 0;
+            j += "\"presence\",\"account_id\":" + std::to_string(e->account_id) +
+                 ",\"presence_id\":" + std::to_string(has ? e->presence_id : 0) + ",\"presence_state\":\"" +
+                 (st >= 0 && st < kPresenceCount ? kPresence[st] : "unknown") + "\",\"remote_uri\":" + jstr(e->remote_uri) +
+                 ",\"sip_status\":" + std::to_string(e->sip_status) + ",\"reason\":" + jstr(e->reason);
+            break;
+        }
         case DG_EVENT_AUDIO_STATE: {
             // audio_state is an appended field: read it only if the core's struct has it.
             const bool has_state = e->struct_size >= offsetof(dg_event, audio_state) + sizeof(e->audio_state);
@@ -504,6 +516,35 @@ Result run(const std::vector<std::string>& t, bool& quit) {
         auto id = id_arg(t, 1);
         if (!need(2) || !id) return cli_err("usage: transfer <call_id> <destination>");
         return from_status(dg_call_transfer(g_engine, *id, t[2].c_str()));
+    }
+    if (c == "attended") {
+        auto id = id_arg(t, 1);
+        auto consultation = id_arg(t, 2);
+        if (!need(2) || !id || !consultation) return cli_err("usage: attended <call_id> <consultation_call_id>");
+        return from_status(dg_call_transfer_attended(g_engine, *id, *consultation));
+    }
+    if (c == "presence") {
+        auto id = id_arg(t, 1);
+        if (!need(2) || !id) return cli_err("usage: presence <account_id> <destination>");
+        dg_presence_id pid = 0;
+        dg_status s = dg_presence_subscribe(g_engine, *id, t[2].c_str(), &pid);
+        Result r = from_status(s);
+        if (s == DG_OK) r.extra = ",\"presence_id\":" + std::to_string(pid);
+        return r;
+    }
+    if (c == "presence-stop") {
+        auto id = id_arg(t, 1);
+        if (!need(1) || !id) return cli_err("usage: presence-stop <presence_id>");
+        return from_status(dg_presence_unsubscribe(g_engine, *id));
+    }
+    if (c == "level") {
+        auto id = id_arg(t, 1);
+        if (!need(1) || !id) return cli_err("usage: level <call_id>");
+        float remote = 0.0f, local = 0.0f;
+        dg_status s = dg_call_get_audio_level(g_engine, *id, &remote, &local);
+        Result r = from_status(s);
+        if (s == DG_OK) r.extra = ",\"remote_level\":" + std::to_string(remote) + ",\"local_level\":" + std::to_string(local);
+        return r;
     }
     if (c == "dtmf") {
         auto id = id_arg(t, 1);

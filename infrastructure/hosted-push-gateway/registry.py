@@ -5,15 +5,19 @@ never public routes. The registry is not an indication that an upstream SIP regi
 """
 
 import contextlib
+import functools
 import hashlib
 import hmac
+import json
 import ipaddress
+import math
 import os
 import re
 import secrets
 import sqlite3
 import stat
 import threading
+import unicodedata
 import time
 import uuid
 from dataclasses import dataclass
@@ -21,11 +25,17 @@ from pathlib import Path
 
 from crypto import Vault
 from errors import GatewayError, require
-from validation import ACCOUNT_ID, FCM_TOKEN, ProviderValidator, object_keys, public_provider, text
+from validation import ACCOUNT_ID, FCM_TOKEN, ProviderValidator, display_text, object_keys, public_provider, text
 
 REALTIME_LEASE_SECONDS = 3
 MAX_ACCOUNT_MEMBERS = 8
 MAX_DIRECT_REGISTRATION_EPOCH = 2**63 - 1
+HANDOFF_OFFER_SECONDS = 20
+HANDOFF_CLAIM_SECONDS = 12
+HANDOFF_LISTING_SECONDS = 10
+MAX_HANDOFF_TARGETS = 7
+HANDOFF_ID = re.compile(r"hof_[0-9a-f]{32}\Z")
+HANDOFF_SLOT = re.compile(r"[0-9*#+]{1,32}\Z")
 
 
 def credential_proof(host: str, username: str, auth_username: str, password: str) -> str:
@@ -57,6 +67,26 @@ def _id(prefix: str) -> str:
     return prefix + secrets.token_hex(16)
 
 
+def _scrubbed(method):
+    """Run a handoff operation, then (outside any transaction) truncate the WAL if personal data was erased."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            self._scrub_wal()
+    return wrapper
+
+
+def _display_name(kind: str, *candidates: str) -> str:
+    """Handoff output only: strip control/format/separator characters; the first non-empty candidate wins."""
+    for name in candidates:
+        cleaned = "".join(c for c in name if unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp"))
+        if cleaned.strip():
+            return cleaned
+    return "Desktop" if kind == "desktop" else "Android"  # "Android" is the service's default installation name
+
+
 def _hash(value: str) -> bytes:
     return hashlib.sha256(value.encode()).digest()
 
@@ -72,6 +102,7 @@ class Registry:
         self.vault = Vault(key)
         self._presence_key = hmac.new(key, b"dringg-presence-account-index-v1", hashlib.sha256).digest()
         self._lock = threading.RLock()
+        self._wal_dirty = False
         path = Path(database)
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         if path.exists() or path.is_symlink():
@@ -86,6 +117,8 @@ class Registry:
         self._db.execute("PRAGMA foreign_keys=ON")
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=FULL")
+        # Deleted handoff slots/caller details must not linger in free pages.
+        self._db.execute("PRAGMA secure_delete=ON")
         if self._db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9):
             self._db.close()
             raise ValueError("unsupported registry schema version")
@@ -155,6 +188,23 @@ class Registry:
                 self._db.execute("CREATE TABLE IF NOT EXISTS direct_registration_epochs("
                     "account TEXT PRIMARY KEY REFERENCES presence_accounts(id) ON DELETE CASCADE,"
                     "epoch INTEGER NOT NULL CHECK(typeof(epoch)='integer' AND epoch>=0 AND epoch<=9223372036854775807))")
+                # Device-to-device call handoff. Slot and caller details are deleted when a handoff finishes/leaves the listing.
+                self._db.execute("CREATE TABLE IF NOT EXISTS handoffs(id TEXT PRIMARY KEY,"
+                    "account TEXT NOT NULL REFERENCES presence_accounts(id) ON DELETE CASCADE,"
+                    "source TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,"
+                    "state TEXT NOT NULL CHECK(state IN ('offered','claimed','completed','failed','declined','cancelled','expired')),"
+                    "slot TEXT,caller_name TEXT NOT NULL,caller_number TEXT NOT NULL,"
+                    "claimed_by TEXT REFERENCES installations(id) ON DELETE SET NULL,"
+                    "expires REAL NOT NULL,claim_deadline REAL,finished REAL)")
+                self._db.execute("CREATE UNIQUE INDEX IF NOT EXISTS handoffs_live ON handoffs(account,source) "
+                    "WHERE state IN ('offered','claimed')")
+                self._db.execute("CREATE TABLE IF NOT EXISTS handoff_targets("
+                    "handoff TEXT NOT NULL REFERENCES handoffs(id) ON DELETE CASCADE,"
+                    "installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,"
+                    "declined INTEGER NOT NULL DEFAULT 0 CHECK(declined IN (0,1)),PRIMARY KEY(handoff,installation))")
+                self._db.execute("CREATE TABLE IF NOT EXISTS handoff_revisions("
+                    "installation TEXT PRIMARY KEY REFERENCES installations(id) ON DELETE CASCADE,"
+                    "value INTEGER NOT NULL CHECK(value>=0),digest BLOB NOT NULL)")
                 self._migrate_presence()
                 # Never advance the durable schema marker when the supplied storage key cannot open this database.
                 self._db.execute("PRAGMA user_version=9")
@@ -214,6 +264,7 @@ class Registry:
         return row
 
     def _forget_unused_account(self, account: str):
+        self._wal_dirty = True  # account removal cascades to handoffs (slot, caller name/number)
         if self._db.execute("SELECT 1 FROM devices WHERE account=?", (account,)).fetchone() is None:
             self._db.execute("DELETE FROM accounts WHERE id=?", (account,))
         if self._db.execute("SELECT 1 FROM presence_members WHERE account=?", (account,)).fetchone() is None:
@@ -233,6 +284,7 @@ class Registry:
                     "epoch=MIN(epoch+CASE WHEN epoch<? THEN 1 ELSE 0 END,?)",
                     (row["account"], MAX_DIRECT_REGISTRATION_EPOCH, MAX_DIRECT_REGISTRATION_EPOCH))
 
+    @_scrubbed
     def associate_presence(self, principal: Principal, raw: dict) -> dict:
         object_keys(raw, {"accounts"}, {"accounts"})
         require(isinstance(raw["accounts"], list) and len(raw["accounts"]) <= self.limits.accounts_per_tenant)
@@ -273,6 +325,7 @@ class Registry:
                 changed = True
             # Delete/upsert memberships as a batch so swapping two local UUID bindings is atomic and conflict-free.
             self._db.execute("DELETE FROM presence_members WHERE installation=?", (principal.installation_id,))
+            self._wal_dirty = True  # membership removal voids the installation's live handoffs on the next sweep
             self._db.executemany("INSERT INTO presence_members VALUES(?,?,?,?,?)", wanted)
             old_aliases = [tuple(row) for row in self._db.execute("SELECT installation,client_account_id,account,label FROM presence_aliases WHERE installation=? ORDER BY client_account_id", (principal.installation_id,))]
             self._db.execute("DELETE FROM presence_aliases WHERE installation=?", (principal.installation_id,))
@@ -311,6 +364,7 @@ class Registry:
                 raise
 
     def _changed(self):
+        self._wal_dirty = True  # account/device mutations may cascade-delete or void handoffs
         self._db.execute("UPDATE metadata SET value=value+1 WHERE key='generation'")
         self._realtime_changed()
 
@@ -336,6 +390,227 @@ class Registry:
             expires = now + 300
             self._db.execute("INSERT INTO invites VALUES(?,?,?,NULL)", (_hash(invite), principal.tenant_id, expires))
             return {"invite": invite, "expires_at": expires}
+
+    def _expire_handoffs(self):
+        """Apply deadlines lazily (callers hold a transaction). Handoff changes do not touch the global realtime revision;
+        devices opt in to a per-installation handoff_revision on /v1/realtime/sync instead."""
+        now = self.clock()
+        changed = 0
+        # Personal data and the slot are erased as soon as a handoff finishes, not only when its listing row goes.
+        finish = "state=?,finished=?,slot=NULL"
+        changed += self._db.execute("UPDATE handoffs SET " + finish + " WHERE state='offered' AND expires<=?",
+                                    ("expired", now, now)).rowcount
+        changed += self._db.execute("UPDATE handoffs SET " + finish + " WHERE state='claimed' AND claim_deadline<=?",
+                                    ("failed", now, now)).rowcount
+        # Targets that were revoked or left the account can no longer answer; an offer nobody can answer is declined.
+        changed += self._db.execute("UPDATE handoffs SET " + finish + " WHERE state='offered' AND NOT EXISTS("
+            "SELECT 1 FROM handoff_targets t JOIN presence_members m ON m.account=handoffs.account AND m.installation=t.installation "
+            "WHERE t.handoff=handoffs.id AND t.declined=0)", ("declined", now)).rowcount
+        # A handoff whose source left the account (or was revoked) is void: nobody may learn its slot.
+        changed += self._db.execute("UPDATE handoffs SET " + finish + " WHERE state IN ('offered','claimed') AND NOT EXISTS("
+            "SELECT 1 FROM presence_members m WHERE m.account=handoffs.account AND m.installation=handoffs.source)",
+            ("cancelled", now)).rowcount
+        if changed:
+            self._wal_dirty = True
+        if self._db.execute("DELETE FROM handoffs WHERE finished IS NOT NULL AND finished+?<=?", (HANDOFF_LISTING_SECONDS, now)).rowcount:
+            self._wal_dirty = True
+
+    def _scrub_wal(self):
+        """Truncate the WAL after slot/caller data was erased so no old page image survives. Never raises: a busy
+        result (a reader elsewhere) keeps the flag set and the next pass (request, sync tick, maintenance) retries."""
+        if not self._wal_dirty:
+            return
+        with self._lock:
+            if self._db.in_transaction:
+                return
+            try:
+                self._db.execute("PRAGMA busy_timeout=100")
+                self._wal_dirty = bool(self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0])
+                self._db.execute("PRAGMA busy_timeout=5000")
+            except sqlite3.Error:
+                with contextlib.suppress(sqlite3.Error):
+                    self._db.execute("PRAGMA busy_timeout=5000")
+
+    @_scrubbed
+    def _handoff_sweep(self):
+        """Commit lazily-applied deadlines (and their revision bump) before a request that may then fail with 4xx and roll back."""
+        with self._transaction():
+            self._expire_handoffs()
+
+    def _handoff(self, principal: Principal, raw: dict):
+        """Locked handoff row for a current member of its account; anyone else gets 404."""
+        object_keys(raw, {"handoff_id"}, {"handoff_id"})
+        handoff_id = raw["handoff_id"]
+        require(isinstance(handoff_id, str))
+        require(HANDOFF_ID.fullmatch(handoff_id) is not None, "not_found", 404)
+        self._principal(principal)
+        self._expire_handoffs()
+        row = self._db.execute("SELECT * FROM handoffs WHERE id=?", (handoff_id,)).fetchone()
+        require(row is not None, "not_found", 404)
+        self._membership(principal, row["account"])
+        target = self._db.execute("SELECT declined FROM handoff_targets WHERE handoff=? AND installation=?",
+                                  (handoff_id, principal.installation_id)).fetchone()
+        require(target is not None or row["source"] == principal.installation_id, "not_found", 404)
+        return row, target
+
+    def _handoff_device(self, installation: str) -> dict:
+        row = self._db.execute("SELECT i.id,r.name AS seen,i.name AS enrolled,COALESCE(r.kind,'mobile') AS kind FROM installations i "
+                               "LEFT JOIN realtime_devices r ON r.installation=i.id WHERE i.id=?", (installation,)).fetchone()
+        return {"installation_id": row["id"], "name": _display_name(row["kind"], row["seen"] or "", row["enrolled"]), "kind": row["kind"]}
+
+    def _handoff_revision(self, principal: Principal) -> int:
+        """Per-installation counter that increases exactly when this installation's /v1/handoff/list would change in
+        any field except expires_in. Persisted with a digest of the last listing, so it survives restarts, and computed
+        from the list itself so it also reflects membership changes and cannot be moved by other installations."""
+        self._expire_handoffs()
+        entries = self.handoff_list_entries(principal)
+        for entry in entries:
+            entry.pop("expires_in")
+        digest = hashlib.sha256(json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()).digest()
+        row = self._db.execute("SELECT value,digest FROM handoff_revisions WHERE installation=?", (principal.installation_id,)).fetchone()
+        if row is not None and hmac.compare_digest(row["digest"], digest):
+            return row["value"]
+        value = (row["value"] if row is not None else 0) + 1
+        self._db.execute("INSERT INTO handoff_revisions VALUES(?,?,?) ON CONFLICT(installation) DO UPDATE SET value=excluded.value,digest=excluded.digest",
+                         (principal.installation_id, value, digest))
+        return value
+
+    @_scrubbed
+    def handoff_offer(self, principal: Principal, raw: dict) -> dict:
+        object_keys(raw, {"account_id", "targets", "slot", "caller_name", "caller_number"},
+                    {"account_id", "targets", "slot", "caller_name", "caller_number"})
+        targets, slot = raw["targets"], raw["slot"]
+        require(isinstance(targets, list) and 1 <= len(targets) <= MAX_HANDOFF_TARGETS and
+                all(isinstance(t, str) and re.fullmatch(r"ins_[0-9a-f]{32}", t) for t in targets) and len(set(targets)) == len(targets))
+        require(isinstance(slot, str) and HANDOFF_SLOT.fullmatch(slot) is not None)
+        names = []
+        for key, maximum in (("caller_name", 128), ("caller_number", 64)):
+            value = raw[key]
+            display_text(value, maximum * 4, empty=True)
+            require(len(value) <= maximum)
+            names.append(value)
+        self._handoff_sweep()
+        with self._transaction():
+            self._membership(principal, raw["account_id"])
+            self._expire_handoffs()
+            members = {row[0] for row in self._db.execute("SELECT installation FROM presence_members WHERE account=?", (raw["account_id"],))}
+            require(principal.installation_id not in targets and set(targets) <= members, "invalid_target")
+            require(self._db.execute("SELECT 1 FROM handoffs WHERE account=? AND source=? AND state IN ('offered','claimed')",
+                                     (raw["account_id"], principal.installation_id)).fetchone() is None, "handoff_active", 409)
+            handoff_id, now = _id("hof_"), self.clock()
+            self._db.execute("INSERT INTO handoffs(id,account,source,state,slot,caller_name,caller_number,expires) VALUES(?,?,?,?,?,?,?,?)",
+                             (handoff_id, raw["account_id"], principal.installation_id, "offered", slot, names[0], names[1],
+                              now + HANDOFF_OFFER_SECONDS))
+            self._db.executemany("INSERT INTO handoff_targets(handoff,installation) VALUES(?,?)", [(handoff_id, t) for t in targets])
+            return {"handoff_id": handoff_id, "expires_in": HANDOFF_OFFER_SECONDS}
+
+    @_scrubbed
+    def handoff_list(self, principal: Principal, raw: dict) -> dict:
+        object_keys(raw, set(), set())
+        with self._transaction():
+            self._principal(principal)
+            self._expire_handoffs()
+            return {"handoffs": self.handoff_list_entries(principal)}
+
+    def handoff_list_entries(self, principal: Principal) -> list:
+        now, result = self.clock(), []
+        # Read-time membership: caller, source and every listed target must still belong to the account.
+        rows = self._db.execute(
+            "SELECT h.* FROM handoffs h JOIN presence_members me ON me.account=h.account AND me.installation=? "
+            "JOIN presence_members src ON src.account=h.account AND src.installation=h.source "
+            "WHERE h.source=? OR EXISTS(SELECT 1 FROM handoff_targets t WHERE t.handoff=h.id AND t.installation=?) "
+            "ORDER BY h.rowid", (principal.installation_id,) * 3).fetchall()
+        for row in rows:
+            if row["finished"] is not None:
+                remaining = row["finished"] + HANDOFF_LISTING_SECONDS - now
+            elif row["state"] == "claimed":
+                remaining = row["claim_deadline"] - now
+            else:
+                remaining = row["expires"] - now
+            claimer = row["claimed_by"]
+            if claimer is not None and self._db.execute("SELECT 1 FROM presence_members WHERE account=? AND installation=?",
+                                                        (row["account"], claimer)).fetchone() is None:
+                claimer = None
+            result.append({"handoff_id": row["id"], "account_id": row["account"],
+                           "role": "source" if row["source"] == principal.installation_id else "target",
+                           "state": row["state"], "from": self._handoff_device(row["source"]),
+                           "caller_name": row["caller_name"], "caller_number": row["caller_number"],
+                           "claimed_by": self._handoff_device(claimer) if claimer is not None else None,
+                           "expires_in": max(0, math.ceil(remaining))})
+        return result
+
+    def handoff_peers(self, principal: Principal, raw: dict) -> dict:
+        """The other installations that are members of exactly this account, to pick valid offer targets."""
+        object_keys(raw, {"account_id"}, {"account_id"})
+        with self._lock:
+            self._membership(principal, raw["account_id"])
+            now = self.clock()
+            rows = self._db.execute("SELECT i.id,r.name AS seen,i.name AS enrolled,COALESCE(r.kind,'mobile') AS kind,"
+                "COALESCE(r.expires,0) AS expires FROM presence_members m JOIN installations i ON i.id=m.installation "
+                "LEFT JOIN realtime_devices r ON r.installation=i.id WHERE m.account=? AND m.installation!=? ORDER BY i.id",
+                (raw["account_id"], principal.installation_id)).fetchall()
+            return {"devices": [{"installation_id": row["id"], "name": _display_name(row["kind"], row["seen"] or "", row["enrolled"]),
+                                 "kind": row["kind"],
+                                 "online": row["expires"] > now} for row in rows]}
+
+    @_scrubbed
+    def handoff_claim(self, principal: Principal, raw: dict) -> dict:
+        self._handoff_sweep()
+        with self._transaction():
+            row, target = self._handoff(principal, raw)
+            require(target is not None, "forbidden", 403)
+            now = self.clock()
+            if row["state"] == "claimed" and row["claimed_by"] == principal.installation_id and row["claim_deadline"] > now:
+                return {"slot": row["slot"]}  # winner's retry after a lost response; the deadline is not extended
+            # BEGIN IMMEDIATE serializes writers across processes; the conditional UPDATE is the single arbiter.
+            won = self._db.execute(
+                "UPDATE handoffs SET state='claimed',claimed_by=?,claim_deadline=? WHERE id=? AND state='offered' AND expires>? "
+                "AND EXISTS(SELECT 1 FROM handoff_targets t WHERE t.handoff=handoffs.id AND t.installation=? AND t.declined=0)",
+                (principal.installation_id, now + HANDOFF_CLAIM_SECONDS, row["id"], now, principal.installation_id)).rowcount
+            require(won == 1, "handoff_unavailable", 409)
+            return {"slot": row["slot"]}
+
+    @_scrubbed
+    def _handoff_finish(self, principal: Principal, raw: dict, state: str) -> dict:
+        self._handoff_sweep()
+        with self._transaction():
+            row, target = self._handoff(principal, raw)
+            require(row["claimed_by"] == principal.installation_id, "forbidden", 403)
+            now = self.clock()
+            require(self._db.execute("UPDATE handoffs SET state=?,finished=?,slot=NULL WHERE id=? AND state='claimed' AND claimed_by=?",
+                                     (state, now, row["id"], principal.installation_id)).rowcount == 1, "handoff_unavailable", 409)
+            self._wal_dirty = True
+            return {"state": state}
+
+    def handoff_complete(self, principal: Principal, raw: dict) -> dict:
+        return self._handoff_finish(principal, raw, "completed")
+
+    def handoff_release(self, principal: Principal, raw: dict) -> dict:
+        return self._handoff_finish(principal, raw, "failed")
+
+    @_scrubbed
+    def handoff_decline(self, principal: Principal, raw: dict) -> dict:
+        self._handoff_sweep()
+        with self._transaction():
+            row, target = self._handoff(principal, raw)
+            require(target is not None, "forbidden", 403)
+            if target["declined"]:
+                return {"state": row["state"]}  # idempotent per target
+            require(row["state"] == "offered", "handoff_unavailable", 409)
+            self._db.execute("UPDATE handoff_targets SET declined=1 WHERE handoff=? AND installation=?", (row["id"], principal.installation_id))
+            self._expire_handoffs()  # every remaining eligible target declined -> declined
+            return {"state": self._db.execute("SELECT state FROM handoffs WHERE id=?", (row["id"],)).fetchone()[0]}
+
+    @_scrubbed
+    def handoff_cancel(self, principal: Principal, raw: dict) -> dict:
+        self._handoff_sweep()
+        with self._transaction():
+            row, target = self._handoff(principal, raw)
+            require(row["source"] == principal.installation_id, "forbidden", 403)
+            require(self._db.execute("UPDATE handoffs SET state='cancelled',finished=?,slot=NULL WHERE id=? AND state='offered'",
+                                     (self.clock(), row["id"])).rowcount == 1, "handoff_unavailable", 409)
+            self._wal_dirty = True
+            return {"state": "cancelled"}
 
     def _expire_realtime(self):
         if self._db.execute("UPDATE realtime_devices SET expires=0 WHERE expires>0 AND expires<=?", (self.clock(),)).rowcount:
@@ -400,6 +675,7 @@ class Registry:
     def _realtime_snapshot(self, principal: Principal, *, direct_recovery=False) -> dict:
         self._principal(principal)
         self._expire_realtime()
+        self._expire_handoffs()
         accounts = []
         for account in self._db.execute("SELECT account,label FROM presence_members WHERE installation=? ORDER BY account", (principal.installation_id,)).fetchall():
             master = self._master(account["account"])
@@ -416,7 +692,7 @@ class Registry:
         return {"revision": self._db.execute("SELECT value FROM metadata WHERE key='realtime_revision'").fetchone()[0],
                 "lease_seconds": REALTIME_LEASE_SECONDS, "accounts": accounts, "devices": devices}
 
-    def realtime_sync(self, principal: Principal, raw: dict, *, gateway_ready: set[str] | None = None, direct_recovery=False) -> dict:
+    def realtime_sync(self, principal: Principal, raw: dict, *, gateway_ready: set[str] | None = None, direct_recovery=False, handoff=False) -> dict:
         object_keys(raw, {"kind", "name", "ready_accounts", "enabled_accounts", "after_revision", "wait_seconds"}, {"kind", "name", "ready_accounts"})
         require(raw["kind"] in ("desktop", "mobile"))
         name = text(raw["name"], 80)
@@ -489,6 +765,11 @@ class Registry:
             time.sleep(min(0.1, max(0, deadline - time.monotonic())))
             with self._transaction():
                 result = self._realtime_snapshot(principal, direct_recovery=direct_recovery)
+            self._scrub_wal()
+        if handoff:
+            # After deadlines were applied, including at the end of a held poll. Opt-in: old clients reject unknown fields.
+            with self._transaction():
+                result = dict(result, handoff_revision=self._handoff_revision(principal))
         return result
 
     def pending_upstream_refreshes(self) -> list[dict]:
@@ -720,6 +1001,7 @@ class Registry:
         with self._lock:
             return self._public_account(self._account(principal, account), principal.installation_id)
 
+    @_scrubbed
     def update_account(self, principal: Principal, account: str, raw: dict) -> dict:
         object_keys(raw, {"label", "provider"}, {"provider"})
         with self._lock:
@@ -779,6 +1061,7 @@ class Registry:
                 self._changed()
             return self._account_status(self._account(principal, account))
 
+    @_scrubbed
     def delete_account(self, principal: Principal, account: str):
         with self._transaction():
             self._account(principal, account)
@@ -819,12 +1102,14 @@ class Registry:
             self._db.execute("DELETE FROM tokens WHERE installation=?", (principal.installation_id,))
             self._realtime_changed()
 
+    @_scrubbed
     def revoke_installation(self, principal: Principal):
         with self._transaction():
             self._principal(principal)
             self._revoke_installation(principal)
 
     def _revoke_installation(self, principal: Principal):
+        self._wal_dirty = True  # the installation's handoffs (as source or target) are deleted by cascade
         row = self._db.execute("SELECT bearer_hash FROM installations WHERE id=? AND tenant=?", (principal.installation_id, principal.tenant_id)).fetchone()
         require(row is not None, "unauthorized", 401)
         now = int(self.clock())
@@ -846,6 +1131,7 @@ class Registry:
             self._forget_unused_account(account[0])
         self._changed()
 
+    @_scrubbed
     def revoke_bearer(self, bearer: str):
         """Only DELETE /v1/installation may use revocation tombstones; they grant no normal access."""
         require(isinstance(bearer, str) and re.fullmatch(r"dpi_[A-Za-z0-9_-]{43}", bearer) is not None, "unauthorized", 401)
@@ -865,6 +1151,8 @@ class Registry:
             now = int(self.clock())
             self._db.execute("DELETE FROM revocations WHERE expires<=?", (now,))
             self._db.execute("DELETE FROM calls WHERE expires<=?", (now - 300,))
+            self._expire_handoffs()
+        self._scrub_wal()
 
     def push_targets(self, account_id: str) -> list:
         with self._lock:

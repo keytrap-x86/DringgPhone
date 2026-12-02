@@ -195,8 +195,13 @@ final class ContactPresenceTests: XCTestCase {
     }
 
     func testEveryStatusHasDistinctTextAndPresentation() {
-        let states: [PresenceState] = [.unknown, .available, .busy, .away, .offline]
-        XCTAssertEqual(Set(states.map { ContactPresencePresentation.make($0).text }).count, 5)
+        let states: [PresenceState] = [.unknown, .available, .busy, .away, .offline, .ringing, .inCall]
+        XCTAssertEqual(Set(states.map { ContactPresencePresentation.make($0).text }).count, 7)
+        XCTAssertEqual(ContactPresencePresentation.make(.ringing).text, "Ringing")
+        XCTAssertEqual(ContactPresencePresentation.make(.inCall).text, "On a call")
+        XCTAssertEqual(ContactPresencePresentation.make(.ringing).color, DGColor.stateError)
+        XCTAssertEqual(ContactPresencePresentation.make(.inCall).color, DGColor.stateError)
+        XCTAssertNotEqual(ContactPresencePresentation.make(.ringing).icon, ContactPresencePresentation.make(.inCall).icon)
         for state in states { XCTAssertFalse(ContactPresencePresentation.make(state).text.isEmpty) }
         XCTAssertEqual(ContactPresencePresentation.make(.available).color, DGColor.stateOk)
         XCTAssertEqual(ContactPresencePresentation.make(.unrecognized(99)), ContactPresencePresentation.make(.unknown))

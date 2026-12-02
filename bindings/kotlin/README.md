@@ -42,7 +42,7 @@ outside an older core's event struct. The shim copies it during the callback. Ac
 redact tokens, and temporary device-token byte arrays are wiped after the native call (including failed calls).
 
 `Event.PresenceChanged` carries the subscription/account IDs, completed remote URI, SIP status/reason and
-`PresenceState` (Unknown, Available, Busy, Away, Offline, or an unrecognized future value). The core allows up to
+`PresenceState` (Unknown, Available, Busy, Away, Offline, Ringing, InCall, or an unrecognized future value). The core allows up to
 `MAX_PRESENCE_SUBSCRIPTIONS` (64) watchers. Unsupported or failed subscriptions report Unknown; Offline comes
 only from remote closed presence. IDs are not reused within an engine, and clients must ignore queued events for
 unsubscribed IDs. Presence is transient and does not modify contact or account persistence. The JNI shim and

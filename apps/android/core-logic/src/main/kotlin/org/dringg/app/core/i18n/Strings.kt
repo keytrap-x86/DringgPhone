@@ -171,4 +171,58 @@ interface Strings {
     val stateDeclined: String
     val stateEnded: String
     fun stateFailedWith(status: Int, reason: String): String
+
+    // ---- move to device (call handoff) and call pickup ----
+    // The feature is "Move to device"; never call it "Transfer" (that word is the SIP transfer).
+    val moveFailed: String
+    val moveReasonCallNotActive: String
+    val moveReasonTransfer: String
+    val moveReasonNoAccount: String
+    val moveReasonNotConfigured: String
+    val moveReasonNotEnrolled: String
+    val moveReasonNoDevice: String
+    val moveReasonChooseDevice: String
+    val moveReasonNoLine: String
+    val moveReasonBusy: String
+    val moveReasonTooLateToCancel: String
+    val moveReasonNoLongerOffered: String
+    val moveReasonPeersUnknown: String
+    val moveReasonUnsupported: String
+    fun moveDeviceOffline(name: String): String
+    val moveKindComputer: String
+    val moveKindPhone: String
+    val moveAnotherDevice: String
+    val moveStatusParking: String
+    fun moveStatusRinging(devices: String): String
+    fun moveStatusAnswering(device: String): String
+    fun moveStatusTaken(device: String): String
+    val moveStatusRetrieving: String
+    val moveBackNobodyAnswered: String
+    val moveBackDeclined: String
+    val moveBackCancelled: String
+    val moveBackTargetFailed: String
+    val moveBackUnreachable: String
+    val moveBack: String
+    val moveFailTransfer: String
+    val moveFailCallEnded: String
+    val moveFailRetrieve: String
+    val moveFailRemoteHungUp: String
+    val moveFailNoLine: String
+    val moveFailTakenOrEnded: String
+    fun takeOverFrom(device: String): String
+    val takeOver: String
+    fun takeOverCallFrom(name: String, device: String): String
+    fun takeOverAnnouncement(device: String, name: String): String
+    val takingOver: String
+    val takeOverLostTaken: String
+    val takeOverLostCancelled: String
+    val takeOverLostUnavailable: String
+    val takeOverLostFailed: String
+    val takeOverLostEnded: String
+    val moveSettingsCodeMissing: String
+    val moveSettingsSlotsMissing: String
+    val moveSettingsCodeInvalid: String
+    val moveSettingsSlotsInvalid: String
+    fun pickupCallFrom(name: String): String
+    val pickupSettingsInvalid: String
 }

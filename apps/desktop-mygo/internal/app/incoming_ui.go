@@ -5,7 +5,11 @@ import (
 	"time"
 
 	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/core/intents"
 )
+
+// handoffKey is the key of an incoming handoff among the ringing calls of IncomingUI.
+type handoffKey string
 
 // IncomingWindow is the inactive incoming-call panel. Unlike the main window,
 // showing it must not activate the app or steal the user's keyboard.
@@ -59,7 +63,8 @@ type IncomingUI struct {
 	off       func()
 	queued    atomic.Bool
 	stopped   atomic.Bool
-	seen      map[domain.CallID]struct{}
+	// seen are the ringing calls (domain.CallID) and incoming handoffs (handoffKey) already presented.
+	seen map[any]struct{}
 	// grace counts the deferred focus closes asked for; a later one, or anything
 	// that settles the panel first, makes the earlier ones stale.
 	grace     uint64
@@ -97,16 +102,26 @@ func (u *IncomingUI) Refresh() {
 	s := u.core.Snapshot()
 	ringing := false
 	newCall := false
-	now := make(map[domain.CallID]struct{})
+	now := make(map[any]struct{})
+	ring := func(key any) {
+		ringing = true
+		now[key] = struct{}{}
+		if _, known := u.seen[key]; !known {
+			newCall = true
+		}
+	}
 	if s.State != nil {
 		for _, call := range s.State.Calls {
 			if call.State == domain.CallIncoming {
-				ringing = true
-				now[call.ID] = struct{}{}
-				if _, known := u.seen[call.ID]; !known {
-					newCall = true
-				}
+				ring(call.ID)
 			}
+		}
+	}
+	// a handoff offered to this device rings like a call: the same panel, the same presentation (the panel shows the SIP call
+	// first when both ring, see shell.PopupView)
+	for _, in := range s.Handoff.Incoming {
+		if in.Phase == intents.TargetIncoming {
+			ring(handoffKey(in.ID))
 		}
 	}
 	// Present may synchronously focus the main window and reenter Refresh.

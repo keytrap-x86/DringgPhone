@@ -8,7 +8,7 @@ import (
 )
 
 // PresenceStatus is the availability of a contact (docs/ui-spec.md 4.8:
-// Available success, Busy danger, Away warning, Offline and Unknown muted).
+// Available success, Busy and Ringing danger, Away warning, Offline and Unknown muted).
 // It is the shape-and-colour glyph of PresenceGlyph; the status is also always
 // written as text (the row's accessible name, a label in the detail).
 type PresenceStatus uint8
@@ -20,6 +20,8 @@ const (
 	StatusBusy
 	StatusAway
 	StatusOffline
+	// StatusRinging: a call rings there (busy-like colour, drawn as a ring with a dot so it is not told from Busy by colour alone).
+	StatusRinging
 )
 
 // PresenceStatusColor is the glyph colour of a status.
@@ -27,7 +29,7 @@ func PresenceStatusColor(env theme.Env, s PresenceStatus) ui.Color {
 	switch s {
 	case StatusAvailable:
 		return env.P.Success
-	case StatusBusy:
+	case StatusBusy, StatusRinging:
 		return env.P.Danger
 	case StatusAway:
 		return env.P.Warning
@@ -52,7 +54,7 @@ func PresenceGlyph(c *ui.Context, env theme.Env, s PresenceStatus, size float32,
 		g = g.Background(col)
 	case StatusBusy:
 		g = g.Background(col)
-	case StatusAway:
+	case StatusAway, StatusRinging:
 		g = g.Background(ring).Border(tokens.PresenceAwayBorder, col)
 	default:
 		g = g.Background(ring).Border(tokens.PresenceOfflineBorder, col)
@@ -61,7 +63,7 @@ func PresenceGlyph(c *ui.Context, env theme.Env, s PresenceStatus, size float32,
 		switch s {
 		case StatusBusy:
 			ui.Box(c.Key("bar")).Size(size-2*tokens.PresenceBarInset, tokens.PresenceBarHeight).Radius(tokens.PresenceBarHeight / 2).Background(ring)
-		case StatusAway:
+		case StatusAway, StatusRinging:
 			ui.Box(c.Key("dot")).Size(tokens.PresenceDotSize, tokens.PresenceDotSize).Radius(tokens.PresenceDotSize / 2).Background(col)
 		}
 	})

@@ -97,6 +97,10 @@ const (
 	PresenceBusy
 	PresenceAway
 	PresenceOffline
+	// PresenceRinging: an incoming call is ringing there (a directed pickup candidate). PresenceInCall: in a call (answered, on
+	// hold or dialling out). Both are the core's raw 5 and 6.
+	PresenceRinging
+	PresenceInCall
 )
 
 // PresenceStateFromRaw decodes the core's integer (anything unrecognised is Unknown).
@@ -110,6 +114,10 @@ func PresenceStateFromRaw(raw int32) PresenceState {
 		return PresenceAway
 	case 4:
 		return PresenceOffline
+	case 5:
+		return PresenceRinging
+	case 6:
+		return PresenceInCall
 	}
 	return PresenceUnknown
 }
@@ -127,6 +135,10 @@ func (p PresenceState) String() string {
 		return "Away"
 	case PresenceOffline:
 		return "Offline"
+	case PresenceRinging:
+		return "Ringing"
+	case PresenceInCall:
+		return "InCall"
 	}
 	return "PresenceState(?)"
 }

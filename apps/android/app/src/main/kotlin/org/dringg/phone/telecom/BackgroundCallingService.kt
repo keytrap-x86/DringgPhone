@@ -53,6 +53,8 @@ class BackgroundCallingService : Service() {
     private var wakeJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastNotice: IncomingCallNotice? = null
+    /** The "Take over" prompt shown in the call notification's place (handoff id), when no SIP call rings. */
+    private var lastHandoff: String? = null
     private var lastStatus: String? = null
     private var pushDeadline = 0L
     private var pushTimeout: Job? = null
@@ -111,7 +113,7 @@ class BackgroundCallingService : Service() {
         container.start()
         if (recoverExistingEngine) container.onForeground()
         if (observeJob == null) observeJob = scope.launch {
-            container.store.stateFlow.collect { state ->
+            kotlinx.coroutines.flow.combine(container.store.stateFlow, container.handoff.snapshot) { s, _ -> s }.collect { state ->
                 if (ManualExit.blocked(this@BackgroundCallingService)) { stopSelf(); return@collect }
                 maintainMicrophone(state)
                 updateRingtoneOwner()
@@ -122,10 +124,12 @@ class BackgroundCallingService : Service() {
                 }
                 val incoming = IncomingCallNotice.from(state)
                 showIncoming(incoming)
+                // A ringing SIP call keeps the notification; otherwise an offered handoff takes its place.
+                showHandoff(if (incoming == null && state.engine == EngineStatus.Running) container.handoff.snapshot.value.ringing.firstOrNull() else null)
                 state.calls.values.forEach { call -> CallEvidenceProbe.record(2, 2, call.account?.raw ?: 0, call.id.raw, call.state.raw) }
                 CallEvidenceProbe.record(3, 0, 0, incoming?.call?.raw ?: 0, state.liveCalls.size)
                 keepRegistrationAwake(state.engine == EngineStatus.Running &&
-                    (state.profiles.any { it.settings.enabled } || state.liveCalls.isNotEmpty()))
+                    (state.profiles.any { it.settings.enabled } || state.liveCalls.isNotEmpty() || container.handoff.holdsCall))
                 stopExpiredPushWake()
             }
         }
@@ -133,7 +137,8 @@ class BackgroundCallingService : Service() {
     }
 
     private fun stopExpiredPushWake() {
-        if (::container.isInitialized && container.store.state.liveCalls.isEmpty() &&
+        // A call parked or being taken over by "Move to device" is a live call: the service stays.
+        if (::container.isInitialized && container.store.state.liveCalls.isEmpty() && !container.handoff.holdsCall &&
             (!BackgroundCalling.notificationsAllowed(this) || !BackgroundCalling.isEnabled(this) &&
                 (callOwned || pushDeadline != 0L && SystemClock.elapsedRealtime() >= pushDeadline))) stopSelf()
     }
@@ -234,8 +239,9 @@ class BackgroundCallingService : Service() {
     }
 
     private fun showIncoming(notice: IncomingCallNotice?) {
-        if (!ownsSystemRingtone) { notifications.cancel(CALL_ID); lastNotice = null; return }
+        if (!ownsSystemRingtone) { notifications.cancel(CALL_ID); lastNotice = null; lastHandoff = null; return }
         if (notice == lastNotice) return
+        if (notice != null) lastHandoff = null
         lastNotice = notice
         if (notice == null) {
             notifications.cancel(CALL_ID)
@@ -260,6 +266,50 @@ class BackgroundCallingService : Service() {
             .setContentText(caller)
             .setContentIntent(open)
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, answer))
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setOngoing(true)
+        if (IncomingCallAccess.canUseFullScreen(this) &&
+            notifications.getNotificationChannel(CALL_CHANNEL)?.importance == NotificationManager.IMPORTANCE_HIGH) builder.setFullScreenIntent(open, true)
+        if (!audible) builder.setSilent(true)
+        val notification = builder.build().apply { if (audible) flags = flags or Notification.FLAG_INSISTENT }
+        notifications.notify(CALL_ID, notification)
+    }
+
+    /**
+     * The "Take over call from <device>" prompt of an offered handoff, through the incoming call's own path: the same
+     * channel (Android plays the ringtone), CallStyle with Take over (the limited call screen, behind the same microphone
+     * gate as Answer) and Decline (a broadcast queued on the intent queue), the optional full-screen intent. Only the opaque
+     * handoff id and the process session travel in the intents; the caller is shown, never logged.
+     */
+    private fun showHandoff(h: org.dringg.app.core.handoff.IncomingHandoff?) {
+        if (!ownsSystemRingtone || lastNotice != null) return
+        if (h?.id == lastHandoff) return
+        lastHandoff = h?.id
+        if (h == null) { notifications.cancel(CALL_ID); return }
+        val caller = org.dringg.app.core.presentation.Text.sanitize(h.callerName, 128)
+            .ifEmpty { org.dringg.app.core.presentation.Text.sanitize(h.callerNumber, 64) }
+            .ifEmpty { getString(R.string.background_incoming_unknown) }
+        val device = org.dringg.app.core.presentation.Text.sanitize(h.from.name, 80)
+        val decline = PendingIntent.getBroadcast(
+            this, 0, Intent(this, IncomingCallActionReceiver::class.java)
+                .setAction(IncomingCallActionReceiver.DECLINE_HANDOFF)
+                .setData("dringg-handoff:${IncomingCallActionReceiver.session}/${h.id}".toUri())
+                .putExtra(IncomingCallActionReceiver.SESSION, IncomingCallActionReceiver.session)
+                .putExtra(IncomingCallIntents.HANDOFF, h.id),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val open = IncomingCallIntents.handoffPending(this, h.id)
+        val accept = IncomingCallIntents.handoffPending(this, h.id, accept = true)
+        val person = Person.Builder().setName(caller).setImportant(true).build()
+        val audible = container.callIntegration !== NoCallIntegration
+        val builder = NotificationCompat.Builder(this, CALL_CHANNEL)
+            .setSmallIcon(R.drawable.ic_call_notification)
+            .setContentTitle(getString(R.string.handoff_notification_title, device))
+            .setContentText(caller)
+            .setContentIntent(open)
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, accept))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)

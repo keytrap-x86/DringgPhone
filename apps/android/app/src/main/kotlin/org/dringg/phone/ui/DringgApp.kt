@@ -137,6 +137,9 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
     val contactCalling by vm.contactCalling.collectAsStateWithLifecycle()
     val history by vm.historyUi.collectAsStateWithLifecycle()
     val transfer by vm.transferUi.collectAsStateWithLifecycle()
+    val move by vm.moveUi.collectAsStateWithLifecycle()
+    val handoff by vm.handoffSnapshot.collectAsStateWithLifecycle()
+    val handoffInputs by vm.handoffInputs.collectAsStateWithLifecycle()
     val form by vm.formUi.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
     val appearance by vm.appearance.collectAsStateWithLifecycle()
@@ -155,7 +158,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
     }
 
-    BackHandler(enabled = transfer != null || overlay != null || tab != Tab.Keypad) { vm.back() }
+    BackHandler(enabled = transfer != null || move != null || overlay != null || tab != Tab.Keypad) { vm.back() }
 
     Scaffold(
         containerColor = Colors.BG.color(),
@@ -180,6 +183,22 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
                         modifier = Modifier.padding(horizontal = MobileSize.GUTTER.dp, vertical = 8.dp),
                     )
                 }
+            }
+            // "Move to device": the takeover prompts of this device (under a ringing call's banner), then this device's
+            // own handoff status, which stays after the parked call's card is gone.
+            for (incoming in handoff.incoming) {
+                org.dringg.phone.ui.screens.TakeOverBanner(
+                    org.dringg.app.core.presentation.HandoffPresentation.takeOver(incoming),
+                    onTakeOver = { mic.run { vm.acceptHandoff(incoming.id) } },
+                    onDecline = { vm.declineHandoff(incoming.id) },
+                    modifier = Modifier.padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp),
+                )
+            }
+            handoff.source?.let { src ->
+                org.dringg.phone.ui.screens.HandoffStatusBanner(
+                    org.dringg.app.core.presentation.HandoffPresentation.sourceNotice(src, handoffInputs), vm::cancelHandoff,
+                    Modifier.padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp),
+                )
             }
             Box(Modifier.fillMaxSize()) {
                 when (val o = overlay) {
@@ -210,6 +229,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
                                 toggleMute = vm::toggleMute, toggleHold = vm::toggleHold, switchTo = vm::switchTo, hold = vm::hold,
                                 dismiss = vm::dismissCall, dismissTransferMessage = vm::dismissTransferMessage, openTransfer = vm::openTransfer,
                                 sendTone = vm::sendTone, addCall = vm::addCall, openMicrophoneSettings = openAppSettings,
+                                moveAction = { id -> vm.moveAction(id, handoffInputs) }, openMove = vm::openMove,
                             ),
                         )
                         Tab.History -> HistoryScreen(
@@ -226,6 +246,9 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
                                 state.engine, state.profiles.isNotEmpty(), state.dialableProfiles.isNotEmpty(),
                                 "contact", contactCalling, state.liveCalls.size,
                             ),
+                            pickupAction = { contact, presence, account -> vm.pickupAction(contact.address, presence, account) },
+                            pickUp = { contact, presence, account -> mic.run { vm.pickUp(contact.name, contact.address, presence, account) } },
+                            placing = contactCalling,
                         )
                         Tab.Settings -> SettingsScreen(
                             state, meta, appearance, micGranted, vm.container.appVersion,
@@ -234,6 +257,8 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
                                 setEnabled = { id, on -> vm.setAccountEnabled(id, on) }, retry = vm::retryRegistration,
                                 setAppearance = vm::setAppearance, openDiagnostics = vm::openDiagnostics, openMicrophoneSettings = openAppSettings,
                                 exitApp = exitApp,
+                                handoffHoldsCall = { vm.container.handoff.holdsCall },
+                                exitAfterHandoff = vm::exitAfterHandoff,
                             ),
                             hostedGateway = vm.hostedGateway,
                         )
@@ -243,6 +268,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
         }
     }
     transfer?.let { t -> TransferSheet(t, vm::transferDestinationChanged, vm::submitTransfer, vm::closeTransfer) }
+    move?.let { m -> org.dringg.phone.ui.screens.MoveSheet(m, vm::toggleMoveTarget, vm::submitMove, vm::closeMove) }
 }
 
 /** Icon above label, equal widths, the selected section on an accent-tinted pill (refresh: icon navigation). */

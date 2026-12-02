@@ -75,7 +75,7 @@ Modes by window width W (DIP). Hysteresis 16 DIP when switching to avoid flappin
 
 | Mode | Width | Navigation | Panes | Dial keypad |
 |---|---|---|---|---|
-| Compact | W < 680 | Bottom bar (4 items, labels at W >= 360, icons only below; tooltips) | One pane at a time, push navigation (240 ms slide), back button in the pane header; `CallBar` above the bottom bar | Shown under the field; hidden while suggestions are open |
+| Compact | W < 680 | Bottom bar (3 items: Phone, History, Contacts; labels at W >= 360, icons only below; tooltips) | One pane at a time, push navigation (240 ms slide), back button in the pane header; `CallBar` above the bottom bar | Shown under the field; hidden while suggestions are open |
 | Medium | 680 <= W < 1000 | Left rail 56 (icons, tooltips, badge) | List 280..320 + detail (>= 360). Detail empty state when nothing selected | Detail pane of Dial |
 | Wide | W >= 1000 | Left rail 176 (icon + label) | List 320 + detail (>= 504) | Detail pane of Dial, large keys |
 
@@ -91,6 +91,8 @@ Behaviour at the reference widths:
 
 Compact push navigation: Dial (root), Calls (root), History (list -> entry), Contacts (list -> contact -> edit), Settings (panes -> pane -> account form). Resizing from compact to medium keeps the selection and shows it in detail; medium to compact keeps the detail on top of the stack if one was selected.
 
+The phone item ("Phone" / "Téléphone", phone icon, `Mod+1`) stands for two screens, Dial and Calls (two internal destinations, one navigation item, chosen on both). With no call it is the dialler. While the call list holds a call (live, or ended and not yet dismissed) a press goes to Calls, and a press while on Calls goes to the dialler; the item carries the live-call count badge (green), the ringing state and the accessible name "Calls (n), in progress" / "…, incoming call". Calls with nothing to show is never displayed: asking for it shows the dialler (the request is followed if a call enters the state within 5 s and the user is still on the dialler: the callback of a placed call comes before its first event), and when the last call leaves the list while Calls is shown the window shows the dialler with the field focused. A call that ended as a failure stays listed until dismissed, and Calls with it.
+
 Common vertical structure (all modes): title bar 32 | band area (0..1 band) | incoming card (when ringing) | content | CallBar (only when a live call exists and the user is not on Calls) | bottom bar (compact only).
 
 ### 3.2 Title bar content
@@ -100,7 +102,7 @@ Common vertical structure (all modes): title bar 32 | band area (0..1 band) | in
 ### 3.3 Compact wireframes (W = 360; title bar and bottom bar abbreviated as T and N)
 
 ```
-T: [mark] (o) Ready . rings here v   [?][gear]            N: [Dial][Calls][History][Contacts]
+T: [mark] (o) Ready . rings here v   [?][gear]            N: [Phone][History][Contacts]    
 
  IDLE / DIALER                          SUGGESTIONS OPEN
 +----------------------------------+   +----------------------------------+
@@ -233,8 +235,8 @@ T: [mark] (o) Ready . rings here v   [?][gear]            N: [Dial][Calls][Histo
 ```
  STATUS POPOVER (from the chip)         EMPTY / ERROR STATES
 +----------------------------------+   +----------------------------------+
-| Accounts                         |   | Calls: (phone) No calls          |
-|  Office  (o) Registered          |   |   Calls appear here. [Dial..]    |
+| Accounts                         |   | Calls: never empty (the dialler) |
+|  Office  (o) Registered          |   |   see 3.1, the phone item        |
 |   Calls ring on: ( ) This device |   | History: No calls yet / Not      |
 |     (o) Automatic -> Office-PC   |   |   recorded (no database)         |
 |     [Receive calls here]         |   | Contacts: Empty + CSV hint       |
@@ -251,10 +253,10 @@ T: [mark] (o) Ready . rings here v   [?][gear]            N: [Dial][Calls][Histo
 +----------------------------------------------------------------------------------------------------+
 | T  [mark] DringgPhone   (o) Ready . rings here v                                    [?] [gear]      |
 +--------+---------------------------------+---------------------------------------------------------+
-| (#)Dial| [ ali                       [<x]]|                    Call from [Office v]                |
-| (ph)Cal| > Call "ali"               Enter |                    +-------------------------+         |
-| (cl)His|   Alice Martin    602  (o) Avail |                    |   [1]   [2]    [3]      |         |
-| (us)Con|   Alice B.  sip:ab@x.org         |                    |   [4]   [5]    [6]      |         |
+| (ph)Pho| [ ali                       [<x]]|                    Call from [Office v]                |
+| (cl)His| > Call "ali"               Enter |                    +-------------------------+         |
+| (us)Con|   Alice Martin    602  (o) Avail |                    |   [1]   [2]    [3]      |         |
+|        |   Alice B.  sip:ab@x.org         |                    |   [4]   [5]    [6]      |         |
 |        |   Recent  +33 1 23 45 67 89      |                    |   [7]   [8]    [9]      |         |
 |        | Recent                           |                    |   [*]   [0]    [#]      |         |
 |        |   Bob Durand     09:12  missed   |                    |   [       Call       ]  |         |
@@ -267,7 +269,7 @@ T: [mark] (o) Ready . rings here v   [?][gear]            N: [Dial][Calls][Histo
 | T  ...                                                                                              |
 +--------+--------------------------------------------------------------------------------------------+
 | (ph)   | (ring) Incoming: Bob Durand  +33 4 56 78 90 12  to Home          [Decline Mod+D][Answer Mod+Ent]|
-| Calls 2+--------------------------+-----------------------------------------------------------------+
+| Phone 2+--------------------------+-----------------------------------------------------------------+
 |        | Alice Martin  Connected  | Alice Martin                                                    |
 |        |   02:14  [Switch] [Hold] | [Connected]  02:14   [lock Encrypted (SRTP)]                    |
 |        | Carl Dupont   On hold    | 602 . Office . G.711                                            |
@@ -278,7 +280,7 @@ T: [mark] (o) Ready . rings here v   [?][gear]            N: [Dial][Calls][Histo
 ```
  CALLS: transfer panel (attended, consulting) in the detail pane
 +--------+--------------------------+-----------------------------------------------------------------+
-| Calls  | Alice Martin  On hold    | Consultation with Carl Dupont (710)                    02:03    |
+| Phone  | Alice Martin  On hold    | Consultation with Carl Dupont (710)                    02:03    |
 |        | Carl Dupont   Connected  | Status: Ready                                                   |
 |        |   (consult source row    | [ Complete transfer ]   [ Return to Alice ]                     |
 |        |    Switch/Hold disabled) | Carl Dupont: [Mute] [Hold] [Keypad] [Hang up]                   |
@@ -392,8 +394,8 @@ Calls destination: list pane (wide/medium) or the stack under the card (compact)
 | Hang up | Button destructive icon | "Hang up" | `hang_up(id)` | live | none | "Hang up {name}" | UI-119 |
 | Answer / Decline | Buttons (success / destructive outline) | as 4.2 | answer / reject | ringing row | none | as 4.2 | UI-091, 119 |
 | Transfer | row overflow `Menu` item | "Transfer…" | opens panel for that call | `transfer_enabled` and no consultation | none | "Transfer call with {name}" | UI-118 |
-| New call | Button outline | "New call" / "Nouvel appel" (`DialNewCall`) | goes to Dial destination, focus field | always | `Mod+L` | "New call" | UI-274 |
-| Empty | `EmptyState` | "No calls" "Calls appear here." / "Aucun appel" | none | no calls | none | status | UI-120 |
+| New call | Button outline | "New call" / "Nouvel appel" (`DialNewCall`) | shows the dialler (Dial destination, same phone item, still chosen), focus field; the CallBar or the phone item goes back to the calls | always | `Mod+L` | "New call" | UI-274 |
+| Empty | `EmptyState` (fallback only, not reachable: with no call in the list the window shows the dialler, 3.1) | "No calls" "Calls appear here." / "Aucun appel" | none | never shown to the user | none | status | UI-120 |
 | CallBar | NEW `CallBar` | name + duration + Mute + Hang up | click goes to Calls | live call and destination is not Calls | none | "Current call with {name}" | NEW |
 
 The row's state dot + pill colours: live = call-live, held = call-held, ringing = call-ringing, failed = danger, ended = muted. State text always present (rule 8).
@@ -419,6 +421,31 @@ Consultation survives panel/route changes (it lives in the app model): UI-131, U
 | Destination | `DialField` (no popup) | "Transfer to" / "Transférer vers" | dial input rules; Enter submits | always | Enter | "Transfer destination" | UI-141, 142 |
 | Confirm | Button default | "Transfer" / "Transférer"; attended: "Call to consult" / "Appeler pour consulter" | blind: `transfer:<call>:<dest>`; attended: hold original and dial second call. Accepted closes panel and shows status line | disabled with reason text: "Transferring…", "Finish the consultation first", model error, or "The call is no longer active." | Enter | same | UI-143..147, 150, 151 |
 | Cancel | Button ghost | "Cancel" / "Annuler" | closes, focus restored; Escape too; leaving the destination closes it | always | Esc | "Cancel transfer" | UI-148, 149 |
+
+### 4.6a Move to device (call handoff to another installation of the same account)
+
+Name: "Move to device" / "Déplacer vers un appareil"; never "Transfer" (that is the SIP transfer). Strings: `i18n.HandoffMsg`
+(`internal/core/i18n/handoff.go`, its own EN/FR table: `Msg` mirrors the Rust catalogue); presentation: `internal/ui/vm/handoff.go`.
+
+| Element | Where | States |
+|---|---|---|
+| Card action "Move…" (access name "Move the call with {name} to another device") | full card after Transfer; compact surface (short label "Move") | hidden when the account has no valid parking settings, no hosted link, the gateway has no handoff (no `handoff_revision` in its sync), or the call is not active; disabled with the reason (real time not connected, transfer in progress, all lines in use, already moving). It never depends on the other devices |
+| Panel "Move the call with {name}" | in place of the card, the transfer panel's frame and rules (4.6: one panel at a time, non-modal, Escape/Cancel close, focus back to the action) | asks for the devices of the call's account when it opens and every 5 s while open: "Looking for your other devices…" (spinner) until they arrive, then one checkbox per device, online first, offline disabled "(offline)", or "No other device of this account is online."; the only online device preselected; "Ring" disabled until one is chosen; devices older than 15 s are refused at Ring ("Checking your devices again…", fetched again); a refusal stays in the panel |
+| Status notice (`kit.Alert`) | above the content of every destination (the parked call's card disappears) | Moving call…, Ringing {devices}… + Cancel while cancellable, Answering on {device}…, Call moved to {device}; back on this device (nobody answered / declined / cancelled / other device failed / unreachable); failures; the neutral "taken on another device or ended"; disappears with the model's 5 s linger |
+| Takeover card | the incoming banner's place (under a SIP banner when both), `kit.IncomingCallCard` banner form, shared latch | "Take over call from {device}", caller name and number, Take over / Decline; "Taking over the call…" while claiming or connecting; a short outcome when lost (taken on another device, cancelled, no longer available, could not be taken over) |
+| Original party | every call surface | retrieve and takeover calls dial the park slot: the window substitutes the original party for the call's whole life (`vm.PartyMemo`); history rows come from the core and still show the slot |
+
+An offered handoff rings like a call, through the call's own paths: ringtone (the app's ringtone controller), window attention,
+the main window brought forward once (`MainUI.OpenIncoming`), the inactive incoming panel (`IncomingUI`, `shell.PopupView`: the
+takeover card in its popup form, same latch, Cmd/Ctrl+Enter and Cmd/Ctrl+D), the system notification ("handoff.<id>", title the
+caller, body "Take over call from {device}", the gated notifier: not over a focused window, silent with the app's ringtone),
+and the overlays, the Dial account popup and the Settings questions close. When the offer's answer is lost, the status stays "Ringing…" while the call
+waits parked: it comes back only once the gateway confirms nobody can take it, or at the latest 37 s after the offer's request started; a listing that shows another device completed it reads
+"Call moved to {device}". All of it goes in the same publication as the
+handoff leaves Incoming. A ringing SIP call keeps the panel (as the first of two ringing calls does); the in-window takeover
+banner then sits under the call's banner. Not reached: the tray (its view is built from the call state in `platform/tray`), and
+a click on the handoff notification (the notifier maps only "incoming."/"missed." identifiers): both need platform code. No keyboard shortcut (none free and consistent in 7.1). Settings > Accounts form: group "Move calls between devices",
+parking code (example `8{slot}`) and parking slots (example `701-720`), validated by `domain.ParkSettings.Check`, saved with the account.
 
 ### 4.7 History
 
@@ -451,7 +478,21 @@ Consultation survives panel/route changes (it lives in the app model): UI-131, U
 | Show more / count | Button ghost + caption | "Show more", "{n} contacts" | +50 rows | more rows | End | counts | UI-186, 187 |
 | Presence limit | Caption | `ContactsPresenceLimit` | none | list exceeds limit | none | status | UI-170 |
 | Retry | Button | "Try again" | reload | load failed (never an empty book on failure) | none | same | UI-167, 189 |
-| Presence | dot + text: Available (success), Busy (danger), Away (warning), Offline/Unknown (muted) | statuses | subscriptions only while Contacts is shown, <= `MAX_CONTACT...` | n/a | none | text | UI-169, 170 |
+| Presence | dot + text: Available (success), Busy and On a call (danger), Ringing (danger, ring with a dot: `kit.StatusRinging`), Away (warning), Offline/Unknown (muted) | statuses | subscriptions only while Contacts is shown, <= `MAX_CONTACT...` | n/a | none | text | UI-169, 170 |
+
+### 4.8a Pick up (directed call pickup from the contact list)
+
+Strings: `i18n.PickupMsg` (`internal/core/i18n/pickup.go`, its own EN/FR table, like `HandoffMsg`): statuses "Ringing" / "Sonne" and "On a call" /
+"En communication" (core states 5 and 6; any other unknown value shows no status), action "Pick up" / "Intercepter" (access name "Pick up the call
+ringing for {name}"), call label "Picked up from {name}" / "Intercepté depuis {name}". Decisions: `internal/ui/vm/pickup.go` (`PickupActionOf`).
+
+| Element | Where | States |
+|---|---|---|
+| Action "Pick up" (`kit.Button` success, small, phone-incoming icon) | under the name of the ringing contact's row, always visible, in the list pane | absent (never disabled) unless ALL hold: the contact's presence is Ringing; the presence subscription's account (the one `intents.PresenceAccount` watches through) has a pickup code and is registered now; the contact's address has an extension (user part made only of `0-9 * # +`: `602`, `sip:1001@host`, `tel:+331234`); a line is free (fewer than `engine.MaxCalls` live calls). Disabled only while a call is being placed |
+| Placed call | Calls | an ordinary outgoing call on that account to `<code><extension>` through `PlaceDialCall`'s guard (once per press); afterwards Calls is shown, as after Call. The window shows `"Picked up from {name}" <tel:{extension}>` for it through `vm.PartyMemo` (announced before the call is placed, bound to its id when known, kept whatever identity the core reports): no screen of the window shows the dialled string. A call that fails or ends unanswered gets the usual call-failure presentation |
+| Field "Call pickup code" | Settings > Accounts form, after "Move calls between devices" | 1 to 8 characters of `0-9 * #` (example `**`), empty by default, saved with the account as a preference (`pickup.code.<account uuid>`), help line "Provided by your telephony provider. The pick-up action is hidden until it is set."; an invalid value shows its message and keeps Save disabled |
+
+History rows and OS notifications come from the core's own records and still show the dialled string, as for the handoff's calls.
 
 ### 4.9 Settings shell and General
 
@@ -469,7 +510,7 @@ Shell: `Tabs` (pane list on wide/medium left, top pill tabs on compact) General 
 | Call links | Text + Button; Windows: confirm text + "Open default apps" | "Make DringgPhone the handler for call links" / "Définir DringgPhone pour les liens d'appel"; note "Links only fill the number" | `register_handler` | not already registered | same | UI-199 |
 | Notifications | Text status | platform status line | none | status available | status | UI-053, 200, 201 |
 | Global answer/decline keys | `Toggle` + key capture | "Global shortcuts while ringing" / "Raccourcis globaux pendant la sonnerie" | registers only while a call rings (7.1) | default off; Wayland may prompt | same | NEW |
-| Updates (after Appearance; absent without an update flow) | Card: help line, `Toggle`, status line, notes, one `Button` | "Updates" / "Mises à jour"; "Installed version: {v}" / "Version installée : {v}"; "Check for updates automatically" / "Rechercher automatiquement les mises à jour" | toggle keeps the background-check choice | a build that cannot update itself shows only the version and "This copy of the app does not update itself." | toggle named by its label; phase sentence is a status, a failure an alert | NEW (2026-11-30), no row |
+| Updates (after Appearance; absent without an update flow) | Card: help line, `Toggle`, status line, notes, one `Button` | "Updates" / "Mises à jour"; "Installed version: {v}" / "Version installée : {v}"; "Install updates automatically" / "Installer automatiquement les mises à jour" | toggle keeps the automatic-update choice (on: the feed is asked at every start and daily, and what it has is installed without a click; off: only the buttons check and install) | a build that cannot update itself shows only the version and "This copy of the app does not update itself." | toggle named by its label; phase sentence is a status, a failure an alert | NEW (2026-11-30), no row |
 | Updates action | `Button`, one per phase | idle / up to date / failed check: "Check for updates" (outline, busy while checking); available: "Version {v} is available." + "What's new" (at most 8 plain lines) + "Download and install"; downloading: "Downloading version {v}… {n} %" (button busy, disabled); installed: "Version {v} is installed. Restart the app to use it." + "Restart now"; failed install: "Try again" (outline) | check / install / restart through the app's shutdown | Restart disabled while a call is live, with the reason under it; a failed background check shows nothing | button named by its label | NEW (2026-11-30), no row |
 
 Opening General refreshes autostart, handler and notification statuses (UI-201).
@@ -560,10 +601,10 @@ Keys: `Mod+Enter` answers the card's call; `Mod+D` declines it; `Enter`/`Space` 
 
 | # | Mac | Win/Linux | Action | Context | Rows |
 |---|---|---|---|---|---|
-| 1 | Cmd+1 | Ctrl+1 | Dial destination (also from any window context) | global | UI-235 |
-| 2 | Cmd+2 | Ctrl+2 | Calls destination (focus the card; no window is opened; with no call, empty state) | global | UI-236 |
-| 3 | Cmd+3 | Ctrl+3 | History | global | UI-237 |
-| 4 | Cmd+4 | Ctrl+4 | Contacts | global | UI-238 |
+| 1 | Cmd+1 | Ctrl+1 | Phone item: the dialler; while a call is listed, Calls (no window is opened), and from Calls the dialler (3.1) | global | UI-235, 236 |
+| 2 | Cmd+2 | Ctrl+2 | History | global | UI-237 |
+| 3 | Cmd+3 | Ctrl+3 | Contacts | global | UI-238 |
+| 4 | (none) | (none) | Mod+4 is not bound (three navigation items since 2026-12-02) | n/a | n/a |
 | 5 | Cmd+, | Ctrl+, | Open Settings (last pane); no-op inside Settings | global | UI-239, 193 |
 | 6 | Cmd+L | Ctrl+L | Dial destination + focus field | global | UI-240 |
 | 7 | Cmd+Q | Ctrl+Q | Quit; confirms when calls are live (PDN-1) | global | UI-241 |
@@ -587,7 +628,7 @@ NEW shortcuts (mark NEW in help sheet): `Mod+Enter` answer; `Mod+D` decline / ha
 
 ### 7.2 Focus order and rules
 
-1. Launch focus: dial field (Dial destination). After Mod+1/Mod+L: field. After a destination change by nav click: the destination's first list or field.
+1. Launch focus: dial field (Dial destination). After Mod+L: field (Mod+1 shows the dialler or, while a call is listed, Calls: 3.1). After a destination change by nav click: the destination's first list or field.
 2. Tab order per region: content (visual order), `CallBar`, bottom bar/rail, title bar (status chip, shortcut help, settings gear), window buttons last. Dial: field -> backspace -> account selector -> keys 1..# -> Call (skipped while disabled) -> CallBar -> nav -> chrome (UI-248 order, nav moved after the call button only).
 3. Incoming card is first in the Tab order while present. Suggestions are not tab stops: they use arrow keys with `aria-activedescendant` semantics; Tab accepts.
 4. Lists use one tab stop per row group (rows are tab stops in History, UI-159); arrows move inside.
@@ -605,7 +646,7 @@ Every control has role, name and state; icon-only controls: tooltip + accessible
 
 ### 7.5 macOS menu bar (NEW, native `App.SetMenu`)
 
-DringgPhone: About, Settings… `Cmd+,`, Hide, Quit `Cmd+Q`. Call: Answer `Cmd+Enter`, Decline/Hang up `Cmd+D`, Mute, Hold, Keypad, Transfer…, New call `Cmd+L`. View: Dial/Calls/History/Contacts `Cmd+1..4`, Appearance (System/Light/Dark), Zoom. Window: Minimize, Close `Cmd+W`. Help: Keyboard shortcuts `Cmd+/`. Windows/Linux: no menu bar; the `?` title-bar button opens the shortcut sheet.
+DringgPhone: About, Settings… `Cmd+,`, Hide, Quit `Cmd+Q`. Call: Answer `Cmd+Enter`, Decline/Hang up `Cmd+D`, Mute, Hold, Keypad, Transfer…, New call `Cmd+L`. View: Phone/History/Contacts `Cmd+1..3`, Appearance (System/Light/Dark), Zoom. Window: Minimize, Close `Cmd+W`. Help: Keyboard shortcuts `Cmd+/`. Windows/Linux: no menu bar; the `?` title-bar button opens the shortcut sheet.
 
 ---
 
@@ -653,7 +694,7 @@ NEW semantic tokens (added to `packages/design`-style source for the phone app; 
 | `call-held` (+soft) | = warning | = warning | held pill |
 | `call-ringing` (+soft) | = accent | = info | ringing pill, incoming card border |
 | `call-ended` | = text-muted | = text-muted | ended pill |
-| `presence-available/busy/away/offline` | success / danger / warning / border-strong | same mapping | contact and chip dots |
+| `presence-available/busy/away/offline` (ringing shares busy's colour) | success / danger / warning / border-strong | same mapping | contact and chip dots |
 | `meter-ok/warn/hot` | success / warning / danger | same | `LevelMeter` segments |
 | `avatar-tone-1..6` | neutral warm tints | neutral dark tints | `Avatar` background |
 | `focus-ring` | accent 50% 3 DIP (existing rule) | same | focus |

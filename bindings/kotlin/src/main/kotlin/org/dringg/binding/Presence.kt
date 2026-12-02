@@ -11,10 +11,12 @@ sealed class PresenceState(val raw: Int) {
     data object Busy : PresenceState(2)
     data object Away : PresenceState(3)
     data object Offline : PresenceState(4)
+    data object Ringing : PresenceState(5)
+    data object InCall : PresenceState(6)
     data class Unrecognized(val value: Int) : PresenceState(value)
     companion object {
         fun fromRaw(raw: Int): PresenceState = when (raw) {
-            0 -> Unknown; 1 -> Available; 2 -> Busy; 3 -> Away; 4 -> Offline
+            0 -> Unknown; 1 -> Available; 2 -> Busy; 3 -> Away; 4 -> Offline; 5 -> Ringing; 6 -> InCall
             else -> Unrecognized(raw)
         }
     }

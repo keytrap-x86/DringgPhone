@@ -31,6 +31,15 @@ func (d *Dest) cardBlock(c *ui.Context, env theme.Env, loc i18n.Localizer, f she
 			return true
 		}
 	}
+	if m := d.move; m != nil {
+		if mc, in := s.Calls[m.call]; in {
+			ui.Column(c.Key("move-block")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+				d.callSummary(c, env, loc, f, mc, false)
+				d.moveView(c, env, loc, f, width)
+			})
+			return true
+		}
+	}
 	if cs, ok := d.svc.Consultation().Get(); ok {
 		if _, in := s.Calls[cs.Source]; in {
 			d.consultPanel(c, env, loc, f, cs, width)
@@ -62,6 +71,7 @@ func (d *Dest) cardProps(loc i18n.Localizer, f shell.Frame, call domain.CallInfo
 		Loc: loc, State: s, Call: call, Now: f.Now, AccountTitle: intents.AccountTitleIn(s, call),
 		KeypadOpen: d.keypad == domain.Some(call.ID), ConsultBlocksTransfer: d.svc.Consultation().IsSome(),
 		Hints: vm.Hints{Mute: mute, Hold: hold, Keypad: keypad, Transfer: transfer},
+		Move:  vm.MoveActionOf(loc, d.svc.MoveAvailability(call.ID), s),
 	})
 	return card
 }
@@ -73,6 +83,9 @@ func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 	for i, action := range card.Actions {
 		if action == present.CardTransfer {
 			p.Actions[i].Handle = d.transferOpener(call.ID, anchorCard)
+		}
+		if action == present.CardMoveToDevice {
+			p.Actions[i].Handle = d.moveOpener(call.ID, anchorCard)
 		}
 	}
 	p.Key, p.Width, p.CallID, p.Rearm, p.Latch = call.ID, width, call.ID, d.svc.Rearm(call.ID), d.svc.Latch()

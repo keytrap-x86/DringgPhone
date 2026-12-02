@@ -5,6 +5,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends asterisk asterisk-modules asterisk-config gettext-base ca-certificates \
  && (apt-get install -y --no-install-recommends asterisk-core-sounds-en-gsm || true) \
+ && (apt-get install -y --no-install-recommends asterisk-moh-opsound-gsm || true) \
  && rm -rf /var/lib/apt/lists/*
 
 COPY asterisk/ /opt/asterisk-templates/

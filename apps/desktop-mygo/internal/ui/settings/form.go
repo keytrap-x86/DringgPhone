@@ -59,6 +59,10 @@ type accountForm struct {
 	retype bool
 	// focus is the field the next frame gives the keyboard focus to, once ("" none): a field id of this file, or "save".
 	focus string
+	// park are the "Move calls between devices" fields (move.go).
+	park parkFields
+	// pickup is the "Call pickup code" field (pickup.go).
+	pickup pickupField
 }
 
 // fieldPassword stands for the password field where an AccountField is expected: the form has no validation problem for it.
@@ -93,7 +97,7 @@ func (fm *accountForm) build() present.AccountForm {
 
 // dirty reports unsaved changes: a typed password and a password that had to be dropped are changes too.
 func (fm *accountForm) dirty() bool {
-	return fm.retype || *fm.pw != "" || !fm.build().Equal(fm.initial)
+	return fm.retype || *fm.pw != "" || !fm.build().Equal(fm.initial) || fm.park.dirty() || fm.pickup.dirty()
 }
 
 // clearPassword drops the typed password from the form and, when there was one, records that it must be typed again. What this
@@ -116,6 +120,12 @@ func (fm *accountForm) reasons(cur present.AccountForm, loc i18n.Localizer) []st
 	}
 	if fm.retype {
 		out = append(out, tr(loc, kRetypeReason))
+	}
+	if t := ParkProblemText(loc, fm.park.problem()); t != "" {
+		out = append(out, t)
+	}
+	if t := PickupProblemText(loc, fm.pickup.problem()); t != "" {
+		out = append(out, t)
 	}
 	return out
 }
@@ -185,6 +195,8 @@ func (d *Dest) formPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 			d.formTransport(c, env, loc, fm, cur)
 			d.formSRTP(c, env, loc, fm, cur)
 			d.formOptional(c, env, loc, fm, cur)
+			d.formMove(c, env, loc, fm)
+			d.formPickup(c, env, loc, fm)
 		})
 	})
 }
@@ -200,7 +212,7 @@ func (d *Dest) formActions(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 			if fm.saving {
 				label = loc.T(i18n.Saving)
 			}
-			save := kit.Button(c, kit.ButtonProps{Key: "save", Label: label, Icon: kit.IconCheck, Busy: fm.saving, Disabled: fm.saving || !cur.CanSave() || fm.retype})
+			save := kit.Button(c, kit.ButtonProps{Key: "save", Label: label, Icon: kit.IconCheck, Busy: fm.saving, Disabled: fm.saving || !cur.CanSave() || fm.retype || fm.park.problem() != domain.ParkOK || fm.pickup.problem() != domain.PickupOK})
 			save = kit.Probe(c, "form-save", save)
 			if fm.focus == "save" {
 				save.Focus()
@@ -407,7 +419,7 @@ func (d *Dest) submit(c *ui.Context, loc i18n.Localizer) {
 		return
 	}
 	cur := fm.build()
-	if !cur.CanSave() || fm.retype {
+	if !cur.CanSave() || fm.retype || fm.park.problem() != domain.ParkOK || fm.pickup.problem() != domain.PickupOK {
 		fm.attempted = true
 		fm.focus = fm.firstInvalid(cur, loc)
 		return
@@ -442,7 +454,46 @@ func (d *Dest) submit(c *ui.Context, loc i18n.Localizer) {
 			}
 			return
 		}
-		d.dropForm()
-		d.runPending(d.svc.Frame())
+		// the pickup code, like the parking settings, is an app preference saved once the account is: the form closes when they are
+		finish := func() {
+			d.dropForm()
+			d.runPending(d.svc.Frame())
+		}
+		savePickup := func() {
+			if !fm.pickup.dirty() {
+				finish()
+				return
+			}
+			d.core.SetPickupCode(settings.ID, fm.pickup.code, func(problem domain.PickupProblem) {
+				if d.acc.form != fm {
+					return
+				}
+				if problem != domain.PickupOK {
+					fm.saving = false
+					fm.err = domain.Some(domain.NewPresentableError(loc.P(i18n.PickupSettingsLabel), PickupProblemText(loc, problem)))
+					return
+				}
+				finish()
+			})
+			fm.saving = true
+		}
+		if fm.park.dirty() {
+			// the parking settings are the app's preferences, saved once the account is
+			park := fm.park.settings()
+			d.core.SetParkSettings(settings.ID, park, func(problem domain.ParkProblem) {
+				if d.acc.form != fm {
+					return
+				}
+				if problem != domain.ParkOK {
+					fm.saving = false
+					fm.err = domain.Some(domain.NewPresentableError(loc.H(i18n.MoveSettingsTitle), ParkProblemText(loc, problem)))
+					return
+				}
+				savePickup()
+			})
+			fm.saving = true
+			return
+		}
+		savePickup()
 	})
 }

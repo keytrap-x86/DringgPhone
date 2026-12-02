@@ -5,7 +5,11 @@ import org.junit.Test
 
 class PresenceTest {
     @Test fun nativePresenceEventRetainsAllFieldsAndUnknownStates() {
-        for (state in 0..5) {
+        assertEquals(PresenceState.Ringing, PresenceState.fromRaw(5))
+        assertEquals(PresenceState.InCall, PresenceState.fromRaw(6))
+        assertEquals(PresenceState.Unrecognized(99), PresenceState.fromRaw(99))
+        assertEquals(5, PresenceState.Ringing.raw); assertEquals(6, PresenceState.InCall.raw)
+        for (state in 0..7) {
             assertEquals(
                 Event.PresenceChanged(PresenceId(42), AccountId(3), PresenceState.fromRaw(state), "sip:alice@pbx", 403, "Denied"),
                 decodeEvent(raw(9, account = 3, uri = "sip:alice@pbx", sip = 403, reason = "Denied", presence = 42, presenceState = state)),

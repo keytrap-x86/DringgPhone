@@ -1,4 +1,5 @@
 import DringgAppCore
+import DringgKit
 import UIKit
 import UniformTypeIdentifiers
 
@@ -10,6 +11,10 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
     private let status = UILabel.dg(.body, color: DGColor.textSecondary)
     private var rows: [Contact] = []
     private var availability: [UUID: StatePresentation] = [:]
+    /// "Pick up" per contact: only while the contact rings, its subscription account has a pickup code and is registered,
+    /// the extension is dialable and a line is free (shared `PickupPresentation`).
+    private var pickups: [UUID: PickupAction] = [:]
+    private var subscriptions: [UUID: (AccountID?, PresenceState)] = [:]
     private var presenceVisible = false
     private var presenceLimitReached = false
     private var observation: ObservationLoop?
@@ -63,6 +68,16 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
         presence.show(presenceVisible && model.loaded ? rows : [])
         // Read inside ObservationLoop, before UIKit requests cells, so NOTIFY updates redraw the rows.
         availability = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, ContactPresencePresentation.make(presence.state(for: $0.id))) })
+        let state = env.store.state
+        let codes = env.store.handoff.pickupCodes(state)
+        pickups = [:]
+        subscriptions = [:]
+        for c in rows {
+            let sub = presence.subscriptionAccount(for: c.id), st = presence.state(for: c.id)
+            subscriptions[c.id] = (sub, st)
+            let a = PickupPresentation.action(state, codes: codes, subscription: sub, presence: st, address: c.address)
+            if a.shown { pickups[c.id] = a }
+        }
         presenceLimitReached = presence.limitReached
         tableView.reloadData()
         status.text = loadError ?? (model.busy ? L("Loading contacts…") :
@@ -118,6 +133,19 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
         }
     }
 
+    /// Dials the account's pickup code + the contact's extension through CallKit; the call shows "Picked up from <name>".
+    /// The conditions are checked again when the button is pressed.
+    private func pickUp(_ contact: Contact) {
+        guard !calling, case let (sub, presence)? = subscriptions[contact.id] else { return }
+        calling = true; render()
+        let handoff = env.store.handoff
+        Task {
+            let r = await handoff.pickUp(name: contact.name, address: contact.address, subscription: sub, presence: presence)
+            calling = false; render()
+            if case .failure(let error)? = r { (view.window?.rootViewController ?? self).topPresented.showError(error) }
+        }
+    }
+
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         guard !rows.isEmpty else { return nil }
@@ -143,6 +171,24 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
         cell.contentConfiguration = content
         cell.backgroundColor = .dg(DGColor.bg)
         cell.accessoryType = .disclosureIndicator
+        cell.accessoryView = nil
+        cell.accessibilityCustomActions = nil
+        if pickups[contact.id] != nil {
+            var cfg = UIButton.Configuration.filled()
+            cfg.title = PickupPresentation.actionLabel
+            cfg.image = UIImage(systemName: "phone.arrow.down.left")
+            cfg.imagePadding = DGSpace.s1
+            cfg.cornerStyle = .capsule
+            cfg.baseBackgroundColor = .dg(DGColor.stateOk)
+            let b = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in self?.pickUp(contact) })
+            b.accessibilityLabel = PickupPresentation.actionAccessibility(name: contact.name)
+            b.sizeToFit()
+            b.frame.size.height = max(b.frame.height, DGMobile.touchTarget)
+            cell.accessoryView = b
+            cell.accessibilityCustomActions = [UIAccessibilityCustomAction(name: PickupPresentation.actionAccessibility(name: contact.name)) { [weak self] _ in
+                self?.pickUp(contact); return true
+            }]
+        }
         cell.accessibilityIdentifier = "contact-\(contact.id.uuidString)"
         cell.accessibilityLabel = "\(contact.name), \(contact.address), \(presence.text)"
         cell.accessibilityHint = L("Opens contact details and actions.")

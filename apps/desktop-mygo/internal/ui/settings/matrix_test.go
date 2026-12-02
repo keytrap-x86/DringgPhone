@@ -111,6 +111,18 @@ var scenes = []scene{
 		h.tab()
 		h.Type(secretPW)
 	}},
+	{name: "settings-account-form-move", setup: func(h *harness) {
+		// the "Move calls between devices" group with a range the user got wrong
+		h.onAccounts()
+		h.Type("1003")
+		h.tab()
+		h.Type("sip.example.org")
+		h.focus(loc(h).H(i18n.MoveSettingsCode))
+		h.Type("8{slot}")
+		h.focus(loc(h).H(i18n.MoveSettingsSlots))
+		h.Type("720-701")
+		h.Settle()
+	}},
 	{name: "settings-account-form-errors", textHeavy: true, at320: true, setup: func(h *harness) {
 		h.onAccounts()
 		h.Type("")
@@ -185,7 +197,8 @@ func TestScreenshotMatrix(t *testing.T) {
 				kittest.Snapshot(t, h.TT, sh.name(sc.name))
 				kittest.AssertAllNamed(t, h.TT)
 				for _, tx := range h.TT.Texts() {
-					if strings.ContainsAny(tx, "{}") {
+					// "{slot}" is not a placeholder but the literal syntax of the parking code the user types (move.go)
+					if strings.ContainsAny(strings.ReplaceAll(tx, domain.ParkSlotToken, ""), "{}") {
 						t.Errorf("an unfilled placeholder on screen: %q", tx)
 					}
 				}

@@ -16,6 +16,7 @@ import (
 	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/tokens"
 	uistr "dringgphone/desktop/internal/ui"
+	"dringgphone/desktop/internal/ui/vm"
 )
 
 // Deps is what the window is built from.
@@ -57,16 +58,21 @@ type Window struct {
 
 	dests [numDests]Destination
 
-	// snapshot and what follows from it
+	// snapshot and what follows from it; parties shows the retrieve and takeover calls of "Move to device" as their original
+	// party (applied to every snapshot taken, so no screen ever shows the park slot)
+	parties vm.PartyMemo
 	snap    app.Snapshot
 	hasSnap bool
 	layout  kit.SplitLayout
 
 	cur     DestID
 	lastNav DestID
-	navSel  int
-	mode    kit.LayoutMode
-	surface bool // the incoming card fills the content (no other call is live)
+	// callsWanted is when Calls was asked for while there was no call to show (zero: no such request waits); see wantCalls.
+	callsWanted time.Time
+	callsFrom   DestID // where the user was when that request was made; it is followed only while they are still there
+	navSel      int
+	mode        kit.LayoutMode
+	surface     bool // the incoming card fills the content (no other call is live)
 
 	// popovers and dialogs
 	statusOpen    bool
@@ -111,6 +117,10 @@ type Window struct {
 	// failures
 	localErr domain.Option[domain.PresentableError]
 	attempts map[domain.CallID]uint64
+	// handoffAttempts re-arm the takeover card of an incoming handoff after a refused request (handoff.go); handoffSeen are the
+	// ringing handoffs already noticed (a new one closes the overlays, as a ringing call does).
+	handoffAttempts map[string]uint64
+	handoffSeen     map[string]bool
 
 	padMode intents.PadMode
 	// Dial and Contacts share Rust's DialView placing flag. It survives toolkit-window changes: core intent completions use the
@@ -278,7 +288,11 @@ func (w *Window) drain() {
 	w.prefill, w.hasPrefill, w.showCalls, w.openSet = "", false, false, false
 	w.mu.Unlock()
 	if showCalls {
-		w.Go(DestCalls)
+		if w.callsShowable() {
+			w.Go(DestCalls)
+		} else {
+			w.Go(DestDial) // the OS asked for the calls and there is none: the phone item shows the dialler
+		}
 	}
 	if openSet {
 		w.OpenSettings(present.NavigationRequest{Kind: present.NavOpenSettings})
@@ -302,6 +316,7 @@ func (w *Window) refresh() {
 	}
 	old := w.snap
 	first := !w.hasSnap
+	s.State = w.parties.Apply(s.State, s.Handoff)
 	w.snap, w.hasSnap = s, true
 	w.observe(old, first)
 }
@@ -326,6 +341,7 @@ func (w *Window) observe(old app.Snapshot, first bool) {
 	for id := range s.State.Calls {
 		live = append(live, id)
 	}
+	live = append(live, w.handoffLatchKeys()...)
 	w.latch.Retain(live...)
 	for k := range w.inflight {
 		if _, ok := s.State.Calls[k.id]; !ok {
@@ -349,6 +365,8 @@ func (w *Window) observe(old app.Snapshot, first bool) {
 	}
 	w.noticeRinging()
 	w.noticeEnded()
+	w.leaveEmptyCalls()
+	w.followCalls()
 	w.acknowledgeMissed()
 	w.dests[w.cur].Observe(w.frame())
 }
@@ -612,6 +630,18 @@ func (w *Window) goThen(d DestID, then func()) {
 	if d >= numDests {
 		return
 	}
+	w.callsWanted = time.Time{} // every navigation request replaces the one that was waiting for a call
+	if d == DestCalls && !w.callsShowable() {
+		// Calls with no call would only say "No calls": the user stays where they are (the dialler when they were on Calls). What was to
+		// follow belonged to the calls screen (a panel of a call), so it is dropped. The request is kept for a moment (wantCalls): a call just placed is not in
+		// the state yet when its callback asks for Calls.
+		if w.cur == DestCalls {
+			w.goThen(DestDial, w.wantCalls)
+		} else {
+			w.wantCalls() // from History or Contacts the user stays there until the call shows, not through the dialler
+		}
+		return
+	}
 	if d == w.cur {
 		if then != nil {
 			then()
@@ -628,21 +658,70 @@ func (w *Window) goThen(d DestID, then func()) {
 
 // goNow makes a destination current without asking.
 func (w *Window) goNow(d DestID) {
+	if d == DestCalls && !w.callsShowable() {
+		d = DestDial
+	}
 	if d >= numDests || d == w.cur {
 		return
 	}
 	w.dests[w.cur].Left()
 	w.cur = d
-	for _, n := range NavDests {
-		if n == d {
-			w.lastNav = d
-		}
+	if _, ok := NavIndex(d); ok {
+		w.lastNav = d
 	}
 	w.ensureSnap()
 	f := w.frame()
 	w.dests[d].Entered(f)
 	w.dests[d].Observe(f)
 	w.acknowledgeMissed()
+}
+
+// callsShowable reports that the Calls destination has something to show: a call in the list, live or ended and not yet dismissed
+// (exactly when it does not draw its empty state). It reads the core's latest snapshot, not the one the last frame drew: the move to
+// Calls is asked in the callback of a placed or answered call, which can come before the frame that shows the call (see ringingNow).
+func (w *Window) callsShowable() bool { return len(w.core.Snapshot().State.CallList()) > 0 }
+
+// phoneDest is where the phone item of the navigation (and Mod+1) leads: the calls when there is one to show and the user is not
+// already looking at them, else the dialler. So the item toggles between the two while a call is there.
+func (w *Window) phoneDest() DestID {
+	if w.cur != DestCalls && w.callsShowable() {
+		return DestCalls
+	}
+	return DestDial
+}
+
+// callsWantedFor is how long a request for Calls that found no call waits for one. The call of a placement that succeeded enters the
+// state with the engine's next event, a moment after the callback that asks for Calls; anything later is not that call.
+const callsWantedFor = 5 * time.Second
+
+// wantCalls keeps a request for Calls that was sent to the dialler because no call was there yet, and follows it at once if the
+// call arrived meanwhile.
+func (w *Window) wantCalls() {
+	w.callsWanted, w.callsFrom = time.Now(), w.cur
+	w.followCalls()
+}
+
+// followCalls honours the waiting request for Calls once there is a call to show, if the user is still where they asked from. Any
+// navigation request in between dropped it (goThen).
+func (w *Window) followCalls() {
+	if w.callsWanted.IsZero() {
+		return
+	}
+	if w.cur != w.callsFrom || time.Since(w.callsWanted) > callsWantedFor {
+		w.callsWanted = time.Time{}
+		return
+	}
+	if w.callsShowable() {
+		w.Go(DestCalls)
+	}
+}
+
+// leaveEmptyCalls shows the dialler when the calls screen has nothing left to show (the last call was dismissed): the phone item
+// never shows "No calls". A call that ended as a failure stays in the list until the user dismisses it, and so does the screen.
+func (w *Window) leaveEmptyCalls() {
+	if w.cur == DestCalls && len(w.snap.State.CallList()) == 0 {
+		w.FocusDial()
+	}
 }
 
 // FocusDial shows the Dial destination and asks its field to take the focus.
@@ -740,3 +819,44 @@ func (w *Window) Snapshot() app.Snapshot { w.ensureSnap(); return w.snap }
 func (w *Window) Layout() kit.SplitLayout { return w.layout }
 
 var _ Services = (*Window)(nil)
+
+// MoveAvailability is the core's availability of "Move to device" for a call of the current snapshot.
+func (w *Window) MoveAvailability(call domain.CallID) intents.HandoffAvailability {
+	w.ensureSnap()
+	return w.core.HandoffAvailability(w.snap, call)
+}
+
+// BeginHandoff parks a call and rings the chosen devices; done gets the refusal or error to show inline.
+func (w *Window) BeginHandoff(call domain.CallID, targets []string, done func(error)) {
+	// the party the screens show (vm.PartyMemo applied to the snapshot): never the slot or code a call of the app dialled
+	party := ""
+	if c, ok := w.snap.State.Calls[call]; ok {
+		party = c.RemoteURI
+	}
+	w.core.BeginHandoff(call, targets, party, done)
+}
+
+// CancelHandoff withdraws this device's offer; a refusal (too late: another device is answering) goes to the error band.
+func (w *Window) CancelHandoff() {
+	w.core.CancelHandoff(func(err error) {
+		if err != nil {
+			w.localErr = domain.Some(domain.NewPresentableError(w.loc.H(i18n.MoveToDevice), vm.MoveErrorText(w.loc, err)))
+		}
+	})
+}
+
+// MovePeers reports whether the devices of the call's account were fetched, and recently enough to ring them.
+func (w *Window) MovePeers(call domain.CallID) (fetched, fresh bool) {
+	w.ensureSnap()
+	a := w.core.HandoffAvailability(w.snap, call)
+	profile, ok := a.Profile.Get()
+	if !ok {
+		return false, false
+	}
+	hosted := w.snap.HandoffInputs.Links[profile]
+	_, fetched = w.snap.HandoffInputs.Peers[hosted]
+	return fetched, fetched && w.snap.HandoffInputs.PeersFresh[hosted]
+}
+
+// MoveFetchPeers asks the core for the devices of the call's account.
+func (w *Window) MoveFetchPeers(call domain.CallID) { w.core.HandoffFetchPeers(call) }

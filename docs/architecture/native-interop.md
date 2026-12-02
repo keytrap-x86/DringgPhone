@@ -19,8 +19,23 @@ targets before unregistering/destroying accounts; `libDestroy` releases any rema
 `DG_EVENT_PRESENCE = 9` carries the account, completed `remote_uri`, SIP response code/reason, plus `presence_id`
 (int32 at offset 88) and `presence_state` (int32 at offset 92), extending the previous 88-byte `dg_event` to 96 bytes on 64-bit targets
 without changing prior offsets. Readers check `struct_size` for both appended fields. Values are Unknown=0,
-Available=1, Busy=2, Away=3, Offline=4. Unknown is initial/unavailable/denied/unsupported/terminated; Offline requires
-a current remote PIDF closed status. Local registration never manufactures a remote presence state. Apps ignore late
+Available=1, Busy=2, Away=3, Offline=4, Ringing=5, InCall=6 (5 and 6 appended later: bindings map values they do not
+know to their unknown/unrecognized case). Unknown is initial/unavailable/denied/unsupported/terminated; Offline requires
+a current remote PIDF closed status.
+
+Ringing/InCall (for a directed pickup of a colleague's ringing call): PJSIP's RPID parser only knows `busy` and `away`,
+so the core also reads the PIDF of each received NOTIFY itself (XML parse, never a text search) and refines an open
+status when `<person><activities>` contains `<on-the-phone/>` (RFC 4480, any namespace prefix): Ringing when the note
+is exactly `Ringing` (case-insensitive, trimmed), InCall for any other note. Asterisk (res_pjsip `presence_xml.c`,
+verified on the Asterisk 20 test server) sends the same open + `on-the-phone` body for ringing, in a call, on hold and
+dialling out; only the note differs (`Ringing`, `On the phone`, `On hold`), so the ringing text is the only free-text
+match and is limited to that documented string. An extension in a call with a second call ringing (call waiting) is
+reported `Ringing`. Idle is `Ready` without an activity (Available); an unregistered extension is closed with
+`Unavailable` (Offline). Asterisk's older chan_sip nests a generic `<busy/>` under `<person><status><activities>`
+(from its format strings; not captured live): busy gives Ringing / InCall only with exactly `Ringing` /
+`On the phone` / `On hold`, otherwise the state is unchanged. Without the activity, with an unparseable or non-PIDF body, or a closed status, the mapping is
+the one above; the note stays in `reason`. The NOTIFY facts are reset with every NOTIFY, subscription loss and network
+change. RFC 4235 dialog-info (`Event: dialog`) is not used. Local registration never manufactures a remote presence state. Apps ignore late
 events for released IDs and clear states when their account or contact subscription changes. Every reported network
 change invalidates cached presence immediately, including changes between two online interfaces; only a fresh NOTIFY
 can restore a known state. PJSIP manages protocol refresh/retry. The implementation does not assume a particular PBX

@@ -66,7 +66,9 @@ final class FakeProvider: CallProviding {
     }
     private var released = false
     func releaseIncoming() { released = true; waiting?.resume(); waiting = nil }
-    func reportCallUpdated(uuid: UUID, update: CallDisplayUpdate) { reports.append("updated") }
+    func reportCallUpdated(uuid: UUID, update: CallDisplayUpdate) { reports.append("updated"); updates.append(update) }
+    /// What was sent with each `reportCallUpdated` (the handle and caller name CallKit shows and keeps in Recents).
+    var updates: [CallDisplayUpdate] = []
     func reportOutgoingCallStartedConnecting(uuid: UUID) { reports.append("startedConnecting") }
     func reportOutgoingCallConnected(uuid: UUID) { reports.append("connected") }
     func reportCallEnded(uuid: UUID, reason: CallEndedReason) { reports.append("ended \(reason)"); ended.append((uuid, reason)) }

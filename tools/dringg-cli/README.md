@@ -22,7 +22,7 @@ Startup prints `{"type":"ready","abi":1,"version":"..."}`; engine creation failu
 - Result (exactly one per command): `{"type":"result","cmd":"call","seq":3,"status":"DG_OK",
   "status_code":0,"error":"",...extra}`. `seq` is the 1-based input line number. Bad commands or
   arguments yield `"status":"CLI_ERROR","status_code":-1` and the CLI keeps running.
-- Events: `{"type":"event","event":"reg_state|call_state|call_media|dtmf|audio_devices_changed|call_transfer|history_changed|audio_state",...}`
+- Events: `{"type":"event","event":"reg_state|call_state|call_media|dtmf|audio_devices_changed|call_transfer|history_changed|audio_state|presence",...}`
   `call_state` of an incoming call whose INVITE carried a valid `X-Dringg-Call-Token` (push gateway, ADR 0014) also
   has `push_token` (lower-case UUID).
   Events use lower-case enum names (`registered`, `active`, `incoming`, `local_hold`, ...) plus `account_id`, `call_id`,
@@ -32,6 +32,10 @@ Startup prints `{"type":"ready","abi":1,"version":"..."}`; engine creation failu
   `audio_state` (never with `--null-audio`) carries `audio_state`: `opening|open|failed|closed|waiting_for_session` and, for
   `failed`, `reason`: the sound device is opened off the engine thread when a call needs it (CORE-038);
   `waiting_for_session` only with `--audio-session app` while the session is inactive (CORE-039).
+  `presence` carries `presence_id`, `remote_uri` and `presence_state`:
+  `unknown|available|busy|away|offline|ringing|in_call` (`ringing`/`in_call`: RPID `on-the-phone` with the note
+  "Ringing" or any other note, see `dg_presence_state`); `reason` is the PIDF note (Asterisk: `Ready`, `Ringing`,
+  `On the phone`, `On hold`, `Unavailable`). A value the CLI does not know prints as `unknown`.
 
 ## Commands
     account-add user=U domain=H[:P] [auth=U] [display=N] [proxy=H[:P]] [transport=udp|tcp|tls]
@@ -43,7 +47,12 @@ Startup prints `{"type":"ready","abi":1,"version":"..."}`; engine creation failu
     call ACCOUNT DEST                    -> call_id
     answer ID | hangup ID [SIP_STATUS] | hold ID | resume ID | mute ID | unmute ID | dtmf ID DIGITS
     transfer ID DEST                     blind transfer (dg_call_transfer); progress as call_transfer events
+    attended ID CONSULT_ID               attended transfer of ID to the peer of CONSULT_ID (dg_call_transfer_attended,
+                                         REFER with Replaces); progress as call_transfer events of ID
     stats ID   -> duration_ms rx_packets tx_packets rx_lost rx_jitter_usec rtt_usec
+    level ID   -> remote_level local_level (dg_call_get_audio_level, 0.0..1.0; e.g. hold music vs silence)
+    presence ACCOUNT DEST -> presence_id (dg_presence_subscribe; `presence` events: presence_state
+               unknown|available|busy|away|offline|ringing|in_call, reason = the PIDF note)   |   presence-stop ID
     devices    -> devices (JSON array of {id,name,driver,input_channels,output_channels,default_input,default_output}),
                   capture, playback (selected ids, -1 = default)
     set-devices CAPTURE PLAYBACK         (each an id from `devices`, or `default`)

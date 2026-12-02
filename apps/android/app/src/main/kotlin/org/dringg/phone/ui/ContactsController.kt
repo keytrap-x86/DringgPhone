@@ -20,6 +20,8 @@ data class ContactsUi(
     val draft: ContactDraft? = null, val editingId: Uuid? = null,
     val imported: ContactImportResult? = null, val exported: Boolean = false,
     val availability: Map<Uuid, ContactAvailability> = emptyMap(),
+    /** The engine account the shown availability comes from (the call pickup leaves from it). */
+    val presenceAccount: org.dringg.app.core.domain.AccountId? = null,
 )
 
 /** One state owner for the address book; blocking persistence and document I/O run on the serial intent queue. */
@@ -80,8 +82,9 @@ class ContactsController(private val queue: IntentQueue, repository: ContactsRep
         _state.update { state ->
             val account = store?.let { ContactsPresence.selectedAccount(it.state, selected) }
             val visible = model.search(state.query).take(ContactsPresence.LIMIT).map { it.id }.toSet()
-            state.copy(availability = if (active && !closed && reconciledPresenceRevision == presenceRevision.get())
-                presence.statusesFor(account).filterKeys { it in visible } else emptyMap())
+            val current = active && !closed && reconciledPresenceRevision == presenceRevision.get()
+            state.copy(availability = if (current) presence.statusesFor(account).filterKeys { it in visible } else emptyMap(),
+                presenceAccount = if (current) account else null)
         }
     }
     fun close() {

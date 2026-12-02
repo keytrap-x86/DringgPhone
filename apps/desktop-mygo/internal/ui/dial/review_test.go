@@ -51,7 +51,7 @@ func TestPlacedCallDoesNotPullTheUserBack(t *testing.T) {
 	h2.Type("602")
 	h2.Key(0, ui.KeyEnter)
 	h2.Lanes()
-	h2.Settle()
+	h2.CallAppears()
 	if h2.Win.Current() != shell.DestCalls {
 		t.Fatalf("a call placed from Dial did not bring Calls forward: %v", h2.Win.Current())
 	}

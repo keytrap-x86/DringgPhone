@@ -275,7 +275,7 @@ func TestCallBackPlacesOneCallOnTheEntrysAccount(t *testing.T) {
 	if !slices.Contains(calls, want) || count(calls, "makeCall") != 1 {
 		t.Fatalf("engine calls %v, want %q once", calls, want)
 	}
-	h.Settle()
+	h.CallAppears()
 	if h.Win.Current() != shell.DestCalls {
 		t.Errorf("a placed call shows Calls, on %v", h.Win.Current())
 	}

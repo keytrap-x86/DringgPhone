@@ -120,7 +120,7 @@ func (u appUpdates) Restart() {
 	if u.core.Quitting() || u.Status().Phase != selfupdate.Ready {
 		return
 	}
-	if s := u.core.Snapshot(); app.DecideQuit(s.State).Confirm {
+	if s := u.core.Snapshot(); app.DecideQuitWith(s.State, s.Handoff.Source.IsSome() && !s.Handoff.Source.Unwrap().Phase.IsFinal()).Confirm {
 		return
 	}
 	u.relaunch.Store(true)
@@ -147,6 +147,161 @@ func relaunchArgs(args []string) []string {
 		}
 	}
 	return out
+}
+
+// startupRelaunchArgs are the arguments of the instance that the launch itself starts after it installed an update before its
+// engine: the launch goes on in the new version exactly as it was opened (in the tray, with its call link, with its choices),
+// so every argument is kept. app.RelaunchedFlag comes first (once): the new instance never restarts by itself again.
+func startupRelaunchArgs(args []string) []string {
+	out := []string{app.RelaunchedFlag}
+	for _, a := range args {
+		if a != app.RelaunchedFlag {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// The bounds of what a launch waits for the update flow before it starts the engine and opens its window. A feed that does not
+// answer (no network yet, a network without Internet access) costs the launch startCheckHold at most; a download that crawls,
+// startInstallHold. Past them the app starts, and the flow goes on behind it: the update it installs then applies at the next
+// start, or when the user restarts from Settings.
+const (
+	startCheckHold   = 5 * time.Second
+	startInstallHold = 30 * time.Second
+)
+
+// startUpdates is what holdStart needs of the update flow.
+type startUpdates interface {
+	Status() selfupdate.Status
+	Subscribe(fn func(selfupdate.Status)) (off func())
+}
+
+// startHold is the launch as holdStart drives it. Everything runs on the UI goroutine.
+type startHold struct {
+	// Relaunched: this instance was started after an update (it never waits and never restarts by itself: no loop).
+	Relaunched bool
+	// After runs f on the UI goroutine after d and returns what cancels it.
+	After func(d time.Duration, f func()) (stop func())
+	// Proceed starts the app (engine, window); Restart quits and starts the installed version. Exactly one is called, once.
+	Proceed, Restart func()
+	// CheckHold and InstallHold bound the wait: before a download began, and from its beginning.
+	CheckHold, InstallHold time.Duration
+}
+
+// holdStart keeps the launch back until the update flow has answered (selfupdate.Status.StartupStep): the update found at start
+// is installed BEFORE the engine exists, so the restart into it costs no registration and can end no call. It calls Proceed when
+// there is nothing to wait for or the wait ran out, Restart when the update is installed. UI goroutine; the subscription must
+// deliver on it too (the service's Post). Call it before the service's Start.
+func holdStart(u startUpdates, h startHold) {
+	if h.Relaunched {
+		h.Proceed()
+		return
+	}
+	done, downloading := false, false
+	var off, stop func()
+	finish := func(restart bool) {
+		if done {
+			return
+		}
+		done = true
+		if stop != nil {
+			stop()
+		}
+		if off != nil {
+			off()
+		}
+		if restart {
+			h.Restart()
+		} else {
+			h.Proceed()
+		}
+	}
+	arm := func(d time.Duration) {
+		if stop != nil {
+			stop()
+		}
+		stop = h.After(d, func() { finish(false) })
+	}
+	on := func(st selfupdate.Status) {
+		if done {
+			return
+		}
+		switch st.StartupStep() {
+		case selfupdate.StartupProceed:
+			finish(false)
+		case selfupdate.StartupRestart:
+			finish(true)
+		default:
+			if st.Phase == selfupdate.Downloading && !downloading {
+				downloading = true
+				arm(h.InstallHold)
+			}
+		}
+	}
+	arm(h.CheckHold)
+	off = u.Subscribe(on)
+	on(u.Status())
+}
+
+// launchCore is what the launch needs of the application core.
+type launchCore interface {
+	Quitting() bool
+	Start()
+	RequestQuit(onDone func(exit int))
+}
+
+// launch is the start of this process once the screens are attached (main.go): the engine starts when the update flow let it
+// (holdStart calls Start or Restart), and the first window opens once BOTH the engine was started and the saved appearance is
+// applied. Nothing starts and nothing opens after a quit began, and a quit that somebody else began never becomes a relaunch.
+// UI goroutine only.
+type launch struct {
+	core launchCore
+	// open opens the first window (or starts in the tray); called once at most.
+	open func()
+	// relaunch and startRelaunch are set when Restart began the quit: the exit then relaunches, with the launch's own arguments.
+	relaunch, startRelaunch *atomic.Bool
+
+	appearanceReady, started, opened bool
+}
+
+// AppearanceReady: the saved appearance is applied (or its wait ran out).
+func (l *launch) AppearanceReady() {
+	l.appearanceReady = true
+	l.tryOpen()
+}
+
+// Start starts the engine and lets the window open (holdStart's Proceed).
+func (l *launch) Start() {
+	if l.started {
+		return
+	}
+	l.started = true
+	if l.core.Quitting() {
+		return
+	}
+	l.core.Start() // returns at once: the engine is created on the queue worker
+	l.tryOpen()
+}
+
+// Restart quits through the core and has the exit start the installed version (holdStart's Restart). The engine never
+// started: there is no call to end and nothing registered.
+func (l *launch) Restart() {
+	if l.started || l.core.Quitting() {
+		return
+	}
+	l.started = true // nothing starts or opens any more
+	l.startRelaunch.Store(true)
+	l.relaunch.Store(true)
+	l.core.RequestQuit(nil)
+}
+
+func (l *launch) tryOpen() {
+	if !l.appearanceReady || !l.started || l.opened || l.core.Quitting() {
+		return
+	}
+	l.opened = true
+	l.open()
 }
 
 // finishExit ends the process once the core's shutdown has finished (UI goroutine): a restart asked by the update flow that

@@ -267,8 +267,21 @@ app's own interface: `internal/platform/selfupdate` (the flow, no toolkit import
 (the adapter and the restart) and `internal/ui/settings/updates.go` (General > Updates). The toolkit's update window
 (`plugins/updater`, also its `native` variant, which imports the same package) stays refused by `internal/noweb`.
 
-- The flow checks 10 s after start and then once a day (kept in `updates.json`), and on request. It never installs by itself:
-  only the user's button does. It is not created under `--autopilot` or `--no-os-integration`.
+- With the automatic preference on (the default; `updates.automatic` in `updates.json`), the flow asks the feed at every
+  start, whatever the age of the last check, then once a day, and installs what it finds without a click. With it off, only
+  the user's buttons check and install. It is not created under `--autopilot` or `--no-os-integration`.
+- Start-up (2026-12-02, `holdStart` in `updates.go`, wired in `main.go`): the engine starts and the first window opens only
+  once the flow has answered (`selfupdate.Status.StartupStep`). An update found at start is installed BEFORE the engine exists,
+  then the launch quits through the core and relaunches (`finishExit`) with `startupRelaunchArgs`: every argument of the launch
+  is kept (tray start, call link), so the new version opens the way this launch was opened. The wait is bounded:
+  `startCheckHold` (5 s) until a download began, `startInstallHold` (30 s) from then; past them the app starts and the flow
+  goes on behind it.
+- No network at start: the check fails, the app starts at once, and the check is tried again after 15 s, doubled after each
+  failure up to 10 min, until one completes. An update installed while the app runs NEVER restarts it: it applies at the next
+  start (macOS: the staged bundle replaces the app when the process exits; Windows: the files are already replaced) or through
+  Settings' "Restart now". An automatic install that fails is quiet: the update is shown as available and tried again, three times in a row at most, then once a day with the daily check.
+- No restart loop: an instance started with `--relaunched` (`Options.Relaunched`, also honoured on a link launch) never waits
+  and never restarts by itself, so an update that did not take cannot restart the app again and again.
 - A build without `updates` in its configuration (every Dev build, every package built before 2026-11-30, and on Windows every copy that is not the installed one: `installedCopy` in `updates.go` requires the executable's own name in the `.mygo-files` list beside it, so the portable EXE never updates) reports
   `Enabled() == false`: the section says the copy does not update itself and nothing reaches the network.
 - Restart: `appUpdates.Restart` refuses while a call is live, a quit runs or nothing is installed; otherwise it marks the
@@ -277,12 +290,38 @@ app's own interface: `internal/platform/selfupdate` (the flow, no toolkit import
   prevented; `App.Exit` skips the toolkit's relaunch, which is why the exit goes through `Relaunch`). A 10 s fallback exits
   anyway. On macOS the staged bundle replaces the app once the process is gone, whichever way it exits.
 - The restarted instance gets `relaunchArgs(os.Args[1:])`, never this launch's arguments as they were (MyGo replays them when
-  `Relaunch` is given none): `--relaunched` (`app.RelaunchedFlag`, accepted, no effect) then only `--null-audio`, `--trace` and
+  `Relaunch` is given none): `--relaunched` (`app.RelaunchedFlag`: the instance does not restart by itself for an update) then only `--null-audio`, `--trace` and
   `--lang`; `--start-in-tray`, the login item's argument and a call link are dropped. `Core.PrepareRelaunch` runs first.
 - Texts of the updater are sanitised and bounded before they are shown: an error to 300 characters, the notes to 8 plain lines
   of 200 characters (headings lose their marks, list items get a bullet; the Markdown is not rendered).
 - Not executed: a real check, download, signature verification, bundle swap or relaunch (they need a published signed
   release and a run of the packaged app, both owner-operated).
+
+## Call handoff (2026-12-01, logic only)
+Moving an active call to another device of the same account through provider call parking. No UI yet. Flow and phases:
+`intents.HandoffModel` (`internal/core/intents/handoff.go`, CALL lane, `CallEnv.Handoff`); gateway requests and the listing
+(fetched when the handoff revision moves, never on a timer): `internal/realtime/handoff.go` (own goroutine and HTTP client,
+3 s per request; offer 20 s and claim deadline 12 s at the gateway, give-up 25 s, claimed wait 15 s, takeover setup budgeted from the claim (at most 8 s)); glue, intents (`BeginHandoff`, `CancelHandoff`, `AcceptHandoff`, `DeclineHandoff`), availability and the
+per-account settings (`SetParkSettings`; preferences `handoff.parkTemplate.<uuid>` / `handoff.parkSlots.<uuid>`):
+`internal/app/handoff.go`; published as `Snapshot.Handoff` / `Snapshot.HandoffInputs`.
+- The slot, the caller name and number never reach a log, a preference or a file; their types print redacted. Known
+  exceptions outside this code: the core's call history and the opt-in `--trace` event dump record the retrieve/takeover
+  call's remote URI, which contains the slot.
+- Requests: every sync sends `X-Dringg-Realtime-Handoff: 1`; a gateway with handoff answers `handoff_revision`, without it
+  the client sends no `/v1/handoff/*` request at all. The listing is fetched when support is first seen and when
+  `handoff_revision` changes (never for the global revision); peers only for the open Move panel (every 5 s). List and
+  peers back off 2, 4, 8 ... 60 s (Retry-After honoured), a 404 on the listing pauses everything 15 min, and they share a
+  budget of 20 a minute; actions have their own goroutine, are counted but never held. Measured: 0 a minute idle, at most
+  20 a minute with `handoff_revision` changing every second (`TestOneHourOfMovingHandoffRevisionStaysInBudget`).
+- Lost offer reply: the slot is not dialled until a listing shows no live offer of this device, its cancel is confirmed
+  (a 404: gone; a 409 follows the claimed path, capped by the bound; a listing showing it completed: moved, no dial), or
+  37 s after the offer's request exchange STARTED (`HandoffBlindRetrieveAfter` = offer lifetime 20 s + claim deadline
+  12 s + request timeout 3 s + margin 2 s). Cancels are retried 2 s, 4 s, 8 s apart (a 429's Retry-After when longer),
+  about 10 at most; the call stays parked. Actions are never refused or delayed by the request budget.
+- A retrieve/takeover call dials the slot: the main window substitutes the original party in every snapshot it takes
+  (`vm.PartyMemo`, `shell.Window.refresh`), so no screen shows the slot. The history row is written by the core with the
+  dialled URI; no app-side override exists. UI: `docs/ui-spec.md` 4.6a.
+- Not executed: any real gateway, provider parking or SIP call; tests use the fake engine and a loopback service double.
 
 ## Native widget automation
 

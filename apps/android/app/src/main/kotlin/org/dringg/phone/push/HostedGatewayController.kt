@@ -151,8 +151,43 @@ class HostedGatewayController(
     }.toMap()
     private val preexistingNativeIdentities = preexistingNativeProfiles.mapValues { container.holder.accountIdentity(it.value) }
 
+    // "Move to device": the handoff endpoints bound to the current installation session, run one at a time on their own
+    // worker (never under the realtime transport or operation locks, never on the intent queue). The listing and the
+    // per-account peers are fetched at start and whenever an accepted sync moves the revision; listings go to the
+    // process-owned coordinator (container.handoff), which runs the model on the intent queue.
+    private val handoffEndpoints = object : org.dringg.app.core.handoff.HandoffEndpoints {
+        private fun session() = realtimeSession?.takeIf { !manualExitRequested }
+        override fun peers(accountId: String) = session()?.let { api.handoffPeers(it, accountId) } ?: org.dringg.app.core.handoff.HandoffFetch.failed()
+        override fun list() = session()?.let { api.handoffList(it) } ?: org.dringg.app.core.handoff.HandoffFetch.failed()
+        override fun offer(offer: org.dringg.app.core.handoff.HandoffOffer) = session()?.let { api.handoffOffer(it, offer) }
+            ?: org.dringg.app.core.handoff.HandoffReply(org.dringg.app.core.handoff.HandoffStatus.Unreachable)
+        override fun act(action: org.dringg.app.core.handoff.HandoffAction, handoffId: String) = session()?.let { api.handoffAct(it, action, handoffId) }
+            ?: org.dringg.app.core.handoff.HandoffReply(org.dringg.app.core.handoff.HandoffStatus.Unreachable)
+    }
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val handoffClient = org.dringg.app.core.handoff.HandoffGatewayClient(handoffEndpoints, container.scope,
+        Dispatchers.IO.limitedParallelism(1), realtimeClockMillis, { container.handoff.observe(it) }, { container.handoff.refreshInputs() },
+        Dispatchers.IO.limitedParallelism(1)) // claims never queue behind a listing or peers refresh
+
+    /** The gateway side of "Move to device" for the coordinator. Cheap reads; any thread. */
+    val handoffGateway: org.dringg.app.core.handoff.HandoffGateway = object : org.dringg.app.core.handoff.HandoffGateway {
+        override fun offer(offer: org.dringg.app.core.handoff.HandoffOffer, started: () -> Unit, done: (org.dringg.app.core.handoff.HandoffReply) -> Unit) =
+            handoffClient.offer(offer, started, done)
+        override fun act(action: org.dringg.app.core.handoff.HandoffAction, handoffId: String, done: (org.dringg.app.core.handoff.HandoffReply) -> Unit) =
+            handoffClient.act(action, handoffId, done)
+        override fun list(done: (List<org.dringg.app.core.handoff.HandoffRecord>?) -> Unit) = handoffClient.fetchList(done)
+        override fun peers(accountId: String, done: (List<org.dringg.app.core.handoff.HandoffPeer>?) -> Unit) = handoffClient.fetchPeers(accountId, done)
+        override fun view(): org.dringg.app.core.handoff.HandoffGatewayView {
+            val session = realtimeSession
+            val enrolled = session != null && _state.value.enrolled && !initializationFailed && !manualExitRequested
+            return org.dringg.app.core.handoff.HandoffGatewayView(enrolled, session?.installationId.orEmpty(),
+                if (enrolled) authorityGroups() else emptyMap(), enrolled && handoffClient.supported)
+        }
+    }
+
     init {
         require(visibleRefreshMillis > 0)
+        container.handoff.gateway = handoffGateway
         // StateFlow may conflate a rapid disable/re-enable back to identical settings.
         // Record every profile mutation synchronously; the observer never waits or invokes native work.
         val stopRecoveryObservation = container.store.observe(Subscriber { old, new ->
@@ -261,10 +296,11 @@ class HostedGatewayController(
         container.scope.launch {
             combine(container.store.stateFlow, pendingRefresh) { state, pending -> state to pending }
                 .collect { (state, pending) ->
-                    if (pending.isEmpty() || state.engine != EngineStatus.Running || state.liveCalls.isNotEmpty()) return@collect
+                    // A call parked by "Move to device" counts as live: re-adding its account would cost the retrieve.
+                    if (pending.isEmpty() || state.engine != EngineStatus.Running || state.liveCalls.isNotEmpty() || container.handoff.holdsCall) return@collect
                     val completed = container.queue.submit {
                         val latest = container.store.state
-                        if (latest.engine != EngineStatus.Running || latest.liveCalls.isNotEmpty()) emptySet()
+                        if (latest.engine != EngineStatus.Running || latest.liveCalls.isNotEmpty() || container.handoff.holdsCall) emptySet()
                         else pending.keys.filter { id ->
                             // combine may already have buffered an account-state emission with an older pending map.
                             if (pendingRefresh.value[id] != pending[id]) return@filter false
@@ -478,6 +514,7 @@ class HostedGatewayController(
     }
 
     private fun clearRealtime() = synchronized(realtimeAuthorityLock) {
+        container.handoff.refreshInputs() // the devices are no longer known online
         realtimeGeneration.incrementAndGet()
         incomingAuthority = null
         realtimeExpiresAt.set(0)
@@ -528,6 +565,11 @@ class HostedGatewayController(
         acceptedRealtimeRevision = snapshot.revision
         acceptedRealtimeRequestStarted = observation.started
         acceptedRealtimeInputGeneration = realtimeInputGeneration.get()
+        // Only a gateway that sends handoff_revision gets handoff requests: the listing when that revision moves (never on
+        // the global revision); devices are fetched by the Move sheet only. Never blocks here.
+        // Only a sync answer speaks for the capability (it alone carries the handoff header and field); the answer to the
+        // main-receiver request ("master") never changes it.
+        if (observation.renewsLease) handoffClient.observe(snapshot.handoffRevision, groups.values, observation.started)
         realtimeObservedAt.set(observation.received)
         realtimeExpiresAt.set(deadline)
         if (observation.renewsLease) realtimeHeartbeatDeadline.set(deadline)
@@ -835,6 +877,7 @@ class HostedGatewayController(
 
     fun beginManualExit() {
         manualExitRequested = true
+        handoffClient.stop()
         realtimeJob?.cancel()
         realtimeExpiry?.cancel()
         clearRealtime()

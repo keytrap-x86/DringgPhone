@@ -54,6 +54,11 @@ func TestTypeAndEnterPlaceOneCall(t *testing.T) {
 		if makes != 1 {
 			t.Fatalf("%s: %d makeCall in %v", lang, makes, h.Fake.EngineCalls())
 		}
+		// the dialler stays until the call is in the state (Calls with no call is never shown), then Calls comes forward
+		if h.Win.Current() != shell.DestDial {
+			t.Errorf("%s: before the call is in the state the dialler stays, got %v", lang, h.Win.Current())
+		}
+		h.CallAppears()
 		if h.Win.Current() != shell.DestCalls {
 			t.Errorf("%s: the placed call should show the Calls destination, got %v", lang, h.Win.Current())
 		}
@@ -96,8 +101,10 @@ func TestTypeToDialFocusRule(t *testing.T) {
 // A call link fills the field, takes the Dial destination and the focus, and never dials.
 // Parity rows: UI-271.
 func TestPrefillFromLinkNeverDials(t *testing.T) {
-	h := registered(t, uitest.Options{W: 480, H: 800})
-	h.Click(h.Fake.Localizer().T(i18n.TabCalls))
+	h := uitest.New(t, uitest.Options{W: 480, H: 800})
+	h.Fake.Connect(20, uitest.Office(h), "sip:602@sip.example.org", domain.DirectionOutgoing)
+	h.Settle()
+	h.Click(h.PhoneItem())
 	if h.Win.Current() != shell.DestCalls {
 		t.Fatal("not on Calls")
 	}
@@ -190,7 +197,11 @@ func TestPadSendsTonesOrDials(t *testing.T) {
 		t.Fatalf("asked %v", got)
 	}
 	// dial mode: the keys build a number
-	h.Click(loc.T(i18n.TabDial))
+	h.Click(h.PhoneItem()) // a call is live: the calls first
+	h.Click(h.PhoneItem()) // then the dialler
+	if h.Win.Current() != shell.DestDial {
+		t.Fatalf("the phone item did not come back to the dialler: %v", h.Win.Current())
+	}
 	h.Click(loc.T(i18n.DialNewCall))
 	h.Click("9")
 	if got := h.Dial.Text(); got != "9" {
@@ -237,6 +248,7 @@ func TestSuggestionCallsItsAddressAndErrorsStayInline(t *testing.T) {
 	h.Fake.Busy = false
 	h.Click(h.Fake.Localizer().T(i18n.Call))
 	h.Lanes()
+	h.CallAppears()
 	if h.Win.Current() != shell.DestCalls {
 		t.Fatalf("the second attempt did not place a call: %v", h.Win.Current())
 	}

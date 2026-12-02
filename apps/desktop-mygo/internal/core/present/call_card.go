@@ -21,6 +21,9 @@ const (
 	CardKeypad
 	CardHangUp
 	CardDismiss
+	// CardMoveToDevice is "Move to device" (the call handoff). The presentation never lists it: the screens add it when the
+	// handoff is available for the call (ui/vm.MoveActionOf).
+	CardMoveToDevice
 )
 
 // Security is the encryption indicator of a card.

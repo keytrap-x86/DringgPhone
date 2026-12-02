@@ -20,7 +20,7 @@ func TestTransferDestinationPasteRuleAndEnter(t *testing.T) {
 	h.Fake.Connect(20, a, uitest.Alice, domain.DirectionOutgoing)
 	h.Settle()
 	loc := h.Fake.Localizer()
-	h.Click(loc.T(i18n.TabCalls))
+	h.Click(h.PhoneItem())
 	h.Click(loc.Tr(i18n.TransferCallWith, i18n.A("name", "Alice Martin")))
 	h.Click(loc.T(i18n.TransferDestination))
 	h.TT.SetClipboard("(60) 2")
@@ -38,7 +38,7 @@ func TestTransferPanelCancelSendsNothing(t *testing.T) {
 	h.Fake.Connect(20, a, uitest.Alice, domain.DirectionOutgoing)
 	h.Settle()
 	loc := h.Fake.Localizer()
-	h.Click(loc.T(i18n.TabCalls))
+	h.Click(h.PhoneItem())
 	open := loc.T(i18n.TransferDestination)
 	h.Click(loc.Tr(i18n.TransferCallWith, i18n.A("name", "Alice Martin")))
 	if !h.Has(open) {

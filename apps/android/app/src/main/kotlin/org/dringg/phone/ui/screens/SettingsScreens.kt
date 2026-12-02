@@ -106,6 +106,10 @@ class SettingsActions(
     val openDiagnostics: () -> Unit,
     val openMicrophoneSettings: () -> Unit,
     val exitApp: () -> Boolean = { false },
+    /** This device is the source (or the taker) of a live "Move to device" handoff: Exit asks first. */
+    val handoffHoldsCall: () -> Boolean = { false },
+    /** Withdraws the live offer (best effort, bounded), then runs the exit. */
+    val exitAfterHandoff: (() -> Boolean) -> Unit = { it() },
 )
 
 @Composable
@@ -126,14 +130,18 @@ fun SettingsScreen(
     val hostedState = hostedGateway?.state?.collectAsStateWithLifecycle()?.value
     var confirmHostedOff by remember { mutableStateOf<Uuid?>(null) }
     var confirmExit by remember { mutableStateOf(false) }
+    var exitHandoff by remember { mutableStateOf(false) }
     var exitFailed by remember { mutableStateOf(false) }
     var exiting by remember { mutableStateOf(false) }
     fun performExit() { exiting = actions.exitApp(); exitFailed = !exiting }
     if (confirmExit) AlertDialog(
         onDismissRequest = { confirmExit = false },
         title = { Text(stringResource(R.string.settings_exit_title)) },
-        text = { Text(stringResource(R.string.settings_exit_calls_warning)) },
-        confirmButton = { TextButton(onClick = { confirmExit = false; performExit() }) { Text(stringResource(R.string.settings_exit_title)) } },
+        text = { Text(stringResource(if (exitHandoff) R.string.settings_exit_handoff_warning else R.string.settings_exit_calls_warning)) },
+        confirmButton = { TextButton(onClick = {
+            confirmExit = false
+            if (exitHandoff) { exiting = true; actions.exitAfterHandoff { actions.exitApp().also { exiting = it; exitFailed = !it } } } else performExit()
+        }) { Text(stringResource(R.string.settings_exit_title)) } },
         dismissButton = { TextButton(onClick = { confirmExit = false }) { Text(stringResource(R.string.action_cancel)) } },
     )
     confirmHostedOff?.let { id -> HostedOfflineDialog(
@@ -218,7 +226,11 @@ fun SettingsScreen(
             Text(stringResource(R.string.settings_free_software), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             SettingsActionRow(stringResource(R.string.settings_diagnostics), actions.openDiagnostics, Modifier.testTag("diagnostics"))
         }
-        OutlinedButton(onClick = { if (state.liveCalls.isNotEmpty()) confirmExit = true else performExit() },
+        OutlinedButton(onClick = {
+            // A call parked by "Move to device" is not a live call of the core, but leaving would abandon it.
+            exitHandoff = actions.handoffHoldsCall()
+            if (state.liveCalls.isNotEmpty() || exitHandoff) confirmExit = true else performExit()
+        },
             enabled = !exiting, modifier = Modifier.fillMaxWidth().padding(top = 16.dp).testTag("settingsExitApp")) {
             Text(stringResource(if (exiting) R.string.settings_exiting else R.string.settings_exit_title))
         }
@@ -450,6 +462,23 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
             Text(stringResource(R.string.form_use_account), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Switch(checked = f.enabled, onCheckedChange = null)
         }
+
+        // "Move to device" (both empty keeps it hidden) and the call pickup code: preferences of this account.
+        Text(stringResource(R.string.move_settings_title), style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(top = 20.dp).semantics { heading() })
+        Text(stringResource(R.string.move_settings_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
+        FormField(stringResource(R.string.move_settings_code), f.parkTemplate, f.problem(Field.ParkTemplate), "field_parkTemplate", KeyboardType.Ascii) {
+            actions.change(f.copy(parkTemplate = it))
+        }
+        Text(stringResource(R.string.move_settings_code_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
+        FormField(stringResource(R.string.move_settings_slots), f.parkSlots, f.problem(Field.ParkSlots), "field_parkSlots", KeyboardType.Ascii) {
+            actions.change(f.copy(parkSlots = it))
+        }
+        Text(stringResource(R.string.move_settings_slots_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
+        FormField(stringResource(R.string.pickup_settings_label), f.pickupCode, f.problem(Field.PickupCode), "field_pickupCode", KeyboardType.Phone) {
+            actions.change(f.copy(pickupCode = it))
+        }
+        Text(stringResource(R.string.pickup_settings_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
 
         PillButton(
             stringResource(if (ui.saving) R.string.form_saving else R.string.form_save), actions.save, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),

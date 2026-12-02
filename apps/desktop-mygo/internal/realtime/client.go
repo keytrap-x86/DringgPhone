@@ -52,6 +52,9 @@ type Config struct {
 	// DirectRecovery observes fresh negotiated recovery epochs and native-state
 	// invalidations. It must only enqueue; no blocking work or Store mutations.
 	DirectRecovery func(DirectRecoveryObservation)
+	// Handoffs receives every successful handoff listing (see handoff.go). It is called on the handoff goroutine and must
+	// only enqueue. Optional.
+	Handoffs func(HandoffObservation)
 	// QuietAfterStop is an opt-in of this port (default false = the Rust behaviour). In Rust the subscriber can still
 	// receive views after Stop: the worker's own publication is gated by the stop latch (publish_current_at,
 	// lib.rs:794), but native_changed publishes through Client::publish (lib.rs:770-774), which has no gate, so a
@@ -160,6 +163,11 @@ type Client struct {
 	lastSyncMu        sync.Mutex
 	lastSync          time.Time
 
+	// the call handoff (handoff.go)
+	handoffs func(HandoffObservation)
+	hoMu     sync.Mutex
+	ho       handoffState
+
 	done chan struct{}
 	wg   sync.WaitGroup
 }
@@ -172,9 +180,11 @@ type withdrawalIdentity struct {
 func newClient(d *deps, cfg Config) *Client {
 	c := &Client{
 		d: d, store: cfg.Store, secrets: cfg.Secrets, routing: cfg.Routing, publish: cfg.Publish, directRecovery: cfg.DirectRecovery, quiet: cfg.QuietAfterStop,
+		handoffs: cfg.Handoffs,
 		requests: make(chan request, queueSize), done: make(chan struct{}),
 		lastSync: d.clock.Now(),
 	}
+	c.ho.init()
 	c.acceptedRevision.Store(^uint64(0))
 	c.directRouteGeneration.Store(1)
 	c.maintenanceActive.Store(true)
@@ -220,7 +230,14 @@ func startChecked(cfg Config, d *deps) (*Client, error) {
 	cfg.Store.Subscribe(func(old, now *state.AppState) { c.nativeChanged(old, now) })
 	c.wg.Add(2)
 	go func() { defer c.wg.Done(); c.renewDuringMaintenance(d.newHTTP()) }()
-	go func() { defer c.wg.Done(); c.run(d.newHTTP()) }()
+	go func() {
+		defer c.wg.Done()
+		c.run(d.newHTTP())
+		c.ho.cancel() // the handoff goroutine ends with the worker, whatever ended it
+	}()
+	c.wg.Add(2)
+	go func() { defer c.wg.Done(); c.runHandoffActions(d.newHTTP()) }()
+	go func() { defer c.wg.Done(); c.runHandoffBackground(d.newHTTP()) }()
 	go func() { c.wg.Wait(); close(c.done) }()
 	return c, nil
 }
@@ -319,6 +336,7 @@ func (c *Client) Select(localID domain.UUID, mode SelectionMode) (View, error) {
 //   - Views may still reach the subscriber after Stop unless Config.QuietAfterStop is set (see there).
 func (c *Client) Stop() {
 	c.stopping.Store(true)
+	c.ho.cancel() // the handoff request in flight ends now; the queued ones are answered HandoffUnreachable
 	select {
 	case c.requests <- request{kind: reqStop}:
 	default:
@@ -768,6 +786,7 @@ func (w *worker) pass(hasSelection bool, epoch, nativeRevision uint64, observedA
 	if err := validateObservation(o, w.links); err != nil {
 		return Observation{}, err
 	}
+	c.observeHandoffs(o, *observedAt)
 	return o, nil
 }
 

@@ -7,6 +7,15 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.HttpsURLConnection
 import org.dringg.app.core.domain.Uuid
+import org.dringg.app.core.handoff.HandoffAction
+import org.dringg.app.core.handoff.HandoffFetch
+import org.dringg.app.core.handoff.HandoffGatewayClient
+import org.dringg.app.core.handoff.HandoffOffer
+import org.dringg.app.core.handoff.HandoffPeer
+import org.dringg.app.core.handoff.HandoffRecord
+import org.dringg.app.core.handoff.HandoffReply
+import org.dringg.app.core.handoff.HandoffStatus
+import org.dringg.app.core.handoff.HandoffWire
 import org.json.JSONObject
 import org.json.JSONArray
 
@@ -48,7 +57,14 @@ class HostedGatewayHttpClient internal constructor(apiUrl: String, private val g
     }
 
     private fun realtimeSnapshot(json: JSONObject, session: HostedGatewaySession): HostedRealtimeSnapshot = parse {
-            requireKeys(json, setOf("revision", "lease_seconds", "accounts", "devices"))
+            // handoff_revision is optional: present only from a gateway that supports "Move to device" (asked for with
+            // X-Dringg-Realtime-Handoff: 1); any other unknown key is still refused.
+            val handoffRevision = if (json.has("handoff_revision")) when (val raw = json.get("handoff_revision")) {
+                is Int -> raw.toLong().takeIf { it >= 0 } ?: invalidResponse()
+                is Long -> raw.takeIf { it >= 0 } ?: invalidResponse()
+                else -> invalidResponse()
+            } else null
+            requireKeys(json, setOf("revision", "lease_seconds", "accounts", "devices") + if (handoffRevision != null) setOf("handoff_revision") else emptySet())
             val revision = json.getLong("revision").takeIf { it >= 0 } ?: invalidResponse()
             val lease = json.getInt("lease_seconds").takeIf { it in 1..60 } ?: invalidResponse()
             fun kind(value: String): HostedDeviceKind = when (value) {
@@ -90,7 +106,7 @@ class HostedGatewayHttpClient internal constructor(apiUrl: String, private val g
                 HostedRealtimeAccount(account.getString("account_id").checked("acc_[0-9a-f]{32}"), account.getString("label"), master, epoch)
             }
             if (accounts.map { it.accountId }.toSet().size != accounts.size) invalidResponse()
-            HostedRealtimeSnapshot(revision, lease, accounts, devices)
+            HostedRealtimeSnapshot(revision, lease, accounts, devices, handoffRevision)
     }
 
     override fun replacePresenceAccounts(session: HostedGatewaySession, accounts: List<HostedPresenceClaim>): List<HostedPresenceAccount> = parse {
@@ -208,6 +224,87 @@ class HostedGatewayHttpClient internal constructor(apiUrl: String, private val g
     override fun deleteToken(session: HostedGatewaySession) { request("DELETE", "/v1/push/token", session) }
     override fun revokeInstallation(session: HostedGatewaySession) { request("DELETE", "/v1/installation", session) }
 
+    // ---- "Move to device" (/v1/handoff/peers|offer|list|claim|complete|release|decline|cancel) ----
+
+    override fun handoffPeers(session: HostedGatewaySession, accountId: String): HandoffFetch<List<HandoffPeer>> {
+        if (!HandoffWire.opaque(accountId, "acc_")) return HandoffFetch.failed()
+        return fetch(handoffExchange(session, HandoffWire.PATH_PEERS, HandoffWire.peersBody(accountId)), HandoffWire::decodePeers)
+    }
+
+    override fun handoffList(session: HostedGatewaySession): HandoffFetch<List<HandoffRecord>> =
+        fetch(handoffExchange(session, HandoffWire.PATH_LIST, HandoffWire.LIST_BODY), HandoffWire::decodeList)
+
+    /** 2xx and a valid body: the value; 404: the gateway has no handoff endpoints; 429: Retry-After; else a failure. */
+    private fun <T> fetch(answer: HandoffAnswer?, decode: (String) -> T?): HandoffFetch<T> = when {
+        answer == null -> HandoffFetch.failed()
+        answer.status == 404 -> HandoffFetch(null, unsupported = true)
+        answer.status == 429 -> HandoffFetch(null, retryAfterMillis = answer.retryAfterMillis ?: 1_000)
+        answer.status in 200..299 && answer.body != null -> HandoffFetch(decode(answer.body))
+        else -> HandoffFetch.failed()
+    }
+
+    override fun handoffOffer(session: HostedGatewaySession, offer: HandoffOffer): HandoffReply {
+        val body = HandoffWire.offerBody(offer) ?: return HandoffReply(HandoffStatus.Rejected)
+        val answer = handoffExchange(session, HandoffWire.PATH_OFFER, body)
+        return HandoffWire.offerReply(answer?.status, answer?.body)
+    }
+
+    override fun handoffAct(session: HostedGatewaySession, action: HandoffAction, handoffId: String): HandoffReply {
+        if (!HandoffWire.validActRequest(handoffId)) return HandoffReply(HandoffStatus.Rejected)
+        val answer = handoffExchange(session, HandoffWire.actionPath(action), HandoffWire.actBody(handoffId))
+        return HandoffWire.actReply(action, handoffId, answer?.status, answer?.body)
+    }
+
+    /**
+     * One handoff POST: (HTTP status, body of a 2xx answer) or null on a transport failure. Bounded to three seconds
+     * (a claim and its one retry fit the gateway's claim window), no redirects, at most 64 KiB read. The body carries the
+     * slot and the caller (offer, claim answer): it is never logged.
+     */
+    private class HandoffAnswer(val status: Int, val body: String?, val retryAfterMillis: Long?)
+
+    private fun handoffExchange(session: HostedGatewaySession, path: String, body: String): HandoffAnswer? {
+        val bearer = session.bearer.takeIf { it.matches(Regex("dpi_[A-Za-z0-9_-]{43}")) } ?: return null
+        val connection = try { openConnection(URI(origin + path)) } catch (_: Exception) { return null }
+        val deadline = deadlines.schedule({ connection.disconnect() }, HandoffGatewayClient.REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        val bytes = body.encodeToByteArray()
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 1_500
+            connection.readTimeout = 2_500
+            connection.useCaches = false
+            connection.requestMethod = "POST"
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Authorization", "Bearer $bearer")
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.setFixedLengthStreamingMode(bytes.size)
+            connection.outputStream.use { it.write(bytes) }
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val retry = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.takeIf { it in 1..3_600 }?.times(1_000)
+                return HandoffAnswer(status, null, retry)
+            }
+            if (connection.contentLengthLong > 65_536) return HandoffAnswer(status, null, null)
+            val output = ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(4096)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (output.size() + count > 65_536) return HandoffAnswer(status, null, null)
+                    output.write(buffer, 0, count)
+                }
+            }
+            return HandoffAnswer(status, output.toString("UTF-8"), null)
+        } catch (_: Exception) {
+            return null
+        } finally {
+            bytes.fill(0)
+            deadline.cancel(false)
+            connection.disconnect()
+        }
+    }
+
     private fun serverJson(server: HostedServer) = JSONObject().put("host", server.host).put("port", server.port).put("transport", server.transport)
 
     private fun request(method: String, path: String, session: HostedGatewaySession?, body: JSONObject? = null, allowNotFound: Boolean = false, requiredStatus: Int? = null, masterPreference: Boolean = false, heldObservation: Boolean = false, realtimeRequest: Boolean = false, gatewayReadyHeader: String? = null): JSONObject {
@@ -225,6 +322,8 @@ class HostedGatewayHttpClient internal constructor(apiUrl: String, private val g
                 connection.setRequestProperty("X-Dringg-Realtime-Lease", "3")
                 connection.setRequestProperty("X-Dringg-Realtime-Direct-Recovery", "1")
             }
+            // Ask a supporting gateway for handoff_revision (an older one ignores the header).
+            if (path == "/v1/realtime/sync") connection.setRequestProperty("X-Dringg-Realtime-Handoff", "1")
             gatewayReadyHeader?.let { connection.setRequestProperty("X-Dringg-Realtime-Gateway-Ready", it) }
             session?.let { connection.setRequestProperty("Authorization", "Bearer ${it.bearer.checked("dpi_[A-Za-z0-9_-]{43}")}") }
             if (body != null) {

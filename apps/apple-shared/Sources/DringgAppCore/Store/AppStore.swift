@@ -14,6 +14,8 @@ public final class AppStore: ContactPresenceClient {
     public private(set) var supervisedTransfer: SupervisedTransfer?
     /// Hosted installation credentials stay in Keychain; this model exposes only safe realtime observations.
     public let hostedGateway: HostedGatewayModel
+    /// "Move to device" and the directed call pickup (the model, its gateway glue and the one party override).
+    public let handoff: HandoffCoordinator
 
     private let factory: EngineFactory
     private let clock: @Sendable () -> Date
@@ -64,6 +66,10 @@ public final class AppStore: ContactPresenceClient {
         self.microphone = microphone
         hostedGateway = HostedGatewayModel(secrets: secrets, transport: hostedTransport, cryptography: hostedCryptography,
                                           deviceName: hostedDeviceName, defaults: hostedDefaults)
+        handoff = HandoffCoordinator(prefs: HandoffPrefs(defaults: hostedDefaults), now: { clock() })
+        handoff.store = self
+        handoff.gateway = HostedHandoffGateway(hostedGateway)
+        hostedGateway.onHandoffListing = { [weak self] o in self?.handoff.observe(o) }
     }
 
     // MARK: derived state for views
@@ -118,6 +124,8 @@ public final class AppStore: ContactPresenceClient {
         guard !shutDown else { return }
         shutDown = true
         supervisedTransfer = nil
+        handoff.close()
+        hostedGateway.stopHandoff()
         hostedGateway.stop()
         async let withdrawal: Void = hostedGateway.withdrawForShutdown()
         onWillShutdown?()
@@ -138,6 +146,8 @@ public final class AppStore: ContactPresenceClient {
             }
             if callState == .incoming, direction == .incoming, state.calls[callID] == nil,
                let profile = state.profiles.first(where: { $0.engineID == accountID }),
+               // The provider's park ring-back of a live "Move to device" handoff stays answerable whichever device is master.
+               handoff.liveSourceProfile != profile.id,
                hostedGateway.shouldSuppressIncoming(for: profile.id) {
                 suppressedIncoming.insert(callID)
                 // Discard this new provider fork before notifications, ringtone or CallKit observe it.
@@ -153,6 +163,7 @@ public final class AppStore: ContactPresenceClient {
         if case .registration(let id, _, _, _) = event,
            old.accounts[id]?.registration != state.accounts[id]?.registration { hostedGateway.availabilityChanged() }
         reconcileSupervisedTransfer()
+        handoff.stateDidChange()
         onStateChange?(old, state)
     }
 
@@ -718,7 +729,7 @@ extension AppStore {
     func refreshHostedConfiguration(_ profileID: UUID) async -> Bool {
         await beginAccountMutation(profileID)
         defer { endAccountMutation(profileID) }
-        guard !Task.isCancelled, state.liveCalls.isEmpty, client != nil,
+        guard !Task.isCancelled, state.liveCalls.isEmpty, !handoff.holdsCall, client != nil,
               var profile = state.profiles.first(where: { $0.id == profileID }) else { return false }
         let secrets = secrets
         let password: String?
@@ -726,7 +737,7 @@ extension AppStore {
         case .success(let value): password = value
         case .failure: return false
         }
-        guard !Task.isCancelled, state.liveCalls.isEmpty, client != nil else { return false }
+        guard !Task.isCancelled, state.liveCalls.isEmpty, !handoff.holdsCall, client != nil else { return false }
         if let engineID = profile.engineID {
             if case .failure = await performResult("Update account", { try $0.removeAccountIfIdle(engineID) }) { return false }
             state.accountRemoved(engineID)
@@ -767,6 +778,7 @@ extension AppStore {
             state.accountRemoved(eid)
         }
         state.profileRemoved(profileID)
+        handoff.prefs.clear(profileID)
         let error = await persistDelete(profileID)
         if error == nil { hostedGateway.accountsChanged() }
         return error

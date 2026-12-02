@@ -154,7 +154,7 @@ var table = map[key]entry{
 	kUpdates:           {"Updates", "Mises à jour"},
 	kUpdVersion:        {"Installed version: {version}", "Version installée\u00a0: {version}"},
 	kUpdUnsupported:    {"This copy of the app does not update itself.", "Cette copie de l’application ne se met pas à jour elle-même."},
-	kUpdAutomatic:      {"Check for updates automatically", "Rechercher automatiquement les mises à jour"},
+	kUpdAutomatic:      {"Install updates automatically", "Installer automatiquement les mises à jour"},
 	kUpdCheck:          {"Check for updates", "Rechercher les mises à jour"},
 	kUpdChecking:       {"Checking for updates…", "Recherche de mises à jour…"},
 	kUpdUpToDate:       {"You have the latest version.", "Vous avez la dernière version."},

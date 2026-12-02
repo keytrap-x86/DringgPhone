@@ -110,6 +110,9 @@ type Observation struct {
 	LeaseSeconds uint64
 	Accounts     []Account
 	Devices      []Device
+	// HandoffRevision is the per-installation handoff revision a gateway with the handoff routes answers to the
+	// X-Dringg-Realtime-Handoff header (it changes only when this installation's /v1/handoff/list would). Absent: no handoff.
+	HandoffRevision domain.Option[uint64]
 }
 
 // Link ties a local account (client_account_id) to its hosted account (id).
@@ -122,7 +125,7 @@ type Link struct {
 
 // Equal compares field by field.
 func (o Observation) Equal(p Observation) bool {
-	return o.Revision == p.Revision && o.LeaseSeconds == p.LeaseSeconds &&
+	return o.Revision == p.Revision && o.LeaseSeconds == p.LeaseSeconds && o.HandoffRevision == p.HandoffRevision &&
 		slices.Equal(o.Accounts, p.Accounts) && slices.Equal(o.Devices, p.Devices)
 }
 
@@ -196,6 +199,9 @@ func decodeObservation(body []byte) (Observation, error) {
 		return Observation{}, err
 	}
 	obs := Observation{Revision: o.u64("revision"), LeaseSeconds: o.u64("lease_seconds")}
+	if _, present := o.fields["handoff_revision"]; present { // optional; any other unknown field still fails
+		obs.HandoffRevision = domain.Some(o.u64("handoff_revision"))
+	}
 	for _, r := range o.array("accounts") {
 		a, err := decodeObservationAccount(r)
 		if err != nil {
@@ -454,7 +460,11 @@ func observationJSON(o Observation) []byte {
 		devices = append(devices, newWriter().str("installation_id", d.InstallationID).str("name", d.Name).str("kind", d.Kind).raw("online", boolJSON(d.Online)).bytes()...)
 	}
 	devices = append(devices, ']')
-	return newWriter().u64("revision", o.Revision).u64("lease_seconds", o.LeaseSeconds).raw("accounts", accounts).raw("devices", devices).bytes()
+	w := newWriter().u64("revision", o.Revision).u64("lease_seconds", o.LeaseSeconds).raw("accounts", accounts).raw("devices", devices)
+	if rev, ok := o.HandoffRevision.Get(); ok {
+		w.u64("handoff_revision", rev)
+	}
+	return w.bytes()
 }
 
 // freshView applies the validity window: the observation is trusted for min(lease, 3 s) counted from started (the

@@ -41,6 +41,13 @@ public final class ContactPresenceModel {
 
     public func state(for contact: UUID) -> PresenceState { states[contact] ?? .unknown }
 
+    /// The engine account whose presence subscription reports `contact` (the directed pickup leaves from it); nil when the
+    /// contact is not subscribed.
+    public func subscriptionAccount(for contact: UUID) -> AccountID? {
+        _ = states[contact]   // observed with the state it belongs to
+        return active.keys.first { $0.contact == contact }?.account
+    }
+
     /// Empty when the contact screen is hidden. Keep its filtered order so subscriptions are deterministic.
     public func show(_ contacts: [Contact]) {
         visibleContacts = contacts
@@ -140,6 +147,8 @@ public enum ContactPresencePresentation {
         switch state {
         case .available: .init(color: DGColor.stateOk, icon: .symbol("circle.fill"), text: L("Available"), detail: nil)
         case .busy: .init(color: DGColor.stateError, icon: .symbol("minus.circle.fill"), text: L("Busy"), detail: nil)
+        case .ringing: .init(color: DGColor.stateError, icon: .symbol("bell.fill"), text: L("Ringing"), detail: nil)
+        case .inCall: .init(color: DGColor.stateError, icon: .symbol("phone.fill"), text: L("On a call"), detail: nil)
         case .away: .init(color: DGColor.stateWarn, icon: .symbol("clock.fill"), text: L("Away"), detail: nil)
         case .offline: .init(color: DGColor.stateEnded, icon: .symbol("circle"), text: L("Offline"), detail: nil)
         case .unknown, .unrecognized: .init(color: DGColor.textSecondary, icon: .symbol("questionmark.circle"), text: L("Unknown"), detail: nil)

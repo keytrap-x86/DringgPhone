@@ -34,12 +34,21 @@ import org.dringg.app.core.contacts.ContactsPresence
 import org.dringg.app.core.domain.ContactAvailability
 import org.dringg.app.core.design.Colors
 import org.dringg.app.core.design.MobileSize
+import org.dringg.app.core.presentation.PickupAction
 import org.dringg.phone.R
 import org.dringg.phone.ui.ContactsController
 import org.dringg.phone.ui.theme.color
 
 @Composable
-fun ContactsScreen(controller: ContactsController, call: (String) -> Unit, callDisabledReason: String? = null) {
+fun ContactsScreen(
+    controller: ContactsController,
+    call: (String) -> Unit,
+    callDisabledReason: String? = null,
+    /** The row's "Pick up" action (absent unless the contact rings and every other condition holds). */
+    pickupAction: (Contact, ContactAvailability, org.dringg.app.core.domain.AccountId?) -> PickupAction = { _, _, _ -> PickupAction() },
+    pickUp: (Contact, ContactAvailability, org.dringg.app.core.domain.AccountId?) -> Unit = { _, _, _ -> },
+    placing: Boolean = false,
+) {
     val state by controller.state.collectAsStateWithLifecycle()
     LifecycleStartEffect(controller) {
         controller.setPresenceActive(true)
@@ -80,7 +89,16 @@ fun ContactsScreen(controller: ContactsController, call: (String) -> Unit, callD
                 OutlinedCard(Modifier.fillMaxWidth().testTag("contact_${contact.id}")) {
                     Column(Modifier.padding(12.dp)) {
                         Text(contact.name, style = MaterialTheme.typography.titleMedium)
-                        ContactAvailabilityLabel(contact, state.availability[contact.id] ?: ContactAvailability.Unknown)
+                        val availability = state.availability[contact.id] ?: ContactAvailability.Unknown
+                        ContactAvailabilityLabel(contact, availability)
+                        if (pickupAction(contact, availability, state.presenceAccount).shown) {
+                            val named = stringResource(R.string.pickup_action_named, contact.name)
+                            Button(
+                                onClick = { pickUp(contact, availability, state.presenceAccount) }, enabled = !placing,
+                                colors = ButtonDefaults.buttonColors(containerColor = Colors.STATE_OK.color(), contentColor = org.dringg.phone.ui.theme.onStateOk()),
+                                modifier = Modifier.padding(top = 4.dp).testTag("contactPickUp_${contact.id}").semantics { contentDescription = named },
+                            ) { Text(stringResource(R.string.pickup_action)) }
+                        }
                         Text(contact.address, style = MaterialTheme.typography.bodyMedium)
                         if (contact.email.isNotEmpty()) Text(contact.email, style = MaterialTheme.typography.bodySmall)
                         if (contact.notes.isNotEmpty()) Text(contact.notes, style = MaterialTheme.typography.bodySmall, maxLines = 3)
@@ -131,6 +149,8 @@ private fun ContactAvailabilityLabel(contact: Contact, availability: ContactAvai
         ContactAvailability.Busy -> R.string.contacts_presence_busy to Colors.STATE_ERROR
         ContactAvailability.Away -> R.string.contacts_presence_away to Colors.STATE_WARN
         ContactAvailability.Offline -> R.string.contacts_presence_offline to Colors.STATE_ENDED
+        ContactAvailability.Ringing -> R.string.contacts_presence_ringing to Colors.STATE_ERROR
+        ContactAvailability.InCall -> R.string.contacts_presence_in_call to Colors.STATE_ERROR
         ContactAvailability.Unknown -> R.string.contacts_presence_unknown to Colors.TEXT_SECONDARY
     }
     val label = stringResource(labelId)

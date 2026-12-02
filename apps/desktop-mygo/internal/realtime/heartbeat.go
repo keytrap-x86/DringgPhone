@@ -221,7 +221,10 @@ func (c *Client) renewOnce(native func() *state.AppState, send renewSender) (qui
 	o, err := send(id, ready, enabled, gateway)
 	var links []Link
 	if err == nil {
-		o, links, err = snapshot.project(o, st)
+		raw := o
+		if o, links, err = snapshot.project(o, st); err == nil {
+			c.observeHandoffs(raw, started) // the raw devices and revision: the projection keeps only the masters
+		}
 	}
 	if c.epoch.Load() != epoch || native().PresenceRevision != st.PresenceRevision {
 		return false

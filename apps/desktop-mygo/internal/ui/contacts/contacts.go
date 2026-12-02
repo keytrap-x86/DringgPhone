@@ -31,6 +31,7 @@ import (
 	"dringgphone/desktop/internal/core/state"
 	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/ui/shell"
+	"dringgphone/desktop/internal/ui/vm"
 )
 
 const (
@@ -439,6 +440,11 @@ func statusIn(loc i18n.Localizer, avail intents.PresenceSnapshot, id ccontacts.U
 		return kit.StatusAway, loc.T(i18n.ContactAway)
 	case domain.PresenceOffline:
 		return kit.StatusOffline, loc.T(i18n.ContactOffline)
+	case domain.PresenceRinging:
+		// busy-like colour; the ring-and-dot glyph tells it from Busy, and the word does as well
+		return kit.StatusRinging, loc.P(i18n.PickupRinging)
+	case domain.PresenceInCall:
+		return kit.StatusBusy, loc.P(i18n.PickupInCall)
 	}
 	return kit.StatusNone, ""
 }
@@ -464,18 +470,7 @@ func (d *Dest) call(f shell.Frame, c ccontacts.Contact) {
 		return
 	}
 	d.placing = true
-	d.svc.PlaceDialCall(present.Destination(c.Address), domain.None[domain.UUID](), func(_ domain.CallID, err error) {
-		d.placing = false
-		if err != nil {
-			p, ok := intents.Presentable(err)
-			if !ok {
-				p = domain.NewPresentableError(loc.T(i18n.ActionPlaceCall), err.Error())
-			}
-			d.callErr = domain.Some(p)
-			return
-		}
-		d.svc.Go(shell.DestCalls)
-	})
+	d.svc.PlaceDialCall(present.Destination(c.Address), domain.None[domain.UUID](), d.placed(loc))
 }
 
 // ---- delete ----
@@ -751,3 +746,49 @@ var (
 	_ shell.SearchFocuser = (*Dest)(nil)
 	_ shell.Newer         = (*Dest)(nil)
 )
+
+// placed is the answer of a call placed from the list: a failure stays here as a line, success shows Calls.
+func (d *Dest) placed(loc i18n.Localizer) func(domain.CallID, error) {
+	return func(_ domain.CallID, err error) {
+		d.placing = false
+		if err != nil {
+			p, ok := intents.Presentable(err)
+			if !ok {
+				p = domain.NewPresentableError(loc.T(i18n.ActionPlaceCall), err.Error())
+			}
+			d.callErr = domain.Some(p)
+			return
+		}
+		d.svc.Go(shell.DestCalls)
+	}
+}
+
+// pickup is the action of a ringing contact (vm.PickupActionOf): an ordinary outgoing call on the account of the presence
+// subscription to "<code><extension>", once per press (the placing guard of "call"), shown as a call with the contact. Whatever
+// the call does, it does as any call: a failure or an end without an answer is the usual call-failure presentation.
+func (d *Dest) pickup(f shell.Frame, c ccontacts.Contact, a vm.PickupAction) {
+	if d.placing || d.busy || !a.Shown {
+		return
+	}
+	loc := d.svc.Loc()
+	d.callErr, d.callRefusal, d.notice = domain.None[domain.PresentableError](), "", ""
+	if r, ok := d.reason(f, loc, a.Dial).Get(); ok {
+		d.callRefusal = r
+		return
+	}
+	d.placing = true
+	name := present.Sanitize(c.Name, present.RemoteNameLimit)
+	d.svc.PlacePartyCall(present.Destination(a.Dial), domain.Some(a.Account), vm.PickupParty(loc, name, a.Extension), d.placed(loc))
+}
+
+// pickupOf is the pickup action of a contact now: its presence, the account its subscription belongs to and the frame's state.
+func (d *Dest) pickupOf(f shell.Frame, c ccontacts.Contact) vm.PickupAction {
+	if !d.presKeyOK || !d.watching {
+		return vm.PickupAction{}
+	}
+	state, ok := d.avail[c.ID]
+	if !ok {
+		return vm.PickupAction{}
+	}
+	return vm.PickupActionOf(f.Snap.State, f.Snap.PickupCodes, d.presKey.account, state, c.Address)
+}

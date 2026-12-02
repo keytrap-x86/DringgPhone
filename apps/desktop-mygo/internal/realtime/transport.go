@@ -79,15 +79,22 @@ type header struct{ name, value string }
 type reply struct {
 	status int
 	body   []byte
+	// retryAfter is the Retry-After header of the answer ("" when absent).
+	retryAfter string
 }
 
 // exchange sends one POST and reads the body when readIf(status) says so. Any transport error is ErrFailure.
 func (h *httpClient) exchange(path string, headers []header, bearer domain.Option[domain.Secret], body []byte, timeout time.Duration, readIf func(int) bool) (reply, error) {
+	return h.exchangeCtx(context.Background(), path, headers, bearer, body, timeout, readIf)
+}
+
+// exchangeCtx is exchange bounded by parent too (the handoff requests end when the client stops).
+func (h *httpClient) exchangeCtx(parent context.Context, path string, headers []header, bearer domain.Option[domain.Secret], body []byte, timeout time.Duration, readIf func(int) bool) (reply, error) {
 	url := h.base + path
 	if !strings.HasPrefix(url, "https://") { // https_only(true)
 		return reply{}, ErrFailure
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
@@ -100,6 +107,9 @@ func (h *httpClient) exchange(path string, headers []header, bearer domain.Optio
 	if path == pathSync || path == pathMaster {
 		req.Header.Set("X-Dringg-Realtime-Direct-Recovery", "1")
 	}
+	if path == pathSync {
+		req.Header.Set("X-Dringg-Realtime-Handoff", "1") // a gateway with handoff answers handoff_revision
+	}
 	if b, ok := bearer.Get(); ok {
 		req.Header.Set("Authorization", "Bearer "+b.Reveal())
 	}
@@ -110,7 +120,7 @@ func (h *httpClient) exchange(path string, headers []header, bearer domain.Optio
 		return reply{}, ErrFailure
 	}
 	defer resp.Body.Close()
-	out := reply{status: resp.StatusCode}
+	out := reply{status: resp.StatusCode, retryAfter: resp.Header.Get("Retry-After")}
 	if readIf == nil || !readIf(resp.StatusCode) {
 		return out, nil
 	}

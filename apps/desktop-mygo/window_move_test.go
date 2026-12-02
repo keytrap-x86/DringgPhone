@@ -107,12 +107,12 @@ func TestMoveWaitingForASaveHappensWhenNothingElseWasDone(t *testing.T) {
 	}
 }
 
-// The gesture that asked for the move (the release of the click, the key-up of Mod+3, the held Mod key) is not an interaction with
+// The gesture that asked for the move (the release of the click, the key-up of Mod+2, the held Mod key) is not an interaction with
 // Settings: the line stays. A press, a key or a click on Settings after it drops the move for good.
 func TestMoveWaitingForASaveSurvivesItsOwnGestureAndDiesOnInteraction(t *testing.T) {
 	ask := map[string]func(w *win){
 		"nav click": func(w *win) { w.Click(w.loc.T(i18n.TabHistory)) },
-		"Mod+3":     func(w *win) { w.Key(ui.Super, ui.Key3) },
+		"Mod+2":     func(w *win) { w.Key(ui.Super, ui.Key2) },
 	}
 	touch := map[string]func(w *win){
 		"a pane of the list": func(w *win) { w.Click(present.SettingsPaneAudio.Title(w.loc)) },
@@ -124,7 +124,7 @@ func TestMoveWaitingForASaveSurvivesItsOwnGestureAndDiesOnInteraction(t *testing
 			w := newWin(t, uitest.Options{W: 1040, H: 700})
 			w.saving()
 			askf(w)
-			w.TT.KeyUp(ui.Key3) // the release of the key of the gesture
+			w.TT.KeyUp(ui.Key2) // the release of the key of the gesture
 			w.Elapse(300)
 			if line, cancel := w.moveLine(w.loc.T(i18n.TabHistory)); !line || !cancel {
 				t.Fatalf("the gesture that asked cancelled its own move: line %v, cancel %v: %v", line, cancel, w.TT.Texts())

@@ -24,6 +24,7 @@ import (
 	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/ui/shell"
+	"dringgphone/desktop/internal/ui/vm"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -55,6 +56,15 @@ type Core interface {
 	ResetRingtone(done func())
 	SetAutostart(on bool, done func(app.OSStatus))
 	RegisterCallLinkHandler(done func(app.OSStatus))
+
+	// ParkSettings reads the "Move to device" settings of an account (cheap, in memory); SetParkSettings validates and saves them
+	// (done gets domain.ParkOK or the problem).
+	ParkSettings(profile domain.UUID) domain.ParkSettings
+	SetParkSettings(profile domain.UUID, settings domain.ParkSettings, done func(domain.ParkProblem))
+	// PickupCode reads the call pickup code of an account (cheap, in memory); SetPickupCode validates and saves it (done gets
+	// domain.PickupOK or the problem).
+	PickupCode(profile domain.UUID) string
+	SetPickupCode(profile domain.UUID, code string, done func(domain.PickupProblem))
 
 	// CallLinkSettingsURI is the system settings page where the user confirms the default handler ("" when none). Cheap.
 	CallLinkSettingsURI() string
@@ -97,6 +107,8 @@ type Dest struct {
 
 	// ringSeen are the ringing calls already noticed (see noticeRinging).
 	ringSeen map[domain.CallID]bool
+	// handoffSeen are the ringing handoffs already noticed: an incoming handoff rings like a call.
+	handoffSeen map[string]bool
 }
 
 // New builds the destination over the window's services, the application core, the theme manager (the appearance applies at once
@@ -228,6 +240,9 @@ func (d *Dest) ForgetMove() { d.acc.guardOpen, d.acc.pending = false, nil }
 
 // ringing reports whether a call rings in the frame's state.
 func ringing(f shell.Frame) bool {
+	if len(vm.HandoffRinging(f.Snap.Handoff)) > 0 { // a handoff offered to this device rings like a call
+		return true
+	}
 	for _, c := range f.Snap.State.LiveCalls() {
 		if c.State == domain.CallIncoming {
 			return true
@@ -250,6 +265,12 @@ func (d *Dest) noticeRinging(f shell.Frame) {
 		fresh = fresh || !d.ringSeen[c.ID]
 	}
 	d.ringSeen = now
+	seen := map[string]bool{}
+	for _, id := range vm.HandoffRinging(f.Snap.Handoff) {
+		seen[id] = true
+		fresh = fresh || !d.handoffSeen[id]
+	}
+	d.handoffSeen = seen
 	if fresh {
 		d.acc.delOpen, d.acc.guardOpen, d.acc.pending = false, false, nil
 		d.acc.delWas, d.acc.hasRefocus = false, false

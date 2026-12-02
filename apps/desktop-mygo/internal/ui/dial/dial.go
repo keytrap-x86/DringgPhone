@@ -650,6 +650,9 @@ var _ shell.FullWidther = (*Dest)(nil)
 
 // ringing reports whether a call rings in the frame's state.
 func ringing(f shell.Frame) bool {
+	if len(vm.HandoffRinging(f.Snap.Handoff)) > 0 { // a handoff offered to this device rings like a call
+		return true
+	}
 	for _, c := range f.Snap.State.LiveCalls() {
 		if c.State == domain.CallIncoming {
 			return true

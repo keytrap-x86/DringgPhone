@@ -207,10 +207,39 @@
     <string name="contacts_presence_busy">Busy</string>
     <string name="contacts_presence_away">Away</string>
     <string name="contacts_presence_offline">Offline</string>
+    <string name="contacts_presence_ringing">Ringing</string>
+    <string name="contacts_presence_in_call">On a call</string>
     <string name="contacts_presence_unknown">Unknown</string>
     <string name="contacts_presence_named">%1$s: %2$s</string>
     <plurals name="contacts_presence_limit">
         <item quantity="one">Monitoring the first %1$d matching contact. Narrow your search to check others.</item>
         <item quantity="other">Monitoring the first %1$d matching contacts. Narrow your search to check others.</item>
     </plurals>
+    <!-- Move to device (the call handoff; never called "Transfer") and call pickup -->
+    <string name="control_move">Move</string>
+    <string name="move_call_with_a11y">Move the call with %1$s to another device</string>
+    <string name="move_sheet_title">Move the call with %1$s</string>
+    <string name="move_sheet_hint">Choose the devices to ring. The call waits at your provider until one of them answers.</string>
+    <string name="move_devices">Devices to ring</string>
+    <string name="move_ring">Ring</string>
+    <string name="move_no_devices">No other device uses this account.</string>
+    <string name="move_cancel_a11y">Cancel moving the call</string>
+    <string name="move_settings_title">Move calls between devices</string>
+    <string name="move_settings_code">Parking code</string>
+    <string name="move_settings_code_help">Write {slot} where the slot number goes, for example 8{slot}.</string>
+    <string name="move_settings_slots">Parking slots</string>
+    <string name="move_settings_slots_help">The range of slots to use, for example 701-720.</string>
+    <string name="move_settings_help">These values come from your telephony provider. Move to device stays hidden until both are set.</string>
+    <string name="pickup_action">Pick up</string>
+    <string name="pickup_action_named">Pick up the call ringing for %1$s</string>
+    <string name="pickup_settings_label">Call pickup code</string>
+    <string name="pickup_settings_help">Provided by your telephony provider. The pick-up action is hidden until it is set.</string>
+    <string name="handoff_notification_title">Take over call from %1$s</string>
+    <string name="handoff_take_over">Take over</string>
+    <string name="handoff_decline">Decline</string>
+    <string name="handoff_taking_over">Taking over the call…</string>
+    <string name="handoff_channel">Calls to take over</string>
+    <string name="settings_exit_handoff_warning">This device is moving a call to another device. Exiting withdraws the offer, and a call still waiting at your provider can no longer be brought back here once the app has exited.</string>
+    <string name="move_loading">Looking for your other devices…</string>
+    <string name="move_no_online">No other device of this account is online.</string>
 </resources>

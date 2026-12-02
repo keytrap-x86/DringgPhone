@@ -311,8 +311,8 @@ func TestLeaverAsksBeforeEveryWayOut(t *testing.T) {
 	// a stale proceed: another request came since
 	h.Win.Go(shell.DestContacts)
 	g.refuse = true
-	h.Win.Go(shell.DestDial)  // refused: pending[1]
-	h.Win.Go(shell.DestCalls) // refused: replaces it
+	h.Win.Go(shell.DestDial)    // refused: pending[1]
+	h.Win.Go(shell.DestHistory) // refused: replaces it
 	h.Step()
 	stale, fresh := g.pending[len(g.pending)-2], g.pending[len(g.pending)-1]
 	stale()
@@ -320,7 +320,7 @@ func TestLeaverAsksBeforeEveryWayOut(t *testing.T) {
 		t.Fatalf("a stale proceed moved the window to %v", h.Win.Current())
 	}
 	fresh()
-	if h.Win.Current() != shell.DestCalls {
+	if h.Win.Current() != shell.DestHistory {
 		t.Fatalf("the latest proceed did not move: %v", h.Win.Current())
 	}
 	_ = a

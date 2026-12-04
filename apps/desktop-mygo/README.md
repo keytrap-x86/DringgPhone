@@ -10,7 +10,7 @@ with purego, without cgo.
 | Windows x64 | built and released (portable EXE and per-user installer) |
 | Linux amd64/arm64, Windows arm64 | compiles only; never run |
 
-The app is at version 0.6.0 (`mygo.json`, `mygo.release.json`). Development packages load the core as a library
+The app is at version 0.6.1 (`mygo.json`, `mygo.release.json`). Development packages load the core as a library
 (`libdringg.dylib`, `dringg.dll`, `libdringg.so`); the Windows release links the core into its EXE.
 
 ## Layout

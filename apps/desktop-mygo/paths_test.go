@@ -148,7 +148,7 @@ func TestProductionIdentityMatchesPackaging(t *testing.T) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Identifier != platform.MyGoProductionAppID || cfg.Name != "DringgPhone" || cfg.Version != "0.6.0" || cfg.MacOS.MinimumSystemVersion != "14.0" || cfg.MacOS.InfoPlist.Name != "Dringg Phone" || cfg.MacOS.InfoPlist.Display != "Dringg Phone" {
+	if cfg.Identifier != platform.MyGoProductionAppID || cfg.Name != "DringgPhone" || cfg.Version != "0.6.1" || cfg.MacOS.MinimumSystemVersion != "14.0" || cfg.MacOS.InfoPlist.Name != "Dringg Phone" || cfg.MacOS.InfoPlist.Display != "Dringg Phone" {
 		t.Fatalf("incorrect production profile: %+v", cfg)
 	}
 	for _, override := range []string{platform.MyGoDevAppID, platform.ProductionAppID, nativeMacAppID, ""} {

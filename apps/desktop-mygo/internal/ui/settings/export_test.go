@@ -85,7 +85,8 @@ func UpdatesDownloading(loc i18n.Localizer, v string, pct int) string {
 }
 
 // VoiceTitle is the title of the Voice visualizer section; VoiceLabel the label of one choice.
-func VoiceTitle(loc i18n.Localizer) string { return tr(loc, kVoiceViz) }
+func KeyTonesLabel(loc i18n.Localizer) string { return tr(loc, kKeyTonesToggle) }
+func VoiceTitle(loc i18n.Localizer) string    { return tr(loc, kVoiceViz) }
 func VoiceLabel(loc i18n.Localizer, v present.VoiceVisualizer) string {
 	return tr(loc, map[present.VoiceVisualizer]key{present.VoiceVisualizerBlob: kVoiceBlob, present.VoiceVisualizerRipples: kVoiceRipples,
 		present.VoiceVisualizerHalo: kVoiceHalo, present.VoiceVisualizerOff: kVoiceOff}[v])

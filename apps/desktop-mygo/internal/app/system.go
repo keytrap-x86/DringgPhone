@@ -14,6 +14,7 @@ import (
 	"dringgphone/desktop/internal/platform/desktopfile"
 	"dringgphone/desktop/internal/platform/dns"
 	"dringgphone/desktop/internal/platform/instance"
+	"dringgphone/desktop/internal/platform/keytone"
 	"dringgphone/desktop/internal/platform/micaccess"
 	"dringgphone/desktop/internal/platform/netstate"
 	"dringgphone/desktop/internal/platform/notify"
@@ -45,6 +46,8 @@ type SystemHost struct {
 	AppVersion func() string
 	// RingtoneWAV is the bundled ringtone (resources.RingtoneWAV).
 	RingtoneWAV []byte
+	// KeyToneFiles are the bundled dial-key tones by key (resources.KeyTones()); empty: no key tones.
+	KeyToneFiles map[rune][]byte
 }
 
 // SystemDeps is the production Deps: the real process, the OS credential store, the real core library and the real OS
@@ -98,6 +101,9 @@ func systemIntegrations(ic IntegrationContext, h SystemHost) Integrations {
 		AudioHW:         audiohw.New(0),
 		Ringtone:        &ringtone.MyGoBackend{WAV: h.RingtoneWAV},
 		Microphone:      micaccess.System(ic.GOOS),
+	}
+	if len(h.KeyToneFiles) > 0 {
+		ig.KeyTones = &keytone.MyGo{Files: h.KeyToneFiles}
 	}
 	if surf, err := tray.NewMyGoSurface(ic.Identity, ic.GOOS); err == nil {
 		ig.TraySurface = surf

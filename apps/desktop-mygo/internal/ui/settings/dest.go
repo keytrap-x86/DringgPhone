@@ -49,6 +49,8 @@ type Core interface {
 	SetKeepRunningInTray(on bool, done func())
 	SetAppearance(m present.AppearanceMode, done func())
 	SetVoiceVisualizer(v present.VoiceVisualizer, done func())
+	// SetKeyTones turns the tone of the dial keys on or off (Snapshot.KeyTones changes at once).
+	SetKeyTones(on bool, done func())
 	SetSettingsPane(p present.SettingsPane, done func())
 	// ImportRingtone copies the audio file at path into the app's storage and makes it the ringtone; done gets the outcome (nothing
 	// changed unless RingtoneOK). ResetRingtone goes back to the built-in ringtone.

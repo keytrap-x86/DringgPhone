@@ -270,3 +270,15 @@ func TestRingtonePreferenceRoundTripAndReset(t *testing.T) {
 	file, name = p.Ringtone()
 	eq(t, file+"|"+name, "|")
 }
+
+// The key tones preference is on until the user turns it off, and round-trips under the identity-derived key.
+func TestKeyTonesDefaultOnAndRoundTrip(t *testing.T) {
+	m, p := newPrefs()
+	isTrue(t, p.KeyTones())
+	isTrue(t, m.IsEmpty())
+	p.SetKeyTones(false)
+	isTrue(t, !NewAppPreferences(m, devIdentity()).KeyTones())
+	isTrue(t, m.GetString("org.dringg.phone.desktop.dev.pref.keyTones").IsSome())
+	p.SetKeyTones(true)
+	isTrue(t, NewAppPreferences(m, devIdentity()).KeyTones())
+}

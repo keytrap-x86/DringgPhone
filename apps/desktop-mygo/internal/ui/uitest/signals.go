@@ -23,8 +23,11 @@ type signals struct {
 	presenceRev  uint64
 	pane         present.SettingsPane
 	keepRunning  bool
-	voiceViz     present.VoiceVisualizer
-	ringtone     app.RingtoneStatus
+	// keyTones is Snapshot.KeyTones; keyTonesPlayed are the tones PlayKeyTone was asked for while it was on.
+	keyTones       bool
+	keyTonesPlayed string
+	voiceViz       present.VoiceVisualizer
+	ringtone       app.RingtoneStatus
 
 	dialSelected domain.Option[domain.UUID]
 	dialCalls    []domain.Option[domain.UUID]
@@ -47,6 +50,7 @@ func (g *signals) fill(s *app.Snapshot, st *state.AppState) {
 	s.SlowCall, s.AudioReloads, s.PresenceRevision = g.slow, g.audioReloads, g.presenceRev
 	s.SettingsPane, s.KeepRunning, s.NavSeq = g.pane, g.keepRunning, g.navN
 	s.VoiceViz = g.voiceViz
+	s.KeyTones = g.keyTones
 	s.Ringtone = g.ringtone
 	s.DialSelected = g.dialSelected
 	s.DialEffective = g.dialSelected
@@ -103,6 +107,14 @@ func (f *Fake) SetRememberedPane(p present.SettingsPane) {
 func (f *Fake) SetKeepRunning(on bool) {
 	f.signals.mu.Lock()
 	f.signals.keepRunning = on
+	f.signals.mu.Unlock()
+	f.Publish()
+}
+
+// SetKeyTones sets Snapshot.KeyTones (the key tones preference the core publishes at once).
+func (f *Fake) SetKeyTones(on bool) {
+	f.signals.mu.Lock()
+	f.signals.keyTones = on
 	f.signals.mu.Unlock()
 	f.Publish()
 }

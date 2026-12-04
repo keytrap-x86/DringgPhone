@@ -93,6 +93,7 @@ func run() int {
 		URLHost:       mygo.App,
 		AppVersion:    mygo.App.Version,
 		RingtoneWAV:   resources.RingtoneWAV,
+		KeyToneFiles:  resources.KeyTones(),
 		MainWindow: func() attention.Window {
 			if w := win.get(); w != nil {
 				return attention.MyGoWindow{W: w}

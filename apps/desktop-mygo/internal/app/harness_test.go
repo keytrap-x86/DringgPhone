@@ -24,6 +24,7 @@ import (
 	"dringgphone/desktop/internal/platform/attention"
 	"dringgphone/desktop/internal/platform/autostart"
 	"dringgphone/desktop/internal/platform/instance"
+	"dringgphone/desktop/internal/platform/keytone"
 	"dringgphone/desktop/internal/platform/notify"
 	"dringgphone/desktop/internal/platform/ringtone"
 	"dringgphone/desktop/internal/platform/tray"
@@ -441,6 +442,7 @@ type fakeOS struct {
 	notify  *notify.FakeSurface
 	tray    *tray.FakeSurface
 	ring    *ringtone.FakeBackend
+	keys    *keytone.Fake
 	net     *platform.FakeNetworkPathSource
 	wake    *platform.FakeWakeSource
 	hw      *fakeHW
@@ -450,14 +452,14 @@ type fakeOS struct {
 }
 
 func newFakeOS() *fakeOS {
-	return &fakeOS{notify: &notify.FakeSurface{}, tray: &tray.FakeSurface{}, ring: &ringtone.FakeBackend{}, net: platform.NewFakeNetworkPathSource(),
+	return &fakeOS{notify: &notify.FakeSurface{}, tray: &tray.FakeSurface{}, ring: &ringtone.FakeBackend{}, keys: &keytone.Fake{}, net: platform.NewFakeNetworkPathSource(),
 		wake: platform.NewFakeWakeSource(), hw: &fakeHW{}, auto: autostart.NewFake(autostart.Disabled), handler: urlhandler.NewFake(urlhandler.Status{Kind: urlhandler.NotRegistered}),
 		win: &attention.FakeWindow{Focusable: true}}
 }
 
 func (f *fakeOS) integrations(IntegrationContext) Integrations {
 	return Integrations{
-		NotifySurface: f.notify, OS: "linux", TraySurface: f.tray, TrayHost: func() bool { return true }, Ringtone: f.ring,
+		NotifySurface: f.notify, OS: "linux", TraySurface: f.tray, TrayHost: func() bool { return true }, Ringtone: f.ring, KeyTones: f.keys,
 		AttentionWindow: func() attention.Window { return f.win }, Network: f.net, Wake: f.wake, AudioHW: f.hw,
 		Autostart: f.auto, URLHandler: f.handler,
 	}

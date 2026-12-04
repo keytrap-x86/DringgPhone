@@ -192,6 +192,13 @@ func (c *FullCore) SetKeepRunningInTray(on bool, done func()) {
 	c.slow(func(e *app.Env) func() { e.Prefs.SetKeepRunningInTray(on); return done })
 }
 
+// SetKeyTones saves the key tones preference.
+func (c *FullCore) SetKeyTones(on bool, done func()) {
+	c.ask("key-tones %t", on)
+	c.Fake.SetKeyTones(on) // the core publishes the preference at once (Snapshot.KeyTones)
+	c.slow(func(e *app.Env) func() { e.Prefs.SetKeyTones(on); return done })
+}
+
 // SetVoiceVisualizer saves the voice visualizer preference.
 func (c *FullCore) SetVoiceVisualizer(v present.VoiceVisualizer, done func()) {
 	c.logf("voice-visualizer %s", v.ID())

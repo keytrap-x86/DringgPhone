@@ -199,6 +199,12 @@ func (c *core) SetKeepRunningInTray(on bool, done func()) {
 	c.slow(func(e *app.Env) func() { e.Prefs.SetKeepRunningInTray(on); return done })
 }
 
+func (c *core) SetKeyTones(on bool, done func()) {
+	c.logf("key-tones %t", on)
+	c.Fake.SetKeyTones(on) // the core publishes the preference at once (Snapshot.KeyTones)
+	c.slow(func(e *app.Env) func() { e.Prefs.SetKeyTones(on); return done })
+}
+
 func (c *core) SetAppearance(m present.AppearanceMode, done func()) {
 	c.logf("appearance %s", m.ID())
 	c.Appearances = append(c.Appearances, m)

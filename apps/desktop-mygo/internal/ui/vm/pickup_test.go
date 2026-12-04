@@ -28,32 +28,32 @@ func pickupState() *state.AppState {
 func TestPickupActionOfEveryCondition(t *testing.T) {
 	codes := map[domain.UUID]string{pickupProfile: "**"}
 	sub := domain.Some(domain.AccountID(7))
-	ok := vm.PickupActionOf(pickupState(), codes, sub, domain.PresenceRinging, "sip:1001@pbx.example.org")
+	ok := vm.PickupActionOf(pickupState(), codes, nil, sub, domain.PresenceRinging, "sip:1001@pbx.example.org")
 	if !ok.Shown || ok.Account != pickupProfile || ok.Extension != "1001" || ok.Dial != "**1001" {
 		t.Fatalf("all conditions hold: %+v", ok)
 	}
 	cases := map[string]vm.PickupAction{}
 	for _, p := range []domain.PresenceState{domain.PresenceUnknown, domain.PresenceAvailable, domain.PresenceBusy, domain.PresenceAway, domain.PresenceOffline, domain.PresenceInCall} {
-		cases["presence "+p.String()] = vm.PickupActionOf(pickupState(), codes, sub, p, "1001")
+		cases["presence "+p.String()] = vm.PickupActionOf(pickupState(), codes, nil, sub, p, "1001")
 	}
-	cases["no code"] = vm.PickupActionOf(pickupState(), map[domain.UUID]string{}, sub, domain.PresenceRinging, "1001")
-	cases["code of another account"] = vm.PickupActionOf(pickupState(), map[domain.UUID]string{{0xB0, 2}: "**"}, sub, domain.PresenceRinging, "1001")
-	cases["no subscription"] = vm.PickupActionOf(pickupState(), codes, domain.None[domain.AccountID](), domain.PresenceRinging, "1001")
-	cases["subscription of an unknown account"] = vm.PickupActionOf(pickupState(), codes, domain.Some(domain.AccountID(9)), domain.PresenceRinging, "1001")
+	cases["no code"] = vm.PickupActionOf(pickupState(), map[domain.UUID]string{}, nil, sub, domain.PresenceRinging, "1001")
+	cases["code of another account"] = vm.PickupActionOf(pickupState(), map[domain.UUID]string{{0xB0, 2}: "**"}, nil, sub, domain.PresenceRinging, "1001")
+	cases["no subscription"] = vm.PickupActionOf(pickupState(), codes, nil, domain.None[domain.AccountID](), domain.PresenceRinging, "1001")
+	cases["subscription of an unknown account"] = vm.PickupActionOf(pickupState(), codes, nil, domain.Some(domain.AccountID(9)), domain.PresenceRinging, "1001")
 	unreg := pickupState()
 	a := unreg.Accounts[7]
 	a.Registration = domain.RegistrationFailed
 	unreg.Accounts[7] = a
-	cases["not registered"] = vm.PickupActionOf(unreg, codes, sub, domain.PresenceRinging, "1001")
+	cases["not registered"] = vm.PickupActionOf(unreg, codes, nil, sub, domain.PresenceRinging, "1001")
 	for _, addr := range []string{"sip:alice@pbx.example.org", "alice", "", "sip:10 01@x", "sip:100%31@x"} {
-		cases["address "+addr] = vm.PickupActionOf(pickupState(), codes, sub, domain.PresenceRinging, addr)
+		cases["address "+addr] = vm.PickupActionOf(pickupState(), codes, nil, sub, domain.PresenceRinging, addr)
 	}
 	full := pickupState()
 	for id := domain.CallID(1); id <= 4; id++ {
 		full.Calls[id] = domain.CallInfo{ID: id, State: domain.CallActive}
 	}
-	cases["no free line"] = vm.PickupActionOf(full, codes, sub, domain.PresenceRinging, "1001")
-	cases["nil state"] = vm.PickupActionOf(nil, codes, sub, domain.PresenceRinging, "1001")
+	cases["no free line"] = vm.PickupActionOf(full, codes, nil, sub, domain.PresenceRinging, "1001")
+	cases["nil state"] = vm.PickupActionOf(nil, codes, nil, sub, domain.PresenceRinging, "1001")
 	for name, a := range cases {
 		if a.Shown || a.Dial != "" {
 			t.Errorf("%s: the action is shown: %+v", name, a)
@@ -65,7 +65,7 @@ func TestPickupActionOfEveryCondition(t *testing.T) {
 		three.Calls[id] = domain.CallInfo{ID: id, State: domain.CallActive}
 	}
 	three.Calls[4] = domain.CallInfo{ID: 4, State: domain.CallEnded}
-	if !vm.PickupActionOf(three, codes, sub, domain.PresenceRinging, "1001").Shown {
+	if !vm.PickupActionOf(three, codes, nil, sub, domain.PresenceRinging, "1001").Shown {
 		t.Error("an ended call takes no line")
 	}
 }
@@ -75,7 +75,7 @@ func TestPickupDialString(t *testing.T) {
 	st := pickupState()
 	sub := domain.Some(domain.AccountID(7))
 	for _, c := range []struct{ code, addr, want string }{{"**", "1001", "**1001"}, {"*8#", "sip:*55@x", "*8#*55"}, {"8", "tel:+33123", "8+33123"}} {
-		a := vm.PickupActionOf(st, map[domain.UUID]string{pickupProfile: c.code}, sub, domain.PresenceRinging, c.addr)
+		a := vm.PickupActionOf(st, map[domain.UUID]string{pickupProfile: c.code}, nil, sub, domain.PresenceRinging, c.addr)
 		if a.Dial != c.want {
 			t.Errorf("%s + %s: %q, want %q", c.code, c.addr, a.Dial, c.want)
 		}
@@ -175,4 +175,20 @@ func TestPartyMemoPickupCall(t *testing.T) {
 			t.Error("a percent-escaped # is read")
 		}
 	})
+}
+
+// An account whose code is dialled alone (a group pickup code such as "*8") dials the code and nothing else, whatever the
+// contact's extension; the action still names the contact's extension (the party shown), and other accounts are not affected.
+func TestPickupDialStringCodeAlone(t *testing.T) {
+	st := pickupState()
+	sub := domain.Some(domain.AccountID(7))
+	codes := map[domain.UUID]string{pickupProfile: "*8"}
+	a := vm.PickupActionOf(st, codes, map[domain.UUID]bool{pickupProfile: true}, sub, domain.PresenceRinging, "sip:2027@centrex.example.org")
+	if !a.Shown || a.Dial != "*8" || a.Extension != "2027" {
+		t.Fatalf("alone: %+v", a)
+	}
+	other := vm.PickupActionOf(st, codes, map[domain.UUID]bool{{0xB0, 2}: true}, sub, domain.PresenceRinging, "2027")
+	if other.Dial != "*82027" {
+		t.Fatalf("the choice of another account applied: %q", other.Dial)
+	}
 }

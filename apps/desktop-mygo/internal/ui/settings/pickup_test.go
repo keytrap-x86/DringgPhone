@@ -112,3 +112,58 @@ func TestPickupSettingsSnapshots(t *testing.T) {
 		}
 	}
 }
+
+// The switch "dial the code alone" of the account form: off by default, saved with the account through SetPickupAlone (with or
+// without a change of the code), shown again as saved, and turned off the same way.
+func TestPickupCodeAloneSwitch(t *testing.T) {
+	for _, lang := range []string{"en", "fr"} {
+		t.Run(lang, func(t *testing.T) {
+			h := newHarness(t, uitest.Options{Lang: lang, W: 1040, H: 1500}) // tall: the switch is at the end of the form
+			l := loc(h)
+			id := domain.UUID{0xB0, 9}
+			st := domain.NewStoredAccount(id, "alice", "sip.example.org")
+			if err := h.Fake.Rig.Store.SaveAccount(st, domain.Some(domain.NewSecret("pw"))); err != nil {
+				t.Fatal(err)
+			}
+			h.Fake.SetPickupCode(id, "*8", nil)
+			h.Lanes()
+			h.Fake.Publish()
+			h.Settle()
+			edit := present.NavigationRequest{Kind: present.NavEditAccount, Profile: id}
+			h.openOn(edit)
+			label := l.P(i18n.PickupSettingsAlone)
+			sw, ok := h.control(label)
+			if !ok || sw.Checked {
+				t.Fatalf("no switch, or on by default (%+v): %s", sw, h.screen())
+			}
+			if !strings.Contains(h.screen(), l.P(i18n.PickupSettingsAloneHelp)) {
+				t.Fatal("the help line is missing")
+			}
+			h.press(label)
+			h.Settle()
+			if sw, _ := h.control(label); !sw.Checked {
+				t.Fatalf("the press did not turn the switch on: %+v", sw)
+			}
+			h.Click(l.T(i18n.Save))
+			h.Lanes()
+			h.Settle()
+			if !h.Fake.PickupAlone(id) || h.Fake.PickupCode(id) != "*8" {
+				t.Fatalf("saved: alone %v, code %q", h.Fake.PickupAlone(id), h.Fake.PickupCode(id))
+			}
+			if !h.Fake.Snapshot().PickupAlone[id] {
+				t.Fatal("the snapshot does not carry the choice")
+			}
+			h.openOn(edit)
+			if sw, _ := h.control(label); !sw.Checked {
+				t.Fatal("the saved choice is not shown")
+			}
+			h.press(label)
+			h.Click(l.T(i18n.Save))
+			h.Lanes()
+			h.Settle()
+			if h.Fake.PickupAlone(id) {
+				t.Fatal("not turned off")
+			}
+		})
+	}
+}

@@ -32,4 +32,30 @@ func TestPickupPrefsPerAccount(t *testing.T) {
 	if prefs.Len() != 0 {
 		t.Fatal("clear")
 	}
+	// the code alone: off by default, per account, its own key, removed when turned off and with the account
+	if p.Alone(a) {
+		t.Fatal("the code is followed by the extension by default")
+	}
+	p.SetAlone(a, true)
+	if !p.Alone(a) || p.Alone(b) {
+		t.Fatalf("alone: %v %v", p.Alone(a), p.Alone(b))
+	}
+	if v := prefs.GetString(id.PrefKey("pickup.alone." + a.String())); v.IsNone() {
+		t.Fatal("no key for the choice")
+	}
+	p.Set(a, "*8")
+	p.Clear(a)
+	if !p.Alone(a) {
+		t.Fatal("emptying the code must keep the choice")
+	}
+	p.SetAlone(a, false)
+	if p.Alone(a) || prefs.Len() != 0 {
+		t.Fatalf("turning it off removes the key: %d", prefs.Len())
+	}
+	p.Set(a, "*8")
+	p.SetAlone(a, true)
+	p.ClearAll(a)
+	if prefs.Len() != 0 {
+		t.Fatal("a deleted account leaves nothing")
+	}
 }

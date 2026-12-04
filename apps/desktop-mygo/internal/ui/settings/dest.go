@@ -67,6 +67,9 @@ type Core interface {
 	// domain.PickupOK or the problem).
 	PickupCode(profile domain.UUID) string
 	SetPickupCode(profile domain.UUID, code string, done func(domain.PickupProblem))
+	// PickupAlone reads whether that code is dialled alone, without the extension (cheap, in memory); SetPickupAlone saves it.
+	PickupAlone(profile domain.UUID) bool
+	SetPickupAlone(profile domain.UUID, alone bool, done func())
 
 	// CallLinkSettingsURI is the system settings page where the user confirms the default handler ("" when none). Cheap.
 	CallLinkSettingsURI() string

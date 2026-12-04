@@ -405,7 +405,7 @@ func (c *Core) DeleteAccount(profile domain.UUID, done func(error)) {
 		err := s.DeleteAccount(profile)
 		if err == nil {
 			c.parkPrefs().Clear(profile) // the handoff settings of the account go with it
-			c.pickupPrefs().Clear(profile)
+			c.pickupPrefs().ClearAll(profile)
 		}
 		return err
 	}, done, c.acct.begin(&profile))

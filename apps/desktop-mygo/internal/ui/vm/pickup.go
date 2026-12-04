@@ -17,14 +17,16 @@ type PickupAction struct {
 	Shown bool
 	// Account is the account the presence subscription belongs to, the one the call leaves from.
 	Account domain.UUID
-	// Extension is the user part of the contact's address; Dial what is dialled: the account's code, then the extension.
+	// Extension is the user part of the contact's address; Dial what is dialled: the account's code, then the extension, or the
+	// code alone when the account says so (a group pickup code).
 	Extension, Dial string
 }
 
 // PickupActionOf decides the action. The row shows it only while ALL of these hold: the contact's presence is Ringing; the presence
 // subscription (the engine account `subscription`) belongs to a saved account that has a pickup code and is registered now; the
 // contact's address has an extension (a user part of 0-9 * # + only); a line is free (the limit the Dial screen applies).
-func PickupActionOf(st *state.AppState, codes map[domain.UUID]string, subscription domain.Option[domain.AccountID], presence domain.PresenceState, address string) PickupAction {
+// alone holds the accounts whose code is dialled without the extension.
+func PickupActionOf(st *state.AppState, codes map[domain.UUID]string, alone map[domain.UUID]bool, subscription domain.Option[domain.AccountID], presence domain.PresenceState, address string) PickupAction {
 	if st == nil || presence != domain.PresenceRinging {
 		return PickupAction{}
 	}
@@ -50,7 +52,7 @@ func PickupActionOf(st *state.AppState, codes map[domain.UUID]string, subscripti
 		if !ok {
 			return PickupAction{}
 		}
-		return PickupAction{Shown: true, Account: p.ID(), Extension: ext, Dial: domain.PickupDialString(code, ext)}
+		return PickupAction{Shown: true, Account: p.ID(), Extension: ext, Dial: domain.PickupDialString(code, ext, alone[p.ID()])}
 	}
 	return PickupAction{}
 }

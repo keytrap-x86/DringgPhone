@@ -42,3 +42,30 @@ func (c *Core) pickupCodes(st *state.AppState) map[domain.UUID]string {
 	}
 	return out
 }
+
+// PickupAlone reads whether the pickup code of a saved account is dialled alone, without the extension (an in-memory read).
+func (c *Core) PickupAlone(profile domain.UUID) bool { return c.pickupPrefs().Alone(profile) }
+
+// SetPickupAlone saves, on the slow lane, whether the pickup code of a saved account is dialled alone (a group pickup code such as
+// "*8") or followed by the extension (the default). done (may be nil) runs on the UI goroutine.
+func (c *Core) SetPickupAlone(profile domain.UUID, alone bool, done func()) {
+	Run(c, func(e *Env) (struct{}, error) { c.pickupPrefs().SetAlone(profile, alone); return struct{}{}, nil },
+		func(struct{}, error) {
+			c.signalUI() // Snapshot.PickupAlone
+			if done != nil {
+				done()
+			}
+		})
+}
+
+// pickupAlone lists the accounts whose code is dialled alone (cheap; safe from any goroutine).
+func (c *Core) pickupAlone(st *state.AppState) map[domain.UUID]bool {
+	out := map[domain.UUID]bool{}
+	prefs := c.pickupPrefs()
+	for _, p := range st.Profiles {
+		if prefs.Alone(p.ID()) {
+			out[p.ID()] = true
+		}
+	}
+	return out
+}

@@ -22,9 +22,11 @@ const pickupCodeExample = "**"
 type pickupField struct {
 	code, initial string
 	touched       bool
+	// alone: the code is dialled alone, without the extension (a group pickup code); initialAlone is what the form opened with.
+	alone, initialAlone bool
 }
 
-func (p *pickupField) dirty() bool { return p.code != p.initial }
+func (p *pickupField) dirty() bool { return p.code != p.initial || p.alone != p.initialAlone }
 
 // problem is the problem of the typed code (PickupOK when it can be saved, including empty).
 func (p *pickupField) problem() domain.PickupProblem {
@@ -63,5 +65,10 @@ func (d *Dest) formPickup(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *
 				in.ErrorMessage(failure(c, env, PickupProblemText(loc, p.problem())))
 			}
 		})
+		// what is dialled: the code then the extension (the default), or the code alone
+		if toggleRow(c, "pickup-alone", loc.P(i18n.PickupSettingsAlone), &p.alone, fm.saving) {
+			fm.err = domain.None[domain.PresentableError]()
+		}
+		help(c, env, loc.P(i18n.PickupSettingsAloneHelp))
 	})
 }

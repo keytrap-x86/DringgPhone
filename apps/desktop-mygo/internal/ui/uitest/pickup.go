@@ -42,3 +42,38 @@ func (f *Fake) SetPickupCode(profile domain.UUID, code string, done func(domain.
 		}
 	})
 }
+
+// PickupAlone reads whether the code of an account is dialled alone.
+func (f *Fake) PickupAlone(profile domain.UUID) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pickupAlone[profile]
+}
+
+// SetPickupAlone keeps the choice on the SLOW lane.
+func (f *Fake) SetPickupAlone(profile domain.UUID, alone bool, done func()) {
+	f.ask("pickup-alone %s %t", profile, alone)
+	f.onSlow(func() {
+		f.mu.Lock()
+		if f.pickupAlone == nil {
+			f.pickupAlone = map[domain.UUID]bool{}
+		}
+		if alone {
+			f.pickupAlone[profile] = true
+		} else {
+			delete(f.pickupAlone, profile)
+		}
+		f.mu.Unlock()
+		if done != nil {
+			f.post(done)
+		}
+	})
+}
+
+func maps3(m map[domain.UUID]bool) map[domain.UUID]bool {
+	out := make(map[domain.UUID]bool, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}

@@ -415,6 +415,15 @@ the Dev profile stays without updates):
   any more, those copies download the whole archive), all uploaded; the archive and the deltas were also verified on the Mac
   against the profile's public key. The Windows manifest carries no release notes (`release-windows.ps1` reads no changelog).
   It is the first release that updates at launch. No update of an installed copy has been observed.
+- 0.6.0 (2026-12-04, `production-0.6.0-20261204` for the three targets, built by `pnpm release:desktop` from commit
+  `4ea7783` on the branch `feat/key-tones`, before that branch was merged; the Windows files in the local VM, not on the
+  Windows PC) was published the same way as the GitHub release `v0.6.0`, the repository's latest, and each
+  `latest/download/update-<target>.json` was read back (0.6.0, archive and the three Windows deltas reachable with the listed
+  sizes; the two macOS manifests identical to the local files). Both notary verdicts Accepted; signature, stapled ticket and
+  Gatekeeper checked on the extracted archives. The Windows build wrote three deltas (from 0.5.0, 0.4.0 and 0.3.1). The macOS
+  manifests carry release notes (`DRINGG_UPDATE_CHANGELOG` needs a `## <version>` section, or the update-files step fails
+  after the apps are notarized; rerun that step alone); the Windows one carries none. No build was launched before the
+  publication and no update of an installed copy has been observed.
 - The Windows manifest of a second and later version lists a delta (`deltas[].url`,
   `dringgphone-mygo-<from>-to-<version>-windows-amd64.delta`). `release-windows.ps1` does not copy that file to the
   distribution folder yet: for 0.3.0 and 0.3.1 it was taken from MyGo's `release-work/<id>/output/windows-amd64/` and uploaded with the

@@ -583,6 +583,8 @@ type Snapshot struct {
 	HandoffInputs intents.HandoffInputs
 	// PickupCodes are the call pickup codes of the accounts that have one ("Pick up" on a ringing contact), by account.
 	PickupCodes map[domain.UUID]string
+	// PickupAlone holds the accounts whose pickup code is dialled alone, without the extension (a group pickup code).
+	PickupAlone map[domain.UUID]bool
 
 	// SlowCall is the credential-store call that has been unanswered for a few seconds (a system dialog may be waiting), set
 	// and cleared by the core; the Settings hint follows it. Never holds a secret or an account name.
@@ -640,6 +642,7 @@ func (c *Core) publication() *Snapshot {
 	c.consultMu.Unlock()
 	s.Handoff, s.HandoffInputs = c.handoff.published(), c.handoffInputs(st)
 	s.PickupCodes = c.pickupCodes(st)
+	s.PickupAlone = c.pickupAlone(st)
 	if c.quitPending.Load() {
 		s.QuitPending, s.QuitLive = true, DecideQuitWith(st, c.handoffLive()).Live
 	}

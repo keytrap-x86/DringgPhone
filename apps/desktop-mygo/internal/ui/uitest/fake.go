@@ -72,6 +72,8 @@ type Fake struct {
 	park       map[domain.UUID]domain.ParkSettings
 	// pickup are the per-account call pickup codes (pickup.go).
 	pickup map[domain.UUID]string
+	// pickupAlone are the accounts whose code is dialled alone.
+	pickupAlone map[domain.UUID]bool
 
 	quitPending bool
 	// signals are the small published signals of the core (slow call, audio reloads, presence, navigation, Dial account, quit asker).
@@ -280,7 +282,7 @@ func (f *Fake) Snapshot() app.Snapshot {
 	st := f.Rig.Store.State()
 	s := app.Snapshot{Revision: f.rev, State: st, Meta: f.Rig.Store.Meta(), Realtime: f.Realtime, Unverified: maps(f.Unverified),
 		Ticking: present.NeedsDurationTicker(st), Now: f.Rig.Clock.Now(), Consultation: f.sup.Snapshot(st),
-		Handoff: f.handoff, HandoffInputs: f.handoffIn, PickupCodes: maps2(f.pickup)}
+		Handoff: f.handoff, HandoffInputs: f.handoffIn, PickupCodes: maps2(f.pickup), PickupAlone: maps3(f.pickupAlone)}
 	f.signals.fill(&s, st)
 	if f.quitPending {
 		s.QuitPending, s.QuitLive = true, present.LiveCallCount(st)

@@ -152,6 +152,8 @@ func (d *Dest) openEdit(f shell.Frame, profile domain.UUID) {
 			fm.park.code, fm.park.slots, fm.park.initial = park.Template, park.Slots, park
 			fm.pickup.code = d.core.PickupCode(profile)
 			fm.pickup.initial = fm.pickup.code
+			fm.pickup.alone = d.core.PickupAlone(profile)
+			fm.pickup.initialAlone = fm.pickup.alone
 			d.showForm(fm, opener{kind: openedByEdit, profile: profile})
 			return
 		}

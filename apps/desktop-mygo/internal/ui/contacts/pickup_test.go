@@ -246,3 +246,24 @@ func TestPickupCodeWithHashIsDialledAsTyped(t *testing.T) {
 		t.Fatalf("engine %v, want %q", e.h.Fake.EngineCalls(), want)
 	}
 }
+
+// With "dial the code alone" on for the account (a group pickup code), "Pick up" dials the code only: the contact's extension is not
+// appended, and the call still shows the contact as the party.
+func TestPickupDialsTheCodeAloneWhenTheAccountSaysSo(t *testing.T) {
+	e := open(t, "fr", 1040, 800, false, pickupBook()...)
+	e.h.Fake.SetPickupCode(pickupProfile, "*8", nil)
+	e.h.Fake.SetPickupAlone(pickupProfile, true, nil)
+	e.h.Fake.RunLanes()
+	e.h.Fake.Publish()
+	e.h.Settle()
+	e.presenceOf(domain.PresenceRinging)
+	e.h.Click(e.pickupName("Alice Martin"))
+	e.h.Lanes()
+	calls := e.h.Fake.EngineCalls()
+	if want := fmt.Sprintf("makeCall:%d:*8", e.a); count(calls, want) != 1 {
+		t.Fatalf("engine %v, want %q", calls, want)
+	}
+	if bad := fmt.Sprintf("makeCall:%d:*8602", e.a); count(calls, bad) != 0 {
+		t.Fatalf("the extension followed the code: %v", calls)
+	}
+}

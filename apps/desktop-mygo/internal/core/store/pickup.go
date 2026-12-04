@@ -34,5 +34,31 @@ func (p PickupPrefs) Set(id domain.UUID, code string) domain.PickupProblem {
 	return problem
 }
 
-// Clear removes the code of account id (account deleted, or the field emptied).
+// Clear removes the code of account id (account deleted, or the field emptied). The "code alone" choice is kept when only the
+// field is emptied; ClearAll drops both.
 func (p PickupPrefs) Clear(id domain.UUID) { p.Prefs.Remove(p.key(id)) }
+
+func (p PickupPrefs) aloneKey(id domain.UUID) string {
+	return p.Identity.PrefKey("pickup.alone." + id.String())
+}
+
+// Alone reads whether the code of account id is dialled alone, without the extension (`<app_id>.pref.pickup.alone.<uuid>`;
+// absent: false, the code is followed by the extension).
+func (p PickupPrefs) Alone(id domain.UUID) bool {
+	return platform.GetBool(p.Prefs, p.aloneKey(id)).UnwrapOr(false)
+}
+
+// SetAlone stores the choice (false removes the key).
+func (p PickupPrefs) SetAlone(id domain.UUID, alone bool) {
+	if !alone {
+		p.Prefs.Remove(p.aloneKey(id))
+		return
+	}
+	platform.SetBool(p.Prefs, p.aloneKey(id), true)
+}
+
+// ClearAll removes everything kept for account id (the account was deleted).
+func (p PickupPrefs) ClearAll(id domain.UUID) {
+	p.Clear(id)
+	p.Prefs.Remove(p.aloneKey(id))
+}

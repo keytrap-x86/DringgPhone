@@ -77,5 +77,12 @@ func PickupExtension(address string) (string, bool) {
 	return user, true
 }
 
-// PickupDialString is what is dialled to pick up the call that rings at extension: the code, then the extension.
-func PickupDialString(code, extension string) string { return code + extension }
+// PickupDialString is what is dialled to pick up the call that rings at extension: the code, then the extension (a directed
+// pickup, such as "**1001"). With alone, the code is all that is dialled (a group pickup, such as Asterisk's "*8": the provider
+// answers with whichever call rings in the caller's pickup group, so the extension must not follow).
+func PickupDialString(code, extension string, alone bool) string {
+	if alone {
+		return code
+	}
+	return code + extension
+}

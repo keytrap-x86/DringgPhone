@@ -459,9 +459,21 @@ func (d *Dest) submit(c *ui.Context, loc i18n.Localizer) {
 			d.dropForm()
 			d.runPending(d.svc.Frame())
 		}
-		savePickup := func() {
-			if !fm.pickup.dirty() {
+		saveAlone := func() {
+			if fm.pickup.alone == fm.pickup.initialAlone {
 				finish()
+				return
+			}
+			d.core.SetPickupAlone(settings.ID, fm.pickup.alone, func() {
+				if d.acc.form == fm {
+					finish()
+				}
+			})
+			fm.saving = true
+		}
+		savePickup := func() {
+			if fm.pickup.code == fm.pickup.initial {
+				saveAlone()
 				return
 			}
 			d.core.SetPickupCode(settings.ID, fm.pickup.code, func(problem domain.PickupProblem) {
@@ -473,7 +485,7 @@ func (d *Dest) submit(c *ui.Context, loc i18n.Localizer) {
 					fm.err = domain.Some(domain.NewPresentableError(loc.P(i18n.PickupSettingsLabel), PickupProblemText(loc, problem)))
 					return
 				}
-				finish()
+				saveAlone()
 			})
 			fm.saving = true
 		}

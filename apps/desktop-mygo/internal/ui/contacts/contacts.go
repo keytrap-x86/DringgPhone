@@ -790,5 +790,5 @@ func (d *Dest) pickupOf(f shell.Frame, c ccontacts.Contact) vm.PickupAction {
 	if !ok {
 		return vm.PickupAction{}
 	}
-	return vm.PickupActionOf(f.Snap.State, f.Snap.PickupCodes, d.presKey.account, state, c.Address)
+	return vm.PickupActionOf(f.Snap.State, f.Snap.PickupCodes, f.Snap.PickupAlone, d.presKey.account, state, c.Address)
 }

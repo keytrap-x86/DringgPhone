@@ -51,10 +51,14 @@ func TestPickupExtension(t *testing.T) {
 }
 
 func TestPickupDialString(t *testing.T) {
-	if got := PickupDialString("**", "1001"); got != "**1001" {
+	if got := PickupDialString("**", "1001", false); got != "**1001" {
 		t.Error(got)
 	}
-	if got := PickupDialString("*8#", "+33"); got != "*8#+33" {
+	if got := PickupDialString("*8#", "+33", false); got != "*8#+33" {
+		t.Error(got)
+	}
+	// a group pickup code is dialled alone: the extension never follows it
+	if got := PickupDialString("*8", "2027", true); got != "*8" {
 		t.Error(got)
 	}
 }

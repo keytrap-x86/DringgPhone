@@ -19,6 +19,7 @@ import (
 	"dringgphone/desktop/internal/core/wiring"
 	"dringgphone/desktop/internal/engine"
 	"dringgphone/desktop/internal/platform/instance"
+	"dringgphone/desktop/internal/platform/keytone"
 	"dringgphone/desktop/internal/realtime"
 )
 
@@ -156,6 +157,10 @@ type Core struct {
 	settingsPane atomic.Int32
 	// voiceViz is the voice visualizer preference (present.VoiceVisualizer), readable from the UI goroutine without touching the preferences.
 	voiceViz atomic.Int32
+	// keyTones is the key tones preference (Snapshot.KeyTones); keyTonePlayer is the player once the OS integrations are built (nil
+	// before that, without them and with null audio). Both are read by PlayKeyTone on the UI goroutine.
+	keyTones      atomic.Bool
+	keyTonePlayer atomic.Pointer[keytone.Player]
 	// ringtone is Snapshot.Ringtone (see ringtone.go); nil: the built-in ringtone.
 	ringtone     atomic.Pointer[RingtoneStatus]
 	audioReloads atomic.Uint64
@@ -336,6 +341,7 @@ func (b *Boot) Build() (*Core, error) {
 	c.keepRunning.Store(c.appPrefs.KeepRunningInTray())
 	c.settingsPane.Store(int32(c.appPrefs.SettingsPane()))
 	c.voiceViz.Store(int32(c.appPrefs.VoiceVisualizer()))
+	c.keyTones.Store(c.appPrefs.KeyTones())
 	c.env.Network.Start()
 	c.pub = newPublisher()
 	c.store.Subscribe(c.onStoreChange)
@@ -591,6 +597,8 @@ type Snapshot struct {
 	KeepRunning  bool
 	// VoiceViz is the voice visualizer preference as the core last knows it (updated at once by SetVoiceVisualizer).
 	VoiceViz present.VoiceVisualizer
+	// KeyTones is the key tones preference as the core last knows it (updated at once by SetKeyTones).
+	KeyTones bool
 	// Ringtone is which incoming-call ringtone is in use (the built-in one, or the user's file).
 	Ringtone RingtoneStatus
 	// PresenceRevision changes whenever a presence event was applied to the contacts' presence model (a contact's availability
@@ -624,7 +632,7 @@ func (c *Core) publication() *Snapshot {
 		Quitting: c.quitting.Load(), Resyncs: c.resyncs.Load(), Tray: c.TrayStatus(), OS: c.OSStatus(),
 		Ticking: present.NeedsDurationTicker(st), Now: c.store.Clock().Now(),
 		SlowCall: c.slowCall.status(), AudioReloads: c.audioReloads.Load(), SettingsPane: present.SettingsPane(c.settingsPane.Load()),
-		KeepRunning: c.keepRunning.Load(), VoiceViz: present.VoiceVisualizer(c.voiceViz.Load()), Ringtone: c.ringtoneStatus(), PresenceRevision: c.presenceRev.Load(), NavSeq: c.nav.seq(),
+		KeepRunning: c.keepRunning.Load(), VoiceViz: present.VoiceVisualizer(c.voiceViz.Load()), KeyTones: c.keyTones.Load(), Ringtone: c.ringtoneStatus(), PresenceRevision: c.presenceRev.Load(), NavSeq: c.nav.seq(),
 	}
 	s.DialSelected, s.DialEffective = c.dialAccounts(st)
 	c.consultMu.Lock()

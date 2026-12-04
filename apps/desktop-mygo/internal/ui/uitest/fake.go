@@ -92,6 +92,7 @@ func NewFake(t testing.TB, lang string) *Fake {
 	f.hist = intents.NewHistoryModel()
 	f.window = &Window{f: f}
 	f.signals.keepRunning = true
+	f.signals.keyTones = true
 	_ = f.book.Load()
 	return f
 }
@@ -411,6 +412,22 @@ func (f *Fake) SwitchTo(id domain.CallID, done func(error)) {
 func (f *Fake) SendDTMFTo(call domain.CallID, digits string, done func(error)) {
 	f.ask("dtmf %d %s", call, digits)
 	f.callOp(done, func(s *intents.Store) error { return s.SendDTMFTo(call, digits) })
+}
+
+// PlayKeyTone records the key tone asked for, when the preference (Snapshot.KeyTones) is on, as the core does.
+func (f *Fake) PlayKeyTone(key rune) {
+	f.signals.mu.Lock()
+	defer f.signals.mu.Unlock()
+	if f.signals.keyTones {
+		f.signals.keyTonesPlayed += string(key)
+	}
+}
+
+// KeyTonesPlayed are the key tones played so far, in order.
+func (f *Fake) KeyTonesPlayed() string {
+	f.signals.mu.Lock()
+	defer f.signals.mu.Unlock()
+	return f.signals.keyTonesPlayed
 }
 
 // Transfer starts a blind transfer.

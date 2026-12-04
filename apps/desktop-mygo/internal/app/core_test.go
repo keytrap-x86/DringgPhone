@@ -854,3 +854,54 @@ func TestSessionEndingShutsTheEngineDownFirst(t *testing.T) {
 		t.Errorf("engine shutdown %d times", h.fe.ShutdownCount())
 	}
 }
+
+// The key tones: the core plays a dial key's tone through the injected player while the preference is on (the default), is silent
+// at once when it is turned off, saves the choice, and has no player at all with --null-audio (the setting is then not offered).
+func TestKeyTonesPlayFollowThePreferenceAndNullAudio(t *testing.T) {
+	h := newHarness(t)
+	c := h.up()
+	h.waitRunning()
+	kt := h.os.keys
+	if !c.OSStatus().KeyTones || !c.Snapshot().KeyTones {
+		t.Fatalf("offered %v, on %v: want both by default", c.OSStatus().KeyTones, c.Snapshot().KeyTones)
+	}
+	if kt.Preloads() != 1 {
+		t.Errorf("%d preloads at start, want 1", kt.Preloads())
+	}
+	c.PlayKeyTone('5')
+	c.PlayKeyTone('+') // not a key
+	c.PlayKeyTone('#')
+	if got := kt.Played(); got != "5#" {
+		t.Fatalf("played %q, want 5#", got)
+	}
+	done := make(chan struct{})
+	c.SetKeyTones(false, func() { close(done) })
+	if c.Snapshot().KeyTones {
+		t.Fatal("the preference did not change at once")
+	}
+	c.PlayKeyTone('1')
+	if got := kt.Played(); got != "5#" {
+		t.Fatalf("played %q with the preference off", got)
+	}
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("SetKeyTones did not answer")
+	}
+	if c.appPrefs.KeyTones() {
+		t.Error("the preference was not saved")
+	}
+	h.quit()
+
+	h2 := newHarness(t)
+	c2 := h2.up("--null-audio")
+	h2.waitRunning()
+	if c2.OSStatus().KeyTones {
+		t.Error("key tones offered with --null-audio")
+	}
+	c2.PlayKeyTone('5')
+	if got := h2.os.keys.Played(); got != "" {
+		t.Errorf("played %q with --null-audio", got)
+	}
+	h2.quit()
+}

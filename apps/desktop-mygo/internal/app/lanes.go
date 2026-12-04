@@ -781,6 +781,32 @@ func (c *Core) SetVoiceVisualizer(v present.VoiceVisualizer, done func()) {
 		})
 }
 
+// SetKeyTones saves the key tones preference (a short tone for each key while a number is dialled). It applies at once
+// (Snapshot.KeyTones, PlayKeyTone); the file is written on the slow lane, done is called afterwards.
+func (c *Core) SetKeyTones(on bool, done func()) {
+	if c.keyTones.Swap(on) != on {
+		c.signalUI() // Snapshot.KeyTones
+	}
+	Run(c, func(e *Env) (struct{}, error) { e.Prefs.SetKeyTones(on); return struct{}{}, nil },
+		func(struct{}, error) {
+			if done != nil {
+				done()
+			}
+		})
+}
+
+// PlayKeyTone plays the tone of a dial key (0-9, "*", "#") on the system default output, when the preference is on and
+// the app has a player (none with null audio, without the OS integrations or before they are built). It is feedback for
+// the user only and sends nothing to a call. Cheap and never blocks: safe on the UI goroutine.
+func (c *Core) PlayKeyTone(key rune) {
+	if !c.keyTones.Load() || c.quitting.Load() {
+		return
+	}
+	if p := c.keyTonePlayer.Load(); p != nil {
+		(*p).Play(key)
+	}
+}
+
 // VoiceLevel is the linear 0..1 level of what the remote party of a call sends now (the voice visualizer's poller). It BLOCKS on
 // the engine thread: call it from a goroutine of the poller, never from the UI goroutine, and not through a lane (it must not
 // queue in front of a hang up). ok is false when the engine cannot say; nothing is shown and nothing ends the call.

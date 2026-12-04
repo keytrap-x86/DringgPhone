@@ -286,7 +286,9 @@ const (
 	PrefKeepRunningInTray = "keepRunningInTray"
 	PrefAppearance        = "appearance"
 	PrefVoiceVisualizer   = "voiceVisualizer"
-	PrefSettingsPane      = "settingsPane"
+	// PrefKeyTones: play a short tone for each key while a number is dialled (pad or keyboard). Default on.
+	PrefKeyTones     = "keyTones"
+	PrefSettingsPane = "settingsPane"
 	// PrefRingtoneFile is the name of the stored copy of the user's ringtone inside the app's ringtone folder (a name the
 	// app generated, never a path of the user's); PrefRingtoneName is the name shown for it. Both empty or absent: the
 	// built-in ringtone.
@@ -327,6 +329,15 @@ func (p *AppPreferences) KeepRunningInTray() bool { return p.boolDefaultOn(PrefK
 // SetKeepRunningInTray stores the choice.
 func (p *AppPreferences) SetKeepRunningInTray(v bool) {
 	key := p.key(PrefKeepRunningInTray)
+	platform.SetBool(p.prefs, key, v)
+}
+
+// KeyTones: a short tone is played for each key (0-9, "*", "#") while the user dials a number. Default on.
+func (p *AppPreferences) KeyTones() bool { return p.boolDefaultOn(PrefKeyTones) }
+
+// SetKeyTones stores the choice.
+func (p *AppPreferences) SetKeyTones(v bool) {
+	key := p.key(PrefKeyTones)
 	platform.SetBool(p.prefs, key, v)
 }
 

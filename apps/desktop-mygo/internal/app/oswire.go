@@ -63,6 +63,8 @@ type OSStatus struct {
 	Notifications platform.NotificationAuthorization
 	// CustomRingtone: the app rings itself (so a notification never plays a sound).
 	CustomRingtone bool
+	// KeyTones: the app can play the tone of a dial key (absent with null audio); the setting is offered only then.
+	KeyTones bool
 	// LastErrorKind ("autostart" or "handler") and LastError are shown under the row that failed.
 	LastErrorKind, LastError string
 	// Microphone is the OS microphone privacy switch as the last probe read it (Windows: registry, read only; elsewhere
@@ -163,6 +165,7 @@ func (o *osState) start() {
 	}
 	if c.opts.NullAudio {
 		o.ig.Ringtone = nil // Rust: --null-audio removes the ringtone player
+		o.ig.KeyTones = nil // and the app makes no sound of its own
 	}
 	loc := c.locz
 
@@ -191,6 +194,13 @@ func (o *osState) start() {
 	}
 	if o.ig.AttentionWindow != nil {
 		o.attn = attention.New(attention.Options{Window: o.ig.AttentionWindow, Policy: o.ig.AttentionPolicy})
+	}
+	if kt := o.ig.KeyTones; kt != nil {
+		// decoded now, off the UI goroutine, so that the first key pressed is not late
+		if err := kt.Preload(); err != nil {
+			c.log.printf("key tones: a sound was not decoded: %v", err)
+		}
+		c.keyTonePlayer.Store(&kt)
 	}
 	c.steps.add("os: ringtone, attention")
 
@@ -576,7 +586,7 @@ func (c *Core) OSStatus() OSStatus {
 	o.statusMu.Lock()
 	defer o.statusMu.Unlock()
 	ig := o.integrations()
-	s := OSStatus{Enabled: true, Autostart: o.autoState, Handler: o.handlerState, HasHandler: ig.URLHandler != nil, CustomRingtone: ig.Ringtone != nil,
+	s := OSStatus{Enabled: true, Autostart: o.autoState, Handler: o.handlerState, HasHandler: ig.URLHandler != nil, CustomRingtone: ig.Ringtone != nil, KeyTones: ig.KeyTones != nil,
 		LastErrorKind: o.lastErrKind, LastError: o.lastErr, Notifications: platform.AuthUnavailable, Microphone: o.mic}
 	if o.started.Load() && o.worker != nil {
 		s.Notifications = o.worker.Authorization()

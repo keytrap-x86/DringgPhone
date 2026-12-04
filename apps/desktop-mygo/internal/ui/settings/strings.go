@@ -60,6 +60,10 @@ const (
 	kVoiceHalo
 	kVoiceOff
 	kVoiceNote
+	// The Key tones section of the Audio pane (audio.go).
+	kKeyTones
+	kKeyTonesToggle
+	kKeyTonesNote
 	// The Ringtone section of the Audio pane (ringtone.go).
 	kRingtone
 	kRingDefault
@@ -141,6 +145,10 @@ var table = map[key]entry{
 	kVoiceHalo:    {"Soft halo", "Halo doux"},
 	kVoiceOff:     {"Off", "Désactivé"},
 	kVoiceNote:    {"Behind the other person’s picture during a call, it follows how loudly they speak.", "Derrière la photo de votre interlocuteur pendant un appel, il suit la force de sa voix."},
+
+	kKeyTones:       {"Key tones", "Tonalités des touches"},
+	kKeyTonesToggle: {"Play a tone for each key when dialling", "Jouer une tonalité pour chaque touche lors de la numérotation"},
+	kKeyTonesNote:   {"Applies to the dial pad and the keyboard. The tones use the system default output and are silent during a call.", "S’applique au clavier de numérotation et au clavier de l’ordinateur. Les tonalités utilisent la sortie système par défaut et sont muettes pendant un appel."},
 
 	kRingtone:           {"Ringtone", "Sonnerie"},
 	kRingDefault:        {"Default ringtone", "Sonnerie par défaut"},

@@ -21,6 +21,8 @@ import (
 type audio struct {
 	data   app.AudioData
 	loaded bool
+	// keyTones is the key tones switch while its choice is being saved.
+	keyTones flag
 
 	// requests are numbered; the lane is serial so answers arrive in order, and one older than what is shown is dropped.
 	sent, applied uint64
@@ -177,6 +179,7 @@ func (d *Dest) audioPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f she
 		}
 		// the ringtone does not depend on the SIP engine: it is shown whether or not the devices are
 		d.ringtoneSection(c, env, loc, f)
+		d.keyTonesSection(c, env, loc, f)
 	})
 }
 
@@ -201,5 +204,22 @@ func (d *Dest) picker(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 				}
 			}
 		}
+	})
+}
+
+// keyTonesSection is the switch of the dial key tones (a short tone for each key while a number is dialled, from the pad or the
+// keyboard). Like the ringtone it does not depend on the SIP engine, and it is absent when the app plays no sound of its own
+// (Snapshot.OS.KeyTones: null audio, no system integration).
+func (d *Dest) keyTonesSection(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	if !f.Snap.OS.KeyTones {
+		return
+	}
+	section(c, "key-tones", tr(loc, kKeyTones), func() {
+		on := d.aud.keyTones.value(f.Snap.KeyTones)
+		if toggleRow(c, "key-tones-on", tr(loc, kKeyTonesToggle), &on, false) {
+			d.aud.keyTones.set(on)
+			d.core.SetKeyTones(on, func() { d.aud.keyTones.done() })
+		}
+		help(c, env, tr(loc, kKeyTonesNote))
 	})
 }

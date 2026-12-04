@@ -66,6 +66,8 @@ type Dest struct {
 	asked    string
 	due      time.Time
 	typedAt  string
+	// heard is the draft as of the last key tone decision: the field compares the draft with it to tell one typed key from a paste
+	heard string
 	// the recent calls of the list pane (medium and wide layouts): the answer of the source, whether one came yet
 	recents      []shell.Recent
 	recentsReady bool
@@ -206,7 +208,30 @@ func (d *Dest) Typed(f shell.Frame, r rune) bool {
 	d.err = domain.None[domain.PresentableError]()
 	d.focusGen++
 	d.flashKey = string(r)
+	d.keyTone(f)
 	return true
+}
+
+// keyTone plays the tone of the key the draft just gained, when it gained exactly one character since the last decision and that
+// character is a pad key (0-9, "*", "#"): a pad press, a key typed anywhere on Dial or into the field. A paste, a filled suggestion,
+// a deletion, "+" and letters are silent. So is everything while a call is live or rings: the tone plays on the speakers and must
+// not reach the microphone of a call or cover one that rings.
+func (d *Dest) keyTone(f shell.Frame) {
+	old, cur := []rune(d.heard), []rune(d.text)
+	d.heard = d.text
+	if len(cur) != len(old)+1 || len(f.Snap.State.LiveCalls()) > 0 {
+		return
+	}
+	i := 0
+	for i < len(old) && old[i] == cur[i] {
+		i++
+	}
+	if string(cur[i+1:]) != string(old[i:]) {
+		return
+	}
+	if r := cur[i]; r >= '0' && r <= '9' || r == '*' || r == '#' {
+		d.svc.KeyTone(r)
+	}
 }
 
 // pressKey is a pad key: a tone to the call on the speaker while the pad sends tones, a digit appended to the draft otherwise.
@@ -222,6 +247,7 @@ func (d *Dest) pressKey(f shell.Frame, r rune) {
 	d.sent = ""
 	d.text = accept(d.text, d.text+string(r))
 	d.err = domain.None[domain.PresentableError]()
+	d.keyTone(f)
 }
 
 // reason is why Call is disabled for a destination text, absent when it can be placed.
@@ -427,7 +453,9 @@ func (d *Dest) field(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 		d.err = domain.None[domain.PresentableError]()
 		d.due = c.Now().Add(suggestDelay)
 		d.sent = ""
+		d.keyTone(f) // a key typed into the field
 	}
+	d.heard = d.text // whatever else changed the draft (a call link, a call placed) is not a key
 	switch {
 	case r.Accept >= 0 && r.Accept < len(d.items):
 		d.place(f, loc, d.items[r.Accept].Address)

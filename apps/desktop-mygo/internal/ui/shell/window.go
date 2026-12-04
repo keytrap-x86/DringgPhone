@@ -538,6 +538,9 @@ func (w *Window) SendTones(call domain.CallID, digits string) {
 	w.core.SendDTMFTo(call, digits, func(error) {})
 }
 
+// KeyTone plays the sound of a dial key (Services).
+func (w *Window) KeyTone(key rune) { w.core.PlayKeyTone(key) }
+
 // Transfer starts a blind transfer; done receives the error to show inline.
 func (w *Window) Transfer(call domain.CallID, destination string, done func(error)) {
 	w.core.Transfer(call, destination, done)

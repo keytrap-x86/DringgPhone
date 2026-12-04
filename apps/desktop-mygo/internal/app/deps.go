@@ -12,6 +12,7 @@ import (
 	"dringgphone/desktop/internal/platform/attention"
 	"dringgphone/desktop/internal/platform/autostart"
 	"dringgphone/desktop/internal/platform/instance"
+	"dringgphone/desktop/internal/platform/keytone"
 	"dringgphone/desktop/internal/platform/micaccess"
 	"dringgphone/desktop/internal/platform/notify"
 	"dringgphone/desktop/internal/platform/ringtone"
@@ -91,6 +92,8 @@ type Integrations struct {
 	TrayHost     func() bool
 	// Ringtone plays the custom ringtone; nil: none (the notification then plays its own sound).
 	Ringtone ringtone.Backend
+	// KeyTones plays the tone of a dial key while a number is dialled; nil: none (the setting is then not offered).
+	KeyTones keytone.Player
 	// AttentionWindow returns the main window for the incoming-call attention policy; nil: attention is a no-op.
 	AttentionWindow func() attention.Window
 	AttentionPolicy attention.Policy

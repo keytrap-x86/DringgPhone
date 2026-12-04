@@ -45,6 +45,8 @@ type Core interface {
 	ToggleMute(id domain.CallID, done func(error))
 	SwitchTo(id domain.CallID, done func(error))
 	SendDTMFTo(call domain.CallID, digits string, done func(error))
+	// PlayKeyTone plays the tone of a dial key for the user (never to a call), if the preference allows. Cheap, never blocks.
+	PlayKeyTone(key rune)
 	Transfer(call domain.CallID, destination string, done func(error))
 	SupervisedBegin(source domain.CallID, destination string, done func(domain.Option[intents.Consultation], error))
 	SupervisedComplete(source domain.CallID, done func(domain.Option[intents.Consultation], error))
@@ -220,6 +222,9 @@ type Services interface {
 	ToggleMute(id domain.CallID)
 	SwitchTo(id domain.CallID)
 	SendTones(call domain.CallID, digits string)
+	// KeyTone is the sound of a key that builds the number to dial (0-9, "*", "#"; anything else is silent). It is for the user's ear
+	// only: a key sent to a call as a tone (SendTones) makes no such sound, since it could reach the microphone.
+	KeyTone(key rune)
 	// VoiceLevel is Core.VoiceLevel: blocking, for a goroutine of the voice visualizer's poller only.
 	VoiceLevel(call domain.CallID) (float32, bool)
 	Transfer(call domain.CallID, destination string, done func(error))

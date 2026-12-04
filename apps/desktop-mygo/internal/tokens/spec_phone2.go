@@ -410,9 +410,9 @@ const (
 // KeyCapEdgeWidth is the thicker bottom edge of a key cap.
 const KeyCapEdgeWidth float32 = 2
 
-// CallRowStackedWidth is the row width below which the quick actions leave the
-// second line for a line of their own (the state text would be squeezed to a
-// word otherwise).
+// CallRowStackedWidth is the row width below which two or more quick actions leave
+// the second line for a line of their own (the state text would be squeezed to a
+// word otherwise). A single button stays on the second line.
 const CallRowStackedWidth float32 = 320
 
 // Compact pane slide (docs/ui-spec.md 10): the pane comes in from 8 % of its width

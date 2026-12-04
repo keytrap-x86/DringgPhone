@@ -270,7 +270,8 @@ func CallRow(c *ui.Context, p CallRowProps) CallRowResult {
 	compact := CallRowCompact(w)
 	var buf [2]RowAction
 	pl := planRow(&p, &buf)
-	stacked := w < tokens.CallRowStackedWidth
+	// One button fits beside the state text at any width; only two or more need a line of their own.
+	stacked := w < tokens.CallRowStackedWidth && rowButtons(&p, &pl) > 1
 	hovered := false
 	if p.List != nil {
 		hovered = p.List.Hovered // asking the element would take the press from the list
@@ -377,13 +378,19 @@ func CallRow(c *ui.Context, p CallRowProps) CallRowResult {
 	return res
 }
 
-// rowActionsWidth is the width the compact row keeps free at the end of its
-// second line for the floating actions.
-func rowActionsWidth(p *CallRowProps, pl *rowPlan) float32 {
+// rowButtons counts the buttons at the end of the row: the quick actions and the overflow menu.
+func rowButtons(p *CallRowProps, pl *rowPlan) int {
 	n := pl.nQuick
 	if pl.hasMenu(p) {
 		n++
 	}
+	return n
+}
+
+// rowActionsWidth is the width the compact row keeps free at the end of its
+// second line for the floating actions.
+func rowActionsWidth(p *CallRowProps, pl *rowPlan) float32 {
+	n := rowButtons(p, pl)
 	if n == 0 {
 		return 0
 	}

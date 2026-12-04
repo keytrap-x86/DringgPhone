@@ -184,3 +184,31 @@ func TestCallRowRingingRowCarriesAnswerAndDecline(t *testing.T) {
 		t.Errorf("disabled action: seen=%d disabled=%v", h2.seen["primary"], a2.Disabled)
 	}
 }
+
+// A row with one button (a missed call and its Dismiss) keeps it on the state line at a narrow width: only two or more
+// buttons take a line of their own.
+func TestCallRowOneButtonStaysOnTheStateLine(t *testing.T) {
+	one := CallRowProps{Name: "DOE John", Status: CallStatus{Tone: ToneEnded, Icon: IconPhoneMissed, Text: "Appel manqué"},
+		Actions: []RowAction{{Icon: IconCircleCheck, Label: "Fermer", AccessLabel: "Fermer"}}}
+	var res CallRowResult
+	tt := stretchView(t, kittest.Options{W: 290, H: 300}, func(c *ui.Context, env theme.Env) { res = CallRow(c, one) })
+	if res.Rect.W >= tokens.CallRowStackedWidth {
+		t.Fatalf("row %v wide, want narrower than %v", res.Rect.W, tokens.CallRowStackedWidth)
+	}
+	if res.Rect.H > tokens.CallRowHeightCompact+2*tokens.BorderWidth+0.5 {
+		t.Errorf("row with one button is %v high, want the two-line height %v", res.Rect.H, tokens.CallRowHeightCompact)
+	}
+	b, ok := tt.Access("Fermer")
+	if !ok {
+		t.Fatal("no Fermer button")
+	}
+	if b.Bounds.Y+b.Bounds.H > res.Rect.Y+res.Rect.H || b.Bounds.X+b.Bounds.W > res.Rect.X+res.Rect.W {
+		t.Errorf("button %+v outside the row %+v", b.Bounds, res.Rect)
+	}
+	kittest.Snapshot(t, tt, "callrow-one-button-290")
+	// Two buttons and the menu still stack at this width.
+	h, _ := newRowHarness(t, frRow(), kittest.Options{W: 290, H: 300})
+	if h.res.Rect.H <= tokens.CallRowHeightCompact+2*tokens.BorderWidth+0.5 {
+		t.Errorf("row with three buttons is %v high, want the stacked layout", h.res.Rect.H)
+	}
+}

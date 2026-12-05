@@ -424,6 +424,13 @@ the Dev profile stays without updates):
   manifests carry release notes (`DRINGG_UPDATE_CHANGELOG` needs a `## <version>` section, or the update-files step fails
   after the apps are notarized; rerun that step alone); the Windows one carries none. No build was launched before the
   publication and no update of an installed copy has been observed.
+- 0.6.1 (2026-12-04, `production-0.6.1-20261204` for the three targets, built by `pnpm release:desktop` from commit
+  `b948ed8` on the branch `release/0.6.1`, the Windows files in the local VM) was published on 2026-12-05 as the GitHub
+  release `v0.6.1`, the repository's latest: created as a draft with the archives, the manifests added last, then published.
+  Each `latest/download/update-<target>.json` was read back identical to the local file, and every archive and Windows delta
+  (from 0.6.0, 0.5.0 and 0.4.0) it lists answered with the listed size. Both notary verdicts Accepted; signature, stapled
+  ticket and Gatekeeper checked on the extracted archives. No build was launched before the publication and no update of an
+  installed copy has been observed.
 - The Windows manifest of a second and later version lists a delta (`deltas[].url`,
   `dringgphone-mygo-<from>-to-<version>-windows-amd64.delta`). `release-windows.ps1` does not copy that file to the
   distribution folder yet: for 0.3.0 and 0.3.1 it was taken from MyGo's `release-work/<id>/output/windows-amd64/` and uploaded with the

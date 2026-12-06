@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Transparent adaptive foreground layer: the Liquid Glass artwork lives in ic_launcher_liquid_glass
+     so launcher spring/parallax effects never separate the handset from its diffused glow.
+     Android 13+ themed icons still use the monochrome vector in ic_launcher_foreground. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108" />

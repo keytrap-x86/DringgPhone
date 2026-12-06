@@ -1,27 +1,15 @@
 # Application icon
 
-`dringg.svg` is the editable source: a white rounded handset on a blue gradient.
-The mark is original vector artwork, shared with Android's launcher vectors.
+`app-icon-master.png` (light) and `app-icon-master-dark.png` (dark) are the 1024×1024 opaque full-bleed Liquid Glass masters: a frosted translucent glass handset and sound-wave arcs over an electric cyan-to-cobalt-to-indigo gradient (`#00B4FF` → `#1A6BFF` → `#4B32F5`).
+`dringg.svg` remains the flat vector handset silhouette used for monochrome glyphs (such as Android 13+ themed icons and template silhouettes).
 
 Committed exports are ready for normal builds; no image tooling is needed:
 
 - `app-icon.ico`: Windows executable/window icon, at 16, 24, 32, 48, 64, 128 and 256 pixels.
-- `app-icon.icns`: macOS bundle icon, including Retina sizes up to 1024 pixels.
-- `app-icon.png`: 1024-pixel desktop artwork with transparent rounded corners and padding.
-- `app-icon-256.png`: Linux hicolor launcher icon, embedded in the desktop executable.
-- `apps/ios/DringgPhone/Assets.xcassets/AppIcon.appiconset`: opaque full-bleed light/dark icons;
-  iOS supplies its own corner mask.
+- `app-icon.icns` (mirrored to `apps/desktop-mygo/packaging/macos/app-icon.icns`): macOS bundle icon using Apple HIG continuous-squircle proportions (`824/1024` tile with Dock drop shadow) and Retina sizes up to 1024 pixels.
+- `app-icon.png` (mirrored to `apps/desktop-mygo/resources/icon.png`): 1024-pixel cross-platform desktop artwork with continuous squircle corners for Windows/Linux packaging and tray downscaling.
+- `app-icon-256.png`: 256-pixel PNG used by the root README and Linux hicolor launchers.
+- `apps/ios/DringgPhone/Assets.xcassets/AppIcon.appiconset`: opaque 24-bit RGB full-bleed light (`AppIcon-1024.png`) and dark (`AppIcon-1024-dark.png`) icons; iOS supplies its own corner mask.
+- `apps/android/app/src/main/res/drawable-nodpi/ic_launcher_liquid_glass.png`: 432×432 (`108dp` @ `xxxhdpi`) full-bleed adaptive icon layer sized for Android's centered `66dp` safe zone; `ic_launcher_foreground.xml` supplies Android 13+ monochrome themed icons.
 
-To regenerate the exports on Windows using built-in GDI+ (no extra dependencies):
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/generate-app-icons.ps1
-```
-
-The exporter reads the SVG's handset path, transform and gradient; it adds desktop
-padding/corners and an iOS dark blue variant. If the mark or palette changes, also
-update Android's `res/drawable/ic_launcher_foreground.xml` and
-`ic_launcher_background.xml`. Android keeps vector layers for adaptive launcher
-masks and uses the handset alone for themed icons.
-
-Desktop tray indicators remain status glyphs so registration and call states stay distinguishable.
+Desktop tray indicators remain monochrome status glyphs on macOS and downscaled app icons with state badges on Windows/Linux so registration and call states stay distinguishable.

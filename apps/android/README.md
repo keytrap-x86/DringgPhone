@@ -246,9 +246,7 @@ and no dynamic colour. One deliberate deviation from the desktop tokens: the pil
 instead of a 14 % alpha, because 14 % leaves `state-ok` text at 4.1:1 in light mode; a test pins >= 4.5:1 for every state
 colour on its tint.
 
-The adaptive launcher icon uses the shared white Dringg handset on a blue gradient (native vector layers; the 44 dp
-handset fits the centered 66 dp safe zone on the 108 dp canvas; the foreground also supplies Android 13+ monochrome
-themed icons). The shared vector source is `assets/icons/dringg.svg`.
+The adaptive launcher icon uses the shared Liquid Glass handset artwork (`res/drawable-nodpi/ic_launcher_liquid_glass.png`, sized for the centered 66 dp safe zone on the 108 dp canvas, derived from `assets/icons/app-icon-master.png`), while `ic_launcher_foreground.xml` supplies Android 13+ monochrome themed icons (synced with `assets/icons/dringg.svg`).
 
 ## Credentials
 

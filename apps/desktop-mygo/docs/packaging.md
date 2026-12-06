@@ -431,6 +431,14 @@ the Dev profile stays without updates):
   (from 0.6.0, 0.5.0 and 0.4.0) it lists answered with the listed size. Both notary verdicts Accepted; signature, stapled
   ticket and Gatekeeper checked on the extracted archives. No build was launched before the publication and no update of an
   installed copy has been observed.
+- 0.7.0 (2026-12-06, `production-0.7.0-20261206` for the three targets, built from commit `8313b65` on the branch
+  `release/0.7.0`; macOS via `pnpm release:desktop`, Windows in the local VM `winbuild-arm`) was published on 2026-12-06 as
+  the GitHub release `v0.7.0`, the repository's latest: created as a draft with the archives/installers/deltas, the three
+  manifests added last, then published. Each `latest/download/update-<target>.json` was read back identical to the local
+  file, and every archive and Windows delta (from 0.6.1, 0.6.0 and 0.5.0) it lists answered HTTP 200 with the listed size.
+  Both macOS notary verdicts Accepted; signature, stapled ticket and Gatekeeper checked on the extracted archives; all three
+  targets verified locally against `mygo.release.json`'s public key. No build was launched before the publication and no
+  update of an installed copy has been observed.
 - The Windows manifest of a second and later version lists a delta (`deltas[].url`,
   `dringgphone-mygo-<from>-to-<version>-windows-amd64.delta`). `release-windows.ps1` does not copy that file to the
   distribution folder yet: for 0.3.0 and 0.3.1 it was taken from MyGo's `release-work/<id>/output/windows-amd64/` and uploaded with the

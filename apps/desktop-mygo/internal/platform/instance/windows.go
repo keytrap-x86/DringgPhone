@@ -385,17 +385,13 @@ func (s *winServer) Close() error {
 		loopEnded, handlersEnded := false, false
 		for !(loopEnded && handlersEnded) && time.Now().Before(deadline) {
 			s.mu.Lock()
-			var hs []windows.Handle
 			if s.cur != 0 {
-				hs = append(hs, s.cur)
+				_ = windows.CancelIoEx(s.cur, nil)
 			}
 			for c := range s.conns {
-				hs = append(hs, c)
+				_ = windows.CancelIoEx(c, nil)
 			}
 			s.mu.Unlock()
-			for _, h := range hs {
-				_ = windows.CancelIoEx(h, nil)
-			}
 			var loop, handlers <-chan struct{} // a nil channel is never ready: no busy loop once one side is done
 			if !loopEnded {
 				loop = s.loopDone

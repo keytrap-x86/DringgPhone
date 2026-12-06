@@ -176,6 +176,9 @@ class Registry:
         if "observed_at" not in {row[1] for row in self._db.execute("PRAGMA table_info(accounts)")}:
             self._db.execute("ALTER TABLE accounts ADD COLUMN observed_at INTEGER")
         self._db.execute("CREATE UNIQUE INDEX IF NOT EXISTS accounts_client_key ON accounts(tenant,client_account_id)")
+        self._db.execute("CREATE INDEX IF NOT EXISTS revocations_expires ON revocations(expires)")
+        self._db.execute("CREATE INDEX IF NOT EXISTS calls_expires ON calls(expires)")
+        self._db.execute("CREATE INDEX IF NOT EXISTS devices_installation ON devices(installation)")
         try:
             with self._transaction():
                 check = self._db.execute("SELECT value FROM vault_check WHERE id=1").fetchone()
@@ -202,6 +205,7 @@ class Registry:
                     "handoff TEXT NOT NULL REFERENCES handoffs(id) ON DELETE CASCADE,"
                     "installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,"
                     "declined INTEGER NOT NULL DEFAULT 0 CHECK(declined IN (0,1)),PRIMARY KEY(handoff,installation))")
+                self._db.execute("CREATE INDEX IF NOT EXISTS handoff_targets_installation ON handoff_targets(installation)")
                 self._db.execute("CREATE TABLE IF NOT EXISTS handoff_revisions("
                     "installation TEXT PRIMARY KEY REFERENCES installations(id) ON DELETE CASCADE,"
                     "value INTEGER NOT NULL CHECK(value>=0),digest BLOB NOT NULL)")
@@ -360,7 +364,20 @@ class Registry:
                 yield
                 self._db.execute("COMMIT")
             except BaseException:
-                self._db.execute("ROLLBACK")
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
+    @contextlib.contextmanager
+    def _read_transaction(self):
+        with self._lock:
+            self._db.execute("BEGIN DEFERRED")
+            try:
+                yield
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
 
     def _changed(self):
@@ -763,9 +780,26 @@ class Registry:
         deadline = time.monotonic() + wait
         while after == result["revision"] and time.monotonic() < deadline:
             time.sleep(min(0.1, max(0, deadline - time.monotonic())))
-            with self._transaction():
-                result = self._realtime_snapshot(principal, direct_recovery=direct_recovery)
-            self._scrub_wal()
+            needs_write = False
+            with self._read_transaction():
+                self._principal(principal)
+                current_rev = self._db.execute("SELECT value FROM metadata WHERE key='realtime_revision'").fetchone()[0]
+                if current_rev != result["revision"]:
+                    needs_write = True
+                else:
+                    now = self.clock()
+                    if self._db.execute("SELECT 1 FROM realtime_devices WHERE expires>0 AND expires<=? LIMIT 1", (now,)).fetchone() is not None:
+                        needs_write = True
+                    elif self._db.execute(
+                        "SELECT 1 FROM handoffs WHERE (state='offered' AND expires<=?) OR (state='claimed' AND claim_deadline<=?) "
+                        "OR (finished IS NOT NULL AND finished+?<=?) LIMIT 1",
+                        (now, now, HANDOFF_LISTING_SECONDS, now),
+                    ).fetchone() is not None:
+                        needs_write = True
+            if needs_write:
+                with self._transaction():
+                    result = self._realtime_snapshot(principal, direct_recovery=direct_recovery)
+                self._scrub_wal()
         if handoff:
             # After deadlines were applied, including at the end of a held poll. Opt-in: old clients reject unknown fields.
             with self._transaction():
@@ -843,7 +877,7 @@ class Registry:
 
     def account_configuration_view(self, principal: Principal, account=None):
         """Owner-scoped credentials and native readiness, atomic across API/worker database connections."""
-        with self._transaction():
+        with self._read_transaction():
             result = self.list_accounts(principal) if account is None else self.get_account(principal, account)
             generation = self._db.execute("SELECT value FROM metadata WHERE key='generation'").fetchone()[0]
             applied = self._db.execute("SELECT value FROM metadata WHERE key='applied_generation'").fetchone()[0]
@@ -1018,7 +1052,7 @@ class Registry:
             old_identity = self._db.execute("SELECT identity_hash FROM presence_accounts WHERE id=?", (account,)).fetchone()[0]
             if old_identity != identity:
                 # Old credential knowledge must not keep access after the provider password/identity changes.
-                for table in ("devices", "presence_members", "presence_aliases", "realtime_ready", "realtime_enabled"):
+                for table in ("devices", "presence_members", "presence_aliases", "realtime_ready", "realtime_enabled", "master_preferences"):
                     self._db.execute("DELETE FROM " + table + " WHERE account=? AND installation!=?", (account, principal.installation_id))
                 self._db.execute("UPDATE presence_accounts SET identity_hash=? WHERE id=?", (identity, account))
             revision = row["revision"] + 1
@@ -1040,7 +1074,7 @@ class Registry:
 
     def account_status(self, principal: Principal, account: str) -> dict:
         """Owner-scoped availability only. Never return provider or device credentials from status polling."""
-        with self._transaction():
+        with self._read_transaction():
             return self._account_status(self._account(principal, account))
 
     def set_account_enabled(self, principal: Principal, account: str, enabled: bool) -> dict:
@@ -1262,7 +1296,7 @@ class Registry:
 
     def render_snapshot(self) -> dict:
         """Trusted renderer-only plaintext view. Never serialize to HTTP, logs or persistent storage."""
-        with self._transaction():
+        with self._read_transaction():
             accounts = []
             for row in self._db.execute("SELECT * FROM accounts ORDER BY id").fetchall():
                 devices = []

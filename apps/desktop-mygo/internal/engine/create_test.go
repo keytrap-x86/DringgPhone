@@ -480,18 +480,18 @@ func TestServerAuthAllowedTable(t *testing.T) {
 // Parity: ENG-018.
 func TestTrustBundleReplacementIsASingleRenameAndFailureCleansUp(t *testing.T) {
 	dir := t.TempDir()
-	dest, tmp := filepath.Join(dir, trustBundleName), filepath.Join(dir, ".tmp-x")
+	dest := filepath.Join(dir, trustBundleName)
 	if err := os.WriteFile(dest, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeBundle(dir, tmp, dest, []byte("new")); err != nil {
+	if err := writeBundle(dir, dest, []byte("new")); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(dest); string(b) != "new" {
 		t.Errorf("bundle %q", b)
 	}
-	if _, err := os.Stat(tmp); !os.IsNotExist(err) {
-		t.Errorf("temporary file still there: %v", err)
+	if matches, _ := filepath.Glob(filepath.Join(dir, trustTempPrefix+"*")); len(matches) != 0 {
+		t.Errorf("temporary files still there: %v", matches)
 	}
 	// Failure: the destination is a non-empty directory, so the rename fails; configureWith removes the temp file
 	// and keeps the system trust.

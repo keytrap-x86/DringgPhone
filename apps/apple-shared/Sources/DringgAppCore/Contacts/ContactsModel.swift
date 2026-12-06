@@ -72,11 +72,16 @@ public final class ContactsModel {
     }
 
     public func search(_ query: String) -> [Contact] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let number = DialInput.sanitisePaste(q)
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty { return contacts }
+        let number = DialInput.sanitisePaste(q.lowercased())
+        let checkNumber = !number.isEmpty && number != q.lowercased()
         return contacts.filter { c in
-            q.isEmpty || [c.name, c.address, c.email, c.notes].contains { $0.lowercased().contains(q) }
-                || (!number.isEmpty && number != q && c.address.lowercased().contains(number))
+            c.name.range(of: q, options: .caseInsensitive) != nil
+                || c.address.range(of: q, options: .caseInsensitive) != nil
+                || c.email.range(of: q, options: .caseInsensitive) != nil
+                || c.notes.range(of: q, options: .caseInsensitive) != nil
+                || (checkNumber && c.address.range(of: number, options: .caseInsensitive) != nil)
         }
     }
 
@@ -137,10 +142,12 @@ public final class ContactsModel {
         contacts = sorted(next)
     }
     private func sorted(_ contacts: [Contact]) -> [Contact] {
-        contacts.sorted { a, b in
-            if a.name.lowercased() != b.name.lowercased() { return a.name.lowercased() < b.name.lowercased() }
-            return a.address < b.address
-        }
+        contacts.map { ($0.name.lowercased(), $0) }
+            .sorted { a, b in
+                if a.0 != b.0 { return a.0 < b.0 }
+                return a.1.address < b.1.address
+            }
+            .map(\.1)
     }
 }
 
@@ -198,12 +205,24 @@ public enum ContactsCSV {
 
     public static func validateBook(_ contacts: [Contact]) throws {
         guard contacts.count <= maxContacts else { throw ContactsError.tooMany }
-        var ids = Set<UUID>(), addresses = Set<String>()
+        var csvBytes = 26 // "name,address,email,notes\r\n"
+        var ids = Set<UUID>(minimumCapacity: contacts.count)
+        var addresses = Set<String>(minimumCapacity: contacts.count)
         for contact in contacts {
             guard try validated(contact) == contact, ids.insert(contact.id).inserted else { throw ContactsError.invalidFile }
             guard addresses.insert(addressKey(contact.address)).inserted else { throw ContactsError.duplicate }
+            csvBytes += 13 + contact.name.utf8.count + contact.address.utf8.count
+                + contact.email.utf8.count + contact.notes.utf8.count
+                + quoteCount(contact.name) + quoteCount(contact.address)
+                + quoteCount(contact.email) + quoteCount(contact.notes)
         }
-        guard encode(contacts).utf8.count <= maxImportBytes else { throw ContactsError.tooLarge }
+        guard csvBytes <= maxImportBytes else { throw ContactsError.tooLarge }
+    }
+
+    private static func quoteCount(_ s: String) -> Int {
+        var n = 0
+        for b in s.utf8 where b == 0x22 { n += 1 }
+        return n
     }
 
     public static func encode(_ contacts: [Contact]) -> String { csv(contacts, ids: false) }

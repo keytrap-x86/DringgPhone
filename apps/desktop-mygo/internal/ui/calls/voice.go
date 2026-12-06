@@ -113,6 +113,11 @@ func (d *Dest) voiceCall(f shell.Frame) (domain.CallInfo, bool) {
 			return domain.CallInfo{}, false
 		}
 	}
+	if m := d.move; m != nil {
+		if _, in := s.Calls[m.call]; in {
+			return domain.CallInfo{}, false
+		}
+	}
 	if cs, ok := d.svc.Consultation().Get(); ok {
 		if _, in := s.Calls[cs.Source]; in {
 			return domain.CallInfo{}, false

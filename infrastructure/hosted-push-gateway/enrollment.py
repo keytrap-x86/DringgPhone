@@ -76,6 +76,7 @@ class DeviceEnrollment:
             db.execute("CREATE INDEX IF NOT EXISTS enrollment_challenges_peer ON enrollment_challenges(peer,expires)")
             db.execute("""CREATE TABLE IF NOT EXISTS enrollment_rates(
                 bucket BLOB PRIMARY KEY, count INTEGER NOT NULL, expires INTEGER NOT NULL)""")
+            db.execute("CREATE INDEX IF NOT EXISTS enrollment_rates_expires ON enrollment_rates(expires)")
 
     @staticmethod
     def _peer(peer):
@@ -127,6 +128,7 @@ class DeviceEnrollment:
         require(isinstance(bearer_hash, str) and re.fullmatch(r"[0-9a-f]{64}", bearer_hash) is not None)
         name = text(body["installation_name"], 80)
         fingerprint, peer_hash = hashlib.sha256(canonical).digest(), self._peer(peer)
+        error, result = None, None
         with self.registry._transaction():
             now, db = int(self.registry.clock()), self.registry._db
             self._cleanup(now)
@@ -137,19 +139,23 @@ class DeviceEnrollment:
                 client_nonce=? AND bearer_hash=? AND name=? AND peer=? AND completed IS NULL AND expires>?""",
                 (fingerprint, body["client_nonce"], bytes.fromhex(bearer_hash), name, peer_hash, now)).fetchone()
             if old:
-                return {"challenge_id": old["id"], "nonce": old["nonce"], "expires_at": old["expires"]}
-            require(db.execute("SELECT COUNT(*) FROM enrollment_challenges").fetchone()[0] < self.limits.challenges,
-                    "enrollment_capacity", 503)
-            if db.execute("SELECT COUNT(*) FROM enrollment_challenges WHERE peer=? AND completed IS NULL", (peer_hash,)).fetchone()[0] >= self.limits.challenges_per_peer:
+                result = {"challenge_id": old["id"], "nonce": old["nonce"], "expires_at": old["expires"]}
+            elif db.execute("SELECT COUNT(*) FROM enrollment_challenges").fetchone()[0] >= self.limits.challenges:
+                error = GatewayError(503, "enrollment_capacity")
+            elif db.execute("SELECT COUNT(*) FROM enrollment_challenges WHERE peer=? AND completed IS NULL", (peer_hash,)).fetchone()[0] >= self.limits.challenges_per_peer:
                 earliest = db.execute("SELECT MIN(expires) FROM enrollment_challenges WHERE peer=? AND completed IS NULL", (peer_hash,)).fetchone()[0]
-                raise GatewayError(429, "rate_limited", retry_after=max(1, earliest - now))
-            challenge, nonce = _id("dge_"), _encode(secrets.token_bytes(32))
-            expires = now + self.limits.ttl
-            db.execute("""INSERT INTO enrollment_challenges
-                (id,nonce,fingerprint,public_key,client_nonce,bearer_hash,name,peer,created,expires)
-                VALUES(?,?,?,?,?,?,?,?,?,?)""", (challenge, nonce, fingerprint, canonical, body["client_nonce"],
-                                               bytes.fromhex(bearer_hash), name, peer_hash, now, expires))
-            return {"challenge_id": challenge, "nonce": nonce, "expires_at": expires}
+                error = GatewayError(429, "rate_limited", retry_after=max(1, earliest - now))
+            else:
+                challenge, nonce = _id("dge_"), _encode(secrets.token_bytes(32))
+                expires = now + self.limits.ttl
+                db.execute("""INSERT INTO enrollment_challenges
+                    (id,nonce,fingerprint,public_key,client_nonce,bearer_hash,name,peer,created,expires)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""", (challenge, nonce, fingerprint, canonical, body["client_nonce"],
+                                                   bytes.fromhex(bearer_hash), name, peer_hash, now, expires))
+                result = {"challenge_id": challenge, "nonce": nonce, "expires_at": expires}
+        if error is not None:
+            raise error
+        return result
 
     def complete(self, body, *, peer="local"):
         object_keys(body, {"challenge_id", "signature"}, {"challenge_id", "signature"})
@@ -185,26 +191,31 @@ class DeviceEnrollment:
                     error = GatewayError(401, "invalid_enrollment_proof")
                 if error is None:
                     # Revocation is authoritative even for a fresh proof. Do not turn a logged-out bearer back on.
-                    require(db.execute("SELECT 1 FROM revocations WHERE bearer_hash=? AND expires>?",
-                                       (row["bearer_hash"], now)).fetchone() is None, "enrollment_revoked", 403)
-                    existing = db.execute("""SELECT i.id,i.tenant,i.bearer_hash FROM enrollment_keys k
-                        JOIN installations i ON i.id=k.installation WHERE k.fingerprint=?""", (row["fingerprint"],)).fetchone()
-                    if existing is not None:
-                        require(existing["bearer_hash"] == row["bearer_hash"], "enrollment_conflict", 409)
-                        installation, tenant = existing["id"], existing["tenant"]
+                    if db.execute("SELECT 1 FROM revocations WHERE bearer_hash=? AND expires>?",
+                                  (row["bearer_hash"], now)).fetchone() is not None:
+                        error = GatewayError(403, "enrollment_revoked")
                     else:
-                        require(db.execute("SELECT 1 FROM installations WHERE bearer_hash=?", (row["bearer_hash"],)).fetchone() is None,
-                                "enrollment_conflict", 409)
-                        require(db.execute("SELECT COUNT(*) FROM tenants").fetchone()[0] < self.registry.limits.tenants,
-                                "enrollment_capacity", 503)
-                        tenant, installation = _id("ten_"), _id("ins_")
-                        db.execute("INSERT INTO tenants VALUES(?,?)", (tenant, now))
-                        db.execute("INSERT INTO installations VALUES(?,?,?,?,?)", (installation, tenant, row["bearer_hash"], row["name"], now))
-                        db.execute("INSERT INTO enrollment_keys VALUES(?,?,?)", (row["fingerprint"], row["public_key"], installation))
-                        # No device SIP object/account exists until the normal authenticated provisioning APIs run.
-                    db.execute("UPDATE enrollment_challenges SET completed=?,signature_hash=?,installation=? WHERE id=?",
-                               (now, proof_hash, installation, row["id"]))
-                    result = {"installation_id": installation, "tenant_id": tenant}
+                        existing = db.execute("""SELECT i.id,i.tenant,i.bearer_hash FROM enrollment_keys k
+                            JOIN installations i ON i.id=k.installation WHERE k.fingerprint=?""", (row["fingerprint"],)).fetchone()
+                        if existing is not None:
+                            if existing["bearer_hash"] != row["bearer_hash"]:
+                                error = GatewayError(409, "enrollment_conflict")
+                            else:
+                                installation, tenant = existing["id"], existing["tenant"]
+                        elif db.execute("SELECT 1 FROM installations WHERE bearer_hash=?", (row["bearer_hash"],)).fetchone() is not None:
+                            error = GatewayError(409, "enrollment_conflict")
+                        elif db.execute("SELECT COUNT(*) FROM tenants").fetchone()[0] >= self.registry.limits.tenants:
+                            error = GatewayError(503, "enrollment_capacity")
+                        else:
+                            tenant, installation = _id("ten_"), _id("ins_")
+                            db.execute("INSERT INTO tenants VALUES(?,?)", (tenant, now))
+                            db.execute("INSERT INTO installations VALUES(?,?,?,?,?)", (installation, tenant, row["bearer_hash"], row["name"], now))
+                            db.execute("INSERT INTO enrollment_keys VALUES(?,?,?)", (row["fingerprint"], row["public_key"], installation))
+                            # No device SIP object/account exists until the normal authenticated provisioning APIs run.
+                    if error is None:
+                        db.execute("UPDATE enrollment_challenges SET completed=?,signature_hash=?,installation=? WHERE id=?",
+                                   (now, proof_hash, installation, row["id"]))
+                        result = {"installation_id": installation, "tenant_id": tenant}
         if error is not None:
             raise error
         return result

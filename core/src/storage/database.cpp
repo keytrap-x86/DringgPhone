@@ -13,6 +13,7 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -325,23 +326,31 @@ ProcessLock::ProcessLock(const std::string& path) {
     // Same creation rule as prepare_file(): a new file is 0600.
     const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (fd < 0) return;  // missing directory etc.: Database::open reports it
+    int err = EINVAL;
+#if defined(F_OFD_SETLK)
     struct flock lock {};
     lock.l_type = F_WRLCK;
     lock.l_whence = SEEK_SET;
     lock.l_start = static_cast<off_t>(kLockOffset);
     lock.l_len = 1;
-#if defined(F_OFD_SETLK)
-    const int cmd = F_OFD_SETLK;  // per open file description (macOS, Linux)
-#else
-    const int cmd = F_SETLK;      // per process
-#endif
-    if (::fcntl(fd, cmd, &lock) == 0) {
+    if (::fcntl(fd, F_OFD_SETLK, &lock) == 0) {
         fd_ = fd;
         return;
     }
-    const int err = errno;
+    err = errno;
+#endif
+    if (err == EINVAL || err == ENOSYS) {
+        // Fallback when F_OFD_SETLK is absent at compile time or unsupported by
+        // the running kernel (e.g. macOS < 15 / iOS < 18 / Android): flock() is
+        // per open-file-description and survives prepare_file()'s close(fd).
+        if (::flock(fd, LOCK_EX | LOCK_NB) == 0) {
+            fd_ = fd;
+            return;
+        }
+        err = errno;
+    }
     ::close(fd);
-    if (err == EAGAIN || err == EACCES) {
+    if (err == EAGAIN || err == EACCES || err == EWOULDBLOCK) {
         throw Error("the database is in use by another DringgPhone engine (another app instance or process); "
                     "only one engine may use a database file at a time");
     }

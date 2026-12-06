@@ -464,18 +464,19 @@ func (d *Dest) submit(c *ui.Context, loc i18n.Localizer) {
 				finish()
 				return
 			}
+			fm.saving = true
 			d.core.SetPickupAlone(settings.ID, fm.pickup.alone, func() {
 				if d.acc.form == fm {
 					finish()
 				}
 			})
-			fm.saving = true
 		}
 		savePickup := func() {
 			if fm.pickup.code == fm.pickup.initial {
 				saveAlone()
 				return
 			}
+			fm.saving = true
 			d.core.SetPickupCode(settings.ID, fm.pickup.code, func(problem domain.PickupProblem) {
 				if d.acc.form != fm {
 					return
@@ -483,15 +484,18 @@ func (d *Dest) submit(c *ui.Context, loc i18n.Localizer) {
 				if problem != domain.PickupOK {
 					fm.saving = false
 					fm.err = domain.Some(domain.NewPresentableError(loc.P(i18n.PickupSettingsLabel), PickupProblemText(loc, problem)))
+					if d.acc.pending != nil {
+						d.acc.guardOpen = true
+					}
 					return
 				}
 				saveAlone()
 			})
-			fm.saving = true
 		}
 		if fm.park.dirty() {
 			// the parking settings are the app's preferences, saved once the account is
 			park := fm.park.settings()
+			fm.saving = true
 			d.core.SetParkSettings(settings.ID, park, func(problem domain.ParkProblem) {
 				if d.acc.form != fm {
 					return
@@ -499,11 +503,13 @@ func (d *Dest) submit(c *ui.Context, loc i18n.Localizer) {
 				if problem != domain.ParkOK {
 					fm.saving = false
 					fm.err = domain.Some(domain.NewPresentableError(loc.H(i18n.MoveSettingsTitle), ParkProblemText(loc, problem)))
+					if d.acc.pending != nil {
+						d.acc.guardOpen = true
+					}
 					return
 				}
 				savePickup()
 			})
-			fm.saving = true
 			return
 		}
 		savePickup()

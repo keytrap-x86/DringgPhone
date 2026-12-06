@@ -108,6 +108,12 @@ func callOf(identifier string) (platform.NotificationKind, domain.CallID, bool) 
 // ActionFor maps what the user did (notification identifier, action id; nil or "default" = body clicked) to a
 // NotificationAction. Unknown identifiers/actions and Answer/Decline on a missed call give ok=false.
 func ActionFor(identifier string, actionID *string) (platform.NotificationAction, bool) {
+	if rest, ok := strings.CutPrefix(identifier, "handoff."); ok && rest != "" {
+		if actionID == nil || *actionID == ActionIDDefault {
+			return platform.OpenAction(), true
+		}
+		return platform.NotificationAction{}, false
+	}
 	kind, call, ok := callOf(identifier)
 	if !ok {
 		return platform.NotificationAction{}, false

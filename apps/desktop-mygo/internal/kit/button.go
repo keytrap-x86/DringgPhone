@@ -2,6 +2,7 @@ package kit
 
 import (
 	"math"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -253,6 +254,21 @@ func DisabledSolidLook(env theme.Env, v ButtonVariant) (bg, fg ui.Color, ok bool
 	return DisabledSolidLookOn(env, v, env.P.Surface)
 }
 
+type disabledSolidKey struct {
+	dark, hc bool
+	v        ButtonVariant
+	surface  ui.Color
+}
+
+type disabledSolidVal struct {
+	bg, fg ui.Color
+}
+
+var (
+	disabledSolidMu    sync.RWMutex
+	disabledSolidCache = map[disabledSolidKey]disabledSolidVal{}
+)
+
 // DisabledSolidLookOn is DisabledSolidLook for a button that sits on surface (a card, a dialog body, a muted band) instead of the
 // page surface: the fill is the variant's fill dimmed over THAT colour, and the label reaches the ratio against that fill.
 func DisabledSolidLookOn(env theme.Env, v ButtonVariant, surface ui.Color) (bg, fg ui.Color, ok bool) {
@@ -260,6 +276,13 @@ func DisabledSolidLookOn(env theme.Env, v ButtonVariant, surface ui.Color) (bg, 
 	case VariantDefault, VariantDestructive, VariantSuccess, VariantDanger:
 	default:
 		return ui.Transparent, ui.Transparent, false
+	}
+	key := disabledSolidKey{dark: env.Dark, hc: env.HighContrast, v: v, surface: surface}
+	disabledSolidMu.RLock()
+	cached, found := disabledSolidCache[key]
+	disabledSolidMu.RUnlock()
+	if found {
+		return cached.bg, cached.fg, true
 	}
 	l := ButtonLook(env, v, State{})
 	a := tokens.DisabledOpacity
@@ -271,7 +294,13 @@ func DisabledSolidLookOn(env theme.Env, v ButtonVariant, surface ui.Color) (bg, 
 		// moved to a darker blue on grey, which read as blue on grey), then toward black or white until it reaches the ratio.
 		fg = neutralOf(fg)
 	}
-	return bg, ensureContrast(fg, bg, need), true
+	fg = ensureContrast(fg, bg, need)
+	disabledSolidMu.Lock()
+	if len(disabledSolidCache) < 128 {
+		disabledSolidCache[key] = disabledSolidVal{bg: bg, fg: fg}
+	}
+	disabledSolidMu.Unlock()
+	return bg, fg, true
 }
 
 // neutralOf is the grey of the same relative luminance as c.

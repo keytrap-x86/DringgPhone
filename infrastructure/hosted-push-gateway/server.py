@@ -5,6 +5,7 @@ import ipaddress
 import json
 import math
 import os
+import signal
 import socket
 import sqlite3
 import threading
@@ -30,21 +31,47 @@ class RateLimiter:
     def __init__(self, clock=time.monotonic):
         self.clock = clock
         self._entries = {}
+        self._checks = 0
         self._lock = threading.Lock()
+
+    def _sweep(self, now: float):
+        for old in list(self._entries):
+            old_window, events = self._entries[old]
+            while events and events[0] <= now - old_window:
+                events.popleft()
+            if not events:
+                del self._entries[old]
 
     def check(self, key: str, limit: int, window: int = 60):
         with self._lock:
             now = self.clock()
-            for old in list(self._entries):
-                events = self._entries[old]
-                while events and events[0] <= now - window:
+            self._checks += 1
+            entry = self._entries.get(key)
+            if entry is not None:
+                old_window, events = entry
+                cutoff = now - old_window
+                while events and events[0] <= cutoff:
                     events.popleft()
                 if not events:
-                    del self._entries[old]
-            if key not in self._entries and len(self._entries) >= 4096:
-                earliest = min(events[0] for events in self._entries.values())
-                raise GatewayError(429, "rate_limited", retry_after=max(1, math.ceil(earliest + window - now)))
-            events = self._entries.setdefault(key, collections.deque())
+                    del self._entries[key]
+                    entry = None
+            if self._checks >= 64 or (entry is None and len(self._entries) >= 4096):
+                self._checks = 0
+                self._sweep(now)
+                entry = self._entries.get(key)
+            if entry is None and len(self._entries) >= 4096:
+                earliest = min(events[0] + old_window for old_window, events in self._entries.values())
+                raise GatewayError(429, "rate_limited", retry_after=max(1, math.ceil(earliest - now)))
+            if entry is None:
+                events = collections.deque()
+                self._entries[key] = (window, events)
+            else:
+                old_window, events = entry
+                if old_window != window:
+                    cutoff = now - window
+                    while events and events[0] <= cutoff:
+                        events.popleft()
+                    self._entries[key] = (window, events)
             if len(events) >= limit:
                 raise GatewayError(429, "rate_limited", retry_after=max(1, math.ceil(events[0] + window - now)))
             events.append(now)
@@ -54,7 +81,8 @@ class Api:
     def __init__(self, registry: Registry, *, configuration_waiter=None, clock=time.monotonic):
         self.registry = registry
         self.enrollment = DeviceEnrollment(registry)
-        self.rates = RateLimiter()
+        self.rates = RateLimiter(clock=clock)
+        self.peer_rates = RateLimiter(clock=clock)
         self.configuration_waiter = configuration_waiter or registry.wait_for_configuration
         self.clock = clock
         self._realtime_lock = threading.Lock()
@@ -75,7 +103,7 @@ class Api:
 
     def dispatch(self, method: str, path: str, bearer: str, body: dict, peer="local", *, legacy_realtime=False, gateway_ready=None, direct_recovery=False, handoff=False):
         started = self.clock()
-        self.rates.check("peer:" + peer, 1024)
+        self.peer_rates.check("peer:" + peer, 1024)
         if path == "/healthz" and method == "GET":
             return 200, {"status": "source-foundation"}
         if path == "/v1/enrollment/begin" and method == "POST":
@@ -83,8 +111,8 @@ class Api:
         if path == "/v1/enrollment/complete" and method == "POST":
             return 201, self.enrollment.complete(body, peer=peer)
         if path == "/v1/enroll" and method == "POST":
-            self.rates.check("enroll:" + peer, 10)
-            self.rates.check("enroll:global", 60)
+            self.peer_rates.check("enroll:" + peer, 10)
+            self.peer_rates.check("enroll:global", 60)
             object_keys(body, {"invite", "installation_name", "installation_bearer"}, {"invite"})
             require("installation_bearer" not in body or isinstance(body["installation_bearer"], str), "invalid_bearer")
             return 201, self.registry.enroll(body["invite"], body.get("installation_name", "Android"),
@@ -231,6 +259,45 @@ class Handler(BaseHTTPRequestHandler):
         require(isinstance(value, dict), "json_object_required")
         return value
 
+    def handle(self):
+        self.close_connection = True
+        self.handle_one_request()
+
+    def handle_one_request(self):
+        self.close_connection = True
+        try:
+            self.raw_requestline = self.rfile.readline(65537)
+            if len(self.raw_requestline) > 65536:
+                self.send_error(414)
+                return
+            if not self.raw_requestline:
+                return
+            if not self.parse_request():
+                return
+            self._handle()
+        except (OSError, socket.timeout, TimeoutError):
+            self.close_connection = True
+
+    def send_error(self, code, message=None, explain=None):
+        self.close_connection = True
+        encoded = json.dumps({"error": "bad_request"}, separators=(",", ":")).encode()
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(encoded)
+        except (OSError, socket.timeout):
+            pass
+
+    @staticmethod
+    def _normalize_peer(raw: str) -> str:
+        addr = ipaddress.ip_address(raw)
+        return str(ipaddress.ip_network((addr, 64), strict=False)) if addr.version == 6 else str(addr)
+
     def _handle(self):
         self.close_connection = True
         retry_after = None
@@ -256,11 +323,18 @@ class Handler(BaseHTTPRequestHandler):
             require(len(gateway_accounts) <= 3 and len(gateway_accounts) == len(set(gateway_accounts)) and
                     all(ACCOUNT_ID.fullmatch(account) for account in gateway_accounts), "invalid_gateway_ready")
             peer = self.client_address[0]
-            if self.server.trust_proxy and self.headers.get("X-Real-IP"):
-                try:
-                    peer = str(ipaddress.ip_address(self.headers["X-Real-IP"]))
-                except ValueError:
-                    raise GatewayError(400, "invalid_proxy_header") from None
+            try:
+                peer = self._normalize_peer(peer)
+            except ValueError:
+                pass
+            if self.server.trust_proxy:
+                real_ips = self.headers.get_all("X-Real-IP", [])
+                require(len(real_ips) <= 1, "invalid_proxy_header")
+                if real_ips and real_ips[0]:
+                    try:
+                        peer = self._normalize_peer(real_ips[0])
+                    except ValueError:
+                        raise GatewayError(400, "invalid_proxy_header") from None
             status, result = self.server.api.dispatch(self.command, parts.path, bearer, self._body(), peer,
                                                      legacy_realtime=not lease_headers, gateway_ready=set(gateway_accounts),
                                                      direct_recovery=bool(recovery_headers), handoff=bool(handoff_headers))
@@ -377,6 +451,10 @@ def main():
             except Exception:
                 pass
     threading.Thread(target=housekeeping, daemon=True).start()
+    def _shutdown(*_):
+        threading.Thread(target=server.shutdown, daemon=True).start()
+    signal.signal(signal.SIGTERM, _shutdown)
+    signal.signal(signal.SIGINT, _shutdown)
     try:
         server.serve_forever(poll_interval=0.5)
     finally:

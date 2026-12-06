@@ -467,6 +467,12 @@ func (d *Dest) field(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 
 // query asks for the suggestions of the typed text once the typing paused (the debounce), and keeps only the answer that is
 // still about the text in the field.
+// Hidden implements shell.Hider: clears in-flight suggestion query markers when the window closes to the tray
+// so reopening re-queries if a SlowJob callback was dropped.
+func (d *Dest) Hidden() {
+	d.asked = ""
+}
+
 func (d *Dest) query(c *ui.Context, f shell.Frame) {
 	if d.text == "" {
 		d.items, d.itemsFor, d.asked = nil, "", ""

@@ -25,6 +25,7 @@ function Ensure-DringgLLVM {
     }
     New-Item -ItemType Directory -Path $toolsDirectory -Force | Out-Null
     $extractionLog = Join-Path $script:RepoRoot 'build\llvm-extract.log'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $extractionLog) -Force | Out-Null
     & $extractorPath x $archive "-o$toolsDirectory" -y 'bin/clang.exe' 'bin/lld-link.exe' 'lib/clang/*' *> $extractionLog
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $compiler) -or -not (Test-Path -LiteralPath $linker)) {
         throw "Portable LLVM extraction failed; see $extractionLog"

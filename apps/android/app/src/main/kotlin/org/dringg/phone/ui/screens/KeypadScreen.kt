@@ -135,8 +135,11 @@ fun KeypadScreen(state: AppState, dial: DialUi, padSendsTones: Boolean, actions:
         val byHeight = (maxHeight - if (state.profiles.isEmpty()) 330.dp else 250.dp) / 4.6f
         val density = LocalDensity.current
         val textMeasurer = rememberTextMeasurer()
-        val lettersWidth = with(density) {
-            textMeasurer.measure("WXYZ", MaterialTheme.typography.bodySmall).size.width.toDp()
+        val bodySmall = MaterialTheme.typography.bodySmall
+        val lettersWidth = androidx.compose.runtime.remember(density, bodySmall) {
+            with(density) {
+                textMeasurer.measure("WXYZ", bodySmall).size.width.toDp()
+            }
         }
         val keySize = minOf(byWidth, maxOf(byHeight.coerceIn(60.dp, 92.dp), lettersWidth + 8.dp))
         val pad: @Composable () -> Unit = {

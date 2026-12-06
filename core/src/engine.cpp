@@ -287,7 +287,7 @@ dg_status Engine::start() {
     return DG_OK;
 }
 
-void Engine::stop() {
+bool Engine::stop() {
     if (thread_.joinable()) {
         // Rule 5: reject new commands; everything queued before still runs.
         Task stop_task = [this] {
@@ -300,6 +300,7 @@ void Engine::stop() {
         thread_.join();  // engine thread hangs up, destroys PJSUA2, exits
     }
     events_.stop();      // drain remaining events, then join
+    return audio_quiet_;
 }
 
 dg_status Engine::run_on_engine(const Task& task) {
@@ -734,8 +735,7 @@ void Engine::poll_loop() {
     DG_ASSERT_ENGINE_THREAD();
     while (!stop_requested_) {
         waker_.clear_pending();
-        run_commands();
-        after_poll_slice();
+        if (run_commands()) after_poll_slice();
         if (presence_) presence_->reap();
         if (!dns_active_.empty() && std::chrono::steady_clock::now() >= hosts_refresh_at_) {
             try {
@@ -748,8 +748,7 @@ void Engine::poll_loop() {
             }
         }
         if (stop_requested_) break;
-        network_poll(std::chrono::steady_clock::now());
-        after_poll_slice();
+        if (network_poll(std::chrono::steady_clock::now())) after_poll_slice();
         try {
             handle_events(kPollSliceMs);
         } catch (...) {
@@ -814,20 +813,33 @@ void Engine::on_transport_disconnected(const void* transport) {
     if (accounts_) accounts_->on_transport_disconnected(transport);
 }
 
-void Engine::network_poll(std::chrono::steady_clock::time_point now) {
+bool Engine::network_poll(std::chrono::steady_clock::time_point now) {
+    bool active = false;
     try {
-        if (network_settle_due_ && now >= *network_settle_due_) finish_network_change();
+        if (network_settle_due_ && now >= *network_settle_due_) {
+            active = true;
+            finish_network_change();
+        }
         if (network_change_due_ && now >= *network_change_due_) {
+            active = true;
             network_change_due_.reset();
             run_network_change();
         }
-        if (!reinvite_retry_.empty()) retry_reinvites(now);
-        if (!media_watch_.empty() && now >= media_watch_next_) check_media_watch(now);
+        if (!reinvite_retry_.empty()) {
+            active = true;
+            retry_reinvites(now);
+        }
+        if (!media_watch_.empty() && now >= media_watch_next_) {
+            active = true;
+            check_media_watch(now);
+        }
     } catch (...) {
+        active = true;
         std::string message;
         map_exception(std::current_exception(), message);
         log::error("network change recovery failed: " + message);
     }
+    return active;
 }
 
 void Engine::run_network_change() {
@@ -1029,8 +1041,9 @@ void Engine::check_media_watch(std::chrono::steady_clock::time_point now) {
     media_watch_ = std::move(keep);
 }
 
-void Engine::run_commands() {
-    for (Command* cmd : commands_.take_all()) {
+bool Engine::run_commands() {
+    auto batch = commands_.take_all();
+    for (Command* cmd : batch) {
         if (!cmd->task) {
             std::unique_ptr<Command> owned(cmd);
             try {
@@ -1045,6 +1058,7 @@ void Engine::run_commands() {
         cmd->status = execute(*cmd->task, cmd->error);
         cmd->done.set_value();  // cmd may be destroyed from here on
     }
+    return !batch.empty();
 }
 
 // Runs on the engine thread outside every PJSUA2 callback: the safe point
@@ -1104,13 +1118,13 @@ void Engine::shutdown_endpoint() noexcept {
     // CORE-038: the sound device worker must be gone before PJMEDIA is. If an
     // open is still blocked in the OS after SoundDevice::kShutdownWait, the
     // library is left alive (leaked) for the worker to finish on; see dringg.h.
-    bool audio_quiet = true;
+    audio_quiet_ = true;
     if (audio_devices_) {
-        audio_quiet = audio_devices_->shutdown();
+        audio_quiet_ = audio_devices_->shutdown();
         audio_devices_.reset();
     }
     waker_.close();
-    if (audio_quiet) {
+    if (audio_quiet_) {
         try {
             source::uninstall(pjsua_get_pjsip_endpt());
             endpoint_->libDestroy();

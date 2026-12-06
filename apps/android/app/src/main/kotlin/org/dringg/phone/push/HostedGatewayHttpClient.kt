@@ -263,7 +263,7 @@ class HostedGatewayHttpClient internal constructor(apiUrl: String, private val g
     private class HandoffAnswer(val status: Int, val body: String?, val retryAfterMillis: Long?)
 
     private fun handoffExchange(session: HostedGatewaySession, path: String, body: String): HandoffAnswer? {
-        val bearer = session.bearer.takeIf { it.matches(Regex("dpi_[A-Za-z0-9_-]{43}")) } ?: return null
+        val bearer = session.bearer.takeIf { it.matches(bearerRegex) } ?: return null
         val connection = try { openConnection(URI(origin + path)) } catch (_: Exception) { return null }
         val deadline = deadlines.schedule({ connection.disconnect() }, HandoffGatewayClient.REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         val bytes = body.encodeToByteArray()
@@ -389,12 +389,15 @@ class HostedGatewayHttpClient internal constructor(apiUrl: String, private val g
         }
     }
 
-    private fun String.checked(pattern: String): String = takeIf { matches(Regex(pattern)) } ?: invalidResponse()
+    private fun String.checked(pattern: String): String =
+        takeIf { matches(regexCache.computeIfAbsent(pattern, ::Regex)) } ?: invalidResponse()
     private inline fun <T> parse(block: () -> T): T = try { block() } catch (error: HostedGatewayFailure) { throw error }
         catch (_: Exception) { invalidResponse() }
     private fun invalidResponse(): Nothing = throw HostedGatewayFailure(HostedGatewayProblem.Response)
 
     companion object {
+        private val regexCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+        private val bearerRegex = Regex("dpi_[A-Za-z0-9_-]{43}")
         private val deadlines = Executors.newSingleThreadScheduledExecutor { runnable ->
             Thread(runnable, "dringg-hosted-deadline").apply { isDaemon = true }
         }

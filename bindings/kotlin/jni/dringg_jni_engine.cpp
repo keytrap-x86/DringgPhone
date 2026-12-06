@@ -229,11 +229,33 @@ DGJNI_FN(nEngineCreate)(JNIEnv* env, jclass, jbyteArray user_agent, jint log_lev
                 return DG_ERR_INTERNAL;
             }
         }
+        // Guard context teardown on any early return or exception before ownership transfers to Handle.
+        struct CtxGuard {
+            JNIEnv* env;
+            EngineContext* ctx;
+            ~CtxGuard() {
+                if (ctx != nullptr) teardown_context(env, ctx);
+            }
+        } ctx_guard{env, ctx.get()};
+
         ctx->event_sink = env->NewGlobalRef(event_sink);
+        if (ctx->event_sink == nullptr) {
+            env->ExceptionClear();
+            set_shim_error("failed to retain NativeEventSink global reference");
+            return DG_ERR_INTERNAL;
+        }
         if (log_sink != nullptr) {
             ctx->log_sink = env->NewGlobalRef(log_sink);
+            if (ctx->log_sink == nullptr) {
+                env->ExceptionClear();
+                set_shim_error("failed to retain NativeLogSink global reference");
+                return DG_ERR_INTERNAL;
+            }
             start_log_thread(ctx.get());
         }
+
+        // Pre-allocate Handle before dg_engine_create so nothing can throw after engine creation succeeds.
+        auto h = std::make_unique<Handle>();
 
         dg_engine_config c;
         std::memset(&c, 0, sizeof(c));
@@ -262,12 +284,13 @@ DGJNI_FN(nEngineCreate)(JNIEnv* env, jclass, jbyteArray user_agent, jint log_lev
         dg_engine* engine = nullptr;
         const dg_status st = dg_engine_create(&c, &engine);
         if (st != DG_OK || engine == nullptr) {
-            // No callback fires for an engine that was never created; release what this call made.
-            teardown_context(env, ctx.get());
+            // No callback fires for an engine that was never created; ctx_guard releases what this call made.
             return st != DG_OK ? st : DG_ERR_INTERNAL;
         }
-        auto* h = new Handle{engine, ctx.release()};
-        put_long(env, out_handle, 0, static_cast<jlong>(reinterpret_cast<intptr_t>(h)));
+        ctx_guard.ctx = nullptr;
+        h->engine = engine;
+        h->context = ctx.release();
+        put_long(env, out_handle, 0, static_cast<jlong>(reinterpret_cast<intptr_t>(h.release())));
         return DG_OK;
     });
 }

@@ -34,6 +34,10 @@ class IncomingCallActionReceiver : BroadcastReceiver() {
                 }
                 // The service owns the queued action. Release the broadcast even if earlier native work is delayed.
                 withTimeoutOrNull(8_000) { action.await() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: IllegalStateException) {
+                // Intent queue closed during manual exit.
             } finally {
                 pending.finish()
             }

@@ -76,8 +76,17 @@ final class RootViewController: UIViewController {
         ])
         tabs.didMove(toParent: self)
         observation = ObservationLoop { [weak self] in self?.render() }
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.renderReturnBarTitle() }
+    }
+
+    private func setReturnBarTimer(active: Bool) {
+        if active {
+            guard timer == nil else { return }
+            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.renderReturnBarTitle() }
+            }
+        } else {
+            timer?.invalidate()
+            timer = nil
         }
     }
 
@@ -104,29 +113,37 @@ final class RootViewController: UIViewController {
         let wantsCallScreen = (!state.calls.isEmpty || takingOver) && !nav.callScreenMinimized
         handoffBanner.render(env)
         bannerBox.isHidden = handoffBanner.isHidden
-        if wantsCallScreen, inCall == nil {
-            let vc = InCallViewController(env: env)
-            vc.modalPresentationStyle = .fullScreen
-            inCall = vc
-            topPresented.present(vc, animated: true)
-        } else if !wantsCallScreen, let vc = inCall {
+        if wantsCallScreen {
+            if let existing = inCall, existing.presentingViewController == nil && !existing.isBeingPresented {
+                inCall = nil
+            }
+            if inCall == nil, !topPresented.isBeingPresented && !topPresented.isBeingDismissed {
+                let vc = InCallViewController(env: env)
+                vc.modalPresentationStyle = .fullScreen
+                inCall = vc
+                topPresented.present(vc, animated: true)
+            }
+        } else if let vc = inCall {
             inCall = nil
             vc.presentingViewController?.dismiss(animated: true)
         }
         let showBar = !state.liveCalls.isEmpty && nav.callScreenMinimized
         returnBar.isHidden = !showBar
+        setReturnBarTimer(active: showBar)
         renderReturnBarTitle()
 
         // store errors (engine failures, intent failures)
-        if let e = state.lastError, e.id != shownError {
-            shownError = e.id
-            let a = UIAlertController(title: e.title, message: e.detail, preferredStyle: .alert)
-            a.addAction(UIAlertAction(title: L("OK"), style: .default) { [weak self] _ in self?.env.store.dismissError() })
-            topPresented.present(a, animated: true)
-        }
-        if case .failed(let e) = state.engine, shownError != e.id {
-            shownError = e.id
-            showError(e)
+        let host = topPresented
+        if !host.isBeingPresented && !host.isBeingDismissed {
+            if let e = state.lastError, e.id != shownError {
+                shownError = e.id
+                let a = UIAlertController(title: e.title, message: e.detail, preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: L("OK"), style: .default) { [weak self] _ in self?.env.store.dismissError() })
+                host.present(a, animated: true)
+            } else if case .failed(let e) = state.engine, shownError != e.id {
+                shownError = e.id
+                showError(e)
+            }
         }
     }
 

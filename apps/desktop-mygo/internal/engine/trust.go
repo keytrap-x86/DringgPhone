@@ -15,7 +15,6 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 	"unicode/utf8"
 
@@ -78,9 +77,7 @@ func configureWith(cfg dgcore.Config, roots func() [][]byte) dgcore.Config {
 		bundle.WriteByte('\n')
 	}
 	dest := filepath.Join(dir, trustBundleName)
-	tmp := filepath.Join(dir, trustTempPrefix+strconv.Itoa(os.Getpid())+trustTempSuffix)
-	if err := writeBundle(dir, tmp, dest, bundle.Bytes()); err != nil {
-		_ = os.Remove(tmp)
+	if err := writeBundle(dir, dest, bundle.Bytes()); err != nil {
 		return cfg
 	}
 	cfg.TLSCAFile = dest
@@ -88,26 +85,34 @@ func configureWith(cfg dgcore.Config, roots func() [][]byte) dgcore.Config {
 	return cfg
 }
 
-func writeBundle(dir, tmp, dest string, data []byte) error {
-	if err := os.MkdirAll(dir, 0o777); err != nil {
+func writeBundle(dir, dest string, data []byte) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.CreateTemp(dir, trustTempPrefix+"*"+trustTempSuffix)
 	if err != nil {
 		return err
 	}
+	tmp := f.Name()
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := f.Sync(); err != nil {
 		_ = f.Close()
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, dest) // replaces dest atomically (MoveFileEx REPLACE_EXISTING on Windows)
+	if err := os.Rename(tmp, dest); err != nil { // replaces dest atomically (MoveFileEx REPLACE_EXISTING on Windows)
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // serverAuthOID is id-kp-serverAuth (rustls-native-certs: PKIX_SERVER_AUTH).

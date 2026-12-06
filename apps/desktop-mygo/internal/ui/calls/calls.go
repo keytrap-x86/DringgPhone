@@ -101,6 +101,9 @@ func (d *Dest) Hidden() {
 		handle.CancelFocus()
 	}
 	d.transferOpeners = nil // handles must not retain the previous toolkit window's Context
+	for _, handle := range d.moveOpeners {
+		handle.CancelFocus()
+	}
 	d.moveOpeners, d.moveRestore = nil, nil
 	if d.move != nil {
 		d.move.opener, d.move.handle = nil, ui.Handle{}
@@ -111,6 +114,7 @@ func (d *Dest) Hidden() {
 		d.transfer.restore = false // an old window's opener must never focus its replacement
 		d.transfer.opener = nil
 		d.transfer.handle = ui.Handle{}
+		d.transfer.asked = ""
 	}
 	d.audioGeneration++
 	d.aud = callAudio{}
@@ -172,6 +176,9 @@ func (d *Dest) Observe(f shell.Frame) {
 			handle.CancelFocus()
 			delete(d.moveOpeners, key)
 		}
+	}
+	if _, ok := d.voiceCall(f); !ok {
+		d.stopVoice()
 	}
 }
 

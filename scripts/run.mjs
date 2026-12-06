@@ -18,16 +18,23 @@ const env = { ...process.env };
 const xcode = "/Applications/Xcode.app/Contents/Developer";
 if (isMac && !env.DEVELOPER_DIR && existsSync(xcode)) env.DEVELOPER_DIR = xcode;
 
-// With shell:true (Windows) Node joins the command line unquoted, so quote anything containing spaces.
-const q = (v) => (isWin && /\s/.test(v) && !/^".*"$/.test(v) ? `"${v}"` : v);
+// With shell:true (Windows) Node joins the command line unquoted, so quote empty args and anything with spaces or shell metacharacters.
+function quoteWinCmd(v) {
+  const s = String(v);
+  if (s === "") return '""';
+  if (!/[\s"&|<>^%!]/.test(s)) return s;
+  const escaped = s.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1");
+  return `"${escaped}"`.replace(/%/g, "^%");
+}
+const isBatchCmd = (cmd) => /\.(cmd|bat)$/i.test(cmd);
 function run(cmd, cmdArgs = [], opts = {}) {
-  // Windows: one command line for cmd.exe (what Node builds from command + args with shell:true anyway;
-  // passing them separately is deprecated, DEP0190).
-  const r = spawnSync(isWin ? [cmd, ...cmdArgs].map(q).join(" ") : cmd, isWin ? [] : cmdArgs, {
+  const useShell = isWin && (isBatchCmd(cmd) || (!cmd.includes("\\") && !cmd.includes("/") && !cmd.endsWith(".exe") && !onPath(`${cmd}.exe`)));
+  // Windows: one command line for cmd.exe when resolving .cmd/.bat shims (passing args separately with shell:true is DEP0190).
+  const r = spawnSync(useShell ? [cmd, ...cmdArgs].map(quoteWinCmd).join(" ") : cmd, useShell ? [] : cmdArgs, {
     cwd: opts.cwd ? join(ROOT, opts.cwd) : ROOT,
     env: { ...env, ...(opts.env || {}) },
     stdio: "inherit",
-    shell: isWin, // lets Windows resolve cmake.exe / .cmd shims from PATH
+    shell: useShell,
   });
   if (r.error) {
     console.error(`could not start '${cmd}': ${r.error.message}`);

@@ -379,6 +379,7 @@ public:
         pj::CallOpParam prm(true);
         prm.statusCode = PJSIP_SC_OK;
         answer(prm);
+        if (ended_) return DG_OK;
         manager_.focus_on(*this);
         manager_.want_sound();
         return DG_OK;
@@ -403,6 +404,7 @@ public:
             pj::CallOpParam prm(true);
             prm.opt.flag = PJSUA_CALL_UNHOLD;
             reinvite(prm);  // throws: nothing changed, the focus stays where it is
+            if (ended_) return DG_OK;
         }
         manager_.focus_on(*this);
         return DG_OK;
@@ -838,6 +840,7 @@ CallManager::~CallManager() {
     // The callback stays installed (PJSUA2's would reach freed objects); with
     // no engine registered it drops everything until the next engine.
     for (DtmfSlot& s : g_dtmf_slots) s.call.store(DG_INVALID_ID, std::memory_order_release);
+    g_dtmf_engine.store(nullptr, std::memory_order_release);
 }
 
 SipCall* CallManager::find(dg_call_id id) const {
@@ -1021,6 +1024,7 @@ void CallManager::poll_transfers() noexcept {
         ++transfer_ticks_in_callback_;
         return;
     }
+    if (transfers_.empty()) return;
     std::vector<dg_call_id> hangups;
     try {
         hangups = transfers_.tick(CallTransfers::Clock::now());
@@ -1051,8 +1055,16 @@ void CallManager::on_incoming(dg_account_id account, int pjsua_call_id, const st
     pj::Account* acc = engine_.accounts().find(account);
     if (!acc || live_.size() >= kMaxCalls) {
         log::info("incoming call rejected (486): " + std::string(acc ? "call limit reached" : "unknown account"));
-        if (pjsua_call_hangup(pjsua_call_id, PJSIP_SC_BUSY_HERE, nullptr, nullptr) != PJ_SUCCESS) {
-            log::warn("rejecting incoming call slot " + std::to_string(pjsua_call_id) + " failed");
+        if (acc) {
+            engine_.accounts().reject_incoming(*acc, pjsua_call_id);
+        } else {
+            // Defer past PJSUA2's on_incoming_call cleanup of incoming_data.
+            engine_.post_task([pjsua_call_id] {
+                if (pjsua_call_is_active(pjsua_call_id) &&
+                    pjsua_call_hangup(pjsua_call_id, PJSIP_SC_BUSY_HERE, nullptr, nullptr) != PJ_SUCCESS) {
+                    log::warn("rejecting incoming call slot " + std::to_string(pjsua_call_id) + " failed");
+                }
+            });
         }
         return;
     }
@@ -1078,7 +1090,10 @@ void CallManager::on_incoming(dg_account_id account, int pjsua_call_id, const st
         std::string message;
         map_exception(std::current_exception(), message);
         log::warn("call " + std::to_string(id) + ": sending 180 Ringing failed: " + message);
-        terminate(call, PJSIP_SC_INTERNAL_SERVER_ERROR);
+        // Defer hangup past PJSUA2's on_incoming_call incoming_data cleanup.
+        engine_.post_task([this, id] {
+            if (SipCall* c = find(id); c && !c->ended()) terminate(*c, PJSIP_SC_INTERNAL_SERVER_ERROR);
+        });
     }
 }
 
@@ -1186,6 +1201,7 @@ void CallManager::terminate(SipCall& call, int sip_status) noexcept {
 }
 
 void CallManager::sweep_slots() noexcept {
+    if (live_.empty() && graveyard_.empty()) return;
     // (a) Slots carrying one of our calls that are not its own slot: a call
     // PJSUA created on our behalf (REFER / Replaces path PJSUA does not let us
     // veto, e.g. while the target call is already hanging up). Detach first so

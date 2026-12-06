@@ -548,10 +548,10 @@ extension AppStore {
     /// Returns the error to show, nil on success or when nothing had to change.
     @discardableResult
     public func setPushParameters(_ params: PushParameters?, for accountID: UUID) async -> PresentableError? {
-        guard pushParameters[accountID] != params else { return nil }
-        pushParameters[accountID] = params
         await beginAccountMutation(accountID)
         defer { endAccountMutation(accountID) }
+        guard pushParameters[accountID] != params else { return nil }
+        pushParameters[accountID] = params
         guard client != nil, let p = state.profiles.first(where: { $0.id == accountID }), p.engineID != nil else { return nil }
         return await saveAccountLocked(p.settings, password: nil)
     }
@@ -607,33 +607,41 @@ extension AppStore {
         storageIssues = load.issues
         for issue in load.issues { Self.log.error("account storage: \(issue.title, privacy: .public)") }
         let secrets = self.secrets
-        for var s in load.accounts {
-            let hint = load.passwordHints[s.id]   // nil: not known, ask the Keychain
-            let accountID = s.id
-            var password: String?
-            if hint != false {
-                switch await offMain({ try secrets.password(for: accountID) }) {
-                case .success(let p?): password = p; s.hasPassword = true
-                case .success(nil):
-                    if hint == true {
-                        s.hasPassword = true
-                        state.profileUpserted(AccountProfile(settings: s, passwordRequired: true))
-                        continue
-                    }
-                    s.hasPassword = false
-                case .failure(let e):
-                    state.lastError = keychainError("Read saved password", e)
+        for s in load.accounts {
+            await restoreAccount(s, hint: load.passwordHints[s.id], secrets: secrets)
+        }
+    }
+
+    private func restoreAccount(_ initial: StoredAccount, hint: Bool?, secrets: any SecretStore) async {
+        var s = initial
+        let accountID = s.id
+        await beginAccountMutation(accountID)
+        defer { endAccountMutation(accountID) }
+        // If another mutation already created/deleted this profile while waiting, skip overwriting it.
+        if state.profiles.contains(where: { $0.id == accountID }) { return }
+        var password: String?
+        if hint != false {
+            switch await offMain({ try secrets.password(for: accountID) }) {
+            case .success(let p?): password = p; s.hasPassword = true
+            case .success(nil):
+                if hint == true {
                     s.hasPassword = true
                     state.profileUpserted(AccountProfile(settings: s, passwordRequired: true))
-                    continue
+                    return
                 }
-            } else {
                 s.hasPassword = false
+            case .failure(let e):
+                state.lastError = keychainError("Read saved password", e)
+                s.hasPassword = true
+                state.profileUpserted(AccountProfile(settings: s, passwordRequired: true))
+                return
             }
-            switch await engineAdd(engineConfiguration(s, password: password)) {
-            case .success(let id): state.profileUpserted(AccountProfile(settings: s, engineID: id))
-            case .failure(let e): state.profileUpserted(AccountProfile(settings: s, engineError: e.detail))
-            }
+        } else {
+            s.hasPassword = false
+        }
+        switch await engineAdd(engineConfiguration(s, password: password)) {
+        case .success(let id): state.profileUpserted(AccountProfile(settings: s, engineID: id))
+        case .failure(let e): state.profileUpserted(AccountProfile(settings: s, engineError: e.detail))
         }
     }
 

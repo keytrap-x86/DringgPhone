@@ -1,6 +1,7 @@
 package history
 
 import (
+	"strconv"
 	"strings"
 
 	"dringgphone/desktop/internal/core/i18n"
@@ -87,39 +88,21 @@ func tr(loc i18n.Localizer, k str, args ...i18n.Arg) string {
 	if isFrench(loc) {
 		s = e.fr
 	}
+	if len(args) == 0 {
+		return s
+	}
+	pairs := make([]string, 0, len(args)*2)
 	for _, a := range args {
 		v := ""
 		switch x := a.Value.(type) {
 		case string:
 			v = x
 		case int:
-			v = itoa(x)
+			v = strconv.Itoa(x)
 		}
-		s = strings.ReplaceAll(s, "{"+a.Key+"}", v)
+		pairs = append(pairs, "{"+a.Key+"}", v)
 	}
-	return s
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
+	return strings.NewReplacer(pairs...).Replace(s)
 }
 
 // Table lists the table for the report and for the completeness test: the English and French texts of every key.

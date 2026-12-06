@@ -71,15 +71,37 @@ void split_remote(const std::string& raw, std::string& uri, std::string& display
 
 // ---- HistoryStore -------------------------------------------------------------------
 
+namespace {
+
+struct StmtResetGuard {
+    storage::Statement& s;
+    ~StmtResetGuard() noexcept {
+        try {
+            s.reset();
+        } catch (...) {
+        }
+    }
+};
+
+} // namespace
+
 HistoryStore::HistoryStore(storage::Database& db, std::size_t max_rows) : db_(db), max_rows_(max_rows) {}
+
+storage::Statement& HistoryStore::cached(std::optional<storage::Statement>& slot, const char* sql) {
+    if (!slot) slot.emplace(db_.prepare(sql));
+    slot->reset();
+    return *slot;
+}
 
 int64_t HistoryStore::insert(const HistoryRow& r) {
     storage::Transaction tx(db_);
     {
-        storage::Statement s = db_.prepare(
+        storage::Statement& s = cached(
+            stmt_insert_,
             "INSERT INTO call_history (account_uuid, account_label, direction, remote_uri, remote_display, "
             "started_at, answered_at, ended_at, duration_ms, end_sip_status, end_reason, answered, missed, srtp, "
             "codec) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)");
+        StmtResetGuard guard{s};
         if (r.account_uuid.empty()) {
             s.bind_null(1);
         } else {
@@ -106,8 +128,10 @@ int64_t HistoryStore::insert(const HistoryRow& r) {
     {
         // Retention: when more than max_rows rows exist, the row at position
         // max_rows (0-based, newest first) is the newest one to delete.
-        storage::Statement s = db_.prepare(
+        storage::Statement& s = cached(
+            stmt_prune_,
             "DELETE FROM call_history WHERE id <= (SELECT id FROM call_history ORDER BY id DESC LIMIT 1 OFFSET ?1)");
+        StmtResetGuard guard{s};
         s.bind_int64(1, static_cast<int64_t>(max_rows_));
         s.run();
     }
@@ -116,15 +140,18 @@ int64_t HistoryStore::insert(const HistoryRow& r) {
 }
 
 uint32_t HistoryStore::count() {
-    storage::Statement s = db_.prepare("SELECT count(*) FROM call_history");
+    storage::Statement& s = cached(stmt_count_, "SELECT count(*) FROM call_history");
+    StmtResetGuard guard{s};
     return s.step() ? static_cast<uint32_t>(s.column_int64(0)) : 0;
 }
 
 std::optional<HistoryRow> HistoryStore::get(uint32_t offset) {
-    storage::Statement s = db_.prepare(
+    storage::Statement& s = cached(
+        stmt_get_,
         "SELECT id, account_uuid, account_label, direction, remote_uri, remote_display, started_at, answered_at, "
         "ended_at, duration_ms, end_sip_status, end_reason, answered, missed, srtp, codec "
         "FROM call_history ORDER BY id DESC LIMIT 1 OFFSET ?1");
+    StmtResetGuard guard{s};
     s.bind_int64(1, offset);
     if (!s.step()) return std::nullopt;
     HistoryRow r;
@@ -150,7 +177,8 @@ std::optional<HistoryRow> HistoryStore::get(uint32_t offset) {
 bool HistoryStore::erase(int64_t id) {
     int changed = 0;
     {
-        storage::Statement s = db_.prepare("DELETE FROM call_history WHERE id = ?1");
+        storage::Statement& s = cached(stmt_erase_, "DELETE FROM call_history WHERE id = ?1");
+        StmtResetGuard guard{s};
         s.bind_int64(1, id);
         s.run();
         changed = db_.changes();
@@ -162,7 +190,8 @@ bool HistoryStore::erase(int64_t id) {
 std::size_t HistoryStore::clear() {
     int changed = 0;
     {
-        storage::Statement s = db_.prepare("DELETE FROM call_history");
+        storage::Statement& s = cached(stmt_clear_, "DELETE FROM call_history");
+        StmtResetGuard guard{s};
         s.run();
         changed = db_.changes();
     }

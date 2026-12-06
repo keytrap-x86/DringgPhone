@@ -153,6 +153,7 @@ struct SoundDevice::Shared {
     std::condition_variable cv;
     std::deque<Job> jobs;
     std::vector<Result> results;
+    std::atomic<bool> has_results{false};
     bool running = false;  // a job is being executed
     bool stop = false;     // set by shutdown(): no further results are wanted
     bool exited = false;
@@ -199,6 +200,7 @@ void SoundDevice::Shared::run() {
             continue;
         }
         results.push_back(std::move(result));
+        has_results.store(true, std::memory_order_release);
         if (notify) notify();  // under the lock: shutdown() cannot free the Engine meanwhile
     }
     std::vector<Result> leftovers = std::move(results);  // never taken by the engine thread
@@ -402,10 +404,14 @@ void SoundDevice::close() noexcept {
 
 void SoundDevice::tick(bool calls_live) noexcept {
     if (stopped_) return;
+    if (!shared_->has_results.load(std::memory_order_acquire) && state_ == State::closed && !idle_since_) {
+        return;
+    }
     std::vector<Result> results;
-    {
+    if (shared_->has_results.load(std::memory_order_acquire)) {
         std::lock_guard<std::mutex> lock(shared_->mutex);
         results.swap(shared_->results);
+        shared_->has_results.store(false, std::memory_order_release);
     }
     for (Result& r : results) {
         if (r.generation != generation_ || state_ != State::opening) {

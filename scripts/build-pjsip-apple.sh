@@ -33,10 +33,13 @@ done
 
 TARBALL="$DEPS/pjproject-$PJSIP_VERSION.tar.gz"
 mkdir -p "$DEPS"
-[[ -f "$TARBALL" ]] || curl -fsSL "$PJSIP_URL" -o "$TARBALL"
+if [[ ! -f "$TARBALL" ]]; then
+  curl -fsSL "$PJSIP_URL" -o "$TARBALL.part"
+  mv "$TARBALL.part" "$TARBALL"
+fi
 want="$(tr -d '[:space:]' < "$ROOT/third_party/pjsip.sha256")"
 got="$(shasum -a 256 "$TARBALL" | cut -d' ' -f1)"
-[[ "$got" == "$want" ]] || { echo "PJSIP: SHA-256 mismatch for $TARBALL (expected $want, got $got)" >&2; exit 1; }
+[[ "$got" == "$want" ]] || { rm -f "$TARBALL"; echo "PJSIP: SHA-256 mismatch for $TARBALL (expected $want, got $got)" >&2; exit 1; }
 
 for slice in "${SLICES[@]}"; do
   case "$slice" in

@@ -91,6 +91,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -169,6 +170,7 @@ public:
     // Housekeeping, never from inside a PJSIP callback. Returns the calls whose
     // transfer succeeded and whose peer did not hang up within the grace time.
     std::vector<dg_call_id> tick(Clock::time_point now);
+    bool empty() const noexcept { return records_.empty(); }
 
     // Shutdown: drops every subscription (no callbacks, no events).
     void terminate_all() noexcept;
@@ -234,6 +236,7 @@ private:
     Engine& engine_;
     Timing timing_;
     std::map<dg_call_id, Record> records_;
+    std::set<dg_call_id> idless_forbidden_;
     bool module_registered_ = false;
 };
 

@@ -68,20 +68,22 @@ class ContactsController(private val queue: IntentQueue, repository: ContactsRep
         _state.update { it.copy(availability = emptyMap()) }
         if (!closed) queue.submit { if (!closed) syncPresence() }
     }
-    private fun syncPresence() {
+    private fun syncPresence(precomputedRows: List<Contact>? = null) {
         val currentStore = store ?: return
         val revision = presenceRevision.get()
         if (revision != reconciledPresenceRevision) {
             presence.clear(currentStore)
             reconciledPresenceRevision = revision
         }
-        presence.reconcile(currentStore, if (model.loaded) model.search(_state.value.query) else emptyList(), selected, active && !closed)
-        publishPresence()
+        val rows = precomputedRows ?: if (model.loaded) model.search(_state.value.query) else emptyList()
+        presence.reconcile(currentStore, rows, selected, active && !closed)
+        publishPresence(rows)
     }
-    private fun publishPresence() {
+    private fun publishPresence(precomputedRows: List<Contact>? = null) {
         _state.update { state ->
             val account = store?.let { ContactsPresence.selectedAccount(it.state, selected) }
-            val visible = model.search(state.query).take(ContactsPresence.LIMIT).map { it.id }.toSet()
+            val source = precomputedRows ?: model.search(state.query)
+            val visible = source.take(ContactsPresence.LIMIT).mapTo(HashSet()) { it.id }
             val current = active && !closed && reconciledPresenceRevision == presenceRevision.get()
             state.copy(availability = if (current) presence.statusesFor(account).filterKeys { it in visible } else emptyMap(),
                 presenceAccount = if (current) account else null)
@@ -104,15 +106,20 @@ class ContactsController(private val queue: IntentQueue, repository: ContactsRep
             catch (e: ContactsException) { _state.update { it.copy(error = e.reason) } }
             catch (_: Exception) { _state.update { it.copy(error = ContactError.Storage) } }
             finally {
-                syncPresence()
-                _state.update { it.copy(rows = model.search(it.query), total = model.contacts.size, loaded = model.loaded, busy = false) }
+                val rows = if (model.loaded) model.search(_state.value.query) else emptyList()
+                syncPresence(rows)
+                _state.update { it.copy(rows = rows, total = model.contacts.size, loaded = model.loaded, busy = false) }
             }
         }
     }
     fun reload() = job { model.load() }
     fun search(query: String) {
         _state.update { it.copy(query = query, availability = emptyMap()) }
-        queue.submit { syncPresence(); _state.update { it.copy(rows = model.search(it.query)) } }
+        queue.submit {
+            val rows = if (model.loaded) model.search(_state.value.query) else emptyList()
+            syncPresence(rows)
+            _state.update { it.copy(rows = rows) }
+        }
     }
     fun edit(contact: Contact?) {
         if (_state.value.busy || !_state.value.loaded) return

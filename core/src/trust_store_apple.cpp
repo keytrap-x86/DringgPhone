@@ -87,6 +87,7 @@ SettingsDecision evaluate_ssl_trust_settings(const void* settings_cfarray) {
     const auto settings = static_cast<CFArrayRef>(settings_cfarray);
     const CFIndex n = CFArrayGetCount(settings);
     if (n == 0) return Decision::trust;  // empty array: "always trust" (as root)
+    bool saw_trust = false;
     for (CFIndex i = 0; i < n; ++i) {
         const void* item = CFArrayGetValueAtIndex(settings, i);
         if (!item || CFGetTypeID(item) != CFDictionaryGetTypeID()) continue;
@@ -99,26 +100,21 @@ SettingsDecision evaluate_ssl_trust_settings(const void* settings_cfarray) {
                 continue;
             }
         }
-        // A Deny is honoured even when constrained: refusing more is safe.
+        // A Deny is honoured even when constrained or preceded by a Trust entry.
         if (result == kSecTrustSettingsResultDeny) return Decision::deny;
         if ((result == kSecTrustSettingsResultTrustRoot || result == kSecTrustSettingsResultTrustAsRoot) &&
             !constrained(dict)) {
-            return Decision::trust;
+            saw_trust = true;
         }
         // Unspecified, or a constrained grant we cannot enforce: keep looking.
     }
-    return Decision::unspecified;
+    return saw_trust ? Decision::trust : Decision::unspecified;
 }
 
 namespace {
 
-struct DomainEntry {
-    Decision decision = Decision::unspecified;
-    CfRef<SecCertificateRef> cert;
-};
-
 // DER -> decision for every certificate with trust settings in `domain`.
-void collect_domain(SecTrustSettingsDomain domain, std::map<std::string, DomainEntry>& out) {
+void collect_domain(SecTrustSettingsDomain domain, std::map<std::string, Decision>& out) {
     CFArrayRef raw = nullptr;
     if (SecTrustSettingsCopyCertificates(domain, &raw) != errSecSuccess || !raw) return;
     CfRef<CFArrayRef> certs(raw);
@@ -129,10 +125,7 @@ void collect_domain(SecTrustSettingsDomain domain, std::map<std::string, DomainE
         CfRef<CFArrayRef> settings(settings_raw);
         std::string der = der_of(cert);
         if (der.empty()) continue;
-        DomainEntry& e = out[der];
-        e.decision = evaluate_ssl_trust_settings(settings.ref);
-        CFRetain(cert);
-        e.cert.ref = cert;
+        out[der] = evaluate_ssl_trust_settings(settings.ref);
     }
 }
 
@@ -140,7 +133,7 @@ void collect_domain(SecTrustSettingsDomain domain, std::map<std::string, DomainE
 
 SystemResult load_system_anchors() {
     SystemResult r;
-    std::map<std::string, DomainEntry> user, admin, system;
+    std::map<std::string, Decision> user, admin, system;
     collect_domain(kSecTrustSettingsDomainUser, user);
     collect_domain(kSecTrustSettingsDomainAdmin, admin);
     collect_domain(kSecTrustSettingsDomainSystem, system);
@@ -151,8 +144,8 @@ SystemResult load_system_anchors() {
             auto it = domain->find(der);
             if (it != domain->end()) {
                 // A system-domain entry that does not grant SSL trust excludes the root.
-                if (domain == &system) return it->second.decision == Decision::trust ? Decision::trust : Decision::deny;
-                if (it->second.decision != Decision::unspecified) return it->second.decision;
+                if (domain == &system) return it->second == Decision::trust ? Decision::trust : Decision::deny;
+                if (it->second != Decision::unspecified) return it->second;
             }
         }
         return fallback;

@@ -39,7 +39,11 @@ public final class HandoffCoordinator {
     /// running in the background meanwhile).
     @ObservationIgnored public var onSourceLiveChanged: (@MainActor (Bool) -> Void)?
 
-    @ObservationIgnored private var jobs: [@MainActor () async -> Void] = []
+    private struct Job {
+        let run: @MainActor () async -> Void
+        let cancel: @MainActor () -> Void
+    }
+    @ObservationIgnored private var jobs: [Job] = []
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var reconcilePending = false
     @ObservationIgnored private var closed = false
@@ -129,7 +133,7 @@ public final class HandoffCoordinator {
     public func begin(_ call: CallID, targets: [String]) async -> Result<Void, PresentableError> {
         guard !closed else { return .failure(Self.refusalError(.busy)) }
         return await withCheckedContinuation { (cont: CheckedContinuation<Result<Void, PresentableError>, Never>) in
-            queue { [self] in
+            queue({ [self] in
                 guard let store else { cont.resume(returning: .failure(Self.refusalError(.noAccount))); return }
                 let party = memo.partyOf(call)
                 switch model.begin(store.state, call: call, targets: targets, inputs: inputs(store.state), party: party, now: now()) {
@@ -143,7 +147,9 @@ public final class HandoffCoordinator {
                     after(model.reconcile(store.state, now: now()))
                     cont.resume(returning: r)
                 }
-            }
+            }, onCancel: {
+                cont.resume(returning: .failure(Self.refusalError(.busy)))
+            })
         }
     }
 
@@ -176,10 +182,12 @@ public final class HandoffCoordinator {
     public func withdrawForBackground() async {
         guard !closed else { return }
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            queue { [self] in
+            queue({ [self] in
                 withdrawWaiters.append(cont)
                 after(model.interrupted().effects)
-            }
+            }, onCancel: {
+                cont.resume()
+            })
         }
     }
 
@@ -199,11 +207,13 @@ public final class HandoffCoordinator {
     private func op(_ block: @escaping @MainActor (HandoffModel) -> HandoffOutcome) async -> HandoffRefusal? {
         guard !closed else { return .unknownHandoff }
         return await withCheckedContinuation { (cont: CheckedContinuation<HandoffRefusal?, Never>) in
-            queue { [self] in
+            queue({ [self] in
                 let out = block(model)
                 after(out.effects)
                 cont.resume(returning: out.refusal)
-            }
+            }, onCancel: {
+                cont.resume(returning: .unknownHandoff)
+            })
         }
     }
 
@@ -235,9 +245,12 @@ public final class HandoffCoordinator {
     public func close() {
         closed = true
         cancelTimer?(); cancelTimer = nil
-        for w in withdrawWaiters { w.resume() }
+        let waiters = withdrawWaiters
         withdrawWaiters = []
+        for w in waiters { w.resume() }
+        let pending = jobs
         jobs = []
+        for j in pending { j.cancel() }
     }
 
     /// Waits until the queue and the calls it started are done (tests).
@@ -251,16 +264,23 @@ public final class HandoffCoordinator {
 
     // MARK: queue
 
-    private func queue(_ job: @escaping @MainActor () async -> Void) {
-        guard !closed else { return }
-        jobs.append(job)
+    private func queue(_ job: @escaping @MainActor () async -> Void, onCancel: @escaping @MainActor () -> Void = {}) {
+        guard !closed else { onCancel(); return }
+        jobs.append(Job(run: job, cancel: onCancel))
         guard worker == nil else { return }
         worker = Task { @MainActor [weak self] in
             while let self, !self.closed, !self.jobs.isEmpty {
                 let j = self.jobs.removeFirst()
-                await j()
+                await j.run()
             }
-            self?.worker = nil
+            if let self {
+                if self.closed && !self.jobs.isEmpty {
+                    let pending = self.jobs
+                    self.jobs = []
+                    for j in pending { j.cancel() }
+                }
+                self.worker = nil
+            }
         }
     }
 
@@ -434,8 +454,9 @@ public final class HandoffCoordinator {
         guard !closed else { return nil }
         // The first call's microphone prompt is answered before the queue is entered (it must not stall the handoff).
         await store?.promptForMicrophoneIfNeeded()
+        guard !closed else { return nil }
         return await withCheckedContinuation { (cont: CheckedContinuation<Result<CallID, PresentableError>?, Never>) in
-            queue { [self] in
+            queue({ [self] in
                 guard let store else { cont.resume(returning: nil); return }
                 let st = store.state
                 let action = PickupPresentation.action(st, codes: pickupCodes(st), subscription: subscription, presence: presence, address: address)
@@ -451,7 +472,9 @@ public final class HandoffCoordinator {
                 }
                 memo.learn(store.state, snapshot)
                 cont.resume(returning: r)
-            }
+            }, onCancel: {
+                cont.resume(returning: nil)
+            })
         }
     }
 }

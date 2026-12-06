@@ -329,8 +329,12 @@ class AgiChannel:
     def _command_bytes(self, command: str, *, timeout: float | None = 5.0) -> tuple[int, bytes]:
         if self._cancelled:
             raise CallerCancelled()
-        self._output.write(command + "\n")
-        self._output.flush()
+        try:
+            self._output.write(command + "\n")
+            self._output.flush()
+        except BrokenPipeError:
+            self._cancelled = True
+            raise CallerCancelled() from None
         response = self._read_line_bytes(timeout)
         match = re.fullmatch(rb"200 result=(-?\d+)(?: \((.*)\))?(?: endpos=\d+)?", response)
         if not match:
@@ -436,7 +440,7 @@ def main(argv: list[str] | None = None) -> int:
         tokens = ServiceAccountTokenProvider(os.environ["DG_FCM_SERVICE_ACCOUNT_FILE"])
         sender = FcmSender(os.environ["DG_FIREBASE_PROJECT_ID"], tokens)
         result = IncomingCallWorker(registry, sender, channel).run(arguments[0], environment.get("agi_calleridname", ""), environment.get("agi_callerid", ""))
-        return 0 if result.state in ("answered", "ended", "cancelled", "disabled") else 1
+        return 0 if result.state in ("answered", "ended", "cancelled", "disabled", "direct-master") else 1
     except CallerCancelled:
         return 0
     except Exception:

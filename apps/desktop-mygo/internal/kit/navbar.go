@@ -337,10 +337,11 @@ func navRingBadge(c *ui.Context, env theme.Env, place badgePlace) {
 	b.Children(func() {
 		ui.Icon(c, IconPhoneIncoming).FontSize(tokens.NavRingBadgeIcon).Shrink(0)
 		col := env.P.SuccessSolid
-		if phase, on := pulsePhase(b, env); on {
-			s := 1 + (tokens.PulseScale-1)*phase
-			ui.Box(c.Key("halo")).Absolute().Left(0).Top(0).Size(size, size).Radius(size/2).
-				Border(tokens.PulseStaticWidth, col.Alpha(tokens.PulseAlpha*(1-phase))).Scale(s, s).IgnoreInput(true).AccessHidden(true)
+		if !env.ReduceMotion {
+			side := size*tokens.PulseScale + 2*tokens.PulseStaticWidth
+			off := (side - size) / 2
+			ui.Box(c.Key("halo")).Absolute().Left(-off).Top(-off).Size(side, side).IgnoreInput(true).AccessHidden(true).
+				Draw(pulsePainter(col, size, tokens.PulseScale, tokens.PulseAlpha, tokens.PulseStaticWidth))
 			return
 		}
 		gap := tokens.PulseStaticWidth + tokens.PulseStaticGap

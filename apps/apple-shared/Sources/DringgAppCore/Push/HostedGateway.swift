@@ -153,8 +153,7 @@ private final class HostedNoRedirect: NSObject, URLSessionTaskDelegate, Sendable
 
 /// Fixed HTTPS origin, system certificate checks, no cookies/cache/redirects and bounded response bytes/time.
 public struct HostedGatewayHTTP: HostedGatewayTransport {
-    private let session: URLSession
-    public init() {
+    private static let sharedSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
@@ -162,7 +161,11 @@ public struct HostedGatewayHTTP: HostedGatewayTransport {
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForRequest = 8
         config.timeoutIntervalForResource = 10
-        session = URLSession(configuration: config, delegate: HostedNoRedirect(), delegateQueue: nil)
+        return URLSession(configuration: config, delegate: HostedNoRedirect(), delegateQueue: nil)
+    }()
+    private let session: URLSession
+    public init() {
+        session = Self.sharedSession
     }
     init(session: URLSession) { self.session = session }
 
@@ -195,7 +198,7 @@ public struct HostedGatewayHTTP: HostedGatewayTransport {
         }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let bearer {
-            guard bearer.range(of: "^dpi_[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else { throw HostedGatewayError.unauthorized }
+            guard isValidHostedBearer(bearer) else { throw HostedGatewayError.unauthorized }
             request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
         }
         request.httpBody = body
@@ -238,7 +241,7 @@ public struct HostedGatewayHTTP: HostedGatewayTransport {
         try Task.checkCancellation()
         guard path.hasPrefix(HandoffWire.pathBase), !path.contains("?"), !path.contains("#"),
               let url = URL(string: "https://phone.dringg.com" + path), body.count <= 16_384,
-              bearer.range(of: "^dpi_[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else { throw HostedGatewayError.invalidResponse }
+              isValidHostedBearer(bearer) else { throw HostedGatewayError.invalidResponse }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = 3
@@ -268,8 +271,33 @@ public struct HostedGatewayHTTP: HostedGatewayTransport {
     }
 }
 
-private func hostedID(_ value: String, prefix: String) -> Bool {
-    value.range(of: "^\(prefix)[0-9a-f]{32}$", options: .regularExpression) != nil
+func isASCIIHex(_ bytes: Substring.UTF8View) -> Bool {
+    bytes.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }
+}
+func isASCIIBase64URL(_ bytes: Substring.UTF8View) -> Bool {
+    bytes.allSatisfy {
+        ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || ($0 >= 48 && $0 <= 57) || $0 == 95 || $0 == 45
+    }
+}
+func isValidHostedBearer(_ value: String) -> Bool {
+    let utf8 = value.utf8
+    guard utf8.count == 47, value.hasPrefix("dpi_") else { return false }
+    return isASCIIBase64URL(value.dropFirst(4).utf8)
+}
+func isValidBase64URLToken(_ value: String, length: Int) -> Bool {
+    value.utf8.count == length && isASCIIBase64URL(value[...].utf8)
+}
+func isValidBase64URLRange(_ value: String, min: Int, max: Int) -> Bool {
+    let n = value.utf8.count
+    return n >= min && n <= max && isASCIIBase64URL(value[...].utf8)
+}
+func isValidHex64(_ value: String) -> Bool {
+    value.utf8.count == 64 && isASCIIHex(value[...].utf8)
+}
+func hostedID(_ value: String, prefix: String) -> Bool {
+    let pLen = prefix.utf8.count
+    guard value.utf8.count == pLen + 32, value.hasPrefix(prefix) else { return false }
+    return isASCIIHex(value.dropFirst(prefix.count).utf8)
 }
 private func validDeviceName(_ value: String) -> Bool {
     !value.isEmpty && value.utf8.count <= 80 && !value.unicodeScalars.contains { $0.value < 32 || $0.value == 127 }
@@ -284,7 +312,7 @@ struct HostedSession: Codable, Sendable, CustomStringConvertible, CustomDebugStr
     var debugDescription: String { description }
     func validated() throws -> Self {
         guard hostedID(installationID, prefix: "ins_"), hostedID(tenantID, prefix: "ten_"),
-              bearer.range(of: "^dpi_[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else { throw HostedGatewayError.invalidResponse }
+              isValidHostedBearer(bearer) else { throw HostedGatewayError.invalidResponse }
         return self
     }
 }
@@ -619,8 +647,8 @@ public final class HostedGatewayModel {
             let restored = try JSONDecoder().decode(HostedVault.self, from: Data(text.utf8))
             _ = try restored.session.validated()
             guard validDeviceName(restored.deviceName), restored.routes.count <= 8,
-                  restored.routes.allSatisfy({ hostedID($0.accountID, prefix: "acc_") && hostedID($0.username, prefix: "dgp_") && $0.password.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil }),
-                  restored.presence.map({ $0.count <= 3 && Set($0.map(\.profileID)).count == $0.count && $0.allSatisfy { hostedID($0.accountID, prefix: "acc_") && ($0.proof.map { $0.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil } ?? true) } }) ?? true
+                  restored.routes.allSatisfy({ hostedID($0.accountID, prefix: "acc_") && hostedID($0.username, prefix: "dgp_") && isValidBase64URLToken($0.password, length: 43) }),
+                  restored.presence.map({ $0.count <= 3 && Set($0.map(\.profileID)).count == $0.count && $0.allSatisfy { hostedID($0.accountID, prefix: "acc_") && ($0.proof.map { isValidHex64($0) } ?? true) } }) ?? true
             else { throw HostedGatewayError.storage }
             vault = restored; connected = true
             hostedProfiles.formUnion(restored.routes.map(\.profileID)); saveMarkers()
@@ -825,6 +853,7 @@ public final class HostedGatewayModel {
             }
         }
         let requested = Set(localBindings.map(\.accountID)).filter { requestedAccounts?.contains($0) ?? true }
+        var checkedAccounts: [String] = []
         for accountID in requested.sorted() {
             lastRouteChecks[accountID] = Date()
             let aliases = localBindings.filter { $0.accountID == accountID }
@@ -836,7 +865,7 @@ public final class HostedGatewayModel {
                 let gateway = response.gateway
                 guard response.id == accountID, gateway.host.lowercased() == "phone.dringg.com", gateway.port == 5061,
                       gateway.transport == "tls", gateway.srtp == "mandatory", hostedID(gateway.username, prefix: "dgp_"),
-                      gateway.password.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil
+                      isValidBase64URLToken(gateway.password, length: 43)
                 else { throw HostedGatewayError.invalidResponse }
                 for binding in aliases {
                     let route = HostedRoute(accountID: accountID, profileID: binding.profileID, username: gateway.username, password: gateway.password)
@@ -853,7 +882,7 @@ public final class HostedGatewayModel {
             } catch HostedGatewayError.hostedPaused {
                 // A paused hosted provider retains its protected route, ready for the owner's later resume.
             }
-            urgentRouteChecks.remove(accountID)
+            checkedAccounts.append(accountID)
         }
         guard currentClaim == claimsGeneration else { return }
         // An edited SIP identity must never retain a route for its old account group.
@@ -861,19 +890,33 @@ public final class HostedGatewayModel {
             nextVault.routes.removeAll { $0.profileID == binding.profileID }; changedProfiles.insert(binding.profileID)
         }
         guard !changedProfiles.isEmpty else {
+            for accountID in checkedAccounts { urgentRouteChecks.remove(accountID) }
             if requestedAccounts == nil { routeCheckAt = Date().addingTimeInterval(30) }
             return
         }
-        routePending.formUnion(changedProfiles.intersection(savedProfiles))
+        let addedPending = changedProfiles.intersection(savedProfiles).subtracting(routePending)
+        routePending.formUnion(addedPending)
         clearAuthority()
         // The server also atomically withdraws direct readiness when allocating a gateway route. Publish the local
         // handoff explicitly before replacing SIP registration, including a previously generated route retry.
-        try await sync(immediate: true)
-        guard currentClaim == claimsGeneration else { return }
-        try await persist(nextVault)
-        try Task.checkCancellation()
-        guard currentClaim == claimsGeneration else { return }
+        do {
+            try await sync(immediate: true)
+            guard currentClaim == claimsGeneration else {
+                routePending.subtract(addedPending)
+                return
+            }
+            try await persist(nextVault)
+            try Task.checkCancellation()
+            guard currentClaim == claimsGeneration else {
+                routePending.subtract(addedPending)
+                return
+            }
+        } catch {
+            routePending.subtract(addedPending)
+            throw error
+        }
         vault = nextVault
+        for accountID in checkedAccounts { urgentRouteChecks.remove(accountID) }
         for profile in changedProfiles {
             if nextVault.routes.contains(where: { $0.profileID == profile }) { hostedProfiles.insert(profile) }
             else { hostedProfiles.remove(profile) }

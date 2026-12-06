@@ -112,6 +112,8 @@ type Dest struct {
 	// state of the work
 	query     string
 	searchSeq uint64
+	hiddenGen uint64
+	pickGen   uint64
 	busy      bool
 	picking   bool
 	placing   bool
@@ -139,7 +141,8 @@ type Dest struct {
 	wantListFocus bool
 	delTarget     ccontacts.Contact
 	// ringSeen are the ringing calls already noticed (see noticeRinging).
-	ringSeen map[domain.CallID]bool
+	ringSeen    map[domain.CallID]bool
+	handoffSeen map[string]bool
 
 	// keyboard
 	focusSearch bool
@@ -225,11 +228,34 @@ func (d *Dest) Left() {
 	}, func() {})
 }
 
+// Hidden implements shell.Hider: clears in-flight flags whose SlowJob/picker callbacks may be dropped when the window closes to tray,
+// releases the closed window's Context, and stops SIP presence watches while hidden.
+func (d *Dest) Hidden() {
+	d.hiddenGen++
+	d.pickGen++
+	d.busy = false
+	d.picking = false
+	d.reading = false
+	d.rereads = false
+	d.readSeq++
+	d.ctx = nil
+	if d.active {
+		d.presSeq++
+		d.avail, d.watching, d.presKeyOK = nil, false, false
+		pf := d.presence
+		d.svc.SlowJob(func(e *app.Env) {
+			if p := pf(e); p != nil {
+				p.Clear(e.Store)
+			}
+		}, func() {})
+	}
+}
+
 // Observe follows the account state: the watches are made again when the account, the registration or the presence revision
 // changed.
 func (d *Dest) Observe(f shell.Frame) {
 	d.st = f.Snap.State
-	d.noticeRinging(f.Snap.State)
+	d.noticeRinging(f)
 	d.syncPresence()
 	if f.Snap.PresenceRevision != d.seenRev {
 		d.seenRev, d.wantRead = f.Snap.PresenceRevision, true
@@ -282,6 +308,7 @@ func (d *Dest) write(op func(*app.Env) error, after func(error)) bool {
 	if d.busy {
 		return false
 	}
+	gen := d.hiddenGen
 	d.busy = true
 	d.err, d.notice = nil, ""
 	d.searchSeq++
@@ -292,6 +319,9 @@ func (d *Dest) write(op func(*app.Env) error, after func(error)) bool {
 		err = op(e)
 		b = snap(e, q)
 	}, func() {
+		if gen != d.hiddenGen {
+			return
+		}
 		d.busy = false
 		d.show(b, seq)
 		after(err)
@@ -516,7 +546,12 @@ func (d *Dest) startImport(loc i18n.Localizer) {
 		return
 	}
 	d.picking = true
+	d.pickGen++
+	gen := d.pickGen
 	d.picker.Open(tr(loc, strImportTitle), tr(loc, strCsvFilter), func(path string, err error) {
+		if gen != d.pickGen {
+			return
+		}
 		d.picking = false
 		switch {
 		case err != nil:
@@ -552,7 +587,12 @@ func (d *Dest) startExport(loc i18n.Localizer) {
 		return
 	}
 	d.picking = true
+	d.pickGen++
+	gen := d.pickGen
 	d.picker.Save(tr(loc, strExportTitle), exportName, tr(loc, strCsvFilter), func(path string, err error) {
+		if gen != d.pickGen {
+			return
+		}
 		d.picking = false
 		switch {
 		case err != nil:
@@ -652,10 +692,10 @@ func (d *Dest) keepEditing() {
 // noticeRinging answers a call that has just started to ring: its card must never be hidden behind a question of this destination,
 // so the questions close and take their safe answer (the contact is kept, the changes are kept). Edge triggered: a ringing call that
 // was not ringing in the previous snapshot.
-func (d *Dest) noticeRinging(st *state.AppState) {
+func (d *Dest) noticeRinging(f shell.Frame) {
 	now := map[domain.CallID]bool{}
 	fresh := false
-	for _, c := range st.LiveCalls() {
+	for _, c := range f.Snap.State.LiveCalls() {
 		if c.State != domain.CallIncoming {
 			continue
 		}
@@ -663,15 +703,25 @@ func (d *Dest) noticeRinging(st *state.AppState) {
 		fresh = fresh || !d.ringSeen[c.ID]
 	}
 	d.ringSeen = now
+	nowH := map[string]bool{}
+	for _, h := range vm.HandoffRinging(f.Snap.Handoff) {
+		nowH[h] = true
+		fresh = fresh || !d.handoffSeen[h]
+	}
+	d.handoffSeen = nowH
 	if fresh {
 		d.delOpen, d.delWasOpen, d.refocusDelete, d.wantListFocus = false, false, false, false
 		d.keepEditing()
 	}
 }
 
-// ringing reports whether a call rings in the frame's state.
+// ringing reports whether a call or incoming handoff rings in the frame's state.
 func (d *Dest) ringing() bool {
-	for _, c := range d.svc.Frame().Snap.State.LiveCalls() {
+	f := d.svc.Frame()
+	if len(vm.HandoffRinging(f.Snap.Handoff)) > 0 {
+		return true
+	}
+	for _, c := range f.Snap.State.LiveCalls() {
 		if c.State == domain.CallIncoming {
 			return true
 		}

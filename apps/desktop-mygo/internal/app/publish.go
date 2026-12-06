@@ -69,16 +69,12 @@ func (p *publisher) subscribe(wake func()) func() {
 	}
 }
 
-func (p *publisher) take() ([]change, []func()) {
+func (p *publisher) take() []change {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	pairs := p.pairs
 	p.pairs = nil
-	subs := make([]func(), 0, len(p.subs))
-	for _, f := range p.subs {
-		subs = append(subs, f)
-	}
-	return pairs, subs
+	return pairs
 }
 
 // run is the goroutine. react handles one change in order; after (optional) publishes once per batch, then the wake-ups
@@ -92,7 +88,7 @@ func (p *publisher) run(react func(old, cur *state.AppState), after func()) {
 		case <-p.stop:
 			return
 		}
-		pairs, _ := p.take()
+		pairs := p.take()
 		for _, ch := range pairs {
 			react(ch.old, ch.cur)
 		}

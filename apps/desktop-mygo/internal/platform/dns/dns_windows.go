@@ -39,7 +39,7 @@ func adapters() []Adapter {
 			break
 		}
 		buf = nil
-		if !errors.Is(err, windows.ERROR_BUFFER_OVERFLOW) || size > maxAdapterBytes {
+		if !errors.Is(err, windows.ERROR_BUFFER_OVERFLOW) || size == 0 || size > maxAdapterBytes {
 			return nil
 		}
 	}
@@ -81,7 +81,7 @@ func SystemServers() []string { return SelectServers(Candidates(adapters())) }
 // cString reads a NUL-terminated ANSI string (adapter names are ASCII GUIDs).
 func cString(p *byte) string {
 	n := 0
-	for *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 && n < 256 {
+	for n < 256 && *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 {
 		n++
 	}
 	return string(unsafe.Slice(p, n))

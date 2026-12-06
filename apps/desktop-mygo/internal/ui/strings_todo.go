@@ -8,6 +8,7 @@
 package uistr
 
 import (
+	"strconv"
 	"strings"
 
 	"dringgphone/desktop/internal/core/i18n"
@@ -247,10 +248,14 @@ func isFrench(loc i18n.Localizer) bool {
 }
 
 func fill(s string, args []i18n.Arg) string {
-	for _, a := range args {
-		s = strings.ReplaceAll(s, "{"+a.Key+"}", format(a.Value))
+	if len(args) == 0 {
+		return s
 	}
-	return s
+	pairs := make([]string, 0, len(args)*2)
+	for _, a := range args {
+		pairs = append(pairs, "{"+a.Key+"}", format(a.Value))
+	}
+	return strings.NewReplacer(pairs...).Replace(s)
 }
 
 // T is the text of k in the language of loc, with the {name} placeholders replaced by args. An unknown key is shown as
@@ -272,36 +277,16 @@ func format(v any) string {
 	case string:
 		return x
 	case int:
-		return itoa(int64(x))
+		return strconv.Itoa(x)
 	case int64:
-		return itoa(x)
+		return strconv.FormatInt(x, 10)
 	case uint64:
-		return itoa(int64(x))
+		return strconv.FormatUint(x, 10)
 	}
 	return "?"
 }
 
-func itoa(n int64) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
-}
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // Count is the number of keys (the test compares it with the table).
 func Count() int { return int(numKeys) }

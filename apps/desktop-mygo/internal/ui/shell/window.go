@@ -328,26 +328,41 @@ func (w *Window) ensureSnap() {
 	}
 }
 
-// observe reacts to a new snapshot: forgets what belongs to calls that are gone, follows the quit request, keeps the
-// supervised transfer in step, acknowledges missed calls while Calls or History is open, and tells the current destination.
-func (w *Window) observe(old app.Snapshot, first bool) {
-	s := w.snap
+// pruneCallMaps drops tracking state for calls and handoffs that have left the snapshot.
+// Safe to call from both observe (main window) and PopupView (tray popup) without acknowledging missed calls.
+func (w *Window) pruneCallMaps(s app.Snapshot) {
 	for id := range w.attempts {
 		if _, ok := s.State.Calls[id]; !ok {
 			delete(w.attempts, id)
 		}
 	}
-	live := make([]any, 0, len(s.State.Calls))
+	live := make([]any, 0, len(s.State.Calls)+len(s.Handoff.Incoming))
 	for id := range s.State.Calls {
 		live = append(live, id)
 	}
-	live = append(live, w.handoffLatchKeys()...)
+	liveHandoffs := make(map[string]struct{}, len(s.Handoff.Incoming))
+	for _, in := range s.Handoff.Incoming {
+		live = append(live, "handoff:"+in.ID)
+		liveHandoffs[in.ID] = struct{}{}
+	}
 	w.latch.Retain(live...)
+	for id := range w.handoffAttempts {
+		if _, ok := liveHandoffs[id]; !ok {
+			delete(w.handoffAttempts, id)
+		}
+	}
 	for k := range w.inflight {
 		if _, ok := s.State.Calls[k.id]; !ok {
 			delete(w.inflight, k)
 		}
 	}
+}
+
+// observe reacts to a new snapshot: forgets what belongs to calls that are gone, follows the quit request, keeps the
+// supervised transfer in step, acknowledges missed calls while Calls or History is open, and tells the current destination.
+func (w *Window) observe(old app.Snapshot, first bool) {
+	s := w.snap
+	w.pruneCallMaps(s)
 	for id := range w.rowMenus {
 		if _, ok := s.State.Calls[id]; !ok {
 			delete(w.rowMenus, id)

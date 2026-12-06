@@ -161,7 +161,15 @@ private let logTrampoline: dg_log_cb = { level, message, userData in
 /// (and zeroed) afterwards.
 private func withCStrings<R>(_ strings: [String?], _ body: ([UnsafePointer<CChar>?]) throws -> R) rethrows -> R {
     let ptrs: [UnsafeMutablePointer<CChar>?] = strings.map { $0.flatMap { strdup($0) } }
-    defer { for p in ptrs { if let p { memset(p, 0, strlen(p)); free(p) } } }
+    defer {
+        for p in ptrs {
+            if let p {
+                let n = strlen(p)
+                _ = memset_s(p, n, 0, n)
+                free(p)
+            }
+        }
+    }
     return try body(ptrs.map { $0.map { UnsafePointer($0) } })
 }
 

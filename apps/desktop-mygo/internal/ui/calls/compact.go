@@ -84,6 +84,11 @@ func (d *Dest) pinned(f shell.Frame) (domain.CallInfo, bool) {
 			return domain.CallInfo{}, false
 		}
 	}
+	if m := d.move; m != nil {
+		if _, in := f.Snap.State.Calls[m.call]; in {
+			return domain.CallInfo{}, false
+		}
+	}
 	if k, ok := d.keypad.Get(); ok && k == call.ID {
 		return domain.CallInfo{}, false
 	}

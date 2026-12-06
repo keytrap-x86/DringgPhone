@@ -132,23 +132,33 @@ void DNSSD_API srv_reply(DNSServiceRef, DNSServiceFlags flags, uint32_t, DNSServ
         ctx->negative = true;
     } else if (err != kDNSServiceErr_NoError) {
         ctx->error = err;
-    } else if (rrtype == kDNSServiceType_SRV && (flags & kDNSServiceFlagsAdd) && rdlen > 7) {
+    } else if (rrtype == kDNSServiceType_SRV && (flags & kDNSServiceFlagsAdd) && rdlen >= 7) {
         const auto* p = static_cast<const unsigned char*>(rdata);
-        SrvRecord r;
-        r.priority = static_cast<uint16_t>((p[0] << 8) | p[1]);
-        r.weight = static_cast<uint16_t>((p[2] << 8) | p[3]);
-        r.port = static_cast<uint16_t>((p[4] << 8) | p[5]);
-        size_t i = 6;
-        while (i < rdlen && p[i] != 0) {  // uncompressed wire-format name
-            const size_t len = p[i];
-            if (len > 63 || i + 1 + len > rdlen) break;
-            if (!r.target.empty()) r.target += '.';
-            r.target.append(reinterpret_cast<const char*>(p + i + 1), len);
-            i += 1 + len;
+        if (rdlen == 7 && p[6] == 0) {
+            // RFC 2782: target "." declares the service is not available.
+            ctx->negative = true;
+        } else {
+            SrvRecord r;
+            r.priority = static_cast<uint16_t>((p[0] << 8) | p[1]);
+            r.weight = static_cast<uint16_t>((p[2] << 8) | p[3]);
+            r.port = static_cast<uint16_t>((p[4] << 8) | p[5]);
+            size_t i = 6;
+            bool valid = true;
+            while (i < rdlen && p[i] != 0) {  // uncompressed wire-format name
+                const size_t len = p[i];
+                if (len > 63 || i + 1 + len > rdlen) {
+                    valid = false;
+                    break;
+                }
+                if (!r.target.empty()) r.target += '.';
+                r.target.append(reinterpret_cast<const char*>(p + i + 1), len);
+                i += 1 + len;
+            }
+            if (!valid || i >= rdlen || p[i] != 0) r.target.clear();
+            if (!r.target.empty() && r.target != "." && r.port != 0) ctx->records.push_back(std::move(r));
         }
-        if (!r.target.empty() && r.target != "." && r.port != 0) ctx->records.push_back(std::move(r));
     }
-    if ((flags & kDNSServiceFlagsMoreComing) == 0) ctx->done = true;
+    ctx->done = (flags & kDNSServiceFlagsMoreComing) == 0;
 }
 
 Outcome query_srv(const std::string& name, std::vector<SrvRecord>& out, std::string& detail) {
@@ -162,6 +172,11 @@ Outcome query_srv(const std::string& name, std::vector<SrvRecord>& out, std::str
         return Outcome::failure;
     }
     const int fd = DNSServiceRefSockFD(ref);
+    if (fd < 0) {
+        DNSServiceRefDeallocate(ref);
+        detail = "DNSServiceRefSockFD failed";
+        return Outcome::failure;
+    }
     const auto deadline = std::chrono::steady_clock::now() + kSrvTimeout;
     Outcome outcome = Outcome::timeout;
     while (true) {
@@ -170,6 +185,7 @@ Outcome query_srv(const std::string& name, std::vector<SrvRecord>& out, std::str
         pollfd p{fd, POLLIN, 0};
         const int n = ::poll(&p, 1, static_cast<int>(left.count()));
         if (n < 0) {
+            if (errno == EINTR) continue;
             outcome = Outcome::failure;
             break;
         }

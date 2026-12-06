@@ -160,6 +160,13 @@ func (q *Queue) loop() {
 		j := q.jobs[0]
 		q.jobs[0] = job{}
 		q.jobs = q.jobs[1:]
+		if len(q.jobs) == 0 {
+			if cap(q.jobs) <= 64 {
+				q.jobs = q.jobs[:0]
+			} else {
+				q.jobs = nil
+			}
+		}
 		q.busy = true
 		q.mu.Unlock()
 		q.run(j)

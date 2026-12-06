@@ -168,12 +168,48 @@ func renewSend(h *httpClient) renewSender {
 	}
 }
 
-// renewLoop is renew_loop (RT-047): every 50 ms, unless the worker holds a sync (maintenance_active false and no
+// wakeRenew signals renewLoop to re-evaluate its wait immediately without blocking the caller.
+func (c *Client) wakeRenew() {
+	if c.renewWake == nil {
+		return
+	}
+	select {
+	case c.renewWake <- struct{}{}:
+	default:
+	}
+}
+
+// renewLoop is renew_loop (RT-047): unless the worker holds a sync (maintenance_active false and no
 // urgent renewal) it renews when 1200 ms passed since the last sync (or at once when urgent), under the transport
-// lock taken with TryLock.
+// lock taken with TryLock. Uses a wake channel plus an exact deadline timer to avoid 20 Hz idle wakeups.
 func (c *Client) renewLoop(native func() *state.AppState, send renewSender) {
+	const (
+		renewInterval = 1200 * time.Millisecond
+		busyRetry     = 50 * time.Millisecond
+		idlePoll      = 60 * time.Second
+	)
 	for !c.stopping.Load() {
-		sleep(c.d.clock, 50*time.Millisecond)
+		wait := idlePoll
+		if c.renewUrgent.Load() {
+			wait = busyRetry
+		} else if c.maintenanceActive.Load() {
+			c.lastSyncMu.Lock()
+			rem := renewInterval - c.d.clock.Now().Sub(c.lastSync)
+			c.lastSyncMu.Unlock()
+			if rem < busyRetry {
+				rem = busyRetry
+			}
+			wait = rem
+		}
+		t := c.d.clock.NewTimer(wait)
+		select {
+		case <-t.C():
+		case <-c.renewWake:
+			t.Stop()
+		}
+		if c.stopping.Load() {
+			return
+		}
 		if c.renewOnce(native, send) {
 			return
 		}

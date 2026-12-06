@@ -77,14 +77,6 @@ type CallStatus struct {
 // pulsePhase returns the progress 0..1 of the ring pulse of element e, and
 // whether the pulse runs at all: never under reduced motion, where callers
 // draw the still ring instead (docs/ui-spec.md 10). Loop keeps frames
-// coming only while the element is built, so a pulse stops with its card.
-func pulsePhase(e ui.Element, env theme.Env) (float32, bool) {
-	if env.ReduceMotion {
-		return 0, false
-	}
-	return e.Loop("pulse", tokens.MotionPulse, ui.Linear), true
-}
-
 // pulsePainter returns the Draw callback of a painted ring pulse: a stroked
 // circle that grows from `size` to `size*maxScale` while it fades out, once
 // per tokens.MotionPulse. It is painted, not built: AnimationFrameRate asks

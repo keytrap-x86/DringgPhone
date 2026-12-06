@@ -76,10 +76,14 @@ fun HistoryScreen(h: HistoryUi, actions: HistoryActions, modifier: Modifier = Mo
             h.unavailableReason != null -> Message(h.unavailableReason)
             h.loaded && h.rows.isEmpty() -> Message(stringResource(R.string.history_empty))
             else -> LazyColumn(Modifier.fillMaxSize().testTag("historyList")) {
-                items(h.rows, key = { it.id }) { r ->
+                val thresholdIndex = (h.rows.size - 5).coerceAtLeast(0)
+                items(h.rows.size, key = { h.rows[it].id }) { index ->
+                    val r = h.rows[index]
                     HistoryRow(r, actions)
                     HorizontalDivider(color = Colors.BORDER_SUBTLE.color(), modifier = Modifier.padding(start = 64.dp))
-                    LaunchedEffect(r.id) { actions.loadMoreIfNeeded(r.id) }
+                    if (index >= thresholdIndex) {
+                        LaunchedEffect(r.id) { actions.loadMoreIfNeeded(r.id) }
+                    }
                 }
             }
         }

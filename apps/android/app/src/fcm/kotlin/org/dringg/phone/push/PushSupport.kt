@@ -184,30 +184,36 @@ object PushSupport {
                     if (revision == applied || state.engine != EngineStatus.Running || state.liveCalls.isNotEmpty()) return@collect
                     if (isEnabled(context) && (token == null || sender == null)) return@collect
                     if (!retryBudget.permits(revision)) return@collect
-                    val refreshed = appContainer.queue.submit {
-                        val current = appContainer.store.state
-                        if (current.engine != EngineStatus.Running || current.liveCalls.isNotEmpty()) null
-                        else {
-                            var failures = 0
-                            for (profile in current.profiles.filter {
-                                HostedGatewaySupport.isRouted(it.id) ||
-                                    PushRegistrationPolicy.isGateway(it.settings.configuration(), BuildConfig.PUSH_GATEWAY_SIP_DOMAIN)
-                            }) {
-                                val changed = try {
-                                    (appContainer.holder.target as? NativeEngine)?.pushRegistrationChanged(
-                                        profile.settings.configuration(), profile.engineId,
-                                    ) ?: true
-                                } catch (_: EngineException) {
-                                    // Keep the existing account until a complete desired configuration is available.
-                                    failures++
-                                    continue
+                    val refreshed = try {
+                        appContainer.queue.submit {
+                            val current = appContainer.store.state
+                            if (current.engine != EngineStatus.Running || current.liveCalls.isNotEmpty()) null
+                            else {
+                                var failures = 0
+                                for (profile in current.profiles.filter {
+                                    HostedGatewaySupport.isRouted(it.id) ||
+                                        PushRegistrationPolicy.isGateway(it.settings.configuration(), BuildConfig.PUSH_GATEWAY_SIP_DOMAIN)
+                                }) {
+                                    val changed = try {
+                                        (appContainer.holder.target as? NativeEngine)?.pushRegistrationChanged(
+                                            profile.settings.configuration(), profile.engineId,
+                                        ) ?: true
+                                    } catch (_: EngineException) {
+                                        // Keep the existing account until a complete desired configuration is available.
+                                        failures++
+                                        continue
+                                    }
+                                    if (changed && appContainer.store.saveAccount(profile.settings, null) != null) failures++
                                 }
-                                if (changed && appContainer.store.saveAccount(profile.settings, null) != null) failures++
+                                if (failures > 0) Log.w(TAG, "Push registration refresh could not update every gateway account")
+                                failures == 0
                             }
-                            if (failures > 0) Log.w(TAG, "Push registration refresh could not update every gateway account")
-                            failures == 0
-                        }
-                    }.await()
+                        }.await()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: IllegalStateException) {
+                        return@collect
+                    }
                     if (refreshed == null) return@collect // A newly live call defers without consuming a retry.
                     if (refreshed) {
                         applied = revision

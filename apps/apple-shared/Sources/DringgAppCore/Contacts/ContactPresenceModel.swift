@@ -24,6 +24,7 @@ public final class ContactPresenceModel {
     @ObservationIgnored private var suspended = false
     @ObservationIgnored private var desired: [Target] = []
     @ObservationIgnored private var active: [Target: PresenceID] = [:]
+    @ObservationIgnored private var activeByContact: [UUID: AccountID] = [:]
     @ObservationIgnored private var attempted: Set<Target> = []
     @ObservationIgnored private var removing: [PresenceID] = []
     @ObservationIgnored private var generation: UInt64 = 0
@@ -45,7 +46,7 @@ public final class ContactPresenceModel {
     /// contact is not subscribed.
     public func subscriptionAccount(for contact: UUID) -> AccountID? {
         _ = states[contact]   // observed with the state it belongs to
-        return active.keys.first { $0.contact == contact }?.account
+        return activeByContact[contact]
     }
 
     /// Empty when the contact screen is hidden. Keep its filtered order so subscriptions are deterministic.
@@ -100,6 +101,7 @@ public final class ContactPresenceModel {
         // Detach obsolete IDs synchronously so a queued old NOTIFY cannot resurrect stale availability.
         for (target, id) in Array(active) where !wanted.contains(target) {
             active[target] = nil
+            activeByContact[target.contact] = nil
             states[target.contact] = nil
             removing.append(id)
         }
@@ -135,6 +137,7 @@ public final class ContactPresenceModel {
             }
             if let id {
                 active[target] = id
+                activeByContact[target.contact] = target.account
                 states[target.contact] = early.map { normalized($0.state) } ?? .unknown
             }
             // Failure stays attempted until target/account/visibility changes; unrelated events never retry it.

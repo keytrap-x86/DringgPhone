@@ -23,9 +23,14 @@ import (
 // is settings.AuthUsername when non-empty, else settings.Username. The proof binds a hosted account to the exact
 // provider credentials without sending the password. The byte buffer is zeroed afterwards; the revealed password
 // string itself cannot be (Go strings are immutable).
+var (
+	accountProofReplacer = strings.NewReplacer("ß", "ss", "ẞ", "ss", "ς", "σ", "‌", "", "‍", "")
+	hostCtrlReplacer     = strings.NewReplacer("\t", "", "\n", "", "\r", "")
+	labelSepReplacer     = strings.NewReplacer("\u3002", ".", "\uff0e", ".", "\uff61", ".")
+)
+
 func AccountProof(settings domain.StoredAccount, password domain.Secret) (string, error) {
-	d := settings.Domain
-	d = strings.NewReplacer("ß", "ss", "ẞ", "ss", "ς", "σ", "‌", "", "‍", "").Replace(d)
+	d := accountProofReplacer.Replace(settings.Domain)
 	host, err := canonicalHost(d)
 	if err != nil {
 		return "", Error(MsgInvalidDomain)
@@ -79,7 +84,7 @@ func canonicalHost(input string) (string, error) {
 	}
 	// Only the trailing C0 controls and spaces go: the leading ones of "https://"+domain are inside the authority.
 	in := strings.TrimRightFunc(input, func(r rune) bool { return r <= 0x20 })
-	in = strings.NewReplacer("\t", "", "\n", "", "\r", "").Replace(in)
+	in = hostCtrlReplacer.Replace(in)
 	in = strings.TrimLeft(in, "/\\")
 	end := strings.IndexAny(in, "/\\?#")
 	authority, tail := in, ""
@@ -156,7 +161,7 @@ func parseDomainHost(raw string) (string, error) {
 		decoded = strings.ToValidUTF8(decoded, "�")
 	}
 	// UTS #46 maps these label separators to "."; do it first so that the label checks below see the real labels.
-	decoded = strings.NewReplacer("\u3002", ".", "\uff0e", ".", "\uff61", ".").Replace(decoded)
+	decoded = labelSepReplacer.Replace(decoded)
 	if !validLabelShape(decoded) {
 		return "", errBadHost
 	}

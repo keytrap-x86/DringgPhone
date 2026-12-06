@@ -234,10 +234,14 @@ class HistoryModel {
         }
     }
 
-    /** Paging on scroll: call when the row with `id` appears; loads the next page when it is (near) the last loaded row. */
-    fun loadMoreIfNeeded(store: Store, after: Long) {
+    /** Paging on scroll: call when the row with `id` appears; loads the next page when it is (near) the last loaded row. Returns true if a load ran. */
+    fun loadMoreIfNeeded(store: Store, after: Long): Boolean {
         val e = entries
-        if (canLoadMore && e.takeLast(5).any { it.id == after }) loadMore(store)
+        if (canLoadMore && e.takeLast(5).any { it.id == after }) {
+            loadMore(store)
+            return true
+        }
+        return false
     }
 
     fun loadMore(store: Store): Unit = synchronized(lock) {

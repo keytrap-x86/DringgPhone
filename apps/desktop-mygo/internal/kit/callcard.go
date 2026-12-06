@@ -255,9 +255,9 @@ func noticeLine(c *ui.Context, env theme.Env, n *CallNotice) (dismissed bool) {
 // present reports whether an action is drawn: one without a label and an icon is absent.
 func (a ActionProps) present() bool { return a.Label != "" || a.Icon != nil }
 
-// cardActions returns the actions to draw, in order, with the legacy slot of
-// each (-1 for an entry of Actions).
-func cardActions(p *CallCardProps, buf *[4]ActionProps, slot *[4]int8) []ActionProps {
+// cardActions returns the actions to draw, in order, with the caller index of
+// each (for Actions, the index into p.Actions; for legacy fields, 0..3).
+func cardActions(p *CallCardProps, buf *[4]ActionProps, idxBuf *[4]int) ([]ActionProps, []int) {
 	if len(p.Actions) > 0 {
 		n := 0
 		for _, a := range p.Actions {
@@ -266,31 +266,33 @@ func cardActions(p *CallCardProps, buf *[4]ActionProps, slot *[4]int8) []ActionP
 			}
 		}
 		if n == len(p.Actions) {
-			return p.Actions
+			return p.Actions, nil
 		}
 		out := make([]ActionProps, 0, n)
-		for _, a := range p.Actions {
+		orig := make([]int, 0, n)
+		for i, a := range p.Actions {
 			if a.present() {
 				out = append(out, a)
+				orig = append(orig, i)
 			}
 		}
-		return out
+		return out, orig
 	}
 	n := 0
 	for i, a := range [4]*ActionProps{&p.Mute, &p.Hold, &p.Keypad, &p.Transfer} {
 		if a.present() {
-			buf[n], slot[n] = *a, int8(i)
+			buf[n], idxBuf[n] = *a, i
 			n++
 		}
 	}
-	return buf[:n]
+	return buf[:n], idxBuf[:n]
 }
 
 // actionRows lays out the actions and the hang up button.
 func actionRows(c *ui.Context, g *callGuard, p *CallCardProps, w float32, res *CallCardResult) {
 	var buf [4]ActionProps
-	var slot [4]int8
-	acts := cardActions(p, &buf, &slot)
+	var idxBuf [4]int
+	acts, origIdx := cardActions(p, &buf, &idxBuf)
 	legacy := len(p.Actions) == 0
 	compact := CallCardCompact(w)
 	// The row split: wide, all in one row; narrow, two per row (one or two actions
@@ -313,11 +315,15 @@ func actionRows(c *ui.Context, g *callGuard, p *CallCardProps, w float32, res *C
 			ui.Row(c.Key(r)).AlignSelf(ui.Stretch).Gap(tokens.CallActionGap).Children(func() {
 				for i := from; i < to; i++ {
 					a := acts[i]
-					a.Key = i
+					orig := i
+					if origIdx != nil {
+						orig = origIdx[i]
+					}
+					a.Key = orig
 					if g.press(c, actionButton(c, a, tokens.CallActionHeight, true, true, compact), ControlNone, a.Disabled, nil, nil) {
-						res.Action, res.ActionPressed = i, true
+						res.Action, res.ActionPressed = orig, true
 						if legacy {
-							switch slot[i] {
+							switch orig {
 							case 0:
 								res.Mute = true
 							case 1:

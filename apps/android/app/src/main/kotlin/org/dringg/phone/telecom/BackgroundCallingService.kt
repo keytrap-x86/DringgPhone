@@ -65,14 +65,24 @@ class BackgroundCallingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        if (ManualExit.blocked(this)) { stopSelf(); return }
         notifications = getSystemService(NotificationManager::class.java)
-        // A killed process can leave its last notification behind; none of its call IDs survive engine restart.
-        notifications.cancel(CALL_ID)
         notifications.createNotificationChannel(
             NotificationChannel(STATUS_CHANNEL, getString(R.string.background_status_channel), NotificationManager.IMPORTANCE_LOW)
                 .apply { setSound(null, null); setShowBadge(false) },
         )
+        if (ManualExit.blocked(this)) {
+            // Satisfy Android 8+ startForegroundService contract before stopping immediately.
+            try {
+                ServiceCompat.startForeground(
+                    this, STATUS_ID, statusNotification(getString(R.string.background_status_starting)),
+                    if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
+                )
+            } catch (_: RuntimeException) {}
+            stopSelf()
+            return
+        }
+        // A killed process can leave its last notification behind; none of its call IDs survive engine restart.
+        notifications.cancel(CALL_ID)
         createIncomingChannel()
         try {
             ServiceCompat.startForeground(

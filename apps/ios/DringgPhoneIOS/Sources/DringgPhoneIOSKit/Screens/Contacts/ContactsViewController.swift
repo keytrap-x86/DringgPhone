@@ -62,10 +62,14 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
 
     private func render() {
         let model = env.contacts
-        rows = model.search(search.searchBar.text ?? "")
         let presence = env.contactPresence
+        if !presenceVisible {
+            presence.show([])
+            return
+        }
+        rows = model.search(search.searchBar.text ?? "")
         presence.updateContext(env.store.state, selectedProfile: env.dial.selectedProfile)
-        presence.show(presenceVisible && model.loaded ? rows : [])
+        presence.show(model.loaded ? rows : [])
         // Read inside ObservationLoop, before UIKit requests cells, so NOTIFY updates redraw the rows.
         availability = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, ContactPresencePresentation.make(presence.state(for: $0.id))) })
         let state = env.store.state
@@ -73,7 +77,8 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
         pickups = [:]
         subscriptions = [:]
         for c in rows {
-            let sub = presence.subscriptionAccount(for: c.id), st = presence.state(for: c.id)
+            guard let sub = presence.subscriptionAccount(for: c.id) else { continue }
+            let st = presence.state(for: c.id)
             subscriptions[c.id] = (sub, st)
             let a = PickupPresentation.action(state, codes: codes, subscription: sub, presence: st, address: c.address)
             if a.shown { pickups[c.id] = a }

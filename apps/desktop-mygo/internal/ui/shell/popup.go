@@ -19,6 +19,7 @@ func (w *Window) PopupView(c *ui.Context, open func()) {
 	// Do not refresh/observe the main screen here: that would acknowledge missed
 	// calls merely because its last destination was Calls before closing to tray.
 	s := w.core.Snapshot()
+	w.pruneCallMaps(s)
 	b, ok := present.IncomingBanner(w.loc, s.State, intents.AccountTitleIn).Get()
 	ui.Column(c).Fill().Background(env.P.Surface).TextColor(env.P.Text).Children(func() {
 		if !ok {

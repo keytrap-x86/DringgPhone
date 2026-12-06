@@ -23,7 +23,7 @@ case "${1:-status}" in
       while read -r ip exp; do echo "$ip until $(date -u -d "@$exp" +%FT%TZ)"; done < /run/dringg/bans
     else echo "(none)"; fi
     echo "== channels"; asterisk -rx "core show channels count" ;;
-  clear-token) exec 8>/run/dringg/state.lock; flock -w 5 8; rm -f "$DG_STATE_FILE"; dg_log "device token cleared by admin"; echo cleared ;;
+  clear-token) exec 8>/run/dringg/state.lock; flock -w 5 8 || { echo "state lock busy" >&2; exec 8>&-; exit 1; }; rm -f "$DG_STATE_FILE"; exec 8>&-; dg_log "device token cleared by admin"; echo cleared ;;
   unban) touch /run/dringg/unban-request; echo "unban requested (applied within 5 s)" ;;
   token-suffix) if [ -s "$DG_STATE_FILE" ]; then t=$(jq -r .token "$DG_STATE_FILE"); echo "${t: -6}"; fi ;;
   *) sed -n '2,7p' "$0"; exit 2 ;;

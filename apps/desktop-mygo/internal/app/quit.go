@@ -449,11 +449,11 @@ const (
 // Safe from any goroutine, including the UI's: nothing here blocks the caller.
 func (c *Core) RequestQuit(onDone func(exit int)) {
 	c.quitMu.Lock()
-	if onDone != nil {
-		c.quitCBs = append(c.quitCBs, onDone)
-	}
 	already := c.quitting.Swap(true)
 	finished := c.exited.Load()
+	if !finished && onDone != nil {
+		c.quitCBs = append(c.quitCBs, onDone)
+	}
 	c.quitMu.Unlock()
 	c.quitPending.Store(false)
 	// what arrived for screens that never attached is dropped: nothing may be delivered after a quit began
@@ -542,9 +542,9 @@ func (c *Core) shutdownSequence() {
 		if c.watchdog != nil {
 			c.watchdog.Stop() // only now: the sequence is over
 		}
-		c.exited.Store(true)
 		c.steps.add("exit")
 		c.quitMu.Lock()
+		c.exited.Store(true)
 		cbs := c.quitCBs
 		c.quitCBs = nil
 		c.quitMu.Unlock()

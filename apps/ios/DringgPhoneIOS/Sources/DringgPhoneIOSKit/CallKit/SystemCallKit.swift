@@ -38,23 +38,9 @@ public final class SystemCallProvider: NSObject, CallProviding {
         do {
             try await provider.reportNewIncomingCall(with: uuid, update: Self.cxUpdate(update))
             return nil
-        } catch let e as CXErrorCodeIncomingCallError {
-            Self.log.error("incoming call not shown: \(e.code.rawValue, privacy: .public)")
-            switch e.code {
-            case .filteredByDoNotDisturb: return .filteredByDoNotDisturb
-            case .filteredByBlockList: return .filteredByBlockList
-            case .callUUIDAlreadyExists: return .callUUIDAlreadyExists
-            case .unentitled: return .unentitled
-            case .unknown: return .unknown
-            default: return .unknown
-            }
         } catch {
             Self.log.error("incoming call not shown: \(error.localizedDescription, privacy: .public)")
-            if (error as NSError).domain == CXErrorDomainIncomingCall,
-               (error as NSError).code == 6 /* maximumCallGroupsReached (iOS 17.4+ constant name) */ {
-                return .maximumCallGroupsReached
-            }
-            return .unknown
+            return Self.map(error)
         }
     }
 

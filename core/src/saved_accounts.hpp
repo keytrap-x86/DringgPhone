@@ -54,8 +54,15 @@ public:
     static std::string generate_uuid_v4();
 
 private:
+    storage::Statement& cached(std::optional<storage::Statement>& slot, const char* sql);
+
     storage::Database& db_;
     NowMs now_;
+    std::optional<storage::Statement> stmt_exists_;
+    std::optional<storage::Statement> stmt_count_;
+    std::optional<storage::Statement> stmt_put_;
+    std::optional<storage::Statement> stmt_get_;
+    std::optional<storage::Statement> stmt_erase_;
 };
 
 } // namespace dringg

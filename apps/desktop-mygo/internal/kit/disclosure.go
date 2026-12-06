@@ -43,16 +43,17 @@ func Disclosure(c *ui.Context, p DisclosureProps) ui.Element {
 		color = env.P.TextMuted
 	}
 	open := p.Open != nil && *p.Open
-	return ui.Column(c).Key("disclosure:" + p.Key).Children(func() {
-		head := ui.ButtonBase(c.Key("summary")).Label(p.Label).Expanded(open).AlignSelf(ui.Start).Row().AlignItems(ui.Center).
+	cc := c.Key("disclosure:" + p.Key)
+	return ui.Column(cc).Children(func() {
+		head := ui.ButtonBase(cc.Key("summary")).Label(p.Label).Expanded(open).AlignSelf(ui.Start).Row().AlignItems(ui.Center).
 			Gap(tokens.DisclosureGap).Cursor(ui.CursorPointer).FocusRing(true).FocusRingColor(env.P.Focus).
 			FocusRingOffset(tokens.OutlineOffsetSupport).Radius(tokens.Radius).Margin(p.SummaryMarginTop, 0, p.SummaryMarginBottom, 0)
 		head.Children(func() {
-			marker := ui.Icon(c, disclosureTriangle).FontSize(tokens.DisclosureMarker).TextColor(color).Shrink(0)
+			marker := ui.Icon(cc, disclosureTriangle).FontSize(tokens.DisclosureMarker).TextColor(color).Shrink(0)
 			if open {
 				marker.Rotate(90)
 			}
-			Text(c, p.Label, style).TextColor(color)
+			Text(cc, p.Label, style).TextColor(color)
 		})
 		if head.Clicked() && p.Open != nil {
 			*p.Open = !*p.Open

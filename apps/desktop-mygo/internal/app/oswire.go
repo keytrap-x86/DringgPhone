@@ -120,6 +120,11 @@ type osState struct {
 	lastErr      string
 	mic          micaccess.Status
 
+	pollMu        sync.Mutex
+	netPollTimer  Timer
+	wakePollTimer Timer
+	pollClosed    bool
+
 	ctx    context.Context
 	cancel context.CancelFunc
 	// wg counts the notification primer; primeMu makes "closed, then wait" and "add" exclusive (a WaitGroup must not be
@@ -288,8 +293,8 @@ func registeredAny(s *state.AppState) bool {
 }
 
 func (o *osState) armAudioPoll() {
-	if o.ig.AudioHW != nil {
-		o.ig.AudioHW.SetActive(o.anyLive.Load() || o.audioPane.Load())
+	if hw := o.integrations().AudioHW; hw != nil {
+		hw.SetActive(o.anyLive.Load() || o.audioPane.Load())
 	}
 }
 
@@ -386,20 +391,42 @@ func (o *osState) onPath(s platform.NetworkPathSnapshot) {
 		c.env.Network.ReceivePath(c.store, s, c.store.Clock().Now())
 		o.checkDNS()
 	})
-	o.armPoll()
+	o.armPoll(&o.netPollTimer)
 }
 
 func (o *osState) onWake() {
 	c := o.c
 	c.slow.Submit(func() { c.env.Network.ReceiveWake(c.store.Clock().Now()) })
-	o.armPoll()
+	o.armPoll(&o.wakePollTimer)
 }
 
-func (o *osState) armPoll() {
+func (o *osState) armPoll(slot *Timer) {
 	c := o.c
-	c.timers.add(c.deps.AfterFunc(networkPollDelay, func() {
+	o.pollMu.Lock()
+	defer o.pollMu.Unlock()
+	if o.pollClosed {
+		return
+	}
+	if *slot != nil {
+		(*slot).Stop()
+	}
+	*slot = c.deps.AfterFunc(networkPollDelay, func() {
 		c.slow.Submit(func() { c.env.Network.PollAndRun(c.store, c.store.Clock().Now()) })
-	}))
+	})
+}
+
+func (o *osState) stopPoll() {
+	o.pollMu.Lock()
+	o.pollClosed = true
+	tNet, tWake := o.netPollTimer, o.wakePollTimer
+	o.netPollTimer, o.wakePollTimer = nil, nil
+	o.pollMu.Unlock()
+	if tNet != nil {
+		tNet.Stop()
+	}
+	if tWake != nil {
+		tWake.Stop()
+	}
 }
 
 func (o *osState) onAudioHardware() {
@@ -469,14 +496,16 @@ func (o *osState) stopSources() {
 	if o == nil {
 		return
 	}
-	if o.ig.Network != nil {
-		o.ig.Network.Stop()
+	o.stopPoll()
+	ig := o.integrations()
+	if ig.Network != nil {
+		ig.Network.Stop()
 	}
-	if o.ig.Wake != nil {
-		o.ig.Wake.Stop()
+	if ig.Wake != nil {
+		ig.Wake.Stop()
 	}
-	if o.ig.AudioHW != nil {
-		o.ig.AudioHW.Stop()
+	if ig.AudioHW != nil {
+		ig.AudioHW.Stop()
 	}
 }
 
@@ -497,7 +526,7 @@ func (o *osState) stopRingtone() {
 
 // withdrawNotifications removes the notifications of calls that are still ringing or were missed, then ends the worker.
 func (o *osState) withdrawNotifications() {
-	if o == nil || o.worker == nil {
+	if o == nil || !o.started.Load() || o.worker == nil {
 		return
 	}
 	var ids []string
@@ -509,6 +538,9 @@ func (o *osState) withdrawNotifications() {
 	}
 	for _, m := range o.c.store.State().MissedCalls {
 		ids = append(ids, platform.MissedID(m.ID))
+	}
+	for _, in := range o.c.handoff.published().Incoming {
+		ids = append(ids, HandoffNotificationID(in.ID))
 	}
 	if len(ids) > 0 {
 		o.gated.Remove(ids)
@@ -529,14 +561,17 @@ func (o *osState) closeControllers() {
 	if o == nil {
 		return
 	}
+	o.stopPoll()
 	o.cancel()
-	if o.ring != nil {
-		if err := o.ring.Close(); err != nil {
-			o.c.log.printf("ringtone: %v", err)
+	if o.started.Load() {
+		if o.ring != nil {
+			if err := o.ring.Close(); err != nil {
+				o.c.log.printf("ringtone: %v", err)
+			}
 		}
-	}
-	if o.attn != nil {
-		_ = o.attn.Close()
+		if o.attn != nil {
+			_ = o.attn.Close()
+		}
 	}
 	o.primeMu.Lock()
 	o.primeClosed = true // no primer can be added from now on: the Wait below cannot race an Add

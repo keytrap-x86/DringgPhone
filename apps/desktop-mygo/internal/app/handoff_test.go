@@ -431,9 +431,14 @@ func TestHandoffLiveBlocksTheQuitAndAnnouncesTheRetrieve(t *testing.T) {
 		t.Fatalf("a live handoff must ask as a live call: %+v", d)
 	}
 	// the retrieve call: whatever snapshot first holds it can already name its party
-	var first *intents.HandoffSnapshot
-	var firstCall domain.CallID
+	var (
+		firstMu   sync.Mutex
+		first     *intents.HandoffSnapshot
+		firstCall domain.CallID
+	)
 	c.store.Subscribe(func(old, cur *state.AppState) {
+		firstMu.Lock()
+		defer firstMu.Unlock()
 		if first != nil {
 			return
 		}
@@ -447,9 +452,16 @@ func TestHandoffLiveBlocksTheQuitAndAnnouncesTheRetrieve(t *testing.T) {
 	h.fe.SetEventsBeforeMakeCallReturns([]domain.Event{domain.NewCallStateEvent(10, acc, domain.CallDialing, domain.DirectionOutgoing, "sip:"+hoTestSlot+"@127.0.0.1", 0, "")})
 	observe(realtime.HandoffObservation{Revision: 2, Handoffs: []domain.HandoffRecord{{ID: hoTestID, AccountID: hoTestHosted, Role: domain.HandoffSourceRole,
 		State: domain.HandoffDeclined, From: domain.HandoffDevice{InstallationID: hoTestSelf, Name: "Test Mac", Kind: "desktop"}, ExpiresIn: 10}}})
-	waitFor(t, "the retrieve call", 5*time.Second, func() bool { return first != nil })
-	_, byID := first.PartyFor(firstCall)
-	announced := len(first.Expected) == 1 && first.Expected[0].Dial == hoTestSlot && first.Expected[0].URI == hoTestRemoteURI
+	waitFor(t, "the retrieve call", 5*time.Second, func() bool {
+		firstMu.Lock()
+		defer firstMu.Unlock()
+		return first != nil
+	})
+	firstMu.Lock()
+	gotFirst, gotCall := first, firstCall
+	firstMu.Unlock()
+	_, byID := gotFirst.PartyFor(gotCall)
+	announced := len(gotFirst.Expected) == 1 && gotFirst.Expected[0].Dial == hoTestSlot && gotFirst.Expected[0].URI == hoTestRemoteURI
 	// the engine reported the call before MakeCall returned: only the announcement can name it then
 	if byID || !announced {
 		t.Fatalf("the first state with the retrieve call must carry the announcement: byID %t announced %t", byID, announced)

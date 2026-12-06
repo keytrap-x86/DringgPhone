@@ -223,8 +223,13 @@ export function stageBuild(kind, args = [], env = process.env) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
-    if (args.includes('--file')) stageFiles([{ source: option(args, '--file'), name: option(args, '--name') }]);
-    else {
+    if (args.some((arg) => arg === '--file' || arg.startsWith('--file='))) {
+      const source = option(args, '--file');
+      if (!source) throw new Error('--file requires a path');
+      const resolved = resolve(ROOT, source);
+      if (!existsSync(resolved)) throw new Error(`File not found: ${source}`);
+      stageFiles([{ source, name: option(args, '--name') }]);
+    } else {
       const kind = option(args, '--kind') || 'all';
       stageBuild(kind, kind === 'desktop-mygo' || kind === 'desktop-mygo-release' ? args : []);
     }

@@ -239,8 +239,14 @@ func (d *Dest) CanLeave(proceed func()) bool {
 }
 
 // Hidden implements shell.Hider: the window closed (to the tray). The form stays for the user's return, without its password, which
-// is dropped now like when the form is left, not kept in memory while nothing shows it.
-func (d *Dest) Hidden() { d.leaveForm() }
+// is dropped now like when the form is left, not kept in memory while nothing shows it. Reset told/toldSet so reopening re-arms
+// audio hot-plug polling and live log streaming, and release any in-flight ringtone picker whose callback may be dropped.
+func (d *Dest) Hidden() {
+	d.leaveForm()
+	d.told, d.toldSet = domain.None[present.SettingsPane](), false
+	d.rt.forget()
+	d.rt.picking = false
+}
 
 // WaitingOnSave implements shell.SaveWaiter: the move that was just refused waits for the save in flight.
 func (d *Dest) WaitingOnSave() bool { return d.acc.form != nil && d.acc.form.saving }

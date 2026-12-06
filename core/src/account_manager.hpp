@@ -115,6 +115,7 @@ public:
     dg_status remove(dg_account_id id);
     dg_status set_registered(dg_account_id id, bool registered);
     dg_status set_availability(dg_availability availability);
+    void reject_incoming(pj::Account& account, int slot);
     void reap_rejections() noexcept;
     dg_availability availability() const { return availability_; }
     bool availability_enabled() const { return availability_enabled_; }
@@ -164,7 +165,6 @@ public:
 private:
     friend class SipAccount;
     friend class RejectedCall;
-    void reject_incoming(pj::Account& account, int slot);
     void rejection_finished(int slot, uint64_t generation, const RejectedCall* expected);
     const IncomingCallHandler& incoming_handler() const { return incoming_handler_; }
     double unit_random();  // uniform [0, 1) for retry jitter

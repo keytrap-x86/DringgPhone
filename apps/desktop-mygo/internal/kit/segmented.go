@@ -222,18 +222,25 @@ func segmentedPlan(c *ui.Context, p *SegmentedProps, trackW float32) segPlan {
 	if trackW <= 0 || n == 0 {
 		return plan
 	}
-	inner := trackW - 2*(tokens.SegmentedPad+tokens.BorderWidth) - float32(n-1)*tokens.SegmentedGap
+	inner := max(float32(0), trackW-2*(tokens.SegmentedPad+tokens.BorderWidth)-float32(n-1)*tokens.SegmentedGap)
+	labelW := make([]float32, n)
+	baseW := make([]float32, n)
+	for i, o := range p.Options {
+		lw := measureLine(c, o.Label, tokens.SegmentedText)
+		labelW[i] = lw
+		bw := 2*tokens.BorderWidth + lw // the option has a 1 DIP border (transparent unless chosen)
+		if o.Icon != nil {
+			bw += tokens.SegmentedIcon
+			if o.Label != "" {
+				bw += tokens.SegmentedSegGap
+			}
+		}
+		baseW[i] = bw
+	}
 	need := func(padX float32) []float32 {
 		w := make([]float32, n)
-		for i, o := range p.Options {
-			w[i] = 2*padX + 2*tokens.BorderWidth // the option has a 1 DIP border (transparent unless chosen)
-			if o.Icon != nil {
-				w[i] += tokens.SegmentedIcon
-				if o.Label != "" {
-					w[i] += tokens.SegmentedSegGap
-				}
-			}
-			w[i] += measureLine(c, o.Label, tokens.SegmentedText)
+		for i := range w {
+			w[i] = baseW[i] + 2*padX
 		}
 		return w
 	}
@@ -245,24 +252,31 @@ func segmentedPlan(c *ui.Context, p *SegmentedProps, trackW float32) segPlan {
 		return
 	}
 	natural := need(tokens.SegmentedPadX)
-	if _, longest := sum(natural); longest <= inner/float32(n) {
+	natTotal, natLongest := sum(natural)
+	if natLongest <= inner/float32(n) {
 		return plan // 1
 	}
-	for _, padX := range []float32{tokens.SegmentedPadX, tokens.SegmentedPadXTight} {
-		w := need(padX)
-		if total, _ := sum(w); total <= inner {
-			extra := (inner - total) / float32(n)
-			for i := range w {
-				w[i] += extra
-			}
-			// shrink stays on: the widths come from the previous frame's track, so after a resize the flex layout corrects them at once
-			plan.padX, plan.widths, plan.shrink = padX, w, 1
-			return plan // 2, 3
+	if natTotal <= inner {
+		extra := (inner - natTotal) / float32(n)
+		for i := range natural {
+			natural[i] += extra
 		}
+		plan.padX, plan.widths, plan.shrink = tokens.SegmentedPadX, natural, 1
+		return plan // 2
+	}
+	w := need(tokens.SegmentedPadXTight)
+	tightTotal, _ := sum(w)
+	if tightTotal <= inner {
+		extra := (inner - tightTotal) / float32(n)
+		for i := range w {
+			w[i] += extra
+		}
+		// shrink stays on: the widths come from the previous frame's track, so after a resize the flex layout corrects them at once
+		plan.padX, plan.widths, plan.shrink = tokens.SegmentedPadXTight, w, 1
+		return plan // 3
 	}
 	// 4: shares of what there is, labels shrink. A wrapping label first gets the width of its longest word (never broken in the
 	// middle of a word), then the rest is shared by what each still needs; without Wrap the shares are proportional.
-	w := need(tokens.SegmentedPadXTight)
 	if p.Wrap {
 		minW := make([]float32, n)
 		var sumMin, sumGap float32
@@ -271,7 +285,7 @@ func segmentedPlan(c *ui.Context, p *SegmentedProps, trackW float32) segPlan {
 			for _, f := range strings.Fields(o.Label) {
 				word = max(word, measureLine(c, f, tokens.SegmentedText))
 			}
-			minW[i] = min(w[i], w[i]-measureLine(c, o.Label, tokens.SegmentedText)+word+segmentedWordSlack)
+			minW[i] = min(w[i], w[i]-labelW[i]+word+segmentedWordSlack)
 			sumMin += minW[i]
 			sumGap += w[i] - minW[i]
 		}
@@ -284,9 +298,10 @@ func segmentedPlan(c *ui.Context, p *SegmentedProps, trackW float32) segPlan {
 			return plan
 		}
 	}
-	total, _ := sum(w)
-	for i := range w {
-		w[i] = w[i] * inner / total
+	if tightTotal > 0 {
+		for i := range w {
+			w[i] = w[i] * inner / tightTotal
+		}
 	}
 	plan.padX, plan.widths, plan.shrink, plan.cut = tokens.SegmentedPadXTight, w, 1, true
 	return plan

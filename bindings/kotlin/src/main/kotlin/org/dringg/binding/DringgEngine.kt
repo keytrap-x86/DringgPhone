@@ -79,6 +79,7 @@ class DringgEngine private constructor(
     private val closing = AtomicBoolean(false)
     @Volatile private var handle: Long = 0
     @Volatile private var eventThread: Thread? = null
+    @Volatile private var logThread: Thread? = null
     private val dropped = AtomicLong(0)
     private val listenerFailures = AtomicLong(0)
 
@@ -118,7 +119,10 @@ class DringgEngine private constructor(
     }
 
     private val logSink: NativeLogSink? = onLog?.let { handler ->
-        NativeLogSink { level, message -> handler(LogLevel.fromRaw(level), message) }
+        NativeLogSink { level, message ->
+            logThread = Thread.currentThread()
+            handler(LogLevel.fromRaw(level), message)
+        }
     }
 
     init {
@@ -197,7 +201,8 @@ class DringgEngine private constructor(
      */
     override fun close() {
         if (!closing.compareAndSet(false, true)) return
-        if (Thread.currentThread() === eventThread) {
+        val current = Thread.currentThread()
+        if (current === eventThread || current === logThread) {
             Thread({ destroyNow() }, "dringg-engine-close").start()
             return
         }

@@ -306,6 +306,7 @@ func writeArchive(w io.Writer, bundle string) error {
 	}
 	tw := tar.NewWriter(gz)
 	root := filepath.Dir(bundle)
+	bundleName := filepath.ToSlash(filepath.Base(bundle))
 	err = filepath.WalkDir(bundle, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -326,7 +327,7 @@ func writeArchive(w io.Writer, bundle string) error {
 				return err
 			}
 			resolved := filepath.ToSlash(filepath.Join(filepath.Dir(rel), link))
-			if filepath.IsAbs(link) || !fs.ValidPath(resolved) {
+			if filepath.IsAbs(link) || !fs.ValidPath(resolved) || (resolved != bundleName && !strings.HasPrefix(resolved, bundleName+"/")) {
 				return fmt.Errorf("the link %s points outside the app", name)
 			}
 		case mode.IsDir(), mode.IsRegular():

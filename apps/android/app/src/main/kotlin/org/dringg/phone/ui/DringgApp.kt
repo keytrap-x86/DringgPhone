@@ -141,7 +141,6 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
     val handoff by vm.handoffSnapshot.collectAsStateWithLifecycle()
     val handoffInputs by vm.handoffInputs.collectAsStateWithLifecycle()
     val form by vm.formUi.collectAsStateWithLifecycle()
-    val now by vm.now.collectAsStateWithLifecycle()
     val appearance by vm.appearance.collectAsStateWithLifecycle()
     val nextLevel by vm.nextLogLevel.collectAsStateWithLifecycle()
     val micGranted by vm.microphoneGranted.collectAsStateWithLifecycle()
@@ -154,8 +153,40 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
     val context = LocalContext.current
     val mic = rememberMicrophoneGate(vm)
     val answerIncoming = rememberIncomingAnswer(vm, mic)
-    val openAppSettings = {
-        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+    val openAppSettings = remember(context) {
+        {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+        }
+    }
+    val formActions = remember(vm) { FormActions(vm::formChanged, vm::saveForm, vm::deleteAccount, { vm.back() }) }
+    val diagnosticsActions = remember(vm) {
+        DiagnosticsActions({ vm.back() }, vm::diagnosticsText, vm::setNextLogLevel, if (vm.isDemo) vm::simulateIncomingCall else null)
+    }
+    val keypadActions = remember(vm, mic) {
+        KeypadActions(
+            press = vm::pressKey, longPressZero = vm::longPressZero, backspace = vm::backspace, clear = vm::clearDial,
+            textChanged = vm::dialTextChanged, call = { mic.run { vm.call() } }, setPadMode = vm::setPadMode,
+            selectProfile = vm::selectProfile, dismissError = vm::dismissDialError, addAccount = vm::startAddAccount,
+            editAccount = vm::startEditAccount, retryRegistration = vm::retryRegistration,
+            receiveCallsHere = { vm.hostedGateway?.receiveCallsHere(it) },
+            automaticRinging = { vm.hostedGateway?.useAutomaticRinging(it) },
+        )
+    }
+    val historyActions = remember(vm, mic) {
+        HistoryActions(
+            callBack = { id -> mic.run { vm.callBack(id) } }, delete = { vm.deleteHistory(it) },
+            clearAll = { vm.clearHistory() }, loadMoreIfNeeded = vm::loadMoreHistoryIfNeeded, dismissError = vm::dismissHistoryError,
+        )
+    }
+    val settingsActions = remember(vm, openAppSettings, exitApp) {
+        SettingsActions(
+            addAccount = vm::startAddAccount, editAccount = vm::startEditAccount,
+            setEnabled = { id, on -> vm.setAccountEnabled(id, on) }, retry = vm::retryRegistration,
+            setAppearance = vm::setAppearance, openDiagnostics = vm::openDiagnostics, openMicrophoneSettings = openAppSettings,
+            exitApp = exitApp,
+            handoffHoldsCall = { vm.container.handoff.holdsCall },
+            exitAfterHandoff = vm::exitAfterHandoff,
+        )
     }
 
     BackHandler(enabled = transfer != null || move != null || overlay != null || tab != Tab.Keypad) { vm.back() }
@@ -203,41 +234,22 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
             Box(Modifier.fillMaxSize()) {
                 when (val o = overlay) {
                     is Overlay.AccountEdit -> form?.let { f ->
-                        AccountFormScreen(f, FormActions(vm::formChanged, vm::saveForm, vm::deleteAccount, { vm.back() }))
+                        AccountFormScreen(f, formActions)
                     }
                     Overlay.Diagnostics -> DiagnosticsScreen(
                         vm.logLevelThisLaunch, nextLevel,
-                        DiagnosticsActions({ vm.back() }, vm::diagnosticsText, vm::setNextLogLevel, if (vm.isDemo) vm::simulateIncomingCall else null),
+                        diagnosticsActions,
                     )
                     null -> when (tab) {
                         Tab.Keypad -> KeypadScreen(
                             state, dial, vm.padSendsTones(),
-                            KeypadActions(
-                                press = vm::pressKey, longPressZero = vm::longPressZero, backspace = vm::backspace, clear = vm::clearDial,
-                                textChanged = vm::dialTextChanged, call = { mic.run { vm.call() } }, setPadMode = vm::setPadMode,
-                                selectProfile = vm::selectProfile, dismissError = vm::dismissDialError, addAccount = vm::startAddAccount,
-                                editAccount = vm::startEditAccount, retryRegistration = vm::retryRegistration,
-                                receiveCallsHere = { vm.hostedGateway?.receiveCallsHere(it) },
-                                automaticRinging = { vm.hostedGateway?.useAutomaticRinging(it) },
-                            ),
+                            keypadActions,
                             hostedState = hostedState,
                         )
-                        Tab.Calls -> CallsScreen(
-                            state, now, micGranted,
-                            CallActions(
-                                answer = answerIncoming, decline = vm::hangUp, hangUp = vm::hangUp,
-                                toggleMute = vm::toggleMute, toggleHold = vm::toggleHold, switchTo = vm::switchTo, hold = vm::hold,
-                                dismiss = vm::dismissCall, dismissTransferMessage = vm::dismissTransferMessage, openTransfer = vm::openTransfer,
-                                sendTone = vm::sendTone, addCall = vm::addCall, openMicrophoneSettings = openAppSettings,
-                                moveAction = { id -> vm.moveAction(id, handoffInputs) }, openMove = vm::openMove,
-                            ),
-                        )
+                        Tab.Calls -> CallsTabHost(vm, state, micGranted, answerIncoming, openAppSettings, handoffInputs)
                         Tab.History -> HistoryScreen(
                             history,
-                            HistoryActions(
-                                callBack = { id -> mic.run { vm.callBack(id) } }, delete = { vm.deleteHistory(it) },
-                                clearAll = { vm.clearHistory() }, loadMoreIfNeeded = vm::loadMoreHistoryIfNeeded, dismissError = vm::dismissHistoryError,
-                            ),
+                            historyActions,
                         )
                         Tab.Contacts -> ContactsScreen(
                             vm.contacts,
@@ -252,14 +264,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
                         )
                         Tab.Settings -> SettingsScreen(
                             state, meta, appearance, micGranted, vm.container.appVersion,
-                            SettingsActions(
-                                addAccount = vm::startAddAccount, editAccount = vm::startEditAccount,
-                                setEnabled = { id, on -> vm.setAccountEnabled(id, on) }, retry = vm::retryRegistration,
-                                setAppearance = vm::setAppearance, openDiagnostics = vm::openDiagnostics, openMicrophoneSettings = openAppSettings,
-                                exitApp = exitApp,
-                                handoffHoldsCall = { vm.container.handoff.holdsCall },
-                                exitAfterHandoff = vm::exitAfterHandoff,
-                            ),
+                            settingsActions,
                             hostedGateway = vm.hostedGateway,
                         )
                     }
@@ -269,6 +274,29 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
     }
     transfer?.let { t -> TransferSheet(t, vm::transferDestinationChanged, vm::submitTransfer, vm::closeTransfer) }
     move?.let { m -> org.dringg.phone.ui.screens.MoveSheet(m, vm::toggleMoveTarget, vm::submitMove, vm::closeMove) }
+}
+
+/** Isolates the 1 Hz duration ticker to the Calls screen so other tabs and chrome do not recompose every second. */
+@Composable
+private fun CallsTabHost(
+    vm: AppViewModel,
+    state: org.dringg.app.core.state.AppState,
+    micGranted: Boolean,
+    answerIncoming: (org.dringg.app.core.domain.CallId) -> Unit,
+    openAppSettings: () -> Unit,
+    handoffInputs: org.dringg.app.core.handoff.HandoffInputs,
+) {
+    val now by vm.now.collectAsStateWithLifecycle()
+    val callActions = remember(vm, answerIncoming, openAppSettings, handoffInputs) {
+        CallActions(
+            answer = answerIncoming, decline = vm::hangUp, hangUp = vm::hangUp,
+            toggleMute = vm::toggleMute, toggleHold = vm::toggleHold, switchTo = vm::switchTo, hold = vm::hold,
+            dismiss = vm::dismissCall, dismissTransferMessage = vm::dismissTransferMessage, openTransfer = vm::openTransfer,
+            sendTone = vm::sendTone, addCall = vm::addCall, openMicrophoneSettings = openAppSettings,
+            moveAction = { id -> vm.moveAction(id, handoffInputs) }, openMove = vm::openMove,
+        )
+    }
+    CallsScreen(state, now, micGranted, callActions)
 }
 
 /** Icon above label, equal widths, the selected section on an accent-tinted pill (refresh: icon navigation). */
@@ -292,11 +320,14 @@ internal fun BottomNavigation(selected: Tab, missed: Int, callsTitle: String, on
             ((maxWidth.toPx() - insets.getLeft(density, direction) - insets.getRight(density, direction) -
                 8.dp.toPx() * (labels.size - 1)) / labels.size).toInt().coerceAtLeast(1)
         }
-        val showLabels = labels.all { label ->
-            val layout = textMeasurer.measure(label, MaterialTheme.typography.labelMedium,
-                constraints = Constraints(maxWidth = itemWidth))
-            layout.lineCount <= 2 && (0 until layout.lineCount - 1).all { line ->
-                label.getOrNull(layout.getLineEnd(line, visibleEnd = true))?.isWhitespace() == true
+        val labelStyle = MaterialTheme.typography.labelMedium
+        val showLabels = remember(labels, itemWidth, labelStyle) {
+            labels.all { label ->
+                val layout = textMeasurer.measure(label, labelStyle,
+                    constraints = Constraints(maxWidth = itemWidth))
+                layout.lineCount <= 2 && (0 until layout.lineCount - 1).all { line ->
+                    label.getOrNull(layout.getLineEnd(line, visibleEnd = true))?.isWhitespace() == true
+                }
             }
         }
         NavigationBar(containerColor = Colors.SURFACE.color()) {

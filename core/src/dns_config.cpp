@@ -230,16 +230,23 @@ std::vector<Server> discover_libresolv(std::string& detail) {
 }
 #endif
 
+// Reads at most `limit` bytes without scanning the rest of a huge file.
+std::string read_file_bounded(std::ifstream& in, size_t limit) {
+    std::string out(limit, '\0');
+    in.read(out.data(), static_cast<std::streamsize>(limit));
+    out.resize(static_cast<size_t>(in.gcount()));
+    return out;
+}
+
 #if DG_DNS_HAVE_RESOLV_CONF
 std::vector<Server> read_resolv_conf(std::string& source) {
     constexpr const char* kPath = "/etc/resolv.conf";
-    std::ifstream in(kPath);
+    std::ifstream in(kPath, std::ios::binary);
     if (!in) {
         source = std::string(kPath) + " (unreadable)";
         return {};
     }
-    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (text.size() > 64 * 1024) text.resize(64 * 1024);
+    const std::string text = read_file_bounded(in, 64 * 1024);
     source = kPath;
     return parse_resolv_conf(text);
 }
@@ -279,14 +286,14 @@ std::vector<HostEntry> parse_hosts(std::string_view text) {
         auto it = index.find(name);
         return it == index.end() ? nullptr : &out[it->second];
     };
-    auto valid_name = [](const std::string& n) {
+    auto valid_name = [](std::string_view n) {
         if (n.empty() || n.size() > 253 || n.front() == '.' || n.front() == '-') return false;
         for (char c : n) {
             if (std::isalnum(static_cast<unsigned char>(c)) == 0 && c != '-' && c != '.' && c != '_') return false;
         }
         return true;
     };
-    auto add = [&](const std::string& name, const std::string& ip) {
+    auto add_v4 = [&](const std::string& name, const std::array<unsigned char, 4>& a) {
         HostEntry* e = find(name);
         if (!e) {
             if (out.size() >= kMaxHostNames) return;
@@ -294,20 +301,24 @@ std::vector<HostEntry> parse_hosts(std::string_view text) {
             out.push_back(HostEntry{name, {}, {}});
             e = &out.back();
         }
-        if (ip_literal(ip) == Family::v4) {
-            std::array<unsigned char, 4> a{};
-            inet_pton(AF_INET, ip.c_str(), a.data());
-            if (e->v4.size() < kMaxAddrsPerName && std::find(e->v4.begin(), e->v4.end(), a) == e->v4.end()) {
-                e->v4.push_back(a);
-            }
-        } else {
-            std::array<unsigned char, 16> a{};
-            inet_pton(AF_INET6, ip.c_str(), a.data());
-            if (e->v6.size() < kMaxAddrsPerName && std::find(e->v6.begin(), e->v6.end(), a) == e->v6.end()) {
-                e->v6.push_back(a);
-            }
+        if (e->v4.size() < kMaxAddrsPerName && std::find(e->v4.begin(), e->v4.end(), a) == e->v4.end()) {
+            e->v4.push_back(a);
         }
     };
+    auto add_v6 = [&](const std::string& name, const std::array<unsigned char, 16>& a) {
+        HostEntry* e = find(name);
+        if (!e) {
+            if (out.size() >= kMaxHostNames) return;
+            index.emplace(name, out.size());
+            out.push_back(HostEntry{name, {}, {}});
+            e = &out.back();
+        }
+        if (e->v6.size() < kMaxAddrsPerName && std::find(e->v6.begin(), e->v6.end(), a) == e->v6.end()) {
+            e->v6.push_back(a);
+        }
+    };
+    std::string ip_buf;
+    std::string name;
     size_t pos = 0;
     while (pos < text.size()) {
         size_t eol = text.find('\n', pos);
@@ -315,21 +326,37 @@ std::vector<HostEntry> parse_hosts(std::string_view text) {
         std::string_view line = text.substr(pos, eol - pos);
         pos = eol + 1;
         if (const size_t hash = line.find('#'); hash != std::string_view::npos) line = line.substr(0, hash);
-        std::vector<std::string> tokens;
         size_t i = 0;
-        while (i < line.size()) {
+        auto next_tok = [&]() -> std::string_view {
             while (i < line.size() && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r')) ++i;
-            size_t j = i;
-            while (j < line.size() && line[j] != ' ' && line[j] != '\t' && line[j] != '\r') ++j;
-            if (j > i) tokens.emplace_back(line.substr(i, j - i));
-            i = j;
+            const size_t start = i;
+            while (i < line.size() && line[i] != ' ' && line[i] != '\t' && line[i] != '\r') ++i;
+            return line.substr(start, i - start);
+        };
+        const std::string_view ip_tok = next_tok();
+        if (ip_tok.empty() || ip_tok.find('%') != std::string_view::npos) continue;
+        ip_buf.assign(ip_tok);
+        std::array<unsigned char, 4> v4{};
+        std::array<unsigned char, 16> v6{};
+        Family fam = Family::none;
+        if (inet_pton(AF_INET, ip_buf.c_str(), v4.data()) == 1) {
+            if (!std::all_of(v4.begin(), v4.end(), [](unsigned char b) { return b == 0; })) fam = Family::v4;
+        } else if (inet_pton(AF_INET6, ip_buf.c_str(), v6.data()) == 1) {
+            if (!std::all_of(v6.begin(), v6.end(), [](unsigned char b) { return b == 0; })) fam = Family::v6;
         }
-        if (tokens.size() < 2 || ip_literal(tokens[0]) == Family::none) continue;  // also 0.0.0.0, scoped v6
-        for (size_t t = 1; t < tokens.size(); ++t) {
-            std::string name = tokens[t];
-            for (auto& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            while (!name.empty() && name.back() == '.') name.pop_back();
-            if (valid_name(name)) add(name, tokens[0]);
+        if (fam == Family::none) continue;  // also 0.0.0.0, ::, scoped v6
+        for (std::string_view tok = next_tok(); !tok.empty(); tok = next_tok()) {
+            while (!tok.empty() && tok.back() == '.') tok.remove_suffix(1);
+            if (!valid_name(tok)) continue;
+            name.resize(tok.size());
+            for (size_t k = 0; k < tok.size(); ++k) {
+                name[k] = static_cast<char>(std::tolower(static_cast<unsigned char>(tok[k])));
+            }
+            if (fam == Family::v4) {
+                add_v4(name, v4);
+            } else {
+                add_v6(name, v6);
+            }
         }
     }
     // RFC 6761: "localhost" is always loopback, never asked of a DNS server.
@@ -351,10 +378,9 @@ std::vector<HostEntry> parse_hosts(std::string_view text) {
 std::vector<HostEntry> load_hosts(std::string& source) {
 #if DG_DNS_HAVE_RESOLV_CONF
     constexpr const char* kPath = "/etc/hosts";
-    std::ifstream in(kPath);
+    std::ifstream in(kPath, std::ios::binary);
     if (in) {
-        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        if (text.size() > 1024 * 1024) text.resize(1024 * 1024);
+        const std::string text = read_file_bounded(in, 1024 * 1024);
         source = kPath;
         return parse_hosts(text);
     }
@@ -367,8 +393,7 @@ std::vector<HostEntry> load_hosts(std::string& source) {
         const std::wstring path = std::wstring(sys, n) + L"\\drivers\\etc\\hosts";
         std::ifstream in(path, std::ios::binary);
         if (in) {
-            std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            if (text.size() > 1024 * 1024) text.resize(1024 * 1024);
+            const std::string text = read_file_bounded(in, 1024 * 1024);
             source = "%SystemRoot%\\System32\\drivers\\etc\\hosts";
             return parse_hosts(text);
         }

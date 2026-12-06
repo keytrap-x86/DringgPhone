@@ -16,7 +16,15 @@ if nc -z 127.0.0.1 5060 2>/dev/null && [ -f infrastructure/sip-test-server/test-
 if [ "$LIVE" = 0 ] && [ "${DRINGG_IT_REQUIRED:-0}" = 1 ]; then echo "test server not reachable" >&2; exit 1; fi
 for p in "${PRESETS[@]}"; do
   cmake --preset "$p" >/dev/null
-  cmake --build --preset "$p" 2>&1 | { grep -E "warning:|error" || true; }
+  build_log="$(mktemp)"
+  if cmake --build --preset "$p" >"$build_log" 2>&1; then
+    grep -E "warning:|error" "$build_log" || true
+    rm -f "$build_log"
+  else
+    cat "$build_log" >&2
+    rm -f "$build_log"
+    exit 1
+  fi
   echo "== $p: offline tests (-j$JOBS)"
   env -u DRINGG_IT_SERVER ctest --preset "$p" -j"$JOBS" -E "live" | tail -3
   if [ "$LIVE" = 1 ]; then

@@ -98,8 +98,8 @@ class HostedGatewayController(
     private val pendingRefresh = MutableStateFlow<Map<Uuid, RefreshRequest>>(emptyMap())
     private val revision = AtomicLong()
     private val startupReady = CountDownLatch(1)
-    private var realtimeJob: Job? = null
-    private var realtimeExpiry: Job? = null
+    @Volatile private var realtimeJob: Job? = null
+    @Volatile private var realtimeExpiry: Job? = null
     private val realtimeExpiresAt = AtomicLong()
     private val realtimeObservedAt = AtomicLong()
     private val realtimeHeartbeatDeadline = AtomicLong()
@@ -240,7 +240,9 @@ class HostedGatewayController(
                     try { cleanupPushIfUnused() } catch (error: HostedGatewayFailure) { _state.update { it.copy(problem = error.problem) } }
                 }
                 if (!initializationFailed && _state.value.enrolled && pushEnabled() && !_state.value.cleanupPending) {
-                    try { uploadToken() } catch (error: HostedGatewayFailure) {
+                    try { uploadToken() } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: HostedGatewayFailure) {
                         _state.update { it.copy(problem = error.problem) }
                     } catch (_: Exception) {
                         _state.update { it.copy(problem = HostedGatewayProblem.Network) }
@@ -298,20 +300,26 @@ class HostedGatewayController(
                 .collect { (state, pending) ->
                     // A call parked by "Move to device" counts as live: re-adding its account would cost the retrieve.
                     if (pending.isEmpty() || state.engine != EngineStatus.Running || state.liveCalls.isNotEmpty() || container.handoff.holdsCall) return@collect
-                    val completed = container.queue.submit {
-                        val latest = container.store.state
-                        if (latest.engine != EngineStatus.Running || latest.liveCalls.isNotEmpty() || container.handoff.holdsCall) emptySet()
-                        else pending.keys.filter { id ->
-                            // combine may already have buffered an account-state emission with an older pending map.
-                            if (pendingRefresh.value[id] != pending[id]) return@filter false
-                            latest.profiles.find { it.id == id }?.let { profile ->
-                                val expected = pending[id]?.expectedNative
-                                if (expected != null && (profile.engineId != expected ||
-                                        container.holder.accountIdentity(expected) != pending[id]?.expectedIdentity)) true
-                                else container.store.saveAccount(profile.settings, null, onlyIfIdle = pending[id]?.onlyIfIdle == true) == null
-                            } ?: true
-                        }.toSet()
-                    }.await()
+                    val completed = try {
+                        container.queue.submit {
+                            val latest = container.store.state
+                            if (latest.engine != EngineStatus.Running || latest.liveCalls.isNotEmpty() || container.handoff.holdsCall) emptySet()
+                            else pending.keys.filter { id ->
+                                // combine may already have buffered an account-state emission with an older pending map.
+                                if (pendingRefresh.value[id] != pending[id]) return@filter false
+                                latest.profiles.find { it.id == id }?.let { profile ->
+                                    val expected = pending[id]?.expectedNative
+                                    if (expected != null && (profile.engineId != expected ||
+                                            container.holder.accountIdentity(expected) != pending[id]?.expectedIdentity)) true
+                                    else container.store.saveAccount(profile.settings, null, onlyIfIdle = pending[id]?.onlyIfIdle == true) == null
+                                } ?: true
+                            }.toSet()
+                        }.await()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: IllegalStateException) {
+                        return@collect
+                    }
                     if (completed.isNotEmpty()) pendingRefresh.update { latest ->
                         latest.filterNot { (id, version) -> id in completed && pending[id] == version }
                     }
@@ -357,7 +365,9 @@ class HostedGatewayController(
                             if (offlineWithdrawn != session.installationId) {
                                 offlineWithdrawn = session.installationId
                                 // Keep enabled intent/token for suspended-phone push fallback; only readiness is withdrawn.
-                                runCatching { synchronizeRealtime(session, name, emptySet(), null, ringingReadiness().second) }
+                                try { synchronizeRealtime(session, name, emptySet(), null, ringingReadiness().second) }
+                                catch (error: CancellationException) { throw error }
+                                catch (_: Exception) {}
                             }
                             awaitRealtimeWake(500)
                             continue
@@ -890,7 +900,11 @@ class HostedGatewayController(
         beginManualExit()
         val session = realtimeSession ?: return
         coroutineScope {
-            launch(Dispatchers.IO) { runCatching { synchronizeRealtime(session, realtimeName, emptySet(), null, emptySet()) } }
+            launch(Dispatchers.IO) {
+                try { synchronizeRealtime(session, realtimeName, emptySet(), null, emptySet()) }
+                catch (error: CancellationException) { throw error }
+                catch (_: Exception) {}
+            }
             launch(Dispatchers.IO) { runCatching { api.deleteToken(session) } }
         }
     }
@@ -1006,6 +1020,7 @@ class HostedGatewayController(
             for (id in pendingSetups.keys.toList()) {
                 if (container.store.state.liveCalls.isNotEmpty()) break
                 try { completeSetup(id) }
+                catch (error: CancellationException) { throw error }
                 catch (error: HostedGatewayFailure) { clearSetup(id); _state.update { it.copy(problem = error.problem) } }
                 catch (_: Exception) { clearSetup(id); _state.update { it.copy(problem = HostedGatewayProblem.Storage) } }
             }
@@ -1168,8 +1183,10 @@ class HostedGatewayController(
                         }
                         if (generation != null && routes.isNotEmpty()) {
                             expireStatuses()
-                            val session = requireSession()
-                            routes.map { (account, route) -> VisibleStatusRequest(account, route, session, generation) }
+                            val session = try { storage.session() } catch (_: Exception) { null }
+                            if (session != null) {
+                                routes.map { (account, route) -> VisibleStatusRequest(account, route, session, generation) }
+                            } else emptyList()
                         } else emptyList()
                     }
                     // Automatic HTTP reads never hold the mutation lock or delay explicit Off/Disconnect.

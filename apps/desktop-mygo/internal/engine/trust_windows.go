@@ -66,6 +66,7 @@ func enhancedKeyUsage(ctx *syscall.CertContext) enhancedUsage {
 		}
 	}
 	runtime.KeepAlive(buf)
+	runtime.KeepAlive(&bsize)
 	var last uint32
 	if e, ok := errno.(syscall.Errno); ok {
 		last = uint32(e)

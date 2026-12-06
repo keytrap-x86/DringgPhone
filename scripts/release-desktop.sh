@@ -60,7 +60,15 @@ echo "    targets: ${targets[*]}"
 
 # ---- Windows, in the background --------------------------------------------------------------------------------
 win_pid=''
+bundle=''
 win_log="$out/windows-build.log"
+cleanup_release() {
+  if [[ -n "$bundle" ]]; then rm -f "$bundle"; fi
+  if [[ -n "$win_pid" ]] && kill -0 "$win_pid" 2>/dev/null; then
+    kill "$win_pid" 2>/dev/null || true
+  fi
+}
+trap cleanup_release EXIT INT TERM
 if wants windows/amd64; then
   winbuild="${DRINGG_WINBUILD:-$HOME/bin/winbuild}"
   [[ -x "$winbuild" ]] || { echo "Missing $winbuild (see AGENTS.md, 'Windows builds from the Mac')" >&2; exit 1; }
@@ -130,8 +138,10 @@ win_failed=''
 if [[ -n "$win_pid" ]]; then
   step 'windows/amd64: waiting for the VM build'
   wait "$win_pid" || win_failed=1
+  win_pid=''
   grep -E '^==>|^winbuild:' "$win_log" | sed 's/^/    /' || true
   rm -f "$out/.source.bundle"
+  bundle=''
   if [[ -z "$win_failed" ]]; then
     for f in "dringgphone-$version-windows-amd64.exe" "dringgphone-mygo-setup-$version-amd64.exe" \
              "dringgphone-mygo-$version-windows-amd64.tar.gz" update-windows-amd64.json; do

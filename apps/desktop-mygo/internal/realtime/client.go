@@ -164,6 +164,7 @@ type Client struct {
 	// maintenanceActive: the worker is not in a held sync, so the renewal goroutine may renew.
 	maintenanceActive atomic.Bool
 	renewUrgent       atomic.Bool
+	renewWake         chan struct{}
 	lastSyncMu        sync.Mutex
 	lastSync          time.Time
 
@@ -186,7 +187,8 @@ func newClient(d *deps, cfg Config) *Client {
 		d: d, store: cfg.Store, secrets: cfg.Secrets, routing: cfg.Routing, publish: cfg.Publish, directRecovery: cfg.DirectRecovery, quiet: cfg.QuietAfterStop,
 		handoffs: cfg.Handoffs,
 		requests: make(chan request, queueSize), done: make(chan struct{}),
-		lastSync: d.clock.Now(),
+		renewWake: make(chan struct{}, 1),
+		lastSync:  d.clock.Now(),
 	}
 	c.ho.init()
 	c.acceptedRevision.Store(^uint64(0))
@@ -279,6 +281,7 @@ func (c *Client) nativeChanged(old, now *state.AppState) {
 	c.heartbeat.c.invalidateChanged(old, now)
 	c.heartbeat.mu.Unlock()
 	c.renewUrgent.Store(true)
+	c.wakeRenew()
 	v := c.View()
 	v.Connected = false
 	v.Observation = domain.None[Observation]()
@@ -343,6 +346,7 @@ func (c *Client) Select(localID domain.UUID, mode SelectionMode) (View, error) {
 //   - Views may still reach the subscriber after Stop unless Config.QuietAfterStop is set (see there).
 func (c *Client) Stop() {
 	c.stopping.Store(true)
+	c.wakeRenew()
 	c.ho.cancel() // the handoff request in flight ends now; the queued ones are answered HandoffUnreachable
 	select {
 	case c.requests <- request{kind: reqStop}:
@@ -555,6 +559,7 @@ func (c *Client) run(h *httpClient) {
 		epoch := c.epoch.Load()
 		nativeRevision := c.store.State().PresenceRevision
 		c.maintenanceActive.Store(true)
+		c.wakeRenew()
 		observedAt := c.d.clock.Now()
 		attempted := false
 		o, err := w.pass(selection != nil, epoch, nativeRevision, &observedAt, &attempted)
@@ -602,6 +607,7 @@ func (c *Client) run(h *httpClient) {
 				view.Error = domain.Some(errText(err))
 			}
 			c.maintenanceActive.Store(true)
+		c.wakeRenew()
 			if failures < ^uint32(0) {
 				failures++
 			}

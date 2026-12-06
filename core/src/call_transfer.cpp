@@ -356,18 +356,12 @@ void CallTransfers::report(Record& r, dg_transfer_state state, int32_t sip_statu
 
 dg_status CallTransfers::start(dg_call_id call, dg_account_id account, int slot, const std::string& target_uri) {
     DG_ASSERT_ENGINE_THREAD();
-    // RFC 3515 2.4.6: only the NOTIFYs of the first REFER of a dialog may omit
-    // the Event id. An earlier REFER the peer did not definitively reject may
-    // still produce id-less NOTIFYs, which must not be attributed to this one.
-    bool idless_notify_ok = true;
+    // Validate dialog state before touching any existing transfer record.
     if (auto it = records_.find(call); it != records_.end()) {
         if (it->second.state == DG_TRANSFER_SUCCEEDED) {
             return fail(DG_ERR_INVALID_STATE, "the call was transferred already");
         }
         if (!is_final(it->second.state)) return fail(DG_ERR_INVALID_STATE, "a transfer of this call is in progress");
-        idless_notify_ok = it->second.idless_notify_ok && it->second.refer_rejected;
-        drop_subscription(it->second);  // FAILED before: a new attempt replaces it
-        records_.erase(it);
     }
     if (slot < 0 || static_cast<unsigned>(slot) >= pjsua_call_get_max_count()) {
         return fail(DG_ERR_INVALID_STATE, "call has no SIP dialog");
@@ -375,6 +369,16 @@ dg_status CallTransfers::start(dg_call_id call, dg_account_id account, int slot,
     pjsip_inv_session* inv = pjsua_get_var()->calls[slot].inv;
     if (!inv || !inv->dlg || inv->state != PJSIP_INV_STATE_CONFIRMED) {
         return fail(DG_ERR_INVALID_STATE, "call dialog is not confirmed");
+    }
+    // RFC 3515 2.4.6: only the NOTIFYs of the first REFER of a dialog may omit
+    // the Event id. An earlier REFER the peer did not definitively reject may
+    // still produce id-less NOTIFYs, which must not be attributed to this one.
+    bool idless_notify_ok = idless_forbidden_.count(call) == 0;
+    if (auto it = records_.find(call); it != records_.end()) {
+        idless_notify_ok = idless_notify_ok && it->second.idless_notify_ok && it->second.refer_rejected;
+        if (!idless_notify_ok) idless_forbidden_.insert(call);
+        drop_subscription(it->second);  // FAILED before: a new attempt replaces it
+        records_.erase(it);
     }
     pjsip_dialog* dlg = inv->dlg;
 
@@ -384,39 +388,47 @@ dg_status CallTransfers::start(dg_call_id call, dg_account_id account, int slot,
     cb.on_rx_notify = &cb_rx_notify;
     cb.on_client_refresh = &cb_client_refresh;
 
-    pjsip_dlg_inc_lock(dlg);
-    pjsip_evsub* sub = nullptr;
-    pj_status_t st = pjsip_xfer_create_uac(dlg, &cb, &sub);
-    if (st != PJ_SUCCESS) {
-        pjsip_dlg_dec_lock(dlg);
-        return fail(DG_ERR_SIP, "cannot create the REFER subscription: " + pj_error(st));
-    }
-    Record& r = records_[call];
-    r = Record{};
-    r.call = call;
-    r.account = account;
-    r.sub = sub;
-    r.state = DG_TRANSFER_REQUESTED;  // reported below, once the REFER is out
-    r.deadline = Clock::now() + timing_.timeout;
-    r.idless_notify_ok = idless_notify_ok;
-    r.dlg_call_id = std::string(view(dlg->call_id->id));
-    r.dlg_local_tag = std::string(view(dlg->local.info->tag));
-    r.dlg_remote_tag = std::string(view(dlg->remote.info->tag));
-
     // Angle brackets keep URI parameters inside the URI. Only the attended
     // builder may add URI headers, with dialog identifiers percent-escaped.
     std::string refer_to = "<" + target_uri + ">";
-    const pj_str_t dest = {refer_to.data(), static_cast<pj_ssize_t>(refer_to.size())};
-    pjsip_tx_data* tdata = nullptr;
-    st = pjsip_xfer_initiate(sub, &dest, &tdata);
-    if (st == PJ_SUCCESS) {
-        // RFC 3892 Referred-By, as PJSUA sends it: our identity in this dialog.
-        static const pj_str_t kReferredBy = {const_cast<char*>("Referred-By"), 11};
-        auto* hdr = pjsip_generic_string_hdr_create(tdata->pool, &kReferredBy, &dlg->local.info_str);
-        if (hdr) pjsip_msg_add_hdr(tdata->msg, reinterpret_cast<pjsip_hdr*>(hdr));
-        st = pjsip_xfer_send_request(sub, tdata);  // consumes tdata
+
+    struct DlgLock {
+        pjsip_dialog* d;
+        explicit DlgLock(pjsip_dialog* p) : d(p) { pjsip_dlg_inc_lock(d); }
+        ~DlgLock() { pjsip_dlg_dec_lock(d); }
+    };
+
+    pj_status_t st = PJ_SUCCESS;
+    {
+        DlgLock lock(dlg);
+        pjsip_evsub* sub = nullptr;
+        st = pjsip_xfer_create_uac(dlg, &cb, &sub);
+        if (st != PJ_SUCCESS) {
+            return fail(DG_ERR_SIP, "cannot create the REFER subscription: " + pj_error(st));
+        }
+        Record& r = records_[call];
+        r = Record{};
+        r.call = call;
+        r.account = account;
+        r.sub = sub;
+        r.state = DG_TRANSFER_REQUESTED;  // reported below, once the REFER is out
+        r.deadline = Clock::now() + timing_.timeout;
+        r.idless_notify_ok = idless_notify_ok;
+        r.dlg_call_id = std::string(view(dlg->call_id->id));
+        r.dlg_local_tag = std::string(view(dlg->local.info->tag));
+        r.dlg_remote_tag = std::string(view(dlg->remote.info->tag));
+
+        const pj_str_t dest = {refer_to.data(), static_cast<pj_ssize_t>(refer_to.size())};
+        pjsip_tx_data* tdata = nullptr;
+        st = pjsip_xfer_initiate(sub, &dest, &tdata);
+        if (st == PJ_SUCCESS) {
+            // RFC 3892 Referred-By, as PJSUA sends it: our identity in this dialog.
+            static const pj_str_t kReferredBy = {const_cast<char*>("Referred-By"), 11};
+            auto* hdr = pjsip_generic_string_hdr_create(tdata->pool, &kReferredBy, &dlg->local.info_str);
+            if (hdr) pjsip_msg_add_hdr(tdata->msg, reinterpret_cast<pjsip_hdr*>(hdr));
+            st = pjsip_xfer_send_request(sub, tdata);  // consumes tdata
+        }
     }
-    pjsip_dlg_dec_lock(dlg);
 
     auto it = records_.find(call);
     if (st != PJ_SUCCESS) {
@@ -456,15 +468,22 @@ dg_status CallTransfers::start_attended(dg_call_id call, dg_account_id account, 
         return fail(DG_ERR_INVALID_STATE, "consultation dialog is not confirmed");
     }
     pjsip_dialog* dlg = inv->dlg;
-    pjsip_dlg_inc_lock(dlg);
-    char target[PJSIP_MAX_URL_SIZE];
-    auto* uri = static_cast<pjsip_uri*>(pjsip_uri_get_uri(dlg->remote.info->uri));
-    const int size = pjsip_uri_print(PJSIP_URI_IN_REQ_URI, uri, target, sizeof(target));
-    const auto destination = size > 0
-        ? attended_transfer_uri(std::string_view(target, static_cast<std::size_t>(size)), view(dlg->call_id->id),
-                                view(dlg->remote.info->tag), view(dlg->local.info->tag))
-        : std::nullopt;
-    pjsip_dlg_dec_lock(dlg);
+    std::optional<std::string> destination;
+    {
+        struct DlgLock {
+            pjsip_dialog* d;
+            explicit DlgLock(pjsip_dialog* p) : d(p) { pjsip_dlg_inc_lock(d); }
+            ~DlgLock() { pjsip_dlg_dec_lock(d); }
+        } lock(dlg);
+        char target[PJSIP_MAX_URL_SIZE];
+        auto* uri = static_cast<pjsip_uri*>(pjsip_uri_get_uri(dlg->remote.info->uri));
+        const int size = pjsip_uri_print(PJSIP_URI_IN_REQ_URI, uri, target, sizeof(target));
+        if (size > 0) {
+            destination = attended_transfer_uri(std::string_view(target, static_cast<std::size_t>(size)),
+                                                view(dlg->call_id->id), view(dlg->remote.info->tag),
+                                                view(dlg->local.info->tag));
+        }
+    }
     if (!destination) return fail(DG_ERR_INVALID_STATE, "consultation dialog cannot be used for transfer");
     return start(call, account, slot, *destination);
 }
@@ -547,6 +566,7 @@ void CallTransfers::on_notify(pjsip_evsub* sub, int code, const std::string& rea
 }
 
 void CallTransfers::on_call_ended(dg_call_id call) {
+    idless_forbidden_.erase(call);
     auto it = records_.find(call);
     if (it == records_.end() || it->second.call_ended) return;
     Record& r = it->second;
@@ -590,6 +610,7 @@ std::vector<dg_call_id> CallTransfers::tick(Clock::time_point now) {
 void CallTransfers::terminate_all() noexcept {
     for (auto& [id, r] : records_) drop_subscription(r);
     records_.clear();
+    idless_forbidden_.clear();
 }
 
 } // namespace dringg

@@ -75,7 +75,7 @@ class HttpsTransport:
 
 class AccessTokenProvider(Protocol):
     def get_token(self, *, timeout: float = REQUEST_TIMEOUT) -> str: ...
-    def invalidate(self) -> None: ...
+    def invalidate(self, rejected_token: str | None = None) -> None: ...
 
 
 def _json_bytes(value: object) -> bytes:
@@ -137,15 +137,11 @@ class ServiceAccountTokenProvider:
         self._access_token: str | None = None
         self._expires_at = 0.0
 
-    def invalidate(self) -> None:
-        # A concurrent refresh already replaces the rejected token; never wait behind it twice.
-        if not self._lock.acquire(blocking=False):
-            return
-        try:
-            self._access_token = None
-            self._expires_at = 0.0
-        finally:
-            self._lock.release()
+    def invalidate(self, rejected_token: str | None = None) -> None:
+        with self._lock:
+            if rejected_token is None or self._access_token == rejected_token:
+                self._access_token = None
+                self._expires_at = 0.0
 
     def get_token(self, *, timeout: float = REQUEST_TIMEOUT) -> str:
         from cryptography.hazmat.primitives import hashes
@@ -279,7 +275,10 @@ class FcmSender:
             if response.status == 200:
                 return SendResult(DeliveryStatus.ACCEPTED, 200)
             if response.status == 401 and attempt == 0:
-                self._access_tokens.invalidate()
+                try:
+                    self._access_tokens.invalidate(access_token)
+                except TypeError:
+                    self._access_tokens.invalidate()
                 continue
             # INVALID_ARGUMENT/400 also means malformed requests; it must never revoke a valid rotated token.
             if response.status == 404:

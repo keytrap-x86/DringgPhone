@@ -20,6 +20,7 @@ namespace {
 // successful create claim until destroy has fully finished.
 std::mutex g_slot_mutex;
 bool g_slot_taken = false;         // guarded by g_slot_mutex
+bool g_pjsip_abandoned = false;    // guarded by g_slot_mutex: sticky once PJSIP was leaked on teardown
 dg_engine* g_live_engine = nullptr; // guarded by g_slot_mutex
 
 void release_slot() {
@@ -172,6 +173,10 @@ DG_API dg_status DG_CALL dg_engine_create(const dg_engine_config* config, dg_eng
 
         {
             std::lock_guard<std::mutex> lock(g_slot_mutex);
+            if (g_pjsip_abandoned) {
+                return fail(DG_ERR_INVALID_STATE,
+                            "a previous engine could not release PJSIP (blocked sound device); restart the process");
+            }
             if (g_slot_taken) return fail(DG_ERR_ALREADY_EXISTS, "an engine already exists in this process");
             g_slot_taken = true;
         }
@@ -221,10 +226,15 @@ DG_API dg_status DG_CALL dg_engine_destroy(dg_engine* engine) {
             if (engine != g_live_engine) return fail(DG_ERR_INVALID_ARG, "unknown or already destroyed engine");
             g_live_engine = nullptr;  // slot stays taken until teardown finishes
         }
-        engine->impl.stop();
+        const bool audio_quiet = engine->impl.stop();
         delete engine;
         log::uninstall();
-        release_slot();
+        {
+            std::lock_guard<std::mutex> lock(g_slot_mutex);
+            if (!audio_quiet) g_pjsip_abandoned = true;
+            g_slot_taken = false;
+            g_live_engine = nullptr;
+        }
         return DG_OK;
     });
 }

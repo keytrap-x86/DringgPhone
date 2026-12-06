@@ -3,6 +3,8 @@ package org.dringg.phone.ui.screens
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import org.dringg.app.core.design.Colors
 import org.dringg.app.core.domain.Uuid
@@ -49,7 +51,9 @@ internal fun HostedAccountConnectionStatus(id: Uuid, hosted: HostedGatewayUiStat
     }), style = MaterialTheme.typography.bodyLarge, color = color.color())
     HostedMasterStatus(id, hosted)
     if (details) status?.observedAt?.let { timestamp ->
-        Text(stringResource(R.string.hosted_observed_at, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(timestamp * 1000))),
+        val config = LocalConfiguration.current
+        val formatter = remember(config) { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+        Text(stringResource(R.string.hosted_observed_at, formatter.format(Date(timestamp * 1000))),
             style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color())
     }
 }

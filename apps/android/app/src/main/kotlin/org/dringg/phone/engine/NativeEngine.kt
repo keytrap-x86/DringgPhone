@@ -327,9 +327,13 @@ class NativeEngine private constructor(
             }
         }
 
+        private val pushTokenRegex = Regex("(?i)(pn-prid=)[^;>\\s\\]\\\"']+")
+
         /** RFC 8599 device tokens must not enter Diagnostics even at the core's trace log level. */
-        fun redactPushTokens(message: String): String = Regex("(?i)(pn-prid=)[^;>\\s\\]\\\"']+")
-            .replace(message) { "${it.groupValues[1]}<redacted>" }
+        fun redactPushTokens(message: String): String {
+            if (!message.contains("pn-prid=", ignoreCase = true)) return message
+            return pushTokenRegex.replace(message) { "${it.groupValues[1]}<redacted>" }
+        }
 
         fun severity(l: LogLevel): LogSeverity = when (l) {
             LogLevel.Error -> LogSeverity.Error

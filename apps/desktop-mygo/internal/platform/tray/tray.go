@@ -425,6 +425,13 @@ func (c *Controller) apply(v View) {
 			c.report(false, err)
 			return
 		}
+		c.mu.Lock()
+		closed := c.closed
+		c.mu.Unlock()
+		if closed {
+			h.Destroy()
+			return
+		}
 		c.handle, c.last = h, &v
 		c.report(true, nil)
 		return

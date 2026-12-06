@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
@@ -17,14 +18,18 @@ import org.dringg.phone.telecom.IncomingCallAnswer
 fun rememberIncomingAnswer(vm: AppViewModel, microphone: MicrophoneGate): (CallId) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    return { id -> microphone.run {
-        scope.launch {
-            val activity = context.activity()
-            if (activity == null || !IncomingCallAnswer.answer(activity, vm.container, id)) {
-                Toast.makeText(context, R.string.incoming_answer_unavailable, Toast.LENGTH_LONG).show()
-            } else vm.selectTab(Tab.Calls)
+    return remember(vm, microphone, context, scope) {
+        { id ->
+            microphone.run {
+                scope.launch {
+                    val activity = context.activity()
+                    if (activity == null || !IncomingCallAnswer.answer(activity, vm.container, id)) {
+                        Toast.makeText(context, R.string.incoming_answer_unavailable, Toast.LENGTH_LONG).show()
+                    } else vm.selectTab(Tab.Calls)
+                }
+            }
         }
-    } }
+    }
 }
 
 private fun Context.activity(): Activity? = when (this) {

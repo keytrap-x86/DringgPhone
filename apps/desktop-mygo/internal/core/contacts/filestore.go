@@ -290,7 +290,7 @@ func resolvedPath(path string) (string, error) {
 // leaves no temporary file behind.
 func writeAtomic(path string, data []byte) error {
 	parent := filepath.Dir(path)
-	if err := os.MkdirAll(parent, 0o777); err != nil {
+	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return err
 	}
 	var temp string

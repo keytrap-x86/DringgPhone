@@ -212,10 +212,14 @@ func tr(loc i18n.Localizer, k key, args ...i18n.Arg) string {
 	if isFrench(loc) {
 		s = e.fr
 	}
-	for _, a := range args {
-		s = strings.ReplaceAll(s, "{"+a.Key+"}", fmt.Sprint(a.Value))
+	if len(args) == 0 {
+		return s
 	}
-	return s
+	pairs := make([]string, 0, len(args)*2)
+	for _, a := range args {
+		pairs = append(pairs, "{"+a.Key+"}", fmt.Sprint(a.Value))
+	}
+	return strings.NewReplacer(pairs...).Replace(s)
 }
 
 // Keys lists every text of the table with both languages, for the report and the tests.

@@ -33,7 +33,9 @@ BIN="$ROOT/build/android/$ABI/core/tests/dringg_core_tests"
 [[ -x "$BIN" ]] || { echo "$BIN missing: run scripts/build-core-android.sh --tests $ABI" >&2; exit 1; }
 
 STARTED=0
+RUNNER=""
 cleanup() {
+  [ -n "$RUNNER" ] && rm -f "$RUNNER"
   "$ADB" shell rm -rf "$DEV_DIR" >/dev/null 2>&1 || true
   if [[ $STARTED -eq 1 && $KEEP -eq 0 ]]; then
     echo "stopping the emulator"
@@ -48,10 +50,17 @@ if ! "$ADB" get-state >/dev/null 2>&1; then
   echo "starting AVD $AVD headless"
   LOGF="$ROOT/build/android/emulator.log"; mkdir -p "$(dirname "$LOGF")"
   nohup "$EMULATOR" -avd "$AVD" -no-window -no-audio -no-boot-anim -no-snapshot-save > "$LOGF" 2>&1 &
+  emu_pid=$!
   STARTED=1
-  "$ADB" wait-for-device
+  for _ in $(seq 1 90); do
+    "$ADB" get-state >/dev/null 2>&1 && break
+    kill -0 "$emu_pid" 2>/dev/null || { echo "emulator exited before adb connected (see $LOGF)" >&2; exit 1; }
+    sleep 1
+  done
+  "$ADB" get-state >/dev/null 2>&1 || { echo "emulator did not connect to adb (see $LOGF)" >&2; exit 1; }
   for _ in $(seq 1 180); do
     [[ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] && break
+    kill -0 "$emu_pid" 2>/dev/null || { echo "emulator exited while booting (see $LOGF)" >&2; exit 1; }
     sleep 2
   done
   [[ "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] || { echo "emulator did not finish booting (see $LOGF)" >&2; exit 1; }
@@ -102,7 +111,7 @@ if [[ $LIVE -eq 1 ]]; then
     echo "== live tests on the device (server ${DRINGG_IT_ANDROID_SERVER:-10.0.2.2})"
     # The exports travel on adb's stdin into the device shell only.
     ( set -a; . "$ACC"; set +a
-      printf 'export DRINGG_IT_SERVER=%s\nexport DRINGG_IT_PASSWORD_1001=%q\nexport DRINGG_IT_PASSWORD_1002=%q\nexport DRINGG_IT_PASSWORD_1003=%q\nsh %s/run-tests.sh live\n' \
+      printf 'export DRINGG_IT_SERVER=%q\nexport DRINGG_IT_PASSWORD_1001=%q\nexport DRINGG_IT_PASSWORD_1002=%q\nexport DRINGG_IT_PASSWORD_1003=%q\nsh %s/run-tests.sh live\n' \
         "${DRINGG_IT_ANDROID_SERVER:-10.0.2.2}" "$EXT1001_PASSWORD" "$EXT1002_PASSWORD" "$EXT1003_PASSWORD" "$DEV_DIR" \
       | "$ADB" shell sh -s ) || STATUS=1
   else

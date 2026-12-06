@@ -10,6 +10,10 @@ public final class SystemPathSource: NetworkPathSource, @unchecked Sendable {
 
     public init() {}
 
+    deinit {
+        monitor?.cancel()
+    }
+
     public func start(_ handler: @escaping @Sendable (NetworkPathSnapshot) -> Void) {
         lock.lock(); defer { lock.unlock() }
         guard monitor == nil else { return }

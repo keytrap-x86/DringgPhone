@@ -101,6 +101,18 @@ class ConfigurationWorker:
         self.control = control or AsteriskControl()
         self.require_tmpfs = require_tmpfs
         self.applied = None
+        self._applied_accounts = {}
+
+    @staticmethod
+    def _account_markers(snapshot):
+        return {
+            account["id"]: (account["revision"], bool(account["activated"]), bool(account.get("desired_enabled", True)))
+            for account in snapshot["accounts"]
+        }
+
+    def record_applied(self, snapshot):
+        self.applied = snapshot["generation"]
+        self._applied_accounts = self._account_markers(snapshot)
 
     def apply_once(self):
         snapshot = self.registry.render_snapshot()
@@ -124,10 +136,15 @@ class ConfigurationWorker:
                 self.control.verify_endpoints(snapshot)
             write_generation(snapshot, self.directory, reload_callback=reload_and_verify, require_tmpfs=self.require_tmpfs)
             self.registry.mark_configuration_applied(snapshot["generation"])
+            previous_accounts = self._applied_accounts
+            current_accounts = self._account_markers(snapshot)
             self.applied = snapshot["generation"]
+            self._applied_accounts = current_accounts
             # A fresh registration object must first get a server response; a reload isn't registration evidence.
+            # Unchanged accounts keep their observed status across unrelated tenant/device reloads.
             for account in snapshot["accounts"]:
-                self.registry.set_account_status(account["id"], "pending", expected_revision=account["revision"])
+                if previous_accounts.get(account["id"]) != current_accounts[account["id"]]:
+                    self.registry.set_account_status(account["id"], "pending", expected_revision=account["revision"])
             return
         # Compile authenticated phone endpoints first. Only a real TLS REGISTER may activate provider registration;
         # a slow app or a live direct call must not lose its provider registration during enrollment.

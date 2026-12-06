@@ -140,6 +140,7 @@ def write_generation(snapshot: dict, directory: str, *, reload_callback=None, re
             previous = json.loads((root / old_target / "revision.json").read_text())["generation"]
             require(snapshot["generation"] >= previous, "stale_configuration", 409)
         generated = Path(tempfile.mkdtemp(prefix="generation-", dir=root))
+        next_link = None
         try:
             files = render(snapshot)
             files["revision.json"] = json.dumps({"generation": snapshot["generation"]})
@@ -167,6 +168,8 @@ def write_generation(snapshot: dict, directory: str, *, reload_callback=None, re
                     shutil.rmtree(entry)
             return snapshot["generation"]
         except Exception:
+            if next_link is not None:
+                next_link.unlink(missing_ok=True)
             if not current.is_symlink() or os.readlink(current) != generated.name:
                 shutil.rmtree(generated)
             raise

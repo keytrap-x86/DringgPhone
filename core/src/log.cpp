@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cctype>
 #include <charconv>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -22,7 +23,9 @@ struct Sink {
 };
 
 std::mutex g_sink_mutex;
+std::condition_variable g_sink_cv;
 Sink g_sink;                               // guarded by g_sink_mutex
+size_t g_active_callbacks = 0;             // guarded by g_sink_mutex
 std::atomic<int> g_level{0};               // fast-path filter; 0 => no sink
 thread_local int t_callback_depth = 0;
 
@@ -99,11 +102,20 @@ bool redact_key_value(std::string_view in, size_t i, std::string& out, size_t& n
         out.append(in.substr(i, k - i));
         if (k < in.size() && (in[k] == '"' || in[k] == '\'')) {
             char quote = in[k];
-            size_t close = in.find(quote, k + 1);
+            size_t close = k + 1;
+            while (close < in.size() && !is_eol(in[close])) {
+                if (in[close] == '\\' && close + 1 < in.size() && !is_eol(in[close + 1])) {
+                    close += 2;
+                    continue;
+                }
+                if (in[close] == quote) break;
+                ++close;
+            }
+            const bool found = close < in.size() && in[close] == quote;
             out += quote;
             out += kRedacted;
-            if (close == std::string_view::npos) {
-                next = line_end(in, k + 1);
+            if (!found) {
+                next = close;
             } else {
                 out += quote;
                 next = close + 1;
@@ -187,9 +199,10 @@ void install(dg_log_cb cb, void* user_data, dg_log_level level) {
 }
 
 void uninstall() {
-    std::lock_guard<std::mutex> lock(g_sink_mutex);
+    std::unique_lock<std::mutex> lock(g_sink_mutex);
     g_sink = Sink{};
     g_level.store(0, std::memory_order_release);
+    g_sink_cv.wait(lock, [] { return g_active_callbacks == 0; });
 }
 
 bool enabled(dg_log_level level) {
@@ -201,11 +214,21 @@ void write(dg_log_level level, std::string_view message) noexcept {
     Sink sink;
     try {
         std::lock_guard<std::mutex> lock(g_sink_mutex);
+        if (!g_sink.cb || level > g_sink.level) return;
         sink = g_sink;
+        ++g_active_callbacks;
     } catch (...) {
         return;
     }
-    if (!sink.cb || level > sink.level) return;
+    struct ActiveGuard {
+        ~ActiveGuard() noexcept {
+            try {
+                std::lock_guard<std::mutex> lock(g_sink_mutex);
+                if (--g_active_callbacks == 0) g_sink_cv.notify_all();
+            } catch (...) {
+            }
+        }
+    } active_guard;
 
     try {  // allocation in redact()/string ops and the app's callback may throw
         std::string text = redact(message);

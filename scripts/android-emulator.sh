@@ -35,10 +35,17 @@ case "${1:-}" in
     mkdir -p "$(dirname "$LOGF")"
     echo "starting AVD $AVD headless (log: $LOGF)"
     nohup "$EMULATOR" -avd "$AVD" -no-window -no-audio -no-boot-anim -no-snapshot-save > "$LOGF" 2>&1 &
-    echo $! > "$MARKER"
-    "$ADB" wait-for-device
+    emu_pid=$!
+    echo "$emu_pid" > "$MARKER"
+    for _ in $(seq 1 90); do
+      "$ADB" get-state >/dev/null 2>&1 && break
+      kill -0 "$emu_pid" 2>/dev/null || { rm -f "$MARKER"; echo "emulator exited before adb connected (see $LOGF)" >&2; exit 1; }
+      sleep 1
+    done
+    "$ADB" get-state >/dev/null 2>&1 || { echo "emulator did not connect to adb (see $LOGF)" >&2; exit 1; }
     for _ in $(seq 1 180); do
       [[ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] && break
+      kill -0 "$emu_pid" 2>/dev/null || { rm -f "$MARKER"; echo "emulator exited while booting (see $LOGF)" >&2; exit 1; }
       sleep 2
     done
     [[ "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]] || { echo "emulator did not finish booting (see $LOGF)" >&2; exit 1; }

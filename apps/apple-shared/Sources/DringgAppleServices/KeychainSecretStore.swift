@@ -37,14 +37,22 @@ public struct KeychainSecretStore: SecretStore {
 
     public func setPassword(_ password: String, for account: UUID) throws {
         let data = Data(password.utf8)
-        let update = SecItemUpdate(baseQuery(account) as CFDictionary,
-                                   [kSecValueData as String: data] as CFDictionary)
+        let attrs: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let update = SecItemUpdate(baseQuery(account) as CFDictionary, attrs as CFDictionary)
         if update == errSecSuccess { return }
         guard update == errSecItemNotFound else { throw fail("update", update) }
         var add = baseQuery(account)
         add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(add as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            let retry = SecItemUpdate(baseQuery(account) as CFDictionary, attrs as CFDictionary)
+            guard retry == errSecSuccess else { throw fail("update", retry) }
+            return
+        }
         guard status == errSecSuccess else { throw fail("add", status) }
     }
 

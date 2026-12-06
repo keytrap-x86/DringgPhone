@@ -302,8 +302,10 @@ func (m *ContactsModel) ImportCSV(text string) (ImportSummary, error) {
 	}
 	contacts := append([]Contact(nil), m.contacts...)
 	addresses := make(map[string]struct{}, len(contacts)+len(drafts))
+	takenIDs := make(map[Uuid]struct{}, len(contacts)+len(drafts))
 	for _, c := range contacts {
 		addresses[addressKey(c.Address)] = struct{}{}
+		takenIDs[c.ID] = struct{}{}
 	}
 	var summary ImportSummary
 	for _, draft := range drafts {
@@ -313,7 +315,7 @@ func (m *ContactsModel) ImportCSV(text string) (ImportSummary, error) {
 			continue
 		}
 		addresses[key] = struct{}{}
-		id, err := m.freshID(contacts)
+		id, err := m.freshIDWithSet(takenIDs)
 		if err != nil {
 			return ImportSummary{}, err
 		}
@@ -363,17 +365,19 @@ func (m *ContactsModel) ensureUnique(address string, except *Uuid) error {
 }
 
 func (m *ContactsModel) freshID(contacts []Contact) (Uuid, error) {
+	taken := make(map[Uuid]struct{}, len(contacts))
+	for _, c := range contacts {
+		taken[c.ID] = struct{}{}
+	}
+	return m.freshIDWithSet(taken)
+}
+
+func (m *ContactsModel) freshIDWithSet(taken map[Uuid]struct{}) (Uuid, error) {
 	// Deterministic test generators may restart while their repository survives.
 	for i := 0; i <= MaxContacts; i++ {
 		id := m.ids.NewUUID()
-		taken := false
-		for _, c := range contacts {
-			if c.ID == id {
-				taken = true
-				break
-			}
-		}
-		if !taken {
+		if _, exists := taken[id]; !exists {
+			taken[id] = struct{}{}
 			return id, nil
 		}
 	}
@@ -532,10 +536,28 @@ func validateBook(contacts []Contact) error {
 		}
 		addresses[key] = struct{}{}
 	}
-	if len(csvForContacts(contacts, false)) > MaxImportBytes {
+	if csvByteLen(contacts, false) > MaxImportBytes {
 		return plainError(KindTooLarge)
 	}
 	return nil
+}
+
+// csvByteLen computes len(csvForContacts(contacts, includeIDs)) without allocating the CSV string.
+func csvByteLen(contacts []Contact, includeIDs bool) int {
+	n := len("name,address,email,notes\r\n")
+	if includeIDs {
+		n = len("id,name,address,email,notes\r\n")
+	}
+	for _, c := range contacts {
+		if includeIDs {
+			n += 36 + 1 // canonical UUID + ','
+		}
+		// 4 quoted fields: 4*2 quotes + 3 commas + "\r\n" = 13 bytes plus field bytes and doubled '"'
+		n += 13 + len(c.Name) + len(c.Address) + len(c.Email) + len(c.Notes) +
+			strings.Count(c.Name, `"`) + strings.Count(c.Address, `"`) +
+			strings.Count(c.Email, `"`) + strings.Count(c.Notes, `"`)
+	}
+	return n
 }
 
 // EncodeStorage: storage uses a version marker and identities; the interchange CSV intentionally contains no

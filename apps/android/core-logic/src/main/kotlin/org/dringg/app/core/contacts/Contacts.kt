@@ -60,18 +60,20 @@ class ContactsModel(private val repository: ContactsRepository, private val ids:
         requireLoaded()
         val drafts = ContactsCsv.import(text)
         val next = contacts.toMutableList()
-        val keys = contacts.map { ContactsCsv.addressKey(it.address) }.toMutableSet()
+        val keys = contacts.mapTo(HashSet(contacts.size + drafts.size)) { ContactsCsv.addressKey(it.address) }
+        val existingIds = contacts.mapTo(HashSet(contacts.size + drafts.size)) { it.id }
         var skipped = 0
         for (d in drafts) {
             if (!keys.add(ContactsCsv.addressKey(d.address))) { skipped++; continue }
-            next += Contact(freshId(next), d.name, d.address, d.email, d.notes)
+            next += Contact(freshId(existingIds), d.name, d.address, d.email, d.notes)
         }
         if (next.size != contacts.size) commit(next)
         return ContactImportResult(drafts.size - skipped, skipped)
     }
     fun exportCsv(): String { requireLoaded(); return ContactsCsv.export(contacts) }
-    private fun freshId(existing: List<Contact>): Uuid {
-        repeat(100) { val id = ids.newUuid(); if (existing.none { it.id == id }) return id }
+    private fun freshId(existing: List<Contact>): Uuid = freshId(existing.mapTo(HashSet(existing.size)) { it.id })
+    private fun freshId(existingIds: MutableSet<Uuid>): Uuid {
+        repeat(100) { val id = ids.newUuid(); if (existingIds.add(id)) return id }
         fail(ContactError.Storage)
     }
     private fun requireLoaded() { if (!loaded) fail(ContactError.NotLoaded) }
@@ -120,9 +122,23 @@ object ContactsCsv {
     }
     fun validateBook(rows: List<Contact>) {
         if (rows.size > MAX_CONTACTS) fail(ContactError.Limit)
-        if (rows.map { it.id }.toSet().size != rows.size || rows.map { addressKey(it.address) }.toSet().size != rows.size) fail(ContactError.Storage)
-        rows.forEach { if (validate(it.draft()) != it.draft()) fail(ContactError.Storage) }
-        if (export(rows).toByteArray(Charsets.UTF_8).size > MAX_BYTES) fail(ContactError.TooLarge)
+        val ids = HashSet<Uuid>(rows.size)
+        val addresses = HashSet<String>(rows.size)
+        var csvBytes = 26 // "name,address,email,notes\r\n"
+        for (c in rows) {
+            val d = c.draft()
+            if (validate(d) != d) fail(ContactError.Storage)
+            if (!ids.add(c.id) || !addresses.add(addressKey(c.address))) fail(ContactError.Storage)
+            csvBytes += 13 + utf8CsvFieldSize(c.name) + utf8CsvFieldSize(c.address) +
+                utf8CsvFieldSize(c.email) + utf8CsvFieldSize(c.notes)
+        }
+        if (csvBytes > MAX_BYTES) fail(ContactError.TooLarge)
+    }
+
+    private fun utf8CsvFieldSize(s: String): Int {
+        var quotes = 0
+        for (i in 0 until s.length) if (s[i] == '"') quotes++
+        return s.toByteArray(Charsets.UTF_8).size + quotes
     }
     fun import(text: String): List<ContactDraft> {
         if (text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) fail(ContactError.TooLarge)

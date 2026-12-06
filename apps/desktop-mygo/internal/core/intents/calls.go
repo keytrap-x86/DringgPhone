@@ -68,19 +68,20 @@ func (s *Store) Answer(id domain.CallID) error {
 	}
 	s.answering[id] = struct{}{}
 	s.answeringMu.Unlock()
+	defer func() {
+		s.answeringMu.Lock()
+		delete(s.answering, id)
+		s.answeringMu.Unlock()
+	}()
 	s.update(func(st *state.AppState) { st.MarkUserHandled(id) })
 	stillRinging := true
 	if c, ok := s.State().Calls[id]; ok {
 		stillRinging = c.State == domain.CallIncoming
 	}
-	var err error
 	if stillRinging {
-		err = s.perform(i18n.ActionAnswer, func(e engine.EngineClient) error { return e.Answer(id) })
+		return s.perform(i18n.ActionAnswer, func(e engine.EngineClient) error { return e.Answer(id) })
 	}
-	s.answeringMu.Lock()
-	delete(s.answering, id)
-	s.answeringMu.Unlock()
-	return err
+	return nil
 }
 
 // HangUp hangs up, or declines a ringing call (declining is not "missed"). Failures go to the banner. Blocks on the

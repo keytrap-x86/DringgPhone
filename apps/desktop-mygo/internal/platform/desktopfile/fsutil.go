@@ -18,7 +18,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -92,11 +91,11 @@ func WriteAtomicChecked(path string, data []byte, mode os.FileMode, check func()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("cannot create %s: %w", dir, err)
 	}
-	tmp := filepath.Join(dir, "."+filepath.Base(path)+".tmp-"+strconv.Itoa(os.Getpid()))
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
-		return fmt.Errorf("cannot write %s: %w", tmp, err)
+		return fmt.Errorf("cannot write %s: %w", path, err)
 	}
+	tmp := f.Name()
 	_, werr := f.Write(data)
 	if werr == nil {
 		werr = f.Chmod(mode)

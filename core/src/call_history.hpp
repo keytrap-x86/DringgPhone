@@ -74,8 +74,16 @@ public:
     storage::Database& database() { return db_; }
 
 private:
+    storage::Statement& cached(std::optional<storage::Statement>& slot, const char* sql);
+
     storage::Database& db_;
     std::size_t max_rows_;
+    std::optional<storage::Statement> stmt_insert_;
+    std::optional<storage::Statement> stmt_prune_;
+    std::optional<storage::Statement> stmt_count_;
+    std::optional<storage::Statement> stmt_get_;
+    std::optional<storage::Statement> stmt_erase_;
+    std::optional<storage::Statement> stmt_clear_;
 };
 
 class CallHistoryRecorder {

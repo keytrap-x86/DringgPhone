@@ -21,13 +21,22 @@ declare -A FAILS=() BANS=()
 # ---------------------------------------------------------------- device token
 store_token() { # provider param token
   local tmp
-  exec 8>/run/dringg/state.lock; flock -w 5 8
+  exec 8>/run/dringg/state.lock
+  if ! flock -w 5 8; then
+    exec 8>&-
+    dg_log "WARNING: state lock busy; device token update skipped"
+    return 1
+  fi
   if [ -s "$DG_STATE_FILE" ] && [ "$(jq -r '.token // empty' "$DG_STATE_FILE" 2>/dev/null)" = "$3" ]; then
     exec 8>&-; return 0
   fi
   tmp=$(mktemp /var/lib/dringg/.device.XXXXXX)
-  jq -n --arg p "$1" --arg q "$2" --arg t "$3" --argjson u "$(date +%s)" \
-    '{provider:$p, param:$q, token:$t, updated:$u}' > "$tmp" && mv "$tmp" "$DG_STATE_FILE"
+  if ! jq -n --arg p "$1" --arg q "$2" --arg t "$3" --argjson u "$(date +%s)" \
+    '{provider:$p, param:$q, token:$t, updated:$u}' > "$tmp" || ! mv "$tmp" "$DG_STATE_FILE"; then
+    rm -f "$tmp"
+    exec 8>&-
+    return 1
+  fi
   exec 8>&-
   dg_log "device token stored: $(dg_redact "$3") (pn-param $2)"
 }
@@ -61,13 +70,21 @@ handle_contact() { # aor status uri
 }
 
 # ---------------------------------------------------------------- auth failure bans
-ip2int() { local IFS=.; set -- $1; printf '%d' $(( ($1 << 24) + ($2 << 16) + ($3 << 8) + $4 )); }
+ip2int() {
+  local o1 o2 o3 o4
+  IFS=. read -r o1 o2 o3 o4 <<< "$1" || return 1
+  [[ "$1" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || return 1
+  (( 10#$o1 <= 255 && 10#$o2 <= 255 && 10#$o3 <= 255 && 10#$o4 <= 255 )) || return 1
+  printf '%d' $(( (10#$o1 << 24) + (10#$o2 << 16) + (10#$o3 << 8) + 10#$o4 ))
+}
 in_cidr() { # ip cidr (IPv4 only; anything else compares exactly)
-  local ip=$1 net=${2%/*} bits=${2#*/}
+  local ip=$1 net=${2%/*} bits=${2#*/} ip_int net_int
   [ "$2" = "$net" ] && { [ "$ip" = "$net" ]; return; }
-  [[ "$ip" =~ ^[0-9.]+$ && "$net" =~ ^[0-9.]+$ && "$bits" =~ ^[0-9]+$ ]] || return 1
-  local mask=$(( bits == 0 ? 0 : (0xFFFFFFFF << (32 - bits)) & 0xFFFFFFFF ))
-  [ $(( $(ip2int "$ip") & mask )) -eq $(( $(ip2int "$net") & mask )) ]
+  [[ "$bits" =~ ^[0-9]+$ ]] && (( 10#$bits <= 32 )) || return 1
+  ip_int=$(ip2int "$ip") || return 1
+  net_int=$(ip2int "$net") || return 1
+  local mask=$(( 10#$bits == 0 ? 0 : (0xFFFFFFFF << (32 - 10#$bits)) & 0xFFFFFFFF ))
+  [ $(( ip_int & mask )) -eq $(( net_int & mask )) ]
 }
 EXEMPT=()
 build_exempt() {
@@ -98,6 +115,10 @@ auth_failure() { # event ip
   local ip=$2 now kept t
   is_exempt "$ip" && return 0
   [ -n "${BANS[$ip]:-}" ] && return 0
+  if [ -z "${FAILS[$ip]:-}" ] && [ "${#FAILS[@]}" -ge 4096 ]; then
+    housekeeping
+    [ "${#FAILS[@]}" -ge 4096 ] && return 0
+  fi
   now=$(date +%s); kept=""
   for t in ${FAILS[$ip]:-}; do [ $((now - t)) -lt "$AUTH_FAIL_WINDOW_SECONDS" ] && kept="$kept $t"; done
   kept="$kept $now"; FAILS[$ip]=$kept
@@ -110,7 +131,7 @@ auth_failure() { # event ip
 }
 
 housekeeping() {
-  local ip now changed=0
+  local ip now changed=0 kept t
   now=$(date +%s)
   if [ -f /run/dringg/unban-request ]; then   # written by dg-admin unban
     rm -f /run/dringg/unban-request
@@ -118,6 +139,13 @@ housekeeping() {
   fi
   for ip in "${!BANS[@]}"; do
     if [ "${BANS[$ip]}" -le "$now" ]; then unset 'BANS[$ip]'; changed=1; dg_log "ban on $ip lifted"; fi
+  done
+  for ip in "${!FAILS[@]}"; do
+    kept=""
+    for t in ${FAILS[$ip]}; do
+      [ $((now - t)) -lt "$AUTH_FAIL_WINDOW_SECONDS" ] && kept="$kept $t"
+    done
+    if [ -z "$kept" ]; then unset 'FAILS[$ip]'; else FAILS[$ip]=$kept; fi
   done
   [ "$changed" = 1 ] && apply_bans
   return 0
@@ -151,7 +179,10 @@ while true; do
           EV=()
           if [ $(( $(date +%s) - last_hk )) -ge 5 ]; then housekeeping; last_hk=$(date +%s); fi
         elif [[ "$line" == *": "* ]]; then
-          EV[${line%%: *}]=${line#*: }
+          key=${line%%: *}
+          if [[ "$key" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            EV[$key]=${line#*: }
+          fi
         fi
       else
         rc=$?

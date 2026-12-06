@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.dringg.app.core.domain.CallId
@@ -94,7 +96,7 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     private val history = HistoryModel()
     val contacts = ContactsController(container.queue, container.contactsRepository, container.ids, store)
     val hostedGateway get() = hostedController ?: HostedGatewaySupport.controllerFor(container)
-    private var transferModel: TransferSheetModel? = null
+    private val transferModel = AtomicReference<TransferSheetModel?>(null)
     private val handoff = container.handoff
 
     /**
@@ -147,8 +149,8 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
             if (old.liveCalls.isEmpty() && new.liveCalls.isNotEmpty() && _tab.value == Tab.Keypad && new.liveCalls.any { it.state != org.dringg.app.core.domain.CallState.Incoming }) {
                 _tab.value = Tab.Calls
             }
-            transferModel?.let { publishTransfer(it) }
-            _move.value?.let { m -> _move.value = m.copy(disabledReason = moveDisabledReason(m)) }
+            transferModel.get()?.let { publishTransfer(it) }
+            _move.update { m -> m?.copy(disabledReason = moveDisabledReason(m)) }
         })
         viewModelScope.launch {
             while (true) {
@@ -272,30 +274,34 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     fun openTransfer(id: CallId) {
         val c = state.value.calls[id] ?: return
         val m = TransferSheetModel(id, org.dringg.app.core.presentation.Text.remotePartyName(c.remoteUri))
-        transferModel = m
+        transferModel.set(m)
         publishTransfer(m)
     }
 
     private fun publishTransfer(m: TransferSheetModel) {
-        if (transferModel !== m) return
+        if (transferModel.get() !== m) return
         _transfer.value = TransferUi(m.call, m.remoteName, m.destination, m.error, m.disabledReason(store.state))
     }
 
     fun transferDestinationChanged(new: String) {
-        val m = transferModel ?: return
+        val m = transferModel.get() ?: return
         m.destinationChanged(m.destination, new)
         publishTransfer(m)
     }
 
     fun submitTransfer() {
-        val m = transferModel ?: return
+        val m = transferModel.get() ?: return
         queue.submit {
-            if (m.submit(store)) closeTransfer() else publishTransfer(m)
+            if (m.submit(store)) {
+                if (transferModel.compareAndSet(m, null)) _transfer.value = null
+            } else {
+                publishTransfer(m)
+            }
         }
     }
 
     fun closeTransfer() {
-        transferModel = null
+        transferModel.set(null)
         _transfer.value = null
     }
 
@@ -310,15 +316,16 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
 
     /** The open sheet follows the devices: rows change state, a selected device that went offline is deselected. */
     private fun followInputs(inputs: org.dringg.app.core.handoff.HandoffInputs) {
-        val m = _move.value ?: return
-        if (m.submitting) return
-        handoff.peersFetchedAt(m.call, inputs) ?: return // not fetched yet: still loading
-        val choices = org.dringg.app.core.presentation.HandoffPresentation.moveChoices(handoff.availability(store.state, m.call, inputs))
-        val online = choices.filter { it.online }.map { it.id }.toSet()
-        // The first fetch preselects the only online device; later ones keep the choice, minus devices gone offline.
-        val selected = if (m.loading) org.dringg.app.core.presentation.HandoffPresentation.initialSelection(choices) else m.selected.intersect(online)
-        val next = m.copy(choices = choices, selected = selected, loading = false)
-        _move.value = next.copy(disabledReason = moveDisabledReason(next))
+        _move.update { m ->
+            if (m == null || m.submitting) return@update m
+            if (handoff.peersFetchedAt(m.call, inputs) == null) return@update m // not fetched yet: still loading
+            val choices = org.dringg.app.core.presentation.HandoffPresentation.moveChoices(handoff.availability(store.state, m.call, inputs))
+            val online = choices.filter { it.online }.map { it.id }.toSet()
+            // The first fetch preselects the only online device; later ones keep the choice, minus devices gone offline.
+            val selected = if (m.loading) org.dringg.app.core.presentation.HandoffPresentation.initialSelection(choices) else m.selected.intersect(online)
+            val next = m.copy(choices = choices, selected = selected, loading = false)
+            next.copy(disabledReason = moveDisabledReason(next))
+        }
     }
 
 
@@ -352,10 +359,11 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     }
 
     fun toggleMoveTarget(id: String) {
-        val m = _move.value ?: return
-        if (m.submitting || m.choices.none { it.id == id && it.online }) return
-        val next = m.copy(selected = if (id in m.selected) m.selected - id else m.selected + id, error = null)
-        _move.value = next.copy(disabledReason = moveDisabledReason(next))
+        _move.update { m ->
+            if (m == null || m.submitting || m.choices.none { it.id == id && it.online }) return@update m
+            val next = m.copy(selected = if (id in m.selected) m.selected - id else m.selected + id, error = null)
+            next.copy(disabledReason = moveDisabledReason(next))
+        }
     }
 
     /** "Ring": parks the call and offers it to the selected devices; a refusal stays in the sheet. */
@@ -363,16 +371,20 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
         val m = _move.value ?: return
         if (moveDisabledReason(m) != null) return
         val targets = org.dringg.app.core.presentation.HandoffPresentation.targets(m.choices, m.selected)
-        _move.value = m.copy(submitting = true, error = null, disabledReason = org.dringg.app.core.i18n.L10n.s.moveStatusParking)
+        _move.update { current ->
+            if (current == null || current.call != m.call) current
+            else current.copy(submitting = true, error = null, disabledReason = org.dringg.app.core.i18n.L10n.s.moveStatusParking)
+        }
         handoff.begin(m.call, targets) { out ->
-            val current = _move.value ?: return@begin
-            if (current.call != m.call) return@begin
-            if (out.isOk) {
-                _move.value = null
-            } else {
-                val text = out.error?.detail?.takeIf { it.isNotEmpty() } ?: org.dringg.app.core.presentation.HandoffPresentation.refusalText(out.refusal)
-                val next = current.copy(submitting = false, error = text)
-                _move.value = next.copy(disabledReason = moveDisabledReason(next))
+            _move.update { current ->
+                if (current == null || current.call != m.call) return@update current
+                if (out.isOk) {
+                    null
+                } else {
+                    val text = out.error?.detail?.takeIf { it.isNotEmpty() } ?: org.dringg.app.core.presentation.HandoffPresentation.refusalText(out.refusal)
+                    val next = current.copy(submitting = false, error = text)
+                    next.copy(disabledReason = moveDisabledReason(next))
+                }
             }
         }
     }
@@ -450,7 +462,7 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
 
     fun loadMoreHistoryIfNeeded(id: Long) {
         if (!history.canLoadMore) return
-        queue.submit { history.loadMoreIfNeeded(store, id); publishHistory() }
+        queue.submit { if (history.loadMoreIfNeeded(store, id)) publishHistory() }
     }
 
     fun deleteHistory(id: Long) = queue.submit { history.delete(store, id); publishHistory() }
@@ -485,14 +497,14 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     }
 
     fun formChanged(f: AccountForm) {
-        _form.value = _form.value?.copy(form = f, error = null)
+        _form.update { it?.copy(form = f, error = null) }
     }
 
     fun saveForm() {
         val ui = _form.value ?: return
         if (!ui.form.canSave || ui.saving) return
         ui.form.editingId?.let { if (hostedAccountMustBeDisconnected(it)) return }
-        _form.value = ui.copy(saving = true, error = null)
+        _form.update { it?.copy(saving = true, error = null) }
         val settings = ui.form.settings(container.ids.newUuid())
         val password = ui.form.password
         val park = ui.form.park
@@ -509,7 +521,7 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
                 _form.value = null
                 _overlay.value = null
             } else {
-                _form.value = _form.value?.copy(saving = false, error = err)
+                _form.update { it?.copy(saving = false, error = err) }
             }
         }
     }
@@ -521,10 +533,15 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
             if (err == null) {
                 _form.value = null
                 _overlay.value = null
-            } else if (_form.value != null) {
-                _form.value = _form.value?.copy(error = err)
             } else {
-                _inlineError.value = err
+                var hadForm = false
+                _form.update { current ->
+                    if (current != null) {
+                        hadForm = true
+                        current.copy(error = err)
+                    } else null
+                }
+                if (!hadForm) _inlineError.value = err
             }
         }
     }

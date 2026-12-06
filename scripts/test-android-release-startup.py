@@ -82,8 +82,11 @@ def main():
                 time.sleep(0.5)
         print(json.dumps({"package": package, "cold_starts": 2, "engine": "running", "tls_verified": True, "saved_accounts": 0}))
     finally:
-        run("shell", "rm", "-f", remote)
-        run("shell", "am", "force-stop", package)
+        for cmd in (("shell", "rm", "-f", remote), ("shell", "am", "force-stop", package)):
+            try:
+                subprocess.run(adb + list(cmd), check=False, capture_output=True, text=True, timeout=15)
+            except (OSError, subprocess.SubprocessError):
+                pass
 
 
 if __name__ == "__main__":

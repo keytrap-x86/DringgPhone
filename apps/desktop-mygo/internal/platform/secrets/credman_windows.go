@@ -4,6 +4,7 @@ package secrets
 
 import (
 	"errors"
+	"runtime"
 	"syscall"
 	"unsafe"
 
@@ -53,6 +54,7 @@ func (winCreds) Read(target string) (string, []byte, error) {
 	}
 	var cred *credential
 	r, _, e := procCredRead.Call(uintptr(unsafe.Pointer(t)), credTypeGeneric, 0, uintptr(unsafe.Pointer(&cred)))
+	runtime.KeepAlive(t)
 	if r == 0 {
 		return "", nil, errnoOr(e)
 	}
@@ -90,15 +92,20 @@ func (winCreds) Write(c credWrite) error {
 	if err != nil {
 		return syscall.Errno(win32InvalidParameter)
 	}
+	blob := c.Blob()
 	cred := credential{
 		Flags: c.Flags, Type: c.Type, TargetName: target, Persist: c.Persist, UserName: user,
-		CredentialBlobSize: uint32(len(c.Blob())),
+		CredentialBlobSize: uint32(len(blob)),
 	}
 	windows.GetSystemTimeAsFileTime(&cred.LastWritten)
-	if blob := c.Blob(); len(blob) > 0 {
+	if len(blob) > 0 {
 		cred.CredentialBlob = &blob[0]
 	}
 	r, _, e := procCredWrite.Call(uintptr(unsafe.Pointer(&cred)), 0)
+	runtime.KeepAlive(&cred)
+	runtime.KeepAlive(target)
+	runtime.KeepAlive(user)
+	runtime.KeepAlive(blob)
 	if r == 0 {
 		return errnoOr(e)
 	}
@@ -114,6 +121,7 @@ func (winCreds) Delete(target string) error {
 		return syscall.Errno(win32InvalidParameter)
 	}
 	r, _, e := procCredDelete.Call(uintptr(unsafe.Pointer(t)), credTypeGeneric, 0)
+	runtime.KeepAlive(t)
 	if r == 0 {
 		return errnoOr(e)
 	}

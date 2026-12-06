@@ -26,16 +26,19 @@ public final class IOSEngineClient: EngineClient, IOSEngineExtras {
 
     public func addAccount(_ config: AccountConfiguration) throws -> AccountID { try engine.addAccount(config) }
     public func removeAccount(_ id: AccountID) throws { try engine.removeAccount(id) }
+    public func removeAccountIfIdle(_ id: AccountID) throws { try engine.removeAccountIfIdle(id) }
     public func setRegistered(_ registered: Bool, for id: AccountID) throws { try engine.setRegistered(registered, for: id) }
     public func makeCall(account: AccountID, to destination: String) throws -> CallID { try engine.makeCall(account: account, to: destination) }
     public func subscribePresence(account: AccountID, to destination: String) throws -> PresenceID { try engine.subscribePresence(account: account, to: destination) }
     public func unsubscribePresence(_ id: PresenceID) throws { try engine.unsubscribePresence(id) }
     public func answer(_ call: CallID) throws { try engine.answer(call) }
     public func hangUp(_ call: CallID) throws { try engine.hangUp(call) }
+    public func declineIncomingFork(_ call: CallID) throws { try engine.hangUp(call, status: 486) }
     public func setHold(_ hold: Bool, for call: CallID) throws { try engine.setHold(hold, for: call) }
     public func setMute(_ mute: Bool, for call: CallID) throws { try engine.setMute(mute, for: call) }
     public func sendDTMF(_ digits: String, for call: CallID) throws { try engine.sendDTMF(digits, for: call) }
     public func transfer(_ call: CallID, to destination: String) throws { try engine.transfer(call, to: destination) }
+    public func transferAttended(_ call: CallID, consultation: CallID) throws { try engine.transferAttended(call, consultation: consultation) }
     public func handleNetworkChange() throws { try engine.handleNetworkChange() }
     public func statistics(for call: CallID) throws -> CallStatistics { try engine.statistics(for: call) }
     public func saveAccount(_ account: SavedAccount) throws -> UUID { try engine.saveAccount(account) }

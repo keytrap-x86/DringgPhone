@@ -156,8 +156,10 @@ PUBLIC_ADDRESS PUBLIC_TLS_PORT RTP_PORT_START RTP_PORT_END PUSH_WAIT_TICKS RING_
 for tpl in "$TEMPLATES"/*.conf; do
   out=/etc/asterisk/$(basename "$tpl")
   text=$(<"$tpl")
+  check=$text
+  for k in $VARS; do check=${check//"@@$k@@"/}; done
+  [[ "$check" != *'@@'* ]] || die "template $(basename "$tpl") has an unknown placeholder"
   for k in $VARS; do text=${text//"@@$k@@"/${!k}}; done
-  [[ "$text" != *'@@'* ]] || die "template $(basename "$tpl") has an unknown placeholder"
   printf '%s\n' "$text" > "$out"
 done
 : > /etc/asterisk/pjsip_ban.conf   # filled by dg-watch while bans are active

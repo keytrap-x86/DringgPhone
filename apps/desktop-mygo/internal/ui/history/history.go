@@ -28,6 +28,7 @@ import (
 	"dringgphone/desktop/internal/kit"
 	uistr "dringgphone/desktop/internal/ui"
 	"dringgphone/desktop/internal/ui/shell"
+	"dringgphone/desktop/internal/ui/vm"
 )
 
 // Filter values of the Segmented.
@@ -143,7 +144,9 @@ type Dest struct {
 	// the context is stable and answers only while a frame runs, which is when shortcut actions run.
 	ctx *ui.Context
 	// deleting: a delete asked by the keyboard is on the slow lane; no second one starts before its result is shown.
-	deleting bool
+	deleting    bool
+	hiddenGen   uint64
+	handoffSeen map[string]bool
 
 	cache    []item
 	cacheKey cacheKey
@@ -183,10 +186,20 @@ func (d *Dest) Left() {
 	d.callErr, d.callRefusal, d.notice = domain.None[domain.PresentableError](), "", ""
 }
 
+// Hidden implements shell.Hider: clears in-flight flags whose SlowJob completions may be dropped while the window is closed to tray.
+func (d *Dest) Hidden() {
+	d.hiddenGen++
+	d.pending = 0
+	d.loadingMore = false
+	d.deleting = false
+	d.confirm = false
+	d.ctx = nil
+}
+
 // Observe re-reads the list when the core reported a change of the history (UI-152) or of the database.
 func (d *Dest) Observe(f shell.Frame) {
 	st := f.Snap.State
-	d.noticeRinging(st)
+	d.noticeRinging(f)
 	if d.last != nil && (intents.HistoryNeedsReload(d.last, st) || d.lastPersist != f.Snap.Meta.Persistence) {
 		d.reload()
 	}
@@ -223,9 +236,12 @@ func (d *Dest) Escape() bool {
 // whether the focus takes text, so the destination, which does know (the last frame), says so, and no tone goes to a live call.
 func (d *Dest) Typed(shell.Frame, rune) bool { return d.textFocus }
 
-// ringing reports whether a call rings in this state.
-func ringing(st *state.AppState) bool {
-	for _, c := range st.LiveCalls() {
+// ringing reports whether a call or incoming handoff rings in this frame.
+func ringing(f shell.Frame) bool {
+	if len(vm.HandoffRinging(f.Snap.Handoff)) > 0 {
+		return true
+	}
+	for _, c := range f.Snap.State.LiveCalls() {
 		if c.State == domain.CallIncoming {
 			return true
 		}
@@ -236,10 +252,10 @@ func ringing(st *state.AppState) bool {
 // noticeRinging answers a call that has just started to ring: the card of that call must never be hidden behind a question of this
 // destination, so the question is closed and takes its safe answer (the history is kept). Edge triggered: a ringing call that was
 // not ringing in the previous snapshot.
-func (d *Dest) noticeRinging(st *state.AppState) {
+func (d *Dest) noticeRinging(f shell.Frame) {
 	now := map[domain.CallID]bool{}
 	fresh := false
-	for _, c := range st.LiveCalls() {
+	for _, c := range f.Snap.State.LiveCalls() {
 		if c.State != domain.CallIncoming {
 			continue
 		}
@@ -247,6 +263,12 @@ func (d *Dest) noticeRinging(st *state.AppState) {
 		fresh = fresh || !d.ringSeen[c.ID]
 	}
 	d.ringSeen = now
+	nowH := map[string]bool{}
+	for _, h := range vm.HandoffRinging(f.Snap.Handoff) {
+		nowH[h] = true
+		fresh = fresh || !d.handoffSeen[h]
+	}
+	d.handoffSeen = nowH
 	if fresh {
 		d.confirm = false
 	}
@@ -264,12 +286,16 @@ func snapshot(e *app.Env) data {
 
 // job runs op on the history model (slow lane), then shows the state it left. Results come back in the order of the jobs.
 func (d *Dest) job(op func(*app.Env), after func()) {
+	gen := d.hiddenGen
 	d.pending++
 	var out data
 	d.svc.SlowJob(func(e *app.Env) {
 		op(e)
 		out = snapshot(e)
 	}, func() {
+		if gen != d.hiddenGen {
+			return
+		}
 		d.pending--
 		d.data = out
 		d.version++

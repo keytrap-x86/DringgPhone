@@ -159,9 +159,10 @@ def main():
         worker = ConfigurationWorker(registry, generated, control)
         # The initial generation is already loaded during Asterisk startup.
         registry.mark_configuration_applied(initial_snapshot["generation"])
-        worker.applied = initial_snapshot["generation"]
+        worker.record_applied(initial_snapshot)
         threading.Thread(target=worker.run, args=(stop,), daemon=True).start()
-        children.append(subprocess.Popen([sys.executable, str(Path(__file__).parent / "server.py")]))
+        children.append(subprocess.Popen([sys.executable, str(Path(__file__).parent / "server.py")],
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         # HTTP stays loopback-only; only the host's TLS proxy may reach the published relay port.
         children.append(subprocess.Popen(["socat", "TCP-LISTEN:8081,bind=0.0.0.0,reuseaddr,fork,max-children=16", "TCP:127.0.0.1:8080"],
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))

@@ -150,9 +150,21 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first else { return }
-        let data = (try? Data(contentsOf: url)) ?? Data()
-        try? FileManager.default.removeItem(at: url)   // our temporary copy
-        if let e = self.controller.installCertificate(data) { showError(e) } else { render() }
+        Task {
+            let data = await Task.detached(priority: .userInitiated) { () -> Data in
+                defer { try? FileManager.default.removeItem(at: url) }
+                guard let handle = try? FileHandle(forReadingFrom: url) else { return Data() }
+                defer { try? handle.close() }
+                let maxBytes = 256 * 1024 + 1
+                var buf = Data()
+                while buf.count < maxBytes {
+                    guard let chunk = try? handle.read(upToCount: min(64 * 1024, maxBytes - buf.count)), !chunk.isEmpty else { break }
+                    buf.append(chunk)
+                }
+                return buf
+            }.value
+            if let e = self.controller.installCertificate(data) { showError(e) } else { render() }
+        }
     }
 
     private func pastePEM() {

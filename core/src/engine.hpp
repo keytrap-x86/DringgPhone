@@ -82,7 +82,9 @@ public:
 
     // Documented shutdown order; joins both threads. Idempotent.
     // Must not be called from the engine or event thread.
-    void stop();
+    // Returns true if PJSIP was cleanly released; false if a blocked sound
+    // device open forced PJSIP to be left alive for the process lifetime.
+    bool stop();
 
     // Runs `task` on the engine thread and returns its status. Posts and waits
     // from any other thread; runs inline on the engine thread. Exceptions are
@@ -201,7 +203,7 @@ private:
     void shutdown_endpoint() noexcept;
     void fail_pending_commands();
     dg_status execute(const Task& task, std::string& error) noexcept;
-    void run_commands();
+    bool run_commands();
     void after_poll_slice() noexcept;
     void create_transports(std::string& listening);
     void install_dns(const std::vector<dns::Server>& servers);
@@ -217,7 +219,7 @@ private:
                                 std::chrono::steady_clock::time_point now);
     void retry_reinvites(std::chrono::steady_clock::time_point now);
     void check_media_watch(std::chrono::steady_clock::time_point now);
-    void network_poll(std::chrono::steady_clock::time_point now);
+    bool network_poll(std::chrono::steady_clock::time_point now);
     // PJSIP globals the engine changes; restored at shutdown so the next
     // engine in the process starts from the same values (REVIEW-001).
     struct SavedPjsipGlobals {
@@ -241,6 +243,7 @@ private:
     std::unique_ptr<AudioDevices> audio_devices_;  // after libStart, before libDestroy (owns the sound worker)
     std::unique_ptr<Persistence> persistence_;     // opened first, closed last (after the calls ended)
     bool stop_requested_ = false;
+    bool audio_quiet_ = true;
     // PJSUA transport ids [udp, tcp, tls][v4, v6]; -1 = none.
     int transport_ids_[3][2] = {{-1, -1}, {-1, -1}, {-1, -1}};
     std::unique_ptr<sysdns::SipResolver> resolver_;  // system DNS mode only

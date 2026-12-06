@@ -13,9 +13,16 @@ mkdir -p "$DEPS"
 TARBALL="$DEPS/pjproject-$PJSIP_VERSION.tar.gz"
 # macOS ships shasum; Linux ships sha256sum (shasum needs perl-modules).
 if command -v sha256sum >/dev/null; then SHA256=(sha256sum); else SHA256=(shasum -a 256); fi
-[ -f "$TARBALL" ] || curl -fsSL "$PJSIP_URL" -o "$TARBALL"
+if [ ! -f "$TARBALL" ]; then
+  curl -fsSL "$PJSIP_URL" -o "$TARBALL.part"
+  mv "$TARBALL.part" "$TARBALL"
+fi
 if [ -f "$ROOT/third_party/pjsip.sha256" ]; then
-  echo "$(cat "$ROOT/third_party/pjsip.sha256")  $TARBALL" | "${SHA256[@]}" -c -
+  want="$(tr -d '[:space:]' < "$ROOT/third_party/pjsip.sha256")"
+  if ! printf '%s  %s\n' "$want" "$TARBALL" | "${SHA256[@]}" -c -; then
+    rm -f "$TARBALL"
+    exit 1
+  fi
 else
   echo "WARNING: third_party/pjsip.sha256 missing; recording hash on first use" >&2
   "${SHA256[@]}" "$TARBALL" | cut -d' ' -f1 > "$ROOT/third_party/pjsip.sha256"

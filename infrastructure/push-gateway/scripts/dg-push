@@ -35,7 +35,7 @@ printf '%s' "$payload" > "$work/body"
 
 send() { # -> sets http_code, reason
   local jwt
-  jwt=$(/opt/dringg/scripts/dg-jwt "$@") || { http_code=000; reason=JwtFailed; return; }
+  jwt=$(/opt/dringg/scripts/dg-jwt "$@") || { http_code=000; reason=JwtFailed; printf '%s\n' "JwtFailed" > "$work/err"; return; }
   # Headers go through a curl config file so the token never appears on a command line.
   {
     printf 'header = "authorization: bearer %s"\n' "$jwt"
@@ -58,8 +58,13 @@ case "$http_code" in
   200) dg_log "call $ctag: VoIP push accepted by APNs (device $(dg_redact "$device"), topic $topic)" ;;
   410)
     dg_log "call $ctag: APNs says the device token is no longer valid (410 ${reason:-Unregistered}); removing it"
-    exec 8>/run/dringg/state.lock; flock -w 5 8
-    if [ "$(jq -r '.token // empty' "$DG_STATE_FILE" 2>/dev/null)" = "$device" ]; then rm -f "$DG_STATE_FILE"; fi ;;
-  000) dg_log "call $ctag: push NOT sent: $(head -c 200 "$work/err" | tr '\n' ' ')" ;;
+    exec 8>/run/dringg/state.lock
+    if flock -w 5 8; then
+      if [ "$(jq -r '.token // empty' "$DG_STATE_FILE" 2>/dev/null)" = "$device" ]; then rm -f "$DG_STATE_FILE"; fi
+    else
+      dg_log "call $ctag: WARNING: state lock busy; stale token removal skipped"
+    fi
+    exec 8>&- ;;
+  000) dg_log "call $ctag: push NOT sent: $([ -f "$work/err" ] && head -c 200 "$work/err" | tr '\n' ' ' || printf '%s' "${reason:-unknown}")" ;;
   *)   dg_log "call $ctag: push rejected by APNs: HTTP $http_code ${reason:-}" ;;
 esac

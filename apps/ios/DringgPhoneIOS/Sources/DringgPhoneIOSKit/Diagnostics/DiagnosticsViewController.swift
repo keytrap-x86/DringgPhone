@@ -143,11 +143,12 @@ final class DiagnosticsViewController: UIViewController {
     private func renderLog() {
         let total = env.engineLog.total
         guard total != shownTotal else { return }
+        let isFirstLoad = shownTotal < 0
         shownTotal = total
         let lines = env.engineLog.lines()
         let atBottom = logView.contentOffset.y + logView.bounds.height >= logView.contentSize.height - 40
         logView.text = lines.isEmpty ? L("No engine log lines yet.") : DiagnosticsReport.logText(lines)
-        if atBottom || shownTotal == total { logView.scrollRangeToVisible(NSRange(location: max(0, (logView.text as NSString).length - 1), length: 1)) }
+        if atBottom || isFirstLoad { logView.scrollRangeToVisible(NSRange(location: max(0, (logView.text as NSString).length - 1), length: 1)) }
     }
 
     private func reportText() -> String {

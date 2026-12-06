@@ -208,13 +208,16 @@ class AppContainer(
 
     /** Closes all native intent entry immediately; blocking shutdown stays on the serial IO queue. */
     fun beginManualExit() {
+        val jobToCancel: Job?
         synchronized(lifecycleLock) {
             if (manuallyExiting) return
             manuallyExiting = true
             shutdownRequest = queue.submit { store.shutdown() }
             queue.close()
+            jobToCancel = pollJob
+            pollJob = null
         }
-        pollJob?.cancel()
+        jobToCancel?.cancel()
         network?.stop()
         handoff.close()
         callIntegration.shutdown()
@@ -264,12 +267,27 @@ class AppContainer(
     }
 
     private fun schedulePoll() {
-        if (manuallyExiting || !startupAllowed()) return
-        val deadline = coordinator.nextDeadline ?: return
-        if (pollJob?.isActive == true) return
-        pollJob = scope.launch {
-            delay((deadline.millis - clock.now().millis).coerceAtLeast(0))
-            queue.submit { if (!manuallyExiting && startupAllowed()) coordinator.pollAndRun(store, clock.now()) }
+        synchronized(lifecycleLock) {
+            if (manuallyExiting || !startupAllowed()) return
+            if (coordinator.nextDeadline == null) return
+            if (pollJob?.isActive == true) return
+            pollJob = scope.launch {
+                while (!manuallyExiting && startupAllowed()) {
+                    val deadline = coordinator.nextDeadline ?: break
+                    val remaining = deadline.millis - clock.now().millis
+                    if (remaining > 0) {
+                        delay(remaining)
+                        continue
+                    }
+                    try {
+                        queue.submit { if (!manuallyExiting && startupAllowed()) coordinator.pollAndRun(store, clock.now()) }.await()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: IllegalStateException) {
+                        break
+                    }
+                }
+            }
         }
     }
 

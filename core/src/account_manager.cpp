@@ -597,10 +597,13 @@ public:
                     start_registration();
                 } catch (const pj::Error& e) {
                     log::warn("account " + std::to_string(id_) + ": re-registration failed: " + e.reason);
+                    schedule_after_failure(0, std::nullopt);
+                    settle_recovery();
                 }
             } else if (ok) {
                 reg_transport_ = nullptr;
                 if (last_state_ != DG_REG_NONE) emit(DG_REG_NONE, code, prm.reason);
+                settle_recovery();
             } else if (!want_registered_) {
                 // Failed unregistration: nothing is registered from our side.
                 reg_transport_ = nullptr;

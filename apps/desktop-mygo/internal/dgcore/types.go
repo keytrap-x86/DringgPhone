@@ -174,6 +174,27 @@ type PushParams struct {
 	PRID     string
 }
 
+// String redacts PRID so formatting a PushParams never leaks the device token.
+func (p PushParams) String() string {
+	prid := ""
+	if p.PRID != "" {
+		prid = "<redacted>"
+	}
+	return fmt.Sprintf("PushParams{Provider:%q Param:%q PRID:%q}", p.Provider, p.Param, prid)
+}
+
+// GoString implements fmt.GoStringer (the %#v form).
+func (p PushParams) GoString() string { return "dgcore." + p.String() }
+
+// Format implements fmt.Formatter so every verb uses the redacting form.
+func (p PushParams) Format(f fmt.State, verb rune) {
+	if verb == 'v' && f.Flag('#') {
+		_, _ = io.WriteString(f, p.GoString())
+		return
+	}
+	_, _ = io.WriteString(f, p.String())
+}
+
 // AccountConfig is dg_account_config: a live account (not persisted: see SavedAccount).
 type AccountConfig struct {
 	DisplayName  string

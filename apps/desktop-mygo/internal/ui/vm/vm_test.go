@@ -1,6 +1,7 @@
 package vm_test
 
 import (
+	"strings"
 	"testing"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -8,6 +9,7 @@ import (
 	"dringgphone/desktop/internal/core/intents"
 	"dringgphone/desktop/internal/core/platform"
 	"dringgphone/desktop/internal/core/present"
+	"dringgphone/desktop/internal/core/store"
 	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/realtime"
 	uistr "dringgphone/desktop/internal/ui"
@@ -313,6 +315,72 @@ func TestBandPriority(t *testing.T) {
 	bands = vm.Bands(loc, facts(f), domain.None[domain.PresentableError]())
 	if len(bands) != 1 || bands[0].Kind != vm.BandRegistration || bands[0].More != 1 {
 		t.Fatalf("no error: %+v", bands)
+	}
+}
+
+func TestIssuesInterpolatesPersistenceReason(t *testing.T) {
+	for _, lang := range []string{"en", "fr"} {
+		t.Run(lang, func(t *testing.T) {
+			f, _ := fake(t, lang)
+			loc := f.Localizer()
+			base := facts(f)
+			base.Meta.StorageIssues = nil
+
+			// Normal diagnostic reason is interpolated without leaving {reason}.
+			fc := base
+			fc.Meta.Persistence = domain.PersistenceUnavailable("/tmp/phone.db", "permission denied")
+			all := vm.Issues(loc, fc, domain.None[domain.PresentableError]())
+			if len(all) != 1 || all[0].Kind != vm.BandStorage || all[0].Severity != kit.BandWarning {
+				t.Fatalf("unexpected issues: %+v", all)
+			}
+			if all[0].Message != loc.T(i18n.DatabaseNotOpened) {
+				t.Errorf("message = %q, want %q", all[0].Message, loc.T(i18n.DatabaseNotOpened))
+			}
+			if !strings.Contains(all[0].Detail, "permission denied") || strings.Contains(all[0].Detail, "{reason}") {
+				t.Errorf("detail = %q, want sanitized reason without placeholder", all[0].Detail)
+			}
+
+			// Empty reason removes the placeholder and leaves no trailing whitespace.
+			fc = base
+			fc.Meta.Persistence = domain.PersistenceUnavailable("/tmp/phone.db", "")
+			all = vm.Issues(loc, fc, domain.None[domain.PresentableError]())
+			if len(all) != 1 || all[0].Kind != vm.BandStorage {
+				t.Fatalf("empty reason issues: %+v", all)
+			}
+			if strings.Contains(all[0].Detail, "{reason}") {
+				t.Errorf("empty reason left placeholder: %q", all[0].Detail)
+			}
+			if all[0].Detail != strings.TrimSpace(all[0].Detail) {
+				t.Errorf("empty reason left trailing whitespace: %q", all[0].Detail)
+			}
+
+			// Control characters, newlines, and bidi overrides are sanitized.
+			fc = base
+			fc.Meta.Persistence = domain.PersistenceUnavailable("/tmp/phone.db", "\x00disk\nfull\u202e\tnow")
+			all = vm.Issues(loc, fc, domain.None[domain.PresentableError]())
+			if len(all) != 1 || !strings.Contains(all[0].Detail, "disk full now") || strings.ContainsAny(all[0].Detail, "\x00\n\t\u202e") || strings.Contains(all[0].Detail, "{reason}") {
+				t.Errorf("control-char detail = %q", all[0].Detail)
+			}
+
+			// Overlong reasons are truncated with an ellipsis.
+			fc = base
+			fc.Meta.Persistence = domain.PersistenceUnavailable("/tmp/phone.db", strings.Repeat("x", 250))
+			all = vm.Issues(loc, fc, domain.None[domain.PresentableError]())
+			if len(all) != 1 || !strings.Contains(all[0].Detail, "…") || strings.Contains(all[0].Detail, strings.Repeat("x", 201)) || strings.Contains(all[0].Detail, "{reason}") {
+				t.Errorf("long reason detail = %q", all[0].Detail)
+			}
+		})
+	}
+
+	// Non-empty StorageIssues still takes precedence over Persistence.IsUnavailable().
+	f, _ := fake(t, "en")
+	loc := f.Localizer()
+	fc := facts(f)
+	fc.Meta.StorageIssues = []store.AccountStorageIssue{{Title: "Corrupt accounts", Detail: "parse error"}}
+	fc.Meta.Persistence = domain.PersistenceUnavailable("/tmp/phone.db", "permission denied")
+	all := vm.Issues(loc, fc, domain.None[domain.PresentableError]())
+	if len(all) != 1 || all[0].Kind != vm.BandStorage || all[0].Detail != "parse error" {
+		t.Fatalf("StorageIssues should take precedence: %+v", all)
 	}
 }
 

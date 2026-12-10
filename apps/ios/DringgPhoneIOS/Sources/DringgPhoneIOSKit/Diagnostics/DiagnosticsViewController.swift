@@ -65,7 +65,7 @@ final class DiagnosticsViewController: UIViewController {
             DiagnosticsLogLevel.store(DiagnosticsLogLevel.allCases[levelControl.selectedSegmentIndex], .standard)
             renderLevelNote()
         }, for: .valueChanged)
-        levelControl.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget - 12).isActive = true
+        levelControl.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
 
         logView.isEditable = false
         logView.isScrollEnabled = true
@@ -86,20 +86,15 @@ final class DiagnosticsViewController: UIViewController {
         top.spacing = DGSpace.s2
         for h in [2, 4, 6, 8] { top.setCustomSpacing(DGSpace.s4, after: top.arrangedSubviews[h]) }
         top.setCustomSpacing(DGSpace.s4, after: levelNote)
-        let stack = UIStackView(arrangedSubviews: [top, logView])
-        stack.axis = .vertical
-        stack.spacing = DGSpace.s2
-        view.addSubview(stack)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        let safe = view.safeAreaLayoutGuide
+        let scrollStack = DGVerticalScrollStack(spacing: DGSpace.s2)
+        scrollStack.stack.addArrangedSubview(top)
+        scrollStack.stack.addArrangedSubview(logView)
+        scrollStack.attach(to: view, topInset: DGSpace.s3, bottomInset: DGSpace.s3, fillSafeAreaHeight: true)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: safe.topAnchor, constant: DGSpace.s3),
-            stack.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -DGSpace.s3),
-            stack.leadingAnchor.constraint(equalTo: view.readableContentGuide.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: view.readableContentGuide.trailingAnchor),
             logView.heightAnchor.constraint(greaterThanOrEqualToConstant: 160),
+            logView.heightAnchor.constraint(equalToConstant: 160).withPriority(.defaultLow),
         ])
-        top.setContentCompressionResistancePriority(.defaultHigh, for: .vertical)
+        top.setContentCompressionResistancePriority(.required, for: .vertical)
         logView.setContentHuggingPriority(.defaultLow, for: .vertical)
         renderLevelNote()
         path.onChange = { [weak self] in self?.renderSummary() }

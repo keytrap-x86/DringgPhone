@@ -173,7 +173,7 @@ private fun HistoryRow(r: HistoryRowPresentation, actions: HistoryActions) {
                     r.title, style = MaterialTheme.typography.bodyLarge,
                     color = if (r.isMissed) Colors.STATE_ERROR.color() else Colors.TEXT.color(), maxLines = 2,
                 )
-                r.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color(), maxLines = 1) }
+                r.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color()) }
                 Text(
                     listOfNotNull(r.label, r.timeText, r.accountLabel).joinToString(" \u00B7 "),
                     style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color(),

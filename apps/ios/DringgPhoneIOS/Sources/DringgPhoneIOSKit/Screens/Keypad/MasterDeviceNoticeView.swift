@@ -7,12 +7,14 @@ final class MasterDeviceNoticeView: UIView {
     var onReceiveHere: (@MainActor () -> Void)?
     var onAutomatic: (@MainActor () -> Void)?
     private let icon = UIImageView()
-    private let headline = UILabel.dg(.caption, color: DGColor.textSecondary, lines: 1)
-    private let account = UILabel.dg(.caption, color: DGColor.textTertiary, lines: 1)
+    private let headline = UILabel.dg(.caption, color: DGColor.textSecondary, lines: 0)
+    private let account = UILabel.dg(.caption, color: DGColor.textTertiary, lines: 0)
     private let receive = UIButton(type: .system)
     private let options = UIButton(type: .system)
     private let progress = UIActivityIndicatorView(style: .medium)
-    private let feedback = UILabel.dg(.caption, color: DGColor.stateError, lines: 1)
+    private let feedback = UILabel.dg(.caption, color: DGColor.stateError, lines: 0)
+    private let actionsRow = UIStackView()
+    private let actionsSpacer = UIView()
 
     init() {
         super.init(frame: .zero)
@@ -26,14 +28,19 @@ final class MasterDeviceNoticeView: UIView {
         progress.heightAnchor.constraint(equalToConstant: 14).isActive = true
         progress.hidesWhenStopped = true
         for label in [headline, account, feedback] {
-            label.lineBreakMode = .byTruncatingTail
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            label.lineBreakMode = .byWordWrapping
+            label.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+            label.setContentCompressionResistancePriority(.required, for: .vertical)
         }
         let labels = UIStackView(arrangedSubviews: [headline, account, feedback])
         labels.axis = .vertical; labels.spacing = 2
         labels.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let headerRow = UIStackView(arrangedSubviews: [icon, progress, labels])
+        headerRow.axis = .horizontal; headerRow.alignment = .center; headerRow.spacing = DGSpace.s2
+        headerRow.setContentHuggingPriority(.defaultLow, for: .horizontal)
         var primary = UIButton.Configuration.plain()
         primary.title = L("Receive here")
+        primary.titleLineBreakMode = .byWordWrapping
         primary.baseForegroundColor = .dg(DGColor.accent)
         primary.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: DGSpace.s1, bottom: 0, trailing: DGSpace.s1)
         primary.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
@@ -41,6 +48,8 @@ final class MasterDeviceNoticeView: UIView {
         }
         receive.configuration = primary
         receive.accessibilityIdentifier = "receive-calls-here"
+        receive.accessibilityLabel = L("Receive calls here")
+        receive.setContentHuggingPriority(.required, for: .horizontal)
         receive.setContentCompressionResistancePriority(.required, for: .horizontal)
         receive.addAction(UIAction { [weak self] _ in self?.onReceiveHere?() }, for: .touchUpInside)
         receive.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
@@ -54,8 +63,18 @@ final class MasterDeviceNoticeView: UIView {
         options.widthAnchor.constraint(equalToConstant: DGMobile.touchTarget).isActive = true
         options.heightAnchor.constraint(equalToConstant: DGMobile.touchTarget).isActive = true
         options.menu = UIMenu(children: [UIAction(title: L("Use automatic selection"), identifier: UIAction.Identifier("automatic-master")) { [weak self] _ in self?.onAutomatic?() }])
-        let content = UIStackView(arrangedSubviews: [icon, progress, labels, receive, options])
-        content.alignment = .center; content.spacing = DGSpace.s2
+        actionsSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        actionsSpacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        actionsRow.axis = .horizontal; actionsRow.alignment = .center; actionsRow.spacing = DGSpace.s1
+        actionsRow.addArrangedSubview(receive)
+        actionsRow.addArrangedSubview(options)
+        actionsRow.addArrangedSubview(actionsSpacer)
+        let content = UIStackView(arrangedSubviews: [headerRow, actionsRow])
+        content.spacing = DGSpace.s2
+        content.dgAdaptAxisForDynamicType(normalAlignment: .center, accessibilityAlignment: .fill) { [weak self] isAccessibility in
+            self?.actionsSpacer.isHidden = !isAccessibility
+            self?.receive.setContentCompressionResistancePriority(isAccessibility ? .defaultHigh : .required, for: .horizontal)
+        }
         addSubview(content); content.pin(to: self)
         heightAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
         shouldGroupAccessibilityChildren = true
@@ -79,6 +98,7 @@ final class MasterDeviceNoticeView: UIView {
         if notice.pending { progress.startAnimating() } else { progress.stopAnimating() }
         receive.isHidden = unknown || notice.pending || !notice.canReceiveHere || notice.isThisDevice
         options.isHidden = unknown || notice.pending || !notice.canUseAutomatic
+        actionsRow.isHidden = receive.isHidden && options.isHidden
         feedback.text = notice.failure; feedback.isHidden = unknown || notice.failure == nil
     }
 }

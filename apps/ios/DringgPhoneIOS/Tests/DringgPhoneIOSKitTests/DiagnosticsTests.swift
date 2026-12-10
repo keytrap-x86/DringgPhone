@@ -1,5 +1,6 @@
 import DringgAppCore
 import DringgKit
+import UIKit
 import XCTest
 @testable import DringgPhoneIOSKit
 
@@ -62,5 +63,53 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertEqual(DiagnosticsReport.accountText(lines[0]), "1003@sip.example.com [TCP, SRTP mandatory]: failed 408 Request Timeout")
         let log = DiagnosticsReport.logText([LogLine(time: Date(timeIntervalSince1970: 0), level: .warn, message: "x")])
         XCTAssertTrue(log.hasSuffix(" WARN x"))
+    }
+
+    @MainActor
+    func testVerticalScrollStackScrollsDiagnosticsLayoutAtAccessibilityExtraLarge() {
+        let controller = UIViewController()
+        controller.traitOverrides.preferredContentSizeCategory = .accessibilityExtraLarge
+        controller.view.frame = CGRect(x: 0, y: 0, width: 320, height: 568)
+        controller.view.updateTraitsIfNeeded()
+
+        let levelControl = UISegmentedControl(items: DiagnosticsLogLevel.allCases.map(\.title))
+        levelControl.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+        let top = UIStackView(arrangedSubviews: [levelControl])
+        top.axis = .vertical
+        top.spacing = DGSpace.s2
+        for text in [
+            "This launch: Info. The level applies from the next launch of Dringg Phone.",
+            "Network: satisfied; interfaces: wifi, cellular; IPv4: yes; IPv6: yes",
+            "1003@sip.example.com [TLS, SRTP mandatory]: registered 200 OK",
+            "Push: enabled; token present; last wake 2 minutes ago",
+            "Kept in memory only (last 1000 lines). Passwords are never logged.",
+        ] {
+            let label = UILabel.dg(.caption)
+            label.text = text
+            top.addArrangedSubview(label)
+        }
+        let logView = UITextView()
+        logView.isEditable = false
+        logView.isScrollEnabled = true
+        logView.text = "2026-12-09T00:00:00Z INFO engine started"
+
+        let scrollStack = DGVerticalScrollStack(spacing: DGSpace.s2)
+        scrollStack.stack.addArrangedSubview(top)
+        scrollStack.stack.addArrangedSubview(logView)
+        scrollStack.attach(to: controller.view, topInset: DGSpace.s3, bottomInset: DGSpace.s3, fillSafeAreaHeight: true)
+        NSLayoutConstraint.activate([
+            logView.heightAnchor.constraint(greaterThanOrEqualToConstant: 160),
+            logView.heightAnchor.constraint(equalToConstant: 160).withPriority(.defaultLow),
+        ])
+        top.setContentCompressionResistancePriority(.required, for: .vertical)
+        logView.setContentHuggingPriority(.defaultLow, for: .vertical)
+
+        controller.view.layoutIfNeeded()
+        XCTAssertFalse(controller.view.hasAmbiguousLayout)
+        XCTAssertFalse(scrollStack.hasAmbiguousLayout)
+        XCTAssertGreaterThanOrEqual(levelControl.bounds.height, DGMobile.touchTarget)
+        XCTAssertGreaterThanOrEqual(logView.bounds.height, 160)
+        XCTAssertGreaterThanOrEqual(scrollStack.contentSize.height, controller.view.bounds.height)
+        XCTAssertLessThanOrEqual(scrollStack.contentSize.width, controller.view.bounds.width + 1)
     }
 }

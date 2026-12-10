@@ -94,6 +94,8 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
     }
 
     override fun handleNetworkChange(handle: Long) = fail("handleNetworkChange") ?: ok("handleNetworkChange")
+    override fun setDnsServers(handle: Long, dnsServers: ByteArray?) =
+        fail("setDnsServers") ?: ok("setDnsServers:${s(dnsServers)}")
 
     override fun accountAdd(
         handle: Long, displayName: ByteArray?, username: ByteArray?, domain: ByteArray?, authUsername: ByteArray?,

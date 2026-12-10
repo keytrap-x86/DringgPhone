@@ -226,6 +226,13 @@ class DringgEngine private constructor(
     /** The network changed (or the device woke): the core re-registers and moves live calls (500 ms debounce). */
     fun handleNetworkChange() = checked { bridge.handleNetworkChange(it) }
 
+    /** Replaces the engine's explicit DNS servers at runtime (1..4 IP literals). Never call on the UI thread. */
+    fun setDnsServers(servers: List<String>) {
+        if (servers.isEmpty()) throw DringgException.invalidArgument("dnsServers must contain 1..4 IP literals")
+        val dns = cString(servers.joinToString(","), "dnsServers")
+        checked { bridge.setDnsServers(it, dns) }
+    }
+
     // ---- accounts -----------------------------------------------------------------------------------------------
 
     /**

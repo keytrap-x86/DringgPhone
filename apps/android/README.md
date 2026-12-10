@@ -230,10 +230,12 @@ trust mode, CA count and bundle presence (never the contents). Revocation is not
 ## DNS
 
 At engine start the app passes the active network's DNS servers (`LinkProperties.dnsServers`, IPv4 and non-link-local
-IPv6, at most 4) as `dns_servers`; the core keeps that list for the engine's lifetime. When the default network's DNS
-servers change later (Wi-Fi to cellular) the engine is NOT re-created, because that would end live calls: the change is
-logged in Diagnostics and host-name accounts resolve with the old servers until the next app start. Accounts with IP
-literals are unaffected.
+IPv6, at most 4) as `dns_servers`. When the default network's DNS servers change later (Wi-Fi to cellular, VPN, DHCP
+renewal, or coming online after an offline start), the app updates the running engine live via
+`dg_engine_set_dns_servers()` on the serial intent queue before triggering `dg_engine_handle_network_change()`, keeping
+active calls connected and re-registering host-name accounts without restarting the app. When the device goes offline,
+empty server lists are ignored so the engine keeps its last known servers until a satisfied network provides valid ones.
+Diagnostics logs record DNS server count updates (never raw IP addresses). Accounts with IP literals are unaffected.
 
 ## Design identity
 

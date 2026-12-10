@@ -33,6 +33,7 @@ internal interface NativeBridge {
     /** Joins the core threads; no callback fires after it returned. Never call from a callback. */
     fun engineDestroy(handle: Long): Int
     fun handleNetworkChange(handle: Long): Int
+    fun setDnsServers(handle: Long, dnsServers: ByteArray?): Int
 
     /** Password and push-token arrays are wiped by the caller after the call; the shim wipes its own copies. */
     fun accountAdd(

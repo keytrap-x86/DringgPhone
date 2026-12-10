@@ -43,7 +43,7 @@ class NetworkCoordinator(private val coalesceSecs: Double) {
     /** Numeric diagnostics for the last actual recovery: 0 none, 1 wake, 2 observed path change. */
     @Volatile var lastTriggerCause: Int = 0
         private set
-    /** Changed path fields: connectivity=1, primary=2, interface names=4, IPv4=8, IPv6=16. No names or addresses. */
+    /** Changed path fields: connectivity=1, primary=2, interface names=4, IPv4=8, IPv6=16, DNS=32. No names or addresses. */
     @Volatile var lastPathChangeMask: Int = 0
         private set
 
@@ -58,8 +58,8 @@ class NetworkCoordinator(private val coalesceSecs: Double) {
     /** When the caller should poll next (null = nothing pending). */
     val nextDeadline: Timestamp? get() = synchronized(lock) { pending }
 
-    /** A path report from the OS. */
-    fun receivePath(store: Store, snapshot: NetworkPathSnapshot, now: Timestamp) {
+    /** A path report from the OS. `dnsChanged` triggers recovery on a satisfied network even if the path snapshot is unchanged. */
+    fun receivePath(store: Store, snapshot: NetworkPathSnapshot, now: Timestamp, dnsChanged: Boolean = false) {
         val previous: NetworkPathSnapshot?
         synchronized(lock) {
             if (!started) return
@@ -67,13 +67,18 @@ class NetworkCoordinator(private val coalesceSecs: Double) {
             last = snapshot
         }
         store.setNetwork(snapshot.status)
-        if (previous == null) return // baseline
-        if (PathChangePolicy.shouldTrigger(previous, snapshot)) {
+        val dnsTrigger = dnsChanged && snapshot.satisfied
+        if (previous == null) {
+            if (dnsTrigger) request(now, pathChange = true, pathMask = 32)
+            return // baseline
+        }
+        if (PathChangePolicy.shouldTrigger(previous, snapshot) || dnsTrigger) {
             val mask = (if (previous.satisfied != snapshot.satisfied) 1 else 0) or
                 (if (previous.primary != snapshot.primary) 2 else 0) or
                 (if (previous.interfaceNames != snapshot.interfaceNames) 4 else 0) or
                 (if (previous.supportsIpv4 != snapshot.supportsIpv4) 8 else 0) or
-                (if (previous.supportsIpv6 != snapshot.supportsIpv6) 16 else 0)
+                (if (previous.supportsIpv6 != snapshot.supportsIpv6) 16 else 0) or
+                (if (dnsTrigger) 32 else 0)
             request(now, pathChange = true, pathMask = mask)
         }
     }

@@ -315,8 +315,9 @@ typedef struct dg_engine_config {
      * dg_engine_handle_network_change. Windows, Android: no discovery; if no server is known, a
      * WARN is logged and PJSIP falls back to a BLOCKING getaddrinfo() on the engine thread (every
      * API call can then stall for the duration of a DNS lookup, and SRV records are not used).
-     * Android apps must pass the active network's DNS servers here; an explicit list is kept
-     * as-is across network changes (re-create the engine to change it). */
+     * Android apps must pass the active network's DNS servers here and may update them at runtime
+     * with dg_engine_set_dns_servers(); an explicit list is otherwise kept as-is across network
+     * changes. */
     const char *dns_servers;
     /* Persistence (ADR 0004): path of the SQLite database for saved account settings and call
      * history; NON-secret data only, passwords never touch the disk. NULL or "" => persistence is
@@ -491,6 +492,15 @@ DG_API dg_status DG_CALL dg_engine_destroy(dg_engine *engine);
  * REGISTER refused as busy is retried every 250 ms while staying IN_PROGRESS.
  * Details: docs/architecture/sip-engine.md section 8. */
 DG_API dg_status DG_CALL dg_engine_handle_network_change(dg_engine *engine);
+
+/* Replace the engine's explicit DNS servers at runtime (1..4 comma-separated IP literals with
+ * optional port, same syntax as dg_engine_config.dns_servers; NULL or empty => DG_ERR_INVALID_ARG).
+ * Creates PJSIP's asynchronous resolver if none existed (e.g. engine started offline) and resets
+ * cached DNS answers when the server list changes so subsequent lookups use the new network.
+ * Returns DG_ERR_INVALID_STATE when the engine uses the system resolver (macOS/iOS with
+ * dg_engine_config.dns_servers = NULL). Call dg_engine_handle_network_change() afterwards to
+ * re-register accounts against the new resolvers. */
+DG_API dg_status DG_CALL dg_engine_set_dns_servers(dg_engine *engine, const char *dns_servers);
 
 /* ---- accounts --------------------------------------------------------- */
 

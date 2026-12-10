@@ -159,6 +159,7 @@ open class FakeEngine : EngineClient {
     override fun sendDtmf(call: CallId, digits: String) { check("sendDtmf"); log("dtmf:${call.raw}:$digits") }
     override fun transfer(call: CallId, destination: String) { check("transfer"); log("transfer:${call.raw}:$destination") }
     override fun handleNetworkChange() { check("handleNetworkChange"); log("handleNetworkChange") }
+    override fun setDnsServers(servers: List<String>) { check("setDnsServers"); log("setDnsServers:${servers.joinToString(",")}") }
     override fun statistics(call: CallId): CallStatistics { check("statistics"); return CallStatistics() }
 
     override fun saveAccount(account: SavedAccount): Uuid {

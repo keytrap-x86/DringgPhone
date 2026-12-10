@@ -42,6 +42,7 @@ internal object JniBridge : NativeBridge {
 
     override fun engineDestroy(handle: Long): Int = guarded { nEngineDestroy(handle) }
     override fun handleNetworkChange(handle: Long): Int = guarded { nHandleNetworkChange(handle) }
+    override fun setDnsServers(handle: Long, dnsServers: ByteArray?): Int = guarded { nSetDnsServers(handle, dnsServers) }
 
     override fun accountAdd(
         handle: Long, displayName: ByteArray?, username: ByteArray?, domain: ByteArray?, authUsername: ByteArray?,
@@ -126,6 +127,7 @@ internal object JniBridge : NativeBridge {
     ): Int
     @JvmStatic private external fun nEngineDestroy(handle: Long): Int
     @JvmStatic private external fun nHandleNetworkChange(handle: Long): Int
+    @JvmStatic private external fun nSetDnsServers(handle: Long, dnsServers: ByteArray?): Int
 
     @JvmStatic private external fun nAccountAdd(
         handle: Long, displayName: ByteArray?, username: ByteArray?, domain: ByteArray?, authUsername: ByteArray?,

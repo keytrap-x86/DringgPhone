@@ -37,25 +37,32 @@ object AndroidClock : Clock {
 /** What the app reads from the default network: the path snapshot, the DNS servers for the core and a diagnostics line. */
 data class NetworkReading(val snapshot: NetworkPathSnapshot, val dnsServers: List<String>, val summary: NetworkSummary)
 
+/** Observes the active network path and DNS servers. Production uses [AndroidNetworkMonitor]; tests inject a fake. */
+interface NetworkMonitor {
+    fun readNow(): NetworkReading
+    fun start(onChange: (NetworkReading) -> Unit)
+    fun stop()
+}
+
 /**
  * Follows the default network with `ConnectivityManager.registerDefaultNetworkCallback` and reports a
  * [NetworkPathSnapshot] on every change (callbacks arrive on a ConnectivityManager thread). Interface names are kept
  * only for comparison and never logged; no addresses leave this class except the DNS server literals the core needs
  * (dringg.h: Android apps must pass the active network's DNS servers).
  */
-class AndroidNetworkMonitor(context: Context) {
+class AndroidNetworkMonitor(context: Context) : NetworkMonitor {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
     @Volatile private var callback: ConnectivityManager.NetworkCallback? = null
     @Volatile var latest: NetworkReading? = null
         private set
 
     /** The current default network right now (also before [start]). */
-    fun readNow(): NetworkReading {
+    override fun readNow(): NetworkReading {
         val n = cm?.activeNetwork
         return read(n?.let { cm.getNetworkCapabilities(it) }, n?.let { cm.getLinkProperties(it) })
     }
 
-    fun start(onChange: (NetworkReading) -> Unit) {
+    override fun start(onChange: (NetworkReading) -> Unit) {
         if (callback != null || cm == null) return
         val cb = object : ConnectivityManager.NetworkCallback() {
             private var current: Network? = null
@@ -108,7 +115,7 @@ class AndroidNetworkMonitor(context: Context) {
         }
     }
 
-    fun stop() {
+    override fun stop() {
         callback?.let { runCatching { cm?.unregisterNetworkCallback(it) } }
         callback = null
     }

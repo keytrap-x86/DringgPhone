@@ -48,6 +48,8 @@ interface EngineClient {
     fun transfer(call: CallId, destination: String)
     /** The network changed (or the device woke): the core re-registers and re-INVITEs live calls. */
     fun handleNetworkChange()
+    /** Replaces the engine's explicit DNS servers at runtime (1..4 IP literals). */
+    fun setDnsServers(servers: List<String>)
     fun statistics(call: CallId): CallStatistics
 
     // Persistence. All throw InvalidState when `persistenceStatus` is not Enabled.
@@ -87,6 +89,7 @@ object NoEngine : EngineClient {
     override fun sendDtmf(call: CallId, digits: String) = err()
     override fun transfer(call: CallId, destination: String) = err()
     override fun handleNetworkChange() = err()
+    override fun setDnsServers(servers: List<String>) = err()
     override fun statistics(call: CallId): CallStatistics = err()
     override fun saveAccount(account: SavedAccount): Uuid = err()
     override fun savedAccounts(): List<SavedAccount> = err()

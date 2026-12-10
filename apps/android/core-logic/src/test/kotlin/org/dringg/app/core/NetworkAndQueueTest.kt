@@ -197,6 +197,27 @@ class NetworkAndQueueTest {
         assertEquals(6, c.lastPathChangeMask)
     }
 
+    @Test
+    fun dnsOnlyChangeOnSameSatisfiedInterfaceTriggersRecovery() {
+        val (r, c) = make()
+        c.receivePath(r.store, wifi(), t0)
+        assertFalse(c.pollAndRun(r.store, t0.plusSecs(2.0)))
+
+        // Same interface and IP families, but DNS servers changed (e.g. VPN or DHCP renewal).
+        c.receivePath(r.store, wifi(), t0.plusSecs(3.0), dnsChanged = true)
+        assertEquals(t0.plusSecs(4.0), c.nextDeadline)
+        assertTrue(c.pollAndRun(r.store, t0.plusSecs(4.0)))
+        assertEquals(1, changes(r))
+        assertEquals(2, c.lastTriggerCause)
+        assertEquals(32, c.lastPathChangeMask)
+
+        // DNS change flag while unsatisfied must not trigger recovery.
+        c.receivePath(r.store, down(), t0.plusSecs(5.0), dnsChanged = true)
+        assertNull(c.nextDeadline)
+        assertFalse(c.pollAndRun(r.store, t0.plusSecs(7.0)))
+        assertEquals(1, changes(r))
+    }
+
     // ---- serial intent queue ----
 
     @OptIn(ExperimentalCoroutinesApi::class)

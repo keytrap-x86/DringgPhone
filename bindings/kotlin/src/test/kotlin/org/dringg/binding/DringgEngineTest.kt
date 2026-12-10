@@ -398,4 +398,24 @@ class DringgEngineTest {
         assertNotNull(b.log.find { it == "refreshDevices" })
         e.close()
     }
+
+    @Test
+    fun setDnsServersForwardsCommaSeparatedListAndValidatesInput() {
+        val b = FakeNativeBridge()
+        val e = engine(b)
+        e.setDnsServers(listOf("1.1.1.1", "[2606:4700:4700::1111]"))
+        assertTrue(b.log.contains("setDnsServers:1.1.1.1,[2606:4700:4700::1111]"))
+
+        expectStatus(StatusCode.InvalidArgument) { e.setDnsServers(emptyList()) }
+
+        b.failNext["setDnsServers"] = StatusCode.InvalidArgument.raw to "dns_servers: bad literal"
+        val err = expectStatus(StatusCode.InvalidArgument) { e.setDnsServers(listOf("not-an-ip")) }
+        assertTrue(err.message!!.contains("bad literal"))
+
+        b.failNext["setDnsServers"] = StatusCode.InvalidState.raw to "system resolver is active"
+        expectStatus(StatusCode.InvalidState) { e.setDnsServers(listOf("8.8.8.8")) }
+
+        e.close()
+        expectStatus(StatusCode.InvalidState) { e.setDnsServers(listOf("8.8.8.8")) }
+    }
 }

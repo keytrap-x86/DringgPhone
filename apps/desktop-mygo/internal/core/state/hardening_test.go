@@ -18,7 +18,7 @@ import (
 var allEventVariants = []domain.Event{
 	domain.PresenceEvent{}, domain.RegistrationEvent{}, domain.CallStateEvent{}, domain.CallMediaEvent{}, domain.DtmfEvent{},
 	domain.AudioDevicesChangedEvent{}, domain.CallTransferEvent{}, domain.HistoryChangedEvent{}, domain.AudioStateEvent{},
-	domain.UnknownEvent{},
+	domain.CallRecordingEvent{}, domain.UnknownEvent{},
 }
 
 // TestEventVariantListIsComplete parses the domain package source for methods named isEvent.
@@ -50,7 +50,7 @@ func TestEventVariantListIsComplete(t *testing.T) {
 	}
 	sort.Strings(inSource)
 	sort.Strings(listed)
-	if !reflect.DeepEqual(inSource, listed) || len(listed) != 10 {
+	if !reflect.DeepEqual(inSource, listed) || len(listed) != 11 {
 		t.Fatalf("event variants in the domain source %v differ from the test list %v: update allEventVariants and Reduce", inSource, listed)
 	}
 }

@@ -97,6 +97,9 @@ var (
 	IconLaptop         = lucideIcon("laptop")
 	IconBellOff        = lucideIcon("bell-off")
 	IconUserRoundX     = lucideIcon("user-round-x")
+
+	// IconRecord is the record button glyph (circle with inner dot, Lucide 24x24 stroke-2 geometry).
+	IconRecord = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>`))
 )
 
 // lucideIcon parses the Lucide icon called name (a key of lucideShapes). It

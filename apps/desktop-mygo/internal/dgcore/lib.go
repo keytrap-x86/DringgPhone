@@ -49,8 +49,11 @@ var api struct {
 	callSetMute          func(e uintptr, call int32, mute int32) int32
 	callSendDTMF         func(e uintptr, call int32, digits *byte) int32
 	callGetStats         func(e uintptr, call int32, out *cCallStats) int32
-	callGetAudioLevel    func(e uintptr, call int32, remote, local *float32) int32
-	callTransfer         func(e uintptr, call int32, destination *byte) int32
+	callGetAudioLevel       func(e uintptr, call int32, remote, local *float32) int32
+	callStartRecording      func(e uintptr, call int32, outputPath *byte) int32
+	callStopRecording       func(e uintptr, call int32) int32
+	callGetRecordingState   func(e uintptr, call int32, state *int32, durationMs *uint32) int32
+	callTransfer            func(e uintptr, call int32, destination *byte) int32
 	callTransferAttended func(e uintptr, call int32, consultation int32) int32
 
 	audioDeviceCount      func(e uintptr, out *uint32) int32
@@ -93,6 +96,9 @@ func bindings() []binding {
 		{"dg_call_set_hold", &api.callSetHold}, {"dg_call_set_mute", &api.callSetMute},
 		{"dg_call_send_dtmf", &api.callSendDTMF}, {"dg_call_get_stats", &api.callGetStats},
 		{"dg_call_get_audio_level", &api.callGetAudioLevel},
+		{"dg_call_start_recording", &api.callStartRecording},
+		{"dg_call_stop_recording", &api.callStopRecording},
+		{"dg_call_get_recording_state", &api.callGetRecordingState},
 		{"dg_call_transfer", &api.callTransfer}, {"dg_call_transfer_attended", &api.callTransferAttended},
 		{"dg_audio_device_count", &api.audioDeviceCount}, {"dg_audio_device_get", &api.audioDeviceGet},
 		{"dg_audio_device_get_full", &api.audioDeviceGetFull}, {"dg_audio_set_devices", &api.audioSetDevices},

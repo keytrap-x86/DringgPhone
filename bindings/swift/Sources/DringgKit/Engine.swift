@@ -139,6 +139,12 @@ func decodeEvent(_ p: UnsafePointer<dg_event>) -> Event {
                                         accountID: accountID, remoteURI: str(eventField(p, \.remote_uri, fallback: nil)),
                                         state: PresenceState(raw: eventField(p, \.presence_state, fallback: 0)),
                                         sipStatus: sipStatus, reason: reason))
+    case 10:
+        return .callRecording(accountID: accountID, callID: callID,
+                              state: RecordingState(raw: eventField(p, \.recording_state, fallback: 0)),
+                              durationMs: eventField(p, \.recording_duration_ms, fallback: 0),
+                              path: str(eventField(p, \.recording_path, fallback: nil)),
+                              reason: reason)
     default:
         return .unknown(type: type)
     }
@@ -352,6 +358,28 @@ public final class Engine: Sendable {
         return CallStatistics(durationMs: st.duration_ms, rxPackets: st.rx_packets, txPackets: st.tx_packets,
                               rxLost: st.rx_lost, rxJitterMicroseconds: st.rx_jitter_usec,
                               rttMicroseconds: st.rtt_usec)
+    }
+
+    // MARK: recording
+
+    /// Starts recording an active call's mixed audio to a mono 16-bit PCM WAV file at `outputPath`.
+    public func startRecording(_ call: CallID, outputPath: String) throws {
+        try withCStrings([outputPath]) { s in
+            try core.withHandle { dg_call_start_recording($0, call.rawValue, s[0]) }
+        }
+    }
+
+    /// Stops an active recording on `call` and finalizes the WAV RIFF header.
+    public func stopRecording(_ call: CallID) throws {
+        try core.withHandle { dg_call_stop_recording($0, call.rawValue) }
+    }
+
+    /// Queries the current recording state and elapsed/final duration in milliseconds for `call`.
+    public func recordingState(for call: CallID) throws -> (state: RecordingState, durationMs: UInt32) {
+        var rawState = dg_recording_state(0)
+        var durationMs: UInt32 = 0
+        try core.withHandle { dg_call_get_recording_state($0, call.rawValue, &rawState, &durationMs) }
+        return (RecordingState(raw: Int32(truncatingIfNeeded: rawState.rawValue)), durationMs)
     }
 
     // MARK: transfer

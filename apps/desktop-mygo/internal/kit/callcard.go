@@ -54,6 +54,10 @@ type CallCardProps struct {
 	// Security and SecurityLabel are the encryption indicator.
 	Security      SecurityKind
 	SecurityLabel string
+	// RecordingLabel is the active recording indicator (e.g. "Recording 01:27"), empty when not recording.
+	RecordingLabel string
+	// RecordingAccessLabel is its accessible name (defaults to RecordingLabel).
+	RecordingAccessLabel string
 	// Held tints the card with the held colours; Ended collapses it to one line
 	// (state, name, Dismiss). Both come from the call state; a failed call is an
 	// Ended card with a ToneDanger status.
@@ -206,6 +210,9 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 			if p.Security != SecurityHidden {
 				securityLine(c, env, p.Security, p.SecurityLabel)
 			}
+			if p.RecordingLabel != "" {
+				recordingBadge(c, env, p.RecordingLabel, p.RecordingAccessLabel)
+			}
 		})
 		if n := p.Notice; n != nil {
 			if noticeLine(c, env, n) {
@@ -226,6 +233,21 @@ func securityLine(c *ui.Context, env theme.Env, k SecurityKind, label string) {
 	ui.Row(c.Key("security")).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Shrink(1).MinWidth(0).Role(ui.RoleStatus).Label(label).TextColor(col).Children(func() {
 		ui.Icon(c, icon).FontSize(tokens.SecurityIconSize).Shrink(0)
 		Text(c, label, tokens.CallCaption).SingleLine().Shrink(1).MinWidth(0).TextColor(col)
+	})
+}
+
+// recordingBadge draws the crimson inline recording indicator ("Recording 01:27") in the active call card state row.
+func recordingBadge(c *ui.Context, env theme.Env, label, accessLabel string) {
+	if accessLabel == "" {
+		accessLabel = label
+	}
+	tone := CallToneColors(env, ToneDanger)
+	ui.Row(c.Key("recording")).AlignItems(ui.Center).Gap(tokens.BadgeGap).Shrink(0).
+		Padding(tokens.BadgePaddingY, tokens.BadgePaddingX).Radius(tokens.Radius).
+		Background(tone.Soft).Border(tokens.BorderWidth, tone.Border).TextColor(tone.Text).
+		Role(ui.RoleStatus).Label(accessLabel).Children(func() {
+		ui.Icon(c, IconRecord).FontSize(tokens.BadgeIconSize).Shrink(0).TextColor(tone.Text).AccessHidden(true)
+		Text(c, label, tokens.CallTimerSmall).SingleLine().Shrink(0).TextColor(tone.Text)
 	})
 }
 

@@ -1,6 +1,9 @@
 package calls
 
 import (
+	"os"
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -117,7 +120,18 @@ func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 		if res.Copy {
 			c.WriteClipboard(copyText(call.RemoteURI))
 		}
+		if call.IsRecording() && call.RecordingPath != "" {
+			kit.Text(c, uistr.T(loc, uistr.SavingWavTo, i18n.A("path", displayRecordingPath(call.RecordingPath))), tokens.CallerNumber).
+				TextColor(env.P.TextSecondary).TextAlign(ui.Center).TruncateMiddle().SingleLine().AlignSelf(ui.Stretch).MinWidth(0)
+		}
 	})
+}
+
+func displayRecordingPath(p string) string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" && strings.HasPrefix(p, home) {
+		return "~" + p[len(home):]
+	}
+	return p
 }
 
 // copyText is the address to copy: the display form without the name, at most present.CopyLimit characters.

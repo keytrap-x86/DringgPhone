@@ -205,6 +205,18 @@ func (c *core) SetKeyTones(on bool, done func()) {
 	c.slow(func(e *app.Env) func() { e.Prefs.SetKeyTones(on); return done })
 }
 
+func (c *core) SetAutoRecord(on bool, done func()) {
+	c.logf("auto-record %t", on)
+	c.Fake.SetAutoRecord(on)
+	c.slow(func(e *app.Env) func() { e.Prefs.SetAutoRecord(on); return done })
+}
+
+func (c *core) SetRecordingFolder(dir string, done func()) {
+	c.logf("recording-folder %s", dir)
+	c.Fake.SetRecordingFolder(dir)
+	c.slow(func(e *app.Env) func() { e.Prefs.SetRecordingFolder(dir); return done })
+}
+
 func (c *core) SetAppearance(m present.AppearanceMode, done func()) {
 	c.logf("appearance %s", m.ID())
 	c.Appearances = append(c.Appearances, m)

@@ -88,6 +88,44 @@ func ReadAudioLevel(e EngineClient, call domain.CallID) (remote, local float32, 
 	return 0, 0, domain.NewEngineError(domain.ErrInvalidState, "The audio level is unsupported by this engine")
 }
 
+// CallRecorder is the optional operation of an engine that supports local WAV call recording.
+type CallRecorder interface {
+	StartRecording(call domain.CallID, wavPath string) error
+	StopRecording(call domain.CallID) error
+	RecordingState(call domain.CallID) (domain.RecordingState, error)
+}
+
+var (
+	_ CallRecorder = NoEngine{}
+	_ CallRecorder = (*GatewayEngine)(nil)
+	_ CallRecorder = (*LiveNoEngine)(nil)
+	_ CallRecorder = (*FakeEngine)(nil)
+)
+
+// StartCallRecording starts recording through e when it implements CallRecorder.
+func StartCallRecording(e EngineClient, call domain.CallID, wavPath string) error {
+	if r, ok := e.(CallRecorder); ok {
+		return r.StartRecording(call, wavPath)
+	}
+	return domain.NewEngineError(domain.ErrInvalidState, "Call recording is unsupported by this engine")
+}
+
+// StopCallRecording stops recording through e when it implements CallRecorder.
+func StopCallRecording(e EngineClient, call domain.CallID) error {
+	if r, ok := e.(CallRecorder); ok {
+		return r.StopRecording(call)
+	}
+	return domain.NewEngineError(domain.ErrInvalidState, "Call recording is unsupported by this engine")
+}
+
+// CallRecordingState queries recording state through e when it implements CallRecorder.
+func CallRecordingState(e EngineClient, call domain.CallID) (domain.RecordingState, error) {
+	if r, ok := e.(CallRecorder); ok {
+		return r.RecordingState(call)
+	}
+	return domain.RecordingNone, domain.NewEngineError(domain.ErrInvalidState, "Call recording is unsupported by this engine")
+}
+
 // DefaultOptionalOps provides the Rust trait defaults of the three optional operations. Embed it in an EngineClient
 // implementation that does not support them; a method defined on the outer type wins. The zero value is ready; it is
 // stateless and safe for concurrent use.
@@ -166,6 +204,17 @@ func (n NoEngine) SetMute(domain.CallID, bool) error { return n.notRunning() }
 
 // AudioLevel fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) AudioLevel(domain.CallID) (float32, float32, error) { return 0, 0, n.notRunning() }
+
+// StartRecording fails with InvalidState "The phone engine is not running." in the Loc language.
+func (n NoEngine) StartRecording(domain.CallID, string) error { return n.notRunning() }
+
+// StopRecording fails with InvalidState "The phone engine is not running." in the Loc language.
+func (n NoEngine) StopRecording(domain.CallID) error { return n.notRunning() }
+
+// RecordingState fails with InvalidState "The phone engine is not running." in the Loc language.
+func (n NoEngine) RecordingState(domain.CallID) (domain.RecordingState, error) {
+	return domain.RecordingNone, n.notRunning()
+}
 
 // SendDtmf fails with InvalidState "The phone engine is not running." in the Loc language.
 func (n NoEngine) SendDtmf(domain.CallID, string) error { return n.notRunning() }

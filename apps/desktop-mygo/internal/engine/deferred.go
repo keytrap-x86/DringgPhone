@@ -24,6 +24,8 @@ type DeferredEngine struct {
 var _ appengine.EngineClient = (*DeferredEngine)(nil)
 var _ appengine.AudioLevelReader = (*DeferredEngine)(nil)
 var _ appengine.AudioLevelReader = (*CoreEngine)(nil)
+var _ appengine.CallRecorder = (*DeferredEngine)(nil)
+var _ appengine.CallRecorder = (*CoreEngine)(nil)
 
 // NewDeferredEngine returns an engine that behaves like NoEngine (English text) until Set.
 func NewDeferredEngine() *DeferredEngine { return &DeferredEngine{} }
@@ -97,6 +99,15 @@ func (d *DeferredEngine) Statistics(c domain.CallID) (domain.CallStatistics, err
 }
 func (d *DeferredEngine) AudioLevel(c domain.CallID) (float32, float32, error) {
 	return appengine.ReadAudioLevel(d.e(), c)
+}
+func (d *DeferredEngine) StartRecording(c domain.CallID, wavPath string) error {
+	return appengine.StartCallRecording(d.e(), c, wavPath)
+}
+func (d *DeferredEngine) StopRecording(c domain.CallID) error {
+	return appengine.StopCallRecording(d.e(), c)
+}
+func (d *DeferredEngine) RecordingState(c domain.CallID) (domain.RecordingState, error) {
+	return appengine.CallRecordingState(d.e(), c)
 }
 func (d *DeferredEngine) SaveAccount(a domain.SavedAccount) (domain.UUID, error) {
 	return d.e().SaveAccount(a)

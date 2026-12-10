@@ -23,6 +23,11 @@ type audio struct {
 	loaded bool
 	// keyTones is the key tones switch while its choice is being saved.
 	keyTones flag
+	// autoRecord is the auto-record switch while its choice is being saved.
+	autoRecord    flag
+	recFolder     string
+	recFolderInit bool
+	recFolderBusy bool
 
 	// requests are numbered; the lane is serial so answers arrive in order, and one older than what is shown is dropped.
 	sent, applied uint64
@@ -180,6 +185,7 @@ func (d *Dest) audioPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f she
 		// the ringtone does not depend on the SIP engine: it is shown whether or not the devices are
 		d.ringtoneSection(c, env, loc, f)
 		d.keyTonesSection(c, env, loc, f)
+		d.recordingSection(c, env, loc, f)
 	})
 }
 
@@ -221,5 +227,71 @@ func (d *Dest) keyTonesSection(c *ui.Context, env theme.Env, loc i18n.Localizer,
 			d.core.SetKeyTones(on, func() { d.aud.keyTones.done() })
 		}
 		help(c, env, tr(loc, kKeyTonesNote))
+	})
+}
+
+// recordingSection configures local WAV call recording: automatic recording on answer and the output folder.
+func (d *Dest) recordingSection(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	a := &d.aud
+	if !a.recFolderInit {
+		a.recFolder = f.Snap.RecordingFolder
+		a.recFolderInit = true
+	}
+	section(c, "call-recording", tr(loc, kCallRecording), func() {
+		on := a.autoRecord.value(f.Snap.AutoRecord)
+		if toggleRow(c, "auto-record-on", tr(loc, kAutoRecordToggle), &on, false) {
+			a.autoRecord.set(on)
+			d.core.SetAutoRecord(on, func() { a.autoRecord.done() })
+		}
+		help(c, env, tr(loc, kAutoRecordNote))
+		ui.Column(c.Key("recordings-folder")).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
+			label := tr(loc, kRecordingsFolder)
+			kit.Text(c, label, tokens.FieldLabel)
+			inp := kit.Input(c, kit.InputProps{
+				Key:         "rec-folder-input",
+				Value:       &a.recFolder,
+				Placeholder: f.Snap.DefaultRecordingFolder,
+				AccessLabel: label,
+				Disabled:    a.recFolderBusy,
+			}).AlignSelf(ui.Stretch)
+			dirty := strings.TrimSpace(a.recFolder) != strings.TrimSpace(f.Snap.RecordingFolder)
+			save := func() {
+				a.recFolderBusy = true
+				dir := strings.TrimSpace(a.recFolder)
+				a.recFolder = dir
+				d.core.SetRecordingFolder(dir, func() { a.recFolderBusy = false })
+			}
+			if inp.Submitted() && dirty && !a.recFolderBusy {
+				save()
+			}
+			ui.Row(c.Key("rec-folder-actions")).Wrap().Gap(tokens.DialFieldGap).Children(func() {
+				if kit.Button(c, kit.ButtonProps{
+					Key:      "rec-folder-save",
+					Label:    tr(loc, kRecordingsFolderSave),
+					Variant:  kit.VariantOutline,
+					Size:     kit.SizeSm,
+					Disabled: !dirty || a.recFolderBusy,
+					Busy:     a.recFolderBusy,
+				}).Clicked() && dirty && !a.recFolderBusy {
+					save()
+				}
+				if f.Snap.RecordingFolder != "" || strings.TrimSpace(a.recFolder) != "" {
+					if kit.Button(c, kit.ButtonProps{
+						Key:      "rec-folder-reset",
+						Label:    tr(loc, kRecordingsFolderReset),
+						Variant:  kit.VariantGhost,
+						Size:     kit.SizeSm,
+						Disabled: a.recFolderBusy,
+					}).Clicked() && !a.recFolderBusy {
+						a.recFolder = ""
+						a.recFolderBusy = true
+						d.core.SetRecordingFolder("", func() { a.recFolderBusy = false })
+					}
+				}
+			})
+			if f.Snap.DefaultRecordingFolder != "" {
+				help(c, env, tr(loc, kRecordingsFolderNote, i18n.A("path", f.Snap.DefaultRecordingFolder)))
+			}
+		})
 	})
 }

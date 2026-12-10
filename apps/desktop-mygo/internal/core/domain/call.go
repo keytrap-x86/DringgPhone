@@ -102,10 +102,38 @@ type CallInfo struct {
 	// UserHandled: the user answered or declined this call (so its end is not a missed call).
 	UserHandled bool
 	Transfer    Option[TransferProgress]
+	// Recording state, start timestamp (while active), recorded duration in ms, WAV path, and failure reason.
+	Recording           RecordingState
+	RecordingStartTime  Option[Timestamp]
+	RecordingDurationMs uint64
+	RecordingPath       string
+	RecordingError      string
 }
 
 // IsEnded reports whether the call has ended.
 func (c CallInfo) IsEnded() bool { return c.State == CallEnded }
+
+// IsRecording reports whether local call recording is currently active.
+func (c CallInfo) IsRecording() bool { return c.Recording == RecordingActive }
+
+// RecordingDurationSecs returns the elapsed recording duration in seconds while active,
+// or the final recorded duration when stopped.
+func (c CallInfo) RecordingDurationSecs(now Timestamp) Option[float64] {
+	if c.Recording == RecordingActive {
+		if start, ok := c.RecordingStartTime.Get(); ok {
+			d := now.SecsSince(start)
+			if d < 0 || d != d {
+				d = 0
+			}
+			return Some(d)
+		}
+		return Some(float64(c.RecordingDurationMs) / 1000.0)
+	}
+	if c.RecordingDurationMs > 0 {
+		return Some(float64(c.RecordingDurationMs) / 1000.0)
+	}
+	return None[float64]()
+}
 
 // WasConnected reports whether the call ever became active.
 func (c CallInfo) WasConnected() bool { return c.StartTime.IsSome() }

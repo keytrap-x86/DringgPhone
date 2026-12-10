@@ -108,7 +108,7 @@ DGJNI_FN(nHistoryGet)(JNIEnv* env, jclass, jlong handle, jint offset, jintArray 
                       jobjectArray strings) {
     return guarded([&]() -> jint {
         DGJNI_ENGINE(e, handle);
-        if (offset < 0 || !has_length(env, ints, 5) || !has_length(env, longs, 5) || !has_length(env, strings, 6)) {
+        if (offset < 0 || !has_length(env, ints, 6) || !has_length(env, longs, 6) || !has_length(env, strings, 7)) {
             return DG_ERR_INVALID_ARG;
         }
         dg_history_entry h;
@@ -116,16 +116,17 @@ DGJNI_FN(nHistoryGet)(JNIEnv* env, jclass, jlong handle, jint offset, jintArray 
         h.struct_size = static_cast<uint32_t>(sizeof(h));
         const dg_status st = dg_history_get(e, static_cast<uint32_t>(offset), &h);
         if (st != DG_OK) return st;
-        const jint iv[5] = {h.direction, h.answered, h.missed, h.srtp, h.end_sip_status};
-        env->SetIntArrayRegion(ints, 0, 5, iv);
-        const jlong lv[5] = {h.id, h.started_at, h.answered_at, h.ended_at, h.duration_ms};
-        env->SetLongArrayRegion(longs, 0, 5, lv);
+        const jint iv[6] = {h.direction, h.answered, h.missed, h.srtp, h.end_sip_status, h.recording_status};
+        env->SetIntArrayRegion(ints, 0, 6, iv);
+        const jlong lv[6] = {h.id, h.started_at, h.answered_at, h.ended_at, h.duration_ms, h.recording_duration_ms};
+        env->SetLongArrayRegion(longs, 0, 6, lv);
         put_bytes(env, strings, 0, fixed_to_bytes(env, h.remote_uri, sizeof(h.remote_uri)));
         put_bytes(env, strings, 1, fixed_to_bytes(env, h.remote_display, sizeof(h.remote_display)));
         put_bytes(env, strings, 2, fixed_to_bytes(env, h.account_uuid, sizeof(h.account_uuid)));
         put_bytes(env, strings, 3, fixed_to_bytes(env, h.account_label, sizeof(h.account_label)));
         put_bytes(env, strings, 4, fixed_to_bytes(env, h.end_reason, sizeof(h.end_reason)));
         put_bytes(env, strings, 5, fixed_to_bytes(env, h.codec, sizeof(h.codec)));
+        put_bytes(env, strings, 6, fixed_to_bytes(env, h.recording_path, sizeof(h.recording_path)));
         return DG_OK;
     });
 }

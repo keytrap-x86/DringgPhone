@@ -116,6 +116,13 @@ const (
 	MoveHeldCall
 	ShortcutTones
 	MoveQuit
+	ActionRecord
+	ActionStop
+	RecordCallWith
+	StopRecordingCallWith
+	RecordingBadge
+	RecordingElapsed
+	SavingWavTo
 	numKeys
 )
 
@@ -219,6 +226,13 @@ var table = map[Key]entry{
 	MoveHeldCall:             {"Finish or decline the call first.", "Terminez ou refusez d’abord l’appel.", "", ""},
 	MoveQuit:                 {"quit", "quitter", "", ""},
 	ToneSent:                 {"Tone sent: {tone}", "Tonalité envoyée\u00a0: {tone}", "", ""},
+	ActionRecord:             {"Record", "Enregistrer", "", ""},
+	ActionStop:               {"Stop", "Arrêter", "", ""},
+	RecordCallWith:           {"Record call with {name}", "Enregistrer l’appel avec {name}", "", ""},
+	StopRecordingCallWith:    {"Stop recording call with {name}", "Arrêter l’enregistrement avec {name}", "", ""},
+	RecordingBadge:           {"REC", "REC", "", ""},
+	RecordingElapsed:         {"Recording {duration}", "Enregistrement {duration}", "", ""},
+	SavingWavTo:              {"Saving WAV to {path}", "Enregistrement WAV dans {path}", "", ""},
 }
 
 // Tn is the text of a plural key for n: the singular form for 1 (and, in French, for 0), the other form otherwise.

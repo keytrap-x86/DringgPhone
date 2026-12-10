@@ -40,6 +40,8 @@ type CallRowPresentation struct {
 	Transfer  domain.Option[TransferPresentation]
 	// TransferEnabled: the Transfer action is present and no transfer of this call is in flight.
 	TransferEnabled bool
+	// Recording: local WAV call recording is currently active for this call.
+	Recording bool
 }
 
 func containsRowAction(a []CallRowAction, x CallRowAction) bool {
@@ -75,6 +77,7 @@ func Rows(loc i18n.Localizer, s *state.AppState) []CallRowPresentation {
 			OnSpeaker:       s.IsOnSpeaker(c),
 			Transfer:        MakeTransferPresentation(loc, c.Transfer),
 			TransferEnabled: containsRowAction(actions, RowTransfer) && CanStartTransfer(c.Transfer),
+			Recording:       c.IsRecording(),
 		})
 	}
 	return out

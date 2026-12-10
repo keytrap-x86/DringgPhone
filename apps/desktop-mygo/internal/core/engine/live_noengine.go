@@ -115,6 +115,21 @@ func (l *LiveNoEngine) AudioLevel(c domain.CallID) (float32, float32, error) {
 	return ReadAudioLevel(l.cur(), c)
 }
 
+// StartRecording fails with the localized "not running" error.
+func (l *LiveNoEngine) StartRecording(c domain.CallID, wavPath string) error {
+	return StartCallRecording(l.cur(), c, wavPath)
+}
+
+// StopRecording fails with the localized "not running" error.
+func (l *LiveNoEngine) StopRecording(c domain.CallID) error {
+	return StopCallRecording(l.cur(), c)
+}
+
+// RecordingState fails with the localized "not running" error.
+func (l *LiveNoEngine) RecordingState(c domain.CallID) (domain.RecordingState, error) {
+	return CallRecordingState(l.cur(), c)
+}
+
 // SaveAccount fails with the localized "not running" error.
 func (l *LiveNoEngine) SaveAccount(a domain.SavedAccount) (domain.UUID, error) {
 	return l.cur().SaveAccount(a)

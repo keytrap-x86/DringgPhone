@@ -62,5 +62,13 @@ const (
 	AudioStateWaitingForSession int32 = 5
 )
 
+// dg_recording_state (Event.RecordingState, HistoryEntry.RecordingStatus).
+const (
+	RecordingNone    int32 = 0
+	RecordingActive  int32 = 1
+	RecordingStopped int32 = 2
+	RecordingFailed  int32 = 3
+)
+
 // InvalidID is DG_INVALID_ID: no account, call or subscription has this id.
 const InvalidID int32 = 0

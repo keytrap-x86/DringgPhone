@@ -29,6 +29,7 @@ type guardedEngine struct {
 
 var _ appengine.EngineClient = (*guardedEngine)(nil)
 var _ appengine.AudioLevelReader = (*guardedEngine)(nil)
+var _ appengine.CallRecorder = (*guardedEngine)(nil)
 
 func (g *guardedEngine) gone(call domain.CallID, err error) error {
 	if err != nil && g.onGone != nil {
@@ -132,6 +133,18 @@ func (g *guardedEngine) Statistics(c domain.CallID) (domain.CallStatistics, erro
 func (g *guardedEngine) AudioLevel(c domain.CallID) (float32, float32, error) {
 	g.off("AudioLevel")
 	return appengine.ReadAudioLevel(g.in, c)
+}
+func (g *guardedEngine) StartRecording(c domain.CallID, wavPath string) error {
+	g.off("StartRecording")
+	return g.gone(c, appengine.StartCallRecording(g.in, c, wavPath))
+}
+func (g *guardedEngine) StopRecording(c domain.CallID) error {
+	g.off("StopRecording")
+	return g.gone(c, appengine.StopCallRecording(g.in, c))
+}
+func (g *guardedEngine) RecordingState(c domain.CallID) (domain.RecordingState, error) {
+	g.off("RecordingState")
+	return appengine.CallRecordingState(g.in, c)
 }
 func (g *guardedEngine) SaveAccount(a domain.SavedAccount) (domain.UUID, error) {
 	g.off("SaveAccount")

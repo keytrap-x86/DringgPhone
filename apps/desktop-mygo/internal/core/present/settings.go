@@ -294,6 +294,10 @@ const (
 	// built-in ringtone.
 	PrefRingtoneFile = "ringtoneFile"
 	PrefRingtoneName = "ringtoneName"
+	// PrefAutoRecord: automatically start local WAV recording when a call becomes active. Default off.
+	PrefAutoRecord = "autoRecord"
+	// PrefRecordingFolder: custom folder for local WAV recordings; empty uses the default <DataDir>/recordings.
+	PrefRecordingFolder = "recordingFolder"
 )
 
 // NewAppPreferences binds the preferences store to an identity.
@@ -339,6 +343,31 @@ func (p *AppPreferences) KeyTones() bool { return p.boolDefaultOn(PrefKeyTones) 
 func (p *AppPreferences) SetKeyTones(v bool) {
 	key := p.key(PrefKeyTones)
 	platform.SetBool(p.prefs, key, v)
+}
+
+// AutoRecord: automatically start local WAV recording when a call becomes active. Default off.
+func (p *AppPreferences) AutoRecord() bool {
+	return platform.GetBool(p.prefs, p.key(PrefAutoRecord)).UnwrapOr(false)
+}
+
+// SetAutoRecord stores the choice.
+func (p *AppPreferences) SetAutoRecord(v bool) {
+	platform.SetBool(p.prefs, p.key(PrefAutoRecord), v)
+}
+
+// RecordingFolder returns the user's custom recordings directory, or "" for the default folder.
+func (p *AppPreferences) RecordingFolder() string {
+	return p.prefs.GetString(p.key(PrefRecordingFolder)).UnwrapOr("")
+}
+
+// SetRecordingFolder stores a custom recordings directory, or clears it when empty.
+func (p *AppPreferences) SetRecordingFolder(dir string) {
+	key := p.key(PrefRecordingFolder)
+	if dir == "" {
+		p.prefs.Remove(key)
+		return
+	}
+	p.prefs.SetString(key, dir)
 }
 
 // Appearance is the stored theme choice (System when unset or unknown).

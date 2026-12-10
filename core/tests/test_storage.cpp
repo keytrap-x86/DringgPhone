@@ -87,18 +87,21 @@ dg_saved_account minimal_account(const char* user) {
 
 } // namespace
 
-TEST_CASE("storage: migration from an empty database creates schema v1") {
+TEST_CASE("storage: migration from an empty database creates schema v2") {
     auto db = storage::open_and_migrate(":memory:");
     CHECK(db->user_version() == storage::latest_version());
-    CHECK(db->user_version() == 1);
+    CHECK(db->user_version() == 2);
     CHECK(scalar(*db, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'accounts'") == 1);
     CHECK(scalar(*db, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'call_history'") == 1);
+    CHECK(scalar(*db, "SELECT count(*) FROM pragma_table_info('call_history') WHERE name = 'recording_path'") == 1);
+    CHECK(scalar(*db, "SELECT count(*) FROM pragma_table_info('call_history') WHERE name = 'recording_duration_ms'") == 1);
+    CHECK(scalar(*db, "SELECT count(*) FROM pragma_table_info('call_history') WHERE name = 'recording_status'") == 1);
     CHECK(scalar(*db, "PRAGMA foreign_keys") == 1);
     CHECK(scalar(*db, "PRAGMA secure_delete") == 1);
     CHECK(scalar(*db, "PRAGMA application_id") == 0x44524E47);
     // Migrating again is a no-op.
     storage::migrate(*db, storage::migrations());
-    CHECK(db->user_version() == 1);
+    CHECK(db->user_version() == 2);
 }
 
 TEST_CASE("storage: connection settings of a file database (WAL, foreign keys, secure delete)") {
@@ -123,7 +126,7 @@ TEST_CASE("storage: reopening keeps the data and does not migrate again") {
     }
     {
         auto db = storage::open_and_migrate(path);
-        CHECK(db->user_version() == 1);
+        CHECK(db->user_version() == 2);
         SavedAccounts accounts(*db);
         REQUIRE(accounts.count() == 1);
         const auto a = accounts.get(0);
@@ -136,39 +139,47 @@ TEST_CASE("storage: reopening keeps the data and does not migrate again") {
 TEST_CASE("storage: migrations are ordered, transactional and extendable") {
     dgtest::TempDir dir;
     const std::string path = dir.path + "/mig.db";
-    auto db = storage::Database::open(path, 3);
-    storage::migrate(*db, storage::migrations());
+    auto db = storage::Database::open(path, 4);
+    // First apply only v1, insert a history row, then upgrade to v2 and verify existing data survives.
+    const auto all = storage::migrations();
+    REQUIRE(all.size() >= 2);
+    storage::migrate(*db, std::vector<storage::Migration>{all[0]});
     REQUIRE(db->user_version() == 1);
+    db->exec("INSERT INTO call_history (account_uuid, remote_uri, remote_display, direction, started_at, ended_at, duration_ms, end_sip_status) "
+             "VALUES ('', 'sip:old@example.com', 'Old', 0, 1000, 6000, 5000, 200)");
+    storage::migrate(*db, all);
+    REQUIRE(db->user_version() == 2);
+    CHECK(scalar(*db, "SELECT count(*) FROM call_history WHERE remote_uri = 'sip:old@example.com' AND recording_status = 0") == 1);
 
-    // A later build adds v2; data of v1 survives, user_version moves with the DDL.
+    // A later build adds v3; data of v2 survives, user_version moves with the DDL.
     {
         SavedAccounts accounts(*db);
         std::string uuid;
         REQUIRE(accounts.put(minimal_account("bob"), uuid) == DG_OK);
     }
-    std::vector<storage::Migration> list(storage::migrations().begin(), storage::migrations().end());
-    list.push_back({2, "ALTER TABLE accounts ADD COLUMN note TEXT NOT NULL DEFAULT ''"});
+    std::vector<storage::Migration> list(all.begin(), all.end());
+    list.push_back({3, "ALTER TABLE accounts ADD COLUMN note TEXT NOT NULL DEFAULT ''"});
     storage::migrate(*db, list);
-    CHECK(db->user_version() == 2);
+    CHECK(db->user_version() == 3);
     CHECK(scalar(*db, "SELECT count(*) FROM accounts") == 1);
     CHECK(scalar(*db, "SELECT count(*) FROM pragma_table_info('accounts') WHERE name = 'note'") == 1);
 
     // A failing migration changes nothing at all (statement 1 is rolled back with statement 2).
-    list.push_back({3, "CREATE TABLE half_done (x); CREATE TABLE half_done (y)"});
+    list.push_back({4, "CREATE TABLE half_done (x); CREATE TABLE half_done (y)"});
     CHECK_THROWS_AS(storage::migrate(*db, list), storage::Error);
-    CHECK(db->user_version() == 2);
+    CHECK(db->user_version() == 3);
     CHECK(scalar(*db, "SELECT count(*) FROM sqlite_master WHERE name = 'half_done'") == 0);
 
     // A list that is not strictly increasing is refused.
     std::vector<storage::Migration> bad = {{1, "SELECT 1"}, {1, "SELECT 1"}};
-    auto fresh = storage::Database::open(":memory:", 3);
+    auto fresh = storage::Database::open(":memory:", 4);
     CHECK_THROWS_AS(storage::migrate(*fresh, bad), storage::Error);
     CHECK(fresh->user_version() == 0);
 
-    // The previous build (knows only v1) refuses the v2 database and leaves it alone.
+    // The previous build (knows only v2) refuses the v3 database and leaves it alone.
     db.reset();
     const std::string before = read_file(path);
-    const std::string message = open_error(path);  // open_and_migrate: this build's latest is 1
+    const std::string message = open_error(path);  // open_and_migrate: this build's latest is 2
     CHECK(message.find("newer") != std::string::npos);
     CHECK(read_file(path) == before);
 }

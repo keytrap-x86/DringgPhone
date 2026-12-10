@@ -115,14 +115,19 @@ void DG_CALL on_event(const dg_event* e, void* user_data) {
         const jint presence_id = DGJNI_EVENT_FIELD(e, presence_id, 0);
         const jint presence_state = DGJNI_EVENT_FIELD(e, presence_state, 0);
         const char* push_token = DGJNI_EVENT_FIELD(e, push_token, static_cast<const char*>(nullptr));
+        const jint recording_state = DGJNI_EVENT_FIELD(e, recording_state, 0);
+        const jlong recording_duration_ms = static_cast<jlong>(DGJNI_EVENT_FIELD(e, recording_duration_ms, 0u));
+        const char* recording_path = DGJNI_EVENT_FIELD(e, recording_path, static_cast<const char*>(nullptr));
 
         // Copied now: the pointers are valid only during this callback.
         jbyteArray j_uri = to_bytes(env, uri);
         jbyteArray j_reason = to_bytes(env, reason);
         jbyteArray j_codec = to_bytes(env, codec);
         jbyteArray j_push_token = to_bytes(env, push_token);
+        jbyteArray j_recording_path = to_bytes(env, recording_path);
         env->CallVoidMethod(ctx->event_sink, ctx->on_event, type, account, call, reg, call_state, direction, media, sip,
-                            srtp, dtmf, j_uri, j_reason, j_codec, transfer, audio, presence_id, presence_state, j_push_token);
+                            srtp, dtmf, j_uri, j_reason, j_codec, transfer, audio, presence_id, presence_state,
+                            j_push_token, recording_state, recording_duration_ms, j_recording_path);
         if (env->ExceptionCheck()) {
             record_debug_event(-1, account, call, call_state, direction, reg);
             env->ExceptionClear();
@@ -212,7 +217,7 @@ DGJNI_FN(nEngineCreate)(JNIEnv* env, jclass, jbyteArray user_agent, jint log_lev
 
         auto ctx = std::make_unique<EngineContext>();
         jclass event_class = env->GetObjectClass(event_sink);
-        ctx->on_event = env->GetMethodID(event_class, "onEvent", "(IIIIIIIIII[B[B[BIIII[B)V");
+        ctx->on_event = env->GetMethodID(event_class, "onEvent", "(IIIIIIIIII[B[B[BIIII[BIJ[B)V");
         env->DeleteLocalRef(event_class);
         if (ctx->on_event == nullptr) {
             env->ExceptionClear();

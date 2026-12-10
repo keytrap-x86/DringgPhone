@@ -56,6 +56,9 @@ internal interface NativeBridge {
     /** out: duration_ms, rx_packets, tx_packets, rx_lost, rx_jitter_usec, rtt_usec. */
     fun callGetStats(handle: Long, call: Int, out: LongArray): Int
     fun callTransfer(handle: Long, call: Int, destination: ByteArray): Int
+    fun callStartRecording(handle: Long, call: Int, outputPath: ByteArray): Int
+    fun callStopRecording(handle: Long, call: Int): Int
+    fun callGetRecordingState(handle: Long, call: Int, outState: IntArray, outDurationMs: LongArray): Int
 
     fun audioDeviceCount(handle: Long, outCount: IntArray): Int
     /** ints: id, input_channels, output_channels, is_default_input, is_default_output; strings: name, driver. */
@@ -100,12 +103,14 @@ internal class NativeEventSink(private val deliver: (RawEvent) -> Unit) {
         type: Int, accountId: Int, callId: Int, regState: Int, callState: Int, direction: Int, mediaState: Int,
         sipStatus: Int, srtpActive: Int, dtmfDigit: Int, remoteUri: ByteArray?, reason: ByteArray?, codec: ByteArray?,
         transferState: Int, audioState: Int, presenceId: Int = 0, presenceState: Int = 0, pushToken: ByteArray? = null,
+        recordingState: Int = 0, recordingDurationMs: Long = 0L, recordingPath: ByteArray? = null,
     ) {
         try {
             deliver(
                 RawEvent(
                     type, accountId, callId, regState, callState, direction, mediaState, sipStatus, srtpActive,
                     dtmfDigit, remoteUri, reason, codec, transferState, audioState, presenceId, presenceState, pushToken,
+                    recordingState, recordingDurationMs, recordingPath,
                 ),
             )
         } catch (_: Throwable) {

@@ -15,6 +15,7 @@ constexpr size_t kDisplayCap = sizeof(dg_history_entry::remote_display);
 constexpr size_t kLabelCap = sizeof(dg_history_entry::account_label);
 constexpr size_t kReasonCap = sizeof(dg_history_entry::end_reason);
 constexpr size_t kCodecCap = sizeof(dg_history_entry::codec);
+constexpr size_t kRecordingPathCap = sizeof(dg_history_entry::recording_path);
 // Entries older than this many simultaneous calls cannot exist (DG_MAX_CALLS);
 // the bound only protects against a missing ENDED event.
 constexpr size_t kMaxTrackedCalls = 64;
@@ -100,7 +101,8 @@ int64_t HistoryStore::insert(const HistoryRow& r) {
             stmt_insert_,
             "INSERT INTO call_history (account_uuid, account_label, direction, remote_uri, remote_display, "
             "started_at, answered_at, ended_at, duration_ms, end_sip_status, end_reason, answered, missed, srtp, "
-            "codec) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)");
+            "codec, recording_path, recording_duration_ms, recording_status) "
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)");
         StmtResetGuard guard{s};
         if (r.account_uuid.empty()) {
             s.bind_null(1);
@@ -121,7 +123,10 @@ int64_t HistoryStore::insert(const HistoryRow& r) {
             .bind_int64(12, r.answered)
             .bind_int64(13, r.missed)
             .bind_int64(14, r.srtp)
-            .bind_text(15, r.codec);
+            .bind_text(15, r.codec)
+            .bind_text(16, r.recording_path)
+            .bind_int64(17, r.recording_duration_ms)
+            .bind_int64(18, r.recording_status);
         s.run();
     }
     const int64_t id = db_.last_insert_rowid();
@@ -149,7 +154,8 @@ std::optional<HistoryRow> HistoryStore::get(uint32_t offset) {
     storage::Statement& s = cached(
         stmt_get_,
         "SELECT id, account_uuid, account_label, direction, remote_uri, remote_display, started_at, answered_at, "
-        "ended_at, duration_ms, end_sip_status, end_reason, answered, missed, srtp, codec "
+        "ended_at, duration_ms, end_sip_status, end_reason, answered, missed, srtp, codec, "
+        "recording_path, recording_duration_ms, recording_status "
         "FROM call_history ORDER BY id DESC LIMIT 1 OFFSET ?1");
     StmtResetGuard guard{s};
     s.bind_int64(1, offset);
@@ -171,6 +177,9 @@ std::optional<HistoryRow> HistoryStore::get(uint32_t offset) {
     r.missed = static_cast<int32_t>(s.column_int64(13));
     r.srtp = static_cast<int32_t>(s.column_int64(14));
     r.codec = s.column_text(15);
+    r.recording_path = s.column_text(16);
+    r.recording_duration_ms = s.column_int64(17);
+    r.recording_status = static_cast<int32_t>(s.column_int64(18));
     return r;
 }
 
@@ -213,6 +222,8 @@ void CallHistoryRecorder::on_event(const Event& event) {
             on_call_state(event);
         } else if (event.type == DG_EVENT_CALL_MEDIA) {
             on_call_media(event);
+        } else if (event.type == DG_EVENT_CALL_RECORDING) {
+            on_call_recording(event);
         }
     } catch (const std::exception& e) {
         log::safe::warn({"call history: a call could not be recorded: ", e.what()});
@@ -271,6 +282,20 @@ void CallHistoryRecorder::on_call_media(const Event& ev) {
     it->second.srtp = ev.srtp_active != 0 ? 1 : 0;
 }
 
+void CallHistoryRecorder::on_call_recording(const Event& ev) {
+    auto it = calls_.find(ev.call_id);
+    if (it == calls_.end()) return;
+    if (ev.recording_state == DG_RECORDING_STOPPED || ev.recording_state == DG_RECORDING_FAILED) {
+        it->second.recording_status = ev.recording_state;
+        it->second.recording_duration_ms = static_cast<int64_t>(ev.recording_duration_ms);
+        if (ev.recording_path && !ev.recording_path->empty()) {
+            it->second.recording_path = validation::sanitize_text(*ev.recording_path, kRecordingPathCap);
+        }
+    } else if (ev.recording_state == DG_RECORDING_ACTIVE && ev.recording_path && !ev.recording_path->empty()) {
+        it->second.recording_path = validation::sanitize_text(*ev.recording_path, kRecordingPathCap);
+    }
+}
+
 void CallHistoryRecorder::finish(const Event& ev, Call& call) {
     HistoryRow row;
     row.account_uuid = call.account_uuid;
@@ -288,6 +313,9 @@ void CallHistoryRecorder::finish(const Event& ev, Call& call) {
     row.missed = (call.direction == DG_DIR_INCOMING && !call.connected && !is_local_rejection(ev.sip_status)) ? 1 : 0;
     row.srtp = call.srtp;
     row.codec = call.codec;
+    row.recording_path = call.recording_path;
+    row.recording_duration_ms = call.recording_duration_ms;
+    row.recording_status = call.recording_status;
     if (pending_.size() >= kMaxPendingHistoryRows) {
         pending_.pop_front();
         ++dropped_;

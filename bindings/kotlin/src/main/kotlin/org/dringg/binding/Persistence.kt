@@ -55,6 +55,12 @@ data class HistoryEntry(
     val endReason: String,
     /** Last negotiated codec, "" if none. */
     val codec: String,
+    /** Local call recording status (`dg_recording_state`), [RecordingState.None] when unrecorded. */
+    val recordingStatus: RecordingState = RecordingState.None,
+    /** Recorded WAV duration in milliseconds; 0 when unrecorded. */
+    val recordingDurationMs: Long = 0L,
+    /** Absolute path to the local WAV recording on disk; "" when unrecorded. */
+    val recordingPath: String = "",
 )
 
 /** Capacities of the fixed-size `char` arrays of the C structs (bytes including the NUL terminator). */
@@ -137,6 +143,9 @@ internal fun historyEntryFromRaw(ints: IntArray, longs: LongArray, strings: Arra
         accountLabel = s(3),
         endReason = s(4),
         codec = s(5),
+        recordingStatus = if (ints.size > 5) RecordingState.fromRaw(ints[5]) else RecordingState.None,
+        recordingDurationMs = if (longs.size > 5) longs[5].coerceAtLeast(0L) else 0L,
+        recordingPath = if (strings.size > 6) s(6) else "",
     )
 }
 

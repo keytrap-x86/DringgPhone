@@ -57,6 +57,7 @@ const (
 	EventHistoryChanged    EventType = 7
 	EventAudioState        EventType = 8
 	EventPresence          EventType = 9
+	EventCallRecording     EventType = 10
 )
 
 // RegState is dg_reg_state.
@@ -148,9 +149,12 @@ type Event struct {
 	Codec         string
 	TransferState int32
 	AudioState    int32
-	PushToken     string
-	PresenceID    int32
-	PresenceState int32
+	PushToken           string
+	PresenceID          int32
+	PresenceState       int32
+	RecordingState      int32
+	RecordingDurationMs uint32
+	RecordingPath       string
 }
 
 // AudioDevice is a dg_audio_device.
@@ -292,9 +296,12 @@ type HistoryEntry struct {
 	RemoteURI     string
 	RemoteDisplay string
 	AccountUUID   string // "" if none
-	AccountLabel  string
-	EndReason     string
-	Codec         string
+	AccountLabel      string
+	EndReason         string
+	Codec             string
+	RecordingStatus   int32
+	RecordingDuration time.Duration
+	RecordingPath     string
 }
 
 // Config configures an engine (every field of dg_engine_config except the callbacks, which are OnEvent

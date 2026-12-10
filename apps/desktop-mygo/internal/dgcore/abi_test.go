@@ -35,7 +35,7 @@ func TestPointerSize(t *testing.T) {
 
 func TestEventLayout(t *testing.T) {
 	var s cEvent
-	check(t, "dg_event", unsafe.Sizeof(s), 96, []field{
+	check(t, "dg_event", unsafe.Sizeof(s), 112, []field{
 		{"struct_size", unsafe.Offsetof(s.StructSize), 0}, {"type", unsafe.Offsetof(s.Type), 4},
 		{"account_id", unsafe.Offsetof(s.AccountID), 8}, {"call_id", unsafe.Offsetof(s.CallID), 12},
 		{"reg_state", unsafe.Offsetof(s.RegState), 16}, {"call_state", unsafe.Offsetof(s.CallState), 20},
@@ -46,6 +46,9 @@ func TestEventLayout(t *testing.T) {
 		{"transfer_state", unsafe.Offsetof(s.TransferState), 72}, {"audio_state", unsafe.Offsetof(s.AudioState), 76},
 		{"push_token", unsafe.Offsetof(s.PushToken), 80}, {"presence_id", unsafe.Offsetof(s.PresenceID), 88},
 		{"presence_state", unsafe.Offsetof(s.PresenceState), 92},
+		{"recording_state", unsafe.Offsetof(s.RecordingState), 96},
+		{"recording_duration_ms", unsafe.Offsetof(s.RecordingDurationMs), 100},
+		{"recording_path", unsafe.Offsetof(s.RecordingPath), 104},
 	})
 }
 
@@ -118,7 +121,7 @@ func TestSavedAccountLayout(t *testing.T) {
 
 func TestHistoryEntryLayout(t *testing.T) {
 	var s cHistoryEntry
-	check(t, "dg_history_entry", unsafe.Sizeof(s), 904, []field{
+	check(t, "dg_history_entry", unsafe.Sizeof(s), 1432, []field{
 		{"struct_size", unsafe.Offsetof(s.StructSize), 0}, {"direction", unsafe.Offsetof(s.Direction), 4},
 		{"answered", unsafe.Offsetof(s.Answered), 8}, {"missed", unsafe.Offsetof(s.Missed), 12},
 		{"srtp", unsafe.Offsetof(s.SRTP), 16}, {"end_sip_status", unsafe.Offsetof(s.EndSIPStatus), 20},
@@ -127,6 +130,8 @@ func TestHistoryEntryLayout(t *testing.T) {
 		{"duration_ms", unsafe.Offsetof(s.DurationMs), 56}, {"remote_uri", unsafe.Offsetof(s.RemoteURI), 64},
 		{"remote_display", unsafe.Offsetof(s.RemoteDisplay), 320}, {"account_uuid", unsafe.Offsetof(s.AccountUUID), 448},
 		{"account_label", unsafe.Offsetof(s.AccountLabel), 488}, {"end_reason", unsafe.Offsetof(s.EndReason), 744},
-		{"codec", unsafe.Offsetof(s.Codec), 872},
+		{"codec", unsafe.Offsetof(s.Codec), 872}, {"recording_status", unsafe.Offsetof(s.RecordingStatus), 904},
+		{"reserved0", unsafe.Offsetof(s.Reserved0), 908}, {"recording_duration_ms", unsafe.Offsetof(s.RecordingDurationMs), 912},
+		{"recording_path", unsafe.Offsetof(s.RecordingPath), 920},
 	})
 }

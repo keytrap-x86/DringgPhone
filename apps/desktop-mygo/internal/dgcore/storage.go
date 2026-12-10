@@ -49,6 +49,10 @@ func historyFromC(c *cHistoryEntry) HistoryEntry {
 	if d < 0 {
 		d = 0
 	}
+	rd := c.RecordingDurationMs
+	if rd < 0 {
+		rd = 0
+	}
 	return HistoryEntry{
 		ID: c.ID, Direction: c.Direction, Answered: c.Answered != 0, Missed: c.Missed != 0, SRTP: c.SRTP != 0,
 		EndSIPStatus: c.EndSIPStatus, StartedAt: fromMillis(c.StartedAt), AnsweredAt: fromMillis(c.AnsweredAt),
@@ -56,6 +60,8 @@ func historyFromC(c *cHistoryEntry) HistoryEntry {
 		RemoteURI: fixedString(c.RemoteURI[:]), RemoteDisplay: fixedString(c.RemoteDisplay[:]),
 		AccountUUID: fixedString(c.AccountUUID[:]), AccountLabel: fixedString(c.AccountLabel[:]),
 		EndReason: fixedString(c.EndReason[:]), Codec: fixedString(c.Codec[:]),
+		RecordingStatus: c.RecordingStatus, RecordingDuration: time.Duration(rd) * time.Millisecond,
+		RecordingPath: fixedString(c.RecordingPath[:]),
 	}
 }
 

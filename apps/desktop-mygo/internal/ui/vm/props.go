@@ -64,6 +64,9 @@ func CardProps(in CardInput) Card {
 		Notice:        NoticeOf(loc, pres.Transfer),
 	}
 	p.SecurityLabel = pres.SecurityText(loc).UnwrapOr("")
+	if c.IsRecording() {
+		p.RecordingLabel = uistr.T(loc, uistr.RecordingElapsed, i18n.A("duration", present.FormatDuration(c.RecordingDurationSecs(in.Now).UnwrapOr(0))))
+	}
 	card := Card{Presentation: pres}
 	dtmf := present.DTMFTarget(in.State.AudioFocusCall()) == domain.Some(c.ID)
 	for _, a := range ordered(pres.Actions) {
@@ -102,6 +105,24 @@ func CardProps(in CardInput) Card {
 		}
 		p.Actions = append(p.Actions, ap)
 		card.Actions = append(card.Actions, a)
+	}
+	if c.State == domain.CallActive {
+		ap := kit.ActionProps{
+			Label:       uistr.T(loc, uistr.ActionRecord),
+			AccessLabel: uistr.T(loc, uistr.RecordCallWith, i18n.A("name", name)),
+			Icon:        kit.IconRecord,
+		}
+		if c.IsRecording() {
+			ap = kit.ActionProps{
+				Label:       uistr.T(loc, uistr.ActionStop),
+				AccessLabel: uistr.T(loc, uistr.StopRecordingCallWith, i18n.A("name", name)),
+				Icon:        kit.IconSquare,
+				On:          true,
+				OnTone:      kit.ToneDanger,
+			}
+		}
+		p.Actions = append(p.Actions, ap)
+		card.Actions = append(card.Actions, present.CardRecord)
 	}
 	if in.Move.Shown && c.State == domain.CallActive {
 		// after Transfer: the two ways a call leaves this device sit together
@@ -166,6 +187,9 @@ func RowProps(in RowInput) Row {
 		Name: name, AccessLabel: CallTitle(loc, name, status.Text), Status: status, Duration: dur, DurationLabel: durLabel,
 		Selected: in.Selected, CallID: r.ID, OnSpeaker: r.OnSpeaker, OnSpeakerLabel: uistr.T(loc, uistr.CallsOnSpeaker),
 		OverflowLabel: uistr.T(loc, uistr.CallsMoreActions), Notice: NoticeOf(loc, r.Transfer),
+	}
+	if r.Recording {
+		p.RecordingLabel = uistr.T(loc, uistr.RecordingBadge)
 	}
 	row := Row{}
 	ringing := slices.Contains(r.Actions, present.RowAnswer) && slices.Contains(r.Actions, present.RowDecline)

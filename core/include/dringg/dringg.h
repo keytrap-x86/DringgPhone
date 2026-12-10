@@ -127,8 +127,18 @@ typedef enum dg_event_type {
                                    * re-read the pages you display. */
     DG_EVENT_AUDIO_STATE = 8,  /* audio_state, reason (FAILED: why); see dg_audio_state. Never sent
                                 * with null_audio = 1. */
-    DG_EVENT_PRESENCE = 9      /* presence_id, account_id, presence_state, remote_uri, sip_status, reason */
+    DG_EVENT_PRESENCE = 9,     /* presence_id, account_id, presence_state, remote_uri, sip_status, reason */
+    DG_EVENT_CALL_RECORDING = 10 /* call_id, recording_state, recording_duration_ms, recording_path, reason */
 } dg_event_type;
+
+/* State of local WAV call recording, reported by DG_EVENT_CALL_RECORDING in
+ * dg_event.recording_state and queried via dg_call_get_recording_state. */
+typedef enum dg_recording_state {
+    DG_RECORDING_NONE = 0,     /* not recording / not a recording event */
+    DG_RECORDING_ACTIVE = 1,   /* recording in progress */
+    DG_RECORDING_STOPPED = 2,  /* stopped cleanly; WAV header finalized */
+    DG_RECORDING_FAILED = 3    /* failed to start or finalize (reason says why) */
+} dg_recording_state;
 
 /* A remote contact's SIP presence; UNKNOWN means no current, supported server information.
  * OFFLINE is only a received PIDF basic=closed, never local registration or a SUBSCRIBE failure.
@@ -246,6 +256,9 @@ typedef struct dg_event {
     const char *push_token;
     dg_presence_id presence_id; /* appended at offset 88 on 64-bit; check struct_size */
     int32_t presence_state;     /* dg_presence_state; appended at offset 92, size 96 */
+    int32_t recording_state;    /* dg_recording_state, DG_EVENT_CALL_RECORDING only; offset 96 on 64-bit */
+    uint32_t recording_duration_ms; /* elapsed/final recording duration in ms; offset 100 on 64-bit */
+    const char *recording_path; /* output WAV file path, NULL when none; offset 104, size 112 on 64-bit */
 } dg_event;
 
 /*
@@ -591,6 +604,26 @@ DG_API dg_status DG_CALL dg_call_get_stats(dg_engine *engine, dg_call_id call, d
 DG_API dg_status DG_CALL dg_call_get_audio_level(dg_engine *engine, dg_call_id call,
                                                  float *out_remote_level, float *out_local_level);
 
+/* ---- call recording ----------------------------------------------------- */
+
+/* Start recording a call's mixed audio (remote audio plus focused, unmuted local
+ * microphone) to a mono 16-bit PCM WAV file at `output_path`. `output_path` must be
+ * a non-empty ".wav" path without control characters or directory traversal (".."),
+ * whose parent directory exists and has sufficient free disk space. The call must be
+ * ACTIVE (DG_ERR_INVALID_STATE otherwise) and not already recording (DG_ERR_ALREADY_EXISTS).
+ * Emits DG_EVENT_CALL_RECORDING with DG_RECORDING_ACTIVE on success. */
+DG_API dg_status DG_CALL dg_call_start_recording(dg_engine *engine, dg_call_id call,
+                                                 const char *output_path);
+/* Stop an active recording on `call`, finalize the WAV RIFF header, and emit
+ * DG_EVENT_CALL_RECORDING with DG_RECORDING_STOPPED and the recorded duration.
+ * Returns DG_ERR_INVALID_STATE if the call is not currently recording. */
+DG_API dg_status DG_CALL dg_call_stop_recording(dg_engine *engine, dg_call_id call);
+/* Query the current recording state of `call`. `out_state` is required;
+ * `out_duration_ms` may be NULL. Unknown call id => DG_ERR_NOT_FOUND. */
+DG_API dg_status DG_CALL dg_call_get_recording_state(dg_engine *engine, dg_call_id call,
+                                                     dg_recording_state *out_state,
+                                                     uint32_t *out_duration_ms);
+
 /* ---- call transfer ------------------------------------------------------ */
 
 /* Blind (unattended) transfer: asks the peer of `call` (the transferee) to call
@@ -842,6 +875,10 @@ typedef struct dg_history_entry {
     char account_label[256]; /* "user@domain" of the live account at call time */
     char end_reason[128];    /* SIP reason text or local error text, "" if none */
     char codec[32];          /* last negotiated codec, "" if none, e.g. "opus/48000" */
+    int32_t recording_status;       /* dg_recording_state (0 = none, 2 = stopped, 3 = failed); offset 904 */
+    int32_t reserved0;              /* always 0; aligns recording_duration_ms to 8 bytes; offset 908 */
+    int64_t recording_duration_ms;  /* finalized recording duration in ms, 0 if none; offset 912 */
+    char recording_path[512];       /* path to local WAV file on disk, "" if none; offset 920, size 1432 */
 } dg_history_entry;
 
 /* Number of rows (<= DG_HISTORY_MAX_ROWS). */

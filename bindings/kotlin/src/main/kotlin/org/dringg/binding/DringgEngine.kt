@@ -343,6 +343,23 @@ class DringgEngine private constructor(
         checked { bridge.callTransfer(it, call.raw, d) }
     }
 
+    /** Starts recording an active call's mixed audio to a mono 16-bit PCM WAV file at [outputPath]. */
+    fun startRecording(call: CallId, outputPath: String) {
+        val p = cString(outputPath, "outputPath")!!
+        checked { bridge.callStartRecording(it, call.raw, p) }
+    }
+
+    /** Stops an active recording on [call] and finalizes the WAV RIFF header. */
+    fun stopRecording(call: CallId) = checked { bridge.callStopRecording(it, call.raw) }
+
+    /** Queries the current recording state and elapsed/final duration in milliseconds for [call]. */
+    fun recordingState(call: CallId): Pair<RecordingState, Long> {
+        val state = IntArray(1)
+        val duration = LongArray(1)
+        checked { bridge.callGetRecordingState(it, call.raw, state, duration) }
+        return RecordingState.fromRaw(state[0]) to duration[0]
+    }
+
     // ---- audio --------------------------------------------------------------------------------------------------
 
     /** The core's cached device list. Tolerates the list shrinking while it is read. */
@@ -445,9 +462,9 @@ class DringgEngine private constructor(
             val result = ArrayList<HistoryEntry>(limit.coerceAtMost(256))
             var index = offset
             while (result.size < limit) {
-                val ints = IntArray(5)
-                val longs = LongArray(5)
-                val strings = arrayOfNulls<ByteArray>(6)
+                val ints = IntArray(6)
+                val longs = LongArray(6)
+                val strings = arrayOfNulls<ByteArray>(7)
                 val st = bridge.historyGet(h, index, ints, longs, strings)
                 if (st == StatusCode.NotFound.raw) break
                 check(st)

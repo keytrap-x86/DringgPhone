@@ -18,9 +18,15 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <filesystem>
 #include <optional>
 #include <string_view>
+#include <thread>
 #include <utility>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 namespace dringg {
 
@@ -246,6 +252,59 @@ dg_status validate_dtmf_digits(const char* digits) {
     return DG_OK;
 }
 
+namespace {
+
+constexpr std::size_t kMaxRecordingPathLength = 511;       // fits dg_history_entry.recording_path[512]
+constexpr std::uintmax_t kMinRecordingFreeBytes = 1024u * 1024u;  // 1 MiB minimum free disk space
+
+bool ends_with_icase(std::string_view s, std::string_view suffix) {
+    if (s.size() < suffix.size()) return false;
+    const std::size_t offset = s.size() - suffix.size();
+    for (std::size_t i = 0; i < suffix.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(s[offset + i])) != suffix[i]) return false;
+    }
+    return true;
+}
+
+} // namespace
+
+dg_status validate_recording_path(const char* output_path) {
+    if (!output_path || !*output_path) return fail(DG_ERR_INVALID_ARG, "recording output path is required");
+    const std::string_view raw(output_path);
+    if (raw.size() > kMaxRecordingPathLength) {
+        return fail(DG_ERR_INVALID_ARG, "recording output path exceeds 511 bytes");
+    }
+    for (unsigned char c : raw) {
+        if (is_control(c)) {
+            return fail(DG_ERR_INVALID_ARG, "recording output path contains a control character");
+        }
+    }
+    const std::filesystem::path p(raw);
+    for (const auto& part : p) {
+        if (part == "..") {
+            return fail(DG_ERR_INVALID_ARG, "recording output path must not contain '..'");
+        }
+    }
+    const std::string filename = p.filename().string();
+    if (filename.size() <= 4 || !ends_with_icase(filename, ".wav")) {
+        return fail(DG_ERR_INVALID_ARG, "recording output path must end with a non-empty .wav filename");
+    }
+    std::filesystem::path parent = p.parent_path();
+    if (parent.empty()) parent = std::filesystem::path(".");
+    std::error_code ec;
+    if (!std::filesystem::is_directory(parent, ec) || ec) {
+        return fail(DG_ERR_STORAGE, "recording parent directory does not exist");
+    }
+    const std::filesystem::space_info space = std::filesystem::space(parent, ec);
+    if (ec) {
+        return fail(DG_ERR_STORAGE, "cannot inspect free disk space for recording directory");
+    }
+    if (space.available < kMinRecordingFreeBytes) {
+        return fail(DG_ERR_STORAGE, "insufficient disk space for call recording");
+    }
+    return DG_OK;
+}
+
 // ---- SipCall ------------------------------------------------------------------
 
 // Bound on peer text (From/To header, reason phrase) in call events, in bytes incl. the NUL.
@@ -269,6 +328,12 @@ public:
           direction_(direction),
           remote_uri_(std::move(remote_uri)) {
         if (pjsua_call_id != PJSUA_INVALID_ID) bind_slot(pjsua_call_id);
+    }
+
+    ~SipCall() override {
+        if (recorder_id_ != PJSUA_INVALID_ID) {
+            finalize_recording(DG_RECORDING_STOPPED, std::nullopt, false);
+        }
     }
 
     // The PJSUA slot this call was created for (incoming) or that makeCall()
@@ -421,16 +486,157 @@ public:
     // ---- Audio focus helpers (decisions are CallManager's) -------------------
 
     // Applies "focused && media flows" to the conference bridge: call ->
-    // speaker and (unless muted) mic -> call, or neither.
+    // speaker and (unless muted) mic -> call, or neither. Also keeps an active
+    // WAV recorder connected to the call port and (only when focused, flowing,
+    // and unmuted) the local microphone.
     void sync_device() noexcept {
         const int port = conf_port();
         if (port == PJSUA_INVALID_ID) {
             speaker_port_ = mic_port_ = PJSUA_INVALID_ID;  // no port: nothing can be linked
+            sync_recorder(PJSUA_INVALID_ID);
             return;
         }
         const bool want = !ended_ && manager_.has_focus(id_) && audio_idx_ >= 0 && media_flows(media_state_);
         link(port, kSoundDevicePort, want, speaker_port_);
         link(kSoundDevicePort, port, want && !muted_, mic_port_);
+        sync_recorder(port);
+    }
+
+    bool is_recording() const noexcept { return recorder_id_ != PJSUA_INVALID_ID; }
+
+    dg_status do_start_recording(const char* output_path) {
+        if (ended_ || last_state_ != DG_CALL_ACTIVE) {
+            return fail(DG_ERR_INVALID_STATE, "call is not active");
+        }
+        if (recorder_id_ != PJSUA_INVALID_ID) {
+            return fail(DG_ERR_ALREADY_EXISTS, "call is already being recorded");
+        }
+        if (dg_status s = validate_recording_path(output_path); s != DG_OK) return s;
+
+        std::string path(output_path);
+        pj_str_t filename = pj_str(path.data());
+        pjsua_recorder_id rec_id = PJSUA_INVALID_ID;
+        const pj_status_t st = pjsua_recorder_create(&filename, 0, nullptr, 0, 0, &rec_id);
+        if (st != PJ_SUCCESS || rec_id == PJSUA_INVALID_ID) {
+            return fail(DG_ERR_MEDIA, "pjsua_recorder_create failed (" + std::to_string(st) + ")");
+        }
+        const pjsua_conf_port_id rec_port = pjsua_recorder_get_conf_port(rec_id);
+        if (rec_port == PJSUA_INVALID_ID) {
+            pjsua_recorder_destroy(rec_id);
+            return fail(DG_ERR_MEDIA, "pjsua_recorder_get_conf_port failed");
+        }
+#ifndef _WIN32
+        (void)::chmod(path.c_str(), 0600);
+#endif
+        recorder_id_ = rec_id;
+        recorder_port_ = rec_port;
+        recording_state_ = DG_RECORDING_ACTIVE;
+        recording_path_ = std::move(path);
+        recording_started_at_ = std::chrono::steady_clock::now();
+        recording_duration_ms_ = 0;
+        rec_call_port_ = PJSUA_INVALID_ID;
+        rec_mic_linked_ = false;
+
+        sync_device();
+
+        Event ev;
+        ev.type = DG_EVENT_CALL_RECORDING;
+        ev.account_id = account_id_;
+        ev.call_id = id_;
+        ev.recording_state = DG_RECORDING_ACTIVE;
+        ev.recording_duration_ms = 0;
+        ev.recording_path = recording_path_;
+        post(std::move(ev));
+        log::info("call " + std::to_string(id_) + ": recording started");
+        return DG_OK;
+    }
+
+    dg_status do_stop_recording() {
+        if (recorder_id_ == PJSUA_INVALID_ID) {
+            return fail(DG_ERR_INVALID_STATE, "call is not being recorded");
+        }
+        finalize_recording(DG_RECORDING_STOPPED, std::nullopt, true);
+        return DG_OK;
+    }
+
+    dg_status do_get_recording_state(dg_recording_state& out_state, uint32_t& out_duration_ms) const {
+        out_state = recording_state_;
+        if (recording_state_ == DG_RECORDING_ACTIVE && recording_started_at_) {
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - *recording_started_at_);
+            out_duration_ms = ms.count() > 0 ? static_cast<uint32_t>(ms.count()) : 0u;
+        } else {
+            out_duration_ms = recording_duration_ms_;
+        }
+        return DG_OK;
+    }
+
+    // Disconnects bridge inputs, destroys the PJSIP WAV writer (flushing the RIFF
+    // header), and optionally emits the terminal DG_EVENT_CALL_RECORDING event.
+    // Idempotent and noexcept so it is safe from on_call_ending() and destroy_all().
+    void finalize_recording(dg_recording_state terminal_state, const std::optional<std::string>& reason,
+                            bool emit_event = true) noexcept {
+        if (recorder_id_ == PJSUA_INVALID_ID) return;
+
+        if (recording_started_at_) {
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - *recording_started_at_);
+            recording_duration_ms_ = ms.count() > 0 ? static_cast<uint32_t>(ms.count()) : 0u;
+        }
+
+        if (recorder_port_ != PJSUA_INVALID_ID) {
+            if (rec_call_port_ != PJSUA_INVALID_ID && bridge_connected(rec_call_port_, recorder_port_)) {
+                (void)pjsua_conf_disconnect(rec_call_port_, recorder_port_);
+            }
+            if (rec_mic_linked_ || bridge_connected(kSoundDevicePort, recorder_port_)) {
+                (void)pjsua_conf_disconnect(kSoundDevicePort, recorder_port_);
+            }
+        }
+        rec_call_port_ = PJSUA_INVALID_ID;
+        rec_mic_linked_ = false;
+
+        const pjsua_conf_port_id old_port = recorder_port_;
+        const pj_status_t st = pjsua_recorder_destroy(recorder_id_);
+        recorder_id_ = PJSUA_INVALID_ID;
+        recorder_port_ = PJSUA_INVALID_ID;
+        recording_started_at_.reset();
+
+        if (st == PJ_SUCCESS && old_port != PJSUA_INVALID_ID) {
+            // PJSIP 2.17 removes conference ports asynchronously on the bridge clock
+            // tick (~20 ms) and only rewrites the WAV RIFF/data sizes in the port's
+            // on_destroy callback. Wait briefly for the bridge tick to complete so
+            // the file on disk is fully finalized before STOPPED is emitted.
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+            pjsua_conf_port_info info{};
+            while (pjsua_conf_get_port_info(old_port, &info) == PJ_SUCCESS &&
+                   std::chrono::steady_clock::now() < deadline) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            // Allow one extra brief yield for file_on_destroy to close the descriptor.
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+
+        if (st != PJ_SUCCESS) {
+            log::safe::warn({"call ", id_, ": pjsua_recorder_destroy failed (", static_cast<int>(st), ")"});
+            terminal_state = DG_RECORDING_FAILED;
+        }
+        recording_state_ = terminal_state;
+
+        if (!emit_event) return;
+        try {
+            Event ev;
+            ev.type = DG_EVENT_CALL_RECORDING;
+            ev.account_id = account_id_;
+            ev.call_id = id_;
+            ev.recording_state = terminal_state;
+            ev.recording_duration_ms = recording_duration_ms_;
+            if (!recording_path_.empty()) ev.recording_path = recording_path_;
+            if (reason && !reason->empty()) ev.reason = *reason;
+            post(std::move(ev));
+        } catch (...) {
+            const std::string message = exception_text();
+            log::safe::error({"call ", id_, ": failed to emit terminal recording event: ", message});
+        }
     }
 
     // An ACTIVE call with flowing media loses the focus: local hold
@@ -741,6 +947,54 @@ private:
         }
     }
 
+    // Maintains call_port -> recorder_port_ and (when focused, flowing, and
+    // unmuted) kSoundDevicePort -> recorder_port_ across hold, resume, mute,
+    // focus changes, and REINIT_MEDIA port re-creation.
+    void sync_recorder(int port) noexcept {
+        if (recorder_port_ == PJSUA_INVALID_ID) return;
+        const bool call_flows = !ended_ && port != PJSUA_INVALID_ID && audio_idx_ >= 0 && media_flows(media_state_);
+        const bool want_call = call_flows;
+        const bool want_mic = call_flows && manager_.has_focus(id_) && !muted_;
+
+        if (rec_call_port_ != PJSUA_INVALID_ID && rec_call_port_ != port) {
+            if (bridge_connected(rec_call_port_, recorder_port_)) {
+                (void)pjsua_conf_disconnect(rec_call_port_, recorder_port_);
+            }
+            rec_call_port_ = PJSUA_INVALID_ID;
+        }
+        if (want_call) {
+            const bool reported = bridge_connected(port, recorder_port_);
+            if (!(rec_call_port_ == port && reported)) {
+                const pj_status_t st = pjsua_conf_connect(port, recorder_port_);
+                if (st != PJ_SUCCESS) {
+                    log::safe::warn({"call ", id_, ": recorder bridge connect ", port, "->", recorder_port_,
+                                     " failed (", static_cast<int>(st), ")"});
+                }
+            }
+            rec_call_port_ = port;
+        } else if (rec_call_port_ != PJSUA_INVALID_ID) {
+            if (bridge_connected(rec_call_port_, recorder_port_)) {
+                (void)pjsua_conf_disconnect(rec_call_port_, recorder_port_);
+            }
+            rec_call_port_ = PJSUA_INVALID_ID;
+        }
+
+        const bool mic_reported = bridge_connected(kSoundDevicePort, recorder_port_);
+        if (want_mic && !(rec_mic_linked_ && mic_reported)) {
+            const pj_status_t st = pjsua_conf_connect(kSoundDevicePort, recorder_port_);
+            if (st != PJ_SUCCESS) {
+                log::safe::warn({"call ", id_, ": recorder bridge connect mic->", recorder_port_, " failed (",
+                                 static_cast<int>(st), ")"});
+            }
+            rec_mic_linked_ = true;
+        } else if (!want_mic && (rec_mic_linked_ || mic_reported)) {
+            if (mic_reported) {
+                (void)pjsua_conf_disconnect(kSoundDevicePort, recorder_port_);
+            }
+            rec_mic_linked_ = false;
+        }
+    }
+
     // PJSUA2 2.17's MediaTransportInfo/StreamInfo do not expose SRTP state
     // (StreamInfo::proto stays RTP/AVP when optional SDES-SRTP is negotiated),
     // so read the transport's SRTP specific info through the PJSUA C API.
@@ -808,6 +1062,16 @@ private:
     DtmfLimiter dtmf_limiter_;
     uint64_t dtmf_dropped_ = 0;
     bool dtmf_flood_warned_ = false;
+
+    // Local WAV recorder (engine-thread confined).
+    pjsua_recorder_id recorder_id_ = PJSUA_INVALID_ID;
+    pjsua_conf_port_id recorder_port_ = PJSUA_INVALID_ID;
+    dg_recording_state recording_state_ = DG_RECORDING_NONE;
+    std::string recording_path_;
+    std::optional<std::chrono::steady_clock::time_point> recording_started_at_;
+    uint32_t recording_duration_ms_ = 0;
+    int rec_call_port_ = PJSUA_INVALID_ID;
+    bool rec_mic_linked_ = false;
 };
 
 // ---- CallManager ----------------------------------------------------------------
@@ -980,6 +1244,27 @@ dg_status CallManager::get_audio_level(dg_call_id id, float& remote, float& loca
     return call->do_get_audio_level(remote, local);
 }
 
+dg_status CallManager::start_recording(dg_call_id id, const char* output_path) {
+    DG_ASSERT_ENGINE_THREAD();
+    SipCall* call = find(id);
+    if (!call) return fail(DG_ERR_NOT_FOUND, "unknown call id " + std::to_string(id));
+    return call->do_start_recording(output_path);
+}
+
+dg_status CallManager::stop_recording(dg_call_id id) {
+    DG_ASSERT_ENGINE_THREAD();
+    SipCall* call = find(id);
+    if (!call) return fail(DG_ERR_NOT_FOUND, "unknown call id " + std::to_string(id));
+    return call->do_stop_recording();
+}
+
+dg_status CallManager::get_recording_state(dg_call_id id, dg_recording_state& out_state, uint32_t& out_duration_ms) {
+    DG_ASSERT_ENGINE_THREAD();
+    SipCall* call = find(id);
+    if (!call) return fail(DG_ERR_NOT_FOUND, "unknown call id " + std::to_string(id));
+    return call->do_get_recording_state(out_state, out_duration_ms);
+}
+
 dg_status CallManager::transfer(dg_call_id id, const char* destination) {
     DG_ASSERT_ENGINE_THREAD();
     if (dg_status s = validate_call_destination(destination); s != DG_OK) return s;
@@ -1010,6 +1295,9 @@ void CallManager::set_transfer_timing(const CallTransfers::Timing& timing) {
 }
 
 void CallManager::on_call_ending(dg_call_id id) noexcept {
+    if (SipCall* call = find(id); call && call->is_recording()) {
+        call->finalize_recording(DG_RECORDING_STOPPED, std::nullopt, true);
+    }
     try {
         transfers_.on_call_ended(id);
     } catch (...) {
@@ -1328,7 +1616,13 @@ void CallManager::end_unanswered_incoming_for_network_change() noexcept {
 
 void CallManager::destroy_all() noexcept {
     hangup_all();
+    for (auto& [id, call] : live_) {
+        if (call->is_recording()) call->finalize_recording(DG_RECORDING_STOPPED, std::nullopt, true);
+    }
     while (!live_.empty()) retire(live_.begin()->first);  // only if ENDED could not be queued
+    for (auto& call : graveyard_) {
+        if (call->is_recording()) call->finalize_recording(DG_RECORDING_STOPPED, std::nullopt, false);
+    }
     transfers_.terminate_all();  // before libDestroy: no REFER subscription outlives the engine
     graveyard_.clear();  // shutdown: every call was hung up; slots are left to libDestroy
 }

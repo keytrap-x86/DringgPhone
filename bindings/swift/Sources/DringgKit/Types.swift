@@ -148,6 +148,26 @@ public enum AudioState: Sendable, Hashable {
     }
 }
 
+/// Local call recording state (`dg_recording_state`), reported by `Event.callRecording` and `HistoryEntry.recordingStatus`.
+public enum RecordingState: Sendable, Hashable {
+    case none
+    case active
+    case stopped
+    case failed
+    case unknown(Int32)
+    init(raw: Int32) {
+        switch raw {
+        case 0: self = .none; case 1: self = .active; case 2: self = .stopped; case 3: self = .failed
+        default: self = .unknown(raw)
+        }
+    }
+    public var rawValue: Int32 {
+        switch self {
+        case .none: 0; case .active: 1; case .stopped: 2; case .failed: 3; case .unknown(let v): v
+        }
+    }
+}
+
 /// Who decides when the sound device may be opened (`dg_audio_session_mode`).
 public enum AudioSessionMode: Sendable, Hashable {
     /// The core opens the device as soon as a call needs it (desktop behaviour; default).
@@ -351,6 +371,8 @@ public enum Event: Sendable {
     case historyChanged
     /// Initial, remote NOTIFY, or terminal status for a presence subscription. Termination is `.unknown`.
     case presence(PresenceUpdate)
+    /// Local WAV call recording state transition (`dg_recording_state`).
+    case callRecording(accountID: AccountID, callID: CallID, state: RecordingState, durationMs: UInt32, path: String, reason: String)
     /// Event type from a newer core.
     case unknown(type: Int32)
 }

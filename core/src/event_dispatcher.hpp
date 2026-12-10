@@ -32,6 +32,9 @@ struct Event {
     std::optional<std::string> push_token;      // DG_EVENT_CALL_STATE of an incoming call (PUSH-002)
     dg_presence_id presence_id = DG_INVALID_ID;
     int32_t presence_state = DG_PRESENCE_UNKNOWN;
+    int32_t recording_state = DG_RECORDING_NONE;
+    uint32_t recording_duration_ms = 0;
+    std::optional<std::string> recording_path;
 };
 
 class EventDispatcher {

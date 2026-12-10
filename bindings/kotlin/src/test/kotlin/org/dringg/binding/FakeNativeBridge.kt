@@ -145,6 +145,16 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
     }
     override fun callTransfer(handle: Long, call: Int, destination: ByteArray) =
         fail("callTransfer") ?: ok("transfer:$call:${s(destination)}")
+    override fun callStartRecording(handle: Long, call: Int, outputPath: ByteArray) =
+        fail("callStartRecording") ?: ok("startRecording:$call:${s(outputPath)}")
+    override fun callStopRecording(handle: Long, call: Int) =
+        fail("callStopRecording") ?: ok("stopRecording:$call")
+    override fun callGetRecordingState(handle: Long, call: Int, outState: IntArray, outDurationMs: LongArray): Int {
+        fail("callGetRecordingState")?.let { return it }
+        outState[0] = RecordingState.None.raw
+        outDurationMs[0] = 0L
+        return ok("recordingState:$call")
+    }
 
     override fun audioDeviceCount(handle: Long, outCount: IntArray): Int {
         outCount[0] = devices.size
@@ -239,11 +249,14 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
         val e = history.getOrNull(offset) ?: return StatusCode.NotFound.raw
         ints[0] = e.direction.raw; ints[1] = if (e.answered) 1 else 0; ints[2] = if (e.missed) 1 else 0
         ints[3] = if (e.srtp) 1 else 0; ints[4] = e.endSipStatus
+        if (ints.size > 5) ints[5] = e.recordingStatus.raw
         longs[0] = e.id; longs[1] = e.startedAt ?: 0; longs[2] = e.answeredAt ?: 0; longs[3] = e.endedAt ?: 0
         longs[4] = e.durationMs
+        if (longs.size > 5) longs[5] = e.recordingDurationMs
         strings[0] = e.remoteUri.encodeToByteArray(); strings[1] = e.remoteDisplay.encodeToByteArray()
         strings[2] = (e.accountUuid ?: "").encodeToByteArray(); strings[3] = e.accountLabel.encodeToByteArray()
         strings[4] = e.endReason.encodeToByteArray(); strings[5] = e.codec.encodeToByteArray()
+        if (strings.size > 6) strings[6] = e.recordingPath.encodeToByteArray()
         return 0
     }
 

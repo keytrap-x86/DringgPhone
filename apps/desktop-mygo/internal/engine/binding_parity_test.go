@@ -61,6 +61,15 @@ func (b *commandBinding) NetworkChange() error { return b.record("network") }
 func (b *commandBinding) CallAudioLevel(id int32) (float32, float32, error) {
 	return 0.25, 0.5, b.record("audioLevel", id)
 }
+func (b *commandBinding) CallStartRecording(id int32, path string) error {
+	return b.record("startRecording", id, path)
+}
+func (b *commandBinding) CallStopRecording(id int32) error {
+	return b.record("stopRecording", id)
+}
+func (b *commandBinding) CallRecordingState(id int32) (int32, uint32, error) {
+	return dgcore.RecordingNone, 0, b.record("recordingState", id)
+}
 func (b *commandBinding) CallStats(id int32) (dgcore.CallStats, error) {
 	return dgcore.CallStats{RxPackets: 17, TxPackets: 19}, b.record("stats", id)
 }

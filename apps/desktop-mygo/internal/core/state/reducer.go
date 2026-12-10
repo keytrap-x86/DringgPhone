@@ -48,7 +48,7 @@ func normalizeEvent(event domain.Event) (domain.Event, bool) {
 		return nil, false
 	case domain.PresenceEvent, domain.RegistrationEvent, domain.CallStateEvent, domain.CallMediaEvent, domain.DtmfEvent,
 		domain.AudioDevicesChangedEvent, domain.CallTransferEvent, domain.HistoryChangedEvent, domain.AudioStateEvent,
-		domain.UnknownEvent:
+		domain.CallRecordingEvent, domain.UnknownEvent:
 		return e, true
 	case *domain.PresenceEvent:
 		if e != nil {
@@ -83,6 +83,10 @@ func normalizeEvent(event domain.Event) (domain.Event, bool) {
 			return *e, true
 		}
 	case *domain.AudioStateEvent:
+		if e != nil {
+			return *e, true
+		}
+	case *domain.CallRecordingEvent:
 		if e != nil {
 			return *e, true
 		}
@@ -240,6 +244,32 @@ func apply(s *AppState, event domain.Event, now domain.Timestamp) bool {
 		default: // NotAnAudioState and unknown values
 			return false
 		}
+		return true
+
+	case domain.CallRecordingEvent:
+		if c, ok := s.Calls[e.Call]; ok && c.IsEnded() {
+			return false
+		}
+		c := callOrNew(s, e.Call)
+		c.Recording = e.State
+		c.RecordingDurationMs = e.DurationMs
+		if e.Path != "" {
+			c.RecordingPath = e.Path
+		}
+		switch e.State {
+		case domain.RecordingActive:
+			c.RecordingStartTime = domain.Some(now)
+			c.RecordingError = ""
+		case domain.RecordingStopped:
+			c.RecordingStartTime = domain.None[domain.Timestamp]()
+			c.RecordingError = ""
+		case domain.RecordingFailed:
+			c.RecordingStartTime = domain.None[domain.Timestamp]()
+			c.RecordingError = e.Reason
+		default:
+			c.RecordingStartTime = domain.None[domain.Timestamp]()
+		}
+		s.Calls[e.Call] = c
 		return true
 
 	case domain.PresenceEvent, domain.DtmfEvent, domain.UnknownEvent:

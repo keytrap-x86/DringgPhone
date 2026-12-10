@@ -335,8 +335,8 @@ func TestDecodeEventHonoursStructSize(t *testing.T) {
 	if got := decode(62); got.RemoteURI != "sip:alice@example.org" || got.Reason != "" || got.Codec != "" {
 		t.Errorf("size 62: %+v", got)
 	}
-	if got := decode(96); got != wantFull {
-		t.Errorf("size 96: %+v", got)
+	if got := decode(112); got != wantFull {
+		t.Errorf("size 112: %+v", got)
 	}
 	if got := decode(256); got != wantFull { // a newer core: extra bytes ignored, never read past the known layout
 		t.Errorf("size 256: %+v", got)
@@ -349,7 +349,7 @@ func TestDecodeEventRecordsReportedSize(t *testing.T) {
 	c := goldEvent(&keep)
 	before := Stats().EventSizeMismatches
 	ev := decodeEvent(unsafe.Pointer(&c))
-	if ev.CallID != 4 || cbEventSize.Load() != 96 || Stats().EventSizeMismatches != before {
+	if ev.CallID != 4 || cbEventSize.Load() != 112 || Stats().EventSizeMismatches != before {
 		t.Fatalf("size %d mismatches %d->%d", cbEventSize.Load(), before, Stats().EventSizeMismatches)
 	}
 	runtime.KeepAlive(keep)

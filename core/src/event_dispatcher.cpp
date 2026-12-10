@@ -54,6 +54,9 @@ void EventDispatcher::run() {
         out.push_token = c_str_or_null(ev->push_token);
         out.presence_id = ev->presence_id;
         out.presence_state = ev->presence_state;
+        out.recording_state = ev->recording_state;
+        out.recording_duration_ms = ev->recording_duration_ms;
+        out.recording_path = c_str_or_null(ev->recording_path);
         try {
             cb_(&out, user_data_);
         } catch (...) {

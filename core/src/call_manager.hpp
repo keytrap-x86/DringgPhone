@@ -110,6 +110,7 @@ inline constexpr uint32_t kMaxQueuedDtmf = 16;
 // Pure validation helpers (set the last error detail on failure).
 dg_status validate_call_destination(const char* destination);
 dg_status validate_dtmf_digits(const char* digits);
+dg_status validate_recording_path(const char* output_path);
 
 // Token bucket for received DTMF digits of one call: a burst of kBurst digits,
 // refilled at kPerSecond digits per second (RFC 4733 senders, people and IVRs
@@ -150,6 +151,9 @@ public:
     dg_status send_dtmf(dg_call_id id, const char* digits);
     dg_status get_stats(dg_call_id id, dg_call_stats& out);
     dg_status get_audio_level(dg_call_id id, float& remote, float& local);
+    dg_status start_recording(dg_call_id id, const char* output_path);
+    dg_status stop_recording(dg_call_id id);
+    dg_status get_recording_state(dg_call_id id, dg_recording_state& out_state, uint32_t& out_duration_ms);
     dg_status transfer(dg_call_id id, const char* destination);
     dg_status transfer_attended(dg_call_id id, dg_call_id consultation);
     // Engine-thread-only guard for automatic account route replacement.

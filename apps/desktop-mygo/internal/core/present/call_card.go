@@ -24,6 +24,8 @@ const (
 	// CardMoveToDevice is "Move to device" (the call handoff). The presentation never lists it: the screens add it when the
 	// handoff is available for the call (ui/vm.MoveActionOf).
 	CardMoveToDevice
+	// CardRecord toggles local WAV call recording. Added by ui/vm for active calls.
+	CardRecord
 )
 
 // Security is the encryption indicator of a card.
@@ -58,6 +60,9 @@ type CallCardPresentation struct {
 	// AutoDismissAfterSecs: absent = stays until dismissed (failures, missed calls and unread transfer messages are
 	// never hidden by a timer).
 	AutoDismissAfterSecs domain.Option[float64]
+	Recording            domain.RecordingState
+	RecordingPath        string
+	RecordingError       string
 }
 
 // RemoteNameLimit is the longest remote name a call card or row shows.
@@ -146,6 +151,9 @@ func MakeCallCardPresentation(loc i18n.Localizer, c domain.CallInfo, accountTitl
 		Transfer:             MakeTransferPresentation(loc, c.Transfer),
 		TransferEnabled:      transferEnabled,
 		AutoDismissAfterSecs: autoDismiss,
+		Recording:            c.Recording,
+		RecordingPath:        c.RecordingPath,
+		RecordingError:       c.RecordingError,
 	}
 }
 

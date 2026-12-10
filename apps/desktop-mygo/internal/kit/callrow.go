@@ -103,6 +103,8 @@ type CallRowProps struct {
 	// (the call the card shows).
 	OnSpeaker      bool
 	OnSpeakerLabel string
+	// RecordingLabel is the short recording badge (e.g. "REC") shown when recording is active.
+	RecordingLabel string
 	// Overflow, when set, adds entries to the overflow menu (Transfer...);
 	// OverflowOpen is the caller's open flag (required for a menu), OverflowLabel
 	// the trigger's name ("More actions").
@@ -414,6 +416,15 @@ func rowName(c *ui.Context, env theme.Env, p *CallRowProps, grow bool) {
 		Text(c, p.Name, tokens.CallRowName).SingleLine().Shrink(1).MinWidth(0)
 		if p.OnSpeaker {
 			ui.Icon(c, IconVolume2).FontSize(tokens.StateIconSize).Shrink(0).TextColor(env.P.Accent).Label(p.OnSpeakerLabel)
+		}
+		if p.RecordingLabel != "" {
+			tone := CallToneColors(env, ToneDanger)
+			ui.Row(c.Key("rec-badge")).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
+				Padding(tokens.BadgePaddingY, tokens.BadgePaddingX).Radius(tokens.Radius).
+				Background(tone.Soft).Border(tokens.BorderWidth, tone.Border).TextColor(tone.Text).
+				Role(ui.RoleStatus).Label(p.RecordingLabel).Children(func() {
+				Text(c, p.RecordingLabel, tokens.BadgeText).SingleLine().Shrink(0).TextColor(tone.Text)
+			})
 		}
 	})
 }

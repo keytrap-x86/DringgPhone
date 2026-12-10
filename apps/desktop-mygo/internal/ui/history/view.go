@@ -14,6 +14,7 @@ import (
 	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/tokens"
+	uistr "dringgphone/desktop/internal/ui"
 	"dringgphone/desktop/internal/ui/shell"
 	"dringgphone/desktop/internal/ui/vm"
 )
@@ -153,7 +154,7 @@ func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 		auto := d.focusSearch
 		d.focusSearch = false
 		sr := kit.SearchField(c, kit.SearchFieldProps{Key: d.searchGen, Value: &d.query, Placeholder: tr(loc, strSearchPlaceholder), AccessLabel: tr(loc, strSearchLabel),
-			ClearLabel: tr(loc, strClearSearch), AutoFocus: auto})
+			ClearLabel: uistr.T(loc, uistr.TransferClearSearch), AutoFocus: auto})
 		size := kit.SegmentedDefault
 		if f.Compact() {
 			size = kit.SegmentedTouch

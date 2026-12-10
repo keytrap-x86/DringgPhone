@@ -46,6 +46,7 @@ const (
 	ShortcutFind
 	ShortcutNew
 	KeyCapEnter
+	KeyCapDelete
 	KeyCapEscape
 	KeyCapShift
 	KeyCapCmd
@@ -157,6 +158,7 @@ var table = map[Key]entry{
 	ShortcutFind:             {"Search in the current screen", "Chercher dans l’écran courant", "", ""},
 	ShortcutNew:              {"New item in the current screen", "Nouvel élément dans l’écran courant", "", ""},
 	KeyCapEnter:              {"Enter", "Entrée", "", ""},
+	KeyCapDelete:             {"Delete", "Suppr", "", ""},
 	KeyCapEscape:             {"Esc", "Échap", "", ""},
 	KeyCapShift:              {"Shift", "Maj", "", ""},
 	KeyCapCmd:                {"Cmd", "Cmd", "", ""},
@@ -235,13 +237,16 @@ var table = map[Key]entry{
 	SavingWavTo:              {"Saving WAV to {path}", "Enregistrement WAV dans {path}", "", ""},
 }
 
+// Entry is a bilingual text (English and French) for a screen package's local string table.
+type Entry struct{ En, Fr string }
+
 // Tn is the text of a plural key for n: the singular form for 1 (and, in French, for 0), the other form otherwise.
 func Tn(loc i18n.Localizer, k Key, n int, args ...i18n.Arg) string {
 	e, ok := table[k]
 	if !ok {
 		return "?"
 	}
-	fr := isFrench(loc)
+	fr := IsFrench(loc)
 	one := n == 1 || (fr && n == 0)
 	s := e.en
 	switch {
@@ -256,7 +261,8 @@ func Tn(loc i18n.Localizer, k Key, n int, args ...i18n.Arg) string {
 	return fill(s, args)
 }
 
-func isFrench(loc i18n.Localizer) bool {
+// IsFrench reports whether loc is configured for French. A zero Localizer (nil language) is treated as English.
+func IsFrench(loc i18n.Localizer) bool {
 	lang := loc.Language()
 	return lang != nil && strings.HasPrefix(strings.ToLower(lang.Code), "fr")
 }
@@ -272,6 +278,15 @@ func fill(s string, args []i18n.Arg) string {
 	return strings.NewReplacer(pairs...).Replace(s)
 }
 
+// Lookup returns e.Fr when loc is French and e.En otherwise, replacing {name} placeholders from args.
+func Lookup(loc i18n.Localizer, e Entry, args ...i18n.Arg) string {
+	s := e.En
+	if IsFrench(loc) {
+		s = e.Fr
+	}
+	return fill(s, args)
+}
+
 // T is the text of k in the language of loc, with the {name} placeholders replaced by args. An unknown key is shown as
 // its number (never empty, never a panic).
 func T(loc i18n.Localizer, k Key, args ...i18n.Arg) string {
@@ -279,11 +294,7 @@ func T(loc i18n.Localizer, k Key, args ...i18n.Arg) string {
 	if !ok {
 		return "?"
 	}
-	s := e.en
-	if isFrench(loc) {
-		s = e.fr
-	}
-	return fill(s, args)
+	return Lookup(loc, Entry{En: e.en, Fr: e.fr}, args...)
 }
 
 func format(v any) string {
@@ -320,6 +331,24 @@ func Table() map[Key][2]string {
 	return out
 }
 
+// SliceTable converts a slice of entries into [English, French] pairs for completeness and typography tests.
+func SliceTable(entries []Entry) [][2]string {
+	out := make([][2]string, len(entries))
+	for i, e := range entries {
+		out[i] = [2]string{e.En, e.Fr}
+	}
+	return out
+}
+
+// MapTable converts a keyed map of entries into map[int][2]string for completeness and typography tests.
+func MapTable[K ~int](entries map[K]Entry) map[int][2]string {
+	out := make(map[int][2]string, len(entries))
+	for k, e := range entries {
+		out[int(k)] = [2]string{e.En, e.Fr}
+	}
+	return out
+}
+
 // FrenchTexts lists every French text of the table, the singular forms of the plural messages included (the typography test
 // reads them: a non-breaking space before ":", ";", "!", "?" and inside « », the curly apostrophe).
 func FrenchTexts() []string {
@@ -351,7 +380,7 @@ func ShortTime(loc i18n.Localizer, st present.ShortTime) string {
 		month = months[st.Month-1]
 	}
 	day := itoa(int64(st.Day))
-	if st.Day == 1 && isFrench(loc) {
+	if st.Day == 1 && IsFrench(loc) {
 		day = "1er"
 	}
 	if st.ThisYear {
@@ -369,7 +398,7 @@ func LongDate(loc i18n.Localizer, year int64, month, day int) string {
 		name = months[month-1]
 	}
 	d := itoa(int64(day))
-	if day == 1 && isFrench(loc) {
+	if day == 1 && IsFrench(loc) {
 		d = "1er"
 	}
 	return T(loc, RecentsDateYear, i18n.A("month", name), i18n.A("day", d), i18n.A("year", itoa(year)))

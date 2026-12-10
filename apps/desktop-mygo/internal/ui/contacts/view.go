@@ -13,6 +13,7 @@ import (
 	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/tokens"
+	uistr "dringgphone/desktop/internal/ui"
 	"dringgphone/desktop/internal/ui/shell"
 	"dringgphone/desktop/internal/ui/vm"
 )
@@ -117,7 +118,7 @@ func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 		var sr kit.SearchFieldResult
 		ui.Row(c.Key("search-row")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
 			sr = kit.SearchField(c, kit.SearchFieldProps{Key: d.searchGen, Value: &d.query, Placeholder: loc.T(i18n.ContactsSearch), AccessLabel: loc.T(i18n.ContactsSearch),
-				ClearLabel: tr(loc, strClearSearch), AutoFocus: auto, Disabled: !d.loaded})
+				ClearLabel: uistr.T(loc, uistr.TransferClearSearch), AutoFocus: auto, Disabled: !d.loaded})
 			if narrow {
 				files()
 			}

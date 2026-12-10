@@ -30,6 +30,7 @@ import (
 	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/core/state"
 	"dringgphone/desktop/internal/kit"
+	uistr "dringgphone/desktop/internal/ui"
 	"dringgphone/desktop/internal/ui/shell"
 	"dringgphone/desktop/internal/ui/vm"
 )
@@ -639,7 +640,7 @@ func (d *Dest) Shortcuts(os kit.OS, loc i18n.Localizer) []shell.Shortcut {
 	if os == kit.Darwin {
 		mod, modName = ui.Super, "Cmd"
 	}
-	del, delCap := ui.KeyDelete, tr(loc, strKeyCapDelete)
+	del, delCap := ui.KeyDelete, uistr.T(loc, uistr.KeyCapDelete)
 	if os == kit.Darwin {
 		del = ui.KeyBackspace // the Delete key of a Mac keyboard deletes backwards
 	}

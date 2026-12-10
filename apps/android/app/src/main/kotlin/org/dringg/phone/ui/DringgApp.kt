@@ -84,6 +84,7 @@ import org.dringg.phone.ui.components.DringgSnackbarHost
 import org.dringg.phone.ui.components.ErrorBanner
 import org.dringg.phone.ui.components.LocalSnackbarHostState
 import org.dringg.phone.ui.screens.AccountFormScreen
+import org.dringg.phone.ui.screens.AudioOutputSheet
 import org.dringg.phone.ui.screens.CallActions
 import org.dringg.phone.ui.screens.CallsScreen
 import org.dringg.phone.ui.screens.ContactsScreen
@@ -259,6 +260,8 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
     val localAccountIds by vm.localAccountIds.collectAsStateWithLifecycle()
     val localNetworkBlockedAccounts by vm.localNetworkBlockedAccounts.collectAsStateWithLifecycle()
     val localNetworkPromptRequested by vm.localNetworkPromptRequested.collectAsStateWithLifecycle()
+    val callAudio by vm.callAudio.collectAsStateWithLifecycle()
+    val audioSheetOpen by vm.audioSheetOpen.collectAsStateWithLifecycle()
     val inlineError by vm.inlineError.collectAsStateWithLifecycle()
     val hostedState = vm.hostedGateway?.state?.collectAsStateWithLifecycle()?.value
     LifecycleResumeEffect(vm.hostedGateway) {
@@ -319,7 +322,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
     val showCallOverlay = state.calls.isNotEmpty() && !callScreenMinimized
     val showReturnToCallBar = state.liveCalls.isNotEmpty() && callScreenMinimized
 
-    BackHandler(enabled = transfer != null || move != null || overlay != null || showCallOverlay || tab != Tab.Keypad) { vm.back() }
+    BackHandler(enabled = audioSheetOpen || transfer != null || move != null || overlay != null || showCallOverlay || tab != Tab.Keypad) { vm.back() }
 
     CompositionLocalProvider(LocalSnackbarHostState provides snackbarHostState) {
         Scaffold(
@@ -376,7 +379,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
                         diagnosticsActions,
                     )
                     null -> if (showCallOverlay) {
-                        CallsTabHost(vm, state, micGranted, answerIncoming, openAppSettings, handoffInputs)
+                        CallsTabHost(vm, state, micGranted, callAudio, answerIncoming, openAppSettings, handoffInputs)
                     } else when (tab) {
                         Tab.Keypad -> KeypadScreen(
                             state, dial, vm.padSendsTones(),
@@ -428,6 +431,9 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
         )
     }
     move?.let { m -> org.dringg.phone.ui.screens.MoveSheet(m, vm::toggleMoveTarget, vm::submitMove, vm::closeMove) }
+    if (audioSheetOpen && callAudio.canPickRoute) {
+        AudioOutputSheet(callAudio, vm::selectAudioEndpoint, vm::closeAudioSheet)
+    }
 }
 
 /** Pinned green bar shown above tabs while a live call is minimized; isolates the 1 Hz duration ticker to the bar. */
@@ -481,12 +487,13 @@ private fun CallsTabHost(
     vm: AppViewModel,
     state: org.dringg.app.core.state.AppState,
     micGranted: Boolean,
+    callAudio: org.dringg.phone.telecom.CallAudioState,
     answerIncoming: (org.dringg.app.core.domain.CallId) -> Unit,
     openAppSettings: () -> Unit,
     handoffInputs: org.dringg.app.core.handoff.HandoffInputs,
 ) {
     val now by vm.now.collectAsStateWithLifecycle()
-    val callActions = remember(vm, answerIncoming, openAppSettings, handoffInputs) {
+    val callActions = remember(vm, answerIncoming, openAppSettings, handoffInputs, callAudio) {
         CallActions(
             answer = answerIncoming, decline = vm::hangUp, hangUp = vm::hangUp,
             toggleMute = vm::toggleMute, toggleHold = vm::toggleHold, switchTo = vm::switchTo, hold = vm::hold,
@@ -496,6 +503,7 @@ private fun CallsTabHost(
             onMinimize = vm::minimizeCallScreen,
             completeSupervisedTransfer = vm::completeSupervisedTransfer,
             cancelSupervisedTransfer = vm::cancelSupervisedTransfer,
+            audioState = callAudio, onAudioTap = vm::onAudioControlTap, dismissAudioError = vm::dismissAudioError,
         )
     }
     CallsScreen(state, now, micGranted, callActions, modifier = Modifier.testTag("callOverlay"))

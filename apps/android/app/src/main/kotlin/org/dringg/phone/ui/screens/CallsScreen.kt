@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +44,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -93,6 +96,9 @@ import org.dringg.app.core.state.AppState
 import org.dringg.app.core.state.SupervisedTransfer
 import org.dringg.app.core.state.SupervisedTransferPhase
 import org.dringg.app.core.state.TransferMode
+import org.dringg.phone.telecom.AudioEndpoint
+import org.dringg.phone.telecom.AudioEndpointType
+import org.dringg.phone.telecom.CallAudioState
 import org.dringg.phone.ui.MoveUi
 import org.dringg.phone.ui.TransferUi
 import org.dringg.phone.ui.components.AdaptiveDialKey
@@ -130,6 +136,10 @@ class CallActions(
     val onMinimize: () -> Unit = {},
     val completeSupervisedTransfer: (CallId) -> Unit = {},
     val cancelSupervisedTransfer: (CallId) -> Unit = {},
+    /** Live Telecom audio-routing state and actions. */
+    val audioState: CallAudioState = CallAudioState.Unavailable,
+    val onAudioTap: () -> Unit = {},
+    val dismissAudioError: () -> Unit = {},
 )
 
 @Composable
@@ -166,6 +176,13 @@ fun CallsScreen(state: AppState, now: Timestamp, microphoneGranted: Boolean, act
         }
         CallList.nothingOnSpeakerHint(state)?.let { NoticeRow(it, isError = false) }
         AudioNotice.make(state)?.let { n -> NoticeRow(n.text, isError = n.kind == AudioNoticeKind.Failed, detail = n.detail) }
+        if (actions.audioState.switchFailed && state.liveCalls.isNotEmpty()) {
+            NoticeRow(
+                stringResource(R.string.audio_switch_failed),
+                isError = true,
+                modifier = Modifier.fillMaxWidth().testTag("audioSwitchError"),
+            ) { TextButton(onClick = actions.dismissAudioError) { Text(stringResource(R.string.action_dismiss)) } }
+        }
         if (!microphoneGranted && state.liveCalls.isNotEmpty()) {
             NoticeRow(
                 stringResource(R.string.mic_off_notice),
@@ -280,9 +297,11 @@ private fun Controls(state: AppState, c: CallInfo, card: CallCardPresentation, a
                 { actions.toggleMute(c.id) }, enabled = canMute, on = card.muted, stateText = stringResource(if (card.muted) R.string.control_state_on else R.string.control_state_off),
             )
             CallControl(stringResource(R.string.control_keypad), DringgIcons.Dialpad, openKeypad, enabled = keypad)
-            CallControl(
-                stringResource(R.string.control_speaker), DringgIcons.Speaker, {}, enabled = false,
-                hint = stringResource(R.string.hint_speaker_routing),
+            AudioRouteControl(
+                audio = actions.audioState,
+                enabled = !c.isEnded && c.state != CallState.Incoming,
+                onTap = actions.onAudioTap,
+                modifier = Modifier.testTag("audioRouteControl"),
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -743,6 +762,134 @@ private fun TransferModeSegment(selected: TransferMode, enabled: Boolean, onSele
             }
         }
     }
+}
+
+/**
+ * Speaker / Audio output control shared between the main in-call 3x2 grid and the restricted lock-screen call screen.
+ * Toggles directly between earpiece and speaker when no external audio routes exist; adapts to "Audio" with the active
+ * route icon and opens [AudioOutputSheet] when Bluetooth or wired headset routes are present.
+ */
+@Composable
+fun AudioRouteControl(
+    audio: CallAudioState,
+    enabled: Boolean,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val canControl = enabled && audio.canControlAudio
+    val pickerMode = audio.canPickRoute
+    val label = stringResource(if (pickerMode) R.string.control_audio else R.string.control_speaker)
+    val icon = if (pickerMode) audioEndpointIcon(audio.activeEndpoint?.type) else DringgIcons.Speaker
+    val active = canControl && (if (pickerMode) audio.isHighlighted else audio.isSpeakerOn)
+    val stateText = when {
+        !canControl -> null
+        pickerMode -> audio.activeEndpoint?.let { audioEndpointLabel(it) }
+        else -> stringResource(if (audio.isSpeakerOn) R.string.control_state_on else R.string.control_state_off)
+    }
+    val hint = when {
+        !audio.available -> stringResource(R.string.hint_audio_routing_unavailable)
+        !canControl -> stringResource(R.string.hint_audio_routing_unavailable)
+        pickerMode -> stringResource(R.string.hint_audio_picker)
+        else -> stringResource(R.string.hint_speaker_toggle)
+    }
+    CallControl(
+        label = label,
+        icon = icon,
+        onClick = onTap,
+        modifier = modifier,
+        enabled = canControl,
+        on = active,
+        stateText = stateText,
+        hint = hint,
+    )
+}
+
+/** Material 3 bottom sheet for choosing between available Telecom audio output endpoints. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AudioOutputSheet(
+    audio: CallAudioState,
+    onSelect: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onClose) {
+        Column(
+            Modifier
+                .padding(horizontal = MobileSize.GUTTER.dp)
+                .padding(bottom = 24.dp)
+                .testTag("audioOutputSheet"),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                stringResource(R.string.audio_sheet_title),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                    .semantics { heading() },
+            )
+            for (endpoint in audio.availableEndpoints) {
+                val selected = endpoint.id == audio.activeEndpoint?.id
+                val routeLabel = audioEndpointLabel(endpoint)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) Colors.ACCENT_SUBTLE.color() else Color.Transparent,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(endpoint.id) },
+                            )
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("audioRoute_${endpoint.id}"),
+                    ) {
+                        Icon(
+                            audioEndpointIcon(endpoint.type),
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                            tint = if (selected) Colors.ACCENT.color() else Colors.TEXT_SECONDARY.color(),
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        Text(
+                            routeLabel,
+                            style = if (selected) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                            color = Colors.TEXT.color(),
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (selected) {
+                            Icon(
+                                DringgIcons.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                                tint = Colors.ACCENT.color(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun audioEndpointIcon(type: AudioEndpointType?): ImageVector = when (type) {
+    AudioEndpointType.Bluetooth -> DringgIcons.BluetoothAudio
+    AudioEndpointType.WiredHeadset -> DringgIcons.Headset
+    AudioEndpointType.Speaker -> DringgIcons.Speaker
+    AudioEndpointType.Earpiece, AudioEndpointType.Streaming, AudioEndpointType.Unknown, null -> DringgIcons.Phone
+}
+
+@Composable
+private fun audioEndpointLabel(endpoint: AudioEndpoint): String = when (endpoint.type) {
+    AudioEndpointType.Earpiece -> stringResource(R.string.audio_route_earpiece)
+    AudioEndpointType.Speaker -> stringResource(R.string.audio_route_speaker)
+    AudioEndpointType.WiredHeadset -> stringResource(R.string.audio_route_wired_headset)
+    AudioEndpointType.Bluetooth -> endpoint.name.ifBlank { stringResource(R.string.audio_route_bluetooth) }
+    AudioEndpointType.Streaming, AudioEndpointType.Unknown -> endpoint.name.ifBlank { stringResource(R.string.audio_route_other) }
 }
 
 private fun accountTitle(s: AppState, c: CallInfo): String? = org.dringg.app.core.presentation.accountTitleIn(s, c)

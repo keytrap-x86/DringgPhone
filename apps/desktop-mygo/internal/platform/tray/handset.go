@@ -173,11 +173,6 @@ func (m *mask) addDisc(c pt, r float64) {
 	m.eachPixel(func(x, y float64, v *float64) { *v = math.Max(*v, cover(math.Hypot(x-c.x, y-c.y)-r)) })
 }
 
-// cutDisc removes a disc (with a soft edge).
-func (m *mask) cutDisc(c pt, r float64) {
-	m.eachPixel(func(x, y float64, v *float64) { *v *= 1 - cover(math.Hypot(x-c.x, y-c.y)-r) })
-}
-
 // ring paints an annulus.
 func (m *mask) ring(c pt, inner, outer float64) {
 	m.eachPixel(func(x, y float64, v *float64) {

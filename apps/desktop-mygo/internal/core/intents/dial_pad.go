@@ -3,7 +3,6 @@ package intents
 import (
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"dringgphone/desktop/internal/core/contacts"
@@ -406,22 +405,4 @@ func (m *TransferSheetModel) Submit(store *Store) bool {
 		return false
 	}
 	return true
-}
-
-// ---- Rust str::to_lowercase (the contacts package keeps its copy private) ----
-
-func isCased(r rune) bool {
-	return unicode.IsUpper(r) || unicode.IsLower(r) || unicode.IsTitle(r) ||
-		unicode.Is(unicode.Other_Lowercase, r) || unicode.Is(unicode.Other_Uppercase, r)
-}
-
-func isCaseIgnorable(r rune) bool {
-	if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk) {
-		return true
-	}
-	switch r {
-	case '\'', '.', ':', 0xB7, 0x387, 0x55F, 0x5F4, 0x2018, 0x2019, 0x2024, 0x2027, 0xFE13, 0xFE52, 0xFE55, 0xFF07, 0xFF0E, 0xFF1A:
-		return true
-	}
-	return false
 }

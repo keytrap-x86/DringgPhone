@@ -94,15 +94,6 @@ func (w *Window) handoffDone(id string) func(error) {
 	}
 }
 
-// handoffLatchKeys are the latch keys of the incoming handoffs (kept with the calls' by observe).
-func (w *Window) handoffLatchKeys() []any {
-	var out []any
-	for _, in := range w.snap.Handoff.Incoming {
-		out = append(out, "handoff:"+in.ID)
-	}
-	return out
-}
-
 // popupHandoff is the incoming panel (PopupView) of the first incoming handoff: the takeover card in its popup form, with the
 // same latch, re-arm and shortcuts as a ringing call's; Take over brings the main window forward, as Answer does.
 func (w *Window) popupHandoff(c *ui.Context, s app.Snapshot, open func()) {

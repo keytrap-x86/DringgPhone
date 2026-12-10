@@ -166,6 +166,10 @@
     <string name="diag_title">Diagnostic</string>
     <string name="diag_intro">Pour l’assistance : état du moteur, réseau, comptes et dernières lignes du journal du moteur. Les mots de passe ne sont jamais journalisés, mais le journal contient les adresses IP du serveur et de l’appareil. Rien n’est envoyé sans que vous le partagiez.</string>
     <string name="diag_share_chooser">Partager le diagnostic</string>
+    <string name="diag_pause">Mettre en pause</string>
+    <string name="diag_resume">Reprendre</string>
+    <string name="diag_updates_live">Mises à jour en direct</string>
+    <string name="diag_updates_paused">Mises à jour en pause</string>
     <string name="diag_log_level">Niveau du journal du moteur</string>
     <string name="diag_this_launch">Ce lancement : %1$s. Un changement s’applique au prochain lancement ; Trace n’est utilisé que pour un seul lancement.</string>
     <string name="diag_report">Rapport</string>

@@ -2,6 +2,7 @@ package org.dringg.phone
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.view.KeyEvent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -21,8 +22,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -38,10 +42,16 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.Locale
+import org.dringg.app.core.domain.AccountId
 import org.dringg.app.core.domain.PresentableError
+import org.dringg.app.core.domain.RegistrationState
+import org.dringg.app.core.domain.StoredAccount
+import org.dringg.app.core.domain.Uuid
 import org.dringg.app.core.i18n.L10n
 import org.dringg.app.core.presentation.AppearanceMode
 import org.dringg.app.core.presentation.AppStatus
+import org.dringg.app.core.state.AccountProfile
+import org.dringg.app.core.state.AccountState
 import org.dringg.app.core.state.AppState
 import org.dringg.app.core.state.EngineStatus
 import org.dringg.phone.ui.BottomNavigation
@@ -69,6 +79,72 @@ class KeypadLayoutTest {
     @Test fun largeTextFrench() = exercise("fr", 320, 480, 2f)
     @Test fun landscapeEnglish() = exercise("en", 640, 360, 2f)
     @Test fun landscapeFrench() = exercise("fr", 640, 360, 2f)
+
+    @Test fun accountSelectorSemantics() {
+        val base = instrumentation.targetContext
+        val configuration = Configuration(base.resources.configuration).apply {
+            setLocale(Locale.ENGLISH)
+            fontScale = 1f
+        }
+        val context = base.createConfigurationContext(configuration)
+        val officeId = Uuid.of(11)
+        val studioId = Uuid.of(12)
+        val officeEngine = AccountId(1)
+        val studioEngine = AccountId(2)
+        val appState = AppState(
+            engine = EngineStatus.Running,
+            accounts = mapOf(
+                officeEngine to AccountState(officeEngine, registration = RegistrationState.Registered),
+                studioEngine to AccountState(studioEngine, registration = RegistrationState.Registered),
+            ),
+            profiles = listOf(
+                AccountProfile(StoredAccount(officeId, "desk", "office.example.test", displayName = "Office"), engineId = officeEngine),
+                AccountProfile(StoredAccount(studioId, "studio", "studio.example.test", displayName = "Studio"), engineId = studioEngine),
+            ),
+        )
+        var dial by mutableStateOf(DialUi(selectedProfile = officeId))
+        val actions = KeypadActions(
+            press = {}, longPressZero = {}, backspace = {}, clear = {}, textChanged = {},
+            call = {}, setPadMode = {}, selectProfile = { dial = dial.copy(selectedProfile = it) },
+            dismissError = {}, addAccount = {}, editAccount = {}, retryRegistration = {},
+        )
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalContext provides context,
+                LocalConfiguration provides configuration,
+                LocalDensity provides Density(1f, 1f),
+            ) {
+                DringgTheme(AppearanceMode.Light) {
+                    Box(Modifier.requiredSize(360.dp, 640.dp)) {
+                        KeypadScreen(appState, dial, false, actions, Modifier.testTag("keypadViewport"))
+                    }
+                }
+            }
+        }
+
+        val collapsed = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.settings_details_collapsed))
+        val expanded = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.settings_details_expanded))
+
+        compose.onNodeWithTag("accountSelector").assertIsDisplayed().assert(collapsed)
+        compose.onNodeWithTag("accountSelector").performClick()
+        compose.onNodeWithTag("accountSelector").assert(expanded)
+        compose.onNodeWithTag("accountOption_$officeId").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithTag("accountOption_$studioId").assertIsDisplayed().assertIsNotSelected()
+
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
+        compose.onNodeWithTag("accountSelector").assert(collapsed)
+
+        compose.onNodeWithTag("accountSelector").performClick()
+        compose.onNodeWithTag("accountSelector").assert(expanded)
+        compose.onNodeWithTag("accountOption_$studioId").performClick()
+        assertEquals(studioId, dial.selectedProfile)
+        compose.onNodeWithTag("accountSelector").assert(collapsed)
+
+        compose.onNodeWithTag("accountSelector").performClick()
+        compose.onNodeWithTag("accountOption_$officeId").assertIsDisplayed().assertIsNotSelected()
+        compose.onNodeWithTag("accountOption_$studioId").assertIsDisplayed().assertIsSelected()
+    }
 
     private fun exercise(language: String, width: Int, height: Int, fontScale: Float) {
         val previousLanguage = L10n.current.language

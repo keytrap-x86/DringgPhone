@@ -280,6 +280,8 @@ class Registry:
         The account-scoped monotonic token contains no device identity or credential. Saturation cannot
         wrap/reuse a token; an exhausted token remains at its signed SQLite integer maximum.
         """
+        if accounts is not None and not accounts:
+            return
         for row in self._db.execute("SELECT m.account FROM presence_members m JOIN realtime_enabled e "
                 "ON e.account=m.account AND e.installation=m.installation "
                 "WHERE m.installation=? AND m.mode='direct'", (installation,)).fetchall():
@@ -408,10 +410,28 @@ class Registry:
             self._db.execute("INSERT INTO invites VALUES(?,?,?,NULL)", (_hash(invite), principal.tenant_id, expires))
             return {"invite": invite, "expires_at": expires}
 
+    def _handoffs_need_expiry(self, now: float | None = None) -> bool:
+        if now is None:
+            now = self.clock()
+        return self._db.execute(
+            "SELECT 1 FROM handoffs WHERE "
+            "(state='offered' AND expires<=?) "
+            "OR (state='claimed' AND claim_deadline<=?) "
+            "OR (state='offered' AND NOT EXISTS("
+            "SELECT 1 FROM handoff_targets t JOIN presence_members m ON m.account=handoffs.account AND m.installation=t.installation "
+            "WHERE t.handoff=handoffs.id AND t.declined=0)) "
+            "OR (state IN ('offered','claimed') AND NOT EXISTS("
+            "SELECT 1 FROM presence_members m WHERE m.account=handoffs.account AND m.installation=handoffs.source)) "
+            "OR (finished IS NOT NULL AND finished+?<=?) LIMIT 1",
+            (now, now, HANDOFF_LISTING_SECONDS, now),
+        ).fetchone() is not None
+
     def _expire_handoffs(self):
         """Apply deadlines lazily (callers hold a transaction). Handoff changes do not touch the global realtime revision;
         devices opt in to a per-installation handoff_revision on /v1/realtime/sync instead."""
         now = self.clock()
+        if not self._handoffs_need_expiry(now):
+            return
         changed = 0
         # Personal data and the slot are erased as soon as a handoff finishes, not only when its listing row goes.
         finish = "state=?,finished=?,slot=NULL"
@@ -475,15 +495,19 @@ class Registry:
                                "LEFT JOIN realtime_devices r ON r.installation=i.id WHERE i.id=?", (installation,)).fetchone()
         return {"installation_id": row["id"], "name": _display_name(row["kind"], row["seen"] or "", row["enrolled"]), "kind": row["kind"]}
 
-    def _handoff_revision(self, principal: Principal) -> int:
-        """Per-installation counter that increases exactly when this installation's /v1/handoff/list would change in
-        any field except expires_in. Persisted with a digest of the last listing, so it survives restarts, and computed
-        from the list itself so it also reflects membership changes and cannot be moved by other installations."""
-        self._expire_handoffs()
+    def _handoff_digest(self, principal: Principal) -> bytes:
         entries = self.handoff_list_entries(principal)
         for entry in entries:
             entry.pop("expires_in")
-        digest = hashlib.sha256(json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()).digest()
+        return hashlib.sha256(json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()).digest()
+
+    def _handoff_revision(self, principal: Principal, *, expire_handoffs: bool = True) -> int:
+        """Per-installation counter that increases exactly when this installation's /v1/handoff/list would change in
+        any field except expires_in. Persisted with a digest of the last listing, so it survives restarts, and computed
+        from the list itself so it also reflects membership changes and cannot be moved by other installations."""
+        if expire_handoffs:
+            self._expire_handoffs()
+        digest = self._handoff_digest(principal)
         row = self._db.execute("SELECT value,digest FROM handoff_revisions WHERE installation=?", (principal.installation_id,)).fetchone()
         if row is not None and hmac.compare_digest(row["digest"], digest):
             return row["value"]
@@ -533,8 +557,18 @@ class Registry:
         now, result = self.clock(), []
         # Read-time membership: caller, source and every listed target must still belong to the account.
         rows = self._db.execute(
-            "SELECT h.* FROM handoffs h JOIN presence_members me ON me.account=h.account AND me.installation=? "
+            "SELECT h.id,h.account,h.source,h.state,h.caller_name,h.caller_number,h.claimed_by,h.expires,h.claim_deadline,h.finished,"
+            "src_i.name AS src_enrolled,src_r.name AS src_seen,COALESCE(src_r.kind,'mobile') AS src_kind,"
+            "clm_m.installation AS claimer_member,"
+            "clm_i.name AS clm_enrolled,clm_r.name AS clm_seen,COALESCE(clm_r.kind,'mobile') AS clm_kind "
+            "FROM handoffs h "
+            "JOIN presence_members me ON me.account=h.account AND me.installation=? "
             "JOIN presence_members src ON src.account=h.account AND src.installation=h.source "
+            "LEFT JOIN installations src_i ON src_i.id=h.source "
+            "LEFT JOIN realtime_devices src_r ON src_r.installation=h.source "
+            "LEFT JOIN presence_members clm_m ON clm_m.account=h.account AND clm_m.installation=h.claimed_by "
+            "LEFT JOIN installations clm_i ON clm_i.id=clm_m.installation "
+            "LEFT JOIN realtime_devices clm_r ON clm_r.installation=clm_m.installation "
             "WHERE h.source=? OR EXISTS(SELECT 1 FROM handoff_targets t WHERE t.handoff=h.id AND t.installation=?) "
             "ORDER BY h.rowid", (principal.installation_id,) * 3).fetchall()
         for row in rows:
@@ -544,15 +578,23 @@ class Registry:
                 remaining = row["claim_deadline"] - now
             else:
                 remaining = row["expires"] - now
-            claimer = row["claimed_by"]
-            if claimer is not None and self._db.execute("SELECT 1 FROM presence_members WHERE account=? AND installation=?",
-                                                        (row["account"], claimer)).fetchone() is None:
-                claimer = None
+            from_device = {
+                "installation_id": row["source"],
+                "name": _display_name(row["src_kind"], row["src_seen"] or "", row["src_enrolled"]),
+                "kind": row["src_kind"],
+            }
+            claimed_by = None
+            if row["claimer_member"] is not None:
+                claimed_by = {
+                    "installation_id": row["claimer_member"],
+                    "name": _display_name(row["clm_kind"], row["clm_seen"] or "", row["clm_enrolled"]),
+                    "kind": row["clm_kind"],
+                }
             result.append({"handoff_id": row["id"], "account_id": row["account"],
                            "role": "source" if row["source"] == principal.installation_id else "target",
-                           "state": row["state"], "from": self._handoff_device(row["source"]),
+                           "state": row["state"], "from": from_device,
                            "caller_name": row["caller_name"], "caller_number": row["caller_number"],
-                           "claimed_by": self._handoff_device(claimer) if claimer is not None else None,
+                           "claimed_by": claimed_by,
                            "expires_in": max(0, math.ceil(remaining))})
         return result
 
@@ -689,19 +731,60 @@ class Registry:
             row = self._master(account_id)
             return row["mode"] if row is not None else None
 
-    def _realtime_snapshot(self, principal: Principal, *, direct_recovery=False) -> dict:
-        self._principal(principal)
-        self._expire_realtime()
-        self._expire_handoffs()
+    def _realtime_snapshot(
+        self,
+        principal: Principal,
+        *,
+        direct_recovery=False,
+        check_principal=True,
+        expire_realtime=True,
+        expire_handoffs=True,
+    ) -> dict:
+        if check_principal:
+            self._principal(principal)
+        if expire_realtime:
+            self._expire_realtime()
+        if expire_handoffs:
+            self._expire_handoffs()
+        now = self.clock()
+        owned = self._db.execute(
+            "SELECT m.account,m.label,COALESCE(ep.epoch,0) AS direct_registration_epoch "
+            "FROM presence_members m LEFT JOIN direct_registration_epochs ep ON ep.account=m.account "
+            "WHERE m.installation=? ORDER BY m.account",
+            (principal.installation_id,),
+        ).fetchall()
+        masters = {}
+        if owned:
+            for row in self._db.execute(
+                "SELECT account,installation_id,name,kind FROM ("
+                "SELECT m.account,i.id AS installation_id,COALESCE(r.name,i.name) AS name,"
+                "COALESCE(r.kind,'mobile') AS kind,"
+                "ROW_NUMBER() OVER (PARTITION BY m.account ORDER BY "
+                "CASE WHEN preferred.installation IS NOT NULL THEN 0 ELSE 1 END,"
+                "CASE WHEN r.kind='desktop' THEN 0 WHEN r.expires>? AND q.account IS NOT NULL THEN 1 ELSE 2 END,"
+                "i.id) AS rn "
+                "FROM presence_members mine "
+                "JOIN presence_members m ON m.account=mine.account "
+                "JOIN installations i ON i.id=m.installation LEFT JOIN accounts a ON a.id=m.account "
+                "LEFT JOIN devices d ON d.account=m.account AND d.installation=i.id LEFT JOIN realtime_devices r ON r.installation=i.id "
+                "LEFT JOIN realtime_ready q ON q.installation=i.id AND q.account=m.account "
+                "LEFT JOIN realtime_intent n ON n.installation=i.id LEFT JOIN realtime_enabled e ON e.installation=i.id AND e.account=m.account "
+                "LEFT JOIN master_preferences preferred ON preferred.account=m.account AND preferred.installation=i.id "
+                "LEFT JOIN tokens t ON t.installation=i.id WHERE mine.installation=? AND "
+                "((m.mode='direct' AND (a.id IS NULL OR a.desired_enabled=0)) OR (m.mode='gateway' AND a.desired_enabled=1)) AND "
+                "(n.installation IS NULL OR e.account IS NOT NULL) AND "
+                "((r.expires>? AND q.account IS NOT NULL) OR (m.mode='gateway' AND d.endpoint IS NOT NULL AND COALESCE(r.kind,'mobile')='mobile' AND t.installation IS NOT NULL))"
+                ") WHERE rn=1",
+                (now, principal.installation_id, now),
+            ).fetchall():
+                masters[row["account"]] = {key: row[key] for key in ("installation_id", "name", "kind")}
         accounts = []
-        for account in self._db.execute("SELECT account,label FROM presence_members WHERE installation=? ORDER BY account", (principal.installation_id,)).fetchall():
-            master = self._master(account["account"])
-            accounts.append({"account_id": account["account"], "label": account["label"],
-                "master": {key: master[key] for key in ("installation_id", "name", "kind")} if master is not None else None})
+        for account in owned:
+            entry = {"account_id": account["account"], "label": account["label"], "master": masters.get(account["account"])}
             if direct_recovery:
-                epoch = self._db.execute("SELECT epoch FROM direct_registration_epochs WHERE account=?", (account["account"],)).fetchone()
-                accounts[-1]["direct_registration_epoch"] = epoch[0] if epoch is not None else 0
-        devices = [{"installation_id": row["id"], "name": row["name"], "kind": row["kind"], "online": row["expires"] > self.clock()}
+                entry["direct_registration_epoch"] = account["direct_registration_epoch"]
+            accounts.append(entry)
+        devices = [{"installation_id": row["id"], "name": row["name"], "kind": row["kind"], "online": row["expires"] > now}
             for row in self._db.execute("SELECT i.id,COALESCE(r.name,i.name) AS name,COALESCE(r.kind,'mobile') AS kind,"
                 "COALESCE(r.expires,0) AS expires FROM installations i LEFT JOIN realtime_devices r ON r.installation=i.id "
                 "WHERE i.id=? OR EXISTS(SELECT 1 FROM presence_members theirs JOIN presence_members mine ON mine.account=theirs.account "
@@ -730,40 +813,58 @@ class Registry:
         # Accept older clients' four-second request, but return before their three-second
         # readiness lease can expire. Only a new authenticated sync renews readiness.
         wait = min(wait, 1)
+        handoff_computed = False
         with self._transaction():
             self._principal(principal)
             self._expire_realtime()
+            owned_members = {
+                row["account"]: row
+                for row in self._db.execute("SELECT account,mode FROM presence_members WHERE installation=?", (principal.installation_id,)).fetchall()
+            }
             # Missing field keeps legacy clients enabled for all owned accounts. An explicit empty list is a
             # durable local opt-out, distinct from an enabled phone whose SIP or realtime connection is suspended.
             if enabled is None:
-                enabled = [row[0] for row in self._db.execute("SELECT account FROM presence_members WHERE installation=?", (principal.installation_id,))]
+                enabled = list(owned_members)
             if gateway_ready is not None:
                 for account in gateway_ready:
-                    require(self._db.execute("SELECT 1 FROM presence_members WHERE account=? AND installation=?",
-                                             (account, principal.installation_id)).fetchone() is not None, "invalid_gateway_ready")
-            members = {account: self._membership(principal, account) for account in set(ready) | set(enabled)}
+                    require(account in owned_members, "invalid_gateway_ready")
+            for account in set(ready) | set(enabled):
+                require(account in owned_members, "not_found", 404)
             require(set(ready) <= set(enabled))
             if gateway_ready is not None:
                 # A concurrent route request changes membership and clears readiness before configuration ACK.
                 # A cached direct heartbeat must not revive that new, still-unregistered generated endpoint.
-                ready = [account for account in ready if (members[account]["mode"] == "gateway") == (account in gateway_ready)]
-            previous = self._db.execute("SELECT * FROM realtime_devices WHERE installation=?", (principal.installation_id,)).fetchone()
+                ready = [account for account in ready if (owned_members[account]["mode"] == "gateway") == (account in gateway_ready)]
+            ready_set = set(ready)
+            enabled_set = set(enabled)
+            previous = self._db.execute(
+                "SELECT r.kind,r.name,r.expires,n.installation IS NOT NULL AS has_intent "
+                "FROM realtime_devices r LEFT JOIN realtime_intent n ON n.installation=r.installation "
+                "WHERE r.installation=?",
+                (principal.installation_id,),
+            ).fetchone()
             old_ready = {row[0] for row in self._db.execute("SELECT account FROM realtime_ready WHERE installation=?", (principal.installation_id,))}
             old_enabled = {row[0] for row in self._db.execute("SELECT account FROM realtime_enabled WHERE installation=?", (principal.installation_id,))}
-            self._direct_registration_withdrawn(principal.installation_id, old_enabled - set(enabled))
+            self._direct_registration_withdrawn(principal.installation_id, old_enabled - enabled_set)
+            now = self.clock()
             if (previous is None or previous["kind"] != raw["kind"] or previous["name"] != name or
-                    previous["expires"] <= self.clock() or old_ready != set(ready) or old_enabled != set(enabled)):
+                    previous["expires"] <= now or old_ready != ready_set or old_enabled != enabled_set):
                 self._realtime_changed()
             self._db.execute("INSERT INTO realtime_devices VALUES(?,?,?,?) ON CONFLICT(installation) DO UPDATE SET "
                 "kind=excluded.kind,name=excluded.name,expires=excluded.expires",
-                (principal.installation_id, raw["kind"], name, self.clock() + REALTIME_LEASE_SECONDS))
-            self._db.execute("DELETE FROM realtime_ready WHERE installation=?", (principal.installation_id,))
-            self._db.executemany("INSERT INTO realtime_ready VALUES(?,?)", [(principal.installation_id, account) for account in ready])
-            self._db.execute("INSERT OR IGNORE INTO realtime_intent VALUES(?)", (principal.installation_id,))
-            self._db.execute("DELETE FROM realtime_enabled WHERE installation=?", (principal.installation_id,))
-            self._db.executemany("INSERT INTO realtime_enabled VALUES(?,?)", [(principal.installation_id, account) for account in enabled])
+                (principal.installation_id, raw["kind"], name, now + REALTIME_LEASE_SECONDS))
+            if ready_set != old_ready:
+                self._db.execute("DELETE FROM realtime_ready WHERE installation=?", (principal.installation_id,))
+                if ready:
+                    self._db.executemany("INSERT INTO realtime_ready VALUES(?,?)", [(principal.installation_id, account) for account in ready])
+            if previous is None or not previous["has_intent"]:
+                self._db.execute("INSERT OR IGNORE INTO realtime_intent VALUES(?)", (principal.installation_id,))
+            if enabled_set != old_enabled:
+                self._db.execute("DELETE FROM realtime_enabled WHERE installation=?", (principal.installation_id,))
+                if enabled:
+                    self._db.executemany("INSERT INTO realtime_enabled VALUES(?,?)", [(principal.installation_id, account) for account in enabled])
             if raw["kind"] == "desktop":
-                was_online = previous is not None and previous["kind"] == "desktop" and previous["expires"] > self.clock()
+                was_online = previous is not None and previous["kind"] == "desktop" and previous["expires"] > now
                 for account in ready:
                     if was_online and account in old_ready:
                         continue
@@ -775,7 +876,11 @@ class Registry:
                         self._db.execute("INSERT INTO upstream_refresh_requests VALUES(?,?,?,?) ON CONFLICT(account) DO UPDATE SET "
                             "revision=excluded.revision,endpoint=excluded.endpoint,request=excluded.request",
                             (account, row["revision"], row["endpoint"], secrets.token_hex(16)))
-            result = self._realtime_snapshot(principal, direct_recovery=direct_recovery)
+            result = self._realtime_snapshot(principal, direct_recovery=direct_recovery, check_principal=False, expire_realtime=False)
+            if handoff and (wait <= 0 or after != result["revision"]):
+                result = dict(result, handoff_revision=self._handoff_revision(principal, expire_handoffs=False))
+                handoff_computed = True
+        self._scrub_wal()
         # SQLite polling observes changes committed by other API and AGI processes; never hold its lock while waiting.
         deadline = time.monotonic() + wait
         while after == result["revision"] and time.monotonic() < deadline:
@@ -790,20 +895,29 @@ class Registry:
                     now = self.clock()
                     if self._db.execute("SELECT 1 FROM realtime_devices WHERE expires>0 AND expires<=? LIMIT 1", (now,)).fetchone() is not None:
                         needs_write = True
-                    elif self._db.execute(
-                        "SELECT 1 FROM handoffs WHERE (state='offered' AND expires<=?) OR (state='claimed' AND claim_deadline<=?) "
-                        "OR (finished IS NOT NULL AND finished+?<=?) LIMIT 1",
-                        (now, now, HANDOFF_LISTING_SECONDS, now),
-                    ).fetchone() is not None:
+                    elif self._handoffs_need_expiry(now):
                         needs_write = True
             if needs_write:
                 with self._transaction():
                     result = self._realtime_snapshot(principal, direct_recovery=direct_recovery)
                 self._scrub_wal()
-        if handoff:
+        if handoff and not handoff_computed:
             # After deadlines were applied, including at the end of a held poll. Opt-in: old clients reject unknown fields.
-            with self._transaction():
-                result = dict(result, handoff_revision=self._handoff_revision(principal))
+            needs_write = True
+            handoff_rev = None
+            with self._read_transaction():
+                if not self._handoffs_need_expiry():
+                    digest = self._handoff_digest(principal)
+                    row = self._db.execute("SELECT value,digest FROM handoff_revisions WHERE installation=?", (principal.installation_id,)).fetchone()
+                    if row is not None and hmac.compare_digest(row["digest"], digest):
+                        handoff_rev = row["value"]
+                        needs_write = False
+            if needs_write:
+                with self._transaction():
+                    result = dict(result, handoff_revision=self._handoff_revision(principal))
+                self._scrub_wal()
+            else:
+                result = dict(result, handoff_revision=handoff_rev)
         return result
 
     def pending_upstream_refreshes(self) -> list[dict]:

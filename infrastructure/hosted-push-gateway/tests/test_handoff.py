@@ -687,6 +687,82 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual({"revision", "lease_seconds", "accounts", "devices"}, set(snapshot))
         self.assertEqual({"installation_id", "name", "kind", "online"}, set(snapshot["devices"][0]))
 
+    def test_steady_state_handoff_sync_uses_single_write_transaction_and_constant_queries(self):
+        body = {"kind": "mobile", "name": "Target 0", "ready_accounts": [self.account], "enabled_accounts": [self.account]}
+        target = self.targets[0]
+        sync_sql_counts = []
+        for stage in range(3):
+            if stage == 1:
+                self.offer(self.source, targets=[target, self.targets[1]])
+            elif stage == 2:
+                second = self.offer(self.targets[1], targets=[target, self.source])
+                self.call(target, "claim", {"handoff_id": second["handoff_id"]})
+            # Warm up handoff_revision for the new listing state.
+            warm = self.registry.realtime_sync(target, body, handoff=True)
+            statements = []
+            self.registry._db.set_trace_callback(statements.append)
+            changes_before = self.registry._db.total_changes
+            try:
+                steady = self.registry.realtime_sync(target, body, handoff=True)
+            finally:
+                self.registry._db.set_trace_callback(None)
+            self.assertEqual(warm["handoff_revision"], steady["handoff_revision"])
+            self.assertEqual(1, sum(1 for s in statements if s.strip().upper().startswith("BEGIN IMMEDIATE")))
+            self.assertEqual(1, self.registry._db.total_changes - changes_before)
+            write_sql = [s.strip().upper() for s in statements if s.strip().upper().startswith(("INSERT", "UPDATE", "DELETE"))]
+            for forbidden in ("HANDOFFS", "HANDOFF_REVISIONS", "REALTIME_READY", "REALTIME_ENABLED", "REALTIME_INTENT"):
+                self.assertFalse(any(forbidden in sql for sql in write_sql), (stage, forbidden, write_sql))
+            sync_sql_counts.append(len(statements))
+
+            # handoff_list_entries must stay a single SQL query regardless of handoff count.
+            list_statements = []
+            self.registry._db.set_trace_callback(list_statements.append)
+            try:
+                entries = self.registry.handoff_list_entries(target)
+            finally:
+                self.registry._db.set_trace_callback(None)
+            self.assertEqual(stage, len(entries))
+            self.assertEqual(1, len(list_statements))
+        self.assertEqual(sync_sql_counts[0], sync_sql_counts[1])
+        self.assertEqual(sync_sql_counts[0], sync_sql_counts[2])
+
+    def test_held_poll_handoff_revision_stays_read_only_until_expiry_or_change(self):
+        body = {"kind": "mobile", "name": "Phone", "ready_accounts": [self.account], "enabled_accounts": [self.account]}
+        first = self.registry.realtime_sync(self.source, body, handoff=True)
+        statements = []
+        self.registry._db.set_trace_callback(statements.append)
+        try:
+            held = self.registry.realtime_sync(
+                self.source,
+                dict(body, after_revision=first["revision"], wait_seconds=0.15),
+                handoff=True,
+            )
+        finally:
+            self.registry._db.set_trace_callback(None)
+        self.assertEqual(first["handoff_revision"], held["handoff_revision"])
+        # Only the initial lease renewal uses BEGIN IMMEDIATE; held-poll and post-poll handoff check stay read-only.
+        self.assertEqual(1, sum(1 for s in statements if s.strip().upper().startswith("BEGIN IMMEDIATE")))
+        self.assertGreaterEqual(sum(1 for s in statements if s.strip().upper().startswith("BEGIN DEFERRED")), 2)
+
+        # When an active offer expires during a held poll, the sync escalates to write and scrubs the WAL.
+        self.offer(self.source, targets=[self.targets[0]])
+        before_expiry = self.registry.realtime_sync(self.source, body, handoff=True)
+        def advance_clock():
+            self.now += 21.0
+        timer = threading.Timer(0.05, advance_clock)
+        timer.start()
+        try:
+            after_expiry = self.registry.realtime_sync(
+                self.source,
+                dict(body, after_revision=before_expiry["revision"], wait_seconds=0.25),
+                handoff=True,
+            )
+        finally:
+            timer.join()
+        self.assertGreater(after_expiry["handoff_revision"], before_expiry["handoff_revision"])
+        self.assertEqual("expired", self.listing(self.source)[0]["state"])
+        self.assertFalse(self.registry._wal_dirty)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -237,6 +237,98 @@ class ControlTests(unittest.TestCase):
             finally:
                 registry.close()
 
+    def test_idle_polling_gates_snapshot_decryption_and_batches_status_heartbeats(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            now = [1_700_000_000]
+            registry = Registry(str(root / "registry.sqlite"), os.urandom(32), sip_host="gateway.example.com",
+                                validator=ProviderValidator(resolver=lambda host, port: ["8.8.8.8"]),
+                                clock=lambda: now[0])
+            first = registry.authenticate(registry.enroll(registry.create_invite())["bearer"])
+            second = registry.authenticate(registry.enroll(registry.create_invite())["bearer"])
+            credential_a = f"synthetic-a-{os.urandom(4).hex()}"
+            credential_b = f"synthetic-b-{os.urandom(4).hex()}"
+            account_a = registry.create_account(first, {"provider": {"host": "sip.example.com", "username": "alice", "password": credential_a}})
+            account_b = registry.create_account(second, {"provider": {"host": "sip.example.com", "username": "bob", "password": credential_b}})
+            registry.register_token(first, "IdlePollTokenA")
+            registry.register_token(second, "IdlePollTokenB")
+            registry.activate_account(account_a["id"], 1, verified_endpoint=account_a["gateway"]["username"])
+            registry.activate_account(account_b["id"], 1, verified_endpoint=account_b["gateway"]["username"])
+
+            class Native:
+                rows = {(account_a["id"], 1): "registered", (account_b["id"], 1): "registered"}
+                def reload(self): pass
+                def verify_endpoints(self, snapshot): pass
+                def registrations(self): return dict(self.rows)
+                def tls_contacts(self): return {account_a["gateway"]["username"], account_b["gateway"]["username"]}
+
+            native = Native()
+            worker = ConfigurationWorker(registry, root / "generated", native, require_tmpfs=False)
+            vault_opens = []
+            original_open = registry.vault.open
+            def counted_open(*args, **kwargs):
+                vault_opens.append(args[3])
+                return original_open(*args, **kwargs)
+            sql_statements = []
+            try:
+                worker.apply_once()
+                worker.apply_once()
+                self.assertEqual("registered", registry.account_status(first, account_a["id"])["provider_status"])
+                self.assertEqual("registered", registry.account_status(second, account_b["id"])["provider_status"])
+
+                registry.vault.open = counted_open
+                registry._db.set_trace_callback(sql_statements.append)
+
+                # Non-heartbeat idle tick: 0 Vault.open() calls and 0 write transactions.
+                now[0] += 2
+                vault_opens.clear()
+                sql_statements.clear()
+                worker.apply_once()
+                self.assertEqual(0, len(vault_opens))
+                self.assertEqual(0, sum(stmt.strip().upper().startswith("BEGIN IMMEDIATE") for stmt in sql_statements))
+
+                # Heartbeat tick (+15s from initial observation): 0 Vault.open() calls and 1 batched write transaction.
+                now[0] += 13
+                vault_opens.clear()
+                sql_statements.clear()
+                worker.apply_once()
+                self.assertEqual(0, len(vault_opens))
+                self.assertEqual(1, sum(stmt.strip().upper().startswith("BEGIN IMMEDIATE") for stmt in sql_statements))
+                self.assertEqual(now[0], registry.account_status(first, account_a["id"])["observed_at"])
+                self.assertEqual(now[0], registry.account_status(second, account_b["id"])["observed_at"])
+
+                # Status change tick: 0 Vault.open() calls, immediate write in 1 transaction.
+                now[0] += 2
+                native.rows[(account_a["id"], 1)] = "failed"
+                vault_opens.clear()
+                sql_statements.clear()
+                worker.apply_once()
+                self.assertEqual(0, len(vault_opens))
+                self.assertEqual(1, sum(stmt.strip().upper().startswith("BEGIN IMMEDIATE") for stmt in sql_statements))
+                self.assertEqual("failed", registry.account_status(first, account_a["id"])["provider_status"])
+
+                # Direct worker.applied assignment (without record_applied) still skips render_snapshot on idle ticks.
+                direct_worker = ConfigurationWorker(registry, root / "generated", native, require_tmpfs=False)
+                direct_worker.applied = registry.configuration_generation()
+                now[0] += 2
+                vault_opens.clear()
+                sql_statements.clear()
+                direct_worker.apply_once()
+                self.assertEqual(0, len(vault_opens))
+                self.assertEqual(0, sum(stmt.strip().upper().startswith("BEGIN IMMEDIATE") for stmt in sql_statements))
+
+                # Generation change triggers render_snapshot() and reloads.
+                credential_a_updated = f"updated-a-{os.urandom(4).hex()}"
+                registry.update_account(first, account_a["id"], {"provider": {"host": "sip.example.com", "username": "alice", "password": credential_a_updated}})
+                vault_opens.clear()
+                worker.apply_once()
+                self.assertGreater(len(vault_opens), 0)
+                self.assertEqual(registry.configuration_generation(), worker.applied)
+            finally:
+                registry._db.set_trace_callback(None)
+                registry.vault.open = original_open
+                registry.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -115,9 +115,10 @@ class ConfigurationWorker:
         self._applied_accounts = self._account_markers(snapshot)
 
     def apply_once(self):
-        snapshot = self.registry.render_snapshot()
-        changed = self.applied != snapshot["generation"]
+        state = self.registry.reconcile_state()
+        changed = self.applied != state["generation"]
         if changed:
+            snapshot = self.registry.render_snapshot()
             disabled = {account["id"] for account in snapshot["accounts"] if not account.get("desired_enabled", True)}
             if disabled:
                 # Ask native to send Expires:0 before removing the config. Failure cannot keep Offline routes alive:
@@ -142,13 +143,18 @@ class ConfigurationWorker:
             self._applied_accounts = current_accounts
             # A fresh registration object must first get a server response; a reload isn't registration evidence.
             # Unchanged accounts keep their observed status across unrelated tenant/device reloads.
-            for account in snapshot["accounts"]:
-                if previous_accounts.get(account["id"]) != current_accounts[account["id"]]:
-                    self.registry.set_account_status(account["id"], "pending", expected_revision=account["revision"])
+            pending_updates = [
+                (account["id"], "pending", account["revision"])
+                for account in snapshot["accounts"]
+                if previous_accounts.get(account["id"]) != current_accounts[account["id"]]
+            ]
+            if pending_updates:
+                self.registry.set_account_statuses(pending_updates)
             return
+        accounts = state["accounts"]
         # Compile authenticated phone endpoints first. Only a real TLS REGISTER may activate provider registration;
         # a slow app or a live direct call must not lose its provider registration during enrollment.
-        unactivated = [account for account in snapshot["accounts"] if account.get("desired_enabled", True) and not account["activated"]]
+        unactivated = [account for account in accounts if account.get("desired_enabled", True) and not account["activated"]]
         statuses = self.control.registrations()
         if unactivated:
             contacts = self.control.tls_contacts()
@@ -176,7 +182,8 @@ class ConfigurationWorker:
                     self.registry.acknowledge_upstream_refresh(receipt)
                     statuses[(receipt["account"], receipt["revision"])] = "pending"
                     break
-        for account in snapshot["accounts"]:
+        status_updates = []
+        for account in accounts:
             revision = account["revision"]
             if not account.get("desired_enabled", True):
                 # Stopped means an unregister is still in flight. Only complete local object removal is proof
@@ -184,7 +191,9 @@ class ConfigurationWorker:
                 status = "pending" if any(key[0] == account["id"] for key in statuses) else "disabled"
             else:
                 status = statuses.get((account["id"], revision), "pending")
-            self.registry.set_account_status(account["id"], status, expected_revision=revision, observed=True)
+            status_updates.append((account["id"], status, revision))
+        if status_updates:
+            self.registry.set_account_statuses(status_updates, observed=True)
 
     def run(self, stop):
         next_maintenance = 0.0

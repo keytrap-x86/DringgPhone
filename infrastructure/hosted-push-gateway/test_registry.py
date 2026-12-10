@@ -414,6 +414,173 @@ class RegistryTest(unittest.TestCase):
         self.registry.register_token(owner, "OwnRegisteredPushTarget")
         self.assertTrue(self.registry.activate_account(account["id"], 1, verified_endpoint=account["gateway"]["username"]))
 
+    def test_reconcile_state_skips_vault_decryption_and_batches_device_loads(self):
+        first, _, _ = self.enroll()
+        second, _, _ = self.enroll()
+        account_a = self.registry.create_account(first, self.configuration(username="alice"))
+        paired, _, _ = self.enroll(first.tenant_id)
+        account_b = self.registry.create_account(second, self.configuration(username="bob", password="other-secret"))
+        self.registry.register_token(first, "ReconcileFirstToken")
+        self.registry.register_token(second, "ReconcileSecondToken")
+
+        vault_opens = []
+        original_open = self.registry.vault.open
+        def counted_open(*args, **kwargs):
+            vault_opens.append(args[3])
+            return original_open(*args, **kwargs)
+        self.registry.vault.open = counted_open
+        sql_statements = []
+        self.registry._db.set_trace_callback(sql_statements.append)
+        try:
+            state = self.registry.reconcile_state()
+            self.assertEqual([], vault_opens)
+            self.assertEqual(2, len(state["accounts"]))
+            self.assertTrue(all("provider" not in acc for acc in state["accounts"]))
+            self.assertEqual(
+                1,
+                sum("FROM devices" in stmt for stmt in sql_statements),
+                "Unactivated accounts should load all device endpoints in one query",
+            )
+            by_id = {acc["id"]: acc for acc in state["accounts"]}
+            expected_a_endpoints = sorted([
+                self.registry.get_account(first, account_a["id"])["gateway"]["username"],
+                self.registry.get_account(paired, account_a["id"])["gateway"]["username"],
+            ])
+            self.assertEqual([{"endpoint": ep} for ep in expected_a_endpoints], by_id[account_a["id"]]["devices"])
+
+            self.assertTrue(self.registry.activate_account(account_a["id"], 1, verified_endpoint=account_a["gateway"]["username"]))
+            self.assertTrue(self.registry.activate_account(account_b["id"], 1, verified_endpoint=account_b["gateway"]["username"]))
+
+            vault_opens.clear()
+            sql_statements.clear()
+            activated_state = self.registry.reconcile_state()
+            self.assertEqual([], vault_opens)
+            self.assertEqual(0, sum("FROM devices" in stmt for stmt in sql_statements))
+            self.assertTrue(all(acc["devices"] == [] for acc in activated_state["accounts"]))
+
+            sql_statements.clear()
+            snapshot = self.registry.render_snapshot()
+            self.assertEqual(1, sum("FROM devices" in stmt for stmt in sql_statements))
+            snap_by_id = {acc["id"]: acc for acc in snapshot["accounts"]}
+            self.assertEqual(expected_a_endpoints, [d["endpoint"] for d in snap_by_id[account_a["id"]]["devices"]])
+            self.assertEqual(sorted(snap_by_id), [acc["id"] for acc in snapshot["accounts"]])
+        finally:
+            self.registry._db.set_trace_callback(None)
+            self.registry.vault.open = original_open
+
+    def test_pending_upstream_refreshes_skips_write_transaction_when_empty(self):
+        sql_statements = []
+        self.registry._db.set_trace_callback(sql_statements.append)
+        try:
+            self.assertEqual([], self.registry.pending_upstream_refreshes())
+            self.assertEqual(0, sum(stmt.strip().upper().startswith("BEGIN IMMEDIATE") for stmt in sql_statements))
+        finally:
+            self.registry._db.set_trace_callback(None)
+
+    def test_set_account_statuses_batches_writes_enforces_guardrails_and_heartbeats(self):
+        first, _, _ = self.enroll()
+        second, _, _ = self.enroll()
+        account_a = self.registry.create_account(first, self.configuration(username="alice"))
+        account_b = self.registry.create_account(second, self.configuration(username="bob", password="other-secret"))
+        self.registry.register_token(first, "BatchStatusTokenA")
+        self.registry.register_token(second, "BatchStatusTokenB")
+        self.assertTrue(self.registry.activate_account(account_a["id"], 1, verified_endpoint=account_a["gateway"]["username"]))
+
+        sql_statements = []
+        self.registry._db.set_trace_callback(sql_statements.append)
+        try:
+            # Guardrail: unactivated account cannot become registered/failed; stale revision is ignored.
+            self.assertEqual(0, self.registry.set_account_statuses([
+                (account_b["id"], "registered", 1),
+                (account_a["id"], "registered", 99),
+                (account_a["id"], "disabled", 1),
+            ], observed=True))
+            self.assertEqual(0, sum(stmt.strip().upper().startswith("BEGIN IMMEDIATE") for stmt in sql_statements))
+
+            # Activate second account and apply both in a single write transaction.
+            self.assertTrue(self.registry.activate_account(account_b["id"], 1, verified_endpoint=account_b["gateway"]["username"]))
+            self.registry.mark_configuration_applied(self.registry.configuration_generation())
+            sql_statements.clear()
+            self.assertEqual(2, self.registry.set_account_statuses([
+                (account_a["id"], "registered", 1),
+                (account_b["id"], "registered", 1),
+            ], observed=True))
+            self.assertEqual(1, sum(stmt.strip().upper().startswith("BEGIN IMMEDIATE") for stmt in sql_statements))
+            self.assertEqual(("registered", self.now), (
+                self.registry.account_status(first, account_a["id"])["provider_status"],
+                self.registry.account_status(first, account_a["id"])["observed_at"],
+            ))
+            self.assertEqual(("registered", self.now), (
+                self.registry.account_status(second, account_b["id"])["provider_status"],
+                self.registry.account_status(second, account_b["id"])["observed_at"],
+            ))
+
+            # Within 15s refresh window: no write transaction.
+            initial_observed = self.now
+            self.now += 14
+            sql_statements.clear()
+            self.assertEqual(0, self.registry.set_account_statuses([
+                (account_a["id"], "registered", 1),
+                (account_b["id"], "registered", 1),
+            ], observed=True))
+            self.assertEqual(0, sum(stmt.strip().upper().startswith("BEGIN IMMEDIATE") for stmt in sql_statements))
+            self.assertEqual(initial_observed, self.registry.account_status(first, account_a["id"])["observed_at"])
+
+            # At 15s boundary: refreshes both in one write transaction.
+            self.now += 1
+            sql_statements.clear()
+            self.assertEqual(2, self.registry.set_account_statuses([
+                (account_a["id"], "registered", 1),
+                (account_b["id"], "registered", 1),
+            ], observed=True))
+            self.assertEqual(1, sum(stmt.strip().upper().startswith("BEGIN IMMEDIATE") for stmt in sql_statements))
+            self.assertEqual(self.now, self.registry.account_status(first, account_a["id"])["observed_at"])
+            self.assertEqual(self.now, self.registry.account_status(second, account_b["id"])["observed_at"])
+
+            # Immediate write on status change even within 15s window.
+            heartbeat_observed = self.now
+            self.now += 2
+            sql_statements.clear()
+            self.assertEqual(1, self.registry.set_account_statuses([
+                (account_a["id"], "failed", 1),
+                (account_b["id"], "registered", 1),
+            ], observed=True))
+            self.assertEqual(1, sum(stmt.strip().upper().startswith("BEGIN IMMEDIATE") for stmt in sql_statements))
+            self.assertEqual(("failed", self.now), (
+                self.registry.account_status(first, account_a["id"])["provider_status"],
+                self.registry.account_status(first, account_a["id"])["observed_at"],
+            ))
+            self.assertEqual(heartbeat_observed, self.registry.account_status(second, account_b["id"])["observed_at"])
+
+            # Immediate write on backward clock jump.
+            self.now -= 10
+            sql_statements.clear()
+            self.assertEqual(2, self.registry.set_account_statuses([
+                (account_a["id"], "failed", 1),
+                (account_b["id"], "registered", 1),
+            ], observed=True))
+            self.assertEqual(1, sum(stmt.strip().upper().startswith("BEGIN IMMEDIATE") for stmt in sql_statements))
+            self.assertEqual(self.now, self.registry.account_status(first, account_a["id"])["observed_at"])
+
+            # observed=False clears observed_at, and repeated identical call skips write tx.
+            sql_statements.clear()
+            self.assertEqual(1, self.registry.set_account_statuses([(account_a["id"], "pending", 1)], observed=False))
+            self.assertEqual(1, sum(stmt.strip().upper().startswith("BEGIN IMMEDIATE") for stmt in sql_statements))
+            self.assertIsNone(self.registry.account_status(first, account_a["id"])["observed_at"])
+            sql_statements.clear()
+            self.assertEqual(0, self.registry.set_account_statuses([(account_a["id"], "pending", 1)], observed=False))
+            self.assertEqual(0, sum(stmt.strip().upper().startswith("BEGIN IMMEDIATE") for stmt in sql_statements))
+
+            # Disabled guardrail: requires applied_generation >= generation and observed=True.
+            self.registry.set_account_enabled(second, account_b["id"], False)
+            self.assertEqual(0, self.registry.set_account_statuses([(account_b["id"], "disabled", 2)], observed=True))
+            self.registry.mark_configuration_applied(self.registry.configuration_generation())
+            self.assertEqual(0, self.registry.set_account_statuses([(account_b["id"], "disabled", 2)], observed=False))
+            self.assertEqual(1, self.registry.set_account_statuses([(account_b["id"], "disabled", 2)], observed=True))
+            self.assertEqual("disabled", self.registry.account_status(second, account_b["id"])["provider_status"])
+        finally:
+            self.registry._db.set_trace_callback(None)
+
 
 if __name__ == "__main__":
     unittest.main()

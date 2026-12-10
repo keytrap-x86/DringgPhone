@@ -1,4 +1,5 @@
 import DringgAppCore
+import DringgTestSupport
 import XCTest
 @testable import DringgAppleServices
 
@@ -7,11 +8,13 @@ final class ServicesLocalizationTests: XCTestCase {
     private let checks = CatalogChecks(target: "DringgAppleServices")
 
     func testEveryKeyIsTranslatedWithMatchingPlaceholders() throws {
-        try checks.assertTranslationsComplete()
+        let problems = try checks.translationProblems()
+        XCTAssertTrue(problems.isEmpty, "\n" + problems.joined(separator: "\n"))
     }
 
     func testEveryKeyUsedInCodeIsInTheCatalogAndNothingIsDead() throws {
-        try checks.assertKeysMatchCode()
+        let problems = try checks.keyProblems()
+        XCTAssertTrue(problems.isEmpty, "\n" + problems.joined(separator: "\n"))
     }
 
     func testNotificationActionTitlesFollowTheLanguage() {

@@ -41,6 +41,7 @@ let package = Package(
                 "DringgPhoneIOSKit",
                 .product(name: "DringgAppCore", package: "apple-shared"),
                 .product(name: "DringgKit", package: "swift"),
+                .product(name: "DringgTestSupport", package: "apple-shared"),
             ]
         ),
     ],

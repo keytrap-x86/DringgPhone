@@ -50,8 +50,7 @@ type Dest struct {
 	list kit.RowListState
 
 	// aud is the inline audio devices of the live call (UI-273).
-	aud             callAudio
-	audioGeneration uint64
+	aud callAudio
 
 	// need is the measured height of the kit card block (see short).
 	need cardNeed
@@ -116,8 +115,8 @@ func (d *Dest) Hidden() {
 		d.transfer.handle = ui.Handle{}
 		d.transfer.asked = ""
 	}
-	d.audioGeneration++
-	d.aud = callAudio{}
+	d.aud.open = false
+	d.aud.Reset()
 	d.viewport, d.pinnedBar = ui.Rect{}, ui.Rect{}
 }
 

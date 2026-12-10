@@ -151,7 +151,7 @@ func KeyFlashAlpha(dark bool) float32 {
 // of a toggle button that is on (Button with Pressed true), per theme.
 const (
 	ToggleOnAlphaLight float32 = 0.12
-	ToggleOnAlphaDark  float32 = 0.24
+	ToggleOnAlphaDark  float32 = 0.18
 )
 
 // ToggleOnHoverBoost adds this to the on-fill strength while a toggle that is

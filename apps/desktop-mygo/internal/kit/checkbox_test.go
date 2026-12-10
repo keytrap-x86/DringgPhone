@@ -68,8 +68,8 @@ func TestCheckboxLookTable(t *testing.T) {
 		t.Error("checked shows the check")
 	}
 	d := CheckboxBoxLook(dark, ui.CheckOn, State{}, false)
-	check("dark on bg", d.Background, ui.Hex("#ffffff"))
-	check("dark on icon", d.Icon, ui.Hex("#013dc4"))
+	check("dark on bg", d.Background, ui.Hex("#8db4ff"))
+	check("dark on icon", d.Icon, ui.Hex("#0a193d"))
 	if CheckboxBoxLook(light, ui.CheckMixed, State{}, false).Mark != IconMinus {
 		t.Error("mixed shows the dash")
 	}

@@ -159,7 +159,7 @@ func TestNoticeDetailsStyle(t *testing.T) {
 	if !ok || !ok2 {
 		t.Fatalf("texts %q", tt.Texts())
 	}
-	if sum.H > 19 || pre.H > 17 {
+	if sum.H < tokens.MinTargetSize || sum.H > 26 || pre.H > 17 {
 		t.Errorf("summary %v high, pre line %v high", sum.H, pre.H)
 	}
 	if g := pre.Y - (sum.Y + sum.H); g < 8-1 || g > 8+4 {

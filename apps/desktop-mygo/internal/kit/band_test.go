@@ -18,7 +18,7 @@ func TestBandLooks(t *testing.T) {
 		want BandColors
 	}{
 		{"info light", light, BandInfo, BandColors{ui.Hex("#013dc4"), ui.Hex("#f5f5f4"), ui.Hex("#a6a09b")}},
-		{"info dark", dark, BandInfo, BandColors{ui.Hex("#ffffff"), ui.Hex("#242424"), ui.Hex("#737373")}},
+		{"info dark", dark, BandInfo, BandColors{ui.Hex("#8db4ff"), ui.Hex("#242424"), ui.Hex("#737373")}},
 		{"danger light", light, BandDanger, BandColors{ui.Hex("#b22c40"), ui.Hex("#fff3f4"), ui.Hex("#edcbd1")}},
 		{"warning dark", dark, BandWarning, BandColors{ui.Hex("#eac17c"), ui.Hex("#463b29"), ui.Hex("#92784e")}},
 		{"success light", light, BandSuccess, BandColors{ui.Hex("#236e4e"), ui.Hex("#eff8f2"), ui.Hex("#c9e3d3")}},

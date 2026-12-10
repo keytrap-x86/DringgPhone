@@ -67,7 +67,7 @@ func TestInputLookTable(t *testing.T) {
 	check("default light bg", l.Background, ui.Hex("#ffffff"))
 	check("default light border", l.Border, ui.Hex("#8a847f"))
 	check("default light fg", l.Foreground, ui.Hex("#0c0a09"))
-	check("default light placeholder", l.Placeholder, ui.Hex("#6b645e"))
+	check("default light placeholder", l.Placeholder, ui.Hex("#635d57"))
 	if !l.Shadow || l.RingWidth != 0 {
 		t.Errorf("rest shadow/ring %+v", l)
 	}

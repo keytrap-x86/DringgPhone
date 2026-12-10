@@ -12,7 +12,7 @@ import (
 
 func TestPresenceColors(t *testing.T) {
 	light := theme.ForPalette(false, false)
-	if PresenceColor(light, PresenceOnline) != ui.Hex("#236e4e") || PresenceColor(light, PresenceOffline) != ui.Hex("#6b645e") ||
+	if PresenceColor(light, PresenceOnline) != ui.Hex("#236e4e") || PresenceColor(light, PresenceOffline) != ui.Hex("#635d57") ||
 		PresenceColor(light, PresenceBlocked) != ui.Hex("#b22c40") {
 		t.Error("presence colors")
 	}

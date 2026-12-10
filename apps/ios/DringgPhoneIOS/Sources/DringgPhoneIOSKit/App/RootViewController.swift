@@ -43,15 +43,7 @@ final class RootViewController: UIViewController {
         tabs.delegate = self
         addChild(tabs)
 
-        var cfg = UIButton.Configuration.filled()
-        cfg.baseBackgroundColor = .dg(DGColor.stateOk)
-        cfg.baseForegroundColor = .white
-        cfg.cornerStyle = .fixed
-        cfg.background.cornerRadius = 0
-        cfg.image = UIImage(systemName: "phone.fill")
-        cfg.imagePadding = DGSpace.s2
-        cfg.titleLineBreakMode = .byTruncatingTail
-        returnBar.configuration = cfg
+        returnBar.configuration = Self.returnBarConfiguration()
         returnBar.addAction(UIAction { [weak self] _ in self?.env.navigation.callScreenMinimized = false }, for: .primaryActionTriggered)
         returnBar.accessibilityHint = L("Shows the call screen")
 
@@ -76,6 +68,18 @@ final class RootViewController: UIViewController {
         ])
         tabs.didMove(toParent: self)
         observation = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    static func returnBarConfiguration() -> UIButton.Configuration {
+        var cfg = UIButton.Configuration.filled()
+        cfg.baseBackgroundColor = .dg(DGColor.stateOk)
+        cfg.baseForegroundColor = .dg(DGColor.onAccent)
+        cfg.cornerStyle = .fixed
+        cfg.background.cornerRadius = 0
+        cfg.image = UIImage(systemName: "phone.fill")
+        cfg.imagePadding = DGSpace.s2
+        cfg.titleLineBreakMode = .byTruncatingTail
+        return cfg
     }
 
     private func setReturnBarTimer(active: Bool) {

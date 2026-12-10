@@ -284,15 +284,20 @@ final class SettingsViewController: UITableViewController {
         let delete = UIContextualAction(style: .destructive, title: L("Delete")) { [weak self] _, _, done in
             self?.confirmDelete(p, done: done)
         }
-        let toggle = UIContextualAction(style: .normal, title: p.settings.enabled ? L("Turn Off") : L("Turn On")) { [weak self] _, _, done in
+        let toggle = Self.accountToggleSwipeAction(enabled: p.settings.enabled) { [weak self] _, _, done in
             guard let self else { done(false); return }
             Task {
                 if let e = await self.env.store.setAccountEnabled(!p.settings.enabled, for: p.id) { self.showError(e) }
                 done(true)
             }
         }
-        toggle.backgroundColor = .dg(DGColor.stateEnded)
         return UISwipeActionsConfiguration(actions: [delete, toggle])
+    }
+
+    static func accountToggleSwipeAction(enabled: Bool, handler: @escaping UIContextualAction.Handler) -> UIContextualAction {
+        let toggle = UIContextualAction(style: .normal, title: enabled ? L("Turn Off") : L("Turn On"), handler: handler)
+        toggle.backgroundColor = .dg(DGControl.neutralSwipeFill)
+        return toggle
     }
 
     private func confirmDelete(_ p: AccountProfile, done: @escaping (Bool) -> Void) {

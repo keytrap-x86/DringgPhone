@@ -179,13 +179,7 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
         cell.accessoryView = nil
         cell.accessibilityCustomActions = nil
         if pickups[contact.id] != nil {
-            var cfg = UIButton.Configuration.filled()
-            cfg.title = PickupPresentation.actionLabel
-            cfg.image = UIImage(systemName: "phone.arrow.down.left")
-            cfg.imagePadding = DGSpace.s1
-            cfg.cornerStyle = .capsule
-            cfg.baseBackgroundColor = .dg(DGColor.stateOk)
-            let b = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in self?.pickUp(contact) })
+            let b = UIButton(configuration: Self.pickupButtonConfiguration(), primaryAction: UIAction { [weak self] _ in self?.pickUp(contact) })
             b.accessibilityLabel = PickupPresentation.actionAccessibility(name: contact.name)
             b.sizeToFit()
             b.frame.size.height = max(b.frame.height, DGMobile.touchTarget)
@@ -199,6 +193,17 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
         cell.accessibilityHint = L("Opens contact details and actions.")
         return cell
     }
+    static func pickupButtonConfiguration() -> UIButton.Configuration {
+        var cfg = UIButton.Configuration.filled()
+        cfg.title = PickupPresentation.actionLabel
+        cfg.image = UIImage(systemName: "phone.arrow.down.left")
+        cfg.imagePadding = DGSpace.s1
+        cfg.cornerStyle = .capsule
+        cfg.baseBackgroundColor = .dg(DGColor.stateOk)
+        cfg.baseForegroundColor = .dg(DGColor.onAccent)
+        return cfg
+    }
+
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         edit(rows[indexPath.row])

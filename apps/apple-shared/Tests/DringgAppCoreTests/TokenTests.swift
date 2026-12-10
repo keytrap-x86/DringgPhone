@@ -64,6 +64,8 @@ final class TokenTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(ratio(t.dark, DGColor.surface.dark), 4.5, t.name)
         }
         XCTAssertGreaterThanOrEqual(ratio(DGColor.borderStrong.light, DGColor.surface.light), 3)
+        XCTAssertGreaterThanOrEqual(ratio(DGColor.onAccent.light, DGColor.stateOk.light), 4.5, "onAccent on stateOk (light)")
+        XCTAssertGreaterThanOrEqual(ratio(DGColor.onAccent.dark, DGColor.stateOk.dark), 4.5, "onAccent on stateOk (dark)")
     }
 }
 

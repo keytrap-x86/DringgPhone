@@ -20,6 +20,9 @@ extension UIColor {
 /// `bg` in the dark theme, which made the controls disappear).
 public enum DGControl {
     public static let fill = ColorToken("control-fill", light: DGColor.surfaceSunken.light, dark: DGColor.surfaceRaised.dark)
+    /// Neutral swipe-action fill behind UIKit's fixed white `UIContextualAction` label (`state-ended` in light, `border-strong`
+    /// in dark so white text meets WCAG AA 4.5:1 and the action remains distinct from `surface`).
+    public static let neutralSwipeFill = ColorToken("control-neutral-swipe-fill", light: DGColor.stateEnded.light, dark: DGColor.borderStrong.dark)
 }
 
 public enum DGFont {

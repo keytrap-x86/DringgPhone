@@ -182,6 +182,7 @@ object EnglishStrings : Strings {
     override val unknown = "Unknown"
     override val noticeOffline = "No network connection"
     override val noticeRejected = "Sign-in rejected — check the username and password"
+    override val noticeLocalNetworkDenied = "Local network access is off — allow it to reach your local server"
     override val noticeNoAnswer = "No answer from the server — check VPN or firewall"
     override val couldNotReachServer = "Could not reach the server"
     override fun noticeWillRetry(what: String) = "$what — will retry automatically"

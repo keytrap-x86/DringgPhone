@@ -150,6 +150,7 @@ interface Strings {
     val unknown: String
     val noticeOffline: String
     val noticeRejected: String
+    val noticeLocalNetworkDenied: String
     val noticeNoAnswer: String
     val couldNotReachServer: String
     fun noticeWillRetry(what: String): String

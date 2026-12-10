@@ -464,4 +464,110 @@ class AppViewModelTest {
         container.handoff.refreshInputs()
         assertFalse(vm.moveAction(CallId(10), vm.handoffInputs.value).shown)
     }
+
+    @Test fun savingLocalAccountOnApi37RequestsPermissionWithoutBlockingSaveAndRetriesOnGrant() {
+        val classifier = org.dringg.phone.platform.LocalNetworkClassifier(
+            dnsLookup = { host ->
+                when (host) {
+                    "sip.example.com" -> listOf(java.net.InetAddress.getByAddress(byteArrayOf(93, 184.toByte(), 216.toByte(), 34)))
+                    else -> emptyList()
+                }
+            },
+        )
+        val api37Vm = AppViewModel(container, sdkInt = 37, localNetworkClassifier = classifier)
+        api37Vm.setLocalNetworkGranted(granted = false, canRequest = true)
+
+        // Saving a public SIP account must never trigger the local-network prompt.
+        api37Vm.startAddAccount()
+        api37Vm.formChanged(api37Vm.formUi.value!!.form.copy(username = "pub", domain = "sip.example.com", password = "pw"))
+        api37Vm.saveForm()
+        await("public account saved") { container.store.state.profiles.size == 1 && api37Vm.formUi.value == null }
+        assertFalse(api37Vm.localNetworkPromptRequested.value)
+        assertTrue(api37Vm.localNetworkBlockedAccounts.value.isEmpty())
+
+        // Saving an enabled local account saves immediately AND requests the rationale dialog.
+        api37Vm.startAddAccount()
+        api37Vm.formChanged(api37Vm.formUi.value!!.form.copy(username = "1042", domain = "192.168.1.10", password = "pw"))
+        api37Vm.saveForm()
+        await("local account saved and prompt requested") {
+            container.store.state.profiles.size == 2 && api37Vm.formUi.value == null && api37Vm.localNetworkPromptRequested.value
+        }
+        val localProfile = container.store.state.profiles.first { it.settings.domain == "192.168.1.10" }
+        val publicProfile = container.store.state.profiles.first { it.settings.domain == "sip.example.com" }
+        assertTrue(localProfile.id in api37Vm.localNetworkBlockedAccounts.value)
+        assertFalse(publicProfile.id in api37Vm.localNetworkBlockedAccounts.value)
+        api37Vm.consumeLocalNetworkPromptRequest()
+        assertFalse(api37Vm.localNetworkPromptRequested.value)
+
+        // Both fail: local account gets LocalNetworkDenied, public account keeps no-answer notice.
+        engine.emit(Event.Registration(publicProfile.engineId!!, RegistrationState.Failed, 408, "no answer from the server (nothing received over IPv4)"))
+        engine.emit(Event.Registration(localProfile.engineId!!, RegistrationState.Failed, 0, "Operation not permitted"))
+        await("failures reflected") {
+            container.store.state.registrationOf(localProfile)?.registration == RegistrationState.Failed &&
+                container.store.state.registrationOf(publicProfile)?.registration == RegistrationState.Failed
+        }
+        val statuses = org.dringg.app.core.presentation.AppStatus.accountStatuses(
+            container.store.state,
+            api37Vm.localNetworkBlockedAccounts.value,
+            api37Vm.canRequestLocalNetwork.value,
+        )
+        assertEquals(
+            org.dringg.app.core.presentation.NoticeKind.LocalNetworkDenied,
+            statuses.first { it.profile == localProfile.id }.notice!!.kind,
+        )
+        assertEquals(
+            listOf(org.dringg.app.core.presentation.NoticeAction.AllowLocalNetwork),
+            statuses.first { it.profile == localProfile.id }.notice!!.actions,
+        )
+        assertEquals(
+            org.dringg.app.core.presentation.NoticeKind.WillRetry,
+            statuses.first { it.profile == publicProfile.id }.notice!!.kind,
+        )
+
+        // Granting permission (false -> true) retries only the failed enabled local account.
+        val callsBeforeGrant = engine.calls().size
+        api37Vm.setLocalNetworkGranted(granted = true, canRequest = true)
+        await("local account retried") {
+            "setRegistered:${localProfile.engineId!!.raw}:true" in engine.calls().drop(callsBeforeGrant)
+        }
+        assertFalse(
+            "setRegistered:${publicProfile.engineId!!.raw}:true" in engine.calls().drop(callsBeforeGrant),
+        )
+        assertTrue(api37Vm.localNetworkBlockedAccounts.value.isEmpty())
+    }
+
+    @Test fun resumePromptsOncePerSessionForFailedLocalAccountAndApi36NeverPrompts() {
+        val api37Vm = AppViewModel(container, sdkInt = 37)
+        api37Vm.setLocalNetworkGranted(granted = false, canRequest = true)
+
+        api37Vm.startAddAccount()
+        api37Vm.formChanged(api37Vm.formUi.value!!.form.copy(username = "1001", domain = "10.0.2.2", password = "pw", enabled = false))
+        api37Vm.saveForm()
+        await("disabled local account saved") { container.store.state.profiles.size == 1 && api37Vm.formUi.value == null }
+        assertFalse("Disabled local account does not prompt on save", api37Vm.localNetworkPromptRequested.value)
+
+        // Enabling the local account triggers the prompt.
+        val id = container.store.state.profiles.single().id
+        api37Vm.setAccountEnabled(id, true)
+        await("prompt requested on enable") { api37Vm.localNetworkPromptRequested.value }
+        api37Vm.consumeLocalNetworkPromptRequest()
+
+        // Mark failed and simulate foreground resume -> prompts once per session.
+        val eid = container.store.state.profiles.single().engineId!!
+        engine.emit(Event.Registration(eid, RegistrationState.Failed, 0, "Operation not permitted"))
+        await { container.store.state.registrationOf(container.store.state.profiles.single())?.registration == RegistrationState.Failed }
+        api37Vm.onForeground()
+        assertTrue(api37Vm.localNetworkPromptRequested.value)
+        api37Vm.consumeLocalNetworkPromptRequest()
+        api37Vm.onForeground()
+        assertFalse("Resume must prompt at most once per session", api37Vm.localNetworkPromptRequested.value)
+
+        // On API 36 and below, permission stays granted and never prompts or blocks.
+        val api36Vm = AppViewModel(container, sdkInt = 36)
+        api36Vm.setLocalNetworkGranted(granted = false, canRequest = true)
+        assertTrue(api36Vm.localNetworkGranted.value)
+        assertTrue(api36Vm.localNetworkBlockedAccounts.value.isEmpty())
+        api36Vm.onForeground()
+        assertFalse(api36Vm.localNetworkPromptRequested.value)
+    }
 }

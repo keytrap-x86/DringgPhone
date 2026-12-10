@@ -186,6 +186,7 @@ object FrenchStrings : Strings {
     override val unknown = "Inconnu"
     override val noticeOffline = "Pas de connexion réseau"
     override val noticeRejected = "Connexion refusée — vérifiez le nom d’utilisateur et le mot de passe"
+    override val noticeLocalNetworkDenied = "L’accès au réseau local est désactivé — autorisez-le pour joindre votre serveur local"
     override val noticeNoAnswer = "Pas de réponse du serveur — vérifiez le VPN ou le pare-feu"
     override val couldNotReachServer = "Serveur injoignable"
     override fun noticeWillRetry(what: String) = "$what — nouvelle tentative automatique"

@@ -119,6 +119,7 @@ class SettingsActions(
     val handoffHoldsCall: () -> Boolean = { false },
     /** Withdraws the live offer (best effort, bounded), then runs the exit. */
     val exitAfterHandoff: (() -> Boolean) -> Unit = { it() },
+    val requestLocalNetwork: () -> Unit = {},
 )
 
 @Composable
@@ -131,6 +132,10 @@ fun SettingsScreen(
     actions: SettingsActions,
     modifier: Modifier = Modifier,
     hostedGateway: HostedGatewayController? = null,
+    localNetworkGranted: Boolean = true,
+    canRequestLocalNetwork: Boolean = true,
+    localNetworkBlockedAccounts: Set<Uuid> = emptySet(),
+    hasLocalAccounts: Boolean = false,
 ) {
     LifecycleStartEffect(hostedGateway) {
         val stop = hostedGateway?.observeStatusWhileVisible()
@@ -163,7 +168,7 @@ fun SettingsScreen(
 
         SectionTitle(stringResource(R.string.settings_accounts))
         for (issue in meta.storageIssues) NoticeRow(issue.title, isError = true, detail = issue.detail, modifier = Modifier.padding(bottom = 8.dp))
-        val statuses = AppStatus.accountStatuses(state)
+        val statuses = AppStatus.accountStatuses(state, localNetworkBlockedAccounts, canRequestLocalNetwork)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (s in statuses) {
                 val useAccountDescription = stringResource(R.string.settings_a11y_use_account, s.title)
@@ -200,7 +205,14 @@ fun SettingsScreen(
                             )
                         }
                         s.notice?.takeIf { hostedState == null || s.profile !in hostedState.routed }?.let {
-                            RegistrationNoticeRow(it, { actions.editAccount(s.profile) }, { actions.retry(s.profile) }, Modifier.fillMaxWidth().padding(top = 8.dp))
+                            RegistrationNoticeRow(
+                                it,
+                                onEdit = { actions.editAccount(s.profile) },
+                                onTryAgain = { actions.retry(s.profile) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                onAllowLocalNetwork = actions.requestLocalNetwork,
+                                onOpenSettings = actions.openMicrophoneSettings,
+                            )
                         }
                     }
                 }
@@ -214,7 +226,14 @@ fun SettingsScreen(
         SectionTitle(stringResource(R.string.settings_calling))
         hostedGateway?.let { HostedPushSettings(it, state, actions.openMicrophoneSettings) }
         Spacer(Modifier.size(8.dp))
-        BackgroundCallingSettings(microphoneGranted, actions.openMicrophoneSettings)
+        BackgroundCallingSettings(
+            microphoneGranted = microphoneGranted,
+            openAppSettings = actions.openMicrophoneSettings,
+            localNetworkGranted = localNetworkGranted,
+            canRequestLocalNetwork = canRequestLocalNetwork,
+            hasLocalAccounts = hasLocalAccounts,
+            onRequestLocalNetwork = actions.requestLocalNetwork,
+        )
 
         SectionTitle(stringResource(R.string.settings_general))
         Text(
@@ -258,7 +277,14 @@ fun SettingsScreen(
 
 /** The opt-in belongs to the Android process, independent of the activity ViewModel and SIP accounts. */
 @Composable
-private fun BackgroundCallingSettings(microphoneGranted: Boolean, openAppSettings: () -> Unit) {
+private fun BackgroundCallingSettings(
+    microphoneGranted: Boolean,
+    openAppSettings: () -> Unit,
+    localNetworkGranted: Boolean = true,
+    canRequestLocalNetwork: Boolean = true,
+    hasLocalAccounts: Boolean = false,
+    onRequestLocalNetwork: () -> Unit = {},
+) {
     val context = LocalContext.current
     var enabled by remember(context) { mutableStateOf(BackgroundCalling.isEnabled(context)) }
     var notificationsBlocked by remember(context) { mutableStateOf(false) }
@@ -289,10 +315,11 @@ private fun BackgroundCallingSettings(microphoneGranted: Boolean, openAppSetting
         onPauseOrDispose { }
     }
 
+    val localNetworkNeeded = Build.VERSION.SDK_INT >= 37 && hasLocalAccounts && !localNetworkGranted
     SettingsDisclosure(
         title = stringResource(R.string.settings_call_permissions),
         modifier = Modifier.testTag("settingsCallPermissions"),
-        summary = stringResource(if (microphoneGranted && fullScreenAllowed && !notificationsBlocked)
+        summary = stringResource(if (microphoneGranted && fullScreenAllowed && !notificationsBlocked && !localNetworkNeeded)
             R.string.settings_permissions_ready else R.string.settings_permissions_needed),
         icon = DringgIcons.Lock,
     ) {
@@ -322,6 +349,18 @@ private fun BackgroundCallingSettings(microphoneGranted: Boolean, openAppSetting
             value = stringResource(if (microphoneGranted) R.string.settings_allowed else R.string.settings_not_allowed),
             icon = DringgIcons.Mic,
         )
+        if (Build.VERSION.SDK_INT >= 37) {
+            SettingsActionRow(
+                title = stringResource(R.string.settings_local_network),
+                onClick = {
+                    if (!localNetworkGranted && canRequestLocalNetwork) onRequestLocalNetwork()
+                    else openAppSettings()
+                },
+                value = stringResource(if (localNetworkGranted) R.string.settings_allowed else R.string.settings_not_allowed),
+                modifier = Modifier.testTag("localNetworkSettings"),
+                icon = DringgIcons.Wifi,
+            )
+        }
         if (notificationsBlocked) {
             NoticeRow(stringResource(R.string.settings_background_notifications_required), isError = true, modifier = Modifier.padding(top = 8.dp))
             TextButton(onClick = openAppSettings) { Text(stringResource(R.string.action_open_system_settings)) }

@@ -4,9 +4,13 @@ import androidx.compose.ui.res.stringResource
 import org.dringg.phone.R
 import androidx.compose.ui.res.pluralStringResource
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,6 +35,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -48,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -147,6 +153,83 @@ fun rememberMicrophoneGate(vm: AppViewModel): MicrophoneGate {
     }
 }
 
+/**
+ * Asks for ACCESS_LOCAL_NETWORK on Android 17 (API 37+) only when an account targets a local/private host
+ * (never at cold launch), showing a short plain-language rationale dialog before the Android prompt.
+ */
+class LocalNetworkGate(private val onRequest: () -> Unit) {
+    fun request() = onRequest()
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@Composable
+fun rememberLocalNetworkGate(vm: AppViewModel): LocalNetworkGate {
+    val context = LocalContext.current
+    var rationale by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (Build.VERSION.SDK_INT >= 37) {
+            val activity = context.findActivity()
+            val canRequest = granted || (activity?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_LOCAL_NETWORK) == true)
+            vm.setLocalNetworkGranted(granted, canRequest)
+        }
+    }
+    if (rationale && Build.VERSION.SDK_INT >= 37) {
+        val dialogTitle = stringResource(R.string.local_network_rationale_title)
+        AlertDialog(
+            onDismissRequest = { rationale = false },
+            modifier = Modifier.testTag("localNetworkRationaleDialog").semantics { contentDescription = dialogTitle },
+            icon = {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Colors.ACCENT_SUBTLE.color()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(DringgIcons.Wifi, contentDescription = null, modifier = Modifier.size(22.dp), tint = Colors.ACCENT.color())
+                }
+            },
+            title = { Text(dialogTitle, textAlign = TextAlign.Center) },
+            text = { Text(stringResource(R.string.local_network_rationale_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        rationale = false
+                        vm.markLocalNetworkRequested()
+                        launcher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                    },
+                    modifier = Modifier.heightIn(min = MobileSize.TOUCH_TARGET.dp).testTag("localNetworkContinue"),
+                ) { Text(stringResource(R.string.action_continue)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { rationale = false },
+                    modifier = Modifier.heightIn(min = MobileSize.TOUCH_TARGET.dp).testTag("localNetworkNotNow"),
+                ) { Text(stringResource(R.string.action_not_now)) }
+            },
+        )
+    }
+    return remember(vm, context) {
+        LocalNetworkGate {
+            if (Build.VERSION.SDK_INT < 37) return@LocalNetworkGate
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_LOCAL_NETWORK,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                vm.setLocalNetworkGranted(true, canRequest = true)
+            } else {
+                rationale = true
+            }
+        }
+    }
+}
+
 @Composable
 fun DringgApp(vm: AppViewModel, exitApp: () -> Boolean = { false }) {
     val appearance by vm.appearance.collectAsStateWithLifecycle()
@@ -171,6 +254,11 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
     val appearance by vm.appearance.collectAsStateWithLifecycle()
     val nextLevel by vm.nextLogLevel.collectAsStateWithLifecycle()
     val micGranted by vm.microphoneGranted.collectAsStateWithLifecycle()
+    val localNetworkGranted by vm.localNetworkGranted.collectAsStateWithLifecycle()
+    val canRequestLocalNetwork by vm.canRequestLocalNetwork.collectAsStateWithLifecycle()
+    val localAccountIds by vm.localAccountIds.collectAsStateWithLifecycle()
+    val localNetworkBlockedAccounts by vm.localNetworkBlockedAccounts.collectAsStateWithLifecycle()
+    val localNetworkPromptRequested by vm.localNetworkPromptRequested.collectAsStateWithLifecycle()
     val inlineError by vm.inlineError.collectAsStateWithLifecycle()
     val hostedState = vm.hostedGateway?.state?.collectAsStateWithLifecycle()?.value
     LifecycleResumeEffect(vm.hostedGateway) {
@@ -179,6 +267,13 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
     }
     val context = LocalContext.current
     val mic = rememberMicrophoneGate(vm)
+    val localNetworkGate = rememberLocalNetworkGate(vm)
+    LaunchedEffect(localNetworkPromptRequested) {
+        if (localNetworkPromptRequested) {
+            vm.consumeLocalNetworkPromptRequest()
+            localNetworkGate.request()
+        }
+    }
     val answerIncoming = rememberIncomingAnswer(vm, mic)
     val openAppSettings = remember(context) {
         {
@@ -189,7 +284,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
     val diagnosticsActions = remember(vm) {
         DiagnosticsActions({ vm.back() }, vm::diagnosticsText, vm::setNextLogLevel, if (vm.isDemo) vm::simulateIncomingCall else null)
     }
-    val keypadActions = remember(vm, mic) {
+    val keypadActions = remember(vm, mic, localNetworkGate, openAppSettings) {
         KeypadActions(
             press = vm::pressKey, longPressZero = vm::longPressZero, backspace = vm::backspace, clear = vm::clearDial,
             textChanged = vm::dialTextChanged, call = { mic.run { vm.call() } }, setPadMode = vm::setPadMode,
@@ -197,6 +292,8 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
             editAccount = vm::startEditAccount, retryRegistration = vm::retryRegistration,
             receiveCallsHere = { vm.hostedGateway?.receiveCallsHere(it) },
             automaticRinging = { vm.hostedGateway?.useAutomaticRinging(it) },
+            allowLocalNetwork = { localNetworkGate.request() },
+            openSystemSettings = openAppSettings,
         )
     }
     val historyActions = remember(vm, mic) {
@@ -206,7 +303,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
             openKeypad = { vm.selectTab(Tab.Keypad) },
         )
     }
-    val settingsActions = remember(vm, openAppSettings, exitApp) {
+    val settingsActions = remember(vm, openAppSettings, exitApp, localNetworkGate) {
         SettingsActions(
             addAccount = vm::startAddAccount, editAccount = vm::startEditAccount,
             setEnabled = { id, on -> vm.setAccountEnabled(id, on) }, retry = vm::retryRegistration,
@@ -214,6 +311,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
             exitApp = exitApp,
             handoffHoldsCall = { vm.container.handoff.holdsCall },
             exitAfterHandoff = vm::exitAfterHandoff,
+            requestLocalNetwork = { localNetworkGate.request() },
         )
     }
 
@@ -284,6 +382,8 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
                             state, dial, vm.padSendsTones(),
                             keypadActions,
                             hostedState = hostedState,
+                            localNetworkBlockedAccounts = localNetworkBlockedAccounts,
+                            canRequestLocalNetwork = canRequestLocalNetwork,
                         )
                         Tab.History -> HistoryScreen(
                             history,
@@ -304,6 +404,10 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
                             state, meta, appearance, micGranted, vm.container.appVersion,
                             settingsActions,
                             hostedGateway = vm.hostedGateway,
+                            localNetworkGranted = localNetworkGranted,
+                            canRequestLocalNetwork = canRequestLocalNetwork,
+                            localNetworkBlockedAccounts = localNetworkBlockedAccounts,
+                            hasLocalAccounts = localAccountIds.isNotEmpty(),
                         )
                     }
                 }

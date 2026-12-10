@@ -1,5 +1,6 @@
 package org.dringg.phone.ui
 
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -11,11 +12,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.dringg.app.core.domain.CallId
 import org.dringg.app.core.domain.PresentableError
+import org.dringg.app.core.domain.RegistrationState
 import org.dringg.app.core.domain.Timestamp
 import org.dringg.app.core.domain.Uuid
 import org.dringg.app.core.intents.DialPadModel
@@ -25,18 +28,22 @@ import org.dringg.app.core.intents.Meta
 import org.dringg.app.core.intents.PadMode
 import org.dringg.app.core.intents.Subscriber
 import org.dringg.app.core.intents.TransferSheetModel
+import org.dringg.app.core.platform.NetworkStatus
 import org.dringg.app.core.presentation.AccountForm
 import org.dringg.app.core.presentation.AppStatus
 import org.dringg.app.core.presentation.AppearanceMode
 import org.dringg.app.core.presentation.DiagnosticsLogLevel
 import org.dringg.app.core.presentation.DiagnosticsReport
 import org.dringg.app.core.presentation.HistoryRowPresentation
+import org.dringg.app.core.presentation.RegistrationNotice
 import org.dringg.app.core.presentation.TimeContext
+import org.dringg.app.core.state.AccountProfile
 import org.dringg.app.core.state.AppState
 import org.dringg.phone.AppContainer
 import org.dringg.phone.EngineMode
 import org.dringg.phone.demo.DemoSupport
 import org.dringg.phone.engine.NativeEngine
+import org.dringg.phone.platform.LocalNetworkClassifier
 import org.dringg.phone.push.HostedGatewaySupport
 
 enum class Tab(val title: String) { Keypad("Phone"), History("History"), Contacts("Contacts"), Settings("Settings") }
@@ -89,7 +96,12 @@ data class FormUi(val form: AccountForm, val isNew: Boolean, val saving: Boolean
  * that may call the engine runs on the container's serial [org.dringg.app.core.intents.IntentQueue] (never the main
  * thread); text edits of the dial field run on the caller's thread (they never touch the engine).
  */
-class AppViewModel(val container: AppContainer, private val hostedController: org.dringg.phone.push.HostedGatewayController? = null) : ViewModel() {
+class AppViewModel(
+    val container: AppContainer,
+    private val hostedController: org.dringg.phone.push.HostedGatewayController? = null,
+    private val sdkInt: Int = Build.VERSION.SDK_INT,
+    private val localNetworkClassifier: LocalNetworkClassifier = LocalNetworkClassifier(),
+) : ViewModel() {
     private val store = container.store
     private val queue = container.queue
     private val dial = DialPadModel()
@@ -139,16 +151,38 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     /** Whether RECORD_AUDIO is granted (refreshed by the activity on resume and after the permission prompt). */
     private val _microphoneGranted = MutableStateFlow(true)
     val microphoneGranted: StateFlow<Boolean> = _microphoneGranted.asStateFlow()
+    /** Whether ACCESS_LOCAL_NETWORK is granted (API 37+; always true on API 36 and below). */
+    private val _localNetworkGranted = MutableStateFlow(true)
+    val localNetworkGranted: StateFlow<Boolean> = _localNetworkGranted.asStateFlow()
+    /** Whether ACCESS_LOCAL_NETWORK can still be requested in-app (false when permanently denied). */
+    private val _canRequestLocalNetwork = MutableStateFlow(true)
+    val canRequestLocalNetwork: StateFlow<Boolean> = _canRequestLocalNetwork.asStateFlow()
+    /** Saved profiles classified as targeting a local/private address. */
+    private val _localAccountIds = MutableStateFlow<Set<Uuid>>(emptySet())
+    val localAccountIds: StateFlow<Set<Uuid>> = _localAccountIds.asStateFlow()
+    /** Local accounts currently blocked from registering due to missing ACCESS_LOCAL_NETWORK on API 37+. */
+    val localNetworkBlockedAccounts: StateFlow<Set<Uuid>> = combine(_localNetworkGranted, _localAccountIds) { granted, locals ->
+        if (sdkInt >= LOCAL_NETWORK_MIN_SDK && !granted) locals else emptySet()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    /** One-shot request for DringgApp to show LocalNetworkGate's rationale dialog. */
+    private val _localNetworkPromptRequested = MutableStateFlow(false)
+    val localNetworkPromptRequested: StateFlow<Boolean> = _localNetworkPromptRequested.asStateFlow()
 
     val isDemo: Boolean get() = container.engineMode == EngineMode.Demo
 
     private val appearanceKey get() = container.identity.prefKey("appearance")
     private val logLevelKey get() = container.identity.prefKey(DiagnosticsLogLevel.KEY)
+    private val localNetworkRequestedKey get() = container.identity.prefKey("local_network_requested")
+
+    private val classifiedHostKeys = ConcurrentHashMap<Uuid, Pair<String, String?>>()
+    private var promptedOnResumeThisSession = false
 
     private var unsubscribe: (() -> Unit)? = null
 
     init {
+        syncLocalAccounts(store.state.profiles)
         unsubscribe = store.observe(Subscriber { old, new ->
+            if (old.profiles != new.profiles) syncLocalAccounts(new.profiles)
             if (HistoryModel.needsReload(old, new) || old.engine != new.engine) queue.submit { reloadHistory() }
             val ids = new.calls.keys
             if (ids.isEmpty()) {
@@ -214,6 +248,122 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     fun dismissError() = store.dismissError()
 
     fun setMicrophoneGranted(granted: Boolean) { _microphoneGranted.value = granted }
+
+    fun hasRequestedLocalNetworkBefore(): Boolean = container.prefs.getString(localNetworkRequestedKey) == "true"
+
+    fun markLocalNetworkRequested() {
+        container.prefs.setString(localNetworkRequestedKey, "true")
+    }
+
+    fun consumeLocalNetworkPromptRequest() {
+        _localNetworkPromptRequested.value = false
+    }
+
+    fun setLocalNetworkGranted(granted: Boolean, canRequest: Boolean = granted || _canRequestLocalNetwork.value) {
+        if (sdkInt < LOCAL_NETWORK_MIN_SDK) {
+            _localNetworkGranted.value = true
+            _canRequestLocalNetwork.value = true
+            return
+        }
+        val wasGranted = _localNetworkGranted.value
+        _localNetworkGranted.value = granted
+        _canRequestLocalNetwork.value = if (granted) true else canRequest
+        if (!wasGranted && granted) {
+            val locals = _localAccountIds.value
+            val st = store.state
+            for (p in st.profiles) {
+                if (p.settings.enabled && p.id in locals && st.registrationOf(p)?.registration == RegistrationState.Failed) {
+                    retryRegistration(p.id)
+                }
+            }
+        }
+    }
+
+    private fun syncLocalAccounts(profiles: List<AccountProfile>) {
+        val currentIds = profiles.map { it.id }.toSet()
+        classifiedHostKeys.keys.retainAll(currentIds)
+        _localAccountIds.update { it.intersect(currentIds) }
+        for (p in profiles) {
+            val key = p.settings.domain to p.settings.outboundProxy
+            if (classifiedHostKeys[p.id] == key) continue
+            classifiedHostKeys[p.id] = key
+            when {
+                localNetworkClassifier.isKnownLocalAccount(key.first, key.second) ->
+                    _localAccountIds.update { it + p.id }
+                !localNetworkClassifier.needsDnsResolution(key.first, key.second) ->
+                    _localAccountIds.update { it - p.id }
+                else -> viewModelScope.launch {
+                    val local = localNetworkClassifier.isLocalAccount(key.first, key.second)
+                    if (classifiedHostKeys[p.id] == key) {
+                        _localAccountIds.update { if (local) it + p.id else it - p.id }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun evaluateAccountLocalityAndPromptIfNeeded(id: Uuid, domain: String, outboundProxy: String?) {
+        val key = domain to outboundProxy
+        classifiedHostKeys[id] = key
+        when {
+            localNetworkClassifier.isKnownLocalAccount(domain, outboundProxy) -> {
+                _localAccountIds.update { it + id }
+                requestLocalNetworkPromptIfEligible()
+            }
+            !localNetworkClassifier.needsDnsResolution(domain, outboundProxy) -> {
+                _localAccountIds.update { it - id }
+            }
+            else -> viewModelScope.launch {
+                val local = localNetworkClassifier.isLocalAccount(domain, outboundProxy)
+                if (classifiedHostKeys[id] == key) {
+                    _localAccountIds.update { if (local) it + id else it - id }
+                    if (local) requestLocalNetworkPromptIfEligible()
+                }
+            }
+        }
+    }
+
+    private fun requestLocalNetworkPromptIfEligible() {
+        if (sdkInt >= LOCAL_NETWORK_MIN_SDK && !_localNetworkGranted.value && _canRequestLocalNetwork.value) {
+            _localNetworkPromptRequested.value = true
+        }
+    }
+
+    private fun maybePromptLocalNetworkOnResume() {
+        if (sdkInt < LOCAL_NETWORK_MIN_SDK || _localNetworkGranted.value || !_canRequestLocalNetwork.value || promptedOnResumeThisSession) {
+            return
+        }
+        val st = store.state
+        if (st.network == NetworkStatus.Offline) return
+        val failedEnabled = st.profiles.filter { p ->
+            val reg = st.registrationOf(p)
+            p.settings.enabled && reg != null && reg.registration == RegistrationState.Failed &&
+                !RegistrationNotice.isAuthRejection(reg.lastSipStatus)
+        }
+        if (failedEnabled.isEmpty()) return
+        val locals = _localAccountIds.value
+        if (failedEnabled.any { it.id in locals }) {
+            promptedOnResumeThisSession = true
+            _localNetworkPromptRequested.value = true
+            return
+        }
+        val needsDns = failedEnabled.filter {
+            localNetworkClassifier.needsDnsResolution(it.settings.domain, it.settings.outboundProxy)
+        }
+        if (needsDns.isEmpty()) return
+        viewModelScope.launch {
+            for (p in needsDns) {
+                if (localNetworkClassifier.isLocalAccount(p.settings.domain, p.settings.outboundProxy)) {
+                    _localAccountIds.update { it + p.id }
+                    if (!promptedOnResumeThisSession && !_localNetworkGranted.value && _canRequestLocalNetwork.value) {
+                        promptedOnResumeThisSession = true
+                        _localNetworkPromptRequested.value = true
+                    }
+                    break
+                }
+            }
+        }
+    }
 
     // ---- keypad ----
 
@@ -541,6 +691,9 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
                 handoff.refreshInputs()
                 _form.value = null
                 _overlay.value = null
+                if (settings.enabled) {
+                    evaluateAccountLocalityAndPromptIfNeeded(settings.id, settings.domain, settings.outboundProxy)
+                }
             } else {
                 _form.update { it?.copy(saving = false, error = err) }
             }
@@ -570,7 +723,16 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     fun setAccountEnabled(id: Uuid, enabled: Boolean) {
         hostedGateway?.takeIf { it.isRouted(id) }?.let { it.setAccountEnabled(id, enabled); return }
         if (hostedAccountMustBeDisconnected(id)) return
-        queue.submit { store.setAccountEnabled(enabled, id)?.let { _inlineError.value = it } }
+        queue.submit {
+            val err = store.setAccountEnabled(enabled, id)
+            if (err != null) {
+                _inlineError.value = err
+            } else if (enabled) {
+                store.state.profiles.find { it.id == id }?.settings?.let { s ->
+                    evaluateAccountLocalityAndPromptIfNeeded(id, s.domain, s.outboundProxy)
+                }
+            }
+        }
     }
 
     private fun hostedAccountMustBeDisconnected(id: Uuid): Boolean {
@@ -643,7 +805,14 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
         if (isDemo) DemoSupport.simulateIncomingCall(container.holder.target)
     }
 
-    fun onForeground() = container.onForeground()
+    fun onForeground() {
+        container.onForeground()
+        maybePromptLocalNetworkOnResume()
+    }
 
     override fun onCleared() { unsubscribe?.invoke(); contacts.close() }
+
+    companion object {
+        const val LOCAL_NETWORK_MIN_SDK = 37
+    }
 }

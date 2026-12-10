@@ -396,6 +396,44 @@ class PresentationTest {
         }
     }
 
+    @Test
+    fun localNetworkBlockedReplacesNoAnswerAndRespectsPrecedence() {
+        val promptable = RegistrationNotice.make(
+            RegistrationState.Failed, 408, "no answer from the server (nothing received over IPv4)", on,
+            localNetworkBlocked = true, canRequestLocalNetwork = true,
+        )!!
+        assertEquals(NoticeKind.LocalNetworkDenied, promptable.kind)
+        assertEquals(RegistrationNotice.LOCAL_NETWORK_DENIED_TEXT, promptable.text)
+        assertEquals(listOf(NoticeAction.AllowLocalNetwork), promptable.actions)
+
+        val permanentlyDenied = RegistrationNotice.make(
+            RegistrationState.Failed, 0, "Operation not permitted", on,
+            localNetworkBlocked = true, canRequestLocalNetwork = false,
+        )!!
+        assertEquals(NoticeKind.LocalNetworkDenied, permanentlyDenied.kind)
+        assertEquals(listOf(NoticeAction.OpenSettings), permanentlyDenied.actions)
+
+        // Offline and auth rejection still take precedence over localNetworkBlocked.
+        assertEquals(
+            NoticeKind.Offline,
+            RegistrationNotice.make(RegistrationState.Failed, 0, "EPERM", off, localNetworkBlocked = true)!!.kind,
+        )
+        assertEquals(
+            NoticeKind.Rejected,
+            RegistrationNotice.make(RegistrationState.Failed, 401, "Unauthorized", on, localNetworkBlocked = true)!!.kind,
+        )
+        // Healthy or unregistered states still get no notice.
+        assertNull(RegistrationNotice.make(RegistrationState.Registered, 200, "OK", on, localNetworkBlocked = true))
+        assertNull(RegistrationNotice.make(RegistrationState.Unregistered, 0, "", on, localNetworkBlocked = true))
+        // Public servers (localNetworkBlocked = false) keep noticeNoAnswer unchanged.
+        val publicNotice = RegistrationNotice.make(
+            RegistrationState.Failed, 408, "no answer from the server (nothing received over IPv4)", on,
+            localNetworkBlocked = false,
+        )!!
+        assertEquals(NoticeKind.WillRetry, publicNotice.kind)
+        assertEquals(RegistrationNotice.NO_ANSWER_TEXT, publicNotice.text)
+    }
+
     // ---- call card (From DialAndCallCardTests.CallCardPresentationTests) ----
 
     private val t0 = Timestamp(1_000_000)

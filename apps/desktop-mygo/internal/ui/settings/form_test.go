@@ -1,6 +1,7 @@
 package settings_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -135,11 +136,16 @@ func TestSRTPInsecureOptInRule(t *testing.T) {
 		t.Fatal("the opt-in is offered with SRTP off")
 	}
 	h.Click(domain.StoredSrtpMandatory.Label(l))
-	if _, ok := h.TT.Access(optin); !ok || !saveDisabled() {
+	optinAccess, ok := h.TT.Access(optin)
+	if !ok || !saveDisabled() {
 		t.Fatalf("SRTP on UDP: opt-in shown=%v, Save disabled=%v", ok, saveDisabled())
 	}
-	if !h.Has(l.Tr(i18n.SrtpNeedsOptIn, i18n.A("option", optin), i18n.A("off", l.T(i18n.SrtpOff)))) {
+	wantSrtpErr := l.Tr(i18n.SrtpNeedsOptIn, i18n.A("option", optin), i18n.A("off", l.T(i18n.SrtpOff)))
+	if !h.Has(wantSrtpErr) {
 		t.Fatalf("no reason: %s", h.screen())
+	}
+	if !optinAccess.Invalid || !slices.Contains(optinAccess.ErrorMessage, wantSrtpErr) {
+		t.Fatalf("SRTP opt-in checkbox invalid=%v ErrorMessage=%v, want %q", optinAccess.Invalid, optinAccess.ErrorMessage, wantSrtpErr)
 	}
 	h.Click(optin)
 	if saveDisabled() {

@@ -74,6 +74,7 @@ import org.dringg.app.core.state.AppState
 import org.dringg.phone.ui.MoveUi
 import org.dringg.phone.ui.TransferUi
 import org.dringg.phone.ui.components.CallControl
+import org.dringg.phone.ui.components.FormField
 import org.dringg.phone.ui.components.InitialsBadge
 import org.dringg.phone.ui.components.NoticeRow
 import org.dringg.phone.ui.components.PillButton
@@ -387,14 +388,19 @@ fun TransferSheet(t: TransferUi, onChange: (String) -> Unit, onSubmit: () -> Uni
                 stringResource(R.string.transfer_explainer),
                 style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color(),
             )
-            OutlinedTextField(
+            val destinationError = t.error?.let {
+                if (it.detail.isNotBlank()) "${it.title}: ${it.detail}" else it.title
+            }
+            FormField(
+                label = stringResource(R.string.field_number_or_address),
                 value = t.destination,
-                onValueChange = onChange,
-                label = { Text(stringResource(R.string.field_number_or_address)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth().testTag("transferDestination"),
-            )
+                problem = destinationError,
+                tag = "transferDestination",
+                keyboard = KeyboardType.Uri,
+                imeAction = ImeAction.Done,
+                showInlineError = false,
+                labelTopPadding = 0.dp,
+            ) { onChange(it) }
             t.error?.let { NoticeRow(it.title, isError = true, detail = it.detail) }
             if (t.disabledReason != null && t.destination.isNotBlank()) {
                 Text(t.disabledReason, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())

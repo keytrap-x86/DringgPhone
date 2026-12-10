@@ -85,6 +85,9 @@ import org.dringg.app.core.presentation.SignallingSecurity
 import org.dringg.app.core.state.AppState
 import org.dringg.phone.ui.FormUi
 import org.dringg.phone.ui.components.ErrorBanner
+import org.dringg.phone.ui.components.FieldError
+import org.dringg.phone.ui.components.FieldLabel
+import org.dringg.phone.ui.components.FormField
 import org.dringg.phone.ui.components.InitialsBadge
 import org.dringg.phone.ui.components.NoticeRow
 import org.dringg.phone.ui.components.PillButton
@@ -388,25 +391,24 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
         ui.error?.let { ErrorBanner(it, onDismiss = { actions.change(f) }, modifier = Modifier.padding(vertical = 8.dp)) }
 
         FormField(stringResource(R.string.form_name), f.displayName, f.problem(Field.DisplayName), "field_displayName") { actions.change(f.copy(displayName = it)) }
-        FormField(stringResource(R.string.form_username), f.username, f.problem(Field.Username).takeIf { f.username.isNotEmpty() || f.domain.isNotEmpty() }, "field_username") {
+        FormField(stringResource(R.string.form_username), f.username, f.problem(Field.Username).takeIf { f.username.isNotEmpty() || f.domain.isNotEmpty() }, "field_username", required = true) {
             actions.change(f.copy(username = it))
         }
-        FormField(stringResource(R.string.form_domain), f.domain, f.problem(Field.Domain).takeIf { f.username.isNotEmpty() || f.domain.isNotEmpty() }, "field_domain", KeyboardType.Uri) {
+        FormField(stringResource(R.string.form_domain), f.domain, f.problem(Field.Domain).takeIf { f.username.isNotEmpty() || f.domain.isNotEmpty() }, "field_domain", KeyboardType.Uri, required = true) {
             actions.change(f.copy(domain = it))
         }
-        FieldLabel(stringResource(R.string.form_password))
-        OutlinedTextField(
+        FormField(
+            label = stringResource(R.string.form_password),
             value = f.password,
-            onValueChange = { actions.change(f.copy(password = it)) },
-            placeholder = { Text(f.passwordPlaceholder) },
-            singleLine = true,
+            problem = null,
+            tag = "field_password",
+            keyboard = KeyboardType.Password,
+            placeholder = f.passwordPlaceholder,
             visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
             trailingIcon = {
                 TextButton(onClick = { showPassword = !showPassword }) { Text(stringResource(if (showPassword) R.string.form_hide else R.string.form_show)) }
             },
-            modifier = Modifier.fillMaxWidth().testTag("field_password"),
-        )
+        ) { actions.change(f.copy(password = it)) }
         FormField(stringResource(R.string.form_auth_name), f.authUsername, f.problem(Field.AuthUsername), "field_authUsername") { actions.change(f.copy(authUsername = it)) }
         FormField(stringResource(R.string.form_proxy), f.outboundProxy, f.problem(Field.OutboundProxy), "field_proxy", KeyboardType.Uri) { actions.change(f.copy(outboundProxy = it)) }
 
@@ -506,40 +508,6 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
-}
-
-@Composable
-private fun FieldLabel(text: String) {
-    Text(text, style = MaterialTheme.typography.labelMedium, color = Colors.TEXT_SECONDARY.color(), modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
-}
-
-@Composable
-private fun FieldError(text: String) {
-    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(DringgIcons.Warning, null, Modifier.size(16.dp), tint = Colors.STATE_ERROR.color())
-        Spacer(Modifier.width(4.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = Colors.STATE_ERROR.color())
-    }
-}
-
-@Composable
-private fun FormField(label: String, value: String, problem: String?, tag: String, keyboard: KeyboardType = KeyboardType.Text, onChange: (String) -> Unit) {
-    FieldLabel(label)
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        singleLine = true,
-        isError = problem != null,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard, autoCorrectEnabled = false),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(tag)
-            .semantics {
-                contentDescription = label
-                if (problem != null) error(problem)
-            },
-    )
-    problem?.let { FieldError(it) }
 }
 
 // ---- diagnostics (U-12, like iOS Settings > About > Diagnostics) ----

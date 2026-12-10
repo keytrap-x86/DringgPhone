@@ -8,7 +8,7 @@ import UIKit
 final class TransferViewController: UIViewController {
     private let model: TransferSheetModel
     private let field = FormTextField(placeholder: L("Number or SIP address"))
-    private let errorLabel = UILabel.dg(.caption, color: DGColor.stateError)
+    private var destinationField: FormField!
     private let reasonLabel = UILabel.dg(.caption, color: DGColor.textSecondary)
     private var transferButton: UIButton!
     private var observation: ObservationLoop?
@@ -38,6 +38,7 @@ final class TransferViewController: UIViewController {
             model.destinationChanged(old: old, new: model.destination)
         }, for: .editingChanged)
         field.addAction(UIAction { [weak self] _ in self?.submit() }, for: .editingDidEndOnExit)
+        destinationField = FormField(title: L("Transfer to"), control: field)
         var cfg = UIButton.Configuration.filled()
         cfg.title = L("Transfer")
         cfg.image = UIImage(systemName: "arrow.turn.up.right")
@@ -45,7 +46,7 @@ final class TransferViewController: UIViewController {
         cfg.cornerStyle = .large
         transferButton = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in self?.submit() })
         transferButton.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
-        let stack = UIStackView(arrangedSubviews: [heading, explain, field, errorLabel, transferButton, reasonLabel])
+        let stack = UIStackView(arrangedSubviews: [heading, explain, destinationField, transferButton, reasonLabel])
         stack.axis = .vertical
         stack.spacing = DGSpace.s3
         let scroll = UIScrollView()
@@ -69,8 +70,7 @@ final class TransferViewController: UIViewController {
 
     private func render() {
         if field.text != model.destination { field.text = model.destination }
-        errorLabel.text = model.error.map { "\($0.title): \($0.detail)" }
-        errorLabel.isHidden = model.error == nil
+        destinationField.setError(model.error.map { "\($0.title): \($0.detail)" })
         let reason = model.disabledReason
         transferButton.isEnabled = reason == nil
         transferButton.accessibilityHint = reason

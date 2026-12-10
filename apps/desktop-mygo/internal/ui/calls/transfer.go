@@ -90,11 +90,12 @@ func (d *Dest) transferView(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 	}
 	name := t.model.RemoteName
 	submit := false
+	var destInput ui.Element
 	p := kit.TransferPanelProps{
 		Handle: &t.handle,
 		Key:    "transfer", Title: loc.Tr(i18n.TransferCallWith, i18n.A("name", name)), CloseLabel: loc.T(i18n.CancelTransfer),
 		CancelLabel: loc.T(i18n.Cancel), CancelAccessLabel: loc.T(i18n.CancelTransfer), ConfirmLabel: confirm, ConfirmDisabled: reason.IsSome(), DisabledReason: reason.UnwrapOr(""), Busy: t.busy,
-		Error: t.err, ResultsLabel: loc.T(i18n.TabContacts), Width: width,
+		Error: t.err, ResultsLabel: loc.T(i18n.TabContacts), Width: width, DestinationInput: &destInput,
 		Mode: func() {
 			if kit.Segmented(c, kit.SegmentedProps{Key: "tmode", Selected: &t.mode, AccessLabel: loc.T(i18n.TransferMode), Fill: true, Wrap: true,
 				Options: []kit.SegmentedOption{{Label: loc.T(i18n.BlindTransfer)}, {Label: loc.T(i18n.SupervisedTransfer)}}}).Changed {
@@ -116,6 +117,7 @@ func (d *Dest) transferView(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 					t.model.DestinationChanged(old, new)
 					return t.model.Destination
 				}})
+			destInput = r.Input
 			if r.Changed {
 				t.err = ""
 			}

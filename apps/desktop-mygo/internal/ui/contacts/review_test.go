@@ -67,7 +67,7 @@ func TestDialogsEnterAndSpaceTakeTheSafePath(t *testing.T) {
 				h.Settle()
 				e.hasNot("Discard your changes?")
 				e.has("New contact") // the form is still open
-				if a, ok := h.TT.AccessByRole(ui.RoleTextField, "Name"); !ok || a.Value != "Zed" {
+				if a, ok := h.TT.AccessByRole(ui.RoleTextField, contacts.RequiredName(e.loc, "Name")); !ok || a.Value != "Zed" {
 					t.Fatalf("the typed name is gone: %v %q", ok, a.Value)
 				}
 			})

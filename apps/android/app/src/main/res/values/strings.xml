@@ -146,6 +146,7 @@
     <string name="form_username">User name</string>
     <string name="form_domain">Server (domain)</string>
     <string name="form_password">Password</string>
+    <string name="field_required">required</string>
     <string name="form_show">Show</string>
     <string name="form_hide">Hide</string>
     <string name="form_auth_name">Authentication name (optional)</string>

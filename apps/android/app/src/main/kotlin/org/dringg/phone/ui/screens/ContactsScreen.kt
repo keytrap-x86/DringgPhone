@@ -37,6 +37,7 @@ import org.dringg.app.core.design.MobileSize
 import org.dringg.app.core.presentation.PickupAction
 import org.dringg.phone.R
 import org.dringg.phone.ui.ContactsController
+import org.dringg.phone.ui.components.FormField
 import org.dringg.phone.ui.theme.color
 
 @Composable
@@ -121,11 +122,53 @@ fun ContactsScreen(
             title = { Text(stringResource(if (state.editingId == null) R.string.contacts_add else R.string.contacts_edit)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()).testTag("contactForm"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.error?.let { ContactErrorText(it) }
-                    OutlinedTextField(draft.name, { controller.change(draft.copy(name = it)) }, label = { Text(stringResource(R.string.contacts_name)) }, enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("contactName"))
-                    OutlinedTextField(draft.address, { controller.change(draft.copy(address = it)) }, label = { Text(stringResource(R.string.contacts_address)) }, enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("contactAddress"))
-                    OutlinedTextField(draft.email, { controller.change(draft.copy(email = it)) }, label = { Text(stringResource(R.string.contacts_email)) }, enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("contactEmail"))
-                    OutlinedTextField(draft.notes, { controller.change(draft.copy(notes = it)) }, label = { Text(stringResource(R.string.contacts_notes)) }, enabled = !state.busy, minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth().testTag("contactNotes"))
+                    val fieldError = state.error
+                    val nameError = if (fieldError == ContactError.Name) contactErrorMessage(fieldError) else null
+                    val addressError = if (fieldError == ContactError.Address || fieldError == ContactError.Duplicate) contactErrorMessage(fieldError) else null
+                    val emailError = if (fieldError == ContactError.Email) contactErrorMessage(fieldError) else null
+                    val notesError = if (fieldError == ContactError.Notes) contactErrorMessage(fieldError) else null
+                    val generalError = fieldError?.takeIf {
+                        it != ContactError.Name && it != ContactError.Address && it != ContactError.Duplicate &&
+                            it != ContactError.Email && it != ContactError.Notes
+                    }
+                    generalError?.let { ContactErrorText(it) }
+                    FormField(
+                        label = stringResource(R.string.contacts_name),
+                        value = draft.name,
+                        problem = nameError,
+                        tag = "contactName",
+                        required = true,
+                        enabled = !state.busy,
+                        labelTopPadding = 4.dp,
+                    ) { controller.change(draft.copy(name = it)) }
+                    FormField(
+                        label = stringResource(R.string.contacts_address),
+                        value = draft.address,
+                        problem = addressError,
+                        tag = "contactAddress",
+                        required = true,
+                        enabled = !state.busy,
+                        labelTopPadding = 4.dp,
+                    ) { controller.change(draft.copy(address = it)) }
+                    FormField(
+                        label = stringResource(R.string.contacts_email),
+                        value = draft.email,
+                        problem = emailError,
+                        tag = "contactEmail",
+                        enabled = !state.busy,
+                        labelTopPadding = 4.dp,
+                    ) { controller.change(draft.copy(email = it)) }
+                    FormField(
+                        label = stringResource(R.string.contacts_notes),
+                        value = draft.notes,
+                        problem = notesError,
+                        tag = "contactNotes",
+                        enabled = !state.busy,
+                        singleLine = false,
+                        minLines = 2,
+                        maxLines = 5,
+                        labelTopPadding = 4.dp,
+                    ) { controller.change(draft.copy(notes = it)) }
                 }
             },
             confirmButton = { TextButton(onClick = controller::save, enabled = !state.busy, modifier = Modifier.testTag("contactSave")) { Text(stringResource(R.string.contacts_save)) } },
@@ -163,7 +206,7 @@ private fun ContactAvailabilityLabel(contact: Contact, availability: ContactAvai
 }
 
 @Composable
-private fun ContactErrorText(error: ContactError) {
+private fun contactErrorMessage(error: ContactError): String {
     val resource = when (error) {
         ContactError.NotLoaded -> R.string.contacts_error_not_loaded
         ContactError.Name -> R.string.contacts_error_name
@@ -177,5 +220,10 @@ private fun ContactErrorText(error: ContactError) {
         ContactError.Csv -> R.string.contacts_error_csv
         ContactError.Storage -> R.string.contacts_error_storage
     }
-    Text(stringResource(resource), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("contactsError").semantics { liveRegion = LiveRegionMode.Assertive })
+    return stringResource(resource)
+}
+
+@Composable
+private fun ContactErrorText(error: ContactError) {
+    Text(contactErrorMessage(error), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("contactsError").semantics { liveRegion = LiveRegionMode.Assertive })
 }

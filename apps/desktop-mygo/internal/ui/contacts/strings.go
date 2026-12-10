@@ -15,6 +15,7 @@ const (
 	strSelectContact str = iota
 	strBack
 	strRequiredMark
+	strRequired
 	strFormAddTitle
 	strFormEditTitle
 	strKeepEditing
@@ -45,6 +46,7 @@ var table = [numStrings]entry{
 	strSelectContact:    {"Select a contact to see the details", "Choisissez un contact pour voir ses détails"},
 	strBack:             {"Back to contacts", "Retour aux contacts"},
 	strRequiredMark:     {"{label} *", "{label} *"},
+	strRequired:         {"required", "obligatoire"},
 	strFormAddTitle:     {"New contact", "Nouveau contact"},
 	strFormEditTitle:    {"Edit contact", "Modifier le contact"},
 	strKeepEditing:      {"Keep editing", "Continuer la modification"},
@@ -97,6 +99,11 @@ func tr(loc i18n.Localizer, k str, args ...i18n.Arg) string {
 		pairs = append(pairs, "{"+a.Key+"}", v)
 	}
 	return strings.NewReplacer(pairs...).Replace(s)
+}
+
+// RequiredName returns the accessible name of a required contact field in the language of loc.
+func RequiredName(loc i18n.Localizer, label string) string {
+	return label + ", " + tr(loc, strRequired)
 }
 
 // Table lists the table for the report and for the completeness test: the English and French texts of every key.

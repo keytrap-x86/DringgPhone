@@ -1,6 +1,7 @@
 package settings_test
 
 import (
+	"image"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/kit/kittest"
+	"dringgphone/desktop/internal/tokens"
 	"dringgphone/desktop/internal/ui/settings"
 	"dringgphone/desktop/internal/ui/uitest"
 )
@@ -228,6 +230,141 @@ func TestEscapeOrder(t *testing.T) {
 	if got := h.asked(); strings.Contains(strings.Join(got, ","), "delete") {
 		t.Fatalf("the account was deleted: %v", got)
 	}
+}
+
+// Signalling security uses the desktop call security convention: warning triangle + warning color for UDP/TCP,
+// lock + success color for TLS, exposed with RoleStatus across light, dark, and high-contrast palettes.
+// Parity rows: CORE-165, UI-219.
+func TestSignallingSecurityIconsAndColors(t *testing.T) {
+	statusRow := func(h *harness, label string) (ui.AccessInfo, bool) {
+		for _, a := range h.TT.AccessAll() {
+			if a.Role == ui.RoleStatus && a.Name == label {
+				return a, true
+			}
+		}
+		return ui.AccessInfo{}, false
+	}
+	countNear := func(img *image.RGBA, b ui.Rect, want ui.Color) int {
+		x0, y0 := int(b.X), int(b.Y)
+		x1, y1 := int(b.X+b.W), int(b.Y+b.H)
+		if x0 < 0 {
+			x0 = 0
+		}
+		if y0 < 0 {
+			y0 = 0
+		}
+		if maxX := img.Bounds().Dx(); x1 > maxX {
+			x1 = maxX
+		}
+		if maxY := img.Bounds().Dy(); y1 > maxY {
+			y1 = maxY
+		}
+		n := 0
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				if kittest.Near(kittest.PixelAt(img, float32(x), float32(y)), want, 28) {
+					n++
+				}
+			}
+		}
+		return n
+	}
+
+	cases := []struct {
+		name         string
+		lang         string
+		dark         bool
+		highContrast bool
+	}{
+		{name: "en-light", lang: "en"},
+		{name: "fr-light", lang: "fr"},
+		{name: "en-dark", lang: "en", dark: true},
+		{name: "en-light-contrast", lang: "en", highContrast: true},
+		{name: "en-dark-contrast", lang: "en", dark: true, highContrast: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, uitest.Options{Lang: tc.lang, W: 1040, H: 960, Dark: tc.dark, HighContrast: tc.highContrast})
+			l := loc(h)
+			pal := tokens.PaletteFor(tc.dark, tc.highContrast)
+			h.onAccounts()
+
+			checkTransport := func(transport domain.StoredTransport) ui.Rect {
+				t.Helper()
+				h.Click(transport.Label())
+				h.Settle()
+
+				sec := present.MakeSignallingSecurity(l, transport)
+				node, ok := statusRow(h, sec.Text)
+				if !ok {
+					t.Fatalf("%s: no RoleStatus node named %q", transport.Label(), sec.Text)
+				}
+				if !h.Has(sec.Text) {
+					t.Fatalf("%s: security label %q not rendered", transport.Label(), sec.Text)
+				}
+
+				img := kittest.ImageOf(h.TT)
+				iconBounds := ui.Rect{X: node.Bounds.X, Y: node.Bounds.Y, W: tokens.ListRowIconSize + 4, H: node.Bounds.H}
+				warnRow := countNear(img, node.Bounds, pal.Warning)
+				succRow := countNear(img, node.Bounds, pal.Success)
+				warnIcon := countNear(img, iconBounds, pal.Warning)
+				succIcon := countNear(img, iconBounds, pal.Success)
+
+				if sec.IsEncrypted {
+					if succRow == 0 || succIcon == 0 {
+						t.Fatalf("%s: expected Success color in row (%d) and icon (%d)", transport.Label(), succRow, succIcon)
+					}
+					if warnRow != 0 {
+						t.Fatalf("%s: unexpected Warning color pixels (%d) in encrypted security row", transport.Label(), warnRow)
+					}
+				} else {
+					if warnRow == 0 || warnIcon == 0 {
+						t.Fatalf("%s: expected Warning color in row (%d) and icon (%d)", transport.Label(), warnRow, warnIcon)
+					}
+					if succRow != 0 {
+						t.Fatalf("%s: unexpected Success color pixels (%d) in unencrypted security row", transport.Label(), succRow)
+					}
+				}
+				return node.Bounds
+			}
+
+			// Verify UDP -> TCP -> TLS -> UDP transitions
+			checkTransport(domain.StoredUDP)
+			if tc.name == "en-light" || tc.name == "en-dark" {
+				kittest.Snapshot(t, h.TT, "account-form-security-udp-"+tc.name)
+			}
+			checkTransport(domain.StoredTCP)
+			checkTransport(domain.StoredTLS)
+			if tc.name == "en-light" || tc.name == "en-dark" {
+				kittest.Snapshot(t, h.TT, "account-form-security-tls-"+tc.name)
+			}
+			checkTransport(domain.StoredUDP)
+		})
+	}
+
+	t.Run("tls-unavailable-keeps-warning-and-explanation", func(t *testing.T) {
+		h := newHarness(t, opts("en", 1040))
+		l := loc(h)
+		pal := tokens.PaletteFor(false, false)
+		h.Core.TLS = domain.Some(domain.TLSUnavailable("no trust store"))
+		h.Fake.Publish()
+		h.onAccounts()
+
+		sec := present.MakeSignallingSecurity(l, domain.StoredUDP)
+		node, ok := statusRow(h, sec.Text)
+		if !ok {
+			t.Fatalf("no RoleStatus node named %q when TLS is unavailable", sec.Text)
+		}
+		img := kittest.ImageOf(h.TT)
+		if got := countNear(img, node.Bounds, pal.Warning); got == 0 {
+			t.Fatal("expected Warning color for unencrypted signalling when TLS is unavailable")
+		}
+		wantWhy := present.NewAccountForm(false, domain.Some("no trust store")).TLSUnavailableExplanation(l)
+		if _, ok := statusRow(h, wantWhy); !ok {
+			t.Fatalf("missing TLSUnavailableExplanation status %q", wantWhy)
+		}
+	})
 }
 
 // tr reads the texts of this package through the public table of the test (they are exported for the report only).

@@ -246,8 +246,10 @@ class ControlTests(unittest.TestCase):
                                 clock=lambda: now[0])
             first = registry.authenticate(registry.enroll(registry.create_invite())["bearer"])
             second = registry.authenticate(registry.enroll(registry.create_invite())["bearer"])
-            account_a = registry.create_account(first, {"provider": {"host": "sip.example.com", "username": "alice", "password": "secret-a"}})
-            account_b = registry.create_account(second, {"provider": {"host": "sip.example.com", "username": "bob", "password": "secret-b"}})
+            credential_a = f"synthetic-a-{os.urandom(4).hex()}"
+            credential_b = f"synthetic-b-{os.urandom(4).hex()}"
+            account_a = registry.create_account(first, {"provider": {"host": "sip.example.com", "username": "alice", "password": credential_a}})
+            account_b = registry.create_account(second, {"provider": {"host": "sip.example.com", "username": "bob", "password": credential_b}})
             registry.register_token(first, "IdlePollTokenA")
             registry.register_token(second, "IdlePollTokenB")
             registry.activate_account(account_a["id"], 1, verified_endpoint=account_a["gateway"]["username"])
@@ -316,7 +318,8 @@ class ControlTests(unittest.TestCase):
                 self.assertEqual(0, sum(stmt.strip().upper().startswith("BEGIN IMMEDIATE") for stmt in sql_statements))
 
                 # Generation change triggers render_snapshot() and reloads.
-                registry.update_account(first, account_a["id"], {"provider": {"host": "sip.example.com", "username": "alice", "password": "secret-a-v2"}})
+                credential_a_updated = f"updated-a-{os.urandom(4).hex()}"
+                registry.update_account(first, account_a["id"], {"provider": {"host": "sip.example.com", "username": "alice", "password": credential_a_updated}})
                 vault_opens.clear()
                 worker.apply_once()
                 self.assertGreater(len(vault_opens), 0)

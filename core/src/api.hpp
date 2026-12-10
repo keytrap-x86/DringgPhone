@@ -96,4 +96,27 @@ bool sized_covers(const T* src, size_t field_end) {
     return sized_extent(src) >= field_end;
 }
 
+// Validates a caller-owned size-prefixed output struct before backend work:
+// checks for NULL and ensures struct_size can hold at least struct_size
+// itself, returning the caller's struct_size in `out_size`.
+template <class T>
+dg_status validate_sized_out(const T* out, const char* name, uint32_t& out_size) {
+    if (!out) return fail(DG_ERR_INVALID_ARG, std::string(name) + " is NULL");
+    uint32_t size = 0;
+    std::memcpy(&size, out, sizeof(size));
+    if (size < sizeof(uint32_t)) return fail(DG_ERR_INVALID_ARG, std::string(name) + "->struct_size is too small");
+    out_size = size;
+    return DG_OK;
+}
+
+// Writes `value` into a caller-owned size-prefixed output struct: copies at
+// most min(caller_size, sizeof(T)) bytes and restores `caller_size` into the
+// leading uint32_t. `out` and `caller_size` must have been validated by
+// validate_sized_out().
+template <class T>
+void write_sized(T* out, const T& value, uint32_t caller_size) {
+    std::memcpy(out, &value, caller_size < sizeof(T) ? caller_size : sizeof(T));
+    std::memcpy(out, &caller_size, sizeof(caller_size));
+}
+
 } // namespace dringg

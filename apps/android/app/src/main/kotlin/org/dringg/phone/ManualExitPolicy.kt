@@ -8,6 +8,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicInteger
 
+/** True when an activity entry came from an explicit launcher open or a supported call link (`tel:`, `sip:`, `sips:`). */
+internal fun isExplicitUserLaunch(action: String?, isLauncherCategory: Boolean, scheme: String?): Boolean {
+    if (action == "android.intent.action.MAIN" && isLauncherCategory) return true
+    if (action == "android.intent.action.VIEW" || action == "android.intent.action.DIAL") {
+        val s = scheme?.lowercase()
+        return s == "tel" || s == "sip" || s == "sips"
+    }
+    return false
+}
+
 /** Durable user intent, independent of background calling and push preferences. */
 class ManualExitPolicy(initiallyExited: Boolean, private val persist: (Boolean) -> Boolean) {
     private var exited = initiallyExited

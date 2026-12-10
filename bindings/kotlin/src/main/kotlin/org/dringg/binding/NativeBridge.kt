@@ -60,6 +60,7 @@ internal interface NativeBridge {
     fun callStartRecording(handle: Long, call: Int, outputPath: ByteArray): Int
     fun callStopRecording(handle: Long, call: Int): Int
     fun callGetRecordingState(handle: Long, call: Int, outState: IntArray, outDurationMs: LongArray): Int
+    fun callTransferAttended(handle: Long, call: Int, consultation: Int): Int
 
     fun audioDeviceCount(handle: Long, outCount: IntArray): Int
     /** ints: id, input_channels, output_channels, is_default_input, is_default_output; strings: name, driver. */

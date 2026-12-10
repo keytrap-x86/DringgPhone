@@ -86,6 +86,26 @@ sealed class AudioStatus {
     data object WaitingForSession : AudioStatus()
 }
 
+/** How a transfer is carried out: blind (immediate REFER) or supervised (consult then RFC 3891 REFER with Replaces). */
+enum class TransferMode { Blind, Supervised }
+
+/** Lifecycle phase of an in-flight supervised (attended) transfer consultation. */
+enum class SupervisedTransferPhase { Dialing, Ready, Transferring, Failed }
+
+/** State of an active supervised transfer session (matches Apple SupervisedTransfer). */
+data class SupervisedTransfer(
+    val id: Long,
+    val sourceId: CallId,
+    val consultationId: CallId? = null,
+    val destination: String,
+    val phase: SupervisedTransferPhase = SupervisedTransferPhase.Dialing,
+    val isBusy: Boolean = true,
+    val pendingHangup: Boolean = false,
+) {
+    val canComplete: Boolean get() = phase == SupervisedTransferPhase.Ready && !isBusy
+    val canCancel: Boolean get() = phase != SupervisedTransferPhase.Transferring && !isBusy
+}
+
 /**
  * Everything the views read. An immutable value: the reducer and the bookkeeping functions below return new states.
  * No passwords, ever.
@@ -115,6 +135,10 @@ data class AppState(
     val audioDevicesRevision: Long = 0,
     /** Bumped by `Event.HistoryChanged`; the history model re-reads the pages it shows when it changes. */
     val historyRevision: Long = 0,
+    /** Active supervised (attended) transfer session, if any. */
+    val supervisedTransfer: SupervisedTransfer? = null,
+    /** Calls dismissed from the UI; retained so supervised-transfer reconciliation knows a consultation ended. */
+    internal val retiredCalls: Set<CallId> = emptySet(),
 ) {
     /** Accounts in id order (ids are assigned increasingly by the core). */
     val accountList: List<AccountState> get() = accounts.values.sortedBy { it.id }
@@ -133,6 +157,8 @@ data class AppState(
 
     /** Calls that are not ended (they count against the core's limit of [MAX_CALLS]). */
     val liveCalls: List<CallInfo> get() = callList.filter { !it.isEnded }
+
+    fun isRetired(id: CallId): Boolean = id in retiredCalls
 
     val canPlaceCall: Boolean get() = liveCalls.size < MAX_CALLS
 
@@ -197,7 +223,7 @@ data class AppState(
         if (calls[id]?.isEnded == false) copy(audioFocus = id) else this
 
     fun callDismissed(id: CallId): AppState =
-        if (calls[id]?.isEnded == true) copy(calls = calls - id) else this
+        if (calls[id]?.isEnded == true) copy(calls = calls - id, retiredCalls = retiredCalls + id) else this
 
     /** The user dismissed the failure / outcome-unknown message of this call's transfer. */
     fun transferMessageDismissed(id: CallId): AppState = updateCall(id) { c ->

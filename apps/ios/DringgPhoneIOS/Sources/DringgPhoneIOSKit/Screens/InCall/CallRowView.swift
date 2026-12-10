@@ -9,7 +9,7 @@ final class CallRowView: UIView {
     let durationLabel = UILabel.dg(.caption, color: DGColor.textSecondary, lines: 1)
     let callID: CallID
 
-    init(row: CallRowPresentation, transfer: TransferPresentation?, perform: @escaping @MainActor (CallRowAction) -> Void) {
+    init(row: CallRowPresentation, transfer: TransferPresentation?, supervised: SupervisedTransfer? = nil, perform: @escaping @MainActor (CallRowAction) -> Void) {
         callID = row.id
         super.init(frame: .zero)
         backgroundColor = .dg(DGColor.surface)
@@ -57,7 +57,8 @@ final class CallRowView: UIView {
                 cfg.baseForegroundColor = .dg(a == .decline || a == .hangUp ? DGColor.onDestructive : DGColor.onAccent)
             }
             let b = UIButton(configuration: cfg, primaryAction: UIAction { _ in perform(a) })
-            b.isEnabled = a != .transfer || row.transferEnabled
+            let lockedSource = supervised?.sourceID == row.id && (a == .hold || a == .switchTo)
+            b.isEnabled = !lockedSource && (a != .transfer || (row.transferEnabled && supervised == nil))
             b.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
             b.accessibilityLabel = "\(title), \(row.remoteName)"
             buttons.addArrangedSubview(b)

@@ -3,6 +3,9 @@ package org.dringg.phone.ui.screens
 import androidx.compose.ui.res.stringResource
 import org.dringg.phone.R
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -20,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,26 +42,34 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.dringg.app.core.design.Colors
 import org.dringg.app.core.design.MobileSize
+import org.dringg.app.core.design.Radius
 import org.dringg.app.core.domain.CallId
 import org.dringg.app.core.domain.CallInfo
 import org.dringg.app.core.domain.CallState
 import org.dringg.app.core.domain.Timestamp
+import org.dringg.app.core.domain.Uuid
+import org.dringg.app.core.intents.TransferContact
 import org.dringg.app.core.presentation.AppStatus
 import org.dringg.app.core.presentation.AudioNotice
 import org.dringg.app.core.presentation.AudioNoticeKind
@@ -67,14 +79,20 @@ import org.dringg.app.core.presentation.CallRowAction
 import org.dringg.app.core.presentation.CallRowPresentation
 import org.dringg.app.core.presentation.CardAction
 import org.dringg.app.core.presentation.Dial
+import org.dringg.app.core.presentation.Icon as SemanticIcon
 import org.dringg.app.core.presentation.IncomingBanner
 import org.dringg.app.core.presentation.HandoffPresentation
 import org.dringg.app.core.presentation.MoveAction
 import org.dringg.app.core.presentation.Security
+import org.dringg.app.core.presentation.StateIcon
+import org.dringg.app.core.presentation.StatePresentation
 import org.dringg.app.core.presentation.Text as DgText
 import org.dringg.app.core.presentation.TransferPresentation
 import org.dringg.app.core.engine.MAX_CALLS
 import org.dringg.app.core.state.AppState
+import org.dringg.app.core.state.SupervisedTransfer
+import org.dringg.app.core.state.SupervisedTransferPhase
+import org.dringg.app.core.state.TransferMode
 import org.dringg.phone.ui.MoveUi
 import org.dringg.phone.ui.TransferUi
 import org.dringg.phone.ui.components.AdaptiveDialKey
@@ -110,6 +128,8 @@ class CallActions(
     val moveAction: (CallId) -> MoveAction = { MoveAction() },
     val openMove: (CallId) -> Unit = {},
     val onMinimize: () -> Unit = {},
+    val completeSupervisedTransfer: (CallId) -> Unit = {},
+    val cancelSupervisedTransfer: (CallId) -> Unit = {},
 )
 
 @Composable
@@ -152,10 +172,13 @@ fun CallsScreen(state: AppState, now: Timestamp, microphoneGranted: Boolean, act
                 isError = true,
             ) { TextButton(onClick = actions.openMicrophoneSettings) { Text(stringResource(R.string.action_open_settings)) } }
         }
+        state.supervisedTransfer?.let { t ->
+            ConsultationBar(state, t, actions)
+        }
         expanded?.let { id -> state.calls[id]?.let { c -> CallCard(state, c, now, actions) } }
         for (r in rows) {
             if (r.id == expanded) continue
-            CallRow(r, state.calls[r.id], now, actions)
+            CallRow(r, state.calls[r.id], state.supervisedTransfer, now, actions)
         }
         Spacer(Modifier.size(16.dp))
     }
@@ -263,16 +286,20 @@ private fun Controls(state: AppState, c: CallInfo, card: CallCardPresentation, a
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val holdLocked = state.supervisedTransfer?.sourceId == c.id
             CallControl(
                 stringResource(if (card.holdIsResume) R.string.control_resume else R.string.control_hold), if (card.holdIsResume) DringgIcons.Resume else DringgIcons.Pause,
-                { actions.toggleHold(c.id) }, enabled = CardAction.Hold in card.actions,
+                { actions.toggleHold(c.id) }, enabled = CardAction.Hold in card.actions && !holdLocked,
                 on = card.holdIsResume, stateText = if (card.holdIsResume) stringResource(R.string.control_state_on_hold) else null,
             )
             CallControl(
                 stringResource(R.string.control_add_call), DringgIcons.Add, actions.addCall, enabled = canAdd,
                 hint = if (canAdd) stringResource(R.string.hint_add_call) else pluralStringResource(R.plurals.hint_max_calls, MAX_CALLS, MAX_CALLS),
             )
-            CallControl(stringResource(R.string.control_transfer), DringgIcons.Forward, { actions.openTransfer(c.id) }, enabled = card.transferEnabled)
+            CallControl(
+                stringResource(R.string.control_transfer), DringgIcons.Forward, { actions.openTransfer(c.id) },
+                enabled = card.transferEnabled && state.supervisedTransfer == null,
+            )
         }
         val move = actions.moveAction(c.id)
         if (move.shown) {
@@ -322,7 +349,7 @@ private fun InCallKeypad(actions: CallActions) {
 /** A collapsed call (held, waiting, unfocused or ended) with its row actions. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun CallRow(r: CallRowPresentation, c: CallInfo?, now: Timestamp, actions: CallActions) {
+private fun CallRow(r: CallRowPresentation, c: CallInfo?, supervised: SupervisedTransfer?, now: Timestamp, actions: CallActions) {
     Surface(shape = RoundedCornerShape(14.dp), color = Colors.SURFACE.color(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) { }) {
@@ -349,9 +376,10 @@ private fun CallRow(r: CallRowPresentation, c: CallInfo?, now: Timestamp, action
                         CallRowAction.HangUp -> stringResource(R.string.row_end) to { actions.hangUp(r.id) }
                         CallRowAction.Dismiss -> stringResource(R.string.action_dismiss) to { actions.dismiss(r.id) }
                     }
-                    val enabled = a != CallRowAction.Transfer || r.transferEnabled
+                    val lockedSource = supervised?.sourceId == r.id && (a == CallRowAction.Hold || a == CallRowAction.SwitchTo)
+                    val enabled = !lockedSource && (a != CallRowAction.Transfer || (r.transferEnabled && supervised == null))
                     val description = stringResource(R.string.row_action_a11y, label, r.remoteName)
-                    if (prominent) {
+                    if (prominent && enabled) {
                         PillButton(
                             label, run,
                             if (a == CallRowAction.Answer) Colors.STATE_OK.color() else Colors.ACCENT.color(),
@@ -364,6 +392,84 @@ private fun CallRow(r: CallRowPresentation, c: CallInfo?, now: Timestamp, action
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Supervised-transfer consultation bar: consultation party, held caller, phase status pill, Complete and Return actions. */
+@Composable
+private fun ConsultationBar(state: AppState, transfer: SupervisedTransfer, actions: CallActions) {
+    val consultName = transfer.consultationId?.let { state.calls[it]?.remoteUri }?.let(DgText::remotePartyName)
+        ?: DgText.sanitize(transfer.destination)
+    val sourceName = state.calls[transfer.sourceId]?.remoteUri?.let(DgText::remotePartyName) ?: ""
+    val phasePill = when (transfer.phase) {
+        SupervisedTransferPhase.Dialing -> StatePresentation(
+            text = stringResource(R.string.transfer_consultation_calling),
+            color = Colors.ACCENT,
+            icon = StateIcon.Spinner,
+        )
+        SupervisedTransferPhase.Ready -> StatePresentation(
+            text = stringResource(R.string.transfer_consultation_ready),
+            color = Colors.STATE_OK,
+            icon = StateIcon.Static(SemanticIcon.PhoneForwarded),
+        )
+        SupervisedTransferPhase.Transferring -> StatePresentation(
+            text = stringResource(R.string.transfer_consultation_completing),
+            color = Colors.ACCENT,
+            icon = StateIcon.Spinner,
+        )
+        SupervisedTransferPhase.Failed -> StatePresentation(
+            text = stringResource(R.string.transfer_consultation_return),
+            color = Colors.STATE_ERROR,
+            icon = StateIcon.Static(SemanticIcon.WarningFilled),
+        )
+    }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Colors.SURFACE_RAISED.color(),
+        border = BorderStroke(1.dp, Colors.BORDER_SUBTLE.color()),
+        modifier = Modifier.fillMaxWidth().testTag("consultationBar"),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        consultName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Colors.TEXT.color(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (sourceName.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.transfer_consultation_holding, sourceName),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Colors.TEXT_SECONDARY.color(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                StatePill(phasePill, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = { actions.cancelSupervisedTransfer(transfer.sourceId) },
+                    enabled = transfer.canCancel,
+                    modifier = Modifier.weight(1f).testTag("consultationReturn"),
+                ) {
+                    Text(stringResource(R.string.transfer_consultation_return), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                PillButton(
+                    text = stringResource(R.string.transfer_consultation_complete),
+                    onClick = { actions.completeSupervisedTransfer(transfer.sourceId) },
+                    container = Colors.ACCENT.color(),
+                    content = Colors.ON_ACCENT.color(),
+                    modifier = Modifier.weight(1f).testTag("consultationComplete"),
+                    enabled = transfer.canComplete,
+                    minHeight = MobileSize.TOUCH_TARGET.toInt(),
+                )
             }
         }
     }
@@ -408,17 +514,161 @@ fun IncomingCallBanner(b: IncomingBanner, onAnswer: () -> Unit, onDecline: () ->
     }
 }
 
-/** Blind-transfer bottom sheet (spec 9, U-04). The core validates the destination; its error shows inline. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Blind / supervised transfer bottom sheet with inline contact search and multi-number selection. */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun TransferSheet(t: TransferUi, onChange: (String) -> Unit, onSubmit: () -> Unit, onClose: () -> Unit) {
+fun TransferSheet(
+    t: TransferUi,
+    onModeChange: (TransferMode) -> Unit,
+    onContactQueryChange: (String) -> Unit,
+    onSelectContact: (Uuid?) -> Unit,
+    onSelectNumber: (Uuid?) -> Unit,
+    onChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onClose: () -> Unit,
+) {
     ModalBottomSheet(onDismissRequest = onClose) {
         ScrollableSheetContent(Modifier.testTag("transferSheet")) {
-            Text(stringResource(R.string.transfer_title, t.remoteName), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    stringResource(R.string.transfer_title, t.remoteName),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                TextButton(onClick = onClose, modifier = Modifier.testTag("transferCancel")) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+            TransferModeSegment(t.mode, enabled = !t.submitting, onSelect = onModeChange)
             Text(
-                stringResource(R.string.transfer_explainer),
-                style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color(),
+                if (t.mode == TransferMode.Supervised) {
+                    stringResource(R.string.transfer_supervised_explainer, t.remoteName)
+                } else {
+                    stringResource(R.string.transfer_explainer)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = Colors.TEXT_SECONDARY.color(),
             )
+            if (t.contactsUnavailable) {
+                NoticeRow(stringResource(R.string.transfer_contacts_unavailable), isError = false)
+            }
+            if (t.hasContacts) {
+                OutlinedTextField(
+                    value = t.contactQuery,
+                    onValueChange = onContactQueryChange,
+                    placeholder = { Text(stringResource(R.string.transfer_search_contacts)) },
+                    singleLine = true,
+                    enabled = !t.submitting,
+                    shape = RoundedCornerShape(Radius.PILL.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("transferContactSearch"),
+                )
+                if (t.contactChoices.isEmpty()) {
+                    Text(
+                        stringResource(R.string.contacts_no_matches),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Colors.TEXT_SECONDARY.color(),
+                    )
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Colors.SURFACE.color(),
+                        border = BorderStroke(1.dp, Colors.BORDER_SUBTLE.color()),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                            t.contactChoices.forEachIndexed { index, person ->
+                                val isSelected = person.id == t.selectedContactId
+                                val displayName = DgText.sanitize(person.name)
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .background(if (isSelected) Colors.ACCENT_SUBTLE.color().copy(alpha = 0.45f) else Colors.SURFACE.color())
+                                        .clickable(enabled = !t.submitting) {
+                                            onSelectContact(if (isSelected) null else person.id)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        .testTag("transferContact_${person.id}")
+                                        .semantics { selected = isSelected },
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        InitialsBadge(DgText.initials(displayName), size = 34)
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                displayName,
+                                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                                color = Colors.TEXT.color(),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (!person.needsNumberChoice) {
+                                                Text(
+                                                    TransferContact.numberLabel(person.numbers[0]),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = Colors.TEXT_SECONDARY.color(),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        if (isSelected && !person.needsNumberChoice) {
+                                            Icon(DringgIcons.CheckCircle, null, Modifier.size(18.dp), tint = Colors.ACCENT.color())
+                                        }
+                                    }
+                                    if (isSelected && person.needsNumberChoice) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.padding(start = 44.dp, top = 8.dp),
+                                        ) {
+                                            for (entry in person.numbers) {
+                                                val chosen = entry.id == t.selectedNumberId
+                                                Surface(
+                                                    shape = RoundedCornerShape(Radius.PILL.dp),
+                                                    color = if (chosen) Colors.ACCENT.color() else Colors.SURFACE_SUNKEN.color(),
+                                                    border = if (chosen) null else BorderStroke(1.dp, Colors.BORDER_SUBTLE.color()),
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(Radius.PILL.dp))
+                                                        .clickable(enabled = !t.submitting) { onSelectNumber(entry.id) }
+                                                        .testTag("transferNumber_${entry.id}")
+                                                        .semantics { selected = chosen },
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                                    ) {
+                                                        if (chosen) {
+                                                            Icon(DringgIcons.CheckCircle, null, Modifier.size(14.dp), tint = Colors.ON_ACCENT.color())
+                                                        }
+                                                        Text(
+                                                            TransferContact.numberLabel(entry),
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = if (chosen) Colors.ON_ACCENT.color() else Colors.TEXT.color(),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (index < t.contactChoices.lastIndex) {
+                                    HorizontalDivider(color = Colors.BORDER_SUBTLE.color())
+                                }
+                            }
+                        }
+                    }
+                    if (t.contactChoicesTruncated) {
+                        Text(
+                            stringResource(R.string.transfer_more_contacts),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Colors.TEXT_SECONDARY.color(),
+                        )
+                    }
+                }
+            }
             val destinationError = t.error?.let {
                 if (it.detail.isNotBlank()) "${it.title}: ${it.detail}" else it.title
             }
@@ -429,21 +679,68 @@ fun TransferSheet(t: TransferUi, onChange: (String) -> Unit, onSubmit: () -> Uni
                 tag = "transferDestination",
                 keyboard = KeyboardType.Uri,
                 imeAction = ImeAction.Done,
+                enabled = !t.submitting,
                 showInlineError = false,
                 labelTopPadding = 0.dp,
             ) { onChange(it) }
             t.error?.let { NoticeRow(it.title, isError = true, detail = it.detail) }
-            if (t.disabledReason != null && t.destination.isNotBlank()) {
+            if (t.disabledReason != null && (t.destination.isNotBlank() || t.selectedContactId != null)) {
                 Text(t.disabledReason, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
             }
-            SheetActionButtons(
-                cancelLabel = stringResource(R.string.action_cancel),
-                onCancel = onClose,
-                primaryLabel = stringResource(R.string.control_transfer),
-                onPrimary = onSubmit,
-                primaryEnabled = t.disabledReason == null,
-                primaryTag = "transferSubmit",
+            val submitLabel = when {
+                t.submitting -> stringResource(R.string.transfer_starting)
+                t.mode == TransferMode.Supervised -> stringResource(R.string.transfer_call_to_consult)
+                else -> stringResource(R.string.control_transfer)
+            }
+            PillButton(
+                text = submitLabel,
+                onClick = onSubmit,
+                container = Colors.ACCENT.color(),
+                content = Colors.ON_ACCENT.color(),
+                modifier = Modifier.fillMaxWidth().testTag("transferSubmit"),
+                enabled = t.disabledReason == null,
+                minHeight = MobileSize.TOUCH_TARGET.toInt(),
             )
+        }
+    }
+}
+
+@Composable
+private fun TransferModeSegment(selected: TransferMode, enabled: Boolean, onSelect: (TransferMode) -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(Radius.PILL.dp),
+        color = Colors.SURFACE_SUNKEN.color(),
+        modifier = Modifier.fillMaxWidth().testTag("transferModeSegment"),
+    ) {
+        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            val items = listOf(
+                TransferMode.Blind to stringResource(R.string.transfer_mode_blind),
+                TransferMode.Supervised to stringResource(R.string.transfer_mode_supervised),
+            )
+            for ((mode, label) in items) {
+                val active = mode == selected
+                Surface(
+                    shape = RoundedCornerShape(Radius.PILL.dp),
+                    color = if (active) Colors.SURFACE.color() else Colors.SURFACE_SUNKEN.color(),
+                    shadowElevation = if (active) 1.dp else 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(Radius.PILL.dp))
+                        .clickable(enabled = enabled, role = Role.Tab) { onSelect(mode) }
+                        .testTag("transferMode_${mode.name}")
+                        .semantics { this.selected = active },
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
+                        color = if (active) Colors.TEXT.color() else Colors.TEXT_SECONDARY.color(),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
+            }
         }
     }
 }

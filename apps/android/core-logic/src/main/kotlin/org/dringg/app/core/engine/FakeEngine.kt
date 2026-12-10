@@ -158,6 +158,10 @@ open class FakeEngine : EngineClient {
     override fun setMute(call: CallId, mute: Boolean) { check("setMute"); log("mute:${call.raw}:$mute") }
     override fun sendDtmf(call: CallId, digits: String) { check("sendDtmf"); log("dtmf:${call.raw}:$digits") }
     override fun transfer(call: CallId, destination: String) { check("transfer"); log("transfer:${call.raw}:$destination") }
+    override fun transferAttended(call: CallId, consultation: CallId) {
+        check("transferAttended")
+        log("transferAttended:${call.raw}:${consultation.raw}")
+    }
     override fun handleNetworkChange() { check("handleNetworkChange"); log("handleNetworkChange") }
     override fun setDnsServers(servers: List<String>) { check("setDnsServers"); log("setDnsServers:${servers.joinToString(",")}") }
     override fun statistics(call: CallId): CallStatistics { check("statistics"); return CallStatistics() }

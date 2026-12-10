@@ -27,6 +27,7 @@ import org.dringg.app.core.intents.IntentResult
 import org.dringg.app.core.intents.Meta
 import org.dringg.app.core.intents.PadMode
 import org.dringg.app.core.intents.Subscriber
+import org.dringg.app.core.intents.TransferContact
 import org.dringg.app.core.intents.TransferSheetModel
 import org.dringg.app.core.platform.NetworkStatus
 import org.dringg.app.core.presentation.AccountForm
@@ -39,6 +40,7 @@ import org.dringg.app.core.presentation.RegistrationNotice
 import org.dringg.app.core.presentation.TimeContext
 import org.dringg.app.core.state.AccountProfile
 import org.dringg.app.core.state.AppState
+import org.dringg.app.core.state.TransferMode
 import org.dringg.phone.AppContainer
 import org.dringg.phone.EngineMode
 import org.dringg.phone.demo.DemoSupport
@@ -72,7 +74,22 @@ data class HistoryUi(
     val unavailableReason: String? = null,
 )
 
-data class TransferUi(val call: CallId, val remoteName: String, val destination: String, val error: PresentableError?, val disabledReason: String?)
+data class TransferUi(
+    val call: CallId,
+    val remoteName: String,
+    val mode: TransferMode,
+    val destination: String,
+    val contactQuery: String,
+    val hasContacts: Boolean,
+    val contactChoices: List<TransferContact>,
+    val contactChoicesTruncated: Boolean,
+    val selectedContactId: Uuid?,
+    val selectedNumberId: Uuid?,
+    val contactsUnavailable: Boolean,
+    val submitting: Boolean,
+    val error: PresentableError?,
+    val disabledReason: String?,
+)
 
 /** The "Move to device" sheet: the call's account's other devices, the selection and why "Ring" is disabled. */
 data class MoveUi(
@@ -204,6 +221,13 @@ class AppViewModel(
         }
         queue.submit { reloadHistory() }
         viewModelScope.launch { handoff.inputsFlow.collect { followInputs(it) } }
+        viewModelScope.launch {
+            contacts.state.collect { c ->
+                val m = transferModel.get() ?: return@collect
+                m.updateContacts(c.allContacts)
+                publishTransfer(m)
+            }
+        }
         handoff.refreshInputs()
     }
 
@@ -391,6 +415,15 @@ class AppViewModel(
     fun selectProfile(id: Uuid) { dial.selectedProfile = id; contacts.selectAccount(id); publishDial() }
     fun dismissDialError() { dial.dismissError(); publishDial() }
 
+    /** Prefills the keypad from an external call link (tel:, sip:, sips:). Never auto-dials. */
+    fun prefill(destination: String) {
+        dial.text = destination
+        dial.dismissError()
+        dial.padMode = PadMode.Dial
+        publishDial()
+        selectTab(Tab.Keypad)
+    }
+
     /** Call button. Shows the full-screen call overlay when the core accepted the call. */
     fun call() {
         _dial.value = _dial.value.copy(placing = true)
@@ -413,6 +446,20 @@ class AppViewModel(
     fun dismissCall(id: CallId) = store.dismissCall(id)
     fun dismissTransferMessage(id: CallId) = store.dismissTransferMessage(id)
     fun sendTone(key: Char) = run { store.sendDtmf(key.toString()) }
+
+    fun completeSupervisedTransfer(id: CallId) = queue.submit {
+        when (val r = store.completeSupervisedTransfer(id)) {
+            is IntentResult.Ok -> Unit
+            is IntentResult.Err -> _inlineError.value = r.error
+        }
+    }
+
+    fun cancelSupervisedTransfer(id: CallId) = queue.submit {
+        when (val r = store.cancelSupervisedTransfer(id)) {
+            is IntentResult.Ok -> Unit
+            is IntentResult.Err -> _inlineError.value = r.error
+        }
+    }
 
     /** "Add call": minimizes the call screen and returns to the Phone tab to dial a new number while the current call stays on. */
     fun addCall() {
@@ -444,14 +491,56 @@ class AppViewModel(
 
     fun openTransfer(id: CallId) {
         val c = state.value.calls[id] ?: return
-        val m = TransferSheetModel(id, org.dringg.app.core.presentation.Text.remotePartyName(c.remoteUri))
+        val contactsUi = contacts.state.value
+        val m = TransferSheetModel(id, org.dringg.app.core.presentation.Text.remotePartyName(c.remoteUri), contactsUi.allContacts)
         transferModel.set(m)
         publishTransfer(m)
+        if (!contactsUi.loaded && !contactsUi.busy) contacts.reload()
     }
 
     private fun publishTransfer(m: TransferSheetModel) {
         if (transferModel.get() !== m) return
-        _transfer.value = TransferUi(m.call, m.remoteName, m.destination, m.error, m.disabledReason(store.state))
+        val contactsUi = contacts.state.value
+        _transfer.value = TransferUi(
+            call = m.call,
+            remoteName = m.remoteName,
+            mode = m.mode,
+            destination = m.destination,
+            contactQuery = m.contactQuery,
+            hasContacts = m.hasContacts,
+            contactChoices = m.contactChoices,
+            contactChoicesTruncated = m.contactChoicesTruncated,
+            selectedContactId = m.selectedContact?.id,
+            selectedNumberId = m.selectedNumberId,
+            contactsUnavailable = !contactsUi.loaded && contactsUi.error != null,
+            submitting = m.submitting,
+            error = m.error,
+            disabledReason = m.disabledReason(store.state),
+        )
+    }
+
+    fun setTransferMode(mode: TransferMode) {
+        val m = transferModel.get() ?: return
+        m.setMode(mode)
+        publishTransfer(m)
+    }
+
+    fun transferContactQueryChanged(query: String) {
+        val m = transferModel.get() ?: return
+        m.contactQuery = query
+        publishTransfer(m)
+    }
+
+    fun selectTransferContact(id: Uuid?) {
+        val m = transferModel.get() ?: return
+        m.selectContact(id)
+        publishTransfer(m)
+    }
+
+    fun selectTransferNumber(id: Uuid?) {
+        val m = transferModel.get() ?: return
+        m.selectNumber(id)
+        publishTransfer(m)
     }
 
     fun transferDestinationChanged(new: String) {

@@ -31,7 +31,11 @@ object ManualExit {
     fun blocked(context: Context): Boolean = policy(context).blocked()
 
     fun acceptActivityEntry(context: Context, intent: Intent?): Boolean = policy(context).explicitLaunch(
-        intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER),
+        isExplicitUserLaunch(
+            action = intent?.action,
+            isLauncherCategory = intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true,
+            scheme = intent?.data?.scheme,
+        ),
     )
 
     fun exit(activity: Activity, container: AppContainer): Boolean = ManualExitCoordinator(

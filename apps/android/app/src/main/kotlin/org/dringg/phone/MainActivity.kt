@@ -12,6 +12,7 @@ import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import org.dringg.app.core.links.DialLink
 import org.dringg.phone.ui.AppViewModel
 import org.dringg.phone.ui.DringgApp
 import org.dringg.phone.ui.Tab
@@ -34,7 +35,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (!ManualExit.acceptActivityEntry(this, intent)) { finishAndRemoveTask(); return }
         container.start()
-        showRequestedCall(intent)
+        handleIntent(intent)
         setContent { DringgApp(vm, exitApp = { ManualExit.exit(this, container) }) }
     }
 
@@ -42,11 +43,18 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (!ManualExit.acceptActivityEntry(this, intent)) { finishAndRemoveTask(); return }
         setIntent(intent)
-        showRequestedCall(intent)
+        handleIntent(intent)
     }
 
-    private fun showRequestedCall(intent: Intent?) {
-        if (intent?.action == "org.dringg.phone.SHOW_CALLS") vm.restoreCallScreen()
+    private fun handleIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.action == "org.dringg.phone.SHOW_CALLS") {
+            vm.restoreCallScreen()
+            return
+        }
+        if (intent.action == Intent.ACTION_VIEW || intent.action == Intent.ACTION_DIAL) {
+            DialLink.parse(intent.dataString)?.let(vm::prefill)
+        }
     }
 
     override fun onResume() {

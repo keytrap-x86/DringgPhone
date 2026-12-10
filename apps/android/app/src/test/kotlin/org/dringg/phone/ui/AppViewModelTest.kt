@@ -570,4 +570,63 @@ class AppViewModelTest {
         api36Vm.onForeground()
         assertFalse(api36Vm.localNetworkPromptRequested.value)
     }
+
+    @Test fun prefillSwitchesToKeypadSetsDialTextAndNeverAutoDials() {
+        addRegisteredAccount()
+        vm.selectTab(Tab.Settings)
+        val beforeCalls = engine.calls().count { it.startsWith("makeCall:") }
+
+        vm.prefill("+33123456789")
+
+        assertEquals(Tab.Keypad, vm.tab.value)
+        assertEquals("+33123456789", vm.dialUi.value.text)
+        assertEquals(org.dringg.app.core.intents.PadMode.Dial, vm.dialUi.value.padMode)
+        assertEquals(beforeCalls, engine.calls().count { it.startsWith("makeCall:") })
+    }
+
+    @Test fun transferSheetSupportsContactsModeSwitchAndSupervisedCompletion() {
+        addRegisteredAccount()
+        await { vm.contacts.state.value.loaded && !vm.contacts.state.value.busy }
+        vm.contacts.edit(null)
+        vm.contacts.change(ContactDraft("Bob Martin", "602", notes = "Mobile"))
+        vm.contacts.save()
+        await { vm.contacts.state.value.total == 1 && !vm.contacts.state.value.busy }
+        vm.contacts.edit(null)
+        vm.contacts.change(ContactDraft("Bob Martin", "604", notes = "Desk"))
+        vm.contacts.save()
+        await { vm.contacts.state.value.total == 2 && !vm.contacts.state.value.busy }
+
+        engine.emit(Event.CallStateChanged(CallId(20), AccountId(1), CallState.Active, CallDirection.Incoming, "sip:caller@pbx.example", 200, ""))
+        await { container.store.state.calls[CallId(20)]?.state == CallState.Active }
+
+        vm.openTransfer(CallId(20))
+        val opened = vm.transferUi.value!!
+        assertTrue(opened.hasContacts)
+        assertEquals(1, opened.contactChoices.size)
+        val bob = opened.contactChoices.single()
+        assertTrue(bob.needsNumberChoice)
+
+        vm.selectTransferContact(bob.id)
+        assertEquals("", vm.transferUi.value!!.destination)
+        assertTrue(vm.transferUi.value!!.disabledReason != null)
+
+        val deskEntry = bob.numbers.first { it.address == "604" }
+        vm.selectTransferNumber(deskEntry.id)
+        assertEquals("604", vm.transferUi.value!!.destination)
+        assertNull(vm.transferUi.value!!.disabledReason)
+
+        vm.setTransferMode(org.dringg.app.core.state.TransferMode.Supervised)
+        assertEquals(org.dringg.app.core.state.TransferMode.Supervised, vm.transferUi.value!!.mode)
+        vm.submitTransfer()
+        await("supervised transfer started") { container.store.state.supervisedTransfer != null && vm.transferUi.value == null }
+
+        val consultId = container.store.state.supervisedTransfer!!.consultationId!!
+        engine.emit(Event.CallStateChanged(consultId, AccountId(1), CallState.Active, CallDirection.Outgoing, "sip:604@pbx.example", 200, ""))
+        await("consultation ready") { container.store.state.supervisedTransfer?.canComplete == true }
+
+        vm.completeSupervisedTransfer(CallId(20))
+        await("attended transfer sent") { "transferAttended:20:${consultId.raw}" in engine.calls() }
+        engine.emit(Event.CallTransfer(AccountId(1), CallId(20), org.dringg.app.core.domain.TransferState.Succeeded, 200, "OK"))
+        await("consultation hung up after success") { "hangUp:${consultId.raw}" in engine.calls() && container.store.state.supervisedTransfer == null }
+    }
 }

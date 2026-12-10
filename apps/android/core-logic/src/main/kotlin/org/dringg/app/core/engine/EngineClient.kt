@@ -46,6 +46,8 @@ interface EngineClient {
     fun sendDtmf(call: CallId, digits: String)
     /** Blind transfer (REFER). Progress arrives as `Event.CallTransfer`. */
     fun transfer(call: CallId, destination: String)
+    /** Attended transfer (RFC 3891 REFER with Replaces). Progress arrives as `Event.CallTransfer`. */
+    fun transferAttended(call: CallId, consultation: CallId)
     /** The network changed (or the device woke): the core re-registers and re-INVITEs live calls. */
     fun handleNetworkChange()
     /** Replaces the engine's explicit DNS servers at runtime (1..4 IP literals). */
@@ -88,6 +90,7 @@ object NoEngine : EngineClient {
     override fun setMute(call: CallId, mute: Boolean) = err()
     override fun sendDtmf(call: CallId, digits: String) = err()
     override fun transfer(call: CallId, destination: String) = err()
+    override fun transferAttended(call: CallId, consultation: CallId) = err()
     override fun handleNetworkChange() = err()
     override fun setDnsServers(servers: List<String>) = err()
     override fun statistics(call: CallId): CallStatistics = err()

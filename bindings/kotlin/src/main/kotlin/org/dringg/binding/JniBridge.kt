@@ -80,6 +80,8 @@ internal object JniBridge : NativeBridge {
         guarded { nCallStopRecording(handle, call) }
     override fun callGetRecordingState(handle: Long, call: Int, outState: IntArray, outDurationMs: LongArray): Int =
         guarded { nCallGetRecordingState(handle, call, outState, outDurationMs) }
+    override fun callTransferAttended(handle: Long, call: Int, consultation: Int): Int =
+        guarded { nCallTransferAttended(handle, call, consultation) }
 
     override fun audioDeviceCount(handle: Long, outCount: IntArray): Int = guarded { nAudioDeviceCount(handle, outCount) }
     override fun audioDeviceGet(handle: Long, index: Int, ints: IntArray, strings: Array<ByteArray?>): Int =
@@ -164,6 +166,7 @@ internal object JniBridge : NativeBridge {
     @JvmStatic private external fun nCallGetRecordingState(
         handle: Long, call: Int, outState: IntArray, outDurationMs: LongArray,
     ): Int
+    @JvmStatic private external fun nCallTransferAttended(handle: Long, call: Int, consultation: Int): Int
 
     @JvmStatic private external fun nAudioDeviceCount(handle: Long, outCount: IntArray): Int
     @JvmStatic private external fun nAudioDeviceGet(handle: Long, index: Int, ints: IntArray, strings: Array<ByteArray?>): Int

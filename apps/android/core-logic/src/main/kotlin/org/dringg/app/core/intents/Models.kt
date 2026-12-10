@@ -1,5 +1,6 @@
 package org.dringg.app.core.intents
 
+import org.dringg.app.core.contacts.Contact
 import org.dringg.app.core.i18n.L10n
 import org.dringg.app.core.i18n.Action
 import org.dringg.app.core.domain.CallId
@@ -16,6 +17,8 @@ import org.dringg.app.core.presentation.TimeContext
 import org.dringg.app.core.presentation.TransferPresentation
 import org.dringg.app.core.state.AccountProfile
 import org.dringg.app.core.state.AppState
+import org.dringg.app.core.state.TransferMode
+import java.util.Locale
 
 /** What the pad keys do while a call is on the speaker: send tones to it, or build the number of a second call. */
 enum class PadMode { Tones, Dial }
@@ -143,27 +146,187 @@ class DialPadModel {
 }
 
 /**
- * State of the blind-transfer sheet. The destination follows the dial field's input rules; the core validates it and its
- * error is shown inline in the sheet.
+ * One person in the transfer sheet's contact picker. The address book stores one number per entry, so entries that
+ * share a name (ignoring case and surrounding spaces) are shown as one person with several numbers to choose from.
  */
-class TransferSheetModel(val call: CallId, remoteName: String) {
+data class TransferContact(
+    /** The first entry's id: stable while the book is unchanged. */
+    val id: Uuid,
+    val name: String,
+    /** The person's entries, in address-book order. Never empty. */
+    val numbers: List<Contact>,
+) {
+    val needsNumberChoice: Boolean get() = numbers.size > 1
+
+    companion object {
+        /**
+         * Groups `matches` (a search result) by name. A person appears when any of their entries matches, with every
+         * number `book` holds for them, so the choice is never silently narrowed by the search text.
+         */
+        fun group(matches: List<Contact>, book: List<Contact>): List<TransferContact> {
+            val byName = LinkedHashMap<String, MutableList<Contact>>()
+            for (contact in book) {
+                byName.getOrPut(key(contact.name)) { ArrayList() }.add(contact)
+            }
+            val seen = HashSet<String>()
+            val people = ArrayList<TransferContact>()
+            for (contact in matches) {
+                val k = key(contact.name)
+                if (!seen.add(k)) continue
+                val numbers = byName[k] ?: continue
+                val first = numbers.firstOrNull() ?: continue
+                people.add(TransferContact(id = first.id, name = first.name, numbers = numbers.toList()))
+            }
+            return people
+        }
+
+        internal fun key(name: String): String = name.trim().lowercase(Locale.ROOT)
+
+        /** "602" or "602 · Mobile": the first line of the entry's notes tells two numbers of one person apart. */
+        fun numberLabel(entry: Contact): String {
+            val firstLine = entry.notes.lineSequence().firstOrNull() ?: ""
+            val note = Text.sanitize(firstLine, maxCharacters = 40)
+            val address = Text.sanitize(entry.address, maxCharacters = 160)
+            return if (note.isEmpty()) address else "$address \u00B7 $note"
+        }
+    }
+}
+
+/**
+ * State of the transfer sheet: blind or supervised, to a typed destination or a picked contact. The destination
+ * follows the dial field's input rules; the core validates it and its error is shown inline in the sheet.
+ */
+class TransferSheetModel(
+    val call: CallId,
+    remoteName: String,
+    initialContacts: List<Contact> = emptyList(),
+) {
     val remoteName: String = Text.sanitize(remoteName)
     @Volatile var destination: String = ""
+    @Volatile var mode: TransferMode = TransferMode.Blind
+        private set
     @Volatile var error: PresentableError? = null
         private set
     @Volatile var submitting: Boolean = false
         private set
 
+    /** Search text of the contact picker. */
+    @Volatile var contactQuery: String = ""
+    /** The picked person, null while the destination is typed by hand. */
+    @Volatile var selectedContact: TransferContact? = null
+        private set
+    /** The entry of [selectedContact] whose number is the destination. null until chosen when the person has several. */
+    @Volatile var selectedNumberId: Uuid? = null
+        private set
+    /** Why the address book could not be loaded for the picker (typing a number still works). */
+    @Volatile var contactsError: PresentableError? = null
+        private set
+
+    @Volatile private var allContacts: List<Contact> = initialContacts
+
+    fun updateContacts(contacts: List<Contact>, error: PresentableError? = null) {
+        allContacts = contacts
+        contactsError = error
+    }
+
+    val hasContacts: Boolean get() = allContacts.isNotEmpty()
+
+    private fun searchContacts(query: String): List<Contact> {
+        val needle = query.trim().lowercase(Locale.ROOT)
+        val phone = Dial.sanitisePaste(needle)
+        return allContacts.filter { c ->
+            needle.isEmpty() ||
+                listOf(c.name, c.address, c.email, c.notes).any { it.lowercase(Locale.ROOT).contains(needle) } ||
+                (phone.isNotEmpty() && phone != needle && c.address.lowercase(Locale.ROOT).contains(phone))
+        }
+    }
+
+    private val matchingContacts: List<TransferContact>
+        get() = TransferContact.group(searchContacts(contactQuery), allContacts)
+
+    /**
+     * People matching [contactQuery], capped at [CONTACT_LIMIT]. The picked person stays listed even when the search
+     * text no longer matches, so the picker never shows a selection it does not list.
+     */
+    val contactChoices: List<TransferContact>
+        get() {
+            val list = matchingContacts.take(CONTACT_LIMIT).toMutableList()
+            val sel = selectedContact
+            if (sel != null && list.none { it.id == sel.id }) list.add(0, sel)
+            return list
+        }
+
+    val contactChoicesTruncated: Boolean get() = matchingContacts.size > CONTACT_LIMIT
+
+    fun setMode(newMode: TransferMode) {
+        if (submitting || mode == newMode) return
+        mode = newMode
+        error = null
+    }
+
+    /** Picks a person (null: back to a typed destination). One number becomes the destination at once; with several the destination stays empty until [selectNumber]. */
+    fun selectContact(id: Uuid?) {
+        if (submitting) return
+        if (id == null) {
+            if (selectedContact != null) {
+                selectedContact = null
+                selectedNumberId = null
+                destination = ""
+                error = null
+            }
+            return
+        }
+        val person = contactChoices.firstOrNull { it.id == id } ?: return
+        if (person == selectedContact) return
+        selectedContact = person
+        error = null
+        if (person.needsNumberChoice) {
+            selectedNumberId = null
+            destination = ""
+        } else {
+            selectedNumberId = person.numbers[0].id
+            destination = person.numbers[0].address
+        }
+    }
+
+    /** Chooses which number of the picked person to transfer to. */
+    fun selectNumber(id: Uuid?) {
+        if (submitting) return
+        val entry = selectedContact?.numbers?.firstOrNull { it.id == id } ?: return
+        selectedNumberId = entry.id
+        destination = entry.address
+        error = null
+    }
+
+    private val selectedAddress: String?
+        get() = selectedContact?.numbers?.firstOrNull { it.id == selectedNumberId }?.address
+
     /** Why Transfer is disabled, null when it can be submitted. */
     fun disabledReason(s: AppState): String? {
         val c = s.calls[call]?.takeIf { it.state == CallState.Active } ?: return L10n.s.callNoLongerActive
+        if (s.supervisedTransfer != null) return L10n.s.supervisedTransferInProgress
         if (!TransferPresentation.canStart(c.transfer)) return L10n.s.transferInProgress
-        if (Dial.destination(destination).isEmpty()) return L10n.s.enterNumberOrAddress
+        if (Dial.destination(destination).isEmpty()) {
+            if (selectedContact?.needsNumberChoice == true && selectedNumberId == null) return L10n.s.chooseNumberToUse
+            return L10n.s.enterNumberOrAddress
+        }
         if (submitting) return L10n.s.transferring
         return null
     }
 
+    /**
+     * The destination field changed. A picked contact's address is kept exactly as saved; anything else is the user
+     * typing or pasting, which ends the contact selection.
+     */
     fun destinationChanged(old: String, new: String) {
+        if (selectedContact != null) {
+            if (new == (selectedAddress ?: "")) {
+                error = null
+                return
+            }
+            selectedContact = null
+            selectedNumberId = null
+        }
         destination = Dial.sanitiseChange(old, new)
         error = null
     }
@@ -176,7 +339,12 @@ class TransferSheetModel(val call: CallId, remoteName: String) {
         if (disabledReason(store.state) != null) return false
         submitting = true
         error = null
-        val r = store.transfer(call, Dial.destination(destination))
+        val dest = Dial.destination(destination)
+        val r = if (mode == TransferMode.Supervised) {
+            store.beginSupervisedTransfer(call, dest)
+        } else {
+            store.transfer(call, dest)
+        }
         submitting = false
         return when (r) {
             is IntentResult.Ok -> true
@@ -185,6 +353,10 @@ class TransferSheetModel(val call: CallId, remoteName: String) {
                 false
             }
         }
+    }
+
+    companion object {
+        const val CONTACT_LIMIT = 64
     }
 }
 

@@ -1,6 +1,8 @@
 package vm
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"dringgphone/desktop/internal/core/domain"
@@ -323,7 +325,7 @@ func Issues(loc i18n.Localizer, f Facts, lastError domain.Option[domain.Presenta
 		}
 	} else if f.Meta.Persistence.IsUnavailable() {
 		all = append(all, Band{Kind: BandStorage, Severity: kit.BandWarning, Icon: kit.IconTriangleAlert, Message: loc.T(i18n.DatabaseNotOpened),
-			Detail: loc.T(i18n.DatabaseNotOpenedDetail)})
+			Detail: strings.TrimSpace(loc.Tr(i18n.DatabaseNotOpenedDetail, i18n.A("reason", present.Sanitize(f.Meta.Persistence.Reason(), 200))))})
 	}
 	if f.Meta.TLS.IsUnavailable() {
 		all = append(all, Band{Kind: BandTLS, Severity: kit.BandWarning, Icon: kit.IconTriangleAlert, Message: loc.Tr(i18n.TlsUnavailable, i18n.A("why", present.Sanitize(f.Meta.TLS.Reason(), 200)))})

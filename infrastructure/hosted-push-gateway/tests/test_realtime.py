@@ -229,6 +229,47 @@ class RealtimeTests(unittest.TestCase):
         with self.assertRaises(GatewayError):
             self.registry.pairing_invite(self.principal)
 
+    def test_steady_state_realtime_sync_skips_noop_writes_and_batches_across_accounts(self):
+        self.pair("Desktop")
+        accounts = [self.account["id"]]
+        sql_counts = []
+        for index in range(1, 4):
+            if index > 1:
+                extra = self.registry.create_account(self.principal, {"label": f"Line {index}", "provider": {
+                    "host": "sip.example.com", "username": f"Synthetic{index}", "password": "NeverReturnedInRealtime"}})
+                accounts.append(extra["id"])
+            body = {"kind": "desktop", "name": "Desktop", "ready_accounts": list(accounts), "enabled_accounts": list(accounts)}
+            # First sync establishes steady state (device lease, ready/enabled sets, intent, handoff_revision).
+            first = self.registry.realtime_sync(self.principal, body, gateway_ready=set(accounts), direct_recovery=True, handoff=True)
+            statements = []
+            self.registry._db.set_trace_callback(statements.append)
+            changes_before = self.registry._db.total_changes
+            try:
+                steady = self.registry.realtime_sync(self.principal, body, gateway_ready=set(accounts), direct_recovery=True, handoff=True)
+            finally:
+                self.registry._db.set_trace_callback(None)
+            self.assertEqual(first["revision"], steady["revision"])
+            self.assertEqual(first["handoff_revision"], steady["handoff_revision"])
+            self.assertEqual(len(accounts), len(steady["accounts"]))
+            self.assertEqual(1, sum(1 for s in statements if s.strip().upper().startswith("BEGIN IMMEDIATE")))
+            self.assertEqual(1, self.registry._db.total_changes - changes_before)
+            write_sql = [s.strip().upper() for s in statements if s.strip().upper().startswith(("INSERT", "UPDATE", "DELETE"))]
+            for forbidden in ("REALTIME_READY", "REALTIME_ENABLED", "REALTIME_INTENT", "HANDOFFS", "HANDOFF_REVISIONS", "DIRECT_REGISTRATION_EPOCHS"):
+                self.assertFalse(any(forbidden in sql for sql in write_sql), (forbidden, write_sql))
+            sql_counts.append(len(statements))
+        # Query count must stay constant across 1, 2, and 3 accounts (no N+1 queries).
+        self.assertEqual(sql_counts[0], sql_counts[1])
+        self.assertEqual(sql_counts[0], sql_counts[2])
+        # Actual state transitions still persist changes and bump realtime_revision.
+        reduced = self.registry.realtime_sync(
+            self.principal,
+            {"kind": "desktop", "name": "Desktop", "ready_accounts": accounts[:-1], "enabled_accounts": list(accounts)},
+            gateway_ready=set(accounts[:-1]),
+            direct_recovery=True,
+            handoff=True,
+        )
+        self.assertGreater(reduced["revision"], steady["revision"])
+
 
 if __name__ == "__main__":
     unittest.main()

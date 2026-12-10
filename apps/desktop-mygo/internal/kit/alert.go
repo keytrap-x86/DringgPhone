@@ -12,7 +12,7 @@ type AlertVariant uint8
 
 const (
 	AlertDefault     AlertVariant = iota // card surface and text
-	AlertDestructive                     // card surface, #c52c43 title, description at 90 %
+	AlertDestructive                     // card surface, danger text, description at 90 % (full opacity in high contrast)
 	AlertError                           // destructive text on danger-soft with a danger border
 	AlertWarning                         // warning text on warning-soft with a warning border
 )
@@ -28,8 +28,12 @@ func AlertLook(env theme.Env, v AlertVariant) AlertColors {
 	l := AlertColors{Background: p.SurfaceRaised, Border: p.Border, Foreground: p.Text, Title: p.Text, Description: p.TextMuted}
 	switch v {
 	case AlertDestructive, AlertError:
-		l.Foreground, l.Title = p.DangerSolid, p.DangerSolid
-		l.Description = p.DangerSolid.Alpha(tokens.AlertDestructiveDescriptionAlpha)
+		l.Foreground, l.Title = p.Danger, p.Danger
+		if env.HighContrast {
+			l.Description = p.Danger
+		} else {
+			l.Description = p.Danger.Alpha(tokens.AlertDestructiveDescriptionAlpha)
+		}
 		if v == AlertError {
 			l.Background, l.Border = p.DangerSoft, p.DangerBorder
 		}

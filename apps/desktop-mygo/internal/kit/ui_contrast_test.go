@@ -144,3 +144,40 @@ func TestSwitchOnEverySurfaceAndCodeInputFocus(t *testing.T) {
 		}
 	}
 }
+
+// TestAlertContrastAllPalettes checks WCAG 2.2 AA contrast for AlertError and AlertDestructive across
+// light, dark, light-hc, and dark-hc palettes: 4.5:1 for title and alpha-composited description text
+// (SC 1.4.3 / Technique G18) and 3:1 for the leading icon foreground (SC 1.4.11 / Technique G207).
+func TestAlertContrastAllPalettes(t *testing.T) {
+	for _, hc := range []bool{false, true} {
+		for _, dark := range []bool{false, true} {
+			env := theme.Env{Dark: dark, P: tokens.PaletteFor(dark, hc), HighContrast: hc}
+			name := map[bool]string{false: "light", true: "dark"}[dark]
+			if hc {
+				name += "-hc"
+			}
+			for _, tc := range []struct {
+				label   string
+				variant AlertVariant
+			}{
+				{"error", AlertError},
+				{"destructive", AlertDestructive},
+			} {
+				l := AlertLook(env, tc.variant)
+				titleRatio := contrastRatio(l.Title, l.Background)
+				descRatio := contrastRatio(l.Description.Over(l.Background), l.Background)
+				fgRatio := contrastRatio(l.Foreground, l.Background)
+				if titleRatio < 4.5 {
+					t.Errorf("%s alert %s: title %.2f:1 on background, want at least 4.5:1", name, tc.label, titleRatio)
+				}
+				if descRatio < 4.5 {
+					t.Errorf("%s alert %s: description %.2f:1 on background, want at least 4.5:1", name, tc.label, descRatio)
+				}
+				if fgRatio < 3 {
+					t.Errorf("%s alert %s: icon foreground %.2f:1 on background, want at least 3.0:1", name, tc.label, fgRatio)
+				}
+				t.Logf("%-8s alert %-11s title %.2f:1, description %.2f:1, icon %.2f:1", name, tc.label, titleRatio, descRatio, fgRatio)
+			}
+		}
+	}
+}

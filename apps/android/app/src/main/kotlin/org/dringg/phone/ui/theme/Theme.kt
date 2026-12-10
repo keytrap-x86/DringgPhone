@@ -1,5 +1,9 @@
 package org.dringg.phone.ui.theme
 
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.FocusInteraction
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -8,20 +12,33 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke as StrokeStyle
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import org.dringg.app.core.design.ColorToken
 import org.dringg.app.core.design.Colors
 import org.dringg.app.core.design.MobileTypography
 import org.dringg.app.core.design.Radius
+import org.dringg.app.core.design.Stroke
 import org.dringg.app.core.design.TypeStyle
 import org.dringg.app.core.presentation.AppearanceMode
 import org.dringg.app.core.design.ColorScheme as TokenScheme
@@ -132,6 +149,82 @@ val DringgShapes = Shapes(
     extraLarge = RoundedCornerShape(Radius.XL.dp),
 )
 
+/**
+ * Theme-level [IndicationNodeFactory] that delegates touch ripples to Material 3's [ripple] and draws a
+ * high-contrast [Stroke.FOCUS_WIDTH] (2 dp) ring in [Colors.FOCUS] when hardware-keyboard / switch focus is active.
+ */
+class DringgFocusIndication(
+    val focusColor: Color,
+    private val rippleIndication: IndicationNodeFactory = ripple(),
+) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        DringgFocusIndicationNode(interactionSource, focusColor, rippleIndication)
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DringgFocusIndication) return false
+        return focusColor == other.focusColor && rippleIndication == other.rippleIndication
+    }
+
+    override fun hashCode(): Int = 31 * focusColor.hashCode() + rippleIndication.hashCode()
+}
+
+private class DringgFocusIndicationNode(
+    private val interactionSource: InteractionSource,
+    private val focusColor: Color,
+    rippleIndication: IndicationNodeFactory,
+) : DelegatingNode(), DrawModifierNode {
+    private var isFocused = false
+
+    init {
+        delegate(rippleIndication.create(interactionSource))
+    }
+
+    override fun onAttach() {
+        coroutineScope.launch {
+            var focusCount = 0
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is FocusInteraction.Focus -> focusCount++
+                    is FocusInteraction.Unfocus -> focusCount = (focusCount - 1).coerceAtLeast(0)
+                }
+                val focused = focusCount > 0
+                if (isFocused != focused) {
+                    isFocused = focused
+                    invalidateDraw()
+                }
+            }
+        }
+    }
+
+    override fun onDetach() {
+        isFocused = false
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        if (isFocused) {
+            val strokeWidth = Stroke.FOCUS_WIDTH.dp.toPx()
+            if (size.width > strokeWidth && size.height > strokeWidth) {
+                val halfStroke = strokeWidth / 2f
+                val minDim = minOf(size.width, size.height)
+                val radius = if (minDim <= 96.dp.toPx()) {
+                    (minDim - strokeWidth) / 2f
+                } else {
+                    Radius.MD.dp.toPx()
+                }
+                drawRoundRect(
+                    color = focusColor,
+                    topLeft = Offset(halfStroke, halfStroke),
+                    size = Size(size.width - strokeWidth, size.height - strokeWidth),
+                    cornerRadius = CornerRadius(radius, radius),
+                    style = StrokeStyle(width = strokeWidth),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun DringgTheme(appearance: AppearanceMode = AppearanceMode.System, content: @Composable () -> Unit) {
     val dark = when (appearance) {
@@ -140,7 +233,10 @@ fun DringgTheme(appearance: AppearanceMode = AppearanceMode.System, content: @Co
         AppearanceMode.Dark -> true
     }
     val scheme = if (dark) TokenScheme.Dark else TokenScheme.Light
+    val focusIndication = remember(scheme) { DringgFocusIndication(c(Colors.FOCUS, scheme)) }
     CompositionLocalProvider(LocalTokenScheme provides scheme) {
-        MaterialTheme(colorScheme = colorSchemeFor(scheme), typography = DringgTypography, shapes = DringgShapes, content = content)
+        MaterialTheme(colorScheme = colorSchemeFor(scheme), typography = DringgTypography, shapes = DringgShapes) {
+            CompositionLocalProvider(LocalIndication provides focusIndication, content = content)
+        }
     }
 }

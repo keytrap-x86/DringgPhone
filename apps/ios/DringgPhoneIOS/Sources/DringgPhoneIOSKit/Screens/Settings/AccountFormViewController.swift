@@ -52,7 +52,7 @@ final class FormTextField: UITextField {
         backgroundColor = .dg(DGColor.surface)
         layer.borderWidth = 1
         layer.cornerRadius = DGRadius.sm
-        layer.borderColor = UIColor.dg(DGColor.borderStrong).cgColor
+        layer.borderColor = UIColor.dg(DGColor.borderStrong).resolvedColor(with: traitCollection).cgColor
         font = DGFont.font(.body)
         adjustsFontForContentSizeCategory = true
         textColor = .dg(DGColor.text)
@@ -64,8 +64,8 @@ final class FormTextField: UITextField {
             attributedPlaceholder = NSAttributedString(string: placeholder, attributes: [.foregroundColor: UIColor.dg(DGColor.textTertiary)])
         }
         heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: FormTextField, _: UITraitCollection) in
-            self.layer.borderColor = UIColor.dg(DGColor.borderStrong).cgColor
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (self: FormTextField, _: UITraitCollection) in
+            self.layer.borderColor = UIColor.dg(DGColor.borderStrong).resolvedColor(with: self.traitCollection).cgColor
         }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }

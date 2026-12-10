@@ -6,10 +6,13 @@ import UIKit
 // presentation (colour + icon + text, never colour alone) and a few small components. System controls everywhere else.
 
 extension UIColor {
-    /// A dynamic colour from a design token: light and dark values exactly as in the spec.
+    /// A dynamic colour from a design token: light, dark, and Increase Contrast values resolved from the trait collection.
     public static func dg(_ token: ColorToken) -> UIColor {
         UIColor { traits in
-            let v = token.value(traits.userInterfaceStyle == .dark ? .dark : .light)
+            let v = token.value(
+                traits.userInterfaceStyle == .dark ? .dark : .light,
+                highContrast: traits.accessibilityContrast == .high
+            )
             let c = ColorToken.rgb(v)
             return UIColor(red: c.r, green: c.g, blue: c.b, alpha: 1)
         }
@@ -19,7 +22,13 @@ extension UIColor {
 /// Fill of round controls and pad keys: `surface-sunken` in light, `surface-raised` in dark (`surface-sunken` is darker than
 /// `bg` in the dark theme, which made the controls disappear).
 public enum DGControl {
-    public static let fill = ColorToken("control-fill", light: DGColor.surfaceSunken.light, dark: DGColor.surfaceRaised.dark)
+    public static let fill = ColorToken(
+        "control-fill",
+        light: DGColor.surfaceSunken.light,
+        dark: DGColor.surfaceRaised.dark,
+        highContrastLight: DGColor.surfaceSunken.highContrastLight,
+        highContrastDark: DGColor.surfaceRaised.highContrastDark
+    )
 }
 
 public enum DGFont {
@@ -145,7 +154,7 @@ public final class NoticeView: UIView {
         backgroundColor = .dg(DGColor.surface)
         layer.cornerRadius = DGRadius.lg
         layer.borderWidth = 1
-        layer.borderColor = UIColor.dg(DGColor.borderSubtle).cgColor
+        layer.borderColor = UIColor.dg(DGColor.borderStrong).resolvedColor(with: traitCollection).cgColor
         icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .body)
         icon.setContentHuggingPriority(.required, for: .horizontal)
         icon.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -168,8 +177,8 @@ public final class NoticeView: UIView {
             row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -DGSpace.s2),
         ])
         shouldGroupAccessibilityChildren = true
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: NoticeView, _: UITraitCollection) in
-            self.layer.borderColor = UIColor.dg(DGColor.borderSubtle).cgColor
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (self: NoticeView, _: UITraitCollection) in
+            self.layer.borderColor = UIColor.dg(DGColor.borderStrong).resolvedColor(with: self.traitCollection).cgColor
         }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -248,7 +257,7 @@ public final class CircleButton: UIControl {
         ])
         circle.layer.cornerRadius = size / 2
         circle.layer.borderWidth = 1
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: CircleButton, _: UITraitCollection) in self.update() }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (self: CircleButton, _: UITraitCollection) in self.update() }
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityLabel = title
@@ -263,7 +272,7 @@ public final class CircleButton: UIControl {
         let bg = isSelected ? DGColor.text : fill
         let fg = isSelected ? DGColor.surface : iconColor
         circle.backgroundColor = .dg(bg)
-        circle.layer.borderColor = (fill == DGControl.fill && !isSelected ? UIColor.dg(DGColor.borderSubtle) : UIColor.clear)
+        circle.layer.borderColor = (fill == DGControl.fill && !isSelected ? UIColor.dg(DGColor.borderStrong) : UIColor.clear)
             .resolvedColor(with: traitCollection).cgColor
         icon.tintColor = .dg(fg)
         alpha = isEnabled ? 1 : 0.4

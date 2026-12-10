@@ -37,7 +37,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke as StrokeStyle
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -55,6 +62,7 @@ import org.dringg.app.core.design.Colors
 import org.dringg.app.core.design.MobileSize
 import org.dringg.app.core.design.MotionTokens
 import org.dringg.app.core.design.Radius
+import org.dringg.app.core.design.Stroke
 import org.dringg.app.core.domain.PresentableError
 import org.dringg.app.core.presentation.NoticeKind
 import org.dringg.app.core.presentation.RegistrationNotice
@@ -192,6 +200,35 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
+ * Draws a shape-aware [Stroke.FOCUS_WIDTH] (2 dp) focus ring in [Colors.FOCUS], offset outward by
+ * [Stroke.FOCUS_OFFSET] (2 dp), so clipped circular and pill controls show an unclipped focus ring on keyboard focus.
+ */
+@Composable
+fun Modifier.dringgFocusRing(shape: Shape): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    val focusColor = Colors.FOCUS.color()
+    return this
+        .onFocusChanged { focused = it.isFocused }
+        .drawWithContent {
+            drawContent()
+            if (focused) {
+                val strokeWidth = Stroke.FOCUS_WIDTH.dp.toPx()
+                val offset = Stroke.FOCUS_OFFSET.dp.toPx()
+                val expand = offset + strokeWidth / 2f
+                val outlineSize = Size(size.width + expand * 2f, size.height + expand * 2f)
+                val outline = shape.createOutline(outlineSize, layoutDirection, this)
+                translate(left = -expand, top = -expand) {
+                    drawOutline(
+                        outline = outline,
+                        color = focusColor,
+                        style = StrokeStyle(width = strokeWidth),
+                    )
+                }
+            }
+        }
+}
+
+/**
  * A round in-call control with its label below (3 x 2 grid, at least 56 dp). `on` draws the toggled state; TalkBack
  * reads "Mute, on".
  */
@@ -214,6 +251,7 @@ fun CallControl(
             enabled = enabled,
             modifier = Modifier
                 .size(MobileSize.CALL_CONTROL.dp)
+                .dringgFocusRing(CircleShape)
                 .semantics {
                     contentDescription = label
                     if (stateText != null) this.stateDescription = stateText
@@ -249,15 +287,18 @@ fun PillButton(
     enabled: Boolean = true,
     minHeight: Int = MobileSize.CALL_BUTTON_HEIGHT.toInt(),
 ) {
+    val shape = RoundedCornerShape(Radius.PILL.dp)
     androidx.compose.material3.Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(Radius.PILL.dp),
+        shape = shape,
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
             containerColor = container, contentColor = content,
             disabledContainerColor = Colors.SURFACE_SUNKEN.color(), disabledContentColor = Colors.TEXT_TERTIARY.color(),
         ),
-        modifier = modifier.heightIn(min = minHeight.dp),
+        modifier = modifier
+            .heightIn(min = minHeight.dp)
+            .dringgFocusRing(shape),
     ) {
         if (icon != null) {
             Icon(icon, null, Modifier.size(22.dp))

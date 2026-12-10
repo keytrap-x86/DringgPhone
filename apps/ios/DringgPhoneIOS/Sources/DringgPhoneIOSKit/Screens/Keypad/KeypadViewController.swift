@@ -12,8 +12,9 @@ final class DialKeyButton: UIControl {
     init(digit: Character, letters: String) {
         self.digit = digit
         super.init(frame: .zero)
-        backgroundColor = .dg(DGControl.fill)
         layer.cornerRadius = DGRadius.xl
+        layer.borderWidth = 1
+        updateAppearance()
         digitLabel.text = String(digit)
         digitLabel.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: UIFont.monospacedDigitSystemFont(ofSize: DGMobile.TypeStyle.heading.size, weight: .regular))
         digitLabel.textAlignment = .center
@@ -34,6 +35,9 @@ final class DialKeyButton: UIControl {
             heightAnchor.constraint(equalToConstant: 64).withPriority(.defaultHigh),
             widthAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.dialKeyMinimum.width),
         ])
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (self: DialKeyButton, _: UITraitCollection) in
+            self.updateAppearance()
+        }
         isAccessibilityElement = true
         accessibilityTraits = [.keyboardKey]
         accessibilityLabel = DialInput.accessibilityLabel(digit: digit, letters: letters)
@@ -42,7 +46,13 @@ final class DialKeyButton: UIControl {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     override var isHighlighted: Bool {
-        didSet { backgroundColor = .dg(isHighlighted ? DGColor.borderSubtle : DGControl.fill) }
+        didSet { updateAppearance() }
+    }
+
+    private func updateAppearance() {
+        backgroundColor = .dg(isHighlighted ? DGColor.accentSubtle : DGControl.fill)
+        let border = isHighlighted ? DGColor.accent : DGColor.borderStrong
+        layer.borderColor = UIColor.dg(border).resolvedColor(with: traitCollection).cgColor
     }
 }
 

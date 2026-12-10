@@ -3,6 +3,7 @@ package org.dringg.phone.ui.screens
 import androidx.compose.ui.res.stringResource
 import org.dringg.phone.R
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -327,7 +328,7 @@ private fun DialKey(digit: Char, letters: String, keySize: androidx.compose.ui.u
             .background(if (pressed) Colors.ACCENT_SUBTLE.color() else Colors.SURFACE.color())
             .combinedClickable(
                 interactionSource = interaction,
-                indication = androidx.compose.material3.ripple(),
+                indication = LocalIndication.current,
                 onClick = { actions.press(digit) },
                 onLongClick = if (digit == '0') {
                     {

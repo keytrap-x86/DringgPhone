@@ -67,7 +67,6 @@ final class DiagnosticsViewController: UIViewController {
         }, for: .valueChanged)
         levelControl.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget - 12).isActive = true
 
-        func heading(_ t: String) -> UILabel { let l = UILabel.dg(.label, color: DGColor.textSecondary); l.text = t.uppercased(); return l }
         logView.isEditable = false
         logView.isScrollEnabled = true
         logView.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(for: .monospacedSystemFont(ofSize: 11, weight: .regular))
@@ -80,9 +79,9 @@ final class DiagnosticsViewController: UIViewController {
 
         let logNote = UILabel.dg(.caption, color: DGColor.textSecondary)
         logNote.text = L("Kept in memory only (last 1000 lines). Passwords are never logged, but the log shows server and local network addresses: share it only with people you trust.")
-        let top = UIStackView(arrangedSubviews: [heading(L("Engine log level")), levelControl, levelNote,
-                                                 heading(L("Network")), networkLabel, heading(L("Accounts")), accountsLabel,
-                                                 heading(L("Push")), pushLabel, heading(L("Engine log")), logNote])
+        let top = UIStackView(arrangedSubviews: [UILabel.dgSectionHeading(L("Engine log level")), levelControl, levelNote,
+                                                 UILabel.dgSectionHeading(L("Network")), networkLabel, UILabel.dgSectionHeading(L("Accounts")), accountsLabel,
+                                                 UILabel.dgSectionHeading(L("Push")), pushLabel, UILabel.dgSectionHeading(L("Engine log")), logNote])
         top.axis = .vertical
         top.spacing = DGSpace.s2
         for h in [2, 4, 6, 8] { top.setCustomSpacing(DGSpace.s4, after: top.arrangedSubviews[h]) }

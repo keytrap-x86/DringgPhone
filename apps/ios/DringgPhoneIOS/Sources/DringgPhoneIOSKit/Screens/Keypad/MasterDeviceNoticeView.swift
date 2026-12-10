@@ -41,7 +41,6 @@ final class MasterDeviceNoticeView: UIView {
         }
         receive.configuration = primary
         receive.accessibilityIdentifier = "receive-calls-here"
-        receive.accessibilityLabel = L("Receive calls here")
         receive.setContentCompressionResistancePriority(.required, for: .horizontal)
         receive.addAction(UIAction { [weak self] _ in self?.onReceiveHere?() }, for: .touchUpInside)
         receive.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true

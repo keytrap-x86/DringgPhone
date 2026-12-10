@@ -265,6 +265,7 @@ final class ContactEditorViewController: UITableViewController, UIAdaptivePresen
     private let onCall: @MainActor (Contact) -> Void
     private let name = UITextField(), address = UITextField(), email = UITextField()
     private let notes = UITextView()
+    private var fieldViews: [FormField] = []
     private var saving = false
 
     init(env: AppEnvironment, contact: Contact?, onCall: @escaping @MainActor (Contact) -> Void) {
@@ -288,11 +289,19 @@ final class ContactEditorViewController: UITableViewController, UIAdaptivePresen
         email.keyboardType = .emailAddress
         for (field, identifier) in [(name, "contact-name"), (address, "contact-address"), (email, "contact-email")] {
             field.font = DGFont.font(.body); field.adjustsFontForContentSizeCategory = true
-            field.accessibilityLabel = field.placeholder; field.accessibilityIdentifier = identifier
+            field.accessibilityIdentifier = identifier
+            field.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
         }
         notes.font = DGFont.font(.body); notes.adjustsFontForContentSizeCategory = true
-        notes.accessibilityLabel = L("Notes (optional)"); notes.accessibilityIdentifier = "contact-notes"
+        notes.accessibilityIdentifier = "contact-notes"
         notes.isScrollEnabled = true
+        notes.heightAnchor.constraint(greaterThanOrEqualToConstant: 96).isActive = true
+        fieldViews = [
+            FormField(title: L("Name"), control: name),
+            FormField(title: L("Phone number or SIP address"), control: address),
+            FormField(title: L("Email (optional)"), control: email),
+            FormField(title: L("Notes (optional)"), control: notes),
+        ]
         isModalInPresentation = true
         navigationController?.isModalInPresentation = true
     }
@@ -305,28 +314,25 @@ final class ContactEditorViewController: UITableViewController, UIAdaptivePresen
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         if indexPath.section == 1 {
-            cell.textLabel?.text = [L("Call"), L("Copy Number or Address"), L("Delete contact")][indexPath.row]
+            let actionTitle = [L("Call"), L("Copy Number or Address"), L("Delete contact")][indexPath.row]
+            cell.textLabel?.text = actionTitle
             cell.textLabel?.textColor = indexPath.row == 2 ? .dg(DGColor.stateError) : view.tintColor
             cell.textLabel?.font = DGFont.font(.body)
             cell.textLabel?.adjustsFontForContentSizeCategory = true
-            if indexPath.row == 0 { cell.accessibilityIdentifier = "contact-call"; cell.accessibilityTraits.insert(.button) }
+            cell.configureInteractiveActionAccessibility(
+                label: actionTitle,
+                identifier: indexPath.row == 0 ? "contact-call" : nil
+            )
             return cell
         }
-        let control: UIView
-        if indexPath.row == 3 {
-            let label = UILabel.dg(.caption, color: DGColor.textSecondary)
-            label.text = L("Notes (optional)")
-            let stack = UIStackView(arrangedSubviews: [label, notes])
-            stack.axis = .vertical; stack.spacing = DGSpace.s1
-            control = stack
-        } else { control = [name, address, email][indexPath.row] }
+        let control = fieldViews[indexPath.row]
+        control.removeFromSuperview()
         cell.contentView.addSubview(control)
         control.translatesAutoresizingMaskIntoConstraints = false
         let margins = cell.contentView.layoutMarginsGuide
         NSLayoutConstraint.activate([
             control.leadingAnchor.constraint(equalTo: margins.leadingAnchor), control.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
             control.topAnchor.constraint(equalTo: margins.topAnchor), control.bottomAnchor.constraint(equalTo: margins.bottomAnchor),
-            control.heightAnchor.constraint(greaterThanOrEqualToConstant: indexPath.row == 3 ? 120 : DGMobile.touchTarget),
         ])
         cell.selectionStyle = .none
         return cell

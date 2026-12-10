@@ -203,25 +203,31 @@ final class SettingsViewController: UITableViewController {
             : StatePresentation(color: DGColor.stateEnded, icon: .symbol("pause.circle"), text: L("Turned off"), detail: nil)
         badge.apply(presentation)
         let security = SignallingSecurity.make(p.settings.transport)
+        let securityText = p.settings.srtp == .disabled ? security.text : L("\(security.text) \u{00B7} SRTP \(p.settings.srtp.label.lowercased())")
         let sec = UILabel.dg(.caption, color: DGColor.textSecondary)
-        sec.text = p.settings.srtp == .disabled ? security.text : L("\(security.text) \u{00B7} SRTP \(p.settings.srtp.label.lowercased())")
+        sec.text = securityText
         let stack = UIStackView(arrangedSubviews: [title, badge, sec])
         stack.axis = .vertical
         stack.spacing = DGSpace.s1
         stack.alignment = .leading
+        var summaryParts = [p.settings.title, presentation.text, securityText]
+        var customActions: [UIAccessibilityCustomAction] = []
         if let master = env.store.hostedGateway.masterText(for: p.id) {
             let label = UILabel.dg(.caption, color: DGColor.textSecondary)
             label.text = master
             stack.addArrangedSubview(label)
+            summaryParts.append(master)
         }
         if let n = AccountStatusPanel.notice(for: p, reg: reg, network: state.network) {
             let note = UILabel.dg(.caption, color: n.isError ? DGColor.stateError : DGColor.stateWarn)
             note.text = n.text
             stack.addArrangedSubview(note)
+            summaryParts.append(n.text)
             if let hint = n.hint {
                 let h = UILabel.dg(.caption, color: DGColor.textSecondary)
                 h.text = hint
                 stack.addArrangedSubview(h)
+                summaryParts.append(hint)
             }
             if n.actions.contains(.tryAgain), let id = p.engineID, !n.offline {
                 let b = UIButton(configuration: .plain(), primaryAction: UIAction(title: L("Try Again")) { [weak self] _ in
@@ -231,6 +237,11 @@ final class SettingsViewController: UITableViewController {
                 b.configuration?.contentInsets = .zero
                 b.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
                 stack.addArrangedSubview(b)
+                customActions.append(UIAccessibilityCustomAction(name: L("Try Again")) { [weak self] _ in
+                    guard let self else { return false }
+                    Task { await self.env.store.setRegistered(true, for: id) }
+                    return true
+                })
             }
         }
         cell.contentView.addSubview(stack)
@@ -241,8 +252,11 @@ final class SettingsViewController: UITableViewController {
             stack.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: DGSpace.s3),
             stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -DGSpace.s3),
         ])
-        cell.accessibilityElements = stack.arrangedSubviews
-        cell.accessibilityHint = L("Edits the account.")
+        cell.configureInteractiveSummaryAccessibility(
+            label: summaryParts.filter { !$0.isEmpty }.joined(separator: ", "),
+            hint: L("Edits the account."),
+            customActions: customActions
+        )
         return cell
     }
 

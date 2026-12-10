@@ -1435,16 +1435,6 @@
         }
       }
     },
-    "Receive calls here": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recevoir les appels ici"
-          }
-        }
-      }
-    },
     "Receive here": {
       "extractionState": "manual",
       "localizations": {

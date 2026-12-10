@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Window colours before Compose draws (token bg / accent, core-logic design/Tokens.kt). -->
 <resources>
-    <color name="dg_bg">#F5F5FA</color>
-    <color name="dg_accent">#5746E0</color>
+    <color name="dg_bg">#F5F5F4</color>
+    <color name="dg_accent">#013DC4</color>
 </resources>

@@ -1,6 +1,6 @@
 # UI design system (shared specification)
 
-Status: specification (DOC-002). This is a **spec shared across apps, not a UI runtime**: each app implements it with its native toolkit (WinUI 3, SwiftUI, Compose, Qt 6). Tokens are authored once in a data file (format and location: open question OQ-U01) and consumed by per-platform generators or by hand until then. No component here exists yet. Requirements trace to FR-UI-* and NFR-050..059.
+Status: specification (DOC-002). This is a **spec shared across apps, not a UI runtime**: each app implements it with its native toolkit (MyGo, SwiftUI/UIKit, Compose). Tokens are authored once in `docs/design/tokens.json` and generated into typed Go, Kotlin, and Swift token files by `apps/desktop-mygo/internal/tokens/gen`. Requirements trace to FR-UI-* and NFR-050..059.
 
 ## 1. Principles
 
@@ -80,52 +80,52 @@ Reduced motion: all durations become `motion-instant` except opacity cross-fades
 
 ## 5. Colour system
 
-All values are exact; ratios are WCAG 2.x relative-luminance contrast computed against the stated surface (measured by script during DOC-002; CI must re-check, NFR-051). Neutrals carry a slight cool tint; the single accent is blue.
+All values are exact and generated from `docs/design/tokens.json`; ratios are WCAG 2.x relative-luminance contrast computed against the stated surface (enforced in CI by `go run ./internal/tokens/gen --check`, NFR-051). Neutrals are warm stone in light mode and near-black in dark mode; the single accent is cobalt blue.
 
 ### 5.1 Surfaces and text
 
 | Token | Light | Dark | Role |
 |---|---|---|---|
-| `bg` | `#F4F5F7` | `#121418` | window background |
-| `surface` | `#FFFFFF` | `#1B1E23` | cards, lists, inputs |
-| `surface-raised` | `#FFFFFF` | `#242830` | menus, banner, dialogs |
-| `surface-sunken` | `#ECEEF1` | `#0E1013` | wells, dial entry background, meters track |
-| `border-subtle` | `#D8DCE2` | `#2D323B` | decorative dividers (no contrast requirement) |
-| `border-strong` | `#7C8493` | `#6B7482` | input and control outlines (≥ 3:1) |
-| `text` | `#1A1D21` | `#ECEFF3` | primary text |
-| `text-secondary` | `#555D6B` | `#A7AFBC` | secondary text |
-| `text-tertiary` | `#626977` | `#8E97A5` | hints, disabled-adjacent metadata (not used on `surface-raised`) |
-| `accent` | `#2B5FD9` | `#7FA5FF` | links, primary buttons, selection, focus |
-| `on-accent` | `#FFFFFF` | `#0B1020` | text/icon on accent fills |
-| `accent-subtle` | `#E4ECFC` | `#1F2C4A` | selected row, incoming highlight background |
-| `focus` | `#2B5FD9` | `#7FA5FF` | focus ring (same as accent) |
+| `bg` | `#F5F5F4` | `#121212` | window background |
+| `surface` | `#FFFFFF` | `#121212` | cards, lists, inputs |
+| `surface-raised` | `#FFFFFF` | `#1A1A1A` | menus, banner, dialogs |
+| `surface-sunken` | `#F5F5F4` | `#242424` | wells, dial entry background, meters track |
+| `border-subtle` | `#E7E5E4` | `#393939` | decorative dividers (no contrast requirement) |
+| `border-strong` | `#8A847F` | `#737373` | input and control outlines (≥ 3:1) |
+| `text` | `#0C0A09` | `#F5F5F5` | primary text |
+| `text-secondary` | `#57534E` | `#D4D4D4` | secondary text |
+| `text-tertiary` | `#635D57` | `#A3A3A3` | hints, disabled-adjacent metadata (not used on `surface-raised`) |
+| `accent` | `#013DC4` | `#8DB4FF` | links, primary buttons, selection |
+| `on-accent` | `#FFFFFF` | `#0A193D` | text/icon on accent fills |
+| `accent-subtle` | `#EEF3FF` | `#1E2A44` | selected row, incoming highlight background |
+| `focus` | `#013DC4` | `#6E9BFF` | focus ring |
 
 ### 5.2 Semantic state colours
 
 | Token | Light | Dark | State(s) | Always paired with |
 |---|---|---|---|---|
-| `state-ok` | `#1B7A3A` | `#4CC27A` | account registered; call active | check/phone icon + text |
-| `state-warn` | `#8A5700` | `#E8B04B` | account registering; call on hold; connecting | spinner/pause icon + text |
-| `state-error` | `#C0262D` | `#FF7A7A` | registration failed; media error; call failed | alert icon + text |
-| `state-incoming` | `#2B5FD9` | `#7FA5FF` | incoming call (same hue as accent) | phone-in icon + text, motion-ring |
-| `state-ended` | `#5E6674` | `#9AA3B0` | call ended; account disabled | phone-down icon + text |
-| `destructive` | `#C0262D` | `#FF7A7A` | hang up, reject, delete | label text; filled button text `#FFFFFF` / `#1A0505` |
+| `state-ok` | `#236E4E` | `#8DD7AE` | account registered; call active | check/phone icon + text |
+| `state-warn` | `#8A601B` | `#EAC17C` | account registering; call on hold; connecting | spinner/pause icon + text |
+| `state-error` | `#B22C40` | `#FFA1AD` | registration failed; media error; call failed | alert icon + text |
+| `state-incoming` | `#013DC4` | `#8DB4FF` | incoming call (same hue as accent) | phone-in icon + text, motion-ring |
+| `state-ended` | `#635D57` | `#A3A3A3` | call ended; account disabled | phone-down icon + text |
+| `destructive` | `#B22C40` | `#FFA1AD` | hang up, reject, delete | label text; filled button text `#FFFFFF` / `#1A0505` |
 
 ### 5.3 Contrast (ratios)
 
 | Foreground | Light on `surface` / `bg` / `surface-sunken` | Dark on `surface` / `bg` / `surface-sunken` |
 |---|---|---|
-| `text` | 16.91 / 15.50 / 14.55 | 14.49 / 15.99 / 16.52 |
-| `text-secondary` | 6.64 / 6.08 / 5.71 | 7.56 / 8.34 / 8.62 |
-| `text-tertiary` | 5.52 / 5.06 / 4.75 | 5.67 / 6.25 / 6.46 |
-| `accent` | 5.61 / 5.15 / 4.83 | 6.95 / 7.66 / 7.92 |
-| `state-ok` | 5.40 / 4.95 / 4.64 | 7.41 / 8.17 / 8.44 |
-| `state-warn` | 6.10 / 5.59 / 5.25 | 8.55 / 9.43 / 9.75 |
-| `state-error` / `destructive` | 5.90 / 5.41 / 5.08 | 6.62 / 7.30 / 7.55 |
-| `state-ended` | 5.79 / 5.31 / 4.98 | 6.56 / 7.23 / 7.48 |
-| `border-strong` (non-text, ≥ 3:1) | 3.76 / 3.45 / 3.24 | 3.54 / 3.90 / 4.03 |
+| `text` | 19.76 / 18.11 / 18.11 | 17.18 / 17.18 / 14.24 |
+| `text-secondary` | 7.63 / 6.99 / 6.99 | 12.64 / 12.64 / 10.47 |
+| `text-tertiary` | 6.49 / 5.95 / 5.95 | 7.43 / 7.43 / 6.15 |
+| `accent` | 8.52 / 7.81 / 7.81 | 9.01 / 9.01 / 7.47 |
+| `state-ok` | 6.16 / 5.64 / 5.64 | 11.12 / 11.12 / 9.21 |
+| `state-warn` | 5.57 / 5.11 / 5.11 | 11.08 / 11.08 / 9.18 |
+| `state-error` / `destructive` | 6.31 / 5.79 / 5.79 | 9.77 / 9.77 / 8.10 |
+| `state-ended` | 6.49 / 5.95 / 5.95 | 7.43 / 7.43 / 6.15 |
+| `border-strong` (non-text, ≥ 3:1) | 3.69 / 3.38 / 3.38 | 3.95 / 3.95 / 3.27 |
 
-On `surface-raised` (dark `#242830`): `text` 12.81, `text-secondary` 6.69, `accent` 6.14. Fills: `on-accent` on `accent` 5.61 (light) / 7.87 (dark); `#FFFFFF` on `destructive` 5.90 (light); `#1A0505` on dark `destructive` 7.79. All text pairs meet ≥ 4.5:1. `text-tertiary` on `surface-raised` is unmeasured and prohibited.
+On `surface-raised` (dark `#1A1A1A`): `text` 15.96, `text-secondary` 11.74, `accent` 8.37. Fills: `on-accent` on `accent` 8.52 (light) / 8.29 (dark); `#FFFFFF` on `destructive` 6.31 (light); `#1A0505` on dark `destructive` 10.26. All text pairs meet ≥ 4.5:1 and non-text borders/focus rings meet ≥ 3:1. `text-tertiary` on `surface-raised` is prohibited.
 
 ## 6. Iconography
 
@@ -261,13 +261,13 @@ Global (system-wide) hotkeys are out of scope (OQ-U04). Shortcuts are listed in 
 
 | ID | Question |
 |---|---|
-| OQ-U01 | Where and in what format are the design tokens authored and generated (e.g. JSON in `docs/design/` with per-platform generators)? |
+| OQ-U01 | **Resolved**: Canonical tokens are authored in `docs/design/tokens.json` and emitted to Go, Kotlin, and Swift by `apps/desktop-mygo/internal/tokens/gen`. |
 | OQ-U02 | Which freedesktop/Qt icon theme is the named Linux baseline (Breeze, Adwaita, bundled subset) and which licence-compatible subset ships? |
 | OQ-U03 | Should the desktop window offer an always-on-top compact mode? |
 | OQ-U04 | Are global system-wide answer/hang-up hotkeys wanted? |
 | OQ-U05 | May Android offer Material You dynamic colour as an optional theme? |
 | OQ-U06 | Are the proposed shortcuts accepted, and are Windows `Ctrl+Shift+*` combinations free of conflicts with WinUI, Narrator and common headsets? |
-| OQ-U07 | Is the single blue accent acceptable to the owner, or is a different hue wanted (contrast ratios must be recomputed)? |
+| OQ-U07 | **Resolved**: Unified cobalt blue accent (`#013DC4` light / `#8DB4FF` dark) paired with warm stone neutrals, contrast-verified in CI. |
 
 ## Amendment 2026-11-14 — desktop settings live in a dedicated window (owner decision)
 
@@ -290,17 +290,16 @@ On Windows and Linux every text role below `heading` is 1 px larger than the sec
 caption 12; line heights +2) and controls are one size up (standard controls medium instead of small, secondary in-row
 controls small instead of extra small). macOS values are unchanged.
 
-## Amendment 2026-11-14 (3): visual refresh
+## Amendment 2026-12-09: canonical JSON cobalt tokens (supersedes Amendment 2026-11-14 (3))
 
-Authoritative values live in the `apps/desktop-mygo` tokens and in Android `core-logic` `design/Tokens.kt`; their token
-tests pin them and keep the contrast rules of 5.3 (text roles at least 4.5:1 on bg, surface and sunken surface;
-on-accent / on-destructive at least 4.5:1; strong border at least 3:1). The Apple apps keep the values of sections 2-5
-until the owner decides to align them.
+Supersedes Amendment 2026-11-14 (3) (the interim violet refresh) and resolves `OQ-U01` and `OQ-U07`. Desktop, Android, and iOS now share one canonical token source at `docs/design/tokens.json` with identical warm-stone neutrals, cobalt blue primary accents (`#013DC4` light / `#8DB4FF` dark), semantic call states, spacing, motion durations, and 4 px control corner radii (`radius-sm: 4`, `radius-md: 6`, `radius-lg: 8`, `radius-xl: 12`, `radius-pill: 999`).
 
-- Palette: violet-tinted neutrals and a violet accent (accent `#5746E0` / `#A69BFF`, bg `#F5F5FA` / `#0E0E14`).
-- Radii 6 / 10 / 14 / 20; default desktop window 380 x 680.
-- Header: one row per account with an initials badge, the account name as title and a tinted state pill (icon + text).
-- Navigation: icon above label, equal widths, the selected section on an accent-tinted pill.
-- Dial pad: large borderless number field in a card, round 64 px keys, pill-shaped call button.
-- Call cards and the incoming banner: 20 px radius, initials badge, pill-shaped actions; Answer stays first in Tab order.
-- Engine state in the footer is a quiet dot + text; errors use a tinted background instead of a red outline.
+- **Single source of truth**: `docs/design/tokens.json`.
+- **Code generation**: Run `go run ./internal/tokens/gen` from `apps/desktop-mygo` to regenerate:
+  - `apps/desktop-mygo/internal/tokens/tokens_gen.go`
+  - `apps/desktop-mygo/internal/core/present/design.go`
+  - `apps/android/core-logic/src/main/kotlin/org/dringg/app/core/design/Tokens.kt`
+  - `apps/apple-shared/Sources/DringgAppCore/DesignSystem/Colors.swift`
+  - `apps/apple-shared/Sources/DringgAppCore/DesignSystem/Tokens.swift`
+- **CI enforcement**: `.github/workflows/core.yml` runs `go run ./internal/tokens/gen --check`, rejecting any pull request where generated files are stale or any text/UI color pair fails WCAG 2.x contrast rules (≥ 4.5:1 text, ≥ 3:1 borders and focus rings).
+- **Dial keys**: Crisp rounded-rectangle keys (`radius-sm` = 4 px/dp) across Desktop and Android instead of violet circular keys, preserving native touch-target minimums (48 dp Android, 44 pt iOS) and native typography (Geist on Desktop, Roboto on Android, SF Pro with Dynamic Type on iOS).

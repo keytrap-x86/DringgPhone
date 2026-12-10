@@ -28,6 +28,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check design tokens and WCAG 2.x contrast
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop-mygo
+        run: GOTOOLCHAIN=auto go run ./internal/tokens/gen --check
+
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
         run: brew install cmake ninja pkg-config openssl@3 opus

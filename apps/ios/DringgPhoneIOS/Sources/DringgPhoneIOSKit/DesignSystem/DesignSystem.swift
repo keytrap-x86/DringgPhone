@@ -16,8 +16,8 @@ extension UIColor {
     }
 }
 
-/// Fill of round controls and pad keys: `surface-sunken` in light, `surface-raised` in dark (`surface-sunken` is darker than
-/// `bg` in the dark theme, which made the controls disappear).
+/// Fill of controls and pad keys: generated warm-neutral `surface-sunken` in light (`#F5F5F4`) and
+/// `surface-raised` in dark (`#1A1A1A`) so controls stay cleanly separated from `bg`.
 public enum DGControl {
     public static let fill = ColorToken("control-fill", light: DGColor.surfaceSunken.light, dark: DGColor.surfaceRaised.dark)
 }
@@ -260,8 +260,8 @@ public final class CircleButton: UIControl {
     public func setTitle(_ t: String) { caption.text = t; accessibilityLabel = t }
 
     private func update() {
-        let bg = isSelected ? DGColor.text : fill
-        let fg = isSelected ? DGColor.surface : iconColor
+        let bg = isSelected ? DGColor.accent : fill
+        let fg = isSelected ? DGColor.onAccent : iconColor
         circle.backgroundColor = .dg(bg)
         circle.layer.borderColor = (fill == DGControl.fill && !isSelected ? UIColor.dg(DGColor.borderSubtle) : UIColor.clear)
             .resolvedColor(with: traitCollection).cgColor

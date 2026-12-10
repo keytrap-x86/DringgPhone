@@ -4,6 +4,7 @@ import androidx.compose.ui.res.stringResource
 import org.dringg.phone.R
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.dringg.app.core.design.Colors
 import org.dringg.app.core.design.MobileSize
+import org.dringg.app.core.design.Radius
 import org.dringg.app.core.intents.PadMode
 import org.dringg.app.core.presentation.AccountStatus
 import org.dringg.app.core.presentation.AppStatus
@@ -317,14 +319,16 @@ private fun DialKey(digit: Char, letters: String, keySize: androidx.compose.ui.u
     val haptic = LocalHapticFeedback.current
     val label = Dial.accessibilityLabel(digit, letters)
     val typePlus = stringResource(R.string.key_type_plus)
+    val keyShape = RoundedCornerShape(Radius.SM.dp)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .width(keySize)
             .heightIn(min = keyHeight)
-            .scale(if (pressed) 0.94f else 1f)
-            .clip(CircleShape)
+            .scale(if (pressed) 0.985f else 1f)
+            .clip(keyShape)
             .background(if (pressed) Colors.ACCENT_SUBTLE.color() else Colors.SURFACE.color())
+            .border(1.dp, if (pressed) Colors.ACCENT.color() else Colors.BORDER_SUBTLE.color(), keyShape)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = androidx.compose.material3.ripple(),

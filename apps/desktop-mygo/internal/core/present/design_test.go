@@ -14,11 +14,11 @@ func TestStateColourTokens(t *testing.T) {
 		name        string
 		light, dark uint32
 	}{
-		{ColorStateOK, "state-ok", 0x14803C, 0x3DD68C},
-		{ColorStateWarn, "state-warn", 0x8A5700, 0xE8B04B},
-		{ColorStateError, "state-error", 0xC0262D, 0xFF7A7A},
-		{ColorStateIncoming, "state-incoming", 0x5746E0, 0xA69BFF},
-		{ColorStateEnded, "state-ended", 0x5E6674, 0x9AA3B0},
+		{ColorStateOK, "state-ok", 0x236E4E, 0x8DD7AE},
+		{ColorStateWarn, "state-warn", 0x8A601B, 0xEAC17C},
+		{ColorStateError, "state-error", 0xB22C40, 0xFFA1AD},
+		{ColorStateIncoming, "state-incoming", 0x013DC4, 0x8DB4FF},
+		{ColorStateEnded, "state-ended", 0x635D57, 0xA3A3A3},
 	} {
 		eq(t, c.tok.Name, c.name)
 		eq(t, c.tok.Value(ColorSchemeLight), c.light, c.name)

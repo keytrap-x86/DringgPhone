@@ -12,7 +12,7 @@ import (
 func TestAlertLooks(t *testing.T) {
 	light, dark := theme.ForPalette(false, false), theme.ForPalette(true, false)
 	l := AlertLook(light, AlertDefault)
-	if l.Background != ui.Hex("#ffffff") || l.Title != ui.Hex("#0c0a09") || l.Description != ui.Hex("#6b645e") || l.Border != ui.Hex("#e7e5e4") {
+	if l.Background != ui.Hex("#ffffff") || l.Title != ui.Hex("#0c0a09") || l.Description != ui.Hex("#635d57") || l.Border != ui.Hex("#e7e5e4") {
 		t.Errorf("default light %+v", l)
 	}
 	l = AlertLook(dark, AlertDefault)

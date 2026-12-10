@@ -159,6 +159,10 @@
     <string name="form_allow_insecure_srtp">Allow SRTP keys over unencrypted signalling</string>
     <string name="form_expiry">Registration interval in seconds (optional)</string>
     <string name="form_use_account">Use this account (register)</string>
+    <string name="form_advanced_sip_title">Advanced SIP &amp; security</string>
+    <string name="form_advanced_sip_summary">Transport, SRTP, proxy, expiry</string>
+    <string name="form_pbx_handoff_title">PBX &amp; call handoff</string>
+    <string name="form_pbx_handoff_summary">Park slots, call pickup code</string>
     <string name="form_saving">Saving…</string>
     <string name="form_save">Save</string>
     <string name="form_delete_account">Delete Account</string>

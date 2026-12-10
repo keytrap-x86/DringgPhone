@@ -51,11 +51,32 @@ internal fun SettingsDisclosure(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    SettingsDisclosure(
+        title = title,
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = modifier,
+        summary = summary,
+        icon = icon,
+        content = content,
+    )
+}
+
+@Composable
+internal fun SettingsDisclosure(
+    title: String,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    icon: ImageVector? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val description = stringResource(if (expanded) R.string.settings_details_expanded else R.string.settings_details_collapsed)
     SettingsCard {
         Row(
             modifier.fillMaxWidth().heightIn(min = 64.dp)
-                .clickable(role = Role.Button) { expanded = !expanded }
+                .clickable(role = Role.Button) { onExpandedChange(!expanded) }
                 .semantics { stateDescription = description }
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -40,9 +40,10 @@ type accountForm struct {
 	pw                                       *string
 
 	// touched are the fields the user changed: only those show a problem before a Save was refused.
-	touched   map[present.AccountField]bool
-	attempted bool
-	optOpen   bool
+	touched      map[present.AccountField]bool
+	attempted    bool
+	advancedOpen bool
+	pbxOpen      bool
 
 	transportSel, srtpSel int
 
@@ -73,7 +74,7 @@ func newForm(base present.AccountForm, id domain.UUID, gen int) *accountForm {
 	fm := &accountForm{base: base, id: id, gen: gen, pw: &pw, touched: map[present.AccountField]bool{},
 		user: base.Username, host: base.Domain, display: base.DisplayName, auth: base.AuthUsername, proxy: base.OutboundProxy, expiry: base.Expiry}
 	fm.base.Username, fm.base.Domain, fm.base.DisplayName, fm.base.AuthUsername, fm.base.OutboundProxy, fm.base.Expiry = "", "", "", "", "", ""
-	fm.optOpen = fm.display != "" || fm.auth != "" || fm.proxy != "" || fm.expiry != ""
+	fm.advancedOpen = base.Transport != domain.StoredUDP || base.Srtp != domain.StoredSrtpDisabled || base.AllowInsecureSRTP || fm.auth != "" || fm.proxy != "" || fm.expiry != ""
 	fm.initial = fm.build()
 	return fm
 }
@@ -136,7 +137,7 @@ func (fm *accountForm) firstInvalid(cur present.AccountForm, loc i18n.Localizer)
 	for _, f := range []struct {
 		id    string
 		field present.AccountField
-	}{{"user", present.FieldUsername}, {"host", present.FieldDomain}, {"password", fieldPassword}, {"display", present.FieldDisplayName},
+	}{{"display", present.FieldDisplayName}, {"user", present.FieldUsername}, {"host", present.FieldDomain}, {"password", fieldPassword},
 		{"auth", present.FieldAuthUsername}, {"proxy", present.FieldOutboundProxy}, {"expiry", present.FieldExpiry}} {
 		if f.field == fieldPassword {
 			if fm.retype {
@@ -192,11 +193,8 @@ func (d *Dest) formPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 				kit.ErrorNotice(c, kit.NoticeProps{Key: "form-error", Severity: kit.NoticeError, Title: e.Title, Message: e.Detail})
 			}
 			d.formIdentity(c, env, loc, fm, cur)
-			d.formTransport(c, env, loc, fm, cur)
-			d.formSRTP(c, env, loc, fm, cur)
-			d.formOptional(c, env, loc, fm, cur)
-			d.formMove(c, env, loc, fm)
-			d.formPickup(c, env, loc, fm)
+			d.formAdvancedSIP(c, env, loc, fm, cur)
+			d.formPBXHandoff(c, env, loc, fm)
 		})
 	})
 }
@@ -303,6 +301,7 @@ type inputOpts struct {
 }
 
 func (d *Dest) formIdentity(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *accountForm, cur present.AccountForm) {
+	d.field(c, env, loc, fm, cur, "display", loc.T(i18n.DisplayName), false, &fm.display, loc.T(i18n.Optional), present.FieldDisplayName, inputOpts{})
 	d.field(c, env, loc, fm, cur, "user", loc.T(i18n.UserName), true, &fm.user, loc.T(i18n.ExampleUsername), present.FieldUsername, inputOpts{focus: true})
 	d.field(c, env, loc, fm, cur, "host", loc.T(i18n.ServerDomain), true, &fm.host, serverPlaceholder, present.FieldDomain, inputOpts{})
 	// the password has no validation problem of the form: its only problem is the retype state. The action that ends that state
@@ -383,13 +382,14 @@ func (d *Dest) formSRTP(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *ac
 	})
 }
 
-func (d *Dest) formOptional(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *accountForm, cur present.AccountForm) {
-	if _, bad := fm.shownAny(cur, loc, present.FieldDisplayName, present.FieldAuthUsername, present.FieldOutboundProxy, present.FieldExpiry); bad {
-		fm.optOpen = true
+func (d *Dest) formAdvancedSIP(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *accountForm, cur present.AccountForm) {
+	if fm.hasAnyProblem(cur, loc, present.FieldTransport, present.FieldSrtp, present.FieldAuthUsername, present.FieldOutboundProxy, present.FieldExpiry) {
+		fm.advancedOpen = true
 	}
-	kit.Disclosure(c, kit.DisclosureProps{Key: "optional", Label: tr(loc, kAdvanced), Open: &fm.optOpen, Style: tokens.FieldLabel, Color: env.P.Text, Body: func() {
-		ui.Column(c.Key("optional-fields")).AlignItems(ui.Stretch).Gap(vm.Gap).Padding(vm.GapSmall, 0, 0, 0).Children(func() {
-			d.field(c, env, loc, fm, cur, "display", loc.T(i18n.DisplayName), false, &fm.display, loc.T(i18n.Optional), present.FieldDisplayName, inputOpts{})
+	kit.Disclosure(c, kit.DisclosureProps{Key: "advanced-sip", Probe: "form-advanced-sip", Label: tr(loc, kAdvanced), Summary: tr(loc, kAdvancedSummary), Open: &fm.advancedOpen, Style: tokens.FieldLabel, Color: env.P.Text, Body: func() {
+		ui.Column(c.Key("advanced-sip-fields")).AlignItems(ui.Stretch).Gap(vm.Gap).Padding(vm.GapSmall, 0, 0, 0).Children(func() {
+			d.formTransport(c, env, loc, fm, cur)
+			d.formSRTP(c, env, loc, fm, cur)
 			d.field(c, env, loc, fm, cur, "auth", loc.T(i18n.AuthenticationName), false, &fm.auth, loc.T(i18n.OptionalDefaultsToUserName), present.FieldAuthUsername, inputOpts{})
 			d.field(c, env, loc, fm, cur, "proxy", loc.T(i18n.OutboundProxy), false, &fm.proxy, loc.T(i18n.Optional), present.FieldOutboundProxy, inputOpts{})
 			d.field(c, env, loc, fm, cur, "expiry", loc.T(i18n.RegistrationExpirySeconds), false, &fm.expiry, loc.T(i18n.Default), present.FieldExpiry, inputOpts{max: 6})
@@ -397,13 +397,25 @@ func (d *Dest) formOptional(c *ui.Context, env theme.Env, loc i18n.Localizer, fm
 	}})
 }
 
-func (fm *accountForm) shownAny(cur present.AccountForm, loc i18n.Localizer, fields ...present.AccountField) (string, bool) {
+func (d *Dest) formPBXHandoff(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *accountForm) {
+	if fm.park.problem() != domain.ParkOK || fm.pickup.problem() != domain.PickupOK {
+		fm.pbxOpen = true
+	}
+	kit.Disclosure(c, kit.DisclosureProps{Key: "pbx-handoff", Probe: "form-pbx-handoff", Label: tr(loc, kPbxHandoff), Summary: tr(loc, kPbxHandoffSummary), Open: &fm.pbxOpen, Style: tokens.FieldLabel, Color: env.P.Text, Body: func() {
+		ui.Column(c.Key("pbx-handoff-fields")).AlignItems(ui.Stretch).Gap(vm.Gap).Padding(vm.GapSmall, 0, 0, 0).Children(func() {
+			d.formMove(c, env, loc, fm)
+			d.formPickup(c, env, loc, fm)
+		})
+	}})
+}
+
+func (fm *accountForm) hasAnyProblem(cur present.AccountForm, loc i18n.Localizer, fields ...present.AccountField) bool {
 	for _, f := range fields {
-		if p, ok := fm.shown(cur, loc, f); ok {
-			return p, true
+		if cur.Problem(loc, f).IsSome() {
+			return true
 		}
 	}
-	return "", false
+	return false
 }
 
 // ---- saving ----
@@ -421,6 +433,12 @@ func (d *Dest) submit(c *ui.Context, loc i18n.Localizer) {
 	cur := fm.build()
 	if !cur.CanSave() || fm.retype || fm.park.problem() != domain.ParkOK || fm.pickup.problem() != domain.PickupOK {
 		fm.attempted = true
+		if fm.hasAnyProblem(cur, loc, present.FieldTransport, present.FieldSrtp, present.FieldAuthUsername, present.FieldOutboundProxy, present.FieldExpiry) {
+			fm.advancedOpen = true
+		}
+		if fm.park.problem() != domain.ParkOK || fm.pickup.problem() != domain.PickupOK {
+			fm.pbxOpen = true
+		}
 		fm.focus = fm.firstInvalid(cur, loc)
 		return
 	}

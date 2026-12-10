@@ -39,8 +39,12 @@ const (
 	kRequired
 	// kEnableNamed names the enable switch of an account.
 	kEnableNamed
-	// kAdvanced is the disclosure of the optional fields of the form.
+	// kAdvanced and kAdvancedSummary label the Advanced SIP & security disclosure of the account form.
 	kAdvanced
+	kAdvancedSummary
+	// kPbxHandoff and kPbxHandoffSummary label the PBX & call handoff disclosure of the account form.
+	kPbxHandoff
+	kPbxHandoffSummary
 	// kRemoved is the notice that the account of a form was removed while it was open.
 	kRemoved
 	// kAppearanceFailed is the title of the failure of the live appearance switch.
@@ -136,15 +140,18 @@ var table = map[key]uistr.Entry{
 	kKeepSaved:        {En: "Keep the saved password", Fr: "Conserver le mot de passe enregistré"},
 	kNoPassword:       {En: "Continue without a password", Fr: "Continuer sans mot de passe"},
 	kRequired:         {En: "required", Fr: "obligatoire"},
-	kEnableNamed:      {En: "Enable {title}", Fr: "Activer {title}"},
-	kAdvanced:         {En: "Advanced options", Fr: "Options avancées"},
-	kRemoved:          {En: "The account “{name}” was removed, so its form was closed and anything not saved was dropped.", Fr: "Le compte «\u00a0{name}\u00a0» a été supprimé\u00a0: son formulaire a été fermé et ce qui n’était pas enregistré a été abandonné."},
-	kAppearanceFailed: {En: "The appearance changed, but one copy of the setting could not be written.", Fr: "L’apparence a changé, mais une copie du réglage n’a pas pu être écrite."},
-	kRingtoneNote:     {En: "The ringtone uses the system default output.", Fr: "La sonnerie utilise la sortie système par défaut."},
-	kSaveHint:         {En: "Complete the form to save: {reason}", Fr: "Complétez le formulaire pour enregistrer\u00a0: {reason}"},
-	kDevices:          {En: "Audio devices", Fr: "Périphériques audio"},
-	kSavingThen:       {En: "Saving… then {destination}", Fr: "Enregistrement… puis {destination}"},
-	kCancelMove:       {En: "Cancel the move to {destination}", Fr: "Annuler le passage à {destination}"},
+	kEnableNamed:       {En: "Enable {title}", Fr: "Activer {title}"},
+	kAdvanced:          {En: "Advanced SIP & security", Fr: "SIP avancé et sécurité"},
+	kAdvancedSummary:   {En: "Transport, SRTP, proxy, expiry", Fr: "Transport, SRTP, proxy, expiration"},
+	kPbxHandoff:        {En: "PBX & call handoff", Fr: "PBX et transfert entre appareils"},
+	kPbxHandoffSummary: {En: "Park slots, call pickup code", Fr: "Places de parcage, code d’interception"},
+	kRemoved:           {En: "The account “{name}” was removed, so its form was closed and anything not saved was dropped.", Fr: "Le compte «\u00a0{name}\u00a0» a été supprimé\u00a0: son formulaire a été fermé et ce qui n’était pas enregistré a été abandonné."},
+	kAppearanceFailed:  {En: "The appearance changed, but one copy of the setting could not be written.", Fr: "L’apparence a changé, mais une copie du réglage n’a pas pu être écrite."},
+	kRingtoneNote:      {En: "The ringtone uses the system default output.", Fr: "La sonnerie utilise la sortie système par défaut."},
+	kSaveHint:          {En: "Complete the form to save: {reason}", Fr: "Complétez le formulaire pour enregistrer\u00a0: {reason}"},
+	kDevices:           {En: "Audio devices", Fr: "Périphériques audio"},
+	kSavingThen:        {En: "Saving… then {destination}", Fr: "Enregistrement… puis {destination}"},
+	kCancelMove:        {En: "Cancel the move to {destination}", Fr: "Annuler le passage à {destination}"},
 
 	kVoiceViz:     {En: "Voice visualizer", Fr: "Visualiseur de voix"},
 	kVoiceBlob:    {En: "Living blob", Fr: "Blob vivant"},

@@ -2,6 +2,95 @@ import DringgAppCore
 import DringgKit
 import UIKit
 
+/// Collapsible card section for optional settings groups, with explicit VoiceOver expanded/collapsed state.
+@MainActor
+final class FormDisclosureView: UIView {
+    private let header = UIControl()
+    private let titleLabel = UILabel.dg(.title)
+    private let summaryLabel = UILabel.dg(.caption, color: DGColor.textSecondary)
+    private let chevron = UIImageView(image: UIImage(systemName: "chevron.down"))
+    private let bodyStack = UIStackView()
+
+    private(set) var isExpanded: Bool = false {
+        didSet { applyExpandedState() }
+    }
+
+    init(title: String, summary: String, accessibilityIdentifier: String, arrangedSubviews: [UIView]) {
+        super.init(frame: .zero)
+        backgroundColor = .dg(DGColor.surface)
+        layer.cornerRadius = DGRadius.xl
+        layer.borderWidth = 1
+        layer.borderColor = UIColor.dg(DGColor.borderStrong).resolvedColor(with: traitCollection).cgColor
+        clipsToBounds = true
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (self: FormDisclosureView, _: UITraitCollection) in
+            self.layer.borderColor = UIColor.dg(DGColor.borderStrong).resolvedColor(with: self.traitCollection).cgColor
+        }
+
+        titleLabel.text = title
+        summaryLabel.text = summary
+        let textStack = UIStackView(arrangedSubviews: [titleLabel, summaryLabel])
+        textStack.axis = .vertical
+        textStack.spacing = 2
+        textStack.isUserInteractionEnabled = false
+
+        chevron.tintColor = .dg(DGColor.textSecondary)
+        chevron.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .body, scale: .small)
+        chevron.setContentHuggingPriority(.required, for: .horizontal)
+        chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
+        chevron.isUserInteractionEnabled = false
+
+        let headerRow = UIStackView(arrangedSubviews: [textStack, chevron])
+        headerRow.alignment = .center
+        headerRow.spacing = DGSpace.s3
+        headerRow.isUserInteractionEnabled = false
+
+        header.addSubview(headerRow)
+        headerRow.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            header.heightAnchor.constraint(greaterThanOrEqualToConstant: 64),
+            headerRow.topAnchor.constraint(equalTo: header.topAnchor, constant: DGSpace.s3),
+            headerRow.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -DGSpace.s3),
+            headerRow.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: DGSpace.s4),
+            headerRow.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -DGSpace.s4),
+        ])
+        header.isAccessibilityElement = true
+        header.accessibilityTraits = .button
+        header.accessibilityIdentifier = accessibilityIdentifier
+        header.accessibilityLabel = "\(title). \(summary)"
+        header.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.setExpanded(!self.isExpanded)
+        }, for: .touchUpInside)
+
+        bodyStack.axis = .vertical
+        bodyStack.spacing = DGSpace.s4
+        bodyStack.isLayoutMarginsRelativeArrangement = true
+        bodyStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: DGSpace.s4, bottom: DGSpace.s4, trailing: DGSpace.s4)
+        for subview in arrangedSubviews {
+            bodyStack.addArrangedSubview(subview)
+        }
+
+        let container = UIStackView(arrangedSubviews: [header, bodyStack])
+        container.axis = .vertical
+        addSubview(container)
+        container.pin(to: self)
+        applyExpandedState()
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func setExpanded(_ expanded: Bool) {
+        guard isExpanded != expanded else { return }
+        isExpanded = expanded
+    }
+
+    private func applyExpandedState() {
+        bodyStack.isHidden = !isExpanded
+        chevron.transform = isExpanded ? CGAffineTransform(rotationAngle: .pi) : .identity
+        header.accessibilityValue = isExpanded ? L("Expanded") : L("Collapsed")
+    }
+}
+
+>>>>>>> refs/pr/16
 /// Add/edit account form. All rules are the shared `AccountForm` (required fields, core byte limits, TLS unavailable with the
 /// engine's reason, SRTP-without-TLS opt-in); saving is `AppStore.saveAccount`. The password field is never pre-filled.
 @MainActor
@@ -29,6 +118,8 @@ final class AccountFormViewController: UIViewController {
     private let enabledSwitch = UISwitch()
     private var fields: [AccountForm.Field: FormField] = [:]
     private var insecureRow: UIStackView!
+    private var advancedSipDisclosure: FormDisclosureView!
+    private var pbxDisclosure: FormDisclosureView!
     /// "Move to device" (park template + slot range) and call pickup (code): per-account, validated by the shared
     /// `HandoffSettingsForm`, saved with the account (app preferences, not the core database).
     private var handoffForm: HandoffSettingsForm
@@ -37,6 +128,31 @@ final class AccountFormViewController: UIViewController {
     private let pickupCode = FormTextField(placeholder: L("Optional"))
     private var handoffFields: [HandoffSettingsForm.Field: FormField] = [:]
     private var handoffTouched: Set<HandoffSettingsForm.Field> = []
+
+    private var hasCustomAdvancedSip: Bool {
+        form.transport != .udp ||
+            form.srtp != .disabled ||
+            form.allowInsecureSRTP ||
+            !form.authUsername.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            !form.outboundProxy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            !form.expiry.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            !form.enabled
+    }
+
+    private var hasAdvancedSipProblem: Bool {
+        let group: Set<AccountForm.Field> = [.transport, .srtp, .authUsername, .outboundProxy, .expiry]
+        return form.problems.contains { group.contains($0.field) }
+    }
+
+    private var hasCustomPbx: Bool {
+        !handoffForm.parkTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            !handoffForm.parkSlots.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            !handoffForm.pickupCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var hasPbxProblem: Bool {
+        !handoffForm.problems.isEmpty
+    }
 
     init(env: AppEnvironment, editing: AccountProfile?) {
         self.env = env
@@ -142,19 +258,38 @@ final class AccountFormViewController: UIViewController {
         pickupField.setHint(HandoffSettingsForm.pickupHelp)
         handoffFields = [.parkTemplate: templateField, .parkSlots: slotsField, .pickupCode: pickupField]
 
+        advancedSipDisclosure = FormDisclosureView(
+            title: L("Advanced SIP & security"),
+            summary: L("Transport, SRTP, proxy, expiry"),
+            accessibilityIdentifier: "form-advanced-sip",
+            arrangedSubviews: [
+                transportField,
+                srtpField, insecureRow, insecureWarning,
+                field(L("Authentication name"), .authUsername, authUsername),
+                field(L("Outbound proxy"), .outboundProxy, outboundProxy),
+                field(L("Registration interval (seconds)"), .expiry, expiry),
+                enabledRow,
+            ]
+        )
+        pbxDisclosure = FormDisclosureView(
+            title: L("PBX & call handoff"),
+            summary: L("Park slots, call pickup code"),
+            accessibilityIdentifier: "form-pbx-handoff",
+            arrangedSubviews: [
+                moveTitle, moveHelp, templateField, slotsField, pickupField,
+            ]
+        )
+        advancedSipDisclosure.setExpanded(hasCustomAdvancedSip || hasAdvancedSipProblem)
+        pbxDisclosure.setExpanded(hasCustomPbx || hasPbxProblem)
+
         let content = UIStackView(arrangedSubviews: [
             errorNotice, blockedHint,
             field(L("Name"), .displayName, displayName),
             field(L("User name"), .username, username),
-            passwordField,
             field(L("Server"), .domain, domain),
-            transportField,
-            srtpField, insecureRow, insecureWarning,
-            field(L("Authentication name"), .authUsername, authUsername),
-            field(L("Outbound proxy"), .outboundProxy, outboundProxy),
-            field(L("Registration interval (seconds)"), .expiry, expiry),
-            enabledRow,
-            moveTitle, moveHelp, templateField, slotsField, pickupField,
+            passwordField,
+            advancedSipDisclosure,
+            pbxDisclosure,
         ])
         content.axis = .vertical
         content.spacing = DGSpace.s4
@@ -220,7 +355,18 @@ final class AccountFormViewController: UIViewController {
     }
 
     private func render() {
-        for (f, ff) in fields { ff.setError(touched.contains(f) ? form.problem(f) : nil) }
+        let advancedProblem = hasAdvancedSipProblem
+        let pbxProblem = hasPbxProblem
+        if advancedProblem {
+            advancedSipDisclosure.setExpanded(true)
+        }
+        if pbxProblem {
+            pbxDisclosure.setExpanded(true)
+        }
+        for (f, ff) in fields {
+            let show = touched.contains(f) || f == .transport || (advancedProblem && [.srtp, .authUsername, .outboundProxy, .expiry].contains(f))
+            ff.setError(show ? form.problem(f) : nil)
+        }
         fields[.transport]?.setHint(form.tlsAvailable ? SignallingSecurity.make(form.transport).text + ". " + SignallingSecurity.make(form.transport).detail
                                                       : form.tlsUnavailableExplanation)
         fields[.srtp]?.setHint(form.srtpNeedsInsecureOptIn ? nil : (form.transport == .tls && form.srtp != .disabled ? L("The keys travel inside the encrypted signalling.") : nil))
@@ -233,7 +379,10 @@ final class AccountFormViewController: UIViewController {
         } else {
             errorNotice.isHidden = true
         }
-        for (f, ff) in handoffFields { ff.setError(handoffTouched.contains(f) ? handoffForm.problem(f) : nil) }
+        for (f, ff) in handoffFields {
+            let show = handoffTouched.contains(f) || pbxProblem
+            ff.setError(show ? handoffForm.problem(f) : nil)
+        }
         let reason = saving ? L("Saving\u{2026}") : (form.saveBlockedReason ?? handoffForm.problems.first?.message)
         blockedHint.text = reason.map { L("To save: \($0)") }
         blockedHint.isHidden = reason == nil || saving

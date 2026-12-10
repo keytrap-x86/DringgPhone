@@ -156,6 +156,10 @@
     <string name="form_allow_insecure_srtp">Autoriser les clés SRTP sur une signalisation non chiffrée</string>
     <string name="form_expiry">Intervalle d’enregistrement en secondes (facultatif)</string>
     <string name="form_use_account">Utiliser ce compte (s’enregistrer)</string>
+    <string name="form_advanced_sip_title">SIP avancé et sécurité</string>
+    <string name="form_advanced_sip_summary">Transport, SRTP, proxy, expiration</string>
+    <string name="form_pbx_handoff_title">PBX et transfert entre appareils</string>
+    <string name="form_pbx_handoff_summary">Places de parcage, code d’interception</string>
     <string name="form_saving">Enregistrement…</string>
     <string name="form_save">Enregistrer</string>
     <string name="form_delete_account">Supprimer le compte</string>

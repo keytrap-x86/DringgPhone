@@ -19,8 +19,11 @@ func DiscardConfirm(loc i18n.Localizer) string { return tr(loc, kDiscardConfirm)
 // RequiredName is the accessible name of a required field.
 func RequiredName(loc i18n.Localizer, label string) string { return requiredName(loc, label) }
 
-// AdvancedLabel is the summary of the optional fields.
+// AdvancedLabel is the summary of the Advanced SIP & security disclosure.
 func AdvancedLabel(loc i18n.Localizer) string { return tr(loc, kAdvanced) }
+
+// PbxHandoffLabel is the summary of the PBX & call handoff disclosure.
+func PbxHandoffLabel(loc i18n.Localizer) string { return tr(loc, kPbxHandoff) }
 
 // EnableName is the accessible name of the enable switch of an account.
 func EnableName(loc i18n.Localizer, title string) string {

@@ -48,6 +48,10 @@ func TestToggleAndFocusTokenContrast(t *testing.T) {
 			pair{"toggle focus outline on the surface", p.Focus, p.Surface, 3},
 			pair{"toggle focus outline on the raised surface", p.Focus, p.SurfaceRaised, 3},
 			pair{"placeholder on the field fill", p.TextMuted, fill, 4.5},
+			pair{"danger text on the raised surface", p.Danger, p.SurfaceRaised, 4.5},
+			pair{"danger description (90%) on the raised surface", p.Danger.Alpha(AlertDestructiveDescriptionAlpha), p.SurfaceRaised, 4.5},
+			pair{"danger text on danger soft", p.Danger, p.DangerSoft, 4.5},
+			pair{"danger description (90%) on danger soft", p.Danger.Alpha(AlertDestructiveDescriptionAlpha), p.DangerSoft, 4.5},
 		)
 		for _, pr := range pairs {
 			if r := contrast(pr.fg, pr.bg); r < pr.min {

@@ -7,6 +7,7 @@ import (
 
 	"dringgphone/desktop/internal/kit/kittest"
 	"dringgphone/desktop/internal/theme"
+	"dringgphone/desktop/internal/tokens"
 )
 
 func TestAlertLooks(t *testing.T) {
@@ -19,13 +20,33 @@ func TestAlertLooks(t *testing.T) {
 	if l.Background != ui.Hex("#1a1a1a") || l.Title != ui.Hex("#f5f5f5") || l.Description != ui.Hex("#a3a3a3") {
 		t.Errorf("default dark %+v", l)
 	}
+	l = AlertLook(light, AlertDestructive)
+	if l.Background != ui.Hex("#ffffff") || l.Border != ui.Hex("#e7e5e4") || l.Foreground != light.P.Danger || l.Title != light.P.Danger || l.Description != light.P.Danger.Alpha(tokens.AlertDestructiveDescriptionAlpha) {
+		t.Errorf("destructive light %+v", l)
+	}
 	l = AlertLook(dark, AlertDestructive)
-	if l.Background != ui.Hex("#1a1a1a") || l.Title != ui.Hex("#c52c43") || l.Description != ui.Hex("#c52c43").Alpha(0.9) {
-		t.Errorf("destructive %+v", l)
+	if l.Background != ui.Hex("#1a1a1a") || l.Foreground != dark.P.Danger || l.Title != dark.P.Danger || l.Description != dark.P.Danger.Alpha(tokens.AlertDestructiveDescriptionAlpha) {
+		t.Errorf("destructive dark %+v", l)
 	}
 	l = AlertLook(light, AlertError)
-	if l.Background != ui.Hex("#fff3f4") || l.Border != ui.Hex("#edcbd1") || l.Title != ui.Hex("#c52c43") {
-		t.Errorf("error %+v", l)
+	if l.Background != ui.Hex("#fff3f4") || l.Border != ui.Hex("#edcbd1") || l.Foreground != light.P.Danger || l.Title != light.P.Danger || l.Description != light.P.Danger.Alpha(tokens.AlertDestructiveDescriptionAlpha) {
+		t.Errorf("error light %+v", l)
+	}
+	l = AlertLook(dark, AlertError)
+	if l.Background != ui.Hex("#493139") || l.Border != ui.Hex("#a16a76") || l.Foreground != dark.P.Danger || l.Title != dark.P.Danger || l.Description != dark.P.Danger.Alpha(tokens.AlertDestructiveDescriptionAlpha) {
+		t.Errorf("error dark %+v", l)
+	}
+	for _, darkMode := range []bool{false, true} {
+		hcEnv := theme.Env{Dark: darkMode, P: tokens.PaletteFor(darkMode, true), HighContrast: true}
+		for _, v := range []AlertVariant{AlertDestructive, AlertError} {
+			l = AlertLook(hcEnv, v)
+			if l.Foreground != hcEnv.P.Danger || l.Title != hcEnv.P.Danger || l.Description != hcEnv.P.Danger {
+				t.Errorf("high-contrast dark=%v variant=%v: got %+v, want full-opacity Danger %+v", darkMode, v, l, hcEnv.P.Danger)
+			}
+			if v == AlertError && l.Border != hcEnv.P.Danger {
+				t.Errorf("high-contrast dark=%v error border %+v, want %+v", darkMode, l.Border, hcEnv.P.Danger)
+			}
+		}
 	}
 	l = AlertLook(light, AlertWarning)
 	if l.Background != ui.Hex("#fff8e9") || l.Border != ui.Hex("#ead8b0") || l.Title != ui.Hex("#8a601b") {

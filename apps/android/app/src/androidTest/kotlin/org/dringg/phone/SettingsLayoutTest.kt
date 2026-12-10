@@ -18,9 +18,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -45,6 +47,7 @@ import org.dringg.app.core.domain.Uuid
 import org.dringg.app.core.engine.FakeEngine
 import org.dringg.app.core.i18n.L10n
 import org.dringg.app.core.presentation.AppearanceMode
+import org.dringg.app.core.presentation.DiagnosticsLogLevel
 import org.dringg.phone.push.GatewayRoute
 import org.dringg.phone.push.HostedAccountStatus
 import org.dringg.phone.push.HostedCreatedAccount
@@ -55,6 +58,8 @@ import org.dringg.phone.push.HostedGatewayStorage
 import org.dringg.phone.push.HostedProviderStatus
 import org.dringg.phone.push.HostedProviderUpload
 import org.dringg.phone.push.HostedRouteMetadata
+import org.dringg.phone.ui.screens.DiagnosticsActions
+import org.dringg.phone.ui.screens.DiagnosticsScreen
 import org.dringg.phone.ui.screens.SettingsActions
 import org.dringg.phone.ui.screens.SettingsScreen
 import org.dringg.phone.ui.theme.DringgTheme
@@ -152,6 +157,63 @@ class SettingsLayoutTest {
     @Test fun frenchDefaultText() = exercise("fr", 1f)
     @Test fun englishLargeText() = exercise("en", 1.5f)
     @Test fun frenchLargeText() = exercise("fr", 1.5f)
+
+    @Test fun diagnosticsPauseAndResume() {
+        val base = instrumentation.targetContext
+        val configuration = Configuration(base.resources.configuration).apply {
+            setLocale(Locale.ENGLISH)
+            fontScale = 1.5f
+        }
+        val context = base.createConfigurationContext(configuration)
+        val calls = AtomicInteger()
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalContext provides context,
+                LocalConfiguration provides configuration,
+                LocalDensity provides Density(base.resources.displayMetrics.density, 1.5f),
+            ) {
+                DringgTheme(AppearanceMode.Light) {
+                    Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        DiagnosticsScreen(
+                            levelThisLaunch = DiagnosticsLogLevel.Info,
+                            nextLevel = DiagnosticsLogLevel.Info,
+                            actions = DiagnosticsActions(
+                                close = {},
+                                text = { "Snapshot ${calls.incrementAndGet()}" },
+                                setLevel = {},
+                                simulateIncoming = null,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitUntil(5_000) { calls.get() >= 1 }
+        compose.onNodeWithTag("diagnosticsPauseToggle")
+            .assertIsDisplayed()
+            .assertTextContains(context.getString(R.string.diag_pause))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.diag_updates_live)))
+        assertVisibleTextFits()
+
+        compose.onNodeWithTag("diagnosticsPauseToggle").performClick()
+        compose.onNodeWithTag("diagnosticsPauseToggle")
+            .assertTextContains(context.getString(R.string.diag_resume))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.diag_updates_paused)))
+        val pausedCalls = calls.get()
+        Thread.sleep(1_500)
+        compose.waitForIdle()
+        assertEquals(pausedCalls, calls.get())
+
+        compose.onNodeWithTag("diagnosticsPauseToggle").performClick()
+        compose.onNodeWithTag("diagnosticsPauseToggle")
+            .assertTextContains(context.getString(R.string.diag_pause))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, context.getString(R.string.diag_updates_live)))
+        compose.waitUntil(5_000) {
+            val text = compose.onNodeWithTag("diagnosticsReport").fetchSemanticsNode()
+                .config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString("")
+            calls.get() > pausedCalls && text.startsWith("Snapshot ") && text != "Snapshot $pausedCalls"
+        }
+    }
 
     private fun exercise(language: String, fontScale: Float) {
         val previousLocale = Locale.getDefault()

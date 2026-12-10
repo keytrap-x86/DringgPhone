@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,6 +63,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -582,14 +584,20 @@ class DiagnosticsActions(
 @Composable
 fun DiagnosticsScreen(levelThisLaunch: DiagnosticsLogLevel, nextLevel: DiagnosticsLogLevel, actions: DiagnosticsActions, modifier: Modifier = Modifier) {
     var report by remember { mutableStateOf("") }
+    var paused by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val snackbarHostState = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
     val copiedLabel = stringResource(R.string.copied_diagnostics)
     val shareChooserTitle = stringResource(R.string.diag_share_chooser)
     val backLabel = stringResource(R.string.action_back)
-    // Refreshed once a second only while the screen is shown.
-    LaunchedEffect(Unit) {
+    val refreshState = stringResource(if (paused) R.string.diag_updates_paused else R.string.diag_updates_live)
+    // Refreshed once a second while live; pausing stops polling and fetches one snapshot if restored empty.
+    LaunchedEffect(paused) {
+        if (paused) {
+            if (report.isEmpty()) report = actions.text()
+            return@LaunchedEffect
+        }
         while (true) {
             report = actions.text()
             delay(1000)
@@ -604,7 +612,21 @@ fun DiagnosticsScreen(levelThisLaunch: DiagnosticsLogLevel, nextLevel: Diagnosti
             stringResource(R.string.diag_intro),
             style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color(),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 12.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 12.dp),
+        ) {
+            OutlinedButton(
+                onClick = { paused = !paused },
+                modifier = Modifier
+                    .testTag("diagnosticsPauseToggle")
+                    .semantics { stateDescription = refreshState },
+            ) {
+                Icon(if (paused) DringgIcons.Resume else DringgIcons.Pause, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(if (paused) R.string.diag_resume else R.string.diag_pause))
+            }
             OutlinedButton(onClick = { scope.launch { copyWithFeedback(context, actions.text(), copiedLabel, snackbarHostState, scope) } }) {
                 Icon(DringgIcons.Copy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.action_copy))
             }

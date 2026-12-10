@@ -179,6 +179,10 @@
     <string name="diag_title">Diagnostics</string>
     <string name="diag_intro">For support: engine status, network, accounts and the latest engine log lines. Passwords are never logged, but the log contains server and device IP addresses. Nothing is sent anywhere unless you share it.</string>
     <string name="diag_share_chooser">Share diagnostics</string>
+    <string name="diag_pause">Pause</string>
+    <string name="diag_resume">Resume</string>
+    <string name="diag_updates_live">Live updates</string>
+    <string name="diag_updates_paused">Updates paused</string>
     <string name="diag_log_level">Engine log level</string>
     <string name="diag_this_launch">This launch: %1$s. A change applies from the next launch; Trace is used for one launch only.</string>
     <string name="diag_report">Report</string>

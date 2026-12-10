@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -276,17 +277,30 @@ private fun AccountSelector(state: AppState, dial: DialUi, actions: KeypadAction
     var open by remember { mutableStateOf(false) }
     val currentTitle = DgText.sanitize(current.settings.title)
     val selectorDescription = stringResource(R.string.calling_from_a11y, currentTitle)
+    val menuState = stringResource(if (open) R.string.settings_details_expanded else R.string.settings_details_collapsed)
     Box {
         TextButton(
             onClick = { open = true },
-            modifier = Modifier.semantics { contentDescription = selectorDescription },
+            modifier = Modifier
+                .testTag("accountSelector")
+                .semantics {
+                    contentDescription = selectorDescription
+                    stateDescription = menuState
+                },
         ) {
             Text(stringResource(R.string.calling_from, currentTitle), style = MaterialTheme.typography.labelLarge)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for (p in dialable) {
+                val isSelected = p.id == current.id
                 DropdownMenuItem(
                     text = { Text(DgText.sanitize(p.settings.title)) },
+                    trailingIcon = if (isSelected) {
+                        { Icon(DringgIcons.CheckCircle, null, Modifier.size(18.dp), tint = Colors.ACCENT.color()) }
+                    } else null,
+                    modifier = Modifier
+                        .testTag("accountOption_${p.id}")
+                        .semantics { selected = isSelected },
                     onClick = {
                         open = false
                         actions.selectProfile(p.id)

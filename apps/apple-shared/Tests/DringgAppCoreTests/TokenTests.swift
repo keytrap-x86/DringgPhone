@@ -63,9 +63,50 @@ final class TokenTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(ratio(t.light, DGColor.surface.light), 4.5, t.name)
             XCTAssertGreaterThanOrEqual(ratio(t.dark, DGColor.surface.dark), 4.5, t.name)
         }
-        XCTAssertGreaterThanOrEqual(ratio(DGColor.borderStrong.light, DGColor.surface.light), 3)
         XCTAssertGreaterThanOrEqual(ratio(DGColor.onAccent.light, DGColor.stateOk.light), 4.5, "onAccent on stateOk (light)")
         XCTAssertGreaterThanOrEqual(ratio(DGColor.onAccent.dark, DGColor.stateOk.dark), 4.5, "onAccent on stateOk (dark)")
+        for s in [DGColor.bg, DGColor.surface, DGColor.surfaceSunken, DGColor.surfaceRaised] {
+            XCTAssertGreaterThanOrEqual(ratio(DGColor.borderStrong.light, s.light), 3, "borderStrong light on \(s.name)")
+            XCTAssertGreaterThanOrEqual(ratio(DGColor.borderStrong.dark, s.dark), 3, "borderStrong dark on \(s.name)")
+        }
+    }
+
+    func testHighContrastTokensAndContrastRatios() {
+        func lum(_ hex: UInt32) -> Double {
+            let c = ColorToken.rgb(hex)
+            func f(_ v: Double) -> Double { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
+        }
+        func ratio(_ a: UInt32, _ b: UInt32) -> Double {
+            let (x, y) = (lum(a), lum(b)); return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+        }
+        // Optional high-contrast fields fall back to default light/dark values when nil.
+        let fallback = ColorToken("fallback", light: 0x112233, dark: 0xAABBCC)
+        XCTAssertEqual(fallback.value(.light, highContrast: true), 0x112233)
+        XCTAssertEqual(fallback.value(.dark, highContrast: true), 0xAABBCC)
+        XCTAssertEqual(fallback.hex(.light, highContrast: true), "#112233")
+        XCTAssertEqual(fallback.hex(.dark, highContrast: true), "#AABBCC")
+
+        // Defined high-contrast tokens resolve to their elevated values.
+        XCTAssertNotEqual(DGColor.borderStrong.value(.light, highContrast: true), DGColor.borderStrong.light)
+        XCTAssertNotEqual(DGColor.borderStrong.value(.dark, highContrast: true), DGColor.borderStrong.dark)
+        XCTAssertEqual(ColorToken.parse(hex: DGColor.borderStrong.hex(.light, highContrast: true)), DGColor.borderStrong.value(.light, highContrast: true))
+        XCTAssertEqual(ColorToken.parse(hex: DGColor.borderStrong.hex(.dark, highContrast: true)), DGColor.borderStrong.value(.dark, highContrast: true))
+
+        for s in [DGColor.bg, DGColor.surface, DGColor.surfaceSunken, DGColor.surfaceRaised] {
+            for scheme in [DGColorScheme.light, .dark] {
+                let borderStrongHC = ratio(DGColor.borderStrong.value(scheme, highContrast: true), s.value(scheme, highContrast: true))
+                let borderStrongStd = ratio(DGColor.borderStrong.value(scheme), s.value(scheme))
+                XCTAssertGreaterThanOrEqual(borderStrongHC, 3.0, "HC borderStrong \(scheme) on \(s.name)")
+                XCTAssertGreaterThan(borderStrongHC, borderStrongStd, "HC borderStrong \(scheme) should exceed standard on \(s.name)")
+                let borderSubtleHC = ratio(DGColor.borderSubtle.value(scheme, highContrast: true), s.value(scheme, highContrast: true))
+                XCTAssertGreaterThanOrEqual(borderSubtleHC, 3.0, "HC borderSubtle \(scheme) on \(s.name)")
+            }
+        }
+        for t in [DGColor.text, DGColor.textSecondary, DGColor.textTertiary, DGColor.accent, DGColor.stateOk, DGColor.stateWarn, DGColor.stateError, DGColor.stateEnded] {
+            XCTAssertGreaterThanOrEqual(ratio(t.value(.light, highContrast: true), DGColor.surface.value(.light, highContrast: true)), 7.0, "HC light \(t.name)")
+            XCTAssertGreaterThanOrEqual(ratio(t.value(.dark, highContrast: true), DGColor.surface.value(.dark, highContrast: true)), 7.0, "HC dark \(t.name)")
+        }
     }
 }
 

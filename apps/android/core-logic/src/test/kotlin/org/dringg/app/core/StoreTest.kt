@@ -22,12 +22,9 @@ import org.dringg.app.core.domain.Uuid
 import org.dringg.app.core.engine.FakeEngine
 import org.dringg.app.core.intents.DialPadModel
 import org.dringg.app.core.intents.HistoryModel
-import org.dringg.app.core.intents.NotificationAction
-import org.dringg.app.core.intents.NotificationRoute
 import org.dringg.app.core.intents.PadMode
 import org.dringg.app.core.intents.Subscriber
 import org.dringg.app.core.intents.TransferSheetModel
-import org.dringg.app.core.intents.handleNotificationAction
 import org.dringg.app.core.platform.AppIdentity
 import org.dringg.app.core.platform.InMemoryPreferences
 import org.dringg.app.core.platform.InMemorySecretStore
@@ -262,17 +259,6 @@ class StoreTest {
         r.store.answer(CallId(1)).unwrap()
         assertTrue(r.store.state.calls[CallId(1)]!!.userHandled)
         assertEquals(listOf("answer:1"), r.engine.calls())
-    }
-
-    @Test
-    fun notificationActionsAreRouted() {
-        val r = Rig.started()
-        r.send(callEv(1, CallState.Incoming, CallDirection.Incoming, "sip:a@b", 0))
-        r.send(callEv(2, CallState.Incoming, CallDirection.Incoming, "sip:a@b", 0))
-        assertEquals(NotificationRoute.Done, r.store.handleNotificationAction(NotificationAction.Answer(CallId(1))))
-        assertEquals(NotificationRoute.Done, r.store.handleNotificationAction(NotificationAction.Decline(CallId(2))))
-        assertEquals(NotificationRoute.ShowCalls, r.store.handleNotificationAction(NotificationAction.Open))
-        assertEquals(listOf("answer:1", "hangUp:2"), r.engine.calls())
     }
 
     // ---- From MultiCallTests.MultiCallStoreTests ----

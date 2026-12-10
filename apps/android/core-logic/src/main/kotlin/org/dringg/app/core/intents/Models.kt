@@ -339,20 +339,3 @@ class HistoryModel {
         }
     }
 }
-
-/** What the user did with a notification (incoming-call notification: a later task; the routing is ready). */
-sealed class NotificationAction {
-    data class Answer(val call: CallId) : NotificationAction()
-    data class Decline(val call: CallId) : NotificationAction()
-    data object Open : NotificationAction()
-}
-
-/** What the UI must do after a notification action was routed. */
-enum class NotificationRoute { Done, ShowCalls }
-
-/** Answer / Decline run the intents; a tap on the body asks the UI to show the Calls screen. */
-fun Store.handleNotificationAction(action: NotificationAction): NotificationRoute = when (action) {
-    is NotificationAction.Answer -> { answer(action.call); NotificationRoute.Done }
-    is NotificationAction.Decline -> { hangUp(action.call); NotificationRoute.Done }
-    NotificationAction.Open -> NotificationRoute.ShowCalls
-}

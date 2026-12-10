@@ -808,6 +808,9 @@ class Registry:
 
     def pending_upstream_refreshes(self) -> list[dict]:
         """Trusted worker only. Discard stale/departed handoffs; never accept an installation-selected command."""
+        with self._lock:
+            if self._db.execute("SELECT 1 FROM upstream_refresh_requests LIMIT 1").fetchone() is None:
+                return []
         with self._transaction():
             rows = self._db.execute("SELECT * FROM upstream_refresh_requests ORDER BY account").fetchall()
             pending = []
@@ -1235,6 +1238,82 @@ class Registry:
                 return self._db.execute("UPDATE accounts SET status=?,observed_at=? WHERE id=? AND revision=?", (status, observed_at, account_id, expected_revision)).rowcount == 1
             return self._db.execute("UPDATE accounts SET status=?,observed_at=? WHERE id=?", (status, observed_at, account_id)).rowcount == 1
 
+    @staticmethod
+    def _status_write_needed(row, status: str, expected_revision, observed: bool, observed_at, config_applied: bool, refresh_seconds: int) -> bool:
+        if row is None:
+            return False
+        if expected_revision is not None and row["revision"] != expected_revision:
+            return False
+        if status in ("registered", "failed") and (not row["desired_enabled"] or not row["activated"]):
+            return False
+        if status == "disabled" and (row["desired_enabled"] or not observed or not config_applied):
+            return False
+        if row["status"] != status:
+            return True
+        current_observed = row["observed_at"]
+        if not observed:
+            return current_observed is not None
+        if current_observed is None or observed_at < current_observed:
+            return True
+        return observed_at - current_observed >= refresh_seconds
+
+    def set_account_statuses(self, updates, *, observed=False, refresh_seconds=15) -> int:
+        """Trusted local reconciler only; batch status updates into one transaction with a bounded heartbeat."""
+        require(type(refresh_seconds) is int and refresh_seconds >= 0)
+        normalized = []
+        for item in updates:
+            if len(item) == 2:
+                account_id, status, expected_revision = item[0], item[1], None
+            else:
+                account_id, status, expected_revision = item
+            require(status in ("pending", "registered", "failed", "disabled"))
+            if expected_revision is not None:
+                require(type(expected_revision) is int and expected_revision >= 1)
+            normalized.append((account_id, status, expected_revision))
+        if not normalized:
+            return 0
+        observed = bool(observed)
+        with self._read_transaction():
+            observed_at = int(self.clock()) if observed else None
+            meta = {row["key"]: row["value"] for row in self._db.execute(
+                "SELECT key,value FROM metadata WHERE key IN ('generation','applied_generation')").fetchall()}
+            config_applied = meta["applied_generation"] >= meta["generation"]
+            rows = {row["id"]: dict(row) for row in self._db.execute(
+                "SELECT id,revision,desired_enabled,activated,status,observed_at FROM accounts").fetchall()}
+            needs_write = any(
+                self._status_write_needed(rows.get(account_id), status, expected_revision, observed, observed_at, config_applied, refresh_seconds)
+                for account_id, status, expected_revision in normalized
+            )
+        if not needs_write:
+            return 0
+        with self._transaction():
+            observed_at = int(self.clock()) if observed else None
+            meta = {row["key"]: row["value"] for row in self._db.execute(
+                "SELECT key,value FROM metadata WHERE key IN ('generation','applied_generation')").fetchall()}
+            config_applied = meta["applied_generation"] >= meta["generation"]
+            rows = {row["id"]: dict(row) for row in self._db.execute(
+                "SELECT id,revision,desired_enabled,activated,status,observed_at FROM accounts").fetchall()}
+            updated = 0
+            for account_id, status, expected_revision in normalized:
+                row = rows.get(account_id)
+                if not self._status_write_needed(row, status, expected_revision, observed, observed_at, config_applied, refresh_seconds):
+                    continue
+                if expected_revision is not None:
+                    count = self._db.execute(
+                        "UPDATE accounts SET status=?,observed_at=? WHERE id=? AND revision=?",
+                        (status, observed_at, account_id, expected_revision),
+                    ).rowcount
+                else:
+                    count = self._db.execute(
+                        "UPDATE accounts SET status=?,observed_at=? WHERE id=?",
+                        (status, observed_at, account_id),
+                    ).rowcount
+                if count:
+                    updated += count
+                    row["status"] = status
+                    row["observed_at"] = observed_at
+            return updated
+
     def activate_account(self, account_id: str, expected_revision: int, *, verified_endpoint: str) -> bool:
         """Trusted worker only, after observing an authenticated TLS contact for this exact device/account.
 
@@ -1294,13 +1373,42 @@ class Registry:
     def end_call(self, call_token: str, reason="cancelled") -> bool:
         return self.mark_call(call_token, reason)
 
+    def reconcile_state(self) -> dict:
+        """Trusted worker-only non-secret view for polling; never decrypts provider or device secrets."""
+        with self._read_transaction():
+            generation = self._db.execute("SELECT value FROM metadata WHERE key='generation'").fetchone()[0]
+            rows = self._db.execute(
+                "SELECT id,revision,activated,desired_enabled,status,observed_at FROM accounts ORDER BY id"
+            ).fetchall()
+            devices_by_account = {}
+            if any(row["desired_enabled"] and not row["activated"] for row in rows):
+                for device in self._db.execute("SELECT account,endpoint FROM devices ORDER BY account,endpoint").fetchall():
+                    devices_by_account.setdefault(device["account"], []).append({"endpoint": device["endpoint"]})
+            accounts = [
+                {
+                    "id": row["id"],
+                    "revision": row["revision"],
+                    "activated": bool(row["activated"]),
+                    "desired_enabled": bool(row["desired_enabled"]),
+                    "status": row["status"],
+                    "observed_at": row["observed_at"],
+                    "devices": devices_by_account.get(row["id"], []),
+                }
+                for row in rows
+            ]
+            return {"generation": generation, "accounts": accounts}
+
     def render_snapshot(self) -> dict:
         """Trusted renderer-only plaintext view. Never serialize to HTTP, logs or persistent storage."""
         with self._read_transaction():
+            account_rows = self._db.execute("SELECT * FROM accounts ORDER BY id").fetchall()
+            devices_by_account = {}
+            for device in self._db.execute("SELECT * FROM devices ORDER BY account,endpoint").fetchall():
+                devices_by_account.setdefault(device["account"], []).append(device)
             accounts = []
-            for row in self._db.execute("SELECT * FROM accounts ORDER BY id").fetchall():
+            for row in account_rows:
                 devices = []
-                for device in self._db.execute("SELECT * FROM devices WHERE account=? ORDER BY endpoint", (row["id"],)).fetchall():
+                for device in devices_by_account.get(row["id"], ()):
                     secret = self.vault.open(device["secret"], row["tenant"], row["id"] + "/" + device["installation"], "device-sip", device["revision"])
                     devices.append({"endpoint": device["endpoint"], "password": secret["password"]})
                 accounts.append({"id": row["id"], "tenant": row["tenant"], "revision": row["revision"], "activated": bool(row["activated"]),

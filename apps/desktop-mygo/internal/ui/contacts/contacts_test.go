@@ -710,11 +710,17 @@ func TestSuggestionsCarryTheAvailability(t *testing.T) {
 	h := e.h
 	h.Fake.Submit(func(en *app.Env) {
 		e.pres.Apply(en.Store, domain.NewPresenceEvent(1, e.a, domain.PresenceAvailable, "sip:602@sip.example.org", 200, ""))
+		e.pres.Apply(en.Store, domain.NewPresenceEvent(2, e.a, domain.PresenceRinging, "sip:710@sip.example.org", 200, ""))
 	})
 	h.Fake.RunLanes()
 	h.Fake.BumpPresence()
 	h.Settle()
-	inner := &stubSource{svc: h.Win, items: []shell.Suggestion{{Kind: shell.SuggestContact, Name: "Alice Martin", Address: "602"}, {Kind: shell.SuggestRecent, Name: "Zed", Address: "602"}, {Kind: shell.SuggestContact, Name: "Nobody", Address: "000"}}}
+	inner := &stubSource{svc: h.Win, items: []shell.Suggestion{
+		{Kind: shell.SuggestContact, Name: "Alice Martin", Address: "602"},
+		{Kind: shell.SuggestContact, Name: "Alina Roy", Address: "710"},
+		{Kind: shell.SuggestRecent, Name: "Zed", Address: "602"},
+		{Kind: shell.SuggestContact, Name: "Nobody", Address: "000"},
+	}}
 	src := contacts.NewSuggestions(inner, e.d)
 	var got []shell.Suggestion
 	called := false
@@ -723,11 +729,15 @@ func TestSuggestionsCarryTheAvailability(t *testing.T) {
 		t.Fatal("answered inline")
 	}
 	h.Step()
-	if !called || len(got) != 3 {
+	if !called || len(got) != 4 {
 		t.Fatalf("answer %v", got)
 	}
-	if got[0].Presence != kit.StatusAvailable || got[1].Presence != kit.StatusNone || got[2].Presence != kit.StatusNone {
-		t.Fatalf("presence %v %v %v", got[0].Presence, got[1].Presence, got[2].Presence)
+	if got[0].Presence != kit.StatusAvailable || got[1].Presence != kit.StatusRinging || got[2].Presence != kit.StatusNone || got[3].Presence != kit.StatusNone {
+		t.Fatalf("presence %v %v %v %v", got[0].Presence, got[1].Presence, got[2].Presence, got[3].Presence)
+	}
+	wantAvail, wantRing := e.loc.T(i18n.ContactAvailable), e.loc.P(i18n.PickupRinging)
+	if got[0].PresenceLabel != wantAvail || got[1].PresenceLabel != wantRing || got[2].PresenceLabel != "" || got[3].PresenceLabel != "" {
+		t.Fatalf("presence labels %q %q %q %q, want %q %q \"\" \"\"", got[0].PresenceLabel, got[1].PresenceLabel, got[2].PresenceLabel, got[3].PresenceLabel, wantAvail, wantRing)
 	}
 }
 

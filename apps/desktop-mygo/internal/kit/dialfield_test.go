@@ -471,3 +471,29 @@ func TestDialFieldAccentColoursAreFromTheTheme(t *testing.T) {
 		_ = h
 	}
 }
+
+func TestDialFieldSuggestionStatusLabelVisibleAndAccessible(t *testing.T) {
+	sugs := []Suggestion{
+		{Group: "Contacts", Name: "Alice Martin", Address: "602", Status: StatusRinging, StatusLabel: "Ringing"},
+		{Group: "Contacts", Name: "Bob Durand", Address: "sip:bob.durand.very.long.address@sip.entreprise-exemple.example.org", Status: StatusAway, StatusLabel: "Away"},
+	}
+	_, tt := newDialHarness(t, DialFieldProps{Suggestions: sugs, Width: 280}, kittest.Options{W: 320, H: 600})
+	typeText(tt, "a")
+	if !tt.HasText("Ringing") {
+		t.Errorf("visible StatusLabel 'Ringing' missing from %q", tt.Texts())
+	}
+	if !tt.HasText("Away") {
+		t.Errorf("visible StatusLabel 'Away' missing from %q", tt.Texts())
+	}
+	if a, ok := tt.AccessByRole(ui.RoleOption, "Alice Martin, 602, Ringing"); !ok {
+		t.Errorf("option accessible label missing StatusLabel: %+v", a)
+	}
+	if a, ok := tt.AccessByRole(ui.RoleOption, "Bob Durand, sip:bob.durand.very.long.address@sip.entreprise-exemple.example.org, Away"); !ok {
+		t.Errorf("narrow option accessible label missing StatusLabel: %+v", a)
+	}
+	// On a narrow row, the status label stays intact (not clipped to zero width) while the long address truncates.
+	away, ok := tt.Access("Away")
+	if !ok || away.Bounds.W < 20 {
+		t.Errorf("narrow row clipped StatusLabel 'Away': ok=%v bounds=%+v", ok, away.Bounds)
+	}
+}

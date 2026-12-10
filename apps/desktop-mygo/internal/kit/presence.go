@@ -20,7 +20,7 @@ const (
 	StatusBusy
 	StatusAway
 	StatusOffline
-	// StatusRinging: a call rings there (busy-like colour, drawn as a ring with a dot so it is not told from Busy by colour alone).
+	// StatusRinging: a call rings there (busy-like colour, drawn as a ring with two offset dots so it is told from Busy and Away without colour).
 	StatusRinging
 )
 
@@ -39,10 +39,11 @@ func PresenceStatusColor(env theme.Env, s PresenceStatus) ui.Color {
 
 // PresenceGlyph draws the small round glyph of a status at the given diameter
 // (tokens.PresenceGlyph by default): available a filled dot, busy a filled dot
-// with a bar, away a ring with a dot, offline an empty ring, so that the
-// status does not rest on colour alone. It is decorative (hidden from
-// assistive technology) and takes no input. ring is the colour of the 2 DIP
-// halo that separates it from what is under it (the row's background).
+// with a bar, away a ring with a dot, ringing a ring with two offset dots,
+// offline an empty ring, so that the status does not rest on colour alone. It
+// is decorative (hidden from assistive technology) and takes no input. ring is
+// the colour of the 2 DIP halo that separates it from what is under it (the
+// row's background).
 func PresenceGlyph(c *ui.Context, env theme.Env, s PresenceStatus, size float32, ring ui.Color) ui.Element {
 	if size <= 0 {
 		size = tokens.PresenceGlyph
@@ -54,8 +55,10 @@ func PresenceGlyph(c *ui.Context, env theme.Env, s PresenceStatus, size float32,
 		g = g.Background(col)
 	case StatusBusy:
 		g = g.Background(col)
-	case StatusAway, StatusRinging:
+	case StatusAway:
 		g = g.Background(ring).Border(tokens.PresenceAwayBorder, col)
+	case StatusRinging:
+		g = g.Background(ring).Border(tokens.PresenceOfflineBorder, col)
 	default:
 		g = g.Background(ring).Border(tokens.PresenceOfflineBorder, col)
 	}
@@ -63,8 +66,16 @@ func PresenceGlyph(c *ui.Context, env theme.Env, s PresenceStatus, size float32,
 		switch s {
 		case StatusBusy:
 			ui.Box(c.Key("bar")).Size(size-2*tokens.PresenceBarInset, tokens.PresenceBarHeight).Radius(tokens.PresenceBarHeight / 2).Background(ring)
-		case StatusAway, StatusRinging:
-			ui.Box(c.Key("dot")).Size(tokens.PresenceDotSize, tokens.PresenceDotSize).Radius(tokens.PresenceDotSize / 2).Background(col)
+		case StatusAway:
+			dot := max(tokens.PresenceDotSize, size*0.25)
+			ui.Box(c.Key("dot")).Size(dot, dot).Radius(dot / 2).Background(col)
+		case StatusRinging:
+			dot := min(tokens.PresenceDotSize, size*0.25)
+			gap := max(float32(1), size*0.125)
+			ui.Row(c.Key("dots")).AlignItems(ui.Center).Gap(gap).Children(func() {
+				ui.Box(c.Key("d1")).Size(dot, dot).Radius(dot / 2).Background(col)
+				ui.Box(c.Key("d2")).Size(dot, dot).Radius(dot / 2).Background(col)
+			})
 		}
 	})
 }

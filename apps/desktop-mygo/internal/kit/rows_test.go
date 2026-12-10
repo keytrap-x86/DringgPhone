@@ -180,8 +180,9 @@ func TestContactRowCallButtonPresenceAndNames(t *testing.T) {
 func TestPresenceGlyphShapesDifferWithoutColour(t *testing.T) {
 	// Each status must be told apart by its shape: render them in grey-scale terms
 	// (ink masks) and compare.
+	statuses := []PresenceStatus{StatusAvailable, StatusBusy, StatusAway, StatusOffline, StatusRinging}
 	masks := map[PresenceStatus][]bool{}
-	for _, s := range []PresenceStatus{StatusAvailable, StatusBusy, StatusAway, StatusOffline} {
+	for _, s := range statuses {
 		var r ui.Rect
 		tt := stretchView(t, kittest.Options{W: 80, H: 60}, func(c *ui.Context, env theme.Env) {
 			r = PresenceGlyph(c, env, s, 16, env.P.Surface).Bounds()
@@ -195,7 +196,7 @@ func TestPresenceGlyphShapesDifferWithoutColour(t *testing.T) {
 			}
 		}
 	}
-	for _, s := range []PresenceStatus{StatusAvailable, StatusBusy, StatusAway, StatusOffline} {
+	for _, s := range statuses {
 		env := theme.ForPalette(false, false)
 		if PresenceStatusColor(env, s) == ui.Transparent {
 			t.Errorf("status %d has no colour", s)

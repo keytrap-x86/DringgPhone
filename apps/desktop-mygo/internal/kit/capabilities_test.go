@@ -62,6 +62,8 @@ func TestDisclosureTogglesAndBuildsBodyWhileOpen(t *testing.T) {
 	}
 	if a, ok := tt.Access("Détails"); !ok || !a.Expanded {
 		t.Errorf("aria-expanded missing: %+v", a)
+	} else if a.Bounds.W < tokens.MinTargetSize || a.Bounds.H < tokens.MinTargetSize {
+		t.Errorf("disclosure summary %vx%v, want at least %vx%v", a.Bounds.W, a.Bounds.H, tokens.MinTargetSize, tokens.MinTargetSize)
 	}
 	if err := tt.Click("Détails"); err != nil {
 		t.Fatal(err)

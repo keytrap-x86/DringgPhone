@@ -54,7 +54,7 @@ func (w *Window) takeOver(c *ui.Context, env theme.Env, loc i18n.Localizer, widt
 		case v.Ringing:
 			w.cardBuilds++
 			p := v.Card
-			p.Variant, p.Key, p.Width, p.Latch = kit.IncomingBanner, "handoff-"+id, width, &w.latch
+			p.Variant, p.Key, p.Width, p.Latch, p.NoOpen = kit.IncomingBanner, "handoff-"+id, width, &w.latch, true
 			p.Rearm = w.handoffAttempts[id]
 			p.TakeFocus = !c.FocusTakesText()
 			r := kit.IncomingCallCard(c, p)

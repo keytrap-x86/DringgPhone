@@ -38,7 +38,7 @@ func (s *Suggestions) Query(text string, limit int, done func(string, []shell.Su
 				continue
 			}
 			if id, ok := byAddress[out[i].Address]; ok {
-				out[i].Presence, _ = statusIn(loc, avail, id)
+				out[i].Presence, out[i].PresenceLabel = statusIn(loc, avail, id)
 			}
 		}
 		done(answered, out)

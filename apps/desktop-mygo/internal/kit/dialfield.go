@@ -19,14 +19,17 @@ type Suggestion struct {
 	Group string
 	// Name is the primary text, Address the secondary text in Geist Mono.
 	Name, Address string
-	// Status is the presence glyph on the avatar (StatusNone: none).
-	Status PresenceStatus
+	// Status is the presence glyph on the avatar (StatusNone: none); StatusLabel
+	// is its translated text ("Available"), shown beside the address and in the
+	// default accessible name.
+	Status      PresenceStatus
+	StatusLabel string
 	// Hint is the trailing text ("Enter", "09:12").
 	Hint string
 	// Fill is what Tab puts in the field; empty uses Address.
 	Fill string
 	// AccessLabel names the option ("Alice Martin, 602, Available"); empty
-	// joins Name and Address.
+	// joins Name, Address and StatusLabel.
 	AccessLabel string
 }
 
@@ -470,7 +473,7 @@ func suggestionList(c *ui.Context, env theme.Env, p *DialFieldProps, st *dialSta
 		}
 	}
 	total := len(rows) + off
-	row := func(i int, key any, leading func(bg ui.Color), name, addr, hint, access string) {
+	row := func(i int, key any, leading func(bg ui.Color), name, addr, statusLabel, hint, access string) {
 		e := ui.ButtonBase(c.Key(key))
 		bg := ui.Transparent
 		hl := i == shown
@@ -491,8 +494,15 @@ func suggestionList(c *ui.Context, env theme.Env, p *DialFieldProps, st *dialSta
 			leading(bg)
 			ui.Column(c.Key("t")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				Text(c, name, tokens.SuggestionName).SingleLine().TextColor(env.P.Text)
-				if addr != "" {
-					Text(c, addr, tokens.SuggestionAddress).TruncateMiddle().SingleLine().TextColor(env.P.TextSecondary)
+				if addr != "" || statusLabel != "" {
+					ui.Row(c.Key("detail")).AlignItems(ui.Center).Gap(tokens.CallGapNormal).MinWidth(0).Children(func() {
+						if addr != "" {
+							Text(c, addr, tokens.SuggestionAddress).TruncateMiddle().SingleLine().Shrink(1).MinWidth(0).TextColor(env.P.TextSecondary)
+						}
+						if statusLabel != "" {
+							Text(c, statusLabel, tokens.CallRowState).SingleLine().Shrink(0).TextColor(env.P.TextSecondary)
+						}
+					})
 				}
 			})
 			if hint != "" {
@@ -512,7 +522,7 @@ func suggestionList(c *ui.Context, env theme.Env, p *DialFieldProps, st *dialSta
 				Background(env.P.SuccessSolid).TextColor(env.P.OnSuccess).AccessHidden(true).Children(func() {
 				ui.Icon(c, IconPhone).FontSize(tokens.ActionIconSize)
 			})
-		}, p.CallLabel, "", p.CallHint, p.CallLabel)
+		}, p.CallLabel, "", "", p.CallHint, p.CallLabel)
 	}
 	group := ""
 	for j, s := range rows {
@@ -525,12 +535,21 @@ func suggestionList(c *ui.Context, env theme.Env, p *DialFieldProps, st *dialSta
 		if access == "" {
 			access = s.Name
 			if s.Address != "" {
-				access = s.Name + ", " + s.Address
+				if access != "" {
+					access += ", "
+				}
+				access += s.Address
+			}
+			if s.StatusLabel != "" {
+				if access != "" {
+					access += ", "
+				}
+				access += s.StatusLabel
 			}
 		}
 		row(j+off, j, func(bg ui.Color) {
 			Avatar(c, AvatarProps{Key: "av", Name: s.Name, Size: tokens.AvatarMedium, Presence: s.Status, PresenceRing: bgOver(env, bg)})
-		}, s.Name, s.Address, s.Hint, access)
+		}, s.Name, s.Address, s.StatusLabel, s.Hint, access)
 	}
 	// The pointer highlights the row it moves onto, once; a resting pointer
 	// leaves the arrows in charge.

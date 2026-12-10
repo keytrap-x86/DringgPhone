@@ -54,7 +54,9 @@ func TestCheckboxMarkIs14AndRadius4(t *testing.T) {
 			}
 			tt.Frame()
 			kittest.Settle(tt)
-			gw, gh := markBox(tt, h.bounds, p.OnAccent)
+			bx, by := checkboxVisualOrigin(h.bounds)
+			visual := ui.Rect{X: bx, Y: by, W: tokens.CheckboxSize, H: tokens.CheckboxSize}
+			gw, gh := markBox(tt, visual, p.OnAccent)
 			ref := func(size float32) (int, int) {
 				var b ui.Rect
 				rt := kittest.New(t, func(c *ui.Context) {
@@ -80,10 +82,11 @@ func TestCheckboxMarkIs14AndRadius4(t *testing.T) {
 	h.on = true
 	tt.Frame()
 	kittest.Settle(tt)
-	if got := kittest.Pixel(tt, h.bounds.X+0.5, h.bounds.Y+0.5); !kittest.Near(got, tokens.Light.Surface, 20) {
+	bx, by := checkboxVisualOrigin(h.bounds)
+	if got := kittest.Pixel(tt, bx+0.5, by+0.5); !kittest.Near(got, tokens.Light.Surface, 20) {
 		t.Errorf("corner %+v is not outside a 4 DIP radius", got)
 	}
-	if got := kittest.Pixel(tt, h.bounds.X+2.5, h.bounds.Y+2.5); !kittest.Near(got, tokens.Light.Accent, 20) {
+	if got := kittest.Pixel(tt, bx+2.5, by+2.5); !kittest.Near(got, tokens.Light.Accent, 20) {
 		t.Errorf("2.5 DIPs in %+v is not the fill", got)
 	}
 }

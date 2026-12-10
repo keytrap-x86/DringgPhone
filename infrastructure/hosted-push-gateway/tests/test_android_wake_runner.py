@@ -1,4 +1,3 @@
-import ast
 import json
 import os
 from pathlib import Path
@@ -8,13 +7,17 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
+try:
+    from tests.android_wake_runner_common import is_stopped, observations, ordinary_process_death
+except ImportError:
+    from android_wake_runner_common import is_stopped, observations, ordinary_process_death
+
 
 class HostRunnerSafetyTests(unittest.TestCase):
     def runtime(self, *, cached_after=None, process_name=b"org.dringg.phone.dev\0", package_dump=None):
-        root = Path(__file__).resolve().parents[3]
-        source = (root / "scripts/test-android-hosted-push-wake.sh").read_text().split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
-        functions = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in ("is_stopped", "ordinary_process_death")]
         state = {"alive": True, "time": 0.0, "am_kills": 0, "signals": []}
+        evidence = {}
+
         def adb(*arguments, **options):
             output = b""
             if arguments[:3] == ("shell", "dumpsys", "package"):
@@ -31,12 +34,21 @@ class HostRunnerSafetyTests(unittest.TestCase):
             else:
                 raise AssertionError("Unexpected fixed fixture operation")
             return SimpleNamespace(returncode=0, stdout=output)
+
         def sleep(seconds):
             state["time"] += seconds
-        namespace = {"adb": adb, "pid": lambda: 4242 if state["alive"] else None, "PACKAGE": "org.dringg.phone.dev",
-                     "evidence": {}, "time": SimpleNamespace(monotonic=lambda: state["time"], sleep=sleep), "re": __import__("re")}
-        exec(compile(ast.Module(body=functions, type_ignores=[]), "wake_lifecycle_functions", "exec"), namespace)
-        return namespace, state
+
+        return {
+            "is_stopped": lambda: is_stopped(adb, evidence),
+            "ordinary_process_death": lambda: ordinary_process_death(
+                adb,
+                evidence,
+                pid_fn=lambda: 4242 if state["alive"] else None,
+                monotonic=lambda: state["time"],
+                sleep=sleep,
+            ),
+            "evidence": evidence,
+        }, state
 
     def test_android_extra_user_heading_does_not_make_stopped_state_ambiguous(self):
         namespace, _ = self.runtime()
@@ -63,6 +75,48 @@ class HostRunnerSafetyTests(unittest.TestCase):
             namespace["ordinary_process_death"]()
         self.assertEqual([], state["signals"])
         self.assertEqual("debug_process_identity_unavailable", namespace["evidence"]["failure_reason"])
+
+    def test_observations_filters_active_notification_list_and_ignores_enqueued_records(self):
+        def make_adb(services_output, notification_output):
+            def adb(*arguments, **options):
+                if arguments[:4] == ("shell", "dumpsys", "activity", "services"):
+                    return SimpleNamespace(returncode=0, stdout=services_output)
+                if arguments[:3] == ("shell", "dumpsys", "notification"):
+                    return SimpleNamespace(returncode=0, stdout=notification_output)
+                raise AssertionError("Unexpected fixed fixture operation")
+            return adb
+
+        services = b"org.dringg.phone.telecom.BackgroundCallingService isForeground=true\n"
+        queued_only_incoming = (
+            b"Current Notification Manager state:\n"
+            b"  Notification List:\n"
+            b"    NotificationRecord(0x1 pkg=org.dringg.phone.dev id=1001 )\n"
+            b"    NotificationRecord(0x2 pkg=org.dringg.phone.other id=1002 )\n"
+            b"  mEnqueuedNotifications:\n"
+            b"    NotificationRecord(0x3 pkg=org.dringg.phone.dev id=1002 )\n"
+        )
+        self.assertEqual((True, True, False), observations(make_adb(services, queued_only_incoming)))
+
+        active_incoming = (
+            b"Current Notification Manager state:\n"
+            b"  Notification List:\n"
+            b"    NotificationRecord(0x1 pkg=org.dringg.phone.dev id=1001 )\n"
+            b"    NotificationRecord(0x2 pkg=org.dringg.phone.dev id=1002 )\n"
+            b"  mEnqueuedNotifications:\n"
+            b"    NotificationRecord(0x3 pkg=org.dringg.phone.dev id=1002 )\n"
+        )
+        self.assertEqual((True, True, True), observations(make_adb(services, active_incoming)))
+
+    def test_observations_fails_when_notification_manager_header_is_missing(self):
+        def adb(*arguments, **options):
+            if arguments[:4] == ("shell", "dumpsys", "activity", "services"):
+                return SimpleNamespace(returncode=0, stdout=b"")
+            if arguments[:3] == ("shell", "dumpsys", "notification"):
+                return SimpleNamespace(returncode=0, stdout=b"  Notification List:\n    NotificationRecord(0x1 pkg=org.dringg.phone.dev id=1001 )\n")
+            raise AssertionError("Unexpected fixed fixture operation")
+
+        with self.assertRaises(RuntimeError):
+            observations(adb)
 
     def test_missing_marker_after_enrollment_preserves_debug_data_for_precise_revocation(self):
         root = Path(__file__).resolve().parents[3]

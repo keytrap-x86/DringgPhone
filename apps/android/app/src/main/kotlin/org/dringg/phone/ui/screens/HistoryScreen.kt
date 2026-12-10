@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -32,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +53,11 @@ import org.dringg.app.core.design.MobileSize
 import org.dringg.app.core.presentation.HistoryKind
 import org.dringg.app.core.presentation.HistoryRowPresentation
 import org.dringg.phone.ui.HistoryUi
+import org.dringg.phone.ui.components.EmptyState
 import org.dringg.phone.ui.components.ErrorBanner
+import org.dringg.phone.ui.components.HistorySkeletonList
+import org.dringg.phone.ui.components.LocalSnackbarHostState
+import org.dringg.phone.ui.components.copyWithFeedback
 import org.dringg.phone.ui.theme.DringgIcons
 import org.dringg.phone.ui.theme.color
 
@@ -61,6 +67,7 @@ class HistoryActions(
     val clearAll: () -> Unit,
     val loadMoreIfNeeded: (Long) -> Unit,
     val dismissError: () -> Unit,
+    val openKeypad: () -> Unit = {},
 )
 
 @Composable
@@ -74,7 +81,19 @@ fun HistoryScreen(h: HistoryUi, actions: HistoryActions, modifier: Modifier = Mo
         h.error?.let { ErrorBanner(it, actions.dismissError, Modifier.padding(horizontal = MobileSize.GUTTER.dp)) }
         when {
             h.unavailableReason != null -> Message(h.unavailableReason)
-            h.loaded && h.rows.isEmpty() -> Message(stringResource(R.string.history_empty))
+            !h.loaded -> HistorySkeletonList(modifier = Modifier.fillMaxSize().testTag("historySkeleton"))
+            h.rows.isEmpty() -> EmptyState(
+                icon = DringgIcons.History,
+                title = stringResource(R.string.history_empty_title),
+                body = stringResource(R.string.history_empty),
+                modifier = Modifier.fillMaxSize().testTag("historyEmpty"),
+            ) {
+                Button(onClick = actions.openKeypad, modifier = Modifier.testTag("historyOpenKeypad")) {
+                    Icon(DringgIcons.Dialpad, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.action_open_keypad))
+                }
+            }
             else -> LazyColumn(Modifier.fillMaxSize().testTag("historyList")) {
                 val thresholdIndex = (h.rows.size - 5).coerceAtLeast(0)
                 items(h.rows.size, key = { h.rows[it].id }) { index ->
@@ -113,8 +132,11 @@ private fun Message(text: String) {
 private fun HistoryRow(r: HistoryRowPresentation, actions: HistoryActions) {
     var menu by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val snackbarHostState = LocalSnackbarHostState.current
+    val scope = rememberCoroutineScope()
     val callBackLabel = stringResource(R.string.history_a11y_call_back)
     val copyLabel = stringResource(R.string.history_a11y_copy)
+    val copiedLabel = stringResource(R.string.copied_number)
     val deleteLabel = stringResource(R.string.action_delete)
     val iconColor = if (r.kind == HistoryKind.Missed) Colors.STATE_ERROR.color() else Colors.TEXT_SECONDARY.color()
     val icon = when (r.kind) {
@@ -139,7 +161,7 @@ private fun HistoryRow(r: HistoryRowPresentation, actions: HistoryActions) {
                     contentDescription = r.accessibilityLabel
                     if (r.canCallBack) onClick(label = callBackLabel) { actions.callBack(r.id); true }
                     customActions = buildList {
-                        if (r.copyText != null) add(CustomAccessibilityAction(copyLabel) { copy(context, r.copyText!!); true })
+                        if (r.copyText != null) add(CustomAccessibilityAction(copyLabel) { copyWithFeedback(context, r.copyText!!, copiedLabel, snackbarHostState, scope); true })
                         add(CustomAccessibilityAction(deleteLabel) { actions.delete(r.id); true })
                     }
                 },
@@ -166,7 +188,7 @@ private fun HistoryRow(r: HistoryRowPresentation, actions: HistoryActions) {
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (r.canCallBack) DropdownMenuItem(text = { Text(stringResource(R.string.history_menu_call_back)) }, leadingIcon = { Icon(DringgIcons.Call, null) }, onClick = { menu = false; actions.callBack(r.id) })
             r.copyText?.let { t ->
-                DropdownMenuItem(text = { Text(stringResource(R.string.history_menu_copy)) }, leadingIcon = { Icon(DringgIcons.Copy, null) }, onClick = { menu = false; copy(context, t) })
+                DropdownMenuItem(text = { Text(stringResource(R.string.history_menu_copy)) }, leadingIcon = { Icon(DringgIcons.Copy, null) }, onClick = { menu = false; copyWithFeedback(context, t, copiedLabel, snackbarHostState, scope) })
             }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_delete), color = Colors.DESTRUCTIVE.color()) },

@@ -185,7 +185,20 @@ func (d *Dest) body(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 				}
 			}})
 	case d.total == 0:
-		kit.EmptyState(c, kit.EmptyStateProps{Key: "empty", Icon: kit.IconUsers, Title: loc.T(i18n.ContactsEmpty), Body: loc.T(i18n.ContactsCsvHint), Fill: true})
+		idle := d.loaded && !d.busy && !d.picking
+		kit.EmptyState(c, kit.EmptyStateProps{Key: "empty", Icon: kit.IconUsers, Title: loc.T(i18n.ContactsEmpty), Body: loc.T(i18n.ContactsCsvHint), Fill: true,
+			Action: func() {
+				ui.Row(c.Key("empty-actions")).Wrap().Justify(ui.Center).Gap(vm.GapSmall).Children(func() {
+					if kit.Button(c, kit.ButtonProps{Key: "empty-add", Label: loc.T(i18n.ContactAdd), AccessLabel: loc.T(i18n.ContactAdd), Icon: kit.IconPlus,
+						Disabled: !idle || d.placing}).Clicked() {
+						d.AddContact()
+					}
+					if kit.Button(c, kit.ButtonProps{Key: "empty-import", Label: loc.T(i18n.ContactsImport), AccessLabel: loc.T(i18n.ContactsImport), Icon: kit.IconUpload,
+						Variant: kit.VariantOutline, Disabled: !idle || d.placing}).Clicked() {
+						d.startImport(loc)
+					}
+				})
+			}})
 	default:
 		d.rowList(c, env, loc, f, head)
 	}

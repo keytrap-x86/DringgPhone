@@ -168,7 +168,7 @@ final class DiagnosticsViewController: UIViewController {
 
     private func copyReport() {
         UIPasteboard.general.string = reportText()
-        UIAccessibility.post(notification: .announcement, argument: L("Diagnostics copied"))
+        ToastBannerView.show(in: self, message: L("Diagnostics copied"))
     }
 
     private func share() {

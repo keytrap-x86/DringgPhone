@@ -135,6 +135,8 @@ type Window struct {
 	// ended calls: when each was first seen over, and which are being dismissed
 	endedSeen  map[domain.CallID]domain.Timestamp
 	dismissing map[domain.CallID]bool
+	// retrying tracks in-flight registration retries per account UUID so the popover button disables and shows a spinner.
+	retrying map[domain.UUID]bool
 	// the open flags of the overflow menus of the call rows
 	rowMenus map[domain.CallID]*bool
 
@@ -156,6 +158,7 @@ func New(d Deps) *Window {
 	w := &Window{
 		core: d.Core, loc: d.Core.Localizer(), themes: d.Themes, os: d.OS, now: d.Now, chrome: d.Chrome, name: d.AppName,
 		attempts: map[domain.CallID]uint64{}, endedSeen: map[domain.CallID]domain.Timestamp{}, dismissing: map[domain.CallID]bool{},
+		retrying: map[domain.UUID]bool{},
 		inflight: map[flight]bool{}, rowMenus: map[domain.CallID]*bool{}, afterEnd: map[domain.CallID]bool{},
 	}
 	if w.os == "" {

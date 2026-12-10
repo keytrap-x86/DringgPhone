@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 final class ContactsViewController: UITableViewController, UISearchResultsUpdating, UIDocumentPickerDelegate {
     private let env: AppEnvironment
     private let search = UISearchController(searchResultsController: nil)
-    private let status = UILabel.dg(.body, color: DGColor.textSecondary)
+    private let emptyStateView = EmptyStateView()
     private var rows: [Contact] = []
     private var availability: [UUID: StatePresentation] = [:]
     /// "Pick up" per contact: only while the contact rings, its subscription account has a pickup code and is registered,
@@ -42,17 +42,6 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
         navigationItem.searchController = search
         navigationItem.hidesSearchBarWhenScrolling = false
         definesPresentationContext = true
-        status.textAlignment = .center
-        status.numberOfLines = 0
-        let background = UIView()
-        background.addSubview(status)
-        status.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            status.leadingAnchor.constraint(equalTo: background.layoutMarginsGuide.leadingAnchor),
-            status.trailingAnchor.constraint(equalTo: background.layoutMarginsGuide.trailingAnchor),
-            status.centerYAnchor.constraint(equalTo: background.centerYAnchor),
-        ])
-        tableView.backgroundView = background
         navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .add, primaryAction: UIAction { [weak self] _ in self?.edit(nil) })
         navigationItem.rightBarButtonItem?.accessibilityLabel = L("New contact")
         navigationItem.rightBarButtonItem?.accessibilityIdentifier = "contacts-add"
@@ -85,10 +74,31 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
         }
         presenceLimitReached = presence.limitReached
         tableView.reloadData()
-        status.text = loadError ?? (model.busy ? L("Loading contacts…") :
-            (rows.isEmpty ? (model.contacts.isEmpty ? L("No contacts yet. Add a contact or import a CSV file.") : L("No matching contacts.")) : nil))
-        status.isHidden = status.text == nil
         let enabled = model.loaded && !model.busy && !fileBusy && !calling
+        if let loadError {
+            emptyStateView.apply(symbol: "exclamationmark.triangle", title: loadError)
+            tableView.backgroundView = emptyStateView
+        } else if model.busy {
+            emptyStateView.apply(symbol: "person.2", title: L("Loading contacts…"))
+            tableView.backgroundView = emptyStateView
+        } else if rows.isEmpty {
+            if model.contacts.isEmpty {
+                emptyStateView.apply(
+                    symbol: "person.2",
+                    title: L("No contacts yet"),
+                    body: L("Add a contact or import a CSV file."),
+                    actions: [
+                        EmptyStateView.Action(title: L("Add contact"), primary: true, enabled: enabled) { [weak self] in self?.edit(nil) },
+                        EmptyStateView.Action(title: L("Import CSV"), primary: false, enabled: enabled) { [weak self] in self?.importFile() },
+                    ]
+                )
+            } else {
+                emptyStateView.apply(symbol: "magnifyingglass", title: L("No matching contacts."))
+            }
+            tableView.backgroundView = emptyStateView
+        } else {
+            tableView.backgroundView = nil
+        }
         navigationItem.rightBarButtonItem?.isEnabled = enabled
         let menu = UIMenu(children: [
             UIAction(title: L("Import CSV…"), image: UIImage(systemName: "square.and.arrow.down"), attributes: enabled ? [] : .disabled) { [weak self] _ in self?.importFile() },
@@ -355,7 +365,7 @@ final class ContactEditorViewController: UITableViewController, UIAdaptivePresen
             dismiss(animated: true) { call(original) }
         } else if indexPath.row == 1 {
             UIPasteboard.general.string = original.address
-            UIAccessibility.post(notification: .announcement, argument: L("Number copied"))
+            ToastBannerView.show(in: self, message: L("Number copied"))
         } else {
             let alert = UIAlertController(title: L("Delete contact?"), message: L("This removes the contact from this device."), preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))

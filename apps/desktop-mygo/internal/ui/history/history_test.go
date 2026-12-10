@@ -659,3 +659,51 @@ func TestSearchFocusIsNotKeptWithoutAField(t *testing.T) {
 		t.Fatal("a Mod+F asked for while there was no field took the focus later")
 	}
 }
+
+func TestEmptyStateActionOpensDial(t *testing.T) {
+	e := open(t, "en", 1040, 800, false, nil)
+	kittest.Snapshot(t, e.h.TT, "desktop_history_empty")
+	if !e.h.Has("Open Keypad") {
+		t.Fatalf("missing Open Keypad button in empty history: %v", e.h.TT.Texts())
+	}
+	e.h.Click("Open Keypad")
+	e.h.Settle()
+	if e.h.Win.Current() != shell.DestDial {
+		t.Fatalf("current destination = %v, want DestDial", e.h.Win.Current())
+	}
+}
+
+func TestDeleteButtonDisablesWhileDeleting(t *testing.T) {
+	e := open(t, "en", 1040, 800, false, people())
+	h := e.h
+	loc := e.loc()
+	h.Click("Bob Durand")
+	h.Settle()
+	delLabel := loc.Tr(i18n.DeleteCallFromHistory, i18n.A("name", "Bob Durand"))
+	n, ok := h.TT.AccessByRole(ui.RoleButton, delLabel)
+	if !ok {
+		t.Fatalf("missing delete button %q", delLabel)
+	}
+	if n.Disabled {
+		t.Fatal("delete button should start enabled")
+	}
+	// Click without draining the slow lane so deleting stays in flight.
+	h.TT.ClickAt(n.Bounds.X+n.Bounds.W/2, n.Bounds.Y+n.Bounds.H/2)
+	h.Step()
+	h.Step()
+	n2, ok := h.TT.AccessByRole(ui.RoleButton, delLabel)
+	if !ok {
+		t.Fatalf("delete button disappeared while deleting")
+	}
+	if !n2.Disabled {
+		t.Fatal("delete button should be disabled while deleting is in flight")
+	}
+	// A second click while deleting does not queue a second delete.
+	h.TT.ClickAt(n2.Bounds.X+n2.Bounds.W/2, n2.Bounds.Y+n2.Bounds.H/2)
+	h.Lanes()
+	h.Settle()
+	if got := count(h.Fake.Rig.Engine.DBCalls(), "deleteHistoryEntry"); got != 1 {
+		t.Fatalf("deleteHistoryEntry called %d times, want 1", got)
+	}
+}
+

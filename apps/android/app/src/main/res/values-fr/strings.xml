@@ -245,4 +245,10 @@
     <string name="settings_exit_handoff_warning">Cet appareil déplace un appel vers un autre appareil. Quitter retire la proposition, et un appel qui patiente encore chez votre opérateur ne pourra plus être récupéré ici une fois l’application quittée.</string>
     <string name="move_loading">Recherche de vos autres appareils…</string>
     <string name="move_no_online">Aucun autre appareil de ce compte n’est en ligne.</string>
+    <string name="copied_number">Numéro copié</string>
+    <string name="copied_diagnostics">Diagnostics copiés</string>
+    <string name="history_loading">Chargement de l’historique des appels…</string>
+    <string name="history_empty_title">Aucun appel pour l’instant</string>
+    <string name="contacts_empty_title">Aucun contact pour l’instant</string>
+    <string name="action_open_keypad">Ouvrir le clavier</string>
 </resources>

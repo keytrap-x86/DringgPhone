@@ -247,4 +247,10 @@
     <string name="settings_exit_handoff_warning">This device is moving a call to another device. Exiting withdraws the offer, and a call still waiting at your provider can no longer be brought back here once the app has exited.</string>
     <string name="move_loading">Looking for your other devices…</string>
     <string name="move_no_online">No other device of this account is online.</string>
+    <string name="copied_number">Number copied</string>
+    <string name="copied_diagnostics">Diagnostics copied</string>
+    <string name="history_loading">Loading call history…</string>
+    <string name="history_empty_title">No calls yet</string>
+    <string name="contacts_empty_title">No contacts yet</string>
+    <string name="action_open_keypad">Open Keypad</string>
 </resources>

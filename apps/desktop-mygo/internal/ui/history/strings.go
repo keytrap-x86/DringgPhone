@@ -40,6 +40,7 @@ const (
 	strRecordingReveal
 	strRecordingMissing
 	strRecordingFailed
+	strOpenKeypad
 	numStrings
 )
 
@@ -74,6 +75,7 @@ var table = [numStrings]uistr.Entry{
 	strRecordingReveal:   {En: "Show in folder", Fr: "Afficher dans le dossier"},
 	strRecordingMissing:  {En: "Recording file is no longer on disk.", Fr: "Le fichier d’enregistrement n’est plus sur le disque."},
 	strRecordingFailed:   {En: "Recording failed.", Fr: "L’enregistrement a échoué."},
+	strOpenKeypad:        {En: "Open Keypad", Fr: "Ouvrir le clavier"},
 }
 
 // tr is the text of k in the language of loc, with {name} placeholders replaced by args.

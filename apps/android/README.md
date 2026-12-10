@@ -21,7 +21,7 @@ The SIP engine is the native C++ core, reached through the Kotlin binding and JN
 - `platform/AndroidPlatform.kt`: SharedPreferences, clock, `AndroidNetworkMonitor` (default-network callback to path snapshots, DNS servers for the core).
 - `platform/SystemCaBundle.kt`: export of the system CAs to the PEM bundle the core trusts (see TLS trust).
 - `ui/`: `AppViewModel`, `DringgApp` (scaffold, bottom navigation Keypad/Calls/History/Contacts/Settings, incoming banner, microphone gate), `ContactsController`, `theme/` (tokens to Material 3 colour scheme, typography, shapes, icons), `components/`, `screens/` (Keypad, Calls + transfer sheet, History, Contacts, Settings + account form + Diagnostics).
-- `telecom/CallIntegration.kt`: the seam for core-telecom (not implemented). `telecom/BackgroundCalling.kt` and `BackgroundCallingService.kt`: opt-in persistent SIP registration service with status/incoming notifications. `IncomingCallNotice.kt` selects and sanitizes the displayed caller; `IncomingCallActionReceiver.kt` queues notification declines.
+- `telecom/CallIntegration.kt`, `TelecomCallIntegration.kt`, `AndroidTelecomDriver.kt`, `CallAudioState.kt`: Jetpack `androidx.core:core-telecom` call registration and live audio-endpoint routing (speaker, earpiece, wired headset, Bluetooth) alongside `RingtoneCallIntegration`. `telecom/BackgroundCalling.kt` and `BackgroundCallingService.kt`: opt-in persistent SIP registration service with status/incoming notifications. `IncomingCallNotice.kt` selects and sanitizes the displayed caller; `IncomingCallActionReceiver.kt` queues notification declines.
 - `push/HostedGateway*.kt`, `AccountPresenceProof.kt`: automatic installation enrollment and account-scoped realtime, explicit hosted provider upload, bounded HTTPS, encrypted gateway credentials, fail-closed native routing. `src/fcm/.../push` holds Firebase/token handling; `src/noFcm` keeps ordinary builds independent of Firebase.
 - `src/debug/.../demo/DemoSupport.kt`: the scripted demo engine; `src/release/...` a stub (release builds contain no demo).
 
@@ -263,7 +263,7 @@ read at engine start and handed to the core only (`dg_account_config.password`);
 - `RECORD_AUDIO`: requested only when the user first places or answers a call (or calls back), after a short rationale. Outgoing placement keeps the microphone-off behavior on denial; incoming Answer waits for access and leaves the call ringing/declinable.
 - `ACCESS_LOCAL_NETWORK` (Android 17): declared but not requested yet. On API 37 every packet to a private address fails with `EPERM` ("Operation not permitted", `pjsua_acc_set_registration ... pj_status 120001`) unless this runtime permission (group NEARBY_DEVICES) is granted. The tests grant it through UiAutomation; until the app requests it, a PBX on the LAN (or the emulator's 10.0.2.2) is unreachable on Android 17 until the user grants it in Settings > Apps. Public servers are not affected.
 - `POST_NOTIFICATIONS` (Android 13+): requested only when enabling background or hosted calling; denial leaves that setting off and offers the app's system settings.
-- `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `WAKE_LOCK` for the opted-in registration service. `FOREGROUND_SERVICE_MICROPHONE` is added only after visible Answer; no microphone is opened merely to ring. `USE_FULL_SCREEN_INTENT` supports the limited incoming screen (API 34+ access status/action in Settings, notification fallback). The receiver, call Activity and service are non-exported. No `MANAGE_OWN_CALLS`, default-dialer role or direct battery-exemption request.
+- `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `WAKE_LOCK` for the opted-in registration service. `FOREGROUND_SERVICE_MICROPHONE` is added only after visible Answer; no microphone is opened merely to ring. `USE_FULL_SCREEN_INTENT` supports the limited incoming screen (API 34+ access status/action in Settings, notification fallback). `MANAGE_OWN_CALLS` (normal install-time permission) supports Jetpack `core-telecom` call audio routing. The receiver, call Activity and service are non-exported. No default-dialer role, call-log permission, or direct battery-exemption request.
 
 ## Accessibility
 
@@ -285,8 +285,7 @@ spinners.
 
 - Not yet verified or implemented: physical-device behavior (real audio, Doze, OEM battery managers, StrongBox), TalkBack/large-font/landscape/tablet checks, x86_64, audible ringing and lock-screen behavior on hardware.
 - Runtime request of `ACCESS_LOCAL_NETWORK` (Android 17) with a rationale, ideally only for accounts whose server resolves to a private address; the account notice should say why registration fails.
-- Telecom via `androidx.core:core-telecom` (`CallsManager` behind `telecom/CallIntegration.kt`).
-- Audio routing / Bluetooth (speaker, earpiece, headset via CallEndpoint/AudioManager); the in-call Speaker control and Settings > Audio are placeholders.
+- Settings > Audio default-device preferences and USB DAC channel mapping remain out of scope for now (in-call speakerphone, earpiece, wired headset, and Bluetooth routing are handled through Jetpack `core-telecom`).
 - `tel:` / `sip:` links: intent filters that prefill the keypad, hostile URIs refused.
 - TLS: open are user-added CAs, revocation (core), and a core-side Android trust store that would make the CA export unnecessary.
 - DNS: re-create the engine (or let the core take new servers) when the network's DNS servers change.

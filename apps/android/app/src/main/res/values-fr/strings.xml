@@ -69,6 +69,7 @@
     <string name="control_unmute">Réactiver le micro</string>
     <string name="control_keypad">Clavier</string>
     <string name="control_speaker">Haut-parleur</string>
+    <string name="control_audio">Audio</string>
     <string name="control_hold">Mettre en attente</string>
     <string name="control_resume">Reprendre</string>
     <string name="control_add_call">Ajouter un appel</string>
@@ -76,7 +77,16 @@
     <string name="control_state_on">activé</string>
     <string name="control_state_off">désactivé</string>
     <string name="control_state_on_hold">en attente</string>
-    <string name="hint_speaker_routing">Le choix de la sortie audio (haut-parleur, Bluetooth) arrivera avec l’intégration des appels au système.</string>
+    <string name="audio_sheet_title">Sortie audio</string>
+    <string name="audio_route_earpiece">Écouteur</string>
+    <string name="audio_route_speaker">Haut-parleur</string>
+    <string name="audio_route_wired_headset">Casque filaire</string>
+    <string name="audio_route_bluetooth">Bluetooth</string>
+    <string name="audio_route_other">Autre périphérique audio</string>
+    <string name="audio_switch_failed">Impossible de changer la sortie audio. L’appareil actuel est conservé.</string>
+    <string name="hint_audio_routing_unavailable">Le choix de la sortie audio n’est pas disponible dans ce mode.</string>
+    <string name="hint_audio_picker">Choisir la sortie audio</string>
+    <string name="hint_speaker_toggle">Activer ou désactiver le haut-parleur</string>
     <string name="hint_add_call">Revient au clavier pour passer un autre appel.</string>
     <plurals name="hint_max_calls">
         <item quantity="one">Maximum de %1$d appel atteint.</item>

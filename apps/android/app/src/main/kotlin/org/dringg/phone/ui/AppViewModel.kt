@@ -38,6 +38,7 @@ import org.dringg.phone.EngineMode
 import org.dringg.phone.demo.DemoSupport
 import org.dringg.phone.engine.NativeEngine
 import org.dringg.phone.push.HostedGatewaySupport
+import org.dringg.phone.telecom.CallAudioState
 
 enum class Tab(val title: String) { Keypad("Keypad"), Calls("Calls"), History("History"), Contacts("Contacts"), Settings("Settings") }
 
@@ -135,6 +136,10 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     /** Whether RECORD_AUDIO is granted (refreshed by the activity on resume and after the permission prompt). */
     private val _microphoneGranted = MutableStateFlow(true)
     val microphoneGranted: StateFlow<Boolean> = _microphoneGranted.asStateFlow()
+    /** Live Telecom audio endpoints and active output route for the current call. */
+    val callAudio: StateFlow<CallAudioState> = container.callIntegration.audioState
+    private val _audioSheetOpen = MutableStateFlow(false)
+    val audioSheetOpen: StateFlow<Boolean> = _audioSheetOpen.asStateFlow()
 
     val isDemo: Boolean get() = container.engineMode == EngineMode.Demo
 
@@ -151,7 +156,13 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
             }
             transferModel.get()?.let { publishTransfer(it) }
             _move.update { m -> m?.copy(disabledReason = moveDisabledReason(m)) }
+            if (new.liveCalls.isEmpty()) _audioSheetOpen.value = false
         })
+        viewModelScope.launch {
+            callAudio.collect { audio ->
+                if (!audio.canPickRoute) _audioSheetOpen.value = false
+            }
+        }
         viewModelScope.launch {
             while (true) {
                 delay(1000)
@@ -181,8 +192,9 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
 
     fun openDiagnostics() { _overlay.value = Overlay.Diagnostics }
 
-    /** Back: closes the transfer or move sheet, then an overlay. Returns false when there was nothing to close. */
+    /** Back: closes the audio, transfer or move sheet, then an overlay. Returns false when there was nothing to close. */
     fun back(): Boolean {
+        if (_audioSheetOpen.value) { closeAudioSheet(); return true }
         if (_transfer.value != null) { closeTransfer(); return true }
         if (_move.value != null) { closeMove(); return true }
         if (_tab.value == Tab.Contacts && contacts.cancelEdit()) return true
@@ -243,6 +255,25 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     fun dismissCall(id: CallId) = store.dismissCall(id)
     fun dismissTransferMessage(id: CallId) = store.dismissTransferMessage(id)
     fun sendTone(key: Char) = run { store.sendDtmf(key.toString()) }
+
+    /** Tap on the Speaker / Audio control: opens the route sheet when external routes exist, else toggles speaker. */
+    fun onAudioControlTap() {
+        val audio = callAudio.value
+        if (!audio.canControlAudio) return
+        if (audio.canPickRoute) {
+            _audioSheetOpen.value = true
+        } else {
+            container.callIntegration.toggleSpeaker()
+        }
+    }
+
+    fun selectAudioEndpoint(endpointId: String) {
+        container.callIntegration.selectAudioEndpoint(endpointId)
+        _audioSheetOpen.value = false
+    }
+
+    fun closeAudioSheet() { _audioSheetOpen.value = false }
+    fun dismissAudioError() = container.callIntegration.dismissAudioError()
 
     /** "Add call": the keypad dials a new number while the current call stays on. */
     fun addCall() {

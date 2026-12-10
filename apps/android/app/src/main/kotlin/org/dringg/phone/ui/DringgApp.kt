@@ -53,6 +53,7 @@ import org.dringg.app.core.design.MobileSize
 import org.dringg.app.core.presentation.AppStatus
 import org.dringg.phone.ui.components.ErrorBanner
 import org.dringg.phone.ui.screens.AccountFormScreen
+import org.dringg.phone.ui.screens.AudioOutputSheet
 import org.dringg.phone.ui.screens.CallActions
 import org.dringg.phone.ui.screens.CallsScreen
 import org.dringg.phone.ui.screens.ContactsScreen
@@ -144,6 +145,8 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
     val appearance by vm.appearance.collectAsStateWithLifecycle()
     val nextLevel by vm.nextLogLevel.collectAsStateWithLifecycle()
     val micGranted by vm.microphoneGranted.collectAsStateWithLifecycle()
+    val callAudio by vm.callAudio.collectAsStateWithLifecycle()
+    val audioSheetOpen by vm.audioSheetOpen.collectAsStateWithLifecycle()
     val inlineError by vm.inlineError.collectAsStateWithLifecycle()
     val hostedState = vm.hostedGateway?.state?.collectAsStateWithLifecycle()?.value
     LifecycleResumeEffect(vm.hostedGateway) {
@@ -189,7 +192,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
         )
     }
 
-    BackHandler(enabled = transfer != null || move != null || overlay != null || tab != Tab.Keypad) { vm.back() }
+    BackHandler(enabled = audioSheetOpen || transfer != null || move != null || overlay != null || tab != Tab.Keypad) { vm.back() }
 
     Scaffold(
         containerColor = Colors.BG.color(),
@@ -246,7 +249,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
                             keypadActions,
                             hostedState = hostedState,
                         )
-                        Tab.Calls -> CallsTabHost(vm, state, micGranted, answerIncoming, openAppSettings, handoffInputs)
+                        Tab.Calls -> CallsTabHost(vm, state, micGranted, callAudio, answerIncoming, openAppSettings, handoffInputs)
                         Tab.History -> HistoryScreen(
                             history,
                             historyActions,
@@ -274,6 +277,9 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
     }
     transfer?.let { t -> TransferSheet(t, vm::transferDestinationChanged, vm::submitTransfer, vm::closeTransfer) }
     move?.let { m -> org.dringg.phone.ui.screens.MoveSheet(m, vm::toggleMoveTarget, vm::submitMove, vm::closeMove) }
+    if (audioSheetOpen && callAudio.canPickRoute) {
+        AudioOutputSheet(callAudio, vm::selectAudioEndpoint, vm::closeAudioSheet)
+    }
 }
 
 /** Isolates the 1 Hz duration ticker to the Calls screen so other tabs and chrome do not recompose every second. */
@@ -282,18 +288,20 @@ private fun CallsTabHost(
     vm: AppViewModel,
     state: org.dringg.app.core.state.AppState,
     micGranted: Boolean,
+    callAudio: org.dringg.phone.telecom.CallAudioState,
     answerIncoming: (org.dringg.app.core.domain.CallId) -> Unit,
     openAppSettings: () -> Unit,
     handoffInputs: org.dringg.app.core.handoff.HandoffInputs,
 ) {
     val now by vm.now.collectAsStateWithLifecycle()
-    val callActions = remember(vm, answerIncoming, openAppSettings, handoffInputs) {
+    val callActions = remember(vm, answerIncoming, openAppSettings, handoffInputs, callAudio) {
         CallActions(
             answer = answerIncoming, decline = vm::hangUp, hangUp = vm::hangUp,
             toggleMute = vm::toggleMute, toggleHold = vm::toggleHold, switchTo = vm::switchTo, hold = vm::hold,
             dismiss = vm::dismissCall, dismissTransferMessage = vm::dismissTransferMessage, openTransfer = vm::openTransfer,
             sendTone = vm::sendTone, addCall = vm::addCall, openMicrophoneSettings = openAppSettings,
             moveAction = { id -> vm.moveAction(id, handoffInputs) }, openMove = vm::openMove,
+            audioState = callAudio, onAudioTap = vm::onAudioControlTap, dismissAudioError = vm::dismissAudioError,
         )
     }
     CallsScreen(state, now, micGranted, callActions)

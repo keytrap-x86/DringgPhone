@@ -52,8 +52,11 @@ import org.dringg.phone.R
 import org.dringg.phone.ManualExit
 import org.dringg.phone.syncLanguage
 import org.dringg.phone.ui.AppViewModel
+import org.dringg.phone.ui.components.NoticeRow
 import org.dringg.phone.ui.rememberIncomingAnswer
 import org.dringg.phone.ui.rememberMicrophoneGate
+import org.dringg.phone.ui.screens.AudioOutputSheet
+import org.dringg.phone.ui.screens.AudioRouteControl
 import org.dringg.phone.ui.theme.DringgIcons
 import org.dringg.phone.ui.theme.DringgTheme
 
@@ -85,6 +88,8 @@ class IncomingCallActivity : ComponentActivity() {
             val state by vm.state.collectAsStateWithLifecycle()
             val appearance by vm.appearance.collectAsStateWithLifecycle()
             val now by vm.now.collectAsStateWithLifecycle()
+            val callAudio by vm.callAudio.collectAsStateWithLifecycle()
+            val audioSheetOpen by vm.audioSheetOpen.collectAsStateWithLifecycle()
             val current = request
             val microphone = rememberMicrophoneGate(vm)
             val answer = rememberIncomingAnswer(vm, microphone)
@@ -132,12 +137,36 @@ class IncomingCallActivity : ComponentActivity() {
                                         }
                                     }
                                 } else {
-                                    Button(onClick = { vm.hangUp(call.id) }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                        modifier = Modifier.heightIn(min = 64.dp).testTag("incomingHangUp")) { Text(stringResource(R.string.incoming_hang_up)) }
+                                    if (callAudio.switchFailed) {
+                                        NoticeRow(
+                                            stringResource(R.string.audio_switch_failed),
+                                            isError = true,
+                                            modifier = Modifier.fillMaxWidth().testTag("incomingAudioError"),
+                                        ) { TextButton(onClick = vm::dismissAudioError) { Text(stringResource(R.string.action_dismiss)) } }
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        AudioRouteControl(
+                                            audio = callAudio,
+                                            enabled = !call.isEnded && call.state != CallState.Incoming,
+                                            onTap = vm::onAudioControlTap,
+                                            modifier = Modifier.testTag("incomingAudioControl"),
+                                        )
+                                        Button(
+                                            onClick = { vm.hangUp(call.id) },
+                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                            modifier = Modifier.heightIn(min = 64.dp).testTag("incomingHangUp"),
+                                        ) { Text(stringResource(R.string.incoming_hang_up)) }
+                                    }
                                 }
                                 TextButton(onClick = ::openApp) { Text(stringResource(R.string.incoming_open_app)) }
                             }
                         }
+                    }
+                    if (audioSheetOpen && callAudio.canPickRoute) {
+                        AudioOutputSheet(callAudio, vm::selectAudioEndpoint, vm::closeAudioSheet)
                     }
                 }
             }
@@ -154,6 +183,8 @@ class IncomingCallActivity : ComponentActivity() {
         val snapshot by vm.handoffSnapshot.collectAsStateWithLifecycle()
         val state by vm.state.collectAsStateWithLifecycle()
         val now by vm.now.collectAsStateWithLifecycle()
+        val callAudio by vm.callAudio.collectAsStateWithLifecycle()
+        val audioSheetOpen by vm.audioSheetOpen.collectAsStateWithLifecycle()
         val h = snapshot.incoming.firstOrNull { it.id == id }
         var callId by rememberSaveable(id) { mutableStateOf(-1) }
         h?.call?.let { if (callId != it.raw) callId = it.raw }
@@ -201,12 +232,36 @@ class IncomingCallActivity : ComponentActivity() {
                             }
                         }
                     } else if (call != null && !call.isEnded) {
-                        Button(onClick = { vm.hangUp(call.id) }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.heightIn(min = 64.dp).testTag("handoffHangUp")) { Text(stringResource(R.string.incoming_hang_up)) }
+                        if (callAudio.switchFailed) {
+                            NoticeRow(
+                                stringResource(R.string.audio_switch_failed),
+                                isError = true,
+                                modifier = Modifier.fillMaxWidth().testTag("handoffAudioError"),
+                            ) { TextButton(onClick = vm::dismissAudioError) { Text(stringResource(R.string.action_dismiss)) } }
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AudioRouteControl(
+                                audio = callAudio,
+                                enabled = !call.isEnded && call.state != CallState.Incoming,
+                                onTap = vm::onAudioControlTap,
+                                modifier = Modifier.testTag("handoffAudioControl"),
+                            )
+                            Button(
+                                onClick = { vm.hangUp(call.id) },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                modifier = Modifier.heightIn(min = 64.dp).testTag("handoffHangUp"),
+                            ) { Text(stringResource(R.string.incoming_hang_up)) }
+                        }
                     }
                     TextButton(onClick = ::openApp) { Text(stringResource(R.string.incoming_open_app)) }
                 }
             }
+        }
+        if (audioSheetOpen && callAudio.canPickRoute) {
+            AudioOutputSheet(callAudio, vm::selectAudioEndpoint, vm::closeAudioSheet)
         }
     }
 

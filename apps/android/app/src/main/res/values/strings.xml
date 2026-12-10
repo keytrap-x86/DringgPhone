@@ -72,6 +72,7 @@
     <string name="control_unmute">Unmute</string>
     <string name="control_keypad">Keypad</string>
     <string name="control_speaker">Speaker</string>
+    <string name="control_audio">Audio</string>
     <string name="control_hold">Hold</string>
     <string name="control_resume">Resume</string>
     <string name="control_add_call">Add call</string>
@@ -79,7 +80,16 @@
     <string name="control_state_on">on</string>
     <string name="control_state_off">off</string>
     <string name="control_state_on_hold">on hold</string>
-    <string name="hint_speaker_routing">Audio routing (speaker, Bluetooth) comes with the system call integration.</string>
+    <string name="audio_sheet_title">Audio output</string>
+    <string name="audio_route_earpiece">Earpiece</string>
+    <string name="audio_route_speaker">Speaker</string>
+    <string name="audio_route_wired_headset">Wired headset</string>
+    <string name="audio_route_bluetooth">Bluetooth</string>
+    <string name="audio_route_other">Other audio device</string>
+    <string name="audio_switch_failed">Could not switch audio output. Keeping the current device.</string>
+    <string name="hint_audio_routing_unavailable">Audio routing is unavailable in this mode.</string>
+    <string name="hint_audio_picker">Choose audio output</string>
+    <string name="hint_speaker_toggle">Toggle speakerphone</string>
     <string name="hint_add_call">Returns to the keypad to place another call.</string>
     <plurals name="hint_max_calls">
         <item quantity="one">Maximum of %1$d call reached.</item>

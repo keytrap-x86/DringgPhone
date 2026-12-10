@@ -45,9 +45,13 @@ import org.dringg.phone.platform.SystemCaBundle
 import org.dringg.phone.security.AesGcmCipherBox
 import org.dringg.phone.security.AndroidKeystoreKey
 import org.dringg.phone.security.FileSecretStore
+import org.dringg.phone.telecom.AndroidTelecomDriver
 import org.dringg.phone.telecom.CallIntegration
+import org.dringg.phone.telecom.CompositeCallIntegration
 import org.dringg.phone.telecom.AndroidRingtone
 import org.dringg.phone.telecom.NoCallIntegration
+import org.dringg.phone.telecom.TelecomCallIntegration
+import org.dringg.phone.telecom.TelecomSystemActions
 import org.dringg.phone.telecom.CallEvidenceProbe
 import org.dringg.phone.telecom.IncomingAvailabilityGuard
 import org.dringg.phone.push.PushSupport
@@ -387,6 +391,54 @@ class AppContainer(
                         )
                     }
                 }
+            val telecomScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val integration: CallIntegration = if (nullAudio || demo) {
+                NoCallIntegration
+            } else {
+                val systemActions = object : TelecomSystemActions {
+                    override fun answer(callId: org.dringg.app.core.domain.CallId) {
+                        container.queue.submit {
+                            if (container.store.state.calls[callId]?.state == org.dringg.app.core.domain.CallState.Incoming) {
+                                container.store.answer(callId)
+                            }
+                        }
+                    }
+
+                    override fun hangUp(callId: org.dringg.app.core.domain.CallId) {
+                        container.queue.submit {
+                            if (container.store.state.calls[callId]?.isEnded == false) {
+                                container.store.hangUp(callId)
+                            }
+                        }
+                    }
+
+                    override fun hold(callId: org.dringg.app.core.domain.CallId) {
+                        container.queue.submit {
+                            val call = container.store.state.calls[callId]
+                            if (call != null && !call.isEnded && !call.isLocallyHeld) {
+                                container.store.hold(callId)
+                            }
+                        }
+                    }
+
+                    override fun resume(callId: org.dringg.app.core.domain.CallId) {
+                        container.queue.submit {
+                            val call = container.store.state.calls[callId]
+                            if (call != null && !call.isEnded && call.isLocallyHeld) {
+                                container.store.toggleHold(callId)
+                            }
+                        }
+                    }
+                }
+                CompositeCallIntegration(
+                    ringtone = AndroidRingtone.integration(context),
+                    telecom = TelecomCallIntegration(
+                        driver = AndroidTelecomDriver(context.applicationContext, telecomScope),
+                        scope = telecomScope,
+                        systemActions = systemActions,
+                    ),
+                )
+            }
             container = AppContainer(
                 identity = identity,
                 prefs = prefs,
@@ -397,7 +449,7 @@ class AppContainer(
                 network = network,
                 appVersion = version,
                 tlsTrust = if (demo) null else prepareTrust,
-                callIntegration = if (nullAudio || demo) NoCallIntegration else AndroidRingtone.integration(context),
+                callIntegration = integration,
                 contactsRepository = org.dringg.app.core.contacts.FileContactsRepository(File(File(databasePath).absoluteFile.parentFile, "contacts.csv")),
                 startupAllowed = { !ManualExit.blocked(context.applicationContext) },
             )
@@ -424,6 +476,7 @@ class AppContainer(
             secrets: SecretStore = org.dringg.app.core.platform.InMemorySecretStore(),
             clock: Clock = AndroidClock,
             ids: IdGenerator = IdGenerator { randomUuid() },
+            callIntegration: CallIntegration = NoCallIntegration,
         ): AppContainer = AppContainer(
             identity = AppIdentity("org.dringg.phone.test"),
             prefs = prefs,
@@ -434,6 +487,7 @@ class AppContainer(
             network = null,
             appVersion = "test",
             ids = ids,
+            callIntegration = callIntegration,
         )
     }
 }

@@ -29,7 +29,7 @@ public protocol MicrophonePermissionChecking: Sendable {
 }
 
 /// Never asks and always reports "authorized": the store's default (tests, previews). The app wires
-/// `SystemMicrophonePermission`; asking for the microphone in a test process would abort it.
+/// a platform `MicrophonePermissionChecking`; asking for the microphone in a test process would abort it.
 public struct NoMicrophonePrompt: MicrophonePermissionChecking {
     public init() {}
     public func current() -> MicrophoneAccess { .authorized }

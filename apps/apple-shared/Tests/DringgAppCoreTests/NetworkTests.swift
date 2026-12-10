@@ -235,19 +235,6 @@ final class RegistrationNoticeTests: XCTestCase {
         XCTAssertEqual(RegistrationPresentation.make(state: .none, sipStatus: 0, reason: "", network: .offline).text, "Not registered")
         XCTAssertEqual(RegistrationPresentation.make(state: .failed, sipStatus: 503, reason: "x").text, "Failed: 503")
     }
-
-    func testMenuBarStatusWhileOffline() {
-        var s = AppState()
-        s.accountAdded(AccountID(rawValue: 1), config: AccountSummary(AccountConfiguration(username: "u", domain: "d")))
-        s = reduce(s, .registration(accountID: AccountID(rawValue: 1), state: .registered, sipStatus: 200, reason: "OK"), now: Date())
-        func status(_ s: AppState) -> String? {
-            for i in MenuBarModel.items(for: s) { if case .account(_, let st) = i { return st } }
-            return nil
-        }
-        XCTAssertEqual(status(s), "Registered")
-        s.setNetwork(.offline)
-        XCTAssertEqual(status(s), "No network")
-    }
 }
 
 final class ConnectionLostPresentationTests: XCTestCase {

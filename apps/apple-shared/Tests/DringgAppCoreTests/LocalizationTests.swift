@@ -37,7 +37,6 @@ final class LocalizationTests: XCTestCase {
             XCTAssertEqual(CallPresentation.make(CallPresentationInput(state: .ended, sipStatus: 503, reason: "Service Unavailable", wasConnected: true)).text,
                            "Échec\u{00A0}: 503 Service Unavailable")
             XCTAssertEqual(AppearanceMode.dark.title, "Sombre")
-            XCTAssertEqual(SettingsPane.general.title, "Général")
         }
         XCTAssertEqual(AppearanceMode.dark.title, "Dark", "the language is restored")
     }

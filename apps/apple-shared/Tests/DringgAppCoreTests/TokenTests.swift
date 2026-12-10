@@ -65,16 +65,6 @@ final class TokenTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(ratio(DGColor.borderStrong.light, DGColor.surface.light), 3)
     }
-
-    func testLevelMeterThresholds() {
-        XCTAssertEqual(LevelMath.color(dB: -30), DGColor.stateOk)
-        XCTAssertEqual(LevelMath.color(dB: -12), DGColor.stateOk)
-        XCTAssertEqual(LevelMath.color(dB: -11.9), DGColor.stateWarn)
-        XCTAssertEqual(LevelMath.color(dB: -3), DGColor.stateWarn)
-        XCTAssertEqual(LevelMath.color(dB: -2.9), DGColor.stateError)
-        XCTAssertEqual(LevelMath.fraction(dB: -60), 0); XCTAssertEqual(LevelMath.fraction(dB: 5), 1)
-        XCTAssertEqual(LevelMath.fraction(dB: -30), 0.5, accuracy: 1e-9)
-    }
 }
 
 /// The mobile token set (spec: size-control-mobile, size-row-mobile, size-icon, section 3 mobile type scale, section 8

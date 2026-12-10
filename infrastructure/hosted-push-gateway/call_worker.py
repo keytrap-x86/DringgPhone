@@ -129,16 +129,31 @@ class IncomingCallWorker:
         self.registry, self.sender, self.channel = registry, sender, channel
         self.monotonic = monotonic
 
+    def _can_send_push(self, call_token: str, account_id: str, installation_id: str, endpoint: str, expected_token: str) -> bool:
+        can_send = getattr(self.registry, "can_send_push", None)
+        if can_send is not None:
+            return can_send(call_token, account_id, installation_id, endpoint, expected_token)
+        pending = self.registry.get_call(call_token)
+        return (
+            pending is not None
+            and pending["state"] == "pending"
+            and self.registry.master_endpoint(account_id) == endpoint
+            and self.registry.push_target_allowed(account_id, installation_id, endpoint, expected_token)
+        )
+
     def _push(self, target: dict, call: dict) -> None:
         # Registry is trusted, but enforce its narrow shape before handing values to any native adapter.
         if (target.get("provider") != "fcm" or not INSTALLATION_ID.fullmatch(target.get("installation_id", "")) or
                 not ENDPOINT_ID.fullmatch(target.get("gateway_username", ""))):
             return
         try:
-            pending = self.registry.get_call(call["call_token"])
-            if (pending is None or pending["state"] != "pending" or
-                    self.registry.master_endpoint(call["account_id"]) != target["gateway_username"] or not self.registry.push_target_allowed(
-                    call["account_id"], target["installation_id"], target["gateway_username"], target["token"])):
+            if not self._can_send_push(
+                call["call_token"],
+                call["account_id"],
+                target["installation_id"],
+                target["gateway_username"],
+                target["token"],
+            ):
                 return
             result = self.sender.send(target["token"], call["call_token"], call["caller_name"], call["caller_number"], call["created_at"])
             if result.status == DeliveryStatus.UNREGISTERED:
@@ -150,31 +165,51 @@ class IncomingCallWorker:
     def run(self, account_id: str, caller_name: str, caller_number: str, *, call_token: str | None = None) -> CallResult:
         if not isinstance(account_id, str) or not ACCOUNT_ID.fullmatch(account_id):
             raise ValueError("Invalid generated account identifier")
-        if not self.registry.account_call_enabled(account_id):
-            self.channel.hangup()
-            return CallResult("disabled", call_token or "")
-        if self.registry.master_mode(account_id) == "direct":
-            # Its SIP provider handles the direct registered device. Never wake or dial a hosted phone instead.
-            self.channel.decline_direct_master()
-            return CallResult("direct-master", call_token or "")
-        if call_token is not None:
-            canonical_call_token(call_token)
-            old = self.registry.get_call(call_token)
-            if old is not None:
-                if old["account_id"] != account_id:
-                    raise ValueError("Call identifier belongs to another account")
-                return CallResult("duplicate", call_token)
-        endpoints = checked_endpoints(self.registry.account_device_endpoints(account_id))
-        targets = self.registry.push_targets(account_id)
-        if len(targets) > MAX_DEVICES:
-            raise ValueError("Device fanout exceeds limit")
-        if any(not isinstance(target, dict) or target.get("gateway_username") not in endpoints for target in targets):
-            raise ValueError("Unexpected push device endpoint")
+        poll_state = getattr(self.registry, "call_poll_state", None)
+        if poll_state is not None:
+            snapshot = poll_state(account_id, call_token, include_push_target=False)
+            if not snapshot["enabled"]:
+                self.channel.hangup()
+                return CallResult("disabled", call_token or "")
+            if snapshot["master_mode"] == "direct":
+                # Its SIP provider handles the direct registered device. Never wake or dial a hosted phone instead.
+                self.channel.decline_direct_master()
+                return CallResult("direct-master", call_token or "")
+            if call_token is not None:
+                canonical_call_token(call_token)
+                old = snapshot["call"]
+                if old is not None:
+                    if old["account_id"] != account_id:
+                        raise ValueError("Call identifier belongs to another account")
+                    return CallResult("duplicate", call_token)
+            checked_endpoints(snapshot["endpoints"])
+        else:
+            if not self.registry.account_call_enabled(account_id):
+                self.channel.hangup()
+                return CallResult("disabled", call_token or "")
+            if self.registry.master_mode(account_id) == "direct":
+                # Its SIP provider handles the direct registered device. Never wake or dial a hosted phone instead.
+                self.channel.decline_direct_master()
+                return CallResult("direct-master", call_token or "")
+            if call_token is not None:
+                canonical_call_token(call_token)
+                old = self.registry.get_call(call_token)
+                if old is not None:
+                    if old["account_id"] != account_id:
+                        raise ValueError("Call identifier belongs to another account")
+                    return CallResult("duplicate", call_token)
+            endpoints = checked_endpoints(self.registry.account_device_endpoints(account_id))
+            targets = self.registry.push_targets(account_id)
+            if len(targets) > MAX_DEVICES:
+                raise ValueError("Device fanout exceeds limit")
+            if any(not isinstance(target, dict) or target.get("gateway_username") not in endpoints for target in targets):
+                raise ValueError("Unexpected push device endpoint")
         # create_call checks desired availability again inside the registry transaction.
         call = self.registry.create_call(account_id, clean_caller(caller_name), clean_caller(caller_number), ttl_seconds=60, call_token=call_token)
         token = canonical_call_token(call["call_token"])
         state = "failed"
         direct_master = False
+        call_ended = False
         try:
             if self.channel.cancelled():
                 state = "cancelled"
@@ -191,34 +226,30 @@ class IncomingCallWorker:
                     if self.channel.cancelled():
                         state = "cancelled"
                         break
-                    if not self.registry.account_call_enabled(account_id):
-                        state = "cancelled"
-                        break
-                    if self.registry.master_mode(account_id) == "direct":
-                        state = "ended"
-                        direct_master = True
-                        break
-                    pending = self.registry.get_call(token)
-                    if pending is None or pending["state"] != "pending":
-                        state = "expired" if pending is None else pending["state"]
-                        break
-                    winner = self.registry.master_endpoint(account_id)
-                    eligible = set(checked_endpoints(self.registry.account_device_endpoints(account_id)))
-                    selected = [winner] if winner in eligible else []
-                    for target in self.registry.push_targets(account_id):
-                        if target.get("gateway_username") in selected and target.get("installation_id") not in pushed:
-                            pushed.add(target["installation_id"])
-                            pool.submit(self._push, target, call)
-                    contacts = self.channel.tls_contacts(selected, timeout=min(5.0, deadline - self.monotonic())) if selected else []
-                    # Never accept an adapter result outside the account's immutable generated endpoint set.
-                    if any(contact.endpoint not in eligible for contact in contacts):
-                        raise AgiError("Unexpected device endpoint")
-                    signature = tuple(sorted((contact.endpoint, contact.revision) for contact in contacts))
-                    if contacts and signature not in attempted:
-                        # A pause/revocation can commit while native TLS contact discovery is in flight.
-                        eligible = set(checked_endpoints(self.registry.account_device_endpoints(account_id)))
-                        winner = self.registry.master_endpoint(account_id)
-                        contacts = [contact for contact in contacts if contact.endpoint in eligible and contact.endpoint == winner]
+                    if poll_state is not None:
+                        snapshot = poll_state(account_id, token, pushed_installations=pushed, include_push_target=True)
+                        if not snapshot["enabled"]:
+                            state = "cancelled"
+                            break
+                        if snapshot["master_mode"] == "direct":
+                            state = "ended"
+                            direct_master = True
+                            break
+                        pending = snapshot["call"]
+                        if pending is None or pending["state"] != "pending":
+                            state = "expired" if pending is None else pending["state"]
+                            break
+                        winner = snapshot["master_endpoint"]
+                        eligible = set(checked_endpoints(snapshot["endpoints"]))
+                        selected = [winner] if winner in eligible else []
+                        target = snapshot["push_target"]
+                        if target is not None:
+                            if not isinstance(target, dict) or target.get("gateway_username") not in eligible:
+                                raise ValueError("Unexpected push device endpoint")
+                            if target.get("gateway_username") in selected and target.get("installation_id") not in pushed:
+                                pushed.add(target["installation_id"])
+                                pool.submit(self._push, target, call)
+                    else:
                         if not self.registry.account_call_enabled(account_id):
                             state = "cancelled"
                             break
@@ -226,6 +257,47 @@ class IncomingCallWorker:
                             state = "ended"
                             direct_master = True
                             break
+                        pending = self.registry.get_call(token)
+                        if pending is None or pending["state"] != "pending":
+                            state = "expired" if pending is None else pending["state"]
+                            break
+                        winner = self.registry.master_endpoint(account_id)
+                        eligible = set(checked_endpoints(self.registry.account_device_endpoints(account_id)))
+                        selected = [winner] if winner in eligible else []
+                        for target in self.registry.push_targets(account_id):
+                            if target.get("gateway_username") in selected and target.get("installation_id") not in pushed:
+                                pushed.add(target["installation_id"])
+                                pool.submit(self._push, target, call)
+                    contacts = self.channel.tls_contacts(selected, timeout=min(5.0, deadline - self.monotonic())) if selected else []
+                    # Never accept an adapter result outside the account's immutable generated endpoint set.
+                    if any(contact.endpoint not in eligible for contact in contacts):
+                        raise AgiError("Unexpected device endpoint")
+                    signature = tuple(sorted((contact.endpoint, contact.revision) for contact in contacts))
+                    if contacts and signature not in attempted:
+                        # A pause/revocation can commit while native TLS contact discovery is in flight.
+                        if poll_state is not None:
+                            recheck = poll_state(account_id, include_push_target=False)
+                            if not recheck["enabled"]:
+                                state = "cancelled"
+                                break
+                            if recheck["master_mode"] == "direct":
+                                state = "ended"
+                                direct_master = True
+                                break
+                            eligible = set(checked_endpoints(recheck["endpoints"]))
+                            winner = recheck["master_endpoint"]
+                            contacts = [contact for contact in contacts if contact.endpoint in eligible and contact.endpoint == winner]
+                        else:
+                            eligible = set(checked_endpoints(self.registry.account_device_endpoints(account_id)))
+                            winner = self.registry.master_endpoint(account_id)
+                            contacts = [contact for contact in contacts if contact.endpoint in eligible and contact.endpoint == winner]
+                            if not self.registry.account_call_enabled(account_id):
+                                state = "cancelled"
+                                break
+                            if self.registry.master_mode(account_id) == "direct":
+                                state = "ended"
+                                direct_master = True
+                                break
                         if not contacts:
                             self.channel.wait(min(0.25, max(0.0, deadline - self.monotonic())))
                             continue
@@ -242,13 +314,15 @@ class IncomingCallWorker:
             finally:
                 # Mark before waiting for remaining network tasks so cancellation is visible immediately.
                 self.registry.end_call(token, state)
+                call_ended = True
                 pool.shutdown(wait=True, cancel_futures=True)
         except CallerCancelled:
             state = "cancelled"
         except Exception:
             state = "failed"
         finally:
-            self.registry.end_call(token, state)
+            if not call_ended:
+                self.registry.end_call(token, state)
             if state not in ("answered", "cancelled"):
                 try:
                     if direct_master:

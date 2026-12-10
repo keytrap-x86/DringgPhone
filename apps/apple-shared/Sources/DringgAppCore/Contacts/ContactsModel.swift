@@ -55,10 +55,25 @@ public actor InMemoryContactsRepository: ContactsRepository {
 @MainActor
 @Observable
 public final class ContactsModel {
+    private struct SearchKey {
+        let name: String
+        let address: String
+        let email: String
+        let notes: String
+
+        init(_ contact: Contact) {
+            name = contact.name.folding(options: .caseInsensitive, locale: nil)
+            address = contact.address.folding(options: .caseInsensitive, locale: nil)
+            email = contact.email.folding(options: .caseInsensitive, locale: nil)
+            notes = contact.notes.folding(options: .caseInsensitive, locale: nil)
+        }
+    }
+
     public private(set) var contacts: [Contact] = []
     public private(set) var loaded = false
     public private(set) var busy = false
     @ObservationIgnored private let repository: any ContactsRepository
+    @ObservationIgnored private var searchIndex: [SearchKey] = []
 
     public init(repository: any ContactsRepository) { self.repository = repository }
 
@@ -68,21 +83,27 @@ public final class ContactsModel {
         defer { busy = false }
         let next = try await repository.load()
         try ContactsCSV.validateBook(next)
-        contacts = sorted(next); loaded = true
+        apply(next); loaded = true
     }
 
     public func search(_ query: String) -> [Contact] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if q.isEmpty { return contacts }
-        let number = DialInput.sanitisePaste(q.lowercased())
-        let checkNumber = !number.isEmpty && number != q.lowercased()
-        return contacts.filter { c in
-            c.name.range(of: q, options: .caseInsensitive) != nil
-                || c.address.range(of: q, options: .caseInsensitive) != nil
-                || c.email.range(of: q, options: .caseInsensitive) != nil
-                || c.notes.range(of: q, options: .caseInsensitive) != nil
-                || (checkNumber && c.address.range(of: number, options: .caseInsensitive) != nil)
+        let folded = q.folding(options: .caseInsensitive, locale: nil)
+        let number = DialInput.sanitisePaste(folded)
+        let checkNumber = !number.isEmpty && number != folded
+        var matches: [Contact] = []
+        for (contact, key) in zip(contacts, searchIndex) {
+            if key.name.contains(folded)
+                || key.address.contains(folded)
+                || key.email.contains(folded)
+                || key.notes.contains(folded)
+                || (checkNumber && key.address.contains(number))
+            {
+                matches.append(contact)
+            }
         }
+        return matches
     }
 
     @discardableResult
@@ -139,7 +160,12 @@ public final class ContactsModel {
     private func commit(_ next: [Contact]) async throws {
         try ContactsCSV.validateBook(next)
         try await repository.save(next)
-        contacts = sorted(next)
+        apply(next)
+    }
+    private func apply(_ next: [Contact]) {
+        let ordered = sorted(next)
+        contacts = ordered
+        searchIndex = ordered.map(SearchKey.init)
     }
     private func sorted(_ contacts: [Contact]) -> [Contact] {
         contacts.map { ($0.name.lowercased(), $0) }

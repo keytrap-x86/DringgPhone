@@ -88,6 +88,10 @@ func snap(e *app.Env, query string) book {
 	return book{rows: e.Contacts.Search(query), total: len(all), loaded: e.Contacts.Loaded(), byAddress: idx}
 }
 
+func snapSearch(e *app.Env, query string) []ccontacts.Contact {
+	return e.Contacts.Search(query)
+}
+
 type presenceKey struct {
 	account domain.Option[domain.AccountID]
 	rev     uint64
@@ -340,12 +344,21 @@ func (d *Dest) show(b book, seq uint64) {
 	d.syncPresence()
 }
 
+// showSearch applies search results without touching total, loaded, or byAddress.
+func (d *Dest) showSearch(rows []ccontacts.Contact, seq uint64) {
+	if seq == d.searchSeq {
+		d.rows = rows
+		d.rowsVer++
+		d.syncPresence()
+	}
+}
+
 // search asks the model for the contacts matching the query (the last asked wins: an older answer is dropped).
 func (d *Dest) search() {
 	d.searchSeq++
 	seq, q := d.searchSeq, d.query
-	var b book
-	d.svc.SlowJob(func(e *app.Env) { b = snap(e, q) }, func() { d.show(b, seq) })
+	var rows []ccontacts.Contact
+	d.svc.SlowJob(func(e *app.Env) { rows = snapSearch(e, q) }, func() { d.showSearch(rows, seq) })
 }
 
 // load reads the book from its file when it is not loaded (force: again).

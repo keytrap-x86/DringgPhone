@@ -124,4 +124,54 @@ final class ContactsTests: XCTestCase {
         try await model.load()
         XCTAssertTrue(model.loaded)
     }
+
+    func testSearchEquivalenceAcrossUnicodePhoneAndMutations() async throws {
+        let repo = InMemoryContactsRepository()
+        let model = ContactsModel(repository: repo)
+        try await model.load()
+
+        XCTAssertTrue(model.search("").isEmpty)
+        XCTAssertTrue(model.search("   ").isEmpty)
+
+        let elodie = try await model.save(
+            Contact(name: "Élodie İstanbul", address: "+33 (1) 23-45", email: "Elodie@Example.ORG", notes: "Support équipe"),
+            creating: true
+        )
+        let greek = try await model.save(
+            Contact(name: "ΟΔΥΣΣΕΥΣ", address: "sip:Odysseus@EXAMPLE.org", email: "odysseus@ithaca.gr", notes: "Greek"),
+            creating: true
+        )
+
+        XCTAssertEqual(model.search("").count, 2)
+        XCTAssertEqual(model.search("   ").count, 2)
+        XCTAssertEqual(model.search("éLO").map(\.id), [elodie.id])
+        XCTAssertEqual(model.search("ÉQUIPE").map(\.id), [elodie.id])
+        XCTAssertEqual(model.search("(1) 23-45").map(\.id), [elodie.id])
+        XCTAssertEqual(model.search("+33 (1) 23-45").map(\.id), [elodie.id])
+        XCTAssertEqual(model.search("example.org").count, 2)
+        XCTAssertEqual(model.search("οδυσσευς").map(\.id), [greek.id])
+        XCTAssertTrue(model.search("no-match").isEmpty)
+
+        var updated = elodie
+        updated.name = "Zara Updated"
+        updated.address = "+44 (20) 7946-0958"
+        updated.notes = "Updated notes"
+        _ = try await model.save(updated, creating: false)
+        XCTAssertTrue(model.search("éLO").isEmpty)
+        XCTAssertEqual(model.search("zara").map(\.id), [elodie.id])
+        XCTAssertEqual(model.search("+44 (20) 7946").map(\.id), [elodie.id])
+
+        _ = try await model.importCSV("name,address,email,notes\r\nCharlie,+1 (800) 555-0199,charlie@corp.test,VIP\r\n")
+        XCTAssertEqual(model.search("charlie").count, 1)
+        XCTAssertEqual(model.search("(800) 555-0199").count, 1)
+        XCTAssertEqual(model.search("vip").count, 1)
+
+        try await model.delete(greek.id)
+        XCTAssertTrue(model.search("odysseus").isEmpty)
+
+        let reloaded = ContactsModel(repository: repo)
+        try await reloaded.load()
+        XCTAssertEqual(reloaded.search("zara").map(\.id), [elodie.id])
+        XCTAssertEqual(reloaded.search("(800) 555-0199").count, 1)
+    }
 }

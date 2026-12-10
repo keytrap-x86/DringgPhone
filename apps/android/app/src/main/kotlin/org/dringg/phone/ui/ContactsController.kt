@@ -40,9 +40,9 @@ class ContactsController(private val queue: IntentQueue, repository: ContactsRep
     private val stopEvents = store?.observeEvents { event ->
         if (event is Event.PresenceChanged && !closed) queue.submit {
             if (!closed) {
-                syncPresence()
+                val rows = syncPresence(publish = false)
                 presence.receive(event)
-                publishPresence()
+                publishPresence(rows)
             }
         }
     }
@@ -68,8 +68,8 @@ class ContactsController(private val queue: IntentQueue, repository: ContactsRep
         _state.update { it.copy(availability = emptyMap()) }
         if (!closed) queue.submit { if (!closed) syncPresence() }
     }
-    private fun syncPresence(precomputedRows: List<Contact>? = null) {
-        val currentStore = store ?: return
+    private fun syncPresence(precomputedRows: List<Contact>? = null, publish: Boolean = true): List<Contact> {
+        val currentStore = store ?: return precomputedRows ?: emptyList()
         val revision = presenceRevision.get()
         if (revision != reconciledPresenceRevision) {
             presence.clear(currentStore)
@@ -77,7 +77,8 @@ class ContactsController(private val queue: IntentQueue, repository: ContactsRep
         }
         val rows = precomputedRows ?: if (model.loaded) model.search(_state.value.query) else emptyList()
         presence.reconcile(currentStore, rows, selected, active && !closed)
-        publishPresence(rows)
+        if (publish) publishPresence(rows)
+        return rows
     }
     private fun publishPresence(precomputedRows: List<Contact>? = null) {
         _state.update { state ->

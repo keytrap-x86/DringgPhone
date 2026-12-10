@@ -26,21 +26,37 @@ class MemoryContactsRepository : ContactsRepository {
 
 /** Access from the app's serial intent queue. A failed load disables writes until a successful retry. */
 class ContactsModel(private val repository: ContactsRepository, private val ids: IdGenerator) {
+    private class SearchKey(val name: String, val address: String, val email: String, val notes: String)
+
     var loaded = false; private set
     var contacts: List<Contact> = emptyList(); private set
+    private var searchIndex: List<SearchKey> = emptyList()
 
     fun load() {
         loaded = false
         val next = repository.load()
         ContactsCsv.validateBook(next)
-        contacts = sorted(next)
+        applyOrdered(sorted(next))
         loaded = true
     }
     fun search(query: String): List<Contact> {
         val needle = query.trim().lowercase(Locale.ROOT)
+        if (needle.isEmpty()) return contacts.toList()
         val phone = Dial.sanitisePaste(needle)
-        return contacts.filter { c -> needle.isEmpty() || listOf(c.name, c.address, c.email, c.notes).any { it.lowercase(Locale.ROOT).contains(needle) } ||
-            (phone.isNotEmpty() && phone != needle && c.address.lowercase(Locale.ROOT).contains(phone)) }
+        val checkPhone = phone.isNotEmpty() && phone != needle
+        val out = ArrayList<Contact>()
+        for (i in contacts.indices) {
+            val key = searchIndex[i]
+            if (key.name.contains(needle) ||
+                key.address.contains(needle) ||
+                key.email.contains(needle) ||
+                key.notes.contains(needle) ||
+                (checkPhone && key.address.contains(phone))
+            ) {
+                out.add(contacts[i])
+            }
+        }
+        return out
     }
     fun save(id: Uuid?, draft: ContactDraft): Contact {
         requireLoaded()
@@ -78,11 +94,22 @@ class ContactsModel(private val repository: ContactsRepository, private val ids:
     }
     private fun requireLoaded() { if (!loaded) fail(ContactError.NotLoaded) }
     private fun sorted(rows: List<Contact>) = rows.sortedWith(compareBy({ it.name.lowercase(Locale.ROOT) }, { it.address }, { it.id }))
+    private fun applyOrdered(ordered: List<Contact>) {
+        contacts = ordered
+        searchIndex = ordered.map {
+            SearchKey(
+                name = it.name.lowercase(Locale.ROOT),
+                address = it.address.lowercase(Locale.ROOT),
+                email = it.email.lowercase(Locale.ROOT),
+                notes = it.notes.lowercase(Locale.ROOT),
+            )
+        }
+    }
     private fun commit(next: List<Contact>) {
         ContactsCsv.validateBook(next)
         val ordered = sorted(next)
         repository.save(ordered)
-        contacts = ordered
+        applyOrdered(ordered)
     }
 }
 

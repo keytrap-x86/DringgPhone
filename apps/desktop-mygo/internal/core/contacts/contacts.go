@@ -158,11 +158,21 @@ type ImportSummary struct {
 	Skipped  int
 }
 
+// searchKey holds pre-normalized lowercase copies of a Contact's searchable fields,
+// aligned 1:1 with ContactsModel.contacts.
+type searchKey struct {
+	name    string
+	address string
+	email   string
+	notes   string
+}
+
 // ContactsModel is the address book.
 type ContactsModel struct {
 	repository ContactsRepository
 	ids        IDGenerator
 	contacts   []Contact
+	searchKeys []searchKey
 	loaded     bool
 }
 
@@ -196,24 +206,23 @@ func (m *ContactsModel) Contacts() []Contact { return append([]Contact(nil), m.c
 
 // Search is a case-insensitive substring search in every visible field, with telephone-format matching too.
 func (m *ContactsModel) Search(query string) []Contact {
-	query = rustToLower(strings.TrimSpace(query))
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		out := make([]Contact, len(m.contacts))
+		copy(out, m.contacts)
+		return out
+	}
+	query = rustToLower(trimmed)
 	number := sanitisePaste(query)
+	checkNumber := number != "" && number != query
 	out := []Contact{}
-	for _, c := range m.contacts {
-		match := query == ""
-		if !match {
-			for _, s := range [...]string{c.Name, c.Address, c.Email, c.Notes} {
-				if strings.Contains(rustToLower(s), query) {
-					match = true
-					break
-				}
-			}
-		}
-		if !match && number != "" && number != query && strings.Contains(rustToLower(c.Address), number) {
-			match = true
-		}
-		if match {
-			out = append(out, c)
+	for i, k := range m.searchKeys {
+		if strings.Contains(k.name, query) ||
+			strings.Contains(k.address, query) ||
+			strings.Contains(k.email, query) ||
+			strings.Contains(k.notes, query) ||
+			(checkNumber && strings.Contains(k.address, number)) {
+			out = append(out, m.contacts[i])
 		}
 	}
 	return out
@@ -396,28 +405,38 @@ func (m *ContactsModel) commit(contacts []Contact) error {
 	return nil
 }
 
-// sort orders by (lowercase name, address, id), like sort_by_cached_key.
+// sort orders by (lowercase name, address, id), like sort_by_cached_key, and rebuilds searchKeys in the same order.
 func (m *ContactsModel) sort() {
 	type keyed struct {
-		lower string
-		c     Contact
+		key searchKey
+		c   Contact
 	}
 	keys := make([]keyed, len(m.contacts))
 	for i, c := range m.contacts {
-		keys[i] = keyed{rustToLower(c.Name), c}
+		keys[i] = keyed{
+			key: searchKey{
+				name:    rustToLower(c.Name),
+				address: rustToLower(c.Address),
+				email:   rustToLower(c.Email),
+				notes:   rustToLower(c.Notes),
+			},
+			c: c,
+		}
 	}
 	sort.SliceStable(keys, func(i, j int) bool {
 		a, b := keys[i], keys[j]
-		if a.lower != b.lower {
-			return a.lower < b.lower
+		if a.key.name != b.key.name {
+			return a.key.name < b.key.name
 		}
 		if a.c.Address != b.c.Address {
 			return a.c.Address < b.c.Address
 		}
 		return a.c.ID.Compare(b.c.ID) < 0
 	})
+	m.searchKeys = make([]searchKey, len(keys))
 	for i := range keys {
 		m.contacts[i] = keys[i].c
+		m.searchKeys[i] = keys[i].key
 	}
 }
 

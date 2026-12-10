@@ -66,6 +66,8 @@ TEST_CASE("redact: ordinary text is left intact") {
         "dumping key=--key too long--",
         "noresponse=5 passwords_total=3",
         "sip:+15551234567@example.com;transport=tcp",
+        "Contact: <sip:alice@10.0.0.1:5060;pn-provider=apns;pn-param=TEAM.bundle.voip>",
+        "missing X-Dringg-Call-Token header",
     };
     for (const std::string& s : samples) CHECK(redact(s) == s);
 }
@@ -213,4 +215,97 @@ TEST_CASE("trace-level log output of a running engine carries no SRTP key materi
         CHECK(!std::regex_search(line, key_trace_re));
     }
     CHECK(n > 2);
+}
+
+TEST_CASE("redact: RFC 8599 pn-prid push token in Contact headers and JSON") {
+    const std::string fcm_token = "fcm_tok:APA91b.foo~bar-baz_0123456789";
+    const std::string reg =
+        "REGISTER sip:example.com SIP/2.0\r\n"
+        "Via: SIP/2.0/TLS 10.0.0.1:5061;branch=z9hG4bK123\r\n"
+        "Contact: <sip:alice@10.0.0.1:5061;transport=tls;pn-provider=fcm;pn-param=proj.app;pn-prid=" +
+        fcm_token + ">;expires=600\r\n"
+        "Content-Length: 0\r\n";
+    const std::string out = redact(reg);
+    CHECK(!contains(out, fcm_token));
+    CHECK(!contains(out, "APA91b"));
+    CHECK(!contains(out, "fcm_tok"));
+    CHECK(contains(out, ";pn-provider=fcm;pn-param=proj.app;pn-prid=<redacted>>;expires=600\r\n"));
+
+    // Mixed case, trailing URI param, and quoted forms.
+    CHECK(redact("<sip:a@h;PN-PRID=abc:def_123~4.5-6;ob>") ==
+          "<sip:a@h;PN-PRID=<redacted>;ob>");
+    CHECK(redact("pn-prid=\"quoted:token_with~chars.1-2\";pn-provider=apns") ==
+          "pn-prid=\"<redacted>\";pn-provider=apns");
+
+    // JSON forms.
+    CHECK(redact("{\"pn-prid\":\"eXam_ple:tok~en.123-456\",\"pn-provider\":\"fcm\"}") ==
+          "{\"pn-prid\":\"<redacted>\",\"pn-provider\":\"fcm\"}");
+    CHECK(redact("{\"PN-PRID\": \"abc:def_123\"}") ==
+          "{\"PN-PRID\": \"<redacted>\"}");
+}
+
+TEST_CASE("redact: X-Dringg-Call-Token header in SIP INVITE, mixed case and folded") {
+    const std::string tok1 = "11111111-2222-3333-4444-555555555555";
+    const std::string tok2 = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const std::string tok3 = "99999999-8888-7777-6666-555555555555";
+    const std::string invite =
+        "INVITE sip:bob@example.com SIP/2.0\r\n"
+        "Via: SIP/2.0/TLS 10.0.0.1:5061;branch=z9hG4bK776\r\n"
+        "From: <sip:alice@example.com>;tag=abc\r\n"
+        "To: <sip:bob@example.com>\r\n"
+        "Call-ID: call-id-123@example.com\r\n"
+        "X-Dringg-Call-Token: " + tok1 + "\r\n"
+        "x-dringg-call-token : " + tok2 + "\r\n"
+        "X-Dringg-Call-Token:\r\n"
+        "  " + tok3 + "\r\n"
+        "\tcontinuation-fragment\r\n"
+        "Content-Length: 0\r\n";
+    const std::string out = redact(invite);
+    CHECK(!contains(out, tok1));
+    CHECK(!contains(out, tok2));
+    CHECK(!contains(out, tok3));
+    CHECK(!contains(out, "continuation-fragment"));
+    CHECK(contains(out, "Via: SIP/2.0/TLS 10.0.0.1:5061;branch=z9hG4bK776\r\n"));
+    CHECK(contains(out, "From: <sip:alice@example.com>;tag=abc\r\n"));
+    CHECK(contains(out, "To: <sip:bob@example.com>\r\n"));
+    CHECK(contains(out, "Call-ID: call-id-123@example.com\r\n"));
+    CHECK(contains(out, "X-Dringg-Call-Token: <redacted>\r\n"));
+    CHECK(contains(out, "x-dringg-call-token : <redacted>\r\n"));
+    CHECK(contains(out, "Content-Length: 0\r\n"));
+}
+
+TEST_CASE("pj_log_func redacts Authorization, pn-prid, and X-Dringg-Call-Token at trace level") {
+    dgtest::LogCapture cap;
+    struct UninstallGuard {
+        ~UninstallGuard() { dringg::log::uninstall(); }
+    } guard;
+    dringg::log::install(&dgtest::LogCapture::callback, &cap, DG_LOG_TRACE);
+
+    const std::string sip_register =
+        "REGISTER sip:example.com SIP/2.0\r\n"
+        "Via: SIP/2.0/TLS 10.0.0.1:5061;branch=z9hG4bKreg\r\n"
+        "Authorization: Digest username=\"alice\", realm=\"example.com\", nonce=\"5f2a\", "
+        "response=\"6629fae49393a05397450978507c4ef1\"\r\n"
+        "Contact: <sip:alice@10.0.0.1:5061;pn-provider=apns;pn-param=TEAM.app.voip;"
+        "pn-prid=TEST_PUSH_TOKEN_0123456789abcdef>\r\n"
+        "Content-Length: 0\r\n";
+    const std::string sip_invite =
+        "INVITE sip:bob@example.com SIP/2.0\r\n"
+        "Via: SIP/2.0/TLS 10.0.0.1:5061;branch=z9hG4bKinv\r\n"
+        "X-Dringg-Call-Token: 11111111-2222-3333-4444-555555555555\r\n"
+        "Content-Length: 0\r\n";
+
+    dringg::log::pj_log_func(4, sip_register.c_str(), static_cast<int>(sip_register.size()));
+    dringg::log::pj_log_func(4, sip_invite.c_str(), static_cast<int>(sip_invite.size()));
+
+    const auto lines = cap.snapshot();
+    REQUIRE(lines.size() == 2);
+    for (const std::string& line : lines) {
+        CHECK(!contains(line, "6629fae49393a05397450978507c4ef1"));
+        CHECK(!contains(line, "TEST_PUSH_TOKEN_0123456789abcdef"));
+        CHECK(!contains(line, "11111111-2222-3333-4444-555555555555"));
+    }
+    CHECK(contains(lines[0], "Authorization: <redacted>"));
+    CHECK(contains(lines[0], ";pn-provider=apns;pn-param=TEAM.app.voip;pn-prid=<redacted>>"));
+    CHECK(contains(lines[1], "X-Dringg-Call-Token: <redacted>"));
 }

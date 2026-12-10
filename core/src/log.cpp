@@ -37,9 +37,10 @@ struct CallbackDepthGuard {
 };
 
 constexpr std::string_view kRedacted = "<redacted>";
-constexpr std::string_view kAuthHeader = "authorization";
-constexpr std::array<std::string_view, 10> kSecretKeys = {
-    "password", "passwd", "pwd", "secret", "response", "ha1", "nonce", "cnonce", "nextnonce", "opaque"};
+constexpr std::array<std::string_view, 2> kSecretHeaders = {
+    "authorization", "x-dringg-call-token"};
+constexpr std::array<std::string_view, 11> kSecretKeys = {
+    "password", "passwd", "pwd", "secret", "response", "ha1", "nonce", "cnonce", "nextnonce", "opaque", "pn-prid"};
 
 bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
 bool is_eol(char c) { return c == '\r' || c == '\n'; }
@@ -67,25 +68,29 @@ size_t skip_blanks(std::string_view s, size_t pos) {
     return pos;
 }
 
-// "Authorization:" / "Proxy-Authorization:" at `i`: emits the header name and
-// a placeholder, returns the index after the (possibly folded) header value.
-bool redact_auth_header(std::string_view in, size_t i, std::string& out, size_t& next) {
-    if (!starts_with_ci(in, i, kAuthHeader)) return false;
-    size_t colon = skip_blanks(in, i + kAuthHeader.size());
-    if (colon >= in.size() || in[colon] != ':') return false;
-    out.append(in.substr(i, colon + 1 - i));
-    out += ' ';
-    out += kRedacted;
-    size_t end = line_end(in, colon + 1);
-    for (;;) {  // RFC 3261 header folding: continuation lines start with SP/HT
-        size_t m = end;
-        if (m < in.size() && in[m] == '\r') ++m;
-        if (m < in.size() && in[m] == '\n') ++m;
-        if (m == end || m >= in.size() || !is_blank(in[m])) break;
-        end = line_end(in, m);
+// Sensitive SIP headers ("Authorization:", "Proxy-Authorization:",
+// "X-Dringg-Call-Token:") at `i`: emits the header name and a placeholder,
+// returns the index after the (possibly folded) header value.
+bool redact_secret_header(std::string_view in, size_t i, std::string& out, size_t& next) {
+    for (std::string_view header : kSecretHeaders) {
+        if (!starts_with_ci(in, i, header)) continue;
+        size_t colon = skip_blanks(in, i + header.size());
+        if (colon >= in.size() || in[colon] != ':') continue;
+        out.append(in.substr(i, colon + 1 - i));
+        out += ' ';
+        out += kRedacted;
+        size_t end = line_end(in, colon + 1);
+        for (;;) {  // RFC 3261 header folding: continuation lines start with SP/HT
+            size_t m = end;
+            if (m < in.size() && in[m] == '\r') ++m;
+            if (m < in.size() && in[m] == '\n') ++m;
+            if (m == end || m >= in.size() || !is_blank(in[m])) break;
+            end = line_end(in, m);
+        }
+        next = end;
+        return true;
     }
-    next = end;
-    return true;
+    return false;
 }
 
 // key=value / key="value" / "key":"value" at `i` for a credential key.
@@ -275,7 +280,7 @@ std::string redact(std::string_view in) {
     while (i < in.size()) {
         size_t next = 0;
         bool boundary = i == 0 || !is_word(in[i - 1]);
-        if (boundary && (redact_auth_header(in, i, out, next) || redact_key_value(in, i, out, next) ||
+        if (boundary && (redact_secret_header(in, i, out, next) || redact_key_value(in, i, out, next) ||
                           redact_srtp_key(in, i, out, next) || redact_uri_password(in, i, out, next))) {
             i = next;
             continue;

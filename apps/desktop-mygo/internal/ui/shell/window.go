@@ -80,9 +80,8 @@ type Window struct {
 	shortcutsOpen bool
 	quitOpen      bool
 	quitAsked     bool
-	// ringSeen are the ringing calls already noticed: a ringing call that is not in it is NEW and closes the overlays that would
-	// cover its card.
-	ringSeen map[domain.CallID]bool
+	// ring tracks the ringing calls and handoffs already noticed: a new one closes the overlays that would cover its card.
+	ring vm.RingTracker
 	// surfNeed: the height of the full incoming card, measured (surfaceView decides the short form from it)
 	surfNeed surfaceNeed
 
@@ -117,10 +116,8 @@ type Window struct {
 	// failures
 	localErr domain.Option[domain.PresentableError]
 	attempts map[domain.CallID]uint64
-	// handoffAttempts re-arm the takeover card of an incoming handoff after a refused request (handoff.go); handoffSeen are the
-	// ringing handoffs already noticed (a new one closes the overlays, as a ringing call does).
+	// handoffAttempts re-arm the takeover card of an incoming handoff after a refused request (handoff.go).
 	handoffAttempts map[string]uint64
-	handoffSeen     map[string]bool
 
 	padMode intents.PadMode
 	// Dial and Contacts share Rust's DialView placing flag. It survives toolkit-window changes: core intent completions use the
@@ -159,7 +156,7 @@ func New(d Deps) *Window {
 	w := &Window{
 		core: d.Core, loc: d.Core.Localizer(), themes: d.Themes, os: d.OS, now: d.Now, chrome: d.Chrome, name: d.AppName,
 		attempts: map[domain.CallID]uint64{}, endedSeen: map[domain.CallID]domain.Timestamp{}, dismissing: map[domain.CallID]bool{},
-		inflight: map[flight]bool{}, rowMenus: map[domain.CallID]*bool{}, ringSeen: map[domain.CallID]bool{}, afterEnd: map[domain.CallID]bool{},
+		inflight: map[flight]bool{}, rowMenus: map[domain.CallID]*bool{}, afterEnd: map[domain.CallID]bool{},
 	}
 	if w.os == "" {
 		w.os = kit.CurrentOS()

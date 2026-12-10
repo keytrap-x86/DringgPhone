@@ -140,9 +140,8 @@ type Dest struct {
 	// wantListFocus: the keyboard goes to the list when it is built next.
 	wantListFocus bool
 	delTarget     ccontacts.Contact
-	// ringSeen are the ringing calls already noticed (see noticeRinging).
-	ringSeen    map[domain.CallID]bool
-	handoffSeen map[string]bool
+	// ring tracks the ringing calls and handoffs already noticed (see noticeRinging).
+	ring vm.RingTracker
 
 	// keyboard
 	focusSearch bool
@@ -506,7 +505,10 @@ func (d *Dest) call(f shell.Frame, c ccontacts.Contact) {
 // ---- delete ----
 
 func (d *Dest) askDelete(c ccontacts.Contact, byButton bool) {
-	if d.busy || d.ringing() { // a ringing call's card is never covered by the question
+	if d.busy {
+		return
+	}
+	if f := d.svc.Frame(); vm.Ringing(f.Snap.State, f.Snap.Handoff) { // a ringing call's card is never covered by the question
 		return
 	}
 	d.delTarget, d.delOpen, d.delByButton = c, true, byButton
@@ -693,40 +695,10 @@ func (d *Dest) keepEditing() {
 // so the questions close and take their safe answer (the contact is kept, the changes are kept). Edge triggered: a ringing call that
 // was not ringing in the previous snapshot.
 func (d *Dest) noticeRinging(f shell.Frame) {
-	now := map[domain.CallID]bool{}
-	fresh := false
-	for _, c := range f.Snap.State.LiveCalls() {
-		if c.State != domain.CallIncoming {
-			continue
-		}
-		now[c.ID] = true
-		fresh = fresh || !d.ringSeen[c.ID]
-	}
-	d.ringSeen = now
-	nowH := map[string]bool{}
-	for _, h := range vm.HandoffRinging(f.Snap.Handoff) {
-		nowH[h] = true
-		fresh = fresh || !d.handoffSeen[h]
-	}
-	d.handoffSeen = nowH
-	if fresh {
+	if d.ring.Observe(f.Snap.State, f.Snap.Handoff) {
 		d.delOpen, d.delWasOpen, d.refocusDelete, d.wantListFocus = false, false, false, false
 		d.keepEditing()
 	}
-}
-
-// ringing reports whether a call or incoming handoff rings in the frame's state.
-func (d *Dest) ringing() bool {
-	f := d.svc.Frame()
-	if len(vm.HandoffRinging(f.Snap.Handoff)) > 0 {
-		return true
-	}
-	for _, c := range f.Snap.State.LiveCalls() {
-		if c.State == domain.CallIncoming {
-			return true
-		}
-	}
-	return false
 }
 
 func (d *Dest) selectedContact() (ccontacts.Contact, bool) {

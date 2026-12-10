@@ -15,6 +15,7 @@ import (
 	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/tokens"
 	"dringgphone/desktop/internal/ui/shell"
+	"dringgphone/desktop/internal/ui/vm"
 )
 
 // audio is the view state of the Audio pane. The devices are read on the SLOW lane (never on the UI goroutine) and kept here.
@@ -190,7 +191,7 @@ func (d *Dest) picker(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 	if !*busy {
 		*value = choiceValue(choices, saved)
 	}
-	if ringing(f) {
+	if vm.Ringing(f.Snap.State, f.Snap.Handoff) {
 		*open = false
 	}
 	ui.Column(c.Key(key)).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {

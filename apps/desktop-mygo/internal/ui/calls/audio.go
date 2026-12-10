@@ -166,7 +166,7 @@ func (d *Dest) picker(c *ui.Context, loc i18n.Localizer, f shell.Frame, key, lab
 	if !*busy {
 		*value = audioChoiceValue(choices, saved)
 	}
-	if ringing(f) {
+	if vm.Ringing(f.Snap.State, f.Snap.Handoff) {
 		*open = false
 	}
 	ui.Column(c.Key(key)).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
@@ -181,19 +181,6 @@ func (d *Dest) picker(c *ui.Context, loc i18n.Localizer, f shell.Frame, key, lab
 			}
 		}
 	})
-}
-
-// ringing reports whether a call or incoming handoff rings in the frame's state.
-func ringing(f shell.Frame) bool {
-	if len(vm.HandoffRinging(f.Snap.Handoff)) > 0 {
-		return true
-	}
-	for _, c := range f.Snap.State.LiveCalls() {
-		if c.State == domain.CallIncoming {
-			return true
-		}
-	}
-	return false
 }
 
 // audioChoiceValue is the Value of the entry the preference selects (the system default when none).

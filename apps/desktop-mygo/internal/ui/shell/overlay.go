@@ -35,33 +35,13 @@ func (w *Window) hostsIncoming() bool { return w.quitOpen && w.ringing() }
 // noticeRinging closes the overlays that would cover the card of a call that has just started to ring (a ringing call that was not
 // ringing in the previous snapshot). Edge triggered: it reads the set of ringing calls it has already seen.
 func (w *Window) noticeRinging() {
-	now := map[domain.CallID]bool{}
-	fresh := false
-	for _, c := range w.snap.State.LiveCalls() {
-		if c.State != domain.CallIncoming {
-			continue
-		}
-		now[c.ID] = true
-		if !w.ringSeen[c.ID] {
-			fresh = true
-		}
-	}
-	w.ringSeen = now
-	// a handoff offered to this device rings like a call: a new one closes the overlays too
-	seen := map[string]bool{}
-	for _, id := range vm.HandoffRinging(w.snap.Handoff) {
-		seen[id] = true
-		if !w.handoffSeen[id] {
-			fresh = true
-		}
-	}
-	w.handoffSeen = seen
+	fresh := w.ring.Observe(w.snap.State, w.snap.Handoff)
 	for id := range w.handoffAttempts {
-		if !seen[id] {
+		if !w.ring.HasHandoff(id) {
 			delete(w.handoffAttempts, id)
 		}
 	}
-	if len(now) == 0 {
+	if w.ring.CallCount() == 0 {
 		w.noticeHeld = false // "finish or decline the call first" has nothing left to say
 	}
 	if fresh {

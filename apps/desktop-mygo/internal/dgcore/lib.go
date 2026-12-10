@@ -68,6 +68,7 @@ var api struct {
 
 	historyCount  func(e uintptr, out *uint32) int32
 	historyGet    func(e uintptr, offset uint32, out *cHistoryEntry) int32
+	historyList   func(e uintptr, offset, capacity uint32, out *cHistoryEntry, entryStride uint32, outCount *uint32) int32
 	historyDelete func(e uintptr, id int64) int32
 	historyClear  func(e uintptr) int32
 }
@@ -78,7 +79,7 @@ type binding struct {
 	fptr any
 }
 
-// bindings is THE table of bound functions (39 = every DG_API function of the header; the header has no
+// bindings is THE table of bound functions (40 = every DG_API function of the header; the header has no
 // "run on engine" function). Load registers exactly these; the header-coverage test reads this table.
 func bindings() []binding {
 	return []binding{
@@ -101,6 +102,7 @@ func bindings() []binding {
 		{"dg_saved_account_put", &api.savedAccountPut}, {"dg_saved_account_count", &api.savedAccountCount},
 		{"dg_saved_account_get", &api.savedAccountGet}, {"dg_saved_account_delete", &api.savedAccountDelete},
 		{"dg_history_count", &api.historyCount}, {"dg_history_get", &api.historyGet},
+		{"dg_history_list", &api.historyList},
 		{"dg_history_delete", &api.historyDelete}, {"dg_history_clear", &api.historyClear},
 	}
 }

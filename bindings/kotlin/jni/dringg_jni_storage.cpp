@@ -130,6 +130,67 @@ DGJNI_FN(nHistoryGet)(JNIEnv* env, jclass, jlong handle, jint offset, jintArray 
     });
 }
 
+DGJNI_FN(nHistoryList)(JNIEnv* env, jclass, jlong handle, jint offset, jint capacity, jintArray ints,
+                       jlongArray longs, jobjectArray strings, jintArray out_count) {
+    return guarded([&]() -> jint {
+        DGJNI_ENGINE(e, handle);
+        if (offset < 0 || capacity < 0 || capacity > DG_HISTORY_MAX_ROWS || !has_length(env, out_count, 1)) {
+            return DG_ERR_INVALID_ARG;
+        }
+        const jsize count_cap = static_cast<jsize>(capacity);
+        if (count_cap > 0 && (!has_length(env, ints, count_cap * 5) || !has_length(env, longs, count_cap * 5) ||
+                              !has_length(env, strings, count_cap * 6))) {
+            return DG_ERR_INVALID_ARG;
+        }
+        std::vector<dg_history_entry> entries(static_cast<size_t>(count_cap));
+        for (auto& h : entries) {
+            std::memset(&h, 0, sizeof(h));
+            h.struct_size = static_cast<uint32_t>(sizeof(h));
+        }
+        uint32_t n = 0;
+        const dg_status st = dg_history_list(
+            e, static_cast<uint32_t>(offset), static_cast<uint32_t>(count_cap),
+            entries.empty() ? nullptr : entries.data(), static_cast<uint32_t>(sizeof(dg_history_entry)), &n);
+        if (st != DG_OK) return st;
+        const jsize written =
+            static_cast<jsize>(n < static_cast<uint32_t>(count_cap) ? n : static_cast<uint32_t>(count_cap));
+        if (written > 0) {
+            std::vector<jint> iv(static_cast<size_t>(written) * 5);
+            std::vector<jlong> lv(static_cast<size_t>(written) * 5);
+            for (jsize i = 0; i < written; ++i) {
+                const dg_history_entry& h = entries[static_cast<size_t>(i)];
+                const size_t base5 = static_cast<size_t>(i) * 5;
+                iv[base5 + 0] = h.direction;
+                iv[base5 + 1] = h.answered;
+                iv[base5 + 2] = h.missed;
+                iv[base5 + 3] = h.srtp;
+                iv[base5 + 4] = h.end_sip_status;
+                lv[base5 + 0] = h.id;
+                lv[base5 + 1] = h.started_at;
+                lv[base5 + 2] = h.answered_at;
+                lv[base5 + 3] = h.ended_at;
+                lv[base5 + 4] = h.duration_ms;
+                const jsize base6 = i * 6;
+                put_bytes(env, strings, base6 + 0, fixed_to_bytes(env, h.remote_uri, sizeof(h.remote_uri)));
+                put_bytes(env, strings, base6 + 1, fixed_to_bytes(env, h.remote_display, sizeof(h.remote_display)));
+                put_bytes(env, strings, base6 + 2, fixed_to_bytes(env, h.account_uuid, sizeof(h.account_uuid)));
+                put_bytes(env, strings, base6 + 3, fixed_to_bytes(env, h.account_label, sizeof(h.account_label)));
+                put_bytes(env, strings, base6 + 4, fixed_to_bytes(env, h.end_reason, sizeof(h.end_reason)));
+                put_bytes(env, strings, base6 + 5, fixed_to_bytes(env, h.codec, sizeof(h.codec)));
+                if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                    set_shim_error("out of memory while marshalling history entries");
+                    return DG_ERR_INTERNAL;
+                }
+            }
+            env->SetIntArrayRegion(ints, 0, written * 5, iv.data());
+            env->SetLongArrayRegion(longs, 0, written * 5, lv.data());
+        }
+        put_int(env, out_count, 0, static_cast<jint>(written));
+        return DG_OK;
+    });
+}
+
 DGJNI_FN(nHistoryDelete)(JNIEnv*, jclass, jlong handle, jlong id) {
     return guarded([&]() -> jint {
         DGJNI_ENGINE(e, handle);

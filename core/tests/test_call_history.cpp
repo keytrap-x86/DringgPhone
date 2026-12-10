@@ -424,6 +424,93 @@ TEST_CASE("history store: newest-first paging, ids never reused, delete and clea
     CHECK(store.insert(sample_row(99)) > newest);  // AUTOINCREMENT: no reuse after clear
 }
 
+TEST_CASE("history store: list matches get across offsets, limits and empty boundaries") {
+    auto db = storage::open_and_migrate(":memory:");
+    HistoryStore store(*db);
+    for (int i = 1; i <= 15; ++i) {
+        HistoryRow row = sample_row(i);
+        row.direction = (i % 2 == 0) ? DG_DIR_INCOMING : DG_DIR_OUTGOING;
+        row.answered = (i % 3 == 0) ? 1 : 0;
+        row.missed = (row.direction == DG_DIR_INCOMING && !row.answered) ? 1 : 0;
+        row.srtp = (i % 2 == 0) ? 1 : 0;
+        row.end_sip_status = row.answered ? 200 : 487;
+        row.answered_at = row.answered ? row.started_at + 100 : 0;
+        row.duration_ms = row.answered ? 900 : 0;
+        row.remote_display = "Caller " + std::to_string(i);
+        row.account_uuid = (i % 2 == 0) ? "11111111-2222-4333-8444-555555555555" : "";
+        row.end_reason = row.answered ? "OK" : "Request Terminated";
+        row.codec = row.answered ? "opus/48000" : "";
+        store.insert(row);
+    }
+
+    const auto all = store.list(0, 15);
+    REQUIRE(all.size() == 15);
+    for (uint32_t i = 0; i < 15; ++i) {
+        const auto single = store.get(i);
+        REQUIRE(single);
+        CHECK(all[i].id == single->id);
+        CHECK(all[i].account_uuid == single->account_uuid);
+        CHECK(all[i].account_label == single->account_label);
+        CHECK(all[i].direction == single->direction);
+        CHECK(all[i].remote_uri == single->remote_uri);
+        CHECK(all[i].remote_display == single->remote_display);
+        CHECK(all[i].started_at == single->started_at);
+        CHECK(all[i].answered_at == single->answered_at);
+        CHECK(all[i].ended_at == single->ended_at);
+        CHECK(all[i].duration_ms == single->duration_ms);
+        CHECK(all[i].end_sip_status == single->end_sip_status);
+        CHECK(all[i].end_reason == single->end_reason);
+        CHECK(all[i].answered == single->answered);
+        CHECK(all[i].missed == single->missed);
+        CHECK(all[i].srtp == single->srtp);
+        CHECK(all[i].codec == single->codec);
+    }
+
+    const auto page1 = store.list(0, 5);
+    const auto page2 = store.list(5, 5);
+    const auto page3 = store.list(10, 10);
+    REQUIRE(page1.size() == 5);
+    REQUIRE(page2.size() == 5);
+    REQUIRE(page3.size() == 5);
+    CHECK(page1.front().remote_uri == "sip:15@h");
+    CHECK(page2.front().remote_uri == "sip:10@h");
+    CHECK(page3.back().remote_uri == "sip:1@h");
+
+    CHECK(store.list(15, 5).empty());
+    CHECK(store.list(100, 5).empty());
+    CHECK(store.list(0, 0).empty());
+}
+
+TEST_CASE("history store: list avoids per-row quadratic offset scans") {
+    auto db = storage::open_and_migrate(":memory:");
+    HistoryStore store(*db);
+    constexpr uint32_t kRows = 5000;
+    for (uint32_t i = 1; i <= kRows; ++i) store.insert(sample_row(static_cast<int>(i)));
+    REQUIRE(store.count() == kRows);
+
+    const auto t0 = std::chrono::steady_clock::now();
+    std::vector<int64_t> single_ids;
+    single_ids.reserve(kRows);
+    for (uint32_t i = 0; i < kRows; ++i) {
+        const auto row = store.get(i);
+        REQUIRE(row);
+        single_ids.push_back(row->id);
+    }
+    const auto t1 = std::chrono::steady_clock::now();
+    const auto batched = store.list(0, kRows);
+    const auto t2 = std::chrono::steady_clock::now();
+
+    REQUIRE(batched.size() == kRows);
+    for (uint32_t i = 0; i < kRows; ++i) CHECK(batched[i].id == single_ids[i]);
+
+    const auto single_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count();
+    const auto list_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(t2 - t1).count();
+    MESSAGE("5000 rows: get loop = " << (single_ns / 1e6) << " ms, list = " << (list_ns / 1e6) << " ms");
+    // A single range scan is >10x faster in Debug/ASan (>30x in Release) than N offset scans;
+    // 4x reliably catches any regression to per-row offset queries without flaking on slow CI runners.
+    CHECK(list_ns * 4 < single_ns);
+}
+
 // ---- through the C ABI ---------------------------------------------------------------
 
 namespace {
@@ -577,6 +664,97 @@ TEST_CASE("history: paging, DG_EVENT_HISTORY_CHANGED, delete and clear through t
     CHECK(dg_history_get(e.h, 0, &out) == DG_ERR_NOT_FOUND);
     std::this_thread::sleep_for(100ms);
     CHECK(e.changed_events() == events_before + 2);
+}
+
+TEST_CASE("history: dg_history_list parity, boundaries, truncated struct_size and validation") {
+    HistEngine e("11111111-2222-4333-8444-555555555555");
+    for (int i = 0; i < 3; ++i) {
+        e.failing_call(("20" + std::to_string(i)).c_str());
+        REQUIRE(e.wait_changed(static_cast<size_t>(i) + 1));
+    }
+    REQUIRE(e.count() == 3);
+
+    // Exact field-by-field parity with dg_history_get for all 3 rows.
+    std::vector<dg_history_entry> batch(5);
+    for (auto& slot : batch) slot.struct_size = sizeof(dg_history_entry);
+    uint32_t count = 99;
+    REQUIRE(dg_history_list(e.h, 0, static_cast<uint32_t>(batch.size()), batch.data(), sizeof(dg_history_entry),
+                            &count) == DG_OK);
+    REQUIRE(count == 3);
+    for (uint32_t i = 0; i < count; ++i) {
+        const dg_history_entry single = e.entry(i);
+        CHECK(batch[i].struct_size == single.struct_size);
+        CHECK(batch[i].direction == single.direction);
+        CHECK(batch[i].answered == single.answered);
+        CHECK(batch[i].missed == single.missed);
+        CHECK(batch[i].srtp == single.srtp);
+        CHECK(batch[i].end_sip_status == single.end_sip_status);
+        CHECK(batch[i].id == single.id);
+        CHECK(batch[i].started_at == single.started_at);
+        CHECK(batch[i].answered_at == single.answered_at);
+        CHECK(batch[i].ended_at == single.ended_at);
+        CHECK(batch[i].duration_ms == single.duration_ms);
+        CHECK(std::string(batch[i].remote_uri) == std::string(single.remote_uri));
+        CHECK(std::string(batch[i].remote_display) == std::string(single.remote_display));
+        CHECK(std::string(batch[i].account_uuid) == std::string(single.account_uuid));
+        CHECK(std::string(batch[i].account_label) == std::string(single.account_label));
+        CHECK(std::string(batch[i].end_reason) == std::string(single.end_reason));
+        CHECK(std::string(batch[i].codec) == std::string(single.codec));
+    }
+
+    // Partial slice, offset >= count, and capacity == 0.
+    dg_history_entry one{};
+    one.struct_size = sizeof(one);
+    REQUIRE(dg_history_list(e.h, 1, 1, &one, sizeof(one), &count) == DG_OK);
+    CHECK(count == 1);
+    CHECK(one.id == e.entry(1).id);
+
+    count = 99;
+    REQUIRE(dg_history_list(e.h, 3, 5, batch.data(), sizeof(dg_history_entry), &count) == DG_OK);
+    CHECK(count == 0);
+
+    count = 99;
+    REQUIRE(dg_history_list(e.h, 0, 0, nullptr, sizeof(dg_history_entry), &count) == DG_OK);
+    CHECK(count == 0);
+
+    // Truncated struct_size with custom entry_stride: only prefix written, struct_size & padding preserved.
+    const uint32_t small = static_cast<uint32_t>(offsetof(dg_history_entry, id));
+    const uint32_t stride = small + 8;
+    std::vector<unsigned char> raw(3 * stride, 0xAA);
+    for (size_t i = 0; i < 3; ++i) {
+        std::memcpy(raw.data() + i * stride, &small, sizeof(small));
+    }
+    count = 0;
+    REQUIRE(dg_history_list(e.h, 0, 3, reinterpret_cast<dg_history_entry*>(raw.data()), stride, &count) == DG_OK);
+    REQUIRE(count == 3);
+    for (size_t i = 0; i < 3; ++i) {
+        dg_history_entry view{};
+        std::memcpy(&view, raw.data() + i * stride, small);
+        CHECK(view.struct_size == small);
+        CHECK(view.end_sip_status >= 300);
+        for (size_t b = small; b < stride; ++b) {
+            REQUIRE(raw[i * stride + b] == 0xAA);
+        }
+    }
+
+    // Argument validation.
+    CHECK(dg_history_list(e.h, 0, 1, &one, sizeof(one), nullptr) == DG_ERR_INVALID_ARG);
+    CHECK(dg_history_list(e.h, 0, 1, nullptr, sizeof(one), &count) == DG_ERR_INVALID_ARG);
+    CHECK(dg_history_list(e.h, 0, 1, &one, 0, &count) == DG_ERR_INVALID_ARG);
+    CHECK(dg_history_list(e.h, 0, 0, nullptr, 0, &count) == DG_ERR_INVALID_ARG);
+    CHECK(dg_history_list(e.h, 0, 1, &one, sizeof(uint32_t) - 1, &count) == DG_ERR_INVALID_ARG);
+
+    dg_history_entry bad{};
+    bad.struct_size = 1;
+    CHECK(dg_history_list(e.h, 0, 1, &bad, sizeof(bad), &count) == DG_ERR_INVALID_ARG);
+    bad.struct_size = sizeof(bad) + 4;
+    CHECK(dg_history_list(e.h, 0, 1, &bad, sizeof(bad), &count) == DG_ERR_INVALID_ARG);
+
+    std::vector<dg_history_entry> mixed(3);
+    mixed[0].struct_size = sizeof(dg_history_entry);
+    mixed[1].struct_size = 2;  // invalid on second slot
+    mixed[2].struct_size = sizeof(dg_history_entry);
+    CHECK(dg_history_list(e.h, 0, 3, mixed.data(), sizeof(dg_history_entry), &count) == DG_ERR_INVALID_ARG);
 }
 
 TEST_CASE("history: deleted entries are removed from the database and WAL files") {

@@ -233,7 +233,7 @@ func (c *CoreEngine) DeleteSavedAccount(uuid domain.UUID) error {
 	return result(c.binding().SavedAccountDelete(uuid.String()))
 }
 
-// History reads up to limit rows from offset (newest first); one dg_history_get per row.
+// History reads up to limit rows from offset (newest first) in one batched dg_history_list call.
 func (c *CoreEngine) History(offset, limit int) ([]domain.HistoryEntry, error) {
 	c.assertOffUI()
 	l, err := c.binding().History(offset, limit)

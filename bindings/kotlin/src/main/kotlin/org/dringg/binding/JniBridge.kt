@@ -102,6 +102,10 @@ internal object JniBridge : NativeBridge {
     override fun historyCount(handle: Long, outCount: IntArray): Int = guarded { nHistoryCount(handle, outCount) }
     override fun historyGet(handle: Long, offset: Int, ints: IntArray, longs: LongArray, strings: Array<ByteArray?>): Int =
         guarded { nHistoryGet(handle, offset, ints, longs, strings) }
+    override fun historyList(
+        handle: Long, offset: Int, capacity: Int, ints: IntArray, longs: LongArray, strings: Array<ByteArray?>,
+        outCount: IntArray,
+    ): Int = guarded { nHistoryList(handle, offset, capacity, ints, longs, strings, outCount) }
     override fun historyDelete(handle: Long, id: Long): Int = guarded { nHistoryDelete(handle, id) }
     override fun historyClear(handle: Long): Int = guarded { nHistoryClear(handle) }
 
@@ -169,6 +173,10 @@ internal object JniBridge : NativeBridge {
     @JvmStatic private external fun nHistoryCount(handle: Long, outCount: IntArray): Int
     @JvmStatic private external fun nHistoryGet(
         handle: Long, offset: Int, ints: IntArray, longs: LongArray, strings: Array<ByteArray?>,
+    ): Int
+    @JvmStatic private external fun nHistoryList(
+        handle: Long, offset: Int, capacity: Int, ints: IntArray, longs: LongArray, strings: Array<ByteArray?>,
+        outCount: IntArray,
     ): Int
     @JvmStatic private external fun nHistoryDelete(handle: Long, id: Long): Int
     @JvmStatic private external fun nHistoryClear(handle: Long): Int

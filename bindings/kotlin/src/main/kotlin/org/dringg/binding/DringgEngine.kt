@@ -438,22 +438,20 @@ class DringgEngine private constructor(
         return out[0]
     }
 
-    /** Up to `limit` rows from `offset` (0 = newest). Re-read after [Event.HistoryChanged]. */
+    /** Up to `limit` rows from `offset` (0 = newest) in one batched call. Re-read after [Event.HistoryChanged]. */
     fun history(offset: Int = 0, limit: Int): List<HistoryEntry> {
         if (offset < 0 || limit < 0) throw DringgException.invalidArgument("offset and limit must not be negative")
+        val capacity = limit.coerceAtMost(HISTORY_MAX_ROWS)
         return withHandle { h ->
-            val result = ArrayList<HistoryEntry>(limit.coerceAtMost(256))
-            var index = offset
-            while (result.size < limit) {
-                val ints = IntArray(5)
-                val longs = LongArray(5)
-                val strings = arrayOfNulls<ByteArray>(6)
-                val st = bridge.historyGet(h, index, ints, longs, strings)
-                if (st == StatusCode.NotFound.raw) break
-                check(st)
-                result += historyEntryFromRaw(ints, longs, strings)
-                if (index == Int.MAX_VALUE) break
-                index++
+            val ints = IntArray(capacity * 5)
+            val longs = LongArray(capacity * 5)
+            val strings = arrayOfNulls<ByteArray>(capacity * 6)
+            val outCount = IntArray(1)
+            check(bridge.historyList(h, offset, capacity, ints, longs, strings, outCount))
+            val count = outCount[0].coerceIn(0, capacity)
+            val result = ArrayList<HistoryEntry>(count)
+            for (i in 0 until count) {
+                result += historyEntryFromRaw(ints, longs, strings, i)
             }
             result
         }

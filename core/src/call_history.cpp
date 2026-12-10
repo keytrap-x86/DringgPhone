@@ -145,15 +145,9 @@ uint32_t HistoryStore::count() {
     return s.step() ? static_cast<uint32_t>(s.column_int64(0)) : 0;
 }
 
-std::optional<HistoryRow> HistoryStore::get(uint32_t offset) {
-    storage::Statement& s = cached(
-        stmt_get_,
-        "SELECT id, account_uuid, account_label, direction, remote_uri, remote_display, started_at, answered_at, "
-        "ended_at, duration_ms, end_sip_status, end_reason, answered, missed, srtp, codec "
-        "FROM call_history ORDER BY id DESC LIMIT 1 OFFSET ?1");
-    StmtResetGuard guard{s};
-    s.bind_int64(1, offset);
-    if (!s.step()) return std::nullopt;
+namespace {
+
+HistoryRow read_history_row(const storage::Statement& s) {
     HistoryRow r;
     r.id = s.column_int64(0);
     r.account_uuid = s.column_text(1);  // NULL reads as ""
@@ -172,6 +166,38 @@ std::optional<HistoryRow> HistoryStore::get(uint32_t offset) {
     r.srtp = static_cast<int32_t>(s.column_int64(14));
     r.codec = s.column_text(15);
     return r;
+}
+
+} // namespace
+
+std::optional<HistoryRow> HistoryStore::get(uint32_t offset) {
+    storage::Statement& s = cached(
+        stmt_get_,
+        "SELECT id, account_uuid, account_label, direction, remote_uri, remote_display, started_at, answered_at, "
+        "ended_at, duration_ms, end_sip_status, end_reason, answered, missed, srtp, codec "
+        "FROM call_history ORDER BY id DESC LIMIT 1 OFFSET ?1");
+    StmtResetGuard guard{s};
+    s.bind_int64(1, offset);
+    if (!s.step()) return std::nullopt;
+    return read_history_row(s);
+}
+
+std::vector<HistoryRow> HistoryStore::list(uint32_t offset, uint32_t limit) {
+    std::vector<HistoryRow> rows;
+    if (limit == 0) return rows;
+    storage::Statement& s = cached(
+        stmt_list_,
+        "SELECT id, account_uuid, account_label, direction, remote_uri, remote_display, started_at, answered_at, "
+        "ended_at, duration_ms, end_sip_status, end_reason, answered, missed, srtp, codec "
+        "FROM call_history ORDER BY id DESC LIMIT ?1 OFFSET ?2");
+    StmtResetGuard guard{s};
+    s.bind_int64(1, limit);
+    s.bind_int64(2, offset);
+    rows.reserve(std::min<std::size_t>(limit, max_rows_));
+    while (s.step()) {
+        rows.push_back(read_history_row(s));
+    }
+    return rows;
 }
 
 bool HistoryStore::erase(int64_t id) {

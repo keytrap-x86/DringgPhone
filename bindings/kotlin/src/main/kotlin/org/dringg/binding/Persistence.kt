@@ -118,19 +118,25 @@ internal fun savedAccountFromRaw(ints: IntArray, longs: LongArray, strings: Arra
     )
 }
 
-internal fun historyEntryFromRaw(ints: IntArray, longs: LongArray, strings: Array<ByteArray?>): HistoryEntry {
-    fun s(i: Int) = utf8(strings[i])
+internal const val HISTORY_MAX_ROWS = 5000
+
+internal fun historyEntryFromRaw(
+    ints: IntArray, longs: LongArray, strings: Array<ByteArray?>, rowIndex: Int = 0,
+): HistoryEntry {
+    val i5 = rowIndex * 5
+    val i6 = rowIndex * 6
+    fun s(i: Int) = utf8(strings[i6 + i])
     return HistoryEntry(
-        id = longs[0],
-        direction = CallDirection.fromRaw(ints[0]),
-        answered = ints[1] != 0,
-        missed = ints[2] != 0,
-        srtp = ints[3] != 0,
-        endSipStatus = ints[4],
-        startedAt = longs[1].takeIf { it > 0 },
-        answeredAt = longs[2].takeIf { it > 0 },
-        endedAt = longs[3].takeIf { it > 0 },
-        durationMs = longs[4],
+        id = longs[i5 + 0],
+        direction = CallDirection.fromRaw(ints[i5 + 0]),
+        answered = ints[i5 + 1] != 0,
+        missed = ints[i5 + 2] != 0,
+        srtp = ints[i5 + 3] != 0,
+        endSipStatus = ints[i5 + 4],
+        startedAt = longs[i5 + 1].takeIf { it > 0 },
+        answeredAt = longs[i5 + 2].takeIf { it > 0 },
+        endedAt = longs[i5 + 3].takeIf { it > 0 },
+        durationMs = longs[i5 + 4],
         remoteUri = s(0),
         remoteDisplay = s(1),
         accountUuid = nonEmpty(s(2))?.lowercase(),

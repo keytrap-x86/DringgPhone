@@ -435,30 +435,27 @@ public final class Engine: Sendable {
         return Int(count)
     }
 
-    /// Up to `limit` rows starting `offset` rows from the NEWEST (offset 0 = most recent call).
-    /// New calls shift offsets: re-read after `Event.historyChanged`. Tolerates the table shrinking
-    /// while it is read. Cost grows with `offset` (bounded by 5000 rows).
+    /// Up to `limit` rows starting `offset` rows from the NEWEST (offset 0 = most recent call)
+    /// fetched in one batched engine call. New calls shift offsets: re-read after `Event.historyChanged`.
     public func history(offset: Int = 0, limit: Int) throws -> [HistoryEntry] {
         guard offset >= 0, limit >= 0, offset <= Int(UInt32.max) else {
             throw DringgError(rawStatus: Int32(DG_ERR_INVALID_ARG.rawValue), code: .invalidArgument,
                               message: "offset and limit must not be negative")
         }
-        var result: [HistoryEntry] = []
-        result.reserveCapacity(min(limit, 256))
-        var index = UInt32(offset)
-        while result.count < limit {
-            var c = dg_history_entry()
-            c.struct_size = UInt32(MemoryLayout<dg_history_entry>.size)
-            do {
-                try core.withHandle { dg_history_get($0, index, &c) }
-            } catch let e as DringgError where e.code == .notFound {
-                break
+        let capacity = min(limit, Int(DG_HISTORY_MAX_ROWS))
+        let stride = UInt32(MemoryLayout<dg_history_entry>.stride)
+        let structSize = UInt32(MemoryLayout<dg_history_entry>.size)
+        var template = dg_history_entry()
+        template.struct_size = structSize
+        var buffer = [dg_history_entry](repeating: template, count: capacity)
+        var count: UInt32 = 0
+        try buffer.withUnsafeMutableBufferPointer { ptr in
+            try core.withHandle {
+                dg_history_list($0, UInt32(offset), UInt32(capacity), ptr.baseAddress, stride, &count)
             }
-            result.append(HistoryEntry(c))
-            if index == UInt32.max { break }
-            index += 1
         }
-        return result
+        let n = min(Int(count), buffer.count)
+        return (0..<n).map { HistoryEntry(buffer[$0]) }
     }
 
     /// Deletes one row (`.notFound` if there is none). Emits `Event.historyChanged`.

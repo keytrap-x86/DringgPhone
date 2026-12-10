@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -60,10 +61,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -151,6 +154,33 @@ fun InitialsBadge(initials: String, modifier: Modifier = Modifier, size: Int = M
     }
 }
 
+/** Marks a status container or text node as an accessibility live region (WCAG 4.1.3). */
+fun Modifier.statusLiveRegion(
+    mode: LiveRegionMode = LiveRegionMode.Polite,
+    mergeDescendants: Boolean = false,
+): Modifier = semantics(mergeDescendants = mergeDescendants) {
+    liveRegion = mode
+}
+
+/** Status message text announced by TalkBack without moving focus (defaults to [LiveRegionMode.Polite]). */
+@Composable
+fun StatusText(
+    text: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    textAlign: TextAlign? = null,
+    liveRegionMode: LiveRegionMode = LiveRegionMode.Polite,
+) {
+    Text(
+        text = text,
+        style = style,
+        color = color,
+        textAlign = textAlign,
+        modifier = modifier.statusLiveRegion(liveRegionMode),
+    )
+}
+
 /** A notice line under a state (registration notice, audio notice): icon + text, tinted background, actions. */
 @Composable
 fun NoticeRow(
@@ -161,8 +191,9 @@ fun NoticeRow(
     actions: @Composable () -> Unit = {},
 ) {
     val token = if (isError) Colors.STATE_ERROR else Colors.STATE_WARN
+    val liveRegionMode = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite
     Surface(color = token.pillTint(), shape = RoundedCornerShape(Radius.MD.dp), modifier = modifier) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).statusLiveRegion(liveRegionMode, mergeDescendants = true)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (isError) DringgIcons.Warning else DringgIcons.Info, null, Modifier.size(18.dp), tint = token.color())
                 Spacer(Modifier.width(8.dp))

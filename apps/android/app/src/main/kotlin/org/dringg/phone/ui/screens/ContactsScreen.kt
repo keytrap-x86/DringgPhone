@@ -38,6 +38,7 @@ import org.dringg.app.core.presentation.PickupAction
 import org.dringg.phone.R
 import org.dringg.phone.ui.ContactsController
 import org.dringg.phone.ui.components.FormField
+import org.dringg.phone.ui.components.StatusText
 import org.dringg.phone.ui.theme.color
 
 @Composable
@@ -84,7 +85,7 @@ fun ContactsScreen(
         if (state.exported) Text(stringResource(R.string.contacts_exported), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         if (state.total > 0 && callDisabledReason != null) Text(callDisabledReason, Modifier.testTag("contactsCallDisabledReason"), style = MaterialTheme.typography.bodySmall)
         if (state.rows.size > ContactsPresence.LIMIT) Text(pluralStringResource(R.plurals.contacts_presence_limit, ContactsPresence.LIMIT, ContactsPresence.LIMIT), style = MaterialTheme.typography.bodySmall)
-        if (state.loaded && state.rows.isEmpty()) Text(stringResource(if (state.query.isBlank()) R.string.contacts_empty else R.string.contacts_no_matches), Modifier.padding(vertical = 24.dp))
+        if (state.loaded && state.rows.isEmpty()) StatusText(stringResource(if (state.query.isBlank()) R.string.contacts_empty else R.string.contacts_no_matches), Modifier.padding(vertical = 24.dp))
         LazyColumn(Modifier.weight(1f).testTag("contactsList"), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
             items(state.rows, key = { it.id.toString() }) { contact ->
                 OutlinedCard(Modifier.fillMaxWidth().testTag("contact_${contact.id}")) {

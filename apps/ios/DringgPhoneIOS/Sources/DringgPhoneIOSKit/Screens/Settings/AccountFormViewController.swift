@@ -176,6 +176,7 @@ final class AccountFormViewController: UIViewController {
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Save"), primaryAction: UIAction { [weak self] _ in self?.save() })
         navigationItem.rightBarButtonItem?.style = .done
+        errorNotice.announcesChanges = true
 
         displayName.text = form.displayName
         username.text = form.username

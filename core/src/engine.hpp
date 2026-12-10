@@ -278,6 +278,7 @@ private:
     // Call events for the history recorder, in order (S9); engine thread.
     std::deque<Event> history_events_;
     std::chrono::steady_clock::time_point history_retry_at_{};
+    std::optional<std::chrono::steady_clock::time_point> history_checkpoint_at_;
 };
 
 namespace detail {

@@ -183,7 +183,7 @@ bool HistoryStore::erase(int64_t id) {
         s.run();
         changed = db_.changes();
     }
-    if (changed > 0) db_.checkpoint_truncate();  // secure_delete zeroed the cell; drop old WAL frames too
+    if (changed > 0) checkpoint_pending_ = true;  // secure_delete zeroed the cell; drop old WAL frames asynchronously
     return changed > 0;
 }
 
@@ -195,8 +195,23 @@ std::size_t HistoryStore::clear() {
         s.run();
         changed = db_.changes();
     }
-    if (changed > 0) db_.checkpoint_truncate();
+    if (changed > 0) checkpoint_pending_ = true;
     return static_cast<std::size_t>(changed);
+}
+
+bool HistoryStore::retry_checkpoint(int busy_timeout_ms) noexcept {
+    if (!checkpoint_pending_) return true;
+    if (!db_.checkpoint_truncate(busy_timeout_ms)) return false;
+    checkpoint_pending_ = false;
+    return true;
+}
+
+void HistoryStore::flush_checkpoint_at_shutdown() noexcept {
+    if (!checkpoint_pending_) return;
+    if (!retry_checkpoint(kCheckpointShutdownBusyTimeoutMs)) {
+        log::safe::warn({"call history: WAL checkpoint did not complete at shutdown: "
+                         "the database stayed locked by another connection"});
+    }
 }
 
 // ---- CallHistoryRecorder ------------------------------------------------------------

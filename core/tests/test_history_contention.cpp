@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -59,6 +60,37 @@ struct WriteLock {
     }
     ~WriteLock() { release(); }
 };
+
+// A second connection holding a WAL read snapshot until release(), preventing
+// SQLITE_CHECKPOINT_TRUNCATE from truncating the WAL while open.
+struct ReadLock {
+    sqlite3* db = nullptr;
+    explicit ReadLock(const std::string& path) {
+        REQUIRE(sqlite3_open(path.c_str(), &db) == SQLITE_OK);
+        char* err = nullptr;
+        int rc = sqlite3_exec(db, "BEGIN DEFERRED", nullptr, nullptr, &err);
+        CHECK_MESSAGE(rc == SQLITE_OK, (err ? err : ""));
+        sqlite3_free(err);
+        // A deferred transaction only acquires a WAL read mark once a read runs.
+        sqlite3_stmt* stmt = nullptr;
+        REQUIRE(sqlite3_prepare_v2(db, "SELECT count(*) FROM call_history", -1, &stmt, nullptr) == SQLITE_OK);
+        CHECK(sqlite3_step(stmt) == SQLITE_ROW);
+        sqlite3_finalize(stmt);
+    }
+    void release() {
+        if (!db) return;
+        sqlite3_exec(db, "COMMIT", nullptr, nullptr, nullptr);
+        sqlite3_close(db);
+        db = nullptr;
+    }
+    ~ReadLock() { release(); }
+};
+
+std::string read_file(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return {};
+    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
 
 // Event log with arrival times.
 struct TimedLog {
@@ -143,6 +175,86 @@ TEST_CASE("S9: a database locked by another connection does not stall the engine
     REQUIRE(changed);
     CHECK(changed->first > ended->first);  // HISTORY_CHANGED after the ENDED that caused it
     CHECK(dg_engine_destroy(h) == DG_OK);
+}
+
+TEST_CASE("S9: dg_history_delete does not stall on a WAL reader and truncates WAL after release") {
+    dgtest::TempDir dir;
+    const std::string path = dir.path + "/delete_contention.db";
+    dgtest::EventLog log;
+    dg_engine_config c = dgtest::base_config(&dgtest::EventLog::callback, &log);
+    c.db_path = path.c_str();
+    dg_engine* h = nullptr;
+    REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+    dg_account_config a = dgtest::account_config("tester", "127.0.0.1:1");
+    a.transport = DG_TRANSPORT_TCP;
+    dg_account_id acc = 0;
+    REQUIRE(dg_account_add(h, &a, &acc) == DG_OK);
+
+    const std::string marker = "zzcontend8821qq";
+    auto record_call = [&](const std::string& tag) {
+        const size_t from = log.snapshot().size();
+        dg_call_id call = 0;
+        REQUIRE(dg_call_make(h, acc, ("sip:" + tag + "@127.0.0.1:1").c_str(), &call) == DG_OK);
+        REQUIRE(log.wait_call_state(call, DG_CALL_ENDED, nullptr, 5s));
+        REQUIRE(log.wait_for(is_history_changed, nullptr, from, 5s));
+    };
+    auto contains = [&](const std::string& needle) {
+        return read_file(path).find(needle) != std::string::npos ||
+               read_file(path + "-wal").find(needle) != std::string::npos;
+    };
+
+    record_call(marker);
+    REQUIRE(contains(marker));
+
+    dg_history_entry entry{};
+    entry.struct_size = sizeof(entry);
+    REQUIRE(dg_history_get(h, 0, &entry) == DG_OK);
+
+    ReadLock reader(path);
+    const auto t0 = Clock::now();
+    REQUIRE(dg_history_delete(h, entry.id) == DG_OK);
+    const long long delete_ms = ms_since(t0);
+    MESSAGE("dg_history_delete under WAL reader took " << delete_ms << " ms");
+    CHECK(delete_ms < 100);
+
+    // Poll past the 250 ms debounce while the reader is still held: the
+    // non-blocking checkpoint attempt gets SQLITE_BUSY and must not stall
+    // subsequent engine commands.
+    long long worst_count_ms = 0;
+    for (int i = 0; i < 6; ++i) {
+        const auto t = Clock::now();
+        uint32_t count = 99;
+        CHECK(dg_history_count(h, &count) == DG_OK);
+        CHECK(count == 0);
+        worst_count_ms = std::max(worst_count_ms, ms_since(t));
+        std::this_thread::sleep_for(60ms);
+    }
+    MESSAGE("worst dg_history_count under WAL reader: " << worst_count_ms << " ms");
+    CHECK(worst_count_ms < 100);
+
+    // Release the reader and confirm the deferred retry truncates the WAL.
+    reader.release();
+    const auto released = Clock::now();
+    bool truncated = false;
+    while (ms_since(released) < 3000) {
+        if (!contains(marker)) {
+            truncated = true;
+            break;
+        }
+        std::this_thread::sleep_for(50ms);
+    }
+    MESSAGE("WAL truncated " << ms_since(released) << " ms after reader release");
+    CHECK(truncated);
+
+    // Immediate shutdown after delete (before the debounce fires) must still
+    // flush the pending WAL truncation cleanly.
+    const std::string marker2 = "zzshutdown9942qq";
+    record_call(marker2);
+    REQUIRE(contains(marker2));
+    REQUIRE(dg_history_get(h, 0, &entry) == DG_OK);
+    REQUIRE(dg_history_delete(h, entry.id) == DG_OK);
+    CHECK(dg_engine_destroy(h) == DG_OK);
+    CHECK_FALSE(contains(marker2));
 }
 
 TEST_CASE("S9: rows kept for a locked database are bounded (oldest dropped) and inserted in order later") {

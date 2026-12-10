@@ -66,10 +66,20 @@ public:
     uint32_t count();
     // Newest first: offset 0 is the most recent row.
     std::optional<HistoryRow> get(uint32_t offset);
-    // True if the row existed. Secure-deletes and truncates the WAL.
+    // True if the row existed. Secure-deletes and marks a WAL truncation pending.
     bool erase(int64_t id);
     // Number of rows deleted. Same file hygiene as erase().
     std::size_t clear();
+
+    bool checkpoint_pending() const { return checkpoint_pending_; }
+    // Runs a non-blocking (or bounded) WAL truncation if pending. Returns true
+    // if no checkpoint remains pending.
+    bool retry_checkpoint(int busy_timeout_ms = kCheckpointBusyTimeoutMs) noexcept;
+    // Engine shutdown: one last bounded attempt to truncate the WAL.
+    void flush_checkpoint_at_shutdown() noexcept;
+
+    static constexpr int kCheckpointBusyTimeoutMs = 0;
+    static constexpr int kCheckpointShutdownBusyTimeoutMs = 500;
 
     storage::Database& database() { return db_; }
 
@@ -78,6 +88,7 @@ private:
 
     storage::Database& db_;
     std::size_t max_rows_;
+    bool checkpoint_pending_ = false;
     std::optional<storage::Statement> stmt_insert_;
     std::optional<storage::Statement> stmt_prune_;
     std::optional<storage::Statement> stmt_count_;

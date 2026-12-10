@@ -13,7 +13,7 @@ third-party code. Bundle id `org.dringg.phone.ios`. Behaviour comes from the sha
 | `DringgPhone/` | `main.swift` (`UIApplicationMain` with `DringgPhoneIOSKit.AppDelegate`), `Info.plist`, assets, `InfoPlist.xcstrings`. |
 | `DringgPhoneIOS/` | Swift package, library `DringgPhoneIOSKit` = ALL app code, and its unit tests. |
 | `.../App` | `AppDelegate`/`SceneDelegate`, `AppEnvironment` (composition root), `RootViewController` (tabs, call screen, return bar, error alerts), `ObservationLoop`, `LaunchConfiguration`. |
-| `.../Engine` | `IOSEngineClient` (EngineClient + `setAudioSessionActive` + reject with status), `IOSEngineSetup` (configuration, factory, database folder protection). |
+| `.../Engine` | `IOSEngineExtras` (`RealEngineClient` conformance), `EngineClientBox`, `IOSEngineSetup` (configuration, factory, database folder protection). |
 | `.../CallKit` | `CallKitCoordinator` (the contract), protocols + value types (`CallKitTypes`), `SystemCallKit` (CXProvider/CXCallController adapters), `StoreCallIntents`. |
 | `.../Audio` | `AudioSessionCoordinator`, `SystemAudioSession` (AVAudioSession + notifications), `AudioApplicationMicrophonePermission`. |
 | `.../Push` | `VoIPPushSource` (PKPushRegistry .voIP), `BackgroundCallsController` (gateway settings, Keychain password, CA file, PushKit token to push parameters of the gateway account, status), `GatewayCAFile`. Rules: `apple-shared` `PushCallMachine`, executed by `CallKitCoordinator.handlePush`. |

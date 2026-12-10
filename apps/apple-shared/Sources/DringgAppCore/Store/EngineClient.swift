@@ -18,6 +18,8 @@ public protocol EngineClient: Sendable {
     func hangUp(_ call: CallID) throws
     /// Rejects only this incoming fork with 486; never sends a global 603 decline to the provider.
     func declineIncomingFork(_ call: CallID) throws
+    /// Rejects a call with an explicit SIP status code (e.g. when CallKit refuses to report it).
+    func reject(_ call: CallID, sipStatus: Int32) throws
     func setHold(_ hold: Bool, for call: CallID) throws
     func setMute(_ mute: Bool, for call: CallID) throws
     func sendDTMF(_ digits: String, for call: CallID) throws
@@ -42,6 +44,8 @@ public protocol EngineClient: Sendable {
     func selectedAudioDevices() throws -> (capture: AudioDeviceSelection, playback: AudioDeviceSelection)
     func setAudioDevices(capture: AudioDeviceSelection, playback: AudioDeviceSelection) throws
     func refreshAudioDevices() throws
+    /// Reports whether the app's audio session is active (`.appControlled` mode on iOS).
+    func setAudioSessionActive(_ active: Bool) throws
     /// Whether this engine was created with TLS (system trust) or without it, and why.
     var tlsStatus: TLSStatus { get }
     /// Blocks about 1 s. Never call on the main thread.
@@ -56,6 +60,9 @@ public extension EngineClient {
     func declineIncomingFork(_ call: CallID) throws {
         throw DringgError(rawStatus: 2, code: .invalidState, message: "Incoming fork rejection is unavailable in this engine client.")
     }
+    func reject(_ call: CallID, sipStatus: Int32) throws {
+        throw DringgError(rawStatus: 2, code: .invalidState, message: "Call rejection with explicit SIP status is unavailable in this engine client.")
+    }
     func transferAttended(_ call: CallID, consultation: CallID) throws {
         throw DringgError(rawStatus: 2, code: .invalidState, message: "Supervised transfer is unavailable in this engine client.")
     }
@@ -63,6 +70,9 @@ public extension EngineClient {
         throw DringgError(rawStatus: 2, code: .invalidState, message: "Presence is unavailable in this engine client.")
     }
     func unsubscribePresence(_ id: PresenceID) throws {}
+    func setAudioSessionActive(_ active: Bool) throws {
+        throw DringgError(rawStatus: 2, code: .invalidState, message: "Audio session control is unavailable in this engine client.")
+    }
 }
 
 /// Creates the engine client. Runs off the main actor (engine creation can block).
@@ -118,6 +128,12 @@ public struct RealEngineClient: EngineClient {
     public let persistenceStatus: PersistenceStatus
     public var events: AsyncStream<Event> { engine.events }
 
+    public init(engine: Engine, tlsStatus: TLSStatus, persistenceStatus: PersistenceStatus) {
+        self.engine = engine
+        self.tlsStatus = tlsStatus
+        self.persistenceStatus = persistenceStatus
+    }
+
     public init(configuration: EngineConfiguration, tlsStatus: TLSStatus, persistenceStatus: PersistenceStatus? = nil,
                 logHandler: (@Sendable (LogLevel, String) -> Void)? = nil) throws {
         engine = try Engine(configuration: configuration, logHandler: logHandler)
@@ -136,6 +152,7 @@ public struct RealEngineClient: EngineClient {
     public func answer(_ call: CallID) throws { try engine.answer(call) }
     public func hangUp(_ call: CallID) throws { try engine.hangUp(call) }
     public func declineIncomingFork(_ call: CallID) throws { try engine.hangUp(call, status: 486) }
+    public func reject(_ call: CallID, sipStatus: Int32) throws { try engine.hangUp(call, status: sipStatus) }
     public func setHold(_ hold: Bool, for call: CallID) throws { try engine.setHold(hold, for: call) }
     public func setMute(_ mute: Bool, for call: CallID) throws { try engine.setMute(mute, for: call) }
     public func sendDTMF(_ digits: String, for call: CallID) throws { try engine.sendDTMF(digits, for: call) }
@@ -156,6 +173,7 @@ public struct RealEngineClient: EngineClient {
         try engine.setAudioDevices(capture: capture, playback: playback)
     }
     public func refreshAudioDevices() throws { try engine.refreshAudioDevices() }
+    public func setAudioSessionActive(_ active: Bool) throws { try engine.setAudioSessionActive(active) }
     public func shutdown() { engine.shutdown() }
 }
 
@@ -190,10 +208,11 @@ public enum EngineSetup {
     }
 
     /// The same configuration without TLS. Used only when creating the engine with TLS failed; it never relaxes verification.
-    static func withoutTLS(_ c: EngineConfiguration) -> EngineConfiguration {
+    public static func withoutTLS(_ c: EngineConfiguration) -> EngineConfiguration {
         var f = c
         f.enableTLS = false
         f.tlsCAFile = nil
+        f.tlsTrustMode = .system   // FILE_ONLY without a file is refused even with TLS off
         f.tlsInsecureSkipVerify = false
         return f
     }
@@ -201,15 +220,21 @@ public enum EngineSetup {
     /// Creates the engine for `configuration`. If that fails and TLS was requested, falls back to an engine without
     /// TLS and reports the reason as `.unavailable`; any other failure (and a failure of the fallback) is thrown.
     /// `.alreadyExists` is not a TLS problem and is rethrown at once (the caller retries).
-    static func create(_ configuration: EngineConfiguration,
-                       make: (EngineConfiguration, TLSStatus, PersistenceStatus) throws -> any EngineClient) throws -> any EngineClient {
+    public static func create(
+        _ configuration: EngineConfiguration,
+        tlsDisabledReason: String? = nil,
+        tlsFallbackReason: (String) -> String = { $0 },
+        make: (EngineConfiguration, TLSStatus, PersistenceStatus) throws -> any EngineClient
+    ) throws -> any EngineClient {
         func reason(_ error: Error) -> String {
             (error as? DringgError).map { $0.message.isEmpty ? String(describing: $0) : $0.message } ?? String(describing: error)
         }
         // Persistence is the outer layer: a database the core cannot open (`.storage`: corrupt, newer schema, unwritable)
         // never touches the file; the engine is started without persistence instead.
         func withTLS(_ c: EngineConfiguration, _ p: PersistenceStatus) throws -> any EngineClient {
-            guard c.enableTLS else { return try make(c, .unavailable(reason: L("TLS is disabled in this configuration.")), p) }
+            guard c.enableTLS else {
+                return try make(c, .unavailable(reason: tlsDisabledReason ?? L("TLS is disabled in this configuration.")), p)
+            }
             do {
                 return try make(c, .available, p)
             } catch let e as DringgError where e.code == .alreadyExists || e.code == .storage {
@@ -217,7 +242,7 @@ public enum EngineSetup {
             } catch {
                 let r = reason(error)
                 log.error("engine creation with TLS failed, starting without TLS: \(r, privacy: .public)")
-                return try make(withoutTLS(c), .unavailable(reason: r), p)
+                return try make(withoutTLS(c), .unavailable(reason: tlsFallbackReason(r)), p)
             }
         }
         let path = configuration.databasePath.flatMap { $0.isEmpty ? nil : $0 }
@@ -233,9 +258,43 @@ public enum EngineSetup {
         }
     }
 
+    /// Runs `attempt`, retrying on `.alreadyExists` (a previous engine still shutting down) every `sleepInterval`
+    /// seconds for up to `timeout` seconds.
+    public static func retryWhileAlreadyExists<T>(
+        timeout: TimeInterval = 5,
+        sleepInterval: TimeInterval = 0.05,
+        _ attempt: () throws -> T
+    ) throws -> T {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            do {
+                return try attempt()
+            } catch let e as DringgError where e.code == .alreadyExists && Date() < deadline {
+                Thread.sleep(forTimeInterval: sleepInterval)
+            }
+        }
+    }
+
+    /// Routes core log messages to the unified log as private, and optionally forwards each message to `sink`.
+    /// Runs on core threads: `sink` must be thread-safe and must never call into the engine.
+    public static func logHandler(
+        sink: (@Sendable (LogLevel, String) -> Void)? = nil
+    ) -> @Sendable (LogLevel, String) -> Void {
+        { level, message in
+            // Core messages are treated as private in the unified log.
+            switch level {
+            case .error: log.error("\(message, privacy: .private)")
+            case .warn: log.warning("\(message, privacy: .private)")
+            default: log.debug("\(message, privacy: .private)")
+            }
+            sink?(level, message)
+        }
+    }
+
     /// Factory for the real engine. Retries briefly on `.alreadyExists`, which the binding documents can
     /// happen right after a previous engine was dropped.
     public static func factory(_ configuration: EngineConfiguration) -> EngineFactory {
+        let handler = logHandler()
         return {
             // The core needs the database's directory to exist; the file itself is created by the core (mode 0600).
             if let path = configuration.databasePath, !path.isEmpty {
@@ -243,21 +302,9 @@ public enum EngineSetup {
                                                          withIntermediateDirectories: true,
                                                          attributes: [.posixPermissions: 0o700])
             }
-            let deadline = Date().addingTimeInterval(5)
-            while true {
-                do {
-                    return try create(configuration) { cfg, status, persistence in
-                        try RealEngineClient(configuration: cfg, tlsStatus: status, persistenceStatus: persistence, logHandler: { level, message in
-                            // Core messages are treated as private in the unified log.
-                            switch level {
-                            case .error: log.error("\(message, privacy: .private)")
-                            case .warn: log.warning("\(message, privacy: .private)")
-                            default: log.debug("\(message, privacy: .private)")
-                            }
-                        })
-                    }
-                } catch let e as DringgError where e.code == .alreadyExists && Date() < deadline {
-                    Thread.sleep(forTimeInterval: 0.05)
+            return try retryWhileAlreadyExists {
+                try create(configuration) { cfg, status, persistence in
+                    try RealEngineClient(configuration: cfg, tlsStatus: status, persistenceStatus: persistence, logHandler: handler)
                 }
             }
         }

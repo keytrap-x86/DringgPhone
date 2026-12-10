@@ -538,10 +538,10 @@ fun IncomingCallBanner(b: IncomingBanner, onAnswer: () -> Unit, onDecline: () ->
 @Composable
 fun TransferSheet(
     t: TransferUi,
-    onModeChange: (TransferMode) -> Unit,
-    onContactQueryChange: (String) -> Unit,
-    onSelectContact: (Uuid?) -> Unit,
-    onSelectNumber: (Uuid?) -> Unit,
+    onModeChange: (TransferMode) -> Unit = {},
+    onContactQueryChange: (String) -> Unit = {},
+    onSelectContact: (Uuid?) -> Unit = {},
+    onSelectNumber: (Uuid?) -> Unit = {},
     onChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onClose: () -> Unit,

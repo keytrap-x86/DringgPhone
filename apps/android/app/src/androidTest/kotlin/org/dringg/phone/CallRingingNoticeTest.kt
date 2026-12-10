@@ -237,7 +237,7 @@ class CallRingingNoticeTest {
                         CallsScreen(app, Timestamp(5_000), microphoneGranted = true, actions = actions)
                         if (showTransfer) {
                             TransferSheet(
-                                TransferUi(callId, "Alice", "200", error = null, disabledReason = null),
+                                TransferUi(callId, "Alice", destination = "200", error = null, disabledReason = null),
                                 onChange = {}, onSubmit = {}, onClose = { showTransfer = false },
                             )
                         }

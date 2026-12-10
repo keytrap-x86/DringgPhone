@@ -119,7 +119,7 @@ class ContactsTest {
         assertTrue(m.search("   ").isEmpty())
 
         val elodie = m.save(null, ContactDraft("Élodie", "+33 (1) 23-45", "Elodie@Example.ORG", "Support équipe"))
-        val bob = m.save(null, ContactDraft("Bob", "(555) 123-4567", "bob@example.com", "Sales"))
+        val bob = m.save(null, ContactDraft("Bob", "(555) 890-4567", "bob@example.com", "Sales"))
 
         assertEquals(2, m.search("").size)
         assertEquals(2, m.search("   ").size)
@@ -127,7 +127,7 @@ class ContactsTest {
         assertEquals(listOf(elodie), m.search("ÉQUIPE"))
         assertEquals(listOf(elodie), m.search("(1) 23-45"))
         assertEquals(listOf(elodie), m.search("+33 (1) 23-45"))
-        assertEquals(listOf(bob), m.search("555-123-4567"))
+        assertEquals(listOf(bob), m.search("555-890-4567"))
         assertTrue(m.search("no-match").isEmpty())
 
         val updated = m.save(elodie.id, ContactDraft("Zara Updated", "+44 (20) 7946-0958", "zara@newdomain.io", "Updated"))
@@ -144,7 +144,7 @@ class ContactsTest {
         failure(ContactError.Storage) { m.save(bob.id, ContactDraft("Rolled Back", "999")) }
         repo.failWrite = false
         assertTrue(m.search("rolled back").isEmpty())
-        assertEquals(listOf(bob), m.search("555-123-4567"))
+        assertEquals(listOf(bob), m.search("555-890-4567"))
 
         m.delete(bob.id)
         assertTrue(m.search("bob").isEmpty())

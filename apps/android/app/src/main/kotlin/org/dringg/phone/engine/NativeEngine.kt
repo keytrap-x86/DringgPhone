@@ -363,6 +363,7 @@ class NativeEngine private constructor(
             BEvent.HistoryChanged -> Event.HistoryChanged
             is BEvent.AudioStateChanged -> Event.AudioStateChanged(AudioState.fromRaw(e.state.raw), e.reason ?: "")
             is BEvent.PresenceChanged -> Event.PresenceChanged(PresenceId(e.subscription.raw), AccountId(e.account.raw), ContactAvailability.fromRaw(e.state.raw), e.remoteUri, e.sipStatus, e.reason)
+            is BEvent.CallRecording -> Event.Unknown(10)
             is BEvent.Unknown -> Event.Unknown(e.type)
         }
     }

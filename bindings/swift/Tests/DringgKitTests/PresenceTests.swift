@@ -23,7 +23,7 @@ final class PresenceTests: XCTestCase {
         let oldSize = try XCTUnwrap(MemoryLayout<dg_event>.offset(of: \.presence_id))
         XCTAssertEqual(oldSize, 88)
         XCTAssertEqual(MemoryLayout<dg_event>.offset(of: \.presence_state), 92)
-        XCTAssertEqual(MemoryLayout<dg_event>.size, 96)
+        XCTAssertEqual(MemoryLayout<dg_event>.size, 112)
         let raw = UnsafeMutableRawPointer.allocate(byteCount: oldSize, alignment: MemoryLayout<dg_event>.alignment)
         defer { raw.deallocate() }
         raw.initializeMemory(as: UInt8.self, repeating: 0, count: oldSize)

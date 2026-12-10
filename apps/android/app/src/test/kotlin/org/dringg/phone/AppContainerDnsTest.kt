@@ -99,7 +99,7 @@ class AppContainerDnsTest {
             assertTrue("setDnsServers must run before handleNetworkChange: $calls", setIdx < netIdx)
 
             val lines = container.logs.lines()
-            val info = lines.find { it.severity == LogSeverity.Info && it.message.contains("updated DNS servers (1 -> 2 servers)") }
+            val info = lines.find { it.level == LogSeverity.Info && it.message.contains("updated DNS servers (1 -> 2 servers)") }
             assertTrue("expected info log for DNS update, got $lines", info != null)
             val allText = lines.joinToString("\n") { it.message }
             assertFalse(allText.contains("until the app is restarted"))
@@ -148,7 +148,7 @@ class AppContainerDnsTest {
             val netIdx = calls.indexOf("handleNetworkChange")
             assertTrue(setIdx >= 0 && netIdx > setIdx)
             assertTrue(container.logs.lines().any {
-                it.severity == LogSeverity.Info && it.message.contains("updated DNS servers (0 -> 2 servers)")
+                it.level == LogSeverity.Info && it.message.contains("updated DNS servers (0 -> 2 servers)")
             })
         } finally {
             container.shutdownForManualExit()
@@ -187,14 +187,14 @@ class AppContainerDnsTest {
             withTimeout(3_000) { container.store.stateFlow.first { it.engine == EngineStatus.Running } }
             container.queue.submit { }.await()
 
-            engine.failOp("setDnsServers", EngineException.fromStatus(2, "engine busy"))
+            engine.failNext("setDnsServers", EngineException.fromStatus(2, "engine busy"), 1)
             monitor.emit(wifi(listOf("198.51.100.2")))
             withTimeout(3_000) {
-                while (container.logs.lines().none { it.severity == LogSeverity.Warn && it.message.contains("failed to update DNS servers") }) {
+                while (container.logs.lines().none { it.level == LogSeverity.Warn && it.message.contains("failed to update DNS servers") }) {
                     delay(10)
                 }
             }
-            val warn = container.logs.lines().last { it.severity == LogSeverity.Warn }
+            val warn = container.logs.lines().last { it.level == LogSeverity.Warn }
             assertTrue(warn.message.contains("failed to update DNS servers (1 -> 1 servers)"))
             assertFalse(warn.message.contains("198.51.100.2"))
 
@@ -202,7 +202,7 @@ class AppContainerDnsTest {
             monitor.emit(wifi(listOf("198.51.100.2")))
             awaitCalls(engine) { calls -> calls.contains("setDnsServers:198.51.100.2") }
             assertTrue(container.logs.lines().any {
-                it.severity == LogSeverity.Info && it.message.contains("updated DNS servers (1 -> 1 servers)")
+                it.level == LogSeverity.Info && it.message.contains("updated DNS servers (1 -> 1 servers)")
             })
         } finally {
             container.shutdownForManualExit()

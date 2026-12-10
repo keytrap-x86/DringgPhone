@@ -278,9 +278,11 @@ class PresentationTest {
         assertEquals("SIP 403 Forbidden", f.technicalDetail)
         assertEquals("Registering\u2026", registrationPresentation(RegistrationState.InProgress, 0, "", on).text)
         assertEquals(Colors.STATE_OK, registrationPresentation(RegistrationState.Registered, 200, "OK", on).color)
-        assertEquals("Connection failed", registrationPresentation(RegistrationState.Failed, 0, "", on).text)
+        assertEquals("Failed", registrationPresentation(RegistrationState.Failed, 0, "", on).text)
         assertEquals("Not registered", registrationPresentation(RegistrationState.Unregistered, 0, "", on).text)
-        assertEquals("x", registrationPresentation(RegistrationState.Unknown(42), 0, "x", on).detail)
+        val unk = registrationPresentation(RegistrationState.Unknown(42), 0, "x", on)
+        assertNull(unk.detail)
+        assertEquals("x", unk.technicalDetail)
     }
 
     @Test

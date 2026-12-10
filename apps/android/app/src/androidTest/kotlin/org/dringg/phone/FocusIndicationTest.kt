@@ -99,7 +99,7 @@ class FocusIndicationTest {
                     )
                     TextButton(onClick = {}, modifier = Modifier.testTag("textButton")) { Text("Action") }
                     OutlinedButton(onClick = {}, modifier = Modifier.testTag("outlinedButton")) { Text("Outline") }
-                    BottomNavigation(selected = Tab.Keypad, callCount = 0, callsTitle = "Calls", onSelect = {})
+                    BottomNavigation(selected = Tab.Keypad, missed = 0, onSelect = {})
                 }
             }
         }

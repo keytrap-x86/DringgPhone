@@ -78,6 +78,8 @@ import org.dringg.app.core.domain.Uuid
 import org.dringg.app.core.intents.Meta
 import org.dringg.app.core.presentation.AccountForm
 import org.dringg.app.core.presentation.AppStatus
+import org.dringg.phone.ui.components.LocalSnackbarHostState
+import org.dringg.phone.ui.components.copyWithFeedback
 import org.dringg.app.core.presentation.AppearanceMode
 import org.dringg.app.core.presentation.DiagnosticsLogLevel
 import org.dringg.app.core.presentation.Field
@@ -555,7 +557,9 @@ class DiagnosticsActions(
 fun DiagnosticsScreen(levelThisLaunch: DiagnosticsLogLevel, nextLevel: DiagnosticsLogLevel, actions: DiagnosticsActions, modifier: Modifier = Modifier) {
     var report by remember { mutableStateOf("") }
     val context = LocalContext.current
+    val snackbarHostState = LocalSnackbarHostState.current
     val scope = rememberCoroutineScope()
+    val copiedLabel = stringResource(R.string.copied_diagnostics)
     val shareChooserTitle = stringResource(R.string.diag_share_chooser)
     val backLabel = stringResource(R.string.action_back)
     // Refreshed once a second only while the screen is shown.
@@ -575,7 +579,7 @@ fun DiagnosticsScreen(levelThisLaunch: DiagnosticsLogLevel, nextLevel: Diagnosti
             style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 12.dp)) {
-            OutlinedButton(onClick = { scope.launch { copy(context, actions.text()) } }) {
+            OutlinedButton(onClick = { scope.launch { copyWithFeedback(context, actions.text(), copiedLabel, snackbarHostState, scope) } }) {
                 Icon(DringgIcons.Copy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.action_copy))
             }
             OutlinedButton(onClick = {

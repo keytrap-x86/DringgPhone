@@ -37,6 +37,10 @@ import org.dringg.app.core.design.MobileSize
 import org.dringg.app.core.presentation.PickupAction
 import org.dringg.phone.R
 import org.dringg.phone.ui.ContactsController
+import org.dringg.phone.ui.components.EmptyState
+import org.dringg.phone.ui.components.LocalSnackbarHostState
+import org.dringg.phone.ui.components.copyWithFeedback
+import org.dringg.phone.ui.theme.DringgIcons
 import org.dringg.phone.ui.theme.color
 
 @Composable
@@ -55,6 +59,9 @@ fun ContactsScreen(
         onStopOrDispose { controller.setPresenceActive(false) }
     }
     val context = LocalContext.current
+    val snackbarHostState = LocalSnackbarHostState.current
+    val scope = rememberCoroutineScope()
+    val copiedLabel = stringResource(R.string.copied_number)
     var deleting by remember { mutableStateOf<Contact?>(null) }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) controller.importFrom { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("document unavailable") }
@@ -83,7 +90,29 @@ fun ContactsScreen(
         if (state.exported) Text(stringResource(R.string.contacts_exported), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         if (state.total > 0 && callDisabledReason != null) Text(callDisabledReason, Modifier.testTag("contactsCallDisabledReason"), style = MaterialTheme.typography.bodySmall)
         if (state.rows.size > ContactsPresence.LIMIT) Text(pluralStringResource(R.plurals.contacts_presence_limit, ContactsPresence.LIMIT, ContactsPresence.LIMIT), style = MaterialTheme.typography.bodySmall)
-        if (state.loaded && state.rows.isEmpty()) Text(stringResource(if (state.query.isBlank()) R.string.contacts_empty else R.string.contacts_no_matches), Modifier.padding(vertical = 24.dp))
+        if (state.loaded && state.rows.isEmpty()) {
+            if (state.query.isBlank()) {
+                EmptyState(
+                    icon = DringgIcons.Contacts,
+                    title = stringResource(R.string.contacts_empty_title),
+                    body = stringResource(R.string.contacts_empty),
+                    modifier = Modifier.weight(1f).fillMaxWidth().testTag("contactsEmpty"),
+                ) {
+                    Button(onClick = { controller.edit(null) }, enabled = enabled, modifier = Modifier.testTag("contactsEmptyAdd")) {
+                        Text(stringResource(R.string.contacts_add))
+                    }
+                    OutlinedButton(onClick = { importLauncher.launch(arrayOf("*/*")) }, enabled = enabled, modifier = Modifier.testTag("contactsEmptyImport")) {
+                        Text(stringResource(R.string.contacts_import))
+                    }
+                }
+            } else {
+                EmptyState(
+                    icon = DringgIcons.Contacts,
+                    title = stringResource(R.string.contacts_no_matches),
+                    modifier = Modifier.weight(1f).fillMaxWidth().testTag("contactsNoMatches"),
+                )
+            }
+        } else {
         LazyColumn(Modifier.weight(1f).testTag("contactsList"), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
             items(state.rows, key = { it.id.toString() }) { contact ->
                 OutlinedCard(Modifier.fillMaxWidth().testTag("contact_${contact.id}")) {
@@ -106,13 +135,14 @@ fun ContactsScreen(
                             TextButton(onClick = { call(contact.address) }, enabled = enabled && callDisabledReason == null, modifier = Modifier.testTag("contactCall_${contact.id}")) { Text(stringResource(R.string.contacts_call)) }
                             TextButton(onClick = { controller.edit(contact) }, enabled = enabled, modifier = Modifier.testTag("contactEdit_${contact.id}")) { Text(stringResource(R.string.contacts_edit)) }
                             TextButton(onClick = {
-                                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(contact.name, contact.address))
+                                copyWithFeedback(context, contact.address, copiedLabel, snackbarHostState, scope, label = contact.name)
                             }, enabled = enabled) { Text(stringResource(R.string.contacts_copy)) }
                         }
                         TextButton(onClick = { deleting = contact }, enabled = enabled, modifier = Modifier.testTag("contactDelete_${contact.id}")) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
+        }
         }
     }
     state.draft?.let { draft ->

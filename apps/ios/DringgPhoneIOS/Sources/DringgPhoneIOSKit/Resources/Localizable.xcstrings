@@ -101,12 +101,32 @@
         }
       }
     },
+    "Add a contact or import a CSV file.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajoutez un contact ou importez un fichier CSV."
+          }
+        }
+      }
+    },
     "Add an account to make calls.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Ajoutez un compte pour passer des appels."
+          }
+        }
+      }
+    },
+    "Add contact": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter un contact"
           }
         }
       }
@@ -360,6 +380,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Appels sur cet iPhone"
+          }
+        }
+      }
+    },
+    "Calls you make and receive appear here.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les appels que vous passez et recevez apparaissent ici."
           }
         }
       }
@@ -914,6 +944,16 @@
         }
       }
     },
+    "Import CSV": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importer CSV"
+          }
+        }
+      }
+    },
     "Import CSV…": {
       "localizations": {
         "fr": {
@@ -1010,6 +1050,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Laissez vide pour conserver le mot de passe enregistré."
+          }
+        }
+      }
+    },
+    "Loading call history…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chargement de l’historique des appels…"
           }
         }
       }
@@ -1124,12 +1174,32 @@
         }
       }
     },
+    "No calls yet": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun appel pour l’instant"
+          }
+        }
+      }
+    },
     "No calls yet.\nCalls you make and receive appear here.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Aucun appel pour l’instant.\nLes appels que vous passez et recevez s’affichent ici."
+          }
+        }
+      }
+    },
+    "No contacts yet": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun contact pour l’instant"
           }
         }
       }
@@ -1281,6 +1351,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sur le haut-parleur"
+          }
+        }
+      }
+    },
+    "Open Keypad": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir le clavier"
           }
         }
       }

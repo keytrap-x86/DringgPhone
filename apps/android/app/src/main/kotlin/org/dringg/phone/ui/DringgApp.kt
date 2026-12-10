@@ -27,9 +27,11 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,7 +53,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import org.dringg.app.core.design.Colors
 import org.dringg.app.core.design.MobileSize
 import org.dringg.app.core.presentation.AppStatus
+import org.dringg.phone.ui.components.DringgSnackbarHost
 import org.dringg.phone.ui.components.ErrorBanner
+import org.dringg.phone.ui.components.LocalSnackbarHostState
 import org.dringg.phone.ui.screens.AccountFormScreen
 import org.dringg.phone.ui.screens.CallActions
 import org.dringg.phone.ui.screens.CallsScreen
@@ -176,6 +180,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
         HistoryActions(
             callBack = { id -> mic.run { vm.callBack(id) } }, delete = { vm.deleteHistory(it) },
             clearAll = { vm.clearHistory() }, loadMoreIfNeeded = vm::loadMoreHistoryIfNeeded, dismissError = vm::dismissHistoryError,
+            openKeypad = { vm.selectTab(Tab.Keypad) },
         )
     }
     val settingsActions = remember(vm, openAppSettings, exitApp) {
@@ -189,12 +194,16 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
         )
     }
 
+    val snackbarHostState = remember { SnackbarHostState() }
+
     BackHandler(enabled = transfer != null || move != null || overlay != null || tab != Tab.Keypad) { vm.back() }
 
-    Scaffold(
-        containerColor = Colors.BG.color(),
-        bottomBar = { if (overlay == null) BottomNavigation(tab, state.missedCalls.size, AppStatus.callsTabTitle(state), vm::selectTab) },
-    ) { padding ->
+    CompositionLocalProvider(LocalSnackbarHostState provides snackbarHostState) {
+        Scaffold(
+            containerColor = Colors.BG.color(),
+            snackbarHost = { DringgSnackbarHost(snackbarHostState) },
+            bottomBar = { if (overlay == null) BottomNavigation(tab, state.missedCalls.size, AppStatus.callsTabTitle(state), vm::selectTab) },
+        ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             state.lastError?.let { ErrorBanner(it, vm::dismissError, Modifier.fillMaxWidth().padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp)) }
             inlineError?.let { ErrorBanner(it, vm::dismissInlineError, Modifier.fillMaxWidth().padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp)) }
@@ -271,6 +280,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
                 }
             }
         }
+    }
     }
     transfer?.let { t -> TransferSheet(t, vm::transferDestinationChanged, vm::submitTransfer, vm::closeTransfer) }
     move?.let { m -> org.dringg.phone.ui.screens.MoveSheet(m, vm::toggleMoveTarget, vm::submitMove, vm::closeMove) }

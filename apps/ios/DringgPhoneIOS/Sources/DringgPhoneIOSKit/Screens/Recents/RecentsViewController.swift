@@ -74,7 +74,8 @@ final class RecentsViewController: UITableViewController {
     private let env: AppEnvironment
     private var observation: ObservationLoop?
     private var rows: [HistoryRowPresentation] = []
-    private let emptyLabel = UILabel.dg(.body, color: DGColor.textSecondary)
+    private let skeletonView = HistorySkeletonView()
+    private let emptyStateView = EmptyStateView()
     private var callingBack = false
 
     init(env: AppEnvironment) {
@@ -90,16 +91,6 @@ final class RecentsViewController: UITableViewController {
         tableView.backgroundColor = .dg(DGColor.bg)
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = DGMobile.row + 16
-        emptyLabel.textAlignment = .center
-        let bg = UIView()
-        bg.addSubview(emptyLabel)
-        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            emptyLabel.leadingAnchor.constraint(equalTo: bg.layoutMarginsGuide.leadingAnchor),
-            emptyLabel.trailingAnchor.constraint(equalTo: bg.layoutMarginsGuide.trailingAnchor),
-            emptyLabel.centerYAnchor.constraint(equalTo: bg.centerYAnchor),
-        ])
-        tableView.backgroundView = bg
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Clear"), primaryAction: UIAction { [weak self] _ in self?.confirmClear() })
         observation = ObservationLoop { [weak self] in self?.render() }
         Task { await env.history.reload() }
@@ -114,13 +105,25 @@ final class RecentsViewController: UITableViewController {
             tableView.reloadData()
         }
         if let reason = h.unavailableReason, env.store.persistence != .unknown {
-            emptyLabel.text = reason
-        } else if h.loaded && rows.isEmpty {
-            emptyLabel.text = L("No calls yet.\nCalls you make and receive appear here.")
+            emptyStateView.apply(symbol: "exclamationmark.triangle", title: reason)
+            tableView.backgroundView = emptyStateView
+        } else if !h.loaded {
+            tableView.backgroundView = skeletonView
+        } else if rows.isEmpty {
+            emptyStateView.apply(
+                symbol: "clock",
+                title: L("No calls yet"),
+                body: L("Calls you make and receive appear here."),
+                actions: [
+                    EmptyStateView.Action(title: L("Open Keypad"), primary: true) { [weak self] in
+                        self?.env.navigation.tab = .keypad
+                    }
+                ]
+            )
+            tableView.backgroundView = emptyStateView
         } else {
-            emptyLabel.text = nil
+            tableView.backgroundView = nil
         }
-        emptyLabel.isHidden = emptyLabel.text == nil
         navigationItem.rightBarButtonItem?.isEnabled = !rows.isEmpty
         if let e = h.error {
             h.dismissError()
@@ -176,7 +179,10 @@ final class RecentsViewController: UITableViewController {
                 items.append(UIAction(title: L("Call Back"), image: UIImage(systemName: "phone")) { _ in self?.callBack(e) })
             }
             if let copy = r.copyText {
-                items.append(UIAction(title: L("Copy Number or Address"), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = copy })
+                items.append(UIAction(title: L("Copy Number or Address"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+                    UIPasteboard.general.string = copy
+                    if let self { ToastBannerView.show(in: self, message: L("Number copied")) }
+                })
             }
             items.append(UIAction(title: L("Delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
                 guard let self else { return }

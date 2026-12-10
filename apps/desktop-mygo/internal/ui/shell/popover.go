@@ -139,8 +139,9 @@ func (w *Window) accountRow(c *ui.Context, env theme.Env, loc i18n.Localizer, a 
 							w.OpenSettings(nav.EditAccount(a.Profile))
 						}
 					case present.NoticeTryAgain:
+						busy := w.retrying[a.Profile]
 						if kit.Button(c, kit.ButtonProps{Key: "retry", Label: loc.T(i18n.TryAgain), AccessLabel: loc.Tr(i18n.TryAgainRegister, i18n.A("name", a.Title)),
-							Variant: kit.VariantOutline, Size: kit.SizeSm}).Clicked() {
+							Variant: kit.VariantOutline, Size: kit.SizeSm, Disabled: busy, Busy: busy}).Clicked() && !busy {
 							w.retryRegistration(a.Profile)
 						}
 					}
@@ -155,7 +156,14 @@ func (w *Window) accountRow(c *ui.Context, env theme.Env, loc i18n.Localizer, a 
 
 // retryRegistration asks the core to register the account again (SLOW lane); a failure is shown in the error band.
 func (w *Window) retryRegistration(profile domain.UUID) {
-	w.core.RetryRegistration(profile, func(err error) { w.ShowError(err) })
+	if w.retrying[profile] {
+		return
+	}
+	w.retrying[profile] = true
+	w.core.RetryRegistration(profile, func(err error) {
+		delete(w.retrying, profile)
+		w.ShowError(err)
+	})
 }
 
 // ringBlock says where the calls of an account ring and offers the choice (UI-081..084).

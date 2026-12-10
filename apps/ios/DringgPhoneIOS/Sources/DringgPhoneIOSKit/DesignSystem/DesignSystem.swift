@@ -298,3 +298,330 @@ extension UIView {
         ])
     }
 }
+
+/// Non-modal elevated confirmation toast (spec 7: elev-2, green check icon, 4 s auto-dismiss, VoiceOver announcement).
+/// Never intercepts touches so incoming call banners and active call controls remain unobstructed.
+@MainActor
+public final class ToastBannerView: UIView {
+    private static let tagID = 0xD121_0001
+    private let icon = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
+    private let label = UILabel.dg(.body, color: DGColor.text)
+    private var dismissTask: Task<Void, Never>?
+
+    public init(message: String) {
+        super.init(frame: .zero)
+        tag = Self.tagID
+        isUserInteractionEnabled = false
+        backgroundColor = .dg(DGColor.surfaceRaised)
+        layer.cornerRadius = DGRadius.xl
+        layer.borderWidth = 1
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOffset = CGSize(width: 0, height: 4)
+        layer.shadowRadius = 12
+
+        icon.tintColor = .dg(DGColor.stateOk)
+        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: DGMobile.icon, weight: .medium)
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        icon.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        label.text = message
+        label.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont.systemFont(ofSize: 15, weight: .medium))
+
+        let row = UIStackView(arrangedSubviews: [icon, label])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = DGSpace.s2
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: DGSpace.s4),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -DGSpace.s4),
+            row.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+        ])
+
+        isAccessibilityElement = true
+        accessibilityTraits = .staticText
+        accessibilityLabel = message
+        updateShadowAndBorder()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: ToastBannerView, _: UITraitCollection) in
+            self.updateShadowAndBorder()
+        }
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    private func updateShadowAndBorder() {
+        layer.borderColor = UIColor.dg(DGColor.borderSubtle).resolvedColor(with: traitCollection).cgColor
+        layer.shadowOpacity = traitCollection.userInterfaceStyle == .dark ? 0.40 : 0.16
+    }
+
+    /// Shows a 4-second non-modal confirmation toast anchored above the bottom safe area (or tab bar)
+    /// and posts a single VoiceOver announcement.
+    public static func show(in viewController: UIViewController, message: String, duration: TimeInterval = 4.0) {
+        let host: UIView = viewController.navigationController?.view ?? viewController.view
+        host.subviews.filter { $0.tag == Self.tagID }.forEach {
+            ($0 as? ToastBannerView)?.dismissTask?.cancel()
+            $0.removeFromSuperview()
+        }
+        let toast = ToastBannerView(message: message)
+        toast.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(toast)
+        let safe = host.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            toast.centerXAnchor.constraint(equalTo: host.centerXAnchor),
+            toast.leadingAnchor.constraint(greaterThanOrEqualTo: safe.leadingAnchor, constant: DGMobile.gutter),
+            toast.trailingAnchor.constraint(lessThanOrEqualTo: safe.trailingAnchor, constant: -DGMobile.gutter),
+            toast.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -DGSpace.s4),
+        ])
+        if UIAccessibility.isReduceMotionEnabled {
+            toast.alpha = 1
+        } else {
+            toast.alpha = 0
+            toast.transform = CGAffineTransform(translationX: 0, y: 8)
+            UIView.animate(withDuration: DGMotion.base.duration, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                toast.alpha = 1
+                toast.transform = .identity
+            }
+        }
+        UIAccessibility.post(notification: .announcement, argument: message)
+        toast.dismissTask = Task { @MainActor [weak toast] in
+            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+            guard !Task.isCancelled, let toast else { return }
+            if UIAccessibility.isReduceMotionEnabled {
+                toast.removeFromSuperview()
+            } else {
+                UIView.animate(withDuration: DGMotion.base.duration, animations: {
+                    toast.alpha = 0
+                }, completion: { _ in
+                    toast.removeFromSuperview()
+                })
+            }
+        }
+    }
+}
+
+/// Layout-preserving loading skeleton for initial call history loads.
+/// Matches `DGMobile.row` height and respects `UIAccessibility.isReduceMotionEnabled`.
+@MainActor
+public final class HistorySkeletonView: UIView {
+    private var placeholders: [UIView] = []
+    private var reduceMotionObserver: NSObjectProtocol?
+
+    public init(rowCount: Int = 6) {
+        super.init(frame: .zero)
+        backgroundColor = .dg(DGColor.bg)
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
+        ])
+        for index in 0..<rowCount {
+            stack.addArrangedSubview(makeRow(index: index))
+        }
+        isAccessibilityElement = true
+        accessibilityTraits = .staticText
+        accessibilityLabel = L("Loading call history…")
+        reduceMotionObserver = NotificationCenter.default.addObserver(
+            forName: UIAccessibility.reduceMotionStatusDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateAnimation() }
+        }
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    deinit {
+        if let reduceMotionObserver { NotificationCenter.default.removeObserver(reduceMotionObserver) }
+    }
+
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updateAnimation()
+    }
+
+    private func makeRow(index: Int) -> UIView {
+        let container = UIView()
+        container.backgroundColor = .dg(DGColor.surface)
+        let icon = UIView()
+        icon.backgroundColor = .dg(DGColor.surfaceSunken)
+        icon.layer.cornerRadius = 12
+        icon.translatesAutoresizingMaskIntoConstraints = false
+
+        let titleBar = UIView()
+        titleBar.backgroundColor = .dg(DGColor.surfaceSunken)
+        titleBar.layer.cornerRadius = DGRadius.sm
+        titleBar.translatesAutoresizingMaskIntoConstraints = false
+
+        let subtitleBar = UIView()
+        subtitleBar.backgroundColor = .dg(DGColor.surfaceSunken)
+        subtitleBar.layer.cornerRadius = DGRadius.sm
+        subtitleBar.translatesAutoresizingMaskIntoConstraints = false
+
+        let durationBar = UIView()
+        durationBar.backgroundColor = .dg(DGColor.surfaceSunken)
+        durationBar.layer.cornerRadius = DGRadius.sm
+        durationBar.translatesAutoresizingMaskIntoConstraints = false
+
+        let separator = UIView()
+        separator.backgroundColor = .dg(DGColor.borderSubtle)
+        separator.translatesAutoresizingMaskIntoConstraints = false
+
+        placeholders.append(contentsOf: [icon, titleBar, subtitleBar, durationBar])
+
+        container.addSubview(icon)
+        container.addSubview(titleBar)
+        container.addSubview(subtitleBar)
+        container.addSubview(durationBar)
+        container.addSubview(separator)
+
+        let titleMultiplier: CGFloat = index.isMultiple(of: 2) ? 0.50 : 0.38
+        let subtitleMultiplier: CGFloat = index.isMultiple(of: 2) ? 0.65 : 0.52
+        NSLayoutConstraint.activate([
+            container.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.row + 16),
+            icon.leadingAnchor.constraint(equalTo: container.layoutMarginsGuide.leadingAnchor),
+            icon.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 24),
+            icon.heightAnchor.constraint(equalToConstant: 24),
+
+            titleBar.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: DGSpace.s3),
+            titleBar.topAnchor.constraint(equalTo: container.topAnchor, constant: DGSpace.s4),
+            titleBar.heightAnchor.constraint(equalToConstant: 14),
+            titleBar.widthAnchor.constraint(equalTo: container.widthAnchor, multiplier: titleMultiplier),
+
+            subtitleBar.leadingAnchor.constraint(equalTo: titleBar.leadingAnchor),
+            subtitleBar.topAnchor.constraint(equalTo: titleBar.bottomAnchor, constant: DGSpace.s2),
+            subtitleBar.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -DGSpace.s4),
+            subtitleBar.heightAnchor.constraint(equalToConstant: 11),
+            subtitleBar.widthAnchor.constraint(equalTo: container.widthAnchor, multiplier: subtitleMultiplier),
+
+            durationBar.trailingAnchor.constraint(equalTo: container.layoutMarginsGuide.trailingAnchor),
+            durationBar.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            durationBar.widthAnchor.constraint(equalToConstant: 40),
+            durationBar.heightAnchor.constraint(equalToConstant: 12),
+
+            separator.leadingAnchor.constraint(equalTo: titleBar.leadingAnchor),
+            separator.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            separator.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            separator.heightAnchor.constraint(equalToConstant: 0.5),
+        ])
+        return container
+    }
+
+    private func updateAnimation() {
+        for v in placeholders {
+            v.layer.removeAnimation(forKey: "skeletonPulse")
+            if window == nil || UIAccessibility.isReduceMotionEnabled {
+                v.alpha = 0.65
+            } else {
+                v.alpha = 1
+                let anim = CABasicAnimation(keyPath: "opacity")
+                anim.fromValue = 0.35
+                anim.toValue = 0.85
+                anim.duration = 0.9
+                anim.autoreverses = true
+                anim.repeatCount = .infinity
+                anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                v.layer.add(anim, forKey: "skeletonPulse")
+            }
+        }
+    }
+}
+
+/// Shared actionable empty state view: icon, title, optional body explanation, and optional inline action buttons.
+@MainActor
+public final class EmptyStateView: UIView {
+    public struct Action {
+        public let title: String
+        public let primary: Bool
+        public let enabled: Bool
+        public let handler: @MainActor () -> Void
+
+        public init(title: String, primary: Bool = false, enabled: Bool = true, handler: @escaping @MainActor () -> Void) {
+            self.title = title
+            self.primary = primary
+            self.enabled = enabled
+            self.handler = handler
+        }
+    }
+
+    private let iconContainer = UIView()
+    private let iconView = UIImageView()
+    private let titleLabel = UILabel.dg(.title, color: DGColor.text)
+    private let bodyLabel = UILabel.dg(.body, color: DGColor.textSecondary)
+    private let actionsStack = UIStackView()
+
+    public init() {
+        super.init(frame: .zero)
+        iconContainer.backgroundColor = .dg(DGColor.surfaceSunken)
+        iconContainer.layer.cornerRadius = DGRadius.xl
+        iconContainer.translatesAutoresizingMaskIntoConstraints = false
+        iconView.tintColor = .dg(DGColor.textSecondary)
+        iconView.contentMode = .scaleAspectFit
+        iconView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 28, weight: .regular)
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconContainer.addSubview(iconView)
+        NSLayoutConstraint.activate([
+            iconContainer.widthAnchor.constraint(equalToConstant: 56),
+            iconContainer.heightAnchor.constraint(equalToConstant: 56),
+            iconView.centerXAnchor.constraint(equalTo: iconContainer.centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: iconContainer.centerYAnchor),
+        ])
+
+        titleLabel.textAlignment = .center
+        bodyLabel.textAlignment = .center
+
+        actionsStack.axis = .horizontal
+        actionsStack.spacing = DGSpace.s3
+        actionsStack.alignment = .center
+        actionsStack.distribution = .fill
+
+        let stack = UIStackView(arrangedSubviews: [iconContainer, titleLabel, bodyLabel, actionsStack])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = DGSpace.s2
+        stack.setCustomSpacing(DGSpace.s4, after: iconContainer)
+        stack.setCustomSpacing(DGSpace.s5, after: bodyLabel)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: layoutMarginsGuide.leadingAnchor, constant: DGSpace.s4),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: layoutMarginsGuide.trailingAnchor, constant: -DGSpace.s4),
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    public func apply(symbol: String, title: String, body: String? = nil, actions: [Action] = []) {
+        iconView.image = UIImage(systemName: symbol)
+        titleLabel.text = title
+        bodyLabel.text = body
+        bodyLabel.isHidden = body?.isEmpty ?? true
+        actionsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for action in actions {
+            var cfg = action.primary ? UIButton.Configuration.filled() : UIButton.Configuration.bordered()
+            cfg.title = action.title
+            cfg.cornerStyle = .medium
+            if action.primary {
+                cfg.baseBackgroundColor = .dg(DGColor.accent)
+                cfg.baseForegroundColor = .dg(DGColor.onAccent)
+            } else {
+                cfg.baseForegroundColor = .dg(DGColor.accent)
+            }
+            let button = UIButton(configuration: cfg, primaryAction: UIAction { _ in
+                MainActor.assumeIsolated { action.handler() }
+            })
+            button.isEnabled = action.enabled
+            button.titleLabel?.adjustsFontForContentSizeCategory = true
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+            actionsStack.addArrangedSubview(button)
+        }
+        actionsStack.isHidden = actions.isEmpty
+    }
+}

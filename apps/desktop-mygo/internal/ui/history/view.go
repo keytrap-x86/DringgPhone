@@ -116,7 +116,13 @@ func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 				kit.Text(c, msg, tokens.FieldHelp).TextColor(env.P.TextSecondary).Role(ui.RoleStatus)
 			})
 		case len(d.data.entries) == 0:
-			kit.EmptyState(c, kit.EmptyStateProps{Key: "empty", Icon: kit.IconPhone, Title: loc.T(i18n.NoCallsYet), Body: loc.T(i18n.NoCallsYetDetail), Fill: true})
+			kit.EmptyState(c, kit.EmptyStateProps{Key: "empty", Icon: kit.IconPhone, Title: loc.T(i18n.NoCallsYet), Body: loc.T(i18n.NoCallsYetDetail), Fill: true,
+				Action: func() {
+					if kit.Button(c, kit.ButtonProps{Key: "open-dial", Label: tr(loc, strOpenKeypad), Icon: kit.IconGrid3x3, Variant: kit.VariantOutline,
+						Disabled: d.placing}).Clicked() {
+						d.svc.Go(shell.DestDial)
+					}
+				}})
 		default:
 			d.rows(c, env, loc, f, head)
 		}
@@ -490,7 +496,7 @@ func (d *Dest) actions(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 				}
 			}
 			if kit.Button(c, kit.ButtonProps{Key: "delete", Label: loc.T(i18n.Delete), AccessLabel: loc.Tr(i18n.DeleteCallFromHistory, i18n.A("name", p.Title)), Icon: kit.IconTrash2,
-				Variant: kit.VariantDestructive}).Clicked() && !repeat && !d.deleting {
+				Variant: kit.VariantDestructive, Disabled: d.deleting, Busy: d.deleting}).Clicked() && !repeat && !d.deleting {
 				d.deleteOne(it.e.ID, f.Compact())
 			}
 		})

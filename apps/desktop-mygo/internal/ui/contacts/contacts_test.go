@@ -975,3 +975,28 @@ func TestExportRefusesTheProtectedPath(t *testing.T) {
 		t.Fatalf("export elsewhere: %v %v", err, h.TT.Texts())
 	}
 }
+
+func TestEmptyBookInlineActions(t *testing.T) {
+	e := open(t, "en", 1040, 800, false)
+	kittest.Snapshot(t, e.h.TT, "desktop_contacts_empty")
+	var addBtns, importBtns []ui.AccessInfo
+	for _, n := range e.h.TT.AccessAll() {
+		if n.Role == ui.RoleButton && n.Name == "Add contact" {
+			addBtns = append(addBtns, n)
+		}
+		if n.Role == ui.RoleButton && n.Name == "Import CSV…" {
+			importBtns = append(importBtns, n)
+		}
+	}
+	if len(addBtns) < 2 || len(importBtns) < 2 {
+		t.Fatalf("expected inline Add contact (%d) and Import CSV (%d) buttons in empty state", len(addBtns), len(importBtns))
+	}
+	// Click the inline EmptyState Add contact button (the second one, after the header button).
+	b := addBtns[len(addBtns)-1].Bounds
+	e.h.TT.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	e.h.Settle()
+	if !e.h.Has("New contact") {
+		t.Fatalf("inline Add contact button did not open the form: %v", e.h.TT.Texts())
+	}
+}
+

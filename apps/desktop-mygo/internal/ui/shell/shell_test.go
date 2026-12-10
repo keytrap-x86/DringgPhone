@@ -587,3 +587,47 @@ func TestIncomingFocusRule(t *testing.T) {
 		t.Fatalf("asked %v", got)
 	}
 }
+
+func TestStatusPopoverRetryDisablesWhileInFlight(t *testing.T) {
+	h, _ := newH(t, uitest.Options{W: 1040, H: 800})
+	loc := tr(h)
+	b, _ := h.Fake.AddAccount("Home", "bob", "sip.example.net")
+	h.Fake.RegistrationFailed(b, 403, "Forbidden")
+	h.Fake.Publish()
+	h.Settle()
+	// Open the status popover from the status chip.
+	for _, n := range h.TT.AccessAll() {
+		if n.Role == ui.RoleButton && strings.Contains(n.Name, "Account status") {
+			h.TT.ClickAt(n.Bounds.X+n.Bounds.W/2, n.Bounds.Y+n.Bounds.H/2)
+			h.Settle()
+			break
+		}
+	}
+	retryLabel := loc.Tr(i18n.TryAgainRegister, i18n.A("name", "Home"))
+	btn, ok := h.TT.AccessByRole(ui.RoleButton, retryLabel)
+	if !ok {
+		t.Fatalf("missing Try again button %q in popover: %v", retryLabel, h.TT.Texts())
+	}
+	if btn.Disabled {
+		t.Fatal("Try again button should start enabled")
+	}
+	// Click Try again without draining lanes so RetryRegistration stays in flight.
+	h.TT.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
+	h.Step()
+	h.Step()
+	kittest.Snapshot(t, h.TT, "desktop_popover_retry_busy")
+	btnBusy, ok := h.TT.AccessByRole(ui.RoleButton, retryLabel)
+	if !ok {
+		t.Fatalf("Try again button disappeared while busy")
+	}
+	if !btnBusy.Disabled {
+		t.Fatal("Try again button should be disabled while RetryRegistration is in flight")
+	}
+	// Drain lanes so the retry callback completes and clears the retrying entry.
+	h.Lanes()
+	h.Settle()
+	if btnAfter, ok := h.TT.AccessByRole(ui.RoleButton, retryLabel); ok && btnAfter.Disabled {
+		t.Fatal("Try again button stayed disabled after RetryRegistration finished")
+	}
+}
+

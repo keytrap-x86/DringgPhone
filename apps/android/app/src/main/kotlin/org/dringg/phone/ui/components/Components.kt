@@ -1,5 +1,8 @@
 package org.dringg.phone.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.ui.res.stringResource
 import org.dringg.phone.R
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -8,12 +11,16 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,12 +29,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,8 +61,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.dringg.app.core.design.Colors
 import org.dringg.app.core.design.MobileSize
 import org.dringg.app.core.design.MotionTokens
@@ -264,5 +279,191 @@ fun PillButton(
             Spacer(Modifier.width(8.dp))
         }
         Text(text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+    }
+}
+
+/** Root snackbar host state provided by [org.dringg.phone.ui.DringgApp] for non-modal 4-second confirmations. */
+val LocalSnackbarHostState = compositionLocalOf<SnackbarHostState?> { null }
+
+/**
+ * Shared confirmation toast host (spec 7: in-app, non-modal, elev-2, 4 s for confirmations).
+ * Displays an elevated rounded surface with a green check icon and polite live-region semantics for TalkBack.
+ */
+@Composable
+fun DringgSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
+    SnackbarHost(hostState = hostState, modifier = modifier) { data ->
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = MobileSize.GUTTER.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(Radius.LG.dp),
+                color = Colors.SURFACE_RAISED.color(),
+                border = BorderStroke(1.dp, Colors.BORDER_SUBTLE.color()),
+                shadowElevation = 6.dp,
+                modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Icon(
+                        DringgIcons.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(MobileSize.ICON.dp),
+                        tint = Colors.STATE_OK.color(),
+                    )
+                    Text(
+                        text = data.visuals.message,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = Colors.TEXT.color(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Copies [text] to the system clipboard and displays a 4-second non-modal confirmation snackbar
+ * (Material3 [SnackbarDuration.Short] = 4000 ms) with polite TalkBack announcement.
+ */
+fun copyWithFeedback(
+    context: Context,
+    text: String,
+    confirmation: String,
+    snackbarHostState: SnackbarHostState?,
+    scope: CoroutineScope,
+    label: String = "Dringg Phone",
+) {
+    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text))
+    if (snackbarHostState != null) {
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message = confirmation, duration = SnackbarDuration.Short)
+        }
+    }
+}
+
+/**
+ * Layout-preserving loading skeleton for initial call history loads.
+ * Matches [MobileSize.ROW] row height and respects [reducedMotion].
+ */
+@Composable
+fun HistorySkeletonList(rowCount: Int = 6, modifier: Modifier = Modifier) {
+    val loadingDescription = stringResource(R.string.history_loading)
+    val placeholderAlpha = if (reducedMotion()) {
+        0.65f
+    } else {
+        val transition = rememberInfiniteTransition(label = "historySkeleton")
+        val a by transition.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 0.85f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "historySkeletonAlpha",
+        )
+        a
+    }
+    val barColor = Colors.SURFACE_SUNKEN.color()
+    Column(
+        modifier = modifier.clearAndSetSemantics { contentDescription = loadingDescription },
+    ) {
+        repeat(rowCount) { index ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = MobileSize.ROW.dp)
+                    .padding(horizontal = MobileSize.GUTTER.dp, vertical = 8.dp)
+                    .alpha(placeholderAlpha),
+            ) {
+                Box(Modifier.size(24.dp).clip(CircleShape).background(barColor))
+                Spacer(Modifier.width(24.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(if (index % 2 == 0) 0.55f else 0.42f)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(Radius.SM.dp))
+                            .background(barColor),
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth(if (index % 2 == 0) 0.72f else 0.60f)
+                            .height(11.dp)
+                            .clip(RoundedCornerShape(Radius.SM.dp))
+                            .background(barColor),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Box(
+                    Modifier
+                        .width(40.dp)
+                        .height(12.dp)
+                        .clip(RoundedCornerShape(Radius.SM.dp))
+                        .background(barColor),
+                )
+            }
+            HorizontalDivider(color = Colors.BORDER_SUBTLE.color(), modifier = Modifier.padding(start = 64.dp))
+        }
+    }
+}
+
+/**
+ * Shared actionable empty state: icon, title, optional body explanation, and optional inline action buttons.
+ */
+@Composable
+fun EmptyState(
+    icon: ImageVector,
+    title: String,
+    body: String? = null,
+    modifier: Modifier = Modifier,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier.padding(horizontal = 32.dp, vertical = 24.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(56.dp)
+                .clip(RoundedCornerShape(Radius.LG.dp))
+                .background(Colors.SURFACE_SUNKEN.color())
+                .clearAndSetSemantics { },
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp), tint = Colors.TEXT_SECONDARY.color())
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = Colors.TEXT.color(),
+            textAlign = TextAlign.Center,
+        )
+        if (body != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Colors.TEXT_SECONDARY.color(),
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (actions != null) {
+            Spacer(Modifier.height(20.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+                content = actions,
+            )
+        }
     }
 }

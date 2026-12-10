@@ -1838,12 +1838,12 @@
         }
       }
     },
-    "TLS needs the push gateway's CA certificate (Settings > Background calls); the phone engine cannot use the iPhone's system certificates yet.": {
+    "TLS is disabled in this configuration.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "TLS nécessite le certificat d’AC de la passerelle push (Réglages > Appels en arrière-plan) ; le moteur téléphonique ne peut pas encore utiliser les certificats système de l’iPhone."
+            "value": "TLS est désactivé dans cette configuration."
           }
         }
       }
@@ -1928,12 +1928,12 @@
         }
       }
     },
-    "The gateway's own CA (infrastructure/push-gateway/certs/ca/ca.crt). It is the only certificate authority the phone engine trusts for TLS; it takes effect the next time Dringg Phone starts.": {
+    "The gateway's own CA (infrastructure/push-gateway/certs/ca/ca.crt). It is trusted for TLS in addition to the iPhone's system certificates; it takes effect the next time Dringg Phone starts.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’AC propre à la passerelle (infrastructure/push-gateway/certs/ca/ca.crt). C’est la seule autorité de certification à laquelle le moteur téléphonique fait confiance pour TLS ; elle prend effet au prochain démarrage de Dringg Phone."
+            "value": "L’AC propre à la passerelle (infrastructure/push-gateway/certs/ca/ca.crt). Elle est reconnue pour TLS en plus des certificats système de l’iPhone ; elle prend effet au prochain démarrage de Dringg Phone."
           }
         }
       }
@@ -2234,16 +2234,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "le certificat d’AC de la passerelle n’a pas pu être utilisé : %@"
-          }
-        }
-      }
-    },
-    "this version cannot verify server certificates on iPhone yet (the phone engine has no access to the system certificate store).": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "cette version ne peut pas encore vérifier les certificats des serveurs sur iPhone (le moteur téléphonique n’a pas accès au magasin de certificats du système)."
           }
         }
       }

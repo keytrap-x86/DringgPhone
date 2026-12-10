@@ -189,13 +189,15 @@ SettingsDecision evaluate_ssl_trust_settings(const void*) { return SettingsDecis
 
 SystemResult load_system_anchors() {
     SystemResult r;
-    r.status = SystemStatus::unsupported;
 #if TARGET_OS_IPHONE
-    // iOS has no API to enumerate the system roots (no SecTrustCopyAnchorCertificates,
-    // no SecTrustSettings*). Verifying with SecTrust itself is CORE-040.
-    r.detail = "system trust store is not available on iOS; use DG_TLS_TRUST_FILE_ONLY with a CA bundle "
-               "(tls_ca_file)";
+    // iOS verifies against the system trust store natively through PJSIP's Apple SSL
+    // backend (PJ_SSL_SOCK_IMP_APPLE, Network.framework / SecTrust, CORE-040) without
+    // enumerating system root certificates.
+    r.status = SystemStatus::native;
+    r.bundle.source = "iOS system trust store (SecTrust)";
+    r.detail = "iOS system trust store (native SecTrust verification via Apple SSL)";
 #else
+    r.status = SystemStatus::unsupported;
     r.detail = "system trust store is not available on this Apple platform; use DG_TLS_TRUST_FILE_ONLY "
                "with a CA bundle (tls_ca_file)";
 #endif

@@ -254,7 +254,9 @@ final class LinkAndLaunchTests: XCTestCase {
     func testEngineConfigurationForIOS() {
         let c = IOSEngineSetup.configuration(nullAudio: true, databasePath: "/tmp/x.sqlite")
         XCTAssertEqual(c.audioSessionMode, .appControlled)
-        XCTAssertFalse(c.enableTLS)
+        XCTAssertTrue(c.enableTLS)
+        XCTAssertEqual(c.tlsTrustMode, .system)
+        XCTAssertNil(c.tlsCAFile)
         XCTAssertFalse(c.tlsInsecureSkipVerify)
         XCTAssertTrue(c.dnsServers.isEmpty, "the core reads the resolvers through libresolv")
         XCTAssertEqual(c.userAgent, "DringgPhone-iOS")

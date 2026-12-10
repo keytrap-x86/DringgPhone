@@ -140,6 +140,9 @@ if(APPLE)
   if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     # Keychain trust-store export (trust_store_apple.cpp, macOS only).
     target_link_libraries(dringg_core PRIVATE "-framework Security" "-framework CoreFoundation")
+  elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    # PJSIP's Apple SSL backend (PJ_SSL_SOCK_IMP_APPLE) uses Network.framework and Security.framework (SecTrust).
+    target_link_libraries(dringg_core PRIVATE "-framework Network" "-framework Security" "-framework CoreFoundation")
   endif()
   # iOS: PJSIP's CoreAudio backend needs AVFoundation, AudioToolbox and
   # Foundation; they come from the iOS libpjproject.pc (Libs.private).

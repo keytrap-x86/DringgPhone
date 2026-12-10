@@ -63,8 +63,7 @@ func TestFocusIndicatorIsKeyboardOnly(t *testing.T) {
 								continue
 							}
 							// only what is drawn with the Focus token counts (a selection fill or a hover tint is not the ring)
-							if near(a, pal.Focus) || near(a, pal.Focus.Alpha(tokens.RingAlpha).Over(pal.Surface)) || near(a, pal.Focus.Alpha(tokens.FieldRingAlpha).Over(pal.Surface)) ||
-								near(a, pal.DangerSolid.Alpha(0.2).Over(pal.Surface)) || near(a, pal.DangerSolid.Alpha(0.4).Over(pal.Surface)) { // the destructive variant rings in its own colour
+							if near(a, pal.Focus) || near(a, pal.Focus.Alpha(tokens.RingAlpha).Over(pal.Surface)) || near(a, pal.Focus.Alpha(tokens.FieldRingAlpha).Over(pal.Surface)) {
 								s.ring = append(s.ring, ringPixel{x, y, a})
 							}
 						}

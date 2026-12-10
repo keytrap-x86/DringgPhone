@@ -367,7 +367,7 @@ func TestDialKeyPixelsBothThemes(t *testing.T) {
 		tt, bounds = mk(false)
 		kittest.Tab(tt)
 		r := bounds()
-		ring := pal.Focus.Alpha(0.5).Over(pal.Surface)
+		ring := pal.Focus.Alpha(tokens.RingAlpha).Over(pal.Surface)
 		if got := kittest.Pixel(tt, r.X-1.5, r.Y+r.H/2); !kittest.Near(got, ring, 8) {
 			t.Errorf("dark=%v focus ring %+v, want %+v", dark, got, ring)
 		}

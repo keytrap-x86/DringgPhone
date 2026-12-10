@@ -55,7 +55,7 @@ func TestCheckboxLookTable(t *testing.T) {
 	}
 	off := CheckboxBoxLook(light, ui.CheckOff, State{}, false)
 	check("off bg", off.Background, ui.Transparent)
-	check("off border", off.Border, ui.Hex("#a6a09b"))
+	check("off border", off.Border, ui.Hex("#8a847f"))
 	if off.Mark != nil || off.Ringed {
 		t.Errorf("off %+v", off)
 	}
@@ -75,13 +75,16 @@ func TestCheckboxLookTable(t *testing.T) {
 	}
 	f := CheckboxBoxLook(light, ui.CheckOff, State{Focus: true}, false)
 	check("focus border", f.Border, ui.Hex("#013dc4"))
-	check("focus ring", f.Ring, ui.Hex("#013dc4").Alpha(0.5))
+	check("focus ring", f.Ring, ui.Hex("#013dc4").Alpha(tokens.RingAlpha))
 	if !f.Ringed {
 		t.Error("focus draws the ring")
 	}
 	iv := CheckboxBoxLook(light, ui.CheckOn, State{Focus: true}, true)
 	check("invalid border", iv.Border, ui.Hex("#c52c43"))
-	check("invalid ring", iv.Ring, ui.Hex("#c52c43").Alpha(0.2))
+	check("invalid ring", iv.Ring, ui.Hex("#013dc4").Alpha(tokens.RingAlpha))
+	ivDark := CheckboxBoxLook(dark, ui.CheckOff, State{Focus: true}, true)
+	check("invalid dark border", ivDark.Border, ui.Hex("#c52c43"))
+	check("invalid dark ring", ivDark.Ring, dark.P.Focus.Alpha(tokens.RingAlpha))
 	if CheckboxBoxLook(light, ui.CheckOff, State{Disabled: true, Focus: true}, false).Ringed {
 		t.Error("disabled shows no ring")
 	}
@@ -200,7 +203,7 @@ func TestCheckboxFocusRingKeyboardOnly(t *testing.T) {
 	h, tt := newCheckHarness(t, CheckboxProps{AccessLabel: "Option"}, kittest.Options{})
 	ring := func() ui.Color { return kittest.Pixel(tt, h.bounds.X-1.5, h.bounds.Y+8) }
 	kittest.Tab(tt)
-	want := tokens.Light.Accent.Alpha(0.5).Over(tokens.Light.Surface)
+	want := tokens.Light.Focus.Alpha(tokens.RingAlpha).Over(tokens.Light.Surface)
 	if got := ring(); !kittest.Near(got, want, 8) {
 		t.Errorf("ring %+v, want %+v", got, want)
 	}

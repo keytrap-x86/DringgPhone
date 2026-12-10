@@ -63,7 +63,7 @@ func TestSelectTriggerLookTable(t *testing.T) {
 	}
 	l := SelectTriggerLook(light, State{}, false)
 	check("light bg", l.Background, ui.Hex("#ffffff"))
-	check("light border", l.Border, ui.Hex("#a6a09b"))
+	check("light border", l.Border, ui.Hex("#8a847f"))
 	check("light fg", l.Foreground, ui.Hex("#0c0a09"))
 	check("dark bg", SelectTriggerLook(dark, State{}, false).Background, ui.Hex("#121212"))
 	check("hover", SelectTriggerLook(light, State{Hovered: true}, false).Background, ui.Hex("#f5f5f4"))

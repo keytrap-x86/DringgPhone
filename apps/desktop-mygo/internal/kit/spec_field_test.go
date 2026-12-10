@@ -109,7 +109,7 @@ func TestFieldFillBorderShadowPerTheme(t *testing.T) {
 			{"B-19 join code", InputLook(env, InputCode, State{}, false), p.Surface, p.BorderStrong, false},
 			{"B-20 support form", InputLook(env, InputForm, State{}, false), p.SurfaceRaised, p.BorderStrong, false},
 			{"B-21 list search", InputLook(env, InputSearch, State{}, false), p.SurfaceMuted, p.BorderStrong, true},
-			{"B-22 log search", InputLook(env, InputLog, State{}, false), p.Surface, p.Border, false},
+			{"B-22 log search", InputLook(env, InputLog, State{}, false), p.Surface, p.BorderStrong, false},
 			{"B-25 security textarea", TextAreaLook(env, State{}, false), p.SurfaceRaised, p.BorderStrong, false},
 		} {
 			wantBg := c.bg

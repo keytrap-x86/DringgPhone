@@ -19,7 +19,8 @@ func TestPhone2Contrast(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		p    *Palette
-	}{{"light", &Light}, {"dark", &Dark}, {"light-hc", &LightContrast}, {"dark-hc", &DarkContrast}} {
+		dark bool
+	}{{"light", &Light, false}, {"dark", &Dark, true}, {"light-hc", &LightContrast, false}, {"dark-hc", &DarkContrast, true}} {
 		p := tc.p
 		hover := p.Hover.Alpha(0.6).Over(p.Surface) // a row under the pointer
 		pairs := []pair{
@@ -66,7 +67,6 @@ func TestPhone2Contrast(t *testing.T) {
 			{"on-success on success-solid (Call row icon)", p.OnSuccess, p.SuccessSolid, 4.5},
 			// The dial field's hand-drawn placeholder, on the field's fill.
 			{"text-muted placeholder on the field fill", p.TextMuted, p.Surface, 4.5},
-			{"text-muted placeholder on the dark field fill", p.TextMuted, p.BorderStrong.Alpha(InputDarkFillAlpha).Over(p.Surface), 4.5},
 			// Key caps.
 			{"key cap text on key cap", p.TextSecondary, p.SurfaceMuted, 4.5},
 			// Glyphs and shapes (3:1).
@@ -92,6 +92,9 @@ func TestPhone2Contrast(t *testing.T) {
 			{"call-ringing label on its tint (incoming band)", p.CallRinging, p.CallRingingSoft, 4.5},
 			{"text-secondary account on the ringing band (popup)", p.TextSecondary, p.CallRingingSoft, 4.5},
 			{"call-ringing halo on the ringing tint (banner avatar)", p.CallRinging, p.CallRingingSoft, 3},
+		}
+		if tc.dark {
+			pairs = append(pairs, pair{"text-muted placeholder on the dark field fill", p.TextMuted, p.BorderStrong.Alpha(InputDarkFillAlpha).Over(p.Surface), 4.5})
 		}
 		for _, c := range pairs {
 			got := contrast(c.fg, c.bg)

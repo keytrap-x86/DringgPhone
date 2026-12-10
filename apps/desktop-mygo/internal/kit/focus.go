@@ -8,7 +8,7 @@ import (
 )
 
 // ringColor is the color of the shadcn focus ring: the Focus token (--ui-focus: the accent in light, a mid blue in dark, the accent in the
-// high-contrast palettes) at 50 %. EVERY focus indicator of the kit is the Focus token (TestEveryFocusIndicatorIsTheFocusToken).
+// high-contrast palettes) at tokens.RingAlpha (70 %). EVERY focus indicator of the kit is the Focus token (TestEveryFocusIndicatorIsTheFocusToken).
 func ringColor(env theme.Env) ui.Color { return env.P.Focus.Alpha(tokens.RingAlpha) }
 
 // focusRing draws the shadcn ring on e when it shows keyboard focus: a 3 DIP

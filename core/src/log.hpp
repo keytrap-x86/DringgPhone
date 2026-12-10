@@ -69,11 +69,12 @@ inline void debug(std::initializer_list<Piece> p) noexcept { write_pieces(DG_LOG
 // True while the calling thread is inside the on_log callback.
 bool in_callback();
 
-// Strips credential material: values of Authorization / Proxy-Authorization
-// headers (including folded continuation lines); the values of password= /
-// passwd= / pwd= / secret= / response= / ha1= / nonce= / cnonce= / nextnonce= /
-// opaque= parameters; SRTP master keys (SDP "inline:<b64>", PJSIP trace
-// "key=<b64>"); and the password in "sip:user:password@host" URIs.
+// Strips credential and token material: values of Authorization /
+// Proxy-Authorization / X-Dringg-Call-Token headers (including folded
+// continuation lines); the values of password= / passwd= / pwd= / secret= /
+// response= / ha1= / nonce= / cnonce= / nextnonce= / opaque= / pn-prid=
+// parameters (and their JSON forms); SRTP master keys (SDP "inline:<b64>",
+// PJSIP trace "key=<b64>"); and the password in "sip:user:password@host" URIs.
 std::string redact(std::string_view text);
 
 // Level mapping between dg_log_level and PJSIP's 0..6 verbosity.

@@ -168,6 +168,22 @@ sealed class AudioState(val raw: Int) {
     }
 }
 
+/** `dg_recording_state`: local WAV call recording state. */
+sealed class RecordingState(val raw: Int) {
+    data object None : RecordingState(0)
+    data object Active : RecordingState(1)
+    data object Stopped : RecordingState(2)
+    data object Failed : RecordingState(3)
+    data class Unknown(val value: Int) : RecordingState(value)
+
+    companion object {
+        fun fromRaw(raw: Int): RecordingState = when (raw) {
+            0 -> None; 1 -> Active; 2 -> Stopped; 3 -> Failed
+            else -> Unknown(raw)
+        }
+    }
+}
+
 /** `dg_audio_session_mode`. Android keeps [Automatic]; [AppControlled] exists for parity with iOS CallKit. */
 enum class AudioSessionMode(val raw: Int) { Automatic(0), AppControlled(1) }
 

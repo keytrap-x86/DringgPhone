@@ -404,6 +404,19 @@ func (f *Fake) ToggleMute(id domain.CallID, done func(error)) {
 	f.callOp(done, func(s *intents.Store) error { return s.ToggleMute(id) })
 }
 
+// ToggleRecording starts or stops local WAV recording on the CALL lane.
+func (f *Fake) ToggleRecording(id domain.CallID, done func(error)) {
+	f.ask("record %d", id)
+	f.callOp(done, func(s *intents.Store) error {
+		c, ok := s.State().Calls[id]
+		if ok && c.IsRecording() {
+			return s.StopRecording(id)
+		}
+		path := fmt.Sprintf("/tmp/dringg-test-rec-%d.wav", id)
+		return s.StartRecording(id, path)
+	})
+}
+
 // SwitchTo resumes a call.
 func (f *Fake) SwitchTo(id domain.CallID, done func(error)) {
 	f.ask("switch %d", id)

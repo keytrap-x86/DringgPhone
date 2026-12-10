@@ -143,6 +143,9 @@ struct AnyEvent {
     std::string remote_uri;
     std::string reason;
     std::string codec;
+    dg_recording_state recording_state = DG_RECORDING_NONE;
+    uint32_t recording_duration_ms = 0;
+    std::string recording_path;
 };
 
 // Records every event; tests wait on predicates with a timeout.
@@ -167,6 +170,9 @@ struct EventLog {
         e.remote_uri = ev->remote_uri ? ev->remote_uri : "";
         e.reason = ev->reason ? ev->reason : "";
         e.codec = ev->codec ? ev->codec : "";
+        e.recording_state = static_cast<dg_recording_state>(ev->recording_state);
+        e.recording_duration_ms = ev->recording_duration_ms;
+        e.recording_path = ev->recording_path ? ev->recording_path : "";
         {
             std::lock_guard<std::mutex> lock(self->mutex);
             self->events.push_back(std::move(e));

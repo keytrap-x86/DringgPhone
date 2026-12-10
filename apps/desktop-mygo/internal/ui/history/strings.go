@@ -39,6 +39,11 @@ const (
 	strLoadingMore
 	strShownOf
 	strDatabaseOff
+	strDetailRecording
+	strRecordingPlay
+	strRecordingReveal
+	strRecordingMissing
+	strRecordingFailed
 	numStrings
 )
 
@@ -72,6 +77,11 @@ var table = [numStrings]entry{
 	strLoadingMore:       {"Loading older calls…", "Chargement des appels plus anciens…"},
 	strShownOf:           {"{shown} of {total} calls shown", "{shown} sur {total} appels affichés"},
 	strDatabaseOff:       {"Call history is off because the database could not be opened: {reason}", "L’historique des appels est désactivé, car la base de données n’a pas pu être ouverte\u00a0: {reason}"},
+	strDetailRecording:   {"Recording", "Enregistrement"},
+	strRecordingPlay:     {"Play", "Lire"},
+	strRecordingReveal:   {"Show in folder", "Afficher dans le dossier"},
+	strRecordingMissing:  {"Recording file is no longer on disk.", "Le fichier d’enregistrement n’est plus sur le disque."},
+	strRecordingFailed:   {"Recording failed.", "L’enregistrement a échoué."},
 }
 
 func isFrench(loc i18n.Localizer) bool {

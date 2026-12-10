@@ -72,6 +72,15 @@ type AudioStateEvent struct {
 	Reason string
 }
 
+// CallRecordingEvent reports a local call recording state change (`DG_EVENT_CALL_RECORDING`).
+type CallRecordingEvent struct {
+	Call       CallID
+	State      RecordingState
+	DurationMs uint64
+	Path       string
+	Reason     string
+}
+
 // UnknownEvent is an event type from a newer core.
 type UnknownEvent struct{ TypeID int32 }
 
@@ -84,6 +93,7 @@ func (AudioDevicesChangedEvent) isEvent() {}
 func (CallTransferEvent) isEvent()        {}
 func (HistoryChangedEvent) isEvent()      {}
 func (AudioStateEvent) isEvent()          {}
+func (CallRecordingEvent) isEvent()       {}
 func (UnknownEvent) isEvent()             {}
 
 // PresenceState is the remote availability supplied by the server; absence or failure is Unknown, never Offline.
@@ -185,6 +195,11 @@ func NewHistoryChangedEvent() HistoryChangedEvent { return HistoryChangedEvent{}
 // NewAudioStateEvent builds an AudioStateEvent.
 func NewAudioStateEvent(state AudioState, reason string) AudioStateEvent {
 	return AudioStateEvent{State: state, Reason: reason}
+}
+
+// NewCallRecordingEvent builds a CallRecordingEvent.
+func NewCallRecordingEvent(call CallID, state RecordingState, durationMs uint64, path, reason string) CallRecordingEvent {
+	return CallRecordingEvent{Call: call, State: state, DurationMs: durationMs, Path: path, Reason: reason}
 }
 
 // NewUnknownEvent builds an UnknownEvent for a core event type this app does not know.

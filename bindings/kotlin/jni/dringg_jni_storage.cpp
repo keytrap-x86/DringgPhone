@@ -108,7 +108,7 @@ DGJNI_FN(nHistoryGet)(JNIEnv* env, jclass, jlong handle, jint offset, jintArray 
                       jobjectArray strings) {
     return guarded([&]() -> jint {
         DGJNI_ENGINE(e, handle);
-        if (offset < 0 || !has_length(env, ints, 5) || !has_length(env, longs, 5) || !has_length(env, strings, 6)) {
+        if (offset < 0 || !has_length(env, ints, 6) || !has_length(env, longs, 6) || !has_length(env, strings, 7)) {
             return DG_ERR_INVALID_ARG;
         }
         dg_history_entry h;
@@ -116,16 +116,17 @@ DGJNI_FN(nHistoryGet)(JNIEnv* env, jclass, jlong handle, jint offset, jintArray 
         h.struct_size = static_cast<uint32_t>(sizeof(h));
         const dg_status st = dg_history_get(e, static_cast<uint32_t>(offset), &h);
         if (st != DG_OK) return st;
-        const jint iv[5] = {h.direction, h.answered, h.missed, h.srtp, h.end_sip_status};
-        env->SetIntArrayRegion(ints, 0, 5, iv);
-        const jlong lv[5] = {h.id, h.started_at, h.answered_at, h.ended_at, h.duration_ms};
-        env->SetLongArrayRegion(longs, 0, 5, lv);
+        const jint iv[6] = {h.direction, h.answered, h.missed, h.srtp, h.end_sip_status, h.recording_status};
+        env->SetIntArrayRegion(ints, 0, 6, iv);
+        const jlong lv[6] = {h.id, h.started_at, h.answered_at, h.ended_at, h.duration_ms, h.recording_duration_ms};
+        env->SetLongArrayRegion(longs, 0, 6, lv);
         put_bytes(env, strings, 0, fixed_to_bytes(env, h.remote_uri, sizeof(h.remote_uri)));
         put_bytes(env, strings, 1, fixed_to_bytes(env, h.remote_display, sizeof(h.remote_display)));
         put_bytes(env, strings, 2, fixed_to_bytes(env, h.account_uuid, sizeof(h.account_uuid)));
         put_bytes(env, strings, 3, fixed_to_bytes(env, h.account_label, sizeof(h.account_label)));
         put_bytes(env, strings, 4, fixed_to_bytes(env, h.end_reason, sizeof(h.end_reason)));
         put_bytes(env, strings, 5, fixed_to_bytes(env, h.codec, sizeof(h.codec)));
+        put_bytes(env, strings, 6, fixed_to_bytes(env, h.recording_path, sizeof(h.recording_path)));
         return DG_OK;
     });
 }
@@ -138,8 +139,8 @@ DGJNI_FN(nHistoryList)(JNIEnv* env, jclass, jlong handle, jint offset, jint capa
             return DG_ERR_INVALID_ARG;
         }
         const jsize count_cap = static_cast<jsize>(capacity);
-        if (count_cap > 0 && (!has_length(env, ints, count_cap * 5) || !has_length(env, longs, count_cap * 5) ||
-                              !has_length(env, strings, count_cap * 6))) {
+        if (count_cap > 0 && (!has_length(env, ints, count_cap * 6) || !has_length(env, longs, count_cap * 6) ||
+                              !has_length(env, strings, count_cap * 7))) {
             return DG_ERR_INVALID_ARG;
         }
         std::vector<dg_history_entry> entries(static_cast<size_t>(count_cap));
@@ -155,36 +156,39 @@ DGJNI_FN(nHistoryList)(JNIEnv* env, jclass, jlong handle, jint offset, jint capa
         const jsize written =
             static_cast<jsize>(n < static_cast<uint32_t>(count_cap) ? n : static_cast<uint32_t>(count_cap));
         if (written > 0) {
-            std::vector<jint> iv(static_cast<size_t>(written) * 5);
-            std::vector<jlong> lv(static_cast<size_t>(written) * 5);
+            std::vector<jint> iv(static_cast<size_t>(written) * 6);
+            std::vector<jlong> lv(static_cast<size_t>(written) * 6);
             for (jsize i = 0; i < written; ++i) {
                 const dg_history_entry& h = entries[static_cast<size_t>(i)];
-                const size_t base5 = static_cast<size_t>(i) * 5;
-                iv[base5 + 0] = h.direction;
-                iv[base5 + 1] = h.answered;
-                iv[base5 + 2] = h.missed;
-                iv[base5 + 3] = h.srtp;
-                iv[base5 + 4] = h.end_sip_status;
-                lv[base5 + 0] = h.id;
-                lv[base5 + 1] = h.started_at;
-                lv[base5 + 2] = h.answered_at;
-                lv[base5 + 3] = h.ended_at;
-                lv[base5 + 4] = h.duration_ms;
-                const jsize base6 = i * 6;
-                put_bytes(env, strings, base6 + 0, fixed_to_bytes(env, h.remote_uri, sizeof(h.remote_uri)));
-                put_bytes(env, strings, base6 + 1, fixed_to_bytes(env, h.remote_display, sizeof(h.remote_display)));
-                put_bytes(env, strings, base6 + 2, fixed_to_bytes(env, h.account_uuid, sizeof(h.account_uuid)));
-                put_bytes(env, strings, base6 + 3, fixed_to_bytes(env, h.account_label, sizeof(h.account_label)));
-                put_bytes(env, strings, base6 + 4, fixed_to_bytes(env, h.end_reason, sizeof(h.end_reason)));
-                put_bytes(env, strings, base6 + 5, fixed_to_bytes(env, h.codec, sizeof(h.codec)));
+                const size_t base6 = static_cast<size_t>(i) * 6;
+                iv[base6 + 0] = h.direction;
+                iv[base6 + 1] = h.answered;
+                iv[base6 + 2] = h.missed;
+                iv[base6 + 3] = h.srtp;
+                iv[base6 + 4] = h.end_sip_status;
+                iv[base6 + 5] = h.recording_status;
+                lv[base6 + 0] = h.id;
+                lv[base6 + 1] = h.started_at;
+                lv[base6 + 2] = h.answered_at;
+                lv[base6 + 3] = h.ended_at;
+                lv[base6 + 4] = h.duration_ms;
+                lv[base6 + 5] = h.recording_duration_ms;
+                const jsize base7 = i * 7;
+                put_bytes(env, strings, base7 + 0, fixed_to_bytes(env, h.remote_uri, sizeof(h.remote_uri)));
+                put_bytes(env, strings, base7 + 1, fixed_to_bytes(env, h.remote_display, sizeof(h.remote_display)));
+                put_bytes(env, strings, base7 + 2, fixed_to_bytes(env, h.account_uuid, sizeof(h.account_uuid)));
+                put_bytes(env, strings, base7 + 3, fixed_to_bytes(env, h.account_label, sizeof(h.account_label)));
+                put_bytes(env, strings, base7 + 4, fixed_to_bytes(env, h.end_reason, sizeof(h.end_reason)));
+                put_bytes(env, strings, base7 + 5, fixed_to_bytes(env, h.codec, sizeof(h.codec)));
+                put_bytes(env, strings, base7 + 6, fixed_to_bytes(env, h.recording_path, sizeof(h.recording_path)));
                 if (env->ExceptionCheck()) {
                     env->ExceptionClear();
                     set_shim_error("out of memory while marshalling history entries");
                     return DG_ERR_INTERNAL;
                 }
             }
-            env->SetIntArrayRegion(ints, 0, written * 5, iv.data());
-            env->SetLongArrayRegion(longs, 0, written * 5, lv.data());
+            env->SetIntArrayRegion(ints, 0, written * 6, iv.data());
+            env->SetLongArrayRegion(longs, 0, written * 6, lv.data());
         }
         put_int(env, out_count, 0, static_cast<jint>(written));
         return DG_OK;

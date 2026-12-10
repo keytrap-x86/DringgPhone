@@ -31,9 +31,12 @@ type cEvent struct {
 	Codec         *byte
 	TransferState int32
 	AudioState    int32
-	PushToken     *byte
-	PresenceID    int32
-	PresenceState int32
+	PushToken           *byte
+	PresenceID          int32
+	PresenceState       int32
+	RecordingState      int32
+	RecordingDurationMs uint32
+	RecordingPath       *byte
 }
 
 type cEngineConfig struct {
@@ -137,9 +140,13 @@ type cHistoryEntry struct {
 	RemoteURI     [256]byte
 	RemoteDisplay [128]byte
 	AccountUUID   [40]byte
-	AccountLabel  [256]byte
-	EndReason     [128]byte
-	Codec         [32]byte
+	AccountLabel        [256]byte
+	EndReason           [128]byte
+	Codec               [32]byte
+	RecordingStatus     int32
+	Reserved0           int32
+	RecordingDurationMs int64
+	RecordingPath       [512]byte
 }
 
 var _ = unsafe.Sizeof(cEvent{})

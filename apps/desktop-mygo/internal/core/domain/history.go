@@ -22,6 +22,9 @@ type HistoryEntry struct {
 	AccountUUID   Option[UUID]
 	// AccountLabel is "user@domain" of the live account at call time.
 	AccountLabel string
-	EndReason    string
-	Codec        string
+	EndReason           string
+	Codec               string
+	RecordingStatus     RecordingState
+	RecordingDurationMs uint64
+	RecordingPath       string
 }

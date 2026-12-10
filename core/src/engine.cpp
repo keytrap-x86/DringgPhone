@@ -283,7 +283,9 @@ bool Engine::post_event(Event event) {
     // The recorder sees call events right after they are queued, so the
     // DG_EVENT_HISTORY_CHANGED it raises follows the ENDED event that caused it.
     std::optional<Event> observed;
-    if (!config_.db_path.empty() && (event.type == DG_EVENT_CALL_STATE || event.type == DG_EVENT_CALL_MEDIA)) {
+    if (!config_.db_path.empty() &&
+        (event.type == DG_EVENT_CALL_STATE || event.type == DG_EVENT_CALL_MEDIA ||
+         event.type == DG_EVENT_CALL_RECORDING)) {
         observed = event;
     }
     const bool posted = events_.post(std::move(event));

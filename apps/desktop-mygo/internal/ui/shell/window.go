@@ -542,6 +542,11 @@ func (w *Window) ToggleHold(id domain.CallID) { w.core.ToggleHold(id, w.rearmOnF
 // ToggleMute mutes or unmutes a call.
 func (w *Window) ToggleMute(id domain.CallID) { w.core.ToggleMute(id, w.rearmOnFailure(id)) }
 
+// ToggleRecording starts or stops local WAV recording for a call.
+func (w *Window) ToggleRecording(id domain.CallID) {
+	w.core.ToggleRecording(id, w.rearmOnFailure(id))
+}
+
 // SwitchTo gives a call the speaker.
 func (w *Window) SwitchTo(id domain.CallID) { w.core.SwitchTo(id, w.rearmOnFailure(id)) }
 

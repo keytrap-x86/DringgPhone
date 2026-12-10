@@ -58,6 +58,10 @@ dg_history_entry to_c_history_entry(const HistoryRow& r) {
     copy_text(d.account_label, r.account_label);
     copy_text(d.end_reason, r.end_reason);
     copy_text(d.codec, r.codec);
+    d.recording_status = r.recording_status;
+    d.reserved0 = 0;
+    d.recording_duration_ms = r.recording_duration_ms;
+    copy_text(d.recording_path, r.recording_path);
     return d;
 }
 

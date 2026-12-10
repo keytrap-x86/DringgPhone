@@ -87,6 +87,9 @@ func MapEvent(e dgcore.Event) domain.Event {
 		return domain.NewHistoryChangedEvent()
 	case dgcore.EventAudioState:
 		return domain.NewAudioStateEvent(domain.AudioStateFromRaw(e.AudioState), e.Reason)
+	case dgcore.EventCallRecording:
+		return domain.NewCallRecordingEvent(domain.CallID(e.CallID), domain.RecordingStateFromRaw(e.RecordingState),
+			uint64(e.RecordingDurationMs), e.RecordingPath, e.Reason)
 	}
 	return domain.NewUnknownEvent(int32(e.Type))
 }
@@ -144,6 +147,8 @@ func history(h dgcore.HistoryEntry) domain.HistoryEntry {
 		EndSipStatus: h.EndSIPStatus, StartedAt: timestamp(h.StartedAt), AnsweredAt: timestamp(h.AnsweredAt), EndedAt: timestamp(h.EndedAt),
 		DurationSecs: h.Duration.Seconds(), RemoteURI: h.RemoteURI, RemoteDisplay: h.RemoteDisplay,
 		AccountUUID: domain.ParseUUID(h.AccountUUID), AccountLabel: h.AccountLabel, EndReason: h.EndReason, Codec: h.Codec,
+		RecordingStatus: domain.RecordingStateFromRaw(h.RecordingStatus), RecordingDurationMs: uint64(h.RecordingDuration.Milliseconds()),
+		RecordingPath: h.RecordingPath,
 	}
 }
 

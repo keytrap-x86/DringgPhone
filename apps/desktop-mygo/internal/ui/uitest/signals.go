@@ -28,6 +28,9 @@ type signals struct {
 	keyTonesPlayed string
 	voiceViz       present.VoiceVisualizer
 	ringtone       app.RingtoneStatus
+	autoRecord     bool
+	recFolder      string
+	defaultRecDir  string
 
 	dialSelected domain.Option[domain.UUID]
 	dialCalls    []domain.Option[domain.UUID]
@@ -52,6 +55,12 @@ func (g *signals) fill(s *app.Snapshot, st *state.AppState) {
 	s.VoiceViz = g.voiceViz
 	s.KeyTones = g.keyTones
 	s.Ringtone = g.ringtone
+	s.AutoRecord = g.autoRecord
+	s.RecordingFolder = g.recFolder
+	s.DefaultRecordingFolder = g.defaultRecDir
+	if s.DefaultRecordingFolder == "" {
+		s.DefaultRecordingFolder = "/tmp/DringgPhone/Recordings"
+	}
 	s.DialSelected = g.dialSelected
 	s.DialEffective = g.dialSelected
 	d := st.DialableProfiles()
@@ -131,6 +140,22 @@ func (f *Fake) SetVoiceViz(v present.VoiceVisualizer) {
 func (f *Fake) SetRingtone(r app.RingtoneStatus) {
 	f.signals.mu.Lock()
 	f.signals.ringtone = r
+	f.signals.mu.Unlock()
+	f.Publish()
+}
+
+// SetAutoRecord sets Snapshot.AutoRecord.
+func (f *Fake) SetAutoRecord(on bool) {
+	f.signals.mu.Lock()
+	f.signals.autoRecord = on
+	f.signals.mu.Unlock()
+	f.Publish()
+}
+
+// SetRecordingFolder sets Snapshot.RecordingFolder.
+func (f *Fake) SetRecordingFolder(dir string) {
+	f.signals.mu.Lock()
+	f.signals.recFolder = dir
 	f.signals.mu.Unlock()
 	f.Publish()
 }

@@ -33,6 +33,7 @@ var api struct {
 	engineDestroy         func(e uintptr) int32
 	networkChange         func(e uintptr) int32
 	engineSetAvailability func(e uintptr, availability int32) int32
+	engineSetDNSServers   func(e uintptr, dnsServers *byte) int32
 
 	accountAdd           func(e uintptr, cfg *cAccountConfig, out *int32) int32
 	accountRemove        func(e uintptr, id int32) int32
@@ -49,8 +50,11 @@ var api struct {
 	callSetMute          func(e uintptr, call int32, mute int32) int32
 	callSendDTMF         func(e uintptr, call int32, digits *byte) int32
 	callGetStats         func(e uintptr, call int32, out *cCallStats) int32
-	callGetAudioLevel    func(e uintptr, call int32, remote, local *float32) int32
-	callTransfer         func(e uintptr, call int32, destination *byte) int32
+	callGetAudioLevel       func(e uintptr, call int32, remote, local *float32) int32
+	callStartRecording      func(e uintptr, call int32, outputPath *byte) int32
+	callStopRecording       func(e uintptr, call int32) int32
+	callGetRecordingState   func(e uintptr, call int32, state *int32, durationMs *uint32) int32
+	callTransfer            func(e uintptr, call int32, destination *byte) int32
 	callTransferAttended func(e uintptr, call int32, consultation int32) int32
 
 	audioDeviceCount      func(e uintptr, out *uint32) int32
@@ -79,7 +83,7 @@ type binding struct {
 	fptr any
 }
 
-// bindings is THE table of bound functions (40 = every DG_API function of the header; the header has no
+// bindings is THE table of bound functions (every DG_API function of the header; the header has no
 // "run on engine" function). Load registers exactly these; the header-coverage test reads this table.
 func bindings() []binding {
 	return []binding{
@@ -87,6 +91,7 @@ func bindings() []binding {
 		{"dg_status_string", &api.statusString}, {"dg_last_error_message", &api.lastError},
 		{"dg_engine_create", &api.engineCreate}, {"dg_engine_destroy", &api.engineDestroy},
 		{"dg_engine_handle_network_change", &api.networkChange}, {"dg_engine_set_availability", &api.engineSetAvailability},
+		{"dg_engine_set_dns_servers", &api.engineSetDNSServers},
 		{"dg_account_add", &api.accountAdd}, {"dg_account_remove", &api.accountRemove},
 		{"dg_account_remove_if_idle", &api.accountRemoveIfIdle}, {"dg_account_set_registered", &api.accountSetRegistered},
 		{"dg_presence_subscribe", &api.presenceSubscribe}, {"dg_presence_unsubscribe", &api.presenceUnsubscribe},
@@ -94,6 +99,9 @@ func bindings() []binding {
 		{"dg_call_set_hold", &api.callSetHold}, {"dg_call_set_mute", &api.callSetMute},
 		{"dg_call_send_dtmf", &api.callSendDTMF}, {"dg_call_get_stats", &api.callGetStats},
 		{"dg_call_get_audio_level", &api.callGetAudioLevel},
+		{"dg_call_start_recording", &api.callStartRecording},
+		{"dg_call_stop_recording", &api.callStopRecording},
+		{"dg_call_get_recording_state", &api.callGetRecordingState},
 		{"dg_call_transfer", &api.callTransfer}, {"dg_call_transfer_attended", &api.callTransferAttended},
 		{"dg_audio_device_count", &api.audioDeviceCount}, {"dg_audio_device_get", &api.audioDeviceGet},
 		{"dg_audio_device_get_full", &api.audioDeviceGetFull}, {"dg_audio_set_devices", &api.audioSetDevices},

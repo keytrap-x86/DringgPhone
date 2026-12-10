@@ -55,6 +55,12 @@ data class HistoryEntry(
     val endReason: String,
     /** Last negotiated codec, "" if none. */
     val codec: String,
+    /** Local call recording status (`dg_recording_state`), [RecordingState.None] when unrecorded. */
+    val recordingStatus: RecordingState = RecordingState.None,
+    /** Recorded WAV duration in milliseconds; 0 when unrecorded. */
+    val recordingDurationMs: Long = 0L,
+    /** Absolute path to the local WAV recording on disk; "" when unrecorded. */
+    val recordingPath: String = "",
 )
 
 /** Capacities of the fixed-size `char` arrays of the C structs (bytes including the NUL terminator). */
@@ -123,26 +129,29 @@ internal const val HISTORY_MAX_ROWS = 5000
 internal fun historyEntryFromRaw(
     ints: IntArray, longs: LongArray, strings: Array<ByteArray?>, rowIndex: Int = 0,
 ): HistoryEntry {
-    val i5 = rowIndex * 5
     val i6 = rowIndex * 6
-    fun s(i: Int) = utf8(strings[i6 + i])
+    val i7 = rowIndex * 7
+    fun s(i: Int) = utf8(strings[i7 + i])
     return HistoryEntry(
-        id = longs[i5 + 0],
-        direction = CallDirection.fromRaw(ints[i5 + 0]),
-        answered = ints[i5 + 1] != 0,
-        missed = ints[i5 + 2] != 0,
-        srtp = ints[i5 + 3] != 0,
-        endSipStatus = ints[i5 + 4],
-        startedAt = longs[i5 + 1].takeIf { it > 0 },
-        answeredAt = longs[i5 + 2].takeIf { it > 0 },
-        endedAt = longs[i5 + 3].takeIf { it > 0 },
-        durationMs = longs[i5 + 4],
+        id = longs[i6 + 0],
+        direction = CallDirection.fromRaw(ints[i6 + 0]),
+        answered = ints[i6 + 1] != 0,
+        missed = ints[i6 + 2] != 0,
+        srtp = ints[i6 + 3] != 0,
+        endSipStatus = ints[i6 + 4],
+        startedAt = longs[i6 + 1].takeIf { it > 0 },
+        answeredAt = longs[i6 + 2].takeIf { it > 0 },
+        endedAt = longs[i6 + 3].takeIf { it > 0 },
+        durationMs = longs[i6 + 4],
         remoteUri = s(0),
         remoteDisplay = s(1),
         accountUuid = nonEmpty(s(2))?.lowercase(),
         accountLabel = s(3),
         endReason = s(4),
         codec = s(5),
+        recordingStatus = RecordingState.fromRaw(ints[i6 + 5]),
+        recordingDurationMs = longs[i6 + 5].coerceAtLeast(0L),
+        recordingPath = s(6),
     )
 }
 

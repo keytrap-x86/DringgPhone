@@ -1,10 +1,12 @@
 package history
 
 import (
+	"os"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
+	"dringgphone/desktop/internal/app"
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/present"
@@ -445,6 +447,45 @@ func (d *Dest) facts(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 						msg = loc.T(i18n.EncryptedSrtp)
 					}
 					kit.Text(c, msg, tokens.Body).TextColor(env.P.Text)
+				})
+			})
+		}
+		if it.e.RecordingStatus != domain.RecordingNone || it.e.RecordingPath != "" {
+			fact(c, env, "recording", tr(loc, strDetailRecording), func() {
+				if it.e.RecordingStatus == domain.RecordingFailed {
+					kit.Text(c, tr(loc, strRecordingFailed), tokens.Body).TextColor(env.P.Danger)
+					return
+				}
+				recPath := it.e.RecordingPath
+				_, statErr := os.Stat(recPath)
+				if recPath == "" || statErr != nil {
+					kit.Text(c, tr(loc, strRecordingMissing), tokens.Body).TextColor(env.P.TextSecondary)
+					return
+				}
+				ui.Column(c.Key("recording-body")).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
+					if it.e.RecordingDurationMs > 0 {
+						kit.Text(c, present.FormatDuration(float64(it.e.RecordingDurationMs)/1000.0), tokens.Body).TextColor(env.P.Text)
+					}
+					ui.Row(c.Key("recording-actions")).Wrap().Gap(vm.GapSmall).Children(func() {
+						if kit.Button(c, kit.ButtonProps{
+							Key:     "recording-play",
+							Label:   tr(loc, strRecordingPlay),
+							Icon:    kit.IconPlay,
+							Variant: kit.VariantOutline,
+							Size:    kit.SizeSm,
+						}).Clicked() {
+							go func(path string) { _ = app.PlayRecording(path) }(recPath)
+						}
+						if kit.Button(c, kit.ButtonProps{
+							Key:     "recording-reveal",
+							Label:   tr(loc, strRecordingReveal),
+							Icon:    kit.IconArrowUpRight,
+							Variant: kit.VariantOutline,
+							Size:    kit.SizeSm,
+						}).Clicked() {
+							go func(path string) { _ = app.RevealRecording(path) }(recPath)
+						}
+					})
 				})
 			})
 		}

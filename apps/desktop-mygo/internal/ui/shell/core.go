@@ -43,6 +43,7 @@ type Core interface {
 	DropUnverified(id domain.CallID, done func(error))
 	ToggleHold(id domain.CallID, done func(error))
 	ToggleMute(id domain.CallID, done func(error))
+	ToggleRecording(id domain.CallID, done func(error))
 	SwitchTo(id domain.CallID, done func(error))
 	SendDTMFTo(call domain.CallID, digits string, done func(error))
 	// PlayKeyTone plays the tone of a dial key for the user (never to a call), if the preference allows. Cheap, never blocks.
@@ -220,6 +221,7 @@ type Services interface {
 	HangUp(id domain.CallID)
 	ToggleHold(id domain.CallID)
 	ToggleMute(id domain.CallID)
+	ToggleRecording(id domain.CallID)
 	SwitchTo(id domain.CallID)
 	SendTones(call domain.CallID, digits string)
 	// KeyTone is the sound of a key that builds the number to dial (0-9, "*", "#"; anything else is silent). It is for the user's ear

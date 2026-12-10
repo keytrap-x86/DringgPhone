@@ -49,8 +49,16 @@ CREATE TABLE call_history (
 );
 )sql";
 
+// v2: optional local call recording metadata per call_history row (WAV audio stays on disk).
+constexpr const char kV2[] = R"sql(
+ALTER TABLE call_history ADD COLUMN recording_path        TEXT    NOT NULL DEFAULT '';
+ALTER TABLE call_history ADD COLUMN recording_duration_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE call_history ADD COLUMN recording_status      INTEGER NOT NULL DEFAULT 0;
+)sql";
+
 constexpr Migration kMigrations[] = {
     {1, kV1},
+    {2, kV2},
 };
 
 } // namespace

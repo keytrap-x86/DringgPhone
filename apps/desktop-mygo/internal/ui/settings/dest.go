@@ -51,6 +51,10 @@ type Core interface {
 	SetVoiceVisualizer(v present.VoiceVisualizer, done func())
 	// SetKeyTones turns the tone of the dial keys on or off (Snapshot.KeyTones changes at once).
 	SetKeyTones(on bool, done func())
+	// SetAutoRecord turns automatic local call recording on or off.
+	SetAutoRecord(on bool, done func())
+	// SetRecordingFolder sets the custom directory for local call recordings (empty restores the default).
+	SetRecordingFolder(dir string, done func())
 	SetSettingsPane(p present.SettingsPane, done func())
 	// ImportRingtone copies the audio file at path into the app's storage and makes it the ringtone; done gets the outcome (nothing
 	// changed unless RingtoneOK). ResetRingtone goes back to the built-in ringtone.

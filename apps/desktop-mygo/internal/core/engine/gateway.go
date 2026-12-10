@@ -233,6 +233,21 @@ func (g *GatewayEngine) AudioLevel(c domain.CallID) (float32, float32, error) {
 	return ReadAudioLevel(g.inner, c)
 }
 
+// StartRecording forwards to the inner engine.
+func (g *GatewayEngine) StartRecording(c domain.CallID, wavPath string) error {
+	return StartCallRecording(g.inner, c, wavPath)
+}
+
+// StopRecording forwards to the inner engine.
+func (g *GatewayEngine) StopRecording(c domain.CallID) error {
+	return StopCallRecording(g.inner, c)
+}
+
+// RecordingState forwards to the inner engine.
+func (g *GatewayEngine) RecordingState(c domain.CallID) (domain.RecordingState, error) {
+	return CallRecordingState(g.inner, c)
+}
+
 // SaveAccount forwards to the inner engine.
 func (g *GatewayEngine) SaveAccount(a domain.SavedAccount) (domain.UUID, error) {
 	return g.inner.SaveAccount(a)

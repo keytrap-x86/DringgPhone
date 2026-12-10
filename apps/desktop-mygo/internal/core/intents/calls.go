@@ -148,6 +148,20 @@ func (s *Store) ToggleMute(id domain.CallID) error {
 	return nil
 }
 
+// StartRecording begins local WAV recording for a call to wavPath. Blocks on the engine.
+func (s *Store) StartRecording(id domain.CallID, wavPath string) error {
+	return s.perform(i18n.ActionMute, func(e engine.EngineClient) error {
+		return engine.StartCallRecording(e, id, wavPath)
+	})
+}
+
+// StopRecording stops local WAV recording for a call. Blocks on the engine.
+func (s *Store) StopRecording(id domain.CallID) error {
+	return s.perform(i18n.ActionMute, func(e engine.EngineClient) error {
+		return engine.StopCallRecording(e, id)
+	})
+}
+
 // SendDTMF sends keypad tones to the call that may receive them: the audio-focus call with ACTIVE media, never
 // another call. Blocks on the engine.
 func (s *Store) SendDTMF(digits string) error {

@@ -55,6 +55,9 @@ struct HistoryRow {
     int32_t missed = 0;
     int32_t srtp = 0;
     std::string codec;
+    std::string recording_path;
+    int64_t recording_duration_ms = 0;
+    int32_t recording_status = DG_RECORDING_NONE;
 };
 
 class HistoryStore {
@@ -156,10 +159,14 @@ private:
         int64_t active_steady_ms = 0;
         int32_t srtp = 0;
         std::string codec;
+        std::string recording_path;
+        int64_t recording_duration_ms = 0;
+        int32_t recording_status = DG_RECORDING_NONE;
     };
 
     void on_call_state(const Event& event);
     void on_call_media(const Event& event);
+    void on_call_recording(const Event& event);
     void finish(const Event& event, Call& call);
     // Inserts pending rows, oldest first, until done or the database is busy.
     void flush(int busy_timeout_ms) noexcept;

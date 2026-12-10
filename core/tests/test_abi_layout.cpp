@@ -31,13 +31,13 @@ namespace {
     static_assert(sizeof(S) == offsetof(S, last) + sizeof(S::last), #S " ends with tail padding; " \
                                                                        "add an int32_t reservedN field (S8)")
 
-DG_NO_TAIL_PADDING(dg_event, presence_state);
+DG_NO_TAIL_PADDING(dg_event, recording_path);
 DG_NO_TAIL_PADDING(dg_engine_config, reserved0);  // CORE-039 (was db_path in version 1)
 DG_NO_TAIL_PADDING(dg_account_config, push_prid);  // PUSH-002 (was uuid in version 1)
 DG_NO_TAIL_PADDING(dg_call_stats, rtt_usec);
 DG_NO_TAIL_PADDING(dg_audio_device, driver);
 DG_NO_TAIL_PADDING(dg_saved_account, outbound_proxy);
-DG_NO_TAIL_PADDING(dg_history_entry, codec);
+DG_NO_TAIL_PADDING(dg_history_entry, recording_path);
 
 // ABI enums are int32_t-sized (native-interop.md).
 static_assert(sizeof(dg_event_type) == 4 && sizeof(dg_status) == 4 && sizeof(dg_call_state) == 4 &&
@@ -120,7 +120,13 @@ constexpr std::size_t kPushEventSize = 88;
 static_assert(offsetof(dg_event, presence_id) >= kPushEventSize);
 DG_FIELD(dg_event, presence_id, 88);
 DG_FIELD(dg_event, presence_state, 92);
-DG_SIZE(dg_event, 96);
+constexpr std::size_t kPresenceEventSize = 96;
+static_assert(offsetof(dg_event, recording_state) >= kPresenceEventSize,
+              "an appended field must start at or after the previous sizeof (S8)");
+DG_FIELD(dg_event, recording_state, 96);
+DG_FIELD(dg_event, recording_duration_ms, 100);
+DG_FIELD(dg_event, recording_path, 104);
+DG_SIZE(dg_event, 112);
 // dg_account_config: push_provider, push_param, push_prid appended at the version 1 sizeof.
 static_assert(offsetof(dg_account_config, push_provider) >= kV1AccountConfigSize,
               "an appended field must start at or after the previous sizeof (S8)");
@@ -139,6 +145,9 @@ static_assert(DG_PRESENCE_UNKNOWN == 0 && DG_PRESENCE_AVAILABLE == 1 && DG_PRESE
                   DG_PRESENCE_AWAY == 3 && DG_PRESENCE_OFFLINE == 4 && DG_PRESENCE_RINGING == 5 &&
                   DG_PRESENCE_IN_CALL == 6 && sizeof(dg_presence_state) == 4,
               "dg_presence_state values changed");
+static_assert(DG_RECORDING_NONE == 0 && DG_RECORDING_ACTIVE == 1 && DG_RECORDING_STOPPED == 2 &&
+                  DG_RECORDING_FAILED == 3 && sizeof(dg_recording_state) == 4 && DG_EVENT_CALL_RECORDING == 10,
+              "dg_recording_state or DG_EVENT_CALL_RECORDING values changed");
 
 // Pointer-free structs: the same on every supported platform.
 DG_FIELD(dg_call_stats, struct_size, 0);
@@ -195,7 +204,14 @@ DG_FIELD(dg_history_entry, account_uuid, 448);
 DG_FIELD(dg_history_entry, account_label, 488);
 DG_FIELD(dg_history_entry, end_reason, 744);
 DG_FIELD(dg_history_entry, codec, 872);
-DG_SIZE(dg_history_entry, 904);
+constexpr std::size_t kV1HistoryEntrySize = 904;
+static_assert(offsetof(dg_history_entry, recording_status) >= kV1HistoryEntrySize,
+              "an appended field must start at or after the previous sizeof (S8)");
+DG_FIELD(dg_history_entry, recording_status, 904);
+DG_FIELD(dg_history_entry, reserved0, 908);
+DG_FIELD(dg_history_entry, recording_duration_ms, 912);
+DG_FIELD(dg_history_entry, recording_path, 920);
+DG_SIZE(dg_history_entry, 1432);
 
 } // namespace
 
@@ -203,8 +219,9 @@ DG_SIZE(dg_history_entry, 904);
 // listed for an event and all padding are zero (event_dispatcher.cpp), so a
 // future field read by newer code from an older core's event can only be 0.
 TEST_CASE("abi layout: the version 1 baseline compiles (static_asserts in this file)") {
-    CHECK(sizeof(dg_event) == offsetof(dg_event, presence_state) + sizeof(int32_t));
+    CHECK(sizeof(dg_event) == offsetof(dg_event, recording_path) + sizeof(const char*));
     CHECK(sizeof(dg_account_config) == offsetof(dg_account_config, push_prid) + sizeof(const char*));
+    CHECK(sizeof(dg_history_entry) == offsetof(dg_history_entry, recording_path) + sizeof(dg_history_entry::recording_path));
 }
 
 namespace {

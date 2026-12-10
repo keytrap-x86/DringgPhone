@@ -350,6 +350,23 @@ class DringgEngine private constructor(
         checked { bridge.callTransfer(it, call.raw, d) }
     }
 
+    /** Starts recording an active call's mixed audio to a mono 16-bit PCM WAV file at [outputPath]. */
+    fun startRecording(call: CallId, outputPath: String) {
+        val p = cString(outputPath, "outputPath")!!
+        checked { bridge.callStartRecording(it, call.raw, p) }
+    }
+
+    /** Stops an active recording on [call] and finalizes the WAV RIFF header. */
+    fun stopRecording(call: CallId) = checked { bridge.callStopRecording(it, call.raw) }
+
+    /** Queries the current recording state and elapsed/final duration in milliseconds for [call]. */
+    fun recordingState(call: CallId): Pair<RecordingState, Long> {
+        val state = IntArray(1)
+        val duration = LongArray(1)
+        checked { bridge.callGetRecordingState(it, call.raw, state, duration) }
+        return RecordingState.fromRaw(state[0]) to duration[0]
+    }
+
     // ---- audio --------------------------------------------------------------------------------------------------
 
     /** The core's cached device list. Tolerates the list shrinking while it is read. */
@@ -450,9 +467,9 @@ class DringgEngine private constructor(
         if (offset < 0 || limit < 0) throw DringgException.invalidArgument("offset and limit must not be negative")
         val capacity = limit.coerceAtMost(HISTORY_MAX_ROWS)
         return withHandle { h ->
-            val ints = IntArray(capacity * 5)
-            val longs = LongArray(capacity * 5)
-            val strings = arrayOfNulls<ByteArray>(capacity * 6)
+            val ints = IntArray(capacity * 6)
+            val longs = LongArray(capacity * 6)
+            val strings = arrayOfNulls<ByteArray>(capacity * 7)
             val outCount = IntArray(1)
             check(bridge.historyList(h, offset, capacity, ints, longs, strings, outCount))
             val count = outCount[0].coerceIn(0, capacity)

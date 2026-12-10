@@ -58,8 +58,11 @@ type HistoryRowPresentation struct {
 	// CopyText is the sanitised "user@host" for "Copy number/address"; absent when there is nothing usable.
 	CopyText domain.Option[string]
 	// CanCallBack: the entry has an address to call.
-	CanCallBack        bool
-	AccessibilityLabel string
+	CanCallBack           bool
+	AccessibilityLabel    string
+	RecordingStatus       domain.RecordingState
+	RecordingDurationText domain.Option[string]
+	RecordingPath         string
 }
 
 // CopyLimit is the longest copy text.
@@ -152,22 +155,29 @@ func MakeHistoryRow(loc i18n.Localizer, e domain.HistoryEntry, ctx TimeContext) 
 	if hasAddress {
 		copyText = domain.Some(address)
 	}
+	recDuration := domain.None[string]()
+	if e.RecordingDurationMs > 0 {
+		recDuration = domain.Some(FormatDuration(float64(e.RecordingDurationMs) / 1000.0))
+	}
 	return HistoryRowPresentation{
-		ID:                 e.ID,
-		Kind:               kind,
-		Label:              label,
-		Icon:               icon,
-		IsMissed:           kind == HistoryMissed,
-		Title:              title,
-		Subtitle:           subtitle,
-		AccountLabel:       accountLabel,
-		TimeText:           time,
-		DurationText:       duration,
-		Note:               note,
-		Srtp:               e.Srtp,
-		CopyText:           copyText,
-		CanCallBack:        hasAddress,
-		AccessibilityLabel: strings.Join(parts, ", "),
+		ID:                    e.ID,
+		Kind:                  kind,
+		Label:                 label,
+		Icon:                  icon,
+		IsMissed:              kind == HistoryMissed,
+		Title:                 title,
+		Subtitle:              subtitle,
+		AccountLabel:          accountLabel,
+		TimeText:              time,
+		DurationText:          duration,
+		Note:                  note,
+		Srtp:                  e.Srtp,
+		CopyText:              copyText,
+		CanCallBack:           hasAddress,
+		AccessibilityLabel:    strings.Join(parts, ", "),
+		RecordingStatus:       e.RecordingStatus,
+		RecordingDurationText: recDuration,
+		RecordingPath:         e.RecordingPath,
 	}
 }
 

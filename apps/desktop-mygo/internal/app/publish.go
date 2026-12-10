@@ -181,6 +181,7 @@ func (c *Core) modelReactions(old, cur *state.AppState) {
 		c.slow.Submit(func() { c.reloadingAudio(c.env, func() { c.env.Audio.Reload(c.store, false) }) })
 	}
 	if len(cur.Calls) > 0 || len(old.Calls) > 0 {
+		c.maybeAutoRecord(old, cur)
 		// coalesced: at most one reconcile is queued; it reads the state when it RUNS, so a pile of state changes behind a
 		// stuck call-lane job becomes one job
 		if c.supPending.CompareAndSwap(false, true) {

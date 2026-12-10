@@ -64,6 +64,14 @@ const (
 	kKeyTones
 	kKeyTonesToggle
 	kKeyTonesNote
+	// The Call recording section of the Audio pane (audio.go).
+	kCallRecording
+	kAutoRecordToggle
+	kAutoRecordNote
+	kRecordingsFolder
+	kRecordingsFolderSave
+	kRecordingsFolderReset
+	kRecordingsFolderNote
 	// The Ringtone section of the Audio pane (ringtone.go).
 	kRingtone
 	kRingDefault
@@ -149,6 +157,14 @@ var table = map[key]entry{
 	kKeyTones:       {"Key tones", "Tonalités des touches"},
 	kKeyTonesToggle: {"Play a tone for each key when dialling", "Jouer une tonalité pour chaque touche lors de la numérotation"},
 	kKeyTonesNote:   {"Applies to the dial pad and the keyboard. The tones use the system default output and are silent during a call.", "S’applique au clavier de numérotation et au clavier de l’ordinateur. Les tonalités utilisent la sortie système par défaut et sont muettes pendant un appel."},
+
+	kCallRecording:         {"Call recording", "Enregistrement des appels"},
+	kAutoRecordToggle:      {"Record calls automatically when answered", "Enregistrer automatiquement les appels dès la réponse"},
+	kAutoRecordNote:        {"Recordings are saved locally on this computer as standard WAV files. Inform participants when required by law.", "Les enregistrements sont conservés localement sur cet ordinateur au format WAV standard. Informez les participants lorsque la loi l’exige."},
+	kRecordingsFolder:      {"Recordings folder", "Dossier d’enregistrement"},
+	kRecordingsFolderSave:  {"Save folder", "Enregistrer le dossier"},
+	kRecordingsFolderReset: {"Use default folder", "Utiliser le dossier par défaut"},
+	kRecordingsFolderNote:  {"Default: {path}", "Par défaut\u00a0: {path}"},
 
 	kRingtone:           {"Ringtone", "Sonnerie"},
 	kRingDefault:        {"Default ringtone", "Sonnerie par défaut"},

@@ -122,7 +122,8 @@ func TestHeaderEnumsAndLimitsMatchTheGoConstants(t *testing.T) {
 		"DG_EVENT_CALL_MEDIA": int64(EventCallMedia), "DG_EVENT_DTMF": int64(EventDTMF),
 		"DG_EVENT_AUDIO_DEVICES_CHANGED": int64(EventAudioDevicesChged), "DG_EVENT_CALL_TRANSFER": int64(EventCallTransfer),
 		"DG_EVENT_HISTORY_CHANGED": int64(EventHistoryChanged), "DG_EVENT_AUDIO_STATE": int64(EventAudioState),
-		"DG_EVENT_PRESENCE":   int64(EventPresence),
+		"DG_EVENT_PRESENCE":       int64(EventPresence),
+		"DG_EVENT_CALL_RECORDING": int64(EventCallRecording),
 		"DG_TLS_TRUST_SYSTEM": int64(TLSTrustSystem), "DG_TLS_TRUST_FILE_ONLY": int64(TLSTrustFileOnly),
 		"DG_AUDIO_SESSION_AUTOMATIC": int64(AudioSessionAutomatic), "DG_AUDIO_SESSION_APP_CONTROLLED": int64(AudioSessionAppControlled),
 		"DG_AVAILABILITY_AVAILABLE": int64(AvailabilityAvailable), "DG_AVAILABILITY_BUSY": int64(AvailabilityBusy),
@@ -142,6 +143,8 @@ func TestHeaderEnumsAndLimitsMatchTheGoConstants(t *testing.T) {
 		"DG_AUDIO_STATE_NONE": int64(AudioStateNone), "DG_AUDIO_STATE_OPENING": int64(AudioStateOpening),
 		"DG_AUDIO_STATE_OPEN": int64(AudioStateOpen), "DG_AUDIO_STATE_FAILED": int64(AudioStateFailed),
 		"DG_AUDIO_STATE_CLOSED": int64(AudioStateClosed), "DG_AUDIO_STATE_WAITING_FOR_SESSION": int64(AudioStateWaitingForSession),
+		"DG_RECORDING_NONE": int64(RecordingNone), "DG_RECORDING_ACTIVE": int64(RecordingActive),
+		"DG_RECORDING_STOPPED": int64(RecordingStopped), "DG_RECORDING_FAILED": int64(RecordingFailed),
 		"DG_MAX_CALLS": MaxCalls, "DG_MAX_PRESENCE_SUBSCRIPTIONS": MaxPresenceSubscription,
 		"DG_MAX_SAVED_ACCOUNTS": MaxSavedAccounts, "DG_HISTORY_MAX_ROWS": HistoryMaxRows, "DG_UUID_SIZE": UUIDSize,
 	}

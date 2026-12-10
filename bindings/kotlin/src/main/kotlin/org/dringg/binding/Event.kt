@@ -62,6 +62,15 @@ sealed interface Event {
     data class PresenceChanged(val subscription: PresenceId, val account: AccountId, val state: PresenceState,
         val remoteUri: String, val sipStatus: Int, val reason: String) : Event
 
+    data class CallRecording(
+        val account: AccountId,
+        val call: CallId,
+        val state: RecordingState,
+        val durationMs: Long,
+        val path: String,
+        val reason: String,
+    ) : Event
+
     /** An event type from a newer core. */
     data class Unknown(val type: Int) : Event
 }
@@ -90,6 +99,9 @@ internal class RawEvent(
     val presenceId: Int = 0,
     val presenceState: Int = 0,
     val pushToken: ByteArray? = null,
+    val recordingState: Int = 0,
+    val recordingDurationMs: Long = 0L,
+    val recordingPath: ByteArray? = null,
 )
 
 internal fun utf8(bytes: ByteArray?): String = bytes?.let { String(it, Charsets.UTF_8) } ?: ""
@@ -111,6 +123,7 @@ internal fun decodeEvent(r: RawEvent): Event {
         7 -> Event.HistoryChanged
         8 -> Event.AudioStateChanged(AudioState.fromRaw(r.audioState), reason.ifEmpty { null })
         9 -> Event.PresenceChanged(PresenceId(r.presenceId), account, PresenceState.fromRaw(r.presenceState), utf8(r.remoteUri), r.sipStatus, reason)
+        10 -> Event.CallRecording(account, call, RecordingState.fromRaw(r.recordingState), r.recordingDurationMs, utf8(r.recordingPath), reason)
         else -> Event.Unknown(r.type)
     }
 }

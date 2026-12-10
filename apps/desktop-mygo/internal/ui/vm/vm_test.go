@@ -84,7 +84,7 @@ func TestCardActionsOrderAndLabels(t *testing.T) {
 		loc := f.Localizer()
 		s := f.Snapshot().State
 		card := vm.CardProps(vm.CardInput{Loc: loc, State: s, Call: s.Calls[20], Now: f.Now()})
-		want := []present.CardAction{present.CardMute, present.CardHold, present.CardKeypad, present.CardTransfer}
+		want := []present.CardAction{present.CardMute, present.CardHold, present.CardKeypad, present.CardTransfer, present.CardRecord}
 		if len(card.Actions) != len(want) {
 			t.Fatalf("%s: actions %v", tc.lang, card.Actions)
 		}

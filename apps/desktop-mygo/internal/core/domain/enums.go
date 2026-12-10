@@ -311,3 +311,35 @@ func (v Availability) String() string {
 	}
 	return "Availability(" + strconv.Itoa(int(v)) + ")"
 }
+
+// RecordingState is the local call recording state (`dg_recording_state`).
+type RecordingState int32
+
+// RecordingState values.
+const (
+	RecordingNone    RecordingState = 0
+	RecordingActive  RecordingState = 1
+	RecordingStopped RecordingState = 2
+	RecordingFailed  RecordingState = 3
+)
+
+// RecordingStateFromRaw decodes the core's integer; unknown values are kept.
+func RecordingStateFromRaw(raw int32) RecordingState { return RecordingState(raw) }
+
+// Raw is the core's integer.
+func (v RecordingState) Raw() int32 { return int32(v) }
+
+// String is the name of the value ("Unknown(n)" for a raw value this app does not know).
+func (v RecordingState) String() string {
+	switch v {
+	case RecordingNone:
+		return "None"
+	case RecordingActive:
+		return "Active"
+	case RecordingStopped:
+		return "Stopped"
+	case RecordingFailed:
+		return "Failed"
+	}
+	return unknownName(int32(v))
+}

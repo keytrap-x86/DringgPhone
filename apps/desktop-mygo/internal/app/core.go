@@ -161,6 +161,11 @@ type Core struct {
 	// before that, without them and with null audio). Both are read by PlayKeyTone on the UI goroutine.
 	keyTones      atomic.Bool
 	keyTonePlayer atomic.Pointer[keytone.Player]
+	// autoRecord and recordingFolder are the local call recording preferences (Snapshot.AutoRecord / Snapshot.RecordingFolder).
+	autoRecord      atomic.Bool
+	recMu           sync.Mutex
+	recordingFolder string
+	autoRecorded    map[domain.CallID]bool
 	// ringtone is Snapshot.Ringtone (see ringtone.go); nil: the built-in ringtone.
 	ringtone     atomic.Pointer[RingtoneStatus]
 	audioReloads atomic.Uint64
@@ -342,6 +347,8 @@ func (b *Boot) Build() (*Core, error) {
 	c.settingsPane.Store(int32(c.appPrefs.SettingsPane()))
 	c.voiceViz.Store(int32(c.appPrefs.VoiceVisualizer()))
 	c.keyTones.Store(c.appPrefs.KeyTones())
+	c.autoRecord.Store(c.appPrefs.AutoRecord())
+	c.recordingFolder = c.appPrefs.RecordingFolder()
 	c.env.Network.Start()
 	c.pub = newPublisher()
 	c.store.Subscribe(c.onStoreChange)
@@ -601,6 +608,12 @@ type Snapshot struct {
 	VoiceViz present.VoiceVisualizer
 	// KeyTones is the key tones preference as the core last knows it (updated at once by SetKeyTones).
 	KeyTones bool
+	// AutoRecord is the auto-record calls preference (updated at once by SetAutoRecord).
+	AutoRecord bool
+	// RecordingFolder is the custom recordings directory (empty = DefaultRecordingsDir).
+	RecordingFolder string
+	// DefaultRecordingFolder is the default app-private recordings directory.
+	DefaultRecordingFolder string
 	// Ringtone is which incoming-call ringtone is in use (the built-in one, or the user's file).
 	Ringtone RingtoneStatus
 	// PresenceRevision changes whenever a presence event was applied to the contacts' presence model (a contact's availability
@@ -634,7 +647,7 @@ func (c *Core) publication() *Snapshot {
 		Quitting: c.quitting.Load(), Resyncs: c.resyncs.Load(), Tray: c.TrayStatus(), OS: c.OSStatus(),
 		Ticking: present.NeedsDurationTicker(st), Now: c.store.Clock().Now(),
 		SlowCall: c.slowCall.status(), AudioReloads: c.audioReloads.Load(), SettingsPane: present.SettingsPane(c.settingsPane.Load()),
-		KeepRunning: c.keepRunning.Load(), VoiceViz: present.VoiceVisualizer(c.voiceViz.Load()), KeyTones: c.keyTones.Load(), Ringtone: c.ringtoneStatus(), PresenceRevision: c.presenceRev.Load(), NavSeq: c.nav.seq(),
+		KeepRunning: c.keepRunning.Load(), VoiceViz: present.VoiceVisualizer(c.voiceViz.Load()), KeyTones: c.keyTones.Load(), AutoRecord: c.autoRecord.Load(), RecordingFolder: c.EffectiveRecordingsDir(), DefaultRecordingFolder: c.DefaultRecordingsDir(), Ringtone: c.ringtoneStatus(), PresenceRevision: c.presenceRev.Load(), NavSeq: c.nav.seq(),
 	}
 	s.DialSelected, s.DialEffective = c.dialAccounts(st)
 	c.consultMu.Lock()

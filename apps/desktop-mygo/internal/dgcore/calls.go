@@ -180,6 +180,32 @@ func (e *Engine) CallAudioLevel(call int32) (remote, local float32, err error) {
 	return remote, local, nil
 }
 
+// CallStartRecording starts recording an ACTIVE call's mixed audio to a mono 16-bit PCM WAV file at outputPath.
+func (e *Engine) CallStartRecording(call int32, outputPath string) error {
+	const op = "dg_call_start_recording"
+	p, err := reqStr(op, "output_path", outputPath)
+	if err != nil {
+		return err
+	}
+	err = e.with(op, func(eng uintptr) int32 { return api.callStartRecording(eng, call, p) })
+	runtime.KeepAlive(p)
+	return err
+}
+
+// CallStopRecording stops an active recording on call and finalizes the WAV RIFF header.
+func (e *Engine) CallStopRecording(call int32) error {
+	return e.with("dg_call_stop_recording", func(p uintptr) int32 { return api.callStopRecording(p, call) })
+}
+
+// CallRecordingState returns the current recording state (dg_recording_state) and elapsed/final duration in ms.
+func (e *Engine) CallRecordingState(call int32) (state int32, durationMs uint32, err error) {
+	err = e.with("dg_call_get_recording_state", func(p uintptr) int32 { return api.callGetRecordingState(p, call, &state, &durationMs) })
+	if err != nil {
+		return RecordingNone, 0, err
+	}
+	return state, durationMs, nil
+}
+
 // CallTransfer is a blind transfer (REFER) of an ACTIVE call to destination (rules of CallMake). Progress
 // arrives as EventCallTransfer events.
 func (e *Engine) CallTransfer(call int32, destination string) error {

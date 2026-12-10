@@ -61,6 +61,9 @@ func needSig(f shell.Frame, call domain.CallInfo) (sig uint8) {
 	if call.Transfer.IsSome() {
 		sig |= 2
 	}
+	if call.IsRecording() {
+		sig |= 4
+	}
 	return sig
 }
 
@@ -272,6 +275,8 @@ func (d *Dest) act(f shell.Frame, loc i18n.Localizer, call domain.CallInfo, a pr
 		d.openTransfer(f, loc, call.ID, opener)
 	case present.CardMoveToDevice:
 		d.openMove(f, loc, call.ID, opener)
+	case present.CardRecord:
+		d.svc.ToggleRecording(call.ID)
 	}
 }
 

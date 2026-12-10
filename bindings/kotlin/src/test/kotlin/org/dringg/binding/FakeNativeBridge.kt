@@ -55,6 +55,7 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
             raw.type, raw.accountId, raw.callId, raw.regState, raw.callState, raw.direction, raw.mediaState,
             raw.sipStatus, raw.srtpActive, raw.dtmfDigit, raw.remoteUri, raw.reason, raw.codec, raw.transferState,
             raw.audioState, raw.presenceId, raw.presenceState, raw.pushToken,
+            raw.recordingState, raw.recordingDurationMs, raw.recordingPath,
         )
     }
 
@@ -147,6 +148,16 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
     }
     override fun callTransfer(handle: Long, call: Int, destination: ByteArray) =
         fail("callTransfer") ?: ok("transfer:$call:${s(destination)}")
+    override fun callStartRecording(handle: Long, call: Int, outputPath: ByteArray) =
+        fail("callStartRecording") ?: ok("startRecording:$call:${s(outputPath)}")
+    override fun callStopRecording(handle: Long, call: Int) =
+        fail("callStopRecording") ?: ok("stopRecording:$call")
+    override fun callGetRecordingState(handle: Long, call: Int, outState: IntArray, outDurationMs: LongArray): Int {
+        fail("callGetRecordingState")?.let { return it }
+        outState[0] = RecordingState.None.raw
+        outDurationMs[0] = 0L
+        return ok("recordingState:$call")
+    }
 
     override fun audioDeviceCount(handle: Long, outCount: IntArray): Int {
         outCount[0] = devices.size
@@ -241,11 +252,14 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
         val e = history.getOrNull(offset) ?: return StatusCode.NotFound.raw
         ints[0] = e.direction.raw; ints[1] = if (e.answered) 1 else 0; ints[2] = if (e.missed) 1 else 0
         ints[3] = if (e.srtp) 1 else 0; ints[4] = e.endSipStatus
+        if (ints.size > 5) ints[5] = e.recordingStatus.raw
         longs[0] = e.id; longs[1] = e.startedAt ?: 0; longs[2] = e.answeredAt ?: 0; longs[3] = e.endedAt ?: 0
         longs[4] = e.durationMs
+        if (longs.size > 5) longs[5] = e.recordingDurationMs
         strings[0] = e.remoteUri.encodeToByteArray(); strings[1] = e.remoteDisplay.encodeToByteArray()
         strings[2] = (e.accountUuid ?: "").encodeToByteArray(); strings[3] = e.accountLabel.encodeToByteArray()
         strings[4] = e.endReason.encodeToByteArray(); strings[5] = e.codec.encodeToByteArray()
+        if (strings.size > 6) strings[6] = e.recordingPath.encodeToByteArray()
         return 0
     }
 
@@ -261,15 +275,16 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
         }
         val slice = history.subList(offset, (offset + capacity).coerceAtMost(history.size))
         for ((i, e) in slice.withIndex()) {
-            val i5 = i * 5
             val i6 = i * 6
-            ints[i5 + 0] = e.direction.raw; ints[i5 + 1] = if (e.answered) 1 else 0; ints[i5 + 2] = if (e.missed) 1 else 0
-            ints[i5 + 3] = if (e.srtp) 1 else 0; ints[i5 + 4] = e.endSipStatus
-            longs[i5 + 0] = e.id; longs[i5 + 1] = e.startedAt ?: 0; longs[i5 + 2] = e.answeredAt ?: 0
-            longs[i5 + 3] = e.endedAt ?: 0; longs[i5 + 4] = e.durationMs
-            strings[i6 + 0] = e.remoteUri.encodeToByteArray(); strings[i6 + 1] = e.remoteDisplay.encodeToByteArray()
-            strings[i6 + 2] = (e.accountUuid ?: "").encodeToByteArray(); strings[i6 + 3] = e.accountLabel.encodeToByteArray()
-            strings[i6 + 4] = e.endReason.encodeToByteArray(); strings[i6 + 5] = e.codec.encodeToByteArray()
+            val i7 = i * 7
+            ints[i6 + 0] = e.direction.raw; ints[i6 + 1] = if (e.answered) 1 else 0; ints[i6 + 2] = if (e.missed) 1 else 0
+            ints[i6 + 3] = if (e.srtp) 1 else 0; ints[i6 + 4] = e.endSipStatus; ints[i6 + 5] = e.recordingStatus.raw
+            longs[i6 + 0] = e.id; longs[i6 + 1] = e.startedAt ?: 0; longs[i6 + 2] = e.answeredAt ?: 0
+            longs[i6 + 3] = e.endedAt ?: 0; longs[i6 + 4] = e.durationMs; longs[i6 + 5] = e.recordingDurationMs
+            strings[i7 + 0] = e.remoteUri.encodeToByteArray(); strings[i7 + 1] = e.remoteDisplay.encodeToByteArray()
+            strings[i7 + 2] = (e.accountUuid ?: "").encodeToByteArray(); strings[i7 + 3] = e.accountLabel.encodeToByteArray()
+            strings[i7 + 4] = e.endReason.encodeToByteArray(); strings[i7 + 5] = e.codec.encodeToByteArray()
+            strings[i7 + 6] = e.recordingPath.encodeToByteArray()
         }
         outCount[0] = slice.size
         return 0

@@ -46,6 +46,7 @@ type fakeInner struct {
 	// the scripted audio levels and how many times they were read (a read is not logged in calls: a poll would drown the log)
 	levelRemote, levelLocal float32
 	levelReads              int
+	recordings              map[domain.CallID]string
 }
 
 // FakeEngine records every call and returns scripted results. Ids start at 1 and increase (call ids at 10). It
@@ -392,6 +393,57 @@ func (e *FakeEngine) SetMute(call domain.CallID, mute bool) error {
 	}
 	e.log("mute:" + itoa(int32(call)) + ":" + strconv.FormatBool(mute))
 	return nil
+}
+
+// StartRecording logs the call and emits an ACTIVE CallRecordingEvent if a sink is set.
+func (e *FakeEngine) StartRecording(call domain.CallID, wavPath string) error {
+	e.mu.Lock()
+	if err := e.checkLocked("startRecording"); err != nil {
+		e.mu.Unlock()
+		return err
+	}
+	e.inner.calls = append(e.inner.calls, "startRecording:"+itoa(int32(call))+":"+wavPath)
+	if e.inner.recordings == nil {
+		e.inner.recordings = map[domain.CallID]string{}
+	}
+	e.inner.recordings[call] = wavPath
+	sink := e.inner.sink
+	e.mu.Unlock()
+	if sink != nil {
+		sink(domain.NewCallRecordingEvent(call, domain.RecordingActive, 0, wavPath, ""))
+	}
+	return nil
+}
+
+// StopRecording logs the call and emits a STOPPED CallRecordingEvent if a sink is set.
+func (e *FakeEngine) StopRecording(call domain.CallID) error {
+	e.mu.Lock()
+	if err := e.checkLocked("stopRecording"); err != nil {
+		e.mu.Unlock()
+		return err
+	}
+	e.inner.calls = append(e.inner.calls, "stopRecording:"+itoa(int32(call)))
+	path := e.inner.recordings[call]
+	delete(e.inner.recordings, call)
+	sink := e.inner.sink
+	e.mu.Unlock()
+	if sink != nil {
+		sink(domain.NewCallRecordingEvent(call, domain.RecordingStopped, 0, path, ""))
+	}
+	return nil
+}
+
+// RecordingState returns Active if the call is currently recording in the fake, else None.
+func (e *FakeEngine) RecordingState(call domain.CallID) (domain.RecordingState, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.checkLocked("recordingState"); err != nil {
+		return domain.RecordingNone, err
+	}
+	if _, ok := e.inner.recordings[call]; ok {
+		return domain.RecordingActive, nil
+	}
+	return domain.RecordingNone, nil
 }
 
 // SendDtmf logs the call.

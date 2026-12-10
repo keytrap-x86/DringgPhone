@@ -199,6 +199,28 @@ func (c *CoreEngine) AudioLevel(call domain.CallID) (remote, local float32, err 
 	return remote, local, nil
 }
 
+// StartRecording is dg_call_start_recording (appengine.CallRecorder).
+func (c *CoreEngine) StartRecording(call domain.CallID, wavPath string) error {
+	c.assertOffUI()
+	return result(c.binding().CallStartRecording(int32(call), wavPath))
+}
+
+// StopRecording is dg_call_stop_recording (appengine.CallRecorder).
+func (c *CoreEngine) StopRecording(call domain.CallID) error {
+	c.assertOffUI()
+	return result(c.binding().CallStopRecording(int32(call)))
+}
+
+// RecordingState is dg_call_get_recording_state (appengine.CallRecorder).
+func (c *CoreEngine) RecordingState(call domain.CallID) (domain.RecordingState, error) {
+	c.assertOffUI()
+	s, _, err := c.binding().CallRecordingState(int32(call))
+	if err != nil {
+		return domain.RecordingNone, MapError(err)
+	}
+	return domain.RecordingStateFromRaw(s), nil
+}
+
 // SaveAccount is dg_saved_account_put; the returned uuid must parse (else Internal).
 func (c *CoreEngine) SaveAccount(account domain.SavedAccount) (domain.UUID, error) {
 	c.assertOffUI()

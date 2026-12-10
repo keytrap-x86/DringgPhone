@@ -145,6 +145,8 @@ func decodeEventN(p unsafe.Pointer, n uint32) Event {
 		RemoteURI: goString(c.RemoteURI), Reason: goString(c.Reason), Codec: goString(c.Codec),
 		TransferState: c.TransferState, AudioState: c.AudioState, PushToken: goString(c.PushToken),
 		PresenceID: c.PresenceID, PresenceState: c.PresenceState,
+		RecordingState: c.RecordingState, RecordingDurationMs: c.RecordingDurationMs,
+		RecordingPath: goString(c.RecordingPath),
 	}
 }
 
@@ -174,6 +176,9 @@ func zeroBeyond(c *cEvent, n uint32) {
 	zero(unsafe.Offsetof(c.PushToken), unsafe.Sizeof(c.PushToken))
 	zero(unsafe.Offsetof(c.PresenceID), unsafe.Sizeof(c.PresenceID))
 	zero(unsafe.Offsetof(c.PresenceState), unsafe.Sizeof(c.PresenceState))
+	zero(unsafe.Offsetof(c.RecordingState), unsafe.Sizeof(c.RecordingState))
+	zero(unsafe.Offsetof(c.RecordingDurationMs), unsafe.Sizeof(c.RecordingDurationMs))
+	zero(unsafe.Offsetof(c.RecordingPath), unsafe.Sizeof(c.RecordingPath))
 }
 
 func clearBytes(b []byte) {

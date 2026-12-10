@@ -167,4 +167,36 @@ DGJNI_FN(nCallTransfer)(JNIEnv* env, jclass, jlong handle, jint call, jbyteArray
     });
 }
 
+DGJNI_FN(nCallStartRecording)(JNIEnv* env, jclass, jlong handle, jint call, jbyteArray output_path) {
+    return guarded([&]() -> jint {
+        DGJNI_ENGINE(e, handle);
+        CStr path(env, output_path);
+        if (!path.ok()) return DG_ERR_INTERNAL;
+        return dg_call_start_recording(e, call, path.get());
+    });
+}
+
+DGJNI_FN(nCallStopRecording)(JNIEnv*, jclass, jlong handle, jint call) {
+    return guarded([&]() -> jint {
+        DGJNI_ENGINE(e, handle);
+        return dg_call_stop_recording(e, call);
+    });
+}
+
+DGJNI_FN(nCallGetRecordingState)(JNIEnv* env, jclass, jlong handle, jint call, jintArray out_state,
+                                 jlongArray out_duration_ms) {
+    return guarded([&]() -> jint {
+        DGJNI_ENGINE(e, handle);
+        if (!has_length(env, out_state, 1) || !has_length(env, out_duration_ms, 1)) return DG_ERR_INVALID_ARG;
+        dg_recording_state state = DG_RECORDING_NONE;
+        uint32_t duration_ms = 0;
+        const dg_status st = dg_call_get_recording_state(e, call, &state, &duration_ms);
+        if (st != DG_OK) return st;
+        put_int(env, out_state, 0, static_cast<jint>(state));
+        const jlong dur = static_cast<jlong>(duration_ms);
+        env->SetLongArrayRegion(out_duration_ms, 0, 1, &dur);
+        return DG_OK;
+    });
+}
+
 } // extern "C"

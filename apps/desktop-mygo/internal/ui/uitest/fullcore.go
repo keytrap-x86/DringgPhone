@@ -199,6 +199,20 @@ func (c *FullCore) SetKeyTones(on bool, done func()) {
 	c.slow(func(e *app.Env) func() { e.Prefs.SetKeyTones(on); return done })
 }
 
+// SetAutoRecord saves the auto-record preference.
+func (c *FullCore) SetAutoRecord(on bool, done func()) {
+	c.logf("auto-record %t", on)
+	c.Fake.SetAutoRecord(on)
+	c.slow(func(e *app.Env) func() { e.Prefs.SetAutoRecord(on); return done })
+}
+
+// SetRecordingFolder saves the custom recordings directory preference.
+func (c *FullCore) SetRecordingFolder(dir string, done func()) {
+	c.logf("recording-folder %s", dir)
+	c.Fake.SetRecordingFolder(dir)
+	c.slow(func(e *app.Env) func() { e.Prefs.SetRecordingFolder(dir); return done })
+}
+
 // SetVoiceVisualizer saves the voice visualizer preference.
 func (c *FullCore) SetVoiceVisualizer(v present.VoiceVisualizer, done func()) {
 	c.logf("voice-visualizer %s", v.ID())

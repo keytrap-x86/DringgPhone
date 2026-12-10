@@ -74,6 +74,33 @@ DG_API dg_status DG_CALL dg_call_get_audio_level(dg_engine* engine, dg_call_id c
     });
 }
 
+DG_API dg_status DG_CALL dg_call_start_recording(dg_engine* engine, dg_call_id call, const char* output_path) {
+    return engine_call(engine, [&](Engine& eng) -> dg_status {
+        return calls_of(eng).start_recording(call, output_path);
+    });
+}
+
+DG_API dg_status DG_CALL dg_call_stop_recording(dg_engine* engine, dg_call_id call) {
+    return engine_call(engine, [&](Engine& eng) -> dg_status {
+        return calls_of(eng).stop_recording(call);
+    });
+}
+
+DG_API dg_status DG_CALL dg_call_get_recording_state(dg_engine* engine, dg_call_id call,
+                                                     dg_recording_state* out_state, uint32_t* out_duration_ms) {
+    return engine_call(engine, [&](Engine& eng) -> dg_status {
+        if (!out_state) return fail(DG_ERR_INVALID_ARG, "out_state is NULL");
+        dg_recording_state state = DG_RECORDING_NONE;
+        uint32_t duration_ms = 0;
+        const dg_status s = calls_of(eng).get_recording_state(call, state, duration_ms);
+        if (s == DG_OK) {
+            *out_state = state;
+            if (out_duration_ms) *out_duration_ms = duration_ms;
+        }
+        return s;
+    });
+}
+
 DG_API dg_status DG_CALL dg_call_transfer(dg_engine* engine, dg_call_id call, const char* destination) {
     return engine_call(engine, [&](Engine& eng) -> dg_status {
         return calls_of(eng).transfer(call, destination);  // destination stays borrowed for this call

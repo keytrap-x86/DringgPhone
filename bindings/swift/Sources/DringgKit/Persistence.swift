@@ -128,16 +128,26 @@ public struct HistoryEntry: Sendable, Hashable, Identifiable {
     public let endReason: String
     /// Last negotiated codec, "" if none, e.g. "opus/48000".
     public let codec: String
+    /// Local call recording status (`dg_recording_state`), `.none` when unrecorded.
+    public let recordingStatus: RecordingState
+    /// Recorded WAV duration in seconds; 0 when unrecorded.
+    public let recordingDuration: TimeInterval
+    /// Absolute path to the local WAV recording on disk; "" when unrecorded.
+    public let recordingPath: String
 
     public init(id: Int64, direction: CallDirection, answered: Bool, missed: Bool, srtp: Bool,
                 endSIPStatus: Int32, startedAt: Date?, answeredAt: Date?, endedAt: Date?,
                 duration: TimeInterval, remoteURI: String, remoteDisplay: String, accountUUID: UUID?,
-                accountLabel: String, endReason: String, codec: String) {
+                accountLabel: String, endReason: String, codec: String,
+                recordingStatus: RecordingState = .none, recordingDuration: TimeInterval = 0,
+                recordingPath: String = "") {
         self.id = id; self.direction = direction; self.answered = answered; self.missed = missed
         self.srtp = srtp; self.endSIPStatus = endSIPStatus; self.startedAt = startedAt
         self.answeredAt = answeredAt; self.endedAt = endedAt; self.duration = duration
         self.remoteURI = remoteURI; self.remoteDisplay = remoteDisplay; self.accountUUID = accountUUID
         self.accountLabel = accountLabel; self.endReason = endReason; self.codec = codec
+        self.recordingStatus = recordingStatus; self.recordingDuration = recordingDuration
+        self.recordingPath = recordingPath
     }
 
     init(_ c: dg_history_entry) {
@@ -149,6 +159,9 @@ public struct HistoryEntry: Sendable, Hashable, Identifiable {
                   remoteURI: getFixedUTF8(c.remote_uri), remoteDisplay: getFixedUTF8(c.remote_display),
                   accountUUID: UUID(uuidString: getFixedUTF8(c.account_uuid)),
                   accountLabel: getFixedUTF8(c.account_label), endReason: getFixedUTF8(c.end_reason),
-                  codec: getFixedUTF8(c.codec))
+                  codec: getFixedUTF8(c.codec),
+                  recordingStatus: RecordingState(raw: c.recording_status),
+                  recordingDuration: TimeInterval(max(0, c.recording_duration_ms)) / 1000,
+                  recordingPath: getFixedUTF8(c.recording_path))
     }
 }

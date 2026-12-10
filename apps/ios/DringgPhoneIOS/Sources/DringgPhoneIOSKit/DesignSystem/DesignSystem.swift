@@ -659,7 +659,7 @@ public final class ToastBannerView: UIView {
 @MainActor
 public final class HistorySkeletonView: UIView {
     private var placeholders: [UIView] = []
-    private var reduceMotionObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var reduceMotionObserver: NSObjectProtocol?
 
     public init(rowCount: Int = 6) {
         super.init(frame: .zero)

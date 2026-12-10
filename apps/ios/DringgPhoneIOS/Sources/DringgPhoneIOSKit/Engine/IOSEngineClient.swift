@@ -86,14 +86,16 @@ public enum IOSEngineSetup {
                                make: (@Sendable (EngineConfiguration) throws -> Engine)? = nil) -> EngineFactory {
         let handler = logHandler(buffer: logBuffer)
         let make = make ?? { try Engine(configuration: $0, logHandler: handler) }
-        let fallbackReason: (String) -> String = configuration.tlsCAFile != nil
-            ? { L("the gateway CA certificate could not be used: \($0)") }
-            : { $0 }
+        let hasCA = configuration.tlsCAFile != nil
+        let tlsDisabled = tlsUnavailableReason
+        @Sendable func fallbackReason(_ raw: String) -> String {
+            hasCA ? L("the gateway CA certificate could not be used: \(raw)") : raw
+        }
         return {
             try EngineSetup.retryWhileAlreadyExists {
                 let client = try EngineSetup.create(
                     configuration,
-                    tlsDisabledReason: tlsUnavailableReason,
+                    tlsDisabledReason: tlsDisabled,
                     tlsFallbackReason: fallbackReason
                 ) { cfg, tls, persistence in
                     let engine = try make(cfg)

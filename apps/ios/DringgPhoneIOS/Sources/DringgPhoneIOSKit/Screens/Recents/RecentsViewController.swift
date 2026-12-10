@@ -117,7 +117,7 @@ final class RecentsViewController: UITableViewController {
                 body: L("Calls you make and receive appear here."),
                 actions: [
                     EmptyStateView.Action(title: L("Open Keypad"), primary: true) { [weak self] in
-                        self?.env.navigation.tab = .keypad
+                        self?.env.navigation.tab = .phone
                     }
                 ]
             )

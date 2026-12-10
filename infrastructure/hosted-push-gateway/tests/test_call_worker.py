@@ -368,6 +368,299 @@ class WorkerTests(unittest.TestCase):
             finally:
                 registry.close()
 
+    def test_real_registry_wake_timeout_decrypts_only_winning_master_and_limits_queries(self):
+        from registry import Limits, Registry as SqliteRegistry
+        from validation import ProviderValidator
+        clock = Clock()
+        with tempfile.TemporaryDirectory() as directory:
+            registry = SqliteRegistry(
+                directory + "/registry.sqlite",
+                b"\x42" * 32,
+                sip_host="sip.example.com",
+                clock=lambda: 1000 + clock.seconds,
+                validator=ProviderValidator(resolver=lambda host, port: ["8.8.8.8"]),
+                limits=Limits(devices_per_tenant=8),
+            )
+            try:
+                first = registry.enroll(registry.create_invite(), "Phone-0")
+                principal_0 = registry.authenticate(first["bearer"])
+                account = registry.create_account(
+                    principal_0,
+                    {"provider": {"host": "pbx.example.com", "username": "1003", "password": "synthetic-password"}},
+                )
+                registry.register_token(principal_0, "SyntheticToken_Device_0")
+                for idx in range(1, 8):
+                    invite = registry.create_invite(tenant_id=first["tenant_id"])
+                    enrolled = registry.enroll(invite, f"Phone-{idx}")
+                    principal = registry.authenticate(enrolled["bearer"])
+                    registry.register_token(principal, f"SyntheticToken_Device_{idx}")
+
+                counts = {"vault_open": 0, "master": 0, "end_call": 0}
+                original_open = registry.vault.open
+                original_master = registry._master
+                original_end_call = registry.end_call
+
+                def counted_open(*args, **kwargs):
+                    counts["vault_open"] += 1
+                    return original_open(*args, **kwargs)
+
+                def counted_master(*args, **kwargs):
+                    counts["master"] += 1
+                    return original_master(*args, **kwargs)
+
+                def counted_end_call(*args, **kwargs):
+                    counts["end_call"] += 1
+                    return original_end_call(*args, **kwargs)
+
+                registry.vault.open = counted_open
+                registry._master = counted_master
+                registry.end_call = counted_end_call
+
+                sent = []
+                class RecordingSender:
+                    def send(self, token, call_token, name, number, ts):
+                        sent.append((token, call_token))
+                        return SendResult(DeliveryStatus.ACCEPTED)
+
+                channel = Channel(clock, [[]])
+                result = IncomingCallWorker(registry, RecordingSender(), channel, monotonic=clock.now).run(
+                    account["id"], "Alice", "+33123"
+                )
+                self.assertEqual("expired", result.state)
+                self.assertEqual(15, clock.seconds)
+                self.assertEqual(1, len(sent))
+                self.assertEqual(1, counts["vault_open"])
+                # 1 pre-loop + 60 wake ticks (15s / 0.25s) + 1 _push verification = 62.
+                self.assertLessEqual(counts["master"], 62)
+                self.assertEqual(1, counts["end_call"])
+            finally:
+                registry.close()
+
+    def test_real_registry_failover_decrypts_new_master_and_preserves_security_rechecks(self):
+        from registry import Limits, Registry as SqliteRegistry
+        from validation import ProviderValidator
+
+        def make_registry(directory, clock):
+            return SqliteRegistry(
+                directory + "/registry.sqlite",
+                b"\x42" * 32,
+                sip_host="sip.example.com",
+                clock=lambda: 1000 + clock.seconds,
+                validator=ProviderValidator(resolver=lambda host, port: ["8.8.8.8"]),
+                limits=Limits(devices_per_tenant=4),
+            )
+
+        # 1. Failover to a second mobile mid-wake decrypts only the newly elected master token.
+        clock = Clock()
+        with tempfile.TemporaryDirectory() as directory:
+            registry = make_registry(directory, clock)
+            try:
+                first = registry.enroll(registry.create_invite(), "Phone-A")
+                principal_a = registry.authenticate(first["bearer"])
+                account = registry.create_account(
+                    principal_a,
+                    {"provider": {"host": "pbx.example.com", "username": "1003", "password": "synthetic-password"}},
+                )
+                second = registry.enroll(registry.create_invite(tenant_id=first["tenant_id"]), "Phone-B")
+                principal_b = registry.authenticate(second["bearer"])
+                registry.register_token(principal_a, "SyntheticToken_PhoneA")
+                registry.register_token(principal_b, "SyntheticToken_PhoneB")
+
+                # Pick whichever installation is initially master, and force failover to the other on tick 2.
+                initial_master = registry.master_endpoint(account["id"])
+                acct_a = registry.get_account(principal_a, account["id"])
+                acct_b = registry.get_account(principal_b, account["id"])
+                if initial_master == acct_a["gateway"]["username"]:
+                    first_principal, second_endpoint, expected_tokens = (
+                        principal_a,
+                        acct_b["gateway"]["username"],
+                        ["SyntheticToken_PhoneA", "SyntheticToken_PhoneB"],
+                    )
+                else:
+                    first_principal, second_endpoint, expected_tokens = (
+                        principal_b,
+                        acct_a["gateway"]["username"],
+                        ["SyntheticToken_PhoneB", "SyntheticToken_PhoneA"],
+                    )
+
+                vault_opens = 0
+                original_open = registry.vault.open
+                def counted_open(*args, **kwargs):
+                    nonlocal vault_opens
+                    vault_opens += 1
+                    return original_open(*args, **kwargs)
+                registry.vault.open = counted_open
+
+                sent = []
+                push_events = [threading.Event(), threading.Event()]
+                class FailoverSender:
+                    def send(self, token, call_token, name, number, ts):
+                        idx = len(sent)
+                        sent.append(token)
+                        if idx < len(push_events):
+                            push_events[idx].set()
+                        return SendResult(DeliveryStatus.ACCEPTED)
+
+                channel = Channel(clock, [[], [Contact(second_endpoint, "v1")]])
+                original_wait = channel.wait
+                failed_over = False
+                def failover_wait(seconds):
+                    nonlocal failed_over
+                    if not failed_over:
+                        self.assertTrue(push_events[0].wait(2))
+                        registry.realtime_sync(first_principal, {"kind": "mobile", "name": "OptedOut", "ready_accounts": [], "enabled_accounts": []})
+                        failed_over = True
+                    original_wait(seconds)
+                channel.wait = failover_wait
+
+                original_dial = channel.dial
+                def wait_for_second_push_dial(*args):
+                    self.assertTrue(push_events[1].wait(2))
+                    return original_dial(*args)
+                channel.dial = wait_for_second_push_dial
+
+                result = IncomingCallWorker(registry, FailoverSender(), channel, monotonic=clock.now).run(
+                    account["id"], "Alice", "+33123"
+                )
+                self.assertEqual("answered", result.state)
+                self.assertEqual(expected_tokens, sent)
+                self.assertEqual(2, vault_opens)
+                self.assertEqual([([second_endpoint], result.call_token, 45)], channel.dials)
+            finally:
+                registry.close()
+
+        # 2. Pause during contact lookup cancels without dialing, and can_send_push rejects paused/rotated/ended/non-master.
+        clock = Clock()
+        with tempfile.TemporaryDirectory() as directory:
+            registry = make_registry(directory, clock)
+            try:
+                first = registry.enroll(registry.create_invite(), "Phone-A")
+                principal_a = registry.authenticate(first["bearer"])
+                account = registry.create_account(
+                    principal_a,
+                    {"provider": {"host": "pbx.example.com", "username": "1003", "password": "synthetic-password"}},
+                )
+                registry.register_token(principal_a, "SyntheticToken_Pause")
+                endpoint_a = account["gateway"]["username"]
+
+                class NoopSender:
+                    def send(self, *args):
+                        return SendResult(DeliveryStatus.ACCEPTED)
+
+                channel = Channel(clock, [[Contact(endpoint_a, "v1")]])
+                orig_lookup = channel.tls_contacts
+                def pause_during_lookup(*args, **kwargs):
+                    res = orig_lookup(*args, **kwargs)
+                    registry.set_account_enabled(principal_a, account["id"], False)
+                    return res
+                channel.tls_contacts = pause_during_lookup
+
+                result = IncomingCallWorker(registry, NoopSender(), channel, monotonic=clock.now).run(
+                    account["id"], "Alice", "+33123"
+                )
+                self.assertEqual("cancelled", result.state)
+                self.assertEqual([], channel.dials)
+
+                # Re-enable and verify can_send_push invariants directly.
+                registry.set_account_enabled(principal_a, account["id"], True)
+                call = registry.create_call(account["id"], "Alice", "+33123", ttl_seconds=60)
+                self.assertTrue(registry.can_send_push(
+                    call["call_token"], account["id"], first["installation_id"], endpoint_a, "SyntheticToken_Pause"
+                ))
+                self.assertFalse(registry.can_send_push(
+                    call["call_token"], account["id"], first["installation_id"], endpoint_a, "WrongToken"
+                ))
+                self.assertFalse(registry.can_send_push(
+                    call["call_token"], account["id"], first["installation_id"], "dgp_" + "f" * 32, "SyntheticToken_Pause"
+                ))
+                registry.end_call(call["call_token"], "cancelled")
+                self.assertFalse(registry.can_send_push(
+                    call["call_token"], account["id"], first["installation_id"], endpoint_a, "SyntheticToken_Pause"
+                ))
+            finally:
+                registry.close()
+
+        # 3. Revocation during contact lookup removes the revoked device before dialing.
+        clock = Clock()
+        with tempfile.TemporaryDirectory() as directory:
+            registry = make_registry(directory, clock)
+            try:
+                first = registry.enroll(registry.create_invite(), "Phone-A")
+                principal_a = registry.authenticate(first["bearer"])
+                account = registry.create_account(
+                    principal_a,
+                    {"provider": {"host": "pbx.example.com", "username": "1003", "password": "synthetic-password"}},
+                )
+                registry.register_token(principal_a, "SyntheticToken_Revoke")
+                endpoint_a = account["gateway"]["username"]
+
+                class NoopSender:
+                    def send(self, *args):
+                        return SendResult(DeliveryStatus.ACCEPTED)
+
+                channel = Channel(clock, [[Contact(endpoint_a, "v1")], []])
+                orig_lookup = channel.tls_contacts
+                revoked = False
+                def revoke_during_lookup(*args, **kwargs):
+                    nonlocal revoked
+                    res = orig_lookup(*args, **kwargs)
+                    if not revoked:
+                        registry.revoke_installation(principal_a)
+                        revoked = True
+                    return res
+                channel.tls_contacts = revoke_during_lookup
+
+                result = IncomingCallWorker(registry, NoopSender(), channel, monotonic=clock.now).run(
+                    account["id"], "Alice", "+33123"
+                )
+                self.assertEqual("cancelled", result.state)
+                self.assertEqual([], channel.dials)
+            finally:
+                registry.close()
+
+        # 4. Direct-master takeover during contact lookup stops the hosted leg without dialing.
+        clock = Clock()
+        with tempfile.TemporaryDirectory() as directory:
+            registry = make_registry(directory, clock)
+            try:
+                first = registry.enroll(registry.create_invite(), "Phone-A")
+                principal_a = registry.authenticate(first["bearer"])
+                account = registry.create_account(
+                    principal_a,
+                    {"provider": {"host": "pbx.example.com", "username": "1003", "password": "synthetic-password"}},
+                )
+                registry.register_token(principal_a, "SyntheticToken_Direct")
+                endpoint_a = account["gateway"]["username"]
+
+                direct_active = [False]
+                original_master = registry._master
+                def direct_takeover_master(acct_id, *, installation_id=None):
+                    if direct_active[0]:
+                        return {"installation_id": first["installation_id"], "name": "PC", "kind": "desktop", "endpoint": None, "mode": "direct"}
+                    return original_master(acct_id, installation_id=installation_id)
+                registry._master = direct_takeover_master
+
+                class NoopSender:
+                    def send(self, *args):
+                        return SendResult(DeliveryStatus.ACCEPTED)
+
+                channel = Channel(clock, [[Contact(endpoint_a, "v1")]])
+                orig_lookup = channel.tls_contacts
+                def takeover_during_lookup(*args, **kwargs):
+                    res = orig_lookup(*args, **kwargs)
+                    direct_active[0] = True
+                    return res
+                channel.tls_contacts = takeover_during_lookup
+
+                result = IncomingCallWorker(registry, NoopSender(), channel, monotonic=clock.now).run(
+                    account["id"], "Alice", "+33123"
+                )
+                self.assertEqual("ended", result.state)
+                self.assertEqual([], channel.dials)
+                self.assertEqual(1, channel.hangups)
+            finally:
+                registry.close()
+
 
 class AgiTests(unittest.TestCase):
     def channel(self, responses):

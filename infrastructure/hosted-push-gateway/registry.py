@@ -1217,6 +1217,131 @@ class Registry:
                                     "WHERE a.id=? AND a.desired_enabled=1 AND i.id=? AND d.endpoint=? AND t.hash=?",
                                     (account_id, installation_id, endpoint, _hash(expected_token))).fetchone() is not None
 
+    def call_poll_state(
+        self,
+        account_id: str,
+        call_token: str | None = None,
+        *,
+        pushed_installations=frozenset(),
+        include_push_target: bool = True,
+    ) -> dict:
+        """Consolidated read snapshot for call-worker wake polling; decrypts at most one unpushed master token."""
+        with self._lock:
+            enabled = self._db.execute(
+                "SELECT 1 FROM accounts WHERE id=? AND desired_enabled=1",
+                (account_id,),
+            ).fetchone() is not None
+            if not enabled:
+                return {
+                    "enabled": False,
+                    "master_mode": None,
+                    "master_endpoint": None,
+                    "master_installation": None,
+                    "endpoints": [],
+                    "call": None,
+                    "push_target": None,
+                }
+            call = None
+            if call_token is not None:
+                call_row = self._db.execute(
+                    "SELECT token AS call_token,account AS account_id,state,caller_name,caller_number,"
+                    "created AS created_at,expires AS expires_at FROM calls WHERE token=?",
+                    (call_token,),
+                ).fetchone()
+                if call_row is not None:
+                    call = dict(call_row)
+                    if call["state"] == "pending" and call["expires_at"] <= int(self.clock()):
+                        call["state"] = "expired"
+            master = self._master(account_id)
+            master_mode = master["mode"] if master is not None else None
+            master_endpoint = master["endpoint"] if master is not None else None
+            master_installation = master["installation_id"] if master is not None else None
+            if master_mode == "direct" or (
+                call_token is not None
+                and include_push_target
+                and (call is None or call["state"] != "pending")
+            ):
+                return {
+                    "enabled": True,
+                    "master_mode": master_mode,
+                    "master_endpoint": master_endpoint,
+                    "master_installation": master_installation,
+                    "endpoints": [],
+                    "call": call,
+                    "push_target": None,
+                }
+            endpoints = [
+                row[0]
+                for row in self._db.execute(
+                    "SELECT endpoint FROM devices WHERE account=? ORDER BY endpoint",
+                    (account_id,),
+                ).fetchall()
+            ]
+            push_target = None
+            if (
+                include_push_target
+                and master_endpoint is not None
+                and master_installation is not None
+                and master_endpoint in endpoints
+                and master_installation not in pushed_installations
+            ):
+                row = self._db.execute(
+                    "SELECT i.id,i.tenant,t.revision,t.secret,d.endpoint FROM devices d "
+                    "JOIN installations i ON i.id=d.installation "
+                    "JOIN tokens t ON t.installation=i.id "
+                    "WHERE d.account=? AND i.id=? AND d.endpoint=?",
+                    (account_id, master_installation, master_endpoint),
+                ).fetchone()
+                if row is not None:
+                    push_target = {
+                        "installation_id": row["id"],
+                        "provider": "fcm",
+                        "gateway_username": row["endpoint"],
+                        "token": self.vault.open(
+                            row["secret"], row["tenant"], row["id"], "fcm-token", row["revision"]
+                        )["token"],
+                    }
+            return {
+                "enabled": True,
+                "master_mode": master_mode,
+                "master_endpoint": master_endpoint,
+                "master_installation": master_installation,
+                "endpoints": endpoints,
+                "call": call,
+                "push_target": push_target,
+            }
+
+    def can_send_push(
+        self,
+        call_token: str,
+        account_id: str,
+        installation_id: str,
+        endpoint: str,
+        expected_token: str,
+    ) -> bool:
+        """Recheck pending call state, master selection, and device/token ownership in one locked pass."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT account,state,expires FROM calls WHERE token=?",
+                (call_token,),
+            ).fetchone()
+            if (
+                row is None
+                or row["account"] != account_id
+                or row["state"] != "pending"
+                or row["expires"] <= int(self.clock())
+            ):
+                return False
+            master = self._master(account_id)
+            if master is None or master["endpoint"] != endpoint:
+                return False
+            return self._db.execute(
+                "SELECT 1 FROM accounts a JOIN devices d ON d.account=a.id "
+                "JOIN installations i ON i.id=d.installation JOIN tokens t ON t.installation=i.id "
+                "WHERE a.id=? AND a.desired_enabled=1 AND i.id=? AND d.endpoint=? AND t.hash=?",
+                (account_id, installation_id, endpoint, _hash(expected_token)),
+            ).fetchone() is not None
+
     def set_account_status(self, account_id: str, status: str, *, expected_revision=None, observed=False) -> bool:
         """Trusted local reconciler only; Registered requires executed Asterisk registration evidence."""
         require(status in ("pending", "registered", "failed", "disabled"))

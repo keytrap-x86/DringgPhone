@@ -176,7 +176,7 @@ func TestFormFieldLimitsAreEnforcedInBytes(t *testing.T) {
 	f.Username = strings.Repeat("a", 127)
 	isTrue(t, f.CanSave())
 	f.Username = strings.Repeat("a", 128)
-	isTrue(t, strings.Contains(problemText(f, FieldUsername), "at most 127"))
+	isTrue(t, strings.Contains(problemText(f, FieldUsername), "too long"))
 	f.Username = strings.Repeat("é", 64) // 128 bytes
 	isTrue(t, !f.CanSave(), "limits count bytes, not characters")
 	f.Username = "1003"
@@ -186,7 +186,7 @@ func TestFormFieldLimitsAreEnforcedInBytes(t *testing.T) {
 	f.DisplayName = strings.Repeat("x", 128)
 	isTrue(t, f.Problem(en, FieldDisplayName).IsSome())
 	f.DisplayName = "bad\x00"
-	isTrue(t, strings.Contains(problemText(f, FieldDisplayName), "control"))
+	isTrue(t, strings.Contains(problemText(f, FieldDisplayName), "unsupported characters"))
 }
 
 // Rust: account_form.rs::debug_output_never_contains_the_password
@@ -281,7 +281,7 @@ func TestFormSaveBlockedReasonAndProblemOrder(t *testing.T) {
 	h.DisplayName = "a\tb"
 	isTrue(t, h.CanSave(), "tab is allowed")
 	h.OutboundProxy = "a\u0085b" // C1 control
-	isTrue(t, strings.Contains(problemText(h, FieldOutboundProxy), "control"))
+	isTrue(t, strings.Contains(problemText(h, FieldOutboundProxy), "unsupported characters"))
 	empty := NewAccountForm(false, domain.Some("  "))
 	isTrue(t, strings.Contains(empty.TLSUnavailableExplanation(en), "the phone engine could not enable it."))
 }

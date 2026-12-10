@@ -35,7 +35,9 @@ func TestCallStateTable(t *testing.T) {
 	}
 	eq(t, pres(ended(func(i *CallPresentationInput) { i.SipStatus = 486 })).Text, "Busy")
 	eq(t, pres(ended(func(i *CallPresentationInput) { i.SipStatus = 603 })).Text, "Declined")
-	eq(t, pres(ended(func(i *CallPresentationInput) { i.SipStatus, i.Reason = 404, "Not Found" })).Text, "Failed: 404 Not Found")
+	p404 := pres(ended(func(i *CallPresentationInput) { i.SipStatus, i.Reason = 404, "Not Found" }))
+	eq(t, p404.Text, "Number or address not reachable")
+	eq(t, optStr(p404.TechnicalDetail), "Some(SIP 404 Not Found)")
 	eq(t, pres(ended(func(i *CallPresentationInput) { i.Direction = domain.DirectionIncoming })).Text, "Missed call")
 	eq(t, pres(ended(func(i *CallPresentationInput) { i.Direction, i.WasConnected = domain.DirectionIncoming, true })).Text, "Call ended")
 	eq(t, pres(ended(func(i *CallPresentationInput) { i.SipStatus, i.WasConnected = 200, true })).Color, ColorStateEnded)
@@ -46,7 +48,9 @@ func TestCallStateTable(t *testing.T) {
 func TestRemoteReasonsAreSanitised(t *testing.T) {
 	i := inp(domain.CallEnded)
 	i.SipStatus, i.Reason = 500, "Bad\u202E\u0007\nthing"
-	eq(t, pres(i).Text, "Failed: 500 Bad thing")
+	p := pres(i)
+	eq(t, p.Text, "Provider temporarily unavailable")
+	eq(t, optStr(p.TechnicalDetail), "Some(SIP 500 Bad thing)")
 	a := inp(domain.CallActive)
 	a.Media, a.Reason = domain.MediaError, "x\u202Ey"
 	eq(t, optStr(pres(a).Detail), "Some(xy)")
@@ -83,7 +87,9 @@ func TestMediaGuardEndIsConnectionLost(t *testing.T) {
 	eq(t, pres(lost).Color, ColorStateError)
 	plain408 := inp(domain.CallEnded)
 	plain408.SipStatus, plain408.Reason, plain408.WasConnected = 408, "Request Timeout", true
-	eq(t, pres(plain408).Text, "Failed: 408 Request Timeout")
+	p408 := pres(plain408)
+	eq(t, p408.Text, "Request timed out")
+	eq(t, optStr(p408.TechnicalDetail), "Some(SIP 408 Request Timeout)")
 	a := inp(domain.CallEnded)
 	a.SipStatus, a.WasConnected = 200, true
 	eq(t, pres(a).Text, "Call ended")

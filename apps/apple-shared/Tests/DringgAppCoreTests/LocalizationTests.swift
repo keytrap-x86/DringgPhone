@@ -34,8 +34,9 @@ final class LocalizationTests: XCTestCase {
             XCTAssertEqual(CallPresentation.make(CallPresentationInput(state: .ended, sipStatus: 408, reason: "no media after network change", wasConnected: true)).text,
                            "Appel terminé — connexion perdue")
             XCTAssertEqual(CallPresentation.make(CallPresentationInput(state: .ended, direction: .incoming)).text, "Appel manqué")
-            XCTAssertEqual(CallPresentation.make(CallPresentationInput(state: .ended, sipStatus: 503, reason: "Service Unavailable", wasConnected: true)).text,
-                           "Échec\u{00A0}: 503 Service Unavailable")
+            let unavailable = CallPresentation.make(CallPresentationInput(state: .ended, sipStatus: 503, reason: "Service Unavailable", wasConnected: true))
+            XCTAssertEqual(unavailable.text, "Service de l’opérateur temporairement indisponible")
+            XCTAssertEqual(unavailable.technicalDetail, "SIP 503 Service Unavailable")
             XCTAssertEqual(AppearanceMode.dark.title, "Sombre")
             XCTAssertEqual(SettingsPane.general.title, "Général")
         }

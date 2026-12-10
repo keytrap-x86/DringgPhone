@@ -175,7 +175,7 @@ func TestMenuWithoutProfilesListsEngineAccounts(t *testing.T) {
 	s.AccountAdded(1, state.AccountSummaryFromConfig(domain.NewAccountConfiguration("u", "d")))
 	items := MenuItems(en, s)
 	eqSlice(t, items[1:3], []MenuItem{
-		{Kind: MenuAccount, Title: "u@d", Status: "Failed: 403"},
+		{Kind: MenuAccount, Title: "u@d", Status: "Sign-in failed"},
 		{Kind: MenuAccount, Title: "Account 2", Status: "Registered"},
 	})
 }

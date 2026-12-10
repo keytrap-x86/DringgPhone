@@ -7,8 +7,8 @@
     <string name="ringing_reconnecting">Reconnexion…</string>
     <string name="ringing_updating">Mise à jour…</string>
     <string name="ringing_options">Options de réception des appels</string>
-    <string name="ringing_realtime_connected">Temps réel connecté</string>
-    <string name="ringing_realtime_unavailable">Temps réel indisponible — reconnexion…</string>
+    <string name="ringing_realtime_connected">Synchronisation des appareils connectée</string>
+    <string name="ringing_realtime_unavailable">Synchronisation des appareils indisponible — reconnexion…</string>
     <string name="ringing_device_not_ready">Cet appareil n’est pas prêt à recevoir les appels.</string>
     <string name="ringing_receive_here">Recevoir les appels ici</string>
     <string name="ringing_receive_here_short">Recevoir ici</string>
@@ -22,9 +22,10 @@
     <string name="settings_exit_description">Arrêter les appels et l’activité en arrière-plan jusqu’à la prochaine ouverture. Les comptes et préférences sont conservés.</string>
     <string name="settings_exit_calls_warning">Quitter mettra fin aux appels en cours et empêchera de recevoir des appels jusqu’à la prochaine ouverture de l’application.</string>
     <string name="settings_exit_failed">Impossible d’enregistrer la préférence de fermeture. Veuillez réessayer.</string>
-    <string name="hosted_master_connecting">Appareil maître : reconnexion…</string>
-    <string name="hosted_master_none">Appareil maître : aucun appareil prêt</string>
-    <string name="hosted_master_name">Appareil maître : %1$s</string>
+    <string name="hosted_master_connecting">Appareil principal de sonnerie : reconnexion…</string>
+    <string name="hosted_master_none">Appareil principal de sonnerie : aucun appareil prêt</string>
+    <string name="hosted_master_name">Appareil principal de sonnerie : %1$s</string>
+    <string name="technical_details">Détails techniques</string>
     <!-- Common -->
     <string name="action_edit">Modifier</string>
     <string name="action_try_again">Réessayer</string>
@@ -190,10 +191,10 @@
     <string name="contacts_imported">Importés : %1$d. Destinations en double ignorées : %2$d.</string>
     <string name="contacts_exported">Contacts exportés.</string>
     <string name="contacts_error_not_loaded">Chargez les contacts avant de les modifier.</string>
-    <string name="contacts_error_name">Saisissez un nom de 256 octets UTF-8 maximum sans caractères de contrôle.</string>
-    <string name="contacts_error_address">Saisissez un numéro ou une adresse SIP de 1024 octets UTF-8 maximum sans espaces ni caractères de contrôle.</string>
-    <string name="contacts_error_email">L’e-mail doit contenir 320 octets UTF-8 maximum sans espaces ni caractères de contrôle.</string>
-    <string name="contacts_error_notes">Les notes doivent contenir 4096 octets UTF-8 maximum. Sauts de ligne et tabulations autorisés.</string>
+    <string name="contacts_error_name">Saisissez un nom valide (il est peut-être trop long ou contient des caractères non pris en charge).</string>
+    <string name="contacts_error_address">Saisissez un numéro ou une adresse valide sans espaces (la saisie est peut-être trop longue ou contient des caractères non pris en charge).</string>
+    <string name="contacts_error_email">Saisissez une adresse e-mail valide sans espaces.</string>
+    <string name="contacts_error_notes">Les notes sont trop longues. Raccourcissez le texte et réessayez.</string>
     <string name="contacts_error_duplicate">Un contact possède déjà ce numéro ou cette adresse SIP.</string>
     <string name="contacts_error_missing">Ce contact n’existe plus.</string>
     <string name="contacts_error_limit">Le carnet peut contenir 10 000 contacts au maximum.</string>

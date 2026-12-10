@@ -158,7 +158,7 @@ public enum HandoffPresentation {
         case .transferInProgress?: L("Wait for the transfer in progress to finish.")
         case .noAccount?: L("This account is not shared with your other devices.")
         case .notConfigured?: L("Set the parking codes of this account in Settings.")
-        case .notEnrolled?: L("Real time is not connected.")
+        case .notEnrolled?: L("Device sync is not connected.")
         case .noDevice?: L("No other device of this account is online.")
         case .invalidTargets?: L("Choose at least one online device.")
         case .noLine?: L("All lines are in use.")

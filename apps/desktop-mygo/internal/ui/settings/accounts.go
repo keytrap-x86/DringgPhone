@@ -49,6 +49,7 @@ type accounts struct {
 
 	toggles  map[domain.UUID]*enableSwitch
 	retrying map[domain.UUID]bool
+	techOpen map[domain.UUID]bool
 }
 
 // opener names the control that opened an account form.
@@ -384,6 +385,28 @@ func (d *Dest) accountCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 func (d *Dest) registrationNotice(c *ui.Context, env theme.Env, loc i18n.Localizer, a vm.Account, n present.RegistrationNotice) {
 	ui.Column(c.Key("notice")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
 		kit.Text(c, n.Text, tokens.InlineNotice).TextColor(env.P.TextSecondary).Role(ui.RoleStatus)
+		if tech, ok := n.TechnicalDetail.Get(); ok && tech != "" {
+			open := d.acc.techOpen[a.Profile]
+			icon := kit.IconChevronRight
+			if open {
+				icon = kit.IconChevronDown
+			}
+			if kit.Button(c, kit.ButtonProps{
+				Key:     "tech-details",
+				Label:   loc.S(i18n.TechnicalDetails),
+				Variant: kit.VariantGhost,
+				Size:    kit.SizeSm,
+				Icon:    icon,
+			}).AlignSelf(ui.Start).Clicked() {
+				if d.acc.techOpen == nil {
+					d.acc.techOpen = map[domain.UUID]bool{}
+				}
+				d.acc.techOpen[a.Profile] = !open
+			}
+			if open {
+				help(c, env, present.Sanitize(tech, 200))
+			}
+		}
 		for _, act := range n.Actions {
 			// Edit is the row's own button below: the notice's would be the same control twice.
 			if act != present.NoticeTryAgain {

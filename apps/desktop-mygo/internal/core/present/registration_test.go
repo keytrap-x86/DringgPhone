@@ -17,13 +17,14 @@ const (
 // CORE-315
 func TestRegistrationPill(t *testing.T) {
 	f := RegistrationPresentation(en, domain.RegistrationFailed, 403, "Forbidden", on)
-	eq(t, f.Text, "Failed: 403")
-	eq(t, optStr(f.Detail), "Some(SIP 403 Forbidden)")
+	eq(t, f.Text, "Sign-in failed")
+	eq(t, optStr(f.Detail), "None")
+	eq(t, optStr(f.TechnicalDetail), "Some(SIP 403 Forbidden)")
 	eq(t, RegistrationPresentation(en, domain.RegistrationInProgress, 0, "", on).Text, "Registering\u2026")
 	eq(t, RegistrationPresentation(en, domain.RegistrationRegistered, 200, "OK", on).Color, ColorStateOK)
 	eq(t, RegistrationPresentation(en, domain.RegistrationFailed, 0, "", on).Text, "Failed")
 	eq(t, RegistrationPresentation(en, domain.RegistrationUnregistered, 0, "", on).Text, "Not registered")
-	eq(t, optStr(RegistrationPresentation(en, domain.RegistrationState(42), 0, "x", on).Detail), "Some(x)")
+	eq(t, optStr(RegistrationPresentation(en, domain.RegistrationState(42), 0, "x", on).TechnicalDetail), "Some(x)")
 }
 
 // Rust: registration.rs::pill_while_offline
@@ -54,11 +55,16 @@ func TestAuthRejectionsAreNotPromisedARetry(t *testing.T) {
 func TestOtherFailuresRetryAutomatically(t *testing.T) {
 	n := MakeRegistrationNotice(en, domain.RegistrationFailed, 503, "Service Unavailable", on).Unwrap()
 	eq(t, n.Kind, NoticeWillRetry)
-	eq(t, n.Text, "SIP 503 Service Unavailable \u2014 will retry automatically")
+	eq(t, n.Text, "Provider temporarily unavailable \u2014 will retry automatically")
+	eq(t, optStr(n.TechnicalDetail), "Some(SIP 503 Service Unavailable)")
 	isTrue(t, len(n.Actions) == 0)
-	eq(t, MakeRegistrationNotice(en, domain.RegistrationFailed, 408, "", on).Unwrap().Text, "SIP 408 \u2014 will retry automatically")
+	t408 := MakeRegistrationNotice(en, domain.RegistrationFailed, 408, "", on).Unwrap()
+	eq(t, t408.Text, "Request timed out \u2014 will retry automatically")
+	eq(t, optStr(t408.TechnicalDetail), "Some(SIP 408)")
 	eq(t, MakeRegistrationNotice(en, domain.RegistrationFailed, 0, "", on).Unwrap().Text, "Could not reach the server \u2014 will retry automatically")
-	eq(t, MakeRegistrationNotice(en, domain.RegistrationFailed, 0, "dns lookup failed", on).Unwrap().Text, "Dns lookup failed \u2014 will retry automatically")
+	dns := MakeRegistrationNotice(en, domain.RegistrationFailed, 0, "dns lookup failed", on).Unwrap()
+	eq(t, dns.Text, "Could not reach the server \u2014 will retry automatically")
+	eq(t, optStr(dns.TechnicalDetail), "Some(dns lookup failed)")
 }
 
 // Rust: registration.rs::offline_takes_precedence_and_healthy_has_no_notice
@@ -82,13 +88,14 @@ func TestOfflineTakesPrecedenceAndHealthyHasNoNotice(t *testing.T) {
 // CORE-330
 func TestHostileReasonIsSanitised(t *testing.T) {
 	n := MakeRegistrationNotice(en, domain.RegistrationFailed, 500, "bad\u202E\nthing", on).Unwrap()
-	eq(t, n.Text, "SIP 500 bad thing \u2014 will retry automatically")
+	eq(t, n.Text, "Provider temporarily unavailable \u2014 will retry automatically")
+	eq(t, optStr(n.TechnicalDetail), "Some(SIP 500 bad thing)")
 }
 
 // new (no Rust test) CORE-314
 func TestRegistrationPillSanitisesTheReasonTo120Characters(t *testing.T) {
 	p := RegistrationPresentation(en, domain.RegistrationFailed, 0, "a\u202E"+strings.Repeat("b", 300), on)
-	d := p.Detail.Unwrap()
+	d := p.TechnicalDetail.Unwrap()
 	eq(t, len([]rune(d)), 121)
 	isTrue(t, !strings.Contains(d, "\u202E"))
 }
@@ -101,20 +108,61 @@ func TestIsConnectionLostRequiresTheExactStatusAndText(t *testing.T) {
 	isTrue(t, !IsConnectionLost(408, "no medi\u0130a after network change"))
 }
 
-// new: the first letter of a retry reason is uppercased with Rust's full mapping (expanding characters included).
-func TestRetryReasonFirstLetterUsesRustFullUppercase(t *testing.T) {
-	for in, want := range map[string]string{
-		"ßa down":           "SSa down",
-		"ŉx":                "ʼNx",
-		"ǰ gone":            "J̌ gone",
-		"ΐx":                "Ϊ́x",
-		"ᾀx":                "ἈΙx",
-		"ևx":                "ԵՒx",
-		"ﬓx":                "ՄՆx",
-		"ﬁnal failure":      "FInal failure",
-		"dns lookup failed": "Dns lookup failed",
-	} {
-		got := MakeRegistrationNotice(en, domain.RegistrationFailed, 0, in, on).Unwrap().Text
-		eq(t, got, want+" — will retry automatically", in)
+// Plain-language primary text and preserved sanitized technical detail for SIP 401, 403, 404, 408, 480, 486, 503, 603.
+func TestSipCodesUsePlainLanguageWithTechnicalDetail(t *testing.T) {
+	regCases := []struct {
+		code       int32
+		reason     string
+		wantPill   string
+		wantNotice string
+		wantTech   string
+	}{
+		{401, "Unauthorized", "Sign-in failed", "Sign-in rejected \u2014 check the username and password", "SIP 401 Unauthorized"},
+		{403, "Forbidden", "Sign-in failed", "Sign-in rejected \u2014 check the username and password", "SIP 403 Forbidden"},
+		{404, "Not Found", "Number or address not reachable", "Number or address not reachable \u2014 will retry automatically", "SIP 404 Not Found"},
+		{408, "Request Timeout", "Request timed out", "Request timed out \u2014 will retry automatically", "SIP 408 Request Timeout"},
+		{480, "Temporarily Unavailable", "Temporarily unavailable", "Temporarily unavailable \u2014 will retry automatically", "SIP 480 Temporarily Unavailable"},
+		{503, "Service Unavailable", "Provider temporarily unavailable", "Provider temporarily unavailable \u2014 will retry automatically", "SIP 503 Service Unavailable"},
+	}
+	for _, tc := range regCases {
+		pill := RegistrationPresentation(en, domain.RegistrationFailed, tc.code, tc.reason, on)
+		eq(t, pill.Text, tc.wantPill, tc.code)
+		isTrue(t, !strings.Contains(pill.Text, "SIP"), tc.code)
+		eq(t, optStr(pill.Detail), "None", tc.code)
+		eq(t, pill.TechnicalDetail.Unwrap(), tc.wantTech, tc.code)
+
+		notice := MakeRegistrationNotice(en, domain.RegistrationFailed, tc.code, tc.reason, on).Unwrap()
+		eq(t, notice.Text, tc.wantNotice, tc.code)
+		isTrue(t, !strings.Contains(notice.Text, "SIP"), tc.code)
+		eq(t, notice.TechnicalDetail.Unwrap(), tc.wantTech, tc.code)
+
+		// French parity: no raw SIP codes in primary text, technical detail preserved.
+		pillFr := RegistrationPresentation(fr, domain.RegistrationFailed, tc.code, tc.reason, on)
+		isTrue(t, !strings.Contains(pillFr.Text, "SIP"), tc.code)
+		eq(t, pillFr.TechnicalDetail.Unwrap(), tc.wantTech, tc.code)
+	}
+
+	callCases := []struct {
+		code     int32
+		reason   string
+		wantText string
+		wantTech string
+	}{
+		{401, "Unauthorized", "Sign-in failed", "SIP 401 Unauthorized"},
+		{403, "Forbidden", "Sign-in failed", "SIP 403 Forbidden"},
+		{404, "Not Found", "Number or address not reachable", "SIP 404 Not Found"},
+		{408, "Request Timeout", "Request timed out", "SIP 408 Request Timeout"},
+		{480, "Temporarily Unavailable", "Temporarily unavailable", "SIP 480 Temporarily Unavailable"},
+		{486, "Busy Here", "Busy", "SIP 486 Busy Here"},
+		{503, "Service Unavailable", "Provider temporarily unavailable", "SIP 503 Service Unavailable"},
+		{603, "Decline", "Declined", "SIP 603 Decline"},
+	}
+	for _, tc := range callCases {
+		in := NewCallPresentationInput(domain.CallEnded)
+		in.SipStatus, in.Reason = tc.code, tc.reason
+		got := CallPresentation(en, in)
+		eq(t, got.Text, tc.wantText, tc.code)
+		isTrue(t, !strings.Contains(got.Text, "SIP"), tc.code)
+		eq(t, got.TechnicalDetail.Unwrap(), tc.wantTech, tc.code)
 	}
 }

@@ -298,8 +298,9 @@ final class RemoteTextSanitisationTests: XCTestCase {
             let noAudio = CallPresentation.make(CallPresentationInput(state: .active, media: .error, reason: h))
             assertClean(noAudio.detail ?? "", max: 130, "no audio \(name)")
         }
-        XCTAssertEqual(CallPresentation.make(CallPresentationInput(state: .ended, sipStatus: 500, reason: "Server Internal Error")).text,
-                       "Failed: 500 Server Internal Error", "ordinary text is untouched")
+        let serverErr = CallPresentation.make(CallPresentationInput(state: .ended, sipStatus: 500, reason: "Server Internal Error"))
+        XCTAssertEqual(serverErr.text, "Provider temporarily unavailable", "plain-language primary text")
+        XCTAssertEqual(serverErr.technicalDetail, "SIP 500 Server Internal Error", "ordinary text is untouched in technicalDetail")
     }
 
     func testRegistrationDetail() {
@@ -308,12 +309,17 @@ final class RemoteTextSanitisationTests: XCTestCase {
                 for st in [RegistrationState.failed, .registered, .inProgress] {
                     let p = RegistrationPresentation.make(state: st, sipStatus: status, reason: h)
                     assertClean(p.detail ?? "", max: 130, "registration detail \(name)/\(status)")
-                    assertClean(p.text, max: 40, "registration text \(name)")
+                    assertClean(p.technicalDetail ?? "", max: 130, "registration technicalDetail \(name)/\(status)")
+                    assertClean(p.text, max: 60, "registration text \(name)")
                 }
             }
         }
-        XCTAssertEqual(RegistrationPresentation.make(state: .failed, sipStatus: 503, reason: "Service Unavailable").detail, "SIP 503 Service Unavailable")
-        XCTAssertEqual(RegistrationPresentation.make(state: .failed, sipStatus: 0, reason: "dns failed").detail, "dns failed")
+        let f503 = RegistrationPresentation.make(state: .failed, sipStatus: 503, reason: "Service Unavailable")
+        XCTAssertNil(f503.detail)
+        XCTAssertEqual(f503.technicalDetail, "SIP 503 Service Unavailable")
+        let fDns = RegistrationPresentation.make(state: .failed, sipStatus: 0, reason: "dns failed")
+        XCTAssertNil(fDns.detail)
+        XCTAssertEqual(fDns.technicalDetail, "dns failed")
     }
 
     func testRegistrationNotice() {
@@ -321,13 +327,16 @@ final class RemoteTextSanitisationTests: XCTestCase {
             for status: Int32 in [0, 503] {
                 let n = RegistrationNotice.make(state: .failed, sipStatus: status, reason: h, network: .online)!
                 assertClean(n.text, max: 130, "notice \(name)/\(status)")
+                assertClean(n.technicalDetail ?? "", max: 130, "notice technicalDetail \(name)/\(status)")
                 XCTAssertTrue(n.text.hasSuffix("will retry automatically"), name)
             }
         }
-        XCTAssertEqual(RegistrationNotice.make(state: .failed, sipStatus: 503, reason: "Service Unavailable", network: .online)?.text,
-                       "SIP 503 Service Unavailable \u{2014} will retry automatically")
-        XCTAssertEqual(RegistrationNotice.make(state: .failed, sipStatus: 0, reason: "  timeout ", network: .online)?.text,
-                       "Timeout \u{2014} will retry automatically")
+        let n503 = RegistrationNotice.make(state: .failed, sipStatus: 503, reason: "Service Unavailable", network: .online)
+        XCTAssertEqual(n503?.text, "Provider temporarily unavailable \u{2014} will retry automatically")
+        XCTAssertEqual(n503?.technicalDetail, "SIP 503 Service Unavailable")
+        let nTimeout = RegistrationNotice.make(state: .failed, sipStatus: 0, reason: "  timeout ", network: .online)
+        XCTAssertEqual(nTimeout?.text, "Could not reach the server \u{2014} will retry automatically")
+        XCTAssertEqual(nTimeout?.technicalDetail, "timeout")
     }
 
     func testAccountTitles() {
@@ -455,7 +464,8 @@ final class AccountFormLimitTests: XCTestCase {
                 var over = valid(); f.set(&over, s(unit, bytes: f.limit + 1))
                 let msg = over.problem(f.field)
                 XCTAssertNotNil(msg, "\(f.field) \(f.limit + 1) bytes of \(unit) is rejected")
-                XCTAssertTrue(msg?.contains("\(f.limit) bytes") == true, "\(msg ?? "nil")")
+                XCTAssertTrue(msg?.contains("too long") == true, "\(msg ?? "nil")")
+                XCTAssertFalse(msg?.contains("bytes") ?? true, "plain-language message hides byte count: \(msg ?? "nil")")
                 XCTAssertFalse(over.canSave)
             }
             // Characters are not bytes: 64 two-byte characters are only 64 characters but 128 bytes.
@@ -472,7 +482,7 @@ final class AccountFormLimitTests: XCTestCase {
         XCTAssertEqual(f.problem(.username), "Enter the user name.")
         XCTAssertEqual(f.problem(.domain), "Enter the server (domain).")
         f.username = String(repeating: "a", count: 200)
-        XCTAssertTrue(f.problem(.username)?.contains("127 bytes") == true)
+        XCTAssertTrue(f.problem(.username)?.contains("too long") == true)
     }
 
     func testExpiryMaximum() {

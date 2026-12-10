@@ -419,7 +419,7 @@ class ScreensPresentationTest {
         var f = valid(false).copy(username = "a".repeat(127))
         assertTrue(f.canSave)
         f = f.copy(username = "a".repeat(128))
-        assertTrue(f.problem(Field.Username)!!.contains("at most 127"))
+        assertTrue(f.problem(Field.Username)!!.contains("too long"))
         f = f.copy(username = "\u00E9".repeat(64)) // 128 bytes
         assertFalse("limits count bytes, not characters", f.canSave)
         f = f.copy(username = "1003", domain = "d".repeat(256))
@@ -427,7 +427,7 @@ class ScreensPresentationTest {
         f = f.copy(domain = "pbx", displayName = "x".repeat(128))
         assertNotNull(f.problem(Field.DisplayName))
         f = f.copy(displayName = "bad\u0000")
-        assertTrue(f.problem(Field.DisplayName)!!.contains("control"))
+        assertTrue(f.problem(Field.DisplayName)!!.contains("unsupported characters"))
     }
 
     @Test
@@ -453,8 +453,10 @@ class ScreensPresentationTest {
         assertEquals("Registering\u2026", AppStatus.accountStatuses(r.store.state)[0].pill.text)
         reg(r, RegistrationState.Failed, 403, "Forbidden")
         st = AppStatus.accountStatuses(r.store.state)
-        assertEquals("Failed: 403", st[0].pill.text)
+        assertEquals("Sign-in failed", st[0].pill.text)
+        assertEquals("SIP 403 Forbidden", st[0].pill.technicalDetail)
         assertEquals(RegistrationNotice.REJECTED_TEXT, st[0].notice!!.text)
+        assertEquals("SIP 403 Forbidden", st[0].notice!!.technicalDetail)
         reg(r, RegistrationState.Failed, 0, "no answer from the server (nothing received over IPv4; 408 Request Timeout)")
         assertEquals(RegistrationNotice.NO_ANSWER_TEXT, AppStatus.accountStatuses(r.store.state)[0].notice!!.text)
         reg(r, RegistrationState.Registered, 200, "OK")

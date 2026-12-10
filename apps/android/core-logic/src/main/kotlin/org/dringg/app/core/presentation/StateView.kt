@@ -27,8 +27,10 @@ data class StatePresentation(
     val color: ColorToken,
     val icon: StateIcon,
     val text: String,
-    /** Long-press / tooltip text. */
+    /** User-facing secondary/tooltip text (never raw SIP codes). */
     val detail: String? = null,
+    /** Sanitized raw SIP status and server reason for expandable "Technical details" or Diagnostics. */
+    val technicalDetail: String? = null,
 )
 
 /** Inputs for the call-state table of spec section 8. */
@@ -58,7 +60,8 @@ fun CallInfo.presentationInput() = CallPresentationInput(
 
 /** The call-state table of spec section 8 (port of state_view.rs / StatePresentation.swift). */
 fun callPresentation(i: CallPresentationInput): StatePresentation {
-    fun sp(c: ColorToken, icon: StateIcon, t: String, d: String? = null) = StatePresentation(c, icon, t, d)
+    fun sp(c: ColorToken, icon: StateIcon, t: String, d: String? = null, tech: String? = null) =
+        StatePresentation(c, icon, t, d, tech)
     return when (i.state) {
         CallState.Idle -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.Phone), L10n.s.stateIdle)
         CallState.Dialing -> sp(Colors.STATE_WARN, StateIcon.Spinner, L10n.s.calling)
@@ -80,15 +83,21 @@ fun callPresentation(i: CallPresentationInput): StatePresentation {
             !i.wasConnected && i.direction == CallDirection.Incoming ->
                 sp(Colors.STATE_ERROR, StateIcon.Static(Icon.PhoneIncoming), L10n.s.stateMissed)
             CallEndReason.isConnectionLost(i.sipStatus, i.reason) ->
-                sp(Colors.STATE_ERROR, StateIcon.Static(Icon.WifiWarning), L10n.s.stateConnectionLost)
-            i.sipStatus == 486 -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.stateBusy)
-            i.sipStatus == 600 || i.sipStatus == 603 -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.stateDeclined)
+                sp(Colors.STATE_ERROR, StateIcon.Static(Icon.WifiWarning), L10n.s.stateConnectionLost, tech = sipTechnicalDetail(i.sipStatus, i.reason, 80))
+            i.sipStatus == 486 ->
+                sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.stateBusy, tech = sipTechnicalDetail(i.sipStatus, i.reason, 80))
+            i.sipStatus == 600 || i.sipStatus == 603 ->
+                sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.stateDeclined, tech = sipTechnicalDetail(i.sipStatus, i.reason, 80))
             // request terminated: the caller cancelled, a normal end
-            i.sipStatus == 487 -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.stateEnded)
-            i.sipStatus >= 400 -> {
-                val reason = Text.sanitize(i.reason, 80) // remote text: untrusted
-                sp(Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), L10n.s.stateFailedWith(i.sipStatus, reason))
-            }
+            i.sipStatus == 487 ->
+                sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.stateEnded, tech = sipTechnicalDetail(i.sipStatus, i.reason, 80))
+            i.sipStatus >= 400 ->
+                sp(
+                    Colors.STATE_ERROR,
+                    StateIcon.Static(Icon.WarningFilled),
+                    sipErrorMessage(i.sipStatus, forCall = true),
+                    tech = sipTechnicalDetail(i.sipStatus, i.reason, 80),
+                )
             else -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.stateEnded)
         }
         is CallState.Unknown -> sp(Colors.STATE_ENDED, StateIcon.Static(Icon.QuestionCircle), L10n.s.unknown)

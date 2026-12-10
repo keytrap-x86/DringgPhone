@@ -108,7 +108,7 @@ func TestGeneralRowsPerOSStatus(t *testing.T) {
 			}},
 		{name: "tray-no-host-gnome", os: kit.Linux, tray: app.TrayStatus{Availability: app.TrayNoHost, Detail: "no StatusNotifierWatcher"},
 			has: func(l i18n.Localizer, os kit.OS) []string {
-				return []string{l.TrOn(i18n.Platform(os), i18n.TrayUnavailableGnome, i18n.A("why", "no StatusNotifierWatcher"))}
+				return []string{l.TrOn(i18n.Platform(os), i18n.TrayUnavailableGnome, i18n.A("why", l.TOn(i18n.Platform(os), i18n.TrayNoHost)))}
 			}},
 		{name: "tray-failed-windows", os: kit.Windows, tray: app.TrayStatus{Availability: app.TrayFailed, Detail: "boom"},
 			has: func(l i18n.Localizer, os kit.OS) []string {

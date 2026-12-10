@@ -69,15 +69,15 @@ public struct AccountForm: Equatable, Sendable {
         if username.trimmed.isEmpty { p.append(.init(field: .username, message: L("Enter the user name."))) }
         if domain.trimmed.isEmpty { p.append(.init(field: .domain, message: L("Enter the server (domain)."))) }
         // (field, value, byte limit, message when too long)
-        let limited: [(Field, String, Int, (Int) -> String)] = [
-            (.displayName, displayName, Limits.displayNameBytes, { L("The name is too long (at most \($0) bytes).") }),
-            (.username, username, Limits.usernameBytes, { L("The user name is too long (at most \($0) bytes).") }),
-            (.authUsername, authUsername, Limits.authUsernameBytes, { L("The authentication name is too long (at most \($0) bytes).") }),
-            (.domain, domain, Limits.domainBytes, { L("The server is too long (at most \($0) bytes).") }),
-            (.outboundProxy, outboundProxy, Limits.outboundProxyBytes, { L("The proxy is too long (at most \($0) bytes).") }),
+        let limited: [(Field, String, Int, String)] = [
+            (.displayName, displayName, Limits.displayNameBytes, L("The name is too long.")),
+            (.username, username, Limits.usernameBytes, L("The user name is too long.")),
+            (.authUsername, authUsername, Limits.authUsernameBytes, L("The authentication name is too long.")),
+            (.domain, domain, Limits.domainBytes, L("The server is too long.")),
+            (.outboundProxy, outboundProxy, Limits.outboundProxyBytes, L("The proxy is too long.")),
         ]
         for (field, value, max, message) in limited where value.trimmed.utf8.count > max {
-            p.append(.init(field: field, message: message(max)))
+            p.append(.init(field: field, message: message))
         }
         if transport == .tls && !tlsAvailable { p.append(.init(field: .transport, message: tlsUnavailableExplanation)) }
         if srtpNeedsInsecureOptIn && !allowInsecureSRTP {

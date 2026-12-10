@@ -60,18 +60,25 @@ func SpinnerIcon() StateIcon { return StateIcon{Kind: StateIconSpinner} }
 // RingingIcon is the icon with the ring pulse.
 func RingingIcon(i Icon) StateIcon { return StateIcon{Kind: StateIconRinging, Icon: i} }
 
-// StatePresentation is colour + icon + text (+ tooltip). Comparable.
+// StatePresentation is colour + icon + text (+ user-facing detail + optional technical detail). Comparable.
 type StatePresentation struct {
 	Color ColorToken
 	Icon  StateIcon
 	Text  string
-	// Detail is the tooltip text.
+	// Detail is user-facing secondary/tooltip text (never raw SIP codes).
 	Detail domain.Option[string]
+	// TechnicalDetail holds sanitized raw SIP status and server reason for expandable "Technical details" or Diagnostics.
+	TechnicalDetail domain.Option[string]
 }
 
 // NewStatePresentation builds a presentation.
 func NewStatePresentation(c ColorToken, i StateIcon, text string, detail domain.Option[string]) StatePresentation {
 	return StatePresentation{Color: c, Icon: i, Text: text, Detail: detail}
+}
+
+// NewStatePresentationWithTechnical builds a presentation with a sanitized technical detail.
+func NewStatePresentationWithTechnical(c ColorToken, i StateIcon, text string, detail, techDetail domain.Option[string]) StatePresentation {
+	return StatePresentation{Color: c, Icon: i, Text: text, Detail: detail, TechnicalDetail: techDetail}
 }
 
 // CallPresentationInput are the inputs for the call-state table of spec section 8.
@@ -159,25 +166,24 @@ func CallPresentation(loc i18n.Localizer, i CallPresentationInput) StatePresenta
 			return sp(colorStateError(), StaticIcon(IconPhoneIncoming), loc.T(i18n.MissedCall), noDetail())
 		}
 		if IsConnectionLost(i.SipStatus, i.Reason) {
-			return sp(colorStateError(), StaticIcon(IconWifiWarning), loc.T(i18n.CallEndedConnectionLost), noDetail())
+			return NewStatePresentationWithTechnical(colorStateError(), StaticIcon(IconWifiWarning), loc.T(i18n.CallEndedConnectionLost), noDetail(), sipTechnicalDetail(i.SipStatus, i.Reason, 80))
 		}
 		switch {
 		case i.SipStatus == 486:
-			return sp(colorStateEnded(), StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallBusy), noDetail())
+			return NewStatePresentationWithTechnical(colorStateEnded(), StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallBusy), noDetail(), sipTechnicalDetail(i.SipStatus, i.Reason, 80))
 		case i.SipStatus == 600 || i.SipStatus == 603:
-			return sp(colorStateEnded(), StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallDeclined), noDetail())
+			return NewStatePresentationWithTechnical(colorStateEnded(), StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallDeclined), noDetail(), sipTechnicalDetail(i.SipStatus, i.Reason, 80))
 		case i.SipStatus == 487:
 			// request terminated: the caller cancelled, a normal end
-			return sp(colorStateEnded(), StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallEnded), noDetail())
+			return NewStatePresentationWithTechnical(colorStateEnded(), StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallEnded), noDetail(), sipTechnicalDetail(i.SipStatus, i.Reason, 80))
 		case i.SipStatus >= 400:
-			reason := Sanitize(i.Reason, 80) // remote text: untrusted
-			var text string
-			if reason == "" {
-				text = loc.Tr(i18n.CallFailedStatus, i18n.A("status", i.SipStatus))
-			} else {
-				text = loc.Tr(i18n.CallFailedStatusReason, i18n.A("status", i.SipStatus), i18n.A("reason", reason))
-			}
-			return sp(colorStateError(), StaticIcon(IconWarningFilled), text, noDetail())
+			return NewStatePresentationWithTechnical(
+				colorStateError(),
+				StaticIcon(IconWarningFilled),
+				sipErrorMessage(loc, i.SipStatus, true),
+				noDetail(),
+				sipTechnicalDetail(i.SipStatus, i.Reason, 80),
+			)
 		default:
 			return sp(colorStateEnded(), StaticIcon(IconPhoneDownFilled), loc.T(i18n.CallEnded), noDetail())
 		}

@@ -223,8 +223,12 @@ class PresentationTest {
         assertEquals("Held by remote", p(activeIn(MediaState.RemoteHold)).text)
         assertEquals(Colors.STATE_ERROR, p(activeIn(MediaState.Error)).color)
         assertEquals("Busy", p(inp(CallState.Ended).copy(sipStatus = 486)).text)
+        assertEquals("SIP 486", p(inp(CallState.Ended).copy(sipStatus = 486)).technicalDetail)
         assertEquals("Declined", p(inp(CallState.Ended).copy(sipStatus = 603)).text)
-        assertEquals("Failed: 404 Not Found", p(inp(CallState.Ended).copy(sipStatus = 404, reason = "Not Found")).text)
+        assertEquals("SIP 603", p(inp(CallState.Ended).copy(sipStatus = 603)).technicalDetail)
+        val notFound = p(inp(CallState.Ended).copy(sipStatus = 404, reason = "Not Found"))
+        assertEquals("Number or address not reachable", notFound.text)
+        assertEquals("SIP 404 Not Found", notFound.technicalDetail)
         assertEquals("Missed call", p(inp(CallState.Ended).copy(direction = CallDirection.Incoming)).text)
         assertEquals("Call ended", p(inp(CallState.Ended).copy(direction = CallDirection.Incoming, wasConnected = true)).text)
         assertEquals(Colors.STATE_ENDED, p(inp(CallState.Ended).copy(sipStatus = 200, wasConnected = true)).color)
@@ -232,7 +236,9 @@ class PresentationTest {
 
     @Test
     fun remoteReasonsAreSanitised() {
-        assertEquals("Failed: 500 Bad thing", p(inp(CallState.Ended).copy(sipStatus = 500, reason = "Bad\u202E\u0007\nthing")).text)
+        val failed = p(inp(CallState.Ended).copy(sipStatus = 500, reason = "Bad\u202E\u0007\nthing"))
+        assertEquals("Provider temporarily unavailable", failed.text)
+        assertEquals("SIP 500 Bad thing", failed.technicalDetail)
         assertEquals("xy", p(inp(CallState.Active).copy(media = MediaState.Error, reason = "x\u202Ey")).detail)
     }
 
@@ -253,7 +259,9 @@ class PresentationTest {
         val lost = inp(CallState.Ended).copy(sipStatus = 408, reason = "no media after network change", wasConnected = true)
         assertEquals("Call ended \u2014 connection lost", p(lost).text)
         assertEquals(Colors.STATE_ERROR, p(lost).color)
-        assertEquals("Failed: 408 Request Timeout", p(inp(CallState.Ended).copy(sipStatus = 408, reason = "Request Timeout", wasConnected = true)).text)
+        val timeout = p(inp(CallState.Ended).copy(sipStatus = 408, reason = "Request Timeout", wasConnected = true))
+        assertEquals("Request timed out", timeout.text)
+        assertEquals("SIP 408 Request Timeout", timeout.technicalDetail)
         assertEquals("Call ended", p(inp(CallState.Ended).copy(sipStatus = 200, wasConnected = true)).text)
     }
 
@@ -265,11 +273,12 @@ class PresentationTest {
     @Test
     fun registrationPill() {
         val f = registrationPresentation(RegistrationState.Failed, 403, "Forbidden", on)
-        assertEquals("Failed: 403", f.text)
-        assertEquals("SIP 403 Forbidden", f.detail)
+        assertEquals("Sign-in failed", f.text)
+        assertNull(f.detail)
+        assertEquals("SIP 403 Forbidden", f.technicalDetail)
         assertEquals("Registering\u2026", registrationPresentation(RegistrationState.InProgress, 0, "", on).text)
         assertEquals(Colors.STATE_OK, registrationPresentation(RegistrationState.Registered, 200, "OK", on).color)
-        assertEquals("Failed", registrationPresentation(RegistrationState.Failed, 0, "", on).text)
+        assertEquals("Connection failed", registrationPresentation(RegistrationState.Failed, 0, "", on).text)
         assertEquals("Not registered", registrationPresentation(RegistrationState.Unregistered, 0, "", on).text)
         assertEquals("x", registrationPresentation(RegistrationState.Unknown(42), 0, "x", on).detail)
     }
@@ -299,11 +308,16 @@ class PresentationTest {
     fun otherFailuresRetryAutomatically() {
         val n = RegistrationNotice.make(RegistrationState.Failed, 503, "Service Unavailable", on)!!
         assertEquals(NoticeKind.WillRetry, n.kind)
-        assertEquals("SIP 503 Service Unavailable \u2014 will retry automatically", n.text)
+        assertEquals("Provider temporarily unavailable \u2014 will retry automatically", n.text)
+        assertEquals("SIP 503 Service Unavailable", n.technicalDetail)
         assertTrue(n.actions.isEmpty())
-        assertEquals("SIP 408 \u2014 will retry automatically", RegistrationNotice.make(RegistrationState.Failed, 408, "", on)!!.text)
+        val n408 = RegistrationNotice.make(RegistrationState.Failed, 408, "", on)!!
+        assertEquals("Request timed out \u2014 will retry automatically", n408.text)
+        assertEquals("SIP 408", n408.technicalDetail)
         assertEquals("Could not reach the server \u2014 will retry automatically", RegistrationNotice.make(RegistrationState.Failed, 0, "", on)!!.text)
-        assertEquals("Dns lookup failed \u2014 will retry automatically", RegistrationNotice.make(RegistrationState.Failed, 0, "dns lookup failed", on)!!.text)
+        val dns = RegistrationNotice.make(RegistrationState.Failed, 0, "dns lookup failed", on)!!
+        assertEquals("Could not reach the server \u2014 will retry automatically", dns.text)
+        assertEquals("dns lookup failed", dns.technicalDetail)
     }
 
     // NEW (CORE-041): nothing came back from the server at all -> name the likely cause.
@@ -322,11 +336,10 @@ class PresentationTest {
                 assertTrue(n.actions.isEmpty())
             }
         }
-        // Other transport failures keep the core's own reason; offline and auth rejections still win.
-        assertEquals(
-            "No route to the server over IPv4, network unreachable (x) \u2014 will retry automatically",
-            RegistrationNotice.make(RegistrationState.Failed, 0, "no route to the server over IPv4, network unreachable (x)", on)!!.text,
-        )
+        // Other transport failures show plain copy and preserve the core's own reason in technicalDetail; offline and auth rejections still win.
+        val routeErr = RegistrationNotice.make(RegistrationState.Failed, 0, "no route to the server over IPv4, network unreachable (x)", on)!!
+        assertEquals("Could not reach the server \u2014 will retry automatically", routeErr.text)
+        assertEquals("no route to the server over IPv4, network unreachable (x)", routeErr.technicalDetail)
         assertEquals(NoticeKind.Offline, RegistrationNotice.make(RegistrationState.Failed, 0, reasons[0], off)!!.kind)
         assertEquals(NoticeKind.Rejected, RegistrationNotice.make(RegistrationState.Failed, 401, reasons[0], on)!!.kind)
         assertNull(RegistrationNotice.make(RegistrationState.Registered, 0, reasons[0], on))
@@ -348,10 +361,39 @@ class PresentationTest {
 
     @Test
     fun hostileReasonIsSanitised() {
-        assertEquals(
-            "SIP 500 bad thing \u2014 will retry automatically",
-            RegistrationNotice.make(RegistrationState.Failed, 500, "bad\u202E\nthing", on)!!.text,
+        val n = RegistrationNotice.make(RegistrationState.Failed, 500, "bad\u202E\nthing", on)!!
+        assertEquals("Provider temporarily unavailable \u2014 will retry automatically", n.text)
+        assertEquals("SIP 500 bad thing", n.technicalDetail)
+    }
+
+    @Test
+    fun sipCodesUsePlainLanguageWithTechnicalDetail() {
+        val cases = listOf(
+            Triple(401, "Unauthorized", "Sign-in failed"),
+            Triple(403, "Forbidden", "Sign-in failed"),
+            Triple(404, "Not Found", "Number or address not reachable"),
+            Triple(408, "Request Timeout", "Request timed out"),
+            Triple(480, "Temporarily Unavailable", "Temporarily unavailable"),
+            Triple(486, "Busy Here", "Busy"),
+            Triple(503, "Service Unavailable", "Provider temporarily unavailable"),
+            Triple(603, "Decline", "Declined"),
         )
+        for ((code, reason, expectedCallText) in cases) {
+            val expectedTech = "SIP $code $reason"
+            val cp = p(inp(CallState.Ended).copy(sipStatus = code, reason = reason))
+            assertEquals("call $code text", expectedCallText, cp.text)
+            assertFalse("call $code hides raw code", cp.text.contains(code.toString()))
+            assertEquals("call $code technicalDetail", expectedTech, cp.technicalDetail)
+
+            val rp = registrationPresentation(RegistrationState.Failed, code, reason, on)
+            assertFalse("reg $code hides raw code", rp.text.contains(code.toString()))
+            assertNull("reg $code detail stays empty", rp.detail)
+            assertEquals("reg $code technicalDetail", expectedTech, rp.technicalDetail)
+
+            val notice = RegistrationNotice.make(RegistrationState.Failed, code, reason, on)!!
+            assertFalse("notice $code hides raw code", notice.text.contains(code.toString()))
+            assertEquals("notice $code technicalDetail", expectedTech, notice.technicalDetail)
+        }
     }
 
     // ---- call card (From DialAndCallCardTests.CallCardPresentationTests) ----
@@ -443,7 +485,8 @@ class PresentationTest {
         assertEquals("Declined", card(ended(603, "")).state.text)
         assertFalse("never connected: no duration", card(ended(486, "")).showsDuration)
         val failed = card(ended(404, "Not Found"))
-        assertEquals("Failed: 404 Not Found", failed.state.text)
+        assertEquals("Number or address not reachable", failed.state.text)
+        assertEquals("SIP 404 Not Found", failed.state.technicalDetail)
         assertNull("failure reasons are never hidden by a timer", failed.autoDismissAfterSecs)
         val missed = card(call(CallState.Ended).copy(direction = CallDirection.Incoming, sipStatus = 487))
         assertEquals("Missed call", missed.state.text)

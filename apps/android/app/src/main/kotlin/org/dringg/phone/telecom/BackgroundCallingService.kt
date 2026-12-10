@@ -21,6 +21,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.app.Person
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -153,10 +154,8 @@ class BackgroundCallingService : Service() {
                 (callOwned || pushDeadline != 0L && SystemClock.elapsedRealtime() >= pushDeadline))) stopSelf()
     }
 
-    @Suppress("DEPRECATION")
     private fun prepareMicrophone(intent: Intent) {
-        val result = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(PREPARE_RESULT, ResultReceiver::class.java)
-            else intent.getParcelableExtra(PREPARE_RESULT)
+        val result = IntentCompat.getParcelableExtra(intent, PREPARE_RESULT, ResultReceiver::class.java)
         val request = IncomingCallRequest(intent.getStringExtra(IncomingCallActionReceiver.SESSION).orEmpty(),
             CallId(intent.getIntExtra(IncomingCallActionReceiver.CALL, -1)))
         val allowed = ::container.isInitialized && intent.hasExtra(IncomingCallActionReceiver.CALL) &&

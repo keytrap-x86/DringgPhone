@@ -8,6 +8,7 @@ import android.app.Person
 import android.os.Build
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
+import androidx.core.os.BundleCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -53,18 +54,18 @@ class BackgroundCallingServiceTest {
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun caller(): String? {
         val extras = notification(BackgroundCallingService.CALL_ID)?.notification?.extras ?: return null
         return if (Build.VERSION.SDK_INT >= 31) {
-            extras.getParcelable<Person>(Notification.EXTRA_CALL_PERSON)?.name?.toString()
+            BundleCompat.getParcelable(extras, Notification.EXTRA_CALL_PERSON, Person::class.java)?.name?.toString()
                 ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
         } else extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
     }
 
-    @Suppress("DEPRECATION")
     private fun callAction(key: String): PendingIntent = requireNotNull(
-        notification(BackgroundCallingService.CALL_ID)?.notification?.extras?.getParcelable<PendingIntent>(key),
+        notification(BackgroundCallingService.CALL_ID)?.notification?.extras?.let {
+            BundleCompat.getParcelable(it, key, PendingIntent::class.java)
+        },
     ) { "CallStyle action is missing" }
 
     @Test fun pushWakeDoesNotEnablePermanentServiceOrCreatePhantomIncomingCall() {

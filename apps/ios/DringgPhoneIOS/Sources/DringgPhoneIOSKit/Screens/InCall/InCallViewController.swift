@@ -16,6 +16,7 @@ final class InCallViewController: UIViewController {
     private var showingKeypad = false
     private var sentTones = ""
     private var dismissScheduled: Set<CallID> = []
+    private let announcer = StatusAnnouncer()
 
     private let minimizeButton = UIButton(type: .system)
     private let accountLabel = UILabel.dg(.caption, color: DGColor.textSecondary)
@@ -67,6 +68,10 @@ final class InCallViewController: UIViewController {
         minimizeButton.setImage(UIImage(systemName: "chevron.down"), for: .normal)
         minimizeButton.accessibilityLabel = L("Hide call screen")
         minimizeButton.addAction(UIAction { [weak self] _ in self?.env.navigation.callScreenMinimized = true }, for: .primaryActionTriggered)
+        badge.announcesChanges = true
+        audioNotice.announcesChanges = true
+        micNotice.announcesChanges = true
+        transferNotice.announcesChanges = true
         NSLayoutConstraint.activate([minimizeButton.widthAnchor.constraint(equalToConstant: DGMobile.touchTarget),
                                      minimizeButton.heightAnchor.constraint(equalToConstant: DGMobile.touchTarget)])
         for l in [accountLabel, nameLabel, uriLabel, durationLabel, securityLabel, hintLabel, tonesLabel] { l.textAlignment = .center }
@@ -232,7 +237,11 @@ final class InCallViewController: UIViewController {
         }
         header.isHidden = call == nil
         minimizeButton.isHidden = s.liveCalls.isEmpty
-        guard let call else { return }
+        guard let call else {
+            badge.resetAnnouncement()
+            announcer.reset(key: "inCall.hint")
+            return
+        }
         bottomRow.isHidden = false
         let card = CallCardPresentation.make(call, accountTitle: store.accountTitle(for: call))
 
@@ -286,8 +295,10 @@ final class InCallViewController: UIViewController {
         } else {
             transferNotice.isHidden = true
         }
-        hintLabel.text = CallListPresentation.nothingOnSpeakerHint(s)
-        hintLabel.isHidden = hintLabel.text == nil
+        let hintText = CallListPresentation.nothingOnSpeakerHint(s)
+        hintLabel.text = hintText
+        hintLabel.isHidden = hintText == nil
+        announcer.announce(hintText, key: "inCall.hint", priority: .polite, in: hintLabel)
 
         rowsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for row in CallListPresentation.rows(s) where row.id != call.id {

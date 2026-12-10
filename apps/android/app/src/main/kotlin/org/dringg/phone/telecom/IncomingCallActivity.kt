@@ -54,6 +54,7 @@ import org.dringg.phone.syncLanguage
 import org.dringg.phone.ui.AppViewModel
 import org.dringg.phone.ui.rememberIncomingAnswer
 import org.dringg.phone.ui.rememberMicrophoneGate
+import org.dringg.phone.ui.components.StatusText
 import org.dringg.phone.ui.theme.DringgIcons
 import org.dringg.phone.ui.theme.DringgTheme
 
@@ -114,11 +115,7 @@ class IncomingCallActivity : ComponentActivity() {
                                 Icon(DringgIcons.Call, null, tint = MaterialTheme.colorScheme.primary)
                                 Text(CallText.sanitize(CallText.remotePartyName(CallText.sanitize(call.remoteUri, maxCharacters = 159)), maxCharacters = 159).ifEmpty { getString(R.string.background_incoming_unknown) },
                                     style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(stringResource(when (call.state) {
-                                    CallState.Incoming -> if (call.userHandled) R.string.incoming_connecting else R.string.background_incoming_title
-                                    CallState.Active -> R.string.incoming_active
-                                    else -> R.string.incoming_connecting
-                                }), style = MaterialTheme.typography.titleMedium)
+                                IncomingCallStatusText(call.state, call.userHandled)
                                 AppStatus.callDurationText(call, now)?.let { Text(it, style = MaterialTheme.typography.headlineSmall) }
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -187,7 +184,7 @@ class IncomingCallActivity : ComponentActivity() {
                         view?.busy == true || call != null -> stringResource(R.string.handoff_taking_over)
                         else -> view?.outcome.orEmpty()
                     }
-                    Text(line, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    HandoffStatusText(line)
                     call?.let { c -> AppStatus.callDurationText(c, now)?.let { Text(it, style = MaterialTheme.typography.headlineSmall) } }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -238,4 +235,27 @@ class IncomingCallActivity : ComponentActivity() {
         }) else open()
     }
     // No onForeground network recovery here: presenting an incoming call must not tear down its SIP transport.
+}
+
+@androidx.compose.runtime.Composable
+internal fun IncomingCallStatusText(callState: CallState, userHandled: Boolean, modifier: Modifier = Modifier) {
+    StatusText(
+        text = stringResource(when (callState) {
+            CallState.Incoming -> if (userHandled) R.string.incoming_connecting else R.string.background_incoming_title
+            CallState.Active -> R.string.incoming_active
+            else -> R.string.incoming_connecting
+        }),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = modifier,
+    )
+}
+
+@androidx.compose.runtime.Composable
+internal fun HandoffStatusText(text: String, modifier: Modifier = Modifier) {
+    StatusText(
+        text = text,
+        style = MaterialTheme.typography.titleMedium,
+        textAlign = TextAlign.Center,
+        modifier = modifier,
+    )
 }

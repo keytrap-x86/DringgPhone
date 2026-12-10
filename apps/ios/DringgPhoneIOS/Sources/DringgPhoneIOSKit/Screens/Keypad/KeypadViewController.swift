@@ -104,6 +104,7 @@ final class KeypadViewController: UIViewController {
     private let callButton = CircleButton(symbol: "phone.fill", title: nil, size: 72)
     private let reasonLabel = UILabel.dg(.caption, color: DGColor.textSecondary)
     private var observation: ObservationLoop?
+    private let announcer = StatusAnnouncer()
     /// Widest the 3-column pad gets (keys ~100 pt wide), so a thumb reaches 1/3/7/9 on a Pro Max.
     static let padMaxWidth: CGFloat = 330
     private var placing = false { didSet { render() } }
@@ -172,6 +173,7 @@ final class KeypadViewController: UIViewController {
         callButton.addAction(UIAction { [weak self] _ in self?.call() }, for: .touchUpInside)
         reasonLabel.textAlignment = .center
         errorLabel.textAlignment = .center
+        micNotice.announcesChanges = true
 
         // One-handed reach: status and notices stay at the top, while the number, pad and Call button sit at the bottom
         // (a flexible spacer takes the slack, as in the system Phone app). The pad is capped in width so the outer columns
@@ -265,8 +267,10 @@ final class KeypadViewController: UIViewController {
         if field.text != dial.text { field.text = dial.text }
         backspace.isHidden = dial.text.isEmpty
         let shownError = callError ?? dial.error
-        errorLabel.text = shownError.map { "\($0.title): \($0.detail)" }
+        let errorText = shownError.map { "\($0.title): \($0.detail)" }
+        errorLabel.text = errorText
         errorLabel.isHidden = shownError == nil
+        announcer.announce(errorText, key: "keypad.error", priority: .assertive, in: errorLabel)
         let reason = dial.disabledReason ?? (placing ? "Calling\u{2026}" : nil)
         callButton.isEnabled = reason == nil
         callButton.accessibilityHint = reason

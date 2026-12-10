@@ -66,6 +66,98 @@ extension UILabel {
     }
 }
 
+/// Posts deduplicated VoiceOver announcements for status changes (WCAG 4.1.3) without moving focus.
+/// Polite updates are queued after current speech (ARIA22/ARIA23); errors interrupt immediately (ARIA19).
+@MainActor
+public final class StatusAnnouncer {
+    public enum Priority: Equatable, Sendable {
+        /// Queued after current VoiceOver speech.
+        case polite
+        /// Immediate announcement for blocking errors.
+        case assertive
+    }
+
+    public typealias AnnouncementSink = @MainActor (_ notification: UIAccessibility.Notification, _ argument: Any?) -> Void
+
+    public static let defaultSink: AnnouncementSink = { notification, argument in
+        UIAccessibility.post(notification: notification, argument: argument)
+    }
+
+    /// Shared announcement sink; override in unit tests via `withSink(_:body:)` to capture announcements.
+    public static var sink: AnnouncementSink = defaultSink
+
+    private let customSink: AnnouncementSink?
+    private var lastAnnounced: [String: String] = [:]
+
+    public init(sink: AnnouncementSink? = nil) {
+        self.customSink = sink
+    }
+
+    /// Runs `body` with a temporary shared announcement sink, restoring the previous sink afterward.
+    public static func withSink<T>(_ temporary: @escaping AnnouncementSink, body: () throws -> T) rethrows -> T {
+        let previous = sink
+        sink = temporary
+        defer { sink = previous }
+        return try body()
+    }
+
+    /// Announces `text` for `key` when it changes and `view` is visible in a window.
+    /// Resets the tracked text when `text` is nil/empty or `view` is hidden so a repeated status announces again.
+    public func announce(_ text: String?, key: String, priority: Priority = .polite, in view: UIView) {
+        guard let text, !text.isEmpty else {
+            lastAnnounced.removeValue(forKey: key)
+            return
+        }
+        guard Self.isVisibleInWindow(view) else {
+            if Self.isHiddenInHierarchy(view) {
+                lastAnnounced.removeValue(forKey: key)
+            }
+            return
+        }
+        guard lastAnnounced[key] != text else { return }
+        lastAnnounced[key] = text
+        emit(text, priority: priority)
+    }
+
+    /// Posts a one-shot announcement (such as a clipboard copy confirmation) without key deduplication.
+    public func post(_ text: String, priority: Priority = .polite, in view: UIView) {
+        guard !text.isEmpty, Self.isVisibleInWindow(view) else { return }
+        emit(text, priority: priority)
+    }
+
+    /// Clears the deduplication state for `key` so the next identical message announces again.
+    public func reset(key: String) {
+        lastAnnounced.removeValue(forKey: key)
+    }
+
+    /// Clears all tracked deduplication state.
+    public func resetAll() {
+        lastAnnounced.removeAll()
+    }
+
+    private func emit(_ text: String, priority: Priority) {
+        let argument = NSAttributedString(
+            string: text,
+            attributes: [.accessibilitySpeechQueueAnnouncement: priority == .polite]
+        )
+        (customSink ?? Self.sink)(.announcement, argument)
+    }
+
+    private static func isHiddenInHierarchy(_ view: UIView) -> Bool {
+        var current: UIView? = view
+        while let v = current {
+            if v.isHidden { return true }
+            current = v.superview
+        }
+        return false
+    }
+
+    private static func isVisibleInWindow(_ view: UIView) -> Bool {
+        guard view.window != nil, view.alpha > 0 else { return false }
+        return !isHiddenInHierarchy(view)
+    }
+}
+
 /// Colour + icon + text for a state (call badge, registration status). Spinner states use an activity indicator; ringing uses
 /// a static icon under Reduce Motion and a gentle pulse otherwise.
 public final class StateBadgeView: UIView {
@@ -73,6 +165,23 @@ public final class StateBadgeView: UIView {
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let label = UILabel.dg(.label)
     private let stack = UIStackView()
+    private let announcer = StatusAnnouncer()
+    private var currentAnnouncement: String?
+    private static let announcementKey = "stateBadge"
+
+    /// Opt-in VoiceOver announcement when the badge text transitions while visible in a window.
+    public var announcesChanges = false
+    public var announcementPriority: StatusAnnouncer.Priority = .polite
+
+    public override var isHidden: Bool {
+        didSet {
+            if isHidden {
+                announcer.reset(key: Self.announcementKey)
+            } else {
+                announceIfNeeded()
+            }
+        }
+    }
 
     public init(style: DGMobile.TypeStyle = .label) {
         super.init(frame: .zero)
@@ -128,6 +237,17 @@ public final class StateBadgeView: UIView {
         }
         accessibilityLabel = s.text
         accessibilityHint = s.detail
+        currentAnnouncement = s.text
+        announceIfNeeded()
+    }
+
+    public func resetAnnouncement() {
+        announcer.reset(key: Self.announcementKey)
+    }
+
+    private func announceIfNeeded() {
+        guard announcesChanges else { return }
+        announcer.announce(currentAnnouncement, key: Self.announcementKey, priority: announcementPriority, in: self)
     }
 }
 
@@ -139,6 +259,22 @@ public final class NoticeView: UIView {
     private let detail = UILabel.dg(.caption, color: DGColor.textSecondary)
     private let buttons = UIStackView()
     private var handlers: [UIAction] = []
+    private let announcer = StatusAnnouncer()
+    private var currentAnnouncement: (text: String, priority: StatusAnnouncer.Priority)?
+    private static let announcementKey = "notice"
+
+    /// Opt-in VoiceOver announcement when the notice text changes while visible in a window.
+    public var announcesChanges = false
+
+    public override var isHidden: Bool {
+        didSet {
+            if isHidden {
+                announcer.reset(key: Self.announcementKey)
+            } else {
+                announceIfNeeded()
+            }
+        }
+    }
 
     public init() {
         super.init(frame: .zero)
@@ -207,6 +343,23 @@ public final class NoticeView: UIView {
             buttons.addArrangedSubview(filler)
         }
         buttons.isHidden = actions.isEmpty
+        let spoken: String
+        if let detail, !detail.isEmpty {
+            spoken = "\(text). \(detail)"
+        } else {
+            spoken = text
+        }
+        currentAnnouncement = (spoken, kind == .error ? .assertive : .polite)
+        announceIfNeeded()
+    }
+
+    public func resetAnnouncement() {
+        announcer.reset(key: Self.announcementKey)
+    }
+
+    private func announceIfNeeded() {
+        guard announcesChanges, let current = currentAnnouncement else { return }
+        announcer.announce(current.text, key: Self.announcementKey, priority: current.priority, in: self)
     }
 }
 

@@ -78,6 +78,8 @@ import org.dringg.phone.ui.components.InitialsBadge
 import org.dringg.phone.ui.components.NoticeRow
 import org.dringg.phone.ui.components.PillButton
 import org.dringg.phone.ui.components.StatePill
+import org.dringg.phone.ui.components.StatusText
+import org.dringg.phone.ui.components.statusLiveRegion
 import org.dringg.phone.ui.theme.DringgIcons
 import org.dringg.phone.ui.theme.TabularDisplay
 import org.dringg.phone.ui.theme.color
@@ -421,15 +423,15 @@ fun MoveSheet(m: MoveUi, onToggle: (String) -> Unit, onRing: () -> Unit, onClose
             Text(stringResource(R.string.move_sheet_title, m.remoteName), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             Text(stringResource(R.string.move_sheet_hint), style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color())
             if (m.loading) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("moveLoading")) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("moveLoading").statusLiveRegion(mergeDescendants = true)) {
                     androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.move_loading), style = MaterialTheme.typography.bodyMedium)
                 }
             } else if (m.choices.isEmpty()) {
-                Text(stringResource(R.string.move_no_devices), style = MaterialTheme.typography.bodyMedium)
+                StatusText(stringResource(R.string.move_no_devices), style = MaterialTheme.typography.bodyMedium)
             } else {
-                if (m.choices.none { it.online }) Text(stringResource(R.string.move_no_online), style = MaterialTheme.typography.bodyMedium,
+                if (m.choices.none { it.online }) StatusText(stringResource(R.string.move_no_online), style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.testTag("moveNoOnline"))
                 Text(stringResource(R.string.move_devices), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
                 for (ch in m.choices) {

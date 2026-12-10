@@ -42,6 +42,7 @@ import org.dringg.phone.R
 import org.dringg.phone.push.HostedGatewayController
 import org.dringg.phone.push.HostedGatewayProblem
 import org.dringg.phone.ui.components.NoticeRow
+import org.dringg.phone.ui.components.StatusText
 import org.dringg.phone.ui.theme.DringgIcons
 
 /** Saved SIP accounts are the only setup entry point. */
@@ -88,7 +89,7 @@ fun HostedPushSettings(controller: HostedGatewayController, app: AppState, openA
             if (controller.pushHostingAvailable && state.enrolled && !state.pushEnabled) OutlinedButton(onClick = { authorize() }, enabled = !state.busy) {
                 Text(stringResource(R.string.hosted_enable_notifications))
             }
-            if (state.pushEnabled && !state.pushRegistered) Text(stringResource(R.string.hosted_registering_push), style = MaterialTheme.typography.bodyLarge)
+            if (state.pushEnabled && !state.pushRegistered) StatusText(stringResource(R.string.hosted_registering_push), style = MaterialTheme.typography.bodyLarge)
             for ((index, profile) in app.profiles.withIndex()) {
                 val id = profile.id
                 val routed = id in state.routed
@@ -117,7 +118,7 @@ fun HostedPushSettings(controller: HostedGatewayController, app: AppState, openA
                         }
                     }
                     if (id in state.setupPending) {
-                        Text(stringResource(R.string.hosted_setup_pending), style = MaterialTheme.typography.bodyLarge)
+                        StatusText(stringResource(R.string.hosted_setup_pending), style = MaterialTheme.typography.bodyLarge)
                         TextButton(enabled = !state.busy, onClick = { controller.cancelSetup(id) }) { Text(stringResource(R.string.action_cancel)) }
                     }
                     if (routed) {
@@ -142,7 +143,7 @@ fun HostedPushSettings(controller: HostedGatewayController, app: AppState, openA
             if (state.cleanupPending) TextButton(enabled = !state.busy, onClick = { controller.retryCleanup() }) {
                 Text(stringResource(R.string.hosted_retry_cleanup))
             }
-            if (state.awaitingReconfiguration.isNotEmpty()) Text(stringResource(R.string.hosted_waiting), style = MaterialTheme.typography.bodyLarge)
+            if (state.awaitingReconfiguration.isNotEmpty()) StatusText(stringResource(R.string.hosted_waiting), style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.size(4.dp))
             SettingsDisclosure(stringResource(R.string.settings_hosted_help), Modifier.testTag("settingsHostedHelp")) {
                 Text(stringResource(R.string.hosted_description), style = MaterialTheme.typography.bodyLarge)

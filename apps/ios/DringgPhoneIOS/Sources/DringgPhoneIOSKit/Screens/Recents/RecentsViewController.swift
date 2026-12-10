@@ -76,6 +76,7 @@ final class RecentsViewController: UITableViewController {
     private var rows: [HistoryRowPresentation] = []
     private let emptyLabel = UILabel.dg(.body, color: DGColor.textSecondary)
     private var callingBack = false
+    private let announcer = StatusAnnouncer()
 
     init(env: AppEnvironment) {
         self.env = env
@@ -176,7 +177,9 @@ final class RecentsViewController: UITableViewController {
                 items.append(UIAction(title: L("Call Back"), image: UIImage(systemName: "phone")) { _ in self?.callBack(e) })
             }
             if let copy = r.copyText {
-                items.append(UIAction(title: L("Copy Number or Address"), image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = copy })
+                items.append(UIAction(title: L("Copy Number or Address"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+                    self?.copyNumberOrAddress(copy)
+                })
             }
             items.append(UIAction(title: L("Delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
                 guard let self else { return }
@@ -184,6 +187,12 @@ final class RecentsViewController: UITableViewController {
             })
             return UIMenu(children: items)
         })
+    }
+
+    /// Copies a number or SIP address to the pasteboard and posts a VoiceOver confirmation.
+    func copyNumberOrAddress(_ text: String) {
+        UIPasteboard.general.string = text
+        announcer.post(L("Number copied"), priority: .polite, in: view)
     }
 
     /// Same rules as the shared call back (`HistoryModel.callBackDisabledReason` / `accountForCallBack`), placed through CallKit.

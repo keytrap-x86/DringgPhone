@@ -117,6 +117,7 @@ var scenes = []scene{
 		h.Type("1003")
 		h.tab()
 		h.Type("sip.example.org")
+		h.pressButton(settings.PbxHandoffLabel(loc(h)))
 		h.focus(loc(h).H(i18n.MoveSettingsCode))
 		h.Type("8{slot}")
 		h.focus(loc(h).H(i18n.MoveSettingsSlots))
@@ -129,6 +130,7 @@ var scenes = []scene{
 		h.tab()
 		h.tab()
 		h.Type(secretPW)
+		h.pressButton(settings.AdvancedLabel(loc(h)))
 		h.Click(domain.StoredSrtpOptional.Label(loc(h)))
 		h.focus(loc(h).T(i18n.Password))
 		h.Key(0, ui.KeyEnter) // Enter in a field of a form that cannot be saved reveals its problems

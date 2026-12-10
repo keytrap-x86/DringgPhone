@@ -210,7 +210,7 @@ func (d *Dest) Entered(f shell.Frame) {
 	if !d.loaded {
 		d.load(false)
 	} else {
-		d.search()
+		d.refresh()
 	}
 	d.syncPresence()
 }
@@ -359,6 +359,14 @@ func (d *Dest) search() {
 	seq, q := d.searchSeq, d.query
 	var rows []ccontacts.Contact
 	d.svc.SlowJob(func(e *app.Env) { rows = snapSearch(e, q) }, func() { d.showSearch(rows, seq) })
+}
+
+// refresh reloads the book snapshot and filtered rows together (updating total, loaded, and byAddress).
+func (d *Dest) refresh() {
+	d.searchSeq++
+	seq, q := d.searchSeq, d.query
+	var b book
+	d.svc.SlowJob(func(e *app.Env) { b = snap(e, q) }, func() { d.show(b, seq) })
 }
 
 // load reads the book from its file when it is not loaded (force: again).

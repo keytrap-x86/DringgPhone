@@ -77,10 +77,16 @@ func TestWrapAdoptionShowsLabelsWholeAt320(t *testing.T) {
 			w.Win.OpenSettings(present.NavigationRequest{Kind: present.NavOpenSettings, Pane: domain.Some(present.SettingsPaneAudio)})
 			w.Settle()
 			add(w.whole(w.loc.T(i18n.OpenMicrophoneSettings), tokens.ButtonText))
-			// the account form's SRTP choice
+			// the account form's SRTP choice (inside Advanced SIP & security disclosure)
 			w.Win.OpenSettings(present.NavigationRequest{Kind: present.NavOpenSettings, Pane: domain.Some(present.SettingsPaneAccounts)})
 			w.Settle()
 			w.Click(w.loc.T(i18n.AddAccountEllipsis))
+			w.Settle()
+			adv := "Advanced SIP & security"
+			if lang == "fr" {
+				adv = "SIP avancé et sécurité"
+			}
+			w.Click(adv)
 			w.Settle()
 			for _, s := range []string{w.loc.T(i18n.SrtpOff), w.loc.T(i18n.SrtpOptional), w.loc.T(i18n.SrtpMandatory)} {
 				add(w.whole(s, tokens.SegmentedText))

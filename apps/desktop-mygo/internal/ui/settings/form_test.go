@@ -297,6 +297,7 @@ func TestSignallingSecurityIconsAndColors(t *testing.T) {
 			l := loc(h)
 			pal := tokens.PaletteFor(tc.dark, tc.highContrast)
 			h.onAccounts()
+			h.pressButton(settings.AdvancedLabel(l))
 
 			checkTransport := func(transport domain.StoredTransport) ui.Rect {
 				t.Helper()
@@ -358,6 +359,7 @@ func TestSignallingSecurityIconsAndColors(t *testing.T) {
 		h.Core.TLS = domain.Some(domain.TLSUnavailable("no trust store"))
 		h.Fake.Publish()
 		h.onAccounts()
+		h.pressButton(settings.AdvancedLabel(l))
 
 		sec := present.MakeSignallingSecurity(l, domain.StoredUDP)
 		node, ok := statusRow(h, sec.Text)
@@ -383,7 +385,12 @@ func TestProgressiveDisclosureDefaultsAndAutoExpand(t *testing.T) {
 			h := newHarness(t, opts(lang, 1040))
 			l := loc(h)
 			h.onAccounts()
-			for _, label := range []string{l.T(i18n.DisplayName), l.T(i18n.UserName), l.T(i18n.ServerDomain), l.T(i18n.Password)} {
+			for _, label := range []string{
+				l.T(i18n.DisplayName),
+				settings.RequiredName(l, l.T(i18n.UserName)),
+				settings.RequiredName(l, l.T(i18n.ServerDomain)),
+				l.T(i18n.Password),
+			} {
 				if _, ok := h.control(label); !ok {
 					t.Fatalf("core field %q missing on new account form", label)
 				}

@@ -293,8 +293,9 @@ final class RemoteTextSanitisationTests: XCTestCase {
     func testCallFailureText() {
         for (name, h) in hostileStrings {
             let p = CallPresentation.make(CallPresentationInput(state: .ended, direction: .outgoing, sipStatus: 500, reason: h))
-            XCTAssertTrue(p.text.hasPrefix("Failed: 500"), name)
+            XCTAssertEqual(p.text, "Provider temporarily unavailable", name)
             assertClean(p.text, max: 100, "call failure \(name)")
+            assertClean(p.technicalDetail ?? "", max: 130, "call technicalDetail \(name)")
             let noAudio = CallPresentation.make(CallPresentationInput(state: .active, media: .error, reason: h))
             assertClean(noAudio.detail ?? "", max: 130, "no audio \(name)")
         }

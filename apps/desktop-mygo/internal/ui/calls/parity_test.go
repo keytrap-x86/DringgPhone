@@ -50,7 +50,7 @@ func TestTransferPanelCancelSendsNothing(t *testing.T) {
 	}
 }
 
-// Opening Calls acknowledges the missed calls (UI-092).
+// Opening History acknowledges the missed calls (UI-092 / #41).
 func TestShowingCallsClearsTheMissedCalls(t *testing.T) {
 	h, a := newH(t, "en", 1040)
 	h.Fake.Incoming(20, a, uitest.Bob)
@@ -59,7 +59,7 @@ func TestShowingCallsClearsTheMissedCalls(t *testing.T) {
 	if n := len(h.Win.Snapshot().State.MissedCalls); n != 1 {
 		t.Fatalf("missed calls %d, want 1", n)
 	}
-	h.Win.Go(shell.DestCalls)
+	h.Win.Go(shell.DestHistory)
 	h.Settle()
 	if n := len(h.Win.Snapshot().State.MissedCalls); n != 0 {
 		t.Fatalf("the missed calls were not acknowledged: %d", n)

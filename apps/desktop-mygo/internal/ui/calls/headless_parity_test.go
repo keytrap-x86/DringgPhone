@@ -62,8 +62,8 @@ func TestCallStatesAndPreMediaControls(t *testing.T) {
 	}
 	h.Fake.End(20, a, uitest.Alice, domain.DirectionOutgoing, 403, "Forbidden")
 	h.Settle()
-	if _, ok := h.TT.AccessByRole(ui.RoleStatus, "Failed: 403 Forbidden"); !ok {
-		t.Fatalf("failure lacks code/reason: %v", h.TT.Texts())
+	if _, ok := h.TT.AccessByRole(ui.RoleStatus, "Sign-in failed"); !ok {
+		t.Fatalf("failure lacks plain-language reason: %v", h.TT.Texts())
 	}
 }
 func trTransfer(h *uitest.Harness, name string) string {

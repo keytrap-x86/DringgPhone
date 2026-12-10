@@ -64,6 +64,132 @@ extension UILabel {
         l.numberOfLines = lines
         return l
     }
+
+    /// An uppercase section heading scaled with Dynamic Type and marked with the `.header` accessibility trait.
+    public static func dgSectionHeading(_ title: String) -> UILabel {
+        let l = UILabel.dg(.label, color: DGColor.textSecondary)
+        l.text = title.uppercased()
+        l.accessibilityTraits.insert(.header)
+        return l
+    }
+}
+
+/// A labelled form field: persistent visible title above the control, optional hint and inline validation message below.
+@MainActor
+public final class FormField: UIStackView {
+    public let label = UILabel.dg(.label, color: DGColor.textSecondary)
+    private let errorIcon = UIImageView(image: UIImage(systemName: "exclamationmark.circle.fill"))
+    private let errorLabel = UILabel.dg(.caption, color: DGColor.stateError)
+    private let errorRow = UIStackView()
+    public let hint = UILabel.dg(.caption, color: DGColor.textSecondary)
+
+    public init(title: String, control: UIView) {
+        super.init(frame: .zero)
+        axis = .vertical
+        spacing = DGSpace.s2
+        label.text = title
+        label.isAccessibilityElement = false
+        errorIcon.tintColor = .dg(DGColor.stateError)
+        errorIcon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .caption1)
+        errorIcon.setContentHuggingPriority(.required, for: .horizontal)
+        errorRow.addArrangedSubview(errorIcon)
+        errorRow.addArrangedSubview(errorLabel)
+        errorRow.spacing = DGSpace.s1
+        errorRow.alignment = .firstBaseline
+        errorRow.isHidden = true
+        hint.isHidden = true
+        addArrangedSubview(label)
+        addArrangedSubview(control)
+        addArrangedSubview(hint)
+        addArrangedSubview(errorRow)
+        control.accessibilityLabel = control.accessibilityLabel ?? title
+    }
+    required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    public func setError(_ message: String?) {
+        errorLabel.text = message
+        errorRow.isHidden = message == nil
+    }
+    public func setHint(_ text: String?) {
+        hint.text = text
+        hint.isHidden = text == nil
+    }
+}
+
+/// Bordered text field (spec: inputs use `border-strong`, `radius-sm`, at least 44 pt).
+@MainActor
+public final class FormTextField: UITextField {
+    public init(placeholder: String?, secure: Bool = false) {
+        super.init(frame: .zero)
+        borderStyle = .none
+        backgroundColor = .dg(DGColor.surface)
+        layer.borderWidth = 1
+        layer.cornerRadius = DGRadius.sm
+        layer.borderColor = UIColor.dg(DGColor.borderStrong).cgColor
+        font = DGFont.font(.body)
+        adjustsFontForContentSizeCategory = true
+        textColor = .dg(DGColor.text)
+        autocapitalizationType = .none
+        autocorrectionType = .no
+        spellCheckingType = .no
+        isSecureTextEntry = secure
+        if let placeholder {
+            attributedPlaceholder = NSAttributedString(string: placeholder, attributes: [.foregroundColor: UIColor.dg(DGColor.textTertiary)])
+        }
+        heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: FormTextField, _: UITraitCollection) in
+            self.layer.borderColor = UIColor.dg(DGColor.borderStrong).cgColor
+        }
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+    public override func textRect(forBounds b: CGRect) -> CGRect { b.insetBy(dx: DGSpace.s3, dy: DGSpace.s2) }
+    public override func editingRect(forBounds b: CGRect) -> CGRect {
+        var r = b.insetBy(dx: DGSpace.s3, dy: DGSpace.s2)
+        if rightView != nil { r.size.width -= DGMobile.touchTarget }
+        return r
+    }
+    public override func placeholderRect(forBounds b: CGRect) -> CGRect { editingRect(forBounds: b) }
+}
+
+extension UIStackView {
+    /// A horizontal row pairing a visible Dynamic Type label with a `UISwitch` whose accessible name matches the label.
+    public static func dgSwitchRow(title: String, toggle: UISwitch) -> UIStackView {
+        let label = UILabel.dg(.body)
+        label.text = title
+        label.isAccessibilityElement = false
+        toggle.accessibilityLabel = title
+        toggle.setContentHuggingPriority(.required, for: .horizontal)
+        let row = UIStackView(arrangedSubviews: [label, toggle])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = DGSpace.s3
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+        return row
+    }
+}
+
+extension UITableViewCell {
+    /// Marks an interactive table row as a button for assistive technologies.
+    public func configureInteractiveActionAccessibility(label: String? = nil, hint: String? = nil, identifier: String? = nil) {
+        isAccessibilityElement = true
+        accessibilityTraits.insert(.button)
+        if let label { accessibilityLabel = label }
+        if let hint { accessibilityHint = hint }
+        if let identifier { accessibilityIdentifier = identifier }
+    }
+
+    /// Configures a composite interactive table row as a single button element with a summary label, hint, and optional custom actions.
+    public func configureInteractiveSummaryAccessibility(label: String, hint: String? = nil,
+                                                         customActions: [UIAccessibilityCustomAction] = [],
+                                                         identifier: String? = nil) {
+        accessibilityElements = nil
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = label
+        accessibilityHint = hint
+        accessibilityCustomActions = customActions.isEmpty ? nil : customActions
+        if let identifier { accessibilityIdentifier = identifier }
+    }
 }
 
 /// Colour + icon + text for a state (call badge, registration status). Spinner states use an activity indicator; ringing uses

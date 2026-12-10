@@ -30,7 +30,6 @@ final class TransferViewController: UIViewController {
         explain.text = L("Blind transfer: \(model.remoteName) is asked to call this number, and you leave the call. Hold the call first if they should not hear the hand-over.")
         field.keyboardType = .emailAddress   // numbers and SIP addresses
         field.returnKeyType = .go
-        field.accessibilityLabel = L("Transfer to")
         field.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             let old = model.destination
@@ -38,6 +37,7 @@ final class TransferViewController: UIViewController {
             model.destinationChanged(old: old, new: model.destination)
         }, for: .editingChanged)
         field.addAction(UIAction { [weak self] _ in self?.submit() }, for: .editingDidEndOnExit)
+        let destinationField = FormField(title: L("Transfer to"), control: field)
         var cfg = UIButton.Configuration.filled()
         cfg.title = L("Transfer")
         cfg.image = UIImage(systemName: "arrow.turn.up.right")
@@ -45,7 +45,7 @@ final class TransferViewController: UIViewController {
         cfg.cornerStyle = .large
         transferButton = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in self?.submit() })
         transferButton.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
-        let stack = UIStackView(arrangedSubviews: [heading, explain, field, errorLabel, transferButton, reasonLabel])
+        let stack = UIStackView(arrangedSubviews: [heading, explain, destinationField, errorLabel, transferButton, reasonLabel])
         stack.axis = .vertical
         stack.spacing = DGSpace.s3
         let scroll = UIScrollView()

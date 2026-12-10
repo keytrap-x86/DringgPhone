@@ -36,7 +36,6 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
 
         let s = controller.settings
         enabledSwitch.isOn = s.enabled
-        enabledSwitch.accessibilityLabel = L("Background calls")
         address.text = s.host.isEmpty ? "" : (s.port == GatewaySettings.defaultPort ? s.host : s.domain)
         address.keyboardType = .URL
         username.text = s.username
@@ -44,8 +43,7 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
 
         let intro = UILabel.dg(.caption, color: DGColor.textSecondary)
         intro.text = Self.explanation
-        let toggleRow = UIStackView(arrangedSubviews: [UILabel.dg(.body).with { $0.text = L("Use the push gateway") }, enabledSwitch])
-        toggleRow.alignment = .center
+        let toggleRow = UIStackView.dgSwitchRow(title: L("Use the push gateway"), toggle: enabledSwitch)
         let passwordField = FormField(title: L("Password"), control: password)
         passwordField.setHint(controller.gatewayProfile == nil ? L("Stored in the iPhone Keychain.") : L("Leave empty to keep the saved password."))
         let addressField = FormField(title: L("Gateway address (host:port)"), control: address)
@@ -62,10 +60,9 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
         let remove = UIButton(configuration: .plain(), primaryAction: UIAction(title: L("Remove gateway account")) { [weak self] _ in self?.removeAccount() })
         remove.tintColor = .dg(DGColor.stateError)
 
-        func heading(_ t: String) -> UILabel { let l = UILabel.dg(.label, color: DGColor.textSecondary); l.text = t.uppercased(); return l }
         let stack = UIStackView(arrangedSubviews: [intro, toggleRow, addressField, FormField(title: L("Username"), control: username),
-                                                   passwordField, heading(L("CA certificate")), certLabel, certButtons, certNote,
-                                                   heading(L("Status")), statusLabel, remove])
+                                                   passwordField, UILabel.dgSectionHeading(L("CA certificate")), certLabel, certButtons, certNote,
+                                                   UILabel.dgSectionHeading(L("Status")), statusLabel, remove])
         stack.axis = .vertical
         stack.spacing = DGSpace.s3
         stack.setCustomSpacing(DGSpace.s5, after: passwordField)
@@ -179,8 +176,4 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
         a.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))
         present(a, animated: true)
     }
-}
-
-private extension UILabel {
-    func with(_ f: (UILabel) -> Void) -> UILabel { f(self); return self }
 }

@@ -97,6 +97,8 @@ final class InCallViewController: UIViewController {
         routePicker.activeTintColor = .dg(DGColor.accent)
         routePicker.tintColor = .dg(DGColor.text)
         routePicker.accessibilityLabel = L("Audio output")
+        routePicker.isHidden = true
+        speakerButton.isAccessibilityElement = routePicker.isHidden
         let routeSlot = UIView()
         routeSlot.addSubview(speakerButton)
         speakerButton.pin(to: routeSlot)
@@ -131,6 +133,7 @@ final class InCallViewController: UIViewController {
         let hide = UIButton(configuration: hideCfg, primaryAction: UIAction { [weak self] _ in self?.showingKeypad = false; self?.render() })
         hide.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
         tonesLabel.accessibilityLabel = L("Tones sent")
+        updateTonesDisplay()
         dtmfBox.axis = .vertical
         dtmfBox.spacing = DGSpace.s3
         dtmfBox.addArrangedSubview(tonesLabel)
@@ -302,7 +305,7 @@ final class InCallViewController: UIViewController {
         grid.isHidden = !live || showingKeypad
         dtmfBox.isHidden = !live || !showingKeypad || !a.contains(.keypad)
         if showingKeypad && !a.contains(.keypad) { showingKeypad = false; grid.isHidden = !live }
-        tonesLabel.text = sentTones.isEmpty ? " " : sentTones
+        updateTonesDisplay()
         muteButton.isEnabled = a.contains(.mute)
         muteButton.isSelected = card.muted
         muteButton.accessibilityValue = card.muted ? L("On") : L("Off")
@@ -313,6 +316,7 @@ final class InCallViewController: UIViewController {
         speakerButton.accessibilityValue = env.audio.route.speakerActive ? L("On") : L("Off")
         speakerButton.accessibilityHint = routeAvailable ? L("Switches between the receiver and the loudspeaker.") : L("Not available with the test audio device.")
         routePicker.isHidden = !(routeAvailable && env.audio.route.hasExternalRoutes)
+        speakerButton.isAccessibilityElement = routePicker.isHidden
         speakerButton.setTitle(routePicker.isHidden ? L("Speaker") : L("Audio"))
         holdButton.isEnabled = a.contains(.hold)
         holdButton.isSelected = card.holdIsResume
@@ -401,10 +405,15 @@ final class InCallViewController: UIViewController {
         }
     }
 
+    private func updateTonesDisplay() {
+        tonesLabel.text = sentTones.isEmpty ? " " : sentTones
+        tonesLabel.accessibilityValue = sentTones.isEmpty ? nil : sentTones
+    }
+
     private func sendTone(_ k: Character) {
         guard let id = env.store.dtmfTarget, DialInput.dtmfCharacters.contains(k) else { return }
         sentTones.append(k)
-        tonesLabel.text = sentTones
+        updateTonesDisplay()
         Task { if let e = await env.callKit.playDTMF(String(k), for: id) { showError(e) } }
     }
 

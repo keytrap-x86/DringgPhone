@@ -84,7 +84,8 @@ public final class AppEnvironment {
         return env
     }
 
-    init(config: LaunchConfiguration) {
+    init(config: LaunchConfiguration, engineFactory: EngineFactory? = nil, secrets: (any SecretStore)? = nil,
+         audioSession: (any AudioSessionControlling)? = nil) {
         self.config = config
         let permission: any MicrophonePermissionChecking = config.nullAudio ? NoMicrophonePrompt() : AudioApplicationMicrophonePermission()
         microphone = MicrophoneStatus(permission: permission)
@@ -98,11 +99,12 @@ public final class AppEnvironment {
         let caActive = caFile.exists
         let engineConfig = IOSEngineSetup.configuration(nullAudio: config.nullAudio, databasePath: dbPath, logLevel: level.engineLevel,
                                                         trustFile: caActive ? caFile.path : nil)
-        let secrets = KeychainSecretStore()
-        store = AppStore(factory: IOSEngineSetup.factory(engineConfig, box: engineBox, logBuffer: engineLog),
-                         secrets: secrets, legacy: nil, microphone: permission,
+        let secretStore: any SecretStore = secrets ?? KeychainSecretStore()
+        let factory = engineFactory ?? IOSEngineSetup.factory(engineConfig, box: engineBox, logBuffer: engineLog)
+        store = AppStore(factory: factory,
+                         secrets: secretStore, legacy: nil, microphone: permission,
                          hostedCryptography: HostedInstallationCrypto(), hostedDeviceName: UIDevice.current.name)
-        backgroundCalls = BackgroundCallsController(store: store, settingsStore: UserDefaultsGatewaySettingsStore(), secrets: secrets,
+        backgroundCalls = BackgroundCallsController(store: store, settingsStore: UserDefaultsGatewaySettingsStore(), secrets: secretStore,
                                                     caFile: caFile, caActiveThisLaunch: caActive,
                                                     teamID: BackgroundCallsController.teamIDFromBundle(),
                                                     bundleID: Bundle.main.bundleIdentifier)
@@ -114,8 +116,8 @@ public final class AppEnvironment {
         network = NetworkMonitor(store: store, paths: SystemPathSource(), wake: ForegroundWakeSource())
 
         let store = self.store
-        systemAudio = config.nullAudio ? nil : SystemAudioSession()
-        audio = AudioSessionCoordinator(session: systemAudio, engine: EngineAudioSessionSwitch(box: engineBox),
+        systemAudio = (audioSession == nil && !config.nullAudio) ? SystemAudioSession() : nil
+        audio = AudioSessionCoordinator(session: audioSession ?? systemAudio, engine: EngineAudioSessionSwitch(box: engineBox),
                                         hasLiveCalls: { !store.state.liveCalls.isEmpty })
         let intents = StoreCallIntents(store: store, extras: engineBox)
         #if targetEnvironment(simulator)

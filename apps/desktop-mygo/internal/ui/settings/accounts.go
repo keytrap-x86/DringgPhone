@@ -154,6 +154,7 @@ func (d *Dest) openEdit(f shell.Frame, profile domain.UUID) {
 			fm.pickup.initial = fm.pickup.code
 			fm.pickup.alone = d.core.PickupAlone(profile)
 			fm.pickup.initialAlone = fm.pickup.alone
+			fm.pbxOpen = fm.park.code != "" || fm.park.slots != "" || fm.pickup.code != "" || fm.pickup.alone
 			d.showForm(fm, opener{kind: openedByEdit, profile: profile})
 			return
 		}

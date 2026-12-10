@@ -38,8 +38,12 @@ const (
 	kRequired
 	// kEnableNamed names the enable switch of an account.
 	kEnableNamed
-	// kAdvanced is the disclosure of the optional fields of the form.
+	// kAdvanced and kAdvancedSummary label the Advanced SIP & security disclosure of the account form.
 	kAdvanced
+	kAdvancedSummary
+	// kPbxHandoff and kPbxHandoffSummary label the PBX & call handoff disclosure of the account form.
+	kPbxHandoff
+	kPbxHandoffSummary
 	// kRemoved is the notice that the account of a form was removed while it was open.
 	kRemoved
 	// kAppearanceFailed is the title of the failure of the live appearance switch.
@@ -116,28 +120,31 @@ const (
 type entry struct{ en, fr string }
 
 var table = map[key]entry{
-	kEnabled:          {"Enabled", "Activé"},
-	kBack:             {"Back to settings", "Retour aux paramètres"},
-	kSections:         {"Settings sections", "Sections des paramètres"},
-	kDiscardTitle:     {"Discard your changes?", "Abandonner les modifications\u00a0?"},
-	kDiscardBody:      {"The account has not been saved. What you typed will be lost.", "Le compte n’a pas été enregistré. Ce que vous avez saisi sera perdu."},
-	kDiscardConfirm:   {"Discard", "Abandonner"},
-	kDiscardKeep:      {"Keep editing", "Continuer la saisie"},
-	kSavingSlow:       {"Still saving. The system credential store may be asking for access: answer its dialog if one appeared.", "Enregistrement en cours. Le gestionnaire d’identifiants du système demande peut-être un accès\u00a0: répondez à sa fenêtre si elle est apparue."},
-	kRetype:           {"Password cleared for your security. Type it again to save.", "Mot de passe effacé par sécurité. Saisissez-le à nouveau pour enregistrer."},
-	kRetypeReason:     {"Type the password again.", "Saisissez à nouveau le mot de passe."},
-	kKeepSaved:        {"Keep the saved password", "Conserver le mot de passe enregistré"},
-	kNoPassword:       {"Continue without a password", "Continuer sans mot de passe"},
-	kRequired:         {"required", "obligatoire"},
-	kEnableNamed:      {"Enable {title}", "Activer {title}"},
-	kAdvanced:         {"Advanced options", "Options avancées"},
-	kRemoved:          {"The account “{name}” was removed, so its form was closed and anything not saved was dropped.", "Le compte «\u00a0{name}\u00a0» a été supprimé\u00a0: son formulaire a été fermé et ce qui n’était pas enregistré a été abandonné."},
-	kAppearanceFailed: {"The appearance changed, but one copy of the setting could not be written.", "L’apparence a changé, mais une copie du réglage n’a pas pu être écrite."},
-	kRingtoneNote:     {"The ringtone uses the system default output.", "La sonnerie utilise la sortie système par défaut."},
-	kSaveHint:         {"Complete the form to save: {reason}", "Complétez le formulaire pour enregistrer\u00a0: {reason}"},
-	kDevices:          {"Audio devices", "Périphériques audio"},
-	kSavingThen:       {"Saving… then {destination}", "Enregistrement… puis {destination}"},
-	kCancelMove:       {"Cancel the move to {destination}", "Annuler le passage à {destination}"},
+	kEnabled:           {"Enabled", "Activé"},
+	kBack:              {"Back to settings", "Retour aux paramètres"},
+	kSections:          {"Settings sections", "Sections des paramètres"},
+	kDiscardTitle:      {"Discard your changes?", "Abandonner les modifications\u00a0?"},
+	kDiscardBody:       {"The account has not been saved. What you typed will be lost.", "Le compte n’a pas été enregistré. Ce que vous avez saisi sera perdu."},
+	kDiscardConfirm:    {"Discard", "Abandonner"},
+	kDiscardKeep:       {"Keep editing", "Continuer la saisie"},
+	kSavingSlow:        {"Still saving. The system credential store may be asking for access: answer its dialog if one appeared.", "Enregistrement en cours. Le gestionnaire d’identifiants du système demande peut-être un accès\u00a0: répondez à sa fenêtre si elle est apparue."},
+	kRetype:            {"Password cleared for your security. Type it again to save.", "Mot de passe effacé par sécurité. Saisissez-le à nouveau pour enregistrer."},
+	kRetypeReason:      {"Type the password again.", "Saisissez à nouveau le mot de passe."},
+	kKeepSaved:         {"Keep the saved password", "Conserver le mot de passe enregistré"},
+	kNoPassword:        {"Continue without a password", "Continuer sans mot de passe"},
+	kRequired:          {"required", "obligatoire"},
+	kEnableNamed:       {"Enable {title}", "Activer {title}"},
+	kAdvanced:          {"Advanced SIP & security", "SIP avancé et sécurité"},
+	kAdvancedSummary:   {"Transport, SRTP, proxy, expiry", "Transport, SRTP, proxy, expiration"},
+	kPbxHandoff:        {"PBX & call handoff", "PBX et transfert entre appareils"},
+	kPbxHandoffSummary: {"Park slots, call pickup code", "Places de parcage, code d’interception"},
+	kRemoved:           {"The account “{name}” was removed, so its form was closed and anything not saved was dropped.", "Le compte «\u00a0{name}\u00a0» a été supprimé\u00a0: son formulaire a été fermé et ce qui n’était pas enregistré a été abandonné."},
+	kAppearanceFailed:  {"The appearance changed, but one copy of the setting could not be written.", "L’apparence a changé, mais une copie du réglage n’a pas pu être écrite."},
+	kRingtoneNote:      {"The ringtone uses the system default output.", "La sonnerie utilise la sortie système par défaut."},
+	kSaveHint:          {"Complete the form to save: {reason}", "Complétez le formulaire pour enregistrer\u00a0: {reason}"},
+	kDevices:           {"Audio devices", "Périphériques audio"},
+	kSavingThen:        {"Saving… then {destination}", "Enregistrement… puis {destination}"},
+	kCancelMove:        {"Cancel the move to {destination}", "Annuler le passage à {destination}"},
 
 	kVoiceViz:     {"Voice visualizer", "Visualiseur de voix"},
 	kVoiceBlob:    {"Living blob", "Blob vivant"},

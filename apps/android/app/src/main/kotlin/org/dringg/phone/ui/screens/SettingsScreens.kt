@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -379,6 +381,37 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
     val f = ui.form
     var showPassword by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val advancedSipHasCustom = f.transport != StoredTransport.Udp ||
+        f.srtp != StoredSrtp.Disabled ||
+        f.allowInsecureSrtp ||
+        f.authUsername.isNotBlank() ||
+        f.outboundProxy.isNotBlank() ||
+        f.expiry.isNotBlank() ||
+        !f.enabled
+    val advancedSipProblems = f.problems.filter {
+        it.field == Field.Transport ||
+            it.field == Field.Srtp ||
+            it.field == Field.AuthUsername ||
+            it.field == Field.OutboundProxy ||
+            it.field == Field.Expiry
+    }
+    val pbxHasCustom = f.parkTemplate.isNotBlank() || f.parkSlots.isNotBlank() || f.pickupCode.isNotBlank()
+    val pbxProblems = f.problems.filter {
+        it.field == Field.ParkTemplate || it.field == Field.ParkSlots || it.field == Field.PickupCode
+    }
+    val formKey = f.editingId?.toString()
+    var advancedSipExpanded by rememberSaveable(formKey) {
+        mutableStateOf(advancedSipHasCustom || advancedSipProblems.isNotEmpty())
+    }
+    var pbxExpanded by rememberSaveable(formKey) {
+        mutableStateOf(pbxHasCustom || pbxProblems.isNotEmpty())
+    }
+    LaunchedEffect(advancedSipProblems) {
+        if (advancedSipProblems.isNotEmpty()) advancedSipExpanded = true
+    }
+    LaunchedEffect(pbxProblems) {
+        if (pbxProblems.isNotEmpty()) pbxExpanded = true
+    }
     val backLabel = stringResource(R.string.action_back)
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = MobileSize.GUTTER.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -407,78 +440,96 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
             },
             modifier = Modifier.fillMaxWidth().testTag("field_password"),
         )
-        FormField(stringResource(R.string.form_auth_name), f.authUsername, f.problem(Field.AuthUsername), "field_authUsername") { actions.change(f.copy(authUsername = it)) }
-        FormField(stringResource(R.string.form_proxy), f.outboundProxy, f.problem(Field.OutboundProxy), "field_proxy", KeyboardType.Uri) { actions.change(f.copy(outboundProxy = it)) }
 
-        FieldLabel(stringResource(R.string.form_transport))
-        SegmentedChoice(
-            StoredTransport.entries, f.transport, { it.label }, { actions.change(f.copy(transport = it)) }, stringResource(R.string.form_transport),
-            enabled = { f.isTransportSelectable(it) },
-        )
-        if (!f.tlsAvailable) {
-            Text(f.tlsUnavailableExplanation, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color(), modifier = Modifier.padding(top = 4.dp))
-        }
-        f.problem(Field.Transport)?.let { FieldError(it) }
-        val sig = SignallingSecurity.make(f.transport)
-        Text(sig.text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
-        Text(sig.detail, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
+        Spacer(Modifier.height(16.dp))
+        SettingsDisclosure(
+            title = stringResource(R.string.form_advanced_sip_title),
+            expanded = advancedSipExpanded,
+            onExpandedChange = { advancedSipExpanded = it },
+            modifier = Modifier.testTag("formAdvancedSip"),
+            summary = stringResource(R.string.form_advanced_sip_summary),
+        ) {
+            FieldLabel(stringResource(R.string.form_transport))
+            SegmentedChoice(
+                StoredTransport.entries, f.transport, { it.label }, { actions.change(f.copy(transport = it)) }, stringResource(R.string.form_transport),
+                enabled = { f.isTransportSelectable(it) },
+            )
+            if (!f.tlsAvailable) {
+                Text(f.tlsUnavailableExplanation, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color(), modifier = Modifier.padding(top = 4.dp))
+            }
+            f.problem(Field.Transport)?.let { FieldError(it) }
+            val sig = SignallingSecurity.make(f.transport)
+            Text(sig.text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+            Text(sig.detail, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
 
-        FieldLabel(stringResource(R.string.form_srtp))
-        SegmentedChoice(
-            StoredSrtp.entries, f.srtp,
-            {
-                when (it) {
-                    StoredSrtp.Disabled -> stringResource(R.string.srtp_off)
-                    StoredSrtp.Optional -> stringResource(R.string.srtp_optional)
-                    StoredSrtp.Mandatory -> stringResource(R.string.srtp_mandatory)
+            FieldLabel(stringResource(R.string.form_srtp))
+            SegmentedChoice(
+                StoredSrtp.entries, f.srtp,
+                {
+                    when (it) {
+                        StoredSrtp.Disabled -> stringResource(R.string.srtp_off)
+                        StoredSrtp.Optional -> stringResource(R.string.srtp_optional)
+                        StoredSrtp.Mandatory -> stringResource(R.string.srtp_mandatory)
+                    }
+                },
+                { actions.change(f.copy(srtp = it)) }, stringResource(R.string.form_srtp_a11y),
+            )
+            if (f.srtpNeedsInsecureOptIn) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .toggleable(value = f.allowInsecureSrtp, role = Role.Checkbox) { actions.change(f.copy(allowInsecureSrtp = it)) },
+                ) {
+                    Checkbox(checked = f.allowInsecureSrtp, onCheckedChange = null)
+                    Text(stringResource(R.string.form_allow_insecure_srtp), style = MaterialTheme.typography.bodyMedium)
                 }
-            },
-            { actions.change(f.copy(srtp = it)) }, stringResource(R.string.form_srtp_a11y),
-        )
-        if (f.srtpNeedsInsecureOptIn) {
+                NoticeRow(AccountForm.INSECURE_SRTP_WARNING, isError = false)
+                f.problem(Field.Srtp)?.let { FieldError(it) }
+            }
+
+            FormField(stringResource(R.string.form_auth_name), f.authUsername, f.problem(Field.AuthUsername), "field_authUsername") { actions.change(f.copy(authUsername = it)) }
+            FormField(stringResource(R.string.form_proxy), f.outboundProxy, f.problem(Field.OutboundProxy), "field_proxy", KeyboardType.Uri) { actions.change(f.copy(outboundProxy = it)) }
+            FormField(stringResource(R.string.form_expiry), f.expiry, f.problem(Field.Expiry), "field_expiry", KeyboardType.Number) {
+                actions.change(f.copy(expiry = it))
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .padding(top = 8.dp)
-                    .toggleable(value = f.allowInsecureSrtp, role = Role.Checkbox) { actions.change(f.copy(allowInsecureSrtp = it)) },
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .toggleable(value = f.enabled, role = Role.Switch) { actions.change(f.copy(enabled = it)) },
             ) {
-                Checkbox(checked = f.allowInsecureSrtp, onCheckedChange = null)
-                Text(stringResource(R.string.form_allow_insecure_srtp), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.form_use_account), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Switch(checked = f.enabled, onCheckedChange = null)
             }
-            NoticeRow(AccountForm.INSECURE_SRTP_WARNING, isError = false)
-            f.problem(Field.Srtp)?.let { FieldError(it) }
         }
 
-        FormField(stringResource(R.string.form_expiry), f.expiry, f.problem(Field.Expiry), "field_expiry", KeyboardType.Number) {
-            actions.change(f.copy(expiry = it))
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp)
-                .toggleable(value = f.enabled, role = Role.Switch) { actions.change(f.copy(enabled = it)) },
+        Spacer(Modifier.height(12.dp))
+        SettingsDisclosure(
+            title = stringResource(R.string.form_pbx_handoff_title),
+            expanded = pbxExpanded,
+            onExpandedChange = { pbxExpanded = it },
+            modifier = Modifier.testTag("formPbxHandoff"),
+            summary = stringResource(R.string.form_pbx_handoff_summary),
         ) {
-            Text(stringResource(R.string.form_use_account), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Switch(checked = f.enabled, onCheckedChange = null)
+            // "Move to device" (both empty keeps it hidden) and the call pickup code: preferences of this account.
+            Text(stringResource(R.string.move_settings_title), style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+            Text(stringResource(R.string.move_settings_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
+            FormField(stringResource(R.string.move_settings_code), f.parkTemplate, f.problem(Field.ParkTemplate), "field_parkTemplate", KeyboardType.Ascii) {
+                actions.change(f.copy(parkTemplate = it))
+            }
+            Text(stringResource(R.string.move_settings_code_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
+            FormField(stringResource(R.string.move_settings_slots), f.parkSlots, f.problem(Field.ParkSlots), "field_parkSlots", KeyboardType.Ascii) {
+                actions.change(f.copy(parkSlots = it))
+            }
+            Text(stringResource(R.string.move_settings_slots_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
+            FormField(stringResource(R.string.pickup_settings_label), f.pickupCode, f.problem(Field.PickupCode), "field_pickupCode", KeyboardType.Phone) {
+                actions.change(f.copy(pickupCode = it))
+            }
+            Text(stringResource(R.string.pickup_settings_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
         }
-
-        // "Move to device" (both empty keeps it hidden) and the call pickup code: preferences of this account.
-        Text(stringResource(R.string.move_settings_title), style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(top = 20.dp).semantics { heading() })
-        Text(stringResource(R.string.move_settings_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
-        FormField(stringResource(R.string.move_settings_code), f.parkTemplate, f.problem(Field.ParkTemplate), "field_parkTemplate", KeyboardType.Ascii) {
-            actions.change(f.copy(parkTemplate = it))
-        }
-        Text(stringResource(R.string.move_settings_code_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
-        FormField(stringResource(R.string.move_settings_slots), f.parkSlots, f.problem(Field.ParkSlots), "field_parkSlots", KeyboardType.Ascii) {
-            actions.change(f.copy(parkSlots = it))
-        }
-        Text(stringResource(R.string.move_settings_slots_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
-        FormField(stringResource(R.string.pickup_settings_label), f.pickupCode, f.problem(Field.PickupCode), "field_pickupCode", KeyboardType.Phone) {
-            actions.change(f.copy(pickupCode = it))
-        }
-        Text(stringResource(R.string.pickup_settings_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
 
         PillButton(
             stringResource(if (ui.saving) R.string.form_saving else R.string.form_save), actions.save, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),

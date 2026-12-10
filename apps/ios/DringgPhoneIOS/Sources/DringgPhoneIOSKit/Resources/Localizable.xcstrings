@@ -111,6 +111,16 @@
         }
       }
     },
+    "Advanced SIP & security": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SIP avancé et sécurité"
+          }
+        }
+      }
+    },
     "Allow SRTP keys over unencrypted signalling": {
       "localizations": {
         "fr": {
@@ -430,6 +440,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Effacer tous les appels récents ?"
+          }
+        }
+      }
+    },
+    "Collapsed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réduit"
           }
         }
       }
@@ -770,6 +790,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Saisissez le mot de passe de la passerelle."
+          }
+        }
+      }
+    },
+    "Expanded": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Développé"
           }
         }
       }
@@ -1331,6 +1361,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Proxy sortant"
+          }
+        }
+      }
+    },
+    "PBX & call handoff": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PBX et transfert entre appareils"
+          }
+        }
+      }
+    },
+    "Park slots, call pickup code": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Places de parcage, code d’interception"
           }
         }
       }
@@ -2074,6 +2124,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Transport"
+          }
+        }
+      }
+    },
+    "Transport, SRTP, proxy, expiry": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transport, SRTP, proxy, expiration"
           }
         }
       }

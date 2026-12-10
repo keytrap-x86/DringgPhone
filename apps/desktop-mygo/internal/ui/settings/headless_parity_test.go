@@ -196,11 +196,7 @@ func TestAccountFormTitlesAndOptionalPlaceholders(t *testing.T) {
 		if _, ok := h.TT.AccessByRole(ui.RoleHeading, l.T(i18n.AddAccount)); !ok {
 			t.Fatal("Add title absent")
 		}
-		advanced := "Advanced options"
-		if lang == "fr" {
-			advanced = "Options avancées"
-		}
-		h.Click(advanced)
+		h.Click(settings.AdvancedLabel(l))
 		for _, tc := range []struct{ field, placeholder i18n.Msg }{{i18n.DisplayName, i18n.Optional}, {i18n.OutboundProxy, i18n.Optional}, {i18n.AuthenticationName, i18n.OptionalDefaultsToUserName}, {i18n.RegistrationExpirySeconds, i18n.Default}} {
 			if f := h.field(l.T(tc.field)); f.Placeholder != l.T(tc.placeholder) {
 				t.Fatalf("%s field%v placeholder%q", lang, tc.field, f.Placeholder)

@@ -15,8 +15,12 @@ var disclosureTriangle = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2
 type DisclosureProps struct {
 	// Key identifies the block when a view builds several.
 	Key string
+	// Probe optionally registers the summary button for native UI autopilot.
+	Probe string
 	// Label is the summary text, already translated; it names the button.
 	Label string
+	// Summary is an optional muted subtitle rendered under Label inside the summary button.
+	Summary string
 	// Open is owned by the caller; a click, Enter or Space on the summary flips it.
 	Open *bool
 	// Style and Color of the summary (marker included). The zero Style is
@@ -48,12 +52,22 @@ func Disclosure(c *ui.Context, p DisclosureProps) ui.Element {
 		head := ui.ButtonBase(cc.Key("summary")).Label(p.Label).Expanded(open).AlignSelf(ui.Start).Row().AlignItems(ui.Center).
 			Gap(tokens.DisclosureGap).Cursor(ui.CursorPointer).FocusRing(true).FocusRingColor(env.P.Focus).
 			FocusRingOffset(tokens.OutlineOffsetSupport).Radius(tokens.Radius).Margin(p.SummaryMarginTop, 0, p.SummaryMarginBottom, 0)
+		if p.Probe != "" {
+			head = Probe(cc, p.Probe, head)
+		}
 		head.Children(func() {
 			marker := ui.Icon(cc, disclosureTriangle).FontSize(tokens.DisclosureMarker).TextColor(color).Shrink(0)
 			if open {
 				marker.Rotate(90)
 			}
-			Text(cc, p.Label, style).TextColor(color)
+			if p.Summary != "" {
+				ui.Column(cc.Key("text")).AlignItems(ui.Start).Children(func() {
+					Text(cc, p.Label, style).TextColor(color)
+					Text(cc, p.Summary, tokens.FieldHelp).TextColor(env.P.TextMuted)
+				})
+			} else {
+				Text(cc, p.Label, style).TextColor(color)
+			}
 		})
 		if head.Clicked() && p.Open != nil {
 			*p.Open = !*p.Open

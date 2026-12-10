@@ -109,10 +109,10 @@ func TestEveryProblemShowsOnItsField(t *testing.T) {
 		{"host-empty", false, i18n.ServerDomain, "", func(l i18n.Localizer) string { return l.T(i18n.EnterServerDomain) }},
 		{"host-too-long", false, i18n.ServerDomain, tooLong(256), func(l i18n.Localizer) string { return l.Tr(i18n.ServerTooLong, i18n.A("max", present.FormDomainBytes)) }},
 		{"host-control", false, i18n.ServerDomain, bell, func(l i18n.Localizer) string { return l.T(i18n.ServerControlChars) }},
-		{"display-too-long", true, i18n.DisplayName, tooLong(128), func(l i18n.Localizer) string {
+		{"display-too-long", false, i18n.DisplayName, tooLong(128), func(l i18n.Localizer) string {
 			return l.Tr(i18n.NameTooLong, i18n.A("max", present.FormDisplayNameBytes))
 		}},
-		{"display-control", true, i18n.DisplayName, bell, func(l i18n.Localizer) string { return l.T(i18n.NameControlChars) }},
+		{"display-control", false, i18n.DisplayName, bell, func(l i18n.Localizer) string { return l.T(i18n.NameControlChars) }},
 		{"auth-too-long", true, i18n.AuthenticationName, tooLong(128), func(l i18n.Localizer) string {
 			return l.Tr(i18n.AuthNameTooLong, i18n.A("max", present.FormAuthUsernameBytes))
 		}},

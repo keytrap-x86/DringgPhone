@@ -86,6 +86,7 @@ func TestTLSUnavailableDisablesTLSWithTheExplanation(t *testing.T) {
 			h.Core.TLS = domain.Some(domain.TLSUnavailable("no trust store"))
 			h.Fake.Publish()
 			h.onAccounts()
+			h.pressButton(settings.AdvancedLabel(l))
 			form := present.NewAccountForm(false, domain.Some("no trust store"))
 			want := form.TLSUnavailableExplanation(l)
 			if !h.Has(want) {
@@ -130,6 +131,7 @@ func TestSRTPInsecureOptInRule(t *testing.T) {
 	if saveDisabled() {
 		t.Fatal("a valid form cannot be saved")
 	}
+	h.pressButton(settings.AdvancedLabel(l))
 	optin := l.T(i18n.AllowInsecureSrtp)
 	if _, ok := h.TT.Access(optin); ok {
 		t.Fatal("the opt-in is offered with SRTP off")
@@ -227,6 +229,68 @@ func TestEscapeOrder(t *testing.T) {
 	}
 	if got := h.asked(); strings.Contains(strings.Join(got, ","), "delete") {
 		t.Fatalf("the account was deleted: %v", got)
+	}
+}
+
+// Progressive disclosure: new accounts show four core fields with both disclosures collapsed;
+// editing accounts with saved advanced SIP or PBX values opens only the matching disclosure.
+func TestProgressiveDisclosureDefaultsAndAutoExpand(t *testing.T) {
+	for _, lang := range []string{"en", "fr"} {
+		t.Run(lang, func(t *testing.T) {
+			h := newHarness(t, opts(lang, 1040))
+			l := loc(h)
+			h.onAccounts()
+			for _, label := range []string{l.T(i18n.DisplayName), l.T(i18n.UserName), l.T(i18n.ServerDomain), l.T(i18n.Password)} {
+				if _, ok := h.control(label); !ok {
+					t.Fatalf("core field %q missing on new account form", label)
+				}
+			}
+			for _, hidden := range []string{l.T(i18n.OutboundProxy), l.T(i18n.RegistrationExpirySeconds), l.H(i18n.MoveSettingsCode), l.P(i18n.PickupSettingsLabel)} {
+				if _, ok := h.control(hidden); ok {
+					t.Fatalf("optional field %q should be collapsed on new account form", hidden)
+				}
+			}
+			if _, ok := h.TT.AccessByRole(ui.RoleButton, settings.AdvancedLabel(l)); !ok {
+				t.Fatal("Advanced SIP & security disclosure button missing")
+			}
+			if _, ok := h.TT.AccessByRole(ui.RoleButton, settings.PbxHandoffLabel(l)); !ok {
+				t.Fatal("PBX & call handoff disclosure button missing")
+			}
+
+			// Account with custom proxy opens Advanced SIP & security, leaving PBX collapsed.
+			sipID := domain.UUID{0xB1, 1}
+			sipAcc := domain.NewStoredAccount(sipID, "bob", "sip.example.org")
+			sipAcc.OutboundProxy = domain.Some("sip:proxy.example.org")
+			if err := h.Fake.Rig.Store.SaveAccount(sipAcc, domain.NoSecret()); err != nil {
+				t.Fatal(err)
+			}
+			// Account with custom pickup code opens PBX & call handoff, leaving Advanced SIP collapsed.
+			pbxID := domain.UUID{0xB1, 2}
+			pbxAcc := domain.NewStoredAccount(pbxID, "carol", "sip.example.org")
+			if err := h.Fake.Rig.Store.SaveAccount(pbxAcc, domain.NoSecret()); err != nil {
+				t.Fatal(err)
+			}
+			h.Fake.SetPickupCode(pbxID, "**", nil)
+			h.Lanes()
+			h.Fake.Publish()
+			h.Settle()
+
+			h.openOn(present.NavigationRequest{Kind: present.NavEditAccount, Profile: sipID})
+			if _, ok := h.control(l.T(i18n.OutboundProxy)); !ok {
+				t.Fatal("Advanced SIP & security did not auto-expand for saved proxy")
+			}
+			if _, ok := h.control(l.P(i18n.PickupSettingsLabel)); ok {
+				t.Fatal("PBX & call handoff should remain collapsed when unset")
+			}
+
+			h.openOn(present.NavigationRequest{Kind: present.NavEditAccount, Profile: pbxID})
+			if _, ok := h.control(l.P(i18n.PickupSettingsLabel)); !ok {
+				t.Fatal("PBX & call handoff did not auto-expand for saved pickup code")
+			}
+			if _, ok := h.control(l.T(i18n.OutboundProxy)); ok {
+				t.Fatal("Advanced SIP & security should remain collapsed when at defaults")
+			}
+		})
 	}
 }
 

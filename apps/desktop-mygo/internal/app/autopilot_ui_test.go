@@ -226,7 +226,7 @@ func TestUIAutopilotUsesWidgetsAndPreservesOtherAccounts(t *testing.T) {
 	if !RunUIAutopilotWith(h.core, s, d, func(f string, a ...any) { fmt.Fprintf(&log, f+"\n", a...) }, timing) {
 		t.Fatalf("run failed: %s", log.String())
 	}
-	want := []string{"click open-settings", "click settings-accounts", "click add-account", "type field-username", "type field-domain", "type field-password", "click srtp-mandatory", "click srtp-optin", "click form-save", "click nav-dial", "click dial-account", "click dial-account-" + d.created.String(), "type dial-field", "click call-" + d.created.String(), "click hang-up-10", "click open-settings", "click settings-accounts", "click account-delete-" + d.created.String(), "click confirm-delete"}
+	want := []string{"click open-settings", "click settings-accounts", "click add-account", "type field-username", "type field-domain", "type field-password", "click form-advanced-sip", "click srtp-mandatory", "click srtp-optin", "click form-save", "click nav-dial", "click dial-account", "click dial-account-" + d.created.String(), "type dial-field", "click call-" + d.created.String(), "click hang-up-10", "click open-settings", "click settings-accounts", "click account-delete-" + d.created.String(), "click confirm-delete"}
 	if !slices.Equal(d.steps, want) {
 		t.Fatalf("steps %v", d.steps)
 	}

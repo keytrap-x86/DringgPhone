@@ -104,7 +104,7 @@ func RunUIAutopilotWith(c *Core, s AutopilotScript, ui AutopilotUI, log func(str
 			return false
 		}
 	}
-	if !r.click("srtp-mandatory") || !r.click("srtp-optin") {
+	if !r.click("form-advanced-sip") || !r.click("srtp-mandatory") || !r.click("srtp-optin") {
 		return false
 	}
 	r.saved = true // a dispatched Save may commit even if its driver times out

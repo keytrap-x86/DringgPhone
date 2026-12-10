@@ -119,6 +119,8 @@ class NativeEngine private constructor(
     override fun sendDtmf(call: CallId, digits: String) = mapped { engine.sendDtmf(digits, org.dringg.binding.CallId(call.raw)) }
     override fun transfer(call: CallId, destination: String) =
         mapped { engine.transfer(org.dringg.binding.CallId(call.raw), destination) }
+    override fun transferAttended(call: CallId, consultation: CallId) =
+        mapped { engine.transferAttended(org.dringg.binding.CallId(call.raw), org.dringg.binding.CallId(consultation.raw)) }
     override fun handleNetworkChange() = mapped { engine.handleNetworkChange() }
 
     override fun statistics(call: CallId): CallStatistics = mapped {
@@ -393,6 +395,7 @@ class EngineHolder : EngineClient {
     override fun setMute(call: CallId, mute: Boolean) = target.setMute(call, mute)
     override fun sendDtmf(call: CallId, digits: String) = target.sendDtmf(call, digits)
     override fun transfer(call: CallId, destination: String) = target.transfer(call, destination)
+    override fun transferAttended(call: CallId, consultation: CallId) = target.transferAttended(call, consultation)
     override fun handleNetworkChange() = target.handleNetworkChange()
     override fun statistics(call: CallId) = target.statistics(call)
     override fun saveAccount(account: SavedAccount) = target.saveAccount(account)

@@ -92,7 +92,23 @@
     <string name="banner_to_account">to %1$s</string>
     <string name="transfer_title">Transfer %1$s</string>
     <string name="transfer_explainer">The other party is asked to call this number or address (blind transfer). Your call ends when it succeeds.</string>
-    <string name="field_number_or_address">Number or address</string>
+    <string name="transfer_supervised_explainer">Places %1$s on hold and calls the person you choose so you can speak with them first.</string>
+    <string name="transfer_mode_blind">Blind transfer</string>
+    <string name="transfer_mode_supervised">Supervised transfer</string>
+    <string name="transfer_call_to_consult">Call to consult</string>
+    <string name="transfer_starting">Starting…</string>
+    <string name="transfer_search_contacts">Search contacts</string>
+    <string name="transfer_contacts_unavailable">Contacts could not be loaded. You can still type a number or SIP address.</string>
+    <string name="transfer_choose_number">Choose a number</string>
+    <string name="transfer_more_contacts">Type more to narrow the list.</string>
+    <string name="transfer_consultation_heading">Consultation call</string>
+    <string name="transfer_consultation_holding">Holding %1$s</string>
+    <string name="transfer_consultation_calling">Calling to consult</string>
+    <string name="transfer_consultation_ready">Consulting</string>
+    <string name="transfer_consultation_completing">Completing transfer…</string>
+    <string name="transfer_consultation_complete">Complete transfer</string>
+    <string name="transfer_consultation_return">Return to caller</string>
+    <string name="field_number_or_address">Number or SIP address</string>
 
     <!-- Keypad -->
     <string name="keypad_no_account_title">No account yet</string>

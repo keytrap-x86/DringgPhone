@@ -145,6 +145,8 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
     }
     override fun callTransfer(handle: Long, call: Int, destination: ByteArray) =
         fail("callTransfer") ?: ok("transfer:$call:${s(destination)}")
+    override fun callTransferAttended(handle: Long, call: Int, consultation: Int) =
+        fail("callTransferAttended") ?: ok("transferAttended:$call:$consultation")
 
     override fun audioDeviceCount(handle: Long, outCount: IntArray): Int {
         outCount[0] = devices.size

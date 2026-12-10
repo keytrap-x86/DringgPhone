@@ -167,4 +167,11 @@ DGJNI_FN(nCallTransfer)(JNIEnv* env, jclass, jlong handle, jint call, jbyteArray
     });
 }
 
+DGJNI_FN(nCallTransferAttended)(JNIEnv*, jclass, jlong handle, jint call, jint consultation) {
+    return guarded([&]() -> jint {
+        DGJNI_ENGINE(e, handle);
+        return dg_call_transfer_attended(e, call, consultation);
+    });
+}
+
 } // extern "C"

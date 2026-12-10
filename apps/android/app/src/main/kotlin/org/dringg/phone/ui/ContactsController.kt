@@ -15,7 +15,7 @@ import java.io.InputStream
 import java.util.concurrent.atomic.AtomicLong
 
 data class ContactsUi(
-    val rows: List<Contact> = emptyList(), val total: Int = 0, val query: String = "",
+    val rows: List<Contact> = emptyList(), val allContacts: List<Contact> = emptyList(), val total: Int = 0, val query: String = "",
     val loaded: Boolean = false, val busy: Boolean = false, val error: ContactError? = null,
     val draft: ContactDraft? = null, val editingId: Uuid? = null,
     val imported: ContactImportResult? = null, val exported: Boolean = false,
@@ -106,9 +106,10 @@ class ContactsController(private val queue: IntentQueue, repository: ContactsRep
             catch (e: ContactsException) { _state.update { it.copy(error = e.reason) } }
             catch (_: Exception) { _state.update { it.copy(error = ContactError.Storage) } }
             finally {
+                val all = if (model.loaded) model.contacts else emptyList()
                 val rows = if (model.loaded) model.search(_state.value.query) else emptyList()
                 syncPresence(rows)
-                _state.update { it.copy(rows = rows, total = model.contacts.size, loaded = model.loaded, busy = false) }
+                _state.update { it.copy(rows = rows, allContacts = all, total = model.contacts.size, loaded = model.loaded, busy = false) }
             }
         }
     }

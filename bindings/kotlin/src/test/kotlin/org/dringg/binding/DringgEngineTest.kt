@@ -398,4 +398,17 @@ class DringgEngineTest {
         assertNotNull(b.log.find { it == "refreshDevices" })
         e.close()
     }
+
+    @Test
+    fun transferAttendedForwardsCallIdsAndErrors() {
+        val b = FakeNativeBridge()
+        val e = engine(b)
+        e.transferAttended(CallId(10), CallId(11))
+        assertTrue("transferAttended:10:11" in b.log)
+        b.failNext["callTransferAttended"] = StatusCode.InvalidState.raw to "consultation call is not active"
+        val err = expectStatus(StatusCode.InvalidState) { e.transferAttended(CallId(10), CallId(12)) }
+        assertTrue(err.message!!.contains("consultation call is not active"))
+        e.close()
+        expectStatus(StatusCode.InvalidState) { e.transferAttended(CallId(10), CallId(11)) }
+    }
 }

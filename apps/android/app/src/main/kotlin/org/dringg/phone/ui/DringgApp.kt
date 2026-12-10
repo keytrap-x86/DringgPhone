@@ -272,7 +272,18 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
             }
         }
     }
-    transfer?.let { t -> TransferSheet(t, vm::transferDestinationChanged, vm::submitTransfer, vm::closeTransfer) }
+    transfer?.let { t ->
+        TransferSheet(
+            t = t,
+            onModeChange = vm::setTransferMode,
+            onContactQueryChange = vm::transferContactQueryChanged,
+            onSelectContact = vm::selectTransferContact,
+            onSelectNumber = vm::selectTransferNumber,
+            onChange = vm::transferDestinationChanged,
+            onSubmit = vm::submitTransfer,
+            onClose = vm::closeTransfer,
+        )
+    }
     move?.let { m -> org.dringg.phone.ui.screens.MoveSheet(m, vm::toggleMoveTarget, vm::submitMove, vm::closeMove) }
 }
 
@@ -294,6 +305,8 @@ private fun CallsTabHost(
             dismiss = vm::dismissCall, dismissTransferMessage = vm::dismissTransferMessage, openTransfer = vm::openTransfer,
             sendTone = vm::sendTone, addCall = vm::addCall, openMicrophoneSettings = openAppSettings,
             moveAction = { id -> vm.moveAction(id, handoffInputs) }, openMove = vm::openMove,
+            completeSupervisedTransfer = vm::completeSupervisedTransfer,
+            cancelSupervisedTransfer = vm::cancelSupervisedTransfer,
         )
     }
     CallsScreen(state, now, micGranted, callActions)

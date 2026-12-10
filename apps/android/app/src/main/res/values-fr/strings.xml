@@ -90,7 +90,23 @@
     <string name="banner_to_account">pour %1$s</string>
     <string name="transfer_title">Transférer %1$s</string>
     <string name="transfer_explainer">Votre correspondant est invité à appeler ce numéro ou cette adresse (transfert aveugle). Votre appel se termine lorsque le transfert aboutit.</string>
-    <string name="field_number_or_address">Numéro ou adresse</string>
+    <string name="transfer_supervised_explainer">Met %1$s en attente et appelle le correspondant choisi afin de lui parler d’abord.</string>
+    <string name="transfer_mode_blind">Transfert aveugle</string>
+    <string name="transfer_mode_supervised">Transfert supervisé</string>
+    <string name="transfer_call_to_consult">Appeler pour consulter</string>
+    <string name="transfer_starting">Démarrage…</string>
+    <string name="transfer_search_contacts">Rechercher un contact</string>
+    <string name="transfer_contacts_unavailable">Impossible de charger les contacts. Vous pouvez toujours saisir un numéro ou une adresse SIP.</string>
+    <string name="transfer_choose_number">Choisir un numéro</string>
+    <string name="transfer_more_contacts">Saisissez plus de caractères pour affiner la liste.</string>
+    <string name="transfer_consultation_heading">Appel de consultation</string>
+    <string name="transfer_consultation_holding">En attente : %1$s</string>
+    <string name="transfer_consultation_calling">Appel en consultation</string>
+    <string name="transfer_consultation_ready">Consultation en cours</string>
+    <string name="transfer_consultation_completing">Finalisation du transfert…</string>
+    <string name="transfer_consultation_complete">Terminer le transfert</string>
+    <string name="transfer_consultation_return">Revenir à l’appelant</string>
+    <string name="field_number_or_address">Numéro ou adresse SIP</string>
 
     <!-- Keypad -->
     <string name="keypad_no_account_title">Aucun compte pour l’instant</string>

@@ -343,6 +343,14 @@ class DringgEngine private constructor(
         checked { bridge.callTransfer(it, call.raw, d) }
     }
 
+    /**
+     * Attended transfer (RFC 3891 REFER with Replaces) of an ACTIVE call to an established `consultation` call on the
+     * same account. Progress arrives as [Event.CallTransfer]. The caller owns `consultation` and should hang it up only
+     * after a confirmed [TransferState.Succeeded] outcome.
+     */
+    fun transferAttended(call: CallId, consultation: CallId) =
+        checked { bridge.callTransferAttended(it, call.raw, consultation.raw) }
+
     // ---- audio --------------------------------------------------------------------------------------------------
 
     /** The core's cached device list. Tolerates the list shrinking while it is read. */

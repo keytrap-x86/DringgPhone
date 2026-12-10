@@ -80,11 +80,11 @@ class AppContainer(
     private val startupAllowed: () -> Boolean = { true },
 ) {
     val holder = EngineHolder()
-    val store = Store(StoreConfig(holder, clock, secrets, prefs, identity))
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val queue = IntentQueue(scope, Dispatchers.IO.limitedParallelism(1))
+    val store = Store(StoreConfig(holder, clock, secrets, prefs, identity, schedule = { block -> queue.offer(block) }))
     val logs = LogRingBuffer(1000)
     val coordinator = NetworkCoordinator(1.0)
     private val incomingAvailability = IncomingAvailabilityGuard(

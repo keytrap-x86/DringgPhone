@@ -225,4 +225,12 @@ interface Strings {
     val moveSettingsSlotsInvalid: String
     fun pickupCallFrom(name: String): String
     val pickupSettingsInvalid: String
+
+    // ---- supervised transfer ----
+    val supervisedTransferInProgress: String
+    val supervisedEnterValidDestination: String
+    val supervisedEndAnotherCall: String
+    val supervisedWaitConsultation: String
+    val supervisedWaitOutcome: String
+    val chooseNumberToUse: String
 }

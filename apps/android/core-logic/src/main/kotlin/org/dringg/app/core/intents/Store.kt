@@ -16,6 +16,8 @@ import org.dringg.app.core.domain.PersistenceStatus
 import org.dringg.app.core.domain.PresentableError
 import org.dringg.app.core.domain.StoredAccount
 import org.dringg.app.core.domain.TlsStatus
+import org.dringg.app.core.domain.TransferPhase
+import org.dringg.app.core.domain.TransferProgress
 import org.dringg.app.core.domain.Uuid
 import org.dringg.app.core.engine.EngineClient
 import org.dringg.app.core.i18n.Action
@@ -33,6 +35,8 @@ import org.dringg.app.core.state.AccountProfile
 import org.dringg.app.core.state.AccountSummary
 import org.dringg.app.core.state.AppState
 import org.dringg.app.core.state.EngineStatus
+import org.dringg.app.core.state.SupervisedTransfer
+import org.dringg.app.core.state.SupervisedTransferPhase
 import org.dringg.app.core.state.reduce
 import org.dringg.app.core.storage.AccountStorageIssue
 import org.dringg.app.core.storage.AccountStorageMode
@@ -40,6 +44,7 @@ import org.dringg.app.core.storage.PasswordHints
 import org.dringg.app.core.storage.loadAccounts
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 
 /** What an intent returns: a value, or the error to show (port of the Rust `IntentResult`). */
 sealed class IntentResult<out T> {
@@ -59,6 +64,8 @@ data class StoreConfig(
     val secrets: SecretStore,
     val prefs: Preferences,
     val identity: AppIdentity,
+    /** Schedules follow-up engine work triggered by core events (e.g. consultation hangup) off the event thread. */
+    val schedule: (() -> Unit) -> Unit = { it() },
 )
 
 /** Session facts that are not part of [AppState]. */
@@ -99,6 +106,7 @@ class Store(internal val cfg: StoreConfig) {
     private val subs = CopyOnWriteArrayList<Subscriber>()
     private val eventSubs = CopyOnWriteArrayList<(Event) -> Unit>()
     internal val answering: MutableSet<CallId> = ConcurrentHashMap.newKeySet()
+    private val supervisedSessionSeq = AtomicLong(1L)
 
     /** The current state (observe [stateFlow] in the UI). */
     val state: AppState get() = _state.value
@@ -130,6 +138,7 @@ class Store(internal val cfg: StoreConfig) {
     fun applyEvent(event: Event) {
         val now = cfg.clock.now()
         update { reduce(it, event, now) }
+        reconcileSupervisedTransfer()
         eventSubs.forEach { it(event) }
     }
 
@@ -194,7 +203,10 @@ class Store(internal val cfg: StoreConfig) {
     /** The Calls view was shown: missed calls are acknowledged (badge clears). */
     fun clearMissedCalls() { update { it.missedCallsCleared() } }
 
-    fun dismissCall(id: CallId) { update { it.callDismissed(id) } }
+    fun dismissCall(id: CallId) {
+        update { it.callDismissed(id) }
+        reconcileSupervisedTransfer()
+    }
 
     fun dismissTransferMessage(id: CallId) { update { it.transferMessageDismissed(id) } }
 
@@ -450,6 +462,7 @@ class Store(internal val cfg: StoreConfig) {
 
     /** Puts an ACTIVE call on local hold. Nothing else is resumed (the core never does). */
     fun hold(id: CallId): IntentResult<Unit> {
+        if (!permitsSourceControl(id)) return IntentResult.Err(supervisedError(L10n.s.supervisedTransferInProgress))
         val r = perform(Action.Hold) { it.setHold(id, true) }
         if (r is IntentResult.Ok) update { it.holdRequested(id, true) }
         return r
@@ -461,6 +474,7 @@ class Store(internal val cfg: StoreConfig) {
      * hold refused) may not produce an event.
      */
     fun switchTo(id: CallId): IntentResult<Unit> {
+        if (!permitsSourceControl(id)) return IntentResult.Err(supervisedError(L10n.s.supervisedTransferInProgress))
         val r = perform(Action.SwitchCall) { it.setHold(id, false) }
         if (r is IntentResult.Ok) update { it.holdRequested(id, false).withAudioFocus(id) }
         return r
@@ -491,11 +505,234 @@ class Store(internal val cfg: StoreConfig) {
      * returned for inline display. Nothing is sent when the call is not active or a transfer is already in flight.
      */
     fun transfer(call: CallId, destination: String): IntentResult<Unit> {
+        if (state.supervisedTransfer != null) return IntentResult.Err(supervisedError(L10n.s.supervisedTransferInProgress))
         val c = state.calls[call]
         if (c == null || c.state != CallState.Active) return IntentResult.Err(failure(Action.Transfer, L10n.s.callNoLongerActive))
         if (!TransferPresentation.canStart(c.transfer)) {
             return IntentResult.Err(failure(Action.Transfer, L10n.s.transferInProgress))
         }
         return performResult(Action.Transfer) { it.transfer(call, Dial.destination(destination)) }
+    }
+
+    private fun supervisedError(detail: String): PresentableError =
+        PresentableError(L10n.s.actionFailed(L10n.s.action(Action.Transfer)), detail)
+
+    private fun permitsSourceControl(id: CallId): Boolean {
+        if (state.supervisedTransfer?.sourceId != id) return true
+        update { it.copy(lastError = supervisedError(L10n.s.supervisedTransferInProgress)) }
+        return false
+    }
+
+    /**
+     * Starts a supervised (attended) transfer: holds the source call if needed, dials the consultation target on the
+     * same account, and tracks the consultation session in `AppState.supervisedTransfer`.
+     */
+    fun beginSupervisedTransfer(call: CallId, destination: String): IntentResult<Unit> {
+        if (state.supervisedTransfer != null) return IntentResult.Err(supervisedError(L10n.s.supervisedTransferInProgress))
+        val dest = Dial.destination(destination)
+        if (dest.isEmpty() || dest.toByteArray(Charsets.UTF_8).size > 4096 || dest.any(Char::isISOControl)) {
+            return IntentResult.Err(supervisedError(L10n.s.supervisedEnterValidDestination))
+        }
+        val source = state.calls[call]
+        val account = source?.account
+        if (source == null || source.state != CallState.Active || account == null) {
+            return IntentResult.Err(supervisedError(L10n.s.callNoLongerActive))
+        }
+        if (!TransferPresentation.canStart(source.transfer)) {
+            return IntentResult.Err(supervisedError(L10n.s.transferInProgress))
+        }
+        if (!state.canPlaceCall) {
+            return IntentResult.Err(supervisedError(L10n.s.supervisedEndAnotherCall))
+        }
+        val session = SupervisedTransfer(
+            id = supervisedSessionSeq.getAndIncrement(),
+            sourceId = call,
+            destination = dest,
+            phase = SupervisedTransferPhase.Dialing,
+            isBusy = true,
+        )
+        update { it.copy(supervisedTransfer = session) }
+        val wasLocallyHeld = source.isLocallyHeld
+        if (!wasLocallyHeld) {
+            when (val holdResult = performResult(Action.Hold) { it.setHold(call, true) }) {
+                is IntentResult.Err -> {
+                    update { if (it.supervisedTransfer?.id == session.id) it.copy(supervisedTransfer = null) else it }
+                    return holdResult
+                }
+                is IntentResult.Ok -> update { it.holdRequested(call, true) }
+            }
+        }
+        if (state.supervisedTransfer?.id != session.id || state.calls[call]?.state != CallState.Active) {
+            update { if (it.supervisedTransfer?.id == session.id) it.copy(supervisedTransfer = null) else it }
+            if (!wasLocallyHeld && state.calls[call]?.state == CallState.Active) switchTo(call)
+            return IntentResult.Err(supervisedError(L10n.s.callNoLongerActive))
+        }
+        val dialResult = performResult(Action.PlaceCall) { it.makeCall(account, dest) }
+        if (state.supervisedTransfer?.id != session.id) {
+            if (dialResult is IntentResult.Ok) perform(Action.HangUp) { it.hangUp(dialResult.value) }
+            return IntentResult.Err(supervisedError(L10n.s.callNoLongerActive))
+        }
+        return when (dialResult) {
+            is IntentResult.Err -> {
+                update { if (it.supervisedTransfer?.id == session.id) it.copy(supervisedTransfer = null) else it }
+                if (!wasLocallyHeld && state.calls[call]?.state == CallState.Active) switchTo(call)
+                dialResult
+            }
+            is IntentResult.Ok -> {
+                val consultation = dialResult.value
+                update { s ->
+                    val cur = s.supervisedTransfer
+                    if (cur?.id == session.id) s.copy(supervisedTransfer = cur.copy(consultationId = consultation, isBusy = false)) else s
+                }
+                if (state.calls[call]?.state != CallState.Active) {
+                    update { s ->
+                        val cur = s.supervisedTransfer
+                        if (cur?.id == session.id) s.copy(supervisedTransfer = cur.copy(isBusy = true)) else s
+                    }
+                    perform(Action.HangUp) { it.hangUp(consultation) }
+                    update { if (it.supervisedTransfer?.id == session.id) it.copy(supervisedTransfer = null) else it }
+                    if (!wasLocallyHeld && state.calls[call]?.state == CallState.Active) switchTo(call)
+                    return IntentResult.Err(supervisedError(L10n.s.callNoLongerActive))
+                }
+                reconcileSupervisedTransfer()
+                IntentResult.Ok(Unit)
+            }
+        }
+    }
+
+    /** Completes an active supervised transfer via `dg_call_transfer_attended` once the consultation call is active. */
+    fun completeSupervisedTransfer(call: CallId): IntentResult<Unit> {
+        val session = state.supervisedTransfer
+        val consultation = session?.consultationId
+        val source = state.calls[call]
+        val target = consultation?.let { state.calls[it] }
+        if (session == null || session.sourceId != call || !session.canComplete ||
+            consultation == null || source == null || source.state != CallState.Active ||
+            target == null || target.state != CallState.Active ||
+            source.account == null || source.account != target.account
+        ) {
+            return IntentResult.Err(supervisedError(L10n.s.supervisedWaitConsultation))
+        }
+        if (!TransferPresentation.canStart(source.transfer) || !TransferPresentation.canStart(target.transfer)) {
+            return IntentResult.Err(supervisedError(L10n.s.transferInProgress))
+        }
+        val previousTransfer = source.transfer
+        val requested = TransferProgress(TransferPhase.Requested)
+        update { s ->
+            val cur = s.supervisedTransfer
+            if (cur?.id != session.id) s
+            else {
+                val src = s.calls[call]
+                val calls = if (src != null) s.calls + (call to src.copy(transfer = requested)) else s.calls
+                s.copy(
+                    calls = calls,
+                    supervisedTransfer = cur.copy(phase = SupervisedTransferPhase.Transferring, isBusy = true),
+                )
+            }
+        }
+        val result = performResult(Action.Transfer) { it.transferAttended(call, consultation) }
+        if (state.supervisedTransfer?.id != session.id) return result
+        update { s ->
+            val cur = s.supervisedTransfer
+            if (cur?.id != session.id) s
+            else if (result is IntentResult.Err) {
+                val src = s.calls[call]
+                val calls = if (src != null && src.transfer == requested) {
+                    s.calls + (call to src.copy(transfer = previousTransfer))
+                } else {
+                    s.calls
+                }
+                s.copy(calls = calls, supervisedTransfer = cur.copy(phase = SupervisedTransferPhase.Failed, isBusy = false))
+            } else {
+                s.copy(supervisedTransfer = cur.copy(isBusy = false))
+            }
+        }
+        reconcileSupervisedTransfer()
+        return result
+    }
+
+    /** Cancels a supervised transfer: hangs up the consultation call (if live) and resumes the source call. */
+    fun cancelSupervisedTransfer(call: CallId): IntentResult<Unit> {
+        val session = state.supervisedTransfer
+        if (session == null || session.sourceId != call || !session.canCancel) {
+            return IntentResult.Err(supervisedError(L10n.s.supervisedWaitOutcome))
+        }
+        update { s ->
+            val cur = s.supervisedTransfer
+            if (cur?.id == session.id) s.copy(supervisedTransfer = cur.copy(isBusy = true)) else s
+        }
+        val consultation = session.consultationId
+        if (consultation != null && !state.isRetired(consultation) && state.calls[consultation]?.isEnded != true) {
+            val hangupResult = performResult(Action.HangUp) { it.hangUp(consultation) }
+            if (hangupResult is IntentResult.Err) {
+                update { s ->
+                    val cur = s.supervisedTransfer
+                    if (cur?.id == session.id) s.copy(supervisedTransfer = cur.copy(isBusy = false)) else s
+                }
+                return hangupResult
+            }
+        }
+        if (state.supervisedTransfer?.id != session.id) return IntentResult.Ok(Unit)
+        if (state.calls[call]?.state == CallState.Active) {
+            val resumeResult = performResult(Action.SwitchCall) { it.setHold(call, false) }
+            if (resumeResult is IntentResult.Err) {
+                update { s ->
+                    val cur = s.supervisedTransfer
+                    if (cur?.id == session.id) s.copy(supervisedTransfer = cur.copy(isBusy = false, phase = SupervisedTransferPhase.Failed)) else s
+                }
+                return resumeResult
+            }
+            update { it.holdRequested(call, false).withAudioFocus(call) }
+        }
+        update { if (it.supervisedTransfer?.id == session.id) it.copy(supervisedTransfer = null) else it }
+        return IntentResult.Ok(Unit)
+    }
+
+    private fun reconcileSupervisedTransfer() {
+        var hangupToSchedule: Pair<Long, CallId>? = null
+        update { s ->
+            val session = s.supervisedTransfer ?: return@update s
+            if (session.isBusy) return@update s
+            val source = s.calls[session.sourceId]
+            val succeeded = source?.transfer?.phase == TransferPhase.Succeeded
+            if (succeeded || source == null || source.isEnded) {
+                val shouldEndConsultation = succeeded || session.phase != SupervisedTransferPhase.Transferring
+                val consultation = session.consultationId
+                if (shouldEndConsultation && consultation != null &&
+                    !s.isRetired(consultation) && s.calls[consultation]?.isEnded != true
+                ) {
+                    hangupToSchedule = session.id to consultation
+                    s.copy(supervisedTransfer = session.copy(isBusy = true, pendingHangup = true))
+                } else {
+                    s.copy(supervisedTransfer = null)
+                }
+            } else if (session.phase == SupervisedTransferPhase.Transferring) {
+                if (source.transfer?.phase == TransferPhase.Failed) {
+                    s.copy(supervisedTransfer = session.copy(phase = SupervisedTransferPhase.Failed))
+                } else {
+                    s
+                }
+            } else {
+                val consultation = session.consultationId ?: return@update s
+                if (s.isRetired(consultation) || s.calls[consultation]?.isEnded == true) {
+                    s.copy(supervisedTransfer = session.copy(phase = SupervisedTransferPhase.Failed))
+                } else if (session.phase != SupervisedTransferPhase.Failed) {
+                    val nextPhase = if (s.calls[consultation]?.state == CallState.Active) {
+                        SupervisedTransferPhase.Ready
+                    } else {
+                        SupervisedTransferPhase.Dialing
+                    }
+                    s.copy(supervisedTransfer = session.copy(phase = nextPhase))
+                } else {
+                    s
+                }
+            }
+        }
+        hangupToSchedule?.let { (sessionId, consultation) ->
+            cfg.schedule {
+                perform(Action.HangUp) { it.hangUp(consultation) }
+                update { if (it.supervisedTransfer?.id == sessionId) it.copy(supervisedTransfer = null) else it }
+            }
+        }
     }
 }

@@ -90,4 +90,15 @@ class ManualExitPolicyTest {
             assertEquals(1L, release.count)
         } finally { release.countDown(); thread.join(2_000); scope.cancel() }
     }
+
+    @Test fun explicitUserLaunchAcceptsLauncherAndCallLinksOnly() {
+        assertTrue(isExplicitUserLaunch("android.intent.action.MAIN", isLauncherCategory = true, scheme = null))
+        assertFalse(isExplicitUserLaunch("android.intent.action.MAIN", isLauncherCategory = false, scheme = null))
+        assertTrue(isExplicitUserLaunch("android.intent.action.VIEW", isLauncherCategory = false, scheme = "tel"))
+        assertTrue(isExplicitUserLaunch("android.intent.action.DIAL", isLauncherCategory = false, scheme = "SIP"))
+        assertTrue(isExplicitUserLaunch("android.intent.action.VIEW", isLauncherCategory = false, scheme = "sips"))
+        assertFalse(isExplicitUserLaunch("android.intent.action.VIEW", isLauncherCategory = false, scheme = "https"))
+        assertFalse(isExplicitUserLaunch("org.dringg.phone.SHOW_CALLS", isLauncherCategory = false, scheme = null))
+        assertFalse(isExplicitUserLaunch(null, isLauncherCategory = false, scheme = null))
+    }
 }

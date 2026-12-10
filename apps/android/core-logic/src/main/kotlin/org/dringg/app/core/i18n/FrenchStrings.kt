@@ -257,4 +257,11 @@ object FrenchStrings : Strings {
     override val moveSettingsSlotsInvalid = "Indiquez une plage de numéros comme 701-720."
     override fun pickupCallFrom(name: String) = "Intercepté depuis $name"
     override val pickupSettingsInvalid = "Utilisez de 1 à 8 caractères parmi 0-9, * et #."
+
+    override val supervisedTransferInProgress = "Terminez ou annulez d’abord le transfert supervisé."
+    override val supervisedEnterValidDestination = "Saisissez un numéro ou une adresse SIP valide."
+    override val supervisedEndAnotherCall = "Terminez un autre appel avant de démarrer une consultation."
+    override val supervisedWaitConsultation = "Attendez que l’appel de consultation réponde avant de terminer le transfert."
+    override val supervisedWaitOutcome = "Le transfert a été envoyé. Attendez son résultat."
+    override val chooseNumberToUse = "Choisissez le numéro à utiliser."
 }

@@ -56,6 +56,7 @@ internal interface NativeBridge {
     /** out: duration_ms, rx_packets, tx_packets, rx_lost, rx_jitter_usec, rtt_usec. */
     fun callGetStats(handle: Long, call: Int, out: LongArray): Int
     fun callTransfer(handle: Long, call: Int, destination: ByteArray): Int
+    fun callTransferAttended(handle: Long, call: Int, consultation: Int): Int
 
     fun audioDeviceCount(handle: Long, outCount: IntArray): Int
     /** ints: id, input_channels, output_channels, is_default_input, is_default_output; strings: name, driver. */

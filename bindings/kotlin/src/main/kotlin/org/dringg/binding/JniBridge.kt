@@ -73,6 +73,8 @@ internal object JniBridge : NativeBridge {
     override fun callGetStats(handle: Long, call: Int, out: LongArray): Int = guarded { nCallGetStats(handle, call, out) }
     override fun callTransfer(handle: Long, call: Int, destination: ByteArray): Int =
         guarded { nCallTransfer(handle, call, destination) }
+    override fun callTransferAttended(handle: Long, call: Int, consultation: Int): Int =
+        guarded { nCallTransferAttended(handle, call, consultation) }
 
     override fun audioDeviceCount(handle: Long, outCount: IntArray): Int = guarded { nAudioDeviceCount(handle, outCount) }
     override fun audioDeviceGet(handle: Long, index: Int, ints: IntArray, strings: Array<ByteArray?>): Int =
@@ -147,6 +149,7 @@ internal object JniBridge : NativeBridge {
     @JvmStatic private external fun nCallSendDtmf(handle: Long, call: Int, digits: ByteArray): Int
     @JvmStatic private external fun nCallGetStats(handle: Long, call: Int, out: LongArray): Int
     @JvmStatic private external fun nCallTransfer(handle: Long, call: Int, destination: ByteArray): Int
+    @JvmStatic private external fun nCallTransferAttended(handle: Long, call: Int, consultation: Int): Int
 
     @JvmStatic private external fun nAudioDeviceCount(handle: Long, outCount: IntArray): Int
     @JvmStatic private external fun nAudioDeviceGet(handle: Long, index: Int, ints: IntArray, strings: Array<ByteArray?>): Int

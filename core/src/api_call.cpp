@@ -2,7 +2,6 @@
 #include "api.hpp"
 #include "call_manager.hpp"
 
-#include <cstring>
 #include <stdexcept>
 
 using namespace dringg;
@@ -13,16 +12,6 @@ CallManager& calls_of(Engine& eng) {
     CallManager* calls = eng.calls();
     if (!calls) throw std::logic_error("call manager is not running");
     return *calls;
-}
-
-// Writes `value` into a caller-owned size-prefixed struct: at most
-// min(out->struct_size, sizeof(T)) bytes, the caller's struct_size kept.
-template <class T>
-void write_sized(T* out, const T& value) {
-    uint32_t size = 0;
-    std::memcpy(&size, out, sizeof(size));
-    std::memcpy(out, &value, size < sizeof(T) ? size : sizeof(T));
-    std::memcpy(out, &size, sizeof(size));
 }
 
 } // namespace
@@ -60,14 +49,12 @@ DG_API dg_status DG_CALL dg_call_send_dtmf(dg_engine* engine, dg_call_id call, c
 
 DG_API dg_status DG_CALL dg_call_get_stats(dg_engine* engine, dg_call_id call, dg_call_stats* out_stats) {
     return engine_call(engine, [&](Engine& eng) -> dg_status {
-        if (!out_stats) return fail(DG_ERR_INVALID_ARG, "out_stats is NULL");
         uint32_t size = 0;
-        std::memcpy(&size, out_stats, sizeof(size));
-        if (size < sizeof(uint32_t)) return fail(DG_ERR_INVALID_ARG, "out_stats->struct_size is too small");
+        if (dg_status s = validate_sized_out(out_stats, "out_stats", size); s != DG_OK) return s;
         dg_call_stats stats{};
         stats.struct_size = sizeof(stats);
         const dg_status s = calls_of(eng).get_stats(call, stats);
-        if (s == DG_OK) write_sized(out_stats, stats);
+        if (s == DG_OK) write_sized(out_stats, stats, size);
         return s;
     });
 }

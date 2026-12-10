@@ -34,19 +34,6 @@ void copy_text(char (&dst)[N], const std::string& raw) {
     std::memcpy(dst, clean.c_str(), clean.size() + 1);
 }
 
-// Copies `full` into *out honouring the caller's struct_size (at most that many
-// bytes; struct_size itself is preserved), like dg_audio_device_get.
-template <class T>
-dg_status copy_out(T* out, T full, const char* what) {
-    uint32_t size = 0;
-    std::memcpy(&size, out, sizeof(size));
-    if (size < sizeof(uint32_t)) return fail(DG_ERR_INVALID_ARG, std::string(what) + "->struct_size is too small");
-    full.struct_size = sizeof(T);
-    std::memcpy(out, &full, size < sizeof(T) ? size : sizeof(T));
-    std::memcpy(out, &size, sizeof(size));
-    return DG_OK;
-}
-
 void notify_history_changed(Engine& eng) {
     Event ev;
     ev.type = DG_EVENT_HISTORY_CHANGED;
@@ -78,10 +65,8 @@ DG_API dg_status DG_CALL dg_saved_account_count(dg_engine* engine, uint32_t* out
 
 DG_API dg_status DG_CALL dg_saved_account_get(dg_engine* engine, uint32_t index, dg_saved_account* out_account) {
     return persistence_call(engine, [&](Engine&, Persistence& p) -> dg_status {
-        if (!out_account) return fail(DG_ERR_INVALID_ARG, "out_account is NULL");
         uint32_t size = 0;
-        std::memcpy(&size, out_account, sizeof(size));
-        if (size < sizeof(uint32_t)) return fail(DG_ERR_INVALID_ARG, "out_account->struct_size is too small");
+        if (dg_status s = validate_sized_out(out_account, "out_account", size); s != DG_OK) return s;
         const std::optional<SavedAccount> a = p.saved_accounts().get(index);
         if (!a) return fail(DG_ERR_NOT_FOUND, "saved account index out of range");
         dg_saved_account d{};
@@ -99,7 +84,8 @@ DG_API dg_status DG_CALL dg_saved_account_get(dg_engine* engine, uint32_t index,
         copy_text(d.domain, a->domain);
         copy_text(d.auth_username, a->auth_username);
         copy_text(d.outbound_proxy, a->outbound_proxy);
-        return copy_out(out_account, d, "out_account");
+        write_sized(out_account, d, size);
+        return DG_OK;
     });
 }
 
@@ -120,10 +106,8 @@ DG_API dg_status DG_CALL dg_history_count(dg_engine* engine, uint32_t* out_count
 
 DG_API dg_status DG_CALL dg_history_get(dg_engine* engine, uint32_t offset, dg_history_entry* out_entry) {
     return persistence_call(engine, [&](Engine&, Persistence& p) -> dg_status {
-        if (!out_entry) return fail(DG_ERR_INVALID_ARG, "out_entry is NULL");
         uint32_t size = 0;
-        std::memcpy(&size, out_entry, sizeof(size));
-        if (size < sizeof(uint32_t)) return fail(DG_ERR_INVALID_ARG, "out_entry->struct_size is too small");
+        if (dg_status s = validate_sized_out(out_entry, "out_entry", size); s != DG_OK) return s;
         const std::optional<HistoryRow> r = p.history().get(offset);
         if (!r) return fail(DG_ERR_NOT_FOUND, "history offset out of range");
         dg_history_entry d{};
@@ -143,7 +127,8 @@ DG_API dg_status DG_CALL dg_history_get(dg_engine* engine, uint32_t offset, dg_h
         copy_text(d.account_label, r->account_label);
         copy_text(d.end_reason, r->end_reason);
         copy_text(d.codec, r->codec);
-        return copy_out(out_entry, d, "out_entry");
+        write_sized(out_entry, d, size);
+        return DG_OK;
     });
 }
 

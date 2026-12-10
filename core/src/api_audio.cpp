@@ -31,8 +31,7 @@ void copy_device(const AudioDeviceEntry& e, dg_audio_device* out_device, uint32_
     d.is_default_output = e.default_output ? 1 : 0;
     copy_text(d.name, sizeof(d.name), e.name);
     copy_text(d.driver, sizeof(d.driver), e.driver);
-    std::memcpy(out_device, &d, size < sizeof(d) ? size : sizeof(d));
-    std::memcpy(out_device, &size, sizeof(size));
+    write_sized(out_device, d, size);
 }
 
 } // namespace
@@ -49,10 +48,8 @@ DG_API dg_status DG_CALL dg_audio_device_count(dg_engine* engine, uint32_t* out_
 
 DG_API dg_status DG_CALL dg_audio_device_get(dg_engine* engine, uint32_t index, dg_audio_device* out_device) {
     return engine_call(engine, [&](Engine& eng) -> dg_status {
-        if (!out_device) return fail(DG_ERR_INVALID_ARG, "out_device is NULL");
         uint32_t size = 0;
-        std::memcpy(&size, out_device, sizeof(size));
-        if (size < sizeof(uint32_t)) return fail(DG_ERR_INVALID_ARG, "out_device->struct_size is too small");
+        if (dg_status s = validate_sized_out(out_device, "out_device", size); s != DG_OK) return s;
         const AudioDeviceList& list = devices_of(eng).list();
         if (index >= list.size()) return fail(DG_ERR_NOT_FOUND, "audio device index out of range");
         copy_device(list[index], out_device, size);
@@ -66,8 +63,7 @@ DG_API dg_status DG_CALL dg_audio_device_get_full(dg_engine* engine, uint32_t in
         if (!out_device || !out_name_size || (capacity && !out_name))
             return fail(DG_ERR_INVALID_ARG, "audio device output pointer is NULL");
         uint32_t size = 0;
-        std::memcpy(&size, out_device, sizeof(size));
-        if (size < sizeof(uint32_t)) return fail(DG_ERR_INVALID_ARG, "out_device->struct_size is too small");
+        if (dg_status s = validate_sized_out(out_device, "out_device", size); s != DG_OK) return s;
         const AudioDeviceList& list = devices_of(eng).list();
         if (index >= list.size()) return fail(DG_ERR_NOT_FOUND, "audio device index out of range");
         const AudioDeviceEntry& e = list[index];

@@ -22,6 +22,10 @@ type TransferPanelProps struct {
 	// tokens.TransferMaxResult, 8, and the list scrolls past four rows),
 	// Destination the destination field. Any may be nil.
 	Mode, Search, Results, Destination func()
+	// DestinationInput optionally points to the destination input element
+	// populated during Destination so the panel can link its Error alert via
+	// ErrorMessage.
+	DestinationInput *ui.Element
 	// ResultsLabel names the results list for assistive technology ("Contacts").
 	ResultsLabel string
 	// Error is the inline error under the destination ("Enter a number or a
@@ -106,10 +110,13 @@ func TransferPanel(c *ui.Context, p TransferPanelProps) TransferPanelResult {
 			}
 			ui.Column(c.Key(i)).AlignSelf(ui.Stretch).Gap(tokens.CallGapNormal).Children(f)
 			if i == 3 && p.Error != "" {
-				ui.Row(c.Key("error")).AlignItems(ui.Center).Gap(tokens.CallGapMid).Margin(-tokens.CallGapSmall, 0, 0, 0).Role(ui.RoleAlert).Label(p.Error).TextColor(env.P.Danger).Children(func() {
+				errRow := ui.Row(c.Key("error")).AlignItems(ui.Center).Gap(tokens.CallGapMid).Margin(-tokens.CallGapSmall, 0, 0, 0).Role(ui.RoleAlert).Label(p.Error).TextColor(env.P.Danger).Children(func() {
 					ui.Icon(c, IconCircleAlert).FontSize(tokens.StateIconSize).Shrink(0)
 					Text(c, p.Error, tokens.CallCaption).Shrink(1).MinWidth(0)
 				})
+				if p.DestinationInput != nil && p.DestinationInput.Valid() {
+					(*p.DestinationInput).ErrorMessage(errRow)
+				}
 			}
 		}
 		if p.ConfirmDisabled && p.DisabledReason != "" {

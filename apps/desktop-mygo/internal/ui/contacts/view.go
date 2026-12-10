@@ -569,23 +569,31 @@ func (d *Dest) field(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *form,
 	if required {
 		shown = tr(loc, strRequiredMark, i18n.A("label", label))
 	}
+	errMsg := ""
+	if err != nil {
+		errMsg = errText(loc, err)
+	}
 	keys := [numFields]string{"name", "address", "email", "notes"}
-	ui.Column(c.Key("f-" + keys[i])).AlignItems(ui.Stretch).Gap(tokens.CallGapSmall).Children(func() {
-		kit.Text(c, shown, tokens.FieldLabel).TextColor(env.P.Text)
-		var el ui.Element
-		if multi {
-			el = kit.TextArea(c, kit.TextAreaProps{Key: "input", Value: val, AccessLabel: label, Invalid: err != nil, MinHeight: tokens.NotesFieldMinHeight})
-		} else {
-			el = kit.Input(c, kit.InputProps{Key: "input", Value: val, AccessLabel: label, Invalid: err != nil, AutoFocus: auto, NoSuggestions: true})
-			submitted = el.Submitted()
-		}
-		if el.Changed() {
-			fm.touched[i] = true
-			fm.saveErr = nil
-		}
-		if err != nil {
-			kit.Text(c, errText(loc, err), tokens.FieldError).TextColor(env.P.Danger).Role(ui.RoleAlert)
-		}
+	el := kit.FormField(c, kit.FormFieldProps{
+		Key:          "f-" + keys[i],
+		Label:        label,
+		LabelText:    shown,
+		Required:     required,
+		RequiredText: tr(loc, strRequired),
+		Error:        errMsg,
+		Gap:          tokens.CallGapSmall,
+		Control: func(accessLabel string, invalid bool) ui.Element {
+			if multi {
+				return kit.TextArea(c, kit.TextAreaProps{Key: "input", Value: val, AccessLabel: accessLabel, Invalid: invalid, MinHeight: tokens.NotesFieldMinHeight})
+			}
+			in := kit.Input(c, kit.InputProps{Key: "input", Value: val, AccessLabel: accessLabel, Invalid: invalid, AutoFocus: auto, NoSuggestions: true})
+			submitted = in.Submitted()
+			return in
+		},
 	})
+	if el.Changed() {
+		fm.touched[i] = true
+		fm.saveErr = nil
+	}
 	return submitted
 }

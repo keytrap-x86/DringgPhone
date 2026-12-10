@@ -1,6 +1,8 @@
 package org.dringg.phone
 
 import android.Manifest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -22,6 +24,7 @@ import org.dringg.app.core.domain.CallId
 import org.dringg.app.core.domain.CallState
 import org.dringg.app.core.domain.Event
 import org.dringg.app.core.domain.HistoryEntry
+import org.dringg.app.core.domain.PresentableError
 import org.dringg.app.core.domain.RegistrationState
 import org.dringg.app.core.domain.StoredAccount
 import org.dringg.app.core.domain.Uuid
@@ -29,6 +32,10 @@ import org.dringg.app.core.engine.FakeEngine
 import org.dringg.app.core.state.EngineStatus
 import org.dringg.phone.ui.AppViewModel
 import org.dringg.phone.ui.DringgApp
+import org.dringg.phone.ui.TransferUi
+import org.dringg.phone.ui.screens.TransferSheet
+import org.dringg.phone.ui.theme.DringgTheme
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -68,6 +75,7 @@ class ComposeFlowsTest {
         compose.onNodeWithTag("saveBlockedReason").assertTextContains("Enter the user name.")
         compose.onNodeWithTag("field_username").performTextInput("1003")
         compose.onNodeWithTag("field_domain").performTextInput("pbx.example")
+        compose.onNodeWithTag("field_password").performScrollTo().assertContentDescriptionEquals("Password")
         compose.onNodeWithTag("field_expiry").assertDoesNotExist()
         compose.onNodeWithTag("field_parkTemplate").assertDoesNotExist()
         compose.onNodeWithTag("formAdvancedSip").performScrollTo().performClick()
@@ -156,5 +164,50 @@ class ComposeFlowsTest {
         assertTrue(vm.contacts.state.value.total == 1)
         compose.onNodeWithTag("contactDeleteConfirm").performClick()
         compose.waitUntil(5_000) { vm.contacts.state.value.total == 0 }
+    }
+
+    @Test
+    fun contactsFormExposesFieldErrorSemantics() {
+        launch(registeredAccount = true)
+        compose.onNodeWithTag("tab_Contacts").performClick()
+        compose.waitUntil(5_000) { vm.contacts.state.value.loaded }
+        compose.onNodeWithTag("contactsAdd").performClick()
+        // Empty address fails validation with ContactError.Address mapped to contactAddress.
+        compose.onNodeWithTag("contactName").performTextInput("Alice")
+        compose.onNodeWithTag("contactSave").performClick()
+        compose.waitUntil(5_000) { vm.contacts.state.value.error != null }
+        val addressSemantics = compose.onNodeWithTag("contactAddress").fetchSemanticsNode().config
+        assertNotNull(addressSemantics.getOrNull(SemanticsProperties.Error))
+        // Empty name with valid address fails validation with ContactError.Name mapped to contactName.
+        compose.onNodeWithTag("contactName").performTextReplacement("")
+        compose.onNodeWithTag("contactAddress").performTextInput("600")
+        compose.onNodeWithTag("contactSave").performClick()
+        compose.waitUntil(5_000) { vm.contacts.state.value.error == org.dringg.app.core.contacts.ContactError.Name }
+        val nameSemantics = compose.onNodeWithTag("contactName").fetchSemanticsNode().config
+        assertNotNull(nameSemantics.getOrNull(SemanticsProperties.Error))
+    }
+
+    @Test
+    fun transferSheetExposesDestinationErrorSemantics() {
+        compose.setContent {
+            DringgTheme {
+                TransferSheet(
+                    t = TransferUi(
+                        call = CallId(1),
+                        remoteName = "Alice",
+                        destination = "bad dest",
+                        error = PresentableError("Transfer failed", "Enter a valid number or SIP address."),
+                        disabledReason = null,
+                    ),
+                    onChange = {},
+                    onSubmit = {},
+                    onClose = {},
+                )
+            }
+        }
+        val destSemantics = compose.onNodeWithTag("transferDestination").fetchSemanticsNode().config
+        val err = destSemantics.getOrNull(SemanticsProperties.Error)
+        assertNotNull(err)
+        assertTrue(err!!.contains("Transfer failed"))
     }
 }

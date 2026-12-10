@@ -253,44 +253,46 @@ func (d *Dest) field(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *accou
 	if af == fieldPassword {
 		problem, bad = tr(loc, kRetype), fm.retype
 	}
-	ui.Column(c.Key(id)).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
-		text, access := label, label
-		if required {
-			text += " *"
-			access = requiredName(loc, label)
-		}
-		kit.Text(c, text, tokens.FieldLabel)
-		in := kit.Input(c, kit.InputProps{Key: "in", Value: value, Placeholder: placeholder, AccessLabel: access, Invalid: bad, Disabled: fm.saving,
-			Password: p.password, NoSuggestions: true, AutoFocus: p.focus, MaxLength: p.max})
-		switch id {
-		case "user":
-			in = kit.Probe(c, "field-username", in)
-		case "host":
-			in = kit.Probe(c, "field-domain", in)
-		case "password":
-			in = kit.Probe(c, "field-password", in)
-		}
-		if fm.focus == id {
-			in.Focus()
-			fm.focus = ""
-		}
-		if in.Changed() {
-			fm.touched[af] = true
-			fm.err = domain.None[domain.PresentableError]()
-			if af == fieldPassword && *value != "" {
-				fm.retype = false // typed again: the field is the user's own again
+	errMsg := ""
+	if bad {
+		errMsg = problem
+	}
+	in := kit.FormField(c, kit.FormFieldProps{
+		Key:          id,
+		Label:        label,
+		Required:     required,
+		RequiredText: tr(loc, kRequired),
+		Error:        errMsg,
+		Invalid:      bad,
+		Control: func(accessLabel string, invalid bool) ui.Element {
+			el := kit.Input(c, kit.InputProps{Key: "in", Value: value, Placeholder: placeholder, AccessLabel: accessLabel, Invalid: invalid, Disabled: fm.saving,
+				Password: p.password, NoSuggestions: true, AutoFocus: p.focus, MaxLength: p.max})
+			switch id {
+			case "user":
+				el = kit.Probe(c, "field-username", el)
+			case "host":
+				el = kit.Probe(c, "field-domain", el)
+			case "password":
+				el = kit.Probe(c, "field-password", el)
 			}
-		}
-		if in.Submitted() {
-			d.submit(c, loc)
-		}
-		if bad {
-			in.ErrorMessage(failure(c, env, problem))
-			if p.after != nil {
-				p.after()
-			}
-		}
+			return el
+		},
+		AfterError: p.after,
 	})
+	if fm.focus == id {
+		in.Focus()
+		fm.focus = ""
+	}
+	if in.Changed() {
+		fm.touched[af] = true
+		fm.err = domain.None[domain.PresentableError]()
+		if af == fieldPassword && *value != "" {
+			fm.retype = false // typed again: the field is the user's own again
+		}
+	}
+	if in.Submitted() {
+		d.submit(c, loc)
+	}
 }
 
 type inputOpts struct {
@@ -367,9 +369,11 @@ func (d *Dest) formSRTP(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *ac
 			fm.touched[present.FieldSrtp] = true
 			fm.err = domain.None[domain.PresentableError]()
 		}
+		var optin ui.Element
 		if cur.SRTPNeedsInsecureOptIn() {
 			allow := fm.base.AllowInsecureSRTP
-			if kit.Probe(c, "srtp-optin", kit.Checkbox(c, kit.CheckboxProps{Key: "optin", Checked: &allow, Label: loc.T(i18n.AllowInsecureSrtp), Disabled: fm.saving, Invalid: bad})).Changed() {
+			optin = kit.Probe(c, "srtp-optin", kit.Checkbox(c, kit.CheckboxProps{Key: "optin", Checked: &allow, Label: loc.T(i18n.AllowInsecureSrtp), Disabled: fm.saving, Invalid: bad}))
+			if optin.Changed() {
 				fm.base.AllowInsecureSRTP = allow
 				fm.touched[present.FieldSrtp] = true
 				fm.err = domain.None[domain.PresentableError]()
@@ -377,7 +381,10 @@ func (d *Dest) formSRTP(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *ac
 			kit.ErrorNotice(c, kit.NoticeProps{Key: "srtp-warning", Severity: kit.NoticeWarning, Message: present.InsecureSRTPWarning(loc)})
 		}
 		if bad {
-			failure(c, env, problem)
+			errEl := failure(c, env, problem)
+			if optin.Valid() {
+				optin.ErrorMessage(errEl)
+			}
 		}
 	})
 }

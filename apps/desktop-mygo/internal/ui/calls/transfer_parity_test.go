@@ -2,6 +2,7 @@ package calls_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -183,6 +184,10 @@ func TestOpenTransferPanelRefusesWhileAConsultationExists(t *testing.T) {
 			want := loc.Tr(i18n.ErrorLine, i18n.A("title", loc.T(i18n.TransferCall)), i18n.A("detail", loc.T(i18n.FinishConsultationFirst)))
 			if !shows(h, want) {
 				t.Fatalf("no refusal %q: %v", want, h.TT.Texts())
+			}
+			dest, ok := h.TT.AccessByRole(ui.RoleTextField, loc.T(i18n.TransferDestination))
+			if !ok || !dest.Invalid || !slices.Contains(dest.ErrorMessage, want) {
+				t.Fatalf("transfer destination ok=%v invalid=%v ErrorMessage=%v, want %q", ok, dest.Invalid, dest.ErrorMessage, want)
 			}
 			h.Click(loc.T(i18n.SupervisedTransfer))
 			if a, ok := h.TT.AccessByRole(ui.RoleButton, loc.T(i18n.CallToConsult)); !ok || !a.Disabled {

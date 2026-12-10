@@ -90,7 +90,6 @@ final class FormDisclosureView: UIView {
     }
 }
 
->>>>>>> refs/pr/16
 /// Add/edit account form. All rules are the shared `AccountForm` (required fields, core byte limits, TLS unavailable with the
 /// engine's reason, SRTP-without-TLS opt-in); saving is `AppStore.saveAccount`. The password field is never pre-filled.
 @MainActor

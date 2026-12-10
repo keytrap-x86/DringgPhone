@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -37,8 +38,11 @@ func newTransferHarness(t testing.TB, p TransferPanelProps, o kittest.Options) (
 				}
 			}
 		}
+		var destInput ui.Element
+		pp.DestinationInput = &destInput
 		pp.Destination = func() {
-			DialField(c, DialFieldProps{Key: "dest", Value: &h.dest, Placeholder: "Transférer vers", AccessLabel: "Transférer vers", BackspaceLabel: "Effacer", Invalid: pp.Error != ""})
+			r := DialField(c, DialFieldProps{Key: "dest", Value: &h.dest, Placeholder: "Transférer vers", AccessLabel: "Transférer vers", BackspaceLabel: "Effacer", Invalid: pp.Error != ""})
+			destInput = r.Input
 		}
 		h.res = TransferPanel(c, pp)
 		for n, on := range map[string]bool{"close": h.res.Close, "cancel": h.res.Cancel, "confirm": h.res.Confirm} {
@@ -123,6 +127,9 @@ func TestTransferPanelDisabledConfirmShowsItsReasonAndErrorIsAnAlert(t *testing.
 	dest, _ := tt.Access("Transférer vers")
 	if alert.Bounds.Y < dest.Bounds.Y+dest.Bounds.H || !dest.Invalid {
 		t.Errorf("error %+v must sit under the invalid destination %+v", alert.Bounds, dest.Bounds)
+	}
+	if !slices.Contains(dest.ErrorMessage, p.Error) {
+		t.Errorf("destination ErrorMessage = %v, want %q", dest.ErrorMessage, p.Error)
 	}
 }
 

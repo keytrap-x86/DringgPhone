@@ -144,6 +144,7 @@
     <string name="form_username">Nom d’utilisateur</string>
     <string name="form_domain">Serveur (domaine)</string>
     <string name="form_password">Mot de passe</string>
+    <string name="field_required">obligatoire</string>
     <string name="form_show">Afficher</string>
     <string name="form_hide">Masquer</string>
     <string name="form_auth_name">Nom d’authentification (facultatif)</string>

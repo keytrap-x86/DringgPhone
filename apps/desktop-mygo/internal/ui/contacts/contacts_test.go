@@ -263,6 +263,27 @@ func TestValidationMessagesInBothLanguages(t *testing.T) {
 			h.Type("x y")
 			h.Elapse(50)
 			e.has(c.name, c.address, c.email)
+			// Required contact fields expose the localized required indicator in their accessible name
+			// and link their inline alert via ErrorMessage.
+			for _, check := range []struct {
+				name string
+				msg  string
+			}{
+				{contacts.RequiredName(e.loc, e.loc.T(i18n.ContactName)), c.name},
+				{contacts.RequiredName(e.loc, addrLabel), c.address},
+				{e.loc.T(i18n.ContactEmail), c.email},
+			} {
+				fld, ok := h.TT.AccessByRole(ui.RoleTextField, check.name)
+				if !ok {
+					t.Fatalf("missing text field %q in %v", check.name, h.TT.Texts())
+				}
+				if !fld.Invalid {
+					t.Fatalf("field %q is not marked invalid", check.name)
+				}
+				if !slices.Contains(fld.ErrorMessage, check.msg) {
+					t.Fatalf("field %q ErrorMessage = %v, want %q", check.name, fld.ErrorMessage, check.msg)
+				}
+			}
 			if a, _ := h.TT.Access(e.loc.T(i18n.Save)); !a.Disabled {
 				t.Fatal("Save is enabled with errors")
 			}
@@ -423,6 +444,9 @@ func TestKeysActOnTheListNotOnTheFields(t *testing.T) {
 func clickField(h *uitest.Harness, name string) {
 	h.T.Helper()
 	a, ok := h.TT.AccessByRole(ui.RoleTextField, name)
+	if !ok {
+		a, ok = h.TT.AccessByRole(ui.RoleTextField, contacts.RequiredName(h.Fake.Localizer(), name))
+	}
 	if !ok {
 		h.T.Fatalf("no text field %q", name)
 	}
@@ -872,7 +896,7 @@ func TestAnOpenFormIsNotReplaced(t *testing.T) {
 	h.Click("Add contact")
 	h.Elapse(100)
 	e.has("New contact")
-	if a, ok := h.TT.AccessByRole(ui.RoleTextField, "Name"); !ok || a.Value != "Typed with care" {
+	if a, ok := h.TT.AccessByRole(ui.RoleTextField, contacts.RequiredName(e.loc, "Name")); !ok || a.Value != "Typed with care" {
 		t.Fatalf("the draft was lost: %+v", a)
 	}
 	// nor is an edit replaced by an empty form

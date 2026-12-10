@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,9 +22,11 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,16 +50,22 @@ import androidx.compose.ui.graphics.drawscope.Stroke as StrokeStyle
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.dringg.app.core.design.Colors
 import org.dringg.app.core.design.MobileSize
@@ -305,5 +314,90 @@ fun PillButton(
             Spacer(Modifier.width(8.dp))
         }
         Text(text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+    }
+}
+
+/** Label above a form control (spec "Settings forms"). */
+@Composable
+fun FieldLabel(text: String, modifier: Modifier = Modifier, topPadding: Dp = 16.dp) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = Colors.TEXT_SECONDARY.color(),
+        modifier = modifier.padding(top = topPadding, bottom = 6.dp),
+    )
+}
+
+/** Inline validation error row below a form control (icon + text, never colour alone). */
+@Composable
+fun FieldError(text: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier.padding(top = 4.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(DringgIcons.Warning, null, Modifier.size(16.dp), tint = Colors.STATE_ERROR.color())
+        Spacer(Modifier.width(4.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = Colors.STATE_ERROR.color())
+    }
+}
+
+/**
+ * Shared accessible form field wrapper: visible label, OutlinedTextField with contentDescription, required
+ * indicator, invalid state and semantics error linkage, plus optional inline error text.
+ */
+@Composable
+fun FormField(
+    label: String,
+    value: String,
+    problem: String?,
+    tag: String,
+    keyboard: KeyboardType = KeyboardType.Text,
+    modifier: Modifier = Modifier,
+    imeAction: ImeAction = ImeAction.Default,
+    required: Boolean = false,
+    placeholder: String? = null,
+    enabled: Boolean = true,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    showInlineError: Boolean = true,
+    labelTopPadding: Dp = 16.dp,
+    onChange: (String) -> Unit,
+) {
+    val requiredWord = stringResource(R.string.field_required)
+    val accessLabel = if (required && !label.contains(requiredWord, ignoreCase = true)) {
+        "$label, $requiredWord"
+    } else {
+        label
+    }
+    FieldLabel(label, topPadding = labelTopPadding)
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        placeholder = placeholder?.let { { Text(it) } },
+        enabled = enabled,
+        singleLine = singleLine,
+        minLines = minLines,
+        maxLines = maxLines,
+        isError = problem != null,
+        visualTransformation = visualTransformation,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = keyboard,
+            autoCorrectEnabled = false,
+            imeAction = imeAction,
+        ),
+        trailingIcon = trailingIcon,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(tag)
+            .semantics {
+                contentDescription = accessLabel
+                if (problem != null) error(problem)
+            },
+    )
+    if (showInlineError && problem != null) {
+        FieldError(problem)
     }
 }

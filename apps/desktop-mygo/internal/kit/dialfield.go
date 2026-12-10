@@ -119,6 +119,9 @@ type DialFieldResult struct {
 	// FieldRect and ListRect are the committed rectangles of the field and the
 	// suggestions (ListRect is zero while closed).
 	FieldRect, ListRect ui.Rect
+	// Input is the inner text input element, allowing callers to attach
+	// accessibility relations such as ErrorMessage.
+	Input ui.Element
 }
 
 // DefaultNumberLike is the rule used when none is given: non-empty text made of
@@ -408,6 +411,7 @@ func dialFieldBody(c *ui.Context, env theme.Env, p *DialFieldProps, w float32, r
 		field = field.Role(ui.RoleComboBox).Expanded(open).HasPopup(ui.PopupListBox).AutoComplete(ui.AutoCompleteList)
 	}
 	field = field.OnTextKey(st.key)
+	res.Input = field
 
 	rectKey := rectID("dialfield", "", p.Key)
 	if !open {

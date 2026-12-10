@@ -67,3 +67,6 @@ const (
 
 // IncomingBannerHostMin is the room the banner keeps for the host of "sip:<number>@host" beside the whole number.
 const IncomingBannerHostMin float32 = 40
+
+// MinTargetSize is the minimum pointer target size in DIPs (WCAG 2.2 SC 2.5.8).
+const MinTargetSize float32 = 24

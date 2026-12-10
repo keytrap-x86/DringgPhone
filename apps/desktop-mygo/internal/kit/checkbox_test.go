@@ -89,8 +89,8 @@ func TestCheckboxLookTable(t *testing.T) {
 
 func TestCheckboxSizeAndLabelLayout(t *testing.T) {
 	h, _ := newCheckHarness(t, CheckboxProps{AccessLabel: "Option"}, kittest.Options{})
-	if h.bounds.W != 16 || h.bounds.H != 16 {
-		t.Errorf("box %vx%v, want 16x16", h.bounds.W, h.bounds.H)
+	if h.bounds.W < tokens.MinTargetSize || h.bounds.H < tokens.MinTargetSize {
+		t.Errorf("box %vx%v, want at least %vx%v", h.bounds.W, h.bounds.H, tokens.MinTargetSize, tokens.MinTargetSize)
 	}
 	h, tt := newCheckHarness(t, CheckboxProps{Label: "Mémoriser le mot de passe"}, kittest.Options{})
 	box, ok := tt.Access("Mémoriser le mot de passe")
@@ -163,6 +163,12 @@ func TestCheckboxDisabledRejectsInput(t *testing.T) {
 	}
 }
 
+// checkboxVisualOrigin returns the top-left of the centered 16x16 visual box
+// inside the standalone checkbox's hit target bounds.
+func checkboxVisualOrigin(b ui.Rect) (x, y float32) {
+	return b.X + (b.W-tokens.CheckboxSize)/2, b.Y + (b.H-tokens.CheckboxSize)/2
+}
+
 func TestCheckboxPixels(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		p := &tokens.Light
@@ -170,20 +176,21 @@ func TestCheckboxPixels(t *testing.T) {
 			p = &tokens.Dark
 		}
 		h, tt := newCheckHarness(t, CheckboxProps{AccessLabel: "Option"}, kittest.Options{Dark: dark})
+		bx, by := checkboxVisualOrigin(h.bounds)
 		// Unchecked: the border frames the box; the inside is the surface (light).
-		if got := kittest.Pixel(tt, h.bounds.X+8, h.bounds.Y); !kittest.Near(got, p.BorderStrong, 12) {
+		if got := kittest.Pixel(tt, bx+8, by); !kittest.Near(got, p.BorderStrong, 12) {
 			t.Errorf("dark=%v: border %+v, want near %+v", dark, got, p.BorderStrong)
 		}
 		tt.Click("Option")
 		kittest.Settle(tt)
-		if got := kittest.Pixel(tt, h.bounds.X+2.5, h.bounds.Y+2.5); !kittest.Near(got, p.Accent, 6) {
+		if got := kittest.Pixel(tt, bx+2.5, by+2.5); !kittest.Near(got, p.Accent, 6) {
 			t.Errorf("dark=%v: checked fill %+v, want %+v", dark, got, p.Accent)
 		}
 		// The mark is drawn in the on-accent color near the center.
 		img := tt.Image()
 		found := false
-		for y := int(h.bounds.Y) + 3; y < int(h.bounds.Y)+13; y++ {
-			for x := int(h.bounds.X) + 3; x < int(h.bounds.X)+13; x++ {
+		for y := int(by) + 3; y < int(by)+13; y++ {
+			for x := int(bx) + 3; x < int(bx)+13; x++ {
 				c := img.RGBAAt(x, y)
 				if kittest.Near(ui.Color{R: c.R, G: c.G, B: c.B, A: 255}, p.OnAccent, 20) {
 					found = true
@@ -198,16 +205,18 @@ func TestCheckboxPixels(t *testing.T) {
 
 func TestCheckboxFocusRingKeyboardOnly(t *testing.T) {
 	h, tt := newCheckHarness(t, CheckboxProps{AccessLabel: "Option"}, kittest.Options{})
-	ring := func() ui.Color { return kittest.Pixel(tt, h.bounds.X-1.5, h.bounds.Y+8) }
+	bx, by := checkboxVisualOrigin(h.bounds)
+	ring := func() ui.Color { return kittest.Pixel(tt, bx-1.5, by+8) }
 	kittest.Tab(tt)
 	want := tokens.Light.Accent.Alpha(0.5).Over(tokens.Light.Surface)
 	if got := ring(); !kittest.Near(got, want, 8) {
 		t.Errorf("ring %+v, want %+v", got, want)
 	}
 	h, tt = newCheckHarness(t, CheckboxProps{AccessLabel: "Option"}, kittest.Options{})
+	bx, by = checkboxVisualOrigin(h.bounds)
 	tt.Click("Option")
 	kittest.Settle(tt)
-	if got := kittest.Pixel(tt, h.bounds.X-1.5, h.bounds.Y+8); !kittest.Near(got, tokens.Light.Surface, 3) {
+	if got := kittest.Pixel(tt, bx-1.5, by+8); !kittest.Near(got, tokens.Light.Surface, 3) {
 		t.Errorf("ring after pointer click %+v", got)
 	}
 }
@@ -215,9 +224,10 @@ func TestCheckboxFocusRingKeyboardOnly(t *testing.T) {
 func TestCheckboxReducedMotionFillIsImmediate(t *testing.T) {
 	for _, reduce := range []bool{true, false} {
 		h, tt := newCheckHarness(t, CheckboxProps{AccessLabel: "Option"}, kittest.Options{ReduceMotion: reduce})
+		bx, by := checkboxVisualOrigin(h.bounds)
 		tt.Click("Option")
 		tt.Frame()
-		got := kittest.Pixel(tt, h.bounds.X+2.5, h.bounds.Y+2.5)
+		got := kittest.Pixel(tt, bx+2.5, by+2.5)
 		atAccent := kittest.Near(got, tokens.Light.Accent, 6)
 		if reduce && !atAccent {
 			t.Errorf("reduced motion: fill %+v, want accent at once", got)
@@ -230,7 +240,8 @@ func TestCheckboxReducedMotionFillIsImmediate(t *testing.T) {
 
 func TestCheckboxSupportOutline(t *testing.T) {
 	h, tt := newCheckHarness(t, CheckboxProps{AccessLabel: "Option", SupportOutline: true}, kittest.Options{})
-	at := func(dx float32) ui.Color { return kittest.Pixel(tt, h.bounds.X-dx, h.bounds.Y+8) }
+	bx, by := checkboxVisualOrigin(h.bounds)
+	at := func(dx float32) ui.Color { return kittest.Pixel(tt, bx-dx, by+8) }
 	kittest.Tab(tt)
 	// Outline 2 DIP at offset 3: ink from 3 to 5 DIPs outside the box.
 	if got := at(4); !kittest.Near(got, tokens.Light.Accent, 12) {
@@ -238,8 +249,9 @@ func TestCheckboxSupportOutline(t *testing.T) {
 	}
 	// Without the prop only the ring is there.
 	h, tt = newCheckHarness(t, CheckboxProps{AccessLabel: "Option"}, kittest.Options{})
+	bx, by = checkboxVisualOrigin(h.bounds)
 	kittest.Tab(tt)
-	if got := kittest.Pixel(tt, h.bounds.X-4, h.bounds.Y+8); !kittest.Near(got, tokens.Light.Surface, 3) {
+	if got := kittest.Pixel(tt, bx-4, by+8); !kittest.Near(got, tokens.Light.Surface, 3) {
 		t.Errorf("outline without the prop %+v", got)
 	}
 }

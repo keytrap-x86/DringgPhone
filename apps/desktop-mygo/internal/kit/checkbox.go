@@ -15,7 +15,8 @@ type CheckboxProps struct {
 	State   *ui.CheckState
 	// Label is the visible text. With it, the whole row (box and text) is
 	// the control, as a <label for> makes the text toggle its box; the
-	// returned element is that row. Without it the element is the 16x16 box.
+	// returned element is that row. Without it the element is a 24x24 hit
+	// target centered around the 16x16 box.
 	Label string
 	// Compact selects the .check-field layout (gap 9, box 1 down, 11px
 	// secondary label) instead of .support-check (gap 10, box 3 down, 13px).
@@ -117,8 +118,11 @@ func Checkbox(c *ui.Context, p CheckboxProps) ui.Element {
 		e = e.Invalid(true)
 	}
 	if p.Label == "" {
-		e = checkboxStyle(env, e, look)
-		return e.Children(func() { checkboxMark(c, look); checkboxOutline(c, env, look, p.SupportOutline) })
+		e = e.MinWidth(tokens.MinTargetSize).MinHeight(tokens.MinTargetSize).Center()
+		return e.Children(func() {
+			box := checkboxStyle(env, ui.Box(c), look)
+			box.Children(func() { checkboxMark(c, look); checkboxOutline(c, env, look, p.SupportOutline) })
+		})
 	}
 
 	gap, top, ls := tokens.CheckGapSupport, tokens.CheckMarginTopSupport, LabelCheck

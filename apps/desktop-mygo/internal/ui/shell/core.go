@@ -313,4 +313,6 @@ type Suggestion struct {
 	Hint string
 	// Presence is the availability glyph on the avatar (none when unknown).
 	Presence kit.PresenceStatus
+	// PresenceLabel is the translated text of Presence (empty when unknown).
+	PresenceLabel string
 }

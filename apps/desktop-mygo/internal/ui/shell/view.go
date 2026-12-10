@@ -181,7 +181,7 @@ func (w *Window) incomingCard(c *ui.Context, loc i18n.Localizer, b present.Incom
 	case formHosted:
 		// in the quit dialog the card is the popup form (name on two lines, labelled buttons side by side), whose address would be cut at
 		// its end: the whole address is drawn under it instead (callerBlock); the accessible name already carries it
-		p.Variant, p.Key, p.Address = kit.IncomingPopup, "hosted", ""
+		p.Variant, p.Key, p.Address, p.NoOpen = kit.IncomingPopup, "hosted", "", true
 		if ww, _ := c.Size(); ww < hostedPopupMin {
 			// the popup's two labelled buttons need about 330 DIPs: narrower, the banner's icon buttons, with no text of their own (cut
 			// to "Appel…" and "Bob…" in a dialog this narrow): the caller is written whole under the card (callerBlock)

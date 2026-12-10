@@ -430,7 +430,7 @@ func (d *Dest) field(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 			if it.Kind == shell.SuggestRecent {
 				group = uistr.T(loc, uistr.DialSuggestRecent)
 			}
-			sug = append(sug, kit.Suggestion{Group: group, Name: it.Name, Address: it.Address, Status: it.Presence, Hint: it.Hint, Fill: it.Address})
+			sug = append(sug, kit.Suggestion{Group: group, Name: it.Name, Address: it.Address, Status: it.Presence, StatusLabel: it.PresenceLabel, Hint: it.Hint, Fill: it.Address})
 		}
 	}
 	// the long placeholder needs about 300 DIPs with the field's icons; a narrower field says "Number or name" rather than cut the hint

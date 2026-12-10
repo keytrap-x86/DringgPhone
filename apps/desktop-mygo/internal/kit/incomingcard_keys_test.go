@@ -383,3 +383,79 @@ func TestIncomingRearmClearsTheLatchOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestIncomingBannerAndPopupKeyboardOpenAfterGuard(t *testing.T) {
+	for _, v := range []IncomingVariant{IncomingBanner, IncomingPopup} {
+		for _, k := range []ui.Key{ui.KeyEnter, ui.KeySpace} {
+			h, tt := newIncomingHarness(t, v, kittest.Options{W: 560, H: 600})
+			// The card's focus stop is exposed as a button when Open is active.
+			a, ok := tt.AccessByRole(ui.RoleButton, nmCard)
+			if !ok {
+				t.Fatalf("variant %d: card focus stop not exposed as RoleButton: %+v", v, a)
+			}
+			tabTo(t, tt, nmCard, 2)
+			// Inside the guard window, Enter/Space must not open (anti-misfire).
+			resetSeen(h)
+			tt.Key(0, k)
+			tt.Frame()
+			tt.Frame()
+			if h.seen["open"] != 0 || h.seen["guarded"] == 0 {
+				t.Errorf("variant %d key %v inside guard: open=%d guarded=%d", v, k, h.seen["open"], h.seen["guarded"])
+			}
+			// Auto-repeat held from inside the guard must not open either.
+			resetSeen(h)
+			holdKey(tt, k, time.Second)
+			if h.seen["open"] != 0 {
+				t.Errorf("variant %d key %v held through guard: open=%d, want 0", v, k, h.seen["open"])
+			}
+			// After IncomingGuard elapses, a fresh Enter or Space opens without answering or declining.
+			tt.Advance(tokens.IncomingGuard + 50*time.Millisecond)
+			tt.Frame()
+			resetSeen(h)
+			tt.Key(0, k)
+			tt.Frame()
+			tt.Frame()
+			if h.seen["open"] != 1 || h.seen["answer"] != 0 || h.seen["decline"] != 0 {
+				t.Errorf("variant %d key %v after guard: %v, want open=1", v, k, h.seen)
+			}
+		}
+	}
+}
+
+func TestIncomingSurfaceAndNoOpenKeepRoleGroupAndNeverOpen(t *testing.T) {
+	cases := []struct {
+		name   string
+		v      IncomingVariant
+		noOpen bool
+	}{
+		{"surface", IncomingSurface, false},
+		{"banner-no-open", IncomingBanner, true},
+		{"popup-no-open", IncomingPopup, true},
+	}
+	for _, tc := range cases {
+		h, tt := newIncomingHarness(t, tc.v, kittest.Options{W: 560, H: 600}, func(h *incomingHarness) {
+			h.props.NoOpen = tc.noOpen
+		})
+		if _, ok := tt.AccessByRole(ui.RoleButton, nmCard); ok {
+			t.Errorf("%s: card focus stop must not be RoleButton", tc.name)
+		}
+		if _, ok := tt.AccessByRole(ui.RoleGroup, nmCard); !ok {
+			t.Errorf("%s: card focus stop must keep RoleGroup", tc.name)
+		}
+		tabTo(t, tt, nmCard, 2)
+		tt.Advance(tokens.IncomingGuard + 50*time.Millisecond)
+		tt.Frame()
+		resetSeen(h)
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		tt.Key(0, ui.KeySpace)
+		tt.Frame()
+		r := h.res.Rect
+		tt.ClickAt(r.X+r.W*0.3, r.Y+r.H*0.35)
+		tt.Frame()
+		tt.Frame()
+		if h.seen["open"] != 0 {
+			t.Errorf("%s: open fired (%d) when disabled", tc.name, h.seen["open"])
+		}
+	}
+}

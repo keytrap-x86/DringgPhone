@@ -74,6 +74,10 @@ type IncomingCallProps struct {
 	// is too narrow for the text, and writes the caller whole beside the card, uses it instead of letting the card cut it to "Bob…".
 	// The accessible name still carries all of it. Banner form only.
 	NoText bool
+	// NoOpen disables opening the main window when the banner or popup body is
+	// pressed (for hosted cards, such as inside a confirmation dialog). When set,
+	// the card's focus stop stays RoleGroup and never reports Open.
+	NoOpen bool
 	// Width is the width the card gets: pass the width of the pane or window
 	// region the card sits in. Zero uses the card's own width of the previous
 	// frame, and the window's in the first frame. Below tokens.IncomingStackWidth
@@ -113,8 +117,10 @@ func IncomingGuardActive(now, since time.Time) bool {
 // the one-report latch, both keyed by CallID) and whether the card has tried to
 // take the focus.
 type incomingState struct {
-	g     *callGuard
-	tried bool
+	g         *callGuard
+	tried     bool
+	sinkFocus bool
+	sinkAt    time.Time
 }
 
 const (
@@ -164,8 +170,12 @@ func IncomingCallCard(c *ui.Context, p IncomingCallProps) IncomingCallResult {
 	st.g = g
 	if restarted {
 		st.tried = false
+		st.sinkFocus = false
+		st.sinkAt = time.Time{}
 	}
 	now := c.Now()
+	canOpen := p.Variant != IncomingSurface && !p.NoOpen
+	openViaSink := false
 	var fr incomingFrame
 	switch p.Variant {
 	case IncomingBanner:
@@ -179,13 +189,39 @@ func IncomingCallCard(c *ui.Context, p IncomingCallProps) IncomingCallResult {
 	res.Rect = root.Bounds()
 	root.Children(func() {
 		// The card's own focus stop: a one DIP box first in the tree (so first in
-		// Tab order), named like the alert. It does nothing; a key that lands on
-		// it is dropped. Its outline is drawn by the overlay below.
-		sink := ui.Box(c.Key("focus")).Size(1, 1).Shrink(0).Role(ui.RoleGroup).Label(name).Focusable().FocusRing(false)
+		// Tab order), named like the alert. When opening is active (banner or
+		// popup without NoOpen), it is a button that triggers Open on non-repeat
+		// Enter or Space after tokens.IncomingGuard elapses; otherwise it is a
+		// group that drops keys. Its outline is drawn by the overlay below.
+		sinkRole := ui.RoleGroup
+		if canOpen {
+			sinkRole = ui.RoleButton
+		}
+		sink := ui.Box(c.Key("focus")).Size(1, 1).Shrink(0).Role(sinkRole).Label(name).Focusable().FocusRing(false)
 		if p.TakeFocus && !st.tried {
 			st.tried = true
 			if !c.FocusTakesText() {
 				sink.Focus()
+			}
+		}
+		if canOpen {
+			foc := sink.Focused()
+			if foc && !st.sinkFocus {
+				st.sinkAt = now
+			}
+			if !foc {
+				st.sinkAt = time.Time{}
+			}
+			st.sinkFocus = foc
+			if keyActivation(c, sink) {
+				if IncomingGuardActive(now, st.sinkAt) {
+					fr.guarded = true
+				} else {
+					openViaSink = true
+				}
+			}
+			if sink.Clicked() {
+				openViaSink = true
 			}
 		}
 		if sink.FocusVisible() {
@@ -203,8 +239,8 @@ func IncomingCallCard(c *ui.Context, p IncomingCallProps) IncomingCallResult {
 	})
 	res.Guarded = fr.guarded
 	res.Decline, res.Answer = fr.fire[buttonDecline], fr.fire[buttonAnswer]
-	if p.Variant != IncomingSurface {
-		res.Open = root.Clicked() && !fr.raw[0] && !fr.raw[1] && !fr.guarded
+	if canOpen {
+		res.Open = openViaSink || (root.Clicked() && !fr.raw[0] && !fr.raw[1] && !fr.guarded)
 	}
 	return res
 }

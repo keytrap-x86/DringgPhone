@@ -1,4 +1,5 @@
 import DringgKit
+import DringgTestSupport
 import XCTest
 @testable import DringgAppCore
 
@@ -7,12 +8,14 @@ final class LocalizationTests: XCTestCase {
     private let checks = CatalogChecks(target: "DringgAppCore")
 
     func testEveryKeyIsTranslatedWithMatchingPlaceholders() throws {
-        try checks.assertTranslationsComplete()
+        let problems = try checks.translationProblems()
+        XCTAssertTrue(problems.isEmpty, "\n" + problems.joined(separator: "\n"))
     }
 
     func testEveryKeyUsedInCodeIsInTheCatalogAndNothingIsDead() throws {
         // `action:` of `PresentableError` and the store's `perform` calls take a literal that is looked up like `L`.
-        try checks.assertKeysMatchCode(prefixes: ["L(", "perform(", "performResult(", "action: ", "keychainError(", "supervisedError("])
+        let problems = try checks.keyProblems(prefixes: ["L(", "perform(", "performResult(", "action: ", "keychainError(", "supervisedError("])
+        XCTAssertTrue(problems.isEmpty, "\n" + problems.joined(separator: "\n"))
     }
 
     func testResourceBundleCarriesEnglishAndFrench() {

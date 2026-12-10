@@ -1,16 +1,16 @@
-import XCTest
+import Foundation
 
 /// Reads `Sources/<target>/Resources/Localizable.xcstrings` of the package this test file lives in, and the Swift sources
 /// next to it, to check the String Catalog itself: no key lacks a translation in any language the catalog uses, the
 /// format placeholders of a translation match the key, and every key written in code exists in the catalog (and the other
 /// way round). Reads the files directly, so it holds without Xcode and on any system language.
-struct CatalogChecks {
-    let target: String
-    let sources: URL
-    let catalogURL: URL
+public struct CatalogChecks: Sendable {
+    public let target: String
+    public let sources: URL
+    public let catalogURL: URL
 
     /// `file` is the test file calling (default `#filePath`): `<package>/Tests/<tests>/<file>.swift`.
-    init(target: String, file: StaticString = #filePath) {
+    public init(target: String, file: StaticString = #filePath) {
         let package = URL(fileURLWithPath: "\(file)").deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         self.target = target
         sources = package.appendingPathComponent("Sources/\(target)")
@@ -19,18 +19,48 @@ struct CatalogChecks {
 
     // MARK: catalog
 
-    struct Entry {
-        /// language -> every text of that translation (one, or one per plural category / substitution)
-        var texts: [String: [String]] = [:]
-        var untranslated: [String: String] = [:]   // language -> reason
-        var hasSubstitutions = false
+    public enum CatalogError: Error, LocalizedError, Sendable {
+        case invalidCatalog(URL, String)
+        case unreadableSourcesDirectory(URL)
+
+        public var errorDescription: String? {
+            switch self {
+            case let .invalidCatalog(url, reason):
+                return "Invalid catalog at \(url.path): \(reason)"
+            case let .unreadableSourcesDirectory(url):
+                return "Could not enumerate Swift sources under \(url.path)"
+            }
+        }
     }
 
-    func load() throws -> (source: String, entries: [String: Entry]) {
+    public struct Entry: Sendable {
+        /// language -> every text of that translation (one, or one per plural category / substitution)
+        public var texts: [String: [String]] = [:]
+        public var untranslated: [String: String] = [:]   // language -> reason
+        public var hasSubstitutions = false
+
+        public init(
+            texts: [String: [String]] = [:],
+            untranslated: [String: String] = [:],
+            hasSubstitutions: Bool = false
+        ) {
+            self.texts = texts
+            self.untranslated = untranslated
+            self.hasSubstitutions = hasSubstitutions
+        }
+    }
+
+    public func load() throws -> (source: String, entries: [String: Entry]) {
         let data = try Data(contentsOf: catalogURL)
-        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let source = try XCTUnwrap(root["sourceLanguage"] as? String)
-        let strings = try XCTUnwrap(root["strings"] as? [String: Any])
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw CatalogError.invalidCatalog(catalogURL, "root JSON value is not an object")
+        }
+        guard let source = root["sourceLanguage"] as? String else {
+            throw CatalogError.invalidCatalog(catalogURL, "missing string 'sourceLanguage'")
+        }
+        guard let strings = root["strings"] as? [String: Any] else {
+            throw CatalogError.invalidCatalog(catalogURL, "missing object 'strings'")
+        }
         var entries: [String: Entry] = [:]
         for (key, raw) in strings {
             var e = Entry()
@@ -63,16 +93,21 @@ struct CatalogChecks {
     }
 
     /// The languages the catalog translates into (every language that appears on any key, except the source language).
-    func languages(_ c: (source: String, entries: [String: Entry])) -> Set<String> {
+    public func languages(_ c: (source: String, entries: [String: Entry])) -> Set<String> {
         Set(c.entries.values.flatMap { $0.texts.keys }).subtracting([c.source])
     }
 
-    func assertTranslationsComplete(minimumLanguages: Set<String> = ["fr"], file: StaticString = #filePath, line: UInt = #line) throws {
+    public func translationProblems(minimumLanguages: Set<String> = ["fr"]) throws -> [String] {
         let c = try load()
-        XCTAssertFalse(c.entries.isEmpty, "empty catalog", file: file, line: line)
-        let langs = languages(c)
-        XCTAssertTrue(minimumLanguages.isSubset(of: langs), "catalog lacks \(minimumLanguages.subtracting(langs))", file: file, line: line)
         var problems: [String] = []
+        if c.entries.isEmpty {
+            problems.append("empty catalog")
+        }
+        let langs = languages(c)
+        let missingLanguages = minimumLanguages.subtracting(langs)
+        if !missingLanguages.isEmpty {
+            problems.append("catalog lacks \(missingLanguages)")
+        }
         for (key, e) in c.entries.sorted(by: { $0.key < $1.key }) {
             for lang in langs.sorted() {
                 guard let texts = e.texts[lang] else { problems.append("[\(lang)] missing: \(key)"); continue }
@@ -87,11 +122,11 @@ struct CatalogChecks {
                 }
             }
         }
-        XCTAssertTrue(problems.isEmpty, "\n" + problems.joined(separator: "\n"), file: file, line: line)
+        return problems
     }
 
     /// `%@`, `%lld`, `%1$@` ... as sorted type letters ("%%" is not a placeholder).
-    static func placeholderTypes(_ s: String) -> [String] {
+    public static func placeholderTypes(_ s: String) -> [String] {
         let re = try! NSRegularExpression(pattern: "%(?:\\d+\\$)?(?:l{0,2})([@dDuUxXfFeEgGcCsSpaA])")
         let ns = s.replacingOccurrences(of: "%%", with: "") as NSString
         return re.matches(in: ns as String, range: NSRange(location: 0, length: ns.length)).map { m in
@@ -103,10 +138,12 @@ struct CatalogChecks {
     // MARK: code
 
     /// Call prefixes whose first string-literal argument is a catalog key. `L(` everywhere; a target may add its own.
-    func keysInCode(prefixes: [String] = ["L("]) throws -> [String: String] {
+    public func keysInCode(prefixes: [String] = ["L("]) throws -> [String: String] {
         var found: [String: String] = [:]   // key -> first "file:line"
-        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
-            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        guard let enumerator = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil) else {
+            throw CatalogError.unreadableSourcesDirectory(sources)
+        }
+        let files = enumerator.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
         for url in files {
             let text = try String(contentsOf: url, encoding: .utf8)
             let chars = Array(text)
@@ -184,18 +221,24 @@ struct CatalogChecks {
     }
 
     /// A catalog key with every placeholder replaced by one marker, so `\(n)` in code and `%lld` in the catalog compare equal.
-    static func canonical(_ key: String) -> String {
+    public static func canonical(_ key: String) -> String {
         let re = try! NSRegularExpression(pattern: "%(?:\\d+\\$)?(?:l{0,2})[@dDuUxXfFeEgGcCsSpaA]")
         return re.stringByReplacingMatches(in: key, range: NSRange(location: 0, length: (key as NSString).length), withTemplate: "\u{0}")
     }
 
-    func assertKeysMatchCode(prefixes: [String] = ["L("], ignoring: Set<String> = [], file: StaticString = #filePath, line: UInt = #line) throws {
+    public func keyProblems(prefixes: [String] = ["L("], ignoring: Set<String> = []) throws -> [String] {
         let catalog = try load().entries
         let inCatalog = Dictionary(catalog.keys.map { (Self.canonical($0), $0) }, uniquingKeysWith: { a, _ in a })
         let inCode = try keysInCode(prefixes: prefixes).filter { !ignoring.contains($0.key) }
+        var problems: [String] = []
         let notInCatalog = inCode.filter { inCatalog[$0.key] == nil }.map { "\($0.value): \($0.key.replacingOccurrences(of: "\u{0}", with: "%"))" }.sorted()
-        XCTAssertTrue(notInCatalog.isEmpty, "used in code, missing from the catalog:\n" + notInCatalog.joined(separator: "\n"), file: file, line: line)
+        if !notInCatalog.isEmpty {
+            problems.append("used in code, missing from the catalog:\n" + notInCatalog.joined(separator: "\n"))
+        }
         let unused = inCatalog.filter { inCode[$0.key] == nil }.map(\.value).sorted()
-        XCTAssertTrue(unused.isEmpty, "in the catalog, never used in code:\n" + unused.joined(separator: "\n"), file: file, line: line)
+        if !unused.isEmpty {
+            problems.append("in the catalog, never used in code:\n" + unused.joined(separator: "\n"))
+        }
+        return problems
     }
 }

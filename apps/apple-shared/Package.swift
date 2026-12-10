@@ -14,6 +14,7 @@ let package = Package(
     products: [
         .library(name: "DringgAppCore", targets: ["DringgAppCore"]),
         .library(name: "DringgAppleServices", targets: ["DringgAppleServices"]),
+        .library(name: "DringgTestSupport", targets: ["DringgTestSupport"]),
     ],
     dependencies: [
         .package(path: "../../bindings/swift"),
@@ -31,8 +32,10 @@ let package = Package(
             name: "DringgAppleServices",
             dependencies: ["DringgAppCore", .product(name: "DringgKit", package: "swift")]
         ),
-        .testTarget(name: "DringgAppCoreTests", dependencies: ["DringgAppCore"]),
-        .testTarget(name: "DringgAppleServicesTests", dependencies: ["DringgAppleServices", "DringgAppCore"]),
+        // Shared test-only helpers (Foundation only, no XCTest so `swift build` succeeds).
+        .target(name: "DringgTestSupport"),
+        .testTarget(name: "DringgAppCoreTests", dependencies: ["DringgAppCore", "DringgTestSupport"]),
+        .testTarget(name: "DringgAppleServicesTests", dependencies: ["DringgAppleServices", "DringgAppCore", "DringgTestSupport"]),
     ],
     swiftLanguageModes: [.v6]
 )

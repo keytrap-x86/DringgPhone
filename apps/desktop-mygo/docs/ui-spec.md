@@ -533,7 +533,7 @@ Opening General refreshes autostart, handler and notification statuses (UI-201).
 | Transport | `Segmented` UDP/TCP/TLS | labels from core | TLS disabled with "TLS is unavailable: {why}" | per platform | "Transport" | UI-219 |
 | SRTP | `Segmented` Off/Optional/Mandatory | labels from core | non-TLS + SRTP shows `Checkbox` "Allow SRTP keys over unencrypted signalling" + warning; required before Save | n/a | "SRTP" | UI-220 |
 | Optional section | `Disclosure` | "Optional" (display name, auth user, outbound proxy, registration expiry "Default") | none | n/a | labels | UI-217, 224 |
-| Signalling security | Text + Lock | "Signalling: TLS" / detail | none | n/a | status | CORE-165 |
+| Signalling security | Text + `IconLock` (success color, TLS) / `IconTriangleAlert` (warning color, UDP and TCP) | "Signalling: TLS" / "Signalling: unencrypted" | none | n/a | status (`RoleStatus`) | CORE-165 |
 | Save / Cancel | Button default / ghost | "Save" ("Saving…") / "Cancel" | `can_save` then `save_account`; Esc cancels | Save disabled while saving | same | UI-221, 223 |
 | Errors | `Notice` | accounts-error | none | on failure | alert | UI-213 |
 

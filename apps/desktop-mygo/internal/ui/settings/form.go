@@ -334,13 +334,13 @@ func (d *Dest) formTransport(c *ui.Context, env theme.Env, loc i18n.Localizer, f
 			fm.err = domain.None[domain.PresentableError]()
 		}
 		sec := present.MakeSignallingSecurity(loc, cur.Transport)
-		ui.Row(c.Key("security")).AlignItems(ui.Start).Gap(vm.GapSmall).Children(func() {
-			icon := kit.IconLockKeyhole
-			if !sec.IsEncrypted {
-				icon = kit.IconLock
-			}
-			ui.Icon(c, icon).FontSize(tokens.ListRowIconSize).Shrink(0).TextColor(env.P.TextMuted)
-			help(c, env, sec.Text).Grow(1).MinWidth(0)
+		col, icon := env.P.Success, kit.IconLock
+		if !sec.IsEncrypted {
+			col, icon = env.P.Warning, kit.IconTriangleAlert
+		}
+		ui.Row(c.Key("security")).AlignItems(ui.Start).Gap(vm.GapSmall).Role(ui.RoleStatus).Label(sec.Text).Children(func() {
+			ui.Icon(c, icon).FontSize(tokens.ListRowIconSize).Shrink(0).TextColor(col)
+			kit.Text(c, sec.Text, tokens.FieldHelp).TextColor(col).Grow(1).MinWidth(0)
 		})
 		switch {
 		case bad:

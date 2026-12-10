@@ -27,7 +27,11 @@ object AppStatus {
     }
 
     /** Registration state of every saved account, in list order. Accounts the engine does not know show why. */
-    fun accountStatuses(s: AppState): List<AccountStatus> = s.profiles.map { p ->
+    fun accountStatuses(
+        s: AppState,
+        localNetworkBlockedAccounts: Set<Uuid> = emptySet(),
+        canRequestLocalNetwork: Boolean = true,
+    ): List<AccountStatus> = s.profiles.map { p ->
         val title = Text.sanitize(p.settings.title, 120)
         val reg = s.registrationOf(p)
         val (pill, notice) = when {
@@ -38,7 +42,14 @@ object AppStatus {
                 Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), L10n.s.notAvailable, Text.sanitize(p.engineError, 200),
             ) to null
             reg != null -> registrationPresentation(reg.registration, reg.lastSipStatus, reg.lastReason, s.network) to
-                RegistrationNotice.make(reg.registration, reg.lastSipStatus, reg.lastReason, s.network)
+                RegistrationNotice.make(
+                    reg.registration,
+                    reg.lastSipStatus,
+                    reg.lastReason,
+                    s.network,
+                    localNetworkBlocked = p.id in localNetworkBlockedAccounts,
+                    canRequestLocalNetwork = canRequestLocalNetwork,
+                )
             else -> registrationPresentation(RegistrationState.Unregistered, 0, "", s.network) to null
         }
         AccountStatus(p.id, title, Text.initials(title), p.settings.enabled, pill, notice)

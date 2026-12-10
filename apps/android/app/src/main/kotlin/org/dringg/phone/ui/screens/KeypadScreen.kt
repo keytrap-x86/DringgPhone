@@ -96,12 +96,22 @@ class KeypadActions(
     val retryRegistration: (org.dringg.app.core.domain.Uuid) -> Unit,
     val receiveCallsHere: (org.dringg.app.core.domain.Uuid) -> Unit = {},
     val automaticRinging: (org.dringg.app.core.domain.Uuid) -> Unit = {},
+    val allowLocalNetwork: () -> Unit = {},
+    val openSystemSettings: () -> Unit = {},
 )
 
 @Composable
-fun KeypadScreen(state: AppState, dial: DialUi, padSendsTones: Boolean, actions: KeypadActions, modifier: Modifier = Modifier,
-    hostedState: HostedGatewayUiState? = null) {
-    val statuses = AppStatus.accountStatuses(state)
+fun KeypadScreen(
+    state: AppState,
+    dial: DialUi,
+    padSendsTones: Boolean,
+    actions: KeypadActions,
+    modifier: Modifier = Modifier,
+    hostedState: HostedGatewayUiState? = null,
+    localNetworkBlockedAccounts: Set<org.dringg.app.core.domain.Uuid> = emptySet(),
+    canRequestLocalNetwork: Boolean = true,
+) {
+    val statuses = AppStatus.accountStatuses(state, localNetworkBlockedAccounts, canRequestLocalNetwork)
     val disabledReason = Dial.callDisabledReason(
         state.engine, state.profiles.isNotEmpty(), state.dialableProfiles.isNotEmpty(), dial.text, dial.placing, state.liveCalls.size,
     )
@@ -200,8 +210,12 @@ private fun AccountHeader(statuses: List<AccountStatus>, actions: KeypadActions,
                     }
                     s.notice?.let { n ->
                         RegistrationNoticeRow(
-                            n, onEdit = { actions.editAccount(s.profile) }, onTryAgain = { actions.retryRegistration(s.profile) },
+                            n,
+                            onEdit = { actions.editAccount(s.profile) },
+                            onTryAgain = { actions.retryRegistration(s.profile) },
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            onAllowLocalNetwork = actions.allowLocalNetwork,
+                            onOpenSettings = actions.openSystemSettings,
                         )
                     }
                 }

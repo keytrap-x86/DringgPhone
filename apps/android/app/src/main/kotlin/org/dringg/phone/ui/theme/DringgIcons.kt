@@ -89,6 +89,10 @@ object DringgIcons {
     val CallMissed = vector("CallMissed", "M19.59,7L12,14.59 6.41,9H11V7H3v8h2v-4.59l7,7 9,-9z")
     /** Three rows of a list with a cross: "clear all". */
     val ClearAll = vector("ClearAll", "M5,13h14v-2L5,11v2zM3,17h14v-2L3,15v2zM7,7v2h14L21,7L7,7z")
+    val Wifi = vector(
+        "Wifi",
+        "M1,9l2,2c4.97,-4.97 13.03,-4.97 18,0l2,-2C16.93,2.93 7.08,2.93 1,9zM9,17l3,3 3,-3c-1.65,-1.66 -4.34,-1.66 -6,0zM5,13l2,2c2.76,-2.76 7.24,-2.76 10,0l2,-2C15.14,9.14 8.87,9.14 5,13z",
+    )
 
     /** Glyph for a semantic state icon of core-logic's presentation layer. */
     fun forState(icon: SemanticIcon): ImageVector = when (icon) {

@@ -58,6 +58,12 @@
     <string name="mic_rationale_body">Dringg Phone a besoin du micro pour que votre correspondant vous entende. Il n’est utilisé que pendant les appels. Android vous le demandera ensuite.</string>
     <string name="mic_off_notice">L’accès au micro est désactivé — votre correspondant ne peut pas vous entendre</string>
 
+    <!-- Local network permission (Android 17+) -->
+    <string name="local_network_rationale_title">Accès au réseau local</string>
+    <string name="local_network_rationale_body">Dringg Phone a besoin de l’accès au réseau local pour se connecter à votre serveur PBX local sur ce réseau Wi-Fi. Android vous le demandera ensuite.</string>
+    <string name="action_allow_local_network">Autoriser le réseau local</string>
+    <string name="settings_local_network">Réseau local</string>
+
     <!-- Calls -->
     <string name="calls_empty_title">Aucun appel</string>
     <string name="calls_empty_body">Les appels que vous passez ou prenez apparaissent ici.</string>

@@ -46,14 +46,19 @@ enum class NoticeAction {
     Edit,
     /** `setRegistered(true)`. */
     TryAgain,
+    /** Request ACCESS_LOCAL_NETWORK runtime permission (Android 17+). */
+    AllowLocalNetwork,
+    /** Open Android app settings when permission cannot be requested in-app. */
+    OpenSettings,
 }
 
-enum class NoticeKind { Offline, Rejected, WillRetry }
+enum class NoticeKind { Offline, Rejected, LocalNetworkDenied, WillRetry }
 
 data class RegistrationNotice(val kind: NoticeKind, val text: String, val actions: List<NoticeAction> = emptyList()) {
     companion object {
         val OFFLINE_TEXT: String get() = L10n.s.noticeOffline
         val REJECTED_TEXT: String get() = L10n.s.noticeRejected
+        val LOCAL_NETWORK_DENIED_TEXT: String get() = L10n.s.noticeLocalNetworkDenied
 
         /**
          * The core's reason when nothing at all came back from the server (dringg.h, CORE-041: "no answer from the server
@@ -70,13 +75,24 @@ data class RegistrationNotice(val kind: NoticeKind, val text: String, val action
          * null when there is nothing to add. The offline state takes precedence over any failure text; an account the user
          * switched off (Unregistered) never gets a notice. `reason` is remote text: sanitised here.
          */
-        fun make(state: RegistrationState, sipStatus: Int, reason: String, network: NetworkStatus): RegistrationNotice? {
+        fun make(
+            state: RegistrationState,
+            sipStatus: Int,
+            reason: String,
+            network: NetworkStatus,
+            localNetworkBlocked: Boolean = false,
+            canRequestLocalNetwork: Boolean = true,
+        ): RegistrationNotice? {
             if (network == NetworkStatus.Offline) {
                 return if (state != RegistrationState.Unregistered) RegistrationNotice(NoticeKind.Offline, OFFLINE_TEXT) else null
             }
             if (state != RegistrationState.Failed) return null
             if (isAuthRejection(sipStatus)) {
                 return RegistrationNotice(NoticeKind.Rejected, REJECTED_TEXT, listOf(NoticeAction.Edit, NoticeAction.TryAgain))
+            }
+            if (localNetworkBlocked) {
+                val action = if (canRequestLocalNetwork) NoticeAction.AllowLocalNetwork else NoticeAction.OpenSettings
+                return RegistrationNotice(NoticeKind.LocalNetworkDenied, LOCAL_NETWORK_DENIED_TEXT, listOf(action))
             }
             // The core retries this failure itself; the text names the likely cause instead of the raw reason.
             if (isNoAnswer(reason)) return RegistrationNotice(NoticeKind.WillRetry, NO_ANSWER_TEXT)

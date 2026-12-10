@@ -61,6 +61,12 @@
     <string name="mic_rationale_body">Dringg Phone needs the microphone so the other party can hear you. It is used only during calls. Android asks you next.</string>
     <string name="mic_off_notice">Microphone access is off — the other party cannot hear you</string>
 
+    <!-- Local network permission (Android 17+) -->
+    <string name="local_network_rationale_title">Local network access</string>
+    <string name="local_network_rationale_body">Dringg Phone needs local network access to connect to your local PBX server on this Wi-Fi network. Android asks you next.</string>
+    <string name="action_allow_local_network">Allow local network</string>
+    <string name="settings_local_network">Local network</string>
+
     <!-- Calls -->
     <string name="calls_empty_title">No calls</string>
     <string name="calls_empty_body">Calls you place or answer appear here.</string>

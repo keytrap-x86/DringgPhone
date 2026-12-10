@@ -159,14 +159,27 @@ fun NoticeRow(
     }
 }
 
-/** The registration notice of an account with its actions (Edit, Try Again). */
+/** The registration notice of an account with its actions (Edit, Try Again, Allow local network, Open system settings). */
 @Composable
-fun RegistrationNoticeRow(n: RegistrationNotice, onEdit: () -> Unit, onTryAgain: () -> Unit, modifier: Modifier = Modifier) {
-    NoticeRow(n.text, isError = n.kind == NoticeKind.Rejected, modifier = modifier) {
+fun RegistrationNoticeRow(
+    n: RegistrationNotice,
+    onEdit: () -> Unit,
+    onTryAgain: () -> Unit,
+    modifier: Modifier = Modifier,
+    onAllowLocalNetwork: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+) {
+    NoticeRow(
+        n.text,
+        isError = n.kind == NoticeKind.Rejected || n.kind == NoticeKind.LocalNetworkDenied,
+        modifier = modifier,
+    ) {
         for (a in n.actions) {
             when (a) {
                 org.dringg.app.core.presentation.NoticeAction.Edit -> TextButton(onClick = onEdit) { Text(stringResource(R.string.action_edit)) }
                 org.dringg.app.core.presentation.NoticeAction.TryAgain -> TextButton(onClick = onTryAgain) { Text(stringResource(R.string.action_try_again)) }
+                org.dringg.app.core.presentation.NoticeAction.AllowLocalNetwork -> TextButton(onClick = onAllowLocalNetwork) { Text(stringResource(R.string.action_allow_local_network)) }
+                org.dringg.app.core.presentation.NoticeAction.OpenSettings -> TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.action_open_system_settings)) }
             }
         }
     }

@@ -57,7 +57,8 @@ for slice in "${SLICES[@]}"; do
   for f in lib/libssl.a lib/libcrypto.a lib/libopus.a; do
     [[ -f "$DEPS_PREFIX/$f" ]] || { echo "[$slice] $DEPS_PREFIX/$f missing: run scripts/build-deps-apple.sh $slice first" >&2; exit 1; }
   done
-  WANT="pjsip=$PJSIP_VERSION config_site=$(shasum -a 256 "$ROOT/third_party/config_site.h" | cut -c1-16) target=$TARGET deps=$(cat "$DEPS_PREFIX/.deps-stamp")"
+  PATCH="$ROOT/third_party/pjsip-apple-ssl-trust.patch"
+  WANT="pjsip=$PJSIP_VERSION config_site=$(shasum -a 256 "$ROOT/third_party/config_site.h" | cut -c1-16) patch=$(shasum -a 256 "$PATCH" | cut -c1-16) target=$TARGET deps=$(cat "$DEPS_PREFIX/.deps-stamp")"
   if [[ $CLEAN -eq 1 ]]; then rm -rf "$PREFIX" "$BUILD/$slice/pjproject-$PJSIP_VERSION"; fi
   if [[ -f "$STAMP" && "$(cat "$STAMP")" == "$WANT" ]]; then echo "[$slice] up to date"; continue; fi
   echo "[$slice] building PJSIP $PJSIP_VERSION ($TARGET)"
@@ -66,6 +67,7 @@ for slice in "${SLICES[@]}"; do
   SRC="$BUILD/$slice/pjproject-$PJSIP_VERSION"
   rm -rf "$SRC" "$PREFIX"
   tar -xzf "$TARBALL" -C "$BUILD/$slice"
+  patch -d "$SRC" -p1 < "$PATCH" > /dev/null
   cp "$ROOT/third_party/config_site.h" "$SRC/pjlib/include/pj/config_site.h"
   LOG="$BUILD/$slice/pjsip"
   (
@@ -85,10 +87,13 @@ for slice in "${SLICES[@]}"; do
     elif [[ "$slice" != macos-arm64 ]]; then
       # Same cross setup as PJSIP's configure-iphone: the "darwin_ios" triple selects the iOS
       # code paths (os_info_iphone.c, AudioUnit RemoteIO, UIKit/AVFoundation frameworks).
+      # TLS uses Apple's Network.framework / SecTrust backend (PJ_SSL_SOCK_IMP_APPLE in config_site.h),
+      # while OpenSSL stays linked (--with-ssl) for SRTP and PEM normalisation.
       export CFLAGS="$CFLAGS -DPJ_SDK_NAME=\"\\\"$(basename "$SYSROOT")\\\"\""
       export AR="$LIBTOOL -static -o" AR_FLAGS=" " RANLIB="echo ranlib"
-      export LDFLAGS="$LDFLAGS -framework AudioToolbox -framework Foundation"  # as configure-iphone: PJSIP's own test programs link too
-      ARGS+=(--host=arm64-apple-darwin_ios)
+      export LDFLAGS="$LDFLAGS -framework AudioToolbox -framework Foundation -framework Network -framework Security"  # as configure-iphone: PJSIP's own test programs link too
+      export LIBS="-framework Network -framework Security"
+      ARGS+=(--host=arm64-apple-darwin_ios --disable-darwin-ssl)
     fi
     ./configure "${ARGS[@]}" > "$LOG-configure.log" 2>&1
     make dep > "$LOG-dep.log" 2>&1

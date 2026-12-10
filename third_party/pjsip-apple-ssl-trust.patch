@@ -1,0 +1,210 @@
+--- a/pjlib/src/pj/ssl_sock_apple.m
++++ b/pjlib/src/pj/ssl_sock_apple.m
+@@ -612,12 +612,144 @@
+     return PJ_SUCCESS;
+ }
+ 
++/* DringgPhone (CORE-040): control whether CA_buf/CA_file anchors replace
++ * the system trust store (PJ_TRUE, DG_TLS_TRUST_FILE_ONLY) or augment it
++ * (PJ_FALSE, DG_TLS_TRUST_SYSTEM). Defaults to PJ_TRUE to preserve upstream
++ * PJSIP behaviour. */
++static pj_bool_t g_apple_anchor_certs_only = PJ_TRUE;
++
++PJ_DEF(void) pj_ssl_apple_set_anchor_certs_only(pj_bool_t only)
++{
++    __atomic_store_n(&g_apple_anchor_certs_only,
++                     only ? PJ_TRUE : PJ_FALSE,
++                     __ATOMIC_RELAXED);
++}
++
++static const pj_uint8_t *find_pem_marker(const pj_uint8_t *buf,
++                                         pj_size_t len,
++                                         const char *marker)
++{
++    pj_size_t mlen = strlen(marker);
++    pj_size_t i;
++    if (mlen == 0 || len < mlen)
++        return NULL;
++    for (i = 0; i + mlen <= len; ++i) {
++        if (buf[i] == (pj_uint8_t)marker[0] && memcmp(buf + i, marker, mlen) == 0)
++            return buf + i;
++    }
++    return NULL;
++}
++
++static int b64_val(pj_uint8_t c)
++{
++    if (c >= 'A' && c <= 'Z') return c - 'A';
++    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
++    if (c >= '0' && c <= '9') return c - '0' + 52;
++    if (c == '+') return 62;
++    if (c == '/') return 63;
++    return -1;
++}
++
++/* Decode PEM base64 body into DER bytes. Returns decoded length, or 0 on error. */
++static pj_size_t decode_pem_base64(const pj_uint8_t *src, pj_size_t src_len,
++                                   pj_uint8_t *dst, pj_size_t dst_cap)
++{
++    pj_size_t i = 0, out = 0;
++    unsigned acc = 0;
++    int bits = 0;
++
++    for (i = 0; i < src_len; ++i) {
++        pj_uint8_t c = src[i];
++        int v;
++        if (c == '\r' || c == '\n' || c == ' ' || c == '\t')
++            continue;
++        if (c == '=')
++            break;
++        v = b64_val(c);
++        if (v < 0)
++            return 0;
++        acc = (acc << 6) | (unsigned)v;
++        bits += 6;
++        if (bits >= 8) {
++            bits -= 8;
++            if (out >= dst_cap)
++                return 0;
++            dst[out++] = (pj_uint8_t)((acc >> bits) & 0xFF);
++        }
++    }
++    return out;
++}
++
++/* Parse a PEM bundle (one or more "-----BEGIN CERTIFICATE-----" blocks) or a
++ * single DER certificate into `ca_array`. Returns number of certs added. */
++static CFIndex append_ca_certs(CFDataRef ca_data, CFMutableArrayRef ca_array)
++{
++    static const char kBegin[] = "-----BEGIN CERTIFICATE-----";
++    static const char kEnd[]   = "-----END CERTIFICATE-----";
++    const pj_uint8_t *base = (const pj_uint8_t *)CFDataGetBytePtr(ca_data);
++    pj_size_t total = (pj_size_t)CFDataGetLength(ca_data);
++    const pj_uint8_t *cur = base;
++    const pj_uint8_t *end = base + total;
++    CFIndex added = 0;
++
++    if (find_pem_marker(base, total, kBegin) != NULL) {
++        while (cur < end) {
++            const pj_uint8_t *b = find_pem_marker(cur, (pj_size_t)(end - cur), kBegin);
++            const pj_uint8_t *body;
++            const pj_uint8_t *e;
++            pj_size_t body_len, der_cap, der_len;
++            pj_uint8_t *der_buf;
++            CFDataRef der_data;
++            SecCertificateRef ca_cert;
++
++            if (!b)
++                break;
++            body = b + sizeof(kBegin) - 1;
++            e = find_pem_marker(body, (pj_size_t)(end - body), kEnd);
++            if (!e)
++                break;
++            body_len = (pj_size_t)(e - body);
++            der_cap = (body_len * 3) / 4 + 4;
++            der_buf = (pj_uint8_t *)malloc(der_cap);
++            if (der_buf) {
++                der_len = decode_pem_base64(body, body_len, der_buf, der_cap);
++                if (der_len > 0) {
++                    der_data = CFDataCreate(NULL, der_buf, (CFIndex)der_len);
++                    if (der_data) {
++                        ca_cert = SecCertificateCreateWithData(NULL, der_data);
++                        CFRelease(der_data);
++                        if (ca_cert) {
++                            CFArrayAppendValue(ca_array, ca_cert);
++                            CFRelease(ca_cert);
++                            ++added;
++                        }
++                    }
++                }
++                free(der_buf);
++            }
++            cur = e + sizeof(kEnd) - 1;
++        }
++        return added;
++    }
++
++    /* Upstream fallback: single DER-encoded certificate. */
++    {
++        SecCertificateRef ca_cert = SecCertificateCreateWithData(NULL, ca_data);
++        if (ca_cert) {
++            CFArrayAppendValue(ca_array, ca_cert);
++            CFRelease(ca_cert);
++            ++added;
++        }
++    }
++    return added;
++}
++
+ static pj_status_t verify_cert(applessl_sock_t *assock, pj_ssl_cert_t *cert)
+ {
+     CFDataRef ca_data = NULL;
+     SecTrustRef trust = assock->trust;
+     bool result;
+-    CFErrorRef error;
++    CFErrorRef error = NULL;
+     pj_status_t status = PJ_SUCCESS;
+     OSStatus err = noErr;
+     
+@@ -635,38 +767,42 @@
+     }
+     
+     if (ca_data) {
+-        SecCertificateRef ca_cert;
+         CFMutableArrayRef ca_array;
++        CFIndex cert_count;
++        pj_bool_t anchor_only;
+ 
+-        ca_cert = SecCertificateCreateWithData(NULL, ca_data);
+-        CFRelease(ca_data);     
+-        if (!ca_cert) {
+-            PJ_LOG(2, (THIS_FILE, "Failed creating certificate from "
+-                                  "CA file/buffer. It has to be "
+-                                  "in DER format."));
+-            status = PJ_EINVAL;
+-            goto on_return;
+-        }
+-    
+         ca_array = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+         if (!ca_array) {
+             PJ_LOG(2, (THIS_FILE, "Not enough memory for CA array"));
+-            CFRelease(ca_cert);
++            CFRelease(ca_data);
+             status = PJ_ENOMEM;
+             goto on_return;
+         }
+ 
+-        CFArrayAppendValue(ca_array, ca_cert);
+-        CFRelease(ca_cert);
++        cert_count = append_ca_certs(ca_data, ca_array);
++        CFRelease(ca_data);
++        if (cert_count == 0) {
++            PJ_LOG(2, (THIS_FILE, "Failed creating certificate(s) from "
++                                  "CA file/buffer (expected PEM or DER)."));
++            CFRelease(ca_array);
++            status = PJ_EINVAL;
++            goto on_return;
++        }
+         
+         err = SecTrustSetAnchorCertificates(trust, ca_array);
+         CFRelease(ca_array);
+-        if (err != noErr)
+-            pj_status_from_err(assock, "SetAnchorCerts", err);
++        if (err != noErr) {
++            status = pj_status_from_err(assock, "SetAnchorCerts", err);
++            goto on_return;
++        }
+ 
+-        err = SecTrustSetAnchorCertificatesOnly(trust, true);
+-        if (err != noErr)
+-            pj_status_from_err(assock, "SetAnchorCertsOnly", err);
++        anchor_only = __atomic_load_n(&g_apple_anchor_certs_only,
++                                      __ATOMIC_RELAXED);
++        err = SecTrustSetAnchorCertificatesOnly(trust, anchor_only ? true : false);
++        if (err != noErr) {
++            status = pj_status_from_err(assock, "SetAnchorCertsOnly", err);
++            goto on_return;
++        }
+     }
+ 
+     result = SecTrustEvaluateWithError(trust, &error);

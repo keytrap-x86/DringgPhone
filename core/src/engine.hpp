@@ -48,8 +48,10 @@ struct EngineConfig {
     uint16_t tls_port = 0;
     bool enable_tls = false;
     // Trust anchors as one PEM bundle (system store and/or tls_ca_file), built
-    // at dg_engine_create (api_engine.cpp); empty when TLS is off or
-    // verification is disabled. Handed to PJSIP as TlsConfig::CaBuf.
+    // at dg_engine_create (api_engine.cpp); empty when TLS is off, verification
+    // is disabled, or a native OS verifier (iOS SecTrust) is used without an
+    // extra tls_ca_file. Handed to PJSIP as TlsConfig::CaBuf.
+    dg_tls_trust tls_trust_mode = DG_TLS_TRUST_SYSTEM;
     std::string tls_ca_pem;
     size_t tls_ca_count = 0;
     std::string tls_ca_source;

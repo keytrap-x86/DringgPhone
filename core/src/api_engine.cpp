@@ -86,7 +86,7 @@ dg_status load_trust_anchors(const dg_engine_config& c, EngineConfig& cfg) {
     trust::Bundle bundle;
     std::string source;
     // The file is read first: an unusable tls_ca_file is an invalid argument on every platform, also
-    // where SYSTEM mode itself is unavailable (Windows, iOS: INVALID_STATE below).
+    // where SYSTEM mode itself is unavailable (Windows, Android: INVALID_STATE below).
     trust::Bundle file;
     if (c.tls_ca_file && trust::append_pem_file(c.tls_ca_file, file) == 0) {
         return fail(DG_ERR_INVALID_ARG,
@@ -97,7 +97,11 @@ dg_status load_trust_anchors(const dg_engine_config& c, EngineConfig& cfg) {
         if (sys.status == trust::SystemStatus::unsupported) {
             return fail(DG_ERR_INVALID_STATE, "tls_trust_mode DG_TLS_TRUST_SYSTEM: " + sys.detail);
         }
-        if (sys.status == trust::SystemStatus::empty) {
+        if (sys.status == trust::SystemStatus::native) {
+            // Platform TLS backend (iOS SecTrust via Apple SSL) evaluates against OS roots directly.
+            log::debug("TLS: " + sys.detail);
+            source = sys.bundle.source;
+        } else if (sys.status == trust::SystemStatus::empty) {
             if (!c.tls_ca_file) {
                 return fail(DG_ERR_INVALID_STATE, "TLS: no system trust anchors could be loaded (" + sys.detail +
                                                       ") and no tls_ca_file is given; refusing to create a TLS "
@@ -106,9 +110,9 @@ dg_status load_trust_anchors(const dg_engine_config& c, EngineConfig& cfg) {
             log::warn("TLS: no system trust anchors could be loaded (" + sys.detail + "); only tls_ca_file is used");
         } else {
             log::debug("TLS: " + sys.detail);
+            bundle = std::move(sys.bundle);
+            source = bundle.count ? bundle.source : "";
         }
-        bundle = std::move(sys.bundle);
-        source = bundle.count ? bundle.source : "";
     }
     if (c.tls_ca_file) {
         trust::append_pem_certs(file.pem, bundle);  // duplicates of system anchors are skipped
@@ -132,6 +136,7 @@ EngineConfig to_engine_config(const dg_engine_config& c) {
     cfg.tcp_port = c.tcp_port;
     cfg.tls_port = c.tls_port;
     cfg.enable_tls = c.enable_tls != 0;
+    cfg.tls_trust_mode = cfg.enable_tls ? static_cast<dg_tls_trust>(c.tls_trust_mode) : DG_TLS_TRUST_SYSTEM;
     cfg.stun_server = optional_string(c.stun_server);
     cfg.null_audio = c.null_audio != 0;
     cfg.tls_insecure_skip_verify = c.tls_insecure_skip_verify != 0;

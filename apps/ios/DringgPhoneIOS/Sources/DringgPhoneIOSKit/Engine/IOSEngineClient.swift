@@ -72,21 +72,15 @@ public final class EngineClientBox: @unchecked Sendable {
 public enum IOSEngineSetup {
     static let log = Logger(subsystem: AppIdentity.current.logSubsystem, category: "core")
 
-    /// Why TLS is off in this version: the core cannot read the iOS system trust store (dringg.h `DG_TLS_TRUST_SYSTEM`,
-    /// CORE-040), and the app ships no CA bundle. Verification is never switched off instead.
+    /// Shown when TLS is explicitly disabled in the engine configuration. Verification is never switched off instead.
     public static var tlsUnavailableReason: String {
-        L("this version cannot verify server certificates on iPhone yet (the phone engine has no access to the system certificate store).")
-    }
-
-    /// Why TLS is off when no gateway CA certificate is installed (PUSH-002: the only trust anchors iOS can use today).
-    public static var tlsNeedsGatewayCA: String {
-        L("TLS needs the push gateway's CA certificate (Settings > Background calls); the phone engine cannot use the iPhone's system certificates yet.")
+        L("TLS is disabled in this configuration.")
     }
 
     /// - audio session APP_CONTROLLED: the core opens the device only after CallKit's `didActivate`;
-    /// - TLS: only with `trustFile` (PUSH-002: the push gateway's CA certificate installed in Settings > Background calls),
-    ///   then with `DG_TLS_TRUST_FILE_ONLY` and that file as the ONLY trust anchors (the core cannot read the iOS system
-    ///   trust store, CORE-040). Without it TLS is off with the reason above. Verification is never switched off;
+    /// - TLS: enabled by default with `DG_TLS_TRUST_SYSTEM` (native iOS SecTrust via PJSIP's Apple SSL backend, CORE-040).
+    ///   If `trustFile` is provided (PUSH-002: the push gateway's CA certificate installed in Settings > Background calls),
+    ///   it is added as an additional trust anchor alongside the iOS system roots. Verification is never switched off;
     /// - DNS servers left empty (the core reads them through libresolv and re-reads them on `handleNetworkChange`).
     public static func configuration(nullAudio: Bool, databasePath: String?, logLevel: LogLevel = .info,
                                      trustFile: String? = nil) -> EngineConfiguration {
@@ -95,12 +89,10 @@ public enum IOSEngineSetup {
         c.userAgent = "DringgPhone-iOS"
         c.nullAudio = nullAudio
         c.audioSessionMode = .appControlled
+        c.enableTLS = true
+        c.tlsTrustMode = .system
         if let trustFile, !trustFile.isEmpty {
-            c.enableTLS = true
-            c.tlsTrustMode = .fileOnly
             c.tlsCAFile = trustFile
-        } else {
-            c.enableTLS = false
         }
         c.tlsInsecureSkipVerify = false
         c.databasePath = databasePath
@@ -139,10 +131,11 @@ public enum IOSEngineSetup {
                                make: (@Sendable (EngineConfiguration) throws -> Engine)? = nil) -> EngineFactory {
         let handler = logHandler(buffer: logBuffer)
         let make = make ?? { try Engine(configuration: $0, logHandler: handler) }
-        // TLS (gateway CA, FILE_ONLY) is the inner layer: an unusable certificate file starts the engine without TLS and says
-        // why (`.unavailable`), never with verification off. `.alreadyExists` and `.storage` are not TLS problems.
+        // TLS (system trust + optional gateway CA) is the inner layer: an unusable certificate file or TLS failure starts
+        // the engine without TLS and says why (`.unavailable`), never with verification off. `.alreadyExists` and `.storage`
+        // are not TLS problems.
         let withTLS: @Sendable (EngineConfiguration) throws -> (Engine, TLSStatus) = { cfg in
-            guard cfg.enableTLS else { return (try make(cfg), .unavailable(reason: tlsNeedsGatewayCA)) }
+            guard cfg.enableTLS else { return (try make(cfg), .unavailable(reason: tlsUnavailableReason)) }
             do {
                 return (try make(cfg), .available)
             } catch let e as DringgError where e.code == .alreadyExists || e.code == .storage {
@@ -153,8 +146,9 @@ public enum IOSEngineSetup {
                 var c = cfg
                 c.enableTLS = false
                 c.tlsCAFile = nil
-                c.tlsTrustMode = .system   // FILE_ONLY without a file is refused even with TLS off
-                return (try make(c), .unavailable(reason: L("the gateway CA certificate could not be used: \(reason)")))
+                c.tlsTrustMode = .system
+                let message = cfg.tlsCAFile != nil ? L("the gateway CA certificate could not be used: \(reason)") : reason
+                return (try make(c), .unavailable(reason: message))
             }
         }
         return {

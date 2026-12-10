@@ -171,17 +171,11 @@ final class DringgKitTests: XCTestCase {
     }
 
     func testSystemTrustModeStartsWithTLSOnThisMac() throws {
-        #if os(iOS)
-        // iOS cannot enumerate the system roots (SecTrustCopyAnchorCertificates is macOS-only), so the core
-        // rejects DG_TLS_TRUST_SYSTEM there and only .fileOnly works (ADR 0012, CORE-040). macOS-only test.
-        throw XCTSkip("system trust store export is not implemented on iOS (CORE-040); use .fileOnly")
-        #else
         var c = nullAudioConfig()
         c.enableTLS = true
         c.tlsTrustMode = .system
         let e = try makeEngine(c)
         e.shutdown()
-        #endif
     }
 
     func testAudioSessionModeMarshalling() {

@@ -58,7 +58,7 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
         certButtons.spacing = DGSpace.s2
         certButtons.distribution = .fillEqually
         let certNote = UILabel.dg(.caption, color: DGColor.textSecondary)
-        certNote.text = L("The gateway's own CA (infrastructure/push-gateway/certs/ca/ca.crt). It is the only certificate authority the phone engine trusts for TLS; it takes effect the next time Dringg Phone starts.")
+        certNote.text = L("The gateway's own CA (infrastructure/push-gateway/certs/ca/ca.crt). It is trusted for TLS in addition to the iPhone's system certificates; it takes effect the next time Dringg Phone starts.")
         let remove = UIButton(configuration: .plain(), primaryAction: UIAction(title: L("Remove gateway account")) { [weak self] _ in self?.removeAccount() })
         remove.tintColor = .dg(DGColor.stateError)
 

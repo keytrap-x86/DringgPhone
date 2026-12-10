@@ -92,7 +92,8 @@ public final class AppEnvironment {
         contacts = ContactsModel(repository: FileContactsRepository(url: URL(fileURLWithPath: dbPath).deletingLastPathComponent().appendingPathComponent("contacts.csv")))
         let level = DiagnosticsLogLevel.levelForLaunch(.standard)   // a Trace choice is consumed here (one launch only)
         launchLogLevel = level
-        // TLS is possible only with the push gateway's CA certificate (FILE_ONLY trust); it is read when the engine is created.
+        // TLS verifies against the iOS system trust store (DG_TLS_TRUST_SYSTEM); if the push gateway's CA certificate is
+        // installed, it is passed as an additional trust anchor when the engine is created.
         let caFile = GatewayCAFile.standard()
         let caActive = caFile.exists
         let engineConfig = IOSEngineSetup.configuration(nullAudio: config.nullAudio, databasePath: dbPath, logLevel: level.engineLevel,

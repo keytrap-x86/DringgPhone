@@ -212,16 +212,20 @@ final class PushCallKitTests: XCTestCase {
     }
 }
 
-/// The engine configuration with the gateway's CA certificate (FILE_ONLY trust) and the CA file handling.
+/// The engine configuration with iOS system trust plus optional gateway CA certificate and the CA file handling.
 final class BackgroundCallsEngineTests: XCTestCase {
-    func testTLSOnlyWithTheGatewayCAAndFileOnlyTrust() {
-        let off = IOSEngineSetup.configuration(nullAudio: true, databasePath: nil)
-        XCTAssertFalse(off.enableTLS)
-        let on = IOSEngineSetup.configuration(nullAudio: true, databasePath: nil, trustFile: "/tmp/gw-ca.pem")
-        XCTAssertTrue(on.enableTLS)
-        XCTAssertEqual(on.tlsTrustMode, .fileOnly, "the gateway CA is the only trust anchor (no system store on iOS)")
-        XCTAssertEqual(on.tlsCAFile, "/tmp/gw-ca.pem")
-        XCTAssertFalse(on.tlsInsecureSkipVerify)
+    func testTLSUsesSystemTrustWithOptionalGatewayCA() {
+        let systemOnly = IOSEngineSetup.configuration(nullAudio: true, databasePath: nil)
+        XCTAssertTrue(systemOnly.enableTLS)
+        XCTAssertEqual(systemOnly.tlsTrustMode, .system)
+        XCTAssertNil(systemOnly.tlsCAFile)
+        XCTAssertFalse(systemOnly.tlsInsecureSkipVerify)
+
+        let withGatewayCA = IOSEngineSetup.configuration(nullAudio: true, databasePath: nil, trustFile: "/tmp/gw-ca.pem")
+        XCTAssertTrue(withGatewayCA.enableTLS)
+        XCTAssertEqual(withGatewayCA.tlsTrustMode, .system, "the gateway CA is added alongside iOS system roots")
+        XCTAssertEqual(withGatewayCA.tlsCAFile, "/tmp/gw-ca.pem")
+        XCTAssertFalse(withGatewayCA.tlsInsecureSkipVerify)
     }
 
     func testCAFileInstallKeepsOnlyCertificatesAndRejectsGarbage() throws {
@@ -244,8 +248,17 @@ final class BackgroundCallsEngineTests: XCTestCase {
         XCTAssertFalse(file.exists)
     }
 
+    func testRealCoreStartsWithSystemTrustWithoutCAFile() throws {
+        // Fresh iOS launch without a gateway CA file must start with TLS available via native SecTrust.
+        let box = EngineClientBox()
+        let factory = IOSEngineSetup.factory(IOSEngineSetup.configuration(nullAudio: true, databasePath: nil), box: box)
+        let client = try factory()
+        defer { client.shutdown() }
+        XCTAssertEqual(client.tlsStatus, .available)
+    }
+
     func testRealCoreAcceptsTheConfigurationWithAPEMFile() throws {
-        // The engine must start with TLS from a gateway CA file (FILE_ONLY) on iOS: the throwaway test anchor of the core tests.
+        // The engine must start with TLS using iOS system trust plus an optional gateway CA file: the throwaway test anchor of the core tests.
         let anchor = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("core/tests/tls/test-anchor.pem")

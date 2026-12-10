@@ -24,10 +24,12 @@ let package = Package(
                 .linkedFramework("AudioUnit", .when(platforms: [.macOS])),
                 .linkedFramework("CoreServices", .when(platforms: [.macOS])),
                 .linkedFramework("AppKit", .when(platforms: [.macOS])),
-                // iOS audio: PJSIP's CoreAudio backend (RemoteIO + AVAudioSession), as in its own iOS build
+                // iOS audio: PJSIP's CoreAudio backend (RemoteIO + AVAudioSession), as in its own iOS build,
+                // and Network.framework for PJSIP's Apple SSL backend (PJ_SSL_SOCK_IMP_APPLE, CORE-040).
                 .linkedFramework("CoreAudio", .when(platforms: [.iOS])),
                 .linkedFramework("AVFoundation", .when(platforms: [.iOS])),
                 .linkedFramework("CFNetwork", .when(platforms: [.iOS])),
+                .linkedFramework("Network", .when(platforms: [.iOS])),
                 .linkedFramework("UIKit", .when(platforms: [.iOS])),
             ]
         ),

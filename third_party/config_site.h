@@ -23,6 +23,15 @@
 #define PJMEDIA_AUDIO_DEV_HAS_WMME 0
 #define PJMEDIA_AUDIO_DEV_HAS_COREAUDIO 1
 #define PJSUA_DEFAULT_CODEC_QUALITY 4
+/* Use Apple's Network.framework / SecTrust backend for TLS on iOS (CORE-040) so
+ * DG_TLS_TRUST_SYSTEM verifies against the iOS system trust store natively, while
+ * keeping OpenSSL linked for SRTP and PEM normalisation. os_auto.h is included
+ * before config_site.h by pj/config.h, so undefine PJ_SSL_SOCK_IMP first. */
+#ifndef PJ_HAS_SSL_SOCK
+#define PJ_HAS_SSL_SOCK 1
+#endif
+#undef PJ_SSL_SOCK_IMP
+#define PJ_SSL_SOCK_IMP PJ_SSL_SOCK_IMP_APPLE
 #endif
 #endif
 

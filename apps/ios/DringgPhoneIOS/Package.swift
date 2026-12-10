@@ -32,7 +32,9 @@ let package = Package(
                 .linkedFramework("CallKit"),
                 .linkedFramework("AVFAudio"),
                 .linkedFramework("AVKit"),
+                .linkedFramework("Network"),
                 .linkedFramework("PushKit"),
+                .linkedFramework("Security"),
             ]
         ),
         .testTarget(

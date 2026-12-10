@@ -12,6 +12,10 @@
 
 #include <pjsua2.hpp>
 
+#if defined(PJ_SSL_SOCK_IMP) && (PJ_SSL_SOCK_IMP == PJ_SSL_SOCK_IMP_APPLE)
+extern "C" void pj_ssl_apple_set_anchor_certs_only(pj_bool_t only);
+#endif
+
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -533,15 +537,23 @@ void Engine::create_transports(std::string& listening) {
     pj::TransportConfig tls;
     if (config_.enable_tls) {
         tls.port = config_.tls_port;
+#if defined(PJ_SSL_SOCK_IMP) && (PJ_SSL_SOCK_IMP == PJ_SSL_SOCK_IMP_APPLE)
+        // iOS Apple SSL backend (CORE-040): DG_TLS_TRUST_SYSTEM augments system roots
+        // with optional tls_ca_file (SecTrustSetAnchorCertificatesOnly(trust, false));
+        // DG_TLS_TRUST_FILE_ONLY restricts trust to tls_ca_file (..., true).
+        pj_ssl_apple_set_anchor_certs_only(config_.tls_trust_mode == DG_TLS_TRUST_FILE_ONLY ? PJ_TRUE : PJ_FALSE);
+#endif
         // Trust anchors (CORE-013): one in-memory PEM bundle. Only one of PJSIP's
         // CA inputs takes effect per transport, so the bundle already combines
         // the system store and tls_ca_file (see trust_store.hpp).
         if (!config_.tls_ca_pem.empty()) {
             tls.tlsConfig.CaBuf = config_.tls_ca_pem;
             log::info("TLS: " + std::to_string(config_.tls_ca_count) + " trust anchors (" + config_.tls_ca_source + ")");
+        } else if (!config_.tls_insecure_skip_verify && !config_.tls_ca_source.empty()) {
+            log::info("TLS: " + config_.tls_ca_source);
         }
-        // Chain verification (OpenSSL) and host-name matching (PJSIP compares the
-        // URI host against the certificate SAN/CN) both take effect through this flag.
+        // Chain verification (OpenSSL or Apple SecTrust) and host-name matching
+        // both take effect through this flag.
         tls.tlsConfig.verifyServer = !config_.tls_insecure_skip_verify;
         // TLS 1.2 and 1.3 only; PJSIP's default would also allow 1.0/1.1.
         tls.tlsConfig.proto = PJ_SSL_SOCK_PROTO_TLS1_2 | PJ_SSL_SOCK_PROTO_TLS1_3;

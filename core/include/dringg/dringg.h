@@ -368,18 +368,23 @@ typedef enum dg_tls_trust {
      *    restricted to a host name or key usage). NOT honoured: Apple-specific root policies outside
      *    trust settings (date-constrained distrust, Certificate Transparency) and anchors that a
      *    configuration profile installs without trust settings.
+     *  - iOS: native SecTrust verification through PJSIP's Apple SSL backend
+     *    (Network.framework / Security.framework, CORE-040): the iOS system trust store is
+     *    evaluated directly without enumerating system root certificates; if tls_ca_file is
+     *    also given, its certificates are added as additional anchors alongside system roots
+     *    (SecTrustSetAnchorCertificatesOnly(trust, false)).
      *  - Linux: $SSL_CERT_FILE / $SSL_CERT_DIR, else the distribution bundle
      *    (/etc/ssl/certs/ca-certificates.crt, /etc/pki/tls/certs/ca-bundle.crt, ...), else the
      *    /etc/ssl/certs directory. Read once, at engine creation.
-     *  - Windows, Android, iOS: not implemented; dg_engine_create with enable_tls = 1 returns
-     *    DG_ERR_INVALID_STATE (use DG_TLS_TRUST_FILE_ONLY). iOS offers no API to enumerate the
-     *    system roots at all (message: "system trust store is not available on iOS; use
-     *    DG_TLS_TRUST_FILE_ONLY with a CA bundle"); an iOS app ships its CA bundle.
+     *  - Windows, Android: not implemented; dg_engine_create with enable_tls = 1 returns
+     *    DG_ERR_INVALID_STATE (use DG_TLS_TRUST_FILE_ONLY).
      * If no system anchor can be loaded and tls_ca_file is NULL, dg_engine_create with
      * enable_tls = 1 fails (DG_ERR_INVALID_STATE) instead of creating a TLS transport that can
-     * never verify. Revocation (OCSP/CRL) is not checked in any mode. */
+     * never verify. Revocation (OCSP/CRL) is not checked by the OpenSSL backend. */
     DG_TLS_TRUST_SYSTEM = 0,
-    /* Only the certificates of tls_ca_file (then required: NULL => DG_ERR_INVALID_ARG). */
+    /* Only the certificates of tls_ca_file (then required: NULL => DG_ERR_INVALID_ARG).
+     * On iOS, SecTrustSetAnchorCertificatesOnly(trust, true) restricts trust strictly to
+     * tls_ca_file and excludes system roots. */
     DG_TLS_TRUST_FILE_ONLY = 1
 } dg_tls_trust;
 

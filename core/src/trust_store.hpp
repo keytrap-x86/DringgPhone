@@ -62,16 +62,17 @@ Bundle discover_posix(const char* env_file, const char* env_dir, const SearchPat
 // The operating system's trust anchors.
 enum class SystemStatus {
     ok,           // bundle.count > 0
+    native,       // platform TLS backend verifies against the OS trust store directly (iOS SecTrust); bundle is empty
     empty,        // supported platform, but no anchors could be loaded
-    unsupported,  // no implementation on this platform (Windows, Android, iOS)
+    unsupported,  // no implementation on this platform (Windows, Android)
 };
 struct SystemResult {
     SystemStatus status = SystemStatus::unsupported;
     Bundle bundle;
     std::string detail;  // why empty/unsupported, or what was loaded
 };
-// macOS: trust_store_apple.cpp. Linux: discover_posix(getenv(...), default paths).
-// Everything else: unsupported.
+// macOS: trust_store_apple.cpp (Keychain export). iOS: trust_store_apple.cpp (native SecTrust).
+// Linux: discover_posix(getenv(...), default paths). Everything else: unsupported.
 SystemResult load_system_anchors();
 
 #if defined(__APPLE__)

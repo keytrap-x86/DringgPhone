@@ -49,6 +49,56 @@ func TestLookupFollowsTheLanguage(t *testing.T) {
 	if got := uistr.T(zero, uistr.ChipReady); got != "Ready" {
 		t.Errorf("zero: %q", got)
 	}
+	if got := uistr.T(en, uistr.KeyCapDelete); got != "Delete" {
+		t.Errorf("delete en: %q", got)
+	}
+	if got := uistr.T(fr, uistr.KeyCapDelete); got != "Suppr" {
+		t.Errorf("delete fr: %q", got)
+	}
+}
+
+func TestSharedHelpers(t *testing.T) {
+	en := i18n.NewLocalizer(i18n.LanguageFor("en"))
+	fr := i18n.NewLocalizer(i18n.LanguageFor("fr-CA"))
+	var zero i18n.Localizer
+
+	if uistr.IsFrench(zero) || uistr.IsFrench(en) {
+		t.Errorf("zero and en should not be French")
+	}
+	if !uistr.IsFrench(fr) {
+		t.Errorf("fr-CA should be French")
+	}
+
+	e := uistr.Entry{
+		En: "{s} {i} {i64} {u64}",
+		Fr: "FR {s} {i} {i64} {u64}",
+	}
+	args := []i18n.Arg{
+		i18n.A("s", "ok"),
+		i18n.A("i", 7),
+		i18n.A("i64", int64(-42)),
+		i18n.A("u64", uint64(99)),
+	}
+	if got := uistr.Lookup(zero, e, args...); got != "ok 7 -42 99" {
+		t.Errorf("Lookup zero: %q", got)
+	}
+	if got := uistr.Lookup(en, e, args...); got != "ok 7 -42 99" {
+		t.Errorf("Lookup en: %q", got)
+	}
+	if got := uistr.Lookup(fr, e, args...); got != "FR ok 7 -42 99" {
+		t.Errorf("Lookup fr: %q", got)
+	}
+
+	sliceOut := uistr.SliceTable([]uistr.Entry{{En: "A", Fr: "B"}})
+	if len(sliceOut) != 1 || sliceOut[0] != [2]string{"A", "B"} {
+		t.Errorf("SliceTable: %v", sliceOut)
+	}
+
+	type testKey int
+	mapOut := uistr.MapTable(map[testKey]uistr.Entry{2: {En: "X", Fr: "Y"}})
+	if len(mapOut) != 1 || mapOut[2] != [2]string{"X", "Y"} {
+		t.Errorf("MapTable: %v", mapOut)
+	}
 }
 
 // French typography (M8): a non-breaking space (U+00A0) before ":", ";", "!" and "?" and inside « », never an ASCII space there,

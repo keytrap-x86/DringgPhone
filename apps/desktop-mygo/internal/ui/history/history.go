@@ -547,7 +547,7 @@ func (d *Dest) Shortcuts(os kit.OS, loc i18n.Localizer) []shell.Shortcut {
 		mod, modName = ui.Super, "Cmd"
 	}
 	// the Delete key of a Mac keyboard is the one that deletes backwards
-	del, delCap := ui.KeyDelete, tr(loc, strKeyCapDelete)
+	del, delCap := ui.KeyDelete, uistr.T(loc, uistr.KeyCapDelete)
 	if os == kit.Darwin {
 		del = ui.KeyBackspace
 	}

@@ -203,12 +203,18 @@ final class RegistrationNoticeTests: XCTestCase {
     func testOtherFailuresRetryAutomatically() {
         let a = notice(.failed, 503, "Service Unavailable")
         XCTAssertEqual(a?.kind, .willRetry)
-        XCTAssertEqual(a?.text, "SIP 503 Service Unavailable \u{2014} will retry automatically")
+        XCTAssertEqual(a?.text, "Provider temporarily unavailable \u{2014} will retry automatically")
+        XCTAssertEqual(a?.technicalDetail, "SIP 503 Service Unavailable")
         XCTAssertEqual(a?.actions, [])
-        XCTAssertEqual(notice(.failed, 408, "Request Timeout")?.text, "SIP 408 Request Timeout \u{2014} will retry automatically")
-        XCTAssertEqual(notice(.failed, 404)?.text, "SIP 404 \u{2014} will retry automatically")
-        XCTAssertEqual(notice(.failed, 0, "connection to the registrar lost")?.text,
-                       "Connection to the registrar lost \u{2014} will retry automatically")
+        let t = notice(.failed, 408, "Request Timeout")
+        XCTAssertEqual(t?.text, "Request timed out \u{2014} will retry automatically")
+        XCTAssertEqual(t?.technicalDetail, "SIP 408 Request Timeout")
+        let nf = notice(.failed, 404)
+        XCTAssertEqual(nf?.text, "Number or address not reachable \u{2014} will retry automatically")
+        XCTAssertEqual(nf?.technicalDetail, "SIP 404")
+        let lost = notice(.failed, 0, "connection to the registrar lost")
+        XCTAssertEqual(lost?.text, "Could not reach the server \u{2014} will retry automatically")
+        XCTAssertEqual(lost?.technicalDetail, "connection to the registrar lost")
         XCTAssertEqual(notice(.failed, 0)?.text, "Could not reach the server \u{2014} will retry automatically")
     }
 
@@ -233,7 +239,7 @@ final class RegistrationNoticeTests: XCTestCase {
         let p = RegistrationPresentation.make(state: .failed, sipStatus: 503, reason: "x", network: .offline)
         XCTAssertEqual(p.text, "No network")
         XCTAssertEqual(RegistrationPresentation.make(state: .none, sipStatus: 0, reason: "", network: .offline).text, "Not registered")
-        XCTAssertEqual(RegistrationPresentation.make(state: .failed, sipStatus: 503, reason: "x").text, "Failed: 503")
+        XCTAssertEqual(RegistrationPresentation.make(state: .failed, sipStatus: 503, reason: "x").text, "Provider temporarily unavailable")
     }
 }
 
@@ -250,8 +256,12 @@ final class ConnectionLostPresentationTests: XCTestCase {
     }
 
     func testOtherEndsAreUnchanged() {
-        XCTAssertEqual(ended(408, "Request Timeout").text, "Failed: 408 Request Timeout", "a plain 408 is still a failure")
-        XCTAssertEqual(ended(503, "no media after network change").text, "Failed: 503 no media after network change")
+        let timeout = ended(408, "Request Timeout")
+        XCTAssertEqual(timeout.text, "Request timed out", "a plain 408 is still a failure")
+        XCTAssertEqual(timeout.technicalDetail, "SIP 408 Request Timeout")
+        let unavailable = ended(503, "no media after network change")
+        XCTAssertEqual(unavailable.text, "Provider temporarily unavailable")
+        XCTAssertEqual(unavailable.technicalDetail, "SIP 503 no media after network change")
         XCTAssertEqual(ended(0, "").text, "Call ended")
         XCTAssertEqual(ended(486, "Busy Here").text, "Busy")
         XCTAssertTrue(CallEndReason.isConnectionLost(sipStatus: 408, reason: CallEndReason.mediaLostReason))

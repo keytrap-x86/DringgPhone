@@ -273,7 +273,7 @@ final class CallCardPresentationTests: XCTestCase {
         XCTAssertEqual(p(call(.ended, status: 603)).state.text, "Declined")
         XCTAssertFalse(p(call(.ended, status: 486)).showsDuration, "never connected: no duration")
         let failed = p(call(.ended, status: 404, reason: "Not Found"))
-        XCTAssertEqual(failed.state.text, "Failed: 404 Not Found"); XCTAssertNil(failed.autoDismissAfter, "failure reasons are never hidden by a timer")
+        XCTAssertEqual(failed.state.text, "Number or address not reachable"); XCTAssertEqual(failed.state.technicalDetail, "SIP 404 Not Found"); XCTAssertNil(failed.autoDismissAfter, "failure reasons are never hidden by a timer")
         let missed = p(call(.ended, dir: .incoming, status: 487))
         XCTAssertEqual(missed.state.text, "Missed call"); XCTAssertNil(missed.autoDismissAfter)
         let c = call(.ended, start: t0, end: t0 + 75)

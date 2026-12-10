@@ -59,6 +59,7 @@ final class AccountStatusPanel: UIStackView {
         var actions: [RegistrationNotice.Action]
         /// A second line saying what to check (timeouts).
         var hint: String? = nil
+        var technicalDetail: String? = nil
     }
 
     /// SIP 408 (or the core's transport timeout) while registering: the server never answered. Shown actionably instead of
@@ -78,10 +79,11 @@ final class AccountStatusPanel: UIStackView {
             return AccountNotice(isError: true, offline: false, text: L("Could not be started: \(NotificationText.sanitize(e, maxCharacters: 120))"), actions: [.edit])
         }
         if let reg, network == .online, isTimeout(reg) {
-            return AccountNotice(isError: false, offline: false, text: timeoutText, actions: [.edit, .tryAgain], hint: timeoutHint)
+            let tech = SIPErrorCopy.technicalDetail(sipStatus: reg.lastSIPStatus, reason: reg.lastReason)
+            return AccountNotice(isError: false, offline: false, text: timeoutText, actions: [.edit, .tryAgain], hint: timeoutHint, technicalDetail: tech)
         }
         guard let reg, let n = RegistrationNotice.make(state: reg.registration, sipStatus: reg.lastSIPStatus, reason: reg.lastReason, network: network) else { return nil }
-        return AccountNotice(isError: n.kind == .rejected, offline: n.kind == .offline, text: n.text, actions: n.actions)
+        return AccountNotice(isError: n.kind == .rejected, offline: n.kind == .offline, text: n.text, actions: n.actions, technicalDetail: n.technicalDetail)
     }
 
     private func makeNotice(_ n: AccountNotice, profile p: AccountProfile) -> NoticeView {
@@ -99,7 +101,7 @@ final class AccountStatusPanel: UIStackView {
                 }
             }
         }
-        v.apply(kind: n.isError ? .error : .warn, text: n.text, detail: n.hint, symbol: n.offline ? "wifi.slash" : nil, actions: actions)
+        v.apply(kind: n.isError ? .error : .warn, text: n.text, detail: n.hint, technicalDetail: n.technicalDetail, symbol: n.offline ? "wifi.slash" : nil, actions: actions)
         return v
     }
 }

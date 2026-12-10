@@ -318,12 +318,14 @@ public final class StateBadgeView: UIView {
     }
 }
 
-/// A non-modal notice (spec "Banners"): icon + text (+ detail) + optional buttons, in the colour of its kind.
+/// A non-modal notice (spec "Banners"): icon + text (+ detail) + optional technical details + optional buttons, in the colour of its kind.
 public final class NoticeView: UIView {
     public enum Kind { case info, ok, warn, error }
     private let icon = UIImageView()
     private let title = UILabel.dg(.body)
     private let detail = UILabel.dg(.caption, color: DGColor.textSecondary)
+    private let technicalToggle = UIButton(configuration: .plain())
+    private let technicalLabel = UILabel.dg(.caption, color: DGColor.textSecondary)
     private let buttons = UIStackView()
     private var handlers: [UIAction] = []
     private let announcer = StatusAnnouncer()
@@ -342,6 +344,7 @@ public final class NoticeView: UIView {
             }
         }
     }
+    private var technicalExpanded = false
 
     public init() {
         super.init(frame: .zero)
@@ -352,7 +355,15 @@ public final class NoticeView: UIView {
         icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .body)
         icon.setContentHuggingPriority(.required, for: .horizontal)
         icon.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let texts = UIStackView(arrangedSubviews: [title, detail, buttons])
+        technicalToggle.contentHorizontalAlignment = .leading
+        technicalToggle.tintColor = .dg(DGColor.textSecondary)
+        technicalToggle.titleLabel?.adjustsFontForContentSizeCategory = true
+        technicalToggle.addAction(UIAction { [weak self] _ in
+            MainActor.assumeIsolated { self?.toggleTechnicalDetail() }
+        }, for: .touchUpInside)
+        technicalToggle.isHidden = true
+        technicalLabel.isHidden = true
+        let texts = UIStackView(arrangedSubviews: [title, detail, technicalToggle, technicalLabel, buttons])
         texts.axis = .vertical
         texts.spacing = DGSpace.s1
         buttons.axis = .horizontal
@@ -377,8 +388,24 @@ public final class NoticeView: UIView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    private func toggleTechnicalDetail() {
+        technicalExpanded.toggle()
+        updateTechnicalToggle()
+    }
+
+    private func updateTechnicalToggle() {
+        var cfg = UIButton.Configuration.plain()
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0)
+        cfg.title = L("Technical details")
+        cfg.image = UIImage(systemName: technicalExpanded ? "chevron.down" : "chevron.right")
+        cfg.imagePadding = DGSpace.s1
+        cfg.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .caption1)
+        technicalToggle.configuration = cfg
+        technicalLabel.isHidden = !technicalExpanded || (technicalLabel.text?.isEmpty ?? true)
+    }
+
     /// `actions`: (title, handler) shown as plain buttons (at least 44 pt tall).
-    public func apply(kind: Kind, text: String, detail: String? = nil, symbol: String? = nil,
+    public func apply(kind: Kind, text: String, detail: String? = nil, technicalDetail: String? = nil, symbol: String? = nil,
                       actions: [(String, @MainActor () -> Void)] = []) {
         let token: ColorToken
         let defaultSymbol: String
@@ -394,6 +421,13 @@ public final class NoticeView: UIView {
         title.textColor = kind == .error ? .dg(DGColor.stateError) : .dg(DGColor.text)
         self.detail.text = detail
         self.detail.isHidden = detail?.isEmpty ?? true
+        let hasTechnical = !(technicalDetail?.isEmpty ?? true)
+        if technicalLabel.text != technicalDetail {
+            technicalExpanded = false
+        }
+        technicalLabel.text = technicalDetail
+        technicalToggle.isHidden = !hasTechnical
+        updateTechnicalToggle()
         buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for (t, h) in actions {
             let b = UIButton(configuration: .plain(), primaryAction: UIAction(title: t) { _ in MainActor.assumeIsolated { h() } })

@@ -214,10 +214,12 @@ fun NoticeRow(
     isError: Boolean,
     modifier: Modifier = Modifier,
     detail: String? = null,
+    technicalDetail: String? = null,
     actions: @Composable () -> Unit = {},
 ) {
     val token = if (isError) Colors.STATE_ERROR else Colors.STATE_WARN
     val liveRegionMode = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite
+    var showTechnical by remember(technicalDetail) { mutableStateOf(false) }
     Surface(color = token.pillTint(), shape = RoundedCornerShape(Radius.MD.dp), modifier = modifier) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).statusLiveRegion(liveRegionMode, mergeDescendants = true)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -228,6 +230,19 @@ fun NoticeRow(
             if (detail != null) {
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color(), modifier = Modifier.padding(start = 26.dp, top = 2.dp))
             }
+            if (technicalDetail != null) {
+                TextButton(onClick = { showTechnical = !showTechnical }, modifier = Modifier.padding(start = 18.dp)) {
+                    Text(stringResource(R.string.technical_details))
+                }
+                if (showTechnical) {
+                    Text(
+                        technicalDetail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Colors.TEXT_SECONDARY.color(),
+                        modifier = Modifier.padding(start = 26.dp, bottom = 4.dp),
+                    )
+                }
+            }
             Row(Modifier.padding(start = 18.dp)) { actions() }
         }
     }
@@ -236,7 +251,7 @@ fun NoticeRow(
 /** The registration notice of an account with its actions (Edit, Try Again). */
 @Composable
 fun RegistrationNoticeRow(n: RegistrationNotice, onEdit: () -> Unit, onTryAgain: () -> Unit, modifier: Modifier = Modifier) {
-    NoticeRow(n.text, isError = n.kind == NoticeKind.Rejected, modifier = modifier) {
+    NoticeRow(n.text, isError = n.kind == NoticeKind.Rejected, technicalDetail = n.technicalDetail, modifier = modifier) {
         for (a in n.actions) {
             when (a) {
                 org.dringg.app.core.presentation.NoticeAction.Edit -> TextButton(onClick = onEdit) { Text(stringResource(R.string.action_edit)) }

@@ -97,7 +97,7 @@ func TestParityCRegistrationPillTable(t *testing.T) {
 		{domain.RegistrationRegistered, 200, "", ColorStateOK, StaticIcon(IconCheckCircleFilled), "Registered", "Some(SIP 200)"},
 		{domain.RegistrationRegistered, 0, "", ColorStateOK, StaticIcon(IconCheckCircleFilled), "Registered", "None"},
 		{domain.RegistrationInProgress, 0, "wait", ColorStateWarn, SpinnerIcon(), "Registering…", "Some(wait)"},
-		{domain.RegistrationFailed, 403, "Forbidden", ColorStateError, StaticIcon(IconWarningFilled), "Failed: 403", "Some(SIP 403 Forbidden)"},
+		{domain.RegistrationFailed, 403, "Forbidden", ColorStateError, StaticIcon(IconWarningFilled), "Sign-in failed", "Some(SIP 403 Forbidden)"},
 		{domain.RegistrationFailed, 0, "", ColorStateError, StaticIcon(IconWarningFilled), "Failed", "None"},
 		{domain.RegistrationFailed, -1, "boom", ColorStateError, StaticIcon(IconWarningFilled), "Failed", "Some(boom)"},
 		{domain.RegistrationUnregistered, 0, "", ColorStateEnded, StaticIcon(IconPhoneDownFilled), "Not registered", "None"},
@@ -108,7 +108,8 @@ func TestParityCRegistrationPillTable(t *testing.T) {
 		eq(t, got.Color, r.color, r)
 		eq(t, got.Icon, r.icon, r)
 		eq(t, got.Text, r.text, r)
-		eq(t, optStr(got.Detail), r.detail, r)
+		eq(t, optStr(got.Detail), "None", r)
+		eq(t, optStr(got.TechnicalDetail), r.detail, r)
 	}
 }
 
@@ -172,9 +173,9 @@ func TestParityCEndedCallColoursAndIcons(t *testing.T) {
 		{end(func(i *CallPresentationInput) { i.SipStatus = 600 }), ColorStateEnded, done, "Declined"},
 		{end(func(i *CallPresentationInput) { i.SipStatus = 603 }), ColorStateEnded, done, "Declined"},
 		{end(func(i *CallPresentationInput) { i.SipStatus = 487 }), ColorStateEnded, done, "Call ended"},
-		{end(func(i *CallPresentationInput) { i.SipStatus = 500 }), ColorStateError, StaticIcon(IconWarningFilled), "Failed: 500"},
-		{end(func(i *CallPresentationInput) { i.SipStatus, i.Reason = 404, "Not Found" }), ColorStateError, StaticIcon(IconWarningFilled), "Failed: 404 Not Found"},
-		{end(func(i *CallPresentationInput) { i.SipStatus, i.WasConnected = 408, true }), ColorStateError, StaticIcon(IconWarningFilled), "Failed: 408"},
+		{end(func(i *CallPresentationInput) { i.SipStatus = 500 }), ColorStateError, StaticIcon(IconWarningFilled), "Provider temporarily unavailable"},
+		{end(func(i *CallPresentationInput) { i.SipStatus, i.Reason = 404, "Not Found" }), ColorStateError, StaticIcon(IconWarningFilled), "Number or address not reachable"},
+		{end(func(i *CallPresentationInput) { i.SipStatus, i.WasConnected = 408, true }), ColorStateError, StaticIcon(IconWarningFilled), "Request timed out"},
 		{end(func(i *CallPresentationInput) {}), ColorStateEnded, done, "Call ended"},
 		{end(func(i *CallPresentationInput) { i.SipStatus = 302 }), ColorStateEnded, done, "Call ended"},
 		{inp(domain.CallState(99)), ColorStateEnded, StaticIcon(IconQuestionCircle), "Unknown"},

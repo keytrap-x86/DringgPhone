@@ -128,6 +128,28 @@ func (w *Window) accountRow(c *ui.Context, env theme.Env, loc i18n.Localizer, a 
 		})
 		if n, ok := a.Notice.Get(); ok {
 			kit.Text(c, n.Text, tokens.InlineNotice).TextColor(env.P.TextSecondary)
+			if tech, ok := n.TechnicalDetail.Get(); ok && tech != "" {
+				open := w.techOpen[a.Profile]
+				icon := kit.IconChevronRight
+				if open {
+					icon = kit.IconChevronDown
+				}
+				if kit.Button(c, kit.ButtonProps{
+					Key:     "tech-details",
+					Label:   loc.S(i18n.TechnicalDetails),
+					Variant: kit.VariantGhost,
+					Size:    kit.SizeSm,
+					Icon:    icon,
+				}).AlignSelf(ui.Start).Clicked() {
+					if w.techOpen == nil {
+						w.techOpen = map[domain.UUID]bool{}
+					}
+					w.techOpen[a.Profile] = !open
+				}
+				if open {
+					kit.Text(c, present.Sanitize(tech, 200), tokens.FieldHelp).TextColor(env.P.TextSecondary)
+				}
+			}
 			ui.Row(c.Key("notice")).Wrap().Gap(vm.GapSmall).Children(func() {
 				for _, act := range n.Actions {
 					switch act {

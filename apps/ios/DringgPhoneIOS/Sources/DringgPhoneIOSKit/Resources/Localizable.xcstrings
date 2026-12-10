@@ -251,22 +251,12 @@
         }
       }
     },
-    "Background calls are turned off and the gateway password is removed from this iPhone.": {
+    "Background calls are turned off and the saved password is removed from this iPhone.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les appels en arrière-plan sont désactivés et le mot de passe de la passerelle est supprimé de cet iPhone."
-          }
-        }
-      }
-    },
-    "Background calls let this iPhone ring while Dringg Phone is closed. Your own push gateway (see the project's infrastructure/push-gateway) stays registered at your SIP provider and wakes the phone with a push for every call. This adds ONE account, “Background calls (gateway)”, that signs in to the gateway over TLS with mandatory SRTP and sends it this iPhone's push token. It does not replace or turn off any other account: turn off a direct account to the same provider yourself if it should not ring twice.": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les appels en arrière-plan permettent à cet iPhone de sonner même quand Dringg Phone est fermé. Votre propre passerelle push (voir infrastructure/push-gateway du projet) reste enregistrée chez votre fournisseur SIP et réveille le téléphone par une notification push à chaque appel. Cela ajoute UN compte, « Appels en arrière-plan (passerelle) », qui se connecte à la passerelle via TLS avec SRTP obligatoire et lui envoie le jeton push de cet iPhone. Cela ne remplace ni ne désactive aucun autre compte : désactivez vous-même un compte direct chez le même fournisseur s’il ne doit pas sonner deux fois."
+            "value": "Les appels en arrière-plan sont désactivés et le mot de passe enregistré est supprimé de cet iPhone."
           }
         }
       }
@@ -277,16 +267,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Transfert à l’aveugle : %@ est invité à appeler ce numéro et vous quittez l’appel. Mettez d’abord l’appel en attente si votre interlocuteur ne doit pas entendre le transfert."
-          }
-        }
-      }
-    },
-    "CA certificate": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Certificat d’AC"
           }
         }
       }
@@ -764,6 +744,16 @@
         }
       }
     },
+    "Enable background calls": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activer les appels en arrière-plan"
+          }
+        }
+      }
+    },
     "End": {
       "localizations": {
         "fr": {
@@ -804,22 +794,22 @@
         }
       }
     },
-    "Enter the gateway address as host or host:port.": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saisissez l’adresse de la passerelle sous la forme hôte ou hôte:port."
-          }
-        }
-      }
-    },
     "Enter the gateway password.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Saisissez le mot de passe de la passerelle."
+          }
+        }
+      }
+    },
+    "Enter the server address, for example gateway.example.net or gateway.example.net:5061.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez l’adresse du serveur, par exemple gateway.example.net ou gateway.example.net:5061."
           }
         }
       }
@@ -870,36 +860,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "De : %@"
-          }
-        }
-      }
-    },
-    "Gateway address (host:port)": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adresse de la passerelle (hôte:port)"
-          }
-        }
-      }
-    },
-    "Gateway password": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mot de passe de la passerelle"
-          }
-        }
-      }
-    },
-    "Gateway username": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nom d’utilisateur de la passerelle"
           }
         }
       }
@@ -994,12 +954,12 @@
         }
       }
     },
-    "Import ca.crt…": {
+    "Import certificate file": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importer ca.crt…"
+            "value": "Importer un fichier de certificat"
           }
         }
       }
@@ -1044,12 +1004,12 @@
         }
       }
     },
-    "Installed": {
+    "Keep this iPhone able to ring for incoming calls even when Dringg Phone is closed. Your push server receives calls on your behalf and wakes this phone when a call arrives.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Installé"
+            "value": "Permettez à cet iPhone de sonner pour les appels entrants même lorsque Dringg Phone est fermé. Votre serveur push reçoit les appels pour vous et réveille ce téléphone lorsqu’un appel arrive."
           }
         }
       }
@@ -1295,16 +1255,6 @@
         }
       }
     },
-    "Not installed": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Non installé"
-          }
-        }
-      }
-    },
     "Notes (optional)": {
       "localizations": {
         "fr": {
@@ -1495,32 +1445,32 @@
         }
       }
     },
-    "Paste PEM…": {
+    "Paste certificate text": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Coller un PEM…"
+            "value": "Coller le texte du certificat"
           }
         }
       }
     },
-    "Paste the CA certificate": {
+    "Paste server certificate": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Coller le certificat d’AC"
+            "value": "Coller le certificat du serveur"
           }
         }
       }
     },
-    "Paste the whole text from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE-----.": {
+    "Paste the full certificate text provided by your phone administrator.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Collez tout le texte de -----BEGIN CERTIFICATE----- à -----END CERTIFICATE-----."
+            "value": "Collez le texte complet du certificat fourni par votre administrateur téléphonique."
           }
         }
       }
@@ -1555,12 +1505,52 @@
         }
       }
     },
+    "Provided by your phone administrator. Uses port 5061 by default.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fournie par votre administrateur téléphonique. Utilise le port 5061 par défaut."
+          }
+        }
+      }
+    },
     "Push": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Push"
+          }
+        }
+      }
+    },
+    "Push server address": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adresse du serveur push"
+          }
+        }
+      }
+    },
+    "Push server password": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mot de passe du serveur push"
+          }
+        }
+      }
+    },
+    "Push server username": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nom d’utilisateur du serveur push"
           }
         }
       }
@@ -1627,22 +1617,22 @@
         }
       }
     },
-    "Remove gateway account": {
+    "Remove push server account": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retirer le compte de la passerelle"
+            "value": "Supprimer le compte du serveur push"
           }
         }
       }
     },
-    "Remove the gateway account?": {
+    "Remove the push server account?": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retirer le compte de la passerelle ?"
+            "value": "Supprimer le compte du serveur push ?"
           }
         }
       }
@@ -1758,6 +1748,16 @@
         }
       }
     },
+    "Saved securely in iPhone Keychain.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistré en toute sécurité dans le trousseau iPhone."
+          }
+        }
+      }
+    },
     "Saving…": {
       "localizations": {
         "fr": {
@@ -1808,6 +1808,16 @@
         }
       }
     },
+    "Server certificate": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificat du serveur"
+          }
+        }
+      }
+    },
     "Sets up ringing through your push gateway while the app is closed.": {
       "localizations": {
         "fr": {
@@ -1824,6 +1834,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Réglages"
+          }
+        }
+      }
+    },
+    "Setup help": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aide à la configuration"
           }
         }
       }
@@ -1908,6 +1928,26 @@
         }
       }
     },
+    "Status: Installed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "État : installé"
+          }
+        }
+      }
+    },
+    "Status: Not installed": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "État : non installé"
+          }
+        }
+      }
+    },
     "Stopped": {
       "localizations": {
         "fr": {
@@ -1924,16 +1964,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stockage"
-          }
-        }
-      }
-    },
-    "Stored in the iPhone Keychain.": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stocké dans le trousseau de l’iPhone."
           }
         }
       }
@@ -1964,6 +1994,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "TLS est désactivé dans cette configuration."
+          }
+        }
+      }
+    },
+    "Technical details": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Détails techniques"
           }
         }
       }
@@ -2034,16 +2074,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "L’appel n’a pas accepté la tonalité."
-          }
-        }
-      }
-    },
-    "The gateway's PUBLIC_ADDRESS and PUBLIC_TLS_PORT (default 5061).": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PUBLIC_ADDRESS et PUBLIC_TLS_PORT de la passerelle (5061 par défaut)."
           }
         }
       }
@@ -2278,16 +2308,6 @@
         }
       }
     },
-    "Use the push gateway": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utiliser la passerelle push"
-          }
-        }
-      }
-    },
     "User name": {
       "localizations": {
         "fr": {
@@ -2324,6 +2344,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sans les appels en arrière-plan, les appels ne sont reçus que lorsque Dringg Phone est ouvert."
+          }
+        }
+      }
+    },
+    "Your phone administrator provides this certificate so Dringg Phone can verify your push server securely. After installing it, restart Dringg Phone for it to take effect.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre administrateur téléphonique fournit ce certificat afin que Dringg Phone puisse vérifier votre serveur push en toute sécurité. Après l’installation, redémarrez Dringg Phone pour qu’il prenne effet."
           }
         }
       }

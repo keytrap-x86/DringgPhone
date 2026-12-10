@@ -35,11 +35,11 @@ func TestParityBFormLimitTexts(t *testing.T) {
 		long  string
 		ctrl  string
 	}{
-		{FieldDisplayName, func(f *AccountForm, s string) { f.DisplayName = s }, 127, "The name is too long (at most 127 bytes).", "The name must not contain control characters."},
-		{FieldUsername, func(f *AccountForm, s string) { f.Username = s }, 127, "The user name is too long (at most 127 bytes).", "The user name must not contain control characters."},
-		{FieldAuthUsername, func(f *AccountForm, s string) { f.AuthUsername = s }, 127, "The authentication name is too long (at most 127 bytes).", "The authentication name must not contain control characters."},
-		{FieldDomain, func(f *AccountForm, s string) { f.Domain = s }, 255, "The server is too long (at most 255 bytes).", "The server must not contain control characters."},
-		{FieldOutboundProxy, func(f *AccountForm, s string) { f.OutboundProxy = s }, 255, "The proxy is too long (at most 255 bytes).", "The proxy must not contain control characters."},
+		{FieldDisplayName, func(f *AccountForm, s string) { f.DisplayName = s }, 127, "The name is too long.", "Remove unsupported characters from the name."},
+		{FieldUsername, func(f *AccountForm, s string) { f.Username = s }, 127, "The user name is too long.", "Remove unsupported characters from the user name."},
+		{FieldAuthUsername, func(f *AccountForm, s string) { f.AuthUsername = s }, 127, "The authentication name is too long.", "Remove unsupported characters from the authentication name."},
+		{FieldDomain, func(f *AccountForm, s string) { f.Domain = s }, 255, "The server is too long.", "Remove unsupported characters from the server."},
+		{FieldOutboundProxy, func(f *AccountForm, s string) { f.OutboundProxy = s }, 255, "The proxy is too long.", "Remove unsupported characters from the proxy."},
 	}
 	for _, c := range cases {
 		f := validForm(false)

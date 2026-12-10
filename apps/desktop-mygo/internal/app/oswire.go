@@ -327,8 +327,10 @@ func (o *osState) createTrayIfWanted() {
 			case available:
 				o.decideTray(TrayStatus{Availability: TrayShown})
 			case err != nil:
+				o.c.log.printf("tray unavailable: %v", err)
 				o.decideTray(TrayStatus{Availability: TrayFailed, Detail: err.Error()})
 			default:
+				o.c.log.printf("tray unavailable: no tray host is running")
 				o.decideTray(TrayStatus{Availability: TrayNoHost, Detail: "no tray host is running"})
 			}
 		},

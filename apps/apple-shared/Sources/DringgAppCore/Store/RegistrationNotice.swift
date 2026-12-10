@@ -25,6 +25,14 @@ public struct RegistrationNotice: Sendable, Equatable {
     public var kind: Kind
     public var text: String
     public var actions: [Action]
+    public var technicalDetail: String?
+
+    public init(kind: Kind, text: String, actions: [Action], technicalDetail: String? = nil) {
+        self.kind = kind
+        self.text = text
+        self.actions = actions
+        self.technicalDetail = technicalDetail
+    }
 
     public static var offlineText: String { L("No network connection") }
     public static var rejectedText: String { L("Sign-in rejected \u{2014} check the username and password") }
@@ -38,13 +46,11 @@ public struct RegistrationNotice: Sendable, Equatable {
             return state == .none ? nil : RegistrationNotice(kind: .offline, text: offlineText, actions: [])
         }
         guard state == .failed else { return nil }
+        let technical = SIPErrorCopy.technicalDetail(sipStatus: sipStatus, reason: reason)
         if isAuthRejection(sipStatus) {
-            return RegistrationNotice(kind: .rejected, text: rejectedText, actions: [.edit, .tryAgain])
+            return RegistrationNotice(kind: .rejected, text: rejectedText, actions: [.edit, .tryAgain], technicalDetail: technical)
         }
-        let r = NotificationText.sanitize(reason, maxCharacters: RemoteTextLimit.failureReason)   // from the server: untrusted
-        let what: String
-        if sipStatus > 0 { what = "SIP \(sipStatus)" + (r.isEmpty ? "" : " \(r)") }
-        else { what = r.isEmpty ? L("Could not reach the server") : r.prefix(1).uppercased() + r.dropFirst() }
-        return RegistrationNotice(kind: .willRetry, text: L("\(what) \u{2014} will retry automatically"), actions: [])
+        let what = sipStatus > 0 ? SIPErrorCopy.registrationFailureText(sipStatus: sipStatus) : L("Could not reach the server")
+        return RegistrationNotice(kind: .willRetry, text: L("\(what) \u{2014} will retry automatically"), actions: [], technicalDetail: technical)
     }
 }

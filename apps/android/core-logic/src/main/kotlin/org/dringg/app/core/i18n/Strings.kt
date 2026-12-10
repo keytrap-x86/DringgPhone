@@ -171,6 +171,13 @@ interface Strings {
     val stateDeclined: String
     val stateEnded: String
     fun stateFailedWith(status: Int, reason: String): String
+    val sipErrorSignInFailed: String
+    val sipErrorNumberUnreachable: String
+    val sipErrorTimedOut: String
+    val sipErrorTemporarilyUnavailable: String
+    val sipErrorProviderUnavailable: String
+    val sipErrorCallFailed: String
+    val sipErrorConnectionFailed: String
 
     // ---- move to device (call handoff) and call pickup ----
     // The feature is "Move to device"; never call it "Transfer" (that word is the SIP transfer).

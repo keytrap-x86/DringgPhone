@@ -10,25 +10,42 @@ import org.dringg.app.core.platform.NetworkStatus
  * RegistrationNotice.swift). Core retry policy (dringg.h, `dg_reg_state`): 401, 407 and 403 are never retried
  * automatically; everything else is.
  */
+internal fun sipTechnicalDetail(sipStatus: Int, reason: String, maxChars: Int): String? {
+    val r = Text.sanitize(reason.trim(), maxChars) // remote text: untrusted
+    return when {
+        sipStatus > 0 -> "SIP $sipStatus${if (r.isEmpty()) "" else " $r"}"
+        r.isNotEmpty() -> r
+        else -> null
+    }
+}
+
+internal fun sipErrorMessage(sipStatus: Int, forCall: Boolean): String = when (sipStatus) {
+    401, 403, 407 -> L10n.s.sipErrorSignInFailed
+    404, 410 -> L10n.s.sipErrorNumberUnreachable
+    408, 504 -> L10n.s.sipErrorTimedOut
+    480 -> L10n.s.sipErrorTemporarilyUnavailable
+    500, 502, 503 -> L10n.s.sipErrorProviderUnavailable
+    else -> if (forCall) L10n.s.sipErrorCallFailed else L10n.s.sipErrorConnectionFailed
+}
+
 fun registrationPresentation(state: RegistrationState, sipStatus: Int, reason: String, network: NetworkStatus): StatePresentation {
     // No usable network: a bare "Failed" or a stale "Registered" would mislead. Unregistered (user turned it off) stays.
     if (network == NetworkStatus.Offline && state != RegistrationState.Unregistered) {
         return StatePresentation(Colors.STATE_WARN, StateIcon.Static(Icon.WifiOff), L10n.s.noNetwork, L10n.s.noNetworkDetail)
     }
-    val r = Text.sanitize(reason, 120) // remote text: untrusted
-    val detail = when {
-        sipStatus > 0 -> "SIP $sipStatus${if (r.isEmpty()) "" else " $r"}"
-        r.isEmpty() -> null
-        else -> r
-    }
+    val tech = sipTechnicalDetail(sipStatus, reason, 120)
     return when (state) {
-        RegistrationState.Registered -> StatePresentation(Colors.STATE_OK, StateIcon.Static(Icon.CheckCircleFilled), L10n.s.registered, detail)
-        RegistrationState.InProgress -> StatePresentation(Colors.STATE_WARN, StateIcon.Spinner, L10n.s.registering, detail)
+        RegistrationState.Registered -> StatePresentation(Colors.STATE_OK, StateIcon.Static(Icon.CheckCircleFilled), L10n.s.registered, null, tech)
+        RegistrationState.InProgress -> StatePresentation(Colors.STATE_WARN, StateIcon.Spinner, L10n.s.registering, null, tech)
         RegistrationState.Failed -> StatePresentation(
-            Colors.STATE_ERROR, StateIcon.Static(Icon.WarningFilled), if (sipStatus > 0) L10n.s.registrationFailedWith(sipStatus) else L10n.s.registrationFailed, detail,
+            Colors.STATE_ERROR,
+            StateIcon.Static(Icon.WarningFilled),
+            if (sipStatus >= 400) sipErrorMessage(sipStatus, forCall = false) else L10n.s.registrationFailed,
+            null,
+            tech,
         )
-        RegistrationState.Unregistered -> StatePresentation(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.notRegistered, detail)
-        is RegistrationState.Unknown -> StatePresentation(Colors.STATE_ENDED, StateIcon.Static(Icon.QuestionCircle), L10n.s.unknown, detail)
+        RegistrationState.Unregistered -> StatePresentation(Colors.STATE_ENDED, StateIcon.Static(Icon.PhoneDownFilled), L10n.s.notRegistered, null, tech)
+        is RegistrationState.Unknown -> StatePresentation(Colors.STATE_ENDED, StateIcon.Static(Icon.QuestionCircle), L10n.s.unknown, null, tech)
     }
 }
 
@@ -50,7 +67,12 @@ enum class NoticeAction {
 
 enum class NoticeKind { Offline, Rejected, WillRetry }
 
-data class RegistrationNotice(val kind: NoticeKind, val text: String, val actions: List<NoticeAction> = emptyList()) {
+data class RegistrationNotice(
+    val kind: NoticeKind,
+    val text: String,
+    val actions: List<NoticeAction> = emptyList(),
+    val technicalDetail: String? = null,
+) {
     companion object {
         val OFFLINE_TEXT: String get() = L10n.s.noticeOffline
         val REJECTED_TEXT: String get() = L10n.s.noticeRejected
@@ -75,18 +97,14 @@ data class RegistrationNotice(val kind: NoticeKind, val text: String, val action
                 return if (state != RegistrationState.Unregistered) RegistrationNotice(NoticeKind.Offline, OFFLINE_TEXT) else null
             }
             if (state != RegistrationState.Failed) return null
+            val tech = sipTechnicalDetail(sipStatus, reason, 80)
             if (isAuthRejection(sipStatus)) {
-                return RegistrationNotice(NoticeKind.Rejected, REJECTED_TEXT, listOf(NoticeAction.Edit, NoticeAction.TryAgain))
+                return RegistrationNotice(NoticeKind.Rejected, REJECTED_TEXT, listOf(NoticeAction.Edit, NoticeAction.TryAgain), tech)
             }
             // The core retries this failure itself; the text names the likely cause instead of the raw reason.
-            if (isNoAnswer(reason)) return RegistrationNotice(NoticeKind.WillRetry, NO_ANSWER_TEXT)
-            val r = Text.sanitize(reason.trim(), 80)
-            val what = when {
-                sipStatus > 0 -> "SIP $sipStatus${if (r.isEmpty()) "" else " $r"}"
-                r.isEmpty() -> L10n.s.couldNotReachServer
-                else -> r.substring(0, r.offsetByCodePoints(0, 1)).uppercase() + r.substring(r.offsetByCodePoints(0, 1))
-            }
-            return RegistrationNotice(NoticeKind.WillRetry, L10n.s.noticeWillRetry(what))
+            if (isNoAnswer(reason)) return RegistrationNotice(NoticeKind.WillRetry, NO_ANSWER_TEXT, technicalDetail = tech)
+            val what = if (sipStatus >= 400) sipErrorMessage(sipStatus, forCall = false) else L10n.s.couldNotReachServer
+            return RegistrationNotice(NoticeKind.WillRetry, L10n.s.noticeWillRetry(what), technicalDetail = tech)
         }
     }
 }

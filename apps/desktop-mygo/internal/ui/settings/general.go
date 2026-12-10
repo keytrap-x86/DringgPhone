@@ -137,9 +137,9 @@ func (d *Dest) traySection(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 		}
 		switch {
 		case unavailable:
-			why := t.Detail
-			if why == "" {
-				why = d.tr(loc, i18n.TrayNoHost)
+			why := d.tr(loc, i18n.TrayNoHost)
+			if t.Availability == app.TrayFailed && t.Detail != "" {
+				why = t.Detail
 			}
 			msg := d.tr(loc, i18n.TrayUnavailable, i18n.A("why", why))
 			if d.svc.OS() == kit.Linux {

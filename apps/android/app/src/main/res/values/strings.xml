@@ -9,8 +9,8 @@
     <string name="ringing_reconnecting">Reconnecting…</string>
     <string name="ringing_updating">Updating…</string>
     <string name="ringing_options">Call reception options</string>
-    <string name="ringing_realtime_connected">Realtime connected</string>
-    <string name="ringing_realtime_unavailable">Realtime unavailable — reconnecting…</string>
+    <string name="ringing_realtime_connected">Device sync connected</string>
+    <string name="ringing_realtime_unavailable">Device sync unavailable — reconnecting…</string>
     <string name="ringing_device_not_ready">This device is not ready to receive calls.</string>
     <string name="ringing_receive_here">Receive calls here</string>
     <string name="ringing_receive_here_short">Receive here</string>
@@ -24,9 +24,10 @@
     <string name="settings_exit_description">Stop calls and background activity until you open the app again. Accounts and preferences are kept.</string>
     <string name="settings_exit_calls_warning">Exiting will end your current calls and stop receiving calls until you open the app again.</string>
     <string name="settings_exit_failed">Could not save the exit preference. Please try again.</string>
-    <string name="hosted_master_connecting">Master device: reconnecting…</string>
-    <string name="hosted_master_none">Master device: no device ready</string>
-    <string name="hosted_master_name">Master device: %1$s</string>
+    <string name="hosted_master_connecting">Primary ringing device: reconnecting…</string>
+    <string name="hosted_master_none">Primary ringing device: no device ready</string>
+    <string name="hosted_master_name">Primary ringing device: %1$s</string>
+    <string name="technical_details">Technical details</string>
     <string name="app_name" translatable="false">Dringg Phone</string>
 
     <!-- Common -->
@@ -198,10 +199,10 @@
     <string name="contacts_imported">Imported: %1$d. Duplicate destinations skipped: %2$d.</string>
     <string name="contacts_exported">Contacts exported.</string>
     <string name="contacts_error_not_loaded">Load contacts successfully before making changes.</string>
-    <string name="contacts_error_name">Enter a name of at most 256 UTF-8 bytes without control characters.</string>
-    <string name="contacts_error_address">Enter a number or SIP address of at most 1024 UTF-8 bytes without spaces or control characters.</string>
-    <string name="contacts_error_email">Email must be at most 320 UTF-8 bytes without spaces or control characters.</string>
-    <string name="contacts_error_notes">Notes must be at most 4096 UTF-8 bytes. Line breaks and tabs are allowed.</string>
+    <string name="contacts_error_name">Enter a valid name (it may be too long or contain unsupported characters).</string>
+    <string name="contacts_error_address">Enter a valid number or address without spaces (it may be too long or contain unsupported characters).</string>
+    <string name="contacts_error_email">Enter a valid email address without spaces.</string>
+    <string name="contacts_error_notes">Notes are too long. Shorten the text and try again.</string>
     <string name="contacts_error_duplicate">A contact with this number or SIP address already exists.</string>
     <string name="contacts_error_missing">This contact no longer exists.</string>
     <string name="contacts_error_limit">An address book can contain at most 10,000 contacts.</string>

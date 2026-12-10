@@ -253,7 +253,7 @@ func TestChipStates(t *testing.T) {
 	}{
 		{"ready", func(f *uitest.Fake, a domain.AccountID) {}, kit.ChipOK, "Ready"},
 		{"registering", func(f *uitest.Fake, a domain.AccountID) { f.Registering(a) }, kit.ChipConnecting, "Registering…"},
-		{"failed", func(f *uitest.Fake, a domain.AccountID) { f.RegistrationFailed(a, 403, "Forbidden") }, kit.ChipError, "Failed: 403"},
+		{"failed", func(f *uitest.Fake, a domain.AccountID) { f.RegistrationFailed(a, 403, "Forbidden") }, kit.ChipError, "Sign-in failed"},
 		{"offline", func(f *uitest.Fake, a domain.AccountID) {
 			f.Rig.Store.SetNetwork(platform.NetworkOffline)
 			f.Publish()

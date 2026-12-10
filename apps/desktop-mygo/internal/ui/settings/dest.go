@@ -120,10 +120,8 @@ type Dest struct {
 	// filePicker is the file chooser of the ringtone (the system's own dialog; a test injects a fake).
 	filePicker Picker
 
-	// ringSeen are the ringing calls already noticed (see noticeRinging).
-	ringSeen map[domain.CallID]bool
-	// handoffSeen are the ringing handoffs already noticed: an incoming handoff rings like a call.
-	handoffSeen map[string]bool
+	// ring tracks the ringing calls and handoffs already noticed (see noticeRinging).
+	ring vm.RingTracker
 }
 
 // New builds the destination over the window's services, the application core, the theme manager (the appearance applies at once
@@ -259,40 +257,11 @@ func (d *Dest) WaitingOnSave() bool { return d.acc.form != nil && d.acc.form.sav
 // flight, never runs. The form itself stays as it is.
 func (d *Dest) ForgetMove() { d.acc.guardOpen, d.acc.pending = false, nil }
 
-// ringing reports whether a call rings in the frame's state.
-func ringing(f shell.Frame) bool {
-	if len(vm.HandoffRinging(f.Snap.Handoff)) > 0 { // a handoff offered to this device rings like a call
-		return true
-	}
-	for _, c := range f.Snap.State.LiveCalls() {
-		if c.State == domain.CallIncoming {
-			return true
-		}
-	}
-	return false
-}
-
 // noticeRinging answers a call that has just started to ring: its card must never be hidden behind a question of this destination,
 // so the questions close and take their safe answer (the account is kept, the changes are kept, a move that waited is forgotten).
 // Edge triggered: a ringing call that was not ringing in the previous snapshot.
 func (d *Dest) noticeRinging(f shell.Frame) {
-	now := map[domain.CallID]bool{}
-	fresh := false
-	for _, c := range f.Snap.State.LiveCalls() {
-		if c.State != domain.CallIncoming {
-			continue
-		}
-		now[c.ID] = true
-		fresh = fresh || !d.ringSeen[c.ID]
-	}
-	d.ringSeen = now
-	seen := map[string]bool{}
-	for _, id := range vm.HandoffRinging(f.Snap.Handoff) {
-		seen[id] = true
-		fresh = fresh || !d.handoffSeen[id]
-	}
-	d.handoffSeen = seen
-	if fresh {
+	if d.ring.Observe(f.Snap.State, f.Snap.Handoff) {
 		d.acc.delOpen, d.acc.guardOpen, d.acc.pending = false, false, nil
 		d.acc.delWas, d.acc.hasRefocus = false, false
 	}

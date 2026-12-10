@@ -447,7 +447,7 @@ func (d *Dest) accountActions(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 			d.acc.hasRefocus = false
 			del.Focus()
 		}
-		if del.Clicked() && !ringing(f) { // a ringing call's card is never covered
+		if del.Clicked() && !vm.Ringing(f.Snap.State, f.Snap.Handoff) { // a ringing call's card is never covered
 			d.acc.del, d.acc.delOpen = a.Profile, true
 		}
 	})
@@ -520,7 +520,7 @@ func (d *Dest) guardDialog(c *ui.Context, loc i18n.Localizer, f shell.Frame) {
 	// while a call rings the question is held back (its card is never covered); it shows when the call is answered or over.
 	// No Opener: the screen moves the focus itself when the question closes (dropForm hands it to the control that opened the form,
 	// Keep editing leaves it where MyGo restores it).
-	open := d.acc.guardOpen && !ringing(f)
+	open := d.acc.guardOpen && !vm.Ringing(f.Snap.State, f.Snap.Handoff)
 	r := kit.Dialog(c, kit.DialogProps{
 		Open: &open, Key: "guard", Variant: kit.DialogSmall, Title: tr(loc, kDiscardTitle), Description: tr(loc, kDiscardBody),
 		Actions: func() {
@@ -533,7 +533,7 @@ func (d *Dest) guardDialog(c *ui.Context, loc i18n.Localizer, f shell.Frame) {
 			}
 		},
 	})
-	if r.Closed != kit.CloseNone && d.acc.guardOpen && !ringing(f) {
+	if r.Closed != kit.CloseNone && d.acc.guardOpen && !vm.Ringing(f.Snap.State, f.Snap.Handoff) {
 		d.acc.guardOpen, d.acc.pending = false, nil
 	}
 }

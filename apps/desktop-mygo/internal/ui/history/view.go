@@ -143,7 +143,7 @@ func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 			if bp.Label == "" {
 				kit.Tooltip(c, b, kit.TooltipProps{Text: bp.AccessLabel})
 			}
-			if b.Clicked() && controls && !ringing(f) { // a ringing call's card is never covered by the question
+			if b.Clicked() && controls && !vm.Ringing(f.Snap.State, f.Snap.Handoff) { // a ringing call's card is never covered by the question
 				d.confirm = true
 			}
 		})

@@ -550,7 +550,7 @@ func (d *Dest) selector(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 				opts = append(opts, kit.SelectOption{Value: p.ID().String(), Label: present.Sanitize(p.Settings.Title(), present.RemoteNameLimit), Probe: "dial-account-" + p.ID().String()})
 			}
 			d.acctValue = dialable[d.acctSel].ID().String()
-			if ringing(f) {
+			if vm.Ringing(f.Snap.State, f.Snap.Handoff) {
 				d.acctOpen = false // a popup takes the first press outside it: never one over the card of a ringing call
 			}
 			if kit.Probe(c, "dial-account", kit.Select(c, kit.SelectProps{Key: "from", Value: &d.acctValue, Options: opts, AccessLabel: loc.T(i18n.CallFromAccount), Open: &d.acctOpen})).Changed() {
@@ -681,19 +681,6 @@ func (d *Dest) callError(c *ui.Context, loc i18n.Localizer) {
 
 var _ shell.Destination = (*Dest)(nil)
 var _ shell.FullWidther = (*Dest)(nil)
-
-// ringing reports whether a call rings in the frame's state.
-func ringing(f shell.Frame) bool {
-	if len(vm.HandoffRinging(f.Snap.Handoff)) > 0 { // a handoff offered to this device rings like a call
-		return true
-	}
-	for _, c := range f.Snap.State.LiveCalls() {
-		if c.State == domain.CallIncoming {
-			return true
-		}
-	}
-	return false
-}
 
 // recentTimeName is the time in a recent call's accessible name: the whole one, the short one when a source gave no other.
 func recentTimeName(r shell.Recent) string {

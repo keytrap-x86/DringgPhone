@@ -16,6 +16,7 @@ import (
 	"dringgphone/desktop/internal/tokens"
 	"dringgphone/desktop/internal/ui/audiopicker"
 	"dringgphone/desktop/internal/ui/shell"
+	"dringgphone/desktop/internal/ui/vm"
 )
 
 // audio is the view state of the Audio pane. The devices are read on the SLOW lane (never on the UI goroutine) and kept here.
@@ -67,7 +68,7 @@ func (d *Dest) microphoneNotice(c *ui.Context, env theme.Env, loc i18n.Localizer
 // deviceSections are the two pickers, the device notices and the line about immediate changes (the devices are loaded and the engine runs).
 func (d *Dest) deviceSections(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
 	a := &d.aud
-	rings := ringing(f)
+	rings := vm.Ringing(f.Snap.State, f.Snap.Handoff)
 	section(c, "devices", tr(loc, kDevices), func() {
 		a.InputPicker(c, loc, rings, func(k domain.Option[present.AudioDeviceKey], done func(app.AudioData, bool)) {
 			d.core.AudioSelectInput(k, func(data app.AudioData) { done(data, true) })

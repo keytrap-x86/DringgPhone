@@ -95,7 +95,7 @@ func (d *Dest) audioSection(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 			kit.Text(c, loc.T(i18n.AudioDevicesAppear), tokens.FieldHelp).TextColor(env.P.TextSecondary)
 			return
 		}
-		rings := ringing(f)
+		rings := vm.Ringing(f.Snap.State, f.Snap.Handoff)
 		a.InputPicker(c, loc, rings, func(k domain.Option[present.AudioDeviceKey], done func(app.AudioData, bool)) {
 			d.slowAudio(func(e *app.Env) { e.Audio.SelectInput(e.Store, k) })(done)
 		})
@@ -106,17 +106,4 @@ func (d *Dest) audioSection(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 			kit.ErrorNotice(c, kit.NoticeProps{Key: "audio-error", Severity: kit.NoticeError, Title: present.Sanitize(e.Title, 120), Message: present.Sanitize(e.Detail, 300)})
 		}
 	})
-}
-
-// ringing reports whether a call or incoming handoff rings in the frame's state.
-func ringing(f shell.Frame) bool {
-	if len(vm.HandoffRinging(f.Snap.Handoff)) > 0 {
-		return true
-	}
-	for _, c := range f.Snap.State.LiveCalls() {
-		if c.State == domain.CallIncoming {
-			return true
-		}
-	}
-	return false
 }

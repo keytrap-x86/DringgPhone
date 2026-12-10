@@ -11,6 +11,7 @@ import (
 	"dringgphone/desktop/internal/kit"
 	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/ui/shell"
+	"dringgphone/desktop/internal/ui/vm"
 )
 
 // ringtoneNameMax is the longest ringtone name shown (characters); the text wraps and never widens the pane.
@@ -58,7 +59,7 @@ func (d *Dest) ringtoneSection(c *ui.Context, env theme.Env, loc i18n.Localizer,
 	rt := f.Snap.Ringtone
 	name := present.Sanitize(rt.Name, ringtoneNameMax)
 	configured := rt.Custom || rt.Fallback
-	rings := ringing(f)
+	rings := vm.Ringing(f.Snap.State, f.Snap.Handoff)
 	section(c, "ringtone", tr(loc, kRingtone), func() {
 		if rt.Custom {
 			status(c, env, tr(loc, kRingCustom, i18n.A("name", name)))

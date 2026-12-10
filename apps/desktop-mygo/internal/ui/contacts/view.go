@@ -376,7 +376,9 @@ func (d *Dest) dialogs(c *ui.Context, loc i18n.Localizer) {
 	d.delWasOpen = d.delOpen
 	if d.form != nil {
 		// while a call rings the question is held back (its card is never covered); it shows when the call is answered or over
-		open := d.form.discard && !d.ringing()
+		f := d.svc.Frame()
+		ringing := vm.Ringing(f.Snap.State, f.Snap.Handoff)
+		open := d.form.discard && !ringing
 		r := kit.Dialog(c, kit.DialogProps{
 			Open: &open, Key: "contact-discard", Variant: kit.DialogSmall, Title: tr(loc, strDiscardTitle), Description: tr(loc, strDiscardBody),
 			Actions: func() {
@@ -388,7 +390,7 @@ func (d *Dest) dialogs(c *ui.Context, loc i18n.Localizer) {
 				}
 			},
 		})
-		if r.Closed != kit.CloseNone && d.form != nil && d.form.discard && !d.ringing() {
+		if r.Closed != kit.CloseNone && d.form != nil && d.form.discard && !ringing {
 			d.keepEditing() // Escape or a press outside: the form stays
 		}
 	}

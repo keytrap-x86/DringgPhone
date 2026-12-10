@@ -136,17 +136,16 @@ type Dest struct {
 
 	// textFocus: a text field had the keyboard in the last frame.
 	textFocus bool
-	// ringSeen are the ringing calls already noticed (see noticeRinging).
-	ringSeen map[domain.CallID]bool
+	// ring tracks the ringing calls and handoffs already noticed (see noticeRinging).
+	ring vm.RingTracker
 	// held: an Enter or Space key came as the auto-repeat of a held key since the last frame (the buttons of the detail do not take it).
 	held bool
 	// ctx is the window's context, kept to ask a shortcut whether its key is an auto-repeat (ui.Context.ShortcutRepeated);
 	// the context is stable and answers only while a frame runs, which is when shortcut actions run.
 	ctx *ui.Context
 	// deleting: a delete asked by the keyboard is on the slow lane; no second one starts before its result is shown.
-	deleting    bool
-	hiddenGen   uint64
-	handoffSeen map[string]bool
+	deleting  bool
+	hiddenGen uint64
 
 	cache    []item
 	cacheKey cacheKey
@@ -236,40 +235,11 @@ func (d *Dest) Escape() bool {
 // whether the focus takes text, so the destination, which does know (the last frame), says so, and no tone goes to a live call.
 func (d *Dest) Typed(shell.Frame, rune) bool { return d.textFocus }
 
-// ringing reports whether a call or incoming handoff rings in this frame.
-func ringing(f shell.Frame) bool {
-	if len(vm.HandoffRinging(f.Snap.Handoff)) > 0 {
-		return true
-	}
-	for _, c := range f.Snap.State.LiveCalls() {
-		if c.State == domain.CallIncoming {
-			return true
-		}
-	}
-	return false
-}
-
 // noticeRinging answers a call that has just started to ring: the card of that call must never be hidden behind a question of this
 // destination, so the question is closed and takes its safe answer (the history is kept). Edge triggered: a ringing call that was
 // not ringing in the previous snapshot.
 func (d *Dest) noticeRinging(f shell.Frame) {
-	now := map[domain.CallID]bool{}
-	fresh := false
-	for _, c := range f.Snap.State.LiveCalls() {
-		if c.State != domain.CallIncoming {
-			continue
-		}
-		now[c.ID] = true
-		fresh = fresh || !d.ringSeen[c.ID]
-	}
-	d.ringSeen = now
-	nowH := map[string]bool{}
-	for _, h := range vm.HandoffRinging(f.Snap.Handoff) {
-		nowH[h] = true
-		fresh = fresh || !d.handoffSeen[h]
-	}
-	d.handoffSeen = nowH
-	if fresh {
+	if d.ring.Observe(f.Snap.State, f.Snap.Handoff) {
 		d.confirm = false
 	}
 }

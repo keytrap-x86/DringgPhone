@@ -38,7 +38,7 @@ class TokensAndDiagnosticsTest {
     @Test
     fun spacingRadiusAndSizesMatchSpec() {
         assertEquals(listOf(0f, 4f, 8f, 12f, 16f, 20f, 24f, 32f, 40f, 48f), Space.SCALE)
-        assertEquals(listOf(6f, 10f, 14f, 20f, 999f), listOf(Radius.SM, Radius.MD, Radius.LG, Radius.XL, Radius.PILL))
+        assertEquals(listOf(4f, 6f, 8f, 12f, 999f), listOf(Radius.SM, Radius.MD, Radius.LG, Radius.XL, Radius.PILL))
         assertEquals(listOf(28f, 32f, 36f, 20f), listOf(Size.CONTROL_HEIGHT, Size.TEXT_INPUT_HEIGHT, Size.ROW, Size.PILL_HEIGHT))
         assertEquals(64f, Size.DIAL_KEY)
         assertEquals(2f, Stroke.FOCUS_WIDTH)
@@ -94,16 +94,16 @@ class TokensAndDiagnosticsTest {
     @Test
     fun colourHexValuesMatchTheRefreshedPalette() {
         val expected = listOf(
-            Triple(Colors.BG, "#F5F5FA", "#0E0E14"), Triple(Colors.SURFACE, "#FFFFFF", "#17171F"),
-            Triple(Colors.SURFACE_RAISED, "#FFFFFF", "#21212C"), Triple(Colors.SURFACE_SUNKEN, "#EBEBF3", "#1D1D27"),
-            Triple(Colors.BORDER_SUBTLE, "#E2E2EC", "#2A2A37"), Triple(Colors.BORDER_STRONG, "#7B7B90", "#70708A"),
-            Triple(Colors.TEXT, "#15151C", "#EEEEF5"), Triple(Colors.TEXT_SECONDARY, "#54546A", "#AAAABD"),
-            Triple(Colors.TEXT_TERTIARY, "#63637A", "#9393A8"), Triple(Colors.ACCENT, "#5746E0", "#A69BFF"),
-            Triple(Colors.ON_ACCENT, "#FFFFFF", "#0F0B26"), Triple(Colors.ACCENT_SUBTLE, "#EAE7FD", "#282352"),
-            Triple(Colors.FOCUS, "#5746E0", "#A69BFF"), Triple(Colors.STATE_OK, "#14803C", "#3DD68C"),
-            Triple(Colors.STATE_WARN, "#8A5700", "#E8B04B"), Triple(Colors.STATE_ERROR, "#C0262D", "#FF7A7A"),
-            Triple(Colors.STATE_INCOMING, "#5746E0", "#A69BFF"), Triple(Colors.STATE_ENDED, "#5E6674", "#9AA3B0"),
-            Triple(Colors.DESTRUCTIVE, "#C0262D", "#FF7A7A"), Triple(Colors.ON_DESTRUCTIVE, "#FFFFFF", "#1A0505"),
+            Triple(Colors.BG, "#F5F5F4", "#121212"), Triple(Colors.SURFACE, "#FFFFFF", "#121212"),
+            Triple(Colors.SURFACE_RAISED, "#FFFFFF", "#1A1A1A"), Triple(Colors.SURFACE_SUNKEN, "#F5F5F4", "#242424"),
+            Triple(Colors.BORDER_SUBTLE, "#E7E5E4", "#393939"), Triple(Colors.BORDER_STRONG, "#8A847F", "#737373"),
+            Triple(Colors.TEXT, "#0C0A09", "#F5F5F5"), Triple(Colors.TEXT_SECONDARY, "#57534E", "#D4D4D4"),
+            Triple(Colors.TEXT_TERTIARY, "#635D57", "#A3A3A3"), Triple(Colors.ACCENT, "#013DC4", "#8DB4FF"),
+            Triple(Colors.ON_ACCENT, "#FFFFFF", "#0A193D"), Triple(Colors.ACCENT_SUBTLE, "#EEF3FF", "#1E2A44"),
+            Triple(Colors.FOCUS, "#013DC4", "#6E9BFF"), Triple(Colors.STATE_OK, "#236E4E", "#8DD7AE"),
+            Triple(Colors.STATE_WARN, "#8A601B", "#EAC17C"), Triple(Colors.STATE_ERROR, "#B22C40", "#FFA1AD"),
+            Triple(Colors.STATE_INCOMING, "#013DC4", "#8DB4FF"), Triple(Colors.STATE_ENDED, "#635D57", "#A3A3A3"),
+            Triple(Colors.DESTRUCTIVE, "#B22C40", "#FFA1AD"), Triple(Colors.ON_DESTRUCTIVE, "#FFFFFF", "#1A0505"),
         )
         assertEquals("every token is covered", Colors.ALL.size, expected.size)
         for ((t, l, d) in expected) {

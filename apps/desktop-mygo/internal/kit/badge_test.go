@@ -18,7 +18,7 @@ func TestBadgeLooks(t *testing.T) {
 		bg, fg, border ui.Color
 	}{
 		{"default light", light, BadgeDefault, ui.Hex("#013dc4"), ui.Hex("#ffffff"), ui.Transparent},
-		{"default dark", dark, BadgeDefault, ui.Hex("#ffffff"), ui.Hex("#013dc4"), ui.Transparent},
+		{"default dark", dark, BadgeDefault, ui.Hex("#8db4ff"), ui.Hex("#0a193d"), ui.Transparent},
 		{"secondary light", light, BadgeSecondary, ui.Hex("#f5f5f4"), ui.Hex("#57534e"), ui.Transparent},
 		{"secondary dark", dark, BadgeSecondary, ui.Hex("#242424"), ui.Hex("#d4d4d4"), ui.Transparent},
 		{"destructive light", light, BadgeDestructive, ui.Hex("#c52c43"), ui.Hex("#ffffff"), ui.Transparent},

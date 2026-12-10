@@ -26,7 +26,7 @@ func TestBuildMapsTokens(t *testing.T) {
 	if light.Accent != ui.Hex("#013dc4") || light.AccentText != ui.Hex("#ffffff") {
 		t.Errorf("light accent pair %+v / %+v", light.Accent, light.AccentText)
 	}
-	if dark.Accent != ui.Hex("#ffffff") || dark.AccentText != ui.Hex("#013dc4") {
+	if dark.Accent != ui.Hex("#8db4ff") || dark.AccentText != ui.Hex("#0a193d") {
 		t.Errorf("dark accent pair %+v / %+v", dark.Accent, dark.AccentText)
 	}
 	if light.Radius != 4 || dark.Radius != 4 {

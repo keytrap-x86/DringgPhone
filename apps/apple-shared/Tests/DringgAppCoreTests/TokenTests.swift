@@ -25,16 +25,16 @@ final class TokenTests: XCTestCase {
 
     func testColourHexValuesMatchSpec() {
         let expected: [(ColorToken, String, String)] = [
-            (DGColor.bg, "#F4F5F7", "#121418"), (DGColor.surface, "#FFFFFF", "#1B1E23"),
-            (DGColor.surfaceRaised, "#FFFFFF", "#242830"), (DGColor.surfaceSunken, "#ECEEF1", "#0E1013"),
-            (DGColor.borderSubtle, "#D8DCE2", "#2D323B"), (DGColor.borderStrong, "#7C8493", "#6B7482"),
-            (DGColor.text, "#1A1D21", "#ECEFF3"), (DGColor.textSecondary, "#555D6B", "#A7AFBC"),
-            (DGColor.textTertiary, "#626977", "#8E97A5"), (DGColor.accent, "#2B5FD9", "#7FA5FF"),
-            (DGColor.onAccent, "#FFFFFF", "#0B1020"), (DGColor.accentSubtle, "#E4ECFC", "#1F2C4A"),
-            (DGColor.focus, "#2B5FD9", "#7FA5FF"), (DGColor.stateOk, "#1B7A3A", "#4CC27A"),
-            (DGColor.stateWarn, "#8A5700", "#E8B04B"), (DGColor.stateError, "#C0262D", "#FF7A7A"),
-            (DGColor.stateIncoming, "#2B5FD9", "#7FA5FF"), (DGColor.stateEnded, "#5E6674", "#9AA3B0"),
-            (DGColor.destructive, "#C0262D", "#FF7A7A"), (DGColor.onDestructive, "#FFFFFF", "#1A0505"),
+            (DGColor.bg, "#F5F5F4", "#121212"), (DGColor.surface, "#FFFFFF", "#121212"),
+            (DGColor.surfaceRaised, "#FFFFFF", "#1A1A1A"), (DGColor.surfaceSunken, "#F5F5F4", "#242424"),
+            (DGColor.borderSubtle, "#E7E5E4", "#393939"), (DGColor.borderStrong, "#8A847F", "#737373"),
+            (DGColor.text, "#0C0A09", "#F5F5F5"), (DGColor.textSecondary, "#57534E", "#D4D4D4"),
+            (DGColor.textTertiary, "#635D57", "#A3A3A3"), (DGColor.accent, "#013DC4", "#8DB4FF"),
+            (DGColor.onAccent, "#FFFFFF", "#0A193D"), (DGColor.accentSubtle, "#EEF3FF", "#1E2A44"),
+            (DGColor.focus, "#013DC4", "#6E9BFF"), (DGColor.stateOk, "#236E4E", "#8DD7AE"),
+            (DGColor.stateWarn, "#8A601B", "#EAC17C"), (DGColor.stateError, "#B22C40", "#FFA1AD"),
+            (DGColor.stateIncoming, "#013DC4", "#8DB4FF"), (DGColor.stateEnded, "#635D57", "#A3A3A3"),
+            (DGColor.destructive, "#B22C40", "#FFA1AD"), (DGColor.onDestructive, "#FFFFFF", "#1A0505"),
         ]
         XCTAssertEqual(expected.count, DGColor.all.count, "every token is covered")
         for (t, l, d) in expected {
@@ -42,7 +42,7 @@ final class TokenTests: XCTestCase {
             XCTAssertEqual(ColorToken.parse(hex: t.hex(.light)), t.light)   // round-trip
             XCTAssertEqual(ColorToken.parse(hex: t.hex(.dark)), t.dark)
         }
-        XCTAssertNil(ColorToken.parse(hex: "2B5FD9"))
+        XCTAssertNil(ColorToken.parse(hex: "013DC4"))
     }
 
     /// Spec 5.3 contrast ratios, recomputed so a changed hex value cannot silently break accessibility.
@@ -55,10 +55,10 @@ final class TokenTests: XCTestCase {
         func ratio(_ a: UInt32, _ b: UInt32) -> Double {
             let (x, y) = (lum(a), lum(b)); return (max(x, y) + 0.05) / (min(x, y) + 0.05)
         }
-        XCTAssertEqual(ratio(DGColor.text.light, DGColor.surface.light), 16.91, accuracy: 0.02)
-        XCTAssertEqual(ratio(DGColor.text.dark, DGColor.surface.dark), 14.49, accuracy: 0.02)
-        XCTAssertEqual(ratio(DGColor.accent.light, DGColor.surface.light), 5.61, accuracy: 0.02)
-        XCTAssertEqual(ratio(DGColor.stateOk.dark, DGColor.surfaceSunken.dark), 8.44, accuracy: 0.02)
+        XCTAssertEqual(ratio(DGColor.text.light, DGColor.surface.light), 19.76, accuracy: 0.02)
+        XCTAssertEqual(ratio(DGColor.text.dark, DGColor.surface.dark), 17.18, accuracy: 0.02)
+        XCTAssertEqual(ratio(DGColor.accent.light, DGColor.surface.light), 8.52, accuracy: 0.02)
+        XCTAssertEqual(ratio(DGColor.stateOk.dark, DGColor.surfaceSunken.dark), 9.21, accuracy: 0.02)
         for t in [DGColor.text, DGColor.textSecondary, DGColor.textTertiary, DGColor.accent, DGColor.stateOk, DGColor.stateWarn, DGColor.stateError, DGColor.stateEnded] {
             XCTAssertGreaterThanOrEqual(ratio(t.light, DGColor.surface.light), 4.5, t.name)
             XCTAssertGreaterThanOrEqual(ratio(t.dark, DGColor.surface.dark), 4.5, t.name)

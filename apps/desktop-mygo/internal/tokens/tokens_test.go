@@ -41,9 +41,9 @@ func TestKeyValues(t *testing.T) {
 		got, want ui.Color
 	}{
 		{"light accent", Light.Accent, ui.Hex("#013dc4")},
-		{"dark accent", Dark.Accent, ui.Hex("#ffffff")},
+		{"dark accent", Dark.Accent, ui.Hex("#8db4ff")},
 		{"light on-accent", Light.OnAccent, ui.Hex("#ffffff")},
-		{"dark on-accent", Dark.OnAccent, ui.Hex("#013dc4")},
+		{"dark on-accent", Dark.OnAccent, ui.Hex("#0a193d")},
 		{"light surface", Light.Surface, ui.Hex("#ffffff")},
 		{"dark surface", Dark.Surface, ui.Hex("#121212")},
 		{"light brand ink", Light.BrandInk, ui.Hex("#1c1917")},

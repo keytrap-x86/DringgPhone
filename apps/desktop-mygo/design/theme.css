@@ -27,9 +27,9 @@
   --ui-surface-muted: #f5f5f4;
   --ui-text: #0c0a09;
   --ui-text-secondary: #57534e;
-  --ui-text-muted: #6b645e;
+  --ui-text-muted: #635d57;
   --ui-border: #e7e5e4;
-  --ui-border-strong: #a6a09b;
+  --ui-border-strong: #8a847f;
   --ui-accent: #013dc4;
   --ui-accent-hover: #0032a5;
   --ui-accent-soft: #f5f5f4;
@@ -104,12 +104,12 @@
   --ui-text-muted: #a3a3a3;
   --ui-border: #393939;
   --ui-border-strong: #737373;
-  /* Reverse the cobalt/white pair for readable actions on near-black. */
-  --ui-accent: #ffffff;
-  --ui-accent-hover: #e5e5e5;
+  /* Contrast-verified cobalt blue accent on near-black, unified across platforms. */
+  --ui-accent: #8db4ff;
+  --ui-accent-hover: #a8c7ff;
   --ui-accent-soft: #242424;
   --ui-accent-border: #737373;
-  --ui-on-accent: #013dc4;
+  --ui-on-accent: #0a193d;
   --ui-info: #8db4ff;
   --ui-success: #8dd7ae;
   --ui-success-soft: #2c4035;

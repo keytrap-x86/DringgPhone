@@ -37,10 +37,10 @@ func hx(l, d string, gl, gd ui.Color, name string) pair {
 // A-05
 func TestAccentTokens(t *testing.T) {
 	checkPairs(t, []pair{
-		hx("#013dc4", "#ffffff", Light.Accent, Dark.Accent, "accent"),
-		hx("#0032a5", "#e5e5e5", Light.AccentHover, Dark.AccentHover, "accent hover"),
+		hx("#013dc4", "#8db4ff", Light.Accent, Dark.Accent, "accent"),
+		hx("#0032a5", "#a8c7ff", Light.AccentHover, Dark.AccentHover, "accent hover"),
 		hx("#f5f5f4", "#242424", Light.AccentSoft, Dark.AccentSoft, "accent soft"),
-		hx("#ffffff", "#013dc4", Light.OnAccent, Dark.OnAccent, "text on accent"),
+		hx("#ffffff", "#0a193d", Light.OnAccent, Dark.OnAccent, "text on accent"),
 	})
 }
 

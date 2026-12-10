@@ -44,9 +44,9 @@ import org.dringg.app.core.presentation.AppearanceMode
 import org.dringg.app.core.design.ColorScheme as TokenScheme
 import org.dringg.app.core.design.FontWeight as TokenWeight
 
-// The Dringg identity (docs/specifications/ui-design-system.md + the 2026-11-14 refresh): every colour, radius and type
-// size comes from core-logic's design tokens. No Material default palette and no dynamic colour (spec 13: Material You
-// may only ever be an optional theme, never the default).
+// The Dringg identity (docs/design/tokens.json + docs/specifications/ui-design-system.md): every colour, radius and type
+// size comes from core-logic's generated design tokens. No Material default palette and no dynamic colour (spec 13:
+// Material You may only ever be an optional theme, never the default).
 
 /** Which token column is in use (light or dark). */
 val LocalTokenScheme = staticCompositionLocalOf { TokenScheme.Light }

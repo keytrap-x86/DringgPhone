@@ -2,6 +2,13 @@
 import XCTest
 @testable import DringgAppCore
 
+private final class LogSinkRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _entries: [(LogLevel, String)] = []
+    func append(_ level: LogLevel, _ message: String) { lock.lock(); _entries.append((level, message)); lock.unlock() }
+    var entries: [(LogLevel, String)] { lock.lock(); defer { lock.unlock() }; return _entries }
+}
+
 /// Records engine calls and lets tests inject events and failures.
 final class FakeEngine: EngineClient, @unchecked Sendable {
     let events: AsyncStream<Event>
@@ -342,6 +349,62 @@ final class StoreTests: XCTestCase {
         }) { XCTAssertEqual(($0 as? DringgError)?.message, "audio broken") }
         XCTAssertEqual(calls, 2, "TLS attempt, then the fallback attempt whose error is reported")
         XCTAssertEqual(TLSStatus.available.logDescription, "tls=enabled trust=system")
+    }
+
+    func testEngineSetupCreateSupportsCustomTLSReasonHooks() throws {
+        var disabledConfig = EngineSetup.configuration(nullAudio: true)
+        disabledConfig.enableTLS = false
+        let fakeDisabled = FakeEngine()
+        let disabledClient = try EngineSetup.create(disabledConfig, tlsDisabledReason: "custom disabled reason") { _, st, _ in
+            fakeDisabled.tlsStatus = st
+            return fakeDisabled
+        }
+        XCTAssertEqual(disabledClient.tlsStatus, .unavailable(reason: "custom disabled reason"))
+
+        var fileOnlyConfig = EngineSetup.configuration(nullAudio: true, testTrustFile: "/tmp/gw-ca.pem")
+        fileOnlyConfig.tlsTrustMode = .fileOnly
+        var seen: [EngineConfiguration] = []
+        let fakeFallback = FakeEngine()
+        let fallbackClient = try EngineSetup.create(
+            fileOnlyConfig,
+            tlsFallbackReason: { "custom fallback: \($0)" }
+        ) { cfg, st, _ in
+            seen.append(cfg)
+            if cfg.enableTLS { throw DringgError(rawStatus: 2, code: .invalidState, message: "missing anchor") }
+            fakeFallback.tlsStatus = st
+            return fakeFallback
+        }
+        XCTAssertEqual(seen.count, 2)
+        XCTAssertFalse(seen[1].enableTLS)
+        XCTAssertNil(seen[1].tlsCAFile)
+        XCTAssertEqual(seen[1].tlsTrustMode, .system, "FILE_ONLY must reset to .system when TLS is stripped")
+        XCTAssertFalse(seen[1].tlsInsecureSkipVerify)
+        XCTAssertEqual(fallbackClient.tlsStatus, .unavailable(reason: "custom fallback: missing anchor"))
+    }
+
+    func testEngineSetupRetryWhileAlreadyExistsAndLogHandlerSink() throws {
+        var attempts = 0
+        let value = try EngineSetup.retryWhileAlreadyExists(timeout: 1, sleepInterval: 0.001) { () -> String in
+            attempts += 1
+            if attempts < 3 { throw DringgError(rawStatus: 4, code: .alreadyExists, message: "engine already exists") }
+            return "ready"
+        }
+        XCTAssertEqual(value, "ready")
+        XCTAssertEqual(attempts, 3)
+
+        var nonRetryAttempts = 0
+        XCTAssertThrowsError(try EngineSetup.retryWhileAlreadyExists(timeout: 1, sleepInterval: 0.001) { () -> String in
+            nonRetryAttempts += 1
+            throw DringgError(rawStatus: 7, code: .media, message: "audio broken")
+        }) { XCTAssertEqual(($0 as? DringgError)?.code, .media) }
+        XCTAssertEqual(nonRetryAttempts, 1)
+
+        let recorder = LogSinkRecorder()
+        let handler = EngineSetup.logHandler { level, message in recorder.append(level, message) }
+        handler(.error, "err")
+        handler(.warn, "wrn")
+        handler(.info, "inf")
+        XCTAssertEqual(recorder.entries.map(\.1), ["err", "wrn", "inf"])
     }
 
     func testStoreExposesTLSStatusFromEngineAndFormFollows() async {

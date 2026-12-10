@@ -116,6 +116,12 @@ final class StoreCallIntentsTests: XCTestCase {
         await EngineAudioSessionSwitch(box: box).setAudioSessionActive(false)
         XCTAssertEqual(engine.log, ["session true", "session false"])
     }
+
+    func testRealEngineClientConformsToIOSEngineExtras() {
+        func requireExtras<T: IOSEngineExtras>(_: T.Type) {}
+        requireExtras(RealEngineClient.self)
+        XCTAssertTrue(RealEngineClient.self is any IOSEngineExtras.Type)
+    }
 }
 
 @MainActor

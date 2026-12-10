@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -100,17 +101,30 @@ class CallActions(
     /** "Move to device": the card's control (hidden, enabled, or disabled with the reason) and opening its sheet. */
     val moveAction: (CallId) -> MoveAction = { MoveAction() },
     val openMove: (CallId) -> Unit = {},
+    val onMinimize: () -> Unit = {},
 )
 
 @Composable
 fun CallsScreen(state: AppState, now: Timestamp, microphoneGranted: Boolean, actions: CallActions, modifier: Modifier = Modifier) {
     val rows = CallList.rows(state)
     val expanded = CallList.expandedCallId(state)
+    val hideScreenLabel = stringResource(R.string.call_hide_screen)
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = MobileSize.GUTTER.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Spacer(Modifier.size(4.dp))
+        if (rows.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = actions.onMinimize,
+                    modifier = Modifier.testTag("minimizeCallScreen").semantics { contentDescription = hideScreenLabel },
+                ) {
+                    Icon(DringgIcons.ChevronDown, null)
+                }
+            }
+        } else {
+            Spacer(Modifier.size(4.dp))
+        }
         if (rows.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(DringgIcons.Call, null, Modifier.size(40.dp), tint = Colors.TEXT_TERTIARY.color())
@@ -176,7 +190,7 @@ private fun CallCard(state: AppState, c: CallInfo, now: Timestamp, actions: Call
             when {
                 CardAction.Answer in card.actions -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     PillButton(stringResource(R.string.action_decline), { actions.decline(c.id) }, Colors.DESTRUCTIVE.color(), Colors.ON_DESTRUCTIVE.color(), Modifier.weight(1f), DringgIcons.CallEnd)
-                    PillButton(stringResource(R.string.action_answer), { actions.answer(c.id) }, Colors.STATE_OK.color(), onStateOk(), Modifier.weight(1f), DringgIcons.Call)
+                    PillButton(stringResource(R.string.action_answer), { actions.answer(c.id) }, Colors.STATE_OK.color(), onStateOk(), Modifier.weight(1f).testTag("answerButton"), DringgIcons.Call)
                 }
                 CardAction.Dismiss in card.actions -> OutlinedButton(onClick = { actions.dismiss(c.id) }) { Text(stringResource(R.string.action_dismiss)) }
                 else -> {

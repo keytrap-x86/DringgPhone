@@ -39,7 +39,7 @@ import org.dringg.phone.demo.DemoSupport
 import org.dringg.phone.engine.NativeEngine
 import org.dringg.phone.push.HostedGatewaySupport
 
-enum class Tab(val title: String) { Keypad("Keypad"), Calls("Calls"), History("History"), Contacts("Contacts"), Settings("Settings") }
+enum class Tab(val title: String) { Keypad("Phone"), History("History"), Contacts("Contacts"), Settings("Settings") }
 
 /** Screens shown over the tabs (back returns to the tab). */
 sealed class Overlay {
@@ -113,6 +113,10 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     val tab: StateFlow<Tab> = _tab.asStateFlow()
     private val _overlay = MutableStateFlow<Overlay?>(null)
     val overlay: StateFlow<Overlay?> = _overlay.asStateFlow()
+    /** The full-screen call overlay was minimized by the user (chevron, Back, or Add call): the green return bar shows instead. */
+    private val _callScreenMinimized = MutableStateFlow(false)
+    val callScreenMinimized: StateFlow<Boolean> = _callScreenMinimized.asStateFlow()
+    private var knownCallIds: Set<CallId> = emptySet()
     private val _dial = MutableStateFlow(DialUi())
     val dialUi: StateFlow<DialUi> = _dial.asStateFlow()
     private val _contactCalling = MutableStateFlow(false)
@@ -146,9 +150,15 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     init {
         unsubscribe = store.observe(Subscriber { old, new ->
             if (HistoryModel.needsReload(old, new) || old.engine != new.engine) queue.submit { reloadHistory() }
-            if (old.liveCalls.isEmpty() && new.liveCalls.isNotEmpty() && _tab.value == Tab.Keypad && new.liveCalls.any { it.state != org.dringg.app.core.domain.CallState.Incoming }) {
-                _tab.value = Tab.Calls
+            val ids = new.calls.keys
+            if (ids.isEmpty()) {
+                _callScreenMinimized.value = false
+            } else if ((ids - knownCallIds).isNotEmpty()) {
+                // Any new call (incoming or outgoing) brings the full-screen call overlay back.
+                _callScreenMinimized.value = false
             }
+            knownCallIds = ids
+            if (_tab.value == Tab.History && new.missedCalls.isNotEmpty()) store.clearMissedCalls()
             transferModel.get()?.let { publishTransfer(it) }
             _move.update { m -> m?.copy(disabledReason = moveDisabledReason(m)) }
         })
@@ -175,18 +185,28 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     fun selectTab(t: Tab) {
         _tab.value = t
         _overlay.value = null
-        if (t == Tab.Calls) store.clearMissedCalls()
-        if (t == Tab.History) queue.submit { reloadHistory() }
+        if (t == Tab.History) {
+            store.clearMissedCalls()
+            queue.submit { reloadHistory() }
+        }
+    }
+
+    fun minimizeCallScreen() { _callScreenMinimized.value = true }
+
+    fun restoreCallScreen() {
+        _overlay.value = null
+        _callScreenMinimized.value = false
     }
 
     fun openDiagnostics() { _overlay.value = Overlay.Diagnostics }
 
-    /** Back: closes the transfer or move sheet, then an overlay. Returns false when there was nothing to close. */
+    /** Back: closes the transfer or move sheet, then an overlay, then minimizes the call screen. Returns false when nothing to close. */
     fun back(): Boolean {
         if (_transfer.value != null) { closeTransfer(); return true }
         if (_move.value != null) { closeMove(); return true }
-        if (_tab.value == Tab.Contacts && contacts.cancelEdit()) return true
         if (_overlay.value != null) { _overlay.value = null; _form.value = null; return true }
+        if (state.value.calls.isNotEmpty() && !_callScreenMinimized.value) { _callScreenMinimized.value = true; return true }
+        if (_tab.value == Tab.Contacts && contacts.cancelEdit()) return true
         if (_tab.value != Tab.Keypad) { _tab.value = Tab.Keypad; return true }
         return false
     }
@@ -221,20 +241,20 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     fun selectProfile(id: Uuid) { dial.selectedProfile = id; contacts.selectAccount(id); publishDial() }
     fun dismissDialError() { dial.dismissError(); publishDial() }
 
-    /** Call button. Switches to the Calls tab when the core accepted the call. */
+    /** Call button. Shows the full-screen call overlay when the core accepted the call. */
     fun call() {
         _dial.value = _dial.value.copy(placing = true)
         run {
             if (dial.call(store) != null) {
                 dial.padMode = PadMode.Tones
-                _tab.value = Tab.Calls
+                restoreCallScreen()
             }
         }
     }
 
     // ---- calls ----
 
-    fun answer(id: CallId) = run { if (store.answer(id).isOk) _tab.value = Tab.Calls }
+    fun answer(id: CallId) = run { if (store.answer(id).isOk) restoreCallScreen() }
     fun hangUp(id: CallId) = run { store.hangUp(id) }
     fun toggleMute(id: CallId) = run { store.toggleMute(id) }
     fun toggleHold(id: CallId) = run { store.toggleHold(id) }
@@ -244,10 +264,11 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     fun dismissTransferMessage(id: CallId) = store.dismissTransferMessage(id)
     fun sendTone(key: Char) = run { store.sendDtmf(key.toString()) }
 
-    /** "Add call": the keypad dials a new number while the current call stays on. */
+    /** "Add call": minimizes the call screen and returns to the Phone tab to dial a new number while the current call stays on. */
     fun addCall() {
         dial.padMode = PadMode.Dial
         publishDial()
+        minimizeCallScreen()
         selectTab(Tab.Keypad)
     }
 
@@ -263,7 +284,7 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
                     is IntentResult.Ok -> {
                         dial.padMode = PadMode.Tones
                         publishDial()
-                        _tab.value = Tab.Calls
+                        restoreCallScreen()
                     }
                     is IntentResult.Err -> _inlineError.value = result.error
                 }
@@ -395,7 +416,7 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     fun cancelHandoff() = handoff.cancel()
 
     /** Claims an incoming handoff (after the same microphone gate as Answer); the takeover call follows when it wins. */
-    fun acceptHandoff(id: String) = handoff.accept(id) { out -> if (out.isOk) _tab.value = Tab.Calls else if (out.refusal != null)
+    fun acceptHandoff(id: String) = handoff.accept(id) { out -> if (out.isOk) restoreCallScreen() else if (out.refusal != null)
         _inlineError.value = PresentableError(org.dringg.app.core.i18n.L10n.s.takeOverLostFailed,
             org.dringg.app.core.presentation.HandoffPresentation.refusalText(out.refusal)) }
 
@@ -430,7 +451,7 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
         handoff.pickUp(name, address, subscription, presence) { r ->
             _contactCalling.value = false
             when (r) {
-                is IntentResult.Ok -> { dial.padMode = PadMode.Tones; publishDial(); _tab.value = Tab.Calls }
+                is IntentResult.Ok -> { dial.padMode = PadMode.Tones; publishDial(); restoreCallScreen() }
                 is IntentResult.Err -> _inlineError.value = r.error
                 null -> Unit
             }
@@ -472,7 +493,7 @@ class AppViewModel(val container: AppContainer, private val hostedController: or
     fun callBack(id: Long) {
         queue.submit {
             val e = history.entry(id)
-            if (e != null && history.callBack(store, e) != null) _tab.value = Tab.Calls
+            if (e != null && history.callBack(store, e) != null) restoreCallScreen()
             publishHistory()
         }
     }

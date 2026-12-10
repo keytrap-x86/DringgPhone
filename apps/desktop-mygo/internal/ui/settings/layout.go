@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 
 	"dringgphone/desktop/internal/core/i18n"
@@ -34,7 +36,7 @@ func (d *Dest) paneList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 		if d.panes.Selected() != -1 {
 			d.panes.Choose(-1)
 		}
-	} else if i := int(d.pane); d.panes.Selected() != i {
+	} else if i := slices.Index(panes, d.pane); d.panes.Selected() != i {
 		d.panes.Choose(i)
 	}
 	ui.Column(c.Key("panes")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {

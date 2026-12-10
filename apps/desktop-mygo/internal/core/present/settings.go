@@ -24,9 +24,9 @@ const (
 	SettingsPaneLogs
 )
 
-// AllSettingsPanes lists the panes in display order (Rust `SettingsPane::ALL`).
+// AllSettingsPanes lists the panes in unified display order: Accounts, Calling & Audio, General, Diagnostics & About.
 func AllSettingsPanes() []SettingsPane {
-	return []SettingsPane{SettingsPaneGeneral, SettingsPaneAccounts, SettingsPaneAudio, SettingsPaneLogs}
+	return []SettingsPane{SettingsPaneAccounts, SettingsPaneAudio, SettingsPaneGeneral, SettingsPaneLogs}
 }
 
 // ID is the stored, untranslated value (Rust `as_str`): "general", "accounts", "audio", "logs".
@@ -48,7 +48,7 @@ func (p SettingsPane) Title(loc i18n.Localizer) string {
 	case SettingsPaneAccounts:
 		return loc.T(i18n.SettingsAccounts)
 	case SettingsPaneAudio:
-		return loc.T(i18n.SettingsAudio)
+		return i18n.SettingsCallingAudioTitle(loc.Language())
 	case SettingsPaneLogs:
 		return i18n.SettingsLogsTitle(loc.Language())
 	}

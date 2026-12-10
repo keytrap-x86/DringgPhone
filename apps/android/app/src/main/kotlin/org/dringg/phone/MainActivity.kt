@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showRequestedCall(intent: Intent?) {
-        if (intent?.action == "org.dringg.phone.SHOW_CALLS") vm.selectTab(Tab.Calls)
+        if (intent?.action == "org.dringg.phone.SHOW_CALLS") vm.restoreCallScreen()
     }
 
     override fun onResume() {

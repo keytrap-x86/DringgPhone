@@ -25,7 +25,7 @@ fun rememberIncomingAnswer(vm: AppViewModel, microphone: MicrophoneGate): (CallI
                     val activity = context.activity()
                     if (activity == null || !IncomingCallAnswer.answer(activity, vm.container, id)) {
                         Toast.makeText(context, R.string.incoming_answer_unavailable, Toast.LENGTH_LONG).show()
-                    } else vm.selectTab(Tab.Calls)
+                    } else vm.restoreCallScreen()
                 }
             }
         }

@@ -41,7 +41,6 @@ import java.util.Locale
 import org.dringg.app.core.domain.PresentableError
 import org.dringg.app.core.i18n.L10n
 import org.dringg.app.core.presentation.AppearanceMode
-import org.dringg.app.core.presentation.AppStatus
 import org.dringg.app.core.state.AppState
 import org.dringg.app.core.state.EngineStatus
 import org.dringg.phone.ui.BottomNavigation
@@ -97,7 +96,7 @@ class KeypadLayoutTest {
                     DringgTheme(AppearanceMode.Light) {
                         Box(Modifier.requiredSize(width.dp, height.dp).testTag("layoutFixture")) {
                             Scaffold(bottomBar = {
-                                BottomNavigation(selected, 0, AppStatus.callsTabTitle(AppState())) { selected = it }
+                                BottomNavigation(selected, 0) { selected = it }
                             }) { padding ->
                                 Box(Modifier.fillMaxSize().padding(padding)) {
                                     KeypadScreen(AppState(engine = EngineStatus.Failed(PresentableError("Engine", "Fixture"))),
@@ -113,7 +112,7 @@ class KeypadLayoutTest {
             for (tab in Tab.entries) {
                 compose.onNodeWithTag("tab_${tab.name}").assertIsDisplayed().performClick()
                 assertEquals(tab, selected)
-                assertNavigationLabels(fontScale == 1f)
+                assertNavigationLabels()
                 assertVisibleTextFits()
             }
             compose.onNodeWithTag("tab_Keypad").performClick()
@@ -154,20 +153,15 @@ class KeypadLayoutTest {
         assertTrue("$tag must retain a 48px touch target at fixture density 1", bounds.width >= 48 && bounds.height >= 48)
     }
 
-    private fun assertNavigationLabels(required: Boolean) {
+    private fun assertNavigationLabels() {
         for (tab in Tab.entries) {
             val nodes = compose.onAllNodesWithTag("tabLabel_${tab.name}", useUnmergedTree = true)
-            if (required) nodes.assertCountEquals(1)
+            nodes.assertCountEquals(1)
             val item = compose.onNodeWithTag("tab_${tab.name}").fetchSemanticsNode().boundsInRoot
             nodes.fetchSemanticsNodes().forEach { node ->
                 val layouts = mutableListOf<TextLayoutResult>()
                 node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
-                assertTrue("Navigation label must use at most two lines", layouts.all { it.lineCount <= 2 })
-                assertTrue("Navigation labels must wrap only at whitespace", layouts.all { layout ->
-                    (0 until layout.lineCount - 1).all { line ->
-                        layout.layoutInput.text.text.getOrNull(layout.getLineEnd(line, visibleEnd = true))?.isWhitespace() == true
-                    }
-                })
+                assertTrue("Navigation label must stay single-line", layouts.all { it.lineCount == 1 })
                 assertTrue("Navigation label must stay inside its item", node.boundsInRoot.left >= item.left - 1 &&
                     node.boundsInRoot.right <= item.right + 1 && node.boundsInRoot.bottom <= item.bottom + 1)
             }
@@ -180,6 +174,7 @@ class KeypadLayoutTest {
             val layouts = mutableListOf<TextLayoutResult>()
             node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
             val text = node.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString(" ")
+            val allowEllipsis = node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("tabLabel_") == true
             assertTrue("Synthetic dialer text overflows: $text; " + layouts.joinToString { layout ->
                 "size=${layout.size}, heightOverflow=${layout.didOverflowHeight}, bounds=${node.boundsInRoot}, " +
                     (0 until layout.lineCount).joinToString { line ->
@@ -187,7 +182,7 @@ class KeypadLayoutTest {
                     }
             }, layouts.none { layout ->
                 layout.didOverflowHeight || (0 until layout.lineCount).any { line ->
-                    layout.isLineEllipsized(line) || layout.getLineLeft(line) < -1f || layout.getLineRight(line) > layout.size.width + 1f
+                    (!allowEllipsis && layout.isLineEllipsized(line)) || layout.getLineLeft(line) < -1f || layout.getLineRight(line) > layout.size.width + 1f
                 }
             })
         }

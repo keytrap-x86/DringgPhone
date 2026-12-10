@@ -47,7 +47,7 @@
     <string name="action_decline">Decline</string>
 
     <!-- Navigation -->
-    <string name="tab_keypad">Keypad</string>
+    <string name="tab_keypad">Phone</string>
     <string name="tab_history">History</string>
     <string name="tab_settings">Settings</string>
     <plurals name="tab_calls_missed">
@@ -67,6 +67,10 @@
     <string name="call_via">via %1$s</string>
     <string name="call_duration_a11y">Duration %1$s</string>
     <string name="call_hide_keypad">Hide keypad</string>
+    <string name="call_hide_screen">Hide call screen</string>
+    <string name="return_to_call">Return to call · %1$s</string>
+    <string name="return_to_call_duration">Return to call · %1$s · %2$s</string>
+    <string name="return_to_call_a11y">Return to call with %1$s, %2$s</string>
     <string name="call_end">End call</string>
     <string name="control_mute">Mute</string>
     <string name="control_unmute">Unmute</string>

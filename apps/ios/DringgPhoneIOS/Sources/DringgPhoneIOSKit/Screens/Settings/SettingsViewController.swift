@@ -2,11 +2,10 @@ import DringgAppCore
 import DringgKit
 import UIKit
 
-/// Settings tab (a screen of the main navigation on mobile): Accounts (status, add/edit/delete), Appearance, the truth about
-/// incoming calls, storage problems, version.
+/// Settings tab (a screen of the main navigation on mobile): Accounts, Calling & Audio, General, Diagnostics & About.
 @MainActor
 final class SettingsViewController: UITableViewController {
-    private enum Section: Int, CaseIterable { case accounts, hosted, appearance, incoming, background, storage, about }
+    private enum Section: Int, CaseIterable { case accounts, callingAndAudio, general, diagnosticsAndAbout }
     private let env: AppEnvironment
     private var observation: ObservationLoop?
     private var profiles: [AccountProfile] = []
@@ -66,32 +65,26 @@ final class SettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch Section(rawValue: section)! {
-        case .accounts: profiles.count + 1
-        case .hosted: 1
-        case .appearance: 1
-        case .incoming: 1
-        case .background: 1
-        case .storage: storageLines.count
-        case .about: 3
+        case .accounts: profiles.count + 2
+        case .callingAndAudio: 2
+        case .general: 1
+        case .diagnosticsAndAbout: 3 + storageLines.count
         }
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch Section(rawValue: section)! {
         case .accounts: L("Accounts")
-        case .hosted: L("Hosted devices")
-        case .appearance: L("Appearance")
-        case .incoming: L("About incoming calls")
-        case .background: L("Background calls")
-        case .storage: storageLines.isEmpty ? nil : L("Storage")
-        case .about: L("About")
+        case .callingAndAudio: L("Calling & Audio")
+        case .general: L("General")
+        case .diagnosticsAndAbout: L("Diagnostics & About")
         }
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch Section(rawValue: section)! {
         case .accounts: L("Passwords are kept in the iPhone Keychain, only on this device.")
-        case .background: L("Rings while the app is closed, through your own push gateway. Adds one gateway account; other accounts are unchanged.")
+        case .callingAndAudio: L("Rings while the app is closed, through your own push gateway. Adds one gateway account; other accounts are unchanged.")
         default: nil
         }
     }
@@ -102,20 +95,43 @@ final class SettingsViewController: UITableViewController {
         switch Section(rawValue: indexPath.section)! {
         case .accounts:
             if indexPath.row < profiles.count { return accountCell(profiles[indexPath.row]) }
-            var c = cell.defaultContentConfiguration()
-            c.text = L("Add Account\u{2026}")
-            c.textProperties.color = .dg(DGColor.accent)
-            c.image = UIImage(systemName: "plus.circle.fill")
-            cell.contentConfiguration = c
-            cell.accessibilityTraits = .button
-        case .hosted:
+            if indexPath.row == profiles.count {
+                var c = cell.defaultContentConfiguration()
+                c.text = L("Add Account\u{2026}")
+                c.textProperties.color = .dg(DGColor.accent)
+                c.image = UIImage(systemName: "plus.circle.fill")
+                cell.contentConfiguration = c
+                cell.accessibilityTraits = .button
+                return cell
+            }
             var c = UIListContentConfiguration.subtitleCell()
             c.text = L("Hosted devices")
             c.secondaryText = L("See which device receives calls for each SIP account.")
             c.image = UIImage(systemName: "desktopcomputer")
             cell.contentConfiguration = c
             cell.accessoryType = .disclosureIndicator
-        case .appearance:
+        case .callingAndAudio:
+            if indexPath.row == 0 {
+                var c = UIListContentConfiguration.valueCell()
+                c.text = L("Background calls")
+                c.image = UIImage(systemName: "bell.badge")
+                c.secondaryText = env.backgroundCalls.settings.enabled ? L("On") : L("Off")
+                cell.contentConfiguration = c
+                cell.accessoryType = .disclosureIndicator
+                cell.accessibilityHint = L("Sets up ringing through your push gateway while the app is closed.")
+                return cell
+            }
+            var c = UIListContentConfiguration.subtitleCell()
+            c.text = Self.incomingTitle
+            c.secondaryText = Self.incomingDetail
+            c.image = UIImage(systemName: "phone.badge.waveform")
+            c.textProperties.font = DGFont.font(.body)
+            c.secondaryTextProperties.font = DGFont.font(.caption)
+            c.secondaryTextProperties.color = .dg(DGColor.textSecondary)
+            c.textToSecondaryTextVerticalPadding = DGSpace.s1
+            cell.contentConfiguration = c
+            cell.selectionStyle = .none
+        case .general:
             let seg = UISegmentedControl(items: AppearanceMode.allCases.map(\.title))
             seg.selectedSegmentIndex = AppearanceMode.allCases.firstIndex(of: env.preferences.appearance) ?? 0
             seg.addAction(UIAction { [weak self, weak seg] _ in
@@ -132,33 +148,16 @@ final class SettingsViewController: UITableViewController {
                 seg.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget - 12),
             ])
             cell.selectionStyle = .none
-        case .incoming:
-            var c = UIListContentConfiguration.subtitleCell()
-            c.text = Self.incomingTitle
-            c.secondaryText = Self.incomingDetail
-            c.image = UIImage(systemName: "phone.badge.waveform")
-            c.textProperties.font = DGFont.font(.body)
-            c.secondaryTextProperties.font = DGFont.font(.caption)
-            c.secondaryTextProperties.color = .dg(DGColor.textSecondary)
-            c.textToSecondaryTextVerticalPadding = DGSpace.s1
-            cell.contentConfiguration = c
-            cell.selectionStyle = .none
-        case .background:
-            var c = UIListContentConfiguration.valueCell()
-            c.text = L("Background calls")
-            c.image = UIImage(systemName: "bell.badge")
-            c.secondaryText = env.backgroundCalls.settings.enabled ? L("On") : L("Off")
-            cell.contentConfiguration = c
-            cell.accessoryType = .disclosureIndicator
-            cell.accessibilityHint = L("Sets up ringing through your push gateway while the app is closed.")
-        case .storage:
-            var c = cell.defaultContentConfiguration()
-            c.text = storageLines[indexPath.row]
-            c.image = UIImage(systemName: "exclamationmark.triangle.fill")
-            c.imageProperties.tintColor = .dg(DGColor.stateWarn)
-            cell.contentConfiguration = c
-            cell.selectionStyle = .none
-        case .about:
+        case .diagnosticsAndAbout:
+            if indexPath.row >= 3 {
+                var c = cell.defaultContentConfiguration()
+                c.text = storageLines[indexPath.row - 3]
+                c.image = UIImage(systemName: "exclamationmark.triangle.fill")
+                c.imageProperties.tintColor = .dg(DGColor.stateWarn)
+                cell.contentConfiguration = c
+                cell.selectionStyle = .none
+                return cell
+            }
             if indexPath.row == 2 {
                 var c = cell.defaultContentConfiguration()
                 c.text = L("Diagnostics")
@@ -248,20 +247,26 @@ final class SettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        if Section(rawValue: indexPath.section) == .hosted {
-            navigationController?.pushViewController(HostedDevicesViewController(env: env), animated: true)
-            return
+        switch Section(rawValue: indexPath.section)! {
+        case .accounts:
+            if indexPath.row < profiles.count {
+                openForm(editing: profiles[indexPath.row])
+            } else if indexPath.row == profiles.count {
+                openForm(editing: nil)
+            } else {
+                navigationController?.pushViewController(HostedDevicesViewController(env: env), animated: true)
+            }
+        case .callingAndAudio:
+            if indexPath.row == 0 {
+                navigationController?.pushViewController(BackgroundCallsViewController(env: env), animated: true)
+            }
+        case .general:
+            break
+        case .diagnosticsAndAbout:
+            if indexPath.row == 2 {
+                navigationController?.pushViewController(DiagnosticsViewController(env: env), animated: true)
+            }
         }
-        if Section(rawValue: indexPath.section) == .background {
-            navigationController?.pushViewController(BackgroundCallsViewController(env: env), animated: true)
-            return
-        }
-        if Section(rawValue: indexPath.section) == .about, indexPath.row == 2 {
-            navigationController?.pushViewController(DiagnosticsViewController(env: env), animated: true)
-            return
-        }
-        guard Section(rawValue: indexPath.section) == .accounts else { return }
-        openForm(editing: indexPath.row < profiles.count ? profiles[indexPath.row] : nil)
     }
 
     override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {

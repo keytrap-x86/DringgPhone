@@ -7,13 +7,13 @@ import os
 import UIKit
 
 /// Tabs of the main navigation (mobile: settings are a screen of the main navigation, spec amendment 2026-11-14).
-public enum AppTab: Int, CaseIterable, Sendable { case keypad, recents, contacts, settings }
+public enum AppTab: Int, CaseIterable, Sendable { case phone, history, contacts, settings }
 
 /// Cross-screen navigation requests. Screens observe it; nothing here decides behaviour.
 @MainActor
 @Observable
 public final class AppNavigation {
-    public var tab: AppTab = .keypad
+    public var tab: AppTab = .phone
     /// The in-call screen was put away with "Add call" (or swiped down): the return bar shows instead.
     public var callScreenMinimized = false
     /// Open Settings > account editor for this saved account (from a registration notice's Edit).
@@ -270,7 +270,7 @@ public final class AppEnvironment {
     /// Pre-fills the keypad (links, system Recents) and shows it. Never dials.
     public func prefill(_ destination: String) {
         dial.text = destination
-        navigation.tab = .keypad
+        navigation.tab = .phone
         navigation.callScreenMinimized = !store.state.calls.isEmpty
     }
 

@@ -96,7 +96,7 @@ class ComposeFlowsTest {
     fun incomingBannerAnswer() {
         launch(registeredAccount = true)
         engine.emit(Event.CallStateChanged(CallId(3), AccountId(1), CallState.Incoming, CallDirection.Incoming, "\"Bob\" <sip:200@pbx>", 0, ""))
-        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("incomingBanner")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("callOverlay")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Bob").assertIsDisplayed()
         compose.onNodeWithTag("answerButton").performClick()
         compose.waitUntil(5_000) { engine.calls().contains("answer:3") }
@@ -147,7 +147,7 @@ class ComposeFlowsTest {
         compose.waitUntil(5_000) { vm.contacts.state.value.availability[id] == org.dringg.app.core.domain.ContactAvailability.Offline }
         compose.onNodeWithTag("contactPresence_$id").assertContentDescriptionEquals("Alice Cooper: Offline")
         compose.onNodeWithTag("contactCall_$id").performScrollTo().assertIsEnabled().performClick()
-        compose.waitUntil(5_000) { engine.calls().contains("makeCall:1:600") && vm.tab.value == org.dringg.phone.ui.Tab.Calls }
+        compose.waitUntil(5_000) { engine.calls().contains("makeCall:1:600") && !vm.callScreenMinimized.value }
         compose.onNodeWithTag("tab_Contacts").performClick()
         compose.onNodeWithTag("contactDelete_$id").performScrollTo().performClick()
         assertTrue(vm.contacts.state.value.total == 1)

@@ -11,22 +11,28 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,16 +40,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,6 +56,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import org.dringg.app.core.design.Colors
 import org.dringg.app.core.design.MobileSize
 import org.dringg.app.core.presentation.AppStatus
+import org.dringg.app.core.presentation.CallCardPresentation
+import org.dringg.app.core.presentation.CallList
 import org.dringg.phone.ui.components.ErrorBanner
 import org.dringg.phone.ui.screens.AccountFormScreen
 import org.dringg.phone.ui.screens.CallActions
@@ -70,6 +77,7 @@ import org.dringg.phone.ui.screens.TransferSheet
 import org.dringg.phone.ui.theme.DringgIcons
 import org.dringg.phone.ui.theme.DringgTheme
 import org.dringg.phone.ui.theme.color
+import org.dringg.phone.ui.theme.onStateOk
 
 /**
  * Asks for RECORD_AUDIO only when the user first places or answers a call (never at launch), with a short rationale
@@ -133,6 +141,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
     val meta by vm.meta.collectAsStateWithLifecycle()
     val tab by vm.tab.collectAsStateWithLifecycle()
     val overlay by vm.overlay.collectAsStateWithLifecycle()
+    val callScreenMinimized by vm.callScreenMinimized.collectAsStateWithLifecycle()
     val dial by vm.dialUi.collectAsStateWithLifecycle()
     val contactCalling by vm.contactCalling.collectAsStateWithLifecycle()
     val history by vm.historyUi.collectAsStateWithLifecycle()
@@ -189,13 +198,19 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
         )
     }
 
-    BackHandler(enabled = transfer != null || move != null || overlay != null || tab != Tab.Keypad) { vm.back() }
+    val showCallOverlay = state.calls.isNotEmpty() && !callScreenMinimized
+    val showReturnToCallBar = state.liveCalls.isNotEmpty() && callScreenMinimized
+
+    BackHandler(enabled = transfer != null || move != null || overlay != null || showCallOverlay || tab != Tab.Keypad) { vm.back() }
 
     Scaffold(
         containerColor = Colors.BG.color(),
-        bottomBar = { if (overlay == null) BottomNavigation(tab, state.missedCalls.size, AppStatus.callsTabTitle(state), vm::selectTab) },
+        bottomBar = { if (overlay == null && !showCallOverlay) BottomNavigation(tab, state.missedCalls.size, vm::selectTab) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            if (showReturnToCallBar) {
+                ReturnToCallBar(vm, state, onReturn = vm::restoreCallScreen)
+            }
             state.lastError?.let { ErrorBanner(it, vm::dismissError, Modifier.fillMaxWidth().padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp)) }
             inlineError?.let { ErrorBanner(it, vm::dismissInlineError, Modifier.fillMaxWidth().padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp)) }
             if (vm.isDemo) {
@@ -206,7 +221,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
                 )
             }
             AppStatus.incomingBanner(state)?.let { b ->
-                if (!(tab == Tab.Calls && overlay == null && org.dringg.app.core.presentation.CallList.expandedCallId(state) == b.call)) {
+                if (!(showCallOverlay && overlay == null && CallList.expandedCallId(state) == b.call)) {
                     IncomingCallBanner(
                         b,
                         onAnswer = { answerIncoming(b.call) },
@@ -240,13 +255,14 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
                         vm.logLevelThisLaunch, nextLevel,
                         diagnosticsActions,
                     )
-                    null -> when (tab) {
+                    null -> if (showCallOverlay) {
+                        CallsTabHost(vm, state, micGranted, answerIncoming, openAppSettings, handoffInputs)
+                    } else when (tab) {
                         Tab.Keypad -> KeypadScreen(
                             state, dial, vm.padSendsTones(),
                             keypadActions,
                             hostedState = hostedState,
                         )
-                        Tab.Calls -> CallsTabHost(vm, state, micGranted, answerIncoming, openAppSettings, handoffInputs)
                         Tab.History -> HistoryScreen(
                             history,
                             historyActions,
@@ -276,7 +292,52 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
     move?.let { m -> org.dringg.phone.ui.screens.MoveSheet(m, vm::toggleMoveTarget, vm::submitMove, vm::closeMove) }
 }
 
-/** Isolates the 1 Hz duration ticker to the Calls screen so other tabs and chrome do not recompose every second. */
+/** Pinned green bar shown above tabs while a live call is minimized; isolates the 1 Hz duration ticker to the bar. */
+@Composable
+private fun ReturnToCallBar(
+    vm: AppViewModel,
+    state: org.dringg.app.core.state.AppState,
+    onReturn: () -> Unit,
+) {
+    val focusedId = CallList.expandedCallId(state) ?: return
+    val call = state.calls[focusedId] ?: return
+    val now by vm.now.collectAsStateWithLifecycle()
+    val card = CallCardPresentation.make(call, null)
+    val duration = if (card.showsDuration) AppStatus.callDurationText(call, now) else null
+    val text = if (duration != null) {
+        stringResource(R.string.return_to_call_duration, card.remoteName, duration)
+    } else {
+        stringResource(R.string.return_to_call, card.remoteName)
+    }
+    val description = stringResource(R.string.return_to_call_a11y, card.remoteName, card.state.text)
+    Surface(
+        color = Colors.STATE_OK.color(),
+        contentColor = onStateOk(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .clickable(role = Role.Button, onClick = onReturn)
+            .testTag("returnToCallBar")
+            .semantics { contentDescription = description },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(DringgIcons.Phone, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Isolates the 1 Hz duration ticker to the full-screen call overlay so tabs and chrome do not recompose every second. */
 @Composable
 private fun CallsTabHost(
     vm: AppViewModel,
@@ -294,73 +355,65 @@ private fun CallsTabHost(
             dismiss = vm::dismissCall, dismissTransferMessage = vm::dismissTransferMessage, openTransfer = vm::openTransfer,
             sendTone = vm::sendTone, addCall = vm::addCall, openMicrophoneSettings = openAppSettings,
             moveAction = { id -> vm.moveAction(id, handoffInputs) }, openMove = vm::openMove,
+            onMinimize = vm::minimizeCallScreen,
         )
     }
-    CallsScreen(state, now, micGranted, callActions)
+    CallsScreen(state, now, micGranted, callActions, modifier = Modifier.testTag("callOverlay"))
 }
 
-/** Icon above label, equal widths, the selected section on an accent-tinted pill (refresh: icon navigation). */
+/** Icon above label, equal widths, the selected section on an accent-tinted pill (4 tabs, labels always visible). */
 @Composable
-internal fun BottomNavigation(selected: Tab, missed: Int, callsTitle: String, onSelect: (Tab) -> Unit) {
-    val labels = Tab.entries.map { tab ->
-        when (tab) {
-            Tab.Keypad -> stringResource(R.string.tab_keypad)
-            Tab.Calls -> callsTitle
-            Tab.History -> stringResource(R.string.tab_history)
-            Tab.Contacts -> stringResource(R.string.tab_contacts)
-            Tab.Settings -> stringResource(R.string.tab_settings)
-        }
-    }
-    val textMeasurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val direction = LocalLayoutDirection.current
-    val insets = NavigationBarDefaults.windowInsets
-    BoxWithConstraints {
-        val itemWidth = with(density) {
-            ((maxWidth.toPx() - insets.getLeft(density, direction) - insets.getRight(density, direction) -
-                8.dp.toPx() * (labels.size - 1)) / labels.size).toInt().coerceAtLeast(1)
-        }
-        val labelStyle = MaterialTheme.typography.labelMedium
-        val showLabels = remember(labels, itemWidth, labelStyle) {
-            labels.all { label ->
-                val layout = textMeasurer.measure(label, labelStyle,
-                    constraints = Constraints(maxWidth = itemWidth))
-                layout.lineCount <= 2 && (0 until layout.lineCount - 1).all { line ->
-                    label.getOrNull(layout.getLineEnd(line, visibleEnd = true))?.isWhitespace() == true
-                }
+internal fun BottomNavigation(selected: Tab, missed: Int, onSelect: (Tab) -> Unit) {
+    NavigationBar(containerColor = Colors.SURFACE.color()) {
+        for (t in Tab.entries) {
+            val icon = when (t) {
+                Tab.Keypad -> DringgIcons.Dialpad
+                Tab.History -> DringgIcons.History
+                Tab.Contacts -> DringgIcons.Contacts
+                Tab.Settings -> DringgIcons.Settings
             }
-        }
-        NavigationBar(containerColor = Colors.SURFACE.color()) {
-            for (t in Tab.entries) {
-                val icon = when (t) {
-                    Tab.Keypad -> DringgIcons.Dialpad
-                    Tab.Calls -> DringgIcons.Call
-                    Tab.History -> DringgIcons.History
-                    Tab.Contacts -> DringgIcons.Contacts
-                    Tab.Settings -> DringgIcons.Settings
-                }
-                val label = labels[t.ordinal]
-                val description = if (t == Tab.Calls && missed > 0) pluralStringResource(R.plurals.tab_calls_missed, missed, label, missed) else label
-                NavigationBarItem(
-                    selected = t == selected,
-                    onClick = { onSelect(t) },
-                    icon = {
-                        if (t == Tab.Calls && missed > 0) BadgedBox(badge = { Badge { Text(if (missed > 99) stringResource(R.string.badge_overflow) else missed.toString()) } }) { Icon(icon, null) }
-                        else Icon(icon, null)
-                    },
-                    label = if (showLabels) {
-                        { Text(label, modifier = Modifier.fillMaxWidth().testTag("tabLabel_${t.name}"), textAlign = TextAlign.Center) }
-                    } else null,
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Colors.ACCENT.color(),
-                        selectedTextColor = Colors.ACCENT.color(),
-                        indicatorColor = Colors.ACCENT_SUBTLE.color(),
-                        unselectedIconColor = Colors.TEXT_SECONDARY.color(),
-                        unselectedTextColor = Colors.TEXT_SECONDARY.color(),
-                    ),
-                    modifier = Modifier.testTag("tab_${t.name}").semantics { contentDescription = description },
-                )
+            val label = when (t) {
+                Tab.Keypad -> stringResource(R.string.tab_keypad)
+                Tab.History -> stringResource(R.string.tab_history)
+                Tab.Contacts -> stringResource(R.string.tab_contacts)
+                Tab.Settings -> stringResource(R.string.tab_settings)
             }
+            val description = if (t == Tab.History && missed > 0) pluralStringResource(R.plurals.tab_calls_missed, missed, label, missed) else label
+            NavigationBarItem(
+                selected = t == selected,
+                onClick = { onSelect(t) },
+                icon = {
+                    if (t == Tab.History && missed > 0) {
+                        BadgedBox(badge = {
+                            Badge(
+                                containerColor = Colors.STATE_ERROR.color(),
+                                contentColor = Colors.ON_DESTRUCTIVE.color(),
+                            ) {
+                                Text(if (missed > 99) stringResource(R.string.badge_overflow) else missed.toString())
+                            }
+                        }) { Icon(icon, null) }
+                    } else {
+                        Icon(icon, null)
+                    }
+                },
+                label = {
+                    Text(
+                        label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().testTag("tabLabel_${t.name}"),
+                        textAlign = TextAlign.Center,
+                    )
+                },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = Colors.ACCENT.color(),
+                    selectedTextColor = Colors.ACCENT.color(),
+                    indicatorColor = Colors.ACCENT_SUBTLE.color(),
+                    unselectedIconColor = Colors.TEXT_SECONDARY.color(),
+                    unselectedTextColor = Colors.TEXT_SECONDARY.color(),
+                ),
+                modifier = Modifier.testTag("tab_${t.name}").semantics { contentDescription = description },
+            )
         }
     }
 }

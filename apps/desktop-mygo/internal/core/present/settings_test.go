@@ -87,8 +87,7 @@ func TestTrayPreferencesDefaultOnAndPersist(t *testing.T) {
 // Rust: settings.rs::pane_list (From SettingsTests.SettingsModelTests)
 // CORE-333
 func TestSettingsPaneList(t *testing.T) {
-	// Logs is this app's own pane, after the three of the Rust list.
-	eqSlice(t, AllSettingsPanes(), []SettingsPane{SettingsPaneGeneral, SettingsPaneAccounts, SettingsPaneAudio, SettingsPaneLogs})
+	eqSlice(t, AllSettingsPanes(), []SettingsPane{SettingsPaneAccounts, SettingsPaneAudio, SettingsPaneGeneral, SettingsPaneLogs})
 	for _, p := range AllSettingsPanes() {
 		isTrue(t, p.Title(en) != "")
 	}
@@ -168,10 +167,10 @@ func TestSettingsPaneIDsAndFromStored(t *testing.T) {
 	for _, p := range AllSettingsPanes() {
 		ids = append(ids, p.ID())
 	}
-	eqSlice(t, ids, []string{"general", "accounts", "audio", "logs"})
-	eqSlice(t, []string{SettingsPaneLogs.Title(en), SettingsPaneLogs.Title(fr)}, []string{"Logs", "Journal"})
+	eqSlice(t, ids, []string{"accounts", "audio", "general", "logs"})
+	eqSlice(t, []string{SettingsPaneLogs.Title(en), SettingsPaneLogs.Title(fr)}, []string{"Diagnostics & About", "Diagnostic et à propos"})
 	eq(t, SettingsPaneFromStored(domain.Some("logs")), SettingsPaneLogs)
-	eqSlice(t, []string{SettingsPaneGeneral.Title(en), SettingsPaneAccounts.Title(en), SettingsPaneAudio.Title(en)}, []string{"General", "Accounts", "Audio"})
+	eqSlice(t, []string{SettingsPaneAccounts.Title(en), SettingsPaneAudio.Title(en), SettingsPaneGeneral.Title(en)}, []string{"Accounts", "Calling & Audio", "General"})
 	eq(t, SettingsPaneFromStored(domain.Some("audio")), SettingsPaneAudio)
 	eq(t, SettingsPaneFromStored(domain.Some("Audio")), SettingsPaneGeneral, "case-sensitive")
 	eq(t, SettingsPaneFromStored(domain.None[string]()), SettingsPaneGeneral)

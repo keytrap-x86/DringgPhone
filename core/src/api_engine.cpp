@@ -246,6 +246,18 @@ DG_API dg_status DG_CALL dg_engine_handle_network_change(dg_engine* engine) {
     });
 }
 
+DG_API dg_status DG_CALL dg_engine_set_dns_servers(dg_engine* engine, const char* dns_servers) {
+    return engine_call(engine, [dns_servers](Engine& e) -> dg_status {
+        if (!dns_servers) return fail(DG_ERR_INVALID_ARG, "dns_servers is NULL");
+        std::vector<dns::Server> servers;
+        std::string why;
+        if (!dns::parse_servers(dns_servers, servers, why)) {
+            return fail(DG_ERR_INVALID_ARG, "dns_servers: " + why);
+        }
+        return e.set_dns_servers(std::move(servers));
+    });
+}
+
 DG_API dg_status DG_CALL dg_engine_set_availability(dg_engine* engine, dg_availability availability) {
     const int32_t raw = abi_enum_value(availability);
     return engine_call(engine, [raw](Engine& impl) -> dg_status {

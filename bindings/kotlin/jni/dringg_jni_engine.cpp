@@ -316,4 +316,13 @@ DGJNI_FN(nHandleNetworkChange)(JNIEnv*, jclass, jlong handle) {
     });
 }
 
+DGJNI_FN(nSetDnsServers)(JNIEnv* env, jclass, jlong handle, jbyteArray dns_servers) {
+    return guarded([&]() -> jint {
+        DGJNI_ENGINE(e, handle);
+        CStr dns(env, dns_servers);
+        if (!dns.ok()) return DG_ERR_INTERNAL;
+        return dg_engine_set_dns_servers(e, dns.get());
+    });
+}
+
 } // extern "C"

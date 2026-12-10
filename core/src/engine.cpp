@@ -75,6 +75,7 @@ std::optional<Engine::RecoveryTimings> g_test_timings;  // guarded by g_timings_
 std::optional<Engine::IpFamilies> g_test_transport_families;
 std::optional<Engine::IpFamilies> g_test_network_families;
 std::shared_ptr<sysdns::Backend> g_test_backend;
+bool g_test_skip_system_dns_discovery = false;
 
 // Platforms whose host-name resolution goes through the system resolver
 // (sysdns::SipResolver) unless dg_engine_config.dns_servers is set.
@@ -184,7 +185,9 @@ void engine_thread_violation(const char* file, int line) {
 } // namespace detail
 
 Engine::Engine(EngineConfig config)
-    : config_(std::move(config)), events_(config_.on_event, config_.event_user_data) {}
+    : config_(std::move(config)),
+      events_(config_.on_event, config_.event_user_data),
+      explicit_dns_servers_(config_.dns_servers) {}
 
 Engine::~Engine() { stop(); }
 
@@ -441,15 +444,28 @@ void Engine::init_endpoint() {
     // privacy, NAT64 and VPN/split-DNS setups break. Explicit dns_servers keep
     // PJSIP's resolver on every platform.
     std::shared_ptr<sysdns::Backend> test_backend;
+    bool skip_discovery = false;
     {
         std::lock_guard<std::mutex> lock(g_timings_mutex);
         test_backend = g_test_backend;
+        skip_discovery = g_test_skip_system_dns_discovery;
     }
-    const bool system_dns = test_backend || (kSystemDnsByDefault && !config_.dns_servers);
+    const bool system_dns = test_backend || (kSystemDnsByDefault && !explicit_dns_servers_);
     std::string dns_source = "dns_servers";
     std::vector<dns::Server> dns;
-    if (!system_dns) dns = config_.dns_servers ? *config_.dns_servers : dns::discover_system(dns_source);
-    for (const auto& s : dns) ep_cfg.uaConfig.nameserver.push_back(s.ip);
+    if (!system_dns) {
+        if (explicit_dns_servers_) {
+            dns = *explicit_dns_servers_;
+        } else if (skip_discovery) {
+            dns_source = "skipped (test)";
+        } else {
+            dns = dns::discover_system(dns_source);
+        }
+    }
+    // PJSIP's resolver is created and owned through pjsip_endpt_set_resolver()
+    // in install_dns() below (not ep_cfg.uaConfig.nameserver) so it can be
+    // cleanly replaced on runtime DNS updates without leaving pjsua_var.resolver
+    // dangling.
     ep_cfg.logConfig.level = static_cast<unsigned>(pj_level);
     // PJSUA forwards to the writer only up to consoleLevel; with a writer set
     // nothing is printed to stdout.
@@ -621,6 +637,11 @@ void Engine::set_system_resolver_for_testing(std::shared_ptr<sysdns::Backend> ba
     g_test_backend = std::move(backend);
 }
 
+void Engine::set_skip_system_dns_discovery_for_testing(bool skip) {
+    std::lock_guard<std::mutex> lock(g_timings_mutex);
+    g_test_skip_system_dns_discovery = skip;
+}
+
 void Engine::handle_events(unsigned ms) {
     DG_ASSERT_ENGINE_THREAD();
     endpoint_->libHandleEvents(ms);
@@ -630,25 +651,62 @@ void Engine::handle_events(unsigned ms) {
 void Engine::install_dns(const std::vector<dns::Server>& servers) {
     DG_ASSERT_ENGINE_THREAD();
     pjsip_endpoint* endpt = pjsua_get_pjsip_endpt();
-    pj_dns_resolver* resolver = pjsip_endpt_get_resolver(endpt);
-    if (!resolver) {
-        // No resolver yet (none was known at start): create one; the SIP
-        // endpoint owns and destroys it.
-        pj_status_t st = pjsip_endpt_create_resolver(endpt, &resolver);
-        if (st == PJ_SUCCESS) st = pjsip_endpt_set_resolver(endpt, resolver);
-        if (st != PJ_SUCCESS) throw std::runtime_error("cannot create the DNS resolver (" + std::to_string(st) + ")");
-    }
+    pj_dns_resolver* old_resolver = pjsip_endpt_get_resolver(endpt);
+    // Recreating the resolver when the server list changes clears PJSIP's
+    // response cache (hrescache) and cancels pending queries to old servers.
+    const bool replace_resolver = old_resolver == nullptr || servers != dns_active_;
     std::vector<pj_str_t> names;
     std::vector<pj_uint16_t> ports;
+    names.reserve(servers.size());
+    ports.reserve(servers.size());
     for (const auto& s : servers) {
         names.push_back(pj_str(const_cast<char*>(s.ip.c_str())));  // copied into socket addresses
         ports.push_back(s.port);
     }
-    const pj_status_t st =
-        pj_dns_resolver_set_ns(resolver, static_cast<unsigned>(names.size()), names.data(), ports.data());
-    if (st != PJ_SUCCESS) throw std::runtime_error("cannot set the DNS servers (" + std::to_string(st) + ")");
+    if (replace_resolver) {
+        pj_dns_resolver* resolver = nullptr;
+        pj_status_t st = pjsip_endpt_create_resolver(endpt, &resolver);
+        if (st != PJ_SUCCESS) {
+            throw std::runtime_error("cannot create the DNS resolver (" + std::to_string(st) + ")");
+        }
+        st = pj_dns_resolver_set_ns(resolver, static_cast<unsigned>(names.size()), names.data(), ports.data());
+        if (st != PJ_SUCCESS) {
+            pj_dns_resolver_destroy(resolver, PJ_FALSE);
+            throw std::runtime_error("cannot set the DNS servers (" + std::to_string(st) + ")");
+        }
+        st = pjsip_endpt_set_resolver(endpt, resolver);
+        if (st != PJ_SUCCESS) {
+            pj_dns_resolver_destroy(resolver, PJ_FALSE);
+            throw std::runtime_error("cannot install the DNS resolver (" + std::to_string(st) + ")");
+        }
+        if (old_resolver) {
+            pj_dns_resolver_destroy(old_resolver, PJ_TRUE);
+        }
+    } else {
+        const pj_status_t st =
+            pj_dns_resolver_set_ns(old_resolver, static_cast<unsigned>(names.size()), names.data(), ports.data());
+        if (st != PJ_SUCCESS) {
+            throw std::runtime_error("cannot set the DNS servers (" + std::to_string(st) + ")");
+        }
+    }
     dns_active_ = servers;
     install_hosts();
+}
+
+dg_status Engine::set_dns_servers(std::vector<dns::Server> servers) {
+    DG_ASSERT_ENGINE_THREAD();
+    if (resolver_) {
+        return fail(DG_ERR_INVALID_STATE, "cannot set DNS servers while the system resolver is active");
+    }
+    const bool had_resolver = pjsip_endpt_get_resolver(pjsua_get_pjsip_endpt()) != nullptr;
+    install_dns(servers);
+    explicit_dns_servers_ = std::move(servers);
+    if (!had_resolver) {
+        log::info("DNS: asynchronous resolver with " + dns::describe(dns_active_) + " (updated at runtime)");
+    } else {
+        log::info("DNS: name servers now " + dns::describe(dns_active_) + " (updated at runtime)");
+    }
+    return DG_OK;
 }
 
 // Hosts-file entries (and RFC 6761 localhost) as resolver cache entries, since
@@ -712,8 +770,12 @@ void Engine::install_hosts() {
 void Engine::refresh_dns() {
     DG_ASSERT_ENGINE_THREAD();
     if (resolver_) return;  // the system resolver follows the network by itself
-    if (config_.dns_servers) {  // explicit list: kept as configured
-        install_hosts();
+    if (explicit_dns_servers_) {  // explicit list: keep latest configured servers and refresh hosts
+        if (*explicit_dns_servers_ != dns_active_ || pjsip_endpt_get_resolver(pjsua_get_pjsip_endpt()) == nullptr) {
+            install_dns(*explicit_dns_servers_);
+        } else {
+            install_hosts();
+        }
         return;
     }
     std::string source;

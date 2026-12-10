@@ -19,6 +19,7 @@ object EnglishStrings : Strings {
 
     override fun action(a: Action) = when (a) {
         Action.HandleNetworkChange -> "Handle network change"
+        Action.SetDnsServers -> "Update DNS servers"
         Action.ReadStatistics -> "Read call statistics"
         Action.StartEngine -> "Start phone engine"
         Action.AddAccount -> "Add account"

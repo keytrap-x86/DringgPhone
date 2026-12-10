@@ -148,10 +148,17 @@ public:
     static void set_transport_families_for_testing(std::optional<IpFamilies> families);
     static void set_network_families_for_testing(std::optional<IpFamilies> families);
     static void set_system_resolver_for_testing(std::shared_ptr<sysdns::Backend> backend);
+    static void set_skip_system_dns_discovery_for_testing(bool skip);
 
-    // Engine-thread only. With discovered (not explicit) DNS servers: re-reads
-    // the system resolvers and installs them in PJSIP's resolver (creating it
-    // if none existed). Called on dg_engine_handle_network_change.
+    // Engine-thread only. Replaces the engine's explicit DNS server list,
+    // creating PJSIP's resolver if missing and clearing stale cache entries
+    // when the list changes. Returns DG_ERR_INVALID_STATE in system DNS mode.
+    dg_status set_dns_servers(std::vector<dns::Server> servers);
+
+    // Engine-thread only. With explicit DNS servers: ensures they are installed
+    // and refreshes hosts entries. With discovered DNS servers: re-reads the
+    // system resolvers and installs them in PJSIP's resolver (creating it if
+    // none existed). Called on dg_engine_handle_network_change.
     void refresh_dns();
 
     // Name servers PJSIP's resolver currently uses (empty: blocking fallback).
@@ -247,6 +254,7 @@ private:
     // PJSUA transport ids [udp, tcp, tls][v4, v6]; -1 = none.
     int transport_ids_[3][2] = {{-1, -1}, {-1, -1}, {-1, -1}};
     std::unique_ptr<sysdns::SipResolver> resolver_;  // system DNS mode only
+    std::optional<std::vector<dns::Server>> explicit_dns_servers_;
     std::vector<dns::Server> dns_active_;
     std::chrono::steady_clock::time_point hosts_refresh_at_{};
     std::optional<SavedPjsipGlobals> saved_globals_;

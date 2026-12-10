@@ -207,6 +207,13 @@ class Store(internal val cfg: StoreConfig) {
      */
     fun handleNetworkChange(): IntentResult<Unit> = performResult(Action.HandleNetworkChange) { it.handleNetworkChange() }
 
+    /**
+     * Replaces the core's explicit DNS servers at runtime (1..4 IP literals). Best effort: a failure is returned,
+     * not shown as a global error banner.
+     */
+    fun setDnsServers(servers: List<String>): IntentResult<Unit> =
+        performResult(Action.SetDnsServers) { it.setDnsServers(servers) }
+
     /** RTP counters of a live call, null when unavailable. */
     fun statistics(call: CallId): CallStatistics? = performResult(Action.ReadStatistics) { it.statistics(call) }.getOrNull()
 

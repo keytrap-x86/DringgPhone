@@ -5,7 +5,7 @@ import org.dringg.app.core.presentation.Field
 
 /** Operations the user triggers; a failure is titled "<action> failed" ([Strings.actionFailed]). */
 enum class Action {
-    HandleNetworkChange, ReadStatistics, StartEngine, AddAccount, RemoveAccount, Register, Unregister, SaveAccount, DeleteAccount,
+    HandleNetworkChange, SetDnsServers, ReadStatistics, StartEngine, AddAccount, RemoveAccount, Register, Unregister, SaveAccount, DeleteAccount,
     UpdateAccount, ReadSavedPassword, SavePassword, DeleteSavedPassword, ReadSavedAccounts, PlaceCall, Answer, HangUp, Hold,
     SwitchCall, Mute, Unmute, SendTone, Transfer, LoadHistory, DeleteHistoryEntry, ClearHistory, CallBack, SubscribePresence, UnsubscribePresence,
 }

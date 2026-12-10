@@ -2,6 +2,8 @@
 #include <doctest/doctest.h>
 
 #include "dns_config.hpp"
+#include "engine.hpp"
+#include "system_resolver.hpp"
 #include "test_support.hpp"
 
 #include <algorithm>
@@ -599,4 +601,175 @@ TEST_CASE("unanswered DNS with 1, 2 and 4 blackholed servers: status, reason and
         CHECK(dg_engine_destroy(h) == DG_OK);
         for (auto& s : servers) s->stop();
     }
+}
+
+TEST_CASE("dg_engine_set_dns_servers validation errors") {
+    CHECK(dg_engine_set_dns_servers(nullptr, "1.1.1.1") == DG_ERR_INVALID_ARG);
+
+    dg_engine_config c = dgtest::base_config();
+    c.dns_servers = "1.1.1.1";
+    dg_engine* h = nullptr;
+    REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+
+    CHECK(dg_engine_set_dns_servers(h, nullptr) == DG_ERR_INVALID_ARG);
+    CHECK(std::string(dg_last_error_message()).find("dns_servers") != std::string::npos);
+
+    const std::vector<const char*> bad = {
+        "", " 1.1.1.1", "1.1.1.1 ", "1.1.1.1, 8.8.8.8", "dns.google", "0.0.0.0",
+        "[::]", "1.1.1.1:0", "1.1.1.1:65536", "fe80::1%en0",
+        "1.1.1.1,1.1.1.2,1.1.1.3,1.1.1.4,1.1.1.5",
+    };
+    for (const char* v : bad) {
+        CAPTURE(v);
+        CHECK(dg_engine_set_dns_servers(h, v) == DG_ERR_INVALID_ARG);
+        CHECK(std::string(dg_last_error_message()).find("dns_servers") != std::string::npos);
+    }
+
+    CHECK(dg_engine_destroy(h) == DG_OK);
+}
+
+TEST_CASE("dg_engine_set_dns_servers replaces active nameservers and clears stale cache") {
+    dgtest::UdpSink registrar1;
+    dgtest::UdpSink registrar2;
+    REQUIRE(registrar1.valid());
+    REQUIRE(registrar2.valid());
+
+    DnsResponder dns1(false);
+    REQUIRE(dns1.port() != 0);
+    dns1.add_name("switch.test");
+    dns1.add_srv("_sip._udp.switch.test", registrar1.port, "sip1.switch.test");
+    dns1.add_a("sip1.switch.test", 127, 0, 0, 1);
+    dns1.start();
+
+    DnsResponder dns2(false);
+    REQUIRE(dns2.port() != 0);
+    dns2.add_name("switch.test");
+    dns2.add_srv("_sip._udp.switch.test", registrar2.port, "sip2.switch.test");
+    dns2.add_a("sip2.switch.test", 127, 0, 0, 1);
+    dns2.start();
+
+    struct ResetTimings {
+        ~ResetTimings() { dringg::Engine::set_recovery_timings_for_testing(std::nullopt); }
+    } reset_timings;
+    dringg::Engine::set_recovery_timings_for_testing(dringg::Engine::RecoveryTimings{
+        std::chrono::milliseconds(50), std::chrono::milliseconds(50), std::chrono::milliseconds(5000)});
+
+    dgtest::LogCapture log;
+    dg_engine_config c = dgtest::base_config();
+    const std::string initial_servers = loopback(dns1.port());
+    c.dns_servers = initial_servers.c_str();
+    c.on_log = &dgtest::LogCapture::callback;
+    c.log_user_data = &log;
+    dg_engine* h = nullptr;
+    REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+
+    dg_account_config a = dgtest::account_config("alice", "switch.test");
+    a.register_on_add = 1;
+    dg_account_id id = 0;
+    REQUIRE(dg_account_add(h, &a, &id) == DG_OK);
+
+    std::string datagram1;
+    REQUIRE(registrar1.wait_datagram(std::chrono::seconds(10), &datagram1));
+    CHECK(datagram1.rfind("REGISTER sip:switch.test", 0) == 0);
+    CHECK(dns1.queried("_sip._udp.switch.test", kTypeSrv));
+
+    // Switch DNS servers at runtime (stale 60s TTL cache from dns1 must be cleared).
+    const std::string updated_servers = loopback(dns2.port());
+    REQUIRE(dg_engine_set_dns_servers(h, updated_servers.c_str()) == DG_OK);
+    REQUIRE(dg_engine_handle_network_change(h) == DG_OK);
+
+    std::string datagram2;
+    const bool arrived2 = registrar2.wait_datagram(std::chrono::seconds(10), &datagram2);
+    CHECK(dg_engine_destroy(h) == DG_OK);
+    dns1.stop();
+    dns2.stop();
+
+    REQUIRE(arrived2);
+    CHECK(datagram2.rfind("REGISTER sip:switch.test", 0) == 0);
+    CHECK(dns2.queried("_sip._udp.switch.test", kTypeSrv));
+    CHECK(dns2.queried("sip2.switch.test", kTypeA));
+
+    bool logged_update = false;
+    for (const auto& l : log.snapshot()) {
+        logged_update |= l.find("DNS: name servers now") != std::string::npos;
+    }
+    CHECK(logged_update);
+}
+
+TEST_CASE("dg_engine_set_dns_servers creates resolver dynamically after offline start") {
+    dgtest::UdpSink registrar;
+    REQUIRE(registrar.valid());
+    DnsResponder dns(false);
+    REQUIRE(dns.port() != 0);
+    dns.add_name("offline-start.test");
+    dns.add_srv("_sip._udp.offline-start.test", registrar.port, "sip.offline-start.test");
+    dns.add_a("sip.offline-start.test", 127, 0, 0, 1);
+    dns.start();
+
+    struct ResetDiscovery {
+        ~ResetDiscovery() { dringg::Engine::set_skip_system_dns_discovery_for_testing(false); }
+    } reset_discovery;
+    dringg::Engine::set_skip_system_dns_discovery_for_testing(true);
+
+    dgtest::LogCapture log;
+    dg_engine_config c = dgtest::base_config();
+    c.dns_servers = nullptr;
+    c.on_log = &dgtest::LogCapture::callback;
+    c.log_user_data = &log;
+    dg_engine* h = nullptr;
+    REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+
+#if !defined(__APPLE__)
+    bool warned_blocking = false;
+    for (const auto& l : log.snapshot()) {
+        warned_blocking |= l.find("BLOCKING getaddrinfo") != std::string::npos;
+    }
+    CHECK(warned_blocking);
+
+    const std::string servers = loopback(dns.port());
+    REQUIRE(dg_engine_set_dns_servers(h, servers.c_str()) == DG_OK);
+
+    dg_account_config a = dgtest::account_config("alice", "offline-start.test");
+    a.register_on_add = 1;
+    dg_account_id id = 0;
+    REQUIRE(dg_account_add(h, &a, &id) == DG_OK);
+
+    std::string datagram;
+    const bool arrived = registrar.wait_datagram(std::chrono::seconds(10), &datagram);
+    CHECK(dg_engine_destroy(h) == DG_OK);
+    dns.stop();
+
+    REQUIRE(arrived);
+    CHECK(datagram.rfind("REGISTER sip:offline-start.test", 0) == 0);
+    CHECK(dns.queried("_sip._udp.offline-start.test", kTypeSrv));
+    CHECK(dns.queried("sip.offline-start.test", kTypeA));
+#else
+    CHECK(dg_engine_set_dns_servers(h, "1.1.1.1") == DG_ERR_INVALID_STATE);
+    CHECK(dg_engine_destroy(h) == DG_OK);
+    dns.stop();
+#endif
+}
+
+TEST_CASE("dg_engine_set_dns_servers rejects update when sysdns::SipResolver is active") {
+    class DummyBackend final : public dringg::sysdns::Backend {
+    public:
+        dringg::sysdns::Answer lookup(const dringg::sysdns::Query&) override { return {}; }
+    };
+    struct ResetResolver {
+        ~ResetResolver() { dringg::Engine::set_system_resolver_for_testing(nullptr); }
+    } reset_resolver;
+    dringg::Engine::set_system_resolver_for_testing(std::make_shared<DummyBackend>());
+
+    dg_engine_config c = dgtest::base_config();
+    c.dns_servers = nullptr;
+    dg_engine* h = nullptr;
+    REQUIRE(dg_engine_create(&c, &h) == DG_OK);
+
+    CHECK(dg_engine_set_dns_servers(h, "1.1.1.1") == DG_ERR_INVALID_STATE);
+    CHECK(std::string(dg_last_error_message()).find("system resolver") != std::string::npos);
+    // Validation errors still report DG_ERR_INVALID_ARG.
+    CHECK(dg_engine_set_dns_servers(h, "not-an-ip") == DG_ERR_INVALID_ARG);
+    CHECK(dg_engine_set_dns_servers(h, nullptr) == DG_ERR_INVALID_ARG);
+
+    CHECK(dg_engine_destroy(h) == DG_OK);
 }

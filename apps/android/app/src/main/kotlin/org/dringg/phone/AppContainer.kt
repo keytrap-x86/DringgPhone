@@ -18,6 +18,7 @@ import org.dringg.app.core.domain.Event
 import org.dringg.app.core.domain.PresentableError
 import org.dringg.app.core.engine.EngineClient
 import org.dringg.app.core.intents.IntentQueue
+import org.dringg.app.core.intents.IntentResult
 import org.dringg.app.core.intents.NetworkCoordinator
 import org.dringg.app.core.intents.Store
 import org.dringg.app.core.intents.StoreConfig
@@ -40,6 +41,8 @@ import org.dringg.phone.engine.StartupFailure
 import org.dringg.phone.engine.StartupStage
 import org.dringg.phone.platform.AndroidClock
 import org.dringg.phone.platform.AndroidNetworkMonitor
+import org.dringg.phone.platform.NetworkMonitor
+import org.dringg.phone.platform.NetworkReading
 import org.dringg.phone.platform.SharedPreferencesStore
 import org.dringg.phone.platform.SystemCaBundle
 import org.dringg.phone.security.AesGcmCipherBox
@@ -70,7 +73,7 @@ class AppContainer(
     val engineMode: EngineMode,
     /** Creates the engine (off the main thread); `onEvent` is the store's event sink. */
     private val engineFactory: (onEvent: (Event) -> Unit, onLog: (org.dringg.app.core.presentation.LogSeverity, String) -> Unit) -> EngineClient,
-    private val network: AndroidNetworkMonitor? = null,
+    private val network: NetworkMonitor? = null,
     val appVersion: String = "",
     /** Prepares TLS trust before the engine starts (exports the system CAs); null when the engine has no TLS. */
     private val tlsTrust: (() -> Pair<TlsTrustSummary, String?>)? = null,
@@ -78,6 +81,7 @@ class AppContainer(
     val callIntegration: CallIntegration = NoCallIntegration,
     val contactsRepository: org.dringg.app.core.contacts.ContactsRepository = org.dringg.app.core.contacts.MemoryContactsRepository(),
     private val startupAllowed: () -> Boolean = { true },
+    networkCoalesceSecs: Double = 1.0,
 ) {
     val holder = EngineHolder()
     val store = Store(StoreConfig(holder, clock, secrets, prefs, identity))
@@ -86,7 +90,7 @@ class AppContainer(
     @OptIn(ExperimentalCoroutinesApi::class)
     val queue = IntentQueue(scope, Dispatchers.IO.limitedParallelism(1))
     val logs = LogRingBuffer(1000)
-    val coordinator = NetworkCoordinator(1.0)
+    val coordinator = NetworkCoordinator(networkCoalesceSecs)
     private val incomingAvailability = IncomingAvailabilityGuard(
         state = { store.state },
         hostedEnabled = { id -> HostedGatewaySupport.controllerFor(this)?.desiredEnabled(id) },
@@ -146,9 +150,10 @@ class AppContainer(
     /** Whether the bundle file exists right now (Diagnostics shows presence, never contents). */
     fun tlsBundleExists(): Boolean = tlsBundlePath?.let { File(it).isFile } ?: false
 
-    /** The DNS servers the engine was created with (the core keeps an explicit list until it is re-created). */
-    @Volatile private var engineDnsServers: List<String>? = null
-    @Volatile private var lastDnsWarning: List<String>? = null
+    /** The DNS servers currently applied to the running engine (updated at runtime on network changes). */
+    private val dnsLock = Any()
+    private var engineDnsServers: List<String>? = null
+    private var pendingDnsServers: List<String>? = null
     private var pollJob: Job? = null
     @Volatile private var started = false
     @Volatile private var manuallyExiting = false
@@ -171,7 +176,11 @@ class AppContainer(
                     tlsBundlePath = path
                 }
                 stage = StartupStage.NetworkSnapshot
-                engineDnsServers = network?.readNow()?.dnsServers
+                val initialDns = network?.readNow()?.dnsServers
+                synchronized(dnsLock) {
+                    engineDnsServers = initialDns
+                    pendingDnsServers = initialDns
+                }
                 stage = StartupStage.EngineCreation
                 engineFactory({ event ->
                     if (manuallyExiting || !startupAllowed()) return@engineFactory
@@ -235,28 +244,61 @@ class AppContainer(
         n.start { reading ->
             if (manuallyExiting || !startupAllowed()) return@start
             networkSummary = reading.summary
-            noteDnsChange(reading.dnsServers)
-            coordinator.receivePath(store, reading.snapshot, clock.now())
+            val dnsChanged = updateDnsIfNeeded(reading)
+            coordinator.receivePath(store, reading.snapshot, clock.now(), dnsChanged = dnsChanged)
             schedulePoll()
         }
     }
 
     /**
-     * The core keeps the DNS servers it was created with (dringg.h: an explicit list is kept across network changes;
-     * re-create the engine to change it). Re-creating the engine here is not done: it would end live calls and the store
-     * would have to re-add every account, so a change is only logged (Diagnostics) and the next app start uses the new
-     * servers. IP-literal servers and accounts are unaffected.
+     * Pushes updated DNS servers to the running native engine on the serial [queue] before [coordinator] triggers
+     * `store.handleNetworkChange()`. Empty server lists (offline) are never sent so the engine keeps its last known
+     * servers until a satisfied network provides valid ones.
      */
-    private fun noteDnsChange(now: List<String>) {
-        val started = engineDnsServers ?: return
-        if (now.isEmpty() || now == started || now == lastDnsWarning) return
-        lastDnsWarning = now
-        logs.append(
-            org.dringg.app.core.presentation.LogSeverity.Warn,
-            "[app] the network's DNS servers changed (${started.size} -> ${now.size} servers); the engine keeps the ones it " +
-                "started with until the app is restarted",
-            clock.now(),
-        )
+    private fun updateDnsIfNeeded(reading: NetworkReading): Boolean {
+        if (!reading.snapshot.satisfied) return false
+        val now = reading.dnsServers
+        if (now.isEmpty()) return false
+        val shouldSubmit = synchronized(dnsLock) {
+            val current = pendingDnsServers ?: engineDnsServers ?: return false
+            if (now == current) false else {
+                pendingDnsServers = now
+                true
+            }
+        }
+        if (!shouldSubmit) return false
+        val queued = queue.offer {
+            if (manuallyExiting || !startupAllowed()) return@offer
+            val previous = synchronized(dnsLock) { engineDnsServers } ?: emptyList()
+            if (now == previous) return@offer
+            when (val r = store.setDnsServers(now)) {
+                is IntentResult.Ok -> {
+                    synchronized(dnsLock) { engineDnsServers = now }
+                    logs.append(
+                        org.dringg.app.core.presentation.LogSeverity.Info,
+                        "[app] updated DNS servers (${previous.size} -> ${now.size} servers)",
+                        clock.now(),
+                    )
+                }
+                is IntentResult.Err -> {
+                    synchronized(dnsLock) {
+                        if (pendingDnsServers == now) pendingDnsServers = engineDnsServers
+                    }
+                    logs.append(
+                        org.dringg.app.core.presentation.LogSeverity.Warn,
+                        "[app] failed to update DNS servers (${previous.size} -> ${now.size} servers): ${r.error.detail}",
+                        clock.now(),
+                    )
+                }
+            }
+        }
+        if (!queued) {
+            synchronized(dnsLock) {
+                if (pendingDnsServers == now) pendingDnsServers = engineDnsServers
+            }
+            return false
+        }
+        return true
     }
 
     /** The app returned to the foreground: re-register (coalesced like a wake on the desktop). */

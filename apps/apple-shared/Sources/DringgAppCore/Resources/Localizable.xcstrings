@@ -1113,16 +1113,6 @@
         }
       }
     },
-    "%@ (not connected)" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ (non connecté)"
-          }
-        }
-      }
-    },
     "%@ failed" : {
       "localizations" : {
         "fr" : {
@@ -1213,32 +1203,12 @@
         }
       }
     },
-    "Account %lld" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Compte %lld"
-          }
-        }
-      }
-    },
     "Account unavailable" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Compte indisponible"
-          }
-        }
-      }
-    },
-    "Accounts" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comptes"
           }
         }
       }
@@ -1319,26 +1289,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Répondre"
-          }
-        }
-      }
-    },
-    "Apply audio devices" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appliquer les périphériques audio"
-          }
-        }
-      }
-    },
-    "Audio" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Audio"
           }
         }
       }
@@ -1503,16 +1453,6 @@
         }
       }
     },
-    "Calls" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appels"
-          }
-        }
-      }
-    },
     "Clear call history" : {
       "localizations" : {
         "fr" : {
@@ -1653,76 +1593,6 @@
         }
       }
     },
-    "Disabled" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Désactivé"
-          }
-        }
-      }
-    },
-    "Dringg Phone: an account is not registered" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dringg Phone : un compte n’est pas enregistré"
-          }
-        }
-      }
-    },
-    "Dringg Phone: in a call" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dringg Phone : en appel"
-          }
-        }
-      }
-    },
-    "Dringg Phone: incoming call" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dringg Phone : appel entrant"
-          }
-        }
-      }
-    },
-    "Dringg Phone: no accounts" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dringg Phone : aucun compte"
-          }
-        }
-      }
-    },
-    "Dringg Phone: registered" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dringg Phone : enregistré"
-          }
-        }
-      }
-    },
-    "Dringg Phone: registering" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dringg Phone : enregistrement en cours"
-          }
-        }
-      }
-    },
     "duration %@" : {
       "localizations" : {
         "fr" : {
@@ -1823,16 +1693,6 @@
         }
       }
     },
-    "Error" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erreur"
-          }
-        }
-      }
-    },
     "Failed" : {
       "localizations" : {
         "fr" : {
@@ -1873,27 +1733,7 @@
         }
       }
     },
-    "General" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Général"
-          }
-        }
-      }
-    },
     "Hang up" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Raccrocher"
-          }
-        }
-      }
-    },
-    "Hang Up" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -1949,16 +1789,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Appel entrant"
-          }
-        }
-      }
-    },
-    "Incoming call on %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appel entrant sur %@"
           }
         }
       }
@@ -2053,16 +1883,6 @@
         }
       }
     },
-    "Microphone “%@” is not connected. The system default is used until it is back." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le micro « %@ » n’est pas connecté. Le périphérique par défaut du système est utilisé jusqu’à son retour."
-          }
-        }
-      }
-    },
     "Microphone access is off — the other party cannot hear you" : {
       "localizations" : {
         "fr" : {
@@ -2139,16 +1959,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucun compte n’est enregistré."
-          }
-        }
-      }
-    },
-    "No accounts" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun compte"
           }
         }
       }
@@ -2283,16 +2093,6 @@
         }
       }
     },
-    "Not started" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Non démarré"
-          }
-        }
-      }
-    },
     "Off" : {
       "localizations" : {
         "fr" : {
@@ -2383,16 +2183,6 @@
         }
       }
     },
-    "Password required" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mot de passe requis"
-          }
-        }
-      }
-    },
     "Place call" : {
       "localizations" : {
         "fr" : {
@@ -2423,16 +2213,6 @@
         }
       }
     },
-    "Read audio devices" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lire les périphériques audio"
-          }
-        }
-      }
-    },
     "Read saved accounts" : {
       "localizations" : {
         "fr" : {
@@ -2449,16 +2229,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lire le mot de passe enregistré"
-          }
-        }
-      }
-    },
-    "Refresh audio devices" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Actualiser les périphériques audio"
           }
         }
       }
@@ -2563,16 +2333,6 @@
         }
       }
     },
-    "Select audio device" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sélectionner le périphérique audio"
-          }
-        }
-      }
-    },
     "Send tone" : {
       "localizations" : {
         "fr" : {
@@ -2609,16 +2369,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Signalisation : non chiffrée"
-          }
-        }
-      }
-    },
-    "Speaker “%@” is not connected. The system default is used until it is back." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le haut-parleur « %@ » n’est pas connecté. Le périphérique par défaut du système est utilisé jusqu’à son retour."
           }
         }
       }
@@ -2679,26 +2429,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Système"
-          }
-        }
-      }
-    },
-    "System default" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Défaut du système"
-          }
-        }
-      }
-    },
-    "System default (%@)" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Défaut du système (%@)"
           }
         }
       }

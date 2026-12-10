@@ -154,4 +154,12 @@ final class MicrophonePromptTests: XCTestCase {
     func testDefaultStoreNeverPrompts() {
         XCTAssertEqual(NoMicrophonePrompt().current(), .authorized, "tests and previews must never reach AVCaptureDevice")
     }
+
+    func testMicrophoneAccessRules() {
+        XCTAssertTrue(MicrophoneAccess.denied.isBlocked); XCTAssertTrue(MicrophoneAccess.restricted.isBlocked)
+        XCTAssertFalse(MicrophoneAccess.authorized.isBlocked); XCTAssertFalse(MicrophoneAccess.notDetermined.isBlocked)
+        XCTAssertEqual(MicrophoneAccess.denied.headline, "Microphone access is off \u{2014} the other party cannot hear you")
+        XCTAssertTrue(MicrophoneAccess.settingsURL.absoluteString.hasSuffix("Privacy_Microphone"))
+        XCTAssertNotNil(MicrophoneAccess.restricted.detail)
+    }
 }

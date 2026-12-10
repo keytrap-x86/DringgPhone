@@ -53,7 +53,7 @@ public final class AppStore: ContactPresenceClient {
     @ObservationIgnored private static let log = Logger(subsystem: AppIdentity.current.logSubsystem, category: "store")
 
     /// `legacy` is the old `accounts.json` to migrate into the core database (nil = none). `microphone` is asked for
-    /// access before the first call; the default never asks (tests); the app passes `SystemMicrophonePermission`.
+    /// access before the first call; the default never asks (tests); the app passes a platform `MicrophonePermissionChecking`.
     public init(factory: @escaping EngineFactory, clock: @escaping @Sendable () -> Date = { Date() },
                 secrets: any SecretStore = InMemorySecretStore(), legacy: LegacyMigration? = nil,
                 microphone: any MicrophonePermissionChecking = NoMicrophonePrompt(),

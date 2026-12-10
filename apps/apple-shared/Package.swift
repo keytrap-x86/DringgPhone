@@ -25,12 +25,11 @@ let package = Package(
             dependencies: [.product(name: "DringgKit", package: "swift")],
             resources: [.process("Resources")]
         ),
-        // Apple-framework implementations that compile unchanged on macOS and iOS (Security, UserNotifications,
-        // AVFoundation, Network). No AppKit, UIKit or SwiftUI.
+        // Apple-framework implementations that compile unchanged on macOS and iOS (Security, Network, CryptoKit).
+        // No AppKit, UIKit or SwiftUI.
         .target(
             name: "DringgAppleServices",
-            dependencies: ["DringgAppCore", .product(name: "DringgKit", package: "swift")],
-            resources: [.process("Resources")]
+            dependencies: ["DringgAppCore", .product(name: "DringgKit", package: "swift")]
         ),
         .testTarget(name: "DringgAppCoreTests", dependencies: ["DringgAppCore"]),
         .testTarget(name: "DringgAppleServicesTests", dependencies: ["DringgAppleServices", "DringgAppCore"]),

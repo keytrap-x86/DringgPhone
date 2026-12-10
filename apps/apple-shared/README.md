@@ -5,7 +5,7 @@ A SwiftPM package (swift-tools 6.0, Swift 6 mode, macOS 14, iOS 17) with two lib
 | Target | Purpose | May import |
 |---|---|---|
 | `DringgAppCore` | Pure logic: store, reducer, models, presentation, tokens, preferences. | `Foundation`, `Observation`, `os`, `DringgKit` only |
-| `DringgAppleServices` | Implementations on Apple frameworks that exist on macOS AND iOS. | Core + `Security`, `UserNotifications`, `AVFoundation`, `Network`, `CryptoKit`; never AppKit, UIKit, SwiftUI |
+| `DringgAppleServices` | Implementations on Apple frameworks that exist on macOS AND iOS. | Core + `Security`, `Network`, `CryptoKit`; never AppKit, UIKit, SwiftUI |
 
 iOS 17 is the floor because the store and the models use `@Observable` (Observation: iOS 17, macOS 14). The binding package
 (`bindings/swift`, `DringgKit`) declares iOS 16, which is lower and therefore compatible.
@@ -21,11 +21,11 @@ target's sources and fails on a violation; `DringgAppleServices` is checked for 
 - `Store/` `AppStore` (`@MainActor @Observable`), `Models`, pure `reduce`, `EngineClient` (+ the DringgKit-backed client), `AccountStorage`,
   `RegistrationNotice`.
 - `Accounts/` `AccountForm`, `StoredAccount`, `LegacyAccounts`, the `SecretStore` protocol and `InMemorySecretStore`.
-- `DesignSystem/` `StatePresentation`, tokens (`Tokens.swift`, `Colors.swift`, `LevelMath.swift`, `MobileTokens.swift`).
-- `DialPad/`, `CallCard/`, `CallList/`, `History/`, `Transfer/` (pure rules, presentation, models), `MenuBar/` (`MenuBarState`, `MenuBarModel`,
-  `QuitPolicy`, `DockBadge`), `Notifications/` (`NotificationText`, `CallNotifier`, `NotificationCenterProtocol`, the no-op center),
+- `DesignSystem/` `StatePresentation`, tokens (`Tokens.swift`, `Colors.swift`, `MobileTokens.swift`).
+- `DialPad/`, `CallCard/`, `CallList/`, `History/`, `Transfer/` (pure rules, presentation, models),
+  `Notifications/` (`NotificationText`),
   `Network/` (`NetworkPathSnapshot`, `PathChangePolicy`, `NetworkMonitor`, the `NetworkPathSource`/`WakeSource` protocols),
-  `Audio/` (`AudioPreference`, `AudioDeviceModel`, `AudioHardwareMonitor` protocol, `MicrophoneAccess`), `Settings/`, `App/`
+  `Audio/` (`AudioNotice`, `MicrophoneAccess`), `App/`
   (`AppIdentity`, `AppPreferences`, `AppearanceMode`), `Push/` (PUSH-002: `PushCallMachine` = the pure push <-> INVITE rules with
   `PushPayload`/`PushCallCommand`/`PushDiagnostics`; `GatewaySettings` + `UserDefaultsGatewaySettingsStore`, `VoIPPushIdentity`
   (Team ID from `AppIdentifierPrefix`, token hex, push parameters), `GatewayCertificate` (CA import), `BackgroundCallsStatus`).
@@ -100,8 +100,7 @@ fields never reach a log or storage; every type carrying them prints `<redacted>
 `HandoffWireTests`, `HandoffPresentationTests`, `HandoffCoordinatorTests`, `HandoffGatewayClientTests` and one
 `HostedGatewayTests` case (the park ring-back stays answerable while another device is master).
 
-`DringgAppleServices/`: `KeychainSecretStore`, `SystemNotificationCenter` + `makeDefaultNotificationCenter()`,
-`SystemMicrophonePermission`, `SystemPathSource` (`NWPathMonitor`) and the `NWPath` initialiser of `NetworkPathSnapshot`.
+`DringgAppleServices/`: `KeychainSecretStore`, `HostedInstallationCrypto`, `FileContactsRepository`, `SystemPathSource` (`NWPathMonitor`) and the `NWPath` initialiser of `NetworkPathSnapshot`.
 
 `Contacts/ContactsModel.swift` supplies the local address-book model and UTF-8 CSV interchange used by iOS. The model
 requires a successful load before mutation and changes its visible snapshot only after the repository saves. The
@@ -115,8 +114,7 @@ Not here, platform specific: SwiftUI/AppKit views, AppDelegate, status item, win
 hot-plug monitor, `NSWorkspace` wake source, `UNUserNotificationCenterDelegate` (uses `NSApp.isActive`). The iOS app supplies UIKit
 equivalents (for example a `UIApplication` lifecycle based wake/foreground source, `AVAudioSession` route monitoring, CallKit).
 
-Models that need a platform piece take it as an initialiser argument instead of a default: `AudioDeviceModel(store:monitor:permission:)`,
-`NetworkMonitor(store:paths:wake:)`, `SettingsModel(opener:)`.
+Models that need a platform piece take it as an initialiser argument instead of a default: `NetworkMonitor(store:paths:wake:)`.
 
 ## Token sets
 - Desktop (`DGSpace`, `DGRadius`, `DGStroke`, `DGSize`, `DGTypeStyle`, `DGMotion`, `DGElevation`, `DGColor`/`ColorToken`): the values of
@@ -132,7 +130,7 @@ Models that need a platform piece take it as an initialiser argument instead of 
 ## How the iOS app consumes it
 The Xcode project of the iOS app adds this package as a local Swift package and links `DringgAppCore` and `DringgAppleServices`
 (SwiftPM alone cannot produce an iOS app bundle). View controllers render display models from the presentation types and forward
-intents to `AppStore`; no logic in view controllers. The iOS app creates `AudioDeviceModel` / `NetworkMonitor` / `SettingsModel` with its
+intents to `AppStore`; no logic in view controllers. The iOS app creates `NetworkMonitor` with its
 own platform sources. Building for iOS needs the iOS slices in `build/apple/DringgCore.xcframework` (BUILD-050).
 
 ## Build and test
@@ -146,11 +144,10 @@ with a throw-away service name.
 
 ## Languages
 
-User-facing text is in String Catalogs: `Sources/DringgAppCore/Resources/Localizable.xcstrings` and
-`Sources/DringgAppleServices/Resources/Localizable.xcstrings` (English is the development language, the key is the English text;
+User-facing text is in the String Catalog `Sources/DringgAppCore/Resources/Localizable.xcstrings` (English is the development language, the key is the English text;
 French is the first translation). Code writes `L("English text")` (see `Strings.swift`, which always reads the target's own
 `Bundle.module`); interpolations become format arguments and plurals are catalog variations. Adding a language = adding its
-translations to the catalogs (here, in `apps/ios` and the two `InfoPlist.xcstrings`); `LocalizationTests` fail while
+translations to the catalogs (here, in `apps/ios` and `InfoPlist.xcstrings`); `LocalizationTests` fail while
 a key lacks a translation or a key used in code is missing. Tests run in English (`AppLanguage.override`, pinned under XCTest);
 `AppLanguage.with("fr") { ... }` checks another language. Building needs Xcode (`xcstringstool`); the command-line tools alone cannot
 compile catalogs.

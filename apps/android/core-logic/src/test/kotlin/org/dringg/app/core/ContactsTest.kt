@@ -112,4 +112,45 @@ class ContactsTest {
             assertEquals("broken", file.readText())
         } finally { file.delete(); dir.delete() }
     }
+    @Test fun searchIndexStaysConsistentAcrossUnicodePhoneAndMutations() {
+        val repo = Repo()
+        val m = model(repo)
+        assertTrue(m.search("").isEmpty())
+        assertTrue(m.search("   ").isEmpty())
+
+        val elodie = m.save(null, ContactDraft("Élodie", "+33 (1) 23-45", "Elodie@Example.ORG", "Support équipe"))
+        val bob = m.save(null, ContactDraft("Bob", "(555) 123-4567", "bob@example.com", "Sales"))
+
+        assertEquals(2, m.search("").size)
+        assertEquals(2, m.search("   ").size)
+        assertEquals(listOf(elodie), m.search("éLO"))
+        assertEquals(listOf(elodie), m.search("ÉQUIPE"))
+        assertEquals(listOf(elodie), m.search("(1) 23-45"))
+        assertEquals(listOf(elodie), m.search("+33 (1) 23-45"))
+        assertEquals(listOf(bob), m.search("555-123-4567"))
+        assertTrue(m.search("no-match").isEmpty())
+
+        val updated = m.save(elodie.id, ContactDraft("Zara Updated", "+44 (20) 7946-0958", "zara@newdomain.io", "Updated"))
+        assertTrue(m.search("éLO").isEmpty())
+        assertEquals(listOf(updated), m.search("zara"))
+        assertEquals(listOf(updated), m.search("+44 (20) 7946"))
+
+        assertEquals(ContactImportResult(1, 0), m.importCsv("name,address,email,notes\r\nCharlie,+1 (800) 555-0199,charlie@corp.test,VIP\r\n"))
+        assertEquals(1, m.search("charlie").size)
+        assertEquals(1, m.search("(800) 555-0199").size)
+        assertEquals(1, m.search("vip").size)
+
+        repo.failWrite = true
+        failure(ContactError.Storage) { m.save(bob.id, ContactDraft("Rolled Back", "999")) }
+        repo.failWrite = false
+        assertTrue(m.search("rolled back").isEmpty())
+        assertEquals(listOf(bob), m.search("555-123-4567"))
+
+        m.delete(bob.id)
+        assertTrue(m.search("bob").isEmpty())
+
+        val reloaded = model(repo)
+        assertEquals(listOf(updated), reloaded.search("zara"))
+        assertEquals(1, reloaded.search("(800) 555-0199").size)
+    }
 }

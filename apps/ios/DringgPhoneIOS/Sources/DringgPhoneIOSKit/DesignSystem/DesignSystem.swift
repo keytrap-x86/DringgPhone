@@ -298,3 +298,96 @@ extension UIView {
         ])
     }
 }
+
+extension NSLayoutConstraint {
+    public func withPriority(_ priority: UILayoutPriority) -> NSLayoutConstraint {
+        self.priority = priority
+        return self
+    }
+}
+
+/// A vertical `UIStackView` inside a `UIScrollView` constrained to `contentLayoutGuide` and `readableContentGuide`,
+/// matching the Keypad screen pattern so views scroll vertically without clipping or horizontal overflow at
+/// accessibility Dynamic Type sizes.
+@MainActor
+public final class DGVerticalScrollStack: UIScrollView {
+    public let stack = UIStackView()
+
+    public init(spacing: CGFloat = DGSpace.s2) {
+        super.init(frame: .zero)
+        alwaysBounceVertical = true
+        keyboardDismissMode = .onDrag
+        stack.axis = .vertical
+        stack.alignment = .fill
+        stack.spacing = spacing
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// Embeds this scroll view in `container` and pins `stack` to `contentLayoutGuide` vertically and
+    /// `container.readableContentGuide` horizontally (optionally capped at `maxWidth`).
+    public func attach(
+        to container: UIView,
+        topInset: CGFloat = DGSpace.s3,
+        bottomInset: CGFloat = DGSpace.s3,
+        maxWidth: CGFloat? = nil,
+        fillSafeAreaHeight: Bool = false
+    ) {
+        container.addSubview(self)
+        pin(to: container)
+        let guide = contentLayoutGuide
+        let readable = container.readableContentGuide
+        var constraints: [NSLayoutConstraint] = [
+            guide.widthAnchor.constraint(equalTo: frameLayoutGuide.widthAnchor),
+            stack.topAnchor.constraint(equalTo: guide.topAnchor, constant: topInset),
+            stack.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -bottomInset),
+        ]
+        if let maxWidth {
+            constraints += [
+                stack.leadingAnchor.constraint(greaterThanOrEqualTo: readable.leadingAnchor),
+                stack.trailingAnchor.constraint(lessThanOrEqualTo: readable.trailingAnchor),
+                stack.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+                stack.widthAnchor.constraint(lessThanOrEqualToConstant: maxWidth),
+                stack.widthAnchor.constraint(equalTo: readable.widthAnchor).withPriority(.defaultHigh),
+            ]
+        } else {
+            constraints += [
+                stack.leadingAnchor.constraint(equalTo: readable.leadingAnchor),
+                stack.trailingAnchor.constraint(equalTo: readable.trailingAnchor),
+            ]
+        }
+        if fillSafeAreaHeight {
+            constraints.append(
+                stack.heightAnchor.constraint(
+                    greaterThanOrEqualTo: container.safeAreaLayoutGuide.heightAnchor,
+                    constant: -(topInset + bottomInset)
+                )
+            )
+        }
+        NSLayoutConstraint.activate(constraints)
+    }
+}
+
+extension UIStackView {
+    /// Adapts this stack's axis between `.horizontal` (default Dynamic Type) and `.vertical` (accessibility Dynamic Type)
+    /// using `registerForTraitChanges([UITraitPreferredContentSizeCategory.self])` (WCAG 2.2 G142 / G179).
+    @MainActor
+    @discardableResult
+    public func dgAdaptAxisForDynamicType(
+        normalAlignment: UIStackView.Alignment = .center,
+        accessibilityAlignment: UIStackView.Alignment = .fill,
+        onChange: (@MainActor (Bool) -> Void)? = nil
+    ) -> UITraitChangeRegistration {
+        let apply: @MainActor (UIStackView, UITraitCollection) -> Void = { stack, traits in
+            let isAccessibility = traits.preferredContentSizeCategory.isAccessibilityCategory
+            stack.axis = isAccessibility ? .vertical : .horizontal
+            stack.alignment = isAccessibility ? accessibilityAlignment : normalAlignment
+            onChange?(isAccessibility)
+        }
+        apply(self, traitCollection)
+        return registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: UIStackView, _: UITraitCollection) in
+            apply(self, self.traitCollection)
+        }
+    }
+}

@@ -4,12 +4,14 @@ import androidx.compose.ui.res.stringResource
 import org.dringg.phone.R
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -73,10 +76,12 @@ import org.dringg.app.core.engine.MAX_CALLS
 import org.dringg.app.core.state.AppState
 import org.dringg.phone.ui.MoveUi
 import org.dringg.phone.ui.TransferUi
+import org.dringg.phone.ui.components.AdaptiveDialKey
 import org.dringg.phone.ui.components.CallControl
 import org.dringg.phone.ui.components.InitialsBadge
 import org.dringg.phone.ui.components.NoticeRow
 import org.dringg.phone.ui.components.PillButton
+import org.dringg.phone.ui.components.ScrollableSheetContent
 import org.dringg.phone.ui.components.StatePill
 import org.dringg.phone.ui.theme.DringgIcons
 import org.dringg.phone.ui.theme.TabularDisplay
@@ -272,15 +277,25 @@ private fun Controls(state: AppState, c: CallInfo, card: CallCardPresentation, a
 
 @Composable
 private fun InCallKeypad(actions: CallActions) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        for (row in Dial.KEYS.chunked(3)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                for ((digit, letters) in row) {
-                    OutlinedButton(
-                        onClick = { actions.sendTone(digit) },
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.size(MobileSize.DIAL_KEY.dp).semantics { contentDescription = Dial.accessibilityLabel(digit, letters) },
-                    ) { Text(digit.toString(), style = MaterialTheme.typography.titleMedium) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = if (maxWidth < 260.dp) 8.dp else 16.dp
+        val maxKeyWidth = ((maxWidth - gap * 2) / 3).coerceAtLeast(MobileSize.TOUCH_TARGET.dp)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            for (row in Dial.KEYS.chunked(3)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    for ((digit, letters) in row) {
+                        AdaptiveDialKey(
+                            digit = digit,
+                            letters = letters,
+                            onClick = { actions.sendTone(digit) },
+                            maxWidth = maxKeyWidth,
+                            modifier = Modifier.testTag("inCallKey_$digit"),
+                        )
+                    }
                 }
             }
         }
@@ -381,7 +396,7 @@ fun IncomingCallBanner(b: IncomingBanner, onAnswer: () -> Unit, onDecline: () ->
 @Composable
 fun TransferSheet(t: TransferUi, onChange: (String) -> Unit, onSubmit: () -> Unit, onClose: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose) {
-        Column(Modifier.padding(horizontal = MobileSize.GUTTER.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ScrollableSheetContent(Modifier.testTag("transferSheet")) {
             Text(stringResource(R.string.transfer_title, t.remoteName), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             Text(
                 stringResource(R.string.transfer_explainer),
@@ -399,13 +414,14 @@ fun TransferSheet(t: TransferUi, onChange: (String) -> Unit, onSubmit: () -> Uni
             if (t.disabledReason != null && t.destination.isNotBlank()) {
                 Text(t.disabledReason, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_cancel)) }
-                PillButton(
-                    stringResource(R.string.control_transfer), onSubmit, Colors.ACCENT.color(), Colors.ON_ACCENT.color(), Modifier.weight(1f),
-                    enabled = t.disabledReason == null, minHeight = MobileSize.TOUCH_TARGET.toInt(),
-                )
-            }
+            SheetActionButtons(
+                cancelLabel = stringResource(R.string.action_cancel),
+                onCancel = onClose,
+                primaryLabel = stringResource(R.string.control_transfer),
+                onPrimary = onSubmit,
+                primaryEnabled = t.disabledReason == null,
+                primaryTag = "transferSubmit",
+            )
         }
     }
 }
@@ -417,7 +433,7 @@ private fun accountTitle(s: AppState, c: CallInfo): String? = org.dringg.app.cor
 @Composable
 fun MoveSheet(m: MoveUi, onToggle: (String) -> Unit, onRing: () -> Unit, onClose: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose) {
-        Column(Modifier.padding(horizontal = MobileSize.GUTTER.dp).padding(bottom = 24.dp).testTag("moveSheet"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ScrollableSheetContent(Modifier.testTag("moveSheet")) {
             Text(stringResource(R.string.move_sheet_title, m.remoteName), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             Text(stringResource(R.string.move_sheet_hint), style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color())
             if (m.loading) {
@@ -435,7 +451,7 @@ fun MoveSheet(m: MoveUi, onToggle: (String) -> Unit, onRing: () -> Unit, onClose
                 for (ch in m.choices) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().testTag("moveDevice_${ch.id}")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = MobileSize.TOUCH_TARGET.dp).testTag("moveDevice_${ch.id}")
                             .toggleable(
                                 value = ch.id in m.selected, enabled = ch.online && !m.submitting,
                                 role = androidx.compose.ui.semantics.Role.Checkbox, onValueChange = { onToggle(ch.id) },
@@ -457,13 +473,50 @@ fun MoveSheet(m: MoveUi, onToggle: (String) -> Unit, onRing: () -> Unit, onClose
             if (m.error == null && m.disabledReason != null && !m.submitting && !m.loading && m.choices.any { it.online }) {
                 Text(m.disabledReason, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_cancel)) }
-                PillButton(
-                    stringResource(R.string.move_ring), onRing, Colors.ACCENT.color(), Colors.ON_ACCENT.color(), Modifier.weight(1f).testTag("moveRing"),
-                    enabled = m.disabledReason == null, minHeight = MobileSize.TOUCH_TARGET.toInt(),
-                )
-            }
+            SheetActionButtons(
+                cancelLabel = stringResource(R.string.action_cancel),
+                onCancel = onClose,
+                primaryLabel = stringResource(R.string.move_ring),
+                onPrimary = onRing,
+                primaryEnabled = m.disabledReason == null,
+                primaryTag = "moveRing",
+            )
+        }
+    }
+}
+
+@Composable
+private fun SheetActionButtons(
+    cancelLabel: String,
+    onCancel: () -> Unit,
+    primaryLabel: String,
+    onPrimary: () -> Unit,
+    primaryEnabled: Boolean,
+    primaryTag: String,
+) {
+    if (LocalDensity.current.fontScale >= 1.5f) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            PillButton(
+                primaryLabel, onPrimary, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),
+                Modifier.fillMaxWidth().testTag(primaryTag),
+                enabled = primaryEnabled, minHeight = MobileSize.TOUCH_TARGET.toInt(),
+            )
+            OutlinedButton(
+                onClick = onCancel,
+                modifier = Modifier.fillMaxWidth().heightIn(min = MobileSize.TOUCH_TARGET.dp),
+            ) { Text(cancelLabel) }
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(
+                onClick = onCancel,
+                modifier = Modifier.weight(1f).heightIn(min = MobileSize.TOUCH_TARGET.dp),
+            ) { Text(cancelLabel) }
+            PillButton(
+                primaryLabel, onPrimary, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),
+                Modifier.weight(1f).testTag(primaryTag),
+                enabled = primaryEnabled, minHeight = MobileSize.TOUCH_TARGET.toInt(),
+            )
         }
     }
 }

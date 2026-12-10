@@ -64,14 +64,17 @@ struct MasterDeviceNoticeTests {
                         view.widthAnchor.constraint(equalToConstant: 344), view.heightAnchor.constraint(equalToConstant: fitting.height)])
                     window.makeKeyAndVisible(); window.layoutIfNeeded(); view.layoutIfNeeded()
                     RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-                    #expect(fitting.width == 344 && fitting.height >= 40 && fitting.height <= (name == "unknown" ? 48 : 64))
+                    #expect(fitting.width == 344 && fitting.height >= 40)
+                    if name != "long" {
+                        #expect(fitting.height <= (name == "unknown" ? 48 : 64))
+                    }
                     #expect(!view.hasAmbiguousLayout)
                     let buttons = descendants(view).compactMap { $0 as? UIButton }.filter { visible($0) }
                     #expect(buttons.count == (name == "unknown" ? 0 : name == "here" ? 1 : 2))
                     for button in buttons { #expect(button.bounds.height >= DGMobile.touchTarget) }
                     if name == "long" {
                         let label = try #require(descendants(view).compactMap { $0 as? UILabel }.first { $0.text == "Appels sur Ordinateur principal du bureau – très long nom" })
-                        #expect(label.numberOfLines == 1 && label.lineBreakMode == .byTruncatingTail)
+                        #expect(label.numberOfLines == 0 && label.lineBreakMode == .byWordWrapping)
                         #expect(label.accessibilityLabel == label.text)
                     }
                     let format = UIGraphicsImageRendererFormat.default(); format.opaque = true
@@ -88,6 +91,45 @@ struct MasterDeviceNoticeTests {
                     window.isHidden = true
                 }
             }
+        }
+    }
+
+    @Test func accessibilityExtraLargeWrapsAllLabelsAndStacksActionsBelow() throws {
+        try AppLanguage.with("fr") {
+            let view = MasterDeviceNoticeView()
+            view.traitOverrides.preferredContentSizeCategory = .accessibilityExtraLarge
+            view.updateTraitsIfNeeded()
+            view.apply(
+                accountTitle: "compte.principal@serveur-sip.exemple.org",
+                notice: HostedMasterNotice(
+                    destination: .otherDevice("Ordinateur principal du bureau – très long nom", .desktop),
+                    pending: false,
+                    canReceiveHere: true,
+                    canUseAutomatic: true,
+                    failure: "Impossible de modifier la destination des appels. Vérifiez la connexion et réessayez."
+                )
+            )
+            let fitting = view.systemLayoutSizeFitting(
+                CGSize(width: 320, height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel
+            )
+            view.frame = CGRect(origin: .zero, size: fitting)
+            view.layoutIfNeeded()
+            #expect(fitting.width == 320 && fitting.height > 64)
+            #expect(!view.hasAmbiguousLayout)
+            let labels = descendants(view).compactMap { $0 as? UILabel }.filter { visible($0) }
+            #expect(labels.count == 3)
+            for label in labels {
+                #expect(label.numberOfLines == 0)
+                #expect(label.lineBreakMode == .byWordWrapping)
+            }
+            let receive = try #require(descendants(view).compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "receive-calls-here" })
+            let options = try #require(descendants(view).compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "master-device-options" })
+            #expect(receive.bounds.height >= DGMobile.touchTarget)
+            #expect(options.bounds.height >= DGMobile.touchTarget)
+            let outerStack = try #require(view.subviews.first as? UIStackView)
+            #expect(outerStack.axis == .vertical)
         }
     }
 }

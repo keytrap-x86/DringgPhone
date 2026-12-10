@@ -299,7 +299,3 @@ final class KeypadViewController: UIViewController {
         }
     }
 }
-
-extension NSLayoutConstraint {
-    func withPriority(_ p: UILayoutPriority) -> NSLayoutConstraint { priority = p; return self }
-}

@@ -11,19 +11,31 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -48,14 +61,18 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.dringg.app.core.design.Colors
 import org.dringg.app.core.design.MobileSize
 import org.dringg.app.core.design.MotionTokens
 import org.dringg.app.core.design.Radius
 import org.dringg.app.core.domain.PresentableError
+import org.dringg.app.core.presentation.Dial
 import org.dringg.app.core.presentation.NoticeKind
 import org.dringg.app.core.presentation.RegistrationNotice
 import org.dringg.app.core.presentation.StateIcon
@@ -264,5 +281,128 @@ fun PillButton(
             Spacer(Modifier.width(8.dp))
         }
         Text(text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+    }
+}
+
+/**
+ * Responsive dial key whose minimum dimensions grow from measured text bounds so digits (and optional letters)
+ * never clip at 200% font scale while preserving a >= 48 dp touch target (WCAG 2.2 F69 / F80).
+ */
+@Composable
+fun AdaptiveDialKey(
+    digit: Char,
+    letters: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    minDiameter: Dp = MobileSize.DIAL_KEY.dp,
+    maxWidth: Dp = Dp.Unspecified,
+    digitStyle: TextStyle = MaterialTheme.typography.titleMedium,
+    showLetters: Boolean = false,
+    lettersStyle: TextStyle = MaterialTheme.typography.bodySmall,
+) {
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val measured = remember(density, digitStyle, showLetters, lettersStyle) {
+        val digitBounds = textMeasurer.measure("0", digitStyle).size
+        val lettersBounds = if (showLetters) textMeasurer.measure("WXYZ", lettersStyle).size else null
+        with(density) {
+            val w = maxOf(
+                digitBounds.width.toDp() + 20.dp,
+                lettersBounds?.width?.toDp()?.plus(16.dp) ?: 0.dp,
+            )
+            val h = digitBounds.height.toDp() + (lettersBounds?.height?.toDp() ?: 0.dp) + 16.dp
+            w to h
+        }
+    }
+    val baseMin = maxOf(minDiameter, MobileSize.TOUCH_TARGET.dp)
+    val desiredWidth = maxOf(baseMin, measured.first)
+    val keyWidth = if (maxWidth != Dp.Unspecified) {
+        minOf(maxWidth, desiredWidth).coerceAtLeast(MobileSize.TOUCH_TARGET.dp)
+    } else {
+        desiredWidth
+    }
+    val keyHeight = maxOf(baseMin, measured.second)
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        modifier = modifier
+            .widthIn(min = keyWidth)
+            .heightIn(min = keyHeight)
+            .semantics { contentDescription = Dial.accessibilityLabel(digit, letters) },
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(digit.toString(), style = digitStyle)
+            if (showLetters && letters.isNotEmpty()) {
+                Text(letters, style = lettersStyle, color = Colors.TEXT_SECONDARY.color())
+            }
+        }
+    }
+}
+
+/**
+ * Vertically scrollable modal-sheet container with standard horizontal gutter, bottom breathing room, and IME
+ * padding so inputs, lists, and action buttons stay reachable at 200% font scale and when the keyboard opens.
+ */
+@Composable
+fun ScrollableSheetContent(
+    modifier: Modifier = Modifier,
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(12.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = MobileSize.GUTTER.dp)
+            .padding(bottom = 24.dp),
+        verticalArrangement = verticalArrangement,
+        content = content,
+    )
+}
+
+/**
+ * Adaptive notice layout that keeps [leading], [content], and [actions] inline when horizontal space is comfortable
+ * (preserving compact height at 1.0x text scale), and reflows [actions] below [content] when text is enlarged or
+ * horizontal space is tight (WCAG 2.2 G179).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AdaptiveNoticeLayout(
+    leading: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+    modifier: Modifier = Modifier,
+    contentModifier: Modifier = Modifier,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
+    inlineBreakpoint: Dp = 240.dp,
+) {
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val stackActions = actions != null && (density.fontScale >= 1.3f || maxWidth < inlineBreakpoint)
+        Column(Modifier.fillMaxWidth()) {
+            if (stackActions) {
+                Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
+                    leading()
+                    Column(Modifier.weight(1f).then(contentModifier), content = content)
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 24.dp, top = 4.dp),
+                    content = actions,
+                )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    leading()
+                    Column(Modifier.weight(1f).then(contentModifier), content = content)
+                    if (actions != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+                    }
+                }
+            }
+            footer?.invoke()
+        }
     }
 }

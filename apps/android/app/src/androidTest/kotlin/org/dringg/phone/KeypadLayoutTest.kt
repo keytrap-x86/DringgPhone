@@ -111,11 +111,13 @@ class KeypadLayoutTest {
 
             screenshot("$language-${width}x$height-$fontScale-initial")
             for (tab in Tab.entries) {
+                scrollTabIntoView(tab)
                 compose.onNodeWithTag("tab_${tab.name}").assertIsDisplayed().performClick()
                 assertEquals(tab, selected)
-                assertNavigationLabels(fontScale == 1f)
+                assertNavigationLabels(true)
                 assertVisibleTextFits()
             }
+            scrollTabIntoView(Tab.Keypad)
             compose.onNodeWithTag("tab_Keypad").performClick()
             compose.onNodeWithText(context.getString(R.string.keypad_no_account_title)).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText(context.getString(R.string.keypad_no_account_body)).performScrollTo().assertIsDisplayed()
@@ -152,6 +154,18 @@ class KeypadLayoutTest {
         assertTrue("$tag must fit vertically", bounds.top >= viewport.top - 1 && bounds.bottom <= viewport.bottom + 1)
         assertTrue("$tag must not be clipped", bounds.width >= node.size.width - 1 && bounds.height >= node.size.height - 1)
         assertTrue("$tag must retain a 48px touch target at fixture density 1", bounds.width >= 48 && bounds.height >= 48)
+    }
+
+    private fun scrollTabIntoView(tab: Tab) {
+        val node = compose.onNodeWithTag("tab_${tab.name}")
+        var parent = node.fetchSemanticsNode().parent
+        while (parent != null) {
+            if (parent.config.getOrNull(SemanticsActions.ScrollBy) != null) {
+                node.performScrollTo()
+                return
+            }
+            parent = parent.parent
+        }
     }
 
     private fun assertNavigationLabels(required: Boolean) {

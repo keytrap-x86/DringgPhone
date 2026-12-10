@@ -11,12 +11,24 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -27,6 +39,7 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,11 +47,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -321,46 +337,119 @@ internal fun BottomNavigation(selected: Tab, missed: Int, callsTitle: String, on
                 8.dp.toPx() * (labels.size - 1)) / labels.size).toInt().coerceAtLeast(1)
         }
         val labelStyle = MaterialTheme.typography.labelMedium
-        val showLabels = remember(labels, itemWidth, labelStyle) {
+        val maxInlineLabelHeight = with(density) { 40.dp.toPx() }
+        val fitsInRow = remember(labels, itemWidth, labelStyle, maxInlineLabelHeight) {
             labels.all { label ->
                 val layout = textMeasurer.measure(label, labelStyle,
                     constraints = Constraints(maxWidth = itemWidth))
-                layout.lineCount <= 2 && (0 until layout.lineCount - 1).all { line ->
-                    label.getOrNull(layout.getLineEnd(line, visibleEnd = true))?.isWhitespace() == true
+                layout.lineCount <= 2 && layout.size.height <= maxInlineLabelHeight &&
+                    (0 until layout.lineCount - 1).all { line ->
+                        label.getOrNull(layout.getLineEnd(line, visibleEnd = true))?.isWhitespace() == true
+                    }
+            }
+        }
+        if (fitsInRow) {
+            NavigationBar(containerColor = Colors.SURFACE.color()) {
+                for (t in Tab.entries) {
+                    val icon = tabIcon(t)
+                    val label = labels[t.ordinal]
+                    val description = if (t == Tab.Calls && missed > 0) pluralStringResource(R.plurals.tab_calls_missed, missed, label, missed) else label
+                    NavigationBarItem(
+                        selected = t == selected,
+                        onClick = { onSelect(t) },
+                        icon = { TabIconWithBadge(t, icon, missed) },
+                        label = { Text(label, modifier = Modifier.fillMaxWidth().testTag("tabLabel_${t.name}"), textAlign = TextAlign.Center) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Colors.ACCENT.color(),
+                            selectedTextColor = Colors.ACCENT.color(),
+                            indicatorColor = Colors.ACCENT_SUBTLE.color(),
+                            unselectedIconColor = Colors.TEXT_SECONDARY.color(),
+                            unselectedTextColor = Colors.TEXT_SECONDARY.color(),
+                        ),
+                        modifier = Modifier.testTag("tab_${t.name}").semantics { contentDescription = description },
+                    )
+                }
+            }
+        } else {
+            Surface(color = Colors.SURFACE.color(), modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(insets)
+                        .horizontalScroll(rememberScrollState())
+                        .selectableGroup()
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (t in Tab.entries) {
+                        val isSelected = t == selected
+                        val icon = tabIcon(t)
+                        val label = labels[t.ordinal]
+                        val description = if (t == Tab.Calls && missed > 0) pluralStringResource(R.plurals.tab_calls_missed, missed, label, missed) else label
+                        val contentColor = if (isSelected) Colors.ACCENT.color() else Colors.TEXT_SECONDARY.color()
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                            modifier = Modifier
+                                .widthIn(min = 64.dp)
+                                .heightIn(min = MobileSize.TOUCH_TARGET.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .selectable(selected = isSelected, onClick = { onSelect(t) }, role = Role.Tab)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .testTag("tab_${t.name}")
+                                .semantics { contentDescription = description },
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (isSelected) Colors.ACCENT_SUBTLE.color() else androidx.compose.ui.graphics.Color.Transparent)
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                            ) {
+                                TabIconWithBadge(t, icon, missed, tint = contentColor)
+                            }
+                            Text(
+                                label,
+                                style = labelStyle,
+                                color = contentColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.testTag("tabLabel_${t.name}"),
+                            )
+                        }
+                    }
                 }
             }
         }
-        NavigationBar(containerColor = Colors.SURFACE.color()) {
-            for (t in Tab.entries) {
-                val icon = when (t) {
-                    Tab.Keypad -> DringgIcons.Dialpad
-                    Tab.Calls -> DringgIcons.Call
-                    Tab.History -> DringgIcons.History
-                    Tab.Contacts -> DringgIcons.Contacts
-                    Tab.Settings -> DringgIcons.Settings
-                }
-                val label = labels[t.ordinal]
-                val description = if (t == Tab.Calls && missed > 0) pluralStringResource(R.plurals.tab_calls_missed, missed, label, missed) else label
-                NavigationBarItem(
-                    selected = t == selected,
-                    onClick = { onSelect(t) },
-                    icon = {
-                        if (t == Tab.Calls && missed > 0) BadgedBox(badge = { Badge { Text(if (missed > 99) stringResource(R.string.badge_overflow) else missed.toString()) } }) { Icon(icon, null) }
-                        else Icon(icon, null)
-                    },
-                    label = if (showLabels) {
-                        { Text(label, modifier = Modifier.fillMaxWidth().testTag("tabLabel_${t.name}"), textAlign = TextAlign.Center) }
-                    } else null,
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Colors.ACCENT.color(),
-                        selectedTextColor = Colors.ACCENT.color(),
-                        indicatorColor = Colors.ACCENT_SUBTLE.color(),
-                        unselectedIconColor = Colors.TEXT_SECONDARY.color(),
-                        unselectedTextColor = Colors.TEXT_SECONDARY.color(),
-                    ),
-                    modifier = Modifier.testTag("tab_${t.name}").semantics { contentDescription = description },
-                )
-            }
+    }
+}
+
+private fun tabIcon(tab: Tab) = when (tab) {
+    Tab.Keypad -> DringgIcons.Dialpad
+    Tab.Calls -> DringgIcons.Call
+    Tab.History -> DringgIcons.History
+    Tab.Contacts -> DringgIcons.Contacts
+    Tab.Settings -> DringgIcons.Settings
+}
+
+@Composable
+private fun TabIconWithBadge(
+    tab: Tab,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    missed: Int,
+    tint: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+) {
+    val drawIcon: @Composable () -> Unit = {
+        if (tint == androidx.compose.ui.graphics.Color.Unspecified) Icon(icon, null)
+        else Icon(icon, null, modifier = Modifier.size(24.dp), tint = tint)
+    }
+    if (tab == Tab.Calls && missed > 0) {
+        BadgedBox(badge = { Badge { Text(if (missed > 99) stringResource(R.string.badge_overflow) else missed.toString()) } }) {
+            drawIcon()
         }
+    } else {
+        drawIcon()
     }
 }

@@ -11,26 +11,6 @@
         }
       }
     },
-    "About": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "À propos"
-          }
-        }
-      }
-    },
-    "About incoming calls": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "À propos des appels entrants"
-          }
-        }
-      }
-    },
     "Access is restricted on this iPhone (for example by Screen Time or a profile).": {
       "localizations": {
         "fr": {
@@ -328,6 +308,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Options de réception"
+          }
+        }
+      }
+    },
+    "Calling & Audio": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appels et audio"
           }
         }
       }
@@ -654,6 +644,16 @@
         }
       }
     },
+    "Diagnostics & About": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostic et à propos"
+          }
+        }
+      }
+    },
     "Diagnostics copied": {
       "localizations": {
         "fr": {
@@ -864,6 +864,16 @@
         }
       }
     },
+    "General": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Général"
+          }
+        }
+      }
+    },
     "Hang up failed": {
       "localizations": {
         "fr": {
@@ -900,6 +910,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Masquer le mot de passe"
+          }
+        }
+      }
+    },
+    "History": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historique"
           }
         }
       }
@@ -1475,6 +1495,16 @@
         }
       }
     },
+    "Phone": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Téléphone"
+          }
+        }
+      }
+    },
     "Phone engine": {
       "localizations": {
         "fr": {
@@ -1562,16 +1592,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recevoir ici"
-          }
-        }
-      }
-    },
-    "Recents": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Récents"
           }
         }
       }
@@ -1954,16 +1974,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Arrêté"
-          }
-        }
-      }
-    },
-    "Storage": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stockage"
           }
         }
       }

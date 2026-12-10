@@ -214,7 +214,13 @@ fun SettingsScreen(
         Spacer(Modifier.size(8.dp))
         BackgroundCallingSettings(microphoneGranted, actions.openMicrophoneSettings)
 
-        SectionTitle(stringResource(R.string.settings_appearance))
+        SectionTitle(stringResource(R.string.settings_general))
+        Text(
+            stringResource(R.string.settings_appearance),
+            style = MaterialTheme.typography.labelMedium,
+            color = Colors.TEXT_SECONDARY.color(),
+            modifier = Modifier.padding(bottom = 6.dp),
+        )
         SegmentedChoice(
             AppearanceMode.entries, appearance,
             {
@@ -226,13 +232,6 @@ fun SettingsScreen(
             },
             actions.setAppearance, stringResource(R.string.settings_appearance),
         )
-
-        Spacer(Modifier.size(20.dp))
-        SettingsDisclosure(stringResource(R.string.settings_about), Modifier.testTag("settingsAbout"), icon = DringgIcons.Info) {
-            Text(stringResource(R.string.settings_version, appVersion), style = MaterialTheme.typography.bodyLarge)
-            Text(stringResource(R.string.settings_free_software), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-            SettingsActionRow(stringResource(R.string.settings_diagnostics), actions.openDiagnostics, Modifier.testTag("diagnostics"))
-        }
         OutlinedButton(onClick = {
             // A call parked by "Move to device" is not a live call of the core, but leaving would abandon it.
             exitHandoff = actions.handoffHoldsCall()
@@ -244,6 +243,13 @@ fun SettingsScreen(
         Text(stringResource(R.string.settings_exit_description), style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 8.dp))
         if (exitFailed) NoticeRow(stringResource(R.string.settings_exit_failed), isError = true)
+
+        SectionTitle(stringResource(R.string.settings_diagnostics_about))
+        SettingsDisclosure(stringResource(R.string.settings_about), Modifier.testTag("settingsAbout"), icon = DringgIcons.Info) {
+            Text(stringResource(R.string.settings_version, appVersion), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.settings_free_software), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            SettingsActionRow(stringResource(R.string.settings_diagnostics), actions.openDiagnostics, Modifier.testTag("diagnostics"))
+        }
         Spacer(Modifier.size(24.dp))
     }
 }

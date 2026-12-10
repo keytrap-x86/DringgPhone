@@ -39,9 +39,9 @@ final class ContactsDocumentTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), Data("keep".utf8))
     }
 
-    func testContactsTabKeepsRecentsIndexAndGivesSettingsItsOwnIndex() {
-        XCTAssertEqual(AppTab.allCases, [.keypad, .recents, .contacts, .settings])
-        XCTAssertEqual(AppTab.recents.rawValue, 1)
+    func testContactsTabKeepsHistoryIndexAndGivesSettingsItsOwnIndex() {
+        XCTAssertEqual(AppTab.allCases, [.phone, .history, .contacts, .settings])
+        XCTAssertEqual(AppTab.history.rawValue, 1)
         XCTAssertEqual(AppTab.contacts.rawValue, 2)
         XCTAssertEqual(AppTab.settings.rawValue, 3)
     }

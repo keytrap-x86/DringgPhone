@@ -435,7 +435,7 @@ final class InCallViewController: UIViewController {
     }
 
     private func addCall() {
-        env.navigation.tab = .keypad
+        env.navigation.tab = .phone
         env.navigation.callScreenMinimized = true
     }
 

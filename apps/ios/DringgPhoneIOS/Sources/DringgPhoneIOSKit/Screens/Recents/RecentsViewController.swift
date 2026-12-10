@@ -82,7 +82,7 @@ final class RecentsViewController: UITableViewController {
     init(env: AppEnvironment) {
         self.env = env
         super.init(style: .plain)
-        title = L("Recents")
+        title = L("History")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 

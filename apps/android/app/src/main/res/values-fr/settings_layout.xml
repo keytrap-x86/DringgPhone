@@ -1,5 +1,7 @@
 <resources>
-    <string name="settings_calling">Appels</string>
+    <string name="settings_calling">Appels et audio</string>
+    <string name="settings_general">Général</string>
+    <string name="settings_diagnostics_about">Diagnostic et à propos</string>
     <string name="settings_call_permissions">Autorisations d’appel</string>
     <string name="settings_permissions_ready">Prêt</string>
     <string name="settings_permissions_needed">À vérifier</string>

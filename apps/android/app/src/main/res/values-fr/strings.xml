@@ -44,8 +44,8 @@
     <string name="action_decline">Refuser</string>
 
     <!-- Navigation -->
-    <string name="tab_keypad">Clavier</string>
-    <string name="tab_history">Récents</string>
+    <string name="tab_keypad">Téléphone</string>
+    <string name="tab_history">Historique</string>
     <string name="tab_settings">Réglages</string>
     <plurals name="tab_calls_missed">
         <item quantity="one">%1$s, %2$d manqué</item>
@@ -65,6 +65,10 @@
     <string name="call_via">via %1$s</string>
     <string name="call_duration_a11y">Durée : %1$s</string>
     <string name="call_hide_keypad">Masquer le clavier</string>
+    <string name="call_hide_screen">Masquer l’écran d’appel</string>
+    <string name="return_to_call">Retour à l’appel · %1$s</string>
+    <string name="return_to_call_duration">Retour à l’appel · %1$s · %2$s</string>
+    <string name="return_to_call_a11y">Retour à l’appel avec %1$s, %2$s</string>
     <string name="call_end">Raccrocher</string>
     <string name="control_mute">Couper le micro</string>
     <string name="control_unmute">Réactiver le micro</string>

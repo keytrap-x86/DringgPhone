@@ -426,3 +426,29 @@ func TestCallsRequestWaitsForTheCall(t *testing.T) {
 		t.Fatalf("a dropped request for Calls pulled the user: %v", h.Win.Current())
 	}
 }
+
+// Missed calls are acknowledged only when the user opens History, not when viewing Calls.
+func TestMissedCallsClearOnlyOnHistory(t *testing.T) {
+	h, a := newH(t, uitest.Options{Lang: "en", W: 1040, H: 700})
+	// Create a missed call (incoming call ended without being answered).
+	h.Fake.Incoming(10, a, uitest.Alice)
+	h.Fake.End(10, a, uitest.Alice, domain.DirectionIncoming, 487, "Request Terminated")
+	h.Settle()
+	if got := len(h.Fake.Snapshot().State.MissedCalls); got == 0 {
+		t.Fatalf("expected missed call before navigation, got %d", got)
+	}
+	// Viewing Calls (with a live call) must NOT clear missed calls.
+	withCall(h, a)
+	h.Win.Go(shell.DestCalls)
+	h.Settle()
+	if got := len(h.Fake.Snapshot().State.MissedCalls); got == 0 {
+		t.Fatalf("opening DestCalls cleared missed calls; expected missed calls to stay until History is opened")
+	}
+	// Opening History clears missed calls.
+	h.Win.Go(shell.DestHistory)
+	h.Settle()
+	if got := len(h.Fake.Snapshot().State.MissedCalls); got != 0 {
+		t.Fatalf("opening DestHistory did not clear missed calls: remaining=%d", got)
+	}
+}
+

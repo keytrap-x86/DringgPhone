@@ -124,7 +124,7 @@ final class KeypadViewController: UIViewController {
         self.env = env
         accountPanel = AccountStatusPanel(env: env)
         super.init(nibName: nil, bundle: nil)
-        title = L("Keypad")
+        title = L("Phone")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 

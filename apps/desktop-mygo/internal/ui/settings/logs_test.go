@@ -46,7 +46,7 @@ func TestLogsPaneShowsTheJournal(t *testing.T) {
 			h := newHarness(t, opts(lang, 1040))
 			h.Core.Logs, h.Core.LogPath = sampleLogs(), "/logs/dringg.log"
 			h.onLogs()
-			title := map[string]string{"en": "Logs", "fr": "Journal"}[lang]
+			title := map[string]string{"en": "Diagnostics & About", "fr": "Diagnostic et à propos"}[lang]
 			if !h.Has(title) || !h.Has("16:04:12") || !h.Has("call 1: ended (486 Busy Here)") {
 				t.Fatalf("the journal is not shown: %s", h.screen())
 			}

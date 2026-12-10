@@ -360,7 +360,7 @@ func (w *Window) pruneCallMaps(s app.Snapshot) {
 }
 
 // observe reacts to a new snapshot: forgets what belongs to calls that are gone, follows the quit request, keeps the
-// supervised transfer in step, acknowledges missed calls while Calls or History is open, and tells the current destination.
+// supervised transfer in step, acknowledges missed calls while History is open, and tells the current destination.
 func (w *Window) observe(old app.Snapshot, first bool) {
 	s := w.snap
 	w.pruneCallMaps(s)
@@ -389,9 +389,9 @@ func (w *Window) observe(old app.Snapshot, first bool) {
 
 func (w *Window) hasLiveCalls() bool { return len(w.snap.State.LiveCalls()) > 0 }
 
-// acknowledgeMissed clears the missed-call badge while Calls or History is the current destination (UI-092).
+// acknowledgeMissed clears the missed-call badge only while History is the current destination.
 func (w *Window) acknowledgeMissed() {
-	if (w.cur == DestCalls || w.cur == DestHistory) && len(w.snap.State.MissedCalls) > 0 {
+	if w.cur == DestHistory && len(w.snap.State.MissedCalls) > 0 {
 		w.core.ClearMissedCalls()
 	}
 }

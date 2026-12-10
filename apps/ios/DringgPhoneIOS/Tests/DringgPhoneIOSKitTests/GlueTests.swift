@@ -180,12 +180,12 @@ final class PresentationGlueTests: XCTestCase {
         var renders = 0
         let loop = ObservationLoop { _ = nav.tab; renders += 1 }
         XCTAssertEqual(renders, 1)
-        nav.tab = .recents
+        nav.tab = .history
         nav.tab = .settings
         for _ in 0..<20 { await Task.yield() }
         XCTAssertEqual(renders, 2, "coalesced")
         loop.cancel()
-        nav.tab = .keypad
+        nav.tab = .phone
         for _ in 0..<20 { await Task.yield() }
         XCTAssertEqual(renders, 2, "stopped")
     }

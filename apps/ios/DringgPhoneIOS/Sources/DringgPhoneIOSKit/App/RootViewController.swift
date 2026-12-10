@@ -1,7 +1,7 @@
 import DringgAppCore
 import UIKit
 
-/// Main container: the tab bar (Keypad, Recents, Contacts, Settings), the "return to call" bar while the call screen is put away, the
+/// Main container: the tab bar (Phone, History, Contacts, Settings), the "return to call" bar while the call screen is put away, the
 /// full-screen call screen whenever a call exists, and the store's error banner (as an alert).
 @MainActor
 final class RootViewController: UIViewController {
@@ -31,9 +31,9 @@ final class RootViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .dg(DGColor.bg)
         let keypad = UINavigationController(rootViewController: KeypadViewController(env: env))
-        keypad.tabBarItem = UITabBarItem(title: L("Keypad"), image: UIImage(systemName: "circle.grid.3x3.fill"), tag: AppTab.keypad.rawValue)
+        keypad.tabBarItem = UITabBarItem(title: L("Phone"), image: UIImage(systemName: "circle.grid.3x3.fill"), tag: AppTab.phone.rawValue)
         let recents = UINavigationController(rootViewController: RecentsViewController(env: env))
-        recents.tabBarItem = UITabBarItem(title: L("Recents"), image: UIImage(systemName: "clock.fill"), tag: AppTab.recents.rawValue)
+        recents.tabBarItem = UITabBarItem(title: L("History"), image: UIImage(systemName: "clock.fill"), tag: AppTab.history.rawValue)
         let contacts = UINavigationController(rootViewController: ContactsViewController(env: env))
         contacts.tabBarItem = UITabBarItem(title: L("Contacts"), image: UIImage(systemName: "person.crop.circle.fill"), tag: AppTab.contacts.rawValue)
         settingsNav = UINavigationController(rootViewController: SettingsViewController(env: env))
@@ -100,8 +100,8 @@ final class RootViewController: UIViewController {
         // tabs
         if tabs.selectedIndex != nav.tab.rawValue { tabs.selectedIndex = nav.tab.rawValue }
         let missed = state.missedCalls.count
-        tabs.viewControllers?[AppTab.recents.rawValue].tabBarItem.badgeValue = missed > 0 ? String(missed) : nil
-        if nav.tab == .recents, missed > 0 { env.store.clearMissedCalls() }
+        tabs.viewControllers?[AppTab.history.rawValue].tabBarItem.badgeValue = missed > 0 ? String(missed) : nil
+        if nav.tab == .history, missed > 0 { env.store.clearMissedCalls() }
         if nav.accountToEdit != nil || nav.addAccountRequested, nav.tab != .settings { nav.tab = .settings }
 
         // A new call (incoming, or placed elsewhere) or a new takeover prompt always brings the call screen back.
@@ -170,6 +170,6 @@ final class RootViewController: UIViewController {
 
 extension RootViewController: UITabBarControllerDelegate {
     func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
-        env.navigation.tab = AppTab(rawValue: tabBarController.selectedIndex) ?? .keypad
+        env.navigation.tab = AppTab(rawValue: tabBarController.selectedIndex) ?? .phone
     }
 }

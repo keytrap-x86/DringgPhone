@@ -137,8 +137,8 @@ class AppViewModelTest {
         engine.emit(Event.PresenceChanged(PresenceId(1), AccountId(1), ContactAvailability.Offline, "sip:600@pbx.example", 200, ""))
         await { vm.contacts.state.value.availability[id] == ContactAvailability.Offline }
         vm.callContact("600")
-        await { !vm.contactCalling.value && vm.tab.value == Tab.Calls }
-        assertTrue("makeCall:1:600" in engine.calls())
+        await { !vm.contactCalling.value && "makeCall:1:600" in engine.calls() }
+        assertFalse(vm.callScreenMinimized.value)
         vm.contacts.close()
     }
 
@@ -193,8 +193,9 @@ class AppViewModelTest {
         vm.dialTextChanged("123")
         vm.selectTab(Tab.Contacts)
         vm.callContact("600")
-        await { !vm.contactCalling.value && vm.tab.value == Tab.Calls }
-        assertTrue("makeCall:2:600" in engine.calls())
+        await { !vm.contactCalling.value && "makeCall:2:600" in engine.calls() }
+        assertFalse(vm.callScreenMinimized.value)
+        assertEquals(Tab.Contacts, vm.tab.value)
         assertEquals("123", vm.dialUi.value.text)
     }
 
@@ -210,8 +211,8 @@ class AppViewModelTest {
         // Existing app policy allows the user to continue without microphone access after the prompt.
         vm.setMicrophoneGranted(false)
         pending!!.invoke()
-        await { !vm.contactCalling.value && vm.tab.value == Tab.Calls }
-        assertTrue("makeCall:1:600" in engine.calls())
+        await { !vm.contactCalling.value && "makeCall:1:600" in engine.calls() }
+        assertFalse(vm.callScreenMinimized.value)
         assertFalse(vm.microphoneGranted.value)
     }
 
@@ -274,12 +275,11 @@ class AppViewModelTest {
     }
 
     @Test
-    fun callPlacesAndSwitchesToTheCallsTab() {
+    fun callPlacesAndOpensTheCallOverlay() {
         addRegisteredAccount()
         for (k in "600") vm.pressKey(k)
         vm.call()
-        await("call placed") { vm.tab.value == Tab.Calls }
-        assertTrue("makeCall:1:600" in engine.calls())
+        await("call placed") { "makeCall:1:600" in engine.calls() && !vm.callScreenMinimized.value }
         assertEquals("", vm.dialUi.value.text)
         assertEquals(listOf<String?>("pw"), engine.passwords())
         assertFalse("the password stays out of the state", container.store.state.toString().contains("pw\""))
@@ -287,12 +287,54 @@ class AppViewModelTest {
     }
 
     @Test
-    fun incomingCallIsAnsweredFromTheBanner() {
+    fun incomingCallIsAnsweredFromTheOverlay() {
         addRegisteredAccount()
         engine.emit(Event.CallStateChanged(CallId(3), AccountId(1), CallState.Incoming, CallDirection.Incoming, "\"Bob\" <sip:200@pbx>", 0, ""))
         vm.answer(CallId(3))
         await("answered") { "answer:3" in engine.calls() }
-        await("calls tab") { vm.tab.value == Tab.Calls }
+        assertFalse(vm.callScreenMinimized.value)
+    }
+
+    @Test
+    fun callOverlayMinimizesRestoresAndReopensForNewCalls() {
+        addRegisteredAccount()
+        engine.emit(Event.CallStateChanged(CallId(10), AccountId(1), CallState.Active, CallDirection.Outgoing, "sip:600@pbx.example", 200, ""))
+        await("call 10 active") { container.store.state.calls.containsKey(CallId(10)) }
+        assertFalse(vm.callScreenMinimized.value)
+
+        vm.minimizeCallScreen()
+        assertTrue(vm.callScreenMinimized.value)
+
+        vm.restoreCallScreen()
+        assertFalse(vm.callScreenMinimized.value)
+
+        assertTrue(vm.back())
+        assertTrue(vm.callScreenMinimized.value)
+
+        vm.restoreCallScreen()
+        vm.selectTab(Tab.Contacts)
+        vm.addCall()
+        assertTrue(vm.callScreenMinimized.value)
+        assertEquals(Tab.Keypad, vm.tab.value)
+
+        engine.emit(Event.CallStateChanged(CallId(11), AccountId(1), CallState.Incoming, CallDirection.Incoming, "sip:601@pbx.example", 0, ""))
+        await("overlay reopened for new incoming call") { !vm.callScreenMinimized.value }
+    }
+
+    @Test
+    fun missedCallsClearOnlyWhenHistoryTabIsSelected() {
+        addRegisteredAccount()
+        engine.emit(Event.CallStateChanged(CallId(20), AccountId(1), CallState.Incoming, CallDirection.Incoming, "sip:200@pbx.example", 0, ""))
+        engine.emit(Event.CallStateChanged(CallId(20), AccountId(1), CallState.Ended, CallDirection.Incoming, "sip:200@pbx.example", 487, ""))
+        await("missed call recorded") { container.store.state.missedCalls.size == 1 }
+
+        vm.selectTab(Tab.Contacts)
+        vm.selectTab(Tab.Settings)
+        vm.selectTab(Tab.Keypad)
+        assertEquals(1, container.store.state.missedCalls.size)
+
+        vm.selectTab(Tab.History)
+        await("missed call cleared on History") { container.store.state.missedCalls.isEmpty() }
     }
 
     @Test

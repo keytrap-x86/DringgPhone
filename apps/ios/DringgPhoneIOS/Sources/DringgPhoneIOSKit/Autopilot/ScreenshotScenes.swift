@@ -65,7 +65,7 @@ enum ScreenshotScenes {
             env.dial.text = "600"
             return true
         case "recents":
-            env.navigation.tab = .recents
+            env.navigation.tab = .history
             await env.history.reload()
             return !env.history.rows.isEmpty
         case "settings":
@@ -109,7 +109,7 @@ enum ScreenshotScenes {
                                                          transport: .udp, srtp: .disabled, allowInsecure: false) {
                     lastError = "save blocked: \(blocked)"; return false
                 }
-                env.navigation.tab = .keypad
+                env.navigation.tab = .phone
                 let failed = await wait(60) { s().profiles.first.flatMap { s().registration(of: $0) }?.registration == .failed }
                 let r = s().profiles.first.flatMap { s().registration(of: $0) }
                 lastError = "state=\(r.map { "\($0.registration) \($0.lastSIPStatus) \($0.lastReason)" } ?? "none")"

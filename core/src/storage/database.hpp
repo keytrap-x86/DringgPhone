@@ -99,7 +99,9 @@ public:
 
     // After deletes: folds the write-ahead log back and truncates it so deleted
     // data does not linger there. Best effort (a busy database is not an error).
-    void checkpoint_truncate() noexcept;
+    // Returns true if the WAL is fully checkpointed and truncated (or not
+    // applicable, e.g. in-memory database), false if frames remain or busy.
+    bool checkpoint_truncate(int busy_timeout_ms = 0) noexcept;
 
     const std::string& path() const { return path_; }
     bool is_memory() const { return memory_; }

@@ -63,6 +63,8 @@ constexpr auto kReinviteRetryDelay = std::chrono::milliseconds(500);
 constexpr unsigned kReinviteMaxAttempts = 8;
 // Call history rows kept because the database was locked are retried this often (S9).
 constexpr auto kHistoryRetryInterval = std::chrono::seconds(1);
+// Burst deletes/clears coalesce into one non-blocking WAL truncation after this delay.
+constexpr auto kHistoryCheckpointDebounce = std::chrono::milliseconds(250);
 constexpr auto kMediaWatchPoll = std::chrono::milliseconds(250);
 constexpr const char* kMediaLostReason = "no media after network change";
 // Recovery re-INVITE: new media transport (new local address), new Contact
@@ -238,6 +240,7 @@ void Engine::observe_event(Event event) {
 void Engine::drain_history() noexcept {
     if (!persistence_) {
         history_events_.clear();
+        history_checkpoint_at_.reset();
         return;
     }
     CallHistoryRecorder& recorder = persistence_->recorder();
@@ -251,6 +254,21 @@ void Engine::drain_history() noexcept {
             history_retry_at_ = now + kHistoryRetryInterval;
             recorder.retry_pending();
         }
+    }
+    HistoryStore& history = persistence_->history();
+    if (history.checkpoint_pending()) {
+        const auto now = std::chrono::steady_clock::now();
+        if (!history_checkpoint_at_) {
+            history_checkpoint_at_ = now + kHistoryCheckpointDebounce;
+        } else if (now >= *history_checkpoint_at_) {
+            if (history.retry_checkpoint()) {
+                history_checkpoint_at_.reset();
+            } else {
+                history_checkpoint_at_ = now + kHistoryRetryInterval;
+            }
+        }
+    } else {
+        history_checkpoint_at_.reset();
     }
 }
 
@@ -1140,9 +1158,14 @@ void Engine::shutdown_endpoint() noexcept {
         (void)endpoint_.release();  // intentionally leaked, see above
     }
     // The last call events (hang-ups above) become history rows; rows kept
-    // for a locked database get one last, longer attempt.
+    // for a locked database get one last, longer attempt, and any pending
+    // WAL truncation after deletes is flushed before closing the database.
     drain_history();
-    if (persistence_) persistence_->recorder().flush_at_shutdown();
+    if (persistence_) {
+        persistence_->recorder().flush_at_shutdown();
+        persistence_->history().flush_checkpoint_at_shutdown();
+    }
+    history_checkpoint_at_.reset();
     history_events_.clear();
     persistence_.reset();  // after the last call ended (history rows) and PJSIP is gone
     g_next_tp_state_cb = nullptr;  // the transport manager is gone

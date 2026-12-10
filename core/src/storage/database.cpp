@@ -288,12 +288,16 @@ int64_t Database::user_version() {
     return s.step() ? s.column_int64(0) : 0;
 }
 
-void Database::checkpoint_truncate() noexcept {
-    if (memory_ || !db_) return;
+bool Database::checkpoint_truncate(int busy_timeout_ms) noexcept {
+    check_thread();
+    if (memory_ || !db_) return true;
+    BusyTimeout timeout(*this, busy_timeout_ms);
     int log_frames = 0;
     int checkpointed = 0;
     const int rc = sqlite3_wal_checkpoint_v2(db_, nullptr, SQLITE_CHECKPOINT_TRUNCATE, &log_frames, &checkpointed);
-    if (rc != SQLITE_OK) log::debug(std::string("storage: WAL checkpoint skipped: ") + sqlite3_errstr(rc));
+    if (rc == SQLITE_OK && log_frames <= 0) return true;
+    log::safe::debug({"storage: WAL checkpoint skipped: ", sqlite3_errstr(rc), " (log frames: ", log_frames, ")"});
+    return false;
 }
 
 // ---- Transaction -----------------------------------------------------------------

@@ -588,15 +588,23 @@ TEST_CASE("history: deleted entries are removed from the database and WAL files"
         return read_file(e.path).find(needle) != std::string::npos ||
                read_file(e.path + "-wal").find(needle) != std::string::npos;
     };
+    auto wait_gone = [&](const std::string& needle) {
+        const auto deadline = std::chrono::steady_clock::now() + 2000ms;
+        while (std::chrono::steady_clock::now() < deadline) {
+            if (!contains(needle)) return true;
+            std::this_thread::sleep_for(20ms);
+        }
+        return !contains(needle);
+    };
     CHECK(contains(marker));  // sanity: the grep can see recorded data
     CHECK(dg_history_delete(e.h, e.entry(0).id) == DG_OK);
-    CHECK_FALSE(contains(marker));
+    CHECK(wait_gone(marker));
 
     e.failing_call(("sip:" + marker + "b@127.0.0.1:1").c_str());
     REQUIRE(e.wait_changed(3));
     CHECK(contains(marker + "b"));
     CHECK(dg_history_clear(e.h) == DG_OK);
-    CHECK_FALSE(contains(marker + "b"));
+    CHECK(wait_gone(marker + "b"));
     e.stop();
     CHECK(read_file(e.path).find(marker) == std::string::npos);
 }

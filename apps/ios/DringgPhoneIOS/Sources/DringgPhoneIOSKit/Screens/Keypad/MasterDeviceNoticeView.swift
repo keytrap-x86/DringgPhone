@@ -48,7 +48,6 @@ final class MasterDeviceNoticeView: UIView {
         }
         receive.configuration = primary
         receive.accessibilityIdentifier = "receive-calls-here"
-        receive.accessibilityLabel = L("Receive calls here")
         receive.setContentHuggingPriority(.required, for: .horizontal)
         receive.setContentCompressionResistancePriority(.required, for: .horizontal)
         receive.addAction(UIAction { [weak self] _ in self?.onReceiveHere?() }, for: .touchUpInside)

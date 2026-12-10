@@ -124,6 +124,7 @@ public enum DialLink {
         guard !host.isEmpty && host.utf8.count <= 253 else { return false }
         if host.hasPrefix("[") && host.hasSuffix("]") {
             let inner = String(host.dropFirst().dropLast())
+            guard !inner.contains("%") else { return false }
             var addr = in6_addr()
             return inet_pton(AF_INET6, inner, &addr) == 1
         }

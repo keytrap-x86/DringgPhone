@@ -115,10 +115,10 @@ struct AccessibilityPrimitivesTests {
 
         let switches = descendants(vc.view).compactMap { $0 as? UISwitch }
         let enabledSwitch = try #require(switches.first)
-        #expect(enabledSwitch.accessibilityLabel == "Use the push gateway")
+        #expect(enabledSwitch.accessibilityLabel == "Enable background calls")
 
         let labels = descendants(vc.view).compactMap { $0 as? UILabel }
-        for expected in ["CA CERTIFICATE", "STATUS"] {
+        for expected in ["SERVER CERTIFICATE", "STATUS"] {
             let heading = try #require(labels.first { $0.text == expected })
             #expect(heading.accessibilityTraits.contains(.header))
         }

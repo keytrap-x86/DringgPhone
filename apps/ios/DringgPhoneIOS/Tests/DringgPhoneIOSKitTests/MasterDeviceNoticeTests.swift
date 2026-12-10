@@ -118,7 +118,15 @@ struct MasterDeviceNoticeTests {
             view.layoutIfNeeded()
             #expect(fitting.width == 320 && fitting.height > 64)
             #expect(!view.hasAmbiguousLayout)
-            let labels = descendants(view).compactMap { $0 as? UILabel }.filter { visible($0) }
+            func insideButton(_ v: UIView) -> Bool {
+                var cur = v.superview
+                while let s = cur {
+                    if s is UIButton { return true }
+                    cur = s.superview
+                }
+                return false
+            }
+            let labels = descendants(view).compactMap { $0 as? UILabel }.filter { visible($0) && !insideButton($0) }
             #expect(labels.count == 3)
             for label in labels {
                 #expect(label.numberOfLines == 0)

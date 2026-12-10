@@ -241,6 +241,16 @@
         }
       }
     },
+    "Blind transfer": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfert à l’aveugle"
+          }
+        }
+      }
+    },
     "Blind transfer: %@ is asked to call this number, and you leave the call. Hold the call first if they should not hear the hand-over.": {
       "localizations": {
         "fr": {
@@ -312,6 +322,16 @@
         }
       }
     },
+    "Call to consult": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appeler pour consulter"
+          }
+        }
+      }
+    },
     "Calling & Audio": {
       "localizations": {
         "fr": {
@@ -328,6 +348,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Appel depuis %@"
+          }
+        }
+      }
+    },
+    "Calling to consult": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appel en consultation"
           }
         }
       }
@@ -450,6 +480,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Réduit"
+          }
+        }
+      }
+    },
+    "Complete transfer": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminer le transfert"
+          }
+        }
+      }
+    },
+    "Completing transfer…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finalisation du transfert…"
+          }
+        }
+      }
+    },
+    "Consulting": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consultation en cours"
           }
         }
       }
@@ -944,6 +1004,16 @@
         }
       }
     },
+    "Holding %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente : %@"
+          }
+        }
+      }
+    },
     "Hosted devices": {
       "localizations": {
         "fr": {
@@ -1194,32 +1264,12 @@
         }
       }
     },
-    "No calls yet.\nCalls you make and receive appear here.": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun appel pour l’instant.\nLes appels que vous passez et recevez s’affichent ici."
-          }
-        }
-      }
-    },
     "No contacts yet": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Aucun contact pour l’instant"
-          }
-        }
-      }
-    },
-    "No contacts yet. Add a contact or import a CSV file.": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun contact pour le moment. Ajoutez un contact ou importez un fichier CSV."
           }
         }
       }
@@ -1707,6 +1757,16 @@
         }
       }
     },
+    "Return to caller": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revenir à l’appelant"
+          }
+        }
+      }
+    },
     "Returns to the keypad to place another call.": {
       "localizations": {
         "fr": {
@@ -1978,6 +2038,26 @@
         }
       }
     },
+    "Supervised transfer": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfert supervisé"
+          }
+        }
+      }
+    },
+    "Supervised transfer: Places %@ on hold and calls the person you choose so you can speak with them first.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfert supervisé : met %@ en attente et appelle le correspondant choisi afin de lui parler d’abord."
+          }
+        }
+      }
+    },
     "Switch": {
       "localizations": {
         "fr": {
@@ -2084,16 +2164,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "L’appel n’a pas accepté la tonalité."
-          }
-        }
-      }
-    },
-    "The gateway's own CA (infrastructure/push-gateway/certs/ca/ca.crt). It is trusted for TLS in addition to the iPhone's system certificates; it takes effect the next time Dringg Phone starts.": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L’AC propre à la passerelle (infrastructure/push-gateway/certs/ca/ca.crt). Elle est reconnue pour TLS en plus des certificats système de l’iPhone ; elle prend effet au prochain démarrage de Dringg Phone."
           }
         }
       }
@@ -2284,6 +2354,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Désactivé"
+          }
+        }
+      }
+    },
+    "Type more to narrow the list.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez plus de caractères pour affiner la liste."
           }
         }
       }

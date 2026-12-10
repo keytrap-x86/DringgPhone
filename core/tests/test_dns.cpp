@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -556,6 +557,117 @@ TEST_CASE("hosts entries and localhost bypass the DNS server") {
     CHECK(datagram.rfind("REGISTER sip:localhost", 0) == 0);
     CHECK(dg_engine_destroy(h) == DG_OK);
     for (const auto& q : dns.queries()) CHECK(q.first != "localhost");
+}
+
+TEST_CASE("hosts file metadata caching detects changes, replacement and recovery") {
+    namespace fs = std::filesystem;
+    const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path dir = fs::temp_directory_path() / ("dringg-hosts-test-" + std::to_string(nonce));
+    fs::create_directories(dir);
+    struct Cleanup {
+        fs::path p;
+        ~Cleanup() {
+            std::error_code ec;
+            fs::remove_all(p, ec);
+        }
+    } cleanup{dir};
+
+    const fs::path hosts_path = dir / "hosts";
+    const std::string path_str = hosts_path.string();
+    auto write_file = [](const fs::path& p, std::string_view content) {
+        std::ofstream out(p, std::ios::binary | std::ios::trunc);
+        REQUIRE(out.good());
+        out.write(content.data(), static_cast<std::streamsize>(content.size()));
+        out.close();
+        REQUIRE(out.good());
+    };
+    auto find = [](const std::vector<dringg::dns::HostEntry>& entries,
+                   const std::string& name) -> const dringg::dns::HostEntry* {
+        for (const auto& e : entries) {
+            if (e.name == name) return &e;
+        }
+        return nullptr;
+    };
+
+    dringg::dns::HostsStamp stamp;
+    std::vector<dringg::dns::HostEntry> entries;
+    std::string source;
+
+    // 1. Missing on first load: falls back to built-in localhost, then caches the missing state.
+    REQUIRE(dringg::dns::reload_hosts_if_changed(path_str, stamp, entries, source));
+    CHECK(stamp.initialized);
+    CHECK_FALSE(stamp.exists);
+    CHECK(source == path_str + " (unreadable)");
+    REQUIRE(entries.size() == 1);
+    CHECK(entries[0].name == "localhost");
+    CHECK_FALSE(dringg::dns::reload_hosts_if_changed(path_str, stamp, entries, source));
+
+    // 2. File appears: initial load parses entries.
+    write_file(hosts_path, "192.0.2.10 alpha.example\n");
+    REQUIRE(dringg::dns::reload_hosts_if_changed(path_str, stamp, entries, source));
+    CHECK(stamp.initialized);
+    CHECK(stamp.exists);
+    CHECK(source == path_str);
+    REQUIRE(find(entries, "alpha.example") != nullptr);
+    CHECK(find(entries, "alpha.example")->v4 == std::vector<std::array<unsigned char, 4>>{{192, 0, 2, 10}});
+    CHECK(find(entries, "localhost") != nullptr);
+
+    // 3. Unchanged file: cache hit returns false without altering entries or source.
+    const auto stamp_before = stamp;
+    CHECK_FALSE(dringg::dns::reload_hosts_if_changed(path_str, stamp, entries, source));
+    CHECK(stamp == stamp_before);
+    CHECK(source == path_str);
+    CHECK(find(entries, "alpha.example") != nullptr);
+
+    // 4. In-place modification (different size and content): triggers reload.
+    write_file(hosts_path, "192.0.2.20 beta.example.test\n");
+    REQUIRE(dringg::dns::reload_hosts_if_changed(path_str, stamp, entries, source));
+    CHECK(find(entries, "alpha.example") == nullptr);
+    REQUIRE(find(entries, "beta.example.test") != nullptr);
+    CHECK(find(entries, "beta.example.test")->v4 == std::vector<std::array<unsigned char, 4>>{{192, 0, 2, 20}});
+    CHECK_FALSE(dringg::dns::reload_hosts_if_changed(path_str, stamp, entries, source));
+
+    // 5. Atomic replacement via temp file + rename (same byte length, bumped mtime for cross-FS safety,
+    //    and new inode on POSIX): triggers reload.
+    const fs::path tmp_path = dir / "hosts.tmp";
+    const std::string same_len = "192.0.2.30 gamm.example.test\n";
+    REQUIRE(same_len.size() == std::string("192.0.2.20 beta.example.test\n").size());
+    write_file(tmp_path, same_len);
+#if defined(_WIN32)
+    // On Windows GetFileAttributesExW fast-path checks size + 100-ns mtime; advance mtime to avoid coarse tick ties.
+    fs::last_write_time(tmp_path, fs::last_write_time(hosts_path) + std::chrono::seconds(2));
+    std::error_code rm_ec;
+    fs::remove(hosts_path, rm_ec);
+#else
+    // Keep the exact same mtime on POSIX to prove inode/file_id catches same-size same-mtime atomic replacement.
+    fs::last_write_time(tmp_path, fs::last_write_time(hosts_path));
+#endif
+    fs::rename(tmp_path, hosts_path);
+    REQUIRE(dringg::dns::reload_hosts_if_changed(path_str, stamp, entries, source));
+    CHECK(find(entries, "beta.example.test") == nullptr);
+    REQUIRE(find(entries, "gamm.example.test") != nullptr);
+    CHECK(find(entries, "gamm.example.test")->v4 == std::vector<std::array<unsigned char, 4>>{{192, 0, 2, 30}});
+    CHECK_FALSE(dringg::dns::reload_hosts_if_changed(path_str, stamp, entries, source));
+
+    // 6. Disappearance: falls back to built-in localhost, then stays cached while missing.
+    REQUIRE(fs::remove(hosts_path));
+    REQUIRE(dringg::dns::reload_hosts_if_changed(path_str, stamp, entries, source));
+    CHECK(stamp.initialized);
+    CHECK_FALSE(stamp.exists);
+    CHECK(source == path_str + " (unreadable)");
+    REQUIRE(entries.size() == 1);
+    CHECK(entries[0].name == "localhost");
+    CHECK_FALSE(dringg::dns::reload_hosts_if_changed(path_str, stamp, entries, source));
+
+    // 7. Recovery: file reappears with new content.
+    write_file(hosts_path, "2001:db8::42 recovered.example\n");
+    REQUIRE(dringg::dns::reload_hosts_if_changed(path_str, stamp, entries, source));
+    CHECK(stamp.initialized);
+    CHECK(stamp.exists);
+    CHECK(source == path_str);
+    REQUIRE(find(entries, "recovered.example") != nullptr);
+    CHECK(find(entries, "recovered.example")->v6.size() == 1);
+    CHECK_FALSE(dringg::dns::reload_hosts_if_changed(path_str, stamp, entries, source));
 }
 
 

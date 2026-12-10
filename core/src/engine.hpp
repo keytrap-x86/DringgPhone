@@ -249,6 +249,9 @@ private:
     std::unique_ptr<sysdns::SipResolver> resolver_;  // system DNS mode only
     std::vector<dns::Server> dns_active_;
     std::chrono::steady_clock::time_point hosts_refresh_at_{};
+    dns::HostsStamp hosts_stamp_{};
+    std::vector<dns::HostEntry> hosts_cache_;
+    std::string hosts_source_;
     std::optional<SavedPjsipGlobals> saved_globals_;
     // Network change state (engine thread).
     std::optional<std::chrono::steady_clock::time_point> network_change_due_;  // debounce window end

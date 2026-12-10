@@ -867,6 +867,16 @@ DG_API dg_status DG_CALL dg_history_count(dg_engine *engine, uint32_t *out_count
  * offset but is bounded by DG_HISTORY_MAX_ROWS index steps, and never more than one row is
  * loaded. New calls shift the offsets: re-read after DG_EVENT_HISTORY_CHANGED. */
 DG_API dg_status DG_CALL dg_history_get(dg_engine *engine, uint32_t offset, dg_history_entry *out_entry);
+/* Copies up to `capacity` rows starting at `offset`, counted from the NEWEST row (0 = most
+ * recent), into `out_entries` spaced by `entry_stride` bytes, honouring each slot's
+ * `struct_size` (preserved on output). Writes the number of rows copied to `*out_count` (0 when
+ * `offset >= count` or `capacity == 0`, still returning DG_OK). Runs in one engine-thread call
+ * and one SQLite query "ORDER BY id DESC LIMIT ? OFFSET ?". Rejects null `out_count`, null
+ * `out_entries` when `capacity > 0`, `entry_stride < sizeof(uint32_t)`, or any slot with
+ * `struct_size < sizeof(uint32_t)` or `struct_size > entry_stride` with DG_ERR_INVALID_ARG. */
+DG_API dg_status DG_CALL dg_history_list(dg_engine *engine, uint32_t offset, uint32_t capacity,
+                                         dg_history_entry *out_entries, uint32_t entry_stride,
+                                         uint32_t *out_count);
 /* Deletes one row by id (DG_ERR_NOT_FOUND if there is none). The data is overwritten in the
  * database file (secure_delete) and the write-ahead log is checkpointed and truncated. Emits
  * DG_EVENT_HISTORY_CHANGED. */

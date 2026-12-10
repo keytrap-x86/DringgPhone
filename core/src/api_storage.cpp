@@ -40,6 +40,27 @@ void notify_history_changed(Engine& eng) {
     eng.post_event(std::move(ev));
 }
 
+dg_history_entry to_c_history_entry(const HistoryRow& r) {
+    dg_history_entry d{};
+    d.direction = r.direction;
+    d.answered = r.answered;
+    d.missed = r.missed;
+    d.srtp = r.srtp;
+    d.end_sip_status = r.end_sip_status;
+    d.id = r.id;
+    d.started_at = r.started_at;
+    d.answered_at = r.answered_at;
+    d.ended_at = r.ended_at;
+    d.duration_ms = r.duration_ms;
+    copy_text(d.remote_uri, r.remote_uri);
+    copy_text(d.remote_display, r.remote_display);
+    copy_text(d.account_uuid, r.account_uuid);
+    copy_text(d.account_label, r.account_label);
+    copy_text(d.end_reason, r.end_reason);
+    copy_text(d.codec, r.codec);
+    return d;
+}
+
 } // namespace
 
 extern "C" {
@@ -110,24 +131,46 @@ DG_API dg_status DG_CALL dg_history_get(dg_engine* engine, uint32_t offset, dg_h
         if (dg_status s = validate_sized_out(out_entry, "out_entry", size); s != DG_OK) return s;
         const std::optional<HistoryRow> r = p.history().get(offset);
         if (!r) return fail(DG_ERR_NOT_FOUND, "history offset out of range");
-        dg_history_entry d{};
-        d.direction = r->direction;
-        d.answered = r->answered;
-        d.missed = r->missed;
-        d.srtp = r->srtp;
-        d.end_sip_status = r->end_sip_status;
-        d.id = r->id;
-        d.started_at = r->started_at;
-        d.answered_at = r->answered_at;
-        d.ended_at = r->ended_at;
-        d.duration_ms = r->duration_ms;
-        copy_text(d.remote_uri, r->remote_uri);
-        copy_text(d.remote_display, r->remote_display);
-        copy_text(d.account_uuid, r->account_uuid);
-        copy_text(d.account_label, r->account_label);
-        copy_text(d.end_reason, r->end_reason);
-        copy_text(d.codec, r->codec);
-        write_sized(out_entry, d, size);
+        write_sized(out_entry, to_c_history_entry(*r), size);
+        return DG_OK;
+    });
+}
+
+DG_API dg_status DG_CALL dg_history_list(dg_engine* engine, uint32_t offset, uint32_t capacity,
+                                         dg_history_entry* out_entries, uint32_t entry_stride, uint32_t* out_count) {
+    return persistence_call(engine, [&](Engine&, Persistence& p) -> dg_status {
+        if (!out_count) return fail(DG_ERR_INVALID_ARG, "out_count is NULL");
+        if (entry_stride < sizeof(uint32_t)) return fail(DG_ERR_INVALID_ARG, "entry_stride is too small");
+        if (capacity > 0 && !out_entries) return fail(DG_ERR_INVALID_ARG, "out_entries is NULL");
+        if (capacity == 0) {
+            *out_count = 0;
+            return DG_OK;
+        }
+        auto* base = reinterpret_cast<unsigned char*>(out_entries);
+        uint32_t first_size = 0;
+        std::memcpy(&first_size, base, sizeof(first_size));
+        if (first_size < sizeof(uint32_t) || first_size > entry_stride) {
+            return fail(DG_ERR_INVALID_ARG, "out_entries[0].struct_size is invalid");
+        }
+        const uint32_t limit = capacity > DG_HISTORY_MAX_ROWS ? DG_HISTORY_MAX_ROWS : capacity;
+        const std::vector<HistoryRow> rows = p.history().list(offset, limit);
+        for (size_t i = 0; i < rows.size(); ++i) {
+            uint32_t size = 0;
+            std::memcpy(&size, base + i * static_cast<size_t>(entry_stride), sizeof(size));
+            if (size < sizeof(uint32_t) || size > entry_stride) {
+                return fail(DG_ERR_INVALID_ARG, "out_entries[i].struct_size is invalid");
+            }
+        }
+        for (size_t i = 0; i < rows.size(); ++i) {
+            unsigned char* slot = base + i * static_cast<size_t>(entry_stride);
+            uint32_t size = 0;
+            std::memcpy(&size, slot, sizeof(size));
+            dg_history_entry d = to_c_history_entry(rows[i]);
+            d.struct_size = sizeof(d);
+            std::memcpy(slot, &d, size < sizeof(d) ? size : sizeof(d));
+            std::memcpy(slot, &size, sizeof(size));
+        }
+        *out_count = static_cast<uint32_t>(rows.size());
         return DG_OK;
     });
 }

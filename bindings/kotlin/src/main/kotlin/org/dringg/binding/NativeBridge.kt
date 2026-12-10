@@ -87,6 +87,14 @@ internal interface NativeBridge {
      * strings: remote_uri, remote_display, account_uuid, account_label, end_reason, codec.
      */
     fun historyGet(handle: Long, offset: Int, ints: IntArray, longs: LongArray, strings: Array<ByteArray?>): Int
+    /**
+     * Batched version of [historyGet]: fills up to [capacity] rows packed consecutively in [ints] (5 per row),
+     * [longs] (5 per row), and [strings] (6 per row), writing the row count to `outCount[0]`.
+     */
+    fun historyList(
+        handle: Long, offset: Int, capacity: Int, ints: IntArray, longs: LongArray, strings: Array<ByteArray?>,
+        outCount: IntArray,
+    ): Int
     fun historyDelete(handle: Long, id: Long): Int
     fun historyClear(handle: Long): Int
 }

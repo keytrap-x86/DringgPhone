@@ -249,6 +249,32 @@ internal class FakeNativeBridge(override val isAvailable: Boolean = true) : Nati
         return 0
     }
 
+    override fun historyList(
+        handle: Long, offset: Int, capacity: Int, ints: IntArray, longs: LongArray, strings: Array<ByteArray?>,
+        outCount: IntArray,
+    ): Int {
+        log += "historyList:$offset:$capacity"
+        if (offset < 0 || capacity < 0 || capacity > HISTORY_MAX_ROWS) return StatusCode.InvalidArgument.raw
+        if (offset >= history.size || capacity == 0) {
+            outCount[0] = 0
+            return 0
+        }
+        val slice = history.subList(offset, (offset + capacity).coerceAtMost(history.size))
+        for ((i, e) in slice.withIndex()) {
+            val i5 = i * 5
+            val i6 = i * 6
+            ints[i5 + 0] = e.direction.raw; ints[i5 + 1] = if (e.answered) 1 else 0; ints[i5 + 2] = if (e.missed) 1 else 0
+            ints[i5 + 3] = if (e.srtp) 1 else 0; ints[i5 + 4] = e.endSipStatus
+            longs[i5 + 0] = e.id; longs[i5 + 1] = e.startedAt ?: 0; longs[i5 + 2] = e.answeredAt ?: 0
+            longs[i5 + 3] = e.endedAt ?: 0; longs[i5 + 4] = e.durationMs
+            strings[i6 + 0] = e.remoteUri.encodeToByteArray(); strings[i6 + 1] = e.remoteDisplay.encodeToByteArray()
+            strings[i6 + 2] = (e.accountUuid ?: "").encodeToByteArray(); strings[i6 + 3] = e.accountLabel.encodeToByteArray()
+            strings[i6 + 4] = e.endReason.encodeToByteArray(); strings[i6 + 5] = e.codec.encodeToByteArray()
+        }
+        outCount[0] = slice.size
+        return 0
+    }
+
     override fun historyDelete(handle: Long, id: Long): Int {
         if (!history.removeIf { it.id == id }) return StatusCode.NotFound.raw
         return ok("historyDelete:$id")

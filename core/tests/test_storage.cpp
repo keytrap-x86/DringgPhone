@@ -378,6 +378,7 @@ TEST_CASE("storage: persistence disabled -> every storage function returns DG_ER
         CHECK(dg_saved_account_delete(h, "00000000-0000-4000-8000-000000000000") == DG_ERR_INVALID_STATE);
         CHECK(dg_history_count(h, &n) == DG_ERR_INVALID_STATE);
         CHECK(dg_history_get(h, 0, &entry) == DG_ERR_INVALID_STATE);
+        CHECK(dg_history_list(h, 0, 1, &entry, sizeof(entry), &n) == DG_ERR_INVALID_STATE);
         CHECK(dg_history_delete(h, 1) == DG_ERR_INVALID_STATE);
         CHECK(dg_history_clear(h) == DG_ERR_INVALID_STATE);
         CHECK(std::string(dg_last_error_message()).find("persistence is disabled") != std::string::npos);

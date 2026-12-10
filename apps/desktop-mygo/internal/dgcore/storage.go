@@ -157,23 +157,35 @@ func (e *Engine) HistoryGet(offset int) (HistoryEntry, error) {
 	return historyFromC(&c), nil
 }
 
-// History returns up to limit rows starting offset rows from the newest. One query per row, so the cost
-// grows with offset. Tolerates the table shrinking while read (NotFound ends the page early). New calls
-// shift offsets: re-read after EventHistoryChanged.
+// History returns up to limit rows starting offset rows from the newest in one batched engine call
+// and SQLite range query. New calls shift offsets: re-read after EventHistoryChanged.
 func (e *Engine) History(offset, limit int) ([]HistoryEntry, error) {
 	if offset < 0 || int64(offset) > 1<<32-1 {
-		return nil, argError("dg_history_get", "history offset does not fit the ABI (u32)")
+		return nil, argError("dg_history_list", "history offset does not fit the ABI (u32)")
 	}
-	out := make([]HistoryEntry, 0, min(max(limit, 0), 256))
-	for i := offset; len(out) < limit && int64(i) <= 1<<32-1; i++ {
-		h, err := e.HistoryGet(i)
-		if err != nil {
-			if ce, ok := err.(*Error); ok && ce.Status == ErrNotFound {
-				break
-			}
-			return out, err
+	want := min(max(limit, 0), HistoryMaxRows)
+	stride := uint32(unsafe.Sizeof(cHistoryEntry{}))
+	var buf []cHistoryEntry
+	var outPtr *cHistoryEntry
+	if want > 0 {
+		buf = make([]cHistoryEntry, want)
+		for i := range buf {
+			buf[i].StructSize = stride
 		}
-		out = append(out, h)
+		outPtr = &buf[0]
+	}
+	var n uint32
+	err := e.with("dg_history_list", func(p uintptr) int32 {
+		return api.historyList(p, uint32(offset), uint32(want), outPtr, stride, &n)
+	})
+	runtime.KeepAlive(buf)
+	if err != nil {
+		return nil, err
+	}
+	count := min(int(n), len(buf))
+	out := make([]HistoryEntry, count)
+	for i := 0; i < count; i++ {
+		out[i] = historyFromC(&buf[i])
 	}
 	return out, nil
 }

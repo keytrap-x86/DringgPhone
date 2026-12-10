@@ -31,6 +31,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace dringg {
 
@@ -66,6 +67,8 @@ public:
     uint32_t count();
     // Newest first: offset 0 is the most recent row.
     std::optional<HistoryRow> get(uint32_t offset);
+    // Up to `limit` rows starting at `offset` (newest first) in one query.
+    std::vector<HistoryRow> list(uint32_t offset, uint32_t limit);
     // True if the row existed. Secure-deletes and marks a WAL truncation pending.
     bool erase(int64_t id);
     // Number of rows deleted. Same file hygiene as erase().
@@ -93,6 +96,7 @@ private:
     std::optional<storage::Statement> stmt_prune_;
     std::optional<storage::Statement> stmt_count_;
     std::optional<storage::Statement> stmt_get_;
+    std::optional<storage::Statement> stmt_list_;
     std::optional<storage::Statement> stmt_erase_;
     std::optional<storage::Statement> stmt_clear_;
 };

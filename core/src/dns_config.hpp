@@ -70,6 +70,16 @@ struct HostEntry {
     std::vector<std::array<unsigned char, 4>> v4;  // network byte order
     std::vector<std::array<unsigned char, 16>> v6;
 };
+struct HostsStamp {
+    bool initialized = false;
+    bool exists = false;
+    uint64_t size = 0;
+    int64_t mtime_sec = 0;
+    int64_t mtime_nsec = 0;
+    uint64_t dev_id = 0;
+    uint64_t file_id = 0;
+    bool operator==(const HostsStamp&) const = default;
+};
 constexpr size_t kMaxHostNames = 1024;
 constexpr size_t kMaxAddrsPerName = 8;
 // hosts(5) text: "<ip> <name> [aliases...]" with '#' comments. Scoped IPv6
@@ -79,6 +89,14 @@ std::vector<HostEntry> parse_hosts(std::string_view text);
 // /etc/hosts on macOS and Linux, %SystemRoot%\System32\drivers\etc\hosts on Windows (else only
 // localhost). `source` names what was read.
 std::vector<HostEntry> load_hosts(std::string& source);
+// Checks the platform's hosts file metadata against `stamp`. Returns false
+// without opening or parsing the file when unchanged. On first load or when
+// metadata changes (including disappearance/recovery), updates `stamp`,
+// `entries`, and `source`, and returns true.
+bool reload_hosts_if_changed(HostsStamp& stamp, std::vector<HostEntry>& entries, std::string& source);
+// Path-based overload (primarily for unit tests).
+bool reload_hosts_if_changed(const std::string& path, HostsStamp& stamp, std::vector<HostEntry>& entries,
+                             std::string& source);
 
 // "1.1.1.1:53, [::1]:53" for logs.
 std::string describe(const std::vector<Server>& servers);

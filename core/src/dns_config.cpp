@@ -5,11 +5,14 @@
 #if defined(_WIN32)
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include <windows.h>  // GetSystemDirectoryW (hosts file)
+#include <windows.h>  // GetSystemDirectoryW, GetFileAttributesExW, GetFileInformationByHandle
 #else
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -31,6 +34,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -230,6 +234,7 @@ std::vector<Server> discover_libresolv(std::string& detail) {
 }
 #endif
 
+#if DG_DNS_HAVE_RESOLV_CONF
 // Reads at most `limit` bytes without scanning the rest of a huge file.
 std::string read_file_bounded(std::ifstream& in, size_t limit) {
     std::string out(limit, '\0');
@@ -238,7 +243,6 @@ std::string read_file_bounded(std::ifstream& in, size_t limit) {
     return out;
 }
 
-#if DG_DNS_HAVE_RESOLV_CONF
 std::vector<Server> read_resolv_conf(std::string& source) {
     constexpr const char* kPath = "/etc/resolv.conf";
     std::ifstream in(kPath, std::ios::binary);
@@ -375,34 +379,220 @@ std::vector<HostEntry> parse_hosts(std::string_view text) {
     return out;
 }
 
-std::vector<HostEntry> load_hosts(std::string& source) {
+namespace {
+
+constexpr size_t kMaxHostsBytes = 1024 * 1024;
+
+bool apply_missing_hosts(const std::string& display_source, HostsStamp& stamp, std::vector<HostEntry>& entries,
+                         std::string& source) {
+    const HostsStamp missing{/*initialized=*/true, /*exists=*/false};
+    if (stamp == missing) return false;
+    stamp = missing;
+    entries = parse_hosts("");
+    source = display_source + " (unreadable)";
+    return true;
+}
+
+#if defined(_WIN32)
+void filetime_to_sec_nsec(const FILETIME& ft, int64_t& sec, int64_t& nsec) {
+    const uint64_t ticks =
+        (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | static_cast<uint64_t>(ft.dwLowDateTime);
+    sec = static_cast<int64_t>(ticks / 10000000ULL);
+    nsec = static_cast<int64_t>((ticks % 10000000ULL) * 100ULL);
+}
+
+bool read_handle_bounded(HANDLE h, size_t limit, std::string& out) {
+    out.clear();
+    out.resize(limit);
+    size_t total = 0;
+    while (total < limit) {
+        DWORD got = 0;
+        const DWORD chunk = static_cast<DWORD>(limit - total);
+        if (!ReadFile(h, out.data() + total, chunk, &got, nullptr)) return false;
+        if (got == 0) break;
+        total += got;
+    }
+    out.resize(total);
+    return true;
+}
+
+bool reload_hosts_file_w(const std::wstring& path, const std::string& display_source, HostsStamp& stamp,
+                         std::vector<HostEntry>& entries, std::string& source) {
+    WIN32_FILE_ATTRIBUTE_DATA attr{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &attr) ||
+        (attr.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        return apply_missing_hosts(display_source, stamp, entries, source);
+    }
+    const uint64_t attr_size =
+        (static_cast<uint64_t>(attr.nFileSizeHigh) << 32) | static_cast<uint64_t>(attr.nFileSizeLow);
+    int64_t attr_sec = 0;
+    int64_t attr_nsec = 0;
+    filetime_to_sec_nsec(attr.ftLastWriteTime, attr_sec, attr_nsec);
+    if (stamp.initialized && stamp.exists && stamp.size == attr_size && stamp.mtime_sec == attr_sec &&
+        stamp.mtime_nsec == attr_nsec) {
+        return false;
+    }
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        return apply_missing_hosts(display_source, stamp, entries, source);
+    }
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(h, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        CloseHandle(h);
+        return apply_missing_hosts(display_source, stamp, entries, source);
+    }
+    HostsStamp handle_stamp;
+    handle_stamp.initialized = true;
+    handle_stamp.exists = true;
+    handle_stamp.size =
+        (static_cast<uint64_t>(info.nFileSizeHigh) << 32) | static_cast<uint64_t>(info.nFileSizeLow);
+    filetime_to_sec_nsec(info.ftLastWriteTime, handle_stamp.mtime_sec, handle_stamp.mtime_nsec);
+    handle_stamp.dev_id = static_cast<uint64_t>(info.dwVolumeSerialNumber);
+    handle_stamp.file_id =
+        (static_cast<uint64_t>(info.nFileIndexHigh) << 32) | static_cast<uint64_t>(info.nFileIndexLow);
+    if (stamp.initialized && handle_stamp == stamp) {
+        CloseHandle(h);
+        return false;
+    }
+    std::string text;
+    const bool ok = read_handle_bounded(h, kMaxHostsBytes, text);
+    CloseHandle(h);
+    if (!ok) {
+        return apply_missing_hosts(display_source, stamp, entries, source);
+    }
+    entries = parse_hosts(text);
+    source = display_source;
+    stamp = handle_stamp;
+    return true;
+}
+#else
+HostsStamp stamp_from_stat(const struct stat& st) {
+    HostsStamp s;
+    s.initialized = true;
+    s.exists = true;
+    s.size = st.st_size >= 0 ? static_cast<uint64_t>(st.st_size) : 0;
+#if defined(__APPLE__)
+    s.mtime_sec = static_cast<int64_t>(st.st_mtimespec.tv_sec);
+    s.mtime_nsec = static_cast<int64_t>(st.st_mtimespec.tv_nsec);
+#elif defined(__linux__) || (defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 200809L)
+    s.mtime_sec = static_cast<int64_t>(st.st_mtim.tv_sec);
+    s.mtime_nsec = static_cast<int64_t>(st.st_mtim.tv_nsec);
+#else
+    s.mtime_sec = static_cast<int64_t>(st.st_mtime);
+    s.mtime_nsec = 0;
+#endif
+    s.dev_id = static_cast<uint64_t>(st.st_dev);
+    s.file_id = static_cast<uint64_t>(st.st_ino);
+    return s;
+}
+
+bool read_fd_bounded(int fd, size_t limit, std::string& out) {
+    out.clear();
+    out.resize(limit);
+    size_t total = 0;
+    while (total < limit) {
+        const ssize_t n = ::read(fd, out.data() + total, limit - total);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        if (n == 0) break;
+        total += static_cast<size_t>(n);
+    }
+    out.resize(total);
+    return true;
+}
+
+bool reload_hosts_file_posix(const std::string& path, const std::string& display_source, HostsStamp& stamp,
+                             std::vector<HostEntry>& entries, std::string& source) {
+    struct stat st{};
+    if (::stat(path.c_str(), &st) != 0 || S_ISDIR(st.st_mode)) {
+        return apply_missing_hosts(display_source, stamp, entries, source);
+    }
+    const HostsStamp candidate = stamp_from_stat(st);
+    if (stamp.initialized && candidate == stamp) return false;
+
+    int flags = O_RDONLY;
+#ifdef O_CLOEXEC
+    flags |= O_CLOEXEC;
+#endif
+    const int fd = ::open(path.c_str(), flags);
+    if (fd < 0) {
+        return apply_missing_hosts(display_source, stamp, entries, source);
+    }
+    struct stat fst{};
+    if (::fstat(fd, &fst) != 0 || S_ISDIR(fst.st_mode)) {
+        ::close(fd);
+        return apply_missing_hosts(display_source, stamp, entries, source);
+    }
+    const HostsStamp fd_stamp = stamp_from_stat(fst);
+    if (stamp.initialized && fd_stamp == stamp) {
+        ::close(fd);
+        return false;
+    }
+    std::string text;
+    const bool ok = read_fd_bounded(fd, kMaxHostsBytes, text);
+    ::close(fd);
+    if (!ok) {
+        return apply_missing_hosts(display_source, stamp, entries, source);
+    }
+    entries = parse_hosts(text);
+    source = display_source;
+    stamp = fd_stamp;
+    return true;
+}
+#endif
+
+} // namespace
+
+bool reload_hosts_if_changed(const std::string& path, HostsStamp& stamp, std::vector<HostEntry>& entries,
+                             std::string& source) {
+#if defined(_WIN32)
+    if (path.empty()) {
+        return apply_missing_hosts(path, stamp, entries, source);
+    }
+    const int needed = MultiByteToWideChar(CP_UTF8, 0, path.data(), static_cast<int>(path.size()), nullptr, 0);
+    if (needed <= 0) {
+        return apply_missing_hosts(path, stamp, entries, source);
+    }
+    std::wstring wpath(static_cast<size_t>(needed), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, path.data(), static_cast<int>(path.size()), wpath.data(), needed);
+    return reload_hosts_file_w(wpath, path, stamp, entries, source);
+#else
+    return reload_hosts_file_posix(path, path, stamp, entries, source);
+#endif
+}
+
+bool reload_hosts_if_changed(HostsStamp& stamp, std::vector<HostEntry>& entries, std::string& source) {
 #if DG_DNS_HAVE_RESOLV_CONF
     constexpr const char* kPath = "/etc/hosts";
-    std::ifstream in(kPath, std::ios::binary);
-    if (in) {
-        const std::string text = read_file_bounded(in, 1024 * 1024);
-        source = kPath;
-        return parse_hosts(text);
-    }
-    source = std::string(kPath) + " (unreadable)";
+    return reload_hosts_file_posix(kPath, kPath, stamp, entries, source);
 #elif defined(_WIN32)
     // Windows keeps the same hosts(5) format in <system directory>\drivers\etc\hosts.
+    constexpr const char* kDisplay = "%SystemRoot%\\System32\\drivers\\etc\\hosts";
     wchar_t sys[MAX_PATH] = {};
     const UINT n = GetSystemDirectoryW(sys, MAX_PATH);
     if (n > 0 && n < MAX_PATH) {
         const std::wstring path = std::wstring(sys, n) + L"\\drivers\\etc\\hosts";
-        std::ifstream in(path, std::ios::binary);
-        if (in) {
-            const std::string text = read_file_bounded(in, 1024 * 1024);
-            source = "%SystemRoot%\\System32\\drivers\\etc\\hosts";
-            return parse_hosts(text);
-        }
+        return reload_hosts_file_w(path, kDisplay, stamp, entries, source);
     }
-    source = "%SystemRoot%\\System32\\drivers\\etc\\hosts (unreadable)";
+    return apply_missing_hosts(kDisplay, stamp, entries, source);
 #else
+    const HostsStamp built_in{/*initialized=*/true, /*exists=*/false};
+    if (stamp == built_in) return false;
+    stamp = built_in;
+    entries = parse_hosts("");
     source = "built-in localhost only";
+    return true;
 #endif
-    return parse_hosts("");
+}
+
+std::vector<HostEntry> load_hosts(std::string& source) {
+    HostsStamp stamp;
+    std::vector<HostEntry> entries;
+    reload_hosts_if_changed(stamp, entries, source);
+    return entries;
 }
 
 std::string describe(const std::vector<Server>& servers) {

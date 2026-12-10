@@ -660,10 +660,9 @@ void Engine::install_hosts() {
     DG_ASSERT_ENGINE_THREAD();
     pj_dns_resolver* resolver = pjsip_endpt_get_resolver(pjsua_get_pjsip_endpt());
     if (!resolver) return;
-    std::string source;
-    const std::vector<dns::HostEntry> hosts = dns::load_hosts(source);
+    const bool reloaded = dns::reload_hosts_if_changed(hosts_stamp_, hosts_cache_, hosts_source_);
     const bool ipv4_usable = network_families().v4;
-    for (const auto& h : hosts) {
+    for (const auto& h : hosts_cache_) {
         pj_str_t name = pj_str(const_cast<char*>(h.name.c_str()));  // copied into the cache
         for (const int type : {PJ_DNS_TYPE_A, PJ_DNS_TYPE_AAAA}) {
             pj_dns_parsed_packet pkt;
@@ -706,7 +705,8 @@ void Engine::install_hosts() {
         }
     }
     hosts_refresh_at_ = std::chrono::steady_clock::now() + kHostsRefresh;
-    log::debug("DNS: " + std::to_string(hosts.size()) + " host names from " + source);
+    log::debug("DNS: " + std::to_string(hosts_cache_.size()) + " host names from " + hosts_source_ +
+               (reloaded ? "" : " (cached)"));
 }
 
 void Engine::refresh_dns() {

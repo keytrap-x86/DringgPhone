@@ -85,7 +85,7 @@ var Light = Palette{
 	TextSecondary:        ui.Hex("#57534e"),
 	TextMuted:            ui.Hex("#6b645e"),
 	Border:               ui.Hex("#e7e5e4"),
-	BorderStrong:         ui.Hex("#a6a09b"),
+	BorderStrong:         ui.Hex("#8a847f"),
 	Accent:               ui.Hex("#013dc4"),
 	AccentHover:          ui.Hex("#0032a5"),
 	AccentSoft:           ui.Hex("#f5f5f4"),

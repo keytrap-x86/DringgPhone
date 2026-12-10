@@ -133,10 +133,10 @@ type Look struct {
 	BorderWidth float32
 	Shadow      bool // shadow-xs under the box
 	Underline   bool
-	// Ring is the color of the focus ring: the accent at 50 % for the shadcn
-	// ring of the regular variants, the full accent for the solid call
-	// variants, which draw it as an outline 3 DIPs off the box (callOutline):
-	// their own color at 50 % was 1.7:1 to 2.3:1 on the surface, invisible.
+	// Ring is the color of the focus ring: the Focus token at 70 % for the shadcn
+	// ring of the regular variants, the full Focus token for the solid call and
+	// destructive variants, which draw it as an outline 3 DIPs off the box
+	// (supportOutline): their own color at 20 %–50 % was under 3:1 on the surface.
 	Ring ui.Color
 }
 
@@ -156,15 +156,13 @@ func ButtonLook(env theme.Env, v ButtonVariant, s State) Look {
 		}
 	case VariantDestructive:
 		l.Background, l.Foreground = p.DangerSolid, p.OnDanger
-		ringAlpha := float32(0.2)
+		l.Ring = p.Focus // full-strength Focus outline with a gap, see solidFocusOutline
 		if env.Dark {
 			l.Background = p.DangerSolid.Alpha(0.6)
-			ringAlpha = 0.4
 		}
 		if hover {
 			l.Background = p.DangerSolid.Alpha(0.9)
 		}
-		l.Ring = p.DangerSolid.Alpha(ringAlpha)
 	case VariantOutline:
 		l.BorderWidth = tokens.BorderWidth
 		l.Background, l.Border = p.Surface, p.Border
@@ -210,8 +208,8 @@ func ButtonLook(env theme.Env, v ButtonVariant, s State) Look {
 	if s.On {
 		l = toggledOn(env, v, l, hover)
 	}
-	if s.Focus && !s.Disabled {
-		l.Border = p.Focus // focus-visible:border-ring: the Focus token, never the plain accent (white in dark)
+	if s.Focus && !s.Disabled && l.BorderWidth > 0 {
+		l.Border = p.Focus // focus-visible:border-ring applies only to bordered variants; borderless buttons rely on the 70 % ring
 	}
 	return l
 }
@@ -359,6 +357,10 @@ func ensureContrast(fg, bg ui.Color, min float64) ui.Color {
 // callVariant reports the solid call variants (Success, Danger).
 func callVariant(v ButtonVariant) bool { return v == VariantSuccess || v == VariantDanger }
 
+// solidFocusOutline reports variants whose solid danger/success fill uses the
+// full-strength Focus outline at a 3 DIP offset instead of the shadcn ring.
+func solidFocusOutline(v ButtonVariant) bool { return callVariant(v) || v == VariantDestructive }
+
 // Button draws a shadcn-style button. Read the result with Clicked():
 //
 //	if kit.Button(c, kit.ButtonProps{Label: tr("Se connecter")}).Clicked() { ... }
@@ -445,9 +447,9 @@ func Button(c *ui.Context, p ButtonProps) ui.Element {
 	if look.Shadow {
 		e = e.Shadow(tokens.ShadowXS.X, tokens.ShadowXS.Y, tokens.ShadowXS.Blur, tokens.ShadowXS.Spread, tokens.ShadowXS.Resolve(env.P))
 	}
-	if callVariant(p.Variant) || p.StrongFocus {
+	if solidFocusOutline(p.Variant) || p.StrongFocus {
 		// A solid fill hides a ring made of its own color: the outline is the
-		// accent at full strength with a 3 DIP gap of surface, 3:1 or more on
+		// Focus token at full strength with a 3 DIP gap of surface, 3:1 or more on
 		// the surface in every palette and never merging with the fill.
 		if st.Focus {
 			e = supportOutline(e, env, tokens.OutlineOffsetSupport)

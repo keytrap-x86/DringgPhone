@@ -50,8 +50,50 @@ func TestUIStateContrastAllPalettes(t *testing.T) {
 				}
 				t.Logf("%-8s disabled %-11s label on fill %.2f:1", name, vn, contrastRatio(fg, bg))
 			}
+			// shared focus ring (Button, Checkbox, DialKey), destructive offset outline, invalid Checkbox, and InputLog borders across all surfaces
+			surfaces := map[string]ui.Color{"surface": p.Surface, "raised": p.SurfaceRaised, "muted": p.SurfaceMuted}
+			ring := ringColor(env)
+			destructive := ButtonLook(env, VariantDestructive, State{Focus: true})
+			if destructive.Ring != p.Focus {
+				t.Errorf("%s destructive focus ring is %+v, want Focus token %+v", name, destructive.Ring, p.Focus)
+			}
+			invCheck := CheckboxBoxLook(env, ui.CheckOff, State{Focus: true}, true)
+			if invCheck.Border != p.DangerSolid {
+				t.Errorf("%s invalid checkbox border is %+v, want DangerSolid %+v", name, invCheck.Border, p.DangerSolid)
+			}
+			if invCheck.Ring != ring {
+				t.Errorf("%s invalid checkbox focus ring is %+v, want ringColor %+v", name, invCheck.Ring, ring)
+			}
+			logRest := InputLook(env, InputLog, State{}, false)
+			if logRest.Border != p.BorderStrong {
+				t.Errorf("%s InputLog resting border is %+v, want BorderStrong %+v", name, logRest.Border, p.BorderStrong)
+			}
+			logFocus := InputLook(env, InputLog, State{Focus: true}, false)
+			if !logFocus.Outline {
+				t.Errorf("%s InputLog focused must draw offset outline", name)
+			}
+			for sn, s := range surfaces {
+				if r := contrastRatio(ring.Over(s), s); r < 3 {
+					t.Errorf("%s shared ringColor on %s: %.2f:1, want >= 3.0", name, sn, r)
+				}
+				if r := contrastRatio(destructive.Ring.Over(s), s); r < 3 {
+					t.Errorf("%s destructive focus outline on %s: %.2f:1, want >= 3.0", name, sn, r)
+				}
+				if r := contrastRatio(invCheck.Ring.Over(s), s); r < 3 {
+					t.Errorf("%s invalid checkbox focus ring on %s: %.2f:1, want >= 3.0", name, sn, r)
+				}
+				if r := contrastRatio(p.BorderStrong.Over(s), s); r < 3 {
+					t.Errorf("%s BorderStrong on %s: %.2f:1, want >= 3.0", name, sn, r)
+				}
+				if r := contrastRatio(logRest.Border.Over(s), s); r < 3 {
+					t.Errorf("%s InputLog resting border on %s: %.2f:1, want >= 3.0", name, sn, r)
+				}
+				if r := contrastRatio(logFocus.Border.Over(s), s); r < 3 {
+					t.Errorf("%s InputLog focus border on %s: %.2f:1, want >= 3.0", name, sn, r)
+				}
+			}
 			// focused text field: border 3:1 on the surface and on the field fill, ring 3:1 on the surface
-			for vn, v := range map[string]InputVariant{"default": InputDefault, "form": InputForm, "app": InputApp, "search": InputSearch, "code": InputCode} {
+			for vn, v := range map[string]InputVariant{"default": InputDefault, "form": InputForm, "app": InputApp, "search": InputSearch, "code": InputCode, "log": InputLog} {
 				l := InputLook(env, v, State{Focus: true}, false)
 				if r := contrastRatio(l.Border, p.Surface); r < 3 {
 					t.Errorf("%s field %s: focus border on surface %.2f:1", name, vn, r)

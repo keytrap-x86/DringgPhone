@@ -65,7 +65,7 @@ func TestInputLookTable(t *testing.T) {
 	}
 	l := InputLook(light, InputDefault, rest, false)
 	check("default light bg", l.Background, ui.Hex("#ffffff"))
-	check("default light border", l.Border, ui.Hex("#a6a09b"))
+	check("default light border", l.Border, ui.Hex("#8a847f"))
 	check("default light fg", l.Foreground, ui.Hex("#0c0a09"))
 	check("default light placeholder", l.Placeholder, ui.Hex("#6b645e"))
 	if !l.Shadow || l.RingWidth != 0 {
@@ -121,8 +121,8 @@ func TestInputLookTable(t *testing.T) {
 		t.Errorf("code %+v", cn)
 	}
 	lg := InputLook(light, InputLog, rest, false)
-	check("log border", lg.Border, ui.Hex("#e7e5e4"))
-	check("log dark border", InputLook(dark, InputLog, rest, false).Border, ui.Hex("#393939"))
+	check("log border", lg.Border, ui.Hex("#8a847f"))
+	check("log dark border", InputLook(dark, InputLog, rest, false).Border, ui.Hex("#737373"))
 	if !InputLook(light, InputLog, focus, false).Outline || lg.Shadow {
 		t.Error("log field: outline on focus, no shadow")
 	}

@@ -29,7 +29,9 @@ func TestToggleAndFocusTokenContrast(t *testing.T) {
 			pairs = append(pairs,
 				pair{"toggle off track on " + sn, p.ToggleTrack, s, 3},
 				pair{"toggle on track on " + sn, p.ToggleOn, s, 3},
+				pair{"strong border on " + sn, p.BorderStrong, s, 3},
 				pair{"focus border on " + sn, p.Focus, s, 3},
+				pair{"shared focus ring on " + sn, p.Focus.Alpha(RingAlpha), s, 3},
 				pair{"focus ring on " + sn, p.Focus.Alpha(FieldRingAlpha), s, 3},
 			)
 		}

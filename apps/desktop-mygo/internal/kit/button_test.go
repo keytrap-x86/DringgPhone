@@ -92,7 +92,8 @@ func TestLookTable(t *testing.T) {
 	check("destructive light", ButtonLook(light, VariantDestructive, rest).Background, ui.Hex("#c52c43"))
 	check("destructive dark (60%)", ButtonLook(dark, VariantDestructive, rest).Background, ui.Hex("#c52c43").Alpha(0.6))
 	check("destructive hover 90%", ButtonLook(dark, VariantDestructive, hover).Background, ui.Hex("#c52c43").Alpha(0.9))
-	check("destructive ring 20%", ButtonLook(light, VariantDestructive, rest).Ring, ui.Hex("#c52c43").Alpha(0.2))
+	check("destructive ring light", ButtonLook(light, VariantDestructive, rest).Ring, light.P.Focus)
+	check("destructive ring dark", ButtonLook(dark, VariantDestructive, rest).Ring, dark.P.Focus)
 	o := ButtonLook(light, VariantOutline, rest)
 	check("outline bg", o.Background, ui.Hex("#ffffff"))
 	check("outline border", o.Border, ui.Hex("#e7e5e4"))
@@ -119,8 +120,8 @@ func TestLookTable(t *testing.T) {
 		t.Errorf("link %+v", lk)
 	}
 	check("focus border", ButtonLook(light, VariantOutline, focus).Border, ui.Hex("#013dc4"))
-	check("ring light", ButtonLook(light, VariantDefault, rest).Ring, ui.Hex("#013dc4").Alpha(0.5))
-	check("ring dark", ButtonLook(dark, VariantDefault, rest).Ring, dark.P.Focus.Alpha(0.5))
+	check("ring light", ButtonLook(light, VariantDefault, rest).Ring, ui.Hex("#013dc4").Alpha(tokens.RingAlpha))
+	check("ring dark", ButtonLook(dark, VariantDefault, rest).Ring, dark.P.Focus.Alpha(tokens.RingAlpha))
 	// A disabled button never shows hover.
 	if ButtonLook(light, VariantDefault, State{Disabled: true, Hovered: true}).Background != ui.Hex("#013dc4") {
 		t.Error("disabled button must not hover")
@@ -225,9 +226,22 @@ func TestFocusRingOnKeyboardFocusOnly(t *testing.T) {
 		t.Fatalf("ring visible at rest: %+v", got)
 	}
 	kittest.Tab(tt)
-	want := tokens.Light.Accent.Alpha(0.5).Over(tokens.Light.Surface)
+	want := tokens.Light.Accent.Alpha(tokens.RingAlpha).Over(tokens.Light.Surface)
 	if got := ring(); !kittest.Near(got, want, 6) {
-		t.Errorf("keyboard focus ring %+v, want %+v (accent at 50%%)", got, want)
+		t.Errorf("keyboard focus ring %+v, want %+v (focus at 70%%)", got, want)
+	}
+	// Destructive uses the full-strength Focus offset outline (3 DIP gap + 2 DIP stroke).
+	for _, dark := range []bool{false, true} {
+		pal := tokens.PaletteFor(dark, false)
+		dh, dtt := newHarness(t, ButtonProps{Label: "Supprimer", Variant: VariantDestructive}, kittest.Options{Dark: dark, ReduceMotion: true})
+		kittest.Tab(dtt)
+		// Gap of 3 DIPs is surface, outline sits at 3..5 DIPs outside the box.
+		if got := kittest.Pixel(dtt, dh.bounds.X-1.5, dh.bounds.Y+dh.bounds.H/2); !kittest.Near(got, pal.Surface, 4) {
+			t.Errorf("dark=%v destructive outline gap %+v, want surface %+v", dark, got, pal.Surface)
+		}
+		if got := kittest.Pixel(dtt, dh.bounds.X-4, dh.bounds.Y+dh.bounds.H/2); !kittest.Near(got, pal.Focus, 12) {
+			t.Errorf("dark=%v destructive focus outline %+v, want focus %+v", dark, got, pal.Focus)
+		}
 	}
 	// Mouse click focuses but must not show the ring.
 	h, tt = newHarness(t, ButtonProps{Label: "Connexion"}, kittest.Options{})

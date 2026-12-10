@@ -32,7 +32,7 @@ const (
 	// InputSearch is the list search: 38 high, 13px, muted fill, left
 	// padding 34 for the icon given as Leading.
 	InputSearch
-	// InputLog is the log console search: 32 high, 12px, standard border,
+	// InputLog is the log console search: 32 high, 12px, strong border,
 	// padding 5/8, no shadow, 2 DIP accent outline at offset 2 on focus.
 	InputLog
 )
@@ -149,7 +149,7 @@ func InputLook(env theme.Env, v InputVariant, s State, invalid bool) FieldLook {
 			l.RingWidth, ring = tokens.CodeInputHalo, p.AccentBorder
 		}
 	case InputLog:
-		l.Background, l.Border, l.Shadow = p.Surface, p.Border, false
+		l.Background, l.Border, l.Shadow = p.Surface, p.BorderStrong, false
 		l.Outline = focus
 	}
 	l.Ring = ring

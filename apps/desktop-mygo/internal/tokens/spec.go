@@ -35,12 +35,12 @@ const (
 // Focus ring (ui-spec 1.9). Two systems coexist.
 const (
 	// RingWidth is the shadcn ring around Button, Input, Checkbox, Badge:
-	// border becomes the accent and a 3 px ring of the accent at 50 % shows.
+	// border becomes the focus token and a 3 px ring of --ui-focus at 70 % shows.
+	// 70 % matches FieldRingAlpha so the ring stays >= 3:1 on light and dark surfaces.
 	RingWidth float32 = 3
-	RingAlpha float32 = 0.5
-	// FieldRingAlpha is the strength of the 3 DIP ring of a focused text field, drawn in --ui-focus: stronger than RingAlpha
-	// because the dark focus colour is a mid blue, whose 50 % ring over the near-black surface was under 3:1 (a white ring
-	// was 5:1 but read as a bright box). 70 % keeps the ring above 3:1 on the surface and on the raised surface.
+	RingAlpha float32 = 0.7
+	// FieldRingAlpha is the strength of the 3 DIP ring of a focused text field, drawn in --ui-focus:
+	// 70 % keeps the ring above 3:1 on the surface, raised, and muted surfaces in light and dark themes.
 	FieldRingAlpha float32 = 0.7
 	// OutlineWidth is the app-level 2 px accent outline; the offsets are the
 	// ones the spec lists (titlebar and window buttons -2, select trigger 2,

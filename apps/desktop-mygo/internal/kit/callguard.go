@@ -79,14 +79,10 @@ type controlSlot struct {
 	focusAt time.Time
 }
 
-// guardOf returns the guard kept on root, synchronised with the call identity
-// and the caller's Rearm counter; restarted is true when the identity changed
-// (or the guard is new).
-func guardOf(root ui.Element, id any, rearm uint64) (g *callGuard, restarted bool) {
-	return guardOfL(root, id, rearm, nil)
-}
-
-// guardOfL is guardOf with the caller's shared latch (nil: the control keeps its own).
+// guardOfL returns the guard kept on root, synchronised with the call identity
+// and the caller's Rearm counter, with the caller's shared latch (nil: the
+// control keeps its own); restarted is true when the identity changed (or the
+// guard is new).
 func guardOfL(root ui.Element, id any, rearm uint64, latch *CallLatch) (g *callGuard, restarted bool) {
 	g = ui.Local(root, "callguard", func() callGuard { return callGuard{} })
 	restarted = g.sync(id, rearm)

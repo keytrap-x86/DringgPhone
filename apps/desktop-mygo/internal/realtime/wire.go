@@ -137,16 +137,6 @@ func (o Observation) clone() Observation {
 
 // ---- strict decoding of the wire types (#[serde(deny_unknown_fields)]) ----
 
-func decodeMaster(r json.RawMessage) (Master, error) {
-	o, err := parseObject(r, true)
-	if err != nil {
-		return Master{}, err
-	}
-	m := Master{InstallationID: o.str("installation_id"), Name: o.str("name"), Kind: o.str("kind")}
-	o.denyUnknown()
-	return m, o.err()
-}
-
 func decodeObservationAccount(r json.RawMessage) (Account, error) {
 	o, err := parseObject(r, true)
 	if err != nil {

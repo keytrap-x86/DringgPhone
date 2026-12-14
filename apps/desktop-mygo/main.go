@@ -280,7 +280,7 @@ func run() int {
 			})
 			flow = appUpdates{Service: updates, core: core, relaunch: &relaunch}
 		}
-		root = mountWith(core, themes, kit.CurrentOS(), flow)
+		root = mountWith(core, themes, kit.CurrentOS(), flow, mygo.App.Version())
 		if nativePilot != nil {
 			root.SetProbes(nativePilot.Probes())
 		}

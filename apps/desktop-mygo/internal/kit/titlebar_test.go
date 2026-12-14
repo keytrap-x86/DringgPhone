@@ -649,3 +649,39 @@ func TestTitleBarReadsTheChromeEachFrame(t *testing.T) {
 		t.Error("Maximized forces the restore control")
 	}
 }
+
+func TestTitleBarVersionSubtleAndDropsBeforeWordmark(t *testing.T) {
+	ins := ui.TitleBar{Height: 32, Left: 70, Bottom: 20}
+	const chipText = "Prêt . sonne ici"
+	for _, os := range []OS{Windows, Linux, Darwin} {
+		// Wide enough: wordmark and version both show without overlapping the chip.
+		hWide := &barHarness{props: TitleBarProps{OS: os, Insets: &ins, Label: "Barre", Chrome: &fakeChrome{}, Version: "v0.8.0"}, chipText: chipText}
+		ttWide := kittest.New(t, hWide.view, kittest.Options{W: 680, H: 60})
+		kittest.Settle(ttWide)
+		wm, okW := ttWide.Find("DringgPhone")
+		ver, okV := ttWide.Find("v0.8.0")
+		if !okW || !okV {
+			t.Fatalf("%s 680: want wordmark (%v) and version (%v) shown", os, okW, okV)
+		}
+		if ver.X < wm.X+wm.W-0.5 {
+			t.Errorf("%s 680: version %+v overlaps wordmark %+v", os, ver, wm)
+		}
+		if ver.X+ver.W > hWide.status.X+0.5 {
+			t.Errorf("%s 680: version %+v overlaps chip %+v", os, ver, hWide.status)
+		}
+		// Narrowest: version is dropped before/with wordmark and never overflows.
+		hNarrow := &barHarness{props: TitleBarProps{OS: os, Insets: &ins, Label: "Barre", Chrome: &fakeChrome{}, Version: "v0.8.0"}, chipText: chipText}
+		ttNarrow := kittest.New(t, hNarrow.view, kittest.Options{W: 320, H: 60})
+		kittest.Settle(ttNarrow)
+		if _, shown := ttNarrow.Find("v0.8.0"); shown {
+			t.Errorf("%s 320: version must drop at narrow width", os)
+		}
+	}
+	// Pure planner check: version drops first while wordmark still fits.
+	if pl := planTitleBar(200, 16, 80, 40, 100, true); !pl.showWordmark || pl.showVersion {
+		t.Errorf("want wordmark without version when only wordmark+chip fit, got %+v", pl)
+	}
+	if pl := planTitleBar(240, 16, 80, 40, 100, true); !pl.showWordmark || !pl.showVersion {
+		t.Errorf("want wordmark and version when both fit with chip, got %+v", pl)
+	}
+}

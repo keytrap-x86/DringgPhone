@@ -49,10 +49,11 @@ type WindowControlLabels struct {
 // Narrow widths. The bar, not the caller, decides what gives way, from the room
 // each part really has (the window width less what the other parts take):
 //
-//  1. the wordmark text disappears first, whole, never cut (the mark stays);
-//  2. then the status chip's text truncates, while at least tokens.ChipMinText
+//  1. the subtle version (if present) disappears first, whole, never cut;
+//  2. the wordmark text disappears next, whole, never cut (the mark stays);
+//  3. then the status chip's text truncates, while at least tokens.ChipMinText
 //     of it shows;
-//  3. then the chip collapses to its glyph (a 24 DIP square with the text as
+//  4. then the chip collapses to its glyph (a 24 DIP square with the text as
 //     its tooltip).
 //
 // The caller therefore passes the chip through Status, which receives the
@@ -76,9 +77,12 @@ type TitleBarProps struct {
 	Label string
 	// Leading builds the mark of the lockup; it always stays. It is a drag
 	// handle: put no control in it. Wordmark is the name drawn after it
-	// (tokens.TitleBarWordmark), dropped first when the room is short.
+	// (tokens.TitleBarWordmark), and Version is an optional subtle version tag
+	// drawn after the wordmark (tokens.TitlebarVersion, TextMuted). When room
+	// is short, Version drops first, then Wordmark.
 	Leading  func()
 	Wordmark string
+	Version  string
 	// Status builds the status area: call StatusChip with Fit as its Fit. The
 	// chip it draws is the only part of the bar that is a stop of Tab before
 	// Trailing. Nil draws none.
@@ -152,15 +156,17 @@ type barMeasure struct {
 // barPlan is what the bar decides for a frame.
 type barPlan struct {
 	showWordmark bool
+	showVersion  bool
 	chipAvail    float32 // 0: the bar has no chip
 }
 
 // planTitleBar decides what the bar shows. slots is the width left for the
 // lockup and the chip once everything else, the minimum of the drag region and
-// the gaps included, is counted; mark and word are the widths of the mark and
-// of the wordmark with the gap before it; natural is the chip's width with its
-// whole text (0 unknown), hasChip whether the bar has one. Pure; tested.
-func planTitleBar(slots, mark, word, natural float32, hasChip bool) barPlan {
+// the gaps included, is counted; mark, word and ver are the widths of the mark,
+// the wordmark and the version (each with its preceding gap); natural is the
+// chip's width with its whole text (0 unknown), hasChip whether the bar has
+// one. Pure; tested.
+func planTitleBar(slots, mark, word, ver, natural float32, hasChip bool) barPlan {
 	rest := slots - mark
 	var pl barPlan
 	switch {
@@ -172,10 +178,27 @@ func planTitleBar(slots, mark, word, natural float32, hasChip bool) barPlan {
 	default:
 		pl.showWordmark = rest-word >= natural
 	}
+	if ver > 0 && (word == 0 || pl.showWordmark) {
+		used := float32(0)
+		if pl.showWordmark {
+			used = word
+		}
+		switch {
+		case !hasChip:
+			pl.showVersion = rest-used >= ver
+		case natural == 0:
+			pl.showVersion = true
+		default:
+			pl.showVersion = rest-used-ver >= natural
+		}
+	}
 	if hasChip {
 		pl.chipAvail = rest
 		if pl.showWordmark {
 			pl.chipAvail -= word
+		}
+		if pl.showVersion {
+			pl.chipAvail -= ver
 		}
 		if pl.chipAvail < 1 {
 			pl.chipAvail = 1 // known and tiny: the glyph square
@@ -249,8 +272,15 @@ func TitleBar(c *ui.Context, p TitleBarProps) ui.Element {
 			word += tokens.TitleBarLeadingGap
 		}
 	}
+	ver := float32(0)
+	if p.Version != "" {
+		ver = measureLine(c, p.Version, tokens.TitlebarVersion)
+		if p.Leading != nil || p.Wordmark != "" {
+			ver += tokens.TitleBarLeadingGap
+		}
+	}
 	usedNatural := ms.natural
-	plan := planTitleBar(slots, ms.mark, word, usedNatural, p.Status != nil)
+	plan := planTitleBar(slots, ms.mark, word, ver, usedNatural, p.Status != nil)
 	ms.fit.avail = plan.chipAvail
 
 	var markEl, trailingEl ui.Element
@@ -263,6 +293,9 @@ func TitleBar(c *ui.Context, p TitleBarProps) ui.Element {
 			}
 			if plan.showWordmark {
 				Text(c, p.Wordmark, tokens.TitleBarWordmark).SingleLine().Shrink(0)
+			}
+			if plan.showVersion {
+				Text(c, p.Version, tokens.TitlebarVersion).TextColor(env.P.TextMuted).SingleLine().Shrink(0)
 			}
 		})
 		if p.Status != nil {

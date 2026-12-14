@@ -31,6 +31,8 @@ type Deps struct {
 	Chrome kit.Chrome
 	// AppName is the name in the title bar.
 	AppName string
+	// AppVersion is the subtle version shown in the title bar (empty omits it).
+	AppVersion string
 }
 
 // flight names an intent in flight: a call and what was asked of it.
@@ -53,8 +55,9 @@ type Window struct {
 	themes *theme.Manager
 	os     kit.OS
 	now    func() domain.Timestamp
-	chrome kit.Chrome
-	name   string
+	chrome  kit.Chrome
+	name    string
+	version string
 
 	dests [numDests]Destination
 
@@ -158,6 +161,7 @@ func (w *Window) SetProbes(p *kit.Probes) { w.probes = p }
 func New(d Deps) *Window {
 	w := &Window{
 		core: d.Core, loc: d.Core.Localizer(), themes: d.Themes, os: d.OS, now: d.Now, chrome: d.Chrome, name: d.AppName,
+		version: formatTitleBarVersion(d.AppVersion),
 		attempts: map[domain.CallID]uint64{}, endedSeen: map[domain.CallID]domain.Timestamp{}, dismissing: map[domain.CallID]bool{},
 		retrying: map[domain.UUID]bool{},
 		inflight: map[flight]bool{}, rowMenus: map[domain.CallID]*bool{}, afterEnd: map[domain.CallID]bool{},

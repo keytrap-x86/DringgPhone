@@ -2,6 +2,7 @@ package shell
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -69,7 +70,7 @@ func (w *Window) titleBar(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 	help := uistr.T(loc, uistr.ShortcutsOpen, i18n.A("shortcut", w.Caps(mod, "/")))
 	settings := loc.Tr(i18n.SettingsTooltip, i18n.A("shortcut", w.Caps(mod, ",")))
 	kit.TitleBar(c, kit.TitleBarProps{
-		OS: w.os, Label: w.name, Wordmark: w.name, Chrome: w.chrome,
+		OS: w.os, Label: w.name, Wordmark: w.name, Version: w.version, Chrome: w.chrome,
 		Controls: kit.WindowControlLabels{
 			Minimize: uistr.T(loc, uistr.WindowMinimize), Maximize: uistr.T(loc, uistr.WindowMaximize),
 			Restore: uistr.T(loc, uistr.WindowRestore), Close: uistr.T(loc, uistr.WindowClose),
@@ -94,6 +95,20 @@ func (w *Window) titleBar(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 			}
 		},
 	})
+}
+
+func formatTitleBarVersion(raw string) string {
+	v := strings.TrimSpace(present.Sanitize(raw, 40))
+	if v == "" {
+		return ""
+	}
+	if strings.HasPrefix(v, "v") || strings.HasPrefix(v, "V") {
+		return "v" + v[1:]
+	}
+	if v[0] >= '0' && v[0] <= '9' {
+		return "v" + v
+	}
+	return v
 }
 
 func (w *Window) facts() vm.Facts {

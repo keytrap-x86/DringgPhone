@@ -26,13 +26,13 @@ func TestMountedRoot(t *testing.T) {
 		fake := uitest.NewFullCore(t, f)
 		a, _ := fake.AddAccount("Office", "alice", "sip.example.org")
 		fake.Register(a)
-		w := mount(fake, theme.NewManager(&prefs.Memory{}, devIdentity().PrefKey("appearance"), nil), kit.Darwin)
+		w := mountWith(fake, theme.NewManager(&prefs.Memory{}, devIdentity().PrefKey("appearance"), nil), kit.Darwin, nil, "0.8.0")
 		w.Bind(fake.Window())
 		tt := kittest.New(t, w.View, kittest.Options{W: 960, H: 640, Dark: dark})
 		tt.SetTitleBar(ui.TitleBar{Height: 32, Left: 70})
 		fake.PumpUI()
 		tt.Frame()
-		if !tt.HasText(appName) {
+		if !tt.HasText(appName) || !tt.HasText("v0.8.0") {
 			t.Fatalf("dark=%v: texts %v", dark, tt.Texts())
 		}
 		want := tokens.Light.Surface

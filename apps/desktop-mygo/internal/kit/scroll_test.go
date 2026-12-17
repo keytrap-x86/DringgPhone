@@ -25,7 +25,7 @@ func TestScrollbarStyleColors(t *testing.T) {
 	if got, want := ScrollbarStyleOf(theme.ForPalette(false, false)).Thumb, ui.Hex("#d6d3d1"); got != want {
 		t.Errorf("light thumb %+v", got)
 	}
-	if got, want := ScrollbarStyleOf(theme.ForPalette(true, false)).Thumb, ui.Hex("#737373"); got != want {
+	if got, want := ScrollbarStyleOf(theme.ForPalette(true, false)).Thumb, ui.Hex("#475266"); got != want {
 		t.Errorf("dark thumb %+v", got)
 	}
 }

@@ -100,7 +100,9 @@ const (
 // labels no longer fit one row at 320 (UI-135, UI-254, UI-255).
 const (
 	CallCardPad            float32 = 16
+	CallCardPadCompact     float32 = 12
 	CallCardGap            float32 = 12
+	CallCardGapCompact     float32 = 8
 	CallCardCompactWidth   float32 = 480
 	CallActionHeight       float32 = 40
 	CallActionGap          float32 = 8
@@ -421,6 +423,17 @@ const CallRowStackedWidth float32 = 320
 const (
 	MotionSlideOffsetPercent float32 = 8
 	MotionSlideStartOpacity  float32 = 0.01
+)
+
+// IncomingPopupCompactPadY and IncomingPopupCompactGap tighten the fixed-size
+// popup slightly when OS text scaling exceeds 125% so caller details and action
+// buttons stay unclipped inside the 380x148 window.
+const (
+	IncomingPopupCompactBandPadY float32 = 2
+	IncomingPopupCompactPadY     float32 = 4
+	IncomingPopupCompactGap      float32 = 4
+	SelectMenuMaxHeight          float32 = 260
+	SelectMenuMinListHeight      float32 = 96
 )
 
 // CopiedConfirmation is how long a CopyButton shows its confirmation.

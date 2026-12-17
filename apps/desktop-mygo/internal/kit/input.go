@@ -158,8 +158,9 @@ func InputLook(env theme.Env, v InputVariant, s State, invalid bool) FieldLook {
 	}
 	if invalid {
 		l.Border = p.DangerSolid // aria-invalid:border-destructive
-		if v == InputForm {
-			// support.css:7 .support-theme .field [aria-invalid=true]{border-color:var(--ui-danger)}
+		if v == InputForm || env.Dark {
+			// Light support fields and all dark inputs use --ui-danger (#b22c40 / #ff8a98)
+			// so the invalid border stays >= 3:1 against every dark field fill.
 			l.Border = p.Danger
 		}
 	}
@@ -255,12 +256,19 @@ func inputField(c *ui.Context, env theme.Env, p InputProps) ui.Element {
 	if p.Text != nil {
 		box.text = *p.Text
 	}
+	height := box.height
+	if sc := textScale(c); sc > 1 {
+		need := float32(int(box.text.Size*sc*1.35 + 2*box.padY + 4))
+		if need > height {
+			height = need
+		}
+	}
 	padLeft := box.padX
 	if box.padLeft > 0 {
 		padLeft = box.padLeft
 	}
 
-	e = e.Label(p.AccessLabel).Height(box.height).WidthPercent(100).MinWidth(0).Shrink(1).
+	e = e.Label(p.AccessLabel).Height(height).WidthPercent(100).MinWidth(0).Shrink(1).
 		Padding(box.padY, box.padX, box.padY, padLeft).Radius(tokens.Radius).
 		FocusRing(false).Disabled(p.Disabled).ReadOnly(p.ReadOnly).Invalid(p.Invalid)
 	if p.Placeholder != "" {
@@ -292,7 +300,7 @@ func inputField(c *ui.Context, env theme.Env, p InputProps) ui.Element {
 	} else {
 		e = e.Cursor(ui.CursorText)
 	}
-	e = Style(e, box.text)
+	e = styleFor(c, e, box.text)
 	placeholder := look.Placeholder
 	if p.Variant == InputCode && p.Value != nil && *p.Value == "" && p.Placeholder != "" {
 		placeholder = ui.Transparent // codeField draws it
@@ -370,7 +378,7 @@ func TextArea(c *ui.Context, p TextAreaProps) ui.Element {
 	} else {
 		e = e.Cursor(ui.CursorText)
 	}
-	e = Style(e, tokens.TextAreaText)
+	e = styleFor(c, e, tokens.TextAreaText)
 	e = e.TextColor(look.Foreground).PlaceholderColor(look.Placeholder).SelectionColor(look.Selection).
 		Background(look.Background).Border(tokens.BorderWidth, fade(e, env, "border", look.Border))
 	return focusRing(e, look.RingWidth > 0, look.Ring)

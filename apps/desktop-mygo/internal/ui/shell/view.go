@@ -41,7 +41,9 @@ func (w *Window) View(c *ui.Context) {
 		if !w.surface && !w.hostsIncoming() {
 			w.incomingBanner(c, env, loc, width)
 		}
-		w.takeOver(c, env, loc, width)
+		if !w.hostsIncoming() {
+			w.takeOver(c, env, loc, width)
+		}
 		w.content(c, env, loc, width)
 	})
 	w.dialogs(c, env, loc)
@@ -75,7 +77,7 @@ func (w *Window) titleBar(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 			Minimize: uistr.T(loc, uistr.WindowMinimize), Maximize: uistr.T(loc, uistr.WindowMaximize),
 			Restore: uistr.T(loc, uistr.WindowRestore), Close: uistr.T(loc, uistr.WindowClose),
 		},
-		Leading: func() { kit.BrandBadge(c, tokens.TitleBarActionIcon+tokens.TitleBarContentGap) },
+		Leading: func() { kit.BrandBadge(c, tokens.TitlebarBadgeSize) },
 		Status: func(fit *kit.ChipFit) {
 			r := kit.StatusChip(c, kit.StatusChipProps{Key: "chip", State: chip.State, Text: chip.Text, Detail: chip.Detail,
 				AccessLabel: uistr.T(loc, uistr.ChipAccessLabel, i18n.A("state", chip.Text)), Chevron: true, Open: w.statusOpen, Fit: fit})

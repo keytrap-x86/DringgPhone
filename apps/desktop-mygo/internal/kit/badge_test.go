@@ -18,16 +18,16 @@ func TestBadgeLooks(t *testing.T) {
 		bg, fg, border ui.Color
 	}{
 		{"default light", light, BadgeDefault, ui.Hex("#013dc4"), ui.Hex("#ffffff"), ui.Transparent},
-		{"default dark", dark, BadgeDefault, ui.Hex("#8db4ff"), ui.Hex("#0a193d"), ui.Transparent},
+		{"default dark", dark, BadgeDefault, ui.Hex("#75aeff"), ui.Hex("#07152e"), ui.Transparent},
 		{"secondary light", light, BadgeSecondary, ui.Hex("#f5f5f4"), ui.Hex("#57534e"), ui.Transparent},
-		{"secondary dark", dark, BadgeSecondary, ui.Hex("#242424"), ui.Hex("#d4d4d4"), ui.Transparent},
+		{"secondary dark", dark, BadgeSecondary, ui.Hex("#1d2431"), ui.Hex("#b4bfd2"), ui.Transparent},
 		{"destructive light", light, BadgeDestructive, ui.Hex("#c52c43"), ui.Hex("#ffffff"), ui.Transparent},
 		{"destructive dark 70%", dark, BadgeDestructive, ui.Hex("#c52c43").Alpha(0.7), ui.Hex("#ffffff"), ui.Transparent},
 		{"outline light", light, BadgeOutline, ui.Transparent, ui.Hex("#0c0a09"), ui.Hex("#e7e5e4")},
-		{"outline dark", dark, BadgeOutline, ui.Transparent, ui.Hex("#f5f5f5"), ui.Hex("#393939")},
+		{"outline dark", dark, BadgeOutline, ui.Transparent, ui.Hex("#f0f3f9"), ui.Hex("#273040")},
 		{"status", light, BadgeStatus, ui.Transparent, ui.Hex("#57534e"), ui.Hex("#e7e5e4")},
 		{"status active", light, BadgeStatusActive, ui.Hex("#f5f5f4"), ui.Hex("#013dc4"), ui.Hex("#013dc4")},
-		{"privacy", dark, BadgePrivacy, ui.Hex("#242424"), ui.Hex("#f5f5f5"), ui.Hex("#393939")},
+		{"privacy", dark, BadgePrivacy, ui.Hex("#1d2431"), ui.Hex("#f0f3f9"), ui.Hex("#273040")},
 	}
 	for _, c := range cases {
 		l := BadgeLook(c.env, c.v)

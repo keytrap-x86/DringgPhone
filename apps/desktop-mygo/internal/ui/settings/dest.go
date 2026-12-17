@@ -201,6 +201,7 @@ func (d *Dest) Entered(f shell.Frame) {
 func (d *Dest) Left() {
 	d.current = false
 	d.rt.forget()
+	d.aud.recFolderInit = false
 	d.acc.delOpen, d.acc.guardOpen, d.acc.pending = false, false, nil
 	d.acc.delWas, d.acc.hasRefocus = false, false
 	// a form that outlives the visit is kept for the user's return, without its password (that buffer is never kept: the form then asks for it
@@ -248,6 +249,7 @@ func (d *Dest) Hidden() {
 	d.told, d.toldSet = domain.None[present.SettingsPane](), false
 	d.rt.forget()
 	d.rt.picking = false
+	d.aud.recFolderInit = false
 }
 
 // WaitingOnSave implements shell.SaveWaiter: the move that was just refused waits for the save in flight.
@@ -344,6 +346,9 @@ func (d *Dest) choosePane(p present.SettingsPane) {
 		return
 	}
 	d.leaveForm() // the form of the Accounts pane stays, its password does not
+	if d.pane == present.SettingsPaneAudio {
+		d.aud.recFolderInit = false
+	}
 	d.pane = p
 	d.core.SetSettingsPane(p, nil)
 }

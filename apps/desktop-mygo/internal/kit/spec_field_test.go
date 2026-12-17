@@ -114,7 +114,7 @@ func TestFieldFillBorderShadowPerTheme(t *testing.T) {
 		} {
 			wantBg := c.bg
 			if dark && c.id == "B-18 default" {
-				wantBg = p.BorderStrong.Alpha(0.3).Over(p.Surface) // dark:bg-input/30
+				wantBg = p.BorderStrong.Alpha(tokens.InputDarkFillAlpha).Over(p.Surface)
 			}
 			if c.l.Background != wantBg || c.l.Border != c.border {
 				t.Errorf("dark=%v %s: bg %+v border %+v, want %+v / %+v", dark, c.id, c.l.Background, c.l.Border, wantBg, c.border)

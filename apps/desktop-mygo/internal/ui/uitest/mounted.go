@@ -78,7 +78,7 @@ func NewMounted(t testing.TB, o Options) *Harness {
 	h.Win.Register(h.Dial, h.Calls, m.History, m.Contacts, m.Settings)
 	h.M = m
 	h.Win.Bind(f.Window())
-	h.TT = kittest.New(t, h.Win.View, kittest.Options{W: o.W, H: o.H, Dark: o.Dark, ReduceMotion: o.ReduceMotion, HighContrast: o.HighContrast, Locale: o.Lang})
+	h.TT = kittest.New(t, h.Win.View, kittest.Options{W: o.W, H: o.H, Dark: o.Dark, ReduceMotion: o.ReduceMotion, HighContrast: o.HighContrast, TextScale: o.TextScale, Locale: o.Lang})
 	h.TT.SetTitleBar(ui.TitleBar{Height: 32, Left: 70})
 	h.Step()
 	return h

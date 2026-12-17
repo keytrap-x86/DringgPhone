@@ -153,6 +153,7 @@ type Dest struct {
 	searchGen   int
 	pendingCopy string
 	listFocus   bool
+	textFocus   bool
 	pointer     bool
 	// ctx is the window's context, kept to ask a shortcut whether its key is an auto-repeat; it answers only while a frame runs,
 	// which is when shortcut actions run.
@@ -665,12 +666,17 @@ func (d *Dest) Shortcuts(os kit.OS, loc i18n.Localizer) []shell.Shortcut {
 	if os == kit.Darwin {
 		del = ui.KeyBackspace // the Delete key of a Mac keyboard deletes backwards
 	}
-	return []shell.Shortcut{
+	out := []shell.Shortcut{
 		{Mods: mod, Key: ui.KeyF, Caps: []string{modName, "F"}, Label: tr(loc, strShortcutSearch), New: true, Run: func() { d.FocusSearch() }},
 		{Mods: mod, Key: ui.KeyN, Caps: []string{modName, "N"}, Label: tr(loc, strShortcutNew), New: true, Run: func() { d.AddContact() }},
-		{Mods: 0, Key: del, Caps: []string{delCap}, Label: tr(loc, strShortcutDelete), New: true, Run: d.deleteSelected},
-		{Mods: mod, Key: ui.KeyC, Caps: []string{modName, "C"}, Label: tr(loc, strShortcutCopy), New: true, Run: d.copySelected},
 	}
+	if d.form == nil {
+		out = append(out,
+			shell.Shortcut{Mods: 0, Key: del, Caps: []string{delCap}, Label: tr(loc, strShortcutDelete), New: true, Run: d.deleteSelected},
+			shell.Shortcut{Mods: mod, Key: ui.KeyC, Caps: []string{modName, "C"}, Label: tr(loc, strShortcutCopy), New: true, Run: d.copySelected},
+		)
+	}
+	return out
 }
 
 // FocusSearch moves the keyboard to the search field (Mod+F). Behind a form there is no field: it does nothing.
@@ -737,7 +743,7 @@ func (d *Dest) deleteSelected() {
 	if d.ctx != nil && d.ctx.ShortcutRepeated() {
 		return
 	}
-	if !d.listFocus || d.form != nil || d.delOpen {
+	if !d.listFocus || d.textFocus || d.form != nil || d.delOpen {
 		return
 	}
 	if c, ok := d.selectedContact(); ok {
@@ -746,7 +752,7 @@ func (d *Dest) deleteSelected() {
 }
 
 func (d *Dest) copySelected() {
-	if !d.listFocus || d.form != nil || d.delOpen {
+	if !d.listFocus || d.textFocus || d.form != nil || d.delOpen {
 		return
 	}
 	if c, ok := d.selectedContact(); ok {

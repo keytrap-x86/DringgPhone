@@ -34,7 +34,7 @@ public final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     public func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene, let env = AppEnvironment.shared else { return }
         let window = UIWindow(windowScene: windowScene)
-        window.tintColor = .dg(DGColor.accent)
+        window.tintColor = DGLiquidPalette.accent
         window.rootViewController = RootViewController(env: env)
         self.window = window
         // Appearance: System/Light/Dark from the shared preference, applied to the whole scene before it is shown.

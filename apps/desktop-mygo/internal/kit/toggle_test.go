@@ -52,10 +52,10 @@ func TestToggleLookTable(t *testing.T) {
 	if l.Track != ui.Hex("#013dc4") || l.ThumbX != 16 {
 		t.Errorf("light on %+v", l)
 	}
-	if got := ToggleSwitchLook(dark, false, State{}).Track; got != ui.Hex("#737373") {
+	if got := ToggleSwitchLook(dark, false, State{}).Track; got != ui.Hex("#768399") {
 		t.Errorf("dark off track %+v", got)
 	}
-	if got := ToggleSwitchLook(dark, true, State{}).Track; got != ui.Hex("#4272e6") {
+	if got := ToggleSwitchLook(dark, true, State{}).Track; got != ui.Hex("#3b78f0") {
 		t.Errorf("dark on track %+v", got)
 	}
 	if !ToggleSwitchLook(light, false, State{Focus: true}).Ringed || ToggleSwitchLook(light, false, State{Focus: true, Disabled: true}).Ringed {

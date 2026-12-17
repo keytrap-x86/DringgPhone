@@ -173,7 +173,7 @@ func Select(c *ui.Context, p SelectProps) ui.Element {
 	t = t.Label(p.AccessLabel).Value(joinSuffix(label, suffix)).Row().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(tokens.SelectGap).
 		WidthPercent(100).MinWidth(0).Shrink(1).Radius(tokens.Radius).FocusRing(false).Disabled(p.Disabled).
 		Invalid(p.Invalid)
-	if p.Height > 0 && p.Wrap {
+	if p.Height > 0 && (p.Wrap || textScale(c) > 1) {
 		t = t.MinHeight(p.Height).Padding(padY, tokens.SelectPadX)
 	} else if p.Height > 0 {
 		t = t.Height(p.Height).Padding(0, tokens.SelectPadX)
@@ -198,23 +198,43 @@ func Select(c *ui.Context, p SelectProps) ui.Element {
 		ui.Icon(c, IconChevronDown).FontSize(tokens.SelectChevron).Opacity(tokens.SelectChevronOpacity).Shrink(0)
 	})
 
-	width := t.Bounds().W
+	tr := t.Bounds()
+	width := tr.W
+	winW, winH := c.Size()
 	sel.Popup(func(panel ui.Element) {
 		minW := tokens.SelectMenuMinWidth
 		if width > minW {
 			minW = width
 		}
+		if winW > 2*tokens.PopoverEdgeGap {
+			minW = min(minW, winW-2*tokens.PopoverEdgeGap)
+		}
 		panel = panel.Margin(tokens.SelectMenuOffset, 0, 0, 0).Padding(tokens.SelectMenuPadding).
-			Radius(tokens.Radius).MinWidth(minW)
+			AttachEdgeMargin(tokens.PopoverEdgeGap).Radius(tokens.Radius).MinWidth(minW)
 		if p.Wrap {
 			panel = panel.MaxWidth(minW) // a long row wraps at the width of the trigger instead of widening the list
+		} else if winW > 2*tokens.PopoverEdgeGap {
+			panel = panel.MaxWidth(winW - 2*tokens.PopoverEdgeGap)
 		}
 		panel = panel.
 			Background(env.P.SurfaceRaised).Border(tokens.BorderWidth, env.P.Border)
 		panel.Shadow(tokens.ShadowSelect.X, tokens.ShadowSelect.Y, tokens.ShadowSelect.Blur, tokens.ShadowSelect.Spread, tokens.ShadowSelect.Resolve(env.P))
+		maxListH := tokens.SelectMenuMaxHeight
+		if winH > 0 {
+			chrome := 2*tokens.SelectMenuPadding + 2*tokens.BorderWidth + tokens.SelectMenuOffset + tokens.PopoverEdgeGap
+			room := winH - chrome - tokens.PopoverEdgeGap
+			if tr.H > 0 {
+				below := winH - (tr.Y + tr.H) - chrome
+				above := tr.Y - chrome
+				room = max(below, above)
+			}
+			if room > 0 {
+				maxListH = min(maxListH, max(tokens.SelectMenuMinListHeight, room))
+			}
+		}
 		st := p.Scrolls.state(scrollKey(p))
 		selectScrollButton(c, env, st, true)
-		list := ui.Scroll(c).Shrink(1)
+		list := ui.Scroll(c).MaxHeight(maxListH).Shrink(1)
 		if st != nil {
 			list = list.TrackScroll(st)
 		}
@@ -343,8 +363,9 @@ func selectItem(c *ui.Context, env theme.Env, sel ui.SelectParts[string], o Sele
 			Text(c, o.Label, tokens.SelectText).TextColor(env.P.Text).SingleLine()
 		}
 		if chosen {
-			ui.Icon(c, IconCheck).FontSize(tokens.SelectItemCheck).TextColor(env.P.Accent).Absolute().
-				Right(tokens.SelectItemCheckEnd).Top((SelectItemHeight - tokens.SelectItemCheck) / 2).IgnoreInput(true)
+			ui.Row(c.Key("check")).Absolute().Right(tokens.SelectItemCheckEnd).Top(0).Bottom(0).AlignItems(ui.Center).IgnoreInput(true).Children(func() {
+				ui.Icon(c, IconCheck).FontSize(tokens.SelectItemCheck).TextColor(env.P.Accent)
+			})
 		}
 	})
 }

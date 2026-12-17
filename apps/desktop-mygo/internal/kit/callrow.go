@@ -415,7 +415,10 @@ func rowName(c *ui.Context, env theme.Env, p *CallRowProps, grow bool) {
 	n.Children(func() {
 		Text(c, p.Name, tokens.CallRowName).SingleLine().Shrink(1).MinWidth(0)
 		if p.OnSpeaker {
-			ui.Icon(c, IconVolume2).FontSize(tokens.StateIconSize).Shrink(0).TextColor(env.P.Accent).Label(p.OnSpeakerLabel)
+			spk := ui.Icon(c, IconVolume2).FontSize(tokens.StateIconSize).Shrink(0).TextColor(env.P.Accent).Label(p.OnSpeakerLabel)
+			if p.OnSpeakerLabel != "" {
+				Tooltip(c, spk, TooltipProps{Text: p.OnSpeakerLabel})
+			}
 		}
 		if p.RecordingLabel != "" {
 			tone := CallToneColors(env, ToneDanger)

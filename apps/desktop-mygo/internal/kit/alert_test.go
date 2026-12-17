@@ -17,7 +17,7 @@ func TestAlertLooks(t *testing.T) {
 		t.Errorf("default light %+v", l)
 	}
 	l = AlertLook(dark, AlertDefault)
-	if l.Background != ui.Hex("#1a1a1a") || l.Title != ui.Hex("#f5f5f5") || l.Description != ui.Hex("#a3a3a3") {
+	if l.Background != ui.Hex("#151a23") || l.Title != ui.Hex("#f0f3f9") || l.Description != ui.Hex("#8e9ab0") {
 		t.Errorf("default dark %+v", l)
 	}
 	l = AlertLook(light, AlertDestructive)
@@ -25,7 +25,7 @@ func TestAlertLooks(t *testing.T) {
 		t.Errorf("destructive light %+v", l)
 	}
 	l = AlertLook(dark, AlertDestructive)
-	if l.Background != ui.Hex("#1a1a1a") || l.Foreground != dark.P.Danger || l.Title != dark.P.Danger || l.Description != dark.P.Danger.Alpha(tokens.AlertDestructiveDescriptionAlpha) {
+	if l.Background != ui.Hex("#151a23") || l.Foreground != dark.P.Danger || l.Title != dark.P.Danger || l.Description != dark.P.Danger.Alpha(tokens.AlertDestructiveDescriptionAlpha) {
 		t.Errorf("destructive dark %+v", l)
 	}
 	l = AlertLook(light, AlertError)
@@ -33,7 +33,7 @@ func TestAlertLooks(t *testing.T) {
 		t.Errorf("error light %+v", l)
 	}
 	l = AlertLook(dark, AlertError)
-	if l.Background != ui.Hex("#493139") || l.Border != ui.Hex("#a16a76") || l.Foreground != dark.P.Danger || l.Title != dark.P.Danger || l.Description != dark.P.Danger.Alpha(tokens.AlertDestructiveDescriptionAlpha) {
+	if l.Background != ui.Hex("#351922") || l.Border != ui.Hex("#944355") || l.Foreground != dark.P.Danger || l.Title != dark.P.Danger || l.Description != dark.P.Danger.Alpha(tokens.AlertDestructiveDescriptionAlpha) {
 		t.Errorf("error dark %+v", l)
 	}
 	for _, darkMode := range []bool{false, true} {

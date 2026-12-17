@@ -183,9 +183,15 @@ func CallBar(c *ui.Context, p CallBarProps) CallBarResult {
 	if name == "" {
 		name = p.Name
 	}
-	e = e.AlignSelf(ui.Stretch).Height(tokens.CallBarHeight).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+	scaled := textScale(c) > 1
+	e = e.AlignSelf(ui.Stretch).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 		TextColor(env.P.Text).
 		Background(fade(e, env, "bg", bg)).BorderWidth(tokens.BorderWidth, 0, tokens.BorderWidth, 0).BorderColor(tone.Border)
+	if scaled {
+		e = e.MinHeight(tokens.CallBarHeight).Padding(tokens.CallGapSmall, 0)
+	} else {
+		e = e.Height(tokens.CallBarHeight)
+	}
 	res.Rect = e.Bounds()
 	av := tokens.CallBarAvatar
 	if small {
@@ -223,7 +229,7 @@ func CallBar(c *ui.Context, p CallBarProps) CallBarResult {
 			})
 			if p.Count > 1 {
 				// Beside the button, not in it: a button's content is not read separately.
-				ui.Row(c.Key("count")).IgnoreInput(true).Role(ui.RoleStatus).Label(p.CountLabel).Height(tokens.CallBarPillHeight).MinWidth(tokens.CallBarPillHeight).
+				ui.Row(c.Key("count")).IgnoreInput(true).Role(ui.RoleStatus).Label(p.CountLabel).MinHeight(tokens.CallBarPillHeight).MinWidth(tokens.CallBarPillHeight).
 					Padding(0, tokens.CallBarPillPadX).Shrink(0).Center().Radius(tokens.CallBarPillHeight/2).Background(env.P.AccentSoft).
 					Border(tokens.BorderWidth, env.P.Accent).TextColor(env.P.Accent).Children(func() {
 					Text(c, countText(p.Count), tokens.NavBadgeText).SingleLine().Shrink(0)
@@ -244,14 +250,24 @@ func CallBar(c *ui.Context, p CallBarProps) CallBarResult {
 // state in the tone's colour (a spinner for a connecting call), named by the
 // state's text for assistive technology, with the detail as its tooltip.
 func barStateGlyph(c *ui.Context, env theme.Env, st CallStatus, tone ToneColors) {
+	var el ui.Element
 	switch {
 	case st.Glyph == GlyphSpinner:
-		Spinner(c, tokens.StateIconSize)
+		el = ui.Row(c.Key("state-glyph")).AlignItems(ui.Center).Shrink(0).Children(func() {
+			Spinner(c, tokens.StateIconSize)
+		})
 	case st.Icon != nil:
-		ui.Icon(c, st.Icon).FontSize(tokens.StateIconSize).Shrink(0).TextColor(tone.Text)
+		el = ui.Icon(c, st.Icon).FontSize(tokens.StateIconSize).Shrink(0).TextColor(tone.Text)
 	default:
 		// A state with no glyph keeps its word, shortened by the layout, rather than nothing.
-		Text(c, st.Text, tokens.CallRowState).SingleLine().Shrink(1).MinWidth(0).TextColor(tone.Text)
+		el = Text(c, st.Text, tokens.CallRowState).SingleLine().Shrink(1).MinWidth(0).TextColor(tone.Text)
+	}
+	tip := st.Detail
+	if tip == "" {
+		tip = st.Text
+	}
+	if tip != "" {
+		Tooltip(c, el, TooltipProps{Text: tip})
 	}
 }
 

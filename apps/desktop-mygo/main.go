@@ -202,14 +202,15 @@ func run() int {
 		// below: the web guard (internal/noweb) wants NewWindow to be given a literal that carries Content.
 		var base mygo.WindowOptions // only the title bar fields of the result are used
 		chrome := kit.TitleBarWindowOptions(kit.CurrentOS(), base)
+		winW, winH, minW, minH := mainWindowBounds(mygo.Screen.PrimaryDisplay().WorkArea)
 		w, err := tryCreateWindow(func() *mygo.Window {
 			return mygo.NewWindow(mygo.WindowOptions{
 				Title:                appName,
 				StateKey:             "main", // the window remembers its place and size; the folder is the development identity's (configureStorage ran first)
-				Width:                960,
-				Height:               640,
-				MinWidth:             320,
-				MinHeight:            480,
+				Width:                winW,
+				Height:               winH,
+				MinWidth:             minW,
+				MinHeight:            minH,
 				BackgroundColor:      tokens.WindowBackgroundCSS, // follows the appearance before the first paint
 				TitleBarStyle:        chrome.TitleBarStyle,
 				TrafficLightPosition: chrome.TrafficLightPosition,

@@ -22,12 +22,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import org.dringg.app.core.design.Colors
 import org.dringg.app.core.domain.Uuid
 import org.dringg.phone.R
 import org.dringg.phone.push.HostedGatewayProblem
@@ -36,11 +35,18 @@ import org.dringg.phone.push.HostedRingingDestination
 import org.dringg.phone.push.HostedRingingPresentation
 import org.dringg.phone.ui.components.AdaptiveNoticeLayout
 import org.dringg.phone.ui.theme.DringgIcons
-import org.dringg.phone.ui.theme.color
+import org.dringg.phone.ui.theme.LocalDringgExtendedColors
 
 @Composable
-internal fun CallRingingNotice(id: Uuid, hosted: HostedGatewayUiState, locallyReady: Boolean,
-    receiveHere: () -> Unit, automatic: () -> Unit) {
+internal fun CallRingingNotice(
+    id: Uuid,
+    hosted: HostedGatewayUiState,
+    locallyReady: Boolean,
+    receiveHere: () -> Unit,
+    automatic: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val extended = LocalDringgExtendedColors.current
     val notice = HostedRingingPresentation.notice(id, hosted, locallyReady)
     var menuOpen by remember(id, notice.connected, notice.pending) { mutableStateOf(false) }
     val showOptions = notice.connected && !notice.pending
@@ -49,17 +55,18 @@ internal fun CallRingingNotice(id: Uuid, hosted: HostedGatewayUiState, locallyRe
         modifier = Modifier.padding(top = 8.dp).testTag("ringingNotice_$id"),
         contentModifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         leading = {
-            Icon(DringgIcons.Call, stringResource(if (notice.connected) R.string.ringing_realtime_connected
-                else R.string.ringing_realtime_unavailable),
-                tint = if (notice.destination == HostedRingingDestination.Here) Colors.STATE_OK.color()
-                    else Colors.TEXT_TERTIARY.color(),
-                modifier = Modifier.padding(end = 8.dp).size(16.dp))
+            Icon(
+                DringgIcons.Call,
+                stringResource(if (notice.connected) R.string.ringing_realtime_connected else R.string.ringing_realtime_unavailable),
+                tint = if (notice.destination == HostedRingingDestination.Here) extended.statusOk else extended.inkTertiary,
+                modifier = Modifier.padding(end = 8.dp).size(16.dp),
+            )
         },
         content = {
             if (notice.connected) Text(
                 stringResource(if (notice.pending) R.string.ringing_updating else R.string.ringing_receiving_calls),
                 style = MaterialTheme.typography.labelSmall,
-                color = Colors.TEXT_SECONDARY.color(),
+                color = scheme.onSurfaceVariant,
             )
             Text(
                 when (notice.destination) {
@@ -69,7 +76,7 @@ internal fun CallRingingNotice(id: Uuid, hosted: HostedGatewayUiState, locallyRe
                     HostedRingingDestination.OtherDevice -> notice.deviceName.orEmpty()
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (notice.connected) Colors.TEXT.color() else Colors.TEXT_SECONDARY.color(),
+                color = if (notice.connected) scheme.onSurface else scheme.onSurfaceVariant,
                 modifier = Modifier.testTag("ringingDestination_$id"),
             )
         },
@@ -90,13 +97,19 @@ internal fun CallRingingNotice(id: Uuid, hosted: HostedGatewayUiState, locallyRe
                 }
                 if (showOptions) Box {
                     IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp).testTag("ringingOptions_$id")) {
-                        Icon(Icons.Filled.MoreVert, stringResource(R.string.ringing_options),
-                            tint = Colors.TEXT_SECONDARY.color(), modifier = Modifier.size(20.dp))
+                        Icon(
+                            Icons.Filled.MoreVert,
+                            stringResource(R.string.ringing_options),
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.ringing_automatic)) },
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.ringing_automatic)) },
                             onClick = { menuOpen = false; automatic() },
-                            modifier = Modifier.testTag("automaticRinging_$id"))
+                            modifier = Modifier.testTag("automaticRinging_$id"),
+                        )
                     }
                 }
             }
@@ -104,13 +117,17 @@ internal fun CallRingingNotice(id: Uuid, hosted: HostedGatewayUiState, locallyRe
         footer = if (notice.connected && notice.problem != null) {
             {
                 val problem = notice.problem
-                Text(stringResource(when (problem) {
-                    HostedGatewayProblem.AccountDisabled, HostedGatewayProblem.DeviceNotReady -> R.string.ringing_device_not_ready
-                    HostedGatewayProblem.CallInProgress -> R.string.ringing_finish_calls
-                    HostedGatewayProblem.GatewayRouteRequired -> R.string.ringing_route_required
-                    else -> R.string.ringing_switch_failed
-                }), color = Colors.STATE_ERROR.color(), style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = 24.dp, top = 2.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                Text(
+                    stringResource(when (problem) {
+                        HostedGatewayProblem.AccountDisabled, HostedGatewayProblem.DeviceNotReady -> R.string.ringing_device_not_ready
+                        HostedGatewayProblem.CallInProgress -> R.string.ringing_finish_calls
+                        HostedGatewayProblem.GatewayRouteRequired -> R.string.ringing_route_required
+                        else -> R.string.ringing_switch_failed
+                    }),
+                    color = scheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 24.dp, top = 2.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
         } else null,
     )

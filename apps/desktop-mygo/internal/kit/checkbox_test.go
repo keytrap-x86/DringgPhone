@@ -59,7 +59,7 @@ func TestCheckboxLookTable(t *testing.T) {
 	if off.Mark != nil || off.Ringed {
 		t.Errorf("off %+v", off)
 	}
-	check("dark off bg (input 30%)", CheckboxBoxLook(dark, ui.CheckOff, State{}, false).Background, ui.Hex("#737373").Alpha(0.3))
+	check("dark off bg (input fill)", CheckboxBoxLook(dark, ui.CheckOff, State{}, false).Background, ui.Hex("#768399").Alpha(tokens.InputDarkFillAlpha))
 	on := CheckboxBoxLook(light, ui.CheckOn, State{}, false)
 	check("on bg", on.Background, ui.Hex("#013dc4"))
 	check("on border", on.Border, ui.Hex("#013dc4"))
@@ -68,8 +68,8 @@ func TestCheckboxLookTable(t *testing.T) {
 		t.Error("checked shows the check")
 	}
 	d := CheckboxBoxLook(dark, ui.CheckOn, State{}, false)
-	check("dark on bg", d.Background, ui.Hex("#8db4ff"))
-	check("dark on icon", d.Icon, ui.Hex("#0a193d"))
+	check("dark on bg", d.Background, ui.Hex("#75aeff"))
+	check("dark on icon", d.Icon, ui.Hex("#07152e"))
 	if CheckboxBoxLook(light, ui.CheckMixed, State{}, false).Mark != IconMinus {
 		t.Error("mixed shows the dash")
 	}
@@ -83,7 +83,7 @@ func TestCheckboxLookTable(t *testing.T) {
 	check("invalid border", iv.Border, ui.Hex("#c52c43"))
 	check("invalid ring", iv.Ring, ui.Hex("#013dc4").Alpha(tokens.RingAlpha))
 	ivDark := CheckboxBoxLook(dark, ui.CheckOff, State{Focus: true}, true)
-	check("invalid dark border", ivDark.Border, ui.Hex("#c52c43"))
+	check("invalid dark border", ivDark.Border, ui.Hex("#ff8a98"))
 	check("invalid dark ring", ivDark.Ring, dark.P.Focus.Alpha(tokens.RingAlpha))
 	if CheckboxBoxLook(light, ui.CheckOff, State{Disabled: true, Focus: true}, false).Ringed {
 		t.Error("disabled shows no ring")

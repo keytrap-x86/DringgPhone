@@ -7,12 +7,12 @@ final class MasterDeviceNoticeView: UIView {
     var onReceiveHere: (@MainActor () -> Void)?
     var onAutomatic: (@MainActor () -> Void)?
     private let icon = UIImageView()
-    private let headline = UILabel.dg(.caption, color: DGColor.textSecondary, lines: 0)
-    private let account = UILabel.dg(.caption, color: DGColor.textTertiary, lines: 0)
+    private let headline = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary, lines: 0)
+    private let account = UILabel.dg(.caption, color: DGLiquidPalette.inkTertiary, lines: 0)
     private let receive = UIButton(type: .system)
     private let options = UIButton(type: .system)
     private let progress = UIActivityIndicatorView(style: .medium)
-    private let feedback = UILabel.dg(.caption, color: DGColor.stateError, lines: 0)
+    private let feedback = UILabel.dg(.caption, color: DGLiquidPalette.missedText, lines: 0)
     private let actionsRow = UIStackView()
     private let actionsSpacer = UIView()
 
@@ -41,7 +41,7 @@ final class MasterDeviceNoticeView: UIView {
         var primary = UIButton.Configuration.plain()
         primary.title = L("Receive here")
         primary.titleLineBreakMode = .byWordWrapping
-        primary.baseForegroundColor = .dg(DGColor.accent)
+        primary.baseForegroundColor = DGLiquidPalette.accent
         primary.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: DGSpace.s1, bottom: 0, trailing: DGSpace.s1)
         primary.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
             var attributes = attributes; attributes.font = DGFont.font(.caption); return attributes
@@ -54,7 +54,7 @@ final class MasterDeviceNoticeView: UIView {
         receive.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
         var menu = UIButton.Configuration.plain()
         menu.image = UIImage(systemName: "ellipsis")
-        menu.baseForegroundColor = .dg(DGColor.textSecondary)
+        menu.baseForegroundColor = DGLiquidPalette.inkSecondary
         options.configuration = menu
         options.accessibilityIdentifier = "master-device-options"
         options.accessibilityLabel = L("Call routing options")
@@ -92,7 +92,7 @@ final class MasterDeviceNoticeView: UIView {
         headline.accessibilityHint = notice.pending ? L("Updating master device…") : notice.unavailableReason
         account.text = accountTitle; account.isHidden = accountTitle == nil
         icon.image = UIImage(systemName: notice.symbol)
-        icon.tintColor = .dg(notice.isThisDevice ? DGColor.stateOk : DGColor.textSecondary)
+        icon.tintColor = notice.isThisDevice ? DGLiquidPalette.okText : DGLiquidPalette.inkSecondary
         icon.isHidden = notice.pending
         if notice.pending { progress.startAnimating() } else { progress.stopAnimating() }
         receive.isHidden = unknown || notice.pending || !notice.canReceiveHere || notice.isThisDevice

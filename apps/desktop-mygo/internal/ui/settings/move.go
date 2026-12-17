@@ -67,22 +67,29 @@ func (d *Dest) formMove(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *ac
 		help(c, env, loc.H(i18n.MoveSettingsHelp))
 		codeBad := (p.codeTouched || fm.attempted) && (problem == domain.ParkTemplateMissing || problem == domain.ParkTemplateInvalid)
 		slotsBad := (p.slotTouched || fm.attempted) && (problem == domain.ParkSlotsMissing || problem == domain.ParkSlotsInvalid)
-		parkField(c, env, "park-code", loc.H(i18n.MoveSettingsCode), loc.H(i18n.MoveSettingsCodeHelp, i18n.A("slot", domain.ParkSlotToken)),
+		d.parkField(c, env, loc, "park-code", loc.H(i18n.MoveSettingsCode), loc.H(i18n.MoveSettingsCodeHelp, i18n.A("slot", domain.ParkSlotToken)),
 			&p.code, parkCodeExample, codeBad, ParkProblemText(loc, problem), fm.saving, &p.codeTouched, fm)
-		parkField(c, env, "park-slots", loc.H(i18n.MoveSettingsSlots), loc.H(i18n.MoveSettingsSlotsHelp),
+		d.parkField(c, env, loc, "park-slots", loc.H(i18n.MoveSettingsSlots), loc.H(i18n.MoveSettingsSlotsHelp),
 			&p.slots, parkSlotsExample, slotsBad, ParkProblemText(loc, problem), fm.saving, &p.slotTouched, fm)
 	})
 }
 
-func parkField(c *ui.Context, env theme.Env, id, label, hint string, value *string, placeholder string, bad bool, problem string, saving bool, touched *bool, fm *accountForm) {
+func (d *Dest) parkField(c *ui.Context, env theme.Env, loc i18n.Localizer, id, label, hint string, value *string, placeholder string, bad bool, problem string, saving bool, touched *bool, fm *accountForm) {
 	ui.Column(c.Key(id)).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
 		kit.Text(c, label, tokens.FieldLabel)
 		in := kit.Input(c, kit.InputProps{Key: "in", Value: value, Placeholder: placeholder, AccessLabel: label, Invalid: bad, Disabled: saving,
 			NoSuggestions: true, MaxLength: 64})
 		in.Description(hint)
+		if fm.focus == id {
+			in.Focus()
+			fm.focus = ""
+		}
 		if in.Changed() {
 			*touched = true
 			fm.err = domain.None[domain.PresentableError]()
+		}
+		if in.Submitted() {
+			d.submit(c, loc)
 		}
 		help(c, env, hint)
 		if bad {

@@ -78,8 +78,9 @@ type Window struct {
 	surface     bool // the incoming card fills the content (no other call is live)
 
 	// popovers and dialogs
-	statusOpen    bool
-	techOpen      map[domain.UUID]bool
+	statusOpen      bool
+	statusNoRestore bool
+	techOpen        map[domain.UUID]bool
 	chipEl        ui.Element // the status chip of this frame: the anchor of the status popover (valid for the frame only)
 	shortcutsOpen bool
 	quitOpen      bool

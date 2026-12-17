@@ -58,8 +58,18 @@ func TestUIStateContrastAllPalettes(t *testing.T) {
 				t.Errorf("%s destructive focus ring is %+v, want Focus token %+v", name, destructive.Ring, p.Focus)
 			}
 			invCheck := CheckboxBoxLook(env, ui.CheckOff, State{Focus: true}, true)
-			if invCheck.Border != p.DangerSolid {
-				t.Errorf("%s invalid checkbox border is %+v, want DangerSolid %+v", name, invCheck.Border, p.DangerSolid)
+			wantInvBorder := p.DangerSolid
+			if dark {
+				wantInvBorder = p.Danger
+			}
+			if invCheck.Border != wantInvBorder {
+				t.Errorf("%s invalid checkbox border is %+v, want %+v", name, invCheck.Border, wantInvBorder)
+			}
+			if r := contrastRatio(invCheck.Border, invCheck.Background.Over(p.Surface)); r < 3 {
+				t.Errorf("%s invalid checkbox border vs fill %.2f:1, want >= 3.0", name, r)
+			}
+			if r := contrastRatio(destructive.Background.Over(p.Surface), p.Surface); r < 3 {
+				t.Errorf("%s destructive fill vs surface %.2f:1, want >= 3.0", name, r)
 			}
 			if invCheck.Ring != ring {
 				t.Errorf("%s invalid checkbox focus ring is %+v, want ringColor %+v", name, invCheck.Ring, ring)
@@ -114,6 +124,13 @@ func TestUIStateContrastAllPalettes(t *testing.T) {
 						t.Errorf("%s field %s: focus ring on surface %.2f:1", name, vn, r)
 					}
 				}
+				inv := InputLook(env, v, State{}, true)
+				if r := contrastRatio(inv.Border, inv.Background.Over(p.Surface)); r < 3 {
+					t.Errorf("%s field %s: invalid border on fill %.2f:1, want >= 3.0", name, vn, r)
+				}
+				if r := contrastRatio(inv.Border, p.Surface); r < 3 {
+					t.Errorf("%s field %s: invalid border on surface %.2f:1, want >= 3.0", name, vn, r)
+				}
 			}
 		}
 	}
@@ -144,16 +161,15 @@ func TestDisabledSolidOnEverySurfaceAndNeutralLabel(t *testing.T) {
 					if r := contrastRatio(fg, bg); r < 4.5 {
 						t.Errorf("dark=%v hc=%v %s on %s: label %.2f:1 on its fill", dark, hc, vn, sn, r)
 					}
-					// the plain dim, as MyGo drew it before the fix
-					l := ButtonLook(env, v, State{})
-					fill := l.Background.Over(s)
-					plainBG := fill.Alpha(tokens.DisabledOpacity).Over(s)
-					plainFG := l.Foreground.Over(fill).Alpha(tokens.DisabledOpacity).Over(s)
-					if contrastRatio(plainFG, plainBG) < float64(tokens.DisabledSolidMinContrast) && !grey(fg) {
-						t.Errorf("dark=%v hc=%v %s on %s: the label that had to move is %+v, not a neutral grey", dark, hc, vn, sn, fg)
+					wantBG := p.SurfaceMuted
+					if s == p.SurfaceMuted {
+						wantBG = p.SurfaceRaised
 					}
-					if bg != plainBG {
-						t.Errorf("dark=%v hc=%v %s on %s: the fill %+v is not the variant's fill dimmed over that surface (%+v)", dark, hc, vn, sn, bg, plainBG)
+					if bg != wantBG {
+						t.Errorf("dark=%v hc=%v %s on %s: the fill %+v is not the calm neutral fill (%+v)", dark, hc, vn, sn, bg, wantBG)
+					}
+					if !grey(fg) {
+						t.Errorf("dark=%v hc=%v %s on %s: disabled label %+v is not neutral grey", dark, hc, vn, sn, fg)
 					}
 				}
 			}

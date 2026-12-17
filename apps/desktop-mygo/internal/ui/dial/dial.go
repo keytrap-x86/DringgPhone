@@ -58,8 +58,10 @@ type Dest struct {
 	hi       int
 	flash    kit.KeyFlash
 	flashKey string
-	// the field takes the focus when it is built again (a new generation remounts it, AutoFocus then focuses it)
-	focusGen int
+	// wantFocus asks the dial input to take focus once (launch, Entered, Mod+L, Typed)
+	// without remounting the DialField subtree or stealing focus on breakpoint resizes.
+	wantFocus   bool
+	inputHandle ui.Handle
 	// the suggestions: the answer for itemsFor, the text asked, when the next query may start
 	items    []shell.Suggestion
 	itemsFor string
@@ -89,6 +91,9 @@ type Dest struct {
 	// element that is there, in one layout, so it needs no care about which frame laid out what.
 	viewH, colY, above float32
 	keysH              map[kit.KeySize]float32
+	keysScale          float32
+	lastKeySize        kit.KeySize
+	hasLastKeySize     bool
 	// noFit: the keys do not fit the body, so the footer carries the toggle.
 	noFit bool
 }
@@ -114,7 +119,7 @@ func accept(old, new string) string {
 
 // New builds the destination over the window's services and a suggestion source.
 func New(svc shell.Services, src shell.SuggestionSource) *Dest {
-	return &Dest{svc: svc, src: src, hi: -1}
+	return &Dest{svc: svc, src: src, hi: -1, wantFocus: true}
 }
 
 // ID implements shell.Destination.
@@ -126,7 +131,7 @@ func (d *Dest) Title(loc i18n.Localizer) string { return loc.T(i18n.TabDial) }
 // Entered asks the field for the focus (docs/ui-spec.md 7.2: the field is the focus stop of the destination) and refreshes the recent
 // calls of the list pane.
 func (d *Dest) Entered(f shell.Frame) {
-	d.focusGen++
+	d.wantFocus = true
 	d.historySeen = f.Snap.State.HistoryRevision
 	d.loadRecents()
 }
@@ -192,7 +197,7 @@ func (d *Dest) Prefill(text string) {
 }
 
 // FocusField makes the field take the focus (Mod+L).
-func (d *Dest) FocusField() { d.focusGen++ }
+func (d *Dest) FocusField() { d.wantFocus = true }
 
 // Text is the draft in the field.
 func (d *Dest) Text() string { return d.text }
@@ -206,7 +211,7 @@ func (d *Dest) Typed(f shell.Frame, r rune) bool {
 	}
 	d.text = accept(d.text, d.text+string(r))
 	d.err = domain.None[domain.PresentableError]()
-	d.focusGen++
+	d.wantFocus = true
 	d.flashKey = string(r)
 	d.keyTone(f)
 	return true
@@ -214,12 +219,11 @@ func (d *Dest) Typed(f shell.Frame, r rune) bool {
 
 // keyTone plays the tone of the key the draft just gained, when it gained exactly one character since the last decision and that
 // character is a pad key (0-9, "*", "#"): a pad press, a key typed anywhere on Dial or into the field. A paste, a filled suggestion,
-// a deletion, "+" and letters are silent. So is everything while a call is live or rings: the tone plays on the speakers and must
-// not reach the microphone of a call or cover one that rings.
+// a deletion, "+" and letters are silent. So is everything while an incoming call rings (the ringtone is not covered).
 func (d *Dest) keyTone(f shell.Frame) {
 	old, cur := []rune(d.heard), []rune(d.text)
 	d.heard = d.text
-	if len(cur) != len(old)+1 || len(f.Snap.State.LiveCalls()) > 0 {
+	if len(cur) != len(old)+1 || vm.Ringing(f.Snap.State, f.Snap.Handoff) {
 		return
 	}
 	i := 0
@@ -240,6 +244,7 @@ func (d *Dest) pressKey(f shell.Frame, r rune) {
 		if t, ok := present.DTMFTarget(f.Snap.State.AudioFocusCall()).Get(); ok && present.IsDTMFCharacter(r) {
 			d.sent += string(r)
 			d.flashKey = string(r)
+			d.svc.KeyTone(r)
 			d.svc.SendTones(t, string(r))
 		}
 		return
@@ -324,7 +329,8 @@ func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 func (d *Dest) scroll(c *ui.Context, f shell.Frame, body func(width float32)) {
 	inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad) - 2*vm.Pad
 	sa := kit.ScrollArea(c, kit.ScrollProps{}, func() {
-		col := ui.Column(c.Key("dial")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(inner + 2*vm.Pad).MaxWidth(f.Width).Padding(vm.Pad).Gap(vm.Gap)
+		col := ui.Column(c.Key("dial")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(inner + 2*vm.Pad).MaxWidth(f.Width).
+			Padding(vm.Pad, vm.Pad, vm.GapSmall, vm.Pad).Gap(vm.Gap)
 		d.colY = col.Bounds().Y // the top of the whole body, as the last layout has it (scrolled or not)
 		col.Children(func() {
 			body(inner)
@@ -438,17 +444,23 @@ func (d *Dest) field(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 	if width < placeholderMin {
 		ph = uistr.T(loc, uistr.DialPlaceholderShort)
 	}
+	auto := d.wantFocus
 	p := kit.DialFieldProps{
 		Probe: "dial-field",
-		Key:   d.focusGen, Value: &d.text, Placeholder: ph, AccessLabel: uistr.T(loc, uistr.DialPlaceholder),
+		Key:   "dial-field", Value: &d.text, Placeholder: ph, AccessLabel: uistr.T(loc, uistr.DialPlaceholder),
 		BackspaceLabel: loc.T(i18n.DeleteLastCharacter), Sanitise: accept, Suggestions: sug, ListLabel: uistr.T(loc, uistr.DialSuggestionsLabel),
-		Inline: f.Compact(), Highlight: &d.hi, Width: width, AutoFocus: true, Invalid: d.err.IsSome(),
+		Inline: f.Compact(), Highlight: &d.hi, Width: width, AutoFocus: auto, Invalid: d.err.IsSome(),
 	}
 	if d.text != "" {
 		p.CallLabel = uistr.T(loc, uistr.DialSuggestCall, i18n.A("text", d.text))
 		p.CallHint = uistr.T(loc, uistr.KeyCapEnter)
 	}
 	r := kit.DialField(c, p)
+	r.Input.Bind(&d.inputHandle)
+	if d.wantFocus {
+		d.wantFocus = false
+		r.Input.Focus()
+	}
 	if r.Changed {
 		d.err = domain.None[domain.PresentableError]()
 		d.due = c.Now().Add(suggestDelay)
@@ -471,6 +483,8 @@ func (d *Dest) field(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 // so reopening re-queries if a SlowJob callback was dropped.
 func (d *Dest) Hidden() {
 	d.asked = ""
+	d.inputHandle.CancelFocus()
+	d.inputHandle = ui.Handle{}
 }
 
 func (d *Dest) query(c *ui.Context, f shell.Frame) {
@@ -565,22 +579,47 @@ func (d *Dest) selector(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 	}
 }
 
-// keysHidden decides, from what the last frames measured, whether the keys of the keypad give way: they do when what sits above them,
-// the keys themselves and the padding below are taller than the viewport (the keys would be cut by the Call button under them, or
-// reached only by scrolling), and only then. The Call footer then carries a toggle that shows them anyway (scrolling) and hides them
-// again; it is there while they do not fit (d.noFit), never in the scrolling body, where it could end up half under the footer. The
-// keys' height is kept per size class while they are hidden, so the decision is the same in every frame: no measure means no hiding,
-// which draws them once and measures them.
-func (d *Dest) keysHidden(f shell.Frame) bool {
-	need, ok := d.keysH[kit.KeySizeFor(f.Layout.Width)]
-	if !ok || d.viewH <= 0 || d.above <= 0 {
-		return false
+// pickKeySize selects the largest key size up to KeySizeForRoom(windowWidth, width)
+// that fits vertically inside the scrolling dial body, stepping down from KeyWide
+// through KeyRoomy and KeyCompact to KeyShort before collapsing the keypad behind
+// the footer toggle.
+func (d *Dest) pickKeySize(f shell.Frame, width float32) (size kit.KeySize, fits bool) {
+	maxSize := kit.KeySizeForRoom(f.Layout.Width, width)
+	if d.viewH <= 0 || d.above <= 0 {
+		return maxSize, true
 	}
-	d.noFit = d.above+need+vm.Pad > d.viewH+1
+	availH := d.viewH - d.above - vm.GapSmall
+	order := []kit.KeySize{kit.KeyWide, kit.KeyRoomy, kit.KeyCompact, kit.KeyShort}
+	start := 0
+	for i, s := range order {
+		if s == maxSize {
+			start = i
+			break
+		}
+	}
+	for _, cand := range order[start:] {
+		need := cand.GridHeight()
+		if measured, ok := d.keysH[cand]; ok {
+			need = measured
+		}
+		if need <= availH+1 {
+			return cand, true
+		}
+	}
+	return kit.KeyShort, false
+}
+
+// keysHidden decides, from what the last frames measured, whether the keys of the keypad give way: they do when even the shortest
+// key size cannot fit between what sits above them and the Call footer under them, and only then. The Call footer then carries a
+// toggle that shows them anyway (scrolling) and hides them again; it is there while they do not fit (d.noFit), never in the
+// scrolling body, where it could end up half under the footer.
+func (d *Dest) keysHidden(f shell.Frame, width float32) (kit.KeySize, bool) {
+	sz, fits := d.pickKeySize(f, width)
+	d.noFit = !fits
 	if !d.noFit {
 		d.padShown = false
 	}
-	return d.noFit && !d.padShown
+	return sz, d.noFit && !d.padShown
 }
 
 // slotAt records how far below the top of the body the keys (or their button) begin.
@@ -590,9 +629,14 @@ func (d *Dest) slotAt(e ui.Element) {
 	}
 }
 
-// pad is the keypad, with the choice of what its keys do while a call is on the speaker (UI-076..078). In the compact layout the keys
-// give way to a button where they do not fit (keysHidden); the choice of what they do never does: it is still there during a call.
+// pad is the keypad, with the choice of what its keys do while a call is on the speaker (UI-076..078). Where even the compact
+// short keys do not fit, the keys give way to a toggle pinned with Call (keysHidden); the choice of what they do never does.
 func (d *Dest) pad(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, width float32) {
+	if sc := c.Preferences().TextScale; sc != d.keysScale {
+		d.keysScale = sc
+		d.keysH = nil
+		d.hasLastKeySize = false
+	}
 	onSpeaker := present.DTMFTarget(f.Snap.State.AudioFocusCall()).IsSome()
 	if d.flashKey != "" {
 		d.flash.Trigger(c.Now(), d.flashKey)
@@ -616,7 +660,9 @@ func (d *Dest) pad(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fra
 				}
 			})
 		}
-		if d.keysHidden(f) {
+		keySize, hidden := d.keysHidden(f, width)
+		if hidden {
+			d.hasLastKeySize = false
 			// nothing is drawn where the keys go but a marker that tells where they would begin (slotAt)
 			d.slotAt(ui.Box(c.Key("keys-slot")).Height(0))
 			return
@@ -630,15 +676,16 @@ func (d *Dest) pad(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fra
 			keys = append(keys, def)
 		}
 		kr := ui.Row(c.Key("keys")).AlignSelf(ui.Center)
-		if h := kr.Bounds().H; h > 0 {
+		if h := kr.Bounds().H; h > 0 && d.hasLastKeySize {
 			if d.keysH == nil {
 				d.keysH = map[kit.KeySize]float32{}
 			}
-			d.keysH[kit.KeySizeFor(f.Layout.Width)] = h
+			d.keysH[d.lastKeySize] = h
 		}
+		d.lastKeySize, d.hasLastKeySize = keySize, true
 		d.slotAt(kr)
 		kr.Children(func() {
-			r := kit.Keypad(c, kit.KeypadProps{Key: "keypad", Keys: keys, Size: kit.KeySizeFor(f.Layout.Width), Flash: &d.flash, AccessLabel: loc.T(i18n.DialPad)})
+			r := kit.Keypad(c, kit.KeypadProps{Key: "keypad", Keys: keys, Size: keySize, Flash: &d.flash, AccessLabel: loc.T(i18n.DialPad)})
 			if r.Pressed {
 				for _, ch := range r.Value {
 					d.pressKey(f, ch)

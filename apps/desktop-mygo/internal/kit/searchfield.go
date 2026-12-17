@@ -20,6 +20,9 @@ type SearchFieldProps struct {
 	// ResultsLabel is read after the name by assistive technology ("3 results");
 	// empty says nothing.
 	ResultsLabel string
+	// PassEmptyEscape lets Escape propagate to parent containers (such as an inline
+	// TransferPanel) when the search field is already empty instead of blurring to a sink.
+	PassEmptyEscape bool
 	// Loading turns the search icon into a spinner (a search under way).
 	Loading   bool
 	Disabled  bool
@@ -62,11 +65,18 @@ func SearchField(c *ui.Context, p SearchFieldProps) SearchFieldResult {
 		cc = c.Key(p.Key)
 	}
 	env := theme.Of(cc)
-	box := ui.Box(cc).WidthPercent(100).MinWidth(0).Shrink(1).Height(tokens.SearchFieldHeight)
+	fieldH := tokens.SearchFieldHeight
+	if sc := textScale(c); sc > 1 {
+		need := float32(int(tokens.InputText.Size*sc*1.35 + 2*tokens.InputPaddingY + 4))
+		if need > fieldH {
+			fieldH = need
+		}
+	}
+	box := ui.Box(cc).WidthPercent(100).MinWidth(0).Shrink(1).Height(fieldH)
 	res.Rect = box.Bounds()
 	box.Children(func() {
 		var field ui.Element
-		field = Input(c, InputProps{Key: "field", Value: p.Value, Variant: InputSearch, Height: tokens.SearchFieldHeight, Placeholder: p.Placeholder,
+		field = Input(c, InputProps{Key: "field", Value: p.Value, Variant: InputSearch, Height: fieldH, Placeholder: p.Placeholder,
 			AccessLabel: p.AccessLabel, Disabled: p.Disabled, AutoFocus: p.AutoFocus, NoSuggestions: true})
 		st := ui.Local(field, "search", func() searchState { return searchState{} })
 		// The shortcut hint shows while the field is empty and unfocused, if the
@@ -90,9 +100,12 @@ func SearchField(c *ui.Context, p SearchFieldProps) SearchFieldResult {
 				if k.Text() != "" {
 					k.SetText("")
 					st.cleared = true
-				} else {
-					st.blur = true
+					return true
 				}
+				if p.PassEmptyEscape {
+					return false
+				}
+				st.blur = true
 				return true
 			})
 		field = field.Search()
@@ -102,7 +115,7 @@ func SearchField(c *ui.Context, p SearchFieldProps) SearchFieldResult {
 		if env.HighContrast && field.Focused() {
 			hcInputOutline(c, env)
 		}
-		icon := ui.Box(c.Key("icon")).Absolute().Left(tokens.SearchFieldIconLeft).Top((tokens.SearchFieldHeight-tokens.SearchFieldIcon)/2).
+		icon := ui.Box(c.Key("icon")).Absolute().Left(tokens.SearchFieldIconLeft).Top((fieldH-tokens.SearchFieldIcon)/2).
 			Size(tokens.SearchFieldIcon, tokens.SearchFieldIcon).IgnoreInput(true).AccessHidden(true).TextColor(env.P.TextMuted)
 		icon.Children(func() {
 			if p.Loading {

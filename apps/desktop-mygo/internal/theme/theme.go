@@ -97,7 +97,7 @@ func (e Env) DialogScale() float32 {
 //   - The accent is the cobalt/white pair, inverted in dark (ui-spec 1.1).
 //     AccentPressed equals AccentHover: Dringg presses with a scale, not a
 //     color. InactiveAccent keeps the accent in every window.
-//   - Selection is --ui-accent-soft, as ::selection in app.css:35.
+//   - Selection is --ui-selection (contrast-verified text selection highlight).
 //   - Focus ring: the Focus token (--ui-focus; the plain accent is white in dark), 2 DIPs, 2 outside (the select/support outline);
 //     kit draws the 3 px shadcn ring and the -2 inset outline itself.
 //   - Scroll bars: ui-spec 8.19 / app.css:14-23: 8 DIP bars, a 4 DIP pill
@@ -124,7 +124,7 @@ func Build(dark bool, prefs ui.Preferences) *ui.Theme {
 	t.Danger = p.Danger
 	t.Warning = p.Warning
 	t.Success = p.Success
-	t.Selection = p.AccentSoft
+	t.Selection = p.Selection
 	t.Focus = p.Focus // the toolkit's default ring: the Focus token, never the plain accent (white in dark)
 	t.FocusRingWidth = tokens.OutlineWidth
 	t.FocusRingOffset = tokens.OutlineOffsetSelect

@@ -304,17 +304,24 @@ func dialFieldBody(c *ui.Context, env theme.Env, p *DialFieldProps, w float32, r
 	}
 	maxRows = min(maxRows, tokens.SuggestionMaxRowsLimit)
 
-	box := ui.Box(c.Key("field")).AlignSelf(ui.Stretch).MinWidth(0).Height(tokens.DialFieldHeight)
+	boxH := tokens.DialFieldHeight
+	numberLike := p.NumberLike
+	if numberLike == nil {
+		numberLike = DefaultNumberLike
+	}
+	style := DialInputStyle(numberLike(*p.Value), w < tokens.DialCompactWidth)
+	if sc := textScale(c); sc > 1 {
+		need := float32(int(style.Size*sc*1.25 + 14))
+		if need > boxH {
+			boxH = need
+		}
+	}
+	box := ui.Box(c.Key("field")).AlignSelf(ui.Stretch).MinWidth(0).Height(boxH)
 	var field ui.Element
 	backspace := false
 	box.Children(func() {
-		numberLike := p.NumberLike
-		if numberLike == nil {
-			numberLike = DefaultNumberLike
-		}
-		style := DialInputStyle(numberLike(*p.Value), w < tokens.DialCompactWidth)
 		// The input first and always at the same place of the box.
-		field = Input(c, InputProps{Key: "input", Value: p.Value, Placeholder: p.Placeholder, AccessLabel: p.AccessLabel, Height: tokens.DialFieldHeight,
+		field = Input(c, InputProps{Key: "input", Value: p.Value, Placeholder: p.Placeholder, AccessLabel: p.AccessLabel, Height: boxH,
 			Text: &style, Disabled: p.Disabled, Invalid: p.Invalid, AutoFocus: p.AutoFocus, NoSuggestions: true})
 		field = Probe(c, p.Probe, field)
 		field = field.Padding(0, tokens.DialFieldPadX+tokens.DialFieldButton, 0, tokens.DialFieldPadX)
@@ -332,7 +339,7 @@ func dialFieldBody(c *ui.Context, env theme.Env, p *DialFieldProps, w float32, r
 			})
 		}
 		// The backspace button, in the field's end; it takes no space while the field is empty.
-		ui.Row(c.Key("bs")).Absolute().Right(tokens.DialFieldButtonInset).Top((tokens.DialFieldHeight - tokens.DialFieldButton) / 2).Children(func() {
+		ui.Row(c.Key("bs")).Absolute().Right(tokens.DialFieldButtonInset).Top((boxH - tokens.DialFieldButton) / 2).Children(func() {
 			if *p.Value == "" || p.Disabled {
 				return
 			}
@@ -433,11 +440,27 @@ func dialFieldBody(c *ui.Context, env theme.Env, p *DialFieldProps, w float32, r
 			res.ListRect = panel.Bounds()
 		})
 	} else {
+		winW, winH := c.Size()
+		panelW := max(res.FieldRect.W, 0)
+		if winW > 2*tokens.PopoverEdgeGap {
+			panelW = min(panelW, winW-2*tokens.PopoverEdgeGap)
+		}
+		var maxH float32
+		if winH > 0 && res.FieldRect.H > 0 {
+			below := winH - (res.FieldRect.Y + res.FieldRect.H) - tokens.SuggestionPopupOffset - tokens.PopoverEdgeGap
+			minH := tokens.SuggestionRowHeight + 2*tokens.SuggestionPad + 2*tokens.BorderWidth
+			maxH = max(minH, below)
+		}
 		ui.Overlay(c, func() {
 			panel := suggestionPanel(c, env, p.ListLabel, tokens.BorderWidth)
 			panel = panel.AttachTo(box, ui.AnchorBottomLeft, ui.AnchorTopLeft).Margin(tokens.SuggestionPopupOffset, 0, 0, 0).
-				Width(max(res.FieldRect.W, 0))
-			panel.Children(list)
+				AttachEdgeMargin(tokens.PopoverEdgeGap).Width(panelW)
+			if maxH > 0 {
+				panel = panel.MaxHeight(maxH)
+			}
+			panel.Children(func() {
+				ui.Scroll(c.Key("suggestions-scroll")).MinHeight(0).Shrink(1).Children(list)
+			})
 			res.ListRect = panel.Bounds()
 			p.Rects.Set(rectKey, res.ListRect)
 		})
@@ -532,7 +555,7 @@ func suggestionList(c *ui.Context, env theme.Env, p *DialFieldProps, st *dialSta
 	for j, s := range rows {
 		if s.Group != "" && s.Group != group {
 			Text(c, s.Group, tokens.MenuHeading).TextColor(env.P.TextMuted).Role(ui.RoleHeading).Level(3).
-				Height(tokens.SuggestionHeadingH).Padding(tokens.SuggestionHeadingTop, tokens.SuggestionRowPadX, 0, tokens.SuggestionRowPadX)
+				MinHeight(tokens.SuggestionHeadingH).Padding(tokens.SuggestionHeadingTop, tokens.SuggestionRowPadX, 0, tokens.SuggestionRowPadX)
 		}
 		group = s.Group
 		access := s.AccessLabel

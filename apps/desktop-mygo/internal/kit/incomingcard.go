@@ -179,8 +179,13 @@ func IncomingCallCard(c *ui.Context, p IncomingCallProps) IncomingCallResult {
 	var fr incomingFrame
 	switch p.Variant {
 	case IncomingBanner:
-		root = root.Row().AlignItems(ui.Center).Height(tokens.IncomingBannerHeight).Padding(0).
+		root = root.Row().AlignItems(ui.Center).Padding(0).
 			Background(env.P.CallRingingSoft)
+		if textScale(c) > 1 {
+			root = root.MinHeight(tokens.IncomingBannerHeight)
+		} else {
+			root = root.Height(tokens.IncomingBannerHeight)
+		}
 	case IncomingPopup:
 		root = root.Height(tokens.IncomingPopupHeight).MaxWidth(tokens.IncomingPopupWidth).Padding(0)
 	default:
@@ -469,7 +474,11 @@ func addressText(c *ui.Context, env theme.Env, addr string, lines int) {
 }
 
 func incomingBanner(c *ui.Context, env theme.Env, p *IncomingCallProps, st *incomingState, fr *incomingFrame, w float32, now time.Time) {
-	ui.Row(c.Key("inner")).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Padding(0, tokens.IncomingPad).Gap(tokens.IncomingGap).Children(func() {
+	padY := float32(0)
+	if textScale(c) > 1 {
+		padY = tokens.CallGapSmall
+	}
+	ui.Row(c.Key("inner")).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Padding(padY, tokens.IncomingPad).Gap(tokens.IncomingGap).Children(func() {
 		incomingBannerBody(c, env, p, st, fr, w, now)
 	})
 }
@@ -496,7 +505,16 @@ func incomingBannerBody(c *ui.Context, env theme.Env, p *IncomingCallProps, st *
 }
 
 func incomingPopup(c *ui.Context, env theme.Env, p *IncomingCallProps, st *incomingState, fr *incomingFrame, now time.Time) {
-	ui.Row(c.Key("band")).AlignItems(ui.Center).Gap(tokens.CallGapMid).Padding(tokens.IncomingPopupBandPadY, tokens.IncomingPad).
+	sc := textScale(c)
+	bandPadY, padY, padBot, gap := tokens.IncomingPopupBandPadY, tokens.IncomingPopupPadY, tokens.IncomingPopupPadY+2, tokens.IncomingPopupGap
+	nameLines := 2
+	if sc > 1.15 {
+		nameLines = 1
+	}
+	if sc > 1.25 {
+		bandPadY, padY, padBot, gap = tokens.IncomingPopupCompactBandPadY, tokens.IncomingPopupCompactPadY, tokens.IncomingPopupCompactPadY, tokens.IncomingPopupCompactGap
+	}
+	ui.Row(c.Key("band")).AlignItems(ui.Center).Gap(tokens.CallGapMid).Padding(bandPadY, tokens.IncomingPad).
 		Background(env.P.CallRingingSoft).TextColor(env.P.CallRinging).Children(func() {
 		bandLabel(c, env, p, tokens.IncomingPopupLabel, tokens.IncomingBandIconPopup)
 		// The application and the account, at the end of the band ("DringgPhone . sur Bureau").
@@ -504,11 +522,11 @@ func incomingPopup(c *ui.Context, env theme.Env, p *IncomingCallProps, st *incom
 			Text(c, right, tokens.CallCaption).TextColor(env.P.TextSecondary).SingleLine().Shrink(1).MinWidth(0).Grow(1).TextAlign(ui.End)
 		}
 	})
-	ui.Column(c.Key("body")).Grow(1).Padding(tokens.IncomingPopupPadY, tokens.IncomingPad, tokens.IncomingPopupPadY+2, tokens.IncomingPad).Gap(tokens.IncomingPopupGap).Children(func() {
+	ui.Column(c.Key("body")).Grow(1).Padding(padY, tokens.IncomingPad, padBot, tokens.IncomingPad).Gap(gap).Children(func() {
 		ui.Row(c.Key("who")).AlignItems(ui.Center).Gap(tokens.IncomingGap).Grow(1).MinHeight(0).Children(func() {
 			ringingAvatar(c, env, p.Name, tokens.IncomingPopupAvatar)
 			ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				Text(c, p.Name, tokens.IncomingPopupName).MaxLines(2)
+				Text(c, p.Name, tokens.IncomingPopupName).MaxLines(nameLines)
 				if p.Address != "" {
 					addressText(c, env, p.Address, 1)
 				}

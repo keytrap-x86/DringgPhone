@@ -27,12 +27,20 @@ type movePanel struct {
 	opener *ui.Handle
 	handle ui.Handle
 	// sel are the chosen devices (installation ids); init: the first selection was made (the only online device).
-	sel  map[string]bool
-	init bool
-	busy bool
-	err  string
+	sel       map[string]bool
+	init      bool
+	focusDone bool
+	busy      bool
+	err       string
 	// fetchedAt is when the panel last asked for the devices (it asks when it opens, then every movePeersRefresh).
 	fetchedAt time.Time
+}
+
+type moveFocus struct {
+	call                     domain.CallID
+	opener, panel, requested *ui.Handle
+	frames                   int
+	until                    time.Time
 }
 
 // movePeersRefresh is how often the open panel asks for the devices again.
@@ -60,29 +68,70 @@ func (d *Dest) openMove(f shell.Frame, loc i18n.Localizer, id domain.CallID, ope
 	d.move = &movePanel{call: id, name: present.Sanitize(present.RemotePartyName(loc, call.RemoteURI), present.RemoteNameLimit), opener: opener, sel: map[string]bool{}}
 }
 
-// closeMove closes the panel; the opener gets the focus back on the next frame when it is still on screen.
+// closeMove closes the panel; the opener gets the focus back across frames once rebuilt.
 func (d *Dest) closeMove() {
 	m := d.move
 	d.move = nil
+	d.cancelMoveFocus()
 	if m != nil && m.opener != nil {
-		d.moveRestore = m.opener
+		d.moveRestore = &moveFocus{
+			call:   m.call,
+			opener: m.opener,
+			panel:  &m.handle,
+			frames: transferRestoreFrames,
+		}
 	}
 }
 
-// restoreMoveFocus gives the focus back to the action that opened the panel (once, if it is drawn; else the Calls container).
-func (d *Dest) restoreMoveFocus(c *ui.Context) {
-	h := d.moveRestore
-	if h == nil {
-		return
+func (d *Dest) cancelMoveFocus() {
+	if r := d.moveRestore; r != nil && r.requested != nil {
+		r.requested.CancelFocus()
 	}
 	d.moveRestore = nil
-	if h.Bounds(c).W > 0 {
-		h.Focus(c)
+}
+
+// restoreMoveFocus gives the focus back to the Move opener across frames (handling Medium/Wide
+// where Detail remounts CallCard after List runs) or falls back to the Calls container.
+func (d *Dest) restoreMoveFocus(c *ui.Context, f shell.Frame) {
+	r := d.moveRestore
+	if r == nil {
 		return
 	}
-	if !c.Root().FocusWithin() {
-		d.focusFallback.Focus(c)
+	if r.until.IsZero() {
+		r.until = c.Now().Add(transferRestoreWindow)
 	}
+	r.frames--
+	if r.frames <= 0 || c.Now().After(r.until) {
+		d.cancelMoveFocus()
+		return
+	}
+	if r.requested != nil && r.requested.Focused(c) {
+		d.cancelMoveFocus()
+		return
+	}
+	if c.Root().FocusWithin() && !r.panel.FocusWithin(c) {
+		d.cancelMoveFocus()
+		return
+	}
+	if r.opener != nil && r.opener.Bounds(c).W > 0 {
+		r.opener.Focus(c)
+		r.requested = r.opener
+		c.AnimationFrame()
+		return
+	}
+	for _, kind := range []uint8{anchorCard, anchorCompact} {
+		if h := d.moveOpeners[transferAnchor{r.call, kind}]; h != nil && h.Bounds(c).W > 0 {
+			h.Focus(c)
+			r.requested = h
+			c.AnimationFrame()
+			return
+		}
+	}
+	if r.frames == 1 && !c.Root().FocusWithin() {
+		d.focusFallback.Focus(c)
+		r.requested = &d.focusFallback
+	}
+	c.AnimationFrame()
 }
 
 // moveView draws the panel in place of the card.
@@ -156,6 +205,10 @@ func (d *Dest) moveView(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 			})
 		},
 	})
+	if !m.focusDone {
+		m.focusDone = true
+		m.handle.Focus(c)
+	}
 	switch {
 	case res.Close || res.Cancel:
 		d.closeMove()

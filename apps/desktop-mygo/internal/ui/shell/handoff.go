@@ -80,6 +80,33 @@ func (w *Window) takeOver(c *ui.Context, env theme.Env, loc i18n.Localizer, widt
 	}
 }
 
+// hostedTakeOver draws ringing incoming handoffs inside the quit confirmation dialog so they are never trapped behind it.
+func (w *Window) hostedTakeOver(c *ui.Context, env theme.Env, loc i18n.Localizer) {
+	ww, _ := c.Size()
+	for _, in := range w.snap.Handoff.Incoming {
+		v := vm.TakeOverOf(loc, in)
+		if !v.Ringing {
+			continue
+		}
+		id := in.ID
+		w.cardBuilds++
+		p := v.Card
+		p.Variant, p.Key, p.Latch, p.NoOpen = kit.IncomingPopup, "hosted-handoff-"+id, &w.latch, true
+		if ww < hostedPopupMin {
+			p.Variant = kit.IncomingBanner
+		}
+		p.Rearm = w.handoffAttempts[id]
+		p.TakeFocus = !c.FocusTakesText()
+		r := kit.IncomingCallCard(c, p)
+		switch {
+		case r.Answer:
+			w.core.AcceptHandoff(id, w.handoffDone(id))
+		case r.Decline:
+			w.core.DeclineHandoff(id, w.handoffDone(id))
+		}
+	}
+}
+
 // handoffDone re-arms the takeover card after a refused request and shows why.
 func (w *Window) handoffDone(id string) func(error) {
 	return func(err error) {

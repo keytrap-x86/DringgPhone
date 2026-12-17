@@ -162,7 +162,7 @@ var table = map[key]uistr.Entry{
 
 	kKeyTones:       {En: "Key tones", Fr: "Tonalités des touches"},
 	kKeyTonesToggle: {En: "Play a tone for each key when dialling", Fr: "Jouer une tonalité pour chaque touche lors de la numérotation"},
-	kKeyTonesNote:   {En: "Applies to the dial pad and the keyboard. The tones use the system default output and are silent during a call.", Fr: "S’applique au clavier de numérotation et au clavier de l’ordinateur. Les tonalités utilisent la sortie système par défaut et sont muettes pendant un appel."},
+	kKeyTonesNote:   {En: "Applies to the dial pad, the in-call keypad, and the keyboard. The tones use the system default output.", Fr: "S’applique au clavier de numérotation, au clavier en appel et au clavier de l’ordinateur. Les tonalités utilisent la sortie système par défaut."},
 
 	kRingtone:           {En: "Ringtone", Fr: "Sonnerie"},
 	kRingDefault:        {En: "Default ringtone", Fr: "Sonnerie par défaut"},

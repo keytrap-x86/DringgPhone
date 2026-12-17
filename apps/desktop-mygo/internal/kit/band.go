@@ -143,7 +143,7 @@ func bandOpenButton(c *ui.Context, env theme.Env, p BandProps, look BandColors) 
 		bg = env.P.Hover
 	}
 	e = e.Label(p.ActionLabel).MinHeight(tokens.BandButtonMinHeight).Padding(tokens.BandOpenPaddingY, tokens.BandOpenPaddingX).
-		Radius(tokens.Radius).Border(tokens.BorderWidth, look.Border).Background(fade(e, env, "bg", bg)).
+		Radius(tokens.Radius).Border(tokens.BorderWidth, look.Text).Background(fade(e, env, "bg", bg)).
 		TextColor(look.Text).AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
 		FocusRing(true).FocusRingColor(env.P.Focus).FocusRingOffset(tokens.BandFocusOffset)
 	return e.Children(func() {

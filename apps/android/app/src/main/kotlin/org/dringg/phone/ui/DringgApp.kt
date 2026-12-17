@@ -1,8 +1,5 @@
 package org.dringg.phone.ui
 
-import androidx.compose.ui.res.stringResource
-import org.dringg.phone.R
-import androidx.compose.ui.res.pluralStringResource
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -24,10 +21,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -40,20 +39,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,10 +66,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -74,16 +84,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import org.dringg.app.core.design.Colors
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.dringg.app.core.design.MobileSize
 import org.dringg.app.core.presentation.AppStatus
 import org.dringg.app.core.presentation.CallCardPresentation
 import org.dringg.app.core.presentation.CallList
+import org.dringg.app.core.presentation.Text as DgText
+import org.dringg.phone.R
+import org.dringg.phone.ui.components.AmbientCallStageBackdrop
 import org.dringg.phone.ui.components.DringgSnackbarHost
 import org.dringg.phone.ui.components.ErrorBanner
 import org.dringg.phone.ui.components.LocalSnackbarHostState
+import org.dringg.phone.ui.components.dringgFocusRing
 import org.dringg.phone.ui.screens.AccountFormScreen
 import org.dringg.phone.ui.screens.AudioOutputSheet
 import org.dringg.phone.ui.screens.CallActions
@@ -102,8 +116,7 @@ import org.dringg.phone.ui.screens.SettingsScreen
 import org.dringg.phone.ui.screens.TransferSheet
 import org.dringg.phone.ui.theme.DringgIcons
 import org.dringg.phone.ui.theme.DringgTheme
-import org.dringg.phone.ui.theme.color
-import org.dringg.phone.ui.theme.onStateOk
+import org.dringg.phone.ui.theme.LocalDringgExtendedColors
 
 /**
  * Asks for RECORD_AUDIO only when the user first places or answers a call (never at launch), with a short rationale
@@ -130,14 +143,16 @@ fun rememberMicrophoneGate(vm: AppViewModel): MicrophoneGate {
         AlertDialog(
             onDismissRequest = { rationale = false; pending?.invoke(); pending = null },
             title = { Text(stringResource(R.string.mic_rationale_title)) },
-            text = {
-                Text(stringResource(R.string.mic_rationale_body))
-            },
+            text = { Text(stringResource(R.string.mic_rationale_body)) },
             confirmButton = {
-                TextButton(onClick = { rationale = false; launcher.launch(Manifest.permission.RECORD_AUDIO) }) { Text(stringResource(R.string.action_continue)) }
+                TextButton(onClick = { rationale = false; launcher.launch(Manifest.permission.RECORD_AUDIO) }) {
+                    Text(stringResource(R.string.action_continue))
+                }
             },
             dismissButton = {
-                TextButton(onClick = { rationale = false; pending?.invoke(); pending = null }) { Text(stringResource(R.string.action_not_now)) }
+                TextButton(onClick = { rationale = false; pending?.invoke(); pending = null }) {
+                    Text(stringResource(R.string.action_not_now))
+                }
             },
         )
     }
@@ -190,10 +205,15 @@ fun rememberLocalNetworkGate(vm: AppViewModel): LocalNetworkGate {
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Colors.ACCENT_SUBTLE.color()),
+                        .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(DringgIcons.Wifi, contentDescription = null, modifier = Modifier.size(22.dp), tint = Colors.ACCENT.color())
+                    Icon(
+                        DringgIcons.Wifi,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
                 }
             },
             title = { Text(dialogTitle, textAlign = TextAlign.Center) },
@@ -321,103 +341,166 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
 
     val snackbarHostState = remember { SnackbarHostState() }
     val showCallOverlay = state.calls.isNotEmpty() && !callScreenMinimized
+    val isCallStage = showCallOverlay && overlay == null
     val showReturnToCallBar = state.liveCalls.isNotEmpty() && callScreenMinimized
+
+    // Drive system bar icon appearance reactively from theme dark mode and the always-dark call stage.
+    val view = LocalView.current
+    val extended = LocalDringgExtendedColors.current
+    val useLightBars = !(extended.isDark || isCallStage)
+    if (!view.isInEditMode) {
+        SideEffect {
+            view.context.findActivity()?.window?.let { window ->
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = useLightBars
+                controller.isAppearanceLightNavigationBars = useLightBars
+            }
+        }
+    }
 
     BackHandler(enabled = audioSheetOpen || transfer != null || move != null || overlay != null || showCallOverlay || tab != Tab.Keypad) { vm.back() }
 
+    val expandedCallSeed = remember(state.calls, CallList.expandedCallId(state)) {
+        CallList.expandedCallId(state)?.let { state.calls[it]?.remoteUri }?.let(DgText::remotePartyName) ?: "Dringg"
+    }
+
     CompositionLocalProvider(LocalSnackbarHostState provides snackbarHostState) {
-        Scaffold(
-            containerColor = Colors.BG.color(),
-            snackbarHost = { DringgSnackbarHost(snackbarHostState) },
-            bottomBar = { if (overlay == null && !showCallOverlay) BottomNavigation(tab, state.missedCalls.size, vm::selectTab) },
-        ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            if (showReturnToCallBar) {
-                ReturnToCallBar(vm, state, onReturn = vm::restoreCallScreen)
+        val stageWrapper: @Composable (@Composable () -> Unit) -> Unit = { inner ->
+            if (isCallStage) {
+                AmbientCallStageBackdrop(seed = expandedCallSeed, modifier = Modifier.fillMaxSize()) { inner() }
+            } else {
+                inner()
             }
-            state.lastError?.let { ErrorBanner(it, vm::dismissError, Modifier.fillMaxWidth().padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp)) }
-            inlineError?.let { ErrorBanner(it, vm::dismissInlineError, Modifier.fillMaxWidth().padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp)) }
-            if (vm.isDemo) {
-                Text(
-                    "Demo mode: scripted engine, no network",
-                    style = MaterialTheme.typography.labelMedium, color = Colors.STATE_WARN.color(),
-                    modifier = Modifier.padding(horizontal = MobileSize.GUTTER.dp).testTag("demoBadge"),
-                )
-            }
-            AppStatus.incomingBanner(state)?.let { b ->
-                if (!(showCallOverlay && overlay == null && CallList.expandedCallId(state) == b.call)) {
-                    IncomingCallBanner(
-                        b,
-                        onAnswer = { answerIncoming(b.call) },
-                        onDecline = { vm.hangUp(b.call) },
-                        modifier = Modifier.padding(horizontal = MobileSize.GUTTER.dp, vertical = 8.dp),
-                    )
-                }
-            }
-            // "Move to device": the takeover prompts of this device (under a ringing call's banner), then this device's
-            // own handoff status, which stays after the parked call's card is gone.
-            for (incoming in handoff.incoming) {
-                org.dringg.phone.ui.screens.TakeOverBanner(
-                    org.dringg.app.core.presentation.HandoffPresentation.takeOver(incoming),
-                    onTakeOver = { mic.run { vm.acceptHandoff(incoming.id) } },
-                    onDecline = { vm.declineHandoff(incoming.id) },
-                    modifier = Modifier.padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp),
-                )
-            }
-            handoff.source?.let { src ->
-                org.dringg.phone.ui.screens.HandoffStatusBanner(
-                    org.dringg.app.core.presentation.HandoffPresentation.sourceNotice(src, handoffInputs), vm::cancelHandoff,
-                    Modifier.padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp),
-                )
-            }
-            Box(Modifier.fillMaxSize()) {
-                when (val o = overlay) {
-                    is Overlay.AccountEdit -> form?.let { f ->
-                        AccountFormScreen(f, formActions)
+        }
+        stageWrapper {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val useRail = maxWidth >= MobileSize.TABLET_BREAKPOINT.dp && overlay == null && !showCallOverlay
+                Row(Modifier.fillMaxSize()) {
+                    if (useRail) {
+                        DringgNavigationRail(tab, state.missedCalls.size, vm::selectTab)
+                        VerticalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    Overlay.Diagnostics -> DiagnosticsScreen(
-                        vm.logLevelThisLaunch, nextLevel,
-                        diagnosticsActions,
-                    )
-                    null -> if (showCallOverlay) {
-                        CallsTabHost(vm, state, micGranted, callAudio, answerIncoming, openAppSettings, handoffInputs)
-                    } else when (tab) {
-                        Tab.Keypad -> KeypadScreen(
-                            state, dial, vm.padSendsTones(),
-                            keypadActions,
-                            hostedState = hostedState,
-                            localNetworkBlockedAccounts = localNetworkBlockedAccounts,
-                            canRequestLocalNetwork = canRequestLocalNetwork,
-                        )
-                        Tab.History -> HistoryScreen(
-                            history,
-                            historyActions,
-                        )
-                        Tab.Contacts -> ContactsScreen(
-                            vm.contacts,
-                            { address -> mic.run { vm.callContact(address) } },
-                            org.dringg.app.core.presentation.Dial.callDisabledReason(
-                                state.engine, state.profiles.isNotEmpty(), state.dialableProfiles.isNotEmpty(),
-                                "contact", contactCalling, state.liveCalls.size,
-                            ),
-                            pickupAction = { contact, presence, account -> vm.pickupAction(contact.address, presence, account) },
-                            pickUp = { contact, presence, account -> mic.run { vm.pickUp(contact.name, contact.address, presence, account) } },
-                            placing = contactCalling,
-                        )
-                        Tab.Settings -> SettingsScreen(
-                            state, meta, appearance, micGranted, vm.container.appVersion,
-                            settingsActions,
-                            hostedGateway = vm.hostedGateway,
-                            localNetworkGranted = localNetworkGranted,
-                            canRequestLocalNetwork = canRequestLocalNetwork,
-                            localNetworkBlockedAccounts = localNetworkBlockedAccounts,
-                            hasLocalAccounts = localAccountIds.isNotEmpty(),
-                        )
+                    Scaffold(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        containerColor = if (isCallStage) Color.Transparent else MaterialTheme.colorScheme.surface,
+                        snackbarHost = { DringgSnackbarHost(snackbarHostState) },
+                        bottomBar = {
+                            if (!useRail && overlay == null && !showCallOverlay) {
+                                BottomNavigation(tab, state.missedCalls.size, vm::selectTab)
+                            }
+                        },
+                    ) { padding ->
+                        Column(Modifier.fillMaxSize().padding(padding)) {
+                            if (showReturnToCallBar) {
+                                ReturnToCallBar(vm, state, onReturn = vm::restoreCallScreen)
+                            }
+                            state.lastError?.let {
+                                ErrorBanner(
+                                    it,
+                                    vm::dismissError,
+                                    Modifier.fillMaxWidth().padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp),
+                                    darkStage = isCallStage,
+                                )
+                            }
+                            inlineError?.let {
+                                ErrorBanner(
+                                    it,
+                                    vm::dismissInlineError,
+                                    Modifier.fillMaxWidth().padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp),
+                                    darkStage = isCallStage,
+                                )
+                            }
+                            if (vm.isDemo) {
+                                Text(
+                                    "Demo mode: scripted engine, no network",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isCallStage) extended.stage.warnAccent else extended.statusWarn,
+                                    modifier = Modifier.padding(horizontal = MobileSize.GUTTER.dp).testTag("demoBadge"),
+                                )
+                            }
+                            AppStatus.incomingBanner(state)?.let { b ->
+                                if (!(isCallStage && CallList.expandedCallId(state) == b.call)) {
+                                    IncomingCallBanner(
+                                        b,
+                                        onAnswer = { answerIncoming(b.call) },
+                                        onDecline = { vm.hangUp(b.call) },
+                                        modifier = Modifier.padding(horizontal = MobileSize.GUTTER.dp, vertical = 8.dp),
+                                        darkStage = isCallStage,
+                                    )
+                                }
+                            }
+                            for (incoming in handoff.incoming) {
+                                org.dringg.phone.ui.screens.TakeOverBanner(
+                                    org.dringg.app.core.presentation.HandoffPresentation.takeOver(incoming),
+                                    onTakeOver = { mic.run { vm.acceptHandoff(incoming.id) } },
+                                    onDecline = { vm.declineHandoff(incoming.id) },
+                                    modifier = Modifier.padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp),
+                                    darkStage = isCallStage,
+                                )
+                            }
+                            handoff.source?.let { src ->
+                                org.dringg.phone.ui.screens.HandoffStatusBanner(
+                                    org.dringg.app.core.presentation.HandoffPresentation.sourceNotice(src, handoffInputs),
+                                    vm::cancelHandoff,
+                                    Modifier.padding(horizontal = MobileSize.GUTTER.dp, vertical = 4.dp),
+                                    darkStage = isCallStage,
+                                )
+                            }
+                            Box(Modifier.fillMaxSize()) {
+                                when (overlay) {
+                                    is Overlay.AccountEdit -> form?.let { f ->
+                                        AccountFormScreen(f, formActions)
+                                    }
+                                    Overlay.Diagnostics -> DiagnosticsScreen(
+                                        vm.logLevelThisLaunch,
+                                        nextLevel,
+                                        diagnosticsActions,
+                                    )
+                                    null -> if (showCallOverlay) {
+                                        CallsTabHost(
+                                            vm, state, micGranted, callAudio, answerIncoming, openAppSettings, handoffInputs,
+                                            drawBackdrop = false,
+                                        )
+                                    } else when (tab) {
+                                        Tab.Keypad -> KeypadScreen(
+                                            state, dial, vm.padSendsTones(),
+                                            keypadActions,
+                                            hostedState = hostedState,
+                                            localNetworkBlockedAccounts = localNetworkBlockedAccounts,
+                                            canRequestLocalNetwork = canRequestLocalNetwork,
+                                        )
+                                        Tab.History -> HistoryScreen(
+                                            history,
+                                            historyActions,
+                                        )
+                                        Tab.Contacts -> ContactsScreen(
+                                            vm.contacts,
+                                            { address -> mic.run { vm.callContact(address) } },
+                                            org.dringg.app.core.presentation.Dial.callDisabledReason(
+                                                state.engine, state.profiles.isNotEmpty(), state.dialableProfiles.isNotEmpty(),
+                                                "contact", contactCalling, state.liveCalls.size,
+                                            ),
+                                            pickupAction = { contact, presence, account -> vm.pickupAction(contact.address, presence, account) },
+                                            pickUp = { contact, presence, account -> mic.run { vm.pickUp(contact.name, contact.address, presence, account) } },
+                                            placing = contactCalling,
+                                        )
+                                        Tab.Settings -> SettingsScreen(
+                                            state, meta, appearance, micGranted, vm.container.appVersion,
+                                            settingsActions,
+                                            hostedGateway = vm.hostedGateway,
+                                            localNetworkGranted = localNetworkGranted,
+                                            canRequestLocalNetwork = canRequestLocalNetwork,
+                                            localNetworkBlockedAccounts = localNetworkBlockedAccounts,
+                                            hasLocalAccounts = localAccountIds.isNotEmpty(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
-    }
     }
     transfer?.let { t ->
         TransferSheet(
@@ -437,7 +520,7 @@ private fun DringgRoot(vm: AppViewModel, exitApp: () -> Boolean) {
     }
 }
 
-/** Pinned green bar shown above tabs while a live call is minimized; isolates the 1 Hz duration ticker to the bar. */
+/** Floating call capsule shown above tabs while a live call is minimized; isolates the 1 Hz duration ticker. */
 @Composable
 private fun ReturnToCallBar(
     vm: AppViewModel,
@@ -446,21 +529,24 @@ private fun ReturnToCallBar(
 ) {
     val focusedId = CallList.expandedCallId(state) ?: return
     val call = state.calls[focusedId] ?: return
+    val extended = LocalDringgExtendedColors.current
     val now by vm.now.collectAsStateWithLifecycle()
     val card = CallCardPresentation.make(call, null)
     val duration = if (card.showsDuration) AppStatus.callDurationText(call, now) else null
-    val text = if (duration != null) {
-        stringResource(R.string.return_to_call_duration, card.remoteName, duration)
-    } else {
-        stringResource(R.string.return_to_call, card.remoteName)
-    }
+    val nameText = stringResource(R.string.return_to_call, card.remoteName)
     val description = stringResource(R.string.return_to_call_a11y, card.remoteName, card.state.text)
+    val pillShape = RoundedCornerShape(50)
     Surface(
-        color = Colors.STATE_OK.color(),
-        contentColor = onStateOk(),
+        shape = pillShape,
+        color = extended.callGreen,
+        contentColor = extended.onCallGreen,
+        shadowElevation = 4.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
+            .padding(horizontal = MobileSize.GUTTER.dp, vertical = 6.dp)
+            .heightIn(min = MobileSize.TOUCH_TARGET.dp)
+            .dringgFocusRing(pillShape)
+            .clip(pillShape)
             .clickable(role = Role.Button, onClick = onReturn)
             .testTag("returnToCallBar")
             .semantics { contentDescription = description },
@@ -470,14 +556,23 @@ private fun ReturnToCallBar(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(DringgIcons.Phone, null, modifier = Modifier.size(18.dp))
+            Icon(DringgIcons.Phone, null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-                text = text,
+                text = nameText,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            if (duration != null) {
+                Text(
+                    text = " \u00B7 $duration",
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }
@@ -492,6 +587,7 @@ private fun CallsTabHost(
     answerIncoming: (org.dringg.app.core.domain.CallId) -> Unit,
     openAppSettings: () -> Unit,
     handoffInputs: org.dringg.app.core.handoff.HandoffInputs,
+    drawBackdrop: Boolean = true,
 ) {
     val now by vm.now.collectAsStateWithLifecycle()
     val callActions = remember(vm, answerIncoming, openAppSettings, handoffInputs, callAudio) {
@@ -507,119 +603,170 @@ private fun CallsTabHost(
             audioState = callAudio, onAudioTap = vm::onAudioControlTap, dismissAudioError = vm::dismissAudioError,
         )
     }
-    CallsScreen(state, now, micGranted, callActions, modifier = Modifier.testTag("callOverlay"))
+    CallsScreen(state, now, micGranted, callActions, modifier = Modifier.testTag("callOverlay"), drawBackdrop = drawBackdrop)
 }
 
-/** Icon above label, equal widths, the selected section on an accent-tinted pill (4 tabs, labels always visible). */
 @Composable
-internal fun BottomNavigation(selected: Tab, missed: Int, onSelect: (Tab) -> Unit) {
-    val labels = Tab.entries.map { tab ->
-        when (tab) {
-            Tab.Keypad -> stringResource(R.string.tab_keypad)
-            Tab.History -> stringResource(R.string.tab_history)
-            Tab.Contacts -> stringResource(R.string.tab_contacts)
-            Tab.Settings -> stringResource(R.string.tab_settings)
+private fun tabLabels(): List<String> = Tab.entries.map { tab ->
+    when (tab) {
+        Tab.Keypad -> stringResource(R.string.tab_keypad)
+        Tab.History -> stringResource(R.string.tab_history)
+        Tab.Contacts -> stringResource(R.string.tab_contacts)
+        Tab.Settings -> stringResource(R.string.tab_settings)
+    }
+}
+
+/** Material 3 NavigationRail shown on tablet / expanded widths (>= 600 dp). */
+@Composable
+private fun DringgNavigationRail(selected: Tab, missed: Int, onSelect: (Tab) -> Unit) {
+    val labels = tabLabels()
+    val scheme = MaterialTheme.colorScheme
+    NavigationRail(
+        containerColor = scheme.surfaceContainer,
+        modifier = Modifier.safeDrawingPadding().testTag("navigationRail"),
+    ) {
+        Spacer(Modifier.size(8.dp))
+        for (t in Tab.entries) {
+            val icon = tabIcon(t)
+            val label = labels[t.ordinal]
+            val description = if (t == Tab.History && missed > 0) pluralStringResource(R.plurals.tab_calls_missed, missed, label, missed) else label
+            NavigationRailItem(
+                selected = t == selected,
+                onClick = { onSelect(t) },
+                icon = { TabIconWithBadge(t, icon, missed) },
+                label = {
+                    Text(
+                        label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("tabLabel_${t.name}"),
+                    )
+                },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = scheme.onSecondaryContainer,
+                    selectedTextColor = scheme.onSurface,
+                    indicatorColor = scheme.secondaryContainer,
+                    unselectedIconColor = scheme.onSurfaceVariant,
+                    unselectedTextColor = scheme.onSurfaceVariant,
+                ),
+                modifier = Modifier.testTag("tab_${t.name}").semantics { contentDescription = description },
+            )
         }
     }
+}
+
+/** Material 3 BottomNavigation bar with single-line overflow detection and scrollable fallback. */
+@Composable
+internal fun BottomNavigation(selected: Tab, missed: Int, onSelect: (Tab) -> Unit) {
+    val labels = tabLabels()
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val insets = NavigationBarDefaults.windowInsets
+    val scheme = MaterialTheme.colorScheme
     BoxWithConstraints {
         val itemWidth = with(density) {
             ((maxWidth.toPx() - insets.getLeft(density, direction) - insets.getRight(density, direction) -
                 8.dp.toPx() * (labels.size - 1)) / labels.size).toInt().coerceAtLeast(1)
         }
         val labelStyle = MaterialTheme.typography.labelMedium
-        val maxInlineLabelHeight = with(density) { 40.dp.toPx() }
-        val fitsInRow = remember(labels, itemWidth, labelStyle, maxInlineLabelHeight) {
+        val fitsInRow = remember(labels, itemWidth, labelStyle) {
             labels.all { label ->
-                val layout = textMeasurer.measure(label, labelStyle,
-                    constraints = Constraints(maxWidth = itemWidth))
-                layout.lineCount <= 2 && layout.size.height <= maxInlineLabelHeight &&
-                    (0 until layout.lineCount - 1).all { line ->
-                        label.getOrNull(layout.getLineEnd(line, visibleEnd = true))?.isWhitespace() == true
-                    }
+                val layout = textMeasurer.measure(
+                    label,
+                    labelStyle,
+                    maxLines = 1,
+                    constraints = Constraints(maxWidth = itemWidth),
+                )
+                layout.lineCount == 1 && !layout.hasVisualOverflow
             }
         }
         if (fitsInRow) {
-            NavigationBar(containerColor = Colors.SURFACE.color()) {
-                for (t in Tab.entries) {
-                    val icon = tabIcon(t)
-                    val label = labels[t.ordinal]
-                    val description = if (t == Tab.History && missed > 0) pluralStringResource(R.plurals.tab_calls_missed, missed, label, missed) else label
-                    NavigationBarItem(
-                        selected = t == selected,
-                        onClick = { onSelect(t) },
-                        icon = { TabIconWithBadge(t, icon, missed) },
-                        label = {
-                            Text(
-                                label,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth().testTag("tabLabel_${t.name}"),
-                                textAlign = TextAlign.Center,
-                            )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Colors.ACCENT.color(),
-                            selectedTextColor = Colors.ACCENT.color(),
-                            indicatorColor = Colors.ACCENT_SUBTLE.color(),
-                            unselectedIconColor = Colors.TEXT_SECONDARY.color(),
-                            unselectedTextColor = Colors.TEXT_SECONDARY.color(),
-                        ),
-                        modifier = Modifier.testTag("tab_${t.name}").semantics { contentDescription = description },
-                    )
-                }
-            }
-        } else {
-            Surface(color = Colors.SURFACE.color(), modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(insets)
-                        .horizontalScroll(rememberScrollState())
-                        .selectableGroup()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+            Column {
+                HorizontalDivider(thickness = 0.5.dp, color = scheme.outlineVariant)
+                NavigationBar(containerColor = scheme.surfaceContainer, tonalElevation = 0.dp) {
                     for (t in Tab.entries) {
-                        val isSelected = t == selected
                         val icon = tabIcon(t)
                         val label = labels[t.ordinal]
                         val description = if (t == Tab.History && missed > 0) pluralStringResource(R.plurals.tab_calls_missed, missed, label, missed) else label
-                        val contentColor = if (isSelected) Colors.ACCENT.color() else Colors.TEXT_SECONDARY.color()
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-                            modifier = Modifier
-                                .widthIn(min = 64.dp)
-                                .heightIn(min = MobileSize.TOUCH_TARGET.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .selectable(selected = isSelected, onClick = { onSelect(t) }, role = Role.Tab)
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                .testTag("tab_${t.name}")
-                                .semantics { contentDescription = description },
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
+                        NavigationBarItem(
+                            selected = t == selected,
+                            onClick = { onSelect(t) },
+                            icon = { TabIconWithBadge(t, icon, missed) },
+                            label = {
+                                Text(
+                                    label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth().testTag("tabLabel_${t.name}"),
+                                    textAlign = TextAlign.Center,
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = scheme.onSecondaryContainer,
+                                selectedTextColor = scheme.onSurface,
+                                indicatorColor = scheme.secondaryContainer,
+                                unselectedIconColor = scheme.onSurfaceVariant,
+                                unselectedTextColor = scheme.onSurfaceVariant,
+                            ),
+                            modifier = Modifier.testTag("tab_${t.name}").semantics { contentDescription = description },
+                        )
+                    }
+                }
+            }
+        } else {
+            Column {
+                HorizontalDivider(thickness = 0.5.dp, color = scheme.outlineVariant)
+                Surface(color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(insets)
+                            .horizontalScroll(rememberScrollState())
+                            .selectableGroup()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for (t in Tab.entries) {
+                            val isSelected = t == selected
+                            val icon = tabIcon(t)
+                            val label = labels[t.ordinal]
+                            val description = if (t == Tab.History && missed > 0) pluralStringResource(R.plurals.tab_calls_missed, missed, label, missed) else label
+                            val iconTint = if (isSelected) scheme.onSecondaryContainer else scheme.onSurfaceVariant
+                            val textColor = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(if (isSelected) Colors.ACCENT_SUBTLE.color() else androidx.compose.ui.graphics.Color.Transparent)
-                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                    .widthIn(min = 64.dp)
+                                    .heightIn(min = MobileSize.TOUCH_TARGET.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .selectable(selected = isSelected, onClick = { onSelect(t) }, role = Role.Tab)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .testTag("tab_${t.name}")
+                                    .semantics { contentDescription = description },
                             ) {
-                                TabIconWithBadge(t, icon, missed, tint = contentColor)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(if (isSelected) scheme.secondaryContainer else Color.Transparent)
+                                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                                ) {
+                                    TabIconWithBadge(t, icon, missed, tint = iconTint)
+                                }
+                                Text(
+                                    label,
+                                    style = labelStyle,
+                                    color = textColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.testTag("tabLabel_${t.name}"),
+                                )
                             }
-                            Text(
-                                label,
-                                style = labelStyle,
-                                color = contentColor,
-                                maxLines = 1,
-                                softWrap = false,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.testTag("tabLabel_${t.name}"),
-                            )
                         }
                     }
                 }
@@ -638,19 +785,20 @@ private fun tabIcon(tab: Tab) = when (tab) {
 @Composable
 private fun TabIconWithBadge(
     tab: Tab,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     missed: Int,
-    tint: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+    tint: Color = Color.Unspecified,
 ) {
+    val extended = LocalDringgExtendedColors.current
     val drawIcon: @Composable () -> Unit = {
-        if (tint == androidx.compose.ui.graphics.Color.Unspecified) Icon(icon, null)
+        if (tint == Color.Unspecified) Icon(icon, null)
         else Icon(icon, null, modifier = Modifier.size(24.dp), tint = tint)
     }
     if (tab == Tab.History && missed > 0) {
         BadgedBox(badge = {
             Badge(
-                containerColor = Colors.STATE_ERROR.color(),
-                contentColor = Colors.ON_DESTRUCTIVE.color(),
+                containerColor = extended.endRed,
+                contentColor = extended.onEndRed,
             ) {
                 Text(if (missed > 99) stringResource(R.string.badge_overflow) else missed.toString())
             }

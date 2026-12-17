@@ -19,10 +19,10 @@ func TestNoticeLooks(t *testing.T) {
 		want NoticeColors
 	}{
 		{"error light", light, NoticeError, NoticeColors{ui.Hex("#fff3f4"), ui.Hex("#edcbd1"), ui.Hex("#b22c40")}},
-		{"error dark", dark, NoticeError, NoticeColors{ui.Hex("#493139"), ui.Hex("#a16a76"), ui.Hex("#ffa1ad")}},
+		{"error dark", dark, NoticeError, NoticeColors{ui.Hex("#351922"), ui.Hex("#944355"), ui.Hex("#ff8a98")}},
 		{"warning light", light, NoticeWarning, NoticeColors{ui.Hex("#fff8e9"), ui.Hex("#ead8b0"), ui.Hex("#8a601b")}},
 		{"info light", light, NoticeInfo, NoticeColors{ui.Hex("#f5f5f4"), ui.Hex("#e7e5e4"), ui.Hex("#57534e")}},
-		{"info dark", dark, NoticeInfo, NoticeColors{ui.Hex("#242424"), ui.Hex("#393939"), ui.Hex("#d4d4d4")}},
+		{"info dark", dark, NoticeInfo, NoticeColors{ui.Hex("#1d2431"), ui.Hex("#273040"), ui.Hex("#b4bfd2")}},
 	}
 	for _, c := range cases {
 		if got := NoticeLook(c.env, c.s); got != c.want {

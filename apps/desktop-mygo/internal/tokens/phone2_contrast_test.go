@@ -158,6 +158,8 @@ func TestHighContrastCallStateBordersAreFullStrength(t *testing.T) {
 			{"held", p.CallHeldBorder, p.CallHeldSoft},
 			{"ringing (incoming card)", p.CallRingingBorder, p.CallRingingSoft},
 			{"ended", p.CallEndedBorder, p.CallEndedSoft},
+			{"success", p.SuccessBorder, p.SuccessSoft},
+			{"warning", p.WarningBorder, p.WarningSoft},
 			{"danger", p.DangerBorder, p.DangerSoft},
 		} {
 			if got := contrast(b.border, p.Surface); got < 3 {

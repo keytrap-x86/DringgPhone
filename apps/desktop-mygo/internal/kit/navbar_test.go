@@ -327,8 +327,12 @@ func TestNavPixelsBothThemes(t *testing.T) {
 		if got := kittest.Pixel(tt, sel.Bounds.X+1.5, sel.Bounds.Y+sel.Bounds.H/2); !kittest.Near(got, pal.Accent, 6) {
 			t.Errorf("dark=%v indicator %+v, want %+v", dark, got, pal.Accent)
 		}
-		if got := kittest.Pixel(tt, oth.Bounds.X+6, oth.Bounds.Y+oth.Bounds.H/2); !kittest.Near(got, pal.Surface, 3) {
-			t.Errorf("dark=%v rest fill %+v", dark, got)
+		wantRest := pal.Surface
+		if dark {
+			wantRest = pal.SurfaceRaised
+		}
+		if got := kittest.Pixel(tt, oth.Bounds.X+6, oth.Bounds.Y+oth.Bounds.H/2); !kittest.Near(got, wantRest, 3) {
+			t.Errorf("dark=%v rest fill %+v, want %+v", dark, got, wantRest)
 		}
 		kittest.Hover(tt, oth.Bounds)
 		if got := kittest.Pixel(tt, oth.Bounds.X+6, oth.Bounds.Y+oth.Bounds.H/2); !kittest.Near(got, pal.Hover, 3) {

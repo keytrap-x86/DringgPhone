@@ -32,13 +32,13 @@ final class DiagnosticsViewController: UIViewController {
     private let env: AppEnvironment
     private let path = DiagnosticsPathObserver()
     private var observation: ObservationLoop?
-    private var timer: Timer?
+    private nonisolated(unsafe) var timer: Timer?
     private var shownTotal = -1
     private let levelControl = UISegmentedControl(items: DiagnosticsLogLevel.allCases.map(\.title))
-    private let levelNote = UILabel.dg(.caption, color: DGColor.textSecondary)
-    private let networkLabel = UILabel.dg(.caption)
-    private let accountsLabel = UILabel.dg(.caption)
-    private let pushLabel = UILabel.dg(.caption)
+    private let levelNote = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary)
+    private let networkLabel = UILabel.dg(.caption, color: DGLiquidPalette.inkPrimary)
+    private let accountsLabel = UILabel.dg(.caption, color: DGLiquidPalette.inkPrimary)
+    private let pushLabel = UILabel.dg(.caption, color: DGLiquidPalette.inkPrimary)
     private let logView = UITextView()
 
     init(env: AppEnvironment) {
@@ -48,9 +48,13 @@ final class DiagnosticsViewController: UIViewController {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    deinit {
+        timer?.invalidate()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .dg(DGColor.bg)
+        view.backgroundColor = DGLiquidPalette.canvas
         navigationItem.largeTitleDisplayMode = .never
         let share = UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.up"), primaryAction: UIAction { [weak self] _ in self?.share() })
         share.accessibilityLabel = L("Share diagnostics")
@@ -71,13 +75,15 @@ final class DiagnosticsViewController: UIViewController {
         logView.isScrollEnabled = true
         logView.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(for: .monospacedSystemFont(ofSize: 11, weight: .regular))
         logView.adjustsFontForContentSizeCategory = true
-        logView.backgroundColor = .dg(DGColor.surfaceSunken)
-        logView.textColor = .dg(DGColor.text)
-        logView.layer.cornerRadius = DGRadius.lg
+        logView.backgroundColor = DGLiquidPalette.card
+        logView.textColor = DGLiquidPalette.inkPrimary
+        logView.layer.cornerRadius = 14
+        logView.layer.cornerCurve = .continuous
+        updateLogViewBorder()
         logView.textContainerInset = UIEdgeInsets(top: 8, left: 6, bottom: 8, right: 6)
         logView.accessibilityLabel = L("Engine log")
 
-        let logNote = UILabel.dg(.caption, color: DGColor.textSecondary)
+        let logNote = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary)
         logNote.text = L("Kept in memory only (last 1000 lines). Passwords are never logged, but the log shows server and local network addresses: share it only with people you trust.")
         let top = UIStackView(arrangedSubviews: [UILabel.dgSectionHeading(L("Engine log level")), levelControl, levelNote,
                                                  UILabel.dgSectionHeading(L("Network")), networkLabel, UILabel.dgSectionHeading(L("Accounts")), accountsLabel,
@@ -97,14 +103,25 @@ final class DiagnosticsViewController: UIViewController {
         top.setContentCompressionResistancePriority(.required, for: .vertical)
         logView.setContentHuggingPriority(.defaultLow, for: .vertical)
         renderLevelNote()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (self: DiagnosticsViewController, _: UITraitCollection) in
+            self.updateLogViewBorder()
+        }
         path.onChange = { [weak self] in self?.renderSummary() }
         observation = ObservationLoop { [weak self] in self?.renderSummary() }
+    }
+
+    private func updateLogViewBorder() {
+        let hc = traitCollection.accessibilityContrast == .high
+        logView.layer.borderWidth = hc ? 1 : 0.5
+        logView.layer.borderColor = (hc ? DGLiquidPalette.highContrastBorder : DGLiquidPalette.hairline)
+            .resolvedColor(with: traitCollection).cgColor
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         path.start()
         renderLog()
+        timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.renderLog() } }
     }
 

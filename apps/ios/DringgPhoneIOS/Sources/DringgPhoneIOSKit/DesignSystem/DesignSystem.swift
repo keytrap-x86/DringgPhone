@@ -19,24 +19,23 @@ extension UIColor {
     }
 }
 
-/// Fill of controls and pad keys: generated warm-neutral `surface-sunken` in light (`#F5F5F4`) and
-/// `surface-raised` in dark (`#1A1A1A`) so controls stay cleanly separated from `bg`.
+/// Fill of controls and pad keys: Look 1 cool-mist surface in light (`#E6E9EF`) and elevated charcoal (`#262629`) in dark.
 public enum DGControl {
     public static let fill = ColorToken(
         "control-fill",
-        light: DGColor.surfaceSunken.light,
-        dark: DGColor.surfaceRaised.dark,
-        highContrastLight: DGColor.surfaceSunken.highContrastLight,
-        highContrastDark: DGColor.surfaceRaised.highContrastDark
+        light: 0xE6E9EF,
+        dark: 0x262629,
+        highContrastLight: 0xDCDFE6,
+        highContrastDark: 0x323236
     )
-    /// Neutral swipe-action fill behind UIKit's fixed white `UIContextualAction` label (`state-ended` in light, `border-strong`
-    /// in dark so white text meets WCAG AA 4.5:1 and the action remains distinct from `surface`).
+    /// Neutral swipe-action fill behind UIKit's fixed white `UIContextualAction` label, matching `DGLiquidPalette.neutralSwipeFill`
+    /// so white text meets WCAG AA 4.5:1 and the action remains distinct from the card surface.
     public static let neutralSwipeFill = ColorToken(
         "control-neutral-swipe-fill",
-        light: DGColor.stateEnded.light,
-        dark: DGColor.borderStrong.dark,
-        highContrastLight: DGColor.stateEnded.highContrastLight,
-        highContrastDark: DGColor.borderStrong.highContrastDark
+        light: 0x5A6270,
+        dark: 0x636A76,
+        highContrastLight: 0x3B404A,
+        highContrastDark: 0x575D68
     )
 }
 
@@ -75,17 +74,22 @@ public enum DGFont {
 extension UILabel {
     /// A Dynamic Type label in a spec role that wraps instead of truncating (spec 12: no truncation of state text).
     public static func dg(_ style: DGMobile.TypeStyle, color: ColorToken = DGColor.text, lines: Int = 0) -> UILabel {
+        dg(style, color: DGLiquidPalette.color(for: color), lines: lines)
+    }
+
+    /// A Dynamic Type label in a spec role styled directly with a Liquid Glass palette colour.
+    public static func dg(_ style: DGMobile.TypeStyle, color: UIColor, lines: Int = 0) -> UILabel {
         let l = UILabel()
         l.font = DGFont.font(style)
         l.adjustsFontForContentSizeCategory = true
-        l.textColor = .dg(color)
+        l.textColor = color
         l.numberOfLines = lines
         return l
     }
 
     /// An uppercase section heading scaled with Dynamic Type and marked with the `.header` accessibility trait.
     public static func dgSectionHeading(_ title: String) -> UILabel {
-        let l = UILabel.dg(.label, color: DGColor.textSecondary)
+        let l = UILabel.dg(.label, color: DGLiquidPalette.inkSecondary)
         l.text = title.uppercased()
         l.accessibilityTraits.insert(.header)
         return l
@@ -276,7 +280,7 @@ public final class StateBadgeView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     public func apply(_ s: StatePresentation) {
-        let color = UIColor.dg(s.color)
+        let color = DGLiquidPalette.color(for: s.color)
         label.text = s.text
         label.textColor = color
         icon.tintColor = color
@@ -322,18 +326,24 @@ public final class StateBadgeView: UIView {
 public final class NoticeView: UIView {
     public enum Kind { case info, ok, warn, error }
     private let icon = UIImageView()
-    private let title = UILabel.dg(.body)
-    private let detail = UILabel.dg(.caption, color: DGColor.textSecondary)
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let title = UILabel.dg(.body, color: DGLiquidPalette.inkPrimary)
+    private let detail = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary)
     private let technicalToggle = UIButton(configuration: .plain())
-    private let technicalLabel = UILabel.dg(.caption, color: DGColor.textSecondary)
+    private let technicalLabel = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary)
     private let buttons = UIStackView()
-    private var handlers: [UIAction] = []
     private let announcer = StatusAnnouncer()
     private var currentAnnouncement: (text: String, priority: StatusAnnouncer.Priority)?
     private static let announcementKey = "notice"
+    private nonisolated(unsafe) var transparencyObserver: NSObjectProtocol?
 
     /// Opt-in VoiceOver announcement when the notice text changes while visible in a window.
     public var announcesChanges = false
+    /// When true, renders with frosted dark-glass styling over `AmbientCallBackdropView`.
+    public var darkStage = false {
+        didSet { updateContainerChrome() }
+    }
+    private var lastKind: Kind = .info
 
     public override var isHidden: Bool {
         didSet {
@@ -348,16 +358,19 @@ public final class NoticeView: UIView {
 
     public init() {
         super.init(frame: .zero)
-        backgroundColor = .dg(DGColor.surface)
-        layer.cornerRadius = DGRadius.lg
-        layer.borderWidth = 1
-        layer.borderColor = UIColor.dg(DGColor.borderStrong).resolvedColor(with: traitCollection).cgColor
+        layer.cornerRadius = 16
+        layer.cornerCurve = .continuous
         icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .body)
         icon.setContentHuggingPriority(.required, for: .horizontal)
         icon.setContentCompressionResistancePriority(.required, for: .horizontal)
+        spinner.hidesWhenStopped = true
+        spinner.setContentHuggingPriority(.required, for: .horizontal)
+        spinner.setContentCompressionResistancePriority(.required, for: .horizontal)
         technicalToggle.contentHorizontalAlignment = .leading
-        technicalToggle.tintColor = .dg(DGColor.textSecondary)
+        technicalToggle.tintColor = DGLiquidPalette.inkSecondary
         technicalToggle.titleLabel?.adjustsFontForContentSizeCategory = true
+        technicalToggle.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+        technicalToggle.widthAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
         technicalToggle.addAction(UIAction { [weak self] _ in
             MainActor.assumeIsolated { self?.toggleTechnicalDetail() }
         }, for: .touchUpInside)
@@ -369,24 +382,79 @@ public final class NoticeView: UIView {
         buttons.axis = .horizontal
         buttons.spacing = DGSpace.s4
         buttons.alignment = .leading
-        let row = UIStackView(arrangedSubviews: [icon, texts])
+        let row = UIStackView(arrangedSubviews: [icon, spinner, texts])
         row.axis = .horizontal
         row.alignment = .firstBaseline
         row.spacing = DGSpace.s2
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: DGSpace.s3),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -DGSpace.s3),
-            row.topAnchor.constraint(equalTo: topAnchor, constant: DGSpace.s2),
-            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -DGSpace.s2),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            row.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
         ])
         shouldGroupAccessibilityChildren = true
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (self: NoticeView, _: UITraitCollection) in
-            self.layer.borderColor = UIColor.dg(DGColor.borderStrong).resolvedColor(with: self.traitCollection).cgColor
+            self.updateContainerChrome()
         }
+        transparencyObserver = NotificationCenter.default.addObserver(
+            forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateContainerChrome() }
+        }
+        updateContainerChrome()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    deinit {
+        if let transparencyObserver { NotificationCenter.default.removeObserver(transparencyObserver) }
+    }
+
+    private func updateContainerChrome() {
+        let hc = traitCollection.accessibilityContrast == .high
+        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
+        let tint: UIColor = switch lastKind {
+        case .info: DGLiquidPalette.accent
+        case .ok: DGLiquidPalette.okText
+        case .warn: DGLiquidPalette.warnAmber
+        case .error: DGLiquidPalette.endRed
+        }
+        if darkStage {
+            if lastKind == .error {
+                backgroundColor = reduceTransparency
+                    ? DGLiquidPalette.stageErrorOpaque
+                    : (hc ? DGLiquidPalette.stageErrorFillHighContrast : DGLiquidPalette.stageErrorFill)
+            } else {
+                backgroundColor = reduceTransparency
+                    ? (hc ? DGLiquidPalette.stageCardOpaqueHighContrast : DGLiquidPalette.stageCardOpaque)
+                    : (hc ? DGLiquidPalette.stageCardFillHighContrast : DGLiquidPalette.stageCardFill)
+            }
+            layer.borderWidth = hc ? 1 : 0.5
+            let border = lastKind == .error
+                ? DGLiquidPalette.stageErrorRim
+                : (hc ? DGLiquidPalette.stageCardRimHighContrast : DGLiquidPalette.stageCardRim)
+            layer.borderColor = border.resolvedColor(with: traitCollection).cgColor
+        } else {
+            let alpha: CGFloat = traitCollection.userInterfaceStyle == .dark ? 0.16 : 0.08
+            backgroundColor = lastKind == .info ? DGLiquidPalette.card : tint.withAlphaComponent(alpha)
+            layer.borderWidth = hc ? 1 : 0.5
+            layer.borderColor = (hc
+                ? DGLiquidPalette.highContrastBorder
+                : (lastKind == .info ? DGLiquidPalette.hairline : tint.withAlphaComponent(0.28)))
+                .resolvedColor(with: traitCollection).cgColor
+        }
+        title.textColor = if darkStage {
+            lastKind == .error ? DGLiquidPalette.color(0xFFD2CF) : DGLiquidPalette.stageInkPrimary
+        } else {
+            lastKind == .error ? DGLiquidPalette.missedText : DGLiquidPalette.inkPrimary
+        }
+        detail.textColor = darkStage ? DGLiquidPalette.stageInkSecondary : DGLiquidPalette.inkSecondary
+        technicalLabel.textColor = darkStage ? DGLiquidPalette.stageInkSecondary : DGLiquidPalette.inkSecondary
+        technicalToggle.tintColor = darkStage ? DGLiquidPalette.stageInkSecondary : DGLiquidPalette.inkSecondary
+    }
 
     private func toggleTechnicalDetail() {
         technicalExpanded.toggle()
@@ -406,19 +474,28 @@ public final class NoticeView: UIView {
 
     /// `actions`: (title, handler) shown as plain buttons (at least 44 pt tall).
     public func apply(kind: Kind, text: String, detail: String? = nil, technicalDetail: String? = nil, symbol: String? = nil,
-                      actions: [(String, @MainActor () -> Void)] = []) {
-        let token: ColorToken
+                      busy: Bool = false, actions: [(String, @MainActor () -> Void)] = []) {
+        lastKind = kind
+        let tint: UIColor
         let defaultSymbol: String
         switch kind {
-        case .info: token = DGColor.textSecondary; defaultSymbol = "info.circle"
-        case .ok: token = DGColor.stateOk; defaultSymbol = "checkmark.circle.fill"
-        case .warn: token = DGColor.stateWarn; defaultSymbol = "exclamationmark.triangle.fill"
-        case .error: token = DGColor.stateError; defaultSymbol = "exclamationmark.octagon.fill"
+        case .info: tint = darkStage ? DGLiquidPalette.stageInkSecondary : DGLiquidPalette.inkSecondary; defaultSymbol = "info.circle"
+        case .ok: tint = darkStage ? DGLiquidPalette.okText : DGLiquidPalette.okText; defaultSymbol = "checkmark.circle.fill"
+        case .warn: tint = DGLiquidPalette.warnAmber; defaultSymbol = "exclamationmark.triangle.fill"
+        case .error: tint = darkStage ? DGLiquidPalette.endRed : DGLiquidPalette.missedText; defaultSymbol = "exclamationmark.octagon.fill"
         }
-        icon.image = UIImage(systemName: symbol ?? defaultSymbol)
-        icon.tintColor = .dg(token)
+        if busy {
+            icon.isHidden = true
+            spinner.color = darkStage ? DGLiquidPalette.stageInkPrimary : tint
+            spinner.startAnimating()
+        } else {
+            spinner.stopAnimating()
+            icon.isHidden = false
+            icon.image = UIImage(systemName: symbol ?? defaultSymbol)
+            icon.tintColor = tint
+        }
         title.text = text
-        title.textColor = kind == .error ? .dg(DGColor.stateError) : .dg(DGColor.text)
+        updateContainerChrome()
         self.detail.text = detail
         self.detail.isHidden = detail?.isEmpty ?? true
         let hasTechnical = !(technicalDetail?.isEmpty ?? true)
@@ -434,7 +511,8 @@ public final class NoticeView: UIView {
             b.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
             b.titleLabel?.adjustsFontForContentSizeCategory = true
             b.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
-            b.tintColor = .dg(DGColor.accent)
+            b.widthAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+            b.tintColor = darkStage ? .white : DGLiquidPalette.accent
             b.setContentHuggingPriority(.required, for: .horizontal)
             buttons.addArrangedSubview(b)
         }
@@ -466,43 +544,86 @@ public final class NoticeView: UIView {
 
 /// Round call-control button with a caption below (in-call grid, keypad call button).
 public final class CircleButton: UIControl {
+    public enum Style {
+        case standard
+        case callStageGlass
+        case actionSolid(fill: UIColor, icon: UIColor, glow: UIColor?)
+    }
+
     public let circle = UIView()
     private let icon = UIImageView()
-    private let caption = UILabel.dg(.caption, color: DGColor.text)
+    private let caption = UILabel.dg(.caption, color: DGLiquidPalette.inkPrimary)
     private var diameter: NSLayoutConstraint!
+    private var circleBottomConstraint: NSLayoutConstraint!
+    private var captionTopConstraint: NSLayoutConstraint!
+    private var captionBottomConstraint: NSLayoutConstraint!
+    private nonisolated(unsafe) var transparencyObserver: NSObjectProtocol?
+    public var style: Style = .standard { didSet { update() } }
     public var fill: ColorToken = DGControl.fill { didSet { update() } }
     public var iconColor: ColorToken = DGColor.text { didSet { update() } }
-    /// Selected (toggle on) = accent fill.
+    /// Selected (toggle on) = accent fill (or white fill on `.callStageGlass`).
     public override var isSelected: Bool { didSet { update() } }
     public override var isEnabled: Bool { didSet { update() } }
-    public override var isHighlighted: Bool { didSet { circle.alpha = isHighlighted ? 0.7 : 1 } }
+    public override var isHighlighted: Bool {
+        didSet {
+            guard isHighlighted != oldValue else { return }
+            let targetAlpha: CGFloat = isHighlighted ? 0.78 : 1.0
+            let targetTransform = isHighlighted && !UIAccessibility.isReduceMotionEnabled
+                ? CGAffineTransform(scaleX: 0.94, y: 0.94)
+                : .identity
+            if UIAccessibility.isReduceMotionEnabled {
+                circle.alpha = targetAlpha
+                circle.transform = targetTransform
+            } else {
+                UIView.animate(
+                    withDuration: isHighlighted ? 0.10 : 0.22,
+                    delay: 0,
+                    usingSpringWithDamping: 0.76,
+                    initialSpringVelocity: 0.4,
+                    options: [.allowUserInteraction, .beginFromCurrentState]
+                ) {
+                    self.circle.alpha = targetAlpha
+                    self.circle.transform = targetTransform
+                }
+            }
+        }
+    }
 
-    public init(symbol: String, title: String?, size: CGFloat = 64) {
+    public init(symbol: String, title: String?, size: CGFloat = 68, style: Style = .standard) {
+        self.style = style
         super.init(frame: .zero)
         circle.isUserInteractionEnabled = false
         circle.translatesAutoresizingMaskIntoConstraints = false
         icon.translatesAutoresizingMaskIntoConstraints = false
         icon.contentMode = .scaleAspectFit
         icon.image = UIImage(systemName: symbol)
-        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: DGMobile.callControlIcon, weight: .regular)
+        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: DGMobile.callControlIcon, weight: .medium)
         caption.text = title
         caption.textAlignment = .center
         caption.isHidden = title == nil
         caption.translatesAutoresizingMaskIntoConstraints = false
         addSubview(circle); circle.addSubview(icon); addSubview(caption)
         diameter = circle.widthAnchor.constraint(equalToConstant: size)
+        circleBottomConstraint = circle.bottomAnchor.constraint(equalTo: bottomAnchor)
+        captionTopConstraint = caption.topAnchor.constraint(equalTo: circle.bottomAnchor, constant: 6)
+        captionBottomConstraint = caption.bottomAnchor.constraint(equalTo: bottomAnchor)
         NSLayoutConstraint.activate([
             diameter, circle.heightAnchor.constraint(equalTo: circle.widthAnchor),
             circle.topAnchor.constraint(equalTo: topAnchor), circle.centerXAnchor.constraint(equalTo: centerXAnchor),
             circle.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor),
             icon.centerXAnchor.constraint(equalTo: circle.centerXAnchor), icon.centerYAnchor.constraint(equalTo: circle.centerYAnchor),
-            caption.topAnchor.constraint(equalTo: circle.bottomAnchor, constant: DGSpace.s1),
             caption.leadingAnchor.constraint(equalTo: leadingAnchor), caption.trailingAnchor.constraint(equalTo: trailingAnchor),
-            caption.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+        updateCaptionLayout(hasTitle: title != nil)
         circle.layer.cornerRadius = size / 2
-        circle.layer.borderWidth = 1
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (self: CircleButton, _: UITraitCollection) in self.update() }
+        transparencyObserver = NotificationCenter.default.addObserver(
+            forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.update() }
+        }
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityLabel = title
@@ -510,18 +631,76 @@ public final class CircleButton: UIControl {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    deinit {
+        if let transparencyObserver { NotificationCenter.default.removeObserver(transparencyObserver) }
+    }
+
     public func setSymbol(_ name: String) { icon.image = UIImage(systemName: name) }
-    public func setTitle(_ t: String) { caption.text = t; accessibilityLabel = t }
+    public func setTitle(_ t: String) {
+        caption.text = t
+        caption.isHidden = false
+        updateCaptionLayout(hasTitle: true)
+        accessibilityLabel = t
+    }
+
+    private func updateCaptionLayout(hasTitle: Bool) {
+        circleBottomConstraint.isActive = !hasTitle
+        captionTopConstraint.isActive = hasTitle
+        captionBottomConstraint.isActive = hasTitle
+    }
 
     private func update() {
-        let bg = isSelected ? DGColor.accent : fill
-        let fg = isSelected ? DGColor.onAccent : iconColor
-        circle.backgroundColor = .dg(bg)
-        circle.layer.borderColor = (fill == DGControl.fill && !isSelected ? UIColor.dg(DGColor.borderStrong) : UIColor.clear)
-            .resolvedColor(with: traitCollection).cgColor
-        icon.tintColor = .dg(fg)
-        alpha = isEnabled ? 1 : 0.4
-        caption.textColor = .dg(isEnabled ? DGColor.text : DGColor.textTertiary)
+        let highContrast = traitCollection.accessibilityContrast == .high
+        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
+        switch style {
+        case .standard:
+            let bg = isSelected ? DGLiquidPalette.accent : DGLiquidPalette.color(for: fill)
+            let fg = isSelected ? DGLiquidPalette.onAccent : (fill == DGControl.fill ? DGLiquidPalette.inkPrimary : DGLiquidPalette.color(for: iconColor))
+            circle.backgroundColor = bg
+            circle.layer.borderWidth = (fill == DGControl.fill && !isSelected && highContrast) ? 1 : 0
+            circle.layer.borderColor = DGLiquidPalette.highContrastBorder.resolvedColor(with: traitCollection).cgColor
+            circle.layer.shadowOpacity = 0
+            icon.tintColor = fg
+            caption.textColor = isEnabled ? DGLiquidPalette.inkPrimary : DGLiquidPalette.inkTertiary
+        case .callStageGlass:
+            if isSelected {
+                circle.backgroundColor = DGLiquidPalette.stageGlassSelectedFill
+            } else if isEnabled {
+                if reduceTransparency {
+                    circle.backgroundColor = highContrast ? DGLiquidPalette.stageGlassOpaqueHighContrast : DGLiquidPalette.stageGlassOpaque
+                } else {
+                    circle.backgroundColor = highContrast ? DGLiquidPalette.stageGlassFillHighContrast : DGLiquidPalette.stageGlassFill
+                }
+            } else {
+                circle.backgroundColor = reduceTransparency ? DGLiquidPalette.color(0x161A22) : UIColor.white.withAlphaComponent(0.06)
+            }
+            circle.layer.borderWidth = isSelected ? 0 : (highContrast ? 1.25 : 0.5)
+            circle.layer.borderColor = (highContrast ? DGLiquidPalette.stageGlassRimHighContrast : DGLiquidPalette.stageGlassRim).cgColor
+            circle.layer.shadowOpacity = 0
+            icon.tintColor = isSelected ? DGLiquidPalette.stageGlassSelectedInk : DGLiquidPalette.stageInkPrimary
+            caption.textColor = isEnabled
+                ? (isSelected ? DGLiquidPalette.stageInkPrimary : DGLiquidPalette.stageInkCaption)
+                : UIColor.white.withAlphaComponent(0.38)
+        case .actionSolid(let solidFill, let iconTint, let glow):
+            circle.backgroundColor = isEnabled ? solidFill : solidFill.withAlphaComponent(0.36)
+            circle.layer.borderWidth = highContrast ? 1 : 0
+            circle.layer.borderColor = UIColor.white.withAlphaComponent(0.35).cgColor
+            icon.tintColor = isEnabled ? iconTint : iconTint.withAlphaComponent(0.75)
+            caption.textColor = DGLiquidPalette.stageInkCaption
+            if let glow, isEnabled {
+                circle.layer.shadowColor = glow.resolvedColor(with: traitCollection).cgColor
+                circle.layer.shadowOffset = CGSize(width: 0, height: 6)
+                circle.layer.shadowRadius = 14
+                circle.layer.shadowOpacity = traitCollection.userInterfaceStyle == .dark ? 0.42 : 0.28
+            } else {
+                circle.layer.shadowOpacity = 0
+            }
+        }
+        if case .actionSolid = style {
+            alpha = 1
+        } else {
+            alpha = isEnabled ? 1 : 0.44
+        }
         var traits: UIAccessibilityTraits = .button
         if !isEnabled { traits.insert(.notEnabled) }
         if isSelected { traits.insert(.selected) }
@@ -566,14 +745,14 @@ public final class ToastBannerView: UIView {
         super.init(frame: .zero)
         tag = Self.tagID
         isUserInteractionEnabled = false
-        backgroundColor = .dg(DGColor.surfaceRaised)
-        layer.cornerRadius = DGRadius.xl
-        layer.borderWidth = 1
+        backgroundColor = DGLiquidPalette.cardElevated
+        layer.cornerRadius = 999
+        layer.borderWidth = 0.5
         layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOffset = CGSize(width: 0, height: 4)
-        layer.shadowRadius = 12
+        layer.shadowOffset = CGSize(width: 0, height: 6)
+        layer.shadowRadius = 16
 
-        icon.tintColor = .dg(DGColor.stateOk)
+        icon.tintColor = DGLiquidPalette.okText
         icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: DGMobile.icon, weight: .medium)
         icon.setContentHuggingPriority(.required, for: .horizontal)
         icon.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -598,15 +777,17 @@ public final class ToastBannerView: UIView {
         accessibilityTraits = .staticText
         accessibilityLabel = message
         updateShadowAndBorder()
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: ToastBannerView, _: UITraitCollection) in
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (self: ToastBannerView, _: UITraitCollection) in
             self.updateShadowAndBorder()
         }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     private func updateShadowAndBorder() {
-        layer.borderColor = UIColor.dg(DGColor.borderSubtle).resolvedColor(with: traitCollection).cgColor
-        layer.shadowOpacity = traitCollection.userInterfaceStyle == .dark ? 0.40 : 0.16
+        let hc = traitCollection.accessibilityContrast == .high
+        layer.borderWidth = hc ? 1 : 0.5
+        layer.borderColor = (hc ? DGLiquidPalette.highContrastBorder : DGLiquidPalette.hairline).resolvedColor(with: traitCollection).cgColor
+        layer.shadowOpacity = traitCollection.userInterfaceStyle == .dark ? 0.40 : 0.12
     }
 
     /// Shows a 4-second non-modal confirmation toast anchored above the bottom safe area (or tab bar)
@@ -663,7 +844,7 @@ public final class HistorySkeletonView: UIView {
 
     public init(rowCount: Int = 6) {
         super.init(frame: .zero)
-        backgroundColor = .dg(DGColor.bg)
+        backgroundColor = DGLiquidPalette.canvas
         let stack = UIStackView()
         stack.axis = .vertical
         stack.spacing = 0
@@ -701,29 +882,29 @@ public final class HistorySkeletonView: UIView {
 
     private func makeRow(index: Int) -> UIView {
         let container = UIView()
-        container.backgroundColor = .dg(DGColor.surface)
+        container.backgroundColor = DGLiquidPalette.card
         let icon = UIView()
-        icon.backgroundColor = .dg(DGColor.surfaceSunken)
-        icon.layer.cornerRadius = 12
+        icon.backgroundColor = DGLiquidPalette.controlFill
+        icon.layer.cornerRadius = 19
         icon.translatesAutoresizingMaskIntoConstraints = false
 
         let titleBar = UIView()
-        titleBar.backgroundColor = .dg(DGColor.surfaceSunken)
+        titleBar.backgroundColor = DGLiquidPalette.controlFill
         titleBar.layer.cornerRadius = DGRadius.sm
         titleBar.translatesAutoresizingMaskIntoConstraints = false
 
         let subtitleBar = UIView()
-        subtitleBar.backgroundColor = .dg(DGColor.surfaceSunken)
+        subtitleBar.backgroundColor = DGLiquidPalette.controlFill
         subtitleBar.layer.cornerRadius = DGRadius.sm
         subtitleBar.translatesAutoresizingMaskIntoConstraints = false
 
         let durationBar = UIView()
-        durationBar.backgroundColor = .dg(DGColor.surfaceSunken)
+        durationBar.backgroundColor = DGLiquidPalette.controlFill
         durationBar.layer.cornerRadius = DGRadius.sm
         durationBar.translatesAutoresizingMaskIntoConstraints = false
 
         let separator = UIView()
-        separator.backgroundColor = .dg(DGColor.borderSubtle)
+        separator.backgroundColor = DGLiquidPalette.hairline
         separator.translatesAutoresizingMaskIntoConstraints = false
 
         placeholders.append(contentsOf: [icon, titleBar, subtitleBar, durationBar])
@@ -740,8 +921,8 @@ public final class HistorySkeletonView: UIView {
             container.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.row + 16),
             icon.leadingAnchor.constraint(equalTo: container.layoutMarginsGuide.leadingAnchor),
             icon.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 24),
-            icon.heightAnchor.constraint(equalToConstant: 24),
+            icon.widthAnchor.constraint(equalToConstant: 38),
+            icon.heightAnchor.constraint(equalToConstant: 38),
 
             titleBar.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: DGSpace.s3),
             titleBar.topAnchor.constraint(equalTo: container.topAnchor, constant: DGSpace.s4),
@@ -806,23 +987,23 @@ public final class EmptyStateView: UIView {
 
     private let iconContainer = UIView()
     private let iconView = UIImageView()
-    private let titleLabel = UILabel.dg(.title, color: DGColor.text)
-    private let bodyLabel = UILabel.dg(.body, color: DGColor.textSecondary)
+    private let titleLabel = UILabel.dg(.title, color: DGLiquidPalette.inkPrimary)
+    private let bodyLabel = UILabel.dg(.body, color: DGLiquidPalette.inkSecondary)
     private let actionsStack = UIStackView()
 
     public init() {
         super.init(frame: .zero)
-        iconContainer.backgroundColor = .dg(DGColor.surfaceSunken)
-        iconContainer.layer.cornerRadius = DGRadius.xl
+        iconContainer.backgroundColor = DGLiquidPalette.controlFill
+        iconContainer.layer.cornerRadius = 32
         iconContainer.translatesAutoresizingMaskIntoConstraints = false
-        iconView.tintColor = .dg(DGColor.textSecondary)
+        iconView.tintColor = DGLiquidPalette.inkSecondary
         iconView.contentMode = .scaleAspectFit
         iconView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 28, weight: .regular)
         iconView.translatesAutoresizingMaskIntoConstraints = false
         iconContainer.addSubview(iconView)
         NSLayoutConstraint.activate([
-            iconContainer.widthAnchor.constraint(equalToConstant: 56),
-            iconContainer.heightAnchor.constraint(equalToConstant: 56),
+            iconContainer.widthAnchor.constraint(equalToConstant: 64),
+            iconContainer.heightAnchor.constraint(equalToConstant: 64),
             iconView.centerXAnchor.constraint(equalTo: iconContainer.centerXAnchor),
             iconView.centerYAnchor.constraint(equalTo: iconContainer.centerYAnchor),
         ])
@@ -834,6 +1015,7 @@ public final class EmptyStateView: UIView {
         actionsStack.spacing = DGSpace.s3
         actionsStack.alignment = .center
         actionsStack.distribution = .fill
+        actionsStack.dgAdaptAxisForDynamicType(normalAlignment: .center, accessibilityAlignment: .fill)
 
         let stack = UIStackView(arrangedSubviews: [iconContainer, titleLabel, bodyLabel, actionsStack])
         stack.axis = .vertical
@@ -842,12 +1024,31 @@ public final class EmptyStateView: UIView {
         stack.setCustomSpacing(DGSpace.s4, after: iconContainer)
         stack.setCustomSpacing(DGSpace.s5, after: bodyLabel)
         stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
+
+        let scroll = UIScrollView()
+        scroll.alwaysBounceVertical = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(scroll)
+        scroll.pin(to: self)
+
+        let container = UIView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(container)
+        container.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(greaterThanOrEqualTo: layoutMarginsGuide.leadingAnchor, constant: DGSpace.s4),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: layoutMarginsGuide.trailingAnchor, constant: -DGSpace.s4),
-            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            container.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            container.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            container.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            container.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            container.heightAnchor.constraint(greaterThanOrEqualTo: scroll.frameLayoutGuide.heightAnchor),
+
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: container.layoutMarginsGuide.leadingAnchor, constant: DGSpace.s4),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: container.layoutMarginsGuide.trailingAnchor, constant: -DGSpace.s4),
+            stack.topAnchor.constraint(greaterThanOrEqualTo: container.topAnchor, constant: DGSpace.s4),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -DGSpace.s4),
+            stack.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: container.centerYAnchor).withPriority(.defaultHigh),
         ])
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -861,12 +1062,12 @@ public final class EmptyStateView: UIView {
         for action in actions {
             var cfg = action.primary ? UIButton.Configuration.filled() : UIButton.Configuration.bordered()
             cfg.title = action.title
-            cfg.cornerStyle = .medium
+            cfg.cornerStyle = .capsule
             if action.primary {
-                cfg.baseBackgroundColor = .dg(DGColor.accent)
-                cfg.baseForegroundColor = .dg(DGColor.onAccent)
+                cfg.baseBackgroundColor = DGLiquidPalette.accent
+                cfg.baseForegroundColor = DGLiquidPalette.onAccent
             } else {
-                cfg.baseForegroundColor = .dg(DGColor.accent)
+                cfg.baseForegroundColor = DGLiquidPalette.accent
             }
             let button = UIButton(configuration: cfg, primaryAction: UIAction { _ in
                 MainActor.assumeIsolated { action.handler() }
@@ -893,6 +1094,8 @@ extension NSLayoutConstraint {
 @MainActor
 public final class DGVerticalScrollStack: UIScrollView {
     public let stack = UIStackView()
+    private var keyboardBottomConstraint: NSLayoutConstraint?
+    private var detachedBottomConstraint: NSLayoutConstraint?
 
     public init(spacing: CGFloat = DGSpace.s2) {
         super.init(frame: .zero)
@@ -906,6 +1109,17 @@ public final class DGVerticalScrollStack: UIScrollView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updateBottomConstraint()
+    }
+
+    private func updateBottomConstraint() {
+        let inWindow = window != nil
+        detachedBottomConstraint?.isActive = !inWindow
+        keyboardBottomConstraint?.isActive = inWindow
+    }
+
     /// Embeds this scroll view in `container` and pins `stack` to `contentLayoutGuide` vertically and
     /// `container.readableContentGuide` horizontally (optionally capped at `maxWidth`).
     public func attach(
@@ -916,10 +1130,15 @@ public final class DGVerticalScrollStack: UIScrollView {
         fillSafeAreaHeight: Bool = false
     ) {
         container.addSubview(self)
-        pin(to: container)
+        translatesAutoresizingMaskIntoConstraints = false
         let guide = contentLayoutGuide
         let readable = container.readableContentGuide
+        keyboardBottomConstraint = bottomAnchor.constraint(equalTo: container.keyboardLayoutGuide.topAnchor)
+        detachedBottomConstraint = bottomAnchor.constraint(equalTo: container.bottomAnchor)
         var constraints: [NSLayoutConstraint] = [
+            leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            topAnchor.constraint(equalTo: container.topAnchor),
             guide.widthAnchor.constraint(equalTo: frameLayoutGuide.widthAnchor),
             stack.topAnchor.constraint(equalTo: guide.topAnchor, constant: topInset),
             stack.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -bottomInset),
@@ -947,6 +1166,7 @@ public final class DGVerticalScrollStack: UIScrollView {
             )
         }
         NSLayoutConstraint.activate(constraints)
+        updateBottomConstraint()
     }
 }
 

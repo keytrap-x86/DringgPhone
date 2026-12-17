@@ -149,6 +149,15 @@ func (fm *accountForm) firstInvalid(cur present.AccountForm, loc i18n.Localizer)
 			return f.id
 		}
 	}
+	switch fm.park.problem() {
+	case domain.ParkTemplateMissing, domain.ParkTemplateInvalid:
+		return "park-code"
+	case domain.ParkSlotsMissing, domain.ParkSlotsInvalid:
+		return "park-slots"
+	}
+	if fm.pickup.problem() != domain.PickupOK {
+		return "pickup-code"
+	}
 	return ""
 }
 
@@ -479,6 +488,15 @@ func (d *Dest) submit(c *ui.Context, loc i18n.Localizer) {
 			}
 			return
 		}
+		// Promote the form to Edit mode immediately once SaveAccount has succeeded, so a
+		// follow-up park/pickup preference error never traps the user in "Add account" or
+		// demands retyping a password that was already saved.
+		fm.base.EditingID = domain.Some(settings.ID)
+		if !sec.IsEmpty() {
+			fm.base.HadPassword = true
+		}
+		fm.retype = false
+		fm.initial = fm.build()
 		// the pickup code, like the parking settings, is an app preference saved once the account is: the form closes when they are
 		finish := func() {
 			d.dropForm()

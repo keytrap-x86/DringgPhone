@@ -30,6 +30,8 @@ func ContrastPalette(p Palette) Palette {
 	p.CallHeldBorder = p.CallHeld
 	p.CallRingingBorder = p.CallRinging
 	p.CallEndedBorder = p.Text
+	p.SuccessBorder = p.Success
+	p.WarningBorder = p.Warning
 	p.DangerBorder = p.Danger
 	return p
 }

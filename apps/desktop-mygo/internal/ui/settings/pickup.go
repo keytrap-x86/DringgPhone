@@ -56,9 +56,16 @@ func (d *Dest) formPickup(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *
 			in := kit.Input(c, kit.InputProps{Key: "in", Value: &p.code, Placeholder: pickupCodeExample, AccessLabel: label, Invalid: bad, Disabled: fm.saving,
 				NoSuggestions: true, MaxLength: 16})
 			in.Description(hint)
+			if fm.focus == "pickup-code" {
+				in.Focus()
+				fm.focus = ""
+			}
 			if in.Changed() {
 				p.touched = true
 				fm.err = domain.None[domain.PresentableError]()
+			}
+			if in.Submitted() {
+				d.submit(c, loc)
 			}
 			help(c, env, hint)
 			if bad {

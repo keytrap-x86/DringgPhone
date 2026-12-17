@@ -11,21 +11,16 @@ import UIKit
 @MainActor
 final class HandoffBannerView: UIView {
     private let notice = NoticeView()
-    private let spinner = UIActivityIndicatorView(style: .medium)
     private var lastAnnounced: String?
     var onError: (@MainActor (PresentableError) -> Void)?
+    var darkStage: Bool = false {
+        didSet { notice.darkStage = darkStage }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         addSubview(notice)
         notice.pin(to: self)
-        addSubview(spinner)
-        spinner.translatesAutoresizingMaskIntoConstraints = false
-        spinner.hidesWhenStopped = true
-        NSLayoutConstraint.activate([
-            spinner.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -DGSpace.s3),
-            spinner.topAnchor.constraint(equalTo: topAnchor, constant: DGSpace.s3),
-        ])
         isHidden = true
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -52,14 +47,12 @@ final class HandoffBannerView: UIView {
                     }
                 }))
             }
-            notice.apply(kind: kind, text: n.title, detail: n.detail, symbol: n.kind == .progress ? "arrow.up.right.circle" : nil, actions: actions)
+            notice.apply(kind: kind, text: n.title, detail: n.detail, symbol: n.kind == .progress ? "arrow.up.right.circle" : nil, busy: n.busy, actions: actions)
             notice.accessibilityHint = n.canCancel ? HandoffPresentation.cancelAccessibility : nil
-            if n.busy { spinner.startAnimating() } else { spinner.stopAnimating() }
             text = n.title
         } else if let lost = snap.incoming.first(where: { $0.phase == .lost }) {
             let t = HandoffPresentation.takeOver(lost)
             notice.apply(kind: .info, text: t.outcome, detail: t.text)
-            spinner.stopAnimating()
             text = t.outcome
         }
         isHidden = text == nil
@@ -75,12 +68,12 @@ final class HandoffBannerView: UIView {
 /// suspended in the background) and never reports it to CallKit: it is not a SIP call yet.
 @MainActor
 final class TakeOverView: UIView {
-    private let label = UILabel.dg(.label, color: DGColor.textSecondary)
-    private let name = UILabel.dg(.heading)
-    private let address = UILabel.dg(.caption, color: DGColor.textSecondary)
-    private let status = UILabel.dg(.caption, color: DGColor.textSecondary)
-    private let declineButton = CircleButton(symbol: "phone.down.fill", title: HandoffPresentation.declineLabel, size: 72)
-    private let takeButton = CircleButton(symbol: "arrow.down.right.circle.fill", title: nil, size: 72)
+    private let label = UILabel.dg(.label, color: DGLiquidPalette.stageInkSecondary)
+    private let name = UILabel.dg(.heading, color: DGLiquidPalette.stageInkPrimary)
+    private let address = UILabel.dg(.caption, color: DGLiquidPalette.stageInkSecondary)
+    private let status = UILabel.dg(.caption, color: DGLiquidPalette.stageInkSecondary)
+    private let declineButton = CircleButton(symbol: "phone.down.fill", title: HandoffPresentation.declineLabel, size: 74, style: .actionSolid(fill: DGLiquidPalette.endRed, icon: DGLiquidPalette.onEndRed, glow: DGLiquidPalette.endRed))
+    private let takeButton = CircleButton(symbol: "arrow.down.right.circle.fill", title: nil, size: 74, style: .actionSolid(fill: DGLiquidPalette.callGreen, icon: DGLiquidPalette.onCallGreen, glow: DGLiquidPalette.callGreen))
     private var currentID: String?
     private var announced: Set<String> = []
     var onAccept: (@MainActor (String) -> Void)?
@@ -89,9 +82,11 @@ final class TakeOverView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         for l in [label, name, address, status] { l.textAlignment = .center }
+        label.textColor = DGLiquidPalette.stageInkSecondary
+        name.textColor = DGLiquidPalette.stageInkPrimary
+        address.textColor = DGLiquidPalette.stageInkSecondary
+        status.textColor = DGLiquidPalette.stageInkSecondary
         name.lineBreakMode = .byWordWrapping
-        declineButton.fill = DGColor.destructive; declineButton.iconColor = DGColor.onDestructive
-        takeButton.fill = DGColor.stateOk; takeButton.iconColor = DGColor.onAccent
         declineButton.addAction(UIAction { [weak self] _ in if let id = self?.currentID { self?.onDecline?(id) } }, for: .touchUpInside)
         takeButton.addAction(UIAction { [weak self] _ in if let id = self?.currentID { self?.onAccept?(id) } }, for: .touchUpInside)
         let buttons = UIStackView(arrangedSubviews: [declineButton, takeButton])

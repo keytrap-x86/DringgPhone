@@ -140,7 +140,7 @@ func TransferPanel(c *ui.Context, p TransferPanelProps) TransferPanelResult {
 			res.Confirm = confirm.Clicked() && !p.ConfirmDisabled && !p.Busy
 		})
 	})
-	f.Role(ui.RoleDialog).Bind(p.Handle)
+	f.Role(ui.RoleDialog).Focusable().TabStop(false).FocusRing(false).Bind(p.Handle)
 	res.Rect = f.Bounds()
 	return res
 }

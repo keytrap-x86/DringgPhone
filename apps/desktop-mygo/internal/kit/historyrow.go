@@ -241,7 +241,7 @@ func HistoryRow(c *ui.Context, p HistoryRowProps) HistoryRowResult {
 			ui.Box(c.Key("none")).Size(tokens.RowAction, tokens.RowAction).Shrink(0)
 			return
 		}
-		b := Button(c, ButtonProps{Key: "callback", AccessLabel: p.CallBackLabel, Icon: IconPhone, Variant: VariantSuccess, Size: SizeIconSm}).TabStop(tab)
+		b := rowCallButton(c, env, "callback", p.CallBackLabel, tab)
 		Tooltip(c, b, TooltipProps{Text: p.CallBackLabel})
 		back = b.Clicked()
 	})
@@ -305,7 +305,7 @@ func ContactRow(c *ui.Context, p ContactRowProps) ContactRowResult {
 			ui.Box(c.Key("none")).Size(tokens.RowAction, tokens.RowAction).Shrink(0)
 			return
 		}
-		b := Button(c, ButtonProps{Key: "call", AccessLabel: p.CallLabel, Icon: IconPhone, Variant: VariantSuccess, Size: SizeIconSm}).TabStop(tab)
+		b := rowCallButton(c, env, "call", p.CallLabel, tab)
 		Tooltip(c, b, TooltipProps{Text: p.CallLabel})
 		call = b.Clicked()
 	})
@@ -320,6 +320,38 @@ func rowLookIn(env theme.Env, selected bool, l *RowListRow) ui.Color {
 		selected = l.Current
 	}
 	return rowLook(env, selected, false)
+}
+
+// rowCallButton draws the 32x32 quick-call action button on a history or
+// contact row. In dark mode it uses a quiet soft-emerald surface that fills to
+// full emerald on hover so repeated rows do not visually overpower the primary
+// Call button.
+func rowCallButton(c *ui.Context, env theme.Env, key, label string, tab bool) ui.Element {
+	if !env.Dark {
+		return Button(c, ButtonProps{Key: key, AccessLabel: label, Icon: IconPhone, Variant: VariantSuccess, Size: SizeIconSm}).TabStop(tab)
+	}
+	e := ui.ButtonBase(c.Key(key))
+	st := stateOf(e, false)
+	bg, fg, border := env.P.SuccessSoft, env.P.Success, env.P.SuccessBorder
+	if st.Hovered || st.Pressed {
+		bg, fg, border = env.P.SuccessSolid, env.P.OnSuccess, env.P.SuccessSolid
+	}
+	if st.Focus {
+		border = env.P.Focus
+	}
+	e = e.Label(label).Size(tokens.RowAction, tokens.RowAction).Radius(tokens.Radius).Center().Shrink(0).
+		FocusRing(false).Cursor(ui.CursorPointer).TabStop(tab).
+		Background(fade(e, env, "bg", bg)).TextColor(fade(e, env, "fg", fg)).
+		Border(tokens.BorderWidth, fade(e, env, "border", border))
+	if st.Focus {
+		e = supportOutline(e, env, tokens.OutlineOffsetSupport)
+	}
+	if s := pressScale(e, env, st.Pressed); s != 1 {
+		e = e.Scale(s, s)
+	}
+	return e.Children(func() {
+		ui.Icon(c, IconPhone).FontSize(16).Shrink(0)
+	})
 }
 
 // revealTarget is the opacity of a trailing control: shown on hover, focus or

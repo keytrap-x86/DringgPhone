@@ -15,7 +15,6 @@ import androidx.lifecycle.ViewModelProvider
 import org.dringg.app.core.links.DialLink
 import org.dringg.phone.ui.AppViewModel
 import org.dringg.phone.ui.DringgApp
-import org.dringg.phone.ui.Tab
 import org.dringg.phone.telecom.BackgroundCalling
 
 /** The single activity: edge-to-edge Compose UI over the process-wide [AppContainer]. */

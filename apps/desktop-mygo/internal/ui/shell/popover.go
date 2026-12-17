@@ -27,6 +27,8 @@ func (w *Window) statusDialog(c *ui.Context, env theme.Env, loc i18n.Localizer) 
 		w.statusPopover(c, env, loc)
 		return
 	}
+	kit.ResetPopover(w.chipEl)
+	w.statusNoRestore = false
 	if !w.statusOpen {
 		// a Dialog that is not open still has to be built once to notice its closing; Open is read by it
 		_ = kit.Dialog(c, kit.DialogProps{Open: &w.statusOpen, Key: "status"})
@@ -41,13 +43,18 @@ func (w *Window) statusDialog(c *ui.Context, env theme.Env, loc i18n.Localizer) 
 // statusPopover is the status panel as a popover under the chip, start-aligned (the chip sits at the start of the title bar; the
 // popover moves into the window when it would leave it).
 func (w *Window) statusPopover(c *ui.Context, env theme.Env, loc i18n.Localizer) {
+	noRestore := w.statusNoRestore
 	kit.Popover(c, kit.PopoverProps{
 		Open: &w.statusOpen, Key: "status-popover", Anchor: w.chipEl, AccessLabel: uistr.T(loc, uistr.StatusTitle),
+		NoRestoreOnClose: noRestore,
 		Body: func() {
 			kit.Text(c, uistr.T(loc, uistr.StatusTitle), tokens.CardTitle).Role(ui.RoleHeading).Level(1)
 			w.statusBody(c, env, loc)
 		},
 	})
+	if !w.statusOpen {
+		w.statusNoRestore = false
+	}
 }
 
 // statusBody is the content of the status panel, in the popover and in the dialog: every current problem (vm.Issues: the last error,
@@ -75,6 +82,7 @@ func (w *Window) statusBody(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 		if len(accounts) == 0 {
 			kit.Text(c, loc.T(i18n.NoAccountsYet), tokens.Body).TextColor(env.P.TextSecondary)
 			if kit.Button(c, kit.ButtonProps{Key: "status-add", Label: loc.T(i18n.AddAccountEllipsis), Icon: kit.IconPlus, Variant: kit.VariantOutline}).Clicked() {
+				w.statusNoRestore = true
 				w.statusOpen = false
 				w.OpenSettingsRequest(app.NavigationRequest{Kind: app.NavAddAccount})
 			}
@@ -130,24 +138,19 @@ func (w *Window) accountRow(c *ui.Context, env theme.Env, loc i18n.Localizer, a 
 			kit.Text(c, n.Text, tokens.InlineNotice).TextColor(env.P.TextSecondary)
 			if tech, ok := n.TechnicalDetail.Get(); ok && tech != "" {
 				open := w.techOpen[a.Profile]
-				icon := kit.IconChevronRight
-				if open {
-					icon = kit.IconChevronDown
-				}
-				if kit.Button(c, kit.ButtonProps{
-					Key:     "tech-details",
-					Label:   loc.S(i18n.TechnicalDetails),
-					Variant: kit.VariantGhost,
-					Size:    kit.SizeSm,
-					Icon:    icon,
-				}).AlignSelf(ui.Start).Clicked() {
+				kit.Disclosure(c, kit.DisclosureProps{
+					Key:   "tech-" + a.Profile.String(),
+					Label: loc.S(i18n.TechnicalDetails),
+					Open:  &open,
+					Body: func() {
+						kit.Text(c, present.Sanitize(tech, 200), tokens.FieldHelp).TextColor(env.P.TextSecondary)
+					},
+				})
+				if open != w.techOpen[a.Profile] {
 					if w.techOpen == nil {
 						w.techOpen = map[domain.UUID]bool{}
 					}
-					w.techOpen[a.Profile] = !open
-				}
-				if open {
-					kit.Text(c, present.Sanitize(tech, 200), tokens.FieldHelp).TextColor(env.P.TextSecondary)
+					w.techOpen[a.Profile] = open
 				}
 			}
 			ui.Row(c.Key("notice")).Wrap().Gap(vm.GapSmall).Children(func() {
@@ -156,6 +159,7 @@ func (w *Window) accountRow(c *ui.Context, env theme.Env, loc i18n.Localizer, a 
 					case present.NoticeEdit:
 						if kit.Button(c, kit.ButtonProps{Key: "edit", Label: loc.T(i18n.EditEllipsis), AccessLabel: loc.Tr(i18n.EditAccountNamed, i18n.A("name", a.Title)),
 							Variant: kit.VariantOutline, Size: kit.SizeSm}).Clicked() {
+							w.statusNoRestore = true
 							w.statusOpen = false
 							var nav present.Navigation
 							w.OpenSettings(nav.EditAccount(a.Profile))

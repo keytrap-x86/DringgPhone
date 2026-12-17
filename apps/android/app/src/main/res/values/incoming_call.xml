@@ -8,4 +8,6 @@
     <string name="incoming_answer_unavailable">Cannot answer yet. Allow microphone access and keep this screen open, then try again.</string>
     <string name="incoming_full_screen_title">Incoming call screen</string>
     <string name="incoming_full_screen_note">Allow full-screen call alerts to show the call screen when the phone is locked. While you use the phone, Android may show an incoming-call banner instead.</string>
+    <string name="incoming_slide_to_answer">Slide to answer</string>
+    <string name="incoming_slide_to_take_over">Slide to take over</string>
 </resources>

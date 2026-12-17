@@ -64,8 +64,12 @@ func CheckboxBoxLook(env theme.Env, cs ui.CheckState, s State, invalid bool) Che
 	}
 	if invalid {
 		// Keep the 70 % Focus ring (ringColor) so a focused invalid checkbox keeps a >= 3:1
-		// focus indicator on the Focus token; the destructive border tells the invalid state.
+		// focus indicator on the Focus token; the destructive border tells the invalid state
+		// (using Danger in dark so the border stays >= 3:1 against the dark checkbox fill).
 		l.Border = p.DangerSolid
+		if env.Dark {
+			l.Border = p.Danger
+		}
 	}
 	return l
 }

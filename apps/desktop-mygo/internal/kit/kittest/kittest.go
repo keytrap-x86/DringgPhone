@@ -28,8 +28,9 @@ type Options struct {
 	W, H         int // DIPs; default 480 x 240
 	Dark         bool
 	ReduceMotion bool
-	HighContrast bool   // the system high-contrast setting (A-51)
-	Locale       string // language tag for MyGo's own controls ("en", "fr", ...); empty keeps MyGo's default
+	HighContrast bool    // the system high-contrast setting (A-51)
+	TextScale    float32 // OS text scale factor (e.g. 1.2, 1.5); 0 defaults to 1
+	Locale       string  // language tag for MyGo's own controls ("en", "fr", ...); empty keeps MyGo's default
 }
 
 // New runs view headlessly. Fonts are registered, the first frames are built.
@@ -44,9 +45,13 @@ func New(t testing.TB, view func(c *ui.Context), o Options) *ui.Tester {
 	if o.H == 0 {
 		o.H = 240
 	}
+	scale := o.TextScale
+	if scale <= 0 {
+		scale = 1
+	}
 	tt := ui.NewTesterWith(view, o.W, o.H, ui.TesterOptions{
 		Dark:        o.Dark,
-		Preferences: ui.Preferences{ReduceMotion: o.ReduceMotion, HighContrast: o.HighContrast, TextScale: 1},
+		Preferences: ui.Preferences{ReduceMotion: o.ReduceMotion, HighContrast: o.HighContrast, TextScale: scale},
 	})
 	if o.Locale != "" {
 		tt.SetLocale(o.Locale)

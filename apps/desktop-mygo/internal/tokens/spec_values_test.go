@@ -37,33 +37,33 @@ func hx(l, d string, gl, gd ui.Color, name string) pair {
 // A-05
 func TestAccentTokens(t *testing.T) {
 	checkPairs(t, []pair{
-		hx("#013dc4", "#8db4ff", Light.Accent, Dark.Accent, "accent"),
-		hx("#0032a5", "#a8c7ff", Light.AccentHover, Dark.AccentHover, "accent hover"),
-		hx("#f5f5f4", "#242424", Light.AccentSoft, Dark.AccentSoft, "accent soft"),
-		hx("#ffffff", "#0a193d", Light.OnAccent, Dark.OnAccent, "text on accent"),
+		hx("#013dc4", "#75aeff", Light.Accent, Dark.Accent, "accent"),
+		hx("#0032a5", "#94c2ff", Light.AccentHover, Dark.AccentHover, "accent hover"),
+		hx("#f5f5f4", "#1a2c4a", Light.AccentSoft, Dark.AccentSoft, "accent soft"),
+		hx("#ffffff", "#07152e", Light.OnAccent, Dark.OnAccent, "text on accent"),
 	})
 }
 
 // A-06
 func TestInfoTokens(t *testing.T) {
-	checkPairs(t, []pair{hx("#013dc4", "#8db4ff", Light.Info, Dark.Info, "info")})
+	checkPairs(t, []pair{hx("#013dc4", "#75aeff", Light.Info, Dark.Info, "info")})
 }
 
 // A-07
 func TestSuccessTokens(t *testing.T) {
 	checkPairs(t, []pair{
-		hx("#236e4e", "#8dd7ae", Light.Success, Dark.Success, "success text"),
-		hx("#eff8f2", "#2c4035", Light.SuccessSoft, Dark.SuccessSoft, "success background"),
-		hx("#c9e3d3", "#61836c", Light.SuccessBorder, Dark.SuccessBorder, "success border"),
+		hx("#236e4e", "#64db9e", Light.Success, Dark.Success, "success text"),
+		hx("#eff8f2", "#152e23", Light.SuccessSoft, Dark.SuccessSoft, "success background"),
+		hx("#c9e3d3", "#347356", Light.SuccessBorder, Dark.SuccessBorder, "success border"),
 	})
 }
 
 // A-12 and A-13
 func TestOverlayAndShadowTokens(t *testing.T) {
 	checkPairs(t, []pair{
-		hx("#0c0a0960", "#00000080", Light.Overlay, Dark.Overlay, "dialog overlay"),
-		hx("#0c0a0910", "#00000033", Light.ShadowColor, Dark.ShadowColor, "small shadow"),
-		hx("#0c0a0924", "#00000052", Light.DialogShadow, Dark.DialogShadow, "dialog shadow"),
+		hx("#0c0a0960", "#05070a8c", Light.Overlay, Dark.Overlay, "dialog overlay"),
+		hx("#0c0a0910", "#00000040", Light.ShadowColor, Dark.ShadowColor, "small shadow"),
+		hx("#0c0a0924", "#00000066", Light.DialogShadow, Dark.DialogShadow, "dialog shadow"),
 	})
 	// The rgb(0 0 0 / 18%) fallback of the source is not carried: no token holds it.
 	for _, c := range []ui.Color{Light.ShadowColor, Dark.ShadowColor, Light.DialogShadow, Dark.DialogShadow} {
@@ -91,7 +91,7 @@ func TestOverlayAndShadowTokens(t *testing.T) {
 
 // A-14
 func TestTextureDotTokens(t *testing.T) {
-	checkPairs(t, []pair{hx("#79716b26", "#a3a3a326", Light.TextureDot, Dark.TextureDot, "texture dot")})
+	checkPairs(t, []pair{hx("#79716b26", "#8e9ab026", Light.TextureDot, Dark.TextureDot, "texture dot")})
 	if Light.TextureDot.A != 0x26 || Dark.TextureDot.A != 0x26 {
 		t.Error("texture dot alpha must be 15 %")
 	}

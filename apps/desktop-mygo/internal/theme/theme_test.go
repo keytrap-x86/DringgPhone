@@ -26,13 +26,13 @@ func TestBuildMapsTokens(t *testing.T) {
 	if light.Accent != ui.Hex("#013dc4") || light.AccentText != ui.Hex("#ffffff") {
 		t.Errorf("light accent pair %+v / %+v", light.Accent, light.AccentText)
 	}
-	if dark.Accent != ui.Hex("#8db4ff") || dark.AccentText != ui.Hex("#0a193d") {
+	if dark.Accent != ui.Hex("#75aeff") || dark.AccentText != ui.Hex("#07152e") {
 		t.Errorf("dark accent pair %+v / %+v", dark.Accent, dark.AccentText)
 	}
 	if light.Radius != 4 || dark.Radius != 4 {
 		t.Errorf("radius %v %v", light.Radius, dark.Radius)
 	}
-	if light.Background != ui.Hex("#ffffff") || dark.Background != ui.Hex("#121212") {
+	if light.Background != ui.Hex("#ffffff") || dark.Background != ui.Hex("#0e1116") {
 		t.Errorf("backgrounds %+v %+v", light.Background, dark.Background)
 	}
 	if !dark.Dark || light.Dark {
@@ -41,7 +41,7 @@ func TestBuildMapsTokens(t *testing.T) {
 	if light.Font != tokens.FontSans || light.FontSize != 14 {
 		t.Errorf("font %q %v", light.Font, light.FontSize)
 	}
-	if got := dark.ScrollbarStyle; got.Thumb != ui.Hex("#737373") || got.Hover != ui.Hex("#8a8a8a") || got.Active != ui.Hex("#a3a3a3") || got.Track != ui.Hex("#121212") {
+	if got := dark.ScrollbarStyle; got.Thumb != ui.Hex("#475266") || got.Hover != ui.Hex("#62708a") || got.Active != ui.Hex("#7e8da8") || got.Track != ui.Hex("#0e1116") {
 		t.Errorf("dark scrollbar %+v", got)
 	}
 	if got := Build(false, ui.Preferences{TextScale: 1.25}).FontSize; got != 17.5 {

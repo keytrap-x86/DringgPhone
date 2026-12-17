@@ -78,26 +78,40 @@ func TestKeyTonesOff(t *testing.T) {
 	}
 }
 
-// During a call nothing plays on the speakers: neither the keys sent to the call as tones nor the keys that dial a second number.
-func TestKeyTonesAreSilentDuringACall(t *testing.T) {
+// During a call, pressing the in-call keypad or the dial pad (sending tones or dialling a second number) plays key tones,
+// still respecting the Key Tones preference.
+func TestKeyTonesPlayDuringACall(t *testing.T) {
 	h := registered(t, uitest.Options{W: 1040, H: 900})
 	a := h.Fake.Rig.Store.State().Profiles[0].EngineID.Unwrap()
 	h.Fake.Connect(20, a, "sip:602@sip.example.org", domain.DirectionOutgoing)
 	h.Settle()
 	loc := h.Fake.Localizer()
-	h.Click("5") // a tone to the call
-	h.Click(h.PhoneItem())
-	h.Click(h.PhoneItem())
+	// Open the in-call keypad on Calls and press a key.
+	h.Win.Go(shell.DestCalls)
+	h.Settle()
+	h.Click(loc.T(i18n.Keypad))
+	h.Click("3")
+	// Switch to Dial: pad sends tones by default while a call is on the speaker.
+	h.Win.Go(shell.DestDial)
+	h.Settle()
 	if h.Win.Current() != shell.DestDial {
 		t.Fatalf("not on the dialler: %v", h.Win.Current())
 	}
+	h.Click("5") // a tone to the call from the Dial pad
 	h.Click(loc.T(i18n.DialNewCall))
-	h.Click("9") // builds a number while the call is live
+	h.Click("9") // builds a second number while the call is live
 	if got := h.Dial.Text(); got != "9" {
 		t.Fatalf("dial mode: field %q", got)
 	}
-	if got := h.Fake.KeyTonesPlayed(); got != "" {
-		t.Fatalf("key tones during a call: %q", got)
+	if got := h.Fake.KeyTonesPlayed(); got != "359" {
+		t.Fatalf("key tones during a call: %q, want %q", got, "359")
+	}
+	// Turning the preference off silences in-call tones too.
+	h.Fake.SetKeyTones(false)
+	h.Settle()
+	h.Click("8")
+	if got := h.Fake.KeyTonesPlayed(); got != "359" {
+		t.Fatalf("key tones with preference off during a call: %q, want %q", got, "359")
 	}
 }
 

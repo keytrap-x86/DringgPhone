@@ -119,7 +119,8 @@ func Segmented(c *ui.Context, p SegmentedProps) SegmentedResult {
 	track := parts.Track.Label(p.AccessLabel).AlignSelf(ui.Start).Shrink(0).MaxWidthPercent(100).
 		Padding(tokens.SegmentedPad).Gap(tokens.SegmentedGap).Radius(tokens.Radius).
 		Background(env.P.SurfaceMuted).Border(tokens.BorderWidth, env.P.Border)
-	if p.Wrap {
+	scaled := textScale(c) > 1
+	if p.Wrap || scaled {
 		track = track.MinHeight(height)
 	} else {
 		track = track.Height(height)
@@ -141,7 +142,7 @@ func Segmented(c *ui.Context, p SegmentedProps) SegmentedResult {
 				name = o.Label
 			}
 			padY := float32(0)
-			if p.Wrap {
+			if p.Wrap || scaled {
 				padY = tokens.SegmentedWrapPadY
 			}
 			seg = seg.Label(name).Radius(tokens.Radius-1).Padding(padY, plan.padX).Gap(tokens.SegmentedSegGap).

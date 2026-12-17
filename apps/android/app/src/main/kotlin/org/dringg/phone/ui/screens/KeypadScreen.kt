@@ -1,7 +1,9 @@
 package org.dringg.phone.ui.screens
 
-import androidx.compose.ui.res.stringResource
-import org.dringg.phone.R
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -13,11 +15,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,7 +35,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,9 +53,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -59,30 +67,33 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import org.dringg.app.core.design.Colors
 import org.dringg.app.core.design.MobileSize
-import org.dringg.app.core.design.Radius
 import org.dringg.app.core.intents.PadMode
 import org.dringg.app.core.presentation.AccountStatus
 import org.dringg.app.core.presentation.AppStatus
 import org.dringg.app.core.presentation.Dial
 import org.dringg.app.core.presentation.Text as DgText
 import org.dringg.app.core.state.AppState
+import org.dringg.phone.R
+import org.dringg.phone.push.HostedGatewayUiState
 import org.dringg.phone.ui.DialUi
 import org.dringg.phone.ui.components.ErrorBanner
 import org.dringg.phone.ui.components.InitialsBadge
 import org.dringg.phone.ui.components.PillButton
 import org.dringg.phone.ui.components.RegistrationNoticeRow
 import org.dringg.phone.ui.components.StatePill
+import org.dringg.phone.ui.components.dringgFocusRing
+import org.dringg.phone.ui.components.reducedMotion
 import org.dringg.phone.ui.theme.DringgIcons
+import org.dringg.phone.ui.theme.LocalDringgExtendedColors
 import org.dringg.phone.ui.theme.TabularDisplay
-import org.dringg.phone.ui.theme.color
-import org.dringg.phone.push.HostedGatewayUiState
 
 /** Callbacks of the Keypad screen (the ViewModel's intents, wrapped with the microphone gate where needed). */
 class KeypadActions(
@@ -114,27 +125,42 @@ fun KeypadScreen(
     hostedState: HostedGatewayUiState? = null,
     localNetworkBlockedAccounts: Set<org.dringg.app.core.domain.Uuid> = emptySet(),
     canRequestLocalNetwork: Boolean = true,
+    @Suppress("UNUSED_PARAMETER") appVersion: String = "",
 ) {
     val statuses = AppStatus.accountStatuses(state, localNetworkBlockedAccounts, canRequestLocalNetwork)
     val disabledReason = Dial.callDisabledReason(
         state.engine, state.profiles.isNotEmpty(), state.dialableProfiles.isNotEmpty(), dial.text, dial.placing, state.liveCalls.size,
     )
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    val scheme = MaterialTheme.colorScheme
+    val extended = LocalDringgExtendedColors.current
+    BoxWithConstraints(modifier.fillMaxSize().imePadding()) {
         val landscape = maxWidth > maxHeight && maxWidth >= 560.dp
         val top: @Composable () -> Unit = {
             AccountHeader(statuses, actions, hostedState, state)
             if (state.profiles.isEmpty()) {
-                Surface(shape = RoundedCornerShape(20.dp), color = Colors.SURFACE.color(), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                val cardBorder = if (extended.cardBorderWidth > 0.dp) BorderStroke(extended.cardBorderWidth, scheme.outline) else null
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = scheme.surfaceContainerLow,
+                    border = cardBorder,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                ) {
                     Column(Modifier.padding(16.dp)) {
-                        Text(stringResource(R.string.keypad_no_account_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.keypad_no_account_title), style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
                         Text(
                             stringResource(R.string.keypad_no_account_body),
-                            style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.size(12.dp))
                         PillButton(
-                            stringResource(R.string.action_add_account), actions.addAccount, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),
-                            icon = DringgIcons.Add, minHeight = 48, modifier = Modifier.testTag("keypadAddAccount"),
+                            stringResource(R.string.action_add_account),
+                            actions.addAccount,
+                            scheme.primary,
+                            scheme.onPrimary,
+                            icon = DringgIcons.Add,
+                            minHeight = MobileSize.TOUCH_TARGET.toInt(),
+                            modifier = Modifier.testTag("keypadAddAccount"),
                         )
                     }
                 }
@@ -150,7 +176,7 @@ fun KeypadScreen(
         val density = LocalDensity.current
         val textMeasurer = rememberTextMeasurer()
         val bodySmall = MaterialTheme.typography.bodySmall
-        val lettersWidth = androidx.compose.runtime.remember(density, bodySmall) {
+        val lettersWidth = remember(density, bodySmall) {
             with(density) {
                 textMeasurer.measure("WXYZ", bodySmall).size.width.toDp()
             }
@@ -159,8 +185,8 @@ fun KeypadScreen(
         val pad: @Composable () -> Unit = {
             NumberField(dial, actions)
             AccountSelector(state, dial, actions)
-            Keypad(actions, keySize, gap, Modifier.padding(top = 4.dp))
-            CallRow(disabledReason, dial, actions, padSendsTones)
+            Keypad(actions, keySize, gap, Modifier.padding(top = 6.dp))
+            CallRow(disabledReason, dial, actions, padSendsTones, padWidth = minOf(padWidth, keySize * 3 + gap * 2))
         }
         if (landscape) {
             Row(Modifier.fillMaxSize().padding(horizontal = MobileSize.GUTTER.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -182,45 +208,129 @@ fun KeypadScreen(
     }
 }
 
-/** One row per saved account: initials badge, name, tinted state pill, and the notice with its actions (refresh header). */
+/** Status capsules per saved account (expanding into cards when notices or hosted routing need attention). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccountHeader(statuses: List<AccountStatus>, actions: KeypadActions, hosted: HostedGatewayUiState?, app: AppState) {
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val scheme = MaterialTheme.colorScheme
+    val extended = LocalDringgExtendedColors.current
+    val fontScale = LocalDensity.current.fontScale
+    val border = BorderStroke(
+        if (extended.cardBorderWidth > 0.dp) extended.cardBorderWidth else 0.5.dp,
+        if (extended.cardBorderWidth > 0.dp) scheme.outline else scheme.outlineVariant,
+    )
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         for (s in statuses) {
-            Surface(shape = RoundedCornerShape(20.dp), color = Colors.SURFACE.color(), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.semantics(mergeDescendants = true) { },
-                    ) {
-                        InitialsBadge(s.initials)
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            s.title, style = MaterialTheme.typography.titleMedium, maxLines = 2,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        StatePill(s.pill)
+            val profile = app.profiles.find { it.id == s.profile }
+            val reg = profile?.let { app.registrationOf(it) }?.registration
+            val dotColor = when {
+                app.network == org.dringg.app.core.platform.NetworkStatus.Offline -> extended.statusWarn
+                reg == org.dringg.app.core.domain.RegistrationState.Registered -> extended.statusOk
+                reg == org.dringg.app.core.domain.RegistrationState.Failed -> extended.statusError
+                else -> extended.statusInfo
+            }
+            val needsExpandedCard = s.notice != null || hosted != null
+            if (!needsExpandedCard) {
+                val capsuleDescription = listOfNotNull(s.title, s.pill.text, s.pill.detail).joinToString(", ")
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = scheme.surfaceContainerLow,
+                    border = border,
+                    shadowElevation = 1.dp,
+                ) {
+                    if (fontScale >= 1.3f) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                            modifier = Modifier
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                                .clearAndSetSemantics { contentDescription = capsuleDescription },
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+                                Text(s.title, style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
+                            }
+                            Text("\u00B7 ${s.pill.text}", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                                .clearAndSetSemantics { contentDescription = capsuleDescription },
+                        ) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                s.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "\u00B7 ${s.pill.text}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
-                    if (hosted != null) {
-                        val profile = app.profiles.find { it.id == s.profile }
-                        val ready = app.engine == org.dringg.app.core.state.EngineStatus.Running &&
-                            profile?.settings?.enabled == true &&
-                            app.registrationOf(profile)?.registration == org.dringg.app.core.domain.RegistrationState.Registered &&
-                            hosted.desiredEnabled[s.profile] != false && s.profile !in hosted.pendingAvailability &&
-                            s.profile !in hosted.awaitingReconfiguration
-                        CallRingingNotice(s.profile, hosted, ready,
-                            receiveHere = { actions.receiveCallsHere(s.profile) }, automatic = { actions.automaticRinging(s.profile) })
-                    }
-                    s.notice?.let { n ->
-                        RegistrationNoticeRow(
-                            n,
-                            onEdit = { actions.editAccount(s.profile) },
-                            onTryAgain = { actions.retryRegistration(s.profile) },
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            onAllowLocalNetwork = actions.allowLocalNetwork,
-                            onOpenSettings = actions.openSystemSettings,
-                        )
+                }
+            } else {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = scheme.surfaceContainerLow,
+                    border = border,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.semantics(mergeDescendants = true) { },
+                        ) {
+                            InitialsBadge(s.initials, colorSeed = s.title)
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                s.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = scheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            StatePill(s.pill)
+                        }
+                        if (hosted != null) {
+                            val ready = app.engine == org.dringg.app.core.state.EngineStatus.Running &&
+                                profile?.settings?.enabled == true &&
+                                reg == org.dringg.app.core.domain.RegistrationState.Registered &&
+                                hosted.desiredEnabled[s.profile] != false && s.profile !in hosted.pendingAvailability &&
+                                s.profile !in hosted.awaitingReconfiguration
+                            CallRingingNotice(
+                                s.profile, hosted, ready,
+                                receiveHere = { actions.receiveCallsHere(s.profile) },
+                                automatic = { actions.automaticRinging(s.profile) },
+                            )
+                        }
+                        s.notice?.let { n ->
+                            RegistrationNoticeRow(
+                                n,
+                                onEdit = { actions.editAccount(s.profile) },
+                                onTryAgain = { actions.retryRegistration(s.profile) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                onAllowLocalNetwork = actions.allowLocalNetwork,
+                                onOpenSettings = actions.openSystemSettings,
+                            )
+                        }
                     }
                 }
             }
@@ -231,7 +341,13 @@ private fun AccountHeader(statuses: List<AccountStatus>, actions: KeypadActions,
 /** While a call is on the speaker the keys send tones; the user can switch the pad to dialling a second call. */
 @Composable
 private fun ToneModeBar(padSendsTones: Boolean, dial: DialUi, actions: KeypadActions) {
-    Surface(shape = RoundedCornerShape(14.dp), color = Colors.ACCENT_SUBTLE.color(), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = scheme.primaryContainer,
+        contentColor = scheme.onPrimaryContainer,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when {
@@ -240,6 +356,7 @@ private fun ToneModeBar(padSendsTones: Boolean, dial: DialUi, actions: KeypadAct
                     else -> stringResource(R.string.tones_keys_dial)
                 },
                 style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onPrimaryContainer,
                 modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             )
             if (padSendsTones) {
@@ -253,14 +370,16 @@ private fun ToneModeBar(padSendsTones: Boolean, dial: DialUi, actions: KeypadAct
 
 @Composable
 private fun NumberField(dial: DialUi, actions: KeypadActions) {
+    val scheme = MaterialTheme.colorScheme
+    val extended = LocalDringgExtendedColors.current
     val numberOrAddress = stringResource(R.string.field_number_or_address)
     Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
         BasicTextField(
             value = dial.text,
             onValueChange = actions.textChanged,
             singleLine = true,
-            textStyle = TabularDisplay.copy(color = Colors.TEXT.color(), textAlign = TextAlign.Center),
-            cursorBrush = SolidColor(Colors.ACCENT.color()),
+            textStyle = TabularDisplay.copy(color = scheme.onSurface, textAlign = TextAlign.Center),
+            cursorBrush = SolidColor(scheme.primary),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(onGo = { actions.call() }),
             modifier = Modifier
@@ -272,8 +391,10 @@ private fun NumberField(dial: DialUi, actions: KeypadActions) {
                 Box(contentAlignment = Alignment.Center) {
                     if (dial.text.isEmpty()) {
                         Text(
-                            numberOrAddress, style = MaterialTheme.typography.bodyLarge,
-                            color = Colors.TEXT_TERTIARY.color(), modifier = Modifier.clearAndSetSemantics { },
+                            numberOrAddress,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = extended.inkTertiary,
+                            modifier = Modifier.clearAndSetSemantics { },
                         )
                     }
                     inner()
@@ -292,6 +413,7 @@ private fun AccountSelector(state: AppState, dial: DialUi, actions: KeypadAction
     val currentTitle = DgText.sanitize(current.settings.title)
     val selectorDescription = stringResource(R.string.calling_from_a11y, currentTitle)
     val menuState = stringResource(if (open) R.string.settings_details_expanded else R.string.settings_details_collapsed)
+    val scheme = MaterialTheme.colorScheme
     Box {
         TextButton(
             onClick = { open = true },
@@ -310,7 +432,7 @@ private fun AccountSelector(state: AppState, dial: DialUi, actions: KeypadAction
                 DropdownMenuItem(
                     text = { Text(DgText.sanitize(p.settings.title)) },
                     trailingIcon = if (isSelected) {
-                        { Icon(DringgIcons.CheckCircle, null, Modifier.size(18.dp), tint = Colors.ACCENT.color()) }
+                        { Icon(DringgIcons.CheckCircle, null, Modifier.size(18.dp), tint = scheme.primary) }
                     } else null,
                     modifier = Modifier
                         .testTag("accountOption_${p.id}")
@@ -327,7 +449,7 @@ private fun AccountSelector(state: AppState, dial: DialUi, actions: KeypadAction
 
 /** 3 x 4 grid: keys grow vertically with accessibility text sizes. */
 @Composable
-private fun Keypad(actions: KeypadActions, keySize: androidx.compose.ui.unit.Dp, gap: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+private fun Keypad(actions: KeypadActions, keySize: Dp, gap: Dp, modifier: Modifier = Modifier) {
     val minimumHeight = with(LocalDensity.current) {
         MaterialTheme.typography.headlineSmall.lineHeight.toDp() + MaterialTheme.typography.bodySmall.lineHeight.toDp()
     } + 16.dp
@@ -342,22 +464,29 @@ private fun Keypad(actions: KeypadActions, keySize: androidx.compose.ui.unit.Dp,
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DialKey(digit: Char, letters: String, keySize: androidx.compose.ui.unit.Dp, keyHeight: androidx.compose.ui.unit.Dp, actions: KeypadActions) {
+private fun DialKey(digit: Char, letters: String, keySize: Dp, keyHeight: Dp, actions: KeypadActions) {
+    val scheme = MaterialTheme.colorScheme
+    val extended = LocalDringgExtendedColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !reducedMotion()) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "dialKeyScale",
+    )
     val haptic = LocalHapticFeedback.current
     val label = Dial.accessibilityLabel(digit, letters)
     val typePlus = stringResource(R.string.key_type_plus)
-    val keyShape = RoundedCornerShape(Radius.SM.dp)
+    val keyShape = RoundedCornerShape(50)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .width(keySize)
             .heightIn(min = keyHeight)
-            .scale(if (pressed) 0.985f else 1f)
+            .scale(scale)
             .clip(keyShape)
-            .background(if (pressed) Colors.ACCENT_SUBTLE.color() else Colors.SURFACE.color())
-            .border(1.dp, if (pressed) Colors.ACCENT.color() else Colors.BORDER_SUBTLE.color(), keyShape)
+            .background(if (pressed) scheme.surfaceContainerHighest else scheme.surfaceContainerHigh)
+            .then(if (extended.cardBorderWidth > 0.dp) Modifier.border(extended.cardBorderWidth, scheme.outline, keyShape) else Modifier)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -382,59 +511,75 @@ private fun DialKey(digit: Char, letters: String, keySize: androidx.compose.ui.u
             Text(
                 digit.toString(),
                 style = if (keySize >= 76.dp) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
-                color = Colors.TEXT.color(),
+                color = scheme.onSurface,
             )
             if (letters.isNotEmpty()) {
-                Text(letters, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
+                Text(letters, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
         }
     }
 }
 
-/** Pill call button with the reason it is disabled, and backspace (long press clears). */
+/** Centered circular green Call button with symmetric backspace under #, plus disabled reason below. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CallRow(disabledReason: String?, dial: DialUi, actions: KeypadActions, padSendsTones: Boolean) {
-    val callLabel = stringResource(R.string.button_call)
+private fun CallRow(
+    disabledReason: String?,
+    dial: DialUi,
+    actions: KeypadActions,
+    padSendsTones: Boolean,
+    padWidth: Dp,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val extended = LocalDringgExtendedColors.current
+    val callLabel = stringResource(if (dial.placing) R.string.button_calling else R.string.button_call)
     val deleteLabel = stringResource(R.string.keypad_delete)
     val clearLabel = stringResource(R.string.keypad_clear_number)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier.width(padWidth).padding(top = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        PillButton(
-            text = stringResource(if (dial.placing) R.string.button_calling else R.string.button_call),
-            onClick = actions.call,
-            container = Colors.STATE_OK.color(),
-            content = org.dringg.phone.ui.theme.onStateOk(),
-            icon = DringgIcons.Call,
-            enabled = disabledReason == null,
-            minHeight = 64,
-            modifier = Modifier
-                .weight(1f)
-                .testTag("callButton")
-                .semantics {
-                    contentDescription = callLabel
-                    if (disabledReason != null) stateDescription = disabledReason
-                },
-        )
-        if (dial.text.isNotEmpty()) {
-            Spacer(Modifier.width(8.dp))
-            Box(
-                contentAlignment = Alignment.Center,
+        Box(Modifier.weight(1f))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            FilledIconButton(
+                onClick = actions.call,
+                enabled = disabledReason == null,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = extended.callGreen,
+                    contentColor = extended.onCallGreen,
+                    disabledContainerColor = scheme.surfaceContainerHighest,
+                    disabledContentColor = extended.inkTertiary,
+                ),
                 modifier = Modifier
-                    .size(MobileSize.TOUCH_TARGET.dp)
-                    .clip(CircleShape)
-                    .combinedClickable(onClick = actions.backspace, onLongClick = actions.clear)
-                    .testTag("backspace")
+                    .size(68.dp)
+                    .dringgFocusRing(CircleShape)
+                    .testTag("callButton")
                     .semantics {
-                        contentDescription = deleteLabel
-                        role = Role.Button
-                        onLongClick(label = clearLabel) { actions.clear(); true }
+                        contentDescription = callLabel
+                        if (disabledReason != null) stateDescription = disabledReason
                     },
             ) {
-                Icon(DringgIcons.Backspace, null, tint = Colors.TEXT_SECONDARY.color())
+                Icon(DringgIcons.Call, null, modifier = Modifier.size(28.dp))
+            }
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            if (dial.text.isNotEmpty()) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(MobileSize.TOUCH_TARGET.dp)
+                        .clip(CircleShape)
+                        .combinedClickable(onClick = actions.backspace, onLongClick = actions.clear)
+                        .testTag("backspace")
+                        .semantics {
+                            contentDescription = deleteLabel
+                            role = Role.Button
+                            onLongClick(label = clearLabel) { actions.clear(); true }
+                        },
+                ) {
+                    Icon(DringgIcons.Backspace, null, tint = scheme.onSurfaceVariant)
+                }
             }
         }
     }
@@ -442,7 +587,7 @@ private fun CallRow(disabledReason: String?, dial: DialUi, actions: KeypadAction
         Text(
             disabledReason,
             style = MaterialTheme.typography.bodySmall,
-            color = Colors.TEXT_SECONDARY.color(),
+            color = scheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("callDisabledReason"),
         )

@@ -38,9 +38,9 @@ type Dest struct {
 	// transfer is the open transfer panel, nil when none; move the open "Move to device" panel (move.go). One at a time.
 	transfer *transferPanel
 	move     *movePanel
-	// moveOpeners are the focus handles of the "Move to device" actions; moveRestore the one to focus after the panel closed.
+	// moveOpeners are the focus handles of the "Move to device" actions; moveRestore the bounded watch to focus after closing.
 	moveOpeners map[transferAnchor]*ui.Handle
-	moveRestore *ui.Handle
+	moveRestore *moveFocus
 	// Focus handles belong to this destination, not to a transient card widget.
 	transferOpeners map[transferAnchor]*ui.Handle
 	transferRestore *transferFocus
@@ -53,11 +53,16 @@ type Dest struct {
 	aud callAudio
 
 	// need is the measured height of the kit card block (see short).
-	need cardNeed
+	// detailNeed and detailPin track the medium/wide detail card height so Hang up
+	// pins outside the scroll area whenever the card exceeds a short zoomed pane.
+	need       cardNeed
+	detailNeed cardNeed
+	detailPin  bool
 
-	// viewport is the compact body's scroll box from the last laid-out frame (headless layout audits).
-	viewport  ui.Rect
-	pinnedBar ui.Rect
+	// viewport and detailViewport are the body scroll boxes from the last laid-out frame (headless layout audits).
+	viewport       ui.Rect
+	detailViewport ui.Rect
+	pinnedBar      ui.Rect
 
 	// hung is the failure counter (Rearm) at which a hang up of a call was reported to the core: the hang up controls of the card,
 	// of the compact surface, of the summary and of the consultation do not share a latch, so the screen keeps it (hangUp).
@@ -86,9 +91,10 @@ func (d *Dest) Left() {
 	d.stopVoice()
 	d.closeTransfer()
 	d.closeMove()
-	d.moveRestore = nil
+	d.cancelMoveFocus()
 	d.cancelTransferFocus()
-	d.viewport, d.pinnedBar = ui.Rect{}, ui.Rect{}
+	d.viewport, d.detailViewport, d.pinnedBar = ui.Rect{}, ui.Rect{}, ui.Rect{}
+	d.detailNeed, d.detailPin = cardNeed{}, false
 }
 
 // Hidden releases the audio controls when their toolkit window closes to the tray. A queued lane callback can be dropped while
@@ -96,6 +102,7 @@ func (d *Dest) Left() {
 func (d *Dest) Hidden() {
 	d.stopVoice()
 	d.cancelTransferFocus()
+	d.cancelMoveFocus()
 	for _, handle := range d.transferOpeners {
 		handle.CancelFocus()
 	}
@@ -103,7 +110,7 @@ func (d *Dest) Hidden() {
 	for _, handle := range d.moveOpeners {
 		handle.CancelFocus()
 	}
-	d.moveOpeners, d.moveRestore = nil, nil
+	d.moveOpeners = nil
 	if d.move != nil {
 		d.move.opener, d.move.handle = nil, ui.Handle{}
 	}
@@ -117,7 +124,8 @@ func (d *Dest) Hidden() {
 	}
 	d.aud.open = false
 	d.aud.Reset()
-	d.viewport, d.pinnedBar = ui.Rect{}, ui.Rect{}
+	d.viewport, d.detailViewport, d.pinnedBar = ui.Rect{}, ui.Rect{}, ui.Rect{}
+	d.detailNeed, d.detailPin = cardNeed{}, false
 }
 
 // Observe follows the calls: a new call takes the card, the keypad closes when its call is no longer the one the tones go to,
@@ -230,6 +238,7 @@ func (d *Dest) tone(call domain.CallID, r rune) {
 	if present.IsDTMFCharacter(r) {
 		d.sent += string(r)
 		d.flashKey = string(r)
+		d.svc.KeyTone(r)
 		d.svc.SendTones(call, string(r))
 	}
 }
@@ -271,8 +280,9 @@ func (d *Dest) rowsOf(loc i18n.Localizer, f shell.Frame) []present.CallRowPresen
 func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
 	d.reconcileVoice(f)
 	defer d.restoreTransferFocus(c, f)
-	defer d.restoreMoveFocus(c)
+	defer d.restoreMoveFocus(c, f)
 	d.viewport = ui.Rect{}
+	d.detailViewport = ui.Rect{}
 	d.pinnedBar = ui.Rect{}
 	rows := d.rowsOf(loc, f)
 	if len(f.Snap.State.CallList()) == 0 {
@@ -339,26 +349,37 @@ func (d *Dest) rowList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 }
 
 // Detail builds the detail pane of the medium and wide layouts: the call of the card with its panels.
+// On short zoomed screens where the card would push Hang up below the fold, Hang up is pinned below the scroll area.
 func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
 	d.reconcileVoice(f)
+	defer d.restoreMoveFocus(c, f)
 	if f.Compact() {
 		return
 	}
 	if len(f.Snap.State.CallList()) == 0 {
 		return
 	}
-	kit.ScrollArea(c, kit.ScrollProps{}, func() {
-		ui.Column(c.Key("calls-detail")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(min(f.Width, vm.CardMaxWidth+2*vm.Pad)).MaxWidth(f.Width).
-			Padding(vm.Pad).Gap(vm.Gap).Children(func() {
-			inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad) - 2*vm.Pad
-			if !d.cardBlock(c, env, loc, f, inner) {
-				kit.EmptyState(c, kit.EmptyStateProps{Key: "select", Icon: kit.IconPhone, Title: uistr.T(loc, uistr.CallsSelect)})
-			}
-			if d.transfer == nil && d.move == nil {
-				d.audioSection(c, env, loc, f)
-			}
-		})
-	}).Grow(1).MinHeight(0)
+	pinCall, pinned := d.detailPinned(f)
+	d.detailPin = pinned
+	cardW := min(f.Width, vm.CardMaxWidth+2*vm.Pad)
+	ui.Column(c.Key("calls-detail-root")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+		scroll := kit.ScrollArea(c, kit.ScrollProps{}, func() {
+			ui.Column(c.Key("calls-detail")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(cardW).MaxWidth(f.Width).
+				Padding(vm.Pad).Gap(vm.Gap).Children(func() {
+				inner := cardW - 2*vm.Pad
+				if !d.cardBlock(c, env, loc, f, inner) {
+					kit.EmptyState(c, kit.EmptyStateProps{Key: "select", Icon: kit.IconPhone, Title: uistr.T(loc, uistr.CallsSelect)})
+				}
+				if d.transfer == nil && d.move == nil {
+					d.audioSection(c, env, loc, f)
+				}
+			})
+		}).Grow(1).MinHeight(0)
+		d.detailViewport = scroll.Bounds()
+		if pinned {
+			d.detailFooter(c, loc, f, pinCall, cardW)
+		}
+	})
 }
 
 func (d *Dest) empty(c *ui.Context, loc i18n.Localizer) {
@@ -420,6 +441,9 @@ func (d *Dest) compact(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 // MyGo's accessibility bounds include the complete transformed box of a partially clipped element. Headless audits intersect
 // scrolling controls with this viewport before comparing them with the pinned controls outside it.
 func (d *Dest) CompactScrollViewport() ui.Rect { return d.viewport }
+
+// DetailScrollViewport returns the medium/wide detail pane's last laid-out scroll viewport.
+func (d *Dest) DetailScrollViewport() ui.Rect { return d.detailViewport }
 
 // CompactPinnedBarBounds returns the compact call bar's last laid-out box, or an empty rectangle when it is not shown.
 func (d *Dest) CompactPinnedBarBounds() ui.Rect { return d.pinnedBar }

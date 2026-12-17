@@ -58,6 +58,8 @@ type CallCardProps struct {
 	RecordingLabel string
 	// RecordingAccessLabel is its accessible name (defaults to RecordingLabel).
 	RecordingAccessLabel string
+	// RecordingTooltip optionally shows the recording output path on hover/focus.
+	RecordingTooltip string
 	// Held tints the card with the held colours; Ended collapses it to one line
 	// (state, name, Dismiss). Both come from the call state; a failed call is an
 	// Ended card with a ToneDanger status.
@@ -84,6 +86,9 @@ type CallCardProps struct {
 	// the card has no room for one, at a small window height. HangUp is then ignored, CallCardResult.HangUp and Guarded stay
 	// false and the card is shorter by the button and its gap. An Ended card has none either way.
 	NoHangUp bool
+	// CompactVertical tightens avatar, vertical spacing and action buttons so the card fits short zoomed panes (such as
+	// 1366x768 or 1600x900 at 150% Windows scale) without pushing Hang up below the fold.
+	CompactVertical bool
 	// Width is the width the card gets (its pane's, never the window's); below
 	// tokens.CallCardCompactWidth the actions are a grid of two columns. Zero uses the
 	// card's own width of the previous frame.
@@ -156,9 +161,13 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 	if name == "" {
 		name = p.Name
 	}
+	pad, gap := tokens.CallCardPad, tokens.CallCardGap
+	if p.CompactVertical {
+		pad, gap = tokens.CallCardPadCompact, tokens.CallCardGapCompact
+	}
 	tint := callCardTone(&p)
 	card := ui.Column(cc).AlignSelf(ui.Stretch).MaxWidth(tokens.CallCardMaxWidth).MinWidth(0).Shrink(1).
-		Padding(tokens.CallCardPad).Gap(tokens.CallCardGap).Radius(tokens.Radius).Role(ui.RoleGroup).Label(name).
+		Padding(pad).Gap(gap).Radius(tokens.Radius).Role(ui.RoleGroup).Label(name).
 		Background(env.P.Surface).Border(tokens.BorderWidth, env.P.Border).TextColor(env.P.Text)
 	if tint != ToneNone {
 		t := CallToneColors(env, tint)
@@ -173,12 +182,17 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 	card.AlignItems(ui.Center).Children(func() {
 		// the avatar's slot always reserves the room of the voice visualizer (tokens.VoiceReachCard), whatever the call's state and
 		// the setting: the card's height never changes when the media starts, a call is held or the style is switched
-		slot := ui.Box(c.Key("avatar-slot")).Size(tokens.CallCardAvatar, tokens.CallCardAvatar).Shrink(0).
-			Margin(tokens.CallCardAvatarAbove, 0, tokens.CallCardAvatarBelow, 0)
+		avSize := tokens.CallCardAvatar
+		avAbove, avBelow := tokens.CallCardAvatarAbove, tokens.CallCardAvatarBelow
+		if p.CompactVertical {
+			avSize, avAbove, avBelow = tokens.AvatarLarge, 0, 0
+		}
+		slot := ui.Box(c.Key("avatar-slot")).Size(avSize, avSize).Shrink(0).
+			Margin(avAbove, 0, avBelow, 0)
 		slot.Children(func() {
-			VoiceAvatar(c, env, AvatarProps{Key: "avatar", Name: p.Name, Size: tokens.CallCardAvatar}, p.Voice)
+			VoiceAvatar(c, env, AvatarProps{Key: "avatar", Name: p.Name, Size: avSize}, p.Voice)
 		})
-		roomy := w >= tokens.CallCardRoomyWidth
+		roomy := w >= tokens.CallCardRoomyWidth && !p.CompactVertical
 		ns := tokens.CallerName
 		if roomy {
 			ns = tokens.CallerNameRoomy
@@ -211,7 +225,7 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 				securityLine(c, env, p.Security, p.SecurityLabel)
 			}
 			if p.RecordingLabel != "" {
-				recordingBadge(c, env, p.RecordingLabel, p.RecordingAccessLabel)
+				recordingBadge(c, env, p.RecordingLabel, p.RecordingAccessLabel, p.RecordingTooltip)
 			}
 		})
 		if n := p.Notice; n != nil {
@@ -237,18 +251,21 @@ func securityLine(c *ui.Context, env theme.Env, k SecurityKind, label string) {
 }
 
 // recordingBadge draws the crimson inline recording indicator ("Recording 01:27") in the active call card state row.
-func recordingBadge(c *ui.Context, env theme.Env, label, accessLabel string) {
+func recordingBadge(c *ui.Context, env theme.Env, label, accessLabel, tooltip string) {
 	if accessLabel == "" {
 		accessLabel = label
 	}
 	tone := CallToneColors(env, ToneDanger)
-	ui.Row(c.Key("recording")).AlignItems(ui.Center).Gap(tokens.BadgeGap).Shrink(0).
+	badge := ui.Row(c.Key("recording")).AlignItems(ui.Center).Gap(tokens.BadgeGap).Shrink(0).
 		Padding(tokens.BadgePaddingY, tokens.BadgePaddingX).Radius(tokens.Radius).
 		Background(tone.Soft).Border(tokens.BorderWidth, tone.Border).TextColor(tone.Text).
 		Role(ui.RoleStatus).Label(accessLabel).Children(func() {
 		ui.Icon(c, IconRecord).FontSize(tokens.BadgeIconSize).Shrink(0).TextColor(tone.Text).AccessHidden(true)
 		Text(c, label, tokens.CallTimerSmall).SingleLine().Shrink(0).TextColor(tone.Text)
 	})
+	if tooltip != "" {
+		Tooltip(c, badge, TooltipProps{Text: tooltip})
+	}
 }
 
 // noticeLine is the transfer progress line with its dismiss button: the
@@ -317,12 +334,27 @@ func actionRows(c *ui.Context, g *callGuard, p *CallCardProps, w float32, res *C
 	acts, origIdx := cardActions(p, &buf, &idxBuf)
 	legacy := len(p.Actions) == 0
 	compact := CallCardCompact(w)
-	// The row split: wide, all in one row; narrow, two per row (one or two actions
-	// are one row, three put the odd one alone, full width, on the second row).
+	// The row split: up to four actions share one wide row; five or more wrap into
+	// balanced rows of three so actions never overflow 480 DIP cards or crush labels;
+	// narrow cards use two columns.
 	perRow := max(len(acts), 1)
 	if compact && len(acts) > 2 {
 		perRow = 2
+	} else if !compact && len(acts) > 4 {
+		perRow = 3
 	}
+	useShort := compact
+	if !useShort && w > 0 && perRow > 0 {
+		pad := tokens.CallCardPad
+		if p.CompactVertical {
+			pad = tokens.CallCardPadCompact
+		}
+		perBtn := (w - 2*pad - float32(perRow-1)*tokens.CallActionGap) / float32(perRow)
+		if perBtn < 110 || (p.CompactVertical && perBtn < 170) {
+			useShort = true
+		}
+	}
+	stacked := !p.CompactVertical
 	var reason string
 	reasons := 0
 	for _, a := range acts {
@@ -342,7 +374,7 @@ func actionRows(c *ui.Context, g *callGuard, p *CallCardProps, w float32, res *C
 						orig = origIdx[i]
 					}
 					a.Key = orig
-					if g.press(c, actionButton(c, a, tokens.CallActionHeight, true, true, compact), ControlNone, a.Disabled, nil, nil) {
+					if g.press(c, actionButton(c, a, tokens.CallActionHeight, true, stacked, useShort), ControlNone, a.Disabled, nil, nil) {
 						res.Action, res.ActionPressed = orig, true
 						if legacy {
 							switch orig {

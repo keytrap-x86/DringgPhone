@@ -42,11 +42,11 @@ var (
 	ColorStateEnded    = colorStateEnded()
 )
 
-func colorStateOK() ColorToken       { return ColorToken{"state-ok", 0x236E4E, 0x8DD7AE} }
-func colorStateWarn() ColorToken     { return ColorToken{"state-warn", 0x8A601B, 0xEAC17C} }
-func colorStateError() ColorToken    { return ColorToken{"state-error", 0xB22C40, 0xFFA1AD} }
-func colorStateIncoming() ColorToken { return ColorToken{"state-incoming", 0x013DC4, 0x8DB4FF} }
-func colorStateEnded() ColorToken    { return ColorToken{"state-ended", 0x635D57, 0xA3A3A3} }
+func colorStateOK() ColorToken       { return ColorToken{"state-ok", 0x236E4E, 0x64DB9E} }
+func colorStateWarn() ColorToken     { return ColorToken{"state-warn", 0x8A601B, 0xF0BE67} }
+func colorStateError() ColorToken    { return ColorToken{"state-error", 0xB22C40, 0xFF8A98} }
+func colorStateIncoming() ColorToken { return ColorToken{"state-incoming", 0x013DC4, 0x75AEFF} }
+func colorStateEnded() ColorToken    { return ColorToken{"state-ended", 0x635D57, 0x8E9AB0} }
 
 // StateColorKind names one of the semantic state colours.
 type StateColorKind int

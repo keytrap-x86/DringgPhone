@@ -294,4 +294,13 @@
     <string name="history_empty_title">No calls yet</string>
     <string name="contacts_empty_title">No contacts yet</string>
     <string name="action_open_keypad">Open Keypad</string>
+    <string name="discard_changes_title">Discard changes?</string>
+    <string name="discard_changes_body">Your unsaved edits will be lost.</string>
+    <string name="action_discard">Discard</string>
+    <string name="action_keep_editing">Keep editing</string>
+    <string name="contacts_call_named">Call %1$s</string>
+    <string name="contacts_edit_named">Edit %1$s</string>
+    <string name="contacts_copy_named">Copy number for %1$s</string>
+    <string name="contacts_delete_named">Delete %1$s</string>
+    <string name="return_to_call_prefix">Return to call</string>
 </resources>

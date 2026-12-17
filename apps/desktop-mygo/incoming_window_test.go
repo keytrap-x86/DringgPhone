@@ -42,3 +42,32 @@ func TestIncomingPanelPositionFitsWorkArea(t *testing.T) {
 		}
 	}
 }
+
+func TestMainWindowBoundsClampToScaledWorkArea(t *testing.T) {
+	cases := []struct {
+		name                             string
+		work                             mygo.Rectangle
+		wantW, wantH, wantMinW, wantMinH int
+	}{
+		{"unknown-zero", mygo.Rectangle{}, 960, 640, 320, 480},
+		{"1080p-100pct", mygo.Rectangle{Width: 1920, Height: 1040}, 960, 640, 320, 480},
+		{"1080p-150pct", mygo.Rectangle{Width: 1280, Height: 672}, 960, 640, 320, 480},
+		{"900p-150pct", mygo.Rectangle{Width: 1067, Height: 552}, 960, 552, 320, 480},
+		{"768p-125pct", mygo.Rectangle{Width: 1093, Height: 566}, 960, 566, 320, 480},
+		{"768p-150pct", mygo.Rectangle{Width: 911, Height: 464}, 911, 464, 320, 464},
+		{"720p-150pct", mygo.Rectangle{Width: 853, Height: 432}, 853, 432, 320, 432},
+		{"ultra-tiny", mygo.Rectangle{Width: 280, Height: 300}, 280, 300, 280, 300},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w, h, minW, minH := mainWindowBounds(tc.work)
+			if w != tc.wantW || h != tc.wantH || minW != tc.wantMinW || minH != tc.wantMinH {
+				t.Fatalf("mainWindowBounds(%+v) = (%d,%d min %d,%d), want (%d,%d min %d,%d)",
+					tc.work, w, h, minW, minH, tc.wantW, tc.wantH, tc.wantMinW, tc.wantMinH)
+			}
+			if minW > w || minH > h {
+				t.Fatalf("min size (%d,%d) exceeds initial size (%d,%d)", minW, minH, w, h)
+			}
+		})
+	}
+}

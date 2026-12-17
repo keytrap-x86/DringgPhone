@@ -12,6 +12,7 @@
 package history
 
 import (
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -146,6 +147,9 @@ type Dest struct {
 	// deleting: a delete asked by the keyboard is on the slow lane; no second one starts before its result is shown.
 	deleting  bool
 	hiddenGen uint64
+	// recStat caches os.Stat results for recording paths, verified off the UI goroutine on the SLOW lane.
+	recStat     map[string]bool
+	recChecking map[string]bool
 
 	cache    []item
 	cacheKey cacheKey
@@ -174,6 +178,7 @@ func (d *Dest) Title(loc i18n.Localizer) string { return loc.T(i18n.TabHistory) 
 func (d *Dest) Entered(f shell.Frame) {
 	d.last, d.lastPersist = f.Snap.State, f.Snap.Meta.Persistence
 	d.showDetail = false
+	d.recStat, d.recChecking = nil, nil
 	d.reload()
 }
 
@@ -192,6 +197,7 @@ func (d *Dest) Hidden() {
 	d.loadingMore = false
 	d.deleting = false
 	d.confirm = false
+	d.recChecking = nil
 	d.ctx = nil
 }
 
@@ -276,7 +282,46 @@ func (d *Dest) job(op func(*app.Env), after func()) {
 	})
 }
 
-func (d *Dest) reload() { d.job(func(e *app.Env) { e.History.Reload(e.Store) }, nil) }
+func (d *Dest) reload() {
+	d.recStat = nil
+	d.job(func(e *app.Env) { e.History.Reload(e.Store) }, nil)
+}
+
+// recordingExists returns whether recPath exists on disk from the async cache,
+// scheduling an off-UI-thread os.Stat on the SLOW lane if not yet checked.
+func (d *Dest) recordingExists(recPath string) (exists, known bool) {
+	if recPath == "" {
+		return false, true
+	}
+	if d.recStat != nil {
+		if ex, ok := d.recStat[recPath]; ok {
+			return ex, true
+		}
+	}
+	if d.recChecking[recPath] {
+		return false, false
+	}
+	if d.recChecking == nil {
+		d.recChecking = map[string]bool{}
+	}
+	d.recChecking[recPath] = true
+	gen := d.hiddenGen
+	var ok bool
+	d.svc.SlowJob(func(_ *app.Env) {
+		_, err := os.Stat(recPath)
+		ok = err == nil
+	}, func() {
+		if gen != d.hiddenGen {
+			return
+		}
+		delete(d.recChecking, recPath)
+		if d.recStat == nil {
+			d.recStat = map[string]bool{}
+		}
+		d.recStat[recPath] = ok
+	})
+	return false, false
+}
 
 func (d *Dest) loadMore() {
 	if d.loadingMore || !d.data.canMore {
@@ -310,7 +355,7 @@ func (d *Dest) deleteByKey() {
 	if d.ctx != nil && d.ctx.ShortcutRepeated() {
 		return
 	}
-	if !d.listFocus || d.confirm {
+	if !d.listFocus || d.textFocus || d.confirm {
 		return
 	}
 	if it, ok := d.selectedItem(); ok {
@@ -551,7 +596,7 @@ func (d *Dest) selectedItem() (item, bool) {
 }
 
 func (d *Dest) copySelected() {
-	if !d.listFocus || d.confirm {
+	if !d.listFocus || d.textFocus || d.confirm {
 		return
 	}
 	if it, ok := d.selectedItem(); ok {

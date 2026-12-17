@@ -16,12 +16,10 @@ type ButtonVariant uint8
 
 const (
 	VariantDefault ButtonVariant = iota // cobalt fill (white in dark)
-	// VariantDestructive is the shadcn delete confirmation: #c52c43, dimmed to
-	// 60 % in dark like the original. Use it for the button that confirms a
-	// deletion ("Delete the contact", "Clear the history"). It is NOT the
-	// hang-up colour: a call action (Hang up, Decline) is VariantDanger, which
-	// stays at full strength in both themes. Putting the two side by side would
-	// read as two different intents.
+	// VariantDestructive is the delete confirmation button (#c52c43, full
+	// strength in both themes so fill-vs-surface stays >= 3:1 in dark mode).
+	// Use it for the button that confirms a deletion ("Delete the contact",
+	// "Clear the history"). Call actions (Hang up, Decline) use VariantDanger.
 	VariantDestructive
 	VariantOutline   // surface fill, 1 DIP border
 	VariantSecondary // muted fill
@@ -157,9 +155,6 @@ func ButtonLook(env theme.Env, v ButtonVariant, s State) Look {
 	case VariantDestructive:
 		l.Background, l.Foreground = p.DangerSolid, p.OnDanger
 		l.Ring = p.Focus // full-strength Focus outline with a gap, see solidFocusOutline
-		if env.Dark {
-			l.Background = p.DangerSolid.Alpha(0.6)
-		}
 		if hover {
 			l.Background = p.DangerSolid.Alpha(0.9)
 		}
@@ -167,13 +162,10 @@ func ButtonLook(env theme.Env, v ButtonVariant, s State) Look {
 		l.BorderWidth = tokens.BorderWidth
 		l.Background, l.Border = p.Surface, p.Border
 		if env.Dark {
-			l.Background, l.Border = p.BorderStrong.Alpha(0.3), p.BorderStrong
+			l.Background, l.Border = p.SurfaceRaised, p.BorderStrong
 		}
 		if hover {
 			l.Background, l.Foreground = p.AccentSoft, p.Accent
-			if env.Dark {
-				l.Background = p.BorderStrong.Alpha(0.5)
-			}
 		}
 	case VariantSecondary:
 		l.Background, l.Foreground = p.SurfaceMuted, p.TextSecondary
@@ -228,8 +220,8 @@ func toggledOn(env theme.Env, v ButtonVariant, l Look, hover bool) Look {
 		if hover {
 			a += tokens.ToggleOnHoverBoost
 		}
-		base := p.Surface // the on fill replaces the rest fill (the dark outline's 30 % one) rather than stacking on it
-		if v == VariantSecondary {
+		base := p.Surface // the on fill replaces the rest fill rather than stacking on it
+		if v == VariantSecondary && !env.Dark {
 			base = p.SurfaceMuted
 		}
 		if v != VariantLink {
@@ -282,17 +274,15 @@ func DisabledSolidLookOn(env theme.Env, v ButtonVariant, surface ui.Color) (bg, 
 	if found {
 		return cached.bg, cached.fg, true
 	}
-	l := ButtonLook(env, v, State{})
-	a := tokens.DisabledOpacity
-	bg = l.Background.Over(surface).Alpha(a).Over(surface)
-	fg = l.Foreground.Over(l.Background.Over(surface)).Alpha(a).Over(surface) // the label of the dimmed button, as MyGo drew it
 	need := float64(tokens.DisabledSolidMinContrast)
-	if contrastRatio(fg, bg) < need {
-		// A label that has to move goes to a NEUTRAL grey first (the dimmed dark-blue on-accent label of the dark primary button
-		// moved to a darker blue on grey, which read as blue on grey), then toward black or white until it reaches the ratio.
-		fg = neutralOf(fg)
+	// Dimming solid green/blue/red fills over light or dark surfaces produces
+	// muddy pastel/dark tints and flips white labels to charcoal; render disabled
+	// solid CTAs uniformly on a calm neutral muted surface with accessible neutral ink.
+	bg = env.P.SurfaceMuted
+	if surface == env.P.SurfaceMuted {
+		bg = env.P.SurfaceRaised
 	}
-	fg = ensureContrast(fg, bg, need)
+	fg = ensureContrast(neutralOf(env.P.TextMuted), bg, need)
 	disabledSolidMu.Lock()
 	if len(disabledSolidCache) < 128 {
 		disabledSolidCache[key] = disabledSolidVal{bg: bg, fg: fg}
@@ -407,11 +397,14 @@ func Button(c *ui.Context, p ButtonProps) ui.Element {
 	}
 	wrap := p.Wrap && box.width == 0
 	e = e.Label(name).Radius(tokens.Radius).Gap(box.gap).Padding(0, padX).Shrink(0).FocusRing(false).Disabled(p.Disabled)
-	if wrap {
+	switch {
+	case wrap:
 		// a wrapping label: the box grows with its lines and never exceeds the room its parent gives it
 		e = e.MinHeight(box.height).Padding(tokens.ButtonWrapPadY, padX).MaxWidthPercent(100).Shrink(1).MinWidth(0).
 			AlignItems(ui.Center).Justify(ui.Center)
-	} else {
+	case box.width == 0 && p.Label != "" && textScale(c) > 1:
+		e = e.MinHeight(box.height).Padding(tokens.ButtonWrapPadY, padX).AlignItems(ui.Center).Justify(ui.Center)
+	default:
 		e = e.Height(box.height)
 	}
 	if p.Pressed != nil {
@@ -436,6 +429,7 @@ func Button(c *ui.Context, p ButtonProps) ui.Element {
 		if dbg, dfg, ok := DisabledSolidLookOn(env, p.Variant, surface); ok {
 			e = e.DimDisabled(false)
 			look.Background, look.Foreground, look.Shadow = dbg, dfg, false
+			look.BorderWidth, look.Border = tokens.BorderWidth, env.P.Border
 		}
 	}
 	bg := fade(e, env, "bg", look.Background)

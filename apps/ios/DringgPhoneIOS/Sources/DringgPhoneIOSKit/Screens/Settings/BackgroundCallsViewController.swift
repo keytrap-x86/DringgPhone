@@ -15,13 +15,26 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
     private let address = FormTextField(placeholder: "gateway.example.net:5061")
     private let username = FormTextField(placeholder: L("Push server username"))
     private let password = FormTextField(placeholder: L("Push server password"), secure: true)
-    private let certLabel = UILabel.dg(.body)
+    private let certLabel = UILabel.dg(.body, color: DGLiquidPalette.inkPrimary)
     private let setupHelpToggle = UIButton(configuration: .plain())
-    private let certNote = UILabel.dg(.caption, color: DGColor.textSecondary)
+    private let certNote = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary)
     private var setupHelpExpanded = false
-    private let statusLabel = UILabel.dg(.caption)
+    private let statusLabel = UILabel.dg(.caption, color: DGLiquidPalette.inkPrimary)
+    private var removeButton: UIButton!
     private var observation: ObservationLoop?
-    private var timer: Timer?
+    private nonisolated(unsafe) var timer: Timer?
+    private var initialEnabled = false
+    private var initialAddress = ""
+    private var initialUsername = ""
+    private var saving = false
+    private var deleting = false
+
+    var isDirty: Bool {
+        enabledSwitch.isOn != initialEnabled ||
+            (address.text ?? "") != initialAddress ||
+            (username.text ?? "") != initialUsername ||
+            !(password.text ?? "").isEmpty
+    }
 
     static var explanation: String { L("Keep this iPhone able to ring for incoming calls even when Dringg Phone is closed. Your push server receives calls on your behalf and wakes this phone when a call arrives.") }
 
@@ -32,22 +45,34 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    deinit {
+        timer?.invalidate()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .dg(DGColor.bg)
+        view.backgroundColor = DGLiquidPalette.canvas
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Save"), primaryAction: UIAction { [weak self] _ in self?.save() })
 
         let s = controller.settings
         enabledSwitch.isOn = s.enabled
         enabledSwitch.accessibilityLabel = L("Enable background calls")
-        address.text = s.host.isEmpty ? "" : (s.port == GatewaySettings.defaultPort ? s.host : s.domain)
+        let initialAddr = s.host.isEmpty ? "" : (s.port == GatewaySettings.defaultPort ? s.host : s.domain)
+        address.text = initialAddr
         address.keyboardType = .URL
         username.text = s.username
         password.textContentType = .password
+        initialEnabled = s.enabled
+        initialAddress = initialAddr
+        initialUsername = s.username
+        enabledSwitch.addAction(UIAction { [weak self] _ in self?.updateFormControls() }, for: .valueChanged)
+        for tf in [address, username, password] {
+            tf.addAction(UIAction { [weak self] _ in self?.updateFormControls() }, for: .editingChanged)
+        }
 
         noticeBanner.isHidden = true
-        let intro = UILabel.dg(.caption, color: DGColor.textSecondary)
+        let intro = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary)
         intro.text = Self.explanation
         let toggleRow = UIStackView.dgSwitchRow(title: L("Enable background calls"), toggle: enabledSwitch)
         let passwordField = FormField(title: L("Password"), control: password)
@@ -55,24 +80,36 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
         let addressField = FormField(title: L("Push server address"), control: address)
         addressField.setHint(L("Provided by your phone administrator. Uses port 5061 by default."))
 
-        let certButtons = UIStackView(arrangedSubviews: [
-            UIButton(configuration: .bordered(), primaryAction: UIAction(title: L("Import certificate file")) { [weak self] _ in self?.pickCertificate() }),
-            UIButton(configuration: .bordered(), primaryAction: UIAction(title: L("Paste certificate text")) { [weak self] _ in self?.pastePEM() }),
-        ])
+        let importCert = UIButton(configuration: .bordered(), primaryAction: UIAction(title: L("Import certificate file")) { [weak self] _ in self?.pickCertificate() })
+        let pasteCert = UIButton(configuration: .bordered(), primaryAction: UIAction(title: L("Paste certificate text")) { [weak self] _ in self?.pastePEM() })
+        for b in [importCert, pasteCert] {
+            b.titleLabel?.adjustsFontForContentSizeCategory = true
+            b.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+            b.widthAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+        }
+        let certButtons = UIStackView(arrangedSubviews: [importCert, pasteCert])
         certButtons.spacing = DGSpace.s2
-        certButtons.distribution = .fillEqually
+        certButtons.dgAdaptAxisForDynamicType(normalAlignment: .fill, accessibilityAlignment: .fill) { [weak certButtons] isAccessibility in
+            certButtons?.distribution = isAccessibility ? .fill : .fillEqually
+        }
         certNote.text = L("Your phone administrator provides this certificate so Dringg Phone can verify your push server securely. After installing it, restart Dringg Phone for it to take effect.")
         certNote.isHidden = true
         setupHelpToggle.contentHorizontalAlignment = .leading
-        setupHelpToggle.tintColor = .dg(DGColor.textSecondary)
+        setupHelpToggle.tintColor = DGLiquidPalette.inkSecondary
         setupHelpToggle.titleLabel?.adjustsFontForContentSizeCategory = true
+        setupHelpToggle.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+        setupHelpToggle.widthAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
         setupHelpToggle.addAction(UIAction { [weak self] _ in
             MainActor.assumeIsolated { self?.toggleSetupHelp() }
         }, for: .touchUpInside)
         updateSetupHelpToggle()
 
         let remove = UIButton(configuration: .plain(), primaryAction: UIAction(title: L("Remove push server account")) { [weak self] _ in self?.removeAccount() })
-        remove.tintColor = .dg(DGColor.stateError)
+        remove.tintColor = DGLiquidPalette.missedText
+        remove.titleLabel?.adjustsFontForContentSizeCategory = true
+        remove.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+        remove.widthAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+        removeButton = remove
 
         let stack = UIStackView(arrangedSubviews: [noticeBanner, intro, toggleRow, addressField, FormField(title: L("Username"), control: username),
                                                    passwordField, UILabel.dgSectionHeading(L("Server certificate")), certLabel, certButtons, setupHelpToggle, certNote,
@@ -88,24 +125,57 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
         scroll.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: view.topAnchor), scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            scroll.topAnchor.constraint(equalTo: view.topAnchor), scroll.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: DGSpace.s4),
             stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -DGSpace.s6),
             stack.leadingAnchor.constraint(equalTo: view.readableContentGuide.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.readableContentGuide.trailingAnchor),
         ])
+        updateFormControls()
         observation = ObservationLoop { [weak self] in self?.render() }
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.render() } }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        navigationController?.interactivePopGestureRecognizer?.isEnabled = true
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         timer?.invalidate(); timer = nil
+    }
+
+    private func updateFormControls() {
+        let busy = saving || deleting
+        navigationItem.rightBarButtonItem?.isEnabled = !busy
+        removeButton?.isEnabled = !busy
+        navigationController?.interactivePopGestureRecognizer?.isEnabled = !(isDirty || busy)
+        if isDirty {
+            let cancelItem = UIBarButtonItem(title: L("Cancel"), primaryAction: UIAction { [weak self] _ in
+                self?.confirmDiscard()
+            })
+            cancelItem.isEnabled = !busy
+            navigationItem.leftBarButtonItem = cancelItem
+        } else {
+            navigationItem.leftBarButtonItem = nil
+        }
+    }
+
+    private func confirmDiscard() {
+        guard !saving && !deleting else { return }
+        let alert = UIAlertController(title: L("Discard changes?"), message: L("You have unsaved changes."), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L("Keep Editing"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Discard"), style: .destructive) { [weak self] _ in
+            self?.navigationController?.popViewController(animated: true)
+        })
+        present(alert, animated: true)
     }
 
     private func toggleSetupHelp() {
@@ -143,6 +213,7 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
     }
 
     private func save() {
+        guard !saving, !deleting else { return }
         view.endEditing(true)
         var split: (host: String, port: UInt16)? = GatewaySettings.split(address: address.text ?? "")
         if split == nil, !enabledSwitch.isOn { split = (host: "", port: GatewaySettings.defaultPort) }
@@ -156,22 +227,43 @@ final class BackgroundCallsViewController: UIViewController, UIDocumentPickerDel
         s.port = split.port
         s.username = (username.text ?? "").trimmingCharacters(in: .whitespaces)
         let pw = password.text
+        saving = true
+        updateFormControls()
         Task {
-            if let e = await controller.save(s, password: pw) { showError(e); return }
+            let err = await controller.save(s, password: pw)
+            saving = false
+            if let err {
+                updateFormControls()
+                showError(err)
+                return
+            }
             password.text = ""
+            initialEnabled = s.enabled
+            initialAddress = s.host.isEmpty ? "" : (s.port == GatewaySettings.defaultPort ? s.host : s.domain)
+            initialUsername = s.username
+            updateFormControls()
             navigationController?.popViewController(animated: true)
         }
     }
 
     private func removeAccount() {
+        guard !saving, !deleting else { return }
         let a = UIAlertController(title: L("Remove the push server account?"),
                                   message: L("Background calls are turned off and the saved password is removed from this iPhone."),
                                   preferredStyle: .alert)
         a.addAction(UIAlertAction(title: L("Remove"), style: .destructive) { [weak self] _ in
-            guard let self else { return }
+            guard let self, !self.saving, !self.deleting else { return }
+            self.deleting = true
+            self.updateFormControls()
             Task {
-                if let e = await self.controller.removeGatewayAccount() { self.showError(e) }
-                self.enabledSwitch.isOn = false
+                if let e = await self.controller.removeGatewayAccount() {
+                    self.showError(e)
+                } else {
+                    self.enabledSwitch.isOn = false
+                    self.initialEnabled = false
+                }
+                self.deleting = false
+                self.updateFormControls()
             }
         })
         a.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))

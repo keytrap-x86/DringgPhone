@@ -99,7 +99,7 @@ func TestSuccessSolidValues(t *testing.T) {
 	// Dark: a deeper green with white text (the pale mint #8dd7ae with dark text shouted
 	// louder than the red hang-up), of the visual weight of the danger solid: text 4.9:1 (the
 	// danger one is 5.5:1), 3.8:1 on the surface (danger 3.4:1).
-	if Dark.SuccessSolid != ui.Hex("#23804f") || Dark.OnSuccess != ui.Hex("#ffffff") {
+	if Dark.SuccessSolid != ui.Hex("#1f824e") || Dark.OnSuccess != ui.Hex("#ffffff") {
 		t.Errorf("dark success pair %+v %+v", Dark.SuccessSolid, Dark.OnSuccess)
 	}
 	for _, p := range []*Palette{&Dark, &DarkContrast} {
@@ -115,7 +115,7 @@ func TestSuccessSolidValues(t *testing.T) {
 		}
 	}
 	// The text and tint green stays legible and is no longer the solid in dark.
-	if Dark.Success != ui.Hex("#8dd7ae") || Dark.SuccessSolid == Dark.Success {
+	if Dark.Success != ui.Hex("#64db9e") || Dark.SuccessSolid == Dark.Success {
 		t.Errorf("Dark.Success %+v must stay the mint for text and tints, apart from the solid", Dark.Success)
 	}
 	if Light.CallLive != Light.Success || Dark.CallHeld != Dark.Warning || Dark.CallRinging != Dark.Info || Light.CallRinging != Light.Accent {

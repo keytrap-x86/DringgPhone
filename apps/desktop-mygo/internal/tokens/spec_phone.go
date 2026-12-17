@@ -20,6 +20,10 @@ const (
 	BreakpointMedium float32 = 680
 	BreakpointWide   float32 = 1000
 	Hysteresis       float32 = 16
+	// TextScaleMin and TextScaleMax bound the OS text scale factor (Windows
+	// Accessibility -> Text size, e.g. 120% or 150%) applied to kit typography.
+	TextScaleMin float32 = 0.85
+	TextScaleMax float32 = 1.6
 )
 
 // Title bar and window controls (docs/ui-spec.md 2.1, 3.2). The bar is
@@ -115,15 +119,19 @@ var NavLabel = TextStyle{Size: 11, LineHeight: 1.3, Weight: WeightMedium}
 // NavBadgeText is the count of a nav badge: 10 semibold, tabular.
 var NavBadgeText = TextStyle{Size: 10, LineHeight: 1.2, Weight: WeightSemibold6, Tabular: true}
 
-// Dial keys (docs/ui-spec.md 3.1, 8.2): 72x56 in the compact layout, 88x60 in
-// the roomy compact one (W >= 480) and 96x64 in the wide one.
+// Dial keys (docs/ui-spec.md 3.1, 8.2): 80x44 on short zoomed viewports,
+// 72x56 in the compact layout, 88x60 in the roomy compact one (W >= 480)
+// and 96x64 in the wide one.
 const (
+	KeyShortWidth, KeyShortHeight     float32 = 80, 44
 	KeyCompactWidth, KeyCompactHeight float32 = 72, 56
 	KeyRoomyWidth, KeyRoomyHeight     float32 = 88, 60
 	KeyWideWidth, KeyWideHeight       float32 = 96, 64
-	// KeyGap is the gap between keys (compact and roomy); KeyGapWide the wide one.
-	KeyGap     float32 = 8
-	KeyGapWide float32 = 12
+	// KeyGapShort is the gap for short keys; KeyGap is the gap between keys
+	// (compact and roomy); KeyGapWide the wide one.
+	KeyGapShort float32 = 6
+	KeyGap      float32 = 8
+	KeyGapWide  float32 = 12
 	// KeyFlash is the pressed flash of a key, also for a typed digit (docs/ui-spec.md 10).
 	KeyFlash = MotionFlash
 	// KeyRoomyMinWidth is the window width from which the compact layout uses

@@ -388,24 +388,19 @@ func (d *Dest) registrationNotice(c *ui.Context, env theme.Env, loc i18n.Localiz
 		kit.Text(c, n.Text, tokens.InlineNotice).TextColor(env.P.TextSecondary).Role(ui.RoleStatus)
 		if tech, ok := n.TechnicalDetail.Get(); ok && tech != "" {
 			open := d.acc.techOpen[a.Profile]
-			icon := kit.IconChevronRight
-			if open {
-				icon = kit.IconChevronDown
-			}
-			if kit.Button(c, kit.ButtonProps{
-				Key:     "tech-details",
-				Label:   loc.S(i18n.TechnicalDetails),
-				Variant: kit.VariantGhost,
-				Size:    kit.SizeSm,
-				Icon:    icon,
-			}).AlignSelf(ui.Start).Clicked() {
+			kit.Disclosure(c, kit.DisclosureProps{
+				Key:   "tech-" + a.Profile.String(),
+				Label: loc.S(i18n.TechnicalDetails),
+				Open:  &open,
+				Body: func() {
+					help(c, env, present.Sanitize(tech, 200))
+				},
+			})
+			if open != d.acc.techOpen[a.Profile] {
 				if d.acc.techOpen == nil {
 					d.acc.techOpen = map[domain.UUID]bool{}
 				}
-				d.acc.techOpen[a.Profile] = !open
-			}
-			if open {
-				help(c, env, present.Sanitize(tech, 200))
+				d.acc.techOpen[a.Profile] = open
 			}
 		}
 		for _, act := range n.Actions {

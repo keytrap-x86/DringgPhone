@@ -14,6 +14,7 @@ func measureLine(c *ui.Context, text string, s tokens.TextStyle) float32 {
 	if text == "" {
 		return 0
 	}
+	s = scaledStyle(c, s)
 	sp := ui.Span{Text: text, Font: s.Family(), Size: s.Size, Weight: s.Weight, LetterSpacing: s.LetterSpacingDIP(), NoLetterSpacing: s.LetterSpacingDIP() == 0}
 	if s.Tabular {
 		sp.Features = "tnum"

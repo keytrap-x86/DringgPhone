@@ -7,47 +7,111 @@ import UIKit
 /// "Add account".
 @MainActor
 final class AccountStatusPanel: UIStackView {
+    private struct ItemSignature: Equatable {
+        let profileID: UUID
+        let engineID: AccountID?
+        let title: String
+        let presentation: StatePresentation
+        let notice: AccountNotice?
+    }
+
+    private struct RenderSignature: Equatable {
+        let starting: Bool
+        let items: [ItemSignature]
+    }
+
     private let env: AppEnvironment
+    private var lastSignature: RenderSignature?
 
     init(env: AppEnvironment) {
         self.env = env
         super.init(frame: .zero)
         axis = .vertical
+        alignment = .center
         spacing = DGSpace.s2
     }
     required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     func render() {
-        arrangedSubviews.forEach { $0.removeFromSuperview() }
         let state = env.store.state
-        if case .starting = state.engine { return }
+        let starting: Bool = if case .starting = state.engine { true } else { false }
+        let items: [ItemSignature] = starting ? [] : state.profiles.map { p in
+            let reg = state.registration(of: p)
+            let presentation = RegistrationPresentation.make(
+                state: reg?.registration ?? .none,
+                sipStatus: reg?.lastSIPStatus ?? 0,
+                reason: reg?.lastReason ?? "",
+                network: state.network
+            )
+            let notice = Self.notice(for: p, reg: reg, network: state.network)
+            return ItemSignature(profileID: p.id, engineID: p.engineID, title: p.settings.title, presentation: presentation, notice: notice)
+        }
+        let signature = RenderSignature(starting: starting, items: items)
+        guard signature != lastSignature else { return }
+        lastSignature = signature
+
+        arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if starting { return }
         guard !state.profiles.isEmpty else {
             let n = NoticeView()
             let addAccount: @MainActor () -> Void = { [weak self] in self?.env.navigation.addAccountRequested = true }
             n.apply(kind: .info, text: L("Add an account to make calls."), symbol: "person.crop.circle.badge.plus",
                     actions: [(L("Add Account"), addAccount)])
             addArrangedSubview(n)
+            n.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
             return
         }
-        for p in state.profiles {
-            let reg = state.registration(of: p)
-            let badge = StateBadgeView()
-            badge.apply(RegistrationPresentation.make(state: reg?.registration ?? .none, sipStatus: reg?.lastSIPStatus ?? 0,
-                                                      reason: reg?.lastReason ?? "", network: state.network))
-            let title = UILabel.dg(.caption, color: DGColor.textSecondary)
-            title.text = p.settings.title
-            title.lineBreakMode = .byTruncatingMiddle
-            let row = UIStackView(arrangedSubviews: [badge, title])
-            row.axis = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? .vertical : .horizontal
-            row.alignment = .leading
-            row.spacing = DGSpace.s2
-            row.isAccessibilityElement = true
-            row.accessibilityLabel = "\(p.settings.title): \(badge.accessibilityLabel ?? "")"
-            addArrangedSubview(row)
-            if let notice = Self.notice(for: p, reg: reg, network: state.network) {
-                addArrangedSubview(makeNotice(notice, profile: p))
+        for (p, item) in zip(state.profiles, items) {
+            let pill = makeStatusCapsule(profile: p, presentation: item.presentation)
+            addArrangedSubview(pill)
+            if let notice = item.notice {
+                let n = makeNotice(notice, profile: p)
+                addArrangedSubview(n)
+                n.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
             }
         }
+    }
+
+    private func makeStatusCapsule(
+        profile p: AccountProfile,
+        presentation: StatePresentation
+    ) -> UIView {
+        let glass = GlassPillView(style: .adaptive)
+        let tone = DGLiquidPalette.color(for: presentation.color)
+        let statusVisual: UIView
+        switch presentation.icon {
+        case .spinner:
+            let spinner = UIActivityIndicatorView(style: .medium)
+            spinner.color = tone
+            spinner.transform = CGAffineTransform(scaleX: 0.72, y: 0.72)
+            spinner.startAnimating()
+            statusVisual = spinner
+        case .symbol(let name), .ringing(let name):
+            let icon = UIImageView(image: UIImage(systemName: name))
+            icon.tintColor = tone
+            icon.contentMode = .scaleAspectFit
+            icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .caption1)
+            icon.setContentHuggingPriority(.required, for: .horizontal)
+            icon.setContentCompressionResistancePriority(.required, for: .horizontal)
+            statusVisual = icon
+        }
+
+        let textLabel = UILabel.dg(.caption, color: DGLiquidPalette.inkPrimary)
+        textLabel.text = "\(p.settings.title) \u{00B7} \(presentation.text)"
+        textLabel.lineBreakMode = .byTruncatingMiddle
+
+        let row = UIStackView(arrangedSubviews: [statusVisual, textLabel])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = 6
+        glass.contentView.addSubview(row)
+        row.pin(to: glass.contentView, insets: NSDirectionalEdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
+
+        glass.isAccessibilityElement = true
+        glass.accessibilityTraits = .staticText
+        glass.accessibilityLabel = "\(p.settings.title): \(presentation.text)"
+        glass.accessibilityHint = presentation.detail
+        return glass
     }
 
     /// What to show under an account: the shared `RegistrationNotice`, plus the two cases where the account never reached the

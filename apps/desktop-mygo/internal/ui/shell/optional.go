@@ -7,6 +7,7 @@ import (
 
 	"dringgphone/desktop/internal/app"
 	"dringgphone/desktop/internal/core/domain"
+	"dringgphone/desktop/internal/ui/vm"
 )
 
 // The OPTIONAL interfaces of a destination. A destination implements the ones it needs; the shell finds them with a type
@@ -158,12 +159,8 @@ func (w *Window) leave(name string, then func()) bool {
 // ringingNow reads the core's latest snapshot, not the one the last frame drew: the answer of a call asks for the move to Calls in
 // the callback that follows the answer, which can come before the frame that shows the call as answered.
 func (w *Window) ringingNow() bool {
-	for _, c := range w.core.Snapshot().State.LiveCalls() {
-		if c.State == domain.CallIncoming {
-			return true
-		}
-	}
-	return false
+	snap := w.core.Snapshot()
+	return vm.Ringing(snap.State, snap.Handoff)
 }
 
 // PendingMove implements Services.

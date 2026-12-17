@@ -87,10 +87,10 @@ func TestLookTable(t *testing.T) {
 	check("default light fg", l.Foreground, ui.Hex("#ffffff"))
 	check("default light hover", ButtonLook(light, VariantDefault, hover).Background, ui.Hex("#013dc4").Alpha(0.9))
 	d := ButtonLook(dark, VariantDefault, rest)
-	check("default dark bg", d.Background, ui.Hex("#8db4ff"))
-	check("default dark fg", d.Foreground, ui.Hex("#0a193d"))
+	check("default dark bg", d.Background, ui.Hex("#75aeff"))
+	check("default dark fg", d.Foreground, ui.Hex("#07152e"))
 	check("destructive light", ButtonLook(light, VariantDestructive, rest).Background, ui.Hex("#c52c43"))
-	check("destructive dark (60%)", ButtonLook(dark, VariantDestructive, rest).Background, ui.Hex("#c52c43").Alpha(0.6))
+	check("destructive dark (full strength >= 3:1)", ButtonLook(dark, VariantDestructive, rest).Background, ui.Hex("#c52c43"))
 	check("destructive hover 90%", ButtonLook(dark, VariantDestructive, hover).Background, ui.Hex("#c52c43").Alpha(0.9))
 	check("destructive ring light", ButtonLook(light, VariantDestructive, rest).Ring, light.P.Focus)
 	check("destructive ring dark", ButtonLook(dark, VariantDestructive, rest).Ring, dark.P.Focus)
@@ -103,8 +103,8 @@ func TestLookTable(t *testing.T) {
 	oh := ButtonLook(light, VariantOutline, hover)
 	check("outline hover bg", oh.Background, ui.Hex("#f5f5f4"))
 	check("outline hover fg", oh.Foreground, ui.Hex("#013dc4"))
-	check("outline dark border", ButtonLook(dark, VariantOutline, rest).Border, ui.Hex("#737373"))
-	check("outline dark bg (input 30%)", ButtonLook(dark, VariantOutline, rest).Background, ui.Hex("#737373").Alpha(0.3))
+	check("outline dark border", ButtonLook(dark, VariantOutline, rest).Border, ui.Hex("#768399"))
+	check("outline dark bg (raised)", ButtonLook(dark, VariantOutline, rest).Background, ui.Hex("#151a23"))
 	check("secondary", ButtonLook(light, VariantSecondary, rest).Background, ui.Hex("#f5f5f4"))
 	check("secondary fg", ButtonLook(light, VariantSecondary, rest).Foreground, ui.Hex("#57534e"))
 	check("secondary hover 80%", ButtonLook(light, VariantSecondary, hover).Background, ui.Hex("#f5f5f4").Alpha(0.8))
@@ -114,7 +114,7 @@ func TestLookTable(t *testing.T) {
 		t.Error("ghost has no shadow")
 	}
 	check("ghost hover bg", ButtonLook(light, VariantGhost, hover).Background, ui.Hex("#f5f5f4"))
-	check("ghost dark hover (accent/50)", ButtonLook(dark, VariantGhost, hover).Background, ui.Hex("#242424").Alpha(0.5))
+	check("ghost dark hover (accent/50)", ButtonLook(dark, VariantGhost, hover).Background, ui.Hex("#1a2c4a").Alpha(0.5))
 	lk := ButtonLook(light, VariantLink, hover)
 	if !lk.Underline || lk.Foreground != ui.Hex("#013dc4") || ButtonLook(light, VariantLink, rest).Underline {
 		t.Errorf("link %+v", lk)
@@ -252,12 +252,17 @@ func TestFocusRingOnKeyboardFocusOnly(t *testing.T) {
 	}
 }
 
-func TestDisabledIsHalfOpaque(t *testing.T) {
-	h, tt := newHarness(t, ButtonProps{Label: "Connexion", Disabled: true}, kittest.Options{})
-	x, y := pad(h.bounds)
-	want := ui.Hex("#013dc4").Alpha(0.5).Over(tokens.Light.Surface)
-	if got := kittest.Pixel(tt, x, y); !kittest.Near(got, want, 4) {
-		t.Errorf("disabled fill %+v, want half opacity %+v", got, want)
+func TestDisabledSolidUsesNeutralMutedFill(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		h, tt := newHarness(t, ButtonProps{Label: "Connexion", Disabled: true}, kittest.Options{Dark: dark})
+		x, y := pad(h.bounds)
+		want, _, ok := DisabledSolidLook(theme.ForPalette(dark, false), VariantDefault)
+		if !ok {
+			t.Fatalf("dark=%v: no disabled solid look", dark)
+		}
+		if got := kittest.Pixel(tt, x, y); !kittest.Near(got, want, 4) {
+			t.Errorf("dark=%v: disabled fill %+v, want neutral muted %+v", dark, got, want)
+		}
 	}
 }
 
@@ -275,7 +280,7 @@ func TestBarButtonLook(t *testing.T) {
 	if bg != ui.Hex("#c52c43") || fg != ui.Hex("#ffffff") {
 		t.Errorf("close hover %+v %+v", bg, fg)
 	}
-	if bg, _ = BarButtonLook(theme.ForPalette(true, false), false, State{Hovered: true}); bg != ui.Hex("#2a2a2a") {
+	if bg, _ = BarButtonLook(theme.ForPalette(true, false), false, State{Hovered: true}); bg != ui.Hex("#252d3d") {
 		t.Errorf("dark hover %+v", bg)
 	}
 	if bg, _ = BarButtonLook(light, false, State{Hovered: true, Disabled: true}); bg != ui.Transparent {

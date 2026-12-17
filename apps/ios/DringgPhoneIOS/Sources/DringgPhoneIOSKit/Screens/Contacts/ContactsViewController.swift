@@ -3,9 +3,75 @@ import DringgKit
 import UIKit
 import UniformTypeIdentifiers
 
+@MainActor
+private final class ContactCell: UITableViewCell {
+    static let id = "contact"
+    private let avatar = MonogramAvatarView(size: 38, style: .tinted)
+    private let nameLabel = UILabel.dg(.body, color: DGLiquidPalette.inkPrimary)
+    private let detailLabel = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary)
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = DGLiquidPalette.card
+        nameLabel.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont.systemFont(ofSize: 16, weight: .semibold))
+        nameLabel.textColor = DGLiquidPalette.inkPrimary
+        let textStack = UIStackView(arrangedSubviews: [nameLabel, detailLabel])
+        textStack.axis = .vertical
+        textStack.spacing = 2
+        let row = UIStackView(arrangedSubviews: [avatar, textStack])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = DGSpace.s3
+        contentView.addSubview(row)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let m = contentView.layoutMarginsGuide
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: m.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: m.trailingAnchor),
+            row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
+            row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -10),
+            contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.row + 4),
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func apply(contact: Contact, availability: PresenceState, presentation: StatePresentation) {
+        avatar.configure(name: contact.name)
+        let dotColor: UIColor? = switch availability {
+        case .available: DGLiquidPalette.callGreen
+        case .busy, .ringing, .inCall: DGLiquidPalette.endRed
+        case .away: DGLiquidPalette.warnAmber
+        case .offline: DGLiquidPalette.inkTertiary
+        case .unknown, .unrecognized: nil
+        }
+        avatar.setPresenceDot(color: dotColor, cardBackground: DGLiquidPalette.card)
+        nameLabel.text = contact.name
+        let detail = NSMutableAttributedString(
+            string: contact.address + "\n",
+            attributes: [.foregroundColor: DGLiquidPalette.inkSecondary]
+        )
+        detail.append(NSAttributedString(string: presentation.text, attributes: [.foregroundColor: DGLiquidPalette.color(for: presentation.color)]))
+        detailLabel.attributedText = detail
+    }
+}
+
 /// The app's own address book. Import/export use Files; no system Contacts permission is needed.
 @MainActor
 final class ContactsViewController: UITableViewController, UISearchResultsUpdating, UIDocumentPickerDelegate {
+    private struct RowSignature: Equatable {
+        let id: UUID
+        let name: String
+        let address: String
+        let state: PresenceState
+        let presentation: StatePresentation
+        let hasPickup: Bool
+    }
+
+    private struct TableSignature: Equatable {
+        let rows: [RowSignature]
+        let presenceLimitReached: Bool
+    }
+
     private let env: AppEnvironment
     private let search = UISearchController(searchResultsController: nil)
     private let emptyStateView = EmptyStateView()
@@ -15,6 +81,7 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
     /// the extension is dialable and a line is free (shared `PickupPresentation`).
     private var pickups: [UUID: PickupAction] = [:]
     private var subscriptions: [UUID: (AccountID?, PresenceState)] = [:]
+    private var lastTableSignature: TableSignature?
     private var presenceVisible = false
     private var presenceLimitReached = false
     private var observation: ObservationLoop?
@@ -25,16 +92,20 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
 
     init(env: AppEnvironment) {
         self.env = env
-        super.init(style: .plain)
+        super.init(style: .insetGrouped)
         title = L("Contacts")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        tableView.backgroundColor = .dg(DGColor.bg)
+        tableView.register(ContactCell.self, forCellReuseIdentifier: ContactCell.id)
+        tableView.backgroundColor = DGLiquidPalette.canvas
+        tableView.separatorColor = DGLiquidPalette.hairline
+        tableView.separatorInsetReference = .fromAutomaticInsets
+        tableView.separatorInset = UIEdgeInsets(top: 0, left: 38 + DGSpace.s3, bottom: 0, right: 0)
         tableView.rowHeight = UITableView.automaticDimension
-        tableView.estimatedRowHeight = DGMobile.row
+        tableView.estimatedRowHeight = DGMobile.row + 8
         search.searchResultsUpdater = self
         search.obscuresBackgroundDuringPresentation = false
         search.searchBar.placeholder = L("Search contacts")
@@ -73,7 +144,23 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
             if a.shown { pickups[c.id] = a }
         }
         presenceLimitReached = presence.limitReached
-        tableView.reloadData()
+        let tableSignature = TableSignature(
+            rows: rows.map { c in
+                RowSignature(
+                    id: c.id,
+                    name: c.name,
+                    address: c.address,
+                    state: subscriptions[c.id]?.1 ?? .unknown,
+                    presentation: availability[c.id] ?? ContactPresencePresentation.make(.unknown),
+                    hasPickup: pickups[c.id] != nil
+                )
+            },
+            presenceLimitReached: presenceLimitReached
+        )
+        if tableSignature != lastTableSignature {
+            lastTableSignature = tableSignature
+            tableView.reloadData()
+        }
         let enabled = model.loaded && !model.busy && !fileBusy && !calling
         if let loadError {
             emptyStateView.apply(symbol: "exclamationmark.triangle", title: loadError)
@@ -170,37 +257,31 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
         return L("Availability depends on your provider and the contact’s privacy settings. Unknown means no status has been shared.")
     }
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "contact") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "contact")
+        let cell = tableView.dequeueReusableCell(withIdentifier: ContactCell.id, for: indexPath) as! ContactCell
         let contact = rows[indexPath.row]
+        let state = subscriptions[contact.id]?.1 ?? .unknown
         let presence = availability[contact.id] ?? ContactPresencePresentation.make(.unknown)
-        var content = cell.defaultContentConfiguration()
-        content.text = contact.name
-        let detail = NSMutableAttributedString(string: contact.address + "\n", attributes: [.foregroundColor: UIColor.dg(DGColor.textSecondary)])
-        detail.append(NSAttributedString(string: presence.text, attributes: [.foregroundColor: UIColor.dg(presence.color)]))
-        content.secondaryAttributedText = detail
-        content.textProperties.font = DGFont.font(.body)
-        content.secondaryTextProperties.font = DGFont.font(.caption)
-        content.secondaryTextProperties.color = .dg(DGColor.textSecondary)
-        content.secondaryTextProperties.numberOfLines = 0
-        content.image = UIImage(systemName: "person.crop.circle")
-        cell.contentConfiguration = content
-        cell.backgroundColor = .dg(DGColor.bg)
+        cell.apply(contact: contact, availability: state, presentation: presence)
+        cell.backgroundColor = DGLiquidPalette.card
         cell.accessoryType = .disclosureIndicator
         cell.accessoryView = nil
-        cell.accessibilityCustomActions = nil
+        var customActions: [UIAccessibilityCustomAction] = []
         if pickups[contact.id] != nil {
             let b = UIButton(configuration: Self.pickupButtonConfiguration(), primaryAction: UIAction { [weak self] _ in self?.pickUp(contact) })
             b.accessibilityLabel = PickupPresentation.actionAccessibility(name: contact.name)
             b.sizeToFit()
             b.frame.size.height = max(b.frame.height, DGMobile.touchTarget)
             cell.accessoryView = b
-            cell.accessibilityCustomActions = [UIAccessibilityCustomAction(name: PickupPresentation.actionAccessibility(name: contact.name)) { [weak self] _ in
+            customActions.append(UIAccessibilityCustomAction(name: PickupPresentation.actionAccessibility(name: contact.name)) { [weak self] _ in
                 self?.pickUp(contact); return true
-            }]
+            })
         }
-        cell.accessibilityIdentifier = "contact-\(contact.id.uuidString)"
-        cell.accessibilityLabel = "\(contact.name), \(contact.address), \(presence.text)"
-        cell.accessibilityHint = L("Opens contact details and actions.")
+        cell.configureInteractiveSummaryAccessibility(
+            label: "\(contact.name), \(contact.address), \(presence.text)",
+            hint: L("Opens contact details and actions."),
+            customActions: customActions,
+            identifier: "contact-\(contact.id.uuidString)"
+        )
         return cell
     }
     static func pickupButtonConfiguration() -> UIButton.Configuration {
@@ -209,8 +290,8 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
         cfg.image = UIImage(systemName: "phone.arrow.down.left")
         cfg.imagePadding = DGSpace.s1
         cfg.cornerStyle = .capsule
-        cfg.baseBackgroundColor = .dg(DGColor.stateOk)
-        cfg.baseForegroundColor = .dg(DGColor.onAccent)
+        cfg.baseBackgroundColor = DGLiquidPalette.callGreen
+        cfg.baseForegroundColor = DGLiquidPalette.onCallGreen
         return cfg
     }
 
@@ -239,8 +320,11 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
                     let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
                     picker.delegate = self
                     present(picker, animated: true)
-                } catch { report(error) }
-                fileBusy = false; render()
+                } catch {
+                    report(error)
+                    fileBusy = false
+                    render()
+                }
             }
         } catch { report(error) }
     }
@@ -248,6 +332,8 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         if let exported = exportURL {
             exportURL = nil
+            fileBusy = false
+            render()
             Task { await ContactsDocumentFiles.cleanup(exported) }
             return
         }
@@ -265,7 +351,12 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
         }
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        if let url = exportURL { exportURL = nil; Task { await ContactsDocumentFiles.cleanup(url) } }
+        if let url = exportURL {
+            exportURL = nil
+            fileBusy = false
+            render()
+            Task { await ContactsDocumentFiles.cleanup(url) }
+        }
     }
     private func report(_ error: Error) {
         showError(PresentableError(title: L("Contacts"), detail: error.localizedDescription))
@@ -273,7 +364,7 @@ final class ContactsViewController: UITableViewController, UISearchResultsUpdati
 }
 
 @MainActor
-final class ContactEditorViewController: UITableViewController, UIAdaptivePresentationControllerDelegate {
+final class ContactEditorViewController: UITableViewController, UIAdaptivePresentationControllerDelegate, UITextViewDelegate {
     private let env: AppEnvironment
     private let original: Contact?
     private let identity: UUID
@@ -282,6 +373,13 @@ final class ContactEditorViewController: UITableViewController, UIAdaptivePresen
     private let notes = UITextView()
     private var fieldViews: [FormField] = []
     private var saving = false
+
+    var isDirty: Bool {
+        (name.text ?? "") != (original?.name ?? "") ||
+            (address.text ?? "") != (original?.address ?? "") ||
+            (email.text ?? "") != (original?.email ?? "") ||
+            (notes.text ?? "") != (original?.notes ?? "")
+    }
 
     init(env: AppEnvironment, contact: Contact?, onCall: @escaping @MainActor (Contact) -> Void) {
         self.env = env; self.original = contact; self.identity = contact?.id ?? UUID(); self.onCall = onCall
@@ -293,7 +391,8 @@ final class ContactEditorViewController: UITableViewController, UIAdaptivePresen
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        tableView.backgroundColor = .dg(DGColor.bg)
+        tableView.backgroundColor = DGLiquidPalette.canvas
+        tableView.separatorColor = DGLiquidPalette.hairline
         tableView.keyboardDismissMode = .interactive
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: L("Cancel"), primaryAction: UIAction { [weak self] _ in self?.cancel() })
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Save"), primaryAction: UIAction { [weak self] _ in self?.save() })
@@ -304,10 +403,15 @@ final class ContactEditorViewController: UITableViewController, UIAdaptivePresen
         email.keyboardType = .emailAddress
         for (field, identifier) in [(name, "contact-name"), (address, "contact-address"), (email, "contact-email")] {
             field.font = DGFont.font(.body); field.adjustsFontForContentSizeCategory = true
+            field.textColor = DGLiquidPalette.inkPrimary
             field.accessibilityIdentifier = identifier
             field.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+            field.addAction(UIAction { [weak self] _ in self?.updateDirtyState() }, for: .editingChanged)
         }
         notes.font = DGFont.font(.body); notes.adjustsFontForContentSizeCategory = true
+        notes.textColor = DGLiquidPalette.inkPrimary
+        notes.backgroundColor = .clear
+        notes.delegate = self
         notes.accessibilityIdentifier = "contact-notes"
         notes.isScrollEnabled = true
         notes.heightAnchor.constraint(greaterThanOrEqualToConstant: 96).isActive = true
@@ -317,8 +421,29 @@ final class ContactEditorViewController: UITableViewController, UIAdaptivePresen
             FormField(title: L("Email (optional)"), control: email),
             FormField(title: L("Notes (optional)"), control: notes),
         ]
-        isModalInPresentation = true
-        navigationController?.isModalInPresentation = true
+        updateDirtyState()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.presentationController?.delegate = self
+        presentationController?.delegate = self
+        updateDirtyState()
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+        updateDirtyState()
+    }
+
+    private func updateDirtyState() {
+        let block = isDirty || saving
+        isModalInPresentation = block
+        navigationController?.isModalInPresentation = block
+    }
+
+    func presentationControllerDidAttemptToDismiss(_ presentationController: UIPresentationController) {
+        guard !saving else { return }
+        confirmDiscard()
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int { original == nil ? 1 : 2 }
@@ -328,10 +453,11 @@ final class ContactEditorViewController: UITableViewController, UIAdaptivePresen
     }
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        cell.backgroundColor = DGLiquidPalette.card
         if indexPath.section == 1 {
             let actionTitle = [L("Call"), L("Copy Number or Address"), L("Delete contact")][indexPath.row]
             cell.textLabel?.text = actionTitle
-            cell.textLabel?.textColor = indexPath.row == 2 ? .dg(DGColor.stateError) : view.tintColor
+            cell.textLabel?.textColor = indexPath.row == 2 ? DGLiquidPalette.missedText : DGLiquidPalette.accent
             cell.textLabel?.font = DGFont.font(.body)
             cell.textLabel?.adjustsFontForContentSizeCategory = true
             cell.configureInteractiveActionAccessibility(
@@ -374,12 +500,24 @@ final class ContactEditorViewController: UITableViewController, UIAdaptivePresen
         }
     }
 
-    private func cancel() { guard !saving else { return }; dismiss(animated: true) }
+    private func cancel() {
+        guard !saving else { return }
+        if isDirty { confirmDiscard() } else { dismiss(animated: true) }
+    }
+
+    private func confirmDiscard() {
+        let alert = UIAlertController(title: L("Discard changes?"), message: L("You have unsaved changes."), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L("Keep Editing"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Discard"), style: .destructive) { [weak self] _ in self?.dismiss(animated: true) })
+        present(alert, animated: true)
+    }
+
     private func setSaving(_ value: Bool) {
         saving = value
         navigationItem.leftBarButtonItem?.isEnabled = !value
         navigationItem.rightBarButtonItem?.isEnabled = !value
         tableView.isUserInteractionEnabled = !value
+        updateDirtyState()
     }
     private func save() {
         guard !saving else { return }

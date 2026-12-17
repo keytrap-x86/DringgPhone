@@ -104,7 +104,7 @@ func (d *Dest) transferView(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 		},
 		Search: func() {
 			r := kit.SearchField(c, kit.SearchFieldProps{Key: "tsearch", Value: &t.search, Placeholder: loc.T(i18n.ContactsSearch), AccessLabel: loc.T(i18n.ContactsSearch),
-				ClearLabel: uistr.T(loc, uistr.TransferClearSearch)})
+				ClearLabel: uistr.T(loc, uistr.TransferClearSearch), PassEmptyEscape: true})
 			if r.Changed {
 				t.due = c.Now().Add(searchDelay)
 			}
@@ -148,6 +148,9 @@ func (d *Dest) contactQuery(c *ui.Context, t *transferPanel) {
 	t.asked = q
 	var groups []intents.TransferContact
 	d.svc.SlowJob(func(e *app.Env) {
+		if !e.Contacts.Loaded() {
+			_ = e.Contacts.Load()
+		}
 		matches := e.Contacts.Search(q)
 		groups = intents.GroupTransferContacts(matches, e.Contacts.Search(""), tokens.TransferMaxResult)
 	}, func() {

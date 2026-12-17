@@ -39,6 +39,16 @@ object DringgIcons {
     val Resume: ImageVector get() = Icons.Filled.PlayArrow
     val Back: ImageVector get() = Icons.AutoMirrored.Filled.ArrowBack
     val ChevronDown = vector("ChevronDown", "M7.41,8.59L12,13.17l4.59,-4.58L18,10l-6,6 -6,-6z")
+    val ChevronRight: ImageVector = ImageVector.Builder(
+        name = "ChevronRight",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+        autoMirror = true,
+    ).apply {
+        addPath(pathData = addPathNodes("M10,6L8.59,7.41 13.17,12l-4.58,4.59L10,18l6,-6z"), fill = SolidColor(Color.Black))
+    }.build()
     val Contacts = vector("Contacts", "M12,12a4,4 0,1 0,0 -8a4,4 0,0 0,0 8zM4,20v-2c0,-3 4,-5 8,-5s8,2 8,5v2z")
 
     val Mic = vector(

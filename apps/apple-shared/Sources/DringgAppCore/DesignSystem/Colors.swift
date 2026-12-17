@@ -50,28 +50,28 @@ public struct ColorToken: Sendable, Hashable {
 /// Every colour token from docs/design/tokens.json. Names match the spec (kebab-case -> camelCase).
 public enum DGColor {
     // 5.1 surfaces and text
-    public static let bg = ColorToken("bg", light: 0xF5F5F4, dark: 0x121212, highContrastLight: 0xF5F5F4, highContrastDark: 0x0A0A0A)
-    public static let surface = ColorToken("surface", light: 0xFFFFFF, dark: 0x121212, highContrastLight: 0xFFFFFF, highContrastDark: 0x121212)
-    public static let surfaceRaised = ColorToken("surface-raised", light: 0xFFFFFF, dark: 0x1A1A1A, highContrastLight: 0xFFFFFF, highContrastDark: 0x1E1E1E)
-    public static let surfaceSunken = ColorToken("surface-sunken", light: 0xF5F5F4, dark: 0x242424, highContrastLight: 0xE7E5E4, highContrastDark: 0x080808)
-    public static let borderSubtle = ColorToken("border-subtle", light: 0xE7E5E4, dark: 0x393939, highContrastLight: 0x736D67, highContrastDark: 0x787878)
-    public static let borderStrong = ColorToken("border-strong", light: 0x8A847F, dark: 0x737373, highContrastLight: 0x57524D, highContrastDark: 0xA6A6A6)
-    public static let text = ColorToken("text", light: 0x0C0A09, dark: 0xF5F5F5, highContrastLight: 0x000000, highContrastDark: 0xFFFFFF)
-    public static let textSecondary = ColorToken("text-secondary", light: 0x57534E, dark: 0xD4D4D4, highContrastLight: 0x2E2B28, highContrastDark: 0xE5E5E5)
-    public static let textTertiary = ColorToken("text-tertiary", light: 0x635D57, dark: 0xA3A3A3, highContrastLight: 0x44403C, highContrastDark: 0xCCCCCC)
-    public static let accent = ColorToken("accent", light: 0x013DC4, dark: 0x8DB4FF, highContrastLight: 0x002D96, highContrastDark: 0xAEC9FF)
-    public static let onAccent = ColorToken("on-accent", light: 0xFFFFFF, dark: 0x0A193D)
-    public static let accentSubtle = ColorToken("accent-subtle", light: 0xEEF3FF, dark: 0x1E2A44, highContrastLight: 0xDBE6FF, highContrastDark: 0x243456)
-    public static let focus = ColorToken("focus", light: 0x013DC4, dark: 0x6E9BFF, highContrastLight: 0x002D96, highContrastDark: 0xAEC9FF)
+    public static let bg = ColorToken("bg", light: 0xF5F5F4, dark: 0x0E1116, highContrastLight: 0xF5F5F4, highContrastDark: 0x080A0E)
+    public static let surface = ColorToken("surface", light: 0xFFFFFF, dark: 0x0E1116, highContrastLight: 0xFFFFFF, highContrastDark: 0x0E1116)
+    public static let surfaceRaised = ColorToken("surface-raised", light: 0xFFFFFF, dark: 0x151A23, highContrastLight: 0xFFFFFF, highContrastDark: 0x181E29)
+    public static let surfaceSunken = ColorToken("surface-sunken", light: 0xF5F5F4, dark: 0x1D2431, highContrastLight: 0xE7E5E4, highContrastDark: 0x06080C)
+    public static let borderSubtle = ColorToken("border-subtle", light: 0xE7E5E4, dark: 0x273040, highContrastLight: 0x736D67, highContrastDark: 0x7D889C)
+    public static let borderStrong = ColorToken("border-strong", light: 0x8A847F, dark: 0x768399, highContrastLight: 0x57524D, highContrastDark: 0xA8B4C9)
+    public static let text = ColorToken("text", light: 0x0C0A09, dark: 0xF0F3F9, highContrastLight: 0x000000, highContrastDark: 0xFFFFFF)
+    public static let textSecondary = ColorToken("text-secondary", light: 0x57534E, dark: 0xB4BFD2, highContrastLight: 0x2E2B28, highContrastDark: 0xE5EAF2)
+    public static let textTertiary = ColorToken("text-tertiary", light: 0x635D57, dark: 0x8E9AB0, highContrastLight: 0x44403C, highContrastDark: 0xCAD2E0)
+    public static let accent = ColorToken("accent", light: 0x013DC4, dark: 0x75AEFF, highContrastLight: 0x002D96, highContrastDark: 0xA3C7FF)
+    public static let onAccent = ColorToken("on-accent", light: 0xFFFFFF, dark: 0x07152E)
+    public static let accentSubtle = ColorToken("accent-subtle", light: 0xEEF3FF, dark: 0x1A2C4A, highContrastLight: 0xDBE6FF, highContrastDark: 0x21375C)
+    public static let focus = ColorToken("focus", light: 0x013DC4, dark: 0x629CFF, highContrastLight: 0x002D96, highContrastDark: 0xA3C7FF)
     // 5.2 semantic state colours
-    public static let stateOk = ColorToken("state-ok", light: 0x236E4E, dark: 0x8DD7AE, highContrastLight: 0x15573B, highContrastDark: 0xA3E4BE)
-    public static let stateWarn = ColorToken("state-warn", light: 0x8A601B, dark: 0xEAC17C, highContrastLight: 0x66450F, highContrastDark: 0xF3D195)
-    public static let stateError = ColorToken("state-error", light: 0xB22C40, dark: 0xFFA1AD, highContrastLight: 0x8F1C2E, highContrastDark: 0xFFB8C1)
-    public static let stateIncoming = ColorToken("state-incoming", light: 0x013DC4, dark: 0x8DB4FF, highContrastLight: 0x002D96, highContrastDark: 0xAEC9FF)
-    public static let stateEnded = ColorToken("state-ended", light: 0x635D57, dark: 0xA3A3A3, highContrastLight: 0x44403C, highContrastDark: 0xCCCCCC)
-    public static let destructive = ColorToken("destructive", light: 0xB22C40, dark: 0xFFA1AD, highContrastLight: 0x8F1C2E, highContrastDark: 0xFFB8C1)
-    /// Text on a filled destructive button (#FFFFFF / #1A0505).
-    public static let onDestructive = ColorToken("on-destructive", light: 0xFFFFFF, dark: 0x1A0505)
+    public static let stateOk = ColorToken("state-ok", light: 0x236E4E, dark: 0x64DB9E, highContrastLight: 0x15573B, highContrastDark: 0x8BE8B7)
+    public static let stateWarn = ColorToken("state-warn", light: 0x8A601B, dark: 0xF0BE67, highContrastLight: 0x66450F, highContrastDark: 0xF7CF88)
+    public static let stateError = ColorToken("state-error", light: 0xB22C40, dark: 0xFF8A98, highContrastLight: 0x8F1C2E, highContrastDark: 0xFFADB7)
+    public static let stateIncoming = ColorToken("state-incoming", light: 0x013DC4, dark: 0x75AEFF, highContrastLight: 0x002D96, highContrastDark: 0xA3C7FF)
+    public static let stateEnded = ColorToken("state-ended", light: 0x635D57, dark: 0x8E9AB0, highContrastLight: 0x44403C, highContrastDark: 0xCAD2E0)
+    public static let destructive = ColorToken("destructive", light: 0xB22C40, dark: 0xFF8A98, highContrastLight: 0x8F1C2E, highContrastDark: 0xFFADB7)
+    /// Text on a filled destructive button (#FFFFFF / #1A0508).
+    public static let onDestructive = ColorToken("on-destructive", light: 0xFFFFFF, dark: 0x1A0508)
 
     public static let all: [ColorToken] = [
         bg, surface, surfaceRaised, surfaceSunken, borderSubtle, borderStrong, text, textSecondary,

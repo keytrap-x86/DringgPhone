@@ -14,11 +14,11 @@ final class MoveViewController: UITableViewController {
     private var initialised = false
     private var observation: ObservationLoop?
     private var ringItem: UIBarButtonItem!
-    private let footer = UILabel.dg(.caption, color: DGColor.textSecondary)
-    private let errorLabel = UILabel.dg(.caption, color: DGColor.stateError)
+    private let footer = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary)
+    private let errorLabel = UILabel.dg(.caption, color: DGLiquidPalette.missedText)
     private var sending = false
     /// While the sheet is open its account's devices are refreshed (the client allows one fetch every 5 s).
-    private var peersTimer: Timer?
+    private nonisolated(unsafe) var peersTimer: Timer?
 
     init(env: AppEnvironment, call: CallID) {
         self.env = env
@@ -29,15 +29,21 @@ final class MoveViewController: UITableViewController {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    deinit {
+        peersTimer?.invalidate()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .dg(DGColor.surfaceRaised)
+        view.backgroundColor = DGLiquidPalette.canvas
+        tableView.backgroundColor = DGLiquidPalette.canvas
+        tableView.separatorColor = DGLiquidPalette.hairline
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "device")
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         ringItem = UIBarButtonItem(title: HandoffPresentation.ringLabel, primaryAction: UIAction { [weak self] _ in self?.ring() })
         ringItem.style = .done
         navigationItem.rightBarButtonItem = ringItem
-        let hint = UILabel.dg(.caption, color: DGColor.textSecondary)
+        let hint = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary)
         hint.text = HandoffPresentation.panelHint
         let header = UIStackView(arrangedSubviews: [hint, errorLabel])
         header.axis = .vertical
@@ -120,7 +126,10 @@ final class MoveViewController: UITableViewController {
         content.text = c.label
         content.secondaryText = c.kind
         content.image = UIImage(systemName: c.isPhone ? "iphone" : "desktopcomputer")
-        content.textProperties.color = c.online ? .dg(DGColor.text) : .dg(DGColor.textTertiary)
+        content.textProperties.color = c.online ? DGLiquidPalette.inkPrimary : DGLiquidPalette.inkTertiary
+        content.secondaryTextProperties.color = DGLiquidPalette.inkSecondary
+        content.imageProperties.tintColor = c.online ? DGLiquidPalette.accent : DGLiquidPalette.inkTertiary
+        cell.backgroundColor = DGLiquidPalette.card
         cell.contentConfiguration = content
         let on = selected.contains(c.id)
         cell.accessoryType = on ? .checkmark : .none

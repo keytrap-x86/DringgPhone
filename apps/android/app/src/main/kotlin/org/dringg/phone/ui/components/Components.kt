@@ -3,18 +3,23 @@ package org.dringg.phone.ui.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.ui.res.stringResource
-import org.dringg.phone.R
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -28,6 +33,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -36,11 +43,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -52,37 +64,41 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke as StrokeStyle
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -106,36 +122,39 @@ import org.dringg.app.core.presentation.NoticeKind
 import org.dringg.app.core.presentation.RegistrationNotice
 import org.dringg.app.core.presentation.StateIcon
 import org.dringg.app.core.presentation.StatePresentation
+import org.dringg.phone.R
 import org.dringg.phone.ui.theme.DringgIcons
+import org.dringg.phone.ui.theme.LocalDringgExtendedColors
+import org.dringg.phone.ui.theme.LocalReducedMotion
 import org.dringg.phone.ui.theme.color
-import org.dringg.phone.ui.theme.pillTint
+import org.dringg.phone.ui.theme.monogramColorFor
+import org.dringg.phone.ui.theme.secondaryAuraColorFor
+import org.dringg.phone.ui.theme.stateColorsFor
 
-/** True when the user asked Android to remove animations (spec 4: reduced motion). */
+/** True when the user asked Android to remove animations (hoisted once in [org.dringg.phone.ui.theme.DringgTheme]). */
 @Composable
-fun reducedMotion(): Boolean {
-    val ctx = LocalContext.current
-    var reduced by remember(ctx) {
-        mutableStateOf(android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f)
-    }
-    LifecycleResumeEffect(ctx) {
-        reduced = android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        onPauseOrDispose { }
-    }
-    return reduced
-}
+@ReadOnlyComposable
+fun reducedMotion(): Boolean = LocalReducedMotion.current
 
 /**
- * Tinted state pill (spec 7 + refresh): icon (or spinner / ring pulse) and label text in the state colour on its opaque
- * tint; never colour alone. Grows with the font scale (no fixed height). The SIP detail is read by TalkBack.
+ * Tinted state pill: icon (or spinner / ring pulse) and label text in the semantic colour on its tinted container;
+ * never colour alone. Adapts automatically to the always-dark In-Call stage when [darkStage] is true.
  */
 @Composable
-fun StatePill(p: StatePresentation, modifier: Modifier = Modifier) {
-    val c = p.color.color()
+fun StatePill(p: StatePresentation, modifier: Modifier = Modifier, darkStage: Boolean = false) {
+    val extended = LocalDringgExtendedColors.current
+    val (fg, bg) = stateColorsFor(p.color, extended, darkStage = darkStage)
     val description = if (p.detail != null) "${p.text}, ${p.detail}" else p.text
+    val border = if (extended.isHighContrast) {
+        BorderStroke(1.dp, fg.copy(alpha = 0.65f))
+    } else if (darkStage) {
+        BorderStroke(0.5.dp, extended.stage.surfaceBorder)
+    } else null
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(Radius.PILL.dp))
-            .background(p.color.pillTint())
+            .background(bg)
+            .then(if (border != null) Modifier.border(border, RoundedCornerShape(Radius.PILL.dp)) else Modifier)
             .heightIn(min = MobileSize.PILL_HEIGHT.dp)
             .padding(horizontal = 10.dp, vertical = 3.dp)
             .clearAndSetSemantics { contentDescription = description },
@@ -144,9 +163,9 @@ fun StatePill(p: StatePresentation, modifier: Modifier = Modifier) {
     ) {
         when (val icon = p.icon) {
             StateIcon.Spinner ->
-                if (reducedMotion()) Icon(DringgIcons.Info, null, Modifier.size(14.dp), tint = c)
-                else CircularProgressIndicator(Modifier.size(12.dp), color = c, strokeWidth = 2.dp)
-            is StateIcon.Static -> Icon(DringgIcons.forState(icon.icon), null, Modifier.size(14.dp), tint = c)
+                if (reducedMotion()) Icon(DringgIcons.Info, null, Modifier.size(14.dp), tint = fg)
+                else CircularProgressIndicator(Modifier.size(12.dp), color = fg, strokeWidth = 2.dp)
+            is StateIcon.Static -> Icon(DringgIcons.forState(icon.icon), null, Modifier.size(14.dp), tint = fg)
             is StateIcon.Ringing -> {
                 val alpha = if (reducedMotion()) 1f else {
                     val t = rememberInfiniteTransition(label = "ring")
@@ -158,25 +177,143 @@ fun StatePill(p: StatePresentation, modifier: Modifier = Modifier) {
                     )
                     a
                 }
-                Icon(DringgIcons.forState(icon.icon), null, Modifier.size(14.dp).alpha(alpha), tint = c)
+                Icon(DringgIcons.forState(icon.icon), null, Modifier.size(14.dp).alpha(alpha), tint = fg)
             }
         }
-        Text(p.text, style = MaterialTheme.typography.labelMedium, color = c)
+        Text(p.text, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** Round badge with up to two initials on the accent tint (decorative: the name is always shown next to it). */
+/**
+ * Always-dark ambient stage shared across all in-call screens in Light and Dark mode.
+ * Uses [drawWithCache] so brushes are never reallocated per frame, and drops radial auras in high-contrast mode.
+ */
 @Composable
-fun InitialsBadge(initials: String, modifier: Modifier = Modifier, size: Int = MobileSize.AVATAR.toInt()) {
+fun AmbientCallStageBackdrop(
+    seed: String,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val stage = LocalDringgExtendedColors.current.stage
+    val primary = remember(seed) { monogramColorFor(seed) }
+    val secondary = remember(seed) { secondaryAuraColorFor(seed) }
     Box(
-        modifier = modifier
-            .size(size.dp)
-            .clip(CircleShape)
-            .background(Colors.ACCENT_SUBTLE.color())
-            .clearAndSetSemantics { },
+        modifier = modifier.drawWithCache {
+            if (!stage.useAura) {
+                onDrawBehind { drawRect(color = stage.stageTop) }
+            } else {
+                val baseBrush = Brush.verticalGradient(
+                    colors = listOf(stage.stageTop, stage.stageMid, stage.stageBottom),
+                )
+                val primaryBrush = Brush.radialGradient(
+                    colors = listOf(primary.copy(alpha = 0.28f), Color.Transparent),
+                    center = Offset(size.width * 0.32f, size.height * 0.20f),
+                    radius = (size.maxDimension * 0.56f).coerceAtLeast(1f),
+                )
+                val secondaryBrush = Brush.radialGradient(
+                    colors = listOf(secondary.copy(alpha = 0.22f), Color.Transparent),
+                    center = Offset(size.width * 0.72f, size.height * 0.52f),
+                    radius = (size.maxDimension * 0.52f).coerceAtLeast(1f),
+                )
+                onDrawBehind {
+                    drawRect(brush = baseBrush)
+                    drawRect(brush = primaryBrush)
+                    drawRect(brush = secondaryBrush)
+                }
+            }
+        },
+        content = content,
+    )
+}
+
+/**
+ * Round monogram avatar: tinted 6-hue circle in lists (with optional live presence dot), or dark-stage
+ * medallion with optional ringing halo on the always-dark In-Call stage.
+ * Font size scales relative to the fixed circle diameter so initials never clip at 2.0x system font scale.
+ */
+@Composable
+fun InitialsBadge(
+    initials: String,
+    modifier: Modifier = Modifier,
+    size: Int = MobileSize.AVATAR.toInt(),
+    colorSeed: String? = null,
+    missed: Boolean = false,
+    darkStage: Boolean = false,
+    ringing: Boolean = false,
+    presenceColor: Color? = null,
+) {
+    val extended = LocalDringgExtendedColors.current
+    val stage = extended.stage
+    val dotRingColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val tintColor = remember(colorSeed, initials, missed) { monogramColorFor(colorSeed ?: initials, missed = missed) }
+    val reduceMotion = reducedMotion()
+    val haloFraction = if (darkStage && ringing && !reduceMotion) {
+        val transition = rememberInfiniteTransition(label = "avatarHalo")
+        val f by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Restart),
+            label = "haloFraction",
+        )
+        f
+    } else 0f
+    val circleTextSize = with(LocalDensity.current) { (size * 0.38f).dp.toSp() }
+    val circleFill = when {
+        darkStage && extended.isHighContrast -> tintColor
+        darkStage -> tintColor.copy(alpha = 0.28f)
+        else -> tintColor
+    }
+    val circleBorder = when {
+        darkStage && extended.isHighContrast -> Modifier.border(1.dp, Color.White, CircleShape)
+        darkStage -> Modifier.border(1.dp, stage.surfaceBorder, CircleShape)
+        else -> Modifier
+    }
+    Box(
+        modifier = modifier.size(size.dp).clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
-        Text(initials, style = MaterialTheme.typography.titleMedium, color = Colors.ACCENT.color(), maxLines = 1)
+        if (darkStage && ringing) {
+            val scale = if (reduceMotion) 1.12f else 0.96f + 0.22f * haloFraction
+            val alpha = if (reduceMotion) 0.45f else (1f - haloFraction) * 0.65f
+            Box(
+                Modifier
+                    .size(size.dp)
+                    .scale(scale)
+                    .border(1.5.dp, Color.White.copy(alpha = alpha), CircleShape),
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(size.dp)
+                .clip(CircleShape)
+                .background(circleFill)
+                .then(circleBorder),
+        ) {
+            Text(
+                initials,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = circleTextSize,
+                    lineHeight = circleTextSize * 1.15f,
+                    fontWeight = if (size >= 72) FontWeight.Medium else FontWeight.SemiBold,
+                ),
+                color = Color.White,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        if (presenceColor != null) {
+            val dotSize = (size * 0.30f).coerceAtLeast(10f).dp
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 1.dp, y = 1.dp)
+                    .size(dotSize)
+                    .clip(CircleShape)
+                    .background(presenceColor)
+                    .border(2.dp, dotRingColor, CircleShape),
+            )
+        }
     }
 }
 
@@ -207,7 +344,7 @@ fun StatusText(
     )
 }
 
-/** A notice line under a state (registration notice, audio notice): icon + text, tinted background, actions. */
+/** A notice line under a state (registration notice, audio notice): icon + text, tinted background, optional actions. */
 @Composable
 fun NoticeRow(
     text: String,
@@ -215,35 +352,52 @@ fun NoticeRow(
     modifier: Modifier = Modifier,
     detail: String? = null,
     technicalDetail: String? = null,
-    actions: @Composable () -> Unit = {},
+    darkStage: Boolean = false,
+    actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    val token = if (isError) Colors.STATE_ERROR else Colors.STATE_WARN
+    val extended = LocalDringgExtendedColors.current
+    val stage = extended.stage
+    val (fgColor, bgColor) = stateColorsFor(if (isError) Colors.STATE_ERROR else Colors.STATE_WARN, extended, darkStage = darkStage)
+    val detailColor = if (darkStage) stage.inkSecondary else MaterialTheme.colorScheme.onSurfaceVariant
+    val border = when {
+        darkStage -> BorderStroke(stage.borderWidth, if (isError) stage.errorAccent.copy(alpha = 0.65f) else stage.cardBorder)
+        extended.cardBorderWidth > 0.dp -> BorderStroke(extended.cardBorderWidth, fgColor.copy(alpha = 0.65f))
+        else -> null
+    }
     val liveRegionMode = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite
     var showTechnical by remember(technicalDetail) { mutableStateOf(false) }
-    Surface(color = token.pillTint(), shape = RoundedCornerShape(Radius.MD.dp), modifier = modifier) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).statusLiveRegion(liveRegionMode, mergeDescendants = true)) {
+    Surface(color = bgColor, shape = MaterialTheme.shapes.large, border = border, modifier = modifier) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).statusLiveRegion(liveRegionMode, mergeDescendants = true)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (isError) DringgIcons.Warning else DringgIcons.Info, null, Modifier.size(18.dp), tint = token.color())
+                Icon(if (isError) DringgIcons.Warning else DringgIcons.Info, null, Modifier.size(18.dp), tint = fgColor)
                 Spacer(Modifier.width(8.dp))
-                Text(text, style = MaterialTheme.typography.bodyMedium, color = token.color(), modifier = Modifier.weight(1f))
+                Text(text, style = MaterialTheme.typography.bodyMedium, color = fgColor, modifier = Modifier.weight(1f))
             }
             if (detail != null) {
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color(), modifier = Modifier.padding(start = 26.dp, top = 2.dp))
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = detailColor, modifier = Modifier.padding(start = 26.dp, top = 2.dp))
             }
             if (technicalDetail != null) {
-                TextButton(onClick = { showTechnical = !showTechnical }, modifier = Modifier.padding(start = 18.dp)) {
+                TextButton(
+                    onClick = { showTechnical = !showTechnical },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = if (darkStage) Color.White else MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.padding(start = 18.dp),
+                ) {
                     Text(stringResource(R.string.technical_details))
                 }
                 if (showTechnical) {
                     Text(
                         technicalDetail,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Colors.TEXT_SECONDARY.color(),
+                        color = detailColor,
                         modifier = Modifier.padding(start = 26.dp, bottom = 4.dp),
                     )
                 }
             }
-            Row(Modifier.padding(start = 18.dp)) { actions() }
+            if (actions != null) {
+                Row(Modifier.padding(start = 18.dp), content = actions)
+            }
         }
     }
 }
@@ -263,23 +417,36 @@ fun RegistrationNoticeRow(
         isError = n.kind == NoticeKind.Rejected || n.kind == NoticeKind.LocalNetworkDenied,
         technicalDetail = n.technicalDetail,
         modifier = modifier,
-    ) {
-        for (a in n.actions) {
-            when (a) {
-                org.dringg.app.core.presentation.NoticeAction.Edit -> TextButton(onClick = onEdit) { Text(stringResource(R.string.action_edit)) }
-                org.dringg.app.core.presentation.NoticeAction.TryAgain -> TextButton(onClick = onTryAgain) { Text(stringResource(R.string.action_try_again)) }
-                org.dringg.app.core.presentation.NoticeAction.AllowLocalNetwork -> TextButton(onClick = onAllowLocalNetwork) { Text(stringResource(R.string.action_allow_local_network)) }
-                org.dringg.app.core.presentation.NoticeAction.OpenSettings -> TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.action_open_system_settings)) }
+        actions = if (n.actions.isNotEmpty()) {
+            {
+                for (a in n.actions) {
+                    when (a) {
+                        org.dringg.app.core.presentation.NoticeAction.Edit -> TextButton(onClick = onEdit) { Text(stringResource(R.string.action_edit)) }
+                        org.dringg.app.core.presentation.NoticeAction.TryAgain -> TextButton(onClick = onTryAgain) { Text(stringResource(R.string.action_try_again)) }
+                        org.dringg.app.core.presentation.NoticeAction.AllowLocalNetwork -> TextButton(onClick = onAllowLocalNetwork) { Text(stringResource(R.string.action_allow_local_network)) }
+                        org.dringg.app.core.presentation.NoticeAction.OpenSettings -> TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.action_open_system_settings)) }
+                    }
+                }
             }
-        }
-    }
+        } else null,
+    )
 }
 
-/** The global error banner (errors use a tinted background, not an outline). */
+/** The global error banner (adapts to dark call stage when shown above it). */
 @Composable
-fun ErrorBanner(error: PresentableError, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    NoticeRow(error.title, isError = true, detail = error.detail, modifier = modifier) {
-        TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_dismiss)) }
+fun ErrorBanner(
+    error: PresentableError,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    darkStage: Boolean = false,
+) {
+    NoticeRow(error.title, isError = true, detail = error.detail, darkStage = darkStage, modifier = modifier) {
+        TextButton(
+            onClick = onDismiss,
+            colors = if (darkStage) ButtonDefaults.textButtonColors(contentColor = Color.White) else ButtonDefaults.textButtonColors(),
+        ) {
+            Text(stringResource(R.string.action_dismiss))
+        }
     }
 }
 
@@ -289,7 +456,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         style = MaterialTheme.typography.titleSmall,
-        color = Colors.TEXT_SECONDARY.color(),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.padding(top = 20.dp, bottom = 6.dp).semantics { heading() },
     )
 }
@@ -297,11 +464,12 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 /**
  * Draws a shape-aware [Stroke.FOCUS_WIDTH] (2 dp) focus ring in [Colors.FOCUS], offset outward by
  * [Stroke.FOCUS_OFFSET] (2 dp), so clipped circular and pill controls show an unclipped focus ring on keyboard focus.
+ * When [darkStage] is true, always uses the high-contrast light-blue dark-stage focus ring (#6E9BFF).
  */
 @Composable
-fun Modifier.dringgFocusRing(shape: Shape): Modifier {
+fun Modifier.dringgFocusRing(shape: Shape, darkStage: Boolean = false): Modifier {
     var focused by remember { mutableStateOf(false) }
-    val focusColor = Colors.FOCUS.color()
+    val focusColor = if (darkStage) Color(0xFF000000L or Colors.FOCUS.dark.toLong()) else Colors.FOCUS.color()
     return this
         .onFocusChanged { focused = it.isFocused }
         .drawWithContent {
@@ -323,9 +491,39 @@ fun Modifier.dringgFocusRing(shape: Shape): Modifier {
         }
 }
 
+/** Shared circular 72 dp stage action button (Answer, Decline, Hang up) for CallsScreen and IncomingCallActivity. */
+@Composable
+fun CircularStageCallButton(
+    icon: ImageVector,
+    label: String,
+    container: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val stage = LocalDringgExtendedColors.current.stage
+    FilledIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = container,
+            contentColor = contentColor,
+            disabledContainerColor = stage.disabledFill,
+            disabledContentColor = stage.disabledInk,
+        ),
+        modifier = modifier
+            .size(72.dp)
+            .dringgFocusRing(CircleShape, darkStage = true)
+            .semantics { contentDescription = label },
+    ) {
+        Icon(icon, null, Modifier.size(30.dp))
+    }
+}
+
 /**
  * A round in-call control with its label below (3 x 2 grid, at least 56 dp). `on` draws the toggled state; TalkBack
- * reads "Mute, on".
+ * reads "Mute, on". Disabled controls never expose an accessibility click bypass; their hint moves into stateDescription.
  */
 @Composable
 fun CallControl(
@@ -335,26 +533,66 @@ fun CallControl(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     on: Boolean = false,
+    darkStage: Boolean = false,
     stateText: String? = null,
     hint: String? = null,
 ) {
+    val extended = LocalDringgExtendedColors.current
+    val stage = extended.stage
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !reducedMotion()) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "callControlScale",
+    )
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.sizeIn(minWidth = 72.dp)) {
-        val bg = if (on) Colors.ACCENT.color() else Colors.SURFACE_SUNKEN.color()
-        val fg = if (on) Colors.ON_ACCENT.color() else if (enabled) Colors.TEXT.color() else Colors.TEXT_TERTIARY.color()
-        androidx.compose.material3.FilledIconButton(
+        val bg = when {
+            darkStage && on -> stage.selectedFill
+            darkStage -> stage.surfaceFill
+            on -> scheme.primary
+            else -> scheme.surfaceContainerHigh
+        }
+        val fg = when {
+            darkStage && on -> stage.selectedInk
+            darkStage && enabled -> stage.inkPrimary
+            darkStage -> stage.disabledInk
+            on -> scheme.onPrimary
+            enabled -> scheme.onSurface
+            else -> extended.inkTertiary
+        }
+        val disabledBg = if (darkStage) stage.disabledFill else scheme.surfaceContainerHighest.copy(alpha = 0.6f)
+        val disabledFg = if (darkStage) stage.disabledInk else extended.inkTertiary
+        val rimModifier = if (darkStage && !on) {
+            Modifier.border(stage.borderWidth, stage.surfaceBorder, CircleShape)
+        } else if (!darkStage && extended.cardBorderWidth > 0.dp && !on) {
+            Modifier.border(extended.cardBorderWidth, scheme.outline, CircleShape)
+        } else Modifier
+        FilledIconButton(
             onClick = onClick,
             enabled = enabled,
+            interactionSource = interaction,
             modifier = Modifier
-                .size(MobileSize.CALL_CONTROL.dp)
-                .dringgFocusRing(CircleShape)
+                .size(64.dp)
+                .scale(scale)
+                .then(rimModifier)
+                .dringgFocusRing(CircleShape, darkStage = darkStage)
                 .semantics {
                     contentDescription = label
-                    if (stateText != null) this.stateDescription = stateText
-                    if (hint != null) this.onClick(label = hint) { onClick(); true }
+                    val combinedState = if (!enabled && hint != null) {
+                        listOfNotNull(stateText, hint).joinToString(", ")
+                    } else {
+                        stateText
+                    }
+                    if (combinedState != null) this.stateDescription = combinedState
+                    if (enabled && hint != null) this.onClick(label = hint) { onClick(); true }
                 },
-            colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
-                containerColor = bg, contentColor = fg,
-                disabledContainerColor = Colors.SURFACE_SUNKEN.color(), disabledContentColor = Colors.TEXT_TERTIARY.color(),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = bg,
+                contentColor = fg,
+                disabledContainerColor = disabledBg,
+                disabledContentColor = disabledFg,
             ),
         ) {
             Icon(icon, null, Modifier.size(MobileSize.CALL_CONTROL_ICON.dp))
@@ -362,15 +600,21 @@ fun CallControl(
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (enabled) Colors.TEXT_SECONDARY.color() else Colors.TEXT_TERTIARY.color(),
+            color = when {
+                darkStage && enabled -> if (on) stage.inkPrimary else stage.inkCaption
+                darkStage -> stage.disabledInk
+                enabled -> scheme.onSurfaceVariant
+                else -> extended.inkTertiary
+            },
+            textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp).clearAndSetSemantics { },
+            modifier = Modifier.padding(top = 6.dp).clearAndSetSemantics { },
         )
     }
 }
 
-/** Pill-shaped filled button (refresh: call button 56 dp tall, banner Answer/Decline). */
+/** Pill-shaped filled button (call button 56 dp tall, banner Answer/Decline, form primary actions). */
 @Composable
 fun PillButton(
     text: String,
@@ -381,35 +625,44 @@ fun PillButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     minHeight: Int = MobileSize.CALL_BUTTON_HEIGHT.toInt(),
+    darkStage: Boolean = false,
 ) {
+    val extended = LocalDringgExtendedColors.current
     val shape = RoundedCornerShape(Radius.PILL.dp)
-    androidx.compose.material3.Button(
+    Button(
         onClick = onClick,
         enabled = enabled,
         shape = shape,
-        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-            containerColor = container, contentColor = content,
-            disabledContainerColor = Colors.SURFACE_SUNKEN.color(), disabledContentColor = Colors.TEXT_TERTIARY.color(),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = container,
+            contentColor = content,
+            disabledContainerColor = if (darkStage) extended.stage.disabledFill else MaterialTheme.colorScheme.surfaceContainerHighest,
+            disabledContentColor = if (darkStage) extended.stage.disabledInk else extended.inkTertiary,
         ),
         modifier = modifier
             .heightIn(min = minHeight.dp)
-            .dringgFocusRing(shape),
+            .dringgFocusRing(shape, darkStage = darkStage),
     ) {
         if (icon != null) {
             Icon(icon, null, Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+        Text(
+            text,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
-/** Label above a form control (spec "Settings forms"). */
+/** Label above a form control. */
 @Composable
 fun FieldLabel(text: String, modifier: Modifier = Modifier, topPadding: Dp = 16.dp) {
     Text(
         text,
         style = MaterialTheme.typography.labelMedium,
-        color = Colors.TEXT_SECONDARY.color(),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.padding(top = topPadding, bottom = 6.dp),
     )
 }
@@ -417,13 +670,14 @@ fun FieldLabel(text: String, modifier: Modifier = Modifier, topPadding: Dp = 16.
 /** Inline validation error row below a form control (icon + text, never colour alone). */
 @Composable
 fun FieldError(text: String, modifier: Modifier = Modifier) {
+    val errorColor = MaterialTheme.colorScheme.error
     Row(
         modifier.padding(top = 4.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(DringgIcons.Warning, null, Modifier.size(16.dp), tint = Colors.STATE_ERROR.color())
+        Icon(DringgIcons.Warning, null, Modifier.size(16.dp), tint = errorColor)
         Spacer(Modifier.width(4.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = Colors.STATE_ERROR.color())
+        Text(text, style = MaterialTheme.typography.bodySmall, color = errorColor)
     }
 }
 
@@ -431,12 +685,14 @@ fun FieldError(text: String, modifier: Modifier = Modifier) {
 val LocalSnackbarHostState = compositionLocalOf<SnackbarHostState?> { null }
 
 /**
- * Shared confirmation toast host (spec 7: in-app, non-modal, elev-2, 4 s for confirmations).
- * Displays an elevated rounded surface with a green check icon and polite live-region semantics for TalkBack.
+ * Shared confirmation toast host: elevated rounded Material 3 surface with a green check icon and polite
+ * live-region semantics for TalkBack.
  */
 @Composable
 fun DringgSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
     SnackbarHost(hostState = hostState, modifier = modifier) { data ->
+        val scheme = MaterialTheme.colorScheme
+        val extended = LocalDringgExtendedColors.current
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -444,9 +700,9 @@ fun DringgSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifi
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                shape = RoundedCornerShape(Radius.LG.dp),
-                color = Colors.SURFACE_RAISED.color(),
-                border = BorderStroke(1.dp, Colors.BORDER_SUBTLE.color()),
+                shape = RoundedCornerShape(Radius.PILL.dp),
+                color = scheme.surfaceContainerHigh,
+                border = BorderStroke(if (extended.isHighContrast) 1.dp else 0.5.dp, scheme.outlineVariant),
                 shadowElevation = 6.dp,
                 modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
             ) {
@@ -459,12 +715,12 @@ fun DringgSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifi
                         DringgIcons.CheckCircle,
                         contentDescription = null,
                         modifier = Modifier.size(MobileSize.ICON.dp),
-                        tint = Colors.STATE_OK.color(),
+                        tint = extended.statusOk,
                     )
                     Text(
                         text = data.visuals.message,
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        color = Colors.TEXT.color(),
+                        color = scheme.onSurface,
                     )
                 }
             }
@@ -487,7 +743,11 @@ fun AdaptiveDialKey(
     digitStyle: TextStyle = MaterialTheme.typography.titleMedium,
     showLetters: Boolean = false,
     lettersStyle: TextStyle = MaterialTheme.typography.bodySmall,
+    darkStage: Boolean = false,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val extended = LocalDringgExtendedColors.current
+    val stage = extended.stage
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val measured = remember(density, digitStyle, showLetters, lettersStyle) {
@@ -510,19 +770,34 @@ fun AdaptiveDialKey(
         desiredWidth
     }
     val keyHeight = maxOf(baseMin, measured.second)
+    val shape = RoundedCornerShape(50)
     OutlinedButton(
         onClick = onClick,
-        shape = RoundedCornerShape(50),
+        shape = shape,
+        border = when {
+            darkStage -> BorderStroke(stage.borderWidth, stage.surfaceBorder)
+            extended.cardBorderWidth > 0.dp -> BorderStroke(extended.cardBorderWidth, scheme.outline)
+            else -> null
+        },
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (darkStage) stage.surfaceFill else scheme.surfaceContainerHigh,
+            contentColor = if (darkStage) stage.inkPrimary else scheme.onSurface,
+        ),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
         modifier = modifier
             .widthIn(min = keyWidth)
             .heightIn(min = keyHeight)
+            .dringgFocusRing(shape, darkStage = darkStage)
             .semantics { contentDescription = Dial.accessibilityLabel(digit, letters) },
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(digit.toString(), style = digitStyle)
             if (showLetters && letters.isNotEmpty()) {
-                Text(letters, style = lettersStyle, color = Colors.TEXT_SECONDARY.color())
+                Text(
+                    letters,
+                    style = lettersStyle,
+                    color = if (darkStage) stage.inkSecondary else scheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -530,7 +805,7 @@ fun AdaptiveDialKey(
 
 /**
  * Shared accessible form field wrapper: visible label, OutlinedTextField with contentDescription, required
- * indicator, invalid state and semantics error linkage, plus optional inline error text.
+ * indicator, invalid state and semantics error linkage, IME actions, plus optional inline error text.
  */
 @Composable
 fun FormField(
@@ -541,6 +816,7 @@ fun FormField(
     keyboard: KeyboardType = KeyboardType.Text,
     modifier: Modifier = Modifier,
     imeAction: ImeAction = ImeAction.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
     required: Boolean = false,
     placeholder: String? = null,
     enabled: Boolean = true,
@@ -575,6 +851,7 @@ fun FormField(
             autoCorrectEnabled = false,
             imeAction = imeAction,
         ),
+        keyboardActions = keyboardActions,
         trailingIcon = trailingIcon,
         modifier = modifier
             .fillMaxWidth()
@@ -632,53 +909,62 @@ fun HistorySkeletonList(rowCount: Int = 6, modifier: Modifier = Modifier) {
         )
         a
     }
-    val barColor = Colors.SURFACE_SUNKEN.color()
-    Column(
-        modifier = modifier.clearAndSetSemantics { contentDescription = loadingDescription },
+    val scheme = MaterialTheme.colorScheme
+    val barColor = scheme.surfaceContainerHigh
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = scheme.surfaceContainerLow,
+        modifier = modifier.padding(horizontal = MobileSize.GUTTER.dp, vertical = 8.dp)
+            .clearAndSetSemantics { contentDescription = loadingDescription },
     ) {
-        repeat(rowCount) { index ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = MobileSize.ROW.dp)
-                    .padding(horizontal = MobileSize.GUTTER.dp, vertical = 8.dp)
-                    .alpha(placeholderAlpha),
-            ) {
-                Box(Modifier.size(24.dp).clip(CircleShape).background(barColor))
-                Spacer(Modifier.width(24.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column {
+            repeat(rowCount) { index ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = MobileSize.ROW.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .alpha(placeholderAlpha),
+                ) {
+                    Box(Modifier.size(38.dp).clip(CircleShape).background(barColor))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(if (index % 2 == 0) 0.55f else 0.42f)
+                                .height(14.dp)
+                                .clip(RoundedCornerShape(Radius.SM.dp))
+                                .background(barColor),
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxWidth(if (index % 2 == 0) 0.72f else 0.60f)
+                                .height(11.dp)
+                                .clip(RoundedCornerShape(Radius.SM.dp))
+                                .background(barColor),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
                     Box(
                         Modifier
-                            .fillMaxWidth(if (index % 2 == 0) 0.55f else 0.42f)
-                            .height(14.dp)
-                            .clip(RoundedCornerShape(Radius.SM.dp))
-                            .background(barColor),
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxWidth(if (index % 2 == 0) 0.72f else 0.60f)
-                            .height(11.dp)
+                            .width(40.dp)
+                            .height(12.dp)
                             .clip(RoundedCornerShape(Radius.SM.dp))
                             .background(barColor),
                     )
                 }
-                Spacer(Modifier.width(12.dp))
-                Box(
-                    Modifier
-                        .width(40.dp)
-                        .height(12.dp)
-                        .clip(RoundedCornerShape(Radius.SM.dp))
-                        .background(barColor),
-                )
+                if (index < rowCount - 1) {
+                    HorizontalDivider(color = scheme.outlineVariant, modifier = Modifier.padding(start = 68.dp))
+                }
             }
-            HorizontalDivider(color = Colors.BORDER_SUBTLE.color(), modifier = Modifier.padding(start = 64.dp))
         }
     }
 }
 
 /**
  * Shared actionable empty state: icon, title, optional body explanation, and optional inline action buttons.
+ * Exposes polite live-region semantics so empty/no-matches transitions announce cleanly to TalkBack.
  */
 @Composable
 fun EmptyState(
@@ -688,6 +974,7 @@ fun EmptyState(
     modifier: Modifier = Modifier,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    val scheme = MaterialTheme.colorScheme
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -696,27 +983,29 @@ fun EmptyState(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(56.dp)
-                .clip(RoundedCornerShape(Radius.LG.dp))
-                .background(Colors.SURFACE_SUNKEN.color())
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(scheme.surfaceContainerHigh)
                 .clearAndSetSemantics { },
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp), tint = Colors.TEXT_SECONDARY.color())
+            Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp), tint = scheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(16.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
-            color = Colors.TEXT.color(),
+            color = scheme.onSurface,
             textAlign = TextAlign.Center,
+            modifier = Modifier.statusLiveRegion(LiveRegionMode.Polite),
         )
         if (body != null) {
             Spacer(Modifier.height(8.dp))
             Text(
                 text = body,
                 style = MaterialTheme.typography.bodyMedium,
-                color = Colors.TEXT_SECONDARY.color(),
+                color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.statusLiveRegion(LiveRegionMode.Polite),
             )
         }
         if (actions != null) {
@@ -731,7 +1020,7 @@ fun EmptyState(
 }
 
 /**
- * Vertically scrollable modal-sheet container with standard horizontal gutter, bottom breathing room, and IME
+ * Vertically scrollable modal-sheet container with standard horizontal gutter, navigation bar insets, and IME
  * padding so inputs, lists, and action buttons stay reachable at 200% font scale and when the keyboard opens.
  */
 @Composable
@@ -743,6 +1032,7 @@ fun ScrollableSheetContent(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = MobileSize.GUTTER.dp)

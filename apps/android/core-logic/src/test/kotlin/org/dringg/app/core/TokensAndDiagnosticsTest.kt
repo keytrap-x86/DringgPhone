@@ -94,16 +94,16 @@ class TokensAndDiagnosticsTest {
     @Test
     fun colourHexValuesMatchTheRefreshedPalette() {
         val expected = listOf(
-            Triple(Colors.BG, "#F5F5F4", "#121212"), Triple(Colors.SURFACE, "#FFFFFF", "#121212"),
-            Triple(Colors.SURFACE_RAISED, "#FFFFFF", "#1A1A1A"), Triple(Colors.SURFACE_SUNKEN, "#F5F5F4", "#242424"),
-            Triple(Colors.BORDER_SUBTLE, "#E7E5E4", "#393939"), Triple(Colors.BORDER_STRONG, "#8A847F", "#737373"),
-            Triple(Colors.TEXT, "#0C0A09", "#F5F5F5"), Triple(Colors.TEXT_SECONDARY, "#57534E", "#D4D4D4"),
-            Triple(Colors.TEXT_TERTIARY, "#635D57", "#A3A3A3"), Triple(Colors.ACCENT, "#013DC4", "#8DB4FF"),
-            Triple(Colors.ON_ACCENT, "#FFFFFF", "#0A193D"), Triple(Colors.ACCENT_SUBTLE, "#EEF3FF", "#1E2A44"),
-            Triple(Colors.FOCUS, "#013DC4", "#6E9BFF"), Triple(Colors.STATE_OK, "#236E4E", "#8DD7AE"),
-            Triple(Colors.STATE_WARN, "#8A601B", "#EAC17C"), Triple(Colors.STATE_ERROR, "#B22C40", "#FFA1AD"),
-            Triple(Colors.STATE_INCOMING, "#013DC4", "#8DB4FF"), Triple(Colors.STATE_ENDED, "#635D57", "#A3A3A3"),
-            Triple(Colors.DESTRUCTIVE, "#B22C40", "#FFA1AD"), Triple(Colors.ON_DESTRUCTIVE, "#FFFFFF", "#1A0505"),
+            Triple(Colors.BG, "#F5F5F4", "#0E1116"), Triple(Colors.SURFACE, "#FFFFFF", "#0E1116"),
+            Triple(Colors.SURFACE_RAISED, "#FFFFFF", "#151A23"), Triple(Colors.SURFACE_SUNKEN, "#F5F5F4", "#1D2431"),
+            Triple(Colors.BORDER_SUBTLE, "#E7E5E4", "#273040"), Triple(Colors.BORDER_STRONG, "#8A847F", "#768399"),
+            Triple(Colors.TEXT, "#0C0A09", "#F0F3F9"), Triple(Colors.TEXT_SECONDARY, "#57534E", "#B4BFD2"),
+            Triple(Colors.TEXT_TERTIARY, "#635D57", "#8E9AB0"), Triple(Colors.ACCENT, "#013DC4", "#75AEFF"),
+            Triple(Colors.ON_ACCENT, "#FFFFFF", "#07152E"), Triple(Colors.ACCENT_SUBTLE, "#EEF3FF", "#1A2C4A"),
+            Triple(Colors.FOCUS, "#013DC4", "#629CFF"), Triple(Colors.STATE_OK, "#236E4E", "#64DB9E"),
+            Triple(Colors.STATE_WARN, "#8A601B", "#F0BE67"), Triple(Colors.STATE_ERROR, "#B22C40", "#FF8A98"),
+            Triple(Colors.STATE_INCOMING, "#013DC4", "#75AEFF"), Triple(Colors.STATE_ENDED, "#635D57", "#8E9AB0"),
+            Triple(Colors.DESTRUCTIVE, "#B22C40", "#FF8A98"), Triple(Colors.ON_DESTRUCTIVE, "#FFFFFF", "#1A0508"),
         )
         assertEquals("every token is covered", Colors.ALL.size, expected.size)
         for ((t, l, d) in expected) {

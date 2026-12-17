@@ -232,9 +232,14 @@ func StatusChip(c *ui.Context, p StatusChipProps) StatusChipResult {
 	}
 	popup := p.Chevron || p.Open
 	rect := e.Bounds()
-	e = e.Label(name).Height(tokens.ChipHeight).Radius(tokens.Radius).AlignItems(ui.Center).Gap(tokens.ChipGap).
+	e = e.Label(name).Radius(tokens.Radius).AlignItems(ui.Center).Gap(tokens.ChipGap).
 		Cursor(ui.CursorPointer).FocusRing(false).
 		Background(fade(e, env, "bg", look.Background)).TextColor(fade(e, env, "fg", look.Text))
+	if textScale(c) > 1 {
+		e = e.MinHeight(tokens.ChipHeight)
+	} else {
+		e = e.Height(tokens.ChipHeight)
+	}
 	if popup {
 		e = e.HasPopup(ui.PopupDialog).Expanded(p.Open)
 	}

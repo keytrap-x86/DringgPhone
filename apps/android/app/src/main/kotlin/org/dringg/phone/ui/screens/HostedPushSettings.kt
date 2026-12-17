@@ -102,6 +102,7 @@ fun HostedPushSettings(controller: HostedGatewayController, app: AppState, openA
                             if (id in state.localAvailabilityOnly) Text(stringResource(R.string.ringing_shared_device_availability), style = MaterialTheme.typography.bodyMedium)
                         }
                         if (routed) {
+                            Spacer(Modifier.size(12.dp))
                             val description = stringResource(R.string.settings_a11y_use_account, profile.settings.title)
                             Switch(checked = state.desiredEnabled[id] == true,
                                 enabled = !state.busy && app.liveCalls.isEmpty(),

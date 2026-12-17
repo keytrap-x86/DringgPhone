@@ -360,8 +360,12 @@ func TestTitleBarPixelsBothThemes(t *testing.T) {
 			pal = &tokens.Dark
 		}
 		_, tt := newBar(t, TitleBarProps{OS: Windows, Chrome: &fakeChrome{}}, kittest.Options{Dark: dark})
-		if got := kittest.Pixel(tt, 500, 10); !kittest.Near(got, pal.Surface, 2) {
-			t.Errorf("dark=%v bar fill %+v", dark, got)
+		wantBar := pal.Surface
+		if dark {
+			wantBar = pal.SurfaceRaised
+		}
+		if got := kittest.Pixel(tt, 500, 10); !kittest.Near(got, wantBar, 2) {
+			t.Errorf("dark=%v bar fill %+v, want %+v", dark, got, wantBar)
 		}
 		if got := kittest.Pixel(tt, 500, 31.5); !kittest.Near(got, pal.Border, 4) {
 			t.Errorf("dark=%v bottom border %+v, want %+v", dark, got, pal.Border)

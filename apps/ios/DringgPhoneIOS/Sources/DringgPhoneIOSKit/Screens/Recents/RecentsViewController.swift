@@ -7,31 +7,43 @@ import UIKit
 @MainActor
 final class HistoryCell: UITableViewCell {
     static let id = "history"
-    private let icon = UIImageView()
-    private let title = UILabel.dg(.body)
-    private let subtitle = UILabel.dg(.caption, color: DGColor.textSecondary)
-    private let meta = UILabel.dg(.caption, color: DGColor.textSecondary)
-    private let duration = UILabel.dg(.caption, color: DGColor.textSecondary, lines: 1)
+    private let avatar = MonogramAvatarView(size: 38, style: .tinted)
+    private let directionIcon = UIImageView()
+    private let title = UILabel.dg(.body, color: DGLiquidPalette.inkPrimary)
+    private let subtitle = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary)
+    private let meta = UILabel.dg(.caption, color: DGLiquidPalette.inkTertiary)
+    private let duration = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary, lines: 1)
     private let lock = UIImageView(image: UIImage(systemName: "lock.fill"))
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        backgroundColor = .dg(DGColor.surface)
-        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .body)
-        icon.setContentHuggingPriority(.required, for: .horizontal)
-        icon.setContentCompressionResistancePriority(.required, for: .horizontal)
+        backgroundColor = DGLiquidPalette.card
+        title.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont.systemFont(ofSize: 16, weight: .semibold))
+        directionIcon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 11, weight: .medium)
+        directionIcon.setContentHuggingPriority(.required, for: .horizontal)
+        directionIcon.setContentCompressionResistancePriority(.required, for: .horizontal)
         duration.font = DGFont.tabular(.caption)
+        duration.textColor = DGLiquidPalette.inkSecondary
         duration.setContentCompressionResistancePriority(.required, for: .horizontal)
-        lock.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .caption1)
-        lock.tintColor = .dg(DGColor.textSecondary)
-        let texts = UIStackView(arrangedSubviews: [title, subtitle, meta])
+        lock.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+        lock.tintColor = DGLiquidPalette.okText
+
+        let detailRow = UIStackView(arrangedSubviews: [directionIcon, subtitle])
+        detailRow.axis = .horizontal
+        detailRow.alignment = .center
+        detailRow.spacing = 4
+
+        let texts = UIStackView(arrangedSubviews: [title, detailRow, meta])
         texts.axis = .vertical
         texts.spacing = 2
+        subtitle.textColor = DGLiquidPalette.inkSecondary
+        meta.textColor = DGLiquidPalette.inkTertiary
+
         let trailing = UIStackView(arrangedSubviews: [duration, lock])
         trailing.axis = .vertical
         trailing.alignment = .trailing
         trailing.spacing = DGSpace.s1
-        let row = UIStackView(arrangedSubviews: [icon, texts, trailing])
+        let row = UIStackView(arrangedSubviews: [avatar, texts, trailing])
         row.axis = .horizontal
         row.alignment = .center
         row.spacing = DGSpace.s3
@@ -40,9 +52,9 @@ final class HistoryCell: UITableViewCell {
         let m = contentView.layoutMarginsGuide
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: m.leadingAnchor), row.trailingAnchor.constraint(equalTo: m.trailingAnchor),
-            row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: DGSpace.s3),
-            row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -DGSpace.s3),
-            contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.row),
+            row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 11),
+            row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -11),
+            contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.row + 8),
         ])
         isAccessibilityElement = true
         accessibilityTraits = .button
@@ -50,13 +62,13 @@ final class HistoryCell: UITableViewCell {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     func apply(_ r: HistoryRowPresentation) {
-        icon.image = UIImage(systemName: r.symbol)
-        icon.tintColor = .dg(r.isMissed ? DGColor.stateError : DGColor.textSecondary)
+        avatar.configure(name: r.title, missed: r.isMissed)
+        directionIcon.image = UIImage(systemName: r.symbol)
+        directionIcon.tintColor = r.isMissed ? DGLiquidPalette.missedText : DGLiquidPalette.inkSecondary
         title.text = r.title
-        title.textColor = .dg(r.isMissed ? DGColor.stateError : DGColor.text)
+        title.textColor = r.isMissed ? DGLiquidPalette.missedText : DGLiquidPalette.inkPrimary
         let second = [r.isMissed || r.kind == .notAnswered ? r.label : nil, r.note ?? r.subtitle].compactMap { $0 }
-        subtitle.text = second.joined(separator: " \u{00B7} ")
-        subtitle.isHidden = second.isEmpty
+        subtitle.text = second.isEmpty ? r.label : second.joined(separator: " \u{00B7} ")
         meta.text = [r.accountLabel, r.timeText].compactMap { $0 }.joined(separator: " \u{00B7} ")
         duration.text = r.durationText
         duration.isHidden = r.durationText == nil
@@ -77,11 +89,10 @@ final class RecentsViewController: UITableViewController {
     private let skeletonView = HistorySkeletonView()
     private let emptyStateView = EmptyStateView()
     private var callingBack = false
-    private let announcer = StatusAnnouncer()
 
     init(env: AppEnvironment) {
         self.env = env
-        super.init(style: .plain)
+        super.init(style: .insetGrouped)
         title = L("History")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -89,7 +100,10 @@ final class RecentsViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         tableView.register(HistoryCell.self, forCellReuseIdentifier: HistoryCell.id)
-        tableView.backgroundColor = .dg(DGColor.bg)
+        tableView.backgroundColor = DGLiquidPalette.canvas
+        tableView.separatorColor = DGLiquidPalette.hairline
+        tableView.separatorInsetReference = .fromAutomaticInsets
+        tableView.separatorInset = UIEdgeInsets(top: 0, left: 38 + DGSpace.s3, bottom: 0, right: 0)
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = DGMobile.row + 16
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Clear"), primaryAction: UIAction { [weak self] _ in self?.confirmClear() })
@@ -192,11 +206,10 @@ final class RecentsViewController: UITableViewController {
         })
     }
 
-    /// Copies a number or SIP address to the pasteboard and posts a VoiceOver confirmation.
+    /// Copies a number or SIP address to the pasteboard and shows a toast (which announces to VoiceOver).
     func copyNumberOrAddress(_ text: String) {
         UIPasteboard.general.string = text
         ToastBannerView.show(in: self, message: L("Number copied"))
-        announcer.post(L("Number copied"), priority: .polite, in: view)
     }
 
     /// Same rules as the shared call back (`HistoryModel.callBackDisabledReason` / `accountForCallBack`), placed through CallKit.

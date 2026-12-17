@@ -31,6 +31,8 @@ type Options struct {
 	ReduceMotion bool
 	// HighContrast draws with the high-contrast palettes (the system setting).
 	HighContrast bool
+	// TextScale sets the OS text scaling factor (e.g. 1.2, 1.5); 0 defaults to 1.
+	TextScale float32
 }
 
 // Harness is the main window of the screens over the fake core, rendered headlessly.
@@ -71,7 +73,7 @@ func New(t testing.TB, o Options) *Harness {
 	h.Calls = calls.New(h.Win)
 	h.Win.Register(h.Dial, h.Calls)
 	h.Win.Bind(f.Window())
-	h.TT = kittest.New(t, h.Win.View, kittest.Options{W: o.W, H: o.H, Dark: o.Dark, ReduceMotion: o.ReduceMotion, HighContrast: o.HighContrast, Locale: o.Lang})
+	h.TT = kittest.New(t, h.Win.View, kittest.Options{W: o.W, H: o.H, Dark: o.Dark, ReduceMotion: o.ReduceMotion, HighContrast: o.HighContrast, TextScale: o.TextScale, Locale: o.Lang})
 	h.TT.SetTitleBar(ui.TitleBar{Height: 32, Left: 70})
 	h.Step()
 	return h

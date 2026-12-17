@@ -12,6 +12,7 @@ import (
 	"dringgphone/desktop/internal/platform/autostart"
 	"dringgphone/desktop/internal/platform/urlhandler"
 	"dringgphone/desktop/internal/theme"
+	"dringgphone/desktop/internal/tokens"
 	"dringgphone/desktop/internal/ui/shell"
 )
 
@@ -96,7 +97,25 @@ func (d *Dest) voiceSection(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 	}
 	d.gen.voice = int(f.Snap.VoiceViz)
 	section(c, "voice-visualizer", tr(loc, kVoiceViz), func() {
-		if kit.Segmented(c, kit.SegmentedProps{Key: "voice-visualizer", Options: opts, Selected: &d.gen.voice, AccessLabel: tr(loc, kVoiceViz), Fill: true, Wrap: true}).Changed {
+		if f.Width > 0 && f.Width < tokens.ListNarrowContacts {
+			// Below 340 DIP, a 4-option segmented bar gives each French label ~60 DIP;
+			// a 2x2 grid keeps every choice visible and spacious with no cramped wrapping.
+			ui.Column(c.Key("voice-grid")).AlignItems(ui.Stretch).Gap(tokens.CallGapSmall).Role(ui.RoleGroup).Label(tr(loc, kVoiceViz)).Children(func() {
+				for row := 0; row < len(modes); row += 2 {
+					end := min(row+2, len(modes))
+					ui.Row(c.Key(row)).AlignItems(ui.Stretch).Gap(tokens.CallGapSmall).Children(func() {
+						for i := row; i < end; i++ {
+							m := modes[i]
+							on := f.Snap.VoiceViz == m
+							b := kit.Button(c, kit.ButtonProps{Key: m.ID(), Label: labels[m], Variant: kit.VariantOutline, Size: kit.SizeSm, Pressed: &on, Wrap: true}).Grow(1).Shrink(1).MinWidth(0)
+							if b.Clicked() {
+								d.core.SetVoiceVisualizer(m, nil)
+							}
+						}
+					})
+				}
+			})
+		} else if kit.Segmented(c, kit.SegmentedProps{Key: "voice-visualizer", Options: opts, Selected: &d.gen.voice, AccessLabel: tr(loc, kVoiceViz), Fill: true, Wrap: true}).Changed {
 			d.core.SetVoiceVisualizer(modes[d.gen.voice], nil)
 		}
 		help(c, env, tr(loc, kVoiceNote))

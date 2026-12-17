@@ -8,17 +8,17 @@ final class RootViewController: UIViewController {
     private let env: AppEnvironment
     private let tabs = UITabBarController()
     private let returnBar = UIButton(type: .system)
+    private let returnBarContainer = UIView()
     /// "Move to device": the source's status ("Ringing <devices>…", Cancel, the outcome) outlives the parked call and its
     /// call screen, so it lives here, above the tabs. The call screen shows the same banner while it is up.
     private let handoffBanner = HandoffBannerView()
     private var knownHandoffs: Set<String> = []
-    private var returnBarHeight: NSLayoutConstraint!
     private var observation: ObservationLoop?
     private var inCall: InCallViewController?
     private var knownCalls: Set<Int32> = []
     private var shownError: UUID?
     private var settingsNav: UINavigationController!
-    private var timer: Timer?
+    private nonisolated(unsafe) var timer: Timer?
     private var bannerBox: UIView!
 
     init(env: AppEnvironment) {
@@ -27,9 +27,13 @@ final class RootViewController: UIViewController {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    deinit {
+        timer?.invalidate()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .dg(DGColor.bg)
+        view.backgroundColor = DGLiquidPalette.canvas
         let keypad = UINavigationController(rootViewController: KeypadViewController(env: env))
         keypad.tabBarItem = UITabBarItem(title: L("Phone"), image: UIImage(systemName: "circle.grid.3x3.fill"), tag: AppTab.phone.rawValue)
         let recents = UINavigationController(rootViewController: RecentsViewController(env: env))
@@ -38,7 +42,7 @@ final class RootViewController: UIViewController {
         contacts.tabBarItem = UITabBarItem(title: L("Contacts"), image: UIImage(systemName: "person.crop.circle.fill"), tag: AppTab.contacts.rawValue)
         settingsNav = UINavigationController(rootViewController: SettingsViewController(env: env))
         settingsNav.tabBarItem = UITabBarItem(title: L("Settings"), image: UIImage(systemName: "gearshape.fill"), tag: AppTab.settings.rawValue)
-        for nav in [keypad, recents, contacts, settingsNav!] { nav.navigationBar.prefersLargeTitles = true }
+        applyLiquidChrome(navigationControllers: [keypad, recents, contacts, settingsNav])
         tabs.viewControllers = [keypad, recents, contacts, settingsNav]
         tabs.delegate = self
         addChild(tabs)
@@ -46,6 +50,22 @@ final class RootViewController: UIViewController {
         returnBar.configuration = Self.returnBarConfiguration()
         returnBar.addAction(UIAction { [weak self] _ in self?.env.navigation.callScreenMinimized = false }, for: .primaryActionTriggered)
         returnBar.accessibilityHint = L("Shows the call screen")
+        returnBar.layer.shadowOffset = CGSize(width: 0, height: 4)
+        returnBar.layer.shadowRadius = 10
+        updateReturnBarShadow()
+
+        returnBarContainer.backgroundColor = DGLiquidPalette.canvas
+        returnBarContainer.clipsToBounds = false
+        returnBarContainer.layer.zPosition = 1
+        returnBarContainer.addSubview(returnBar)
+        returnBar.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            returnBar.leadingAnchor.constraint(equalTo: returnBarContainer.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            returnBar.trailingAnchor.constraint(equalTo: returnBarContainer.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            returnBar.topAnchor.constraint(equalTo: returnBarContainer.safeAreaLayoutGuide.topAnchor, constant: 6),
+            returnBar.bottomAnchor.constraint(equalTo: returnBarContainer.bottomAnchor, constant: -10),
+            returnBar.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+        ])
 
         handoffBanner.onError = { [weak self] e in self?.showError(e) }
         let bannerBox = UIView()
@@ -58,8 +78,9 @@ final class RootViewController: UIViewController {
             handoffBanner.bottomAnchor.constraint(equalTo: bannerBox.bottomAnchor, constant: -DGSpace.s2),
         ])
         self.bannerBox = bannerBox
-        let stack = UIStackView(arrangedSubviews: [returnBar, bannerBox, tabs.view])
+        let stack = UIStackView(arrangedSubviews: [returnBarContainer, bannerBox, tabs.view])
         stack.axis = .vertical
+        stack.clipsToBounds = false
         view.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -67,15 +88,56 @@ final class RootViewController: UIViewController {
             stack.topAnchor.constraint(equalTo: view.topAnchor), stack.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         tabs.didMove(toParent: self)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (self: RootViewController, _: UITraitCollection) in
+            self.updateReturnBarShadow()
+        }
         observation = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    private func updateReturnBarShadow() {
+        returnBar.layer.shadowColor = DGLiquidPalette.callGreen.resolvedColor(with: traitCollection).cgColor
+        returnBar.layer.shadowOpacity = traitCollection.userInterfaceStyle == .dark ? 0.36 : 0.24
+    }
+
+    private func applyLiquidChrome(navigationControllers: [UINavigationController]) {
+        let navAppearance = UINavigationBarAppearance()
+        navAppearance.configureWithDefaultBackground()
+        navAppearance.backgroundEffect = UIBlurEffect(style: .systemChromeMaterial)
+        navAppearance.shadowColor = DGLiquidPalette.hairline
+
+        let scrollEdge = UINavigationBarAppearance()
+        scrollEdge.configureWithTransparentBackground()
+
+        for nav in navigationControllers {
+            nav.navigationBar.prefersLargeTitles = true
+            nav.navigationBar.tintColor = DGLiquidPalette.accent
+            nav.navigationBar.standardAppearance = navAppearance
+            nav.navigationBar.compactAppearance = navAppearance
+            nav.navigationBar.scrollEdgeAppearance = scrollEdge
+        }
+
+        let tabAppearance = UITabBarAppearance()
+        tabAppearance.configureWithDefaultBackground()
+        tabAppearance.backgroundEffect = UIBlurEffect(style: .systemChromeMaterial)
+        tabAppearance.shadowColor = DGLiquidPalette.hairline
+        for itemAppearance in [tabAppearance.stackedLayoutAppearance, tabAppearance.inlineLayoutAppearance, tabAppearance.compactInlineLayoutAppearance] {
+            itemAppearance.selected.iconColor = DGLiquidPalette.accent
+            itemAppearance.selected.titleTextAttributes = [.foregroundColor: DGLiquidPalette.accent]
+            itemAppearance.normal.iconColor = DGLiquidPalette.inkSecondary
+            itemAppearance.normal.titleTextAttributes = [.foregroundColor: DGLiquidPalette.inkSecondary]
+        }
+        tabs.tabBar.standardAppearance = tabAppearance
+        tabs.tabBar.scrollEdgeAppearance = tabAppearance
+        tabs.tabBar.tintColor = DGLiquidPalette.accent
+        tabs.tabBar.unselectedItemTintColor = DGLiquidPalette.inkSecondary
     }
 
     static func returnBarConfiguration() -> UIButton.Configuration {
         var cfg = UIButton.Configuration.filled()
-        cfg.baseBackgroundColor = .dg(DGColor.stateOk)
-        cfg.baseForegroundColor = .dg(DGColor.onAccent)
-        cfg.cornerStyle = .fixed
-        cfg.background.cornerRadius = 0
+        cfg.baseBackgroundColor = DGLiquidPalette.callGreen
+        cfg.baseForegroundColor = DGLiquidPalette.onCallGreen
+        cfg.cornerStyle = .capsule
+        cfg.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
         cfg.image = UIImage(systemName: "phone.fill")
         cfg.imagePadding = DGSpace.s2
         cfg.titleLineBreakMode = .byTruncatingTail
@@ -132,6 +194,7 @@ final class RootViewController: UIViewController {
             vc.presentingViewController?.dismiss(animated: true)
         }
         let showBar = !state.liveCalls.isEmpty && nav.callScreenMinimized
+        returnBarContainer.isHidden = !showBar
         returnBar.isHidden = !showBar
         setReturnBarTimer(active: showBar)
         renderReturnBarTitle()
@@ -149,13 +212,6 @@ final class RootViewController: UIViewController {
                 showError(e)
             }
         }
-    }
-
-    override func viewSafeAreaInsetsDidChange() {
-        super.viewSafeAreaInsetsDidChange()
-        // The bar's green reaches under the status bar; its text stays below it.
-        returnBar.configuration?.contentInsets = NSDirectionalEdgeInsets(top: view.safeAreaInsets.top + DGSpace.s2, leading: DGSpace.s4,
-                                                                        bottom: DGSpace.s2, trailing: DGSpace.s4)
     }
 
     private func renderReturnBarTitle() {

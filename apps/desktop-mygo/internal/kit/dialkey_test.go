@@ -15,8 +15,12 @@ func TestDialKeyLookTable(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		env := theme.ForPalette(dark, false)
 		p := env.P
+		wantRest := p.Surface
+		if dark {
+			wantRest = p.SurfaceRaised
+		}
 		rest := DialKeyLook(env, State{}, false)
-		if rest.Background != p.Surface || rest.Foreground != p.Text || rest.Border != p.Border || rest.Letters != p.TextMuted {
+		if rest.Background != wantRest || rest.Foreground != p.Text || rest.Border != p.Border || rest.Letters != p.TextMuted {
 			t.Errorf("dark=%v rest %+v", dark, rest)
 		}
 		hov := DialKeyLook(env, State{Hovered: true}, false)
@@ -31,7 +35,7 @@ func TestDialKeyLookTable(t *testing.T) {
 		if flash.Background != p.Accent.Alpha(tokens.KeyFlashAlpha(dark)) || flash.Border != p.Accent || flash.Foreground != p.Accent {
 			t.Errorf("dark=%v flash %+v", dark, flash)
 		}
-		if DialKeyLook(env, State{Hovered: true, Disabled: true}, false).Background != p.Surface {
+		if DialKeyLook(env, State{Hovered: true, Disabled: true}, false).Background != wantRest {
 			t.Error("a disabled key does not hover")
 		}
 		// AA text contrast on every fill the key shows: digit 4.5:1, letters too.
@@ -54,7 +58,7 @@ func TestKeySizes(t *testing.T) {
 	for _, tc := range []struct {
 		size KeySize
 		w, h float32
-	}{{KeyCompact, 72, 56}, {KeyRoomy, 88, 60}, {KeyWide, 96, 64}} {
+	}{{KeyShort, 80, 44}, {KeyCompact, 72, 56}, {KeyRoomy, 88, 60}, {KeyWide, 96, 64}} {
 		var b ui.Rect
 		phoneView(t, kittest.Options{W: 200, H: 160}, func(c *ui.Context, env theme.Env) {
 			b = DialKey(c, DialKeyProps{Digit: "2", Letters: "ABC", Size: tc.size}).Bounds()
@@ -66,6 +70,20 @@ func TestKeySizes(t *testing.T) {
 	for w, want := range map[float32]KeySize{320: KeyCompact, 360: KeyCompact, 479: KeyCompact, 480: KeyRoomy, 760: KeyRoomy, 999: KeyRoomy, 1000: KeyWide, 1040: KeyWide} {
 		if got := KeySizeFor(w); got != want {
 			t.Errorf("KeySizeFor(%v) = %v, want %v", w, got, want)
+		}
+	}
+	for _, tc := range []struct {
+		name               string
+		winW, availW, avH  float32
+		want               KeySize
+	}{
+		{"wide-roomy-height", 1280, 500, 400, KeyWide},
+		{"wide-steps-to-roomy", 1067, 500, 280, KeyRoomy},
+		{"wide-steps-to-compact", 1000, 500, 255, KeyCompact},
+		{"medium-steps-to-short", 911, 500, 198, KeyShort},
+	} {
+		if got := KeySizeForSpace(tc.winW, tc.availW, tc.avH); got != tc.want {
+			t.Errorf("%s: KeySizeForSpace(%v,%v,%v) = %v, want %v", tc.name, tc.winW, tc.availW, tc.avH, got, tc.want)
 		}
 	}
 }
@@ -354,10 +372,14 @@ func TestDialKeyPixelsBothThemes(t *testing.T) {
 			return tt, func() ui.Rect { return b }
 		}
 		inside := func(r ui.Rect) (float32, float32) { return r.X + 4, r.Y + r.H/2 }
+		wantRest := pal.Surface
+		if dark {
+			wantRest = pal.SurfaceRaised
+		}
 		tt, bounds := mk(false)
 		x, y := inside(bounds())
-		if got := kittest.Pixel(tt, x, y); !kittest.Near(got, pal.Surface, 2) {
-			t.Errorf("dark=%v rest %+v, want %+v", dark, got, pal.Surface)
+		if got := kittest.Pixel(tt, x, y); !kittest.Near(got, wantRest, 2) {
+			t.Errorf("dark=%v rest %+v, want %+v", dark, got, wantRest)
 		}
 		kittest.Hover(tt, bounds())
 		if got := kittest.Pixel(tt, x, y); !kittest.Near(got, pal.SurfaceMuted, 3) {
@@ -371,11 +393,12 @@ func TestDialKeyPixelsBothThemes(t *testing.T) {
 		if got := kittest.Pixel(tt, r.X-1.5, r.Y+r.H/2); !kittest.Near(got, ring, 8) {
 			t.Errorf("dark=%v focus ring %+v, want %+v", dark, got, ring)
 		}
-		// Disabled: half opacity of the surface fill and border, so nearly the surface.
+		// Disabled: half opacity of the resting fill over the surface.
 		tt, bounds = mk(true)
 		x, y = inside(bounds())
-		if got := kittest.Pixel(tt, x, y); !kittest.Near(got, pal.Surface, 3) {
-			t.Errorf("dark=%v disabled %+v", dark, got)
+		wantDis := wantRest.Alpha(tokens.DisabledOpacity).Over(pal.Surface)
+		if got := kittest.Pixel(tt, x, y); !kittest.Near(got, wantDis, 3) {
+			t.Errorf("dark=%v disabled %+v, want %+v", dark, got, wantDis)
 		}
 		dig := ink(tt, bounds(), pal.Surface)
 		tt2, bounds2 := mk(false)
@@ -413,6 +436,9 @@ func testDialKeyFlash(t *testing.T, dark, reduce bool, pal *tokens.Palette) {
 		x, y := b.X+4, b.Y+b.H/2
 		flash := pal.Accent.Alpha(tokens.KeyFlashAlpha(dark)).Over(pal.Surface)
 		rest := pal.Surface
+		if dark {
+			rest = pal.SurfaceRaised
+		}
 		if err := tt.Click("5, J K L"); err != nil {
 			t.Fatal(err)
 		}
@@ -536,8 +562,10 @@ func TestDialKeyFlashFillIsDistinctInBothThemes(t *testing.T) {
 		}
 		tt := mk()
 		flash := kittest.Pixel(tt, b.X+4, b.Y+b.H/2)
-		rest := pal.Surface
-		hover := pal.SurfaceMuted
+		rest, hover := pal.Surface, pal.SurfaceMuted
+		if dark {
+			rest = pal.SurfaceRaised
+		}
 		want := pal.Accent.Alpha(tokens.KeyFlashAlpha(dark)).Over(pal.Surface)
 		if !kittest.Near(flash, want, 3) {
 			t.Errorf("dark=%v flash fill %+v, want %+v", dark, flash, want)

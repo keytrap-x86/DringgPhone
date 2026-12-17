@@ -15,17 +15,25 @@ import org.dringg.phone.telecom.IncomingCallAnswer
 
 /** All visible Answer controls share the same permission, foreground-capability and stale-call gate. */
 @Composable
-fun rememberIncomingAnswer(vm: AppViewModel, microphone: MicrophoneGate): (CallId) -> Unit {
+fun rememberIncomingAnswer(
+    vm: AppViewModel,
+    microphone: MicrophoneGate,
+    onResult: (Boolean) -> Unit = {},
+): (CallId) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    return remember(vm, microphone, context, scope) {
+    return remember(vm, microphone, context, scope, onResult) {
         { id ->
             microphone.run {
                 scope.launch {
                     val activity = context.activity()
-                    if (activity == null || !IncomingCallAnswer.answer(activity, vm.container, id)) {
+                    val answered = activity != null && IncomingCallAnswer.answer(activity, vm.container, id)
+                    if (!answered) {
                         Toast.makeText(context, R.string.incoming_answer_unavailable, Toast.LENGTH_LONG).show()
-                    } else vm.restoreCallScreen()
+                    } else {
+                        vm.restoreCallScreen()
+                    }
+                    onResult(answered)
                 }
             }
         }

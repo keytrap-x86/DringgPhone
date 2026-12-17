@@ -1,20 +1,19 @@
 package org.dringg.phone.ui.screens
 
-import androidx.compose.ui.res.stringResource
-import org.dringg.phone.R
-import android.content.Intent
-import android.content.ActivityNotFoundException
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,13 +21,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -38,7 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -56,25 +56,31 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.dringg.app.core.design.Colors
 import org.dringg.app.core.design.MobileSize
 import org.dringg.app.core.domain.StoredSrtp
 import org.dringg.app.core.domain.StoredTransport
@@ -82,29 +88,30 @@ import org.dringg.app.core.domain.Uuid
 import org.dringg.app.core.intents.Meta
 import org.dringg.app.core.presentation.AccountForm
 import org.dringg.app.core.presentation.AppStatus
-import org.dringg.phone.ui.components.LocalSnackbarHostState
-import org.dringg.phone.ui.components.copyWithFeedback
 import org.dringg.app.core.presentation.AppearanceMode
 import org.dringg.app.core.presentation.DiagnosticsLogLevel
 import org.dringg.app.core.presentation.Field
 import org.dringg.app.core.presentation.SignallingSecurity
 import org.dringg.app.core.state.AppState
+import org.dringg.phone.R
+import org.dringg.phone.push.HostedGatewayController
+import org.dringg.phone.telecom.BackgroundCalling
+import org.dringg.phone.telecom.IncomingCallAccess
 import org.dringg.phone.ui.FormUi
 import org.dringg.phone.ui.components.ErrorBanner
 import org.dringg.phone.ui.components.FieldError
 import org.dringg.phone.ui.components.FieldLabel
 import org.dringg.phone.ui.components.FormField
 import org.dringg.phone.ui.components.InitialsBadge
+import org.dringg.phone.ui.components.LocalSnackbarHostState
 import org.dringg.phone.ui.components.NoticeRow
 import org.dringg.phone.ui.components.PillButton
 import org.dringg.phone.ui.components.RegistrationNoticeRow
 import org.dringg.phone.ui.components.SectionTitle
 import org.dringg.phone.ui.components.StatePill
+import org.dringg.phone.ui.components.copyWithFeedback
 import org.dringg.phone.ui.theme.DringgIcons
-import org.dringg.phone.ui.theme.color
-import org.dringg.phone.telecom.BackgroundCalling
-import org.dringg.phone.telecom.IncomingCallAccess
-import org.dringg.phone.push.HostedGatewayController
+import org.dringg.phone.ui.theme.LocalDringgExtendedColors
 
 class SettingsActions(
     val addAccount: () -> Unit,
@@ -152,19 +159,35 @@ fun SettingsScreen(
         onDismissRequest = { confirmExit = false },
         title = { Text(stringResource(R.string.settings_exit_title)) },
         text = { Text(stringResource(if (exitHandoff) R.string.settings_exit_handoff_warning else R.string.settings_exit_calls_warning)) },
-        confirmButton = { TextButton(onClick = {
-            confirmExit = false
-            if (exitHandoff) { exiting = true; actions.exitAfterHandoff { actions.exitApp().also { exiting = it; exitFailed = !it } } } else performExit()
-        }) { Text(stringResource(R.string.settings_exit_title)) } },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmExit = false
+                if (exitHandoff) {
+                    exiting = true
+                    actions.exitAfterHandoff { actions.exitApp().also { exiting = it; exitFailed = !it } }
+                } else performExit()
+            }) { Text(stringResource(R.string.settings_exit_title)) }
+        },
         dismissButton = { TextButton(onClick = { confirmExit = false }) { Text(stringResource(R.string.action_cancel)) } },
     )
-    confirmHostedOff?.let { id -> HostedOfflineDialog(
-        enabled = state.liveCalls.isEmpty() && hostedState?.busy != true,
-        onDismiss = { confirmHostedOff = null },
-        onConfirm = { confirmHostedOff = null; actions.setEnabled(id, false) },
-    ) }
+    confirmHostedOff?.let { id ->
+        HostedOfflineDialog(
+            enabled = state.liveCalls.isEmpty() && hostedState?.busy != true,
+            onDismiss = { confirmHostedOff = null },
+            onConfirm = { confirmHostedOff = null; actions.setEnabled(id, false) },
+        )
+    }
+    val scheme = MaterialTheme.colorScheme
+    val extended = LocalDringgExtendedColors.current
+    val cardBorder = if (extended.cardBorderWidth > 0.dp) BorderStroke(extended.cardBorderWidth, scheme.outline) else null
+
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = MobileSize.GUTTER.dp).testTag("settingsPage")) {
-        Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+        Text(
+            stringResource(R.string.settings_title),
+            style = MaterialTheme.typography.headlineSmall,
+            color = scheme.onSurface,
+            modifier = Modifier.padding(top = 8.dp).semantics { heading() },
+        )
 
         SectionTitle(stringResource(R.string.settings_accounts))
         for (issue in meta.storageIssues) NoticeRow(issue.title, isError = true, detail = issue.detail, modifier = Modifier.padding(bottom = 8.dp))
@@ -172,7 +195,12 @@ fun SettingsScreen(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (s in statuses) {
                 val useAccountDescription = stringResource(R.string.settings_a11y_use_account, s.title)
-                Surface(shape = RoundedCornerShape(20.dp), color = Colors.SURFACE.color(), modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = scheme.surfaceContainerLow,
+                    border = cardBorder,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Column(Modifier.padding(16.dp).testTag("settingsAccount_${s.profile}")) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Row(
@@ -182,24 +210,29 @@ fun SettingsScreen(
                                     .clickable(onClickLabel = stringResource(R.string.settings_a11y_edit_account)) { actions.editAccount(s.profile) }
                                     .semantics(mergeDescendants = true) { },
                             ) {
-                                InitialsBadge(s.initials)
+                                InitialsBadge(s.initials, colorSeed = s.title)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(s.title, style = MaterialTheme.typography.titleMedium)
-                                    if (hostedState != null && s.profile in hostedState.routed) HostedAccountConnectionStatus(s.profile, hostedState, state)
-                                    else {
+                                    Text(s.title, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+                                    if (hostedState != null && s.profile in hostedState.routed) {
+                                        HostedAccountConnectionStatus(s.profile, hostedState, state)
+                                    } else {
                                         StatePill(s.pill, Modifier.padding(top = 4.dp))
                                         if (hostedState != null) HostedMasterStatus(s.profile, hostedState)
                                     }
                                 }
                             }
+                            Spacer(Modifier.width(12.dp))
                             Switch(
                                 checked = if (hostedState != null && s.profile in hostedState.routed) hostedState.desiredEnabled[s.profile] == true else s.enabled,
                                 enabled = hostedState == null || s.profile !in hostedState.setupPending &&
                                     (s.profile !in hostedState.routed || !hostedState.busy && state.liveCalls.isEmpty()),
                                 onCheckedChange = { enabled ->
-                                    if (!enabled && hostedState != null && s.profile in hostedState.routed && s.profile !in hostedState.localAvailabilityOnly) confirmHostedOff = s.profile
-                                    else actions.setEnabled(s.profile, enabled)
+                                    if (!enabled && hostedState != null && s.profile in hostedState.routed && s.profile !in hostedState.localAvailabilityOnly) {
+                                        confirmHostedOff = s.profile
+                                    } else {
+                                        actions.setEnabled(s.profile, enabled)
+                                    }
                                 },
                                 modifier = Modifier.testTag("accountAvailability_${s.profile}").semantics { contentDescription = useAccountDescription },
                             )
@@ -219,8 +252,13 @@ fun SettingsScreen(
             }
         }
         PillButton(
-            stringResource(R.string.action_add_account), actions.addAccount, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),
-            Modifier.padding(top = 12.dp).testTag("addAccount"), DringgIcons.Add, minHeight = MobileSize.TOUCH_TARGET.toInt(),
+            stringResource(R.string.action_add_account),
+            actions.addAccount,
+            scheme.primary,
+            scheme.onPrimary,
+            Modifier.padding(top = 12.dp).testTag("addAccount"),
+            DringgIcons.Add,
+            minHeight = MobileSize.TOUCH_TARGET.toInt(),
         )
 
         SectionTitle(stringResource(R.string.settings_calling))
@@ -239,7 +277,7 @@ fun SettingsScreen(
         Text(
             stringResource(R.string.settings_appearance),
             style = MaterialTheme.typography.labelMedium,
-            color = Colors.TEXT_SECONDARY.color(),
+            color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 6.dp),
         )
         SegmentedChoice(
@@ -253,22 +291,38 @@ fun SettingsScreen(
             },
             actions.setAppearance, stringResource(R.string.settings_appearance),
         )
-        OutlinedButton(onClick = {
-            // A call parked by "Move to device" is not a live call of the core, but leaving would abandon it.
-            exitHandoff = actions.handoffHoldsCall()
-            if (state.liveCalls.isNotEmpty() || exitHandoff) confirmExit = true else performExit()
-        },
-            enabled = !exiting, modifier = Modifier.fillMaxWidth().padding(top = 16.dp).testTag("settingsExitApp")) {
+        OutlinedButton(
+            onClick = {
+                // A call parked by "Move to device" is not a live call of the core, but leaving would abandon it.
+                exitHandoff = actions.handoffHoldsCall()
+                if (state.liveCalls.isNotEmpty() || exitHandoff) confirmExit = true else performExit()
+            },
+            enabled = !exiting,
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = MobileSize.TOUCH_TARGET.dp).testTag("settingsExitApp"),
+        ) {
             Text(stringResource(if (exiting) R.string.settings_exiting else R.string.settings_exit_title))
         }
-        Text(stringResource(R.string.settings_exit_description), style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 8.dp))
+        Text(
+            stringResource(R.string.settings_exit_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
         if (exitFailed) NoticeRow(stringResource(R.string.settings_exit_failed), isError = true)
 
         SectionTitle(stringResource(R.string.settings_diagnostics_about))
-        SettingsDisclosure(stringResource(R.string.settings_about), Modifier.testTag("settingsAbout"), icon = DringgIcons.Info) {
-            Text(stringResource(R.string.settings_version, appVersion), style = MaterialTheme.typography.bodyLarge)
-            Text(stringResource(R.string.settings_free_software), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+        SettingsDisclosure(
+            stringResource(R.string.settings_about),
+            Modifier.testTag("settingsAbout"),
+            icon = DringgIcons.Info,
+        ) {
+            Text(stringResource(R.string.settings_version, appVersion), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+            Text(
+                stringResource(R.string.settings_free_software),
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
             SettingsActionRow(stringResource(R.string.settings_diagnostics), actions.openDiagnostics, Modifier.testTag("diagnostics"))
         }
         Spacer(Modifier.size(24.dp))
@@ -319,30 +373,34 @@ private fun BackgroundCallingSettings(
     SettingsDisclosure(
         title = stringResource(R.string.settings_call_permissions),
         modifier = Modifier.testTag("settingsCallPermissions"),
-        summary = stringResource(if (microphoneGranted && fullScreenAllowed && !notificationsBlocked && !localNetworkNeeded)
-            R.string.settings_permissions_ready else R.string.settings_permissions_needed),
+        summary = stringResource(
+            if (microphoneGranted && fullScreenAllowed && !notificationsBlocked && !localNetworkNeeded)
+                R.string.settings_permissions_ready else R.string.settings_permissions_needed,
+        ),
         icon = DringgIcons.Lock,
     ) {
         val label = stringResource(R.string.settings_keep_connected)
+        val onToggle: (Boolean) -> Unit = { value ->
+            startFailed = false
+            when {
+                !value -> change(false)
+                Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
+                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                !BackgroundCalling.notificationsAllowed(context) -> notificationsBlocked = true
+                else -> change(true)
+            }
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().heightIn(min = MobileSize.ROW.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = MobileSize.ROW.dp)
+                .toggleable(value = enabled, role = Role.Switch, onValueChange = onToggle)
+                .testTag("backgroundCalling"),
         ) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Switch(
-                checked = enabled,
-                onCheckedChange = { value ->
-                    startFailed = false
-                    when {
-                        !value -> change(false)
-                        Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
-                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        !BackgroundCalling.notificationsAllowed(context) -> notificationsBlocked = true
-                        else -> change(true)
-                    }
-                },
-                modifier = Modifier.testTag("backgroundCalling").semantics { contentDescription = label },
-            )
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            Switch(checked = enabled, onCheckedChange = null)
         }
         SettingsActionRow(
             stringResource(R.string.settings_microphone), openAppSettings,
@@ -396,6 +454,10 @@ private fun BackgroundCallingSettings(
     }
 }
 
+/**
+ * Material 3 single-choice segmented button row that stacks cleanly into a vertical radio group when system
+ * font scaling >= 1.5x so 3-option labels never crush mid-word on narrow phones.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun <T> SegmentedChoice(
@@ -406,20 +468,68 @@ private fun <T> SegmentedChoice(
     description: String,
     enabled: (T) -> Boolean = { true },
 ) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().semantics { contentDescription = description }) {
-        options.forEachIndexed { i, o ->
-            SegmentedButton(
-                selected = o == selected,
-                onClick = { onSelect(o) },
-                enabled = enabled(o),
-                shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                label = { Text(label(o)) },
-            )
+    if (LocalDensity.current.fontScale >= 1.5f) {
+        val scheme = MaterialTheme.colorScheme
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup()
+                .semantics { contentDescription = description },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (o in options) {
+                val isSelected = o == selected
+                val isEnabled = enabled(o)
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (isSelected) scheme.secondaryContainer else scheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, if (isSelected) scheme.primary else scheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = MobileSize.TOUCH_TARGET.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .selectable(selected = isSelected, enabled = isEnabled, role = Role.RadioButton) { onSelect(o) },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        if (isSelected) {
+                            Icon(DringgIcons.Check, null, Modifier.size(18.dp), tint = scheme.onSecondaryContainer)
+                        }
+                        Text(
+                            label(o),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = when {
+                                !isEnabled -> LocalDringgExtendedColors.current.inkTertiary
+                                isSelected -> scheme.onSecondaryContainer
+                                else -> scheme.onSurface
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        SingleChoiceSegmentedButtonRow(
+            Modifier.fillMaxWidth().heightIn(min = MobileSize.TOUCH_TARGET.dp).semantics { contentDescription = description },
+        ) {
+            options.forEachIndexed { i, o ->
+                SegmentedButton(
+                    selected = o == selected,
+                    onClick = { onSelect(o) },
+                    enabled = enabled(o),
+                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                    modifier = Modifier.heightIn(min = MobileSize.TOUCH_TARGET.dp),
+                    label = { Text(label(o)) },
+                )
+            }
         }
     }
 }
 
-// ---- account form (U-08, stacked) ----
+// ---- account form ----
 
 class FormActions(
     val change: (AccountForm) -> Unit,
@@ -431,8 +541,20 @@ class FormActions(
 @Composable
 fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Modifier) {
     val f = ui.form
+    val scheme = MaterialTheme.colorScheme
+    val formKey = f.editingId?.toString() ?: "new"
+    val initialForm = remember(ui.isNew, formKey) { f }
+    val isDirty = f != initialForm
     var showPassword by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmDiscard by remember(ui.isNew, formKey) { mutableStateOf(false) }
+    val requestClose = {
+        if (isDirty) confirmDiscard = true else actions.close()
+    }
+    BackHandler(enabled = isDirty && !confirmDiscard && !confirmDelete) {
+        confirmDiscard = true
+    }
+
     val advancedSipHasCustom = f.transport != StoredTransport.Udp ||
         f.srtp != StoredSrtp.Disabled ||
         f.allowInsecureSrtp ||
@@ -451,7 +573,6 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
     val pbxProblems = f.problems.filter {
         it.field == Field.ParkTemplate || it.field == Field.ParkSlots || it.field == Field.PickupCode
     }
-    val formKey = f.editingId?.toString()
     var advancedSipExpanded by rememberSaveable(formKey) {
         mutableStateOf(advancedSipHasCustom || advancedSipProblems.isNotEmpty())
     }
@@ -465,32 +586,75 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
         if (pbxProblems.isNotEmpty()) pbxExpanded = true
     }
     val backLabel = stringResource(R.string.action_back)
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = MobileSize.GUTTER.dp)) {
+    val focusManager = LocalFocusManager.current
+    val nextAction = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
+    val doneAction = KeyboardActions(onDone = {
+        focusManager.clearFocus()
+        if (f.canSave && !ui.saving) actions.save()
+    })
+
+    Column(
+        modifier
+            .fillMaxSize()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = MobileSize.GUTTER.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = actions.close, modifier = Modifier.semantics { contentDescription = backLabel }) { Icon(DringgIcons.Back, null) }
-            Text(stringResource(if (ui.isNew) R.string.form_add_title else R.string.form_edit_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            IconButton(onClick = requestClose, modifier = Modifier.semantics { contentDescription = backLabel }) {
+                Icon(DringgIcons.Back, null)
+            }
+            Text(
+                stringResource(if (ui.isNew) R.string.form_add_title else R.string.form_edit_title),
+                style = MaterialTheme.typography.headlineSmall,
+                color = scheme.onSurface,
+                modifier = Modifier.semantics { heading() },
+            )
         }
         ui.error?.let { ErrorBanner(it, onDismiss = { actions.change(f) }, modifier = Modifier.padding(vertical = 8.dp)) }
 
-        FormField(stringResource(R.string.form_name), f.displayName, f.problem(Field.DisplayName), "field_displayName") { actions.change(f.copy(displayName = it)) }
-        FormField(stringResource(R.string.form_username), f.username, f.problem(Field.Username).takeIf { f.username.isNotEmpty() || f.domain.isNotEmpty() }, "field_username", required = true) {
-            actions.change(f.copy(username = it))
-        }
-        FormField(stringResource(R.string.form_domain), f.domain, f.problem(Field.Domain).takeIf { f.username.isNotEmpty() || f.domain.isNotEmpty() }, "field_domain", KeyboardType.Uri, required = true) {
-            actions.change(f.copy(domain = it))
-        }
+        FormField(
+            label = stringResource(R.string.form_name),
+            value = f.displayName,
+            problem = f.problem(Field.DisplayName),
+            tag = "field_displayName",
+            imeAction = ImeAction.Next,
+            keyboardActions = nextAction,
+        ) { actions.change(f.copy(displayName = it)) }
+        FormField(
+            label = stringResource(R.string.form_username),
+            value = f.username,
+            problem = f.problem(Field.Username).takeIf { f.username.isNotEmpty() || f.domain.isNotEmpty() },
+            tag = "field_username",
+            imeAction = ImeAction.Next,
+            keyboardActions = nextAction,
+            required = true,
+        ) { actions.change(f.copy(username = it)) }
+        FormField(
+            label = stringResource(R.string.form_domain),
+            value = f.domain,
+            problem = f.problem(Field.Domain).takeIf { f.username.isNotEmpty() || f.domain.isNotEmpty() },
+            tag = "field_domain",
+            keyboard = KeyboardType.Uri,
+            imeAction = ImeAction.Next,
+            keyboardActions = nextAction,
+            required = true,
+        ) { actions.change(f.copy(domain = it)) }
         FormField(
             label = stringResource(R.string.form_password),
             value = f.password,
             problem = null,
             tag = "field_password",
             keyboard = KeyboardType.Password,
+            imeAction = if (advancedSipExpanded || pbxExpanded) ImeAction.Next else ImeAction.Done,
+            keyboardActions = if (advancedSipExpanded || pbxExpanded) nextAction else doneAction,
             placeholder = f.passwordPlaceholder,
             visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = {
-                TextButton(onClick = { showPassword = !showPassword }) { Text(stringResource(if (showPassword) R.string.form_hide else R.string.form_show)) }
+                TextButton(onClick = { showPassword = !showPassword }) {
+                    Text(stringResource(if (showPassword) R.string.form_hide else R.string.form_show))
+                }
             },
-            modifier = Modifier.fillMaxWidth().testTag("field_password"),
         ) { actions.change(f.copy(password = it)) }
 
         Spacer(Modifier.height(16.dp))
@@ -507,12 +671,12 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
                 enabled = { f.isTransportSelectable(it) },
             )
             if (!f.tlsAvailable) {
-                Text(f.tlsUnavailableExplanation, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color(), modifier = Modifier.padding(top = 4.dp))
+                Text(f.tlsUnavailableExplanation, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
             f.problem(Field.Transport)?.let { FieldError(it) }
             val sig = SignallingSecurity.make(f.transport)
-            Text(sig.text, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
-            Text(sig.detail, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
+            Text(sig.text, style = MaterialTheme.typography.labelMedium, color = scheme.onSurface, modifier = Modifier.padding(top = 6.dp))
+            Text(sig.detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
 
             FieldLabel(stringResource(R.string.form_srtp))
             SegmentedChoice(
@@ -530,29 +694,55 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = MobileSize.TOUCH_TARGET.dp)
                         .padding(top = 8.dp)
                         .toggleable(value = f.allowInsecureSrtp, role = Role.Checkbox) { actions.change(f.copy(allowInsecureSrtp = it)) },
                 ) {
                     Checkbox(checked = f.allowInsecureSrtp, onCheckedChange = null)
-                    Text(stringResource(R.string.form_allow_insecure_srtp), style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.width(12.dp))
+                    Text(stringResource(R.string.form_allow_insecure_srtp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
                 }
                 NoticeRow(AccountForm.INSECURE_SRTP_WARNING, isError = false)
                 f.problem(Field.Srtp)?.let { FieldError(it) }
             }
 
-            FormField(stringResource(R.string.form_auth_name), f.authUsername, f.problem(Field.AuthUsername), "field_authUsername") { actions.change(f.copy(authUsername = it)) }
-            FormField(stringResource(R.string.form_proxy), f.outboundProxy, f.problem(Field.OutboundProxy), "field_proxy", KeyboardType.Uri) { actions.change(f.copy(outboundProxy = it)) }
-            FormField(stringResource(R.string.form_expiry), f.expiry, f.problem(Field.Expiry), "field_expiry", KeyboardType.Number) {
-                actions.change(f.copy(expiry = it))
-            }
+            FormField(
+                label = stringResource(R.string.form_auth_name),
+                value = f.authUsername,
+                problem = f.problem(Field.AuthUsername),
+                tag = "field_authUsername",
+                imeAction = ImeAction.Next,
+                keyboardActions = nextAction,
+            ) { actions.change(f.copy(authUsername = it)) }
+            FormField(
+                label = stringResource(R.string.form_proxy),
+                value = f.outboundProxy,
+                problem = f.problem(Field.OutboundProxy),
+                tag = "field_proxy",
+                keyboard = KeyboardType.Uri,
+                imeAction = ImeAction.Next,
+                keyboardActions = nextAction,
+            ) { actions.change(f.copy(outboundProxy = it)) }
+            FormField(
+                label = stringResource(R.string.form_expiry),
+                value = f.expiry,
+                problem = f.problem(Field.Expiry),
+                tag = "field_expiry",
+                keyboard = KeyboardType.Number,
+                imeAction = if (pbxExpanded) ImeAction.Next else ImeAction.Done,
+                keyboardActions = if (pbxExpanded) nextAction else doneAction,
+            ) { actions.change(f.copy(expiry = it)) }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = MobileSize.TOUCH_TARGET.dp)
                     .padding(top = 12.dp)
                     .toggleable(value = f.enabled, role = Role.Switch) { actions.change(f.copy(enabled = it)) },
             ) {
-                Text(stringResource(R.string.form_use_account), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.form_use_account), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
                 Switch(checked = f.enabled, onCheckedChange = null)
             }
         }
@@ -565,38 +755,88 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
             modifier = Modifier.testTag("formPbxHandoff"),
             summary = stringResource(R.string.form_pbx_handoff_summary),
         ) {
-            // "Move to device" (both empty keeps it hidden) and the call pickup code: preferences of this account.
-            Text(stringResource(R.string.move_settings_title), style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(top = 4.dp).semantics { heading() })
-            Text(stringResource(R.string.move_settings_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
-            FormField(stringResource(R.string.move_settings_code), f.parkTemplate, f.problem(Field.ParkTemplate), "field_parkTemplate", KeyboardType.Ascii) {
-                actions.change(f.copy(parkTemplate = it))
-            }
-            Text(stringResource(R.string.move_settings_code_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
-            FormField(stringResource(R.string.move_settings_slots), f.parkSlots, f.problem(Field.ParkSlots), "field_parkSlots", KeyboardType.Ascii) {
-                actions.change(f.copy(parkSlots = it))
-            }
-            Text(stringResource(R.string.move_settings_slots_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
-            FormField(stringResource(R.string.pickup_settings_label), f.pickupCode, f.problem(Field.PickupCode), "field_pickupCode", KeyboardType.Phone) {
-                actions.change(f.copy(pickupCode = it))
-            }
-            Text(stringResource(R.string.pickup_settings_help), style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color())
+            Text(
+                stringResource(R.string.move_settings_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = scheme.onSurface,
+                modifier = Modifier.padding(top = 4.dp).semantics { heading() },
+            )
+            Text(stringResource(R.string.move_settings_help), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            FormField(
+                label = stringResource(R.string.move_settings_code),
+                value = f.parkTemplate,
+                problem = f.problem(Field.ParkTemplate),
+                tag = "field_parkTemplate",
+                keyboard = KeyboardType.Ascii,
+                imeAction = ImeAction.Next,
+                keyboardActions = nextAction,
+            ) { actions.change(f.copy(parkTemplate = it)) }
+            Text(stringResource(R.string.move_settings_code_help), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            FormField(
+                label = stringResource(R.string.move_settings_slots),
+                value = f.parkSlots,
+                problem = f.problem(Field.ParkSlots),
+                tag = "field_parkSlots",
+                keyboard = KeyboardType.Ascii,
+                imeAction = ImeAction.Next,
+                keyboardActions = nextAction,
+            ) { actions.change(f.copy(parkSlots = it)) }
+            Text(stringResource(R.string.move_settings_slots_help), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            FormField(
+                label = stringResource(R.string.pickup_settings_label),
+                value = f.pickupCode,
+                problem = f.problem(Field.PickupCode),
+                tag = "field_pickupCode",
+                keyboard = KeyboardType.Phone,
+                imeAction = ImeAction.Done,
+                keyboardActions = doneAction,
+            ) { actions.change(f.copy(pickupCode = it)) }
+            Text(stringResource(R.string.pickup_settings_help), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
 
         PillButton(
-            stringResource(if (ui.saving) R.string.form_saving else R.string.form_save), actions.save, Colors.ACCENT.color(), Colors.ON_ACCENT.color(),
+            stringResource(if (ui.saving) R.string.form_saving else R.string.form_save),
+            actions.save,
+            scheme.primary,
+            scheme.onPrimary,
             Modifier.fillMaxWidth().padding(top = 16.dp).testTag("saveAccount"),
-            enabled = f.canSave && !ui.saving, minHeight = MobileSize.TOUCH_TARGET.toInt(),
+            enabled = f.canSave && !ui.saving,
+            minHeight = MobileSize.TOUCH_TARGET.toInt(),
         )
         f.saveBlockedReason?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color(), modifier = Modifier.padding(top = 4.dp).testTag("saveBlockedReason"))
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp).testTag("saveBlockedReason"),
+            )
         }
         if (!ui.isNew && f.editingId != null) {
-            OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                Text(stringResource(R.string.form_delete_account), color = Colors.DESTRUCTIVE.color())
+            OutlinedButton(
+                onClick = { confirmDelete = true },
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = MobileSize.TOUCH_TARGET.dp),
+            ) {
+                Text(stringResource(R.string.form_delete_account), color = scheme.error)
             }
         }
         Spacer(Modifier.size(32.dp))
+    }
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text(stringResource(R.string.discard_changes_title)) },
+            text = { Text(stringResource(R.string.discard_changes_body)) },
+            confirmButton = {
+                TextButton(onClick = { confirmDiscard = false; actions.close() }) {
+                    Text(stringResource(R.string.action_discard), color = scheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDiscard = false }) {
+                    Text(stringResource(R.string.action_keep_editing))
+                }
+            },
+        )
     }
     if (confirmDelete && f.editingId != null) {
         AlertDialog(
@@ -604,14 +844,16 @@ fun AccountFormScreen(ui: FormUi, actions: FormActions, modifier: Modifier = Mod
             title = { Text(stringResource(R.string.form_delete_title, f.displayName.ifBlank { "${f.username}@${f.domain}" })) },
             text = { Text(stringResource(R.string.form_delete_body)) },
             confirmButton = {
-                TextButton(onClick = { confirmDelete = false; actions.delete(f.editingId!!) }) { Text(stringResource(R.string.action_delete), color = Colors.DESTRUCTIVE.color()) }
+                TextButton(onClick = { confirmDelete = false; actions.delete(f.editingId!!) }) {
+                    Text(stringResource(R.string.action_delete), color = scheme.error)
+                }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }
 
-// ---- diagnostics (U-12, like iOS Settings > About > Diagnostics) ----
+// ---- diagnostics ----
 
 class DiagnosticsActions(
     val close: () -> Unit,
@@ -620,8 +862,10 @@ class DiagnosticsActions(
     val simulateIncoming: (() -> Unit)?,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiagnosticsScreen(levelThisLaunch: DiagnosticsLogLevel, nextLevel: DiagnosticsLogLevel, actions: DiagnosticsActions, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
     var report by remember { mutableStateOf("") }
     var paused by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -631,7 +875,6 @@ fun DiagnosticsScreen(levelThisLaunch: DiagnosticsLogLevel, nextLevel: Diagnosti
     val shareChooserTitle = stringResource(R.string.diag_share_chooser)
     val backLabel = stringResource(R.string.action_back)
     val refreshState = stringResource(if (paused) R.string.diag_updates_paused else R.string.diag_updates_live)
-    // Refreshed once a second while live; pausing stops polling and fetches one snapshot if restored empty.
     LaunchedEffect(paused) {
         if (paused) {
             if (report.isEmpty()) report = actions.text()
@@ -645,11 +888,12 @@ fun DiagnosticsScreen(levelThisLaunch: DiagnosticsLogLevel, nextLevel: Diagnosti
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = MobileSize.GUTTER.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = actions.close, modifier = Modifier.semantics { contentDescription = backLabel }) { Icon(DringgIcons.Back, null) }
-            Text(stringResource(R.string.diag_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            Text(stringResource(R.string.diag_title), style = MaterialTheme.typography.headlineSmall, color = scheme.onSurface, modifier = Modifier.semantics { heading() })
         }
         Text(
             stringResource(R.string.diag_intro),
-            style = MaterialTheme.typography.bodyMedium, color = Colors.TEXT_SECONDARY.color(),
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -684,17 +928,21 @@ fun DiagnosticsScreen(levelThisLaunch: DiagnosticsLogLevel, nextLevel: Diagnosti
         SegmentedChoice(DiagnosticsLogLevel.entries, nextLevel, { it.title }, actions.setLevel, stringResource(R.string.diag_log_level))
         Text(
             stringResource(R.string.diag_this_launch, levelThisLaunch.title),
-            style = MaterialTheme.typography.bodySmall, color = Colors.TEXT_SECONDARY.color(), modifier = Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
         )
         actions.simulateIncoming?.let { sim ->
             SectionTitle(stringResource(R.string.settings_demo_mode))
             OutlinedButton(onClick = sim, modifier = Modifier.testTag("simulateIncoming")) { Text(stringResource(R.string.settings_simulate_call)) }
         }
         SectionTitle(stringResource(R.string.diag_report))
-        Surface(shape = RoundedCornerShape(10.dp), color = Colors.SURFACE_SUNKEN.color(), modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = MaterialTheme.shapes.medium, color = scheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
             SelectionContainer {
                 Text(
-                    report, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    report,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = scheme.onSurface,
                     modifier = Modifier.padding(12.dp).testTag("diagnosticsReport"),
                 )
             }

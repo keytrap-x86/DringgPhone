@@ -65,12 +65,12 @@ func TestSelectTriggerLookTable(t *testing.T) {
 	check("light bg", l.Background, ui.Hex("#ffffff"))
 	check("light border", l.Border, ui.Hex("#8a847f"))
 	check("light fg", l.Foreground, ui.Hex("#0c0a09"))
-	check("dark bg", SelectTriggerLook(dark, State{}, false).Background, ui.Hex("#121212"))
+	check("dark bg", SelectTriggerLook(dark, State{}, false).Background, ui.Hex("#0e1116"))
 	check("hover", SelectTriggerLook(light, State{Hovered: true}, false).Background, ui.Hex("#f5f5f4"))
-	check("dark hover", SelectTriggerLook(dark, State{Hovered: true}, false).Background, ui.Hex("#2a2a2a"))
+	check("dark hover", SelectTriggerLook(dark, State{Hovered: true}, false).Background, ui.Hex("#252d3d"))
 	check("disabled never hovers", SelectTriggerLook(light, State{Hovered: true, Disabled: true}, false).Background, ui.Hex("#ffffff"))
 	check("invalid border", SelectTriggerLook(light, State{}, true).Border, ui.Hex("#b22c40"))
-	check("invalid border dark", SelectTriggerLook(dark, State{}, true).Border, ui.Hex("#ffa1ad"))
+	check("invalid border dark", SelectTriggerLook(dark, State{}, true).Border, ui.Hex("#ff8a98"))
 	if !SelectTriggerLook(light, State{Focus: true}, false).Outline || l.Outline {
 		t.Error("outline only while the keyboard focus is on it")
 	}

@@ -760,11 +760,18 @@ class AppViewModel(
     fun clearHistory() = queue.submit { history.clear(store); publishHistory() }
     fun dismissHistoryError() { history.dismissError(); publishHistory() }
 
+    private val historyCalling = java.util.concurrent.atomic.AtomicBoolean(false)
+
     fun callBack(id: Long) {
+        if (!historyCalling.compareAndSet(false, true)) return
         queue.submit {
-            val e = history.entry(id)
-            if (e != null && history.callBack(store, e) != null) restoreCallScreen()
-            publishHistory()
+            try {
+                val e = history.entry(id)
+                if (e != null && history.callBack(store, e) != null) restoreCallScreen()
+                publishHistory()
+            } finally {
+                historyCalling.set(false)
+            }
         }
     }
 

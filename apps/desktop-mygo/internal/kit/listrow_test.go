@@ -17,7 +17,7 @@ func TestPresenceColors(t *testing.T) {
 		t.Error("presence colors")
 	}
 	dark := theme.ForPalette(true, false)
-	if PresenceColor(dark, PresenceOnline) != ui.Hex("#8dd7ae") {
+	if PresenceColor(dark, PresenceOnline) != ui.Hex("#64db9e") {
 		t.Error("dark online color")
 	}
 }

@@ -30,10 +30,10 @@ func TestLabelStyles(t *testing.T) {
 		}
 	}
 	light, dark := theme.ForPalette(false, false), theme.ForPalette(true, false)
-	if LabelColor(light, LabelField) != ui.Hex("#0c0a09") || LabelColor(dark, LabelCheck) != ui.Hex("#f5f5f5") {
+	if LabelColor(light, LabelField) != ui.Hex("#0c0a09") || LabelColor(dark, LabelCheck) != ui.Hex("#f0f3f9") {
 		t.Error("labels use the primary text color")
 	}
-	if LabelColor(light, LabelCheckCompact) != ui.Hex("#57534e") || LabelColor(dark, LabelCheckCompact) != ui.Hex("#d4d4d4") {
+	if LabelColor(light, LabelCheckCompact) != ui.Hex("#57534e") || LabelColor(dark, LabelCheckCompact) != ui.Hex("#b4bfd2") {
 		t.Error("compact check label is secondary")
 	}
 }

@@ -18,14 +18,9 @@ import (
 // and HOSTS the incoming card above its question (hostsIncoming), so Answer and Decline stay reachable by pointer and keyboard,
 // first in the tab order, and the question stays answerable afterwards.
 
-// ringing is true while a call rings.
+// ringing is true while a SIP call or incoming handoff rings.
 func (w *Window) ringing() bool {
-	for _, c := range w.snap.State.LiveCalls() {
-		if c.State == domain.CallIncoming {
-			return true
-		}
-	}
-	return false
+	return vm.Ringing(w.snap.State, w.snap.Handoff)
 }
 
 // hostsIncoming: the quit confirmation is open while a call rings, so it draws the incoming card and the page behind does not
@@ -146,6 +141,7 @@ func (w *Window) quitDialog(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 						w.callerBlock(c, env, b, ww < hostedPopupMin, false) // the narrow card has no text: the caller is written in full under it
 						w.moreRinging(c, env, loc, b.Call, false)
 					}
+					w.hostedTakeOver(c, env, loc)
 				}
 				// stacked, full width: the label of the confirming button must never be cut at a narrow window
 				ui.Column(c.Key("quit-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {

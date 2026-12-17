@@ -1,49 +1,86 @@
 package org.dringg.phone.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.dringg.app.core.contacts.Contact
 import org.dringg.app.core.contacts.ContactError
 import org.dringg.app.core.contacts.ContactsPresence
-import org.dringg.app.core.domain.ContactAvailability
-import org.dringg.app.core.design.Colors
 import org.dringg.app.core.design.MobileSize
+import org.dringg.app.core.domain.ContactAvailability
 import org.dringg.app.core.presentation.PickupAction
+import org.dringg.app.core.presentation.Text as DgText
 import org.dringg.phone.R
 import org.dringg.phone.ui.ContactsController
 import org.dringg.phone.ui.components.EmptyState
 import org.dringg.phone.ui.components.FormField
+import org.dringg.phone.ui.components.InitialsBadge
 import org.dringg.phone.ui.components.LocalSnackbarHostState
 import org.dringg.phone.ui.components.copyWithFeedback
 import org.dringg.phone.ui.theme.DringgIcons
-import org.dringg.phone.ui.theme.color
+import org.dringg.phone.ui.theme.LocalDringgExtendedColors
+import org.dringg.phone.ui.theme.availabilityColorFor
+import org.dringg.phone.ui.theme.availabilityDotColorFor
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ContactsScreen(
     controller: ContactsController,
@@ -74,23 +111,55 @@ fun ContactsScreen(
         }
     }
     val enabled = state.loaded && !state.busy
-    Column(Modifier.fillMaxSize().padding(horizontal = MobileSize.GUTTER.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(stringResource(R.string.tab_contacts), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(vertical = 12.dp).semantics { heading() })
-            TextButton(onClick = { controller.edit(null) }, enabled = enabled, modifier = Modifier.testTag("contactsAdd")) { Text(stringResource(R.string.contacts_add)) }
+    val scheme = MaterialTheme.colorScheme
+    val extended = LocalDringgExtendedColors.current
+    val cardBorder = if (extended.cardBorderWidth > 0.dp) BorderStroke(extended.cardBorderWidth, scheme.outline) else null
+
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = MobileSize.GUTTER.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.tab_contacts),
+                style = MaterialTheme.typography.headlineSmall,
+                color = scheme.onSurface,
+                modifier = Modifier.padding(vertical = 12.dp).semantics { heading() },
+            )
+            TextButton(onClick = { controller.edit(null) }, enabled = enabled, modifier = Modifier.testTag("contactsAdd")) {
+                Text(stringResource(R.string.contacts_add))
+            }
         }
-        OutlinedTextField(state.query, controller::search, label = { Text(stringResource(R.string.contacts_search)) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("contactsSearch"))
+        OutlinedTextField(
+            state.query,
+            controller::search,
+            placeholder = { Text(stringResource(R.string.contacts_search)) },
+            singleLine = true,
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.fillMaxWidth().testTag("contactsSearch"),
+        )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { importLauncher.launch(arrayOf("*/*")) }, enabled = enabled, modifier = Modifier.testTag("contactsImport")) { Text(stringResource(R.string.contacts_import)) }
-            TextButton(onClick = { exportLauncher.launch("contacts.csv") }, enabled = enabled, modifier = Modifier.testTag("contactsExport")) { Text(stringResource(R.string.contacts_export)) }
+            TextButton(onClick = { importLauncher.launch(arrayOf("*/*")) }, enabled = enabled, modifier = Modifier.testTag("contactsImport")) {
+                Text(stringResource(R.string.contacts_import))
+            }
+            TextButton(onClick = { exportLauncher.launch("contacts.csv") }, enabled = enabled, modifier = Modifier.testTag("contactsExport")) {
+                Text(stringResource(R.string.contacts_export))
+            }
         }
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (state.draft == null) state.error?.let { ContactErrorText(it) }
         if (!state.loaded && !state.busy) TextButton(onClick = controller::reload) { Text(stringResource(R.string.contacts_retry)) }
-        state.imported?.let { Text(stringResource(R.string.contacts_imported, it.imported, it.skipped), Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        state.imported?.let {
+            Text(stringResource(R.string.contacts_imported, it.imported, it.skipped), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
         if (state.exported) Text(stringResource(R.string.contacts_exported), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        if (state.total > 0 && callDisabledReason != null) Text(callDisabledReason, Modifier.testTag("contactsCallDisabledReason"), style = MaterialTheme.typography.bodySmall)
-        if (state.rows.size > ContactsPresence.LIMIT) Text(pluralStringResource(R.plurals.contacts_presence_limit, ContactsPresence.LIMIT, ContactsPresence.LIMIT), style = MaterialTheme.typography.bodySmall)
+        if (state.total > 0 && callDisabledReason != null) {
+            Text(callDisabledReason, Modifier.testTag("contactsCallDisabledReason"), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+        if (state.rows.size > ContactsPresence.LIMIT) {
+            Text(
+                pluralStringResource(R.plurals.contacts_presence_limit, ContactsPresence.LIMIT, ContactsPresence.LIMIT),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+        }
         if (state.loaded && state.rows.isEmpty()) {
             if (state.query.isBlank()) {
                 EmptyState(
@@ -114,41 +183,111 @@ fun ContactsScreen(
                 )
             }
         } else {
-        LazyColumn(Modifier.weight(1f).testTag("contactsList"), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-            items(state.rows, key = { it.id.toString() }) { contact ->
-                OutlinedCard(Modifier.fillMaxWidth().testTag("contact_${contact.id}")) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(contact.name, style = MaterialTheme.typography.titleMedium)
-                        val availability = state.availability[contact.id] ?: ContactAvailability.Unknown
-                        ContactAvailabilityLabel(contact, availability)
-                        if (pickupAction(contact, availability, state.presenceAccount).shown) {
-                            val named = stringResource(R.string.pickup_action_named, contact.name)
-                            Button(
-                                onClick = { pickUp(contact, availability, state.presenceAccount) }, enabled = !placing,
-                                colors = ButtonDefaults.buttonColors(containerColor = Colors.STATE_OK.color(), contentColor = org.dringg.phone.ui.theme.onStateOk()),
-                                modifier = Modifier.padding(top = 4.dp).testTag("contactPickUp_${contact.id}").semantics { contentDescription = named },
-                            ) { Text(stringResource(R.string.pickup_action)) }
+            LazyColumn(
+                Modifier.weight(1f).testTag("contactsList"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                items(state.rows, key = { it.id.toString() }) { contact ->
+                    val availability = state.availability[contact.id] ?: ContactAvailability.Unknown
+                    val dotColor = availabilityDotColorFor(availability, extended)
+                    val callDesc = stringResource(R.string.contacts_call_named, contact.name)
+                    val editDesc = stringResource(R.string.contacts_edit_named, contact.name)
+                    val copyDesc = stringResource(R.string.contacts_copy_named, contact.name)
+                    val deleteDesc = stringResource(R.string.contacts_delete_named, contact.name)
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = scheme.surfaceContainerLow,
+                        border = cardBorder,
+                        modifier = Modifier.fillMaxWidth().testTag("contact_${contact.id}"),
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                InitialsBadge(
+                                    initials = DgText.initials(contact.name),
+                                    size = 40,
+                                    colorSeed = contact.name,
+                                    presenceColor = dotColor,
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Column(Modifier.semantics(mergeDescendants = true) { }) {
+                                        Text(contact.name, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+                                        Text(contact.address, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                                    }
+                                    ContactAvailabilityLabel(contact, availability)
+                                }
+                            }
+                            if (pickupAction(contact, availability, state.presenceAccount).shown) {
+                                val named = stringResource(R.string.pickup_action_named, contact.name)
+                                Button(
+                                    onClick = { pickUp(contact, availability, state.presenceAccount) },
+                                    enabled = !placing,
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(containerColor = extended.callGreen, contentColor = extended.onCallGreen),
+                                    modifier = Modifier
+                                        .padding(top = 8.dp)
+                                        .heightIn(min = MobileSize.TOUCH_TARGET.dp)
+                                        .testTag("contactPickUp_${contact.id}")
+                                        .semantics { contentDescription = named },
+                                ) { Text(stringResource(R.string.pickup_action)) }
+                            }
+                            if (contact.email.isNotEmpty()) {
+                                Text(contact.email, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                            }
+                            if (contact.notes.isNotEmpty()) {
+                                Text(
+                                    contact.notes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = extended.inkTertiary,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                TextButton(
+                                    onClick = { call(contact.address) },
+                                    enabled = enabled && callDisabledReason == null,
+                                    modifier = Modifier.testTag("contactCall_${contact.id}").semantics { contentDescription = callDesc },
+                                ) { Text(stringResource(R.string.contacts_call)) }
+                                TextButton(
+                                    onClick = { controller.edit(contact) },
+                                    enabled = enabled,
+                                    modifier = Modifier.testTag("contactEdit_${contact.id}").semantics { contentDescription = editDesc },
+                                ) { Text(stringResource(R.string.contacts_edit)) }
+                                TextButton(
+                                    onClick = {
+                                        copyWithFeedback(context, contact.address, copiedLabel, snackbarHostState, scope, label = contact.name)
+                                    },
+                                    enabled = enabled,
+                                    modifier = Modifier.semantics { contentDescription = copyDesc },
+                                ) { Text(stringResource(R.string.contacts_copy)) }
+                                TextButton(
+                                    onClick = { deleting = contact },
+                                    enabled = enabled,
+                                    modifier = Modifier.testTag("contactDelete_${contact.id}").semantics { contentDescription = deleteDesc },
+                                ) { Text(stringResource(R.string.action_delete), color = scheme.error) }
+                            }
                         }
-                        Text(contact.address, style = MaterialTheme.typography.bodyMedium)
-                        if (contact.email.isNotEmpty()) Text(contact.email, style = MaterialTheme.typography.bodySmall)
-                        if (contact.notes.isNotEmpty()) Text(contact.notes, style = MaterialTheme.typography.bodySmall, maxLines = 3)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextButton(onClick = { call(contact.address) }, enabled = enabled && callDisabledReason == null, modifier = Modifier.testTag("contactCall_${contact.id}")) { Text(stringResource(R.string.contacts_call)) }
-                            TextButton(onClick = { controller.edit(contact) }, enabled = enabled, modifier = Modifier.testTag("contactEdit_${contact.id}")) { Text(stringResource(R.string.contacts_edit)) }
-                            TextButton(onClick = {
-                                copyWithFeedback(context, contact.address, copiedLabel, snackbarHostState, scope, label = contact.name)
-                            }, enabled = enabled) { Text(stringResource(R.string.contacts_copy)) }
-                        }
-                        TextButton(onClick = { deleting = contact }, enabled = enabled, modifier = Modifier.testTag("contactDelete_${contact.id}")) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
         }
-        }
     }
     state.draft?.let { draft ->
+        val initialDraft = remember(state.editingId) { draft }
+        val isDirty = draft != initialDraft
+        var confirmDiscard by remember(state.editingId) { mutableStateOf(false) }
+        val requestDismiss: () -> Unit = {
+            if (isDirty) confirmDiscard = true else controller.cancelEdit()
+        }
+        val focusManager = LocalFocusManager.current
         AlertDialog(
-            onDismissRequest = { controller.cancelEdit() },
+            onDismissRequest = requestDismiss,
             title = { Text(stringResource(if (state.editingId == null) R.string.contacts_add else R.string.contacts_edit)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()).testTag("contactForm"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -167,6 +306,8 @@ fun ContactsScreen(
                         value = draft.name,
                         problem = nameError,
                         tag = "contactName",
+                        imeAction = ImeAction.Next,
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                         required = true,
                         enabled = !state.busy,
                         labelTopPadding = 4.dp,
@@ -176,6 +317,9 @@ fun ContactsScreen(
                         value = draft.address,
                         problem = addressError,
                         tag = "contactAddress",
+                        keyboard = KeyboardType.Uri,
+                        imeAction = ImeAction.Next,
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                         required = true,
                         enabled = !state.busy,
                         labelTopPadding = 4.dp,
@@ -185,6 +329,9 @@ fun ContactsScreen(
                         value = draft.email,
                         problem = emailError,
                         tag = "contactEmail",
+                        keyboard = KeyboardType.Email,
+                        imeAction = ImeAction.Next,
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                         enabled = !state.busy,
                         labelTopPadding = 4.dp,
                     ) { controller.change(draft.copy(email = it)) }
@@ -193,6 +340,8 @@ fun ContactsScreen(
                         value = draft.notes,
                         problem = notesError,
                         tag = "contactNotes",
+                        imeAction = ImeAction.Done,
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                         enabled = !state.busy,
                         singleLine = false,
                         minLines = 2,
@@ -201,37 +350,76 @@ fun ContactsScreen(
                     ) { controller.change(draft.copy(notes = it)) }
                 }
             },
-            confirmButton = { TextButton(onClick = controller::save, enabled = !state.busy, modifier = Modifier.testTag("contactSave")) { Text(stringResource(R.string.contacts_save)) } },
-            dismissButton = { TextButton(onClick = { controller.cancelEdit() }, enabled = !state.busy) { Text(stringResource(R.string.action_cancel)) } },
+            confirmButton = {
+                TextButton(onClick = controller::save, enabled = !state.busy, modifier = Modifier.testTag("contactSave")) {
+                    Text(stringResource(R.string.contacts_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = requestDismiss, enabled = !state.busy) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
         )
+        if (confirmDiscard) {
+            AlertDialog(
+                onDismissRequest = { confirmDiscard = false },
+                title = { Text(stringResource(R.string.discard_changes_title)) },
+                text = { Text(stringResource(R.string.discard_changes_body)) },
+                confirmButton = {
+                    TextButton(onClick = { confirmDiscard = false; controller.cancelEdit() }) {
+                        Text(stringResource(R.string.action_discard), color = scheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDiscard = false }) {
+                        Text(stringResource(R.string.action_keep_editing))
+                    }
+                },
+            )
+        }
     }
     deleting?.let { contact ->
         AlertDialog(
-            onDismissRequest = { deleting = null }, title = { Text(stringResource(R.string.contacts_delete_title)) },
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.contacts_delete_title)) },
             text = { Text(stringResource(R.string.contacts_delete_body, contact.name)) },
-            confirmButton = { TextButton(onClick = { deleting = null; controller.delete(contact.id) }, enabled = enabled, modifier = Modifier.testTag("contactDeleteConfirm")) { Text(stringResource(R.string.action_delete)) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.action_cancel)) } },
+            confirmButton = {
+                TextButton(onClick = { deleting = null; controller.delete(contact.id) }, enabled = enabled, modifier = Modifier.testTag("contactDeleteConfirm")) {
+                    Text(stringResource(R.string.action_delete), color = scheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.action_cancel)) }
+            },
         )
     }
 }
 
 @Composable
 private fun ContactAvailabilityLabel(contact: Contact, availability: ContactAvailability) {
-    val (labelId, token) = when (availability) {
-        ContactAvailability.Available -> R.string.contacts_presence_available to Colors.STATE_OK
-        ContactAvailability.Busy -> R.string.contacts_presence_busy to Colors.STATE_ERROR
-        ContactAvailability.Away -> R.string.contacts_presence_away to Colors.STATE_WARN
-        ContactAvailability.Offline -> R.string.contacts_presence_offline to Colors.STATE_ENDED
-        ContactAvailability.Ringing -> R.string.contacts_presence_ringing to Colors.STATE_ERROR
-        ContactAvailability.InCall -> R.string.contacts_presence_in_call to Colors.STATE_ERROR
-        ContactAvailability.Unknown -> R.string.contacts_presence_unknown to Colors.TEXT_SECONDARY
+    val extended = LocalDringgExtendedColors.current
+    val labelId = when (availability) {
+        ContactAvailability.Available -> R.string.contacts_presence_available
+        ContactAvailability.Busy -> R.string.contacts_presence_busy
+        ContactAvailability.Away -> R.string.contacts_presence_away
+        ContactAvailability.Offline -> R.string.contacts_presence_offline
+        ContactAvailability.Ringing -> R.string.contacts_presence_ringing
+        ContactAvailability.InCall -> R.string.contacts_presence_in_call
+        ContactAvailability.Unknown -> R.string.contacts_presence_unknown
     }
+    val statusColor = availabilityColorFor(availability, extended)
     val label = stringResource(labelId)
     val description = stringResource(R.string.contacts_presence_named, contact.name, label)
-    Row(Modifier.testTag("contactPresence_${contact.id}").semantics { contentDescription = description; liveRegion = LiveRegionMode.Polite },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(8.dp).background(token.color(), CircleShape))
-        Text(label, color = token.color(), style = MaterialTheme.typography.labelMedium)
+    Row(
+        Modifier
+            .testTag("contactPresence_${contact.id}")
+            .semantics { contentDescription = description },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(Modifier.size(8.dp).background(statusColor, CircleShape))
+        Text(label, color = statusColor, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -255,5 +443,9 @@ private fun contactErrorMessage(error: ContactError): String {
 
 @Composable
 private fun ContactErrorText(error: ContactError) {
-    Text(contactErrorMessage(error), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("contactsError").semantics { liveRegion = LiveRegionMode.Assertive })
+    Text(
+        contactErrorMessage(error),
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.testTag("contactsError").semantics { liveRegion = LiveRegionMode.Assertive },
+    )
 }

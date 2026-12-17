@@ -11,6 +11,16 @@
         }
       }
     },
+    "%lld numbers": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld numéros"
+          }
+        }
+      }
+    },
     "Access is restricted on this iPhone (for example by Screen Time or a profile).": {
       "localizations": {
         "fr": {
@@ -358,6 +368,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Appel en consultation"
+          }
+        }
+      }
+    },
+    "Calling…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appel en cours…"
           }
         }
       }
@@ -724,6 +744,26 @@
         }
       }
     },
+    "Discard": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignorer"
+          }
+        }
+      }
+    },
+    "Discard changes?": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignorer les modifications ?"
+          }
+        }
+      }
+    },
     "Dismiss": {
       "localizations": {
         "fr": {
@@ -964,6 +1004,16 @@
         }
       }
     },
+    "Hide keyboard": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masquer le clavier"
+          }
+        }
+      }
+    },
     "Hide password": {
       "localizations": {
         "fr": {
@@ -1090,6 +1140,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Installer"
+          }
+        }
+      }
+    },
+    "Keep Editing": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuer la modification"
           }
         }
       }
@@ -1938,6 +1998,16 @@
         }
       }
     },
+    "Show keyboard": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher le clavier"
+          }
+        }
+      }
+    },
     "Show password": {
       "localizations": {
         "fr": {
@@ -2258,6 +2328,16 @@
         }
       }
     },
+    "Touch and hold to type plus.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maintenez appuyé pour saisir un plus."
+          }
+        }
+      }
+    },
     "Trace": {
       "localizations": {
         "fr": {
@@ -2434,6 +2514,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sans les appels en arrière-plan, les appels ne sont reçus que lorsque Dringg Phone est ouvert."
+          }
+        }
+      }
+    },
+    "You have unsaved changes.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous avez des modifications non enregistrées."
           }
         }
       }

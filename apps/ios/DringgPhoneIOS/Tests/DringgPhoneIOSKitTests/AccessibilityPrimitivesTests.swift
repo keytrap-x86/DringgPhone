@@ -272,4 +272,115 @@ struct AccessibilityPrimitivesTests {
 
         await env.store.shutdown()
     }
+
+    // MARK: Phase 2 Liquid Glass accessibility & ergonomics
+
+    @Test func decorativeAvatarsAndBadgesHideFromVoiceOver() {
+        let avatar = MonogramAvatarView(size: 38, style: .tinted)
+        avatar.configure(name: "Alice Martin")
+        #expect(!avatar.isAccessibilityElement)
+        #expect(avatar.accessibilityElementsHidden)
+
+        let badge = SettingsIconBadgeView(symbol: "stethoscope", tint: DGLiquidPalette.accent)
+        #expect(!badge.isAccessibilityElement)
+        #expect(badge.accessibilityElementsHidden)
+    }
+
+    @Test func glassPillDrawsBorderOnSelfLayerAndClampsCornerRadius() {
+        let pill = GlassPillView(style: .adaptive)
+        pill.frame = CGRect(x: 0, y: 0, width: 240, height: 96)
+        pill.layoutIfNeeded()
+        #expect(pill.layer.borderWidth > 0)
+        #expect(pill.layer.borderColor != nil)
+        #expect(pill.layer.cornerRadius <= 22)
+        let blur = pill.subviews.compactMap { $0 as? UIVisualEffectView }.first
+        #expect(blur?.layer.borderWidth == 0)
+    }
+
+    @Test func settingsIconRowExposesCombinedSummaryLabelAndButtonTrait() async throws {
+        let (env, _) = makeTestEnvironment()
+        let vc = SettingsViewController(env: env)
+        vc.loadViewIfNeeded()
+        await flushObservation()
+
+        let bgRow = vc.tableView(vc.tableView, cellForRowAt: IndexPath(row: 0, section: 1))
+        #expect(bgRow.isAccessibilityElement)
+        #expect(bgRow.accessibilityTraits == .button)
+        #expect(bgRow.accessibilityLabel?.contains("Background calls") == true)
+        #expect(bgRow.accessibilityLabel?.contains("Off") == true)
+        #expect(bgRow.accessibilityHint?.isEmpty == false)
+
+        let diagRow = vc.tableView(vc.tableView, cellForRowAt: IndexPath(row: 2, section: 3))
+        #expect(diagRow.isAccessibilityElement)
+        #expect(diagRow.accessibilityTraits == .button)
+        #expect(diagRow.accessibilityLabel == "Diagnostics")
+        #expect(diagRow.accessibilityHint?.isEmpty == false)
+    }
+
+    @Test func dialPadDisablesZeroLongPressOnDarkStageAndCancelsTouchesOnKeypad() throws {
+        let dtmfPad = DialPadView(darkStage: true)
+        let dtmfZero = try #require(descendants(dtmfPad).compactMap { $0 as? DialKeyButton }.first { $0.digit == "0" })
+        #expect(dtmfZero.accessibilityHint == nil)
+        let dtmfLP = try #require(dtmfZero.gestureRecognizers?.compactMap { $0 as? UILongPressGestureRecognizer }.first)
+        #expect(!dtmfLP.isEnabled)
+        #expect(dtmfLP.cancelsTouchesInView)
+
+        let keypad = DialPadView(darkStage: false)
+        keypad.onLongZero = {}
+        let kpZero = try #require(descendants(keypad).compactMap { $0 as? DialKeyButton }.first { $0.digit == "0" })
+        #expect(kpZero.accessibilityHint == "Touch and hold to type plus.")
+        let kpLP = try #require(kpZero.gestureRecognizers?.compactMap { $0 as? UILongPressGestureRecognizer }.first)
+        #expect(kpLP.isEnabled)
+        #expect(kpLP.cancelsTouchesInView)
+    }
+
+    @Test func accountStatusPanelPreservesSubviewsOnUnchangedRender() async throws {
+        let (env, _) = makeTestEnvironment()
+        await env.store.start()
+        _ = await env.store.saveAccount(StoredAccount(username: "1003", domain: "pbx"), password: "secret")
+
+        let panel = AccountStatusPanel(env: env)
+        panel.render()
+        let firstSnapshot = panel.arrangedSubviews
+        #expect(!firstSnapshot.isEmpty)
+        panel.render()
+        #expect(panel.arrangedSubviews.count == firstSnapshot.count)
+        for (a, b) in zip(firstSnapshot, panel.arrangedSubviews) {
+            #expect(a === b)
+        }
+        await env.store.shutdown()
+    }
+
+    @Test func numberPadFieldsAttachKeyboardDoneToolbarAndFormsTrackDirtyState() throws {
+        let (env, _) = makeTestEnvironment()
+        let formVC = AccountFormViewController(env: env, editing: nil)
+        formVC.loadViewIfNeeded()
+        #expect(!formVC.isDirty)
+
+        let textFields = descendants(formVC.view).compactMap { $0 as? UITextField }
+        let padFields = textFields.filter { $0.keyboardType == .numberPad || $0.keyboardType == .phonePad }
+        #expect(padFields.count == 2)
+        for tf in padFields {
+            #expect(tf.inputAccessoryView is UIToolbar)
+        }
+
+        let editorVC = ContactEditorViewController(env: env, contact: nil, onCall: { _ in })
+        editorVC.loadViewIfNeeded()
+        #expect(!editorVC.isDirty)
+        #expect(!editorVC.isModalInPresentation)
+        let nameCell = editorVC.tableView(editorVC.tableView, cellForRowAt: IndexPath(row: 0, section: 0))
+        let nameField = try #require(descendants(nameCell.contentView).compactMap { $0 as? UITextField }.first { $0.accessibilityIdentifier == "contact-name" })
+        nameField.text = "Alice"
+        nameField.sendActions(for: .editingChanged)
+        #expect(editorVC.isDirty)
+        #expect(editorVC.isModalInPresentation)
+
+        let bgVC = BackgroundCallsViewController(env: env)
+        bgVC.loadViewIfNeeded()
+        #expect(!bgVC.isDirty)
+        let bgSwitch = try #require(descendants(bgVC.view).compactMap { $0 as? UISwitch }.first)
+        bgSwitch.isOn.toggle()
+        bgSwitch.sendActions(for: .valueChanged)
+        #expect(bgVC.isDirty)
+    }
 }

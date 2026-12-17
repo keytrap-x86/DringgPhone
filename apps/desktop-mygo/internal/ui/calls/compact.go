@@ -26,6 +26,20 @@ const tallPane = 560
 // cardChrome is what the compact pane holds besides the card's block: the title line and the paddings.
 const cardChrome = 72
 
+// Medium/wide detail pane vertical thresholds (in logical DIPs):
+//   - below detailFullHeight (580) the call card uses CompactVertical so the full
+//     card and Audio devices button fit laptop scaled heights (e.g. 1366x768 @ 150%,
+//     1600x900 @ 150%).
+//   - below detailPinHeight (390) — or whenever the measured card exceeds the pane
+//     height (e.g. incoming banner + active call, unverified alert, or 150% text
+//     scale) — Hang up is pinned outside the scroll area so it never scrolls off.
+const (
+	detailFullHeight          float32 = 580
+	detailPinHeight           float32 = 390
+	detailCompactFooterHeight float32 = 420
+	detailPinHysteresis       float32 = 4
+)
+
 // cardNeed is the height the kit's card block (the unverified alert and the card) took the last time it was drawn, at that width
 // and with that content (sig: whether the alert and the transfer notice were there).
 type cardNeed struct {
@@ -98,6 +112,76 @@ func (d *Dest) pinned(f shell.Frame) (domain.CallInfo, bool) {
 	return call, true
 }
 
+// detailCompact reports whether the medium/wide detail pane should use the
+// vertically compact CallCard layout so all controls fit short zoomed screens.
+func (d *Dest) detailCompact(f shell.Frame) bool {
+	return !f.Compact() && f.Height > 0 && f.Height < detailFullHeight
+}
+
+// detailPinned reports whether the medium/wide detail pane should pin Hang up
+// below the scroll area (setting CallCardProps.NoHangUp) so the user can always
+// end the call without scrolling.
+func (d *Dest) detailPinned(f shell.Frame) (domain.CallInfo, bool) {
+	if f.Compact() || f.Height <= 0 {
+		return domain.CallInfo{}, false
+	}
+	if cs, ok := d.svc.Consultation().Get(); ok {
+		if _, in := f.Snap.State.Calls[cs.Source]; in {
+			return domain.CallInfo{}, false
+		}
+	}
+	call, ok := d.cardCall(f)
+	if !ok || call.IsEnded() || call.State == domain.CallIncoming {
+		return domain.CallInfo{}, false
+	}
+	if t := d.transfer; t != nil {
+		if _, in := f.Snap.State.Calls[t.call]; in {
+			return domain.CallInfo{}, false
+		}
+	}
+	if m := d.move; m != nil {
+		if _, in := f.Snap.State.Calls[m.call]; in {
+			return domain.CallInfo{}, false
+		}
+	}
+	if k, ok := d.keypad.Get(); ok && k == call.ID {
+		return domain.CallInfo{}, false
+	}
+	if f.Height < detailPinHeight {
+		return call, true
+	}
+	n := d.detailNeed
+	inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad) - 2*vm.Pad
+	if n.h > 0 && n.call == call.ID && n.width == inner && n.sig == needSig(f, call) {
+		limit := f.Height + 1
+		if d.detailPin {
+			limit = f.Height - detailPinHysteresis
+		}
+		if n.h+2*vm.Pad > limit {
+			return call, true
+		}
+	}
+	return domain.CallInfo{}, false
+}
+
+// detailFooter draws the guarded Hang up button pinned under the medium/wide detail scroll area.
+func (d *Dest) detailFooter(c *ui.Context, loc i18n.Localizer, f shell.Frame, call domain.CallInfo, cardW float32) {
+	card := d.cardProps(loc, f, call)
+	hu := card.Props.HangUp
+	ui.Column(c.Key("detail-hangup-footer")).AlignSelf(ui.Center).Width(cardW).MaxWidth(f.Width).
+		AlignItems(ui.Stretch).Shrink(0).Padding(vm.GapSmall, vm.Pad, vm.Pad, vm.Pad).Children(func() {
+		res := kit.HangUpButton(c, kit.HangUpProps{
+			Key: "detail-hangup", Probe: hangUpProbe(call.ID),
+			Label: hu.Label, AccessLabel: hu.AccessLabel, Hint: hu.Hint,
+			Compact: f.Height < detailCompactFooterHeight, Disabled: hu.Disabled,
+			CallID: call.ID, Rearm: d.svc.Rearm(call.ID), Latch: d.svc.Latch(),
+		})
+		if res.HangUp {
+			d.hangUp(call.ID)
+		}
+	})
+}
+
 // footer is the pinned bar of the call of the compact surface: the same kit bar the shell docks on the other destinations, with
 // the call's id and the failure counter, so Hang up keeps the guard of the kit's call controls. (The kit's standalone HangUpButton
 // with CallCardProps.NoHangUp was tried here: its full-width button pushes the 320 x 480 and four-calls layouts into overlaps the
@@ -168,14 +252,40 @@ func (d *Dest) compactSurface(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 		if p.Caption != "" && f.Height >= 480 {
 			kit.Text(c, p.Caption, tokens.CallCaption).TextColor(env.P.TextSecondary).SingleLine().TextAlign(ui.Center).AlignSelf(ui.Stretch).MinWidth(0)
 		}
-		if p.Security == kit.SecurityPlain || (p.Security != kit.SecurityHidden && f.Height >= 480) { // the warning is never dropped
-			ui.Row(c.Key("security")).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Role(ui.RoleStatus).Label(p.SecurityLabel).Children(func() {
-				col, icon := env.P.Success, kit.IconLock
-				if p.Security == kit.SecurityPlain {
-					col, icon = env.P.Warning, kit.IconTriangleAlert
+		if p.Security != kit.SecurityHidden || p.RecordingLabel != "" {
+			ui.Row(c.Key("badges")).Wrap().Justify(ui.Center).AlignItems(ui.Center).Gap(tokens.CallGapNormal).Children(func() {
+				if p.Security != kit.SecurityHidden {
+					col, icon := env.P.Success, kit.IconLock
+					if p.Security == kit.SecurityPlain {
+						col, icon = env.P.Warning, kit.IconTriangleAlert
+					}
+					sec := ui.Row(c.Key("security")).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Role(ui.RoleStatus).Label(p.SecurityLabel).Children(func() {
+						ui.Icon(c, icon).FontSize(tokens.SecurityIconSize).Shrink(0).TextColor(col)
+						if p.Security == kit.SecurityPlain || f.Height >= 480 {
+							kit.Text(c, p.SecurityLabel, tokens.CallCaption).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
+						}
+					})
+					if p.Security == kit.SecurityEncrypted && f.Height < 480 {
+						kit.Tooltip(c, sec, kit.TooltipProps{Text: p.SecurityLabel})
+					}
 				}
-				ui.Icon(c, icon).FontSize(tokens.SecurityIconSize).Shrink(0).TextColor(col)
-				kit.Text(c, p.SecurityLabel, tokens.CallCaption).TextColor(col).SingleLine().Shrink(1).MinWidth(0)
+				if p.RecordingLabel != "" {
+					tone := kit.CallToneColors(env, kit.ToneDanger)
+					recLabel := p.RecordingAccessLabel
+					if recLabel == "" {
+						recLabel = p.RecordingLabel
+					}
+					rec := ui.Row(c.Key("recording")).AlignItems(ui.Center).Gap(tokens.BadgeGap).Shrink(0).
+						Padding(tokens.BadgePaddingY, tokens.BadgePaddingX).Radius(tokens.Radius).
+						Background(tone.Soft).Border(tokens.BorderWidth, tone.Border).TextColor(tone.Text).
+						Role(ui.RoleStatus).Label(recLabel).Children(func() {
+						ui.Icon(c, kit.IconRecord).FontSize(tokens.BadgeIconSize).Shrink(0).TextColor(tone.Text).AccessHidden(true)
+						kit.Text(c, p.RecordingLabel, tokens.CallTimerSmall).SingleLine().Shrink(0).TextColor(tone.Text)
+					})
+					if call.RecordingPath != "" {
+						kit.Tooltip(c, rec, kit.TooltipProps{Text: uistr.T(loc, uistr.SavingWavTo, i18n.A("path", displayRecordingPath(call.RecordingPath)))})
+					}
+				}
 			})
 		}
 		if n := p.Notice; n != nil {

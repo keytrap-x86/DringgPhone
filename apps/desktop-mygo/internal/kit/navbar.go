@@ -178,9 +178,19 @@ func NavBar(c *ui.Context, p NavBarProps) NavBarResult {
 	bottom := p.Variant == NavBottom
 	labels := p.labelsShown()
 
-	outer := ui.Box(cc).Role(ui.RoleNavigation).Label(p.AccessLabel).Background(env.P.Surface).Shrink(0)
+	navBG := env.P.Surface
+	if env.Dark {
+		navBG = env.P.SurfaceRaised
+	}
+	scaled := textScale(c) > 1
+	outer := ui.Box(cc).Role(ui.RoleNavigation).Label(p.AccessLabel).Background(navBG).Shrink(0)
 	if bottom {
-		outer = outer.Height(tokens.NavBottomHeight).AlignSelf(ui.Stretch).BorderWidth(tokens.BorderWidth, 0, 0, 0).BorderColor(env.P.Border)
+		if scaled {
+			outer = outer.MinHeight(tokens.NavBottomHeight)
+		} else {
+			outer = outer.Height(tokens.NavBottomHeight)
+		}
+		outer = outer.AlignSelf(ui.Stretch).BorderWidth(tokens.BorderWidth, 0, 0, 0).BorderColor(env.P.Border)
 	} else {
 		w := tokens.NavRailWidth
 		if p.Variant == NavRailLabels {
@@ -220,7 +230,12 @@ func NavBar(c *ui.Context, p NavBarProps) NavBarResult {
 				case p.Variant == NavRail:
 					tab = tab.Height(tokens.NavRailItemHeight).AlignSelf(ui.Stretch).AlignItems(ui.Center).Justify(ui.Center)
 				default:
-					tab = tab.Height(tokens.NavRailItemHeight).AlignSelf(ui.Stretch).AlignItems(ui.Center).Gap(tokens.NavRailLabelGap).Padding(0, tokens.NavRailItemPadX)
+					if scaled {
+						tab = tab.MinHeight(tokens.NavRailItemHeight).Padding(tokens.CallGapSmall, tokens.NavRailItemPadX)
+					} else {
+						tab = tab.Height(tokens.NavRailItemHeight).Padding(0, tokens.NavRailItemPadX)
+					}
+					tab = tab.AlignSelf(ui.Stretch).AlignItems(ui.Center).Gap(tokens.NavRailLabelGap)
 				}
 				if it.Disabled {
 					tab = tab.Opacity(tokens.DisabledOpacityBar)
@@ -310,7 +325,7 @@ const (
 // navBadge is the count pill, 16 high: danger-solid with on-danger text (NavBadgeAlert) or success-solid with on-success text (NavBadgeLive).
 func navBadge(c *ui.Context, env theme.Env, n int, tone NavBadgeTone, place badgePlace) {
 	fill, text := NavBadgeColors(env, tone)
-	b := ui.Row(c.Key("badge")).Height(tokens.NavBadgeHeight).MinWidth(tokens.NavBadgeMinWidth).Padding(0, tokens.NavBadgePadX).
+	b := ui.Row(c.Key("badge")).MinHeight(tokens.NavBadgeHeight).MinWidth(tokens.NavBadgeMinWidth).Padding(0, tokens.NavBadgePadX).
 		Shrink(0).Center().Radius(tokens.NavBadgeHeight / 2).Background(fill).TextColor(text).IgnoreInput(true).AccessHidden(true)
 	switch place {
 	case badgeCornerMid:

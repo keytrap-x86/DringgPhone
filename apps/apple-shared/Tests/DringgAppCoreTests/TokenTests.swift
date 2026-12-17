@@ -25,16 +25,16 @@ final class TokenTests: XCTestCase {
 
     func testColourHexValuesMatchSpec() {
         let expected: [(ColorToken, String, String)] = [
-            (DGColor.bg, "#F5F5F4", "#121212"), (DGColor.surface, "#FFFFFF", "#121212"),
-            (DGColor.surfaceRaised, "#FFFFFF", "#1A1A1A"), (DGColor.surfaceSunken, "#F5F5F4", "#242424"),
-            (DGColor.borderSubtle, "#E7E5E4", "#393939"), (DGColor.borderStrong, "#8A847F", "#737373"),
-            (DGColor.text, "#0C0A09", "#F5F5F5"), (DGColor.textSecondary, "#57534E", "#D4D4D4"),
-            (DGColor.textTertiary, "#635D57", "#A3A3A3"), (DGColor.accent, "#013DC4", "#8DB4FF"),
-            (DGColor.onAccent, "#FFFFFF", "#0A193D"), (DGColor.accentSubtle, "#EEF3FF", "#1E2A44"),
-            (DGColor.focus, "#013DC4", "#6E9BFF"), (DGColor.stateOk, "#236E4E", "#8DD7AE"),
-            (DGColor.stateWarn, "#8A601B", "#EAC17C"), (DGColor.stateError, "#B22C40", "#FFA1AD"),
-            (DGColor.stateIncoming, "#013DC4", "#8DB4FF"), (DGColor.stateEnded, "#635D57", "#A3A3A3"),
-            (DGColor.destructive, "#B22C40", "#FFA1AD"), (DGColor.onDestructive, "#FFFFFF", "#1A0505"),
+            (DGColor.bg, "#F5F5F4", "#0E1116"), (DGColor.surface, "#FFFFFF", "#0E1116"),
+            (DGColor.surfaceRaised, "#FFFFFF", "#151A23"), (DGColor.surfaceSunken, "#F5F5F4", "#1D2431"),
+            (DGColor.borderSubtle, "#E7E5E4", "#273040"), (DGColor.borderStrong, "#8A847F", "#768399"),
+            (DGColor.text, "#0C0A09", "#F0F3F9"), (DGColor.textSecondary, "#57534E", "#B4BFD2"),
+            (DGColor.textTertiary, "#635D57", "#8E9AB0"), (DGColor.accent, "#013DC4", "#75AEFF"),
+            (DGColor.onAccent, "#FFFFFF", "#07152E"), (DGColor.accentSubtle, "#EEF3FF", "#1A2C4A"),
+            (DGColor.focus, "#013DC4", "#629CFF"), (DGColor.stateOk, "#236E4E", "#64DB9E"),
+            (DGColor.stateWarn, "#8A601B", "#F0BE67"), (DGColor.stateError, "#B22C40", "#FF8A98"),
+            (DGColor.stateIncoming, "#013DC4", "#75AEFF"), (DGColor.stateEnded, "#635D57", "#8E9AB0"),
+            (DGColor.destructive, "#B22C40", "#FF8A98"), (DGColor.onDestructive, "#FFFFFF", "#1A0508"),
         ]
         XCTAssertEqual(expected.count, DGColor.all.count, "every token is covered")
         for (t, l, d) in expected {
@@ -56,9 +56,9 @@ final class TokenTests: XCTestCase {
             let (x, y) = (lum(a), lum(b)); return (max(x, y) + 0.05) / (min(x, y) + 0.05)
         }
         XCTAssertEqual(ratio(DGColor.text.light, DGColor.surface.light), 19.76, accuracy: 0.02)
-        XCTAssertEqual(ratio(DGColor.text.dark, DGColor.surface.dark), 17.18, accuracy: 0.02)
+        XCTAssertEqual(ratio(DGColor.text.dark, DGColor.surface.dark), 17.01, accuracy: 0.02)
         XCTAssertEqual(ratio(DGColor.accent.light, DGColor.surface.light), 8.52, accuracy: 0.02)
-        XCTAssertEqual(ratio(DGColor.stateOk.dark, DGColor.surfaceSunken.dark), 9.21, accuracy: 0.02)
+        XCTAssertEqual(ratio(DGColor.stateOk.dark, DGColor.surfaceSunken.dark), 9.02, accuracy: 0.02)
         for t in [DGColor.text, DGColor.textSecondary, DGColor.textTertiary, DGColor.accent, DGColor.stateOk, DGColor.stateWarn, DGColor.stateError, DGColor.stateEnded] {
             XCTAssertGreaterThanOrEqual(ratio(t.light, DGColor.surface.light), 4.5, t.name)
             XCTAssertGreaterThanOrEqual(ratio(t.dark, DGColor.surface.dark), 4.5, t.name)

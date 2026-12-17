@@ -285,6 +285,8 @@ func actionButton(c *ui.Context, a ActionProps, height float32, grow, stacked, c
 			// Icon over label, one line of 12 DIPs: four of them share a 480 DIP
 			// card and two a 320 one without breaking words.
 			btn = btn.Column().MinHeight(tokens.CallActionHeightStacked).Padding(tokens.CallActionPadStacked).Gap(tokens.CallGapTight).Justify(ui.Center)
+		} else if textScale(c) > 1 {
+			btn = btn.MinHeight(height).Padding(tokens.CallGapSmall, tokens.CallActionPadX)
 		} else {
 			btn = btn.Height(height)
 		}
@@ -317,9 +319,9 @@ func actionButton(c *ui.Context, a ActionProps, height float32, grow, stacked, c
 				label := a.Label
 				if stacked {
 					style = tokens.CallRowState
-					if compact && a.ShortLabel != "" {
-						label = a.ShortLabel
-					}
+				}
+				if compact && a.ShortLabel != "" {
+					label = a.ShortLabel
 				}
 				t := Text(c, label, style).TextAlign(ui.Center).Shrink(1).MinWidth(0)
 				if stacked {

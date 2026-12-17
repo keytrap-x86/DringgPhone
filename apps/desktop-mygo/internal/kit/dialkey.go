@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"math"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ const (
 	KeyCompact KeySize = iota // 72x56: the compact layout at 360 wide
 	KeyRoomy                  // 88x60: the compact layout from 480 wide
 	KeyWide                   // 96x64: the wide layout (>= 1000)
+	KeyShort                  // 80x44: compact height for short zoomed screens (e.g. 1366x768 @ 150%)
 )
 
 // KeySizeFor picks the key size for a window width: compact below
@@ -32,9 +34,54 @@ func KeySizeFor(windowWidth float32) KeySize {
 	return KeyCompact
 }
 
+// KeySizeForRoom picks the largest key size up to KeySizeFor(windowWidth) whose
+// three columns and gaps fit within availWidth (when availWidth > 0).
+func KeySizeForRoom(windowWidth, availWidth float32) KeySize {
+	sz := KeySizeFor(windowWidth)
+	if availWidth <= 0 {
+		return sz
+	}
+	fits := func(s KeySize) bool {
+		w, _ := s.Dimensions()
+		return 3*w+2*s.gap() <= availWidth
+	}
+	if sz == KeyWide && !fits(KeyWide) {
+		sz = KeyRoomy
+	}
+	if sz == KeyRoomy && !fits(KeyRoomy) {
+		sz = KeyCompact
+	}
+	return sz
+}
+
+// KeySizeForSpace picks the largest key size up to KeySizeForRoom(windowWidth,
+// availWidth) whose 4-row grid fits within availHeight (when availHeight > 0).
+func KeySizeForSpace(windowWidth, availWidth, availHeight float32) KeySize {
+	sz := KeySizeForRoom(windowWidth, availWidth)
+	if availHeight <= 0 {
+		return sz
+	}
+	order := []KeySize{KeyWide, KeyRoomy, KeyCompact, KeyShort}
+	start := 0
+	for i, s := range order {
+		if s == sz {
+			start = i
+			break
+		}
+	}
+	for _, cand := range order[start:] {
+		if cand.GridHeight() <= availHeight+1 {
+			return cand
+		}
+	}
+	return KeyShort
+}
+
 // Dimensions returns the width and height of a key of this size.
 func (s KeySize) Dimensions() (w, h float32) {
 	switch s {
+	case KeyShort:
+		return tokens.KeyShortWidth, tokens.KeyShortHeight
 	case KeyRoomy:
 		return tokens.KeyRoomyWidth, tokens.KeyRoomyHeight
 	case KeyWide:
@@ -43,9 +90,18 @@ func (s KeySize) Dimensions() (w, h float32) {
 	return tokens.KeyCompactWidth, tokens.KeyCompactHeight
 }
 
+// GridHeight returns the nominal height of a 4-row keypad of this size.
+func (s KeySize) GridHeight() float32 {
+	_, h := s.Dimensions()
+	return 4*h + 3*s.gap()
+}
+
 // gap is the gap between keys of this size.
 func (s KeySize) gap() float32 {
-	if s == KeyWide {
+	switch s {
+	case KeyShort:
+		return tokens.KeyGapShort
+	case KeyWide:
 		return tokens.KeyGapWide
 	}
 	return tokens.KeyGap
@@ -156,7 +212,11 @@ type DialKeyLookOf struct {
 // shows in both themes and is not colour alone (the border is drawn too).
 func DialKeyLook(env theme.Env, s State, flashing bool) DialKeyLookOf {
 	p := env.P
-	l := DialKeyLookOf{Background: p.Surface, Foreground: p.Text, Letters: p.TextMuted, Border: p.Border, Ring: ringColor(env)}
+	restBG := p.Surface
+	if env.Dark {
+		restBG = p.SurfaceRaised
+	}
+	l := DialKeyLookOf{Background: restBG, Foreground: p.Text, Letters: p.TextMuted, Border: p.Border, Ring: ringColor(env)}
 	switch {
 	case flashing || s.Pressed:
 		l.Background, l.Foreground, l.Letters, l.Border = p.Accent.Alpha(tokens.KeyFlashAlpha(env.Dark)), p.Accent, p.TextSecondary, p.Accent
@@ -200,6 +260,12 @@ func DialKey(c *ui.Context, p DialKeyProps) ui.Element {
 	}
 	look := DialKeyLook(env, st, flashing && !p.Disabled)
 	w, h := p.Size.Dimensions()
+	if sc := textScale(c); sc > 1 {
+		need := float32(math.Ceil(float64((tokens.KeyDigit.Size*tokens.KeyDigit.LineHeight+tokens.KeyLetters.Size*tokens.KeyLetters.LineHeight)*sc + 6)))
+		if need > h {
+			h = need
+		}
+	}
 	name := p.AccessLabel
 	if name == "" {
 		name = keyAccessName(p.Digit, p.Letters)

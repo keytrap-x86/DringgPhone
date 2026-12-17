@@ -1,5 +1,9 @@
 package org.dringg.phone.ui.theme
 
+import android.app.UiModeManager
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.FocusInteraction
@@ -16,7 +20,10 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -28,11 +35,13 @@ import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.launch
 import org.dringg.app.core.design.ColorToken
 import org.dringg.app.core.design.Colors
@@ -44,14 +53,10 @@ import org.dringg.app.core.presentation.AppearanceMode
 import org.dringg.app.core.design.ColorScheme as TokenScheme
 import org.dringg.app.core.design.FontWeight as TokenWeight
 
-// The Dringg identity (docs/design/tokens.json + docs/specifications/ui-design-system.md): every colour, radius and type
-// size comes from core-logic's generated design tokens. No Material default palette and no dynamic colour (spec 13:
-// Material You may only ever be an optional theme, never the default).
-
 /** Which token column is in use (light or dark). */
 val LocalTokenScheme = staticCompositionLocalOf { TokenScheme.Light }
 
-/** A token's colour in the current scheme. */
+/** A token's colour in the current scheme (kept for core-logic & UI test interop). */
 @Composable
 @ReadOnlyComposable
 fun ColorToken.color(): Color = Color(0xFF000000L or value(LocalTokenScheme.current).toLong())
@@ -61,50 +66,101 @@ fun ColorToken.color(): Color = Color(0xFF000000L or value(LocalTokenScheme.curr
 @ReadOnlyComposable
 fun ColorToken.pillTint(): Color = Color(0xFF000000L or Colors.tint(this, LocalTokenScheme.current).toLong())
 
-/** Text/icon colour on a filled state-ok (Answer, Call) button. */
+/** Text/icon colour on a filled state-ok button (delegates to unified extended colors). */
 @Composable
 @ReadOnlyComposable
-fun onStateOk(): Color = if (LocalTokenScheme.current == TokenScheme.Light) Color.White else Color(0xFF06210F)
+fun onStateOk(): Color = LocalDringgExtendedColors.current.onCallGreen
 
 private fun c(token: ColorToken, scheme: TokenScheme) = Color(0xFF000000L or token.value(scheme).toLong())
 
-fun colorSchemeFor(scheme: TokenScheme): ColorScheme {
-    fun t(token: ColorToken) = c(token, scheme)
-    val base = if (scheme == TokenScheme.Light) lightColorScheme() else darkColorScheme()
-    return base.copy(
-        primary = t(Colors.ACCENT),
-        onPrimary = t(Colors.ON_ACCENT),
-        primaryContainer = t(Colors.ACCENT_SUBTLE),
-        onPrimaryContainer = t(Colors.TEXT),
-        inversePrimary = t(Colors.ACCENT),
-        secondary = t(Colors.ACCENT),
-        onSecondary = t(Colors.ON_ACCENT),
-        secondaryContainer = t(Colors.ACCENT_SUBTLE),
-        onSecondaryContainer = t(Colors.TEXT),
-        tertiary = t(Colors.STATE_OK),
-        onTertiary = if (scheme == TokenScheme.Light) Color.White else Color(0xFF06210F),
-        background = t(Colors.BG),
-        onBackground = t(Colors.TEXT),
-        surface = t(Colors.SURFACE),
-        onSurface = t(Colors.TEXT),
-        surfaceVariant = t(Colors.SURFACE_SUNKEN),
-        onSurfaceVariant = t(Colors.TEXT_SECONDARY),
-        surfaceTint = t(Colors.SURFACE),
-        surfaceBright = t(Colors.SURFACE_RAISED),
-        surfaceDim = t(Colors.SURFACE_SUNKEN),
-        surfaceContainerLowest = t(Colors.SURFACE),
-        surfaceContainerLow = t(Colors.SURFACE),
-        surfaceContainer = t(Colors.SURFACE),
-        surfaceContainerHigh = t(Colors.SURFACE_RAISED),
-        surfaceContainerHighest = t(Colors.SURFACE_SUNKEN),
-        outline = t(Colors.BORDER_STRONG),
-        outlineVariant = t(Colors.BORDER_SUBTLE),
-        error = t(Colors.STATE_ERROR),
-        onError = t(Colors.ON_DESTRUCTIVE),
-        errorContainer = Color(0xFF000000L or Colors.tint(Colors.STATE_ERROR, scheme).toLong()),
-        onErrorContainer = t(Colors.STATE_ERROR),
-        scrim = Color(0x99000000),
-    )
+fun extendedColorsFor(scheme: TokenScheme, highContrast: Boolean = false): DringgExtendedColors = when {
+    scheme == TokenScheme.Dark && highContrast -> HighContrastDarkDringgExtendedColors
+    scheme == TokenScheme.Dark -> DarkDringgExtendedColors
+    highContrast -> HighContrastLightDringgExtendedColors
+    else -> LightDringgExtendedColors
+}
+
+fun colorSchemeFor(scheme: TokenScheme, highContrast: Boolean = false): ColorScheme {
+    val ext = extendedColorsFor(scheme, highContrast)
+    return if (scheme == TokenScheme.Light) {
+        lightColorScheme(
+            primary = if (highContrast) Color(0xFF002B8F) else Color(0xFF013DC4), // 9.52:1 with white
+            onPrimary = Color.White,
+            primaryContainer = if (highContrast) Color(0xFFD0DEFF) else Color(0xFFDDE7FF),
+            onPrimaryContainer = Color(0xFF001A5C),
+            inversePrimary = Color(0xFF8DB4FF),
+            secondary = if (highContrast) Color(0xFF002B8F) else Color(0xFF013DC4),
+            onSecondary = Color.White,
+            secondaryContainer = if (highContrast) Color(0xFFD0DEFF) else Color(0xFFDCE6FF),
+            onSecondaryContainer = Color(0xFF001C57),
+            tertiary = ext.callGreen,
+            onTertiary = ext.onCallGreen,
+            tertiaryContainer = ext.statusOkContainer,
+            onTertiaryContainer = Color(0xFF06210F),
+            background = if (highContrast) Color(0xFFFFFFFF) else Color(0xFFF6F7FA),
+            onBackground = if (highContrast) Color(0xFF000000) else Color(0xFF11141A),
+            surface = if (highContrast) Color(0xFFFFFFFF) else Color(0xFFF6F7FA),
+            onSurface = if (highContrast) Color(0xFF000000) else Color(0xFF11141A),
+            surfaceVariant = Color(0xFFE4E7EF),
+            onSurfaceVariant = if (highContrast) Color(0xFF2E3440) else Color(0xFF4A5260), // 7.95:1 on white
+            surfaceTint = if (highContrast) Color(0xFF002B8F) else Color(0xFF013DC4),
+            inverseSurface = Color(0xFF1E222B),
+            inverseOnSurface = Color(0xFFF2F4F8),
+            surfaceBright = Color(0xFFFFFFFF),
+            surfaceDim = Color(0xFFDCE0EA),
+            surfaceContainerLowest = Color(0xFFFFFFFF),
+            surfaceContainerLow = Color(0xFFFFFFFF),
+            surfaceContainer = Color(0xFFEEF0F5),
+            surfaceContainerHigh = Color(0xFFE4E7EF),
+            surfaceContainerHighest = Color(0xFFD6DBE6),
+            outline = if (highContrast) Color(0xFF374151) else Color(0xFF6B7280), // 4.88:1 on white, 4.56:1 on #F6F7FA
+            outlineVariant = if (highContrast) Color(0xFF6B7280) else Color(0xFFD8DDE6),
+            error = ext.endRed, // 5.55:1 with white & 5.18:1 on #F6F7FA
+            onError = ext.onEndRed,
+            errorContainer = ext.statusErrorContainer,
+            onErrorContainer = Color(0xFF7A100B),
+            scrim = Color(0x99000000),
+        )
+    } else {
+        darkColorScheme(
+            primary = if (highContrast) Color(0xFFA8C7FF) else Color(0xFF8DB4FF), // 8.24:1 with #0A193D
+            onPrimary = if (highContrast) Color(0xFF001033) else Color(0xFF0A193D),
+            primaryContainer = Color(0xFF1A3263),
+            onPrimaryContainer = Color(0xFFDCE7FF),
+            inversePrimary = Color(0xFF013DC4),
+            secondary = if (highContrast) Color(0xFFA8C7FF) else Color(0xFF8DB4FF),
+            onSecondary = if (highContrast) Color(0xFF001033) else Color(0xFF0A193D),
+            secondaryContainer = Color(0xFF1E2F54),
+            onSecondaryContainer = Color(0xFFDCE7FF),
+            tertiary = ext.callGreen,
+            onTertiary = ext.onCallGreen,
+            tertiaryContainer = ext.statusOkContainer,
+            onTertiaryContainer = ext.statusOk,
+            background = if (highContrast) Color(0xFF000000) else Color(0xFF0E1015),
+            onBackground = if (highContrast) Color(0xFFFFFFFF) else Color(0xFFF3F5F9),
+            surface = if (highContrast) Color(0xFF000000) else Color(0xFF0E1015),
+            onSurface = if (highContrast) Color(0xFFFFFFFF) else Color(0xFFF3F5F9),
+            surfaceVariant = Color(0xFF242936),
+            onSurfaceVariant = if (highContrast) Color(0xFFD8DEE9) else Color(0xFFB3BAC7), // 9.0:1 on #151820
+            surfaceTint = if (highContrast) Color(0xFFA8C7FF) else Color(0xFF8DB4FF),
+            inverseSurface = Color(0xFFF2F4F8),
+            inverseOnSurface = Color(0xFF1A1D24),
+            surfaceBright = Color(0xFF33394A),
+            surfaceDim = Color(0xFF0B0D11),
+            surfaceContainerLowest = Color(0xFF090B0F),
+            surfaceContainerLow = if (highContrast) Color(0xFF12141A) else Color(0xFF151820),
+            surfaceContainer = Color(0xFF1B1F29),
+            surfaceContainerHigh = Color(0xFF242936),
+            surfaceContainerHighest = Color(0xFF313747),
+            outline = if (highContrast) Color(0xFFB0B8C7) else Color(0xFF8B93A3), // 5.75:1 on #151820
+            outlineVariant = if (highContrast) Color(0xFF7A8394) else Color(0xFF2D3340),
+            error = ext.statusError, // #FF8A80: 7.1:1 on #151820 for M3 error text & outlines
+            onError = Color(0xFF3B0604), // 7.1:1 on #FF8A80
+            errorContainer = ext.statusErrorContainer,
+            onErrorContainer = Color(0xFFFFDAD6),
+            scrim = Color(0xB3000000),
+        )
+    }
 }
 
 private fun TypeStyle.toText(): TextStyle = TextStyle(
@@ -119,13 +175,14 @@ private fun TypeStyle.toText(): TextStyle = TextStyle(
     fontFeatureSettings = if (tabularFigures) "tnum" else null,
 )
 
-/** Mobile type scale (spec 3) on the Material roles the spec names for Android. */
+/** Mobile type scale mapped cleanly onto Material 3 roles including headlineLarge. */
 val DringgTypography: Typography = Typography().run {
     copy(
         displaySmall = MobileTypography.DISPLAY.toText(),
         displayMedium = MobileTypography.DISPLAY.toText(),
-        headlineSmall = MobileTypography.HEADING.toText(),
+        headlineLarge = MobileTypography.HEADING.toText().copy(fontSize = 28.sp, lineHeight = 34.sp),
         headlineMedium = MobileTypography.HEADING.toText(),
+        headlineSmall = MobileTypography.HEADING.toText(),
         titleLarge = MobileTypography.HEADING.toText(),
         titleMedium = MobileTypography.TITLE.toText(),
         titleSmall = MobileTypography.LABEL.toText().copy(fontWeight = FontWeight.SemiBold),
@@ -141,12 +198,13 @@ val DringgTypography: Typography = Typography().run {
 /** Tabular figures for timers, the dial entry and ids. */
 val TabularDisplay: TextStyle = MobileTypography.DISPLAY.toText()
 
+/** Material 3 shape scale. */
 val DringgShapes = Shapes(
-    extraSmall = RoundedCornerShape(Radius.SM.dp),
-    small = RoundedCornerShape(Radius.MD.dp),
-    medium = RoundedCornerShape(Radius.LG.dp),
-    large = RoundedCornerShape(Radius.XL.dp),
-    extraLarge = RoundedCornerShape(Radius.XL.dp),
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(24.dp),
 )
 
 /**
@@ -225,17 +283,44 @@ private class DringgFocusIndicationNode(
     }
 }
 
+private fun readReducedMotion(context: Context): Boolean = runCatching {
+    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+}.getOrDefault(false)
+
+private fun readHighContrast(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < 34) return false
+    return runCatching {
+        val mgr = context.getSystemService(UiModeManager::class.java)
+        mgr != null && mgr.contrast >= 0.5f
+    }.getOrDefault(false)
+}
+
 @Composable
 fun DringgTheme(appearance: AppearanceMode = AppearanceMode.System, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    var reducedMotion by remember(context) { mutableStateOf(readReducedMotion(context)) }
+    var highContrast by remember(context) { mutableStateOf(readHighContrast(context)) }
+    LifecycleResumeEffect(context) {
+        reducedMotion = readReducedMotion(context)
+        highContrast = readHighContrast(context)
+        onPauseOrDispose { }
+    }
     val dark = when (appearance) {
         AppearanceMode.System -> isSystemInDarkTheme()
         AppearanceMode.Light -> false
         AppearanceMode.Dark -> true
     }
     val scheme = if (dark) TokenScheme.Dark else TokenScheme.Light
+    val extended = extendedColorsFor(scheme, highContrast)
+    val colorScheme = remember(scheme, highContrast) { colorSchemeFor(scheme, highContrast) }
     val focusIndication = remember(scheme) { DringgFocusIndication(c(Colors.FOCUS, scheme)) }
-    CompositionLocalProvider(LocalTokenScheme provides scheme) {
-        MaterialTheme(colorScheme = colorSchemeFor(scheme), typography = DringgTypography, shapes = DringgShapes) {
+    CompositionLocalProvider(
+        LocalTokenScheme provides scheme,
+        LocalDringgExtendedColors provides extended,
+        LocalReducedMotion provides reducedMotion,
+        LocalHighContrast provides highContrast,
+    ) {
+        MaterialTheme(colorScheme = colorScheme, typography = DringgTypography, shapes = DringgShapes) {
             CompositionLocalProvider(LocalIndication provides focusIndication, content = content)
         }
     }

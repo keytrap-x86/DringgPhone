@@ -232,6 +232,7 @@ func (w *Window) typed(r rune) {
 	}
 	if (r >= '0' && r <= '9' || r == '*' || r == '#') && w.PadSendsTones() {
 		if t, ok := present.DTMFTarget(w.snap.State.AudioFocusCall()).Get(); ok {
+			w.KeyTone(r)
 			w.SendTones(t, string(r))
 			w.tone, w.toneAt = string(r), time.Time{} // timed by the frame's clock in toneLine
 		}

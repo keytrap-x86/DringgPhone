@@ -1,7 +1,7 @@
 package history
 
 import (
-	"os"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -159,8 +159,16 @@ func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 		}
 		auto := d.focusSearch
 		d.focusSearch = false
+		shortcut := "Ctrl+F"
+		if d.svc.OS() == kit.Darwin {
+			shortcut = "Cmd+F"
+		}
+		resultsLabel := ""
+		if strings.TrimSpace(d.query) != "" {
+			resultsLabel = strconv.Itoa(len(d.items(loc, f)))
+		}
 		sr := kit.SearchField(c, kit.SearchFieldProps{Key: d.searchGen, Value: &d.query, Placeholder: tr(loc, strSearchPlaceholder), AccessLabel: tr(loc, strSearchLabel),
-			ClearLabel: uistr.T(loc, uistr.TransferClearSearch), AutoFocus: auto})
+			ClearLabel: uistr.T(loc, uistr.TransferClearSearch), Shortcut: shortcut, ResultsLabel: resultsLabel, AutoFocus: auto})
 		size := kit.SegmentedDefault
 		if f.Compact() {
 			size = kit.SegmentedTouch
@@ -394,17 +402,19 @@ func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 
 func (d *Dest) detailHead(c *ui.Context, env theme.Env, loc i18n.Localizer, it item) {
 	p := it.p
-	col := env.P.TextSecondary
+	dir := kindOf(p.Kind)
+	iconCol := kit.DirectionColor(env, dir)
+	wordCol := env.P.TextSecondary
 	if p.IsMissed {
-		col = env.P.Danger
+		wordCol = env.P.Danger
 	}
 	ui.Row(c.Key("head")).AlignItems(ui.Center).Gap(vm.Gap).Children(func() {
 		kit.Avatar(c, kit.AvatarProps{Key: "avatar", Name: p.Title, Size: tokens.AvatarLarge, Tone: kit.ToneAuto})
 		ui.Column(c.Key("who")).Grow(1).MinWidth(0).Gap(tokens.CallGapTight).Children(func() {
 			kit.Text(c, p.Title, tokens.CallerName).SingleLine().TextColor(env.P.Text)
 			ui.Row(c.Key("kind")).AlignItems(ui.Center).Gap(tokens.CallGapMid).Children(func() {
-				ui.Icon(c, kit.DirectionIcon(kindOf(p.Kind))).FontSize(tokens.RowDirIcon).Shrink(0).TextColor(col).AccessHidden(true)
-				kit.Text(c, p.Label, tokens.CallState).TextColor(col).SingleLine()
+				ui.Icon(c, kit.DirectionIcon(dir)).FontSize(tokens.RowDirIcon).Shrink(0).TextColor(iconCol).AccessHidden(true)
+				kit.Text(c, p.Label, tokens.CallState).TextColor(wordCol).SingleLine()
 			})
 		})
 	})
@@ -464,8 +474,12 @@ func (d *Dest) facts(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 					return
 				}
 				recPath := it.e.RecordingPath
-				_, statErr := os.Stat(recPath)
-				if recPath == "" || statErr != nil {
+				exists, known := d.recordingExists(recPath)
+				if !known {
+					kit.Text(c, loc.T(i18n.Loading), tokens.Body).TextColor(env.P.TextSecondary).Role(ui.RoleStatus)
+					return
+				}
+				if !exists {
 					kit.Text(c, tr(loc, strRecordingMissing), tokens.Body).TextColor(env.P.TextSecondary)
 					return
 				}

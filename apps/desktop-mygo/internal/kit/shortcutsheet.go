@@ -53,9 +53,13 @@ func KeyCaps(c *ui.Context, keys []string, key any) ui.Element {
 	env := theme.Of(c)
 	bg, fg, border := KeyCapLook(env)
 	row := ui.Row(c.Key(key)).AlignItems(ui.Center).Gap(tokens.KeyCapGap).Shrink(0).Role(ui.RoleText).Label(strings.Join(keys, "+"))
+	padY := float32(0)
+	if textScale(c) > 1 {
+		padY = tokens.CallGapTight
+	}
 	return row.Children(func() {
 		for i, k := range keys {
-			ui.Row(c.Key(i)).Height(tokens.KeyCapHeight).MinWidth(tokens.KeyCapMinWidth).Padding(0, tokens.KeyCapPadX).Center().Shrink(0).
+			ui.Row(c.Key(i)).MinHeight(tokens.KeyCapHeight).MinWidth(tokens.KeyCapMinWidth).Padding(padY, tokens.KeyCapPadX).Center().Shrink(0).
 				Radius(tokens.KeyCapRadius).Background(bg).BorderWidth(tokens.BorderWidth, tokens.BorderWidth, tokens.KeyCapEdgeWidth, tokens.BorderWidth).BorderColor(border).
 				TextColor(fg).AccessHidden(true).Children(func() { Text(c, k, tokens.KeyCap).SingleLine().Shrink(0) })
 		}

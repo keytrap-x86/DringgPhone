@@ -22,6 +22,7 @@ import (
 // lets a confirmation go after its time and keeps the availability up to date.
 func (d *Dest) frame(c *ui.Context, loc i18n.Localizer) {
 	d.ctx = c
+	d.textFocus = c.FocusTakesText()
 	now := c.Now()
 	if d.pendingCopy != "" {
 		c.WriteClipboard(d.pendingCopy)
@@ -115,10 +116,18 @@ func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 		}
 		auto := d.focusSearch
 		d.focusSearch = false
+		shortcut := "Ctrl+F"
+		if d.svc.OS() == kit.Darwin {
+			shortcut = "Cmd+F"
+		}
+		resultsLabel := ""
+		if d.query != "" && d.loaded {
+			resultsLabel = loc.Tn(i18n.ContactsCount, uint64(len(d.rows)))
+		}
 		var sr kit.SearchFieldResult
 		ui.Row(c.Key("search-row")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
 			sr = kit.SearchField(c, kit.SearchFieldProps{Key: d.searchGen, Value: &d.query, Placeholder: loc.T(i18n.ContactsSearch), AccessLabel: loc.T(i18n.ContactsSearch),
-				ClearLabel: uistr.T(loc, uistr.TransferClearSearch), AutoFocus: auto, Disabled: !d.loaded})
+				ClearLabel: uistr.T(loc, uistr.TransferClearSearch), Shortcut: shortcut, ResultsLabel: resultsLabel, AutoFocus: auto, Disabled: !d.loaded})
 			if narrow {
 				files()
 			}

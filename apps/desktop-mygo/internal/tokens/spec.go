@@ -56,7 +56,7 @@ const (
 // WindowBackgroundCSS is the BackgroundColor option of a window: MyGo picks
 // light or dark with the appearance, so the first paint is right in both.
 // Equal to Surface of each palette.
-const WindowBackgroundCSS = "light-dark(#ffffff, #121212)"
+const WindowBackgroundCSS = "light-dark(#ffffff, #0e1116)"
 
 // Shadow is a CSS box-shadow of the spec (1.5). Color says which token tints it.
 type Shadow struct {
@@ -291,8 +291,8 @@ const (
 	// InvalidRingAlphaLight/Dark: aria-invalid ring of destructive (4.1).
 	InvalidRingAlphaLight float32 = 0.2
 	InvalidRingAlphaDark  float32 = 0.4
-	// InputDarkFillAlpha is dark:bg-input/30 (Input, Checkbox, outline Button).
-	InputDarkFillAlpha float32 = 0.3
+	// InputDarkFillAlpha tints the dark input well subtly over the obsidian canvas (Input, Checkbox).
+	InputDarkFillAlpha float32 = 0.16
 
 	// Checkbox (checkbox.svelte:20): size-4, indicator size-3.5.
 	CheckboxSize          float32 = 16

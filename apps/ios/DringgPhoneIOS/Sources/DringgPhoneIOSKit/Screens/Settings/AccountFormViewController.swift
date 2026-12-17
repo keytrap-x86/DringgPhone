@@ -6,8 +6,8 @@ import UIKit
 @MainActor
 final class FormDisclosureView: UIView {
     private let header = UIControl()
-    private let titleLabel = UILabel.dg(.title)
-    private let summaryLabel = UILabel.dg(.caption, color: DGColor.textSecondary)
+    private let titleLabel = UILabel.dg(.title, color: DGLiquidPalette.inkPrimary)
+    private let summaryLabel = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary)
     private let chevron = UIImageView(image: UIImage(systemName: "chevron.down"))
     private let bodyStack = UIStackView()
 
@@ -17,13 +17,19 @@ final class FormDisclosureView: UIView {
 
     init(title: String, summary: String, accessibilityIdentifier: String, arrangedSubviews: [UIView]) {
         super.init(frame: .zero)
-        backgroundColor = .dg(DGColor.surface)
-        layer.cornerRadius = DGRadius.xl
-        layer.borderWidth = 1
-        layer.borderColor = UIColor.dg(DGColor.borderStrong).resolvedColor(with: traitCollection).cgColor
+        backgroundColor = DGLiquidPalette.card
+        layer.cornerRadius = 16
+        layer.cornerCurve = .continuous
+        let updateBorder: @MainActor (FormDisclosureView) -> Void = { v in
+            let hc = v.traitCollection.accessibilityContrast == .high
+            v.layer.borderWidth = hc ? 1 : 0.5
+            v.layer.borderColor = (hc ? DGLiquidPalette.highContrastBorder : DGLiquidPalette.hairline)
+                .resolvedColor(with: v.traitCollection).cgColor
+        }
+        updateBorder(self)
         clipsToBounds = true
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (self: FormDisclosureView, _: UITraitCollection) in
-            self.layer.borderColor = UIColor.dg(DGColor.borderStrong).resolvedColor(with: self.traitCollection).cgColor
+            updateBorder(self)
         }
 
         titleLabel.text = title
@@ -33,7 +39,7 @@ final class FormDisclosureView: UIView {
         textStack.spacing = 2
         textStack.isUserInteractionEnabled = false
 
-        chevron.tintColor = .dg(DGColor.textSecondary)
+        chevron.tintColor = DGLiquidPalette.inkSecondary
         chevron.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .body, scale: .small)
         chevron.setContentHuggingPriority(.required, for: .horizontal)
         chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -94,15 +100,34 @@ final class FormDisclosureView: UIView {
 /// engine's reason, SRTP-without-TLS opt-in); saving is `AppStore.saveAccount`. The password field is never pre-filled.
 @MainActor
 final class AccountFormViewController: UIViewController {
+    private struct FormSnapshot: Equatable {
+        let displayName: String
+        let username: String
+        let domain: String
+        let authUsername: String
+        let outboundProxy: String
+        let transport: StoredTransport
+        let srtp: StoredSRTP
+        let allowInsecureSRTP: Bool
+        let expiry: String
+        let enabled: Bool
+        let parkTemplate: String
+        let parkSlots: String
+        let pickupCode: String
+    }
+
     private let env: AppEnvironment
     private var form: AccountForm
     private let editedProfile: AccountProfile?
+    private let initialSnapshot: FormSnapshot
     private var touched: Set<AccountForm.Field> = []
     private var saving = false
+    private var deleting = false
     private var saveError: PresentableError?
+    private var deleteButton: UIButton?
 
     private let errorNotice = NoticeView()
-    private let blockedHint = UILabel.dg(.caption, color: DGColor.textSecondary)
+    private let blockedHint = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary)
     private let displayName = FormTextField(placeholder: L("Optional"))
     private let username = FormTextField(placeholder: L("For example 1003"))
     private let password: FormTextField
@@ -153,18 +178,58 @@ final class AccountFormViewController: UIViewController {
         !handoffForm.problems.isEmpty
     }
 
+    var isDirty: Bool {
+        !form.password.isEmpty || currentSnapshot != initialSnapshot
+    }
+
+    private var currentSnapshot: FormSnapshot {
+        FormSnapshot(
+            displayName: form.displayName,
+            username: form.username,
+            domain: form.domain,
+            authUsername: form.authUsername,
+            outboundProxy: form.outboundProxy,
+            transport: form.transport,
+            srtp: form.srtp,
+            allowInsecureSRTP: form.allowInsecureSRTP,
+            expiry: form.expiry,
+            enabled: form.enabled,
+            parkTemplate: handoffForm.parkTemplate,
+            parkSlots: handoffForm.parkSlots,
+            pickupCode: handoffForm.pickupCode
+        )
+    }
+
     init(env: AppEnvironment, editing: AccountProfile?) {
         self.env = env
         self.editedProfile = editing
         let store = env.store
+        let initialForm: AccountForm
         if let p = editing {
-            form = AccountForm(editing: p.settings, tlsAvailable: store.tlsAvailable, tlsUnavailableReason: store.tlsUnavailableReason)
+            initialForm = AccountForm(editing: p.settings, tlsAvailable: store.tlsAvailable, tlsUnavailableReason: store.tlsUnavailableReason)
         } else {
-            form = AccountForm(tlsAvailable: store.tlsAvailable, tlsUnavailableReason: store.tlsUnavailableReason)
+            initialForm = AccountForm(tlsAvailable: store.tlsAvailable, tlsUnavailableReason: store.tlsUnavailableReason)
         }
-        password = FormTextField(placeholder: form.passwordPlaceholder, secure: true)
-        handoffForm = editing.map { HandoffSettingsForm(park: store.handoff.prefs.park($0.id), pickupCode: store.handoff.prefs.pickupCode($0.id)) }
+        self.form = initialForm
+        password = FormTextField(placeholder: initialForm.passwordPlaceholder, secure: true)
+        let initialHandoff = editing.map { HandoffSettingsForm(park: store.handoff.prefs.park($0.id), pickupCode: store.handoff.prefs.pickupCode($0.id)) }
             ?? HandoffSettingsForm()
+        self.handoffForm = initialHandoff
+        self.initialSnapshot = FormSnapshot(
+            displayName: initialForm.displayName,
+            username: initialForm.username,
+            domain: initialForm.domain,
+            authUsername: initialForm.authUsername,
+            outboundProxy: initialForm.outboundProxy,
+            transport: initialForm.transport,
+            srtp: initialForm.srtp,
+            allowInsecureSRTP: initialForm.allowInsecureSRTP,
+            expiry: initialForm.expiry,
+            enabled: initialForm.enabled,
+            parkTemplate: initialHandoff.parkTemplate,
+            parkSlots: initialHandoff.parkSlots,
+            pickupCode: initialHandoff.pickupCode
+        )
         super.init(nibName: nil, bundle: nil)
         title = editing == nil ? L("Add Account") : L("Edit Account")
     }
@@ -172,7 +237,7 @@ final class AccountFormViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .dg(DGColor.bg)
+        view.backgroundColor = DGLiquidPalette.canvas
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Save"), primaryAction: UIAction { [weak self] _ in self?.save() })
         navigationItem.rightBarButtonItem?.style = .done
@@ -185,6 +250,7 @@ final class AccountFormViewController: UIViewController {
         outboundProxy.text = form.outboundProxy
         expiry.text = form.expiry
         expiry.keyboardType = .numberPad
+        expiry.addKeyboardDoneButton()
         domain.keyboardType = .URL
         outboundProxy.keyboardType = .URL
         username.textContentType = .username
@@ -209,9 +275,11 @@ final class AccountFormViewController: UIViewController {
         password.addAction(UIAction { [weak self] _ in self?.form.password = self?.password.text ?? ""; self?.render() }, for: .editingChanged)
 
         transport.selectedSegmentIndex = StoredTransport.allCases.firstIndex(of: form.transport) ?? 0
+        transport.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
         for (i, t) in StoredTransport.allCases.enumerated() { transport.setEnabled(form.isTransportSelectable(t), forSegmentAt: i) }
         transport.addAction(UIAction { [weak self] _ in self?.transportChanged() }, for: .valueChanged)
         srtp.selectedSegmentIndex = StoredSRTP.allCases.firstIndex(of: form.srtp) ?? 0
+        srtp.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
         srtp.addAction(UIAction { [weak self] _ in self?.srtpChanged() }, for: .valueChanged)
         insecureSwitch.isOn = form.allowInsecureSRTP
         insecureSwitch.addAction(UIAction { [weak self] _ in
@@ -221,7 +289,11 @@ final class AccountFormViewController: UIViewController {
             render()
         }, for: .valueChanged)
         enabledSwitch.isOn = form.enabled
-        enabledSwitch.addAction(UIAction { [weak self] _ in self?.form.enabled = self?.enabledSwitch.isOn ?? true }, for: .valueChanged)
+        enabledSwitch.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.form.enabled = self.enabledSwitch.isOn
+            self.render()
+        }, for: .valueChanged)
         transport.accessibilityLabel = L("Transport")
         srtp.accessibilityLabel = L("SRTP (encrypted audio)")
 
@@ -241,14 +313,15 @@ final class AccountFormViewController: UIViewController {
         pickupCode.text = handoffForm.pickupCode
         parkSlots.keyboardType = .numbersAndPunctuation
         pickupCode.keyboardType = .phonePad
+        pickupCode.addKeyboardDoneButton()
         parkTemplate.keyboardType = .numbersAndPunctuation
         for (tf, f) in [(parkTemplate, HandoffSettingsForm.Field.parkTemplate), (parkSlots, .parkSlots), (pickupCode, .pickupCode)] {
             tf.addAction(UIAction { [weak self, weak tf] _ in self?.handoffChanged(f, tf?.text ?? "") }, for: .editingChanged)
         }
-        let moveTitle = UILabel.dg(.title)
+        let moveTitle = UILabel.dg(.title, color: DGLiquidPalette.inkPrimary)
         moveTitle.text = HandoffSettingsForm.sectionTitle
         moveTitle.accessibilityTraits = .header
-        let moveHelp = UILabel.dg(.caption, color: DGColor.textSecondary)
+        let moveHelp = UILabel.dg(.caption, color: DGLiquidPalette.inkSecondary)
         moveHelp.text = HandoffSettingsForm.sectionHelp
         let templateField = FormField(title: HandoffSettingsForm.templateLabel, control: parkTemplate)
         templateField.setHint(HandoffSettingsForm.templateHelp)
@@ -295,25 +368,61 @@ final class AccountFormViewController: UIViewController {
         content.spacing = DGSpace.s4
         if editedProfile != nil {
             var cfg = UIButton.Configuration.bordered()
-            cfg.baseForegroundColor = .dg(DGColor.destructive)
+            cfg.baseForegroundColor = DGLiquidPalette.missedText
             cfg.title = L("Delete Account")
             let delete = UIButton(configuration: cfg, primaryAction: UIAction { [weak self] _ in self?.confirmDelete() })
+            delete.titleLabel?.adjustsFontForContentSizeCategory = true
             delete.heightAnchor.constraint(greaterThanOrEqualToConstant: DGMobile.touchTarget).isActive = true
+            deleteButton = delete
             content.addArrangedSubview(delete)
         }
         let scroll = UIScrollView()
         scroll.keyboardDismissMode = .interactive
         view.addSubview(scroll)
-        scroll.pin(to: view)
+        scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(content)
         content.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: view.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
             content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: DGSpace.s4),
             content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -DGSpace.s6),
             content.leadingAnchor.constraint(equalTo: view.readableContentGuide.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: view.readableContentGuide.trailingAnchor),
         ])
         render()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+    }
+
+    private func updateNavigationGuard() {
+        let busy = saving || deleting
+        let guardBack = isDirty || busy
+        navigationController?.interactivePopGestureRecognizer?.isEnabled = !guardBack
+        if isDirty {
+            let cancelItem = UIBarButtonItem(title: L("Cancel"), primaryAction: UIAction { [weak self] _ in
+                self?.confirmDiscard()
+            })
+            cancelItem.isEnabled = !busy
+            navigationItem.leftBarButtonItem = cancelItem
+        } else {
+            navigationItem.leftBarButtonItem = nil
+        }
+    }
+
+    private func confirmDiscard() {
+        guard !saving && !deleting else { return }
+        let alert = UIAlertController(title: L("Discard changes?"), message: L("You have unsaved changes."), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L("Keep Editing"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Discard"), style: .destructive) { [weak self] _ in
+            self?.navigationController?.popViewController(animated: true)
+        })
+        present(alert, animated: true)
     }
 
     private func textChanged(_ field: AccountForm.Field, _ text: String) {
@@ -386,12 +495,14 @@ final class AccountFormViewController: UIViewController {
         let reason = saving ? L("Saving\u{2026}") : (form.saveBlockedReason ?? handoffForm.problems.first?.message)
         blockedHint.text = reason.map { L("To save: \($0)") }
         blockedHint.isHidden = reason == nil || saving
-        navigationItem.rightBarButtonItem?.isEnabled = form.canSave && handoffForm.canSave && !saving
+        navigationItem.rightBarButtonItem?.isEnabled = form.canSave && handoffForm.canSave && !saving && !deleting
         navigationItem.rightBarButtonItem?.accessibilityHint = reason
+        deleteButton?.isEnabled = !saving && !deleting
+        updateNavigationGuard()
     }
 
     private func save() {
-        guard form.canSave, handoffForm.canSave, !saving else { return }
+        guard form.canSave, handoffForm.canSave, !saving, !deleting else { return }
         saving = true
         render()
         let settings = form.settings()
@@ -412,14 +523,22 @@ final class AccountFormViewController: UIViewController {
     }
 
     private func confirmDelete() {
-        guard let p = editedProfile else { return }
+        guard let p = editedProfile, !saving, !deleting else { return }
         let a = UIAlertController(title: L("Delete \u{201C}\(p.settings.title)\u{201D}?"),
                                   message: L("The account and its saved password are removed from this iPhone."), preferredStyle: .alert)
         a.addAction(UIAlertAction(title: L("Delete"), style: .destructive) { [weak self] _ in
-            guard let self else { return }
+            guard let self, !self.saving, !self.deleting else { return }
+            self.deleting = true
+            self.render()
             Task {
-                if let e = await self.env.store.deleteAccount(p.id) { self.saveError = e; self.render() }
-                else { self.navigationController?.popViewController(animated: true) }
+                if let e = await self.env.store.deleteAccount(p.id) {
+                    self.deleting = false
+                    self.saveError = e
+                    self.render()
+                } else {
+                    self.deleting = false
+                    self.navigationController?.popViewController(animated: true)
+                }
             }
         })
         a.addAction(UIAlertAction(title: L("Cancel"), style: .cancel))

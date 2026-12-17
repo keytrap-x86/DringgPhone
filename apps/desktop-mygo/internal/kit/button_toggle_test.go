@@ -23,7 +23,7 @@ func TestToggleOnLookTable(t *testing.T) {
 				t.Errorf("dark=%v variant %d: on %+v vs off %+v", dark, v, on, off)
 			}
 			base := p.Surface
-			if v == VariantSecondary {
+			if v == VariantSecondary && !dark {
 				base = p.SurfaceMuted
 			}
 			if on.Background != p.Accent.Alpha(a).Over(base) {
@@ -77,7 +77,7 @@ func TestToggleButtonShowsOnInPixelsAndAccessInfo(t *testing.T) {
 			got := kittest.Pixel(tt, x+2, y)
 			want := pal.Surface
 			if dark {
-				want = pal.BorderStrong.Alpha(0.3).Over(pal.Surface)
+				want = pal.SurfaceRaised
 			}
 			if on {
 				want = pal.Accent.Alpha(tokens.ToggleOnAlpha(dark)).Over(pal.Surface)
@@ -94,15 +94,17 @@ func TestToggleButtonShowsOnInPixelsAndAccessInfo(t *testing.T) {
 	}
 }
 
-// VariantDestructive (delete confirmations) and VariantDanger (call actions) are two intents:
-// in dark the destructive fill is the dimmed 60 % one and the danger one is full strength.
-func TestDestructiveAndDangerAreDifferentIntents(t *testing.T) {
-	light, dark := theme.ForPalette(false, false), theme.ForPalette(true, false)
-	if ButtonLook(light, VariantDestructive, State{}).Background != ButtonLook(light, VariantDanger, State{}).Background {
-		t.Error("in light both are the danger solid")
-	}
-	d, g := ButtonLook(dark, VariantDestructive, State{}).Background, ButtonLook(dark, VariantDanger, State{}).Background
-	if d == g || g != dark.P.DangerSolid || d != dark.P.DangerSolid.Alpha(0.6) {
-		t.Errorf("dark: destructive %+v, danger %+v", d, g)
+// VariantDestructive (delete confirmations) and VariantDanger (call actions) both keep
+// full DangerSolid strength in light and dark so fill-vs-surface stays >= 3:1 (WCAG 1.4.11).
+func TestDestructiveAndDangerKeepFullContrast(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		env := theme.ForPalette(dark, false)
+		d, g := ButtonLook(env, VariantDestructive, State{}).Background, ButtonLook(env, VariantDanger, State{}).Background
+		if d != env.P.DangerSolid || g != env.P.DangerSolid {
+			t.Errorf("dark=%v: destructive %+v, danger %+v, want %+v", dark, d, g, env.P.DangerSolid)
+		}
+		if r := contrastRatio(d, env.P.Surface); r < 3 {
+			t.Errorf("dark=%v: destructive fill vs surface %.2f:1, want >= 3.0", dark, r)
+		}
 	}
 }

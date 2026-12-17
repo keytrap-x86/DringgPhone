@@ -151,6 +151,7 @@ func windowControlsWidth(os OS) float32 {
 type barMeasure struct {
 	mark, trailing, natural, bar float32
 	fit                          ChipFit
+	verShown, verInit            bool
 }
 
 // barPlan is what the bar decides for a frame.
@@ -228,10 +229,17 @@ func TitleBar(c *ui.Context, p TitleBarProps) ui.Element {
 	if os == Darwin {
 		right = tokens.TitleBarMacPadRight
 	}
-	e := ui.Row(cc).Height(tokens.TitlebarHeight).MinHeight(tokens.TitlebarHeight).Shrink(0).AlignSelf(ui.Stretch).
+	barBG := env.P.Surface
+	if env.Dark {
+		barBG = env.P.SurfaceRaised
+	}
+	e := ui.Row(cc).MinHeight(tokens.TitlebarHeight).Shrink(0).AlignSelf(ui.Stretch).
 		AlignItems(ui.Center).Gap(tokens.TitleBarContentGap).Padding(0, right, 0, left).
-		Background(env.P.Surface).TextColor(env.P.Text).
+		Background(barBG).TextColor(env.P.Text).
 		BorderWidth(0, 0, tokens.BorderWidth, 0).BorderColor(env.P.Border)
+	if textScale(c) <= 1 {
+		e = e.Height(tokens.TitlebarHeight)
+	}
 	if p.Label != "" {
 		e = e.Role(ui.RoleBanner).Label(p.Label)
 	}
@@ -276,11 +284,31 @@ func TitleBar(c *ui.Context, p TitleBarProps) ui.Element {
 	if p.Version != "" {
 		ver = measureLine(c, p.Version, tokens.TitlebarVersion)
 		if p.Leading != nil || p.Wordmark != "" {
-			ver += tokens.TitleBarLeadingGap
+			ver += tokens.CallGapSmall
 		}
 	}
 	usedNatural := ms.natural
 	plan := planTitleBar(slots, ms.mark, word, ver, usedNatural, p.Status != nil)
+	// Hysteresis on the subtle version tag prevents transient status-chip width
+	// fluctuations from flickering it in and out near the threshold.
+	if ver > 0 && ms.verInit && plan.showVersion != ms.verShown {
+		const verHyst = 16
+		used := float32(0)
+		if plan.showWordmark {
+			used = word
+		}
+		avail := slots - ms.mark - used - ver
+		if ms.verShown && plan.showWordmark && p.Status != nil && usedNatural > 0 && avail >= usedNatural-verHyst {
+			plan.showVersion = true
+			plan.chipAvail = max(1, slots-ms.mark-used-ver)
+		} else if !ms.verShown && p.Status != nil && usedNatural > 0 && avail < usedNatural+verHyst {
+			plan.showVersion = false
+			plan.chipAvail = max(1, slots-ms.mark-used)
+		}
+	}
+	if ver > 0 && (p.Status == nil || usedNatural > 0) {
+		ms.verShown, ms.verInit = plan.showVersion, true
+	}
 	ms.fit.avail = plan.chipAvail
 
 	var markEl, trailingEl ui.Element
@@ -291,11 +319,19 @@ func TitleBar(c *ui.Context, p TitleBarProps) ui.Element {
 			if p.Leading != nil {
 				markEl = ui.Row(c.Key("mark")).Shrink(0).AlignItems(ui.Center).Children(p.Leading)
 			}
-			if plan.showWordmark {
-				Text(c, p.Wordmark, tokens.TitleBarWordmark).SingleLine().Shrink(0)
-			}
-			if plan.showVersion {
-				Text(c, p.Version, tokens.TitlebarVersion).TextColor(env.P.TextMuted).SingleLine().Shrink(0)
+			if plan.showWordmark || plan.showVersion {
+				ui.Row(c.Key("brand-text")).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Shrink(0).Children(func() {
+					if plan.showWordmark {
+						Text(c, p.Wordmark, tokens.TitleBarWordmark).SingleLine().Shrink(0)
+					}
+					if plan.showVersion {
+						verColor := env.P.TextMuted
+						if !c.WindowActive() {
+							verColor = env.P.TextSecondary
+						}
+						Text(c, p.Version, tokens.TitlebarVersion).TextColor(verColor).SingleLine().Shrink(0).AccessHidden(true)
+					}
+				})
 			}
 		})
 		if p.Status != nil {

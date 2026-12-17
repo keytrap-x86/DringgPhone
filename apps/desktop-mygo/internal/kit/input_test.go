@@ -72,21 +72,21 @@ func TestInputLookTable(t *testing.T) {
 		t.Errorf("rest shadow/ring %+v", l)
 	}
 	d := InputLook(dark, InputDefault, rest, false)
-	check("default dark bg (input 30%)", d.Background, ui.Hex("#737373").Alpha(0.3).Over(ui.Hex("#121212")))
-	check("default dark border", d.Border, ui.Hex("#737373"))
+	check("default dark bg (input fill)", d.Background, ui.Hex("#768399").Alpha(tokens.InputDarkFillAlpha).Over(ui.Hex("#0e1116")))
+	check("default dark border", d.Border, ui.Hex("#768399"))
 	f := InputLook(light, InputDefault, focus, false)
 	check("focus border", f.Border, ui.Hex("#013dc4"))
 	check("focus ring", f.Ring, ui.Hex("#013dc4").Alpha(0.7))
 	if f.RingWidth != 3 {
 		t.Errorf("ring width %v", f.RingWidth)
 	}
-	check("focus ring dark", InputLook(dark, InputDefault, focus, false).Ring, ui.Hex("#6e9bff").Alpha(0.7))
-	check("focus border dark (--ui-focus, not the white accent)", InputLook(dark, InputDefault, focus, false).Border, ui.Hex("#6e9bff"))
+	check("focus ring dark", InputLook(dark, InputDefault, focus, false).Ring, ui.Hex("#629cff").Alpha(0.7))
+	check("focus border dark (--ui-focus, not the white accent)", InputLook(dark, InputDefault, focus, false).Border, ui.Hex("#629cff"))
 	// Invalid: destructive border, ring at 20 % (light) and 40 % (dark).
 	iv := InputLook(light, InputDefault, focus, true)
 	check("invalid border", iv.Border, ui.Hex("#c52c43"))
 	check("invalid ring light (the focus ring, the border says invalid)", iv.Ring, ui.Hex("#013dc4").Alpha(0.7))
-	check("invalid ring dark (the focus ring, the border says invalid)", InputLook(dark, InputDefault, focus, true).Ring, ui.Hex("#6e9bff").Alpha(0.7))
+	check("invalid ring dark (the focus ring, the border says invalid)", InputLook(dark, InputDefault, focus, true).Ring, ui.Hex("#629cff").Alpha(0.7))
 	check("invalid rest", InputLook(light, InputDefault, rest, true).Border, ui.Hex("#c52c43"))
 	// A disabled field shows no focus.
 	if InputLook(light, InputDefault, State{Disabled: true, Focus: true}, false).RingWidth != 0 {
@@ -95,23 +95,24 @@ func TestInputLookTable(t *testing.T) {
 	// Variants.
 	form := InputLook(light, InputForm, rest, false)
 	check("form bg", form.Background, ui.Hex("#ffffff"))
-	check("form dark bg (raised)", InputLook(dark, InputForm, rest, false).Background, ui.Hex("#1a1a1a"))
+	check("form dark bg (raised)", InputLook(dark, InputForm, rest, false).Background, ui.Hex("#151a23"))
 	if form.Shadow {
 		t.Error("form field has no shadow")
 	}
-	// support.css:7: a support field draws an invalid border in --ui-danger
-	// (#b22c40 light, #ffa1ad dark), the shadcn default in --ui-danger-solid.
+	// Light support fields and all dark inputs draw invalid borders in --ui-danger
+	// (#b22c40 light, #ff8a98 dark) so invalid borders stay >= 3:1 on dark fills;
+	// light shadcn default inputs keep --ui-danger-solid (#c52c43).
 	check("form invalid light", InputLook(light, InputForm, rest, true).Border, ui.Hex("#b22c40"))
-	check("form invalid dark", InputLook(dark, InputForm, rest, true).Border, ui.Hex("#ffa1ad"))
-	check("default invalid dark", InputLook(dark, InputDefault, rest, true).Border, ui.Hex("#c52c43"))
+	check("form invalid dark", InputLook(dark, InputForm, rest, true).Border, ui.Hex("#ff8a98"))
+	check("default invalid dark", InputLook(dark, InputDefault, rest, true).Border, ui.Hex("#ff8a98"))
 	check("text area invalid light", TextAreaLook(light, rest, true).Border, ui.Hex("#b22c40"))
-	check("text area invalid dark", TextAreaLook(dark, rest, true).Border, ui.Hex("#ffa1ad"))
+	check("text area invalid dark", TextAreaLook(dark, rest, true).Border, ui.Hex("#ff8a98"))
 	fb := InputLook(light, InputForm, focus, false)
 	if fb.RingWidth != 3 || fb.Border != ui.Hex("#013dc4") || fb.Ring != ui.Hex("#013dc4").Alpha(0.7) {
 		t.Errorf("form focus %+v", fb)
 	}
 	check("app bg", InputLook(light, InputApp, rest, false).Background, ui.Hex("#f5f5f4"))
-	check("app dark bg", InputLook(dark, InputApp, rest, false).Background, ui.Hex("#242424"))
+	check("app dark bg", InputLook(dark, InputApp, rest, false).Background, ui.Hex("#1d2431"))
 	check("search bg", InputLook(light, InputSearch, rest, false).Background, ui.Hex("#f5f5f4"))
 	cn := InputLook(light, InputCode, focus, false)
 	check("code bg", cn.Background, ui.Hex("#ffffff"))
@@ -122,7 +123,7 @@ func TestInputLookTable(t *testing.T) {
 	}
 	lg := InputLook(light, InputLog, rest, false)
 	check("log border", lg.Border, ui.Hex("#8a847f"))
-	check("log dark border", InputLook(dark, InputLog, rest, false).Border, ui.Hex("#737373"))
+	check("log dark border", InputLook(dark, InputLog, rest, false).Border, ui.Hex("#768399"))
 	if !InputLook(light, InputLog, focus, false).Outline || lg.Shadow {
 		t.Error("log field: outline on focus, no shadow")
 	}
@@ -264,7 +265,7 @@ func TestInputFillsInBothThemes(t *testing.T) {
 		want ui.Color
 	}{
 		{InputDefault, false, tokens.Light.Surface},
-		{InputDefault, true, tokens.Dark.BorderStrong.Alpha(0.3).Over(tokens.Dark.Surface)},
+		{InputDefault, true, tokens.Dark.BorderStrong.Alpha(tokens.InputDarkFillAlpha).Over(tokens.Dark.Surface)},
 		{InputForm, false, tokens.Light.SurfaceRaised},
 		{InputForm, true, tokens.Dark.SurfaceRaised},
 		{InputApp, false, tokens.Light.SurfaceMuted},

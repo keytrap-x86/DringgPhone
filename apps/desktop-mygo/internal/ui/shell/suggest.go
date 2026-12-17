@@ -37,6 +37,9 @@ func (s *CoreSuggestions) Query(text string, limit int, done func(string, []Sugg
 func collect(e *app.Env, loc i18n.Localizer, text string, limit int) []Suggestion {
 	var out []Suggestion
 	seen := map[string]bool{}
+	if !e.Contacts.Loaded() {
+		_ = e.Contacts.Load()
+	}
 	for _, c := range e.Contacts.Search(text) {
 		if len(out) >= limit {
 			break

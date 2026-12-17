@@ -93,52 +93,51 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ui-brand-ink: #f5f5f5;
-  --ui-on-brand-ink: #171717;
-  /* Near-black neutral layers distinguish controls without a grey cast. */
-  --ui-surface: #121212;
-  --ui-surface-raised: #1a1a1a;
-  --ui-surface-muted: #242424;
-  --ui-text: #f5f5f5;
-  --ui-text-secondary: #d4d4d4;
-  --ui-text-muted: #a3a3a3;
-  --ui-border: #393939;
-  --ui-border-strong: #737373;
-  /* Contrast-verified cobalt blue accent on near-black, unified across platforms. */
-  --ui-accent: #8db4ff;
-  --ui-accent-hover: #a8c7ff;
-  --ui-accent-soft: #242424;
-  --ui-accent-border: #737373;
-  --ui-on-accent: #0a193d;
-  --ui-info: #8db4ff;
-  --ui-success: #8dd7ae;
-  --ui-success-soft: #2c4035;
-  --ui-success-border: #61836c;
-  --ui-warning: #eac17c;
-  --ui-warning-soft: #463b29;
-  --ui-warning-border: #92784e;
-  --ui-danger: #ffa1ad;
-  --ui-danger-soft: #493139;
-  --ui-danger-border: #a16a76;
+  --ui-brand-ink: #f0f3f9;
+  --ui-on-brand-ink: #0e1116;
+  /* Deep obsidian-slate layers distinguish chrome, cards, keys, and canvas cleanly. */
+  --ui-surface: #0e1116;
+  --ui-surface-raised: #151a23;
+  --ui-surface-muted: #1d2431;
+  --ui-text: #f0f3f9;
+  --ui-text-secondary: #b4bfd2;
+  --ui-text-muted: #8e9ab0;
+  --ui-border: #273040;
+  --ui-border-strong: #768399;
+  /* Contrast-verified cobalt blue accent on obsidian slate, unified across platforms. */
+  --ui-accent: #75aeff;
+  --ui-accent-hover: #94c2ff;
+  --ui-accent-soft: #1a2c4a;
+  --ui-accent-border: #637ea8;
+  --ui-on-accent: #07152e;
+  --ui-info: #75aeff;
+  --ui-success: #64db9e;
+  --ui-success-soft: #152e23;
+  --ui-success-border: #347356;
+  --ui-warning: #f0be67;
+  --ui-warning-soft: #312614;
+  --ui-warning-border: #85652c;
+  --ui-danger: #ff8a98;
+  --ui-danger-soft: #351922;
+  --ui-danger-border: #944355;
   --ui-danger-solid: #c52c43;
   --ui-on-danger: #ffffff;
-  --ui-hover: #2a2a2a;
-  --ui-overlay: #00000080;
-  --ui-shadow-color: #00000033;
-  --ui-dialog-shadow: #00000052;
-  --ui-texture-dot: #a3a3a326;
-  --ui-toggle-track: #737373;
+  --ui-hover: #252d3d;
+  --ui-overlay: #05070a8c;
+  --ui-shadow-color: #00000040;
+  --ui-dialog-shadow: #00000066;
+  --ui-texture-dot: #8e9ab026;
+  --ui-toggle-track: #768399;
   --ui-toggle-thumb: #ffffff;
-  /* The dark accent is white: a white on-track with a white thumb is unreadable, so the on track is a mid blue. */
-  --ui-toggle-on: #4272e6;
-  --ui-focus: #6e9bff;
-  --ui-selection: #2c4a8f; /* light text on it is 4.5:1 or more (the accent is white: light text on white was unreadable) */
-  --ui-scrollbar-track: #121212;
-  --ui-scrollbar-thumb: #737373;
-  --ui-scrollbar-thumb-hover: #8a8a8a;
-  --ui-scrollbar-thumb-active: #a3a3a3;
+  --ui-toggle-on: #3b78f0;
+  --ui-focus: #629cff;
+  --ui-selection: #254682;
+  --ui-scrollbar-track: #0e1116;
+  --ui-scrollbar-thumb: #475266;
+  --ui-scrollbar-thumb-hover: #62708a;
+  --ui-scrollbar-thumb-active: #7e8da8;
   /* DringgPhone call tokens (docs/ui-spec.md 9). */
-  --ui-success-solid: #23804f;
+  --ui-success-solid: #1f824e;
   --ui-on-success: #ffffff;
   --ui-call-live: var(--ui-success);
   --ui-call-live-soft: var(--ui-success-soft);
@@ -147,17 +146,17 @@
   --ui-call-held-soft: var(--ui-warning-soft);
   --ui-call-held-border: var(--ui-warning-border);
   --ui-call-ringing: var(--ui-info);
-  --ui-call-ringing-soft: #1e2a44;
-  --ui-call-ringing-border: #4a6aa8;
+  --ui-call-ringing-soft: #16243d;
+  --ui-call-ringing-border: #4d7fd1;
   --ui-call-ended: var(--ui-text-muted);
   --ui-call-ended-soft: var(--ui-surface-muted);
   --ui-call-ended-border: var(--ui-border);
-  --ui-avatar-tone-1: #232c43;
-  --ui-avatar-tone-2: #22332a;
-  --ui-avatar-tone-3: #3a3223;
-  --ui-avatar-tone-4: #3d2b30;
-  --ui-avatar-tone-5: #2f2a3e;
-  --ui-avatar-tone-6: #1f3235;
+  --ui-avatar-tone-1: #1c2740;
+  --ui-avatar-tone-2: #172e26;
+  --ui-avatar-tone-3: #302719;
+  --ui-avatar-tone-4: #331d24;
+  --ui-avatar-tone-5: #261f38;
+  --ui-avatar-tone-6: #172c31;
 }
 
 /* Root aliases also reach dialogs and menus mounted outside the app shell.

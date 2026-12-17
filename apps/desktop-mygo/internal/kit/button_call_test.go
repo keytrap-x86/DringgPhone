@@ -40,8 +40,8 @@ func TestCallVariantsLookTable(t *testing.T) {
 			t.Error("solid variants carry shadow-xs like the default one")
 		}
 	}
-	// The existing destructive look stays at 60 % in dark.
-	if got := ButtonLook(theme.ForPalette(true, false), VariantDestructive, State{}).Background; got != tokens.Dark.DangerSolid.Alpha(0.6) {
+	// Destructive keeps full strength in dark so fill-vs-surface stays >= 3:1 (WCAG 1.4.11).
+	if got := ButtonLook(theme.ForPalette(true, false), VariantDestructive, State{}).Background; got != tokens.Dark.DangerSolid {
 		t.Errorf("destructive dark changed: %+v", got)
 	}
 }
@@ -94,11 +94,11 @@ func TestCallVariantPixels(t *testing.T) {
 					t.Errorf("%s dark=%v outline %s %+v", v.name, dark, name, got)
 				}
 			}
-			// Disabled: half opacity.
+			// Disabled: dimmed in light, calm muted slate in dark.
 			props.Disabled = true
 			h, tt = newHarness(t, props, kittest.Options{Dark: dark})
 			x, y = pad(h.bounds)
-			dis := v.fill.Alpha(0.5).Over(pal.Surface)
+			dis, _, _ := DisabledSolidLook(theme.ForPalette(dark, false), v.v)
 			if got := kittest.Pixel(tt, x, y); !kittest.Near(got, dis, 4) {
 				t.Errorf("%s dark=%v disabled %+v, want %+v", v.name, dark, got, dis)
 			}

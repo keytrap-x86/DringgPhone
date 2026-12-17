@@ -92,14 +92,35 @@ func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 		}
 	}
 	p.Key, p.Width, p.CallID, p.Rearm, p.Latch = call.ID, width, call.ID, d.svc.Rearm(call.ID), d.svc.Latch()
-	p.Voice = d.voiceViz(f, call, tokens.VoiceReachCard)
+	reach := tokens.VoiceReachCard
+	if !f.Compact() {
+		p.CompactVertical = d.detailCompact(f)
+		if p.CompactVertical {
+			reach = tokens.VoiceReachCompact
+		}
+		if pinCall, pinned := d.detailPinned(f); pinned && pinCall.ID == call.ID {
+			p.NoHangUp = true
+		}
+	}
+	p.Voice = d.voiceViz(f, call, reach)
 	if !call.IsEnded() {
 		// the copy affordance sits at the end of the address line
 		p.CopyLabel, p.CopiedLabel = loc.Tr(i18n.CopyNumberOf, i18n.A("name", card.Presentation.RemoteName)), loc.T(i18n.NumberCopied)
 	}
+	if call.IsRecording() && call.RecordingPath != "" {
+		p.RecordingTooltip = uistr.T(loc, uistr.SavingWavTo, i18n.A("path", displayRecordingPath(call.RecordingPath)))
+	}
 	col := ui.Column(c.Key("card")).AlignItems(ui.Stretch).Gap(vm.GapSmall)
-	if h := col.Bounds().H; h > 0 && f.Compact() {
-		d.need = cardNeed{call: call.ID, width: width, sig: needSig(f, call), h: h}
+	if h := col.Bounds().H; h > 0 {
+		if f.Compact() {
+			d.need = cardNeed{call: call.ID, width: width, sig: needSig(f, call), h: h}
+		} else {
+			fullH := h
+			if p.NoHangUp {
+				fullH += tokens.ControlHeightLg + tokens.CallActionGap
+			}
+			d.detailNeed = cardNeed{call: call.ID, width: width, sig: needSig(f, call), h: fullH}
+		}
 	}
 	col.Children(func() {
 		if f.Snap.Unverified[call.ID] {
@@ -180,7 +201,11 @@ func (d *Dest) keypadView(c *ui.Context, env theme.Env, loc i18n.Localizer, f sh
 			keys = append(keys, kit.KeyDef{Value: string(k.Digit), Digit: string(k.Digit), Letters: k.Letters, AccessLabel: present.AccessibilityLabel(loc, k.Digit, k.Letters)})
 		}
 		ui.Row(c.Key("keys")).AlignSelf(ui.Center).Children(func() {
-			r := kit.Keypad(c, kit.KeypadProps{Key: "incall-keypad", Keys: keys, Size: kit.KeySizeFor(f.Layout.Width), Flash: &d.flash, AccessLabel: loc.T(i18n.DialPad)})
+			var availH float32
+			if f.Height > 0 {
+				availH = max(0, f.Height-190)
+			}
+			r := kit.Keypad(c, kit.KeypadProps{Key: "incall-keypad", Keys: keys, Size: kit.KeySizeForSpace(f.Layout.Width, width-42, availH), Flash: &d.flash, AccessLabel: loc.T(i18n.DialPad)})
 			if r.Pressed {
 				for _, ch := range r.Value {
 					d.tone(call.ID, ch)

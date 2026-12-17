@@ -129,7 +129,9 @@ func Avatar(c *ui.Context, p AvatarProps) ui.Element {
 				ui.Icon(c, IconUserRound).FontSize(size * tokens.AvatarGlyphRatio).Shrink(0)
 				return
 			}
-			Text(c, initials, tokens.AvatarInitials(size)).SingleLine().Shrink(0)
+			// Initials live inside a fixed-diameter disc; keep them fitted to the
+			// circle rather than scaling with OS TextScale and truncating to "A...".
+			Style(ui.Text(c, initials), tokens.AvatarInitials(size)).SingleLine().Shrink(0)
 		})
 	}
 	if !hasPresence {

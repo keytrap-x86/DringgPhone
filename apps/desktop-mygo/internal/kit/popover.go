@@ -98,6 +98,10 @@ type PopoverProps struct {
 	Width float32
 	// Body builds the content, in a scrolling column with the panel's padding.
 	Body func()
+	// NoRestoreOnClose skips returning focus to Anchor when the caller closes
+	// the popover programmatically (e.g. a navigation button inside the popover
+	// that opens a form which should keep focus).
+	NoRestoreOnClose bool
 	// Rects, when set, receives the panel's rectangle under RectKey (default "popover:<Key>") while it shows.
 	Rects   *OverlayRects
 	RectKey string
@@ -125,6 +129,17 @@ type popoverState struct {
 	w, h    float32
 	side    PopoverSide
 	hasSize bool
+}
+
+// ResetPopover clears remembered open state on anchor when a caller switches
+// away from Popover (for example, to a Dialog at narrow widths) so returning
+// later never mistakes the old state for an application close and steals focus.
+func ResetPopover(anchor ui.Element) {
+	if !anchor.Valid() {
+		return
+	}
+	st := ui.Local(anchor, "kit-popover", func() popoverState { return popoverState{} })
+	st.shown, st.inside = false, false
 }
 
 // Popover shows a non-modal panel anchored to a control while *p.Open is true: below it (or above, per Prefer) with a flip when
@@ -157,7 +172,9 @@ func Popover(c *ui.Context, p PopoverProps) PopoverResult {
 	// the application closed it between frames: the focus goes back to the anchor
 	if st.shown && !*p.Open {
 		st.shown, st.inside = false, false
-		p.Anchor.Focus()
+		if !p.NoRestoreOnClose {
+			p.Anchor.Focus()
+		}
 	}
 	if !*p.Open {
 		p.Rects.Remove(rectKey)

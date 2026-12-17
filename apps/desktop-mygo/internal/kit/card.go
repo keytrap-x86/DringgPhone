@@ -104,7 +104,7 @@ func CardHeader(c *ui.Context, p CardHeaderProps, body func()) ui.Element {
 // is forced by the element's height; the glyphs overflow it evenly.
 func CardTitle(c *ui.Context, text string) ui.Element {
 	env := theme.Of(c)
-	return Text(c, text, tokens.CardTitle).Height(tokens.CardTitle.Size * tokens.CardTitleLineHeight).TextColor(env.P.Text).
+	return Text(c, text, tokens.CardTitle).Height(tokens.CardTitle.Size * textScale(c) * tokens.CardTitleLineHeight).TextColor(env.P.Text).
 		Role(ui.RoleHeading).Level(2)
 }
 
